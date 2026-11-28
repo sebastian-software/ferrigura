@@ -8,6 +8,10 @@ use serde::Serialize;
 
 use super::{MAX_NEAR_WORK, ScopePlan, Visit, assign_nears};
 use crate::Error;
+use crate::go_rand::GoRand;
+use crate::layout_graph::cluster_workspace::ClusterWorkspace;
+use crate::layout_graph::leaf_clusters::Endpoint;
+use crate::layout_graph::tree_preprocess::TreePreprocess;
 use crate::layout_graph::{Component, LayoutGraph};
 
 const MAX_SPLIT_WORK: usize = 61_440_000;
@@ -29,55 +33,22 @@ pub(crate) struct CompoundRoutingOrder {
 impl CompoundRoutingOrder {
     pub(crate) fn new(graph: &LayoutGraph) -> Result<Self, Error> {
         let mut topology = graph.tree_preprocess()?;
-        let plan = ScopePlan::for_topology(graph, &topology, true)?;
-        let node_slots: HashMap<_, _> = graph
-            .nodes
-            .iter()
-            .enumerate()
-            .map(|(i, node)| (node.id, i))
-            .collect();
-        let edge_slots: HashMap<_, _> = graph
-            .edges
-            .iter()
-            .enumerate()
-            .map(|(i, edge)| (edge.id, i))
-            .collect();
-        let mut nears = vec![Vec::new(); graph.nodes.len()];
-        let mut near_work = MAX_NEAR_WORK;
-        for visit in plan.visits() {
-            let Visit::Place { slot, parent } = visit else {
-                continue;
-            };
-            let scope = &plan.scopes[slot];
-            let hints = assign_nears(
-                graph,
-                &node_slots,
-                scope,
-                plan.inherited(parent),
-                &mut near_work,
-            )?;
-            for hint in hints {
-                let links = &mut nears[node_slots[&hint.id]];
-                links.extend(hint.nears.into_iter().map(|id| node_slots[&id]));
-                links.sort_unstable_by_key(|&index| graph.nodes[index].id);
-                links.dedup();
-            }
-            // Abduction removes the original incidence without changing the
-            // parent graph's edge inventory. Restoring appends each rebound
-            // endpoint's incidence in the scope's abduction order.
-            for abduction in &scope.abductions {
-                let edge = edge_slots[&abduction.id];
-                for id in [abduction.original_from, abduction.original_to]
-                    .into_iter()
-                    .flatten()
-                {
-                    let incident = &mut topology.incident[node_slots[&id]];
-                    incident.retain(|&index| index != edge);
-                    incident.push(edge);
-                }
-            }
+        if !graph.leaf_clusters(&topology, &[])?.clusters.is_empty() {
+            let nears = restore_grouped(graph, &mut topology)?;
+            return Self::restored(graph, topology, nears);
         }
+        let plan = ScopePlan::after_grouping(graph, &topology, true)?;
+        let nears = restore_scopes(graph, &plan, |node, edge| {
+            append_incidence(&mut topology.incident[node], edge);
+        })?;
+        Self::restored(graph, topology, nears)
+    }
 
+    fn restored(
+        graph: &LayoutGraph,
+        topology: TreePreprocess,
+        nears: Vec<Vec<usize>>,
+    ) -> Result<Self, Error> {
         let parents: Vec<_> = graph.nodes.iter().map(|node| node.parent).collect();
         let ancestors: Vec<Vec<_>> = parents
             .iter()
@@ -163,7 +134,11 @@ impl CompoundRoutingOrder {
                 edges: Vec::new(),
             });
         }
+        let mut routed = vec![false; graph.edges.len()];
         for &index in &self.edges {
+            if std::mem::replace(&mut routed[index], true) {
+                continue;
+            }
             let edge = &graph.edges[index];
             let [a, b] = [partition[edge.from], partition[edge.to]];
             if let Some(a) = a {
@@ -176,5 +151,163 @@ impl CompoundRoutingOrder {
             }
         }
         Ok(subgraphs)
+    }
+}
+
+fn restore_grouped(
+    graph: &LayoutGraph,
+    topology: &mut TreePreprocess,
+) -> Result<Vec<Vec<usize>>, Error> {
+    if topology.nodes.len() != graph.nodes.len() || topology.edges.len() != graph.edges.len() {
+        return Err(Error::UnsupportedGraph);
+    }
+    // With one vessel, its seed-dependent identity cannot change the order
+    // in which grouping appends authored leaves during cleanup.
+    let mut workspace = ClusterWorkspace::collapse(graph, topology, &[], 1, &mut GoRand::new(1))?;
+    let [cluster] = workspace.clusters.as_slice() else {
+        return Err(Error::UnsupportedGraph);
+    };
+    if cluster.container.is_some() {
+        return Err(Error::UnsupportedGraph);
+    }
+    let members = cluster.members.clone();
+    let collapsed = workspace.project_layout(graph)?;
+    let plan =
+        ScopePlan::after_grouping(&collapsed, &TreePreprocess::from_authored(&collapsed), true)?;
+    let endpoints = workspace.nodes.clone();
+    let edges = workspace.edges.clone();
+    let hints = restore_scopes(&collapsed, &plan, |node, edge| {
+        append_incidence(
+            &mut workspace.node_mut(endpoints[node]).incident,
+            edges[edge],
+        );
+    })?;
+    let mut nears = vec![Vec::new(); graph.nodes.len()];
+    for (index, links) in hints.iter().enumerate() {
+        let from = restored_members(&endpoints[index], &members);
+        for &near in links {
+            let to = restored_members(&endpoints[near], &members);
+            for &owner in from {
+                nears[owner].extend(to.iter().copied());
+            }
+        }
+    }
+    workspace.expand();
+    let authored = |endpoint: Endpoint| match endpoint {
+        Endpoint::Node(index) => Ok(index),
+        Endpoint::Vessel(_) => Err(Error::InvalidGraph),
+    };
+    topology.nodes = workspace
+        .nodes
+        .into_iter()
+        .map(authored)
+        .collect::<Result<_, _>>()?;
+    topology.edges = workspace.edges;
+    topology.containers = workspace
+        .containers
+        .into_iter()
+        .map(|children| children.into_iter().map(authored).collect::<Result<_, _>>())
+        .collect::<Result<_, _>>()?;
+    topology.incident = workspace
+        .authored
+        .into_iter()
+        .map(|node| node.incident)
+        .collect();
+    for neighbors in &mut nears {
+        neighbors.sort_unstable_by_key(|&slot| graph.nodes[slot].id);
+        neighbors.dedup();
+    }
+    Ok(nears)
+}
+
+fn restored_members<'a>(endpoint: &'a Endpoint, members: &'a [usize]) -> &'a [usize] {
+    match endpoint {
+        Endpoint::Node(node) => std::slice::from_ref(node),
+        Endpoint::Vessel(_) => members,
+    }
+}
+
+fn append_incidence(incident: &mut Vec<usize>, edge: usize) {
+    incident.retain(|&index| index != edge);
+    incident.push(edge);
+}
+
+fn restore_scopes(
+    graph: &LayoutGraph,
+    plan: &ScopePlan,
+    mut restore: impl FnMut(usize, usize),
+) -> Result<Vec<Vec<usize>>, Error> {
+    let node_slots: HashMap<_, _> = graph
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, node)| (node.id, i))
+        .collect();
+    let edge_slots: HashMap<_, _> = graph
+        .edges
+        .iter()
+        .enumerate()
+        .map(|(i, edge)| (edge.id, i))
+        .collect();
+    let mut nears = vec![Vec::new(); graph.nodes.len()];
+    let mut work = MAX_NEAR_WORK;
+    for visit in plan.visits() {
+        let Visit::Place { slot, parent } = visit else {
+            continue;
+        };
+        let scope = &plan.scopes[slot];
+        for hint in assign_nears(graph, &node_slots, scope, plan.inherited(parent), &mut work)? {
+            let links = &mut nears[node_slots[&hint.id]];
+            links.extend(hint.nears.into_iter().map(|id| node_slots[&id]));
+            links.sort_unstable_by_key(|&index| graph.nodes[index].id);
+            links.dedup();
+        }
+        // Restoring a scoped edge appends each rebound endpoint's incidence.
+        for abduction in &scope.abductions {
+            let edge = edge_slots[&abduction.id];
+            for id in [abduction.original_from, abduction.original_to]
+                .into_iter()
+                .flatten()
+            {
+                restore(node_slots[&id], edge);
+            }
+        }
+    }
+    Ok(nears)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_retains_the_first_reference_to_each_routing_edge() {
+        let input = serde_json::from_str(
+            r#"{
+                "nodes":[
+                    {"id":"from","shape":"rect","isGroup":false,"width":10,"height":10,"label":"","labelWidth":0,"labelHeight":0},
+                    {"id":"to","shape":"rect","isGroup":false,"width":10,"height":10,"label":"","labelWidth":0,"labelHeight":0}
+                ],
+                "edges":[
+                    {"id":"edge","source":"from","target":"to","sourceArrow":false,"targetArrow":true,"label":"","labelWidth":0,"labelHeight":0}
+                ]
+            }"#,
+        ).unwrap();
+        let graph = LayoutGraph::translate(&input).unwrap();
+        let mut order = CompoundRoutingOrder {
+            nodes: vec![0, 1],
+            edges: vec![0],
+            parents: vec![None, None],
+            children: vec![vec![0, 1], vec![], vec![]],
+            containers: vec![],
+            incident: vec![vec![0], vec![0]],
+            subgraphs: vec![],
+        };
+        order.edges.push(0);
+        let split = order
+            .split(&graph, &[vec![], vec![]], &[vec![], vec![]])
+            .unwrap();
+        assert_eq!(split.len(), 1);
+        assert_eq!(split[0].edges, [0]);
     }
 }

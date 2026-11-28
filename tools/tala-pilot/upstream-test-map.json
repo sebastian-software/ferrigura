@@ -153,7 +153,8 @@
     "layout_graph::ancestry::tests::guarded_ancestry_matches_legacy_ownership_precedence"
   ],
   "internal/layoutgraph/resource_cancellation_test.go#TestSplitSubgraphsPreservesDuplicateEdgeDeduplication": [
-    "layout_graph::reachability::tests::graph_splitting_deduplicates_records_and_keeps_distinct_parallel_edges"
+    "layout_graph::reachability::tests::graph_splitting_deduplicates_records_and_keeps_distinct_parallel_edges",
+    "layout_graph::compound_placement::routing::tests::split_retains_the_first_reference_to_each_routing_edge"
   ],
   "internal/layoutgraph/segment_box_parity_test.go#TestSegmentIntersectsBoxReferenceParity": [
     "layout_graph::geometry::tests::segment_box_clipping_matches_seeded_legacy_special_value_cases"
@@ -831,6 +832,12 @@
   "internal/routing/slingshot_test.go#TestSlingshot": ["ovg_seed::flat_search::tests::slingshot"],
   "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackCommitsSuccessfulReplacement": [
     "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically"
+  ],
+  "internal/routing/stage_context_atomicity_test.go#TestCrosshatchCancellationAfterRouteMutationRollsBack": [
+    "compound::crosshatch::tests::cancellation_after_the_first_staged_route_keeps_every_original_path"
+  ],
+  "internal/routing/stage_context_atomicity_test.go#TestCrosshatchWorkLimitIsDeterministicAndAtomic": [
+    "compound::crosshatch::tests::crosshatch_work_limit_is_deterministic_and_atomic"
   ],
   "internal/routing/swap_ports_test.go#TestInvalidSwapArrowhead": [
     "ovg_seed::flat_search::port_swap::tests::invalid_swap_arrowhead"

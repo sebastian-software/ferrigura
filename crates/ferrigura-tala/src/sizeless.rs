@@ -27,8 +27,11 @@ mod sized_cost;
 mod transition;
 
 pub(crate) use self::direct::{direct_flat_component_for_trial, directed_mirror_axes};
-pub(crate) use self::refinement::{CompoundSwapCheckpoint, refine_compound};
-pub(crate) use self::sized_candidates::optimize_scoped_bodies;
+pub(crate) use self::refinement::{
+    CompoundGroups, CompoundProximity, CompoundSwapCheckpoint, optimize_local_clusters,
+    refine_compound,
+};
+pub(crate) use self::sized_candidates::{ScopedCosts, optimize_scoped_bodies};
 pub(crate) use self::transition::clear_rotated_scope;
 
 #[derive(Clone, Copy)]
@@ -40,7 +43,10 @@ pub(crate) struct HerdFence {
 pub use crate::placement::{combine_flat_components, repack_flat_components, repack_flat_routes};
 
 pub use self::{
-    dejitter::{dejitter as dejitter_flat_routes, dejitter_compound_routes},
+    dejitter::{
+        dejitter as dejitter_flat_routes, dejitter_compound_routes,
+        dejitter_compound_routes_with_clusters,
+    },
     direct::{direct_flat_component, place_flat_component, place_flat_subgraph},
     measured::{
         first_sized_pass_from_measurements, flat_placement_from_measurements,

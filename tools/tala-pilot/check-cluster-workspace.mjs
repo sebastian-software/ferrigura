@@ -5,6 +5,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { measured } from './fixtures/selected-orientation.mjs';
+
 const { values } = parseArgs({
   options: {
     reference: { type: 'string' },
@@ -105,6 +107,95 @@ if (values.write) {
   assert.deepEqual(snapshots, JSON.parse(await readFile(fixture, 'utf8')));
   assert.deepEqual(cleanupSnapshots[0], JSON.parse(await readFile(cleanupFixture, 'utf8')));
 }
+
+const grouped = JSON.parse(
+  await readFile(new URL('fixtures/compound-clusters.json', import.meta.url), 'utf8')
+);
+let groupedSeeds = 0;
+let refinements = 0;
+for (const fixture of grouped) {
+  const graph = measured(fixture);
+  const input = JSON.stringify(graph);
+  const traced = spawnSync(resolve(values.trace), ['--default'], {
+    ...options,
+    input,
+    env: { ...process.env, TALA_PILOT_TRACE_CLUSTER_WORKSPACE: '1' },
+  });
+  assert.ifError(traced.error);
+  assert.equal(traced.status, 0, traced.stderr);
+  assert.equal(
+    traced.stdout,
+    execFileSync(resolve(values.reference), ['--default'], { ...options, input }),
+    fixture.name
+  );
+  const geometry = ({ nodes, edges }) => ({
+    nodes,
+    edges: edges.map(({ id, points, label }) => ({ id, points, label: label ?? null })),
+  });
+  const nativeLayout = JSON.parse(
+    execFileSync(resolve(values.rust), ['--layout'], { ...options, input })
+  );
+  assert.deepEqual(
+    geometry(nativeLayout),
+    geometry(JSON.parse(traced.stdout)),
+    `${fixture.name}: public layout`
+  );
+  const records = traced.stderr
+    .split('\n')
+    .flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
+  for (const seed of [1, 2, 3]) {
+    // The preferred seed can be replayed with a different orientation. The
+    // standalone Rust checkpoints run the first attempt for each seed.
+    const byStage = new Map();
+    for (const { seed: capturedSeed, index, workspace } of records) {
+      if (capturedSeed === seed && !byStage.has(index)) byStage.set(index, workspace);
+    }
+    const placed = byStage.get(7);
+    assert.equal(placed.clusters.length, 1, fixture.name);
+    const actual = execFileSync(resolve(values.rust), ['--grouped-compound-placement'], {
+      ...options,
+      input: JSON.stringify({ graph, seed }),
+    });
+    assert.deepEqual(JSON.parse(actual), placed, `${fixture.name}: NodePlacement seed ${seed}`);
+    const result = JSON.parse(
+      execFileSync(resolve(values.rust), ['--grouped-compound-refinement'], {
+        ...options,
+        input: JSON.stringify({ graph, seed }),
+      })
+    );
+    const stages = [
+      'swapStuff',
+      'transpose',
+      'alignAxes',
+      'gapNormalization',
+      'postGapAlignAxes',
+      'optimizeClusters',
+      'postClusterAlignAxes',
+      'balanceSymmetry',
+      'equidistance',
+      'finalAlignAxes',
+      'binPack',
+    ];
+    for (const [i, stage] of stages.entries()) {
+      const nodes =
+        i === 0
+          ? result.refinement.nodes
+          : result.refinement.stages.find((snapshot) => snapshot.stage === stage)?.nodes;
+      const expected = byStage
+        .get(i + 8)
+        .nodes.map(({ id, position, width, height }) => ({ id, ...position, width, height }));
+      const byID = (list) => list.toSorted((a, b) => a.id.localeCompare(b.id));
+      assert.deepEqual(byID(nodes), byID(expected), `${fixture.name}: ${stage} seed ${seed}`);
+      refinements++;
+    }
+    assert.deepEqual(result.cleanup, byStage.get(19), `${fixture.name}: CleanupStuff seed ${seed}`);
+    assert.deepEqual(result.routingReady, byStage.get(20), `${fixture.name}: Rescale seed ${seed}`);
+    groupedSeeds++;
+  }
+}
+console.log(
+  `Matched ${grouped.length} public layouts, ${groupedSeeds} grouped compound workspaces and ${refinements} refinement stages against pinned Go.`
+);
 
 function unique(records, stage) {
   const found = records.filter((record) => record.stage === stage);

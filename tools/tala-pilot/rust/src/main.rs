@@ -145,6 +145,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some(
             mode @ ("--compound-node-placement"
+            | "--grouped-compound-placement"
+            | "--grouped-compound-refinement"
             | "--compound-refinement"
             | "--compound-routing-bodies"),
         ) => {
@@ -155,6 +157,20 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             let request: ScopeInput = serde_json::from_reader(input)?;
             match mode {
+                "--grouped-compound-refinement" => serde_json::to_writer(
+                    output,
+                    &ferrigura_tala::layout_graph::grouped_compound_refinement_checkpoint(
+                        &request.graph,
+                        request.seed,
+                    )?,
+                )?,
+                "--grouped-compound-placement" => serde_json::to_writer(
+                    output,
+                    &ferrigura_tala::layout_graph::grouped_compound_placement_checkpoint(
+                        &request.graph,
+                        request.seed,
+                    )?,
+                )?,
                 "--compound-refinement" => serde_json::to_writer(
                     output,
                     &ferrigura_tala::layout_graph::compound_refinement_checkpoint(
@@ -203,18 +219,33 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &ferrigura_tala::layout_graph::compound_routing_order_checkpoint(&graph)?,
             )?;
         }
-        Some("--compound-dejitter") => {
+        Some(mode @ ("--compound-dejitter" | "--compound-crosshatch")) => {
             #[derive(Deserialize)]
             struct CompoundRoutes {
                 graph: Graph,
                 nodes: Vec<ferrigura_tala::NodeGeometry>,
                 paths: Vec<Vec<ferrigura_tala::Point>>,
+                #[serde(default, rename = "clusterNodes")]
+                cluster_nodes: Vec<bool>,
+                #[serde(default)]
+                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
             }
             let mut request: CompoundRoutes = serde_json::from_reader(input)?;
-            let changed = ferrigura_tala::sizeless::dejitter_compound_routes(
+            if mode == "--compound-crosshatch" {
+                ferrigura_tala::compound::crosshatch_positioned(
+                    &request.graph,
+                    &request.nodes,
+                    &mut request.paths,
+                    &request.clusters,
+                )?;
+                serde_json::to_writer(output, &request.paths)?;
+                return Ok(());
+            }
+            let changed = ferrigura_tala::sizeless::dejitter_compound_routes_with_clusters(
                 &request.graph,
                 &mut request.nodes,
                 &mut request.paths,
+                &request.cluster_nodes,
             )?;
             serde_json::to_writer(
                 output,
@@ -904,11 +935,41 @@ fn main() -> Result<(), Box<dyn Error>> {
             let graph: Graph = serde_json::from_reader(input)?;
             serde_json::to_writer(output, &ferrigura_tala::compound::default_layout(&graph)?)?;
         }
-        Some("--compound-finish-positioned") => {
-            let RoutedCapture { graph, layout } = serde_json::from_reader(input)?;
+        Some("--compound-route-positioned") => {
+            #[derive(Deserialize)]
+            struct Input {
+                graph: Graph,
+                nodes: Vec<ferrigura_tala::NodeGeometry>,
+                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+            }
+            let Input {
+                graph,
+                nodes,
+                clusters,
+            } = serde_json::from_reader(input)?;
             serde_json::to_writer(
                 output,
-                &ferrigura_tala::compound::complete_positioned(&graph, layout)?,
+                &ferrigura_tala::compound::route_positioned(&graph, nodes, &clusters)?,
+            )?;
+        }
+        Some("--compound-finish-positioned") => {
+            #[derive(Deserialize)]
+            struct Input {
+                graph: Graph,
+                layout: Layout,
+                #[serde(default)]
+                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+            }
+            let Input {
+                graph,
+                layout,
+                clusters,
+            } = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::compound::complete_positioned_with_clusters(
+                    &graph, layout, &clusters,
+                )?,
             )?;
         }
         Some("--balance") => {
@@ -923,7 +984,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(concat!(
-                "expected --layout, --translate, --prescale, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
+                "expected --layout, --translate, --prescale, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --grouped-compound-placement, --grouped-compound-refinement, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
                 "--compound-sizeless-first-pass, --compound-sizeless-phase, --compound-sized-transition, --compound-sized-first-pass, --compound-sized-phase, --compound-frame-candidates, --compound-frame-costs, --compound-frame-first-pass, --compound-frame-sized-phase, --sizeless-first-pass, --sizeless-phase, --sized-transition, --measured-sized-transition, ",
                 "--first-sized-candidates, --first-sized-edge-costs, --first-sized-move, --first-sized-pass, ",
                 "--measured-first-sized-pass, --measured-sized-phase, ",
@@ -932,7 +993,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--flat-refinement-snapshots, --measured-flat-refinement, --measured-split-flat-refinement, --ovg-seed, ",
                 "--ovg-edge-points, --ovg-boundary-points, --ovg-tunnels, --ovg-links, ",
                 "--candidate-score, --route-output, --raw-routes, --raw-route-flavors, --flat-routes, --flat-layout, --flat-layout-default, --edge-label-placement, ",
-                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-selected, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-finish-positioned, or no argument"
+                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-selected, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-route-positioned, --compound-finish-positioned, or no argument"
             )
             .into());
         }

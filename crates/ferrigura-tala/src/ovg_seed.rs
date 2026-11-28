@@ -98,7 +98,7 @@ pub fn rectangular_compound_visibility_seed(
     edges: &[[usize; 2]],
     stage: CompoundVisibilityStage,
 ) -> Result<VisibilitySeed, Error> {
-    compound_visibility_seed(nodes, parents, containers, edges, stage, None)
+    compound_visibility_seed(nodes, parents, containers, edges, stage, (None, &[]))
 }
 
 fn compound_visibility_seed(
@@ -107,7 +107,7 @@ fn compound_visibility_seed(
     containers: &[bool],
     edges: &[[usize; 2]],
     stage: CompoundVisibilityStage,
-    shapes: Option<&[PortShape]>,
+    (shapes, clusters): (Option<&[PortShape]>, &[Option<Bounds>]),
 ) -> Result<VisibilitySeed, Error> {
     let with_ports = compound_port_inventory(nodes.len(), parents, containers, edges)?;
     if shapes.is_some_and(|shapes| shapes.len() != nodes.len()) {
@@ -131,7 +131,14 @@ fn compound_visibility_seed(
         shapes,
     );
     if !matches!(stage, CompoundVisibilityStage::Seed) {
-        edge_points::add(&mut seed, &bounds, 0, edges, Some(containers));
+        edge_points::add_with_cluster_bounds(
+            &mut seed,
+            &bounds,
+            0,
+            edges,
+            Some(containers),
+            clusters,
+        );
     }
     if matches!(stage, CompoundVisibilityStage::BoundaryPoints) {
         boundary::add_in_scope(
@@ -200,7 +207,7 @@ pub fn rectangular_compound_tunnel_visibility(
     edges: &[[usize; 2]],
     incident: &[Vec<usize>],
 ) -> Result<TunnelVisibility, Error> {
-    compound_tunnel_visibility(nodes, parents, containers, edges, incident, None)
+    compound_tunnel_visibility(nodes, parents, containers, edges, incident, None, &[])
 }
 
 fn compound_tunnel_visibility(
@@ -210,6 +217,7 @@ fn compound_tunnel_visibility(
     edges: &[[usize; 2]],
     incident: &[Vec<usize>],
     shapes: Option<&[PortShape]>,
+    clusters: &[flat_search::RoutingCluster],
 ) -> Result<TunnelVisibility, Error> {
     if incident.len() != nodes.len()
         || incident.iter().enumerate().any(|(node, slots)| {
@@ -220,15 +228,28 @@ fn compound_tunnel_visibility(
     {
         return Err(Error::InvalidGraph);
     }
+    let bounds = rectangle_bounds(nodes)?;
+    let grouped = cluster_bounds(&bounds, clusters)?;
     let seed = compound_visibility_seed(
         nodes,
         parents,
         containers,
         edges,
         CompoundVisibilityStage::BoundaryPoints,
-        shapes,
+        (shapes, &grouped),
     )?;
-    let bounds = rectangle_bounds(nodes)?;
+    let without_clusters = (!grouped.is_empty()).then(|| {
+        incident
+            .iter()
+            .map(|edges_at_node| {
+                edges_at_node
+                    .iter()
+                    .copied()
+                    .filter(|&slot| edges[slot].iter().all(|&owner| grouped[owner].is_none()))
+                    .collect()
+            })
+            .collect::<Vec<Vec<usize>>>()
+    });
     Ok(tunnels::add_in_scope(
         seed,
         &bounds,
@@ -238,7 +259,7 @@ fn compound_tunnel_visibility(
             parents,
             containers,
         }),
-        Some(incident),
+        Some(without_clusters.as_deref().unwrap_or(incident)),
         (&[], shapes),
     ))
 }
@@ -265,7 +286,32 @@ pub(crate) fn compound_linked_visibility(
     incident: &[Vec<usize>],
     shapes: Option<&[PortShape]>,
 ) -> Result<LinkedVisibility, Error> {
-    let seed = compound_tunnel_visibility(nodes, parents, containers, edges, incident, shapes)?;
+    compound_linked_visibility_with_clusters(
+        nodes,
+        parents,
+        containers,
+        edges,
+        incident,
+        shapes,
+        &[],
+    )
+}
+
+/// Builds ancestor-aware visibility across authored frames and restored leaf clusters.
+/// # Errors
+/// Rejects malformed ownership, invalid clustered members or out-of-bounds geometry.
+pub fn compound_linked_visibility_with_clusters(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+    incident: &[Vec<usize>],
+    shapes: Option<&[PortShape]>,
+    clusters: &[flat_search::RoutingCluster],
+) -> Result<LinkedVisibility, Error> {
+    let seed = compound_tunnel_visibility(
+        nodes, parents, containers, edges, incident, shapes, clusters,
+    )?;
     let bounds = rectangle_bounds(nodes)?;
     Ok(links::connect_in_scope(
         seed,
@@ -276,6 +322,37 @@ pub(crate) fn compound_linked_visibility(
             containers,
         }),
     ))
+}
+
+fn cluster_bounds(
+    bounds: &[Bounds],
+    clusters: &[flat_search::RoutingCluster],
+) -> Result<Vec<Option<Bounds>>, Error> {
+    if clusters.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut grouped = vec![None; bounds.len()];
+    for cluster in clusters {
+        if cluster.members.len() < 2 {
+            return Err(Error::InvalidGraph);
+        }
+        let first = *bounds.get(cluster.members[0]).ok_or(Error::InvalidGraph)?;
+        let hull = cluster.members.iter().try_fold(first, |hull, &member| {
+            let member = bounds.get(member).ok_or(Error::InvalidGraph)?;
+            Ok::<_, Error>(Bounds {
+                left: hull.left.min(member.left),
+                right: hull.right.max(member.right),
+                top: hull.top.min(member.top),
+                bottom: hull.bottom.max(member.bottom),
+            })
+        })?;
+        for &member in &cluster.members {
+            if grouped[member].replace(hull).is_some() {
+                return Err(Error::InvalidGraph);
+            }
+        }
+    }
+    Ok(grouped)
 }
 
 fn rectangle_bounds(nodes: &[NodeGeometry]) -> Result<Vec<Bounds>, Error> {

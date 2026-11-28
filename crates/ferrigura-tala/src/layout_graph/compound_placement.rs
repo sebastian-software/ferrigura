@@ -78,13 +78,23 @@ impl ScopePlan {
         trees: &TreePreprocess,
         allow_unary_leaf: bool,
     ) -> Result<Self, Error> {
+        if !graph.leaf_clusters(trees, &[])?.clusters.is_empty() {
+            return Err(Error::UnsupportedGraph);
+        }
+        Self::after_grouping(graph, trees, allow_unary_leaf)
+    }
+
+    fn after_grouping(
+        graph: &LayoutGraph,
+        trees: &TreePreprocess,
+        allow_unary_leaf: bool,
+    ) -> Result<Self, Error> {
         if graph
             .nodes
             .iter()
             .any(|node| !node.children.is_empty() && node.shape != Shape::Square)
             || trees.nodes.len() != graph.nodes.len()
             || trees.edges.len() != graph.edges.len()
-            || !graph.leaf_clusters(trees, &[])?.clusters.is_empty()
         {
             return Err(Error::UnsupportedGraph);
         }

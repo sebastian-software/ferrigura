@@ -6,11 +6,16 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use super::fitting::{fit, position_children};
-use super::leaf::{LocalInputs, place_children};
+use super::leaf::{LocalInputs, ScopedClusters, place_children};
 use super::orientation::{OrientationTrial, orient_source_interior};
 use super::{FittedContainer, Herds, MAX_NEAR_WORK, PlacedBody, ScopePlan, Visit, assign_nears};
-use crate::layout_graph::LayoutGraph;
-use crate::sizeless::HerdFence;
+use crate::go_rand::GoRand;
+use crate::layout_graph::cluster_workspace::ClusterWorkspace;
+use crate::layout_graph::ordinary_placement::{
+    Projection, apply_cluster_refinements, cluster_refinements, initial_cluster_links,
+};
+use crate::layout_graph::{LayoutGraph, Shape, tree_preprocess::TreePreprocess};
+use crate::sizeless::{ClusterRefinement, HerdFence};
 use crate::{Error, Graph};
 
 #[derive(Serialize)]
@@ -23,6 +28,7 @@ pub(in crate::layout_graph) struct PlacedWorkspace {
     pub scopes: Vec<PlacedScope>,
     pub nears: Vec<Vec<usize>>,
     pub herd_fences: Vec<Option<HerdFence>>,
+    pub cluster_refinements: Vec<ClusterRefinement>,
 }
 
 pub(in crate::layout_graph) fn place_all(
@@ -36,6 +42,90 @@ pub(in crate::layout_graph) fn place_all(
     }
     let topology = graph.tree_preprocess()?;
     let plan = ScopePlan::for_topology(graph, &topology, false)?;
+    place_scopes(
+        input,
+        graph,
+        &topology,
+        &plan,
+        ScopedClusters::default(),
+        seed,
+        orientation,
+    )
+}
+
+pub(in crate::layout_graph) fn place_grouped(
+    graph: &LayoutGraph,
+    topology: &TreePreprocess,
+    seed: i64,
+    orientation: &mut OrientationTrial,
+) -> Result<(PlacedWorkspace, ClusterWorkspace), Error> {
+    if graph.nodes.iter().any(|node| node.shape != Shape::Square)
+        || topology.nodes.len() != graph.nodes.len()
+        || topology.edges.len() != graph.edges.len()
+    {
+        return Err(Error::UnsupportedGraph);
+    }
+    let mut clusters =
+        ClusterWorkspace::collapse(graph, topology, &[], seed, &mut GoRand::new(seed))?;
+    if clusters.clusters.is_empty()
+        || clusters
+            .clusters
+            .iter()
+            .any(|cluster| cluster.container.is_some())
+    {
+        return Err(Error::UnsupportedGraph);
+    }
+    let active = clusters.project_layout(graph)?;
+    let topology = TreePreprocess::from_authored(&active);
+    let plan = ScopePlan::after_grouping(&active, &topology, false)?;
+    let projection = Projection::new(graph, &clusters)?;
+    let links = initial_cluster_links(&mut clusters)?;
+    let refinements = cluster_refinements(&clusters)?;
+    let mut placed = place_scopes(
+        &projection.graph,
+        &active,
+        &topology,
+        &plan,
+        ScopedClusters {
+            links: &links,
+            refinements: &refinements,
+        },
+        seed,
+        orientation,
+    )?;
+    let root = placed
+        .scopes
+        .iter()
+        .find(|scope| scope.container.is_none())
+        .ok_or(Error::InvalidGraph)?;
+    let positions = root
+        .nodes
+        .iter()
+        .map(|body| (body.id, body))
+        .collect::<HashMap<_, _>>();
+    for node in clusters.nodes.clone() {
+        let node = clusters.node_mut(node);
+        let body = positions.get(&node.id).ok_or(Error::InvalidGraph)?;
+        node.position = Some(body.position);
+        node.width = body.width;
+        node.height = body.height;
+    }
+    apply_cluster_refinements(
+        &mut clusters,
+        std::mem::take(&mut placed.cluster_refinements),
+    )?;
+    Ok((placed, clusters))
+}
+
+fn place_scopes(
+    input: &Graph,
+    graph: &LayoutGraph,
+    topology: &TreePreprocess,
+    plan: &ScopePlan,
+    clusters: ScopedClusters<'_>,
+    seed: i64,
+    orientation: &mut OrientationTrial,
+) -> Result<PlacedWorkspace, Error> {
     let node_slots: HashMap<_, _> = graph
         .nodes
         .iter()
@@ -50,13 +140,14 @@ pub(in crate::layout_graph) fn place_all(
         .collect();
     let mut near_work = MAX_NEAR_WORK;
     let common_uncles =
-        super::common_uncle::common_uncle_siblings(graph, &topology, &mut near_work)?;
+        super::common_uncle::common_uncle_siblings(graph, topology, &mut near_work)?;
     let mut herds = Herds::new(graph, &node_slots, &[])?;
     let mut projected = graph.clone();
     let mut interiors = HashMap::<_, Vec<PlacedBody>>::new();
     let mut placed = Vec::new();
     let mut global_nears = vec![Vec::new(); graph.nodes.len()];
     let mut herd_fences = vec![None; graph.nodes.len()];
+    let mut cluster_refinements = Vec::new();
     for visit in plan.visits() {
         let Visit::Place { slot, parent } = visit else {
             continue;
@@ -78,8 +169,10 @@ pub(in crate::layout_graph) fn place_all(
             edge_slots: &edge_slots,
             interiors: &interiors,
             common_uncles: &common_uncles,
+            clusters,
         };
         let direct = place_children(&local, scope, &nears, &herds, seed, orientation)?;
+        cluster_refinements.extend(direct.clusters);
         for hint in nears {
             global_nears[node_slots[&hint.id]]
                 .extend(hint.nears.iter().map(|near| node_slots[near]));
@@ -119,5 +212,6 @@ pub(in crate::layout_graph) fn place_all(
         scopes: placed,
         nears: global_nears,
         herd_fences,
+        cluster_refinements,
     })
 }

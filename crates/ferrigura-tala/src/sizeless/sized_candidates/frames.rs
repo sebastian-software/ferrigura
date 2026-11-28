@@ -8,7 +8,7 @@ use crate::layout_graph::HerdSide;
 use crate::sizeless::HerdFence;
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
-use super::super::FrameDescendant;
+use super::super::{ClusterLink, FrameDescendant};
 use super::{
     MAX_OPTIMIZATION_WORK, PlacementOrder, SizedCandidates, SizedEdgeCosts, SizedOptimizer, Work,
 };
@@ -185,18 +185,30 @@ pub(crate) struct ScopedBodies {
     pub fences: Vec<Option<HerdFence>>,
 }
 
+pub(crate) struct ScopedCosts<'a> {
+    pub frames: Option<FrameScoring<'a>>,
+    pub common_uncles: Vec<Vec<usize>>,
+    pub clusters: &'a [Option<ClusterLink>],
+}
+
 pub(crate) fn optimize_scoped_bodies(
     graph: &Graph,
     seed: i64,
     order: PlacementOrder<'_>,
     nears: &[Vec<usize>],
     herds: &[Option<HerdSide>],
-    frames: Option<FrameScoring<'_>>,
-    common_uncles: Vec<Vec<usize>>,
+    costs: ScopedCosts<'_>,
 ) -> Result<ScopedBodies, Error> {
-    let mut optimizer =
-        SizedOptimizer::new_with_scope_proximity(graph, seed, order, nears, herds, common_uncles)?;
-    if let Some(frames) = frames {
+    let mut optimizer = SizedOptimizer::new_with_scope_proximity(
+        graph,
+        seed,
+        order,
+        nears,
+        herds,
+        costs.common_uncles,
+    )?;
+    optimizer.scorer.set_clusters(costs.clusters);
+    if let Some(frames) = costs.frames {
         set_frame_metadata(&mut optimizer, frames.ids, frames.abductions)?;
         optimizer
             .scorer

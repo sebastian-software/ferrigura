@@ -1,0 +1,35 @@
+flowchart TB
+  subgraph Frame
+    A["A"]
+    B["B"]
+    C["C"]
+  end
+  Peer1["Peer1"]
+  Peer3["Peer3"]
+  Peer0["Peer0"]
+  Peer2["Peer2"]
+  Peer4["Peer4"]
+  Peer5["Peer5"]
+  Peer6["Peer6"]
+  A --> B
+  B --> C
+  C --> A
+  Peer1 --> Frame
+  Frame --> Peer3
+  Peer1 --> Peer0
+  Frame --> Peer2
+  Peer2 --> Peer4
+  Peer2 --> Peer5
+  Peer2 --> Peer6
+  Peer0 --> Peer6
+  Peer0 --> Peer6
+  Peer6 --> Peer0
+  Peer1 --> Peer3
+  Peer2 --> Peer6
+  Peer1 --> Peer4
+  Peer2 --> Peer4
+  Peer3 --> Peer0
+  Peer3 --> Peer0
+  Peer1 --> Peer5
+  Peer1 --> Peer5
+  Peer0 --> Peer2

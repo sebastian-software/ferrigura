@@ -41,13 +41,13 @@ pub(super) fn crossings(
 }
 
 fn classify_crossing(a: Point, b: Point, c: Point, d: Point) -> (bool, bool) {
-    let abc = orientation(a, b, c);
-    let abd = orientation(a, b, d);
+    let abc = score_orientation(a, b, c);
+    let abd = score_orientation(a, b, d);
     if equal_signs(abc, abd) {
         return (false, false);
     }
-    let cda = orientation(c, d, a);
-    let cdb = orientation(c, d, b);
+    let cda = score_orientation(c, d, a);
+    let cdb = score_orientation(c, d, b);
     if equal_signs(cda, cdb) {
         return (false, false);
     }
@@ -59,8 +59,38 @@ fn classify_crossing(a: Point, b: Point, c: Point, d: Point) -> (bool, bool) {
     (!shared, false)
 }
 
+fn score_orientation(p: Point, q: Point, r: Point) -> f64 {
+    if cfg!(target_arch = "aarch64") {
+        // Go on arm64 fuses the orientation subtraction with its second product.
+        // Preserve that rounding for fractional connector coordinates.
+        let pq_x = q.x - p.x;
+        let pr_y = r.y - p.y;
+        let clockwise = (q.y - p.y) * (r.x - p.x);
+        (-pq_x).mul_add(pr_y, clockwise)
+    } else {
+        orientation(p, q, r)
+    }
+}
+
 fn equal_signs(a: f64, b: f64) -> bool {
     a > 0.0 && b > 0.0 || a == 0.0 && b == 0.0 || a < 0.0 && b < 0.0
+}
+
+#[cfg(test)]
+#[test]
+fn crossing_uses_the_pinned_go_target_rounding_for_fractional_diagonals() {
+    let start = Point {
+        x: 253.0,
+        y: 673.310_344_827_586_3,
+    };
+    let end = Point {
+        x: 403.0,
+        y: 709.517_241_379_310_2,
+    };
+    assert_eq!(
+        classify_crossing(start, end, start, end),
+        (cfg!(target_arch = "aarch64"), false)
+    );
 }
 
 pub(crate) fn box_crosses_line(bounds: Box, first: Point, second: Point, padding: f64) -> bool {

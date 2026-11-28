@@ -80,6 +80,19 @@ pub fn dejitter_compound_routes(
     nodes: &mut [NodeGeometry],
     paths: &mut [Vec<Point>],
 ) -> Result<bool, Error> {
+    dejitter_compound_routes_with_clusters(graph, nodes, paths, &[])
+}
+
+/// Adjusts the restored compound route pass while retaining cluster geometry.
+/// Cluster flags use the same canonical D2 order as the positioned bodies.
+/// # Errors
+/// Rejects malformed cluster or route ownership and exhausted work.
+pub fn dejitter_compound_routes_with_clusters(
+    graph: &Graph,
+    nodes: &mut [NodeGeometry],
+    paths: &mut [Vec<Point>],
+    cluster_nodes: &[bool],
+) -> Result<bool, Error> {
     let mut translated = LayoutGraph::translate(graph)?;
     translated.prescale();
     let routing_order = CompoundRoutingOrder::new(&translated)?;
@@ -116,7 +129,10 @@ pub fn dejitter_compound_routes(
         RouteAdjustment {
             scorer: &scorer,
             compound: Some((&compound, &routing_order.incident)),
-            topology: DejitterTopology::default(),
+            topology: DejitterTopology {
+                cluster_nodes,
+                ..DejitterTopology::default()
+            },
         },
     )
 }

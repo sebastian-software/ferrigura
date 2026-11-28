@@ -144,22 +144,7 @@ pub(crate) fn prepare_routing(
         observe,
     )?;
     apply_positions(&mut placed.workspace, &bodies)?;
-    for refinement in cluster_refinements {
-        let Endpoint::Vessel(index) = placed.workspace.nodes[refinement.vessel] else {
-            return Err(Error::InvalidGraph);
-        };
-        let cluster = &mut placed.workspace.clusters[index];
-        cluster.desired_arrangement = refinement.desired;
-        cluster.arrangement = refinement.arrangement;
-        cluster.padding = refinement.padding;
-        let origin = cluster.vessel.position.ok_or(Error::InvalidGraph)?;
-        for (&member, geometry) in cluster.members.iter().zip(refinement.members) {
-            placed.workspace.authored[member].position = Some(Point {
-                x: origin.x + geometry.offset.x,
-                y: origin.y + geometry.offset.y,
-            });
-        }
-    }
+    apply_cluster_refinements(&mut placed.workspace, cluster_refinements)?;
     placed.workspace.expand();
     before_pad(&placed.workspace);
     for node in placed.workspace.nodes.clone() {
@@ -175,7 +160,32 @@ pub(crate) fn prepare_routing(
     Ok(())
 }
 
-fn cluster_refinements(workspace: &ClusterWorkspace) -> Result<Vec<ClusterRefinement>, Error> {
+pub(super) fn apply_cluster_refinements(
+    workspace: &mut ClusterWorkspace,
+    refinements: impl IntoIterator<Item = ClusterRefinement>,
+) -> Result<(), Error> {
+    for refinement in refinements {
+        let Endpoint::Vessel(index) = workspace.nodes[refinement.vessel] else {
+            return Err(Error::InvalidGraph);
+        };
+        let cluster = &mut workspace.clusters[index];
+        cluster.desired_arrangement = refinement.desired;
+        cluster.arrangement = refinement.arrangement;
+        cluster.padding = refinement.padding;
+        let origin = cluster.vessel.position.ok_or(Error::InvalidGraph)?;
+        for (&member, geometry) in cluster.members.iter().zip(refinement.members) {
+            workspace.authored[member].position = Some(Point {
+                x: origin.x + geometry.offset.x,
+                y: origin.y + geometry.offset.y,
+            });
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn cluster_refinements(
+    workspace: &ClusterWorkspace,
+) -> Result<Vec<ClusterRefinement>, Error> {
     let slots: HashMap<_, _> = workspace
         .nodes
         .iter()
@@ -747,7 +757,7 @@ fn local_component(
     Ok((owner, component, detached))
 }
 
-fn initial_cluster_links(
+pub(super) fn initial_cluster_links(
     component: &mut ClusterWorkspace,
 ) -> Result<Vec<Option<ClusterLink>>, Error> {
     // Build measured member offsets at a temporary origin. The sized pass
@@ -930,7 +940,9 @@ pub(super) fn synchronize_clusters(workspace: &mut ClusterWorkspace) {
     }
 }
 
-fn cluster_links(workspace: &ClusterWorkspace) -> Result<Vec<Option<ClusterLink>>, Error> {
+pub(super) fn cluster_links(
+    workspace: &ClusterWorkspace,
+) -> Result<Vec<Option<ClusterLink>>, Error> {
     let nodes: HashMap<_, _> = workspace
         .nodes
         .iter()

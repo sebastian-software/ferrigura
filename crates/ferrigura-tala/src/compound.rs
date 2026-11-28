@@ -14,17 +14,18 @@ use crate::flat::{
 use crate::labeling::{OrdinaryLabels, place_compound};
 use crate::layout_graph::{
     Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, Shape,
-    compound_routing_bodies_for_trial, tree_preprocess::TreePreprocess,
+    compound_routing_bodies_for_trial, grouped_compound_routing_geometry,
+    tree_preprocess::TreePreprocess,
 };
 use crate::ovg_seed::flat_search::{
-    DetourNode, DetourPolicy, FlatSearch, Flavor, HierarchyRouteNode, HierarchyRoutes,
-    OrdinaryEdge, PositionedText, Rectangle, RouteObstacles, TextOwner, Weights,
-    refine_hierarchy_corridors, refine_hierarchy_fan_ports, refine_ordinary_detours_with_policy,
-    swap_ports,
+    BranchTopology, DetourNode, DetourPolicy, FlatSearch, Flavor, HierarchyRouteNode,
+    HierarchyRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteObstacles, RoutingCluster,
+    TextOwner, Weights, fix_cluster_edge_branching, refine_hierarchy_corridors,
+    refine_hierarchy_fan_ports, refine_ordinary_detours_with_policy, swap_ports,
 };
 use crate::ovg_seed::{
     PortShape, RankedVisibility, compound_linked_visibility,
-    rectangular_ranked_compound_linked_visibility,
+    compound_linked_visibility_with_clusters, rectangular_ranked_compound_linked_visibility,
 };
 use crate::quality::{
     Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
@@ -35,6 +36,7 @@ use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate
 use crate::seed_selection::{Scored, coordinate_default};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
+mod crosshatch;
 mod rigid;
 pub use rigid::{RigidCapture, RigidRank, rigid_compound_checkpoint};
 
@@ -91,11 +93,76 @@ pub(crate) fn production_layout(graph: &Graph, translated: LayoutGraph) -> Resul
     Ok(CompoundWorkspace::new(graph, translated)?.select()?.layout)
 }
 
+/// Routes prepared compound bodies with any restored leaf clusters.
+/// Cluster member slots use the depth-first authored layout graph order.
+/// # Errors
+/// Rejects missing or duplicate bodies, incompatible topology, and exhausted routing work.
+pub fn route_positioned(
+    graph: &Graph,
+    nodes: Vec<NodeGeometry>,
+    clusters: &[RoutingCluster],
+) -> Result<Vec<EdgeGeometry>, Error> {
+    let workspace = CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?;
+    if nodes.len() != graph.nodes.len() {
+        return Err(Error::InvalidGraph);
+    }
+    let mut bodies: std::collections::HashMap<_, _> = nodes
+        .into_iter()
+        .map(|body| (body.id.clone(), body))
+        .collect();
+    let nodes = workspace
+        .translated
+        .nodes
+        .iter()
+        .map(|node| {
+            bodies
+                .remove(&graph.nodes[node.input_index].id)
+                .ok_or(Error::InvalidGraph)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut work = MAX_ROUTE_WORK;
+    let paths = workspace.route(&nodes, None, clusters, &mut work)?;
+    Ok(graph
+        .edges
+        .iter()
+        .zip(paths)
+        .map(|(edge, points)| EdgeGeometry {
+            id: edge.id.clone(),
+            points,
+            label: None,
+        })
+        .collect())
+}
+
+/// Straightens eligible shared cluster-port routes before the Dejitter pass.
+/// Nodes and cluster members use the depth-first authored graph order.
+/// # Errors
+/// Rejects invalid positioned geometry or a routing work limit violation.
+pub fn crosshatch_positioned(
+    input: &Graph,
+    nodes: &[NodeGeometry],
+    paths: &mut [Vec<Point>],
+    clusters: &[RoutingCluster],
+) -> Result<(), Error> {
+    let graph = LayoutGraph::translate(input)?;
+    if graph.nodes.len() != nodes.len()
+        || graph
+            .nodes
+            .iter()
+            .zip(nodes)
+            .any(|(node, body)| input.nodes[node.input_index].id != body.id)
+    {
+        return Err(Error::InvalidGraph);
+    }
+    crosshatch::apply(&graph, nodes, paths, clusters)
+}
+
 struct FinishedSeed {
     output: CompoundSeed,
     positioned: PositionedGraph,
     orientation: OrientationTrial,
     ranks: Option<Vec<Option<usize>>>,
+    clusters: Vec<RoutingCluster>,
 }
 
 struct CompoundWorkspace<'a> {
@@ -103,6 +170,7 @@ struct CompoundWorkspace<'a> {
     translated: LayoutGraph,
     order: CompoundRoutingOrder,
     global: LayoutGraph,
+    grouped: bool,
 }
 
 impl<'a> CompoundWorkspace<'a> {
@@ -119,12 +187,22 @@ impl<'a> CompoundWorkspace<'a> {
         if order.subgraphs.len() != 1 {
             return Err(Error::UnsupportedGraph);
         }
-        let global = translated.reordered(&order.nodes, &order.edges)?;
+        let topology = translated.tree_preprocess()?;
+        let grouped = !translated
+            .leaf_clusters(&topology, &[])?
+            .clusters
+            .is_empty();
+        let global = if grouped {
+            restored_graph(&translated, &order, &order.nodes, &order.edges)?
+        } else {
+            translated.reordered(&order.nodes, &order.edges)?
+        };
         Ok(Self {
             input,
             translated,
             order,
             global,
+            grouped,
         })
     }
 
@@ -333,9 +411,10 @@ impl<'a> CompoundWorkspace<'a> {
         let plan = rigid::proposal(self.input, &before.candidate.output.layout)
             .map_err(|_| TrialFailure::Rejected)?
             .ok_or(TrialFailure::Rejected)?;
+        let clusters = &before.candidate.clusters;
         let mut work = MAX_ROUTE_WORK;
         let paths = self
-            .route(&plan.nodes, Some(&plan.levels), &mut work)
+            .route(&plan.nodes, Some(&plan.levels), clusters, &mut work)
             .map_err(|_| TrialFailure::Rejected)?;
         let seed = before.candidate.output.seed;
         let position = self.positioned_layout(&plan.nodes, paths);
@@ -345,10 +424,19 @@ impl<'a> CompoundWorkspace<'a> {
             .iter()
             .map(|&slot| plan.levels[slot])
             .collect();
-        let completion =
-            complete(&self.global, position, Some(&ranks)).map_err(|_| TrialFailure::Rejected)?;
+        let remapped = self
+            .solver_clusters(clusters)
+            .map_err(|_| TrialFailure::Rejected)?;
+        let completion = complete(&self.global, position, Some(&ranks), &remapped)
+            .map_err(|_| TrialFailure::Rejected)?;
         let proposal = self
-            .attempt_result(seed, completion, OrientationTrial::default(), Some(&ranks))
+            .attempt_result(
+                seed,
+                completion,
+                OrientationTrial::default(),
+                Some(&ranks),
+                clusters.to_vec(),
+            )
             .map_err(|_| TrialFailure::Rejected)?;
         if !proposal.score.compare(before.score).is_lt() {
             return Err(TrialFailure::Rejected);
@@ -391,13 +479,24 @@ impl<'a> CompoundWorkspace<'a> {
                 label: None,
             })
             .collect();
-        let complete = finish(&self.global, Layout { nodes, edges }, paths, false)
+        let clusters = &proposal.candidate.clusters;
+        let remapped = self
+            .solver_clusters(clusters)
             .map_err(|_| TrialFailure::Rejected)?;
+        let complete = finish(
+            &self.global,
+            Layout { nodes, edges },
+            paths,
+            false,
+            &remapped,
+        )
+        .map_err(|_| TrialFailure::Rejected)?;
         self.attempt_result(
             proposal.candidate.output.seed,
             complete,
             OrientationTrial::default(),
             proposal.candidate.ranks.as_deref(),
+            clusters.to_vec(),
         )
         .map_err(|_| TrialFailure::Rejected)
     }
@@ -407,15 +506,43 @@ impl<'a> CompoundWorkspace<'a> {
         seed: i64,
         mut orientation: OrientationTrial,
     ) -> Result<Scored<FinishedSeed>, Error> {
-        let mut nodes = compound_routing_bodies_for_trial(self.input, seed, &mut orientation)?;
+        let (mut nodes, clusters) = if self.grouped {
+            grouped_compound_routing_geometry(self.input, &self.translated, seed, &mut orientation)?
+        } else {
+            (
+                compound_routing_bodies_for_trial(self.input, seed, &mut orientation)?,
+                Vec::new(),
+            )
+        };
         let mut work = MAX_ROUTE_WORK;
-        let mut paths = self.route(&nodes, None, &mut work)?;
-        if crate::sizeless::dejitter_compound_routes(self.input, &mut nodes, &mut paths)? {
-            paths = self.route(&nodes, None, &mut work)?;
+        let mut paths = self.route(&nodes, None, &clusters, &mut work)?;
+        crosshatch::apply(&self.translated, &nodes, &mut paths, &clusters)?;
+        let cluster_nodes: Vec<_> = cluster_membership(nodes.len(), &clusters)?
+            .iter()
+            .map(Option::is_some)
+            .collect();
+        if crate::sizeless::dejitter_compound_routes_with_clusters(
+            self.input,
+            &mut nodes,
+            &mut paths,
+            &cluster_nodes,
+        )? {
+            paths = self.route(&nodes, None, &clusters, &mut work)?;
         }
         let layout = self.positioned_layout(&nodes, paths);
-        let completion = complete(&self.global, layout, None)?;
-        self.attempt_result(seed, completion, orientation, None)
+        let remapped = self.solver_clusters(&clusters)?;
+        let completion = complete(&self.global, layout, None, &remapped)?;
+        self.attempt_result(seed, completion, orientation, None, clusters)
+    }
+
+    fn solver_clusters(&self, clusters: &[RoutingCluster]) -> Result<Vec<RoutingCluster>, Error> {
+        if clusters.is_empty() {
+            return Ok(Vec::new());
+        }
+        remap_clusters(
+            clusters,
+            &indexed_slots(self.translated.nodes.len(), &self.order.nodes),
+        )
     }
 
     fn positioned_layout(&self, nodes: &[NodeGeometry], mut paths: Vec<Vec<Point>>) -> Layout {
@@ -445,6 +572,7 @@ impl<'a> CompoundWorkspace<'a> {
         completion: Completion,
         orientation: OrientationTrial,
         ranks: Option<&[Option<usize>]>,
+        clusters: Vec<RoutingCluster>,
     ) -> Result<Scored<FinishedSeed>, Error> {
         let Completion {
             nodes,
@@ -475,6 +603,7 @@ impl<'a> CompoundWorkspace<'a> {
                 positioned,
                 orientation,
                 ranks: ranks.map(<[_]>::to_vec),
+                clusters,
             },
         })
     }
@@ -483,11 +612,12 @@ impl<'a> CompoundWorkspace<'a> {
         &self,
         nodes: &[NodeGeometry],
         ranks: Option<&[Option<usize>]>,
+        clusters: &[RoutingCluster],
         work: &mut usize,
     ) -> Result<Vec<Vec<Point>>, Error> {
         let mut routes = vec![Vec::new(); self.translated.edges.len()];
         for scope in &self.order.subgraphs {
-            self.route_scope(scope, nodes, ranks, &mut routes, work)?;
+            self.route_scope(scope, nodes, ranks, clusters, &mut routes, work)?;
         }
         if routes.iter().any(|path| path.len() < 2) {
             return Err(Error::InvalidGraph);
@@ -500,6 +630,7 @@ impl<'a> CompoundWorkspace<'a> {
         scope: &Component,
         nodes: &[NodeGeometry],
         ranks: Option<&[Option<usize>]>,
+        clusters: &[RoutingCluster],
         routes: &mut [Vec<Point>],
         work: &mut usize,
     ) -> Result<(), Error> {
@@ -518,6 +649,7 @@ impl<'a> CompoundWorkspace<'a> {
             .collect();
         let node_slots = indexed_slots(nodes.len(), &scope.nodes);
         let edge_slots = indexed_slots(routes.len(), &scope.edges);
+        let clusters = remap_clusters(clusters, &node_slots)?;
         let topology = PositionedTopology {
             shapes: scope
                 .nodes
@@ -592,10 +724,11 @@ impl<'a> CompoundWorkspace<'a> {
                 },
             )?
         } else {
-            topology.visibility(&bodies)?
+            topology.clustered_visibility(&bodies, &clusters)?
         };
         let labels = vec![None; bodies.len()];
-        let search = topology.search(&visibility, &bodies, &labels)?;
+        let mut search = topology.search(&visibility, &bodies, &labels)?;
+        search.set_clusters(clusters)?;
         let is_top_down = ranks
             .as_ref()
             .is_some_and(|levels| levels.first().is_some_and(Option::is_some));
@@ -620,21 +753,93 @@ fn indexed_slots(size: usize, order: &[usize]) -> Vec<Option<usize>> {
     slots
 }
 
+fn remap_clusters(
+    clusters: &[RoutingCluster],
+    slots: &[Option<usize>],
+) -> Result<Vec<RoutingCluster>, Error> {
+    clusters
+        .iter()
+        .map(|cluster| {
+            Ok(RoutingCluster {
+                members: cluster
+                    .members
+                    .iter()
+                    .map(|&member| {
+                        slots
+                            .get(member)
+                            .copied()
+                            .flatten()
+                            .ok_or(Error::InvalidGraph)
+                    })
+                    .collect::<Result<_, _>>()?,
+                arrangement: cluster.arrangement,
+                desired: cluster.desired,
+            })
+        })
+        .collect()
+}
+
+fn cluster_membership(
+    nodes: usize,
+    clusters: &[RoutingCluster],
+) -> Result<Vec<Option<usize>>, Error> {
+    if clusters.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut membership = vec![None; nodes];
+    for (index, cluster) in clusters.iter().enumerate() {
+        if cluster.members.len() < 2 {
+            return Err(Error::InvalidGraph);
+        }
+        for &node in &cluster.members {
+            if membership
+                .get_mut(node)
+                .ok_or(Error::InvalidGraph)?
+                .replace(index)
+                .is_some()
+            {
+                return Err(Error::InvalidGraph);
+            }
+        }
+    }
+    Ok(membership)
+}
+
 /// Replays the route tail for a positioned rectangle compound in solver order.
 /// Routes use layout-time orientation after source-only arrows are reversed.
 ///
 /// # Errors
 /// Rejects inconsistent or unsupported topology and exhausted route or label work.
 pub fn complete_positioned(input: &Graph, layout: Layout) -> Result<PositionedCompound, Error> {
+    complete_positioned_with_clusters(input, layout, &[])
+}
+
+/// Replays the positioned compound route tail with restored cluster members.
+/// Cluster member slots use the depth-first authored layout graph order.
+/// # Errors
+/// Rejects inconsistent ownership, missing paths and exhausted route work.
+pub fn complete_positioned_with_clusters(
+    input: &Graph,
+    layout: Layout,
+    clusters: &[RoutingCluster],
+) -> Result<PositionedCompound, Error> {
     let graph = LayoutGraph::translate(input)?;
     let (nodes, edges) = graph.order_for_layout(input, &layout)?;
-    let graph = graph.reordered(&nodes, &edges)?;
+    let remapped = remap_clusters(clusters, &indexed_slots(graph.nodes.len(), &nodes))?;
+    let graph = if clusters.is_empty() {
+        graph.reordered(&nodes, &edges)?
+    } else {
+        let mut measured = graph.clone();
+        measured.prescale();
+        let routing = CompoundRoutingOrder::new(&measured)?;
+        restored_graph(&graph, &routing, &nodes, &edges)?
+    };
     let Completion {
         nodes,
         edges,
         evaluation,
         ..
-    } = complete(&graph, layout, None)?;
+    } = complete(&graph, layout, None, &remapped)?;
     Ok(PositionedCompound {
         layout: Layout {
             nodes,
@@ -642,6 +847,32 @@ pub fn complete_positioned(input: &Graph, layout: Layout) -> Result<PositionedCo
         },
         evaluation,
     })
+}
+
+fn restored_graph(
+    graph: &LayoutGraph,
+    routing: &CompoundRoutingOrder,
+    nodes: &[usize],
+    edges: &[usize],
+) -> Result<LayoutGraph, Error> {
+    let node_slots = indexed_slots(graph.nodes.len(), nodes);
+    let edge_slots = indexed_slots(graph.edges.len(), edges);
+    let mut restored = graph.reordered(nodes, edges)?;
+    let translate = |members: &[usize]| {
+        members
+            .iter()
+            .map(|&member| node_slots[member].ok_or(Error::InvalidGraph))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    restored.roots = translate(&routing.children[0])?;
+    for (node, &slot) in restored.nodes.iter_mut().zip(nodes) {
+        node.children = translate(&routing.children[slot + 1])?;
+        node.incident_edges = routing.incident[slot]
+            .iter()
+            .map(|&edge| edge_slots[edge].ok_or(Error::InvalidGraph))
+            .collect::<Result<_, _>>()?;
+    }
+    Ok(restored)
 }
 
 struct Completion {
@@ -655,6 +886,7 @@ fn complete(
     graph: &LayoutGraph,
     mut layout: Layout,
     ranks: Option<&[Option<usize>]>,
+    clusters: &[RoutingCluster],
 ) -> Result<Completion, Error> {
     crate::simplify::simplify_translated(graph, &mut layout)?;
     let mut paths = take_paths(&mut layout.edges);
@@ -701,10 +933,29 @@ fn complete(
         crate::placement::routed_inventory::validate(graph, &layout.edges, &mut work)?;
     }
     let mut paths = take_paths(&mut layout.edges);
+    if !clusters.is_empty() {
+        let membership = cluster_membership(layout.nodes.len(), clusters)?;
+        let mut branch_work = MAX_SELECTED_ROUTE_WORK;
+        let arrangements: Vec<_> = clusters
+            .iter()
+            .map(|cluster| (cluster.arrangement == cluster.desired).then_some(cluster.arrangement))
+            .collect();
+        fix_cluster_edge_branching(
+            &layout.nodes,
+            BranchTopology {
+                edge_owners: &topology.pairs,
+                incident: &topology.incident,
+                member_clusters: &membership,
+                arrangements: &arrangements,
+            },
+            &mut paths,
+            &mut branch_work,
+        )?;
+    }
     if let Some(shapes) = shapes {
         trace_shape_ports(&layout.nodes, shapes, &topology.pairs, &mut paths)?;
     }
-    finish(graph, layout, paths, ranks.is_none())
+    finish(graph, layout, paths, ranks.is_none(), clusters)
 }
 
 fn finish(
@@ -712,6 +963,7 @@ fn finish(
     mut layout: Layout,
     mut paths: Vec<Vec<Point>>,
     finish_channels: bool,
+    clusters: &[RoutingCluster],
 ) -> Result<Completion, Error> {
     let bodies: Vec<_> = layout.nodes.iter().map(body_box).collect();
     // Compound placement currently admits graphs without loops.
@@ -754,7 +1006,7 @@ fn finish(
         .collect::<Vec<_>>();
     crate::normalize::normalize_routed(&mut layout.nodes, &mut edges)?;
     crate::flat::validate_authored(graph, &layout.nodes, &edges)?;
-    let positioned = positioned_graph(graph, &layout.nodes, &edges, &captions);
+    let positioned = positioned_graph(graph, &layout.nodes, &edges, &captions, clusters)?;
     let evaluation = crate::quality::evaluate(&positioned, None).map_err(evaluation_error)?;
     Ok(Completion {
         nodes: layout.nodes,
@@ -809,6 +1061,25 @@ impl PositionedTopology {
             &self.pairs,
             &self.incident,
             self.shape_ports(),
+        )
+    }
+
+    fn clustered_visibility(
+        &self,
+        nodes: &[NodeGeometry],
+        clusters: &[RoutingCluster],
+    ) -> Result<crate::ovg_seed::LinkedVisibility, Error> {
+        if clusters.is_empty() {
+            return self.visibility(nodes);
+        }
+        compound_linked_visibility_with_clusters(
+            nodes,
+            &self.parents,
+            &self.containers,
+            &self.pairs,
+            &self.incident,
+            self.shape_ports(),
+            clusters,
         )
     }
 
@@ -931,27 +1202,37 @@ fn positioned_graph(
     bodies: &[NodeGeometry],
     routes: &[RoutedEdge],
     captions: &OrdinaryLabels,
-) -> PositionedGraph {
+    clusters: &[RoutingCluster],
+) -> Result<PositionedGraph, Error> {
+    let membership = cluster_membership(graph.nodes.len(), clusters)?;
     let boxes = captions.node_boxes_for(bodies.iter().map(body_box));
     let nodes = bodies
         .iter()
         .zip(&graph.nodes)
         .zip(boxes.iter().zip(&captions.node_label_outside))
-        .map(|((body, node), (&label, &outside_label))| PositionedNode {
-            body: body_box(body),
-            container: node.parent,
-            effective_container: node.parent,
-            ancestry_parent: node.parent,
-            is_container: !node.children.is_empty(),
-            clustered: false,
-            label,
-            outside_label,
-            icon: None,
-            outside_icon_reserve: None,
-            fixed_top_left: None,
-            modifier_extension: None,
-            loop_offsets: [0.0; 4],
-        })
+        .enumerate()
+        .map(
+            |(index, ((body, node), (&label, &outside_label)))| PositionedNode {
+                body: body_box(body),
+                container: node.parent,
+                effective_container: node.parent,
+                ancestry_parent: membership
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .map(|cluster| graph.nodes.len() + cluster)
+                    .or(node.parent),
+                is_container: !node.children.is_empty(),
+                clustered: membership.get(index).is_some_and(Option::is_some),
+                label,
+                outside_label,
+                icon: None,
+                outside_icon_reserve: None,
+                fixed_top_left: None,
+                modifier_extension: None,
+                loop_offsets: [0.0; 4],
+            },
+        )
         .collect();
     let edges = routes
         .iter()
@@ -974,11 +1255,14 @@ fn positioned_graph(
             target_arrowhead_label: None,
         })
         .collect();
-    PositionedGraph {
+    Ok(PositionedGraph {
         nodes,
         edges,
-        detached_ancestry: Vec::new(),
-    }
+        detached_ancestry: clusters
+            .iter()
+            .map(|group| graph.nodes[group.members[0]].parent)
+            .collect(),
+    })
 }
 
 #[cfg(test)]

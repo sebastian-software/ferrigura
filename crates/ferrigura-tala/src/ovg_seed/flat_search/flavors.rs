@@ -188,7 +188,8 @@ impl FlatSearch<'_> {
         work: &mut usize,
     ) -> Result<Option<FlavorRoutes>, Error> {
         let fixed = fixed_loops.iter().map(FixedPath::Loop).collect::<Vec<_>>();
-        self.route_flavor_with_topology(flavor, node_ids, edges, &fixed, &HashSet::new(), work)
+        let clustered = self.clusters.owners().collect();
+        self.route_flavor_with_topology(flavor, node_ids, edges, &fixed, &clustered, work)
     }
 
     pub(crate) fn route_flavor_with_topology(
@@ -350,7 +351,8 @@ impl FlatSearch<'_> {
         work: &mut usize,
     ) -> Result<Option<FlavorRoutes>, Error> {
         let fixed = fixed_loops.iter().map(FixedPath::Loop).collect::<Vec<_>>();
-        self.select_flavor_with_topology(node_ids, edges, &fixed, &HashSet::new(), work)
+        let clustered = self.clusters.owners().collect();
+        self.select_flavor_with_topology(node_ids, edges, &fixed, &clustered, work)
     }
 
     pub(crate) fn select_flavor_with_topology(

@@ -21,6 +21,17 @@ pub(super) fn add(
     edges: &[[usize; 2]],
     containers: Option<&[bool]>,
 ) {
+    add_with_cluster_bounds(seed, bounds, nearby, edges, containers, &[]);
+}
+
+pub(super) fn add_with_cluster_bounds(
+    seed: &mut VisibilitySeed,
+    bounds: &[Bounds],
+    nearby: usize,
+    edges: &[[usize; 2]],
+    containers: Option<&[bool]>,
+    clusters: &[Option<Bounds>],
+) {
     let lines = PortLines::new(&seed.vertices);
     let mut occupied: HashSet<_> = seed.vertices.iter().map(|v| point_key(v.point)).collect();
     for &[source, target] in edges {
@@ -29,7 +40,7 @@ pub(super) fn add(
         }
         let mut candidates = Vec::new();
         perimeter(seed, bounds, [source, target], &mut candidates);
-        halfway(seed, bounds, [source, target], &mut candidates);
+        halfway(seed, bounds, [source, target], clusters, &mut candidates);
         for point in candidates {
             if occupied.contains(&point_key(point))
                 || bounds.iter().enumerate().skip(nearby).any(|(index, node)| {
@@ -83,21 +94,35 @@ fn perimeter(seed: &VisibilitySeed, bounds: &[Bounds], edge: [usize; 2], out: &m
     ]);
 }
 
-fn halfway(seed: &VisibilitySeed, bounds: &[Bounds], edge: [usize; 2], out: &mut Vec<Point>) {
+fn halfway(
+    seed: &VisibilitySeed,
+    bounds: &[Bounds],
+    edge: [usize; 2],
+    clusters: &[Option<Bounds>],
+    out: &mut Vec<Point>,
+) {
     let [a, b] = edge.map(|index| &bounds[index]);
+    let [around_a, around_b] = edge.map(|index| {
+        let own = bounds[index];
+        clusters.get(index).copied().flatten().unwrap_or(Bounds {
+            right: own.right.round(),
+            bottom: own.bottom.round(),
+            ..own
+        })
+    });
     // The relative orientation uses strict rectangle separation. Go rounds
     // the bottom-right coordinates only when computing the halfway line.
     let between_y = if b.bottom < a.top {
-        Some((a.top + b.bottom.round()) / 2.0)
+        Some((around_a.top + around_b.bottom) / 2.0)
     } else if a.bottom < b.top {
-        Some((b.top + a.bottom.round()) / 2.0)
+        Some((around_b.top + around_a.bottom) / 2.0)
     } else {
         None
     };
     let between_x = if b.right < a.left {
-        Some((a.left + b.right.round()) / 2.0)
+        Some((around_a.left + around_b.right) / 2.0)
     } else if a.right < b.left {
-        Some((b.left + a.right.round()) / 2.0)
+        Some((around_b.left + around_a.right) / 2.0)
     } else {
         None
     };

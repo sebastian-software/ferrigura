@@ -12,6 +12,7 @@ use crate::go_rand::GoRand;
 use crate::{Error, Point};
 
 mod cleanup;
+mod projection;
 
 /// Placement topology keeps authored slots separate from synthetic vessels.
 #[derive(Clone, Debug)]

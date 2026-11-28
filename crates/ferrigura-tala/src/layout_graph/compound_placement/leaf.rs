@@ -12,8 +12,10 @@ use super::{
     FittedContainer, Herds, MAX_NEAR_WORK, NodeNears, PlacedBody, Scope, ScopePlan, Visit,
 };
 use crate::layout_graph::{Component, LayoutGraph, reachability};
-use crate::sizeless::HerdFence;
 use crate::sizeless::measured::MeasuredComponent;
+use crate::sizeless::{
+    ClusterLink, ClusterRefinement, HerdFence, ScopedCosts, optimize_local_clusters,
+};
 use crate::sizeless::{
     FrameAbduction, FrameDescendant, FrameScoring, RelativeBody, combine_flat_components,
     direct_flat_component_for_trial, optimize_scoped_bodies,
@@ -61,6 +63,7 @@ pub(in crate::layout_graph) fn place_all(
         edge_slots: &edge_slots,
         interiors: &HashMap::new(),
         common_uncles: &common_uncles,
+        clusters: ScopedClusters::default(),
     };
     let mut positioned: HashMap<_, _> = positioned_frames
         .iter()
@@ -125,12 +128,20 @@ pub(super) struct LocalInputs<'a> {
     pub edge_slots: &'a HashMap<i64, usize>,
     pub interiors: &'a HashMap<i64, Vec<PlacedBody>>,
     pub common_uncles: &'a [Option<Arc<[usize]>>],
+    pub clusters: ScopedClusters<'a>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct ScopedClusters<'a> {
+    pub links: &'a [Option<ClusterLink>],
+    pub refinements: &'a [ClusterRefinement],
 }
 
 pub(super) struct ScopedChildren {
     pub bodies: Vec<PlacedBody>,
     pub fences: Vec<(i64, Option<HerdFence>)>,
     pub mirrored: HashMap<i64, Vec<PlacedBody>>,
+    pub clusters: Vec<ClusterRefinement>,
 }
 
 pub(super) fn place_children(
@@ -151,6 +162,7 @@ pub(super) fn place_children(
     let mut numeric_ids = Vec::with_capacity(scope.nodes.len());
     let mut fences = Vec::with_capacity(scope.nodes.len());
     let mut mirrored = HashMap::new();
+    let mut clusters = Vec::new();
     for component in &components {
         let part = MeasuredComponent::project_scope(
             state.input,
@@ -196,26 +208,81 @@ pub(super) fn place_children(
                     .collect(),
             })
             .collect::<Result<Vec<_>, Error>>()?;
+        let project_link = |index: usize| {
+            let mut link = state.clusters.links.get(index).copied().flatten()?;
+            let projected = |slot: usize| local.get(&state.graph.nodes[slot].id).copied();
+            link.vessel = projected(link.vessel)?;
+            link.other_external = link.other_external.and_then(projected);
+            Some(link)
+        };
+        let mut cluster_links = if state.clusters.links.is_empty() {
+            Vec::new()
+        } else {
+            component
+                .edges
+                .iter()
+                .map(|&edge| project_link(edge))
+                .collect()
+        };
         let mut placed = optimize_scoped_bodies(
             &part.graph,
             seed,
             part.order(),
             &nears,
             &herd_sides,
-            frames,
-            common_uncles,
+            ScopedCosts {
+                frames,
+                common_uncles,
+                clusters: &cluster_links,
+            },
         )?;
-        if let Some((descendants, _)) = &geometry {
-            mirrored.extend(direct_compound_component(
+        let global_slot = |local: usize| state.node_slots[&part.node_ids[local]];
+        let mut local_clusters = state
+            .clusters
+            .refinements
+            .iter()
+            .filter_map(|cluster| {
+                let vessel = local.get(&state.graph.nodes[cluster.vessel].id).copied()?;
+                let mut cluster = cluster.clone();
+                cluster.vessel = vessel;
+                cluster.external = cluster
+                    .external
+                    .iter()
+                    .filter_map(|&external| local.get(&state.graph.nodes[external].id).copied())
+                    .collect();
+                Some(cluster)
+            })
+            .collect::<Vec<_>>();
+        if !local_clusters.is_empty() {
+            optimize_local_clusters(
+                &part.graph,
+                &mut placed.nodes,
+                part.order(),
+                &mut local_clusters,
+                &mut cluster_links,
+            )?;
+        }
+        let axes = if let Some((descendants, _)) = &geometry {
+            let directed = direct_compound_component(
                 state,
                 scope,
                 &part,
                 &mut placed.nodes,
                 descendants,
                 orientation,
-            )?);
+            )?;
+            mirrored.extend(directed.contents);
+            directed.axes
         } else {
-            direct_flat_component_for_trial(&part.graph, &mut placed.nodes, orientation)?;
+            direct_flat_component_for_trial(&part.graph, &mut placed.nodes, orientation)?
+        };
+        for mut cluster in local_clusters {
+            cluster.mirror_members(&placed.nodes[cluster.vessel], axes);
+            cluster.vessel = global_slot(cluster.vessel);
+            for external in &mut cluster.external {
+                *external = global_slot(*external);
+            }
+            clusters.push(cluster);
         }
         fences.extend(part.node_ids.iter().copied().zip(placed.fences));
         numeric_ids.extend(part.node_ids);
@@ -250,6 +317,7 @@ pub(super) fn place_children(
         bodies,
         fences,
         mirrored,
+        clusters,
     })
 }
 

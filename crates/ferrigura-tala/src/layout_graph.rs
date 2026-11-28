@@ -565,6 +565,26 @@ pub fn compound_node_placement_checkpoint(
     .scopes)
 }
 
+/// Captures the installed root clusters and active bodies after compound placement.
+///
+/// # Errors
+/// Rejects unsupported grouping and invalid or exhausted placement work.
+pub fn grouped_compound_placement_checkpoint(
+    graph: &Graph,
+    seed: i64,
+) -> Result<impl Serialize, Error> {
+    let mut translated = LayoutGraph::translate(graph)?;
+    translated.prescale();
+    let topology = translated.tree_preprocess()?;
+    let (_, grouped) = compound_placement::workspace::place_grouped(
+        &translated,
+        &topology,
+        seed,
+        &mut OrientationTrial::default(),
+    )?;
+    Ok(grouped.capture(&translated))
+}
+
 pub(crate) fn wrap_compound_frame(graph: &LayoutGraph, frame: usize, nodes: &mut [NodeGeometry]) {
     compound_placement::fitting::wrap(graph, frame, nodes);
 }
@@ -693,11 +713,152 @@ fn refined_compound(
         graph,
         &translated,
         &nodes,
-        placed.nears,
-        placed.herd_fences,
+        crate::sizeless::CompoundProximity {
+            nears: placed.nears,
+            herd_fences: placed.herd_fences,
+        },
+        crate::sizeless::CompoundGroups::default(),
         trace,
         orientation,
     )
+}
+
+/// Records the placed and restored geometry of one rooted grouped compound seed.
+///
+/// # Errors
+/// Rejects unsupported grouping and invalid or exhausted placement work.
+pub fn grouped_compound_refinement_checkpoint(
+    graph: &Graph,
+    seed: i64,
+) -> Result<impl Serialize, Error> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Capture {
+        refinement: crate::sizeless::CompoundSwapCheckpoint,
+        cleanup: ClusterPlacementCapture,
+        routing_ready: ClusterPlacementCapture,
+    }
+    let mut translated = LayoutGraph::translate(graph)?;
+    translated.prescale();
+    let (mut grouped, refinement) =
+        refine_grouped_compound(&translated, seed, true, &mut OrientationTrial::default())?;
+    let cleanup = grouped.capture(&translated);
+    pad_grouped_compound(&mut grouped)?;
+    Ok(Capture {
+        refinement: refinement.ok_or(Error::InvalidGraph)?,
+        cleanup,
+        routing_ready: grouped.capture(&translated),
+    })
+}
+
+fn refine_grouped_compound(
+    graph: &LayoutGraph,
+    seed: i64,
+    trace: bool,
+    orientation: &mut OrientationTrial,
+) -> Result<
+    (
+        cluster_workspace::ClusterWorkspace,
+        Option<crate::sizeless::CompoundSwapCheckpoint>,
+    ),
+    Error,
+> {
+    use crate::sizeless::{CompoundGroups, CompoundProximity};
+    use ordinary_placement::{
+        Projection, apply_cluster_refinements, apply_positions, cluster_links, cluster_refinements,
+        positions,
+    };
+
+    let topology = graph.tree_preprocess()?;
+    let (placed, mut grouped) =
+        compound_placement::workspace::place_grouped(graph, &topology, seed, orientation)?;
+    let active = grouped.project_layout(graph)?;
+    let projection = Projection::new(graph, &grouped)?;
+    let bodies = positions(&grouped)?;
+    let vessels: Vec<_> = grouped
+        .nodes
+        .iter()
+        .map(|node| matches!(node, leaf_clusters::Endpoint::Vessel(_)))
+        .collect();
+    let mut geometry = cluster_refinements(&grouped)?;
+    let mut links = cluster_links(&grouped)?;
+    let (bodies, refinement) = crate::sizeless::refine_compound(
+        &projection.graph,
+        &active,
+        &bodies,
+        CompoundProximity {
+            nears: placed.nears,
+            herd_fences: placed.herd_fences,
+        },
+        CompoundGroups {
+            vessels: &vessels,
+            geometry: &mut geometry,
+            links: &mut links,
+        },
+        trace,
+        orientation,
+    )?;
+    apply_positions(&mut grouped, &bodies)?;
+    apply_cluster_refinements(&mut grouped, geometry)?;
+    grouped.expand();
+    Ok((grouped, refinement))
+}
+
+pub(crate) fn grouped_compound_routing_geometry(
+    input: &Graph,
+    translated: &LayoutGraph,
+    seed: i64,
+    orientation: &mut OrientationTrial,
+) -> Result<
+    (
+        Vec<NodeGeometry>,
+        Vec<crate::ovg_seed::flat_search::RoutingCluster>,
+    ),
+    Error,
+> {
+    use crate::ovg_seed::flat_search::RoutingCluster;
+
+    let (mut grouped, _) = refine_grouped_compound(translated, seed, false, orientation)?;
+    pad_grouped_compound(&mut grouped)?;
+    let nodes = grouped
+        .authored
+        .iter()
+        .zip(&translated.nodes)
+        .map(|(node, authored)| {
+            let point = node.position.ok_or(Error::InvalidGraph)?;
+            Ok(NodeGeometry {
+                id: input.nodes[authored.input_index].id.clone(),
+                x: point.x,
+                y: point.y,
+                width: node.width,
+                height: node.height,
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    grouped.clusters.sort_by_key(|cluster| cluster.vessel.id);
+    let clusters = grouped
+        .clusters
+        .into_iter()
+        .map(|cluster| RoutingCluster {
+            members: cluster.members,
+            arrangement: cluster.arrangement,
+            desired: cluster.desired_arrangement,
+        })
+        .collect();
+    Ok((nodes, clusters))
+}
+
+fn pad_grouped_compound(workspace: &mut cluster_workspace::ClusterWorkspace) -> Result<(), Error> {
+    for node in workspace.nodes.clone() {
+        let point = workspace
+            .node_mut(node)
+            .position
+            .as_mut()
+            .ok_or(Error::InvalidGraph)?;
+        point.x += 1_000.0;
+        point.y += 1_000.0;
+    }
+    Ok(())
 }
 
 struct Topology<'a> {
