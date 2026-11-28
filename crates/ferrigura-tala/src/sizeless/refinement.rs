@@ -18,7 +18,7 @@ use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at,
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, order_ranks};
 use crate::layout_graph::{
     Component, Direction, LayoutGraph, OrientationTrial, compound_child_fit_shift,
-    compound_frame_inside, tree_preprocess::TreePreprocess, wrap_compound_frame,
+    compound_frame_inside, geometry::crossings::segments_cross, tree_preprocess::TreePreprocess, wrap_compound_frame,
 };
 use crate::placement::{PackFrame, PackScope, repack_compound_scope};
 use crate::routing::LoopExtents;
@@ -1155,14 +1155,4 @@ pub(super) fn cell_size(nodes: &[NodeGeometry]) -> f64 {
 
 pub(super) fn exact_overlap(a: &NodeGeometry, b: &NodeGeometry) -> bool {
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
-}
-
-fn segments_cross(u0: Point, u1: Point, v0: Point, v1: Point) -> bool {
-    let denominator = (u1.y - u0.y) * (v1.x - v0.x) - (u1.x - u0.x) * (v1.y - v0.y);
-    if denominator == 0.0 {
-        return false;
-    }
-    let s = ((v1.x - v0.x) * (v0.y - u0.y) - (v1.y - v0.y) * (v0.x - u0.x)) / denominator;
-    let t = ((u1.x - u0.x) * (v0.y - u0.y) - (u1.y - u0.y) * (v0.x - u0.x)) / denominator;
-    (0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&t)
 }

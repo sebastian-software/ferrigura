@@ -25,6 +25,7 @@ pub(crate) use compound_placement::orientation::OrientationTrial;
 pub(crate) mod geometry;
 pub(crate) use compound_placement::routing::CompoundRoutingOrder;
 pub use compound_placement::{FittedContainer, HerdSide, PlacedBody, PlacedContainer};
+pub use geometry::crossings::count_segment_crossings;
 pub(crate) mod cluster_workspace;
 pub(crate) mod hierarchy_preprocess;
 pub(crate) mod leaf_clusters;

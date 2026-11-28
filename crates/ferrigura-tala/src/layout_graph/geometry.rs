@@ -3,6 +3,8 @@
 
 use crate::{Point, quality::Box};
 
+pub(crate) mod crossings;
+
 pub(crate) type Bounds = [[f64; 2]; 2];
 
 /// Tests open box interiors after allowing the specified strict clearance.
