@@ -341,6 +341,9 @@
   "internal/placementcost/edge_length_runtime_test.go#TestNodeEdgeLengthCountsAllParallelLabeledEdges": [
     "sizeless::sized_cost::label_counts::tests::node_edge_length_counts_every_parallel_label"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestSymmetryCanceledDuringPairScan": [
+    "sizeless::sized_cost::symmetry::tests::cancellation_in_symmetry_pair_scan_returns_no_matches"
+  ],
   "internal/placementcost/edge_length_session_test.go#TestObstructionBoundsExcludesGeometryMatchesExcludes": [
     "sizeless::sized_cost::obstruction::tests::recorded_obstruction_geometry_matches_live_boxes"
   ],
@@ -359,14 +362,14 @@
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityPreservesBoundedAllocationFreeEvaluation": [
     "sizeless::sized_cost::tests::flow_evaluation_at_the_degree_limit_does_not_allocate"
   ],
-  "internal/placementcost/flow_continuity_test.go#TestFlowContinuityRecognizesDirectedPathUnderRotation": [
-    "sizeless::sized_cost::tests::directed_flow_has_the_same_cost_under_rotation_and_source_arrows"
-  ],
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityReciprocalDirectionsIgnoreDeclarationOrder": [
     "sizeless::sized_cost::tests::reciprocal_flow_ignores_declaration_order_and_arrow_side"
   ],
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityReciprocalPairHasBothRoles": [
     "sizeless::sized_cost::tests::flow_reciprocal_pair_has_both_roles"
+  ],
+  "internal/placementcost/flow_continuity_test.go#TestFlowContinuityRecognizesDirectedPathUnderRotation": [
+    "sizeless::sized_cost::tests::directed_flow_has_the_same_cost_under_rotation_and_source_arrows"
   ],
   "internal/placementcost/label_counts_test.go#TestCountLabeledEdgePairsMatchesMapCount": [
     "sizeless::sized_cost::label_counts::tests::labeled_pairs_count_replacement_ids_and_clear_reused_scratch"
@@ -383,8 +386,38 @@
   "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsStrictSeparation": [
     "sizeless::sized_cost::obstruction::tests::obstruction_envelope_rejects_only_strictly_separated_obstacles"
   ],
+  "internal/placementcost/symmetry_frames_test.go#TestSymmetryFrameMembershipRepresentationsAgree": [
+    "sizeless::sized_cost::frames::symmetry::tests::wide_recursive_symmetry_keeps_values_across_membership_representations"
+  ],
+  "internal/placementcost/symmetry_obstructed_test.go#TestObstructedMatchesReference": [
+    "sizeless::sized_cost::symmetry::tests::obstruction::sibling_obstruction_scan_matches_go_boxes_and_cancellation_points"
+  ],
   "internal/placementcost/symmetry_test.go#TestAxisScore": [
     "sizeless::refinement::tests::axis_score_matches_the_go_alignment_cases"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreDiagonal": [
+    "sizeless::sized_cost::symmetry::tests::diagonal_opposites_do_not_make_a_mirrored_pair"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreForAlignedNodes": [
+    "sizeless::sized_cost::symmetry::tests::aligned_neighbors_match_in_two_full_score_pairs"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreMisalignedNodes": [
+    "sizeless::sized_cost::symmetry::tests::off_axis_mirrored_neighbors_match_for_partial_score"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreObstruction": [
+    "sizeless::sized_cost::symmetry::tests::the_obstruction_fixture_produces_no_pair"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreOddMisalignedNodes": [
+    "sizeless::sized_cost::symmetry::tests::equally_good_mirrored_pairs_use_neighbor_order"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreOddMisalignedNodesWithObstruction": [
+    "sizeless::sized_cost::symmetry::tests::a_blocked_first_pair_leaves_the_later_pair_available"
+  ],
+  "internal/placementcost/symmetry_test.go#TestConsiderSubgraphsWhenCheckingForObstructions": [
+    "sizeless::sized_cost::symmetry::tests::split_component_does_not_use_foreign_obstacles_in_placement_scoring"
+  ],
+  "internal/placementcost/symmetry_test.go#TestIsLocallySymmetrical": [
+    "sizeless::sized_cost::symmetry::tests::local_symmetry_includes_credit_from_unmatched_neighbors"
   ],
   "internal/placementcost/symmetry_test.go#TestSourceArrowDistanceMatchesEquivalentTargetArrow": [
     "sizeless::sized_cost::label_counts::tests::source_arrow_and_reversed_target_arrow_have_identical_direction_cost"

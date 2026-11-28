@@ -5,11 +5,63 @@ use std::collections::HashSet;
 
 use super::FrameCosts;
 use crate::sizeless::Work;
-use crate::sizeless::sized_cost::obstruction::ObstructionBounds;
-use crate::sizeless::sized_cost::symmetry::{mirrored_across_x, overlaps_y};
-use crate::{Error, NodeGeometry};
+use crate::sizeless::sized_cost::symmetry::{PairScan, SymmetryBody, SymmetryRays, symmetry_pairs};
+use crate::{Error, NodeGeometry, Point};
 
 const MAX_NEIGHBOR_DISTANCE: f64 = 1200.0;
+const MEMBERSHIP_SET_THRESHOLD: usize = 32;
+
+#[cfg(test)]
+mod tests;
+
+struct SymmetryMembers {
+    children: Vec<i64>,
+    adjacent: Vec<i64>,
+    set: Option<HashSet<i64>>,
+    threshold: usize,
+}
+
+enum Member {
+    Child,
+    Adjacent,
+}
+
+impl SymmetryMembers {
+    fn new(threshold: usize) -> Self {
+        Self {
+            children: Vec::new(),
+            adjacent: Vec::new(),
+            set: None,
+            threshold,
+        }
+    }
+
+    fn add(&mut self, node: i64, kind: Member) -> bool {
+        let present = self.set.as_ref().map_or_else(
+            || self.children.contains(&node) || self.adjacent.contains(&node),
+            |set| set.contains(&node),
+        );
+        if present {
+            return false;
+        }
+        match kind {
+            Member::Child => self.children.push(node),
+            Member::Adjacent => self.adjacent.push(node),
+        };
+        if let Some(set) = &mut self.set {
+            set.insert(node);
+        } else if self.children.len() + self.adjacent.len() > self.threshold {
+            self.set = Some(
+                self.children
+                    .iter()
+                    .chain(&self.adjacent)
+                    .copied()
+                    .collect(),
+            );
+        }
+        true
+    }
+}
 
 impl FrameCosts {
     pub(in crate::sizeless::sized_cost) fn symmetry(
@@ -19,7 +71,14 @@ impl FrameCosts {
         cell: f64,
         work: &mut Work,
     ) -> Result<f64, Error> {
-        self.symmetry_at(self.frame_ids[frame], positions, cell, true, work)
+        self.symmetry_at(
+            self.frame_ids[frame],
+            positions,
+            cell,
+            true,
+            MEMBERSHIP_SET_THRESHOLD,
+            work,
+        )
     }
 
     fn symmetry_at(
@@ -28,15 +87,14 @@ impl FrameCosts {
         positions: &[NodeGeometry],
         cell: f64,
         check_neighbors: bool,
+        set_threshold: usize,
         work: &mut Work,
     ) -> Result<f64, Error> {
         let topology = &self.topology;
         let center = topology.nodes[&node].1.bounds(positions);
         let mut score = 0.0;
-        let mut count = 0;
         let mut used = vec![false; self.abductions.len()];
-        let mut seen = HashSet::new();
-        let mut neighbors = Vec::new();
+        let mut members = SymmetryMembers::new(set_threshold);
         let is_container = topology.children.contains_key(&Some(node));
         if is_container && self.restored {
             for child in &topology.children[&Some(node)] {
@@ -45,31 +103,28 @@ impl FrameCosts {
                         .0
                         .is_none_or(|parent| !self.ancestry[&parent].contains(&node))
                 });
-                if protrudes && seen.insert(*child) {
-                    score += self.symmetry_at(*child, positions, cell, check_neighbors, work)?;
-                    count += 1;
+                if protrudes {
+                    members.add(*child, Member::Child);
                 }
             }
         } else if is_container {
             for (used, edge) in used.iter_mut().zip(&self.abductions) {
                 work.add(1)?;
-                let mut from = None;
-                let mut to = None;
-                if edge.current[0] == node {
-                    from = edge.original[0];
-                }
-                if edge.current[1] == node {
-                    to = edge.original[1];
-                }
-                for neighbor in [from, to].into_iter().flatten() {
-                    *used = true;
-                    if seen.insert(neighbor) {
-                        score +=
-                            self.symmetry_at(neighbor, positions, cell, check_neighbors, work)?;
-                        count += 1;
+                for side in [0, 1] {
+                    if edge.current[side] == node
+                        && let Some(neighbor) = edge.original[side]
+                    {
+                        *used = true;
+                        if !members.add(neighbor, Member::Child) {
+                            break;
+                        }
                     }
                 }
             }
+        }
+        for &child in &members.children {
+            score +=
+                self.symmetry_at(child, positions, cell, check_neighbors, set_threshold, work)?;
         }
         for &adjacent in &self.adjacency[&node] {
             let mut peer = adjacent;
@@ -109,9 +164,7 @@ impl FrameCosts {
                     break;
                 }
             }
-            if seen.insert(peer) {
-                neighbors.push(peer);
-            }
+            members.add(peer, Member::Adjacent);
         }
         for edge in &self.abductions {
             work.add(1)?;
@@ -122,99 +175,72 @@ impl FrameCosts {
             if edge.original[1] == Some(node) {
                 peer = Some(edge.original[0].unwrap_or(edge.current[0]));
             }
-            if let Some(peer) = peer
-                && seen.insert(peer)
-            {
-                neighbors.push(peer);
+            if let Some(peer) = peer {
+                members.add(peer, Member::Adjacent);
             }
         }
+        let mut neighbors = members.adjacent;
         neighbors.retain(|id| {
             center.distance_to(topology.nodes[id].1.bounds(positions)) <= MAX_NEIGHBOR_DISTANCE
         });
-        count += neighbors.len();
+        let count = members.children.len() + neighbors.len();
 
-        let parent = topology.nodes[&node].0;
         let mut matched = vec![false; neighbors.len()];
-        for (slot, &first) in neighbors.iter().enumerate() {
-            if matched[slot] {
-                continue;
-            }
-            let (first_parent, first_body) = topology.nodes[&first];
-            let a = first_body.bounds(positions);
-            let mut best = None;
-            let mut best_score = 0.0;
-            for (other, &second) in neighbors.iter().enumerate().skip(slot + 1) {
-                work.add(1)?;
-                let (second_parent, second_body) = topology.nodes[&second];
-                if matched[other] || first_parent != second_parent {
-                    continue;
-                }
-                let b = second_body.bounds(positions);
-                let a_area = a.width() * a.height();
-                let b_area = b.width() * b.height();
-                if a_area > 2.0 * b_area || b_area > 2.0 * a_area {
-                    continue;
-                }
-                let aligned = if mirrored_across_x(center, a, b, cell) {
-                    overlaps_y(center, a) && overlaps_y(center, b)
-                } else if mirrored_across_x(
-                    center.transposed(),
-                    a.transposed(),
-                    b.transposed(),
-                    cell,
-                ) {
-                    overlaps_y(center.transposed(), a.transposed())
-                        && overlaps_y(center.transposed(), b.transposed())
+        let scan = PairScan::new(cell);
+        score += symmetry_pairs(
+            node,
+            &neighbors,
+            &mut matched,
+            scan,
+            |id| {
+                let (parent, body) = topology.nodes[&id];
+                let root = &positions[body.frame];
+                let (width, height) = body
+                    .relative
+                    .map_or((root.width, root.height), |r| (r.width, r.height));
+                let bounds = body.bounds(positions);
+                SymmetryBody::new(
+                    parent,
+                    Point {
+                        x: bounds.left,
+                        y: bounds.top,
+                    },
+                    width,
+                    height,
+                )
+            },
+            work,
+            |ids, bodies, work| {
+                let rays = SymmetryRays::new(bodies);
+                let parent = bodies[0].parent;
+                let other_parent = bodies[1].parent;
+                let own = &topology.children[&parent];
+                let other = if other_parent == parent {
+                    &[]
                 } else {
-                    continue;
+                    topology.children[&other_parent].as_slice()
                 };
-                let envelope = ObstructionBounds::new(Some(center))
-                    .including(ObstructionBounds::new(Some(a)))
-                    .including(ObstructionBounds::new(Some(b)));
-                let candidates = topology.children[&parent].iter().chain(
-                    (first_parent != parent)
-                        .then(|| &topology.children[&first_parent])
-                        .into_iter()
-                        .flatten(),
-                );
-                let mut blocked = false;
-                for &obstacle in candidates {
-                    work.add(1)?;
-                    let body = topology.nodes[&obstacle].1.bounds(positions);
-                    if envelope.excludes(Some(body))
-                        || [node, first, second].iter().any(|&id| {
+                rays.obstructed(
+                    [own, other],
+                    |obstacle| {
+                        work.add(1)?;
+                        Ok(Some(topology.nodes[&obstacle].1.bounds(positions)))
+                    },
+                    |obstacle| {
+                        !ids.iter().any(|&id| {
                             self.ancestry[&id].contains(&obstacle)
                                 || self.ancestry[&obstacle].contains(&id)
                         })
-                    {
-                        continue;
-                    }
-                    if body.blocks(center.center(), a.center())
-                        || body.blocks(center.center(), b.center())
-                    {
-                        blocked = true;
-                        break;
-                    }
-                }
-                let value = if aligned { 2.0 } else { 0.5 };
-                if !blocked && value > best_score {
-                    best = Some(other);
-                    best_score = value;
-                    if aligned {
-                        break;
-                    }
-                }
-            }
-            if let Some(other) = best {
-                matched[slot] = true;
-                matched[other] = true;
-                score += best_score;
-            }
-        }
+                    },
+                    || scan.check(),
+                )
+            },
+        )?;
         if check_neighbors {
             for (&neighbor, matched) in neighbors.iter().zip(matched) {
                 if !matched {
-                    score += self.symmetry_at(neighbor, positions, cell, false, work)?;
+                    score +=
+                        self.symmetry_at(neighbor, positions, cell, false, set_threshold, work)?;
                 }
             }
         }
