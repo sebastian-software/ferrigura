@@ -242,6 +242,9 @@
   "internal/packing/correctness_test.go#TestPackRejectsRoutedContainerWhenRootIncidenceIsMissing": [
     "placement::routed_inventory::tests::rejects_missing_routed_container_incidence"
   ],
+  "internal/packing/guard_test.go#TestBinPackScoreGuardedMatchesLegacyPolicy": [
+    "placement::repack::frame_score::tests::guarded_frame_score_keeps_the_legacy_scalar_policy"
+  ],
   "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxDefersDescendantOnlyRouteToSideConstraints": [
     "placement::routed_container::tests::defers_descendant_only_routes_to_the_ordinary_side_constraints"
   ],

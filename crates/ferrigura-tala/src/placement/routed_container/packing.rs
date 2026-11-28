@@ -4,7 +4,9 @@
 use crate::flat::body_box;
 use crate::layout_graph::{LayoutGraph, Shape, compound_frame_inside, wrap_compound_frame};
 use crate::limits::{Cancellation, MAX_BIN_PACK_WORK_UNITS, WorkError, WorkGuard};
-use crate::placement::repack::{PackFrame, PackScope, PackedRoutes, repack_routed_scope};
+use crate::placement::repack::{
+    FrameScore, PackFrame, PackScope, PackedRoutes, repack_routed_scope,
+};
 use crate::placement::routed_inventory::spend;
 use crate::quality::Box;
 use crate::{EdgeGeometry, Error, Layout, NodeGeometry, Point};
@@ -226,17 +228,20 @@ impl<'a> Pass<'a> {
             return Ok(());
         }
 
-        let surrounding = frame.map(|index| {
-            let body = &layout.nodes[index];
-            PackFrame {
-                index,
-                anchor: compound_frame_inside(self.graph, index, body),
-                size: Point {
-                    x: body.width,
-                    y: body.height,
-                },
-            }
-        });
+        let surrounding = frame
+            .map(|index| -> Result<_, Error> {
+                let body = &layout.nodes[index];
+                Ok(PackFrame {
+                    index,
+                    anchor: compound_frame_inside(self.graph, index, body),
+                    size: Point {
+                        x: body.width,
+                        y: body.height,
+                    },
+                    score: FrameScore::for_container(self.graph, index, &layout.nodes, work)?,
+                })
+            })
+            .transpose()?;
         let mut moved_by = vec![None; self.endpoints.len()];
         for &node in movable.iter().flatten() {
             for &edge in &self.graph.nodes[node].incident_edges {
