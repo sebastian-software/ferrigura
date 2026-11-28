@@ -16,12 +16,14 @@ use crate::routing::{LoopExtents, loops_by_host};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 mod bounds;
+mod decorations;
 mod frame_score;
 
 #[cfg(test)]
 mod tests;
 
 use bounds::{BoundsError, BoundsNode, bounding_box, fixed_bounding_box};
+use decorations::{Comparisons, DecorationFrame};
 pub(crate) use frame_score::FrameScore;
 use frame_score::Score;
 
@@ -336,7 +338,19 @@ impl Pack<'_> {
         let start = self.frame.map_or(first, |frame| frame.anchor);
         let whole: Vec<_> = self.components.iter().flatten().copied().collect();
         let score_nodes = self.children.unwrap_or(&whole);
-        let baseline = self.score(self.original, score_nodes);
+        let decoration_frame = if let Some(graph) = self.graph {
+            DecorationFrame::new(
+                graph,
+                self.frame.map(|frame| frame.index),
+                score_nodes,
+                self.original,
+                work,
+            )?
+        } else {
+            None
+        };
+        let all_decorations = decoration_frame.as_ref().map(DecorationFrame::all);
+        let baseline = self.score(self.original, score_nodes, all_decorations, work)?;
         let mut nodes = self.original.to_vec();
         shift(
             &mut nodes,
@@ -377,6 +391,13 @@ impl Pack<'_> {
             if self.children.is_some() {
                 together.retain(|node| score_nodes.contains(node));
             }
+            let decoration_groups = decoration_frame
+                .as_ref()
+                .map(|frame| frame.trial(&packed, moving, &nodes, work))
+                .transpose()?;
+            let candidate_decorations = decoration_groups
+                .as_ref()
+                .map(|[stationary, translated]| stationary.between(Some(translated)));
             let pending = moving
                 .iter()
                 .map(|&node| top_left(&nodes[node]))
@@ -404,7 +425,8 @@ impl Pack<'_> {
                         &self.estimate_routes(&nodes, moving, gaps),
                     );
                 if !collides {
-                    let candidate_score = self.score(&nodes, &together);
+                    let candidate_score =
+                        self.score(&nodes, &together, candidate_decorations, work)?;
                     if candidate_score.usable() && candidate_score < score {
                         best = Some(point);
                         score = candidate_score;
@@ -426,7 +448,8 @@ impl Pack<'_> {
             self.charge_segment_scan(work, moving.len())?;
             segments.extend(self.packed_segments(&nodes, moving, future));
         }
-        Ok((self.score(&nodes, score_nodes) <= baseline).then_some(nodes))
+        let packed_score = self.score(&nodes, score_nodes, all_decorations, work)?;
+        Ok((packed_score <= baseline).then_some(nodes))
     }
 
     fn charge_segment_scan(&self, work: &mut WorkGuard<'_>, nodes: usize) -> Result<(), Error> {
@@ -761,10 +784,22 @@ impl Pack<'_> {
         Some(node)
     }
 
-    fn score(&self, nodes: &[NodeGeometry], indices: &[usize]) -> Score {
+    fn score(
+        &self,
+        nodes: &[NodeGeometry],
+        indices: &[usize],
+        decorations: Option<Comparisons<'_>>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Score, Error> {
         let (start, end) = self.fixed_bounds(nodes, indices);
         let frame = self.frame.map_or(FrameScore::Plain, |frame| frame.score);
-        frame.score(end.x - start.x, end.y - start.y)
+        let mut score = frame.score(end.x - start.x, end.y - start.y);
+        if let Some(decorations) = decorations {
+            [score.decoration_body_overlaps, score.decoration_pairs] =
+                decorations.counts(nodes, work)?;
+            work.finish().map_err(WorkError::into_layout_error)?;
+        }
+        Ok(score)
     }
 
     fn smallest_extents(&self, nodes: &[NodeGeometry], groups: &[Vec<usize>]) -> Point {

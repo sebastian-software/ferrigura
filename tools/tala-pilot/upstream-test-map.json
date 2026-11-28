@@ -318,6 +318,9 @@
   "internal/packing/correctness_test.go#TestPackPreservesRoutedRectangularContainerWhenShrinkChangesAttachedSide": [
     "placement::routed_container::packing::tests::keeps_the_complete_attached_side_when_the_children_move"
   ],
+  "internal/packing/correctness_test.go#TestPackPreservesRoutedCurvedContainerBox": [
+    "placement::routed_container::packing::tests::keeps_the_box_of_a_routed_curved_or_modified_container"
+  ],
   "internal/packing/correctness_test.go#TestPackPreservesRoutedSelfLoopContainerBox": [
     "placement::routed_container::packing::tests::routed_self_loop_owned_by_the_frame_keeps_its_box"
   ],
@@ -332,6 +335,9 @@
   ],
   "internal/packing/guard_test.go#TestBinPackScoreGuardedMatchesLegacyPolicy": [
     "placement::repack::frame_score::tests::guarded_frame_score_keeps_the_legacy_scalar_policy"
+  ],
+  "internal/packing/guard_test.go#TestPackingScoreOrdersCollisionAndFrameCosts": [
+    "placement::repack::frame_score::tests::packing_score_orders_collision_and_frame_costs"
   ],
   "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxDefersDescendantOnlyRouteToSideConstraints": [
     "placement::routed_container::tests::defers_descendant_only_routes_to_the_ordinary_side_constraints"
