@@ -536,7 +536,7 @@ func pilotPlacementHierarchy(levels map[*layoutgraph.Node]int) *layoutgraph.Hier
 	return h
 }
 
-func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root []*layoutgraph.Node, seed *int64, removeColumns bool) {
+func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root []*layoutgraph.Node, seed *int64, removeColumns bool, optimization ...string) {
 	t.Helper()
 	graph := pilotHierarchyGraph(g, g.Nodes)
 	tableColumns := [][2]int{}
@@ -570,6 +570,28 @@ func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root [
 	byLevel := groupPlacementNodesByLevel(nodes)
 	initializeRanks(byLevel)
 	breakLongConnections(nodes, byLevel)
+	var score []any
+	if len(optimization) > 0 {
+		switch optimization[0] {
+		case "crossings", "sifted":
+			minimizeHierarchyCrossings(byLevel)
+		}
+		switch optimization[0] {
+		case "sifted", "siftOnly":
+			if err := globalSifting(byLevel); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var crossings int64
+		var length float64
+		var scratch crossingScratch
+		for level := 0; level < len(byLevel); level++ {
+			segments := scratch.crossLevelSegments(byLevel[level], false, true)
+			crossings += scratch.countCrossings(segments)
+			length += addLengths(segments)
+		}
+		score = []any{crossings, length}
+	}
 	if removeColumns {
 		for level := 0; level < len(byLevel); level++ {
 			byLevel[level] = removeTableColumnNodes(byLevel[level])
@@ -635,13 +657,13 @@ func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root [
 	if random != nil {
 		next = strconv.FormatInt(random.Int63(), 10)
 	}
-	packet, err := json.Marshal(map[string]any{
-		"name": name,
-		"input": map[string]any{
-			"scope": scope, "roots": pilotHierarchyChildren(root), "seed": seed, "removeTableColumns": removeColumns,
-		},
-		"expected": map[string]any{"levels": rows, "records": records, "nextRandom": next},
-	})
+	input := map[string]any{"scope": scope, "roots": pilotHierarchyChildren(root), "seed": seed, "removeTableColumns": removeColumns}
+	expected := map[string]any{"levels": rows, "records": records, "nextRandom": next}
+	if len(optimization) > 0 {
+		input["optimize"] = optimization[0]
+		expected["score"] = score
+	}
+	packet, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -726,5 +748,71 @@ func TestPilotSourceHierarchyPlacementGraph(t *testing.T) {
 	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 0, c: 0, frame: 2, other: 2, descendant: 2, sink: 3})
 	for _, seed := range []int64{0, 1, 3} {
 		pilotPlacementGraph(t, fmt.Sprintf("nested-shuffle-%d", seed), g, g.Containers[nil], &seed, false)
+	}
+}
+
+func TestPilotSourceHierarchyCrossingOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		levels []int
+		links  [][2]int
+		modes  []string
+	}{
+		{"neighbor-swaps", []int{0, 0, 0, 1, 1, 1}, [][2]int{{0, 3}, {0, 4}, {0, 5}, {1, 3}, {2, 3}}, []string{"scoreOnly", "crossings", "sifted"}},
+		{"sifting-equal", []int{0, 0, 1, 1, 1, 2, 2}, [][2]int{{0, 2}, {0, 3}, {0, 4}, {1, 2}, {1, 4}, {2, 6}, {3, 5}, {3, 6}, {4, 5}}, []string{"scoreOnly", "crossings", "sifted"}},
+		{"sifting-reverse", []int{0, 0, 0, 1, 1, 1}, [][2]int{{0, 5}, {1, 4}, {2, 3}}, []string{"scoreOnly", "siftOnly"}},
+	} {
+		g := flowRuleGraph(len(tc.levels), tc.links)
+		h := layoutgraph.NewHierarchy()
+		for index, level := range tc.levels {
+			node := g.Nodes[index]
+			h.Levels()[node] = level
+			node.Hierarchy = h
+		}
+		for _, mode := range tc.modes {
+			pilotPlacementGraph(t, tc.name+"-"+mode, g, g.Nodes, nil, false, mode)
+		}
+	}
+
+	g := layoutgraph.NewGraph()
+	a := pilotHierarchyNode(g, nil, 1)
+	b := pilotHierarchyNode(g, nil, 2)
+	t1 := pilotHierarchyNode(g, a, 3)
+	t2 := pilotHierarchyNode(g, b, 4)
+	otherA := pilotHierarchyNode(g, a, 5)
+	otherB := pilotHierarchyNode(g, b, 6)
+	middle := pilotHierarchyNode(g, nil, 7)
+	for _, node := range []*layoutgraph.Node{t1, t2} {
+		node.SetShape(shape.TABLE_TYPE)
+		node.SetNumColumns(4)
+	}
+	from, to := 1, 3
+	x := g.Connect(t1, t2)
+	x.FromTableColumnIndex, x.ToTableColumnIndex = &from, &to
+	g.Connect(otherA, t2)
+	g.Connect(t1, otherB)
+	g.Connect(a, middle)
+	g.Connect(middle, b)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 2, t1: 0, t2: 2, otherA: 0, otherB: 2, middle: 1})
+	seed := int64(3)
+	for _, mode := range []string{"scoreOnly", "crossings", "sifted"} {
+		pilotPlacementGraph(t, "nested-table-"+mode, g, g.Containers[nil], &seed, false, mode)
+	}
+
+	const row = 24
+	var links [][2]int
+	for rank := 0; rank < row; rank++ {
+		for offset := 0; offset < 5; offset++ {
+			links = append(links, [2]int{(rank*7 + offset) % row, row + rank}, [2]int{row + rank, 2*row + (rank*11+offset)%row})
+		}
+	}
+	g = flowRuleGraph(3*row, links)
+	h := layoutgraph.NewHierarchy()
+	for index, node := range g.Nodes {
+		h.Levels()[node] = index / row
+		node.Hierarchy = h
+	}
+	for _, mode := range []string{"scoreOnly", "crossings", "sifted"} {
+		pilotPlacementGraph(t, "dense-fenwick-"+mode, g, g.Nodes, nil, false, mode)
 	}
 }

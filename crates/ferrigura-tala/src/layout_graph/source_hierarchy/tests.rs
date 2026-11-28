@@ -279,3 +279,43 @@ fn nested_hierarchy_shuffle_preserves_the_independent_source_random_stream() {
         check_placement_graph(name);
     }
 }
+
+#[test]
+fn crossing_and_sifting_order_match_pinned_go() {
+    let cases: Vec<PlacementCase> =
+        serde_json::from_str(include_str!("testdata/crossing-order.json")).unwrap();
+    for case in cases {
+        let capture = super::placement_graph_checkpoint(case.input).unwrap();
+        assert_eq!(
+            serde_json::to_value(capture).unwrap(),
+            case.expected,
+            "{}",
+            case.name
+        );
+    }
+}
+
+#[test]
+fn global_sifting_retains_the_shorter_order_at_equal_crossings() {
+    let cases: Vec<PlacementCase> =
+        serde_json::from_str(include_str!("testdata/crossing-order.json")).unwrap();
+    let mut cases: std::collections::HashMap<_, _> = cases
+        .into_iter()
+        .map(|case| (case.name, (case.input, case.expected)))
+        .collect();
+    let mut score = |name: &str| {
+        let (input, expected) = cases.remove(name).unwrap();
+        let actual =
+            serde_json::to_value(super::placement_graph_checkpoint(input).unwrap()).unwrap();
+        assert_eq!(actual["score"], expected["score"]);
+        (
+            actual["score"][0].as_i64().unwrap(),
+            actual["score"][1].as_f64().unwrap(),
+        )
+    };
+    let before = score("sifting-equal-crossings");
+    let after = score("sifting-equal-sifted");
+    assert_eq!(before.0, 2);
+    assert_eq!(after.0, before.0);
+    assert!(after.1 <= before.1 + 0.0001);
+}

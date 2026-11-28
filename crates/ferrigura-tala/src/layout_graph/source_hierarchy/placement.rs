@@ -8,6 +8,7 @@ use super::super::source_views::{GraphArena, ViewId};
 use crate::Error;
 use crate::go_rand::GoRand;
 
+mod crossing;
 pub(super) mod proof;
 
 type RankSlot = usize;
@@ -176,22 +177,26 @@ impl PlacementGraph {
 
     fn initialize_ranks(&mut self) {
         for level in 0..self.levels.len() {
-            let mut pending = self
-                .levels
-                .get(&level)
-                .into_iter()
-                .flatten()
-                .rev()
-                .copied()
-                .collect::<Vec<_>>();
-            for rank in 0.. {
-                let Some(slot) = pending.pop() else {
-                    break;
-                };
-                let item = &mut self.items[slot];
-                item.rank = rank;
-                pending.extend(item.children.iter().rev().copied());
-            }
+            self.rank_level(level);
+        }
+    }
+
+    fn rank_level(&mut self, level: usize) {
+        let mut pending = self
+            .levels
+            .get(&level)
+            .into_iter()
+            .flatten()
+            .rev()
+            .copied()
+            .collect::<Vec<_>>();
+        for rank in 0.. {
+            let Some(slot) = pending.pop() else {
+                break;
+            };
+            let item = &mut self.items[slot];
+            item.rank = rank;
+            pending.extend(item.children.iter().rev().copied());
         }
     }
 

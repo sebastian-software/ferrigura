@@ -171,6 +171,24 @@
   "internal/hierarchy/compound_test.go#TestCompoundOrderingUsesBoundaryOffsets": [
     "compound::rigid::tests::compound_ordering_uses_boundary_offsets"
   ],
+  "internal/hierarchy/crossing_test.go#TestAllDescendants": [
+    "layout_graph::source_hierarchy::placement::crossing::tests::nested_ordering_omits_fixed_children_only_for_optimization"
+  ],
+  "internal/hierarchy/crossing_test.go#TestBestSwap": [
+    "layout_graph::source_hierarchy::placement::crossing::tests::circular_neighbor_trials_keep_the_best_index_and_restore_order"
+  ],
+  "internal/hierarchy/crossing_test.go#TestCountLevelCrossings": [
+    "layout_graph::source_hierarchy::placement::crossing::tests::source_counts_crossings_both_directions"
+  ],
+  "internal/hierarchy/crossing_test.go#TestCountRankCrossingsMatchesGeometry": [
+    "layout_graph::source_hierarchy::placement::crossing::tests::fenwick_level_crossings_match_the_shared_geometric_scorer"
+  ],
+  "internal/hierarchy/crossing_test.go#TestMinimizeCrossings": [
+    "layout_graph::source_hierarchy::placement::crossing::tests::minimizes_both_sides_of_the_source_neighbor_fixture"
+  ],
+  "internal/hierarchy/crossing_test.go#TestSortLevelNodesByAdjacencyPositionPreservesTies": [
+    "layout_graph::source_hierarchy::placement::crossing::tests::equal_adjacent_averages_keep_sibling_order"
+  ],
   "internal/hierarchy/discovery_correctness_test.go#TestAssignNodeHierarchyClearsMembershipOfExtractedTreeNodes": [
     "layout_graph::source_hierarchy::tests::recomputation_clears_membership_of_detached_trees"
   ],
@@ -254,6 +272,12 @@
   ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGUsesDeterministicNormalizedOptimum": [
     "compound::rigid::rank::tests::rank_dag_uses_deterministic_normalized_optimum"
+  ],
+  "internal/hierarchy/sifting_test.go#TestSiftingDoesNotIncreaseCrossings": [
+    "layout_graph::source_hierarchy::placement::crossing::tests::each_sift_keeps_or_reduces_the_number_of_crossings"
+  ],
+  "internal/hierarchy/sifting_test.go#TestSiftingRetainsShorterOrderAtEqualCrossings": [
+    "layout_graph::source_hierarchy::tests::global_sifting_retains_the_shorter_order_at_equal_crossings"
   ],
   "internal/labeling/atomicity_test.go#TestLabelPlacementDescendantAllowsExactMaximumDepth": [
     "labeling::guard::tests::label_ancestry_accepts_exact_maximum_depth"

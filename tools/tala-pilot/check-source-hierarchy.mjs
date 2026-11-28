@@ -27,7 +27,7 @@ try {
   );
   const observed = execFileSync(
     'go',
-    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph)$', '-v', `./${packageName}`],
+    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder)$', '-v', `./${packageName}`],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
   );
   const prefix = 'TALA_SOURCE_HIERARCHY_CANDIDATES ';
@@ -70,7 +70,7 @@ try {
   const placements = observed
     .split('\n')
     .flatMap((line) => (line.startsWith(placementPrefix) ? [JSON.parse(line.slice(placementPrefix.length))] : []));
-  assert.equal(placements.length, 14);
+  assert.equal(placements.length, 28);
   for (const { name, expected, input } of placements) {
     const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-placement-graph'], {
       ...options, input: JSON.stringify(input),

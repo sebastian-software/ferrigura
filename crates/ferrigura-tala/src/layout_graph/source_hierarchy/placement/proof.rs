@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use super::super::proof::{HierarchyCandidatesInput, fixture};
+use super::crossing::CrossingScratch;
 use super::{Body, PlacementGraph, RankSlot};
 use crate::Error;
 use crate::go_rand::GoRand;
@@ -18,6 +19,16 @@ pub struct PlacementGraphInput {
     seed: Option<i64>,
     #[serde(default)]
     remove_table_columns: bool,
+    optimize: Option<Optimizer>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Optimizer {
+    ScoreOnly,
+    Crossings,
+    Sifted,
+    SiftOnly,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -26,6 +37,8 @@ pub struct PlacementGraphCapture {
     levels: Vec<(usize, Vec<usize>)>,
     records: Vec<RankCapture>,
     next_random: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    score: Option<(i64, f64)>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -67,18 +80,32 @@ pub fn placement_graph_checkpoint(
     arena.view_mut(root).nodes = roots;
     let mut random = input.seed.map(GoRand::new);
     let mut graph = PlacementGraph::from_component(&arena, root, random.as_mut())?;
+    if matches!(
+        input.optimize,
+        Some(Optimizer::Crossings | Optimizer::Sifted)
+    ) {
+        graph.minimize_crossings()?;
+    }
+    if matches!(
+        input.optimize,
+        Some(Optimizer::Sifted | Optimizer::SiftOnly)
+    ) {
+        graph.sift(&arena)?;
+    }
+    let score = input.optimize.map(|_| score_levels(&graph)).transpose()?;
     if input.remove_table_columns {
         graph.remove_table_columns()?;
         graph.initialize_ranks();
     }
     let next_random = random.as_mut().map(|random| random.int63().to_string());
-    Ok(capture(&graph, &arena, next_random))
+    Ok(capture(&graph, &arena, next_random, score))
 }
 
 fn capture(
     graph: &PlacementGraph,
     arena: &GraphArena,
     next_random: Option<String>,
+    score: Option<(i64, f64)>,
 ) -> PlacementGraphCapture {
     let mut order = Vec::new();
     let mut slots = HashMap::new();
@@ -130,5 +157,18 @@ fn capture(
         levels,
         records,
         next_random,
+        score,
     }
+}
+
+fn score_levels(graph: &PlacementGraph) -> Result<(i64, f64), Error> {
+    let mut work = CrossingScratch::default();
+    let mut crossings = 0;
+    let mut length = 0.0;
+    for nodes in graph.levels.values() {
+        work.collect(graph, nodes, false, true);
+        crossings += work.crossings()?;
+        length += work.length();
+    }
+    Ok((crossings, length))
 }
