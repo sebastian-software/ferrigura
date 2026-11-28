@@ -14,7 +14,8 @@ use crate::flat::{
 use crate::labeling::{OrdinaryLabels, place_compound};
 use crate::layout_graph::{
     Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, Shape,
-    compound_routing_bodies_for_trial, tree_preprocess::TreePreprocess,
+    compound_routing_bodies_for_trial, grouped_compound_routing_geometry,
+    tree_preprocess::TreePreprocess,
 };
 use crate::ovg_seed::flat_search::{
     BranchTopology, DetourNode, DetourPolicy, FlatSearch, Flavor, HierarchyRouteNode,
@@ -161,6 +162,7 @@ struct FinishedSeed {
     positioned: PositionedGraph,
     orientation: OrientationTrial,
     ranks: Option<Vec<Option<usize>>>,
+    clusters: Vec<RoutingCluster>,
 }
 
 struct CompoundWorkspace<'a> {
@@ -168,6 +170,7 @@ struct CompoundWorkspace<'a> {
     translated: LayoutGraph,
     order: CompoundRoutingOrder,
     global: LayoutGraph,
+    grouped: bool,
 }
 
 impl<'a> CompoundWorkspace<'a> {
@@ -184,12 +187,22 @@ impl<'a> CompoundWorkspace<'a> {
         if order.subgraphs.len() != 1 {
             return Err(Error::UnsupportedGraph);
         }
-        let global = translated.reordered(&order.nodes, &order.edges)?;
+        let topology = translated.tree_preprocess()?;
+        let grouped = !translated
+            .leaf_clusters(&topology, &[])?
+            .clusters
+            .is_empty();
+        let global = if grouped {
+            restored_graph(&translated, &order, &order.nodes, &order.edges)?
+        } else {
+            translated.reordered(&order.nodes, &order.edges)?
+        };
         Ok(Self {
             input,
             translated,
             order,
             global,
+            grouped,
         })
     }
 
@@ -398,9 +411,10 @@ impl<'a> CompoundWorkspace<'a> {
         let plan = rigid::proposal(self.input, &before.candidate.output.layout)
             .map_err(|_| TrialFailure::Rejected)?
             .ok_or(TrialFailure::Rejected)?;
+        let clusters = &before.candidate.clusters;
         let mut work = MAX_ROUTE_WORK;
         let paths = self
-            .route(&plan.nodes, Some(&plan.levels), &[], &mut work)
+            .route(&plan.nodes, Some(&plan.levels), clusters, &mut work)
             .map_err(|_| TrialFailure::Rejected)?;
         let seed = before.candidate.output.seed;
         let position = self.positioned_layout(&plan.nodes, paths);
@@ -410,10 +424,19 @@ impl<'a> CompoundWorkspace<'a> {
             .iter()
             .map(|&slot| plan.levels[slot])
             .collect();
-        let completion = complete(&self.global, position, Some(&ranks), &[])
+        let remapped = self
+            .solver_clusters(clusters)
+            .map_err(|_| TrialFailure::Rejected)?;
+        let completion = complete(&self.global, position, Some(&ranks), &remapped)
             .map_err(|_| TrialFailure::Rejected)?;
         let proposal = self
-            .attempt_result(seed, completion, OrientationTrial::default(), Some(&ranks))
+            .attempt_result(
+                seed,
+                completion,
+                OrientationTrial::default(),
+                Some(&ranks),
+                clusters.to_vec(),
+            )
             .map_err(|_| TrialFailure::Rejected)?;
         if !proposal.score.compare(before.score).is_lt() {
             return Err(TrialFailure::Rejected);
@@ -456,13 +479,24 @@ impl<'a> CompoundWorkspace<'a> {
                 label: None,
             })
             .collect();
-        let complete = finish(&self.global, Layout { nodes, edges }, paths, false, &[])
+        let clusters = &proposal.candidate.clusters;
+        let remapped = self
+            .solver_clusters(clusters)
             .map_err(|_| TrialFailure::Rejected)?;
+        let complete = finish(
+            &self.global,
+            Layout { nodes, edges },
+            paths,
+            false,
+            &remapped,
+        )
+        .map_err(|_| TrialFailure::Rejected)?;
         self.attempt_result(
             proposal.candidate.output.seed,
             complete,
             OrientationTrial::default(),
             proposal.candidate.ranks.as_deref(),
+            clusters.to_vec(),
         )
         .map_err(|_| TrialFailure::Rejected)
     }
@@ -472,15 +506,43 @@ impl<'a> CompoundWorkspace<'a> {
         seed: i64,
         mut orientation: OrientationTrial,
     ) -> Result<Scored<FinishedSeed>, Error> {
-        let mut nodes = compound_routing_bodies_for_trial(self.input, seed, &mut orientation)?;
+        let (mut nodes, clusters) = if self.grouped {
+            grouped_compound_routing_geometry(self.input, &self.translated, seed, &mut orientation)?
+        } else {
+            (
+                compound_routing_bodies_for_trial(self.input, seed, &mut orientation)?,
+                Vec::new(),
+            )
+        };
         let mut work = MAX_ROUTE_WORK;
-        let mut paths = self.route(&nodes, None, &[], &mut work)?;
-        if crate::sizeless::dejitter_compound_routes(self.input, &mut nodes, &mut paths)? {
-            paths = self.route(&nodes, None, &[], &mut work)?;
+        let mut paths = self.route(&nodes, None, &clusters, &mut work)?;
+        crosshatch::apply(&self.translated, &nodes, &mut paths, &clusters)?;
+        let cluster_nodes: Vec<_> = cluster_membership(nodes.len(), &clusters)?
+            .iter()
+            .map(Option::is_some)
+            .collect();
+        if crate::sizeless::dejitter_compound_routes_with_clusters(
+            self.input,
+            &mut nodes,
+            &mut paths,
+            &cluster_nodes,
+        )? {
+            paths = self.route(&nodes, None, &clusters, &mut work)?;
         }
         let layout = self.positioned_layout(&nodes, paths);
-        let completion = complete(&self.global, layout, None, &[])?;
-        self.attempt_result(seed, completion, orientation, None)
+        let remapped = self.solver_clusters(&clusters)?;
+        let completion = complete(&self.global, layout, None, &remapped)?;
+        self.attempt_result(seed, completion, orientation, None, clusters)
+    }
+
+    fn solver_clusters(&self, clusters: &[RoutingCluster]) -> Result<Vec<RoutingCluster>, Error> {
+        if clusters.is_empty() {
+            return Ok(Vec::new());
+        }
+        remap_clusters(
+            clusters,
+            &indexed_slots(self.translated.nodes.len(), &self.order.nodes),
+        )
     }
 
     fn positioned_layout(&self, nodes: &[NodeGeometry], mut paths: Vec<Vec<Point>>) -> Layout {
@@ -510,6 +572,7 @@ impl<'a> CompoundWorkspace<'a> {
         completion: Completion,
         orientation: OrientationTrial,
         ranks: Option<&[Option<usize>]>,
+        clusters: Vec<RoutingCluster>,
     ) -> Result<Scored<FinishedSeed>, Error> {
         let Completion {
             nodes,
@@ -540,6 +603,7 @@ impl<'a> CompoundWorkspace<'a> {
                 positioned,
                 orientation,
                 ranks: ranks.map(<[_]>::to_vec),
+                clusters,
             },
         })
     }

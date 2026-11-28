@@ -7,7 +7,7 @@ use crate::{Error, NodeGeometry};
 
 pub use crate::layout_graph::leaf_clusters::Arrangement as ClusterArrangement;
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 pub struct RoutingCluster {
     /// Members in the cluster's visual order.
     pub members: Vec<usize>,

@@ -789,6 +789,50 @@ fn refine_grouped_compound(
     Ok((grouped, refinement))
 }
 
+pub(crate) fn grouped_compound_routing_geometry(
+    input: &Graph,
+    translated: &LayoutGraph,
+    seed: i64,
+    orientation: &mut OrientationTrial,
+) -> Result<
+    (
+        Vec<NodeGeometry>,
+        Vec<crate::ovg_seed::flat_search::RoutingCluster>,
+    ),
+    Error,
+> {
+    use crate::ovg_seed::flat_search::RoutingCluster;
+
+    let (mut grouped, _) = refine_grouped_compound(translated, seed, false, orientation)?;
+    pad_grouped_compound(&mut grouped)?;
+    let nodes = grouped
+        .authored
+        .iter()
+        .zip(&translated.nodes)
+        .map(|(node, authored)| {
+            let point = node.position.ok_or(Error::InvalidGraph)?;
+            Ok(NodeGeometry {
+                id: input.nodes[authored.input_index].id.clone(),
+                x: point.x,
+                y: point.y,
+                width: node.width,
+                height: node.height,
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    grouped.clusters.sort_by_key(|cluster| cluster.vessel.id);
+    let clusters = grouped
+        .clusters
+        .into_iter()
+        .map(|cluster| RoutingCluster {
+            members: cluster.members,
+            arrangement: cluster.arrangement,
+            desired: cluster.desired_arrangement,
+        })
+        .collect();
+    Ok((nodes, clusters))
+}
+
 fn pad_grouped_compound(workspace: &mut cluster_workspace::ClusterWorkspace) -> Result<(), Error> {
     for node in workspace.nodes.clone() {
         let point = workspace

@@ -128,34 +128,40 @@ for (const fixture of grouped) {
     execFileSync(resolve(values.reference), ['--default'], { ...options, input }),
     fixture.name
   );
+  const geometry = ({ nodes, edges }) => ({
+    nodes,
+    edges: edges.map(({ id, points, label }) => ({ id, points, label: label ?? null })),
+  });
+  const nativeLayout = JSON.parse(
+    execFileSync(resolve(values.rust), ['--layout'], { ...options, input })
+  );
+  assert.deepEqual(
+    geometry(nativeLayout),
+    geometry(JSON.parse(traced.stdout)),
+    `${fixture.name}: public layout`
+  );
   const records = traced.stderr
     .split('\n')
     .flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
   for (const seed of [1, 2, 3]) {
-    const placed = unique(
-      records.filter((record) => record.seed === seed),
-      'NodePlacement'
-    );
-    assert.equal(placed.workspace.clusters.length, 1, fixture.name);
+    // The preferred seed can be replayed with a different orientation. The
+    // standalone Rust checkpoints run the first attempt for each seed.
+    const byStage = new Map();
+    for (const { seed: capturedSeed, index, workspace } of records) {
+      if (capturedSeed === seed && !byStage.has(index)) byStage.set(index, workspace);
+    }
+    const placed = byStage.get(7);
+    assert.equal(placed.clusters.length, 1, fixture.name);
     const actual = execFileSync(resolve(values.rust), ['--grouped-compound-placement'], {
       ...options,
       input: JSON.stringify({ graph, seed }),
     });
-    assert.deepEqual(
-      JSON.parse(actual),
-      placed.workspace,
-      `${fixture.name}: NodePlacement seed ${seed}`
-    );
+    assert.deepEqual(JSON.parse(actual), placed, `${fixture.name}: NodePlacement seed ${seed}`);
     const result = JSON.parse(
       execFileSync(resolve(values.rust), ['--grouped-compound-refinement'], {
         ...options,
         input: JSON.stringify({ graph, seed }),
       })
-    );
-    const byStage = new Map(
-      records
-        .filter((record) => record.seed === seed)
-        .map(({ index, workspace }) => [index, workspace])
     );
     const stages = [
       'swapStuff',
@@ -188,7 +194,7 @@ for (const fixture of grouped) {
   }
 }
 console.log(
-  `Matched ${groupedSeeds} grouped compound workspaces and ${refinements} refinement stages against pinned Go.`
+  `Matched ${grouped.length} public layouts, ${groupedSeeds} grouped compound workspaces and ${refinements} refinement stages against pinned Go.`
 );
 
 function unique(records, stage) {
