@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Adapted from Go, copyright 2009, 2023 The Go Authors.
 // Go math/rand/v2 PCG and IntN on a 64-bit target for the pinned test fixture.
 pub(crate) struct GoFixturePcg(u128);
 
