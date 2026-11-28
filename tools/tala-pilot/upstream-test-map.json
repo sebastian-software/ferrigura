@@ -248,11 +248,17 @@
   "internal/nodeshape/shape_test.go#TestUnknownKindString": [
     "ovg_seed::ports::kind::tests::unknown_shape_ordinal_returns_an_empty_name"
   ],
+  "internal/packing/atomicity_test.go#TestBinPackCancellationInsideCandidateDiscoveryRestoresExactState": [
+    "placement::routed_container::packing::tests::cancellation_inside_candidate_discovery_keeps_the_routed_layout"
+  ],
   "internal/packing/atomicity_test.go#TestBinPackCancellationInsideRoutedContainerRouteScanRestoresExactState": [
     "placement::routed_container::packing::tests::cancellation_during_routed_container_clipping_preserves_layout_storage"
   ],
   "internal/packing/atomicity_test.go#TestBinPackCancellationInsideRoutedInventoryValidationRestoresExactState": [
     "placement::routed_container::packing::tests::cancellation_during_route_inventory_keeps_all_geometry_and_route_storage"
+  ],
+  "internal/packing/atomicity_test.go#TestBinPackWorkLimitAfterMutationRestoresExactState": [
+    "placement::routed_container::packing::tests::work_limit_during_candidate_search_keeps_the_routed_layout"
   ],
   "internal/packing/correctness_test.go#TestPackCompactsRoutedRectangularContainerWhenEndpointStaysOnOriginalSide": [
     "placement::routed_container::packing::tests::compacts_an_authored_width_without_moving_the_attached_side"

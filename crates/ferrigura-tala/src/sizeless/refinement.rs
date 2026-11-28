@@ -868,6 +868,7 @@ impl<'a> Refinement<'a> {
                 graph,
                 &mut self.nodes,
                 PackScope {
+                    graph: compound.graph,
                     components: &components,
                     anchors: &anchors,
                     children,

@@ -140,13 +140,11 @@ fn live_child_bounds(graph: &LayoutGraph, index: usize, bodies: &[NodeGeometry])
     for (&slot, child) in container.children.iter().zip(&children) {
         expand_caption(&mut bounds, &graph.nodes[slot], child);
     }
-    if let Some(origin) = container.children.iter().find_map(|&slot| {
-        let body = &bodies[slot];
-        graph.nodes[slot].fixed_top_left.map(|fixed| Point {
-            x: body.x - fixed.x,
-            y: body.y - fixed.y,
-        })
-    }) {
+    if let Some(origin) = container
+        .children
+        .iter()
+        .find_map(|&slot| graph.nodes[slot].fixed_origin(&bodies[slot]))
+    {
         bounds.min = origin;
     }
     bounds
