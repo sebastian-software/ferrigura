@@ -10,6 +10,7 @@ use crate::layout_graph::{CompoundRoutingOrder, Direction, LayoutGraph, Shape};
 use crate::{Error, Graph, Layout, NodeGeometry, Point};
 
 mod dag;
+mod placement;
 mod rank;
 use dag::WeightedEdge;
 
@@ -22,9 +23,11 @@ pub(super) struct Interface {
     owners: [usize; 2],
     offsets: [Point; 2],
     arrows: [bool; 2],
+    #[serde(skip)]
+    label: Option<[f64; 2]>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct RigidRank {
     level: usize,
     origin: Point,
@@ -39,6 +42,7 @@ pub struct RigidCapture {
     dag: Vec<WeightedEdge>,
     levels: Vec<usize>,
     rank_objective: i64,
+    positioned_ranks: Vec<RigidRank>,
     placement: Option<RigidPlacement>,
 }
 
@@ -58,7 +62,7 @@ struct Workspace {
     nodes: Vec<NodeGeometry>,
     owners: Vec<usize>,
     interfaces: Vec<Interface>,
-    horizontal: bool,
+    direction: Option<Direction>,
 }
 
 impl Workspace {
@@ -118,6 +122,7 @@ impl Workspace {
                     endpoint_offset(&nodes[edge.to], &nodes[roots[to]]),
                 ],
                 arrows: [edge.source_arrow, edge.target_arrow],
+                label: edge.label.as_ref().map(|label| [label.width, label.height]),
             });
         }
         if !detailed || !connected(roots.len(), &interfaces) {
@@ -129,7 +134,7 @@ impl Workspace {
             nodes,
             owners,
             interfaces,
-            horizontal: matches!(graph.direction, Some(Direction::Left | Direction::Right)),
+            direction: graph.direction,
         }))
     }
 
@@ -166,7 +171,8 @@ impl Workspace {
         {
             return Ok(None);
         }
-        order_interfaces(&mut blocks, ranks, &self.interfaces, self.horizontal);
+        let horizontal = matches!(self.direction, Some(Direction::Left | Direction::Right));
+        order_interfaces(&mut blocks, ranks, &self.interfaces, horizontal);
         let [prior, _] = extent(&self.roots);
         let [origin, bottom] = extent(&blocks);
         if bottom.x - origin.x > MAX_EXTENT || bottom.y - origin.y > MAX_EXTENT {
@@ -189,8 +195,8 @@ impl Workspace {
             node.x += offsets[block].x;
             node.y += offsets[block].y;
         }
-        let old_detours = cross_axis_detours(&self.roots, &self.interfaces, self.horizontal);
-        let proposed_detours = cross_axis_detours(&blocks, &self.interfaces, self.horizontal);
+        let old_detours = cross_axis_detours(&self.roots, &self.interfaces, horizontal);
+        let proposed_detours = cross_axis_detours(&blocks, &self.interfaces, horizontal);
         Ok(Some(RigidPlacement {
             blocks,
             nodes,
@@ -214,12 +220,15 @@ pub fn rigid_compound_checkpoint(
     let Some(workspace) = Workspace::new(input, placed)? else {
         return Ok(None);
     };
-    let placement = ranks
-        .map(|ranks| workspace.place(ranks))
-        .transpose()?
-        .flatten();
     let dag = dag::prepare(&workspace.ids, &workspace.interfaces)?;
     let ranking = rank::rank(&workspace.ids, &dag)?;
+    let positioned_ranks = placement::position(
+        &workspace.roots,
+        &ranking.levels,
+        &workspace.interfaces,
+        workspace.direction,
+    )?;
+    let placement = workspace.place(ranks.unwrap_or(&positioned_ranks))?;
     Ok(Some(RigidCapture {
         roots: workspace.roots,
         ids: workspace.ids,
@@ -227,6 +236,7 @@ pub fn rigid_compound_checkpoint(
         dag,
         levels: ranking.levels,
         rank_objective: ranking.objective,
+        positioned_ranks,
         placement,
     }))
 }
@@ -442,6 +452,7 @@ mod tests {
             owners: [0, to],
             offsets: [Point { x: offset, y: 0.0 }, Point { x: 20.0, y: 0.0 }],
             arrows: [false, true],
+            label: None,
         });
         assert_eq!(interface_score(&blocks, &edges, false).crossings, 1);
         order_interfaces(&mut blocks, &ranks, &edges, false);

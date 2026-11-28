@@ -438,6 +438,7 @@ mod tests {
                 owners,
                 offsets: [Point { x: 0.0, y: 0.0 }; 2],
                 arrows: [false, true],
+                label: None,
             })
             .collect::<Vec<_>>();
         let result = rank(&ids, &prepare(&ids, &links).unwrap()).unwrap();

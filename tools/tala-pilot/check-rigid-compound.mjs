@@ -46,7 +46,6 @@ for (const fixture of [...rigidWinners, ...compoundFixtures]) {
       input: JSON.stringify({
         graph,
         placed: { nodes: inserted, edges: [] },
-        ranks: placed.ranks,
       }),
     })
   );
@@ -69,6 +68,7 @@ for (const fixture of [...rigidWinners, ...compoundFixtures]) {
     0
   );
   assert.equal(actual.rankObjective, objective, fixture.name);
+  assert.deepEqual(actual.positionedRanks, placed.ranks, fixture.name);
   const after = byId(translated.nodes.map(sourceId));
   assert.deepEqual(byId(actual.placement.nodes), after, fixture.name);
   const expectedBlocks = translated.roots.map((id) => after[decode(id)]);
