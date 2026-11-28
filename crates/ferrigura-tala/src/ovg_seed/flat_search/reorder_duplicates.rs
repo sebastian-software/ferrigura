@@ -41,6 +41,26 @@ pub(crate) fn reorder_duplicate_routes_with_cancellation(
     remaining: &mut usize,
     cancellation: Cancellation<'_>,
 ) -> Result<(), Error> {
+    reorder_duplicate_routes_for_selection(
+        edges,
+        paths,
+        labeled,
+        incidence,
+        None,
+        remaining,
+        cancellation,
+    )
+}
+
+pub(crate) fn reorder_duplicate_routes_for_selection(
+    edges: &[OrdinaryEdge],
+    paths: &mut [Vec<Point>],
+    labeled: &[bool],
+    incidence: Option<&[Vec<usize>]>,
+    selected: Option<&[usize]>,
+    remaining: &mut usize,
+    cancellation: Cancellation<'_>,
+) -> Result<(), Error> {
     let mut work = DuplicateWork {
         remaining,
         cancellation,
@@ -52,8 +72,18 @@ pub(crate) fn reorder_duplicate_routes_with_cancellation(
     if edges.len() != paths.len() || edges.len() != labeled.len() {
         return Err(Error::InvalidGraph);
     }
-    if labeled.iter().all(|&labeled| !labeled) {
-        for _ in edges {
+    let all;
+    let selected = if let Some(selected) = selected {
+        if selected.iter().any(|&index| index >= edges.len()) {
+            return Err(Error::InvalidGraph);
+        }
+        selected
+    } else {
+        all = (0..edges.len()).collect::<Vec<_>>();
+        &all
+    };
+    if selected.iter().all(|&index| !labeled[index]) {
+        for _ in selected {
             work.add(1)?;
         }
         return work.check();
@@ -73,7 +103,8 @@ pub(crate) fn reorder_duplicate_routes_with_cancellation(
         None => derived.get(&node).map(Vec::as_slice),
     };
     let mut staged = paths.to_vec();
-    for (index, edge) in edges.iter().enumerate() {
+    for &index in selected {
+        let edge = &edges[index];
         work.add(1)?;
         if !labeled[index] || !straight(&staged[index], &mut work)? {
             continue;
@@ -81,7 +112,8 @@ pub(crate) fn reorder_duplicate_routes_with_cancellation(
         let overlap = overlapping_end(edges, &incident, &staged, index, &mut work)?;
         let [from, to] = edge.owners;
         let mut ordered = vec![index];
-        for (other_index, other) in edges.iter().enumerate() {
+        for &other_index in selected {
+            let other = &edges[other_index];
             work.add(1)?;
             if other_index == index
                 || (other.owners != [from, to] && other.owners != [to, from])

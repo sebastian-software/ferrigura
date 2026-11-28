@@ -333,6 +333,64 @@ pub(crate) fn balance_translated(
     )
 }
 
+pub(crate) fn balance_selected(
+    nodes: &[NodeGeometry],
+    paths: &mut [Vec<Point>],
+    selected: &[bool],
+    requested: &[usize],
+    work: &mut usize,
+) -> Result<(), Error> {
+    let mut locked = selected
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &moving)| (!moving).then_some(index))
+        .collect::<Vec<_>>();
+    let mut regular = Vec::with_capacity(requested.len());
+    for &index in requested {
+        let points = &paths[index];
+        if points.len() < 2 {
+            return Err(Error::InvalidGraph);
+        }
+        if one_pixel_alignment(points) {
+            locked.push(index);
+        } else {
+            regular.push(index);
+        }
+    }
+    let modes = [
+        vec![RouteMode::Locked; locked.len()],
+        vec![RouteMode::Ordinary; regular.len()],
+    ]
+    .concat();
+    locked.extend(regular);
+    let mut layout = Layout {
+        nodes: nodes.to_vec(),
+        edges: locked
+            .iter()
+            .map(|&index| EdgeGeometry {
+                id: String::new(),
+                points: std::mem::take(&mut paths[index]),
+                label: None,
+            })
+            .collect(),
+    };
+    validate_geometry(&layout)?;
+    run_balance(
+        &layout.nodes,
+        &mut layout.edges,
+        &modes,
+        ClusterBalance::default(),
+        &mut BalanceWork {
+            rail: work,
+            independent_reversal: None,
+        },
+    )?;
+    for (index, edge) in locked.into_iter().zip(layout.edges) {
+        paths[index] = edge.points;
+    }
+    Ok(())
+}
+
 fn balance_positioned(
     layout: &mut Layout,
     special: impl Iterator<Item = bool>,

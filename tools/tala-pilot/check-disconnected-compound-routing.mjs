@@ -7,10 +7,18 @@ import { resolve } from 'node:path';
 const [reference, traced, rust] = process.argv.slice(2).map((path) => resolve(path));
 assert(reference && traced && rust, 'Pass the Go, cluster-workspace Go and Rust executables.');
 
+const workspacePrefix = 'TALA_PILOT_CLUSTER_WORKSPACE ';
 const prefix = 'TALA_PILOT_POST_ROUTING ';
 let attempts = 0;
 let pathCount = 0;
-for (const name of ['detached-cycles', 'detached-labeled-cycles']) {
+for (const [name, scopes, groups] of [
+  ['detached-cycles', 2, 0],
+  ['detached-labeled-cycles', 2, 0],
+  ['detached-leaf-and-ordinary', 2, 1],
+  ['detached-leaf-groups', 3, 3],
+  ['detached-shape-ports', 2, 0],
+  ['detached-shaped-captions', 2, 0],
+]) {
   const input = await readFile(
     new URL(`fixtures/disconnected-compounds/${name}.measured.json`, import.meta.url),
     'utf8'
@@ -24,24 +32,32 @@ for (const name of ['detached-cycles', 'detached-labeled-cycles']) {
   const edgeIds = new Map(
     translated.edges.map(({ id }, index) => [String(id), graph.edges[index].id])
   );
-  const order = JSON.parse(execFileSync(rust, ['--compound-routing-order'], options));
-  assert.equal(order.subgraphs.filter(({ edges }) => edges.length > 0).length, 2, name);
-
+  const nodeSlots = new Map(translated.nodes.map(({ id }, index) => [String(id), index]));
   for (const seed of [1, 2, 3]) {
     const label = `${name} seed ${seed}`;
     const flags = ['--seed', String(seed)];
+    const order = JSON.parse(
+      groups
+        ? execFileSync(rust, ['--grouped-compound-routing-order'], {
+            ...options,
+            input: JSON.stringify({ graph, seed }),
+          })
+        : execFileSync(rust, ['--compound-routing-order'], options)
+    );
+    assert.equal(order.subgraphs.filter(({ edges }) => edges.length > 0).length, scopes, label);
     const observed = spawnSync(traced, flags, {
       ...options,
-      env: { ...process.env, TALA_PILOT_TRACE_POST_ROUTING: '1' },
+      env: {
+        ...process.env,
+        TALA_PILOT_TRACE_POST_ROUTING: '1',
+        TALA_PILOT_TRACE_CLUSTER_WORKSPACE: '1',
+      },
     });
     assert.ifError(observed.error);
     assert.equal(observed.status, 0, observed.stderr);
     assert.equal(observed.stdout, execFileSync(reference, flags, options), label);
-    const captures = observed.stderr
-      .split('\n')
-      .filter((line) => line.startsWith(prefix))
-      .map((line) => JSON.parse(line.slice(prefix.length)));
-    const initial = captures.find(({ index }) => index === 21);
+    const lines = observed.stderr.split('\n');
+    const initial = entries(lines, prefix).find(({ index }) => index === 21);
     assert(initial, label);
     const nodes = initial.nodes.map(({ id, position, width, height }) => ({
       id: nodeIds.get(id),
@@ -49,10 +65,19 @@ for (const name of ['detached-cycles', 'detached-labeled-cycles']) {
       width,
       height,
     }));
+    const workspace = entries(lines, workspacePrefix).find(({ index }) => index === 21)?.workspace;
+    const clusters = (workspace?.clusters ?? []).map(
+      ({ members, arrangement, desiredArrangement }) => ({
+        members: members.map(({ id }) => nodeSlots.get(id)),
+        arrangement,
+        desired: desiredArrangement,
+      })
+    );
+    assert.equal(clusters.length, groups, label);
     const native = JSON.parse(
       execFileSync(rust, ['--compound-route-positioned'], {
         ...options,
-        input: JSON.stringify({ graph, nodes, clusters: [] }),
+        input: JSON.stringify({ graph, nodes, clusters, seed }),
       })
     );
     const expected = new Map(initial.routes.map(({ id, route }) => [edgeIds.get(id), route]));
@@ -64,3 +89,9 @@ for (const name of ['detached-cycles', 'detached-labeled-cycles']) {
 console.log(
   `Matched ${pathCount} positioned routes on ${attempts} disconnected compound attempts.`
 );
+
+function entries(lines, prefix) {
+  return lines
+    .filter((line) => line.startsWith(prefix))
+    .map((line) => JSON.parse(line.slice(prefix.length)));
+}
