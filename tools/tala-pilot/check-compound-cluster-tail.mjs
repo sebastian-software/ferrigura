@@ -20,6 +20,7 @@ const prefix = 'TALA_PILOT_CLUSTER_WORKSPACE ';
 let routed = 0;
 let rejoined = 0;
 let scored = 0;
+let adjusted = 0;
 for (const fixture of fixtures) {
   const graph = measured(fixture);
   const options = {
@@ -43,6 +44,15 @@ for (const fixture of fixtures) {
     })),
     edges: edges.map(({ id, route }) => ({ id: edgeIds.get(id), points: route, label: null })),
   });
+  const authoredOrder = (workspace) => {
+    const layout = project(workspace);
+    const bodies = new Map(layout.nodes.map((node) => [node.id, node]));
+    const routes = new Map(layout.edges.map((edge) => [edge.id, edge.points]));
+    return {
+      nodes: canonical.nodes.map(({ inputIndex }) => bodies.get(graph.nodes[inputIndex].id)),
+      paths: graph.edges.map(({ id }) => routes.get(id)),
+    };
+  };
   for (const seed of [1, 2, 3]) {
     const flags = ['--seed', String(seed)];
     const capture = spawnSync(tracedReference, flags, {
@@ -67,6 +77,28 @@ for (const fixture of fixtures) {
       const label = `${fixture.name}, seed ${seed}, attempt ${index + 1}`;
       const { clusters } = run.get(24);
       assert.equal(clusters.length, 1, label);
+      const beforeAdjustment = authoredOrder(run.get(22));
+      const afterAdjustment = authoredOrder(run.get(23));
+      const clustered = new Set(clusters.flatMap(({ members }) => members.map(({ id }) => id)));
+      const movement = JSON.parse(
+        execFileSync(rust, ['--compound-dejitter'], {
+          ...options,
+          input: JSON.stringify({
+            graph,
+            ...beforeAdjustment,
+            clusterNodes: canonical.nodes.map(({ id }) => clustered.has(String(id))),
+          }),
+        })
+      );
+      assert.deepEqual(
+        movement,
+        {
+          ...afterAdjustment,
+          changed: JSON.stringify(beforeAdjustment.nodes) !== JSON.stringify(afterAdjustment.nodes),
+        },
+        `${label}: Dejitter`
+      );
+      adjusted++;
       const positioned = project(run.get(24));
       const { layout, evaluation } = JSON.parse(
         execFileSync(rust, ['--compound-finish-positioned'], {
@@ -98,6 +130,7 @@ for (const fixture of fixtures) {
 }
 assert(rejoined >= 2, 'The fixtures must exercise branch rejoining.');
 console.log(`Matched ${routed} finished clustered compound routes (${rejoined} rejoined by Go).`);
+console.log(`Matched cluster-aware Dejitter on ${adjusted} routing attempts.`);
 if (scoreReference)
   console.log(`Matched scores and work for ${scored} grouped compound seed attempts.`);
 

@@ -225,12 +225,15 @@ fn main() -> Result<(), Box<dyn Error>> {
                 graph: Graph,
                 nodes: Vec<ferrigura_tala::NodeGeometry>,
                 paths: Vec<Vec<ferrigura_tala::Point>>,
+                #[serde(default, rename = "clusterNodes")]
+                cluster_nodes: Vec<bool>,
             }
             let mut request: CompoundRoutes = serde_json::from_reader(input)?;
-            let changed = ferrigura_tala::sizeless::dejitter_compound_routes(
+            let changed = ferrigura_tala::sizeless::dejitter_compound_routes_with_clusters(
                 &request.graph,
                 &mut request.nodes,
                 &mut request.paths,
+                &request.cluster_nodes,
             )?;
             serde_json::to_writer(
                 output,
