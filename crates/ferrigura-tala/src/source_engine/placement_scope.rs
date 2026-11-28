@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: pinned D2 TALA b463ea5, internal/placement/node_placement.go.
 
+use crate::go_rand::GoRand;
 use crate::layout_graph::{
     Direction, LayoutGraph, Shape,
+    source_sequences::add_sequences,
     source_views::{CloneError, GraphArena, SplitError, SplitOptions, ViewId},
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
@@ -162,13 +164,18 @@ impl PreparedPlacementScope {
 /// Public diagnostic preparation for root-level placement before the source
 /// pipeline has supplied container-specific processing. Views are split using
 /// the same arena operation as the eventual placement stage.
-pub(crate) fn measured_root_scopes(input: &Graph) -> Result<Vec<PreparedPlacementScope>, Error> {
+pub(crate) fn measured_root_scopes(
+    input: &Graph,
+    seed: i64,
+) -> Result<Vec<PreparedPlacementScope>, Error> {
     let authored = GraphArena::from_layout_graph(LayoutGraph::translate(input)?);
     let mut arena = authored
         .clone_source_view(authored.root(), Some(Cancellation::None))
         .map_err(CloneError::into_layout_error)?;
     let root = arena.root();
     super::apply_prescale(&mut arena, root);
+    let mut random = GoRand::new(seed);
+    add_sequences(&mut arena, root, &mut random, Cancellation::None)?;
     super::preprocess::apply_to_view(&mut arena, root);
     let mut guard = WorkGuard::new(
         Cancellation::None,

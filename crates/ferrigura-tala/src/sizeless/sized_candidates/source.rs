@@ -198,7 +198,7 @@ pub fn orthogonal_checkpoints_from_measurements(
     input: &Graph,
     seed: i64,
 ) -> Result<Vec<serde_json::Value>, Error> {
-    let scopes = crate::source_engine::placement_scope::measured_root_scopes(input)?;
+    let scopes = crate::source_engine::placement_scope::measured_root_scopes(input, seed)?;
     let mut checkpoints = Vec::new();
     let mut serialization = Ok(());
     for scope in &scopes {
@@ -234,7 +234,7 @@ mod tests {
             .find(|fixture| fixture.name == "Cyclic observatory services")
             .unwrap();
         let scopes =
-            crate::source_engine::placement_scope::measured_root_scopes(&fixture.graph).unwrap();
+            crate::source_engine::placement_scope::measured_root_scopes(&fixture.graph, 1).unwrap();
         let [scope] = scopes.as_slice() else {
             panic!("expected one local scope")
         };

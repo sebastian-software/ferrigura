@@ -86,7 +86,7 @@ impl GraphArena {
             top_level_ids: HashSet::new(),
             detached_trees: Vec::new(),
             edges: HashMap::new(),
-            edge_ids: HashSet::new(),
+            edge_slots_by_id: HashMap::new(),
         }
         .copy(work)
     }
@@ -102,7 +102,7 @@ struct CloneProjection<'a> {
     top_level_ids: HashSet<i64>,
     detached_trees: Vec<usize>,
     edges: HashMap<usize, usize>,
-    edge_ids: HashSet<i64>,
+    edge_slots_by_id: HashMap<i64, usize>,
 }
 
 impl CloneProjection<'_> {
@@ -193,21 +193,20 @@ impl CloneProjection<'_> {
             if record.vessel != Some(vessel) {
                 return Err(CloneError::VesselKey("sequence"));
             }
-            if record.nodes.len() < 2 {
-                return Err(CloneError::SequenceSteps);
-            }
-
             if record.container.is_some_and(|parent| {
                 self.source.ordered_graph.nodes[parent].id
                     == self.source.ordered_graph.nodes[vessel].id
             }) {
                 return Err(CloneError::VesselKey("sequence container"));
             }
+            if record.nodes.len() < 2 {
+                return Err(CloneError::SequenceSteps);
+            }
+            let vessel = self.auxiliary_node(vessel, true)?;
             let container = record
                 .container
                 .map(|node| self.resolve(node, work))
                 .transpose()?;
-            let vessel = self.auxiliary_node(vessel, true)?;
             let nodes = self.resolve_members(&record.nodes, work)?;
             let sequence = SequenceId(self.target.sequence_records.len());
             for &node in &nodes {
@@ -263,18 +262,8 @@ impl CloneProjection<'_> {
                 let edge = self
                     .edges
                     .get(&abduction.edge)
+                    .or_else(|| self.edge_slots_by_id.get(&source_edge_id))
                     .copied()
-                    .or_else(|| {
-                        (source_edge_id != 0)
-                            .then(|| {
-                                self.target
-                                    .ordered_graph
-                                    .edges
-                                    .iter()
-                                    .position(|edge| edge.id == source_edge_id)
-                            })
-                            .flatten()
-                    })
                     .ok_or(CloneError::SequenceAbduction(source_edge_id))?;
                 abductions.push(SourceEdgeAbduction {
                     edge,
@@ -434,13 +423,13 @@ impl CloneProjection<'_> {
 
     fn copy_edge(&mut self, edge: usize, work: &mut WorkGuard<'_>) -> Result<usize, CloneError> {
         let mut record = self.source.ordered_graph.edges[edge].clone();
-        if record.id != 0 && !self.edge_ids.insert(record.id) {
+        let cloned = self.target.ordered_graph.edges.len();
+        if record.id != 0 && self.edge_slots_by_id.insert(record.id, cloned).is_some() {
             return Err(CloneError::DuplicateEdgeId(record.id));
         }
         record.from = self.resolve(record.from, work)?;
         record.to = self.resolve(record.to, work)?;
         record.is_curve = false;
-        let cloned = self.target.ordered_graph.edges.len();
         if let Some(&facts) = self.source.sequence_edge_facts.get(&edge) {
             self.target.sequence_edge_facts.insert(cloned, facts);
         }
