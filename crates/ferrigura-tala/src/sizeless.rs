@@ -220,6 +220,8 @@ impl GridCost<'_> {
             node,
             links: &self.adjacency[node],
             nears: self.nears(node),
+            common_uncles: self.common_uncles.get(node).map(Vec::as_slice),
+            measured: self.measured,
             direction: self.direction,
             penalize_direction: self.penalize_direction,
         }
@@ -230,6 +232,8 @@ struct GridNodeCost<'a> {
     node: usize,
     links: &'a [Neighbor],
     nears: &'a [usize],
+    common_uncles: Option<&'a [usize]>,
+    measured: &'a [crate::Node],
     direction: Option<i32>,
     penalize_direction: bool,
 }
@@ -264,13 +268,13 @@ impl GridNodeCost<'_> {
             .reduce(f64::min)
             .unwrap_or(0.0);
         let mut total = edges + gap;
-        if let Some(siblings) = self.common_uncles.get(node) {
+        if let Some(siblings) = self.common_uncles {
             total += sized_cost::uncle_penalty(
                 siblings,
                 1.0,
                 |index| {
                     let node = &self.measured[index];
-                    let (x, y) = positions[index];
+                    let (x, y) = at(index);
                     let origin = crate::Point {
                         x: f64::from(x),
                         y: f64::from(y),
