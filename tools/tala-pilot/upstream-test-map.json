@@ -1264,6 +1264,9 @@
   "seed_selection_test.go#TestSeedSelectionAcrossCompletionOrders": [
     "seed_selection::tests::seed_selection_across_completion_orders"
   ],
+  "transaction_test.go#TestCanceledLayoutLeavesD2GraphUnchanged": [
+    "options_tests::cancelled_layout_keeps_the_original_lifeline_endpoint"
+  ],
   "transaction_test.go#TestRouteEdgesFailureLeavesD2GraphUnchanged": [
     "positioned_routes::tests::selecting_a_foreign_same_id_edge_preserves_all_authored_and_positioned_state"
   ]
