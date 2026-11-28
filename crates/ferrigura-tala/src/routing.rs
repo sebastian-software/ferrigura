@@ -12,8 +12,11 @@
 
 use std::collections::HashMap;
 
+use crate::layout_graph::LayoutGraph;
 use crate::normalize::normalize_routed;
 use crate::ovg_seed::{PortShape, PortSide};
+use crate::quality::loop_inspection::{LoopEdge, LoopInspection, LoopNode, inspect_loop_clearance};
+use crate::quality::{PositionedEdge, PositionedGraph, PositionedNode};
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::{Edge, EdgeGeometry, Error, Graph, NodeGeometry, Point};
 
@@ -84,6 +87,130 @@ pub(crate) fn isolated_unlabeled_loops(
     routes.into_iter().map(RoutedEdge::into_geometry).collect()
 }
 
+/// Routes and conditionally repairs the selected isolated rectangle's loops.
+pub(crate) fn isolated_rectangle_loops(
+    node: &mut NodeGeometry,
+    authored: &[Edge],
+    graph: &LayoutGraph,
+) -> Result<Vec<EdgeGeometry>, Error> {
+    let planned = |split| {
+        let mut body = node.clone();
+        prepare(&mut body);
+        let mut routes = corner_loops_in_routing_order(
+            &body,
+            authored.iter(),
+            layout_arrowheads,
+            PortShape::Square,
+            split,
+        );
+        if routes.len() != authored.len() {
+            return Err(Error::InvalidGraph);
+        }
+        routes.sort_unstable_by_key(|(index, _)| *index);
+        let mut routes = routes
+            .into_iter()
+            .map(|(index, points)| {
+                let edge = &authored[index];
+                routed_loop(edge, points, rectangle_loop_label(edge))
+            })
+            .collect::<Vec<_>>();
+        normalize_routed(std::slice::from_mut(&mut body), &mut routes)?;
+        Ok((body, routes))
+    };
+    let (body, routes) = planned(false)?;
+    if let Ok(before) = inspect_isolated_loops(&body, graph, &routes)
+        && before.conflicts() > 0
+        && let Ok((candidate_body, candidate_routes)) = planned(true)
+        && let Ok(after) = inspect_isolated_loops(&candidate_body, graph, &candidate_routes)
+        && after.improves(&before)
+        && let Ok(candidate) = candidate_routes
+            .into_iter()
+            .map(RoutedEdge::into_geometry)
+            .collect()
+    {
+        *node = candidate_body;
+        return Ok(candidate);
+    }
+    let complete = routes
+        .into_iter()
+        .map(RoutedEdge::into_geometry)
+        .collect::<Result<_, _>>()?;
+    *node = body;
+    Ok(complete)
+}
+
+fn inspect_isolated_loops(
+    node: &NodeGeometry,
+    graph: &LayoutGraph,
+    routes: &[RoutedEdge],
+) -> Result<LoopInspection, Error> {
+    let body = crate::flat::body_box(node);
+    let bodies = [body];
+    let paths: Vec<_> = routes.iter().map(|route| route.points.clone()).collect();
+    let edge_labels: Vec<_> = graph.edges.iter().map(|edge| edge.label.as_ref()).collect();
+    let fixed: Vec<_> = routes.iter().map(|route| route.label).collect();
+    let captions = crate::labeling::place_shaped_ordinary(
+        &bodies,
+        &[PortShape::Square],
+        &[graph.nodes[0].label.as_ref()],
+        &paths,
+        &edge_labels,
+        &fixed,
+    )?;
+    let positioned = PositionedGraph {
+        nodes: vec![PositionedNode {
+            body,
+            container: None,
+            effective_container: None,
+            ancestry_parent: None,
+            is_container: false,
+            clustered: false,
+            label: captions.node_boxes[0],
+            outside_label: captions.node_label_outside[0],
+            icon: None,
+            outside_icon_reserve: None,
+            fixed_top_left: None,
+            modifier_extension: None,
+            loop_offsets: [0.0; 4],
+        }],
+        edges: paths
+            .into_iter()
+            .zip(captions.edge_boxes)
+            .map(|(points, label)| PositionedEdge {
+                source: 0,
+                target: 0,
+                points,
+                label,
+                label_is_positioned: label.is_some(),
+                source_arrowhead_label: None,
+                target_arrowhead_label: None,
+            })
+            .collect(),
+        detached_ancestry: Vec::new(),
+    };
+    let metadata: Vec<_> = graph
+        .edges
+        .iter()
+        .map(|edge| LoopEdge {
+            id: edge.id,
+            invisible: false,
+            curved: edge.is_curve,
+        })
+        .collect();
+    inspect_loop_clearance(
+        &positioned,
+        &[LoopNode {
+            id: graph.nodes[0].id,
+            rectangular: true,
+            invisible: false,
+            has_loop_offsets: true,
+        }],
+        &metadata,
+        None,
+    )
+    .map_err(|_| Error::InvalidGraph)
+}
+
 fn layout_arrowheads(edge: &Edge) -> [bool; 2] {
     [
         edge.source_arrow && edge.target_arrow,
@@ -96,7 +223,7 @@ fn rectangle_loops_in_routing_order<'a>(
     edges: impl IntoIterator<Item = &'a Edge>,
     arrowheads: impl Fn(&Edge) -> [bool; 2],
 ) -> Vec<(usize, [Point; 5])> {
-    corner_loops_in_routing_order(node, edges, arrowheads, PortShape::Square)
+    corner_loops_in_routing_order(node, edges, arrowheads, PortShape::Square, false)
 }
 
 fn corner_loops_in_routing_order<'a>(
@@ -104,6 +231,7 @@ fn corner_loops_in_routing_order<'a>(
     edges: impl IntoIterator<Item = &'a Edge>,
     arrowheads: impl Fn(&Edge) -> [bool; 2],
     shape: PortShape,
+    split: bool,
 ) -> Vec<(usize, [Point; 5])> {
     let rank = |[source, target]: [bool; 2]| match (source, target) {
         (true, false) | (false, true) => 0,
@@ -134,13 +262,18 @@ fn corner_loops_in_routing_order<'a>(
     ];
     let mut port_owners = [None; 4];
     let mut offsets = [[0.0, 0.0]; 4];
+    let split = split && ordered.len() > 1 && ordered.windows(2).all(|pair| pair[0].1 == pair[1].1);
     let mut routes = Vec::with_capacity(ordered.len());
-    for (index, arrows, label) in ordered {
-        let slot = port_owners
-            .iter()
-            .position(|assigned| *assigned == Some(arrows))
-            .or_else(|| port_owners.iter().position(Option::is_none))
-            .expect("there are four rectangle corners for the four arrowhead combinations");
+    for (ordinal, (index, arrows, label)) in ordered.into_iter().enumerate() {
+        let slot = if split {
+            [0, 3, 1, 2][ordinal % 4]
+        } else {
+            port_owners
+                .iter()
+                .position(|assigned| *assigned == Some(arrows))
+                .or_else(|| port_owners.iter().position(Option::is_none))
+                .expect("there are four rectangle corners for the four arrowhead combinations")
+        };
         let corner = corners[slot];
         let points = if shape == PortShape::Square {
             corner_route(node, corner, offsets[slot])
@@ -359,9 +492,13 @@ fn loop_extents(body: &NodeGeometry, edges: &[&Edge], shape: PortShape) -> LoopE
         x: body.width.round(),
         y: body.height.round(),
     };
-    for (index, points) in
-        corner_loops_in_routing_order(&origin, edges.iter().copied(), layout_arrowheads, shape)
-    {
+    for (index, points) in corner_loops_in_routing_order(
+        &origin,
+        edges.iter().copied(),
+        layout_arrowheads,
+        shape,
+        false,
+    ) {
         for point in points {
             minimum.x = minimum.x.min(point.x);
             minimum.y = minimum.y.min(point.y);

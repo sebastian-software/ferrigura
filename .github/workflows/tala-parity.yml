@@ -296,6 +296,12 @@ jobs:
         run: |
           node tools/tala-pilot/check-upstream-tests.mjs \
             --d2 .tala-reference --json --verify --require-complete > "$RUNNER_TEMP/tala-tests.json"
+      - name: Compare selected loop clearance and collision identities with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/check-loop-scope.mjs \
+            .tala-reference target/debug/examples/tala_pilot \
+            tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare native measured shapes and loops with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |
