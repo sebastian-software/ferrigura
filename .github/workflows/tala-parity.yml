@@ -87,6 +87,22 @@ jobs:
         run: |
           node tools/tala-pilot/check-source-sequence-kernels.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare source snapshot work limits and cancellation with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-topology-snapshot.mjs .tala-reference
+          cargo test --locked -p ferrigura-tala layout_graph::source_views::snapshot::tests
+      - name: Compare source tree preprocessing and rollback with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-preprocess-trees.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare the source stage order with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

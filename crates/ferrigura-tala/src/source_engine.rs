@@ -9,6 +9,7 @@ use crate::go_rand::GoRand;
 use crate::layout_graph::{
     LayoutGraph, Shape,
     source_sequences::add_sequences,
+    source_trees::preprocess_trees,
     source_views::{GraphArena, ViewId},
 };
 use crate::limits::{Cancellation, WorkGuard};
@@ -99,6 +100,9 @@ impl pipeline::Workspace for SourceStartup {
                 add_sequences(&mut self.arena, root, &mut self.random, Cancellation::None)?;
             }
             pipeline::Stage::Preprocess => preprocess::apply_to_view(&mut self.arena, root),
+            pipeline::Stage::PreprocessTrees => {
+                preprocess_trees(&mut self.arena, root, Cancellation::None)?;
+            }
             _ => return Err(Error::UnsupportedGraph),
         }
         Ok(())

@@ -71,19 +71,21 @@ try {
     assert.deepEqual(actual, expected, name);
   }
   console.log(`${stages.length} complete AddSequences topology and next RNG states matched Go.`);
-  const cancellations = observed.split('\n').filter((line) =>
-    line.startsWith('TALA_SOURCE_ADD_SEQUENCES_CANCELLATION ')
-  );
+  const cancellations = observed
+    .split('\n')
+    .filter((line) => line.startsWith('TALA_SOURCE_ADD_SEQUENCES_CANCELLATION '));
   assert.equal(cancellations.length, 12);
   for (const [at, line] of cancellations.entries()) {
     assert.equal(
       line,
       'TALA_SOURCE_ADD_SEQUENCES_CANCELLATION ' +
         `preflight=7 at=${at} polls=${at || 11} installed=${at === 0 || at === 11} ` +
-        `final=${at === 0 ? 1 : 0} next=${at === 0 || at === 11 ? '8674665223082153551' : '5577006791947779410'}`,
+        `final=${at === 0 ? 1 : 0} next=${at === 0 || at === 11 ? '8674665223082153551' : '5577006791947779410'}`
     );
   }
-  console.log(`${cancellations.length} AddSequences cancellation and RNG states matched pinned observations.`);
+  console.log(
+    `${cancellations.length} AddSequences cancellation and RNG states matched pinned observations.`
+  );
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

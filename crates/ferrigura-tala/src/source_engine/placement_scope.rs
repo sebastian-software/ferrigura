@@ -171,7 +171,7 @@ pub(crate) fn measured_root_scopes(
         .clone_source_view(authored.root(), Some(Cancellation::None))
         .map_err(CloneError::into_layout_error)?;
     let mut pipeline = super::SourceStartup::new(arena, seed);
-    pipeline.run_through(super::pipeline::Stage::Preprocess)?;
+    pipeline.run_through(super::pipeline::Stage::PreprocessTrees)?;
     let mut arena = pipeline.arena;
     let root = arena.root();
     let mut guard = WorkGuard::new(

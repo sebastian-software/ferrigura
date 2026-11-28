@@ -207,12 +207,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("--source-preprocess-trees") => {
             let request = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::source_trees::tree_preprocess_checkpoint(request)?;
+            let stage =
+                ferrigura_tala::layout_graph::source_trees::tree_preprocess_checkpoint(request)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--source-preprocess-tree-transaction") => {
             let request = serde_json::from_reader(input)?;
-            let capture = ferrigura_tala::layout_graph::source_trees::tree_transaction_checkpoint(request)?;
+            let capture =
+                ferrigura_tala::layout_graph::source_trees::tree_transaction_checkpoint(request)?;
             serde_json::to_writer(output, &capture)?;
         }
         Some("--tree-preprocess") => {

@@ -176,6 +176,15 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
     let children_ref = arena.containers(root)[&Some(0)].as_ptr();
     let retained_near = arena.node_state[1].nears.clone();
     let expected_tables = arena.view(root).entities;
+    let anchored = crate::layout_graph::source_views::EdgeLabelState {
+        anchor: Some(crate::route_output::Anchor::OutsideTopCenter),
+        percentage: 0.5,
+        fixed: true,
+    };
+    arena.edge_labels.insert(0, anchored);
+    arena
+        .edge_arrowheads
+        .insert(0, ["none".into(), "triangle".into()]);
     let mut guard = work(147);
 
     let result = arena.topology_transaction(root, &mut guard, |arena, guard| {
@@ -185,6 +194,12 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
             .edge_routes
             .insert(0, vec![Point { x: 90.0, y: 90.0 }]);
         arena.edge_routes.insert(1, Vec::new());
+        arena.edge_labels.clear();
+        arena.edge_labels.insert(1, anchored);
+        arena.edge_arrowheads.get_mut(&0).unwrap()[1] = "diamond".into();
+        arena
+            .edge_arrowheads
+            .insert(1, ["triangle".into(), "triangle".into()]);
         arena.view_mut(root).nodes[0] = 11;
         arena.view_mut(root).nodes = Vec::new();
         arena.view_mut(root).edges = Vec::new();
@@ -224,6 +239,18 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
     assert_eq!(arena.edge_routes[&0][0].x, 0.0);
     assert_eq!(arena.edge_routes[&0].capacity(), 5);
     assert!(!arena.edge_routes.contains_key(&1));
+    assert_eq!(arena.edge_labels.get(&0), Some(&anchored));
+    assert!(!arena.edge_labels.contains_key(&1));
+    assert_eq!(
+        arena
+            .edge_arrowheads
+            .get(&0)
+            .unwrap()
+            .each_ref()
+            .map(String::as_str),
+        ["none", "triangle"]
+    );
+    assert!(!arena.edge_arrowheads.contains_key(&1));
     assert_eq!(arena.sequences(root)[&5], SequenceId(0));
     assert_eq!(arena.sequence_records[0].nodes, [7]);
     assert_eq!(
