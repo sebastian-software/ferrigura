@@ -133,11 +133,13 @@ fn tala_selection_renders_a_supported_flowchart_and_rejects_compat() {
     assert!(stdout(&compatible).is_empty());
     assert!(stderr(&compatible).contains("compat"));
     let connected = "flowchart LR\n A{Input?} --> B[Output]\n";
-    assert!(run(&["--layout-engine", "elk"], connected).status.success());
-    let unsupported = run(&["--layout-engine", "tala"], connected);
-    assert_eq!(unsupported.status.code(), Some(1));
-    assert!(stdout(&unsupported).is_empty());
-    assert!(stderr(&unsupported).contains("TALA"));
+    let elk = run(&["--layout-engine", "elk"], connected);
+    let tala = run(&["--layout-engine", "tala"], connected);
+    assert!(elk.status.success(), "{}", stderr(&elk));
+    assert!(tala.status.success(), "{}", stderr(&tala));
+    assert!(stdout(&tala).contains("Input?"));
+    assert!(stdout(&tala).contains("Output"));
+    assert_ne!(stdout(&tala), stdout(&elk));
 }
 
 #[test]
