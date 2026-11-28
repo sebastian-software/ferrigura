@@ -462,9 +462,18 @@ mod tests {
 
     #[test]
     fn guarded_add_clusters_excludes_assigned_hierarchy_nodes() {
+        use crate::layout_graph::source_views::{HierarchyId, HierarchyView};
+
         let mut graph = graph();
+        let levels = (0..graph.node_state.len())
+            .map(|slot| (slot, slot))
+            .collect();
+        graph.hierarchy_records.push(HierarchyView {
+            levels,
+            level_count: graph.node_state.len(),
+        });
         for state in &mut graph.node_state {
-            state.has_hierarchy = true;
+            state.hierarchy = Some(HierarchyId(0));
         }
         run(&mut graph, 1);
         assert!(graph.clusters(graph.root()).is_empty());
