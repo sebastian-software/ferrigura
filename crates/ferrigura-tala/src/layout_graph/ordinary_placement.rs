@@ -940,7 +940,9 @@ pub(super) fn synchronize_clusters(workspace: &mut ClusterWorkspace) {
     }
 }
 
-fn cluster_links(workspace: &ClusterWorkspace) -> Result<Vec<Option<ClusterLink>>, Error> {
+pub(super) fn cluster_links(
+    workspace: &ClusterWorkspace,
+) -> Result<Vec<Option<ClusterLink>>, Error> {
     let nodes: HashMap<_, _> = workspace
         .nodes
         .iter()

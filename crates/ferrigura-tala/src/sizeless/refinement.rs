@@ -261,16 +261,33 @@ struct ScoreTerm {
     symmetry: f64,
 }
 
+pub(crate) struct CompoundProximity {
+    pub nears: Vec<Vec<usize>>,
+    pub herd_fences: Vec<Option<HerdFence>>,
+}
+
+#[derive(Default)]
+pub(crate) struct CompoundGroups<'a> {
+    pub vessels: &'a [bool],
+    pub geometry: &'a mut [ClusterRefinement],
+    pub links: &'a mut [Option<ClusterLink>],
+}
+
 pub(crate) fn refine_compound(
     input: &Graph,
     graph: &LayoutGraph,
     nodes: &[NodeGeometry],
-    nears: Vec<Vec<usize>>,
-    herd_fences: Vec<Option<HerdFence>>,
+    proximity: CompoundProximity,
+    groups: CompoundGroups<'_>,
     trace: bool,
     orientation: &mut OrientationTrial,
 ) -> Result<(Vec<NodeGeometry>, Option<CompoundSwapCheckpoint>), Error> {
-    let topology = graph.tree_preprocess()?;
+    let grouped = !groups.geometry.is_empty();
+    let topology = if grouped {
+        TreePreprocess::from_authored(graph)
+    } else {
+        graph.tree_preprocess()?
+    };
     let authored: Vec<_> = (0..graph.nodes.len()).collect();
     let projected = MeasuredComponent::project_scope(
         input,
@@ -284,8 +301,22 @@ pub(crate) fn refine_compound(
     );
     let mut pass = Refinement::new(&projected.graph, nodes, projected.order())?;
     pass.order = &topology.nodes;
-    pass.compound = Some(Compound::new(graph, &topology, nears, herd_fences));
+    pass.compound = Some(Compound::new(
+        graph,
+        &topology,
+        proximity.nears,
+        proximity.herd_fences,
+    ));
     pass.configure_compound_scorer()?;
+    if grouped {
+        pass.cluster_vessels = Some(groups.vessels);
+        pass.scorer.set_clusters(groups.links);
+        pass.scorer.order_incidence(&topology.incident)?;
+        for (node, neighbors) in pass.adjacency.iter_mut().enumerate() {
+            neighbors.clear();
+            neighbors.extend(pass.scorer.neighbors(node));
+        }
+    }
     let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let before = trace.then(|| pass.score_snapshot(&mut work)).transpose()?;
     pass.swap_stuff(&projected.graph, &mut work, orientation)?;
@@ -308,10 +339,22 @@ pub(crate) fn refine_compound(
     let normalized = pass.normalize_gaps(&mut work)?;
     observe(Stage::GapNormalization, &pass.nodes);
     pass.refresh_turn_cost(&projected.graph)?;
+    if grouped {
+        pass.scorer.set_clusters(groups.links);
+        pass.scorer.order_incidence(&topology.incident)?;
+    }
     if normalized {
         pass.align(&mut work)?;
     }
     observe(Stage::PostGapAlignAxes, &pass.nodes);
+    if grouped {
+        let changed = pass.optimize_clusters(groups.geometry, groups.links, false, &mut work)?;
+        observe(Stage::OptimizeClusters, &pass.nodes);
+        if changed {
+            pass.align(&mut work)?;
+        }
+        observe(Stage::PostClusterAlignAxes, &pass.nodes);
+    }
     pass.balance_symmetry(&mut work)?;
     observe(Stage::BalanceSymmetry, &pass.nodes);
     let centered = pass.equidistance(&mut work)?;
@@ -322,11 +365,10 @@ pub(crate) fn refine_compound(
     observe(Stage::FinalAlignAxes, &pass.nodes);
     pass.pack_compound(&projected.graph, &mut work)?;
     observe(Stage::BinPack, &pass.nodes);
-    for node in &mut pass.nodes {
-        node.x += ROUTING_PADDING;
-        node.y += ROUTING_PADDING;
+    if !grouped {
+        pad(&mut pass.nodes);
+        observe(Stage::Rescale, &pass.nodes);
     }
-    observe(Stage::Rescale, &pass.nodes);
     Ok((
         pass.nodes,
         before

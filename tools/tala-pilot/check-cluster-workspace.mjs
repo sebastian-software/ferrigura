@@ -112,6 +112,7 @@ const grouped = JSON.parse(
   await readFile(new URL('fixtures/compound-clusters.json', import.meta.url), 'utf8')
 );
 let groupedSeeds = 0;
+let refinements = 0;
 for (const fixture of grouped) {
   const graph = measured(fixture);
   const input = JSON.stringify(graph);
@@ -145,10 +146,50 @@ for (const fixture of grouped) {
       placed.workspace,
       `${fixture.name}: NodePlacement seed ${seed}`
     );
+    const result = JSON.parse(
+      execFileSync(resolve(values.rust), ['--grouped-compound-refinement'], {
+        ...options,
+        input: JSON.stringify({ graph, seed }),
+      })
+    );
+    const byStage = new Map(
+      records
+        .filter((record) => record.seed === seed)
+        .map(({ index, workspace }) => [index, workspace])
+    );
+    const stages = [
+      'swapStuff',
+      'transpose',
+      'alignAxes',
+      'gapNormalization',
+      'postGapAlignAxes',
+      'optimizeClusters',
+      'postClusterAlignAxes',
+      'balanceSymmetry',
+      'equidistance',
+      'finalAlignAxes',
+      'binPack',
+    ];
+    for (const [i, stage] of stages.entries()) {
+      const nodes =
+        i === 0
+          ? result.refinement.nodes
+          : result.refinement.stages.find((snapshot) => snapshot.stage === stage)?.nodes;
+      const expected = byStage
+        .get(i + 8)
+        .nodes.map(({ id, position, width, height }) => ({ id, ...position, width, height }));
+      const byID = (list) => list.toSorted((a, b) => a.id.localeCompare(b.id));
+      assert.deepEqual(byID(nodes), byID(expected), `${fixture.name}: ${stage} seed ${seed}`);
+      refinements++;
+    }
+    assert.deepEqual(result.cleanup, byStage.get(19), `${fixture.name}: CleanupStuff seed ${seed}`);
+    assert.deepEqual(result.routingReady, byStage.get(20), `${fixture.name}: Rescale seed ${seed}`);
     groupedSeeds++;
   }
 }
-console.log(`Matched ${groupedSeeds} grouped compound placement workspaces against pinned Go.`);
+console.log(
+  `Matched ${groupedSeeds} grouped compound workspaces and ${refinements} refinement stages against pinned Go.`
+);
 
 function unique(records, stage) {
   const found = records.filter((record) => record.stage === stage);
