@@ -38,6 +38,12 @@
   "candidate_test.go#TestOptionalSeedCandidatePreservesValidIncumbent": [
     "seed_selection::refinement::tests::optional_seed_candidate_preserves_valid_incumbent"
   ],
+  "internal/engine/compound_admission_test.go#TestCompoundAdmissionDirectionReversalAndRigidTranslation": [
+    "compound::rigid::tests::compound_admission_direction_reversal_and_rigid_translation"
+  ],
+  "internal/engine/compound_admission_test.go#TestCompoundAdmissionTouchingAndDegenerateSpans": [
+    "compound::rigid::tests::compound_admission_touching_and_degenerate_spans"
+  ],
   "internal/grouping/clusters_atomicity_test.go#TestAddClustersPreservesExternalRandomConsumption": [
     "layout_graph::cluster_workspace::tests::preserves_external_random_consumption"
   ],
@@ -58,12 +64,6 @@
   ],
   "internal/grouping/clusters_test.go#TestMultipleSharedAdjacent": [
     "layout_graph::leaf_clusters::tests::multiple_shared_adjacent"
-  ],
-  "internal/engine/compound_admission_test.go#TestCompoundAdmissionDirectionReversalAndRigidTranslation": [
-    "compound::rigid::tests::compound_admission_direction_reversal_and_rigid_translation"
-  ],
-  "internal/engine/compound_admission_test.go#TestCompoundAdmissionTouchingAndDegenerateSpans": [
-    "compound::rigid::tests::compound_admission_touching_and_degenerate_spans"
   ],
   "internal/hierarchy/compound_test.go#TestCompoundOrderingUsesBoundaryOffsets": [
     "compound::rigid::tests::compound_ordering_uses_boundary_offsets"
@@ -113,6 +113,21 @@
   "internal/layoutgraph/node_test.go#TestAddNearIsSymmetricAndInitializesZeroValueNearMaps": [
     "layout_graph::reachability::tests::adding_nears_is_symmetric_idempotent_and_initializes_empty_storage"
   ],
+  "internal/layoutgraph/node_test.go#TestBoxesOverlapWithPadding": [
+    "layout_graph::geometry::tests::box_overlap_uses_open_boundaries_and_symmetric_padding"
+  ],
+  "internal/layoutgraph/node_test.go#TestIntersects": [
+    "layout_graph::geometry::tests::segment_intersection_is_symmetric_for_closed_endpoints_and_collinear_spans"
+  ],
+  "internal/layoutgraph/node_test.go#TestNodeDistance": [
+    "layout_graph::geometry::tests::node_distance_is_the_shortest_closed_box_or_point_gap"
+  ],
+  "internal/layoutgraph/node_test.go#TestOrientation": [
+    "layout_graph::geometry::tests::orientation_preserves_clockwise_sign_and_collinearity"
+  ],
+  "internal/layoutgraph/node_test.go#TestPassesThrough": [
+    "layout_graph::geometry::tests::route_passes_through_a_node_when_it_exits_or_crosses_the_body"
+  ],
   "internal/layoutgraph/node_test.go#TestReachableNodes": [
     "layout_graph::reachability::tests::reachable_nodes_follow_edges_through_connected_and_cyclic_components"
   ],
@@ -125,6 +140,9 @@
   "internal/layoutgraph/node_test.go#TestReachableNodesWithContainers": [
     "layout_graph::reachability::tests::edge_reachability_does_not_implicitly_walk_containers"
   ],
+  "internal/layoutgraph/node_test.go#TestSegmentIntersectsBoxIsSymmetric": [
+    "layout_graph::geometry::tests::segment_box_clipping_is_symmetric_and_distinguishes_corner_tangency"
+  ],
   "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryCancellationIsObservedInsideParentWalk": [
     "layout_graph::ancestry::tests::ancestry_walk_observes_cancellation_inside_parent_hops"
   ],
@@ -136,6 +154,15 @@
   ],
   "internal/layoutgraph/resource_cancellation_test.go#TestSplitSubgraphsPreservesDuplicateEdgeDeduplication": [
     "layout_graph::reachability::tests::graph_splitting_deduplicates_records_and_keeps_distinct_parallel_edges"
+  ],
+  "internal/layoutgraph/segment_box_parity_test.go#TestSegmentIntersectsBoxReferenceParity": [
+    "layout_graph::geometry::tests::segment_box_clipping_matches_seeded_legacy_special_value_cases"
+  ],
+  "internal/layoutgraph/segment_crossing_test.go#TestCountSegmentCrossingsContextWrapsCancellation": [
+    "layout_graph::geometry::crossings::tests::crossing_count_cancellation_reports_edge_length_without_a_partial_result"
+  ],
+  "internal/layoutgraph/segment_crossing_test.go#TestCountSegmentCrossingsEndpointContract": [
+    "layout_graph::geometry::crossings::tests::segment_crossing_counts_end_to_start_contact_but_excludes_equal_starts_and_ends"
   ],
   "internal/limits/fastpath_test.go#TestOptimizationWorkGuardFastPathMatchesReference": [
     "limits::optimization::tests::optimization_fast_path_matches_reference"
@@ -323,6 +350,33 @@
   "internal/placement/transpose_test.go#TestTransposeRejectsDiagonalSecondNeighbor": [
     "sizeless::sized_candidates::tests::transpose_rejects_the_second_neighbor_when_diagonal"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsCanceledDuringGroupingReleasesScratch": [
+    "layout_graph::geometry::crossings::graph::tests::cancelling_graph_crossing_grouping_releases_scratch_for_the_next_graph"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsCanceledDuringPairScan": [
+    "layout_graph::geometry::crossings::graph::tests::graph_crossing_poll_cancels_during_the_pair_scan"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsConcurrentScratch": [
+    "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_is_independent_across_concurrent_evaluations"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsEmptyGraphChecksFinalCancellation": [
+    "layout_graph::geometry::crossings::graph::tests::empty_graph_crossing_count_checks_final_cancellation"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsGroupsByContainerLevelAndReusesScratch": [
+    "layout_graph::geometry::crossings::graph::tests::graph_crossings_group_by_level_and_release_reused_scratch"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsReleasesScratchAfterPanic": [
+    "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_releases_after_prior_context_panic"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestNodeEdgeLengthCountsAllParallelLabeledEdges": [
+    "sizeless::sized_cost::label_counts::tests::node_edge_length_counts_every_parallel_label"
+  ],
+  "internal/placementcost/edge_length_session_test.go#TestObstructionBoundsExcludesGeometryMatchesExcludes": [
+    "sizeless::sized_cost::obstruction::tests::recorded_obstruction_geometry_matches_live_boxes"
+  ],
+  "internal/placementcost/flow_continuity_integration_test.go#TestFlowContinuityNodeEdgeLengthIntegration": [
+    "sizeless::sized_cost::tests::whole_node_score_includes_live_flow_only_in_sized_placement"
+  ],
   "internal/placementcost/flow_continuity_test.go#TestFlowBranchesRewardAngularRoomForFanInAndFanOut": [
     "sizeless::sized_cost::tests::flow_branches_reward_angular_room_for_fan_in_and_fan_out"
   ],
@@ -332,11 +386,38 @@
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityParallelEdgesDoNotReweightBranches": [
     "sizeless::sized_cost::tests::flow_parallel_edges_do_not_reweight_branches"
   ],
+  "internal/placementcost/flow_continuity_test.go#TestFlowContinuityPreservesBoundedAllocationFreeEvaluation": [
+    "sizeless::sized_cost::tests::flow_evaluation_at_the_degree_limit_does_not_allocate"
+  ],
+  "internal/placementcost/flow_continuity_test.go#TestFlowContinuityReciprocalDirectionsIgnoreDeclarationOrder": [
+    "sizeless::sized_cost::tests::reciprocal_flow_ignores_declaration_order_and_arrow_side"
+  ],
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityReciprocalPairHasBothRoles": [
     "sizeless::sized_cost::tests::flow_reciprocal_pair_has_both_roles"
   ],
+  "internal/placementcost/flow_continuity_test.go#TestFlowContinuityRecognizesDirectedPathUnderRotation": [
+    "sizeless::sized_cost::tests::directed_flow_has_the_same_cost_under_rotation_and_source_arrows"
+  ],
+  "internal/placementcost/label_counts_test.go#TestCountLabeledEdgePairsMatchesMapCount": [
+    "sizeless::sized_cost::label_counts::tests::labeled_pairs_count_replacement_ids_and_clear_reused_scratch"
+  ],
+  "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsExcludesMatchesReference": [
+    "sizeless::sized_cost::obstruction::tests::obstruction_envelope_matches_reference_for_seeded_special_values"
+  ],
+  "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsFallback": [
+    "sizeless::sized_cost::obstruction::tests::obstruction_envelope_falls_back_for_unpositioned_or_overflow_prone_geometry"
+  ],
+  "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsGeneratedRouteParity": [
+    "sizeless::sized_cost::obstruction::tests::obstruction_envelope_contains_every_generated_route_coordinate"
+  ],
+  "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsStrictSeparation": [
+    "sizeless::sized_cost::obstruction::tests::obstruction_envelope_rejects_only_strictly_separated_obstacles"
+  ],
   "internal/placementcost/symmetry_test.go#TestAxisScore": [
     "sizeless::refinement::tests::axis_score_matches_the_go_alignment_cases"
+  ],
+  "internal/placementcost/symmetry_test.go#TestSourceArrowDistanceMatchesEquivalentTargetArrow": [
+    "sizeless::sized_cost::label_counts::tests::source_arrow_and_reversed_target_arrow_have_identical_direction_cost"
   ],
   "internal/proximity/common_uncle_test.go#TestCommonUncleTieAcrossContainers": [
     "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery"

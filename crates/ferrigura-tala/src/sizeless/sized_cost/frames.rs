@@ -5,9 +5,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 
-use super::{Bounds, IncidentEdge};
+use super::{Bounds, IncidentEdge, measured_center};
 use crate::sizeless::{FrameAbduction, RelativeBody};
-use crate::{Error, NodeGeometry, valid_dimension};
+use crate::{Error, NodeGeometry, Point, valid_dimension};
 
 mod symmetry;
 
@@ -26,6 +26,17 @@ struct Body {
 }
 
 impl Body {
+    fn center(self, frames: &[NodeGeometry]) -> Point {
+        let frame = &frames[self.frame];
+        self.relative.map_or_else(
+            || measured_center(frame),
+            |body| Point {
+                x: frame.x + body.position.x + body.width / 2.0,
+                y: frame.y + body.position.y + body.height / 2.0,
+            },
+        )
+    }
+
     fn bounds(self, frames: &[NodeGeometry]) -> Bounds {
         let frame = &frames[self.frame];
         if let Some(body) = self.relative {
@@ -46,11 +57,16 @@ impl Body {
 pub(super) struct FrameConnection {
     start: Body,
     end: Body,
+    endpoint_ids: [i64; 2],
     obstacles: Vec<Body>,
     rebound: bool,
 }
 
 impl FrameConnection {
+    pub(super) fn endpoint_ids(&self) -> [i64; 2] {
+        self.endpoint_ids
+    }
+
     pub(super) fn bounds(&self, positions: &[NodeGeometry]) -> (Bounds, Bounds) {
         (self.start.bounds(positions), self.end.bounds(positions))
     }
@@ -253,12 +269,21 @@ impl FrameCosts {
         })
     }
 
-    pub(super) fn flow_edge(&self, node: usize, slot: usize, neighbor: usize) -> bool {
+    pub(super) fn flow_peer(
+        &self,
+        node: usize,
+        slot: usize,
+        positions: &[NodeGeometry],
+    ) -> Option<(i64, Point)> {
         let edge = self.connection(node, slot);
-        !edge.rebound && self.parent(node) == self.parent(neighbor)
+        let [from, to] = edge.endpoint_ids;
+        if from != self.frame_ids[node] || self.parent(node) != self.topology.nodes[&to].0 {
+            return None;
+        }
+        Some((to, edge.end.center(positions)))
     }
 
-    fn parent(&self, node: usize) -> Option<i64> {
+    pub(super) fn parent(&self, node: usize) -> Option<i64> {
         self.topology.nodes[&self.frame_ids[node]].0
     }
 
@@ -319,6 +344,7 @@ fn build_connections(
                     Ok(FrameConnection {
                         start: topology.nodes.get(&start).ok_or(Error::InvalidGraph)?.1,
                         end: topology.nodes.get(&end).ok_or(Error::InvalidGraph)?.1,
+                        endpoint_ids: [start, end],
                         obstacles: topology.obstacles(start, end),
                         rebound,
                     })

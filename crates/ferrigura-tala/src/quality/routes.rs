@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use crate::layout_graph::geometry::{box_overlaps_line, orientation};
 use crate::{Error, Point};
 
 use super::{Box, EvaluationError, LABEL_PADDING, PositionedEdge, Work};
@@ -58,56 +59,12 @@ fn classify_crossing(a: Point, b: Point, c: Point, d: Point) -> (bool, bool) {
     (!shared, false)
 }
 
-fn orientation(p: Point, q: Point, r: Point) -> f64 {
-    let pq_x = q.x - p.x;
-    let pq_y = q.y - p.y;
-    let pr_x = r.x - p.x;
-    let pr_y = r.y - p.y;
-    pq_y * pr_x - pq_x * pr_y
-}
-
 fn equal_signs(a: f64, b: f64) -> bool {
     a > 0.0 && b > 0.0 || a == 0.0 && b == 0.0 || a < 0.0 && b < 0.0
 }
 
 pub(crate) fn box_crosses_line(bounds: Box, first: Point, second: Point, padding: f64) -> bool {
-    let left = bounds.x - padding;
-    let right = bounds.right() + padding;
-    let top = bounds.y - padding;
-    let bottom = bounds.bottom() + padding;
-    let contains =
-        |point: Point| left <= point.x && point.x <= right && top <= point.y && point.y <= bottom;
-    if contains(first) || contains(second) {
-        return true;
-    }
-    let corners = [
-        Point { x: left, y: top },
-        Point { x: right, y: top },
-        Point {
-            x: right,
-            y: bottom,
-        },
-        Point { x: left, y: bottom },
-    ];
-    corners.into_iter().enumerate().any(|(index, corner)| {
-        segments_intersect(corner, corners[(index + 1) % corners.len()], first, second)
-    })
-}
-
-fn segments_intersect(a: Point, b: Point, c: Point, d: Point) -> bool {
-    let abc = orientation(a, b, c);
-    let abd = orientation(a, b, d);
-    let cda = orientation(c, d, a);
-    let cdb = orientation(c, d, b);
-    if abc == 0.0 && abd == 0.0 && cda == 0.0 && cdb == 0.0 {
-        let overlap = |first: f64, second: f64, third: f64, fourth: f64| {
-            first.min(second) <= third.max(fourth) && third.min(fourth) <= first.max(second)
-        };
-        return overlap(a.x, b.x, c.x, d.x) && overlap(a.y, b.y, c.y, d.y);
-    }
-    let straddle =
-        |first: f64, second: f64| first == 0.0 || second == 0.0 || (first < 0.0) != (second < 0.0);
-    straddle(abc, abd) && straddle(cda, cdb)
+    box_overlaps_line(bounds, first, second, padding)
 }
 
 const SHARED_SEGMENT_CLEARANCE: f64 = 2.5 * LABEL_PADDING;

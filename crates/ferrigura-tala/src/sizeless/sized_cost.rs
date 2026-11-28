@@ -13,11 +13,16 @@ use crate::layout_graph::HerdSide;
 use crate::{Error, Graph, NodeGeometry, Point};
 
 pub(crate) mod clusters;
+mod flow;
 mod frames;
+mod label_counts;
+mod obstruction;
 mod symmetry;
 
 use frames::FrameCosts;
 pub use frames::FrameDescendant;
+use label_counts::LabeledPairs;
+use obstruction::ObstructionBounds;
 
 #[cfg(test)]
 mod tests;
@@ -27,6 +32,12 @@ const TURN_PENALTY_MULTIPLIER: f64 = 0.125;
 const DIRECTION_DELTA_FACTOR: f64 = 0.25;
 const SIDE_EDGE_SPACING: f64 = 40.0;
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum EndpointId {
+    Slot(usize),
+    Entity(i64),
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct IncidentEdge {
     index: usize,
@@ -34,6 +45,7 @@ pub(super) struct IncidentEdge {
     directed: bool,
     outgoing: bool,
     labeled: bool,
+    paired_labels: u32,
 }
 
 pub(super) struct EdgeCost {
@@ -84,6 +96,7 @@ impl EdgeCost {
                 directed,
                 outgoing: !reversed,
                 labeled,
+                paired_labels: 0,
             });
             if from != to {
                 adjacency[to].push(IncidentEdge {
@@ -92,6 +105,7 @@ impl EdgeCost {
                     directed,
                     outgoing: reversed,
                     labeled,
+                    paired_labels: 0,
                 });
             }
             maximum_length = maximum_length
@@ -100,7 +114,7 @@ impl EdgeCost {
         let count = u32::try_from(graph.edges.len()).map_err(|_| Error::WorkLimit)?;
         // The sized phase caches this using the boxes immediately after transition and halves it.
         let turn_cost = TURN_PENALTY_MULTIPLIER * f64::from(count) * maximum_length / 2.0;
-        Ok(Self {
+        let mut scorer = Self {
             adjacency,
             direction: preferred_direction(graph)?,
             directions: Vec::new(),
@@ -115,7 +129,9 @@ impl EdgeCost {
             fixed_herds: Vec::new(),
             frames: None,
             clusters: Vec::new(),
-        })
+        };
+        scorer.refresh_label_counts();
+        Ok(scorer)
     }
 
     pub(super) fn set_positioned_compound(
@@ -132,6 +148,7 @@ impl EdgeCost {
             parents,
         )?);
         self.directions = directions;
+        self.refresh_label_counts();
         Ok(())
     }
 
@@ -175,6 +192,7 @@ impl EdgeCost {
             descendants,
             abductions,
         )?);
+        self.refresh_label_counts();
         Ok(())
     }
 
@@ -221,6 +239,29 @@ impl EdgeCost {
 
     pub(super) fn set_clusters(&mut self, clusters: &[Option<clusters::ClusterLink>]) {
         self.clusters = clusters.to_vec();
+        self.refresh_label_counts();
+    }
+
+    fn refresh_label_counts(&mut self) {
+        // Resolved IDs stay fixed while candidate positions are scored.
+        let mut scratch = LabeledPairs::default();
+        for (node, incident) in self.adjacency.iter_mut().enumerate() {
+            scratch.recount(incident, |slot, edge| {
+                let mut ids = self.frames.as_ref().map_or(
+                    [EndpointId::Slot(node), EndpointId::Slot(edge.neighbor)],
+                    |frames| {
+                        frames
+                            .connection(node, slot)
+                            .endpoint_ids()
+                            .map(EndpointId::Entity)
+                    },
+                );
+                if let Some(cluster) = self.clusters.get(edge.index).copied().flatten() {
+                    ids[usize::from(cluster.vessel != node)] = EndpointId::Entity(cluster.member);
+                }
+                ids
+            });
+        }
     }
 
     pub(super) fn order_incidence(&mut self, order: &[Vec<usize>]) -> Result<(), Error> {
@@ -317,6 +358,7 @@ impl EdgeCost {
         let incident = &self.adjacency[node];
         work.add(incident.len().saturating_mul(nodes.len() + incident.len()))?;
         let node_bounds = Bounds::from(&nodes[node]);
+        // Only the original, directly connected peers can elect a flow direction.
         let mut labeled_counts: HashMap<_, (u32, u32)> = HashMap::new();
         let mut repeated_label_neighbor = None;
         for (slot, edge) in incident.iter().enumerate() {
@@ -362,14 +404,37 @@ impl EdgeCost {
             ) else {
                 continue;
             };
+            let mut envelope = ObstructionBounds::new(Some(bounds))
+                .including(ObstructionBounds::new(Some(adjacent)));
+            if let Some([first, second]) = scored {
+                envelope = envelope
+                    .including(ObstructionBounds::new(Some(first)))
+                    .including(ObstructionBounds::new(Some(second)));
+            }
             let obstacles = || {
                 let ordinary = connected.is_none();
                 self.obstacle_order
                     .iter()
                     .copied()
                     .filter(move |&index| ordinary && index != node && index != edge.neighbor)
+                    .filter(move |&index| {
+                        let obstacle = &nodes[index];
+                        !envelope.excludes_geometry(
+                            Some(Point {
+                                x: obstacle.x,
+                                y: obstacle.y,
+                            }),
+                            obstacle.width,
+                            obstacle.height,
+                        )
+                    })
                     .map(|index| Bounds::from(&nodes[index]))
-                    .chain(connected.into_iter().flat_map(|edge| edge.obstacles(nodes)))
+                    .chain(
+                        connected
+                            .into_iter()
+                            .flat_map(|edge| edge.obstacles(nodes))
+                            .filter(move |&obstacle| !envelope.excludes(Some(obstacle))),
+                    )
             };
             let mut distance;
             if let Some(cluster) = cluster {
@@ -470,16 +535,11 @@ impl EdgeCost {
                 }
                 distance += direction_factor * delta * self.cell_size * DIRECTION_DELTA_FACTOR;
             }
-            if edge.labeled
+            if edge.paired_labels > 2
                 && (!penalize_direction || desired.rem_euclid(4) != 0)
                 && relative.abs() != 2
             {
-                let count = labeled_counts
-                    .get(&edge.neighbor)
-                    .map_or(0, |(count, _)| *count);
-                if count > 2 {
-                    distance += f64::from(count) * self.turn_cost;
-                }
+                distance += f64::from(edge.paired_labels) * self.turn_cost;
             }
             total += distance;
         }
@@ -516,97 +576,19 @@ impl EdgeCost {
                 work,
             )?;
         }
-        if self.herd_fence(node).is_none()
-            && !self
-                .frames
-                .as_ref()
-                .is_some_and(|frames| frames.contains_frame(node))
-        {
-            total += self.flow_continuity(node, nodes);
-        }
-        Ok(total)
-    }
-
-    fn flow_continuity(&self, node: usize, nodes: &[NodeGeometry]) -> f64 {
-        const INCOMING: u8 = 1;
-        const OUTGOING: u8 = 2;
-        let incident = &self.adjacency[node];
-        if !(2..=8).contains(&incident.len()) {
-            return 0.0;
-        }
-        struct Ray {
-            neighbor: (usize, Option<i64>),
-            directions: u8,
-            x: f64,
-            y: f64,
-        }
-        let center = Bounds::from(&nodes[node]).center();
-        let mut rays: Vec<Ray> = Vec::with_capacity(incident.len());
-        for (slot, edge) in incident.iter().enumerate() {
-            if !edge.directed
-                || self
-                    .frames
-                    .as_ref()
-                    .is_some_and(|frames| !frames.flow_edge(node, slot, edge.neighbor))
-            {
-                continue;
-            }
-            let cluster = self.clusters.get(edge.index).copied().flatten();
-            if cluster.is_some_and(|link| link.vessel == node) {
-                continue;
-            }
-            let neighbor = (edge.neighbor, cluster.map(|link| link.member));
-            let direction = if edge.outgoing { OUTGOING } else { INCOMING };
-            if let Some(ray) = rays.iter_mut().find(|ray| ray.neighbor == neighbor) {
-                ray.directions |= direction;
-                continue;
-            }
-            let adjacent = Bounds::from(&nodes[edge.neighbor]);
-            let adjacent = cluster
-                .map_or(adjacent, |link| link.member_bounds(adjacent))
-                .center();
-            let x = adjacent.x - center.x;
-            let y = adjacent.y - center.y;
-            let largest = x.abs().max(y.abs());
-            if largest == 0.0 {
-                continue;
-            }
-            let factor = x.abs().min(y.abs()) / largest;
-            let length = largest * (1.0 + factor * factor).sqrt();
-            rays.push(Ray {
-                neighbor,
-                directions: direction,
-                x: x / length,
-                y: y / length,
-            });
-        }
-        let mut spine = f64::INFINITY;
-        let mut branch_sum = 0.0;
-        let mut branches = 0;
-        for (i, a) in rays.iter().enumerate() {
-            for b in &rays[i + 1..] {
-                let dot = (a.x * b.x + a.y * b.y).clamp(-1.0, 1.0);
-                if a.directions & INCOMING != 0 && b.directions & OUTGOING != 0
-                    || a.directions & OUTGOING != 0 && b.directions & INCOMING != 0
-                {
-                    spine = spine.min(1.0 + dot);
-                }
-                if a.directions & b.directions != 0 {
-                    branch_sum += (2.0 * dot - 1.0).max(0.0);
-                    branches += 1;
-                }
-            }
-        }
-        let mut cost = if spine.is_finite() { spine } else { 0.0 };
-        if branches > 0 {
-            cost += branch_sum / f64::from(branches);
-        }
-        self.turn_cost * cost
+        Ok(total + self.flow_continuity(node, nodes))
     }
 }
 
 pub(super) fn opposite(direction: i32) -> i32 {
     (direction + 7).rem_euclid(8) - 3
+}
+
+fn measured_center(node: &NodeGeometry) -> Point {
+    Point {
+        x: node.x + node.width / 2.0,
+        y: node.y + node.height / 2.0,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -806,44 +788,11 @@ impl Bounds {
     }
 
     pub(super) fn blocks(self, a: Point, b: Point) -> bool {
-        fn overlaps(floor: f64, ceiling: f64, a: f64, b: f64) -> bool {
-            floor <= a && a <= ceiling
-                || floor <= b && b <= ceiling
-                || a.min(b) < floor && ceiling < a.max(b)
-        }
-        if a.x == b.x {
-            return self.left <= a.x
-                && a.x <= self.right
-                && overlaps(self.top, self.bottom, a.y, b.y);
-        }
-        if a.y == b.y {
-            return self.top <= a.y
-                && a.y <= self.bottom
-                && overlaps(self.left, self.right, a.x, b.x);
-        }
-        let contains = |p: Point| {
-            self.left <= p.x && p.x <= self.right && self.top <= p.y && p.y <= self.bottom
-        };
-        if contains(a) || contains(b) {
-            return true;
-        }
-        let cross_x = [
-            (self.left - a.x) / (b.x - a.x),
-            (self.right - a.x) / (b.x - a.x),
-        ];
-        let cross_y = [
-            (self.top - a.y) / (b.y - a.y),
-            (self.bottom - a.y) / (b.y - a.y),
-        ];
-        let enter = cross_x[0]
-            .min(cross_x[1])
-            .max(cross_y[0].min(cross_y[1]))
-            .max(0.0);
-        let exit = cross_x[0]
-            .max(cross_x[1])
-            .min(cross_y[0].max(cross_y[1]))
-            .min(1.0);
-        enter < exit
+        crate::layout_graph::geometry::segment_intersects_box(
+            Some(a),
+            Some(b),
+            Some([[self.left, self.right], [self.top, self.bottom]]),
+        )
     }
 }
 
