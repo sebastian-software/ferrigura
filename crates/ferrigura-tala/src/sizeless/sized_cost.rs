@@ -23,11 +23,10 @@ mod symmetry;
 pub use frames::FrameDescendant;
 use frames::{FrameCosts, RemovedConnection};
 use label_counts::LabeledPairs;
-pub(super) use node_scorer::ScoringChecks;
 use node_scorer::{
-    DirectionSetup, NodeEdgeLengthScorer, NodeScoreOptions, ScoringState, SweepObstacle,
-    compass_penalty,
+    DirectionSetup, NodeEdgeLengthScorer, ScoringState, SweepObstacle, compass_penalty,
 };
+pub(super) use node_scorer::{NodeScoreOptions, ScoringChecks};
 use obstruction::ObstructionBounds;
 
 #[cfg(test)]
@@ -166,10 +165,6 @@ impl EdgeCost {
         Ok(())
     }
 
-    pub(super) fn set_common_uncles(&mut self, groups: Vec<Vec<usize>>) {
-        self.common_uncles = groups;
-    }
-
     pub(super) fn set_global_proximity(
         &mut self,
         nears: Vec<Vec<usize>>,
@@ -177,6 +172,30 @@ impl EdgeCost {
     ) {
         self.nears = nears;
         self.fixed_herds = fences;
+    }
+
+    pub(super) fn set_common_uncles(&mut self, groups: Vec<Vec<usize>>) {
+        self.common_uncles = groups;
+    }
+
+    pub(super) fn common_uncles(&self, node: usize) -> &[usize] {
+        self.common_uncles.get(node).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn incident_clusters(
+        &self,
+        node: usize,
+    ) -> impl Iterator<Item = clusters::ClusterLink> + '_ {
+        self.adjacency[node]
+            .iter()
+            .filter_map(|edge| self.clusters.get(edge.index).copied().flatten())
+    }
+
+    pub(super) fn cluster_geometry(&self) -> Vec<Option<clusters::ClusterScoringGeometry>> {
+        self.clusters
+            .iter()
+            .map(|link| link.map(clusters::ClusterLink::scoring_geometry))
+            .collect()
     }
 
     pub(super) fn herd_fence(&self, node: usize) -> Option<HerdFence> {
@@ -369,7 +388,6 @@ impl EdgeCost {
 
     pub(super) fn has_positioned_scoring_topology(&self) -> bool {
         self.frames.as_ref().is_none_or(FrameCosts::restored)
-            && self.clusters.iter().all(Option::is_none)
     }
 
     pub(super) fn add_positioned_frame_reads(&self, node: usize, reads: &mut Vec<usize>) {
@@ -394,7 +412,13 @@ impl EdgeCost {
         work: &mut Work,
         penalize_direction: bool,
     ) -> Result<f64, Error> {
-        self.score_with_checks(node, nodes, work, penalize_direction, ScoringChecks(None))
+        self.score_with_checks(
+            node,
+            nodes,
+            work,
+            NodeScoreOptions::sized(penalize_direction),
+            ScoringChecks(None),
+        )
     }
 
     pub(super) fn score_with_checks(
@@ -402,10 +426,9 @@ impl EdgeCost {
         node: usize,
         nodes: &[NodeGeometry],
         work: &mut Work,
-        penalize_direction: bool,
+        options: NodeScoreOptions,
         checks: ScoringChecks<'_>,
     ) -> Result<f64, Error> {
-        let options = NodeScoreOptions::sized(penalize_direction);
         let mut scorer = NodeEdgeLengthScorer::new(self, node, options);
         scorer.score(nodes, work, checks.0)
     }
@@ -586,8 +609,6 @@ impl EdgeCost {
                 // Measure from the whole vessel so the optimizer won't bounce
                 // between members, including the source center-alignment term.
                 distance = bounds.placement_distance(adjacent);
-                distance +=
-                    cluster.penalty(node, [bounds, adjacent], relative, nodes, self.turn_cost);
                 let [first, second] = scored.expect("cluster endpoints are available");
                 let [start, end] = clusters::route_segment(first, second, relative);
                 for obstacle in obstacles() {
@@ -596,6 +617,14 @@ impl EdgeCost {
                         break;
                     }
                 }
+                distance = cluster.penalized_distance(
+                    node,
+                    [bounds, adjacent],
+                    relative,
+                    nodes,
+                    self.turn_cost,
+                    distance,
+                );
             } else if relative.abs() % 2 == 1 {
                 let a = bounds.center();
                 let b = adjacent.center();
@@ -716,19 +745,28 @@ impl EdgeCost {
                 total -= distance - self.cell_size;
             }
         }
-        if let Some(siblings) = self.common_uncles.get(node) {
-            total += uncle_penalty(
-                siblings,
-                self.cell_size,
-                |index| {
-                    let body = &nodes[index];
-                    (Bounds::from(body), [body.width, body.height])
-                },
-                work,
-            )?;
+        if !self.common_uncles(node).is_empty() {
+            total += self.uncle_cost(node, nodes, self.cell_size, work)?;
         }
         checks.check()?;
         Ok(total + self.flow_continuity(node, nodes))
+    }
+    fn uncle_cost(
+        &self,
+        node: usize,
+        positions: &[NodeGeometry],
+        scale: f64,
+        work: &mut Work,
+    ) -> Result<f64, Error> {
+        uncle_penalty(
+            self.common_uncles(node),
+            scale,
+            |index| {
+                let body = &positions[index];
+                (Bounds::from(body), [body.width, body.height])
+            },
+            work,
+        )
     }
 }
 

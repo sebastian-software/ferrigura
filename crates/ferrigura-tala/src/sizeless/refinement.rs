@@ -14,7 +14,7 @@ use serde::Serialize;
 use super::compaction::Axis;
 use super::measured::MeasuredComponent;
 use super::sized_cost::clusters::ClusterLink;
-use super::sized_cost::{Bounds, EdgeCost, ScoringChecks};
+use super::sized_cost::{Bounds, EdgeCost, NodeScoreOptions, ScoringChecks};
 use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_order_ranks};
 use crate::layout_graph::{
@@ -409,6 +409,7 @@ pub(super) struct Compound<'a> {
     ancestors: Vec<Vec<usize>>,
     nears: Vec<Vec<usize>>,
     herd_fences: Vec<Option<HerdFence>>,
+    common_uncles: Vec<Vec<usize>>,
 }
 
 impl<'a> Compound<'a> {
@@ -431,6 +432,7 @@ impl<'a> Compound<'a> {
             ancestors,
             nears,
             herd_fences,
+            common_uncles: Vec::new(),
         }
     }
 
@@ -539,13 +541,14 @@ impl<'a> Refinement<'a> {
         if graph.edges.len() > MAX_EDGES || graph.nodes.len() > MAX_NODES {
             return Err(Error::WorkLimit);
         }
-        Self::for_positioned_graph(graph, bodies, order)
+        Self::for_positioned_graph(graph, bodies, order, cell_size(bodies))
     }
 
     fn for_positioned_graph(
         graph: &Graph,
         bodies: &[NodeGeometry],
         order: PlacementOrder<'a>,
+        cell: f64,
     ) -> Result<Self, Error> {
         if graph.nodes.len() != bodies.len()
             || bodies.is_empty()
@@ -590,7 +593,6 @@ impl<'a> Refinement<'a> {
         }
         let loops = loop_reservations(graph, bodies);
         let gaps = edge_gaps(graph, &loops)?;
-        let cell = cell_size(bodies);
         let mut scorer = EdgeCost::new(graph, bodies, cell, order.obstacles)?;
         scorer.restore_full_turn_cost();
         let edge_count = u32::try_from(edges.len()).map_err(|_| Error::WorkLimit)?;
@@ -636,6 +638,8 @@ impl<'a> Refinement<'a> {
                 .set_positioned_compound(&ids, &parents, &authored, directions)?;
             self.scorer
                 .set_global_proximity(compound.nears.clone(), compound.herd_fences.clone());
+            self.scorer
+                .set_common_uncles(compound.common_uncles.clone());
         }
         Ok(())
     }
@@ -681,8 +685,21 @@ impl<'a> Refinement<'a> {
         penalize_direction: bool,
         cancellation: Cancellation<'_>,
     ) -> Result<f64, Error> {
+        self.score_with_options(
+            work,
+            NodeScoreOptions::sized(penalize_direction),
+            cancellation,
+        )
+    }
+
+    fn score_with_options(
+        &self,
+        work: &mut Work,
+        options: NodeScoreOptions,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, Error> {
         let poll = ScoringPoll::new(cancellation).map_err(|_| Error::Cancelled)?;
-        let header = self.edge_length_header(penalize_direction);
+        let header = self.edge_length_options_header(options);
         let hash = self.edge_length_cache.key(header, &self.nodes);
         if let Some(cached) = self.edge_length_cache.get(hash) {
             work.add(session::from_units(cached.units)?)?;
@@ -690,25 +707,14 @@ impl<'a> Refinement<'a> {
         }
         let used = work.0.used();
         let value = if matches!(cancellation, Cancellation::None) {
-            self.graph_score(work, penalize_direction)?.edge_length
+            self.graph_score_options(work, options)?.edge_length
         } else {
             let check = || poll.check().map_err(|_| Error::Cancelled);
             let checks = ScoringChecks(Some(&check));
             let mut sum = 0.0;
             for &node in self.order {
-                let edge = self.scorer.score_with_checks(
-                    node,
-                    &self.nodes,
-                    work,
-                    penalize_direction,
-                    checks,
-                )?;
-                // ColumnCrossingCost has a preflight even for ordinary non-tables.
-                ScoringPoll::new(cancellation).map_err(|_| Error::Cancelled)?;
-                let symmetry = self
-                    .scorer
-                    .symmetry_with_checks(node, &self.nodes, work, checks)?;
-                let value = self.scorer.edge_length_term(node, edge, symmetry);
+                let value =
+                    self.graph_score_term_with_checks(node, work, options, checks, cancellation)?;
                 check()?;
                 sum += value;
             }
@@ -722,15 +728,23 @@ impl<'a> Refinement<'a> {
     }
 
     fn graph_score(&self, work: &mut Work, penalize_direction: bool) -> Result<GraphScore, Error> {
-        let total = self.graph_score_sum(work, penalize_direction)?;
+        self.graph_score_options(work, NodeScoreOptions::sized(penalize_direction))
+    }
+
+    fn graph_score_options(
+        &self,
+        work: &mut Work,
+        options: NodeScoreOptions,
+    ) -> Result<GraphScore, Error> {
+        let total = self.graph_score_sum(work, options)?;
         let crossings = self.crossings(work)?;
         Ok(self.finish_graph_score(total, crossings))
     }
 
-    fn graph_score_sum(&self, work: &mut Work, penalize_direction: bool) -> Result<f64, Error> {
+    fn graph_score_sum(&self, work: &mut Work, options: NodeScoreOptions) -> Result<f64, Error> {
         let mut total = 0.0;
         for &node in self.order {
-            total += self.graph_score_term(node, work, penalize_direction)?;
+            total += self.graph_score_term(node, work, options)?;
         }
         Ok(total)
     }
@@ -739,12 +753,38 @@ impl<'a> Refinement<'a> {
         &self,
         node: usize,
         work: &mut Work,
-        penalize_direction: bool,
+        options: NodeScoreOptions,
+    ) -> Result<f64, Error> {
+        self.graph_score_term_with_checks(
+            node,
+            work,
+            options,
+            ScoringChecks(None),
+            Cancellation::None,
+        )
+    }
+
+    fn graph_score_term_with_checks(
+        &self,
+        node: usize,
+        work: &mut Work,
+        options: NodeScoreOptions,
+        checks: ScoringChecks<'_>,
+        cancellation: Cancellation<'_>,
     ) -> Result<f64, Error> {
         let edge = self
             .scorer
-            .score_with_direction(node, &self.nodes, work, penalize_direction)?;
-        let symmetry = self.scorer.symmetry(node, &self.nodes, work)?;
+            .score_with_checks(node, &self.nodes, work, options, checks)?;
+        if !options.include_sizes {
+            return Ok(edge);
+        }
+        if !matches!(cancellation, Cancellation::None) {
+            // ColumnCrossingCost has a preflight even for ordinary non-tables.
+            ScoringPoll::new(cancellation).map_err(|_| Error::Cancelled)?;
+        }
+        let symmetry = self
+            .scorer
+            .symmetry_with_checks(node, &self.nodes, work, checks)?;
         Ok(self.scorer.edge_length_term(node, edge, symmetry))
     }
 

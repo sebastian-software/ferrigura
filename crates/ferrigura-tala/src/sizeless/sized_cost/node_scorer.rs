@@ -59,14 +59,14 @@ impl<'a> ScoringChecks<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct NodeScoreOptions {
-    pub(super) include_sizes: bool,
-    pub(super) enforce_gap: bool,
-    pub(super) penalize_direction: bool,
+pub(in crate::sizeless) struct NodeScoreOptions {
+    pub(in crate::sizeless) include_sizes: bool,
+    pub(in crate::sizeless) enforce_gap: bool,
+    pub(in crate::sizeless) penalize_direction: bool,
 }
 
 impl NodeScoreOptions {
-    pub(super) fn sized(penalize_direction: bool) -> Self {
+    pub(in crate::sizeless) fn sized(penalize_direction: bool) -> Self {
         Self {
             include_sizes: true,
             enforce_gap: false,
@@ -300,6 +300,9 @@ impl Source<'_> {
         }
         if !nears.is_empty() {
             total += distance;
+        }
+        if !self.graph.common_uncles(self.node).is_empty() {
+            total += self.graph.uncle_cost(self.node, positions, 1.0, work)?;
         }
         checks.check()?;
         Ok(total)

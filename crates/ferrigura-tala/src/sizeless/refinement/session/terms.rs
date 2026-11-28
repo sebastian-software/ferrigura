@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/edge_length_session.go.
 
-use super::{Geometry, Refinement, ScoredState, Work, from_units};
+use super::{Geometry, NodeScoreOptions, Refinement, ScoredState, Work, from_units};
 use crate::sizeless::sized_cost::{Bounds, obstruction::ObstructionBounds};
 use crate::{Error, Point};
 
@@ -36,6 +36,12 @@ impl PositionedTerms {
                 // reads every immediate neighbor's own symmetry, at depth one.
                 let mut reads = std::iter::once(node)
                     .chain(refinement.scorer.nears(node).iter().copied())
+                    .chain(refinement.scorer.common_uncles(node).iter().copied())
+                    .chain(refinement.scorer.incident_clusters(node).flat_map(|link| {
+                        [Some(link.vessel), link.other_external]
+                            .into_iter()
+                            .flatten()
+                    }))
                     .chain(peers[node].iter().copied())
                     .chain(
                         peers[node]
@@ -71,6 +77,7 @@ impl PositionedTerms {
         refinement: &Refinement<'_>,
         geometry: &[Geometry],
         base: Option<&ScoredState>,
+        options: NodeScoreOptions,
         work: &mut Work,
     ) -> Result<(f64, Vec<TermScore>), Error> {
         let changes = base.map_or_else(Vec::new, |base| changed(&base.geometry, geometry));
@@ -86,8 +93,14 @@ impl PositionedTerms {
                 term
             } else {
                 let used = work.0.used();
-                let value = refinement.graph_score_term(node, work, true)?;
-                let region = region(geometry, deps);
+                let value = refinement.graph_score_term(node, work, options)?;
+                let region = refinement.scorer.incident_clusters(node).fold(
+                    region(geometry, deps),
+                    |region, cluster| {
+                        let member = cluster.member_geometry(&refinement.nodes[cluster.vessel]);
+                        region.including(ObstructionBounds::new(Some(Bounds::from(&member))))
+                    },
+                );
                 TermScore {
                     value,
                     units: work.0.used() - used,

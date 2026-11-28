@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/edge_length_session.go.
 
-use super::{Refinement, Work};
+use super::{NodeScoreOptions, Refinement, Work};
 use crate::limits::Cancellation;
+use crate::sizeless::sized_cost::clusters::ClusterScoringGeometry;
 use crate::{Error, NodeGeometry};
 
 mod cache;
@@ -23,6 +24,7 @@ type Geometry = [u64; 4];
 struct ScoredState {
     hash: u64,
     geometry: Vec<Geometry>,
+    cluster_geometry: Vec<Option<ClusterScoringGeometry>>,
     score: f64,
     crossings: CrossingSnapshot,
     units: u64,
@@ -39,6 +41,7 @@ impl ScoredState {
 /// Swap and equidistance only move or resize existing boxes during the session.
 pub(super) struct EdgeLengthSession {
     hash_prefix: Vec<StateHash>,
+    options: NodeScoreOptions,
     topology: Option<SessionTopology>,
     base: Option<ScoredState>,
     trial: Option<ScoredState>,
@@ -51,8 +54,13 @@ struct SessionTopology {
 
 impl EdgeLengthSession {
     pub(super) fn new(refinement: &Refinement<'_>) -> Self {
+        Self::with_options(refinement, NodeScoreOptions::sized(true))
+    }
+
+    pub(super) fn with_options(refinement: &Refinement<'_>, options: NodeScoreOptions) -> Self {
         Self {
-            hash_prefix: vec![refinement.edge_length_header(true)],
+            hash_prefix: vec![refinement.edge_length_options_header(options)],
+            options,
             topology: None,
             base: None,
             trial: None,
@@ -92,8 +100,8 @@ impl EdgeLengthSession {
         rebase: bool,
         cancellation: Cancellation<'_>,
     ) -> Result<f64, Error> {
-        if matches!(cancellation, Cancellation::Poll(_)) {
-            return refinement.score_with_cancellation(work, true, cancellation);
+        if !self.options.include_sizes || matches!(cancellation, Cancellation::Poll(_)) {
+            return refinement.score_with_options(work, self.options, cancellation);
         }
         self.topology(refinement);
         let topology = self
@@ -132,12 +140,17 @@ impl EdgeLengthSession {
             return Ok(cached.value);
         }
         let used = work.0.used();
+        let cluster_geometry = refinement.scorer.cluster_geometry();
+        let term_base = self
+            .base
+            .as_ref()
+            .filter(|base| base.cluster_geometry == cluster_geometry);
         let (sum, terms) = if let Some(positioned) = &topology.positioned_terms {
             let (sum, terms) =
-                positioned.evaluate(refinement, &geometry, self.base.as_ref(), work)?;
+                positioned.evaluate(refinement, &geometry, term_base, self.options, work)?;
             (sum, Some(terms))
         } else {
-            (refinement.graph_score_sum(work, true)?, None)
+            (refinement.graph_score_sum(work, self.options)?, None)
         };
         let crossings =
             topology
@@ -149,6 +162,7 @@ impl EdgeLengthSession {
         let state = ScoredState {
             hash,
             geometry,
+            cluster_geometry,
             score,
             crossings,
             units: work.0.used() - used,
@@ -222,9 +236,16 @@ impl EdgeLengthSession {
 }
 
 impl Refinement<'_> {
+    #[cfg(test)]
     pub(super) fn edge_length_header(&self, penalize_direction: bool) -> StateHash {
+        self.edge_length_options_header(NodeScoreOptions::sized(penalize_direction))
+    }
+
+    pub(super) fn edge_length_options_header(&self, options: NodeScoreOptions) -> StateHash {
         StateHash::header(
-            1 | (u8::from(penalize_direction) << 2),
+            u8::from(options.include_sizes)
+                | (u8::from(options.enforce_gap) << 1)
+                | (u8::from(options.penalize_direction) << 2),
             [
                 self.scorer.scoring_cell_size(),
                 self.scorer.turn_cost(),
