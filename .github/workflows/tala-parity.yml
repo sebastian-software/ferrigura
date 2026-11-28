@@ -245,6 +245,11 @@ jobs:
           node tools/tala-pilot/trace-overlay.mjs .tala-reference "$RUNNER_TEMP/tala-trees" tree-placement
           GOFLAGS="-overlay=$RUNNER_TEMP/tala-trees/overlay.json" \
             tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-trees-reference"
+          node tools/tala-pilot/check-tree-placement.mjs \
+            --reference "$RUNNER_TEMP/tala-reference" \
+            --trace "$RUNNER_TEMP/tala-trees-reference" \
+            --ferrigura target/debug/examples/tala_pilot \
+            --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-ordinary-placement.mjs \
             --reference "$RUNNER_TEMP/tala-reference" \
             --cluster "$RUNNER_TEMP/tala-clusters-reference" \

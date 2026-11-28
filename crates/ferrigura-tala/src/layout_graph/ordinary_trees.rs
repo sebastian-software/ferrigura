@@ -669,12 +669,17 @@ fn opposite(direction: Direction) -> Direction {
 }
 
 fn translate(bodies: &mut [Box], direction: Direction, offset: f64) {
+    if offset == 0.0 {
+        return;
+    }
+    let (dx, dy) = if horizontal(direction) {
+        (offset, 0.0)
+    } else {
+        (0.0, offset)
+    };
     for body in bodies {
-        if horizontal(direction) {
-            body.x += offset;
-        } else {
-            body.y += offset;
-        }
+        body.x += dx;
+        body.y += dy;
     }
 }
 

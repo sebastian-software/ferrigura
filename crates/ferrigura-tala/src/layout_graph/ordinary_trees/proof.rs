@@ -60,7 +60,7 @@ struct TrialCapture {
     positions: Vec<(String, Point)>,
 }
 
-/// Replays ordinary tree placement at the observed positioned-core boundary.
+/// Replays tree placement at the observed positioned-component boundary.
 /// # Errors
 /// Returns measured translation, invalid core and ordinary tree placement errors.
 pub fn checkpoint(measured: &Graph, seed: i64, core: CoreCapture) -> Result<PlacedCapture, Error> {
@@ -69,8 +69,10 @@ pub fn checkpoint(measured: &Graph, seed: i64, core: CoreCapture) -> Result<Plac
     let trees = graph.tree_preprocess()?;
     let mut rng = GoRand::new(seed);
     let mut component = ClusterWorkspace::collapse(&graph, &trees, &[], seed, &mut rng)?;
-    core.apply(&graph, &mut component)?;
-    let placed = place_ordinary_trees(&graph, &trees, &mut component, None, true)?;
+    let container = core.scope(&component)?;
+    let slot = container.map_or(0, |index| index + 1);
+    core.apply(&graph, &mut component, slot)?;
+    let placed = place_ordinary_trees(&graph, &trees, &mut component, container, true)?;
     let edge_hints: HashMap<_, _> = placed
         .attachments
         .iter()
@@ -109,7 +111,7 @@ pub fn checkpoint(measured: &Graph, seed: i64, core: CoreCapture) -> Result<Plac
             }
         })
         .collect();
-    let children = component.containers[0].iter().copied().map(id).collect();
+    let children = component.containers[slot].iter().copied().map(id).collect();
     let attachments = placed
         .attachments
         .into_iter()
@@ -150,19 +152,75 @@ pub fn checkpoint(measured: &Graph, seed: i64, core: CoreCapture) -> Result<Plac
 }
 
 impl CoreCapture {
-    fn apply(self, graph: &LayoutGraph, component: &mut ClusterWorkspace) -> Result<(), Error> {
+    fn scope(&self, component: &ClusterWorkspace) -> Result<Option<usize>, Error> {
+        let Some(first) = self.nodes.first() else {
+            return Err(Error::InvalidGraph);
+        };
+        first
+            .parent
+            .as_ref()
+            .map(|id| {
+                component
+                    .authored
+                    .iter()
+                    .position(|node| node.id.to_string() == *id)
+                    .ok_or(Error::InvalidGraph)
+            })
+            .transpose()
+    }
+
+    fn apply(
+        self,
+        graph: &LayoutGraph,
+        component: &mut ClusterWorkspace,
+        slot: usize,
+    ) -> Result<(), Error> {
+        let siblings = &component.containers[slot];
+        let children: Vec<_> = siblings
+            .iter()
+            .map(|&node| component.node(node).id.to_string())
+            .collect();
+        if self.children != children {
+            return Err(Error::InvalidGraph);
+        }
+        let first = siblings
+            .iter()
+            .copied()
+            .find(|&node| component.node(node).id.to_string() == self.nodes[0].id)
+            .ok_or(Error::InvalidGraph)?;
+        let allowed: HashSet<_> = siblings.iter().copied().collect();
+        let mut connected = HashSet::from([first]);
+        let mut queue = vec![first];
+        let mut cursor = 0;
+        while let Some(&node) = queue.get(cursor) {
+            for &edge in &component.node(node).incident {
+                let (from, to) = component.endpoints[edge];
+                let other = if node == from { to } else { from };
+                if allowed.contains(&other) && connected.insert(other) {
+                    queue.push(other);
+                }
+            }
+            cursor += 1;
+        }
         let slots: HashMap<_, _> = component
             .nodes
             .iter()
+            .filter(|node| connected.contains(node))
             .map(|&slot| (component.node(slot).id.to_string(), slot))
             .collect();
         let edge_slots: HashMap<_, _> = component
             .edges
             .iter()
+            .filter(|&&edge| {
+                let (from, to) = component.endpoints[edge];
+                connected.contains(&from) && connected.contains(&to)
+            })
             .map(|&edge| (graph.edges[edge].id.to_string(), edge))
             .collect();
         let node_slot = |id: &str| slots.get(id).copied().ok_or(Error::InvalidGraph);
         let edge_slot = |id: &str| edge_slots.get(id).copied().ok_or(Error::InvalidGraph);
+        let allowed_edges: HashSet<_> = edge_slots.values().copied().collect();
+        let parent = (slot != 0).then(|| component.authored[slot - 1].id.to_string());
         if self.nodes.len() != slots.len() || self.edges.len() != edge_slots.len() {
             return Err(Error::InvalidGraph);
         }
@@ -170,15 +228,17 @@ impl CoreCapture {
         for record in self.nodes {
             let slot = node_slot(&record.id)?;
             let node = component.node_mut(slot);
-            if record.parent.is_some() || !record.near.is_empty() || !valid_core_body(&record) {
+            if record.parent != parent || !record.near.is_empty() || !valid_core_body(&record) {
                 return Err(Error::UnsupportedGraph);
             }
-            let incidence = record
-                .incident
-                .iter()
-                .map(|id| edge_slot(id))
-                .collect::<Result<Vec<_>, _>>()?;
-            if incidence != node.incident {
+            node.incident.retain(|edge| allowed_edges.contains(edge));
+            if record.incident.len() != node.incident.len()
+                || record
+                    .incident
+                    .iter()
+                    .zip(&node.incident)
+                    .any(|(id, &edge)| edge_slots.get(id) != Some(&edge))
+            {
                 return Err(Error::InvalidGraph);
             }
             node.position = Some(record.position);
@@ -198,11 +258,6 @@ impl CoreCapture {
             }
             component.edges.push(slot);
         }
-        component.containers[0] = self
-            .children
-            .iter()
-            .map(|id| node_slot(id))
-            .collect::<Result<_, _>>()?;
         if component
             .nodes
             .iter()
@@ -217,13 +272,6 @@ impl CoreCapture {
                 .collect::<HashSet<_>>()
                 .len()
                 != edge_slots.len()
-            || component.containers[0]
-                .iter()
-                .copied()
-                .collect::<HashSet<_>>()
-                .len()
-                != slots.len()
-            || component.containers[0].len() != slots.len()
         {
             return Err(Error::InvalidGraph);
         }

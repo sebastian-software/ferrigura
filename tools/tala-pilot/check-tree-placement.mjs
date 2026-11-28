@@ -1,8 +1,9 @@
-// Compare the measured tree-placement kernel before outer direction and packing.
+// Compare tree restoration at the positioned component boundary.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const { values } = parseArgs({
@@ -10,82 +11,88 @@ const { values } = parseArgs({
     reference: { type: 'string' },
     trace: { type: 'string' },
     rust: { type: 'string' },
+    ferrigura: { type: 'string' },
     write: { type: 'boolean' },
   },
 });
 assert(values.reference && values.trace && values.rust, 'Pass --reference, --trace and --rust.');
 
 const options = { encoding: 'utf8', maxBuffer: 16_000_000, timeout: 60_000 };
-const input = await readFile(
+const publishing = await readFile(
   new URL('captures/publishing-flow.measured.json', import.meta.url),
   'utf8'
 );
-const graph = JSON.parse(input);
-const oracle = execFileSync(resolve(values.reference), ['--default'], { ...options, input });
-const traced = spawnSync(resolve(values.trace), ['--default'], {
-  ...options,
-  input,
-  env: { ...process.env, TALA_PILOT_TRACE_TREE_PLACEMENT: '1' },
-});
-assert.ifError(traced.error);
-assert.equal(traced.status, 0, traced.stderr);
-assert.equal(traced.stdout, oracle, 'Tracing changed the pinned default Go output.');
-const trace = (kind) => {
-  const prefix = `TALA_PILOT_TREE_${kind} `;
-  return traced.stderr
-    .split('\n')
-    .flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-};
-const boundaries = trace('PLACEMENT');
-const trials = trace('TILE');
-assert.equal(boundaries.length, 6);
-assert.equal(trials.length, 12);
+const fixture = new URL(
+  '../../crates/ferrigura-tala/src/layout_graph/ordinary_trees/publishing.json',
+  import.meta.url
+);
+const snapshot = check('Publishing Flow', publishing, 1, [5, 8, 9], false);
+if (values.write) {
+  await writeFile(fixture, `${JSON.stringify(snapshot, null, 2)}\n`);
+} else {
+  assert.deepEqual(snapshot, JSON.parse(await readFile(fixture, 'utf8')));
+}
+for (const seed of [2, 3]) check('Publishing Flow', publishing, seed, [5, 8, 9], false);
 
-const snapshots = [];
-for (const seed of [1, 2, 3]) {
-  const run = (mode, input) =>
-    JSON.parse(
-      execFileSync(resolve(values.rust), [mode], {
-        ...options,
-        input: JSON.stringify(input),
-      })
-    );
-  const {
-    clusters: [cluster],
-  } = run('--cluster-workspace', { graph, seed });
-  const inSeed = (record) => record.nodes.some(({ id }) => id === cluster.vessel.id);
-  const stages = boundaries.filter(inSeed);
-  assert.equal(stages.length, 2, `Seed ${seed}: incomplete placement trace`);
-  const before = stages.find(({ stage }) => stage === 'before');
-  const after = stages.find(({ stage }) => stage === 'after');
-  assert(before && after && before.direction === 'Right');
-  assert.equal(before.nodes.length, 5);
-  assert.equal(after.nodes.length, 8);
-  assert.equal(after.edges.length, 9);
+if (values.ferrigura) {
+  for (const [name, counts, nested] of [
+    ['scope-attached-tier', [3, 8, 11], true],
+    ['scope-attached-inbound', [3, 8, 11], true],
+    ['external-detached-tree', [1, 6, 5], false],
+  ]) {
+    const source = fileURLToPath(new URL(`corpus/scoped-trees/${name}.mmd`, import.meta.url));
+    const input = execFileSync(resolve(values.ferrigura), ['measure', source], options);
+    for (const seed of [1, 2, 3]) check(name, input, seed, counts, nested);
+  }
+}
+
+function check(name, input, seed, [coreNodes, restoredNodes, restoredEdges], nested) {
+  const label = `${name} seed ${seed}`;
+  const flags = ['--seed', String(seed)];
+  const oracle = execFileSync(resolve(values.reference), flags, { ...options, input });
+  const traced = spawnSync(resolve(values.trace), flags, {
+    ...options,
+    input,
+    env: { ...process.env, TALA_PILOT_TRACE_TREE_PLACEMENT: '1' },
+  });
+  assert.ifError(traced.error);
+  assert.equal(traced.status, 0, traced.stderr);
+  assert.equal(traced.stdout, oracle, `${label}: tracing changed the pinned Go output`);
+  const trace = (kind) => {
+    const prefix = `TALA_PILOT_TREE_${kind} `;
+    return traced.stderr
+      .split('\n')
+      .flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
+  };
+  const boundaries = trace('PLACEMENT');
+  assert.equal(boundaries.length, 2, label);
+  const [before, after] = boundaries;
+  assert.equal(before.stage, 'before', label);
+  assert.equal(after.stage, 'after', label);
+  assert.equal(before.direction, 'Right', label);
+  assert.equal(before.nodes[0].parent !== null, nested, label);
+  assert.equal(before.nodes.length, coreNodes, label);
+  assert.equal(after.nodes.length, restoredNodes, label);
+  assert.equal(after.edges.length, restoredEdges, label);
   const attached = after.forest.flatMap(({ branches }) => branches.flatMap(owningOrder));
   const members = new Set(attached.map(({ id }) => id));
-  assert.equal(members.size, 3);
-  const placedTrials = trials
-    .filter(inSeed)
-    .map(({ sentinel, orientation, distance, ratio, nodes }) => ({
-      sentinel,
-      orientation,
-      distance,
-      ratio,
-      positions: nodes
-        .filter(({ id }) => members.has(id))
-        .map(({ id, position }) => [id, position])
-        .sort(([a], [b]) => (a < b ? -1 : Number(a > b))),
-    }));
-  assert.deepEqual(
-    placedTrials.map(({ orientation }) => orientation),
-    ['Bottom', 'Top', 'Left', 'Right']
-  );
+  assert.equal(members.size, restoredNodes - coreNodes, label);
+  const trials = trace('TILE').map(({ sentinel, orientation, distance, ratio, nodes }) => ({
+    sentinel,
+    orientation,
+    distance,
+    ratio,
+    positions: nodes
+      .filter(({ id }) => members.has(id))
+      .map(({ id, position }) => [id, position])
+      .sort(([a], [b]) => (a < b ? -1 : Number(a > b))),
+  }));
+  assert.deepEqual(trials.map(({ orientation }) => orientation), ['Bottom', 'Top', 'Left', 'Right']);
   const expected = {
     nodes: after.nodes,
     edges: after.edges,
     children: after.children,
-    trials: placedTrials,
+    trials,
     attachments: attached.map(({ id, orientation, edge }) => ({
       id,
       orientation,
@@ -94,20 +101,15 @@ for (const seed of [1, 2, 3]) {
       percentage: edge.percentage,
     })),
   };
-  const actual = run('--tree-placement', { graph, seed, core: before });
-  assert.deepEqual(actual, expected, `Seed ${seed}: native ordinary tree placement`);
-  snapshots.push({ seed, core: before, expected });
-  console.log(`Seed ${seed} matched 4 tree trials and both forms of ordered member restoration.`);
-}
-
-const fixture = new URL(
-  '../../crates/ferrigura-tala/src/layout_graph/ordinary_trees/publishing.json',
-  import.meta.url
-);
-if (values.write) {
-  await writeFile(fixture, `${JSON.stringify(snapshots[0], null, 2)}\n`);
-} else {
-  assert.deepEqual(snapshots[0], JSON.parse(await readFile(fixture, 'utf8')));
+  const actual = JSON.parse(
+    execFileSync(resolve(values.rust), ['--tree-placement'], {
+      ...options,
+      input: JSON.stringify({ graph: JSON.parse(input), seed, core: before }),
+    })
+  );
+  assert.deepEqual(actual, expected, label);
+  console.log(`${label} matched four tree trials and both orders of member restoration.`);
+  return { seed, core: before, expected };
 }
 
 function owningOrder(root) {

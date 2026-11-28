@@ -292,14 +292,21 @@ fn children_center(children: &[usize], bodies: &[Box]) -> Result<f64, Error> {
 
 pub(super) fn bottom_axes(mut body: Box, direction: Direction) -> Box {
     if horizontal(direction) {
-        std::mem::swap(&mut body.x, &mut body.y);
+        move_to(&mut body, |body| (body.y, body.x));
         std::mem::swap(&mut body.width, &mut body.height);
     }
     if matches!(direction, Direction::Left | Direction::Top) {
-        body.x = -body.right();
-        body.y = -body.bottom();
+        move_to(&mut body, |body| (-body.right(), -body.bottom()));
     }
     body
+}
+
+fn move_to(body: &mut Box, target: impl FnOnce(&Box) -> (f64, f64)) {
+    let (x, y) = target(body);
+    if body.x != x || body.y != y {
+        body.x += x - body.x;
+        body.y += y - body.y;
+    }
 }
 
 pub(super) fn horizontal(direction: Direction) -> bool {
