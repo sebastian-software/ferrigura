@@ -324,6 +324,8 @@ with the unchanged Go output, and confirms whether the result kept the
 ordinary geometry for that seed. One compound witness also checks that a
 later route repair removes two unnecessary container wall crossings without
 changing the selected placement.
+A measured hub also checks all three fixed seeds through the same final
+selection refinements. Two of its seeds accept a rigid hierarchy proposal.
 
 ```sh
 node tools/tala-pilot/trace-overlay.mjs \

@@ -12,10 +12,9 @@ use std::collections::HashMap;
 
 use crate::go_rand::GoRand;
 use crate::initialize::{
-    Cell, Grid, Neighbor, edge_cost, initialize_with_nears, near_distance, placement_adjacency,
+    Cell, Grid, Neighbor, edge_cost, initialize_for_seed, near_distance, placement_adjacency,
     preferred_direction,
 };
-use crate::stress_initialize::initialize_by_graph_distance;
 use crate::{Error, Graph};
 
 mod compaction;
@@ -263,14 +262,7 @@ fn run_with_nears(
     nears: &[Vec<usize>],
     common_uncles: &[Vec<usize>],
 ) -> Result<PhaseState, Error> {
-    let mut grid = initialize_with_nears(graph, nears)?;
-    if seed % 2 == 0
-        && let Some(points) = initialize_by_graph_distance(graph)?
-    {
-        for (cell, point) in grid.nodes.iter_mut().zip(points) {
-            (cell.x, cell.y) = (round_cell(point.x), round_cell(point.y));
-        }
-    }
+    let mut grid = initialize_for_seed(graph, nears, seed)?;
     let size = f64::from(u32::try_from(grid.nodes.len()).map_err(|_| Error::WorkLimit)?).sqrt();
     let mut temperature = 2.0 * size;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

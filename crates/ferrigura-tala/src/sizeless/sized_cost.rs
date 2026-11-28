@@ -19,8 +19,8 @@ mod label_counts;
 mod obstruction;
 mod symmetry;
 
-use frames::FrameCosts;
 pub use frames::FrameDescendant;
+use frames::{FrameCosts, RemovedConnection};
 use label_counts::LabeledPairs;
 use obstruction::ObstructionBounds;
 
@@ -46,6 +46,11 @@ pub(super) struct IncidentEdge {
     outgoing: bool,
     labeled: bool,
     paired_labels: u32,
+}
+
+pub(super) struct SuppressedSpokes {
+    edges: Vec<IncidentEdge>,
+    connections: Vec<RemovedConnection>,
 }
 
 pub(super) struct EdgeCost {
@@ -312,19 +317,28 @@ impl EdgeCost {
         Some((neighbors, protruding))
     }
 
-    pub(super) fn suppress_spokes(&mut self, node: usize, spokes: &[usize]) -> Vec<IncidentEdge> {
-        let originals = std::mem::take(&mut self.adjacency[node]);
-        self.adjacency[node].extend(
-            originals
-                .iter()
-                .copied()
-                .filter(|edge| !spokes.contains(&edge.neighbor)),
-        );
-        originals
+    pub(super) fn suppress_spokes(&mut self, node: usize, spokes: &[usize]) -> SuppressedSpokes {
+        let edges = std::mem::take(&mut self.adjacency[node]);
+        let mut removed = Vec::with_capacity(spokes.len());
+        for (slot, edge) in edges.iter().copied().enumerate() {
+            if spokes.contains(&edge.neighbor) {
+                removed.push(slot);
+            } else {
+                self.adjacency[node].push(edge);
+            }
+        }
+        let connections = self
+            .frames
+            .as_mut()
+            .map_or_else(Vec::new, |frames| frames.remove_connections(node, &removed));
+        SuppressedSpokes { edges, connections }
     }
 
-    pub(super) fn restore_incident_edges(&mut self, node: usize, edges: Vec<IncidentEdge>) {
-        self.adjacency[node] = edges;
+    pub(super) fn restore_incident_edges(&mut self, node: usize, suppressed: SuppressedSpokes) {
+        self.adjacency[node] = suppressed.edges;
+        if let Some(frames) = &mut self.frames {
+            frames.restore_connections(node, suppressed.connections);
+        }
     }
 
     pub(super) fn restore_full_turn_cost(&mut self) {

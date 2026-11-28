@@ -341,11 +341,20 @@
   "internal/placement/extracted_kernels_test.go#TestDirectionTransforms": [
     "sizeless::direct::tests::direction_transforms_follow_primary_and_secondary_votes"
   ],
+  "internal/placement/graph_test.go#TestGraphInitialization": [
+    "initialize::tests::initializes_the_undirected_two_node_graph"
+  ],
+  "internal/placement/initialize_nears_test.go#TestInitializeNodesHandlesNearCycle": [
+    "initialize::tests::initializes_every_node_of_a_near_only_cycle"
+  ],
   "internal/placement/sized_optimizer_test.go#TestBestSwapCandidate": [
     "sizeless::sized_candidates::tests::best_swap_candidate_respects_adjacent_spacing"
   ],
   "internal/placement/sized_optimizer_test.go#TestFindClosestUnoccupiedDistanceNoConnections": [
     "sizeless::sized_candidates::tests::finds_the_closest_unoccupied_distance_without_connections"
+  ],
+  "internal/placement/sized_optimizer_test.go#TestHubSpokeSuppressionRestoresExactEdgeSliceOnCancellation": [
+    "sizeless::sized_candidates::tests::hub_spoke_suppression_restores_exact_incidence_on_cancellation"
   ],
   "internal/placement/sized_optimizer_test.go#TestIterPlacementsAroundPoint": [
     "sizeless::sized_candidates::tests::visits_placements_touching_the_offset_point"
@@ -367,6 +376,12 @@
   ],
   "internal/placement/sizeless_optimizer_test.go#TestSwapCandidates": [
     "sizeless::tests::finds_optimizable_swaps_in_go_order"
+  ],
+  "internal/placement/stress_initialize_test.go#TestGraphDistanceFallbackAndCancellation": [
+    "stress_initialize::tests::graph_distance_fallback_and_cancellation_preserve_prior_positions"
+  ],
+  "internal/placement/stress_initialize_test.go#TestGraphDistanceInitialization": [
+    "stress_initialize::tests::graph_distance_initialization"
   ],
   "internal/placement/transpose_test.go#TestTransposeRejectsDiagonalSecondNeighbor": [
     "sizeless::sized_candidates::tests::transpose_rejects_the_second_neighbor_when_diagonal"

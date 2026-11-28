@@ -204,3 +204,70 @@ fn transpose_rejects_the_second_neighbor_when_diagonal() {
     assert_eq!(optimizer.transpose(0, &mut work), Ok(false));
     assert_eq!(optimizer.state.nodes, original);
 }
+
+#[test]
+fn hub_spoke_suppression_restores_exact_incidence_on_cancellation() {
+    let mut optimizer = positioned_optimizer(
+        &[(0.0, 0.0), (20.0, 0.0), (40.0, 0.0)],
+        10.0,
+        &[(0, 1), (0, 2)],
+        10.0,
+    );
+    let original = optimizer.adjacency[0].as_ptr();
+    let neighbors = |optimizer: &SizedOptimizer| {
+        optimizer.adjacency[0]
+            .iter()
+            .map(|edge| edge.node)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(neighbors(&optimizer), [1, 2]);
+    let result = optimizer.with_spokes_suppressed(0, &[1], |optimizer| {
+        assert_eq!(neighbors(optimizer), [2]);
+        assert_eq!(optimizer.adjacency[1][0].node, 0);
+        Err::<(), _>(Error::Cancelled)
+    });
+    assert_eq!(result, Err(Error::Cancelled));
+    assert_eq!(optimizer.adjacency[0].as_ptr(), original);
+    assert_eq!(neighbors(&optimizer), [1, 2]);
+}
+
+#[test]
+fn framed_hub_research_preserves_source_costs_through_the_full_sized_phase() {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Scope {
+        graph: Graph,
+        seed: i64,
+        obstacle_order: Vec<usize>,
+        entity_order: Vec<usize>,
+        nears: Vec<Vec<usize>>,
+        herds: Vec<Option<HerdSide>>,
+        frame_ids: Vec<i64>,
+        descendants: Vec<crate::sizeless::FrameDescendant>,
+        abductions: Vec<frames::FrameAbduction>,
+        expected: Vec<NodeGeometry>,
+    }
+
+    // Pinned Go's mixed rectangle scope, with Peer4's Frame spoke suppressed
+    // during pass 122. The eventual result depends on retaining the right
+    // endpoint projection and symmetry incidence for its other peers.
+    let scope: Scope = serde_json::from_str(include_str!("framed-hub.json")).unwrap();
+    let actual = frames::optimize_sized_frames(
+        &scope.graph,
+        scope.seed,
+        PlacementOrder {
+            obstacles: &scope.obstacle_order,
+            entities: &scope.entity_order,
+        },
+        &scope.nears,
+        &scope.herds,
+        frames::FrameScoring {
+            ids: &scope.frame_ids,
+            abductions: &scope.abductions,
+            descendants: &scope.descendants,
+        },
+        false,
+    )
+    .unwrap();
+    assert_eq!(actual, scope.expected);
+}

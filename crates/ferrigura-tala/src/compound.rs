@@ -69,6 +69,16 @@ pub fn layout_for_seed(graph: &Graph, seed: i64) -> Result<CompoundSeed, Error> 
     )
 }
 
+/// Runs one configured seed and applies the same winning-layout refinements as default selection.
+///
+/// # Errors
+/// Returns an error if input preparation or the seed fails.
+pub fn selected_layout_for_seed(graph: &Graph, seed: i64) -> Result<CompoundSeed, Error> {
+    let workspace = CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?;
+    let candidate = workspace.seed(seed, OrientationTrial::default())?;
+    Ok(workspace.refine_selected(candidate))
+}
+
 /// Picks the winning seed using the default ordered D2 TALA seed list.
 ///
 /// # Errors
@@ -126,6 +136,10 @@ impl<'a> CompoundWorkspace<'a> {
                 candidate,
             })
         })?;
+        Ok(self.refine_selected(selected))
+    }
+
+    fn refine_selected(&self, selected: Scored<FinishedSeed>) -> CompoundSeed {
         let orientation = &selected.candidate.orientation;
         let selected = if orientation.source_eligible || orientation.direction_eligible {
             let trial = OrientationTrial {
@@ -144,7 +158,7 @@ impl<'a> CompoundWorkspace<'a> {
         };
         let selected =
             refine_validated_candidate(selected, || None, |before| self.consider_rigid(before));
-        Ok(self.finish_selected(selected.selected.candidate))
+        self.finish_selected(selected.selected.candidate)
     }
 
     fn finish_selected(&self, mut candidate: FinishedSeed) -> CompoundSeed {

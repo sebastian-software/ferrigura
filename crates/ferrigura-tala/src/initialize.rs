@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
+use crate::stress_initialize::distance_positions;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, valid_dimension};
 
 pub(crate) type Cell = (i32, i32);
@@ -48,10 +49,14 @@ pub struct GridNode {
 /// Returns an error for invalid measurements, unsupported topology, or inputs
 /// exceeding this replay's work limits.
 pub fn initialize(graph: &Graph) -> Result<Grid, Error> {
-    initialize_with_nears(graph, &[])
+    initialize_for_seed(graph, &[], 1)
 }
 
-pub(crate) fn initialize_with_nears(graph: &Graph, nears: &[Vec<usize>]) -> Result<Grid, Error> {
+pub(crate) fn initialize_for_seed(
+    graph: &Graph,
+    nears: &[Vec<usize>],
+    seed: i64,
+) -> Result<Grid, Error> {
     if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
         return Err(Error::WorkLimit);
     }
@@ -75,15 +80,30 @@ pub(crate) fn initialize_with_nears(graph: &Graph, nears: &[Vec<usize>]) -> Resu
     }
     let direction = preferred_direction(graph)?;
     let adjacency = placement_adjacency(graph)?;
+    let positions = match seed % 2 {
+        0 => distance_positions(&adjacency, graph.edges.len(), &|| false)?,
+        _ => None,
+    };
+    let positions = match positions {
+        Some(positions) => positions,
+        None => initialize_ordinary(&adjacency, nears, direction)?,
+    };
+    Ok(build_grid(graph, positions))
+}
 
-    let mut positions = vec![None; graph.nodes.len()];
-    let start = i32::try_from(graph.nodes.len()).map_err(|_| Error::WorkLimit)?;
+fn initialize_ordinary(
+    adjacency: &[Vec<Neighbor>],
+    nears: &[Vec<usize>],
+    direction: Option<i32>,
+) -> Result<Vec<Cell>, Error> {
+    let mut positions = vec![None; adjacency.len()];
+    let start = i32::try_from(adjacency.len()).map_err(|_| Error::WorkLimit)?;
     let origin = (start, start);
     positions[0] = Some(origin);
     let mut occupied = HashSet::from([origin]);
 
     let mut queue = VecDeque::from([0]);
-    let mut seen = vec![false; graph.nodes.len()];
+    let mut seen = vec![false; adjacency.len()];
     seen[0] = true;
     while let Some(index) = queue.pop_front() {
         let nearby = nears.get(index).map_or(&[][..], Vec::as_slice);
@@ -112,6 +132,13 @@ pub(crate) fn initialize_with_nears(graph: &Graph, nears: &[Vec<usize>]) -> Resu
         positions[index] = Some(cell);
         occupied.insert(cell);
     }
+    positions
+        .into_iter()
+        .map(|position| position.ok_or(Error::UnsupportedGraph))
+        .collect()
+}
+
+fn build_grid(graph: &Graph, positions: Vec<Cell>) -> Grid {
     let dimensions = graph
         .nodes
         .iter()
@@ -127,19 +154,16 @@ pub(crate) fn initialize_with_nears(graph: &Graph, nears: &[Vec<usize>]) -> Resu
         .nodes
         .iter()
         .zip(positions)
-        .map(|(node, position)| {
-            let (x, y) = position.ok_or(Error::UnsupportedGraph)?;
-            Ok(GridNode {
-                id: node.id.clone(),
-                x,
-                y,
-            })
+        .map(|(node, (x, y))| GridNode {
+            id: node.id.clone(),
+            x,
+            y,
         })
-        .collect::<Result<_, Error>>()?;
-    Ok(Grid {
+        .collect();
+    Grid {
         cell_size: lattice.ceil().max(10.0),
         nodes,
-    })
+    }
 }
 
 pub(crate) fn preferred_direction(graph: &Graph) -> Result<Option<i32>, Error> {
