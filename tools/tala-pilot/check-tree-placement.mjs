@@ -62,7 +62,14 @@ if (values.ferrigura) {
   }
 }
 
-function check(name, input, seed, [coreNodes, restoredNodes, restoredEdges], nested, direction = 'Right') {
+function check(
+  name,
+  input,
+  seed,
+  [coreNodes, restoredNodes, restoredEdges],
+  nested,
+  direction = 'Right'
+) {
   const label = `${name} seed ${seed}`;
   const flags = ['--seed', String(seed)];
   const oracle = execFileSync(resolve(values.reference), flags, { ...options, input });
@@ -103,7 +110,10 @@ function check(name, input, seed, [coreNodes, restoredNodes, restoredEdges], nes
       .map(({ id, position }) => [id, position])
       .sort(([a], [b]) => (a < b ? -1 : Number(a > b))),
   }));
-  assert.deepEqual(trials.map(({ orientation }) => orientation), ['Bottom', 'Top', 'Left', 'Right']);
+  assert.deepEqual(
+    trials.map(({ orientation }) => orientation),
+    ['Bottom', 'Top', 'Left', 'Right']
+  );
   const expected = {
     nodes: after.nodes,
     edges: after.edges,
@@ -166,19 +176,22 @@ function checkCompoundPlacement(name, input, seed, groups, fanWitness) {
   assert.deepEqual(native('--grouped-compound-placement'), placement, `${label}: NodePlacement`);
   const { refinement, cleanup, routingReady } = native('--grouped-compound-refinement');
   const steps = [{ stage: 'swapStuff', nodes: refinement.nodes }, ...refinement.stages];
-  assert.deepEqual(steps.map(({ stage }) => stage), [
-    'swapStuff',
-    'transpose',
-    'alignAxes',
-    'gapNormalization',
-    'postGapAlignAxes',
-    'optimizeClusters',
-    'postClusterAlignAxes',
-    'balanceSymmetry',
-    'equidistance',
-    'finalAlignAxes',
-    'binPack',
-  ]);
+  assert.deepEqual(
+    steps.map(({ stage }) => stage),
+    [
+      'swapStuff',
+      'transpose',
+      'alignAxes',
+      'gapNormalization',
+      'postGapAlignAxes',
+      'optimizeClusters',
+      'postClusterAlignAxes',
+      'balanceSymmetry',
+      'equidistance',
+      'finalAlignAxes',
+      'binPack',
+    ]
+  );
   for (const [index, { stage, nodes }] of steps.entries()) {
     const expected = stages.get(index + 8).nodes.map(({ id, position, width, height }) => ({
       id,
@@ -216,7 +229,9 @@ function checkCompoundPlacement(name, input, seed, groups, fanWitness) {
     const selected = native('--compound-layout-selected').layout.edges;
     assert.deepEqual(new Map(selected.map(({ id, points }) => [id, points])), after, label);
     assert.deepEqual(
-      [...after.keys()].filter((id) => JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id))),
+      [...after.keys()].filter(
+        (id) => JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id))
+      ),
       ['L_A_X_0', 'L_B_X_0'],
       `${label}: the selected fan separates the two coincident arrivals`
     );
