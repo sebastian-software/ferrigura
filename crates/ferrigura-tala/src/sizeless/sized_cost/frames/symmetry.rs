@@ -5,7 +5,9 @@ use std::collections::HashSet;
 
 use super::FrameCosts;
 use crate::sizeless::Work;
-use crate::sizeless::sized_cost::symmetry::{PairScan, SymmetryBody, SymmetryRays, symmetry_pairs};
+use crate::sizeless::sized_cost::symmetry::{
+    PairScan, SymmetryBody, SymmetryRays, filter_close_neighbors, symmetry_pairs,
+};
 use crate::{Error, NodeGeometry, Point};
 
 const MAX_NEIGHBOR_DISTANCE: f64 = 1200.0;
@@ -64,17 +66,66 @@ impl SymmetryMembers {
 }
 
 impl FrameCosts {
+    /// Geometry the positioned symmetry term can read before obstacle scans.
+    /// Unmatched neighbors are allowed one local recursion. Protruding
+    /// descendants keep the caller's recursion mode.
+    pub(in crate::sizeless::sized_cost) fn add_positioned_symmetry_reads(
+        &self,
+        frame: usize,
+        reads: &mut Vec<usize>,
+    ) {
+        let mut visited = HashSet::new();
+        self.collect_positioned_symmetry_reads(self.frame_ids[frame], true, &mut visited, reads);
+    }
+
+    fn collect_positioned_symmetry_reads(
+        &self,
+        node: i64,
+        follow_neighbors: bool,
+        visited: &mut HashSet<(i64, bool)>,
+        reads: &mut Vec<usize>,
+    ) {
+        if !visited.insert((node, follow_neighbors)) {
+            return;
+        }
+        reads.push(self.topology.nodes[&node].1.frame);
+        if let Some(children) = self.topology.children.get(&Some(node)) {
+            for &child in children {
+                if self.adjacency[&child]
+                    .iter()
+                    .any(|peer| self.peer_protrudes(node, *peer))
+                {
+                    self.collect_positioned_symmetry_reads(child, follow_neighbors, visited, reads);
+                }
+            }
+        }
+        for &peer in &self.adjacency[&node] {
+            reads.push(self.topology.nodes[&peer].1.frame);
+            if follow_neighbors {
+                self.collect_positioned_symmetry_reads(peer, false, visited, reads);
+            }
+        }
+    }
+
+    fn peer_protrudes(&self, node: i64, peer: i64) -> bool {
+        self.topology.nodes[&peer]
+            .0
+            .is_none_or(|parent| !self.ancestry[&parent].contains(&node))
+    }
+
     pub(in crate::sizeless::sized_cost) fn symmetry(
         &self,
         frame: usize,
         positions: &[NodeGeometry],
-        cell: f64,
+        mut scan: PairScan<'_>,
+        restore_children: bool,
         work: &mut Work,
     ) -> Result<f64, Error> {
+        scan.restored_children = restore_children;
         self.symmetry_at(
             self.frame_ids[frame],
             positions,
-            cell,
+            scan,
             true,
             MEMBERSHIP_SET_THRESHOLD,
             work,
@@ -85,30 +136,36 @@ impl FrameCosts {
         &self,
         node: i64,
         positions: &[NodeGeometry],
-        cell: f64,
+        scan: PairScan<'_>,
         check_neighbors: bool,
         set_threshold: usize,
         work: &mut Work,
     ) -> Result<f64, Error> {
+        scan.check()?;
         let topology = &self.topology;
         let center = topology.nodes[&node].1.bounds(positions);
         let mut score = 0.0;
         let mut used = vec![false; self.abductions.len()];
         let mut members = SymmetryMembers::new(set_threshold);
         let is_container = topology.children.contains_key(&Some(node));
-        if is_container && self.restored {
-            for child in &topology.children[&Some(node)] {
-                let protrudes = self.adjacency[child].iter().any(|peer| {
-                    topology.nodes[peer]
-                        .0
-                        .is_none_or(|parent| !self.ancestry[&parent].contains(&node))
-                });
+        if is_container && self.restored && scan.restored_children {
+            for (index, child) in topology.children[&Some(node)].iter().enumerate() {
+                scan.at(index)?;
+                let mut protrudes = false;
+                for (edge_index, peer) in self.adjacency[child].iter().enumerate() {
+                    scan.at(edge_index)?;
+                    if self.peer_protrudes(node, *peer) {
+                        protrudes = true;
+                        break;
+                    }
+                }
                 if protrudes {
                     members.add(*child, Member::Child);
                 }
             }
         } else if is_container {
-            for (used, edge) in used.iter_mut().zip(&self.abductions) {
+            for (index, (used, edge)) in used.iter_mut().zip(&self.abductions).enumerate() {
+                scan.at(index)?;
                 work.add(1)?;
                 for side in [0, 1] {
                     if edge.current[side] == node
@@ -122,15 +179,18 @@ impl FrameCosts {
                 }
             }
         }
-        for &child in &members.children {
+        for (slot, &child) in members.children.iter().enumerate() {
+            scan.at(slot)?;
             score +=
-                self.symmetry_at(child, positions, cell, check_neighbors, set_threshold, work)?;
+                self.symmetry_at(child, positions, scan, check_neighbors, set_threshold, work)?;
         }
-        for &adjacent in &self.adjacency[&node] {
+        for (slot, &adjacent) in self.adjacency[&node].iter().enumerate() {
+            scan.at(slot)?;
             let mut peer = adjacent;
             let mut connected_to_child = false;
             if is_container {
-                for (used, edge) in used.iter_mut().zip(&self.abductions) {
+                for (index, (used, edge)) in used.iter_mut().zip(&self.abductions).enumerate() {
+                    scan.at(index)?;
                     work.add(1)?;
                     if edge.current == [node, adjacent] && edge.original[0].is_some() {
                         connected_to_child = true;
@@ -148,7 +208,8 @@ impl FrameCosts {
             if connected_to_child {
                 continue;
             }
-            for (used, edge) in used.iter_mut().zip(&self.abductions) {
+            for (index, (used, edge)) in used.iter_mut().zip(&self.abductions).enumerate() {
+                scan.at(index)?;
                 work.add(1)?;
                 if *used {
                     continue;
@@ -166,7 +227,8 @@ impl FrameCosts {
             }
             members.add(peer, Member::Adjacent);
         }
-        for edge in &self.abductions {
+        for (slot, edge) in self.abductions.iter().enumerate() {
+            scan.at(slot)?;
             work.add(1)?;
             let mut peer = None;
             if edge.original[0] == Some(node) {
@@ -180,13 +242,12 @@ impl FrameCosts {
             }
         }
         let mut neighbors = members.adjacent;
-        neighbors.retain(|id| {
-            center.distance_to(topology.nodes[id].1.bounds(positions)) <= MAX_NEIGHBOR_DISTANCE
-        });
+        filter_close_neighbors(&mut neighbors, scan, |id| {
+            center.distance_to(topology.nodes[&id].1.bounds(positions)) <= MAX_NEIGHBOR_DISTANCE
+        })?;
         let count = members.children.len() + neighbors.len();
 
         let mut matched = vec![false; neighbors.len()];
-        let scan = PairScan::new(cell);
         score += symmetry_pairs(
             node,
             &neighbors,
@@ -237,16 +298,18 @@ impl FrameCosts {
             },
         )?;
         if check_neighbors {
-            for (&neighbor, matched) in neighbors.iter().zip(matched) {
+            for (slot, (&neighbor, matched)) in neighbors.iter().zip(matched).enumerate() {
+                scan.at(slot)?;
                 if !matched {
                     score +=
-                        self.symmetry_at(neighbor, positions, cell, false, set_threshold, work)?;
+                        self.symmetry_at(neighbor, positions, scan, false, set_threshold, work)?;
                 }
             }
         }
         if count == 0 {
             return Ok(0.0);
         }
+        scan.check()?;
         Ok(score / f64::from(u32::try_from(count).map_err(|_| Error::WorkLimit)?))
     }
 }

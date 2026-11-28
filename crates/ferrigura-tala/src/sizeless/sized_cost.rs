@@ -7,8 +7,9 @@
 // and internal/layoutgraph/{graph,node}.go.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{FrameAbduction, HerdFence, Work, order_ranks, preferred_direction};
+use super::{FrameAbduction, HerdFence, Work, geometry_order_ranks, preferred_direction};
 use crate::layout_graph::HerdSide;
 use crate::{Error, Graph, NodeGeometry, Point};
 
@@ -24,9 +25,9 @@ pub use frames::FrameDescendant;
 use frames::{FrameCosts, RemovedConnection};
 use label_counts::LabeledPairs;
 use node_scorer::{
-    DirectionSetup, NodeEdgeLengthScorer, NodeScoreOptions, ScoringState, SweepObstacle,
-    compass_penalty,
+    DirectionSetup, NodeEdgeLengthScorer, ScoringState, SweepObstacle, compass_penalty,
 };
+pub(super) use node_scorer::{NodeScoreOptions, ScoringChecks};
 use obstruction::ObstructionBounds;
 
 #[cfg(test)]
@@ -64,6 +65,7 @@ pub(super) struct EdgeCost {
     directions: Vec<Option<i32>>,
     cell_size: f64,
     turn_cost: f64,
+    turn_cost_used: AtomicBool,
     max_edge_length: f64,
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
@@ -84,7 +86,7 @@ impl EdgeCost {
         cell_size: f64,
         obstacle_order: &[usize],
     ) -> Result<Self, Error> {
-        order_ranks(nodes.len(), obstacle_order)?;
+        geometry_order_ranks(nodes.len(), obstacle_order)?;
         let indices: HashMap<_, _> = nodes
             .iter()
             .enumerate()
@@ -132,6 +134,7 @@ impl EdgeCost {
             directions: Vec::new(),
             cell_size,
             turn_cost,
+            turn_cost_used: AtomicBool::new(false),
             max_edge_length: maximum_length,
             obstacle_order: obstacle_order.to_vec(),
             nears: Vec::new(),
@@ -167,10 +170,6 @@ impl EdgeCost {
         Ok(())
     }
 
-    pub(super) fn set_common_uncles(&mut self, groups: Vec<Vec<usize>>) {
-        self.common_uncles = groups;
-    }
-
     pub(super) fn set_global_proximity(
         &mut self,
         nears: Vec<Vec<usize>>,
@@ -178,6 +177,30 @@ impl EdgeCost {
     ) {
         self.nears = nears;
         self.fixed_herds = fences;
+    }
+
+    pub(super) fn set_common_uncles(&mut self, groups: Vec<Vec<usize>>) {
+        self.common_uncles = groups;
+    }
+
+    pub(super) fn common_uncles(&self, node: usize) -> &[usize] {
+        self.common_uncles.get(node).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn incident_clusters(
+        &self,
+        node: usize,
+    ) -> impl Iterator<Item = clusters::ClusterLink> + '_ {
+        self.adjacency[node]
+            .iter()
+            .filter_map(|edge| self.clusters.get(edge.index).copied().flatten())
+    }
+
+    pub(super) fn cluster_geometry(&self) -> Vec<Option<clusters::ClusterScoringGeometry>> {
+        self.clusters
+            .iter()
+            .map(|link| link.map(clusters::ClusterLink::scoring_geometry))
+            .collect()
     }
 
     pub(super) fn herd_fence(&self, node: usize) -> Option<HerdFence> {
@@ -364,6 +387,14 @@ impl EdgeCost {
         self.turn_cost
     }
 
+    pub(super) fn cached_turn_cost(&self) -> f64 {
+        if self.turn_cost_used.load(Ordering::Relaxed) {
+            self.turn_cost
+        } else {
+            0.0
+        }
+    }
+
     pub(super) fn max_edge_length(&self) -> f64 {
         self.max_edge_length
     }
@@ -372,8 +403,14 @@ impl EdgeCost {
         self.cell_size
     }
 
-    pub(super) fn has_flat_scoring_topology(&self) -> bool {
-        self.frames.is_none() && self.clusters.iter().all(Option::is_none)
+    pub(super) fn has_positioned_scoring_topology(&self) -> bool {
+        self.frames.as_ref().is_none_or(FrameCosts::restored)
+    }
+
+    pub(super) fn add_positioned_frame_reads(&self, node: usize, reads: &mut Vec<usize>) {
+        if let Some(frames) = &self.frames {
+            frames.add_positioned_term_reads(node, reads);
+        }
     }
 
     pub(super) fn score(
@@ -392,9 +429,25 @@ impl EdgeCost {
         work: &mut Work,
         penalize_direction: bool,
     ) -> Result<f64, Error> {
-        let options = NodeScoreOptions::sized(penalize_direction);
+        self.score_with_checks(
+            node,
+            nodes,
+            work,
+            NodeScoreOptions::sized(penalize_direction),
+            ScoringChecks(None),
+        )
+    }
+
+    pub(super) fn score_with_checks(
+        &self,
+        node: usize,
+        nodes: &[NodeGeometry],
+        work: &mut Work,
+        options: NodeScoreOptions,
+        checks: ScoringChecks<'_>,
+    ) -> Result<f64, Error> {
         let mut scorer = NodeEdgeLengthScorer::new(self, node, options);
-        scorer.score(nodes, work, None)
+        scorer.score(nodes, work, checks.0)
     }
 
     fn authored_direction(&self, node: usize) -> Option<i32> {
@@ -505,6 +558,11 @@ impl EdgeCost {
             ) else {
                 continue;
             };
+            // The sized edge evaluator reads the graph turn cost once the
+            // endpoints have a direction, even without a cluster adjustment.
+            if !self.turn_cost_used.load(Ordering::Relaxed) {
+                self.turn_cost_used.store(true, Ordering::Relaxed);
+            }
             let mut envelope = ObstructionBounds::new(Some(bounds))
                 .including(ObstructionBounds::new(Some(adjacent)));
             if let Some([first, second]) = scored {
@@ -574,8 +632,6 @@ impl EdgeCost {
                 // Measure from the whole vessel so the optimizer won't bounce
                 // between members, including the source center-alignment term.
                 distance = bounds.placement_distance(adjacent);
-                distance +=
-                    cluster.penalty(node, [bounds, adjacent], relative, nodes, self.turn_cost);
                 let [first, second] = scored.expect("cluster endpoints are available");
                 let [start, end] = clusters::route_segment(first, second, relative);
                 for obstacle in obstacles() {
@@ -584,6 +640,14 @@ impl EdgeCost {
                         break;
                     }
                 }
+                distance = cluster.penalized_distance(
+                    node,
+                    [bounds, adjacent],
+                    relative,
+                    nodes,
+                    self.turn_cost,
+                    distance,
+                );
             } else if relative.abs() % 2 == 1 {
                 let a = bounds.center();
                 let b = adjacent.center();
@@ -704,19 +768,28 @@ impl EdgeCost {
                 total -= distance - self.cell_size;
             }
         }
-        if let Some(siblings) = self.common_uncles.get(node) {
-            total += uncle_penalty(
-                siblings,
-                self.cell_size,
-                |index| {
-                    let body = &nodes[index];
-                    (Bounds::from(body), [body.width, body.height])
-                },
-                work,
-            )?;
+        if !self.common_uncles(node).is_empty() {
+            total += self.uncle_cost(node, nodes, self.cell_size, work)?;
         }
         checks.check()?;
         Ok(total + self.flow_continuity(node, nodes))
+    }
+    fn uncle_cost(
+        &self,
+        node: usize,
+        positions: &[NodeGeometry],
+        scale: f64,
+        work: &mut Work,
+    ) -> Result<f64, Error> {
+        uncle_penalty(
+            self.common_uncles(node),
+            scale,
+            |index| {
+                let body = &positions[index];
+                (Bounds::from(body), [body.width, body.height])
+            },
+            work,
+        )
     }
 }
 

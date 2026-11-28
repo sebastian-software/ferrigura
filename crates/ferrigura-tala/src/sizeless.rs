@@ -171,6 +171,10 @@ pub(crate) fn order_ranks(node_count: usize, order: &[usize]) -> Result<Vec<usiz
     if node_count > crate::MAX_NODES {
         return Err(Error::WorkLimit);
     }
+    geometry_order_ranks(node_count, order)
+}
+
+fn geometry_order_ranks(node_count: usize, order: &[usize]) -> Result<Vec<usize>, Error> {
     if order.len() != node_count {
         return Err(Error::InvalidGraph);
     }

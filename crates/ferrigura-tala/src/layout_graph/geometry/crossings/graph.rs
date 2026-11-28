@@ -4,9 +4,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use super::{SCORING_POLL_INTERVAL, segments_cross};
+use super::segments_cross;
 use crate::Point;
-use crate::limits::{Cancellation, WorkError, WorkGuard};
+use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 
 const MAX_RETAINED_ENTRIES: usize = 4096;
 
@@ -50,7 +50,7 @@ impl GraphCrossingScratch {
         positioned: impl Fn(usize) -> Option<(usize, Point)>,
         cancellation: Cancellation<'_>,
     ) -> Result<i64, WorkError> {
-        let mut poll = ScoringPoll::new(cancellation)?;
+        let poll = ScoringPoll::new(cancellation)?;
         let lease = ScratchLease(self);
         for (index, endpoints) in edges.into_iter().enumerate() {
             poll.at(index)?;
@@ -76,7 +76,7 @@ impl GraphCrossingScratch {
         let mut total = 0;
         let active = lease.0.level_slots.len();
         for group in &lease.0.groups[..active] {
-            total += count_group(group, &mut poll)?;
+            total += count_group(group, &poll)?;
         }
         poll.check()?;
         Ok(total)
@@ -117,56 +117,31 @@ impl Drop for ScratchLease<'_> {
     }
 }
 
-fn count_group(group: &[PositionedEdge], poll: &mut ScoringPoll<'_>) -> Result<i64, WorkError> {
+fn count_group(group: &[PositionedEdge], poll: &ScoringPoll<'_>) -> Result<i64, WorkError> {
     let mut count = 0;
     for (index, first) in group.iter().take(group.len().saturating_sub(1)).enumerate() {
         poll.at(index)?;
         for (offset, second) in group[index + 1..].iter().enumerate() {
             poll.at(offset)?;
-            let [a, b] = first.endpoints;
-            let [c, d] = second.endpoints;
-            if a == c || a == d || b == c || b == d {
-                continue;
-            }
-            let [a, b] = first.centers;
-            let [c, d] = second.centers;
-            count += i64::from(segments_cross(a, b, c, d));
+            count += i64::from(positioned_edges_cross(
+                first.endpoints,
+                first.centers,
+                second.endpoints,
+                second.centers,
+            ));
         }
     }
     poll.check()?;
     Ok(count)
 }
 
-struct ScoringPoll<'a> {
-    guard: WorkGuard<'a>,
-    signal_pending: Option<usize>,
-}
-
-impl<'a> ScoringPoll<'a> {
-    fn new(cancellation: Cancellation<'a>) -> Result<Self, WorkError> {
-        Ok(Self {
-            guard: WorkGuard::new(cancellation, "EdgeLength", i64::MAX)?,
-            signal_pending: matches!(cancellation, Cancellation::Signal(_)).then_some(0),
-        })
-    }
-
-    fn at(&mut self, iteration: usize) -> Result<(), WorkError> {
-        if iteration.is_multiple_of(SCORING_POLL_INTERVAL) {
-            return self.check();
-        }
-        Ok(())
-    }
-
-    fn check(&mut self) -> Result<(), WorkError> {
-        if let Some(pending) = &mut self.signal_pending {
-            *pending += 1;
-            if *pending < SCORING_POLL_INTERVAL {
-                return Ok(());
-            }
-            *pending = 0;
-        }
-        self.guard.check()
-    }
+pub(crate) fn positioned_edges_cross(
+    [a, b]: [usize; 2],
+    [start, end]: [Point; 2],
+    [c, d]: [usize; 2],
+    [next_start, next_end]: [Point; 2],
+) -> bool {
+    a != c && a != d && b != c && b != d && segments_cross(start, end, next_start, next_end)
 }
 
 #[cfg(test)]
