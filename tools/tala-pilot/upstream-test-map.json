@@ -44,6 +44,21 @@
   "internal/engine/compound_admission_test.go#TestCompoundAdmissionTouchingAndDegenerateSpans": [
     "compound::rigid::tests::compound_admission_touching_and_degenerate_spans"
   ],
+  "internal/graphbounds/bounds_test.go#TestDecoratedBoundsShareOneExtremaScan": [
+    "placement::repack::bounds::tests::decorated_bounds_share_one_extrema_scan"
+  ],
+  "internal/graphbounds/bounds_test.go#TestFixedBoundsPreserveAggregateWorkAccounting": [
+    "placement::repack::bounds::tests::fixed_bounds_preserve_aggregate_work_accounting"
+  ],
+  "internal/graphbounds/bounds_test.go#TestGuardedGeometryMatchesLegacyBranches": [
+    "placement::repack::bounds::tests::legacy::guarded_geometry_matches_legacy_branches"
+  ],
+  "internal/graphbounds/bounds_test.go#TestGuardedGeometryRandomizedLegacyParity": [
+    "placement::repack::bounds::tests::legacy::guarded_geometry_randomized_legacy_parity"
+  ],
+  "internal/graphbounds/bounds_test.go#TestOutsideLabelFarEdgeIncludedInBounds": [
+    "placement::repack::bounds::tests::outside_label_far_edge_is_included_in_bounds"
+  ],
   "internal/grouping/clusters_atomicity_test.go#TestAddClustersPreservesExternalRandomConsumption": [
     "layout_graph::cluster_workspace::tests::preserves_external_random_consumption"
   ],
