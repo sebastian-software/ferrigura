@@ -52,7 +52,9 @@ pub(crate) use nudge_channels::safety::{RouteObstacles, enters_box, enters_inset
 pub use nudge_channels::{PositionedText, TextOwner, count_text_occlusions, nudge_edge_channels};
 mod port_swap;
 mod reorder_duplicates;
-pub(crate) use reorder_duplicates::reorder_duplicate_routes;
+pub(crate) use reorder_duplicates::{
+    reorder_duplicate_routes, reorder_duplicate_routes_with_cancellation,
+};
 mod selected_labels;
 pub(crate) use selected_labels::selected_routes_are_safe_with_bodies;
 mod shape_trace;

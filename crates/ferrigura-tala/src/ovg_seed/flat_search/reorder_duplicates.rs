@@ -8,10 +8,10 @@
 
 use std::collections::HashMap;
 
+use crate::limits::Cancellation;
 use crate::{Error, Point};
 
-use super::super::grid::{charge, charge_sort};
-use super::{OrdinaryEdge, step};
+use super::OrdinaryEdge;
 
 mod go_sort;
 
@@ -23,38 +23,73 @@ pub(crate) fn reorder_duplicate_routes(
     labeled: &[bool],
     work: &mut usize,
 ) -> Result<(), Error> {
+    reorder_duplicate_routes_with_cancellation(
+        edges,
+        paths,
+        labeled,
+        None,
+        work,
+        Cancellation::None,
+    )
+}
+
+pub(crate) fn reorder_duplicate_routes_with_cancellation(
+    edges: &[OrdinaryEdge],
+    paths: &mut [Vec<Point>],
+    labeled: &[bool],
+    incidence: Option<&[Vec<usize>]>,
+    remaining: &mut usize,
+    cancellation: Cancellation<'_>,
+) -> Result<(), Error> {
+    let mut work = DuplicateWork {
+        remaining,
+        cancellation,
+    };
+    work.check()?;
     if edges.len() > crate::MAX_EDGES {
         return Err(Error::WorkLimit);
     }
     if edges.len() != paths.len() || edges.len() != labeled.len() {
         return Err(Error::InvalidGraph);
     }
-    let mut incident = HashMap::<_, Vec<_>>::new();
-    for (index, edge) in edges.iter().enumerate() {
-        let [from, to] = edge.owners;
-        incident.entry(from).or_default().push(index);
-        if from != to {
-            incident.entry(to).or_default().push(index);
+    if labeled.iter().all(|&labeled| !labeled) {
+        for _ in edges {
+            work.add(1)?;
+        }
+        return work.check();
+    }
+    let mut derived = HashMap::<_, Vec<_>>::new();
+    if incidence.is_none() {
+        for (index, edge) in edges.iter().enumerate() {
+            let [from, to] = edge.owners;
+            derived.entry(from).or_default().push(index);
+            if from != to {
+                derived.entry(to).or_default().push(index);
+            }
         }
     }
+    let incident = |node: usize| match incidence {
+        Some(incidence) => incidence.get(node).map(Vec::as_slice),
+        None => derived.get(&node).map(Vec::as_slice),
+    };
     let mut staged = paths.to_vec();
     for (index, edge) in edges.iter().enumerate() {
-        step(work)?;
-        if !labeled[index] || !straight(&staged[index], work)? {
+        work.add(1)?;
+        if !labeled[index] || !straight(&staged[index], &mut work)? {
             continue;
         }
-        let overlap = overlapping_end(edges, &incident, &staged, index, work)?;
+        let overlap = overlapping_end(edges, &incident, &staged, index, &mut work)?;
         let [from, to] = edge.owners;
         let mut ordered = vec![index];
         for (other_index, other) in edges.iter().enumerate() {
-            step(work)?;
+            work.add(1)?;
             if other_index == index
                 || (other.owners != [from, to] && other.owners != [to, from])
-                || !straight(&staged[other_index], work)?
+                || !straight(&staged[other_index], &mut work)?
             {
                 continue;
             }
-            if overlap || overlapping_end(edges, &incident, &staged, other_index, work)? {
+            if overlap || overlapping_end(edges, &incident, &staged, other_index, &mut work)? {
                 let [mut source, mut target] = edge.arrowheads.each_ref();
                 if other.owners[0] == to {
                     std::mem::swap(&mut source, &mut target);
@@ -68,10 +103,12 @@ pub(crate) fn reorder_duplicate_routes(
         if ordered.len() < 3 {
             continue;
         }
-        charge(work, ordered.len() - 1)?;
+        for _ in &ordered[1..] {
+            work.add(1)?;
+        }
         let mut from_order = ordered.clone();
-        charge_sort(work, from_order.len())?;
-        charge_sort(work, ordered.len())?;
+        work.reserve_sort(from_order.len())?;
+        work.reserve_sort(ordered.len())?;
         let [start, end] = endpoints(&staged[index]).ok_or(Error::InvalidGraph)?;
         let coordinate = |p: Point| {
             if end.y - start.y > end.x - start.x {
@@ -88,7 +125,7 @@ pub(crate) fn reorder_duplicate_routes(
         });
         let mut consistent = true;
         for (first, last) in from_order.iter().zip(ordered) {
-            step(work)?;
+            work.add(1)?;
             if *first != last {
                 consistent = false;
                 break;
@@ -97,8 +134,14 @@ pub(crate) fn reorder_duplicate_routes(
         if !consistent {
             continue;
         }
-        let shared_position = from_order.iter().position(|&next| next == index).unwrap();
-        charge(work, shared_position + 1)?;
+        let mut shared_position = 0;
+        for (position, &edge) in from_order.iter().enumerate() {
+            work.add(1)?;
+            if edge == index {
+                shared_position = position;
+                break;
+            }
+        }
         if shared_position == 0 || shared_position + 1 == from_order.len() {
             continue;
         }
@@ -110,29 +153,41 @@ pub(crate) fn reorder_duplicate_routes(
         } else {
             continue;
         };
-        step(work)?;
+        work.add(1)?;
         staged.swap(index, outside);
         if edges[outside].owners[0] == to {
             for route in [index, outside] {
-                charge(work, staged[route].len() / 2)?;
-                staged[route].reverse();
+                let route = &mut staged[route];
+                let length = route.len();
+                for start in 0..length / 2 {
+                    work.add(1)?;
+                    route.swap(start, length - 1 - start);
+                }
             }
         }
     }
+    work.check()?;
     paths.clone_from_slice(&staged);
     Ok(())
 }
 
-fn straight(path: &[Point], work: &mut usize) -> Result<bool, Error> {
+fn straight(path: &[Point], work: &mut DuplicateWork<'_, '_>) -> Result<bool, Error> {
     if path.len() < 2 {
-        step(work)?;
+        work.add(1)?;
         return Ok(false);
     }
     for leg in path.windows(3) {
-        step(work)?;
+        work.add(1)?;
         let [first, second, third] = [leg[0], leg[1], leg[2]];
-        let orientation =
-            (second.y - first.y) * (third.x - first.x) - (second.x - first.x) * (third.y - first.y);
+        let first_second_x = second.x - first.x;
+        let first_third_y = third.y - first.y;
+        let clockwise = (second.y - first.y) * (third.x - first.x);
+        let orientation = if cfg!(target_arch = "aarch64") {
+            // Go's arm64 routing orientation fuses the second product with the subtraction.
+            (-first_second_x).mul_add(first_third_y, clockwise)
+        } else {
+            clockwise - first_second_x * first_third_y
+        };
         if orientation != 0.0 {
             return Ok(false);
         }
@@ -144,25 +199,62 @@ fn endpoints(path: &[Point]) -> Option<[Point; 2]> {
     Some([*path.first()?, *path.last()?])
 }
 
-fn overlapping_end(
+fn overlapping_end<'a>(
     edges: &[OrdinaryEdge],
-    incident: &HashMap<usize, Vec<usize>>,
+    incident: &impl Fn(usize) -> Option<&'a [usize]>,
     paths: &[Vec<Point>],
     index: usize,
-    work: &mut usize,
+    work: &mut DuplicateWork<'_, '_>,
 ) -> Result<bool, Error> {
     let points = endpoints(&paths[index]).ok_or(Error::InvalidGraph)?;
     for (&owner, point) in edges[index].owners.iter().zip(points) {
-        for &neighbor in &incident[&owner] {
-            step(work)?;
-            if index != neighbor
-                && endpoints(&paths[neighbor]).is_some_and(|ends| ends.contains(&point))
-            {
+        for &neighbor in incident(owner).ok_or(Error::InvalidGraph)? {
+            work.add(1)?;
+            let route = paths.get(neighbor).ok_or(Error::InvalidGraph)?;
+            if index != neighbor && endpoints(route).is_some_and(|ends| ends.contains(&point)) {
                 return Ok(true);
             }
         }
     }
     Ok(false)
+}
+
+struct DuplicateWork<'budget, 'context> {
+    remaining: &'budget mut usize,
+    cancellation: Cancellation<'context>,
+}
+
+impl DuplicateWork<'_, '_> {
+    fn check(&self) -> Result<(), Error> {
+        let cancelled = match self.cancellation {
+            Cancellation::None => false,
+            Cancellation::Signal(check) | Cancellation::Poll(check) => check().is_some(),
+        };
+        if cancelled {
+            Err(Error::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn add(&mut self, units: usize) -> Result<(), Error> {
+        if let Some(next) = self.remaining.checked_sub(units) {
+            *self.remaining = next;
+            return self.check();
+        }
+        self.check()?;
+        Err(Error::WorkLimit)
+    }
+
+    fn reserve_sort(&mut self, length: usize) -> Result<(), Error> {
+        if length < 2 {
+            return self.add(1);
+        }
+        for _ in 0..usize::BITS - (length - 1).leading_zeros() {
+            self.add(length)?;
+        }
+        self.check()
+    }
 }
 
 #[cfg(test)]

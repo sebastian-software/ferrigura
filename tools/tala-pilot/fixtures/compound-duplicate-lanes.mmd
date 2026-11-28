@@ -1,0 +1,16 @@
+flowchart LR
+  subgraph Frame
+    A[Alpha]
+    B[Beta]
+    C[Gamma]
+  end
+  X[Outside]
+  Y[Other]
+  A --> B
+  B --> C
+  C --> A
+  X --> Y
+  Y --> Frame
+  Frame --> X
+  Frame -->|A labeled lane| X
+  X --> Frame
