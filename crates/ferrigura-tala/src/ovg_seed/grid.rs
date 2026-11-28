@@ -6,6 +6,7 @@
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/routing/{ovg_crossing_index,ovg_edge_set,ovg_edge_router}.go.
 
+use super::RouteScan;
 use std::collections::HashMap;
 
 use crate::{Error, Point};
@@ -99,7 +100,7 @@ impl Grid {
     /// # Errors
     /// Returns an invalid graph error for nonexistent link endpoints and a
     /// work limit when index construction exceeds the remaining work.
-    pub fn new(graph: &LinkedVisibility, work: &mut usize) -> Result<Self, Error> {
+    pub fn new(graph: &LinkedVisibility, work: &mut impl RouteScan) -> Result<Self, Error> {
         let segments = graph
             .links
             .iter()
@@ -133,7 +134,7 @@ impl Grid {
     pub fn visit_crossed(
         &self,
         segment: Segment,
-        work: &mut usize,
+        work: &mut impl RouteScan,
         mut mark: impl FnMut(usize),
     ) -> Result<(), Error> {
         let Some(direction) = segment.direction() else {
@@ -175,7 +176,7 @@ impl Grid {
     pub fn visit_nearby(
         &self,
         segment: Segment,
-        work: &mut usize,
+        work: &mut impl RouteScan,
         mut mark: impl FnMut(usize, bool),
     ) -> Result<(), Error> {
         let direction = if segment.from.x == segment.to.x {
@@ -203,7 +204,7 @@ impl Grid {
 fn index_lines(
     segments: &[Segment],
     direction: Direction,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<Vec<Line>, Error> {
     let mut lines: HashMap<u64, Line> = HashMap::new();
     for (link, &segment) in segments.iter().enumerate() {
@@ -236,7 +237,7 @@ fn index_lines(
     for line in &mut lines {
         let intervals = &mut line.intervals;
         charge_sort(work, intervals.len())?;
-        charge(work, intervals.len())?;
+        work.steps(intervals.len())?;
         intervals.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap());
         let mut max_end = f64::NEG_INFINITY;
         for interval in intervals {
@@ -252,7 +253,7 @@ fn visit(
     lines: &[Line],
     coordinates: [f64; 2],
     span: [f64; 2],
-    work: &mut usize,
+    work: &mut impl RouteScan,
     mut visit_match: impl FnMut(f64, Interval),
 ) -> Result<(), Error> {
     let [first, last] = coordinates;
@@ -285,7 +286,7 @@ fn bit_length(length: usize) -> usize {
     (usize::BITS - length.leading_zeros()) as usize
 }
 
-pub(super) fn charge_sort(work: &mut usize, count: usize) -> Result<(), Error> {
+pub(super) fn charge_sort(work: &mut impl RouteScan, count: usize) -> Result<(), Error> {
     let amount = if count < 2 {
         1
     } else {
@@ -296,9 +297,8 @@ pub(super) fn charge_sort(work: &mut usize, count: usize) -> Result<(), Error> {
     charge(work, amount)
 }
 
-pub(super) fn charge(work: &mut usize, amount: usize) -> Result<(), Error> {
-    *work = work.checked_sub(amount).ok_or(Error::WorkLimit)?;
-    Ok(())
+pub(super) fn charge(work: &mut impl RouteScan, amount: usize) -> Result<(), Error> {
+    work.add(amount)
 }
 
 #[cfg(test)]

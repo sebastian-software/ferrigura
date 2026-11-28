@@ -178,6 +178,14 @@ impl RouteScan for RouteSearchWork<'_> {
     fn step(&mut self) -> Result<(), Error> {
         self.step()
     }
+
+    fn steps(&mut self, count: usize) -> Result<(), Error> {
+        self.step_many(u64::try_from(count).map_err(|_| Error::WorkLimit)?)
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        self.check()
+    }
 }
 
 #[cfg(test)]

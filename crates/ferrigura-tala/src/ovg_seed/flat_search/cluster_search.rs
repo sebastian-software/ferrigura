@@ -30,6 +30,10 @@ pub(super) struct ClusterPolicy<'a> {
 }
 
 impl ClusterLookup {
+    pub(super) fn groups(&self) -> usize {
+        self.groups.len()
+    }
+
     pub(super) fn owners(&self) -> impl Iterator<Item = usize> + '_ {
         self.membership
             .iter()

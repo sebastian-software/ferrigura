@@ -6,6 +6,7 @@
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/routing/{slingshot,cluster_route_guard}.go.
 
+use super::super::RouteScan;
 use std::collections::HashMap;
 
 use crate::{Error, NodeGeometry, Point};
@@ -30,7 +31,7 @@ impl FlatSearch<'_> {
         edge: &OrdinaryEdge,
         node_ids: &[i64],
         edges: &[OrdinaryEdge],
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Option<SearchRoute>, Error> {
         if !std::ptr::eq(history.graph(), self.graph) || node_ids.len() != self.nodes.len() {
             return Err(Error::InvalidGraph);
@@ -71,7 +72,7 @@ impl FlatSearch<'_> {
         edges: &[OrdinaryEdge],
         owner: usize,
         opposite: usize,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Vec<Orientation>, Error> {
         let mut orientations = Vec::new();
         let node = &self.nodes[owner];
@@ -120,7 +121,7 @@ impl FlightSearch<'_, '_, '_> {
         &self,
         current: usize,
         flight: Flight,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Option<usize>, Error> {
         step(work)?;
         let from = self.point(current);
@@ -133,7 +134,7 @@ impl FlightSearch<'_, '_, '_> {
         Ok(None)
     }
 
-    fn is_occupied(&mut self, pair: [usize; 2], work: &mut usize) -> Result<bool, Error> {
+    fn is_occupied(&mut self, pair: [usize; 2], work: &mut impl RouteScan) -> Result<bool, Error> {
         if let Some(&occupied) = self.occupied.get(&pair) {
             return Ok(occupied);
         }
@@ -142,7 +143,7 @@ impl FlightSearch<'_, '_, '_> {
         Ok(occupied)
     }
 
-    fn crossing_cost(&mut self, pair: [usize; 2], work: &mut usize) -> Result<f64, Error> {
+    fn crossing_cost(&mut self, pair: [usize; 2], work: &mut impl RouteScan) -> Result<f64, Error> {
         let crossed = if let Some(&crossed) = self.crossed.get(&pair) {
             crossed
         } else {
@@ -157,7 +158,11 @@ impl FlightSearch<'_, '_, '_> {
         })
     }
 
-    fn intersects_obstacle(&self, pair: [usize; 2], work: &mut usize) -> Result<bool, Error> {
+    fn intersects_obstacle(
+        &self,
+        pair: [usize; 2],
+        work: &mut impl RouteScan,
+    ) -> Result<bool, Error> {
         let [from, to] = pair.map(|vertex| self.point(vertex));
         for (index, node) in self.flat.nodes.iter().enumerate() {
             step(work)?;
@@ -175,7 +180,7 @@ impl FlightSearch<'_, '_, '_> {
         &self,
         vertical: bool,
         l_shape: bool,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<[Vec<usize>; 2], Error> {
         let [source, target] = self.edge.owners;
         charge(work, self.flat.graph.ports_by_node[source].len())?;
@@ -198,7 +203,7 @@ impl FlightSearch<'_, '_, '_> {
         }
     }
 
-    fn l_shaped(&mut self, work: &mut usize) -> Result<Option<SearchRoute>, Error> {
+    fn l_shaped(&mut self, work: &mut impl RouteScan) -> Result<Option<SearchRoute>, Error> {
         step(work)?;
         let [source, target] = self.centers();
         let target_node = &self.flat.nodes[self.edge.owners[1]];
@@ -257,7 +262,7 @@ impl FlightSearch<'_, '_, '_> {
         &mut self,
         [start, anchor, end]: [usize; 3],
         vertical: bool,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Option<f64>, Error> {
         if self.intersects_obstacle([start, anchor], work)?
             || self.intersects_obstacle([end, anchor], work)?
@@ -276,7 +281,7 @@ impl FlightSearch<'_, '_, '_> {
         Ok(Some(cost))
     }
 
-    fn s_shaped(&mut self, work: &mut usize) -> Result<Option<SearchRoute>, Error> {
+    fn s_shaped(&mut self, work: &mut impl RouteScan) -> Result<Option<SearchRoute>, Error> {
         step(work)?;
         let centers = self.centers();
         let [source, target] = self.edge.owners.map(|owner| &self.flat.nodes[owner]);
@@ -346,7 +351,7 @@ impl FlightSearch<'_, '_, '_> {
         ports: Vec<usize>,
         flight: Flight,
         boundary: &NodeGeometry,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Anchors, Error> {
         let mut anchors = Anchors::default();
         for port in ports {
@@ -370,7 +375,7 @@ impl FlightSearch<'_, '_, '_> {
         &mut self,
         vertices: [usize; 4],
         vertical: bool,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Option<f64>, Error> {
         let mut cost = 0.0;
         for pair in vertices.windows(2) {
@@ -390,7 +395,7 @@ impl FlightSearch<'_, '_, '_> {
         [source, target]: [usize; 2],
         vias: &[usize],
         sharing_leg: usize,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Option<Vec<usize>>, Error> {
         let mut path = vec![source];
         for (leg, pair) in vias.windows(2).enumerate() {
