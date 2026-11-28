@@ -191,6 +191,15 @@
   "internal/nodeshape/shape_test.go#TestUnknownKindString": [
     "ovg_seed::ports::kind::tests::unknown_shape_ordinal_returns_an_empty_name"
   ],
+  "internal/packing/atomicity_test.go#TestBinPackCancellationInsideRoutedInventoryValidationRestoresExactState": [
+    "placement::routed_container::packing::tests::cancellation_during_route_inventory_keeps_all_geometry_and_route_storage"
+  ],
+  "internal/packing/correctness_test.go#TestPackDoesNotMoveRoutedChildAttachedToContainer": [
+    "placement::routed_container::packing::tests::keeps_the_routed_child_attached_to_the_frame"
+  ],
+  "internal/packing/correctness_test.go#TestPackPreservesRoutedRectangularContainerWhenShrinkChangesAttachedSide": [
+    "placement::routed_container::packing::tests::keeps_the_complete_attached_side_when_the_children_move"
+  ],
   "internal/packing/correctness_test.go#TestPackRejectsDescendantEdgeInventoryMismatch": [
     "placement::routed_inventory::tests::rejects_mismatched_descendant_route_inventory"
   ],
@@ -199,6 +208,27 @@
   ],
   "internal/packing/correctness_test.go#TestPackRejectsRoutedContainerWhenRootIncidenceIsMissing": [
     "placement::routed_inventory::tests::rejects_missing_routed_container_incidence"
+  ],
+  "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxDefersDescendantOnlyRouteToSideConstraints": [
+    "placement::routed_container::tests::defers_descendant_only_routes_to_the_ordinary_side_constraints"
+  ],
+  "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxForSameSideEndpoint": [
+    "placement::routed_container::tests::permits_opposite_side_compaction_with_an_unchanged_attachment"
+  ],
+  "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxPreservesFixedOrigin": [
+    "placement::routed_container::tests::rejects_a_translation_for_a_fixed_frame"
+  ],
+  "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxRejectsDescendantRoute": [
+    "placement::routed_container::tests::rejects_an_attachment_from_the_frame_to_a_descendant"
+  ],
+  "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxRejectsEndpointBecomingNewCorner": [
+    "placement::routed_container::tests::rejects_an_attachment_that_becomes_a_corner"
+  ],
+  "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxRejectsSelfLoops": [
+    "placement::routed_container::tests::rejects_a_loop_owned_by_the_frame"
+  ],
+  "internal/packing/routed_container_test.go#TestRoutedContainerSegmentStaysInsideShrink": [
+    "placement::routed_container::tests::segment_stays_inside_shrink"
   ],
   "internal/placement/centered_neighbors_test.go#TestBalanceSymmetryUsesExactPeerCenterline": [
     "sizeless::refinement::tests::symmetry_uses_the_exact_peer_centerline"

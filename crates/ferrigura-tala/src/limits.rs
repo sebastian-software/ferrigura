@@ -13,6 +13,7 @@ const SIGNAL_POLL_STRIDE: i64 = 1024;
 
 pub const MAX_ENGINE_WORK_UNITS: i64 = (10_000 + 50_000) * 1024;
 pub const MAX_PLACE_TREES_WORK_UNITS: i64 = 68_000_000;
+pub const MAX_BIN_PACK_WORK_UNITS: i64 = 1_000_000_000;
 
 /// Cancellation can be signalled directly or exposed only by an error poll.
 #[derive(Clone, Copy)]
@@ -90,6 +91,19 @@ impl fmt::Display for WorkError {
 }
 
 impl std::error::Error for WorkError {}
+
+impl WorkError {
+    pub(crate) fn into_layout_error(self) -> crate::Error {
+        use crate::Error;
+        match self.kind {
+            WorkErrorKind::MissingContext
+            | WorkErrorKind::NegativeLimit
+            | WorkErrorKind::NegativeCharge => Error::InvalidGraph,
+            WorkErrorKind::Limit(_) => Error::WorkLimit,
+            WorkErrorKind::Cancelled(_) => Error::Cancelled,
+        }
+    }
+}
 
 /// Signed work accounting for one complete solver operation.
 pub struct WorkGuard<'a> {
