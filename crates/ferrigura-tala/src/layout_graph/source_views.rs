@@ -24,6 +24,8 @@ mod herds;
 pub(crate) use herds::{AssignHerdsError, HerdAssignment, HerdId, HerdOrientation};
 mod nears;
 pub(crate) use nears::AssignNearsError;
+mod placement_nears;
+pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};
 mod preflight;
 mod snapshot;
 pub(crate) use snapshot::SnapshotError;
