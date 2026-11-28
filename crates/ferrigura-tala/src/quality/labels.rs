@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/quality/labels.go and
 // internal/labeling/placement.go.
 
-use super::routes::{box_crosses_line, shared_segment_boxes};
+use super::routes::{SharedSegments, box_crosses_line, shared_segment_boxes};
 use super::{
     Box, EvaluationError, LABEL_PADDING, PositionedEdge, PositionedGraph, PositionedNode, Work,
 };
@@ -83,7 +83,11 @@ pub(super) fn score(graph: &PositionedGraph, work: &mut Work<'_>) -> Result<f64,
         }
     }
 
-    let shared = shared_segment_boxes(graph.edges.iter().map(|edge| edge.points.as_slice()), work)?;
+    let shared = shared_segment_boxes(
+        graph.edges.iter().map(|edge| edge.points.as_slice()),
+        SharedSegments::QualityScore,
+        work,
+    )?;
     for (index, edge) in graph.edges.iter().enumerate() {
         work.step()?;
         if let Some(label) = edge.label

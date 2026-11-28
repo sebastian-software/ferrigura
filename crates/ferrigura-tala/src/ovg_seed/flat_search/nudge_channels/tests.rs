@@ -256,3 +256,16 @@ fn counts_pinned_go_text_occlusions_from_current_positions() {
         Ok(0)
     );
 }
+
+#[test]
+fn channel_input_admission_exactly_matches_the_go_size_boundary() {
+    for count in [ADMISSION_LIMIT, ADMISSION_LIMIT + 1] {
+        let oversized = count > ADMISSION_LIMIT;
+        assert_eq!(channel_input_is_too_large(count, 0, &[]), oversized);
+        assert_eq!(channel_input_is_too_large(0, count, &[]), oversized);
+        assert_eq!(
+            channel_input_is_too_large(0, 2, &[vec![], vec![Point { x: 0.0, y: 0.0 }; count]]),
+            oversized
+        );
+    }
+}

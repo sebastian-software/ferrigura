@@ -396,3 +396,13 @@ TALA support failures are recorded with their diagnostics in the JSON.
 The [recorded result](./benchmark-results.json) identifies the versions,
 hardware, seed and build profile, plus median, p95 and memory for each case.
 It records the source revision used for the measured build.
+
+The selected route matrix generates 48 measured cycles with varying sizes,
+layout directions, chords, and captions. It compares ordered geometry from the
+native layout and the pinned Go default, including the post-selection route
+changes. The five generated examples with a detected leaf cluster can remain
+unsupported while clustered placement is being ported. Run it with both binaries:
+
+```sh
+node tools/tala-pilot/check-selected-flat-routes.mjs /tmp/tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+```

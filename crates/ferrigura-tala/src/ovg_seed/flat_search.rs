@@ -19,20 +19,31 @@ use super::slingshot::{Orientation, VisibilityAdjacency, step};
 use super::{LinkedVisibility, PortOwner, SLOTS_PER_RECTANGLE, Vertex, point_key};
 
 mod assignment;
+mod detours;
+mod fan_lanes;
 pub use assignment::MaterializedRoute;
+pub use detours::refine_ordinary_detours;
+pub use fan_lanes::refine_ordinary_fan_lanes;
 mod flavors;
 mod flight;
 pub use flavors::{FixedLoop, Flavor, FlavorRoutes, RouteChoice, RouteStrategy, order_routes};
 mod history;
+mod labeled_lanes;
+pub use labeled_lanes::{can_refine_labeled_lanes, refine_labeled_lanes};
 mod line;
 mod nudge_channels;
 pub use nudge_channels::{PositionedText, TextOwner, count_text_occlusions, nudge_edge_channels};
 mod port_swap;
+mod selected_labels;
 mod shortcut;
 pub use history::{Appearance, OrdinaryEdge, RouteHistory};
 use history::{Passage, UsedPorts};
 pub use line::{ExistingLine, StraightRoute};
 pub use port_swap::{swap_ports, swap_ports_on_same_side};
+pub use selected_labels::{
+    SelectedNodeText, SelectedRouteLabels, SelectedRouteText, refine_ordinary_label_routes,
+    selected_routes_are_safe,
+};
 pub use shortcut::shortcut_edge_routes;
 
 const CONNECTED_NODE_GAP: f64 = 60.0;

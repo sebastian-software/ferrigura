@@ -133,6 +133,11 @@ jobs:
         run: |
           node tools/tala-pilot/check-raw-route-matrix.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare selected flat routes and captions with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/check-selected-flat-routes.mjs \
+            "$RUNNER_TEMP/tala-reference" tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare ordinary edge label placement with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

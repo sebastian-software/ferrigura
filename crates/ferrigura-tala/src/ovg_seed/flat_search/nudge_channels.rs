@@ -166,6 +166,20 @@ pub fn nudge_edge_channels(
     }
 }
 
+fn channel_input_is_too_large(nodes: usize, edges: usize, paths: &[Vec<Point>]) -> bool {
+    if nodes > ADMISSION_LIMIT || edges > ADMISSION_LIMIT {
+        return true;
+    }
+    let mut remaining = ADMISSION_LIMIT;
+    for path in paths {
+        if path.len() > remaining {
+            return true;
+        }
+        remaining -= path.len();
+    }
+    false
+}
+
 fn nudge_stage(
     nodes: &[NodeGeometry],
     edges: &[OrdinaryEdge],
@@ -173,15 +187,8 @@ fn nudge_stage(
     work: &mut usize,
     text_occlusions: impl Fn(&[Vec<Point>], &mut usize) -> Result<usize, Error>,
 ) -> Result<(), Error> {
-    if nodes.len() > ADMISSION_LIMIT || edges.len() > ADMISSION_LIMIT {
+    if channel_input_is_too_large(nodes.len(), edges.len(), paths) {
         return Ok(());
-    }
-    let mut remaining = ADMISSION_LIMIT;
-    for path in paths.iter() {
-        if path.len() > remaining {
-            return Ok(());
-        }
-        remaining -= path.len();
     }
     if edges.len() != paths.len()
         || edges

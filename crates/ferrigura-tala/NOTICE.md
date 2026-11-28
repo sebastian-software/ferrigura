@@ -48,3 +48,5 @@ Authors, under BSD-3-Clause. The complete license accompanies the source
 in [LICENSE-GO](LICENSE-GO).
 [Go random source](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/math/rand/rng.go) ·
 [Go random operations](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/math/rand/rand.go).
+| `src/labeling/ordinary/node_captions.rs` | `d2layouts/d2talalayout/internal/labeling/{model,placement}.go`, `lib/label/label.go` |
+| `src/ovg_seed/flat_search/{detours,fan_lanes,labeled_lanes,selected_labels}*` | `d2layouts/d2talalayout/selected_routes.go`, `internal/routing/{ordinary_detours,ordinary_fan_lanes,labeled_lanes,selected_label_clearance}.go` |

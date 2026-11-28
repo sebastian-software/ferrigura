@@ -14,7 +14,7 @@ use super::{EPSILON, PositionedText, SPACING, length, step};
 
 mod contacts;
 pub(super) use contacts::contacts_preserved;
-use contacts::segments_meet;
+pub(in crate::ovg_seed::flat_search) use contacts::segments_meet;
 
 pub(super) fn candidate_safe(
     nodes: &[NodeGeometry],
@@ -27,41 +27,9 @@ pub(super) fn candidate_safe(
     let before = &paths[edge];
     let n = points.len();
     let old = before.len();
-    if points[0] != before[0]
-        || points[n - 1] != before[old - 1]
-        || !same_direction(before[0], before[1], points[0], points[1])
-        || !same_direction(
-            before[old - 2],
-            before[old - 1],
-            points[n - 2],
-            points[n - 1],
-        )
-    {
+    if !changed_route_is_clear(nodes, before, points, true, work)? {
         return Ok(false);
     }
-
-    for pair in points.windows(2) {
-        let mut unchanged = false;
-        for old in before.windows(2) {
-            step(work)?;
-            if pair == old {
-                unchanged = true;
-                break;
-            }
-        }
-        if !unchanged {
-            for node in nodes {
-                step(work)?;
-                if node.width > 0.0
-                    && node.height > 0.0
-                    && enters_inset(Rectangle::from(node), pair[0], pair[1])
-                {
-                    return Ok(false);
-                }
-            }
-        }
-    }
-
     for (index, pair) in points.windows(2).enumerate() {
         let mut unchanged = false;
         for old in before.windows(2) {
@@ -105,6 +73,57 @@ pub(super) fn candidate_safe(
             return Ok(false);
         }
     }
+    Ok(true)
+}
+
+pub(in crate::ovg_seed::flat_search) fn changed_route_is_clear(
+    nodes: &[NodeGeometry],
+    before: &[Point],
+    points: &[Point],
+    fixed_ports: bool,
+    work: &mut usize,
+) -> Result<bool, Error> {
+    let n = points.len();
+    let old = before.len();
+    if n < 2 || old < 2 {
+        return Ok(false);
+    }
+    if fixed_ports
+        && (points[0] != before[0]
+            || points[n - 1] != before[old - 1]
+            || !same_direction(before[0], before[1], points[0], points[1])
+            || !same_direction(
+                before[old - 2],
+                before[old - 1],
+                points[n - 2],
+                points[n - 1],
+            ))
+    {
+        return Ok(false);
+    }
+
+    for pair in points.windows(2) {
+        let mut unchanged = false;
+        for old in before.windows(2) {
+            step(work)?;
+            if pair == old {
+                unchanged = true;
+                break;
+            }
+        }
+        if !unchanged {
+            for node in nodes {
+                step(work)?;
+                if node.width > 0.0
+                    && node.height > 0.0
+                    && enters_inset(Rectangle::from(node), pair[0], pair[1])
+                {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+
     Ok(true)
 }
 

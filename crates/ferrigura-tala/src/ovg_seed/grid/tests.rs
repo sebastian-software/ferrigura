@@ -108,3 +108,14 @@ fn ranges_include_close_axis_and_shared_endpoint_but_not_float_past_proximity() 
         .unwrap();
     assert_eq!(crosses, [3]);
 }
+
+#[test]
+fn tests_vertical_ovg_edges_against_horizontal_and_diagonal_segments() {
+    let segment = |[x, y]: [f64; 2], [a, b]: [f64; 2]| Segment {
+        from: Point { x, y },
+        to: Point { x: a, y: b },
+    };
+    assert!(segment([5.0, 5.0], [5.0, 15.0]).direction() == Some(Direction::Vertical));
+    assert!(segment([5.0, 15.0], [35.0, 15.0]).direction() != Some(Direction::Vertical));
+    assert!(segment([5.0, 15.0], [35.0, 55.0]).direction() != Some(Direction::Vertical));
+}
