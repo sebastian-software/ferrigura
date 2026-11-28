@@ -65,7 +65,6 @@ pub fn place_children_order(
         connected.insert(child, HashSet::new());
     }
 
-    let mut endpoints = Vec::with_capacity(abductions.len());
     for &abduction in abductions {
         check()?;
         let abduction = abduction.ok_or(ChildOrderError::MissingAbduction)?;
@@ -81,7 +80,6 @@ pub fn place_children_order(
                 .get_mut(&to)
                 .expect("validated child")
                 .insert(from);
-            endpoints.push([from, to]);
         }
     }
 
@@ -115,11 +113,16 @@ pub fn place_children_order(
                 continue;
             }
             append_child(child, &mut order, &mut ordered, &mut connected);
-            for &[from, to] in &endpoints {
-                if from == child {
-                    queue.push_back(to);
-                } else if to == child {
-                    queue.push_back(from);
+            for abduction in abductions.iter().flatten() {
+                let adjacent = if abduction.current_from == Some(child) {
+                    abduction.current_to
+                } else if abduction.current_to == Some(child) {
+                    abduction.current_from
+                } else {
+                    None
+                };
+                if let Some(adjacent) = adjacent.filter(|adjacent| expected.contains(adjacent)) {
+                    queue.push_back(adjacent);
                 }
             }
         }
