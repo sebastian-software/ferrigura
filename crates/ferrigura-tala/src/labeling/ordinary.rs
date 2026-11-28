@@ -7,11 +7,14 @@ use super::{LabelCandidate, LabelSelection, MAX_WORK, NodeObstacle, PADDING, Sce
 use super::{overlaps, select_with_budget, shared_obstacles, spend};
 use crate::layout_graph::{Label, LayoutGraph};
 use crate::ovg_seed::PortShape;
+use crate::ovg_seed::flat_search::RoutingCluster;
 use crate::quality::Box;
-use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedLabel};
+use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedLabel, route_length};
 use crate::{Error, Point};
 
+pub(super) mod clusters;
 mod node_captions;
+use clusters::ClusterCaptions;
 #[cfg(test)]
 pub(crate) use node_captions::Alignment as CaptionAlignment;
 pub(crate) use node_captions::{Position as CaptionPosition, initialized_caption};
@@ -87,8 +90,11 @@ pub(crate) fn place_compound(
     graph: &LayoutGraph,
     nodes: &[Box],
     paths: &[Vec<Point>],
-    fixed_labels: &[Option<RoutedLabel>],
+    clusters: &[RoutingCluster],
 ) -> Result<OrdinaryLabels, Error> {
+    if graph.edges.iter().any(|edge| edge.from == edge.to) {
+        return Err(Error::UnsupportedGraph);
+    }
     let node_labels = graph
         .nodes
         .iter()
@@ -105,10 +111,16 @@ pub(crate) fn place_compound(
         &node_labels,
         paths,
         &edge_labels,
-        fixed_labels,
-        Some(graph),
+        &vec![None; paths.len()],
+        Some(Topology { graph, clusters }),
         Some(&shapes),
     )
+}
+
+#[derive(Clone, Copy)]
+struct Topology<'a> {
+    graph: &'a LayoutGraph,
+    clusters: &'a [RoutingCluster],
 }
 
 fn place(
@@ -117,7 +129,7 @@ fn place(
     paths: &[Vec<Point>],
     edge_labels: &[Option<&Label>],
     fixed_labels: &[Option<RoutedLabel>],
-    topology: Option<&LayoutGraph>,
+    topology: Option<Topology<'_>>,
     shapes: Option<&[PortShape]>,
 ) -> Result<OrdinaryLabels, Error> {
     if nodes.len() != node_labels.len()
@@ -141,6 +153,7 @@ fn place(
     {
         return Err(Error::InvalidGraph);
     }
+    let graph = topology.map(|topology| topology.graph);
     let edge_boxes = fixed_labels
         .iter()
         .zip(paths)
@@ -163,7 +176,7 @@ fn place(
         paths,
         &reserved,
         &mut remaining,
-        topology,
+        graph,
         shapes,
     )?;
     let node_boxes = node_captions
@@ -185,17 +198,22 @@ fn place(
     if order.is_empty() {
         return Ok(result);
     }
+    let groups = topology.map_or([].as_slice(), |topology| topology.clusters);
+    let membership = crate::compound::cluster_membership(nodes.len(), groups)?;
+    let clusters = (!groups.is_empty())
+        .then(|| ClusterCaptions::new(groups, &membership, nodes, &result.node_captions));
     let mut placement = Placement {
         paths,
         edge_labels,
         order,
-        topology,
+        topology: graph,
+        clusters,
         others: nodes
             .iter()
             .enumerate()
             .map(|(index, &body)| NodeObstacle {
                 body,
-                is_container: topology.is_some_and(|graph| !graph.nodes[index].children.is_empty()),
+                is_container: graph.is_some_and(|graph| !graph.nodes[index].children.is_empty()),
             })
             .collect(),
         shared: shared_obstacles(paths)?,
@@ -233,20 +251,7 @@ fn placement_order(
     for (edge, path) in paths.iter().enumerate() {
         if labels[edge].is_some() && fixed[edge].is_none() {
             spend(remaining, path.len())?;
-            let length: f64 = path
-                .windows(2)
-                .map(|pair| {
-                    let dx = pair[1].x - pair[0].x;
-                    let dy = pair[1].y - pair[0].y;
-                    if dx == 0.0 {
-                        dy.abs()
-                    } else if dy == 0.0 {
-                        dx.abs()
-                    } else {
-                        (dx * dx + dy * dy).sqrt()
-                    }
-                })
-                .sum();
+            let length = route_length(path);
             if !length.is_finite() || length == 0.0 {
                 return Err(Error::InvalidGraph);
             }
@@ -266,6 +271,7 @@ struct Placement<'a> {
     edge_labels: &'a [Option<&'a Label>],
     order: Vec<usize>,
     topology: Option<&'a LayoutGraph>,
+    clusters: Option<ClusterCaptions<'a>>,
     others: Vec<NodeObstacle>,
     shared: Vec<Box>,
     obstacles: Vec<Box>,
@@ -312,6 +318,12 @@ impl Placement<'_> {
         } else {
             ([].as_slice(), self.others.as_slice())
         };
+        let cluster = self
+            .topology
+            .zip(self.clusters.as_ref())
+            .map(|(graph, clusters)| clusters.for_route(graph, self.paths, route, remaining))
+            .transpose()?
+            .flatten();
         select_with_budget(
             Scenario {
                 route,
@@ -325,6 +337,7 @@ impl Placement<'_> {
                 labels,
                 shared: &self.shared,
                 repair_conflicts,
+                cluster: cluster.as_ref(),
             },
             remaining,
         )

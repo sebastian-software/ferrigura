@@ -92,6 +92,12 @@
   "internal/labeling/placement_test.go#TestFindSharedSegments": [
     "labeling::ordinary::tests::shared_route_intervals_match_all_three_pinned_go_overlaps"
   ],
+  "internal/labeling/placement_test.go#TestIsClusterPathSharedRequiresOverlappingIntervals": [
+    "labeling::ordinary::clusters::tests::cluster_paths_require_overlapping_terminal_intervals_at_the_same_node"
+  ],
+  "internal/labeling/placement_test.go#TestLabelPercentageSearchRangeIsMirrorInvariant": [
+    "labeling::ordinary::clusters::tests::cluster_label_percentage_search_range_is_mirror_invariant"
+  ],
   "internal/labeling/refine_test.go#TestLabelPlacementPreservesFixedEdgeLabelsAndReservesTheirSpace": [
     "labeling::ordinary::tests::fixed_edge_labels_keep_position_and_reserve_space_for_other_labels"
   ],

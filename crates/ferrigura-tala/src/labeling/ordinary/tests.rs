@@ -172,6 +172,7 @@ fn parallel_label_repair_keeps_completed_placement_when_budget_runs_out() {
         edge_labels: &captions,
         order: vec![0, 1, 2],
         topology: None,
+        clusters: None,
         others: shapes
             .into_iter()
             .map(|body| NodeObstacle {

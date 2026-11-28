@@ -7,12 +7,13 @@ use serde::{Deserialize, Serialize};
 use crate::quality::Box;
 use crate::quality::labels::{covers, overlaps};
 use crate::quality::routes::box_crosses_line;
-use crate::route_output::{Anchor, RoutedLabel};
+use crate::route_output::{Anchor, RoutedLabel, route_length};
 use crate::{Error, Point};
 
 mod ordinary;
 #[cfg(test)]
 pub(crate) use ordinary::CaptionAlignment;
+use ordinary::clusters::ClusterSearch;
 pub(crate) use ordinary::{CaptionPosition, initialized_caption, place_shaped_ordinary};
 pub(crate) use ordinary::{OrdinaryLabels, place_compound};
 
@@ -69,6 +70,7 @@ struct Scenario<'a> {
     labels: &'a [Box],
     shared: &'a [Box],
     repair_conflicts: Option<u32>,
+    cluster: Option<&'a ClusterSearch>,
 }
 
 impl<'a> From<&'a LabelScenario> for Scenario<'a> {
@@ -85,6 +87,7 @@ impl<'a> From<&'a LabelScenario> for Scenario<'a> {
             labels: &scenario.labels,
             shared: &scenario.shared,
             repair_conflicts: scenario.repair_conflicts,
+            cluster: None,
         }
     }
 }
@@ -156,14 +159,36 @@ fn select_with_budget(
         best: None,
         choices: Vec::new(),
     };
-    for anchor in positions(scenario.hint) {
+    let mut search_range = None;
+    for anchor in positions(
+        scenario.hint,
+        scenario.cluster.and_then(|cluster| cluster.preference),
+    ) {
         search.spend(1)?;
         if search.found_clear_position() {
             break;
         }
         if unlocked(anchor) && scenario.percentage == 0.0 {
-            let mut percentage = 0.0;
-            while percentage < 1.0 {
+            let (mut percentage, end) = match search_range {
+                Some(range) => range,
+                None => {
+                    let range = if let Some(cluster) = scenario.cluster {
+                        let path = &scenario.routes[scenario.route];
+                        search.spend(path.len() - 1)?;
+                        cluster.endpoint.search_range(
+                            path,
+                            route_length(path),
+                            scenario.width,
+                            scenario.height,
+                        )
+                    } else {
+                        (0.0, 1.0)
+                    };
+                    search_range = Some(range);
+                    range
+                }
+            };
+            while percentage < end {
                 search.spend(1)?;
                 search.consider(anchor, percentage)?;
                 if search.found_clear_position() {
@@ -188,10 +213,10 @@ pub fn shared_obstacles(paths: &[Vec<Point>]) -> Result<Vec<Box>, Error> {
     crate::quality::routes::shared_obstacles(paths)
 }
 
-fn positions(hint: Option<Anchor>) -> Vec<Anchor> {
+fn positions(hint: Option<Anchor>, cluster_preference: Option<Anchor>) -> Vec<Anchor> {
     let mut positions = Vec::with_capacity(12);
-    match hint {
-        Some(Anchor::UnlockedMiddle) => {
+    match (hint, cluster_preference) {
+        (Some(Anchor::UnlockedMiddle), _) => {
             positions.extend([
                 Anchor::UnlockedMiddle,
                 Anchor::UnlockedTop,
@@ -199,8 +224,15 @@ fn positions(hint: Option<Anchor>) -> Vec<Anchor> {
             ]);
             positions.extend(PREFERRED);
         }
-        Some(anchor) if unlocked(anchor) => {
+        (Some(anchor), _) if unlocked(anchor) => {
             positions.extend([anchor, anchor.mirrored(), Anchor::UnlockedMiddle]);
+            positions.extend(PREFERRED);
+        }
+        (_, Some(preferred)) => {
+            if preferred != Anchor::UnlockedMiddle {
+                positions.push(preferred);
+            }
+            positions.push(Anchor::UnlockedMiddle);
             positions.extend(PREFERRED);
         }
         _ => {
@@ -326,10 +358,17 @@ impl Search<'_, '_> {
         let scenario = self.scenario;
         let mut totals = [0u32; 2];
         for (count, padding) in totals.iter_mut().zip([PADDING, 0.0]) {
-            for (index, route) in scenario.routes.iter().enumerate() {
-                if index == scenario.route && on_route(anchor) {
-                    continue;
-                }
+            let weighted = scenario
+                .cluster
+                .map_or([].as_slice(), |cluster| cluster.weighted_routes.as_slice());
+            let routes = scenario
+                .routes
+                .iter()
+                .enumerate()
+                .filter(|&(index, _)| index != scenario.route || !on_route(anchor))
+                .map(|(_, route)| route)
+                .chain(weighted.iter().map(|&index| &scenario.routes[index]));
+            for route in routes {
                 self.spend(1 + route.len().saturating_sub(1))?;
                 for pair in route.windows(2) {
                     *count += u32::from(box_crosses_line(body, pair[0], pair[1], padding));
