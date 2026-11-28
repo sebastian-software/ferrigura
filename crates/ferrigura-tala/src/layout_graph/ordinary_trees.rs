@@ -716,7 +716,7 @@ pub(super) struct Work<'a>(WorkGuard<'a>);
 
 impl<'a> Work<'a> {
     fn new(cancellation: Cancellation<'a>, limit: i64) -> Result<Self, Error> {
-        WorkGuard::new(cancellation, "PlaceTrees", limit)
+        WorkGuard::acquire(Some(cancellation), "PlaceTrees", limit)
             .map(Self)
             .map_err(tree_work_error)
     }
@@ -736,7 +736,9 @@ impl<'a> Work<'a> {
 
 fn tree_work_error(error: WorkError) -> Error {
     match error.kind {
-        WorkErrorKind::NegativeLimit | WorkErrorKind::NegativeCharge => Error::InvalidGraph,
+        WorkErrorKind::MissingContext
+        | WorkErrorKind::NegativeLimit
+        | WorkErrorKind::NegativeCharge => Error::InvalidGraph,
         WorkErrorKind::Limit(_) => Error::WorkLimit,
         WorkErrorKind::Cancelled(_) => Error::Cancelled,
     }

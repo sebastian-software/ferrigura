@@ -48,6 +48,7 @@ impl fmt::Display for CancelReason {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorkErrorKind {
+    MissingContext,
     NegativeLimit,
     NegativeCharge,
     Limit(i64),
@@ -63,6 +64,9 @@ pub struct WorkError {
 impl fmt::Display for WorkError {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.kind {
+            WorkErrorKind::MissingContext => {
+                write!(out, "TALA {} requires a context", self.location)
+            }
             WorkErrorKind::NegativeLimit => {
                 write!(
                     out,
@@ -106,25 +110,69 @@ impl<'a> WorkGuard<'a> {
         location: &'static str,
         limit: i64,
     ) -> Result<Self, WorkError> {
+        Self::acquire(Some(cancellation), location, limit)
+    }
+
+    /// Acquires a stack-owned guard for a short-lived operation.
+    ///
+    /// # Errors
+    /// Returns a setup or cancellation error.
+    pub fn acquire(
+        cancellation: Option<Cancellation<'a>>,
+        location: &'static str,
+        limit: i64,
+    ) -> Result<Self, WorkError> {
+        let guard = Self::prepare(cancellation, location, limit)?;
+        guard.finish()?;
+        Ok(guard)
+    }
+
+    /// Reuses the same storage for a new operation.
+    ///
+    /// # Errors
+    /// Returns a setup or cancellation error. The previous operation is
+    /// discarded even when the new operation cannot start.
+    pub fn reset(
+        &mut self,
+        cancellation: Option<Cancellation<'a>>,
+        location: &'static str,
+        limit: i64,
+    ) -> Result<(), WorkError> {
+        *self = Self::unpolled(Cancellation::None, "", 0);
+        *self = Self::prepare(cancellation, location, limit)?;
+        self.finish()
+    }
+
+    fn prepare(
+        cancellation: Option<Cancellation<'a>>,
+        location: &'static str,
+        limit: i64,
+    ) -> Result<Self, WorkError> {
+        let cancellation = cancellation.ok_or(WorkError {
+            location,
+            kind: WorkErrorKind::MissingContext,
+        })?;
         if limit < 0 {
             return Err(WorkError {
                 location,
                 kind: WorkErrorKind::NegativeLimit,
             });
         }
+        Ok(Self::unpolled(cancellation, location, limit))
+    }
+
+    const fn unpolled(cancellation: Cancellation<'a>, location: &'static str, limit: i64) -> Self {
         let stride = match cancellation {
             Cancellation::Signal(_) => SIGNAL_POLL_STRIDE,
             Cancellation::None | Cancellation::Poll(_) => ERROR_POLL_STRIDE,
         };
-        let guard = Self {
+        Self {
             cancellation,
             location,
             used: 0,
             limit,
             stride_mask: stride - 1,
-        };
-        guard.finish()?;
-        Ok(guard)
+        }
     }
 
     /// Charges one work unit.
@@ -203,5 +251,7 @@ impl<'a> WorkGuard<'a> {
     }
 }
 
+#[cfg(test)]
+mod reuse;
 #[cfg(test)]
 mod tests;

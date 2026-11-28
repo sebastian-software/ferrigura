@@ -89,8 +89,14 @@
   "internal/limits/optimization_test.go#TestOptimizationWorkGuardTreatsZeroAsZeroWork": [
     "limits::optimization::tests::optimization_treats_zero_as_zero_work"
   ],
+  "internal/limits/reuse_test.go#TestAcquiredWorkGuardsDoNotAllocate": [
+    "limits::reuse::acquiring_using_and_releasing_work_guards_has_no_allocations"
+  ],
   "internal/limits/reuse_test.go#TestAddProductOverflowMatchesDivisionTest": [
     "limits::optimization::tests::add_product_overflow_matches_division_test"
+  ],
+  "internal/limits/reuse_test.go#TestReusedWorkGuardsMatchNewGuards": [
+    "limits::reuse::reused_and_acquired_work_guards_match_fresh_work_guards"
   ],
   "internal/limits/work_test.go#TestCheckedUint64Arithmetic": [
     "limits::optimization::tests::checked_uint64_arithmetic"

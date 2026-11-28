@@ -10,6 +10,7 @@ pub const MAX_OPTIMIZATION_WORK_UNITS: u64 = 250_000_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OptimizationErrorKind {
+    MissingContext,
     ArithmeticOverflow,
     Limit(u64),
     Cancelled(CancelReason),
@@ -25,6 +26,9 @@ impl fmt::Display for OptimizationError {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         const RESOURCE: &str = "TALA optimization resource limit exceeded";
         match self.kind {
+            OptimizationErrorKind::MissingContext => {
+                write!(out, "TALA {} requires a context", self.location)
+            }
             OptimizationErrorKind::ArithmeticOverflow => {
                 write!(
                     out,
@@ -68,6 +72,46 @@ impl<'a> OptimizationWorkGuard<'a> {
         let guard = Self::without_initial_poll(cancellation, location, limit);
         guard.finish()?;
         Ok(guard)
+    }
+
+    /// Acquires a stack-owned guard for a short-lived optimization.
+    ///
+    /// # Errors
+    /// Returns a setup or cancellation error.
+    pub fn acquire(
+        cancellation: Option<Cancellation<'a>>,
+        location: &'static str,
+        limit: u64,
+    ) -> Result<Self, OptimizationError> {
+        let cancellation = Self::require_context(cancellation, location)?;
+        Self::new(cancellation, location, limit)
+    }
+
+    /// Reuses the same storage for a new optimization.
+    ///
+    /// # Errors
+    /// Returns a setup or cancellation error. The previous operation is
+    /// discarded even when the new operation cannot start.
+    pub fn reset(
+        &mut self,
+        cancellation: Option<Cancellation<'a>>,
+        location: &'static str,
+        limit: u64,
+    ) -> Result<(), OptimizationError> {
+        *self = Self::uncancellable("", 0);
+        let cancellation = Self::require_context(cancellation, location)?;
+        *self = Self::without_initial_poll(cancellation, location, limit);
+        self.finish()
+    }
+
+    fn require_context(
+        cancellation: Option<Cancellation<'a>>,
+        location: &'static str,
+    ) -> Result<Cancellation<'a>, OptimizationError> {
+        cancellation.ok_or(OptimizationError {
+            location,
+            kind: OptimizationErrorKind::MissingContext,
+        })
     }
 
     pub(crate) const fn uncancellable(location: &'static str, limit: u64) -> Self {

@@ -224,6 +224,7 @@ fn optimization_fast_path_matches_reference() {
                         "TALA optimization resource limit exceeded: TALA fast work exceeds limit {limit}"
                     ),
                     OptimizationErrorKind::Cancelled(_) => "fast: context canceled".to_owned(),
+                    OptimizationErrorKind::MissingContext => unreachable!("initialized guard"),
                 };
                 assert_eq!(error.to_string(), expected_message);
             }
