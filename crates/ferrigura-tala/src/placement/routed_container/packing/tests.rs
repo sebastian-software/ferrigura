@@ -61,6 +61,37 @@ fn keeps_the_complete_attached_side_when_the_children_move() {
 }
 
 #[test]
+fn keeps_the_box_of_a_routed_curved_or_modified_container() {
+    for (shape, is_3d, is_multiple, height) in [
+        (Shape::Square, false, false, 140.0),
+        (Shape::Oval, false, false, 600.0),
+        (Shape::Square, true, false, 600.0),
+        (Shape::Square, false, true, 600.0),
+    ] {
+        let (mut graph, mut layout) = positioned(
+            &[
+                ("container", None, [20.0, 30.0, 700.0, 600.0]),
+                ("first", Some("container"), [40.0, 50.0, 20.0, 20.0]),
+                ("moving", Some("container"), [40.0, 130.0, 20.0, 20.0]),
+                ("external", None, [360.0, -100.0, 20.0, 20.0]),
+            ],
+            &[("container", "external", &[[370.0, 30.0], [370.0, -80.0]])],
+        );
+        let root = &mut graph.nodes[0];
+        root.shape = shape;
+        root.desired_width = Some(700.0);
+        root.packing_decoration.is_3d = is_3d;
+        root.packing_decoration.is_multiple = is_multiple;
+        let route = layout.edges[0].clone();
+        let backing = layout.edges[0].points.as_ptr();
+        pack_frame(&graph, &mut layout);
+        assert_eq!(boxes(&layout)[0], [20.0, 30.0, 700.0, height]);
+        assert_eq!(layout.edges[0], route);
+        assert_eq!(layout.edges[0].points.as_ptr(), backing);
+    }
+}
+
+#[test]
 fn moves_a_routed_component_as_one_and_wraps_the_frame() {
     let (graph, mut layout) = routed_component();
     pack_compounds(&graph, &mut layout).unwrap();

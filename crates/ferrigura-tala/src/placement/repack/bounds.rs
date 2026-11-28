@@ -29,19 +29,17 @@ pub(super) struct BoundsNode {
 
 impl BoundsNode {
     pub(super) fn outside_icon_reserve(self) -> f64 {
-        const MAX_ICON_SIZE: f64 = 64.0;
-        const DEFAULT_ICON_SIZE: f64 = 32.0;
         if self.decoration.icon_position_fixed && self.only_child {
-            let side = go_min(self.width, self.height);
-            go_min(
-                go_min(side, go_max(DEFAULT_ICON_SIZE, 0.5 * side)),
-                MAX_ICON_SIZE,
-            )
-            .ceil()
+            painted_outside_icon_size(self.width, self.height)
         } else {
-            MAX_ICON_SIZE
+            64.0
         }
     }
+}
+
+pub(super) fn painted_outside_icon_size(width: f64, height: f64) -> f64 {
+    let side = go_min(width, height);
+    go_min(go_min(side, go_max(32.0, 0.5 * side)), 64.0).ceil()
 }
 
 #[derive(Debug)]
