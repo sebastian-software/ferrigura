@@ -781,6 +781,15 @@
   "internal/proximity/common_uncle_test.go#TestCommonUncleTieAcrossContainers": [
     "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery"
   ],
+  "internal/proximity/herding_test.go#TestPlaceChildrenOrder": [
+    "source_engine::child_order::tests::orders_isolated_children_before_local_abduction_paths"
+  ],
+  "internal/proximity/herding_test.go#TestPlaceChildrenOrderPreservesCancellation": [
+    "source_engine::child_order::tests::preserves_preemptive_and_midscan_cancellation"
+  ],
+  "internal/proximity/herding_test.go#TestPlaceChildrenOrderRejectsInvalidInput": [
+    "source_engine::child_order::tests::rejects_nil_or_duplicate_children_and_nil_abductions"
+  ],
   "internal/proximity/nears_test.go#TestAssignNearsChecksDirectEndpointsWithoutAncestryWalks": [
     "layout_graph::compound_placement::near_assignment::tests::shallow_endpoints_check_direct_membership_without_an_ancestry_walk"
   ],

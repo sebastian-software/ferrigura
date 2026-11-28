@@ -11,6 +11,7 @@ use crate::layout_graph::{
 use crate::limits::{Cancellation, WorkGuard};
 use crate::{Error, Graph, Point};
 
+pub mod child_order;
 mod pipeline;
 pub(crate) mod placement_scope;
 mod preprocess;
