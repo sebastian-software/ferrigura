@@ -675,7 +675,17 @@ fn complete(
     } else {
         crate::balance::balance_translated(graph, &mut layout)?;
     }
-    crate::placement::routed_inventory::validate(graph, &layout.edges)?;
+    if ranks.is_none() {
+        crate::placement::pack_compounds(graph, &mut layout)?;
+    } else {
+        let mut work = crate::limits::WorkGuard::new(
+            crate::limits::Cancellation::None,
+            "ranked routed inventory",
+            crate::limits::MAX_BIN_PACK_WORK_UNITS,
+        )
+        .map_err(crate::limits::WorkError::into_layout_error)?;
+        crate::placement::routed_inventory::validate(graph, &layout.edges, &mut work)?;
+    }
     let mut paths = take_paths(&mut layout.edges);
     if let Some(shapes) = shapes {
         trace_shape_ports(&layout.nodes, shapes, &topology.pairs, &mut paths)?;

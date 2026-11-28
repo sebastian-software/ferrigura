@@ -7,9 +7,7 @@ use super::cluster_workspace::ClusterWorkspace;
 use super::leaf_clusters::Endpoint;
 use super::tree_preprocess::{EdgeDirection, TreePreprocess, edge_direction};
 use super::{Direction, LayoutGraph, Shape};
-use crate::limits::{
-    Cancellation, MAX_PLACE_TREES_WORK_UNITS, WorkError, WorkErrorKind, WorkGuard,
-};
+use crate::limits::{Cancellation, MAX_PLACE_TREES_WORK_UNITS, WorkError, WorkGuard};
 use crate::quality::{Box, labels::overlaps};
 use crate::route_output::Anchor;
 use crate::{Error, Point};
@@ -718,28 +716,18 @@ impl<'a> Work<'a> {
     fn new(cancellation: Cancellation<'a>, limit: i64) -> Result<Self, Error> {
         WorkGuard::acquire(Some(cancellation), "PlaceTrees", limit)
             .map(Self)
-            .map_err(tree_work_error)
+            .map_err(WorkError::into_layout_error)
     }
 
     fn spend(&mut self, count: usize) -> Result<(), Error> {
         if count == 1 {
-            return self.0.step().map_err(tree_work_error);
+            return self.0.step().map_err(WorkError::into_layout_error);
         }
         let count = i64::try_from(count).map_err(|_| Error::WorkLimit)?;
-        self.0.add(count).map_err(tree_work_error)
+        self.0.add(count).map_err(WorkError::into_layout_error)
     }
 
     fn finish(&self) -> Result<(), Error> {
-        self.0.finish().map_err(tree_work_error)
-    }
-}
-
-fn tree_work_error(error: WorkError) -> Error {
-    match error.kind {
-        WorkErrorKind::MissingContext
-        | WorkErrorKind::NegativeLimit
-        | WorkErrorKind::NegativeCharge => Error::InvalidGraph,
-        WorkErrorKind::Limit(_) => Error::WorkLimit,
-        WorkErrorKind::Cancelled(_) => Error::Cancelled,
+        self.0.finish().map_err(WorkError::into_layout_error)
     }
 }
