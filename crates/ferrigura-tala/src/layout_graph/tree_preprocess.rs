@@ -59,25 +59,20 @@ struct DetachedMember {
 
 impl TreePreprocess {
     pub(crate) fn container_order(&self) -> Vec<usize> {
-        let mut order = Vec::new();
-        let mut stack: Vec<_> = self.containers[0]
-            .iter()
-            .map(|&node| (node + 1, false))
-            .collect();
-        while let Some((container, emit)) = stack.pop() {
-            if emit {
-                order.push(container);
-            } else if !self.containers[container].is_empty() {
-                stack.push((container, true));
-                stack.extend(
-                    self.containers[container]
-                        .iter()
-                        .map(|&node| (node + 1, false)),
-                );
-            }
-        }
-        order.push(0);
-        order
+        super::scope_order::reverse_container_order(
+            None,
+            |node| {
+                self.containers[node.map_or(0, |node| node + 1)]
+                    .iter()
+                    .copied()
+            },
+            |_| [],
+            |node| !self.containers[node + 1].is_empty(),
+        )
+        .into_iter()
+        .map(|node| node + 1)
+        .chain(std::iter::once(0))
+        .collect()
     }
 
     pub(crate) fn from_authored(graph: &LayoutGraph) -> Self {
