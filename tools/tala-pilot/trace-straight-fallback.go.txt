@@ -1,0 +1,88 @@
+
+type pilotStraightFallbackContext struct {
+	context.Context
+	graph *layoutgraph.Graph
+	edges []*layoutgraph.Edge
+	initialLengths []int
+	polls int
+	costsChangedAt int
+	replacements []int
+	guard *routeWorkGuard
+}
+
+func (c *pilotStraightFallbackContext) observeStraightFallbackGuard(g *routeWorkGuard) {
+	c.guard = g
+}
+
+func (c *pilotStraightFallbackContext) Err() error {
+	c.polls++
+	if c.costsChangedAt == 0 && c.graph.RoutingCosts().NonCenterPort != 0 {
+		c.costsChangedAt = c.polls
+	}
+	for index, edge := range c.edges {
+		if c.replacements[index] == 0 && len(edge.Points) != c.initialLengths[index] {
+			c.replacements[index] = c.polls
+		}
+	}
+	return c.Context.Err()
+}
+
+func TestPilotTraceStraightFallback(t *testing.T) {
+	for _, name := range []string{"line", "straight", "one", "two"} {
+		var graph *layoutgraph.Graph
+		var edges []*layoutgraph.Edge
+		if name == "line" || name == "straight" {
+			g, edge := newRoutingTestGraph(200, 0)
+			graph, edges = g, []*layoutgraph.Edge{edge}
+			if name == "straight" {
+				edge.Points = []*geo.Point{geo.NewPoint(40, 20), geo.NewPoint(200, 20)}
+			}
+		} else {
+			n := 1
+			if name == "two" {
+				n = 2
+			}
+			graph, edges = straightFallbackMutationGraph(n)
+		}
+		ctx := &pilotStraightFallbackContext{
+			Context: context.Background(),
+			graph: graph,
+			edges: edges,
+			initialLengths: make([]int, len(edges)),
+			replacements: make([]int, len(edges)),
+		}
+		for i, edge := range edges {
+			ctx.initialLengths[i] = len(edge.Points)
+		}
+		paths := make([][]*geo.Point, 0, len(edges))
+		var lineCost float64
+		if name == "line" {
+			from, to, cost, err := routeLine(ctx, graph, edges[0], graph.Edges, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			paths = append(paths, []*geo.Point{from, to})
+			lineCost = cost
+		} else {
+			if err := StraightEdgesFallback(ctx, graph); err != nil {
+				t.Fatal(err)
+			}
+			for _, edge := range edges {
+				paths = append(paths, edge.Points)
+			}
+		}
+		payload, err := json.Marshal(map[string]any{
+			"name": name,
+			"polls": ctx.polls,
+			"work": ctx.guard.used,
+			"costsChangedAt": ctx.costsChangedAt,
+			"replacements": ctx.replacements,
+			"paths": paths,
+			"lineCost": lineCost,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_STRAIGHT_FALLBACK %s\n", payload)
+	}
+}
