@@ -486,6 +486,7 @@ mod tests {
             interiors: &HashMap::new(),
             common_uncles: &vec![None; graph.nodes.len()],
             clusters: Default::default(),
+            trees: None,
         };
         let herds = Herds::new(&graph, &node_slots, &[]).unwrap();
         let mut nodes = [0.0, 400.0, 800.0]
