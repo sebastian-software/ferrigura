@@ -93,7 +93,9 @@ try {
     paths += fixture.flavors.reduce((total, flavor) => total + flavor.routes.length, 0);
   }
   assert.equal(paths, 1980, 'Unexpected number of live reference paths');
-  console.log(`Matched ${paths} raw paths and costs and ${cases.length * 3} flavor preparation work totals in ${cases.length} positioned Go fixtures.`);
+  console.log(
+    `Matched ${paths} raw paths and costs and ${cases.length * 3} flavor preparation work totals in ${cases.length} positioned Go fixtures.`
+  );
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

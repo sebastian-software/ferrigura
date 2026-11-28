@@ -211,6 +211,7 @@ jobs:
         run: |
           node tools/tala-pilot/check-shape-border-stage.mjs .tala-reference
           node tools/tala-pilot/check-route-search-work.mjs .tala-reference
+          node tools/tala-pilot/check-flavor-budget.mjs .tala-reference
       - name: Compare ordinary edge label placement with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |
