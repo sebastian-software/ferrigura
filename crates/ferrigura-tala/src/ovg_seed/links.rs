@@ -10,7 +10,7 @@ use std::collections::{HashSet, VecDeque};
 
 use crate::{NodeGeometry, Point};
 
-use super::{Bounds, LinkedVisibility, TunnelVisibility, Vertex};
+use super::{Bounds, LinkedVisibility, TunnelVisibility, Vertex, boundary::Frames};
 
 const CLEARANCE: f64 = 30.0;
 
@@ -55,6 +55,15 @@ pub(super) fn connect(
     bounds: &[Bounds],
     nodes: &[NodeGeometry],
 ) -> LinkedVisibility {
+    connect_in_scope(seed, bounds, nodes, None)
+}
+
+pub(super) fn connect_in_scope(
+    seed: TunnelVisibility,
+    bounds: &[Bounds],
+    nodes: &[NodeGeometry],
+    frames: Option<Frames<'_>>,
+) -> LinkedVisibility {
     let tunnel_link_count = seed.tunnel_links.len();
     let tunnel_vertices: HashSet<_> = seed.tunnel_links.iter().flatten().copied().collect();
     let mut graph = LinkedVisibility {
@@ -66,7 +75,7 @@ pub(super) fn connect(
         near_port_owners: Vec::new(),
     };
     for line in [Line::Horizontal, Line::Vertical] {
-        connect_lines(&mut graph, bounds, &tunnel_vertices, line);
+        connect_lines(&mut graph, bounds, &tunnel_vertices, line, frames);
     }
     connect_centers(&mut graph, nodes);
     remove_isolated(&mut graph);
@@ -79,6 +88,7 @@ fn connect_lines(
     bounds: &[Bounds],
     tunnel_vertices: &HashSet<usize>,
     line: Line,
+    frames: Option<Frames<'_>>,
 ) {
     let mut ordered: Vec<_> = (0..graph.vertices.len())
         .filter(|vertex| !tunnel_vertices.contains(vertex))
@@ -111,7 +121,7 @@ fn connect_lines(
             let [from, to] = [segment[0], segment[1]];
             let a = &graph.vertices[from];
             let b = &graph.vertices[to];
-            if ports_face_away(a, b, directions) {
+            if ports_face_away(a, b, directions, frames) {
                 continue;
             }
             let mut clear = true;
@@ -121,6 +131,11 @@ fn connect_lines(
                     break;
                 }
                 if obstacle.blocks_axis_segment(a.point, b.point)
+                    && !frames.is_some_and(|f| {
+                        f.containers[owner]
+                            && (contains_point(obstacle, a.point)
+                                || contains_point(obstacle, b.point))
+                    })
                     && !port_faces(a, owner, directions[0])
                     && !port_faces(b, owner, directions[1])
                 {
@@ -136,12 +151,24 @@ fn connect_lines(
     }
 }
 
-fn ports_face_away(a: &Vertex, b: &Vertex, directions: [u8; 2]) -> bool {
+fn contains_point(body: &Bounds, point: Point) -> bool {
+    (body.left..=body.right).contains(&point.x) && (body.top..=body.bottom).contains(&point.y)
+}
+
+fn ports_face_away(
+    a: &Vertex,
+    b: &Vertex,
+    directions: [u8; 2],
+    frames: Option<Frames<'_>>,
+) -> bool {
     !a.owners.is_empty()
         && !b.owners.is_empty()
         && !a.owners.iter().any(|first| {
             b.owners.iter().any(|second| {
                 first.node == second.node
+                    || frames.is_some_and(|f| {
+                        f.contains(first.node, second.node) || f.contains(second.node, first.node)
+                    })
                     || first.sides & directions[0] != 0 && second.sides & directions[1] != 0
             })
         })
@@ -176,11 +203,13 @@ fn remove_isolated(graph: &mut LinkedVisibility) {
     for &index in graph.links.iter().flatten() {
         connected[index] = true;
     }
-    let mut remap = vec![0; graph.vertices.len()];
+    let mut remap = vec![usize::MAX; graph.vertices.len()];
     let mut count = 0;
     for (old, present) in connected.iter().copied().enumerate() {
-        remap[old] = count;
-        count += usize::from(present);
+        if present {
+            remap[old] = count;
+            count += 1;
+        }
     }
     let mut indices = connected.into_iter();
     graph.vertices.retain(|_| indices.next().unwrap());

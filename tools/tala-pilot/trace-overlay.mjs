@@ -100,6 +100,8 @@ function traceCompoundOvgSeed(source) {
     ['addNodesIntersections(g, guard)', 'seed'],
     ['addEdgesNodes(g, hierarchies, guard)', 'edge_points'],
     ['addCornerNodes(g, tl, br, guard)', 'boundary_points'],
+    ['addTunnels(g, guard)', 'tunnels'],
+    ['flagNodesNearPorts(guard)', 'links'],
   ];
   for (const [call, stage] of calls) {
     const anchor = `\tif err := ovg.${call}; err != nil {\n\t\treturn nil, err\n\t}\n`;

@@ -64,7 +64,7 @@ pub(super) struct Frames<'a> {
 }
 
 impl Frames<'_> {
-    fn contains(self, frame: usize, owner: usize) -> bool {
+    pub(super) fn contains(self, frame: usize, owner: usize) -> bool {
         let mut current = Some(owner);
         while let Some(slot) = current {
             if slot == frame {

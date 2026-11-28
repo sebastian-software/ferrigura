@@ -10,7 +10,9 @@ use std::collections::{HashMap, HashSet};
 
 use crate::Point;
 
-use super::{Bounds, PortOwner, TunnelVisibility, Vertex, VisibilitySeed, point_key};
+use super::{
+    Bounds, PortOwner, TunnelVisibility, Vertex, VisibilitySeed, boundary::Frames, point_key,
+};
 
 const SPACING: f64 = 40.0;
 
@@ -62,6 +64,17 @@ pub(super) fn add(
     nearby: usize,
     edges: &[[usize; 2]],
 ) -> TunnelVisibility {
+    add_in_scope(seed, bounds, nearby, edges, None, None)
+}
+
+pub(super) fn add_in_scope(
+    seed: VisibilitySeed,
+    bounds: &[Bounds],
+    nearby: usize,
+    edges: &[[usize; 2]],
+    frames: Option<Frames<'_>>,
+    incident: Option<&[Vec<usize>]>,
+) -> TunnelVisibility {
     let mut graph = TunnelVisibility {
         vertices: seed.vertices,
         ports_by_node: seed.ports_by_node,
@@ -74,14 +87,12 @@ pub(super) fn add(
         .map(|(index, vertex)| (point_key(vertex.point), index))
         .collect();
     let mut seen = HashSet::new();
-    let excluded = if nearby == 0 {
-        Vec::new()
-    } else {
-        vec![true; nearby]
-    };
+    let mut excluded = vec![true; nearby];
+    let edge_slots: Vec<_> = (0..edges.len()).collect();
     for node in nearby..bounds.len() {
         // Go searches node order, then each node's original edge order.
-        for &edge in edges {
+        for &index in incident.map_or(edge_slots.as_slice(), |order| &order[node]) {
+            let edge = edges[index];
             let other = match edge {
                 [owner, other] if owner == node => other,
                 [other, owner] if owner == node => other,
@@ -89,6 +100,17 @@ pub(super) fn add(
             };
             if node == other || !seen.insert([node.min(other), node.max(other)]) {
                 continue;
+            }
+            if let Some(frames) = frames {
+                if frames.contains(node, other) || frames.contains(other, node) {
+                    continue;
+                }
+                excluded.resize(bounds.len(), false);
+                for (obstacle, excluded) in excluded.iter_mut().enumerate().skip(nearby) {
+                    *excluded = [node, other].into_iter().any(|endpoint| {
+                        frames.contains(obstacle, endpoint) || frames.contains(endpoint, obstacle)
+                    });
+                }
             }
             let count = edges
                 .iter()

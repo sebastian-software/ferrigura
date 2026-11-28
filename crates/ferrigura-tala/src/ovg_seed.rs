@@ -138,6 +138,70 @@ pub fn rectangular_compound_visibility_seed(
     Ok(seed)
 }
 
+/// Builds direct tunnels between positioned rectangular compound endpoints.
+/// # Errors
+/// Returns an error for malformed ownership or out-of-bounds geometry.
+pub fn rectangular_compound_tunnel_visibility(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+    incident: &[Vec<usize>],
+) -> Result<TunnelVisibility, Error> {
+    if incident.len() != nodes.len()
+        || incident.iter().enumerate().any(|(node, slots)| {
+            slots
+                .iter()
+                .any(|&slot| !edges.get(slot).is_some_and(|edge| edge.contains(&node)))
+        })
+    {
+        return Err(Error::InvalidGraph);
+    }
+    let seed = rectangular_compound_visibility_seed(
+        nodes,
+        parents,
+        containers,
+        edges,
+        CompoundVisibilityStage::BoundaryPoints,
+    )?;
+    let bounds = rectangle_bounds(nodes)?;
+    Ok(tunnels::add_in_scope(
+        seed,
+        &bounds,
+        0,
+        edges,
+        Some(boundary::Frames {
+            parents,
+            containers,
+        }),
+        Some(incident),
+    ))
+}
+
+/// Links adjacent visibility points, ports and centers across compound scopes.
+/// Centers without a port have no graph vertex and use `usize::MAX` as the slot.
+/// # Errors
+/// Returns an error for malformed ownership or out-of-bounds geometry.
+pub fn rectangular_compound_linked_visibility(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+    incident: &[Vec<usize>],
+) -> Result<LinkedVisibility, Error> {
+    let seed = rectangular_compound_tunnel_visibility(nodes, parents, containers, edges, incident)?;
+    let bounds = rectangle_bounds(nodes)?;
+    Ok(links::connect_in_scope(
+        seed,
+        &bounds,
+        nodes,
+        Some(boundary::Frames {
+            parents,
+            containers,
+        }),
+    ))
+}
+
 fn rectangle_bounds(nodes: &[NodeGeometry]) -> Result<Vec<Bounds>, Error> {
     if nodes.len() > super::MAX_NODES {
         return Err(Error::WorkLimit);

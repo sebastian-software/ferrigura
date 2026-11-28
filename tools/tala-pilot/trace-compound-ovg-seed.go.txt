@@ -28,9 +28,15 @@ func tracePilotCompoundOVGSeed(ovg *OVG, graph *layoutgraph.Graph, ordinary bool
     Containers []bool `json:"containers"`
     Edges [][2]int `json:"edges"`
     Stage string `json:"stage"`
+    Incident [][]int `json:"incident,omitempty"`
     Expected struct {
       Vertices []vertex `json:"vertices"`
       PortsByNode [][]int `json:"portsByNode"`
+      Tunnels *[][2]int `json:"tunnelLinks,omitempty"`
+      Links *[][2]int `json:"links,omitempty"`
+      Centers *[]*int `json:"centersByNode,omitempty"`
+      Near *[][]int `json:"nearPortOwners,omitempty"`
+      TunnelCount *int `json:"tunnelLinkCount,omitempty"`
     } `json:"expected"`
   }
   nodes := ovg.NodesInsideBoundingBox
@@ -84,11 +90,54 @@ func tracePilotCompoundOVGSeed(ovg *OVG, graph *layoutgraph.Graph, ordinary bool
       capture.Expected.PortsByNode[i] = append(capture.Expected.PortsByNode[i], vertexSlots[port])
     }
   }
-  for _, edge := range graph.Edges {
+  edgeSlots := make(map[*layoutgraph.Edge]int, len(graph.Edges))
+  for slot, edge := range graph.Edges {
+    edgeSlots[edge] = slot
     from, fromOK := slots[edge.From]
     to, toOK := slots[edge.To]
     if !fromOK || !toOK { return }
     capture.Edges = append(capture.Edges, [2]int{from, to})
+  }
+  if stage == "tunnels" || stage == "links" {
+    capture.Incident = make([][]int, len(nodes))
+    for i, node := range nodes {
+      capture.Incident[i] = make([]int, 0, len(node.Edges))
+      for _, edge := range node.Edges {
+        slot, ok := edgeSlots[edge]
+        if !ok { return }
+        capture.Incident[i] = append(capture.Incident[i], slot)
+      }
+    }
+  }
+  if stage == "tunnels" {
+    links := make([][2]int, 0, len(ovg.Edges))
+    for _, edge := range ovg.Edges {
+      links = append(links, [2]int{vertexSlots[edge.From], vertexSlots[edge.To]})
+    }
+    capture.Expected.Tunnels = &links
+  }
+  if stage == "links" {
+    links := make([][2]int, 0, len(ovg.Edges))
+    var tunnelCount int
+    for _, edge := range ovg.Edges {
+      links = append(links, [2]int{vertexSlots[edge.From], vertexSlots[edge.To]})
+      if edge.From.IsTunnel && edge.To.IsTunnel { tunnelCount++ }
+    }
+    centers := make([]*int, len(nodes))
+    for i, node := range nodes {
+      if slot, ok := vertexSlots[ovg.Centers[node]]; ok { centers[i] = &slot }
+    }
+    near := make([][]int, len(ovg.Nodes))
+    for i, vertex := range ovg.Nodes {
+      near[i] = make([]int, 0, len(vertex.IsNearPort))
+      for j, node := range nodes {
+        if _, ok := vertex.IsNearPort[node]; ok { near[i] = append(near[i], j) }
+      }
+    }
+    capture.Expected.Links = &links
+    capture.Expected.Centers = &centers
+    capture.Expected.Near = &near
+    capture.Expected.TunnelCount = &tunnelCount
   }
   wire, err := json.Marshal(capture)
   if err != nil { panic(err) }

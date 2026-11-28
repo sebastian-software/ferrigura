@@ -402,14 +402,18 @@ fn main() -> Result<(), Box<dyn Error>> {
             )?;
             serde_json::to_writer(output, &result)?;
         }
-        Some("--compound-ovg-seed") => {
+        Some(
+            mode @ ("--compound-ovg-seed" | "--compound-ovg-tunnels" | "--compound-ovg-links"),
+        ) => {
             #[derive(Deserialize)]
             struct Component {
                 nodes: Vec<ferrigura_tala::NodeGeometry>,
                 parents: Vec<Option<usize>>,
                 containers: Vec<bool>,
                 edges: Vec<[usize; 2]>,
-                stage: ferrigura_tala::ovg_seed::CompoundVisibilityStage,
+                stage: Option<ferrigura_tala::ovg_seed::CompoundVisibilityStage>,
+                #[serde(default)]
+                incident: Vec<Vec<usize>>,
             }
             let Component {
                 nodes,
@@ -417,15 +421,36 @@ fn main() -> Result<(), Box<dyn Error>> {
                 containers,
                 edges,
                 stage,
+                incident,
             } = serde_json::from_reader(input)?;
-            let seed = ferrigura_tala::ovg_seed::rectangular_compound_visibility_seed(
-                &nodes,
-                &parents,
-                &containers,
-                &edges,
-                stage,
-            )?;
-            serde_json::to_writer(output, &seed)?;
+            if mode == "--compound-ovg-links" {
+                let linked = ferrigura_tala::ovg_seed::rectangular_compound_linked_visibility(
+                    &nodes,
+                    &parents,
+                    &containers,
+                    &edges,
+                    &incident,
+                )?;
+                serde_json::to_writer(output, &linked)?;
+            } else if mode == "--compound-ovg-tunnels" {
+                let tunnels = ferrigura_tala::ovg_seed::rectangular_compound_tunnel_visibility(
+                    &nodes,
+                    &parents,
+                    &containers,
+                    &edges,
+                    &incident,
+                )?;
+                serde_json::to_writer(output, &tunnels)?;
+            } else {
+                let seed = ferrigura_tala::ovg_seed::rectangular_compound_visibility_seed(
+                    &nodes,
+                    &parents,
+                    &containers,
+                    &edges,
+                    stage.ok_or("missing OVG stage")?,
+                )?;
+                serde_json::to_writer(output, &seed)?;
+            }
         }
         Some("--ovg-seed") => {
             let nodes: Vec<_> = serde_json::from_reader(input)?;
