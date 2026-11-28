@@ -366,8 +366,9 @@ pub(crate) fn edge_cost(
         GridDirection::Authored(compass) => (compass, 1.5),
         // Without an authored axis, a vessel weakly favors flow perpendicular
         // to the arrangement of its members. The fallback only affects arrows.
-        GridDirection::Vessel(Arrangement::Row) if neighbor.directed => (4, 0.2),
-        GridDirection::Vessel(Arrangement::Column) if neighbor.directed => (2, 0.2),
+        GridDirection::Vessel(arrangement) if neighbor.directed => {
+            arrangement.vessel_flow_preference()
+        }
         GridDirection::Default if neighbor.directed => (3, 0.3),
         _ => return direct_distance + axis_distance,
     };

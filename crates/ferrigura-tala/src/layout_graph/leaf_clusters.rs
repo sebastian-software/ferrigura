@@ -37,6 +37,16 @@ pub enum Arrangement {
     Column,
 }
 
+impl Arrangement {
+    pub(crate) const fn vessel_flow_preference(self) -> (i32, f64) {
+        let compass = match self {
+            Self::Row => 4,
+            Self::Column => 2,
+        };
+        (compass, 0.2)
+    }
+}
+
 #[derive(Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(rename_all = "camelCase")]

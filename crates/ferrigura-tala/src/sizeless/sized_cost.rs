@@ -403,16 +403,29 @@ impl EdgeCost {
         let direction = self.authored_direction(node);
         let (desired, factor) = match (options.include_sizes, direction) {
             (false, Some(direction)) => (direction, 1.5),
-            (false, None) => (3, 0.3),
             (true, Some(direction)) => (direction, 6.0),
-            (true, None) if !options.penalize_direction => (3, 0.3),
-            (true, None) => self.infer_direction(node),
+            (_, None) if !options.penalize_direction => (3, 0.3),
+            (include_sizes, None) => self.vessel_flow_preference(node).unwrap_or_else(|| {
+                if include_sizes {
+                    self.infer_direction(node)
+                } else {
+                    (3, 0.3)
+                }
+            }),
         };
         DirectionSetup {
             direction,
             desired,
             factor,
         }
+    }
+
+    fn vessel_flow_preference(&self, node: usize) -> Option<(i32, f64)> {
+        self.adjacency[node]
+            .iter()
+            .filter_map(|edge| self.clusters.get(edge.index).copied().flatten())
+            .find(|link| link.vessel == node)
+            .map(|link| link.arrangement.vessel_flow_preference())
     }
 
     fn infer_direction(&self, node: usize) -> (i32, f64) {

@@ -58,6 +58,59 @@ fn fixture(n: usize, incoming: &[bool]) -> EdgeCost {
 }
 
 #[test]
+fn nested_vessel_keeps_pinned_direction_preference_in_size_aware_scores() {
+    use super::{clusters::ClusterLink, node_scorer::NodeScoreOptions};
+    use crate::layout_graph::leaf_clusters::Arrangement::{Column, Row};
+
+    let link = ClusterLink {
+        member: 5,
+        vessel: 0,
+        arrangement: Row,
+        member_offset: Point { x: 0.0, y: 0.0 },
+        member_width: 40.0,
+        member_height: 40.0,
+        other_external: None,
+    };
+    let mut scorer = fixture(2, &[false]);
+    // Read from the pinned prepareNodeEdgeLength for the owning nested
+    // scope, in both sized and sizeless modes.
+    for (arrangement, compass) in [(Row, 4), (Column, 2)] {
+        scorer.set_clusters(&[Some(ClusterLink {
+            arrangement,
+            ..link
+        })]);
+        for include_sizes in [false, true] {
+            let options = NodeScoreOptions {
+                include_sizes,
+                ..NodeScoreOptions::sized(true)
+            };
+            scorer.direction = None;
+            let inferred = scorer.prepare_direction(0, options);
+            assert_eq!(
+                (inferred.direction, inferred.desired, inferred.factor),
+                (None, compass, 0.2)
+            );
+
+            scorer.direction = Some(-2);
+            let explicit = scorer.prepare_direction(0, options);
+            let factor = if include_sizes { 6.0 } else { 1.5 };
+            assert_eq!(
+                (explicit.direction, explicit.desired, explicit.factor),
+                (Some(-2), -2, factor)
+            );
+        }
+    }
+
+    scorer.direction = None;
+    scorer.set_clusters(&[]);
+    let ordinary = scorer.prepare_direction(0, NodeScoreOptions::sized(true));
+    assert_eq!(
+        (ordinary.direction, ordinary.desired, ordinary.factor),
+        (None, 3, 0.3)
+    );
+}
+
+#[test]
 fn flow_branches_reward_angular_room_for_fan_in_and_fan_out() {
     let mut crowded = None;
     for incoming in [false, true] {
