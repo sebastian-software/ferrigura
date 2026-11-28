@@ -14,7 +14,7 @@ use crate::{Error, Point};
 use super::super::grid::{Direction, Grid, Segment, charge};
 use super::super::search::{SearchRoute, Transition};
 use super::super::slingshot::step;
-use super::super::{LinkedVisibility, point_key};
+use super::super::{LinkedVisibility, PortShape, point_key};
 
 type PointKey = (u64, u64);
 type LineKey = (Direction, u64);
@@ -454,6 +454,7 @@ impl<'a> RouteHistory<'a> {
         owners: [usize; 2],
         centers: [usize; 2],
         clusters: &super::ClusterPolicy<'_>,
+        shapes: [PortShape; 2],
         work: &mut usize,
     ) -> Result<UsedPorts, Error> {
         let mut ports = UsedPorts::default();
@@ -500,9 +501,13 @@ impl<'a> RouteHistory<'a> {
             }
         }
         charge(work, endpoint_ports[0].len() + endpoint_ports[1].len())?;
-        for (endpoint, used) in endpoint_ports.into_iter().zip(used) {
-            let mirrored = [(1, 7), (7, 1), (4, 10), (10, 4)]
-                .map(|(index, other)| (self.key(endpoint[index]), self.key(endpoint[other])));
+        for ((endpoint, used), shape) in endpoint_ports.into_iter().zip(used).zip(shapes) {
+            let sides = shape.center_slots();
+            let mirrored = [0, 1, 2, 3].map(|side| {
+                let original = self.key(endpoint[sides[side]]);
+                let opposite = self.key(endpoint[sides[(side + 2) % 4]]);
+                (original, opposite)
+            });
             for &vertex in endpoint {
                 step(work)?;
                 if mirrored.iter().any(|&(original, mirror)| {

@@ -186,3 +186,6 @@ fn canonical_graph(graph: &LinkedVisibility) -> Vec<u64> {
     result.push(graph.tunnel_link_count as u64);
     result
 }
+
+#[path = "shaped_routing_tests.rs"]
+mod routing_tests;

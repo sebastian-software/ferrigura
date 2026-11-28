@@ -421,7 +421,13 @@ impl<'a> FlatSearch<'a> {
         }
         let blocked = self.shared_base_port_coordinates(owners);
         let used = if let Some((history, _)) = &history {
-            history.used_ports(owners, centers, &clusters, work)?
+            history.used_ports(
+                owners,
+                centers,
+                &clusters,
+                owners.map(|owner| self.port_shape(owner)),
+                work,
+            )?
         } else {
             UsedPorts::default()
         };
