@@ -7,8 +7,8 @@ use serde::Serialize;
 
 use super::child_order::{ChildAbduction, ChildOrderError, place_children_order};
 use crate::layout_graph::{
-    LayoutGraph,
-    source_views::{AssignNearsError, GraphArena, SourceEdgeAbduction, ViewId},
+    HerdSide, LayoutGraph,
+    source_views::{AssignHerdsError, AssignNearsError, GraphArena, SourceEdgeAbduction, ViewId},
 };
 use crate::limits::{CancelReason, Cancellation};
 use crate::{Error, Graph};
@@ -20,12 +20,14 @@ pub(crate) enum Boundary<'a> {
     ChildOrder(ViewId, &'a [usize]),
     BeforeAssignNears(ViewId),
     AfterAssignNears(ViewId),
+    AfterAssignHerds(ViewId),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum VisitError {
     ChildOrder(ChildOrderError),
     AssignNears(AssignNearsError),
+    AssignHerds(AssignHerdsError),
 }
 
 impl VisitError {
@@ -150,6 +152,10 @@ fn visit(
         .assign_nears(children_graph, root, parent_abductions, cancellation)
         .map_err(VisitError::AssignNears)?;
     observe(arena, root, Boundary::AfterAssignNears(children_graph));
+    arena
+        .assign_herds(children_graph, root, parent_abductions, cancellation)
+        .map_err(VisitError::AssignHerds)?;
+    observe(arena, root, Boundary::AfterAssignHerds(children_graph));
     Ok(())
 }
 
@@ -181,6 +187,7 @@ struct HierarchyCheckpoint {
     incidence: Vec<Vec<usize>>,
     abductions: Vec<AbductionCheckpoint>,
     near_rows: Vec<Vec<i64>>,
+    herd_rows: Vec<(i64, HerdSide, usize, usize)>,
 }
 
 #[derive(Serialize)]
@@ -289,6 +296,24 @@ pub fn placement_child_views_checkpoints(
                         })
                         .collect()
                 }),
+            herd_rows: view
+                .filter(|_| phase == "afterAssignHerds")
+                .map_or_else(Vec::new, |view| {
+                    arena
+                        .view(view)
+                        .nodes
+                        .iter()
+                        .filter_map(|&node| {
+                            let row = arena.herd_assignment(node)?;
+                            Some((
+                                id(node),
+                                row.orientation.side()?,
+                                row.same_side_paired.len(),
+                                row.opposite_side_paired.len(),
+                            ))
+                        })
+                        .collect()
+                }),
             abductions: abductions
                 .iter()
                 .map(|a| AbductionCheckpoint {
@@ -322,6 +347,9 @@ pub fn placement_child_views_checkpoints(
                 Boundary::AfterAssignNears(view) => {
                     ("afterAssignNears", Some(view), &[][..], &[][..])
                 }
+                Boundary::AfterAssignHerds(view) => {
+                    ("afterAssignHerds", Some(view), &[][..], &[][..])
+                }
             };
             record(arena, scope, phase, view, order, abductions);
         },
@@ -335,6 +363,7 @@ pub fn placement_child_views_checkpoints(
         ) => Some(error.to_string()),
         Err(VisitError::ChildOrder(error)) => return Err(error.into_layout_error()),
         Err(VisitError::AssignNears(error)) => return Err(error.into_layout_error()),
+        Err(VisitError::AssignHerds(error)) => return Err(error.into_layout_error()),
     };
     Ok(HierarchyTrace { checkpoints, error })
 }

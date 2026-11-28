@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"os"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -39,6 +40,7 @@ type sourcePlacementCheckpoint struct {
 	Incidence  [][]int                    `json:"incidence"`
 	Abductions []sourcePlacementAbduction `json:"abductions"`
 	NearRows   [][]int64                  `json:"nearRows"`
+	HerdRows   [][4]any                   `json:"herdRows"`
 }
 
 type sourcePlacementTrace struct {
@@ -57,7 +59,7 @@ func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layou
 	checkpoint := sourcePlacementCheckpoint{
 		Phase: phase, Nodes: []int64{}, Order: []int64{}, Owners: [][2]int64{},
 		ViewEdges: []int{}, Endpoints: [][2]int64{}, Incidence: [][]int{}, Abductions: []sourcePlacementAbduction{},
-		NearRows: [][]int64{},
+		NearRows: [][]int64{}, HerdRows: [][4]any{},
 	}
 	nodeID := func(node *layoutgraph.Node) *int64 {
 		if node == nil {
@@ -86,6 +88,10 @@ func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layou
 				}
 				sort.Slice(row[1:], func(i, j int) bool { return row[i+1] < row[j+1] })
 				checkpoint.NearRows = append(checkpoint.NearRows, row)
+			}
+			if assignment := node.HerdAssignment; phase == "afterAssignHerds" && assignment != nil {
+				checkpoint.HerdRows = append(checkpoint.HerdRows, [4]any{int64(node.ID),
+					strings.ToLower(assignment.Orientation.ToString()), assignment.SameSidePairCount(), assignment.OppositeSidePairCount()})
 			}
 		}
 		for _, edge := range view.Edges {

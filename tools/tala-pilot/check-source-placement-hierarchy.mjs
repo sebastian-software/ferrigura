@@ -60,6 +60,15 @@ const inputs = [
     ],
     null,
   ],
+  [
+    [group('Panel'), node('First', 'Panel'), node('Second', 'Panel'), group('External'),
+      node('Cousin', 'External')],
+    [
+      ['First', 'Cousin'],
+      ['Cousin', 'Second'],
+    ],
+    null,
+  ],
 ].map(([nodes, pairs, cancelOnScope]) => ({
   graph: {
     nodes,
@@ -111,6 +120,10 @@ try {
   hook(
     '\tif err := proximity.AssignHerds(ctx, childrenGraph, root, prevEdgeAbductions); err != nil {\n',
     '\ttraceSourcePlacement(ctx, g, root, "afterAssignNears", childrenGraph, nil, nil)\n'
+  );
+  hook(
+    '\trestoreNears, err := layoutgraph.Nodes(childrenGraph.Nodes).DetachPlacementNears(ctx)\n',
+    '\ttraceSourcePlacement(ctx, g, root, "afterAssignHerds", childrenGraph, nil, nil)\n'
   );
   const overlay = join(scratch, 'overlay.json');
   const inputFile = join(scratch, 'inputs.json');
@@ -166,16 +179,18 @@ try {
   assert.equal(traces[1].error, 'PlaceChildrenOrder: context canceled');
   assert.equal(traces[5].error, 'PlaceChildrenOrder: context canceled');
   assert.ok(traces[5].checkpoints.some(({ abductions }) => abductions.length > 0));
-  const nearRows = traces.at(-1).checkpoints.find(({ nearRows }) => nearRows.length > 0)?.nearRows;
+  const nearRows = traces.at(-2).checkpoints.find(({ nearRows }) => nearRows.length > 0)?.nearRows;
   assert.equal(
     nearRows?.length,
     2,
     'The nested scope must use inherited abductions to find both nears.'
   );
   assert.deepEqual(nearRows[0], nearRows[1].toReversed());
+  const herdRows = traces.at(-1).checkpoints.find(({ herdRows }) => herdRows.length > 0)?.herdRows;
+  assert.deepEqual(herdRows?.map((row) => row.slice(1)), [['top', 0, 0], ['top', 0, 0]]);
   const checkpoints = traces.reduce((total, trace) => total + trace.checkpoints.length, 0);
   console.log(
-    `Matched ${checkpoints} source hierarchy, edge abduction, near assignment, and nested cancellation checkpoints.`
+    `Matched ${checkpoints} source hierarchy, edge abduction, near and herd assignment, and nested cancellation checkpoints.`
   );
 } finally {
   rmSync(scratch, { recursive: true, force: true });
