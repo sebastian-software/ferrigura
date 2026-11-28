@@ -4,7 +4,7 @@
 use super::compaction::Axis;
 use super::refinement::cell_size;
 use super::sized_cost::{Bounds, EdgeCost};
-use super::transition::{Spacing, edge_gaps, overlaps_at};
+use super::transition::{Spacing, edge_gaps, loop_reservations, overlaps_at};
 use super::{MAX_OPTIMIZATION_WORK, Work, order_ranks};
 use crate::{Error, Graph, NodeGeometry, Point};
 
@@ -70,7 +70,7 @@ pub(crate) fn dejitter(
         nodes: nodes.to_vec(),
         paths: paths.to_vec(),
         owners,
-        gaps: edge_gaps(graph)?,
+        gaps: edge_gaps(graph, &loop_reservations(graph, nodes)?)?,
         work: Work(MAX_OPTIMIZATION_WORK),
     };
     let scorer = EdgeCost::new(graph, nodes, cell_size(nodes), node_order)?;

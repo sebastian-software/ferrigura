@@ -6,7 +6,7 @@
 // Ported from pinned D2 TALA: internal/placement/{sized_optimizer,transpose}.go.
 
 use super::super::sized_cost::Bounds;
-use super::super::transition::oriented_gap;
+use super::super::transition::overlaps_at;
 use super::super::{precision_compare, rotate_box_around};
 use super::{CandidateSearch, SizedOptimizer, Work};
 use crate::{Error, NodeGeometry, Point};
@@ -213,15 +213,10 @@ impl SizedOptimizer {
                 if node == other {
                     continue;
                 }
-                let spacing = self.state.gaps[node][other].gap();
+                let spacing = self.state.gaps[node][other];
                 let overlaps = |bodies: &[NodeGeometry]| {
                     let a = &bodies[node];
-                    let b = &bodies[other];
-                    let gap = oriented_gap(a.x, a.y, a.width, a.height, b, spacing);
-                    a.x < b.x + b.width + gap
-                        && a.x + a.width + gap > b.x
-                        && a.y < b.y + b.height + gap
-                        && a.y + a.height + gap > b.y
+                    overlaps_at(a, &bodies[other], Point { x: a.x, y: a.y }, spacing)
                 };
                 if overlaps(&self.state.nodes) && !overlaps(before) {
                     return Ok(true);

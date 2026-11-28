@@ -143,6 +143,11 @@ const entityOrderInput = await readFile(
   'utf8'
 );
 checkEntityOrder(entityOrderInput);
+const workshopInput = await readFile(
+  new URL('captures/workshop-edges.measured.json', import.meta.url),
+  'utf8'
+);
+checkSeparateComponents(workshopInput);
 
 function traceEntries(output, prefix) {
   return output
@@ -241,22 +246,107 @@ function checkEntityOrder(measured) {
   console.log('Matched all three sizeless runs on the numeric entity-order fixture.');
 }
 
-function collectBodyStages() {
+function checkSeparateComponents(measured) {
+  const graphOptions = { ...options, input: measured };
+  const plain = execFileSync(reference, ['--default'], graphOptions);
+  const run = spawnSync(tracedReference, ['--default'], {
+    ...graphOptions,
+    env: { ...process.env, TALA_PILOT_TRACE_SIZELESS: '1' },
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, plain, 'Component tracing changed the final pinned Go layout');
+
+  const captures = traceEntries(run.stderr, 'TALA_PILOT_SIZELESS ');
+  const packed = captures.filter(({ stage }) => stage === 'placedComponent');
+  assert.deepEqual(packed.map(({ seed }) => seed).sort(), [1, 2, 3]);
+  const workshopStages = bodyReference ? collectBodyStages(graphOptions, plain) : [];
+  const stages = new Map([
+    ['firstPass', '--sizeless-first-pass'],
+    ['fullPhase', '--sizeless-phase'],
+    ['sizedTransition', '--sized-transition'],
+    ['firstSizedCandidates', '--first-sized-candidates'],
+    ['firstSizedEdgeCosts', '--first-sized-edge-costs'],
+    ['firstSizedMove', '--first-sized-move'],
+    ['firstSizedPass', '--first-sized-pass'],
+    ['firstSizedCompaction', '--first-sized-compaction'],
+    ['sizedPhase', '--sized-phase'],
+    ['directedComponent', '--direct-flat-component'],
+  ]);
+  for (const { graph, seed, expected, obstacleOrder, entityOrder } of packed) {
+    const components = [];
+    for (const capture of captures.filter((entry) => entry.seed === seed)) {
+      const command = stages.get(capture.stage);
+      if (!command) continue;
+      const actual = JSON.parse(
+        execFileSync(rust, [command], {
+          ...options,
+          input: JSON.stringify(capture),
+        })
+      );
+      const compare =
+        capture.stage === 'firstSizedEdgeCosts' ? assertScoresEqual : assert.deepEqual;
+      compare(actual, capture.expected, `Workshop ${capture.stage}, seed ${seed}`);
+      if (capture.stage === 'directedComponent') {
+        components.push(actual);
+      }
+    }
+    assert.deepEqual(
+      components.map((component) => component.length),
+      [2, 2, 1]
+    );
+    const packedOutput = execFileSync(rust, ['--combine-flat-components'], {
+      ...options,
+      input: JSON.stringify({ graph, components }),
+    });
+    const bodies = JSON.parse(packedOutput).flat();
+    assert.deepEqual(bodies, expected, `Workshop component packing, seed ${seed}`);
+    if (bodyReference) {
+      const request = JSON.stringify({ graph, seed, obstacleOrder, entityOrder, bodies });
+      checkBodyStages(seed, request, bodies, null, obstacleOrder, workshopStages);
+      const routing = workshopStages.find(
+        (stage) => stage.seed === seed && stage.stage === 'Rescale'
+      );
+      assert(routing, `Missing Workshop routing bodies for seed ${seed}`);
+      const fromMeasurements = execFileSync(rust, ['--measured-split-flat-refinement'], {
+        ...options,
+        input: JSON.stringify({ graph: JSON.parse(measured), seed }),
+      });
+      assert.deepEqual(
+        JSON.parse(fromMeasurements),
+        routing.nodes,
+        `Measured Workshop, seed ${seed}`
+      );
+    }
+  }
+  console.log(
+    'Matched Workshop placement and packing of three rigid components for each default seed.'
+  );
+}
+
+function collectBodyStages(traceOptions = options, original = baseline) {
   const run = spawnSync(bodyReference, ['--default'], {
-    ...options,
+    ...traceOptions,
     env: { ...process.env, TALA_PILOT_TRACE_PLACEMENT_BODIES: '1' },
   });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stderr);
-  assert.equal(run.stdout, baseline, 'Body tracing changed the final pinned Go layout');
+  assert.equal(run.stdout, original, 'Body tracing changed the final pinned Go layout');
   return traceEntries(run.stderr, 'TALA_PILOT_PLACEMENT_BODIES ');
 }
 
-function checkBodyStages(seed, request, placed, routingBodies) {
+function checkBodyStages(
+  seed,
+  request,
+  placed,
+  routingBodies,
+  order = obstacleOrder,
+  stagesBySeed = bodyStages
+) {
   const history = new Map(
-    bodyStages.filter((entry) => entry.seed === seed).map(({ index, nodes }) => [index, nodes])
+    stagesBySeed.filter((entry) => entry.seed === seed).map(({ index, nodes }) => [index, nodes])
   );
-  const byAuthoredOrder = (nodes) => obstacleOrder.map((index) => nodes[index]);
+  const byAuthoredOrder = (nodes) => order.map((index) => nodes[index]);
   assert.deepEqual(history.get(7), byAuthoredOrder(placed), `NodePlacement, seed ${seed}`);
   for (const index of [13, 14, 18, 19, 21, 22, 23, 24]) {
     assert(history.has(index), `Missing Go stage ${index}, seed ${seed}`);
@@ -282,7 +372,13 @@ function checkBodyStages(seed, request, placed, routingBodies) {
   ).map(({ stage, nodes }) => ({ stage, nodes: byAuthoredOrder(nodes) }));
   const expected = [...stages].map(([index, stage]) => ({ stage, nodes: history.get(index) }));
   assert.deepEqual(actual, expected, `Post-placement coordinates differ for seed ${seed}`);
-  assert.deepEqual(history.get(20), byAuthoredOrder(routingBodies), `Routing bodies, seed ${seed}`);
+  if (routingBodies) {
+    assert.deepEqual(
+      history.get(20),
+      byAuthoredOrder(routingBodies),
+      `Routing bodies, seed ${seed}`
+    );
+  }
 }
 
 async function readFixture(path) {

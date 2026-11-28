@@ -4,7 +4,10 @@
 //
 // Ported from D2's TALA. See NOTICE.md for the original paths and revision.
 
-use crate::{Graph, Node, NodeGeometry, Point};
+use std::collections::HashSet;
+
+use crate::routing::{LoopExtents, rectangle_loop_extents, single_loops};
+use crate::{Error, Graph, Node, NodeGeometry, Point, valid_dimension};
 
 const COMPONENT_GAP: f64 = 20.0;
 const PLACEMENT_PADDING: f64 = 1000.0;
@@ -182,8 +185,45 @@ fn bounds(tiles: &[Tile]) -> (Point, Point) {
     (top_left, bottom_right)
 }
 
-// CombineSubgraphs first places components by descending unrounded area. Its
-// candidate corners come from the rounded extent evaluated before translation.
+// The same corner and footprint search is used for independent tiles and
+// components whose bodies move together.
+fn component_corner(
+    extent: Point,
+    candidates: &mut Vec<Point>,
+    combined: &mut Point,
+    blocked: impl Fn(Point) -> bool,
+) -> Point {
+    let mut best_score = f64::INFINITY;
+    let mut best_index = None;
+    for (index, &candidate) in candidates.iter().enumerate() {
+        if blocked(candidate) {
+            continue;
+        }
+        let score = footprint(
+            combined.x.max(candidate.x + extent.x),
+            combined.y.max(candidate.y + extent.y),
+        );
+        if score < best_score {
+            best_score = score;
+            best_index = Some(index);
+        }
+    }
+
+    // Removing a used corner swaps in the last one. Later equal scores
+    // keep the first corner in this updated order.
+    let position = best_index.map_or(ORIGIN, |index| candidates.swap_remove(index));
+    let corner = Point {
+        x: position.x + extent.x,
+        y: position.y + extent.y,
+    };
+    combined.x = combined.x.max(corner.x);
+    combined.y = combined.y.max(corner.y);
+    candidates.extend(corners(position, corner));
+    position
+}
+
+// CombineSubgraphs sorts by unrounded area, and its candidate corners use
+// the rounded extent evaluated before translation.
 fn combine_components(tiles: &mut [Tile]) {
     let mut order: Vec<_> = (0..tiles.len()).collect();
     order.sort_by(|&a, &b| {
@@ -195,39 +235,180 @@ fn combine_components(tiles: &mut [Tile]) {
     let mut combined = ORIGIN;
     for index in order {
         let tile = tiles[index];
-        let extent = tile.rounded_corner();
-        let mut best_score = f64::INFINITY;
-        let mut best_index = None;
-        for (index, &candidate) in candidates.iter().enumerate() {
-            if placed
-                .iter()
-                .any(|&other| tile.with_position(candidate).overlaps(other, COMPONENT_GAP))
-            {
-                continue;
-            }
-            let score = footprint(
-                combined.x.max(candidate.x + extent.x),
-                combined.y.max(candidate.y + extent.y),
-            );
-            if score < best_score {
-                best_score = score;
-                best_index = Some(index);
-            }
-        }
-
-        // The reference removes a used candidate by moving the last candidate
-        // into its place. Later ties depend on this order.
-        let position = best_index.map_or(ORIGIN, |index| candidates.swap_remove(index));
-        let corner = Point {
-            x: position.x + extent.x,
-            y: position.y + extent.y,
-        };
-        combined.x = combined.x.max(corner.x);
-        combined.y = combined.y.max(corner.y);
-        candidates.extend(corners(position, corner));
+        let position = component_corner(
+            tile.rounded_corner(),
+            &mut candidates,
+            &mut combined,
+            |position| {
+                placed
+                    .iter()
+                    .any(|&other| tile.with_position(position).overlaps(other, COMPONENT_GAP))
+            },
+        );
         tiles[index].top_left = position;
         placed.push(tiles[index]);
     }
+}
+
+/// Packs directed flat components by translating their existing bodies.
+///
+/// Supply each component in the original split order. The measured graph
+/// supplies the loop labels and node membership. Output stays in the same
+/// component and node order.
+///
+/// # Errors
+/// Rejects incomplete geometry, non-rectangular components, unsupported loop
+/// groups, or more components than the bounded corner search supports.
+pub fn combine_flat_components(
+    graph: &Graph,
+    components: &mut [Vec<NodeGeometry>],
+) -> Result<(), Error> {
+    if components.len() > MAX_COMPONENTS {
+        return Err(Error::WorkLimit);
+    }
+    if graph.nodes.len() > crate::MAX_NODES || graph.edges.len() > crate::MAX_EDGES {
+        return Err(Error::WorkLimit);
+    }
+    if graph.nodes.iter().any(|node| {
+        node.parent_id.is_some()
+            || node.is_group
+            || !matches!(node.shape.as_str(), "rect" | "rectangle" | "squareRect")
+    }) {
+        return Err(Error::UnsupportedGraph);
+    }
+    let graph_ids: HashSet<_> = graph.nodes.iter().map(|node| node.id.as_str()).collect();
+    let mut covered = HashSet::with_capacity(graph_ids.len());
+    let loops = single_loops(graph)?;
+    let mut footprint_boxes = Vec::with_capacity(components.len());
+    let mut extents = Vec::with_capacity(components.len());
+    for nodes in &*components {
+        if nodes.is_empty() {
+            return Err(Error::InvalidGraph);
+        }
+        let mut component_extents = Vec::with_capacity(nodes.len());
+        for body in nodes {
+            if !graph_ids.contains(body.id.as_str())
+                || !covered.insert(body.id.as_str())
+                || !body.x.is_finite()
+                || !body.y.is_finite()
+                || !valid_dimension(body.width)
+                || !valid_dimension(body.height)
+            {
+                return Err(Error::InvalidGraph);
+            }
+            let reserve = loops
+                .get(body.id.as_str())
+                .map_or_else(LoopExtents::default, |edge| {
+                    rectangle_loop_extents(body, edge)
+                });
+            component_extents.push(reserve);
+        }
+        footprint_boxes.push((
+            component_bounds(nodes, &component_extents, false),
+            component_bounds(nodes, &component_extents, true),
+        ));
+        extents.push(component_extents);
+    }
+    if covered.len() != graph.nodes.len() {
+        return Err(Error::InvalidGraph);
+    }
+
+    let mut order: Vec<_> = (0..components.len()).collect();
+    order.sort_by(|&a, &b| {
+        let area = |index: usize| {
+            let (start, end) = footprint_boxes[index].0;
+            (end.x - start.x) * (end.y - start.y)
+        };
+        area(b).total_cmp(&area(a))
+    });
+    let mut packed = Vec::with_capacity(order.len());
+    let mut candidates = Vec::with_capacity(order.len() * 6);
+    let mut combined = ORIGIN;
+    for index in order {
+        let (start, end) = footprint_boxes[index].1;
+        let size = Point {
+            x: end.x - start.x,
+            y: end.y - start.y,
+        };
+        let candidate = component_corner(size, &mut candidates, &mut combined, |point| {
+            let translation = Point {
+                x: point.x - start.x,
+                y: point.y - start.y,
+            };
+            placement_collides(&components[index], &extents[index], translation, &packed)
+        });
+        for (node, &extents) in components[index].iter_mut().zip(&extents[index]) {
+            node.x += candidate.x - start.x;
+            node.y += candidate.y - start.y;
+            packed.push((node.clone(), extents));
+        }
+    }
+    Ok(())
+}
+
+fn component_bounds(
+    nodes: &[NodeGeometry],
+    extents: &[LoopExtents],
+    round: bool,
+) -> (Point, Point) {
+    let mut min = Point {
+        x: f64::INFINITY,
+        y: f64::INFINITY,
+    };
+    let mut max = Point {
+        x: f64::NEG_INFINITY,
+        y: f64::NEG_INFINITY,
+    };
+    let coordinate = |value: f64| if round { value.round() } else { value };
+    for (body, extent) in nodes.iter().zip(extents) {
+        min.x = min.x.min(body.x - extent.left);
+        min.y = min.y.min(body.y - extent.top);
+        max.x = max.x.max(coordinate(body.x + body.width) + extent.right);
+        max.y = max.y.max(coordinate(body.y + body.height) + extent.bottom);
+    }
+    (
+        Point {
+            x: coordinate(min.x),
+            y: coordinate(min.y),
+        },
+        Point {
+            x: coordinate(max.x),
+            y: coordinate(max.y),
+        },
+    )
+}
+
+fn placement_collides(
+    nodes: &[NodeGeometry],
+    extents: &[LoopExtents],
+    translation: Point,
+    packed: &[(NodeGeometry, LoopExtents)],
+) -> bool {
+    nodes.iter().zip(extents).any(|(node, &extent)| {
+        let point = Point {
+            x: node.x + translation.x,
+            y: node.y + translation.y,
+        };
+        let moving = Tile {
+            top_left: point,
+            width: node.width,
+            height: node.height,
+        };
+        packed.iter().any(|(other, other_extent)| {
+            let existing = Tile {
+                top_left: Point {
+                    x: other.x,
+                    y: other.y,
+                },
+                width: other.width,
+                height: other.height,
+            };
+            moving.overlaps(
+                existing,
+                COMPONENT_GAP + extent.clearance(*other_extent, node, point, other),
+            )
+        })
+    })
 }
 
 fn include_tile_candidates(candidates: &mut Vec<Point>, occupied: &[Point], tile: Tile) {

@@ -9,6 +9,7 @@
 use super::super::precision_compare;
 use super::super::transition::overlaps_at;
 use super::{MAX_OPTIMIZATION_WORK, SizedOptimizer, Work};
+use crate::routing::LoopExtents;
 use crate::{Error, NodeGeometry, Point};
 
 const DISTANCE_CELLS: f64 = 3.0;
@@ -25,7 +26,7 @@ impl SizedOptimizer {
         if clusters.is_empty() {
             return Ok(());
         }
-        let target = median_center(&self.state.nodes, &clusters);
+        let target = median_center(&self.state.nodes, &self.state.loops, &clusters);
         for _ in 0..MAX_JOIN_PASSES {
             work.add(1 + clusters.len())?;
             let mut moved = false;
@@ -86,7 +87,7 @@ impl SizedOptimizer {
         work: &mut Work,
     ) -> Result<bool, Error> {
         work.add(cluster.len())?;
-        let (center, length) = cluster_center(&self.state.nodes, cluster);
+        let (center, length) = cluster_center(&self.state.nodes, &self.state.loops, cluster);
         if euclidean(center.x - target.x, center.y - target.y) < length / 2.0 {
             return Ok(false);
         }
@@ -158,17 +159,22 @@ fn merge_perimeter(
     Ok(())
 }
 
-fn cluster_center(nodes: &[NodeGeometry], cluster: &[usize]) -> (Point, f64) {
+fn cluster_center(
+    nodes: &[NodeGeometry],
+    reserves: &[LoopExtents],
+    cluster: &[usize],
+) -> (Point, f64) {
     let mut left = f64::INFINITY;
     let mut top = f64::INFINITY;
     let mut right = f64::NEG_INFINITY;
     let mut bottom = f64::NEG_INFINITY;
     for &node in cluster {
         let body = &nodes[node];
-        left = left.min(body.x);
-        top = top.min(body.y);
-        right = right.max((body.x + body.width).round());
-        bottom = bottom.max((body.y + body.height).round());
+        let offsets = reserves[node];
+        left = left.min(body.x - offsets.left);
+        top = top.min(body.y - offsets.top);
+        right = right.max((body.x + body.width).round() + offsets.right);
+        bottom = bottom.max((body.y + body.height).round() + offsets.bottom);
     }
     let width = right - left;
     let height = bottom - top;
@@ -181,11 +187,15 @@ fn cluster_center(nodes: &[NodeGeometry], cluster: &[usize]) -> (Point, f64) {
     )
 }
 
-fn median_center(nodes: &[NodeGeometry], clusters: &[Vec<usize>]) -> Point {
+fn median_center(
+    nodes: &[NodeGeometry],
+    reserves: &[LoopExtents],
+    clusters: &[Vec<usize>],
+) -> Point {
     let (mut x, mut y): (Vec<_>, Vec<_>) = clusters
         .iter()
         .map(|cluster| {
-            let (center, _) = cluster_center(nodes, cluster);
+            let (center, _) = cluster_center(nodes, reserves, cluster);
             (center.x, center.y)
         })
         .unzip();

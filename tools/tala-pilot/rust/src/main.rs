@@ -37,6 +37,8 @@ struct PlacementCapture {
     obstacle_order: Vec<usize>,
     #[serde(default)]
     entity_order: Vec<usize>,
+    #[serde(default)]
+    bodies: Option<Vec<ferrigura_tala::NodeGeometry>>,
 }
 
 impl PlacementCapture {
@@ -83,6 +85,12 @@ fn score_candidates(candidates: &[Candidate]) -> Result<CandidateScores, Box<dyn
         evaluations,
         selected_seed: winner.result.candidate.seed,
     })
+}
+
+#[derive(Deserialize)]
+struct PackingCapture {
+    graph: Graph,
+    components: Vec<Vec<ferrigura_tala::NodeGeometry>>,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -249,20 +257,28 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("--direct-flat-component") => {
             let request: PlacementCapture = serde_json::from_reader(input)?;
-            let mut bodies = ferrigura_tala::sizeless::optimize_sized_phase(
+            let bodies = ferrigura_tala::sizeless::place_flat_subgraph(
                 &request.graph,
                 request.seed,
                 request.order(),
             )?;
-            ferrigura_tala::sizeless::direct_flat_component(&request.graph, &mut bodies)?;
             serde_json::to_writer(output, &bodies)?;
+        }
+        Some("--combine-flat-components") => {
+            let PackingCapture {
+                graph,
+                mut components,
+            } = serde_json::from_reader(input)?;
+            ferrigura_tala::sizeless::combine_flat_components(&graph, &mut components)?;
+            serde_json::to_writer(output, &components)?;
         }
         Some(
             "--measured-first-sized-pass"
             | "--measured-sized-transition"
             | "--measured-sized-phase"
             | "--measured-flat-placement"
-            | "--measured-flat-refinement",
+            | "--measured-flat-refinement"
+            | "--measured-split-flat-refinement",
         ) => {
             let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
             let stage = match command.as_deref() {
@@ -278,20 +294,29 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Some("--measured-flat-placement") => {
                     ferrigura_tala::sizeless::flat_placement_from_measurements
                 }
+                Some("--measured-split-flat-refinement") => {
+                    ferrigura_tala::sizeless::refined_split_flat_from_measurements
+                }
                 _ => ferrigura_tala::sizeless::refined_flat_from_measurements,
             };
             serde_json::to_writer(output, &stage(&graph, seed)?)?;
         }
         Some("--flat-refinement-snapshots") => {
             let request: PlacementCapture = serde_json::from_reader(input)?;
-            let bodies = ferrigura_tala::sizeless::place_flat_component(
-                &request.graph,
-                request.seed,
-                request.order(),
-            )?;
+            let placed;
+            let bodies = if let Some(bodies) = &request.bodies {
+                bodies
+            } else {
+                placed = ferrigura_tala::sizeless::place_flat_component(
+                    &request.graph,
+                    request.seed,
+                    request.order(),
+                )?;
+                &placed
+            };
             let result = ferrigura_tala::sizeless::refinement_snapshots(
                 &request.graph,
-                &bodies,
+                bodies,
                 request.order(),
             )?;
             serde_json::to_writer(output, &result)?;
@@ -372,7 +397,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--measured-first-sized-pass, --measured-sized-phase, ",
                 "--first-sized-compaction, --sized-phase, --sized-phase-snapshots, ",
                 "--direct-flat-component, --place-flat-component, --measured-flat-placement, ",
-                "--flat-refinement-snapshots, --measured-flat-refinement, --ovg-seed, ",
+                "--flat-refinement-snapshots, --measured-flat-refinement, --measured-split-flat-refinement, --ovg-seed, ",
                 "--ovg-edge-points, --ovg-boundary-points, --ovg-tunnels, --ovg-links, ",
                 "--candidate-score, --route-output, --raw-routes, --raw-route-flavors, --flat-routes, --flat-layout, --flat-layout-default, --edge-label-placement, ",
                 "--shared-label-obstacles, --finalize-routes, --simplify, --balance, or no argument"

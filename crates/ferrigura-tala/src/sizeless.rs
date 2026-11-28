@@ -26,12 +26,14 @@ mod sized_candidates;
 mod sized_cost;
 mod transition;
 
+pub use crate::placement::combine_flat_components;
+
 pub use self::{
-    direct::{direct_flat_component, place_flat_component},
+    direct::{direct_flat_component, place_flat_component, place_flat_subgraph},
     measured::{
         first_sized_pass_from_measurements, flat_placement_from_measurements,
-        refined_flat_from_measurements, sized_phase_from_measurements,
-        sized_transition_from_measurements,
+        refined_flat_from_measurements, refined_split_flat_from_measurements,
+        sized_phase_from_measurements, sized_transition_from_measurements,
     },
     refinement::{refine_flat_component, refinement_snapshots},
     sized_candidates::{
@@ -141,8 +143,11 @@ fn run(
         .map(|node| (node.x, node.y))
         .collect::<Vec<_>>();
     let mut axis = compaction::Axis::Horizontal;
+    let idle = graph.edges.is_empty();
     for pass in 0..passes {
-        optimize_pass(&adjacency, &mut positions, direction, temperature, &mut rng)?;
+        if !idle {
+            optimize_pass(&adjacency, &mut positions, direction, temperature, &mut rng)?;
+        }
         if !first_pass_only && pass % COMPACTION_ITERATION == 0 {
             compaction::compact(&adjacency, &mut positions, direction, axis, ranks)?;
             axis = axis.opposite();

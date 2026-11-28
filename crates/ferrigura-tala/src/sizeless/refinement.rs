@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use super::compaction::Axis;
 use super::sized_cost::{Bounds, EdgeCost};
-use super::transition::{Spacing, edge_gaps, end, overlaps_at, start};
+use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
 use super::{MAX_OPTIMIZATION_WORK, PlacementOrder, Work, order_ranks};
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, Point, valid_dimension};
 
@@ -175,14 +175,13 @@ impl<'a> Refinement<'a> {
             let b = *indices
                 .get(edge.target.as_str())
                 .ok_or(Error::InvalidGraph)?;
-            if a == b {
-                return Err(Error::UnsupportedGraph);
-            }
             adjacency[a].push(b);
-            adjacency[b].push(a);
+            if a != b {
+                adjacency[b].push(a);
+            }
             edges.push([a, b]);
         }
-        let gaps = edge_gaps(graph)?;
+        let gaps = edge_gaps(graph, &loop_reservations(graph, bodies)?)?;
         let cell = cell_size(bodies);
         let mut scorer = EdgeCost::new(graph, bodies, cell, order.obstacles)?;
         scorer.restore_full_turn_cost();
