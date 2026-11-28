@@ -43,6 +43,8 @@ mod nudge_channels;
 pub use nudge_channels::{PositionedText, TextOwner, count_text_occlusions, nudge_edge_channels};
 mod port_swap;
 mod selected_labels;
+mod shape_trace;
+pub use shape_trace::{PositionedOutline, ShapeOutline, trace_shape_border, trace_shape_borders};
 mod shortcut;
 pub use history::{Appearance, OrdinaryEdge, RouteHistory};
 use history::{Passage, UsedPorts};
