@@ -10,6 +10,7 @@ use crate::seed_selection::LayoutScore;
 
 pub(crate) mod inspection;
 pub(crate) mod labels;
+pub mod loop_inspection;
 pub(crate) mod routes;
 
 pub(crate) const EVALUATION_LIMIT: u64 = 50_000_000;

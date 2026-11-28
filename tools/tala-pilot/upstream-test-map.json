@@ -736,6 +736,12 @@
   "internal/quality/inspection_test.go#TestScoreRetainsOriginalExactPenaltyAreaOrdering": [
     "quality::tests::inspection_keeps_exact_penalty_and_area_ordering"
   ],
+  "internal/quality/loop_inspection_test.go#TestLoopInspectionUsesNonrectangularBoundsOnlyAsVeto": [
+    "quality::loop_inspection::tests::nonrectangular_bounds_can_veto_but_cannot_trigger_a_loop_trial"
+  ],
+  "internal/quality/loop_inspection_test.go#TestLoopRepairKeepsExistingClearances": [
+    "quality::loop_inspection::tests::loop_conflicts_cannot_be_traded_for_other_pairs_or_more_crossings"
+  ],
   "internal/quality/scoring_test.go#TestEvaluateCanceledBeforeWork": [
     "quality::tests::evaluate_canceled_before_work"
   ],
