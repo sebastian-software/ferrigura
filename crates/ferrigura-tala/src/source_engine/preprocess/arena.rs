@@ -42,20 +42,7 @@ fn update_spacing(arena: &mut GraphArena, slot: usize) {
 fn node_context(arena: &GraphArena, slot: usize) -> NodeContext {
     let node = &arena.ordered_graph.nodes[slot];
     let state = &arena.node_state[slot];
-    let owned_vessel = |vessel: &usize| arena.node_state[*vessel].graph.is_some();
-    let container = state
-        .cluster
-        .and_then(|id| arena.cluster_records[id.0].vessel)
-        .filter(owned_vessel)
-        .or_else(|| {
-            state
-                .sequence
-                .and_then(|id| arena.sequence_records[id.0].vessel)
-                .filter(owned_vessel)
-        })
-        .map_or(node.parent, |vessel| {
-            arena.ordered_graph.nodes[vessel].parent
-        });
+    let container = arena.owning_container(slot);
     let only_child = state.graph.is_some_and(|view| {
         arena
             .containers(view)

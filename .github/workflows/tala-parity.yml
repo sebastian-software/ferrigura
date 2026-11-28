@@ -103,6 +103,14 @@ jobs:
         run: |
           node tools/tala-pilot/check-source-preprocess-trees.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare source hub discovery and cancellation with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-hubs.mjs .tala-reference
+          cargo test --locked -p ferrigura-tala layout_graph::source_views::hubs::tests
       - name: Compare the source stage order with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

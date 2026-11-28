@@ -10,7 +10,8 @@ use super::{
 use crate::Error;
 use crate::go_rand::GoRand;
 use crate::layout_graph::source_views::{
-    Endpoint, GraphArena, NodeState, SequenceId, SequenceView, SnapshotError, SourceEdgeAbduction, ViewId,
+    Endpoint, GraphArena, NodeState, SequenceId, SequenceView, SnapshotError, SourceEdgeAbduction,
+    ViewId,
 };
 use crate::layout_graph::{Direction, LayoutNode, Shape};
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
