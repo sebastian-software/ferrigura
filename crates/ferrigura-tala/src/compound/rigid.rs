@@ -59,6 +59,7 @@ struct RigidPlacement {
 struct Workspace {
     ids: Vec<i64>,
     roots: Vec<NodeGeometry>,
+    root_slots: Vec<usize>,
     nodes: Vec<NodeGeometry>,
     owners: Vec<usize>,
     interfaces: Vec<Interface>,
@@ -131,11 +132,28 @@ impl Workspace {
         Ok(Some(Self {
             ids: roots.iter().map(|&slot| graph.nodes[slot].id).collect(),
             roots: roots.iter().map(|&slot| nodes[slot].clone()).collect(),
+            root_slots: roots.clone(),
             nodes,
             owners,
             interfaces,
             direction: graph.direction,
         }))
+    }
+
+    fn admits_ranks(&self, levels: &[usize]) -> bool {
+        let forward = self
+            .interfaces
+            .iter()
+            .filter(|interface| {
+                let [a, b] = interface.owners.map(|owner| levels[owner]);
+                match interface.arrows {
+                    [true, false] => a > b,
+                    [false, true] => a < b,
+                    _ => false,
+                }
+            })
+            .count();
+        forward != 0 && 2 * forward >= 3 * (self.interfaces.len() - forward)
     }
 
     fn place(&self, ranks: &[RigidRank]) -> Result<Option<RigidPlacement>, Error> {
@@ -153,22 +171,8 @@ impl Workspace {
             block.x = rank.origin.x;
             block.y = rank.origin.y;
         }
-        let forward = self
-            .interfaces
-            .iter()
-            .filter(|interface| {
-                let [a, b] = interface.owners.map(|owner| ranks[owner].level);
-                match interface.arrows {
-                    [true, false] => a > b,
-                    [false, true] => a < b,
-                    _ => false,
-                }
-            })
-            .count();
-        if ranks.iter().all(|rank| rank.level == 0)
-            || forward == 0
-            || 2 * forward < 3 * (self.interfaces.len() - forward)
-        {
+        let levels: Vec<_> = ranks.iter().map(|rank| rank.level).collect();
+        if !self.admits_ranks(&levels) {
             return Ok(None);
         }
         let horizontal = matches!(self.direction, Some(Direction::Left | Direction::Right));
@@ -205,6 +209,39 @@ impl Workspace {
             admitted: proposed_detours <= old_detours,
         }))
     }
+}
+
+pub(super) struct RigidProposal {
+    pub(super) nodes: Vec<NodeGeometry>,
+    pub(super) levels: Vec<Option<usize>>,
+}
+
+pub(super) fn proposal(input: &Graph, placed: &Layout) -> Result<Option<RigidProposal>, Error> {
+    let Some(workspace) = Workspace::new(input, placed)? else {
+        return Ok(None);
+    };
+    let dag = dag::prepare(&workspace.ids, &workspace.interfaces)?;
+    let ranks = rank::rank(&workspace.ids, &dag)?;
+    if !workspace.admits_ranks(&ranks.levels) {
+        return Ok(None);
+    }
+    let positions = placement::position(
+        &workspace.roots,
+        &ranks.levels,
+        &workspace.interfaces,
+        workspace.direction,
+    )?;
+    let Some(placed) = workspace.place(&positions)?.filter(|plan| plan.admitted) else {
+        return Ok(None);
+    };
+    let mut levels = vec![None; placed.nodes.len()];
+    for (&node, level) in workspace.root_slots.iter().zip(ranks.levels) {
+        levels[node] = Some(level);
+    }
+    Ok(Some(RigidProposal {
+        nodes: placed.nodes,
+        levels,
+    }))
 }
 
 /// Captures the rigid outer graph, its directed ranking problem and the result
@@ -428,6 +465,80 @@ fn interface_score(
     InterfaceScore { crossings, span }
 }
 
+// Keep routes whose full polyline, ports and labels belong to one rigid block.
+// The optional trial gives the external routing an independent workspace.
+pub(super) fn copy_enclosed_routes(
+    graph: &LayoutGraph,
+    before: &crate::quality::PositionedGraph,
+    selected: &crate::quality::PositionedGraph,
+    paths: &mut [Vec<Point>],
+) {
+    let roots: Vec<_> = (0..graph.nodes.len())
+        .map(|node| {
+            std::iter::successors(Some(node), |&slot| graph.nodes[slot].parent)
+                .last()
+                .expect("every node has a root")
+        })
+        .collect();
+    for (prior, route) in before.edges.iter().zip(paths) {
+        let frame = roots[prior.source];
+        if roots[prior.target] != frame
+            || !before.nodes[frame].is_container
+            || prior.points.len() < 2
+        {
+            continue;
+        }
+        let area = before.nodes[frame].body;
+        if prior
+            .points
+            .iter()
+            .any(|&point| !covers(area, point, 0.0, 0.0))
+            || !attached(before.nodes[prior.source].body, prior.points[0])
+            || !attached(
+                before.nodes[prior.target].body,
+                prior.points[prior.points.len() - 1],
+            )
+            || prior.label.is_some_and(|label| {
+                !prior.label_is_positioned
+                    || !covers(
+                        area,
+                        Point {
+                            x: label.x,
+                            y: label.y,
+                        },
+                        label.width,
+                        label.height,
+                    )
+            })
+        {
+            continue;
+        }
+        let proposed = selected.nodes[frame].body;
+        let dx = proposed.x - area.x;
+        let dy = proposed.y - area.y;
+        route.clear();
+        route.extend(prior.points.iter().map(|point| Point {
+            x: point.x + dx,
+            y: point.y + dy,
+        }));
+    }
+}
+
+fn covers(area: crate::quality::Box, origin: Point, width: f64, height: f64) -> bool {
+    origin.x >= area.x
+        && origin.y >= area.y
+        && origin.x + width <= area.right()
+        && origin.y + height <= area.bottom()
+}
+
+fn attached(area: crate::quality::Box, point: Point) -> bool {
+    covers(area, point, 0.0, 0.0)
+        && (point.x == area.x
+            || point.x == area.right()
+            || point.y == area.y
+            || point.y == area.bottom())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -458,5 +569,74 @@ mod tests {
         order_interfaces(&mut blocks, &ranks, &edges, false);
         assert_eq!(interface_score(&blocks, &edges, false).crossings, 0);
         assert!(blocks[1].x > blocks[2].x);
+    }
+
+    fn admission_blocks() -> [NodeGeometry; 3] {
+        [[0.0, 0.0], [50.0, 160.0], [180.0, 320.0]].map(|[x, y]| NodeGeometry {
+            id: String::new(),
+            x,
+            y,
+            width: 100.0,
+            height: 80.0,
+        })
+    }
+
+    fn connection(from: usize, to: usize) -> Interface {
+        Interface {
+            owners: [from, to],
+            offsets: [Point { x: 0.0, y: 0.0 }; 2],
+            arrows: [false, true],
+            label: None,
+        }
+    }
+
+    #[test]
+    fn compound_admission_direction_reversal_and_rigid_translation() {
+        for horizontal in [false, true] {
+            for reversed in [false, true] {
+                let mut bodies = admission_blocks();
+                if horizontal {
+                    for body in &mut bodies {
+                        std::mem::swap(&mut body.x, &mut body.y);
+                        std::mem::swap(&mut body.width, &mut body.height);
+                    }
+                }
+                let edges = [1, 2].map(|peer| {
+                    if reversed {
+                        connection(peer, 0)
+                    } else {
+                        connection(0, peer)
+                    }
+                });
+                let original = bodies.clone();
+                assert_eq!(cross_axis_detours(&bodies, &edges, horizontal), 1);
+                assert_eq!(bodies, original);
+                for body in &mut bodies {
+                    body.x += 4096.25;
+                    body.y -= 8192.5;
+                }
+                assert_eq!(cross_axis_detours(&bodies, &edges, horizontal), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn compound_admission_touching_and_degenerate_spans() {
+        for (first_width, second_x, second_width, expected) in [
+            (100.0, 100.0, 20.0, 0),
+            (100.0, 101.0, 20.0, 1),
+            (100.0, 50.0, 0.0, 0),
+            (0.0, 0.0, 0.0, 0),
+            (0.0, 1.0, 0.0, 1),
+        ] {
+            let mut bodies = admission_blocks();
+            bodies[0].width = first_width;
+            bodies[1].x = second_x;
+            bodies[1].width = second_width;
+            assert_eq!(
+                cross_axis_detours(&bodies, &[connection(0, 1)], false),
+                expected
+            );
+        }
     }
 }

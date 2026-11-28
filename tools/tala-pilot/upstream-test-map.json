@@ -59,6 +59,12 @@
   "internal/grouping/clusters_test.go#TestMultipleSharedAdjacent": [
     "layout_graph::leaf_clusters::tests::multiple_shared_adjacent"
   ],
+  "internal/engine/compound_admission_test.go#TestCompoundAdmissionDirectionReversalAndRigidTranslation": [
+    "compound::rigid::tests::compound_admission_direction_reversal_and_rigid_translation"
+  ],
+  "internal/engine/compound_admission_test.go#TestCompoundAdmissionTouchingAndDegenerateSpans": [
+    "compound::rigid::tests::compound_admission_touching_and_degenerate_spans"
+  ],
   "internal/hierarchy/compound_test.go#TestCompoundOrderingUsesBoundaryOffsets": [
     "compound::rigid::tests::compound_ordering_uses_boundary_offsets"
   ],

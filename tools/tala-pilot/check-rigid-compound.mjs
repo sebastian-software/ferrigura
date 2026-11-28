@@ -25,6 +25,17 @@ for (const fixture of [...rigidWinners, ...compoundFixtures]) {
     timeout: 30_000,
   };
   const original = execFileSync(reference, ['--default'], options);
+  if (fixture.runtimeSeed) {
+    const publicGeometry = geometry(JSON.parse(execFileSync(rust, ['--layout'], options)));
+    assert.deepEqual(publicGeometry, geometry(JSON.parse(original)), fixture.name);
+    const ordinary = JSON.parse(
+      execFileSync(rust, ['--compound-layout'], {
+        ...options,
+        input: JSON.stringify({ graph, seed: fixture.runtimeSeed }),
+      })
+    );
+    assert.notDeepEqual(ordinary.layout.nodes, publicGeometry.nodes, fixture.name);
+  }
   const traced = spawnSync(tracedReference, ['--default'], {
     ...options,
     env: { ...process.env, TALA_PILOT_TRACE_RIGID_COMPOUND: '1' },
@@ -90,4 +101,11 @@ function decode(debug) {
   const encoded = debug.split('.').at(-1);
   assert.match(encoded, /^n(?:[0-9a-f]{2})+$/);
   return Buffer.from(encoded.slice(1), 'hex').toString('utf8');
+}
+
+function geometry({ nodes, edges }) {
+  return {
+    nodes,
+    edges: edges.map(({ id, points, label }) => ({ id, points, label: label ?? null })),
+  };
 }

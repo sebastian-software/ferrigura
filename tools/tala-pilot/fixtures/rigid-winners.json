@@ -1,6 +1,7 @@
 [
   {
     "name": "rigid-frame-with-wide-interior",
+    "runtimeSeed": 2,
     "direction": "RL",
     "frameDirection": "LR",
     "members": [

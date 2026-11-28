@@ -450,7 +450,7 @@ impl Transform {
                 horizontal: false,
                 reverse: true,
             }),
-            None | Some("TB" | "TD") => Ok(Self {
+            None | Some("" | "TB" | "TD") => Ok(Self {
                 horizontal: false,
                 reverse: false,
             }),

@@ -49,12 +49,25 @@ impl FlatSearch<'_> {
         routes: &mut [Vec<Point>],
         work: &mut usize,
     ) -> Result<(), Error> {
+        self.straight_edges_fallback_except(edges, routes, &[], work)
+    }
+
+    pub(crate) fn straight_edges_fallback_except(
+        &self,
+        edges: &[OrdinaryEdge],
+        routes: &mut [Vec<Point>],
+        ranked: &[Option<usize>],
+        work: &mut usize,
+    ) -> Result<(), Error> {
         if edges.len() != routes.len() || routes.iter().any(|points| points.len() < 2) {
             return Err(Error::InvalidGraph);
         }
         let mut staged = routes.to_vec();
         for (index, edge) in edges.iter().enumerate() {
             step(work)?;
+            if ranked.get(edge.owners[0]).is_some_and(Option::is_some) {
+                continue;
+            }
             let original = &staged[index];
             let previous = edges
                 .iter()

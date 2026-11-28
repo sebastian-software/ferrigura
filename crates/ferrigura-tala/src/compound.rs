@@ -15,10 +15,13 @@ use crate::layout_graph::{
     compound_routing_bodies_for_trial, tree_preprocess::TreePreprocess,
 };
 use crate::ovg_seed::flat_search::{
-    DetourNode, DetourPolicy, FlatSearch, OrdinaryEdge, Rectangle, Weights,
+    DetourNode, DetourPolicy, FlatSearch, Flavor, OrdinaryEdge, Rectangle, Weights,
     refine_ordinary_detours_with_policy, swap_ports,
 };
-use crate::ovg_seed::rectangular_compound_linked_visibility;
+use crate::ovg_seed::{
+    RankedVisibility, rectangular_compound_linked_visibility,
+    rectangular_ranked_compound_linked_visibility,
+};
 use crate::quality::{
     Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
     inspection::inspect_rectangular,
@@ -78,6 +81,7 @@ struct FinishedSeed {
     output: CompoundSeed,
     positioned: PositionedGraph,
     orientation: OrientationTrial,
+    rigid: bool,
 }
 
 struct CompoundWorkspace<'a> {
@@ -123,24 +127,30 @@ impl<'a> CompoundWorkspace<'a> {
             })
         })?;
         let orientation = &selected.candidate.orientation;
-        if !orientation.source_eligible && !orientation.direction_eligible {
-            return Ok(self.finish_selected(selected.candidate));
-        }
-        let trial = OrientationTrial {
-            turn_horizontal_sources: orientation.source_eligible,
-            distinct_directions: !orientation.source_eligible && orientation.direction_eligible,
-            ..OrientationTrial::default()
+        let selected = if orientation.source_eligible || orientation.direction_eligible {
+            let trial = OrientationTrial {
+                turn_horizontal_sources: orientation.source_eligible,
+                distinct_directions: !orientation.source_eligible && orientation.direction_eligible,
+                ..OrientationTrial::default()
+            };
+            refine_validated_candidate(
+                selected,
+                || None,
+                |before| self.consider_orientation(before, trial),
+            )
+            .selected
+        } else {
+            selected
         };
-        let selected = refine_validated_candidate(
-            selected,
-            || None,
-            |before| self.consider_orientation(before, trial),
-        );
+        let selected =
+            refine_validated_candidate(selected, || None, |before| self.consider_rigid(before));
         Ok(self.finish_selected(selected.selected.candidate))
     }
 
     fn finish_selected(&self, mut candidate: FinishedSeed) -> CompoundSeed {
-        if let Ok(replacements) = self.selected_detours(&mut candidate) {
+        if !candidate.rigid
+            && let Ok(replacements) = self.selected_detours(&mut candidate)
+        {
             for (slot, geometry) in replacements {
                 candidate.output.layout.edges[slot] = geometry;
             }
@@ -265,6 +275,82 @@ impl<'a> CompoundWorkspace<'a> {
         Ok(candidate)
     }
 
+    fn consider_rigid(
+        &self,
+        before: &Scored<FinishedSeed>,
+    ) -> Result<Scored<FinishedSeed>, TrialFailure> {
+        let plan = rigid::proposal(self.input, &before.candidate.output.layout)
+            .map_err(|_| TrialFailure::Rejected)?
+            .ok_or(TrialFailure::Rejected)?;
+        let mut work = MAX_ROUTE_WORK;
+        let paths = self
+            .route(&plan.nodes, Some(&plan.levels), &mut work)
+            .map_err(|_| TrialFailure::Rejected)?;
+        let seed = before.candidate.output.seed;
+        let position = self.positioned_layout(&plan.nodes, paths);
+        let ranks: Vec<_> = self
+            .order
+            .nodes
+            .iter()
+            .map(|&slot| plan.levels[slot])
+            .collect();
+        let completion =
+            complete(&self.global, position, Some(&ranks)).map_err(|_| TrialFailure::Rejected)?;
+        let proposal = self
+            .attempt_result(seed, completion, OrientationTrial::default(), true)
+            .map_err(|_| TrialFailure::Rejected)?;
+        if !proposal.score.compare(before.score).is_lt() {
+            return Err(TrialFailure::Rejected);
+        }
+        let preserved = refine_validated_candidate(
+            proposal,
+            || None,
+            |proposed| self.preserve_interior_routes(before, proposed),
+        );
+        Ok(preserved.selected)
+    }
+
+    fn preserve_interior_routes(
+        &self,
+        before: &Scored<FinishedSeed>,
+        proposal: &Scored<FinishedSeed>,
+    ) -> Result<Scored<FinishedSeed>, TrialFailure> {
+        let incumbent = &before.candidate.positioned;
+        let selected = &proposal.candidate.positioned;
+        let mut paths = selected
+            .edges
+            .iter()
+            .map(|edge| edge.points.clone())
+            .collect::<Vec<_>>();
+        rigid::copy_enclosed_routes(&self.global, incumbent, selected, &mut paths);
+        let authored = &proposal.candidate.output.layout;
+        let nodes = self
+            .global
+            .nodes
+            .iter()
+            .map(|node| authored.nodes[node.input_index].clone())
+            .collect();
+        let edges = self
+            .order
+            .edges
+            .iter()
+            .map(|&slot| EdgeGeometry {
+                id: self.input.edges[slot].id.clone(),
+                points: Vec::new(),
+                label: None,
+            })
+            .collect();
+        let complete = finish(&self.global, Layout { nodes, edges }, paths, false)
+            .map_err(|_| TrialFailure::Rejected)?;
+        self.attempt_result(
+            proposal.candidate.output.seed,
+            complete,
+            OrientationTrial::default(),
+            true,
+        )
+        .map_err(|_| TrialFailure::Rejected)
+    }
+
     fn seed(
         &self,
         seed: i64,
@@ -272,11 +358,17 @@ impl<'a> CompoundWorkspace<'a> {
     ) -> Result<Scored<FinishedSeed>, Error> {
         let mut nodes = compound_routing_bodies_for_trial(self.input, seed, &mut orientation)?;
         let mut work = MAX_ROUTE_WORK;
-        let mut paths = self.route(&nodes, &mut work)?;
+        let mut paths = self.route(&nodes, None, &mut work)?;
         if crate::sizeless::dejitter_compound_routes(self.input, &mut nodes, &mut paths)? {
-            paths = self.route(&nodes, &mut work)?;
+            paths = self.route(&nodes, None, &mut work)?;
         }
-        let layout = Layout {
+        let layout = self.positioned_layout(&nodes, paths);
+        let completion = complete(&self.global, layout, None)?;
+        self.attempt_result(seed, completion, orientation, false)
+    }
+
+    fn positioned_layout(&self, nodes: &[NodeGeometry], mut paths: Vec<Vec<Point>>) -> Layout {
+        Layout {
             nodes: self
                 .order
                 .nodes
@@ -293,13 +385,22 @@ impl<'a> CompoundWorkspace<'a> {
                     label: None,
                 })
                 .collect(),
-        };
+        }
+    }
+
+    fn attempt_result(
+        &self,
+        seed: i64,
+        completion: Completion,
+        orientation: OrientationTrial,
+        rigid: bool,
+    ) -> Result<Scored<FinishedSeed>, Error> {
         let Completion {
             nodes,
             edges,
             positioned,
             evaluation,
-        } = complete(&self.global, layout)?;
+        } = completion;
         let mut nodes: Vec<_> = nodes.into_iter().zip(&self.global.nodes).collect();
         nodes.sort_unstable_by_key(|(_, node)| node.input_index);
         let mut edges: Vec<_> = crate::route_output::project(edges)?
@@ -322,14 +423,20 @@ impl<'a> CompoundWorkspace<'a> {
                 output,
                 positioned,
                 orientation,
+                rigid,
             },
         })
     }
 
-    fn route(&self, nodes: &[NodeGeometry], work: &mut usize) -> Result<Vec<Vec<Point>>, Error> {
+    fn route(
+        &self,
+        nodes: &[NodeGeometry],
+        ranks: Option<&[Option<usize>]>,
+        work: &mut usize,
+    ) -> Result<Vec<Vec<Point>>, Error> {
         let mut routes = vec![Vec::new(); self.translated.edges.len()];
         for scope in &self.order.subgraphs {
-            self.route_scope(scope, nodes, &mut routes, work)?;
+            self.route_scope(scope, nodes, ranks, &mut routes, work)?;
         }
         if routes.iter().any(|path| path.len() < 2) {
             return Err(Error::InvalidGraph);
@@ -341,6 +448,7 @@ impl<'a> CompoundWorkspace<'a> {
         &self,
         scope: &Component,
         nodes: &[NodeGeometry],
+        ranks: Option<&[Option<usize>]>,
         routes: &mut [Vec<Point>],
         work: &mut usize,
     ) -> Result<(), Error> {
@@ -407,12 +515,40 @@ impl<'a> CompoundWorkspace<'a> {
                 ordinary_edge(owners, [source.source_arrow, source.target_arrow])
             })
             .collect();
-        let visibility = topology.visibility(&bodies)?;
+        let ranks = ranks.map(|ranks| {
+            scope
+                .nodes
+                .iter()
+                .map(|&slot| ranks[slot])
+                .collect::<Vec<_>>()
+        });
+        let visibility = if let Some(levels) = &ranks {
+            rectangular_ranked_compound_linked_visibility(
+                &bodies,
+                &topology.parents,
+                &topology.incident,
+                RankedVisibility {
+                    ids: &ids,
+                    levels,
+                    direction: self.input.direction.as_deref(),
+                    containers: &topology.containers,
+                    edges: &topology.pairs,
+                },
+            )?
+        } else {
+            topology.visibility(&bodies)?
+        };
         let labels = vec![None; bodies.len()];
         let search = topology.search(&visibility, &bodies, &labels)?;
-        let selected = search
-            .select_flavor_with_fixed_loops(&ids, &edges, &[], work)?
-            .ok_or(Error::UnsupportedGraph)?;
+        let is_top_down = ranks
+            .as_ref()
+            .is_some_and(|levels| levels.first().is_some_and(Option::is_some));
+        let selected = if is_top_down {
+            search.route_flavor(Flavor::TopDownLeftRight, &ids, &edges, work)?
+        } else {
+            search.select_flavor(&ids, &edges, work)?
+        }
+        .ok_or(Error::UnsupportedGraph)?;
         for route in search.materialize_selected_routes(&selected, &edges, work)? {
             routes[scope.edges[route.edge]] = route.points;
         }
@@ -442,7 +578,7 @@ pub fn complete_positioned(input: &Graph, layout: Layout) -> Result<PositionedCo
         edges,
         evaluation,
         ..
-    } = complete(&graph, layout)?;
+    } = complete(&graph, layout, None)?;
     Ok(PositionedCompound {
         layout: Layout {
             nodes,
@@ -459,7 +595,11 @@ struct Completion {
     evaluation: Evaluation,
 }
 
-fn complete(graph: &LayoutGraph, mut layout: Layout) -> Result<Completion, Error> {
+fn complete(
+    graph: &LayoutGraph,
+    mut layout: Layout,
+    ranks: Option<&[Option<usize>]>,
+) -> Result<Completion, Error> {
     if graph.nodes.iter().any(|node| node.shape != Shape::Square) {
         return Err(Error::UnsupportedGraph);
     }
@@ -475,32 +615,50 @@ fn complete(graph: &LayoutGraph, mut layout: Layout) -> Result<Completion, Error
         &mut paths,
         &mut work,
     )?;
-    topology.straight_fallback(&layout.nodes, &connectors, &mut paths, &mut work)?;
+    topology.straight_fallback(
+        &layout.nodes,
+        &connectors,
+        &mut paths,
+        ranks.unwrap_or(&[]),
+        &mut work,
+    )?;
     for (edge, path) in layout.edges.iter_mut().zip(paths) {
         edge.points = path;
     }
     crate::balance::balance_translated(graph, &mut layout)?;
     crate::placement::routed_inventory::validate(graph, &layout.edges)?;
-    let mut paths = take_paths(&mut layout);
+    let paths = take_paths(&mut layout);
+    finish(graph, layout, paths, ranks.is_none())
+}
+
+fn finish(
+    graph: &LayoutGraph,
+    mut layout: Layout,
+    mut paths: Vec<Vec<Point>>,
+    finish_channels: bool,
+) -> Result<Completion, Error> {
     let bodies: Vec<_> = layout.nodes.iter().map(body_box).collect();
     // Compound placement currently admits graphs without loops.
     if graph.edges.iter().any(|edge| edge.from == edge.to) {
         return Err(Error::UnsupportedGraph);
     }
     let captions = place_compound(graph, &bodies, &paths, &vec![None; paths.len()])?;
-    let labeled: Vec<_> = graph
-        .edges
-        .iter()
-        .map(|edge| edge.label.is_some())
-        .collect();
-    finish_routes(
-        &layout.nodes,
-        &connectors,
-        &mut paths,
-        &labeled,
-        &captions.node_boxes,
-        &captions.edge_labels,
-    )?;
+    if finish_channels {
+        let connectors = ordinary_edges(graph);
+        let labeled: Vec<_> = graph
+            .edges
+            .iter()
+            .map(|edge| edge.label.is_some())
+            .collect();
+        finish_routes(
+            &layout.nodes,
+            &connectors,
+            &mut paths,
+            &labeled,
+            &captions.node_boxes,
+            &captions.edge_labels,
+        )?;
+    }
     let mut edges = layout
         .edges
         .into_iter()
@@ -598,11 +756,12 @@ impl PositionedTopology {
         nodes: &[NodeGeometry],
         edges: &[OrdinaryEdge],
         paths: &mut [Vec<Point>],
+        ranks: &[Option<usize>],
         work: &mut usize,
     ) -> Result<(), Error> {
         let visibility = self.visibility(nodes)?;
         self.search(&visibility, nodes, &vec![None; nodes.len()])?
-            .straight_edges_fallback(edges, paths, work)
+            .straight_edges_fallback_except(edges, paths, ranks, work)
     }
 }
 
