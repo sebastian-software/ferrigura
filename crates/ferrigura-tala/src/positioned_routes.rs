@@ -523,20 +523,22 @@ fn input_label_location(
     if !(0.0..=1.0).contains(&percentage) {
         return Err(Error::InvalidGraph);
     }
-    let fixed = !matches!(
+    let unlocked = matches!(
         anchor,
         Anchor::UnlockedTop | Anchor::UnlockedMiddle | Anchor::UnlockedBottom
     );
     if reversed {
         anchor = anchor.mirrored();
-        if label.percentage.is_some() || !fixed {
+        if label.percentage.is_some() || unlocked {
             percentage = 1.0 - percentage;
         }
     }
     Ok(EdgeCaptionLocation {
         anchor,
         percentage,
-        fixed,
+        // The adapter loads the saved D2 position as a placement hint. The
+        // requested edge can move its caption; the other edges reserve theirs.
+        fixed: false,
     })
 }
 

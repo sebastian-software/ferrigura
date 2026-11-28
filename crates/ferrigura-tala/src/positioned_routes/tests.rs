@@ -553,3 +553,22 @@ fn positioned_label(anchor: Anchor, percentage: f64) -> PositionedRouteLabel {
         percentage: Some(percentage),
     }
 }
+
+#[test]
+fn selected_ordinary_edges_reconsider_saved_standard_label_anchors() {
+    let (mut graph, mut layout) = fixture();
+    graph.edges[0].label = "ordinary".to_owned();
+    graph.edges[0].label_width = 50.0;
+    graph.edges[0].label_height = 20.0;
+    layout.edges[0].label = Some(positioned_label(Anchor::OutsideBottomLeft, 0.6));
+    let before = layout.clone();
+
+    route_edges(&graph, &mut layout, &[&graph.edges[0]], Cancellation::None).unwrap();
+
+    assert_eq!(layout.nodes, before.nodes);
+    assert_eq!(layout.edges[0].points, before.edges[0].points);
+    assert_eq!(
+        layout.edges[0].label,
+        Some(positioned_label(Anchor::OutsideTopCenter, 0.6))
+    );
+}
