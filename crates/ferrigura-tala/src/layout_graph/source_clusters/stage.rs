@@ -6,7 +6,6 @@ use std::collections::HashSet;
 use super::super::{
     Shape,
     leaf_clusters::{Arrangement, NODE_GAP},
-    source_sequences::container_order,
     source_views::{
         ClusterView, GraphArena, SnapshotError, ViewId,
         cluster_discovery::{ClusterDiscovery, adjacent, charge_sort, guarded_ancestor, step},
@@ -42,8 +41,7 @@ pub(crate) fn add_clusters(
     arena
         .validate_source_view(view, cancellation, "AddClusters")
         .map_err(|error| error.into_layout_error())?;
-    let mut order = Vec::new();
-    container_order(arena, view, None, &mut order, work)?;
+    let order = arena.container_rdfs_order(view, None, || step(work))?;
     arena
         .topology_transaction(view, work, |arena, work| {
             add_clusters_guarded(arena, view, seed, random, &order, work, &padding)
