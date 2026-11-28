@@ -15,13 +15,12 @@ type Sample = (typeof comparison.examples)[number];
 const asset = (id: string, suffix: string) => `/layout-comparison/${id}${suffix}`;
 
 function LayoutPair({ sample }: { sample: Sample }) {
-  const label = sample.native ? 'TALA in Rust' : 'TALA, pinned Go reference';
   return (
     <figure className="mono-wide fgr-pair fgr-layout-pair">
       <MonoFacing>
         {[
           { engine: 'elk', label: 'ELK Layered', fileLabel: 'ELK', size: sample.elk },
-          { engine: 'tala', label, fileLabel: 'TALA', size: sample.tala },
+          { engine: 'tala', label: 'TALA in Rust', fileLabel: 'TALA', size: sample.tala },
         ].map(({ engine, label: name, fileLabel, size }) => {
           const svg = asset(sample.id, `-${engine}.svg`);
           return (
@@ -140,8 +139,8 @@ export function HomepageLayouts() {
     >
       <p>
         TALA makes room for the two captions and shortens the routes. ELK keeps the original box
-        heights. The full comparison includes a group boundary where ELK draws the shorter
-        connection.
+        heights. In the full comparison, TALA draws nested services with fewer bends in a narrower
+        space, and ELK draws shorter connections for the directional workflow.
       </p>
       <LayoutPair sample={sample} />
       <p>

@@ -147,10 +147,13 @@ async function verifyLayouts(page, origin) {
       .getByRole('img', { name: /TALA in Rust/ })
       .evaluateAll((images) => images.map((image) => image.getAttribute('src')).sort()),
     [
+      '/layout-comparison/library-architecture-tala.svg',
       '/layout-comparison/native-boundary-tala.svg',
       '/layout-comparison/native-loop-tala.svg',
       '/layout-comparison/native-parallel-tala.svg',
       '/layout-comparison/observatory-services-tala.svg',
+      '/layout-comparison/publishing-flow-tala.svg',
+      '/layout-comparison/service-mesh-tala.svg',
       '/layout-comparison/workshop-edges-tala.svg',
     ]
   );

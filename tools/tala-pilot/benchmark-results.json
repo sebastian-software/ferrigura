@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-11-28T14:46:40.767Z",
+  "capturedAt": "2026-11-28T16:16:57.875Z",
   "platform": "darwin",
   "architecture": "arm64",
   "system": "27.2.0",
@@ -9,231 +9,205 @@
   "warmup": 10,
   "samples": 50,
   "ferrigura": {
-    "baseline": "04ce26c83a63b6f02c7913967c54c607a5abff6c",
+    "baseline": "158b269fe2b3bf8511fa7d51b6a8d78ad52239b5",
     "version": "0.10.0",
     "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
     "profile": "release",
     "feature": "experimental-tala"
   },
-  "goReference": {
-    "d2Version": "0.10.0",
-    "revision": "b463ea5d47272f4da6e1e08012dbb15a6a4dbcde",
-    "toolchain": "go1.27.4",
-    "seed": 1,
-    "workers": 1
-  },
+  "goReference": null,
   "results": [
     {
       "fixture": "library-architecture.mmd",
       "elkLayout": {
-        "medianNs": 416104.5,
-        "p95Ns": 549000,
-        "residentBytes": 8601600
+        "medianNs": 398166.5,
+        "p95Ns": 403500,
+        "residentBytes": 8716288
       },
       "elkRender": {
-        "medianNs": 749625.5,
-        "p95Ns": 927167,
-        "residentBytes": 9666560
+        "medianNs": 737479,
+        "p95Ns": 851125,
+        "residentBytes": 9830400
       },
       "talaLayout": {
-        "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
+        "medianNs": 14710167,
+        "p95Ns": 18355875,
+        "residentBytes": 10862592
       },
       "talaRender": {
-        "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
+        "medianNs": 13497687,
+        "p95Ns": 17615125,
+        "residentBytes": 11599872
       },
-      "goLayout": {
-        "medianNs": 9057813,
-        "p95Ns": 9691250,
-        "residentBytes": 28065792
-      }
+      "goLayout": null
     },
     {
       "fixture": "native-boundary.mmd",
       "elkLayout": {
-        "medianNs": 66666.5,
-        "p95Ns": 68875,
-        "residentBytes": 7946240
+        "medianNs": 65729,
+        "p95Ns": 68166,
+        "residentBytes": 8306688
       },
       "elkRender": {
-        "medianNs": 133145.5,
-        "p95Ns": 138000,
-        "residentBytes": 9043968
+        "medianNs": 127875,
+        "p95Ns": 132375,
+        "residentBytes": 9240576
       },
       "talaLayout": {
-        "medianNs": 3125,
-        "p95Ns": 3417,
-        "residentBytes": 6488064
+        "medianNs": 3042,
+        "p95Ns": 3459,
+        "residentBytes": 6750208
       },
       "talaRender": {
-        "medianNs": 59916,
-        "p95Ns": 61292,
-        "residentBytes": 7749632
+        "medianNs": 57042,
+        "p95Ns": 61041,
+        "residentBytes": 7962624
       },
-      "goLayout": {
-        "medianNs": 2078479.5,
-        "p95Ns": 2610083,
-        "residentBytes": 25690112
-      }
+      "goLayout": null
     },
     {
       "fixture": "native-loop.mmd",
       "elkLayout": {
-        "medianNs": 24375,
-        "p95Ns": 28750,
-        "residentBytes": 7831552
+        "medianNs": 24229.5,
+        "p95Ns": 27250,
+        "residentBytes": 7995392
       },
       "elkRender": {
-        "medianNs": 79208.5,
-        "p95Ns": 84000,
-        "residentBytes": 9027584
+        "medianNs": 82938,
+        "p95Ns": 86416,
+        "residentBytes": 9043968
       },
       "talaLayout": {
         "medianNs": 1958,
         "p95Ns": 2250,
-        "residentBytes": 6488064
+        "residentBytes": 6684672
       },
       "talaRender": {
-        "medianNs": 50146,
-        "p95Ns": 56625,
-        "residentBytes": 7798784
+        "medianNs": 49708.5,
+        "p95Ns": 53292,
+        "residentBytes": 7979008
       },
-      "goLayout": {
-        "medianNs": 226146,
-        "p95Ns": 325000,
-        "residentBytes": 23248896
-      }
+      "goLayout": null
     },
     {
       "fixture": "native-parallel.mmd",
       "elkLayout": {
-        "medianNs": 51166.5,
-        "p95Ns": 53875,
-        "residentBytes": 7946240
+        "medianNs": 51500,
+        "p95Ns": 53375,
+        "residentBytes": 8208384
       },
       "elkRender": {
-        "medianNs": 122812,
-        "p95Ns": 125333,
-        "residentBytes": 9109504
+        "medianNs": 124354,
+        "p95Ns": 127250,
+        "residentBytes": 9224192
       },
       "talaLayout": {
-        "medianNs": 4687.5,
-        "p95Ns": 5042,
-        "residentBytes": 6488064
+        "medianNs": 4750,
+        "p95Ns": 6250,
+        "residentBytes": 6701056
       },
       "talaRender": {
-        "medianNs": 70042,
-        "p95Ns": 73333,
-        "residentBytes": 7946240
+        "medianNs": 72854,
+        "p95Ns": 76125,
+        "residentBytes": 7913472
       },
-      "goLayout": {
-        "medianNs": 1667271,
-        "p95Ns": 2213917,
-        "residentBytes": 25886720
-      }
+      "goLayout": null
     },
     {
       "fixture": "observatory-services.mmd",
       "elkLayout": {
-        "medianNs": 324812.5,
-        "p95Ns": 338084,
-        "residentBytes": 8437760
+        "medianNs": 335917,
+        "p95Ns": 342375,
+        "residentBytes": 8634368
       },
       "elkRender": {
-        "medianNs": 649729,
-        "p95Ns": 698167,
+        "medianNs": 675708,
+        "p95Ns": 808083,
         "residentBytes": 9748480
       },
       "talaLayout": {
-        "medianNs": 25603250,
-        "p95Ns": 28333584,
-        "residentBytes": 10125312
+        "medianNs": 27405875,
+        "p95Ns": 28467000,
+        "residentBytes": 11419648
       },
       "talaRender": {
-        "medianNs": 25459958.5,
-        "p95Ns": 28266333,
-        "residentBytes": 12484608
+        "medianNs": 24589729,
+        "p95Ns": 24695875,
+        "residentBytes": 11878400
       },
-      "goLayout": {
-        "medianNs": 17899625,
-        "p95Ns": 18716750,
-        "residentBytes": 27492352
-      }
+      "goLayout": null
     },
     {
       "fixture": "publishing-flow.mmd",
       "elkLayout": {
-        "medianNs": 131083,
-        "p95Ns": 134875,
-        "residentBytes": 8290304
+        "medianNs": 127333.5,
+        "p95Ns": 133375,
+        "residentBytes": 8617984
       },
       "elkRender": {
-        "medianNs": 384583,
-        "p95Ns": 411375,
-        "residentBytes": 9584640
+        "medianNs": 368624.5,
+        "p95Ns": 378916,
+        "residentBytes": 9633792
       },
       "talaLayout": {
-        "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
+        "medianNs": 10312687.5,
+        "p95Ns": 10347458,
+        "residentBytes": 9650176
       },
       "talaRender": {
-        "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
+        "medianNs": 10602708.5,
+        "p95Ns": 10911875,
+        "residentBytes": 11157504
       },
-      "goLayout": {
-        "medianNs": 11881021,
-        "p95Ns": 12670000,
-        "residentBytes": 27820032
-      }
+      "goLayout": null
     },
     {
       "fixture": "service-mesh.mmd",
       "elkLayout": {
-        "medianNs": 1930041,
-        "p95Ns": 2093666,
-        "residentBytes": 9256960
+        "medianNs": 1862083.5,
+        "p95Ns": 1880375,
+        "residentBytes": 9453568
       },
       "elkRender": {
-        "medianNs": 3122688,
-        "p95Ns": 3500875,
-        "residentBytes": 10846208
+        "medianNs": 2943521,
+        "p95Ns": 3070041,
+        "residentBytes": 10567680
       },
       "talaLayout": {
-        "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
+        "medianNs": 220566354,
+        "p95Ns": 223964500,
+        "residentBytes": 14352384
       },
       "talaRender": {
-        "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
+        "medianNs": 223030333,
+        "p95Ns": 230644958,
+        "residentBytes": 17711104
       },
-      "goLayout": {
-        "medianNs": 72372083.5,
-        "p95Ns": 73985209,
-        "residentBytes": 33439744
-      }
+      "goLayout": null
     },
     {
       "fixture": "workshop-edges.mmd",
       "elkLayout": {
-        "medianNs": 82937,
-        "p95Ns": 85416,
-        "residentBytes": 8192000
+        "medianNs": 91833.5,
+        "p95Ns": 147833,
+        "residentBytes": 8355840
       },
       "elkRender": {
-        "medianNs": 246916.5,
-        "p95Ns": 250416,
-        "residentBytes": 9437184
+        "medianNs": 249146,
+        "p95Ns": 264208,
+        "residentBytes": 9453568
       },
       "talaLayout": {
-        "medianNs": 4690854,
-        "p95Ns": 5108542,
-        "residentBytes": 8994816
+        "medianNs": 5104375,
+        "p95Ns": 5949083,
+        "residentBytes": 9437184
       },
       "talaRender": {
-        "medianNs": 4902646,
-        "p95Ns": 6798333,
-        "residentBytes": 10223616
+        "medianNs": 5829375,
+        "p95Ns": 6649416,
+        "residentBytes": 10682368
       },
-      "goLayout": {
-        "medianNs": 4237666.5,
-        "p95Ns": 4610625,
-        "residentBytes": 26345472
-      }
+      "goLayout": null
     }
   ]
 }

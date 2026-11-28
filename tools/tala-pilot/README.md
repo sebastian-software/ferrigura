@@ -441,34 +441,31 @@ records after verifying them against Rust.
 
 ## Findings
 
-- The nested library diagram goes from 10 bends with ELK to 5 with TALA.
+- The nested library diagram goes from 10 bends with ELK to 4 with TALA.
   TALA uses a narrower, taller canvas and puts more total length into its
-  routes. The shape of the available space matters.
+  routes.
 - ELK draws the directional publishing flow with shorter routes in total,
-  711 versus 1,120 SVG units. It is the better fit for this example.
-- TALA cuts bends and total route length in the cyclic observatory diagram
-  but introduces one interior crossing.
+  711 versus 1,120 SVG units.
+- TALA cuts bends and total route length in the cyclic observatory diagram.
+  Both engines avoid crossings.
 - TALA grows the rectangular sensor and panel in the workshop diagram to
-  make room for parallel connections. The replay paints their outlines at
-  the grown size and retains the measured labels.
+  make room for parallel connections.
+- In the service mesh, TALA uses fewer turns and shorter routes and adds two
+  crossings. ELK places the groups in a wide, shallow strip.
 
-The stage and SVG comparisons support continuing the port for grouped
-Mermaid flowcharts. The next scope is placement, packing, and orthogonal
-routing at the same measured boundary. The grouped and cyclic samples
-describe the behavior of the pinned Go engine.
-The homepage generator verifies three native Rust controls against their Go
-replays: the labeled self-loop, an edge across a container boundary, and a
-pair of labeled parallel edges.
+The source build generates all eight TALA SVGs through Ferrigura's Rust render
+API. The homepage's `layouts:check` compares each SVG byte for byte with the
+saved capture from the pinned Go implementation's default layout.
 
 ## Benchmark a release build
 
 ```sh
 cargo build --release --locked -p ferrigura --features experimental-tala --example tala_pilot
-node tools/tala-pilot/benchmark.mjs --reference /tmp/ferrigura-tala-reference > /tmp/tala-benchmark.json
+node tools/tala-pilot/benchmark.mjs > /tmp/tala-benchmark.json
 ```
 
-Pass `--reference` with the Go runner built above to time the pinned upstream
-layout call. The Rust layout timing includes each engine’s adapter and the
+The recorded run times the two Rust layout engines. Pass `--reference` with
+the Go runner above for a separate fixed-seed upstream layout measurement. The Rust layout timing includes each engine’s adapter and the
 application of its geometry. Parsing, text measurement, SVG painting,
 subprocess startup and JSON are outside the timed layout intervals. The Rust
 render timing covers the public Rust render method on a reused renderer,
@@ -478,7 +475,7 @@ in its own process and the script records that process’s peak RSS where
 TALA support failures are recorded with their diagnostics in the JSON.
 
 The [recorded result](./benchmark-results.json) identifies the versions,
-hardware, seed and build profile, plus median, p95 and memory for each case.
+hardware and build profile, plus median, p95 and memory for each case.
 It records the source revision used for the measured build.
 
 The selected route matrix generates 48 measured cycles with varying sizes,

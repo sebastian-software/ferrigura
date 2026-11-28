@@ -5,13 +5,13 @@ description: Compare the same Mermaid flowcharts laid out with ELK Layered and T
 
 import { LayoutExample } from '../../components/layout-comparison';
 
-ELK Layered is the layout engine in Ferrigura’s standard builds. The pinned Go implementation of TALA shows other ways to arrange groups and route their links. Five examples use the experimental Rust port, including the cyclic service network and a disconnected workshop diagram with a self-loop.
+ELK Layered is the layout engine in Ferrigura’s standard builds. An experimental source build of Ferrigura draws all eight of these flowcharts with its Rust port of TALA, including the nested services, cyclic network and denser service mesh.
 
-Ferrigura measures and paints each pair with its default look, bundled fonts, and SVG text labels. The sheets labeled Go reference take their TALA coordinates from the [pinned Go implementation of D2 0.10.0](https://github.com/d2lang/d2/tree/b463ea5d47272f4da6e1e08012dbb15a6a4dbcde/d2layouts/d2talalayout) with seed 1. Each sheet labeled TALA in Rust is byte-identical to its Go replay. The cyclic services and workshop use the default three-seed selection. The [layout engine guide](/guide/layout-engines/) describes the selection available in a build.
+Ferrigura measures and paints each pair with its default look, bundled fonts and SVG text labels. Every TALA SVG is byte-identical to a replay of the [pinned Go implementation of D2 0.10.0](https://github.com/d2lang/d2/tree/b463ea5d47272f4da6e1e08012dbb15a6a4dbcde/d2layouts/d2talalayout) with its default seed selection. The [layout engine guide](/guide/layout-engines/) explains how to select the engine in a source build.
 
 ## Nested services
 
-TALA follows the groups with fewer right-angle turns and a narrower drawing. ELK keeps more of the diagram at the same height and uses less total route length. Pick according to where the drawing will be read.
+TALA routes the nested groups with fewer turns and fits them into a narrower drawing. ELK keeps the diagrams shallower and uses shorter routes.
 
 <LayoutExample id="library-architecture" />
 
@@ -53,7 +53,7 @@ TALA grows both boxes to space the two captions and shortens the total route len
 
 ## Denser service mesh
 
-This fixture crosses four group boundaries and includes a cycle inside each group. It tests the tradeoffs on a larger input than the other examples. The two layouts arrange the groups differently, so inspect the SVGs as well as the totals.
+This service map routes 32 edges among four groups. Each group has an internal cycle. TALA makes a narrower, taller drawing with fewer bends and shorter routes. ELK lays the groups out in a shallow strip and cuts the number of crossings from four to two.
 
 <LayoutExample id="service-mesh" />
 
@@ -61,25 +61,25 @@ This fixture crosses four group boundaries and includes a cycle inside each grou
 
 Route lengths are in SVG user units and measure the polylines before styling. The counts omit duplicate waypoints and shared or collinear segments. Edge-label overlaps count intersecting edge-label boxes and edge-label boxes that intersect a leaf node. The view box represents the painted SVG, including its padding. The area multiplies the rounded view-box dimensions. The drawings scale independently to fit their sheets. Open the SVG files to inspect them at their original size.
 
-These figures describe the geometry of this corpus. Each example identifies the implementation that produced its TALA geometry. See the engine guide for the shapes that the Rust implementation can render.
+The figures describe the geometry of these eight cases. The engine guide describes the current scope of the Rust implementation.
 
-## Release timing on this corpus
+## Source build timing
 
-One run on November 28, 2026 used an Apple M1 Ultra with 64 GiB of RAM and Darwin 27.2.0 arm64. Ferrigura 0.10.0 was built in Cargo’s release profile with Rust 1.99.0 and the experimental TALA feature. The pinned D2 0.10.0 reference used Go 1.27.4, seed 1 and one worker. Each result is the median of 50 in-process calls after 10 warmups. Times are in milliseconds. Rust TALA evaluates the default three seeds for the cyclic services and workshop. ELK laid out both cases faster on this machine.
+The November 28, 2026 run uses Ferrigura source commit `158b269` and a clean Cargo release build with the experimental TALA feature. The host is an Apple M1 Ultra with 64 GiB of RAM and Darwin 27.2.0 arm64, using Rust 1.99.0. Each value is the median of 50 in-process calls after 10 warmups, in milliseconds.
 
-| Case                        | ELK layout | Rust TALA layout | Go TALA layout | ELK render | Rust TALA render |
-| --------------------------- | ---------: | ---------------: | -------------: | ---------: | ---------------: |
-| Nested services             |      0.416 |                — |          9.058 |      0.750 |                — |
-| Directional workflow        |      0.131 |                — |         11.881 |      0.385 |                — |
-| Cyclic services             |      0.325 |           25.603 |         17.900 |      0.650 |           25.460 |
-| Parallel edges              |      0.083 |            4.691 |          4.238 |      0.247 |            4.903 |
-| Retry queue                 |      0.024 |            0.002 |          0.226 |      0.079 |            0.050 |
-| One group boundary          |      0.067 |            0.003 |          2.078 |      0.133 |            0.060 |
-| Two labeled parallel routes |      0.051 |            0.005 |          1.667 |      0.123 |            0.070 |
-| Denser service mesh         |      1.930 |                — |         72.372 |      3.123 |                — |
+| Case                        | ELK layout | Rust TALA layout | ELK render | Rust TALA render |
+| --------------------------- | ---------: | ---------------: | ---------: | ---------------: |
+| Nested services             |      0.398 |           14.710 |      0.737 |           13.498 |
+| Directional workflow        |      0.127 |           10.313 |      0.369 |           10.603 |
+| Cyclic services             |      0.336 |           27.406 |      0.676 |           24.590 |
+| Parallel edges              |      0.092 |            5.104 |      0.249 |            5.829 |
+| Retry queue                 |      0.024 |            0.002 |      0.083 |            0.050 |
+| One group boundary          |      0.066 |            0.003 |      0.128 |            0.057 |
+| Two labeled parallel routes |      0.051 |            0.005 |      0.124 |            0.073 |
+| Denser service mesh         |      1.862 |          220.566 |      2.944 |          223.030 |
 
-The Rust layout timer starts after text measurement. It includes adapter work and applying the resulting geometry. The render timer starts at the public Rust API and ends when the SVG string is ready. The Go timer covers the upstream layout call on an already-built D2 graph. The Go run supplies layout reference data only. A dash records an explicit unsupported-graph error from the experimental Rust implementation.
+The layout timer starts after text measurement and includes adapter work and application of the resulting geometry. The render timer starts at the public Rust API on a reused renderer and ends when the SVG string is ready. Layout and full renders run in separate processes. ELK is faster on the five larger examples in this run. TALA is faster on the isolated loop, single group boundary and two-edge pair. The Go replay verifies geometry.
 
-Peak process memory for the eight ELK renders was 8.6–10.3 MiB. The five Rust TALA renders peaked at 7.4–11.9 MiB. The Go layout runner peaked at 22.2–31.9 MiB. These figures include runtime startup and warmup in each process. The [full results](https://github.com/sebastian-software/ferrigura/blob/main/tools/tala-pilot/benchmark-results.json) include p95 times, memory per run and all unsupported-input errors. The layout guide describes the scope of the experimental engine.
+Peak process memory was 8.6–10.1 MiB for ELK renders and 7.5–16.9 MiB for Rust TALA renders, including process startup and warmup. The [full results](https://github.com/sebastian-software/ferrigura/blob/main/tools/tala-pilot/benchmark-results.json) include p95 times and memory by case. Package-level smoke tests for published artifacts are tracked separately.
 
 Regenerate the figures with `pnpm layouts:write` from `homepage/`. The [comparison harness](https://github.com/sebastian-software/ferrigura/tree/main/tools/tala-pilot) includes the sources, pinned reference bridge and replay captures.
