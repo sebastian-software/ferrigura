@@ -7,6 +7,8 @@ use super::{EdgeCost, NodeEdgeLengthScorer, NodeScoreOptions, SweepObstacle, Wor
 use crate::sizeless::{FrameAbduction, FrameDescendant, RelativeBody};
 use crate::{Edge, Error, Graph, NodeGeometry, Point};
 
+mod bound;
+
 const LABELED: u64 = 0x4086_7a7d_84f3_a298;
 const UNLABELED: u64 = 0x4084_f27d_84f3_a298;
 

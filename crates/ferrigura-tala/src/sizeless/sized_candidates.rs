@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::sized_cost::EdgeCost;
+use super::sized_cost::{EdgeCost, ScoreBound};
 use super::transition::{Spacing, Transition, overlaps_at, prepare_transition};
 use super::{
     MAX_OPTIMIZATION_WORK, MAX_SEARCH_DISTANCE, PlacementOrder, Work, order_ranks, ordered_nears,
@@ -413,15 +413,24 @@ impl SizedOptimizer {
                 }
                 continue;
             }
-            let (edge, symmetry) = {
-                let trial = CandidatePosition::new(&mut self.state.nodes, node, point);
-                let edge = scorer.score(trial.bodies, work, check)?;
-                let symmetry = self.scorer.symmetry(node, trial.bodies, work)?;
-                (edge, symmetry)
+            let trial = CandidatePosition::new(&mut self.state.nodes, node, point);
+            let bound = ScoreBound::new(symmetry_cost, best_score);
+            let edge = if trace.is_some() || point == original {
+                scorer.score(trial.bodies, work, check)?
+            } else {
+                scorer.score_unless_above(trial.bodies, work, check, bound)?
             };
+            let discarded = bound.discards(edge);
+            if discarded && trace.is_none() {
+                continue;
+            }
+            let symmetry = self.scorer.symmetry(node, trial.bodies, work)?;
             if let Some(trace) = &mut trace {
                 trace.edge_costs.push(Some(edge));
                 trace.symmetry.push(Some(symmetry));
+            }
+            if discarded {
+                continue;
             }
             let score = edge - symmetry * symmetry_cost;
             let comparison = super::precision_compare(score, best_score);

@@ -1286,10 +1286,12 @@ fn finish(
             .iter()
             .map(|edge| edge.label.is_some())
             .collect();
+        let curved: Vec<_> = graph.edges.iter().map(|edge| edge.is_curve).collect();
         finish_positioned_routes(
             topology.obstacles(&layout.nodes, &connectors),
             &mut paths,
             &labeled,
+            &curved,
             &captions.node_boxes,
             &captions.edge_labels,
         )?;

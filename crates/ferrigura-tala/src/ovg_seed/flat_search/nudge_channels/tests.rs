@@ -113,7 +113,14 @@ fn nudge_channels_preserves_nested_node_clearance_when_shortening_routes() {
         ]);
         let mut paths = [initial];
         let mut work = usize::MAX;
-        nudge_edge_channels_with_obstacles(obstacles, &mut paths, &mut work, no_text).unwrap();
+        nudge_edge_channels_with_obstacles(
+            obstacles,
+            &mut paths,
+            RouteInventory::default(),
+            &mut work,
+            |_, _| Ok(0),
+        )
+        .unwrap();
         assert_eq!(paths, [expected]);
     }
 }
@@ -220,10 +227,12 @@ fn oversized_and_exhausted_optional_nudge_preserve_the_drawing() {
         nudge_stage(
             RouteObstacles::flat(&nodes, &edges),
             &mut paths,
-            &mut 0,
-            no_text
+            RouteInventory::default(),
+            &mut GuardedScan::new(&mut 0, Cancellation::None),
+            INSPECTION_LIMIT,
+            |_, _| Ok(0)
         ),
-        Err(Error::WorkLimit)
+        Err(RouteStageFailure::Routing(Error::WorkLimit))
     );
     assert_eq!(paths[0], route);
     assert_eq!(
@@ -323,5 +332,217 @@ fn channel_input_admission_exactly_matches_the_go_size_boundary() {
             channel_input_is_too_large(0, 2, &[vec![], vec![Point { x: 0.0, y: 0.0 }; count]]),
             oversized
         );
+    }
+}
+
+#[test]
+fn nudge_restores_routes_on_cancellation_and_work_limit() {
+    use std::cell::Cell;
+
+    use crate::limits::CancelReason;
+
+    let (nodes, edge, path) = channel_z();
+    let edges = [edge];
+    let original = [path];
+    let obstacles = RouteObstacles::flat(&nodes, &edges);
+    let mutated = Cell::new(false);
+    let cancel_after_mutation = || mutated.get().then_some(CancelReason::Cancelled);
+    let mut routes = original.clone();
+    let allocation = routes[0].as_ptr();
+    let result = nudge_stage(
+        obstacles,
+        &mut routes,
+        RouteInventory::default(),
+        &mut GuardedScan::new(&mut 50_000_000, Cancellation::Poll(&cancel_after_mutation)),
+        INSPECTION_LIMIT,
+        |proposed, _| {
+            mutated.set(proposed != original);
+            Ok(0)
+        },
+    );
+    assert!(mutated.get(), "expected a useful staged nudge");
+    assert_eq!(optional_stage(result), Err(Error::Cancelled));
+    assert_eq!(routes, original);
+    assert_eq!(routes[0].as_ptr(), allocation);
+
+    let result = nudge_stage(
+        obstacles,
+        &mut routes,
+        RouteInventory::default(),
+        &mut GuardedScan::new(&mut 1, Cancellation::None),
+        INSPECTION_LIMIT,
+        |_, _| Ok(0),
+    );
+    assert_eq!(result, Err(RouteStageFailure::Routing(Error::WorkLimit)));
+    assert_eq!(optional_stage(result), Ok(()));
+    assert_eq!(routes, original);
+    assert_eq!(routes[0].as_ptr(), allocation);
+
+    let result = nudge_stage(
+        obstacles,
+        &mut routes,
+        RouteInventory::default(),
+        &mut GuardedScan::new(&mut 50_000_000, Cancellation::None),
+        1,
+        |_, _| Ok(0),
+    );
+    assert_eq!(result, Err(RouteStageFailure::Inspection(Error::WorkLimit)));
+    assert_eq!(optional_stage(result), Err(Error::WorkLimit));
+    assert_eq!(routes, original);
+    assert_eq!(routes[0].as_ptr(), allocation);
+}
+
+#[test]
+fn nudge_oversized_skip_avoids_route_scratch_allocations() {
+    for kind in ["nodes", "edges", "points"] {
+        let (nodes, connector, path) = channel_z();
+        let mut nodes = nodes.to_vec();
+        let mut paths = vec![path];
+        let mut edges = vec![connector];
+        match kind {
+            "nodes" => {
+                nodes.resize(ADMISSION_LIMIT + 1, node(0.0, 0.0));
+            }
+            "edges" => {
+                edges.resize(ADMISSION_LIMIT + 1, edge([0, 1]));
+            }
+            "points" => {
+                paths[0].resize(ADMISSION_LIMIT + 1, Point { x: 300.0, y: 250.0 });
+            }
+            _ => unreachable!(),
+        }
+        let original = paths.clone();
+        let allocation = paths[0].as_ptr();
+        let measurement = allocation_counter::measure(|| {
+            let mut remaining = 1;
+            nudge_edge_channels(&nodes, &edges, &mut paths, &mut remaining, no_text).unwrap();
+            assert_eq!(remaining, 1);
+        });
+        assert_eq!(measurement.count_total, 0, "{kind}");
+        assert_eq!(paths, original);
+        assert_eq!(paths[0].as_ptr(), allocation);
+    }
+}
+
+#[test]
+fn nudge_preserves_admitted_input_errors() {
+    let (nodes, connector, route) = channel_z();
+    let edges = [connector];
+    let original = [route];
+    let mut routes = original.clone();
+    for (nodes, edges, inventory) in [
+        (&nodes[..1], edges.as_slice(), RouteInventory::default()),
+        (nodes.as_slice(), &edges[..0], RouteInventory::default()),
+        (
+            nodes.as_slice(),
+            edges.as_slice(),
+            RouteInventory {
+                tree_nodes: &[true],
+                ..RouteInventory::default()
+            },
+        ),
+    ] {
+        assert_eq!(
+            nudge_edge_channels_with_cancellation(
+                NudgeRoutes {
+                    nodes,
+                    edges,
+                    texts: &[],
+                    inventory
+                },
+                &mut routes,
+                &mut 1,
+                Cancellation::None,
+            ),
+            Err(Error::InvalidGraph)
+        );
+        assert_eq!(routes, original);
+    }
+
+    for point in [
+        original[0][0],
+        Point {
+            x: f64::INFINITY,
+            y: 0.0,
+        },
+    ] {
+        let mut incomplete = [vec![point]];
+        assert_eq!(
+            nudge_edge_channels(&nodes, &edges, &mut incomplete, &mut 1, no_text),
+            Err(Error::InvalidGraph)
+        );
+        assert_eq!(incomplete, [vec![point]]);
+    }
+}
+
+#[test]
+fn nudge_oversized_skip_checks_cancellation_before_and_after_admission() {
+    use std::cell::Cell;
+
+    use crate::limits::CancelReason;
+
+    let (nodes, connector, route) = channel_z();
+    let edges = [connector];
+    let mut oversized = route;
+    oversized.resize(ADMISSION_LIMIT + 1, Point { x: 300.0, y: 250.0 });
+    let original = [oversized];
+    for at in [1, 2] {
+        let mut routes = original.clone();
+        let allocation = routes[0].as_ptr();
+        let polls = Cell::new(0);
+        let cancel = || {
+            polls.set(polls.get() + 1);
+            (polls.get() >= at).then_some(CancelReason::Cancelled)
+        };
+        let mut remaining = 1;
+        assert_eq!(
+            nudge_edge_channels_with_cancellation(
+                NudgeRoutes {
+                    nodes: &nodes,
+                    edges: &edges,
+                    texts: &[],
+                    inventory: RouteInventory::default(),
+                },
+                &mut routes,
+                &mut remaining,
+                Cancellation::Poll(&cancel),
+            ),
+            Err(Error::Cancelled)
+        );
+        assert_eq!(polls.get(), at);
+        assert_eq!(remaining, 1);
+        assert_eq!(routes, original);
+        assert_eq!(routes[0].as_ptr(), allocation);
+    }
+}
+
+#[test]
+fn nudge_declines_corridors_with_uninspected_route_owners() {
+    let (nodes, connector, route) = channel_z();
+    let edges = [connector];
+    let original = [route];
+    let incidence = [vec![0, 1], vec![0]];
+    for external in [false, true] {
+        let mut routes = original.clone();
+        nudge_edge_channels_with_cancellation(
+            NudgeRoutes {
+                nodes: &nodes,
+                edges: &edges,
+                texts: &[],
+                inventory: RouteInventory {
+                    node_edges: external.then_some(incidence.as_slice()),
+                    ..RouteInventory::default()
+                },
+            },
+            &mut routes,
+            &mut 50_000_000,
+            Cancellation::None,
+        )
+        .unwrap();
+        if external {
+            assert_eq!(routes, original);
+        } else {
+            assert_eq!(routes[0][1].x, PINNED_CHANNEL_CENTER);
+        }
     }
 }

@@ -365,6 +365,9 @@
   "internal/packing/guard_test.go#TestPackingScoreOrdersCollisionAndFrameCosts": [
     "placement::repack::frame_score::tests::packing_score_orders_collision_and_frame_costs"
   ],
+  "internal/packing/route_blocker_cancellation_test.go#TestBlocksRoutesMidLoopCancellation": [
+    "placement::repack::tests::blocks_routes_observes_cancellation_during_the_packed_bounds_scan"
+  ],
   "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxDefersDescendantOnlyRouteToSideConstraints": [
     "placement::routed_container::tests::defers_descendant_only_routes_to_the_ordinary_side_constraints"
   ],
@@ -478,6 +481,13 @@
   ],
   "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedWorkerPanicIsSanitized": [
     "sizeless::refinement::session::tests::checked::workers::shared_worker_panics_preserve_only_the_source_invariant_marker"
+  ],
+  "internal/placementcost/edge_length_inline_test.go#TestScoreUnlessAboveDecidesLikeScore": [
+    "sizeless::sized_cost::node_scorer::tests::bound::bounded_node_score_preserves_discard_decisions_and_kept_scores",
+    "sizeless::sized_cost::node_scorer::tests::bound::bounded_node_score_preserves_cold_and_observed_full_evaluations"
+  ],
+  "internal/placementcost/edge_length_inline_test.go#TestScoreUnlessAboveScoresUncleSiblingsInFull": [
+    "sizeless::sized_cost::node_scorer::tests::bound::bounded_node_score_evaluates_negative_common_uncle_cost_in_full"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestContainerAlignmentCanceledDuringPairScan": [
     "sizeless::refinement::axis::containers::tests::container_alignment_cancellation_at_pair_entry_publishes_no_score"
@@ -781,6 +791,9 @@
   "internal/routing/nudge_channels_test.go#TestChannelProposalRejectsShortLegAndNewPointContact": [
     "ovg_seed::flat_search::nudge_channels::tests::channel_proposal_rejects_short_leg_and_new_point_contact"
   ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsAdmissionPreservesInputErrors": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_preserves_admitted_input_errors"
+  ],
   "internal/routing/nudge_channels_test.go#TestNudgeChannelsBalancesFourPointRoutesAndPreservesPorts": [
     "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_balances_four_point_routes_and_preserves_ports"
   ],
@@ -792,6 +805,18 @@
   ],
   "internal/routing/nudge_channels_test.go#TestNudgeChannelsLeavesUnboundedOuterRoutesAlone": [
     "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_leaves_unbounded_outer_routes_alone"
+  ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsOversizedSkipPreservesCancellation": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_oversized_skip_checks_cancellation_before_and_after_admission"
+  ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsRestoresOnCancellationAndWorkLimit": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_restores_routes_on_cancellation_and_work_limit"
+  ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsSkipsOversizedInputWithoutSnapshotAllocations": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_oversized_skip_avoids_route_scratch_allocations"
+  ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsSkipsUninspectedExternalPointAliases": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_declines_corridors_with_uninspected_route_owners"
   ],
   "internal/routing/ordinary_detours_test.go#TestOrdinaryDetourKeepsBlockedExteriorBypass": [
     "ovg_seed::flat_search::detours::tests::stays_outside_the_container_when_a_child_blocks_the_interior"
@@ -937,8 +962,15 @@
   "internal/routing/selected_label_clearance_test.go#TestLabelRepairCannotWorsenAnotherOverlap": [
     "ovg_seed::flat_search::selected_labels::tests::label_repair_cannot_worsen_another_overlap"
   ],
+  "internal/routing/shortcut_routes_test.go#TestShortcutAdmissionAndCancellation": [
+    "ovg_seed::flat_search::shortcut::tests::shortcut_admission_checks_cancellation_without_oversized_allocation"
+  ],
   "internal/routing/shortcut_routes_test.go#TestShortcutAdmittedEnvelopeHonorsBudget": [
     "ovg_seed::flat_search::shortcut::tests::shortcut_envelope_of_eight_staircases_honors_the_pinned_budget"
+  ],
+  "internal/routing/shortcut_routes_test.go#TestShortcutAtomicRollbackAfterAUsefulMutation": [
+    "ovg_seed::flat_search::shortcut::tests::shortcut_cancellation_at_publication_rolls_back_useful_candidate",
+    "ovg_seed::flat_search::shortcut::tests::shortcut_work_exhaustion_after_a_useful_mutation_restores_every_route"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutComparesContactsGeometrically": [
     "ovg_seed::flat_search::shortcut::tests::shortcut_compares_route_contacts_geometrically"
@@ -960,6 +992,9 @@
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutRemovesMonotoneStaircaseBends": [
     "ovg_seed::flat_search::shortcut::tests::shortcut_removes_monotone_staircase_bends_exactly_as_pinned_go"
+  ],
+  "internal/routing/shortcut_routes_test.go#TestShortcutSkipsLabeledTargetsAndOpenInventories": [
+    "ovg_seed::flat_search::shortcut::tests::shortcut_preserves_all_label_owners_and_open_inventories"
   ],
   "internal/routing/slingshot_test.go#TestFillPath": ["ovg_seed::slingshot::tests::fill_path"],
   "internal/routing/slingshot_test.go#TestPreferLaunchingVertically": [
