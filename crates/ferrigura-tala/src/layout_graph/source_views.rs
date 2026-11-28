@@ -47,6 +47,7 @@ pub(crate) struct NodeState {
     pub(crate) sequence: Option<SequenceId>,
     pub(crate) is_cluster_vessel: bool,
     pub(crate) is_container: bool,
+    pub(crate) has_hierarchy: bool,
     pub(crate) margin: [f64; 4],
     pub(crate) padding: [f64; 4],
     pub(crate) is_sequence_step: bool,
@@ -270,6 +271,16 @@ impl GraphArena {
         self.tables
             .containers
             .get_mut(self.views[view.0].entities.containers)
+    }
+
+    pub(crate) fn copy_containers_from(&mut self, target: ViewId, source: ViewId) {
+        self.views[target.0].entities.containers = self.views[source.0].entities.containers;
+    }
+
+    pub(crate) fn reset_active_node_owners(&mut self, view: ViewId) {
+        for &node in &self.views[view.0].nodes {
+            self.node_state[node].graph = Some(view);
+        }
     }
 
     pub(crate) fn direction(&self, view: ViewId, container: Option<usize>) -> Option<Direction> {

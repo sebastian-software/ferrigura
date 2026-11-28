@@ -1,0 +1,145 @@
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"os"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+type sourcePlacementTraceKey struct{}
+
+type sourcePlacementNode struct {
+	ID       string
+	ParentID string
+	Width    float64
+	Height   float64
+}
+
+type sourcePlacementCheckpoint struct {
+	Phase  string     `json:"phase"`
+	Root   *int64     `json:"root"`
+	View   *int       `json:"view"`
+	Nodes  []int64    `json:"nodes"`
+	Order  []int64    `json:"order"`
+	Owners [][2]int64 `json:"owners"`
+}
+
+type sourcePlacementTrace struct {
+	views        map[*layoutgraph.Graph]int
+	checkpoints  []sourcePlacementCheckpoint
+	cancelOnView *layoutgraph.Node
+	cancel       context.CancelFunc
+}
+
+func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, phase string, view *layoutgraph.Graph, order []*layoutgraph.Node) {
+	trace, _ := ctx.Value(sourcePlacementTraceKey{}).(*sourcePlacementTrace)
+	if trace == nil {
+		return
+	}
+	checkpoint := sourcePlacementCheckpoint{Phase: phase, Nodes: []int64{}, Order: []int64{}, Owners: [][2]int64{}}
+	if root != nil {
+		id := int64(root.ID)
+		checkpoint.Root = &id
+	}
+	if view != nil {
+		id, ok := trace.views[view]
+		if !ok {
+			id = len(trace.views)
+			trace.views[view] = id
+		}
+		checkpoint.View = &id
+		for _, node := range view.Nodes {
+			checkpoint.Nodes = append(checkpoint.Nodes, int64(node.ID))
+		}
+	}
+	for _, node := range order {
+		checkpoint.Order = append(checkpoint.Order, int64(node.ID))
+	}
+	for _, node := range g.Nodes {
+		owner, ok := trace.views[node.Graph]
+		if !ok {
+			panic("unexpected node owner")
+		}
+		checkpoint.Owners = append(checkpoint.Owners, [2]int64{int64(node.ID), int64(owner)})
+	}
+	trace.checkpoints = append(trace.checkpoints, checkpoint)
+	if trace.cancelOnView != nil && root == trace.cancelOnView && phase == "children" {
+		trace.cancel()
+	}
+}
+
+func TestSourcePlacementHierarchyTrace(t *testing.T) {
+	data, err := os.ReadFile(os.Getenv("TALA_SOURCE_PLACEMENT_HIERARCHY_PROBE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inputs []struct {
+		Graph struct {
+			Nodes []sourcePlacementNode
+		}
+		CancelOnScope string
+	}
+	if err := json.Unmarshal(data, &inputs); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range inputs {
+		byParent := map[string][]sourcePlacementNode{}
+		for _, node := range input.Graph.Nodes {
+			byParent[node.ParentID] = append(byParent[node.ParentID], node)
+		}
+
+		graph := layoutgraph.NewGraph()
+		trace := &sourcePlacementTrace{views: map[*layoutgraph.Graph]int{graph: 0}, checkpoints: []sourcePlacementCheckpoint{}}
+		var addChildren func(*layoutgraph.Node, string, string)
+		addChildren = func(parent *layoutgraph.Node, parentID, path string) {
+			for _, child := range byParent[parentID] {
+				key := fmt.Sprintf("%sn%x", path, child.ID)
+				hash := fnv.New32a()
+				_, _ = hash.Write([]byte(key))
+				node := layoutgraph.NewNode(layoutgraph.EntityID(hash.Sum32()), child.Width, child.Height)
+				graph.AddNewNodeToContainer(parent, node)
+				if child.ID == input.CancelOnScope {
+					trace.cancelOnView = node
+				}
+				addChildren(node, child.ID, key+".")
+			}
+		}
+		addChildren(nil, "", "")
+		ctx := context.WithValue(context.Background(), sourcePlacementTraceKey{}, trace)
+		if trace.cancelOnView != nil {
+			ctx, trace.cancel = context.WithCancel(ctx)
+		}
+		err := placeNodes(ctx, graph, nil, 1, nil, nil)
+		var errorText *string
+		if trace.cancelOnView != nil {
+			trace.cancel()
+			requireCanceledAt(t, err, "PlaceChildrenOrder")
+			if last := trace.checkpoints[len(trace.checkpoints)-1]; last.Phase != "children" || *last.Root != int64(trace.cancelOnView.ID) {
+				t.Fatalf("cancellation checkpoint = %+v", last)
+			}
+			text := err.Error()
+			errorText = &text
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		for _, node := range graph.Nodes {
+			if node.Graph != graph {
+				t.Fatalf("node %d owner was left assigned to a temporary view", node.ID)
+			}
+		}
+		traceSourcePlacement(ctx, graph, nil, "returned", nil, nil)
+		encoded, err := json.Marshal(struct {
+			Checkpoints []sourcePlacementCheckpoint `json:"checkpoints"`
+			Error       *string                     `json:"error"`
+		}{trace.checkpoints, errorText})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_PLACEMENT_HIERARCHY %s\n", encoded)
+	}
+}

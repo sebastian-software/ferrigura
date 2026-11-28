@@ -99,6 +99,14 @@ jobs:
           node tools/tala-pilot/check-source-orthogonal.mjs \
             "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-sizeless-reference" \
             tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare source child placement views with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-placement-hierarchy.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare recursive compound placement, graph order, and Dejitter with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

@@ -152,6 +152,18 @@ Pass `--balance` or `--simplify` a JSON object with `graph` and `layout`
 entries containing the measured graph and an already routed layout. With no
 argument the pilot replays terminal coordinate normalization.
 
+### Source placement child views
+
+The source driver visits nested containers using TALA's authored children and
+placement order. The checkpoint compares node and view identity up to the
+proximity phase, including owner restoration after cancellation in a nested
+container.
+
+```sh
+node tools/tala-pilot/check-source-placement-hierarchy.mjs \
+  /tmp/ferrigura-tala-d2 tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
 ### Adapter translation and prescale
 
 The native renderer uses the ordered adapter graph for validation and

@@ -1,0 +1,130 @@
+// Compare native child view identity and visitation against the pinned source recursion.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const [source, rust] = process.argv.slice(2).map((path) => resolve(path));
+assert(source && rust, 'usage: node check-source-placement-hierarchy.mjs <D2 checkout> <Rust>');
+const pin = 'b463ea5d47272f4da6e1e08012dbb15a6a4dbcde';
+assert.equal(
+  execFileSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8' }).trim(),
+  pin
+);
+
+const group = (id, parentId = null) => ({ ...node(id, parentId), isGroup: true });
+function node(id, parentId = null) {
+  return {
+    id,
+    parentId,
+    isGroup: false,
+    shape: 'rectangle',
+    width: 100,
+    height: 60,
+    label: '',
+    labelWidth: 0,
+    labelHeight: 0,
+  };
+}
+const hierarchy = [
+  group('West'),
+  node('Independent'),
+  node('West A', 'West'),
+  group('East'),
+  group('Inner', 'West'),
+  node('Inner A', 'Inner'),
+  node('East A', 'East'),
+  node('Inner B', 'Inner'),
+];
+const inputs = [
+  [hierarchy, null],
+  [hierarchy, 'West'],
+  [[node('Singleton')], null],
+  [[], null],
+].map(([nodes, cancelOnScope]) => ({ graph: { nodes, edges: [] }, cancelOnScope }));
+
+const scratch = mkdtempSync(join(tmpdir(), 'tala-placement-hierarchy-'));
+const goPackage = join(source, 'd2layouts/d2talalayout/internal/placement');
+try {
+  const original = join(goPackage, 'node_placement.go');
+  const observed = join(scratch, 'node_placement.go');
+  const test = join(scratch, 'source_placement_hierarchy_test.go');
+  let text = readFileSync(original, 'utf8');
+  const hook = (anchor, insert) => {
+    assert.equal(text.split(anchor).length, 2, 'source observer anchor');
+    text = text.replace(anchor, insert + anchor);
+  };
+  hook(
+    '\t\tnode := g.Nodes[0]\n',
+    '\t\ttraceSourcePlacement(ctx, g, root, "singleNode", nil, nil)\n'
+  );
+  hook(
+    '\tif len(childrenGraph.Nodes) == 0 {\n',
+    '\ttraceSourcePlacement(ctx, g, root, "children", childrenGraph, nil)\n'
+  );
+  hook(
+    '\tfor _, child := range childrenOrder {\n',
+    '\ttraceSourcePlacement(ctx, g, root, "order", childrenGraph, childrenOrder)\n'
+  );
+  hook(
+    '\tif err := proximity.AssignNears(ctx, childrenGraph, root, prevEdgeAbductions); err != nil {\n',
+    '\ttraceSourcePlacement(ctx, g, root, "beforeAssignNears", childrenGraph, nil)\n'
+  );
+  const overlay = join(scratch, 'overlay.json');
+  const inputFile = join(scratch, 'inputs.json');
+  writeFileSync(observed, text);
+  writeFileSync(
+    test,
+    readFileSync(new URL('trace-source-placement-hierarchy.go.txt', import.meta.url))
+  );
+  writeFileSync(inputFile, JSON.stringify(inputs));
+  writeFileSync(
+    overlay,
+    JSON.stringify({
+      Replace: {
+        [original]: observed,
+        [join(goPackage, 'source_placement_hierarchy_test.go')]: test,
+      },
+    })
+  );
+  const go = execFileSync(
+    'go',
+    [
+      'test',
+      '-vet=off',
+      '-overlay',
+      overlay,
+      './d2layouts/d2talalayout/internal/placement',
+      '-run',
+      '^TestSourcePlacementHierarchyTrace$',
+      '-count=1',
+      '-v',
+    ],
+    {
+      cwd: source,
+      env: { ...process.env, TALA_SOURCE_PLACEMENT_HIERARCHY_PROBE: inputFile },
+      encoding: 'utf8',
+      timeout: 60_000,
+    }
+  );
+  const prefix = 'TALA_SOURCE_PLACEMENT_HIERARCHY ';
+  const traces = go
+    .split('\n')
+    .filter((line) => line.startsWith(prefix))
+    .map((line) => JSON.parse(line.slice(prefix.length)));
+  assert.equal(traces.length, inputs.length);
+  for (const [index, input] of inputs.entries()) {
+    const native = execFileSync(rust, ['--source-placement-child-views'], {
+      input: JSON.stringify(input),
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    assert.deepEqual(JSON.parse(native), traces[index], `source input ${index}`);
+  }
+  assert.equal(traces[1].error, 'PlaceChildrenOrder: context canceled');
+  const checkpoints = traces.reduce((total, trace) => total + trace.checkpoints.length, 0);
+  console.log(`Matched ${checkpoints} source hierarchy and nested cancellation checkpoints.`);
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+}

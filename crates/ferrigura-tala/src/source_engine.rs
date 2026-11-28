@@ -16,6 +16,8 @@ use crate::{Error, Graph, Point};
 
 pub mod child_order;
 mod pipeline;
+pub(crate) mod placement_hierarchy;
+pub use placement_hierarchy::placement_child_views_checkpoints;
 pub(crate) mod placement_scope;
 mod preprocess;
 pub use preprocess::{DecorationScenario, LoopScenario};
