@@ -42,7 +42,7 @@ impl Refinement<'_> {
                 let mut best = None;
                 for (pivot, fixed, factor) in [(from, to, 1.0), (to, from, -1.0)] {
                     let moving = if self.compound.is_some() {
-                        self.connected_nodes(pivot, &[fixed], work)?
+                        self.connected_nodes(pivot, &[fixed], true, work)?
                     } else {
                         self.component_excluding(pivot, &[fixed], self.tree_members, work)?
                     };

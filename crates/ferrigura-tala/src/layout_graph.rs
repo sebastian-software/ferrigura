@@ -38,6 +38,9 @@ pub use ordinary_placement::sized_phase_checkpoint as cluster_sized_phase_checkp
 pub use ordinary_placement::tree_routing_checkpoint as ordinary_tree_routing_checkpoint;
 mod prescale;
 mod reachability;
+mod scope_order;
+pub(crate) use ancestry::Ownership;
+pub(crate) use reachability::OwnerViews;
 pub(crate) mod tree_preprocess;
 pub use cluster_workspace::Capture as ClusterPlacementCapture;
 pub use ordinary_trees::proof::{

@@ -113,31 +113,34 @@ impl ClusterWorkspace {
     /// vessels in their stored sibling order.
     pub(crate) fn cluster_rdfs_order(&self) -> Vec<usize> {
         let mut order = Vec::with_capacity(self.clusters.len());
-        let mut stack = vec![(0, false)];
-        while let Some((scope, emit)) = stack.pop() {
-            let children = &self.containers[scope];
-            if emit {
-                order.extend(children.iter().filter_map(|child| match child {
+        let scope = |node| match node {
+            None => 0,
+            Some(Endpoint::Node(node)) => node + 1,
+            Some(Endpoint::Vessel(_)) => unreachable!("container scopes have authored nodes"),
+        };
+        let containers = super::scope_order::reverse_container_order(
+            None,
+            |node| self.containers[scope(node)].iter().copied(),
+            |node| {
+                let members = match node {
+                    Endpoint::Node(_) => &[][..],
+                    Endpoint::Vessel(cluster) => self.clusters[cluster].members.as_slice(),
+                };
+                members.iter().copied().map(Endpoint::Node)
+            },
+            |node| matches!(node, Endpoint::Node(index) if !self.containers[index + 1].is_empty()),
+        );
+        for container in containers
+            .into_iter()
+            .map(Some)
+            .chain(std::iter::once(None))
+        {
+            order.extend(self.containers[scope(container)].iter().filter_map(
+                |child| match child {
                     Endpoint::Vessel(cluster) => Some(*cluster),
                     Endpoint::Node(_) => None,
-                }));
-                continue;
-            }
-            if children.is_empty() {
-                continue;
-            }
-            stack.push((scope, true));
-            for child in children {
-                match *child {
-                    Endpoint::Node(node) => stack.push((node + 1, false)),
-                    Endpoint::Vessel(cluster) => stack.extend(
-                        self.clusters[cluster]
-                            .members
-                            .iter()
-                            .map(|node| (node + 1, false)),
-                    ),
-                }
-            }
+                },
+            ));
         }
         order
     }

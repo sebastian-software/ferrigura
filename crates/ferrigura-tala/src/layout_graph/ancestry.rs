@@ -1,25 +1,24 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{layout,node,topology_preflight}.go.
 
-#[cfg(test)]
 use std::convert::Infallible;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct Vessel<Node> {
+pub(crate) struct Vessel<Node> {
     pub node: Option<Node>,
 }
 
 /// Effective ancestry extends authored containers with the grouping vessels
 /// that temporarily own nodes during layout.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct Ownership<Node> {
+pub(crate) struct Ownership<Node> {
     pub container: Option<Node>,
     pub cluster: Option<Vessel<Node>>,
     pub sequence: Option<Vessel<Node>>,
 }
 
 impl<Node: Copy> Ownership<Node> {
-    pub(super) const fn contained(container: Option<Node>) -> Self {
+    pub(crate) const fn contained(container: Option<Node>) -> Self {
         Self {
             container,
             cluster: None,
@@ -36,7 +35,6 @@ impl<Node: Copy> Ownership<Node> {
     }
 }
 
-#[cfg(test)]
 pub(super) fn is_descendant_of<Node: Copy + Eq>(
     node: Option<Node>,
     ancestor: Option<Node>,
