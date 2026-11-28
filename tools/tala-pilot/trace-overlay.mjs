@@ -100,6 +100,17 @@ if (mode === 'placement-bodies') {
   await writeFile(tracedDirect, tracePlacementDirections(await readFile(direct, 'utf8')));
   execFileSync('gofmt', ['-w', tracedDirect]);
   replace[direct] = tracedDirect;
+  const orientation = join(
+    root,
+    'd2layouts/d2talalayout/internal/placement/container_orientation.go'
+  );
+  const tracedOrientation = join(dest, 'container-orientation-overlay.go');
+  await writeFile(
+    tracedOrientation,
+    traceContainerOrientation(await readFile(orientation, 'utf8'))
+  );
+  execFileSync('gofmt', ['-w', tracedOrientation]);
+  replace[orientation] = tracedOrientation;
 }
 await writeFile(join(dest, 'overlay.json'), JSON.stringify({ Replace: replace }));
 
@@ -244,6 +255,19 @@ function tracePlacementDirections(source) {
       '\t\t\t\tbreak\n' +
       '\t\t\t}\n\t\t}\n\t}\n' +
       mirror
+  );
+}
+
+function traceContainerOrientation(source) {
+  const imports = '\t"context"\n';
+  const accepted = '\tif horizontal {\n\t\ttrial.SourceEligible = true\n\t}\n';
+  return replaceOnce(
+    replaceOnce(source, imports, imports + '\t"fmt"\n\t"os"\n'),
+    accepted,
+    '\tif os.Getenv("TALA_PILOT_TRACE_SOURCE_TURN") == "1" {\n' +
+      '\t\tfmt.Fprintf(os.Stderr, "TALA_PILOT_SOURCE_TURN %s %v\\n", root.DebugID(), horizontal)\n' +
+      '\t}\n' +
+      accepted
   );
 }
 

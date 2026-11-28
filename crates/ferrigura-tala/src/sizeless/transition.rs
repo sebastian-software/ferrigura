@@ -187,6 +187,56 @@ pub(super) fn edge_gaps(
     Ok(gaps)
 }
 
+/// Inflates a rotated, already sized leaf scope on the source engine's
+/// unit grid. The trial keeps the original transaction's overlap exemptions.
+pub(crate) fn clear_rotated_scope(
+    graph: &Graph,
+    before: &[NodeGeometry],
+    trial: &mut [NodeGeometry],
+    entities: &[usize],
+) -> Result<bool, Error> {
+    let ranks = order_ranks(trial.len(), entities)?;
+    let gaps = edge_gaps(graph, &loop_reservations(graph, before))?;
+    for axis in [Axis::Horizontal, Axis::Vertical] {
+        let predecessors = visibility_predecessors(trial, &gaps, axis);
+        inflate_axis(
+            trial,
+            &gaps,
+            &predecessors,
+            &ranks,
+            Inflation {
+                axis,
+                cell: 1.0,
+                factor: 1.0,
+                transition: true,
+            },
+        );
+    }
+    for (a, first) in trial.iter().enumerate() {
+        for (b, second) in trial.iter().enumerate().skip(a + 1) {
+            let spacing = gaps[a][b];
+            let near = |first: &NodeGeometry, second: &NodeGeometry| {
+                overlaps_at(
+                    first,
+                    second,
+                    Point {
+                        x: first.x,
+                        y: first.y,
+                    },
+                    spacing,
+                )
+            };
+            if near(first, second) && !near(&before[a], &before[b])
+                || super::refinement::exact_overlap(first, second)
+                    && !super::refinement::exact_overlap(&before[a], &before[b])
+            {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 fn transition_axis(
     nodes: &mut [NodeGeometry],
     gaps: &[Vec<Spacing>],

@@ -30,6 +30,7 @@ mod transition;
 pub(crate) use self::direct::directed_mirror_axes;
 pub(crate) use self::refinement::{CompoundSwapCheckpoint, refine_compound};
 pub(crate) use self::sized_candidates::optimize_scoped_bodies;
+pub(crate) use self::transition::clear_rotated_scope;
 
 #[derive(Clone, Copy)]
 pub(crate) struct HerdFence {

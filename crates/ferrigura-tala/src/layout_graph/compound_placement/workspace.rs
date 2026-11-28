@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use super::fitting::{fit, position_children};
 use super::leaf::{LocalInputs, place_children};
+use super::orientation::orient_source_interior;
 use super::{FittedContainer, Herds, MAX_NEAR_WORK, PlacedBody, ScopePlan, Visit, assign_nears};
 use crate::layout_graph::LayoutGraph;
 use crate::sizeless::HerdFence;
@@ -65,20 +66,15 @@ pub(in crate::layout_graph) fn place_all(
             projection.from = node_slots[&edge.from];
             projection.to = node_slots[&edge.to];
         }
-        let direct = place_children(
-            &LocalInputs {
-                input,
-                graph: &projected,
-                authored: graph,
-                node_slots: &node_slots,
-                edge_slots: &edge_slots,
-                interiors: &interiors,
-            },
-            scope,
-            &nears,
-            &herds,
-            seed,
-        )?;
+        let local = LocalInputs {
+            input,
+            graph: &projected,
+            authored: graph,
+            node_slots: &node_slots,
+            edge_slots: &edge_slots,
+            interiors: &interiors,
+        };
+        let direct = place_children(&local, scope, &nears, &herds, seed)?;
         for hint in nears {
             global_nears[node_slots[&hint.id]]
                 .extend(hint.nears.iter().map(|near| node_slots[near]));
@@ -101,6 +97,7 @@ pub(in crate::layout_graph) fn place_all(
                 nodes.push(frame);
             }
         }
+        orient_source_interior(&local, scope, inherited, &herds, &mut nodes)?;
         let mut container = None;
         if let Some(id) = scope.container {
             let slot = node_slots[&id];

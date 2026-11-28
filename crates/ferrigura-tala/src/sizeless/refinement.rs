@@ -487,7 +487,8 @@ impl<'a> Refinement<'a> {
         let cell = cell_size(bodies);
         let mut scorer = EdgeCost::new(graph, bodies, cell, order.obstacles)?;
         scorer.restore_full_turn_cost();
-        let crossing_cost = CROSSING_COST_WEIGHT * (scorer.turn_cost() / TURN_PENALTY_MULTIPLIER);
+        let edge_count = u32::try_from(edges.len()).map_err(|_| Error::WorkLimit)?;
+        let crossing_cost = CROSSING_COST_WEIGHT * f64::from(edge_count) * scorer.max_edge_length();
         Ok(Self {
             nodes: bodies.to_vec(),
             order: order.obstacles,

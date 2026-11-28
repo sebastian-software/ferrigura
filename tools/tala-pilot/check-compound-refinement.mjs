@@ -8,6 +8,7 @@ import {
   disconnectedCompounds,
   mirroredCompound,
   mixedCompound,
+  sourceFrame,
 } from './fixtures/compound-packing.mjs';
 
 const [reference, tracedReference, rust] = process.argv.slice(2).map((path) => resolve(path));
@@ -22,6 +23,7 @@ let alignedBodies = 0;
 let rescaledBodies = 0;
 let packedBodies = 0;
 let localMirrors = 0;
+let verticalTurns = 0;
 
 function compareScore(actual, expected, context) {
   const sameFloat = (got, want, term) => {
@@ -57,7 +59,11 @@ fixtures.push(
   ['x mirror across a frame attachment', JSON.stringify(mirroredCompound('x')), 'true false'],
   ['y mirror across a frame attachment', JSON.stringify(mirroredCompound('y')), 'false true']
 );
-for (const [fixture, input, mirror] of fixtures) {
+fixtures.push(
+  ['source frame turning down', JSON.stringify(sourceFrame('TB')), null, true],
+  ['source frame turning up', JSON.stringify(sourceFrame('BT')), null, true]
+);
+for (const [fixture, input, mirror, sourceTurn] of fixtures) {
   const options = { input, encoding: 'utf8', maxBuffer: 8_000_000, timeout: 30_000 };
   const traced = spawnSync(tracedReference, ['--default'], {
     ...options,
@@ -67,6 +73,7 @@ for (const [fixture, input, mirror] of fixtures) {
       TALA_PILOT_TRACE_COMPOUND_BODIES: '1',
       TALA_PILOT_TRACE_COMPOUND_SCORES: '1',
       TALA_PILOT_TRACE_COMPOUND_DIRECTIONS: '1',
+      TALA_PILOT_TRACE_SOURCE_TURN: '1',
     },
   });
   assert.ifError(traced.error);
@@ -78,6 +85,13 @@ for (const [fixture, input, mirror] of fixtures) {
       .filter((line) => line === `TALA_PILOT_COMPOUND_DIRECTIONS ${mirror}`);
     assert.equal(observed.length, seeds.length, fixture);
     localMirrors += observed.length;
+  }
+  if (sourceTurn) {
+    const accepted = traced.stderr
+      .split('\n')
+      .filter((line) => line.startsWith('TALA_PILOT_SOURCE_TURN '));
+    assert.equal(accepted.length, seeds.length, fixture);
+    verticalTurns += accepted.length;
   }
   const records = traced.stderr
     .split('\n')
@@ -176,3 +190,4 @@ console.log(
 console.log(
   `Matched ${localMirrors} actual local direction mirrors across rooted frame attachments.`
 );
+console.log(`Matched ${verticalTurns} source-frame quarter turns before frame fitting.`);

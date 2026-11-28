@@ -83,6 +83,12 @@
   "internal/placement/cluster_optimization_test.go#TestFlipClustersGapReduce": [
     "sizeless::refinement::tests::flip_clusters_gap_reduce"
   ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationCountsSemanticBoundaryArrows": [
+    "layout_graph::compound_placement::orientation::tests::container_orientation_counts_semantic_boundary_arrows"
+  ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationFollowsSurroundingFlow": [
+    "layout_graph::compound_placement::orientation::tests::container_orientation_follows_surrounding_flow"
+  ],
   "internal/placement/dejitter_test.go#TestBasicDejitter": [
     "sizeless::dejitter::tests::basic_dejitter"
   ],

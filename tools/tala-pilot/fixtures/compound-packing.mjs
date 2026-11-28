@@ -89,3 +89,62 @@ export function mirroredCompound(axis) {
   }
   return graph;
 }
+
+export function sourceFrame(direction) {
+  const names = ['a0', 'a1', 'a2', 'x0', 'x1', 'x2'];
+  const dimensions =
+    direction === 'TB'
+      ? [
+          [55, 86],
+          [104, 79],
+          [111, 172],
+          [129, 118],
+          [158, 146],
+          [88, 79],
+        ]
+      : [
+          [142, 143],
+          [123, 41],
+          [133, 50],
+          [58, 77],
+          [102, 74],
+          [104, 62],
+        ];
+  const node = (id, parentId, width, height, isGroup = false) => ({
+    id,
+    parentId,
+    isGroup,
+    width,
+    height,
+    shape: 'rect',
+    label: '',
+    labelWidth: 0,
+    labelHeight: 0,
+  });
+  const nodes = [
+    node('Source', null, 0, 0, true),
+    ...names.map((id, i) => node(id, i < 3 ? 'Source' : null, ...dimensions[i])),
+  ];
+  const connect = [
+    ['a0', 'a1'],
+    ['a0', 'a2'],
+    ['a1', 'a2'],
+    ['Source', 'x0'],
+    ['Source', 'x1'],
+    ['Source', 'x2'],
+    ['x0', 'x1'],
+    ['x1', 'x2'],
+    ['x2', 'x0'],
+  ];
+  const edges = connect.map(([source, target], index) => ({
+    source,
+    target,
+    id: `e${index}`,
+    sourceArrow: false,
+    targetArrow: true,
+    label: '',
+    labelWidth: 0,
+    labelHeight: 0,
+  }));
+  return { direction, nodes, edges };
+}
