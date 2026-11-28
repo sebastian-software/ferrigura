@@ -1,4 +1,7 @@
 func tracePilotPlacementBodies(p *pipeline, stage string, index int) {
+	if os.Getenv("TALA_PILOT_TRACE_STAGE_ORDER") == "1" {
+		fmt.Fprintf(os.Stderr, "TALA_PILOT_STAGE_ORDER %s\n", stage)
+	}
 	if os.Getenv("TALA_PILOT_TRACE_PLACEMENT_BODIES") != "1" {
 		return
 	}
