@@ -7,6 +7,7 @@ name = "ferrigura-tala"
 version = "0.10.0"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]
