@@ -87,6 +87,9 @@
   "internal/engine/compound_candidate_test.go#TestCompoundCandidateSkipsFixedAndOrdinaryDrawings": [
     "compound::tests::rigid_candidate_skips_fixed_and_ordinary_drawings"
   ],
+  "internal/engine/pipeline_correctness_test.go#TestRunAllStagesResetsRouteDerivedStateBeforeFirstStage": [
+    "source_engine::route_reset::tests::run_all_stages_resets_route_derived_state_before_first_stage"
+  ],
   "internal/engine/pipeline_correctness_test.go#TestRunAllStagesStopsAfterCancellation": [
     "source_engine::pipeline::tests::run_all_stages_stops_after_cancellation"
   ],

@@ -22,6 +22,7 @@ pub(crate) mod placement_scope;
 mod preprocess;
 pub use preprocess::{DecorationScenario, LoopScenario};
 mod prescale;
+mod route_reset;
 
 /// Observes the measured graph immediately after the first Go pipeline stage.
 ///
@@ -81,7 +82,10 @@ impl pipeline::Workspace for SourceStartup {
 
     fn reset_clusters(&mut self) {}
 
-    fn reset_full_layout_route_state(&mut self) {}
+    fn reset_full_layout_route_state(&mut self) {
+        let root = self.arena.root();
+        route_reset::reset(&mut self.arena, root);
+    }
 
     fn run_stage(
         &mut self,

@@ -435,8 +435,9 @@ impl CloneProjection<'_> {
         if let Some(&facts) = self.source.sequence_edge_facts.get(&edge) {
             self.target.sequence_edge_facts.insert(cloned, facts);
         }
-        if let Some(&anchor) = self.source.edge_label_anchors.get(&edge) {
-            self.target.edge_label_anchors.insert(cloned, anchor);
+        if let Some(mut label) = self.source.edge_labels.get(&edge).copied() {
+            label.fixed = false;
+            self.target.edge_labels.insert(cloned, label);
         }
         if let Some(points) = self.source.edge_routes.get(&edge) {
             let mut route = Vec::new();

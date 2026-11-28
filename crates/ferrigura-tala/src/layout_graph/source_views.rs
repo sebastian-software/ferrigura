@@ -26,7 +26,7 @@ pub(crate) struct GraphArena {
     pub(crate) ordered_graph: LayoutGraph,
     pub(crate) node_state: Vec<NodeState>,
     pub(crate) edge_routes: HashMap<usize, Vec<Point>>,
-    pub(crate) edge_label_anchors: HashMap<usize, Anchor>,
+    pub(crate) edge_labels: HashMap<usize, EdgeLabelState>,
     pub(crate) cluster_records: Vec<ClusterView>,
     pub(crate) sequence_records: Vec<SequenceView>,
     pub(crate) tree_records: Vec<TreeView>,
@@ -64,6 +64,13 @@ pub(crate) struct GraphView {
     pub(crate) routing_costs: RoutingCosts,
     pub(crate) edge_length_cache: HashMap<u64, f64>,
     entities: GraphEntities,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct EdgeLabelState {
+    pub(crate) anchor: Option<Anchor>,
+    pub(crate) percentage: f64,
+    pub(crate) fixed: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -209,7 +216,7 @@ impl GraphArena {
                 .collect(),
             ordered_graph,
             edge_routes: HashMap::new(),
-            edge_label_anchors: HashMap::new(),
+            edge_labels: HashMap::new(),
             cluster_records: Vec::new(),
             sequence_records: Vec::new(),
             tree_records: Vec::new(),

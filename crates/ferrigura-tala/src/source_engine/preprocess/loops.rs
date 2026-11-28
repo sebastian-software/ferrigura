@@ -75,9 +75,7 @@ fn update_offsets(arena: &mut GraphArena, slot: usize) {
     ));
     for (edge_id, edge) in loops {
         if edge.label.is_some() {
-            arena
-                .edge_label_anchors
-                .insert(edge_id, Anchor::OutsideTopCenter);
+            arena.edge_labels.entry(edge_id).or_default().anchor = Some(Anchor::OutsideTopCenter);
         }
         arena.edge_routes.remove(&edge_id);
     }
@@ -128,7 +126,12 @@ impl LoopScenario {
                 .view(root)
                 .edges
                 .iter()
-                .map(|edge| arena.edge_label_anchors.contains_key(edge))
+                .map(|edge| {
+                    arena
+                        .edge_labels
+                        .get(edge)
+                        .is_some_and(|label| label.anchor == Some(Anchor::OutsideTopCenter))
+                })
                 .collect(),
         })
     }
