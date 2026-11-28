@@ -12,6 +12,11 @@ use crate::sizeless::measured::MeasuredComponent;
 use crate::sizeless::{FrameDescendant, clear_rotated_scope, directed_mirror_axes};
 use crate::{Error, NodeGeometry, Point};
 
+pub(super) struct DirectedComponent {
+    pub contents: HashMap<i64, Vec<PlacedBody>>,
+    pub axes: (bool, bool),
+}
+
 pub(super) fn direct_compound_component(
     state: &LocalInputs<'_>,
     scope: &Scope,
@@ -19,7 +24,7 @@ pub(super) fn direct_compound_component(
     bodies: &mut [NodeGeometry],
     descendants: &[FrameDescendant],
     orientation: &mut OrientationTrial,
-) -> Result<HashMap<i64, Vec<PlacedBody>>, Error> {
+) -> Result<DirectedComponent, Error> {
     let mut positioned = bodies.to_vec();
     let mut ids = component.node_ids.clone();
     for child in descendants {
@@ -60,7 +65,10 @@ pub(super) fn direct_compound_component(
         orientation,
     );
     if !flip_x && !flip_y {
-        return Ok(HashMap::new());
+        return Ok(DirectedComponent {
+            contents: HashMap::new(),
+            axes: (false, false),
+        });
     }
 
     let mut reachable = vec![false; ids.len()];
@@ -166,7 +174,10 @@ pub(super) fn direct_compound_component(
             })
         })
         .collect();
-    Ok(interiors)
+    Ok(DirectedComponent {
+        contents: interiors,
+        axes: (flip_x, flip_y),
+    })
 }
 
 #[derive(Default)]
@@ -474,6 +485,7 @@ mod tests {
             edge_slots: &edge_slots,
             interiors: &HashMap::new(),
             common_uncles: &vec![None; graph.nodes.len()],
+            clusters: Default::default(),
         };
         let herds = Herds::new(&graph, &node_slots, &[]).unwrap();
         let mut nodes = [0.0, 400.0, 800.0]

@@ -27,6 +27,7 @@ impl ClusterMember {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct ClusterRefinement {
     pub vessel: usize,
     pub arrangement: Arrangement,
@@ -36,11 +37,25 @@ pub(crate) struct ClusterRefinement {
     pub padding: f64,
 }
 
+impl ClusterRefinement {
+    pub(crate) fn mirror_members(&mut self, vessel: &crate::NodeGeometry, axes: (bool, bool)) {
+        for member in &mut self.members {
+            if axes.0 {
+                member.offset.x = vessel.width - member.offset.x - member.width;
+            }
+            if axes.1 {
+                member.offset.y = vessel.height - member.offset.y - member.height;
+            }
+        }
+    }
+}
+
 impl Refinement<'_> {
     pub(super) fn optimize_clusters(
         &mut self,
         clusters: &mut [ClusterRefinement],
         links: &mut [Option<ClusterLink>],
+        only_flip: bool,
         work: &mut Work,
     ) -> Result<bool, Error> {
         let mut changed = false;
@@ -52,7 +67,7 @@ impl Refinement<'_> {
                 }
                 changed = true;
             }
-            if cluster.external.is_empty() {
+            if only_flip || cluster.external.is_empty() {
                 continue;
             }
             changed |= self.align_cluster(cluster, work)?;

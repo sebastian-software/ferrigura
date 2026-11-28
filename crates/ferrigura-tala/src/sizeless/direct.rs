@@ -81,14 +81,15 @@ pub(crate) fn place_flat_subgraph_for_trial(
 /// # Errors
 /// Returns an error for unsupported topology or invalid placement geometry.
 pub fn direct_flat_component(graph: &Graph, bodies: &mut [NodeGeometry]) -> Result<(), Error> {
-    direct_flat_component_for_trial(graph, bodies, &mut OrientationTrial::default())
+    direct_flat_component_for_trial(graph, bodies, &mut OrientationTrial::default())?;
+    Ok(())
 }
 
 pub(crate) fn direct_flat_component_for_trial(
     graph: &Graph,
     bodies: &mut [NodeGeometry],
     orientation: &mut OrientationTrial,
-) -> Result<(), Error> {
+) -> Result<(bool, bool), Error> {
     if bodies.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
         return Err(Error::WorkLimit);
     }
@@ -156,7 +157,7 @@ pub(crate) fn direct_flat_component_for_trial(
             body.y = -body.y - body.height + reserve.top - reserve.bottom;
         }
     }
-    Ok(())
+    Ok((mirror_x, mirror_y))
 }
 
 pub(crate) fn directed_mirror_axes(

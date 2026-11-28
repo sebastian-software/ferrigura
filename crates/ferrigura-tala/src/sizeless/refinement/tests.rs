@@ -212,6 +212,7 @@ fn flip_clusters_gap_reduce() {
         stage.optimize_clusters(
             std::slice::from_mut(&mut cluster),
             &mut links,
+            false,
             &mut Work::new(MAX_OPTIMIZATION_WORK)
         ),
         Ok(true)
@@ -255,6 +256,7 @@ fn optimize_clusters_rejected_flip_retains_desired_arrangement() {
         stage.optimize_clusters(
             std::slice::from_mut(&mut cluster),
             &mut links,
+            false,
             &mut Work::new(MAX_OPTIMIZATION_WORK)
         ),
         Ok(false)

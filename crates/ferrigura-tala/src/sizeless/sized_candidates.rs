@@ -24,7 +24,7 @@ use crate::{Error, Graph, NodeGeometry, Point};
 mod adjustments;
 mod compaction;
 mod frames;
-pub(crate) use self::frames::optimize_scoped_bodies;
+pub(crate) use self::frames::{ScopedCosts, optimize_scoped_bodies};
 mod join;
 
 pub use compaction::{

@@ -550,6 +550,26 @@ pub fn compound_node_placement_checkpoint(
     .scopes)
 }
 
+/// Captures the installed root clusters and active bodies after compound placement.
+///
+/// # Errors
+/// Rejects unsupported grouping and invalid or exhausted placement work.
+pub fn grouped_compound_placement_checkpoint(
+    graph: &Graph,
+    seed: i64,
+) -> Result<impl Serialize, Error> {
+    let mut translated = LayoutGraph::translate(graph)?;
+    translated.prescale();
+    let topology = translated.tree_preprocess()?;
+    let (_, grouped) = compound_placement::workspace::place_grouped(
+        &translated,
+        &topology,
+        seed,
+        &mut OrientationTrial::default(),
+    )?;
+    Ok(grouped.capture(&translated))
+}
+
 pub(crate) fn wrap_compound_frame(graph: &LayoutGraph, frame: usize, nodes: &mut [NodeGeometry]) {
     compound_placement::fitting::wrap(graph, frame, nodes);
 }

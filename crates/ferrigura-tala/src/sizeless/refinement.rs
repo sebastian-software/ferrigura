@@ -190,7 +190,7 @@ pub(crate) fn refine_component(
     if !topology.cluster_refinements.is_empty() {
         let mut links = topology.clusters.to_vec();
         let changed =
-            pass.optimize_clusters(topology.cluster_refinements, &mut links, &mut work)?;
+            pass.optimize_clusters(topology.cluster_refinements, &mut links, false, &mut work)?;
         observe(Stage::OptimizeClusters, &pass.nodes);
         if changed {
             pass.align(&mut work)?;
@@ -211,6 +211,20 @@ pub(crate) fn refine_component(
         observe(Stage::BinPack, &pass.nodes);
     }
     Ok(pass.nodes)
+}
+
+pub(crate) fn optimize_local_clusters(
+    graph: &Graph,
+    bodies: &mut [NodeGeometry],
+    order: PlacementOrder<'_>,
+    clusters: &mut [ClusterRefinement],
+    links: &mut [Option<ClusterLink>],
+) -> Result<(), Error> {
+    let mut pass = Refinement::new(graph, bodies, order)?;
+    pass.scorer.set_clusters(links);
+    pass.optimize_clusters(clusters, links, true, &mut Work::new(MAX_OPTIMIZATION_WORK))?;
+    bodies.clone_from_slice(&pass.nodes);
+    Ok(())
 }
 
 fn pad(nodes: &mut [NodeGeometry]) {
