@@ -156,6 +156,7 @@ pub(crate) struct LayoutNode {
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct PackingDecoration {
     pub label_position: Option<CaptionPosition>,
+    pub label_position_fixed: bool,
     pub icon_position: Option<CaptionPosition>,
     pub icon_position_fixed: bool,
     pub is_3d: bool,

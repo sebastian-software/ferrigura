@@ -25,14 +25,18 @@ pub(crate) enum FrameScore {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
 pub(super) struct Score {
+    pub(super) decoration_body_overlaps: usize,
+    pub(super) decoration_pairs: usize,
     excess_area: f64,
     footprint: f64,
 }
 
 impl Score {
     pub(super) const WORST: Self = Self {
+        decoration_body_overlaps: usize::MAX,
+        decoration_pairs: usize::MAX,
         excess_area: f64::INFINITY,
         footprint: f64::INFINITY,
     };
@@ -137,6 +141,7 @@ impl FrameScore {
         Score {
             excess_area,
             footprint: footprint(width, height) + shortfall * shortfall * 0.5,
+            ..Score::default()
         }
     }
 }
@@ -173,7 +178,8 @@ mod tests {
             single.score(210.0, 60.0),
             Score {
                 excess_area: 0.0,
-                footprint: 23_850.0
+                footprint: 23_850.0,
+                ..Score::default()
             }
         );
 
@@ -190,7 +196,8 @@ mod tests {
             grid.score(210.0, 60.0),
             Score {
                 excess_area: 5_500.0,
-                footprint: 23_850.0
+                footprint: 23_850.0,
+                ..Score::default()
             }
         );
     }
@@ -209,9 +216,37 @@ mod tests {
                 FrameScore::desired(requested).score(width, height),
                 Score {
                     excess_area: 0.0,
-                    footprint: legacy
+                    footprint: legacy,
+                    ..Score::default()
                 }
             );
         }
+    }
+
+    #[test]
+    fn packing_score_orders_collision_and_frame_costs() {
+        let with_collision = Score {
+            decoration_body_overlaps: 1,
+            footprint: 10.0,
+            ..Score::default()
+        };
+        let clear = Score {
+            excess_area: 1e19,
+            footprint: 1e20,
+            ..Score::default()
+        };
+        let within_frame = Score {
+            footprint: 1e25,
+            ..Score::default()
+        };
+        assert!(clear < with_collision);
+        assert!(within_frame < clear);
+        assert!(
+            clear
+                < Score {
+                    decoration_pairs: 1,
+                    ..Score::default()
+                }
+        );
     }
 }

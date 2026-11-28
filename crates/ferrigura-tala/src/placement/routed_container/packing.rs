@@ -384,13 +384,17 @@ impl<'a> Pass<'a> {
                 border_radius: edge.border_radius.as_deref(),
             })
             .collect();
+        let root = &self.graph.nodes[index];
+        let modifiers = root.packing_decoration;
         if choose_box(
             Frame {
                 node: index,
                 original: body_box(original),
                 proposed: body_box(&nodes[index]),
-                fixed_origin: self.graph.nodes[index].fixed_top_left.is_some(),
-                supports_rectangular_shrink: self.graph.nodes[index].shape == Shape::Square,
+                fixed_origin: root.fixed_top_left.is_some(),
+                supports_rectangular_shrink: root.shape == Shape::Square
+                    && !modifiers.is_3d
+                    && !modifiers.is_multiple,
             },
             &descendants,
             &routes,
