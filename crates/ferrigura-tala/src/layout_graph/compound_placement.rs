@@ -273,18 +273,18 @@ fn assign_nears(
         .iter()
         .map(|edge| key(edge.from, edge.to))
         .collect();
-    let mut nears = vec![BTreeSet::new(); scope.nodes.len()];
+    let mut nears = super::reachability::Nears::new();
     let mut remaining_references = MAX_NEAR_REFERENCES;
     for siblings in siblings_by_uncle.values() {
         let mut pending = siblings.iter();
         while let Some(&first) = pending.next() {
             for &second in pending.clone() {
                 *work = work.checked_sub(1).ok_or(Error::WorkLimit)?;
-                if !connected.contains(&key(first, second)) && nears[order[&first]].insert(second) {
+                if !connected.contains(&key(first, second)) && nears.add(Some(first), Some(second))
+                {
                     remaining_references = remaining_references
                         .checked_sub(2)
                         .ok_or(Error::WorkLimit)?;
-                    nears[order[&second]].insert(first);
                 }
             }
         }
@@ -292,10 +292,9 @@ fn assign_nears(
     Ok(scope
         .nodes
         .iter()
-        .zip(nears)
-        .map(|(&id, members)| NodeNears {
+        .map(|&id| NodeNears {
             id,
-            nears: members.into_iter().collect(),
+            nears: nears.neighbors(id).collect(),
             herd: None,
         })
         .collect())
