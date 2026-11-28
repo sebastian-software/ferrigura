@@ -186,6 +186,7 @@ pub(crate) struct OrientationTrial {
     pub source_eligible: bool,
     pub distinct_directions: bool,
     pub direction_eligible: bool,
+    pub separate_loop_corners: bool,
 }
 
 /// The ordinary pipeline takes a vertical turn locally. Horizontal turns are

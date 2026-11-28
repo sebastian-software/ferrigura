@@ -164,6 +164,7 @@ fn positioned_optimizer(
             entities: &order,
         },
         &[],
+        false,
     )
     .unwrap();
     optimizer.state.phase.rng = GoRand::new(1);

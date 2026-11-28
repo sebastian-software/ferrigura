@@ -9,9 +9,10 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use super::sized_candidates::optimize_sized_with_loop_corners;
 use super::sized_cost::{Bounds, opposite};
 use super::transition::loop_reservations;
-use super::{PlacementOrder, optimize_sized_phase, preferred_direction};
+use super::{PlacementOrder, preferred_direction};
 use crate::layout_graph::OrientationTrial;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, valid_dimension};
 
@@ -47,7 +48,11 @@ pub(crate) fn place_flat_component_for_trial(
 ) -> Result<Vec<NodeGeometry>, Error> {
     let bodies = place_flat_subgraph_for_trial(graph, seed, order, orientation)?;
     let mut components = [bodies];
-    crate::placement::combine_flat_components(graph, &mut components)?;
+    crate::placement::combine_flat_components_with_loop_corners(
+        graph,
+        &mut components,
+        orientation.separate_loop_corners,
+    )?;
     let [placed] = components;
     Ok(placed)
 }
@@ -70,7 +75,8 @@ pub(crate) fn place_flat_subgraph_for_trial(
     order: PlacementOrder<'_>,
     orientation: &mut OrientationTrial,
 ) -> Result<Vec<NodeGeometry>, Error> {
-    let mut bodies = optimize_sized_phase(graph, seed, order)?;
+    let mut bodies =
+        optimize_sized_with_loop_corners(graph, seed, order, orientation.separate_loop_corners)?;
     direct_flat_component_for_trial(graph, &mut bodies, orientation)?;
     Ok(bodies)
 }
@@ -148,7 +154,7 @@ pub(crate) fn direct_flat_component_for_trial(
         graph.edges.len(),
         orientation,
     );
-    let loop_reserves = loop_reservations(graph, bodies);
+    let loop_reserves = loop_reservations(graph, bodies, orientation.separate_loop_corners);
     for (body, reserve) in bodies.iter_mut().zip(loop_reserves) {
         if mirror_x {
             body.x = -body.x - body.width + reserve.left - reserve.right;

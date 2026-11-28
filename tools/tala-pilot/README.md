@@ -346,10 +346,12 @@ geometry, where the external route inventory carries the ownership decision.
 `check-loop-scope.mjs` takes the pinned D2 checkout and compares the painted
 collision pairs, work, and repair decisions on positioned loop scopes. Pass
 the Ferrigura example executable and Rust pilot as the second and third
-arguments to check both isolated multi-loop diagrams through layout.
-The accepted retry separates two loops across opposite corners. The rejected
-retry keeps the incumbent when a collision pair gets worse even though the
-aggregate conflict count falls. Both diagrams are in the public geometry and SVG suite.
+arguments to check the isolated and connected rectangular diagrams through
+layout. The connected cases cover a clean graph, a retry that changes
+multiple hosts, a host with mixed arrowheads, and a wide loop reserve that
+affects placement. A retry can reduce the total number of conflicts and
+still be rejected when it worsens an individual collision pair. The
+diagrams are also in the public geometry and SVG suite.
 
 `check-shortcut-routes.mjs` runs the pinned shortcut fixtures against the
 native transaction and checks path order, cancellation, and protection for

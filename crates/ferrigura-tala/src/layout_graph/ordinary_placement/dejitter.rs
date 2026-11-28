@@ -79,6 +79,7 @@ pub(crate) fn dejitter_initial_routes(
         &mut nodes,
         &mut paths,
         DejitterTopology {
+            separate_loop_corners: false,
             cluster_nodes: &cluster_nodes,
             tree_nodes: &tree_nodes,
             incident_order: Some(&incidence),

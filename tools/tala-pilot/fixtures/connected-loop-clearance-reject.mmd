@@ -1,0 +1,10 @@
+flowchart LR
+  A["A"]
+  B["Database"]
+  C["Event worker"]
+  A --> B
+  B --> C
+  C --> A
+  A -->|Wait for a response| A
+  A -->|Check the next batch| A
+  A -->|Pick audit entry| A
