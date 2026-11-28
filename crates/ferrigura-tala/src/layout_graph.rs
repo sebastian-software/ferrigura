@@ -653,6 +653,23 @@ pub fn compound_routing_order_checkpoint(graph: &Graph) -> Result<impl Serialize
     CompoundRoutingOrder::new(&graph)
 }
 
+/// Records the routing inventory of a fully refined grouped compound seed.
+///
+/// # Errors
+/// Rejects unsupported grouping and invalid or exhausted placement work.
+#[doc(hidden)]
+pub fn grouped_compound_routing_order_checkpoint(
+    graph: &Graph,
+    seed: i64,
+) -> Result<impl Serialize, Error> {
+    let mut graph = LayoutGraph::translate(graph)?;
+    graph.prescale();
+    let (mut grouped, _) =
+        refine_grouped_compound(&graph, seed, false, &mut OrientationTrial::default())?;
+    let topology = graph.tree_preprocess()?;
+    CompoundRoutingOrder::restored_grouped(&graph, topology, &mut grouped)
+}
+
 /// Returns positioned rectangular compound bodies at the routing boundary,
 /// in D2 authored traversal order.
 ///
@@ -770,6 +787,7 @@ pub fn grouped_compound_refinement_checkpoint(
     translated.prescale();
     let (mut grouped, refinement) =
         refine_grouped_compound(&translated, seed, true, &mut OrientationTrial::default())?;
+    grouped.expand();
     let cleanup = grouped.capture(&translated);
     pad_grouped_compound(&mut grouped)?;
     Ok(Capture {
@@ -828,7 +846,6 @@ fn refine_grouped_compound(
     )?;
     apply_positions(&mut grouped, &bodies)?;
     apply_cluster_refinements(&mut grouped, geometry)?;
-    grouped.expand();
     Ok((grouped, refinement))
 }
 
@@ -847,6 +864,7 @@ pub(crate) fn grouped_compound_routing_geometry(
     use crate::ovg_seed::flat_search::RoutingCluster;
 
     let (mut grouped, _) = refine_grouped_compound(translated, seed, false, orientation)?;
+    grouped.expand();
     pad_grouped_compound(&mut grouped)?;
     let nodes = grouped
         .authored

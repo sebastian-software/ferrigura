@@ -57,32 +57,39 @@ for (const fixture of ['with-inner-frame', 'with-outer-cycle']) {
   fixtures.push([fixture, input]);
 }
 
-for (const [fixture, input] of fixtures) {
+const twoScopes = await readFile(
+  new URL('corpus/compound-routing-preparation/two-nested-scopes.measured.json', import.meta.url),
+  'utf8'
+);
+const { clusters: twoGroups } = JSON.parse(
+  execFileSync(rust, ['--leaf-clusters'], { input: twoScopes })
+);
+assert.equal(twoGroups.length, 2);
+assert(twoGroups.every(({ container }) => container !== null));
+assert.notEqual(twoGroups[0].container, twoGroups[1].container);
+fixtures.push(['two nested scopes', twoScopes, true]);
+
+const seededOrders = new Set();
+for (const [fixture, input, seeded] of fixtures) {
   const options = { input, encoding: 'utf8', maxBuffer: 8_000_000, timeout: 30_000 };
   const translated = JSON.parse(execFileSync(rust, ['--translate'], options));
-  const order = JSON.parse(execFileSync(rust, ['--compound-routing-order'], options));
-  const nodes = (indices) => indices.map((index) => translated.nodes[index].id);
-  const edges = (indices) => indices.map((index) => translated.edges[index].id);
-  const expected = {
-    nodes: order.nodes.map((index) => ({
-      id: translated.nodes[index].id,
-      parent: order.parents[index] === null ? null : translated.nodes[order.parents[index]].id,
-      children: nodes(order.children[index + 1]),
-      incident: edges(order.incident[index]),
-    })),
-    edges: edges(order.edges),
-    roots: nodes(order.children[0]),
-    containers: nodes(order.containers),
-    subgraphs: order.subgraphs.map((scope) => ({
-      nodes: nodes(scope.nodes),
-      edges: edges(scope.edges),
-    })),
-  };
-  if (order.edges.some((index, i) => i !== index)) reordered++;
-  if (order.subgraphs.length > 1 && order.subgraphs.some(({ edges }) => edges.length === 0)) {
-    disconnected++;
-  }
+  const stable = seeded
+    ? null
+    : JSON.parse(execFileSync(rust, ['--compound-routing-order'], options));
+  const graph = JSON.parse(input);
   for (const seed of [1, 2, 3]) {
+    const order = stable ?? JSON.parse(
+      execFileSync(rust, ['--grouped-compound-routing-order'], {
+        ...options,
+        input: JSON.stringify({ graph, seed }),
+      })
+    );
+    if (seeded) seededOrders.add(order.nodes.join(','));
+    const expected = inventory(order, translated);
+    if (order.edges.some((index, i) => i !== index)) reordered++;
+    if (order.subgraphs.length > 1 && order.subgraphs.some(({ edges }) => edges.length === 0)) {
+      disconnected++;
+    }
     const label = `${fixture} seed ${seed}`;
     const flags = ['--seed', String(seed)];
     const traced = spawnSync(tracedReference, flags, {
@@ -116,8 +123,29 @@ for (const [fixture, input] of fixtures) {
   }
 }
 
+assert.equal(seededOrders.size, 2, 'Two vessel orders must be exercised by the requested seeds.');
 assert(reordered > 0, 'At least one fixture must reorder authored edges.');
 assert(disconnected > 0, 'The split must retain an edgeless component between routed ones.');
 console.log(
   `Matched ${partitions} compound routing partitions and ${incidentEdges} ordered incidences against pinned Go.`
 );
+
+function inventory(order, translated) {
+  const nodes = (indices) => indices.map((index) => translated.nodes[index].id);
+  const edges = (indices) => indices.map((index) => translated.edges[index].id);
+  return {
+    nodes: order.nodes.map((index) => ({
+      id: translated.nodes[index].id,
+      parent: order.parents[index] === null ? null : translated.nodes[order.parents[index]].id,
+      children: nodes(order.children[index + 1]),
+      incident: edges(order.incident[index]),
+    })),
+    edges: edges(order.edges),
+    roots: nodes(order.children[0]),
+    containers: nodes(order.containers),
+    subgraphs: order.subgraphs.map((scope) => ({
+      nodes: nodes(scope.nodes),
+      edges: edges(scope.edges),
+    })),
+  };
+}

@@ -34,13 +34,27 @@ impl CompoundRoutingOrder {
     pub(crate) fn new(graph: &LayoutGraph) -> Result<Self, Error> {
         let mut topology = graph.tree_preprocess()?;
         if !graph.leaf_clusters(&topology, &[])?.clusters.is_empty() {
-            let nears = restore_grouped(graph, &mut topology)?;
-            return Self::restored(graph, topology, nears);
+            // With one vessel its generated ID cannot change expansion order.
+            let mut workspace =
+                ClusterWorkspace::collapse(graph, &topology, &[], 1, &mut GoRand::new(1))?;
+            if workspace.clusters.len() != 1 {
+                return Err(Error::UnsupportedGraph);
+            }
+            return Self::restored_grouped(graph, topology, &mut workspace);
         }
         let plan = ScopePlan::after_grouping(graph, &topology, true)?;
         let nears = restore_scopes(graph, &plan, |node, edge| {
             append_incidence(&mut topology.incident[node], edge);
         })?;
+        Self::restored(graph, topology, nears)
+    }
+
+    pub(in crate::layout_graph) fn restored_grouped(
+        graph: &LayoutGraph,
+        mut topology: TreePreprocess,
+        grouped: &mut ClusterWorkspace,
+    ) -> Result<Self, Error> {
+        let nears = restore_grouped(graph, &mut topology, grouped)?;
         Self::restored(graph, topology, nears)
     }
 
@@ -157,17 +171,11 @@ impl CompoundRoutingOrder {
 fn restore_grouped(
     graph: &LayoutGraph,
     topology: &mut TreePreprocess,
+    workspace: &mut ClusterWorkspace,
 ) -> Result<Vec<Vec<usize>>, Error> {
     if topology.nodes.len() != graph.nodes.len() || topology.edges.len() != graph.edges.len() {
         return Err(Error::UnsupportedGraph);
     }
-    // With one vessel, its seed-dependent identity cannot change the order
-    // in which grouping appends authored leaves during cleanup.
-    let mut workspace = ClusterWorkspace::collapse(graph, topology, &[], 1, &mut GoRand::new(1))?;
-    let [cluster] = workspace.clusters.as_slice() else {
-        return Err(Error::UnsupportedGraph);
-    };
-    let members = cluster.members.clone();
     let collapsed = workspace.project_layout(graph)?;
     let plan =
         ScopePlan::after_grouping(&collapsed, &TreePreprocess::from_authored(&collapsed), true)?;
@@ -180,10 +188,14 @@ fn restore_grouped(
         );
     })?;
     let mut nears = vec![Vec::new(); graph.nodes.len()];
+    let mut work = MAX_NEAR_WORK;
     for (index, links) in hints.iter().enumerate() {
-        let from = restored_members(&endpoints[index], &members);
+        let from = restored_members(&endpoints[index], workspace);
         for &near in links {
-            let to = restored_members(&endpoints[near], &members);
+            let to = restored_members(&endpoints[near], workspace);
+            work = work
+                .checked_sub(from.len().saturating_mul(to.len()))
+                .ok_or(Error::WorkLimit)?;
             for &owner in from {
                 nears[owner].extend(to.iter().copied());
             }
@@ -196,19 +208,26 @@ fn restore_grouped(
     };
     topology.nodes = workspace
         .nodes
-        .into_iter()
+        .iter()
+        .copied()
         .map(authored)
         .collect::<Result<_, _>>()?;
-    topology.edges = workspace.edges;
+    topology.edges.clone_from(&workspace.edges);
     topology.containers = workspace
         .containers
-        .into_iter()
-        .map(|children| children.into_iter().map(authored).collect::<Result<_, _>>())
+        .iter()
+        .map(|children| {
+            children
+                .iter()
+                .copied()
+                .map(authored)
+                .collect::<Result<_, _>>()
+        })
         .collect::<Result<_, _>>()?;
     topology.incident = workspace
         .authored
-        .into_iter()
-        .map(|node| node.incident)
+        .iter()
+        .map(|node| node.incident.clone())
         .collect();
     for neighbors in &mut nears {
         neighbors.sort_unstable_by_key(|&slot| graph.nodes[slot].id);
@@ -217,10 +236,10 @@ fn restore_grouped(
     Ok(nears)
 }
 
-fn restored_members<'a>(endpoint: &'a Endpoint, members: &'a [usize]) -> &'a [usize] {
+fn restored_members<'a>(endpoint: &'a Endpoint, workspace: &'a ClusterWorkspace) -> &'a [usize] {
     match endpoint {
         Endpoint::Node(node) => std::slice::from_ref(node),
-        Endpoint::Vessel(_) => members,
+        Endpoint::Vessel(cluster) => &workspace.clusters[*cluster].members,
     }
 }
 

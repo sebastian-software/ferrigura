@@ -147,6 +147,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             mode @ ("--compound-node-placement"
             | "--grouped-compound-placement"
             | "--grouped-compound-refinement"
+            | "--grouped-compound-routing-order"
             | "--compound-refinement"
             | "--compound-routing-bodies"),
         ) => {
@@ -160,6 +161,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--grouped-compound-refinement" => serde_json::to_writer(
                     output,
                     &ferrigura_tala::layout_graph::grouped_compound_refinement_checkpoint(
+                        &request.graph,
+                        request.seed,
+                    )?,
+                )?,
+                "--grouped-compound-routing-order" => serde_json::to_writer(
+                    output,
+                    &ferrigura_tala::layout_graph::grouped_compound_routing_order_checkpoint(
                         &request.graph,
                         request.seed,
                     )?,
@@ -1019,7 +1027,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(concat!(
-                "expected --layout, --translate, --prescale, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --grouped-compound-placement, --grouped-compound-refinement, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
+                "expected --layout, --translate, --prescale, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --grouped-compound-placement, --grouped-compound-refinement, --grouped-compound-routing-order, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
                 "--compound-sizeless-first-pass, --compound-sizeless-phase, --compound-sized-transition, --compound-sized-first-pass, --compound-sized-phase, --compound-frame-candidates, --compound-frame-costs, --compound-frame-first-pass, --compound-frame-sized-phase, --sizeless-first-pass, --sizeless-phase, --sized-transition, --measured-sized-transition, ",
                 "--first-sized-candidates, --first-sized-edge-costs, --first-sized-move, --first-sized-pass, ",
                 "--measured-first-sized-pass, --measured-sized-phase, ",
