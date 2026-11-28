@@ -30,6 +30,12 @@ pub struct ExistingLine<'a> {
     pub points: &'a [Point],
 }
 
+#[derive(Default)]
+pub(crate) struct StraightPolicies<'a> {
+    pub ranked: &'a [Option<usize>],
+    pub clustered: &'a [Option<usize>],
+}
+
 #[derive(Debug, PartialEq)]
 pub struct StraightRoute {
     pub ports: [Point; 2],
@@ -60,17 +66,38 @@ impl FlatSearch<'_> {
         clustered: &[Option<usize>],
         work: &mut usize,
     ) -> Result<(), Error> {
+        self.straight_edges_fallback_for(
+            edges,
+            routes,
+            0..edges.len(),
+            StraightPolicies { ranked, clustered },
+            work,
+        )
+    }
+
+    pub(crate) fn straight_edges_fallback_for(
+        &self,
+        edges: &[OrdinaryEdge],
+        routes: &mut [Vec<Point>],
+        requested: impl IntoIterator<Item = usize>,
+        policies: StraightPolicies<'_>,
+        work: &mut usize,
+    ) -> Result<(), Error> {
         if edges.len() != routes.len() || routes.iter().any(|points| points.len() < 2) {
             return Err(Error::InvalidGraph);
         }
         let mut staged = routes.to_vec();
-        for (index, edge) in edges.iter().enumerate() {
+        for index in requested {
+            let edge = edges.get(index).ok_or(Error::InvalidGraph)?;
             step(work)?;
-            if ranked.get(edge.owners[0]).is_some_and(Option::is_some)
+            if policies
+                .ranked
+                .get(edge.owners[0])
+                .is_some_and(Option::is_some)
                 || edge
                     .owners
                     .iter()
-                    .any(|&node| clustered.get(node).is_some_and(Option::is_some))
+                    .any(|&node| policies.clustered.get(node).is_some_and(Option::is_some))
             {
                 continue;
             }
