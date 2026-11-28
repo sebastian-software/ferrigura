@@ -7,7 +7,7 @@ use super::*;
 use crate::limits::{CancelReason, Cancellation, WorkError, WorkErrorKind, WorkGuard};
 use crate::{Edge, Graph, Node};
 
-fn arena(count: usize, pairs: &[[usize; 2]]) -> GraphArena {
+pub(super) fn arena(count: usize, pairs: &[[usize; 2]]) -> GraphArena {
     let input = Graph {
         direction: None,
         nodes: (0..count)
@@ -243,12 +243,14 @@ fn tree_traversal_keeps_attached_edges_and_omits_tree_only_nodes() {
             parent: None,
             children: vec![TreeId(1)],
             sentinel_edge: Some(0),
+            orientation: None,
         },
         TreeView {
             node: 5,
             parent: Some(TreeId(0)),
             children: Vec::new(),
             sentinel_edge: Some(1),
+            orientation: None,
         },
     ]);
     let entities = arena.view(root).entities;

@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 use super::{Direction, LayoutGraph};
 use crate::Point;
 
+mod clone;
+pub(crate) use clone::CloneError;
 mod preflight;
 mod split;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
@@ -28,7 +30,7 @@ pub(crate) struct GraphArena {
     tables: GraphTables,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct NodeState {
     pub(crate) graph: Option<ViewId>,
     pub(crate) top_left: Option<Point>,
@@ -38,6 +40,8 @@ pub(crate) struct NodeState {
     pub(crate) sequence: Option<SequenceId>,
     pub(crate) is_cluster_vessel: bool,
     pub(crate) is_container: bool,
+    pub(crate) margin: [f64; 4],
+    pub(crate) padding: [f64; 4],
 }
 
 #[derive(Default)]
@@ -46,7 +50,16 @@ pub(crate) struct GraphView {
     pub(crate) edges: Vec<usize>,
     pub(crate) cell_size: f64,
     pub(crate) is_root_hierarchy: bool,
+    pub(crate) routing_costs: RoutingCosts,
+    pub(crate) edge_length_cache: HashMap<u64, f64>,
     entities: GraphEntities,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct RoutingCosts {
+    pub(crate) crossing: f64,
+    pub(crate) turn: f64,
+    pub(crate) non_center_port: f64,
 }
 
 /// Go's map identities are shared independently. Replacing one map of a
@@ -142,6 +155,7 @@ pub(crate) struct TreeView {
     pub(crate) parent: Option<TreeId>,
     pub(crate) children: Vec<TreeId>,
     pub(crate) sentinel_edge: Option<usize>,
+    pub(crate) orientation: Option<Direction>,
 }
 
 impl GraphArena {

@@ -215,6 +215,21 @@
   "internal/labeling/refine_test.go#TestSharedSegmentsPreserveExclusiveGaps": [
     "labeling::ordinary::tests::shared_routes_leave_exclusive_gaps_between_occupied_intervals"
   ],
+  "internal/layoutgraph/clone_internal_test.go#TestClonePreservesCostsAndResetsDerivedState": [
+    "layout_graph::source_views::clone::tests::clone_preserves_routing_costs_and_resets_derived_state"
+  ],
+  "internal/layoutgraph/clone_internal_test.go#TestCloneRejectsDuplicateZeroIDEdgeRecord": [
+    "layout_graph::source_views::clone::tests::clone_rejects_duplicate_zero_id_edge_record"
+  ],
+  "internal/layoutgraph/clone_internal_test.go#TestCloneRejectsGroupingVesselKeyMismatch": [
+    "layout_graph::source_views::clone::tests::clone_rejects_cluster_and_sequence_vessel_key_mismatch"
+  ],
+  "internal/layoutgraph/clone_parity_test.go#TestCloneObservesCancellationDuringCopy": [
+    "layout_graph::source_views::clone::tests::clone_observes_cancellation_inside_the_bounded_copy"
+  ],
+  "internal/layoutgraph/clone_parity_test.go#TestCloneRejectsNilContext": [
+    "layout_graph::source_views::clone::tests::clone_rejects_missing_context"
+  ],
   "internal/layoutgraph/connected_set_test.go#TestConnectedNodeSetPreservesOverlappingOwnerViews": [
     "layout_graph::reachability::owners::tests::indexed_connected_nodes_preserve_overlapping_container_and_cluster_views"
   ],
