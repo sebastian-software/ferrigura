@@ -137,3 +137,42 @@ fn routed_component() -> (LayoutGraph, Layout) {
         &[("first", "second", &[[80.0, 100.0], [160.0, 100.0]])],
     )
 }
+
+#[test]
+fn compacts_only_the_side_opposite_the_fixed_top_attachment() {
+    let (graph, mut layout) = positioned(
+        &[
+            ("container", None, [0.0, 0.0, 300.0, 300.0]),
+            ("left", Some("container"), [60.0, 60.0, 20.0, 20.0]),
+            ("right", Some("container"), [220.0, 60.0, 20.0, 20.0]),
+            ("movable", Some("container"), [100.0, 220.0, 20.0, 20.0]),
+            ("outside", None, [140.0, -120.0, 20.0, 20.0]),
+        ],
+        &[
+            ("container", "outside", &[[150.0, 0.0], [150.0, -100.0]]),
+            (
+                "left",
+                "outside",
+                &[[70.0, 60.0], [70.0, -100.0], [140.0, -100.0]],
+            ),
+            (
+                "right",
+                "outside",
+                &[[230.0, 60.0], [230.0, -100.0], [160.0, -100.0]],
+            ),
+        ],
+    );
+    let routes = layout.edges.clone();
+    pack_frame(&graph, &mut layout);
+    assert_eq!(layout.edges, routes);
+    assert_eq!(
+        boxes(&layout),
+        [
+            [0.0, 0.0, 300.0, 140.0],
+            [60.0, 60.0, 20.0, 20.0],
+            [220.0, 60.0, 20.0, 20.0],
+            [100.0, 60.0, 20.0, 20.0],
+            [140.0, -120.0, 20.0, 20.0],
+        ]
+    );
+}
