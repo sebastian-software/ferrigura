@@ -152,6 +152,15 @@
   "internal/limits/work_test.go#TestWorkGuardRejectsInvalidOrExceededZeroLimit": [
     "limits::tests::work_guard_rejects_negative_and_exceeded_zero_limits"
   ],
+  "internal/packing/correctness_test.go#TestPackRejectsDescendantEdgeInventoryMismatch": [
+    "placement::routed_inventory::tests::rejects_mismatched_descendant_route_inventory"
+  ],
+  "internal/packing/correctness_test.go#TestPackRejectsPartiallyRoutedGraph": [
+    "placement::routed_inventory::tests::rejects_partial_routes_without_moving_the_container"
+  ],
+  "internal/packing/correctness_test.go#TestPackRejectsRoutedContainerWhenRootIncidenceIsMissing": [
+    "placement::routed_inventory::tests::rejects_missing_routed_container_incidence"
+  ],
   "internal/placement/centered_neighbors_test.go#TestBalanceSymmetryUsesExactPeerCenterline": [
     "sizeless::refinement::tests::symmetry_uses_the_exact_peer_centerline"
   ],
