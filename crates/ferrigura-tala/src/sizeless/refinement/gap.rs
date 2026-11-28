@@ -178,7 +178,7 @@ impl Refinement<'_> {
                     }),
             );
         }
-        let connected = self.connected_nodes(initial_ahead, &blocked, work)?;
+        let connected = self.connected_nodes(initial_ahead, &blocked, false, work)?;
         let nearest = self
             .nearest_between(behind, initial_ahead, &connected, traversal)
             .unwrap_or(initial_ahead);

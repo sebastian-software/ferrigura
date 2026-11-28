@@ -100,7 +100,15 @@ pub fn rectangular_compound_visibility_seed(
     edges: &[[usize; 2]],
     stage: CompoundVisibilityStage,
 ) -> Result<VisibilitySeed, Error> {
-    compound_visibility_seed(nodes, parents, containers, edges, stage, (None, &[]))
+    compound_visibility_seed(
+        nodes,
+        parents,
+        containers,
+        edges,
+        stage,
+        CompoundOvg::default(),
+        &[],
+    )
 }
 
 fn compound_visibility_seed(
@@ -109,13 +117,24 @@ fn compound_visibility_seed(
     containers: &[bool],
     edges: &[[usize; 2]],
     stage: CompoundVisibilityStage,
-    (shapes, clusters): (Option<&[PortShape]>, &[Option<Bounds>]),
+    options: CompoundOvg<'_>,
+    clusters: &[Option<Bounds>],
 ) -> Result<VisibilitySeed, Error> {
     let with_ports = compound_port_inventory(nodes.len(), parents, containers, edges)?;
-    if shapes.is_some_and(|shapes| shapes.len() != nodes.len()) {
+    if options.nearby > nodes.len()
+        || options
+            .ports
+            .is_some_and(|ports| ports.len() != nodes.len())
+    {
         return Err(Error::InvalidGraph);
     }
-    if shapes.is_some_and(|shapes| {
+    if options
+        .shapes
+        .is_some_and(|shapes| shapes.len() != nodes.len())
+    {
+        return Err(Error::InvalidGraph);
+    }
+    if options.shapes.is_some_and(|shapes| {
         shapes
             .iter()
             .zip(containers)
@@ -127,16 +146,16 @@ fn compound_visibility_seed(
     let mut seed = visibility_seed(
         nodes,
         &bounds,
-        0,
-        Some(&with_ports),
+        options.nearby,
+        Some(options.ports.unwrap_or(&with_ports)),
         Some(containers),
-        shapes,
+        options.shapes,
     );
     if !matches!(stage, CompoundVisibilityStage::Seed) {
         edge_points::add_with_cluster_bounds(
             &mut seed,
             &bounds,
-            0,
+            options.nearby,
             edges,
             Some(containers),
             clusters,
@@ -146,7 +165,7 @@ fn compound_visibility_seed(
         boundary::add_in_scope(
             &mut seed,
             &bounds,
-            0,
+            options.nearby,
             Some(boundary::Frames {
                 parents,
                 containers,
@@ -209,7 +228,22 @@ pub fn rectangular_compound_tunnel_visibility(
     edges: &[[usize; 2]],
     incident: &[Vec<usize>],
 ) -> Result<TunnelVisibility, Error> {
-    compound_tunnel_visibility(nodes, parents, containers, edges, incident, None, &[])
+    compound_tunnel_visibility(
+        nodes,
+        parents,
+        containers,
+        edges,
+        incident,
+        CompoundOvg::default(),
+    )
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct CompoundOvg<'a> {
+    pub shapes: Option<&'a [PortShape]>,
+    pub clusters: &'a [flat_search::RoutingCluster],
+    pub nearby: usize,
+    pub ports: Option<&'a [bool]>,
 }
 
 fn compound_tunnel_visibility(
@@ -218,8 +252,7 @@ fn compound_tunnel_visibility(
     containers: &[bool],
     edges: &[[usize; 2]],
     incident: &[Vec<usize>],
-    shapes: Option<&[PortShape]>,
-    clusters: &[flat_search::RoutingCluster],
+    options: CompoundOvg<'_>,
 ) -> Result<TunnelVisibility, Error> {
     if incident.len() != nodes.len()
         || incident.iter().enumerate().any(|(node, slots)| {
@@ -231,27 +264,28 @@ fn compound_tunnel_visibility(
         return Err(Error::InvalidGraph);
     }
     let bounds = rectangle_bounds(nodes)?;
-    let grouped = cluster_bounds(&bounds, clusters)?;
+    let grouped = cluster_bounds(&bounds, options.clusters)?;
     let seed = compound_visibility_seed(
         nodes,
         parents,
         containers,
         edges,
         CompoundVisibilityStage::BoundaryPoints,
-        (shapes, &grouped),
+        options,
+        &grouped,
     )?;
     let without_clusters = compound_tunnel_incidence(incident, edges, &grouped);
     Ok(tunnels::add_in_scope(
         seed,
         &bounds,
-        0,
+        options.nearby,
         edges,
         Some(boundary::Frames {
             parents,
             containers,
         }),
         Some(without_clusters.as_deref().unwrap_or(incident)),
-        (&[], shapes),
+        (&[], options.shapes),
     ))
 }
 
@@ -300,9 +334,29 @@ pub fn compound_linked_visibility_with_clusters(
     shapes: Option<&[PortShape]>,
     clusters: &[flat_search::RoutingCluster],
 ) -> Result<LinkedVisibility, Error> {
-    let seed = compound_tunnel_visibility(
-        nodes, parents, containers, edges, incident, shapes, clusters,
-    )?;
+    compound_linked_visibility_with_inventory(
+        nodes,
+        parents,
+        containers,
+        edges,
+        incident,
+        CompoundOvg {
+            shapes,
+            clusters,
+            ..CompoundOvg::default()
+        },
+    )
+}
+
+pub(crate) fn compound_linked_visibility_with_inventory(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+    incident: &[Vec<usize>],
+    options: CompoundOvg<'_>,
+) -> Result<LinkedVisibility, Error> {
+    let seed = compound_tunnel_visibility(nodes, parents, containers, edges, incident, options)?;
     let bounds = rectangle_bounds(nodes)?;
     Ok(links::connect_in_scope(
         seed,

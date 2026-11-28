@@ -1,0 +1,12 @@
+flowchart TB
+  subgraph First
+    A --> B
+    B --> C
+    C --> A
+  end
+  Isolate["Isolate"]
+  subgraph Second
+    D --> E
+    E --> F
+    F --> D
+  end

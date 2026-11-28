@@ -5,6 +5,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::hash::Hash;
 
+mod owners;
+pub(crate) use owners::OwnerViews;
+
 /// Near relationships are symmetric and visited in stable node-ID order.
 pub(super) struct Nears<Node> {
     lists: HashMap<Node, BTreeSet<Node>>,
