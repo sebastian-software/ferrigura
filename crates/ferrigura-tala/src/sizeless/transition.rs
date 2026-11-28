@@ -43,7 +43,7 @@ pub fn transition_with_nears(
 ) -> Result<Vec<NodeGeometry>, Error> {
     let ranks = order_ranks(graph.nodes.len(), entity_order)?;
     let nears = ordered_nears(nears, &ranks)?;
-    Ok(prepare_transition(graph, seed, ranks, &nears, &[], &[])?.nodes)
+    Ok(prepare_transition(graph, seed, ranks, &nears, &[], &[], false)?.nodes)
 }
 
 pub(super) struct Transition {
@@ -60,7 +60,7 @@ pub(super) fn prepared_transition(
     entity_order: &[usize],
 ) -> Result<Transition, Error> {
     let ranks = order_ranks(graph.nodes.len(), entity_order)?;
-    prepare_transition(graph, seed, ranks, &[], &[], &[])
+    prepare_transition(graph, seed, ranks, &[], &[], &[], false)
 }
 
 pub(super) fn prepare_transition(
@@ -70,6 +70,7 @@ pub(super) fn prepare_transition(
     nears: &[Vec<usize>],
     common_uncles: &[Vec<usize>],
     vessels: &[Option<Arrangement>],
+    separate_loop_corners: bool,
 ) -> Result<Transition, Error> {
     let phase = run_with_nears(graph, seed, false, &ranks, nears, common_uncles, vessels)?;
     let grid = &phase.grid;
@@ -85,7 +86,7 @@ pub(super) fn prepare_transition(
             height: node.height,
         })
         .collect::<Vec<_>>();
-    let loops = loop_reservations(graph, &nodes);
+    let loops = loop_reservations(graph, &nodes, separate_loop_corners);
     let gaps = edge_gaps(graph, &loops)?;
     for axis in [Axis::Horizontal, Axis::Vertical] {
         transition_axis(&mut nodes, &gaps, axis, grid.cell_size, &ranks);
@@ -135,14 +136,20 @@ impl Spacing {
     }
 }
 
-pub(super) fn loop_reservations(graph: &Graph, nodes: &[NodeGeometry]) -> Vec<LoopExtents> {
+pub(super) fn loop_reservations(
+    graph: &Graph,
+    nodes: &[NodeGeometry],
+    separate_loop_corners: bool,
+) -> Vec<LoopExtents> {
     let loops = loops_by_host(graph);
     nodes
         .iter()
         .map(|body| {
             loops
                 .get(body.id.as_str())
-                .map_or_else(LoopExtents::default, |group| group.extents(body))
+                .map_or_else(LoopExtents::default, |group| {
+                    group.extents_with_corners(body, separate_loop_corners)
+                })
         })
         .collect()
 }
@@ -197,7 +204,7 @@ pub(crate) fn clear_rotated_scope(
     entities: &[usize],
 ) -> Result<bool, Error> {
     let ranks = order_ranks(trial.len(), entities)?;
-    let gaps = edge_gaps(graph, &loop_reservations(graph, before))?;
+    let gaps = edge_gaps(graph, &loop_reservations(graph, before, false))?;
     for axis in [Axis::Horizontal, Axis::Vertical] {
         let predecessors = visibility_predecessors(trial, &gaps, axis);
         inflate_axis(
@@ -356,6 +363,20 @@ pub(super) fn oriented_body_gap(
         },
         second,
     )
+}
+
+// The source's candidate checks use a fixed broad-phase radius even if a
+// loop's measured reserve or an edge's label requires a larger gap.
+pub(super) fn within_overlap_prefilter(
+    body: &NodeGeometry,
+    point: Point,
+    other: &NodeGeometry,
+) -> bool {
+    const MAX_SAFE_DELTA: f64 = 500.0;
+    !(point.x > other.x + other.width + MAX_SAFE_DELTA
+        || point.x + body.width + MAX_SAFE_DELTA < other.x
+        || point.y > other.y + other.height + MAX_SAFE_DELTA
+        || point.y + body.height + MAX_SAFE_DELTA < other.y)
 }
 
 pub(super) fn overlaps_at(

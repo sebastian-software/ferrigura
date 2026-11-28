@@ -253,6 +253,15 @@ One thing sits outside the obvious engine. cytoscape-cose-bilkent loads cose-bas
 
 `layout: tidy-tree` needs the package `@mermaid-js/layout-tidy-tree` to be registered by the host page; Mermaid's own bundle does not contain it, and without it the layout quietly becomes cose-bilkent. ferrigura draws the tidy tree, so the reference for it is the registered package, built by the harness from sources vendored under `tools/port/vendor`. The layout is van der Ploeg's non-layered tidy tree on a transposed tree (the breadth of a tree is the node's height) with four quirks that the port keeps because the contract is the reference's output: the first level is centered on the tops of its nodes, the reported midpoint is not an endpoint, `mindmapCircle` is not among the round shapes, and an edge between two nodes of one side doubles back. **Where:** `ferrigura-render`, `unified/tidy_tree.rs`; [mindmap](./diagrams/mindmap.md).
 
+### TALA prefilters speculative node overlaps before measuring spacing
+
+TALA skips candidate box pairs with a gap greater than 500 px before
+checking directional spacing. A loop reserve can be wider than that gap.
+Applying the reserve to every pair changes which alignment moves the
+transaction accepts and can change the seed selected for repair.
+**Where** [the prefilter](../crates/ferrigura-tala/src/sizeless/transition.rs),
+[the refinement transaction](../crates/ferrigura-tala/src/sizeless/refinement.rs).
+
 ## The reference and the harness
 
 ### The reference is loaded through Vite's SSR loader

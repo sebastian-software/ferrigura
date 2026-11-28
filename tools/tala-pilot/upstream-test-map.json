@@ -922,6 +922,9 @@
   "internal/routing/ordinary_detours_test.go#TestOrdinaryDetourNeedsCrossingsOnPaintedStraightRuns": [
     "ovg_seed::flat_search::detours::tests::detour_requires_crossings_on_painted_straight_portions"
   ],
+  "internal/routing/ovg_crossing_index_shared_test.go#TestSharedCrossingIndexMatchesOwnIndex": [
+    "ovg_seed::flat_search::flavors::tests::shared_grid_preserves_every_flavor_preparation_charge"
+  ],
   "internal/routing/ovg_crossing_index_test.go#TestCrossingIndexMatchesRouteSegments": [
     "ovg_seed::grid::tests::crossing_index_matches_route_segments"
   ],
@@ -1042,8 +1045,23 @@
   "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesRollsBackPanicAfterSwap": [
     "ovg_seed::flat_search::reorder_duplicates::tests::duplicate_reordering_panic_after_swap_restores_both_directions"
   ],
+  "internal/routing/route_flavor_worker_test.go#TestAllRouteFlavorFailuresUseDeclaredOrder": [
+    "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix"
+  ],
+  "internal/routing/route_flavor_worker_test.go#TestRouteFlavorAggregateFailureRejectsSuccessfulFallback": [
+    "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix"
+  ],
+  "internal/routing/route_flavor_worker_test.go#TestRouteFlavorOrdinaryFailureAllowsSuccessfulFallback": [
+    "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix"
+  ],
   "internal/routing/route_search_guard_stepn_test.go#TestRouteSearchWorkGuardStepNMatchesSteps": [
     "ovg_seed::search::work::tests::route_search_bulk_steps_match_literal_steps"
+  ],
+  "internal/routing/route_search_resource_test.go#TestRouteFinalizationWorkLimitIsAtomic": [
+    "ovg_seed::flat_search::assignment::tests::selected_materialization_uses_the_winning_flavor_budget_atomically"
+  ],
+  "internal/routing/route_search_resource_test.go#TestRouteFlavorCountBoundsWholeOperation": [
+    "ovg_seed::flat_search::flavors::tests::flavor_count_is_bounded_before_preparation_or_generation"
   ],
   "internal/routing/route_search_resource_test.go#TestRouteSearchGuardCancellationPrecedesOverflow": [
     "ovg_seed::search::work::tests::route_search_checks_cancellation_before_overflowing_reservations"
@@ -1253,6 +1271,9 @@
   ],
   "seed_selection_test.go#TestSeedSelectionAcrossCompletionOrders": [
     "seed_selection::tests::seed_selection_across_completion_orders"
+  ],
+  "transaction_test.go#TestCanceledLayoutLeavesD2GraphUnchanged": [
+    "options_tests::cancelled_layout_keeps_the_original_lifeline_endpoint"
   ],
   "transaction_test.go#TestRouteEdgesFailureLeavesD2GraphUnchanged": [
     "positioned_routes::tests::selecting_a_foreign_same_id_edge_preserves_all_authored_and_positioned_state"

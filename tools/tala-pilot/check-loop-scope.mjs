@@ -119,6 +119,11 @@ async function checkPublicRepair(d2, ferrigura, pilot, scratch) {
   for (const [name, prior, next, accepted] of [
     ['loop-clearance-accept.mmd', 1, 0, true],
     ['loop-clearance-reject.mmd', 2, 1, false],
+    ['connected-loop-clearance-clean.mmd', 0],
+    ['connected-loop-clearance-accept.mmd', 2, 0, true],
+    ['connected-loop-clearance-reject.mmd', 2, 1, false],
+    ['connected-loop-clearance-mixed-arrows.mmd', 1, 0, true],
+    ['connected-loop-clearance-wide-reserve.mmd', 2, 0, true],
   ]) {
     const file = fileURLToPath(new URL(`fixtures/${name}`, import.meta.url));
     const input = execFileSync(ferrigura, ['measure', file], options);
@@ -127,7 +132,11 @@ async function checkPublicRepair(d2, ferrigura, pilot, scratch) {
     assert.equal(go.status, 0, go.stderr);
     const events = go.stderr.split('\n');
     assert(events.includes(`TALA_LOOP_BEFORE ${prior}`), go.stderr);
-    assert(events.includes(`TALA_LOOP_AFTER ${next} ${accepted}`), go.stderr);
+    if (next === undefined) {
+      assert(!events.some((event) => event.startsWith('TALA_LOOP_AFTER ')), go.stderr);
+    } else {
+      assert(events.includes(`TALA_LOOP_AFTER ${next} ${accepted}`), go.stderr);
+    }
     const actual = JSON.parse(execFileSync(pilot, ['--layout'], { ...options, input }));
     const expected = JSON.parse(go.stdout);
     assert.deepEqual(
@@ -140,8 +149,10 @@ async function checkPublicRepair(d2, ferrigura, pilot, scratch) {
       expected.edges.map(({ id, points, label = null }) => ({ id, points, label })),
       name
     );
-    console.log(
-      `${name} · ${prior} to ${next} loop conflicts · ${accepted ? 'accepted' : 'retained incumbent'}`
-    );
+    const result =
+      next === undefined
+        ? `${prior} loop conflicts · skipped trial`
+        : `${prior} to ${next} loop conflicts · ${accepted ? 'accepted' : 'retained incumbent'}`;
+    console.log(`${name} · ${result}`);
   }
 }

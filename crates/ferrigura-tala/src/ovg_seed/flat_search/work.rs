@@ -4,21 +4,54 @@
 use crate::Error;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 
-use super::super::grid::charge;
-
 const CHECK_STRIDE: usize = 1_024;
 
-pub(crate) trait RouteScan {
+/// Charges the work performed by a routing kernel.
+pub trait RouteScan {
+    /// Reserves all units of a bulk operation before doing its work.
+    ///
+    /// # Errors
+    /// Returns a work limit or cancellation when the reservation is refused.
     fn add(&mut self, amount: usize) -> Result<(), Error>;
 
+    /// Charges one iteration.
+    ///
+    /// # Errors
+    /// Returns a work limit or cancellation when this iteration is refused.
     fn step(&mut self) -> Result<(), Error> {
         self.add(1)
+    }
+
+    /// Charges consecutive iterations up to the first refusal.
+    ///
+    /// # Errors
+    /// Returns a work limit or cancellation at the refused iteration.
+    fn steps(&mut self, count: usize) -> Result<(), Error> {
+        (0..count).try_for_each(|_| self.step())
+    }
+
+    /// Observes cancellation without charging.
+    ///
+    /// # Errors
+    /// Returns cancellation if the operation has been cancelled.
+    fn check(&self) -> Result<(), Error> {
+        Ok(())
     }
 }
 
 impl RouteScan for usize {
     fn add(&mut self, amount: usize) -> Result<(), Error> {
-        charge(self, amount)
+        *self = self.checked_sub(amount).ok_or(Error::WorkLimit)?;
+        Ok(())
+    }
+
+    fn steps(&mut self, count: usize) -> Result<(), Error> {
+        let used = (*self).min(count);
+        *self -= used;
+        if used < count {
+            return Err(Error::WorkLimit);
+        }
+        Ok(())
     }
 }
 

@@ -7,7 +7,7 @@ use super::*;
 
 #[test]
 fn preserves_the_unsigned_singleton_hash() {
-    let ids = allocate_ids([b"a".as_slice()]).unwrap();
+    let ids = allocate_ids([b"a".as_slice()], || Ok(())).unwrap();
     assert_eq!(ids, [3_826_002_220]);
     assert!(ids[0] > i64::from(i32::MAX));
     assert!(ids[0] > 0 && ids[0] != -1);
@@ -20,11 +20,11 @@ fn resolves_collisions_deterministically() {
     let single = b"a".as_slice();
     assert_eq!(fnv32(a), fnv32(b));
     assert_eq!(
-        allocate_ids([a, b, single]).unwrap(),
+        allocate_ids([a, b, single], || Ok(())).unwrap(),
         [FIRST_SPILL_ID, FIRST_SPILL_ID + 1, i64::from(fnv32(single))]
     );
     assert_eq!(
-        allocate_ids([single, b, a]).unwrap(),
+        allocate_ids([single, b, a], || Ok(())).unwrap(),
         [i64::from(fnv32(single)), FIRST_SPILL_ID + 1, FIRST_SPILL_ID]
     );
 }
@@ -33,14 +33,17 @@ fn resolves_collisions_deterministically() {
 fn spills_the_reserved_zero_hash() {
     let zero = [0xcc, 0x24, 0x31, 0xc4];
     assert_eq!(fnv32(&zero), 0);
-    assert_eq!(allocate_ids([zero.as_slice()]).unwrap(), [FIRST_SPILL_ID]);
+    assert_eq!(
+        allocate_ids([zero.as_slice()], || Ok(())).unwrap(),
+        [FIRST_SPILL_ID]
+    );
 }
 
 #[test]
 fn rejects_duplicate_identity() {
     let duplicate = b"duplicate".as_slice();
     assert_eq!(
-        allocate_ids([duplicate, duplicate]),
+        allocate_ids([duplicate, duplicate], || Ok(())),
         Err(Error::InvalidGraph)
     );
 }

@@ -1,0 +1,56 @@
+package main
+
+import (
+	"fmt"
+	"sort"
+)
+
+func main() {
+	sizes := []int{0, 1, 2, 12, 13, 31, 32, 48, 49, 50, 51, 63, 64, 65, 100, 127, 128, 129, 256, 257, 1024, 8192, 50000}
+	digest := uint64(14695981039346656037)
+	for _, size := range sizes {
+		for pattern := 0; pattern < 9; pattern++ {
+			entries := make([]int, size)
+			for i := range entries {
+				entries[i] = i
+			}
+			sort.Slice(entries, func(i, j int) bool {
+				return key(entries[i], size, pattern) < key(entries[j], size, pattern)
+			})
+			for _, entry := range entries {
+				digest = (digest ^ uint64(entry)) * 1099511628211
+			}
+		}
+	}
+	fmt.Printf("TALA route sort %016x\n", digest)
+}
+
+func key(index, size, pattern int) int {
+	switch pattern {
+	case 0:
+		return 0
+	case 1:
+		return index / 7
+	case 2:
+		return size - index
+	case 3:
+		return (size - index) / 3
+	case 4:
+		if index == size/7 || index == size/3 {
+			index = size/7 + size/3 - index
+		}
+		return index / 3
+	case 5:
+		return min(index, size-1-index)
+	case 6:
+		return index % 19
+	case 7:
+		bits := uint64(index + size)
+		bits = (bits ^ (bits >> 16)) * 0x9e3779b97f4a7c15
+		return int((bits ^ (bits >> 35)) % 17)
+	default:
+		bits := uint64(index + size)
+		bits = (bits ^ (bits >> 16)) * 0x9e3779b97f4a7c15
+		return int((bits ^ (bits >> 35)) % 104729)
+	}
+}

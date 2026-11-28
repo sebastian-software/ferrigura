@@ -1,0 +1,13 @@
+flowchart LR
+  A["The long input condition"]
+  B["Dispatch service"]
+  C["A"]
+  A --> B
+  B --> C
+  C --> A
+  A -->|Check the next batch| A
+  A -->|Restore saved inputs| A
+  A -->|Restore saved inputs| A
+  B -->|Restore saved inputs| B
+  B -->|text| B
+  B -->|Check the next batch| B

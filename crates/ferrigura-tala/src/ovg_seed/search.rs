@@ -183,10 +183,18 @@ impl SearchScratch {
         endpoints: [usize; 2],
         turns: &TurnPolicy<'_>,
         work: &mut RouteSearchWork<'_>,
-        mut transition_cost: impl FnMut(
-            Transition,
-            &mut RouteSearchWork<'_>,
-        ) -> Result<Option<f64>, Error>,
+        transition_cost: impl FnMut(Transition, &mut RouteSearchWork<'_>) -> Result<Option<f64>, Error>,
+    ) -> Result<Option<SearchRoute>, Error> {
+        self.find_with_scan(graph, endpoints, turns, work, transition_cost)
+    }
+
+    pub(super) fn find_with_scan<W: RouteScan>(
+        &mut self,
+        graph: &VisibilityAdjacency<'_>,
+        endpoints: [usize; 2],
+        turns: &TurnPolicy<'_>,
+        work: &mut W,
+        mut transition_cost: impl FnMut(Transition, &mut W) -> Result<Option<f64>, Error>,
     ) -> Result<Option<SearchRoute>, Error> {
         work.check()?;
         let [source, target] = endpoints;
@@ -245,16 +253,13 @@ impl SearchScratch {
         Ok(None)
     }
 
-    fn prepare(&mut self, count: usize, work: &mut RouteSearchWork<'_>) -> Result<(), Error> {
+    fn prepare(&mut self, count: usize, work: &mut impl RouteScan) -> Result<(), Error> {
         if self.arrivals.len() != count {
-            work.reserve_product(u64::try_from(count).map_err(|_| Error::WorkLimit)?, 4)?;
+            work.add(count.checked_mul(4).ok_or(Error::WorkLimit)?)?;
             self.arrivals.clear();
             self.arrivals.resize(count, None);
         } else {
-            work.reserve_product(
-                u64::try_from(self.touched.len()).map_err(|_| Error::WorkLimit)?,
-                3,
-            )?;
+            work.add(self.touched.len().checked_mul(3).ok_or(Error::WorkLimit)?)?;
             for &node in &self.touched {
                 self.arrivals[node] = None;
             }
@@ -277,7 +282,7 @@ impl SearchScratch {
         neighbor: usize,
         axis: usize,
         distance: f64,
-        work: &mut RouteSearchWork<'_>,
+        work: &mut impl RouteScan,
     ) -> Result<(), Error> {
         let old = self.context(neighbor)[axis];
         if distance.partial_cmp(&old.distance) != Some(std::cmp::Ordering::Less) {
@@ -309,7 +314,7 @@ impl SearchScratch {
         graph: &VisibilityAdjacency<'_>,
         endpoints: [usize; 2],
         turns: &TurnPolicy<'_>,
-        work: &mut RouteSearchWork<'_>,
+        work: &mut impl RouteScan,
     ) -> Result<Vec<usize>, Error> {
         let [source, target] = endpoints;
         let mut sequence = Vec::new();
@@ -353,7 +358,7 @@ impl SearchScratch {
             previous = current;
             current = next;
         }
-        work.step_many(u64::try_from(sequence.len() / 2).map_err(|_| Error::WorkLimit)?)?;
+        work.steps(sequence.len() / 2)?;
         sequence.reverse();
         Ok(sequence)
     }

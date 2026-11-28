@@ -382,7 +382,7 @@ impl<'a> FlatSearch<'a> {
         &self,
         scratch: &mut SearchScratch,
         owners: [usize; 2],
-        work: &mut usize,
+        work: &mut impl work::RouteScan,
     ) -> Result<Option<SearchRoute>, Error> {
         self.find_costed(scratch, owners, None, work)
     }
@@ -397,7 +397,7 @@ impl<'a> FlatSearch<'a> {
         scratch: &mut SearchScratch,
         history: &mut RouteHistory<'_>,
         edge: &OrdinaryEdge,
-        work: &mut usize,
+        work: &mut impl work::RouteScan,
     ) -> Result<Option<SearchRoute>, Error> {
         if !std::ptr::eq(history.graph(), self.graph) {
             return Err(Error::InvalidGraph);
@@ -410,7 +410,7 @@ impl<'a> FlatSearch<'a> {
         scratch: &mut SearchScratch,
         owners: [usize; 2],
         history: Option<(&mut RouteHistory<'_>, &OrdinaryEdge)>,
-        work: &mut usize,
+        work: &mut impl work::RouteScan,
     ) -> Result<Option<SearchRoute>, Error> {
         if owners.iter().any(|&owner| owner < self.nearby) {
             return Err(Error::InvalidGraph);
@@ -433,7 +433,7 @@ impl<'a> FlatSearch<'a> {
             .len()
             .checked_mul(target_ports.len())
             .ok_or(Error::WorkLimit)?;
-        *work = work.checked_sub(overlap_checks).ok_or(Error::WorkLimit)?;
+        work.add(overlap_checks)?;
         let centers = owners.map(|owner| self.graph.centers_by_node[owner]);
         if centers.contains(&usize::MAX) {
             return Err(Error::InvalidGraph);
@@ -466,7 +466,7 @@ impl<'a> FlatSearch<'a> {
                 .transpose()?,
             clusters,
         };
-        scratch.find(
+        scratch.find_with_scan(
             &self.adjacency,
             transition.centers,
             &turns,
@@ -511,7 +511,11 @@ struct RouteCost<'a, 'h, 'g> {
 }
 
 impl RouteCost<'_, '_, '_> {
-    fn cost(&mut self, candidate: Transition, work: &mut usize) -> Result<Option<f64>, Error> {
+    fn cost(
+        &mut self,
+        candidate: Transition,
+        work: &mut impl work::RouteScan,
+    ) -> Result<Option<f64>, Error> {
         let graph = self.routing.graph;
         let [source, target] = self.owners;
         let [source_center, target_center] = self.centers;

@@ -5,7 +5,9 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use crate::balance::{PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes};
+use crate::balance::{
+    PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes_with_clusters,
+};
 use crate::layout_graph::{LayoutGraph, OrientationTrial};
 use crate::ovg_seed::flat_search::{
     Appearance, DetourNode, DetourPolicy, FixedLoop, FlatSearch, OrdinaryEdge, PositionedOutline,
@@ -17,13 +19,16 @@ use crate::ovg_seed::flat_search::{
     trace_shape_borders,
 };
 use crate::ovg_seed::{PortShape, linked_visibility_with_port_shapes};
+use crate::quality::loop_inspection::{LoopEdge, LoopInspection, LoopNode, inspect_loop_clearance};
 use crate::quality::{Box, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode};
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
+use crate::routing::loops_by_host;
 use crate::seed_selection::completed::{
     AuthoredEdge, AuthoredTopology, CompletedEdge, CompletedGraph, CompletedNode, Dimensions,
 };
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
 use crate::seed_selection::{LayoutRun, LayoutScore, Scored};
+use crate::sizeless::dejitter::{DejitterTopology, dejitter_with_topology};
 use crate::sizeless::measured::{MeasuredComponent, MeasuredSplit};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
@@ -99,8 +104,9 @@ fn select_layout(
                     candidate,
                 })
             })?;
+            let oriented = workspace.selected_orientation(candidate);
             workspace
-                .selected_orientation(candidate)
+                .selected_loop_clearance(oriented)
                 .finish(&workspace.translated)
         }
         Err(Error::UnsupportedGraph) => {
@@ -135,13 +141,14 @@ impl FlatPlacement {
         match self {
             Self::Connected(component) => {
                 let nodes = component.place_for_trial(seed, orientation)?;
-                route_positioned(component, nodes, |nodes, _| {
-                    route_initial(component, nodes, &[])
+                let separate = orientation.separate_loop_corners;
+                route_positioned(component, nodes, separate, |nodes, _| {
+                    route_initial(component, nodes, &[], separate)
                 })
             }
             Self::Split(placement) => {
                 let nodes = placement.place_for_trial(seed, orientation)?;
-                route_positioned(&placement.master, nodes, |nodes, previous| {
+                route_positioned(&placement.master, nodes, false, |nodes, previous| {
                     route_split(placement, nodes, previous)
                 })
             }
@@ -154,6 +161,7 @@ struct FlatWorkspace {
     translated: LayoutGraph,
     authored_node_order: Vec<usize>,
     authored_edge_order: Vec<usize>,
+    can_separate_loop_corners: bool,
 }
 
 impl FlatWorkspace {
@@ -170,6 +178,17 @@ impl FlatWorkspace {
             Err(error) => return Err(error),
         };
         let master = placement.master();
+        let connected_rectangles = matches!(placement, FlatPlacement::Connected(_))
+            && master
+                .port_shapes
+                .iter()
+                .all(|&shape| shape == PortShape::Square);
+        let groups = loops_by_host(&master.graph);
+        if !connected_rectangles && groups.values().any(|group| group.is_multi()) {
+            return Err(Error::UnsupportedGraph);
+        }
+        let can_separate_loop_corners =
+            connected_rectangles && groups.values().any(|group| group.can_separate_corners());
         let nodes: HashMap<_, _> = master
             .graph
             .nodes
@@ -209,6 +228,7 @@ impl FlatWorkspace {
             translated,
             authored_node_order,
             authored_edge_order,
+            can_separate_loop_corners,
         })
     }
 
@@ -248,6 +268,72 @@ impl FlatWorkspace {
         )
         .selected
         .candidate
+    }
+
+    fn selected_loop_clearance(&self, incumbent: FlatCandidate) -> FlatCandidate {
+        if !self.can_separate_loop_corners {
+            return incumbent;
+        }
+        refine_validated_candidate(
+            Scored {
+                score: incumbent.score,
+                candidate: incumbent,
+            },
+            || None,
+            |selected| {
+                let before = self
+                    .inspect_loops(&selected.candidate.positioned)
+                    .filter(|inspection| inspection.conflicts() != 0)
+                    .ok_or(TrialFailure::Rejected)?;
+                let candidate = self
+                    .candidate_for_trial(
+                        selected.candidate.seed,
+                        OrientationTrial {
+                            separate_loop_corners: true,
+                            ..OrientationTrial::default()
+                        },
+                    )
+                    .map_err(|_| TrialFailure::Rejected)?;
+                let after = self
+                    .inspect_loops(&candidate.positioned)
+                    .ok_or(TrialFailure::Rejected)?;
+                if !after.improves(&before) {
+                    return Err(TrialFailure::Rejected);
+                }
+                Ok(Scored {
+                    score: candidate.score,
+                    candidate,
+                })
+            },
+        )
+        .selected
+        .candidate
+    }
+
+    fn inspect_loops(&self, positioned: &PositionedGraph) -> Option<LoopInspection> {
+        let nodes: Vec<_> = self
+            .translated
+            .nodes
+            .iter()
+            .zip(&positioned.nodes)
+            .map(|(node, placed)| LoopNode {
+                id: node.id,
+                rectangular: true,
+                invisible: false,
+                has_loop_offsets: placed.loop_offsets.iter().any(|offset| *offset != 0.0),
+            })
+            .collect();
+        let edges: Vec<_> = self
+            .translated
+            .edges
+            .iter()
+            .map(|edge| LoopEdge {
+                id: edge.id,
+                invisible: false,
+                curved: edge.is_curve,
+            })
+            .collect();
+        inspect_loop_clearance(positioned, &nodes, &edges, None).ok()
     }
 
     fn candidate(&self, seed: i64) -> Result<FlatCandidate, Error> {
@@ -362,7 +448,8 @@ impl FlatWorkspace {
             &node_boxes,
             &captions.node_label_outside,
             &captions.edge_boxes,
-        )?;
+            orientation.separate_loop_corners,
+        );
         let evaluation =
             crate::quality::evaluate(&positioned, None).map_err(|error| match error {
                 EvaluationError::InvalidGeometry => Error::InvalidGraph,
@@ -418,8 +505,9 @@ impl FlatWorkspace {
         node_boxes: &[Option<Box>],
         node_label_outside: &[bool],
         edge_boxes: &[Option<Box>],
-    ) -> Result<PositionedGraph, Error> {
-        let loops = crate::routing::single_loops(&self.placement.master().graph)?;
+        separate_loop_corners: bool,
+    ) -> PositionedGraph {
+        let loops = loops_by_host(&self.placement.master().graph);
         let nodes = nodes
             .iter()
             .zip(node_boxes)
@@ -438,7 +526,7 @@ impl FlatWorkspace {
                 fixed_top_left: None,
                 modifier_extension: None,
                 loop_offsets: loops.get(body.id.as_str()).map_or([0.0; 4], |edge| {
-                    let reserve = edge.extents(body);
+                    let reserve = edge.extents_with_corners(body, separate_loop_corners);
                     [reserve.left, reserve.top, reserve.right, reserve.bottom]
                 }),
             })
@@ -466,11 +554,11 @@ impl FlatWorkspace {
                 target_arrowhead_label: None,
             })
             .collect();
-        Ok(PositionedGraph {
+        PositionedGraph {
             nodes,
             edges,
             detached_ancestry: Vec::new(),
-        })
+        }
     }
 }
 
@@ -821,6 +909,7 @@ pub(crate) fn body_box(body: &NodeGeometry) -> Box {
 fn route_positioned(
     component: &MeasuredComponent,
     mut nodes: Vec<NodeGeometry>,
+    separate_loop_corners: bool,
     route: impl Fn(&[NodeGeometry], Option<&[Vec<Point>]>) -> Result<Vec<Vec<Point>>, Error>,
 ) -> Result<Layout, Error> {
     let edges: Vec<_> = component
@@ -831,12 +920,16 @@ fn route_positioned(
         .map(|(edge, &owners)| ordinary_edge(owners, [edge.source_arrow, edge.target_arrow]))
         .collect();
     let mut paths = route(&nodes, None)?;
-    if crate::sizeless::dejitter::dejitter(
+    if dejitter_with_topology(
         &component.graph,
         &component.edge_owners,
         &component.obstacle_order,
         &mut nodes,
         &mut paths,
+        DejitterTopology {
+            separate_loop_corners,
+            ..DejitterTopology::default()
+        },
     )? {
         paths = route(&nodes, Some(&paths))?;
     }
@@ -920,6 +1013,7 @@ fn balance_shaped_routes(
         },
         &mut layout.edges,
         &texts,
+        (&[], &[]),
     )?;
 
     let mut paths: Vec<_> = layout
@@ -943,6 +1037,10 @@ pub(crate) fn balance_shape_ports(
     obstacles: RouteObstacles<'_>,
     edges: &mut [EdgeGeometry],
     texts: &[PositionedText],
+    clusters: (
+        &[Option<usize>],
+        &[Option<crate::layout_graph::leaf_clusters::Arrangement>],
+    ),
 ) -> Result<(), Error> {
     let mut containers = vec![false; obstacles.nodes.len()];
     for &parent in obstacles.parents.iter().flatten() {
@@ -973,11 +1071,12 @@ pub(crate) fn balance_shape_ports(
         })
         .collect();
     let mut work = MAX_ROUTE_STAGE_WORK;
-    balance_positioned_routes(
+    balance_positioned_routes_with_clusters(
         obstacles.nodes,
         edges,
         &node_policy,
         &edge_policy,
+        clusters,
         &mut work,
         |candidate, work| {
             let paths: Vec<_> = candidate.iter().map(|edge| edge.points.clone()).collect();
@@ -1095,7 +1194,7 @@ fn route_split(
             .graph
             .edges
             .iter()
-            .zip(route_initial(component, &active, &nearby)?)
+            .zip(route_initial(component, &active, &nearby, false)?)
         {
             paths[edge_slots[edge.id.as_str()]] = path;
         }
@@ -1183,6 +1282,7 @@ fn route_initial(
     component: &MeasuredComponent,
     active: &[NodeGeometry],
     nearby: &[(NodeGeometry, PortShape)],
+    separate_loop_corners: bool,
 ) -> Result<Vec<Vec<Point>>, Error> {
     let offset = nearby.len();
     let inventory: Vec<_> = nearby
@@ -1228,22 +1328,13 @@ fn route_initial(
         .zip(pairs)
         .map(|(edge, owners)| ordinary_edge(owners, [edge.source_arrow, edge.target_arrow]))
         .collect();
-    let mut fixed_paths: Vec<_> = edges
+    let groups = loops_by_host(&component.graph);
+    // The engine seeds fixed loops in positioned host order and then loop routing order.
+    let fixed_paths: Vec<_> = active
         .iter()
-        .enumerate()
-        .filter(|(_, edge)| edge.owners[0] == edge.owners[1])
-        .map(|(index, edge)| {
-            (
-                index,
-                crate::routing::first_positioned_shape_loop(
-                    &inventory[edge.owners[0]],
-                    shapes[edge.owners[0]],
-                ),
-            )
-        })
+        .filter_map(|body| groups.get(body.id.as_str()).map(|group| (body, group)))
+        .flat_map(|(body, group)| group.routes(body, separate_loop_corners))
         .collect();
-    // Go seeds routes by positioned node order rather than edge declaration.
-    fixed_paths.sort_by_key(|(edge, _)| edges[*edge].owners[0]);
     let fixed: Vec<_> = fixed_paths
         .iter()
         .map(|(edge, points)| FixedLoop {

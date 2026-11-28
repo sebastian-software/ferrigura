@@ -71,8 +71,8 @@ engine, copyright 2022 Terrastruct Inc., under the Mozilla Public License
 ## Go standard library
 
 `src/ovg_seed/flat_search/reorder_duplicates/go_sort.rs` adapts Go 1.27.4's
-`sort` implementation for at most 32 routes, copyright 2022 The Go Authors,
-under BSD-3-Clause. [Go sorting source](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/sort/zsortfunc.go) ·
+`sort.Slice` implementation for duplicate-route ordering, copyright 2022 The Go
+Authors, under BSD-3-Clause. [Go sorting source](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/sort/zsortfunc.go) ·
 [LICENSE-GO](LICENSE-GO).
 
 `src/go_rand/fixture_pcg.rs` adapts Go 1.27.4’s `math/rand/v2` for test fixtures.
