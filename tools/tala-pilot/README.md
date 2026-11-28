@@ -301,6 +301,12 @@ branches and final geometry in each measured compound. Pass the
 `candidate-score` reference as a fourth argument to compare scores and work
 on the same architecture as Rust.
 
+`check-compound-cluster-labels.mjs` takes those first three executables.
+It checks the caption boxes, anchors, and unlocked route percentages at
+`PlaceLabels` across seeds, with single and competing labels on restored
+cluster routes. The `compound-cluster-labels.mmd` fixture also checks the
+measured geometry and SVG through the public renderer.
+
 The same `sizeless-placement` overlay checks the first sized candidate search
 for measured Publishing Flow, Artifact Distribution, Long Prefix, and
 Right-to-Left Cluster. It compares the node identity, median, search distance,

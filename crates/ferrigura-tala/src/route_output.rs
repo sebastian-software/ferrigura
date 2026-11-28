@@ -81,7 +81,7 @@ impl RoutedLabel {
     /// the label library after the half-size is subtracted from the center.
     pub(crate) fn top_left(self, points: &[Point], stroke_width: f64) -> Option<Point> {
         let (fraction, normal) = self.anchor.fraction_and_normal(self.percentage);
-        let total: f64 = segments(points).map(|(_, _, length)| length).sum();
+        let total = route_length(points);
         let mut remaining = fraction * total;
         let mut last = None;
         for (from, to, length) in segments(points) {
@@ -133,6 +133,10 @@ impl RoutedLabel {
             y: round_label_coordinate(y - self.height / 2.0),
         }
     }
+}
+
+pub(crate) fn route_length(points: &[Point]) -> f64 {
+    segments(points).map(|(_, _, length)| length).sum()
 }
 
 fn segments(points: &[Point]) -> impl Iterator<Item = (Point, Point, f64)> + '_ {
