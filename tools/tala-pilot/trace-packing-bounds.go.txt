@@ -1,0 +1,42 @@
+type packBoundsWitness struct {
+	digest uint64
+	tags   [4]int
+}
+
+func (w *packBoundsWitness) mix(value uint64) {
+	w.digest = (w.digest ^ value) * 0x100000001b3
+}
+
+func (w *packBoundsWitness) record(t *testing.T, used int64, err error, tl, br geo.Point) {
+	t.Helper()
+	tag := 0
+	if err != nil {
+		message := err.Error()
+		switch {
+		case strings.Contains(message, "work exceeds limit"):
+			tag = 1
+		case strings.Contains(message, "bounding box contains an unplaced node"):
+			tag = 2
+		case strings.Contains(message, "cycle in container ancestry"):
+			tag = 3
+		default:
+			t.Fatalf("unexpected packing outcome: %v", err)
+		}
+	}
+	w.tags[tag]++
+	w.mix(uint64(used))
+	w.mix(uint64(tag))
+	if tag == 0 {
+		for _, value := range []float64{tl.X, tl.Y, br.X, br.Y} {
+			bits := math.Float64bits(value)
+			if math.IsNaN(value) {
+				bits = 0x7ff8000000000000
+			}
+			w.mix(bits)
+		}
+	}
+}
+
+func (w *packBoundsWitness) print() {
+	fmt.Printf("TALA packing bounds %016x %v\n", w.digest, w.tags)
+}

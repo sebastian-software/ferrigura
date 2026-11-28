@@ -234,4 +234,9 @@ fn pack_value_bounds_match_graphbounds() {
         "bounds receipt = {:016x}",
         receipt.digest
     );
+    let [pass, limit, unplaced, cycle] = receipt.counts;
+    println!(
+        "TALA packing bounds {:016x} [{pass} {limit} {unplaced} {cycle}]",
+        receipt.digest
+    );
 }

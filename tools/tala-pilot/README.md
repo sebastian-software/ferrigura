@@ -295,6 +295,21 @@ components, including the one that carries the self-loop, through packing
 and the routing-ready node boxes. The packing checker also verifies that
 post-routing component moves translate boxes and their associated routes.
 
+The `packing-bounds` overlay runs the original randomized Go packing test
+and prints the digest used by its Rust counterpart. It includes each
+comparison's work units, error kind, and exact corner coordinates. Run it
+on the same architecture as Rust because Go contracts several expressions
+in the fixture generator on arm64.
+
+```sh
+node tools/tala-pilot/trace-overlay.mjs \
+  /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-bounds packing-bounds
+go -C /tmp/ferrigura-tala-d2 test -count=1 -v \
+  -overlay=/tmp/ferrigura-tala-bounds/overlay.json \
+  -run '^TestPackValueBoundsMatchGraphbounds$' ./d2layouts/d2talalayout/internal/packing
+cargo test -p ferrigura-tala pack_value_bounds_match_graphbounds -- --nocapture
+```
+
 `check-compound-cluster-tail.mjs` takes the pinned reference, the
 `cluster-workspace` observer, and the Rust pilot. It compares restored-cluster
 branches and final geometry in each measured compound. Pass the
