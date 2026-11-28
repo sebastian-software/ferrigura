@@ -333,6 +333,11 @@ compares lane reassignment, work, and cancellation polls on positioned routes.
 The `compound-duplicate-lanes.mmd` fixture exercises an outside lane on a
 compound connector, including a reversed duplicate, in the public layout.
 
+`check-shortcut-routes.mjs` runs the pinned shortcut fixtures against the
+native transaction and checks path order and cancellation outcomes. It reports
+both work counters. Go charges route-snapshot discovery. Rust charges route
+inspection to the stage budget.
+
 The same `sizeless-placement` overlay checks the first sized candidate search
 for measured Publishing Flow, Artifact Distribution, Long Prefix, and
 Right-to-Left Cluster. It compares the node identity, median, search distance,

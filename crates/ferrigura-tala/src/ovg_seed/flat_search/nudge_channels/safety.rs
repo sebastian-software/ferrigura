@@ -11,6 +11,7 @@ use crate::balance::{collinear_overlap, non_shared_crossing};
 use crate::{Error, NodeGeometry, Point};
 
 use super::super::flavors::segment_intersection;
+use super::super::work::RouteScan;
 use super::{
     EPSILON, OrdinaryEdge, PortShape, Proposal, Rectangle, RoutePoint, SPACING, shape_for, step,
 };
@@ -55,11 +56,11 @@ impl<'a> RouteObstacles<'a> {
         self,
         mut child: usize,
         node: usize,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<bool, Error> {
         let mut depth = 0;
         while let Some(&Some(parent)) = self.parents.get(child) {
-            step(work)?;
+            work.step()?;
             if parent == node {
                 return Ok(true);
             }
@@ -76,7 +77,7 @@ impl<'a> RouteObstacles<'a> {
         self,
         edge: usize,
         node: usize,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<bool, Error> {
         let owners = self.edges[edge].owners;
         Ok(!owners.contains(&node)
@@ -86,7 +87,7 @@ impl<'a> RouteObstacles<'a> {
     pub(in crate::ovg_seed::flat_search) fn inspect(
         self,
         paths: &[Vec<Point>],
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Metrics, Error> {
         inspect_with_ancestors(
             self.nodes,
@@ -102,7 +103,7 @@ impl<'a> RouteObstacles<'a> {
         self,
         paths: &[Vec<Point>],
         texts: &[PositionedText],
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<usize, Error> {
         inspect_text(
             self.nodes,
@@ -137,41 +138,41 @@ pub(crate) fn inspect(
     inspect_with_ancestors(nodes, edges, paths, rectangular, |_, _, _| Ok(false), work)
 }
 
-fn inspect_with_ancestors(
+fn inspect_with_ancestors<W: RouteScan>(
     nodes: &[NodeGeometry],
     edges: &[OrdinaryEdge],
     paths: &[Vec<Point>],
     rectangular: impl Fn(usize) -> bool,
-    ancestor: impl Fn(usize, usize, &mut usize) -> Result<bool, Error>,
-    work: &mut usize,
+    ancestor: impl Fn(usize, usize, &mut W) -> Result<bool, Error>,
+    work: &mut W,
 ) -> Result<Metrics, Error> {
     let mut result = Metrics::default();
     let mut sum_size = 0.0;
     for node in nodes {
-        step(work)?;
+        work.step()?;
         sum_size += (node.width + node.height) / 2.0;
     }
     let scale = (sum_size / nodes.len().max(1) as f64).max(1.0);
     for (index, (edge, path)) in edges.iter().zip(paths).enumerate() {
-        step(work)?;
+        work.step()?;
         if edge.invisible {
             continue;
         }
         let mut length = 0.0;
         for pair in path.windows(2) {
-            step(work)?;
+            work.step()?;
             length += distance(pair[0], pair[1]);
         }
         result.length += length / scale;
         for (other_edge, other) in edges[index + 1..].iter().zip(&paths[index + 1..]) {
-            step(work)?;
+            work.step()?;
             if other_edge.invisible {
                 continue;
             }
             for first in path.windows(2) {
-                step(work)?;
+                work.step()?;
                 for second in other.windows(2) {
-                    step(work)?;
+                    work.step()?;
                     if non_shared_crossing(first, second) {
                         result.crossings += 1;
                         result.interior_crossings += usize::from(interior_crossing(first, second));
@@ -180,12 +181,12 @@ fn inspect_with_ancestors(
             }
         }
         for (owner, node) in nodes.iter().enumerate() {
-            step(work)?;
+            work.step()?;
             if !rectangular(owner) || ancestor(index, owner, work)? {
                 continue;
             }
             for (leg, pair) in path.windows(2).enumerate() {
-                step(work)?;
+                work.step()?;
                 if (leg == 0 && edge.owners[0] == owner)
                     || (leg + 2 == path.len() && edge.owners[1] == owner)
                 {
@@ -262,22 +263,22 @@ pub(crate) fn count_text_occlusions_with_bodies(
     )
 }
 
-fn inspect_text(
+fn inspect_text<W: RouteScan>(
     nodes: &[NodeGeometry],
     edges: &[OrdinaryEdge],
     paths: &[Vec<Point>],
     texts: &[PositionedText],
     rectangular: impl Fn(usize) -> bool,
-    ancestor: impl Fn(TextOwner, usize, &mut usize) -> Result<bool, Error>,
-    work: &mut usize,
+    ancestor: impl Fn(TextOwner, usize, &mut W) -> Result<bool, Error>,
+    work: &mut W,
 ) -> Result<usize, Error> {
     if edges.len() != paths.len() {
         return Err(Error::InvalidGraph);
     }
-    step(work)?;
+    work.step()?;
     let mut visible = Vec::new();
     for &text in texts {
-        step(work)?;
+        work.step()?;
         if text.area.width <= 0.0 || text.area.height <= 0.0 {
             continue;
         }
@@ -295,13 +296,13 @@ fn inspect_text(
     }
     let mut inside = 0;
     for (index, text) in visible.iter().enumerate() {
-        step(work)?;
+        work.step()?;
         for other in &visible[..index] {
-            step(work)?;
+            work.step()?;
             inside += usize::from(boxes_overlap(text.area, other.area));
         }
         for (node, bounds) in nodes.iter().enumerate() {
-            step(work)?;
+            work.step()?;
             if !rectangular(node) {
                 continue;
             }
@@ -313,12 +314,12 @@ fn inspect_text(
             }
         }
         for (index, (edge, path)) in edges.iter().zip(paths).enumerate() {
-            step(work)?;
+            work.step()?;
             if edge.invisible || text.owner == TextOwner::Edge(index) {
                 continue;
             }
             for leg in path.windows(2) {
-                step(work)?;
+                work.step()?;
                 if enters_box(text.area, leg[0], leg[1]) {
                     inside += 1;
                     break;

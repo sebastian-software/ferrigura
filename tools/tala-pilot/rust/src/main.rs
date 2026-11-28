@@ -981,6 +981,106 @@ fn main() -> Result<(), Box<dyn Error>> {
                 )?;
             }
         }
+        Some("--shortcut-routes") => {
+            use ferrigura_tala::limits::{CancelReason, Cancellation};
+            use ferrigura_tala::ovg_seed::flat_search::{
+                Appearance, OrdinaryEdge, PositionedText, Rectangle, ShortcutRoutes, TextOwner,
+                shortcut_edge_routes_with_cancellation,
+            };
+
+            #[derive(Deserialize)]
+            struct Caption {
+                node: Option<usize>,
+                edge: Option<usize>,
+                x: f64,
+                y: f64,
+                width: f64,
+                height: f64,
+            }
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Input {
+                nodes: Vec<ferrigura_tala::NodeGeometry>,
+                paths: Vec<Vec<ferrigura_tala::Point>>,
+                owners: Vec<[usize; 2]>,
+                labeled_edges: Vec<bool>,
+                texts: Vec<Caption>,
+                node_edges: Option<Vec<Vec<usize>>>,
+                limit: usize,
+                cancel_before: bool,
+            }
+            #[derive(Serialize)]
+            struct Capture {
+                paths: Vec<Vec<ferrigura_tala::Point>>,
+                status: &'static str,
+                work: usize,
+            }
+            let Input {
+                nodes,
+                mut paths,
+                owners,
+                labeled_edges,
+                texts,
+                node_edges,
+                limit,
+                cancel_before,
+            } = serde_json::from_reader(input)?;
+            let edges: Vec<_> = owners
+                .into_iter()
+                .map(|owners| OrdinaryEdge {
+                    owners,
+                    appearance: Appearance::default(),
+                    arrowheads: Default::default(),
+                    invisible: false,
+                })
+                .collect();
+            let texts: Vec<_> = texts
+                .into_iter()
+                .map(|text| {
+                    let owner = match (text.node, text.edge) {
+                        (Some(node), None) => TextOwner::Node(node),
+                        (None, Some(edge)) => TextOwner::Edge(edge),
+                        _ => return Err(ferrigura_tala::Error::InvalidGraph),
+                    };
+                    Ok(PositionedText {
+                        owner,
+                        area: Rectangle {
+                            x: text.x,
+                            y: text.y,
+                            width: text.width,
+                            height: text.height,
+                        },
+                    })
+                })
+                .collect::<Result<_, _>>()?;
+            let cancel = || cancel_before.then_some(CancelReason::Cancelled);
+            let mut remaining = limit;
+            let result = shortcut_edge_routes_with_cancellation(
+                ShortcutRoutes {
+                    nodes: &nodes,
+                    edges: &edges,
+                    labeled_edges: &labeled_edges,
+                    texts: &texts,
+                    node_edges: node_edges.as_deref(),
+                },
+                &mut paths,
+                &mut remaining,
+                Cancellation::Poll(&cancel),
+            );
+            let status = match result {
+                Ok(()) => "ok",
+                Err(ferrigura_tala::Error::Cancelled) => "cancelled",
+                Err(error) => return Err(error.into()),
+            };
+            serde_json::to_writer(
+                output,
+                &Capture {
+                    paths,
+                    status,
+                    work: limit - remaining,
+                },
+            )?;
+        }
         Some("--reorder-duplicate-routes") => {
             #[derive(Deserialize)]
             struct Input {
@@ -1066,7 +1166,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--flat-refinement-snapshots, --measured-flat-refinement, --measured-split-flat-refinement, --ovg-seed, ",
                 "--ovg-edge-points, --ovg-boundary-points, --ovg-tunnels, --ovg-links, ",
                 "--candidate-score, --route-output, --raw-routes, --raw-route-flavors, --flat-routes, --flat-layout, --flat-layout-default, --edge-label-placement, ",
-                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-selected, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-route-positioned, --compound-finish-positioned, --compound-place-labels, --place-new-edge-labels, --reorder-duplicate-routes, or no argument"
+                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-selected, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-route-positioned, --compound-finish-positioned, --compound-place-labels, --place-new-edge-labels, --reorder-duplicate-routes, --shortcut-routes, or no argument"
             )
             .into());
         }

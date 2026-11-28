@@ -8,17 +8,17 @@
 
 use crate::{Error, Point};
 
-use super::{EPSILON, ParallelLeg, step};
+use super::{EPSILON, ParallelLeg, RouteScan};
 
 pub(in crate::ovg_seed::flat_search::shortcut) fn contacts_preserved(
     before: &[Point],
     after: &[Point],
     other: &[Point],
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     for first in after.windows(2) {
         for second in other.windows(2) {
-            step(work)?;
+            work.step()?;
             if !segments_meet(first, second) {
                 continue;
             }
@@ -54,7 +54,7 @@ fn shared_run_preserved(
     before: &[Point],
     first: ParallelLeg,
     second: ParallelLeg,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     let mut cursor = first.range[0].max(second.range[0]);
     let end = first.range[1].min(second.range[1]);
@@ -62,7 +62,7 @@ fn shared_run_preserved(
         let mut next = cursor;
         let mut contains_point = false;
         for old in before.windows(2) {
-            step(work)?;
+            work.step()?;
             let leg = ParallelLeg::from_pair(old);
             if leg.horizontal != first.horizontal || leg.position != first.position {
                 continue;
@@ -87,11 +87,11 @@ fn contact_preserved(
     after: &[Point],
     other: &[Point],
     point: Point,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     let mut covered = false;
     for pair in before.windows(2) {
-        step(work)?;
+        work.step()?;
         covered |= point_on_segment(point, pair);
     }
     let [old_h, old_v] = through_rays(before, point, work)?;
@@ -117,10 +117,14 @@ pub(in crate::ovg_seed::flat_search) fn segments_meet(first: &[Point], second: &
         && a.y.min(b.y).max(c.y.min(d.y)) <= a.y.max(b.y).min(c.y.max(d.y))
 }
 
-fn through_rays(points: &[Point], point: Point, work: &mut usize) -> Result<[bool; 2], Error> {
+fn through_rays(
+    points: &[Point],
+    point: Point,
+    work: &mut impl RouteScan,
+) -> Result<[bool; 2], Error> {
     let (mut left, mut right, mut above, mut below) = (false, false, false, false);
     for pair in points.windows(2) {
-        step(work)?;
+        work.step()?;
         if !point_on_segment(point, pair) {
             continue;
         }

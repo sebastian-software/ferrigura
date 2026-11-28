@@ -328,7 +328,8 @@ fn shortcut_work_exhaustion_after_a_useful_mutation_restores_every_route() {
             &mut paths,
             &[false; 2],
             &[],
-            &mut work
+            None,
+            &mut GuardedScan::new(&mut work, Cancellation::None),
         ),
         Err(Error::WorkLimit)
     );
@@ -373,9 +374,181 @@ fn shortcut_envelope_of_eight_staircases_honors_the_pinned_budget() {
             &mut after,
             &[false; 8],
             &[],
-            &mut work
+            None,
+            &mut GuardedScan::new(&mut work, Cancellation::None),
         ),
         Err(Error::WorkLimit)
     );
     assert_eq!(after, before);
+}
+
+#[test]
+fn shortcut_preserves_all_label_owners_and_open_inventories() {
+    let nodes = nodes();
+    let edges = [edge([0, 1])];
+    let external = [vec![0, 1], vec![0]];
+    let original = [points(&BEFORE)];
+    for kind in [
+        "main label",
+        "source label",
+        "target label",
+        "external edge",
+    ] {
+        let mut paths = original.clone();
+        let label = PositionedText {
+            owner: TextOwner::Edge(0),
+            area: Rectangle {
+                x: 900.0,
+                y: 900.0,
+                width: 40.0,
+                height: 20.0,
+            },
+        };
+        let labels = [label];
+        let texts = if matches!(kind, "source label" | "target label") {
+            &labels[..]
+        } else {
+            &[]
+        };
+        let node_edges = (kind == "external edge").then_some(external.as_slice());
+        shortcut_edge_routes_with_cancellation(
+            ShortcutRoutes {
+                nodes: &nodes,
+                edges: &edges,
+                labeled_edges: &[kind == "main label"],
+                texts,
+                node_edges,
+            },
+            &mut paths,
+            &mut 50_000_000,
+            Cancellation::None,
+        )
+        .unwrap();
+        assert_eq!(paths, original, "{kind}");
+    }
+}
+
+#[test]
+fn shortcut_cancellation_at_publication_rolls_back_useful_candidate() {
+    use crate::limits::CancelReason;
+    use std::cell::Cell;
+
+    let nodes = nodes();
+    let edges = [edge([0, 1])];
+    let options = || ShortcutRoutes {
+        nodes: &nodes,
+        edges: &edges,
+        labeled_edges: &[false],
+        texts: &[],
+        node_edges: None,
+    };
+    let mut accepted = [points(&BEFORE)];
+    let polls = Cell::new(0);
+    let observe = || {
+        polls.set(polls.get() + 1);
+        None
+    };
+    shortcut_edge_routes_with_cancellation(
+        options(),
+        &mut accepted,
+        &mut 50_000_000,
+        Cancellation::Poll(&observe),
+    )
+    .unwrap();
+    assert_eq!(accepted, [points(&AFTER)]);
+    let before_publish = polls.get();
+    assert!(before_publish > 1);
+
+    let original = [points(&BEFORE)];
+    let mut paths = original.clone();
+    let allocation = paths[0].as_ptr();
+    polls.set(0);
+    let cancel = || {
+        polls.set(polls.get() + 1);
+        (polls.get() == before_publish).then_some(CancelReason::Cancelled)
+    };
+    assert_eq!(
+        shortcut_edge_routes_with_cancellation(
+            options(),
+            &mut paths,
+            &mut 50_000_000,
+            Cancellation::Poll(&cancel)
+        ),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(paths, original);
+    assert_eq!(paths[0].as_ptr(), allocation);
+    assert_eq!(polls.get(), before_publish);
+}
+
+#[test]
+fn shortcut_admission_checks_cancellation_without_oversized_allocation() {
+    use crate::limits::CancelReason;
+
+    let nodes = (0..=INPUT_LIMIT)
+        .map(|_| node(0.0, 0.0, 20.0, 20.0))
+        .collect::<Vec<_>>();
+    let options = || ShortcutRoutes {
+        nodes: &nodes,
+        edges: &[],
+        labeled_edges: &[],
+        texts: &[],
+        node_edges: None,
+    };
+    let result = allocation_counter::measure(|| {
+        let mut work = 100_000;
+        assert_eq!(
+            shortcut_edge_routes_with_cancellation(
+                options(),
+                &mut [],
+                &mut work,
+                Cancellation::None
+            ),
+            Ok(())
+        );
+        assert_eq!(work, 100_000);
+    });
+    assert_eq!(result.count_total, 0);
+    let cancelled = || Some(CancelReason::Cancelled);
+    assert_eq!(
+        shortcut_edge_routes_with_cancellation(
+            options(),
+            &mut [],
+            &mut 100_000,
+            Cancellation::Signal(&cancelled)
+        ),
+        Err(Error::Cancelled)
+    );
+
+    let edges = [edge([0, 1])];
+    assert_eq!(
+        shortcut_edge_routes_with_cancellation(
+            ShortcutRoutes {
+                nodes: &[],
+                edges: &edges,
+                labeled_edges: &[false],
+                texts: &[],
+                node_edges: None,
+            },
+            &mut [points(&BEFORE)],
+            &mut 100_000,
+            Cancellation::None,
+        ),
+        Err(Error::InvalidGraph)
+    );
+    let obstacles = RouteObstacles::flat(&nodes[..2], &edges);
+    let mut routes = [points(&BEFORE)];
+    let mut remaining = 1;
+    assert_eq!(
+        shortcut_stage(
+            obstacles,
+            &mut routes,
+            &[false],
+            &[],
+            None,
+            &mut GuardedScan::new(&mut remaining, Cancellation::None)
+        ),
+        Err(Error::WorkLimit)
+    );
+    assert_eq!(routes, [points(&BEFORE)]);
 }

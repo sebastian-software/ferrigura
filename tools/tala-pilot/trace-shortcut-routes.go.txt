@@ -1,0 +1,113 @@
+
+// SPDX-License-Identifier: MPL-2.0
+// Captures the original shortcut fixtures from D2 b463ea5.
+
+func TestPilotShortcutRoutes(t *testing.T) {
+	for _, name := range []string{"staircase", "transposed", "main-label", "source-label", "target-label", "open-inventory", "node-obstacle", "in-budget-refusal", "cancel-before"} {
+		g, edge := shortcutTestGraph()
+		work := uint64(maxRouteStageWorkUnits)
+		cancelled := false
+		caption := &layoutgraph.Label{Text: "protected", Position: label.InsideMiddleCenter, Width: 40, Height: 20}
+		switch name {
+		case "transposed":
+			for _, n := range g.Nodes {
+				n.TopLeft.X, n.TopLeft.Y = n.TopLeft.Y, n.TopLeft.X
+			}
+			for _, p := range edge.Points {
+				p.X, p.Y = p.Y, p.X
+			}
+		case "main-label":
+			edge.Label = caption
+		case "source-label":
+			edge.SourceArrowheadLabel = caption
+		case "target-label":
+			edge.TargetArrowheadLabel = caption
+		case "open-inventory":
+			other := layoutgraph.NewEdge(edge.From, edge.To)
+			other.Points = shortcutTestPoints(100, 250, 100, 400, 500, 400, 500, 50)
+			edge.From.Edges = append(edge.From.Edges, other)
+		case "node-obstacle":
+			obstacle := g.AddNode(layoutgraph.NewNode(3, 40, 40))
+			obstacle.TopLeft = geo.NewPoint(280, 230)
+		case "in-budget-refusal":
+			work = 1
+		case "cancel-before":
+			cancelled = true
+		}
+		pilotShortcut(t, name, g, work, cancelled)
+	}
+	pilotShortcut(t, "admitted-envelope", shortcutEnvelopeGraph(), 10_000, false)
+}
+
+func pilotShortcut(t *testing.T, name string, g *layoutgraph.Graph, limit uint64, cancelled bool) {
+	t.Helper()
+	nodes := make([]any, 0, len(g.Nodes))
+	owners := make([][2]int, 0, len(g.Edges))
+	labels := make([]bool, 0, len(g.Edges))
+	texts := make([]any, 0)
+	incident := make([][]int, 0, len(g.Nodes))
+	nodeIndices := make(map[*layoutgraph.Node]int, len(g.Nodes))
+	edgeIndices := make(map[*layoutgraph.Edge]int, len(g.Edges))
+	for i, edge := range g.Edges {
+		edgeIndices[edge] = i
+	}
+	for i, n := range g.Nodes {
+		nodeIndices[n] = i
+		nodes = append(nodes, map[string]any{"id": fmt.Sprint(i), "x": n.TopLeft.X, "y": n.TopLeft.Y, "width": n.Width, "height": n.Height})
+		row := make([]int, 0, len(n.Edges))
+		for _, e := range n.Edges {
+			index, known := edgeIndices[e]
+			if !known {
+				index = len(g.Edges)
+			}
+			row = append(row, index)
+		}
+		incident = append(incident, row)
+	}
+	paths := func() [][]geo.Point {
+		result := make([][]geo.Point, 0, len(g.Edges))
+		for _, edge := range g.Edges {
+			points := make([]geo.Point, 0, len(edge.Points))
+			for _, p := range edge.Points {
+				points = append(points, *p)
+			}
+			result = append(result, points)
+		}
+		return result
+	}
+	for i, edge := range g.Edges {
+		owners = append(owners, [2]int{nodeIndices[edge.From], nodeIndices[edge.To]})
+		labels = append(labels, edge.Label != nil)
+		for _, side := range []bool{false, true} {
+			if caption := labeling.PositionArrowheadLabel(edge, side, edge.Points); caption != nil {
+				b := caption.Box
+				texts = append(texts, map[string]any{"edge": i, "x": b.TopLeft.X, "y": b.TopLeft.Y, "width": b.Width, "height": b.Height})
+			}
+		}
+	}
+	input := map[string]any{"nodes": nodes, "paths": paths(), "owners": owners, "labeledEdges": labels, "texts": texts, "nodeEdges": incident, "limit": limit, "cancelBefore": cancelled}
+	status := "ok"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if cancelled {
+		cancel()
+	}
+	var used uint64
+	// Use the original transaction and search. The observer records charges
+	// at the end of the guarded stage, before the transaction's final poll.
+	err := runAtomicRouteStage(ctx, "ShortcutEdgeRoutes", g, nil, limit, func(guard *routeWorkGuard) error {
+		err := shortcutRoutesGuarded(g, guard)
+		used = guard.used
+		return err
+	})
+	if errors.Is(err, context.Canceled) {
+		status = "cancelled"
+	} else if err != nil && !errors.Is(err, errRouteStageWorkLimit) {
+		t.Fatal(err)
+	}
+	bytes, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": map[string]any{"paths": paths(), "status": status}, "goWork": used})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SHORTCUT_ROUTES %s\n", bytes)
+}

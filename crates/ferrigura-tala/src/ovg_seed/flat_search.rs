@@ -60,6 +60,7 @@ pub(crate) use selected_labels::selected_routes_are_safe_with_bodies;
 mod shape_trace;
 pub use shape_trace::{PositionedOutline, ShapeOutline, trace_shape_border, trace_shape_borders};
 mod shortcut;
+mod work;
 pub use history::{Appearance, OrdinaryEdge, RouteHistory};
 use history::{Passage, UsedPorts};
 pub use line::{ExistingLine, StraightRoute};
@@ -68,8 +69,8 @@ pub use selected_labels::{
     SelectedNodeText, SelectedRouteLabels, SelectedRouteText, refine_ordinary_label_routes,
     selected_routes_are_safe,
 };
-pub use shortcut::shortcut_edge_routes;
 pub(crate) use shortcut::shortcut_edge_routes_with_obstacles;
+pub use shortcut::{ShortcutRoutes, shortcut_edge_routes, shortcut_edge_routes_with_cancellation};
 
 const CONNECTED_NODE_GAP: f64 = 60.0;
 const TURN_MULTIPLIER: f64 = 0.125;

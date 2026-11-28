@@ -6,11 +6,12 @@
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/routing/shortcut_routes.go.
 
+use crate::limits::Cancellation;
 use crate::{Error, NodeGeometry, Point};
 
-use super::super::grid::charge;
 use super::nudge_channels::safety::{RouteObstacles, same_direction};
-use super::{OrdinaryEdge, PositionedText, step};
+use super::work::{GuardedScan, RouteScan};
+use super::{OrdinaryEdge, PositionedText, TextOwner};
 
 pub(super) mod geometry;
 use geometry::candidate_safe;
@@ -45,14 +46,58 @@ pub fn shortcut_edge_routes(
     )
 }
 
+/// Positioned route inventory for the cancellable shortcut pass. Any text
+/// owned by an edge locks that route, including endpoint captions. A supplied
+/// incidence table can record routes outside the active inventory.
+pub struct ShortcutRoutes<'a> {
+    pub nodes: &'a [NodeGeometry],
+    pub edges: &'a [OrdinaryEdge],
+    pub labeled_edges: &'a [bool],
+    pub texts: &'a [PositionedText],
+    pub node_edges: Option<&'a [Vec<usize>]>,
+}
+
+/// Runs the native shortcut pass with cooperative cancellation.
+///
+/// # Errors
+/// Rejects invalid inventory and returns cancellation before publishing routes.
+pub fn shortcut_edge_routes_with_cancellation(
+    inputs: ShortcutRoutes<'_>,
+    paths: &mut [Vec<Point>],
+    remaining: &mut usize,
+    cancellation: Cancellation<'_>,
+) -> Result<(), Error> {
+    let mut work = GuardedScan::new(remaining, cancellation);
+    optional_stage(shortcut_stage(
+        RouteObstacles::flat(inputs.nodes, inputs.edges),
+        paths,
+        inputs.labeled_edges,
+        inputs.texts,
+        inputs.node_edges,
+        &mut work,
+    ))
+}
+
 pub(crate) fn shortcut_edge_routes_with_obstacles(
     obstacles: RouteObstacles<'_>,
     paths: &mut [Vec<Point>],
     labeled_edges: &[bool],
     texts: &[PositionedText],
-    work: &mut usize,
+    remaining: &mut usize,
 ) -> Result<(), Error> {
-    match shortcut_stage(obstacles, paths, labeled_edges, texts, work) {
+    let mut work = GuardedScan::new(remaining, Cancellation::None);
+    optional_stage(shortcut_stage(
+        obstacles,
+        paths,
+        labeled_edges,
+        texts,
+        None,
+        &mut work,
+    ))
+}
+
+fn optional_stage(result: Result<(), Error>) -> Result<(), Error> {
+    match result {
         Err(Error::WorkLimit) => Ok(()),
         result => result,
     }
@@ -63,17 +108,23 @@ fn shortcut_stage(
     paths: &mut [Vec<Point>],
     labeled_edges: &[bool],
     texts: &[PositionedText],
-    work: &mut usize,
+    node_edges: Option<&[Vec<usize>]>,
+    work: &mut GuardedScan<'_, '_>,
 ) -> Result<(), Error> {
+    work.check()?;
     let RouteObstacles { nodes, edges, .. } = obstacles;
     if nodes.len() > INPUT_LIMIT
         || edges.len() > INPUT_LIMIT
         || paths.len() > INPUT_LIMIT
-        || paths.iter().map(Vec::len).sum::<usize>() > INPUT_LIMIT
+        || paths
+            .iter()
+            .try_fold(INPUT_LIMIT, |points, path| points.checked_sub(path.len()))
+            .is_none()
     {
-        return Ok(());
+        return work.check();
     }
     if !obstacles.has_valid_inventory()
+        || node_edges.is_some_and(|incidence| incidence.len() != nodes.len())
         || edges.len() != paths.len()
         || edges.len() != labeled_edges.len()
         || edges
@@ -100,33 +151,63 @@ fn shortcut_stage(
         return Err(Error::InvalidGraph);
     }
 
+    let mut locks = [false; INPUT_LIMIT];
+    for text in texts {
+        match text.owner {
+            TextOwner::Node(node) if node >= nodes.len() => return Err(Error::InvalidGraph),
+            TextOwner::Edge(edge) if edge >= edges.len() => return Err(Error::InvalidGraph),
+            TextOwner::Edge(edge) => locks[edge] = true,
+            TextOwner::Node(_) => {}
+        }
+    }
     let mut staged = paths.to_vec();
     let mut labels_ready = false;
+    let mut inventory_checked = false;
     for (edge, data) in edges.iter().enumerate() {
-        step(work)?;
+        work.step()?;
         let before = &staged[edge];
         if data.invisible
             || data.owners[0] == data.owners[1]
             || labeled_edges[edge]
+            || locks[edge]
             || !(5..=MAX_ROUTE).contains(&before.len())
             || !orthogonal(before)
         {
             continue;
         }
-        charge(work, edges.len())?;
-        if staged.iter().any(|route| !orthogonal(route)) {
-            return Ok(());
+        let mut unsupported = false;
+        for route in &staged {
+            work.step()?;
+            unsupported |= !orthogonal(route);
+        }
+        if unsupported {
+            return work.check();
         }
         if !labels_ready {
-            charge(work, nodes.len() * (1 + 4 * nodes.len()))?;
+            for _ in nodes {
+                work.add(1 + 4 * nodes.len())?;
+            }
             for path in &staged {
-                charge(work, 1 + 3 * path.len())?;
+                work.add(1 + 3 * path.len())?;
             }
             labels_ready = true;
         }
         let Some(best) = best_shortcut(obstacles, edge, &staged, texts, work)? else {
             continue;
         };
+        if !inventory_checked {
+            if let Some(incidence) = node_edges {
+                for node in incidence {
+                    for &incident in node {
+                        work.step()?;
+                        if incident >= edges.len() {
+                            return work.check();
+                        }
+                    }
+                }
+            }
+            inventory_checked = true;
+        }
         let before_metrics = obstacles.inspect(&staged, work)?;
         let before_occlusions = obstacles.count_text_occlusions(&staged, texts, work)?;
         let original = std::mem::replace(&mut staged[edge], best);
@@ -140,6 +221,7 @@ fn shortcut_stage(
             staged[edge] = original;
         }
     }
+    work.check()?;
     paths.clone_from_slice(&staged);
     Ok(())
 }
@@ -149,7 +231,7 @@ fn best_shortcut(
     edge: usize,
     paths: &[Vec<Point>],
     texts: &[PositionedText],
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<Option<Vec<Point>>, Error> {
     let before = &paths[edge];
     let original_bends = bends(before);
@@ -160,7 +242,7 @@ fn best_shortcut(
     for start in 0..before.len() - 3 {
         for end in start + 3..before.len() {
             for horizontal in [true, false] {
-                charge(work, before.len())?;
+                work.add(before.len())?;
                 let candidate = candidate(before, start, end, horizontal);
                 let candidate_length = length(&candidate);
                 let candidate_bends = bends(&candidate);
