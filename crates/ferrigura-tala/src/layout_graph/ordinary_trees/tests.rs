@@ -264,6 +264,19 @@ fn body(x: f64, y: f64, width: f64, height: f64) -> Box {
 }
 
 #[test]
+fn aspect_ratio_charges_all_caption_peers_and_active_edges() {
+    let mut exact = Work(15);
+    assert_eq!(charge_aspect_ratio(3, 3, &mut exact), Ok(()));
+    assert_eq!(exact.0, 0);
+    let bodies = [20.0, 40.0, 60.0].map(|x| body(x, 0.0, 10.0, 10.0));
+    assert_eq!(aspect_ratio(bodies.into_iter()), 5.0);
+    assert_eq!(
+        charge_aspect_ratio(3, 3, &mut Work(14)),
+        Err(Error::WorkLimit)
+    );
+}
+
+#[test]
 fn place_trees_calibrated_budget_accepts_representative_stress() {
     for (wide, deep) in [(48, 0), (64, 0), (0, 240)] {
         let (graph, detached, mut component) = stressed_placement(wide, deep);
