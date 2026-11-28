@@ -58,7 +58,7 @@ for (const fixture of ['with-inner-frame', 'with-outer-cycle']) {
 }
 
 const twoScopes = await readFile(
-  new URL('corpus/compound-routing-preparation/two-nested-scopes.measured.json', import.meta.url),
+  new URL('fixtures/nested-clusters/with-two-nested-clusters.measured.json', import.meta.url),
   'utf8'
 );
 const { clusters: twoGroups } = JSON.parse(

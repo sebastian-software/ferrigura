@@ -849,22 +849,23 @@ fn refine_grouped_compound(
     Ok((grouped, refinement))
 }
 
+pub(crate) struct GroupedRoutingGeometry {
+    pub nodes: Vec<NodeGeometry>,
+    pub clusters: Vec<crate::ovg_seed::flat_search::RoutingCluster>,
+    pub order: CompoundRoutingOrder,
+}
+
 pub(crate) fn grouped_compound_routing_geometry(
     input: &Graph,
     translated: &LayoutGraph,
     seed: i64,
     orientation: &mut OrientationTrial,
-) -> Result<
-    (
-        Vec<NodeGeometry>,
-        Vec<crate::ovg_seed::flat_search::RoutingCluster>,
-    ),
-    Error,
-> {
+) -> Result<GroupedRoutingGeometry, Error> {
     use crate::ovg_seed::flat_search::RoutingCluster;
 
     let (mut grouped, _) = refine_grouped_compound(translated, seed, false, orientation)?;
-    grouped.expand();
+    let topology = translated.tree_preprocess()?;
+    let order = CompoundRoutingOrder::restored_grouped(translated, topology, &mut grouped)?;
     pad_grouped_compound(&mut grouped)?;
     let nodes = grouped
         .authored
@@ -891,7 +892,11 @@ pub(crate) fn grouped_compound_routing_geometry(
             desired: cluster.desired_arrangement,
         })
         .collect();
-    Ok((nodes, clusters))
+    Ok(GroupedRoutingGeometry {
+        nodes,
+        clusters,
+        order,
+    })
 }
 
 fn pad_grouped_compound(workspace: &mut cluster_workspace::ClusterWorkspace) -> Result<(), Error> {
