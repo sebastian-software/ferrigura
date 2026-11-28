@@ -269,3 +269,70 @@ fn clone_preserves_shared_inactive_group_vessel_as_hub_spoke() {
         [3]
     );
 }
+
+#[test]
+fn clone_rebinds_the_sequence_owner_and_current_and_original_edge_ends() {
+    use crate::layout_graph::source_views::SequenceEdgeFacts;
+
+    let mut original = arena(4, &[[3, 0]]);
+    let root = original.root();
+    original.view_mut(root).nodes = vec![0, 3];
+    original.containers_mut(root).insert(None, vec![0, 3]);
+    original.sequence_records.push(SequenceView {
+        vessel: Some(3),
+        nodes: vec![1, 2],
+        container: None,
+        owner: Some(root),
+        abductions: vec![SourceEdgeAbduction {
+            edge: 0,
+            original_from: Some(1),
+            original_to: None,
+            current_from: 3,
+            current_to: 0,
+        }],
+    });
+    original.sequences_mut(root).insert(3, SequenceId(0));
+    original.sequence_edge_facts.insert(
+        0,
+        SequenceEdgeFacts {
+            styled: true,
+            ..SequenceEdgeFacts::default()
+        },
+    );
+
+    let cloned = original
+        .clone_source_view(root, Some(Cancellation::None))
+        .unwrap();
+    let sequence = &cloned.sequence_records[0];
+    let node_id = |slot: usize| cloned.ordered_graph.nodes[slot].id;
+    assert_eq!(sequence.owner, Some(cloned.root()));
+    assert_eq!(sequence.vessel.map(node_id), Some(4));
+    assert_eq!(
+        sequence
+            .nodes
+            .iter()
+            .copied()
+            .map(node_id)
+            .collect::<Vec<_>>(),
+        [2, 3]
+    );
+    let [abduction] = sequence.abductions.as_slice() else {
+        panic!("expected one abduction")
+    };
+    let edge = &cloned.ordered_graph.edges[abduction.edge];
+    assert_eq!(edge.id, 101);
+    assert_eq!(
+        (edge.from, edge.to),
+        (abduction.current_from, abduction.current_to)
+    );
+    assert_eq!(abduction.original_from.map(node_id), Some(2));
+    assert_eq!(abduction.original_to, None);
+    assert_eq!(
+        (
+            node_id(abduction.current_from),
+            node_id(abduction.current_to)
+        ),
+        (4, 1)
+    );
+    assert!(cloned.sequence_edge_facts[&abduction.edge].styled);
+}
