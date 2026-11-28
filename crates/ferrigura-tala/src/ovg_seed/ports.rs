@@ -38,6 +38,7 @@ impl From<Shape> for PortShape {
             Shape::Oval => Self::Oval,
             Shape::Cylinder => Self::Cylinder,
             Shape::Hexagon => Self::Hexagon,
+            Shape::Table => Self::Table(0),
         }
     }
 }
