@@ -67,12 +67,19 @@ struct Workspace {
 }
 
 impl Workspace {
-    fn new(input: &Graph, placed: &Layout) -> Result<Option<Self>, Error> {
+    fn new(
+        input: &Graph,
+        placed: &Layout,
+        routing_order: Option<&CompoundRoutingOrder>,
+    ) -> Result<Option<Self>, Error> {
         let graph = LayoutGraph::translate(input)?;
         if graph.nodes.iter().any(|node| node.shape != Shape::Square) {
             return Err(Error::UnsupportedGraph);
         }
-        let order = CompoundRoutingOrder::new(&graph)?;
+        let order = match routing_order {
+            Some(order) => order,
+            None => &CompoundRoutingOrder::new(&graph)?,
+        };
         let roots = &order.children[0];
         if !(3..=MAX_BLOCKS).contains(&roots.len())
             || graph.nodes.len() > 128
@@ -216,8 +223,12 @@ pub(super) struct RigidProposal {
     pub(super) levels: Vec<Option<usize>>,
 }
 
-pub(super) fn proposal(input: &Graph, placed: &Layout) -> Result<Option<RigidProposal>, Error> {
-    let Some(workspace) = Workspace::new(input, placed)? else {
+pub(super) fn proposal(
+    input: &Graph,
+    placed: &Layout,
+    order: &CompoundRoutingOrder,
+) -> Result<Option<RigidProposal>, Error> {
+    let Some(workspace) = Workspace::new(input, placed, Some(order))? else {
         return Ok(None);
     };
     let dag = dag::prepare(&workspace.ids, &workspace.interfaces)?;
@@ -254,7 +265,7 @@ pub fn rigid_compound_checkpoint(
     placed: &Layout,
     ranks: Option<&[RigidRank]>,
 ) -> Result<Option<RigidCapture>, Error> {
-    let Some(workspace) = Workspace::new(input, placed)? else {
+    let Some(workspace) = Workspace::new(input, placed, None)? else {
         return Ok(None);
     };
     let dag = dag::prepare(&workspace.ids, &workspace.interfaces)?;

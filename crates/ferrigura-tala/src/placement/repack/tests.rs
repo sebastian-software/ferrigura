@@ -8,6 +8,66 @@ use crate::limits::MAX_BIN_PACK_WORK_UNITS;
 use crate::placement::routed_inventory::tests::positioned;
 
 #[test]
+fn blocks_routes_observes_cancellation_during_the_packed_bounds_scan() {
+    use crate::limits::{CancelReason, MAX_ENGINE_WORK_UNITS, WorkErrorKind};
+    use std::cell::Cell;
+
+    let body = |index: usize, x, y| NodeGeometry {
+        id: index.to_string(),
+        x,
+        y,
+        width: 10.0,
+        height: 10.0,
+    };
+    let mut nodes: Vec<_> = (0..130)
+        .map(|index| body(index, f64::from(index as u32) * 20.0, 0.0))
+        .collect();
+    nodes.push(body(1000, 0.0, 100.0));
+    let packing: Vec<_> = (0..130).collect();
+    let packed = [vec![130]];
+    let reserves = vec![LoopExtents::default(); nodes.len()];
+    let pack = Pack {
+        original: &nodes,
+        reserves: &reserves,
+        components: &[],
+        neighbors: &[],
+        edges: &[],
+        route_anchors: &[],
+        routed: None,
+        graph: None,
+        children: None,
+        frame: None,
+        anchors: &[],
+        ancestors: None,
+        allow_above: true,
+        allow_left: true,
+    };
+    let polls = Cell::new(0);
+    let stop = || {
+        polls.set(polls.get() + 1);
+        (polls.get() > 1).then_some(CancelReason::Cancelled)
+    };
+    let mut work = WorkGuard::new(
+        Cancellation::Poll(&stop),
+        "BinPackRoutes",
+        MAX_ENGINE_WORK_UNITS,
+    )
+    .unwrap();
+    let blocked = pack
+        .smallest_extents(&nodes, &packed, &mut work)
+        .and_then(|gaps| pack.blocks_routes(&nodes, &packing, &packed, &[], gaps, &mut work));
+    assert_eq!(blocked, Err(Error::Cancelled));
+    assert_eq!(polls.get(), 2);
+    assert_eq!(work.used(), 2);
+    let error = work.finish().unwrap_err();
+    assert_eq!(error.location, "BinPackRoutes");
+    assert_eq!(
+        error.kind,
+        WorkErrorKind::Cancelled(CancelReason::Cancelled)
+    );
+}
+
+#[test]
 fn outside_icon_reserve_keeps_sibling_clearance() {
     use crate::labeling::{CaptionAlignment::Middle, CaptionPosition::Right};
 

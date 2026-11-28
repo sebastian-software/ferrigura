@@ -236,9 +236,8 @@ impl FlatWorkspace {
                     return Err(TrialFailure::Rejected);
                 }
                 crate::placement_axes::preserves_geometry(
-                    &self.translated,
-                    &before.candidate.positioned,
-                    &candidate.positioned,
+                    (&self.translated, &before.candidate.positioned),
+                    (&self.translated, &candidate.positioned),
                     true,
                 )?;
                 Ok(Scored {

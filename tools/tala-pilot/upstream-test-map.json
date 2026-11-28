@@ -374,6 +374,9 @@
   "internal/packing/guard_test.go#TestPackingScoreOrdersCollisionAndFrameCosts": [
     "placement::repack::frame_score::tests::packing_score_orders_collision_and_frame_costs"
   ],
+  "internal/packing/route_blocker_cancellation_test.go#TestBlocksRoutesMidLoopCancellation": [
+    "placement::repack::tests::blocks_routes_observes_cancellation_during_the_packed_bounds_scan"
+  ],
   "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxDefersDescendantOnlyRouteToSideConstraints": [
     "placement::routed_container::tests::defers_descendant_only_routes_to_the_ordinary_side_constraints"
   ],
