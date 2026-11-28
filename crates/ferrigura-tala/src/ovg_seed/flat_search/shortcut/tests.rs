@@ -107,7 +107,16 @@ fn shortcut_rejects_obstacles_labels_and_bad_ports() {
         }
         let mut work = usize::MAX;
         assert!(
-            !candidate_safe(&nodes, 0, &[points(&BEFORE)], &candidate, &texts, &mut work).unwrap(),
+            !candidate_safe(
+                &nodes,
+                0,
+                &[points(&BEFORE)],
+                &candidate,
+                &texts,
+                |_, _| Ok(false),
+                &mut work
+            )
+            .unwrap(),
             "{reason}"
         );
     }
@@ -142,6 +151,7 @@ fn shortcut_keeps_short_unchanged_legs_and_rejects_new_tiny_jogs() {
                 std::slice::from_ref(&before),
                 &points,
                 &[],
+                |_, _| Ok(false),
                 &mut work
             ),
             Ok(x == 400.0)
@@ -208,7 +218,15 @@ fn shortcut_preserves_parallel_route_clearance() {
         ];
         let mut work = usize::MAX;
         assert_eq!(
-            candidate_safe(&nodes, 0, &paths, &points(&AFTER), &[], &mut work),
+            candidate_safe(
+                &nodes,
+                0,
+                &paths,
+                &points(&AFTER),
+                &[],
+                |_, _| Ok(false),
+                &mut work
+            ),
             Ok(x == 440.0)
         );
     }
@@ -306,12 +324,10 @@ fn shortcut_work_exhaustion_after_a_useful_mutation_restores_every_route() {
     let mut work = usize::MAX - completed_work - 1;
     assert_eq!(
         shortcut_stage(
-            &drawing,
-            &edges,
+            RouteObstacles::flat(&drawing, &edges),
             &mut paths,
             &[false; 2],
             &[],
-            |_| true,
             &mut work
         ),
         Err(Error::WorkLimit)
@@ -353,12 +369,10 @@ fn shortcut_envelope_of_eight_staircases_honors_the_pinned_budget() {
     let mut work = 10_000;
     assert_eq!(
         shortcut_stage(
-            &drawing,
-            &edges,
+            RouteObstacles::flat(&drawing, &edges),
             &mut after,
             &[false; 8],
             &[],
-            |_| true,
             &mut work
         ),
         Err(Error::WorkLimit)

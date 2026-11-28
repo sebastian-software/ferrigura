@@ -97,6 +97,7 @@ pub(crate) fn place_compound(
         .iter()
         .map(|edge| edge.label.as_ref())
         .collect::<Vec<_>>();
+    let shapes: Vec<PortShape> = graph.nodes.iter().map(|node| node.shape.into()).collect();
     place(
         nodes,
         &node_labels,
@@ -104,7 +105,7 @@ pub(crate) fn place_compound(
         &edge_labels,
         fixed_labels,
         Some(graph),
-        None,
+        Some(&shapes),
     )
 }
 

@@ -22,12 +22,13 @@ pub(super) fn candidate_safe(
     paths: &[Vec<Point>],
     points: &[Point],
     texts: &[PositionedText],
+    ancestor: impl Fn(usize, &mut usize) -> Result<bool, Error>,
     work: &mut usize,
 ) -> Result<bool, Error> {
     let before = &paths[edge];
     let n = points.len();
     let old = before.len();
-    if !changed_route_is_clear(nodes, before, points, true, work)? {
+    if !changed_route_is_clear_with_ancestors(nodes, before, points, true, ancestor, work)? {
         return Ok(false);
     }
     for (index, pair) in points.windows(2).enumerate() {
@@ -83,6 +84,24 @@ pub(in crate::ovg_seed::flat_search) fn changed_route_is_clear(
     fixed_ports: bool,
     work: &mut usize,
 ) -> Result<bool, Error> {
+    changed_route_is_clear_with_ancestors(
+        nodes,
+        before,
+        points,
+        fixed_ports,
+        |_, _| Ok(false),
+        work,
+    )
+}
+
+fn changed_route_is_clear_with_ancestors(
+    nodes: &[NodeGeometry],
+    before: &[Point],
+    points: &[Point],
+    fixed_ports: bool,
+    ancestor: impl Fn(usize, &mut usize) -> Result<bool, Error>,
+    work: &mut usize,
+) -> Result<bool, Error> {
     let n = points.len();
     let old = before.len();
     if n < 2 || old < 2 {
@@ -112,10 +131,11 @@ pub(in crate::ovg_seed::flat_search) fn changed_route_is_clear(
             }
         }
         if !unchanged {
-            for node in nodes {
+            for (index, node) in nodes.iter().enumerate() {
                 step(work)?;
                 if node.width > 0.0
                     && node.height > 0.0
+                    && !ancestor(index, work)?
                     && enters_inset(Rectangle::from(node), pair[0], pair[1])
                 {
                     return Ok(false);

@@ -77,7 +77,10 @@ impl ScopePlan {
         trees: &TreePreprocess,
         allow_unary_leaf: bool,
     ) -> Result<Self, Error> {
-        if graph.nodes.iter().any(|node| node.shape != Shape::Square)
+        if graph
+            .nodes
+            .iter()
+            .any(|node| !node.children.is_empty() && node.shape != Shape::Square)
             || trees.nodes.len() != graph.nodes.len()
             || trees.edges.len() != graph.edges.len()
             || !graph.leaf_clusters(trees, &[])?.clusters.is_empty()

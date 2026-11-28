@@ -179,11 +179,25 @@ pub fn layout(graph: &Graph) -> Result<Layout, Error> {
         return Err(Error::InvalidGraph);
     }
     let translated = layout_graph::LayoutGraph::translate(graph)?;
-    if translated
+    let shaped = translated
         .nodes
         .iter()
-        .any(|node| node.shape != layout_graph::Shape::Square)
+        .any(|node| node.shape != layout_graph::Shape::Square);
+    if graph
+        .nodes
+        .iter()
+        .any(|node| node.is_group || node.parent_id.is_some())
     {
+        let layout = if !shaped && let Some(layout) = hierarchy::layout(graph, &translated) {
+            layout
+        } else {
+            compound::production_layout(graph, translated)?
+        };
+        check_bounds(&layout.nodes)?;
+        return Ok(layout);
+    }
+
+    if shaped {
         if let ([node], [edge]) = (graph.nodes.as_slice(), graph.edges.as_slice())
             && !node.is_group
             && node.parent_id.is_none()
@@ -203,19 +217,6 @@ pub fn layout(graph: &Graph) -> Result<Layout, Error> {
             });
         }
         let layout = flat::production_layout(graph, translated)?;
-        check_bounds(&layout.nodes)?;
-        return Ok(layout);
-    }
-
-    if graph
-        .nodes
-        .iter()
-        .any(|node| node.is_group || node.parent_id.is_some())
-    {
-        let layout = match hierarchy::layout(graph, &translated) {
-            Some(layout) => layout,
-            None => compound::production_layout(graph, translated)?,
-        };
         check_bounds(&layout.nodes)?;
         return Ok(layout);
     }

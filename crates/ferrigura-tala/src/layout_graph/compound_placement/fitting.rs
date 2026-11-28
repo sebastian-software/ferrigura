@@ -216,7 +216,10 @@ pub(in crate::layout_graph) fn fit_all(
     graph: &LayoutGraph,
     placed: &[PlacedContainer],
 ) -> Result<Vec<FittedContainer>, Error> {
-    if graph.nodes.iter().any(|node| node.shape != Shape::Square)
+    if graph
+        .nodes
+        .iter()
+        .any(|node| !node.children.is_empty() && node.shape != Shape::Square)
         || graph.edges.iter().any(|edge| edge.from == edge.to)
     {
         return Err(Error::UnsupportedGraph);

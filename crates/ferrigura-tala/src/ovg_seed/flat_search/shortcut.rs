@@ -9,7 +9,7 @@
 use crate::{Error, NodeGeometry, Point};
 
 use super::super::grid::charge;
-use super::nudge_channels::safety::{count_text_occlusions_with_bodies, inspect, same_direction};
+use super::nudge_channels::safety::{RouteObstacles, same_direction};
 use super::{OrdinaryEdge, PositionedText, step};
 
 pub(super) mod geometry;
@@ -36,33 +36,36 @@ pub fn shortcut_edge_routes(
     texts: &[PositionedText],
     work: &mut usize,
 ) -> Result<(), Error> {
-    shortcut_edge_routes_with_bodies(nodes, edges, paths, labeled_edges, texts, |_| true, work)
+    shortcut_edge_routes_with_obstacles(
+        RouteObstacles::flat(nodes, edges),
+        paths,
+        labeled_edges,
+        texts,
+        work,
+    )
 }
 
-pub(crate) fn shortcut_edge_routes_with_bodies(
-    nodes: &[NodeGeometry],
-    edges: &[OrdinaryEdge],
+pub(crate) fn shortcut_edge_routes_with_obstacles(
+    obstacles: RouteObstacles<'_>,
     paths: &mut [Vec<Point>],
     labeled_edges: &[bool],
     texts: &[PositionedText],
-    rectangular: impl Fn(usize) -> bool + Copy,
     work: &mut usize,
 ) -> Result<(), Error> {
-    match shortcut_stage(nodes, edges, paths, labeled_edges, texts, rectangular, work) {
+    match shortcut_stage(obstacles, paths, labeled_edges, texts, work) {
         Err(Error::WorkLimit) => Ok(()),
         result => result,
     }
 }
 
 fn shortcut_stage(
-    nodes: &[NodeGeometry],
-    edges: &[OrdinaryEdge],
+    obstacles: RouteObstacles<'_>,
     paths: &mut [Vec<Point>],
     labeled_edges: &[bool],
     texts: &[PositionedText],
-    rectangular: impl Fn(usize) -> bool + Copy,
     work: &mut usize,
 ) -> Result<(), Error> {
+    let RouteObstacles { nodes, edges, .. } = obstacles;
     if nodes.len() > INPUT_LIMIT
         || edges.len() > INPUT_LIMIT
         || paths.len() > INPUT_LIMIT
@@ -70,7 +73,8 @@ fn shortcut_stage(
     {
         return Ok(());
     }
-    if edges.len() != paths.len()
+    if !obstacles.has_valid_inventory()
+        || edges.len() != paths.len()
         || edges.len() != labeled_edges.len()
         || edges
             .iter()
@@ -120,16 +124,14 @@ fn shortcut_stage(
             }
             labels_ready = true;
         }
-        let Some(best) = best_shortcut(nodes, edge, &staged, texts, work)? else {
+        let Some(best) = best_shortcut(obstacles, edge, &staged, texts, work)? else {
             continue;
         };
-        let before_metrics = inspect(nodes, edges, &staged, rectangular, work)?;
-        let before_occlusions =
-            count_text_occlusions_with_bodies(nodes, edges, &staged, texts, rectangular, work)?;
+        let before_metrics = obstacles.inspect(&staged, work)?;
+        let before_occlusions = obstacles.count_text_occlusions(&staged, texts, work)?;
         let original = std::mem::replace(&mut staged[edge], best);
-        let after_metrics = inspect(nodes, edges, &staged, rectangular, work)?;
-        let after_occlusions =
-            count_text_occlusions_with_bodies(nodes, edges, &staged, texts, rectangular, work)?;
+        let after_metrics = obstacles.inspect(&staged, work)?;
+        let after_occlusions = obstacles.count_text_occlusions(&staged, texts, work)?;
         if after_metrics.obstructions > before_metrics.obstructions
             || after_metrics.crossings > before_metrics.crossings
             || after_occlusions > before_occlusions
@@ -143,7 +145,7 @@ fn shortcut_stage(
 }
 
 fn best_shortcut(
-    nodes: &[NodeGeometry],
+    obstacles: RouteObstacles<'_>,
     edge: usize,
     paths: &[Vec<Point>],
     texts: &[PositionedText],
@@ -170,7 +172,15 @@ fn best_shortcut(
                 {
                     continue;
                 }
-                if candidate_safe(nodes, edge, paths, &candidate, texts, work)? {
+                if candidate_safe(
+                    obstacles.nodes,
+                    edge,
+                    paths,
+                    &candidate,
+                    texts,
+                    |owner, work| obstacles.endpoint_ancestor(edge, owner, work),
+                    work,
+                )? {
                     best = Some(candidate);
                     best_bends = candidate_bends;
                     best_length = candidate_length;

@@ -8,18 +8,20 @@
 
 use serde::Serialize;
 
-use crate::flat::{body_box, finish_routes, ordinary_edge};
+use crate::flat::{
+    balance_shape_ports, body_box, finish_positioned_routes, ordinary_edge, trace_shape_ports,
+};
 use crate::labeling::{OrdinaryLabels, place_compound};
 use crate::layout_graph::{
     Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, Shape,
     compound_routing_bodies_for_trial, tree_preprocess::TreePreprocess,
 };
 use crate::ovg_seed::flat_search::{
-    DetourNode, DetourPolicy, FlatSearch, Flavor, OrdinaryEdge, Rectangle, Weights,
-    refine_ordinary_detours_with_policy, swap_ports,
+    DetourNode, DetourPolicy, FlatSearch, Flavor, OrdinaryEdge, PositionedText, Rectangle,
+    RouteObstacles, TextOwner, Weights, refine_ordinary_detours_with_policy, swap_ports,
 };
 use crate::ovg_seed::{
-    RankedVisibility, rectangular_compound_linked_visibility,
+    PortShape, RankedVisibility, compound_linked_visibility,
     rectangular_ranked_compound_linked_visibility,
 };
 use crate::quality::{
@@ -95,10 +97,6 @@ impl<'a> CompoundWorkspace<'a> {
     fn new(input: &'a Graph, mut translated: LayoutGraph) -> Result<Self, Error> {
         if translated.edges.is_empty()
             || translated.nodes.iter().all(|node| node.children.is_empty())
-            || translated
-                .nodes
-                .iter()
-                .any(|node| node.shape != Shape::Square)
         {
             return Err(Error::UnsupportedGraph);
         }
@@ -468,6 +466,11 @@ impl<'a> CompoundWorkspace<'a> {
         let node_slots = indexed_slots(nodes.len(), &scope.nodes);
         let edge_slots = indexed_slots(routes.len(), &scope.edges);
         let topology = PositionedTopology {
+            shapes: scope
+                .nodes
+                .iter()
+                .map(|&slot| self.translated.nodes[slot].shape.into())
+                .collect(),
             parents: scope
                 .nodes
                 .iter()
@@ -600,11 +603,8 @@ fn complete(
     mut layout: Layout,
     ranks: Option<&[Option<usize>]>,
 ) -> Result<Completion, Error> {
-    if graph.nodes.iter().any(|node| node.shape != Shape::Square) {
-        return Err(Error::UnsupportedGraph);
-    }
     crate::simplify::simplify_translated(graph, &mut layout)?;
-    let mut paths = take_paths(&mut layout);
+    let mut paths = take_paths(&mut layout.edges);
     let connectors = ordinary_edges(graph);
     let topology = PositionedTopology::new(graph);
     let mut work = MAX_ROUTE_WORK;
@@ -625,9 +625,22 @@ fn complete(
     for (edge, path) in layout.edges.iter_mut().zip(paths) {
         edge.points = path;
     }
-    crate::balance::balance_translated(graph, &mut layout)?;
+    let shapes = topology.shape_ports();
+    if shapes.is_some() {
+        let texts = topology.initialized_node_labels(graph, &layout.nodes);
+        balance_shape_ports(
+            topology.obstacles(&layout.nodes, &connectors),
+            &mut layout.edges,
+            &texts,
+        )?;
+    } else {
+        crate::balance::balance_translated(graph, &mut layout)?;
+    }
     crate::placement::routed_inventory::validate(graph, &layout.edges)?;
-    let paths = take_paths(&mut layout);
+    let mut paths = take_paths(&mut layout.edges);
+    if let Some(shapes) = shapes {
+        trace_shape_ports(&layout.nodes, shapes, &topology.pairs, &mut paths)?;
+    }
     finish(graph, layout, paths, ranks.is_none())
 }
 
@@ -644,15 +657,15 @@ fn finish(
     }
     let captions = place_compound(graph, &bodies, &paths, &vec![None; paths.len()])?;
     if finish_channels {
+        let topology = PositionedTopology::new(graph);
         let connectors = ordinary_edges(graph);
         let labeled: Vec<_> = graph
             .edges
             .iter()
             .map(|edge| edge.label.is_some())
             .collect();
-        finish_routes(
-            &layout.nodes,
-            &connectors,
+        finish_positioned_routes(
+            topology.obstacles(&layout.nodes, &connectors),
             &mut paths,
             &labeled,
             &captions.node_boxes,
@@ -689,6 +702,7 @@ fn finish(
 }
 
 struct PositionedTopology {
+    shapes: Vec<PortShape>,
     parents: Vec<Option<usize>>,
     containers: Vec<bool>,
     order: Vec<usize>,
@@ -700,6 +714,7 @@ impl PositionedTopology {
     fn new(graph: &LayoutGraph) -> Self {
         let tree = TreePreprocess::from_authored(graph);
         Self {
+            shapes: graph.nodes.iter().map(|node| node.shape.into()).collect(),
             parents: graph.nodes.iter().map(|node| node.parent).collect(),
             containers: graph
                 .nodes
@@ -724,12 +739,13 @@ impl PositionedTopology {
         &self,
         nodes: &[NodeGeometry],
     ) -> Result<crate::ovg_seed::LinkedVisibility, Error> {
-        rectangular_compound_linked_visibility(
+        compound_linked_visibility(
             nodes,
             &self.parents,
             &self.containers,
             &self.pairs,
             &self.incident,
+            self.shape_ports(),
         )
     }
 
@@ -740,15 +756,64 @@ impl PositionedTopology {
         labels: &'a [Option<crate::ovg_seed::flat_search::Rectangle>],
     ) -> Result<FlatSearch<'a>, Error> {
         let weights = Weights::for_rectangles(nodes, &self.pairs, &self.containers)?;
-        FlatSearch::new_with_containers(
+        FlatSearch::with_container_shapes(
             visibility,
             nodes,
             labels,
             weights,
-            &self.parents,
-            &self.containers,
-            &self.order,
+            (&self.parents, &self.containers, &self.order),
+            self.shape_ports(),
         )
+    }
+
+    fn shape_ports(&self) -> Option<&[PortShape]> {
+        self.shapes
+            .iter()
+            .any(|&shape| shape != PortShape::Square)
+            .then_some(&self.shapes)
+    }
+
+    fn obstacles<'a>(
+        &'a self,
+        nodes: &'a [NodeGeometry],
+        edges: &'a [OrdinaryEdge],
+    ) -> RouteObstacles<'a> {
+        RouteObstacles {
+            nodes,
+            edges,
+            shapes: self.shape_ports(),
+            parents: &self.parents,
+        }
+    }
+
+    fn initialized_node_labels(
+        &self,
+        graph: &LayoutGraph,
+        bodies: &[NodeGeometry],
+    ) -> Vec<PositionedText> {
+        graph
+            .nodes
+            .iter()
+            .zip(bodies)
+            .enumerate()
+            .filter_map(|(index, (node, body))| {
+                let caption = crate::labeling::initialized_caption(
+                    body_box(body),
+                    self.shapes[index],
+                    node.label.as_ref()?,
+                    self.containers[index],
+                );
+                Some(PositionedText {
+                    owner: TextOwner::Node(index),
+                    area: Rectangle {
+                        x: caption.x,
+                        y: caption.y,
+                        width: caption.width,
+                        height: caption.height,
+                    },
+                })
+            })
+            .collect()
     }
 
     fn straight_fallback(
@@ -765,9 +830,8 @@ impl PositionedTopology {
     }
 }
 
-fn take_paths(layout: &mut Layout) -> Vec<Vec<Point>> {
-    layout
-        .edges
+fn take_paths(edges: &mut [EdgeGeometry]) -> Vec<Vec<Point>> {
+    edges
         .iter_mut()
         .map(|edge| std::mem::take(&mut edge.points))
         .collect()

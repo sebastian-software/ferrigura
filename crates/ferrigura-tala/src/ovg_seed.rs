@@ -21,9 +21,9 @@ pub mod flat_search;
 pub mod grid;
 mod links;
 mod ports;
-mod ranked;
 #[doc(hidden)]
 pub mod priority_queue;
+mod ranked;
 pub(crate) use ports::cylinder_arc_depth;
 pub use ports::{
     D2ShapeKind, PortShape, PortSide, PositionedD2Shape, ShapePort, positioned_shape_ports,
@@ -98,9 +98,38 @@ pub fn rectangular_compound_visibility_seed(
     edges: &[[usize; 2]],
     stage: CompoundVisibilityStage,
 ) -> Result<VisibilitySeed, Error> {
+    compound_visibility_seed(nodes, parents, containers, edges, stage, None)
+}
+
+fn compound_visibility_seed(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+    stage: CompoundVisibilityStage,
+    shapes: Option<&[PortShape]>,
+) -> Result<VisibilitySeed, Error> {
     let with_ports = compound_port_inventory(nodes.len(), parents, containers, edges)?;
+    if shapes.is_some_and(|shapes| shapes.len() != nodes.len()) {
+        return Err(Error::InvalidGraph);
+    }
+    if shapes.is_some_and(|shapes| {
+        shapes
+            .iter()
+            .zip(containers)
+            .any(|(&shape, &container)| container && shape != PortShape::Square)
+    }) {
+        return Err(Error::UnsupportedGraph);
+    }
     let bounds = rectangle_bounds(nodes)?;
-    let mut seed = visibility_seed(nodes, &bounds, 0, Some(&with_ports), Some(containers), None);
+    let mut seed = visibility_seed(
+        nodes,
+        &bounds,
+        0,
+        Some(&with_ports),
+        Some(containers),
+        shapes,
+    );
     if !matches!(stage, CompoundVisibilityStage::Seed) {
         edge_points::add(&mut seed, &bounds, 0, edges, Some(containers));
     }
@@ -171,6 +200,17 @@ pub fn rectangular_compound_tunnel_visibility(
     edges: &[[usize; 2]],
     incident: &[Vec<usize>],
 ) -> Result<TunnelVisibility, Error> {
+    compound_tunnel_visibility(nodes, parents, containers, edges, incident, None)
+}
+
+fn compound_tunnel_visibility(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+    incident: &[Vec<usize>],
+    shapes: Option<&[PortShape]>,
+) -> Result<TunnelVisibility, Error> {
     if incident.len() != nodes.len()
         || incident.iter().enumerate().any(|(node, slots)| {
             slots
@@ -180,12 +220,13 @@ pub fn rectangular_compound_tunnel_visibility(
     {
         return Err(Error::InvalidGraph);
     }
-    let seed = rectangular_compound_visibility_seed(
+    let seed = compound_visibility_seed(
         nodes,
         parents,
         containers,
         edges,
         CompoundVisibilityStage::BoundaryPoints,
+        shapes,
     )?;
     let bounds = rectangle_bounds(nodes)?;
     Ok(tunnels::add_in_scope(
@@ -198,7 +239,7 @@ pub fn rectangular_compound_tunnel_visibility(
             containers,
         }),
         Some(incident),
-        (&[], None),
+        (&[], shapes),
     ))
 }
 
@@ -213,7 +254,18 @@ pub fn rectangular_compound_linked_visibility(
     edges: &[[usize; 2]],
     incident: &[Vec<usize>],
 ) -> Result<LinkedVisibility, Error> {
-    let seed = rectangular_compound_tunnel_visibility(nodes, parents, containers, edges, incident)?;
+    compound_linked_visibility(nodes, parents, containers, edges, incident, None)
+}
+
+pub(crate) fn compound_linked_visibility(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+    incident: &[Vec<usize>],
+    shapes: Option<&[PortShape]>,
+) -> Result<LinkedVisibility, Error> {
+    let seed = compound_tunnel_visibility(nodes, parents, containers, edges, incident, shapes)?;
     let bounds = rectangle_bounds(nodes)?;
     Ok(links::connect_in_scope(
         seed,

@@ -42,10 +42,8 @@ mod labeled_lanes;
 pub use labeled_lanes::{can_refine_labeled_lanes, refine_labeled_lanes};
 mod line;
 mod nudge_channels;
-pub(crate) use nudge_channels::nudge_edge_channels_with_shapes;
-pub(crate) use nudge_channels::safety::{
-    count_text_occlusions_with_bodies, enters_box, enters_inset, same_direction,
-};
+pub(crate) use nudge_channels::nudge_edge_channels_with_obstacles;
+pub(crate) use nudge_channels::safety::{RouteObstacles, enters_box, enters_inset, same_direction};
 pub use nudge_channels::{PositionedText, TextOwner, count_text_occlusions, nudge_edge_channels};
 mod port_swap;
 mod reorder_duplicates;
@@ -64,7 +62,7 @@ pub use selected_labels::{
     selected_routes_are_safe,
 };
 pub use shortcut::shortcut_edge_routes;
-pub(crate) use shortcut::shortcut_edge_routes_with_bodies;
+pub(crate) use shortcut::shortcut_edge_routes_with_obstacles;
 
 const CONNECTED_NODE_GAP: f64 = 60.0;
 const TURN_MULTIPLIER: f64 = 0.125;
@@ -293,8 +291,26 @@ impl<'a> FlatSearch<'a> {
         containers: &[bool],
         container_order: &[usize],
     ) -> Result<Self, Error> {
+        Self::with_container_shapes(
+            graph,
+            nodes,
+            labels,
+            weights,
+            (parents, containers, container_order),
+            None,
+        )
+    }
+
+    pub(crate) fn with_container_shapes(
+        graph: &'a LinkedVisibility,
+        nodes: &'a [NodeGeometry],
+        labels: &'a [Option<Rectangle>],
+        weights: Weights,
+        (parents, containers, container_order): (&'a [Option<usize>], &[bool], &[usize]),
+        shapes: Option<&'a [PortShape]>,
+    ) -> Result<Self, Error> {
         let frames = FrameRouting::new(graph, nodes, parents, containers, container_order)?;
-        Self::bind(graph, nodes, 0, labels, weights, Some(frames), None)
+        Self::bind(graph, nodes, 0, labels, weights, Some(frames), shapes)
     }
 
     /// Binds a positioned OVG to the matching shape port policy and label boxes.

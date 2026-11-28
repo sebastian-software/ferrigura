@@ -443,6 +443,9 @@
   "internal/routing/nudge_channels_test.go#TestNudgeChannelsBalancesFourPointRoutesAndPreservesPorts": [
     "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_balances_four_point_routes_and_preserves_ports"
   ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsDoesNotTradeNodeClearanceForShorterWire": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_preserves_nested_node_clearance_when_shortening_routes"
+  ],
   "internal/routing/nudge_channels_test.go#TestNudgeChannelsKeepsSharedTrunksAndUnrelatedLockedRoutes": [
     "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_keeps_shared_trunks_and_unrelated_locked_routes"
   ],
