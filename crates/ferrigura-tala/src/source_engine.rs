@@ -13,6 +13,8 @@ use crate::{Error, Graph, Point};
 
 mod pipeline;
 pub(crate) mod placement_scope;
+mod preprocess;
+pub use preprocess::DecorationScenario;
 mod prescale;
 
 /// Observes the measured graph immediately after the first Go pipeline stage.
@@ -106,4 +108,13 @@ fn apply_prescale(arena: &mut GraphArena, view: ViewId) {
         });
         body.apply(slot, adjacent);
     }
+}
+
+/// Runs caption initialization and node-spacing updates from the Go Prepare stage.
+/// # Errors
+/// Rejects unrecognized source shape kinds.
+pub fn prepare_decorations_checkpoints(
+    inputs: Vec<DecorationScenario>,
+) -> Result<Vec<impl Serialize>, Error> {
+    inputs.into_iter().map(DecorationScenario::run).collect()
 }
