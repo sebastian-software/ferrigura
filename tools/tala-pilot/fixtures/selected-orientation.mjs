@@ -9,7 +9,7 @@ export const orientationFixtures = JSON.parse(
     'utf8'
   )
 );
-export function measured({ direction, frameDirection, members, peers, edges }) {
+export function measured({ direction, frame = 'frame', frameDirection, members, peers, edges }) {
   const node = (id, width, height, parentId = null, isGroup = false, direction = null) => ({
     id,
     width,
@@ -25,8 +25,8 @@ export function measured({ direction, frameDirection, members, peers, edges }) {
   return {
     direction,
     nodes: [
-      ...(members.length ? [node('frame', 0, 0, null, true, frameDirection)] : []),
-      ...members.map(([id, width, height]) => node(id, width, height, 'frame')),
+      ...(members.length ? [node(frame, 0, 0, null, true, frameDirection)] : []),
+      ...members.map(([id, width, height]) => node(id, width, height, frame)),
       ...peers.map(([id, width, height]) => node(id, width, height)),
     ],
     edges: edges.map(([source, target], index) => ({

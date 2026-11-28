@@ -61,5 +61,52 @@
       ["q", "r"],
       ["r", "frame"]
     ]
+  },
+  {
+    "name": "rigid-dag-with-eight-weighted-blocks",
+    "frame": "Frame",
+    "direction": "LR",
+    "frameDirection": null,
+    "members": [
+      ["A", 29, 42],
+      ["B", 74, 65],
+      ["C", 46, 58]
+    ],
+    "peers": [
+      ["Peer2", 63, 102],
+      ["Peer3", 71, 41],
+      ["Peer1", 45, 81],
+      ["Peer6", 68, 94],
+      ["Peer4", 37, 92],
+      ["Peer5", 49, 103],
+      ["Peer0", 60, 50]
+    ],
+    "edges": [
+      ["A", "B"],
+      ["B", "C"],
+      ["C", "A"],
+      ["Peer2", "Peer3"],
+      ["Peer2", "Peer1"],
+      ["Peer2", "Peer6"],
+      ["Peer2", "Peer4"],
+      ["Peer2", "Peer5"],
+      ["Peer2", "Peer0"],
+      ["Peer2", "Frame"],
+      ["Peer6", "Peer0"],
+      ["Peer6", "Peer0"],
+      ["Frame", "Peer6"],
+      ["Frame", "Peer6"],
+      ["Peer6", "Peer0"],
+      ["Peer1", "Peer4"],
+      ["Peer1", "Peer0"],
+      ["Peer1", "Peer0"],
+      ["Peer2", "Peer3"],
+      ["Peer2", "Peer3"],
+      ["Peer3", "Peer5"],
+      ["Peer3", "Peer5"],
+      ["Peer1", "Peer0"],
+      ["Peer2", "Peer4"],
+      ["Peer2", "Peer4"]
+    ]
   }
 ]

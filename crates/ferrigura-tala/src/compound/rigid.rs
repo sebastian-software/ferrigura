@@ -10,6 +10,7 @@ use crate::layout_graph::{CompoundRoutingOrder, Direction, LayoutGraph, Shape};
 use crate::{Error, Graph, Layout, NodeGeometry, Point};
 
 mod dag;
+mod rank;
 use dag::WeightedEdge;
 
 const MAX_BLOCKS: usize = 64;
@@ -36,6 +37,8 @@ pub struct RigidCapture {
     ids: Vec<i64>,
     interfaces: Vec<Interface>,
     dag: Vec<WeightedEdge>,
+    levels: Vec<usize>,
+    rank_objective: i64,
     placement: Option<RigidPlacement>,
 }
 
@@ -216,11 +219,14 @@ pub fn rigid_compound_checkpoint(
         .transpose()?
         .flatten();
     let dag = dag::prepare(&workspace.ids, &workspace.interfaces)?;
+    let ranking = rank::rank(&workspace.ids, &dag)?;
     Ok(Some(RigidCapture {
         roots: workspace.roots,
         ids: workspace.ids,
         interfaces: workspace.interfaces,
         dag,
+        levels: ranking.levels,
+        rank_objective: ranking.objective,
         placement,
     }))
 }

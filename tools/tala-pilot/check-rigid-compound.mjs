@@ -58,13 +58,24 @@ for (const fixture of [...rigidWinners, ...compoundFixtures]) {
   );
   assert.deepEqual(actual.interfaces, placed.interfaces, fixture.name);
   assert.deepEqual(actual.dag, placed.dag, fixture.name);
+  assert.deepEqual(
+    actual.levels,
+    placed.ranks.map(({ level }) => level),
+    fixture.name
+  );
+  const objective = placed.dag.reduce(
+    (cost, { owners: [from, to], weight }) =>
+      cost + weight * (placed.ranks[to].level - placed.ranks[from].level),
+    0
+  );
+  assert.equal(actual.rankObjective, objective, fixture.name);
   const after = byId(translated.nodes.map(sourceId));
   assert.deepEqual(byId(actual.placement.nodes), after, fixture.name);
   const expectedBlocks = translated.roots.map((id) => after[decode(id)]);
   assert.deepEqual(actual.placement.blocks, expectedBlocks, fixture.name);
 }
 console.log(
-  `Matched rigid proxy topology, DAG and translated coordinates for ${rigidWinners.length + compoundFixtures.length} pinned Go proposals.`
+  `Matched rigid proxy topology, DAG, ranks and translated coordinates for ${rigidWinners.length + compoundFixtures.length} pinned Go proposals.`
 );
 
 function byId(nodes) {

@@ -65,6 +65,24 @@
   "internal/hierarchy/discovery_correctness_test.go#TestMakeSimpleDAGPreservesSourcesAndSinks": [
     "compound::rigid::dag::tests::make_simple_dag_preserves_sources_and_sinks"
   ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGFindsOptimalRanks": [
+    "compound::rigid::rank::tests::rank_dag_finds_optimal_ranks"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGImprovesLongestPathThroughSimplexExchange": [
+    "compound::rigid::rank::tests::rank_dag_improves_longest_path_through_simplex_exchange"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGPreservesParallelEdgeRankWeight": [
+    "compound::rigid::rank::tests::rank_dag_preserves_parallel_edge_rank_weight"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGRejectsCycles": [
+    "compound::rigid::rank::tests::rank_dag_rejects_cycles"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGTieUsesSimplexBasisWithoutSecondaryPostpass": [
+    "compound::rigid::rank::tests::rank_dag_tie_uses_simplex_basis_without_secondary_postpass"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGUsesDeterministicNormalizedOptimum": [
+    "compound::rigid::rank::tests::rank_dag_uses_deterministic_normalized_optimum"
+  ],
   "internal/labeling/placement_test.go#TestFindSharedSegments": [
     "labeling::ordinary::tests::shared_route_intervals_match_all_three_pinned_go_overlaps"
   ],

@@ -340,9 +340,10 @@ node tools/tala-pilot/check-selected-orientation.mjs \
 
 The rigid-compound observer captures the selected layout's outer blocks,
 descendant port offsets, directed ranking graph and proposed translation. The
-native checkpoint takes those ranks and independently reproduces the block
-ordering and translation, including every descendant coordinate. This checks
-the preparation and translation stages of the optional rigid proposal.
+native checkpoint independently solves the weighted DAG and checks its
+normalized ranks and objective against Go. It also takes Go's positioned
+blocks to reproduce boundary ordering and translation, including every
+descendant coordinate.
 
 ```sh
 node tools/tala-pilot/trace-overlay.mjs \
