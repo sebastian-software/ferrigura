@@ -243,6 +243,8 @@ fn whole_node_score_includes_live_flow_only_in_sized_placement() {
         let cost = GridCost {
             adjacency,
             nears: &[],
+            common_uncles: &[],
+            measured: &graphs[0].nodes,
             direction: None,
             penalize_direction: false,
         };
