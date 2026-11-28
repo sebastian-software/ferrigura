@@ -199,3 +199,65 @@ fn assert_cost_equal(actual: f64, expected: f64) {
         "{actual} vs {expected}"
     );
 }
+
+pub(super) fn simple_optimizer_graph() -> Graph {
+    let nodes = ["1", "2", "3"]
+        .into_iter()
+        .map(|id| crate::Node {
+            id: id.to_owned(),
+            parent_id: None,
+            direction: None,
+            is_group: false,
+            shape: "rectangle".to_owned(),
+            width: 50.0,
+            height: 50.0,
+            label: String::new(),
+            label_width: 0.0,
+            label_height: 0.0,
+        })
+        .collect();
+    let edges = [("1", "2"), ("2", "3")]
+        .into_iter()
+        .map(|(from, to)| crate::Edge {
+            id: format!("{from}-{to}"),
+            source: from.to_owned(),
+            target: to.to_owned(),
+            source_arrow: false,
+            target_arrow: false,
+            label: String::new(),
+            label_width: 0.0,
+            label_height: 0.0,
+        })
+        .collect();
+    Graph {
+        direction: None,
+        nodes,
+        edges,
+    }
+}
+
+#[test]
+fn successful_sizeless_passes_remain_deterministic() {
+    let results = std::array::from_fn::<_, 2, _>(|_| run_seed_seven_sizeless_pass());
+    assert_eq!(results[0], results[1]);
+    assert_eq!(results[0], [(3, 2), (3, 1), (4, 1)]);
+}
+
+fn run_seed_seven_sizeless_pass() -> [Cell; 3] {
+    let graph = simple_optimizer_graph();
+    let adjacency = placement_adjacency(&graph).unwrap();
+    let cost = GridCost {
+        adjacency: &adjacency,
+        nears: &[],
+        common_uncles: &[],
+        measured: &graph.nodes,
+        directions: GridDirections {
+            authored: None,
+            vessels: &[],
+        },
+        penalize_direction: true,
+    };
+    let mut positions = [(0, 0), (2, 0), (4, 1)];
+    optimize_pass(&cost, &mut positions, 0.0, &mut GoRand::new(7)).unwrap();
+    positions
+}

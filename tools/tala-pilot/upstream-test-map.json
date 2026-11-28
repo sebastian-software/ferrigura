@@ -486,6 +486,10 @@
   "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerMedianSingletonRetainsErrorOrder": [
     "sizeless::optimizer_median::tests::optimizer_median_singleton_retains_source_error_and_polling_order"
   ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerSuccessfulRunsRemainDeterministic": [
+    "sizeless::sized_candidates::tests::successful_sized_passes_remain_deterministic",
+    "sizeless::tests::successful_sizeless_passes_remain_deterministic"
+  ],
   "internal/placement/optimizer_unoccupied_test.go#TestOptimizerMedianMatchesLegacy": [
     "sizeless::optimizer_median::tests::optimizer_median_matches_all_legacy_samples_and_the_pinned_source"
   ],

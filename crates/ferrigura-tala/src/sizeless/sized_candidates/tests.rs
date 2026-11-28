@@ -371,3 +371,46 @@ fn framed_hub_research_preserves_source_costs_through_the_full_sized_phase() {
     .unwrap();
     assert_eq!(actual, scope.expected);
 }
+
+#[test]
+fn successful_sized_passes_remain_deterministic() {
+    let results = std::array::from_fn::<_, 2, _>(|_| run_seed_seven_sized_pass());
+    assert_eq!(results[0], results[1]);
+    assert_eq!(results[0], [[-50.0, 50.0], [150.0, 50.0], [300.0, 50.0]]);
+}
+
+fn run_seed_seven_sized_pass() -> Vec<[f64; 2]> {
+    let graph = super::super::tests::simple_optimizer_graph();
+    let bodies = vec![
+        node(1, 0.0, 0.0, 50.0),
+        node(2, 200.0, 0.0, 50.0),
+        node(3, 400.0, 100.0, 50.0),
+    ];
+    let loops = super::super::transition::loop_reservations(&graph, &bodies);
+    let gaps = super::super::transition::edge_gaps(&graph, &loops).unwrap();
+    let state = Transition {
+        nodes: bodies,
+        ranks: vec![0, 1, 2],
+        gaps,
+        loops,
+        phase: super::super::PhaseState {
+            grid: crate::initialize::Grid {
+                cell_size: 50.0,
+                nodes: Vec::new(),
+            },
+            rng: GoRand::new(7),
+            temperature: 0.0,
+            iterations: 0,
+            cooling: 1.0,
+            next_compaction: super::super::compaction::Axis::Horizontal,
+        },
+    };
+    let mut optimizer = SizedOptimizer::from_transition(&graph, state, &[0, 1, 2]).unwrap();
+    optimizer.pass(0.0).unwrap();
+    optimizer
+        .state
+        .nodes
+        .iter()
+        .map(|node| [node.x, node.y])
+        .collect()
+}
