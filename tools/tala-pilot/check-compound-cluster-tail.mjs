@@ -1,0 +1,92 @@
+// Replay the route tail of authored compounds after root-cluster restoration.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+import { measured } from './fixtures/selected-orientation.mjs';
+
+const [reference, tracedReference, rust] = process.argv.slice(2).map((path) => resolve(path));
+assert(
+  reference && tracedReference && rust,
+  'Pass the Go, cluster-workspace Go and native Rust executables.'
+);
+const fixtures = JSON.parse(
+  await readFile(new URL('fixtures/compound-clusters.json', import.meta.url), 'utf8')
+);
+const prefix = 'TALA_PILOT_CLUSTER_WORKSPACE ';
+let routed = 0;
+let rejoined = 0;
+for (const fixture of fixtures) {
+  const graph = measured(fixture);
+  const options = {
+    input: JSON.stringify(graph),
+    encoding: 'utf8',
+    timeout: 60_000,
+    maxBuffer: 64_000_000,
+  };
+  const canonical = JSON.parse(execFileSync(rust, ['--translate'], options));
+  const nodes = new Map(canonical.nodes.map(({ id }, index) => [String(id), index]));
+  const edgeIds = new Map(
+    canonical.edges.map(({ id }, slot) => [String(id), graph.edges[slot].id])
+  );
+  const project = ({ nodes: bodies, edges }) => ({
+    nodes: bodies.map(({ id, position, width, height }) => ({
+      id: graph.nodes[canonical.nodes[nodes.get(id)].inputIndex].id,
+      ...position,
+      width,
+      height,
+    })),
+    edges: edges.map(({ id, route }) => ({ id: edgeIds.get(id), points: route, label: null })),
+  });
+  for (const seed of [1, 2, 3]) {
+    const flags = ['--seed', String(seed)];
+    const capture = spawnSync(tracedReference, flags, {
+      ...options,
+      env: {
+        ...process.env,
+        TALA_PILOT_TRACE_CLUSTER_WORKSPACE: '1',
+        TALA_PILOT_TRACE_COMPOUND_CLUSTER_TAIL: '1',
+      },
+    });
+    assert.ifError(capture.error);
+    assert.equal(capture.status, 0, capture.stderr);
+    assert.equal(capture.stdout, execFileSync(reference, flags, options));
+    const runs = [];
+    for (const line of capture.stderr.split('\n').filter((line) => line.startsWith(prefix))) {
+      const row = JSON.parse(line.slice(prefix.length));
+      if (row.index === 3) runs.push(new Map());
+      runs.at(-1).set(row.index, row.workspace);
+    }
+    assert(runs.length > 0, fixture.name);
+    for (const [index, run] of runs.entries()) {
+      const label = `${fixture.name}, seed ${seed}, attempt ${index + 1}`;
+      const { clusters } = run.get(24);
+      assert.equal(clusters.length, 1, label);
+      const positioned = project(run.get(24));
+      const { layout } = JSON.parse(
+        execFileSync(rust, ['--compound-finish-positioned'], {
+          ...options,
+          input: JSON.stringify({
+            graph,
+            layout: positioned,
+            clusters: clusters.map(({ members, arrangement, desiredArrangement }) => ({
+              members: members.map(({ id }) => nodes.get(id)),
+              arrangement,
+              desired: desiredArrangement,
+            })),
+          }),
+        })
+      );
+      assert.deepEqual(layout, project(run.get(36)), label);
+      const before = project(run.get(28)).edges;
+      const after = project(run.get(29)).edges;
+      rejoined += before.filter(
+        ({ points }, edge) => JSON.stringify(points) !== JSON.stringify(after[edge].points)
+      ).length;
+      routed += layout.edges.length;
+    }
+  }
+}
+assert(rejoined >= 2, 'The fixtures must exercise branch rejoining.');
+console.log(`Matched ${routed} finished clustered compound routes (${rejoined} rejoined by Go).`);

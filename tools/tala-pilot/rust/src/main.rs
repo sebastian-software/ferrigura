@@ -938,10 +938,23 @@ fn main() -> Result<(), Box<dyn Error>> {
             )?;
         }
         Some("--compound-finish-positioned") => {
-            let RoutedCapture { graph, layout } = serde_json::from_reader(input)?;
+            #[derive(Deserialize)]
+            struct Input {
+                graph: Graph,
+                layout: Layout,
+                #[serde(default)]
+                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+            }
+            let Input {
+                graph,
+                layout,
+                clusters,
+            } = serde_json::from_reader(input)?;
             serde_json::to_writer(
                 output,
-                &ferrigura_tala::compound::complete_positioned(&graph, layout)?,
+                &ferrigura_tala::compound::complete_positioned_with_clusters(
+                    &graph, layout, &clusters,
+                )?,
             )?;
         }
         Some("--balance") => {

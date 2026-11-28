@@ -53,6 +53,8 @@ func tracePilotClusterWorkspace(p *pipeline, stage string, index int) {
 	}
 	switch stage {
 	case "PreprocessTrees", "PreprocessHierarchies", "PreprocessClusters", "PreprocessHubs", "NodePlacement", "SwapStuff", "Transpose", "AlignAxes", "GapNormalization", "OptimizeClusters", "BalanceSymmetry", "Equidistance", "BinPack", "CleanupStuff", "Rescale", "EdgeRouting", "FixClusterEdgeBranching", "Normalize":
+	case "BalanceEdgeSegments":
+		if os.Getenv("TALA_PILOT_TRACE_COMPOUND_CLUSTER_TAIL") != "1" { return }
 	default:
 		return
 	}
