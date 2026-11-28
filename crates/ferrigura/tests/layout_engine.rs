@@ -65,21 +65,18 @@ fn tala_uses_native_placement_and_routing_without_falling_back() {
     assert_eq!(root.root_element().tag_name().name(), "svg");
     assert!(root.descendants().any(|node| node.text() == Some("retry")));
 
-    for source in [
-        "flowchart LR\nA --> B\nA --> C",
-        "flowchart LR\nsubgraph System\nA[Worker]\nC[Store]\nend\nA --> B[Queue]",
-    ] {
-        let error = renderer
-            .render_with_engine(source, &options, LayoutEngine::Tala)
-            .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("outside the experimental TALA port"),
-            "{error}"
-        );
-        assert!(renderer.render_with(source, &options).is_ok());
-    }
+    let unsupported_scope =
+        "flowchart LR\nsubgraph System\nA[Worker]\nC[Store]\nend\nA --> B[Queue]";
+    let error = renderer
+        .render_with_engine(unsupported_scope, &options, LayoutEngine::Tala)
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("outside the experimental TALA port"),
+        "{error}"
+    );
+    assert!(renderer.render_with(unsupported_scope, &options).is_ok());
     for (source, options, expected) in [
         (
             "gantt\n  title Plan",
@@ -113,6 +110,10 @@ fn tala_draws_connected_paths_and_bounded_nested_subgraphs() {
             &["Alpha", "Beta", "ok"][..],
         ),
         ("flowchart LR\nA(Alpha) --> B(Beta)", &["Alpha", "Beta"][..]),
+        (
+            "flowchart LR\nA[Source] --> B[First]\nA --> C[Second]",
+            &["Source", "First", "Second"][..],
+        ),
         (
             "flowchart LR\nAlpha -->|Ready| Beta --> Gamma --> Delta",
             &["Alpha", "Beta", "Gamma", "Delta", "Ready"][..],
