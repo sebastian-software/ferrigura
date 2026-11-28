@@ -108,13 +108,22 @@ if (values.write) {
   assert.deepEqual(cleanupSnapshots[0], JSON.parse(await readFile(cleanupFixture, 'utf8')));
 }
 
-const grouped = JSON.parse(
+const rootGrouped = JSON.parse(
   await readFile(new URL('fixtures/compound-clusters.json', import.meta.url), 'utf8')
+).map((fixture) => ({ name: fixture.name, graph: measured(fixture), nested: false }));
+const nestedGrouped = await Promise.all(
+  ['with-inner-frame', 'with-outer-cycle'].map(async (name) => {
+    const input = await readFile(
+      new URL(`fixtures/nested-clusters/${name}.measured.json`, import.meta.url),
+      'utf8'
+    );
+    return { name, graph: JSON.parse(input), nested: true };
+  })
 );
 let groupedSeeds = 0;
 let refinements = 0;
-for (const fixture of grouped) {
-  const graph = measured(fixture);
+for (const fixture of [...rootGrouped, ...nestedGrouped]) {
+  const { graph } = fixture;
   const input = JSON.stringify(graph);
   const traced = spawnSync(resolve(values.trace), ['--default'], {
     ...options,
@@ -128,18 +137,20 @@ for (const fixture of grouped) {
     execFileSync(resolve(values.reference), ['--default'], { ...options, input }),
     fixture.name
   );
-  const geometry = ({ nodes, edges }) => ({
-    nodes,
-    edges: edges.map(({ id, points, label }) => ({ id, points, label: label ?? null })),
-  });
-  const nativeLayout = JSON.parse(
-    execFileSync(resolve(values.rust), ['--layout'], { ...options, input })
-  );
-  assert.deepEqual(
-    geometry(nativeLayout),
-    geometry(JSON.parse(traced.stdout)),
-    `${fixture.name}: public layout`
-  );
+  if (!fixture.nested) {
+    const geometry = ({ nodes, edges }) => ({
+      nodes,
+      edges: edges.map(({ id, points, label }) => ({ id, points, label: label ?? null })),
+    });
+    const nativeLayout = JSON.parse(
+      execFileSync(resolve(values.rust), ['--layout'], { ...options, input })
+    );
+    assert.deepEqual(
+      geometry(nativeLayout),
+      geometry(JSON.parse(traced.stdout)),
+      `${fixture.name}: public layout`
+    );
+  }
   const records = traced.stderr
     .split('\n')
     .flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
@@ -152,6 +163,7 @@ for (const fixture of grouped) {
     }
     const placed = byStage.get(7);
     assert.equal(placed.clusters.length, 1, fixture.name);
+    assert.equal(placed.clusters[0].container !== null, fixture.nested, fixture.name);
     const actual = execFileSync(resolve(values.rust), ['--grouped-compound-placement'], {
       ...options,
       input: JSON.stringify({ graph, seed }),
@@ -194,7 +206,7 @@ for (const fixture of grouped) {
   }
 }
 console.log(
-  `Matched ${grouped.length} public layouts, ${groupedSeeds} grouped compound workspaces and ${refinements} refinement stages against pinned Go.`
+  `Matched ${rootGrouped.length} public layouts, ${groupedSeeds} grouped compound workspaces and ${refinements} refinement stages against pinned Go.`
 );
 
 function unique(records, stage) {
