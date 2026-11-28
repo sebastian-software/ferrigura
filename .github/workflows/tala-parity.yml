@@ -103,6 +103,14 @@ jobs:
         run: |
           node tools/tala-pilot/check-source-preprocess-trees.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare source hierarchy discovery and assignment with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-hierarchy.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare source cluster reset and near assignment with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
