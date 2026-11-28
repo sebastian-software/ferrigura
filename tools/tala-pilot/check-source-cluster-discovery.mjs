@@ -28,7 +28,7 @@ try {
   const prefix = 'TALA_SOURCE_CLUSTER_DISCOVERY ';
   const expected = reference.split('\n').filter((line) => line.startsWith(prefix))
     .map((line) => JSON.parse(line.slice(prefix.length)));
-  assert.equal(expected.length, 104);
+  assert.equal(expected.length, 108);
   const results = JSON.parse(execFileSync(rust, ['--source-cluster-discovery'], {
     ...options, input: JSON.stringify(expected.map(({ input }) => input)),
   }));
@@ -36,7 +36,7 @@ try {
   for (const [index, { name, expected: capture }] of expected.entries()) {
     assert.deepEqual(results[index], capture, name);
   }
-  console.log(`Matched ${results.length} live source cluster indexes and guarded work totals, including accepted-cluster formation.`);
+  console.log(`Matched ${results.length} live source cluster indexes and guarded work totals, including accepted formation and four AddClusters runs.`);
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

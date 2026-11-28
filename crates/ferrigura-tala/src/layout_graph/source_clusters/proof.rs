@@ -5,6 +5,8 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+use super::stage::add_clusters;
+use crate::go_rand::GoRand;
 use crate::layout_graph::{
     LayoutGraph, MAX_EDGES, MAX_NODES,
     leaf_clusters::Arrangement,
@@ -25,10 +27,12 @@ pub struct ClusterDiscoveryRequest {
     active_nodes: Vec<usize>,
     sequence: Option<SequenceInput>,
     form: Option<FormationInput>,
+    run_seed: Option<i64>,
 }
 
 #[derive(Deserialize)]
 struct NodeInput {
+    id: Option<String>,
     dimensions: [f64; 2],
     position: Option<Point>,
     parent: Option<usize>,
@@ -67,6 +71,9 @@ struct FormationInput {
 }
 
 #[derive(Serialize)]
+struct FormationAbduction(usize, [Option<usize>; 2], [Option<usize>; 2]);
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FormationCapture {
     active_nodes: Vec<usize>,
@@ -75,13 +82,38 @@ struct FormationCapture {
     incidence: Vec<Vec<usize>>,
     edge_endpoints: Vec<[usize; 2]>,
     neighbors: Vec<Vec<Option<usize>>>,
-    abductions: Vec<AbductionCapture>,
+    abductions: Vec<FormationAbduction>,
     vessel_size: [f64; 2],
     vessel_position: Option<Point>,
     used: i64,
 }
 
-type AbductionCapture = (usize, [Option<usize>; 2], [Option<usize>; 2]);
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StageCapture {
+    active_nodes: Vec<usize>,
+    containers: Vec<(Option<usize>, Vec<usize>)>,
+    incidence: Vec<Vec<usize>>,
+    edge_endpoints: Vec<[usize; 2]>,
+    clusters: Vec<StageCluster>,
+    next_draw: String,
+    used: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StageCluster {
+    vessel: usize,
+    id: String,
+    members: Vec<usize>,
+    container: Option<usize>,
+    dimensions: [f64; 2],
+    position: Option<Point>,
+    arrangement: Option<Arrangement>,
+    desired_arrangement: Option<Arrangement>,
+    padding: f64,
+    fixed_size: bool,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,6 +125,8 @@ struct Capture {
     used: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     formation: Option<FormationCapture>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stage: Option<StageCapture>,
 }
 
 #[derive(Serialize)]
@@ -217,7 +251,10 @@ pub fn cluster_discovery_checkpoint(
     }
     for (slot, node) in input.nodes.into_iter().enumerate() {
         let record = &mut arena.ordered_graph.nodes[slot];
-        record.id = i64::try_from(slot + 1).map_err(|_| Error::WorkLimit)?;
+        record.id = node.id.map_or(
+            i64::try_from(slot + 1).map_err(|_| Error::WorkLimit),
+            |id| id.parse().map_err(|_| Error::InvalidGraph),
+        )?;
         record.parent = node.parent;
         record.incident_edges = node.incident;
         arena.node_state[slot].top_left = node.position;
@@ -265,7 +302,11 @@ pub fn cluster_discovery_checkpoint(
     let order = arena.container_rdfs_order(root, None, || {
         guard.step().map_err(WorkError::into_layout_error)
     })?;
-    capture(&mut arena, &order, input.form, &mut guard)
+    let mut result = capture(&mut arena, &order, input.form, &mut guard)?;
+    if let Some(seed) = input.run_seed {
+        result.stage = Some(capture_stage(&mut arena, seed)?);
+    }
+    Ok(result)
 }
 
 fn capture(
@@ -333,6 +374,7 @@ fn capture(
         matches,
         used,
         formation,
+        stage: None,
     })
 }
 
@@ -392,7 +434,7 @@ fn capture_formation(
             .abductions
             .iter()
             .map(|a| {
-                (
+                FormationAbduction(
                     a.edge,
                     [a.original_from, a.original_to],
                     [a.current_from, a.current_to],
@@ -402,5 +444,68 @@ fn capture_formation(
         vessel_size: [body.width, body.height],
         vessel_position: arena.node_state[vessel].top_left,
         used: guard.used(),
+    })
+}
+
+fn capture_stage(arena: &mut GraphArena, seed: i64) -> Result<StageCapture, Error> {
+    let view = arena.root();
+    let mut random = GoRand::new(seed);
+    let mut work = WorkGuard::new(Cancellation::None, "AddClustersTransactions", 1_000_000_000)
+        .map_err(WorkError::into_layout_error)?;
+    // The source probe constructs undecorated rectangles with default
+    // container padding. Production callers supply their measured geometry.
+    add_clusters(
+        arena,
+        view,
+        seed,
+        &mut random,
+        Cancellation::None,
+        &mut work,
+        |_, _, _| [60.0; 4],
+    )?;
+    let mut containers: Vec<_> = arena
+        .containers(view)
+        .iter()
+        .map(|(&parent, nodes)| (parent, nodes.clone()))
+        .collect();
+    containers.sort_unstable_by_key(|(parent, _)| *parent);
+    let clusters = arena
+        .cluster_records
+        .iter()
+        .map(|record| {
+            let vessel = record.vessel.ok_or(Error::InvalidGraph)?;
+            let body = &arena.ordered_graph.nodes[vessel];
+            Ok(StageCluster {
+                vessel,
+                id: body.id.to_string(),
+                members: record.nodes.clone(),
+                container: record.container,
+                dimensions: [body.width, body.height],
+                position: arena.node_state[vessel].top_left,
+                arrangement: record.arrangement,
+                desired_arrangement: record.desired_arrangement,
+                padding: record.padding,
+                fixed_size: record.fixed_size,
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(StageCapture {
+        active_nodes: arena.view(view).nodes.clone(),
+        containers,
+        incidence: arena
+            .ordered_graph
+            .nodes
+            .iter()
+            .map(|node| node.incident_edges.clone())
+            .collect(),
+        edge_endpoints: arena
+            .ordered_graph
+            .edges
+            .iter()
+            .map(|edge| [edge.from, edge.to])
+            .collect(),
+        clusters,
+        next_draw: random.int63().to_string(),
+        used: work.used(),
     })
 }

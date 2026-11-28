@@ -3,5 +3,6 @@
 //! Source checkpoints for cluster preprocessing.
 
 mod proof;
+pub(crate) mod stage;
 
 pub use proof::{ClusterDiscoveryRequest, cluster_discovery_checkpoint};
