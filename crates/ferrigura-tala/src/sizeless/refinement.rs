@@ -17,8 +17,9 @@ use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, order_ranks};
 use crate::layout_graph::{
-    Component, Direction, LayoutGraph, OrientationTrial, compound_child_fit_shift,
-    compound_frame_inside, geometry::crossings::segments_cross, tree_preprocess::TreePreprocess, wrap_compound_frame,
+    Component, Direction, LayoutGraph, OrientationTrial, compound_child_fit_shift, compound_frame_inside,
+    geometry::crossings::graph::graph_edge_crossings, tree_preprocess::TreePreprocess,
+    wrap_compound_frame,
 };
 use crate::placement::{PackFrame, PackScope, repack_compound_scope};
 use crate::routing::LoopExtents;
@@ -595,30 +596,23 @@ impl<'a> Refinement<'a> {
     }
 
     fn crossings(&self, work: &mut Work) -> Result<u32, Error> {
-        let mut count = 0;
-        for (i, &[a, b]) in self.edges.iter().enumerate() {
-            for &[c, d] in &self.edges[i + 1..] {
-                work.add(1)?;
-                if [c, d].contains(&a)
-                    || [c, d].contains(&b)
-                    || self.compound.as_ref().is_some_and(|compound| {
-                        let depth = |node: usize| compound.ancestors[node].len();
-                        depth(a) != depth(b) || depth(a) != depth(c) || depth(a) != depth(d)
-                    })
-                {
-                    continue;
-                }
-                if segments_cross(
-                    self.center(a),
-                    self.center(b),
-                    self.center(c),
-                    self.center(d),
-                ) {
-                    count += 1;
-                }
-            }
-        }
-        Ok(count)
+        // Preserve the native refinement's aggregate pair budget while the
+        // scorer skips pairs that cannot cross across container levels.
+        let edges = self.edges.len();
+        work.add(edges.saturating_mul(edges.saturating_sub(1)) / 2)?;
+        let crossings = graph_edge_crossings(
+            self.edges.iter().copied().map(Some),
+            |node| {
+                let level = self
+                    .compound
+                    .as_ref()
+                    .map_or(0, |scope| scope.ancestors[node].len());
+                Some((level, self.center(node)))
+            },
+            crate::limits::Cancellation::None,
+        )
+        .map_err(|_| Error::Cancelled)?;
+        u32::try_from(crossings).map_err(|_| Error::WorkLimit)
     }
 
     fn component(

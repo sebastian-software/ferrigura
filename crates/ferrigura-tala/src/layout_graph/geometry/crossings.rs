@@ -4,6 +4,8 @@
 use crate::Point;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 
+pub(crate) mod graph;
+
 pub(crate) const SCORING_POLL_INTERVAL: usize = 64;
 
 /// Counts oriented segment crossings, excluding equal starts and equal ends.

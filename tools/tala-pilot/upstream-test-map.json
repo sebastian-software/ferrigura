@@ -251,6 +251,24 @@
   "internal/placement/transpose_test.go#TestTransposeRejectsDiagonalSecondNeighbor": [
     "sizeless::sized_candidates::tests::transpose_rejects_the_second_neighbor_when_diagonal"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsCanceledDuringGroupingReleasesScratch": [
+    "layout_graph::geometry::crossings::graph::tests::cancelling_graph_crossing_grouping_releases_scratch_for_the_next_graph"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsCanceledDuringPairScan": [
+    "layout_graph::geometry::crossings::graph::tests::graph_crossing_poll_cancels_during_the_pair_scan"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsConcurrentScratch": [
+    "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_is_independent_across_concurrent_evaluations"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsEmptyGraphChecksFinalCancellation": [
+    "layout_graph::geometry::crossings::graph::tests::empty_graph_crossing_count_checks_final_cancellation"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsGroupsByContainerLevelAndReusesScratch": [
+    "layout_graph::geometry::crossings::graph::tests::graph_crossings_group_by_level_and_release_reused_scratch"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsReleasesScratchAfterPanic": [
+    "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_releases_after_prior_context_panic"
+  ],
   "internal/placementcost/flow_continuity_test.go#TestFlowBranchesRewardAngularRoomForFanInAndFanOut": [
     "sizeless::sized_cost::tests::flow_branches_reward_angular_room_for_fan_in_and_fan_out"
   ],
