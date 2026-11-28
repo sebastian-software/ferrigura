@@ -160,25 +160,26 @@ impl FrameCosts {
                 let rays = SymmetryRays::new(bodies);
                 let parent = bodies[0].parent;
                 let other_parent = bodies[1].parent;
-                let candidates = topology.children[&parent].iter().chain(
-                    (other_parent != parent)
-                        .then(|| &topology.children[&other_parent])
-                        .into_iter()
-                        .flatten(),
-                );
-                for &obstacle in candidates {
-                    work.add(1)?;
-                    if ids.iter().any(|&id| {
-                        self.ancestry[&id].contains(&obstacle)
-                            || self.ancestry[&obstacle].contains(&id)
-                    }) {
-                        continue;
-                    }
-                    if rays.blocked_by(topology.nodes[&obstacle].1.bounds(positions)) {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
+                let own = &topology.children[&parent];
+                let other = if other_parent == parent {
+                    &[]
+                } else {
+                    topology.children[&other_parent].as_slice()
+                };
+                rays.obstructed(
+                    [own, other],
+                    |obstacle| {
+                        work.add(1)?;
+                        Ok(Some(topology.nodes[&obstacle].1.bounds(positions)))
+                    },
+                    |obstacle| {
+                        !ids.iter().any(|&id| {
+                            self.ancestry[&id].contains(&obstacle)
+                                || self.ancestry[&obstacle].contains(&id)
+                        })
+                    },
+                    || Ok(()),
+                )
             },
         )?;
         if check_neighbors {

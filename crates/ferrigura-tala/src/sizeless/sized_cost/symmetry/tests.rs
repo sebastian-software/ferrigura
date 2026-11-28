@@ -6,6 +6,8 @@ use crate::layout_graph::LayoutGraph;
 use crate::sizeless::measured::MeasuredComponent;
 use crate::{Edge, Graph, Node, NodeGeometry};
 
+mod obstruction;
+
 #[test]
 fn aligned_neighbors_match_in_two_full_score_pairs() {
     let positions = squares(

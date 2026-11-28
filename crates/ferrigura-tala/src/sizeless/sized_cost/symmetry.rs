@@ -87,11 +87,12 @@ impl EdgeCost {
             |ids, bodies, work| {
                 let rays = SymmetryRays::new(bodies);
                 work.add(nodes.len())?;
-                Ok(self
-                    .obstacle_order
-                    .iter()
-                    .copied()
-                    .any(|id| !ids.contains(&id) && rays.blocked_by(Bounds::from(&nodes[id]))))
+                rays.obstructed(
+                    [&self.obstacle_order, &[]],
+                    |id| Ok(Some(Bounds::from(&nodes[id]))),
+                    |id| !ids.contains(&id),
+                    || Ok(()),
+                )
             },
         )
     }
@@ -208,9 +209,31 @@ impl SymmetryRays {
         }
     }
 
-    pub(super) fn blocked_by(&self, body: Bounds) -> bool {
+    pub(super) fn obstructed<N: Copy, E>(
+        &self,
+        siblings: [&[N]; 2],
+        mut bounds: impl FnMut(N) -> Result<Option<Bounds>, E>,
+        eligible: impl Fn(N) -> bool,
+        mut check: impl FnMut() -> Result<(), E>,
+    ) -> Result<bool, E> {
+        const CHECK_INTERVAL: usize = 64;
         let [center, a, b] = self.points;
-        !self.envelope.excludes(Some(body)) && (body.blocks(center, a) || body.blocks(center, b))
+        for group in siblings {
+            for (index, &node) in group.iter().enumerate() {
+                // The Go scan starts a new cancellation interval for each sibling list.
+                if index.is_multiple_of(CHECK_INTERVAL) {
+                    check()?;
+                }
+                let Some(body) = bounds(node)? else { continue };
+                if self.envelope.excludes(Some(body)) || !eligible(node) {
+                    continue;
+                }
+                if body.blocks(center, a) || body.blocks(center, b) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 }
 
