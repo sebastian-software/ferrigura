@@ -11,6 +11,9 @@
   "adapter_test.go#TestAllocateD2EntityIDsSpillsReservedZeroHash": [
     "layout_graph::tests::spills_the_reserved_zero_hash"
   ],
+  "adapter_test.go#TestCollectD2ObjectVisitsChecksContextDuringTraversal": [
+    "layout_graph::topology::tests::adapter_observes_cancellation_inside_object_tree_preorder"
+  ],
   "adapter_test.go#TestCollectD2ObjectVisitsPreservesDFSOrder": [
     "layout_graph::tests::preserves_d2_object_visit_order"
   ],
@@ -46,6 +49,16 @@
   ],
   "adapter_test.go#TestNormalizeSeeds": [
     "seed_selection::tests::normalize_seeds_in_first_seen_order"
+  ],
+  "adapter_test.go#TestTranslateGraphBoundsObjectsAndDepth": [
+    "layout_graph::topology::tests::adapter_bounds_scheduled_objects_and_traversal_depth"
+  ],
+  "adapter_test.go#TestTranslateGraphRejectsMalformedObjectTrees": [
+    "layout_graph::topology::tests::adapter_rejects_each_malformed_ordered_object_tree"
+  ],
+  "adapter_test.go#TestTranslateGraphRequiresCoherentD2TopologyViews": [
+    "layout_graph::topology::tests::adapter_requires_coherent_parent_named_child_and_flat_object_views",
+    "layout_graph::topology::tests::solver_reordering_rejects_inconsistent_authored_identity_and_child_views"
   ],
   "candidate_test.go#TestOptionalSeedCandidateCancellationPropagates": [
     "seed_selection::refinement::tests::optional_seed_candidate_cancellation_propagates"
@@ -172,8 +185,17 @@
   "internal/labeling/refine_test.go#TestSharedSegmentsPreserveExclusiveGaps": [
     "labeling::ordinary::tests::shared_routes_leave_exclusive_gaps_between_occupied_intervals"
   ],
+  "internal/layoutgraph/connected_set_test.go#TestConnectedNodeSetPreservesOverlappingOwnerViews": [
+    "layout_graph::reachability::owners::tests::indexed_connected_nodes_preserve_overlapping_container_and_cluster_views"
+  ],
+  "internal/layoutgraph/connected_set_test.go#TestConnectedNodeSetTraversalParity": [
+    "layout_graph::reachability::owners::tests::indexed_connected_nodes_match_ordered_traversal_with_excluded_members"
+  ],
   "internal/layoutgraph/container_order_test.go#TestIsDescendantOfMatchesRecursion": [
     "layout_graph::ancestry::tests::iterative_ancestry_matches_legacy_recursion"
+  ],
+  "internal/layoutgraph/graph_test.go#TestGraphRDFSOrder": [
+    "layout_graph::scope_order::tests::graph_reverse_depth_first_order_prefers_container_children_for_dual_role_vessel"
   ],
   "internal/layoutgraph/graph_test.go#TestGraphSplitting": [
     "layout_graph::reachability::tests::graph_splitting_preserves_incident_breadth_first_and_authored_edge_order"
@@ -183,6 +205,9 @@
   ],
   "internal/layoutgraph/icon_reserve_test.go#TestOutsideIconReserveKeepsSiblingClearance": [
     "placement::repack::tests::outside_icon_reserve_keeps_sibling_clearance"
+  ],
+  "internal/layoutgraph/layout_test.go#TestIsDescendantOfClusterVessel": [
+    "layout_graph::ancestry::tests::cluster_vessel_is_the_ancestor_of_a_member_and_its_child"
   ],
   "internal/layoutgraph/node_test.go#TestAddNearIsSymmetricAndInitializesZeroValueNearMaps": [
     "layout_graph::reachability::tests::adding_nears_is_symmetric_idempotent_and_initializes_empty_storage"
