@@ -169,6 +169,7 @@ pub(crate) fn refine_component(
         graph,
         &mut work,
         topology.orientation.unwrap_or(&mut untracked),
+        None,
     )?;
     observe(Stage::SwapStuff, &pass.nodes);
     pass.transpose_all(&mut work)?;
@@ -319,7 +320,18 @@ pub(crate) fn refine_compound(
     }
     let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let before = trace.then(|| pass.score_snapshot(&mut work)).transpose()?;
-    pass.swap_stuff(&projected.graph, &mut work, orientation)?;
+    let mut cluster_swap = grouped
+        .then(|| swap::ClusterSwap::new(groups.geometry, groups.links, &pass.nodes))
+        .transpose()?;
+    pass.swap_stuff(
+        &projected.graph,
+        &mut work,
+        orientation,
+        cluster_swap.as_mut(),
+    )?;
+    if let Some(cluster_swap) = cluster_swap {
+        cluster_swap.update(groups.geometry, groups.links);
+    }
     let swap = trace
         .then(|| -> Result<_, Error> { Ok((pass.score_snapshot(&mut work)?, pass.nodes.clone())) })
         .transpose()?;

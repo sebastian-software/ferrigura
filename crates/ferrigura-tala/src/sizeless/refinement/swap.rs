@@ -12,6 +12,8 @@ use super::{Refinement, Work, compass};
 use crate::layout_graph::OrientationTrial;
 use crate::{Error, Graph, NodeGeometry, Point};
 
+use super::{ClusterLink, ClusterRefinement, EdgeCost};
+
 const SWAP_NEIGHBORHOOD: usize = 6;
 
 struct SwapTrial {
@@ -21,15 +23,74 @@ struct SwapTrial {
     positions: [Point; 2],
 }
 
+// Go synchronizes every active cluster in a successful swap transaction.
+// A candidate can change member offsets even when its vessel stays in place.
+pub(super) struct ClusterSwap {
+    original: Vec<Option<ClusterLink>>,
+    synchronized: Vec<Option<ClusterLink>>,
+    geometry: Vec<ClusterRefinement>,
+    committed: bool,
+}
+
+impl ClusterSwap {
+    pub(super) fn new(
+        clusters: &[ClusterRefinement],
+        links: &[Option<ClusterLink>],
+        nodes: &[NodeGeometry],
+    ) -> Result<Self, Error> {
+        let mut geometry = clusters.to_vec();
+        let mut synchronized = links.to_vec();
+        for cluster in &mut geometry {
+            let vessel = nodes.get(cluster.vessel).ok_or(Error::InvalidGraph)?;
+            cluster.synchronize_members(vessel.width, vessel.height, &mut synchronized)?;
+        }
+        Ok(Self {
+            original: links.to_vec(),
+            synchronized,
+            geometry,
+            committed: false,
+        })
+    }
+
+    pub(super) fn update(
+        self,
+        geometry: &mut [ClusterRefinement],
+        links: &mut [Option<ClusterLink>],
+    ) {
+        if self.committed {
+            geometry.clone_from_slice(&self.geometry);
+            links.copy_from_slice(&self.synchronized);
+        }
+    }
+
+    fn prepare(&self, scorer: &mut EdgeCost) {
+        if !self.committed {
+            scorer.set_clusters(&self.synchronized);
+        }
+    }
+
+    fn restore(&self, scorer: &mut EdgeCost) {
+        if !self.committed {
+            scorer.set_clusters(&self.original);
+        }
+    }
+
+    fn commit(&mut self, scorer: &mut EdgeCost) {
+        self.prepare(scorer);
+        self.committed = true;
+    }
+}
+
 impl Refinement<'_> {
     pub(super) fn swap_stuff(
         &mut self,
         graph: &Graph,
         work: &mut Work,
         orientation: &mut OrientationTrial,
+        mut clusters: Option<&mut ClusterSwap>,
     ) -> Result<(), Error> {
         for _ in 0..4 {
-            if !self.swap_nearby(work)? {
+            if !self.swap_nearby(work, clusters.as_deref_mut())? {
                 break;
             }
         }
@@ -75,7 +136,14 @@ impl Refinement<'_> {
             .validate_move(&before, self.order, work)
             .and_then(|valid| {
                 if valid {
-                    self.score(work).map(Some)
+                    if let Some(clusters) = &clusters {
+                        clusters.prepare(&mut self.scorer);
+                    }
+                    let score = self.score(work);
+                    if let Some(clusters) = &clusters {
+                        clusters.restore(&mut self.scorer);
+                    }
+                    score.map(Some)
                 } else {
                     Ok(None)
                 }
@@ -85,11 +153,18 @@ impl Refinement<'_> {
             && !precision_compare(score, self.score(work)?).is_gt()
         {
             self.nodes = after;
+            if let Some(clusters) = clusters {
+                clusters.commit(&mut self.scorer);
+            }
         }
         Ok(())
     }
 
-    fn swap_nearby(&mut self, work: &mut Work) -> Result<bool, Error> {
+    fn swap_nearby(
+        &mut self,
+        work: &mut Work,
+        mut clusters: Option<&mut ClusterSwap>,
+    ) -> Result<bool, Error> {
         let mut changed = false;
         for &node in self.order {
             if self.is_tree_member(node)
@@ -113,8 +188,8 @@ impl Refinement<'_> {
                 let second = &before[other];
                 let straight = [position(second), position(first)];
                 let aligned = smart_swap(first, second);
-                let regular = self.try_swap(pair, straight, &before, work)?;
-                let smart = self.try_swap(pair, aligned, &before, work)?;
+                let regular = self.try_swap(pair, straight, &before, work, clusters.as_deref())?;
+                let smart = self.try_swap(pair, aligned, &before, work, clusters.as_deref())?;
                 let Some(candidate) = preferred_swap(regular, smart) else {
                     continue;
                 };
@@ -132,6 +207,9 @@ impl Refinement<'_> {
             if let Some((other, trial)) = best {
                 self.move_pair([node, other], trial.positions);
                 self.wrap_containers();
+                if let Some(clusters) = clusters.as_deref_mut() {
+                    clusters.commit(&mut self.scorer);
+                }
                 changed = true;
             }
         }
@@ -179,6 +257,7 @@ impl Refinement<'_> {
         positions: [Point; 2],
         before: &[NodeGeometry],
         work: &mut Work,
+        clusters: Option<&ClusterSwap>,
     ) -> Result<Option<SwapTrial>, Error> {
         self.move_pair(pair, positions);
         self.wrap_containers();
@@ -186,12 +265,21 @@ impl Refinement<'_> {
             if !valid {
                 return Ok(None);
             }
-            Ok(Some(SwapTrial {
-                local: self.local_swap_score(pair[0], work)?,
-                global: self.score(work)?,
-                crossings: self.crossings(work)?,
-                positions,
-            }))
+            if let Some(clusters) = clusters {
+                clusters.prepare(&mut self.scorer);
+            }
+            let scores = (|| {
+                Ok(Some(SwapTrial {
+                    local: self.local_swap_score(pair[0], work)?,
+                    global: self.score(work)?,
+                    crossings: self.crossings(work)?,
+                    positions,
+                }))
+            })();
+            if let Some(clusters) = clusters {
+                clusters.restore(&mut self.scorer);
+            }
+            scores
         });
         self.nodes.clone_from_slice(before);
         result
