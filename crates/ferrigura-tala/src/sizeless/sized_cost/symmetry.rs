@@ -14,6 +14,7 @@ mod tests;
 use super::super::Work;
 
 const MAX_NEIGHBOR_DISTANCE: f64 = 1200.0;
+const CHECK_INTERVAL: usize = 64;
 
 impl EdgeCost {
     pub(in super::super) fn symmetry(
@@ -77,11 +78,12 @@ impl EdgeCost {
             let n = &nodes[id];
             SymmetryBody::new(None, Point { x: n.x, y: n.y }, n.width, n.height)
         };
+        let scan = PairScan::new(self.cell_size);
         symmetry_pairs(
             node,
             neighbors,
             matched,
-            self.cell_size,
+            scan,
             body,
             work,
             |ids, bodies, work| {
@@ -91,7 +93,7 @@ impl EdgeCost {
                     [&self.obstacle_order, &[]],
                     |id| Ok(Some(Bounds::from(&nodes[id]))),
                     |id| !ids.contains(&id),
-                    || Ok(()),
+                    || scan.check(),
                 )
             },
         )
@@ -130,15 +132,42 @@ impl<N> SymmetryBody<N> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct PairScan<'a> {
+    cell: f64,
+    checkpoint: Option<&'a dyn Fn() -> Result<(), Error>>,
+}
+
+impl PairScan<'_> {
+    pub(super) fn new(cell: f64) -> Self {
+        Self {
+            cell,
+            checkpoint: None,
+        }
+    }
+
+    pub(super) fn check(self) -> Result<(), Error> {
+        self.checkpoint.map_or(Ok(()), |check| check())
+    }
+
+    fn at(self, index: usize) -> Result<(), Error> {
+        if index.is_multiple_of(CHECK_INTERVAL) {
+            self.check()?;
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn symmetry_pairs<N: Copy + Eq>(
     node: N,
     neighbors: &[N],
     matched: &mut [bool],
-    cell: f64,
+    scan: PairScan<'_>,
     body: impl Fn(N) -> SymmetryBody<N>,
     work: &mut Work,
     mut obstructed: impl FnMut([N; 3], [SymmetryBody<N>; 3], &mut Work) -> Result<bool, Error>,
 ) -> Result<f64, Error> {
+    scan.check()?;
     if neighbors.len() < 2 {
         return Ok(0.0);
     }
@@ -146,6 +175,7 @@ pub(super) fn symmetry_pairs<N: Copy + Eq>(
     let center = body(node);
     let mut score = 0.0;
     for (slot, &first) in neighbors.iter().enumerate() {
+        scan.at(slot)?;
         if matched[slot] {
             continue;
         }
@@ -153,6 +183,7 @@ pub(super) fn symmetry_pairs<N: Copy + Eq>(
         let mut best = None;
         let mut best_score = 0.0;
         for (other, &second) in neighbors.iter().enumerate().skip(slot + 1) {
+            scan.at(other - slot - 1)?;
             work.add(1)?;
             if matched[other] {
                 continue;
@@ -161,13 +192,13 @@ pub(super) fn symmetry_pairs<N: Copy + Eq>(
             if a.parent != b.parent || a.area > 2.0 * b.area || b.area > 2.0 * a.area {
                 continue;
             }
-            let aligned = if mirrored(center.center.x, a.bounds, b.bounds, cell) {
+            let aligned = if mirrored(center.center.x, a.bounds, b.bounds, scan.cell) {
                 overlaps_y(center.bounds, a.bounds) && overlaps_y(center.bounds, b.bounds)
             } else if mirrored(
                 center.center.y,
                 a.bounds.transposed(),
                 b.bounds.transposed(),
-                cell,
+                scan.cell,
             ) {
                 let c = center.bounds.transposed();
                 overlaps_y(c, a.bounds.transposed()) && overlaps_y(c, b.bounds.transposed())
@@ -192,6 +223,7 @@ pub(super) fn symmetry_pairs<N: Copy + Eq>(
             score += best_score;
         }
     }
+    scan.check()?;
     Ok(score)
 }
 
@@ -216,7 +248,6 @@ impl SymmetryRays {
         eligible: impl Fn(N) -> bool,
         mut check: impl FnMut() -> Result<(), E>,
     ) -> Result<bool, E> {
-        const CHECK_INTERVAL: usize = 64;
         let [center, a, b] = self.points;
         for group in siblings {
             for (index, &node) in group.iter().enumerate() {

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::FrameCosts;
 use crate::sizeless::Work;
-use crate::sizeless::sized_cost::symmetry::{SymmetryBody, SymmetryRays, symmetry_pairs};
+use crate::sizeless::sized_cost::symmetry::{PairScan, SymmetryBody, SymmetryRays, symmetry_pairs};
 use crate::{Error, NodeGeometry, Point};
 
 const MAX_NEIGHBOR_DISTANCE: f64 = 1200.0;
@@ -186,11 +186,12 @@ impl FrameCosts {
         let count = members.children.len() + neighbors.len();
 
         let mut matched = vec![false; neighbors.len()];
+        let scan = PairScan::new(cell);
         score += symmetry_pairs(
             node,
             &neighbors,
             &mut matched,
-            cell,
+            scan,
             |id| {
                 let (parent, body) = topology.nodes[&id];
                 let root = &positions[body.frame];
@@ -231,7 +232,7 @@ impl FrameCosts {
                                 || self.ancestry[&obstacle].contains(&id)
                         })
                     },
-                    || Ok(()),
+                    || scan.check(),
                 )
             },
         )?;

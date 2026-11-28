@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/symmetry_test.go.
 
-use super::{EdgeCost, Work};
+use std::cell::Cell;
+
+use super::{EdgeCost, PairScan, SymmetryBody, Work, symmetry_pairs};
 use crate::layout_graph::LayoutGraph;
 use crate::sizeless::measured::MeasuredComponent;
-use crate::{Edge, Graph, Node, NodeGeometry};
+use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 
 mod obstruction;
 
@@ -153,6 +155,53 @@ fn split_component_does_not_use_foreign_obstacles_in_placement_scoring() {
             .unwrap(),
         1.0
     );
+}
+
+#[test]
+fn cancellation_in_symmetry_pair_scan_returns_no_matches() {
+    let neighbors: Vec<_> = (1..=130_u32).collect();
+    let body = |id| {
+        SymmetryBody::new(
+            None,
+            Point {
+                x: f64::from(id) * 20.0,
+                y: 0.0,
+            },
+            10.0,
+            10.0,
+        )
+    };
+    for (permitted, visited) in [(2_u32, 0), (3, 0), (4, 64), (5, 128)] {
+        let remaining = Cell::new(permitted);
+        let checkpoint = || {
+            let left = remaining.get().checked_sub(1).ok_or(Error::Cancelled)?;
+            remaining.set(left);
+            Ok(())
+        };
+        let scan = PairScan {
+            cell: 0.0,
+            checkpoint: Some(&checkpoint),
+        };
+        let mut work = Work::new(u64::MAX);
+        let result = (|| {
+            // The Go wrapper checks once before entering the pair scorer.
+            scan.check()?;
+            let mut matched = vec![false; neighbors.len()];
+            let score = symmetry_pairs(
+                0,
+                &neighbors,
+                &mut matched,
+                scan,
+                body,
+                &mut work,
+                |_, _, _| Ok(false),
+            )?;
+            Ok((score, matched))
+        })();
+        assert_eq!(result, Err(Error::Cancelled));
+        assert_eq!(remaining.get(), 0);
+        assert_eq!(work.0.used(), visited);
+    }
 }
 
 fn assert_pairs(positions: &[NodeGeometry], peers: &[usize], score: f64, expected: &[bool]) {

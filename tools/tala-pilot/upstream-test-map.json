@@ -341,6 +341,9 @@
   "internal/placementcost/edge_length_runtime_test.go#TestNodeEdgeLengthCountsAllParallelLabeledEdges": [
     "sizeless::sized_cost::label_counts::tests::node_edge_length_counts_every_parallel_label"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestSymmetryCanceledDuringPairScan": [
+    "sizeless::sized_cost::symmetry::tests::cancellation_in_symmetry_pair_scan_returns_no_matches"
+  ],
   "internal/placementcost/edge_length_session_test.go#TestObstructionBoundsExcludesGeometryMatchesExcludes": [
     "sizeless::sized_cost::obstruction::tests::recorded_obstruction_geometry_matches_live_boxes"
   ],
