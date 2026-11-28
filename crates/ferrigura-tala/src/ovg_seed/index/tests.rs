@@ -257,8 +257,10 @@ fn index_builders_charge_local_and_aggregate_and_cancel_mid_scan() {
 fn cartesian_candidate_preflight_preserves_nodes_and_work_on_rejection() {
     let mut empty = seed(&[]);
     let axes = HashSet::from([key(0.0), key(1.0)]);
-    let mut work = IndexWork::default();
-    work.candidate_limit = 3;
+    let mut work = IndexWork {
+        candidate_limit: 3,
+        ..IndexWork::default()
+    };
     assert_eq!(
         add_intersections_on_axes(
             &mut empty,
