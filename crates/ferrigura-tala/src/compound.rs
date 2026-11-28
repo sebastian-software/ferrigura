@@ -1236,20 +1236,10 @@ fn complete(
             topology.obstacles(&layout.nodes, &connectors),
             &mut layout.edges,
             &texts,
+            (&membership, &arrangements),
         )?;
     } else {
         crate::balance::balance_translated(graph, &mut layout, &membership, &arrangements)?;
-    }
-    if ranks.is_none() {
-        crate::placement::pack_compounds(graph, &mut layout)?;
-    } else {
-        let mut work = crate::limits::WorkGuard::new(
-            crate::limits::Cancellation::None,
-            "ranked routed inventory",
-            crate::limits::MAX_BIN_PACK_WORK_UNITS,
-        )
-        .map_err(crate::limits::WorkError::into_layout_error)?;
-        crate::placement::routed_inventory::validate(graph, &layout.edges, &mut work)?;
     }
     let mut paths = take_paths(&mut layout.edges);
     if !clusters.is_empty() {
@@ -1276,6 +1266,21 @@ fn complete(
         &mut paths,
         Cancellation::None,
     )?;
+    for (edge, path) in layout.edges.iter_mut().zip(paths) {
+        edge.points = path;
+    }
+    if ranks.is_none() {
+        crate::placement::pack_compounds(graph, &mut layout)?;
+    } else {
+        let mut work = crate::limits::WorkGuard::new(
+            crate::limits::Cancellation::None,
+            "ranked routed inventory",
+            crate::limits::MAX_BIN_PACK_WORK_UNITS,
+        )
+        .map_err(crate::limits::WorkError::into_layout_error)?;
+        crate::placement::routed_inventory::validate(graph, &layout.edges, &mut work)?;
+    }
+    let paths = take_paths(&mut layout.edges);
     finish(graph, layout, paths, ranks.is_none(), clusters)
 }
 
