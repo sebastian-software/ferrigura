@@ -166,7 +166,7 @@ fn oversized_and_exhausted_optional_nudge_preserve_the_drawing() {
     let edges = [edge];
     let mut paths = [route.clone()];
     assert_eq!(
-        nudge_stage(&nodes, &edges, &mut paths, &mut 0, no_text),
+        nudge_stage(&nodes, &edges, &mut paths, None, &mut 0, no_text),
         Err(Error::WorkLimit)
     );
     assert_eq!(paths[0], route);

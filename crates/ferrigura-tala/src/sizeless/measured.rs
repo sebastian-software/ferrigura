@@ -69,6 +69,8 @@ pub fn refined_flat_from_measurements(
 
 pub(crate) struct MeasuredComponent {
     pub graph: Graph,
+    pub port_shapes: Vec<crate::ovg_seed::PortShape>,
+    pub node_labels: Vec<Option<crate::layout_graph::Label>>,
     pub obstacle_order: Vec<usize>,
     pub node_ids: Vec<i64>,
     entity_order: Vec<usize>,
@@ -111,11 +113,7 @@ impl MeasuredComponent {
     }
 
     pub(crate) fn new(input: &Graph, mut graph: LayoutGraph) -> Result<Self, Error> {
-        if graph.roots.len() != graph.nodes.len()
-            || input.nodes.iter().any(|node| node.is_group)
-            || graph.nodes.iter().any(|node| node.shape != Shape::Square)
-            || graph.edges.iter().any(|edge| edge.from == edge.to)
-        {
+        if graph.roots.len() != graph.nodes.len() || input.nodes.iter().any(|node| node.is_group) {
             return Err(Error::UnsupportedGraph);
         }
         graph.prescale();
@@ -173,7 +171,11 @@ impl MeasuredComponent {
                     parent_id: None,
                     direction: None,
                     is_group: false,
-                    shape: "rect".into(),
+                    shape: if node.shape == Shape::Square {
+                        "rect".into()
+                    } else {
+                        input.nodes[node.input_index].shape.clone()
+                    },
                     width: node.width,
                     height: node.height,
                     label: String::new(),
@@ -229,12 +231,24 @@ impl MeasuredComponent {
                     .map(|node| bfs_index[node].expect("split component owns endpoints"))
             })
             .collect();
+        let node_labels = component
+            .nodes
+            .iter()
+            .map(|&slot| graph.nodes[slot].label.clone())
+            .collect();
+        let port_shapes = component
+            .nodes
+            .iter()
+            .map(|&slot| graph.nodes[slot].shape.into())
+            .collect();
         Self {
             graph: Graph {
                 direction,
                 nodes,
                 edges,
             },
+            port_shapes,
+            node_labels,
             obstacle_order,
             node_ids,
             entity_order,
@@ -243,7 +257,7 @@ impl MeasuredComponent {
     }
 }
 
-/// Places, combines, and refines disconnected measured rectangles before routing.
+/// Places, combines, and refines disconnected measured components before routing.
 ///
 /// # Errors
 /// Rejects topology requiring a tree, hierarchy, cluster, or hub placement.
@@ -261,10 +275,7 @@ pub(crate) struct MeasuredSplit {
 
 impl MeasuredSplit {
     pub(crate) fn new(input: &Graph, mut graph: LayoutGraph) -> Result<Self, Error> {
-        if graph.roots.len() != graph.nodes.len()
-            || input.nodes.iter().any(|node| node.is_group)
-            || graph.nodes.iter().any(|node| node.shape != Shape::Square)
-        {
+        if graph.roots.len() != graph.nodes.len() || input.nodes.iter().any(|node| node.is_group) {
             return Err(Error::UnsupportedGraph);
         }
         graph.prescale();

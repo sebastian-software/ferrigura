@@ -81,15 +81,26 @@ impl Shape {
         if node.is_group {
             return Ok(Self::Square);
         }
-        match node.shape.as_str() {
+        use crate::ovg_seed::D2ShapeKind;
+        let canonical = match node.shape.as_str() {
             "" | "rect" | "rectangle" | "square" | "squareRect" | "rounded" | "round-rect"
-            | "roundedRect" => Ok(Self::Square),
-            "diam" | "diamond" | "question" => Ok(Self::Diamond),
-            "circle" | "circ" => Ok(Self::Circle),
-            "stadium" | "oval" | "pill" => Ok(Self::Oval),
-            "cylinder" | "cyl" | "db" => Ok(Self::Cylinder),
-            "hexagon" | "hex" => Ok(Self::Hexagon),
-            "sql_table" | "Table" => Ok(Self::Table),
+            | "roundedRect" => "Square",
+            "diam" | "diamond" | "question" => "Diamond",
+            "circle" | "circ" => "Circle",
+            "stadium" | "oval" | "pill" => "Oval",
+            "cylinder" | "cyl" | "db" => "Cylinder",
+            "hexagon" | "hex" => "Hexagon",
+            "sql_table" | "Table" => "Table",
+            _ => return Err(Error::UnsupportedGraph),
+        };
+        match D2ShapeKind::from_type_name(canonical) {
+            Some(D2ShapeKind::Square) => Ok(Self::Square),
+            Some(D2ShapeKind::Diamond) => Ok(Self::Diamond),
+            Some(D2ShapeKind::Circle) => Ok(Self::Circle),
+            Some(D2ShapeKind::Oval) => Ok(Self::Oval),
+            Some(D2ShapeKind::Cylinder) => Ok(Self::Cylinder),
+            Some(D2ShapeKind::Hexagon) => Ok(Self::Hexagon),
+            Some(D2ShapeKind::Table) => Ok(Self::Table),
             _ => Err(Error::UnsupportedGraph),
         }
     }

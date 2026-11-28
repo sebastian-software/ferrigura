@@ -1,7 +1,6 @@
 use serde::Deserialize;
 
 use super::*;
-use crate::labeling::place_ordinary;
 use crate::layout_graph::LayoutGraph;
 use crate::route_output::Anchor;
 use crate::{EdgeGeometry, Graph};

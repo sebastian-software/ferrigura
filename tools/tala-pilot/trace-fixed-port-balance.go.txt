@@ -1,0 +1,95 @@
+// Run with go test -overlay after mounting this file as ferrigura_fixed_port_balance_test.go
+// under d2layouts/d2talalayout/internal/routing in the pinned D2 checkout.
+// Set TALA_TEST_FIXED_PORT_BALANCE_ORACLE to the JSON part of
+// FERRIGURA_FIXED_PORT_BALANCE to replay with cargo test balance::fixed_ports.
+package routing
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+func TestFerriguraFixedPortBalance(t *testing.T) {
+	type row struct {
+		Name                        string `json:"name"`
+		Caption                     *[4]float64
+		Barrier                     [][2]float64
+		Before, After               [][2]float64
+		BeforeMetrics, AfterMetrics quality.Metrics
+	}
+	capture := func(edge *layoutgraph.Edge) [][2]float64 {
+		out := make([][2]float64, len(edge.Points))
+		for i, point := range edge.Points {
+			out[i] = [2]float64{point.X, point.Y}
+		}
+		return out
+	}
+	var rows []row
+	for _, kind := range []string{shape.TABLE_TYPE, shape.DIAMOND_TYPE} {
+		for _, mode := range []string{"interior", "curve", "caption", "crossing"} {
+			g := layoutgraph.NewGraph()
+			from := g.AddNode(layoutgraph.NewNode(1, 100, 100))
+			from.TopLeft = geo.NewPoint(0, 0)
+			from.SetShape(kind)
+			to := g.AddNode(layoutgraph.NewNode(2, 100, 100))
+			to.TopLeft = geo.NewPoint(300, 0)
+			to.SetShape(kind)
+			edge := g.Connect(from, to)
+			if kind == shape.TABLE_TYPE {
+				from.SetNumColumns(1)
+				to.SetNumColumns(1)
+				column := 0
+				edge.FromTableColumnIndex, edge.ToTableColumnIndex = &column, &column
+			}
+			edge.Points = []*geo.Point{geo.NewPoint(100, 50), geo.NewPoint(130, 50), geo.NewPoint(130, 200), geo.NewPoint(220, 200), geo.NewPoint(220, 300), geo.NewPoint(270, 300), geo.NewPoint(270, 50), geo.NewPoint(300, 50)}
+			if mode == "curve" {
+				edge.IsCurve = true
+				edge.Points = []*geo.Point{geo.NewPoint(100, 50), geo.NewPoint(130, 50), geo.NewPoint(130, 200), geo.NewPoint(220, 200), geo.NewPoint(220, 300), geo.NewPoint(300, 300), geo.NewPoint(300, 50)}
+			}
+			var caption *[4]float64
+			var barrier [][2]float64
+			switch mode {
+			case "caption":
+				node := g.AddNode(layoutgraph.NewNode(3, 10, 10))
+				node.TopLeft = geo.NewPoint(195, 410)
+				node.SetShape(shape.SQUARE_TYPE)
+				node.Label = &layoutgraph.Label{Text: "cross the new lane", Position: label.OutsideTopCenter, Width: 20, Height: 160}
+				p := node.LabelTopLeft(node.Label.Position, node.Label.Width, node.Label.Height)
+				caption = &[4]float64{p.X, p.Y, node.Label.Width, node.Label.Height}
+			case "crossing":
+				locked := g.Connect(from, to)
+				if kind == shape.TABLE_TYPE {
+					column := 0
+					locked.FromTableColumnIndex, locked.ToTableColumnIndex = &column, &column
+				}
+				locked.Points = []*geo.Point{geo.NewPoint(195, 240), geo.NewPoint(205, 250)}
+				barrier = capture(locked)
+			}
+			before := capture(edge)
+			beforeMetrics, err := quality.Inspect(t.Context(), g)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := BalanceEdgeSegments(t.Context(), g); err != nil {
+				t.Fatal(err)
+			}
+			afterMetrics, err := quality.Inspect(t.Context(), g)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows = append(rows, row{kind + "/" + mode, caption, barrier, before, capture(edge), beforeMetrics, afterMetrics})
+		}
+	}
+	bytes, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("FERRIGURA_FIXED_PORT_BALANCE %s\n", bytes)
+}

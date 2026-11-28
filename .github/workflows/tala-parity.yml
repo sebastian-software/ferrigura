@@ -253,6 +253,11 @@ jobs:
         run: |
           node tools/tala-pilot/check-upstream-tests.mjs \
             --d2 .tala-reference --json --verify --require-complete > "$RUNNER_TEMP/tala-tests.json"
+      - name: Compare native measured shapes and loops with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/check-shaped-layouts.mjs \
+            "$RUNNER_TEMP/tala-reference" tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Require exact geometry and SVG parity on every flowchart
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

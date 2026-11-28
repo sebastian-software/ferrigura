@@ -11,9 +11,9 @@ use crate::{Error, NodeGeometry, Point};
 use super::detours::paint::{
     corner_bounds, marker_bounds, overlaps, shaft_bounds, supports_marker,
 };
-use super::nudge_channels::safety::{Metrics, inspect};
+use super::nudge_channels::safety::{Metrics, count_text_occlusions_with_bodies, inspect};
 use super::shortcut::{length, orthogonal};
-use super::{OrdinaryEdge, PositionedText, Rectangle, TextOwner, count_text_occlusions, step};
+use super::{OrdinaryEdge, PositionedText, Rectangle, TextOwner, step};
 
 mod lanes;
 use lanes::{loop_corners, port_lanes};
@@ -106,6 +106,26 @@ pub fn selected_routes_are_safe(
     edge_text: impl Fn(usize, &[Point], &mut usize) -> Result<SelectedRouteText, Error>,
     work: &mut usize,
 ) -> Result<bool, Error> {
+    selected_routes_are_safe_with_bodies(
+        nodes,
+        edges,
+        before,
+        after,
+        (node_text, |_| true),
+        edge_text,
+        work,
+    )
+}
+
+pub(crate) fn selected_routes_are_safe_with_bodies(
+    nodes: &[NodeGeometry],
+    edges: &[OrdinaryEdge],
+    before: &[Vec<Point>],
+    after: &[Vec<Point>],
+    (node_text, rectangular): (&[Option<SelectedNodeText>], impl Fn(usize) -> bool + Copy),
+    edge_text: impl Fn(usize, &[Point], &mut usize) -> Result<SelectedRouteText, Error>,
+    work: &mut usize,
+) -> Result<bool, Error> {
     if before.len() != edges.len() || after.len() != edges.len() || node_text.len() != nodes.len() {
         return Err(Error::InvalidGraph);
     }
@@ -137,8 +157,8 @@ pub fn selected_routes_are_safe(
             );
         }
         Ok((
-            inspect(nodes, edges, paths, work)?,
-            count_text_occlusions(nodes, edges, paths, &texts, work)?,
+            inspect(nodes, edges, paths, rectangular, work)?,
+            count_text_occlusions_with_bodies(nodes, edges, paths, &texts, rectangular, work)?,
         ))
     };
     let (after, after_text) = metrics(after)?;

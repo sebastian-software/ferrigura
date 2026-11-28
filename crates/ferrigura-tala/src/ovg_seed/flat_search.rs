@@ -16,13 +16,15 @@ use super::search::{
     BASICALLY_INFINITY, SearchRoute, SearchScratch, Transition, TurnPolicy, ideal_turn_axes,
 };
 use super::slingshot::{Orientation, VisibilityAdjacency, step};
-use super::{LinkedVisibility, PortOwner, SLOTS_PER_RECTANGLE, Vertex, point_key};
+use super::{LinkedVisibility, PortOwner, PortShape, Vertex, point_key};
 
 mod assignment;
 mod detours;
 mod fan_lanes;
 pub use assignment::MaterializedRoute;
-pub use detours::refine_ordinary_detours;
+pub use detours::{
+    DetourNode, DetourPolicy, refine_ordinary_detours, refine_ordinary_detours_with_policy,
+};
 pub use fan_lanes::refine_ordinary_fan_lanes;
 mod cluster_branching;
 mod cluster_search;
@@ -40,9 +42,18 @@ mod labeled_lanes;
 pub use labeled_lanes::{can_refine_labeled_lanes, refine_labeled_lanes};
 mod line;
 mod nudge_channels;
+pub(crate) use nudge_channels::nudge_edge_channels_with_shapes;
+pub(crate) use nudge_channels::safety::{
+    count_text_occlusions_with_bodies, enters_box, enters_inset, same_direction,
+};
 pub use nudge_channels::{PositionedText, TextOwner, count_text_occlusions, nudge_edge_channels};
 mod port_swap;
+mod reorder_duplicates;
+pub(crate) use reorder_duplicates::reorder_duplicate_routes;
 mod selected_labels;
+pub(crate) use selected_labels::selected_routes_are_safe_with_bodies;
+mod shape_trace;
+pub use shape_trace::{PositionedOutline, ShapeOutline, trace_shape_border, trace_shape_borders};
 mod shortcut;
 pub use history::{Appearance, OrdinaryEdge, RouteHistory};
 use history::{Passage, UsedPorts};
@@ -53,6 +64,7 @@ pub use selected_labels::{
     selected_routes_are_safe,
 };
 pub use shortcut::shortcut_edge_routes;
+pub(crate) use shortcut::shortcut_edge_routes_with_bodies;
 
 const CONNECTED_NODE_GAP: f64 = 60.0;
 const TURN_MULTIPLIER: f64 = 0.125;
@@ -232,6 +244,7 @@ pub struct FlatSearch<'a> {
     nodes: &'a [NodeGeometry],
     nearby: usize,
     labels: &'a [Option<Rectangle>],
+    shapes: Option<&'a [PortShape]>,
     weights: Weights,
     adjacency: VisibilityAdjacency<'a>,
     is_center: Vec<bool>,
@@ -265,7 +278,7 @@ impl<'a> FlatSearch<'a> {
         labels: &'a [Option<Rectangle>],
         weights: Weights,
     ) -> Result<Self, Error> {
-        Self::bind(graph, nodes, nearby, labels, weights, None)
+        Self::bind(graph, nodes, nearby, labels, weights, None, None)
     }
 
     /// Binds compound geometry and an innermost-first frame order to a linked graph.
@@ -281,7 +294,21 @@ impl<'a> FlatSearch<'a> {
         container_order: &[usize],
     ) -> Result<Self, Error> {
         let frames = FrameRouting::new(graph, nodes, parents, containers, container_order)?;
-        Self::bind(graph, nodes, 0, labels, weights, Some(frames))
+        Self::bind(graph, nodes, 0, labels, weights, Some(frames), None)
+    }
+
+    /// Binds a positioned OVG to the matching shape port policy and label boxes.
+    /// # Errors
+    /// Returns invalid graph if slot counts or other geometry metadata disagree.
+    pub fn new_with_port_shapes(
+        graph: &'a LinkedVisibility,
+        nodes: &'a [NodeGeometry],
+        nearby: usize,
+        labels: &'a [Option<Rectangle>],
+        weights: Weights,
+        shapes: &'a [PortShape],
+    ) -> Result<Self, Error> {
+        Self::bind(graph, nodes, nearby, labels, weights, None, Some(shapes))
     }
 
     fn bind(
@@ -291,16 +318,23 @@ impl<'a> FlatSearch<'a> {
         labels: &'a [Option<Rectangle>],
         weights: Weights,
         frames: Option<FrameRouting<'a>>,
+        shapes: Option<&'a [PortShape]>,
     ) -> Result<Self, Error> {
         if nearby > nodes.len()
+            || shapes.is_some_and(|shapes| shapes.len() != nodes.len())
             || nodes.len() != labels.len()
             || graph.centers_by_node.len() != nodes.len()
             || graph.ports_by_node.len() != nodes.len()
             || graph.near_port_owners.len() != graph.vertices.len()
-            || graph.ports_by_node.iter().any(|ports| {
-                (ports.len() < SLOTS_PER_RECTANGLE && !(frames.is_some() && ports.is_empty()))
-                    || ports.iter().any(|&index| index >= graph.vertices.len())
-            })
+            || graph
+                .ports_by_node
+                .iter()
+                .enumerate()
+                .any(|(owner, ports)| {
+                    (ports.len() < shape_for(shapes, owner).port_count()
+                        && !(frames.is_some() && ports.is_empty()))
+                        || ports.iter().any(|&index| index >= graph.vertices.len())
+                })
         {
             return Err(Error::InvalidGraph);
         }
@@ -315,6 +349,7 @@ impl<'a> FlatSearch<'a> {
             nodes,
             nearby,
             labels,
+            shapes,
             weights,
             adjacency: VisibilityAdjacency::new(graph)?,
             is_center,
@@ -393,9 +428,15 @@ impl<'a> FlatSearch<'a> {
         if centers.contains(&usize::MAX) {
             return Err(Error::InvalidGraph);
         }
-        let blocked = self.shared_base_port_coordinates(source_ports, target_ports);
+        let blocked = self.shared_base_port_coordinates(owners);
         let used = if let Some((history, _)) = &history {
-            history.used_ports(owners, centers, &clusters, work)?
+            history.used_ports(
+                owners,
+                centers,
+                &clusters,
+                owners.map(|owner| self.port_shape(owner)),
+                work,
+            )?
         } else {
             UsedPorts::default()
         };
@@ -424,27 +465,26 @@ impl<'a> FlatSearch<'a> {
         )
     }
 
-    fn shared_base_port_coordinates(
-        &self,
-        first: &[usize],
-        second: &[usize],
-    ) -> HashSet<(u64, u64)> {
-        let coords = |index| {
-            let vertex: &Vertex = &self.graph.vertices[index];
-            point_key(vertex.point)
+    fn port_shape(&self, owner: usize) -> PortShape {
+        shape_for(self.shapes, owner)
+    }
+
+    fn shared_base_port_coordinates(&self, [source, target]: [usize; 2]) -> HashSet<(u64, u64)> {
+        let coordinates = |owner: usize| {
+            let ports = &self.graph.ports_by_node[owner];
+            ports[..self.port_shape(owner).port_count()]
+                .iter()
+                .map(|&index| point_key(self.graph.vertices[index].point))
         };
-        let source: HashSet<_> = first[..SLOTS_PER_RECTANGLE]
-            .iter()
-            .copied()
-            .map(coords)
-            .collect();
-        second[..SLOTS_PER_RECTANGLE]
-            .iter()
-            .copied()
-            .map(coords)
+        let source: HashSet<_> = coordinates(source).collect();
+        coordinates(target)
             .filter(|point| source.contains(point))
             .collect()
     }
+}
+
+fn shape_for(shapes: Option<&[PortShape]>, owner: usize) -> PortShape {
+    shapes.map_or(PortShape::Square, |shapes| shapes[owner])
 }
 
 struct RouteCost<'a, 'h, 'g> {
@@ -549,7 +589,7 @@ impl RouteCost<'_, '_, '_> {
         }
 
         if self.is_turn(candidate, first.point, second.point) {
-            cost += self.routing.weights.turn * self.turns.multiplier(second.point, work)?;
+            cost = self.turns.add_to(cost, second.point, work)?;
             for owner in [target, source] {
                 if Rectangle::from(&self.routing.nodes[owner]).distance_to_point(first.point)
                     <= TURN_ENDPOINT_CLEARANCE
@@ -585,7 +625,8 @@ impl RouteCost<'_, '_, '_> {
             if !shared.is_empty() && !shared.contains(&key) {
                 penalty += 2.0 * self.routing.weights.turn;
             }
-            let slots = &self.routing.graph.ports_by_node[owner][..SLOTS_PER_RECTANGLE];
+            let slots = &self.routing.graph.ports_by_node[owner]
+                [..self.routing.port_shape(owner).port_count()];
             if !slots.contains(&index)
                 || !metadata.is_some_and(|port| port.sides & facing[side] != 0)
             {
