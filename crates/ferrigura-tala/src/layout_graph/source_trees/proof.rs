@@ -28,6 +28,8 @@ struct NodeInput {
     parent: Option<i64>,
     fixed: bool,
     top_left: Option<Point>,
+    width: Option<f64>,
+    height: Option<f64>,
     table: bool,
     is_container: bool,
     force_hierarchy: bool,
@@ -98,8 +100,8 @@ pub(in crate::layout_graph) fn fixture(input: &TreePreprocessInput) -> Result<Gr
             } else {
                 Shape::Square
             },
-            width: 100.0,
-            height: 100.0,
+            width: node.width.unwrap_or(100.0),
+            height: node.height.unwrap_or(100.0),
             label: None,
             desired_width: None,
             desired_height: None,

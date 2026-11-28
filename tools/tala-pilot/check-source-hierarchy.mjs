@@ -27,7 +27,7 @@ try {
   );
   const observed = execFileSync(
     'go',
-    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchyCandidates$', '-v', `./${packageName}`],
+    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build)$', '-v', `./${packageName}`],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
   );
   const prefix = 'TALA_SOURCE_HIERARCHY_CANDIDATES ';
@@ -42,6 +42,19 @@ try {
     assert.deepEqual(actual, expected, name);
   }
   console.log(`${cases.length} source hierarchy eligibility and membership cleanup comparisons matched Go.`);
+  const buildPrefix = 'TALA_SOURCE_HIERARCHY_BUILD ';
+  const builds = observed
+    .split('\n')
+    .flatMap((line) => (line.startsWith(buildPrefix) ? [JSON.parse(line.slice(buildPrefix.length))] : []));
+  assert.equal(builds.length, 31);
+  for (const { name, expected, input } of builds) {
+    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-build'], {
+      ...options, input: JSON.stringify(input),
+    }));
+    assert.deepEqual(actual, expected, name);
+  }
+  console.log(`${builds.length} source hierarchy discoveries and normalized rank mappings matched Go.`);
+
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

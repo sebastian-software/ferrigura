@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 use crate::layout_graph::{CompoundRoutingOrder, Direction, LayoutGraph, Shape};
 use crate::{Error, Graph, Layout, NodeGeometry, Point};
 
-mod dag;
+pub(crate) mod dag;
 mod placement;
-mod rank;
+pub(crate) mod rank;
 use dag::WeightedEdge;
 
 const MAX_BLOCKS: usize = 64;

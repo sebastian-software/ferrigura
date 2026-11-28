@@ -165,6 +165,21 @@
   "internal/hierarchy/discovery_correctness_test.go#TestMakeSimpleDAGPreservesSourcesAndSinks": [
     "compound::rigid::dag::tests::make_simple_dag_preserves_sources_and_sinks"
   ],
+  "internal/hierarchy/discovery_test.go#TestBuildHierarchy": [
+    "layout_graph::source_hierarchy::tests::build_hierarchy_matches_source_levels"
+  ],
+  "internal/hierarchy/flow_rules_test.go#TestAutomaticSplitJoinWithDirection": [
+    "layout_graph::source_hierarchy::tests::automatic_split_join_uses_only_its_local_direction"
+  ],
+  "internal/hierarchy/flow_rules_test.go#TestBuildAutomaticWorkflowMinimumExtent": [
+    "layout_graph::source_hierarchy::tests::build_workflow_respects_source_minimum_extent"
+  ],
+  "internal/hierarchy/flow_rules_test.go#TestBuildFlowRules": [
+    "layout_graph::source_hierarchy::tests::build_flow_rules_match_source_decisions_and_levels"
+  ],
+  "internal/hierarchy/flow_rules_test.go#TestBuildFlowRulesCancellation": [
+    "layout_graph::source_hierarchy::tests::build_flow_rules_propagate_preexisting_cancellation"
+  ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGFindsOptimalRanks": [
     "compound::rigid::rank::tests::rank_dag_finds_optimal_ranks"
   ],

@@ -43,7 +43,7 @@ use crate::seed_selection::{LayoutRun, Scored};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 mod crosshatch;
-mod rigid;
+pub(crate) mod rigid;
 pub use rigid::{RigidCapture, RigidRank, rigid_compound_checkpoint};
 
 const MAX_ROUTE_WORK: usize = 3 * 120_000_000;

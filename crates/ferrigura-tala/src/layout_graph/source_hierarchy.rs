@@ -7,9 +7,11 @@ use super::source_views::{GraphArena, ViewId};
 use super::{LayoutEdge, Shape};
 use crate::ovg_seed::D2ShapeKind;
 
+mod discovery;
 mod proof;
 pub use proof::{
-    HierarchyCandidatesCapture, HierarchyCandidatesInput, hierarchy_candidates_checkpoint,
+    HierarchyBuildCapture, HierarchyBuildInput, HierarchyCandidatesCapture,
+    HierarchyCandidatesInput, hierarchy_build_checkpoint, hierarchy_candidates_checkpoint,
 };
 
 /// Generates the candidate set from the current source graph. Prior
@@ -118,29 +120,4 @@ pub(crate) fn remove_isolated_memberships(arena: &mut GraphArena, view: ViewId) 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{HierarchyCandidatesInput, hierarchy_candidates_checkpoint};
-
-    #[derive(serde::Deserialize)]
-    struct EligibilityCase {
-        name: String,
-        input: HierarchyCandidatesInput,
-        expected: serde_json::Value,
-    }
-
-    #[test]
-    fn source_eligibility_and_isolated_membership_match_go() {
-        let cases: Vec<EligibilityCase> =
-            serde_json::from_str(include_str!("source_hierarchy/testdata/eligibility.json"))
-                .unwrap();
-        for case in cases {
-            let capture = hierarchy_candidates_checkpoint(case.input).unwrap();
-            assert_eq!(
-                serde_json::to_value(capture).unwrap(),
-                case.expected,
-                "{}",
-                case.name
-            );
-        }
-    }
-}
+mod tests;

@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use super::{HierarchyCandidatesInput, hierarchy_candidates_checkpoint};
+
+#[derive(serde::Deserialize)]
+struct EligibilityCase {
+    name: String,
+    input: HierarchyCandidatesInput,
+    expected: serde_json::Value,
+}
+
+#[test]
+fn source_eligibility_and_isolated_membership_match_go() {
+    let cases: Vec<EligibilityCase> =
+        serde_json::from_str(include_str!("testdata/eligibility.json")).unwrap();
+    for case in cases {
+        let capture = hierarchy_candidates_checkpoint(case.input).unwrap();
+        assert_eq!(
+            serde_json::to_value(capture).unwrap(),
+            case.expected,
+            "{}",
+            case.name
+        );
+    }
+}
+
+use super::{HierarchyBuildInput, hierarchy_build_checkpoint};
+
+#[derive(serde::Deserialize)]
+struct BuildCase {
+    name: String,
+    input: HierarchyBuildInput,
+    expected: serde_json::Value,
+}
+
+fn pinned_builds() -> Vec<BuildCase> {
+    serde_json::from_str(include_str!("testdata/discovery.json")).unwrap()
+}
+
+fn check_build(case: BuildCase) {
+    let result = hierarchy_build_checkpoint(case.input).unwrap();
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        case.expected,
+        "{}",
+        case.name
+    );
+}
+
+#[test]
+fn build_flow_rules_match_source_decisions_and_levels() {
+    for case in pinned_builds().into_iter().take(19) {
+        check_build(case);
+    }
+}
+
+#[test]
+fn build_hierarchy_matches_source_levels() {
+    check_build(
+        pinned_builds()
+            .into_iter()
+            .find(|case| case.name == "classic_ranked_branch")
+            .unwrap(),
+    );
+}
+
+#[test]
+fn automatic_split_join_uses_only_its_local_direction() {
+    for case in pinned_builds().into_iter().skip(21) {
+        check_build(case);
+    }
+}
+
+#[test]
+fn build_flow_rules_propagate_preexisting_cancellation() {
+    use crate::limits::{CancelReason, Cancellation};
+
+    let case = pinned_builds()
+        .into_iter()
+        .find(|case| case.name == "fanin")
+        .unwrap();
+    let result = super::proof::build_with_cancellation(
+        case.input,
+        Cancellation::Poll(&|| Some(CancelReason::Cancelled)),
+    );
+    assert_eq!(result.unwrap_err(), crate::Error::Cancelled);
+}
+
+#[test]
+fn build_workflow_respects_source_minimum_extent() {
+    use serde_json::json;
+
+    for (direction, width, height, force, accepted) in [
+        ("Bottom", 80, 300, false, false),
+        ("Right", 300, 80, false, false),
+        ("Bottom", 300, 80, false, true),
+        ("Right", 80, 300, false, true),
+        ("Bottom", 80, 300, true, true),
+    ] {
+        let nodes: Vec<_> = (0..81).map(|id| json!({
+            "id": id, "width": width, "height": height, "fixed": false, "table": false,
+            "isContainer": false, "forceHierarchy": false, "nears": [], "active": true, "ownsGraph": true,
+        })).collect();
+        let edges: Vec<_> = [(0, 1), (0, 2), (1, 3), (2, 3)]
+            .into_iter()
+            .chain((3..80).map(|id| (id, id + 1)))
+            .enumerate()
+            .map(|(index, (from, to))| {
+                json!({
+                    "id": 100 + index, "from": from, "to": to, "arrows": ["none", "triangle"],
+                })
+            })
+            .collect();
+        let input = serde_json::from_value(json!({
+            "scope": {
+                "graph": {"nodes": nodes, "edges": edges, "containers": [], "sequences": [],
+                    "rootHierarchy": false, "extractOnly": false},
+                "directions": [[null, direction]],
+            },
+            "force": force,
+        }))
+        .unwrap();
+        let capture = hierarchy_build_checkpoint(input).unwrap();
+        let expected = if accepted {
+            let levels: Vec<_> = (0_i64..81)
+                .map(|id| [id, if id == 1 { 1 } else { (id - 1).max(0) }])
+                .collect();
+            json!({"levels": levels, "levelCount": 80, "usedDirectedSplitJoin": false})
+        } else {
+            json!({"levels": null, "levelCount": null, "usedDirectedSplitJoin": false})
+        };
+        assert_eq!(
+            serde_json::to_value(capture).unwrap(),
+            expected,
+            "{direction} {width}x{height} force={force}"
+        );
+    }
+}
+
+#[test]
+fn forced_feedback_ranks_use_source_parallel_weights_and_neutral_order() {
+    check_build(
+        pinned_builds()
+            .into_iter()
+            .find(|case| case.name == "forced_weighted_cycle")
+            .unwrap(),
+    );
+}

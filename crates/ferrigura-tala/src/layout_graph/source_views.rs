@@ -368,6 +368,15 @@ impl GraphArena {
             .get(self.view(view).entities.directions)
     }
 
+    pub(crate) fn directions_mut(
+        &mut self,
+        view: ViewId,
+    ) -> &mut HashMap<Option<usize>, Direction> {
+        self.tables
+            .directions
+            .get_mut(self.views[view.0].entities.directions)
+    }
+
     pub(crate) fn clusters(&self, view: ViewId) -> &HashMap<usize, ClusterId> {
         self.tables.clusters.get(self.view(view).entities.clusters)
     }

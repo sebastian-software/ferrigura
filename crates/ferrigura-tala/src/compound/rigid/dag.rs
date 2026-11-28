@@ -10,19 +10,31 @@ use super::Interface;
 use crate::Error;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
-pub(super) struct WeightedEdge {
-    pub(super) owners: [usize; 2],
-    pub(super) weight: usize,
+pub(crate) struct WeightedEdge {
+    pub(crate) owners: [usize; 2],
+    pub(crate) weight: usize,
 }
 
 pub(super) fn prepare(ids: &[i64], interfaces: &[Interface]) -> Result<Vec<WeightedEdge>, Error> {
+    prepare_edges(
+        ids,
+        interfaces
+            .iter()
+            .map(|interface| (interface.owners, interface.arrows)),
+    )
+}
+
+pub(crate) fn prepare_edges(
+    ids: &[i64],
+    links: impl IntoIterator<Item = ([usize; 2], [bool; 2])>,
+) -> Result<Vec<WeightedEdge>, Error> {
     let mut directed = Vec::new();
     let mut neutral = Vec::new();
-    for interface in interfaces {
-        match interface.arrows {
-            [true, false] => directed.push([interface.owners[1], interface.owners[0]]),
-            [false, true] => directed.push(interface.owners),
-            _ => neutral.push(interface.owners),
+    for (owners, arrows) in links {
+        match arrows {
+            [true, false] => directed.push([owners[1], owners[0]]),
+            [false, true] => directed.push(owners),
+            _ => neutral.push(owners),
         }
     }
     let reversed = feedback(ids, &directed);
