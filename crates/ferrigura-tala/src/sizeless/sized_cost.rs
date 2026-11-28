@@ -362,6 +362,10 @@ impl EdgeCost {
         self.max_edge_length
     }
 
+    pub(super) fn scoring_cell_size(&self) -> f64 {
+        self.cell_size
+    }
+
     pub(super) fn score(
         &self,
         node: usize,

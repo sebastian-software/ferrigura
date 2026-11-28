@@ -29,6 +29,7 @@ mod axis;
 mod clusters;
 mod equidistance;
 mod gap;
+mod session;
 mod swap;
 
 #[cfg(test)]
@@ -37,6 +38,12 @@ mod tests;
 const MAX_GRAPH_SIZE: f64 = 30_000.0;
 const CROSSING_COST_WEIGHT: f64 = 0.110_592;
 const ROUTING_PADDING: f64 = 1000.0;
+
+#[derive(Clone, Copy)]
+struct GraphScore {
+    edge_length: f64,
+    crossings: u32,
+}
 
 pub(crate) use clusters::{ClusterMember, ClusterRefinement};
 
@@ -652,6 +659,10 @@ impl<'a> Refinement<'a> {
         work: &mut Work,
         penalize_direction: bool,
     ) -> Result<f64, Error> {
+        Ok(self.graph_score(work, penalize_direction)?.edge_length)
+    }
+
+    fn graph_score(&self, work: &mut Work, penalize_direction: bool) -> Result<GraphScore, Error> {
         let mut total = 0.0;
         for &node in self.order {
             let edge =
@@ -661,14 +672,21 @@ impl<'a> Refinement<'a> {
             total += edge - self.scorer.global_symmetry_credit(node, symmetry);
         }
         let crossings = self.crossings(work)?;
-        Ok(total + self.crossing_cost * f64::from(crossings))
+        Ok(GraphScore {
+            edge_length: total + self.crossing_cost * f64::from(crossings),
+            crossings,
+        })
     }
 
-    fn crossings(&self, work: &mut Work) -> Result<u32, Error> {
+    fn charge_crossings(&self, work: &mut Work) -> Result<(), Error> {
         // Preserve the native refinement's aggregate pair budget while the
         // scorer skips pairs that cannot cross across container levels.
         let edges = self.edges.len();
-        work.add(edges.saturating_mul(edges.saturating_sub(1)) / 2)?;
+        work.add(edges.saturating_mul(edges.saturating_sub(1)) / 2)
+    }
+
+    fn crossings(&self, work: &mut Work) -> Result<u32, Error> {
+        self.charge_crossings(work)?;
         let crossings = graph_edge_crossings(
             self.edges.iter().copied().map(Some),
             |node| {

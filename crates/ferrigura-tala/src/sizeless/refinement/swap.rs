@@ -8,6 +8,7 @@
 use super::super::{
     direct_flat_component_for_trial, directed_mirror_axes, precision_compare, rotate_box_around,
 };
+use super::session::EdgeLengthSession;
 use super::{Refinement, Work, compass};
 use crate::layout_graph::OrientationTrial;
 use crate::{Error, Graph, NodeGeometry, Point};
@@ -166,6 +167,7 @@ impl Refinement<'_> {
         mut clusters: Option<&mut ClusterSwap>,
     ) -> Result<bool, Error> {
         let mut changed = false;
+        let mut scores = EdgeLengthSession::new(self);
         for &node in self.order {
             if self.is_tree_member(node)
                 || self.adjacency[node].is_empty()
@@ -177,8 +179,8 @@ impl Refinement<'_> {
                 continue;
             }
             let baseline = self.local_swap_score(node, work)?;
-            let global_baseline = self.score(work)?;
-            let crossing_baseline = self.crossings(work)?;
+            let global_baseline = scores.score_base(self, work)?;
+            let crossing_baseline = scores.crossings(self, work)?;
             let candidates = self.swap_candidates(node);
             let before = self.nodes.clone();
             let mut best: Option<(usize, SwapTrial)> = None;
@@ -188,8 +190,22 @@ impl Refinement<'_> {
                 let second = &before[other];
                 let straight = [position(second), position(first)];
                 let aligned = smart_swap(first, second);
-                let regular = self.try_swap(pair, straight, &before, work, clusters.as_deref())?;
-                let smart = self.try_swap(pair, aligned, &before, work, clusters.as_deref())?;
+                let regular = self.try_swap(
+                    pair,
+                    straight,
+                    &before,
+                    &mut scores,
+                    work,
+                    clusters.as_deref(),
+                )?;
+                let smart = self.try_swap(
+                    pair,
+                    aligned,
+                    &before,
+                    &mut scores,
+                    work,
+                    clusters.as_deref(),
+                )?;
                 let Some(candidate) = preferred_swap(regular, smart) else {
                     continue;
                 };
@@ -256,6 +272,7 @@ impl Refinement<'_> {
         pair: [usize; 2],
         positions: [Point; 2],
         before: &[NodeGeometry],
+        scores: &mut EdgeLengthSession,
         work: &mut Work,
         clusters: Option<&ClusterSwap>,
     ) -> Result<Option<SwapTrial>, Error> {
@@ -268,18 +285,18 @@ impl Refinement<'_> {
             if let Some(clusters) = clusters {
                 clusters.prepare(&mut self.scorer);
             }
-            let scores = (|| {
+            let result = (|| {
                 Ok(Some(SwapTrial {
                     local: self.local_swap_score(pair[0], work)?,
-                    global: self.score(work)?,
-                    crossings: self.crossings(work)?,
+                    global: scores.score_trial(self, work)?,
+                    crossings: scores.crossings(self, work)?,
                     positions,
                 }))
             })();
             if let Some(clusters) = clusters {
                 clusters.restore(&mut self.scorer);
             }
-            scores
+            result
         });
         self.nodes.clone_from_slice(before);
         result

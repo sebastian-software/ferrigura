@@ -465,6 +465,9 @@
   "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsStrictSeparation": [
     "sizeless::sized_cost::obstruction::tests::obstruction_envelope_rejects_only_strictly_separated_obstacles"
   ],
+  "internal/placementcost/state_hash_test.go#TestPlacementEdgeLengthStateMatchesHashFNV": [
+    "sizeless::refinement::session::state::tests::graph_score_state_hash_matches_go_fnv_and_unpositioned_sentinel"
+  ],
   "internal/placementcost/symmetry_frames_test.go#TestSymmetryFrameMembershipRepresentationsAgree": [
     "sizeless::sized_cost::frames::symmetry::tests::wide_recursive_symmetry_keeps_values_across_membership_representations"
   ],
