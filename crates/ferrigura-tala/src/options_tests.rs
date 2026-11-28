@@ -136,9 +136,8 @@ fn zero_options_lay_out_an_empty_graph() {
     assert_eq!(output, layout(&graph).unwrap());
 }
 
-#[test]
-fn layout_is_deterministic_across_concurrency() {
-    let transaction_graph = serde_json::from_value(json!({
+fn transaction_graph() -> Graph {
+    serde_json::from_value(json!({
         "direction": null,
         "nodes": [
             {"id": "a", "isGroup": false, "shape": "rect", "width": 100, "height": 60,
@@ -151,7 +150,55 @@ fn layout_is_deterministic_across_concurrency() {
              "targetArrow": true, "label": "", "labelWidth": 0, "labelHeight": 0}
         ]
     }))
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn cancelled_layout_keeps_the_original_lifeline_endpoint() {
+    let mut graph = transaction_graph();
+    graph.edges.push(Edge {
+        id: "a-lifeline".into(),
+        source: "a".into(),
+        target: "a-lifeline-end-2251863791".into(),
+        source_arrow: false,
+        target_arrow: false,
+        label: String::new(),
+        label_width: 0.0,
+        label_height: 0.0,
+    });
+    let before = format!("{graph:?}");
+    let options = Options {
+        seeds: Some(vec![1]),
+        max_concurrency: 1,
+    };
+    assert_eq!(
+        layout_with_options(&graph, None, &options, || true),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(format!("{graph:?}"), before);
+}
+
+#[test]
+fn layout_observes_cancellation_during_graph_translation() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let graph = transaction_graph();
+    let options = Options {
+        seeds: Some(vec![1]),
+        max_concurrency: 1,
+    };
+    let polls = AtomicUsize::new(0);
+    let cancelled = || polls.fetch_add(1, Ordering::Relaxed) == 6;
+    assert_eq!(
+        layout_with_options(&graph, None, &options, cancelled),
+        Err(Error::Cancelled)
+    );
+    assert!(layout_with_options(&graph, None, &options, || false).is_ok());
+}
+
+#[test]
+fn layout_is_deterministic_across_concurrency() {
+    let transaction_graph = transaction_graph();
     let compound = serde_json::from_str(include_str!(
         "../../../tools/tala-pilot/fixtures/framed-hub.measured.json"
     ))
