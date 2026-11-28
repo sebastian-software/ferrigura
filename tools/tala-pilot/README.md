@@ -343,6 +343,12 @@ matrix separately compares constructor work and the routes produced by every
 variant. The coordinator matrix uses scripted workers, so it measures
 resource coordination independently of the geometry kernels' total charges.
 
+Run `check-straight-fallback.mjs` with the pinned D2 checkout to compare
+straight-route endpoints, work units, and cancellation polls. The native
+fallback holds each replacement in a private route set until the final
+poll succeeds. It reads immutable routing weights throughout evaluation,
+so cancellation and panics leave the original routes and weights intact.
+
 `check-route-search-work.mjs` compares the weighted search guard's accepted
 units, next poll boundary, and error on every case of the pinned bulk-step
 matrix. The Rust counterparts also check cancellation precedence, allocation-free

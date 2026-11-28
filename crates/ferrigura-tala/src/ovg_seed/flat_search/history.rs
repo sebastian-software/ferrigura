@@ -18,6 +18,7 @@ use super::super::search::{SearchRoute, Transition};
 use super::super::slingshot::step;
 use super::super::{LinkedVisibility, PortShape, point_key};
 use super::cluster_search::ClusterLookup;
+use super::work::RouteScan;
 
 type PointKey = (u64, u64);
 type LineKey = (Direction, u64);
@@ -631,7 +632,7 @@ pub(super) fn can_share<'a>(
     }
     let passes = if edge.directed() { 1 } else { 10 };
     for _ in 0..passes {
-        charge(work, count)?;
+        work.add(count)?;
     }
     if edge.directed() {
         return Ok(others.clone().all(|other| {
