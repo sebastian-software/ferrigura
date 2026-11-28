@@ -892,8 +892,20 @@
   "internal/routing/priority_queue_test.go#TestPriorityQueueResetReusesEntries": [
     "ovg_seed::priority_queue::tests::resetting_the_queue_reuses_the_allocated_entry_slot"
   ],
+  "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesCanceledBeforeWork": [
+    "ovg_seed::flat_search::reorder_duplicates::tests::duplicate_reordering_observes_cancellation_before_work"
+  ],
+  "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesCanceledDuringDuplicateScan": [
+    "ovg_seed::flat_search::reorder_duplicates::tests::duplicate_reordering_cancellation_during_scan_keeps_routes"
+  ],
   "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesCommitsSuccessfulSwap": [
     "ovg_seed::flat_search::reorder_duplicates::tests::reorders_a_middle_caption_in_both_original_endpoint_directions"
+  ],
+  "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesRollsBackCancellationAfterSwap": [
+    "ovg_seed::flat_search::reorder_duplicates::tests::duplicate_reordering_cancellation_after_swap_is_atomic"
+  ],
+  "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesRollsBackPanicAfterSwap": [
+    "ovg_seed::flat_search::reorder_duplicates::tests::duplicate_reordering_panic_after_swap_restores_both_directions"
   ],
   "internal/routing/route_test.go#TestRouteOpposingColinear": [
     "ovg_seed::flat_search::history::tests::route_opposing_colinear"

@@ -1,0 +1,119 @@
+
+// SPDX-License-Identifier: MPL-2.0
+// Uses the original ReorderDuplicates fixtures at b463ea5.
+
+func TestPilotDuplicateRouteOrdering(t *testing.T) {
+	g, _ := newDuplicateEdgeTestGraph()
+	pilotDuplicateRoutes(t, "duplicate-scan", g)
+	for _, reverse := range []bool{false, true} {
+		g, _ := newFinalDuplicateEdgeTestGraph(reverse)
+		pilotDuplicateRoutes(t, fmt.Sprintf("outside-slot-reversed-%t", reverse), g)
+	}
+	{
+		g, edges := newFinalDuplicateEdgeTestGraph(false)
+		first, last, middle := edges[0], edges[1], edges[2]
+		first.Points = geo.Route{geo.NewPoint(10.3, 9.3), geo.NewPoint(10.7, 9.7)}
+		middle.Points = geo.Route{geo.NewPoint(10.3, 10.3), geo.NewPoint(10.4, 10.4), geo.NewPoint(10.7, 10.7)}
+		last.Points = geo.Route{geo.NewPoint(10.3, 11.3), geo.NewPoint(10.7, 11.7)}
+		pilotDuplicateRoutes(t, "fractional-straightness-rounding", g)
+	}
+	{
+		g, edges := newFinalDuplicateEdgeTestGraph(false)
+		other := g.AddNode(layoutgraph.NewNode(3, 40, 40))
+		other.TopLeft = geo.NewPoint(100, 200)
+		branch := g.Connect(edges[2].From, other)
+		branch.Points = geo.Route{edges[2].Points[0], geo.NewPoint(100, 220)}
+		edges[1].TargetArrowhead = layoutgraph.TriangleArrowhead
+		pilotDuplicateRoutes(t, "overlapping-port-checks-arrowheads", g)
+	}
+	{
+		g, edges := newFinalDuplicateEdgeTestGraph(false)
+		edges[0].Label = &layoutgraph.Label{Text: "first"}
+		edges[1].Label = &layoutgraph.Label{Text: "last"}
+		pilotDuplicateRoutes(t, "labeled-outer-lanes-are-locked", g)
+	}
+	{
+		g, edges := newFinalDuplicateEdgeTestGraph(false)
+		edges[1].Points[1].X = 18
+		pilotDuplicateRoutes(t, "mismatched-lane-order", g)
+	}
+}
+
+type pilotDuplicateContext struct {
+	context.Context
+	edges              []*layoutgraph.Edge
+	before             [][]*geo.Point
+	polls, firstChange int
+}
+
+func (c *pilotDuplicateContext) Err() error {
+	c.polls++
+	if c.firstChange == 0 {
+		for i, edge := range c.edges {
+			if !slices.Equal(edge.Points, c.before[i]) {
+				c.firstChange = c.polls
+				break
+			}
+		}
+	}
+	return nil
+}
+
+func pilotDuplicateRoutes(t *testing.T, name string, g *layoutgraph.Graph) {
+	t.Helper()
+	nodeIDs := make(map[*layoutgraph.Node]string, len(g.Nodes))
+	nodes := make([]any, 0, len(g.Nodes))
+	bodies := make([]any, 0, len(g.Nodes))
+	for index, node := range g.Nodes {
+		id := fmt.Sprintf("n%d", index)
+		nodeIDs[node] = id
+		nodes = append(nodes, map[string]any{"id": id, "shape": "rect", "isGroup": false,
+			"width": node.Width, "height": node.Height, "label": "", "labelWidth": 0, "labelHeight": 0})
+		bodies = append(bodies, map[string]any{"id": id, "x": node.TopLeft.X, "y": node.TopLeft.Y,
+			"width": node.Width, "height": node.Height})
+	}
+	edges := make([]any, 0, len(g.Edges))
+	routes := func() []any {
+		result := make([]any, 0, len(g.Edges))
+		for index, edge := range g.Edges {
+			points := make([]geo.Point, 0, len(edge.Points))
+			for _, point := range edge.Points {
+				points = append(points, *point)
+			}
+			result = append(result, map[string]any{"id": fmt.Sprintf("e%d", index), "points": points, "label": nil})
+		}
+		return result
+	}
+	for index, edge := range g.Edges {
+		// Populate the same endpoint metadata as the measured adapter.
+		if edge.SourceArrowhead == "" {
+			edge.SourceArrowhead = layoutgraph.NoArrowhead
+		}
+		if edge.TargetArrowhead == "" {
+			edge.TargetArrowhead = layoutgraph.NoArrowhead
+		}
+		text := ""
+		if edge.Label != nil {
+			text = edge.Label.Text
+		}
+		edges = append(edges, map[string]any{"id": fmt.Sprintf("e%d", index), "source": nodeIDs[edge.From], "target": nodeIDs[edge.To],
+			"sourceArrow": edge.SourceArrowhead != layoutgraph.NoArrowhead, "targetArrow": edge.TargetArrowhead != layoutgraph.NoArrowhead,
+			"label": text, "labelWidth": 0, "labelHeight": 0})
+	}
+	input := map[string]any{"graph": map[string]any{"nodes": nodes, "edges": edges}, "layout": map[string]any{"nodes": bodies, "edges": routes()}}
+	ctx := &pilotDuplicateContext{Context: context.Background(), edges: g.Edges, before: copyEdgePointSlices(g.Edges)}
+	guard, err := unboundedRouteWork(ctx, "ReorderDuplicates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reorderDuplicatesInEdgesGuarded(g.Edges, guard); err != nil {
+		t.Fatal(err)
+	}
+	result := map[string]any{"name": name, "input": input, "expected": map[string]any{
+		"layout": map[string]any{"nodes": bodies, "edges": routes()}, "work": guard.used}, "polls": ctx.polls, "firstChange": ctx.firstChange}
+	bytes, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_DUPLICATE_ROUTES %s\n", bytes)
+}
