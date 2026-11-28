@@ -11,7 +11,7 @@ use crate::limits::{
     WorkError, WorkGuard,
 };
 
-const REFERENCE_LIMIT: usize = 1_000_000;
+pub(super) const REFERENCE_LIMIT: usize = 1_000_000;
 const PREFLIGHT_WORK_LIMIT: i64 = 8_000_000;
 
 #[derive(Debug, PartialEq, Eq)]

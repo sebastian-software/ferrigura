@@ -15,6 +15,8 @@ mod clone;
 pub(crate) use clone::CloneError;
 mod hubs;
 pub(crate) use hubs::AddHubsError;
+mod nears;
+pub(crate) use nears::AssignNearsError;
 mod preflight;
 mod snapshot;
 pub(crate) use snapshot::SnapshotError;
