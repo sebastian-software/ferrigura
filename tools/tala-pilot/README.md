@@ -295,6 +295,12 @@ components, including the one that carries the self-loop, through packing
 and the routing-ready node boxes. The packing checker also verifies that
 post-routing component moves translate boxes and their associated routes.
 
+`check-compound-cluster-tail.mjs` takes the pinned reference, the
+`cluster-workspace` observer, and the Rust pilot. It compares restored-cluster
+branches and final geometry in each measured compound. Pass the
+`candidate-score` reference as a fourth argument to compare scores and work
+on the same architecture as Rust.
+
 The same `sizeless-placement` overlay checks the first sized candidate search
 for measured Publishing Flow, Artifact Distribution, Long Prefix, and
 Right-to-Left Cluster. It compares the node identity, median, search distance,

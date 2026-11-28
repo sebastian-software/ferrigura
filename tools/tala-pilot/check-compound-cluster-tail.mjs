@@ -6,7 +6,9 @@ import { resolve } from 'node:path';
 
 import { measured } from './fixtures/selected-orientation.mjs';
 
-const [reference, tracedReference, rust] = process.argv.slice(2).map((path) => resolve(path));
+const [reference, tracedReference, rust, scoreReference] = process.argv
+  .slice(2)
+  .map((path) => resolve(path));
 assert(
   reference && tracedReference && rust,
   'Pass the Go, cluster-workspace Go and native Rust executables.'
@@ -17,6 +19,7 @@ const fixtures = JSON.parse(
 const prefix = 'TALA_PILOT_CLUSTER_WORKSPACE ';
 let routed = 0;
 let rejoined = 0;
+let scored = 0;
 for (const fixture of fixtures) {
   const graph = measured(fixture);
   const options = {
@@ -26,6 +29,7 @@ for (const fixture of fixtures) {
     maxBuffer: 64_000_000,
   };
   const canonical = JSON.parse(execFileSync(rust, ['--translate'], options));
+  const scores = scoreReference ? scoreCandidates(scoreReference, reference, options) : null;
   const nodes = new Map(canonical.nodes.map(({ id }, index) => [String(id), index]));
   const edgeIds = new Map(
     canonical.edges.map(({ id }, slot) => [String(id), graph.edges[slot].id])
@@ -64,7 +68,7 @@ for (const fixture of fixtures) {
       const { clusters } = run.get(24);
       assert.equal(clusters.length, 1, label);
       const positioned = project(run.get(24));
-      const { layout } = JSON.parse(
+      const { layout, evaluation } = JSON.parse(
         execFileSync(rust, ['--compound-finish-positioned'], {
           ...options,
           input: JSON.stringify({
@@ -79,6 +83,10 @@ for (const fixture of fixtures) {
         })
       );
       assert.deepEqual(layout, project(run.get(36)), label);
+      if (scores && index === 0) {
+        assert.deepEqual(evaluation, scores.get(seed), label);
+        scored++;
+      }
       const before = project(run.get(28)).edges;
       const after = project(run.get(29)).edges;
       rejoined += before.filter(
@@ -90,3 +98,24 @@ for (const fixture of fixtures) {
 }
 assert(rejoined >= 2, 'The fixtures must exercise branch rejoining.');
 console.log(`Matched ${routed} finished clustered compound routes (${rejoined} rejoined by Go).`);
+if (scoreReference)
+  console.log(`Matched scores and work for ${scored} grouped compound seed attempts.`);
+
+function scoreCandidates(scoring, baseline, options) {
+  const capture = spawnSync(scoring, ['--default'], {
+    ...options,
+    env: { ...process.env, TALA_TRACE_CANDIDATE_SCORE: '1' },
+  });
+  assert.ifError(capture.error);
+  assert.equal(capture.status, 0, capture.stderr);
+  assert.equal(capture.stdout, execFileSync(baseline, ['--default'], options));
+  const prefix = 'tala-candidate ';
+  const records = capture.stderr.split('\n').filter((line) => line.startsWith(prefix));
+  assert.equal(records.length, 3);
+  return new Map(
+    records.map((line) => {
+      const { seed, penalty, area, work } = JSON.parse(line.slice(prefix.length));
+      return [seed, { score: { penalty, area }, work }];
+    })
+  );
+}
