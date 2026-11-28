@@ -112,9 +112,11 @@ node tools/tala-pilot/check-end-to-end.mjs \
 ```
 
 The command prints a JSON result for every fixture and exits nonzero when
-any case differs or fails. For diagnosis, pass `--case` followed by one
-fixture path relative to `fixtures/`. The fixed-seed replay also verifies the saved captures
-used by the stage fixtures and website.
+any case differs or fails. Pass `--explicit-seeds` to run the native configured
+engine with seeds 1, 2, and 3 separately on every fixture. It compares ordered
+geometry and paints both captures with the same Ferrigura painter, then records
+each seed in the JSON report. For diagnosis, pass `--case` followed by a path
+relative to `fixtures/`.
 
 ## Check the upstream correctness suite
 
@@ -132,7 +134,7 @@ node tools/tala-pilot/check-upstream-tests.mjs \
 Use `--require-complete` to fail when any correctness declaration is
 unmapped. The **TALA parity** GitHub Actions workflow runs the unchanged
 Go suite, checks the map with `--require-complete`, and runs the full
-end-to-end comparison. The workflow is manually dispatched and publishes
+end-to-end comparison with explicit seeds. The workflow is manually dispatched and publishes
 both reports. Its status is independent of the routine repository checks.
 
 ## Replay placement and routing stages
