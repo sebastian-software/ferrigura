@@ -383,6 +383,9 @@
   "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsStrictSeparation": [
     "sizeless::sized_cost::obstruction::tests::obstruction_envelope_rejects_only_strictly_separated_obstacles"
   ],
+  "internal/placementcost/symmetry_frames_test.go#TestSymmetryFrameMembershipRepresentationsAgree": [
+    "sizeless::sized_cost::frames::symmetry::tests::wide_recursive_symmetry_keeps_values_across_membership_representations"
+  ],
   "internal/placementcost/symmetry_obstructed_test.go#TestObstructedMatchesReference": [
     "sizeless::sized_cost::symmetry::tests::obstruction::sibling_obstruction_scan_matches_go_boxes_and_cancellation_points"
   ],

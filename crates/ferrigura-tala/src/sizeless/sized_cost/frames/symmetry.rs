@@ -9,6 +9,59 @@ use crate::sizeless::sized_cost::symmetry::{SymmetryBody, SymmetryRays, symmetry
 use crate::{Error, NodeGeometry, Point};
 
 const MAX_NEIGHBOR_DISTANCE: f64 = 1200.0;
+const MEMBERSHIP_SET_THRESHOLD: usize = 32;
+
+#[cfg(test)]
+mod tests;
+
+struct SymmetryMembers {
+    children: Vec<i64>,
+    adjacent: Vec<i64>,
+    set: Option<HashSet<i64>>,
+    threshold: usize,
+}
+
+enum Member {
+    Child,
+    Adjacent,
+}
+
+impl SymmetryMembers {
+    fn new(threshold: usize) -> Self {
+        Self {
+            children: Vec::new(),
+            adjacent: Vec::new(),
+            set: None,
+            threshold,
+        }
+    }
+
+    fn add(&mut self, node: i64, kind: Member) -> bool {
+        let present = self.set.as_ref().map_or_else(
+            || self.children.contains(&node) || self.adjacent.contains(&node),
+            |set| set.contains(&node),
+        );
+        if present {
+            return false;
+        }
+        match kind {
+            Member::Child => self.children.push(node),
+            Member::Adjacent => self.adjacent.push(node),
+        };
+        if let Some(set) = &mut self.set {
+            set.insert(node);
+        } else if self.children.len() + self.adjacent.len() > self.threshold {
+            self.set = Some(
+                self.children
+                    .iter()
+                    .chain(&self.adjacent)
+                    .copied()
+                    .collect(),
+            );
+        }
+        true
+    }
+}
 
 impl FrameCosts {
     pub(in crate::sizeless::sized_cost) fn symmetry(
@@ -18,7 +71,14 @@ impl FrameCosts {
         cell: f64,
         work: &mut Work,
     ) -> Result<f64, Error> {
-        self.symmetry_at(self.frame_ids[frame], positions, cell, true, work)
+        self.symmetry_at(
+            self.frame_ids[frame],
+            positions,
+            cell,
+            true,
+            MEMBERSHIP_SET_THRESHOLD,
+            work,
+        )
     }
 
     fn symmetry_at(
@@ -27,15 +87,14 @@ impl FrameCosts {
         positions: &[NodeGeometry],
         cell: f64,
         check_neighbors: bool,
+        set_threshold: usize,
         work: &mut Work,
     ) -> Result<f64, Error> {
         let topology = &self.topology;
         let center = topology.nodes[&node].1.bounds(positions);
         let mut score = 0.0;
-        let mut count = 0;
         let mut used = vec![false; self.abductions.len()];
-        let mut seen = HashSet::new();
-        let mut neighbors = Vec::new();
+        let mut members = SymmetryMembers::new(set_threshold);
         let is_container = topology.children.contains_key(&Some(node));
         if is_container && self.restored {
             for child in &topology.children[&Some(node)] {
@@ -44,31 +103,28 @@ impl FrameCosts {
                         .0
                         .is_none_or(|parent| !self.ancestry[&parent].contains(&node))
                 });
-                if protrudes && seen.insert(*child) {
-                    score += self.symmetry_at(*child, positions, cell, check_neighbors, work)?;
-                    count += 1;
+                if protrudes {
+                    members.add(*child, Member::Child);
                 }
             }
         } else if is_container {
             for (used, edge) in used.iter_mut().zip(&self.abductions) {
                 work.add(1)?;
-                let mut from = None;
-                let mut to = None;
-                if edge.current[0] == node {
-                    from = edge.original[0];
-                }
-                if edge.current[1] == node {
-                    to = edge.original[1];
-                }
-                for neighbor in [from, to].into_iter().flatten() {
-                    *used = true;
-                    if seen.insert(neighbor) {
-                        score +=
-                            self.symmetry_at(neighbor, positions, cell, check_neighbors, work)?;
-                        count += 1;
+                for side in [0, 1] {
+                    if edge.current[side] == node
+                        && let Some(neighbor) = edge.original[side]
+                    {
+                        *used = true;
+                        if !members.add(neighbor, Member::Child) {
+                            break;
+                        }
                     }
                 }
             }
+        }
+        for &child in &members.children {
+            score +=
+                self.symmetry_at(child, positions, cell, check_neighbors, set_threshold, work)?;
         }
         for &adjacent in &self.adjacency[&node] {
             let mut peer = adjacent;
@@ -108,9 +164,7 @@ impl FrameCosts {
                     break;
                 }
             }
-            if seen.insert(peer) {
-                neighbors.push(peer);
-            }
+            members.add(peer, Member::Adjacent);
         }
         for edge in &self.abductions {
             work.add(1)?;
@@ -121,16 +175,15 @@ impl FrameCosts {
             if edge.original[1] == Some(node) {
                 peer = Some(edge.original[0].unwrap_or(edge.current[0]));
             }
-            if let Some(peer) = peer
-                && seen.insert(peer)
-            {
-                neighbors.push(peer);
+            if let Some(peer) = peer {
+                members.add(peer, Member::Adjacent);
             }
         }
+        let mut neighbors = members.adjacent;
         neighbors.retain(|id| {
             center.distance_to(topology.nodes[id].1.bounds(positions)) <= MAX_NEIGHBOR_DISTANCE
         });
-        count += neighbors.len();
+        let count = members.children.len() + neighbors.len();
 
         let mut matched = vec![false; neighbors.len()];
         score += symmetry_pairs(
@@ -185,7 +238,8 @@ impl FrameCosts {
         if check_neighbors {
             for (&neighbor, matched) in neighbors.iter().zip(matched) {
                 if !matched {
-                    score += self.symmetry_at(neighbor, positions, cell, false, work)?;
+                    score +=
+                        self.symmetry_at(neighbor, positions, cell, false, set_threshold, work)?;
                 }
             }
         }
