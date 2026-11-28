@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use super::{COMPONENT_GAP, TEMPORARY_OFFSET, Tile, component_bounds, corners, footprint};
 use crate::initialize::placement_adjacency;
-use crate::routing::{LoopExtents, rectangle_loop_extents, single_loops};
+use crate::routing::{LoopExtents, loops_by_host, rectangle_loop_extents};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 type Segment = [Point; 2];
@@ -145,14 +145,14 @@ fn repack_positions(
     if components.len() < 2 {
         return Ok(None);
     }
-    let loop_edges = single_loops(graph)?;
+    let loop_edges = loops_by_host(graph);
     let reserves = bodies
         .iter()
         .map(|body| {
             loop_edges
                 .get(body.id.as_str())
-                .map_or_else(LoopExtents::default, |edge| {
-                    rectangle_loop_extents(body, edge)
+                .map_or_else(LoopExtents::default, |edges| {
+                    rectangle_loop_extents(body, edges)
                 })
         })
         .collect::<Vec<_>>();

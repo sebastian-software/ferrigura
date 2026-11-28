@@ -5,8 +5,10 @@
 //
 // Ported from pinned D2 TALA: internal/placement/{swap,transpose,stages,direct}.go.
 
-use super::super::{direct_flat_component, precision_compare, rotate_box_around};
-use super::{Refinement, Work};
+use super::super::{
+    direct::directed_mirror_axes, direct_flat_component, precision_compare, rotate_box_around,
+};
+use super::{Refinement, Work, compass};
 use crate::{Error, Graph, NodeGeometry, Point};
 
 const SWAP_NEIGHBORHOOD: usize = 6;
@@ -26,7 +28,31 @@ impl Refinement<'_> {
             }
         }
         let before = self.nodes.clone();
-        direct_flat_component(graph, &mut self.nodes)?;
+        if let Some(compound) = &self.compound {
+            let edges = compound.graph.edges.iter().filter_map(|edge| {
+                (edge.source_arrow != edge.target_arrow
+                    && (compound.graph.nodes[edge.from].parent.is_none()
+                        || compound.graph.nodes[edge.to].parent.is_none()))
+                .then_some([edge.from, edge.to])
+            });
+            let (mirror_x, mirror_y) =
+                directed_mirror_axes(&self.nodes, edges, compass(compound.graph.direction));
+            if !mirror_x && !mirror_y {
+                return Ok(());
+            }
+            for body in &mut self.nodes {
+                if mirror_x {
+                    body.x = -body.x - body.width;
+                }
+                if mirror_y {
+                    body.y = -body.y - body.height;
+                }
+            }
+            self.mirror_frame_children();
+            self.wrap_containers();
+        } else {
+            direct_flat_component(graph, &mut self.nodes)?;
+        }
         if self.nodes == before {
             return Ok(());
         }
@@ -52,7 +78,12 @@ impl Refinement<'_> {
     fn swap_nearby(&mut self, work: &mut Work) -> Result<bool, Error> {
         let mut changed = false;
         for &node in self.order {
-            if self.adjacency[node].is_empty() {
+            if self.adjacency[node].is_empty()
+                && !self
+                    .compound
+                    .as_ref()
+                    .is_some_and(|compound| compound.has_leaky_edge(node, &self.adjacency))
+            {
                 continue;
             }
             let baseline = self.local_swap_score(node, work)?;
@@ -85,6 +116,7 @@ impl Refinement<'_> {
             }
             if let Some((other, trial)) = best {
                 self.move_pair([node, other], trial.positions);
+                self.wrap_containers();
                 changed = true;
             }
         }
@@ -93,8 +125,11 @@ impl Refinement<'_> {
 
     fn swap_candidates(&self, node: usize) -> Vec<usize> {
         let center = self.center(node);
-        let mut candidates = self
-            .order
+        let siblings = self
+            .compound
+            .as_ref()
+            .map_or(self.order, |compound| compound.siblings(node));
+        let mut candidates = siblings
             .iter()
             .copied()
             .filter(|&other| other != node)
@@ -110,7 +145,7 @@ impl Refinement<'_> {
         };
         candidates.sort_by(|&a, &b| distance(a).total_cmp(&distance(b)));
         candidates.truncate(SWAP_NEIGHBORHOOD);
-        self.order
+        siblings
             .iter()
             .copied()
             .filter(|node| candidates.contains(node))
@@ -131,6 +166,7 @@ impl Refinement<'_> {
         work: &mut Work,
     ) -> Result<Option<SwapTrial>, Error> {
         self.move_pair(pair, positions);
+        self.wrap_containers();
         let result = self.validate_move(before, &pair, work).and_then(|valid| {
             if !valid {
                 return Ok(None);
@@ -148,26 +184,25 @@ impl Refinement<'_> {
 
     fn move_pair(&mut self, pair: [usize; 2], positions: [Point; 2]) {
         for (index, position) in pair.into_iter().zip(positions) {
-            self.nodes[index].x = position.x;
-            self.nodes[index].y = position.y;
+            self.move_subtree(index, position);
         }
     }
 
     pub(super) fn transpose_all(&mut self, work: &mut Work) -> Result<(), Error> {
         for &node in self.order {
-            let Some(pivot) = self.transpose_pivot(node, work)? else {
+            let Some((pivot, moving)) = self.transpose_component(node, work)? else {
                 continue;
             };
-            let moving = self.component(node, &[pivot], work)?;
             let before = self.nodes.clone();
             let mut best_score = self.score(work)?;
             let mut best = None;
             for turns in 1..=3 {
                 for &index in &moving {
-                    let point = rotate_box_around(&before[index], &before[pivot], turns, None);
-                    self.nodes[index].x = point.x;
-                    self.nodes[index].y = point.y;
+                    let point =
+                        rotate_box_around(&self.nodes[index], &self.nodes[pivot], turns, None);
+                    self.move_subtree(index, point);
                 }
+                self.wrap_containers();
                 let trial = self
                     .validate_move(&before, &moving, work)
                     .and_then(|valid| {
@@ -190,6 +225,71 @@ impl Refinement<'_> {
             }
         }
         Ok(())
+    }
+
+    fn transpose_component(
+        &self,
+        node: usize,
+        work: &mut Work,
+    ) -> Result<Option<(usize, Vec<usize>)>, Error> {
+        let Some(compound) = &self.compound else {
+            return self
+                .transpose_pivot(node, work)?
+                .map(|pivot| {
+                    self.component(node, &[pivot], work)
+                        .map(|moving| (pivot, moving))
+                })
+                .transpose();
+        };
+        let neighbors = &self.adjacency[node];
+        if !matches!(neighbors.len(), 1 | 2)
+            || neighbors.iter().any(|&other| {
+                compound.is_enclosing_pair(node, other)
+                    || self
+                        .orientation(node, other)
+                        .is_some_and(|angle| angle.abs() % 2 == 1)
+            })
+        {
+            return Ok(None);
+        }
+        let first = neighbors[0];
+        let mut branch_parent = compound.shared_parent(node, first);
+        let mut pivot = first;
+        if let &[_, second] = neighbors.as_slice() {
+            let second_parent = compound.shared_parent(node, second);
+            let blocked = |owner| {
+                let mut blocked = vec![node];
+                blocked.extend(owner);
+                blocked
+            };
+            let first_blocked = blocked(branch_parent);
+            if self
+                .transpose_reachable(first, &first_blocked, true, work)?
+                .contains(&second)
+            {
+                return Ok(None);
+            }
+            let first_size = self
+                .transpose_reachable(first, &first_blocked, false, work)?
+                .len();
+            let second_size = self
+                .transpose_reachable(second, &blocked(second_parent), false, work)?
+                .len();
+            if first_size >= second_size {
+                branch_parent = second_parent;
+            } else {
+                pivot = second;
+            }
+        }
+        let moving =
+            self.transpose_reachable(compound.branch(node, branch_parent), &[pivot], false, work)?;
+        if moving
+            .iter()
+            .any(|&other| other == pivot || compound.ancestors[pivot].contains(&other))
+        {
+            return Ok(None);
+        }
+        Ok(Some((pivot, moving)))
     }
 
     fn transpose_pivot(&self, node: usize, work: &mut Work) -> Result<Option<usize>, Error> {

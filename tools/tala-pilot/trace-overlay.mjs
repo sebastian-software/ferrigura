@@ -14,6 +14,11 @@ const modes = {
     'sizeless-placement-overlay.go',
     traceSizelessPlacement,
   ],
+  'compound-placement': [
+    'internal/placement/node_placement.go',
+    'compound-placement-overlay.go',
+    traceCompoundPlacement,
+  ],
   'layout-graph': ['seedgraph.go', 'seedgraph-overlay.go', traceLayoutGraph],
   'route-output': ['patch.go', 'patch-overlay.go', traceRouteOutput],
   'hierarchy-preprocess': [
@@ -34,7 +39,7 @@ const modes = {
 };
 assert(
   sourceRoot && output && (Object.hasOwn(modes, mode) || mode === 'candidate-score'),
-  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|route-output|edge-label-placement|placement-bodies|hierarchy-preprocess|candidate-score]'
+  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|compound-placement|route-output|edge-label-placement|placement-bodies|hierarchy-preprocess|candidate-score]',
 );
 const pin = 'b463ea5d47272f4da6e1e08012dbb15a6a4dbcde';
 const root = resolve(sourceRoot);
@@ -51,13 +56,16 @@ const [relativeSource, child, instrument] = modes[mode];
 const source = join(root, 'd2layouts/d2talalayout', relativeSource);
 const target = join(dest, child);
 const original = await readFile(source, 'utf8');
-const helper = await readFile(new URL(`trace-${mode}.go.txt`, import.meta.url), 'utf8');
+const helpers = [await readFile(new URL(`trace-${mode}.go.txt`, import.meta.url), 'utf8')];
+if (mode === 'compound-placement') {
+  helpers.push(await readFile(new URL('trace-sizeless-placement.go.txt', import.meta.url), 'utf8'));
+}
 const instrumented = instrument(original);
 await mkdir(dest, { recursive: true });
-await writeFile(target, instrumented + '\n' + helper);
+await writeFile(target, [instrumented, ...helpers].join('\n'));
 execFileSync('gofmt', ['-w', target]);
 const replace = { [source]: target };
-if (mode === 'sizeless-placement') {
+if (mode === 'sizeless-placement' || mode === 'compound-placement') {
   const optimizer = join(root, 'd2layouts/d2talalayout/internal/placement/sized_optimizer.go');
   const tracedOptimizer = join(dest, 'sized-optimizer-overlay.go');
   await writeFile(tracedOptimizer, traceSizedOptimizer(await readFile(optimizer, 'utf8')));
@@ -83,11 +91,44 @@ function traceNormalization(source) {
   );
 }
 
+function traceCompoundPlacement(source) {
+  const order =
+    '\tchildrenOrder, err := PlaceChildrenOrder(ctx, g.Containers[root], edgeAbductions)\n' +
+    '\tif err != nil {\n\t\treturn err\n\t}\n';
+  const herds =
+    '\tif err := proximity.AssignHerds(ctx, childrenGraph, root, prevEdgeAbductions); err != nil {\n' +
+    '\t\treturn err\n\t}\n';
+  const restore = '\n\tg.RestoreEdgeAbductions(edgeAbductions)\n';
+  const withOrder = replaceOnce(
+    traceSizelessPlacement(source),
+    order,
+    order +
+      '\ttracePilotCompoundPlacement("order", randomSeed, root, childrenGraph, childrenOrder, edgeAbductions)\n'
+  );
+  const withProximity = replaceOnce(
+    withOrder,
+    herds,
+    herds +
+      '\ttracePilotCompoundPlacement("proximity", randomSeed, root, childrenGraph, nil, prevEdgeAbductions)\n'
+  );
+  return replaceOnce(
+    withProximity,
+    restore,
+    '\n\ttracePilotCompoundPlacement("fitted", randomSeed, root, combined, nil, edgeAbductions)\n' +
+      restore
+  );
+}
+
 function tracePlacementBodies(source) {
   const imports = '\t"encoding/json"\n';
   const run = '\t\tif err := stage.run(p, ctx); err != nil {\n\t\t\treturn err\n\t\t}\n';
   return replaceOnce(
-    replaceOnce(source, imports, imports + '\t"encoding/hex"\n\t"os"\n\t"strconv"\n\t"strings"\n'),
+    replaceOnce(
+      source,
+      imports,
+      imports +
+        '\t"encoding/hex"\n\t"os"\n\t"strconv"\n\t"strings"\n\t"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"\n'
+    ),
     run,
     run + '\t\ttracePilotPlacementBodies(p, stage.name, stageIndex)\n'
   );
@@ -185,7 +226,7 @@ function traceSizelessPlacement(source) {
     source,
     imports,
     imports +
-      '\t"cmp"\n\t"encoding/hex"\n\t"encoding/json"\n\t"os"\n' +
+      '\t"cmp"\n\t"encoding/hex"\n\t"encoding/json"\n\t"os"\n\t"strings"\n' +
       '\t"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"\n' +
       '\t"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"\n'
   );

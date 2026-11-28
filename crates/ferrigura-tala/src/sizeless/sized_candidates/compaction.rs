@@ -14,6 +14,7 @@ use super::super::transition::{
     oriented_body_gap, overlaps_at, start, visibility_predecessors,
 };
 use super::{MAX_OPTIMIZATION_WORK, PlacementOrder, SizedOptimizer, Work};
+use crate::layout_graph::HerdSide;
 use crate::{Error, Graph, NodeGeometry, Point};
 
 const MAX_SIZED_PHASE_WORK: usize = 48_000;
@@ -46,6 +47,21 @@ pub fn optimize_sized_phase(
     sized_phase(graph, seed, order, false, |_, _, _| {})
 }
 
+/// Runs the complete size-aware search for an ordinary local compound scope.
+/// # Errors
+/// Rejects malformed proximity inputs, unsupported topology, or work limits.
+pub fn optimize_sized_with_proximity(
+    graph: &Graph,
+    seed: i64,
+    order: PlacementOrder<'_>,
+    nears: &[Vec<usize>],
+    herds: &[Option<HerdSide>],
+) -> Result<Vec<NodeGeometry>, Error> {
+    let mut optimizer = SizedOptimizer::new_with_proximity(graph, seed, order, nears, herds)?;
+    run_sized_optimizer(&mut optimizer, graph.edges.len(), false, |_, _, _| {})?;
+    Ok(optimizer.state.nodes)
+}
+
 #[derive(Debug, Serialize)]
 pub struct SizedStep {
     step: Step,
@@ -55,7 +71,7 @@ pub struct SizedStep {
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-enum Step {
+pub(super) enum Step {
     Pass,
     Compaction,
     SettlingPass,
@@ -86,9 +102,19 @@ fn sized_phase(
     seed: i64,
     order: PlacementOrder<'_>,
     compaction_only: bool,
-    mut observe: impl FnMut(Step, usize, &[NodeGeometry]),
+    observe: impl FnMut(Step, usize, &[NodeGeometry]),
 ) -> Result<Vec<NodeGeometry>, Error> {
     let mut optimizer = SizedOptimizer::new(graph, seed, order)?;
+    run_sized_optimizer(&mut optimizer, graph.edges.len(), compaction_only, observe)?;
+    Ok(optimizer.state.nodes)
+}
+
+pub(super) fn run_sized_optimizer(
+    optimizer: &mut SizedOptimizer,
+    edges: usize,
+    compaction_only: bool,
+    mut observe: impl FnMut(Step, usize, &[NodeGeometry]),
+) -> Result<(), Error> {
     let phase = &optimizer.state.phase;
     let mut temperature = phase.temperature;
     let mut cooling = phase.cooling;
@@ -96,14 +122,15 @@ fn sized_phase(
     let iterations = phase.iterations;
     let first = iterations / 2 + 1;
     let mut end = iterations;
-    if !graph.edges.is_empty() {
-        let maximum = (MAX_SIZED_PHASE_WORK / (2 * graph.edges.len())).max(1);
+    if edges > 0 {
+        let maximum = (MAX_SIZED_PHASE_WORK / (2 * edges)).max(1);
         if end - first > maximum {
             end = first + maximum;
             cooling = (0.2 / temperature).powf(1.0 / iteration_number(maximum)?);
         }
     }
-    let idle = graph.edges.is_empty();
+    let idle = edges == 0
+        && (0..optimizer.state.nodes.len()).all(|node| optimizer.scorer.nears(node).is_empty());
     let mut quiet = 0;
     for i in first..end {
         if idle {
@@ -126,9 +153,10 @@ fn sized_phase(
                 (1.0 + 2.0 * (remaining - 30.0) / (0.5 * iteration_number(iterations)?)).max(1.0);
             optimizer.compact(axis, factor)?;
             optimizer.join_distanced_clusters()?;
+            optimizer.scorer.sync_herd_fences(&optimizer.state.nodes);
             observe(Step::Compaction, i, &optimizer.state.nodes);
             if compaction_only {
-                return Ok(optimizer.state.nodes);
+                return Ok(());
             }
             axis = axis.opposite();
         }
@@ -138,6 +166,7 @@ fn sized_phase(
         return Err(Error::UnsupportedGraph);
     }
     optimizer.join_distanced_clusters()?;
+    optimizer.scorer.sync_herd_fences(&optimizer.state.nodes);
     for i in 0..if idle { 0 } else { 10 } {
         let changed = optimizer.pass(0.0)?;
         observe(Step::SettlingPass, i, &optimizer.state.nodes);
@@ -145,7 +174,7 @@ fn sized_phase(
             break;
         }
     }
-    Ok(optimizer.state.nodes)
+    Ok(())
 }
 
 fn iteration_number(iterations: usize) -> Result<f64, Error> {

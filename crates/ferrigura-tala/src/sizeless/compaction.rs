@@ -6,7 +6,7 @@
 // Ported from pinned D2 TALA: internal/placement/{compaction,moves}.go and
 // internal/layoutgraph/node.go.
 
-use super::{Cell, MAX_OPTIMIZATION_WORK, Neighbor, Work, node_score, preferred_cell};
+use super::{Cell, GridCost, MAX_OPTIMIZATION_WORK, Work, preferred_cell};
 use crate::Error;
 
 const MIN_SPACING: i32 = 3;
@@ -53,9 +53,8 @@ impl Axis {
 /// Spreads nodes on visible rows or columns before shifting visible groups
 /// and individual nodes toward their neighbors.
 pub(super) fn compact(
-    adjacency: &[Vec<Neighbor>],
+    cost: &GridCost<'_>,
     positions: &mut [Cell],
-    direction: Option<i32>,
     axis: Axis,
     ranks: &[usize],
 ) -> Result<(), Error> {
@@ -70,8 +69,7 @@ pub(super) fn compact(
         }
     }
     let pass = Compaction {
-        adjacency,
-        direction,
+        cost,
         predecessors,
         axis,
         ranks,
@@ -109,8 +107,7 @@ fn visibility_predecessors(positions: &[Cell], axis: Axis) -> Vec<Option<usize>>
 }
 
 struct Compaction<'a> {
-    adjacency: &'a [Vec<Neighbor>],
-    direction: Option<i32>,
+    cost: &'a GridCost<'a>,
     predecessors: Vec<Option<usize>>,
     axis: Axis,
     ranks: &'a [usize],
@@ -219,7 +216,7 @@ impl Compaction<'_> {
     ) -> Result<f64, Error> {
         let mut result = 0.0;
         for &node in group {
-            result += node_score(self.adjacency, positions, self.direction, node, work)?;
+            result += self.cost.score(positions, node, work)?;
         }
         Ok(result)
     }
@@ -235,14 +232,7 @@ impl Compaction<'_> {
                     candidates.push(candidate);
                 }
             }
-            positions[node] = preferred_cell(
-                self.adjacency,
-                positions,
-                self.direction,
-                node,
-                &candidates,
-                work,
-            )?;
+            positions[node] = preferred_cell(self.cost, positions, node, &candidates, work)?;
             changed |= previous != positions[node];
         }
         Ok(changed)

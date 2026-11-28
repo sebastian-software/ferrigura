@@ -5,8 +5,10 @@
 //
 // Ported from pinned D2 TALA: internal/placement/{gapreduction,stages,tuning}.go.
 
+use super::super::precision_compare;
 use super::super::transition::oriented_body_gap;
 use super::{Axis, Refinement, Work, cell_size, end, start};
+use crate::layout_graph::compound_frame_padding;
 use crate::{Error, NodeGeometry, Point};
 
 const LARGE_GAP_THRESHOLD: f64 = 0.5;
@@ -71,25 +73,55 @@ struct GapBaseline<'a> {
 
 impl Refinement<'_> {
     pub(super) fn normalize_gaps(&mut self, work: &mut Work) -> Result<bool, Error> {
-        let mut order = self.order.to_vec();
-        order.sort_unstable_by_key(|&node| {
-            (
-                std::cmp::Reverse(self.adjacency[node].len()),
-                self.ranks[node],
-            )
-        });
+        let mut scopes = Vec::new();
+        if let Some(compound) = &self.compound {
+            for frame in compound
+                .topology
+                .container_order()
+                .into_iter()
+                .filter_map(|i| i.checked_sub(1))
+            {
+                let scope = self
+                    .order
+                    .iter()
+                    .copied()
+                    .filter(|&node| compound.ancestors[node].contains(&frame))
+                    .collect::<Vec<_>>();
+                scopes.push(scope);
+            }
+        }
+        scopes.push(self.order.to_vec());
         // The forward, reverse and mirrored D2 transactions share the
         // overlap exceptions created at the start of NormalizeGaps.
         let original_overlaps = self.nodes.clone();
         let mut accepted = false;
-        for axis in [Axis::Horizontal, Axis::Vertical] {
-            for forwards in [true, false] {
-                let traversal = Traversal { axis, forwards };
-                for &node in &order {
-                    self.reduce_gap(node, traversal, true, &original_overlaps, work)?;
-                    // A valid no-op has the same transaction outcome as an
-                    // accepted move. Both ask the pipeline to align again.
-                    accepted = true;
+        for mut order in scopes {
+            order.sort_unstable_by_key(|&node| {
+                (
+                    std::cmp::Reverse(self.adjacency[node].len()),
+                    self.ranks[node],
+                )
+            });
+            for axis in [Axis::Horizontal, Axis::Vertical] {
+                for forwards in [true, false] {
+                    let traversal = Traversal { axis, forwards };
+                    for &node in &order {
+                        if self.compound.is_none() {
+                            self.reduce_gap(node, traversal, true, &original_overlaps, work)?;
+                            accepted = true;
+                            continue;
+                        }
+                        let before = self.nodes.clone();
+                        self.reduce_gap(node, traversal, true, &original_overlaps, work)?;
+                        // Even a no-op is an accepted transaction if it can
+                        // refresh the container bounds and validate.
+                        self.wrap_containers();
+                        if self.validate_gap_moves(&before, &original_overlaps, work)? {
+                            accepted = true;
+                        } else {
+                            self.nodes = before;
+                        }
+                    }
                 }
             }
         }
@@ -107,7 +139,26 @@ impl Refinement<'_> {
         let Some(initial_ahead) = self.nearest_connected_ahead(behind, traversal) else {
             return Ok(None);
         };
-        let connected = self.component(initial_ahead, &[behind], work)?;
+        let mut blocked = vec![behind];
+        if let Some(compound) = &self.compound
+            && let Some(herd) = self.scorer.herd_fence(behind)
+        {
+            blocked.extend(
+                compound
+                    .siblings(behind)
+                    .iter()
+                    .copied()
+                    .filter(|&sibling| {
+                        sibling != behind
+                            && !compound.descends_from(initial_ahead, sibling)
+                            && self
+                                .scorer
+                                .herd_fence(sibling)
+                                .is_some_and(|peer| peer.side == herd.side)
+                    }),
+            );
+        }
+        let connected = self.connected_nodes(initial_ahead, &blocked, work)?;
         let nearest = self
             .nearest_between(behind, initial_ahead, &connected, traversal)
             .unwrap_or(initial_ahead);
@@ -126,7 +177,15 @@ impl Refinement<'_> {
                     && self.is_gap_blocker(node, behind, nearest, traversal)
             }))
             .collect::<Vec<_>>();
-        for candidate in candidates {
+        let mut accepted_score = None;
+        for mut candidate in candidates {
+            if let Some(compound) = &self.compound {
+                let Some(projected) = compound.project_parent(candidate, compound.parent(nearest))
+                else {
+                    continue;
+                };
+                candidate = projected;
+            }
             let gap =
                 traversal.entry(&self.nodes[nearest]) - traversal.exit(&self.nodes[candidate]);
             if gap <= threshold || gap == IDEAL_GAP_SIZE {
@@ -137,7 +196,10 @@ impl Refinement<'_> {
             let attempt =
                 self.score_gap_trial(behind, &baseline, traversal, recover_symmetry, work);
             match attempt {
-                Ok(GapTrial::Accepted(score)) => return Ok(Some(score)),
+                Ok(GapTrial::Accepted(score)) => {
+                    accepted_score = Some(score);
+                    break;
+                }
                 Ok(GapTrial::Blocked) => self.nodes.clone_from(&before),
                 Ok(GapTrial::NoImprovement) => {
                     self.nodes.clone_from(&before);
@@ -149,7 +211,83 @@ impl Refinement<'_> {
                 }
             }
         }
-        Ok(None)
+        if self.compound.is_some() {
+            let mut score = accepted_score.unwrap_or(baseline.cost);
+            let shifted = self.shift_to_frame_side(
+                behind,
+                nearest,
+                traversal,
+                original_overlaps,
+                &mut score,
+                work,
+            )?;
+            if shifted {
+                accepted_score = Some(score);
+            }
+        }
+        Ok(accepted_score)
+    }
+
+    fn shift_to_frame_side(
+        &mut self,
+        mut node: usize,
+        ahead: usize,
+        traversal: Traversal,
+        original_overlaps: &[NodeGeometry],
+        score: &mut f64,
+        work: &mut Work,
+    ) -> Result<bool, Error> {
+        let mut moved = false;
+        loop {
+            let compound = self.compound.as_ref().expect("compound frame packing");
+            let Some(frame) = compound.parent(node) else {
+                break;
+            };
+            if compound.parent(ahead) == Some(frame) {
+                break;
+            }
+            let body = &self.nodes[frame];
+            let [left, top, right, bottom] = compound_frame_padding(compound.graph, frame, body);
+            let current = &self.nodes[node];
+            let (side, padding) = match (traversal.axis, traversal.forwards) {
+                (Axis::Horizontal, true) => (body.x.round() + body.width.round(), right),
+                (Axis::Horizontal, false) => (-body.x.round(), left),
+                (Axis::Vertical, true) => (body.y.round() + body.height.round(), bottom),
+                (Axis::Vertical, false) => (-body.y.round(), top),
+            };
+            let gap = side - traversal.exit(current);
+            let delta = gap - padding;
+            if gap > LARGE_GAP_THRESHOLD * cell_size(&self.nodes) && delta != 0.0 {
+                let fallback = compound
+                    .siblings(node)
+                    .iter()
+                    .copied()
+                    .filter(|&peer| peer != node)
+                    .map(|peer| {
+                        traversal.entry(&self.nodes[peer])
+                            - traversal.exit(current)
+                            - IDEAL_GAP_SIZE
+                    })
+                    .filter(|&distance| distance > 0.0)
+                    .reduce(f64::min);
+                for distance in std::iter::once(delta).chain(fallback) {
+                    let before = self.nodes.clone();
+                    self.translate_subtrees(&[node], traversal.delta(distance));
+                    self.wrap_containers();
+                    if self.validate_gap_moves(&before, original_overlaps, work)? {
+                        let trial = self.score_with_direction(work, false)?;
+                        if precision_compare(trial, *score).is_lt() {
+                            *score = trial;
+                            moved = true;
+                            break;
+                        }
+                    }
+                    self.nodes = before;
+                }
+            }
+            node = frame;
+        }
+        Ok(moved)
     }
 
     fn score_gap_trial(
@@ -166,10 +304,13 @@ impl Refinement<'_> {
             let forward = self.nodes.clone();
             let reverse =
                 self.reduce_gap(behind, traversal.reverse(), false, baseline.overlaps, work)?;
-            if reverse.is_some_and(|reverse| reverse < score && reverse < baseline.cost)
-                && self.validate_gap_moves(&forward, baseline.overlaps, work)?
-            {
-                accepted = true;
+            if reverse.is_some_and(|reverse| reverse < score && reverse < baseline.cost) {
+                self.wrap_containers();
+                if self.validate_gap_moves(&forward, baseline.overlaps, work)? {
+                    accepted = true;
+                } else {
+                    self.nodes.clone_from(&forward);
+                }
             } else {
                 self.nodes.clone_from(&forward);
             }
@@ -177,6 +318,7 @@ impl Refinement<'_> {
         if !accepted {
             return Ok(GapTrial::NoImprovement);
         }
+        self.wrap_containers();
         if !self.validate_gap_moves(baseline.rollback, baseline.overlaps, work)? {
             return Ok(GapTrial::Blocked);
         }
@@ -228,7 +370,12 @@ impl Refinement<'_> {
             .iter()
             .copied()
             .filter(|&node| {
-                if node == behind || node == ahead {
+                if node == behind
+                    || node == ahead
+                    || self.compound.as_ref().is_some_and(|compound| {
+                        compound.parent(node) != compound.shared_parent(behind, ahead)
+                    })
+                {
                     return false;
                 }
                 let body = &self.nodes[node];

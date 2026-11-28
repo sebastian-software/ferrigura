@@ -15,7 +15,7 @@ pub(crate) struct HierarchyPreprocess {
     pub scopes: Vec<Scope>,
 }
 
-#[derive(Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub(crate) struct Scope {
     pub container: Option<i64>,
     pub nodes: Vec<i64>,
@@ -23,14 +23,14 @@ pub(crate) struct Scope {
     pub abductions: Vec<Abduction>,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct ScopedEdge {
     pub id: i64,
     pub from: i64,
     pub to: i64,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Abduction {
     pub id: i64,

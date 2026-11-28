@@ -41,6 +41,30 @@ impl Refinement<'_> {
         let Some([back, front]) = self.nearest_along_axis(node, axis) else {
             return Ok(false);
         };
+        let blockers = [node, back, front];
+        let mut connected = Vec::new();
+        for &adjacent in &self.adjacency[node] {
+            if blockers.contains(&adjacent)
+                || self.compound.as_ref().is_some_and(|compound| {
+                    compound.is_enclosing_pair(adjacent, back)
+                        || compound.is_enclosing_pair(adjacent, front)
+                })
+            {
+                continue;
+            }
+            let perpendicular = match axis {
+                Axis::Horizontal => matches!(self.orientation(adjacent, node), Some(0 | 4)),
+                Axis::Vertical => matches!(self.orientation(adjacent, node), Some(-2 | 2)),
+            };
+            if perpendicular {
+                for moved in self.reachable_with_nears(adjacent, &blockers, work)? {
+                    if !connected.contains(&moved) {
+                        connected.push(moved);
+                    }
+                }
+            }
+        }
+        let (node, back, front) = self.enclosing_axis_neighbors(node, back, front, axis);
         let current = &self.nodes[node];
         let size = match axis {
             Axis::Horizontal => current.width,
@@ -63,24 +87,6 @@ impl Refinement<'_> {
                 y: distance,
             },
         };
-        let blockers = [node, back, front];
-        let mut connected = Vec::new();
-        for &adjacent in &self.adjacency[node] {
-            if blockers.contains(&adjacent) {
-                continue;
-            }
-            let perpendicular = match axis {
-                Axis::Horizontal => matches!(self.orientation(adjacent, node), Some(0 | 4)),
-                Axis::Vertical => matches!(self.orientation(adjacent, node), Some(-2 | 2)),
-            };
-            if perpendicular {
-                for moved in self.component(adjacent, &blockers, work)? {
-                    if !connected.contains(&moved) {
-                        connected.push(moved);
-                    }
-                }
-            }
-        }
         let before = self.nodes.clone();
         let baseline = self.score(work)?;
         let solo = self.try_center(&[node], delta, &before, baseline, work)?;
@@ -96,8 +102,46 @@ impl Refinement<'_> {
             (Some(solo), Some(group)) if precision_compare(solo, group).is_lt() => &[node][..],
             _ => &connected,
         };
-        self.translate(moving, delta);
+        self.translate_subtrees(moving, delta);
+        self.wrap_containers();
         Ok(true)
+    }
+
+    fn enclosing_axis_neighbors(
+        &self,
+        mut node: usize,
+        mut back: usize,
+        mut front: usize,
+        axis: Axis,
+    ) -> (usize, usize, usize) {
+        let Some(compound) = &self.compound else {
+            return (node, back, front);
+        };
+        let ancestor_back = compound.shared_parent(node, back);
+        let ancestor_front = compound.shared_parent(node, front);
+        while let Some(parent) = compound.parent(node) {
+            if compound.descends_from(back, parent) || compound.descends_from(front, parent) {
+                break;
+            }
+            node = parent;
+        }
+        while let Some(parent) = compound.parent(back) {
+            if Some(parent) == ancestor_back
+                || end(axis, &self.nodes[parent]) >= start(axis, &self.nodes[node])
+            {
+                break;
+            }
+            back = parent;
+        }
+        while let Some(parent) = compound.parent(front) {
+            if Some(parent) == ancestor_front
+                || start(axis, &self.nodes[parent]) <= end(axis, &self.nodes[node])
+            {
+                break;
+            }
+            front = parent;
+        }
+        (node, back, front)
     }
 
     fn nearest_along_axis(&self, node: usize, axis: Axis) -> Option<[usize; 2]> {
@@ -107,7 +151,12 @@ impl Refinement<'_> {
         for &index in &self.adjacency[node] {
             // TALA rejects a neighbor that shares ancestry with the mover.
             // A node is its own ancestor, so a loop host stays in place.
-            if index == node {
+            if index == node
+                || self
+                    .compound
+                    .as_ref()
+                    .is_some_and(|compound| compound.is_enclosing_pair(node, index))
+            {
                 return None;
             }
             let other = &self.nodes[index];
@@ -133,7 +182,8 @@ impl Refinement<'_> {
         baseline: f64,
         work: &mut Work,
     ) -> Result<Option<f64>, Error> {
-        self.translate(moving, delta);
+        self.translate_subtrees(moving, delta);
+        self.wrap_containers();
         let result = self.validate_move(before, moving, work).and_then(|valid| {
             if !valid {
                 return Ok(None);

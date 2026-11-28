@@ -81,7 +81,7 @@ pub fn dejitter(
         paths: paths.to_vec(),
         owners,
         original: nodes,
-        gaps: edge_gaps(graph, &loop_reservations(graph, nodes)?)?,
+        gaps: edge_gaps(graph, &loop_reservations(graph, nodes))?,
         work: Work(MAX_OPTIMIZATION_WORK),
     };
     let scorer = EdgeCost::new(graph, nodes, cell_size(nodes), node_order)?;

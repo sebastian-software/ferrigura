@@ -48,6 +48,10 @@ pub struct GridNode {
 /// Returns an error for invalid measurements, unsupported topology, or inputs
 /// exceeding this replay's work limits.
 pub fn initialize(graph: &Graph) -> Result<Grid, Error> {
+    initialize_with_nears(graph, &[])
+}
+
+pub(crate) fn initialize_with_nears(graph: &Graph, nears: &[Vec<usize>]) -> Result<Grid, Error> {
     if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
         return Err(Error::WorkLimit);
     }
@@ -82,17 +86,29 @@ pub fn initialize(graph: &Graph) -> Result<Grid, Error> {
     let mut seen = vec![false; graph.nodes.len()];
     seen[0] = true;
     while let Some(index) = queue.pop_front() {
-        for neighbor in &adjacency[index] {
-            if !seen[neighbor.node] {
-                seen[neighbor.node] = true;
-                queue.push_back(neighbor.node);
+        let nearby = nears.get(index).map_or(&[][..], Vec::as_slice);
+        for neighbor in adjacency[index]
+            .iter()
+            .map(|edge| edge.node)
+            .chain(nearby.iter().copied())
+        {
+            if !seen[neighbor] {
+                seen[neighbor] = true;
+                queue.push_back(neighbor);
             }
         }
         if index == 0 {
             continue;
         }
-        let cell = place_node(index, &adjacency[index], &positions, &occupied, direction)
-            .ok_or(Error::UnsupportedGraph)?;
+        let cell = place_node(
+            index,
+            &adjacency[index],
+            nearby,
+            &positions,
+            &occupied,
+            direction,
+        )
+        .ok_or(Error::UnsupportedGraph)?;
         positions[index] = Some(cell);
         occupied.insert(cell);
     }
@@ -175,14 +191,18 @@ pub(crate) fn placement_adjacency(graph: &Graph) -> Result<Vec<Vec<Neighbor>>, E
 fn place_node(
     index: usize,
     neighbors: &[Neighbor],
+    nears: &[usize],
     positions: &[Option<Cell>],
     occupied: &HashSet<Cell>,
     direction: Option<i32>,
 ) -> Option<Cell> {
-    let positioned_neighbors: Vec<_> = neighbors
+    let mut positioned_neighbors: Vec<_> = neighbors
         .iter()
         .filter_map(|neighbor| positions[neighbor.node])
         .collect();
+    if positioned_neighbors.is_empty() {
+        positioned_neighbors.extend(nears.iter().filter_map(|&near| positions[near]));
+    }
     let mut x_coordinates: Vec<_> = positioned_neighbors.iter().map(|&(x, _)| x).collect();
     let mut y_coordinates: Vec<_> = positioned_neighbors.iter().map(|&(_, y)| y).collect();
     let median = (
@@ -220,7 +240,7 @@ fn place_node(
             if occupied.contains(&candidate) {
                 continue;
             }
-            let cost: f64 = neighbors
+            let edge_cost: f64 = neighbors
                 .iter()
                 .filter_map(|&neighbor| {
                     // A loop has no position in the median, but scoring sees
@@ -233,6 +253,12 @@ fn place_node(
                     Some(edge_cost(neighbor, candidate, position, direction))
                 })
                 .sum();
+            let proximity = nears
+                .iter()
+                .map(|&near| positions[near].map_or(0.0, |point| near_distance(candidate, point)))
+                .reduce(f64::min)
+                .unwrap_or(0.0);
+            let cost = edge_cost + proximity;
             if cost < least_cost {
                 least_cost = cost;
                 best = Some(candidate);
@@ -240,6 +266,12 @@ fn place_node(
         }
     }
     best
+}
+
+pub(crate) fn near_distance(from: Cell, to: Cell) -> f64 {
+    let dx = f64::from(from.0 - to.0);
+    let dy = f64::from(from.1 - to.1);
+    (dx * dx + dy * dy).sqrt()
 }
 
 fn coordinate_median(coordinates: &mut [i32]) -> Option<i32> {

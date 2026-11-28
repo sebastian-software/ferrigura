@@ -397,7 +397,7 @@ impl FlatWorkspace {
                 fixed_top_left: None,
                 modifier_extension: None,
                 loop_offsets: loops.get(body.id.as_str()).map_or([0.0; 4], |edge| {
-                    let reserve = crate::routing::rectangle_loop_extents(body, edge);
+                    let reserve = crate::routing::rectangle_loop_extents(body, &[*edge]);
                     [reserve.left, reserve.top, reserve.right, reserve.bottom]
                 }),
             })

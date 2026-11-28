@@ -67,7 +67,7 @@ pub(crate) fn isolated_unlabeled_loops(
     edges: &[Edge],
 ) -> Result<Vec<EdgeGeometry>, Error> {
     prepare(node);
-    let mut planned = rectangle_loops_in_routing_order(node, edges, layout_arrowheads);
+    let mut planned = rectangle_loops_in_routing_order(node, edges.iter(), layout_arrowheads);
     if planned.len() != edges.len() {
         return Err(Error::InvalidGraph);
     }
@@ -87,9 +87,9 @@ fn layout_arrowheads(edge: &Edge) -> [bool; 2] {
     ]
 }
 
-fn rectangle_loops_in_routing_order(
+fn rectangle_loops_in_routing_order<'a>(
     node: &NodeGeometry,
-    edges: &[Edge],
+    edges: impl IntoIterator<Item = &'a Edge>,
     arrowheads: impl Fn(&Edge) -> [bool; 2],
 ) -> Vec<(usize, [Point; 5])> {
     let rank = |[source, target]: [bool; 2]| match (source, target) {
@@ -98,7 +98,7 @@ fn rectangle_loops_in_routing_order(
         (false, false) => 2,
     };
     let mut ordered: Vec<_> = edges
-        .iter()
+        .into_iter()
         .enumerate()
         .filter(|(_, edge)| edge.source == edge.target)
         .map(|(index, edge)| (index, arrowheads(edge), rectangle_loop_label(edge)))
@@ -316,8 +316,8 @@ impl LoopExtents {
     }
 }
 
-/// Measures the same loop and caption used by placement before any node moves.
-pub(crate) fn rectangle_loop_extents(body: &NodeGeometry, edge: &Edge) -> LoopExtents {
+/// Measures loop routes and captions used by placement before any node moves.
+pub(crate) fn rectangle_loop_extents(body: &NodeGeometry, edges: &[&Edge]) -> LoopExtents {
     let origin = NodeGeometry {
         id: String::new(),
         x: 0.0,
@@ -325,25 +325,30 @@ pub(crate) fn rectangle_loop_extents(body: &NodeGeometry, edge: &Edge) -> LoopEx
         width: body.width,
         height: body.height,
     };
-    let points = corner_route(&origin, Corner::TopLeft, [0.0, 0.0]);
     let mut minimum = Point { x: 0.0, y: 0.0 };
     let mut maximum = Point {
         x: body.width.round(),
         y: body.height.round(),
     };
-    for point in points {
-        minimum.x = minimum.x.min(point.x);
-        minimum.y = minimum.y.min(point.y);
-        maximum.x = maximum.x.max(point.x);
-        maximum.y = maximum.y.max(point.y);
-    }
-    if let Some(label) = rectangle_loop_label(edge)
-        && let Some(top_left) = label.top_left(&points, LAYOUT_STROKE_WIDTH)
-    {
-        minimum.x = minimum.x.min(top_left.x);
-        minimum.y = minimum.y.min(top_left.y);
-        maximum.x = maximum.x.max(top_left.x + label.width);
-        maximum.y = maximum.y.max(top_left.y + label.height);
+    for (index, points) in rectangle_loops_in_routing_order(
+        &origin,
+        edges.iter().copied(),
+        layout_arrowheads,
+    ) {
+        for point in points {
+            minimum.x = minimum.x.min(point.x);
+            minimum.y = minimum.y.min(point.y);
+            maximum.x = maximum.x.max(point.x);
+            maximum.y = maximum.y.max(point.y);
+        }
+        if let Some(label) = rectangle_loop_label(edges[index])
+            && let Some(top_left) = label.top_left(&points, LAYOUT_STROKE_WIDTH)
+        {
+            minimum.x = minimum.x.min(top_left.x);
+            minimum.y = minimum.y.min(top_left.y);
+            maximum.x = maximum.x.max(top_left.x + label.width);
+            maximum.y = maximum.y.max(top_left.y + label.height);
+        }
     }
     LoopExtents {
         left: -minimum.x.round(),
@@ -351,6 +356,14 @@ pub(crate) fn rectangle_loop_extents(body: &NodeGeometry, edge: &Edge) -> LoopEx
         right: maximum.x.round() - body.width.round(),
         bottom: maximum.y.round() - body.height.round(),
     }
+}
+
+pub(crate) fn loops_by_host(graph: &Graph) -> HashMap<&str, Vec<&Edge>> {
+    let mut loops = HashMap::<_, Vec<_>>::new();
+    for edge in graph.edges.iter().filter(|edge| edge.source == edge.target) {
+        loops.entry(edge.source.as_str()).or_default().push(edge);
+    }
+    loops
 }
 
 pub(crate) fn single_loops(graph: &Graph) -> Result<HashMap<&str, &Edge>, Error> {

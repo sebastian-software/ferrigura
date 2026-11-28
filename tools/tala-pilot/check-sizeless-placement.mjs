@@ -148,6 +148,11 @@ const workshopInput = await readFile(
   'utf8'
 );
 checkSeparateComponents(workshopInput);
+const multipleLoopsInput = await readFile(
+  new URL('placement-multiple-loops.measured.json', import.meta.url),
+  'utf8'
+);
+checkMultipleLoops(multipleLoopsInput);
 if (bodyReference) {
   const loopInput = await readFile(
     new URL('placement-loop-refinement.measured.json', import.meta.url),
@@ -337,6 +342,41 @@ function checkSeparateComponents(measured) {
   console.log(
     'Matched Workshop placement and packing of three rigid components for each default seed.'
   );
+}
+
+function checkMultipleLoops(measured) {
+  const graphOptions = { ...options, input: measured };
+  const plain = execFileSync(reference, ['--default'], graphOptions);
+  const run = spawnSync(tracedReference, ['--default'], {
+    ...graphOptions,
+    env: { ...process.env, TALA_PILOT_TRACE_SIZELESS: '1' },
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, plain, 'Multiple-loop tracing changed the final pinned Go layout');
+  const captures = traceEntries(run.stderr, 'TALA_PILOT_SIZELESS ');
+  const stages = new Map([
+    ['sizedTransition', '--sized-transition'],
+    ['firstSizedCandidates', '--first-sized-candidates'],
+    ['firstSizedPass', '--first-sized-pass'],
+    ['sizedPhase', '--sized-phase'],
+    ['placedComponent', '--place-flat-component'],
+  ]);
+  for (const [stage, command] of stages) {
+    const entries = captures.filter((entry) => entry.stage === stage);
+    assert.deepEqual(entries.map(({ seed }) => seed).sort(), [1, 2, 3]);
+    for (const entry of entries) {
+      const loops = entry.graph.edges.filter((edge) => edge.source === edge.target);
+      assert.equal(loops.length, 6);
+      assert.equal(new Set(loops.map((edge) => edge.source)).size, 1);
+      assert.deepEqual(
+        JSON.parse(execFileSync(rust, [command], { ...options, input: JSON.stringify(entry) })),
+        entry.expected,
+        `Multiple loops, ${stage}, seed ${entry.seed}`
+      );
+    }
+  }
+  console.log('Matched placement with six loops on the same host for each default seed.');
 }
 
 function checkLoopRefinement(measured) {

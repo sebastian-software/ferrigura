@@ -118,7 +118,7 @@ pub fn direct_flat_component(graph: &Graph, bodies: &mut [NodeGeometry]) -> Resu
         }
     }
     let (mirror_x, mirror_y) = mirror_axes(counts, preferred_direction(graph)?);
-    let loop_reserves = loop_reservations(graph, bodies)?;
+    let loop_reserves = loop_reservations(graph, bodies);
     for (body, reserve) in bodies.iter_mut().zip(loop_reserves) {
         if mirror_x {
             body.x = -body.x - body.width + reserve.left - reserve.right;
@@ -128,6 +128,26 @@ pub fn direct_flat_component(graph: &Graph, bodies: &mut [NodeGeometry]) -> Resu
         }
     }
     Ok(())
+}
+
+pub(super) fn directed_mirror_axes(
+    bodies: &[NodeGeometry],
+    directed: impl IntoIterator<Item = [usize; 2]>,
+    preferred: Option<i32>,
+) -> (bool, bool) {
+    let mut counts = [RIGHT, BOTTOM, LEFT, TOP].map(|direction| Vote {
+        direction,
+        count: 0,
+    });
+    for [from, to] in directed {
+        if let Some(direction) = Bounds::from(&bodies[from])
+            .direction_relative_to(Bounds::from(&bodies[to]))
+            .map(opposite)
+        {
+            record_direction(&mut counts, direction);
+        }
+    }
+    mirror_axes(counts, preferred)
 }
 
 fn record_direction([right, bottom, left, top]: &mut [Vote; 4], direction: i32) {

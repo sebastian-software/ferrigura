@@ -1,0 +1,82 @@
+// Observe the live recursion inputs, proximity hints, and fitted body geometry.
+func tracePilotCompoundPlacement(stage string, seed int64, root *layoutgraph.Node, g *layoutgraph.Graph, order []*layoutgraph.Node, abductions []*layoutgraph.EdgeAbduction) {
+	if os.Getenv("TALA_PILOT_TRACE_COMPOUND_PLACEMENT") != "1" {
+		return
+	}
+	type nodeRecord struct {
+		ID             layoutgraph.EntityID   `json:"id"`
+		Container      bool                   `json:"container"`
+		ClusterVessel  bool                   `json:"clusterVessel"`
+		Nears          []layoutgraph.EntityID `json:"nears"`
+		CommonUncles   []layoutgraph.EntityID `json:"commonUncles"`
+		Herd           string                 `json:"herd"`
+		Position       *geo.Point             `json:"position"`
+		Width          float64                `json:"width"`
+		Height         float64                `json:"height"`
+	}
+	toNode := func(n *layoutgraph.Node) nodeRecord {
+		record := nodeRecord{
+			ID: n.ID, Container: n.IsContainer(), ClusterVessel: n.IsClusterVessel(),
+			Position: n.TopLeft, Width: n.Width, Height: n.Height,
+			Nears: []layoutgraph.EntityID{}, CommonUncles: []layoutgraph.EntityID{},
+		}
+		for near := range n.Nears {
+			record.Nears = append(record.Nears, near.ID)
+		}
+		slices.Sort(record.Nears)
+		for _, sibling := range g.CommonUncleSiblings[n] {
+			record.CommonUncles = append(record.CommonUncles, sibling.ID)
+		}
+		if n.HerdAssignment != nil {
+			record.Herd = map[geo.Orientation]string{geo.Top: "top", geo.Right: "right", geo.Bottom: "bottom", geo.Left: "left"}[n.HerdAssignment.Orientation]
+		}
+		return record
+	}
+	type edgeRecord struct {
+		ID   layoutgraph.EntityID `json:"id"`
+		From layoutgraph.EntityID `json:"from"`
+		To   layoutgraph.EntityID `json:"to"`
+	}
+	type abductionRecord struct {
+		ID layoutgraph.EntityID  `json:"id"`
+		OriginalFrom *layoutgraph.EntityID `json:"originalFrom"`
+		OriginalTo *layoutgraph.EntityID `json:"originalTo"`
+		CurrentFrom *layoutgraph.EntityID `json:"currentFrom"`
+		CurrentTo *layoutgraph.EntityID `json:"currentTo"`
+	}
+	id := func(n *layoutgraph.Node) *layoutgraph.EntityID {
+		if n == nil {
+			return nil
+		}
+		return &n.ID
+	}
+	nodes := []nodeRecord{}
+	edges := []edgeRecord{}
+	childOrder := []layoutgraph.EntityID{}
+	rebound := []abductionRecord{}
+	for _, n := range g.Nodes {
+		nodes = append(nodes, toNode(n))
+	}
+	for _, e := range g.Edges {
+		edges = append(edges, edgeRecord{e.ID, e.From.ID, e.To.ID})
+	}
+	for _, n := range order {
+		childOrder = append(childOrder, n.ID)
+	}
+	for _, a := range abductions {
+		rebound = append(rebound, abductionRecord{a.Edge.ID, id(a.OriginallyFrom), id(a.OriginallyTo), id(a.CurrentFrom), id(a.CurrentTo)})
+	}
+	var container *nodeRecord
+	if root != nil {
+		record := toNode(root)
+		container = &record
+	}
+	data, err := json.Marshal(map[string]any{
+		"stage":stage, "seed":seed, "container":container, "nodes":nodes,
+		"edges":edges, "abductions":rebound, "childOrder":childOrder, "cellSize":g.CellSize,
+	})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Fprintf(os.Stderr, "TALA_PILOT_COMPOUND_PLACEMENT %s\n", data)
+}

@@ -10,18 +10,32 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::sized_cost::EdgeCost;
-use super::transition::{Spacing, Transition, overlaps_at, prepared_transition};
+use super::transition::{
+    Spacing, Transition, overlaps_at, prepare_transition, prepared_transition,
+};
 use super::{
-    MAX_OPTIMIZATION_WORK, MAX_SEARCH_DISTANCE, PlacementOrder, Work, placement_adjacency,
+    MAX_OPTIMIZATION_WORK, MAX_SEARCH_DISTANCE, PlacementOrder, Work, order_ranks, ordered_nears,
+    placement_adjacency,
 };
 use crate::go_rand::GoRand;
+use crate::layout_graph::HerdSide;
 use crate::{Error, Graph, NodeGeometry, Point};
 
 mod adjustments;
 mod compaction;
+mod frames;
+pub(crate) use self::frames::optimize_scoped_bodies;
 mod join;
 
-pub use compaction::{first_sized_compaction, optimize_sized_phase, sized_phase_snapshots};
+pub use compaction::{
+    first_sized_compaction, optimize_sized_phase, optimize_sized_with_proximity,
+    sized_phase_snapshots,
+};
+
+pub use frames::{
+    FrameAbduction, FrameScoring, RelativeBody, first_sized_candidates_with_frames,
+    first_sized_frame_edge_costs, optimize_sized_frames,
+};
 
 #[cfg(test)]
 mod tests;
@@ -130,24 +144,73 @@ pub fn first_sized_pass(
     Ok(optimizer.state.nodes)
 }
 
+/// Runs the first sized pass for an ordinary local compound scope.
+/// # Errors
+/// Rejects invalid proximity indices and unsupported placement inputs.
+pub fn first_sized_pass_with_proximity(
+    graph: &Graph,
+    seed: i64,
+    order: PlacementOrder<'_>,
+    nears: &[Vec<usize>],
+    herds: &[Option<HerdSide>],
+) -> Result<Vec<NodeGeometry>, Error> {
+    let mut optimizer = SizedOptimizer::new_with_proximity(graph, seed, order, nears, herds)?;
+    optimizer.pass(optimizer.state.phase.temperature)?;
+    Ok(optimizer.state.nodes)
+}
+
 struct SizedOptimizer {
     state: Transition,
     adjacency: Vec<Vec<super::Neighbor>>,
     scorer: EdgeCost,
     cell: f64,
+    abductions: Vec<FrameAbduction>,
+    frame_ids: Vec<i64>,
 }
 
 impl SizedOptimizer {
     fn new(graph: &Graph, seed: i64, order: PlacementOrder<'_>) -> Result<Self, Error> {
         let state = prepared_transition(graph, seed, order.entities)?;
+        Self::from_transition(graph, state, order.obstacles)
+    }
+
+    fn new_with_proximity(
+        graph: &Graph,
+        seed: i64,
+        order: PlacementOrder<'_>,
+        nears: &[Vec<usize>],
+        herds: &[Option<HerdSide>],
+    ) -> Result<Self, Error> {
+        let ranks = order_ranks(graph.nodes.len(), order.entities)?;
+        let nears = ordered_nears(nears, &ranks)?;
+        let herds = if herds.len() == graph.nodes.len() {
+            herds.to_vec()
+        } else {
+            return Err(Error::InvalidGraph);
+        };
+        let state = prepare_transition(graph, seed, ranks, &nears)?;
+        let mut optimizer = Self::from_transition(graph, state, order.obstacles)?;
+        optimizer
+            .scorer
+            .set_proximity(nears, herds, &optimizer.state.nodes);
+        Ok(optimizer)
+    }
+
+    fn from_transition(
+        graph: &Graph,
+        state: Transition,
+        obstacles: &[usize],
+    ) -> Result<Self, Error> {
         let cell = state.phase.grid.cell_size;
         let adjacency = placement_adjacency(graph)?;
-        let scorer = EdgeCost::new(graph, &state.nodes, cell, order.obstacles)?;
+        let scorer = EdgeCost::new(graph, &state.nodes, cell, obstacles)?;
         Ok(Self {
             state,
             adjacency,
             scorer,
             cell,
+            abductions: Vec::new(),
+            frame_ids: Vec::new(),
         })
     }
 
@@ -162,7 +225,7 @@ impl SizedOptimizer {
         let body = &self.state.nodes[node];
         body.width <= MAX_MOVABLE_CELLS * self.cell
             && body.height <= MAX_MOVABLE_CELLS * self.cell
-            && !self.adjacency[node].is_empty()
+            && (!self.adjacency[node].is_empty() || !self.scorer.nears(node).is_empty())
     }
 
     fn shuffled_indices(&mut self, work: &mut Work) -> Result<Vec<usize>, Error> {
@@ -183,23 +246,42 @@ impl SizedOptimizer {
             .iter()
             .map(|edge| edge.node)
             .collect::<Vec<_>>();
+        if neighbors.is_empty() {
+            neighbors.extend_from_slice(self.scorer.nears(node));
+        }
         work.add(neighbors.len())?;
-        let median = neighbor_median(
-            body,
-            &self.state.nodes,
-            &mut neighbors,
-            self.cell,
-            temperature,
-            &mut self.state.phase.rng,
-        );
+        let (median, minimizing_self) = if self.abductions.is_empty() {
+            (
+                neighbor_median(
+                    body,
+                    &self.state.nodes,
+                    &mut neighbors,
+                    self.cell,
+                    temperature,
+                    &mut self.state.phase.rng,
+                ),
+                true,
+            )
+        } else {
+            let mut frame = frames::FrameMedian::new(self, node, &neighbors);
+            let median = frame.jittered(body, self.cell, temperature, &mut self.state.phase.rng);
+            (median, frame.minimizing_self())
+        };
         let search = CandidateSearch {
             bodies: &self.state.nodes,
             index: node,
             cell: self.cell,
             gaps: &self.state.gaps[node],
+            minimizing_self,
         };
         let distance = search.nearest_distance(median, work)?;
-        let mut points = search.placement_points(median, distance, work)?;
+        let mut points = search.placement_points(median, distance, &self.state.ranks, work)?;
+        if self.scorer.has_herd(node) {
+            if points.len() >= MAX_PLACEMENT_CANDIDATES {
+                return Err(Error::WorkLimit);
+            }
+            points.push(self.position(node));
+        }
         self.state.phase.rng.shuffle(&mut points, || work.add(1))?;
         Ok(SizedCandidates {
             node: body.id.clone(),
@@ -230,6 +312,7 @@ impl SizedOptimizer {
                 index: node,
                 cell: self.cell,
                 gaps: &self.state.gaps[node],
+                minimizing_self: true,
             };
             if point != original && search.occupied(point, work)? {
                 if let Some(trace) = &mut trace {
@@ -306,9 +389,11 @@ impl SizedOptimizer {
             if point != self.position(node) {
                 changed = true;
                 self.move_to(node, point);
+                self.scorer.sync_herd_fences(&self.state.nodes);
             } else if let Some(other) = self.best_swap(node, &mut work)? {
                 changed = true;
                 self.swap(node, other);
+                self.scorer.sync_herd_fences(&self.state.nodes);
             } else if self.transpose(node, &mut work)? {
                 changed = true;
             } else if temperature != 0.0 {
@@ -395,6 +480,7 @@ struct CandidateSearch<'a> {
     index: usize,
     cell: f64,
     gaps: &'a [Spacing],
+    minimizing_self: bool,
 }
 
 impl CandidateSearch<'_> {
@@ -472,6 +558,7 @@ impl CandidateSearch<'_> {
         &self,
         median: Point,
         distance: i32,
+        entity_ranks: &[usize],
         work: &mut Work,
     ) -> Result<Vec<Point>, Error> {
         let radius = distance + 1;
@@ -500,9 +587,16 @@ impl CandidateSearch<'_> {
         if self.gaps.iter().any(|spacing| {
             spacing.edge_count >= 3 && spacing.minimum.iter().any(|&size| size > self.cell)
         }) {
-            // The component's node indices preserve the authored numeric order.
             let own = &self.bodies[self.index];
-            for (neighbor, spacing) in self.bodies.iter().zip(self.gaps) {
+            let mut neighbors: Vec<_> = self
+                .gaps
+                .iter()
+                .enumerate()
+                .filter(|(_, spacing)| spacing.minimum.iter().any(|&size| size > self.cell))
+                .collect();
+            neighbors.sort_unstable_by_key(|(index, _)| entity_ranks[*index]);
+            for (index, spacing) in neighbors {
+                let neighbor = &self.bodies[index];
                 let [width, height] = spacing.minimum;
                 let x = neighbor.x - median.x;
                 let y = neighbor.y - median.y;
@@ -543,6 +637,9 @@ impl CandidateSearch<'_> {
         let y = f64::from(y) * self.cell;
         if test(Point { x, y })? {
             return Ok(true);
+        }
+        if !self.minimizing_self {
+            return Ok(false);
         }
         let mut at_x = x - body.width;
         while at_x <= x {

@@ -12,7 +12,8 @@ use std::collections::HashMap;
 
 use crate::go_rand::GoRand;
 use crate::initialize::{
-    Cell, Grid, Neighbor, edge_cost, initialize, placement_adjacency, preferred_direction,
+    Cell, Grid, Neighbor, edge_cost, initialize_with_nears, near_distance, placement_adjacency,
+    preferred_direction,
 };
 use crate::stress_initialize::initialize_by_graph_distance;
 use crate::{Error, Graph};
@@ -26,6 +27,15 @@ mod sized_candidates;
 mod sized_cost;
 mod transition;
 
+pub(crate) use self::refinement::{CompoundSwapCheckpoint, refine_compound};
+pub(crate) use self::sized_candidates::optimize_scoped_bodies;
+
+#[derive(Clone, Copy)]
+pub(crate) struct HerdFence {
+    pub side: crate::layout_graph::HerdSide,
+    pub coordinate: f64,
+}
+
 pub use crate::placement::{combine_flat_components, repack_flat_components, repack_flat_routes};
 
 pub use self::{
@@ -38,10 +48,14 @@ pub use self::{
     },
     refinement::{refine_flat_component, refinement_snapshots},
     sized_candidates::{
-        first_sized_candidates, first_sized_compaction, first_sized_edge_costs, first_sized_move,
-        first_sized_pass, optimize_sized_phase, sized_phase_snapshots,
+        FrameAbduction, FrameScoring, RelativeBody, first_sized_candidates,
+        first_sized_candidates_with_frames, first_sized_compaction, first_sized_edge_costs,
+        first_sized_frame_edge_costs, first_sized_move, first_sized_pass,
+        first_sized_pass_with_proximity, optimize_sized_frames, optimize_sized_phase,
+        optimize_sized_with_proximity, sized_phase_snapshots,
     },
-    transition::transition_to_sized,
+    sized_cost::FrameDescendant,
+    transition::{transition_to_sized, transition_with_nears},
 };
 
 /// Projects sibling and entity order into the prepared component's node indices.
@@ -88,6 +102,42 @@ pub fn optimize_phase(graph: &Graph, seed: i64, entity_order: &[usize]) -> Resul
     Ok(run(graph, seed, false, &ranks)?.grid)
 }
 
+/// Executes a compound component's sizeless search with its local proximity constraints.
+/// # Errors
+/// Rejects invalid nearby-node indices, unsupported topology, or exhausted work.
+pub fn phase_with_nears(
+    graph: &Graph,
+    seed: i64,
+    first_pass_only: bool,
+    entity_order: &[usize],
+    nears: &[Vec<usize>],
+) -> Result<Grid, Error> {
+    let ranks = order_ranks(graph.nodes.len(), entity_order)?;
+    let nears = ordered_nears(nears, &ranks)?;
+    Ok(run_with_nears(graph, seed, first_pass_only, &ranks, &nears)?.grid)
+}
+
+fn ordered_nears(nears: &[Vec<usize>], ranks: &[usize]) -> Result<Vec<Vec<usize>>, Error> {
+    if nears.is_empty() {
+        return Ok(Vec::new());
+    }
+    if nears.len() != ranks.len()
+        || nears.iter().enumerate().any(|(index, group)| {
+            group
+                .iter()
+                .any(|&near| near >= ranks.len() || near == index)
+        })
+    {
+        return Err(Error::InvalidGraph);
+    }
+    let mut ordered = nears.to_vec();
+    for node in &mut ordered {
+        node.sort_unstable_by_key(|&near| ranks[near]);
+        node.dedup();
+    }
+    Ok(ordered)
+}
+
 pub(crate) fn order_ranks(node_count: usize, order: &[usize]) -> Result<Vec<usize>, Error> {
     if node_count > crate::MAX_NODES {
         return Err(Error::WorkLimit);
@@ -120,7 +170,45 @@ fn run(
     first_pass_only: bool,
     ranks: &[usize],
 ) -> Result<PhaseState, Error> {
-    let mut grid = initialize(graph)?;
+    run_with_nears(graph, seed, first_pass_only, ranks, &[])
+}
+
+struct GridCost<'a> {
+    adjacency: &'a [Vec<Neighbor>],
+    nears: &'a [Vec<usize>],
+    direction: Option<i32>,
+}
+
+impl GridCost<'_> {
+    fn nears(&self, node: usize) -> &[usize] {
+        self.nears.get(node).map_or(&[], Vec::as_slice)
+    }
+
+    fn score(&self, positions: &[Cell], node: usize, work: &mut Work) -> Result<f64, Error> {
+        let links = &self.adjacency[node];
+        let nears = self.nears(node);
+        work.add(links.len() + nears.len())?;
+        let edges = links
+            .iter()
+            .map(|&edge| edge_cost(edge, positions[node], positions[edge.node], self.direction))
+            .sum::<f64>();
+        let gap = nears
+            .iter()
+            .map(|&near| near_distance(positions[node], positions[near]))
+            .reduce(f64::min)
+            .unwrap_or(0.0);
+        Ok(edges + gap)
+    }
+}
+
+fn run_with_nears(
+    graph: &Graph,
+    seed: i64,
+    first_pass_only: bool,
+    ranks: &[usize],
+    nears: &[Vec<usize>],
+) -> Result<PhaseState, Error> {
+    let mut grid = initialize_with_nears(graph, nears)?;
     if seed % 2 == 0
         && let Some(points) = initialize_by_graph_distance(graph)?
     {
@@ -137,20 +225,24 @@ fn run(
     let cooling = (0.2 / temperature).powf(1.0 / f64::from(iteration_count));
     let mut rng = GoRand::new(seed);
     let adjacency = placement_adjacency(graph)?;
-    let direction = preferred_direction(graph)?;
+    let cost = GridCost {
+        adjacency: &adjacency,
+        nears,
+        direction: preferred_direction(graph)?,
+    };
     let mut positions = grid
         .nodes
         .iter()
         .map(|node| (node.x, node.y))
         .collect::<Vec<_>>();
     let mut axis = compaction::Axis::Horizontal;
-    let idle = graph.edges.is_empty();
+    let idle = graph.edges.is_empty() && nears.iter().all(Vec::is_empty);
     for pass in 0..passes {
         if !idle {
-            optimize_pass(&adjacency, &mut positions, direction, temperature, &mut rng)?;
+            optimize_pass(&cost, &mut positions, temperature, &mut rng)?;
         }
         if !first_pass_only && pass % COMPACTION_ITERATION == 0 {
-            compaction::compact(&adjacency, &mut positions, direction, axis, ranks)?;
+            compaction::compact(&cost, &mut positions, axis, ranks)?;
             axis = axis.opposite();
         }
         temperature *= cooling;
@@ -169,14 +261,18 @@ fn run(
 }
 
 fn optimize_pass(
-    adjacency: &[Vec<Neighbor>],
+    cost: &GridCost<'_>,
     positions: &mut [Cell],
-    direction: Option<i32>,
     temperature: f64,
     rng: &mut GoRand,
 ) -> Result<(), Error> {
     let mut work = Work(MAX_OPTIMIZATION_WORK);
-    let movable: Vec<_> = adjacency.iter().map(|links| !links.is_empty()).collect();
+    let movable: Vec<_> = cost
+        .adjacency
+        .iter()
+        .enumerate()
+        .map(|(node, links)| !links.is_empty() || !cost.nears(node).is_empty())
+        .collect();
     let mut order: Vec<_> = movable
         .iter()
         .enumerate()
@@ -196,25 +292,26 @@ fn optimize_pass(
         // Zero and equal scores compare using the upstream tolerance. The
         // candidate search can move farther than the original node's location.
         occupied.remove(&previous);
-        let median = jittered_median(&adjacency[node], positions, temperature, rng, &mut work)?;
+        let links = &cost.adjacency[node];
+        let nearby = if links.is_empty() {
+            cost.nears(node)
+        } else {
+            &[]
+        };
+        let neighbors = links
+            .iter()
+            .map(|edge| edge.node)
+            .chain(nearby.iter().copied());
+        let median = jittered_median(neighbors, positions, temperature, rng, &mut work)?;
         let distance = nearest_distance(median, &occupied, &mut work)?;
         let mut candidates = placement_points(median, distance, &occupied, &mut work)?;
         rng.shuffle(&mut candidates, || work.add(1))?;
-        positions[node] = preferred_cell(
-            adjacency,
-            positions,
-            direction,
-            node,
-            &candidates,
-            &mut work,
-        )?;
+        positions[node] = preferred_cell(cost, positions, node, &candidates, &mut work)?;
 
         if positions[node] == previous {
             let mut neighbors = swap_candidates(previous, &movable, &occupied);
             rng.shuffle(&mut neighbors, || work.add(1))?;
-            if let Some(neighbor) =
-                preferred_swap(adjacency, positions, direction, node, neighbors, &mut work)?
-            {
+            if let Some(neighbor) = preferred_swap(cost, positions, node, neighbors, &mut work)? {
                 positions.swap(node, neighbor);
                 occupied.insert(positions[neighbor], neighbor);
             }
@@ -225,15 +322,15 @@ fn optimize_pass(
 }
 
 fn jittered_median(
-    links: &[Neighbor],
+    neighbors: impl Iterator<Item = usize> + Clone,
     positions: &[Cell],
     temperature: f64,
     rng: &mut GoRand,
     work: &mut Work,
 ) -> Result<Cell, Error> {
-    work.add(links.len())?;
-    let mut xs: Vec<_> = links.iter().map(|edge| positions[edge.node].0).collect();
-    let mut ys: Vec<_> = links.iter().map(|edge| positions[edge.node].1).collect();
+    let mut xs: Vec<_> = neighbors.clone().map(|node| positions[node].0).collect();
+    work.add(xs.len())?;
+    let mut ys: Vec<_> = neighbors.map(|node| positions[node].1).collect();
     let median_x = axis_median(&mut xs);
     let median_y = axis_median(&mut ys);
     Ok((
@@ -307,9 +404,8 @@ fn placement_points(
 }
 
 fn preferred_cell(
-    adjacency: &[Vec<Neighbor>],
+    cost: &GridCost<'_>,
     positions: &mut [Cell],
-    direction: Option<i32>,
     node: usize,
     candidates: &[Cell],
     work: &mut Work,
@@ -320,7 +416,7 @@ fn preferred_cell(
     for &candidate in candidates {
         work.add(1)?;
         positions[node] = candidate;
-        let score = node_score(adjacency, positions, direction, node, work)?;
+        let score = cost.score(positions, node, work)?;
         let comparison = precision_compare(score, lowest);
         if comparison == Ordering::Less || comparison == Ordering::Equal && candidate == previous {
             best = Some(candidate);
@@ -339,25 +435,22 @@ fn swap_candidates((x, y): Cell, movable: &[bool], occupied: &HashMap<Cell, usiz
 }
 
 fn preferred_swap(
-    adjacency: &[Vec<Neighbor>],
+    cost: &GridCost<'_>,
     positions: &mut [Cell],
-    direction: Option<i32>,
     node: usize,
     candidates: Vec<usize>,
     work: &mut Work,
 ) -> Result<Option<usize>, Error> {
-    let mut lowest = node_score(adjacency, positions, direction, node, work)?;
+    let mut lowest = cost.score(positions, node, work)?;
     let mut best = None;
     for neighbor in candidates {
         work.add(1)?;
-        let current = node_score(adjacency, positions, direction, neighbor, work)?;
+        let current = cost.score(positions, neighbor, work)?;
         positions.swap(node, neighbor);
-        let score = node_score(adjacency, positions, direction, node, work)?;
+        let score = cost.score(positions, node, work)?;
         if precision_compare(score, lowest) == Ordering::Less
-            && precision_compare(
-                node_score(adjacency, positions, direction, neighbor, work)?,
-                current,
-            ) != Ordering::Greater
+            && precision_compare(cost.score(positions, neighbor, work)?, current)
+                != Ordering::Greater
         {
             lowest = score;
             best = Some(neighbor);
@@ -365,20 +458,6 @@ fn preferred_swap(
         positions.swap(node, neighbor);
     }
     Ok(best)
-}
-
-fn node_score(
-    adjacency: &[Vec<Neighbor>],
-    positions: &[Cell],
-    direction: Option<i32>,
-    node: usize,
-    work: &mut Work,
-) -> Result<f64, Error> {
-    work.add(adjacency[node].len())?;
-    Ok(adjacency[node]
-        .iter()
-        .map(|&edge| edge_cost(edge, positions[node], positions[edge.node], direction))
-        .sum())
 }
 
 fn rotate_box_around(

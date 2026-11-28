@@ -8,10 +8,15 @@
 
 use std::collections::HashMap;
 
-use super::{Work, order_ranks, preferred_direction};
+use super::{FrameAbduction, HerdFence, Work, order_ranks, preferred_direction};
+use crate::layout_graph::HerdSide;
 use crate::{Error, Graph, NodeGeometry, Point};
 
+mod frames;
 mod symmetry;
+
+use frames::FrameCosts;
+pub use frames::FrameDescendant;
 
 #[cfg(test)]
 mod tests;
@@ -32,9 +37,15 @@ pub(super) struct IncidentEdge {
 pub(super) struct EdgeCost {
     adjacency: Vec<Vec<IncidentEdge>>,
     direction: Option<i32>,
+    directions: Vec<Option<i32>>,
     cell_size: f64,
     turn_cost: f64,
     obstacle_order: Vec<usize>,
+    nears: Vec<Vec<usize>>,
+    herds: Vec<Option<HerdSide>>,
+    herd_fences: [f64; 4],
+    fixed_herds: Vec<Option<HerdFence>>,
+    frames: Option<FrameCosts>,
 }
 
 impl EdgeCost {
@@ -85,10 +96,113 @@ impl EdgeCost {
         Ok(Self {
             adjacency,
             direction: preferred_direction(graph)?,
+            directions: Vec::new(),
             cell_size,
             turn_cost,
             obstacle_order: obstacle_order.to_vec(),
+            nears: Vec::new(),
+            herds: Vec::new(),
+            herd_fences: [0.0; 4],
+            fixed_herds: Vec::new(),
+            frames: None,
         })
+    }
+
+    pub(super) fn set_positioned_compound(
+        &mut self,
+        ids: &[i64],
+        parents: &[Option<usize>],
+        authored: &[usize],
+        directions: Vec<Option<i32>>,
+    ) -> Result<(), Error> {
+        self.frames = Some(FrameCosts::positioned(
+            &self.adjacency,
+            authored,
+            ids,
+            parents,
+        )?);
+        self.directions = directions;
+        Ok(())
+    }
+
+    pub(super) fn set_global_proximity(
+        &mut self,
+        nears: Vec<Vec<usize>>,
+        fences: Vec<Option<HerdFence>>,
+    ) {
+        self.nears = nears;
+        self.fixed_herds = fences;
+    }
+
+    pub(super) fn herd_fence(&self, node: usize) -> Option<HerdFence> {
+        if let Some(herd) = self.fixed_herds.get(node) {
+            return *herd;
+        }
+        let side = self.herds.get(node).copied().flatten()?;
+        let coordinate = self.herd_fences[match side {
+            HerdSide::Top => 0,
+            HerdSide::Right => 1,
+            HerdSide::Bottom => 2,
+            HerdSide::Left => 3,
+        }];
+        Some(HerdFence { side, coordinate })
+    }
+
+    pub(super) fn set_frames(
+        &mut self,
+        frame_ids: &[i64],
+        descendants: &[FrameDescendant],
+        abductions: &[FrameAbduction],
+    ) -> Result<(), Error> {
+        self.frames = Some(FrameCosts::new(
+            &self.adjacency,
+            &self.obstacle_order,
+            frame_ids,
+            descendants,
+            abductions,
+        )?);
+        Ok(())
+    }
+
+    pub(super) fn set_proximity(
+        &mut self,
+        nears: Vec<Vec<usize>>,
+        herds: Vec<Option<HerdSide>>,
+        nodes: &[NodeGeometry],
+    ) {
+        self.nears = nears;
+        self.herds = herds;
+        if self.herds.iter().all(Option::is_none) {
+            self.herds.clear();
+        }
+        self.sync_herd_fences(nodes);
+    }
+
+    pub(super) fn sync_herd_fences(&mut self, nodes: &[NodeGeometry]) {
+        if self.herds.is_empty() {
+            return;
+        }
+        let [mut top, mut right, mut bottom, mut left] = [
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+        ];
+        for node in nodes {
+            top = top.min(node.y);
+            right = right.max((node.x + node.width).round());
+            bottom = bottom.max((node.y + node.height).round());
+            left = left.min(node.x);
+        }
+        self.herd_fences = [top, right, bottom, left];
+    }
+
+    pub(super) fn nears(&self, node: usize) -> &[usize] {
+        self.nears.get(node).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn has_herd(&self, node: usize) -> bool {
+        self.herds.get(node).is_some_and(Option::is_some)
     }
 
     pub(super) fn suppress_spokes(&mut self, node: usize, spokes: &[usize]) -> Vec<IncidentEdge> {
@@ -132,13 +246,19 @@ impl EdgeCost {
     ) -> Result<f64, Error> {
         let incident = &self.adjacency[node];
         work.add(incident.len().saturating_mul(nodes.len() + incident.len()))?;
-        let bounds = Bounds::from(&nodes[node]);
+        let node_bounds = Bounds::from(&nodes[node]);
         let mut labeled_counts: HashMap<_, (u32, u32)> = HashMap::new();
         let mut repeated_label_neighbor = None;
-        for edge in incident
-            .iter()
-            .filter(|edge| edge.labeled && edge.neighbor != node)
-        {
+        for (slot, edge) in incident.iter().enumerate() {
+            if !edge.labeled
+                || edge.neighbor == node
+                || self
+                    .frames
+                    .as_ref()
+                    .is_some_and(|frames| frames.connection(node, slot).rebound())
+            {
+                continue;
+            }
             let (count, outgoing_count) = labeled_counts.entry(edge.neighbor).or_default();
             *count += 1;
             *outgoing_count += u32::from(edge.outgoing);
@@ -146,7 +266,8 @@ impl EdgeCost {
                 repeated_label_neighbor = Some(edge.neighbor);
             }
         }
-        let (desired, direction_factor) = match (self.direction, repeated_label_neighbor) {
+        let direction = self.directions.get(node).copied().unwrap_or(self.direction);
+        let (desired, direction_factor) = match (direction, repeated_label_neighbor) {
             (Some(direction), _) => (direction, 6.0),
             (None, Some(neighbor)) => {
                 let (count, outgoing) = labeled_counts[&neighbor];
@@ -155,17 +276,25 @@ impl EdgeCost {
             (None, None) => (3, 0.3),
         };
         let mut total = 0.0;
-        for &edge in incident {
-            let adjacent = Bounds::from(&nodes[edge.neighbor]);
+        for (slot, &edge) in incident.iter().enumerate() {
+            let peer_bounds = Bounds::from(&nodes[edge.neighbor]);
+            let connected = self
+                .frames
+                .as_ref()
+                .map(|frames| frames.connection(node, slot));
+            let (bounds, adjacent) =
+                connected.map_or((node_bounds, peer_bounds), |edge| edge.bounds(nodes));
             let Some(relative) = bounds.direction_relative_to(adjacent) else {
                 continue;
             };
             let obstacles = || {
+                let ordinary = connected.is_none();
                 self.obstacle_order
                     .iter()
                     .copied()
-                    .filter(|&index| index != node && index != edge.neighbor)
+                    .filter(move |&index| ordinary && index != node && index != edge.neighbor)
                     .map(|index| Bounds::from(&nodes[index]))
+                    .chain(connected.into_iter().flat_map(|edge| edge.obstacles(nodes)))
             };
             let mut distance = bounds.distance_to(adjacent);
             if relative.abs() % 2 == 1 {
@@ -217,7 +346,31 @@ impl EdgeCost {
                 distance += x.min(y) / 20.0;
                 distance += self.turn_cost * f64::from(blocked_turns);
             }
-            if penalize_direction && (edge.directed || self.direction.is_some()) {
+            if self
+                .frames
+                .as_ref()
+                .is_some_and(|frames| frames.sibling_frames(node, edge.neighbor))
+            {
+                let unaligned = |start_a: f64, end_a: f64, start_b: f64, end_b: f64| {
+                    let a = end_a - start_a;
+                    let b = end_b - start_b;
+                    a.min(b) > a.max(b) * 0.75 && start_a != start_b && end_a != end_b
+                };
+                if unaligned(
+                    node_bounds.left,
+                    node_bounds.right,
+                    peer_bounds.left,
+                    peer_bounds.right,
+                ) || unaligned(
+                    node_bounds.top,
+                    node_bounds.bottom,
+                    peer_bounds.top,
+                    peer_bounds.bottom,
+                ) {
+                    distance += self.turn_cost;
+                }
+            }
+            if penalize_direction && (edge.directed || direction.is_some()) {
                 let compass = if edge.outgoing {
                     opposite(relative)
                 } else {
@@ -234,14 +387,44 @@ impl EdgeCost {
                 && (!penalize_direction || desired.rem_euclid(4) != 0)
                 && relative.abs() != 2
             {
-                let (count, _) = labeled_counts[&edge.neighbor];
+                let count = labeled_counts
+                    .get(&edge.neighbor)
+                    .map_or(0, |(count, _)| *count);
                 if count > 2 {
                     distance += f64::from(count) * self.turn_cost;
                 }
             }
             total += distance;
         }
-        Ok(total + self.flow_continuity(node, nodes))
+        let nears = self.nears(node);
+        work.add(nears.len())?;
+        if let Some(near_distance) = nears
+            .iter()
+            .map(|&near| node_bounds.distance_to(Bounds::from(&nodes[near])))
+            .reduce(f64::min)
+        {
+            total += near_distance;
+        }
+        if let Some(HerdFence { side, coordinate }) = self.herd_fence(node) {
+            let distance = match side {
+                HerdSide::Top => node_bounds.top - coordinate,
+                HerdSide::Right => coordinate - node_bounds.right,
+                HerdSide::Bottom => coordinate - node_bounds.bottom,
+                HerdSide::Left => node_bounds.left - coordinate,
+            };
+            if distance >= 0.0 {
+                total += distance;
+            } else {
+                total -= distance - self.cell_size;
+            }
+        } else if !self
+            .frames
+            .as_ref()
+            .is_some_and(|frames| frames.contains_frame(node))
+        {
+            total += self.flow_continuity(node, nodes);
+        }
+        Ok(total)
     }
 
     fn flow_continuity(&self, node: usize, nodes: &[NodeGeometry]) -> f64 {
@@ -259,7 +442,15 @@ impl EdgeCost {
         }
         let center = Bounds::from(&nodes[node]).center();
         let mut rays: Vec<Ray> = Vec::with_capacity(incident.len());
-        for edge in incident.iter().filter(|edge| edge.directed) {
+        for (slot, edge) in incident.iter().enumerate() {
+            if !edge.directed
+                || self
+                    .frames
+                    .as_ref()
+                    .is_some_and(|frames| !frames.flow_edge(node, slot, edge.neighbor))
+            {
+                continue;
+            }
             let direction = if edge.outgoing { OUTGOING } else { INCOMING };
             if let Some(ray) = rays.iter_mut().find(|ray| ray.neighbor == edge.neighbor) {
                 ray.directions |= direction;

@@ -8,8 +8,8 @@
 
 use std::collections::HashMap;
 
-use super::{PhaseState, compaction::Axis, order_ranks, run};
-use crate::routing::{LoopExtents, rectangle_loop_extents, single_loops};
+use super::{PhaseState, compaction::Axis, order_ranks, ordered_nears, run_with_nears};
+use crate::routing::{LoopExtents, loops_by_host, rectangle_loop_extents};
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
 const NODE_GAP: f64 = 20.0;
@@ -31,6 +31,20 @@ pub fn transition_to_sized(
     Ok(state.nodes)
 }
 
+/// Converts a local compound grid to the sized lattice using its assigned nears.
+/// # Errors
+/// Rejects malformed nearby-node indices, unsupported topology, or exhausted work.
+pub fn transition_with_nears(
+    graph: &Graph,
+    seed: i64,
+    entity_order: &[usize],
+    nears: &[Vec<usize>],
+) -> Result<Vec<NodeGeometry>, Error> {
+    let ranks = order_ranks(graph.nodes.len(), entity_order)?;
+    let nears = ordered_nears(nears, &ranks)?;
+    Ok(prepare_transition(graph, seed, ranks, &nears)?.nodes)
+}
+
 pub(super) struct Transition {
     pub(super) nodes: Vec<NodeGeometry>,
     pub(super) ranks: Vec<usize>,
@@ -45,7 +59,16 @@ pub(super) fn prepared_transition(
     entity_order: &[usize],
 ) -> Result<Transition, Error> {
     let ranks = order_ranks(graph.nodes.len(), entity_order)?;
-    let phase = run(graph, seed, false, &ranks)?;
+    prepare_transition(graph, seed, ranks, &[])
+}
+
+pub(super) fn prepare_transition(
+    graph: &Graph,
+    seed: i64,
+    ranks: Vec<usize>,
+    nears: &[Vec<usize>],
+) -> Result<Transition, Error> {
+    let phase = run_with_nears(graph, seed, false, &ranks, nears)?;
     let grid = &phase.grid;
     let mut nodes = graph
         .nodes
@@ -59,7 +82,7 @@ pub(super) fn prepared_transition(
             height: node.height,
         })
         .collect::<Vec<_>>();
-    let loops = loop_reservations(graph, &nodes)?;
+    let loops = loop_reservations(graph, &nodes);
     let gaps = edge_gaps(graph, &loops)?;
     for axis in [Axis::Horizontal, Axis::Vertical] {
         transition_axis(&mut nodes, &gaps, axis, grid.cell_size, &ranks);
@@ -109,21 +132,18 @@ impl Spacing {
     }
 }
 
-pub(super) fn loop_reservations(
-    graph: &Graph,
-    nodes: &[NodeGeometry],
-) -> Result<Vec<LoopExtents>, Error> {
-    let loops = single_loops(graph)?;
-    Ok(nodes
+pub(super) fn loop_reservations(graph: &Graph, nodes: &[NodeGeometry]) -> Vec<LoopExtents> {
+    let loops = loops_by_host(graph);
+    nodes
         .iter()
         .map(|body| {
             loops
                 .get(body.id.as_str())
-                .map_or_else(LoopExtents::default, |edge| {
-                    rectangle_loop_extents(body, edge)
+                .map_or_else(LoopExtents::default, |edges| {
+                    rectangle_loop_extents(body, edges)
                 })
         })
-        .collect())
+        .collect()
 }
 
 pub(super) fn edge_gaps(

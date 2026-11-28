@@ -11,9 +11,14 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use super::compaction::Axis;
+use super::measured::MeasuredComponent;
 use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
-use super::{MAX_OPTIMIZATION_WORK, PlacementOrder, Work, order_ranks};
+use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, order_ranks};
+use crate::layout_graph::{
+    Component, Direction, LayoutGraph, compound_child_fit_shift, tree_preprocess::TreePreprocess,
+    wrap_compound_frame,
+};
 use crate::routing::LoopExtents;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, Point, valid_dimension};
 
@@ -124,6 +129,216 @@ fn refine(
     Ok(pass.nodes)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CompoundSwapCheckpoint {
+    before: CompoundScores,
+    after: CompoundScores,
+    nodes: Vec<NodeGeometry>,
+    stages: Vec<RefinementSnapshot>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CompoundScores {
+    cell_size: f64,
+    turn: f64,
+    crossing_cost: f64,
+    crossings: u32,
+    total: f64,
+    terms: Vec<ScoreTerm>,
+}
+
+#[derive(Serialize)]
+struct ScoreTerm {
+    id: String,
+    edge: f64,
+    symmetry: f64,
+}
+
+pub(crate) fn refine_compound(
+    input: &Graph,
+    graph: &LayoutGraph,
+    nodes: &[NodeGeometry],
+    nears: Vec<Vec<usize>>,
+    herd_fences: Vec<Option<HerdFence>>,
+    trace: bool,
+) -> Result<(Vec<NodeGeometry>, Option<CompoundSwapCheckpoint>), Error> {
+    let topology = graph.tree_preprocess()?;
+    let authored: Vec<_> = (0..graph.nodes.len()).collect();
+    let projected = MeasuredComponent::project_scope(
+        input,
+        graph,
+        &Component {
+            nodes: authored.clone(),
+            edges: topology.edges.clone(),
+        },
+        &authored,
+        graph.direction,
+    );
+    let mut pass = Refinement::new(&projected.graph, nodes, projected.order())?;
+    pass.order = &topology.nodes;
+    pass.compound = Some(Compound::new(graph, &topology, nears, herd_fences));
+    pass.configure_compound_scorer()?;
+    let mut work = Work(MAX_OPTIMIZATION_WORK);
+    let before = trace.then(|| pass.score_snapshot(&mut work)).transpose()?;
+    pass.swap_stuff(&projected.graph, &mut work)?;
+    let swap = trace
+        .then(|| -> Result<_, Error> { Ok((pass.score_snapshot(&mut work)?, pass.nodes.clone())) })
+        .transpose()?;
+    let mut stages = Vec::new();
+    let mut observe = |stage, nodes: &[NodeGeometry]| {
+        if trace {
+            stages.push(RefinementSnapshot {
+                stage,
+                nodes: nodes.to_vec(),
+            });
+        }
+    };
+    pass.transpose_all(&mut work)?;
+    observe(Stage::Transpose, &pass.nodes);
+    pass.align(&mut work)?;
+    observe(Stage::AlignAxes, &pass.nodes);
+    let normalized = pass.normalize_gaps(&mut work)?;
+    observe(Stage::GapNormalization, &pass.nodes);
+    pass.refresh_turn_cost(&projected.graph)?;
+    if normalized {
+        pass.align(&mut work)?;
+    }
+    observe(Stage::PostGapAlignAxes, &pass.nodes);
+    pass.balance_symmetry(&mut work)?;
+    observe(Stage::BalanceSymmetry, &pass.nodes);
+    let centered = pass.equidistance(&mut work)?;
+    observe(Stage::Equidistance, &pass.nodes);
+    if centered {
+        pass.align(&mut work)?;
+    }
+    observe(Stage::FinalAlignAxes, &pass.nodes);
+    pass.check_anchored_packing(&mut work)?;
+    observe(Stage::BinPack, &pass.nodes);
+    for node in &mut pass.nodes {
+        node.x += ROUTING_PADDING;
+        node.y += ROUTING_PADDING;
+    }
+    observe(Stage::Rescale, &pass.nodes);
+    Ok((
+        pass.nodes,
+        before
+            .zip(swap)
+            .map(|(before, (after, nodes))| CompoundSwapCheckpoint {
+                before,
+                after,
+                nodes,
+                stages,
+            }),
+    ))
+}
+
+struct Compound<'a> {
+    graph: &'a LayoutGraph,
+    topology: &'a TreePreprocess,
+    ancestors: Vec<Vec<usize>>,
+    nears: Vec<Vec<usize>>,
+    herd_fences: Vec<Option<HerdFence>>,
+}
+
+impl<'a> Compound<'a> {
+    fn new(
+        graph: &'a LayoutGraph,
+        topology: &'a TreePreprocess,
+        nears: Vec<Vec<usize>>,
+        herd_fences: Vec<Option<HerdFence>>,
+    ) -> Self {
+        let ancestors = graph
+            .nodes
+            .iter()
+            .map(|node| {
+                std::iter::successors(node.parent, |&index| graph.nodes[index].parent).collect()
+            })
+            .collect();
+        Self {
+            graph,
+            topology,
+            ancestors,
+            nears,
+            herd_fences,
+        }
+    }
+
+    fn apply(&self, nodes: &mut [NodeGeometry]) {
+        let mut frames: Vec<_> = self
+            .topology
+            .container_order()
+            .into_iter()
+            .filter_map(|index| index.checked_sub(1))
+            .collect();
+        frames.sort_by(|&a, &b| {
+            (nodes[a].width * nodes[a].height)
+                .total_cmp(&(nodes[b].width * nodes[b].height))
+                .then(self.graph.nodes[a].id.cmp(&self.graph.nodes[b].id))
+        });
+        for index in frames {
+            wrap_compound_frame(self.graph, index, nodes);
+        }
+    }
+
+    fn is_enclosing_pair(&self, a: usize, b: usize) -> bool {
+        self.ancestors[a].contains(&b) || self.ancestors[b].contains(&a)
+    }
+
+    fn siblings(&self, node: usize) -> &[usize] {
+        &self.topology.containers[self.graph.nodes[node].parent.map_or(0, |parent| parent + 1)]
+    }
+
+    fn parent(&self, node: usize) -> Option<usize> {
+        self.graph.nodes[node].parent
+    }
+
+    fn descends_from(&self, node: usize, parent: usize) -> bool {
+        parent == node || self.ancestors[node].contains(&parent)
+    }
+
+    fn project_parent(&self, node: usize, parent: Option<usize>) -> Option<usize> {
+        std::iter::once(node)
+            .chain(self.ancestors[node].iter().copied())
+            .find(|&other| self.parent(other) == parent)
+    }
+
+    fn shared_parent(&self, a: usize, b: usize) -> Option<usize> {
+        self.ancestors[a]
+            .iter()
+            .copied()
+            .find(|node| self.ancestors[b].contains(node))
+    }
+
+    fn branch(&self, node: usize, shared: Option<usize>) -> usize {
+        let mut child = node;
+        while self.graph.nodes[child].parent != shared {
+            child = self.graph.nodes[child]
+                .parent
+                .expect("shared parent belongs to ancestry");
+        }
+        child
+    }
+
+    fn allows_container(&self, frame: usize, blocked: &[usize]) -> bool {
+        !blocked.contains(&frame)
+            && !self.graph.nodes[frame]
+                .children
+                .iter()
+                .any(|child| blocked.contains(child))
+    }
+
+    fn has_leaky_edge(&self, node: usize, adjacency: &[Vec<usize>]) -> bool {
+        self.ancestors.iter().enumerate().any(|(child, ancestors)| {
+            ancestors.contains(&node)
+                && adjacency[child]
+                    .iter()
+                    .any(|&other| other != node && !self.ancestors[other].contains(&node))
+        })
+    }
+}
+
 struct Refinement<'a> {
     nodes: Vec<NodeGeometry>,
     order: &'a [usize],
@@ -134,6 +349,7 @@ struct Refinement<'a> {
     loops: Vec<LoopExtents>,
     scorer: EdgeCost,
     crossing_cost: f64,
+    compound: Option<Compound<'a>>,
 }
 
 impl<'a> Refinement<'a> {
@@ -186,7 +402,7 @@ impl<'a> Refinement<'a> {
             }
             edges.push([a, b]);
         }
-        let loops = loop_reservations(graph, bodies)?;
+        let loops = loop_reservations(graph, bodies);
         let gaps = edge_gaps(graph, &loops)?;
         let cell = cell_size(bodies);
         let mut scorer = EdgeCost::new(graph, bodies, cell, order.obstacles)?;
@@ -202,13 +418,56 @@ impl<'a> Refinement<'a> {
             loops,
             scorer,
             crossing_cost,
+            compound: None,
         })
     }
 
     fn refresh_turn_cost(&mut self, graph: &Graph) -> Result<(), Error> {
         self.scorer = EdgeCost::new(graph, &self.nodes, cell_size(&self.nodes), self.order)?;
         self.scorer.restore_full_turn_cost();
+        self.configure_compound_scorer()
+    }
+
+    fn configure_compound_scorer(&mut self) -> Result<(), Error> {
+        if let Some(compound) = &self.compound {
+            let graph = compound.graph;
+            let ids: Vec<_> = graph.nodes.iter().map(|node| node.id).collect();
+            let parents: Vec<_> = graph.nodes.iter().map(|node| node.parent).collect();
+            let authored: Vec<_> = (0..ids.len()).collect();
+            let directions = parents
+                .iter()
+                .map(|parent| {
+                    compass(parent.map_or(graph.direction, |parent| graph.nodes[parent].direction))
+                })
+                .collect();
+            self.scorer
+                .set_positioned_compound(&ids, &parents, &authored, directions)?;
+            self.scorer
+                .set_global_proximity(compound.nears.clone(), compound.herd_fences.clone());
+        }
         Ok(())
+    }
+
+    fn score_snapshot(&self, work: &mut Work) -> Result<CompoundScores, Error> {
+        let terms = self
+            .order
+            .iter()
+            .map(|&node| {
+                Ok(ScoreTerm {
+                    id: self.nodes[node].id.clone(),
+                    edge: self.scorer.score(node, &self.nodes, work)?,
+                    symmetry: self.scorer.symmetry(node, &self.nodes, work)?,
+                })
+            })
+            .collect::<Result<_, Error>>()?;
+        Ok(CompoundScores {
+            cell_size: cell_size(&self.nodes),
+            turn: self.scorer.turn_cost(),
+            crossing_cost: self.crossing_cost,
+            crossings: self.crossings(work)?,
+            total: self.score(work)?,
+            terms,
+        })
     }
 
     fn score(&self, work: &mut Work) -> Result<f64, Error> {
@@ -237,7 +496,13 @@ impl<'a> Refinement<'a> {
         for (i, &[a, b]) in self.edges.iter().enumerate() {
             for &[c, d] in &self.edges[i + 1..] {
                 work.add(1)?;
-                if [c, d].contains(&a) || [c, d].contains(&b) {
+                if [c, d].contains(&a)
+                    || [c, d].contains(&b)
+                    || self.compound.as_ref().is_some_and(|compound| {
+                        let depth = |node: usize| compound.ancestors[node].len();
+                        depth(a) != depth(b) || depth(a) != depth(c) || depth(a) != depth(d)
+                    })
+                {
                     continue;
                 }
                 if segments_cross(
@@ -277,6 +542,231 @@ impl<'a> Refinement<'a> {
         Ok(nodes)
     }
 
+    fn connected_nodes(
+        &self,
+        start: usize,
+        blocked: &[usize],
+        work: &mut Work,
+    ) -> Result<Vec<usize>, Error> {
+        let Some(compound) = &self.compound else {
+            return self.component(start, blocked, work);
+        };
+        let mut queued = vec![start];
+        let mut seen = vec![false; self.nodes.len()];
+        seen[start] = true;
+        let mut next = 0;
+        let mut reached = Vec::new();
+        while let Some(&node) = queued.get(next) {
+            next += 1;
+            work.add(1)?;
+            if blocked.iter().any(|&other| {
+                node == other
+                    || compound.ancestors[node].contains(&other)
+                    || compound.ancestors[other].contains(&node)
+                        && !compound.ancestors[start].contains(&node)
+                        && start != node
+            }) {
+                continue;
+            }
+            reached.push(node);
+            let mut enqueue = |index: usize| {
+                if !seen[index] {
+                    seen[index] = true;
+                    queued.push(index);
+                }
+            };
+            for &other in &self.adjacency[node] {
+                if !blocked.contains(&other) {
+                    enqueue(other);
+                }
+            }
+            if let Some(parent) = compound.graph.nodes[node].parent
+                && compound.allows_container(parent, blocked)
+            {
+                enqueue(parent);
+            }
+            if compound.allows_container(node, blocked) {
+                for &child in &compound.graph.nodes[node].children {
+                    enqueue(child);
+                }
+            }
+        }
+        Ok(reached)
+    }
+
+    fn reachable_with_nears(
+        &self,
+        start: usize,
+        blocked: &[usize],
+        work: &mut Work,
+    ) -> Result<Vec<usize>, Error> {
+        let Some(compound) = &self.compound else {
+            return self.component(start, blocked, work);
+        };
+        let mut queued = vec![start];
+        let mut seen = vec![false; self.nodes.len()];
+        seen[start] = true;
+        for &other in blocked {
+            seen[other] = true;
+        }
+        let parent = compound.graph.nodes[start].parent;
+        let mut next = 0;
+        while let Some(&node) = queued.get(next) {
+            next += 1;
+            work.add(1 + self.adjacency[node].len() + compound.nears[node].len())?;
+            let neighbors = self.adjacency[node].iter().chain(
+                compound.nears[node]
+                    .iter()
+                    .filter(|&&near| compound.graph.nodes[near].parent == parent),
+            );
+            for &other in neighbors {
+                if !seen[other] {
+                    seen[other] = true;
+                    queued.push(other);
+                }
+            }
+        }
+        Ok(queued)
+    }
+
+    fn translate_subtrees(&mut self, moving: &[usize], delta: Point) {
+        if self.compound.is_none() {
+            self.translate(moving, delta);
+            return;
+        }
+        for &index in moving {
+            let position = Point {
+                x: self.nodes[index].x + delta.x,
+                y: self.nodes[index].y + delta.y,
+            };
+            self.move_subtree(index, position);
+        }
+    }
+
+    fn transpose_reachable(
+        &self,
+        start: usize,
+        blocked: &[usize],
+        include_containers: bool,
+        work: &mut Work,
+    ) -> Result<Vec<usize>, Error> {
+        if !include_containers || self.compound.is_none() {
+            return self.component(start, blocked, work);
+        }
+        let compound = self.compound.as_ref().expect("compound reachability");
+        let mut queue = vec![start];
+        let mut seen = vec![false; self.nodes.len()];
+        seen[start] = true;
+        for &node in blocked {
+            seen[node] = true;
+        }
+        let mut i = 0;
+        while let Some(&node) = queue.get(i) {
+            i += 1;
+            work.add(self.nodes.len() + self.adjacency[node].len())?;
+            let mut enqueue = |other: usize| {
+                if !seen[other] {
+                    queue.push(other);
+                    seen[other] = true;
+                }
+            };
+            for &other in &self.adjacency[node] {
+                enqueue(other);
+            }
+            for &other in self.order {
+                if compound.is_enclosing_pair(node, other) {
+                    enqueue(other);
+                }
+            }
+        }
+        Ok(queue)
+    }
+
+    /// Admits the BinPack partitions that keep their coordinates: an anchored
+    /// interior with cross-container connections or one complete root component.
+    fn check_anchored_packing(&self, work: &mut Work) -> Result<(), Error> {
+        let compound = self.compound.as_ref().expect("compound packing");
+        for container in compound.topology.container_order() {
+            let frame = container.checked_sub(1);
+            let children = &compound.topology.containers[container];
+            let mut processed = vec![false; self.nodes.len()];
+            let mut component_count = 0;
+            for &start in children {
+                if processed[start] {
+                    continue;
+                }
+                component_count += 1;
+                let inside = |node| {
+                    frame.is_none_or(|frame| node != frame && compound.descends_from(node, frame))
+                };
+                let mut queue = vec![start];
+                let mut seen = vec![false; self.nodes.len()];
+                seen[start] = true;
+                let mut next = 0;
+                let mut external = false;
+                while let Some(&node) = queue.get(next) {
+                    next += 1;
+                    processed[node] = true;
+                    work.add(
+                        1 + self.adjacency[node].len()
+                            + compound.nears[node].len()
+                            + self.nodes.len(),
+                    )?;
+                    external |= self.adjacency[node]
+                        .iter()
+                        .any(|&peer| Some(peer) != frame && !inside(peer));
+                    external |= compound.nears[node].iter().any(|&peer| {
+                        compound.parent(node) != compound.parent(peer) || !inside(peer)
+                    });
+                    let mut enqueue = |index: usize| {
+                        if inside(index) && !seen[index] {
+                            seen[index] = true;
+                            queue.push(index);
+                        }
+                    };
+                    for &peer in &self.adjacency[node] {
+                        enqueue(peer);
+                    }
+                    for &peer in &compound.nears[node] {
+                        if compound.parent(peer) == frame {
+                            enqueue(peer);
+                        }
+                    }
+                    for &other in self.order {
+                        if compound.is_enclosing_pair(node, other) {
+                            enqueue(other);
+                        }
+                    }
+                }
+                if frame.is_some() && !external
+                    || frame.is_none() && (component_count > 1 || external)
+                {
+                    return Err(Error::UnsupportedGraph);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn mirror_frame_children(&mut self) {
+        if let Some(compound) = &self.compound {
+            for frame in compound
+                .topology
+                .container_order()
+                .into_iter()
+                .filter_map(|index| index.checked_sub(1))
+            {
+                let delta = compound_child_fit_shift(compound.graph, frame, &self.nodes);
+                for (node, ancestors) in self.nodes.iter_mut().zip(&compound.ancestors) {
+                    if ancestors.contains(&frame) {
+                        node.x += delta.x;
+                        node.y += delta.y;
+                    }
+                }
+            }
+        }
+    }
+
     fn center(&self, index: usize) -> Point {
         Bounds::from(&self.nodes[index]).center()
     }
@@ -292,16 +782,57 @@ impl<'a> Refinement<'a> {
         }
     }
 
+    fn move_subtree(&mut self, index: usize, position: Point) {
+        let delta = Point {
+            x: position.x - self.nodes[index].x,
+            y: position.y - self.nodes[index].y,
+        };
+        if let Some(compound) = &self.compound {
+            for (child, ancestors) in compound.ancestors.iter().enumerate() {
+                if ancestors.contains(&index) {
+                    self.nodes[child].x += delta.x;
+                    self.nodes[child].y += delta.y;
+                }
+            }
+        }
+        self.nodes[index].x = position.x;
+        self.nodes[index].y = position.y;
+    }
+
+    fn wrap_containers(&mut self) {
+        if let Some(compound) = &self.compound {
+            compound.apply(&mut self.nodes);
+        }
+    }
+
     fn validate_move(
         &self,
         before: &[NodeGeometry],
         moving: &[usize],
         work: &mut Work,
     ) -> Result<bool, Error> {
+        let mut changed = Vec::new();
+        let moving = if self.compound.is_some() {
+            changed.extend(
+                self.nodes
+                    .iter()
+                    .zip(before)
+                    .enumerate()
+                    .filter_map(|(i, (a, b))| (a != b).then_some(i)),
+            );
+            changed.as_slice()
+        } else {
+            moving
+        };
         for &a in moving {
             for b in 0..self.nodes.len() {
                 work.add(1)?;
-                if a == b {
+                if a == b
+                    || self
+                        .compound
+                        .as_ref()
+                        .is_some_and(|compound| compound.is_enclosing_pair(a, b))
+                {
                     continue;
                 }
                 let previous = &before[a];
@@ -355,6 +886,15 @@ impl<'a> Refinement<'a> {
         }
         Ok(true)
     }
+}
+
+fn compass(direction: Option<Direction>) -> Option<i32> {
+    direction.map(|direction| match direction {
+        Direction::Top => 0,
+        Direction::Right => 2,
+        Direction::Bottom => 4,
+        Direction::Left => -2,
+    })
 }
 
 pub(super) fn cell_size(nodes: &[NodeGeometry]) -> f64 {

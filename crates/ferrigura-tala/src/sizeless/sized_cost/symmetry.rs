@@ -19,7 +19,11 @@ impl EdgeCost {
         nodes: &[NodeGeometry],
         work: &mut Work,
     ) -> Result<f64, Error> {
-        self.symmetry_inner(node, nodes, true, work)
+        if let Some(frames) = &self.frames {
+            frames.symmetry(node, nodes, self.cell_size, work)
+        } else {
+            self.symmetry_inner(node, nodes, true, work)
+        }
     }
 
     fn symmetry_inner(
@@ -127,11 +131,16 @@ impl EdgeCost {
     }
 }
 
-fn overlaps_y(first: Bounds, second: Bounds) -> bool {
+pub(super) fn overlaps_y(first: Bounds, second: Bounds) -> bool {
     first.top <= second.bottom && first.bottom >= second.top
 }
 
-fn mirrored_across_x(center: Bounds, first: Bounds, second: Bounds, tolerance: f64) -> bool {
+pub(super) fn mirrored_across_x(
+    center: Bounds,
+    first: Bounds,
+    second: Bounds,
+    tolerance: f64,
+) -> bool {
     if first.left == second.left {
         return false;
     }
