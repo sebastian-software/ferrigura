@@ -447,11 +447,34 @@ impl<'a> CompoundWorkspace<'a> {
         &self,
         before: &Scored<FinishedSeed>,
     ) -> Result<Scored<FinishedSeed>, TrialFailure> {
-        let routing = &before.candidate.routing;
-        let plan = rigid::proposal(self.input, &before.candidate.output.layout, &routing.order)
+        let candidate = &before.candidate;
+        let proposal = self.reroute_rigid(
+            candidate.output.seed,
+            &candidate.output.layout,
+            &candidate.routing,
+            &candidate.clusters,
+        )?;
+        if !proposal.score.compare(before.score).is_lt() {
+            return Err(TrialFailure::Rejected);
+        }
+        let preserved = refine_validated_candidate(
+            proposal,
+            || None,
+            |proposed| self.preserve_interior_routes(before, proposed),
+        );
+        Ok(preserved.selected)
+    }
+
+    fn reroute_rigid(
+        &self,
+        seed: i64,
+        incumbent: &Layout,
+        routing: &Arc<RoutingInventory>,
+        clusters: &[RoutingCluster],
+    ) -> Result<Scored<FinishedSeed>, TrialFailure> {
+        let plan = rigid::proposal(self.input, incumbent, &routing.order)
             .map_err(|_| TrialFailure::Rejected)?
             .ok_or(TrialFailure::Rejected)?;
-        let clusters = &before.candidate.clusters;
         let mut work = MAX_ROUTE_WORK;
         let paths = self
             .route(
@@ -462,7 +485,6 @@ impl<'a> CompoundWorkspace<'a> {
                 &mut work,
             )
             .map_err(|_| TrialFailure::Rejected)?;
-        let seed = before.candidate.output.seed;
         let position = self.positioned_layout(&routing.order, &plan.nodes, paths);
         let ranks: Vec<_> = routing
             .order
@@ -475,7 +497,7 @@ impl<'a> CompoundWorkspace<'a> {
             .map_err(|_| TrialFailure::Rejected)?;
         let completion = complete(&routing.global, position, Some(&ranks), &remapped)
             .map_err(|_| TrialFailure::Rejected)?;
-        let proposal = Self::attempt_result(
+        Self::attempt_result(
             Arc::clone(routing),
             seed,
             completion,
@@ -483,16 +505,7 @@ impl<'a> CompoundWorkspace<'a> {
             Some(&ranks),
             clusters.to_vec(),
         )
-        .map_err(|_| TrialFailure::Rejected)?;
-        if !proposal.score.compare(before.score).is_lt() {
-            return Err(TrialFailure::Rejected);
-        }
-        let preserved = refine_validated_candidate(
-            proposal,
-            || None,
-            |proposed| self.preserve_interior_routes(before, proposed),
-        );
-        Ok(preserved.selected)
+        .map_err(|_| TrialFailure::Rejected)
     }
 
     fn preserve_interior_routes(

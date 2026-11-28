@@ -84,3 +84,132 @@ fn positioned_caption_entry_point_observes_cancellation() {
         Err(Error::Cancelled)
     ));
 }
+
+// Source: internal/engine/compound_candidate_test.go
+#[test]
+fn rigid_candidate_reroutes_an_isolated_selected_drawing() {
+    use crate::layout_graph::Direction;
+    use crate::{Edge, Node};
+
+    let bodies = [
+        ("first", None, 0.0, 0.0, 100.0, 80.0),
+        ("compound", None, 400.0, 0.0, 300.0, 200.0),
+        ("last", None, 800.0, 0.0, 100.0, 80.0),
+        ("parallel", None, 1_200.0, 0.0, 100.0, 80.0),
+        ("child-a", Some("compound"), 460.0, 60.0, 60.0, 40.0),
+        ("child-b", Some("compound"), 580.0, 100.0, 60.0, 40.0),
+    ];
+    let connections = [(0, 4), (4, 5), (5, 2), (0, 3), (3, 2)];
+    let graph = Graph {
+        direction: None,
+        nodes: bodies
+            .iter()
+            .map(|&(id, parent, _, _, width, height)| Node {
+                id: id.to_owned(),
+                parent_id: parent.map(String::from),
+                direction: (id == "compound").then(|| String::from("LR")),
+                is_group: id == "compound",
+                shape: String::from("rect"),
+                width,
+                height,
+                label: String::new(),
+                label_width: 0.0,
+                label_height: 0.0,
+            })
+            .collect(),
+        edges: connections
+            .iter()
+            .enumerate()
+            .map(|(index, &(from, to))| Edge {
+                id: index.to_string(),
+                source: bodies[from].0.to_owned(),
+                target: bodies[to].0.to_owned(),
+                source_arrow: false,
+                target_arrow: true,
+                label: String::new(),
+                label_width: 0.0,
+                label_height: 0.0,
+            })
+            .collect(),
+    };
+    let center = |slot: usize| {
+        let (_, _, x, y, width, height) = bodies[slot];
+        Point {
+            x: x + width / 2.0,
+            y: y + height / 2.0,
+        }
+    };
+    let selected = Layout {
+        nodes: bodies
+            .iter()
+            .map(|&(id, _, x, y, width, height)| NodeGeometry {
+                id: id.to_owned(),
+                x,
+                y,
+                width,
+                height,
+            })
+            .collect(),
+        edges: connections
+            .iter()
+            .enumerate()
+            .map(|(index, &(from, to))| EdgeGeometry {
+                id: index.to_string(),
+                points: vec![center(from), center(to)],
+                label: None,
+            })
+            .collect(),
+    };
+    let original = serde_json::to_vec(&selected).unwrap();
+    let workspace =
+        CompoundWorkspace::new(&graph, LayoutGraph::translate(&graph).unwrap()).unwrap();
+    let routing = workspace.shared_routing.as_ref().unwrap();
+    let translated = workspace.translated.clone();
+    let restored = routing.global.clone();
+    let candidate = workspace
+        .reroute_rigid(1, &selected, routing, &[])
+        .unwrap()
+        .candidate;
+    assert_eq!(serde_json::to_vec(&selected).unwrap(), original);
+    assert_eq!(workspace.translated, translated);
+    assert_eq!(routing.global, restored);
+
+    let moved = &candidate.output.layout;
+    assert_ne!(moved, &selected);
+    assert_eq!(moved.nodes.len(), selected.nodes.len());
+    assert_eq!(moved.edges.len(), selected.edges.len());
+    let container = &moved.nodes[1];
+    let child = &moved.nodes[4];
+    assert_eq!(container.id, "compound");
+    assert_eq!(child.id, "child-a");
+    assert_eq!([child.x - container.x, child.y - container.y], [60.0, 60.0]);
+    assert_eq!(
+        candidate
+            .routing
+            .global
+            .nodes
+            .iter()
+            .find(|node| node.input_index == 1)
+            .unwrap()
+            .direction,
+        Some(Direction::Right)
+    );
+
+    let on_border = |body: &NodeGeometry, point: Point| {
+        let right = body.x + body.width;
+        let bottom = body.y + body.height;
+        ((body.x..=right).contains(&point.x) && (point.y == body.y || point.y == bottom))
+            || ((body.y..=bottom).contains(&point.y) && (point.x == body.x || point.x == right))
+    };
+    for (edge, (from, to)) in moved.edges.iter().zip(connections) {
+        assert!(edge.points.len() >= 2);
+        assert!(on_border(&moved.nodes[from], edge.points[0]));
+        assert!(on_border(&moved.nodes[to], *edge.points.last().unwrap()));
+    }
+    let repeated = workspace.reroute_rigid(1, &selected, routing, &[]).unwrap();
+    assert_eq!(&repeated.candidate.output.layout, moved);
+    assert_eq!(
+        repeated.candidate.output.evaluation,
+        candidate.output.evaluation
+    );
+}
