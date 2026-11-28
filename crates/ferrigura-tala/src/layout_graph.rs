@@ -73,6 +73,7 @@ pub(crate) enum Shape {
     Oval,
     Cylinder,
     Hexagon,
+    Table,
 }
 
 impl Shape {
@@ -89,6 +90,7 @@ impl Shape {
             "stadium" | "oval" | "pill" => "Oval",
             "cylinder" | "cyl" | "db" => "Cylinder",
             "hexagon" | "hex" => "Hexagon",
+            "sql_table" | "Table" => "Table",
             _ => return Err(Error::UnsupportedGraph),
         };
         match D2ShapeKind::from_type_name(canonical) {
@@ -98,6 +100,7 @@ impl Shape {
             Some(D2ShapeKind::Oval) => Ok(Self::Oval),
             Some(D2ShapeKind::Cylinder) => Ok(Self::Cylinder),
             Some(D2ShapeKind::Hexagon) => Ok(Self::Hexagon),
+            Some(D2ShapeKind::Table) => Ok(Self::Table),
             _ => Err(Error::UnsupportedGraph),
         }
     }

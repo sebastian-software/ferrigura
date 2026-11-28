@@ -60,8 +60,25 @@ pub(crate) fn place_ordinary_trees(
     container: Option<usize>,
     observe_trials: bool,
 ) -> Result<TreePlacement, Error> {
-    let mut work = Work(MAX_WORK);
-    let mut tiles = make_tiles(graph, detached, component, &mut work)?;
+    place_ordinary_trees_with_work(
+        graph,
+        detached,
+        component,
+        container,
+        observe_trials,
+        &mut Work(MAX_WORK),
+    )
+}
+
+fn place_ordinary_trees_with_work(
+    graph: &LayoutGraph,
+    detached: &TreePreprocess,
+    component: &mut ClusterWorkspace,
+    container: Option<usize>,
+    observe_trials: bool,
+    work: &mut Work,
+) -> Result<TreePlacement, Error> {
+    let mut tiles = make_tiles(graph, detached, component, work)?;
     tiles.sort_by_key(|tile| {
         (
             std::cmp::Reverse(tile.nodes.len()),
@@ -91,7 +108,7 @@ pub(crate) fn place_ordinary_trees(
             authored: direction,
             used: prior,
             isolated,
-            work: &mut work,
+            work,
         };
         let (orientation, bodies) = placement.choose(if observe_trials {
             Some(&mut result.trials)
@@ -323,6 +340,7 @@ impl TrialPlacement<'_> {
         mut observe: Option<&mut Vec<TreeTrial>>,
     ) -> Result<(Direction, Vec<Box>), Error> {
         let mut preferred = Vec::new();
+        let forced = self.used.len() == 1;
         if let [one] = self.used {
             preferred.push(opposite(*one));
         } else {
@@ -337,7 +355,7 @@ impl TrialPlacement<'_> {
         }
         let mut best = None;
         for direction in preferred {
-            let (bodies, distance, ratio) = self.trial(direction)?;
+            let (bodies, distance, ratio) = self.trial(direction, !forced)?;
             if let Some(observe) = &mut observe {
                 observe.push(TreeTrial {
                     sentinel: self.tile.nodes[0].node,
@@ -373,7 +391,11 @@ impl TrialPlacement<'_> {
             .ok_or(Error::InvalidGraph)
     }
 
-    fn trial(&mut self, direction: Direction) -> Result<(Vec<Box>, f64, f64), Error> {
+    fn trial(
+        &mut self,
+        direction: Direction,
+        compare_aspect: bool,
+    ) -> Result<(Vec<Box>, f64, f64), Error> {
         let body_of = |endpoint| {
             let node = self.component.node(endpoint);
             let position = node.position.unwrap_or(Point { x: 0.0, y: 0.0 });
@@ -442,6 +464,11 @@ impl TrialPlacement<'_> {
                 best_distance = distance;
                 best_position = position;
             }
+        }
+        if compare_aspect {
+            let nodes = shapes.len() + obstacles.len();
+            let edges = self.component.edges.len() + self.tile.nodes.len() - 1;
+            charge_aspect_ratio(nodes, edges, self.work)?;
         }
         let ratio = aspect_ratio(
             shapes
@@ -646,6 +673,17 @@ fn translate(bodies: &mut [Box], direction: Direction, offset: f64) {
             body.y += offset;
         }
     }
+}
+
+// The source charges each active node, all its possible caption peers, and
+// each active edge before comparing aspect ratios. No prior routes exist in
+// this measured pre-routing workspace, so the route-point contribution is zero.
+fn charge_aspect_ratio(nodes: usize, edges: usize, work: &mut Work) -> Result<(), Error> {
+    work.spend(
+        nodes
+            .saturating_mul(nodes.saturating_add(1))
+            .saturating_add(edges),
+    )
 }
 
 fn aspect_ratio(bodies: impl Iterator<Item = Box>) -> f64 {

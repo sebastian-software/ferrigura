@@ -110,6 +110,15 @@
   "internal/nodeshape/shape_test.go#TestUnknownKindString": [
     "ovg_seed::ports::kind::tests::unknown_shape_ordinal_returns_an_empty_name"
   ],
+  "internal/packing/correctness_test.go#TestPackRejectsDescendantEdgeInventoryMismatch": [
+    "placement::routed_inventory::tests::rejects_mismatched_descendant_route_inventory"
+  ],
+  "internal/packing/correctness_test.go#TestPackRejectsPartiallyRoutedGraph": [
+    "placement::routed_inventory::tests::rejects_partial_routes_without_moving_the_container"
+  ],
+  "internal/packing/correctness_test.go#TestPackRejectsRoutedContainerWhenRootIncidenceIsMissing": [
+    "placement::routed_inventory::tests::rejects_missing_routed_container_incidence"
+  ],
   "internal/placement/centered_neighbors_test.go#TestBalanceSymmetryUsesExactPeerCenterline": [
     "sizeless::refinement::tests::symmetry_uses_the_exact_peer_centerline"
   ],
@@ -485,11 +494,15 @@
   "internal/routing/shortcut_routes_test.go#TestShortcutRemovesMonotoneStaircaseBends": [
     "ovg_seed::flat_search::shortcut::tests::shortcut_removes_monotone_staircase_bends_exactly_as_pinned_go"
   ],
-  "internal/routing/slingshot_test.go#TestFillPath": ["ovg_seed::slingshot::tests::fill_path"],
+  "internal/routing/slingshot_test.go#TestFillPath": [
+    "ovg_seed::slingshot::tests::fill_path"
+  ],
   "internal/routing/slingshot_test.go#TestPreferLaunchingVertically": [
     "ovg_seed::slingshot::tests::prefer_launching_vertically"
   ],
-  "internal/routing/slingshot_test.go#TestSlingshot": ["ovg_seed::flat_search::tests::slingshot"],
+  "internal/routing/slingshot_test.go#TestSlingshot": [
+    "ovg_seed::flat_search::tests::slingshot"
+  ],
   "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackCommitsSuccessfulReplacement": [
     "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically"
   ],
@@ -508,9 +521,17 @@
   "internal/routing/tunnel_test.go#TestTunnelObscured": [
     "ovg_seed::tunnels::tests::tunnel_obscured"
   ],
-  "internal/routing/tunnel_test.go#TestTunnelSimple": ["ovg_seed::tunnels::tests::tunnel_simple"],
+  "internal/routing/tunnel_test.go#TestTunnelSimple": [
+    "ovg_seed::tunnels::tests::tunnel_simple"
+  ],
   "internal/routing/turns_test.go#TestIdealTurnAxesOwnsRouteTurnPolicy": [
     "ovg_seed::search::tests::ideal_turn_axes_owns_route_turn_policy"
+  ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesCalibratedBudgetAcceptsRepresentativeStress": [
+    "layout_graph::ordinary_trees::tests::place_trees_calibrated_budget_accepts_representative_stress"
+  ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesCalibratedBudgetBoundsMeasuredStress": [
+    "layout_graph::ordinary_trees::tests::place_trees_calibrated_budget_bounds_measured_stress"
   ],
   "internal/trees/direction_order_test.go#TestPlacementTreesInDirectionOrder": [
     "layout_graph::ordinary_trees::tests::placement_trees_in_direction_order"
@@ -547,6 +568,9 @@
   ],
   "internal/trees/domain_test.go#TestRootsByTreeDirection": [
     "layout_graph::ordinary_trees::tests::roots_by_tree_direction_uses_descendant_arrows"
+  ],
+  "internal/trees/domain_test.go#TestSqlTableTree": [
+    "layout_graph::tree_preprocess::tests::sql_table_keeps_its_connected_component_in_ordinary_placement"
   ],
   "internal/trees/invariants_test.go#TestPositionTreeEdgeLabelsRestoresOrientationOnError": [
     "layout_graph::ordinary_trees::tests::failing_tree_caption_positioning_preserves_preexisting_orientation"
@@ -587,7 +611,9 @@
   "result_test.go#TestEvaluateSeedRejectsInvalidCompletedGraphs": [
     "seed_selection::completed::tests::evaluate_seed_rejects_invalid_completed_graphs"
   ],
-  "result_test.go#TestScoreCompare": ["seed_selection::tests::score_compare"],
+  "result_test.go#TestScoreCompare": [
+    "seed_selection::tests::score_compare"
+  ],
   "result_test.go#TestSeedMetadataValidationRejectsCanceledContext": [
     "seed_selection::completed::metadata::tests::seed_metadata_validation_rejects_canceled_context"
   ],
