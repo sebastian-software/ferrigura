@@ -308,6 +308,12 @@
   "internal/placementcost/symmetry_test.go#TestAxisScore": [
     "sizeless::refinement::tests::axis_score_matches_the_go_alignment_cases"
   ],
+  "internal/proximity/common_uncle_test.go#TestCommonUncleTieAcrossContainers": [
+    "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery"
+  ],
+  "internal/proximity/proximity_test.go#TestCommonUncleSiblingsUsesLargestGroup": [
+    "layout_graph::compound_placement::common_uncle::tests::common_uncle_siblings_use_the_largest_group"
+  ],
   "internal/quality/inspection_test.go#TestInteriorCrossingsDistinguishForksFromThroughCrossings": [
     "quality::routes::inspection_tests::interior_crossings_distinguish_forks_from_through_crossings"
   ],

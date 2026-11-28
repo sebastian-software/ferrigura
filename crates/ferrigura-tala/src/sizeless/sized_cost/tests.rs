@@ -43,6 +43,7 @@ fn fixture(n: usize, incoming: &[bool]) -> EdgeCost {
         turn_cost: 1.0,
         max_edge_length: 0.0,
         obstacle_order: (0..n).collect(),
+        common_uncles: Vec::new(),
         nears: Vec::new(),
         herds: Vec::new(),
         herd_fences: [0.0; 4],

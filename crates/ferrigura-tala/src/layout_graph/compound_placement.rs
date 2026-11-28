@@ -10,6 +10,7 @@ use super::hierarchy_preprocess::{Abduction, Scope};
 use super::{LayoutGraph, Shape, tree_preprocess::TreePreprocess};
 use crate::Error;
 
+mod common_uncle;
 pub(super) mod fitting;
 mod herding;
 pub(super) mod leaf;

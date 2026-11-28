@@ -45,6 +45,7 @@ pub(super) struct EdgeCost {
     max_edge_length: f64,
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
+    common_uncles: Vec<Vec<usize>>,
     herds: Vec<Option<HerdSide>>,
     herd_fences: [f64; 4],
     fixed_herds: Vec<Option<HerdFence>>,
@@ -108,6 +109,7 @@ impl EdgeCost {
             max_edge_length: maximum_length,
             obstacle_order: obstacle_order.to_vec(),
             nears: Vec::new(),
+            common_uncles: Vec::new(),
             herds: Vec::new(),
             herd_fences: [0.0; 4],
             fixed_herds: Vec::new(),
@@ -131,6 +133,10 @@ impl EdgeCost {
         )?);
         self.directions = directions;
         Ok(())
+    }
+
+    pub(super) fn set_common_uncles(&mut self, groups: Vec<Vec<usize>>) {
+        self.common_uncles = groups;
     }
 
     pub(super) fn set_global_proximity(
@@ -498,10 +504,23 @@ impl EdgeCost {
             } else {
                 total -= distance - self.cell_size;
             }
-        } else if !self
-            .frames
-            .as_ref()
-            .is_some_and(|frames| frames.contains_frame(node))
+        }
+        if let Some(siblings) = self.common_uncles.get(node) {
+            total += uncle_penalty(
+                siblings,
+                self.cell_size,
+                |index| {
+                    let body = &nodes[index];
+                    (Bounds::from(body), [body.width, body.height])
+                },
+                work,
+            )?;
+        }
+        if self.herd_fence(node).is_none()
+            && !self
+                .frames
+                .as_ref()
+                .is_some_and(|frames| frames.contains_frame(node))
         {
             total += self.flow_continuity(node, nodes);
         }
@@ -596,6 +615,97 @@ pub(super) struct Bounds {
     top: f64,
     right: f64,
     bottom: f64,
+}
+
+// D2 internal/placementcost/axis.go uses the real body sizes even during
+// sizeless search. A pair scores zero only when its boxes are diagonal.
+pub(super) fn axis_score(
+    adjacent: &[usize],
+    geometry: impl Fn(usize) -> (Bounds, [f64; 2]),
+) -> f64 {
+    match adjacent {
+        [] | [_] => return 1.0,
+        [first, second] => {
+            return f64::from(
+                !geometry(*first)
+                    .0
+                    .direction_relative_to(geometry(*second).0)
+                    .is_some_and(|angle| angle.abs() % 2 == 1),
+            );
+        }
+        _ => {}
+    }
+    for across in [1, 0] {
+        let largest = adjacent
+            .iter()
+            .copied()
+            .reduce(|old, index| {
+                if geometry(index).1[across] > geometry(old).1[across] {
+                    index
+                } else {
+                    old
+                }
+            })
+            .expect("at least three siblings");
+        let (anchor, sizes) = geometry(largest);
+        let others = || adjacent.iter().copied().filter(|&index| index != largest);
+        let aligned = |index| {
+            let direction = geometry(index).0.direction_relative_to(anchor);
+            if across == 1 {
+                matches!(direction, Some(-2 | 2))
+            } else {
+                matches!(direction, Some(0 | 4))
+            }
+        };
+        if !others().all(aligned) {
+            continue;
+        }
+        let extent = |bounds: Bounds| match across {
+            0 => [bounds.left, bounds.right],
+            _ => [bounds.top, bounds.bottom],
+        };
+        let [start, _] = extent(anchor);
+        let span = sizes[across];
+        let mut score = 0.0;
+        for index in others() {
+            let (neighbor, sizes) = geometry(index);
+            let [minimum, maximum] = extent(neighbor);
+            let mut contribution = 0.0;
+            for fraction in [0.25, 0.5, 0.75] {
+                let coordinate = start + fraction * span;
+                if minimum <= coordinate && coordinate <= maximum {
+                    contribution += 0.33;
+                }
+            }
+            if sizes[across] < 0.25 * span {
+                contribution *= 3.0;
+            } else if sizes[across] < 0.75 * span {
+                contribution *= 2.0;
+            }
+            score += if contribution == 0.99 {
+                1.0
+            } else {
+                contribution
+            };
+        }
+        let count = u32::try_from(adjacent.len() - 1).expect("validated sibling count");
+        return (score / f64::from(count)).max(0.33);
+    }
+    0.0
+}
+
+pub(super) fn uncle_penalty(
+    siblings: &[usize],
+    scale: f64,
+    geometry: impl Fn(usize) -> (Bounds, [f64; 2]),
+    work: &mut Work,
+) -> Result<f64, Error> {
+    if siblings.len() < 2 {
+        return Ok(0.0);
+    }
+    work.add(siblings.len())?;
+    let count = u32::try_from(siblings.len() - 1).map_err(|_| Error::WorkLimit)?;
+    Ok(scale * (1.0 - axis_score(siblings, geometry)) * f64::from(count))
 }
 
 impl From<&NodeGeometry> for Bounds {

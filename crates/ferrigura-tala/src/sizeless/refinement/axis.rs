@@ -320,61 +320,10 @@ impl Refinement<'_> {
     }
 
     pub(super) fn axis_score(&self, adjacent: &[usize]) -> f64 {
-        if let [a, b] = adjacent {
-            return f64::from(
-                !self
-                    .orientation(*a, *b)
-                    .is_some_and(|angle| angle.abs() % 2 == 1),
-            );
-        }
-        for along in [Axis::Horizontal, Axis::Vertical] {
-            let across = along.opposite();
-            let size = |body: &NodeGeometry| match across {
-                Axis::Horizontal => body.width,
-                Axis::Vertical => body.height,
-            };
-            let largest = adjacent
-                .iter()
-                .copied()
-                .reduce(|old, index| {
-                    if size(&self.nodes[index]) > size(&self.nodes[old]) {
-                        index
-                    } else {
-                        old
-                    }
-                })
-                .expect("has adjacent boxes");
-            let neighbors = || adjacent.iter().copied().filter(|&index| index != largest);
-            let is_aligned = |index| match along {
-                Axis::Horizontal => matches!(self.orientation(index, largest), Some(-2 | 2)),
-                Axis::Vertical => matches!(self.orientation(index, largest), Some(0 | 4)),
-            };
-            if !neighbors().all(is_aligned) {
-                continue;
-            }
-            let anchor = &self.nodes[largest];
-            let score = neighbors()
-                .map(|index| {
-                    let body = &self.nodes[index];
-                    let mut node_score = 0.0;
-                    for fraction in [0.25, 0.5, 0.75] {
-                        let position = start(across, anchor) + fraction * size(anchor);
-                        if start(across, body) <= position && position <= end(across, body) {
-                            node_score += 0.33;
-                        }
-                    }
-                    if size(body) < 0.25 * size(anchor) {
-                        node_score *= 3.0;
-                    } else if size(body) < 0.75 * size(anchor) {
-                        node_score *= 2.0;
-                    }
-                    if node_score == 0.99 { 1.0 } else { node_score }
-                })
-                .sum::<f64>();
-            let count = u32::try_from(adjacent.len() - 1).expect("validated node count");
-            return (score / f64::from(count)).max(0.33);
-        }
-        0.0
+        super::super::sized_cost::axis_score(adjacent, |index| {
+            let node = &self.nodes[index];
+            (Bounds::from(node), [node.width, node.height])
+        })
     }
 }
 

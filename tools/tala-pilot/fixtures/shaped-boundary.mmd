@@ -1,0 +1,10 @@
+flowchart LR
+  subgraph staging["Release staging"]
+    check{Check}
+    review((Review))
+    publish([Publish])
+    archive[(Archive)]
+    check --> review --> publish --> archive --> check
+  end
+  archive --> receipt[Receipt]
+  receipt --> check

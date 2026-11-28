@@ -194,6 +194,17 @@ impl SizedOptimizer {
         nears: &[Vec<usize>],
         herds: &[Option<HerdSide>],
     ) -> Result<Self, Error> {
+        Self::new_with_scope_proximity(graph, seed, order, nears, herds, Vec::new())
+    }
+
+    fn new_with_scope_proximity(
+        graph: &Graph,
+        seed: i64,
+        order: PlacementOrder<'_>,
+        nears: &[Vec<usize>],
+        herds: &[Option<HerdSide>],
+        common_uncles: Vec<Vec<usize>>,
+    ) -> Result<Self, Error> {
         let ranks = order_ranks(graph.nodes.len(), order.entities)?;
         let nears = ordered_nears(nears, &ranks)?;
         let herds = if herds.len() == graph.nodes.len() {
@@ -201,8 +212,9 @@ impl SizedOptimizer {
         } else {
             return Err(Error::InvalidGraph);
         };
-        let state = prepare_transition(graph, seed, ranks, &nears)?;
+        let state = prepare_transition(graph, seed, ranks, &nears, &common_uncles)?;
         let mut optimizer = Self::from_transition(graph, state, order.obstacles)?;
+        optimizer.scorer.set_common_uncles(common_uncles);
         optimizer
             .scorer
             .set_proximity(nears, herds, &optimizer.state.nodes);

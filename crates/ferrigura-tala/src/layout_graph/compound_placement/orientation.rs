@@ -473,6 +473,7 @@ mod tests {
             node_slots: &node_slots,
             edge_slots: &edge_slots,
             interiors: &HashMap::new(),
+            common_uncles: &vec![None; graph.nodes.len()],
         };
         let herds = Herds::new(&graph, &node_slots, &[]).unwrap();
         let mut nodes = [0.0, 400.0, 800.0]

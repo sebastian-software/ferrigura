@@ -137,7 +137,7 @@ pub fn phase_with_nears(
 ) -> Result<Grid, Error> {
     let ranks = order_ranks(graph.nodes.len(), entity_order)?;
     let nears = ordered_nears(nears, &ranks)?;
-    Ok(run_with_nears(graph, seed, first_pass_only, &ranks, &nears)?.grid)
+    Ok(run_with_nears(graph, seed, first_pass_only, &ranks, &nears, &[])?.grid)
 }
 
 fn ordered_nears(nears: &[Vec<usize>], ranks: &[usize]) -> Result<Vec<Vec<usize>>, Error> {
@@ -193,12 +193,14 @@ fn run(
     first_pass_only: bool,
     ranks: &[usize],
 ) -> Result<PhaseState, Error> {
-    run_with_nears(graph, seed, first_pass_only, ranks, &[])
+    run_with_nears(graph, seed, first_pass_only, ranks, &[], &[])
 }
 
 struct GridCost<'a> {
     adjacency: &'a [Vec<Neighbor>],
     nears: &'a [Vec<usize>],
+    common_uncles: &'a [Vec<usize>],
+    measured: &'a [crate::Node],
     direction: Option<i32>,
 }
 
@@ -220,7 +222,27 @@ impl GridCost<'_> {
             .map(|&near| near_distance(positions[node], positions[near]))
             .reduce(f64::min)
             .unwrap_or(0.0);
-        Ok(edges + gap)
+        let mut total = edges + gap;
+        if let Some(siblings) = self.common_uncles.get(node) {
+            total += sized_cost::uncle_penalty(
+                siblings,
+                1.0,
+                |index| {
+                    let node = &self.measured[index];
+                    let (x, y) = positions[index];
+                    let origin = crate::Point {
+                        x: f64::from(x),
+                        y: f64::from(y),
+                    };
+                    (
+                        sized_cost::Bounds::rectangle(origin, node.width, node.height),
+                        [node.width, node.height],
+                    )
+                },
+                work,
+            )?;
+        }
+        Ok(total)
     }
 }
 
@@ -230,6 +252,7 @@ fn run_with_nears(
     first_pass_only: bool,
     ranks: &[usize],
     nears: &[Vec<usize>],
+    common_uncles: &[Vec<usize>],
 ) -> Result<PhaseState, Error> {
     let mut grid = initialize_with_nears(graph, nears)?;
     if seed % 2 == 0
@@ -251,6 +274,8 @@ fn run_with_nears(
     let cost = GridCost {
         adjacency: &adjacency,
         nears,
+        common_uncles,
+        measured: &graph.nodes,
         direction: preferred_direction(graph)?,
     };
     let mut positions = grid

@@ -9,7 +9,7 @@ assert(reference && ferrigura && rust, 'Pass the Go, Ferrigura, and native Rust 
 
 let candidates = 0;
 let routes = 0;
-for (const fixture of ['shaped-inventory', 'shaped-workflow']) {
+for (const fixture of ['shaped-boundary', 'shaped-inventory', 'shaped-workflow']) {
   const source = fileURLToPath(new URL(`fixtures/${fixture}.mmd`, import.meta.url));
   const options = { encoding: 'utf8', timeout: 60_000 };
   const input = execFileSync(ferrigura, ['measure', source], options);
