@@ -9,7 +9,7 @@ use crate::layout_graph::LayoutGraph;
 use crate::{EdgeGeometry, Error, MAX_EDGES, MAX_NODES};
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 const MAX_WORK: usize = (MAX_NODES + MAX_EDGES) * 1024;
 
@@ -62,7 +62,7 @@ pub(crate) fn validate(graph: &LayoutGraph, routes: &[EdgeGeometry]) -> Result<(
     Ok(())
 }
 
-fn spend(work: &mut usize, count: usize) -> Result<(), Error> {
+pub(super) fn spend(work: &mut usize, count: usize) -> Result<(), Error> {
     *work = work.checked_sub(count).ok_or(Error::WorkLimit)?;
     Ok(())
 }

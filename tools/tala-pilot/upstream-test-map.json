@@ -71,6 +71,12 @@
   "internal/labeling/refine_test.go#TestSharedSegmentsPreserveExclusiveGaps": [
     "labeling::ordinary::tests::shared_routes_leave_exclusive_gaps_between_occupied_intervals"
   ],
+  "internal/packing/correctness_test.go#TestPackDoesNotMoveRoutedChildAttachedToContainer": [
+    "placement::routed_container::packing::tests::keeps_the_routed_child_attached_to_the_frame"
+  ],
+  "internal/packing/correctness_test.go#TestPackPreservesRoutedRectangularContainerWhenShrinkChangesAttachedSide": [
+    "placement::routed_container::packing::tests::keeps_the_complete_attached_side_when_the_children_move"
+  ],
   "internal/packing/correctness_test.go#TestPackRejectsDescendantEdgeInventoryMismatch": [
     "placement::routed_inventory::tests::rejects_mismatched_descendant_route_inventory"
   ],

@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use super::routed_inventory::spend;
 use super::{COMPONENT_GAP, TEMPORARY_OFFSET, Tile, component_bounds, corners, footprint};
 use crate::initialize::placement_adjacency;
 use crate::routing::{LoopExtents, loops_by_host, rectangle_loop_extents};
@@ -132,6 +133,8 @@ pub(crate) fn repack_compound_scope(
         frame: scope.frame,
         anchors: scope.anchors,
         ancestors: Some(scope.ancestors),
+        allow_above: true,
+        allow_left: true,
     }
     .repack();
     if let Some(packed) = packed {
@@ -140,6 +143,40 @@ pub(crate) fn repack_compound_scope(
     } else {
         Ok(false)
     }
+}
+
+pub(super) struct PackedRoutes<'a> {
+    pub endpoints: &'a [[usize; 2]],
+    pub paths: &'a [EdgeGeometry],
+    pub anchors: &'a [usize],
+    pub allow_above: bool,
+    pub allow_left: bool,
+}
+
+pub(super) fn repack_routed_scope(
+    nodes: &[NodeGeometry],
+    scope: PackScope<'_>,
+    routes: PackedRoutes<'_>,
+    work: &mut usize,
+) -> Result<Option<Vec<NodeGeometry>>, Error> {
+    let reserves = vec![LoopExtents::default(); nodes.len()];
+    let paths: Vec<_> = routes.paths.iter().collect();
+    Pack {
+        original: nodes,
+        reserves: &reserves,
+        components: scope.components,
+        neighbors: &[],
+        edges: routes.endpoints,
+        route_anchors: routes.anchors,
+        routed: Some(&paths),
+        children: Some(scope.children),
+        frame: scope.frame,
+        anchors: scope.anchors,
+        ancestors: Some(scope.ancestors),
+        allow_above: routes.allow_above,
+        allow_left: routes.allow_left,
+    }
+    .repack_guarded(work)
 }
 
 struct Repacked {
@@ -240,6 +277,8 @@ fn repack_positions(
         frame: None,
         anchors: &[],
         ancestors: None,
+        allow_above: true,
+        allow_left: true,
     }
     .repack();
     Ok(packed.map(|nodes| Repacked {
@@ -260,11 +299,22 @@ struct Pack<'a> {
     frame: Option<PackFrame>,
     anchors: &'a [Vec<usize>],
     ancestors: Option<&'a [Vec<usize>]>,
+    allow_above: bool,
+    allow_left: bool,
 }
 
 impl Pack<'_> {
     fn repack(&self) -> Option<Vec<NodeGeometry>> {
-        let (first, _) = self.bounds(self.original, &self.components[0]);
+        let mut work = usize::MAX;
+        self.repack_guarded(&mut work).ok().flatten()
+    }
+
+    fn repack_guarded(&self, work: &mut usize) -> Result<Option<Vec<NodeGeometry>>, Error> {
+        let Some(first_group) = self.components.first() else {
+            return Ok(None);
+        };
+        spend(work, self.original.len())?;
+        let (first, _) = self.bounds(self.original, first_group);
         let start = self.frame.map_or(first, |frame| frame.anchor);
         let whole: Vec<_> = self.components.iter().flatten().copied().collect();
         let score_nodes = self.children.unwrap_or(&whole);
@@ -292,6 +342,7 @@ impl Pack<'_> {
         }
         let mut packed = groups.iter().flatten().copied().collect::<Vec<_>>();
         let mut used = Vec::new();
+        self.charge_segment_scan(work, packed.len())?;
         let mut segments = self.packed_segments(
             &nodes,
             &packed,
@@ -301,6 +352,10 @@ impl Pack<'_> {
             let moving = &self.components[index];
             let (trial_start, trial_end) = self.bounds(&nodes, moving);
             let extents = difference(trial_end, trial_start);
+            spend(
+                work,
+                packed.len().saturating_mul(packed.len()) + moving.len(),
+            )?;
             let points = self.candidates(&nodes, &groups, moving, &used, start, extents);
             let gaps = self.smallest_extents(&nodes, &groups);
             let mut together = packed.clone();
@@ -315,6 +370,11 @@ impl Pack<'_> {
             let mut best = None;
             let mut score = f64::INFINITY;
             for point in points {
+                self.charge_segment_scan(work, moving.len())?;
+                spend(
+                    work,
+                    1 + moving.len().saturating_mul(packed.len() + segments.len()),
+                )?;
                 let translation = difference(point, trial_start);
                 shift(&mut nodes, moving, translation);
                 let expands_frame = self.frame.is_some_and(|frame| {
@@ -341,15 +401,28 @@ impl Pack<'_> {
                     nodes[node].y = position.y;
                 }
             }
-            let best = best?;
+            let Some(best) = best else {
+                return Ok(None);
+            };
             shift(&mut nodes, moving, difference(best, trial_start));
             used.push(best);
             packed.extend_from_slice(moving);
             groups.push(moving.clone());
             let future = self.smallest_extents(&nodes, &self.components[index + 1..]);
+            self.charge_segment_scan(work, moving.len())?;
             segments.extend(self.packed_segments(&nodes, moving, future));
         }
-        (self.score(&nodes, score_nodes) <= baseline).then_some(nodes)
+        Ok((self.score(&nodes, score_nodes) <= baseline).then_some(nodes))
+    }
+
+    fn charge_segment_scan(&self, work: &mut usize, nodes: usize) -> Result<(), Error> {
+        let points = self
+            .routed
+            .map_or(0, |paths| paths.iter().map(|path| path.points.len()).sum());
+        spend(
+            work,
+            1 + self.edges.len().saturating_mul(1 + 2 * nodes) + points,
+        )
     }
 
     fn candidates(
@@ -437,14 +510,18 @@ impl Pack<'_> {
             .collect::<Vec<_>>();
         let above = top - size.y - COMPONENT_GAP;
         let before = left - size.x - COMPONENT_GAP;
-        points.extend([
-            Point { x: left, y: above },
-            Point { x: before, y: top },
-            Point {
+        if self.allow_above {
+            points.push(Point { x: left, y: above });
+        }
+        if self.allow_left {
+            points.push(Point { x: before, y: top });
+        }
+        if self.allow_above && self.allow_left {
+            points.push(Point {
                 x: before,
                 y: above,
-            },
-        ]);
+            });
+        }
         points.extend(original);
         points
     }
@@ -472,7 +549,19 @@ impl Pack<'_> {
         };
         let mut segments = Vec::new();
         for (index, (&[source, target], route)) in self.edges.iter().zip(routes).enumerate() {
-            if !indices.contains(&source) || !indices.contains(&target) {
+            let inside = |node: usize| {
+                self.frame.is_none_or(|frame| {
+                    self.ancestors
+                        .is_some_and(|all| all[node].contains(&frame.index))
+                }) && indices.contains(&node)
+            };
+            let [from_here, to_here] = [inside(source), inside(target)];
+            let included = if self.frame.is_some() {
+                from_here || to_here
+            } else {
+                from_here && to_here
+            };
+            if !included {
                 continue;
             }
             // Go shifts an edge using the first incident node in the component

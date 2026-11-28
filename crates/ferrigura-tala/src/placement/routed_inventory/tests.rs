@@ -84,7 +84,10 @@ fn rejects_without_changing_geometry(graph: &LayoutGraph, layout: &Layout) {
 type Body<'a> = (&'a str, Option<&'a str>, [f64; 4]);
 type Wire<'a> = (&'a str, &'a str, &'a [[f64; 2]]);
 
-fn positioned(bodies: &[Body<'_>], wires: &[Wire<'_>]) -> (LayoutGraph, Layout) {
+pub(in crate::placement) fn positioned(
+    bodies: &[Body<'_>],
+    wires: &[Wire<'_>],
+) -> (LayoutGraph, Layout) {
     let nodes: Vec<_> = bodies
         .iter()
         .map(|&(id, parent, [_, _, width, height])| {

@@ -11,6 +11,9 @@ use crate::{Error, Point};
 #[cfg(test)]
 mod tests;
 
+mod packing;
+pub(crate) use packing::pack_compounds;
+
 #[derive(PartialEq)]
 pub(super) enum Intersection {
     Invalid,

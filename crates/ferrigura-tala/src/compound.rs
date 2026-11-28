@@ -370,7 +370,7 @@ fn complete(graph: &LayoutGraph, mut layout: Layout) -> Result<Completion, Error
         edge.points = path;
     }
     crate::balance::balance_translated(graph, &mut layout)?;
-    crate::placement::routed_inventory::validate(graph, &layout.edges)?;
+    crate::placement::pack_compounds(graph, &mut layout)?;
     let mut paths = take_paths(&mut layout);
     let bodies: Vec<_> = layout.nodes.iter().map(body_box).collect();
     // Compound placement currently admits graphs without loops.
