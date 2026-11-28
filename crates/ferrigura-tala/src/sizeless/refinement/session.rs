@@ -206,7 +206,7 @@ impl Refinement<'_> {
             [
                 self.scorer.scoring_cell_size(),
                 self.scorer.turn_cost(),
-                0.0,
+                self.non_center_port_cost.get(),
                 self.crossing_cost,
             ],
         )

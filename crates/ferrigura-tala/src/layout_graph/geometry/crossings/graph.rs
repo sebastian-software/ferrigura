@@ -4,9 +4,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use super::{SCORING_POLL_INTERVAL, segments_cross};
+use super::segments_cross;
 use crate::Point;
-use crate::limits::{Cancellation, WorkError, WorkGuard};
+use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 
 const MAX_RETAINED_ENTRIES: usize = 4096;
 
@@ -142,38 +142,6 @@ pub(crate) fn positioned_edges_cross(
     [next_start, next_end]: [Point; 2],
 ) -> bool {
     a != c && a != d && b != c && b != d && segments_cross(start, end, next_start, next_end)
-}
-
-struct ScoringPoll<'a> {
-    guard: WorkGuard<'a>,
-    signal_pending: Option<usize>,
-}
-
-impl<'a> ScoringPoll<'a> {
-    fn new(cancellation: Cancellation<'a>) -> Result<Self, WorkError> {
-        Ok(Self {
-            guard: WorkGuard::new(cancellation, "EdgeLength", i64::MAX)?,
-            signal_pending: matches!(cancellation, Cancellation::Signal(_)).then_some(0),
-        })
-    }
-
-    fn at(&mut self, iteration: usize) -> Result<(), WorkError> {
-        if iteration.is_multiple_of(SCORING_POLL_INTERVAL) {
-            return self.check();
-        }
-        Ok(())
-    }
-
-    fn check(&mut self) -> Result<(), WorkError> {
-        if let Some(pending) = &mut self.signal_pending {
-            *pending += 1;
-            if *pending < SCORING_POLL_INTERVAL {
-                return Ok(());
-            }
-            *pending = 0;
-        }
-        self.guard.check()
-    }
 }
 
 #[cfg(test)]

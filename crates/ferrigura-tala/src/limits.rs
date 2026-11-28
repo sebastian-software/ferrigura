@@ -4,6 +4,7 @@
 use std::fmt;
 
 mod optimization;
+pub(crate) mod scoring;
 mod sort;
 pub use optimization::{
     MAX_OPTIMIZATION_WORK_UNITS, OptimizationError, OptimizationErrorKind, OptimizationWorkGuard,

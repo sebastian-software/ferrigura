@@ -420,6 +420,9 @@
   "internal/placement/transpose_test.go#TestTransposeRejectsDiagonalSecondNeighbor": [
     "sizeless::sized_candidates::tests::transpose_rejects_the_second_neighbor_when_diagonal"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestContainerAlignmentCanceledDuringPairScan": [
+    "sizeless::refinement::axis::containers::tests::container_alignment_cancellation_at_pair_entry_publishes_no_score"
+  ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsCanceledDuringGroupingReleasesScratch": [
     "layout_graph::geometry::crossings::graph::tests::cancelling_graph_crossing_grouping_releases_scratch_for_the_next_graph"
   ],

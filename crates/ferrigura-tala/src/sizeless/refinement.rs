@@ -6,6 +6,7 @@
 // Ported from pinned D2 TALA: internal/placement/stages.go,
 // internal/placementcost/graph.go and internal/layoutgraph/segment_crossing.go.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use serde::Serialize;
@@ -520,8 +521,8 @@ struct Refinement<'a> {
     loops: Vec<LoopExtents>,
     scorer: EdgeCost,
     edge_length_cache: session::PlacementCostCache,
+    non_center_port_cost: Cell<f64>,
     crossing_cost: f64,
-    non_center_port_cost: Option<f64>,
     compound: Option<Compound<'a>>,
     tree_members: Option<&'a [bool]>,
     tree_sentinels: Option<&'a [bool]>,
@@ -590,13 +591,13 @@ impl<'a> Refinement<'a> {
             order: order.obstacles,
             ranks: order_ranks(bodies.len(), order.entities)?,
             edge_length_cache: session::PlacementCostCache::new(bodies.len(), &edges),
+            non_center_port_cost: Cell::new(0.0),
             edges,
             adjacency,
             gaps,
             loops,
             scorer,
             crossing_cost,
-            non_center_port_cost: None,
             compound: None,
             tree_members: None,
             tree_sentinels: None,
