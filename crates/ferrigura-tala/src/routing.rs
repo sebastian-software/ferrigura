@@ -23,7 +23,7 @@ use crate::{Edge, EdgeGeometry, Error, Graph, NodeGeometry, Point};
 mod positioned_loops;
 mod shaped_loops;
 pub(crate) use positioned_loops::{LoopOrderEntry, plan_selected_rectangle_loops};
-pub(crate) use shaped_loops::{first_positioned_shape_loop, isolated_shaped_loop};
+pub(crate) use shaped_loops::isolated_shaped_loop;
 
 const SHARED_PORT_LOOP_GAP: f64 = 30.0;
 pub(super) const SIDE_EDGE_SPACING: f64 = 40.0;
