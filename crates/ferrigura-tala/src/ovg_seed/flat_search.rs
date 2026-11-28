@@ -42,6 +42,7 @@ mod labeled_lanes;
 pub use labeled_lanes::{can_refine_labeled_lanes, refine_labeled_lanes};
 mod line;
 mod nudge_channels;
+pub(crate) use nudge_channels::nudge_edge_channels_with_shapes;
 pub(crate) use nudge_channels::safety::{
     count_text_occlusions_with_bodies, enters_box, enters_inset, same_direction,
 };
@@ -50,6 +51,7 @@ mod port_swap;
 mod reorder_duplicates;
 pub(crate) use reorder_duplicates::reorder_duplicate_routes;
 mod selected_labels;
+pub(crate) use selected_labels::selected_routes_are_safe_with_bodies;
 mod shape_trace;
 pub use shape_trace::{PositionedOutline, ShapeOutline, trace_shape_border, trace_shape_borders};
 mod shortcut;
@@ -62,6 +64,7 @@ pub use selected_labels::{
     selected_routes_are_safe,
 };
 pub use shortcut::shortcut_edge_routes;
+pub(crate) use shortcut::shortcut_edge_routes_with_bodies;
 
 const CONNECTED_NODE_GAP: f64 = 60.0;
 const TURN_MULTIPLIER: f64 = 0.125;

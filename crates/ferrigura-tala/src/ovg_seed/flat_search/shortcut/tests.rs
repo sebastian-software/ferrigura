@@ -305,11 +305,63 @@ fn shortcut_work_exhaustion_after_a_useful_mutation_restores_every_route() {
     let mut paths = input.clone();
     let mut work = usize::MAX - completed_work - 1;
     assert_eq!(
-        shortcut_stage(&drawing, &edges, &mut paths, &[false; 2], &[], &mut work),
+        shortcut_stage(
+            &drawing,
+            &edges,
+            &mut paths,
+            &[false; 2],
+            &[],
+            |_| true,
+            &mut work
+        ),
         Err(Error::WorkLimit)
     );
     assert_eq!(paths, input);
     let mut work = usize::MAX - completed_work - 1;
     shortcut_edge_routes(&drawing, &edges, &mut paths, &[false; 2], &[], &mut work).unwrap();
     assert_eq!(paths, input);
+}
+
+#[test]
+fn shortcut_envelope_of_eight_staircases_honors_the_pinned_budget() {
+    let mut drawing = Vec::new();
+    let mut edges = Vec::new();
+    let mut before = Vec::new();
+    for index in 0..8 {
+        let y = f64::from(index) * 2000.0;
+        let offset = drawing.len();
+        drawing.push(node(0.0, y, 100.0, 100.0));
+        drawing.push(node(1700.0, y + 1500.0, 100.0, 100.0));
+        edges.push(edge([offset, offset + 1]));
+        let mut point = Point {
+            x: 100.0,
+            y: y + 50.0,
+        };
+        let mut path = vec![point];
+        for leg in 0..31 {
+            if leg % 2 == 0 {
+                point.x += 100.0;
+            } else {
+                point.y += 100.0;
+            }
+            path.push(point);
+        }
+        before.push(path);
+    }
+    assert_eq!(before.iter().map(Vec::len).sum::<usize>(), INPUT_LIMIT);
+    let mut after = before.clone();
+    let mut work = 10_000;
+    assert_eq!(
+        shortcut_stage(
+            &drawing,
+            &edges,
+            &mut after,
+            &[false; 8],
+            &[],
+            |_| true,
+            &mut work
+        ),
+        Err(Error::WorkLimit)
+    );
+    assert_eq!(after, before);
 }

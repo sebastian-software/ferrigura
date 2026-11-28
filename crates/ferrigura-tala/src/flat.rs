@@ -10,10 +10,11 @@ use crate::layout_graph::LayoutGraph;
 use crate::ovg_seed::flat_search::{
     Appearance, DetourNode, DetourPolicy, FixedLoop, FlatSearch, OrdinaryEdge, PositionedOutline,
     PositionedText, Rectangle, SelectedNodeText, SelectedRouteLabels, SelectedRouteText, TextOwner,
-    Weights, can_refine_labeled_lanes, count_text_occlusions, count_text_occlusions_with_bodies,
-    nudge_edge_channels, refine_labeled_lanes, refine_ordinary_detours_with_policy,
+    Weights, can_refine_labeled_lanes, count_text_occlusions_with_bodies,
+    nudge_edge_channels_with_shapes, refine_labeled_lanes, refine_ordinary_detours_with_policy,
     refine_ordinary_fan_lanes, refine_ordinary_label_routes, reorder_duplicate_routes,
-    selected_routes_are_safe, shortcut_edge_routes, swap_ports, trace_shape_borders,
+    selected_routes_are_safe_with_bodies, shortcut_edge_routes_with_bodies, swap_ports,
+    trace_shape_borders,
 };
 use crate::ovg_seed::{PortShape, linked_visibility_with_port_shapes};
 use crate::quality::{Box, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode};
@@ -257,8 +258,9 @@ impl FlatWorkspace {
             .map(|edge| ordinary_edge([edge.from, edge.to], [edge.source_arrow, edge.target_arrow]))
             .collect();
         let labeled: Vec<_> = edge_labels.iter().map(Option::is_some).collect();
-        finish_routes(
+        finish_shaped_routes(
             &nodes,
+            &shapes,
             &connectors,
             &mut paths,
             &labeled,
@@ -615,12 +617,12 @@ impl FlatCandidate {
         }
 
         let mut work = MAX_ROUTE_STAGE_WORK;
-        let safe = selected_routes_are_safe(
+        let safe = selected_routes_are_safe_with_bodies(
             &self.nodes,
             &connectors,
             &baseline,
             &paths,
-            &self.node_text,
+            (&self.node_text, |node| rectangular[node]),
             |edge, path, _| Ok(self.route_text(edge, path, false)),
             &mut work,
         )?;
@@ -670,6 +672,27 @@ pub(crate) fn finish_routes(
     node_labels: &[Option<Box>],
     edge_labels: &[Option<RoutedLabel>],
 ) -> Result<(), Error> {
+    let shapes = vec![PortShape::Square; nodes.len()];
+    finish_shaped_routes(
+        nodes,
+        &shapes,
+        edges,
+        paths,
+        labeled,
+        node_labels,
+        edge_labels,
+    )
+}
+
+fn finish_shaped_routes(
+    nodes: &[NodeGeometry],
+    shapes: &[PortShape],
+    edges: &[OrdinaryEdge],
+    paths: &mut [Vec<Point>],
+    labeled: &[bool],
+    node_labels: &[Option<Box>],
+    edge_labels: &[Option<RoutedLabel>],
+) -> Result<(), Error> {
     let positioned_nodes: Vec<_> = node_labels
         .iter()
         .enumerate()
@@ -706,13 +729,36 @@ pub(crate) fn finish_routes(
             ))
             .collect::<Vec<_>>()
     };
+    let rectangular = |node| shapes[node] == PortShape::Square;
     let mut nudge_work = MAX_ROUTE_STAGE_WORK;
-    nudge_edge_channels(nodes, edges, paths, &mut nudge_work, |proposed, work| {
-        count_text_occlusions(nodes, edges, proposed, &positioned_text(proposed), work)
-    })?;
+    nudge_edge_channels_with_shapes(
+        nodes,
+        edges,
+        paths,
+        Some(shapes),
+        &mut nudge_work,
+        |proposed, work| {
+            count_text_occlusions_with_bodies(
+                nodes,
+                edges,
+                proposed,
+                &positioned_text(proposed),
+                rectangular,
+                work,
+            )
+        },
+    )?;
     let texts = positioned_text(paths);
     let mut shortcut_work = MAX_ROUTE_STAGE_WORK;
-    shortcut_edge_routes(nodes, edges, paths, labeled, &texts, &mut shortcut_work)
+    shortcut_edge_routes_with_bodies(
+        nodes,
+        edges,
+        paths,
+        labeled,
+        &texts,
+        rectangular,
+        &mut shortcut_work,
+    )
 }
 
 pub(crate) fn body_box(body: &NodeGeometry) -> Box {

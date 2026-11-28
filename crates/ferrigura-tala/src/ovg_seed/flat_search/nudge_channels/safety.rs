@@ -21,10 +21,11 @@ pub(in crate::ovg_seed::flat_search) struct Metrics {
     pub length: f64,
 }
 
-pub(in crate::ovg_seed::flat_search) fn inspect(
+pub(crate) fn inspect(
     nodes: &[NodeGeometry],
     edges: &[OrdinaryEdge],
     paths: &[Vec<Point>],
+    rectangular: impl Fn(usize) -> bool,
     work: &mut usize,
 ) -> Result<Metrics, Error> {
     let mut result = Metrics::default();
@@ -63,6 +64,9 @@ pub(in crate::ovg_seed::flat_search) fn inspect(
         }
         for (owner, node) in nodes.iter().enumerate() {
             step(work)?;
+            if !rectangular(owner) {
+                continue;
+            }
             for (leg, pair) in path.windows(2).enumerate() {
                 step(work)?;
                 if (leg == 0 && edge.owners[0] == owner)
