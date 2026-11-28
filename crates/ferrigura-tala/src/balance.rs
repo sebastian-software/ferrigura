@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 
+use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 mod crossings;
@@ -72,6 +73,32 @@ enum RouteMode {
     Ordinary,
     Locked,
     FixedApproaches,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ClusterBalance<'a> {
+    edge_clusters: &'a [[Option<usize>; 2]],
+    arrangements: &'a [Option<Arrangement>],
+}
+
+impl ClusterBalance<'_> {
+    fn shares_aligned_cluster(self, first: Rail, second: Rail, axis: Axis) -> bool {
+        let Some(first) = self.edge_clusters.get(first.edge) else {
+            return false;
+        };
+        let second = self.edge_clusters[second.edge];
+        // Source and target ownership are inspected in the first edge's order.
+        let shared = first
+            .iter()
+            .flatten()
+            .find(|&&cluster| second.contains(&Some(cluster)));
+        shared.is_some_and(|&cluster| {
+            matches!(
+                (axis, self.arrangements[cluster]),
+                (Axis::X, Some(Arrangement::Column)) | (Axis::Y, Some(Arrangement::Row))
+            )
+        })
+    }
 }
 
 struct BalanceWork<'a> {
@@ -243,6 +270,7 @@ pub(crate) fn balance_routes_with_tree_edges(
             .iter()
             .zip(tree_edges)
             .map(|(edge, &tree)| tree || edge.source == edge.target),
+        ClusterBalance::default(),
         MAX_REVERSAL_WORK,
     )
 }
@@ -256,6 +284,7 @@ fn balance_routes_with_work_limit(
     balance_positioned(
         layout,
         graph.edges.iter().map(|edge| edge.source == edge.target),
+        ClusterBalance::default(),
         reversal_work,
     )
 }
@@ -263,6 +292,8 @@ fn balance_routes_with_work_limit(
 pub(crate) fn balance_translated(
     graph: &crate::layout_graph::LayoutGraph,
     layout: &mut Layout,
+    membership: &[Option<usize>],
+    arrangements: &[Option<Arrangement>],
 ) -> Result<(), Error> {
     validate_geometry(layout)?;
     if graph.nodes.len() != layout.nodes.len()
@@ -274,9 +305,30 @@ pub(crate) fn balance_translated(
     {
         return Err(Error::InvalidGraph);
     }
+    let edge_clusters = if membership.is_empty() {
+        Vec::new()
+    } else {
+        if membership.len() != graph.nodes.len()
+            || membership
+                .iter()
+                .flatten()
+                .any(|&cluster| cluster >= arrangements.len())
+        {
+            return Err(Error::InvalidGraph);
+        }
+        graph
+            .edges
+            .iter()
+            .map(|edge| [membership[edge.from], membership[edge.to]])
+            .collect()
+    };
     balance_positioned(
         layout,
         graph.edges.iter().map(|edge| edge.from == edge.to),
+        ClusterBalance {
+            edge_clusters: &edge_clusters,
+            arrangements,
+        },
         MAX_REVERSAL_WORK,
     )
 }
@@ -284,6 +336,7 @@ pub(crate) fn balance_translated(
 fn balance_positioned(
     layout: &mut Layout,
     special: impl Iterator<Item = bool>,
+    clusters: ClusterBalance<'_>,
     mut reversal_work: usize,
 ) -> Result<(), Error> {
     let mut edges = layout.edges.clone();
@@ -302,6 +355,7 @@ fn balance_positioned(
         &layout.nodes,
         &mut edges,
         &modes,
+        clusters,
         &mut BalanceWork {
             rail: &mut balance_work,
             independent_reversal: Some(&mut reversal_work),
@@ -321,10 +375,11 @@ fn run_balance(
     nodes: &[NodeGeometry],
     edges: &mut [EdgeGeometry],
     modes: &[RouteMode],
+    clusters: ClusterBalance<'_>,
     work: &mut BalanceWork<'_>,
 ) -> Result<(), Error> {
     for axis in [Axis::X, Axis::Y] {
-        balance_axis(nodes, edges, modes, axis, work)?;
+        balance_axis(nodes, edges, modes, clusters, axis, work)?;
     }
     for (edge, &mode) in edges.iter_mut().zip(modes) {
         if mode == RouteMode::Locked {
@@ -410,6 +465,7 @@ fn balance_axis(
     nodes: &[NodeGeometry],
     edges: &mut [EdgeGeometry],
     modes: &[RouteMode],
+    clusters: ClusterBalance<'_>,
     axis: Axis,
     work: &mut BalanceWork<'_>,
 ) -> Result<(), Error> {
@@ -522,6 +578,7 @@ fn balance_axis(
             let rail = movable[index];
             let span = rail.span(edges, axis);
             let mut batch = vec![index];
+            let mut shared_batch = Vec::new();
             for (other_index, &other) in movable.iter().enumerate() {
                 charge_balance(work.rail, 1)?;
                 if other_index == index || done[other_index] {
@@ -533,12 +590,16 @@ fn balance_axis(
                 } else {
                     SEGMENT_SPACING_BUFFER
                 };
-                if (ranges[other_index] == range && span.overlap(other_span, buffer))
-                    || shared(span, other_span)
-                {
+                if ranges[other_index] == range && span.overlap(other_span, buffer) {
                     batch.push(other_index);
+                } else if shared(span, other_span)
+                    || ((span.position - other_span.position).abs() <= 1.0
+                        && clusters.shares_aligned_cluster(rail, other, axis))
+                {
+                    shared_batch.push(other_index);
                 }
             }
+            batch.extend(shared_batch);
 
             batch.sort_by(|&a, &b| {
                 let a = movable[a].span(edges, axis);

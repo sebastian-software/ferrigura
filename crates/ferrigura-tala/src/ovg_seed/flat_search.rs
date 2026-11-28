@@ -538,7 +538,7 @@ impl RouteCost<'_, '_, '_> {
         } else if self.routing.is_center[candidate.to] {
             cost = BASICALLY_INFINITY;
         } else if let Some((history, edge)) = &mut self.history {
-            match history.passage(edge, candidate, source_center, work)? {
+            match history.passage(edge, candidate, source_center, &self.routing.clusters, work)? {
                 Passage::Open => {}
                 Passage::Shared => cost = BASICALLY_INFINITY,
                 Passage::Crossing => cost += self.routing.weights.crossing,

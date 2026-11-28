@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // D2 TALA b463ea5, internal/routing/edge_postprocess_test.go.
 
-use super::balance_routes;
+use super::{ClusterBalance, MAX_REVERSAL_WORK, Range, balance_positioned, balance_routes};
+use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::{Edge, EdgeGeometry, Graph, Layout, Node, NodeGeometry, Point};
 
 type Coordinates = (f64, f64);
@@ -25,6 +26,84 @@ fn route<'a>(
         before,
         after,
     }
+}
+
+#[test]
+fn cluster_balancing() {
+    let nodes = [
+        [1349.0, 1232.0, 215.0, 126.0],
+        [1376.0, 1421.0, 162.0, 126.0],
+        [1387.0, 1610.0, 139.0, 126.0],
+        [1000.0, 1275.0, 160.0, 126.0],
+        [1000.0, 1421.0, 160.0, 126.0],
+        [1000.0, 1567.0, 160.0, 126.0],
+    ];
+    let paths: [&[[f64; 2]]; 5] = [
+        &[[1457.0, 1358.0], [1457.0, 1421.0]],
+        &[[1457.0, 1610.0], [1457.0, 1547.0]],
+        &[
+            [1376.0, 1484.0],
+            [1268.0, 1484.0],
+            [1268.0, 1338.0],
+            [1160.0, 1338.0],
+        ],
+        &[[1376.0, 1484.0], [1160.0, 1484.0]],
+        &[
+            [1376.0, 1484.0],
+            [1268.0, 1484.0],
+            [1268.0, 1630.0],
+            [1160.0, 1630.0],
+        ],
+    ];
+    let mut layout = Layout {
+        nodes: nodes
+            .into_iter()
+            .enumerate()
+            .map(|(i, [x, y, width, height])| NodeGeometry {
+                id: i.to_string(),
+                x,
+                y,
+                width,
+                height,
+            })
+            .collect(),
+        edges: paths
+            .iter()
+            .enumerate()
+            .map(|(i, path)| EdgeGeometry {
+                id: i.to_string(),
+                points: path.iter().map(|&[x, y]| Point { x, y }).collect(),
+                label: None,
+            })
+            .collect(),
+    };
+    let edges = [
+        [None, None],
+        [None, None],
+        [None, Some(0)],
+        [None, Some(0)],
+        [None, Some(0)],
+    ];
+    balance_positioned(
+        &mut layout,
+        std::iter::repeat_n(false, paths.len()),
+        ClusterBalance {
+            edge_clusters: &edges,
+            arrangements: &[Some(Arrangement::Column)],
+        },
+        MAX_REVERSAL_WORK,
+    )
+    .unwrap();
+    let [a, _, _, _, _, f] = nodes;
+    let distribution: Vec<_> = Range {
+        floor: f[0] + f[2],
+        ceil: a[0],
+    }
+    .slots(1)
+    .collect();
+    assert_eq!(distribution.len(), 1);
+    assert_eq!(layout.edges[4].points[1].x, distribution[0]);
+    assert_eq!(layout.edges[4].points[2].x, distribution[0]);
 }
 
 const VERTICAL_PAIR: [[f64; 4]; 2] = [[0.0, 0.0, 1000.0, 1000.0], [0.0, 2000.0, 1000.0, 1000.0]];

@@ -1,0 +1,28 @@
+flowchart LR
+  subgraph Campus
+    subgraph Frame
+      A["A"]
+      B["B"]
+      C["C"]
+    end
+    Peer0["Peer0"]
+    Peer2["Peer2"]
+    Peer1["Peer1"]
+    A --> B
+    B --> C
+    C --> A
+    Frame --> Peer0
+    Frame -->|Event 1| Peer2
+    Frame -->|Event 2| Peer1
+    Peer0 -->|Event 3| Peer1
+    Peer0 --> Frame
+    Peer0 --> Frame
+    Peer0 -->|Event 4| Peer2
+    Peer0 -->|Event 5| Peer1
+    Peer0 -->|Event 6| Peer2
+  end
+  Outside1["Outside1"]
+  Outside2["Outside2"]
+  Campus --> Outside1
+  Outside1 --> Outside2
+  Outside2 --> Campus

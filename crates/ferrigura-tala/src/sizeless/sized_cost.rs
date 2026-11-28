@@ -74,6 +74,7 @@ pub(super) struct EdgeCost {
     frames: Option<FrameCosts>,
     frame_abductions: usize,
     clusters: Vec<Option<clusters::ClusterLink>>,
+    scoped_container: bool,
 }
 
 impl EdgeCost {
@@ -141,6 +142,7 @@ impl EdgeCost {
             frames: None,
             frame_abductions: 0,
             clusters: Vec::new(),
+            scoped_container: false,
         };
         scorer.refresh_label_counts();
         Ok(scorer)
@@ -249,6 +251,10 @@ impl EdgeCost {
 
     pub(super) fn has_herd(&self, node: usize) -> bool {
         self.herds.get(node).is_some_and(Option::is_some)
+    }
+
+    pub(super) fn set_scoped_container(&mut self, enclosed: bool) {
+        self.scoped_container = enclosed;
     }
 
     pub(super) fn set_clusters(&mut self, clusters: &[Option<clusters::ClusterLink>]) {
@@ -436,6 +442,7 @@ impl EdgeCost {
         for (slot, edge) in incident.iter().enumerate() {
             if !edge.labeled
                 || edge.neighbor == node
+                || self.clusters.get(edge.index).is_some_and(Option::is_some)
                 || self
                     .frames
                     .as_ref()

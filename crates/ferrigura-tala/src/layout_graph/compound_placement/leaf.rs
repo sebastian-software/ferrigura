@@ -234,6 +234,7 @@ pub(super) fn place_children(
                 frames,
                 common_uncles,
                 clusters: &cluster_links,
+                scoped_container: scope.container.is_some(),
             },
         )?;
         let global_slot = |local: usize| state.node_slots[&part.node_ids[local]];

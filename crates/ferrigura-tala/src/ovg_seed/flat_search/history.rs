@@ -15,6 +15,7 @@ use super::super::grid::{Direction, Grid, Segment, charge};
 use super::super::search::{SearchRoute, Transition};
 use super::super::slingshot::step;
 use super::super::{LinkedVisibility, PortShape, point_key};
+use super::cluster_search::ClusterLookup;
 
 type PointKey = (u64, u64);
 type LineKey = (Direction, u64);
@@ -407,7 +408,8 @@ impl<'a> RouteHistory<'a> {
                 return Ok(true);
             }
         }
-        Ok(!self.shareable(edge, &routes, work)?)
+        // Slingshot probes occupancy without cluster endpoint sets.
+        Ok(!self.shareable(edge, &routes, &ClusterLookup::default(), work)?)
     }
 
     pub(super) fn is_duplicate(&self, path: &[usize], work: &mut usize) -> Result<bool, Error> {
@@ -528,6 +530,7 @@ impl<'a> RouteHistory<'a> {
         edge: &OrdinaryEdge,
         transition: Transition,
         source: usize,
+        clusters: &ClusterLookup,
         work: &mut usize,
     ) -> Result<Passage, Error> {
         let leaving_source = transition.from == source;
@@ -539,9 +542,9 @@ impl<'a> RouteHistory<'a> {
         charge(work, occupancy.len())?;
         let on_existing = !occupancy.is_empty();
         let on_next = !self.routes_at(transition.to).is_empty();
-        let all_shareable = self.shareable(edge, occupancy, work)?;
+        let all_shareable = self.shareable(edge, occupancy, clusters, work)?;
         charge(work, usage.overlapping.len())?;
-        if !self.shareable(edge, &usage.overlapping, work)? {
+        if !self.shareable(edge, &usage.overlapping, clusters, work)? {
             return Ok(Passage::Shared);
         }
         let nearby = usage.nearby;
@@ -567,10 +570,11 @@ impl<'a> RouteHistory<'a> {
         &self,
         edge: &OrdinaryEdge,
         routes: &[usize],
+        clusters: &ClusterLookup,
         work: &mut usize,
     ) -> Result<bool, Error> {
         let others = routes.iter().map(|&route| &self.routes[route].edge);
-        can_share(edge, others, work)
+        can_share(edge, others, clusters, work)
     }
 
     fn traversal_blocked(
@@ -608,6 +612,7 @@ impl<'a> RouteHistory<'a> {
 pub(super) fn can_share<'a>(
     edge: &'a OrdinaryEdge,
     others: impl ExactSizeIterator<Item = &'a OrdinaryEdge> + Clone,
+    clusters: &ClusterLookup,
     work: &mut usize,
 ) -> Result<bool, Error> {
     let count = others.len();
@@ -640,6 +645,13 @@ pub(super) fn can_share<'a>(
             }
     }) {
         return Ok(false);
+    }
+    if edge.owners.into_iter().any(|owner| {
+        others
+            .clone()
+            .all(|other| clusters.has_other_member(owner, other.owners))
+    }) {
+        return Ok(true);
     }
     // The reference counts point occurrences in this multiset of routes.
     // Coincident OVG vertices can record one route more than once.

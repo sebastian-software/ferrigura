@@ -149,6 +149,21 @@ fn straight_edges_fallback_commits_successful_replacement_and_publishes_atomical
         .straight_edges_fallback(&edges, &mut unrestricted, &mut unrestricted_work)
         .unwrap();
     assert_eq!(paths, unrestricted);
+    // Either endpoint's membership guards the edge. An ordinary edge in
+    // the same pass still takes its cheaper straight alternative.
+    for protected in [[Some(0), None, None, None], [None, Some(0), None, None]] {
+        let mut grouped = original.clone();
+        search
+            .straight_edges_fallback_except(
+                &edges,
+                &mut grouped,
+                &[],
+                &protected,
+                &mut unrestricted_work,
+            )
+            .unwrap();
+        assert_eq!(grouped, [original[0].clone(), unrestricted[1].clone()]);
+    }
     let consumed = start - work;
     assert!(consumed > 0);
     for mut limit in [0, consumed / 2, consumed - 1] {

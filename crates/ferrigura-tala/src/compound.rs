@@ -166,12 +166,18 @@ struct FinishedSeed {
     clusters: Vec<RoutingCluster>,
 }
 
+enum CompoundGrouping {
+    Ungrouped,
+    Root,
+    Nested,
+}
+
 struct CompoundWorkspace<'a> {
     input: &'a Graph,
     translated: LayoutGraph,
     order: CompoundRoutingOrder,
     global: LayoutGraph,
-    grouped: bool,
+    grouping: CompoundGrouping,
 }
 
 impl<'a> CompoundWorkspace<'a> {
@@ -189,21 +195,26 @@ impl<'a> CompoundWorkspace<'a> {
             return Err(Error::UnsupportedGraph);
         }
         let topology = translated.tree_preprocess()?;
-        let grouped = !translated
-            .leaf_clusters(&topology, &[])?
-            .clusters
-            .is_empty();
-        let global = if grouped {
-            restored_graph(&translated, &order, &order.nodes, &order.edges)?
-        } else {
-            translated.reordered(&order.nodes, &order.edges)?
+        let discovered = translated.leaf_clusters(&topology, &[])?;
+        let grouping = match discovered.clusters.as_slice() {
+            [] => CompoundGrouping::Ungrouped,
+            clusters if clusters.iter().any(|cluster| cluster.container.is_some()) => {
+                CompoundGrouping::Nested
+            }
+            _ => CompoundGrouping::Root,
+        };
+        let global = match grouping {
+            CompoundGrouping::Ungrouped => translated.reordered(&order.nodes, &order.edges)?,
+            CompoundGrouping::Root | CompoundGrouping::Nested => {
+                restored_graph(&translated, &order, &order.nodes, &order.edges)?
+            }
         };
         Ok(Self {
             input,
             translated,
             order,
             global,
-            grouped,
+            grouping,
         })
     }
 
@@ -507,13 +518,18 @@ impl<'a> CompoundWorkspace<'a> {
         seed: i64,
         mut orientation: OrientationTrial,
     ) -> Result<Scored<FinishedSeed>, Error> {
-        let (mut nodes, clusters) = if self.grouped {
-            grouped_compound_routing_geometry(self.input, &self.translated, seed, &mut orientation)?
-        } else {
-            (
+        let (mut nodes, clusters) = match self.grouping {
+            CompoundGrouping::Ungrouped => (
                 compound_routing_bodies_for_trial(self.input, seed, &mut orientation)?,
                 Vec::new(),
-            )
+            ),
+            CompoundGrouping::Root => grouped_compound_routing_geometry(
+                self.input,
+                &self.translated,
+                seed,
+                &mut orientation,
+            )?,
+            CompoundGrouping::Nested => return Err(Error::UnsupportedGraph),
         };
         let mut work = MAX_ROUTE_WORK;
         let mut paths = self.route(&nodes, None, &clusters, &mut work)?;
@@ -1014,17 +1030,23 @@ fn complete(
         &mut paths,
         &mut work,
     )?;
+    let membership = cluster_membership(layout.nodes.len(), clusters)?;
     topology.straight_fallback(
         &layout.nodes,
         &connectors,
         &mut paths,
         ranks.unwrap_or(&[]),
+        &membership,
         &mut work,
     )?;
     for (edge, path) in layout.edges.iter_mut().zip(paths) {
         edge.points = path;
     }
     let shapes = topology.shape_ports();
+    let arrangements: Vec<_> = clusters
+        .iter()
+        .map(|cluster| (cluster.arrangement == cluster.desired).then_some(cluster.arrangement))
+        .collect();
     if shapes.is_some() {
         let texts = topology.initialized_node_labels(graph, &layout.nodes);
         balance_shape_ports(
@@ -1033,7 +1055,7 @@ fn complete(
             &texts,
         )?;
     } else {
-        crate::balance::balance_translated(graph, &mut layout)?;
+        crate::balance::balance_translated(graph, &mut layout, &membership, &arrangements)?;
     }
     if ranks.is_none() {
         crate::placement::pack_compounds(graph, &mut layout)?;
@@ -1048,12 +1070,7 @@ fn complete(
     }
     let mut paths = take_paths(&mut layout.edges);
     if !clusters.is_empty() {
-        let membership = cluster_membership(layout.nodes.len(), clusters)?;
         let mut branch_work = MAX_SELECTED_ROUTE_WORK;
-        let arrangements: Vec<_> = clusters
-            .iter()
-            .map(|cluster| (cluster.arrangement == cluster.desired).then_some(cluster.arrangement))
-            .collect();
         fix_cluster_edge_branching(
             &layout.nodes,
             BranchTopology {
@@ -1266,11 +1283,12 @@ impl PositionedTopology {
         edges: &[OrdinaryEdge],
         paths: &mut [Vec<Point>],
         ranks: &[Option<usize>],
+        clustered: &[Option<usize>],
         work: &mut usize,
     ) -> Result<(), Error> {
         let visibility = self.visibility(nodes)?;
         self.search(&visibility, nodes, &vec![None; nodes.len()])?
-            .straight_edges_fallback_except(edges, paths, ranks, work)
+            .straight_edges_fallback_except(edges, paths, ranks, clustered, work)
     }
 }
 

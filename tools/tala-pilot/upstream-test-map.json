@@ -665,6 +665,9 @@
   "internal/routing/edge_postprocess_test.go#TestBounds": [
     "balance::upstream_tests::computes_buffered_bounds_and_preserves_unbounded_directions"
   ],
+  "internal/routing/edge_postprocess_test.go#TestClusterBalancing": [
+    "balance::upstream_tests::cluster_balancing"
+  ],
   "internal/routing/edge_postprocess_test.go#TestEvenlyDistribute": [
     "balance::upstream_tests::evenly_distributes_only_when_an_integral_step_is_positive"
   ],
