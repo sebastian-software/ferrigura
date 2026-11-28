@@ -190,6 +190,7 @@ fn positioned_fixture(
             desired_width: None,
             desired_height: None,
             fixed_top_left: None,
+            packing_decoration: Default::default(),
         })
         .collect();
     let mut roots = Vec::new();
