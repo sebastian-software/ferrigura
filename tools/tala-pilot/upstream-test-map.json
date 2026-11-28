@@ -632,6 +632,24 @@
   "internal/proximity/common_uncle_test.go#TestCommonUncleTieAcrossContainers": [
     "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery"
   ],
+  "internal/proximity/nears_test.go#TestAssignNearsChecksDirectEndpointsWithoutAncestryWalks": [
+    "layout_graph::compound_placement::near_assignment::tests::shallow_endpoints_check_direct_membership_without_an_ancestry_walk"
+  ],
+  "internal/proximity/nears_test.go#TestAssignNearsUsesDirectChildrenForNestedConnections": [
+    "layout_graph::compound_placement::near_assignment::tests::nested_edge_endpoints_belong_to_direct_children"
+  ],
+  "internal/proximity/nears_test.go#TestAssignNearsUsesFirstChildOwningEitherEndpoint": [
+    "layout_graph::compound_placement::near_assignment::tests::first_child_can_own_either_endpoint"
+  ],
+  "internal/proximity/nears_test.go#TestAssignNearsWorkLimitLeavesLiveMapsUnchanged": [
+    "layout_graph::compound_placement::near_assignment::tests::work_refusal_preserves_the_owned_input"
+  ],
+  "internal/proximity/proximity_test.go#TestAssignNearsCancellationDoesNotChangeNears": [
+    "layout_graph::compound_placement::near_assignment::tests::already_cancelled_assignment_preserves_node_state"
+  ],
+  "internal/proximity/proximity_test.go#TestAssignNearsGroupsSiblingsWithCommonUncle": [
+    "layout_graph::compound_placement::tests::assign_nears_groups_unconnected_siblings_with_a_shared_uncle"
+  ],
   "internal/proximity/proximity_test.go#TestCommonUncleSiblingsUsesLargestGroup": [
     "layout_graph::compound_placement::common_uncle::tests::common_uncle_siblings_use_the_largest_group"
   ],
