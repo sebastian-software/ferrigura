@@ -10,8 +10,9 @@ use crate::layout_graph::{LayoutEdge, LayoutNode};
 use crate::limits::WorkGuard;
 
 use super::super::{
-    ClusterId, ClusterView, ContainerMap, Direction, EdgeLabelState, GraphEntities, HierarchyView,
-    NodeState, SequenceEdgeFacts, SequenceMap, SequenceView, Tables, TreeId, TreeView,
+    ClusterId, ClusterView, CommonUncleSiblings, ContainerMap, Direction, EdgeLabelState,
+    GraphEntities, HierarchyView, NodeState, SequenceEdgeFacts, SequenceMap, SequenceView, Tables,
+    TreeId, TreeView,
 };
 
 impl GraphArena {
@@ -113,7 +114,7 @@ struct GraphState {
     node_to_tree: TableState<HashMap<usize, TreeId>>,
     hubs: TableState<HashMap<usize, Vec<usize>>>,
     directions: TableState<HashMap<Option<usize>, Direction>>,
-    common_uncle_siblings: TableState<HashMap<usize, Vec<usize>>>,
+    common_uncle_siblings: TableState<CommonUncleSiblings>,
     nodes: Slots<LayoutNode>,
     node_state: Slots<NodeState>,
     edges: Slots<LayoutEdge>,
@@ -171,7 +172,7 @@ impl GraphState {
             common_uncle_siblings: TableState::capture(
                 &mut tables.common_uncle_siblings,
                 entities.common_uncle_siblings,
-                copy_slice_map,
+                Clone::clone,
             ),
             nodes: Slots::capture(
                 &mut arena.ordered_graph.nodes,

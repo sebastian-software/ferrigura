@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: pinned D2 TALA b463ea5, internal/placement/node_placement.go.
 
+use serde::Serialize;
+
+use super::placement_hierarchy::{Boundary, visit_child_views};
+use crate::go_rand::GoRand;
 use crate::layout_graph::{
     Direction, LayoutGraph, Shape,
     source_views::{CloneError, GraphArena, SplitError, SplitOptions, ViewId},
@@ -17,6 +21,7 @@ pub(crate) struct PreparedPlacementScope {
     entity_order: Vec<usize>,
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
+    common_uncles: Vec<Vec<usize>>,
     scoped_container: bool,
 }
 
@@ -116,6 +121,27 @@ impl PreparedPlacementScope {
                     .collect()
             })
             .collect::<Result<Vec<_>, Error>>()?;
+        let common_uncles = if active
+            .nodes
+            .iter()
+            .any(|&node| arena.common_uncle_siblings(view, node).is_some())
+        {
+            active
+                .nodes
+                .iter()
+                .map(|&node| {
+                    arena
+                        .common_uncle_siblings(view, node)
+                        .unwrap_or_default()
+                        .iter()
+                        .copied()
+                        .map(local)
+                        .collect()
+                })
+                .collect::<Result<Vec<_>, Error>>()?
+        } else {
+            Vec::new()
+        };
         let direction = arena.direction(view, container).map(|value| {
             match value {
                 Direction::Top => "BT",
@@ -136,6 +162,7 @@ impl PreparedPlacementScope {
             entity_order,
             obstacle_order,
             nears,
+            common_uncles,
             scoped_container: container.is_some(),
         })
     }
@@ -150,7 +177,7 @@ impl PreparedPlacementScope {
             entity_ids: &self.entity_ids,
             nears: &self.nears,
             herds: &[],
-            common_uncles: &[],
+            common_uncles: &self.common_uncles,
             clusters: &[],
             frames: None,
             scoped_container: self.scoped_container,
@@ -202,6 +229,67 @@ pub(crate) fn measured_root_scopes(
         .collect();
     ownership.restore(&mut arena);
     scopes
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CommonUncleScope {
+    container: Option<i64>,
+    groups: Vec<(i64, Vec<i64>)>,
+}
+
+/// Captures ordered common-uncle groups as supplied to local orthogonal placement.
+///
+/// # Errors
+/// Returns invalid measurements or incompatible source scope ownership.
+pub fn common_uncle_scope_checkpoints(input: &Graph) -> Result<impl Serialize, Error> {
+    let mut arena = GraphArena::from_layout_graph(LayoutGraph::translate(input)?);
+    let root = arena.root();
+    arena.with_common_uncle_siblings(root, |arena| {
+        let mut scopes = Vec::new();
+        visit_child_views(
+            arena,
+            root,
+            Cancellation::None,
+            |arena, container, boundary| {
+                if let Boundary::BeforeAssignNears(view) = boundary {
+                    let checkpoint = PreparedPlacementScope::from_view(
+                        arena, view, container, None,
+                    )
+                    .map(|scope| {
+                        let orthogonal = scope.orthogonal();
+                        let ids = orthogonal.entity_ids;
+                        let mut groups: Vec<_> = orthogonal
+                            .common_uncles
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, members)| !members.is_empty())
+                            .map(|(node, members)| {
+                                (
+                                    ids[node],
+                                    members.iter().map(|&member| ids[member]).collect(),
+                                )
+                            })
+                            .collect();
+                        groups.sort_unstable_by_key(|(node, _)| *node);
+                        CommonUncleScope {
+                            container: container.map(|slot| arena.ordered_graph.nodes[slot].id),
+                            groups,
+                        }
+                    });
+                    scopes.push(checkpoint);
+                }
+            },
+        )
+        .map_err(|error| match error {
+            super::placement_hierarchy::VisitError::ChildOrder(error) => error.into_layout_error(),
+            super::placement_hierarchy::VisitError::AssignNears(error) => error.into_layout_error(),
+        })?;
+        let mut scopes = scopes.into_iter().collect::<Result<Vec<_>, _>>()?;
+        scopes.retain(|scope| !scope.groups.is_empty());
+        scopes.sort_unstable_by_key(|scope| scope.container);
+        Ok::<_, Error>(scopes)
+    })
 }
 
 fn kernel_shape(shape: Shape) -> &'static str {

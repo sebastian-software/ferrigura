@@ -164,6 +164,16 @@ node tools/tala-pilot/check-source-placement-hierarchy.mjs \
   /tmp/ferrigura-tala-d2 tools/tala-pilot/rust/target/debug/ferrigura-tala
 ```
 
+### Common-uncle placement inputs
+
+Compare the Rust scope adapter with the ordered sibling groups read by the
+pinned Go orthogonal placer.
+
+```sh
+node tools/tala-pilot/check-source-common-uncle-scopes.mjs \
+  /tmp/ferrigura-tala-d2 tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
 ### Adapter translation and prescale
 
 The native renderer uses the ordered adapter graph for validation and

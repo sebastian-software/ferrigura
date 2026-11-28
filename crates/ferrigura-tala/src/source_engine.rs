@@ -20,6 +20,7 @@ mod pipeline;
 pub(crate) mod placement_hierarchy;
 pub use placement_hierarchy::placement_child_views_checkpoints;
 pub(crate) mod placement_scope;
+pub use placement_scope::common_uncle_scope_checkpoints;
 mod preprocess;
 pub use preprocess::{DecorationScenario, LoopScenario};
 mod prescale;

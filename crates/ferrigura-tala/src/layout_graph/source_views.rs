@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node,subgraph_access}.go.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use serde::Deserialize;
 
@@ -13,6 +14,7 @@ mod abduction;
 pub(super) use abduction::Endpoint;
 mod clone;
 mod cluster_lifecycle;
+mod common_uncles;
 pub(crate) use clone::CloneError;
 mod hubs;
 pub(crate) use hubs::AddHubsError;
@@ -22,6 +24,7 @@ mod preflight;
 mod snapshot;
 pub(crate) use snapshot::SnapshotError;
 mod ancestry;
+mod scope_order;
 mod split;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
 
@@ -110,6 +113,7 @@ struct GraphEntities {
 
 type ContainerMap = HashMap<Option<usize>, Vec<usize>>;
 type SequenceMap = HashMap<usize, SequenceId>;
+type CommonUncleSiblings = HashMap<usize, Arc<Vec<usize>>>;
 
 #[derive(Default)]
 struct GraphTables {
@@ -120,7 +124,7 @@ struct GraphTables {
     sequences: Tables<SequenceMap>,
     hubs: Tables<HashMap<usize, Vec<usize>>>,
     directions: Tables<HashMap<Option<usize>, Direction>>,
-    common_uncle_siblings: Tables<HashMap<usize, Vec<usize>>>,
+    common_uncle_siblings: Tables<CommonUncleSiblings>,
 }
 
 struct Tables<T>(Vec<T>);

@@ -833,7 +833,8 @@
     "layout_graph::source_views::hubs::tests::add_hubs_finds_leaf_spokes_in_same_container"
   ],
   "internal/proximity/common_uncle_test.go#TestCommonUncleTieAcrossContainers": [
-    "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery"
+    "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery",
+    "layout_graph::source_views::common_uncles::tests::common_uncle_ties_preserve_first_discovery_across_owned_containers"
   ],
   "internal/proximity/herding_test.go#TestPlaceChildrenOrder": [
     "source_engine::child_order::tests::orders_isolated_children_before_local_abduction_paths"
@@ -881,7 +882,8 @@
     "layout_graph::source_views::nears::tests::assign_nears_groups_rebound_siblings_and_preserves_preemptive_cancellation"
   ],
   "internal/proximity/proximity_test.go#TestCommonUncleSiblingsUsesLargestGroup": [
-    "layout_graph::compound_placement::common_uncle::tests::common_uncle_siblings_use_the_largest_group"
+    "layout_graph::compound_placement::common_uncle::tests::common_uncle_siblings_use_the_largest_group",
+    "layout_graph::source_views::common_uncles::tests::common_uncle_cost_inputs_retain_the_full_largest_group"
   ],
   "internal/quality/inspection_test.go#TestInspectFindsRepairTriggersWithoutChangingLegacyScore": [
     "quality::tests::inspect_finds_triggers_without_changing_the_legacy_score"

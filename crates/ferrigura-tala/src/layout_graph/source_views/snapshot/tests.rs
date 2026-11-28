@@ -82,7 +82,7 @@ fn fixture(capacity: usize) -> GraphArena {
         arena
             .tables
             .common_uncle_siblings
-            .insert([(1, vec![0, 11])].into()),
+            .insert([(1, std::sync::Arc::new(vec![0, 11]))].into()),
     );
     arena
         .tables

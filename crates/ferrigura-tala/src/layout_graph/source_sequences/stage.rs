@@ -112,8 +112,7 @@ fn add_sequences_guarded(
     }
     arena.replace_sequences(view, HashMap::new());
 
-    let mut containers = Vec::new();
-    container_order(arena, view, None, &mut containers, work)?;
+    let containers = arena.container_rdfs_order(view, None, || tick(work))?;
     for container in containers
         .into_iter()
         .map(Some)
@@ -313,32 +312,6 @@ fn valid_remembered(
     }
     Ok(rightward_row(arena, sequence.nodes[0])
         && compatible_step_geometry(&presentations(arena, &sequence.nodes), work)?)
-}
-
-fn container_order(
-    arena: &GraphArena,
-    view: ViewId,
-    parent: Option<usize>,
-    order: &mut Vec<usize>,
-    work: &mut WorkGuard<'_>,
-) -> Result<(), Error> {
-    for &child in children(arena, view, parent).iter().rev() {
-        tick(work)?;
-        if arena.node_state[child].is_container {
-            container_order(arena, view, Some(child), order, work)?;
-            order.push(child);
-        } else if arena.node_state[child].is_cluster_vessel {
-            let cluster = arena.clusters(view)[&child];
-            for &member in arena.cluster_records[cluster.0].nodes.iter().rev() {
-                tick(work)?;
-                if arena.node_state[member].is_container {
-                    container_order(arena, view, Some(member), order, work)?;
-                    order.push(member);
-                }
-            }
-        }
-    }
-    Ok(())
 }
 
 fn install_groups(

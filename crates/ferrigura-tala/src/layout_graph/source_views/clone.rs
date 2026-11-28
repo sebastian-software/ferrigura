@@ -502,13 +502,13 @@ impl CloneProjection<'_> {
         if containers.is_empty() {
             return Ok(());
         }
-        let mut order = Vec::new();
-        self.container_order(None, source, &mut order, work)?;
-        order.push(None);
-        if order.len() != containers.len() {
+        let order = self
+            .source
+            .container_rdfs_order(self.view, None, || work.step())?;
+        if order.len() + 1 != containers.len() {
             return Err(CloneError::ContainerRows);
         }
-        for container in order {
+        for container in order.into_iter().map(Some).chain(std::iter::once(None)) {
             let cloned = container.map(|node| self.resolve(node, work)).transpose()?;
             let mut children = Vec::new();
             for &child in containers.get(&container).into_iter().flatten() {
@@ -532,34 +532,6 @@ impl CloneProjection<'_> {
                 .containers
                 .get_mut(target.containers)
                 .insert(cloned, children);
-        }
-        Ok(())
-    }
-
-    fn container_order(
-        &self,
-        container: Option<usize>,
-        source: GraphEntities,
-        order: &mut Vec<Option<usize>>,
-        work: &mut WorkGuard<'_>,
-    ) -> Result<(), CloneError> {
-        let containers = self.source.tables.containers.get(source.containers);
-        for &child in containers.get(&container).into_iter().flatten().rev() {
-            work.step()?;
-            let state = &self.source.node_state[child];
-            if state.is_container {
-                self.container_order(Some(child), source, order, work)?;
-                order.push(Some(child));
-            } else if state.is_cluster_vessel {
-                let id = self.source.tables.clusters.get(source.clusters)[&child];
-                for &member in self.source.cluster_records[id.0].nodes.iter().rev() {
-                    work.step()?;
-                    if self.source.node_state[member].is_container {
-                        self.container_order(Some(member), source, order, work)?;
-                        order.push(Some(member));
-                    }
-                }
-            }
         }
         Ok(())
     }
