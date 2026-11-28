@@ -972,15 +972,19 @@ fn main() -> Result<(), Box<dyn Error>> {
                 graph: Graph,
                 nodes: Vec<ferrigura_tala::NodeGeometry>,
                 clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+                seed: Option<i64>,
             }
             let Input {
                 graph,
                 nodes,
                 clusters,
+                seed,
             } = serde_json::from_reader(input)?;
             serde_json::to_writer(
                 output,
-                &ferrigura_tala::compound::route_positioned(&graph, nodes, &clusters)?,
+                &ferrigura_tala::compound::route_positioned_with_seed(
+                    &graph, nodes, &clusters, seed,
+                )?,
             )?;
         }
         Some("--compound-finish-positioned" | "--compound-place-labels") => {

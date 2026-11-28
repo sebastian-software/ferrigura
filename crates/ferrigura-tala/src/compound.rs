@@ -115,6 +115,20 @@ pub fn route_positioned(
     nodes: Vec<NodeGeometry>,
     clusters: &[RoutingCluster],
 ) -> Result<Vec<EdgeGeometry>, Error> {
+    route_positioned_with_seed(graph, nodes, clusters, None)
+}
+
+/// Routes captured bodies using the actual restored topology for the given seed.
+///
+/// # Errors
+/// Rejects missing bodies, unsupported topology and exhausted routing work.
+#[doc(hidden)]
+pub fn route_positioned_with_seed(
+    graph: &Graph,
+    nodes: Vec<NodeGeometry>,
+    clusters: &[RoutingCluster],
+    seed: Option<i64>,
+) -> Result<Vec<EdgeGeometry>, Error> {
     let workspace = CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?;
     if nodes.len() != graph.nodes.len() {
         return Err(Error::InvalidGraph);
@@ -134,13 +148,19 @@ pub fn route_positioned(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut work = MAX_ROUTE_WORK;
-    let order = match &workspace.shared_routing {
-        Some(routing) => &routing.order,
-        None => &CompoundRoutingOrder::new(&workspace.translated)?,
+    let order = match (&workspace.shared_routing, seed) {
+        (Some(routing), _) => &routing.order,
+        (None, Some(seed)) => {
+            &grouped_compound_routing_geometry(
+                graph,
+                &workspace.translated,
+                seed,
+                &mut OrientationTrial::default(),
+            )?
+            .order
+        }
+        (None, None) => &CompoundRoutingOrder::new(&workspace.translated)?,
     };
-    if !clusters.is_empty() && order.subgraphs.len() > 1 {
-        return Err(Error::UnsupportedGraph);
-    }
     let paths = workspace.route(order, &nodes, None, clusters, &mut work)?;
     Ok(graph
         .edges
@@ -193,11 +213,6 @@ struct RoutingInventory {
 
 impl RoutingInventory {
     fn new(graph: &LayoutGraph, order: CompoundRoutingOrder, grouped: bool) -> Result<Self, Error> {
-        if order.subgraphs.len() > 1
-            && (grouped || graph.nodes.iter().any(|node| node.shape != Shape::Square))
-        {
-            return Err(Error::UnsupportedGraph);
-        }
         let global = if grouped {
             restored_graph(graph, &order, &order.nodes, &order.edges)?
         } else {
@@ -732,7 +747,18 @@ impl<'a> CompoundWorkspace<'a> {
             .collect();
         let node_slots = indexed_slots(nodes.len(), &scoped_nodes);
         let edge_slots = indexed_slots(routes.len(), &scope.edges);
-        let clusters = remap_clusters(clusters, &node_slots)?;
+        // Attached members are restored into the active routing graph. The
+        // same group's geometry in another component is only a nearby obstacle.
+        let active_clusters = clusters.iter().filter(|cluster| {
+            cluster.members.iter().any(|&member| {
+                node_slots
+                    .get(member)
+                    .copied()
+                    .flatten()
+                    .is_some_and(|slot| slot >= nearby.len())
+            })
+        });
+        let clusters = remap_clusters(active_clusters, &node_slots)?;
         let topology = PositionedTopology {
             shapes: scoped_nodes
                 .iter()
@@ -820,9 +846,10 @@ impl<'a> CompoundWorkspace<'a> {
                 &topology.pairs,
                 &topology.incident,
                 CompoundOvg {
+                    shapes: topology.shape_ports(),
+                    clusters: &clusters,
                     nearby: nearby.len(),
                     ports: Some(&ports),
-                    ..CompoundOvg::default()
                 },
             )?
         };
@@ -884,12 +911,12 @@ fn indexed_slots(size: usize, order: &[usize]) -> Vec<Option<usize>> {
     slots
 }
 
-fn remap_clusters(
-    clusters: &[RoutingCluster],
+fn remap_clusters<'a>(
+    clusters: impl IntoIterator<Item = &'a RoutingCluster>,
     slots: &[Option<usize>],
 ) -> Result<Vec<RoutingCluster>, Error> {
     clusters
-        .iter()
+        .into_iter()
         .map(|cluster| {
             Ok(RoutingCluster {
                 members: cluster
