@@ -61,4 +61,6 @@ for (const name of ['detached-cycles', 'detached-labeled-cycles']) {
     pathCount += expected.size;
   }
 }
-console.log(`Matched ${pathCount} positioned routes on ${attempts} disconnected compound attempts.`);
+console.log(
+  `Matched ${pathCount} positioned routes on ${attempts} disconnected compound attempts.`
+);

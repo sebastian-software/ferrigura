@@ -1,1 +1,175 @@
-{"direction":"TB","edges":[{"id":"L_A_B_0","label":"","labelHeight":0.0,"labelWidth":0.0,"source":"A","sourceArrow":false,"target":"B","targetArrow":true},{"id":"L_B_C_0","label":"","labelHeight":0.0,"labelWidth":0.0,"source":"B","sourceArrow":false,"target":"C","targetArrow":true},{"id":"L_C_A_0","label":"","labelHeight":0.0,"labelWidth":0.0,"source":"C","sourceArrow":false,"target":"A","targetArrow":true},{"id":"L_D_E_0","label":"","labelHeight":0.0,"labelWidth":0.0,"source":"D","sourceArrow":false,"target":"E","targetArrow":true},{"id":"L_E_F_0","label":"","labelHeight":0.0,"labelWidth":0.0,"source":"E","sourceArrow":false,"target":"F","targetArrow":true},{"id":"L_F_D_0","label":"","labelHeight":0.0,"labelWidth":0.0,"source":"F","sourceArrow":false,"target":"D","targetArrow":true}],"nodes":[{"direction":null,"height":0.0,"id":"Second","isGroup":true,"label":"Second","labelHeight":17.0,"labelWidth":46.015625,"parentId":null,"shape":"rect","width":0.0},{"direction":null,"height":0.0,"id":"First","isGroup":true,"label":"First","labelHeight":17.0,"labelWidth":27.46875,"parentId":null,"shape":"rect","width":0.0},{"direction":null,"height":41.0,"id":"A","isGroup":false,"label":"A","labelHeight":0.0,"labelWidth":0.0,"parentId":"First","shape":"squareRect","width":152.0},{"direction":null,"height":41.0,"id":"B","isGroup":false,"label":"B","labelHeight":0.0,"labelWidth":0.0,"parentId":"First","shape":"squareRect","width":152.0},{"direction":null,"height":41.0,"id":"C","isGroup":false,"label":"C","labelHeight":0.0,"labelWidth":0.0,"parentId":"First","shape":"squareRect","width":152.0},{"direction":null,"height":41.0,"id":"Isolate","isGroup":false,"label":"Isolate","labelHeight":0.0,"labelWidth":0.0,"parentId":null,"shape":"squareRect","width":152.0},{"direction":null,"height":41.0,"id":"D","isGroup":false,"label":"D","labelHeight":0.0,"labelWidth":0.0,"parentId":"Second","shape":"squareRect","width":152.0},{"direction":null,"height":41.0,"id":"E","isGroup":false,"label":"E","labelHeight":0.0,"labelWidth":0.0,"parentId":"Second","shape":"squareRect","width":152.0},{"direction":null,"height":41.0,"id":"F","isGroup":false,"label":"F","labelHeight":0.0,"labelWidth":0.0,"parentId":"Second","shape":"squareRect","width":152.0}]}
+{
+  "direction": "TB",
+  "edges": [
+    {
+      "id": "L_A_B_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "A",
+      "sourceArrow": false,
+      "target": "B",
+      "targetArrow": true
+    },
+    {
+      "id": "L_B_C_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "B",
+      "sourceArrow": false,
+      "target": "C",
+      "targetArrow": true
+    },
+    {
+      "id": "L_C_A_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "C",
+      "sourceArrow": false,
+      "target": "A",
+      "targetArrow": true
+    },
+    {
+      "id": "L_D_E_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "D",
+      "sourceArrow": false,
+      "target": "E",
+      "targetArrow": true
+    },
+    {
+      "id": "L_E_F_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "E",
+      "sourceArrow": false,
+      "target": "F",
+      "targetArrow": true
+    },
+    {
+      "id": "L_F_D_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "F",
+      "sourceArrow": false,
+      "target": "D",
+      "targetArrow": true
+    }
+  ],
+  "nodes": [
+    {
+      "direction": null,
+      "height": 0.0,
+      "id": "Second",
+      "isGroup": true,
+      "label": "Second",
+      "labelHeight": 17.0,
+      "labelWidth": 46.015625,
+      "parentId": null,
+      "shape": "rect",
+      "width": 0.0
+    },
+    {
+      "direction": null,
+      "height": 0.0,
+      "id": "First",
+      "isGroup": true,
+      "label": "First",
+      "labelHeight": 17.0,
+      "labelWidth": 27.46875,
+      "parentId": null,
+      "shape": "rect",
+      "width": 0.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "A",
+      "isGroup": false,
+      "label": "A",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "First",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "B",
+      "isGroup": false,
+      "label": "B",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "First",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "C",
+      "isGroup": false,
+      "label": "C",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "First",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "Isolate",
+      "isGroup": false,
+      "label": "Isolate",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": null,
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "D",
+      "isGroup": false,
+      "label": "D",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Second",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "E",
+      "isGroup": false,
+      "label": "E",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Second",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "F",
+      "isGroup": false,
+      "label": "F",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Second",
+      "shape": "squareRect",
+      "width": 152.0
+    }
+  ]
+}
