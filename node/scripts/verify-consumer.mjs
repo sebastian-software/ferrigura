@@ -62,7 +62,12 @@ async function verifyNotices({ consumer, installed, sidecar }) {
   assert.match(notice, /Eclipse Public License/);
   const attribution = '## crates/ferrigura-tala/NOTICE.md';
   if (packageTala) {
-    assert(notice.includes(attribution) && notice.includes(talaSourceUrl()));
+    assert(notice.includes(attribution));
+    const source = talaSourceUrl(process.env.FERRIGURA_EXPECTED_SOURCE_SHA);
+    assert(
+      notice.split('\n').includes(`[Corresponding Rust source](${source})`),
+      'The package notice must point to the exact build source'
+    );
     assert.match(notice, /^## crates\/ferrigura-tala\/LICENSE$/m);
     assert.match(notice, /Mozilla Public License Version 2\.0/);
   } else {
