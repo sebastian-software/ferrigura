@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use super::routed_inventory::spend;
 use super::{COMPONENT_GAP, TEMPORARY_OFFSET, Tile, corners};
 use crate::initialize::placement_adjacency;
+use crate::layout_graph::geometry::go_min;
 use crate::layout_graph::{LayoutGraph, Shape};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::routing::{LoopExtents, loops_by_host};
@@ -378,14 +379,14 @@ impl Pack<'_> {
         let mut segments = self.packed_segments(
             &nodes,
             &packed,
-            self.smallest_extents(&nodes, &self.components[next..]),
+            self.smallest_extents(&nodes, &self.components[next..], work)?,
         );
         for index in next..self.components.len() {
             let moving = &self.components[index];
             let (trial_start, trial_end) = self.bounds(&nodes, moving);
             let extents = difference(trial_end, trial_start);
             let points = self.candidates(&nodes, &groups, moving, &used, [start, extents], work)?;
-            let gaps = self.smallest_extents(&nodes, &groups);
+            let gaps = self.smallest_extents(&nodes, &groups, work)?;
             let mut together = packed.clone();
             together.extend_from_slice(moving);
             if self.children.is_some() {
@@ -406,10 +407,7 @@ impl Pack<'_> {
             let mut score = Score::WORST;
             for point in points {
                 self.charge_segment_scan(work, moving.len())?;
-                spend(
-                    work,
-                    1 + moving.len().saturating_mul(packed.len() + segments.len()),
-                )?;
+                spend(work, 1 + moving.len().saturating_mul(packed.len()))?;
                 let translation = difference(point, trial_start);
                 shift(&mut nodes, moving, translation);
                 let expands_frame = self.frame.is_some_and(|frame| {
@@ -418,12 +416,7 @@ impl Pack<'_> {
                 });
                 let collides = expands_frame
                     || self.overlaps(&nodes, moving, &packed)
-                    || blocks_segments(&nodes, moving, &segments)
-                    || blocks_segments(
-                        &nodes,
-                        &packed,
-                        &self.estimate_routes(&nodes, moving, gaps),
-                    );
+                    || self.blocks_routes(&nodes, moving, &groups, &segments, gaps, work)?;
                 if !collides {
                     let candidate_score =
                         self.score(&nodes, &together, candidate_decorations, work)?;
@@ -444,7 +437,7 @@ impl Pack<'_> {
             used.push(best);
             packed.extend_from_slice(moving);
             groups.push(moving.clone());
-            let future = self.smallest_extents(&nodes, &self.components[index + 1..]);
+            let future = self.smallest_extents(&nodes, &self.components[index + 1..], work)?;
             self.charge_segment_scan(work, moving.len())?;
             segments.extend(self.packed_segments(&nodes, moving, future));
         }
@@ -802,17 +795,47 @@ impl Pack<'_> {
         Ok(score)
     }
 
-    fn smallest_extents(&self, nodes: &[NodeGeometry], groups: &[Vec<usize>]) -> Point {
+    fn smallest_extents(
+        &self,
+        nodes: &[NodeGeometry],
+        groups: &[Vec<usize>],
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Point, Error> {
         let mut smallest = Point {
             x: f64::INFINITY,
             y: f64::INFINITY,
         };
         for group in groups {
-            let (start, end) = self.bounds(nodes, group);
-            smallest.x = smallest.x.min(end.x - start.x);
-            smallest.y = smallest.y.min(end.y - start.y);
+            work.step().map_err(WorkError::into_layout_error)?;
+            let (start, end) = bounding_box(group, |index| self.bounds_node(nodes, index), work)
+                .map_err(BoundsError::into_layout_error)?;
+            smallest.x = go_min(smallest.x, end.x - start.x);
+            smallest.y = go_min(smallest.y, end.y - start.y);
         }
-        smallest
+        work.finish().map_err(WorkError::into_layout_error)?;
+        Ok(smallest)
+    }
+
+    fn blocks_routes(
+        &self,
+        nodes: &[NodeGeometry],
+        moving: &[usize],
+        packed: &[Vec<usize>],
+        packed_segments: &[Segment],
+        gaps: Point,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<bool, Error> {
+        let estimated = self.estimate_routes(nodes, moving, gaps);
+        for group in packed {
+            work.step().map_err(WorkError::into_layout_error)?;
+            if blocks_segments(nodes, group, &estimated, work)? {
+                work.finish().map_err(WorkError::into_layout_error)?;
+                return Ok(true);
+            }
+        }
+        let blocks_packed = blocks_segments(nodes, moving, packed_segments, work)?;
+        work.finish().map_err(WorkError::into_layout_error)?;
+        Ok(blocks_packed)
     }
 }
 
@@ -860,8 +883,14 @@ fn as_tile(node: &NodeGeometry) -> Tile {
     }
 }
 
-fn blocks_segments(nodes: &[NodeGeometry], indices: &[usize], routes: &[Segment]) -> bool {
-    indices.iter().any(|&index| {
+fn blocks_segments(
+    nodes: &[NodeGeometry],
+    indices: &[usize],
+    routes: &[Segment],
+    work: &mut WorkGuard<'_>,
+) -> Result<bool, Error> {
+    for &index in indices {
+        work.step().map_err(WorkError::into_layout_error)?;
         let body = &nodes[index];
         let l = body.x - COMPONENT_GAP;
         let r = body.x + body.width + COMPONENT_GAP;
@@ -873,10 +902,15 @@ fn blocks_segments(nodes: &[NodeGeometry], indices: &[usize], routes: &[Segment]
         let br = Point { x: r, y: b };
         let sides = [[tl, tr], [tr, br], [br, bl], [bl, tl]];
         let contains = |point: Point| l <= point.x && point.x <= r && t <= point.y && point.y <= b;
-        routes.iter().any(|&route| {
-            route.into_iter().any(contains) || sides.iter().any(|&side| intersects(side, route))
-        })
-    })
+        for &route in routes {
+            work.step().map_err(WorkError::into_layout_error)?;
+            if route.into_iter().any(contains) || sides.iter().any(|&side| intersects(side, route))
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn intersects([a, b]: Segment, [c, d]: Segment) -> bool {

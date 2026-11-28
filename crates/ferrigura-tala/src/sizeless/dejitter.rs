@@ -96,6 +96,24 @@ pub fn dejitter_compound_routes_with_clusters(
     let mut translated = LayoutGraph::translate(graph)?;
     translated.prescale();
     let routing_order = CompoundRoutingOrder::new(&translated)?;
+    dejitter_compound_routes_in_order(
+        graph,
+        &translated,
+        &routing_order,
+        nodes,
+        paths,
+        cluster_nodes,
+    )
+}
+
+pub(crate) fn dejitter_compound_routes_in_order(
+    graph: &Graph,
+    translated: &LayoutGraph,
+    routing_order: &CompoundRoutingOrder,
+    nodes: &mut [NodeGeometry],
+    paths: &mut [Vec<Point>],
+    cluster_nodes: &[bool],
+) -> Result<bool, Error> {
     let topology = translated.tree_preprocess()?;
     if nodes.len() != translated.nodes.len()
         || nodes
@@ -108,7 +126,7 @@ pub fn dejitter_compound_routes_with_clusters(
     let indices: Vec<_> = (0..nodes.len()).collect();
     let measured = MeasuredComponent::project_scope(
         graph,
-        &translated,
+        translated,
         &Component {
             nodes: indices.clone(),
             edges: (0..translated.edges.len()).collect(),
@@ -119,7 +137,7 @@ pub fn dejitter_compound_routes_with_clusters(
     let mut scorer = EdgeCost::new(&measured.graph, nodes, cell_size(nodes), &indices)?;
     let parents: Vec<_> = translated.nodes.iter().map(|node| node.parent).collect();
     scorer.set_positioned_compound(&measured.node_ids, &parents, &indices, Vec::new())?;
-    let compound = Compound::new(&translated, &topology, Vec::new(), Vec::new());
+    let compound = Compound::new(translated, &topology, Vec::new(), Vec::new());
     adjust_routes(
         &measured.graph,
         &measured.edge_owners,
