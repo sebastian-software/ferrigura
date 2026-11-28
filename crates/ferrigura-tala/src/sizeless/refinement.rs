@@ -519,6 +519,7 @@ struct Refinement<'a> {
     gaps: Vec<Vec<Spacing>>,
     loops: Vec<LoopExtents>,
     scorer: EdgeCost,
+    edge_length_cache: session::PlacementCostCache,
     crossing_cost: f64,
     non_center_port_cost: Option<f64>,
     compound: Option<Compound<'a>>,
@@ -588,6 +589,7 @@ impl<'a> Refinement<'a> {
             nodes: bodies.to_vec(),
             order: order.obstacles,
             ranks: order_ranks(bodies.len(), order.entities)?,
+            edge_length_cache: session::PlacementCostCache::new(bodies.len(), &edges),
             edges,
             adjacency,
             gaps,
@@ -645,7 +647,7 @@ impl<'a> Refinement<'a> {
             turn: self.scorer.turn_cost(),
             crossing_cost: self.crossing_cost,
             crossings: self.crossings(work)?,
-            total: self.score(work)?,
+            total: self.graph_score(work, true)?.edge_length,
             terms,
         })
     }
@@ -659,7 +661,17 @@ impl<'a> Refinement<'a> {
         work: &mut Work,
         penalize_direction: bool,
     ) -> Result<f64, Error> {
-        Ok(self.graph_score(work, penalize_direction)?.edge_length)
+        let header = self.edge_length_header(penalize_direction);
+        let hash = self.edge_length_cache.key(header, &self.nodes);
+        if let Some(cached) = self.edge_length_cache.get(hash) {
+            work.add(session::from_units(cached.units)?)?;
+            return Ok(cached.value);
+        }
+        let used = work.0.used();
+        let value = self.graph_score(work, penalize_direction)?.edge_length;
+        self.edge_length_cache
+            .store(hash, value, work.0.used() - used);
+        Ok(value)
     }
 
     fn graph_score(&self, work: &mut Work, penalize_direction: bool) -> Result<GraphScore, Error> {

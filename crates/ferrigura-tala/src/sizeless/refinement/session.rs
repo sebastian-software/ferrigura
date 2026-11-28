@@ -4,12 +4,14 @@
 use super::{GraphScore, Refinement, Work};
 use crate::{Error, NodeGeometry};
 
+mod cache;
 mod state;
 mod terms;
 
 #[cfg(test)]
 mod tests;
 
+pub(super) use cache::PlacementCostCache;
 use state::StateHash;
 use terms::{FlatTerms, TermScore};
 
@@ -33,7 +35,6 @@ impl ScoredState {
 /// Swap and equidistance only move or resize existing boxes during the session.
 pub(super) struct EdgeLengthSession {
     header: StateHash,
-    incidence: Vec<Vec<i64>>,
     flat_terms: Option<FlatTerms>,
     base: Option<ScoredState>,
     trial: Option<ScoredState>,
@@ -41,26 +42,8 @@ pub(super) struct EdgeLengthSession {
 
 impl EdgeLengthSession {
     pub(super) fn new(refinement: &Refinement<'_>) -> Self {
-        let header = StateHash::header(
-            0b101,
-            [
-                refinement.scorer.scoring_cell_size(),
-                refinement.scorer.turn_cost(),
-                0.0,
-                refinement.crossing_cost,
-            ],
-        );
-        let mut incidence = vec![Vec::new(); refinement.nodes.len()];
-        for (edge, &[from, to]) in refinement.edges.iter().enumerate() {
-            let id = i64::try_from(edge).expect("validated edge slot");
-            incidence[from].push(id);
-            if from != to {
-                incidence[to].push(id);
-            }
-        }
         Self {
-            header,
-            incidence,
+            header: refinement.edge_length_header(true),
             flat_terms: refinement
                 .scorer
                 .has_flat_scoring_topology()
@@ -92,14 +75,15 @@ impl EdgeLengthSession {
         work: &mut Work,
         rebase: bool,
     ) -> Result<f64, Error> {
-        let (hash, geometry) = self.state(&refinement.nodes);
+        let (hash, geometry) = self.state(refinement);
+        let cached = refinement.edge_length_cache.get(hash);
         if let Some(base) = self
             .base
             .as_ref()
             .filter(|base| base.matches(hash, &geometry))
         {
             work.add(from_units(base.units)?)?;
-            return Ok(base.score.edge_length);
+            return Ok(cached.map_or(base.score.edge_length, |cost| cost.value));
         }
         if let Some(trial) = self
             .trial
@@ -107,11 +91,15 @@ impl EdgeLengthSession {
             .filter(|trial| trial.matches(hash, &geometry))
         {
             work.add(from_units(trial.units)?)?;
-            let score = trial.score.edge_length;
+            let score = cached.map_or(trial.score.edge_length, |cost| cost.value);
             if rebase {
                 self.base = self.trial.take();
             }
             return Ok(score);
+        }
+        if let Some(cached) = cached.filter(|_| !rebase) {
+            work.add(from_units(cached.units)?)?;
+            return Ok(cached.value);
         }
         let used = work.0.used();
         let (score, terms) = if let Some(flat) = &self.flat_terms {
@@ -127,12 +115,21 @@ impl EdgeLengthSession {
             units: work.0.used() - used,
             terms,
         };
+        let value = cached.map_or_else(
+            || {
+                refinement
+                    .edge_length_cache
+                    .store(hash, score.edge_length, state.units);
+                score.edge_length
+            },
+            |cached| cached.value,
+        );
         if rebase || self.base.is_none() {
             self.base = Some(state);
         } else {
             self.trial = Some(state);
         }
-        Ok(score.edge_length)
+        Ok(value)
     }
 
     pub(super) fn crossings(
@@ -140,7 +137,7 @@ impl EdgeLengthSession {
         refinement: &Refinement<'_>,
         work: &mut Work,
     ) -> Result<u32, Error> {
-        let (hash, geometry) = self.state(&refinement.nodes);
+        let (hash, geometry) = self.state(refinement);
         if let Some(state) = [&self.base, &self.trial]
             .into_iter()
             .flatten()
@@ -152,25 +149,33 @@ impl EdgeLengthSession {
         refinement.crossings(work)
     }
 
-    fn state(&self, nodes: &[NodeGeometry]) -> (u64, Vec<Geometry>) {
-        let geometry: Vec<_> = nodes
-            .iter()
-            .map(|node| [node.x, node.y, node.width, node.height].map(f64::to_bits))
-            .collect();
-        let mut hash = self.header;
-        for (node, (&bits, edges)) in geometry.iter().zip(&self.incidence).enumerate() {
-            hash = hash
-                .node(
-                    i64::try_from(node).expect("validated node slot"),
-                    Some(bits),
-                    edges.iter().copied(),
-                )
-                .expect("refinement nodes are positioned");
-        }
-        (hash.finish(std::iter::empty()), geometry)
+    fn state(&self, refinement: &Refinement<'_>) -> (u64, Vec<Geometry>) {
+        let geometry: Vec<_> = refinement.nodes.iter().map(geometry_bits).collect();
+        let hash = refinement
+            .edge_length_cache
+            .key_from_bits(self.header, geometry.iter().copied());
+        (hash, geometry)
     }
 }
 
-fn from_units(units: u64) -> Result<usize, Error> {
+impl Refinement<'_> {
+    pub(super) fn edge_length_header(&self, penalize_direction: bool) -> StateHash {
+        StateHash::header(
+            1 | (u8::from(penalize_direction) << 2),
+            [
+                self.scorer.scoring_cell_size(),
+                self.scorer.turn_cost(),
+                0.0,
+                self.crossing_cost,
+            ],
+        )
+    }
+}
+
+fn geometry_bits(node: &NodeGeometry) -> Geometry {
+    [node.x, node.y, node.width, node.height].map(f64::to_bits)
+}
+
+pub(super) fn from_units(units: u64) -> Result<usize, Error> {
     usize::try_from(units).map_err(|_| Error::WorkLimit)
 }

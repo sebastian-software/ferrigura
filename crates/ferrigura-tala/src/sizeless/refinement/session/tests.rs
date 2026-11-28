@@ -129,3 +129,96 @@ fn moving_or_resizing_nonincident_obstacles_invalidates_live_graph_terms() {
         assert_eq!(trial.0.used(), direct.0.used());
     }
 }
+
+#[test]
+fn placement_memo_survives_sessions_and_preserves_the_source_graph_key() {
+    use crate::Point;
+    use crate::layout_graph::leaf_clusters::Arrangement;
+    use crate::sizeless::sized_cost::clusters::ClusterLink;
+
+    let (graph, bodies, order) = graph_with_bodies(
+        &[(0.0, 0.0, 100.0, 400.0), (300.0, 150.0, 40.0, 40.0)],
+        &[(0, 1)],
+    );
+    let mut refinement = Refinement::new(
+        &graph,
+        &bodies,
+        PlacementOrder {
+            obstacles: &order,
+            entities: &order,
+        },
+    )
+    .unwrap();
+    let mut member = ClusterLink {
+        member: 3,
+        vessel: 0,
+        arrangement: Arrangement::Row,
+        member_offset: Point { x: 0.0, y: 150.0 },
+        member_width: 40.0,
+        member_height: 40.0,
+        other_external: None,
+    };
+    refinement.scorer.set_clusters(&[Some(member)]);
+    let mut work = Work::new(u64::MAX);
+    let baseline = {
+        let mut session = EdgeLengthSession::new(&refinement);
+        let baseline = session.score_base(&refinement, &mut work).unwrap();
+        for x in [420.0, 440.0, 460.0] {
+            refinement.nodes[1].x = x;
+            session.score_base(&refinement, &mut work).unwrap();
+        }
+        baseline
+    };
+
+    refinement.nodes[1].x = bodies[1].x;
+    let key = refinement
+        .edge_length_cache
+        .key(refinement.edge_length_header(true), &refinement.nodes);
+    member.member_offset.y = 0.0;
+    refinement.scorer.set_clusters(&[Some(member)]);
+    assert_eq!(refinement.nodes, bodies);
+    assert_eq!(
+        refinement
+            .edge_length_cache
+            .key(refinement.edge_length_header(true), &refinement.nodes),
+        key
+    );
+    let uncached = refinement.graph_score(&mut work, true).unwrap();
+    assert_ne!(baseline, uncached.edge_length);
+    assert_eq!(
+        refinement.edge_length_cache.get(key).unwrap().value,
+        baseline
+    );
+
+    for mode in [false, true] {
+        let mut session = EdgeLengthSession::new(&refinement);
+        let score = if mode {
+            session.score_base(&refinement, &mut work)
+        } else {
+            session.score_trial(&refinement, &mut work)
+        }
+        .unwrap();
+        assert_eq!(score, baseline);
+        assert_eq!(
+            session.score_trial(&refinement, &mut work).unwrap(),
+            baseline
+        );
+    }
+    assert_eq!(refinement.score(&mut work).unwrap(), baseline);
+
+    let no_direction_key = refinement
+        .edge_length_cache
+        .key(refinement.edge_length_header(false), &refinement.nodes);
+    assert_ne!(key, no_direction_key);
+    assert!(refinement.edge_length_cache.get(no_direction_key).is_none());
+    let score = refinement.score_with_direction(&mut work, false).unwrap();
+    assert_eq!(
+        refinement
+            .edge_length_cache
+            .get(no_direction_key)
+            .unwrap()
+            .value,
+        score
+    );
+    assert_eq!(refinement.score(&mut work).unwrap(), baseline);
+}

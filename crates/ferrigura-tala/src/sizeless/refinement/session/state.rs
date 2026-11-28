@@ -5,7 +5,7 @@
 mod tests;
 
 #[derive(Clone, Copy)]
-pub(super) struct StateHash(u64);
+pub(in crate::sizeless::refinement) struct StateHash(u64);
 
 impl StateHash {
     const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
