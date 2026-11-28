@@ -1,0 +1,150 @@
+[
+  {
+    "name": "branched-root-leaf-cluster",
+    "frame": "Frame",
+    "direction": "TB",
+    "frameDirection": null,
+    "members": [
+      ["A", 44, 93],
+      ["B", 31, 66],
+      ["C", 88, 109]
+    ],
+    "peers": [
+      ["Peer1", 81, 62],
+      ["Peer3", 49, 41],
+      ["Peer0", 64, 67],
+      ["Peer2", 71, 87],
+      ["Peer4", 71, 43],
+      ["Peer5", 49, 68],
+      ["Peer6", 67, 97]
+    ],
+    "edges": [
+      ["A", "B"],
+      ["B", "C"],
+      ["C", "A"],
+      ["Peer1", "Frame"],
+      ["Frame", "Peer3"],
+      ["Peer1", "Peer0"],
+      ["Frame", "Peer2"],
+      ["Peer2", "Peer4"],
+      ["Peer2", "Peer5"],
+      ["Peer2", "Peer6"],
+      ["Peer0", "Peer6"],
+      ["Peer0", "Peer6"],
+      ["Peer6", "Peer0"],
+      ["Peer1", "Peer3"],
+      ["Peer2", "Peer6"],
+      ["Peer1", "Peer4"],
+      ["Peer2", "Peer4"],
+      ["Peer3", "Peer0"],
+      ["Peer3", "Peer0"],
+      ["Peer1", "Peer5"],
+      ["Peer1", "Peer5"],
+      ["Peer0", "Peer2"]
+    ]
+  },
+  {
+    "name": "parallel-root-cluster-arrows",
+    "frame": "Frame",
+    "direction": "RL",
+    "frameDirection": null,
+    "members": [
+      ["A", 75, 97],
+      ["B", 38, 66],
+      ["C", 87, 98]
+    ],
+    "peers": [
+      ["Peer4", 47, 91],
+      ["Peer2", 38, 79],
+      ["Peer0", 68, 66],
+      ["Peer3", 61, 60],
+      ["Peer5", 29, 73],
+      ["Peer1", 94, 57]
+    ],
+    "edges": [
+      ["A", "B"],
+      ["B", "C"],
+      ["C", "A"],
+      ["Peer4", "Peer2"],
+      ["Peer4", "Peer0"],
+      ["Peer4", "Frame"],
+      ["Peer4", "Peer3"],
+      ["Peer4", "Peer5"],
+      ["Peer2", "Peer1"],
+      ["Peer3", "Frame"],
+      ["Peer5", "Peer1"],
+      ["Peer4", "Peer0"],
+      ["Peer4", "Peer3"],
+      ["Peer4", "Peer5"],
+      ["Peer4", "Peer2"],
+      ["Peer4", "Peer2"],
+      ["Peer0", "Peer1"],
+      ["Peer2", "Frame"],
+      ["Peer2", "Frame"]
+    ]
+  },
+  {
+    "name": "frame-connected-to-restored-cluster",
+    "frame": "Frame",
+    "direction": "LR",
+    "frameDirection": null,
+    "members": [
+      ["A", 92, 55],
+      ["B", 61, 37],
+      ["C", 80, 83]
+    ],
+    "peers": [
+      ["Peer0", 72, 50],
+      ["Peer2", 88, 33],
+      ["Peer1", 47, 70]
+    ],
+    "edges": [
+      ["A", "B"],
+      ["B", "C"],
+      ["C", "A"],
+      ["Frame", "Peer0"],
+      ["Frame", "Peer2"],
+      ["Frame", "Peer1"],
+      ["Peer0", "Peer1"],
+      ["Peer0", "Frame"],
+      ["Peer0", "Frame"],
+      ["Peer0", "Peer2"],
+      ["Peer0", "Peer1"],
+      ["Peer0", "Peer2"]
+    ]
+  },
+  {
+    "name": "shared-endpoints-on-both-sides-of-cluster",
+    "frame": "Frame",
+    "direction": "RL",
+    "frameDirection": null,
+    "members": [
+      ["A", 88, 39],
+      ["B", 75, 45],
+      ["C", 93, 74]
+    ],
+    "peers": [
+      ["Peer1", 95, 52],
+      ["Peer0", 57, 83],
+      ["Peer2", 58, 60],
+      ["Peer3", 85, 108]
+    ],
+    "edges": [
+      ["A", "B"],
+      ["B", "C"],
+      ["C", "A"],
+      ["Peer1", "Peer0"],
+      ["Peer0", "Peer2"],
+      ["Peer1", "Peer3"],
+      ["Peer3", "Frame"],
+      ["Peer1", "Peer3"],
+      ["Peer1", "Peer2"],
+      ["Peer1", "Peer2"],
+      ["Peer0", "Frame"],
+      ["Peer0", "Frame"],
+      ["Peer0", "Frame"],
+      ["Peer0", "Peer3"],
+      ["Peer2", "Frame"]
+    ]
+  }
+]

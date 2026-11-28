@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { disconnectedCompounds, mixedCompound } from './fixtures/compound-packing.mjs';
+import { measured } from './fixtures/selected-orientation.mjs';
 
 const [reference, tracedReference, rust] = process.argv.slice(2).map((path) => resolve(path));
 assert(
@@ -27,6 +28,16 @@ fixtures.push(
   ['disconnected compounds', JSON.stringify(disconnectedCompounds())],
   ['cross-container anchored component', JSON.stringify(mixedCompound())]
 );
+const grouped = JSON.parse(
+  await readFile(new URL('fixtures/compound-clusters.json', import.meta.url), 'utf8')
+);
+for (const fixture of grouped) {
+  const input = JSON.stringify(measured(fixture));
+  const { clusters } = JSON.parse(execFileSync(rust, ['--leaf-clusters'], { input }));
+  assert.equal(clusters.length, 1, fixture.name);
+  assert.equal(clusters[0].container, null, fixture.name);
+  fixtures.push([fixture.name, input]);
+}
 
 for (const [fixture, input] of fixtures) {
   const options = { input, encoding: 'utf8', maxBuffer: 8_000_000, timeout: 30_000 };
@@ -73,9 +84,11 @@ for (const [fixture, input] of fixtures) {
       .filter((line) => line.startsWith(prefix))
       .map((line) => JSON.parse(line.slice(prefix.length)))
       .filter(({ routingOrder }) => routingOrder);
+    assert(stages.length >= 2 && stages.length % 2 === 0, `${label}: incomplete routing pairs`);
     assert.deepEqual(
       stages.map(({ index }) => index),
-      [20, 21]
+      Array.from({ length: stages.length }, (_, i) => (i % 2 === 0 ? 20 : 21)),
+      label
     );
     for (const { index, routingOrder } of stages) {
       assert.deepEqual(expected, routingOrder, `${label} stage ${index} topology`);
