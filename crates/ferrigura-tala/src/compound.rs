@@ -971,18 +971,19 @@ fn complete(
         &mut paths,
         &mut work,
     )?;
+    let membership = cluster_membership(layout.nodes.len(), clusters)?;
     topology.straight_fallback(
         &layout.nodes,
         &connectors,
         &mut paths,
         ranks.unwrap_or(&[]),
+        &membership,
         &mut work,
     )?;
     for (edge, path) in layout.edges.iter_mut().zip(paths) {
         edge.points = path;
     }
     let shapes = topology.shape_ports();
-    let membership = cluster_membership(layout.nodes.len(), clusters)?;
     let arrangements: Vec<_> = clusters
         .iter()
         .map(|cluster| (cluster.arrangement == cluster.desired).then_some(cluster.arrangement))
@@ -1223,11 +1224,12 @@ impl PositionedTopology {
         edges: &[OrdinaryEdge],
         paths: &mut [Vec<Point>],
         ranks: &[Option<usize>],
+        clustered: &[Option<usize>],
         work: &mut usize,
     ) -> Result<(), Error> {
         let visibility = self.visibility(nodes)?;
         self.search(&visibility, nodes, &vec![None; nodes.len()])?
-            .straight_edges_fallback_except(edges, paths, ranks, work)
+            .straight_edges_fallback_except(edges, paths, ranks, clustered, work)
     }
 }
 

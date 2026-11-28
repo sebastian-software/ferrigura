@@ -16,13 +16,13 @@ assert(
 const fixtures = JSON.parse(
   await readFile(new URL('fixtures/compound-clusters.json', import.meta.url), 'utf8')
 ).map((fixture) => ({ name: fixture.name, graph: measured(fixture) }));
-const nested = 'with-separated-cluster-lanes';
-fixtures.push({
-  name: nested,
-  graph: JSON.parse(
-    await readFile(new URL(`fixtures/nested-clusters/${nested}.measured.json`, import.meta.url), 'utf8')
-  ),
-});
+for (const name of ['with-separated-cluster-lanes', 'with-clustered-straight-candidate']) {
+  const input = await readFile(
+    new URL(`fixtures/nested-clusters/${name}.measured.json`, import.meta.url),
+    'utf8'
+  );
+  fixtures.push({ name, graph: JSON.parse(input) });
+}
 const prefix = 'TALA_PILOT_CLUSTER_WORKSPACE ';
 let routed = 0;
 let rejoined = 0;
