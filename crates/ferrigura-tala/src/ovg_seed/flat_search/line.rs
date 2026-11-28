@@ -7,7 +7,6 @@
 // See internal/routing/{coordinator,standalone_route_guard,cluster_route_guard,
 // geometry,cost,tuning}.go and internal/nodeshape/shape.go.
 
-use super::super::RouteScan;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 

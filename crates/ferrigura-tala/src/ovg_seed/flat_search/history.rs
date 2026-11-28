@@ -7,7 +7,6 @@
 // See internal/routing/{ovg_edge_router,ovg_edge_set,route,route_directions,route_search_index,coordinator}.go
 // and internal/layoutgraph/edge.go.
 
-use super::super::RouteScan;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
