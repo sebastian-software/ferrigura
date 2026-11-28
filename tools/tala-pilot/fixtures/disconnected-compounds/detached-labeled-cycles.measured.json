@@ -1,0 +1,175 @@
+{
+  "direction": "LR",
+  "edges": [
+    {
+      "id": "L_a0_a1_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "a0",
+      "sourceArrow": false,
+      "target": "a1",
+      "targetArrow": true
+    },
+    {
+      "id": "L_a1_a2_0",
+      "label": "process current request",
+      "labelHeight": 21.0,
+      "labelWidth": 172.140625,
+      "source": "a1",
+      "sourceArrow": false,
+      "target": "a2",
+      "targetArrow": true
+    },
+    {
+      "id": "L_a2_a0_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "a2",
+      "sourceArrow": false,
+      "target": "a0",
+      "targetArrow": true
+    },
+    {
+      "id": "L_b0_b1_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "b0",
+      "sourceArrow": false,
+      "target": "b1",
+      "targetArrow": true
+    },
+    {
+      "id": "L_b1_b2_0",
+      "label": "process current request",
+      "labelHeight": 21.0,
+      "labelWidth": 172.140625,
+      "source": "b1",
+      "sourceArrow": false,
+      "target": "b2",
+      "targetArrow": true
+    },
+    {
+      "id": "L_b2_b0_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "b2",
+      "sourceArrow": false,
+      "target": "b0",
+      "targetArrow": true
+    }
+  ],
+  "nodes": [
+    {
+      "direction": "RL",
+      "height": 0.0,
+      "id": "Target",
+      "isGroup": true,
+      "label": "Target",
+      "labelHeight": 17.0,
+      "labelWidth": 38.6875,
+      "parentId": null,
+      "shape": "rect",
+      "width": 0.0
+    },
+    {
+      "direction": "TB",
+      "height": 0.0,
+      "id": "Origin",
+      "isGroup": true,
+      "label": "Origin",
+      "labelHeight": 17.0,
+      "labelWidth": 38.21875,
+      "parentId": null,
+      "shape": "rect",
+      "width": 0.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "a0",
+      "isGroup": false,
+      "label": "Router",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Origin",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 56.400001525878906,
+      "id": "a1",
+      "isGroup": false,
+      "label": "Storage with variable geometry",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Origin",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "a2",
+      "isGroup": false,
+      "label": "I/O",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Origin",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "b0",
+      "isGroup": false,
+      "label": "Router",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Target",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 56.400001525878906,
+      "id": "b1",
+      "isGroup": false,
+      "label": "Storage with variable geometry",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Target",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "b2",
+      "isGroup": false,
+      "label": "I/O",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Target",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 56.400001525878906,
+      "id": "Unconnected",
+      "isGroup": false,
+      "label": "Unconnected rectangle",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": null,
+      "shape": "squareRect",
+      "width": 152.0
+    }
+  ]
+}

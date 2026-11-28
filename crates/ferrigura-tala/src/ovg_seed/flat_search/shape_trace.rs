@@ -7,11 +7,13 @@
 // See internal/routing/trace.go, lib/shape/{shape,outline,shape_diamond,shape_hexagon,
 // shape_cylinder,shape_step,shape_circle,shape_oval}.go, and lib/svg/path.go.
 
+use crate::limits::Cancellation;
 use crate::{Error, Point};
 
 use super::super::ports::{PortShape, cylinder_arc_depth, step_wedge_width};
 use super::flavors::segment_intersection;
-use super::{Rectangle, euclidean, step};
+use super::work::{GuardedScan, RouteScan};
+use super::{Rectangle, euclidean};
 
 mod bezier;
 mod ellipse;
@@ -58,15 +60,40 @@ pub fn trace_shape_borders(
     outlines: &[PositionedOutline],
     edges: &[[usize; 2]],
     paths: &mut [Vec<Point>],
-    work: &mut usize,
+    remaining: &mut usize,
 ) -> Result<(), Error> {
-    if edges.len() != paths.len() || edges.iter().flatten().any(|&index| index >= outlines.len()) {
+    trace_shape_borders_with_cancellation(outlines, edges, paths, remaining, Cancellation::None)
+}
+
+/// Traces both ends of each route in order and checks cancellation again
+/// before publishing any endpoint.
+///
+/// # Errors
+/// Returns invalid graph for inconsistent routes or non-finite route points.
+/// Cancellation and work exhaustion leave the original route storage intact.
+pub fn trace_shape_borders_with_cancellation(
+    outlines: &[PositionedOutline],
+    edges: &[[usize; 2]],
+    paths: &mut [Vec<Point>],
+    remaining: &mut usize,
+    cancellation: Cancellation<'_>,
+) -> Result<(), Error> {
+    let mut work = GuardedScan::new(remaining, cancellation);
+    work.check()?;
+    if edges.len() != paths.len()
+        || edges.iter().flatten().any(|&index| index >= outlines.len())
+        || paths.iter().any(|path| path.len() == 1)
+        || paths
+            .iter()
+            .flatten()
+            .any(|point| !point.x.is_finite() || !point.y.is_finite())
+    {
         return Err(Error::InvalidGraph);
     }
     let mut staged = Vec::with_capacity(paths.len());
     for (&[source, target], path) in edges.iter().zip(paths.iter()) {
-        step(work)?;
-        if path.len() < 2 {
+        work.step()?;
+        if path.is_empty() {
             staged.push(None);
             continue;
         }
@@ -75,8 +102,9 @@ pub fn trace_shape_borders(
         let previous = if end == 1 { start } else { path[end - 1] };
         let finish = trace_shape_border(outlines[target], path[end], previous);
         staged.push(Some([start, finish]));
-        step(work)?;
+        work.step()?;
     }
+    work.check()?;
     for (path, ends) in paths.iter_mut().zip(staged) {
         if let Some([start, finish]) = ends {
             path[0] = start;

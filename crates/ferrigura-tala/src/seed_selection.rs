@@ -10,6 +10,7 @@ use std::sync::mpsc::sync_channel;
 use std::thread;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::Error;
 
@@ -21,23 +22,66 @@ const MAX_SEEDS: usize = 16;
 const MAX_SEED_ENTRIES: usize = MAX_SEEDS * 4;
 const DEFAULT_MAX_CONCURRENCY: usize = 4;
 
-pub(crate) fn coordinate_default<T: Send>(
-    run: impl Fn(i64) -> Result<Scored<T>, Error> + Sync,
-) -> Result<T, Error> {
-    let plan = SeedPlan::new(None, None, 0).map_err(|_| Error::InvalidGraph)?;
-    let selected = plan
-        .coordinate(|| false, |_, seed| run(seed))
-        .map_err(|error| match error {
-            SelectionError::Cancelled => Error::WorkLimit,
-            SelectionError::AllFailed(failures) => failures
-                .into_iter()
-                .find_map(|failure| match failure.error {
-                    AttemptError::Failed(error) => Some(error),
-                    AttemptError::Panicked => None,
-                })
-                .unwrap_or(Error::InvalidGraph),
-        })?;
-    Ok(selected.result.candidate)
+/// Seeds to evaluate and maximum number of simultaneous attempts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Absent seeds use the package defaults. An explicit empty list is invalid.
+    pub seeds: Option<Vec<i64>>,
+    /// Zero uses the package default.
+    pub max_concurrency: i32,
+}
+
+/// Returns an independent copy of the package defaults.
+pub fn default_options() -> Options {
+    Options {
+        seeds: Some(DEFAULT_SEEDS.to_vec()),
+        max_concurrency: i32::try_from(default_concurrency()).unwrap_or(1),
+    }
+}
+
+fn default_concurrency() -> usize {
+    thread::available_parallelism()
+        .map_or(1, NonZeroUsize::get)
+        .min(DEFAULT_MAX_CONCURRENCY)
+}
+
+pub(crate) struct LayoutRun<'a> {
+    pub plan: SeedPlan,
+    pub cancelled: &'a (dyn Fn() -> bool + Sync),
+}
+
+impl LayoutRun<'static> {
+    pub(crate) fn with_defaults() -> Self {
+        Self {
+            plan: SeedPlan {
+                seeds: DEFAULT_SEEDS.to_vec(),
+                concurrency: default_concurrency().min(DEFAULT_SEEDS.len()),
+            },
+            cancelled: &|| false,
+        }
+    }
+}
+
+impl LayoutRun<'_> {
+    pub(crate) fn coordinate<T: Send>(
+        &self,
+        run: impl Fn(i64) -> Result<Scored<T>, Error> + Sync,
+    ) -> Result<T, Error> {
+        let selected = self
+            .plan
+            .coordinate(self.cancelled, |_, seed| run(seed))
+            .map_err(|error| match error {
+                SelectionError::Cancelled => Error::Cancelled,
+                SelectionError::AllFailed(failures) => failures
+                    .into_iter()
+                    .find_map(|failure| match failure.error {
+                        AttemptError::Failed(error) => Some(error),
+                        AttemptError::Panicked => None,
+                    })
+                    .unwrap_or(Error::InvalidGraph),
+            })?;
+        Ok(selected.result.candidate)
+    }
 }
 
 /// Penalty and exact area tie-breaker for a completed layout.
@@ -84,6 +128,8 @@ pub enum PlanError {
     EmptySeeds,
     TooManyEntries,
     TooManySeeds,
+    InvalidGraphSeeds,
+    InvalidSeed { index: usize },
     InvalidConcurrency,
 }
 
@@ -95,6 +141,13 @@ impl fmt::Display for PlanError {
                 write!(f, "tala accepts at most {MAX_SEED_ENTRIES} seed entries")
             }
             Self::TooManySeeds => write!(f, "tala supports at most {MAX_SEEDS} unique seeds"),
+            Self::InvalidGraphSeeds => {
+                f.write_str("tala-seeds must be a list of signed 64-bit integers")
+            }
+            Self::InvalidSeed { index } => write!(
+                f,
+                "invalid tala seed at index {index}: must be a signed 64-bit integer"
+            ),
             Self::InvalidConcurrency => write!(
                 f,
                 "tala MaxConcurrency must be between 1 and {MAX_SEEDS}, or zero for the default"
@@ -120,9 +173,7 @@ impl SeedPlan {
         let concurrency =
             usize::try_from(concurrency).map_err(|_| PlanError::InvalidConcurrency)?;
         let concurrency = match concurrency {
-            0 => thread::available_parallelism()
-                .map_or(1, NonZeroUsize::get)
-                .min(DEFAULT_MAX_CONCURRENCY),
+            0 => default_concurrency(),
             1..=MAX_SEEDS => concurrency,
             _ => return Err(PlanError::InvalidConcurrency),
         };
@@ -130,6 +181,18 @@ impl SeedPlan {
             concurrency: concurrency.min(seeds.len()),
             seeds,
         })
+    }
+
+    pub(crate) fn from_options(
+        graph_seeds: Option<&Value>,
+        options: &Options,
+    ) -> Result<Self, PlanError> {
+        let graph_seeds = graph_seeds.map(parse_graph_seeds).transpose()?;
+        Self::new(
+            graph_seeds.as_deref(),
+            options.seeds.as_deref(),
+            options.max_concurrency,
+        )
     }
 
     pub fn seeds(&self) -> &[i64] {
@@ -196,6 +259,32 @@ impl SeedPlan {
         }
         selection.finish(cancelled())
     }
+}
+
+fn parse_graph_seeds(raw: &Value) -> Result<Vec<i64>, PlanError> {
+    let entries = raw.as_array().ok_or(PlanError::InvalidGraphSeeds)?;
+    if entries.len() > MAX_SEED_ENTRIES {
+        return Err(PlanError::TooManyEntries);
+    }
+    entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let seed = match entry {
+                Value::String(text) => text.parse().ok(),
+                Value::Number(number) => number.as_i64().or_else(|| {
+                    // Go prints an integral float as decimal only below 1e6.
+                    // Its scientific notation cannot be parsed as a base-10 seed.
+                    number
+                        .as_f64()
+                        .filter(|value| value.fract() == 0.0 && value.abs() < 1e6)
+                        .and_then(|value| format!("{value:.0}").parse().ok())
+                }),
+                _ => None,
+            };
+            seed.ok_or(PlanError::InvalidSeed { index })
+        })
+        .collect()
 }
 
 fn normalize_seeds(seeds: &[i64]) -> Result<Vec<i64>, PlanError> {

@@ -209,6 +209,8 @@ impl FlatSearch<'_> {
         {
             return Err(Error::InvalidGraph);
         }
+        // Admit the edge inventory before any flavor buffers are allocated.
+        charge(work, edges.len())?;
         let mut history = RouteHistory::new(self.graph, work)?;
         let mut routes = Vec::with_capacity(edges.len());
         let mut routed = vec![false; edges.len()];

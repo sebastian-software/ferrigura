@@ -346,3 +346,35 @@ fn matches_pinned_go_workshop_raw_routes_with_loops_and_nearby_nodes() {
         }
     }
 }
+
+#[test]
+fn route_search_rejects_an_unaffordable_edge_inventory_before_allocation() {
+    use crate::ovg_seed::flat_search::Weights;
+    use crate::ovg_seed::rectangular_linked_visibility;
+
+    let nodes = [node(0.0, 0.0, 100.0), node(300.0, 200.0, 100.0)];
+    let owners = [[0, 1]];
+    let graph = rectangular_linked_visibility(&nodes, &owners).unwrap();
+    let search = FlatSearch::new(
+        &graph,
+        &nodes,
+        &[None, None],
+        Weights::from_graph(&nodes, &owners).unwrap(),
+    )
+    .unwrap();
+    let edge = OrdinaryEdge {
+        owners: [0, 1],
+        appearance: Default::default(),
+        arrowheads: Default::default(),
+        invisible: false,
+    };
+    let mut remaining = 0;
+    let capture = allocation_counter::measure(|| {
+        assert!(matches!(
+            search.route_flavor(Flavor::Default, &[1, 2], &[edge], &mut remaining),
+            Err(Error::WorkLimit)
+        ));
+    });
+    assert_eq!(remaining, 0);
+    assert_eq!(capture.count_total, 0);
+}

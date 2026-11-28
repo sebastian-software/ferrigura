@@ -11,7 +11,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::flat::{
-    balance_shape_ports, body_box, finish_positioned_routes, ordinary_edge, trace_shape_ports,
+    balance_shape_ports, body_box, component_bounds, finish_positioned_routes, nearby_obstacle,
+    ordinary_edge, trace_shape_ports,
 };
 use crate::labeling::{OrdinaryLabels, place_compound, place_new_edges};
 use crate::layout_graph::{
@@ -28,8 +29,9 @@ use crate::ovg_seed::flat_search::{
     reorder_duplicate_routes_with_cancellation, swap_ports,
 };
 use crate::ovg_seed::{
-    PortShape, RankedVisibility, compound_linked_visibility,
-    compound_linked_visibility_with_clusters, rectangular_ranked_clustered_linked_visibility,
+    CompoundOvg, PortShape, RankedVisibility, compound_linked_visibility,
+    compound_linked_visibility_with_clusters, compound_linked_visibility_with_inventory,
+    rectangular_ranked_clustered_linked_visibility,
 };
 use crate::quality::{
     Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
@@ -37,7 +39,7 @@ use crate::quality::{
 };
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
-use crate::seed_selection::{Scored, coordinate_default};
+use crate::seed_selection::{LayoutRun, Scored};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 mod crosshatch;
@@ -90,11 +92,18 @@ pub fn selected_layout_for_seed(graph: &Graph, seed: i64) -> Result<CompoundSeed
 /// # Errors
 /// Returns an error if input preparation or every seed fails.
 pub fn default_layout(graph: &Graph) -> Result<CompoundSeed, Error> {
-    CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?.select()
+    CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?
+        .select(&LayoutRun::with_defaults())
 }
 
-pub(crate) fn production_layout(graph: &Graph, translated: LayoutGraph) -> Result<Layout, Error> {
-    Ok(CompoundWorkspace::new(graph, translated)?.select()?.layout)
+pub(crate) fn production_layout(
+    graph: &Graph,
+    translated: LayoutGraph,
+    run: &LayoutRun<'_>,
+) -> Result<Layout, Error> {
+    Ok(CompoundWorkspace::new(graph, translated)?
+        .select(run)?
+        .layout)
 }
 
 /// Routes prepared compound bodies with any restored leaf clusters.
@@ -129,7 +138,7 @@ pub fn route_positioned(
         Some(routing) => &routing.order,
         None => &CompoundRoutingOrder::new(&workspace.translated)?,
     };
-    if order.subgraphs.len() != 1 {
+    if !clusters.is_empty() && order.subgraphs.len() > 1 {
         return Err(Error::UnsupportedGraph);
     }
     let paths = workspace.route(order, &nodes, None, clusters, &mut work)?;
@@ -184,8 +193,9 @@ struct RoutingInventory {
 
 impl RoutingInventory {
     fn new(graph: &LayoutGraph, order: CompoundRoutingOrder, grouped: bool) -> Result<Self, Error> {
-        // A disconnected scope also needs the neighboring compound obstacles.
-        if order.subgraphs.len() != 1 {
+        if order.subgraphs.len() > 1
+            && (grouped || graph.nodes.iter().any(|node| node.shape != Shape::Square))
+        {
             return Err(Error::UnsupportedGraph);
         }
         let global = if grouped {
@@ -239,8 +249,8 @@ impl<'a> CompoundWorkspace<'a> {
         })
     }
 
-    fn select(&self) -> Result<CompoundSeed, Error> {
-        let selected = coordinate_default(|seed| {
+    fn select(&self, run: &LayoutRun<'_>) -> Result<CompoundSeed, Error> {
+        let selected = run.coordinate(|seed| {
             let candidate = self.seed(seed, OrientationTrial::default())?;
             Ok(Scored {
                 score: candidate.score,
@@ -447,11 +457,34 @@ impl<'a> CompoundWorkspace<'a> {
         &self,
         before: &Scored<FinishedSeed>,
     ) -> Result<Scored<FinishedSeed>, TrialFailure> {
-        let routing = &before.candidate.routing;
-        let plan = rigid::proposal(self.input, &before.candidate.output.layout, &routing.order)
+        let candidate = &before.candidate;
+        let proposal = self.reroute_rigid(
+            candidate.output.seed,
+            &candidate.output.layout,
+            &candidate.routing,
+            &candidate.clusters,
+        )?;
+        if !proposal.score.compare(before.score).is_lt() {
+            return Err(TrialFailure::Rejected);
+        }
+        let preserved = refine_validated_candidate(
+            proposal,
+            || None,
+            |proposed| self.preserve_interior_routes(before, proposed),
+        );
+        Ok(preserved.selected)
+    }
+
+    fn reroute_rigid(
+        &self,
+        seed: i64,
+        incumbent: &Layout,
+        routing: &Arc<RoutingInventory>,
+        clusters: &[RoutingCluster],
+    ) -> Result<Scored<FinishedSeed>, TrialFailure> {
+        let plan = rigid::proposal(self.input, &self.translated, incumbent, &routing.order)
             .map_err(|_| TrialFailure::Rejected)?
             .ok_or(TrialFailure::Rejected)?;
-        let clusters = &before.candidate.clusters;
         let mut work = MAX_ROUTE_WORK;
         let paths = self
             .route(
@@ -462,7 +495,6 @@ impl<'a> CompoundWorkspace<'a> {
                 &mut work,
             )
             .map_err(|_| TrialFailure::Rejected)?;
-        let seed = before.candidate.output.seed;
         let position = self.positioned_layout(&routing.order, &plan.nodes, paths);
         let ranks: Vec<_> = routing
             .order
@@ -475,7 +507,7 @@ impl<'a> CompoundWorkspace<'a> {
             .map_err(|_| TrialFailure::Rejected)?;
         let completion = complete(&routing.global, position, Some(&ranks), &remapped)
             .map_err(|_| TrialFailure::Rejected)?;
-        let proposal = Self::attempt_result(
+        Self::attempt_result(
             Arc::clone(routing),
             seed,
             completion,
@@ -483,16 +515,7 @@ impl<'a> CompoundWorkspace<'a> {
             Some(&ranks),
             clusters.to_vec(),
         )
-        .map_err(|_| TrialFailure::Rejected)?;
-        if !proposal.score.compare(before.score).is_lt() {
-            return Err(TrialFailure::Rejected);
-        }
-        let preserved = refine_validated_candidate(
-            proposal,
-            || None,
-            |proposed| self.preserve_interior_routes(before, proposed),
-        );
-        Ok(preserved.selected)
+        .map_err(|_| TrialFailure::Rejected)
     }
 
     fn preserve_interior_routes(
@@ -669,8 +692,19 @@ impl<'a> CompoundWorkspace<'a> {
         work: &mut usize,
     ) -> Result<Vec<Vec<Point>>, Error> {
         let mut routes = vec![Vec::new(); self.translated.edges.len()];
-        for scope in &order.subgraphs {
-            self.route_scope(order, scope, nodes, (ranks, clusters), &mut routes, work)?;
+        for (index, scope) in order.subgraphs.iter().enumerate() {
+            if scope.edges.is_empty() {
+                continue;
+            }
+            let nearby = nearby_compound_nodes(&order.subgraphs, index, nodes, work)?;
+            self.route_scope(
+                order,
+                (scope, &nearby),
+                nodes,
+                (ranks, clusters),
+                &mut routes,
+                work,
+            )?;
         }
         if routes.iter().any(|path| path.len() < 2) {
             return Err(Error::InvalidGraph);
@@ -681,41 +715,34 @@ impl<'a> CompoundWorkspace<'a> {
     fn route_scope(
         &self,
         order: &CompoundRoutingOrder,
-        scope: &Component,
+        (scope, nearby): (&Component, &[usize]),
         nodes: &[NodeGeometry],
         (ranks, clusters): (Option<&[Option<usize>]>, &[RoutingCluster]),
         routes: &mut [Vec<Point>],
         work: &mut usize,
     ) -> Result<(), Error> {
-        if scope.edges.is_empty() {
-            return Ok(());
-        }
-        let bodies: Vec<_> = scope
-            .nodes
+        let scoped_nodes: Vec<_> = nearby.iter().chain(&scope.nodes).copied().collect();
+        let bodies: Vec<_> = scoped_nodes
             .iter()
             .map(|&slot| nodes[slot].clone())
             .collect();
-        let ids: Vec<_> = scope
-            .nodes
+        let ids: Vec<_> = scoped_nodes
             .iter()
             .map(|&slot| self.translated.nodes[slot].id)
             .collect();
-        let node_slots = indexed_slots(nodes.len(), &scope.nodes);
+        let node_slots = indexed_slots(nodes.len(), &scoped_nodes);
         let edge_slots = indexed_slots(routes.len(), &scope.edges);
         let clusters = remap_clusters(clusters, &node_slots)?;
         let topology = PositionedTopology {
-            shapes: scope
-                .nodes
+            shapes: scoped_nodes
                 .iter()
                 .map(|&slot| self.translated.nodes[slot].shape.into())
                 .collect(),
-            parents: scope
-                .nodes
+            parents: scoped_nodes
                 .iter()
                 .map(|&slot| order.parents[slot].and_then(|parent| node_slots[parent]))
                 .collect(),
-            containers: scope
-                .nodes
+            containers: scoped_nodes
                 .iter()
                 .map(|&slot| !order.children[slot + 1].is_empty())
                 .collect(),
@@ -724,8 +751,7 @@ impl<'a> CompoundWorkspace<'a> {
                 .iter()
                 .filter_map(|&slot| node_slots[slot])
                 .collect(),
-            incident: scope
-                .nodes
+            incident: scoped_nodes
                 .iter()
                 .map(|&slot| {
                     order.incident[slot]
@@ -756,8 +782,7 @@ impl<'a> CompoundWorkspace<'a> {
             })
             .collect();
         let ranks = ranks.map(|ranks| {
-            scope
-                .nodes
+            scoped_nodes
                 .iter()
                 .map(|&slot| ranks[slot])
                 .collect::<Vec<_>>()
@@ -776,11 +801,34 @@ impl<'a> CompoundWorkspace<'a> {
                 },
                 &clusters,
             )?
-        } else {
+        } else if order.subgraphs.len() == 1 {
             topology.clustered_visibility(&bodies, &clusters)?
+        } else {
+            let ports: Vec<_> = scoped_nodes
+                .iter()
+                .map(|&slot| {
+                    let group = order.parents[slot].map_or(0, |parent| parent + 1);
+                    order.children[group]
+                        .iter()
+                        .any(|&node| !order.incident[node].is_empty())
+                })
+                .collect();
+            compound_linked_visibility_with_inventory(
+                &bodies,
+                &topology.parents,
+                &topology.containers,
+                &topology.pairs,
+                &topology.incident,
+                CompoundOvg {
+                    nearby: nearby.len(),
+                    ports: Some(&ports),
+                    ..CompoundOvg::default()
+                },
+            )?
         };
         let labels = vec![None; bodies.len()];
-        let mut search = topology.search(&visibility, &bodies, &labels)?;
+        let mut search =
+            topology.search_with_nearby(&visibility, &bodies, &labels, nearby.len())?;
         search.set_clusters(clusters)?;
         let is_top_down = ranks
             .as_ref()
@@ -796,6 +844,36 @@ impl<'a> CompoundWorkspace<'a> {
         }
         Ok(())
     }
+}
+
+fn nearby_compound_nodes(
+    scopes: &[Component],
+    index: usize,
+    nodes: &[NodeGeometry],
+    work: &mut usize,
+) -> Result<Vec<usize>, Error> {
+    if scopes.len() <= 1 {
+        return Ok(Vec::new());
+    }
+    let active: Vec<_> = scopes[index]
+        .nodes
+        .iter()
+        .map(|&slot| nodes[slot].clone())
+        .collect();
+    let bounds = component_bounds(&active).map(f64::round);
+    let mut nearby = Vec::new();
+    for (other, scope) in scopes.iter().enumerate() {
+        if other == index {
+            continue;
+        }
+        for &slot in &scope.nodes {
+            *work = work.checked_sub(active.len() + 1).ok_or(Error::WorkLimit)?;
+            if nearby_obstacle(bounds, &active, &nodes[slot]) {
+                nearby.push(slot);
+            }
+        }
+    }
+    Ok(nearby)
 }
 
 fn indexed_slots(size: usize, order: &[usize]) -> Vec<Option<usize>> {
@@ -1327,14 +1405,25 @@ impl PositionedTopology {
         nodes: &'a [NodeGeometry],
         labels: &'a [Option<crate::ovg_seed::flat_search::Rectangle>],
     ) -> Result<FlatSearch<'a>, Error> {
-        let weights = Weights::for_rectangles(nodes, &self.pairs, &self.containers)?;
-        FlatSearch::with_container_shapes(
+        self.search_with_nearby(visibility, nodes, labels, 0)
+    }
+
+    fn search_with_nearby<'a>(
+        &'a self,
+        visibility: &'a crate::ovg_seed::LinkedVisibility,
+        nodes: &'a [NodeGeometry],
+        labels: &'a [Option<crate::ovg_seed::flat_search::Rectangle>],
+        nearby: usize,
+    ) -> Result<FlatSearch<'a>, Error> {
+        let weights = Weights::for_active_rectangles(nodes, &self.pairs, &self.containers, nearby)?;
+        FlatSearch::with_nearby_container_shapes(
             visibility,
             nodes,
             labels,
             weights,
             (&self.parents, &self.containers, &self.order),
             self.shape_ports(),
+            nearby,
         )
     }
 

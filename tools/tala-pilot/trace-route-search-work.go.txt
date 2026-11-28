@@ -1,0 +1,31 @@
+
+// SPDX-License-Identifier: MPL-2.0
+// Observes the pinned route-search budget across the source test matrix.
+
+func TestPilotRouteSearchWorkDigest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fingerprint := uint64(0xcbf29ce484222325)
+	for _, limit := range []uint64{0, 1, 5, 1023, 1024, 1025, 3000} {
+		for _, used := range []uint64{0, 1, 4, 1022, 1023, 1024, 2047, 2999, 3000} {
+			if used > limit {
+				continue
+			}
+			for _, next := range []uint64{0, used, used + 1, used + 1024, 1024, 2048} {
+				for _, n := range []int{0, 1, 2, 3, 1023, 1024, 1025, 4000} {
+					guard := &routeSearchWorkGuard{ctx: ctx, done: ctx.Done(), flavor: Default, used: used, limit: limit, nextCheck: next}
+					err := guard.stepN(n)
+					var outcome uint64
+					if err != nil {
+						requireRouteSearchLimit(t, err)
+						outcome = 1
+					}
+					for _, value := range []uint64{guard.used, guard.nextCheck, outcome} {
+						fingerprint = (fingerprint ^ value) * 0x100000001b3
+					}
+				}
+			}
+		}
+	}
+	fmt.Printf("TALA_ROUTE_SEARCH_WORK %016x\n", fingerprint)
+}

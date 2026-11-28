@@ -19,6 +19,7 @@ use super::{
 };
 use crate::go_rand::GoRand;
 use crate::layout_graph::HerdSide;
+use crate::limits::{Cancellation, WorkError};
 use crate::{Error, Graph, NodeGeometry, Point};
 
 mod adjustments;
@@ -405,8 +406,12 @@ impl SizedOptimizer {
         let symmetry_cost = self.scorer.symmetry_cost(node);
         let mut best_score = if must_improve {
             let edge = scorer.score(&self.state.nodes, work, check)?;
+            let columns = self
+                .scorer
+                .table_column_crossing(node, &self.state.nodes, Cancellation::None)
+                .map_err(WorkError::into_layout_error)?;
             let symmetry = self.scorer.symmetry(node, &self.state.nodes, work)?;
-            edge - symmetry * symmetry_cost
+            (edge + columns) - symmetry * symmetry_cost
         } else {
             f64::INFINITY
         };
@@ -437,6 +442,10 @@ impl SizedOptimizer {
             if discarded && trace.is_none() {
                 continue;
             }
+            let columns = self
+                .scorer
+                .table_column_crossing(node, trial.bodies, Cancellation::None)
+                .map_err(WorkError::into_layout_error)?;
             let symmetry = self.scorer.symmetry(node, trial.bodies, work)?;
             if let Some(trace) = &mut trace {
                 trace.edge_costs.push(Some(edge));
@@ -445,7 +454,7 @@ impl SizedOptimizer {
             if discarded {
                 continue;
             }
-            let score = edge - symmetry * symmetry_cost;
+            let score = (edge + columns) - symmetry * symmetry_cost;
             let comparison = super::precision_compare(score, best_score);
             if comparison.is_lt() || comparison.is_eq() && point == original {
                 best_score = score;
@@ -460,8 +469,13 @@ impl SizedOptimizer {
     }
 
     fn candidate_score(&self, node: usize, work: &mut Work) -> Result<(f64, f64), Error> {
+        let edge = self.scorer.score(node, &self.state.nodes, work)?;
+        let columns = self
+            .scorer
+            .table_column_crossing(node, &self.state.nodes, Cancellation::None)
+            .map_err(WorkError::into_layout_error)?;
         Ok((
-            self.scorer.score(node, &self.state.nodes, work)?,
+            edge + columns,
             self.scorer.symmetry(node, &self.state.nodes, work)?,
         ))
     }
