@@ -28,6 +28,7 @@ pub mod normalize;
 #[doc(hidden)]
 pub mod ovg_seed;
 mod placement;
+mod placement_axes;
 #[doc(hidden)]
 pub mod quality;
 #[doc(hidden)]

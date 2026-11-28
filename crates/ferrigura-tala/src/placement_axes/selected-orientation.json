@@ -187,5 +187,100 @@
       ["q", "r"],
       ["r", "frame"]
     ]
+  },
+  {
+    "name": "flat-reject-all-votes",
+    "seed": 3,
+    "trial": "distinct",
+    "outcome": "flow",
+    "direction": "BT",
+    "frameDirection": null,
+    "members": [],
+    "peers": [
+      ["a", 78, 63],
+      ["b", 59, 73],
+      ["c", 74, 85],
+      ["d", 106, 102]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "d"],
+      ["d", "a"],
+      ["c", "d"],
+      ["c", "d"],
+      ["c", "d"],
+      ["c", "d"],
+      ["c", "d"],
+      ["c", "d"],
+      ["c", "d"],
+      ["d", "c"],
+      ["a", "c"],
+      ["a", "c"]
+    ]
+  },
+  {
+    "name": "flat-accept-distinct",
+    "seed": 3,
+    "trial": "distinct",
+    "outcome": "accepted",
+    "direction": "LR",
+    "frameDirection": null,
+    "members": [],
+    "peers": [
+      ["a", 122, 66],
+      ["b", 39, 105],
+      ["c", 100, 47],
+      ["d", 39, 51]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "d"],
+      ["d", "a"],
+      ["d", "a"],
+      ["d", "a"],
+      ["d", "a"],
+      ["d", "a"],
+      ["a", "d"],
+      ["a", "d"],
+      ["a", "d"]
+    ]
+  },
+  {
+    "name": "flat-accept-dense",
+    "seed": 1,
+    "trial": "distinct",
+    "outcome": "accepted",
+    "direction": "LR",
+    "frameDirection": null,
+    "members": [],
+    "peers": [
+      ["a", 63, 47],
+      ["b", 48, 63],
+      ["c", 123, 75],
+      ["d", 79, 77],
+      ["e", 104, 133]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "d"],
+      ["d", "e"],
+      ["e", "a"],
+      ["d", "a"],
+      ["c", "d"],
+      ["c", "d"],
+      ["c", "d"],
+      ["c", "d"],
+      ["b", "c"],
+      ["b", "c"],
+      ["b", "c"],
+      ["d", "b"],
+      ["a", "d"],
+      ["a", "d"],
+      ["a", "d"],
+      ["a", "d"]
+    ]
   }
 ]

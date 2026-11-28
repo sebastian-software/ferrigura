@@ -311,8 +311,9 @@ node tools/tala-pilot/check-cluster-sized-candidates.mjs \
 
 ### Selected orientation
 
-After selecting the ordinary seed, the native compound layout can try that
-same seed once with independent source or distinct-direction votes. The
+After selecting the ordinary seed, native flat and compound layouts can try
+that same seed once with distinct-direction votes. Compound layouts can also
+try a horizontal source turn. The
 retry must preserve the drawing's area and all five quality counts. The
 distinct-direction retry must also improve agreement across distinct
 connections and preserve agreement across all directed edges.

@@ -36,7 +36,16 @@ pub fn place_flat_component(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
-    let bodies = place_flat_subgraph(graph, seed, order)?;
+    place_flat_component_for_trial(graph, seed, order, &mut OrientationTrial::default())
+}
+
+pub(crate) fn place_flat_component_for_trial(
+    graph: &Graph,
+    seed: i64,
+    order: PlacementOrder<'_>,
+    orientation: &mut OrientationTrial,
+) -> Result<Vec<NodeGeometry>, Error> {
+    let bodies = place_flat_subgraph_for_trial(graph, seed, order, orientation)?;
     let mut components = [bodies];
     crate::placement::combine_flat_components(graph, &mut components)?;
     let [placed] = components;
@@ -52,8 +61,17 @@ pub fn place_flat_subgraph(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
+    place_flat_subgraph_for_trial(graph, seed, order, &mut OrientationTrial::default())
+}
+
+pub(crate) fn place_flat_subgraph_for_trial(
+    graph: &Graph,
+    seed: i64,
+    order: PlacementOrder<'_>,
+    orientation: &mut OrientationTrial,
+) -> Result<Vec<NodeGeometry>, Error> {
     let mut bodies = optimize_sized_phase(graph, seed, order)?;
-    direct_flat_component(graph, &mut bodies)?;
+    direct_flat_component_for_trial(graph, &mut bodies, orientation)?;
     Ok(bodies)
 }
 

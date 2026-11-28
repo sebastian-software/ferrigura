@@ -139,6 +139,7 @@ pub(crate) fn prepare_routing(
             clusters: &cluster_links,
             incidence: Some(&incidence),
             cluster_refinements: &mut cluster_refinements,
+            orientation: None,
         },
         observe,
     )?;

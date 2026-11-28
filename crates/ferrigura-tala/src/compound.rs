@@ -6,21 +6,18 @@
 // Ported from D2 TALA at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/engine/pipeline.go and internal/routing/graph_stage.go.
 
-use std::collections::HashSet;
-
 use serde::Serialize;
 
 use crate::flat::{body_box, finish_routes, ordinary_edge};
 use crate::labeling::{OrdinaryLabels, place_compound};
 use crate::layout_graph::{
-    Component, CompoundRoutingOrder, Direction, LayoutGraph, OrientationTrial, Shape,
+    Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, Shape,
     compound_routing_bodies_for_trial, tree_preprocess::TreePreprocess,
 };
 use crate::ovg_seed::flat_search::{FlatSearch, OrdinaryEdge, Weights, swap_ports};
 use crate::ovg_seed::rectangular_compound_linked_visibility;
 use crate::quality::{
     Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
-    inspection::inspect_rectangular,
 };
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge};
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
@@ -73,43 +70,6 @@ struct FinishedSeed {
     output: CompoundSeed,
     positioned: PositionedGraph,
     orientation: OrientationTrial,
-}
-
-#[derive(Default)]
-struct DirectionAgreement {
-    distinct: i32,
-    all: i32,
-}
-
-// Completed bodies are in solver order. The vote uses authored containment,
-// rather than routed ports or effective routing ancestry.
-fn direction_agreement(graph: &LayoutGraph, drawing: &PositionedGraph) -> DirectionAgreement {
-    let mut result = DirectionAgreement::default();
-    let mut distinct = HashSet::new();
-    for edge in &graph.edges {
-        let [from, to] = [edge.from, edge.to];
-        let parent = graph.nodes[from].parent;
-        if edge.source_arrow == edge.target_arrow || from == to || parent != graph.nodes[to].parent
-        {
-            continue;
-        }
-        let direction = parent.map_or(graph.direction, |index| graph.nodes[index].direction);
-        let Some(direction) = direction else { continue };
-        let [a, b] = [from, to].map(|index| drawing.nodes[index].body);
-        let (first, last) = match direction {
-            Direction::Top | Direction::Bottom => (a.y + a.height / 2.0, b.y + b.height / 2.0),
-            Direction::Left | Direction::Right => (a.x + a.width / 2.0, b.x + b.width / 2.0),
-        };
-        let mut vote = i32::from(last > first) - i32::from(last < first);
-        if matches!(direction, Direction::Top | Direction::Left) {
-            vote = -vote;
-        }
-        result.all += vote;
-        if distinct.insert([from, to]) {
-            result.distinct += vote;
-        }
-    }
-    result
 }
 
 struct CompoundWorkspace<'a> {
@@ -186,20 +146,12 @@ impl<'a> CompoundWorkspace<'a> {
         {
             return Err(TrialFailure::Rejected);
         }
-        if distinct_directions {
-            let prior = direction_agreement(&self.global, &before.candidate.positioned);
-            let next = direction_agreement(&self.global, &candidate.candidate.positioned);
-            if next.distinct <= prior.distinct || next.all < prior.all {
-                return Err(TrialFailure::Rejected);
-            }
-        }
-        let prior = inspect_rectangular(&before.candidate.positioned)
-            .map_err(|_| TrialFailure::Rejected)?;
-        let next = inspect_rectangular(&candidate.candidate.positioned)
-            .map_err(|_| TrialFailure::Rejected)?;
-        if !next.preserves(&prior) {
-            return Err(TrialFailure::Rejected);
-        }
+        crate::placement_axes::preserves_geometry(
+            &self.global,
+            &before.candidate.positioned,
+            &candidate.candidate.positioned,
+            distinct_directions,
+        )?;
         Ok(candidate)
     }
 

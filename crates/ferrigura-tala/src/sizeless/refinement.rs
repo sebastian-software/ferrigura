@@ -17,8 +17,8 @@ use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, order_ranks};
 use crate::layout_graph::{
-    Component, Direction, LayoutGraph, compound_child_fit_shift, compound_frame_inside,
-    tree_preprocess::TreePreprocess, wrap_compound_frame,
+    Component, Direction, LayoutGraph, OrientationTrial, compound_child_fit_shift,
+    compound_frame_inside, tree_preprocess::TreePreprocess, wrap_compound_frame,
 };
 use crate::placement::{PackFrame, PackScope, repack_compound_scope};
 use crate::routing::LoopExtents;
@@ -74,11 +74,23 @@ pub fn refine_flat_component(
     bodies: &[NodeGeometry],
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
+    refine_flat_component_for_trial(graph, bodies, order, &mut OrientationTrial::default())
+}
+
+pub(crate) fn refine_flat_component_for_trial(
+    graph: &Graph,
+    bodies: &[NodeGeometry],
+    order: PlacementOrder<'_>,
+    orientation: &mut OrientationTrial,
+) -> Result<Vec<NodeGeometry>, Error> {
     let mut nodes = refine_component(
         graph,
         bodies,
         order,
-        RefinementTopology::default(),
+        RefinementTopology {
+            orientation: Some(orientation),
+            ..RefinementTopology::default()
+        },
         |_, _| {},
     )?;
     crate::placement::repack_flat_components(graph, &mut nodes, order.obstacles)?;
@@ -129,6 +141,7 @@ pub(crate) struct RefinementTopology<'a> {
     pub clusters: &'a [Option<ClusterLink>],
     pub incidence: Option<&'a [Vec<usize>]>,
     pub cluster_refinements: &'a mut [ClusterRefinement],
+    pub orientation: Option<&'a mut OrientationTrial>,
 }
 
 pub(crate) fn refine_component(
@@ -151,10 +164,11 @@ pub(crate) fn refine_component(
         }
     }
     let mut work = Work(MAX_OPTIMIZATION_WORK);
+    let mut untracked = OrientationTrial::default();
     pass.swap_stuff(
         graph,
         &mut work,
-        &mut crate::layout_graph::OrientationTrial::default(),
+        topology.orientation.unwrap_or(&mut untracked),
     )?;
     observe(Stage::SwapStuff, &pass.nodes);
     pass.transpose_all(&mut work)?;
@@ -240,7 +254,7 @@ pub(crate) fn refine_compound(
     nears: Vec<Vec<usize>>,
     herd_fences: Vec<Option<HerdFence>>,
     trace: bool,
-    orientation: &mut crate::layout_graph::OrientationTrial,
+    orientation: &mut OrientationTrial,
 ) -> Result<(Vec<NodeGeometry>, Option<CompoundSwapCheckpoint>), Error> {
     let topology = graph.tree_preprocess()?;
     let authored: Vec<_> = (0..graph.nodes.len()).collect();
