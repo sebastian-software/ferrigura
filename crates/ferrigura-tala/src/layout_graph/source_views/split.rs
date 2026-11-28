@@ -56,11 +56,20 @@ impl GraphArena {
         options: SplitOptions,
         cancellation: Cancellation<'_>,
     ) -> Result<Vec<ViewId>, SplitError> {
+        let (views, _) = self.split_subgraphs_with_new_guard(source, options, cancellation)?;
+        Ok(views)
+    }
+
+    pub(crate) fn split_subgraphs_with_new_guard(
+        &mut self,
+        source: ViewId,
+        options: SplitOptions,
+        cancellation: Cancellation<'_>,
+    ) -> Result<(Vec<ViewId>, NodeGraphOwnershipJournal), SplitError> {
         self.validate_source_view(source, cancellation, STAGE)
             .map_err(SplitError::Preflight)?;
         let mut guard = WorkGuard::new(cancellation, STAGE, MAX_ENGINE_WORK_UNITS)?;
-        let (views, _) = self.split_with_guard(source, options, &mut guard)?;
-        Ok(views)
+        self.split_with_guard(source, options, &mut guard)
     }
 
     /// Mirrors SplitSubgraphsTracked when the caller supplies the enclosing

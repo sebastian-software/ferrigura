@@ -27,7 +27,7 @@ try {
   );
   const observed = execFileSync(
     'go',
-    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build)$', '-v', `./${packageName}`],
+    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign)$', '-v', `./${packageName}`],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
   );
   const prefix = 'TALA_SOURCE_HIERARCHY_CANDIDATES ';
@@ -54,6 +54,19 @@ try {
     assert.deepEqual(actual, expected, name);
   }
   console.log(`${builds.length} source hierarchy discoveries and normalized rank mappings matched Go.`);
+  const assignPrefix = 'TALA_SOURCE_HIERARCHY_ASSIGN ';
+  const assignments = observed
+    .split('\n')
+    .flatMap((line) => (line.startsWith(assignPrefix) ? [JSON.parse(line.slice(assignPrefix.length))] : []));
+  assert.equal(assignments.length, 9);
+  for (const { name, expected, input } of assignments) {
+    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-assign'], {
+      ...options, input: JSON.stringify(input),
+    }));
+    assert.deepEqual(actual, expected, name);
+  }
+  console.log(`${assignments.length} source hierarchy assignments and restored graph states matched Go.`);
+
 
 } finally {
   await rm(temp, { recursive: true, force: true });

@@ -8,10 +8,12 @@ use super::{LayoutEdge, Shape};
 use crate::ovg_seed::D2ShapeKind;
 
 mod discovery;
+pub(crate) use discovery::Discovery;
 mod proof;
 pub use proof::{
-    HierarchyBuildCapture, HierarchyBuildInput, HierarchyCandidatesCapture,
-    HierarchyCandidatesInput, hierarchy_build_checkpoint, hierarchy_candidates_checkpoint,
+    HierarchyAssignCapture, HierarchyAssignInput, HierarchyBuildCapture, HierarchyBuildInput,
+    HierarchyCandidatesCapture, HierarchyCandidatesInput, hierarchy_assign_checkpoint,
+    hierarchy_build_checkpoint, hierarchy_candidates_checkpoint,
 };
 
 /// Generates the candidate set from the current source graph. Prior

@@ -10,6 +10,8 @@ use crate::Error;
 use crate::compound::rigid::{dag, rank};
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
+mod assign;
+
 const MIN_LEVELS: usize = 3;
 const MAX_AUTOMATIC_WORKFLOW_NODES: usize = 128;
 const MAX_AUTOMATIC_WORKFLOW_EDGES: usize = 256;

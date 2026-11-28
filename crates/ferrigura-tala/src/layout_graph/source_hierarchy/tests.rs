@@ -146,3 +146,59 @@ fn forced_feedback_ranks_use_source_parallel_weights_and_neutral_order() {
             .unwrap(),
     );
 }
+
+#[derive(serde::Deserialize)]
+struct AssignmentCase {
+    name: String,
+    input: super::HierarchyAssignInput,
+    expected: serde_json::Value,
+}
+
+fn check_assignment(name: &str) {
+    let cases: Vec<AssignmentCase> =
+        serde_json::from_str(include_str!("testdata/assignment.json")).unwrap();
+    let case = cases.into_iter().find(|case| case.name == name).unwrap();
+    let capture = super::hierarchy_assign_checkpoint(case.input).unwrap();
+    assert_eq!(
+        serde_json::to_value(capture).unwrap(),
+        case.expected,
+        "{name}"
+    );
+}
+
+#[test]
+fn recomputation_clears_membership_of_detached_trees() {
+    check_assignment("detached-trees");
+}
+
+#[test]
+fn disconnected_components_have_distinct_hierarchy_identity() {
+    check_assignment("distinct-disconnected");
+}
+
+#[test]
+fn external_near_retains_its_ownership_and_membership() {
+    check_assignment("external-near-retains-membership");
+}
+
+#[test]
+fn assignment_recomputes_derived_membership_and_reverse_map() {
+    check_assignment("stale-reverse");
+    check_assignment("now-undirected");
+}
+
+#[test]
+fn external_edge_restores_original_graph_owner() {
+    check_assignment("external-edge-restores-owner");
+}
+
+#[test]
+fn fixed_descendant_disqualifies_its_container_even_when_forced() {
+    check_assignment("fixed-descendant-veto");
+}
+
+#[test]
+fn assignment_inherits_levels_and_restores_container_abductions() {
+    check_assignment("eligible-container-inherits-ranks-and-restores-abductions");
+    check_assignment("recursive-ineligible-container-restores-edges");
+}

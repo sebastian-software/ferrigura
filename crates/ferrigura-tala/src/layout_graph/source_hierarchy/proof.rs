@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::super::Direction;
 use super::super::source_trees::{TreePreprocessInput, preprocess_trees, source_fixture};
 use super::super::source_views::{ClusterId, ClusterView, GraphArena, HierarchyId, HierarchyView};
-use super::discovery::Discovery;
+use super::Discovery;
 use super::{candidates, remove_isolated_memberships};
 use crate::Error;
 use crate::limits::Cancellation;
@@ -27,6 +27,12 @@ pub struct HierarchyCandidatesInput {
     directions: Vec<(Option<i64>, Direction)>,
     #[serde(default)]
     memberships: Vec<Vec<(i64, usize)>>,
+    #[serde(default)]
+    membership_level_counts: Vec<usize>,
+    #[serde(default)]
+    external_graphs: Vec<Vec<i64>>,
+    #[serde(default)]
+    without_membership: Vec<i64>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -124,7 +130,15 @@ fn fixture(input: HierarchyCandidatesInput) -> Result<GraphArena, Error> {
     if input.preprocess_trees {
         preprocess_trees(&mut arena, view, Cancellation::None)?;
     }
-    for members in input.memberships {
+    for nodes in input.external_graphs {
+        let external = arena.new_view();
+        arena.view_mut(external).nodes = nodes
+            .into_iter()
+            .map(|id| slots.get(&id).copied().ok_or(Error::InvalidGraph))
+            .collect::<Result<Vec<_>, _>>()?;
+        arena.reset_active_node_owners(external);
+    }
+    for (index, members) in input.memberships.into_iter().enumerate() {
         let hierarchy = HierarchyId(arena.hierarchy_records.len());
         let mut record = HierarchyView::default();
         for (id, level) in members {
@@ -133,7 +147,14 @@ fn fixture(input: HierarchyCandidatesInput) -> Result<GraphArena, Error> {
             record.levels.insert(slot, level);
             record.level_count = record.level_count.max(level + 1);
         }
+        if let Some(&count) = input.membership_level_counts.get(index) {
+            record.level_count = count;
+        }
         arena.hierarchy_records.push(record);
+    }
+    for id in input.without_membership {
+        let node = *slots.get(&id).ok_or(Error::InvalidGraph)?;
+        arena.node_state[node].hierarchy = None;
     }
     Ok(arena)
 }
@@ -189,6 +210,137 @@ pub(super) fn build_with_cancellation(
     Ok(HierarchyBuildCapture {
         levels,
         level_count,
+        used_directed_split_join: discovery.used_directed_split_join,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HierarchyAssignInput {
+    scope: HierarchyCandidatesInput,
+    #[serde(default)]
+    skip_directed_split_joins: bool,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HierarchyAssignCapture {
+    nodes: Vec<i64>,
+    edges: Vec<(i64, i64, i64)>,
+    node_records: Vec<AssignedNode>,
+    memberships: Vec<AssignedHierarchy>,
+    prior_levels: Vec<Vec<(i64, usize)>>,
+    used_directed_split_join: bool,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+struct AssignedNode {
+    node: i64,
+    graph: Option<usize>,
+    incident: Vec<i64>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssignedHierarchy {
+    members: Vec<i64>,
+    levels: Vec<(i64, usize)>,
+    level_count: usize,
+}
+
+/// Captures assigned source levels, shared memberships and restored topology.
+/// # Errors
+/// Returns an error if assignment cannot complete on the given graph.
+pub fn hierarchy_assign_checkpoint(
+    input: HierarchyAssignInput,
+) -> Result<HierarchyAssignCapture, Error> {
+    let mut arena = fixture(input.scope)?;
+    let view = arena.root();
+    let old_records = arena.hierarchy_records.len();
+    let owners: Vec<_> = arena.node_state.iter().map(|node| node.graph).collect();
+    let candidates = candidates(&arena, view);
+    let mut discovery = Discovery {
+        skip_directed_split_joins: input.skip_directed_split_joins,
+        ..Discovery::default()
+    };
+    discovery.assign(&mut arena, view, None, &candidates, Cancellation::None)?;
+
+    let node_id = |slot: usize| arena.ordered_graph.nodes[slot].id;
+    let edge_id = |slot: usize| arena.ordered_graph.edges[slot].id;
+    let levels = |hierarchy: &HierarchyView| {
+        let mut levels: Vec<_> = hierarchy
+            .levels
+            .iter()
+            .map(|(&node, &level)| (node_id(node), level))
+            .collect();
+        levels.sort_unstable();
+        levels
+    };
+    let mut owner_ids = vec![view];
+    for owner in owners.into_iter().flatten() {
+        if !owner_ids.contains(&owner) {
+            owner_ids.push(owner);
+        }
+    }
+    let mut node_records: Vec<_> = arena
+        .ordered_graph
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(slot, node)| AssignedNode {
+            node: node.id,
+            graph: arena.node_state[slot].graph.map(|owner| {
+                owner_ids
+                    .iter()
+                    .position(|&value| value == owner)
+                    .unwrap_or(usize::MAX)
+            }),
+            incident: node.incident_edges.iter().copied().map(edge_id).collect(),
+        })
+        .collect();
+    node_records.sort_by_key(|node| node.node);
+    let mut groups = HashMap::<HierarchyId, Vec<i64>>::new();
+    for (slot, node) in arena.node_state.iter().enumerate() {
+        if let Some(id) = node.hierarchy {
+            groups.entry(id).or_default().push(node_id(slot));
+        }
+    }
+    let mut memberships = Vec::new();
+    for (id, mut members) in groups {
+        let hierarchy = &arena.hierarchy_records[id.0];
+        members.sort_unstable();
+        memberships.push(AssignedHierarchy {
+            members,
+            levels: levels(hierarchy),
+            level_count: hierarchy.level_count,
+        });
+    }
+    memberships.sort_by(|left, right| left.members.cmp(&right.members));
+    Ok(HierarchyAssignCapture {
+        nodes: arena
+            .view(view)
+            .nodes
+            .iter()
+            .copied()
+            .map(node_id)
+            .collect(),
+        edges: arena
+            .view(view)
+            .edges
+            .iter()
+            .map(|&slot| {
+                let edge = &arena.ordered_graph.edges[slot];
+                (edge.id, node_id(edge.from), node_id(edge.to))
+            })
+            .collect(),
+        node_records,
+        memberships,
+        prior_levels: arena
+            .hierarchy_records
+            .iter()
+            .take(old_records)
+            .map(levels)
+            .collect(),
         used_directed_split_join: discovery.used_directed_split_join,
     })
 }
