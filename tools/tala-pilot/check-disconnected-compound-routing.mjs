@@ -18,6 +18,8 @@ for (const [name, scopes, groups] of [
   ['detached-leaf-groups', 3, 3],
   ['detached-shape-ports', 2, 0],
   ['detached-shaped-captions', 2, 0],
+  ['detached-circular-leaves', 2, 1],
+  ['detached-shaped-neighbor', 1, 1],
 ]) {
   const input = await readFile(
     new URL(`fixtures/disconnected-compounds/${name}.measured.json`, import.meta.url),
@@ -44,6 +46,7 @@ for (const [name, scopes, groups] of [
           })
         : execFileSync(rust, ['--compound-routing-order'], options)
     );
+    assert(order.subgraphs.length > 1, label);
     assert.equal(order.subgraphs.filter(({ edges }) => edges.length > 0).length, scopes, label);
     const observed = spawnSync(traced, flags, {
       ...options,

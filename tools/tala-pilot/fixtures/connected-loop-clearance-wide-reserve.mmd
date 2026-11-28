@@ -1,0 +1,12 @@
+flowchart TD
+  A["Event worker"]
+  B["Payment audit notification bridge"]
+  C["Dispatch service"]
+  A --> B
+  B --> C
+  C --> A
+  C --- B
+  A -->|Wait for a response| A
+  A -->|Long processing path with two or more changes| A
+  A -->|Restore saved inputs| A
+  A -->|x| A

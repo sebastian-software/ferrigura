@@ -2,12 +2,9 @@
 // Copyright 2022 The Go Authors. All rights reserved.
 // Adapted from Go 1.27.4 src/sort/{sort,zsortfunc}.go. See LICENSE-GO.
 
-// The ordinary adapter admits up to 32 routes. The Go sorter uses only the
-// median-of-three pivot and never shifts a partially ordered range at this
-// size. The exact permutation of equal coordinates is observable because the
-// duplicate-route stage compares the source and target lists by identity.
+// The duplicate-route stage compares source and target lists by identity, so
+// the permutation of equal coordinates must match Go's sort.Slice.
 pub(super) fn sort(entries: &mut [usize], less: impl Fn(usize, usize) -> bool) {
-    debug_assert!(entries.len() <= crate::MAX_EDGES && entries.len() < 50);
     let end = entries.len();
     let limit = usize::BITS - end.leading_zeros();
     pdqsort(entries, 0, end, limit, &less);
@@ -42,26 +39,13 @@ fn pdqsort(
             scatter(&mut entries[start..end]);
             limit -= 1;
         }
-        let [a, b, c] = [1, 2, 3].map(|quartile| start + quartile * (length / 4));
-        let mut swaps = 0;
-        let mut pair = |a, b| {
-            if less(entries[b], entries[a]) {
-                swaps += 1;
-                (b, a)
-            } else {
-                (a, b)
-            }
-        };
-        let (a, b) = pair(a, b);
-        let (b, _) = pair(b, c);
-        let (_, pivot) = pair(a, b);
-        if balanced
-            && partitioned
-            && swaps == 0
-            && entries[start..end]
-                .windows(2)
-                .all(|pair| !less(pair[1], pair[0]))
-        {
+        let (mut pivot, mut swaps) = choose_pivot(entries, start, end, less);
+        if swaps == 12 {
+            entries[start..end].reverse();
+            pivot = (end - 1) - (pivot - start);
+            swaps = 0;
+        }
+        if balanced && partitioned && swaps == 0 && partial_insertion(entries, start, end, less) {
             return;
         }
         if start > 0 && !less(entries[start - 1], entries[pivot]) {
@@ -82,6 +66,75 @@ fn pdqsort(
             end = mid;
         }
     }
+}
+
+fn choose_pivot(
+    entries: &[usize],
+    start: usize,
+    end: usize,
+    less: &impl Fn(usize, usize) -> bool,
+) -> (usize, usize) {
+    let length = end - start;
+    let mut swaps = 0;
+    let mut pair = |a, b| {
+        if less(entries[b], entries[a]) {
+            swaps += 1;
+            (b, a)
+        } else {
+            (a, b)
+        }
+    };
+    let mut median = |a, b, c| {
+        let (a, b) = pair(a, b);
+        let (b, _) = pair(b, c);
+        let (_, median) = pair(a, b);
+        median
+    };
+    let mut positions = [1, 2, 3].map(|quartile| start + quartile * (length / 4));
+    if length >= 50 {
+        positions = positions.map(|at| median(at - 1, at, at + 1));
+    }
+    let [a, b, c] = positions;
+    (median(a, b, c), swaps)
+}
+
+fn partial_insertion(
+    entries: &mut [usize],
+    start: usize,
+    end: usize,
+    less: &impl Fn(usize, usize) -> bool,
+) -> bool {
+    let mut index = start + 1;
+    for _ in 0..5 {
+        while index < end && !less(entries[index], entries[index - 1]) {
+            index += 1;
+        }
+        if index == end {
+            return true;
+        }
+        if end - start < 50 {
+            return false;
+        }
+
+        entries.swap(index, index - 1);
+        if index - start >= 2 {
+            for left in (1..index).rev() {
+                if !less(entries[left], entries[left - 1]) {
+                    break;
+                }
+                entries.swap(left, left - 1);
+            }
+        }
+        if end - index >= 2 {
+            for right in index + 1..end {
+                if !less(entries[right], entries[right - 1]) {
+                    break;
+                }
+                entries.swap(right, right - 1);
+            }
+        }
+    }
+    false
 }
 
 fn partition(
@@ -179,3 +232,6 @@ fn heapsort(entries: &mut [usize], less: &impl Fn(usize, usize) -> bool) {
         sift_down(&mut entries[..last], 0, less);
     }
 }
+
+#[cfg(test)]
+mod tests;
