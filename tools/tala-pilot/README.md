@@ -330,6 +330,11 @@ caption anchors, percentages, boxes, and work. The fixtures cover fixed node
 and edge captions, selected order, unlocked hints, labeled loops, and the
 collision repair. The overlay leaves the D2 checkout untouched.
 
+`check-duplicate-routes.mjs` runs the pinned duplicate-route tests and
+compares lane reassignment, work, and cancellation polls on positioned routes.
+The `compound-duplicate-lanes.mmd` fixture exercises an outside lane on a
+compound connector, including a reversed duplicate, in the public layout.
+
 The same `sizeless-placement` overlay checks the first sized candidate search
 for measured Publishing Flow, Artifact Distribution, Long Prefix, and
 Right-to-Left Cluster. It compares the node identity, median, search distance,

@@ -338,6 +338,9 @@
   "internal/packing/correctness_test.go#TestPackPreservesRoutedRectangularContainerWhenShrinkChangesAttachedSide": [
     "placement::routed_container::packing::tests::keeps_the_complete_attached_side_when_the_children_move"
   ],
+  "internal/packing/correctness_test.go#TestPackPreservesRoutedCurvedContainerBox": [
+    "placement::routed_container::packing::tests::keeps_the_box_of_a_routed_curved_or_modified_container"
+  ],
   "internal/packing/correctness_test.go#TestPackPreservesRoutedSelfLoopContainerBox": [
     "placement::routed_container::packing::tests::routed_self_loop_owned_by_the_frame_keeps_its_box"
   ],
@@ -352,6 +355,9 @@
   ],
   "internal/packing/guard_test.go#TestBinPackScoreGuardedMatchesLegacyPolicy": [
     "placement::repack::frame_score::tests::guarded_frame_score_keeps_the_legacy_scalar_policy"
+  ],
+  "internal/packing/guard_test.go#TestPackingScoreOrdersCollisionAndFrameCosts": [
+    "placement::repack::frame_score::tests::packing_score_orders_collision_and_frame_costs"
   ],
   "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxDefersDescendantOnlyRouteToSideConstraints": [
     "placement::routed_container::tests::defers_descendant_only_routes_to_the_ordinary_side_constraints"
@@ -892,8 +898,20 @@
   "internal/routing/priority_queue_test.go#TestPriorityQueueResetReusesEntries": [
     "ovg_seed::priority_queue::tests::resetting_the_queue_reuses_the_allocated_entry_slot"
   ],
+  "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesCanceledBeforeWork": [
+    "ovg_seed::flat_search::reorder_duplicates::tests::duplicate_reordering_observes_cancellation_before_work"
+  ],
+  "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesCanceledDuringDuplicateScan": [
+    "ovg_seed::flat_search::reorder_duplicates::tests::duplicate_reordering_cancellation_during_scan_keeps_routes"
+  ],
   "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesCommitsSuccessfulSwap": [
     "ovg_seed::flat_search::reorder_duplicates::tests::reorders_a_middle_caption_in_both_original_endpoint_directions"
+  ],
+  "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesRollsBackCancellationAfterSwap": [
+    "ovg_seed::flat_search::reorder_duplicates::tests::duplicate_reordering_cancellation_after_swap_is_atomic"
+  ],
+  "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesRollsBackPanicAfterSwap": [
+    "ovg_seed::flat_search::reorder_duplicates::tests::duplicate_reordering_panic_after_swap_restores_both_directions"
   ],
   "internal/routing/route_test.go#TestRouteOpposingColinear": [
     "ovg_seed::flat_search::history::tests::route_opposing_colinear"
