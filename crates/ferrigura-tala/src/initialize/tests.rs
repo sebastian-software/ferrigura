@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 
-use super::{Grid, initialize, initialize_with_nears};
+use super::{Grid, initialize, initialize_for_seed};
 use crate::{Error, Graph};
 
 #[derive(Deserialize)]
@@ -57,17 +57,71 @@ fn implicit_direction_prefers_lower_right_only_for_directed_edges() {
 }
 
 #[test]
+fn initializes_the_undirected_two_node_graph() {
+    let mut graph = fixtures().remove(0).graph;
+    graph.direction = None;
+    graph.nodes.truncate(2);
+    for (node, width) in graph.nodes.iter_mut().zip([5.0, 2.0]) {
+        node.width = width;
+        node.height = 5.0;
+    }
+    graph.edges.truncate(1);
+    let edge = &mut graph.edges[0];
+    edge.source.clone_from(&graph.nodes[0].id);
+    edge.target.clone_from(&graph.nodes[1].id);
+    edge.source_arrow = false;
+    edge.target_arrow = false;
+    let grid = initialize(&graph).unwrap();
+    assert_eq!(grid.cell_size, 10.0);
+    assert_eq!(
+        grid.nodes
+            .iter()
+            .map(|node| (node.x, node.y))
+            .collect::<Vec<_>>(),
+        [(2, 2), (1, 2)]
+    );
+}
+
+#[test]
 fn initializes_every_node_of_a_near_only_cycle() {
     let mut graph = fixtures().remove(0).graph;
+    graph.direction = None;
     graph.nodes.truncate(3);
+    for node in &mut graph.nodes {
+        node.width = 10.0;
+        node.height = 10.0;
+    }
     graph.edges.clear();
     let nears = [vec![1, 2], vec![0, 2], vec![0, 1]];
-    let grid = initialize_with_nears(&graph, &nears).unwrap();
-    assert_eq!(grid.nodes.len(), graph.nodes.len());
-    let grid_locations: std::collections::HashSet<_> = grid
-        .nodes
-        .into_iter()
-        .map(|node| (node.x, node.y))
-        .collect();
-    assert_eq!(grid_locations.len(), graph.nodes.len());
+    let grid = initialize_for_seed(&graph, &nears, 1).unwrap();
+    assert_eq!(grid.cell_size, 10.0);
+    assert_eq!(
+        grid.nodes
+            .iter()
+            .map(|node| (node.x, node.y))
+            .collect::<Vec<_>>(),
+        [(3, 3), (0, 0), (-1, 0)]
+    );
+}
+
+#[test]
+fn even_seed_falls_back_to_ordinary_initialization_across_nears() {
+    let mut graph = fixtures().remove(0).graph;
+    graph.direction = None;
+    graph.nodes.truncate(4);
+    for node in &mut graph.nodes {
+        node.width = 10.0;
+        node.height = 10.0;
+    }
+    graph.edges.clear();
+    let nears = [vec![1, 2], vec![0, 2], vec![0, 1, 3], vec![2]];
+    let grid = initialize_for_seed(&graph, &nears, 2).unwrap();
+    assert_eq!(grid, initialize_for_seed(&graph, &nears, 1).unwrap());
+    assert_eq!(
+        grid.nodes
+            .iter()
+            .map(|node| (node.x, node.y))
+            .collect::<Vec<_>>(),
+        [(4, 4), (1, 1), (0, 0), (-1, 0)]
+    );
 }
