@@ -31,7 +31,7 @@ pub enum ShapeOutline {
 impl From<PortShape> for ShapeOutline {
     fn from(value: PortShape) -> Self {
         match value {
-            PortShape::Square => Self::Rectangle,
+            PortShape::Square | PortShape::Table(_) => Self::Rectangle,
             PortShape::Diamond => Self::Diamond,
             PortShape::Circle => Self::Circle,
             PortShape::Oval => Self::Oval,

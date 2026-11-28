@@ -221,7 +221,7 @@ const STEP_PREFERENCES: &[&[Position]] = &[
 
 fn preferences(shape: PortShape) -> &'static [&'static [Position]] {
     match shape {
-        PortShape::Square => &SQUARE_PREFERENCES,
+        PortShape::Square | PortShape::Table(_) => &SQUARE_PREFERENCES,
         PortShape::Circle | PortShape::Hexagon => ROUND_PREFERENCES,
         PortShape::Oval => OVAL_PREFERENCES,
         PortShape::Diamond => DIAMOND_PREFERENCES,
@@ -417,7 +417,7 @@ impl Obstacles<'_> {
 
 fn inner_box(body: Box, shape: PortShape) -> Box {
     let [x, y, width, height] = match shape {
-        PortShape::Square => [body.x, body.y, body.width, body.height],
+        PortShape::Square | PortShape::Table(_) => [body.x, body.y, body.width, body.height],
         PortShape::Diamond => [
             body.x + body.width / 4.0,
             body.y + body.height / 4.0,

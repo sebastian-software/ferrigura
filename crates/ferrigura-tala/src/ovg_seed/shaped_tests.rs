@@ -48,13 +48,30 @@ fn port_shape(name: &str) -> PortShape {
         "Cylinder" => PortShape::Cylinder,
         "Circle" => PortShape::Circle,
         "Step" => PortShape::Step,
+        "Table0" => PortShape::Table(0),
+        "Table4" => PortShape::Table(4),
         _ => panic!("unrecognized shape {name}"),
     }
 }
 
 #[test]
 fn positioned_shaped_ovg_matches_pinned_go_links_and_weighted_routes() {
-    let input: Fixture = serde_json::from_str(include_str!("shaped_positions.json")).unwrap();
+    check_positioned_visibility(
+        include_str!("shaped_positions.json"),
+        "TALA_TEST_SHAPED_OVG_ORACLE",
+    );
+}
+
+#[test]
+fn positioned_tables_match_pinned_go_visibility_tunnels_and_search() {
+    check_positioned_visibility(
+        include_str!("table_positions.json"),
+        "TALA_TEST_TABLE_OVG_ORACLE",
+    );
+}
+
+fn check_positioned_visibility(fixture: &str, live_variable: &str) {
+    let input: Fixture = serde_json::from_str(fixture).unwrap();
     let shapes: Vec<_> = input.shapes.iter().map(|shape| port_shape(shape)).collect();
     let graph = linked_visibility_with_port_shapes(&input.nodes, &input.edges, 0, &shapes).unwrap();
     let weights = Weights::from_graph(&input.nodes, &input.edges).unwrap();
@@ -104,7 +121,7 @@ fn positioned_shaped_ovg_matches_pinned_go_links_and_weighted_routes() {
         assert_eq!(actual.cost_bits, expected_cost_bits);
     }
 
-    if let Ok(source) = std::env::var("TALA_TEST_SHAPED_OVG_ORACLE") {
+    if let Ok(source) = std::env::var(live_variable) {
         let live: LiveCapture = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
         assert_eq!(graph, canonical_graph(&live.graph));
         assert_eq!(routes, live.routes);

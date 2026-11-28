@@ -24,7 +24,10 @@ mod ports;
 #[doc(hidden)]
 pub mod priority_queue;
 pub(crate) use ports::cylinder_arc_depth;
-pub use ports::{PortShape, PortSide, ShapePort, positioned_shape_ports};
+pub use ports::{
+    D2ShapeKind, PortShape, PortSide, PositionedD2Shape, ShapePort, positioned_shape_ports,
+    positioned_table_column_port,
+};
 #[doc(hidden)]
 pub mod search;
 #[doc(hidden)]
@@ -180,7 +183,7 @@ pub fn rectangular_compound_tunnel_visibility(
             containers,
         }),
         Some(incident),
-        &[],
+        (&[], None),
     ))
 }
 
@@ -393,6 +396,14 @@ pub fn linked_visibility_with_port_shapes(
     if shapes.len() != nodes.len() {
         return Err(Error::InvalidGraph);
     }
+    // The pinned Go adapter charges table columns against its input node limit.
+    let column_count: usize = shapes
+        .iter()
+        .map(|shape| usize::from(shape.table_columns()))
+        .sum();
+    if nodes.len().saturating_add(column_count) > 10_000 {
+        return Err(Error::WorkLimit);
+    }
     grouped_visibility(nodes, edges, nearby, &[], &[], Some(shapes))
         .map(|(visibility, _)| visibility)
 }
@@ -464,7 +475,7 @@ fn grouped_visibility(
         )
     };
     let tunnel_edges = filtered_edges.as_deref().unwrap_or(edges);
-    let graph = tunnels::add(seed, &bounds, nearby, tunnel_edges, &extra_ports);
+    let graph = tunnels::add_with_shapes(seed, &bounds, nearby, tunnel_edges, &extra_ports, shapes);
     Ok((links::connect(graph, &bounds, nodes), tree_plans))
 }
 

@@ -1,0 +1,58 @@
+// Mount this as ferrigura_table_port_test.go in D2's internal/nodeshape package
+// with go test -overlay, then run TestFerriguraTablePorts.
+package nodeshape
+
+import (
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+func TestFerriguraTablePorts(t *testing.T) {
+	var fingerprint uint64 = 14695981039346656037
+	add := func(value uint64) { fingerprint ^= value; fingerprint *= 1099511628211 }
+	count := 0
+	columns := []int{0, 1, 4, 5, 7, 8, 9, 10, 16, 31, 32, 65, 100, 133, 149, 231, 997, 1024, 9999}
+	for _, n := range columns {
+		box := geo.Box{TopLeft: geo.NewPoint(-29.25, 47.75), Width: 117.5, Height: 965.5}
+		table, _, ok := New(shape.TABLE_TYPE, &box)
+		if !ok {
+			t.Fatal("table rejected")
+		}
+		SetNumColumns(table, n)
+		add(uint64(n))
+		var index int
+		for side, group := range table.SnapPointPercentages() {
+			for row, percent := range group {
+				x := box.TopLeft.X + math.Round(box.Width*percent.XPercentage)
+				y := box.TopLeft.Y + math.Round(box.Height*percent.YPercentage)
+				add(uint64((x + 1000) * 4))
+				add(uint64((y + 1000) * 4))
+				add(uint64(side))
+				mirrored := table.MirroredPortIndices()
+				if other, ok := mirrored[index]; ok {
+					add(uint64(other + 1))
+				} else {
+					add(0)
+				}
+				if side == 1 || side == 3 {
+					orientation := geo.Left
+					if side == 3 {
+						orientation = geo.Right
+					}
+					i, ok := TablePortIndex(table, orientation, row)
+					p, valueOK := TableColumnPortValue(table, orientation, row)
+					if !ok || !valueOK || i != index || p.X != x || p.Y != y {
+						t.Fatalf("row mismatch for %d/%d/%d", n, side, row)
+					}
+				}
+				index++
+				count++
+			}
+		}
+	}
+	fmt.Printf("FERRIGURA_TABLE_PORTS %d %016x\n", count, fingerprint)
+}

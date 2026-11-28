@@ -502,15 +502,16 @@ impl<'a> RouteHistory<'a> {
         }
         charge(work, endpoint_ports[0].len() + endpoint_ports[1].len())?;
         for ((endpoint, used), shape) in endpoint_ports.into_iter().zip(used).zip(shapes) {
-            let sides = shape.center_slots();
-            let mirrored = [0, 1, 2, 3].map(|side| {
-                let original = self.key(endpoint[sides[side]]);
-                let opposite = self.key(endpoint[sides[(side + 2) % 4]]);
-                (original, opposite)
+            let mirrored = shape.center_slots().map(|sides| {
+                [0, 1, 2, 3].map(|side| {
+                    let original = self.key(endpoint[sides[side]]);
+                    let opposite = self.key(endpoint[sides[(side + 2) % 4]]);
+                    (original, opposite)
+                })
             });
             for &vertex in endpoint {
                 step(work)?;
-                if mirrored.iter().any(|&(original, mirror)| {
+                if mirrored.iter().flatten().any(|&(original, mirror)| {
                     original == self.key(vertex) && used.contains(&mirror)
                 }) {
                     ports.symmetrical.insert(vertex);

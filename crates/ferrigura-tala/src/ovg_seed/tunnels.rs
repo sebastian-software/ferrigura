@@ -11,7 +11,8 @@ use std::collections::{HashMap, HashSet};
 use crate::Point;
 
 use super::{
-    Bounds, PortOwner, TunnelVisibility, Vertex, VisibilitySeed, boundary::Frames, point_key,
+    Bounds, PortOwner, PortShape, TunnelVisibility, Vertex, VisibilitySeed, boundary::Frames,
+    point_key,
 };
 
 const SPACING: f64 = 40.0;
@@ -65,7 +66,26 @@ pub(super) fn add(
     edges: &[[usize; 2]],
     extra_ports: &[Vec<usize>],
 ) -> TunnelVisibility {
-    add_in_scope(seed, bounds, nearby, edges, None, None, extra_ports)
+    add_with_shapes(seed, bounds, nearby, edges, extra_ports, None)
+}
+
+pub(super) fn add_with_shapes(
+    seed: VisibilitySeed,
+    bounds: &[Bounds],
+    nearby: usize,
+    edges: &[[usize; 2]],
+    extra_ports: &[Vec<usize>],
+    shapes: Option<&[PortShape]>,
+) -> TunnelVisibility {
+    add_in_scope(
+        seed,
+        bounds,
+        nearby,
+        edges,
+        None,
+        None,
+        (extra_ports, shapes),
+    )
 }
 
 pub(super) fn add_in_scope(
@@ -75,7 +95,7 @@ pub(super) fn add_in_scope(
     edges: &[[usize; 2]],
     frames: Option<Frames<'_>>,
     incident: Option<&[Vec<usize>]>,
-    extra_ports: &[Vec<usize>],
+    (extra_ports, shapes): (&[Vec<usize>], Option<&[PortShape]>),
 ) -> TunnelVisibility {
     let mut graph = TunnelVisibility {
         vertices: seed.vertices,
@@ -95,6 +115,11 @@ pub(super) fn add_in_scope(
     let mut excluded = vec![true; nearby];
     let edge_slots: Vec<_> = (0..edges.len()).collect();
     for node in nearby..bounds.len() {
+        // Tables cannot initiate a tunnel. An ordinary endpoint still visits
+        // an adjacent table in its own source order.
+        if shapes.is_some_and(|shapes| matches!(shapes[node], PortShape::Table(_))) {
+            continue;
+        }
         // Go searches node order, then each node's original edge order.
         for &index in incident.map_or(edge_slots.as_slice(), |order| &order[node]) {
             let edge = edges[index];

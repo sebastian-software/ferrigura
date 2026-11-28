@@ -195,7 +195,7 @@ fn positioned_shaped_routing_matches_go_at_every_ordinary_route_stage() {
         .map(|(body, &shape)| PositionedOutline {
             area: Rectangle::from(body),
             shape: match shape {
-                PortShape::Square => ShapeOutline::Rectangle,
+                PortShape::Square | PortShape::Table(_) => ShapeOutline::Rectangle,
                 PortShape::Diamond => ShapeOutline::Diamond,
                 PortShape::Circle => ShapeOutline::Circle,
                 PortShape::Oval => ShapeOutline::Oval,

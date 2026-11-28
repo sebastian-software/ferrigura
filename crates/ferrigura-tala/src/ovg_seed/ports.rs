@@ -12,6 +12,9 @@ use crate::{NodeGeometry, Point};
 
 use super::SIDE_FRACTIONS;
 
+mod kind;
+pub use kind::{D2ShapeKind, PositionedD2Shape};
+
 /// The routing port policy of a supported positioned node type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PortShape {
@@ -22,6 +25,8 @@ pub enum PortShape {
     Cylinder,
     Hexagon,
     Step,
+    /// A SQL table with one horizontal port on each side of every row.
+    Table(u16),
 }
 
 impl From<Shape> for PortShape {
@@ -38,20 +43,85 @@ impl From<Shape> for PortShape {
 }
 
 impl PortShape {
+    /// Returns the number of column rows attached to this policy.
+    #[must_use]
+    pub fn table_columns(self) -> u16 {
+        match self {
+            Self::Table(columns) => columns,
+            _ => 0,
+        }
+    }
+
+    /// Replaces a table's row count. Other shapes have no column ports.
+    pub fn set_table_columns(&mut self, columns: u16) {
+        if matches!(self, Self::Table(_)) {
+            *self = Self::Table(columns);
+        }
+    }
+
+    /// Returns a validated table row's left or right base port index.
+    #[must_use]
+    pub fn table_port_index(self, side: PortSide, column: u16) -> Option<usize> {
+        let Self::Table(columns) = self else {
+            return None;
+        };
+        let count = columns.max(1);
+        if column >= count {
+            return None;
+        }
+        let column = usize::from(column);
+        match side {
+            PortSide::Left => Some(3 + column),
+            PortSide::Right => Some(6 + usize::from(count) + column),
+            PortSide::Top | PortSide::Bottom => None,
+        }
+    }
+
     pub(super) fn side_counts(self) -> [usize; 4] {
         match self {
             Self::Diamond => [1; 4],
             Self::Step => [3, 3, 3, 1],
+            Self::Table(columns) => [
+                3,
+                usize::from(columns.max(1)),
+                3,
+                usize::from(columns.max(1)),
+            ],
             _ => [3; 4],
         }
     }
 
-    pub(super) fn center_slots(self) -> [usize; 4] {
-        match self {
+    pub(super) fn center_slots(self) -> Option<[usize; 4]> {
+        Some(match self {
             Self::Diamond => [0, 1, 2, 3],
             Self::Step => [1, 4, 7, 9],
+            Self::Table(0) => [1, 3, 5, 7],
+            Self::Table(_) => return None,
             _ => [1, 4, 7, 10],
-        }
+        })
+    }
+
+    pub(super) fn port_indices(
+        self,
+        orientation: super::slingshot::Orientation,
+    ) -> impl Iterator<Item = usize> {
+        use super::slingshot::Orientation::*;
+        let sides: &[usize] = match orientation {
+            TopLeft => &[0, 1],
+            TopRight => &[0, 3],
+            BottomLeft => &[2, 1],
+            BottomRight => &[2, 3],
+            Top => &[0],
+            Left => &[1],
+            Bottom => &[2],
+            Right => &[3],
+            Overlap => &[],
+        };
+        let counts = self.side_counts();
+        sides.iter().flat_map(move |&side| {
+            let start = counts[..side].iter().sum::<usize>();
+            start..start + counts[side]
+        })
     }
 
     pub(super) fn port_count(self) -> usize {
@@ -103,19 +173,15 @@ pub fn positioned_shape_ports(
             PortSide::Bottom,
             PortSide::Right,
         ])
-        .flat_map(|(group, side)| {
-            group
-                .points
-                .into_iter()
-                .take(group.len)
-                .map(move |relative| (relative, side))
-        })
+        .flat_map(|(group, side)| group.values().map(move |relative| (relative, side)))
         .enumerate()
         .map(move |(index, ([x, y], side))| {
-            let mirror = centers
-                .iter()
-                .position(|&center| center == index)
-                .map(|side| centers[(side + 2) % 4]);
+            let mirror = centers.and_then(|centers| {
+                centers
+                    .iter()
+                    .position(|&center| center == index)
+                    .map(|side| centers[(side + 2) % 4])
+            });
             ShapePort {
                 point: Point {
                     x: node.x + (node.width * x).round(),
@@ -128,24 +194,67 @@ pub fn positioned_shape_ports(
         })
 }
 
-struct Group {
-    points: [[f64; 2]; 3],
-    len: usize,
+/// Looks up a SQL row port without traversing the other side or the top and bottom ports.
+#[must_use]
+pub fn positioned_table_column_port(
+    shape: PortShape,
+    node: &NodeGeometry,
+    side: PortSide,
+    column: u16,
+) -> Option<Point> {
+    shape.table_port_index(side, column)?;
+    let x = if side == PortSide::Left { 0.0 } else { 1.0 };
+    let y = if shape.table_columns() == 0 {
+        0.5
+    } else {
+        let row_height = 1.0 / (f64::from(shape.table_columns()) + 1.0);
+        let mut center = row_height + row_height / 2.0;
+        for _ in 0..column {
+            center += row_height;
+        }
+        relative_point([x, (center * 10_000.0).round() / 10_000.0])[1]
+    };
+    Some(Point {
+        x: node.x + (node.width * x).round(),
+        y: node.y + (node.height * y).round(),
+    })
+}
+
+enum Group {
+    Fixed { points: [[f64; 2]; 3], len: usize },
+    TableRows { x: f64, columns: u16 },
 }
 
 impl Group {
     fn all(points: [[f64; 2]; 3]) -> Self {
-        Self {
+        Self::Fixed {
             points: points.map(relative_point),
             len: 3,
         }
     }
 
     fn single(point: [f64; 2]) -> Self {
-        Self {
+        Self::Fixed {
             points: [relative_point(point); 3],
             len: 1,
         }
+    }
+
+    fn values(self) -> impl Iterator<Item = [f64; 2]> {
+        let (points, len, rows) = match self {
+            Self::Fixed { points, len } => (points, len, None),
+            Self::TableRows { x, columns } => ([[0.0; 2]; 3], 0, Some((x, columns))),
+        };
+        let row_ports = rows.into_iter().flat_map(|(x, columns)| {
+            let height = 1.0 / (f64::from(columns) + 1.0);
+            let mut center = height + height / 2.0;
+            (0..columns).map(move |_| {
+                let rounded = (center * 10_000.0).round() / 10_000.0;
+                center += height;
+                relative_point([x, rounded])
+            })
+        });
+        points.into_iter().take(len).chain(row_ports)
     }
 }
 
@@ -185,6 +294,18 @@ fn relative_ports(shape: PortShape, width: f64, height: f64) -> [Group; 4] {
         ]
         .map(Group::all),
         PortShape::Cylinder => cylinder(width, height),
+        PortShape::Table(0) => [
+            Group::all(top),
+            Group::single([0.0, 0.5]),
+            Group::all(bottom),
+            Group::single([1.0, 0.5]),
+        ],
+        PortShape::Table(columns) => [
+            Group::all(top),
+            Group::TableRows { x: 0.0, columns },
+            Group::all(bottom),
+            Group::TableRows { x: 1.0, columns },
+        ],
         PortShape::Step => {
             let wedge = step_wedge_width(width);
             let inner = (width - wedge) / width;

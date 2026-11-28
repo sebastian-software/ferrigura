@@ -113,7 +113,7 @@ impl FlatSearch<'_> {
             let owner = edge.owners[side];
             facing_ports(
                 &self.graph.ports_by_node[owner],
-                self.port_shape(owner).side_counts(),
+                self.port_shape(owner),
                 orientations[side],
             )
         });
@@ -169,6 +169,7 @@ impl FlatSearch<'_> {
                         .port_shape(owner)
                         .center_slots()
                         .into_iter()
+                        .flatten()
                         .any(|slot| {
                             let center =
                                 self.graph.vertices[self.graph.ports_by_node[owner][slot]].point;
@@ -191,24 +192,21 @@ impl FlatSearch<'_> {
     }
 }
 
-fn facing_ports(ports: &[usize], side_counts: [usize; 4], orientation: Orientation) -> Vec<usize> {
-    let sides: &[usize] = match orientation {
-        Orientation::TopLeft => &[2, 3],
-        Orientation::Top => &[2],
-        Orientation::TopRight => &[2, 1],
-        Orientation::Left => &[3],
-        Orientation::Overlap => &[],
-        Orientation::Right => &[1],
-        Orientation::BottomLeft => &[0, 3],
-        Orientation::Bottom => &[0],
-        Orientation::BottomRight => &[0, 1],
+fn facing_ports(ports: &[usize], shape: super::PortShape, orientation: Orientation) -> Vec<usize> {
+    let opposite = match orientation {
+        Orientation::TopLeft => Orientation::BottomRight,
+        Orientation::Top => Orientation::Bottom,
+        Orientation::TopRight => Orientation::BottomLeft,
+        Orientation::Left => Orientation::Right,
+        Orientation::Overlap => Orientation::Overlap,
+        Orientation::Right => Orientation::Left,
+        Orientation::BottomLeft => Orientation::TopRight,
+        Orientation::Bottom => Orientation::Top,
+        Orientation::BottomRight => Orientation::TopLeft,
     };
-    sides
-        .iter()
-        .flat_map(|&side| {
-            let start = side_counts[..side].iter().sum::<usize>();
-            ports[start..start + side_counts[side]].iter().copied()
-        })
+    shape
+        .port_indices(opposite)
+        .map(|index| ports[index])
         .collect()
 }
 
