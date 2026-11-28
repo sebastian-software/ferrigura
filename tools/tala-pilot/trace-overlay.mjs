@@ -125,6 +125,32 @@ if (mode === 'ranked-visibility') {
   execFileSync('gofmt', ['-w', traced]);
   replace[full] = traced;
 }
+if (mode === 'rigid-compound') {
+  const routes = join(root, 'd2layouts/d2talalayout/selected_routes.go');
+  const traced = join(dest, 'selected-hierarchy-fan-overlay.go');
+  const stage =
+    '\t\tif err := routing.RefineHierarchyFanPorts(ctx, g); err != nil {\n\t\t\treturn err\n\t\t}\n';
+  const imports = '\t"context"\n';
+  const original = replaceOnce(
+    await readFile(routes, 'utf8'),
+    imports,
+    imports + '\t"encoding/json"\n\t"fmt"\n\t"os"\n'
+  );
+  await writeFile(
+    traced,
+    replaceOnce(
+      original,
+      stage,
+      '\t\tfanBefore := tracePilotFanBefore(g)\n' +
+        stage +
+        '\t\ttracePilotFanChanged(g, fanBefore)\n'
+    ) +
+      '\n' +
+      (await readFile(new URL('trace-hierarchy-fan.go.txt', import.meta.url), 'utf8'))
+  );
+  execFileSync('gofmt', ['-w', traced]);
+  replace[routes] = traced;
+}
 if (mode === 'placement-bodies') {
   const direct = join(root, 'd2layouts/d2talalayout/internal/placement/direct.go');
   const tracedDirect = join(dest, 'compound-direct-overlay.go');

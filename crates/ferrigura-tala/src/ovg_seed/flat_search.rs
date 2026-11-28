@@ -39,7 +39,9 @@ pub use flavors::{FixedLoop, Flavor, FlavorRoutes, RouteChoice, RouteStrategy, o
 use frames::{FrameRouting, RouteFrames};
 mod hierarchy_corridors;
 mod history;
-pub(crate) use hierarchy_corridors::{HierarchyCorridorNode, refine_hierarchy_corridors};
+pub(crate) use hierarchy_corridors::{
+    HierarchyRouteNode, HierarchyRoutes, refine_hierarchy_corridors, refine_hierarchy_fan_ports,
+};
 mod labeled_lanes;
 pub use labeled_lanes::{can_refine_labeled_lanes, refine_labeled_lanes};
 mod line;

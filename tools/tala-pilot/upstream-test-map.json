@@ -425,6 +425,9 @@
   "internal/routing/hierarchy_corridors_test.go#TestHierarchyCorridorStraightensFacingBoxPorts": [
     "ovg_seed::flat_search::hierarchy_corridors::tests::straightens_facing_box_ports_only_when_clear_and_automatic"
   ],
+  "internal/routing/hierarchy_fan_clearance_test.go#TestRefineHierarchyFanPortsGuardsTheLocalStrip": [
+    "ovg_seed::flat_search::hierarchy_corridors::fan::tests::guards_the_fan_strip_against_nodes_captions_routes_corners_and_capacity"
+  ],
   "internal/routing/loop_router_correctness_test.go#TestRouteLoopsSupportsAllFourArrowCategories": [
     "routing::upstream_tests::routes_all_four_raw_arrowhead_categories_on_distinct_corners"
   ],

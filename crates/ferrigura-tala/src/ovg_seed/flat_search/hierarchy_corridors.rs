@@ -16,44 +16,78 @@ use super::shortcut::{EPSILON, INPUT_LIMIT, SPACING, length, orthogonal};
 use super::{PositionedText, Rectangle, step};
 
 #[derive(Clone, Copy)]
-pub(crate) struct HierarchyCorridorNode {
+pub(crate) struct HierarchyRouteNode {
     pub(crate) group: Option<usize>,
     pub(crate) tree: bool,
     pub(crate) automatic_port: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct HierarchyRoutes<'a> {
+    pub(crate) obstacles: RouteObstacles<'a>,
+    pub(crate) labeled_edges: &'a [bool],
+    pub(crate) nodes: &'a [HierarchyRouteNode],
+    pub(crate) incident: &'a [Vec<usize>],
+}
+
+impl HierarchyRoutes<'_> {
+    fn valid_inventory(self, paths: &[Vec<Point>]) -> bool {
+        let RouteObstacles { nodes, edges, .. } = self.obstacles;
+        self.obstacles.has_valid_inventory()
+            && edges.len() == paths.len()
+            && edges.len() == self.labeled_edges.len()
+            && nodes.len() == self.nodes.len()
+            && nodes.len() == self.incident.len()
+            && edges
+                .iter()
+                .all(|edge| edge.owners.iter().all(|&owner| owner < nodes.len()))
+            && self.incident.iter().enumerate().all(|(owner, slots)| {
+                slots.iter().all(|&slot| {
+                    edges
+                        .get(slot)
+                        .is_some_and(|edge| edge.owners.contains(&owner))
+                })
+            })
+    }
+
+    fn free_edge(self, index: usize) -> bool {
+        let edge = &self.obstacles.edges[index];
+        let [from, to] = edge.owners;
+        !edge.invisible
+            && !self.labeled_edges[index]
+            && from != to
+            && self.nodes[from].group.is_some()
+            && self.nodes[from].group == self.nodes[to].group
+    }
+}
+
+mod fan;
+pub(crate) use fan::refine_hierarchy_fan_ports;
+
 pub(crate) fn refine_hierarchy_corridors(
-    obstacles: RouteObstacles<'_>,
+    input: HierarchyRoutes<'_>,
     paths: &mut [Vec<Point>],
-    labeled_edges: &[bool],
-    metadata: &[HierarchyCorridorNode],
-    incident: &[Vec<usize>],
     texts: &[PositionedText],
     work: &mut usize,
 ) -> Result<(), Error> {
-    match refine(
-        obstacles,
-        paths,
-        labeled_edges,
-        metadata,
-        incident,
-        texts,
-        work,
-    ) {
+    match refine(input, paths, texts, work) {
         Err(Error::WorkLimit) => Ok(()),
         result => result,
     }
 }
 
 fn refine(
-    obstacles: RouteObstacles<'_>,
+    input: HierarchyRoutes<'_>,
     paths: &mut [Vec<Point>],
-    labeled_edges: &[bool],
-    metadata: &[HierarchyCorridorNode],
-    incident: &[Vec<usize>],
     texts: &[PositionedText],
     work: &mut usize,
 ) -> Result<(), Error> {
+    let HierarchyRoutes {
+        obstacles,
+        nodes: metadata,
+        incident,
+        ..
+    } = input;
     let RouteObstacles {
         nodes,
         edges,
@@ -66,35 +100,15 @@ fn refine(
     {
         return Ok(());
     }
-    if !obstacles.has_valid_inventory()
-        || edges.len() != paths.len()
-        || edges.len() != labeled_edges.len()
-        || nodes.len() != metadata.len()
-        || nodes.len() != incident.len()
-        || edges
-            .iter()
-            .any(|edge| edge.owners.iter().any(|&owner| owner >= nodes.len()))
-        || incident.iter().enumerate().any(|(owner, slots)| {
-            slots.iter().any(|&slot| {
-                !edges
-                    .get(slot)
-                    .is_some_and(|edge| edge.owners.contains(&owner))
-            })
-        })
-    {
+    if !input.valid_inventory(paths) {
         return Err(Error::InvalidGraph);
     }
     let eligible = |index: usize, points: &[Point]| {
-        let edge = &edges[index];
-        let [from, to] = edge.owners;
+        let [from, to] = edges[index].owners;
         (3..=4).contains(&points.len())
-            && !edge.invisible
-            && !labeled_edges[index]
-            && from != to
+            && input.free_edge(index)
             && !metadata[from].tree
             && !metadata[to].tree
-            && metadata[from].group.is_some()
-            && metadata[from].group == metadata[to].group
             && parents.get(from) == parents.get(to)
     };
     if !paths
@@ -244,7 +258,7 @@ fn shorten_shared_exit(
     paths: &[Vec<Point>],
     index: usize,
     incident: &[usize],
-    node: HierarchyCorridorNode,
+    node: HierarchyRouteNode,
     work: &mut usize,
 ) -> Result<Option<Vec<Point>>, Error> {
     let before = &paths[index];

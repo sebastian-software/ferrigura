@@ -344,7 +344,8 @@ native checkpoint independently solves the weighted DAG, places the ranked
 blocks, and checks the rank coordinates and objective against Go. The check
 also verifies boundary ordering and translation for every descendant. The
 accepted public layouts include a relocated frame that retains its interior
-routes and an exterior corridor that contracts after the rigid trial wins.
+routes, an exterior corridor that contracts after the rigid trial wins, and
+two shared port fans whose changed edges are recorded by the Go observer.
 
 ```sh
 node tools/tala-pilot/trace-overlay.mjs \

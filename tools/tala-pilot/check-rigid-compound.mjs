@@ -11,6 +11,7 @@ assert(
   'Pass the pinned Go, rigid-compound Go and Rust binaries.'
 );
 const prefix = 'TALA_PILOT_RIGID_COMPOUND ';
+const fanPrefix = 'TALA_PILOT_HIERARCHY_FAN ';
 const rigidWinners = JSON.parse(
   readFileSync(new URL('fixtures/rigid-winners.json', import.meta.url), 'utf8')
 );
@@ -43,6 +44,20 @@ for (const fixture of [...rigidWinners, ...compoundFixtures]) {
   assert.ifError(traced.error);
   assert.equal(traced.status, 0, traced.stderr);
   assert.equal(traced.stdout, original, fixture.name);
+  if (fixture.fanEdges) {
+    const records = traced.stderr.split('\n').filter((line) => line.startsWith(fanPrefix));
+    assert.equal(records.length, 1, fixture.name);
+    const changed = JSON.parse(records[0].slice(fanPrefix.length)).map((id) => {
+      const match = /\[(\d+)\]$/.exec(id);
+      assert(match, id);
+      return Number(match[1]);
+    });
+    assert.deepEqual(
+      changed.toSorted((a, b) => a - b),
+      fixture.fanEdges,
+      fixture.name
+    );
+  }
   const captures = traced.stderr.split('\n').filter((line) => line.startsWith(prefix));
   assert.equal(captures.length, 2, fixture.name);
   const [placed, translated] = ['placed', 'translated'].map((stage, index) => {

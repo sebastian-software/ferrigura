@@ -110,5 +110,89 @@
       ["Peer2", "Peer4"],
       ["Peer2", "Peer4"]
     ]
+  },
+  {
+    "name": "rigid-four-way-marked-arrival",
+    "runtimeSeed": 2,
+    "fanEdges": [5, 10, 11, 12],
+    "frame": "Frame",
+    "direction": "RL",
+    "frameDirection": null,
+    "members": [
+      ["A", 56, 107],
+      ["B", 91, 91],
+      ["C", 64, 63]
+    ],
+    "peers": [
+      ["Peer3", 76, 86],
+      ["Peer4", 34, 75],
+      ["Peer2", 52, 87],
+      ["Peer1", 70, 37],
+      ["Peer0", 44, 96]
+    ],
+    "edges": [
+      ["A", "B"],
+      ["B", "C"],
+      ["C", "A"],
+      ["Peer3", "Peer4"],
+      ["Peer4", "Peer2"],
+      ["Peer3", "Peer1"],
+      ["Peer2", "Frame"],
+      ["Peer1", "Peer0"],
+      ["Peer3", "Peer4"],
+      ["Peer3", "Peer4"],
+      ["Peer2", "Peer1"],
+      ["Peer2", "Peer1"],
+      ["Peer3", "Peer1"],
+      ["Peer2", "Peer0"],
+      ["Peer3", "Peer2"],
+      ["Peer3", "Peer2"],
+      ["Peer3", "Frame"],
+      ["Peer4", "Peer2"],
+      ["Peer4", "Peer2"]
+    ]
+  },
+  {
+    "name": "rigid-three-way-unmarked-departure",
+    "runtimeSeed": 3,
+    "fanEdges": [8, 11, 14],
+    "frame": "Frame",
+    "direction": "BT",
+    "frameDirection": null,
+    "members": [
+      ["A", 73, 81],
+      ["B", 63, 68],
+      ["C", 65, 64]
+    ],
+    "peers": [
+      ["Peer5", 42, 110],
+      ["Peer1", 83, 98],
+      ["Peer3", 47, 70],
+      ["Peer2", 54, 91],
+      ["Peer0", 32, 96],
+      ["Peer4", 58, 107]
+    ],
+    "edges": [
+      ["A", "B"],
+      ["B", "C"],
+      ["C", "A"],
+      ["Peer5", "Peer1"],
+      ["Peer1", "Peer3"],
+      ["Peer1", "Peer2"],
+      ["Peer3", "Frame"],
+      ["Frame", "Peer0"],
+      ["Peer2", "Peer4"],
+      ["Peer1", "Peer0"],
+      ["Peer1", "Peer0"],
+      ["Peer2", "Peer4"],
+      ["Peer1", "Peer0"],
+      ["Frame", "Peer0"],
+      ["Peer2", "Peer0"],
+      ["Peer0", "Peer4"],
+      ["Frame", "Peer0"],
+      ["Frame", "Peer0"],
+      ["Peer1", "Frame"],
+      ["Peer1", "Frame"]
+    ]
   }
 ]

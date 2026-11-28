@@ -1,0 +1,24 @@
+func tracePilotFanBefore(g *layoutgraph.Graph) [][]*geo.Point {
+	if os.Getenv("TALA_PILOT_TRACE_RIGID_COMPOUND") != "1" {
+		return nil
+	}
+	before := make([][]*geo.Point, len(g.Edges))
+	for i, e := range g.Edges {
+		before[i] = e.Points
+	}
+	return before
+}
+
+func tracePilotFanChanged(g *layoutgraph.Graph, before [][]*geo.Point) {
+	if before == nil {
+		return
+	}
+	changed := make([]string, 0)
+	for i, e := range g.Edges {
+		if e.D2ID != nil && !slices.EqualFunc(before[i], e.Points, func(a, b *geo.Point) bool { return *a == *b }) {
+			changed = append(changed, *e.D2ID)
+		}
+	}
+	data, _ := json.Marshal(changed)
+	fmt.Fprintln(os.Stderr, "TALA_PILOT_HIERARCHY_FAN", string(data))
+}

@@ -4,7 +4,7 @@
 use super::*;
 use crate::ovg_seed::flat_search::{OrdinaryEdge, PortShape};
 
-fn rect([x, y, width, height]: [i32; 4]) -> NodeGeometry {
+pub(super) fn rect([x, y, width, height]: [i32; 4]) -> NodeGeometry {
     NodeGeometry {
         id: String::new(),
         x: x.into(),
@@ -14,7 +14,7 @@ fn rect([x, y, width, height]: [i32; 4]) -> NodeGeometry {
     }
 }
 
-fn points(coords: &[[i32; 2]]) -> Vec<Point> {
+pub(super) fn points(coords: &[[i32; 2]]) -> Vec<Point> {
     coords
         .iter()
         .map(|&[x, y]| Point {
@@ -24,7 +24,7 @@ fn points(coords: &[[i32; 2]]) -> Vec<Point> {
         .collect()
 }
 
-fn edge(owners: [usize; 2], source: &str) -> OrdinaryEdge {
+pub(super) fn edge(owners: [usize; 2], source: &str) -> OrdinaryEdge {
     OrdinaryEdge {
         owners,
         arrowheads: [source.to_owned(), "triangle".into()],
@@ -42,7 +42,7 @@ fn check(
 ) {
     let metadata: Vec<_> = shapes
         .iter()
-        .map(|&shape| HierarchyCorridorNode {
+        .map(|&shape| HierarchyRouteNode {
             group: Some(0),
             tree: false,
             automatic_port: shape == PortShape::Square,
@@ -55,16 +55,18 @@ fn check(
         }
     }
     refine_hierarchy_corridors(
-        RouteObstacles {
-            nodes,
-            edges,
-            shapes: Some(shapes),
-            parents: &[],
+        HierarchyRoutes {
+            obstacles: RouteObstacles {
+                nodes,
+                edges,
+                shapes: Some(shapes),
+                parents: &[],
+            },
+            labeled_edges: labels,
+            nodes: &metadata,
+            incident: &incident,
         },
         paths,
-        labels,
-        &metadata,
-        &incident,
         &[],
         &mut 200_000,
     )

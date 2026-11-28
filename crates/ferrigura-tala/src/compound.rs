@@ -17,9 +17,10 @@ use crate::layout_graph::{
     compound_routing_bodies_for_trial, tree_preprocess::TreePreprocess,
 };
 use crate::ovg_seed::flat_search::{
-    DetourNode, DetourPolicy, FlatSearch, Flavor, HierarchyCorridorNode, OrdinaryEdge,
-    PositionedText, Rectangle, RouteObstacles, TextOwner, Weights, refine_hierarchy_corridors,
-    refine_ordinary_detours_with_policy, swap_ports,
+    DetourNode, DetourPolicy, FlatSearch, Flavor, HierarchyRouteNode, HierarchyRoutes,
+    OrdinaryEdge, PositionedText, Rectangle, RouteObstacles, TextOwner, Weights,
+    refine_hierarchy_corridors, refine_hierarchy_fan_ports, refine_ordinary_detours_with_policy,
+    swap_ports,
 };
 use crate::ovg_seed::{
     PortShape, RankedVisibility, compound_linked_visibility,
@@ -216,28 +217,31 @@ impl<'a> CompoundWorkspace<'a> {
             .collect();
         let mut work = MAX_SELECTED_ROUTE_WORK;
         let edges = ordinary_edges(&self.global);
+        let label_boxes: Vec<_> = labels.iter().map(|text| text.area).collect();
         if let Some(ranks) = &candidate.ranks {
             let topology = PositionedTopology::new(&self.global);
             let ranked_nodes: Vec<_> = ranks
                 .iter()
                 .zip(&detour_nodes)
-                .map(|(rank, node)| HierarchyCorridorNode {
+                .map(|(rank, node)| HierarchyRouteNode {
                     group: rank.map(|_| 0),
                     tree: node.ranked,
-                    automatic_port: !node.container && node.rectangular && node.visible,
+                    automatic_port: rank.is_some()
+                        && !node.container
+                        && node.rectangular
+                        && node.visible,
                 })
                 .collect();
-            refine_hierarchy_corridors(
-                topology.obstacles(&nodes, &edges),
-                &mut paths,
-                &labeled,
-                &ranked_nodes,
-                &topology.incident,
-                &labels,
-                &mut work,
-            )?;
+            let input = HierarchyRoutes {
+                obstacles: topology.obstacles(&nodes, &edges),
+                labeled_edges: &labeled,
+                nodes: &ranked_nodes,
+                incident: &topology.incident,
+            };
+            refine_hierarchy_corridors(input, &mut paths, &labels, &mut work)?;
+            let mut fan_work = MAX_SELECTED_ROUTE_WORK;
+            refine_hierarchy_fan_ports(input, &mut paths, &label_boxes, &mut fan_work)?;
         } else {
-            let label_boxes: Vec<_> = labels.iter().map(|text| text.area).collect();
             let fixed_edges = vec![false; edges.len()];
             refine_ordinary_detours_with_policy(
                 &nodes,

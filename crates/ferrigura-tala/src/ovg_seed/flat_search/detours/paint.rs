@@ -102,6 +102,18 @@ impl<'a> PaintObstacles<'a> {
         )
     }
 
+    pub(in crate::ovg_seed::flat_search) fn hierarchy_strip_is_clear(
+        &self,
+        paths: &[Vec<Point>],
+        strip: Rectangle,
+        endpoints: [usize; 2],
+        moving_edges: &[usize],
+        obstacles: RouteObstacles<'_>,
+        work: &mut usize,
+    ) -> Result<bool, Error> {
+        self.clear(paths, strip, endpoints, moving_edges, Some(obstacles), work)
+    }
+
     fn corridor(
         &self,
         paths: &[Vec<Point>],
