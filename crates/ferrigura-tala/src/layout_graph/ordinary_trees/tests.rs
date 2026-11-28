@@ -372,8 +372,8 @@ fn stressed_placement(wide: usize, deep: usize) -> (LayoutGraph, TreePreprocess,
         component.nodes,
         [Endpoint::Node(0), Endpoint::Node(1), Endpoint::Node(2)]
     );
-    for node in 0..3 {
-        component.authored[node].position = Some(Point {
+    for (node, body) in component.authored.iter_mut().take(3).enumerate() {
+        body.position = Some(Point {
             x: f64::from(u32::try_from(node + 1).unwrap()) * 20.0,
             y: 0.0,
         });
