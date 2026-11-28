@@ -372,14 +372,15 @@ impl<'a> Pass<'a> {
             .map(|all| all.contains(&index))
             .collect();
         let routes: Vec<_> = self
-            .endpoints
+            .graph
+            .edges
             .iter()
             .zip(geometry)
-            .map(|(&endpoints, edge)| Route {
-                endpoints,
-                points: &edge.points,
-                curved: false,
-                border_radius: None,
+            .map(|(edge, route)| Route {
+                endpoints: [edge.from, edge.to],
+                points: &route.points,
+                curved: edge.is_curve,
+                border_radius: edge.border_radius.as_deref(),
             })
             .collect();
         if choose_box(

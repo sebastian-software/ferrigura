@@ -248,6 +248,155 @@ fn keeps_the_fixed_routed_frame_origin() {
     }
 }
 
+fn routed_paint() -> (LayoutGraph, Layout) {
+    let long_route: Vec<_> = (0..300)
+        .map(|index| [90.0, 90.0 - f64::from(index)])
+        .collect();
+    let (mut graph, mut layout) = positioned(
+        &[
+            ("container", None, [20.0, 30.0, 700.0, 600.0]),
+            ("first", Some("container"), [80.0, 90.0, 20.0, 20.0]),
+            ("moving", Some("container"), [40.0, 130.0, 20.0, 20.0]),
+            ("external", None, [80.0, -240.0, 20.0, 20.0]),
+        ],
+        &[
+            ("first", "external", &long_route),
+            ("container", "external", &[[50.0, 30.0], [50.0, -230.0]]),
+        ],
+    );
+    graph.nodes[0].desired_width = Some(700.0);
+    for route in &mut layout.edges {
+        route.points.reserve_exact(4);
+    }
+    (graph, layout)
+}
+
+#[test]
+fn routed_packing_preserves_the_painted_shape_of_descendant_edges() {
+    // Pinned Pack retains the box for rounded corners or a curve and uses the
+    // shrink for the same coordinates when the route has square corners.
+    for (radius, curved, height) in [
+        (None, false, 600.0),
+        (Some("0"), false, 140.0),
+        (Some("0"), true, 600.0),
+    ] {
+        let (mut graph, mut layout) = routed_paint();
+        graph.edges[0].border_radius = radius.map(str::to_owned);
+        graph.edges[0].is_curve = curved;
+        let edges = layout.edges.clone();
+        pack_with_work(&graph, &mut layout, &mut packing_work()).unwrap();
+        assert_eq!(
+            boxes(&layout),
+            [
+                [20.0, 30.0, 700.0, height],
+                [80.0, 90.0, 20.0, 20.0],
+                [120.0, 90.0, 20.0, 20.0],
+                [80.0, -240.0, 20.0, 20.0],
+            ]
+        );
+        assert_eq!(layout.edges, edges);
+    }
+}
+
+#[test]
+fn routed_descendant_loop_that_leaves_the_candidate_keeps_the_frame() {
+    let (mut graph, mut layout) = positioned(
+        &[
+            ("container", None, [20.0, 30.0, 700.0, 600.0]),
+            ("first", Some("container"), [40.0, 50.0, 20.0, 20.0]),
+            ("moving", Some("container"), [40.0, 130.0, 20.0, 20.0]),
+            ("external", None, [40.0, -100.0, 20.0, 20.0]),
+        ],
+        &[
+            (
+                "moving",
+                "moving",
+                &[[45.0, 150.0], [45.0, 550.0], [55.0, 550.0], [55.0, 150.0]],
+            ),
+            ("container", "external", &[[50.0, 30.0], [50.0, -80.0]]),
+        ],
+    );
+    graph.nodes[0].desired_width = Some(700.0);
+    let exterior = layout.edges[1].clone();
+    pack_frame(&graph, &mut layout);
+    assert_eq!(
+        boxes(&layout),
+        [
+            [20.0, 30.0, 700.0, 600.0],
+            [80.0, 90.0, 20.0, 20.0],
+            [120.0, 90.0, 20.0, 20.0],
+            [40.0, -100.0, 20.0, 20.0],
+        ]
+    );
+    assert_eq!(layout.edges[1], exterior);
+}
+
+#[test]
+fn routed_self_loop_owned_by_the_frame_keeps_its_box() {
+    let (mut graph, mut layout) = positioned(
+        &[
+            ("container", None, [20.0, 30.0, 700.0, 600.0]),
+            ("first", Some("container"), [40.0, 50.0, 20.0, 20.0]),
+            ("moving", Some("container"), [40.0, 130.0, 20.0, 20.0]),
+        ],
+        &[(
+            "container",
+            "container",
+            &[[50.0, 30.0], [50.0, -20.0], [100.0, -20.0], [100.0, 30.0]],
+        )],
+    );
+    graph.nodes[0].desired_width = Some(700.0);
+    let exterior = layout.edges[0].clone();
+    pack_frame(&graph, &mut layout);
+    assert_eq!(
+        boxes(&layout),
+        [
+            [20.0, 30.0, 700.0, 600.0],
+            [80.0, 90.0, 20.0, 20.0],
+            [120.0, 90.0, 20.0, 20.0],
+        ]
+    );
+    assert_eq!(layout.edges[0], exterior);
+}
+
+#[test]
+fn cancellation_during_routed_container_clipping_preserves_layout_storage() {
+    let (mut graph, mut layout) = routed_paint();
+    graph.edges[0].border_radius = Some("0".into());
+    let before = serde_json::to_vec(&layout).unwrap();
+    let nodes = layout.nodes.as_ptr();
+    let route_storage: Vec<_> = layout
+        .edges
+        .iter()
+        .map(|edge| (edge.points.as_ptr(), edge.points.capacity()))
+        .collect();
+    let polls = Cell::new(0);
+    let cancel = || {
+        let poll = polls.get() + 1;
+        polls.set(poll);
+        // The first poll after validating the long edge's points and corner
+        // controls is inside its segment scan, after trial placement has moved.
+        (poll == 47).then_some(CancelReason::Cancelled)
+    };
+    let mut work = WorkGuard::new(
+        Cancellation::Poll(&cancel),
+        "BinPack",
+        MAX_BIN_PACK_WORK_UNITS,
+    )
+    .unwrap();
+    assert_eq!(
+        pack_with_work(&graph, &mut layout, &mut work),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(work.used(), 8064);
+    assert_eq!(serde_json::to_vec(&layout).unwrap(), before);
+    assert_eq!(layout.nodes.as_ptr(), nodes);
+    for (edge, (backing, capacity)) in layout.edges.iter().zip(route_storage) {
+        assert_eq!(edge.points.as_ptr(), backing);
+        assert_eq!(edge.points.capacity(), capacity);
+    }
+}
+
 #[test]
 fn cancellation_during_route_inventory_keeps_all_geometry_and_route_storage() {
     let names: Vec<_> = (0..100).map(|index| index.to_string()).collect();
