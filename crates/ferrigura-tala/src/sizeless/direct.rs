@@ -7,11 +7,12 @@
 // internal/layoutgraph/node.go.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::sized_cost::{Bounds, opposite};
 use super::transition::loop_reservations;
 use super::{PlacementOrder, optimize_sized_phase, preferred_direction};
+use crate::layout_graph::OrientationTrial;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, valid_dimension};
 
 const RIGHT: i32 = 2;
@@ -35,7 +36,16 @@ pub fn place_flat_component(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
-    let bodies = place_flat_subgraph(graph, seed, order)?;
+    place_flat_component_for_trial(graph, seed, order, &mut OrientationTrial::default())
+}
+
+pub(crate) fn place_flat_component_for_trial(
+    graph: &Graph,
+    seed: i64,
+    order: PlacementOrder<'_>,
+    orientation: &mut OrientationTrial,
+) -> Result<Vec<NodeGeometry>, Error> {
+    let bodies = place_flat_subgraph_for_trial(graph, seed, order, orientation)?;
     let mut components = [bodies];
     crate::placement::combine_flat_components(graph, &mut components)?;
     let [placed] = components;
@@ -51,8 +61,17 @@ pub fn place_flat_subgraph(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
+    place_flat_subgraph_for_trial(graph, seed, order, &mut OrientationTrial::default())
+}
+
+pub(crate) fn place_flat_subgraph_for_trial(
+    graph: &Graph,
+    seed: i64,
+    order: PlacementOrder<'_>,
+    orientation: &mut OrientationTrial,
+) -> Result<Vec<NodeGeometry>, Error> {
     let mut bodies = optimize_sized_phase(graph, seed, order)?;
-    direct_flat_component(graph, &mut bodies)?;
+    direct_flat_component_for_trial(graph, &mut bodies, orientation)?;
     Ok(bodies)
 }
 
@@ -62,6 +81,14 @@ pub fn place_flat_subgraph(
 /// # Errors
 /// Returns an error for unsupported topology or invalid placement geometry.
 pub fn direct_flat_component(graph: &Graph, bodies: &mut [NodeGeometry]) -> Result<(), Error> {
+    direct_flat_component_for_trial(graph, bodies, &mut OrientationTrial::default())
+}
+
+pub(crate) fn direct_flat_component_for_trial(
+    graph: &Graph,
+    bodies: &mut [NodeGeometry],
+    orientation: &mut OrientationTrial,
+) -> Result<(), Error> {
     if bodies.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
         return Err(Error::WorkLimit);
     }
@@ -84,7 +111,8 @@ pub fn direct_flat_component(graph: &Graph, bodies: &mut [NodeGeometry]) -> Resu
     }
     let positions: HashMap<_, _> = bodies
         .iter()
-        .map(|body| (body.id.as_str(), Bounds::from(body)))
+        .enumerate()
+        .map(|(index, body)| (body.id.as_str(), index))
         .collect();
     if positions.len() != bodies.len()
         || graph
@@ -94,30 +122,31 @@ pub fn direct_flat_component(graph: &Graph, bodies: &mut [NodeGeometry]) -> Resu
     {
         return Err(Error::InvalidGraph);
     }
-    let mut counts: [Vote; 4] = [RIGHT, BOTTOM, LEFT, TOP].map(|direction| Vote {
-        direction,
-        count: 0,
-    });
+    let mut directed = Vec::new();
     for edge in &graph.edges {
         if edge.source_arrow == edge.target_arrow {
             continue;
         }
-        let from = positions
+        let &source = positions
             .get(edge.source.as_str())
             .ok_or(Error::InvalidGraph)?;
-        let to = positions
+        let &target = positions
             .get(edge.target.as_str())
             .ok_or(Error::InvalidGraph)?;
-        let relative = if edge.source_arrow {
-            to.direction_relative_to(*from)
+        directed.push(if edge.source_arrow {
+            [target, source]
         } else {
-            from.direction_relative_to(*to)
-        };
-        if let Some(direction) = relative.map(opposite) {
-            record_direction(&mut counts, direction);
-        }
+            [source, target]
+        });
     }
-    let (mirror_x, mirror_y) = mirror_axes(counts, preferred_direction(graph)?);
+    let (mirror_x, mirror_y) = directed_mirror_axes(
+        bodies,
+        directed.into_iter(),
+        preferred_direction(graph)?,
+        bodies.len(),
+        graph.edges.len(),
+        orientation,
+    );
     let loop_reserves = loop_reservations(graph, bodies);
     for (body, reserve) in bodies.iter_mut().zip(loop_reserves) {
         if mirror_x {
@@ -130,24 +159,64 @@ pub fn direct_flat_component(graph: &Graph, bodies: &mut [NodeGeometry]) -> Resu
     Ok(())
 }
 
-pub(super) fn directed_mirror_axes(
+pub(crate) fn directed_mirror_axes(
     bodies: &[NodeGeometry],
-    directed: impl IntoIterator<Item = [usize; 2]>,
+    directed: impl Iterator<Item = [usize; 2]> + Clone,
     preferred: Option<i32>,
+    direct_node_count: usize,
+    incident_edge_count: usize,
+    orientation: &mut OrientationTrial,
 ) -> (bool, bool) {
-    let mut counts = [RIGHT, BOTTOM, LEFT, TOP].map(|direction| Vote {
+    let empty = [RIGHT, BOTTOM, LEFT, TOP].map(|direction| Vote {
         direction,
         count: 0,
     });
-    for [from, to] in directed {
-        if let Some(direction) = Bounds::from(&bodies[from])
+    let direction_for = |[from, to]: [usize; 2]| {
+        Bounds::from(&bodies[from])
             .direction_relative_to(Bounds::from(&bodies[to]))
             .map(opposite)
+    };
+    let mut counts = empty;
+    for direction in directed.clone().filter_map(direction_for) {
+        record_direction(&mut counts, direction);
+    }
+    let ordinary = mirror_axes(counts, preferred);
+    let Some(preferred) = preferred else {
+        return ordinary;
+    };
+    let horizontal = preferred.abs() == RIGHT;
+    let [right, down, left, up] = counts.map(|vote| vote.count);
+    let opposed = if horizontal {
+        right > 0 && left > 0
+    } else {
+        down > 0 && up > 0
+    };
+    if opposed
+        && incident_edge_count >= direct_node_count
+        && (orientation.distinct_directions || !orientation.direction_eligible)
+    {
+        let mut distinct = empty;
+        let mut seen = HashSet::new();
+        for direction in directed
+            .filter(|pair| seen.insert(*pair))
+            .filter_map(direction_for)
         {
-            record_direction(&mut counts, direction);
+            record_direction(&mut distinct, direction);
+        }
+        let alternative = mirror_axes(distinct, Some(preferred));
+        let changes_axis = if horizontal {
+            alternative.0 != ordinary.0
+        } else {
+            alternative.1 != ordinary.1
+        };
+        if changes_axis {
+            orientation.direction_eligible = true;
+            if orientation.distinct_directions {
+                return alternative;
+            }
         }
     }
-    mirror_axes(counts, preferred)
+    ordinary
 }
 
 fn record_direction([right, bottom, left, top]: &mut [Vote; 4], direction: i32) {

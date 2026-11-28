@@ -11,7 +11,8 @@ use serde::Serialize;
 use crate::flat::{body_box, finish_routes, ordinary_edge};
 use crate::labeling::{OrdinaryLabels, place_compound};
 use crate::layout_graph::{
-    Component, CompoundRoutingOrder, LayoutGraph, Shape, tree_preprocess::TreePreprocess,
+    Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, Shape,
+    compound_routing_bodies_for_trial, tree_preprocess::TreePreprocess,
 };
 use crate::ovg_seed::flat_search::{FlatSearch, OrdinaryEdge, Weights, swap_ports};
 use crate::ovg_seed::rectangular_compound_linked_visibility;
@@ -19,6 +20,7 @@ use crate::quality::{
     Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
 };
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge};
+use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
 use crate::seed_selection::{Scored, coordinate_default};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
@@ -44,7 +46,12 @@ pub struct CompoundSeed {
 /// Rejects invalid input, currently unsupported preparation or route modes,
 /// and excessive work in the native pipeline.
 pub fn layout_for_seed(graph: &Graph, seed: i64) -> Result<CompoundSeed, Error> {
-    CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?.seed(seed)
+    Ok(
+        CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?
+            .seed(seed, OrientationTrial::default())?
+            .candidate
+            .output,
+    )
 }
 
 /// Picks the winning seed using the default ordered D2 TALA seed list.
@@ -57,6 +64,12 @@ pub fn default_layout(graph: &Graph) -> Result<CompoundSeed, Error> {
 
 pub(crate) fn production_layout(graph: &Graph, translated: LayoutGraph) -> Result<Layout, Error> {
     Ok(CompoundWorkspace::new(graph, translated)?.select()?.layout)
+}
+
+struct FinishedSeed {
+    output: CompoundSeed,
+    positioned: PositionedGraph,
+    orientation: OrientationTrial,
 }
 
 struct CompoundWorkspace<'a> {
@@ -94,17 +107,60 @@ impl<'a> CompoundWorkspace<'a> {
     }
 
     fn select(&self) -> Result<CompoundSeed, Error> {
-        coordinate_default(|seed| {
-            let candidate = self.seed(seed)?;
+        let selected = coordinate_default(|seed| {
+            let candidate = self.seed(seed, OrientationTrial::default())?;
             Ok(Scored {
-                score: candidate.evaluation.score,
+                score: candidate.score,
                 candidate,
             })
-        })
+        })?;
+        let orientation = &selected.candidate.orientation;
+        if !orientation.source_eligible && !orientation.direction_eligible {
+            return Ok(selected.candidate.output);
+        }
+        let trial = OrientationTrial {
+            turn_horizontal_sources: orientation.source_eligible,
+            distinct_directions: !orientation.source_eligible && orientation.direction_eligible,
+            ..OrientationTrial::default()
+        };
+        let selected = refine_validated_candidate(
+            selected,
+            || None,
+            |before| self.consider_orientation(before, trial),
+        );
+        Ok(selected.selected.candidate.output)
     }
 
-    fn seed(&self, seed: i64) -> Result<CompoundSeed, Error> {
-        let mut nodes = crate::layout_graph::compound_routing_bodies(self.input, seed)?;
+    fn consider_orientation(
+        &self,
+        before: &Scored<FinishedSeed>,
+        trial: OrientationTrial,
+    ) -> Result<Scored<FinishedSeed>, TrialFailure> {
+        let turn_sources = trial.turn_horizontal_sources;
+        let distinct_directions = trial.distinct_directions;
+        let candidate = self
+            .seed(before.candidate.output.seed, trial)
+            .map_err(|_| TrialFailure::Rejected)?;
+        if candidate.score.area > before.score.area
+            || turn_sources && !candidate.candidate.orientation.source_eligible
+        {
+            return Err(TrialFailure::Rejected);
+        }
+        crate::placement_axes::preserves_geometry(
+            &self.global,
+            &before.candidate.positioned,
+            &candidate.candidate.positioned,
+            distinct_directions,
+        )?;
+        Ok(candidate)
+    }
+
+    fn seed(
+        &self,
+        seed: i64,
+        mut orientation: OrientationTrial,
+    ) -> Result<Scored<FinishedSeed>, Error> {
+        let mut nodes = compound_routing_bodies_for_trial(self.input, seed, &mut orientation)?;
         let mut work = MAX_ROUTE_WORK;
         let mut paths = self.route(&nodes, &mut work)?;
         if crate::sizeless::dejitter_compound_routes(self.input, &mut nodes, &mut paths)? {
@@ -128,7 +184,12 @@ impl<'a> CompoundWorkspace<'a> {
                 })
                 .collect(),
         };
-        let (nodes, edges, evaluation) = complete(&self.global, layout)?;
+        let Completion {
+            nodes,
+            edges,
+            positioned,
+            evaluation,
+        } = complete(&self.global, layout)?;
         let mut nodes: Vec<_> = nodes.into_iter().zip(&self.global.nodes).collect();
         nodes.sort_unstable_by_key(|(_, node)| node.input_index);
         let mut edges: Vec<_> = crate::route_output::project(edges)?
@@ -136,13 +197,22 @@ impl<'a> CompoundWorkspace<'a> {
             .zip(&self.order.edges)
             .collect();
         edges.sort_unstable_by_key(|(_, index)| *index);
-        Ok(CompoundSeed {
+        let score = evaluation.score;
+        let output = CompoundSeed {
             seed,
             layout: Layout {
                 nodes: nodes.into_iter().map(|(body, _)| body).collect(),
                 edges: edges.into_iter().map(|(route, _)| route).collect(),
             },
             evaluation,
+        };
+        Ok(Scored {
+            score,
+            candidate: FinishedSeed {
+                output,
+                positioned,
+                orientation,
+            },
         })
     }
 
@@ -257,7 +327,12 @@ pub fn complete_positioned(input: &Graph, layout: Layout) -> Result<PositionedCo
     let graph = LayoutGraph::translate(input)?;
     let (nodes, edges) = graph.order_for_layout(input, &layout)?;
     let graph = graph.reordered(&nodes, &edges)?;
-    let (nodes, edges, evaluation) = complete(&graph, layout)?;
+    let Completion {
+        nodes,
+        edges,
+        evaluation,
+        ..
+    } = complete(&graph, layout)?;
     Ok(PositionedCompound {
         layout: Layout {
             nodes,
@@ -267,10 +342,14 @@ pub fn complete_positioned(input: &Graph, layout: Layout) -> Result<PositionedCo
     })
 }
 
-fn complete(
-    graph: &LayoutGraph,
-    mut layout: Layout,
-) -> Result<(Vec<NodeGeometry>, Vec<RoutedEdge>, Evaluation), Error> {
+struct Completion {
+    nodes: Vec<NodeGeometry>,
+    edges: Vec<RoutedEdge>,
+    positioned: PositionedGraph,
+    evaluation: Evaluation,
+}
+
+fn complete(graph: &LayoutGraph, mut layout: Layout) -> Result<Completion, Error> {
     if graph.nodes.iter().any(|node| node.shape != Shape::Square) {
         return Err(Error::UnsupportedGraph);
     }
@@ -330,8 +409,19 @@ fn complete(
         .collect::<Vec<_>>();
     crate::normalize::normalize_routed(&mut layout.nodes, &mut edges)?;
     crate::flat::validate_authored(graph, &layout.nodes, &edges)?;
-    let evaluation = evaluate(graph, &layout.nodes, &edges, &captions)?;
-    Ok((layout.nodes, edges, evaluation))
+    let positioned = positioned_graph(graph, &layout.nodes, &edges, &captions);
+    let evaluation = crate::quality::evaluate(&positioned, None).map_err(|error| match error {
+        EvaluationError::InvalidGeometry => Error::InvalidGraph,
+        EvaluationError::Cancelled
+        | EvaluationError::ResourceLimit
+        | EvaluationError::WorkLimit => Error::WorkLimit,
+    })?;
+    Ok(Completion {
+        nodes: layout.nodes,
+        edges,
+        positioned,
+        evaluation,
+    })
 }
 
 struct PositionedTopology {
@@ -426,12 +516,12 @@ fn ordinary_edges(graph: &LayoutGraph) -> Vec<OrdinaryEdge> {
         .collect()
 }
 
-fn evaluate(
+fn positioned_graph(
     graph: &LayoutGraph,
     bodies: &[NodeGeometry],
     routes: &[RoutedEdge],
     captions: &OrdinaryLabels,
-) -> Result<Evaluation, Error> {
+) -> PositionedGraph {
     let boxes = captions.node_boxes_for(bodies.iter().map(body_box));
     let nodes = bodies
         .iter()
@@ -474,18 +564,12 @@ fn evaluate(
             target_arrowhead_label: None,
         })
         .collect();
-    crate::quality::evaluate(
-        &PositionedGraph {
-            nodes,
-            edges,
-            detached_ancestry: Vec::new(),
-        },
-        None,
-    )
-    .map_err(|error| match error {
-        EvaluationError::InvalidGeometry => Error::InvalidGraph,
-        EvaluationError::Cancelled
-        | EvaluationError::ResourceLimit
-        | EvaluationError::WorkLimit => Error::WorkLimit,
-    })
+    PositionedGraph {
+        nodes,
+        edges,
+        detached_ancestry: Vec::new(),
+    }
 }
+
+#[cfg(test)]
+mod tests;

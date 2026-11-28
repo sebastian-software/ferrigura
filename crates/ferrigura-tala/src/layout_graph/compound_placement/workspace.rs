@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use super::fitting::{fit, position_children};
 use super::leaf::{LocalInputs, place_children};
+use super::orientation::{OrientationTrial, orient_source_interior};
 use super::{FittedContainer, Herds, MAX_NEAR_WORK, PlacedBody, ScopePlan, Visit, assign_nears};
 use crate::layout_graph::LayoutGraph;
 use crate::sizeless::HerdFence;
@@ -28,6 +29,7 @@ pub(in crate::layout_graph) fn place_all(
     input: &Graph,
     graph: &LayoutGraph,
     seed: i64,
+    orientation: &mut OrientationTrial,
 ) -> Result<PlacedWorkspace, Error> {
     if graph.nodes.len() <= 1 || graph.edges.iter().any(|edge| edge.from == edge.to) {
         return Err(Error::UnsupportedGraph);
@@ -65,20 +67,15 @@ pub(in crate::layout_graph) fn place_all(
             projection.from = node_slots[&edge.from];
             projection.to = node_slots[&edge.to];
         }
-        let direct = place_children(
-            &LocalInputs {
-                input,
-                graph: &projected,
-                authored: graph,
-                node_slots: &node_slots,
-                edge_slots: &edge_slots,
-                interiors: &interiors,
-            },
-            scope,
-            &nears,
-            &herds,
-            seed,
-        )?;
+        let local = LocalInputs {
+            input,
+            graph: &projected,
+            authored: graph,
+            node_slots: &node_slots,
+            edge_slots: &edge_slots,
+            interiors: &interiors,
+        };
+        let direct = place_children(&local, scope, &nears, &herds, seed, orientation)?;
         for hint in nears {
             global_nears[node_slots[&hint.id]]
                 .extend(hint.nears.iter().map(|near| node_slots[near]));
@@ -88,7 +85,11 @@ pub(in crate::layout_graph) fn place_all(
         }
         let mut nodes = Vec::new();
         for frame in direct.bodies {
-            if let Some(interior) = interiors.get(&frame.id) {
+            if let Some(interior) = direct
+                .mirrored
+                .get(&frame.id)
+                .or_else(|| interiors.get(&frame.id))
+            {
                 let mut contents = interior.clone();
                 position_children(&projected, &node_slots, &frame, &mut contents)?;
                 nodes.push(frame);
@@ -97,6 +98,7 @@ pub(in crate::layout_graph) fn place_all(
                 nodes.push(frame);
             }
         }
+        orient_source_interior(&local, scope, inherited, &herds, &mut nodes, orientation)?;
         let mut container = None;
         if let Some(id) = scope.container {
             let slot = node_slots[&id];

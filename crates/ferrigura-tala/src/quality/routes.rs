@@ -11,7 +11,15 @@ pub(super) fn count_crossings(
     edges: &[PositionedEdge],
     work: &mut Work<'_>,
 ) -> Result<i64, EvaluationError> {
-    let mut count = 0;
+    Ok(crossings(edges, work)?.0)
+}
+
+pub(super) fn crossings(
+    edges: &[PositionedEdge],
+    work: &mut Work<'_>,
+) -> Result<(i64, i64), EvaluationError> {
+    let mut scored = 0;
+    let mut interior = 0;
     for (index, edge) in edges.iter().enumerate() {
         work.step()?;
         for other in &edges[index + 1..] {
@@ -20,29 +28,34 @@ pub(super) fn count_crossings(
                 work.step()?;
                 for other_pair in other.points.windows(2) {
                     work.step()?;
-                    count += i64::from(is_crossing(pair[0], pair[1], other_pair[0], other_pair[1]));
+                    let (crosses, through) =
+                        classify_crossing(pair[0], pair[1], other_pair[0], other_pair[1]);
+                    scored += i64::from(crosses);
+                    interior += i64::from(through);
                 }
             }
         }
     }
-    Ok(count)
+    Ok((scored, interior))
 }
 
-fn is_crossing(a: Point, b: Point, c: Point, d: Point) -> bool {
+fn classify_crossing(a: Point, b: Point, c: Point, d: Point) -> (bool, bool) {
     let abc = orientation(a, b, c);
     let abd = orientation(a, b, d);
     if equal_signs(abc, abd) {
-        return false;
+        return (false, false);
     }
     let cda = orientation(c, d, a);
     let cdb = orientation(c, d, b);
     if equal_signs(cda, cdb) {
-        return false;
+        return (false, false);
     }
     if abc != 0.0 && abd != 0.0 && cda != 0.0 && cdb != 0.0 {
-        return true;
+        return (true, true);
     }
-    !(a.x == b.x && (a.x == c.x || a.x == d.x) || a.y == b.y && (a.y == c.y || a.y == d.y))
+    let shared =
+        a.x == b.x && (a.x == c.x || a.x == d.x) || a.y == b.y && (a.y == c.y || a.y == d.y);
+    (!shared, false)
 }
 
 fn orientation(p: Point, q: Point, r: Point) -> f64 {
@@ -252,4 +265,26 @@ fn sort_spans(spans: &mut Vec<Span>, work: &mut Work<'_>) -> Result<(), Evaluati
         width *= 2;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod inspection_tests {
+    use super::*;
+
+    #[test]
+    fn interior_crossings_distinguish_forks_from_through_crossings() {
+        let point = |x, y| Point { x, y };
+        let [a, b] = [point(0.0, 0.0), point(10.0, 0.0)];
+        for ([c, d], expected) in [
+            ([point(5.0, -10.0), point(5.0, 10.0)], true),
+            ([point(1.0, -3.0), point(9.0, 3.0)], true),
+            ([point(0.0, -10.0), point(0.0, 10.0)], false),
+            ([point(10.0, 0.0), point(10.0, 10.0)], false),
+            ([point(5.0, 0.0), point(15.0, 0.0)], false),
+            ([point(25.0, -10.0), point(25.0, 10.0)], false),
+        ] {
+            assert_eq!(classify_crossing(a, b, c, d).1, expected);
+            assert_eq!(classify_crossing(d, c, b, a).1, expected);
+        }
+    }
 }

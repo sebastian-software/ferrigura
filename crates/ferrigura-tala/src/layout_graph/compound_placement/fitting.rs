@@ -143,7 +143,11 @@ fn live_child_bounds(graph: &LayoutGraph, index: usize, bodies: &[NodeGeometry])
     bounds
 }
 
-fn inside_origin(x: f64, y: f64, [left, top, right, bottom]: [f64; 4]) -> [f64; 2] {
+pub(in crate::layout_graph) fn inside_origin(
+    x: f64,
+    y: f64,
+    [left, top, right, bottom]: [f64; 4],
+) -> [f64; 2] {
     let [half_x, half_y] = [(left + right) / 2.0, (top + bottom) / 2.0];
     [
         (x + half_x).round() - (half_x.round() - left),

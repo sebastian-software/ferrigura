@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::Point;
 use crate::seed_selection::LayoutScore;
 
+pub(crate) mod inspection;
 pub(crate) mod labels;
 pub(crate) mod routes;
 

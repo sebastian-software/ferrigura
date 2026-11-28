@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use crate::balance::{PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes};
-use crate::layout_graph::LayoutGraph;
+use crate::layout_graph::{LayoutGraph, OrientationTrial};
 use crate::ovg_seed::flat_search::{
     Appearance, DetourNode, DetourPolicy, FixedLoop, FlatSearch, OrdinaryEdge, PositionedOutline,
     PositionedText, Rectangle, SelectedNodeText, SelectedRouteLabels, SelectedRouteText, TextOwner,
@@ -22,6 +22,7 @@ use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::seed_selection::completed::{
     AuthoredEdge, AuthoredTopology, CompletedEdge, CompletedGraph, CompletedNode, Dimensions,
 };
+use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
 use crate::seed_selection::{LayoutScore, Scored, coordinate_default};
 use crate::sizeless::measured::{MeasuredComponent, MeasuredSplit};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
@@ -34,7 +35,9 @@ const MAX_ROUTE_STAGE_WORK: usize = 50_000_000;
 /// # Errors
 /// Rejects invalid graphs, unsupported topology, and exhausted layout work.
 pub fn route_for_seed(graph: &Graph, seed: i64) -> Result<Layout, Error> {
-    FlatWorkspace::new(graph)?.placement.route(seed)
+    FlatWorkspace::new(graph)?
+        .placement
+        .route(seed, &mut OrientationTrial::default())
 }
 
 /// An evaluated seed and its authored layout.
@@ -84,7 +87,9 @@ fn select_layout(graph: &Graph, translated: LayoutGraph) -> Result<FlatSeed, Err
                     candidate,
                 })
             })?;
-            candidate.finish(&workspace.translated)
+            workspace
+                .selected_orientation(candidate)
+                .finish(&workspace.translated)
         }
         Err(Error::UnsupportedGraph) => {
             let workspace =
@@ -114,16 +119,16 @@ impl FlatPlacement {
         }
     }
 
-    fn route(&self, seed: i64) -> Result<Layout, Error> {
+    fn route(&self, seed: i64, orientation: &mut OrientationTrial) -> Result<Layout, Error> {
         match self {
             Self::Connected(component) => {
-                let nodes = component.place(seed)?;
+                let nodes = component.place_for_trial(seed, orientation)?;
                 route_positioned(component, nodes, |nodes, _| {
                     route_initial(component, nodes, &[])
                 })
             }
             Self::Split(placement) => {
-                let nodes = placement.place(seed)?;
+                let nodes = placement.place_for_trial(seed, orientation)?;
                 route_positioned(&placement.master, nodes, |nodes, previous| {
                     route_split(placement, nodes, previous)
                 })
@@ -195,9 +200,56 @@ impl FlatWorkspace {
         })
     }
 
+    fn selected_orientation(&self, incumbent: FlatCandidate) -> FlatCandidate {
+        if !incumbent.direction_eligible {
+            return incumbent;
+        }
+        refine_validated_candidate(
+            Scored {
+                score: incumbent.score,
+                candidate: incumbent,
+            },
+            || None,
+            |before| {
+                let candidate = self
+                    .candidate_for_trial(
+                        before.candidate.seed,
+                        OrientationTrial {
+                            distinct_directions: true,
+                            ..OrientationTrial::default()
+                        },
+                    )
+                    .map_err(|_| TrialFailure::Rejected)?;
+                if candidate.score.area > before.score.area {
+                    return Err(TrialFailure::Rejected);
+                }
+                crate::placement_axes::preserves_geometry(
+                    &self.translated,
+                    &before.candidate.positioned,
+                    &candidate.positioned,
+                    true,
+                )?;
+                Ok(Scored {
+                    score: candidate.score,
+                    candidate,
+                })
+            },
+        )
+        .selected
+        .candidate
+    }
+
     fn candidate(&self, seed: i64) -> Result<FlatCandidate, Error> {
+        self.candidate_for_trial(seed, OrientationTrial::default())
+    }
+
+    fn candidate_for_trial(
+        &self,
+        seed: i64,
+        mut orientation: OrientationTrial,
+    ) -> Result<FlatCandidate, Error> {
         let component = self.placement.master();
-        let mut routed = self.placement.route(seed)?;
+        let mut routed = self.placement.route(seed, &mut orientation)?;
         reorder_measured_duplicate_routes(component, &mut routed)?;
         crate::sizeless::repack_flat_routes(
             &component.graph,
@@ -283,13 +335,20 @@ impl FlatWorkspace {
         crate::normalize::normalize_routed(&mut nodes, &mut edges)?;
         self.validate(&nodes, &edges)?;
         let node_boxes = captions.node_boxes_for(nodes.iter().map(body_box));
-        let evaluation = self.evaluate(
+        let positioned = self.positioned_graph(
             &nodes,
             &edges,
             &node_boxes,
             &captions.node_label_outside,
             &captions.edge_boxes,
         )?;
+        let evaluation =
+            crate::quality::evaluate(&positioned, None).map_err(|error| match error {
+                EvaluationError::InvalidGeometry => Error::InvalidGraph,
+                EvaluationError::ResourceLimit
+                | EvaluationError::WorkLimit
+                | EvaluationError::Cancelled => Error::WorkLimit,
+            })?;
         let node_text = node_boxes
             .into_iter()
             .zip(captions.node_label_outside)
@@ -307,6 +366,8 @@ impl FlatWorkspace {
             nodes,
             edges,
             node_text,
+            positioned,
+            direction_eligible: orientation.direction_eligible,
         })
     }
 
@@ -329,14 +390,14 @@ impl FlatWorkspace {
         validate_authored(&self.translated, nodes, edges)
     }
 
-    fn evaluate(
+    fn positioned_graph(
         &self,
         nodes: &[NodeGeometry],
         edges: &[RoutedEdge],
         node_boxes: &[Option<Box>],
         node_label_outside: &[bool],
         edge_boxes: &[Option<Box>],
-    ) -> Result<crate::quality::Evaluation, Error> {
+    ) -> Result<PositionedGraph, Error> {
         let loops = crate::routing::single_loops(&self.placement.master().graph)?;
         let nodes = nodes
             .iter()
@@ -384,19 +445,10 @@ impl FlatWorkspace {
                 target_arrowhead_label: None,
             })
             .collect();
-        crate::quality::evaluate(
-            &PositionedGraph {
-                nodes,
-                edges,
-                detached_ancestry: Vec::new(),
-            },
-            None,
-        )
-        .map_err(|error| match error {
-            EvaluationError::InvalidGeometry => Error::InvalidGraph,
-            EvaluationError::ResourceLimit
-            | EvaluationError::WorkLimit
-            | EvaluationError::Cancelled => Error::WorkLimit,
+        Ok(PositionedGraph {
+            nodes,
+            edges,
+            detached_ancestry: Vec::new(),
         })
     }
 }
@@ -478,6 +530,8 @@ struct FlatCandidate {
     nodes: Vec<NodeGeometry>,
     edges: Vec<RoutedEdge>,
     node_text: Vec<Option<SelectedNodeText>>,
+    positioned: PositionedGraph,
+    direction_eligible: bool,
 }
 
 impl FlatCandidate {
@@ -1184,3 +1238,37 @@ fn route_initial(
 #[cfg(test)]
 #[path = "flat/shaped_tests.rs"]
 mod shaped_tests;
+
+#[cfg(test)]
+mod orientation_tests {
+    use super::*;
+    use crate::placement_axes::cases::fixtures;
+
+    #[test]
+    fn optional_distinct_directions_apply_to_the_flat_seed_winner() {
+        for fixture in fixtures()
+            .into_iter()
+            .filter(|fixture| !fixture.is_compound())
+        {
+            let graph = fixture.graph();
+            let workspace = FlatWorkspace::new(&graph).unwrap();
+            let ordinary = workspace.candidate(fixture.seed).unwrap();
+            assert!(ordinary.direction_eligible, "{}", fixture.name);
+            let ordinary = ordinary.finish(&workspace.translated).unwrap();
+            let selected = default_layout(&graph).unwrap();
+            assert_eq!(selected.seed, fixture.seed, "{}", fixture.name);
+            assert_eq!(
+                selected.layout == ordinary.layout,
+                fixture.outcome != "accepted",
+                "{}",
+                fixture.name
+            );
+            assert_eq!(
+                selected.layout,
+                crate::layout(&graph).unwrap(),
+                "{}",
+                fixture.name
+            );
+        }
+    }
+}

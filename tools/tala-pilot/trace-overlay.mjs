@@ -21,6 +21,11 @@ const modes = {
   ],
   'layout-graph': ['seedgraph.go', 'seedgraph-overlay.go', traceLayoutGraph],
   'route-output': ['patch.go', 'patch-overlay.go', traceRouteOutput],
+  'selected-orientation': [
+    'placement_axes.go',
+    'selected-orientation-overlay.go',
+    traceSelectedOrientation,
+  ],
   'hierarchy-preprocess': [
     'internal/engine/pipeline.go',
     'hierarchy-preprocess-overlay.go',
@@ -46,7 +51,7 @@ const modes = {
 };
 assert(
   sourceRoot && output && (Object.hasOwn(modes, mode) || mode === 'candidate-score'),
-  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|compound-placement|route-output|edge-label-placement|placement-bodies|hierarchy-preprocess|cluster-workspace|tree-placement|tree-routing|candidate-score]'
+  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|compound-placement|route-output|selected-orientation|edge-label-placement|placement-bodies|hierarchy-preprocess|cluster-workspace|tree-placement|tree-routing|candidate-score]'
 );
 const pin = 'b463ea5d47272f4da6e1e08012dbb15a6a4dbcde';
 const root = resolve(sourceRoot);
@@ -94,11 +99,56 @@ if (mode === 'tree-routing') {
   execFileSync('gofmt', ['-w', tracedCoordinator]);
   replace[coordinator] = tracedCoordinator;
 }
+if (mode === 'placement-bodies') {
+  const direct = join(root, 'd2layouts/d2talalayout/internal/placement/direct.go');
+  const tracedDirect = join(dest, 'compound-direct-overlay.go');
+  await writeFile(tracedDirect, tracePlacementDirections(await readFile(direct, 'utf8')));
+  execFileSync('gofmt', ['-w', tracedDirect]);
+  replace[direct] = tracedDirect;
+  const orientation = join(
+    root,
+    'd2layouts/d2talalayout/internal/placement/container_orientation.go'
+  );
+  const tracedOrientation = join(dest, 'container-orientation-overlay.go');
+  await writeFile(
+    tracedOrientation,
+    traceContainerOrientation(await readFile(orientation, 'utf8'))
+  );
+  execFileSync('gofmt', ['-w', tracedOrientation]);
+  replace[orientation] = tracedOrientation;
+}
 await writeFile(join(dest, 'overlay.json'), JSON.stringify({ Replace: replace }));
 
 function replaceOnce(source, match, replacement) {
   assert.equal(source.split(match).length, 2, `Go trace anchor changed: ${match.trim()}`);
   return source.replace(match, replacement);
+}
+
+function traceSelectedOrientation(source) {
+  const noTrial = '\tif !incumbent.horizontalSource && len(lengths) == 0 && !distinct {\n';
+  const sourceArea =
+    '\t\tif incumbent.horizontalSource && (!trial.SourceEligible || candidate.score.area > incumbent.score.area) {\n';
+  const flowArea =
+    '\t\t\tif afterFlow.distinct <= beforeFlow.distinct || afterFlow.all < beforeFlow.all || candidate.score.area > incumbent.score.area {\n';
+  const quality =
+    '\t\t\tafter.RouteObstructions > before.RouteObstructions || after.InteriorCrossings > before.InteriorCrossings || after.Crossings > before.Crossings {\n';
+  const accept = '\t\tcandidate.seed = incumbent.seed\n';
+  for (const [before, after] of [
+    ['\t"math"\n', '\t"fmt"\n\t"math"\n\t"os"\n'],
+    [
+      noTrial,
+      '\ttracePilotOrientationSeed(incumbent.seed, incumbent.horizontalSource, distinct, len(lengths))\n' +
+        noTrial +
+        '\t\ttracePilotOrientationOutcome("none")\n',
+    ],
+    [sourceArea, sourceArea + '\t\t\ttracePilotOrientationOutcome("area")\n'],
+    [flowArea, flowArea + '\t\t\t\ttracePilotOrientationOutcome("flow")\n'],
+    [quality, quality + '\t\t\ttracePilotOrientationOutcome("quality")\n'],
+    [accept, '\t\ttracePilotOrientationOutcome("accepted")\n' + accept],
+  ]) {
+    source = replaceOnce(source, before, after);
+  }
+  return source;
 }
 
 function traceTreeRouting(source) {
@@ -220,6 +270,36 @@ function traceTreePlacement(source) {
     'tracePilotTreePlacement("before", g, container)\n' +
       '\terr := placeTreesWithWorkLimit(ctx, g, container, limits.MaxPlaceTreesWorkUnits)\n' +
       '\tif err == nil { tracePilotTreePlacement("after", g, container) }\n\treturn err'
+  );
+}
+
+function tracePlacementDirections(source) {
+  const imports = '\t"cmp"\n';
+  const mirror =
+    '\tif !options.checkEdgeLength {\n\t\treturn mirrorAxes(ctx, graph, transforms.mirrorX, transforms.mirrorY)\n\t}';
+  return replaceOnce(
+    replaceOnce(source, imports, imports + '\t"fmt"\n\t"os"\n'),
+    mirror,
+    '\tif !options.checkEdgeLength && os.Getenv("TALA_PILOT_TRACE_COMPOUND_DIRECTIONS") == "1" {\n' +
+      '\t\tfor _, node := range nodes {\n' +
+      '\t\t\tif node.IsContainer() {\n' +
+      '\t\t\t\tfmt.Fprintf(os.Stderr, "TALA_PILOT_COMPOUND_DIRECTIONS %v %v\\n", transforms.mirrorX, transforms.mirrorY)\n' +
+      '\t\t\t\tbreak\n' +
+      '\t\t\t}\n\t\t}\n\t}\n' +
+      mirror
+  );
+}
+
+function traceContainerOrientation(source) {
+  const imports = '\t"context"\n';
+  const accepted = '\tif horizontal {\n\t\ttrial.SourceEligible = true\n\t}\n';
+  return replaceOnce(
+    replaceOnce(source, imports, imports + '\t"fmt"\n\t"os"\n'),
+    accepted,
+    '\tif os.Getenv("TALA_PILOT_TRACE_SOURCE_TURN") == "1" {\n' +
+      '\t\tfmt.Fprintf(os.Stderr, "TALA_PILOT_SOURCE_TURN %s %v\\n", root.DebugID(), horizontal)\n' +
+      '\t}\n' +
+      accepted
   );
 }
 

@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use crate::layout_graph::{Component, Direction, LayoutGraph, Shape};
+use crate::layout_graph::{Component, Direction, LayoutGraph, OrientationTrial, Shape};
 
 use super::PlacementOrder;
 use crate::{Edge, Error, Graph, Node, NodeGeometry};
@@ -90,8 +90,26 @@ impl MeasuredComponent {
     }
 
     pub(crate) fn place(&self, seed: i64) -> Result<Vec<NodeGeometry>, Error> {
-        let bodies = super::place_flat_component(&self.graph, seed, self.order())?;
-        super::refine_flat_component(&self.graph, &bodies, self.order())
+        self.place_for_trial(seed, &mut OrientationTrial::default())
+    }
+
+    pub(crate) fn place_for_trial(
+        &self,
+        seed: i64,
+        orientation: &mut OrientationTrial,
+    ) -> Result<Vec<NodeGeometry>, Error> {
+        let bodies = super::direct::place_flat_component_for_trial(
+            &self.graph,
+            seed,
+            self.order(),
+            orientation,
+        )?;
+        super::refinement::refine_flat_component_for_trial(
+            &self.graph,
+            &bodies,
+            self.order(),
+            orientation,
+        )
     }
 
     pub(crate) fn new(input: &Graph, mut graph: LayoutGraph) -> Result<Self, Error> {
@@ -290,10 +308,25 @@ impl MeasuredSplit {
     }
 
     pub(crate) fn place(&self, seed: i64) -> Result<Vec<NodeGeometry>, Error> {
+        self.place_for_trial(seed, &mut OrientationTrial::default())
+    }
+
+    pub(crate) fn place_for_trial(
+        &self,
+        seed: i64,
+        orientation: &mut OrientationTrial,
+    ) -> Result<Vec<NodeGeometry>, Error> {
         let mut placed = self
             .components
             .iter()
-            .map(|component| super::place_flat_subgraph(&component.graph, seed, component.order()))
+            .map(|component| {
+                super::direct::place_flat_subgraph_for_trial(
+                    &component.graph,
+                    seed,
+                    component.order(),
+                    orientation,
+                )
+            })
             .collect::<Result<Vec<_>, Error>>()?;
         super::combine_flat_components(&self.master.graph, &mut placed)?;
         let mut coordinates: HashMap<_, _> = placed
@@ -308,7 +341,12 @@ impl MeasuredSplit {
             .iter()
             .map(|node| coordinates.remove(&node.id).ok_or(Error::InvalidGraph))
             .collect::<Result<Vec<_>, _>>()?;
-        super::refine_flat_component(&self.master.graph, &ordered, self.master.order())
+        super::refinement::refine_flat_component_for_trial(
+            &self.master.graph,
+            &ordered,
+            self.master.order(),
+            orientation,
+        )
     }
 }
 

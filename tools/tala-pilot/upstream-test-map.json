@@ -86,6 +86,12 @@
   "internal/placement/cluster_optimization_test.go#TestFlipClustersGapReduce": [
     "sizeless::refinement::tests::flip_clusters_gap_reduce"
   ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationCountsSemanticBoundaryArrows": [
+    "layout_graph::compound_placement::orientation::tests::container_orientation_counts_semantic_boundary_arrows"
+  ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationFollowsSurroundingFlow": [
+    "layout_graph::compound_placement::orientation::tests::container_orientation_follows_surrounding_flow"
+  ],
   "internal/placement/dejitter_test.go#TestBasicDejitter": [
     "sizeless::dejitter::tests::basic_dejitter"
   ],
@@ -145,6 +151,9 @@
   ],
   "internal/placementcost/symmetry_test.go#TestAxisScore": [
     "sizeless::refinement::tests::axis_score_matches_the_go_alignment_cases"
+  ],
+  "internal/quality/inspection_test.go#TestInteriorCrossingsDistinguishForksFromThroughCrossings": [
+    "quality::routes::inspection_tests::interior_crossings_distinguish_forks_from_through_crossings"
   ],
   "internal/quality/scoring_test.go#TestEvaluateCanceledBeforeWork": [
     "quality::tests::evaluate_canceled_before_work"
@@ -517,6 +526,9 @@
   ],
   "internal/trees/placement_test.go#TestBuildPlacementTreesForIsolatedTree": [
     "layout_graph::ordinary_trees::tests::build_placement_trees_for_isolated_tree"
+  ],
+  "placement_axes_test.go#TestHorizontalSourceOrientationConsidersWholeDrawing": [
+    "compound::tests::horizontal_source_orientation_considers_whole_drawing"
   ],
   "refinement_test.go#TestOptionalSeedRefinementCallerCancellationAlwaysPropagates": [
     "seed_selection::refinement::tests::optional_seed_refinement_caller_cancellation_always_propagates"
