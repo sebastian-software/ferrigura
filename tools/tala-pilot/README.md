@@ -335,6 +335,12 @@ compares lane reassignment, work, and cancellation polls on positioned routes.
 The `compound-duplicate-lanes.mmd` fixture exercises an outside lane on a
 compound connector, including a reversed duplicate, in the public layout.
 
+`check-shape-border-stage.mjs` runs the pinned shape-border transaction
+fixtures and compares endpoint coordinates, route order, cancellation,
+invalid inputs, and route-kernel work. It compares the work of tracing
+the endpoints after the Go transaction has validated and snapshotted
+its pointer graph.
+
 `check-nudge-routes.mjs` checks the positioned channel pass against pinned
 Go, including locked curves and tree endpoints, open route ownership,
 oversized admission, cancellation, and optional work refusal. The native

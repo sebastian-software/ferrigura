@@ -61,7 +61,10 @@ pub(crate) use reorder_duplicates::{
 mod selected_labels;
 pub(crate) use selected_labels::selected_routes_are_safe_with_bodies;
 mod shape_trace;
-pub use shape_trace::{PositionedOutline, ShapeOutline, trace_shape_border, trace_shape_borders};
+pub use shape_trace::{
+    PositionedOutline, ShapeOutline, trace_shape_border, trace_shape_borders,
+    trace_shape_borders_with_cancellation,
+};
 mod shortcut;
 mod work;
 pub use history::{Appearance, OrdinaryEdge, RouteHistory};
