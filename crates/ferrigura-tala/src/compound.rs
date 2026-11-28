@@ -31,7 +31,7 @@ use crate::quality::{
     Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
     inspection::inspect_rectangular,
 };
-use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge};
+use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
 use crate::seed_selection::{Scored, coordinate_default};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
@@ -779,7 +779,7 @@ fn remap_clusters(
         .collect()
 }
 
-fn cluster_membership(
+pub(crate) fn cluster_membership(
     nodes: usize,
     clusters: &[RoutingCluster],
 ) -> Result<Vec<Option<usize>>, Error> {
@@ -823,17 +823,7 @@ pub fn complete_positioned_with_clusters(
     layout: Layout,
     clusters: &[RoutingCluster],
 ) -> Result<PositionedCompound, Error> {
-    let graph = LayoutGraph::translate(input)?;
-    let (nodes, edges) = graph.order_for_layout(input, &layout)?;
-    let remapped = remap_clusters(clusters, &indexed_slots(graph.nodes.len(), &nodes))?;
-    let graph = if clusters.is_empty() {
-        graph.reordered(&nodes, &edges)?
-    } else {
-        let mut measured = graph.clone();
-        measured.prescale();
-        let routing = CompoundRoutingOrder::new(&measured)?;
-        restored_graph(&graph, &routing, &nodes, &edges)?
-    };
+    let (graph, remapped) = replay_positioned_topology(input, &layout, clusters)?;
     let Completion {
         nodes,
         edges,
@@ -873,6 +863,54 @@ fn restored_graph(
             .collect::<Result<_, _>>()?;
     }
     Ok(restored)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionedCaptions {
+    pub node_boxes: Vec<Option<Box>>,
+    pub edge_labels: Vec<Option<RoutedLabel>>,
+    pub edge_boxes: Vec<Option<Box>>,
+}
+
+/// Replays label placement for a positioned compound in solver order.
+/// Cluster member slots use the depth-first authored graph order.
+///
+/// # Errors
+/// Rejects missing bodies, malformed paths, incorrect cluster membership or loops.
+pub fn place_positioned_captions(
+    input: &Graph,
+    mut layout: Layout,
+    clusters: &[RoutingCluster],
+) -> Result<PositionedCaptions, Error> {
+    let (graph, clusters) = replay_positioned_topology(input, &layout, clusters)?;
+    let bodies: Vec<_> = layout.nodes.iter().map(body_box).collect();
+    let paths = take_paths(&mut layout.edges);
+    let captions = place_compound(&graph, &bodies, &paths, &clusters)?;
+    Ok(PositionedCaptions {
+        node_boxes: captions.node_boxes,
+        edge_labels: captions.edge_labels,
+        edge_boxes: captions.edge_boxes,
+    })
+}
+
+fn replay_positioned_topology(
+    input: &Graph,
+    layout: &Layout,
+    clusters: &[RoutingCluster],
+) -> Result<(LayoutGraph, Vec<RoutingCluster>), Error> {
+    let graph = LayoutGraph::translate(input)?;
+    let (nodes, edges) = graph.order_for_layout(input, layout)?;
+    let remapped = remap_clusters(clusters, &indexed_slots(graph.nodes.len(), &nodes))?;
+    let graph = if clusters.is_empty() {
+        graph.reordered(&nodes, &edges)?
+    } else {
+        let mut measured = graph.clone();
+        measured.prescale();
+        let routing = CompoundRoutingOrder::new(&measured)?;
+        restored_graph(&graph, &routing, &nodes, &edges)?
+    };
+    Ok((graph, remapped))
 }
 
 struct Completion {
@@ -966,11 +1004,7 @@ fn finish(
     clusters: &[RoutingCluster],
 ) -> Result<Completion, Error> {
     let bodies: Vec<_> = layout.nodes.iter().map(body_box).collect();
-    // Compound placement currently admits graphs without loops.
-    if graph.edges.iter().any(|edge| edge.from == edge.to) {
-        return Err(Error::UnsupportedGraph);
-    }
-    let captions = place_compound(graph, &bodies, &paths, &vec![None; paths.len()])?;
+    let captions = place_compound(graph, &bodies, &paths, clusters)?;
     if finish_channels {
         let topology = PositionedTopology::new(graph);
         let connectors = ordinary_edges(graph);

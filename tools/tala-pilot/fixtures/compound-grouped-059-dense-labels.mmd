@@ -1,0 +1,31 @@
+flowchart RL
+  subgraph Frame
+    A["A"]
+    B["B"]
+    C["C"]
+  end
+  Peer4["Peer4"]
+  Peer2["Peer2"]
+  Peer0["Peer0"]
+  Peer3["Peer3"]
+  Peer5["Peer5"]
+  Peer1["Peer1"]
+  A --> B
+  B --> C
+  C --> A
+  Peer4 --> Peer2
+  Peer4 -->|Event 1| Peer0
+  Peer4 --> Frame
+  Peer4 --> Peer3
+  Peer4 -->|Event 2| Peer5
+  Peer2 --> Peer1
+  Peer3 --> Frame
+  Peer5 -->|Event 3| Peer1
+  Peer4 -->|Event 4| Peer0
+  Peer4 --> Peer3
+  Peer4 -->|Event 5| Peer5
+  Peer4 --> Peer2
+  Peer4 --> Peer2
+  Peer0 -->|Event 6| Peer1
+  Peer2 --> Frame
+  Peer2 --> Frame
