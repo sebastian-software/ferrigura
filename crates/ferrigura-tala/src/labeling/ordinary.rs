@@ -12,7 +12,9 @@ use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedLabel};
 use crate::{Error, Point};
 
 mod node_captions;
-pub(crate) use node_captions::initialized_caption;
+#[cfg(test)]
+pub(crate) use node_captions::Alignment as CaptionAlignment;
+pub(crate) use node_captions::{Position as CaptionPosition, initialized_caption};
 
 const MAX_REPAIR_WORK: u32 = MAX_WORK / 100;
 

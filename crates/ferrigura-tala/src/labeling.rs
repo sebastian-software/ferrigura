@@ -11,10 +11,12 @@ use crate::route_output::{Anchor, RoutedLabel};
 use crate::{Error, Point};
 
 mod ordinary;
+#[cfg(test)]
+pub(crate) use ordinary::CaptionAlignment;
+pub(crate) use ordinary::{CaptionPosition, initialized_caption, place_shaped_ordinary};
 pub(crate) use ordinary::{OrdinaryLabels, place_compound};
-pub(crate) use ordinary::{initialized_caption, place_shaped_ordinary};
 
-const PADDING: f64 = 5.0;
+pub(crate) const PADDING: f64 = 5.0;
 const STROKE_WIDTH: f64 = 3.0;
 const SEARCH_INTERVAL: f64 = 0.025;
 const MAX_WORK: u32 = 50_000_000;
