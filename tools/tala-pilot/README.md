@@ -335,6 +335,14 @@ compares lane reassignment, work, and cancellation polls on positioned routes.
 The `compound-duplicate-lanes.mmd` fixture exercises an outside lane on a
 compound connector, including a reversed duplicate, in the public layout.
 
+`check-flavor-budget.mjs` exercises the route coordinator against the pinned
+sequential Go scheduler. The matrix compares selected flavor, error, and
+aggregate units with different per-flavor and aggregate ceilings. The native
+materializer charges the winning flavor's remaining allowance. The raw route
+matrix separately compares constructor work and the routes produced by every
+variant. The coordinator matrix uses scripted workers, so it measures
+resource coordination independently of the geometry kernels' total charges.
+
 `check-route-search-work.mjs` compares the weighted search guard's accepted
 units, next poll boundary, and error on every case of the pinned bulk-step
 matrix. The Rust counterparts also check cancellation precedence, allocation-free
@@ -515,7 +523,8 @@ uses seed 1 and checks the assembled stages through the test runner. The
 public default multi-seed renderer has its own comparison.
 
 The generated [raw routing matrix](./check-raw-route-matrix.mjs) checks all
-three flavors across 128 positioned inputs. The candidate score check
+three flavors across 128 positioned inputs, including each constructor's
+preparation work. The candidate score check
 compares all three complete native Observatory and Workshop candidates and
 then draws each default winner through the public Ferrigura renderer.
 

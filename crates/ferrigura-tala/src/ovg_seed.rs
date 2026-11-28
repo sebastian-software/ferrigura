@@ -18,6 +18,8 @@ mod edge_points;
 #[doc(hidden)]
 pub mod flat_search;
 #[doc(hidden)]
+pub use flat_search::work::RouteScan;
+#[doc(hidden)]
 pub mod grid;
 mod links;
 mod ports;

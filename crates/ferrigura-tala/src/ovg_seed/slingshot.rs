@@ -6,6 +6,7 @@
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/routing/slingshot.go and internal/layoutgraph/node.go.
 
+use super::RouteScan;
 use std::collections::HashSet;
 
 use crate::{Error, NodeGeometry, Point};
@@ -315,7 +316,7 @@ impl<'a> VisibilityAdjacency<'a> {
         &self,
         source: usize,
         target: usize,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Option<Vec<usize>>, Error> {
         let from = self
             .graph
@@ -367,9 +368,8 @@ impl<'a> VisibilityAdjacency<'a> {
     }
 }
 
-pub(super) fn step(work: &mut usize) -> Result<(), Error> {
-    *work = work.checked_sub(1).ok_or(Error::WorkLimit)?;
-    Ok(())
+pub(super) fn step(work: &mut impl RouteScan) -> Result<(), Error> {
+    work.step()
 }
 
 #[cfg(test)]

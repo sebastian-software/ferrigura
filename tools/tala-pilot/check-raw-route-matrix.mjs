@@ -52,11 +52,15 @@ try {
   const cases = [];
   const trialPrefix = 'TALA_PILOT_MATRIX_TRIAL ';
   const routePrefix = 'TALA_PILOT_RAW_ROUTES ';
+  const preparationPrefix = 'TALA_PILOT_MATRIX_PREPARATION ';
   let current;
+  let preparationWork;
   for (const line of output.split('\n')) {
     if (line.startsWith(trialPrefix)) {
       current = { id: Number(line.slice(trialPrefix.length)), flavors: [] };
       cases.push(current);
+    } else if (line.startsWith(preparationPrefix)) {
+      preparationWork = Number(line.slice(preparationPrefix.length));
     } else if (line.startsWith(routePrefix)) {
       assert(current, 'Go emitted a route outside a positioned fixture');
       const { input, ...flavor } = JSON.parse(line.slice(routePrefix.length));
@@ -64,7 +68,9 @@ try {
         assert.deepEqual(input, current.input, `Go inputs differed in fixture ${current.id}`);
       }
       current.input = input;
-      current.flavors.push(flavor);
+      assert(Number.isSafeInteger(preparationWork), 'Go omitted the router preparation charge');
+      current.flavors.push({ ...flavor, preparationWork });
+      preparationWork = undefined;
     }
   }
   assert.equal(cases.length, 128, 'Unexpected number of live positioned fixtures');
@@ -73,7 +79,7 @@ try {
     assert.equal(fixture.flavors.length, 3, `Incomplete Go flavors for fixture ${fixture.id}`);
     const native = JSON.parse(
       execFileSync(binary, ['--raw-route-flavors'], {
-        input: JSON.stringify(fixture.input),
+        input: JSON.stringify({ ...fixture.input, reportPreparationWork: true }),
         encoding: 'utf8',
         maxBuffer: 2_000_000,
         timeout: 10_000,
@@ -87,7 +93,7 @@ try {
     paths += fixture.flavors.reduce((total, flavor) => total + flavor.routes.length, 0);
   }
   assert.equal(paths, 1980, 'Unexpected number of live reference paths');
-  console.log(`Matched ${paths} raw paths and costs in ${cases.length} positioned Go fixtures.`);
+  console.log(`Matched ${paths} raw paths and costs and ${cases.length * 3} flavor preparation work totals in ${cases.length} positioned Go fixtures.`);
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

@@ -25,6 +25,8 @@ pub(super) struct RawRouteInput {
     ranks: Option<PilotRanks>,
     #[serde(default)]
     clusters: Vec<RoutingCluster>,
+    #[serde(default)]
+    report_preparation_work: bool,
 }
 
 #[derive(Deserialize)]
@@ -78,10 +80,13 @@ pub(super) struct RawRoutingOutput {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct RawFlavor {
     flavor: &'static str,
     cost: f64,
     routes: Vec<RawPath>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preparation_work: Option<usize>,
 }
 
 #[derive(Serialize)]
@@ -109,6 +114,7 @@ pub(super) fn trace_raw_routes(
     include_balance: bool,
 ) -> Result<RawRoutingOutput, Box<dyn Error>> {
     let RawRouteInput {
+        report_preparation_work,
         nodes,
         node_ids,
         edges,
@@ -281,6 +287,7 @@ pub(super) fn trace_raw_routes(
             flavor: flavor_name(flavor),
             cost: routed.cost,
             routes,
+            preparation_work: report_preparation_work.then(|| routed.preparation_work()),
         });
     }
     let selected = if top_down {
