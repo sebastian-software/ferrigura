@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use super::cluster_workspace::ClusterWorkspace;
 use super::leaf_clusters::Endpoint;
-use super::tree_preprocess::TreePreprocess;
+use super::tree_preprocess::{EdgeDirection, TreePreprocess, edge_direction};
 use super::{Direction, LayoutGraph, Shape};
 use crate::quality::{Box, labels::overlaps};
 use crate::route_output::Anchor;
@@ -224,12 +224,10 @@ fn isolated_root_groups(
     roots: &[usize],
     work: &mut Work,
 ) -> Result<Vec<Vec<usize>>, Error> {
-    let mut by_direction: [Vec<usize>; 4] = std::array::from_fn(|_| Vec::new());
-    for &root in roots {
-        by_direction[dominant_direction(graph, detached, root, work)?].push(root);
-    }
+    let mut by_direction = roots_by_tree_direction(graph, detached, roots, work)?;
     let mut groups = Vec::<(bool, Vec<usize>)>::new();
-    for matching in &by_direction[..3] {
+    for direction in PLACEMENT_DIRECTION_ORDER {
+        let matching = &by_direction[direction as usize];
         let start = groups.len();
         for &root in matching {
             work.spend(1)?;
@@ -248,14 +246,15 @@ fn isolated_root_groups(
             }
         }
     }
-    if !by_direction[3].is_empty() {
+    let undirected = &mut by_direction[EdgeDirection::Undirected as usize];
+    if !undirected.is_empty() {
         let mut longest = None;
         for (index, (arrow, roots)) in groups.iter().enumerate() {
             if !arrow && longest.is_none_or(|(_, count)| roots.len() > count) {
                 longest = Some((index, roots.len()));
             }
         }
-        let roots = std::mem::take(&mut by_direction[3]);
+        let roots = std::mem::take(undirected);
         if let Some((index, _)) = longest {
             groups[index].1.extend(roots);
         } else {
@@ -265,22 +264,36 @@ fn isolated_root_groups(
     Ok(groups.into_iter().map(|(_, roots)| roots).collect())
 }
 
+const PLACEMENT_DIRECTION_ORDER: [EdgeDirection; 3] = [
+    EdgeDirection::Outwards,
+    EdgeDirection::Inwards,
+    EdgeDirection::Bidirectional,
+];
+
+fn roots_by_tree_direction(
+    graph: &LayoutGraph,
+    detached: &TreePreprocess,
+    roots: &[usize],
+    work: &mut Work,
+) -> Result<[Vec<usize>; 4], Error> {
+    let mut groups: [Vec<usize>; 4] = std::array::from_fn(|_| Vec::new());
+    for &root in roots {
+        groups[dominant_direction(graph, detached, root, work)? as usize].push(root);
+    }
+    Ok(groups)
+}
+
 fn dominant_direction(
     graph: &LayoutGraph,
     detached: &TreePreprocess,
     root: usize,
     work: &mut Work,
-) -> Result<usize, Error> {
+) -> Result<EdgeDirection, Error> {
     let direction = |node: usize| {
         let edge = &graph.edges[detached.members[node]
             .sentinel_edge
             .ok_or(Error::InvalidGraph)?];
-        Ok::<_, Error>(match (edge.source_arrow, edge.target_arrow) {
-            (true, true) => 2,
-            (false, false) => 3,
-            _ if edge.to == node => 1,
-            _ => 0,
-        })
+        Ok::<_, Error>(edge_direction(node, edge))
     };
     let mut pending: Vec<_> = detached.members[root]
         .children
@@ -291,7 +304,7 @@ fn dominant_direction(
     while let Some(node) = pending.pop() {
         work.spend(1)?;
         let code = direction(node)?;
-        if code != 3 {
+        if code != EdgeDirection::Undirected {
             return Ok(code);
         }
         pending.extend(detached.members[node].children.iter().rev().copied());

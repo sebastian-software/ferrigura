@@ -182,10 +182,8 @@ fn cluster_refinements(workspace: &ClusterWorkspace) -> Result<Vec<ClusterRefine
         .map(|(i, &node)| (node, i))
         .collect();
     let mut refinements = Vec::new();
-    for &endpoint in &workspace.containers[0] {
-        let Endpoint::Vessel(index) = endpoint else {
-            continue;
-        };
+    for index in workspace.cluster_rdfs_order() {
+        let endpoint = Endpoint::Vessel(index);
         let cluster = &workspace.clusters[index];
         let origin = cluster.vessel.position.ok_or(Error::InvalidGraph)?;
         let members = cluster

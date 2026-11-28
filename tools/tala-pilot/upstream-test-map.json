@@ -38,6 +38,9 @@
   "candidate_test.go#TestOptionalSeedCandidatePreservesValidIncumbent": [
     "seed_selection::refinement::tests::optional_seed_candidate_preserves_valid_incumbent"
   ],
+  "internal/grouping/clusters_atomicity_test.go#TestAddClustersPreservesExternalRandomConsumption": [
+    "layout_graph::cluster_workspace::tests::preserves_external_random_consumption"
+  ],
   "internal/grouping/clusters_test.go#TestAddClusters": [
     "layout_graph::leaf_clusters::tests::add_clusters"
   ],
@@ -46,6 +49,9 @@
   ],
   "internal/grouping/clusters_test.go#TestAddClustersHierarchy": [
     "layout_graph::leaf_clusters::tests::add_clusters_hierarchy"
+  ],
+  "internal/grouping/clusters_test.go#TestClustersDFSOrder": [
+    "layout_graph::cluster_workspace::tests::cluster_vessels_follow_reverse_depth_first_container_order"
   ],
   "internal/grouping/clusters_test.go#TestConsistentMultipleSharedAdjacent": [
     "layout_graph::leaf_clusters::tests::consistent_multiple_shared_adjacent"
@@ -443,11 +449,41 @@
   "internal/routing/turns_test.go#TestIdealTurnAxesOwnsRouteTurnPolicy": [
     "ovg_seed::search::tests::ideal_turn_axes_owns_route_turn_policy"
   ],
+  "internal/trees/direction_order_test.go#TestPlacementTreesInDirectionOrder": [
+    "layout_graph::ordinary_trees::tests::placement_trees_in_direction_order"
+  ],
+  "internal/trees/direction_test.go#TestTreeEdgeDirectionOwnsPolicy": [
+    "layout_graph::tree_preprocess::tests::tree_edge_direction_owns_policy"
+  ],
+  "internal/trees/domain_test.go#TestExtractDirectedGraph1": [
+    "layout_graph::tree_preprocess::tests::extract_directed_graph_1"
+  ],
+  "internal/trees/domain_test.go#TestExtractDirectedGraph2": [
+    "layout_graph::tree_preprocess::tests::extract_directed_graph_2"
+  ],
+  "internal/trees/domain_test.go#TestExtractDirectedGraph3": [
+    "layout_graph::tree_preprocess::tests::extract_directed_graph_3"
+  ],
   "internal/trees/domain_test.go#TestExtractDirectedPair": [
     "layout_graph::tree_preprocess::tests::extract_directed_pair"
   ],
   "internal/trees/domain_test.go#TestExtractLineGraph": [
     "layout_graph::tree_preprocess::tests::extract_line_graph"
+  ],
+  "internal/trees/domain_test.go#TestExtractTreesDirected": [
+    "layout_graph::tree_preprocess::tests::extract_trees_directed"
+  ],
+  "internal/trees/domain_test.go#TestExtractTreesMixed": [
+    "layout_graph::tree_preprocess::tests::extract_trees_mixed"
+  ],
+  "internal/trees/domain_test.go#TestExtractTreesUndirected": [
+    "layout_graph::tree_preprocess::tests::extract_trees_undirected"
+  ],
+  "internal/trees/domain_test.go#TestPlaceTreesMixed": [
+    "layout_graph::ordinary_trees::tests::place_trees_mixed"
+  ],
+  "internal/trees/domain_test.go#TestRootsByTreeDirection": [
+    "layout_graph::ordinary_trees::tests::roots_by_tree_direction_uses_descendant_arrows"
   ],
   "internal/trees/placement_correctness_test.go#TestPlacementTreesDoNotMergeDisconnectedSentinels": [
     "layout_graph::ordinary_trees::tests::placement_trees_do_not_merge_disconnected_sentinels"

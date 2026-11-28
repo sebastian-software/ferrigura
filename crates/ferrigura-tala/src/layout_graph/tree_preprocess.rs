@@ -157,7 +157,7 @@ impl TreePreprocess {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-enum EdgeDirection {
+pub(super) enum EdgeDirection {
     Outwards,
     Inwards,
     Bidirectional,
@@ -555,7 +555,7 @@ fn opposite(node: usize, edge: &LayoutEdge) -> usize {
     }
 }
 
-fn edge_direction(node: usize, edge: &LayoutEdge) -> EdgeDirection {
+pub(super) fn edge_direction(node: usize, edge: &LayoutEdge) -> EdgeDirection {
     match (edge.source_arrow, edge.target_arrow) {
         (true, true) => EdgeDirection::Bidirectional,
         (false, false) => EdgeDirection::Undirected,
@@ -565,4 +565,4 @@ fn edge_direction(node: usize, edge: &LayoutEdge) -> EdgeDirection {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
