@@ -3,6 +3,11 @@
 
 use std::fmt;
 
+mod optimization;
+pub use optimization::{
+    MAX_OPTIMIZATION_WORK_UNITS, OptimizationError, OptimizationErrorKind, OptimizationWorkGuard,
+};
+
 const ERROR_POLL_STRIDE: i64 = 64;
 const SIGNAL_POLL_STRIDE: i64 = 1024;
 
@@ -17,10 +22,28 @@ pub enum Cancellation<'a> {
     Poll(&'a dyn Fn() -> Option<CancelReason>),
 }
 
+impl Cancellation<'_> {
+    fn reason(self) -> Option<CancelReason> {
+        match self {
+            Self::None => None,
+            Self::Signal(error) | Self::Poll(error) => error(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CancelReason {
     Cancelled,
     DeadlineExceeded,
+}
+
+impl fmt::Display for CancelReason {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(match self {
+            Self::Cancelled => "context canceled",
+            Self::DeadlineExceeded => "context deadline exceeded",
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,12 +80,7 @@ impl fmt::Display for WorkError {
             WorkErrorKind::Limit(limit) => {
                 write!(out, "TALA {} work exceeds limit {limit}", self.location)
             }
-            WorkErrorKind::Cancelled(CancelReason::Cancelled) => {
-                write!(out, "{}: context canceled", self.location)
-            }
-            WorkErrorKind::Cancelled(CancelReason::DeadlineExceeded) => {
-                write!(out, "{}: context deadline exceeded", self.location)
-            }
+            WorkErrorKind::Cancelled(reason) => write!(out, "{}: {reason}", self.location),
         }
     }
 }
@@ -154,11 +172,7 @@ impl<'a> WorkGuard<'a> {
     /// # Errors
     /// Returns an error if cancellation has occurred.
     pub fn check(&self) -> Result<(), WorkError> {
-        let reason = match self.cancellation {
-            Cancellation::None => None,
-            Cancellation::Signal(error) | Cancellation::Poll(error) => error(),
-        };
-        reason.map_or(Ok(()), |reason| {
+        self.cancellation.reason().map_or(Ok(()), |reason| {
             Err(self.error(WorkErrorKind::Cancelled(reason)))
         })
     }

@@ -75,7 +75,7 @@ pub(crate) fn first_sized_candidates_with_clusters(
 ) -> Result<SizedCandidates, Error> {
     let mut optimizer = SizedOptimizer::new(graph, seed, order)?;
     optimizer.scorer.set_clusters(links);
-    let mut work = Work(MAX_OPTIMIZATION_WORK);
+    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let node = optimizer.first_node(&mut work)?;
     optimizer.candidates(node, optimizer.state.phase.temperature, &mut work)
 }
@@ -124,7 +124,7 @@ fn first_sized_evaluation(
     order: PlacementOrder<'_>,
 ) -> Result<(SizedEdgeCosts, Point), Error> {
     let mut optimizer = SizedOptimizer::new(graph, seed, order)?;
-    let mut work = Work(MAX_OPTIMIZATION_WORK);
+    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let node = optimizer.first_node(&mut work)?;
     let candidates = optimizer.candidates(node, optimizer.state.phase.temperature, &mut work)?;
     let mut evaluation = SizedEdgeCosts {
@@ -411,7 +411,7 @@ impl SizedOptimizer {
     }
 
     fn pass(&mut self, temperature: f64) -> Result<bool, Error> {
-        let mut work = Work(MAX_OPTIMIZATION_WORK);
+        let mut work = Work::new(MAX_OPTIMIZATION_WORK);
         let order = self.shuffled_indices(&mut work)?;
         let mut changed = false;
         for node in order {

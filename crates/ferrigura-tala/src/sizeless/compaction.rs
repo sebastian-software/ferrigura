@@ -58,7 +58,7 @@ pub(super) fn compact(
     axis: Axis,
     ranks: &[usize],
 ) -> Result<(), Error> {
-    let mut work = Work(MAX_OPTIMIZATION_WORK);
+    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let predecessors = visibility_predecessors(positions, axis);
     for node in ordered_nodes(positions, axis, ranks) {
         if let Some(anchor) = predecessors[node] {

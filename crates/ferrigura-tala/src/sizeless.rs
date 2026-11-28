@@ -78,16 +78,28 @@ pub struct PlacementOrder<'a> {
 
 const ITERATIONS_PER_SQRT_NODE: f64 = 90.0;
 const COMPACTION_ITERATION: usize = 9;
-const MAX_OPTIMIZATION_WORK: usize = 250_000_000;
+const MAX_OPTIMIZATION_WORK: u64 = crate::limits::MAX_OPTIMIZATION_WORK_UNITS;
 const MAX_SEARCH_DISTANCE: i32 = 100;
 const PRECISION: f64 = 0.0001;
 
-struct Work(usize);
+struct Work(crate::limits::OptimizationWorkGuard<'static>);
 
 impl Work {
+    const fn new(limit: u64) -> Self {
+        Self(crate::limits::OptimizationWorkGuard::uncancellable(
+            "OptimizePlacement",
+            limit,
+        ))
+    }
+
     fn add(&mut self, count: usize) -> Result<(), Error> {
-        self.0 = self.0.checked_sub(count).ok_or(Error::WorkLimit)?;
-        Ok(())
+        let count = u64::try_from(count).map_err(|_| Error::WorkLimit)?;
+        let result = if count == 1 {
+            self.0.step()
+        } else {
+            self.0.add(count)
+        };
+        result.map_err(|_| Error::WorkLimit)
     }
 }
 
@@ -275,7 +287,7 @@ fn optimize_pass(
     temperature: f64,
     rng: &mut GoRand,
 ) -> Result<(), Error> {
-    let mut work = Work(MAX_OPTIMIZATION_WORK);
+    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let movable: Vec<_> = cost
         .adjacency
         .iter()

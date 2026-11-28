@@ -71,8 +71,29 @@
   "internal/labeling/refine_test.go#TestSharedSegmentsPreserveExclusiveGaps": [
     "labeling::ordinary::tests::shared_routes_leave_exclusive_gaps_between_occupied_intervals"
   ],
+  "internal/limits/fastpath_test.go#TestOptimizationWorkGuardFastPathMatchesReference": [
+    "limits::optimization::tests::optimization_fast_path_matches_reference"
+  ],
   "internal/limits/fastpath_test.go#TestWorkGuardFastPathMatchesReference": [
     "limits::tests::work_guard_fast_path_matches_reference"
+  ],
+  "internal/limits/optimization_test.go#TestOptimizationShuffleMatchesMathRand": [
+    "limits::optimization::tests::optimization_shuffle_matches_math_rand"
+  ],
+  "internal/limits/optimization_test.go#TestOptimizationShuffleRetriesRejectedDraw": [
+    "limits::optimization::tests::optimization_shuffle_retries_rejected_draw"
+  ],
+  "internal/limits/optimization_test.go#TestOptimizationWorkGuardRejectsArithmeticOverflow": [
+    "limits::optimization::tests::optimization_rejects_arithmetic_overflow"
+  ],
+  "internal/limits/optimization_test.go#TestOptimizationWorkGuardTreatsZeroAsZeroWork": [
+    "limits::optimization::tests::optimization_treats_zero_as_zero_work"
+  ],
+  "internal/limits/reuse_test.go#TestAddProductOverflowMatchesDivisionTest": [
+    "limits::optimization::tests::add_product_overflow_matches_division_test"
+  ],
+  "internal/limits/work_test.go#TestCheckedUint64Arithmetic": [
+    "limits::optimization::tests::checked_uint64_arithmetic"
   ],
   "internal/limits/work_test.go#TestWorkGuardAddLimitPrecedesCancellationWithoutAcceptedBoundary": [
     "limits::tests::work_guard_add_limit_precedes_cancellation_without_accepted_boundary"
