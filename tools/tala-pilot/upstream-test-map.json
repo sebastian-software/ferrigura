@@ -71,6 +71,24 @@
   "internal/labeling/refine_test.go#TestSharedSegmentsPreserveExclusiveGaps": [
     "labeling::ordinary::tests::shared_routes_leave_exclusive_gaps_between_occupied_intervals"
   ],
+  "internal/limits/fastpath_test.go#TestWorkGuardFastPathMatchesReference": [
+    "limits::tests::work_guard_fast_path_matches_reference"
+  ],
+  "internal/limits/work_test.go#TestWorkGuardAddLimitPrecedesCancellationWithoutAcceptedBoundary": [
+    "limits::tests::work_guard_add_limit_precedes_cancellation_without_accepted_boundary"
+  ],
+  "internal/limits/work_test.go#TestWorkGuardAddObservesCrossedCancellationStride": [
+    "limits::tests::work_guard_add_observes_crossed_cancellation_stride"
+  ],
+  "internal/limits/work_test.go#TestWorkGuardAddZeroPreservesBoundaryPolling": [
+    "limits::tests::work_guard_zero_charge_preserves_boundary_polling"
+  ],
+  "internal/limits/work_test.go#TestWorkGuardPreservesLimitAndCancellationErrors": [
+    "limits::tests::work_guard_preserves_limit_and_cancellation_errors"
+  ],
+  "internal/limits/work_test.go#TestWorkGuardRejectsInvalidOrExceededZeroLimit": [
+    "limits::tests::work_guard_rejects_negative_and_exceeded_zero_limits"
+  ],
   "internal/placement/centered_neighbors_test.go#TestBalanceSymmetryUsesExactPeerCenterline": [
     "sizeless::refinement::tests::symmetry_uses_the_exact_peer_centerline"
   ],
@@ -454,6 +472,9 @@
   ],
   "internal/trees/atomicity_test.go#TestPlaceTreesCalibratedBudgetBoundsMeasuredStress": [
     "layout_graph::ordinary_trees::tests::place_trees_calibrated_budget_bounds_measured_stress"
+  ],
+  "internal/trees/cancellation_test.go#TestPlaceAtOrientationCanceledBeforeWork": [
+    "layout_graph::ordinary_trees::tests::orientation_trial_checks_cancellation_before_work"
   ],
   "internal/trees/direction_order_test.go#TestPlacementTreesInDirectionOrder": [
     "layout_graph::ordinary_trees::tests::placement_trees_in_direction_order"

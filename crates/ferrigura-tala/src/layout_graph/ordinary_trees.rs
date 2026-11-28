@@ -7,6 +7,9 @@ use super::cluster_workspace::ClusterWorkspace;
 use super::leaf_clusters::Endpoint;
 use super::tree_preprocess::{EdgeDirection, TreePreprocess, edge_direction};
 use super::{Direction, LayoutGraph, Shape};
+use crate::limits::{
+    Cancellation, MAX_PLACE_TREES_WORK_UNITS, WorkError, WorkErrorKind, WorkGuard,
+};
 use crate::quality::{Box, labels::overlaps};
 use crate::route_output::Anchor;
 use crate::{Error, Point};
@@ -17,7 +20,7 @@ mod tests;
 mod tile;
 use tile::{PARENT_SPACING, Tile, bottom_axes, horizontal, top_left};
 
-const MAX_WORK: usize = 68_000_000;
+const MAX_WORK: i64 = MAX_PLACE_TREES_WORK_UNITS;
 const DIRECTIONS: [Direction; 4] = [
     Direction::Bottom,
     Direction::Top,
@@ -66,7 +69,7 @@ pub(crate) fn place_ordinary_trees(
         component,
         container,
         observe_trials,
-        &mut Work(MAX_WORK),
+        &mut Work::new(Cancellation::None, MAX_WORK)?,
     )
 }
 
@@ -76,7 +79,7 @@ fn place_ordinary_trees_with_work(
     component: &mut ClusterWorkspace,
     container: Option<usize>,
     observe_trials: bool,
-    work: &mut Work,
+    work: &mut Work<'_>,
 ) -> Result<TreePlacement, Error> {
     let mut tiles = make_tiles(graph, detached, component, work)?;
     tiles.sort_by_key(|tile| {
@@ -151,6 +154,7 @@ fn place_ordinary_trees_with_work(
     if !finished.is_empty() {
         return Err(Error::InvalidGraph);
     }
+    work.finish()?;
     *component = next;
     Ok(result)
 }
@@ -187,7 +191,7 @@ fn make_tiles(
     graph: &LayoutGraph,
     detached: &TreePreprocess,
     component: &ClusterWorkspace,
-    work: &mut Work,
+    work: &mut Work<'_>,
 ) -> Result<Vec<Tile>, Error> {
     let mut result = Vec::new();
     for &endpoint in &component.nodes {
@@ -234,7 +238,7 @@ fn isolated_root_groups(
     detached: &TreePreprocess,
     sentinel: usize,
     roots: &[usize],
-    work: &mut Work,
+    work: &mut Work<'_>,
 ) -> Result<Vec<Vec<usize>>, Error> {
     let mut by_direction = roots_by_tree_direction(graph, detached, roots, work)?;
     let mut groups = Vec::<(bool, Vec<usize>)>::new();
@@ -286,7 +290,7 @@ fn roots_by_tree_direction(
     graph: &LayoutGraph,
     detached: &TreePreprocess,
     roots: &[usize],
-    work: &mut Work,
+    work: &mut Work<'_>,
 ) -> Result<[Vec<usize>; 4], Error> {
     let mut groups: [Vec<usize>; 4] = std::array::from_fn(|_| Vec::new());
     for &root in roots {
@@ -299,7 +303,7 @@ fn dominant_direction(
     graph: &LayoutGraph,
     detached: &TreePreprocess,
     root: usize,
-    work: &mut Work,
+    work: &mut Work<'_>,
 ) -> Result<EdgeDirection, Error> {
     let direction = |node: usize| {
         let edge = &graph.edges[detached.members[node]
@@ -324,17 +328,17 @@ fn dominant_direction(
     direction(root)
 }
 
-struct TrialPlacement<'a> {
+struct TrialPlacement<'a, 'cancel> {
     graph: &'a LayoutGraph,
     component: &'a ClusterWorkspace,
     tile: &'a Tile,
     authored: Option<Direction>,
     used: &'a [Direction],
     isolated: bool,
-    work: &'a mut Work,
+    work: &'a mut Work<'cancel>,
 }
 
-impl TrialPlacement<'_> {
+impl TrialPlacement<'_, '_> {
     fn choose(
         &mut self,
         mut observe: Option<&mut Vec<TreeTrial>>,
@@ -396,6 +400,7 @@ impl TrialPlacement<'_> {
         direction: Direction,
         compare_aspect: bool,
     ) -> Result<(Vec<Box>, f64, f64), Error> {
+        self.work.finish()?;
         let body_of = |endpoint| {
             let node = self.component.node(endpoint);
             let position = node.position.unwrap_or(Point { x: 0.0, y: 0.0 });
@@ -678,7 +683,7 @@ fn translate(bodies: &mut [Box], direction: Direction, offset: f64) {
 // The source charges each active node, all its possible caption peers, and
 // each active edge before comparing aspect ratios. No prior routes exist in
 // this measured pre-routing workspace, so the route-point contribution is zero.
-fn charge_aspect_ratio(nodes: usize, edges: usize, work: &mut Work) -> Result<(), Error> {
+fn charge_aspect_ratio(nodes: usize, edges: usize, work: &mut Work<'_>) -> Result<(), Error> {
     work.spend(
         nodes
             .saturating_mul(nodes.saturating_add(1))
@@ -707,11 +712,32 @@ fn aspect_ratio(bodies: impl Iterator<Item = Box>) -> f64 {
     width.max(height) / width.min(height)
 }
 
-pub(super) struct Work(usize);
+pub(super) struct Work<'a>(WorkGuard<'a>);
 
-impl Work {
+impl<'a> Work<'a> {
+    fn new(cancellation: Cancellation<'a>, limit: i64) -> Result<Self, Error> {
+        WorkGuard::new(cancellation, "PlaceTrees", limit)
+            .map(Self)
+            .map_err(tree_work_error)
+    }
+
     fn spend(&mut self, count: usize) -> Result<(), Error> {
-        self.0 = self.0.checked_sub(count).ok_or(Error::WorkLimit)?;
-        Ok(())
+        if count == 1 {
+            return self.0.step().map_err(tree_work_error);
+        }
+        let count = i64::try_from(count).map_err(|_| Error::WorkLimit)?;
+        self.0.add(count).map_err(tree_work_error)
+    }
+
+    fn finish(&self) -> Result<(), Error> {
+        self.0.finish().map_err(tree_work_error)
+    }
+}
+
+fn tree_work_error(error: WorkError) -> Error {
+    match error.kind {
+        WorkErrorKind::NegativeLimit | WorkErrorKind::NegativeCharge => Error::InvalidGraph,
+        WorkErrorKind::Limit(_) => Error::WorkLimit,
+        WorkErrorKind::Cancelled(_) => Error::Cancelled,
     }
 }
