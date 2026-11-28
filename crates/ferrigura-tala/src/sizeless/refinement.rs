@@ -15,7 +15,9 @@ use super::compaction::Axis;
 use super::measured::MeasuredComponent;
 use super::sized_cost::clusters::ClusterLink;
 use super::sized_cost::{Bounds, EdgeCost, NodeScoreOptions, ScoringChecks};
-use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
+use super::transition::{
+    Spacing, edge_gaps, end, loop_reservations, overlaps_at, start, within_overlap_prefilter,
+};
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_order_ranks};
 use crate::layout_graph::{
     Component, Direction, LayoutGraph, OrientationTrial, OwnerViews, Ownership,
@@ -176,7 +178,11 @@ pub(crate) fn refine_component(
     topology: RefinementTopology<'_>,
     mut observe: impl FnMut(Stage, &[NodeGeometry]),
 ) -> Result<Vec<NodeGeometry>, Error> {
-    let mut pass = Refinement::new(graph, bodies, order)?;
+    let separate_loop_corners = topology
+        .orientation
+        .as_ref()
+        .is_some_and(|trial| trial.separate_loop_corners);
+    let mut pass = Refinement::new_with_loop_corners(graph, bodies, order, separate_loop_corners)?;
     pass.tree_members = topology.tree_members;
     pass.tree_sentinels = topology.tree_sentinels;
     pass.cluster_vessels = topology.cluster_vessels;
@@ -554,17 +560,43 @@ impl<'a> Refinement<'a> {
         bodies: &[NodeGeometry],
         order: PlacementOrder<'a>,
     ) -> Result<Self, Error> {
+        Self::new_with_loop_corners(graph, bodies, order, false)
+    }
+
+    fn new_with_loop_corners(
+        graph: &Graph,
+        bodies: &[NodeGeometry],
+        order: PlacementOrder<'a>,
+        separate_loop_corners: bool,
+    ) -> Result<Self, Error> {
         if graph.edges.len() > MAX_EDGES || graph.nodes.len() > MAX_NODES {
             return Err(Error::WorkLimit);
         }
-        Self::for_positioned_graph(graph, bodies, order, cell_size(bodies))
+        Self::from_bodies(
+            graph,
+            bodies,
+            order,
+            cell_size(bodies),
+            separate_loop_corners,
+        )
     }
 
+    #[cfg(test)]
     fn for_positioned_graph(
         graph: &Graph,
         bodies: &[NodeGeometry],
         order: PlacementOrder<'a>,
         cell: f64,
+    ) -> Result<Self, Error> {
+        Self::from_bodies(graph, bodies, order, cell, false)
+    }
+
+    fn from_bodies(
+        graph: &Graph,
+        bodies: &[NodeGeometry],
+        order: PlacementOrder<'a>,
+        cell: f64,
+        separate_loop_corners: bool,
     ) -> Result<Self, Error> {
         if graph.nodes.len() != bodies.len()
             || bodies.is_empty()
@@ -607,7 +639,7 @@ impl<'a> Refinement<'a> {
             }
             edges.push([a, b]);
         }
-        let loops = loop_reservations(graph, bodies);
+        let loops = loop_reservations(graph, bodies, separate_loop_corners);
         let gaps = edge_gaps(graph, &loops)?;
         let mut scorer = EdgeCost::new(graph, bodies, cell, order.obstacles)?;
         scorer.restore_full_turn_cost();
@@ -1355,15 +1387,13 @@ impl<'a> Refinement<'a> {
                 let current = &self.nodes[a];
                 let other = &self.nodes[b];
                 let spacing = self.gaps[a][b];
-                if !overlaps_at(
-                    current,
-                    other,
-                    Point {
-                        x: current.x,
-                        y: current.y,
-                    },
-                    spacing,
-                ) {
+                let point = Point {
+                    x: current.x,
+                    y: current.y,
+                };
+                if !within_overlap_prefilter(current, point, other)
+                    || !overlaps_at(current, other, point, spacing)
+                {
                     continue;
                 }
                 if !overlaps_at(

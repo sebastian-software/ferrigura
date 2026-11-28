@@ -7,14 +7,13 @@
 // internal/layoutgraph/{node,graph}.go.
 
 use super::super::precision_compare;
-use super::super::transition::overlaps_at;
+use super::super::transition::{overlaps_at, within_overlap_prefilter};
 use super::{MAX_OPTIMIZATION_WORK, SizedOptimizer, Work};
 use crate::routing::LoopExtents;
 use crate::{Error, NodeGeometry, Point};
 
 const DISTANCE_CELLS: f64 = 3.0;
 const MAX_JOIN_PASSES: usize = 1000;
-const OVERLAP_PREFILTER_PADDING: f64 = 500.0;
 
 impl SizedOptimizer {
     pub(super) fn join_distanced_clusters(&mut self) -> Result<(), Error> {
@@ -249,11 +248,4 @@ fn step_towards(start: f64, end: f64, cell: f64) -> f64 {
     } else {
         0.0
     }
-}
-
-fn within_overlap_prefilter(body: &NodeGeometry, point: Point, other: &NodeGeometry) -> bool {
-    point.x <= other.x + other.width + OVERLAP_PREFILTER_PADDING
-        && point.x + body.width + OVERLAP_PREFILTER_PADDING >= other.x
-        && point.y <= other.y + other.height + OVERLAP_PREFILTER_PADDING
-        && point.y + body.height + OVERLAP_PREFILTER_PADDING >= other.y
 }

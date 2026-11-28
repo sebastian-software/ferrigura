@@ -4,7 +4,7 @@ A native Rust port of a bounded subset of the TALA layout algorithm in D2.
 The experimental Ferrigura integration covers:
 
 - Up to twelve disconnected rectangles.
-- An isolated rectangle with one labeled or up to 32 unlabeled self-loops.
+- An isolated rectangle with labeled or unlabeled self-loops.
 - One directed connection between two congruent rectangles, subject to size
   and caption limits.
 - Two to four target-arrow connections with the same source and target between
@@ -13,10 +13,12 @@ The experimental Ferrigura integration covers:
   same measured height and fit between the edge routes.
 - Straight paths of three to five standard rectangles with a single target
   arrow on each connection and enough room for the measured edge captions.
-- Ordinary rectangular components, including directed cycles, labeled
-  edges, and a single self-loop on an ordinary node in disconnected
-  layouts. This path covers components whose placement needs no tree,
-  hierarchy, cluster, or hub rewrite.
+- Ordinary rectangular components, including directed cycles and labeled
+  edges. Connected components support multiple self-loops on a node and
+  can retry the selected layout with compatible loops at separate corners.
+  Disconnected layouts support a single self-loop per ordinary node.
+  This path covers components whose placement needs no tree, hierarchy,
+  cluster, or hub rewrite.
 - A connected rectangular compound with supported nested frames, directed
   cycles, labeled edges, and cross-frame routing. Leaf clusters are supported
   at the root and inside frames. The compound path evaluates the three default
