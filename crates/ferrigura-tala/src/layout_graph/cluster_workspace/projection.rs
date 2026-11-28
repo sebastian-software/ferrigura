@@ -33,7 +33,7 @@ impl ClusterWorkspace {
                     .iter()
                     .map(|&edge| edge_slot(edge))
                     .collect::<Result<_, _>>()?;
-                let (absolute_id, direction, shape, label, children) = match endpoint {
+                let (absolute_id, direction, shape, label, children, original) = match endpoint {
                     Endpoint::Node(index) => {
                         let node = &authored.nodes[index];
                         (
@@ -42,11 +42,17 @@ impl ClusterWorkspace {
                             node.shape,
                             node.label.clone(),
                             children(index + 1)?,
+                            Some(node),
                         )
                     }
-                    Endpoint::Vessel(_) => {
-                        (placed.id.to_string(), None, Shape::Square, None, Vec::new())
-                    }
+                    Endpoint::Vessel(_) => (
+                        placed.id.to_string(),
+                        None,
+                        Shape::Square,
+                        None,
+                        Vec::new(),
+                        None,
+                    ),
                 };
                 Ok(LayoutNode {
                     id: placed.id,
@@ -60,6 +66,9 @@ impl ClusterWorkspace {
                     width: placed.width,
                     height: placed.height,
                     label,
+                    desired_width: original.and_then(|node| node.desired_width),
+                    desired_height: original.and_then(|node| node.desired_height),
+                    fixed_top_left: original.and_then(|node| node.fixed_top_left),
                 })
             })
             .collect::<Result<_, Error>>()?;
