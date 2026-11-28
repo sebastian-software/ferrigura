@@ -72,6 +72,12 @@
   "internal/engine/compound_admission_test.go#TestCompoundAdmissionTouchingAndDegenerateSpans": [
     "compound::rigid::tests::compound_admission_touching_and_degenerate_spans"
   ],
+  "internal/engine/compound_candidate_test.go#TestCompoundCandidateReroutesAnIsolatedSelectedDrawing": [
+    "compound::tests::rigid_candidate_reroutes_an_isolated_selected_drawing"
+  ],
+  "internal/engine/compound_candidate_test.go#TestCompoundCandidateSkipsFixedAndOrdinaryDrawings": [
+    "compound::tests::rigid_candidate_skips_fixed_and_ordinary_drawings"
+  ],
   "internal/graphbounds/bounds_test.go#TestDecoratedBoundsShareOneExtremaScan": [
     "placement::repack::bounds::tests::decorated_bounds_share_one_extrema_scan"
   ],
@@ -523,6 +529,10 @@
   "internal/placementcost/edge_length_inline_test.go#TestScoreUnlessAboveScoresUncleSiblingsInFull": [
     "sizeless::sized_cost::node_scorer::tests::bound::bounded_node_score_evaluates_negative_common_uncle_cost_in_full"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestColumnCrossingCostCanceledDuringPairScan": [
+    "sizeless::sized_cost::table_columns::tests::table_column_cost_cancels_during_the_crossing_pair_scan",
+    "sizeless::sized_cost::table_columns::tests::column_crossings_use_live_ports_and_the_last_matching_abduction"
+  ],
   "internal/placementcost/edge_length_runtime_test.go#TestContainerAlignmentCanceledDuringPairScan": [
     "sizeless::refinement::axis::containers::tests::container_alignment_cancellation_at_pair_entry_publishes_no_score"
   ],
@@ -675,11 +685,38 @@
   "internal/proximity/common_uncle_test.go#TestCommonUncleTieAcrossContainers": [
     "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery"
   ],
+  "internal/proximity/nears_test.go#TestAssignNearsChecksDirectEndpointsWithoutAncestryWalks": [
+    "layout_graph::compound_placement::near_assignment::tests::shallow_endpoints_check_direct_membership_without_an_ancestry_walk"
+  ],
+  "internal/proximity/nears_test.go#TestAssignNearsUsesDirectChildrenForNestedConnections": [
+    "layout_graph::compound_placement::near_assignment::tests::nested_edge_endpoints_belong_to_direct_children"
+  ],
+  "internal/proximity/nears_test.go#TestAssignNearsUsesFirstChildOwningEitherEndpoint": [
+    "layout_graph::compound_placement::near_assignment::tests::first_child_can_own_either_endpoint"
+  ],
+  "internal/proximity/nears_test.go#TestAssignNearsWorkLimitLeavesLiveMapsUnchanged": [
+    "layout_graph::compound_placement::near_assignment::tests::work_refusal_preserves_the_owned_input"
+  ],
+  "internal/proximity/proximity_test.go#TestAssignNearsCancellationDoesNotChangeNears": [
+    "layout_graph::compound_placement::near_assignment::tests::already_cancelled_assignment_preserves_node_state"
+  ],
+  "internal/proximity/proximity_test.go#TestAssignNearsGroupsSiblingsWithCommonUncle": [
+    "layout_graph::compound_placement::tests::assign_nears_groups_unconnected_siblings_with_a_shared_uncle"
+  ],
   "internal/proximity/proximity_test.go#TestCommonUncleSiblingsUsesLargestGroup": [
     "layout_graph::compound_placement::common_uncle::tests::common_uncle_siblings_use_the_largest_group"
   ],
+  "internal/quality/inspection_test.go#TestInspectFindsRepairTriggersWithoutChangingLegacyScore": [
+    "quality::tests::inspect_finds_triggers_without_changing_the_legacy_score"
+  ],
+  "internal/quality/inspection_test.go#TestInspectRejectsCancellationBeforeWork": [
+    "quality::tests::inspect_rejects_cancellation_before_work"
+  ],
   "internal/quality/inspection_test.go#TestInteriorCrossingsDistinguishForksFromThroughCrossings": [
     "quality::routes::inspection_tests::interior_crossings_distinguish_forks_from_through_crossings"
+  ],
+  "internal/quality/inspection_test.go#TestScoreRetainsOriginalExactPenaltyAreaOrdering": [
+    "quality::tests::inspection_keeps_exact_penalty_and_area_ordering"
   ],
   "internal/quality/scoring_test.go#TestEvaluateCanceledBeforeWork": [
     "quality::tests::evaluate_canceled_before_work"
@@ -978,6 +1015,21 @@
   "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesRollsBackPanicAfterSwap": [
     "ovg_seed::flat_search::reorder_duplicates::tests::duplicate_reordering_panic_after_swap_restores_both_directions"
   ],
+  "internal/routing/route_search_guard_stepn_test.go#TestRouteSearchWorkGuardStepNMatchesSteps": [
+    "ovg_seed::search::work::tests::route_search_bulk_steps_match_literal_steps"
+  ],
+  "internal/routing/route_search_resource_test.go#TestRouteSearchGuardCancellationPrecedesOverflow": [
+    "ovg_seed::search::work::tests::route_search_checks_cancellation_before_overflowing_reservations"
+  ],
+  "internal/routing/route_search_resource_test.go#TestRouteSearchGuardRejectsOverflow": [
+    "ovg_seed::search::work::tests::route_search_rejects_unsigned_overflow_without_charging"
+  ],
+  "internal/routing/route_search_resource_test.go#TestRouteSearchRejectsBeforeEdgeSliceAllocation": [
+    "ovg_seed::flat_search::flavors::tests::route_search_rejects_an_unaffordable_edge_inventory_before_allocation"
+  ],
+  "internal/routing/route_search_scratch_test.go#TestRouteSearchScratchReuseKeepsRoutes": [
+    "ovg_seed::search::tests::reusing_weighted_search_scratch_preserves_routes_across_graph_sizes"
+  ],
   "internal/routing/route_test.go#TestRouteOpposingColinear": [
     "ovg_seed::flat_search::history::tests::route_opposing_colinear"
   ],
@@ -1043,6 +1095,9 @@
   ],
   "internal/routing/stage_context_atomicity_test.go#TestCrosshatchWorkLimitIsDeterministicAndAtomic": [
     "compound::crosshatch::tests::crosshatch_work_limit_is_deterministic_and_atomic"
+  ],
+  "internal/routing/stage_context_atomicity_test.go#TestTraceEdgesCancellationAfterMutationRollsBack": [
+    "ovg_seed::flat_search::shape_trace::tests::traced_circle_routes_remain_unchanged_when_publication_is_cancelled"
   ],
   "internal/routing/swap_ports_test.go#TestInvalidSwapArrowhead": [
     "ovg_seed::flat_search::port_swap::tests::invalid_swap_arrowhead"

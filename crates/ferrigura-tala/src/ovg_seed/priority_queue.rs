@@ -8,6 +8,8 @@
 
 use crate::Error;
 
+use super::flat_search::work::RouteScan;
+
 /// Identifies a queue entry until the queue is reset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EntryId(usize);
@@ -59,6 +61,16 @@ impl PriorityQueue {
         priority: f64,
         work: &mut usize,
     ) -> Result<EntryId, Error> {
+        self.push_guarded(node, horizontal, priority, work)
+    }
+
+    pub(super) fn push_guarded(
+        &mut self,
+        node: usize,
+        horizontal: bool,
+        priority: f64,
+        work: &mut impl RouteScan,
+    ) -> Result<EntryId, Error> {
         let index = self.items.len();
         reserve(work, index + 1, 1)?;
         let id = EntryId(self.entries.len());
@@ -79,6 +91,10 @@ impl PriorityQueue {
     /// Returns an invalid graph error for an empty queue or a work limit
     /// if the removal cannot be reserved.
     pub fn pop(&mut self, work: &mut usize) -> Result<Popped, Error> {
+        self.pop_guarded(work)
+    }
+
+    pub(super) fn pop_guarded(&mut self, work: &mut impl RouteScan) -> Result<Popped, Error> {
         let &first = self.items.first().ok_or(Error::InvalidGraph)?;
         reserve(work, self.items.len(), 2)?;
         let last = self.items.pop().unwrap();
@@ -103,6 +119,15 @@ impl PriorityQueue {
     /// Returns an invalid graph error if the entry has left the queue or
     /// the priority is not lower, or a work limit if the move cannot be reserved.
     pub fn decrease(&mut self, id: EntryId, priority: f64, work: &mut usize) -> Result<(), Error> {
+        self.decrease_guarded(id, priority, work)
+    }
+
+    pub(super) fn decrease_guarded(
+        &mut self,
+        id: EntryId,
+        priority: f64,
+        work: &mut impl RouteScan,
+    ) -> Result<(), Error> {
         let entry = self.entries.get(id.0).ok_or(Error::InvalidGraph)?;
         let index = entry.index.ok_or(Error::InvalidGraph)?;
         if self.items.get(index) != Some(&id) || priority >= entry.priority {
@@ -173,10 +198,9 @@ impl PriorityQueue {
     }
 }
 
-fn reserve(work: &mut usize, upper: usize, units: usize) -> Result<(), Error> {
+fn reserve(work: &mut impl RouteScan, upper: usize, units: usize) -> Result<(), Error> {
     let levels = (usize::BITS - upper.leading_zeros()) as usize;
-    *work = work.checked_sub(levels * units).ok_or(Error::WorkLimit)?;
-    Ok(())
+    work.add(levels * units)
 }
 
 #[cfg(test)]

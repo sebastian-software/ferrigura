@@ -56,6 +56,7 @@ fn fixture(n: usize, incoming: &[bool]) -> EdgeCost {
         frame_abductions: 0,
         clusters: Vec::new(),
         scoped_container: false,
+        table_ports: Default::default(),
     }
 }
 

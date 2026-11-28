@@ -96,9 +96,9 @@ The end-to-end check runs all authored flowcharts in `fixtures/` through
 D2's default TALA layout, which tries three seeds. It compares native Rust
 node boxes, route points and edge-label centers exactly, then compares
 the SVG from the public Ferrigura renderer with the same Go geometry
-painted by Ferrigura. For nested leaf clusters, it also compares the geometry
-from each seed independently of default selection. An unsupported Rust layout
-fails the check.
+painted by Ferrigura. For nested leaf clusters and disconnected compounds,
+it also compares geometry from each seed independently of default selection.
+An unsupported Rust layout fails the check.
 
 Build the Go bridge as above, then run from the repository root:
 
@@ -334,6 +334,18 @@ collision repair. The overlay leaves the D2 checkout untouched.
 compares lane reassignment, work, and cancellation polls on positioned routes.
 The `compound-duplicate-lanes.mmd` fixture exercises an outside lane on a
 compound connector, including a reversed duplicate, in the public layout.
+
+`check-route-search-work.mjs` compares the weighted search guard's accepted
+units, next poll boundary, and error on every case of the pinned bulk-step
+matrix. The Rust counterparts also check cancellation precedence, allocation-free
+refusal before flavor admission, and reusable weighted-search state. The work digest
+measures the guard operation. It excludes total work for an entire route flavor.
+
+`check-shape-border-stage.mjs` runs the pinned shape-border transaction
+fixtures and compares endpoint coordinates, route order, cancellation,
+invalid inputs, and route-kernel work. It compares the work of tracing
+the endpoints after the Go transaction has validated and snapshotted
+its pointer graph.
 
 `check-nudge-routes.mjs` checks the positioned channel pass against pinned
 Go, including locked curves and tree endpoints, open route ownership,

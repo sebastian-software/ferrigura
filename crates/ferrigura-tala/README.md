@@ -20,8 +20,10 @@ The experimental Ferrigura integration covers:
 - A connected rectangular compound with supported nested frames, directed
   cycles, labeled edges, and cross-frame routing. Leaf clusters are supported
   at the root and inside frames. The compound path evaluates the three default
-  D2 seeds. Independent routed compounds and layouts that
-  need specialized placement or routing can return an unsupported-graph error.
+  D2 seeds.
+- Independent rectangular compound components without leaf regrouping. Their
+  route search includes nearby nodes and frames from other components. Shaped
+  or regrouped components can return an unsupported-graph error.
 - One chain of nested containers around a single rectangular leaf, supported
   unlabeled self-loops, or a supported unlabeled connection between two
   congruent rectangles in the innermost container.

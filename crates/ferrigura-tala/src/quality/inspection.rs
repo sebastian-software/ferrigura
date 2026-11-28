@@ -5,13 +5,15 @@ use super::labels::{covers, is_descendant, overlaps};
 use super::{Box, EVALUATION_LIMIT, EvaluationError, PositionedEdge, PositionedGraph, Work};
 use crate::Point;
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq)]
 pub(crate) struct Inspection {
     pub(crate) node_overlaps: i64,
     pub(crate) route_obstructions: i64,
     pub(crate) text_occlusions: i64,
     pub(crate) interior_crossings: i64,
     pub(crate) crossings: i64,
+    pub(crate) detour: f64,
+    pub(crate) route_length: f64,
 }
 
 impl Inspection {
@@ -25,21 +27,70 @@ impl Inspection {
 }
 
 pub(crate) fn inspect_rectangular(graph: &PositionedGraph) -> Result<Inspection, EvaluationError> {
+    inspect(graph, None)
+}
+
+pub(super) fn inspect(
+    graph: &PositionedGraph,
+    cancelled: Option<&dyn Fn() -> bool>,
+) -> Result<Inspection, EvaluationError> {
+    let mut work = Work::new(cancelled, EVALUATION_LIMIT)?;
     super::validate(graph)?;
-    let mut work = Work::new(None, EVALUATION_LIMIT)?;
     let mut metrics = Inspection::default();
-    // Inspect also measures wire length and detour. Charge that traversal even
-    // though the orientation acceptance conditions do not use either value.
-    work.add(graph.nodes.len())?;
-    for edge in &graph.edges {
-        work.add(edge.points.len().max(1))?;
-    }
+    measure_routes(graph, &mut metrics, &mut work)?;
     (metrics.crossings, metrics.interior_crossings) =
         super::routes::crossings(&graph.edges, &mut work)?;
     measure_geometry(graph, &mut metrics, &mut work)?;
     measure_labels(graph, &mut metrics, &mut work)?;
+    if !metrics.route_length.is_finite() || !metrics.detour.is_finite() {
+        return Err(EvaluationError::InvalidGeometry);
+    }
     work.check()?;
     Ok(metrics)
+}
+
+fn measure_routes(
+    graph: &PositionedGraph,
+    metrics: &mut Inspection,
+    work: &mut Work<'_>,
+) -> Result<(), EvaluationError> {
+    let mut scale = 0.0;
+    let mut leaf_count = 0_u32;
+    for node in &graph.nodes {
+        work.step()?;
+        if !node.is_container {
+            scale += (node.body.width + node.body.height) / 2.0;
+            leaf_count += 1;
+        }
+    }
+    // Adding open space or expanding a container cannot lower normalized wire length.
+    let scale = (scale / f64::from(leaf_count.max(1))).max(1.0);
+    for edge in &graph.edges {
+        work.step()?;
+        let mut length = 0.0;
+        for pair in edge.points.windows(2) {
+            work.step()?;
+            length += route_segment_length(pair[1].x - pair[0].x, pair[1].y - pair[0].y);
+        }
+        metrics.route_length += length / scale;
+        if edge.source != edge.target
+            && let [first, .., last] = edge.points.as_slice()
+        {
+            let direct = (last.x - first.x).abs() + (last.y - first.y).abs();
+            metrics.detour += (length - direct).max(0.0) / scale.max(direct);
+        }
+    }
+    Ok(())
+}
+
+fn route_segment_length(dx: f64, dy: f64) -> f64 {
+    let (large, small) = (dx.abs().max(dy.abs()), dx.abs().min(dy.abs()));
+    if large == 0.0 || large.is_infinite() {
+        return large;
+    }
+    // D2 uses Go's scaled Hypot. Keep its arithmetic order for diagonal segments.
+    let ratio = small / large;
+    large * (1.0 + ratio * ratio).sqrt()
 }
 
 fn measure_geometry(

@@ -69,16 +69,24 @@ struct Workspace {
 impl Workspace {
     fn new(
         input: &Graph,
+        graph: &LayoutGraph,
         placed: &Layout,
         routing_order: Option<&CompoundRoutingOrder>,
     ) -> Result<Option<Self>, Error> {
-        let graph = LayoutGraph::translate(input)?;
+        if graph.nodes.iter().any(|node| node.fixed_top_left.is_some())
+            || graph
+                .roots
+                .iter()
+                .all(|&node| graph.nodes[node].children.is_empty())
+        {
+            return Ok(None);
+        }
         if graph.nodes.iter().any(|node| node.shape != Shape::Square) {
             return Err(Error::UnsupportedGraph);
         }
         let order = match routing_order {
             Some(order) => order,
-            None => &CompoundRoutingOrder::new(&graph)?,
+            None => &CompoundRoutingOrder::new(graph)?,
         };
         let roots = &order.children[0];
         if !(3..=MAX_BLOCKS).contains(&roots.len())
@@ -225,10 +233,11 @@ pub(super) struct RigidProposal {
 
 pub(super) fn proposal(
     input: &Graph,
+    graph: &LayoutGraph,
     placed: &Layout,
     order: &CompoundRoutingOrder,
 ) -> Result<Option<RigidProposal>, Error> {
-    let Some(workspace) = Workspace::new(input, placed, Some(order))? else {
+    let Some(workspace) = Workspace::new(input, graph, placed, Some(order))? else {
         return Ok(None);
     };
     let dag = dag::prepare(&workspace.ids, &workspace.interfaces)?;
@@ -265,7 +274,8 @@ pub fn rigid_compound_checkpoint(
     placed: &Layout,
     ranks: Option<&[RigidRank]>,
 ) -> Result<Option<RigidCapture>, Error> {
-    let Some(workspace) = Workspace::new(input, placed, None)? else {
+    let graph = LayoutGraph::translate(input)?;
+    let Some(workspace) = Workspace::new(input, &graph, placed, None)? else {
         return Ok(None);
     };
     let dag = dag::prepare(&workspace.ids, &workspace.interfaces)?;
