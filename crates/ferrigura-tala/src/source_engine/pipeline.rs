@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/engine/pipeline.go (defaultPipelineStages, runAllStages).
 
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
 
 use crate::Point;
@@ -124,19 +126,30 @@ pub(super) fn run_stages<W: Workspace>(
     workspace: &mut W,
     override_plan: Option<&[Stage]>,
     transactions: &mut WorkGuard<'_>,
+    mut stage_durations: Option<&mut Vec<Duration>>,
 ) -> Result<(), Failure<W::Error>> {
     transactions.finish().map_err(Failure::Transaction)?;
-    for (index, &stage) in stage_plan(override_plan).iter().enumerate() {
+    let stages = stage_plan(override_plan);
+    if let Some(durations) = &mut stage_durations
+        && durations.len() != stages.len()
+    {
+        **durations = vec![Duration::ZERO; stages.len()];
+    }
+    for (index, &stage) in stages.iter().enumerate() {
         let cancelled = |error| Failure::Cancelled { stage, error };
         transactions.check().map_err(cancelled)?;
         if index == 0 {
             workspace.reset_clusters();
             workspace.reset_full_layout_route_state();
         }
+        let start = stage_durations.as_ref().map(|_| Instant::now());
         workspace
             .run_stage(stage, transactions)
             .map_err(Failure::Stage)?;
         transactions.check().map_err(cancelled)?;
+        if let Some((durations, start)) = stage_durations.as_mut().zip(start) {
+            durations[index] = start.elapsed();
+        }
 
         if let Some([top_left, bottom_right]) = workspace.bounding_box() {
             let width = bottom_right.x - top_left.x;

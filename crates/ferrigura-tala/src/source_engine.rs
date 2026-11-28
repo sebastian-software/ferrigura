@@ -31,6 +31,7 @@ pub fn prescale_checkpoint(input: &Graph) -> Result<impl Serialize, Error> {
         &mut measured,
         Some(&pipeline::stage_plan(None)[..1]),
         &mut transactions,
+        None,
     )
     .map_err(|failure| match failure {
         pipeline::Failure::Transaction(error) | pipeline::Failure::Cancelled { error, .. } => {

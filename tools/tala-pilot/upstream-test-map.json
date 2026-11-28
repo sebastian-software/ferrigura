@@ -90,6 +90,12 @@
   "internal/engine/pipeline_correctness_test.go#TestRunAllStagesStopsAfterCancellation": [
     "source_engine::pipeline::tests::run_all_stages_stops_after_cancellation"
   ],
+  "internal/engine/pipeline_instrumentation_test.go#TestDefaultPipelineStagePlanIsSharedAndOverridesAreIsolated": [
+    "source_engine::pipeline::tests::default_pipeline_stage_plan_is_shared_and_overrides_are_isolated"
+  ],
+  "internal/engine/pipeline_instrumentation_test.go#TestPipelineStageTimingIsOptInAndPostCancellation": [
+    "source_engine::pipeline::tests::pipeline_stage_timing_is_opt_in_and_post_cancellation"
+  ],
   "internal/graphbounds/bounds_test.go#TestDecoratedBoundsShareOneExtremaScan": [
     "placement::repack::bounds::tests::decorated_bounds_share_one_extrema_scan"
   ],
