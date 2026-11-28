@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 const [reference, tracedReference, rust] = process.argv.slice(2).map((path) => resolve(path));
 assert(
@@ -62,6 +63,17 @@ for (const fixture of fixtures) {
   );
   if (fixture.outcome === 'accepted') {
     assert.notDeepEqual(geometry(ordinary.layout), expected, fixture.name);
+  } else if (fixture.refinedEdge) {
+    const before = geometry(ordinary.layout);
+    assert.deepEqual(before.nodes, expected.nodes, fixture.name);
+    const changed = expected.edges.filter(
+      (edge, index) => !isDeepStrictEqual(edge, before.edges[index])
+    );
+    assert.deepEqual(
+      changed.map(({ id }) => id),
+      [fixture.refinedEdge],
+      fixture.name
+    );
   } else {
     assert.deepEqual(geometry(ordinary.layout), expected, fixture.name);
   }

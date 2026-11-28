@@ -321,7 +321,9 @@ connections and preserve agreement across all directed edges.
 The pinned observer reports the selected seed and the actual acceptance
 decision. The check compares public native nodes, routes, and label positions
 with the unchanged Go output, and confirms whether the result kept the
-ordinary geometry for that seed.
+ordinary geometry for that seed. One compound witness also checks that a
+later route repair removes two unnecessary container wall crossings without
+changing the selected placement.
 
 ```sh
 node tools/tala-pilot/trace-overlay.mjs \

@@ -14,10 +14,14 @@ use crate::layout_graph::{
     Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, Shape,
     compound_routing_bodies_for_trial, tree_preprocess::TreePreprocess,
 };
-use crate::ovg_seed::flat_search::{FlatSearch, OrdinaryEdge, Weights, swap_ports};
+use crate::ovg_seed::flat_search::{
+    DetourNode, DetourPolicy, FlatSearch, OrdinaryEdge, Rectangle, Weights,
+    refine_ordinary_detours_with_policy, swap_ports,
+};
 use crate::ovg_seed::rectangular_compound_linked_visibility;
 use crate::quality::{
     Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
+    inspection::inspect_rectangular,
 };
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge};
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
@@ -25,6 +29,7 @@ use crate::seed_selection::{Scored, coordinate_default};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 const MAX_ROUTE_WORK: usize = 3 * 120_000_000;
+const MAX_SELECTED_ROUTE_WORK: usize = 50_000_000;
 
 #[derive(Serialize)]
 pub struct PositionedCompound {
@@ -116,7 +121,7 @@ impl<'a> CompoundWorkspace<'a> {
         })?;
         let orientation = &selected.candidate.orientation;
         if !orientation.source_eligible && !orientation.direction_eligible {
-            return Ok(selected.candidate.output);
+            return Ok(self.finish_selected(selected.candidate));
         }
         let trial = OrientationTrial {
             turn_horizontal_sources: orientation.source_eligible,
@@ -128,7 +133,109 @@ impl<'a> CompoundWorkspace<'a> {
             || None,
             |before| self.consider_orientation(before, trial),
         );
-        Ok(selected.selected.candidate.output)
+        Ok(self.finish_selected(selected.selected.candidate))
+    }
+
+    fn finish_selected(&self, mut candidate: FinishedSeed) -> CompoundSeed {
+        if let Ok(replacements) = self.selected_detours(&mut candidate) {
+            for (slot, geometry) in replacements {
+                candidate.output.layout.edges[slot] = geometry;
+            }
+        }
+        candidate.output
+    }
+
+    fn selected_detours(
+        &self,
+        candidate: &mut FinishedSeed,
+    ) -> Result<Vec<(usize, EdgeGeometry)>, Error> {
+        let nodes: Vec<_> = self
+            .global
+            .nodes
+            .iter()
+            .map(|node| candidate.output.layout.nodes[node.input_index].clone())
+            .collect();
+        let trees = self.translated.tree_preprocess()?;
+        let detour_nodes: Vec<_> = self
+            .global
+            .nodes
+            .iter()
+            .zip(&self.order.nodes)
+            .map(|(node, authored)| DetourNode {
+                parent: node.parent,
+                container: !node.children.is_empty(),
+                rectangular: node.shape == Shape::Square,
+                visible: true,
+                ranked: !trees.nodes.contains(authored),
+            })
+            .collect();
+        let fixed_edges = vec![false; self.global.edges.len()];
+        let labeled: Vec<_> = self
+            .global
+            .edges
+            .iter()
+            .map(|edge| edge.label.is_some())
+            .collect();
+        let geometry = &mut candidate.positioned;
+        let labels: Vec<_> = geometry
+            .nodes
+            .iter()
+            .filter_map(|node| node.label.map(|label| painted_label(label, 0.0)))
+            .chain(
+                geometry
+                    .edges
+                    .iter()
+                    .filter_map(|edge| edge.label.map(|label| painted_label(label, 2.0))),
+            )
+            .collect();
+        let mut paths: Vec<_> = geometry
+            .edges
+            .iter()
+            .map(|edge| edge.points.clone())
+            .collect();
+        let mut work = MAX_SELECTED_ROUTE_WORK;
+        refine_ordinary_detours_with_policy(
+            &nodes,
+            &ordinary_edges(&self.global),
+            &mut paths,
+            &labeled,
+            &labels,
+            DetourPolicy {
+                nodes: &detour_nodes,
+                fixed_edges: &fixed_edges,
+            },
+            &mut work,
+        )?;
+        let changed = geometry
+            .edges
+            .iter()
+            .zip(&paths)
+            .enumerate()
+            .filter(|(_, (prior, path))| prior.points != **path)
+            .map(|(slot, (_, path))| {
+                let authored = self.order.edges[slot];
+                let route = RoutedEdge {
+                    id: self.input.edges[authored].id.clone(),
+                    points: path.clone(),
+                    label: None,
+                    reversed_for_layout: self.global.edges[slot].reversed_for_layout,
+                };
+                route.into_geometry().map(|edge| (authored, edge))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if changed.is_empty() {
+            return Ok(changed);
+        }
+        let before = inspect_rectangular(geometry).map_err(evaluation_error)?;
+        for (edge, points) in geometry.edges.iter_mut().zip(paths) {
+            edge.points = points;
+        }
+        let after = inspect_rectangular(geometry).map_err(evaluation_error)?;
+        if after.preserves(&before) {
+            Ok(changed)
+        } else {
+            Ok(Vec::new())
+        }
     }
 
     fn consider_orientation(
@@ -411,12 +518,7 @@ fn complete(graph: &LayoutGraph, mut layout: Layout) -> Result<Completion, Error
     crate::normalize::normalize_routed(&mut layout.nodes, &mut edges)?;
     crate::flat::validate_authored(graph, &layout.nodes, &edges)?;
     let positioned = positioned_graph(graph, &layout.nodes, &edges, &captions);
-    let evaluation = crate::quality::evaluate(&positioned, None).map_err(|error| match error {
-        EvaluationError::InvalidGeometry => Error::InvalidGraph,
-        EvaluationError::Cancelled
-        | EvaluationError::ResourceLimit
-        | EvaluationError::WorkLimit => Error::WorkLimit,
-    })?;
+    let evaluation = crate::quality::evaluate(&positioned, None).map_err(evaluation_error)?;
     Ok(Completion {
         nodes: layout.nodes,
         edges,
@@ -515,6 +617,24 @@ fn ordinary_edges(graph: &LayoutGraph) -> Vec<OrdinaryEdge> {
         .iter()
         .map(|edge| ordinary_edge([edge.from, edge.to], [edge.source_arrow, edge.target_arrow]))
         .collect()
+}
+
+fn painted_label(label: Box, horizontal_mask: f64) -> Rectangle {
+    Rectangle {
+        x: label.x - horizontal_mask,
+        y: label.y,
+        width: label.width + 2.0 * horizontal_mask,
+        height: label.height,
+    }
+}
+
+fn evaluation_error(error: EvaluationError) -> Error {
+    match error {
+        EvaluationError::InvalidGeometry => Error::InvalidGraph,
+        EvaluationError::Cancelled
+        | EvaluationError::ResourceLimit
+        | EvaluationError::WorkLimit => Error::WorkLimit,
+    }
 }
 
 fn positioned_graph(

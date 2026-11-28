@@ -282,5 +282,40 @@
       ["a", "d"],
       ["a", "d"]
     ]
+  },
+  {
+    "name": "compound-repair-after-orientation-rejection",
+    "seed": 1,
+    "trial": "distinct",
+    "outcome": "flow",
+    "refinedEdge": "e8",
+    "direction": "LR",
+    "frameDirection": "BT",
+    "members": [
+      ["a", 107, 123],
+      ["b", 130, 99],
+      ["c", 86, 74]
+    ],
+    "peers": [
+      ["q", 50, 57],
+      ["r", 98, 51]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "a"],
+      ["a", "b"],
+      ["a", "b"],
+      ["a", "b"],
+      ["a", "b"],
+      ["a", "b"],
+      ["a", "b"],
+      ["b", "a"],
+      ["b", "a"],
+      ["b", "a"],
+      ["frame", "q"],
+      ["q", "r"],
+      ["r", "frame"]
+    ]
   }
 ]

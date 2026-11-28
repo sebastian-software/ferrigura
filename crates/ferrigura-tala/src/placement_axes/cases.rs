@@ -11,6 +11,7 @@ pub(crate) struct Fixture {
     pub(crate) seed: i64,
     pub(crate) trial: String,
     pub(crate) outcome: String,
+    pub(crate) refined_edge: Option<String>,
     direction: Option<String>,
     frame_direction: Option<String>,
     members: Vec<(String, f64, f64)>,
