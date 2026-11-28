@@ -5,7 +5,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::{GraphArena, GraphEntities, GraphView, ViewId};
 use crate::layout_graph::MAX_NODES;
-use crate::limits::{WorkError, WorkGuard};
+use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
+
+const STAGE: &str = "SplitSubgraphs";
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct SplitOptions {
@@ -20,6 +22,7 @@ pub(crate) enum SplitError {
     NodeOwnershipLimit,
     MissingOwner,
     MissingTreeSentinel,
+    Preflight(super::preflight::PreflightError),
 }
 
 impl From<WorkError> for SplitError {
@@ -46,12 +49,36 @@ impl NodeGraphOwnershipJournal {
 }
 
 impl GraphArena {
+    /// Mirrors the source wrapper which validates first, then creates its own work guard.
+    pub(crate) fn split_subgraphs(
+        &mut self,
+        source: ViewId,
+        options: SplitOptions,
+        cancellation: Cancellation<'_>,
+    ) -> Result<Vec<ViewId>, SplitError> {
+        self.validate_source_view(source, cancellation, STAGE)
+            .map_err(SplitError::Preflight)?;
+        let mut guard = WorkGuard::new(cancellation, STAGE, MAX_ENGINE_WORK_UNITS)?;
+        let (views, _) = self.split_with_guard(source, options, &mut guard)?;
+        Ok(views)
+    }
+
     /// Mirrors SplitSubgraphsTracked when the caller supplies the enclosing
     /// source operation's guard and has already validated the graph.
     ///
     /// New views and Graph references publish together. While preparing them,
     /// a later traversal sees references assigned by earlier traversals.
     pub(crate) fn split_subgraphs_tracked(
+        &mut self,
+        source: ViewId,
+        options: SplitOptions,
+        guard: &mut WorkGuard<'_>,
+    ) -> Result<(Vec<ViewId>, NodeGraphOwnershipJournal), SplitError> {
+        guard.finish()?;
+        self.split_with_guard(source, options, guard)
+    }
+
+    fn split_with_guard(
         &mut self,
         source: ViewId,
         options: SplitOptions,
@@ -88,7 +115,6 @@ impl<'a> Split<'a> {
         source: ViewId,
         guard: &mut WorkGuard<'_>,
     ) -> Result<Self, SplitError> {
-        guard.finish()?;
         let source_nodes = &arena.view(source).nodes;
         let mut prior = HashMap::with_capacity(source_nodes.len());
         for &node in source_nodes {
@@ -307,7 +333,7 @@ impl<'a> Split<'a> {
         guard: &mut WorkGuard<'_>,
     ) -> Result<(), SplitError> {
         let trees = self.arena.tables.trees.get(entities.trees);
-        if let Some(trees) = trees.get(&node) {
+        if let Some(trees) = trees.get(&Some(node)) {
             for tree in trees {
                 guard.step()?;
                 pending.push(self.arena.tree_records[tree.0].node);

@@ -1,0 +1,511 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/layoutgraph/topology_preflight.go.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+
+use super::{GraphArena, ViewId};
+use crate::layout_graph::{MAX_EDGES, MAX_NODES};
+use crate::limits::{
+    Cancellation, MAX_ENGINE_WORK_UNITS, MAX_POSITIONED_ROUTE_POINTS, MAX_TOPOLOGY_DEPTH,
+    WorkError, WorkGuard,
+};
+
+const REFERENCE_LIMIT: usize = 1_000_000;
+const PREFLIGHT_WORK_LIMIT: i64 = 8_000_000;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PreflightError {
+    Work(WorkError),
+    NodeLimit,
+    EdgeLimit,
+    RoutePointLimit,
+    ReferenceLimit,
+    MissingRecord(&'static str),
+    Depth(&'static str),
+    Cycle(&'static str),
+    TreeOwnership,
+    TreeIndex,
+}
+
+impl From<WorkError> for PreflightError {
+    fn from(error: WorkError) -> Self {
+        Self::Work(error)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Record {
+    Node(usize),
+    Edge(usize),
+    Cluster(usize),
+    Sequence(usize),
+    Tree(usize),
+}
+
+struct Inventory<'a, 'c> {
+    arena: &'a GraphArena,
+    guard: WorkGuard<'c>,
+    references: usize,
+    route_points: usize,
+    lists: [Vec<usize>; 5],
+    seen: [HashSet<usize>; 5],
+}
+
+const NODES: usize = 0;
+const TREES: usize = 4;
+
+impl Inventory<'_, '_> {
+    fn charge_references(&mut self, count: usize) -> Result<(), PreflightError> {
+        self.references = self
+            .references
+            .checked_add(count)
+            .filter(|&n| n <= REFERENCE_LIMIT)
+            .ok_or(PreflightError::ReferenceLimit)?;
+        Ok(())
+    }
+
+    fn spare<T>(&mut self, slice: &Vec<T>) -> Result<(), PreflightError> {
+        self.charge_references(slice.capacity() - slice.len())?;
+        self.guard.check()?;
+        Ok(())
+    }
+
+    fn record(&mut self, record: Record) -> Result<(), PreflightError> {
+        let (list, item, len, name) = match record {
+            Record::Node(n) => (NODES, n, self.arena.node_state.len(), "node"),
+            Record::Edge(e) => (1, e, self.arena.ordered_graph.edges.len(), "edge"),
+            Record::Cluster(c) => (2, c, self.arena.cluster_records.len(), "cluster"),
+            Record::Sequence(s) => (3, s, self.arena.sequence_records.len(), "sequence"),
+            Record::Tree(t) => (TREES, t, self.arena.tree_records.len(), "tree"),
+        };
+        if item >= len {
+            return Err(PreflightError::MissingRecord(name));
+        }
+        self.charge_references(1)?;
+        self.guard.step()?;
+        if self.seen[list].insert(item) {
+            if list == NODES && self.lists[list].len() == MAX_NODES {
+                return Err(PreflightError::NodeLimit);
+            }
+            if list == 1 && self.lists[list].len() == MAX_EDGES {
+                return Err(PreflightError::EdgeLimit);
+            }
+            self.lists[list].push(item);
+        }
+        Ok(())
+    }
+
+    fn node(&mut self, node: Option<usize>) -> Result<(), PreflightError> {
+        if let Some(node) = node {
+            self.record(Record::Node(node))?;
+        }
+        Ok(())
+    }
+
+    fn nodes(&mut self, nodes: &Vec<usize>) -> Result<(), PreflightError> {
+        self.spare(nodes)?;
+        for &node in nodes {
+            self.record(Record::Node(node))?;
+        }
+        Ok(())
+    }
+
+    fn forest_records(&mut self, roots: &Vec<super::TreeId>) -> Result<(), PreflightError> {
+        self.spare(roots)?;
+        for tree in roots {
+            self.record(Record::Tree(tree.0))?;
+        }
+        Ok(())
+    }
+
+    fn collect(&mut self, source: ViewId) -> Result<(), PreflightError> {
+        let arena = self.arena;
+        let view = arena.view(source);
+        let entities = view.entities;
+        self.nodes(&view.nodes)?;
+        self.spare(&view.edges)?;
+        for &edge in &view.edges {
+            self.record(Record::Edge(edge))?;
+        }
+        for (&container, children) in arena.tables.containers.get(entities.containers) {
+            self.node(container)?;
+            self.nodes(children)?;
+        }
+        for (&vessel, cluster) in arena.tables.clusters.get(entities.clusters) {
+            self.record(Record::Node(vessel))?;
+            self.record(Record::Cluster(cluster.0))?;
+        }
+        for (&vessel, sequence) in arena.tables.sequences.get(entities.sequences) {
+            self.record(Record::Node(vessel))?;
+            self.record(Record::Sequence(sequence.0))?;
+        }
+        for (&root, trees) in arena.tables.trees.get(entities.trees) {
+            self.node(root)?;
+            self.forest_records(trees)?;
+        }
+        if let Some(table) = entities.node_to_tree {
+            for (&node, tree) in arena.tables.node_to_tree.get(table) {
+                self.record(Record::Node(node))?;
+                self.record(Record::Tree(tree.0))?;
+            }
+        }
+        for (&hub, spokes) in arena.tables.hubs.get(entities.hubs) {
+            self.record(Record::Node(hub))?;
+            self.nodes(spokes)?;
+        }
+        for &node in arena.tables.directions.get(entities.directions).keys() {
+            self.node(node)?;
+        }
+        if let Some(table) = entities.common_uncle_siblings {
+            for (&node, siblings) in arena.tables.common_uncle_siblings.get(table) {
+                self.record(Record::Node(node))?;
+                self.nodes(siblings)?;
+            }
+        }
+
+        let mut cursor = [0; 5];
+        while let Some((kind, index)) = cursor.iter().enumerate().find_map(|(kind, &cursor)| {
+            self.lists[kind]
+                .get(cursor)
+                .copied()
+                .map(|entry| (kind, entry))
+        }) {
+            cursor[kind] += 1;
+            match kind {
+                NODES => {
+                    let state = &arena.node_state[index];
+                    let node = &arena.ordered_graph.nodes[index];
+                    self.node(node.parent)?;
+                    self.spare(&node.incident_edges)?;
+                    for &edge in &node.incident_edges {
+                        self.record(Record::Edge(edge))?;
+                    }
+                    for &near in &state.nears {
+                        self.record(Record::Node(near))?;
+                    }
+                    if let Some(cluster) = state.cluster {
+                        self.record(Record::Cluster(cluster.0))?;
+                    }
+                    if let Some(sequence) = state.sequence {
+                        self.record(Record::Sequence(sequence.0))?;
+                    }
+                }
+                1 => {
+                    let edge = &arena.ordered_graph.edges[index];
+                    self.record(Record::Node(edge.from))?;
+                    self.record(Record::Node(edge.to))?;
+                    if let Some(points) = arena.edge_routes.get(&index) {
+                        self.route_points = self
+                            .route_points
+                            .checked_add(points.capacity())
+                            .filter(|&count| count <= MAX_POSITIONED_ROUTE_POINTS)
+                            .ok_or(PreflightError::RoutePointLimit)?;
+                        for _ in points {
+                            self.guard.step()?;
+                        }
+                    }
+                }
+                2 => {
+                    let cluster = &arena.cluster_records[index];
+                    self.record(Record::Node(
+                        cluster
+                            .vessel
+                            .ok_or(PreflightError::MissingRecord("cluster vessel"))?,
+                    ))?;
+                    self.nodes(&cluster.nodes)?;
+                    // The Go validator polls at the (currently empty) abduction list.
+                    self.guard.check()?;
+                }
+                3 => {
+                    let sequence = &arena.sequence_records[index];
+                    self.record(Record::Node(
+                        sequence
+                            .vessel
+                            .ok_or(PreflightError::MissingRecord("sequence vessel"))?,
+                    ))?;
+                    self.nodes(&sequence.nodes)?;
+                    self.guard.check()?;
+                }
+                TREES => {
+                    let tree = &arena.tree_records[index];
+                    self.record(Record::Node(tree.node))?;
+                    if let Some(parent) = tree.parent {
+                        self.record(Record::Tree(parent.0))?;
+                    }
+                    if let Some(edge) = tree.sentinel_edge {
+                        self.record(Record::Edge(edge))?;
+                    }
+                    self.forest_records(&tree.children)?;
+                }
+                _ => unreachable!("inventory record kind"),
+            }
+        }
+        Ok(())
+    }
+}
+
+impl GraphArena {
+    pub(super) fn validate_source_view(
+        &self,
+        source: ViewId,
+        cancellation: Cancellation<'_>,
+        location: &'static str,
+    ) -> Result<(), PreflightError> {
+        let mut guard = WorkGuard::new(cancellation, location, MAX_ENGINE_WORK_UNITS)?;
+        guard.set_limit(PREFLIGHT_WORK_LIMIT);
+        let mut inventory = Inventory {
+            arena: self,
+            guard,
+            references: 0,
+            route_points: 0,
+            lists: std::array::from_fn(|_| Vec::new()),
+            seen: std::array::from_fn(|_| HashSet::new()),
+        };
+        inventory.collect(source)?;
+        let guard = &mut inventory.guard;
+        let nodes = &inventory.lists[NODES];
+        let raw = |node: usize| self.ordered_graph.nodes[node].parent;
+        let members = |node: usize| {
+            let state = &self.node_state[node];
+            (
+                state
+                    .cluster
+                    .and_then(|cluster| self.cluster_records[cluster.0].vessel),
+                state
+                    .sequence
+                    .and_then(|sequence| self.sequence_records[sequence.0].vessel),
+            )
+        };
+        check_parents(nodes, raw, "container parent", guard)?;
+        check_parents(
+            nodes,
+            |node| {
+                let (cluster, sequence) = members(node);
+                cluster
+                    .filter(|&vessel| self.node_state[vessel].graph.is_some())
+                    .or_else(|| sequence.filter(|&vessel| self.node_state[vessel].graph.is_some()))
+                    .map_or_else(|| raw(node), raw)
+            },
+            "effective container parent",
+            guard,
+        )?;
+        check_parents(
+            nodes,
+            |node| {
+                let (cluster, sequence) = members(node);
+                raw(node).or(cluster).or(sequence)
+            },
+            "ancestry parent",
+            guard,
+        )?;
+
+        let entities = self.view(source).entities;
+        let containers = self.tables.containers.get(entities.containers);
+        let clusters = self.tables.clusters.get(entities.clusters);
+        let sequences = self.sequences(source);
+        let starts = containers
+            .contains_key(&None)
+            .then_some(None)
+            .into_iter()
+            .chain(nodes.iter().copied().map(Some));
+        check_children(
+            starts,
+            |node| {
+                let mut children: Vec<_> = containers
+                    .get(&node)
+                    .filter(|_| node.is_none_or(|n| self.node_state[n].is_container))
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .map(Some)
+                    .collect();
+                if let Some(node) = node {
+                    if self.node_state[node].is_cluster_vessel {
+                        let cluster = clusters
+                            .get(&node)
+                            .ok_or(PreflightError::MissingRecord("cluster vessel"))?;
+                        children.extend(
+                            self.cluster_records[cluster.0]
+                                .nodes
+                                .iter()
+                                .copied()
+                                .map(Some),
+                        );
+                    }
+                    if let Some(sequence) = sequences.get(&node) {
+                        children.extend(
+                            self.sequence_records[sequence.0]
+                                .nodes
+                                .iter()
+                                .copied()
+                                .map(Some),
+                        );
+                    }
+                }
+                Ok(children)
+            },
+            |node| usize::from(node.is_some()),
+            "descendant",
+            guard,
+        )?;
+
+        let trees = &inventory.lists[TREES];
+        check_children(
+            trees.iter().copied(),
+            |tree| {
+                Ok(self.tree_records[tree]
+                    .children
+                    .iter()
+                    .map(|id| id.0)
+                    .collect())
+            },
+            |_| 1,
+            "tree child",
+            guard,
+        )?;
+        check_parents(
+            trees,
+            |tree| self.tree_records[tree].parent.map(|id| id.0),
+            "tree parent",
+            guard,
+        )?;
+        self.validate_installed_trees(source, guard)?;
+        guard.finish()?;
+        Ok(())
+    }
+
+    fn validate_installed_trees(
+        &self,
+        source: ViewId,
+        guard: &mut WorkGuard<'_>,
+    ) -> Result<(), PreflightError> {
+        let entities = self.view(source).entities;
+        let roots = self.tables.trees.get(entities.trees);
+        let mut installed = HashSet::new();
+        let mut by_node = HashMap::new();
+        for root in roots.values().flatten() {
+            let mut pending = vec![*root];
+            while let Some(tree) = pending.pop() {
+                guard.step()?;
+                let record = &self.tree_records[tree.0];
+                if !installed.insert(tree) || by_node.insert(record.node, tree).is_some() {
+                    return Err(PreflightError::TreeOwnership);
+                }
+                for child in record.children.iter().rev() {
+                    if self.tree_records[child.0].parent != Some(tree) {
+                        return Err(PreflightError::TreeOwnership);
+                    }
+                    pending.push(*child);
+                }
+            }
+        }
+        for root in roots.values().flatten() {
+            if let Some(parent) = self.tree_records[root.0].parent {
+                if installed.contains(&parent) {
+                    return Err(PreflightError::TreeOwnership);
+                }
+                let mut occurrences = 0;
+                for child in &self.tree_records[parent.0].children {
+                    guard.step()?;
+                    occurrences += usize::from(child == root);
+                }
+                if occurrences != 1 {
+                    return Err(PreflightError::TreeOwnership);
+                }
+            }
+        }
+        if let Some(table) = entities.node_to_tree {
+            let index = self.tables.node_to_tree.get(table);
+            for (&node, tree) in index {
+                if self.tree_records[tree.0].node != node
+                    || (!installed.is_empty() && !installed.contains(tree))
+                {
+                    return Err(PreflightError::TreeIndex);
+                }
+            }
+            if !index.is_empty() && !installed.is_empty() && *index != by_node {
+                return Err(PreflightError::TreeIndex);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn check_parents(
+    order: &[usize],
+    parent: impl Fn(usize) -> Option<usize>,
+    name: &'static str,
+    guard: &mut WorkGuard<'_>,
+) -> Result<(), PreflightError> {
+    let mut depths = HashMap::with_capacity(order.len());
+    let mut path = Vec::new();
+    for &start in order {
+        let mut current = Some(start);
+        let mut depth = 0;
+        while let Some(node) = current {
+            if let Some(&recorded) = depths.get(&node) {
+                if recorded == 0 {
+                    return Err(PreflightError::Cycle(name));
+                }
+                depth = recorded;
+                break;
+            }
+            guard.step()?;
+            depths.insert(node, 0);
+            path.push(node);
+            current = parent(node);
+        }
+        for node in path.drain(..).rev() {
+            depth += 1;
+            if depth > MAX_TOPOLOGY_DEPTH {
+                return Err(PreflightError::Depth(name));
+            }
+            depths.insert(node, depth);
+        }
+    }
+    Ok(())
+}
+
+fn check_children<Node: Copy + Eq + Hash>(
+    starts: impl IntoIterator<Item = Node>,
+    children: impl Fn(Node) -> Result<Vec<Node>, PreflightError>,
+    weight: impl Fn(Node) -> usize,
+    name: &'static str,
+    guard: &mut WorkGuard<'_>,
+) -> Result<(), PreflightError> {
+    // None marks the active path, including the zero-weight synthetic root.
+    let mut heights = HashMap::<Node, Option<usize>>::new();
+    let mut stack = Vec::new();
+    for start in starts {
+        if heights.contains_key(&start) {
+            continue;
+        }
+        heights.insert(start, None);
+        stack.push((start, children(start)?.into_iter(), 0));
+        while let Some((node, children_to_visit, maximum)) = stack.last_mut() {
+            if let Some(child) = children_to_visit.next() {
+                guard.step()?;
+                match heights.get(&child) {
+                    Some(None) => return Err(PreflightError::Cycle(name)),
+                    Some(Some(height)) => *maximum = (*maximum).max(*height),
+                    None => {
+                        heights.insert(child, None);
+                        stack.push((child, children(child)?.into_iter(), 0));
+                    }
+                }
+            } else {
+                let height = *maximum + weight(*node);
+                if height > MAX_TOPOLOGY_DEPTH {
+                    return Err(PreflightError::Depth(name));
+                }
+                heights.insert(*node, Some(height));
+                stack.pop();
+                if let Some((_, _, parent_maximum)) = stack.last_mut() {
+                    *parent_maximum = (*parent_maximum).max(height);
+                }
+            }
+        }
+    }
+    Ok(())
+}

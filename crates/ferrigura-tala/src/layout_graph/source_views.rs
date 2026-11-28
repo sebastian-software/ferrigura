@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use super::{Direction, LayoutGraph};
 use crate::Point;
 
+mod preflight;
 mod split;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
 
@@ -19,6 +20,7 @@ pub(crate) struct ViewId(usize);
 pub(crate) struct GraphArena {
     pub(crate) ordered_graph: LayoutGraph,
     pub(crate) node_state: Vec<NodeState>,
+    pub(crate) edge_routes: HashMap<usize, Vec<Point>>,
     pub(crate) cluster_records: Vec<ClusterView>,
     pub(crate) sequence_records: Vec<SequenceView>,
     pub(crate) tree_records: Vec<TreeView>,
@@ -35,6 +37,7 @@ pub(crate) struct NodeState {
     pub(crate) cluster: Option<ClusterId>,
     pub(crate) sequence: Option<SequenceId>,
     pub(crate) is_cluster_vessel: bool,
+    pub(crate) is_container: bool,
 }
 
 #[derive(Default)]
@@ -67,7 +70,7 @@ type SequenceMap = HashMap<usize, SequenceId>;
 struct GraphTables {
     containers: Tables<ContainerMap>,
     clusters: Tables<HashMap<usize, ClusterId>>,
-    trees: Tables<HashMap<usize, Vec<TreeId>>>,
+    trees: Tables<HashMap<Option<usize>, Vec<TreeId>>>,
     node_to_tree: Tables<HashMap<usize, TreeId>>,
     sequences: Tables<SequenceMap>,
     hubs: Tables<HashMap<usize, Vec<usize>>>,
@@ -147,12 +150,14 @@ impl GraphArena {
     pub(crate) fn from_layout_graph(ordered_graph: LayoutGraph) -> Self {
         let mut arena = Self {
             node_state: (0..ordered_graph.nodes.len())
-                .map(|_| NodeState {
+                .map(|slot| NodeState {
+                    is_container: !ordered_graph.nodes[slot].children.is_empty(),
                     graph: Some(ViewId(0)),
                     ..NodeState::default()
                 })
                 .collect(),
             ordered_graph,
+            edge_routes: HashMap::new(),
             cluster_records: Vec::new(),
             sequence_records: Vec::new(),
             tree_records: Vec::new(),

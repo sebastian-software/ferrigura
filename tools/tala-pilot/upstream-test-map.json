@@ -304,6 +304,12 @@
   "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryMatchesLegacyPrecedence": [
     "layout_graph::ancestry::tests::guarded_ancestry_matches_legacy_ownership_precedence"
   ],
+  "internal/layoutgraph/resource_cancellation_test.go#TestEngineGraphAndWorkBounds": [
+    "layout_graph::source_views::tests::split_wrapper_validates_source_graph_and_work_limits"
+  ],
+  "internal/layoutgraph/resource_cancellation_test.go#TestSplitSubgraphsMidLoopCancellationRestoresGraphReferences": [
+    "layout_graph::source_views::tests::split_wrapper_checks_cancellation_with_source_poll_order"
+  ],
   "internal/layoutgraph/resource_cancellation_test.go#TestSplitSubgraphsPreservesDuplicateEdgeDeduplication": [
     "layout_graph::reachability::tests::graph_splitting_deduplicates_records_and_keeps_distinct_parallel_edges",
     "layout_graph::compound_placement::routing::tests::split_retains_the_first_reference_to_each_routing_edge",

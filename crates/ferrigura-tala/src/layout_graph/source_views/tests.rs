@@ -76,7 +76,7 @@ fn make_shared_rows(arena: &mut GraphArena) {
         .tables
         .trees
         .get_mut(entities.trees)
-        .insert(4, Vec::new());
+        .insert(Some(4), Vec::new());
     arena.sequence_records.push(SequenceView {
         vessel: Some(5),
         nodes: Vec::new(),
@@ -256,7 +256,7 @@ fn tree_traversal_keeps_attached_edges_and_omits_tree_only_nodes() {
         .tables
         .trees
         .get_mut(entities.trees)
-        .insert(0, vec![TreeId(0)]);
+        .insert(Some(0), vec![TreeId(0)]);
     let node_to_tree = arena
         .tables
         .node_to_tree
@@ -356,4 +356,68 @@ fn tracked_graph_splitting_deduplicates_reference_to_one_edge() {
         .unwrap();
     assert_eq!(views.len(), 1);
     assert_eq!(arena.view(views[0]).edges, [0]);
+}
+
+#[test]
+fn split_wrapper_checks_cancellation_with_source_poll_order() {
+    for (stop, expected_polls) in [(0, 154), (2, 2), (149, 149)] {
+        let mut arena = arena(130, &[]);
+        let root = arena.root();
+        arena.containers_mut(root).clear();
+        let calls = Cell::new(0);
+        let cancel = || {
+            calls.set(calls.get() + 1);
+            (calls.get() == stop).then_some(CancelReason::Cancelled)
+        };
+        let result =
+            arena.split_subgraphs(root, SplitOptions::default(), Cancellation::Poll(&cancel));
+        assert_eq!(calls.get(), expected_polls);
+        if stop == 0 {
+            assert_eq!(result.unwrap().len(), 130);
+            assert!(arena.node_state.iter().all(|node| node.graph != Some(root)));
+            continue;
+        }
+        let cancelled = WorkError {
+            location: "SplitSubgraphs",
+            kind: WorkErrorKind::Cancelled(CancelReason::Cancelled),
+        };
+        if stop == 2 {
+            assert_eq!(
+                result,
+                Err(SplitError::Preflight(
+                    super::preflight::PreflightError::Work(cancelled)
+                ))
+            );
+        } else {
+            assert_eq!(result, Err(SplitError::Work(cancelled)));
+        }
+        assert_eq!(arena.views.len(), 1);
+        assert!(arena.node_state.iter().all(|node| node.graph == Some(root)));
+    }
+}
+
+#[test]
+fn split_wrapper_validates_source_graph_and_work_limits() {
+    let count = crate::layout_graph::MAX_NODES;
+    let mut arena = arena(count, &[]);
+    let root = arena.root();
+    arena.containers_mut(root).clear();
+    let mut excess = arena.ordered_graph.nodes[0].clone();
+    excess.id = 0;
+    arena.ordered_graph.nodes.push(excess);
+    arena.node_state.push(NodeState {
+        graph: Some(root),
+        ..NodeState::default()
+    });
+    arena.view_mut(root).nodes.push(count);
+    assert_eq!(
+        arena.split_subgraphs(root, SplitOptions::default(), Cancellation::None),
+        Err(SplitError::Preflight(
+            super::preflight::PreflightError::NodeLimit
+        )),
+    );
+    let mut work = work(2);
+    assert!(work.step().is_ok());
+    assert!(work.step().is_ok());
+    assert_eq!(work.step().unwrap_err().kind, WorkErrorKind::Limit(2));
 }
