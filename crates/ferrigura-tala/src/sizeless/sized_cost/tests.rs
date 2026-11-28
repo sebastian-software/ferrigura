@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from pinned D2 TALA: internal/placementcost/flow_continuity_test.go.
 
-use super::{EdgeCost, IncidentEdge};
-use crate::{NodeGeometry, Point};
+use super::{EdgeCost, IncidentEdge, Work};
+use crate::initialize::{Cell, Neighbor, placement_adjacency};
+use crate::sizeless::GridCost;
+use crate::{Edge, Graph, Node, NodeGeometry, Point};
 
 fn bodies(points: &[Point]) -> Vec<NodeGeometry> {
     std::iter::once(Point { x: 0.0, y: 0.0 })
@@ -106,5 +108,221 @@ fn flow_parallel_edges_do_not_reweight_branches() {
         if index < 5 {
             cost.adjacency[0].push(edge(1, false));
         }
+    }
+}
+
+#[test]
+fn flow_evaluation_at_the_degree_limit_does_not_allocate() {
+    use std::hint::black_box;
+
+    let positions = bodies(&[Point { x: 0.0, y: 160.0 }, Point { x: 96.0, y: 128.0 }]);
+    let mut cost = fixture(positions.len(), &[true, false]);
+    cost.turn_cost = 120.0;
+    for _ in 0..3 {
+        cost.adjacency[0].extend([edge(1, false), edge(2, true)]);
+    }
+    let value = cost.flow_continuity(0, &positions);
+    assert!(value > 0.0 && value <= 3.0 * cost.turn_cost);
+    assert_eq!(value, 288.000_000_000_000_06);
+    let control = allocation_counter::measure(|| {
+        drop(black_box(Box::new(113_u64)));
+    });
+    assert!(control.count_total >= 1);
+    let allocations = allocation_counter::measure(|| {
+        for _ in 0..100 {
+            black_box(cost.flow_continuity(0, black_box(&positions)));
+        }
+    });
+    assert_eq!(allocations.count_total, 0);
+
+    cost.adjacency[0].push(edge(1, false));
+    assert_eq!(cost.flow_continuity(0, &[]), 0.0);
+}
+
+#[test]
+fn directed_flow_has_the_same_cost_under_rotation_and_source_arrows() {
+    for rotation in 0..4 {
+        let rotate = |mut p: Point| {
+            for _ in 0..rotation {
+                (p.x, p.y) = (-p.y, p.x);
+            }
+            p
+        };
+        let mut costs = Vec::new();
+        for outgoing in [
+            Point { x: 0.0, y: 160.0 },
+            Point { x: 160.0, y: 0.0 },
+            Point { x: 40.0, y: -160.0 },
+        ] {
+            let positions = bodies(&[rotate(Point { x: 0.0, y: -160.0 }), rotate(outgoing)]);
+            let edges = [(1, 0), (0, 2)];
+            let check = |arrows| {
+                let graph = flow_graph(&positions, &edges, arrows, true);
+                let mut cost = EdgeCost::new(&graph, &positions, 40.0, &[0, 1, 2]).unwrap();
+                cost.restore_full_turn_cost();
+                cost.flow_continuity(0, &positions)
+            };
+            let actual = check(0);
+            assert!((check(0b11) - actual).abs() < 1e-8);
+            costs.push(actual);
+        }
+        assert!(costs[0] == 0.0 && costs[0] < costs[1] && costs[1] < costs[2]);
+        assert_eq!(
+            costs.iter().map(|cost| cost.to_bits()).collect::<Vec<_>>(),
+            [0, 0x403e_0000_0000_0000, 0x404d_8d58_e222_c215],
+        );
+    }
+}
+
+#[test]
+fn reciprocal_flow_ignores_declaration_order_and_arrow_side() {
+    let positions = bodies(&[Point { x: 0.0, y: -160.0 }, Point { x: 160.0, y: 0.0 }]);
+    let endpoints = [(1, 0), (0, 2), (0, 1)];
+    let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        for source_arrows in 0..8 {
+            let mut graph = flow_graph(&positions, &endpoints, source_arrows, true);
+            let edges = std::mem::take(&mut graph.edges);
+            let mut indexed: Vec<_> = edges.into_iter().map(Some).collect();
+            graph.edges = order
+                .into_iter()
+                .map(|index| indexed[index].take().unwrap())
+                .collect();
+            let scorer = || {
+                let mut cost = EdgeCost::new(&graph, &positions, 40.0, &[0, 1, 2]).unwrap();
+                cost.restore_full_turn_cost();
+                cost
+            };
+            let prepared = scorer();
+            assert_eq!(
+                prepared.flow_continuity(0, &positions),
+                prepared.turn_cost()
+            );
+            let score =
+                |cost: &EdgeCost| cost.score(0, &positions, &mut Work::new(u64::MAX)).unwrap();
+            let actual = score(&prepared);
+            assert_eq!(actual.to_bits(), score(&scorer()).to_bits());
+            assert_eq!(actual, 420.0);
+            digest = (digest ^ actual.to_bits()).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    assert_eq!(digest, 0x30c1_945a_1cd8_d6e5);
+}
+
+#[test]
+fn whole_node_score_includes_live_flow_only_in_sized_placement() {
+    let initial = bodies(&[Point { x: 0.0, y: -160.0 }, Point { x: 0.0, y: 160.0 }]);
+    let endpoints = [(1, 0), (0, 2)];
+    let graphs = [
+        flow_graph(&initial, &endpoints, 0, true),
+        flow_graph(&initial, &endpoints, 0, false),
+    ];
+    let sized = |graph: &Graph, registered: bool| {
+        let mut scorer = EdgeCost::new(graph, &initial, 40.0, &[0, 1, 2]).unwrap();
+        scorer.restore_full_turn_cost();
+        if !registered {
+            scorer.obstacle_order.clear();
+        }
+        scorer
+    };
+    // The original Go test doesn't register its nodes in the root container.
+    // Cover that fixture and the obstacle membership of real measured flowcharts.
+    let prepared = [false, true].map(|registered| graphs.each_ref().map(|g| sized(g, registered)));
+    let adjacency = graphs
+        .each_ref()
+        .map(|graph| placement_adjacency(graph).unwrap());
+    let grid_score = |adjacency: &[Vec<Neighbor>], cells: &[Cell]| {
+        let cost = GridCost {
+            adjacency,
+            nears: &[],
+            direction: None,
+            penalize_direction: false,
+        };
+        cost.score(cells, 0, &mut Work::new(u64::MAX)).unwrap() * 40.0
+    };
+    for (cell, turns, pinned_sized, pinned_sizeless) in [
+        ((0, 4), 0.0, [[240.0, 240.0]; 2], 320.0),
+        ((4, 0), 1.0, [[270.0, 240.0]; 2], 320.0),
+        ((0, -8), 2.0, [[460.0, 400.0], [520.0, 460.0]], 480.0),
+        ((0, 4), 0.0, [[240.0, 240.0]; 2], 320.0),
+    ] {
+        let mut positions = initial.clone();
+        positions[2].x = f64::from(cell.0) * 40.0 - 20.0;
+        positions[2].y = f64::from(cell.1) * 40.0 - 20.0;
+        let score = |cost: &EdgeCost| {
+            cost.score_with_direction(0, &positions, &mut Work::new(u64::MAX), false)
+                .unwrap()
+        };
+        for (index, prepared) in prepared.iter().enumerate() {
+            assert_eq!(prepared[0].turn_cost(), 30.0);
+            assert_eq!(prepared[1].turn_cost(), prepared[0].turn_cost());
+            let measured = prepared.each_ref().map(score);
+            let direct = graphs
+                .each_ref()
+                .map(|graph| score(&sized(graph, index == 1)));
+            assert_eq!(measured.map(f64::to_bits), direct.map(f64::to_bits));
+            assert_eq!(measured, pinned_sized[index]);
+            assert_eq!(measured[0] - measured[1], turns * prepared[0].turn_cost());
+        }
+
+        let cells = [(0, 0), (0, -4), cell];
+        let reused_grid = adjacency.each_ref().map(|adj| grid_score(adj, &cells));
+        let direct_grid = graphs.each_ref().map(|graph| {
+            let adjacent = placement_adjacency(graph).unwrap();
+            grid_score(&adjacent, &cells)
+        });
+        assert_eq!(reused_grid.map(f64::to_bits), direct_grid.map(f64::to_bits));
+        assert_eq!(reused_grid, [pinned_sizeless; 2]);
+    }
+}
+
+fn flow_graph(
+    positions: &[NodeGeometry],
+    semantic_endpoints: &[(usize, usize)],
+    source_arrows: u8,
+    directed: bool,
+) -> Graph {
+    Graph {
+        direction: None,
+        nodes: positions
+            .iter()
+            .map(|body| Node {
+                id: body.id.clone(),
+                parent_id: None,
+                direction: None,
+                is_group: false,
+                shape: "rectangle".into(),
+                width: body.width,
+                height: body.height,
+                label: String::new(),
+                label_width: 0.0,
+                label_height: 0.0,
+            })
+            .collect(),
+        edges: semantic_endpoints
+            .iter()
+            .enumerate()
+            .map(|(index, &(from, to))| {
+                let source_only = source_arrows & (1 << index) != 0;
+                let (from, to) = if source_only { (to, from) } else { (from, to) };
+                Edge {
+                    id: index.to_string(),
+                    source: positions[from].id.clone(),
+                    target: positions[to].id.clone(),
+                    source_arrow: directed && source_only,
+                    target_arrow: directed && !source_only,
+                    label: String::new(),
+                    label_width: 0.0,
+                    label_height: 0.0,
+                }
+            })
+            .collect(),
     }
 }

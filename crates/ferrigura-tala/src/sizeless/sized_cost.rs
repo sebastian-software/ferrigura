@@ -13,6 +13,7 @@ use crate::layout_graph::HerdSide;
 use crate::{Error, Graph, NodeGeometry, Point};
 
 pub(crate) mod clusters;
+mod flow;
 mod frames;
 mod label_counts;
 mod obstruction;
@@ -20,7 +21,7 @@ mod symmetry;
 
 use frames::FrameCosts;
 pub use frames::FrameDescendant;
-use label_counts::{EndpointId, LabeledPairs};
+use label_counts::LabeledPairs;
 use obstruction::ObstructionBounds;
 
 #[cfg(test)]
@@ -30,6 +31,12 @@ const CONNECTED_NODE_GAP: f64 = 60.0;
 const TURN_PENALTY_MULTIPLIER: f64 = 0.125;
 const DIRECTION_DELTA_FACTOR: f64 = 0.25;
 const SIDE_EDGE_SPACING: f64 = 40.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum EndpointId {
+    Slot(usize),
+    Entity(i64),
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct IncidentEdge {
@@ -551,96 +558,20 @@ impl EdgeCost {
             } else {
                 total -= distance - self.cell_size;
             }
-        } else if !self
-            .frames
-            .as_ref()
-            .is_some_and(|frames| frames.contains_frame(node))
-        {
-            total += self.flow_continuity(node, nodes);
         }
-        Ok(total)
-    }
-
-    fn flow_continuity(&self, node: usize, nodes: &[NodeGeometry]) -> f64 {
-        const INCOMING: u8 = 1;
-        const OUTGOING: u8 = 2;
-        let incident = &self.adjacency[node];
-        if !(2..=8).contains(&incident.len()) {
-            return 0.0;
-        }
-        struct Ray {
-            neighbor: (usize, Option<i64>),
-            directions: u8,
-            x: f64,
-            y: f64,
-        }
-        let center = Bounds::from(&nodes[node]).center();
-        let mut rays: Vec<Ray> = Vec::with_capacity(incident.len());
-        for (slot, edge) in incident.iter().enumerate() {
-            if !edge.directed
-                || self
-                    .frames
-                    .as_ref()
-                    .is_some_and(|frames| !frames.flow_edge(node, slot, edge.neighbor))
-            {
-                continue;
-            }
-            let cluster = self.clusters.get(edge.index).copied().flatten();
-            if cluster.is_some_and(|link| link.vessel == node) {
-                continue;
-            }
-            let neighbor = (edge.neighbor, cluster.map(|link| link.member));
-            let direction = if edge.outgoing { OUTGOING } else { INCOMING };
-            if let Some(ray) = rays.iter_mut().find(|ray| ray.neighbor == neighbor) {
-                ray.directions |= direction;
-                continue;
-            }
-            let adjacent = Bounds::from(&nodes[edge.neighbor]);
-            let adjacent = cluster
-                .map_or(adjacent, |link| link.member_bounds(adjacent))
-                .center();
-            let x = adjacent.x - center.x;
-            let y = adjacent.y - center.y;
-            let largest = x.abs().max(y.abs());
-            if largest == 0.0 {
-                continue;
-            }
-            let factor = x.abs().min(y.abs()) / largest;
-            let length = largest * (1.0 + factor * factor).sqrt();
-            rays.push(Ray {
-                neighbor,
-                directions: direction,
-                x: x / length,
-                y: y / length,
-            });
-        }
-        let mut spine = f64::INFINITY;
-        let mut branch_sum = 0.0;
-        let mut branches = 0;
-        for (i, a) in rays.iter().enumerate() {
-            for b in &rays[i + 1..] {
-                let dot = (a.x * b.x + a.y * b.y).clamp(-1.0, 1.0);
-                if a.directions & INCOMING != 0 && b.directions & OUTGOING != 0
-                    || a.directions & OUTGOING != 0 && b.directions & INCOMING != 0
-                {
-                    spine = spine.min(1.0 + dot);
-                }
-                if a.directions & b.directions != 0 {
-                    branch_sum += (2.0 * dot - 1.0).max(0.0);
-                    branches += 1;
-                }
-            }
-        }
-        let mut cost = if spine.is_finite() { spine } else { 0.0 };
-        if branches > 0 {
-            cost += branch_sum / f64::from(branches);
-        }
-        self.turn_cost * cost
+        Ok(total + self.flow_continuity(node, nodes))
     }
 }
 
 pub(super) fn opposite(direction: i32) -> i32 {
     (direction + 7).rem_euclid(8) - 3
+}
+
+fn measured_center(node: &NodeGeometry) -> Point {
+    Point {
+        x: node.x + node.width / 2.0,
+        y: node.y + node.height / 2.0,
+    }
 }
 
 #[derive(Clone, Copy)]

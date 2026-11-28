@@ -5,9 +5,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 
-use super::{Bounds, IncidentEdge};
+use super::{Bounds, IncidentEdge, measured_center};
 use crate::sizeless::{FrameAbduction, RelativeBody};
-use crate::{Error, NodeGeometry, valid_dimension};
+use crate::{Error, NodeGeometry, Point, valid_dimension};
 
 mod symmetry;
 
@@ -26,6 +26,17 @@ struct Body {
 }
 
 impl Body {
+    fn center(self, frames: &[NodeGeometry]) -> Point {
+        let frame = &frames[self.frame];
+        self.relative.map_or_else(
+            || measured_center(frame),
+            |body| Point {
+                x: frame.x + body.position.x + body.width / 2.0,
+                y: frame.y + body.position.y + body.height / 2.0,
+            },
+        )
+    }
+
     fn bounds(self, frames: &[NodeGeometry]) -> Bounds {
         let frame = &frames[self.frame];
         if let Some(body) = self.relative {
@@ -258,12 +269,21 @@ impl FrameCosts {
         })
     }
 
-    pub(super) fn flow_edge(&self, node: usize, slot: usize, neighbor: usize) -> bool {
+    pub(super) fn flow_peer(
+        &self,
+        node: usize,
+        slot: usize,
+        positions: &[NodeGeometry],
+    ) -> Option<(i64, Point)> {
         let edge = self.connection(node, slot);
-        !edge.rebound && self.parent(node) == self.parent(neighbor)
+        let [from, to] = edge.endpoint_ids;
+        if from != self.frame_ids[node] || self.parent(node) != self.topology.nodes[&to].0 {
+            return None;
+        }
+        Some((to, edge.end.center(positions)))
     }
 
-    fn parent(&self, node: usize) -> Option<i64> {
+    pub(super) fn parent(&self, node: usize) -> Option<i64> {
         self.topology.nodes[&self.frame_ids[node]].0
     }
 

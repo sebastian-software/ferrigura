@@ -3,18 +3,12 @@
 
 use std::collections::HashMap;
 
-use super::IncidentEdge;
+use super::{EndpointId, IncidentEdge};
 
 #[cfg(test)]
 mod tests;
 
 const MAX_LINEAR_LABELED_EDGES: usize = 64;
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum EndpointId {
-    Slot(usize),
-    Entity(i64),
-}
 
 type Pair = [EndpointId; 2];
 

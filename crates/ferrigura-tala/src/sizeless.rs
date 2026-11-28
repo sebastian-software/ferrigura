@@ -200,6 +200,7 @@ struct GridCost<'a> {
     adjacency: &'a [Vec<Neighbor>],
     nears: &'a [Vec<usize>],
     direction: Option<i32>,
+    penalize_direction: bool,
 }
 
 impl GridCost<'_> {
@@ -213,7 +214,15 @@ impl GridCost<'_> {
         work.add(links.len() + nears.len())?;
         let edges = links
             .iter()
-            .map(|&edge| edge_cost(edge, positions[node], positions[edge.node], self.direction))
+            .map(|&edge| {
+                edge_cost(
+                    edge,
+                    positions[node],
+                    positions[edge.node],
+                    self.direction,
+                    self.penalize_direction,
+                )
+            })
             .sum::<f64>();
         let gap = nears
             .iter()
@@ -252,6 +261,7 @@ fn run_with_nears(
         adjacency: &adjacency,
         nears,
         direction: preferred_direction(graph)?,
+        penalize_direction: true,
     };
     let mut positions = grid
         .nodes

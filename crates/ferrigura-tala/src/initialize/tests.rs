@@ -50,7 +50,7 @@ fn implicit_direction_prefers_lower_right_only_for_directed_edges() {
         directed: true,
         incoming: false,
     };
-    let cost = |edge, target| super::edge_cost(edge, (0, 0), target, None);
+    let cost = |edge, target| super::edge_cost(edge, (0, 0), target, None, true);
     assert!(cost(edge, (0, 1)) < cost(edge, (-1, 0)));
     edge.directed = false;
     assert_eq!(cost(edge, (0, 1)), cost(edge, (-1, 0)));

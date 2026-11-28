@@ -314,6 +314,9 @@
   "internal/placementcost/edge_length_session_test.go#TestObstructionBoundsExcludesGeometryMatchesExcludes": [
     "sizeless::sized_cost::obstruction::tests::recorded_obstruction_geometry_matches_live_boxes"
   ],
+  "internal/placementcost/flow_continuity_integration_test.go#TestFlowContinuityNodeEdgeLengthIntegration": [
+    "sizeless::sized_cost::tests::whole_node_score_includes_live_flow_only_in_sized_placement"
+  ],
   "internal/placementcost/flow_continuity_test.go#TestFlowBranchesRewardAngularRoomForFanInAndFanOut": [
     "sizeless::sized_cost::tests::flow_branches_reward_angular_room_for_fan_in_and_fan_out"
   ],
@@ -322,6 +325,15 @@
   ],
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityParallelEdgesDoNotReweightBranches": [
     "sizeless::sized_cost::tests::flow_parallel_edges_do_not_reweight_branches"
+  ],
+  "internal/placementcost/flow_continuity_test.go#TestFlowContinuityPreservesBoundedAllocationFreeEvaluation": [
+    "sizeless::sized_cost::tests::flow_evaluation_at_the_degree_limit_does_not_allocate"
+  ],
+  "internal/placementcost/flow_continuity_test.go#TestFlowContinuityRecognizesDirectedPathUnderRotation": [
+    "sizeless::sized_cost::tests::directed_flow_has_the_same_cost_under_rotation_and_source_arrows"
+  ],
+  "internal/placementcost/flow_continuity_test.go#TestFlowContinuityReciprocalDirectionsIgnoreDeclarationOrder": [
+    "sizeless::sized_cost::tests::reciprocal_flow_ignores_declaration_order_and_arrow_side"
   ],
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityReciprocalPairHasBothRoles": [
     "sizeless::sized_cost::tests::flow_reciprocal_pair_has_both_roles"
