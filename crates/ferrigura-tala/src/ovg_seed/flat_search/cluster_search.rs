@@ -30,8 +30,12 @@ pub(super) struct ClusterPolicy<'a> {
 }
 
 impl ClusterLookup {
-    pub(super) fn groups(&self) -> usize {
-        self.groups.len()
+    pub(super) fn groups(&self) -> &[RoutingCluster] {
+        &self.groups
+    }
+
+    pub(super) fn is_member(&self, node: usize) -> bool {
+        self.membership.get(node).is_some_and(Option::is_some)
     }
 
     pub(super) fn owners(&self) -> impl Iterator<Item = usize> + '_ {

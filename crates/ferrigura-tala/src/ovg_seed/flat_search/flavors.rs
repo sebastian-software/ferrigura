@@ -448,7 +448,7 @@ impl FlatSearch<'_> {
                 order.push(index);
             }
         }
-        work.steps(self.clusters.groups() + cluster_nodes.len())?;
+        work.steps(self.clusters.groups().len() + cluster_nodes.len())?;
         let owners = |index: usize| edges[index].owners;
         charge_edge_order(&order, owners, &degree, work)?;
         sort_flavor(flavor, self.nodes, owners, cluster_nodes, &mut order);

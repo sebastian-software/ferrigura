@@ -131,6 +131,7 @@ pub(super) struct GuardedScan<'work, 'context> {
     remaining: &'work mut usize,
     limit: usize,
     cancellation: Cancellation<'context>,
+    poll_always: bool,
 }
 
 impl<'work, 'context> GuardedScan<'work, 'context> {
@@ -140,7 +141,13 @@ impl<'work, 'context> GuardedScan<'work, 'context> {
             remaining,
             limit,
             cancellation,
+            poll_always: false,
         }
+    }
+
+    pub(super) fn with_poll_every_step(mut self) -> Self {
+        self.poll_always = !matches!(self.cancellation, Cancellation::None);
+        self
     }
 
     pub(super) fn cancellation(&self) -> Cancellation<'context> {
@@ -158,6 +165,10 @@ impl<'work, 'context> GuardedScan<'work, 'context> {
 }
 
 impl RouteScan for GuardedScan<'_, '_> {
+    fn check(&self) -> Result<(), Error> {
+        GuardedScan::check(self)
+    }
+
     fn add(&mut self, amount: usize) -> Result<(), Error> {
         let remaining = *self.remaining;
         let Some(next) = remaining.checked_sub(amount) else {
@@ -166,6 +177,7 @@ impl RouteScan for GuardedScan<'_, '_> {
         };
         *self.remaining = next;
         if amount == 0
+            || self.poll_always
             || (self.limit - remaining) / CHECK_STRIDE != (self.limit - next) / CHECK_STRIDE
         {
             self.check()?;
