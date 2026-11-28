@@ -73,6 +73,7 @@ pub(crate) enum Shape {
     Oval,
     Cylinder,
     Hexagon,
+    Table,
 }
 
 impl Shape {
@@ -88,6 +89,7 @@ impl Shape {
             "stadium" | "oval" | "pill" => Ok(Self::Oval),
             "cylinder" | "cyl" | "db" => Ok(Self::Cylinder),
             "hexagon" | "hex" => Ok(Self::Hexagon),
+            "sql_table" | "Table" => Ok(Self::Table),
             _ => Err(Error::UnsupportedGraph),
         }
     }

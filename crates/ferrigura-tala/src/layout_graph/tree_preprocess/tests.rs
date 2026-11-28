@@ -3,7 +3,7 @@ use serde_json::Value;
 
 use crate::{Edge, Graph, Node};
 
-use super::{EdgeDirection, LayoutGraph, Preprocessing, edge_direction};
+use super::{EdgeDirection, LayoutGraph, Preprocessing, Shape, edge_direction};
 use crate::layout_graph::tree_preprocess_checkpoint;
 
 #[derive(Deserialize)]
@@ -114,13 +114,31 @@ fn extract_directed_graph_2() {
 
 #[test]
 fn extract_directed_graph_3() {
-    let graph = make_tree_graph(
-        7,
-        &[(0, 1), (1, 4), (6, 5), (5, 4), (4, 3), (3, 2)],
-        EdgeDirection::Outwards,
-    );
+    let graph = make_tree_graph(7, &DIRECTED_TREE, EdgeDirection::Outwards);
     let actual = assert_extracted(&graph, &[2], &[], &[(2, &[3])]);
     assert_eq!(actual.capture(&graph).trees[0].members.len(), 6);
+}
+
+const DIRECTED_TREE: [(usize, usize); 6] = [(0, 1), (1, 4), (6, 5), (5, 4), (4, 3), (3, 2)];
+
+#[test]
+fn sql_table_keeps_its_connected_component_in_ordinary_placement() {
+    let graph = make_tree_graph_with_tables(7, &DIRECTED_TREE, EdgeDirection::Outwards, &[3]);
+    assert_eq!(graph.nodes[3].shape, Shape::Table);
+    assert_extracted(&graph, &[0, 1, 2, 3, 4, 5, 6], &[0, 1, 2, 3, 4, 5], &[]);
+}
+
+#[test]
+fn sql_table_does_not_keep_a_disconnected_tree_in_the_same_scope() {
+    let mut edges = DIRECTED_TREE.to_vec();
+    edges.push((7, 8));
+    let graph = make_tree_graph_with_tables(9, &edges, EdgeDirection::Outwards, &[3]);
+    assert_extracted(
+        &graph,
+        &[0, 1, 2, 3, 4, 5, 6, 7],
+        &[0, 1, 2, 3, 4, 5],
+        &[(7, &[8])],
+    );
 }
 
 fn assert_extracted(
@@ -183,6 +201,15 @@ pub(in crate::layout_graph) fn mixed_tree_graph() -> LayoutGraph {
 }
 
 fn make_tree_graph(size: usize, edges: &[(usize, usize)], direction: EdgeDirection) -> LayoutGraph {
+    make_tree_graph_with_tables(size, edges, direction, &[])
+}
+
+fn make_tree_graph_with_tables(
+    size: usize,
+    edges: &[(usize, usize)],
+    direction: EdgeDirection,
+    tables: &[usize],
+) -> LayoutGraph {
     let graph = Graph {
         direction: None,
         nodes: (0..size)
@@ -191,7 +218,12 @@ fn make_tree_graph(size: usize, edges: &[(usize, usize)], direction: EdgeDirecti
                 parent_id: None,
                 direction: None,
                 is_group: false,
-                shape: "rect".to_owned(),
+                shape: if tables.contains(&index) {
+                    "sql_table"
+                } else {
+                    "rect"
+                }
+                .to_owned(),
                 width: 100.0,
                 height: 100.0,
                 label: String::new(),
