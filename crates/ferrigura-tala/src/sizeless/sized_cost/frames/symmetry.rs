@@ -66,6 +66,53 @@ impl SymmetryMembers {
 }
 
 impl FrameCosts {
+    /// Geometry the positioned symmetry term can read before obstacle scans.
+    /// Unmatched neighbors are allowed one local recursion. Protruding
+    /// descendants keep the caller's recursion mode.
+    pub(in crate::sizeless::sized_cost) fn add_positioned_symmetry_reads(
+        &self,
+        frame: usize,
+        reads: &mut Vec<usize>,
+    ) {
+        let mut visited = HashSet::new();
+        self.collect_positioned_symmetry_reads(self.frame_ids[frame], true, &mut visited, reads);
+    }
+
+    fn collect_positioned_symmetry_reads(
+        &self,
+        node: i64,
+        follow_neighbors: bool,
+        visited: &mut HashSet<(i64, bool)>,
+        reads: &mut Vec<usize>,
+    ) {
+        if !visited.insert((node, follow_neighbors)) {
+            return;
+        }
+        reads.push(self.topology.nodes[&node].1.frame);
+        if let Some(children) = self.topology.children.get(&Some(node)) {
+            for &child in children {
+                if self.adjacency[&child]
+                    .iter()
+                    .any(|peer| self.peer_protrudes(node, *peer))
+                {
+                    self.collect_positioned_symmetry_reads(child, follow_neighbors, visited, reads);
+                }
+            }
+        }
+        for &peer in &self.adjacency[&node] {
+            reads.push(self.topology.nodes[&peer].1.frame);
+            if follow_neighbors {
+                self.collect_positioned_symmetry_reads(peer, false, visited, reads);
+            }
+        }
+    }
+
+    fn peer_protrudes(&self, node: i64, peer: i64) -> bool {
+        self.topology.nodes[&peer]
+            .0
+            .is_none_or(|parent| !self.ancestry[&parent].contains(&node))
+    }
+
     pub(in crate::sizeless::sized_cost) fn symmetry(
         &self,
         frame: usize,
@@ -105,10 +152,7 @@ impl FrameCosts {
                 let mut protrudes = false;
                 for (edge_index, peer) in self.adjacency[child].iter().enumerate() {
                     scan.at(edge_index)?;
-                    if topology.nodes[peer]
-                        .0
-                        .is_none_or(|parent| !self.ancestry[&parent].contains(&node))
-                    {
+                    if self.peer_protrudes(node, *peer) {
                         protrudes = true;
                         break;
                     }

@@ -168,3 +168,106 @@ fn large_edge_length_graph() -> (Graph, Vec<NodeGeometry>, Vec<usize>, LayoutGra
         },
     )
 }
+
+#[test]
+fn positioned_compound_session_reuses_terms_across_live_source_trials() {
+    let (graph, bodies, order, layout_graph) = large_edge_length_graph();
+    let topology = TreePreprocess::from_authored(&layout_graph);
+    let mut refinement = Refinement::for_positioned_graph(
+        &graph,
+        &bodies,
+        PlacementOrder {
+            obstacles: &order,
+            entities: &order,
+        },
+    )
+    .unwrap();
+    refinement.compound = Some(Compound::new(
+        &layout_graph,
+        &topology,
+        Vec::new(),
+        Vec::new(),
+    ));
+    refinement.configure_compound_scorer().unwrap();
+    let mut work = Work::new(u64::MAX);
+    refinement.score(&mut work).unwrap();
+    let mut session = EdgeLengthSession::new(&refinement);
+    let mut motions = Vec::new();
+    let mut random = crate::go_rand::GoRand::new(1);
+    let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+    let mut reuse = 0_usize;
+    let moves = |node: usize, dx: f64, dy: f64, slots: &mut [NodeGeometry]| {
+        slots[node].x += dx;
+        slots[node].y += dy;
+        for &child in &layout_graph.nodes[node].children {
+            slots[child].x += dx;
+            slots[child].y += dy;
+        }
+    };
+    for step in 0..400 {
+        match random.int31n(10) {
+            action @ 0..=5 => {
+                let node = random.int31n(refinement.nodes.len());
+                motions.push((node, refinement.nodes[node].clone()));
+                if action < 5 {
+                    let mut dx = i32::try_from(random.int31n(200)).unwrap() - 100;
+                    let dy = i32::try_from(random.int31n(200)).unwrap() - 100;
+                    if random.int31n(8) == 0 {
+                        dx *= 40;
+                    }
+                    moves(node, f64::from(dx), f64::from(dy), &mut refinement.nodes);
+                } else {
+                    refinement.nodes[node].width +=
+                        f64::from(i32::try_from(random.int31n(30)).unwrap() - 10);
+                }
+            }
+            6 | 7 => {
+                for (node, body) in motions.drain(..).rev() {
+                    let current = &refinement.nodes[node];
+                    moves(
+                        node,
+                        body.x - current.x,
+                        body.y - current.y,
+                        &mut refinement.nodes,
+                    );
+                    refinement.nodes[node].width = body.width;
+                    refinement.nodes[node].height = body.height;
+                }
+            }
+            _ => {}
+        }
+        let reference = refinement.graph_score(&mut work, true).unwrap();
+        if let Some(base) = session.base.as_ref() {
+            let (_, geometry, _) = session.state(&refinement);
+            let terms = session
+                .topology
+                .as_ref()
+                .unwrap()
+                .positioned_terms
+                .as_ref()
+                .unwrap();
+            reuse += terms.reusable_terms(base, &geometry);
+        }
+        let score = if random.int31n(4) == 0 {
+            session.score_base(&refinement, &mut work)
+        } else {
+            session.score_trial(&refinement, &mut work)
+        }
+        .unwrap();
+        let crossings = session.crossings(&refinement, &mut work).unwrap();
+        assert_eq!(
+            score.to_bits(),
+            reference.edge_length.to_bits(),
+            "step {step}"
+        );
+        assert_eq!(crossings, reference.crossings, "step {step}");
+        digest = (digest ^ score.to_bits()).wrapping_mul(0x0100_0000_01b3);
+        digest = (digest ^ u64::from(crossings)).wrapping_mul(0x0100_0000_01b3);
+    }
+    assert!(reuse > 0);
+    if cfg!(target_arch = "aarch64") {
+        assert_eq!(digest, 0x4303_6387_e0c3_4508);
+    } else if cfg!(target_arch = "x86_64") {
+        assert_eq!(digest, 0xfee9_9ca9_c0f7_b5c9);
+    }
+}

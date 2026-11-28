@@ -16,7 +16,7 @@ mod tests;
 pub(super) use cache::PlacementCostCache;
 use crossings::{CrossingSnapshot, IncrementalCrossings};
 use state::StateHash;
-use terms::{FlatTerms, TermScore};
+use terms::{PositionedTerms, TermScore};
 
 type Geometry = [u64; 4];
 
@@ -45,7 +45,7 @@ pub(super) struct EdgeLengthSession {
 }
 
 struct SessionTopology {
-    flat_terms: Option<FlatTerms>,
+    positioned_terms: Option<PositionedTerms>,
     crossings: IncrementalCrossings,
 }
 
@@ -61,10 +61,10 @@ impl EdgeLengthSession {
 
     fn topology(&mut self, refinement: &Refinement<'_>) -> &SessionTopology {
         self.topology.get_or_insert_with(|| SessionTopology {
-            flat_terms: refinement
+            positioned_terms: refinement
                 .scorer
-                .has_flat_scoring_topology()
-                .then(|| FlatTerms::new(refinement)),
+                .has_positioned_scoring_topology()
+                .then(|| PositionedTerms::new(refinement)),
             crossings: IncrementalCrossings::new(refinement),
         })
     }
@@ -132,8 +132,9 @@ impl EdgeLengthSession {
             return Ok(cached.value);
         }
         let used = work.0.used();
-        let (sum, terms) = if let Some(flat) = &topology.flat_terms {
-            let (sum, terms) = flat.evaluate(refinement, &geometry, self.base.as_ref(), work)?;
+        let (sum, terms) = if let Some(positioned) = &topology.positioned_terms {
+            let (sum, terms) =
+                positioned.evaluate(refinement, &geometry, self.base.as_ref(), work)?;
             (sum, Some(terms))
         } else {
             (refinement.graph_score_sum(work, true)?, None)

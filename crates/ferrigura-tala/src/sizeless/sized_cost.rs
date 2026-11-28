@@ -367,8 +367,15 @@ impl EdgeCost {
         self.cell_size
     }
 
-    pub(super) fn has_flat_scoring_topology(&self) -> bool {
-        self.frames.is_none() && self.clusters.iter().all(Option::is_none)
+    pub(super) fn has_positioned_scoring_topology(&self) -> bool {
+        self.frames.as_ref().is_none_or(FrameCosts::restored)
+            && self.clusters.iter().all(Option::is_none)
+    }
+
+    pub(super) fn add_positioned_frame_reads(&self, node: usize, reads: &mut Vec<usize>) {
+        if let Some(frames) = &self.frames {
+            frames.add_positioned_term_reads(node, reads);
+        }
     }
 
     pub(super) fn score(

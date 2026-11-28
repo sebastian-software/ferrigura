@@ -116,9 +116,15 @@ impl EdgeCost {
         )
     }
 
-    pub(in super::super) fn global_symmetry_credit(&self, node: usize, symmetry: f64) -> f64 {
+    pub(in super::super) fn edge_length_term(&self, node: usize, edge: f64, symmetry: f64) -> f64 {
         let count = u32::try_from(self.adjacency[node].len()).expect("validated edge count");
-        symmetry * self.cell_size * f64::from(count)
+        let credit = symmetry * self.cell_size;
+        // The pinned Go arm64 compiler contracts the final multiply/subtract.
+        if cfg!(target_arch = "aarch64") {
+            (-credit).mul_add(f64::from(count), edge)
+        } else {
+            edge - credit * f64::from(count)
+        }
     }
 
     pub(in super::super) fn symmetry_cost(&self, node: usize) -> f64 {

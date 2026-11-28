@@ -8,7 +8,7 @@ use crate::{Error, Point};
 #[cfg(test)]
 mod tests;
 
-pub(super) struct FlatTerms {
+pub(super) struct PositionedTerms {
     dependencies: Vec<Vec<usize>>,
 }
 
@@ -25,7 +25,7 @@ struct Change {
     after: Geometry,
 }
 
-impl FlatTerms {
+impl PositionedTerms {
     pub(super) fn new(refinement: &Refinement<'_>) -> Self {
         let peers = &refinement.adjacency;
         let dependencies = refinement
@@ -43,12 +43,27 @@ impl FlatTerms {
                             .flat_map(|&peer| peers[peer].iter().copied()),
                     )
                     .collect::<Vec<_>>();
+                refinement
+                    .scorer
+                    .add_positioned_frame_reads(node, &mut reads);
                 reads.sort_unstable();
                 reads.dedup();
                 reads
             })
             .collect();
         Self { dependencies }
+    }
+
+    #[cfg(test)]
+    pub(super) fn reusable_terms(&self, base: &ScoredState, geometry: &[Geometry]) -> usize {
+        let changes = changed(&base.geometry, geometry);
+        base.terms
+            .as_ref()
+            .expect("prepared node terms")
+            .iter()
+            .zip(&self.dependencies)
+            .filter(|(term, deps)| !term.invalidated(deps, &changes))
+            .count()
     }
 
     pub(super) fn evaluate(

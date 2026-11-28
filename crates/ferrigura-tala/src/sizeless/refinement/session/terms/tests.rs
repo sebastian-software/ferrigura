@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::{FlatTerms, Geometry, Refinement, TermScore, changed, region};
+use super::{Geometry, PositionedTerms, Refinement, TermScore, changed, region};
 use crate::sizeless::PlacementOrder;
 use crate::sizeless::refinement::tests::graph_with_bodies;
 
@@ -28,7 +28,7 @@ fn graph_terms_distinguish_direct_reads_entering_obstacles_and_far_changes() {
     refinement
         .scorer
         .set_global_proximity(vec![vec![3], vec![], vec![], vec![], vec![]], Vec::new());
-    let flat = FlatTerms::new(&refinement);
+    let flat = PositionedTerms::new(&refinement);
     let geometry: Vec<Geometry> = bodies
         .iter()
         .map(|node| [node.x, node.y, node.width, node.height].map(f64::to_bits))

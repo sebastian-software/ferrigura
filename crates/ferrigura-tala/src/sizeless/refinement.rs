@@ -708,7 +708,7 @@ impl<'a> Refinement<'a> {
                 let symmetry = self
                     .scorer
                     .symmetry_with_checks(node, &self.nodes, work, checks)?;
-                let value = edge - self.scorer.global_symmetry_credit(node, symmetry);
+                let value = self.scorer.edge_length_term(node, edge, symmetry);
                 check()?;
                 sum += value;
             }
@@ -745,12 +745,18 @@ impl<'a> Refinement<'a> {
             .scorer
             .score_with_direction(node, &self.nodes, work, penalize_direction)?;
         let symmetry = self.scorer.symmetry(node, &self.nodes, work)?;
-        Ok(edge - self.scorer.global_symmetry_credit(node, symmetry))
+        Ok(self.scorer.edge_length_term(node, edge, symmetry))
     }
 
     fn finish_graph_score(&self, sum: f64, crossings: u32) -> GraphScore {
+        // Go arm64 uses a fused multiply/add for this term.
+        let edge_length = if cfg!(target_arch = "aarch64") {
+            self.crossing_cost.mul_add(f64::from(crossings), sum)
+        } else {
+            sum + self.crossing_cost * f64::from(crossings)
+        };
         GraphScore {
-            edge_length: sum + self.crossing_cost * f64::from(crossings),
+            edge_length,
             crossings,
         }
     }
