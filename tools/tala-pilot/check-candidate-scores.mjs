@@ -45,7 +45,9 @@ if (ferrigura) {
   const input = run(ferrigura, ['measure', source]).stdout;
   await verifyCandidates('cross-review', input, source);
   const isolatedTrees = new URL('fixtures/isolated-trees/', import.meta.url);
-  const treeFixtures = (await readdir(isolatedTrees)).filter((name) => name.endsWith('.mmd')).sort();
+  const treeFixtures = (await readdir(isolatedTrees))
+    .filter((name) => name.endsWith('.mmd'))
+    .sort();
   for (const filename of treeFixtures) {
     const source = fileURLToPath(new URL(filename, isolatedTrees));
     const input = run(ferrigura, ['measure', source]).stdout;

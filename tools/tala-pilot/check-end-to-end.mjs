@@ -60,7 +60,9 @@ try {
       continue;
     }
     const directory = dirname(name);
-    const seedMode = ['nested-clusters', 'disconnected-compounds', 'scoped-trees'].includes(directory)
+    const seedMode = ['nested-clusters', 'disconnected-compounds', 'scoped-trees'].includes(
+      directory
+    )
       ? '--compound-layout-selected'
       : directory === 'isolated-trees'
         ? '--flat-layout'
@@ -113,9 +115,7 @@ function compareSeeds(measured, mode) {
     }
     let actual;
     try {
-      actual = geometry(
-        JSON.parse(run(rust, [mode], JSON.stringify({ graph, seed }))).layout
-      );
+      actual = geometry(JSON.parse(run(rust, [mode], JSON.stringify({ graph, seed }))).layout);
     } catch (error) {
       return { status: 'rust-seed-error', seed, detail: diagnostic(error) };
     }

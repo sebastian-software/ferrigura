@@ -193,7 +193,11 @@ function nativeWorkspace(mode, input, seed) {
 function checkFlatPlacement(name, input, seed) {
   const label = `${name} seed ${seed}`;
   const { stages } = observeWorkspace(input, seed, label, false);
-  const { nodePlacement, cleanup, routingReady } = nativeWorkspace('--ordinary-placement', input, seed);
+  const { nodePlacement, cleanup, routingReady } = nativeWorkspace(
+    '--ordinary-placement',
+    input,
+    seed
+  );
   assert.deepEqual(nodePlacement, stages.get(7), `${label}: NodePlacement and owning order`);
   assert.deepEqual(cleanup, stages.get(19), `${label}: CleanupStuff`);
   assert.deepEqual(routingReady, stages.get(20), `${label}: Rescale`);
