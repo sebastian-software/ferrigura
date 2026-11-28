@@ -27,10 +27,6 @@ pub(super) struct Body {
 }
 
 impl Body {
-    pub(super) fn travels_with(self, node: usize) -> bool {
-        self.frame == node
-    }
-
     fn center(self, frames: &[NodeGeometry]) -> Point {
         let frame = &frames[self.frame];
         self.relative.map_or_else(
@@ -128,6 +124,12 @@ struct Abduction {
 }
 
 impl FrameCosts {
+    pub(super) fn travels_with(&self, body: Body, node: usize) -> bool {
+        body.frame == node
+            || self.restored
+                && self.ancestry[&self.frame_ids[body.frame]].contains(&self.frame_ids[node])
+    }
+
     pub(super) fn new(
         adjacency: &[Vec<IncidentEdge>],
         order: &[usize],
