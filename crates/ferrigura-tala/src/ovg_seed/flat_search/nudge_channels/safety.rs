@@ -11,7 +11,113 @@ use crate::balance::{collinear_overlap, non_shared_crossing};
 use crate::{Error, NodeGeometry, Point};
 
 use super::super::flavors::segment_intersection;
-use super::{EPSILON, OrdinaryEdge, Proposal, Rectangle, RoutePoint, SPACING, step};
+use super::{
+    EPSILON, OrdinaryEdge, PortShape, Proposal, Rectangle, RoutePoint, SPACING, shape_for, step,
+};
+
+#[derive(Clone, Copy)]
+pub(crate) struct RouteObstacles<'a> {
+    pub nodes: &'a [NodeGeometry],
+    pub edges: &'a [OrdinaryEdge],
+    pub shapes: Option<&'a [PortShape]>,
+    pub parents: &'a [Option<usize>],
+}
+
+impl<'a> RouteObstacles<'a> {
+    pub(in crate::ovg_seed::flat_search) fn flat(
+        nodes: &'a [NodeGeometry],
+        edges: &'a [OrdinaryEdge],
+    ) -> Self {
+        Self {
+            nodes,
+            edges,
+            shapes: None,
+            parents: &[],
+        }
+    }
+
+    pub(in crate::ovg_seed::flat_search) fn has_valid_inventory(self) -> bool {
+        (self.parents.is_empty() || self.parents.len() == self.nodes.len())
+            && self
+                .shapes
+                .is_none_or(|shapes| shapes.len() == self.nodes.len())
+    }
+
+    pub(crate) fn port_shape(self, node: usize) -> PortShape {
+        shape_for(self.shapes, node)
+    }
+
+    fn rectangular(self, node: usize) -> bool {
+        self.port_shape(node) == PortShape::Square
+    }
+
+    pub(in crate::ovg_seed::flat_search) fn ancestor(
+        self,
+        mut child: usize,
+        node: usize,
+        work: &mut usize,
+    ) -> Result<bool, Error> {
+        let mut depth = 0;
+        while let Some(&Some(parent)) = self.parents.get(child) {
+            step(work)?;
+            if parent == node {
+                return Ok(true);
+            }
+            depth += 1;
+            if depth >= self.parents.len() || parent >= self.parents.len() {
+                return Err(Error::InvalidGraph);
+            }
+            child = parent;
+        }
+        Ok(false)
+    }
+
+    pub(in crate::ovg_seed::flat_search) fn endpoint_ancestor(
+        self,
+        edge: usize,
+        node: usize,
+        work: &mut usize,
+    ) -> Result<bool, Error> {
+        let owners = self.edges[edge].owners;
+        Ok(!owners.contains(&node)
+            && (self.ancestor(owners[0], node, work)? || self.ancestor(owners[1], node, work)?))
+    }
+
+    pub(in crate::ovg_seed::flat_search) fn inspect(
+        self,
+        paths: &[Vec<Point>],
+        work: &mut usize,
+    ) -> Result<Metrics, Error> {
+        inspect_with_ancestors(
+            self.nodes,
+            self.edges,
+            paths,
+            |node| self.rectangular(node),
+            |route, node, work| self.endpoint_ancestor(route, node, work),
+            work,
+        )
+    }
+
+    pub(crate) fn count_text_occlusions(
+        self,
+        paths: &[Vec<Point>],
+        texts: &[PositionedText],
+        work: &mut usize,
+    ) -> Result<usize, Error> {
+        inspect_text(
+            self.nodes,
+            self.edges,
+            paths,
+            texts,
+            |node| self.rectangular(node),
+            |owner, node, work| match owner {
+                TextOwner::Node(owner) => Ok(owner == node || self.ancestor(owner, node, work)?),
+                TextOwner::Edge(owner) => self.endpoint_ancestor(owner, node, work),
+            },
+            work,
+        )
+    }
+}
 
 #[derive(Default)]
 pub(in crate::ovg_seed::flat_search) struct Metrics {
@@ -26,6 +132,17 @@ pub(crate) fn inspect(
     edges: &[OrdinaryEdge],
     paths: &[Vec<Point>],
     rectangular: impl Fn(usize) -> bool,
+    work: &mut usize,
+) -> Result<Metrics, Error> {
+    inspect_with_ancestors(nodes, edges, paths, rectangular, |_, _, _| Ok(false), work)
+}
+
+fn inspect_with_ancestors(
+    nodes: &[NodeGeometry],
+    edges: &[OrdinaryEdge],
+    paths: &[Vec<Point>],
+    rectangular: impl Fn(usize) -> bool,
+    ancestor: impl Fn(usize, usize, &mut usize) -> Result<bool, Error>,
     work: &mut usize,
 ) -> Result<Metrics, Error> {
     let mut result = Metrics::default();
@@ -64,7 +181,7 @@ pub(crate) fn inspect(
         }
         for (owner, node) in nodes.iter().enumerate() {
             step(work)?;
-            if !rectangular(owner) {
+            if !rectangular(owner) || ancestor(index, owner, work)? {
                 continue;
             }
             for (leg, pair) in path.windows(2).enumerate() {
@@ -134,6 +251,26 @@ pub(crate) fn count_text_occlusions_with_bodies(
     rectangular: impl Fn(usize) -> bool,
     work: &mut usize,
 ) -> Result<usize, Error> {
+    inspect_text(
+        nodes,
+        edges,
+        paths,
+        texts,
+        rectangular,
+        |owner, node, _| Ok(owner == TextOwner::Node(node)),
+        work,
+    )
+}
+
+fn inspect_text(
+    nodes: &[NodeGeometry],
+    edges: &[OrdinaryEdge],
+    paths: &[Vec<Point>],
+    texts: &[PositionedText],
+    rectangular: impl Fn(usize) -> bool,
+    ancestor: impl Fn(TextOwner, usize, &mut usize) -> Result<bool, Error>,
+    work: &mut usize,
+) -> Result<usize, Error> {
     if edges.len() != paths.len() {
         return Err(Error::InvalidGraph);
     }
@@ -170,7 +307,7 @@ pub(crate) fn count_text_occlusions_with_bodies(
             }
             let box_area = Rectangle::from(bounds);
             if boxes_overlap(text.area, box_area)
-                && (text.owner != TextOwner::Node(node) || !box_covers(box_area, text.area))
+                && !(ancestor(text.owner, node, work)? && box_covers(box_area, text.area))
             {
                 inside += 1;
             }
@@ -207,7 +344,7 @@ fn box_covers(outer: Rectangle, inner: Rectangle) -> bool {
 }
 
 pub(super) fn proposal_safe(
-    nodes: &[NodeGeometry],
+    obstacles: RouteObstacles<'_>,
     paths: &[Vec<Point>],
     proposal: &Proposal,
     work: &mut usize,
@@ -222,7 +359,7 @@ pub(super) fn proposal_safe(
                 *current = *replacement;
             }
         }
-        if changed[route] && !route_safe(nodes, &paths[route], candidate, work)? {
+        if changed[route] && !route_safe(obstacles, route, &paths[route], candidate, work)? {
             return Ok(false);
         }
     }
@@ -243,7 +380,8 @@ pub(super) fn proposal_safe(
 }
 
 fn route_safe(
-    nodes: &[NodeGeometry],
+    obstacles: RouteObstacles<'_>,
+    route: usize,
     before: &[Point],
     after: &[Point],
     work: &mut usize,
@@ -275,9 +413,12 @@ fn route_safe(
         if a.x != b.x && a.y != b.y {
             return Ok(false);
         }
-        for node in nodes {
+        for (owner, node) in obstacles.nodes.iter().enumerate() {
             step(work)?;
-            if node.width <= 0.0 || node.height <= 0.0 {
+            if node.width <= 0.0
+                || node.height <= 0.0
+                || obstacles.endpoint_ancestor(route, owner, work)?
+            {
                 continue;
             }
             if enters_inset(Rectangle::from(node), a, b) {

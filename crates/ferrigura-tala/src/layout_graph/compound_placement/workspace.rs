@@ -34,7 +34,8 @@ pub(in crate::layout_graph) fn place_all(
     if graph.nodes.len() <= 1 || graph.edges.iter().any(|edge| edge.from == edge.to) {
         return Err(Error::UnsupportedGraph);
     }
-    let plan = ScopePlan::new(graph)?;
+    let topology = graph.tree_preprocess()?;
+    let plan = ScopePlan::for_topology(graph, &topology, false)?;
     let node_slots: HashMap<_, _> = graph
         .nodes
         .iter()
@@ -48,6 +49,8 @@ pub(in crate::layout_graph) fn place_all(
         .map(|(slot, edge)| (edge.id, slot))
         .collect();
     let mut near_work = MAX_NEAR_WORK;
+    let common_uncles =
+        super::common_uncle::common_uncle_siblings(graph, &topology, &mut near_work)?;
     let mut herds = Herds::new(graph, &node_slots, &[])?;
     let mut projected = graph.clone();
     let mut interiors = HashMap::<_, Vec<PlacedBody>>::new();
@@ -74,6 +77,7 @@ pub(in crate::layout_graph) fn place_all(
             node_slots: &node_slots,
             edge_slots: &edge_slots,
             interiors: &interiors,
+            common_uncles: &common_uncles,
         };
         let direct = place_children(&local, scope, &nears, &herds, seed, orientation)?;
         for hint in nears {

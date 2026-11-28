@@ -6,7 +6,8 @@ use ferrigura_tala::ovg_seed::flat_search::{
     first_positioned_rectangle_loop,
 };
 use ferrigura_tala::ovg_seed::{
-    rectangular_compound_linked_visibility, rectangular_linked_visibility_with_nearby,
+    RankedVisibility, rectangular_compound_linked_visibility,
+    rectangular_linked_visibility_with_nearby, rectangular_ranked_compound_linked_visibility,
 };
 use ferrigura_tala::{Edge, EdgeGeometry, Graph, Layout, Node, NodeGeometry, Point};
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,15 @@ pub(super) struct RawRouteInput {
     #[serde(default)]
     nearby: Vec<NodeGeometry>,
     frames: Option<PilotFrames>,
+    ranks: Option<PilotRanks>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PilotRanks {
+    levels: Vec<Option<usize>>,
+    direction: Option<String>,
+    top_down: bool,
 }
 
 #[derive(Deserialize)]
@@ -103,6 +113,7 @@ pub(super) fn trace_raw_routes(
         labels,
         nearby,
         frames,
+        ranks,
     } = capture;
     let nearby_count = nearby.len();
     let mut node_ids_with_nearby = vec![0; nearby_count];
@@ -152,13 +163,28 @@ pub(super) fn trace_raw_routes(
         if nearby_count != 0 || include_balance {
             return Err("compound raw routing does not take nearby nodes or flat balancing".into());
         }
-        graph = rectangular_compound_linked_visibility(
-            &all_nodes,
-            &frame.parents,
-            &frame.containers,
-            &pairs,
-            &frame.incident,
-        )?;
+        graph = if let Some(ranked) = &ranks {
+            rectangular_ranked_compound_linked_visibility(
+                &all_nodes,
+                &frame.parents,
+                &frame.incident,
+                RankedVisibility {
+                    ids: &node_ids_with_nearby,
+                    levels: &ranked.levels,
+                    direction: ranked.direction.as_deref(),
+                    containers: &frame.containers,
+                    edges: &pairs,
+                },
+            )?
+        } else {
+            rectangular_compound_linked_visibility(
+                &all_nodes,
+                &frame.parents,
+                &frame.containers,
+                &pairs,
+                &frame.incident,
+            )?
+        };
         search = FlatSearch::new_with_containers(
             &graph,
             &all_nodes,
@@ -199,11 +225,17 @@ pub(super) fn trace_raw_routes(
     let point = |point: Point| [point.x, point.y];
     let mut work = usize::MAX;
     let mut flavors = Vec::new();
-    for flavor in [
-        Flavor::ShortestToLongest,
-        Flavor::LongestToShortest,
-        Flavor::Default,
-    ] {
+    let top_down = ranks.as_ref().is_some_and(|group| group.top_down);
+    let prototypes: &[Flavor] = if top_down {
+        &[Flavor::TopDownLeftRight]
+    } else {
+        &[
+            Flavor::ShortestToLongest,
+            Flavor::LongestToShortest,
+            Flavor::Default,
+        ]
+    };
+    for &flavor in prototypes {
         let routed = search
             .route_flavor_with_fixed_loops(
                 flavor,
@@ -241,9 +273,23 @@ pub(super) fn trace_raw_routes(
             routes,
         });
     }
-    let selected = search
-        .select_flavor_with_fixed_loops(&node_ids_with_nearby, &edges, &fixed_loops, &mut work)?
-        .ok_or("ordinary native routing did not resolve a winning flavor")?;
+    let selected = if top_down {
+        search.route_flavor_with_fixed_loops(
+            Flavor::TopDownLeftRight,
+            &node_ids_with_nearby,
+            &edges,
+            &fixed_loops,
+            &mut work,
+        )?
+    } else {
+        search.select_flavor_with_fixed_loops(
+            &node_ids_with_nearby,
+            &edges,
+            &fixed_loops,
+            &mut work,
+        )?
+    }
+    .ok_or("ordinary native routing did not resolve a winning flavor")?;
     let materialized = search.materialize_selected_routes(&selected, &edges, &mut work)?;
     let mut raw_points = vec![Vec::new(); materialized.len()];
     for route in &materialized {

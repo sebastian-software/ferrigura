@@ -23,10 +23,15 @@ mod links;
 mod ports;
 #[doc(hidden)]
 pub mod priority_queue;
+mod ranked;
 pub(crate) use ports::cylinder_arc_depth;
 pub use ports::{
     D2ShapeKind, PortShape, PortSide, PositionedD2Shape, ShapePort, positioned_shape_ports,
     positioned_table_column_port,
+};
+pub use ranked::{
+    RankedVisibility, rectangular_ranked_compound_linked_visibility,
+    rectangular_ranked_visibility_seed,
 };
 #[doc(hidden)]
 pub mod search;
@@ -93,41 +98,38 @@ pub fn rectangular_compound_visibility_seed(
     edges: &[[usize; 2]],
     stage: CompoundVisibilityStage,
 ) -> Result<VisibilitySeed, Error> {
-    if edges.len() > super::MAX_EDGES {
-        return Err(Error::WorkLimit);
-    }
-    if parents.len() != nodes.len() || containers.len() != nodes.len() {
+    compound_visibility_seed(nodes, parents, containers, edges, stage, None)
+}
+
+fn compound_visibility_seed(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+    stage: CompoundVisibilityStage,
+    shapes: Option<&[PortShape]>,
+) -> Result<VisibilitySeed, Error> {
+    let with_ports = compound_port_inventory(nodes.len(), parents, containers, edges)?;
+    if shapes.is_some_and(|shapes| shapes.len() != nodes.len()) {
         return Err(Error::InvalidGraph);
     }
+    if shapes.is_some_and(|shapes| {
+        shapes
+            .iter()
+            .zip(containers)
+            .any(|(&shape, &container)| container && shape != PortShape::Square)
+    }) {
+        return Err(Error::UnsupportedGraph);
+    }
     let bounds = rectangle_bounds(nodes)?;
-    let siblings = |index: usize| parents[index].unwrap_or(nodes.len());
-    let mut connected_scopes = vec![false; nodes.len() + 1];
-    for &parent in parents.iter().flatten() {
-        if containers.get(parent) != Some(&true) {
-            return Err(Error::InvalidGraph);
-        }
-    }
-    for index in 0..parents.len() {
-        let mut path = parents[index];
-        let mut depth = 0;
-        while let Some(parent) = path {
-            depth += 1;
-            if depth >= parents.len() {
-                return Err(Error::InvalidGraph);
-            }
-            path = parents[parent];
-        }
-    }
-    for &owner in edges.iter().flatten() {
-        if owner >= nodes.len() {
-            return Err(Error::InvalidGraph);
-        }
-        connected_scopes[siblings(owner)] = true;
-    }
-    let with_ports: Vec<_> = (0..nodes.len())
-        .map(|node| connected_scopes[siblings(node)])
-        .collect();
-    let mut seed = visibility_seed(nodes, &bounds, 0, Some(&with_ports), Some(containers), None);
+    let mut seed = visibility_seed(
+        nodes,
+        &bounds,
+        0,
+        Some(&with_ports),
+        Some(containers),
+        shapes,
+    );
     if !matches!(stage, CompoundVisibilityStage::Seed) {
         edge_points::add(&mut seed, &bounds, 0, edges, Some(containers));
     }
@@ -146,6 +148,48 @@ pub fn rectangular_compound_visibility_seed(
     Ok(seed)
 }
 
+fn compound_port_inventory(
+    node_count: usize,
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+) -> Result<Vec<bool>, Error> {
+    if edges.len() > super::MAX_EDGES {
+        return Err(Error::WorkLimit);
+    }
+    if parents.len() != node_count || containers.len() != node_count {
+        return Err(Error::InvalidGraph);
+    }
+    let siblings = |index: usize| parents[index].unwrap_or(node_count);
+    let mut connected_scopes = vec![false; node_count + 1];
+    for &parent in parents.iter().flatten() {
+        if containers.get(parent) != Some(&true) {
+            return Err(Error::InvalidGraph);
+        }
+    }
+    for index in 0..parents.len() {
+        let mut path = parents[index];
+        let mut depth = 0;
+        while let Some(parent) = path {
+            depth += 1;
+            if depth >= parents.len() {
+                return Err(Error::InvalidGraph);
+            }
+            path = parents[parent];
+        }
+    }
+    for &owner in edges.iter().flatten() {
+        if owner >= node_count {
+            return Err(Error::InvalidGraph);
+        }
+        connected_scopes[siblings(owner)] = true;
+    }
+    let with_ports: Vec<_> = (0..node_count)
+        .map(|node| connected_scopes[siblings(node)])
+        .collect();
+    Ok(with_ports)
+}
+
 /// Builds direct tunnels between positioned rectangular compound endpoints.
 /// # Errors
 /// Returns an error for malformed ownership or out-of-bounds geometry.
@@ -156,6 +200,17 @@ pub fn rectangular_compound_tunnel_visibility(
     edges: &[[usize; 2]],
     incident: &[Vec<usize>],
 ) -> Result<TunnelVisibility, Error> {
+    compound_tunnel_visibility(nodes, parents, containers, edges, incident, None)
+}
+
+fn compound_tunnel_visibility(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+    incident: &[Vec<usize>],
+    shapes: Option<&[PortShape]>,
+) -> Result<TunnelVisibility, Error> {
     if incident.len() != nodes.len()
         || incident.iter().enumerate().any(|(node, slots)| {
             slots
@@ -165,12 +220,13 @@ pub fn rectangular_compound_tunnel_visibility(
     {
         return Err(Error::InvalidGraph);
     }
-    let seed = rectangular_compound_visibility_seed(
+    let seed = compound_visibility_seed(
         nodes,
         parents,
         containers,
         edges,
         CompoundVisibilityStage::BoundaryPoints,
+        shapes,
     )?;
     let bounds = rectangle_bounds(nodes)?;
     Ok(tunnels::add_in_scope(
@@ -183,7 +239,7 @@ pub fn rectangular_compound_tunnel_visibility(
             containers,
         }),
         Some(incident),
-        (&[], None),
+        (&[], shapes),
     ))
 }
 
@@ -198,7 +254,18 @@ pub fn rectangular_compound_linked_visibility(
     edges: &[[usize; 2]],
     incident: &[Vec<usize>],
 ) -> Result<LinkedVisibility, Error> {
-    let seed = rectangular_compound_tunnel_visibility(nodes, parents, containers, edges, incident)?;
+    compound_linked_visibility(nodes, parents, containers, edges, incident, None)
+}
+
+pub(crate) fn compound_linked_visibility(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+    incident: &[Vec<usize>],
+    shapes: Option<&[PortShape]>,
+) -> Result<LinkedVisibility, Error> {
+    let seed = compound_tunnel_visibility(nodes, parents, containers, edges, incident, shapes)?;
     let bounds = rectangle_bounds(nodes)?;
     Ok(links::connect_in_scope(
         seed,
@@ -226,16 +293,24 @@ fn visibility_seed(
     containers: Option<&[bool]>,
     shapes: Option<&[PortShape]>,
 ) -> VisibilitySeed {
+    let order = (0..nodes.len()).filter(|&node| with_ports.is_none_or(|active| active[node]));
+    let mut seed = ports_in_order(nodes, order, shapes);
+    add_intersections(&mut seed.vertices, bounds, nearby, containers);
+    seed
+}
+
+fn ports_in_order(
+    nodes: &[NodeGeometry],
+    order: impl Iterator<Item = usize>,
+    shapes: Option<&[PortShape]>,
+) -> VisibilitySeed {
     let mut seed = VisibilitySeed {
         vertices: Vec::with_capacity(SLOTS_PER_RECTANGLE * nodes.len()),
-        ports_by_node: Vec::with_capacity(nodes.len()),
+        ports_by_node: vec![Vec::new(); nodes.len()],
     };
     let mut occupied = HashMap::with_capacity(SLOTS_PER_RECTANGLE * nodes.len());
-    for (index, node) in nodes.iter().enumerate() {
-        if with_ports.is_some_and(|active| !active[index]) {
-            seed.ports_by_node.push(Vec::new());
-            continue;
-        }
+    for index in order {
+        let node = &nodes[index];
         let shape = shapes.map_or(PortShape::Square, |shapes| shapes[index]);
         let mut ports = Vec::with_capacity(shape.port_count());
         for snap in positioned_shape_ports(shape, node) {
@@ -261,9 +336,8 @@ fn visibility_seed(
             }
             ports.push(port);
         }
-        seed.ports_by_node.push(ports);
+        seed.ports_by_node[index] = ports;
     }
-    add_intersections(&mut seed.vertices, bounds, nearby, containers);
     seed
 }
 

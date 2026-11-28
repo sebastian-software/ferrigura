@@ -2,6 +2,7 @@
 // Ported from D2 TALA b463ea5, internal/placement/node_placement.go.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde::Serialize;
 
@@ -35,7 +36,8 @@ pub(in crate::layout_graph) fn place_all(
     if graph.nodes.len() <= 1 || graph.edges.iter().any(|edge| edge.from == edge.to) {
         return Err(Error::UnsupportedGraph);
     }
-    let plan = ScopePlan::new(graph)?;
+    let topology = graph.tree_preprocess()?;
+    let plan = ScopePlan::for_topology(graph, &topology, false)?;
     let node_slots = graph
         .nodes
         .iter()
@@ -48,6 +50,9 @@ pub(in crate::layout_graph) fn place_all(
         .enumerate()
         .map(|(slot, edge)| (edge.id, slot))
         .collect();
+    let mut near_work = MAX_NEAR_WORK;
+    let common_uncles =
+        super::common_uncle::common_uncle_siblings(graph, &topology, &mut near_work)?;
     let state = LocalInputs {
         input,
         graph,
@@ -55,6 +60,7 @@ pub(in crate::layout_graph) fn place_all(
         node_slots: &node_slots,
         edge_slots: &edge_slots,
         interiors: &HashMap::new(),
+        common_uncles: &common_uncles,
     };
     let mut positioned: HashMap<_, _> = positioned_frames
         .iter()
@@ -63,7 +69,6 @@ pub(in crate::layout_graph) fn place_all(
     if positioned.len() != positioned_frames.len() {
         return Err(Error::InvalidGraph);
     }
-    let mut near_work = MAX_NEAR_WORK;
     let mut herds = Herds::new(graph, &node_slots, &[])?;
     let mut placed = Vec::new();
     for visit in plan.visits() {
@@ -119,6 +124,7 @@ pub(super) struct LocalInputs<'a> {
     pub node_slots: &'a HashMap<i64, usize>,
     pub edge_slots: &'a HashMap<i64, usize>,
     pub interiors: &'a HashMap<i64, Vec<PlacedBody>>,
+    pub common_uncles: &'a [Option<Arc<[usize]>>],
 }
 
 pub(super) struct ScopedChildren {
@@ -174,8 +180,31 @@ pub(super) fn place_children(
                 abductions,
                 descendants,
             });
-        let mut placed =
-            optimize_scoped_bodies(&part.graph, seed, part.order(), &nears, &herd_sides, frames)?;
+        let common_uncles = part
+            .node_ids
+            .iter()
+            .map(|id| match &state.common_uncles[state.node_slots[id]] {
+                None => Ok(Vec::new()),
+                Some(siblings) => siblings
+                    .iter()
+                    .map(|&sibling| {
+                        local
+                            .get(&state.authored.nodes[sibling].id)
+                            .copied()
+                            .ok_or(Error::UnsupportedGraph)
+                    })
+                    .collect(),
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let mut placed = optimize_scoped_bodies(
+            &part.graph,
+            seed,
+            part.order(),
+            &nears,
+            &herd_sides,
+            frames,
+            common_uncles,
+        )?;
         if let Some((descendants, _)) = &geometry {
             mirrored.extend(direct_compound_component(
                 state,

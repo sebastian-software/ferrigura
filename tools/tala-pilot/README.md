@@ -321,7 +321,9 @@ connections and preserve agreement across all directed edges.
 The pinned observer reports the selected seed and the actual acceptance
 decision. The check compares public native nodes, routes, and label positions
 with the unchanged Go output, and confirms whether the result kept the
-ordinary geometry for that seed.
+ordinary geometry for that seed. One compound witness also checks that a
+later route repair removes two unnecessary container wall crossings without
+changing the selected placement.
 
 ```sh
 node tools/tala-pilot/trace-overlay.mjs \
@@ -331,6 +333,45 @@ GOFLAGS=-overlay=/tmp/ferrigura-tala-orientation/overlay.json \
   /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-orientation-reference
 node tools/tala-pilot/check-selected-orientation.mjs \
   /tmp/ferrigura-tala-reference /tmp/ferrigura-tala-orientation-reference \
+  tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
+### Rigid compound placement
+
+The rigid-compound observer captures the selected layout's outer blocks,
+descendant port offsets, directed ranking graph and proposed translation. The
+native checkpoint independently solves the weighted DAG, places the ranked
+blocks, and checks the rank coordinates and objective against Go. The check
+also verifies boundary ordering and translation for every descendant. The
+accepted public layouts include a relocated frame that retains its interior
+routes, an exterior corridor that contracts after the rigid trial wins, and
+two shared port fans whose changed edges are recorded by the Go observer.
+
+```sh
+node tools/tala-pilot/trace-overlay.mjs \
+  /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-rigid rigid-compound
+GOFLAGS=-overlay=/tmp/ferrigura-tala-rigid/overlay.json \
+  tools/tala-pilot/reference/build.sh \
+  /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-rigid-reference
+node tools/tala-pilot/check-rigid-compound.mjs \
+  /tmp/ferrigura-tala-reference /tmp/ferrigura-tala-rigid-reference \
+  tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
+The ranked visibility check captures each isolated hierarchy's rectangle ports,
+boundary layers, and rank lanes before merging them into the complete routing
+graph. It checks the ordered vertices, merged link geometry and port owners.
+Run `check-ranked-raw-routes.mjs` with the `trace-raw-routes.mjs` Go binary
+to verify the subsequent ranked routing flavor and its materialized paths.
+
+```sh
+node tools/tala-pilot/trace-overlay.mjs \
+  /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-ranked-visibility ranked-visibility
+GOFLAGS=-overlay=/tmp/ferrigura-tala-ranked-visibility/overlay.json \
+  tools/tala-pilot/reference/build.sh \
+  /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-ranked-visibility-reference
+node tools/tala-pilot/check-ranked-visibility.mjs \
+  /tmp/ferrigura-tala-reference /tmp/ferrigura-tala-ranked-visibility-reference \
   tools/tala-pilot/rust/target/debug/ferrigura-tala
 ```
 

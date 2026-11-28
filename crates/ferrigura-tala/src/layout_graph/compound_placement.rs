@@ -10,6 +10,7 @@ use super::hierarchy_preprocess::{Abduction, Scope};
 use super::{LayoutGraph, Shape, tree_preprocess::TreePreprocess};
 use crate::Error;
 
+mod common_uncle;
 pub(super) mod fitting;
 mod herding;
 pub(super) mod leaf;
@@ -77,7 +78,10 @@ impl ScopePlan {
         trees: &TreePreprocess,
         allow_unary_leaf: bool,
     ) -> Result<Self, Error> {
-        if graph.nodes.iter().any(|node| node.shape != Shape::Square)
+        if graph
+            .nodes
+            .iter()
+            .any(|node| !node.children.is_empty() && node.shape != Shape::Square)
             || trees.nodes.len() != graph.nodes.len()
             || trees.edges.len() != graph.edges.len()
             || !graph.leaf_clusters(trees, &[])?.clusters.is_empty()

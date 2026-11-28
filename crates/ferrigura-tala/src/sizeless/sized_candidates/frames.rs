@@ -61,7 +61,16 @@ fn optimizer_with_frames(
     abductions: &[FrameAbduction],
 ) -> Result<SizedOptimizer, Error> {
     let mut optimizer = SizedOptimizer::new_with_proximity(graph, seed, order, nears, herds)?;
-    if frame_ids.len() != graph.nodes.len()
+    set_frame_metadata(&mut optimizer, frame_ids, abductions)?;
+    Ok(optimizer)
+}
+
+fn set_frame_metadata(
+    optimizer: &mut SizedOptimizer,
+    frame_ids: &[i64],
+    abductions: &[FrameAbduction],
+) -> Result<(), Error> {
+    if frame_ids.len() != optimizer.state.nodes.len()
         || abductions.iter().any(|edge| {
             edge.from >= frame_ids.len()
                 || edge.to >= frame_ids.len()
@@ -80,7 +89,7 @@ fn optimizer_with_frames(
     }
     optimizer.abductions = abductions.to_vec();
     optimizer.frame_ids = frame_ids.to_vec();
-    Ok(optimizer)
+    Ok(())
 }
 
 pub struct FrameScoring<'a> {
@@ -183,24 +192,16 @@ pub(crate) fn optimize_scoped_bodies(
     nears: &[Vec<usize>],
     herds: &[Option<HerdSide>],
     frames: Option<FrameScoring<'_>>,
+    common_uncles: Vec<Vec<usize>>,
 ) -> Result<ScopedBodies, Error> {
-    let mut optimizer = if let Some(frames) = frames {
-        let mut optimizer = optimizer_with_frames(
-            graph,
-            seed,
-            order,
-            nears,
-            herds,
-            frames.ids,
-            frames.abductions,
-        )?;
+    let mut optimizer =
+        SizedOptimizer::new_with_scope_proximity(graph, seed, order, nears, herds, common_uncles)?;
+    if let Some(frames) = frames {
+        set_frame_metadata(&mut optimizer, frames.ids, frames.abductions)?;
         optimizer
             .scorer
             .set_frames(frames.ids, frames.descendants, frames.abductions)?;
-        optimizer
-    } else {
-        SizedOptimizer::new_with_proximity(graph, seed, order, nears, herds)?
-    };
+    }
     super::compaction::run_sized_optimizer(&mut optimizer, graph.edges.len(), false, |_, _, _| {})?;
     let fences = (0..optimizer.state.nodes.len())
         .map(|node| optimizer.scorer.herd_fence(node))

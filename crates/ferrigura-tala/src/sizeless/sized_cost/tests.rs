@@ -46,6 +46,7 @@ fn fixture(n: usize, incoming: &[bool]) -> EdgeCost {
         turn_cost: 1.0,
         max_edge_length: 0.0,
         obstacle_order: (0..n).collect(),
+        common_uncles: Vec::new(),
         nears: Vec::new(),
         herds: Vec::new(),
         herd_fences: [0.0; 4],
@@ -242,6 +243,8 @@ fn whole_node_score_includes_live_flow_only_in_sized_placement() {
         let cost = GridCost {
             adjacency,
             nears: &[],
+            common_uncles: &[],
+            measured: &graphs[0].nodes,
             direction: None,
             penalize_direction: false,
         };

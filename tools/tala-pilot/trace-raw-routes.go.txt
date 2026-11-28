@@ -34,6 +34,13 @@ type pilotRawInput struct {
     Labels []*pilotRawRectangle `json:"labels"`
     Nearby []pilotRawNode `json:"nearby,omitempty"`
     Frames *pilotRawFrames `json:"frames,omitempty"`
+    Ranks *pilotRawRanks `json:"ranks,omitempty"`
+}
+
+type pilotRawRanks struct {
+    Levels []*int `json:"levels"`
+    Direction *string `json:"direction"`
+    TopDown bool `json:"topDown"`
 }
 
 type pilotRawFrames struct {
@@ -69,9 +76,36 @@ func startPilotRawRoutes(router *ovgEdgeRouter) *pilotRawTrace {
     trace := &pilotRawTrace{Flavor: router.flavor, edgeIndices: make(map[*layoutgraph.Edge]int)}
     nodeIndices := make(map[*layoutgraph.Node]int)
     containsFrames := false
+    var hierarchy *layoutgraph.Hierarchy
+    if os.Getenv("TALA_PILOT_TRACE_RANKED_RAW_ROUTES") == "1" {
+        for _, node := range graph.Nodes {
+            if node.Container == nil && node.IsContainer() && node.Hierarchy != nil {
+                hierarchy = node.Hierarchy
+                break
+            }
+        }
+    }
+    if hierarchy != nil {
+        ranks := &pilotRawRanks{Levels:make([]*int,len(graph.Nodes)), TopDown: graph.Nodes[0].Hierarchy != nil}
+        for i, node := range graph.Nodes {
+            if node.Hierarchy != nil && node.Hierarchy != hierarchy { return nil }
+            if level, ok := hierarchy.Levels()[node]; ok {
+                ranks.Levels[i] = &level
+            }
+        }
+        var direction string
+        switch graph.Direction(nil) {
+        case geo.Left: direction = "RL"
+        case geo.Right: direction = "LR"
+        case geo.Top: direction = "BT"
+        case geo.Bottom: direction = "TB"
+        }
+        if direction != "" { ranks.Direction = &direction }
+        trace.Input.Ranks = ranks
+    }
     for i, node := range graph.Nodes {
         if node.Shape.GetType() != "Square" || node.IsInvisible ||
-            node.Sequence != nil || node.FixedTopLeft != nil || node.Hierarchy != nil {
+            node.Sequence != nil || node.FixedTopLeft != nil || node.Hierarchy != nil && hierarchy == nil {
             return nil
         }
         containsFrames = containsFrames || node.IsContainer()

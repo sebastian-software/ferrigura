@@ -1,0 +1,60 @@
+// Read both sides of the rigid placement without changing the proposal.
+func tracePilotRigidCompound(stage string, g, proxy *layoutgraph.Graph, blocks []*compoundBlock, interfaces []compoundInterface) {
+	if os.Getenv("TALA_PILOT_TRACE_RIGID_COMPOUND") != "1" {
+		return
+	}
+	blockIndex := make(map[*compoundBlock]int, len(blocks))
+	roots := make([]string, len(blocks))
+	ids := make([]int64, len(blocks))
+	ranks := make([]any, len(blocks))
+	slots := make(map[layoutgraph.EntityID]int, len(blocks))
+	for i, b := range blocks {
+		blockIndex[b] = i
+		slots[b.proxy.ID] = i
+		roots[i] = b.original.DebugID()
+		ids[i] = int64(b.proxy.ID)
+		ranks[i] = map[string]any{"level": b.proxy.HierarchyLevel(), "origin": b.proxy.TopLeft}
+	}
+	ports := make([]any, 0, len(interfaces))
+	for _, edge := range g.Edges {
+		from, to := edge.From, edge.To
+		for from.Container != nil {
+			from = from.Container
+		}
+		for to.Container != nil {
+			to = to.Container
+		}
+		if from == to {
+			continue
+		}
+		port := interfaces[len(ports)]
+		ports = append(ports, map[string]any{
+			"owners": [2]int{blockIndex[port.from], blockIndex[port.to]},
+			"offsets": [2]geo.Point{port.fromOffset, port.toOffset},
+			"arrows": [2]bool{edge.HasArrowTo(edge.From), edge.HasArrowTo(edge.To)},
+		})
+	}
+	nodes := make([]any, 0, len(g.Nodes))
+	for _, n := range g.Nodes {
+		nodes = append(nodes, map[string]any{
+			"id": n.DebugID(), "x": n.TopLeft.X, "y": n.TopLeft.Y, "width": n.Width, "height": n.Height,
+		})
+	}
+	var dag []any
+	if stage == "placed" {
+		prepared, err := makeSimpleDAG(context.Background(), proxy)
+		if err != nil {
+			panic(err)
+		}
+		for _, edge := range prepared.Edges {
+			dag = append(dag, map[string]any{
+				"owners": [2]int{slots[edge.From.ID], slots[edge.To.ID]}, "weight": edge.HierarchyRankWeight(),
+			})
+		}
+	}
+	if data, err := json.Marshal(map[string]any{
+		"roots": roots, "ids": ids, "ranks": ranks, "nodes": nodes, "interfaces": ports, "dag": dag,
+	}); err == nil {
+		fmt.Fprintf(os.Stderr, "TALA_PILOT_RIGID_COMPOUND %s %s\n", stage, data)
+	}
+}

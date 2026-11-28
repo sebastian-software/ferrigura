@@ -38,6 +38,12 @@
   "candidate_test.go#TestOptionalSeedCandidatePreservesValidIncumbent": [
     "seed_selection::refinement::tests::optional_seed_candidate_preserves_valid_incumbent"
   ],
+  "internal/engine/compound_admission_test.go#TestCompoundAdmissionDirectionReversalAndRigidTranslation": [
+    "compound::rigid::tests::compound_admission_direction_reversal_and_rigid_translation"
+  ],
+  "internal/engine/compound_admission_test.go#TestCompoundAdmissionTouchingAndDegenerateSpans": [
+    "compound::rigid::tests::compound_admission_touching_and_degenerate_spans"
+  ],
   "internal/grouping/clusters_atomicity_test.go#TestAddClustersPreservesExternalRandomConsumption": [
     "layout_graph::cluster_workspace::tests::preserves_external_random_consumption"
   ],
@@ -58,6 +64,30 @@
   ],
   "internal/grouping/clusters_test.go#TestMultipleSharedAdjacent": [
     "layout_graph::leaf_clusters::tests::multiple_shared_adjacent"
+  ],
+  "internal/hierarchy/compound_test.go#TestCompoundOrderingUsesBoundaryOffsets": [
+    "compound::rigid::tests::compound_ordering_uses_boundary_offsets"
+  ],
+  "internal/hierarchy/discovery_correctness_test.go#TestMakeSimpleDAGPreservesSourcesAndSinks": [
+    "compound::rigid::dag::tests::make_simple_dag_preserves_sources_and_sinks"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGFindsOptimalRanks": [
+    "compound::rigid::rank::tests::rank_dag_finds_optimal_ranks"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGImprovesLongestPathThroughSimplexExchange": [
+    "compound::rigid::rank::tests::rank_dag_improves_longest_path_through_simplex_exchange"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGPreservesParallelEdgeRankWeight": [
+    "compound::rigid::rank::tests::rank_dag_preserves_parallel_edge_rank_weight"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGRejectsCycles": [
+    "compound::rigid::rank::tests::rank_dag_rejects_cycles"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGTieUsesSimplexBasisWithoutSecondaryPostpass": [
+    "compound::rigid::rank::tests::rank_dag_tie_uses_simplex_basis_without_secondary_postpass"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGUsesDeterministicNormalizedOptimum": [
+    "compound::rigid::rank::tests::rank_dag_uses_deterministic_normalized_optimum"
   ],
   "internal/labeling/placement_test.go#TestFindSharedSegments": [
     "labeling::ordinary::tests::shared_route_intervals_match_all_three_pinned_go_overlaps"
@@ -434,6 +464,12 @@
   "internal/placementcost/symmetry_test.go#TestSourceArrowDistanceMatchesEquivalentTargetArrow": [
     "sizeless::sized_cost::label_counts::tests::source_arrow_and_reversed_target_arrow_have_identical_direction_cost"
   ],
+  "internal/proximity/common_uncle_test.go#TestCommonUncleTieAcrossContainers": [
+    "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery"
+  ],
+  "internal/proximity/proximity_test.go#TestCommonUncleSiblingsUsesLargestGroup": [
+    "layout_graph::compound_placement::common_uncle::tests::common_uncle_siblings_use_the_largest_group"
+  ],
   "internal/quality/inspection_test.go#TestInteriorCrossingsDistinguishForksFromThroughCrossings": [
     "quality::routes::inspection_tests::interior_crossings_distinguish_forks_from_through_crossings"
   ],
@@ -536,6 +572,18 @@
   "internal/routing/graph_test.go#TestHasSharpAngleToBorder": [
     "ovg_seed::flat_search::line::tests::distinguishes_sharp_border_angles_in_both_travel_directions"
   ],
+  "internal/routing/hierarchy_corridors_test.go#TestHierarchyCorridorKeepsPerimeterClearance": [
+    "ovg_seed::flat_search::hierarchy_corridors::tests::keeps_perimeter_clearance_in_both_orientations"
+  ],
+  "internal/routing/hierarchy_corridors_test.go#TestHierarchyCorridorSeparatesLongUnmarkedExit": [
+    "ovg_seed::flat_search::hierarchy_corridors::tests::separates_only_a_long_unmarked_departure_with_ink_clearance"
+  ],
+  "internal/routing/hierarchy_corridors_test.go#TestHierarchyCorridorStraightensFacingBoxPorts": [
+    "ovg_seed::flat_search::hierarchy_corridors::tests::straightens_facing_box_ports_only_when_clear_and_automatic"
+  ],
+  "internal/routing/hierarchy_fan_clearance_test.go#TestRefineHierarchyFanPortsGuardsTheLocalStrip": [
+    "ovg_seed::flat_search::hierarchy_corridors::fan::tests::guards_the_fan_strip_against_nodes_captions_routes_corners_and_capacity"
+  ],
   "internal/routing/loop_router_correctness_test.go#TestRouteLoopsSupportsAllFourArrowCategories": [
     "routing::upstream_tests::routes_all_four_raw_arrowhead_categories_on_distinct_corners"
   ],
@@ -568,6 +616,9 @@
   ],
   "internal/routing/nudge_channels_test.go#TestNudgeChannelsBalancesFourPointRoutesAndPreservesPorts": [
     "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_balances_four_point_routes_and_preserves_ports"
+  ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsDoesNotTradeNodeClearanceForShorterWire": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_preserves_nested_node_clearance_when_shortening_routes"
   ],
   "internal/routing/nudge_channels_test.go#TestNudgeChannelsKeepsSharedTrunksAndUnrelatedLockedRoutes": [
     "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_keeps_shared_trunks_and_unrelated_locked_routes"

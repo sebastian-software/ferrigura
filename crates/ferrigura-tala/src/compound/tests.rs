@@ -39,12 +39,26 @@ fn optional_orientation_keeps_or_replaces_the_complete_selected_seed() {
         );
         let selected = workspace.select().unwrap();
         assert_eq!(selected.seed, fixture.seed, "{}", fixture.name);
-        assert_eq!(
-            selected.layout == ordinary.candidate.output.layout,
-            fixture.outcome != "accepted",
-            "{}",
-            fixture.name
-        );
+        if let Some(refined) = &fixture.refined_edge {
+            let retained = &ordinary.candidate.output.layout;
+            assert_eq!(selected.layout.nodes, retained.nodes, "{}", fixture.name);
+            let changed = selected
+                .layout
+                .edges
+                .iter()
+                .zip(&retained.edges)
+                .filter(|(selected, ordinary)| selected != ordinary)
+                .map(|(selected, _)| &selected.id)
+                .collect::<Vec<_>>();
+            assert_eq!(changed, [refined], "{}", fixture.name);
+        } else {
+            assert_eq!(
+                selected.layout == ordinary.candidate.output.layout,
+                fixture.outcome != "accepted",
+                "{}",
+                fixture.name
+            );
+        }
         assert_eq!(
             selected.layout,
             crate::layout(&input).unwrap(),

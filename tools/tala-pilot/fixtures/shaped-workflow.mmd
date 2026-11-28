@@ -1,0 +1,15 @@
+flowchart LR
+  subgraph review["Review"]
+    prepare[(Prepare)]
+    verify{{Verify}}
+    publish{Publish}
+    prepare --> verify --> publish --> prepare
+  end
+  subgraph release["Release"]
+    queue{{Queue}}
+    approve{Approve}
+    store((Store))
+    queue --> approve --> store --> queue
+  end
+  verify --> queue
+  approve --> prepare

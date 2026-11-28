@@ -495,7 +495,7 @@ fn is_s_shaped(points: &[Point]) -> bool {
     points.len() == 4 && !is_u_shaped(points)
 }
 
-fn is_u_shaped(points: &[Point]) -> bool {
+pub(super) fn is_u_shaped(points: &[Point]) -> bool {
     let &[start, first, second, end] = points else {
         return false;
     };

@@ -16,6 +16,7 @@ use super::{OrdinaryEdge, PortShape, Rectangle, shape_for};
 
 mod constraints;
 use constraints::{Arc, Bounds, Limits, find_limits, spacing};
+use safety::RouteObstacles;
 pub(super) mod safety;
 pub use safety::{PositionedText, TextOwner, count_text_occlusions};
 
@@ -160,18 +161,21 @@ pub fn nudge_edge_channels(
     work: &mut usize,
     text_occlusions: impl Fn(&[Vec<Point>], &mut usize) -> Result<usize, Error>,
 ) -> Result<(), Error> {
-    nudge_edge_channels_with_shapes(nodes, edges, paths, None, work, text_occlusions)
+    nudge_edge_channels_with_obstacles(
+        RouteObstacles::flat(nodes, edges),
+        paths,
+        work,
+        text_occlusions,
+    )
 }
 
-pub(crate) fn nudge_edge_channels_with_shapes(
-    nodes: &[NodeGeometry],
-    edges: &[OrdinaryEdge],
+pub(crate) fn nudge_edge_channels_with_obstacles(
+    obstacles: RouteObstacles<'_>,
     paths: &mut [Vec<Point>],
-    shapes: Option<&[PortShape]>,
     work: &mut usize,
     text_occlusions: impl Fn(&[Vec<Point>], &mut usize) -> Result<usize, Error>,
 ) -> Result<(), Error> {
-    match nudge_stage(nodes, edges, paths, shapes, work, text_occlusions) {
+    match nudge_stage(obstacles, paths, work, text_occlusions) {
         Err(Error::WorkLimit) => Ok(()),
         result => result,
     }
@@ -192,18 +196,22 @@ fn channel_input_is_too_large(nodes: usize, edges: usize, paths: &[Vec<Point>]) 
 }
 
 fn nudge_stage(
-    nodes: &[NodeGeometry],
-    edges: &[OrdinaryEdge],
+    obstacles: RouteObstacles<'_>,
     paths: &mut [Vec<Point>],
-    shapes: Option<&[PortShape]>,
     work: &mut usize,
     text_occlusions: impl Fn(&[Vec<Point>], &mut usize) -> Result<usize, Error>,
 ) -> Result<(), Error> {
+    let RouteObstacles {
+        nodes,
+        edges,
+        shapes,
+        ..
+    } = obstacles;
     if channel_input_is_too_large(nodes.len(), edges.len(), paths) {
         return Ok(());
     }
     if edges.len() != paths.len()
-        || shapes.is_some_and(|shapes| shapes.len() != nodes.len())
+        || !obstacles.has_valid_inventory()
         || edges
             .iter()
             .flat_map(|edge| edge.owners)
@@ -228,19 +236,18 @@ fn nudge_stage(
         return Err(Error::InvalidGraph);
     }
     let mut staged = paths.to_vec();
-    let rectangular = |node| shape_for(shapes, node) == PortShape::Square;
     for axis in [MoveAxis::X, MoveAxis::Y] {
         let problem = build_problem(nodes, edges, &staged, shapes, axis, work)?;
         if problem.groups.is_empty() {
             continue;
         }
         let baseline = staged.clone();
-        let before = safety::inspect(nodes, edges, &staged, rectangular, work)?;
+        let before = obstacles.inspect(&staged, work)?;
         let before_occlusions = text_occlusions(&staged, work)?;
-        if !apply_problem(nodes, &mut staged, &problem, axis, work)? {
+        if !apply_problem(obstacles, &mut staged, &problem, axis, work)? {
             continue;
         }
-        let after = safety::inspect(nodes, edges, &staged, rectangular, work)?;
+        let after = obstacles.inspect(&staged, work)?;
         let after_occlusions = text_occlusions(&staged, work)?;
         if after.obstructions > before.obstructions
             || after.crossings > before.crossings
@@ -489,7 +496,7 @@ fn components(problem: &Problem) -> Vec<Vec<usize>> {
 type Proposal = BTreeMap<RoutePoint, Point>;
 
 fn apply_problem(
-    nodes: &[NodeGeometry],
+    obstacles: RouteObstacles<'_>,
     paths: &mut [Vec<Point>],
     problem: &Problem,
     axis: MoveAxis,
@@ -517,7 +524,7 @@ fn apply_problem(
                 })
             })
             .collect::<Vec<_>>();
-        if let Some(proposal) = best_proposal(nodes, paths, &groups, &arcs, axis, work)? {
+        if let Some(proposal) = best_proposal(obstacles, paths, &groups, &arcs, axis, work)? {
             for (position, point) in proposal {
                 step(work)?;
                 paths[position.route][position.point] = point;
@@ -529,7 +536,7 @@ fn apply_problem(
 }
 
 fn best_proposal(
-    nodes: &[NodeGeometry],
+    obstacles: RouteObstacles<'_>,
     paths: &[Vec<Point>],
     groups: &[&Group],
     arcs: &[Arc],
@@ -578,7 +585,7 @@ fn best_proposal(
             {
                 continue;
             }
-            if safety::proposal_safe(nodes, paths, &proposal, work)? {
+            if safety::proposal_safe(obstacles, paths, &proposal, work)? {
                 best = Some(proposal);
                 best_length = length;
                 best_gap = gap;

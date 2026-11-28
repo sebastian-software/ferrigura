@@ -42,7 +42,7 @@ pub fn transition_with_nears(
 ) -> Result<Vec<NodeGeometry>, Error> {
     let ranks = order_ranks(graph.nodes.len(), entity_order)?;
     let nears = ordered_nears(nears, &ranks)?;
-    Ok(prepare_transition(graph, seed, ranks, &nears)?.nodes)
+    Ok(prepare_transition(graph, seed, ranks, &nears, &[])?.nodes)
 }
 
 pub(super) struct Transition {
@@ -59,7 +59,7 @@ pub(super) fn prepared_transition(
     entity_order: &[usize],
 ) -> Result<Transition, Error> {
     let ranks = order_ranks(graph.nodes.len(), entity_order)?;
-    prepare_transition(graph, seed, ranks, &[])
+    prepare_transition(graph, seed, ranks, &[], &[])
 }
 
 pub(super) fn prepare_transition(
@@ -67,8 +67,9 @@ pub(super) fn prepare_transition(
     seed: i64,
     ranks: Vec<usize>,
     nears: &[Vec<usize>],
+    common_uncles: &[Vec<usize>],
 ) -> Result<Transition, Error> {
-    let phase = run_with_nears(graph, seed, false, &ranks, nears)?;
+    let phase = run_with_nears(graph, seed, false, &ranks, nears, common_uncles)?;
     let grid = &phase.grid;
     let mut nodes = graph
         .nodes

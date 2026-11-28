@@ -70,6 +70,55 @@ fn nudge_channels_balances_four_point_routes_and_preserves_ports() {
 }
 
 #[test]
+fn nudge_channels_preserves_nested_node_clearance_when_shortening_routes() {
+    for (initial_y, expected_y) in [(179.0, 179.0), (140.0, 160.0)] {
+        let nodes = [
+            NodeGeometry {
+                width: 200.0,
+                height: 300.0,
+                ..node(0.0, 200.0)
+            },
+            NodeGeometry {
+                width: 50.0,
+                height: 50.0,
+                ..node(50.0, 300.0)
+            },
+            NodeGeometry {
+                width: 50.0,
+                height: 50.0,
+                ..node(400.0, 300.0)
+            },
+            NodeGeometry {
+                width: 500.0,
+                height: initial_y - 10.0,
+                ..node(0.0, 0.0)
+            },
+        ];
+        let edges = [edge([1, 2])];
+        let obstacles = RouteObstacles {
+            parents: &[None, Some(0), None, None],
+            ..RouteObstacles::flat(&nodes, &edges)
+        };
+        let initial = points(&[
+            [75.0, 300.0],
+            [75.0, initial_y],
+            [425.0, initial_y],
+            [425.0, 300.0],
+        ]);
+        let expected = points(&[
+            [75.0, 300.0],
+            [75.0, expected_y],
+            [425.0, expected_y],
+            [425.0, 300.0],
+        ]);
+        let mut paths = [initial];
+        let mut work = usize::MAX;
+        nudge_edge_channels_with_obstacles(obstacles, &mut paths, &mut work, no_text).unwrap();
+        assert_eq!(paths, [expected]);
+    }
+}
+
+#[test]
 fn nudge_channels_keeps_shared_trunks_and_unrelated_locked_routes() {
     let (nodes, first, route) = channel_z();
     let locked = points(&[[50.0, 50.0], [50.0, 50.0]]);
@@ -107,7 +156,7 @@ fn nudge_channels_leaves_unbounded_outer_routes_alone() {
 #[test]
 fn channel_proposal_rejects_short_leg_and_new_point_contact() {
     for contact in [false, true] {
-        let (nodes, _, route) = channel_z();
+        let (nodes, edge, route) = channel_z();
         let x = if contact { 200.0 } else { 105.0 };
         let mut paths = vec![route];
         if contact {
@@ -116,7 +165,9 @@ fn channel_proposal_rejects_short_leg_and_new_point_contact() {
         let mut proposal = Proposal::new();
         proposal.insert(RoutePoint { route: 0, point: 1 }, Point { x, y: 50.0 });
         proposal.insert(RoutePoint { route: 0, point: 2 }, Point { x, y: 250.0 });
-        assert!(!safety::proposal_safe(&nodes, &paths, &proposal, &mut 10_000).unwrap());
+        let edges = vec![edge; paths.len()];
+        let obstacles = RouteObstacles::flat(&nodes, &edges);
+        assert!(!safety::proposal_safe(obstacles, &paths, &proposal, &mut 10_000).unwrap());
     }
 }
 
@@ -166,7 +217,12 @@ fn oversized_and_exhausted_optional_nudge_preserve_the_drawing() {
     let edges = [edge];
     let mut paths = [route.clone()];
     assert_eq!(
-        nudge_stage(&nodes, &edges, &mut paths, None, &mut 0, no_text),
+        nudge_stage(
+            RouteObstacles::flat(&nodes, &edges),
+            &mut paths,
+            &mut 0,
+            no_text
+        ),
         Err(Error::WorkLimit)
     );
     assert_eq!(paths[0], route);

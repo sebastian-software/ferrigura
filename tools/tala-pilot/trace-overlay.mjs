@@ -21,6 +21,16 @@ const modes = {
   ],
   'layout-graph': ['seedgraph.go', 'seedgraph-overlay.go', traceLayoutGraph],
   'route-output': ['patch.go', 'patch-overlay.go', traceRouteOutput],
+  'ranked-visibility': [
+    'internal/routing/ovg_hierarchy.go',
+    'ranked-visibility-overlay.go',
+    traceRankedVisibility,
+  ],
+  'rigid-compound': [
+    'internal/hierarchy/compound.go',
+    'rigid-compound-overlay.go',
+    traceRigidCompound,
+  ],
   'selected-orientation': [
     'placement_axes.go',
     'selected-orientation-overlay.go',
@@ -51,7 +61,7 @@ const modes = {
 };
 assert(
   sourceRoot && output && (Object.hasOwn(modes, mode) || mode === 'candidate-score'),
-  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|compound-placement|route-output|selected-orientation|edge-label-placement|placement-bodies|hierarchy-preprocess|cluster-workspace|tree-placement|tree-routing|candidate-score]'
+  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|compound-placement|route-output|ranked-visibility|rigid-compound|selected-orientation|edge-label-placement|placement-bodies|hierarchy-preprocess|cluster-workspace|tree-placement|tree-routing|candidate-score]'
 );
 const pin = 'b463ea5d47272f4da6e1e08012dbb15a6a4dbcde';
 const root = resolve(sourceRoot);
@@ -99,6 +109,48 @@ if (mode === 'tree-routing') {
   execFileSync('gofmt', ['-w', tracedCoordinator]);
   replace[coordinator] = tracedCoordinator;
 }
+if (mode === 'ranked-visibility') {
+  const full = join(root, 'd2layouts/d2talalayout/internal/routing/ovg.go');
+  const traced = join(dest, 'ranked-full-visibility-overlay.go');
+  const linked =
+    '\tif err := ovg.connectPortsToCenter(guard); err != nil {\n\t\treturn nil, err\n\t}\n';
+  await writeFile(
+    traced,
+    replaceOnce(
+      await readFile(full, 'utf8'),
+      linked,
+      linked + '\ttracePilotRankedLinkedVisibility(g, ovg)\n'
+    )
+  );
+  execFileSync('gofmt', ['-w', traced]);
+  replace[full] = traced;
+}
+if (mode === 'rigid-compound') {
+  const routes = join(root, 'd2layouts/d2talalayout/selected_routes.go');
+  const traced = join(dest, 'selected-hierarchy-fan-overlay.go');
+  const stage =
+    '\t\tif err := routing.RefineHierarchyFanPorts(ctx, g); err != nil {\n\t\t\treturn err\n\t\t}\n';
+  const imports = '\t"context"\n';
+  const original = replaceOnce(
+    await readFile(routes, 'utf8'),
+    imports,
+    imports + '\t"encoding/json"\n\t"fmt"\n\t"os"\n'
+  );
+  await writeFile(
+    traced,
+    replaceOnce(
+      original,
+      stage,
+      '\t\tfanBefore := tracePilotFanBefore(g)\n' +
+        stage +
+        '\t\ttracePilotFanChanged(g, fanBefore)\n'
+    ) +
+      '\n' +
+      (await readFile(new URL('trace-hierarchy-fan.go.txt', import.meta.url), 'utf8'))
+  );
+  execFileSync('gofmt', ['-w', traced]);
+  replace[routes] = traced;
+}
 if (mode === 'placement-bodies') {
   const direct = join(root, 'd2layouts/d2talalayout/internal/placement/direct.go');
   const tracedDirect = join(dest, 'compound-direct-overlay.go');
@@ -122,6 +174,30 @@ await writeFile(join(dest, 'overlay.json'), JSON.stringify({ Replace: replace })
 function replaceOnce(source, match, replacement) {
   assert.equal(source.split(match).length, 2, `Go trace anchor changed: ${match.trim()}`);
   return source.replace(match, replacement);
+}
+
+function traceRankedVisibility(source) {
+  const imports = '\t"cmp"\n';
+  const build = '\tovg := newBuildOVG(nodes, guard)\n';
+  return replaceOnce(
+    replaceOnce(source, imports, imports + '\t"encoding/json"\n\t"os"\n'),
+    build,
+    build + '\tdefer func() { tracePilotRankedVisibility(g, h, ovg, false) }()\n'
+  );
+}
+
+function traceRigidCompound(source) {
+  const placed =
+    '\tif err := orderCompoundInterfaces(blocks, interfaces, proxy.Direction(nil).IsHorizontal(), guard); err != nil {\n';
+  const moved = '\tcomplete = true\n\treturn true, nil\n';
+  for (const [before, after] of [
+    ['\t"math"\n', '\t"encoding/json"\n\t"fmt"\n\t"math"\n\t"os"\n'],
+    [placed, '\ttracePilotRigidCompound("placed", g, proxy, blocks, interfaces)\n' + placed],
+    [moved, '\ttracePilotRigidCompound("translated", g, proxy, blocks, interfaces)\n' + moved],
+  ]) {
+    source = replaceOnce(source, before, after);
+  }
+  return source;
 }
 
 function traceSelectedOrientation(source) {

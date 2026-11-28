@@ -1,0 +1,198 @@
+[
+  {
+    "name": "rigid-frame-with-wide-interior",
+    "runtimeSeed": 2,
+    "direction": "RL",
+    "frameDirection": "LR",
+    "members": [
+      ["a", 133, 98],
+      ["b", 52, 90],
+      ["c", 46, 108]
+    ],
+    "peers": [
+      ["q", 74, 84],
+      ["r", 58, 69]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "a"],
+      ["b", "c"],
+      ["b", "c"],
+      ["b", "c"],
+      ["c", "b"],
+      ["b", "a"],
+      ["b", "a"],
+      ["b", "a"],
+      ["a", "b"],
+      ["a", "b"],
+      ["a", "b"],
+      ["b", "c"],
+      ["b", "c"],
+      ["b", "c"],
+      ["frame", "q"],
+      ["q", "r"],
+      ["r", "frame"]
+    ]
+  },
+  {
+    "name": "rigid-frame-with-shorter-interior",
+    "runtimeSeed": 3,
+    "direction": "RL",
+    "frameDirection": "LR",
+    "members": [
+      ["a", 121, 128],
+      ["b", 65, 90],
+      ["c", 79, 79]
+    ],
+    "peers": [
+      ["q", 95, 88],
+      ["r", 74, 62]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "a"],
+      ["c", "b"],
+      ["c", "b"],
+      ["b", "c"],
+      ["b", "c"],
+      ["b", "c"],
+      ["a", "b"],
+      ["frame", "q"],
+      ["q", "r"],
+      ["r", "frame"]
+    ]
+  },
+  {
+    "name": "rigid-dag-with-eight-weighted-blocks",
+    "frame": "Frame",
+    "direction": "LR",
+    "frameDirection": null,
+    "members": [
+      ["A", 29, 42],
+      ["B", 74, 65],
+      ["C", 46, 58]
+    ],
+    "peers": [
+      ["Peer2", 63, 102],
+      ["Peer3", 71, 41],
+      ["Peer1", 45, 81],
+      ["Peer6", 68, 94],
+      ["Peer4", 37, 92],
+      ["Peer5", 49, 103],
+      ["Peer0", 60, 50]
+    ],
+    "edges": [
+      ["A", "B"],
+      ["B", "C"],
+      ["C", "A"],
+      ["Peer2", "Peer3"],
+      ["Peer2", "Peer1"],
+      ["Peer2", "Peer6"],
+      ["Peer2", "Peer4"],
+      ["Peer2", "Peer5"],
+      ["Peer2", "Peer0"],
+      ["Peer2", "Frame"],
+      ["Peer6", "Peer0"],
+      ["Peer6", "Peer0"],
+      ["Frame", "Peer6"],
+      ["Frame", "Peer6"],
+      ["Peer6", "Peer0"],
+      ["Peer1", "Peer4"],
+      ["Peer1", "Peer0"],
+      ["Peer1", "Peer0"],
+      ["Peer2", "Peer3"],
+      ["Peer2", "Peer3"],
+      ["Peer3", "Peer5"],
+      ["Peer3", "Peer5"],
+      ["Peer1", "Peer0"],
+      ["Peer2", "Peer4"],
+      ["Peer2", "Peer4"]
+    ]
+  },
+  {
+    "name": "rigid-four-way-marked-arrival",
+    "runtimeSeed": 2,
+    "fanEdges": [5, 10, 11, 12],
+    "frame": "Frame",
+    "direction": "RL",
+    "frameDirection": null,
+    "members": [
+      ["A", 56, 107],
+      ["B", 91, 91],
+      ["C", 64, 63]
+    ],
+    "peers": [
+      ["Peer3", 76, 86],
+      ["Peer4", 34, 75],
+      ["Peer2", 52, 87],
+      ["Peer1", 70, 37],
+      ["Peer0", 44, 96]
+    ],
+    "edges": [
+      ["A", "B"],
+      ["B", "C"],
+      ["C", "A"],
+      ["Peer3", "Peer4"],
+      ["Peer4", "Peer2"],
+      ["Peer3", "Peer1"],
+      ["Peer2", "Frame"],
+      ["Peer1", "Peer0"],
+      ["Peer3", "Peer4"],
+      ["Peer3", "Peer4"],
+      ["Peer2", "Peer1"],
+      ["Peer2", "Peer1"],
+      ["Peer3", "Peer1"],
+      ["Peer2", "Peer0"],
+      ["Peer3", "Peer2"],
+      ["Peer3", "Peer2"],
+      ["Peer3", "Frame"],
+      ["Peer4", "Peer2"],
+      ["Peer4", "Peer2"]
+    ]
+  },
+  {
+    "name": "rigid-three-way-unmarked-departure",
+    "runtimeSeed": 3,
+    "fanEdges": [8, 11, 14],
+    "frame": "Frame",
+    "direction": "BT",
+    "frameDirection": null,
+    "members": [
+      ["A", 73, 81],
+      ["B", 63, 68],
+      ["C", 65, 64]
+    ],
+    "peers": [
+      ["Peer5", 42, 110],
+      ["Peer1", 83, 98],
+      ["Peer3", 47, 70],
+      ["Peer2", 54, 91],
+      ["Peer0", 32, 96],
+      ["Peer4", 58, 107]
+    ],
+    "edges": [
+      ["A", "B"],
+      ["B", "C"],
+      ["C", "A"],
+      ["Peer5", "Peer1"],
+      ["Peer1", "Peer3"],
+      ["Peer1", "Peer2"],
+      ["Peer3", "Frame"],
+      ["Frame", "Peer0"],
+      ["Peer2", "Peer4"],
+      ["Peer1", "Peer0"],
+      ["Peer1", "Peer0"],
+      ["Peer2", "Peer4"],
+      ["Peer1", "Peer0"],
+      ["Frame", "Peer0"],
+      ["Peer2", "Peer0"],
+      ["Peer0", "Peer4"],
+      ["Frame", "Peer0"],
+      ["Frame", "Peer0"],
+      ["Peer1", "Frame"],
+      ["Peer1", "Frame"]
+    ]
+  }
+]

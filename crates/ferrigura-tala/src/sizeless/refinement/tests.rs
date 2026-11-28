@@ -109,6 +109,90 @@ const CLUSTER_FLIP_POSITIONS: [(f64, f64, f64, f64); 3] = [
 const CLUSTER_FLIP_EDGES: [(usize, usize); 4] = [(0, 2), (0, 2), (2, 1), (2, 1)];
 
 #[test]
+fn compound_alignment_retains_the_first_peer_weight_after_gap_normalization() {
+    let mut graph = Graph {
+        nodes: Vec::new(),
+        edges: Vec::new(),
+        direction: Some("LR".to_owned()),
+    };
+    let shapes = ["diam", "circle", "stadium", "cylinder", "hexagon"];
+    for frame in 0..3 {
+        let parent = format!("Group{frame}");
+        graph.nodes.push(crate::Node {
+            id: parent.clone(),
+            parent_id: None,
+            direction: None,
+            is_group: true,
+            shape: "rect".to_owned(),
+            width: 0.0,
+            height: 0.0,
+            label: parent.clone(),
+            label_width: 38.0,
+            label_height: 18.0,
+        });
+        let mut connect = |a: (usize, usize), b: (usize, usize)| {
+            let source = format!("Group{}_Node{}", a.0, a.1);
+            let target = format!("Group{}_Node{}", b.0, b.1);
+            graph.edges.push(crate::Edge {
+                id: format!("{source}_{target}_0"),
+                source,
+                target,
+                source_arrow: false,
+                target_arrow: true,
+                label: String::new(),
+                label_width: 0.0,
+                label_height: 0.0,
+            });
+        };
+        for child in 0..3 {
+            let id = format!("{parent}_Node{child}");
+            let shape = shapes[frame + child];
+            graph.nodes.push(crate::Node {
+                id: id.clone(),
+                parent_id: Some(parent.clone()),
+                direction: None,
+                is_group: false,
+                shape: shape.to_owned(),
+                width: 82.0,
+                height: if shape == "circle" { 82.0 } else { 50.0 },
+                label: id,
+                label_width: 38.0,
+                label_height: 18.0,
+            });
+            connect((frame, child), (frame, (child + 1) % 3));
+        }
+        if frame > 0 {
+            connect((frame - 1, 1), (frame, 0));
+            connect((frame, 1), (frame - 1, 0));
+        }
+    }
+
+    // The pinned Go reference's Rescale checkpoint for seed 3. The first
+    // AlignAxes sets the peer weight, and the second use of it changes the
+    // accepted alignment after Equidistance.
+    let expected = [
+        [1516.0, 1516.0, 366.0, 406.0],
+        [1576.0, 1592.0, 82.0, 50.0],
+        [1740.0, 1576.0, 82.0, 82.0],
+        [1658.0, 1812.0, 82.0, 50.0],
+        [1516.0, 1088.0, 366.0, 334.0],
+        [1658.0, 1148.0, 82.0, 82.0],
+        [1576.0, 1312.0, 82.0, 50.0],
+        [1740.0, 1312.0, 82.0, 50.0],
+        [1000.0, 1052.0, 366.0, 370.0],
+        [1142.0, 1312.0, 82.0, 50.0],
+        [1224.0, 1112.0, 82.0, 50.0],
+        [1060.0, 1148.0, 82.0, 50.0],
+    ];
+    let bodies = crate::layout_graph::compound_routing_bodies(&graph, 3).unwrap();
+    assert_eq!(bodies.len(), expected.len());
+    for ((body, input), coordinates) in bodies.iter().zip(&graph.nodes).zip(expected) {
+        assert_eq!(body.id, input.id);
+        assert_eq!([body.x, body.y, body.width, body.height], coordinates);
+    }
+}
+
+#[test]
 fn flip_clusters_gap_reduce() {
     use crate::layout_graph::leaf_clusters::Arrangement;
 

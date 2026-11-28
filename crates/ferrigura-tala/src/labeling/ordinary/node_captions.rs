@@ -230,8 +230,18 @@ fn preferences(shape: PortShape) -> &'static [&'static [Position]] {
     }
 }
 
-pub(crate) fn initialized_caption(node: Box, shape: PortShape, label: &Label) -> Box {
-    preferences(shape)[0][0].bounds(node, shape, label.width, label.height)
+pub(crate) fn initialized_caption(
+    node: Box,
+    shape: PortShape,
+    label: &Label,
+    container: bool,
+) -> Box {
+    let positions = if container {
+        &CONTAINER_PREFERENCES
+    } else {
+        preferences(shape)
+    };
+    positions[0][0].bounds(node, shape, label.width, label.height)
 }
 
 impl Position {

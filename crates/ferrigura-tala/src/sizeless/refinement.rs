@@ -36,7 +36,6 @@ mod tests;
 
 const MAX_GRAPH_SIZE: f64 = 30_000.0;
 const CROSSING_COST_WEIGHT: f64 = 0.110_592;
-const TURN_PENALTY_MULTIPLIER: f64 = 0.125;
 const ROUTING_PADDING: f64 = 1000.0;
 
 pub(crate) use clusters::{ClusterMember, ClusterRefinement};
@@ -446,6 +445,7 @@ struct Refinement<'a> {
     loops: Vec<LoopExtents>,
     scorer: EdgeCost,
     crossing_cost: f64,
+    non_center_port_cost: Option<f64>,
     compound: Option<Compound<'a>>,
     tree_members: Option<&'a [bool]>,
     tree_sentinels: Option<&'a [bool]>,
@@ -519,6 +519,7 @@ impl<'a> Refinement<'a> {
             loops,
             scorer,
             crossing_cost,
+            non_center_port_cost: None,
             compound: None,
             tree_members: None,
             tree_sentinels: None,
