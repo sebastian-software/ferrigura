@@ -29,7 +29,16 @@ try {
   await writeFile(overlay, JSON.stringify({ Replace: { [goTest]: test } }));
   const stdout = execFileSync(
     'go',
-    ['test', '-overlay', overlay, './' + scope, '-run', '^TestPilotCaptureOVGIndexes$', '-v', '-count=1'],
+    [
+      'test',
+      '-overlay',
+      overlay,
+      './' + scope,
+      '-run',
+      '^TestPilotCaptureOVGIndexes$',
+      '-v',
+      '-count=1',
+    ],
     { cwd: d2, encoding: 'utf8', timeout: 60_000 }
   );
   const prefix = 'TALA_OVG_INDEX ';
@@ -41,9 +50,13 @@ try {
   const rust = execFileSync(
     'cargo',
     [
-      'test', '--locked', '-p', 'ferrigura-tala',
+      'test',
+      '--locked',
+      '-p',
+      'ferrigura-tala',
       'ovg_seed::index::tests::reproduces_live_go_port_index_work_and_output',
-      '--', '--exact',
+      '--',
+      '--exact',
     ],
     {
       cwd: fileURLToPath(new URL('../..', import.meta.url)),
@@ -59,7 +72,9 @@ try {
   console.log(`proximity · 1000 queries · ${used(2)} hits · ${used(3)} units`);
   console.log(`unobstructed ports · 1000 queries · ${used(4)} hits · ${used(5)} units`);
   console.log(`blocked ports · 1000 queries · ${used(6)} hits · ${used(7)} units`);
-  console.log(`deterministic construction and merge order · 20 x 10 builds · ${results[8]} · ${results[9]}`);
+  console.log(
+    `deterministic construction and merge order · 20 x 10 builds · ${results[8]} · ${results[9]}`
+  );
 } finally {
   await rm(scratch, { force: true, recursive: true });
 }
