@@ -2,6 +2,8 @@
 // Ported from D2 TALA at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde:
 // internal/layoutgraph/{graph,node}.go and internal/placement/node_placement.go.
 
+use std::collections::HashMap;
+
 use crate::layout_graph::{Component, Direction, LayoutGraph, Shape};
 
 use super::PlacementOrder;
@@ -221,54 +223,72 @@ pub fn refined_split_flat_from_measurements(
     input: &Graph,
     seed: i64,
 ) -> Result<Vec<NodeGeometry>, Error> {
-    let mut graph = LayoutGraph::translate(input)?;
-    if graph.roots.len() != graph.nodes.len()
-        || input.nodes.iter().any(|node| node.is_group)
-        || graph.nodes.iter().any(|node| node.shape != Shape::Square)
-    {
-        return Err(Error::UnsupportedGraph);
-    }
-    graph.prescale();
-    let trees = graph.tree_preprocess()?;
-    let components = graph.flat_components();
-    if components.len() < 2
-        || components
+    MeasuredSplit::new(input, LayoutGraph::translate(input)?)?.place(seed)
+}
+
+pub(crate) struct MeasuredSplit {
+    pub master: MeasuredComponent,
+    pub components: Vec<MeasuredComponent>,
+}
+
+impl MeasuredSplit {
+    pub(crate) fn new(input: &Graph, mut graph: LayoutGraph) -> Result<Self, Error> {
+        if graph.roots.len() != graph.nodes.len()
+            || input.nodes.iter().any(|node| node.is_group)
+            || graph.nodes.iter().any(|node| node.shape != Shape::Square)
+        {
+            return Err(Error::UnsupportedGraph);
+        }
+        graph.prescale();
+        let trees = graph.tree_preprocess()?;
+        let components = graph.flat_components();
+        if components.len() < 2
+            || components
+                .iter()
+                .any(|component| may_assign_hierarchy(&graph, &component.nodes))
+            || trees.tree_roots.iter().any(|roots| !roots.is_empty())
+            || trees.nodes.len() != graph.nodes.len()
+            || !graph.leaf_clusters(&trees, &[])?.clusters.is_empty()
+            || has_hub(&graph)
+        {
+            return Err(Error::UnsupportedGraph);
+        }
+
+        let master = Component {
+            nodes: trees.nodes,
+            edges: trees.edges,
+        };
+        let master = MeasuredComponent::project(input, &graph, &master, &trees.containers[0]);
+        let components = components
             .iter()
-            .any(|component| may_assign_hierarchy(&graph, &component.nodes))
-        || trees.tree_roots.iter().any(|roots| !roots.is_empty())
-        || trees.nodes.len() != graph.nodes.len()
-        || !graph.leaf_clusters(&trees, &[])?.clusters.is_empty()
-        || has_hub(&graph)
-    {
-        return Err(Error::UnsupportedGraph);
+            .map(|component| {
+                MeasuredComponent::project(input, &graph, component, &trees.containers[0])
+            })
+            .collect();
+        Ok(Self { master, components })
     }
 
-    let master = Component {
-        nodes: trees.nodes,
-        edges: trees.edges,
-    };
-    let combined = MeasuredComponent::project(input, &graph, &master, &trees.containers[0]);
-    let mut placed = components
-        .iter()
-        .map(|component| {
-            let projected =
-                MeasuredComponent::project(input, &graph, component, &trees.containers[0]);
-            super::place_flat_subgraph(&projected.graph, seed, projected.order())
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
-    super::combine_flat_components(&combined.graph, &mut placed)?;
-    let mut coordinates: std::collections::HashMap<_, _> = placed
-        .into_iter()
-        .flatten()
-        .map(|body| (body.id.clone(), body))
-        .collect();
-    let placed_in_master_order = combined
-        .graph
-        .nodes
-        .iter()
-        .map(|node| coordinates.remove(&node.id).ok_or(Error::InvalidGraph))
-        .collect::<Result<Vec<_>, _>>()?;
-    super::refine_flat_component(&combined.graph, &placed_in_master_order, combined.order())
+    pub(crate) fn place(&self, seed: i64) -> Result<Vec<NodeGeometry>, Error> {
+        let mut placed = self
+            .components
+            .iter()
+            .map(|component| super::place_flat_subgraph(&component.graph, seed, component.order()))
+            .collect::<Result<Vec<_>, Error>>()?;
+        super::combine_flat_components(&self.master.graph, &mut placed)?;
+        let mut coordinates: HashMap<_, _> = placed
+            .into_iter()
+            .flatten()
+            .map(|body| (body.id.clone(), body))
+            .collect();
+        let ordered = self
+            .master
+            .graph
+            .nodes
+            .iter()
+            .map(|node| coordinates.remove(&node.id).ok_or(Error::InvalidGraph))
+            .collect::<Result<Vec<_>, _>>()?;
+        super::refine_flat_component(&self.master.graph, &ordered, self.master.order())
+    }
 }
 
 // Automatic hierarchy discovery requires a source and a distinct sink. Keep

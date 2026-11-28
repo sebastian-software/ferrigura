@@ -53,14 +53,14 @@ impl Side {
     }
 }
 
-pub(super) fn add(seed: &mut VisibilitySeed, bounds: &[Bounds]) {
+pub(super) fn add(seed: &mut VisibilitySeed, bounds: &[Bounds], nearby: usize) {
     let Some(graph) = graph_bounds(bounds) else {
         return;
     };
     let mut occupied: HashSet<_> = seed.vertices.iter().map(|v| point_key(v.point)).collect();
-    extend_layers(seed, bounds, &graph, &mut occupied);
-    connect_ports(seed, bounds, &graph, &mut occupied);
-    add_corners(seed, bounds, &graph, &mut occupied);
+    extend_layers(seed, &bounds[nearby..], &graph, &mut occupied);
+    connect_ports(seed, bounds, nearby, &graph, &mut occupied);
+    add_corners(seed, &bounds[nearby..], &graph, &mut occupied);
 }
 
 fn graph_bounds(bounds: &[Bounds]) -> Option<Bounds> {
@@ -117,6 +117,7 @@ fn extend_layers(
 fn connect_ports(
     seed: &mut VisibilitySeed,
     bounds: &[Bounds],
+    nearby: usize,
     graph: &Bounds,
     occupied: &mut HashSet<(u64, u64)>,
 ) {
@@ -127,7 +128,8 @@ fn connect_ports(
             let mut added = false;
             for (port, side) in port_directions(seed, owner) {
                 for point in exterior_points(port, graph, padding) {
-                    if ray_is_clear(seed, bounds, side, port, point) && unobstructed(point, bounds)
+                    if ray_is_clear(seed, bounds, side, port, point)
+                        && unobstructed(point, &bounds[nearby..])
                     {
                         append_unowned(&mut seed.vertices, occupied, point);
                         added = true;

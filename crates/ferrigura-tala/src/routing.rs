@@ -31,18 +31,28 @@ pub(crate) fn isolated_rectangle_loop(
     edge: &Edge,
 ) -> Result<EdgeGeometry, Error> {
     prepare(node);
-    let points = corner_route(node, Corner::TopLeft, SHARED_PORT_LOOP_GAP);
+    let mut route = positioned_rectangle_loop(node, edge);
+    normalize_routed(std::slice::from_mut(node), std::slice::from_mut(&mut route))?;
+    route.into_geometry()
+}
 
-    // The reference adapter takes integer measured text dimensions.
-    let label = (!edge.label.is_empty()).then(|| RoutedLabel {
+/// Routes the first loop on a rectangle whose position and size are already resolved.
+pub(crate) fn positioned_rectangle_loop(node: &NodeGeometry, edge: &Edge) -> RoutedEdge {
+    let points = first_positioned_rectangle_loop(node);
+    routed_loop(edge, points, rectangle_loop_label(edge))
+}
+
+pub fn first_positioned_rectangle_loop(node: &NodeGeometry) -> [Point; 5] {
+    corner_route(node, Corner::TopLeft, SHARED_PORT_LOOP_GAP)
+}
+
+pub(crate) fn rectangle_loop_label(edge: &Edge) -> Option<RoutedLabel> {
+    (!edge.label.is_empty()).then(|| RoutedLabel {
         anchor: Anchor::OutsideTopCenter,
         percentage: 0.5,
         width: edge.label_width.ceil(),
         height: edge.label_height.ceil(),
-    });
-    let mut route = routed_loop(edge, points, label);
-    normalize_routed(std::slice::from_mut(node), std::slice::from_mut(&mut route))?;
-    route.into_geometry()
+    })
 }
 
 /// Lays out the unpinned rectangle when all its edges are unlabeled self-loops.
@@ -257,19 +267,13 @@ pub(crate) fn rectangle_loop_extents(body: &NodeGeometry, edge: &Edge) -> LoopEx
         maximum.x = maximum.x.max(point.x);
         maximum.y = maximum.y.max(point.y);
     }
-    if !edge.label.is_empty() {
-        let label = RoutedLabel {
-            anchor: Anchor::OutsideTopCenter,
-            percentage: 0.5,
-            width: edge.label_width.ceil(),
-            height: edge.label_height.ceil(),
-        };
-        if let Some(top_left) = label.top_left(&points, LAYOUT_STROKE_WIDTH) {
-            minimum.x = minimum.x.min(top_left.x);
-            minimum.y = minimum.y.min(top_left.y);
-            maximum.x = maximum.x.max(top_left.x + label.width);
-            maximum.y = maximum.y.max(top_left.y + label.height);
-        }
+    if let Some(label) = rectangle_loop_label(edge)
+        && let Some(top_left) = label.top_left(&points, LAYOUT_STROKE_WIDTH)
+    {
+        minimum.x = minimum.x.min(top_left.x);
+        minimum.y = minimum.y.min(top_left.y);
+        maximum.x = maximum.x.max(top_left.x + label.width);
+        maximum.y = maximum.y.max(top_left.y + label.height);
     }
     LoopExtents {
         left: -minimum.x.round(),

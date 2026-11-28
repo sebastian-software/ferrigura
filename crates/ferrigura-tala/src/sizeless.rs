@@ -26,9 +26,10 @@ mod sized_candidates;
 mod sized_cost;
 mod transition;
 
-pub use crate::placement::combine_flat_components;
+pub use crate::placement::{combine_flat_components, repack_flat_components, repack_flat_routes};
 
 pub use self::{
+    dejitter::dejitter as dejitter_flat_routes,
     direct::{direct_flat_component, place_flat_component, place_flat_subgraph},
     measured::{
         first_sized_pass_from_measurements, flat_placement_from_measurements,
@@ -87,7 +88,7 @@ pub fn optimize_phase(graph: &Graph, seed: i64, entity_order: &[usize]) -> Resul
     Ok(run(graph, seed, false, &ranks)?.grid)
 }
 
-fn order_ranks(node_count: usize, order: &[usize]) -> Result<Vec<usize>, Error> {
+pub(crate) fn order_ranks(node_count: usize, order: &[usize]) -> Result<Vec<usize>, Error> {
     if node_count > crate::MAX_NODES {
         return Err(Error::WorkLimit);
     }

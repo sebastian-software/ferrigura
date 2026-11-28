@@ -97,6 +97,9 @@ impl FlatSearch<'_> {
     ) -> Result<Option<StraightRoute>, Error> {
         step(work)?;
         let [source, target] = edge.owners;
+        if source < self.nearby || target < self.nearby {
+            return Err(Error::InvalidGraph);
+        }
         let from = self.nodes.get(source).ok_or(Error::InvalidGraph)?;
         let to = self.nodes.get(target).ok_or(Error::InvalidGraph)?;
         let orientations = [
@@ -267,7 +270,13 @@ impl LineSelector<'_, '_> {
 
     fn route_cost(&self, pair: [Point; 2], work: &mut usize) -> Result<Option<f64>, Error> {
         let [from, to] = pair;
-        for (index, node) in self.routing.nodes.iter().enumerate() {
+        for (index, node) in self
+            .routing
+            .nodes
+            .iter()
+            .enumerate()
+            .skip(self.routing.nearby)
+        {
             step(work)?;
             if !self.edge.owners.contains(&index) {
                 step(work)?;

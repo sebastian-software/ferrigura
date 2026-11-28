@@ -13,9 +13,10 @@ The experimental Ferrigura integration covers:
   same measured height and fit between the edge routes.
 - Straight paths of three to five standard rectangles with a single target
   arrow on each connection and enough room for the measured edge captions.
-- One connected component of rectangular nodes, including directed cycles and
-  labeled edges, when the ordinary placement path needs no tree, hierarchy,
-  cluster, or hub rewrite.
+- Ordinary rectangular components, including directed cycles, labeled
+  edges, and a single self-loop on an ordinary node in disconnected
+  layouts. This path covers components whose placement needs no tree,
+  hierarchy, cluster, or hub rewrite.
 - One chain of nested containers around a single rectangular leaf, supported
   unlabeled self-loops, or a supported unlabeled connection between two
   congruent rectangles in the innermost container.

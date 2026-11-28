@@ -7,7 +7,7 @@ use super::{LabelCandidate, LabelSelection, MAX_WORK, NodeObstacle, PADDING, Sce
 use super::{overlaps, select_with_budget, shared_obstacles, spend};
 use crate::layout_graph::Label;
 use crate::quality::Box;
-use crate::route_output::RoutedLabel;
+use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedLabel};
 use crate::{Error, Point};
 
 const MAX_REPAIR_WORK: u32 = MAX_WORK / 100;
@@ -29,9 +29,11 @@ pub(crate) fn place_ordinary(
     node_labels: &[Option<&Label>],
     paths: &[Vec<Point>],
     edge_labels: &[Option<&Label>],
+    fixed_labels: &[Option<RoutedLabel>],
 ) -> Result<OrdinaryLabels, Error> {
     if nodes.len() != node_labels.len()
         || paths.len() != edge_labels.len()
+        || paths.len() != fixed_labels.len()
         || nodes.iter().any(|body| !body.valid())
         || node_labels
             .iter()
@@ -64,13 +66,27 @@ pub(crate) fn place_ordinary(
     if node_boxes.iter().flatten().any(|body| !body.valid()) {
         return Err(Error::InvalidGraph);
     }
+    let edge_boxes = fixed_labels
+        .iter()
+        .zip(paths)
+        .map(|(label, path)| {
+            label.and_then(|label| {
+                label.top_left(path, LAYOUT_STROKE_WIDTH).map(|point| Box {
+                    x: point.x,
+                    y: point.y,
+                    width: label.width,
+                    height: label.height,
+                })
+            })
+        })
+        .collect();
     let mut result = OrdinaryLabels {
         node_boxes,
-        edge_labels: vec![None; paths.len()],
-        edge_boxes: vec![None; paths.len()],
+        edge_labels: fixed_labels.to_vec(),
+        edge_boxes,
     };
     let mut remaining = MAX_WORK;
-    let order = placement_order(paths, edge_labels, &mut remaining)?;
+    let order = placement_order(paths, edge_labels, fixed_labels, &mut remaining)?;
     if order.is_empty() {
         return Ok(result);
     }
@@ -86,7 +102,13 @@ pub(crate) fn place_ordinary(
             })
             .collect(),
         shared: shared_obstacles(paths)?,
-        obstacles: result.node_boxes.iter().flatten().copied().collect(),
+        obstacles: result
+            .edge_boxes
+            .iter()
+            .chain(&result.node_boxes)
+            .flatten()
+            .copied()
+            .collect(),
         candidates: Vec::new(),
     };
     let (fixed, collisions) = placement.greedy(&mut remaining)?;
@@ -107,11 +129,12 @@ pub(crate) fn place_ordinary(
 fn placement_order(
     paths: &[Vec<Point>],
     labels: &[Option<&Label>],
+    fixed: &[Option<RoutedLabel>],
     remaining: &mut u32,
 ) -> Result<Vec<usize>, Error> {
     let mut order = Vec::new();
     for (edge, path) in paths.iter().enumerate() {
-        if labels[edge].is_some() {
+        if labels[edge].is_some() && fixed[edge].is_none() {
             spend(remaining, path.len())?;
             let length: f64 = path
                 .windows(2)

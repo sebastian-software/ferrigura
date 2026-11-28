@@ -206,3 +206,143 @@ fn matches_pinned_go_line_fallback_on_a_disconnected_visibility_graph() {
         assert_eq!(points, expected[1..3]);
     }
 }
+
+#[test]
+fn matches_pinned_go_workshop_raw_routes_with_loops_and_nearby_nodes() {
+    use crate::ovg_seed::{
+        flat_search::{FixedLoop, Weights, first_positioned_rectangle_loop},
+        rectangular_linked_visibility_with_nearby,
+    };
+    use serde_json::Value;
+
+    let samples: Vec<Value> = serde_json::from_str(include_str!("workshop-routes.json")).unwrap();
+    for sample in samples {
+        let input = &sample["input"];
+        let active: Vec<NodeGeometry> = serde_json::from_value(input["nodes"].clone()).unwrap();
+        let mut nodes: Vec<NodeGeometry> = serde_json::from_value(input["nearby"].clone()).unwrap();
+        let offset = nodes.len();
+        nodes.extend(active.iter().cloned());
+        let edges: Vec<_> = input["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|data| {
+                let owners: [usize; 2] = serde_json::from_value(data["owners"].clone()).unwrap();
+                OrdinaryEdge {
+                    owners: owners.map(|owner| owner + offset),
+                    arrowheads: serde_json::from_value(data["arrowheads"].clone()).unwrap(),
+                    appearance: Appearance::default(),
+                    invisible: false,
+                }
+            })
+            .collect();
+        let mut node_ids = vec![0; offset];
+        node_ids.extend(
+            input["nodeIds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|id| id.as_str().unwrap().parse::<i64>().unwrap()),
+        );
+        let pairs: Vec<_> = edges.iter().map(|edge| edge.owners).collect();
+        let local: Vec<_> = pairs
+            .iter()
+            .map(|owners| owners.map(|owner| owner - offset))
+            .collect();
+        let labels = vec![None; nodes.len()];
+        let weights = Weights::from_graph(&active, &local).unwrap();
+        let graph = rectangular_linked_visibility_with_nearby(&nodes, &pairs, offset).unwrap();
+        let counts = if edges.len() == 3 {
+            [239, 393]
+        } else {
+            [233, 384]
+        };
+        assert_eq!([graph.vertices.len(), graph.links.len()], counts);
+        let search = FlatSearch::new_with_nearby(&graph, &nodes, offset, &labels, weights).unwrap();
+        let fixed_paths: Vec<_> = pairs
+            .iter()
+            .enumerate()
+            .filter(|(_, [from, to])| from == to)
+            .map(|(edge, [from, _])| (edge, first_positioned_rectangle_loop(&nodes[*from])))
+            .collect();
+        let fixed: Vec<_> = fixed_paths
+            .iter()
+            .map(|(edge, points)| FixedLoop {
+                edge: *edge,
+                points,
+            })
+            .collect();
+
+        let mut work = usize::MAX;
+        let winning = search
+            .select_flavor_with_fixed_loops(&node_ids, &edges, &fixed, &mut work)
+            .unwrap()
+            .unwrap();
+        assert_eq!(winning.flavor, Flavor::ShortestToLongest);
+        let selected = search
+            .materialize_selected_routes(&winning, &edges, &mut work)
+            .unwrap();
+        let expected: &[(usize, &[[f64; 2]])] = if edges.len() == 3 {
+            &[
+                (
+                    2,
+                    &[
+                        [1302.0, 1088.0],
+                        [1272.0, 1088.0],
+                        [1272.0, 1028.0],
+                        [1340.0, 1028.0],
+                        [1340.0, 1058.0],
+                    ],
+                ),
+                (1, &[[1152.0, 1118.0], [1302.0, 1118.0]]),
+                (0, &[[1152.0, 1098.0], [1302.0, 1098.0]]),
+            ]
+        } else {
+            &[(0, &[[1152.0, 1219.0], [1248.0, 1219.0]])]
+        };
+        assert_eq!(selected.len(), expected.len());
+        for (actual, &(edge, expected)) in selected.iter().zip(expected) {
+            assert_eq!(actual.edge, edge);
+            assert_eq!(
+                actual.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
+                expected
+            );
+        }
+
+        for flavor in [
+            Flavor::Default,
+            Flavor::ShortestToLongest,
+            Flavor::LongestToShortest,
+        ] {
+            let mut work = usize::MAX;
+            let rust = search
+                .route_flavor_with_fixed_loops(flavor, &node_ids, &edges, &fixed, &mut work)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                rust.cost,
+                sample["cost"].as_f64().unwrap(),
+                "weights={weights:?} flavor={flavor:?}"
+            );
+            let expected_routes = sample["routes"].as_array().unwrap();
+            assert_eq!(rust.routes.len(), expected_routes.len());
+            for (route, expected) in rust.routes.iter().zip(expected_routes) {
+                assert_eq!(route.edge, expected["edge"].as_u64().unwrap() as usize);
+                assert_eq!(route.route.cost, expected["cost"].as_f64().unwrap());
+                let expected_points: Vec<[f64; 2]> =
+                    serde_json::from_value(expected["points"].clone()).unwrap();
+                let actual: Vec<_> = search
+                    .raw_route_points(&rust, &route.route)
+                    .unwrap()
+                    .into_iter()
+                    .map(|p| [p.x, p.y])
+                    .collect();
+                assert_eq!(
+                    actual, expected_points,
+                    "edge {}, flavor {flavor:?}",
+                    route.edge
+                );
+            }
+        }
+    }
+}

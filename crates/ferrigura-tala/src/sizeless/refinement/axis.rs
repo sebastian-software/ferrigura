@@ -15,6 +15,9 @@ const CONNECTED_NODE_GAP: f64 = 60.0;
 
 impl Refinement<'_> {
     pub(super) fn align(&mut self, work: &mut Work) -> Result<(), Error> {
+        // Align reuses one D2 transaction. Existing overlap exceptions stay
+        // anchored to its first snapshot even when the rollback point changes.
+        let original_overlaps = self.nodes.clone();
         for _ in 0..100 {
             let mut changed = false;
             for i in 0..self.edges.len() {
@@ -36,7 +39,7 @@ impl Refinement<'_> {
                         y: delta.y * factor,
                     };
                     if let Some((score, attempt)) =
-                        self.try_align([from, to], &moving, delta, work)?
+                        self.try_align([from, to], &moving, delta, &original_overlaps, work)?
                         && precision_compare(score, best_score).is_lt()
                     {
                         best_score = score;
@@ -89,6 +92,7 @@ impl Refinement<'_> {
         edge: [usize; 2],
         moving: &[usize],
         delta: Point,
+        original_overlaps: &[NodeGeometry],
         work: &mut Work,
     ) -> Result<Option<(f64, Point)>, Error> {
         let before = self.nodes.clone();
@@ -98,12 +102,14 @@ impl Refinement<'_> {
                 continue;
             }
             self.translate(moving, attempt);
-            let result = self.validate_move(&before, moving, work).and_then(|valid| {
-                if !valid || self.edge_is_blocked(edge) {
-                    return Ok(None);
-                }
-                self.score(work).map(Some)
-            });
+            let result = self
+                .validate_move(original_overlaps, moving, work)
+                .and_then(|valid| {
+                    if !valid || self.edge_is_blocked(edge) {
+                        return Ok(None);
+                    }
+                    self.score(work).map(Some)
+                });
             self.nodes.clone_from(&before);
             if let Some(score) = result?
                 && best.is_none_or(|(previous, _)| !precision_compare(score, previous).is_gt())
@@ -165,11 +171,21 @@ impl Refinement<'_> {
             };
             let min = adjacent
                 .iter()
-                .map(|&index| start(axis, &self.nodes[index]))
+                .map(|&index| match axis {
+                    Axis::Horizontal => self.nodes[index].x - self.loops[index].left,
+                    Axis::Vertical => self.nodes[index].y - self.loops[index].top,
+                })
                 .fold(f64::INFINITY, f64::min);
             let max = adjacent
                 .iter()
-                .map(|&index| end(axis, &self.nodes[index]))
+                .map(|&index| match axis {
+                    Axis::Horizontal => {
+                        end(axis, &self.nodes[index]).round() + self.loops[index].right
+                    }
+                    Axis::Vertical => {
+                        end(axis, &self.nodes[index]).round() + self.loops[index].bottom
+                    }
+                })
                 .fold(f64::NEG_INFINITY, f64::max);
             let center = min + (max - min) / 2.0;
             let own = self.center(node);

@@ -1,0 +1,569 @@
+// SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Ported from pinned D2 TALA: internal/packing/{binpack,bounds,guard,score}.go.
+
+use std::collections::HashMap;
+
+use super::{COMPONENT_GAP, TEMPORARY_OFFSET, Tile, component_bounds, corners, footprint};
+use crate::initialize::placement_adjacency;
+use crate::routing::{LoopExtents, rectangle_loop_extents, single_loops};
+use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
+
+type Segment = [Point; 2];
+
+/// Refines a flat placement by moving each disconnected component as one unit.
+///
+/// # Errors
+/// Rejects invalid body geometry or a component count outside the bounded
+/// placement search.
+pub fn repack_flat_components(
+    graph: &Graph,
+    bodies: &mut [NodeGeometry],
+    authored_order: &[usize],
+) -> Result<(), Error> {
+    if let Some(packed) = repack_positions(graph, bodies, authored_order, None)? {
+        bodies.clone_from_slice(&packed.nodes);
+    }
+    Ok(())
+}
+
+/// Refines a flat placement after routing, translating each complete route
+/// with its disconnected component.
+///
+/// # Errors
+/// Rejects invalid geometry, missing or partially placed routes, or input
+/// that exceeds the bounded packing search.
+pub fn repack_flat_routes(
+    graph: &Graph,
+    layout: &mut Layout,
+    authored_order: &[usize],
+) -> Result<(), Error> {
+    let mut by_id: HashMap<_, _> = layout
+        .edges
+        .iter()
+        .enumerate()
+        .map(|(i, edge)| (edge.id.as_str(), i))
+        .collect();
+    if graph.edges.len() != by_id.len() || graph.edges.len() != layout.edges.len() {
+        return Err(Error::InvalidGraph);
+    }
+    let order = graph
+        .edges
+        .iter()
+        .map(|edge| by_id.remove(edge.id.as_str()).ok_or(Error::InvalidGraph))
+        .collect::<Result<Vec<_>, _>>()?;
+    let routes = order
+        .iter()
+        .map(|&index| &layout.edges[index])
+        .collect::<Vec<_>>();
+    if routes.iter().any(|edge| {
+        edge.points.len() < 2
+            || edge
+                .points
+                .iter()
+                .any(|point| !point.x.is_finite() || !point.y.is_finite())
+    }) {
+        return Err(Error::InvalidGraph);
+    }
+    let Some(packed) = repack_positions(graph, &layout.nodes, authored_order, Some(&routes))?
+    else {
+        return Ok(());
+    };
+
+    for (index, anchor) in order.into_iter().zip(packed.route_anchors) {
+        let route = &mut layout.edges[index];
+        let offset = difference(
+            top_left(&packed.nodes[anchor]),
+            top_left(&layout.nodes[anchor]),
+        );
+        for point in route.points.iter_mut().chain(route.label.iter_mut()) {
+            point.x += offset.x;
+            point.y += offset.y;
+        }
+    }
+    layout.nodes = packed.nodes;
+    Ok(())
+}
+
+struct Repacked {
+    nodes: Vec<NodeGeometry>,
+    route_anchors: Vec<usize>,
+}
+
+fn repack_positions(
+    graph: &Graph,
+    bodies: &[NodeGeometry],
+    authored_order: &[usize],
+    routed: Option<&[&EdgeGeometry]>,
+) -> Result<Option<Repacked>, Error> {
+    if graph.nodes.len() > crate::MAX_NODES || graph.edges.len() > crate::MAX_EDGES {
+        return Err(Error::WorkLimit);
+    }
+    if graph.nodes.iter().any(|node| {
+        node.parent_id.is_some()
+            || node.is_group
+            || !matches!(node.shape.as_str(), "rect" | "rectangle" | "squareRect")
+    }) {
+        return Err(Error::UnsupportedGraph);
+    }
+    if graph.nodes.len() != bodies.len()
+        || graph.nodes.iter().zip(bodies).any(|(source, body)| {
+            source.id != body.id
+                || !body.x.is_finite()
+                || !body.y.is_finite()
+                || !crate::valid_dimension(body.width)
+                || !crate::valid_dimension(body.height)
+        })
+    {
+        return Err(Error::InvalidGraph);
+    }
+    crate::sizeless::order_ranks(bodies.len(), authored_order)?;
+    let adjacency = placement_adjacency(graph)?;
+    let mut components = Vec::new();
+    let mut seen = vec![false; bodies.len()];
+    for &node in authored_order {
+        if seen[node] {
+            continue;
+        }
+        let mut queue = vec![node];
+        seen[node] = true;
+        let mut next = 0;
+        while let Some(&index) = queue.get(next) {
+            for adjacent in &adjacency[index] {
+                if !seen[adjacent.node] {
+                    seen[adjacent.node] = true;
+                    queue.push(adjacent.node);
+                }
+            }
+            next += 1;
+        }
+        components.push(queue);
+    }
+    if components.len() < 2 {
+        return Ok(None);
+    }
+    let loop_edges = single_loops(graph)?;
+    let reserves = bodies
+        .iter()
+        .map(|body| {
+            loop_edges
+                .get(body.id.as_str())
+                .map_or_else(LoopExtents::default, |edge| {
+                    rectangle_loop_extents(body, edge)
+                })
+        })
+        .collect::<Vec<_>>();
+    let indices: HashMap<_, _> = bodies
+        .iter()
+        .enumerate()
+        .map(|(index, body)| (body.id.as_str(), index))
+        .collect();
+    let edges = graph
+        .edges
+        .iter()
+        .map(|edge| [indices[edge.source.as_str()], indices[edge.target.as_str()]])
+        .collect::<Vec<_>>();
+    let mut ranks = vec![0; bodies.len()];
+    for (rank, &node) in components.iter().flatten().enumerate() {
+        ranks[node] = rank;
+    }
+    let route_anchors = edges
+        .iter()
+        .map(|&[a, b]| if ranks[a] <= ranks[b] { a } else { b })
+        .collect::<Vec<_>>();
+    let packed = Pack {
+        original: bodies,
+        reserves: &reserves,
+        components: &components,
+        neighbors: &adjacency,
+        edges: &edges,
+        route_anchors: &route_anchors,
+        routed,
+    }
+    .repack();
+    Ok(packed.map(|nodes| Repacked {
+        nodes,
+        route_anchors,
+    }))
+}
+
+struct Pack<'a> {
+    original: &'a [NodeGeometry],
+    reserves: &'a [LoopExtents],
+    components: &'a [Vec<usize>],
+    neighbors: &'a [Vec<crate::initialize::Neighbor>],
+    edges: &'a [[usize; 2]],
+    route_anchors: &'a [usize],
+    routed: Option<&'a [&'a EdgeGeometry]>,
+}
+
+impl Pack<'_> {
+    fn repack(&self) -> Option<Vec<NodeGeometry>> {
+        let (start, _) = self.bounds(self.original, &self.components[0]);
+        let whole = (0..self.original.len()).collect::<Vec<_>>();
+        let baseline = self.score(self.original, &whole);
+        let mut nodes = self.original.to_vec();
+        shift(
+            &mut nodes,
+            &whole,
+            Point {
+                x: TEMPORARY_OFFSET,
+                y: TEMPORARY_OFFSET,
+            },
+        );
+        let (trial_start, _) = self.bounds(&nodes, &self.components[0]);
+        shift(
+            &mut nodes,
+            &self.components[0],
+            difference(start, trial_start),
+        );
+
+        let mut packed = self.components[0].clone();
+        let mut used = Vec::new();
+        let mut segments = self.packed_segments(
+            &nodes,
+            &packed,
+            self.smallest_extents(&nodes, &self.components[1..]),
+        );
+        for index in 1..self.components.len() {
+            let moving = &self.components[index];
+            let (trial_start, trial_end) = self.bounds(&nodes, moving);
+            let extents = difference(trial_end, trial_start);
+            let points = self.candidates(
+                &nodes,
+                &self.components[..index],
+                moving,
+                &used,
+                start,
+                extents,
+            );
+            let gaps = self.smallest_extents(&nodes, &self.components[..index]);
+            let mut together = packed.clone();
+            together.extend_from_slice(moving);
+            let pending = moving
+                .iter()
+                .map(|&node| top_left(&nodes[node]))
+                .collect::<Vec<_>>();
+            let mut best = None;
+            let mut score = f64::INFINITY;
+            for point in points {
+                let translation = difference(point, trial_start);
+                shift(&mut nodes, moving, translation);
+                let collides = self.overlaps(&nodes, moving, &packed)
+                    || blocks_segments(&nodes, moving, &segments)
+                    || blocks_segments(
+                        &nodes,
+                        &packed,
+                        &self.estimate_routes(&nodes, moving, gaps),
+                    );
+                if !collides {
+                    let footprint = self.score(&nodes, &together);
+                    if footprint < score {
+                        best = Some(point);
+                        score = footprint;
+                    }
+                }
+                for (&node, position) in moving.iter().zip(&pending) {
+                    nodes[node].x = position.x;
+                    nodes[node].y = position.y;
+                }
+            }
+            let best = best?;
+            shift(&mut nodes, moving, difference(best, trial_start));
+            used.push(best);
+            packed.extend_from_slice(moving);
+            let future = self.smallest_extents(&nodes, &self.components[index + 1..]);
+            segments.extend(self.packed_segments(&nodes, moving, future));
+        }
+        (self.score(&nodes, &whole) <= baseline).then_some(nodes)
+    }
+
+    fn candidates(
+        &self,
+        nodes: &[NodeGeometry],
+        packed: &[Vec<usize>],
+        moving: &[usize],
+        used: &[Point],
+        start: Point,
+        size: Point,
+    ) -> Vec<Point> {
+        let mut points = vec![start];
+        let mut left = f64::INFINITY;
+        let mut top = f64::INFINITY;
+        for group in packed {
+            let (minimum, maximum) = self.bounds(nodes, group);
+            left = left.min(minimum.x);
+            top = top.min(minimum.y);
+            for &index in group {
+                let body = &nodes[index];
+                let (mut right, mut down, mut diagonal) = (false, false, false);
+                if self.routed.is_none() {
+                    for neighbor in &self.neighbors[index] {
+                        let (x, y) = side(body, &nodes[neighbor.node]);
+                        right |= (x, y) == (1, 0);
+                        down |= (x, y) == (0, 1);
+                        diagonal |= (x, y) == (1, 1);
+                    }
+                }
+                for (blocked, point) in [
+                    (
+                        right,
+                        Point {
+                            x: body.x + body.width + COMPONENT_GAP,
+                            y: body.y,
+                        },
+                    ),
+                    (
+                        down,
+                        Point {
+                            x: body.x,
+                            y: body.y + body.height + COMPONENT_GAP,
+                        },
+                    ),
+                    (
+                        diagonal,
+                        Point {
+                            x: body.x + body.width + COMPONENT_GAP,
+                            y: body.y + body.height,
+                        },
+                    ),
+                ] {
+                    if !blocked && !used.contains(&point) && !points.contains(&point) {
+                        points.push(point);
+                    }
+                }
+            }
+            for point in corners(minimum, maximum) {
+                if !used.contains(&point) && !points.contains(&point) {
+                    points.push(point);
+                }
+            }
+        }
+
+        let original = moving
+            .iter()
+            .map(|&node| top_left(&self.original[node]))
+            .filter(|point| !points.contains(point))
+            .collect::<Vec<_>>();
+        let above = top - size.y - COMPONENT_GAP;
+        let before = left - size.x - COMPONENT_GAP;
+        points.extend([
+            Point { x: left, y: above },
+            Point { x: before, y: top },
+            Point {
+                x: before,
+                y: above,
+            },
+        ]);
+        points.extend(original);
+        points
+    }
+
+    fn packed_segments(
+        &self,
+        nodes: &[NodeGeometry],
+        indices: &[usize],
+        gaps: Point,
+    ) -> Vec<Segment> {
+        let Some(routes) = self.routed else {
+            return self.estimate_routes(nodes, indices, gaps);
+        };
+        let mut segments = Vec::new();
+        for (index, (&[source, target], route)) in self.edges.iter().zip(routes).enumerate() {
+            if !indices.contains(&source) || !indices.contains(&target) {
+                continue;
+            }
+            // Go shifts an edge using the first incident node in the component
+            // walk. Computing the subtraction there preserves its rounding.
+            let anchor = self.route_anchors[index];
+            let offset = difference(top_left(&nodes[anchor]), top_left(&self.original[anchor]));
+            let shifted = |point: Point| Point {
+                x: point.x + offset.x,
+                y: point.y + offset.y,
+            };
+            for points in route.points.windows(2) {
+                let start = shifted(points[0]);
+                let end = shifted(points[1]);
+                if start.x == end.x || start.y == end.y {
+                    segments.push([start, end]);
+                }
+            }
+        }
+        segments
+    }
+
+    fn estimate_routes(
+        &self,
+        nodes: &[NodeGeometry],
+        indices: &[usize],
+        gaps: Point,
+    ) -> Vec<Segment> {
+        let mut routes = Vec::new();
+        for &[source, target] in self.edges {
+            if !indices.contains(&source) || !indices.contains(&target) {
+                continue;
+            }
+            let first = &nodes[source];
+            let second = &nodes[target];
+            let from = center(first);
+            let to = center(second);
+            match side(first, second) {
+                (0, 0) => {}
+                (0, _) if (from.y - to.y).abs() > gaps.y => routes.push([from, to]),
+                (_, 0) if (from.x - to.x).abs() > gaps.x => routes.push([from, to]),
+                (x, y) if x != 0 && y != 0 => {
+                    let a = Point { x: from.x, y: to.y };
+                    let b = Point { x: to.x, y: from.y };
+                    let mid_x = ((from.x + to.x) / 2.0).round();
+                    let mid_y = ((from.y + to.y) / 2.0).round();
+                    routes.extend([
+                        [from, a],
+                        [a, to],
+                        [from, b],
+                        [b, to],
+                        [
+                            Point {
+                                x: mid_x,
+                                y: from.y,
+                            },
+                            Point { x: mid_x, y: to.y },
+                        ],
+                        [
+                            Point {
+                                x: from.x,
+                                y: mid_y,
+                            },
+                            Point { x: to.x, y: mid_y },
+                        ],
+                    ]);
+                }
+                _ => {}
+            }
+        }
+        routes
+    }
+
+    fn overlaps(&self, nodes: &[NodeGeometry], first: &[usize], second: &[usize]) -> bool {
+        first.iter().any(|&a| {
+            let body = &nodes[a];
+            let tile = as_tile(body);
+            second.iter().any(|&b| {
+                let other = &nodes[b];
+                let gap = COMPONENT_GAP
+                    + self.reserves[a].clearance(self.reserves[b], body, tile.top_left, other);
+                tile.overlaps(as_tile(other), gap)
+            })
+        })
+    }
+
+    fn bounds(&self, nodes: &[NodeGeometry], indices: &[usize]) -> (Point, Point) {
+        component_bounds(
+            indices
+                .iter()
+                .map(|&index| (&nodes[index], self.reserves[index])),
+            true,
+        )
+    }
+
+    fn score(&self, nodes: &[NodeGeometry], indices: &[usize]) -> f64 {
+        let (start, end) = self.bounds(nodes, indices);
+        footprint(end.x - start.x, end.y - start.y)
+    }
+
+    fn smallest_extents(&self, nodes: &[NodeGeometry], groups: &[Vec<usize>]) -> Point {
+        let mut smallest = Point {
+            x: f64::INFINITY,
+            y: f64::INFINITY,
+        };
+        for group in groups {
+            let (start, end) = self.bounds(nodes, group);
+            smallest.x = smallest.x.min(end.x - start.x);
+            smallest.y = smallest.y.min(end.y - start.y);
+        }
+        smallest
+    }
+}
+
+fn shift(nodes: &mut [NodeGeometry], indices: &[usize], delta: Point) {
+    for &index in indices {
+        nodes[index].x += delta.x;
+        nodes[index].y += delta.y;
+    }
+}
+
+fn side(first: &NodeGeometry, second: &NodeGeometry) -> (i32, i32) {
+    (
+        i32::from(first.x + first.width < second.x) - i32::from(second.x + second.width < first.x),
+        i32::from(first.y + first.height < second.y)
+            - i32::from(second.y + second.height < first.y),
+    )
+}
+
+fn difference(first: Point, second: Point) -> Point {
+    Point {
+        x: first.x - second.x,
+        y: first.y - second.y,
+    }
+}
+
+fn center(node: &NodeGeometry) -> Point {
+    Point {
+        x: node.x + node.width / 2.0,
+        y: node.y + node.height / 2.0,
+    }
+}
+
+fn top_left(node: &NodeGeometry) -> Point {
+    Point {
+        x: node.x,
+        y: node.y,
+    }
+}
+
+fn as_tile(node: &NodeGeometry) -> Tile {
+    Tile {
+        top_left: top_left(node),
+        width: node.width,
+        height: node.height,
+    }
+}
+
+fn blocks_segments(nodes: &[NodeGeometry], indices: &[usize], routes: &[Segment]) -> bool {
+    indices.iter().any(|&index| {
+        let body = &nodes[index];
+        let l = body.x - COMPONENT_GAP;
+        let r = body.x + body.width + COMPONENT_GAP;
+        let t = body.y - COMPONENT_GAP;
+        let b = body.y + body.height + COMPONENT_GAP;
+        let tl = Point { x: l, y: t };
+        let tr = Point { x: r, y: t };
+        let bl = Point { x: l, y: b };
+        let br = Point { x: r, y: b };
+        let sides = [[tl, tr], [tr, br], [br, bl], [bl, tl]];
+        let contains = |point: Point| l <= point.x && point.x <= r && t <= point.y && point.y <= b;
+        routes.iter().any(|&route| {
+            route.into_iter().any(contains) || sides.iter().any(|&side| intersects(side, route))
+        })
+    })
+}
+
+fn intersects([a, b]: Segment, [c, d]: Segment) -> bool {
+    let orient =
+        |a: Point, b: Point, c: Point| (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    let [c_side, d_side, a_side, b_side] = [
+        orient(a, b, c),
+        orient(a, b, d),
+        orient(c, d, a),
+        orient(c, d, b),
+    ];
+    if [c_side, d_side, a_side, b_side] == [0.0; 4] {
+        let overlap = |a: f64, b: f64, c: f64, d: f64| a.min(b) <= c.max(d) && c.min(d) <= a.max(b);
+        return overlap(a.x, b.x, c.x, d.x) && overlap(a.y, b.y, c.y, d.y);
+    }
+    let straddles =
+        |first: f64, second: f64| first == 0.0 || second == 0.0 || (first < 0.0) != (second < 0.0);
+    straddles(c_side, d_side) && straddles(a_side, b_side)
+}

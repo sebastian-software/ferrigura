@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 
+pub use crate::routing::first_positioned_rectangle_loop;
 use crate::{Error, NodeGeometry, Point};
 
 use super::search::{
@@ -21,14 +22,18 @@ mod assignment;
 pub use assignment::MaterializedRoute;
 mod flavors;
 mod flight;
-pub use flavors::{Flavor, FlavorRoutes, RouteChoice, RouteStrategy, order_routes};
+pub use flavors::{FixedLoop, Flavor, FlavorRoutes, RouteChoice, RouteStrategy, order_routes};
 mod history;
 mod line;
+mod nudge_channels;
+pub use nudge_channels::{PositionedText, TextOwner, count_text_occlusions, nudge_edge_channels};
 mod port_swap;
+mod shortcut;
 pub use history::{Appearance, OrdinaryEdge, RouteHistory};
 use history::{Passage, UsedPorts};
 pub use line::{ExistingLine, StraightRoute};
 pub use port_swap::{swap_ports, swap_ports_on_same_side};
+pub use shortcut::shortcut_edge_routes;
 
 const CONNECTED_NODE_GAP: f64 = 60.0;
 const TURN_MULTIPLIER: f64 = 0.125;
@@ -190,6 +195,7 @@ fn euclidean(a: Point, b: Point) -> f64 {
 pub struct FlatSearch<'a> {
     graph: &'a LinkedVisibility,
     nodes: &'a [NodeGeometry],
+    nearby: usize,
     labels: &'a [Option<Rectangle>],
     weights: Weights,
     adjacency: VisibilityAdjacency<'a>,
@@ -208,7 +214,22 @@ impl<'a> FlatSearch<'a> {
         labels: &'a [Option<Rectangle>],
         weights: Weights,
     ) -> Result<Self, Error> {
-        if nodes.len() != labels.len()
+        Self::new_with_nearby(graph, nodes, 0, labels, weights)
+    }
+
+    /// Binds the linked OVG to its nearby-first node inventory and positioned
+    /// label boxes. The caller derives `weights` from the active component.
+    /// # Errors
+    /// Returns invalid graph for invalid node order or inconsistent metadata.
+    pub fn new_with_nearby(
+        graph: &'a LinkedVisibility,
+        nodes: &'a [NodeGeometry],
+        nearby: usize,
+        labels: &'a [Option<Rectangle>],
+        weights: Weights,
+    ) -> Result<Self, Error> {
+        if nearby > nodes.len()
+            || nodes.len() != labels.len()
             || graph.centers_by_node.len() != nodes.len()
             || graph.ports_by_node.len() != nodes.len()
             || graph.near_port_owners.len() != graph.vertices.len()
@@ -226,6 +247,7 @@ impl<'a> FlatSearch<'a> {
         Ok(Self {
             graph,
             nodes,
+            nearby,
             labels,
             weights,
             adjacency: VisibilityAdjacency::new(graph)?,
@@ -272,6 +294,9 @@ impl<'a> FlatSearch<'a> {
         history: Option<(&mut RouteHistory<'_>, &OrdinaryEdge)>,
         work: &mut usize,
     ) -> Result<Option<SearchRoute>, Error> {
+        if owners.iter().any(|&owner| owner < self.nearby) {
+            return Err(Error::InvalidGraph);
+        }
         let [source, target] = owners.map(|index| self.nodes.get(index));
         let source = source.ok_or(Error::InvalidGraph)?;
         let target = target.ok_or(Error::InvalidGraph)?;
@@ -281,7 +306,7 @@ impl<'a> FlatSearch<'a> {
             cost: self.weights.turn,
             even_arranged_source_cluster: false,
         };
-        for _ in self.nodes {
+        for _ in &self.nodes[self.nearby..] {
             step(work)?;
         }
         let [source_ports, target_ports] = owners.map(|owner| &self.graph.ports_by_node[owner]);

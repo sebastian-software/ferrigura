@@ -25,6 +25,39 @@ func tracePilotPlacementBodies(p *pipeline, stage string, index int) {
 		bodies = append(bodies, body{string(decoded), node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height})
 	}
 	payload := map[string]any{"seed":p.seed,"stage":stage,"index":index,"nodes":bodies,"cellSize":p.graph.CellSize}
+	packedRoutes := os.Getenv("TALA_PILOT_TRACE_PACKED_ROUTES") == "1" && (index == 31 || index == 32)
+	dejitteredRoutes := os.Getenv("TALA_PILOT_TRACE_DEJITTER_ROUTES") == "1" && (index == 22 || index == 23)
+	if packedRoutes || dejitteredRoutes {
+		type routePoint struct {
+			X float64 `json:"x"`
+			Y float64 `json:"y"`
+		}
+		type route struct {
+			Index int `json:"index"`
+			Points []routePoint `json:"points"`
+		}
+		routes := make([]route, 0, len(p.graph.Edges))
+		for _, edge := range p.graph.Edges {
+			if edge.D2ID == nil {
+				return
+			}
+			id := *edge.D2ID
+			offset := strings.LastIndexByte(id, '[')
+			if offset < 0 || !strings.HasSuffix(id, "]") {
+				return
+			}
+			idx, err := strconv.Atoi(id[offset+1:len(id)-1])
+			if err != nil {
+				return
+			}
+			points := make([]routePoint, len(edge.Points))
+			for i, point := range edge.Points {
+				points[i] = routePoint{point.X, point.Y}
+			}
+			routes = append(routes, route{idx, points})
+		}
+		payload["routes"] = routes
+	}
 	if data, err := json.Marshal(payload); err == nil {
 		fmt.Fprintf(os.Stderr, "TALA_PILOT_PLACEMENT_BODIES %s\n", data)
 	}

@@ -28,10 +28,23 @@ fn ordinary_observatory_seed_one_matches_pinned_go() {
     }
     let paths: Vec<_> = fixture.after.into_iter().map(|edge| edge.points).collect();
     let edge_labels: Vec<_> = graph.edges.iter().map(|edge| edge.label.as_ref()).collect();
-    let result = place_ordinary(&fixture.before.nodes, &node_labels, &paths, &edge_labels).unwrap();
+    let result = place_ordinary(
+        &fixture.before.nodes,
+        &node_labels,
+        &paths,
+        &edge_labels,
+        &vec![None; paths.len()],
+    )
+    .unwrap();
     let mut remaining = MAX_WORK;
     assert_eq!(
-        placement_order(&paths, &edge_labels, &mut remaining).unwrap(),
+        placement_order(
+            &paths,
+            &edge_labels,
+            &vec![None; paths.len()],
+            &mut remaining
+        )
+        .unwrap(),
         [7, 5, 0, 2, 8, 3, 1, 4, 6]
     );
     assert_eq!(
@@ -99,7 +112,7 @@ fn caption_order_prioritizes_bends_and_preserves_caller_order_on_equal_lengths()
     ];
     let mut remaining = MAX_WORK;
     assert_eq!(
-        placement_order(&paths, &labels, &mut remaining).unwrap(),
+        placement_order(&paths, &labels, &vec![None; paths.len()], &mut remaining).unwrap(),
         [4, 1, 0, 2]
     );
     let node = Box {
@@ -108,7 +121,14 @@ fn caption_order_prioritizes_bends_and_preserves_caller_order_on_equal_lengths()
         width: 10.0,
         height: 8.0,
     };
-    let result = place_ordinary(&[node, node], &[None, Some(&caption)], &paths, &labels).unwrap();
+    let result = place_ordinary(
+        &[node, node],
+        &[None, Some(&caption)],
+        &paths,
+        &labels,
+        &vec![None; paths.len()],
+    )
+    .unwrap();
     assert_eq!(
         result.node_boxes,
         [
@@ -171,7 +191,14 @@ fn parallel_label_repair_keeps_completed_placement_when_budget_runs_out() {
     placement.repair(fixed, collisions, &mut repair).unwrap();
     assert_eq!(placement.candidates, greedy);
 
-    let repaired = place_ordinary(&shapes, &[None; 2], &paths, &captions).unwrap();
+    let repaired = place_ordinary(
+        &shapes,
+        &[None; 2],
+        &paths,
+        &captions,
+        &vec![None; paths.len()],
+    )
+    .unwrap();
     let expected = [
         (Anchor::OutsideBottomCenter, -42.0, 205.0),
         (Anchor::OutsideTopLeft, 87.0, 165.0),

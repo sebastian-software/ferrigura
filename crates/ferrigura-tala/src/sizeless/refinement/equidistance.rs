@@ -105,6 +105,11 @@ impl Refinement<'_> {
         let mut back = None::<usize>;
         let mut front = None::<usize>;
         for &index in &self.adjacency[node] {
+            // TALA rejects a neighbor that shares ancestry with the mover.
+            // A node is its own ancestor, so a loop host stays in place.
+            if index == node {
+                return None;
+            }
             let other = &self.nodes[index];
             if end(axis, other) < start(axis, current)
                 && back.is_none_or(|old| end(axis, other) > end(axis, &self.nodes[old]))

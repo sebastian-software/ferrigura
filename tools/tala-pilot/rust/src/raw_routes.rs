@@ -1,9 +1,11 @@
+use std::collections::HashSet;
 use std::error::Error;
 
 use ferrigura_tala::ovg_seed::flat_search::{
-    Appearance, FlatSearch, Flavor, OrdinaryEdge, Rectangle, RouteStrategy, Weights,
+    Appearance, FixedLoop, FlatSearch, Flavor, OrdinaryEdge, Rectangle, RouteStrategy, Weights,
+    first_positioned_rectangle_loop,
 };
-use ferrigura_tala::ovg_seed::rectangular_linked_visibility;
+use ferrigura_tala::ovg_seed::rectangular_linked_visibility_with_nearby;
 use ferrigura_tala::{Edge, EdgeGeometry, Graph, Layout, Node, NodeGeometry, Point};
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +16,8 @@ pub(super) struct RawRouteInput {
     node_ids: Vec<String>,
     edges: Vec<PilotRouteEdge>,
     labels: Vec<Option<PilotLabelBox>>,
+    #[serde(default)]
+    nearby: Vec<NodeGeometry>,
 }
 
 #[derive(Deserialize)]
@@ -86,15 +90,23 @@ pub(super) fn trace_raw_routes(
         node_ids,
         edges,
         labels,
+        nearby,
     } = capture;
-    let node_ids = node_ids
-        .iter()
-        .map(|id| id.parse())
-        .collect::<Result<Vec<i64>, _>>()?;
+    let nearby_count = nearby.len();
+    let mut node_ids_with_nearby = vec![0; nearby_count];
+    node_ids_with_nearby.extend(
+        node_ids
+            .iter()
+            .map(|id| id.parse())
+            .collect::<Result<Vec<i64>, _>>()?,
+    );
+    let active_pairs = edges.iter().map(|edge| edge.owners).collect::<Vec<_>>();
+    let weights = Weights::from_graph(&nodes, &active_pairs)?;
+    let all_nodes = nearby.into_iter().chain(nodes).collect::<Vec<_>>();
     let edges = edges
         .into_iter()
         .map(|edge| OrdinaryEdge {
-            owners: edge.owners,
+            owners: edge.owners.map(|owner| owner + nearby_count),
             arrowheads: edge.arrowheads,
             appearance: Appearance {
                 opacity: edge.appearance.opacity,
@@ -106,21 +118,42 @@ pub(super) fn trace_raw_routes(
             invisible: edge.invisible,
         })
         .collect::<Vec<_>>();
-    let labels = labels
-        .into_iter()
-        .map(|label| {
-            label.map(|value| Rectangle {
-                x: value.x,
-                y: value.y,
-                width: value.width,
-                height: value.height,
-            })
+    let mut all_labels = vec![None; nearby_count];
+    all_labels.extend(labels.into_iter().map(|label| {
+        label.map(|value| Rectangle {
+            x: value.x,
+            y: value.y,
+            width: value.width,
+            height: value.height,
+        })
+    }));
+    let pairs = edges.iter().map(|edge| edge.owners).collect::<Vec<_>>();
+    let graph = rectangular_linked_visibility_with_nearby(&all_nodes, &pairs, nearby_count)?;
+    let search =
+        FlatSearch::new_with_nearby(&graph, &all_nodes, nearby_count, &all_labels, weights)?;
+    let mut visited_loops = HashSet::new();
+    let mut fixed_paths = Vec::new();
+    for (index, edge) in edges.iter().enumerate() {
+        let [from, to] = edge.owners;
+        if from == to {
+            if !visited_loops.insert(from) {
+                return Err("raw routing capture supports one rectangle loop per node".into());
+            }
+            fixed_paths.push((
+                from,
+                index,
+                first_positioned_rectangle_loop(&all_nodes[from]),
+            ));
+        }
+    }
+    fixed_paths.sort_by_key(|&(node, _, _)| node);
+    let fixed_loops = fixed_paths
+        .iter()
+        .map(|(_, edge, points)| FixedLoop {
+            edge: *edge,
+            points,
         })
         .collect::<Vec<_>>();
-    let pairs = edges.iter().map(|edge| edge.owners).collect::<Vec<_>>();
-    let graph = rectangular_linked_visibility(&nodes, &pairs)?;
-    let weights = Weights::from_graph(&nodes, &pairs)?;
-    let search = FlatSearch::new(&graph, &nodes, &labels, weights)?;
     let point = |point: Point| [point.x, point.y];
     let mut work = usize::MAX;
     let mut flavors = Vec::new();
@@ -130,7 +163,13 @@ pub(super) fn trace_raw_routes(
         Flavor::Default,
     ] {
         let routed = search
-            .route_flavor(flavor, &node_ids, &edges, &mut work)?
+            .route_flavor_with_fixed_loops(
+                flavor,
+                &node_ids_with_nearby,
+                &edges,
+                &fixed_loops,
+                &mut work,
+            )?
             .ok_or("ordinary native routing did not resolve the requested flavor")?;
         let routes = routed
             .routes
@@ -142,6 +181,7 @@ pub(super) fn trace_raw_routes(
                         RouteStrategy::Slingshot => "slingshot",
                         RouteStrategy::Quick | RouteStrategy::Weighted => "search",
                         RouteStrategy::Fallback => "line",
+                        RouteStrategy::Loop => "loop",
                     },
                     cost: route.route.cost,
                     points: search
@@ -159,9 +199,13 @@ pub(super) fn trace_raw_routes(
         });
     }
     let selected = search
-        .select_flavor(&node_ids, &edges, &mut work)?
+        .select_flavor_with_fixed_loops(&node_ids_with_nearby, &edges, &fixed_loops, &mut work)?
         .ok_or("ordinary native routing did not resolve a winning flavor")?;
-    let raw_points = search.route_points_in_input_order(&selected)?;
+    let materialized = search.materialize_selected_routes(&selected, &edges, &mut work)?;
+    let mut raw_points = vec![Vec::new(); materialized.len()];
+    for route in &materialized {
+        raw_points[route.edge].clone_from(&route.points);
+    }
     let before_balance = raw_points
         .iter()
         .enumerate()
@@ -170,16 +214,15 @@ pub(super) fn trace_raw_routes(
             points: points.iter().copied().map(point).collect(),
         })
         .collect();
-    let routes = selected
-        .routes
+    let routes = materialized
         .iter()
         .map(|route| SelectedPath {
             edge: route.edge,
-            points: raw_points[route.edge].iter().copied().map(point).collect(),
+            points: route.points.iter().copied().map(point).collect(),
         })
         .collect();
     let balanced = if include_balance {
-        Some(balance_raw_routes(&nodes, &edges, raw_points)?)
+        Some(balance_raw_routes(&all_nodes, &edges, raw_points)?)
     } else {
         None
     };

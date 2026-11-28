@@ -2,7 +2,7 @@
 // Ported from pinned D2 TALA: internal/placement/{dejitter,tuning}.go.
 
 use super::compaction::Axis;
-use super::refinement::cell_size;
+use super::refinement::{cell_size, exact_overlap};
 use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, loop_reservations, overlaps_at};
 use super::{MAX_OPTIMIZATION_WORK, Work, order_ranks};
@@ -37,7 +37,13 @@ impl Endpoint {
 
 /// Runs the node adjustment between the first and second routing passes.
 /// Geometry is committed together if the complete stage succeeds.
-pub(crate) fn dejitter(
+///
+/// # Errors
+/// Rejects invalid route ownership or geometry and exhausted layout work.
+///
+/// # Errors
+/// Rejects mismatched body or path ownership, or exhausted placement work.
+pub fn dejitter(
     graph: &Graph,
     owners: &[[usize; 2]],
     node_order: &[usize],
@@ -54,22 +60,27 @@ pub(crate) fn dejitter(
     }
     let mut adjacent = vec![Vec::new(); nodes.len()];
     for (edge, &[first, last]) in owners.iter().enumerate() {
-        if first >= nodes.len() || last >= nodes.len() || first == last {
+        if first >= nodes.len() || last >= nodes.len() {
             return Err(Error::InvalidGraph);
         }
         adjacent[first].push(Endpoint {
             edge,
             reverse: false,
         });
-        adjacent[last].push(Endpoint {
-            edge,
-            reverse: true,
-        });
+        // A self-loop is one incident edge. D2 prefers its source port
+        // when both endpoints share this node.
+        if first != last {
+            adjacent[last].push(Endpoint {
+                edge,
+                reverse: true,
+            });
+        }
     }
     let mut workspace = Workspace {
         nodes: nodes.to_vec(),
         paths: paths.to_vec(),
         owners,
+        original: nodes,
         gaps: edge_gaps(graph, &loop_reservations(graph, nodes)?)?,
         work: Work(MAX_OPTIMIZATION_WORK),
     };
@@ -92,8 +103,13 @@ pub(crate) fn dejitter(
         }
     }
     if changed {
-        nodes.clone_from_slice(&workspace.nodes);
-        paths.clone_from_slice(&workspace.paths);
+        let Workspace {
+            nodes: adjusted_nodes,
+            paths: adjusted_paths,
+            ..
+        } = workspace;
+        nodes.clone_from_slice(&adjusted_nodes);
+        paths.clone_from_slice(&adjusted_paths);
     }
     Ok(changed)
 }
@@ -102,6 +118,7 @@ struct Workspace<'a> {
     nodes: Vec<NodeGeometry>,
     paths: Vec<Vec<Point>>,
     owners: &'a [[usize; 2]],
+    original: &'a [NodeGeometry],
     gaps: Vec<Vec<Spacing>>,
     work: Work,
 }
@@ -204,10 +221,12 @@ impl Workspace<'_> {
                 continue;
             }
             let spacing = self.gaps[node][index];
-            let violates_spacing = |body: &NodeGeometry| {
+            let before = &self.original[node];
+            let before_peer = &self.original[index];
+            let overlaps = |body: &NodeGeometry, peer: &NodeGeometry| {
                 overlaps_at(
                     body,
-                    other,
+                    peer,
                     Point {
                         x: body.x,
                         y: body.y,
@@ -215,7 +234,11 @@ impl Workspace<'_> {
                     spacing,
                 )
             };
-            if violates_spacing(&trial) && !violates_spacing(&original) {
+            // All accepted dejitter moves share the transaction's original
+            // overlap exceptions, even after its rollback snapshot advances.
+            if overlaps(&trial, other) && !overlaps(before, before_peer)
+                || exact_overlap(&trial, other) && !exact_overlap(before, before_peer)
+            {
                 return Ok(false);
             }
         }

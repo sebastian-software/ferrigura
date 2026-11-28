@@ -26,15 +26,15 @@ func tracePilotOVGSeed(ovg *OVG, graph *layoutgraph.Graph, ordinary bool, stage 
     if os.Getenv("TALA_PILOT_TRACE_OVG_SEED") != "1" {
         return
     }
-    if !ordinary || len(ovg.NodesInsideBoundingBox) != len(graph.Nodes) {
+    if !ordinary {
         return
     }
     linked := stage == "LINKS"
     if (linked || stage == "TUNNELS") && (len(graph.NodeToTree) != 0 || len(graph.Clusters) != 0) {
         return
     }
-    nodes := make([]pilotOVGRectangle, 0, len(graph.Nodes))
-    slots := make([][]int, len(graph.Nodes))
+    nodes := make([]pilotOVGRectangle, 0, len(ovg.NodesInsideBoundingBox))
+    slots := make([][]int, len(ovg.NodesInsideBoundingBox))
     vertices := make([]pilotOVGVertex, 0, len(ovg.Nodes))
     indices := make(map[*OVGNode]int, len(ovg.Nodes))
     sides := [...]geo.Orientation{geo.Top, geo.Left, geo.Bottom, geo.Right}
@@ -42,7 +42,7 @@ func tracePilotOVGSeed(ovg *OVG, graph *layoutgraph.Graph, ordinary bool, stage 
         indices[vertex] = i
         entry := pilotOVGVertex{Owners: make([]pilotOVGOwner, 0, len(vertex.portOwners()))}
         entry.Point.X, entry.Point.Y = vertex.X, vertex.Y
-        for j, node := range graph.Nodes {
+        for j, node := range ovg.NodesInsideBoundingBox {
             directions, ok := vertex.portDirectionsFor(node)
             if !ok {
                 continue
@@ -60,7 +60,7 @@ func tracePilotOVGSeed(ovg *OVG, graph *layoutgraph.Graph, ordinary bool, stage 
         }
         vertices = append(vertices, entry)
     }
-    for i, node := range graph.Nodes {
+    for i, node := range ovg.NodesInsideBoundingBox {
         ports := ovg.Ports[node]
         if node.Shape.GetType() != "Square" || node.IsContainer() || node.IsInvisible ||
             node.Cluster != nil || node.Sequence != nil || node.FixedTopLeft != nil || (!linked && stage != "TUNNELS" && len(ports) != 12) {
@@ -78,6 +78,7 @@ func tracePilotOVGSeed(ovg *OVG, graph *layoutgraph.Graph, ordinary bool, stage 
     }
     result := struct {
         Nodes []pilotOVGRectangle `json:"nodes"`
+        Nearby int `json:"nearby,omitempty"`
         Edges *[][2]int `json:"edges,omitempty"`
         Expected struct {
             Vertices []pilotOVGVertex `json:"vertices"`
@@ -88,7 +89,7 @@ func tracePilotOVGSeed(ovg *OVG, graph *layoutgraph.Graph, ordinary bool, stage 
             TunnelLinkCount *int `json:"tunnelLinkCount,omitempty"`
             NearPortOwners *[][]int `json:"nearPortOwners,omitempty"`
         } `json:"expected"`
-    }{Nodes: nodes}
+    }{Nodes: nodes, Nearby: len(ovg.NodesInsideBoundingBox) - len(graph.Nodes)}
     result.Expected.Vertices = vertices
     result.Expected.PortsByNode = slots
     if stage == "TUNNELS" {
@@ -117,8 +118,8 @@ func tracePilotOVGSeed(ovg *OVG, graph *layoutgraph.Graph, ordinary bool, stage 
             }
             links = append(links, [2]int{from, to})
         }
-        centers := make([]int, 0, len(graph.Nodes))
-        for _, node := range graph.Nodes {
+        centers := make([]int, 0, len(ovg.NodesInsideBoundingBox))
+        for _, node := range ovg.NodesInsideBoundingBox {
             index, ok := indices[ovg.Centers[node]]
             if !ok {
                 return
@@ -128,7 +129,7 @@ func tracePilotOVGSeed(ovg *OVG, graph *layoutgraph.Graph, ordinary bool, stage 
         near := make([][]int, len(ovg.Nodes))
         for i, vertex := range ovg.Nodes {
             near[i] = make([]int, 0, len(vertex.IsNearPort))
-            for j, owner := range graph.Nodes {
+            for j, owner := range ovg.NodesInsideBoundingBox {
                 if _, ok := vertex.IsNearPort[owner]; ok {
                     near[i] = append(near[i], j)
                 }
@@ -141,8 +142,8 @@ func tracePilotOVGSeed(ovg *OVG, graph *layoutgraph.Graph, ordinary bool, stage 
     }
     prefix := "TALA_PILOT_OVG_" + stage
     if stage != "SEED" {
-        graphIndices := make(map[*layoutgraph.Node]int, len(graph.Nodes))
-        for i, node := range graph.Nodes {
+        graphIndices := make(map[*layoutgraph.Node]int, len(ovg.NodesInsideBoundingBox))
+        for i, node := range ovg.NodesInsideBoundingBox {
             graphIndices[node] = i
         }
         edges := make([][2]int, 0, len(graph.Edges))

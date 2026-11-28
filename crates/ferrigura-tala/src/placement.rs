@@ -9,6 +9,10 @@ use std::collections::HashSet;
 use crate::routing::{LoopExtents, rectangle_loop_extents, single_loops};
 use crate::{Error, Graph, Node, NodeGeometry, Point, valid_dimension};
 
+mod repack;
+
+pub use repack::{repack_flat_components, repack_flat_routes};
+
 const COMPONENT_GAP: f64 = 20.0;
 const PLACEMENT_PADDING: f64 = 1000.0;
 const TEMPORARY_OFFSET: f64 = 100_000.0;
@@ -303,9 +307,20 @@ pub fn combine_flat_components(
                 });
             component_extents.push(reserve);
         }
+        let with_extents = || nodes.iter().zip(component_extents.iter().copied());
+        let (start, end) = component_bounds(with_extents(), true);
         footprint_boxes.push((
-            component_bounds(nodes, &component_extents, false),
-            component_bounds(nodes, &component_extents, true),
+            component_bounds(with_extents(), false),
+            (
+                Point {
+                    x: start.x.round(),
+                    y: start.y.round(),
+                },
+                Point {
+                    x: end.x.round(),
+                    y: end.y.round(),
+                },
+            ),
         ));
         extents.push(component_extents);
     }
@@ -346,9 +361,8 @@ pub fn combine_flat_components(
     Ok(())
 }
 
-fn component_bounds(
-    nodes: &[NodeGeometry],
-    extents: &[LoopExtents],
+fn component_bounds<'a>(
+    bodies: impl Iterator<Item = (&'a NodeGeometry, LoopExtents)>,
     round: bool,
 ) -> (Point, Point) {
     let mut min = Point {
@@ -360,22 +374,13 @@ fn component_bounds(
         y: f64::NEG_INFINITY,
     };
     let coordinate = |value: f64| if round { value.round() } else { value };
-    for (body, extent) in nodes.iter().zip(extents) {
+    for (body, extent) in bodies {
         min.x = min.x.min(body.x - extent.left);
         min.y = min.y.min(body.y - extent.top);
         max.x = max.x.max(coordinate(body.x + body.width) + extent.right);
         max.y = max.y.max(coordinate(body.y + body.height) + extent.bottom);
     }
-    (
-        Point {
-            x: coordinate(min.x),
-            y: coordinate(min.y),
-        },
-        Point {
-            x: coordinate(max.x),
-            y: coordinate(max.y),
-        },
-    )
+    (min, max)
 }
 
 fn placement_collides(
