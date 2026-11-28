@@ -13,7 +13,7 @@ use crate::{Error, NodeGeometry, Point};
 use super::super::flavors::segment_intersection;
 use super::super::work::RouteScan;
 use super::{
-    EPSILON, OrdinaryEdge, PortShape, Proposal, Rectangle, RoutePoint, SPACING, shape_for, step,
+    EPSILON, OrdinaryEdge, PortShape, Proposal, Rectangle, RoutePoint, SPACING, shape_for,
 };
 
 #[derive(Clone, Copy)]
@@ -348,13 +348,13 @@ pub(super) fn proposal_safe(
     obstacles: RouteObstacles<'_>,
     paths: &[Vec<Point>],
     proposal: &Proposal,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     let mut candidates = paths.to_vec();
     let mut changed = vec![false; paths.len()];
     for (route, candidate) in candidates.iter_mut().enumerate() {
         for (point, current) in candidate.iter_mut().enumerate() {
-            step(work)?;
+            work.step()?;
             if let Some(replacement) = proposal.get(&RoutePoint { route, point }) {
                 changed[route] |= current != replacement;
                 *current = *replacement;
@@ -385,7 +385,7 @@ fn route_safe(
     route: usize,
     before: &[Point],
     after: &[Point],
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     if before.len() < 2 || after.len() < 2 {
         return Ok(false);
@@ -401,7 +401,7 @@ fn route_safe(
     for pair in after.windows(2) {
         let mut unchanged = false;
         for original in before.windows(2) {
-            step(work)?;
+            work.step()?;
             if pair == original {
                 unchanged = true;
                 break;
@@ -415,7 +415,7 @@ fn route_safe(
             return Ok(false);
         }
         for (owner, node) in obstacles.nodes.iter().enumerate() {
-            step(work)?;
+            work.step()?;
             if node.width <= 0.0
                 || node.height <= 0.0
                 || obstacles.endpoint_ancestor(route, owner, work)?
@@ -431,7 +431,7 @@ fn route_safe(
     let mut after_length = 0.0;
     let mut nonzero = Vec::new();
     for (i, &point) in after.iter().enumerate() {
-        step(work)?;
+        work.step()?;
         if !point.x.is_finite() || !point.y.is_finite() {
             return Ok(false);
         }
@@ -459,7 +459,7 @@ fn route_safe(
     }
     for (i, a) in nonzero.windows(2).enumerate() {
         for b in nonzero.windows(2).skip(i + 2) {
-            step(work)?;
+            work.step()?;
             if intersects(a, b) {
                 return Ok(false);
             }
@@ -473,12 +473,12 @@ fn contacts_safe(
     after: &[Point],
     other_before: &[Point],
     other_after: &[Point],
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     let (mut before_crossings, mut after_crossings) = (0, 0);
     for (old_first, new_first) in before.windows(2).zip(after.windows(2)) {
         for (old_second, new_second) in other_before.windows(2).zip(other_after.windows(2)) {
-            step(work)?;
+            work.step()?;
             before_crossings += usize::from(non_shared_crossing(old_first, old_second));
             after_crossings += usize::from(non_shared_crossing(new_first, new_second));
             if (collinear_overlap(old_first, old_second) == 0.0

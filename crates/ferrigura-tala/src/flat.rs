@@ -772,10 +772,20 @@ pub(crate) fn finish_positioned_routes(
             ))
             .collect::<Vec<_>>()
     };
+    let inventory = ShortcutInventory {
+        curved_edges: curved,
+        ..ShortcutInventory::default()
+    };
     let mut nudge_work = MAX_ROUTE_STAGE_WORK;
-    nudge_edge_channels_with_obstacles(obstacles, paths, &mut nudge_work, |proposed, work| {
-        obstacles.count_text_occlusions(proposed, &positioned_text(proposed), work)
-    })?;
+    nudge_edge_channels_with_obstacles(
+        obstacles,
+        paths,
+        inventory,
+        &mut nudge_work,
+        |proposed, work| {
+            obstacles.count_text_occlusions(proposed, &positioned_text(proposed), work)
+        },
+    )?;
     let texts = positioned_text(paths);
     let mut shortcut_work = MAX_ROUTE_STAGE_WORK;
     shortcut_edge_routes_with_obstacles(
@@ -783,10 +793,7 @@ pub(crate) fn finish_positioned_routes(
         paths,
         labeled,
         &texts,
-        ShortcutInventory {
-            curved_edges: curved,
-            ..ShortcutInventory::default()
-        },
+        inventory,
         &mut shortcut_work,
     )
 }

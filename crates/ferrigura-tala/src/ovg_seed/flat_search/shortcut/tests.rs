@@ -332,7 +332,7 @@ fn shortcut_work_exhaustion_after_a_useful_mutation_restores_every_route() {
             INSPECTION_LIMIT,
             &mut GuardedScan::new(&mut work, Cancellation::None),
         ),
-        Err(ShortcutFailure::Routing(Error::WorkLimit))
+        Err(RouteStageFailure::Routing(Error::WorkLimit))
     );
     assert_eq!(paths, input);
     let mut work = usize::MAX - completed_work - 1;
@@ -379,7 +379,7 @@ fn shortcut_envelope_of_eight_staircases_honors_the_pinned_budget() {
             INSPECTION_LIMIT,
             &mut GuardedScan::new(&mut work, Cancellation::None),
         ),
-        Err(ShortcutFailure::Routing(Error::WorkLimit))
+        Err(RouteStageFailure::Routing(Error::WorkLimit))
     );
     assert_eq!(after, before);
 }
@@ -554,7 +554,7 @@ fn shortcut_admission_checks_cancellation_without_oversized_allocation() {
             INSPECTION_LIMIT,
             &mut GuardedScan::new(&mut remaining, Cancellation::None)
         ),
-        Err(ShortcutFailure::Routing(Error::WorkLimit))
+        Err(RouteStageFailure::Routing(Error::WorkLimit))
     );
     assert_eq!(routes, [points(&BEFORE)]);
 }
@@ -652,7 +652,10 @@ fn shortcut_gives_each_inspection_its_own_limit_and_propagates_exhaustion() {
         before_units - 1,
         &mut GuardedScan::new(&mut stage_budget, Cancellation::None),
     );
-    assert_eq!(failure, Err(ShortcutFailure::Inspection(Error::WorkLimit)));
+    assert_eq!(
+        failure,
+        Err(RouteStageFailure::Inspection(Error::WorkLimit))
+    );
     assert_eq!(optional_stage(failure), Err(Error::WorkLimit));
     assert_eq!(paths, original);
     assert_eq!(paths[0].as_ptr(), allocation);

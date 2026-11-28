@@ -33,6 +33,67 @@ impl RouteScan for WorkGuard<'_> {
     }
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum RouteStageFailure {
+    Routing(Error),
+    Inspection(Error),
+}
+
+impl From<Error> for RouteStageFailure {
+    fn from(error: Error) -> Self {
+        Self::Routing(error)
+    }
+}
+
+pub(super) fn optional_stage(result: Result<(), RouteStageFailure>) -> Result<(), Error> {
+    match result {
+        Ok(()) | Err(RouteStageFailure::Routing(Error::WorkLimit)) => Ok(()),
+        Err(RouteStageFailure::Routing(error) | RouteStageFailure::Inspection(error)) => Err(error),
+    }
+}
+
+/// Metadata of the positioned graph. Empty flag tables represent a graph
+/// without curves or nodes indexed in the tree workspace.
+#[derive(Clone, Copy, Default)]
+pub struct RouteInventory<'a> {
+    /// Ordered incidence. Indices outside the active route slice identify
+    /// reachable routes owned by another scope.
+    pub node_edges: Option<&'a [Vec<usize>]>,
+    pub curved_edges: &'a [bool],
+    pub tree_nodes: &'a [bool],
+}
+
+impl RouteInventory<'_> {
+    pub(super) fn matches(self, nodes: usize, edges: usize) -> bool {
+        self.node_edges
+            .is_none_or(|incidence| incidence.len() == nodes)
+            && (self.curved_edges.is_empty() || self.curved_edges.len() == edges)
+            && (self.tree_nodes.is_empty() || self.tree_nodes.len() == nodes)
+    }
+
+    pub(super) fn curved(self, route: usize) -> bool {
+        self.curved_edges.get(route).copied().unwrap_or(false)
+    }
+
+    pub(super) fn touches_tree(self, owners: [usize; 2]) -> bool {
+        owners
+            .into_iter()
+            .any(|node| self.tree_nodes.get(node).copied().unwrap_or(false))
+    }
+
+    pub(super) fn is_closed(self, edges: usize, work: &mut impl RouteScan) -> Result<bool, Error> {
+        if let Some(incidence) = self.node_edges {
+            for &incident in incidence.iter().flatten() {
+                work.step()?;
+                if incident >= edges {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+}
+
 pub(super) struct GuardedScan<'work, 'context> {
     remaining: &'work mut usize,
     limit: usize,

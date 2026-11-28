@@ -49,7 +49,10 @@ mod line;
 mod nudge_channels;
 pub(crate) use nudge_channels::nudge_edge_channels_with_obstacles;
 pub(crate) use nudge_channels::safety::{RouteObstacles, enters_box, enters_inset, same_direction};
-pub use nudge_channels::{PositionedText, TextOwner, count_text_occlusions, nudge_edge_channels};
+pub use nudge_channels::{
+    NudgeRoutes, PositionedText, TextOwner, count_text_occlusions, nudge_edge_channels,
+    nudge_edge_channels_with_cancellation,
+};
 mod port_swap;
 mod reorder_duplicates;
 pub(crate) use reorder_duplicates::{
@@ -73,6 +76,7 @@ pub(crate) use shortcut::shortcut_edge_routes_with_obstacles;
 pub use shortcut::{
     ShortcutInventory, ShortcutRoutes, shortcut_edge_routes, shortcut_edge_routes_with_cancellation,
 };
+pub use work::RouteInventory;
 
 const CONNECTED_NODE_GAP: f64 = 60.0;
 const TURN_MULTIPLIER: f64 = 0.125;

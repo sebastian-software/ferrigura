@@ -981,11 +981,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                 )?;
             }
         }
-        Some("--shortcut-routes") => {
+        Some(mode @ ("--shortcut-routes" | "--nudge-routes")) => {
+            use std::cell::Cell;
+
             use ferrigura_tala::limits::{CancelReason, Cancellation};
             use ferrigura_tala::ovg_seed::flat_search::{
-                Appearance, OrdinaryEdge, PositionedText, Rectangle, ShortcutInventory,
-                ShortcutRoutes, TextOwner, shortcut_edge_routes_with_cancellation,
+                Appearance, NudgeRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteInventory,
+                ShortcutRoutes, TextOwner, nudge_edge_channels_with_cancellation,
+                shortcut_edge_routes_with_cancellation,
             };
 
             #[derive(Deserialize)]
@@ -1003,6 +1006,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 nodes: Vec<ferrigura_tala::NodeGeometry>,
                 paths: Vec<Vec<ferrigura_tala::Point>>,
                 owners: Vec<[usize; 2]>,
+                #[serde(default)]
                 labeled_edges: Vec<bool>,
                 texts: Vec<Caption>,
                 node_edges: Option<Vec<Vec<usize>>>,
@@ -1011,7 +1015,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 #[serde(default)]
                 tree_nodes: Vec<bool>,
                 limit: usize,
+                #[serde(default)]
                 cancel_before: bool,
+                cancel_on_check: Option<usize>,
             }
             #[derive(Serialize)]
             struct Capture {
@@ -1030,6 +1036,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 tree_nodes,
                 limit,
                 cancel_before,
+                cancel_on_check,
             } = serde_json::from_reader(input)?;
             let edges: Vec<_> = owners
                 .into_iter()
@@ -1059,27 +1066,48 @@ fn main() -> Result<(), Box<dyn Error>> {
                     })
                 })
                 .collect::<Result<_, _>>()?;
-            let cancel = || cancel_before.then_some(CancelReason::Cancelled);
+            let checks = Cell::new(0);
+            let cancel = || {
+                checks.set(checks.get() + 1);
+                (cancel_before || cancel_on_check.is_some_and(|at| checks.get() >= at))
+                    .then_some(CancelReason::Cancelled)
+            };
             let mut remaining = limit;
-            let result = shortcut_edge_routes_with_cancellation(
-                ShortcutRoutes {
-                    nodes: &nodes,
-                    edges: &edges,
-                    labeled_edges: &labeled_edges,
-                    texts: &texts,
-                    inventory: ShortcutInventory {
-                        node_edges: node_edges.as_deref(),
-                        curved_edges: &curved_edges,
-                        tree_nodes: &tree_nodes,
+            let inventory = RouteInventory {
+                node_edges: node_edges.as_deref(),
+                curved_edges: &curved_edges,
+                tree_nodes: &tree_nodes,
+            };
+            let result = if mode == "--nudge-routes" {
+                nudge_edge_channels_with_cancellation(
+                    NudgeRoutes {
+                        nodes: &nodes,
+                        edges: &edges,
+                        texts: &texts,
+                        inventory,
                     },
-                },
-                &mut paths,
-                &mut remaining,
-                Cancellation::Poll(&cancel),
-            );
+                    &mut paths,
+                    &mut remaining,
+                    Cancellation::Poll(&cancel),
+                )
+            } else {
+                shortcut_edge_routes_with_cancellation(
+                    ShortcutRoutes {
+                        nodes: &nodes,
+                        edges: &edges,
+                        labeled_edges: &labeled_edges,
+                        texts: &texts,
+                        inventory,
+                    },
+                    &mut paths,
+                    &mut remaining,
+                    Cancellation::Poll(&cancel),
+                )
+            };
             let status = match result {
                 Ok(()) => "ok",
                 Err(ferrigura_tala::Error::Cancelled) => "cancelled",
+                Err(ferrigura_tala::Error::InvalidGraph) => "invalid-graph",
                 Err(error) => return Err(error.into()),
             };
             serde_json::to_writer(

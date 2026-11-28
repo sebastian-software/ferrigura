@@ -707,6 +707,9 @@
   "internal/routing/nudge_channels_test.go#TestChannelProposalRejectsShortLegAndNewPointContact": [
     "ovg_seed::flat_search::nudge_channels::tests::channel_proposal_rejects_short_leg_and_new_point_contact"
   ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsAdmissionPreservesInputErrors": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_preserves_admitted_input_errors"
+  ],
   "internal/routing/nudge_channels_test.go#TestNudgeChannelsBalancesFourPointRoutesAndPreservesPorts": [
     "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_balances_four_point_routes_and_preserves_ports"
   ],
@@ -718,6 +721,18 @@
   ],
   "internal/routing/nudge_channels_test.go#TestNudgeChannelsLeavesUnboundedOuterRoutesAlone": [
     "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_leaves_unbounded_outer_routes_alone"
+  ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsOversizedSkipPreservesCancellation": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_oversized_skip_checks_cancellation_before_and_after_admission"
+  ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsRestoresOnCancellationAndWorkLimit": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_restores_routes_on_cancellation_and_work_limit"
+  ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsSkipsOversizedInputWithoutSnapshotAllocations": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_oversized_skip_avoids_route_scratch_allocations"
+  ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsSkipsUninspectedExternalPointAliases": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_declines_corridors_with_uninspected_route_owners"
   ],
   "internal/routing/ordinary_detours_test.go#TestOrdinaryDetourKeepsBlockedExteriorBypass": [
     "ovg_seed::flat_search::detours::tests::stays_outside_the_container_when_a_child_blocks_the_interior"
