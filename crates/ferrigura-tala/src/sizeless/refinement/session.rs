@@ -5,11 +5,13 @@ use super::{GraphScore, Refinement, Work};
 use crate::{Error, NodeGeometry};
 
 mod state;
+mod terms;
 
 #[cfg(test)]
 mod tests;
 
 use state::StateHash;
+use terms::{FlatTerms, TermScore};
 
 type Geometry = [u64; 4];
 
@@ -18,6 +20,7 @@ struct ScoredState {
     geometry: Vec<Geometry>,
     score: GraphScore,
     units: u64,
+    terms: Option<Vec<TermScore>>,
 }
 
 impl ScoredState {
@@ -31,6 +34,7 @@ impl ScoredState {
 pub(super) struct EdgeLengthSession {
     header: StateHash,
     incidence: Vec<Vec<i64>>,
+    flat_terms: Option<FlatTerms>,
     base: Option<ScoredState>,
     trial: Option<ScoredState>,
 }
@@ -57,6 +61,10 @@ impl EdgeLengthSession {
         Self {
             header,
             incidence,
+            flat_terms: refinement
+                .scorer
+                .has_flat_scoring_topology()
+                .then(|| FlatTerms::new(refinement)),
             base: None,
             trial: None,
         }
@@ -106,12 +114,18 @@ impl EdgeLengthSession {
             return Ok(score);
         }
         let used = work.0.used();
-        let score = refinement.graph_score(work, true)?;
+        let (score, terms) = if let Some(flat) = &self.flat_terms {
+            let (score, terms) = flat.evaluate(refinement, &geometry, self.base.as_ref(), work)?;
+            (score, Some(terms))
+        } else {
+            (refinement.graph_score(work, true)?, None)
+        };
         let state = ScoredState {
             hash,
             geometry,
             score,
             units: work.0.used() - used,
+            terms,
         };
         if rebase || self.base.is_none() {
             self.base = Some(state);

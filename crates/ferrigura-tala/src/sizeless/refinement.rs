@@ -665,17 +665,30 @@ impl<'a> Refinement<'a> {
     fn graph_score(&self, work: &mut Work, penalize_direction: bool) -> Result<GraphScore, Error> {
         let mut total = 0.0;
         for &node in self.order {
-            let edge =
-                self.scorer
-                    .score_with_direction(node, &self.nodes, work, penalize_direction)?;
-            let symmetry = self.scorer.symmetry(node, &self.nodes, work)?;
-            total += edge - self.scorer.global_symmetry_credit(node, symmetry);
+            total += self.graph_score_term(node, work, penalize_direction)?;
         }
         let crossings = self.crossings(work)?;
-        Ok(GraphScore {
-            edge_length: total + self.crossing_cost * f64::from(crossings),
+        Ok(self.finish_graph_score(total, crossings))
+    }
+
+    fn graph_score_term(
+        &self,
+        node: usize,
+        work: &mut Work,
+        penalize_direction: bool,
+    ) -> Result<f64, Error> {
+        let edge = self
+            .scorer
+            .score_with_direction(node, &self.nodes, work, penalize_direction)?;
+        let symmetry = self.scorer.symmetry(node, &self.nodes, work)?;
+        Ok(edge - self.scorer.global_symmetry_credit(node, symmetry))
+    }
+
+    fn finish_graph_score(&self, sum: f64, crossings: u32) -> GraphScore {
+        GraphScore {
+            edge_length: sum + self.crossing_cost * f64::from(crossings),
             crossings,
-        })
+        }
     }
 
     fn charge_crossings(&self, work: &mut Work) -> Result<(), Error> {

@@ -70,3 +70,62 @@ fn live_score_session_matches_go_rebase_and_trial_crossings() {
     );
     assert_eq!(session.base.as_ref().unwrap().hash, base);
 }
+
+#[test]
+fn moving_or_resizing_nonincident_obstacles_invalidates_live_graph_terms() {
+    let (graph, bodies, order) = graph_with_bodies(
+        &[
+            (0.0, 0.0, 40.0, 40.0),
+            (0.0, 200.0, 40.0, 40.0),
+            (600.0, 0.0, 40.0, 40.0),
+            (600.0, 200.0, 40.0, 40.0),
+            (1600.0, 100.0, 40.0, 40.0),
+        ],
+        &[(0, 1), (2, 3)],
+    );
+    let mut refinement = Refinement::new(
+        &graph,
+        &bodies,
+        PlacementOrder {
+            obstacles: &order,
+            entities: &order,
+        },
+    )
+    .unwrap();
+    let mut session = EdgeLengthSession::new(&refinement);
+    for (x, y, width, pinned) in [
+        (1600.0, 100.0, 40.0, 640.0),
+        (1500.0, 120.0, 40.0, 640.0),
+        (0.0, 100.0, 40.0, 800.0),
+        (600.0, 100.0, 40.0, 800.0),
+        (600.0, 100.0, 10.0, 640.0),
+        (1600.0, 100.0, 40.0, 640.0),
+    ] {
+        let node = &mut refinement.nodes[4];
+        (node.x, node.y, node.width) = (x, y, width);
+        let mut trial = Work::new(u64::MAX);
+        let mut direct = Work::new(u64::MAX);
+        assert_eq!(
+            session.score_trial(&refinement, &mut trial).unwrap(),
+            pinned
+        );
+        assert_eq!(session.score_base(&refinement, &mut trial).unwrap(), pinned);
+        assert_eq!(session.crossings(&refinement, &mut trial).unwrap(), 0);
+        assert_eq!(
+            refinement
+                .graph_score(&mut direct, true)
+                .unwrap()
+                .edge_length,
+            pinned
+        );
+        assert_eq!(
+            refinement
+                .graph_score(&mut direct, true)
+                .unwrap()
+                .edge_length,
+            pinned
+        );
+        assert_eq!(refinement.crossings(&mut direct).unwrap(), 0);
+        assert_eq!(trial.0.used(), direct.0.used());
+    }
+}
