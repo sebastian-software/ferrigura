@@ -13,6 +13,7 @@ const fixtures = JSON.parse(
 );
 const clusterEdges = new Map([
   ['branched-root-leaf-cluster', [7, 8, 15, 16, 19, 20]],
+  ['mirrored-root-cluster-swap', [7, 8, 15, 16, 19, 20]],
   ['parallel-root-cluster-arrows', [4, 7, 10, 11, 13, 16]],
   ['frame-connected-to-restored-cluster', [4, 5, 6, 9, 10, 11]],
   ['shared-endpoints-on-both-sides-of-cluster', [4, 5, 6, 7, 8, 9, 13, 14]],
