@@ -9,6 +9,8 @@ use crate::{Error, Point};
 use super::{Bounds, MIN_PORT_CLEARANCE, MIN_ROUTE_NODE_CLEARANCE, VisibilitySeed, key};
 
 const MAX_CANDIDATES: u64 = 1_000_000;
+const MAX_VERTICES: u64 = 200_000;
+const MAX_LINKS: u64 = 500_000;
 const MAX_WORK: u64 = 250_000_000;
 const POLL_STRIDE: u64 = 1_024;
 
@@ -18,13 +20,18 @@ pub(super) enum IndexError {
     Work { requested: u64, limit: u64 },
     Aggregate { limit: u64 },
     Cancelled(CancelReason),
-    NodeLimit,
+    Nodes { requested: u64, limit: u64 },
+    Edges { requested: u64, limit: u64 },
+    EdgeCapacity,
+    AllocationCapacity { requested: u64, limit: u64 },
+    InvalidGeometry,
 }
 
 impl IndexError {
     pub(super) fn layout_error(self) -> Error {
         match self {
             Self::Cancelled(_) => Error::Cancelled,
+            Self::InvalidGeometry => Error::InvalidGraph,
             _ => Error::WorkLimit,
         }
     }
@@ -34,9 +41,15 @@ pub(super) struct IndexWork<'a> {
     limit: u64,
     candidate_limit: u64,
     candidates: u64,
+    node_limit: u64,
+    edge_limit: u64,
+    pub(super) nodes: u64,
+    pub(super) edges: u64,
     pub(super) used: u64,
     aggregate: Option<(usize, &'a mut usize)>,
     cancellation: Cancellation<'a>,
+    #[cfg(test)]
+    observe: Option<&'a dyn Fn(u64, u64, u64) -> bool>,
 }
 
 impl Default for IndexWork<'_> {
@@ -55,13 +68,26 @@ impl<'a> IndexWork<'a> {
             limit,
             candidate_limit: MAX_CANDIDATES,
             candidates: 0,
+            node_limit: MAX_VERTICES,
+            edge_limit: MAX_LINKS,
+            nodes: 0,
+            edges: 0,
             used: 0,
             aggregate: aggregate.map(|remaining| (*remaining, remaining)),
             cancellation,
+            #[cfg(test)]
+            observe: None,
         }
     }
 
     pub(super) fn check(&self) -> Result<(), IndexError> {
+        #[cfg(test)]
+        if self
+            .observe
+            .is_some_and(|observe| observe(self.used, self.nodes, self.edges))
+        {
+            return Err(IndexError::Cancelled(CancelReason::Cancelled));
+        }
         match self.cancellation {
             Cancellation::None => Ok(()),
             Cancellation::Signal(check) | Cancellation::Poll(check) => {
@@ -93,7 +119,7 @@ impl<'a> IndexWork<'a> {
                 limit: self.limit,
             });
         }
-        if matches!(self.cancellation, Cancellation::Poll(_))
+        if self.poll_every_step()
             || count == 0
             || self.used / POLL_STRIDE != requested / POLL_STRIDE
         {
@@ -112,8 +138,113 @@ impl<'a> IndexWork<'a> {
         Ok(())
     }
 
-    fn step(&mut self) -> Result<(), IndexError> {
+    fn poll_every_step(&self) -> bool {
+        #[cfg(test)]
+        if self.observe.is_some() {
+            return true;
+        }
+        matches!(self.cancellation, Cancellation::Poll(_))
+    }
+
+    pub(super) fn step(&mut self) -> Result<(), IndexError> {
         self.add(1)
+    }
+
+    // Counted source sweeps reserve each consecutive unit up to the same
+    // limits and cancellation polls as their stepped implementations.
+    pub(super) fn steps(&mut self, mut count: u64) -> Result<(), IndexError> {
+        while count > 0 {
+            let mut span = 1;
+            if !self.poll_every_step() {
+                let remaining = self.limit - self.used;
+                let stride_room = POLL_STRIDE - self.used % POLL_STRIDE - 1;
+                let aggregate_room = self
+                    .aggregate
+                    .as_ref()
+                    .map_or(u64::MAX, |(_, left)| **left as u64);
+                span = count
+                    .min(remaining)
+                    .min(stride_room)
+                    .min(aggregate_room)
+                    .max(1);
+            }
+            self.add(span)?;
+            count -= span;
+        }
+        Ok(())
+    }
+
+    pub(super) fn reserve_node(&mut self) -> Result<(), IndexError> {
+        self.check()?;
+        let requested = self.nodes.checked_add(1).ok_or(IndexError::Nodes {
+            requested: u64::MAX,
+            limit: self.node_limit,
+        })?;
+        if requested > self.node_limit {
+            return Err(IndexError::Nodes {
+                requested,
+                limit: self.node_limit,
+            });
+        }
+        self.nodes = requested;
+        Ok(())
+    }
+
+    fn reserve_edges(&mut self, count: u64) -> Result<(), IndexError> {
+        self.check()?;
+        let requested = self.edges.saturating_add(count);
+        if requested > self.edge_limit {
+            return Err(IndexError::Edges {
+                requested,
+                limit: self.edge_limit,
+            });
+        }
+        self.edges = requested;
+        Ok(())
+    }
+
+    pub(super) fn connect(
+        &mut self,
+        links: &mut Vec<[usize; 2]>,
+        pair: [usize; 2],
+    ) -> Result<(), IndexError> {
+        self.step()?;
+        self.reserve_edges(1)?;
+        links.push(pair);
+        Ok(())
+    }
+
+    pub(super) fn account_existing_links(&mut self, existing: usize) -> Result<(), IndexError> {
+        let existing = existing as u64;
+        if existing > self.edges {
+            self.reserve_edges(existing - self.edges)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn prepare_links(
+        &mut self,
+        links: &mut Vec<[usize; 2]>,
+        vertices: usize,
+        horizontal: usize,
+        vertical: usize,
+    ) -> Result<(), IndexError> {
+        self.check()?;
+        let existing = links.len() as u64;
+        let capacity = checked_edge_capacity(
+            existing,
+            vertices as u64,
+            horizontal as u64,
+            vertical as u64,
+            self.edge_limit,
+            isize::MAX as u64,
+        )?;
+        links
+            .try_reserve_exact(capacity.saturating_sub(links.len()))
+            .map_err(|_| IndexError::AllocationCapacity {
+                requested: capacity as u64,
+                limit: isize::MAX as u64,
+            })
     }
 
     pub(super) fn sort(&mut self, length: usize) -> Result<(), IndexError> {
@@ -123,6 +254,35 @@ impl<'a> IndexWork<'a> {
         let levels = u64::from(usize::BITS - (length - 1).leading_zeros());
         self.add((length as u64).saturating_mul(levels))
     }
+}
+
+fn checked_edge_capacity(
+    existing: u64,
+    vertices: u64,
+    horizontal: u64,
+    vertical: u64,
+    edge_limit: u64,
+    int_limit: u64,
+) -> Result<usize, IndexError> {
+    let twice = vertices.checked_mul(2).ok_or(IndexError::EdgeCapacity)?;
+    let lines = horizontal
+        .checked_add(vertical)
+        .ok_or(IndexError::EdgeCapacity)?;
+    let extra = twice.checked_sub(lines).ok_or(IndexError::EdgeCapacity)?;
+    let requested = existing
+        .checked_add(extra)
+        .ok_or(IndexError::EdgeCapacity)?
+        .min(edge_limit);
+    if requested > int_limit {
+        return Err(IndexError::AllocationCapacity {
+            requested,
+            limit: int_limit,
+        });
+    }
+    usize::try_from(requested).map_err(|_| IndexError::AllocationCapacity {
+        requested,
+        limit: usize::MAX as u64,
+    })
 }
 
 #[derive(Clone, Copy)]

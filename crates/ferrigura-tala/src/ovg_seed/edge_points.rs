@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use crate::Point;
 
 use super::{
-    Bounds, IndexBounds, IndexError, IndexWork, PortIndex, VisibilitySeed, append_unowned,
+    Bounds, IndexBounds, IndexError, IndexWork, PortIndex, VisibilitySeed, add_guarded_point,
     point_key,
 };
 
@@ -28,6 +28,7 @@ pub(super) fn add(
     let lines = PortIndex::new(seed, scope, true, work)?;
     let mut occupied: HashSet<_> = seed.vertices.iter().map(|v| point_key(v.point)).collect();
     for &[source, target] in edges {
+        work.step()?;
         if source == target {
             continue;
         }
@@ -35,19 +36,21 @@ pub(super) fn add(
         perimeter(seed, bounds, [source, target], &mut candidates);
         halfway(seed, bounds, [source, target], clusters, &mut candidates);
         for point in candidates {
-            if occupied.contains(&point_key(point))
-                || bounds
-                    .iter()
-                    .enumerate()
-                    .skip(scope.nearby)
-                    .any(|(index, node)| {
-                        scope.containers.is_none_or(|groups| !groups[index]) && node.near(point)
-                    })
-                || !lines.visible(seed, scope, point, 1, work)?
-            {
+            work.step()?;
+            if occupied.contains(&point_key(point)) {
                 continue;
             }
-            append_unowned(&mut seed.vertices, &mut occupied, point);
+            let mut near = false;
+            for (index, node) in bounds.iter().enumerate().skip(scope.nearby) {
+                work.step()?;
+                if scope.containers.is_none_or(|groups| !groups[index]) && node.near(point) {
+                    near = true;
+                    break;
+                }
+            }
+            if !near && lines.visible(seed, scope, point, 1, work)? {
+                add_guarded_point(&mut seed.vertices, &mut occupied, point, work)?;
+            }
         }
     }
     Ok(())

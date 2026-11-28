@@ -17,6 +17,7 @@ mod boundary;
 mod edge_points;
 mod index;
 use index::{IndexBounds, IndexError, IndexWork, PortIndex, ProximityIndex};
+use tunnels::TunnelScope;
 #[doc(hidden)]
 pub mod flat_search;
 #[doc(hidden)]
@@ -114,8 +115,8 @@ pub fn rectangular_compound_visibility_seed(
         containers,
         edges,
         stage,
-        CompoundOvg::default(),
-        &[],
+        (CompoundOvg::default(), &[]),
+        &mut IndexWork::default(),
     )
 }
 
@@ -125,8 +126,8 @@ fn compound_visibility_seed(
     containers: &[bool],
     edges: &[[usize; 2]],
     stage: CompoundVisibilityStage,
-    options: CompoundOvg<'_>,
-    clusters: &[Option<Bounds>],
+    (options, clusters): (CompoundOvg<'_>, &[Option<Bounds>]),
+    work: &mut IndexWork<'_>,
 ) -> Result<VisibilitySeed, Error> {
     let with_ports = compound_port_inventory(nodes.len(), parents, containers, edges)?;
     if options.nearby > nodes.len()
@@ -163,16 +164,15 @@ fn compound_visibility_seed(
         containers: Some(containers),
         entity_ids: options.entity_ids,
     };
-    let mut work = IndexWork::default();
     let mut seed = visibility_seed(
         nodes,
         scope,
         Some(options.ports.unwrap_or(&with_ports)),
         options.shapes,
-        &mut work,
+        work,
     )?;
     if !matches!(stage, CompoundVisibilityStage::Seed) {
-        edge_points::add(&mut seed, scope, edges, clusters, &mut work)
+        edge_points::add(&mut seed, scope, edges, clusters, work)
             .map_err(IndexError::layout_error)?;
     }
     if matches!(stage, CompoundVisibilityStage::BoundaryPoints) {
@@ -185,7 +185,9 @@ fn compound_visibility_seed(
                 containers,
             }),
             &[],
-        );
+            work,
+        )
+        .map_err(IndexError::layout_error)?;
     }
     Ok(seed)
 }
@@ -249,6 +251,7 @@ pub fn rectangular_compound_tunnel_visibility(
         edges,
         incident,
         CompoundOvg::default(),
+        &mut IndexWork::default(),
     )
 }
 
@@ -268,6 +271,7 @@ fn compound_tunnel_visibility(
     edges: &[[usize; 2]],
     incident: &[Vec<usize>],
     options: CompoundOvg<'_>,
+    work: &mut IndexWork<'_>,
 ) -> Result<TunnelVisibility, Error> {
     if incident.len() != nodes.len()
         || incident.iter().enumerate().any(|(node, slots)| {
@@ -286,22 +290,27 @@ fn compound_tunnel_visibility(
         containers,
         edges,
         CompoundVisibilityStage::BoundaryPoints,
-        options,
-        &grouped,
+        (options, &grouped),
+        work,
     )?;
     let without_clusters = compound_tunnel_incidence(incident, edges, &grouped);
-    Ok(tunnels::add_in_scope(
+    tunnels::add(
         seed,
         &bounds,
-        options.nearby,
         edges,
-        Some(boundary::Frames {
-            parents,
-            containers,
-        }),
-        Some(without_clusters.as_deref().unwrap_or(incident)),
-        (&[], options.shapes),
-    ))
+        TunnelScope {
+            nearby: options.nearby,
+            frames: Some(boundary::Frames {
+                parents,
+                containers,
+            }),
+            incident: Some(without_clusters.as_deref().unwrap_or(incident)),
+            shapes: options.shapes,
+            ..TunnelScope::default()
+        },
+        work,
+    )
+    .map_err(IndexError::layout_error)
 }
 
 /// Links adjacent visibility points, ports and centers across compound scopes.
@@ -371,9 +380,12 @@ pub(crate) fn compound_linked_visibility_with_inventory(
     incident: &[Vec<usize>],
     options: CompoundOvg<'_>,
 ) -> Result<LinkedVisibility, Error> {
-    let seed = compound_tunnel_visibility(nodes, parents, containers, edges, incident, options)?;
+    let mut work = IndexWork::default();
+    let seed = compound_tunnel_visibility(
+        nodes, parents, containers, edges, incident, options, &mut work,
+    )?;
     let bounds = rectangle_bounds(nodes)?;
-    Ok(links::connect_in_scope(
+    links::connect_in_scope(
         seed,
         &bounds,
         nodes,
@@ -381,7 +393,9 @@ pub(crate) fn compound_linked_visibility_with_inventory(
             parents,
             containers,
         }),
-    ))
+        &mut work,
+    )
+    .map_err(IndexError::layout_error)
 }
 
 fn compound_tunnel_incidence(
@@ -453,7 +467,8 @@ fn visibility_seed(
     work: &mut IndexWork<'_>,
 ) -> Result<VisibilitySeed, Error> {
     let order = (0..nodes.len()).filter(|&node| with_ports.is_none_or(|active| active[node]));
-    let mut seed = ports_in_order(nodes, order, shapes);
+    work.check().map_err(IndexError::layout_error)?;
+    let mut seed = ports_in_order(nodes, order, shapes, work).map_err(IndexError::layout_error)?;
     add_intersections(&mut seed, scope, work).map_err(IndexError::layout_error)?;
     Ok(seed)
 }
@@ -462,25 +477,42 @@ fn ports_in_order(
     nodes: &[NodeGeometry],
     order: impl Iterator<Item = usize>,
     shapes: Option<&[PortShape]>,
-) -> VisibilitySeed {
+    work: &mut IndexWork<'_>,
+) -> Result<VisibilitySeed, IndexError> {
+    work.check()?;
     let mut seed = VisibilitySeed {
         vertices: Vec::with_capacity(SLOTS_PER_RECTANGLE * nodes.len()),
         ports_by_node: vec![Vec::new(); nodes.len()],
     };
     let mut occupied = HashMap::with_capacity(SLOTS_PER_RECTANGLE * nodes.len());
     for index in order {
+        work.step()?;
         let node = &nodes[index];
         let shape = shapes.map_or(PortShape::Square, |shapes| shapes[index]);
         let mut ports = Vec::with_capacity(shape.port_count());
+        let mut side = None;
+        let mut centers = 0;
         for snap in positioned_shape_ports(shape, node) {
-            let port = *occupied.entry(point_key(snap.point)).or_insert_with(|| {
-                let index = seed.vertices.len();
-                seed.vertices.push(Vertex {
-                    point: snap.point,
-                    owners: Vec::new(),
-                });
-                index
-            });
+            if side != Some(snap.side) {
+                work.step()?;
+                side = Some(snap.side);
+            }
+            work.step()?;
+            work.step()?;
+            let port = match occupied.entry(point_key(snap.point)) {
+                std::collections::hash_map::Entry::Occupied(slot) => *slot.get(),
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    work.reserve_node()?;
+                    let index = seed.vertices.len();
+                    seed.vertices.push(Vertex {
+                        point: snap.point,
+                        owners: Vec::new(),
+                    });
+                    slot.insert(index);
+                    index
+                }
+            };
+            centers += u64::from(snap.center);
             let owners = &mut seed.vertices[port].owners;
             let side = snap.side.flag();
             if let Some(owner) = owners.last_mut().filter(|owner| owner.node == index) {
@@ -495,9 +527,11 @@ fn ports_in_order(
             }
             ports.push(port);
         }
+        work.steps(centers)?;
         seed.ports_by_node[index] = ports;
     }
-    seed
+    work.check()?;
+    Ok(seed)
 }
 
 /// Adds the reference's perimeter and halfway vertices after the initial
@@ -512,6 +546,15 @@ pub fn rectangular_edge_visibility_seed(
     nodes: &[NodeGeometry],
     edges: &[[usize; 2]],
 ) -> Result<VisibilitySeed, Error> {
+    rectangular_edge_seed_with_work(nodes, edges, &mut IndexWork::default())
+}
+
+fn rectangular_edge_seed_with_work(
+    nodes: &[NodeGeometry],
+    edges: &[[usize; 2]],
+    work: &mut IndexWork<'_>,
+) -> Result<VisibilitySeed, Error> {
+    work.check().map_err(IndexError::layout_error)?;
     if edges.len() > super::MAX_EDGES {
         return Err(Error::WorkLimit);
     }
@@ -525,9 +568,8 @@ pub fn rectangular_edge_visibility_seed(
         containers: None,
         entity_ids: None,
     };
-    let mut work = IndexWork::default();
-    let mut seed = visibility_seed(nodes, scope, None, None, &mut work)?;
-    edge_points::add(&mut seed, scope, edges, &[], &mut work).map_err(IndexError::layout_error)?;
+    let mut seed = visibility_seed(nodes, scope, None, None, work)?;
+    edge_points::add(&mut seed, scope, edges, &[], work).map_err(IndexError::layout_error)?;
     Ok(seed)
 }
 
@@ -541,12 +583,17 @@ pub fn rectangular_boundary_visibility_seed(
     nodes: &[NodeGeometry],
     edges: &[[usize; 2]],
 ) -> Result<VisibilitySeed, Error> {
-    let mut seed = rectangular_edge_visibility_seed(nodes, edges)?;
-    let bounds: Vec<_> = nodes
-        .iter()
-        .map(Bounds::try_from)
-        .collect::<Result<_, _>>()?;
-    boundary::add(&mut seed, &bounds, 0, &[]);
+    rectangular_boundary_seed_with_work(nodes, edges, &mut IndexWork::default())
+}
+
+fn rectangular_boundary_seed_with_work(
+    nodes: &[NodeGeometry],
+    edges: &[[usize; 2]],
+    work: &mut IndexWork<'_>,
+) -> Result<VisibilitySeed, Error> {
+    let mut seed = rectangular_edge_seed_with_work(nodes, edges, work)?;
+    let bounds = rectangle_bounds(nodes)?;
+    boundary::add(&mut seed, &bounds, 0, &[], work).map_err(IndexError::layout_error)?;
     Ok(seed)
 }
 
@@ -570,12 +617,11 @@ pub fn rectangular_tunnel_visibility(
     nodes: &[NodeGeometry],
     edges: &[[usize; 2]],
 ) -> Result<TunnelVisibility, Error> {
-    let seed = rectangular_boundary_visibility_seed(nodes, edges)?;
-    let bounds: Vec<_> = nodes
-        .iter()
-        .map(Bounds::try_from)
-        .collect::<Result<_, _>>()?;
-    Ok(tunnels::add(seed, &bounds, 0, edges, &[]))
+    let mut work = IndexWork::default();
+    let seed = rectangular_boundary_seed_with_work(nodes, edges, &mut work)?;
+    let bounds = rectangle_bounds(nodes)?;
+    tunnels::add(seed, &bounds, edges, TunnelScope::default(), &mut work)
+        .map_err(IndexError::layout_error)
 }
 
 /// Fully linked flat rectangular OVG. Tunnel links occupy the ordered prefix
@@ -702,8 +748,16 @@ pub(crate) fn linked_visibility_with_port_shapes_and_ids(
     if nodes.len().saturating_add(column_count) > 10_000 {
         return Err(Error::WorkLimit);
     }
-    grouped_visibility(nodes, edges, nearby, &[], &[], Some(shapes), ids)
-        .map(|(visibility, _)| visibility)
+    grouped_visibility(
+        nodes,
+        edges,
+        nearby,
+        &[],
+        &[],
+        (Some(shapes), ids),
+        &mut IndexWork::default(),
+    )
+    .map(|(visibility, _)| visibility)
 }
 
 pub(crate) fn rectangular_tree_visibility(
@@ -722,7 +776,15 @@ pub(crate) fn rectangular_grouped_visibility(
     trees: &[tree_routes::Connector],
     clusters: &[Vec<usize>],
 ) -> Result<(LinkedVisibility, Vec<tree_routes::Path>), Error> {
-    grouped_visibility(nodes, edges, nearby, trees, clusters, None, None)
+    grouped_visibility(
+        nodes,
+        edges,
+        nearby,
+        trees,
+        clusters,
+        (None, None),
+        &mut IndexWork::default(),
+    )
 }
 
 fn grouped_visibility(
@@ -731,9 +793,10 @@ fn grouped_visibility(
     nearby: usize,
     trees: &[tree_routes::Connector],
     clusters: &[Vec<usize>],
-    shapes: Option<&[PortShape]>,
-    ids: Option<&[i64]>,
+    (shapes, ids): (Option<&[PortShape]>, Option<&[i64]>),
+    work: &mut IndexWork<'_>,
 ) -> Result<(LinkedVisibility, Vec<tree_routes::Path>), Error> {
+    work.check().map_err(IndexError::layout_error)?;
     if edges.len() > super::MAX_EDGES {
         return Err(Error::WorkLimit);
     }
@@ -752,15 +815,15 @@ fn grouped_visibility(
         containers: None,
         entity_ids: ids,
     };
-    let mut work = IndexWork::default();
-    let mut seed = visibility_seed(nodes, scope, None, shapes, &mut work)?;
-    edge_points::add(&mut seed, scope, edges, &[], &mut work).map_err(IndexError::layout_error)?;
+    let mut seed = visibility_seed(nodes, scope, None, shapes, work)?;
+    edge_points::add(&mut seed, scope, edges, &[], work).map_err(IndexError::layout_error)?;
     let (tree_plans, extra_ports) = if trees.is_empty() {
         (Vec::new(), Vec::new())
     } else {
-        tree_routes::add_geometry(&mut seed, nodes, trees)?
+        tree_routes::add_geometry(&mut seed, nodes, trees, work)?
     };
-    boundary::add(&mut seed, &bounds, nearby, &extra_ports);
+    boundary::add(&mut seed, &bounds, nearby, &extra_ports, work)
+        .map_err(IndexError::layout_error)?;
     let filtered_edges = if trees.is_empty() && clusters.is_empty() {
         None
     } else {
@@ -781,10 +844,26 @@ fn grouped_visibility(
         )
     };
     let tunnel_edges = filtered_edges.as_deref().unwrap_or(edges);
-    let graph = tunnels::add_with_shapes(seed, &bounds, nearby, tunnel_edges, &extra_ports, shapes);
-    Ok((links::connect(graph, &bounds, nodes), tree_plans))
+    let graph = tunnels::add(
+        seed,
+        &bounds,
+        tunnel_edges,
+        TunnelScope {
+            nearby,
+            extra_ports: &extra_ports,
+            shapes,
+            ..TunnelScope::default()
+        },
+        work,
+    )
+    .map_err(IndexError::layout_error)?;
+    Ok((
+        links::connect(graph, &bounds, nodes, work).map_err(IndexError::layout_error)?,
+        tree_plans,
+    ))
 }
 
+#[cfg(test)]
 fn append_unowned(vertices: &mut Vec<Vertex>, occupied: &mut HashSet<(u64, u64)>, point: Point) {
     if occupied.insert(point_key(point)) {
         vertices.push(Vertex {
@@ -792,6 +871,25 @@ fn append_unowned(vertices: &mut Vec<Vertex>, occupied: &mut HashSet<(u64, u64)>
             owners: Vec::new(),
         });
     }
+}
+
+fn add_guarded_point(
+    vertices: &mut Vec<Vertex>,
+    occupied: &mut HashSet<(u64, u64)>,
+    point: Point,
+    work: &mut IndexWork<'_>,
+) -> Result<(), IndexError> {
+    work.step()?;
+    let key = point_key(point);
+    if !occupied.contains(&key) {
+        work.reserve_node()?;
+        occupied.insert(key);
+        vertices.push(Vertex {
+            point,
+            owners: Vec::new(),
+        });
+    }
+    Ok(())
 }
 
 fn point_key(point: Point) -> (u64, u64) {
@@ -850,10 +948,7 @@ fn add_intersections_on_axes(
                 continue;
             }
             work.add(1)?;
-            if seed.vertices.len() >= 200_000 {
-                work.check()?;
-                return Err(IndexError::NodeLimit);
-            }
+            work.reserve_node()?;
             seed.vertices.push(Vertex {
                 point,
                 owners: Vec::new(),

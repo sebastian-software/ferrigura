@@ -5,7 +5,9 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::{LinkedVisibility, PortOwner, Vertex, VisibilitySeed, point_key};
+use super::{
+    IndexError, IndexWork, LinkedVisibility, PortOwner, Vertex, VisibilitySeed, point_key,
+};
 use crate::layout_graph::Direction;
 use crate::{Error, NodeGeometry, Point};
 
@@ -41,6 +43,7 @@ pub(super) fn add_geometry(
     seed: &mut VisibilitySeed,
     bodies: &[NodeGeometry],
     connectors: &[Connector],
+    work: &mut IndexWork<'_>,
 ) -> Result<(Vec<Path>, Vec<Vec<usize>>), Error> {
     let mut index: HashMap<_, _> = seed
         .vertices
@@ -52,6 +55,7 @@ pub(super) fn add_geometry(
     let mut parent_arrows = vec![0_u8; seed.vertices.len()];
     let mut extra_ports = vec![Vec::new(); bodies.len()];
     for &connector in connectors {
+        work.step().map_err(IndexError::layout_error)?;
         let [parent, child] = [connector.parent, connector.child].map(|slot| bodies.get(slot));
         let parent = parent.ok_or(Error::InvalidGraph)?;
         let child = child.ok_or(Error::InvalidGraph)?;
@@ -86,9 +90,11 @@ pub(super) fn add_geometry(
             [parent_point, parent_mid, child_mid, child_point]
         };
         for point in [source_midpoint, target_midpoint] {
-            add_point(&mut seed.vertices, &mut index, point);
+            add_point(&mut seed.vertices, &mut index, point, work)
+                .map_err(IndexError::layout_error)?;
         }
-        let child_port = add_point(&mut seed.vertices, &mut index, child_point);
+        let child_port = add_point(&mut seed.vertices, &mut index, child_point, work)
+            .map_err(IndexError::layout_error)?;
         let owners = &mut seed.vertices[child_port].owners;
         if let Err(slot) = owners.binary_search_by_key(&connector.child, |owner| owner.node) {
             owners.insert(
@@ -119,14 +125,21 @@ fn add_point(
     vertices: &mut Vec<Vertex>,
     index: &mut HashMap<(u64, u64), usize>,
     point: Point,
-) -> usize {
-    *index.entry(point_key(point)).or_insert_with(|| {
-        let next = vertices.len();
-        vertices.push(Vertex {
-            point,
-            owners: Vec::new(),
-        });
-        next
+    work: &mut IndexWork<'_>,
+) -> Result<usize, IndexError> {
+    work.step()?;
+    Ok(match index.entry(point_key(point)) {
+        std::collections::hash_map::Entry::Occupied(slot) => *slot.get(),
+        std::collections::hash_map::Entry::Vacant(slot) => {
+            work.reserve_node()?;
+            let next = vertices.len();
+            vertices.push(Vertex {
+                point,
+                owners: Vec::new(),
+            });
+            slot.insert(next);
+            next
+        }
     })
 }
 

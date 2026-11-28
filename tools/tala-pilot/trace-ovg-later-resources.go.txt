@@ -1,0 +1,129 @@
+
+func TestPilotCaptureOVGLaterResources(t *testing.T) {
+	type receipt struct {
+		Name   string `json:"name"`
+		Used   uint64 `json:"used"`
+		Nodes  uint64 `json:"nodes"`
+		Edges  uint64 `json:"edges"`
+		Points int    `json:"points"`
+		Links  int    `json:"links"`
+	}
+	out := make([]receipt, 0)
+	record := func(name string, guard *ovgBuildGuard, points, links int) {
+		out = append(out, receipt{name, guard.work, guard.nodes, guard.edges, points, links})
+	}
+
+	limits := defaultOVGBuildLimits()
+	limits.nodes = 1
+	guard, err := newOVGBuildGuard(t.Context(), limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ovg := newBuildOVG(nil, guard)
+	err = ovg.addIntersections(layoutgraph.NewGraph(), map[float64]struct{}{0: {}, 1: {}}, map[float64]struct{}{0: {}}, guard)
+	requireOVGResourceError(t, err, "node count")
+	record("intersection-node-limit", guard, len(ovg.Nodes), len(ovg.Edges))
+
+	for _, cancel := range []bool{false, true} {
+		ovg := NewOVG(nil)
+		ovg.AddNode(NewOVGNode(geo.NewPoint(0, 0)))
+		ovg.AddNode(NewOVGNode(geo.NewPoint(100, 100)))
+		var ctx context.Context = t.Context()
+		if cancel {
+			ctx = &cancelWhenOVGChanges{Context: context.Background(), shouldCancel: func() bool { return len(ovg.Nodes) > 2 }}
+		}
+		guard := newOVGBuildGuardForTest(ctx, t)
+		if err := ovg.addNewBoundaryLayers(layoutgraph.NewGraph(), geo.NewPoint(0, 0), geo.NewPoint(100, 100), guard); cancel {
+			requireCanceledAt(t, err, "EdgeRouting")
+			record("boundary-cancel", guard, len(ovg.Nodes), len(ovg.Edges))
+		} else {
+			if err != nil {
+				t.Fatal(err)
+			}
+			record("boundary", guard, len(ovg.Nodes), len(ovg.Edges))
+		}
+	}
+
+	for _, cancel := range []bool{false, true} {
+		ovg := NewOVG(nil)
+		for _, x := range []float64{0, 10, 20} {
+			ovg.AddNode(NewOVGNode(geo.NewPoint(x, 0)))
+		}
+		var ctx context.Context = t.Context()
+		limits := defaultOVGBuildLimits()
+		if cancel {
+			ctx = &cancelWhenOVGChanges{Context: context.Background(), shouldCancel: func() bool { return len(ovg.Edges) > 0 }}
+		} else {
+			limits.edges = 1
+		}
+		guard, err := newOVGBuildGuard(ctx, limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = ovg.connectNodes(layoutgraph.NewGraph(), guard)
+		if cancel {
+			requireCanceledAt(t, err, "EdgeRouting")
+			record("connect-cancel", guard, len(ovg.Nodes), len(ovg.Edges))
+		} else {
+			requireOVGResourceError(t, err, "edge count")
+			record("connect-edge-limit", guard, len(ovg.Nodes), len(ovg.Edges))
+		}
+	}
+
+	graph := newOVGTunnelResourceGraph()
+	guard = newOVGBuildGuardForTest(t.Context(), t)
+	tunnels, err := buildTunnels(graph, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record("tunnel-derived", guard, 0, len(tunnels))
+	limits = defaultOVGBuildLimits()
+	limits.work = guard.work - 1
+	guard, err = newOVGBuildGuard(t.Context(), limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnels, err = buildTunnels(graph, guard)
+	requireOVGResourceError(t, err, "work units")
+	record("tunnel-derived-work-limit", guard, 0, len(tunnels))
+
+	graph = newOVGCancellationGraph(300, 0)
+	ovg = NewOVG(graph.Nodes)
+	if err := ovg.addPorts(graph, newBackgroundOVGBuildGuardForTest(t)); err != nil {
+		t.Fatal(err)
+	}
+	ctx := &cancelWhenOVGChanges{Context: context.Background(), shouldCancel: func() bool { return len(ovg.Edges) > 0 }}
+	guard = newOVGBuildGuardForTest(ctx, t)
+	requireCanceledAt(t, ovg.addTunnels(graph, guard), "EdgeRouting")
+	record("tunnel-connect-cancel", guard, len(ovg.Nodes), len(ovg.Edges))
+
+	graph = newOVGCancellationGraph(300, 0)
+	for i := range 3 {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(3+i), 20, 20)
+		node.TopLeft = geo.NewPoint(100+float64(i*30), 200)
+		graph.AddNode(node)
+	}
+	guard = newOVGBuildGuardForTest(&cancelAfterErrChecks{Context: context.Background(), remaining: 4}, t)
+	_, _, err = tunnelRangesBetween(graph, graph.Nodes[0], graph.Nodes[1], true, guard)
+	requireCanceledAt(t, err, "EdgeRouting")
+	record("tunnel-range-cancel", guard, 0, 0)
+
+	owner := layoutgraph.NewNode(1, 20, 20)
+	owner.TopLeft = geo.NewPoint(0, 0)
+	ovg = NewOVG(nil)
+	port := ovg.AddNode(NewOVGNode(geo.NewPoint(20, 10)))
+	port.addPortOwner(owner, geo.Right, true)
+	adjacent := ovg.AddNode(NewOVGNode(geo.NewPoint(25, 10)))
+	ovg.Ports[owner] = []*OVGNode{port}
+	ovg.Connect(port, adjacent)
+	ctx = &cancelWhenOVGChanges{Context: context.Background(), shouldCancel: func() bool { _, ok := adjacent.IsNearPort[owner]; return ok }}
+	guard = newOVGBuildGuardForTest(ctx, t)
+	requireCanceledAt(t, ovg.flagNodesNearPorts(guard), "EdgeRouting")
+	record("near-ports-cancel", guard, len(ovg.Nodes), len(ovg.Edges))
+
+	payload, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_OVG_LATER_RESOURCES %s\n", payload)
+}

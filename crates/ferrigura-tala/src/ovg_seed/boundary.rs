@@ -10,7 +10,9 @@ use std::collections::HashSet;
 
 use crate::Point;
 
-use super::{Bounds, MIN_PORT_CLEARANCE, VisibilitySeed, append_unowned, point_key};
+use super::{
+    Bounds, IndexError, IndexWork, MIN_PORT_CLEARANCE, VisibilitySeed, add_guarded_point, point_key,
+};
 
 const LAYER_PADDING: [f64; 3] = [20.0, 40.0, 60.0];
 
@@ -58,8 +60,9 @@ pub(super) fn add(
     bounds: &[Bounds],
     nearby: usize,
     extra_ports: &[Vec<usize>],
-) {
-    add_in_scope(seed, bounds, nearby, None, extra_ports);
+    work: &mut IndexWork<'_>,
+) -> Result<(), IndexError> {
+    add_in_scope(seed, bounds, nearby, None, extra_ports, work)
 }
 
 #[derive(Clone, Copy)]
@@ -68,16 +71,24 @@ pub(super) struct Frames<'a> {
     pub containers: &'a [bool],
 }
 
-impl Frames<'_> {
-    pub(super) fn contains(self, frame: usize, owner: usize) -> bool {
-        let mut current = Some(owner);
-        while let Some(slot) = current {
-            if slot == frame {
-                return true;
+impl<'a> Frames<'a> {
+    pub(super) fn ancestors(self, owner: usize) -> impl Iterator<Item = usize> + 'a {
+        std::iter::successors(Some(owner), move |&node| self.parents[node])
+    }
+
+    pub(super) fn contains_guarded(
+        self,
+        ancestor: usize,
+        owner: usize,
+        work: &mut IndexWork<'_>,
+    ) -> Result<bool, IndexError> {
+        for current in self.ancestors(owner) {
+            work.step()?;
+            if current == ancestor {
+                return Ok(true);
             }
-            current = self.parents[slot];
         }
-        false
+        Ok(false)
     }
 }
 
@@ -93,9 +104,11 @@ pub(super) fn add_in_scope(
     nearby: usize,
     frames: Option<Frames<'_>>,
     extra_ports: &[Vec<usize>],
-) {
+    work: &mut IndexWork<'_>,
+) -> Result<(), IndexError> {
+    work.check()?;
     let Some(graph) = graph_bounds(bounds) else {
-        return;
+        return Ok(());
     };
     let obstacles: Vec<_> = bounds
         .iter()
@@ -105,7 +118,7 @@ pub(super) fn add_in_scope(
         .filter_map(|(index, body)| frames.is_none_or(|f| !f.containers[index]).then_some(body))
         .collect();
     let mut occupied: HashSet<_> = seed.vertices.iter().map(|v| point_key(v.point)).collect();
-    extend_layers(seed, &obstacles, &graph, &mut occupied);
+    extend_layers(seed, &obstacles, &graph, &mut occupied, work)?;
     connect_ports(
         seed,
         bounds,
@@ -116,14 +129,20 @@ pub(super) fn add_in_scope(
             frames,
             extra: extra_ports,
         },
-    );
-    add_corners(seed, &obstacles, &graph, &mut occupied);
+        work,
+    )?;
+    add_corners(seed, &obstacles, &graph, &mut occupied, work)
 }
 
-pub(super) fn add_ranked(seed: &mut VisibilitySeed, obstacles: &[Bounds], extent: Bounds) {
+pub(super) fn add_ranked(
+    seed: &mut VisibilitySeed,
+    obstacles: &[Bounds],
+    extent: Bounds,
+    work: &mut IndexWork<'_>,
+) -> Result<(), IndexError> {
     let mut occupied: HashSet<_> = seed.vertices.iter().map(|v| point_key(v.point)).collect();
-    extend_layers(seed, obstacles, &extent, &mut occupied);
-    add_corners(seed, obstacles, &extent, &mut occupied);
+    extend_layers(seed, obstacles, &extent, &mut occupied, work)?;
+    add_corners(seed, obstacles, &extent, &mut occupied, work)
 }
 
 fn graph_bounds(bounds: &[Bounds]) -> Option<Bounds> {
@@ -144,19 +163,33 @@ fn graph_bounds(bounds: &[Bounds]) -> Option<Bounds> {
     ))
 }
 
-fn unobstructed(point: Point, bounds: &[Bounds]) -> bool {
-    !bounds.iter().any(|node| node.near(point))
+fn unobstructed(
+    point: Point,
+    bounds: &[Bounds],
+    work: &mut IndexWork<'_>,
+) -> Result<bool, IndexError> {
+    for bound in bounds {
+        work.step()?;
+        if bound.near(point) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
-fn extend_layers(
+pub(super) fn extend_layers(
     seed: &mut VisibilitySeed,
     bounds: &[Bounds],
     graph: &Bounds,
     occupied: &mut HashSet<(u64, u64)>,
-) {
+    work: &mut IndexWork<'_>,
+) -> Result<(), IndexError> {
+    work.check()?;
     for padding in LAYER_PADDING {
+        work.step()?;
         // Go's slice range reads just the vertices present at this layer's start.
         for index in 0..seed.vertices.len() {
+            work.step()?;
             let port = seed.vertices[index].point;
             let side = if port.x == graph.right {
                 Side::Right
@@ -170,11 +203,12 @@ fn extend_layers(
                 continue;
             };
             let point = side.extend(port, padding);
-            if unobstructed(point, bounds) {
-                append_unowned(&mut seed.vertices, occupied, point);
+            if unobstructed(point, bounds, work)? {
+                add_guarded_point(&mut seed.vertices, occupied, point, work)?;
             }
         }
     }
+    Ok(())
 }
 
 fn connect_ports(
@@ -184,27 +218,36 @@ fn connect_ports(
     graph: &Bounds,
     occupied: &mut HashSet<(u64, u64)>,
     scope: PortsInScope<'_>,
-) {
-    // Port owner map iteration in Go does not define an order for this
-    // stage's added vertices. Visit owners in the positioned input order.
+    work: &mut IndexWork<'_>,
+) -> Result<(), IndexError> {
+    work.check()?;
+    // Source owner map traversal has no ordering contract here.
     for padding in LAYER_PADDING {
+        work.step()?;
         for owner in 0..seed.ports_by_node.len() {
+            if ports_for(seed, scope.extra, owner).next().is_none() {
+                continue;
+            }
+            work.step()?;
             let mut added = false;
-            for (port, side) in port_directions(seed, scope.extra, owner) {
+            for (port, side) in port_directions(seed, scope.extra, owner, work)? {
+                work.step()?;
                 for point in exterior_points(port, graph, padding) {
-                    if ray_is_clear(seed, bounds, owner, side, port, point, scope)
-                        && unobstructed(point, obstacles)
+                    work.step()?;
+                    if ray_is_clear(seed, bounds, owner, side, [port, point], scope, work)?
+                        && unobstructed(point, obstacles, work)?
                     {
-                        append_unowned(&mut seed.vertices, occupied, point);
+                        add_guarded_point(&mut seed.vertices, occupied, point, work)?;
                         added = true;
                     }
                 }
             }
             if !added {
-                extend_isolated_ports(seed, scope.extra, owner, graph, occupied);
+                extend_isolated_ports(seed, scope.extra, owner, graph, occupied, work)?;
             }
         }
     }
+    Ok(())
 }
 
 fn ports_for<'a>(
@@ -222,10 +265,12 @@ fn port_directions(
     seed: &VisibilitySeed,
     extra_ports: &[Vec<usize>],
     owner: usize,
-) -> Vec<(Point, Side)> {
+    work: &mut IndexWork<'_>,
+) -> Result<Vec<(Point, Side)>, IndexError> {
     let mut seen = HashSet::new();
     let mut ports = Vec::new();
     for index in ports_for(seed, extra_ports, owner) {
+        work.step()?;
         if !seen.insert(index) {
             continue;
         }
@@ -243,7 +288,7 @@ fn port_directions(
             }
         }
     }
-    ports
+    Ok(ports)
 }
 
 fn exterior_points(point: Point, graph: &Bounds, padding: f64) -> [Point; 4] {
@@ -273,22 +318,36 @@ fn ray_is_clear(
     bounds: &[Bounds],
     owner: usize,
     side: Side,
-    port: Point,
-    end: Point,
+    [port, end]: [Point; 2],
     scope: PortsInScope<'_>,
-) -> bool {
+    work: &mut IndexWork<'_>,
+) -> Result<bool, IndexError> {
     let allow_ports = side.allows_ray(port, end);
-    !bounds.iter().enumerate().any(|(node, bounds)| {
-        bounds.blocks_axis_segment(port, end)
-            && !scope
-                .frames
-                .is_some_and(|f| f.containers[node] && f.contains(node, owner))
-            && !(allow_ports
-                && ports_for(seed, scope.extra, node).any(|index| {
-                    let point = seed.vertices[index].point;
-                    point == port || point == end
-                }))
-    })
+    for (node, bounds) in bounds.iter().enumerate() {
+        work.step()?;
+        let mut exempt = false;
+        if allow_ports {
+            for index in ports_for(seed, scope.extra, node) {
+                work.step()?;
+                let point = seed.vertices[index].point;
+                if point == port || point == end {
+                    exempt = true;
+                    break;
+                }
+            }
+        }
+        if exempt || !bounds.blocks_axis_segment(port, end) {
+            continue;
+        }
+        if let Some(frames) = scope.frames
+            && frames.containers[node]
+            && frames.contains_guarded(node, owner, work)?
+        {
+            continue;
+        }
+        return Ok(false);
+    }
+    Ok(true)
 }
 
 fn extend_isolated_ports(
@@ -297,21 +356,26 @@ fn extend_isolated_ports(
     owner: usize,
     graph: &Bounds,
     occupied: &mut HashSet<(u64, u64)>,
-) {
-    for (port, side) in port_directions(seed, extra_ports, owner) {
+    work: &mut IndexWork<'_>,
+) -> Result<(), IndexError> {
+    work.check()?;
+    for (port, side) in port_directions(seed, extra_ports, owner, work)? {
+        work.step()?;
         let point = side.extend(port, MIN_PORT_CLEARANCE);
-        append_unowned(&mut seed.vertices, occupied, point);
+        add_guarded_point(&mut seed.vertices, occupied, point, work)?;
         for padding in LAYER_PADDING {
+            work.step()?;
             let [top, bottom, left, right] = exterior_points(point, graph, padding);
             let points = match side {
                 Side::Top | Side::Bottom => [left, right],
                 Side::Left | Side::Right => [top, bottom],
             };
             for exterior in points {
-                append_unowned(&mut seed.vertices, occupied, exterior);
+                add_guarded_point(&mut seed.vertices, occupied, exterior, work)?;
             }
         }
     }
+    work.check()
 }
 
 fn add_corners(
@@ -319,8 +383,11 @@ fn add_corners(
     bounds: &[Bounds],
     graph: &Bounds,
     occupied: &mut HashSet<(u64, u64)>,
-) {
+    work: &mut IndexWork<'_>,
+) -> Result<(), IndexError> {
+    work.check()?;
     for padding in LAYER_PADDING {
+        work.step()?;
         let top = graph.top - padding;
         let bottom = graph.bottom + padding;
         let left = graph.left - padding;
@@ -334,9 +401,10 @@ fn add_corners(
             },
             Point { x: left, y: bottom },
         ] {
-            if unobstructed(point, bounds) {
-                append_unowned(&mut seed.vertices, occupied, point);
+            if unobstructed(point, bounds, work)? {
+                add_guarded_point(&mut seed.vertices, occupied, point, work)?;
             }
         }
     }
+    work.check()
 }

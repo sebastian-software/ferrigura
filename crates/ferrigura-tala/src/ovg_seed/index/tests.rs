@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg_aligned_owners,ovg_index_resource,ovg_resource,port_order}_test.go.
 
+mod later;
+
 use std::cell::Cell;
 use std::collections::HashSet;
 
@@ -384,7 +386,7 @@ fn deterministic_capture(merge: bool) -> u64 {
             };
             let mut merged = seed(&vec![Vec::new(); ports.len()]);
             if merge {
-                merge_ports(&mut merged, &inventory, scope);
+                merge_ports(&mut merged, &inventory, scope, &mut IndexWork::default()).unwrap();
             }
             let merged = merged
                 .vertices

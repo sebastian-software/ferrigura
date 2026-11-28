@@ -350,6 +350,13 @@ matrix separately compares constructor work and the routes produced by every
 variant. The coordinator matrix uses scripted workers, so it measures
 resource coordination independently of the geometry kernels' total charges.
 
+Run `check-ovg-later-resources.mjs` with the pinned D2 checkout to compare
+work, node and edge reservations, and retained geometry at the boundary,
+tunnel, link, and near-port stages. A tunnel charges its temporary
+endpoints before attachment. Canonical storage is charged separately
+when an attachment adds a new point. The whole native visibility build
+carries one ledger through these stages.
+
 `check-route-search-work.mjs` compares the weighted search guard's accepted
 units, next poll boundary, and error on every case of the pinned bulk-step
 matrix. The Rust counterparts also check cancellation precedence, allocation-free

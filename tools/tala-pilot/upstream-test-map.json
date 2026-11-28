@@ -919,6 +919,27 @@
   "internal/routing/ovg_aligned_owners_test.go#TestOVGAlignedOwnersMatchesOrderedScan": [
     "ovg_seed::index::tests::aligned_port_owners_match_full_ordered_pinned_scan"
   ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGBoundarySweepCanceledAfterFirstAddition": [
+    "ovg_seed::index::tests::later::boundary_sweep_cancels_immediately_after_first_derived_point"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGConnectSweepCanceledAfterFirstConnection": [
+    "ovg_seed::index::tests::later::link_sweep_cancels_after_first_connection"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGContextConstructorCanceledBeforeWork": [
+    "ovg_seed::index::tests::later::cancelled_visibility_constructor_leaves_inventory_and_work_unallocated"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGIntersectionsCanceledDuringCartesianProduct": [
+    "ovg_seed::index::tests::later::intersections_cancel_after_first_derived_point"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGNearPortSearchCanceledDuringBFS": [
+    "ovg_seed::index::tests::later::near_port_bfs_cancels_after_recording_the_first_near_vertex"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGTunnelSweepCanceledAfterFirstConnection": [
+    "ovg_seed::index::tests::later::tunnel_sweep_cancels_after_first_canonical_connection"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestTunnelRangesCanceledDuringNodeSweep": [
+    "ovg_seed::index::tests::later::tunnel_range_cancellation_stops_before_the_first_obstacle_visit"
+  ],
   "internal/routing/ovg_crossing_index_shared_test.go#TestSharedCrossingIndexMatchesOwnIndex": [
     "ovg_seed::flat_search::flavors::tests::shared_grid_preserves_every_flavor_preparation_charge"
   ],
@@ -982,11 +1003,32 @@
   "internal/routing/ovg_node_test.go#TestPortDirectionsForObstacleWithoutOwnerAreUnrestricted": [
     "ovg_seed::flat_search::tests::obstacle_without_port_ownership_has_no_direction_restriction"
   ],
+  "internal/routing/ovg_resource_test.go#TestCheckedOVGEdgeCapacityIs386Safe": [
+    "ovg_seed::index::tests::later::checked_link_capacity_respects_signed_32_bit_allocation_limits"
+  ],
+  "internal/routing/ovg_resource_test.go#TestDefaultOVGBuildLimitsPreserveResourceCaps": [
+    "ovg_seed::index::tests::later::visibility_defaults_match_pinned_caps_and_accept_the_exact_work_limit"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGFullBuilderCancellationAfterDerivedNodeAllocation": [
+    "ovg_seed::index::tests::later::full_visibility_builder_cancels_after_derived_port_storage"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGFullBuilderWorkLimitStopsMidConstruction": [
+    "ovg_seed::index::tests::later::full_visibility_builder_enforces_work_after_constructing_ports_and_candidates"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGHierarchyWorkLimitStopsAfterRealConstruction": [
+    "ovg_seed::index::tests::later::ranked_visibility_observes_the_same_work_budget_during_real_construction"
+  ],
   "internal/routing/ovg_resource_test.go#TestOVGIntersectionLimitRejectsBeforeCartesianWork": [
     "ovg_seed::index::tests::cartesian_candidate_preflight_preserves_nodes_and_work_on_rejection"
   ],
+  "internal/routing/ovg_resource_test.go#TestOVGNodeAndEdgeLimitsBoundActualConstruction": [
+    "ovg_seed::index::tests::later::storage_limits_stop_actual_intersection_and_link_allocations"
+  ],
   "internal/routing/ovg_resource_test.go#TestOVGRequiredGuardCancellationPrecedesResourceChecks": [
     "ovg_seed::index::tests::cartesian_preflight_checks_cancellation_before_reserving_resources"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGTunnelWorkLimitStopsAfterDerivedNodeAllocation": [
+    "ovg_seed::index::tests::later::tunnel_work_refuses_after_real_derived_endpoint_reservations"
   ],
   "internal/routing/ovg_resource_test.go#TestOVGWorkLimitRejectsBeforeCartesianWork": [
     "ovg_seed::index::tests::cartesian_candidate_preflight_preserves_nodes_and_work_on_rejection"
