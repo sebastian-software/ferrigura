@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
+use super::ancestry::{Ownership, guarded_descendant_of};
 use super::tree_preprocess::TreePreprocess;
 use super::{LayoutEdge, LayoutGraph, Shape};
 use crate::Error;
@@ -319,13 +320,20 @@ impl<'a> Discovery<'a> {
                 let Endpoint::Node(adjacent) = self.adjacent(member, edge) else {
                     continue;
                 };
-                let mut current = Some(member);
-                while let Some(node) = current {
-                    self.charge(1)?;
-                    if node == adjacent {
-                        return Ok(false);
-                    }
-                    current = self.graph.nodes[node].parent;
+                let graph = self.graph;
+                if guarded_descendant_of(
+                    Some(member),
+                    Some(adjacent),
+                    |node| Ownership::contained(graph.nodes[node].parent),
+                    |node| {
+                        if node.is_some() {
+                            self.charge(1)
+                        } else {
+                            Ok(())
+                        }
+                    },
+                )? {
+                    return Ok(false);
                 }
             }
         }

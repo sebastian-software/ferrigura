@@ -19,6 +19,7 @@ const MAX_MEASUREMENT: f64 = 1_000_000.0;
 const FIRST_SPILL_ID: i64 = 1 << 32;
 const LABEL_PADDING: f64 = 5.0;
 
+mod ancestry;
 mod compound_placement;
 pub(crate) use compound_placement::orientation::OrientationTrial;
 pub(crate) use compound_placement::routing::CompoundRoutingOrder;
@@ -226,14 +227,9 @@ impl LayoutGraph {
     }
 
     pub(crate) fn is_ancestor_of(&self, ancestor: usize, node: usize) -> bool {
-        let mut parent = self.nodes[node].parent;
-        while let Some(index) = parent {
-            if index == ancestor {
-                return true;
-            }
-            parent = self.nodes[index].parent;
-        }
-        false
+        ancestry::is_descendant_of(self.nodes[node].parent, Some(ancestor), |index| {
+            ancestry::Ownership::contained(self.nodes[index].parent)
+        })
     }
 
     /// Reserves space for measured shapes and the port demand of incident edges.

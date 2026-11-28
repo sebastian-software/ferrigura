@@ -71,6 +71,18 @@
   "internal/labeling/refine_test.go#TestSharedSegmentsPreserveExclusiveGaps": [
     "labeling::ordinary::tests::shared_routes_leave_exclusive_gaps_between_occupied_intervals"
   ],
+  "internal/layoutgraph/container_order_test.go#TestIsDescendantOfMatchesRecursion": [
+    "layout_graph::ancestry::tests::iterative_ancestry_matches_legacy_recursion"
+  ],
+  "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryCancellationIsObservedInsideParentWalk": [
+    "layout_graph::ancestry::tests::ancestry_walk_observes_cancellation_inside_parent_hops"
+  ],
+  "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryConsumesAggregatePerParentHop": [
+    "layout_graph::ancestry::tests::ancestry_walk_charges_the_shared_limit_at_every_parent_hop"
+  ],
+  "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryMatchesLegacyPrecedence": [
+    "layout_graph::ancestry::tests::guarded_ancestry_matches_legacy_ownership_precedence"
+  ],
   "internal/limits/fastpath_test.go#TestOptimizationWorkGuardFastPathMatchesReference": [
     "limits::optimization::tests::optimization_fast_path_matches_reference"
   ],
