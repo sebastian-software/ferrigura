@@ -29,18 +29,21 @@ type sourcePlacementAbduction struct {
 }
 
 type sourcePlacementCheckpoint struct {
-	Phase      string                     `json:"phase"`
-	Root       *int64                     `json:"root"`
-	View       *int                       `json:"view"`
-	Nodes      []int64                    `json:"nodes"`
-	Order      []int64                    `json:"order"`
-	Owners     [][2]int64                 `json:"owners"`
-	ViewEdges  []int                      `json:"viewEdges"`
-	Endpoints  [][2]int64                 `json:"endpoints"`
-	Incidence  [][]int                    `json:"incidence"`
-	Abductions []sourcePlacementAbduction `json:"abductions"`
-	NearRows   [][]int64                  `json:"nearRows"`
-	HerdRows   [][4]any                   `json:"herdRows"`
+	Phase             string                     `json:"phase"`
+	Root              *int64                     `json:"root"`
+	View              *int                       `json:"view"`
+	Nodes             []int64                    `json:"nodes"`
+	Order             []int64                    `json:"order"`
+	Owners            [][2]int64                 `json:"owners"`
+	ViewEdges         []int                      `json:"viewEdges"`
+	Endpoints         [][2]int64                 `json:"endpoints"`
+	Incidence         [][]int                    `json:"incidence"`
+	Abductions        []sourcePlacementAbduction `json:"abductions"`
+	NearRows          [][]int64                  `json:"nearRows"`
+	HerdRows          [][4]any                   `json:"herdRows"`
+	Components        []int                      `json:"components"`
+	CellSize          *float64                   `json:"cellSize"`
+	PlaceOrthogonally *bool                      `json:"placeOrthogonally"`
 }
 
 type sourcePlacementTrace struct {
@@ -51,7 +54,7 @@ type sourcePlacementTrace struct {
 	cancel       context.CancelFunc
 }
 
-func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, phase string, view *layoutgraph.Graph, order []*layoutgraph.Node, abductions []*layoutgraph.EdgeAbduction) {
+func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, phase string, view *layoutgraph.Graph, order []*layoutgraph.Node, abductions []*layoutgraph.EdgeAbduction, components ...*layoutgraph.Graph) {
 	trace, _ := ctx.Value(sourcePlacementTraceKey{}).(*sourcePlacementTrace)
 	if trace == nil {
 		return
@@ -59,7 +62,7 @@ func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layou
 	checkpoint := sourcePlacementCheckpoint{
 		Phase: phase, Nodes: []int64{}, Order: []int64{}, Owners: [][2]int64{},
 		ViewEdges: []int{}, Endpoints: [][2]int64{}, Incidence: [][]int{}, Abductions: []sourcePlacementAbduction{},
-		NearRows: [][]int64{}, HerdRows: [][4]any{},
+		NearRows: [][]int64{}, HerdRows: [][4]any{}, Components: []int{},
 	}
 	nodeID := func(node *layoutgraph.Node) *int64 {
 		if node == nil {
@@ -81,7 +84,7 @@ func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layou
 		checkpoint.View = &id
 		for _, node := range view.Nodes {
 			checkpoint.Nodes = append(checkpoint.Nodes, int64(node.ID))
-			if phase == "afterAssignNears" && len(node.Nears) > 0 {
+			if (phase == "afterAssignNears" || phase == "nearsDetached" || phase == "beforePack") && len(node.Nears) > 0 {
 				row := []int64{int64(node.ID)}
 				for near := range node.Nears {
 					row = append(row, int64(near.ID))
@@ -98,6 +101,27 @@ func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layou
 			checkpoint.ViewEdges = append(checkpoint.ViewEdges, trace.edges[edge])
 		}
 	}
+	if phase == "beforeLocal" {
+		leafOnly := true
+		for _, node := range view.Nodes {
+			leafOnly = leafOnly && !node.IsContainer()
+		}
+		if leafOnly {
+			cellSize := view.CellSize
+			checkpoint.CellSize = &cellSize
+		}
+		placeOrthogonally := view.Nodes[0].Hierarchy == nil
+		checkpoint.PlaceOrthogonally = &placeOrthogonally
+	}
+	for _, component := range components {
+		id, ok := trace.views[component]
+		if !ok {
+			id = len(trace.views)
+			trace.views[component] = id
+		}
+		checkpoint.Components = append(checkpoint.Components, id)
+	}
+
 	for _, node := range order {
 		checkpoint.Order = append(checkpoint.Order, int64(node.ID))
 	}

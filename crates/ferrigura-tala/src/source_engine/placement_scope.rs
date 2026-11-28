@@ -216,12 +216,7 @@ pub(crate) fn measured_root_scopes(
             },
             &mut guard,
         )
-        .map_err(|error| match error {
-            SplitError::Work(error) => error.into_layout_error(),
-            SplitError::Preflight(error) => error.into_layout_error(),
-            SplitError::NodeOwnershipLimit => Error::WorkLimit,
-            SplitError::MissingOwner | SplitError::MissingTreeSentinel => Error::InvalidGraph,
-        })?;
+        .map_err(SplitError::into_layout_error)?;
     let scopes = views
         .into_iter()
         .map(|view| PreparedPlacementScope::from_view(&arena, view, None, Some(input)))
@@ -276,6 +271,7 @@ pub fn common_uncle_scope_checkpoints(input: &Graph) -> Result<impl Serialize, E
                 scopes.push(checkpoint);
             }
         },
+        |_, _, _| Ok(()),
     )
     .map_err(VisitError::into_layout_error)?;
     let mut scopes = scopes.into_iter().collect::<Result<Vec<_>, _>>()?;

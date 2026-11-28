@@ -69,6 +69,20 @@ const inputs = [
     ],
     null,
   ],
+  [
+    [
+      group('Mixed'),
+      { ...node('Nearby A', 'Mixed'), width: 20, height: 20 },
+      { ...node('Nearby B', 'Mixed'), width: 91, height: 60 },
+      { ...node('Alone', 'Mixed'), width: 7, height: 9 },
+      node('Outside'),
+    ],
+    [
+      ['Nearby A', 'Outside'],
+      ['Outside', 'Nearby B'],
+    ],
+    null,
+  ],
 ].map(([nodes, pairs, cancelOnScope]) => ({
   graph: {
     nodes,
@@ -125,6 +139,26 @@ try {
     '\trestoreNears, err := layoutgraph.Nodes(childrenGraph.Nodes).DetachPlacementNears(ctx)\n',
     '\ttraceSourcePlacement(ctx, g, root, "afterAssignHerds", childrenGraph, nil, nil)\n'
   );
+  hook(
+    '\tsubgraphs, splitOwnership, err := childrenGraph.SplitSubgraphsTracked(ctx, layoutgraph.SplitOptions{\n',
+    '\ttraceSourcePlacement(ctx, g, root, "nearsDetached", childrenGraph, nil, nil)\n'
+  );
+  hook(
+    '\tsplitCommitted := false\n',
+    '\ttraceSourcePlacement(ctx, g, root, "split", childrenGraph, nil, nil, subgraphs...)\n'
+  );
+  hook(
+    '\t\tif subgraph.Nodes[0].Hierarchy == nil {\n',
+    '\t\ttraceSourcePlacement(ctx, g, root, "beforeLocal", subgraph, nil, edgeAbductions)\n'
+  );
+  hook(
+    '\t\tdirectErr := direct(ctx, subgraph, subgraph.Nodes, root, directOptions{})\n',
+    '\t\ttraceSourcePlacement(ctx, g, root, "beforeDirect", subgraph, nil, edgeAbductions)\n'
+  );
+  hook(
+    '\tcombined, err := packing.CombineSubgraphs(ctx, g, subgraphs, ancestorObstacles)\n',
+    '\ttraceSourcePlacement(ctx, g, root, "beforePack", childrenGraph, nil, nil, subgraphs...)\n'
+  );
   const overlay = join(scratch, 'overlay.json');
   const inputFile = join(scratch, 'inputs.json');
   writeFileSync(observed, text);
@@ -179,18 +213,27 @@ try {
   assert.equal(traces[1].error, 'PlaceChildrenOrder: context canceled');
   assert.equal(traces[5].error, 'PlaceChildrenOrder: context canceled');
   assert.ok(traces[5].checkpoints.some(({ abductions }) => abductions.length > 0));
-  const nearRows = traces.at(-2).checkpoints.find(({ nearRows }) => nearRows.length > 0)?.nearRows;
+  const nearRows = traces[6].checkpoints.find(({ nearRows }) => nearRows.length > 0)?.nearRows;
   assert.equal(
     nearRows?.length,
     2,
     'The nested scope must use inherited abductions to find both nears.'
   );
   assert.deepEqual(nearRows[0], nearRows[1].toReversed());
-  const herdRows = traces.at(-1).checkpoints.find(({ herdRows }) => herdRows.length > 0)?.herdRows;
+  const herdRows = traces[7].checkpoints.find(({ herdRows }) => herdRows.length > 0)?.herdRows;
   assert.deepEqual(herdRows?.map((row) => row.slice(1)), [['top', 0, 0], ['top', 0, 0]]);
+  const mixed = traces.at(-1).checkpoints;
+  const localSplit = mixed.find(({ phase, root, components }) =>
+    phase === 'split' && root !== null && components.length === 2
+  );
+  assert.ok(localSplit, 'The nested witness must split into two components.');
+  const locals = mixed.filter(({ phase, root }) => phase === 'beforeLocal' && root === localSplit.root);
+  assert.deepEqual(locals.map(({ cellSize, nodes }) => [cellSize, nodes.length]), [[30, 2], [10, 1]]);
+  const pack = mixed.find(({ phase, root }) => phase === 'beforePack' && root === localSplit.root);
+  assert.equal(pack.nearRows.length, 2);
   const checkpoints = traces.reduce((total, trace) => total + trace.checkpoints.length, 0);
   console.log(
-    `Matched ${checkpoints} source hierarchy, edge abduction, near and herd assignment, and nested cancellation checkpoints.`
+    `Matched ${checkpoints} source hierarchy, edge abduction, proximity, local splits, ownership, and packing-handoff checkpoints.`
   );
 } finally {
   rmSync(scratch, { recursive: true, force: true });

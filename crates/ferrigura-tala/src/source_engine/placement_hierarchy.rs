@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: pinned D2 TALA b463ea5, internal/placement/node_placement.go.
 
-use std::{cell::Cell, collections::HashMap};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+};
 
 use serde::Serialize;
 
 use super::child_order::{ChildAbduction, ChildOrderError, place_children_order};
 use crate::layout_graph::{
     HerdSide, LayoutGraph,
-    source_views::{AssignHerdsError, AssignNearsError, GraphArena, SourceEdgeAbduction, ViewId},
+    source_views::{
+        AssignHerdsError, AssignNearsError, DetachNearsError, GraphArena,
+        NodeGraphOwnershipJournal, PlacementNearJournal, SourceEdgeAbduction, SplitError,
+        SplitOptions, ViewId,
+    },
 };
 use crate::limits::{CancelReason, Cancellation};
 use crate::{Error, Graph};
@@ -21,6 +28,31 @@ pub(crate) enum Boundary<'a> {
     BeforeAssignNears(ViewId),
     AfterAssignNears(ViewId),
     AfterAssignHerds(ViewId),
+    NearsDetached(ViewId),
+    Split(ViewId, &'a [ViewId]),
+}
+
+/// The graph view for one recursive call and its immediate children.
+#[derive(Clone, Copy)]
+pub(crate) struct PlacementScope {
+    pub(crate) source: ViewId,
+    pub(crate) root: Option<usize>,
+    pub(crate) children: ViewId,
+}
+
+pub(crate) enum PlacementStep<'a> {
+    Local {
+        view: ViewId,
+        abductions: &'a [SourceEdgeAbduction],
+        place_orthogonally: bool,
+    },
+    Direct {
+        view: ViewId,
+        abductions: &'a [SourceEdgeAbduction],
+    },
+    Pack {
+        components: &'a [ViewId],
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -28,6 +60,9 @@ pub(crate) enum VisitError {
     ChildOrder(ChildOrderError),
     AssignNears(AssignNearsError),
     AssignHerds(AssignHerdsError),
+    DetachNears(DetachNearsError),
+    Split(SplitError),
+    Continuation(Error),
 }
 
 impl VisitError {
@@ -36,21 +71,39 @@ impl VisitError {
             Self::ChildOrder(error) => error.into_layout_error(),
             Self::AssignNears(error) => error.into_layout_error(),
             Self::AssignHerds(error) => error.into_layout_error(),
+            Self::DetachNears(error) => error.into_layout_error(),
+            Self::Split(error) => error.into_layout_error(),
+            Self::Continuation(error) => error,
         }
     }
 }
 
 /// Visits the original graph's container scopes as placeNodes does, including
-/// container-edge rebinding and inherited group endpoints. Fixed obstacles,
-/// loop offsets and local placement are adjoining phases.
+/// container-edge rebinding, inherited group endpoints, and each local view.
+/// The continuation receives each locally owned component, then its restored
+/// authored endpoints for orientation. Packing receives every component
+/// after cross-scope near hints have been restored.
 pub(crate) fn visit_child_views(
     arena: &mut GraphArena,
     source: ViewId,
     cancellation: Cancellation<'_>,
     mut observe: impl FnMut(&GraphArena, Option<usize>, Boundary<'_>),
+    mut continue_placement: impl FnMut(
+        &mut GraphArena,
+        PlacementScope,
+        PlacementStep<'_>,
+    ) -> Result<(), Error>,
 ) -> Result<(), VisitError> {
     arena.with_common_uncle_siblings(source, |arena| {
-        visit(arena, source, None, &[], cancellation, &mut observe)
+        visit(
+            arena,
+            source,
+            None,
+            &[],
+            cancellation,
+            &mut observe,
+            &mut continue_placement,
+        )
     })
 }
 
@@ -61,6 +114,11 @@ fn visit(
     parent_abductions: &[SourceEdgeAbduction],
     cancellation: Cancellation<'_>,
     observe: &mut impl FnMut(&GraphArena, Option<usize>, Boundary<'_>),
+    continue_placement: &mut impl FnMut(
+        &mut GraphArena,
+        PlacementScope,
+        PlacementStep<'_>,
+    ) -> Result<(), Error>,
 ) -> Result<(), VisitError> {
     match arena.view(source).nodes.len() {
         0 => return Ok(()),
@@ -91,6 +149,9 @@ fn visit(
         arena,
         source,
         abductions: Vec::new(),
+        detached_nears: None,
+        split: None,
+        restored: false,
     };
     let arena = &mut *transaction.arena;
     observe(arena, root, Boundary::ChildView(children_graph));
@@ -127,6 +188,7 @@ fn visit(
                 &transaction.abductions,
                 cancellation,
                 observe,
+                continue_placement,
             )?;
             arena.copy_containers_from(children_graph, source);
         }
@@ -142,6 +204,7 @@ fn visit(
                         &transaction.abductions,
                         cancellation,
                         observe,
+                        continue_placement,
                     )?;
                     arena.copy_containers_from(children_graph, source);
                 }
@@ -157,6 +220,72 @@ fn visit(
         .assign_herds(children_graph, root, parent_abductions, cancellation)
         .map_err(VisitError::AssignHerds)?;
     observe(arena, root, Boundary::AfterAssignHerds(children_graph));
+    transaction.detached_nears = Some(
+        arena
+            .detach_placement_nears(children_graph, cancellation)
+            .map_err(VisitError::DetachNears)?,
+    );
+    observe(arena, root, Boundary::NearsDetached(children_graph));
+
+    let (components, ownership) = arena
+        .split_subgraphs_with_new_guard(
+            children_graph,
+            SplitOptions {
+                include_containers: false,
+                include_nears: true,
+                traverse_trees: true,
+            },
+            cancellation,
+        )
+        .map_err(VisitError::Split)?;
+    transaction.split = Some(ownership);
+    observe(arena, root, Boundary::Split(children_graph, &components));
+
+    let scope = PlacementScope {
+        source,
+        root,
+        children: children_graph,
+    };
+    for &view in &components {
+        arena.compute_cell_size(view);
+        arena.set_node_owners(view, view);
+        let node = arena.view(view).nodes[0];
+        let place_orthogonally = arena.node_state[node].hierarchy.is_none();
+        continue_placement(
+            arena,
+            scope,
+            PlacementStep::Local {
+                view,
+                abductions: &transaction.abductions,
+                place_orthogonally,
+            },
+        )
+        .map_err(VisitError::Continuation)?;
+
+        arena.restore_edge_abductions(view, &mut transaction.abductions);
+        let directed = continue_placement(
+            arena,
+            scope,
+            PlacementStep::Direct {
+                view,
+                abductions: &transaction.abductions,
+            },
+        );
+        arena.apply_edge_abductions(&transaction.abductions);
+        directed.map_err(VisitError::Continuation)?;
+    }
+
+    transaction.restore_nears();
+    continue_placement(
+        transaction.arena,
+        scope,
+        PlacementStep::Pack {
+            components: &components,
+        },
+    )
+    .map_err(VisitError::Continuation)?;
+    transaction.restore_graph();
+    transaction.split = None;
     Ok(())
 }
 
@@ -164,13 +293,35 @@ struct ChildViewTransaction<'a> {
     arena: &'a mut GraphArena,
     source: ViewId,
     abductions: Vec<SourceEdgeAbduction>,
+    detached_nears: Option<PlacementNearJournal>,
+    split: Option<NodeGraphOwnershipJournal>,
+    restored: bool,
+}
+
+impl ChildViewTransaction<'_> {
+    fn restore_nears(&mut self) {
+        if let Some(mut near) = self.detached_nears.take() {
+            near.restore(self.arena);
+        }
+    }
+
+    fn restore_graph(&mut self) {
+        self.arena
+            .restore_edge_abductions(self.source, &mut self.abductions);
+        self.arena.set_node_owners(self.source, self.source);
+        self.restored = true;
+    }
 }
 
 impl Drop for ChildViewTransaction<'_> {
     fn drop(&mut self) {
-        self.arena
-            .restore_edge_abductions(self.source, &mut self.abductions);
-        self.arena.reset_active_node_owners(self.source);
+        if let Some(split) = self.split.take() {
+            split.restore(self.arena);
+        }
+        self.restore_nears();
+        if !self.restored {
+            self.restore_graph();
+        }
     }
 }
 
@@ -189,6 +340,9 @@ struct HierarchyCheckpoint {
     abductions: Vec<AbductionCheckpoint>,
     near_rows: Vec<Vec<i64>>,
     herd_rows: Vec<(i64, HerdSide, usize, usize)>,
+    components: Vec<usize>,
+    cell_size: Option<f64>,
+    place_orthogonally: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -204,7 +358,7 @@ struct HierarchyTrace {
     error: Option<String>,
 }
 
-/// Observes ordered source child views and node owners up to the proximity phase
+/// Observes ordered source views and node owners through the packing handoff
 /// for a freshly measured hierarchy. The optional authored scope ID cancels
 /// after its child view acquires ownership, at child ordering's first poll.
 ///
@@ -232,13 +386,16 @@ pub fn placement_child_views_checkpoints(
     let mut views = HashMap::from([(root, 0)]);
     let cancelled = Cell::new(false);
     let poll = || cancelled.get().then_some(CancelReason::Cancelled);
-    let mut record = |arena: &GraphArena,
-                      scope: Option<usize>,
-                      phase,
-                      view,
-                      order: &[usize],
-                      abductions: &[SourceEdgeAbduction]| {
-        if let Some(view) = view {
+    let record = |arena: &GraphArena,
+                  source: ViewId,
+                  scope: Option<usize>,
+                  phase,
+                  view: Option<ViewId>,
+                  order: &[usize],
+                  abductions: &[SourceEdgeAbduction],
+                  components: &[ViewId],
+                  place_orthogonally| {
+        for view in view.into_iter().chain(components.iter().copied()) {
             let next = views.len();
             views.entry(view).or_insert(next);
         }
@@ -252,7 +409,7 @@ pub fn placement_child_views_checkpoints(
             }),
             order: order.iter().copied().map(id).collect(),
             owners: arena
-                .view(root)
+                .view(source)
                 .nodes
                 .iter()
                 .map(|&node| {
@@ -264,7 +421,7 @@ pub fn placement_child_views_checkpoints(
                 .collect(),
             view_edges: view.map_or_else(Vec::new, |view| arena.view(view).edges.clone()),
             endpoints: arena
-                .view(root)
+                .view(source)
                 .edges
                 .iter()
                 .map(|&slot| {
@@ -273,13 +430,13 @@ pub fn placement_child_views_checkpoints(
                 })
                 .collect(),
             incidence: arena
-                .view(root)
+                .view(source)
                 .nodes
                 .iter()
                 .map(|&node| arena.ordered_graph.nodes[node].incident_edges.clone())
                 .collect(),
             near_rows: view
-                .filter(|_| phase == "afterAssignNears")
+                .filter(|_| matches!(phase, "afterAssignNears" | "nearsDetached" | "beforePack"))
                 .map_or_else(Vec::new, |view| {
                     arena
                         .view(view)
@@ -315,6 +472,20 @@ pub fn placement_child_views_checkpoints(
                         })
                         .collect()
                 }),
+            components: components.iter().map(|view| views[view]).collect(),
+            // Container sizes at this boundary depend on the earlier local
+            // and packing callbacks. This replay observes the leaf-only cells.
+            cell_size: view
+                .filter(|&view| {
+                    phase == "beforeLocal"
+                        && arena
+                            .view(view)
+                            .nodes
+                            .iter()
+                            .all(|&node| !arena.node_state[node].is_container)
+                })
+                .map(|view| arena.view(view).cell_size),
+            place_orthogonally,
             abductions: abductions
                 .iter()
                 .map(|a| AbductionCheckpoint {
@@ -325,46 +496,98 @@ pub fn placement_child_views_checkpoints(
                 .collect(),
         });
     };
+    let record = RefCell::new(record);
     let result = visit_child_views(
         &mut arena,
         root,
         Cancellation::Poll(&poll),
         |arena, scope, boundary| {
-            let (phase, view, order, abductions) = match boundary {
-                Boundary::SingleNode => ("singleNode", None, &[][..], &[][..]),
+            let (phase, view, order, abductions, components) = match boundary {
+                Boundary::SingleNode => ("singleNode", None, &[][..], &[][..], &[][..]),
                 Boundary::ChildView(view) => {
                     if cancel_scope.is_some() && scope == cancel_scope {
                         cancelled.set(true);
                     }
-                    ("children", Some(view), &[][..], &[][..])
+                    ("children", Some(view), &[][..], &[][..], &[][..])
                 }
                 Boundary::EdgesAbducted(view, abductions) => {
-                    ("abducted", Some(view), &[][..], abductions)
+                    ("abducted", Some(view), &[][..], abductions, &[][..])
                 }
-                Boundary::ChildOrder(view, order) => ("order", Some(view), order, &[][..]),
+                Boundary::ChildOrder(view, order) => ("order", Some(view), order, &[][..], &[][..]),
                 Boundary::BeforeAssignNears(view) => {
-                    ("beforeAssignNears", Some(view), &[][..], &[][..])
+                    ("beforeAssignNears", Some(view), &[][..], &[][..], &[][..])
                 }
                 Boundary::AfterAssignNears(view) => {
-                    ("afterAssignNears", Some(view), &[][..], &[][..])
+                    ("afterAssignNears", Some(view), &[][..], &[][..], &[][..])
                 }
                 Boundary::AfterAssignHerds(view) => {
-                    ("afterAssignHerds", Some(view), &[][..], &[][..])
+                    ("afterAssignHerds", Some(view), &[][..], &[][..], &[][..])
+                }
+                Boundary::NearsDetached(view) => {
+                    ("nearsDetached", Some(view), &[][..], &[][..], &[][..])
+                }
+                Boundary::Split(view, components) => {
+                    ("split", Some(view), &[][..], &[][..], components)
                 }
             };
-            record(arena, scope, phase, view, order, abductions);
+            record.borrow_mut()(
+                arena, root, scope, phase, view, order, abductions, components, None,
+            );
+        },
+        |arena, scope, phase| {
+            match phase {
+                PlacementStep::Local {
+                    view,
+                    abductions,
+                    place_orthogonally,
+                } => record.borrow_mut()(
+                    arena,
+                    scope.source,
+                    scope.root,
+                    "beforeLocal",
+                    Some(view),
+                    &[],
+                    abductions,
+                    &[],
+                    Some(place_orthogonally),
+                ),
+                PlacementStep::Direct { view, abductions } => record.borrow_mut()(
+                    arena,
+                    scope.source,
+                    scope.root,
+                    "beforeDirect",
+                    Some(view),
+                    &[],
+                    abductions,
+                    &[],
+                    None,
+                ),
+                PlacementStep::Pack { components } => record.borrow_mut()(
+                    arena,
+                    scope.source,
+                    scope.root,
+                    "beforePack",
+                    Some(scope.children),
+                    &[],
+                    &[],
+                    components,
+                    None,
+                ),
+            }
+            Ok(())
         },
     );
-    record(&arena, None, "returned", None, &[], &[]);
+    record.into_inner()(&arena, root, None, "returned", None, &[], &[], &[], None);
     let error = match result {
         Ok(()) => None,
         Err(
             VisitError::ChildOrder(ChildOrderError::Cancelled(error))
-            | VisitError::AssignNears(AssignNearsError::Work(error)),
+            | VisitError::AssignNears(AssignNearsError::Work(error))
+            | VisitError::AssignHerds(AssignHerdsError::Cancelled(error))
+            | VisitError::DetachNears(DetachNearsError::Work(error))
+            | VisitError::Split(SplitError::Work(error)),
         ) => Some(error.to_string()),
-        Err(VisitError::ChildOrder(error)) => return Err(error.into_layout_error()),
-        Err(VisitError::AssignNears(error)) => return Err(error.into_layout_error()),
-        Err(VisitError::AssignHerds(error)) => return Err(error.into_layout_error()),
+        Err(error) => return Err(error.into_layout_error()),
     };
     Ok(HierarchyTrace { checkpoints, error })
 }
@@ -406,6 +629,7 @@ mod tests {
             root,
             Cancellation::Poll(&|| Some(CancelReason::Cancelled)),
             |_, _, _| {},
+            |_, _, _| Ok(()),
         )
         .unwrap_err();
         assert_eq!(
@@ -421,6 +645,178 @@ mod tests {
         for (&node, expected) in arena.view(root).nodes.iter().zip(incidence) {
             assert_eq!(arena.node_state[node].graph, Some(root));
             assert_eq!(arena.ordered_graph.nodes[node].incident_edges, expected);
+        }
+    }
+
+    /// The extra node is only reachable through the same-scope near hint.
+    /// A failed split continuation must restore its earlier, non-root owner.
+    fn fixture_for_local_lifetime() -> (GraphArena, ViewId) {
+        use crate::layout_graph::source_views::{HierarchyId, HierarchyView};
+
+        let input = Graph {
+            direction: None,
+            nodes: (0..4)
+                .map(|index| crate::Node {
+                    id: format!("node{index}"),
+                    parent_id: None,
+                    direction: None,
+                    is_group: false,
+                    shape: "rect".to_owned(),
+                    width: 10.0,
+                    height: 10.0,
+                    label: String::new(),
+                    label_width: 0.0,
+                    label_height: 0.0,
+                })
+                .collect(),
+            edges: Vec::new(),
+        };
+        let mut arena = GraphArena::from_layout_graph(LayoutGraph::translate(&input).unwrap());
+        let root = arena.root();
+        let prior = arena.new_view();
+        arena.view_mut(root).nodes.truncate(3);
+        arena.containers_mut(root).insert(None, vec![0, 1, 2]);
+        arena.view_mut(prior).nodes.push(3);
+        arena.node_state[3].graph = Some(prior);
+        arena.hierarchy_records.push(HierarchyView {
+            levels: [(0, 0), (1, 1)].into(),
+            level_count: 2,
+        });
+        arena.node_state[0].hierarchy = Some(HierarchyId(0));
+        arena.node_state[1].hierarchy = Some(HierarchyId(0));
+        for (left, right) in [(0, 1), (1, 2), (2, 3)] {
+            arena.node_state[left].nears.insert(right);
+            arena.node_state[right].nears.insert(left);
+        }
+        (arena, prior)
+    }
+
+    #[test]
+    fn local_and_packing_callbacks_observe_real_component_ownership() {
+        let (mut arena, prior) = fixture_for_local_lifetime();
+        let root = arena.root();
+        let mut phases = Vec::new();
+        visit_child_views(
+            &mut arena,
+            root,
+            Cancellation::None,
+            |_, _, _| {},
+            |arena, scope, phase| {
+                assert_eq!(scope.source, root);
+                assert_eq!(scope.root, None);
+                assert_eq!(arena.view(scope.children).nodes, [0, 1, 2]);
+                match phase {
+                    PlacementStep::Local {
+                        view,
+                        abductions,
+                        place_orthogonally,
+                    } => {
+                        assert!(abductions.is_empty());
+                        assert_eq!(arena.view(view).cell_size, 10.0);
+                        assert_eq!(
+                            arena.node_state[arena.view(view).nodes[0]].graph,
+                            Some(view)
+                        );
+                        assert!(!arena.node_state[1].nears.contains(&2));
+                        assert!(!arena.node_state[2].nears.contains(&1));
+                        assert_eq!(place_orthogonally, arena.view(view).nodes == [2, 3]);
+                        phases.push(view);
+                    }
+                    PlacementStep::Direct { view, abductions } => {
+                        assert_eq!(phases.last(), Some(&view));
+                        assert!(abductions.is_empty());
+                    }
+                    PlacementStep::Pack { components } => {
+                        assert_eq!(components, phases);
+                        assert_eq!(components.len(), 2);
+                        assert_eq!(arena.view(components[0]).nodes, [0, 1]);
+                        assert_eq!(arena.view(components[1]).nodes, [2, 3]);
+                        assert_eq!(arena.node_state[3].graph, Some(components[1]));
+                        assert!(arena.node_state[1].nears.contains(&2));
+                        assert!(arena.node_state[2].nears.contains(&1));
+                    }
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            &arena.node_state[..3]
+                .iter()
+                .map(|node| node.graph)
+                .collect::<Vec<_>>(),
+            &[Some(root); 3]
+        );
+        assert_eq!(arena.node_state[3].graph, phases.last().copied());
+        assert_ne!(arena.node_state[3].graph, Some(prior));
+    }
+
+    #[test]
+    fn continuation_failures_and_panics_restore_split_owners_and_nears() {
+        #[derive(PartialEq)]
+        enum Phase {
+            Local,
+            Direct,
+            Pack,
+        }
+
+        for (fail_at, panic_in_failure) in [
+            (Phase::Local, false),
+            (Phase::Direct, false),
+            (Phase::Pack, false),
+            (Phase::Local, true),
+        ] {
+            let (mut arena, prior) = fixture_for_local_lifetime();
+            let root = arena.root();
+            let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                visit_child_views(
+                    &mut arena,
+                    root,
+                    Cancellation::None,
+                    |_, _, _| {},
+                    |arena, _, phase| {
+                        let failing = match phase {
+                            PlacementStep::Local { view, .. } => {
+                                let is_extra = arena.view(view).nodes == [2, 3];
+                                if is_extra {
+                                    assert_eq!(arena.node_state[3].graph, Some(view));
+                                    assert!(!arena.node_state[2].nears.contains(&1));
+                                }
+                                is_extra && fail_at == Phase::Local
+                            }
+                            PlacementStep::Direct { view, .. } => {
+                                arena.view(view).nodes == [2, 3] && fail_at == Phase::Direct
+                            }
+                            PlacementStep::Pack { components } => {
+                                assert_eq!(arena.node_state[3].graph, Some(components[1]));
+                                assert!(arena.node_state[2].nears.contains(&1));
+                                fail_at == Phase::Pack
+                            }
+                        };
+                        if !failing {
+                            return Ok(());
+                        }
+                        assert!(!panic_in_failure, "local continuation panic");
+                        Err(Error::WorkLimit)
+                    },
+                )
+            }));
+            if panic_in_failure {
+                assert!(failure.is_err());
+            } else {
+                assert_eq!(
+                    failure.unwrap(),
+                    Err(VisitError::Continuation(Error::WorkLimit))
+                );
+            }
+            assert_eq!(arena.node_state[3].graph, Some(prior));
+            assert!(
+                arena.node_state[..3]
+                    .iter()
+                    .all(|node| node.graph == Some(root))
+            );
+            assert!(arena.node_state[1].nears.contains(&2));
+            assert!(arena.node_state[2].nears.contains(&1));
         }
     }
 }
