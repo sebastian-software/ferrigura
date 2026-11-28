@@ -11,7 +11,7 @@ use crate::layout_graph::{Label, LayoutGraph, geometry::box_overlaps_line};
 use crate::ovg_seed::{PortShape, cylinder_arc_depth};
 use crate::{Error, Point};
 
-use super::{Box, PADDING, overlaps, spend};
+use super::{Box, LabelWork, PADDING, is_descendant_of, overlaps};
 
 #[derive(Clone, Copy)]
 pub(super) struct NodeCaption {
@@ -300,14 +300,14 @@ pub(super) fn place(
     labels: &[Option<&Label>],
     paths: &[Vec<Point>],
     fixed: &[Box],
-    remaining: &mut u32,
+    work: &mut LabelWork<'_>,
     topology: Option<&LayoutGraph>,
     shapes: Option<&[PortShape]>,
 ) -> Result<Vec<Option<NodeCaption>>, Error> {
     let mut reserved = fixed.to_vec();
     let mut result = Vec::with_capacity(nodes.len());
     for (owner, label) in labels.iter().enumerate() {
-        spend(remaining, 1)?;
+        work.add(1)?;
         let Some(label) = label else {
             result.push(None);
             continue;
@@ -331,12 +331,12 @@ pub(super) fn place(
         for (tier, positions) in preferences.iter().enumerate() {
             let mut tied = Vec::new();
             for &position in *positions {
-                spend(remaining, 1)?;
+                work.add(1)?;
                 let area = position.bounds(node, shape, label.width, label.height);
                 if !position.outside() && !covers(inner_box(node, shape), pad(area, PADDING)) {
                     continue;
                 }
-                let score = obstacles.score(area, remaining)?;
+                let score = obstacles.score(area, work)?;
                 if score < best_score {
                     best = Some((position, area, tier));
                     best_score = score;
@@ -356,7 +356,7 @@ pub(super) fn place(
                 for (position, area) in tied {
                     let double =
                         position.bounds(node, shape, label.width * 2.0, label.height * 2.0);
-                    let score = obstacles.score(double, remaining)?;
+                    let score = obstacles.score(double, work)?;
                     if score < tiebreak_score {
                         best = Some((position, area, tier));
                         tiebreak_score = score;
@@ -384,43 +384,51 @@ struct Obstacles<'a> {
 }
 
 impl Obstacles<'_> {
-    fn overlaps_body(&self, area: Box, body: Box, index: usize) -> bool {
+    fn overlaps_body(
+        &self,
+        area: Box,
+        body: Box,
+        index: usize,
+        work: &mut LabelWork<'_>,
+    ) -> Result<bool, Error> {
         if !overlaps(area, body, PADDING) {
-            return false;
+            return Ok(false);
         }
         if index == self.owner {
-            return !covers(body, area);
+            return Ok(!covers(body, area));
         }
-        self.topology.is_none_or(|graph| {
+        if let Some(graph) = self.topology {
             let parent = graph.nodes[index].parent;
-            parent == graph.nodes[self.owner].parent
+            return Ok(parent == graph.nodes[self.owner].parent
                 || parent == Some(self.owner)
-                || (graph.is_ancestor_of(index, self.owner) && !covers(body, area))
-        })
+                || (is_descendant_of(graph, self.owner, index, work)? && !covers(body, area)));
+        }
+        Ok(true)
     }
 
-    fn score(&self, area: Box, remaining: &mut u32) -> Result<usize, Error> {
+    fn score(&self, area: Box, work: &mut LabelWork<'_>) -> Result<usize, Error> {
         let mut score = 0;
         for (index, &body) in self.nodes.iter().enumerate() {
-            spend(remaining, 1)?;
-            if self.overlaps_body(area, body, index) {
+            work.add(1)?;
+            if self.overlaps_body(area, body, index, work)? {
                 score += 1;
             }
         }
         for points in self.paths {
-            spend(remaining, points.len())?;
+            work.add(1)?;
             for pair in points.windows(2) {
+                work.add(1)?;
                 if box_overlaps_line(area, pair[0], pair[1], PADDING - 1.0) {
                     score += 1;
                 }
             }
         }
-        spend(remaining, self.reserved.len())?;
-        score += 2 * self
-            .reserved
-            .iter()
-            .filter(|&&other| overlaps(area, other, PADDING))
-            .count();
+        for &other in self.reserved {
+            work.add(1)?;
+            if overlaps(area, other, PADDING) {
+                score += 2;
+            }
+        }
         Ok(score)
     }
 }

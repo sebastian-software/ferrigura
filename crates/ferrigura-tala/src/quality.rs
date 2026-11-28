@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Point;
+use crate::limits::{MAX_POSITIONED_ROUTE_POINTS, MAX_TOPOLOGY_DEPTH};
 use crate::seed_selection::LayoutScore;
 
 pub(crate) mod inspection;
@@ -14,8 +15,6 @@ pub(crate) mod routes;
 const EVALUATION_LIMIT: u64 = 50_000_000;
 const MAX_NODES: usize = 10_000;
 const MAX_EDGES: usize = 50_000;
-const MAX_ROUTE_POINTS: usize = 1_000_000;
-const MAX_DEPTH: usize = 256;
 const LABEL_PADDING: f64 = 5.0;
 
 /// An immutable projection of a completed candidate. Shape-specific label and
@@ -199,7 +198,7 @@ fn validate(graph: &PositionedGraph) -> Result<(), EvaluationError> {
     let mut route_points = 0_usize;
     for edge in &graph.edges {
         route_points = route_points.saturating_add(edge.points.len());
-        if route_points > MAX_ROUTE_POINTS {
+        if route_points > MAX_POSITIONED_ROUTE_POINTS {
             return Err(EvaluationError::ResourceLimit);
         }
         if edge.source >= node_count
@@ -246,7 +245,7 @@ fn validate(graph: &PositionedGraph) -> Result<(), EvaluationError> {
         effective_parent,
     ] {
         for node in &graph.nodes {
-            let mut remaining = MAX_DEPTH;
+            let mut remaining = MAX_TOPOLOGY_DEPTH;
             let mut current = parent(node);
             while let Some(index) = current {
                 if remaining == 0 {
@@ -263,7 +262,7 @@ fn validate(graph: &PositionedGraph) -> Result<(), EvaluationError> {
         }
     }
     for index in 0..ancestry_count {
-        let mut remaining = MAX_DEPTH;
+        let mut remaining = MAX_TOPOLOGY_DEPTH;
         let mut parent = graph.ancestry_parent(index);
         while let Some(index) = parent {
             if remaining == 0 {

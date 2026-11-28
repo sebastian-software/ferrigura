@@ -86,7 +86,7 @@ pub(super) fn score(graph: &PositionedGraph, work: &mut Work<'_>) -> Result<f64,
     let shared = shared_segment_boxes(
         graph.edges.iter().map(|edge| edge.points.as_slice()),
         SharedSegments::QualityScore,
-        work,
+        || work.step(),
     )?;
     for (index, edge) in graph.edges.iter().enumerate() {
         work.step()?;

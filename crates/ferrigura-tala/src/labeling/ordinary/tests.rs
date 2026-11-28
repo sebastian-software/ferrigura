@@ -1,6 +1,7 @@
 use serde::Deserialize;
 
 use super::*;
+use crate::labeling::shared_obstacles;
 use crate::layout_graph::LayoutGraph;
 use crate::route_output::Anchor;
 use crate::{EdgeGeometry, Graph};
@@ -35,15 +36,9 @@ fn ordinary_observatory_seed_one_matches_pinned_go() {
         &vec![None; paths.len()],
     )
     .unwrap();
-    let mut remaining = MAX_WORK;
+    let mut work = LabelWork::new(Cancellation::None, MAX_WORK).unwrap();
     assert_eq!(
-        placement_order(
-            &paths,
-            &edge_labels,
-            &vec![None; paths.len()],
-            &mut remaining
-        )
-        .unwrap(),
+        placement_order(&paths, &edge_labels, &vec![None; paths.len()], &mut work).unwrap(),
         [7, 5, 0, 2, 8, 3, 1, 4, 6]
     );
     assert_eq!(
@@ -109,9 +104,9 @@ fn caption_order_prioritizes_bends_and_preserves_caller_order_on_equal_lengths()
         None,
         Some(&caption),
     ];
-    let mut remaining = MAX_WORK;
+    let mut work = LabelWork::new(Cancellation::None, MAX_WORK).unwrap();
     assert_eq!(
-        placement_order(&paths, &labels, &vec![None; paths.len()], &mut remaining).unwrap(),
+        placement_order(&paths, &labels, &vec![None; paths.len()], &mut work).unwrap(),
         [4, 1, 0, 2]
     );
     let node = Box {
@@ -184,11 +179,11 @@ fn parallel_label_repair_keeps_completed_placement_when_budget_runs_out() {
         obstacles: vec![],
         candidates: vec![],
     };
-    let mut remaining = MAX_WORK;
-    let (fixed, collisions) = placement.greedy(&mut remaining).unwrap();
+    let mut work = LabelWork::new(Cancellation::None, MAX_WORK).unwrap();
+    let (fixed, collisions) = placement.greedy(&mut work).unwrap();
     assert!(!collisions.is_empty());
     let greedy = placement.candidates.clone();
-    let mut repair = 10;
+    let mut repair = LabelWork::new(Cancellation::None, 10).unwrap();
     placement.repair(fixed, collisions, &mut repair).unwrap();
     assert_eq!(placement.candidates, greedy);
 
@@ -446,4 +441,152 @@ fn fixed_edge_labels_keep_position_and_reserve_space_for_other_labels() {
             0.0
         ));
     }
+}
+
+struct AtomicPlacement {
+    nodes: [Box; 32],
+    paths: [Vec<Point>; 2],
+    node_label: Label,
+    edge_labels: [Label; 2],
+    fixed: [Option<RoutedLabel>; 2],
+}
+
+impl AtomicPlacement {
+    fn new() -> Self {
+        Self {
+            nodes: std::array::from_fn(|index| Box {
+                x: f64::from((index % 8) as u32) * 300.0,
+                y: f64::from((index / 8) as u32) * 300.0,
+                width: 40.0,
+                height: 40.0,
+            }),
+            paths: [20.0, 320.0].map(|y| vec![Point { x: 40.0, y }, Point { x: 300.0, y }]),
+            node_label: Label {
+                text: "node label".into(),
+                width: 50.0,
+                height: 20.0,
+            },
+            edge_labels: ["first", "second"].map(|text| Label {
+                text: text.into(),
+                width: 40.0,
+                height: 20.0,
+            }),
+            fixed: [
+                Some(RoutedLabel {
+                    anchor: Anchor::UnlockedBottom,
+                    percentage: 0.45,
+                    width: 40.0,
+                    height: 20.0,
+                }),
+                None,
+            ],
+        }
+    }
+
+    fn run(&self, work: &mut LabelWork<'_>) -> Result<OrdinaryLabels, Error> {
+        let mut node_labels = [None; 32];
+        node_labels[0] = Some(&self.node_label);
+        place(
+            Geometry {
+                nodes: &self.nodes,
+                paths: &self.paths,
+                shapes: None,
+            },
+            &node_labels,
+            &self.edge_labels.each_ref().map(Some),
+            &self.fixed,
+            None,
+            work,
+        )
+    }
+
+    fn assert_unchanged_and_retry(&self) {
+        assert_eq!(self.node_label.text, "node label");
+        assert_eq!(self.fixed[0].unwrap().anchor, Anchor::UnlockedBottom);
+        assert_eq!(self.fixed[0].unwrap().percentage, 0.45);
+        assert!(self.fixed[1].is_none());
+        assert_eq!(
+            self.paths[0],
+            [Point { x: 40.0, y: 20.0 }, Point { x: 300.0, y: 20.0 }]
+        );
+        let mut work = LabelWork::new(Cancellation::None, MAX_WORK).unwrap();
+        let labels = self.run(&mut work).unwrap();
+        assert!(labels.node_boxes[0].is_some());
+        assert_eq!(labels.edge_labels[0].unwrap().percentage, 0.45);
+        assert!(labels.edge_labels[1].is_some());
+    }
+}
+
+#[test]
+fn place_labels_cancellation_during_overlap_is_atomic() {
+    use crate::limits::CancelReason;
+    use std::cell::Cell;
+
+    let fixture = AtomicPlacement::new();
+    let polls = Cell::new(0);
+    let cancel = || {
+        polls.set(polls.get() + 1);
+        // Initial and post-preflight polls precede the first overlap scan.
+        (polls.get() == 3).then_some(CancelReason::Cancelled)
+    };
+    let mut work = LabelWork::new(Cancellation::Signal(&cancel), MAX_WORK).unwrap();
+    assert!(matches!(fixture.run(&mut work), Err(Error::Cancelled)));
+    assert_eq!(polls.get(), 3);
+    fixture.assert_unchanged_and_retry();
+}
+
+#[test]
+fn place_labels_work_limit_during_overlap_is_atomic() {
+    let fixture = AtomicPlacement::new();
+    let mut work = LabelWork::new(Cancellation::None, 160).unwrap();
+    assert!(matches!(fixture.run(&mut work), Err(Error::WorkLimit)));
+    fixture.assert_unchanged_and_retry();
+}
+
+#[test]
+fn place_labels_panic_during_overlap_leaves_inputs_unchanged() {
+    use std::cell::Cell;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let fixture = AtomicPlacement::new();
+    let polls = Cell::new(0);
+    let panic_during_overlap = || {
+        polls.set(polls.get() + 1);
+        assert_ne!(polls.get(), 3, "label placement test panic");
+        None
+    };
+    let mut work = LabelWork::new(Cancellation::Poll(&panic_during_overlap), MAX_WORK).unwrap();
+    let error = catch_unwind(AssertUnwindSafe(|| fixture.run(&mut work)));
+    let Err(error) = error else {
+        panic!("label placement did not propagate panic")
+    };
+    let message = error.downcast_ref::<String>().unwrap();
+    assert!(message.contains("label placement test panic"));
+    assert_eq!(polls.get(), 3);
+    fixture.assert_unchanged_and_retry();
+}
+
+#[test]
+fn oversized_positioned_routes_fail_before_candidate_scratch_allocation() {
+    let point = Point { x: 0.0, y: 0.0 };
+    let paths = [vec![point; MAX_POSITIONED_ROUTE_POINTS - 1], vec![point; 2]];
+    let mut work = LabelWork::new(Cancellation::None, MAX_WORK).unwrap();
+    let measured = allocation_counter::measure(|| {
+        assert!(matches!(
+            place(
+                Geometry {
+                    nodes: &[],
+                    paths: &paths,
+                    shapes: None
+                },
+                &[],
+                &[None; 2],
+                &[None; 2],
+                None,
+                &mut work,
+            ),
+            Err(Error::WorkLimit)
+        ));
+    });
+    assert_eq!(measured.count_total, 0);
 }
