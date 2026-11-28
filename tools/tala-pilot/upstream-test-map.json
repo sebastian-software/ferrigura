@@ -32,6 +32,21 @@
   "adapter_test.go#TestCoordinateLocalSeedsToleratesPartialFailure": [
     "seed_selection::tests::tolerates_partial_failure"
   ],
+  "adapter_test.go#TestDefaultOptionsReturnsFreshCopy": [
+    "options_tests::default_options_return_independent_seeds"
+  ],
+  "adapter_test.go#TestLayoutIsDeterministicAcrossConcurrency": [
+    "options_tests::layout_is_deterministic_across_concurrency"
+  ],
+  "adapter_test.go#TestLayoutPlanPrecedence": [
+    "options_tests::layout_plan_preserves_source_precedence"
+  ],
+  "adapter_test.go#TestLayoutPlanRejectsInvalidInput": [
+    "options_tests::layout_plan_rejects_invalid_input"
+  ],
+  "adapter_test.go#TestLayoutPreCanceledErrorPrecedesSeedResolution": [
+    "options_tests::canceled_layout_precedes_seed_resolution"
+  ],
   "adapter_test.go#TestNormalizeSeeds": [
     "seed_selection::tests::normalize_seeds_in_first_seen_order"
   ],
@@ -514,6 +529,10 @@
   "internal/placementcost/edge_length_inline_test.go#TestScoreUnlessAboveScoresUncleSiblingsInFull": [
     "sizeless::sized_cost::node_scorer::tests::bound::bounded_node_score_evaluates_negative_common_uncle_cost_in_full"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestColumnCrossingCostCanceledDuringPairScan": [
+    "sizeless::sized_cost::table_columns::tests::table_column_cost_cancels_during_the_crossing_pair_scan",
+    "sizeless::sized_cost::table_columns::tests::column_crossings_use_live_ports_and_the_last_matching_abduction"
+  ],
   "internal/placementcost/edge_length_runtime_test.go#TestContainerAlignmentCanceledDuringPairScan": [
     "sizeless::refinement::axis::containers::tests::container_alignment_cancellation_at_pair_entry_publishes_no_score"
   ],
@@ -666,11 +685,38 @@
   "internal/proximity/common_uncle_test.go#TestCommonUncleTieAcrossContainers": [
     "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery"
   ],
+  "internal/proximity/nears_test.go#TestAssignNearsChecksDirectEndpointsWithoutAncestryWalks": [
+    "layout_graph::compound_placement::near_assignment::tests::shallow_endpoints_check_direct_membership_without_an_ancestry_walk"
+  ],
+  "internal/proximity/nears_test.go#TestAssignNearsUsesDirectChildrenForNestedConnections": [
+    "layout_graph::compound_placement::near_assignment::tests::nested_edge_endpoints_belong_to_direct_children"
+  ],
+  "internal/proximity/nears_test.go#TestAssignNearsUsesFirstChildOwningEitherEndpoint": [
+    "layout_graph::compound_placement::near_assignment::tests::first_child_can_own_either_endpoint"
+  ],
+  "internal/proximity/nears_test.go#TestAssignNearsWorkLimitLeavesLiveMapsUnchanged": [
+    "layout_graph::compound_placement::near_assignment::tests::work_refusal_preserves_the_owned_input"
+  ],
+  "internal/proximity/proximity_test.go#TestAssignNearsCancellationDoesNotChangeNears": [
+    "layout_graph::compound_placement::near_assignment::tests::already_cancelled_assignment_preserves_node_state"
+  ],
+  "internal/proximity/proximity_test.go#TestAssignNearsGroupsSiblingsWithCommonUncle": [
+    "layout_graph::compound_placement::tests::assign_nears_groups_unconnected_siblings_with_a_shared_uncle"
+  ],
   "internal/proximity/proximity_test.go#TestCommonUncleSiblingsUsesLargestGroup": [
     "layout_graph::compound_placement::common_uncle::tests::common_uncle_siblings_use_the_largest_group"
   ],
+  "internal/quality/inspection_test.go#TestInspectFindsRepairTriggersWithoutChangingLegacyScore": [
+    "quality::tests::inspect_finds_triggers_without_changing_the_legacy_score"
+  ],
+  "internal/quality/inspection_test.go#TestInspectRejectsCancellationBeforeWork": [
+    "quality::tests::inspect_rejects_cancellation_before_work"
+  ],
   "internal/quality/inspection_test.go#TestInteriorCrossingsDistinguishForksFromThroughCrossings": [
     "quality::routes::inspection_tests::interior_crossings_distinguish_forks_from_through_crossings"
+  ],
+  "internal/quality/inspection_test.go#TestScoreRetainsOriginalExactPenaltyAreaOrdering": [
+    "quality::tests::inspection_keeps_exact_penalty_and_area_ordering"
   ],
   "internal/quality/scoring_test.go#TestEvaluateCanceledBeforeWork": [
     "quality::tests::evaluate_canceled_before_work"
@@ -1155,6 +1201,9 @@
   ],
   "placement_axes_test.go#TestHorizontalSourceOrientationConsidersWholeDrawing": [
     "compound::tests::horizontal_source_orientation_considers_whole_drawing"
+  ],
+  "public_api_external_test.go#TestZeroValueOptionsUseDefaults": [
+    "options_tests::zero_options_lay_out_an_empty_graph"
   ],
   "refinement_test.go#TestOptionalSeedRefinementCallerCancellationAlwaysPropagates": [
     "seed_selection::refinement::tests::optional_seed_refinement_caller_cancellation_always_propagates"

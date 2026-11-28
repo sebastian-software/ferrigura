@@ -2,7 +2,7 @@
 // Ported from D2 TALA b463ea5:
 // internal/placement/node_placement.go and internal/proximity/nears.go.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -14,15 +14,16 @@ mod common_uncle;
 pub(super) mod fitting;
 mod herding;
 pub(super) mod leaf;
+mod near_assignment;
 pub(super) mod orientation;
 pub(super) mod routing;
 pub(super) mod workspace;
 pub use fitting::{FittedContainer, PlacedBody, PlacedContainer};
 pub use herding::HerdSide;
 use herding::Herds;
+use near_assignment::assign_nears;
 
 const MAX_NEAR_WORK: usize = 61_440_000;
-const MAX_NEAR_REFERENCES: usize = 1_000_000;
 
 #[derive(Serialize)]
 #[serde(tag = "stage", rename_all = "camelCase")]
@@ -243,75 +244,6 @@ fn place_children_order(nodes: &[i64], abductions: &[Abduction]) -> Vec<i64> {
         }
     }
     order
-}
-
-fn assign_nears(
-    graph: &LayoutGraph,
-    node_slots: &HashMap<i64, usize>,
-    scope: &Scope,
-    inherited: &[Abduction],
-    work: &mut usize,
-) -> Result<Vec<NodeNears>, Error> {
-    let order: HashMap<_, _> = scope.nodes.iter().copied().zip(0..).collect();
-    let mut siblings_by_uncle: HashMap<_, BTreeSet<_>> = HashMap::new();
-    if scope.nodes.len() >= 2 && inherited.len() >= 2 {
-        let child = |endpoint: Option<i64>| {
-            let mut node = endpoint.map(|id| node_slots[&id]);
-            while let Some(slot) = node {
-                let id = graph.nodes[slot].id;
-                if let Some(&position) = order.get(&id) {
-                    return Some((position, id));
-                }
-                node = graph.nodes[slot].parent;
-            }
-            None
-        };
-        *work = work.checked_sub(inherited.len()).ok_or(Error::WorkLimit)?;
-        for edge in inherited {
-            let from = child(edge.original_from);
-            let to = child(edge.original_to);
-            let (selected, uncle) = match (from, to) {
-                (Some(a), Some(b)) if b < a => (Some(b), edge.current_from),
-                (Some(a), _) => (Some(a), edge.current_to),
-                (None, b) => (b, edge.current_from),
-            };
-            if let (Some((_, node)), Some(uncle)) = (selected, uncle) {
-                siblings_by_uncle.entry(uncle).or_default().insert(node);
-            }
-        }
-    }
-
-    let key = |a: i64, b: i64| (a.min(b), a.max(b));
-    let connected: HashSet<_> = scope
-        .edges
-        .iter()
-        .map(|edge| key(edge.from, edge.to))
-        .collect();
-    let mut nears = super::reachability::Nears::new();
-    let mut remaining_references = MAX_NEAR_REFERENCES;
-    for siblings in siblings_by_uncle.values() {
-        let mut pending = siblings.iter();
-        while let Some(&first) = pending.next() {
-            for &second in pending.clone() {
-                *work = work.checked_sub(1).ok_or(Error::WorkLimit)?;
-                if !connected.contains(&key(first, second)) && nears.add(Some(first), Some(second))
-                {
-                    remaining_references = remaining_references
-                        .checked_sub(2)
-                        .ok_or(Error::WorkLimit)?;
-                }
-            }
-        }
-    }
-    Ok(scope
-        .nodes
-        .iter()
-        .map(|&id| NodeNears {
-            id,
-            nears: nears.neighbors(id).collect(),
-            herd: None,
-        })
-        .collect())
 }
 
 #[cfg(test)]
