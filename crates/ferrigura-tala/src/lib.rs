@@ -24,6 +24,8 @@ pub mod labeling;
 #[doc(hidden)]
 pub mod layout_graph;
 #[doc(hidden)]
+pub mod limits;
+#[doc(hidden)]
 pub mod normalize;
 #[doc(hidden)]
 pub mod ovg_seed;
@@ -114,6 +116,7 @@ pub enum Error {
     UnsupportedGraph,
     InvalidGraph,
     WorkLimit,
+    Cancelled,
 }
 
 impl fmt::Display for Error {
@@ -126,6 +129,7 @@ impl fmt::Display for Error {
             Self::WorkLimit => {
                 formatter.write_str("experimental TALA input exceeds its work limit")
             }
+            Self::Cancelled => formatter.write_str("TALA layout cancelled"),
         }
     }
 }

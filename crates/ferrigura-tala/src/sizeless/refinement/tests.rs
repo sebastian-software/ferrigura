@@ -128,7 +128,7 @@ fn flip_clusters_gap_reduce() {
         stage.optimize_clusters(
             std::slice::from_mut(&mut cluster),
             &mut links,
-            &mut Work(MAX_OPTIMIZATION_WORK)
+            &mut Work::new(MAX_OPTIMIZATION_WORK)
         ),
         Ok(true)
     );
@@ -171,7 +171,7 @@ fn optimize_clusters_rejected_flip_retains_desired_arrangement() {
         stage.optimize_clusters(
             std::slice::from_mut(&mut cluster),
             &mut links,
-            &mut Work(MAX_OPTIMIZATION_WORK)
+            &mut Work::new(MAX_OPTIMIZATION_WORK)
         ),
         Ok(false)
     );
@@ -209,7 +209,7 @@ fn symmetry_uses_the_exact_peer_centerline() {
         .unwrap();
         assert!(stage.axis_score(&[1, 2, 3]) > 1.0);
         stage
-            .balance_symmetry(&mut Work(MAX_OPTIMIZATION_WORK))
+            .balance_symmetry(&mut Work::new(MAX_OPTIMIZATION_WORK))
             .unwrap();
         let center = stage.center(0);
         assert_eq!(if transpose { center.y } else { center.x }, 227.0);
@@ -236,7 +236,7 @@ fn equidistance_leaves_already_centered_nodes_in_place() {
     )
     .unwrap();
     assert_eq!(
-        stage.equidistance(&mut Work(MAX_OPTIMIZATION_WORK)),
+        stage.equidistance(&mut Work::new(MAX_OPTIMIZATION_WORK)),
         Ok(false)
     );
     assert_eq!(stage.nodes, bodies);
@@ -293,7 +293,7 @@ fn normalization_commits_a_smaller_gap_without_replacing_the_position() {
     .unwrap();
     let position = std::ptr::addr_of!(stage.nodes[1].x);
     assert_eq!(
-        stage.normalize_gaps(&mut Work(MAX_OPTIMIZATION_WORK)),
+        stage.normalize_gaps(&mut Work::new(MAX_OPTIMIZATION_WORK)),
         Ok(true)
     );
     assert_eq!(std::ptr::addr_of!(stage.nodes[1].x), position);

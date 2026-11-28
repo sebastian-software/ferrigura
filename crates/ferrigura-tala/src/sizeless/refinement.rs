@@ -163,7 +163,7 @@ pub(crate) fn refine_component(
             neighbors.extend(pass.scorer.neighbors(node));
         }
     }
-    let mut work = Work(MAX_OPTIMIZATION_WORK);
+    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let mut untracked = OrientationTrial::default();
     pass.swap_stuff(
         graph,
@@ -272,7 +272,7 @@ pub(crate) fn refine_compound(
     pass.order = &topology.nodes;
     pass.compound = Some(Compound::new(graph, &topology, nears, herd_fences));
     pass.configure_compound_scorer()?;
-    let mut work = Work(MAX_OPTIMIZATION_WORK);
+    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let before = trace.then(|| pass.score_snapshot(&mut work)).transpose()?;
     pass.swap_stuff(&projected.graph, &mut work, orientation)?;
     let swap = trace

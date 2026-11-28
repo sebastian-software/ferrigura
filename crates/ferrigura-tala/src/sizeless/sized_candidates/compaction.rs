@@ -218,7 +218,7 @@ struct SizedCompaction {
 
 impl SizedOptimizer {
     fn compact(&mut self, axis: Axis, factor: f64) -> Result<(), Error> {
-        let mut work = Work(MAX_OPTIMIZATION_WORK);
+        let mut work = Work::new(MAX_OPTIMIZATION_WORK);
         let predecessors = visibility_predecessors(&self.state.nodes, &self.state.gaps, axis);
         inflate_axis(
             &mut self.state.nodes,

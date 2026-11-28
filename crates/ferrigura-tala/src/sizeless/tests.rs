@@ -21,7 +21,7 @@ fn occupied(cells: &[Cell]) -> HashMap<Cell, usize> {
 
 #[test]
 fn finds_closest_unoccupied_distance() {
-    let mut work = Work(MAX_OPTIMIZATION_WORK);
+    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let mut nodes = occupied(&OCCUPIED);
     assert_eq!(nearest_distance((2, 2), &nodes, &mut work), Ok(0));
     assert_eq!(nearest_distance((1, 2), &nodes, &mut work), Ok(1));
@@ -32,7 +32,7 @@ fn finds_closest_unoccupied_distance() {
 
 #[test]
 fn generates_unoccupied_placement_points() {
-    let mut work = Work(MAX_OPTIMIZATION_WORK);
+    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let nodes = occupied(&OCCUPIED);
     let distance = nearest_distance((2, 2), &nodes, &mut work).unwrap();
     assert_eq!(
