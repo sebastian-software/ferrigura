@@ -14,7 +14,7 @@ use super::super::grid::charge_sort;
 use super::detours::paint::{CORNER_RADIUS, MARKER_PITCH, PaintObstacles};
 use super::shortcut::geometry::segments_meet;
 use super::shortcut::{length, orthogonal};
-use super::{OrdinaryEdge, Rectangle, step};
+use super::{OrdinaryEdge, PortShape, Rectangle, RouteObstacles, step};
 
 const INPUT_LIMIT: usize = 256;
 const EPSILON: f64 = 1e-6;
@@ -96,11 +96,13 @@ struct Arrival {
 }
 
 fn arrival(
-    nodes: &[NodeGeometry],
-    edge: &OrdinaryEdge,
+    obstacles: RouteObstacles<'_>,
+    edge: usize,
     path: &[Point],
     labeled: bool,
 ) -> Option<Arrival> {
+    let edge = &obstacles.edges[edge];
+    let nodes = obstacles.nodes;
     let [source, target] = edge.owners;
     if path.len() != 4
         || edge.invisible
@@ -108,6 +110,9 @@ fn arrival(
         || labeled
         || edge.arrowheads[1] != "triangle"
         || !matches!(edge.arrowheads[0].as_str(), "" | "none")
+        || [source, target]
+            .into_iter()
+            .any(|owner| obstacles.port_shape(owner) != PortShape::Square)
         || !orthogonal(path)
     {
         return None;
@@ -144,21 +149,39 @@ pub fn refine_ordinary_fan_lanes(
     selected: &[usize],
     work: &mut usize,
 ) -> Result<(), Error> {
-    match fan_stage(nodes, edges, paths, labeled, texts, selected, work) {
-        Err(Error::WorkLimit) => Ok(()),
-        result => result,
-    }
+    refine_fan_lanes_with_obstacles(
+        RouteObstacles::flat(nodes, edges),
+        paths,
+        labeled,
+        texts,
+        selected,
+        work,
+    )
 }
 
-fn fan_stage(
-    nodes: &[NodeGeometry],
-    edges: &[OrdinaryEdge],
+pub(crate) fn refine_fan_lanes_with_obstacles(
+    obstacles: RouteObstacles<'_>,
     paths: &mut [Vec<Point>],
     labeled: &[bool],
     texts: &[Rectangle],
     selected: &[usize],
     work: &mut usize,
 ) -> Result<(), Error> {
+    match fan_stage(obstacles, paths, labeled, texts, selected, work) {
+        Err(Error::WorkLimit) => Ok(()),
+        result => result,
+    }
+}
+
+fn fan_stage(
+    obstacles: RouteObstacles<'_>,
+    paths: &mut [Vec<Point>],
+    labeled: &[bool],
+    texts: &[Rectangle],
+    selected: &[usize],
+    work: &mut usize,
+) -> Result<(), Error> {
+    let RouteObstacles { nodes, edges, .. } = obstacles;
     if selected.len() < 2
         || selected.len() > edges.len()
         || nodes.len() > INPUT_LIMIT
@@ -168,7 +191,8 @@ fn fan_stage(
     {
         return Ok(());
     }
-    if edges.len() != paths.len()
+    if !obstacles.has_valid_inventory()
+        || edges.len() != paths.len()
         || edges.len() != labeled.len()
         || edges
             .iter()
@@ -178,7 +202,7 @@ fn fan_stage(
     {
         return Err(Error::InvalidGraph);
     }
-    let tracks = overlapping_tracks(nodes, edges, paths, labeled, selected, work)?;
+    let tracks = overlapping_tracks(obstacles, paths, labeled, selected, work)?;
     if tracks.is_empty() {
         return Ok(());
     }
@@ -187,15 +211,14 @@ fn fan_stage(
     };
     let mut staged = paths.to_vec();
     for track in tracks {
-        split_track(&paint, &mut staged, track, work)?;
+        split_track(&paint, obstacles, &mut staged, track, work)?;
     }
     paths.clone_from_slice(&staged);
     Ok(())
 }
 
 fn overlapping_tracks(
-    nodes: &[NodeGeometry],
-    edges: &[OrdinaryEdge],
+    obstacles: RouteObstacles<'_>,
     paths: &[Vec<Point>],
     labeled: &[bool],
     selected: &[usize],
@@ -205,7 +228,7 @@ fn overlapping_tracks(
     let mut indices = HashMap::new();
     for &index in selected {
         step(work)?;
-        let Some(arrival) = arrival(nodes, &edges[index], &paths[index], labeled[index]) else {
+        let Some(arrival) = arrival(obstacles, index, &paths[index], labeled[index]) else {
             continue;
         };
         let lane = if arrival.track == 0.0 {
@@ -243,6 +266,7 @@ fn overlapping_tracks(
 
 fn split_track(
     paint: &PaintObstacles<'_>,
+    obstacles: RouteObstacles<'_>,
     paths: &mut [Vec<Point>],
     Track {
         arrival,
@@ -337,7 +361,7 @@ fn split_track(
                 continue;
             }
             let path = [start, first, face.point(dst, track), end];
-            if paint.corridor_ignoring_moving(paths, edge, &path, &group, work)? {
+            if arrival_lane_clear(paint, obstacles, paths, edge, &path, &group, work)? {
                 candidate = Some(path);
                 last_target = dst;
                 break;
@@ -363,6 +387,49 @@ fn split_track(
         }
     }
     Ok(())
+}
+
+fn arrival_lane_clear(
+    paint: &PaintObstacles<'_>,
+    obstacles: RouteObstacles<'_>,
+    paths: &[Vec<Point>],
+    edge: usize,
+    points: &[Point],
+    group: &[usize],
+    work: &mut usize,
+) -> Result<bool, Error> {
+    if obstacles.parents.is_empty() {
+        return paint.corridor_ignoring_moving(paths, edge, points, group, work);
+    }
+    let [from, to] = obstacles.edges[edge].owners;
+    let mut allowed = vec![from, to];
+    for (index, node) in obstacles.nodes.iter().enumerate() {
+        step(work)?;
+        if index == from || index == to {
+            continue;
+        }
+        if !obstacles.ancestor(from, index, work)? && !obstacles.ancestor(to, index, work)? {
+            continue;
+        }
+        let [horizontal, vertical] = Rectangle::from(node).limits();
+        let region = |p: &Point| {
+            [
+                p.x < horizontal[0],
+                p.x > horizontal[1],
+                p.y < vertical[0],
+                p.y > vertical[1],
+            ]
+        };
+        if obstacles.port_shape(index) != PortShape::Square
+            || points.iter().map(region).ne(paths[edge].iter().map(region))
+        {
+            return Ok(false);
+        }
+        allowed.push(index);
+    }
+    paint
+        .without_nodes(&allowed)
+        .hierarchy_corridor_ignoring_moving(paths, edge, points, group, obstacles, work)
 }
 
 #[cfg(test)]

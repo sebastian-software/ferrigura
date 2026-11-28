@@ -19,7 +19,7 @@ use crate::labeling::{
     OrdinaryLabels, place_compound, place_compound_with_tree_hints, place_new_edges,
 };
 use crate::layout_graph::{
-    Component, CompoundRoutingOrder, Direction, LayoutGraph, OrientationTrial, Shape,
+    Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, Shape,
     compound_routing_bodies_for_trial, grouped_compound_routing_geometry,
     tree_preprocess::TreePreprocess,
 };
@@ -27,9 +27,9 @@ use crate::limits::Cancellation;
 use crate::ovg_seed::flat_search::{
     BranchTopology, DetourNode, DetourPolicy, FixedPath, FlatSearch, Flavor, HierarchyRouteNode,
     HierarchyRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteObstacles, RoutingCluster,
-    ShortcutInventory, TextOwner, Weights, fix_cluster_edge_branching, refine_hierarchy_corridors,
-    refine_hierarchy_fan_ports, refine_ordinary_detours_with_policy,
-    reorder_duplicate_routes_with_cancellation, swap_ports,
+    ShortcutInventory, TextOwner, Weights, fix_cluster_edge_branching,
+    refine_fan_lanes_with_obstacles, refine_hierarchy_corridors, refine_hierarchy_fan_ports,
+    refine_ordinary_detours_with_policy, reorder_duplicate_routes_with_cancellation, swap_ports,
 };
 use crate::ovg_seed::{
     CompoundOvg, PortShape, RankedVisibility, compound_linked_visibility,
@@ -524,6 +524,17 @@ impl<'a> CompoundWorkspace<'a> {
                 },
                 &mut work,
             )?;
+            let topology = PositionedTopology::new(&routing.global);
+            let selected = (0..edges.len()).collect::<Vec<_>>();
+            let mut fan_work = MAX_SELECTED_ROUTE_WORK;
+            refine_fan_lanes_with_obstacles(
+                topology.obstacles(&nodes, &edges),
+                &mut paths,
+                &labeled,
+                &label_boxes,
+                &selected,
+                &mut fan_work,
+            )?;
         }
         let changed = geometry
             .edges
@@ -778,18 +789,11 @@ impl<'a> CompoundWorkspace<'a> {
         }
         // Frame-edge abductions still diverge before routing with restored trees.
         let graph = &self.translated;
-        if graph.edges.iter().any(|edge| {
+        !graph.edges.iter().any(|edge| {
             let from = &graph.nodes[edge.from];
             let to = &graph.nodes[edge.to];
             from.parent != to.parent || !from.children.is_empty() || !to.children.is_empty()
-        }) {
-            return false;
-        }
-        // The detached bottom-to-top partition still differs after raw routing.
-        graph.direction != Some(Direction::Top)
-            || trees
-                .iter()
-                .all(|tree| graph.nodes[tree.child].parent.is_some())
+        })
     }
 
     fn positioned_layout(

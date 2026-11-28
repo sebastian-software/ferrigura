@@ -43,7 +43,10 @@ impl<'a> PaintObstacles<'a> {
         }))
     }
 
-    pub(super) fn without_nodes<'b>(&'b self, ignored_nodes: &'b [usize]) -> PaintObstacles<'b> {
+    pub(in crate::ovg_seed::flat_search) fn without_nodes<'b>(
+        &'b self,
+        ignored_nodes: &'b [usize],
+    ) -> PaintObstacles<'b> {
         PaintObstacles {
             nodes: self.nodes,
             edges: self.edges,
@@ -92,14 +95,26 @@ impl<'a> PaintObstacles<'a> {
         obstacles: RouteObstacles<'_>,
         work: &mut usize,
     ) -> Result<bool, Error> {
-        self.corridor(
+        self.hierarchy_corridor_ignoring_moving(
             paths,
             candidate,
             points,
             &[candidate],
-            Some(obstacles),
+            obstacles,
             work,
         )
+    }
+
+    pub(in crate::ovg_seed::flat_search) fn hierarchy_corridor_ignoring_moving(
+        &self,
+        paths: &[Vec<Point>],
+        candidate: usize,
+        points: &[Point],
+        moving: &[usize],
+        obstacles: RouteObstacles<'_>,
+        work: &mut usize,
+    ) -> Result<bool, Error> {
+        self.corridor(paths, candidate, points, moving, Some(obstacles), work)
     }
 
     pub(in crate::ovg_seed::flat_search) fn hierarchy_strip_is_clear(

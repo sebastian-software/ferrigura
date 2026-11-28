@@ -26,6 +26,7 @@ pub use assignment::MaterializedRoute;
 pub use detours::{
     DetourNode, DetourPolicy, refine_ordinary_detours, refine_ordinary_detours_with_policy,
 };
+pub(crate) use fan_lanes::refine_fan_lanes_with_obstacles;
 pub use fan_lanes::refine_ordinary_fan_lanes;
 mod cluster_branching;
 mod cluster_search;

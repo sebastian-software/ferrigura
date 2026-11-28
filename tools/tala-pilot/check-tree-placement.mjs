@@ -36,24 +36,26 @@ if (values.write) {
 for (const seed of [2, 3]) check('Publishing Flow', publishing, seed, [5, 8, 9], false);
 
 if (values.ferrigura) {
-  for (const [name, counts, nested] of [
+  for (const [name, counts, nested, direction = 'Right'] of [
     ['scope-attached-tier', [3, 8, 11], true],
     ['scope-attached-inbound', [3, 8, 11], true],
     ['external-detached-tree', [1, 6, 5], false],
     ['scope-attached-labels', [3, 8, 11], true],
     ['scope-attached-inbound-labels', [3, 8, 11], true],
     ['external-detached-labels', [1, 6, 5], false],
+    ['external-detached-upward', [1, 6, 5], false, 'Top'],
+    ['external-detached-upward-labels', [1, 6, 5], false, 'Top'],
   ]) {
     const source = fileURLToPath(new URL(`fixtures/scoped-trees/${name}.mmd`, import.meta.url));
     const input = execFileSync(resolve(values.ferrigura), ['measure', source], options);
     for (const seed of [1, 2, 3]) {
-      check(name, input, seed, counts, nested);
-      if (values.cluster) checkGroupedPlacement(name, input, seed);
+      check(name, input, seed, counts, nested, direction);
+      if (values.cluster) checkGroupedPlacement(name, input, seed, direction === 'Top' && seed === 2);
     }
   }
 }
 
-function check(name, input, seed, [coreNodes, restoredNodes, restoredEdges], nested) {
+function check(name, input, seed, [coreNodes, restoredNodes, restoredEdges], nested, direction = 'Right') {
   const label = `${name} seed ${seed}`;
   const flags = ['--seed', String(seed)];
   const oracle = execFileSync(resolve(values.reference), flags, { ...options, input });
@@ -76,7 +78,7 @@ function check(name, input, seed, [coreNodes, restoredNodes, restoredEdges], nes
   const [before, after] = boundaries;
   assert.equal(before.stage, 'before', label);
   assert.equal(after.stage, 'after', label);
-  assert.equal(before.direction, 'Right', label);
+  assert.equal(before.direction, direction, label);
   assert.equal(before.nodes[0].parent !== null, nested, label);
   assert.equal(before.nodes.length, coreNodes, label);
   assert.equal(after.nodes.length, restoredNodes, label);
@@ -119,7 +121,7 @@ function check(name, input, seed, [coreNodes, restoredNodes, restoredEdges], nes
   return { seed, core: before, expected };
 }
 
-function checkGroupedPlacement(name, input, seed) {
+function checkGroupedPlacement(name, input, seed, fanWitness) {
   const label = `${name} seed ${seed}`;
   const flags = ['--seed', String(seed)];
   const traced = spawnSync(resolve(values.cluster), flags, {
@@ -188,7 +190,8 @@ function checkGroupedPlacement(name, input, seed) {
   const edgeNames = new Map(
     translated.edges.map(({ id }, index) => [String(id), authored.edges[index].id])
   );
-  const initial = observations('POST_ROUTING').find(({ index }) => index === 21);
+  const routeStages = observations('POST_ROUTING');
+  const initial = routeStages.find(({ index }) => index === 21);
   assert(initial, label);
   assert.equal(initial.routes.length, authored.edges.length, label);
   const routes = native('--grouped-compound-tree-routes');
@@ -197,6 +200,20 @@ function checkGroupedPlacement(name, input, seed) {
     new Map(initial.routes.map(({ id, route }) => [edgeNames.get(id), route])),
     `${label}: EdgeRouting`
   );
+  if (fanWitness) {
+    const normalized = routeStages.find(({ index }) => index === 36);
+    const before = new Map(normalized.routes.map(({ id, route }) => [edgeNames.get(id), route]));
+    const nativeBefore = native('--compound-layout').layout.edges;
+    assert.deepEqual(new Map(nativeBefore.map(({ id, points }) => [id, points])), before, label);
+    const after = new Map(JSON.parse(reference).edges.map(({ id, points }) => [id, points]));
+    const selected = native('--compound-layout-selected').layout.edges;
+    assert.deepEqual(new Map(selected.map(({ id, points }) => [id, points])), after, label);
+    assert.deepEqual(
+      [...after.keys()].filter((id) => JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id))),
+      ['L_A_X_0', 'L_B_X_0'],
+      `${label}: the selected fan separates the two coincident arrivals`
+    );
+  }
   console.log(
     `${label} matched compound NodePlacement, 11 refinements, cleanup, rescale and ${routes.length} routes.`
   );
