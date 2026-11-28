@@ -5,7 +5,9 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use crate::balance::{PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes};
+use crate::balance::{
+    PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes_with_clusters,
+};
 use crate::layout_graph::{LayoutGraph, OrientationTrial};
 use crate::ovg_seed::flat_search::{
     Appearance, DetourNode, DetourPolicy, FixedLoop, FlatSearch, OrdinaryEdge, PositionedOutline,
@@ -1011,6 +1013,7 @@ fn balance_shaped_routes(
         },
         &mut layout.edges,
         &texts,
+        (&[], &[]),
     )?;
 
     let mut paths: Vec<_> = layout
@@ -1034,6 +1037,10 @@ pub(crate) fn balance_shape_ports(
     obstacles: RouteObstacles<'_>,
     edges: &mut [EdgeGeometry],
     texts: &[PositionedText],
+    clusters: (
+        &[Option<usize>],
+        &[Option<crate::layout_graph::leaf_clusters::Arrangement>],
+    ),
 ) -> Result<(), Error> {
     let mut containers = vec![false; obstacles.nodes.len()];
     for &parent in obstacles.parents.iter().flatten() {
@@ -1064,11 +1071,12 @@ pub(crate) fn balance_shape_ports(
         })
         .collect();
     let mut work = MAX_ROUTE_STAGE_WORK;
-    balance_positioned_routes(
+    balance_positioned_routes_with_clusters(
         obstacles.nodes,
         edges,
         &node_policy,
         &edge_policy,
+        clusters,
         &mut work,
         |candidate, work| {
             let paths: Vec<_> = candidate.iter().map(|edge| edge.points.clone()).collect();

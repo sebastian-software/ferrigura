@@ -16,7 +16,7 @@ use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::routing::{LoopExtents, loops_by_host};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
-mod bounds;
+pub(super) mod bounds;
 mod decorations;
 mod frame_score;
 
@@ -741,11 +741,21 @@ impl Pack<'_> {
 
     fn bounds_node(&self, nodes: &[NodeGeometry], index: usize) -> Option<BoundsNode> {
         let body = nodes.get(index)?;
-        let mut node = BoundsNode {
-            top_left: Some(Point {
-                x: body.x,
-                y: body.y,
-            }),
+        let top_left = Some(Point {
+            x: body.x,
+            y: body.y,
+        });
+        if let Some(graph) = self.graph {
+            return BoundsNode::from_layout(
+                graph,
+                index,
+                top_left,
+                [body.width, body.height],
+                self.reserves[index],
+            );
+        }
+        Some(BoundsNode {
+            top_left,
             width: body.width,
             height: body.height,
             shape: Shape::Square,
@@ -755,26 +765,7 @@ impl Pack<'_> {
             label_size: None,
             decoration: Default::default(),
             only_child: false,
-        };
-        if let Some(graph) = self.graph {
-            let source = graph.nodes.get(index)?;
-            node.owner = source.parent;
-            node.fixed_origin = source.fixed_origin(body);
-            node.shape = source.shape;
-            node.decoration = source.packing_decoration;
-            node.label_size = source.label.as_ref().map(|label| Point {
-                x: label.width,
-                y: label.height,
-            });
-            if node.decoration.icon_position_fixed {
-                node.only_child = source
-                    .parent
-                    .map_or(&graph.roots, |parent| &graph.nodes[parent].children)
-                    .len()
-                    == 1;
-            }
-        }
-        Some(node)
+        })
     }
 
     fn score(

@@ -25,7 +25,7 @@ The experimental Ferrigura integration covers:
   D2 seeds.
 - Independent compound components with rectangular frames. Their route
   search uses the actual port geometry of nearby nodes and frames from other
-  components. Rectangular leaf clusters are supported in detached scopes.
+  components. Detached scopes can include leaf clusters with supported shapes.
 - One chain of nested containers around a single rectangular leaf, supported
   unlabeled self-loops, or a supported unlabeled connection between two
   congruent rectangles in the innermost container.

@@ -11,6 +11,7 @@ use super::super::{
 use super::session::EdgeLengthSession;
 use super::{Refinement, Work, compass};
 use crate::layout_graph::OrientationTrial;
+use crate::layout_graph::body_movement::mirror_body;
 use crate::{Error, Graph, NodeGeometry, Point};
 
 use super::{ClusterLink, ClusterRefinement, EdgeCost};
@@ -116,13 +117,8 @@ impl Refinement<'_> {
             if !mirror_x && !mirror_y {
                 return Ok(());
             }
-            for body in &mut self.nodes {
-                if mirror_x {
-                    body.x = -body.x - body.width;
-                }
-                if mirror_y {
-                    body.y = -body.y - body.height;
-                }
+            for (body, &reserve) in self.nodes.iter_mut().zip(&self.loops) {
+                mirror_body(body, reserve, (mirror_x, mirror_y));
             }
             self.mirror_frame_children();
             self.wrap_containers();
