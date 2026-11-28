@@ -50,6 +50,15 @@
   "adapter_test.go#TestNormalizeSeeds": [
     "seed_selection::tests::normalize_seeds_in_first_seen_order"
   ],
+  "adapter_test.go#TestRouteEdgesBoundsRequestedSubsetBeforeTranslation": [
+    "positioned_routes::tests::selected_routing_bounds_and_validates_requested_edges_before_translation"
+  ],
+  "adapter_test.go#TestRouteEdgesPreservesUnselectedRouteGeometry": [
+    "positioned_routes::tests::rerouting_a_selected_edge_preserves_the_other_curve_and_saved_caption_in_place"
+  ],
+  "adapter_test.go#TestRouteEdgesRequiresPositionedObjects": [
+    "positioned_routes::tests::selected_routing_requires_every_measured_object_to_be_positioned"
+  ],
   "adapter_test.go#TestTranslateGraphBoundsObjectsAndDepth": [
     "layout_graph::topology::tests::adapter_bounds_scheduled_objects_and_traversal_depth"
   ],
@@ -820,6 +829,9 @@
   "internal/routing/graph_test.go#TestHasSharpAngleToBorder": [
     "ovg_seed::flat_search::line::tests::distinguishes_sharp_border_angles_in_both_travel_directions"
   ],
+  "internal/routing/graph_test.go#TestRouteEdges": [
+    "positioned_routes::tests::empty_route_selection_keeps_the_unrouted_graph"
+  ],
   "internal/routing/hierarchy_corridors_test.go#TestHierarchyCorridorKeepsPerimeterClearance": [
     "ovg_seed::flat_search::hierarchy_corridors::tests::keeps_perimeter_clearance_in_both_orientations"
   ],
@@ -1105,6 +1117,12 @@
     "ovg_seed::slingshot::tests::prefer_launching_vertically"
   ],
   "internal/routing/slingshot_test.go#TestSlingshot": ["ovg_seed::flat_search::tests::slingshot"],
+  "internal/routing/standalone_router_test.go#TestRouteEdgesPreservesUnselectedRoutes": [
+    "positioned_routes::tests::selected_routing_keeps_every_vertex_on_an_authoritative_bent_route"
+  ],
+  "internal/routing/standalone_router_test.go#TestRouteEdgesRejectsUnroutedFixedEdges": [
+    "positioned_routes::tests::selected_routing_requires_complete_routes_for_every_unselected_edge"
+  ],
   "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackCommitsSuccessfulReplacement": [
     "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically"
   ],
@@ -1214,6 +1232,9 @@
   "refinement_test.go#TestOptionalSeedRefinementKeepsSelectedPlacementDespiteHigherScore": [
     "seed_selection::refinement::tests::optional_seed_refinement_keeps_selected_placement_despite_higher_score"
   ],
+  "reroute_label_geometry_test.go#TestRouteEdgesAvoidsExistingLabelGeometry": [
+    "positioned_routes::tests::selected_routing_reserves_the_original_label_for_forward_and_reversed_edges"
+  ],
   "result_test.go#TestEvaluateSeedCancellationPrecedesValidation": [
     "seed_selection::completed::tests::evaluate_seed_cancellation_precedes_validation"
   ],
@@ -1235,5 +1256,8 @@
   ],
   "seed_selection_test.go#TestSeedSelectionAcrossCompletionOrders": [
     "seed_selection::tests::seed_selection_across_completion_orders"
+  ],
+  "transaction_test.go#TestRouteEdgesFailureLeavesD2GraphUnchanged": [
+    "positioned_routes::tests::selecting_a_foreign_same_id_edge_preserves_all_authored_and_positioned_state"
   ]
 }

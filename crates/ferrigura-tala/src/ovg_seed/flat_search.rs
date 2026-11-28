@@ -56,7 +56,8 @@ pub use nudge_channels::{
 mod port_swap;
 mod reorder_duplicates;
 pub(crate) use reorder_duplicates::{
-    reorder_duplicate_routes, reorder_duplicate_routes_with_cancellation,
+    reorder_duplicate_routes, reorder_duplicate_routes_for_selection,
+    reorder_duplicate_routes_with_cancellation,
 };
 mod selected_labels;
 pub(crate) use selected_labels::selected_routes_are_safe_with_bodies;
@@ -69,6 +70,7 @@ mod shortcut;
 pub(super) mod work;
 pub use history::{Appearance, OrdinaryEdge, RouteHistory};
 use history::{Passage, UsedPorts};
+pub(crate) use line::StraightPolicies;
 pub use line::{ExistingLine, StraightRoute};
 pub use port_swap::{swap_ports, swap_ports_on_same_side};
 pub use selected_labels::{

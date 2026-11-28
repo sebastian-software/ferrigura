@@ -574,6 +574,57 @@ pub struct LinkedVisibility {
     pub near_port_owners: Vec<Vec<usize>>,
 }
 
+impl LinkedVisibility {
+    /// Adds the frozen port and bend points to the position lookup used by
+    /// standalone routing. Caller-owned geometry is kept outside the OVG.
+    pub(crate) fn retain_positioned_paths<'a>(
+        &mut self,
+        routes: impl IntoIterator<Item = ([usize; 2], &'a [Point])>,
+        work: &mut usize,
+    ) -> Result<Vec<Vec<usize>>, Error> {
+        let mut slots = self
+            .vertices
+            .iter()
+            .enumerate()
+            .map(|(index, vertex)| (point_key(vertex.point), index))
+            .collect::<std::collections::HashMap<_, _>>();
+        let ordered_pair = |a: usize, b: usize| [a.min(b), a.max(b)];
+        let mut links = self
+            .links
+            .iter()
+            .map(|&[a, b]| ordered_pair(a, b))
+            .collect::<HashSet<_>>();
+        let mut retained = Vec::new();
+        for ([from, to], points) in routes {
+            grid::charge(work, points.len().saturating_add(2))?;
+            let source = self.centers_by_node[from];
+            let target = self.centers_by_node[to];
+            let mut vertices = vec![source];
+            for &point in points {
+                let index = *slots.entry(point_key(point)).or_insert_with(|| {
+                    let index = self.vertices.len();
+                    self.vertices.push(Vertex {
+                        point,
+                        owners: Vec::new(),
+                    });
+                    self.near_port_owners.push(Vec::new());
+                    index
+                });
+                vertices.push(index);
+            }
+            vertices.push(target);
+            vertices.dedup();
+            for pair in vertices.windows(2) {
+                if links.insert(ordered_pair(pair[0], pair[1])) {
+                    self.links.push([pair[0], pair[1]]);
+                }
+            }
+            retained.push(vertices);
+        }
+        Ok(retained)
+    }
+}
+
 /// Builds the connected visibility graph used to route ordinary positioned
 /// rectangles, including tunnels, obstacle-aware links, and port proximity.
 ///
