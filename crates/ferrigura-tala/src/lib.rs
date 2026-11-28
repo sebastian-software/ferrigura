@@ -272,10 +272,7 @@ fn layout_measured(graph: &Graph, run: &seed_selection::LayoutRun<'_>) -> Result
         };
         let edges = match graph.edges.as_slice() {
             [edge] => vec![routing::isolated_rectangle_loop(&mut geometry, edge)?],
-            edges if edges.iter().all(|edge| edge.label.is_empty()) => {
-                routing::isolated_unlabeled_loops(&mut geometry, edges)?
-            }
-            _ => return Err(Error::UnsupportedGraph),
+            edges => routing::isolated_rectangle_loops(&mut geometry, edges, &translated)?,
         };
         return Ok(Layout {
             nodes: vec![geometry],
