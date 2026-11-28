@@ -22,7 +22,8 @@ use crate::ovg_seed::flat_search::{
     BranchTopology, DetourNode, DetourPolicy, FlatSearch, Flavor, HierarchyRouteNode,
     HierarchyRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteObstacles, RoutingCluster,
     TextOwner, Weights, fix_cluster_edge_branching, refine_hierarchy_corridors,
-    refine_hierarchy_fan_ports, refine_ordinary_detours_with_policy, swap_ports,
+    refine_hierarchy_fan_ports, refine_ordinary_detours_with_policy,
+    reorder_duplicate_routes_with_cancellation, swap_ports,
 };
 use crate::ovg_seed::{
     PortShape, RankedVisibility, compound_linked_visibility,
@@ -968,6 +969,48 @@ pub fn place_positioned_edge_captions(
     place_new_edges(&graph, &bodies, &paths, &clusters, captions, cancellation)
 }
 
+/// A positioned layout after lane reassignment, with the charged work.
+#[derive(Serialize)]
+pub struct PositionedRouteOrdering {
+    pub layout: Layout,
+    pub work: usize,
+}
+
+/// Reassigns labeled straight duplicates to free outside lanes in the supplied
+/// positioned route order. Paths use layout-time orientation and selected
+/// cluster members use the depth-first authored graph slots.
+///
+/// # Errors
+/// Rejects inconsistent route ownership, excessive work or cancellation.
+pub fn reorder_positioned_duplicate_routes(
+    input: &Graph,
+    mut layout: Layout,
+    clusters: &[RoutingCluster],
+    cancellation: Cancellation<'_>,
+) -> Result<PositionedRouteOrdering, Error> {
+    // An unlabeled inventory never consults restored endpoint incidences.
+    let clusters = if input.edges.iter().any(|edge| !edge.label.is_empty()) {
+        clusters
+    } else {
+        &[]
+    };
+    let (graph, _) = replay_positioned_topology(input, &layout, clusters)?;
+    let topology = PositionedTopology::new(&graph);
+    let connectors = ordinary_edges(&graph);
+    let mut paths = take_paths(&mut layout.edges);
+    let work = reorder_compound_duplicates(
+        &graph,
+        &connectors,
+        &topology.incident,
+        &mut paths,
+        cancellation,
+    )?;
+    for (edge, path) in layout.edges.iter_mut().zip(paths) {
+        edge.points = path;
+    }
+    Ok(PositionedRouteOrdering { layout, work })
+}
+
 fn replay_positioned_topology(
     input: &Graph,
     layout: &Layout,
@@ -1071,7 +1114,38 @@ fn complete(
     if let Some(shapes) = shapes {
         trace_shape_ports(&layout.nodes, shapes, &topology.pairs, &mut paths)?;
     }
+    reorder_compound_duplicates(
+        graph,
+        &connectors,
+        &topology.incident,
+        &mut paths,
+        Cancellation::None,
+    )?;
     finish(graph, layout, paths, ranks.is_none(), clusters)
+}
+
+fn reorder_compound_duplicates(
+    graph: &LayoutGraph,
+    connectors: &[OrdinaryEdge],
+    incidence: &[Vec<usize>],
+    paths: &mut [Vec<Point>],
+    cancellation: Cancellation<'_>,
+) -> Result<usize, Error> {
+    let labeled: Vec<_> = graph
+        .edges
+        .iter()
+        .map(|edge| edge.label.is_some())
+        .collect();
+    let mut remaining = MAX_SELECTED_ROUTE_WORK;
+    reorder_duplicate_routes_with_cancellation(
+        connectors,
+        paths,
+        &labeled,
+        Some(incidence),
+        &mut remaining,
+        cancellation,
+    )?;
+    Ok(MAX_SELECTED_ROUTE_WORK - remaining)
 }
 
 fn finish(
