@@ -5,6 +5,17 @@ use super::*;
 use crate::layout_graph::{LayoutNode, Shape};
 
 impl ClusterWorkspace {
+    /// Tree roots remain authored while the active graph uses compact slots.
+    pub(in crate::layout_graph) fn projected_tree_sentinels(
+        &self,
+        forest: &TreePreprocess,
+    ) -> Vec<bool> {
+        self.nodes
+            .iter()
+            .map(|node| matches!(node, Endpoint::Node(index) if !forest.tree_roots[*index].is_empty()))
+            .collect()
+    }
+
     /// Exposes the active, rebound graph in solver order. Detached members stay
     /// in the workspace so cleanup can restore their authored slots.
     pub(crate) fn project_layout(&self, authored: &LayoutGraph) -> Result<LayoutGraph, Error> {

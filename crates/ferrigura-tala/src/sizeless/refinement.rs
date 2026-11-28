@@ -311,7 +311,8 @@ pub(crate) fn refine_compound(
     orientation: &mut OrientationTrial,
 ) -> Result<(Vec<NodeGeometry>, Option<CompoundSwapCheckpoint>), Error> {
     let grouped = !groups.geometry.is_empty();
-    let topology = if grouped {
+    let restored = grouped || groups.tree_members.is_some();
+    let topology = if restored {
         TreePreprocess::from_authored(graph)
     } else {
         graph.tree_preprocess()?
@@ -338,7 +339,7 @@ pub(crate) fn refine_compound(
         proximity.herd_fences,
     ));
     pass.configure_compound_scorer()?;
-    if grouped {
+    if restored {
         pass.cluster_vessels = Some(groups.vessels);
         pass.scorer.set_clusters(groups.links);
         pass.scorer.order_incidence(&topology.incident)?;
@@ -380,7 +381,7 @@ pub(crate) fn refine_compound(
     let normalized = pass.normalize_gaps(&mut work)?;
     observe(Stage::GapNormalization, &pass.nodes);
     pass.refresh_turn_cost(&projected.graph)?;
-    if grouped {
+    if restored {
         pass.scorer.set_clusters(groups.links);
         pass.scorer.order_incidence(&topology.incident)?;
     }
@@ -388,8 +389,9 @@ pub(crate) fn refine_compound(
         pass.align(&mut work)?;
     }
     observe(Stage::PostGapAlignAxes, &pass.nodes);
-    if grouped {
-        let changed = pass.optimize_clusters(groups.geometry, groups.links, false, &mut work)?;
+    if restored {
+        let changed =
+            grouped && pass.optimize_clusters(groups.geometry, groups.links, false, &mut work)?;
         observe(Stage::OptimizeClusters, &pass.nodes);
         if changed {
             pass.align(&mut work)?;
@@ -406,7 +408,7 @@ pub(crate) fn refine_compound(
     observe(Stage::FinalAlignAxes, &pass.nodes);
     pass.pack_compound(&projected.graph, &mut work)?;
     observe(Stage::BinPack, &pass.nodes);
-    if !grouped {
+    if !restored {
         pad(&mut pass.nodes);
         observe(Stage::Rescale, &pass.nodes);
     }

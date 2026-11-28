@@ -79,12 +79,17 @@ pub(in crate::layout_graph) fn place_grouped(
 ) -> Result<(PlacedWorkspace, ClusterWorkspace), Error> {
     let mut clusters =
         ClusterWorkspace::collapse(graph, topology, &[], seed, &mut GoRand::new(seed))?;
-    if clusters.clusters.is_empty() {
+    if clusters.clusters.is_empty() && topology.nodes.len() == graph.nodes.len() {
         return Err(Error::UnsupportedGraph);
     }
     let active = clusters.project_layout(graph)?;
     let active_topology = TreePreprocess::from_authored(&active);
-    let plan = ScopePlan::after_grouping(&active, &active_topology, false)?;
+    let plan = ScopePlan::after_grouping_with_sentinels(
+        &active,
+        &active_topology,
+        false,
+        &clusters.projected_tree_sentinels(topology),
+    )?;
     let projection = Projection::new(graph, &clusters)?;
     let links = initial_cluster_links(&mut clusters)?;
     let refinements = cluster_refinements(&clusters)?;

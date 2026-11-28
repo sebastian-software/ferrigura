@@ -183,8 +183,12 @@ fn restore_grouped(
     };
     let preparation = detached.as_ref().unwrap_or(workspace);
     let collapsed = preparation.project_layout(graph)?;
-    let plan =
-        ScopePlan::after_grouping(&collapsed, &TreePreprocess::from_authored(&collapsed), true)?;
+    let plan = ScopePlan::after_grouping_with_sentinels(
+        &collapsed,
+        &TreePreprocess::from_authored(&collapsed),
+        true,
+        &preparation.projected_tree_sentinels(topology),
+    )?;
     let endpoints = preparation.nodes.clone();
     let edges = preparation.edges.clone();
     let hints = restore_scopes(&collapsed, &plan, |node, edge| {

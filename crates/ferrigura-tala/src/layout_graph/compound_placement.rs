@@ -91,6 +91,15 @@ impl ScopePlan {
         trees: &TreePreprocess,
         allow_unary_leaf: bool,
     ) -> Result<Self, Error> {
+        Self::after_grouping_with_sentinels(graph, trees, allow_unary_leaf, &[])
+    }
+
+    fn after_grouping_with_sentinels(
+        graph: &LayoutGraph,
+        trees: &TreePreprocess,
+        allow_unary_leaf: bool,
+        sentinels: &[bool],
+    ) -> Result<Self, Error> {
         if graph
             .nodes
             .iter()
@@ -100,7 +109,7 @@ impl ScopePlan {
         {
             return Err(Error::UnsupportedGraph);
         }
-        let hierarchy = graph.hierarchy_for(trees);
+        let hierarchy = graph.hierarchy_for_with_sentinels(trees, sentinels);
         let scope_slots: HashMap<_, _> = hierarchy
             .scopes
             .iter()

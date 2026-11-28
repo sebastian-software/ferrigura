@@ -49,10 +49,18 @@ impl LayoutGraph {
     }
 
     pub(crate) fn hierarchy_for(&self, workspace: &TreePreprocess) -> HierarchyPreprocess {
+        self.hierarchy_for_with_sentinels(workspace, &[])
+    }
+
+    pub(super) fn hierarchy_for_with_sentinels(
+        &self,
+        workspace: &TreePreprocess,
+        sentinels: &[bool],
+    ) -> HierarchyPreprocess {
         let traversal = Traversal::new(workspace);
         let mut eligible = vec![false; self.nodes.len()];
         for &index in &workspace.nodes {
-            eligible[index] = self.eligible(index, &traversal, workspace);
+            eligible[index] = self.eligible(index, &traversal, workspace, sentinels);
         }
         let mut candidates: Vec<_> = workspace
             .nodes
@@ -122,9 +130,18 @@ impl LayoutGraph {
         HierarchyPreprocess { candidates, scopes }
     }
 
-    fn eligible(&self, index: usize, traversal: &Traversal, workspace: &TreePreprocess) -> bool {
+    fn eligible(
+        &self,
+        index: usize,
+        traversal: &Traversal,
+        workspace: &TreePreprocess,
+        sentinels: &[bool],
+    ) -> bool {
         let node = &self.nodes[index];
-        if !workspace.tree_roots[index].is_empty() {
+        let has_tree = |node: usize| {
+            !workspace.tree_roots[node].is_empty() || sentinels.get(node) == Some(&true)
+        };
+        if has_tree(index) {
             return false;
         }
         if node.children.is_empty() {
@@ -139,7 +156,7 @@ impl LayoutGraph {
         traversal.preorder[descendants.start + 1..descendants.end]
             .iter()
             .all(|&child| {
-                workspace.tree_roots[child].is_empty()
+                !has_tree(child)
                     && workspace.incident[child].iter().all(|&edge| {
                         let edge = &self.edges[edge];
                         if edge.from == edge.to {

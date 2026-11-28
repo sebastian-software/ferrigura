@@ -36,7 +36,7 @@ if (values.write) {
 for (const seed of [2, 3]) check('Publishing Flow', publishing, seed, [5, 8, 9], false);
 
 if (values.ferrigura) {
-  for (const [name, counts, nested, direction = 'Right'] of [
+  for (const [name, counts, nested, direction = 'Right', groups = 1] of [
     ['scope-attached-tier', [3, 8, 11], true],
     ['scope-attached-inbound', [3, 8, 11], true],
     ['external-detached-tree', [1, 6, 5], false],
@@ -45,12 +45,19 @@ if (values.ferrigura) {
     ['external-detached-labels', [1, 6, 5], false],
     ['external-detached-upward', [1, 6, 5], false, 'Top'],
     ['external-detached-upward-labels', [1, 6, 5], false, 'Top'],
+    ['ungrouped-detached', [1, 6, 5], false, 'Right', 0],
+    ['ungrouped-detached-labels', [1, 6, 5], false, 'Right', 0],
+    ['ungrouped-contained', [1, 6, 5], true, 'Right', 0],
+    ['ungrouped-contained-labels', [1, 6, 5], true, 'Right', 0],
+    ['ungrouped-nested', [1, 6, 5], true, 'Right', 0],
   ]) {
     const source = fileURLToPath(new URL(`fixtures/scoped-trees/${name}.mmd`, import.meta.url));
     const input = execFileSync(resolve(values.ferrigura), ['measure', source], options);
     for (const seed of [1, 2, 3]) {
       check(name, input, seed, counts, nested, direction);
-      if (values.cluster) checkGroupedPlacement(name, input, seed, direction === 'Top' && seed === 2);
+      if (values.cluster) {
+        checkCompoundPlacement(name, input, seed, groups, direction === 'Top' && seed === 2);
+      }
     }
   }
 }
@@ -121,7 +128,7 @@ function check(name, input, seed, [coreNodes, restoredNodes, restoredEdges], nes
   return { seed, core: before, expected };
 }
 
-function checkGroupedPlacement(name, input, seed, fanWitness) {
+function checkCompoundPlacement(name, input, seed, groups, fanWitness) {
   const label = `${name} seed ${seed}`;
   const flags = ['--seed', String(seed)];
   const traced = spawnSync(resolve(values.cluster), flags, {
@@ -148,7 +155,7 @@ function checkGroupedPlacement(name, input, seed, fanWitness) {
   const stages = new Map(checkpoints.map(({ index, workspace }) => [index, workspace]));
   const placement = stages.get(7);
   assert(placement, label);
-  assert.equal(placement.clusters.length, 1, label);
+  assert.equal(placement.clusters.length, groups, label);
   const native = (mode) =>
     JSON.parse(
       execFileSync(resolve(values.rust), [mode], {

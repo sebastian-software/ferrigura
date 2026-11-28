@@ -861,13 +861,7 @@ fn refine_grouped_compound(
                 .map(|node| matches!(node, leaf_clusters::Endpoint::Node(index) if members[*index]))
                 .collect::<Vec<_>>(),
         );
-        tree_sentinels = Some(
-            grouped
-                .nodes
-                .iter()
-                .map(|node| matches!(node, leaf_clusters::Endpoint::Node(index) if !topology.tree_roots[*index].is_empty()))
-                .collect::<Vec<_>>(),
-        );
+        tree_sentinels = Some(grouped.projected_tree_sentinels(&topology));
     }
     let (bodies, refinement) = crate::sizeless::refine_compound(
         &projection.graph,

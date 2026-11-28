@@ -363,7 +363,7 @@ impl<'a> CompoundWorkspace<'a> {
             .leaf_clusters(&topology, &[])?
             .clusters
             .is_empty();
-        let shared_routing = if grouped {
+        let shared_routing = if grouped || topology.nodes.len() != translated.nodes.len() {
             None
         } else {
             let order = CompoundRoutingOrder::new(&translated)?;
@@ -744,7 +744,7 @@ impl<'a> CompoundWorkspace<'a> {
                 seed,
                 &mut orientation,
             )?;
-            if !self.admits_tree_completion(&placed.trees) {
+            if !self.admits_tree_completion(&placed.trees, !placed.clusters.is_empty()) {
                 return Err(Error::UnsupportedGraph);
             }
             let mut routing = RoutingInventory::new(&self.translated, placed.order, true)?;
@@ -783,9 +783,14 @@ impl<'a> CompoundWorkspace<'a> {
         Self::attempt_result(routing, seed, completion, orientation, None, clusters)
     }
 
-    fn admits_tree_completion(&self, trees: &[tree_routes::Connector]) -> bool {
+    fn admits_tree_completion(&self, trees: &[tree_routes::Connector], has_clusters: bool) -> bool {
         if trees.is_empty() {
             return true;
+        }
+        // Post-gap alignment for ungrouped trees attached to a connected core
+        // still differs when a tree has a movable root connector.
+        if !has_clusters && trees.iter().any(|tree| !tree.fixed) {
+            return false;
         }
         // Frame-edge abductions still diverge before routing with restored trees.
         let graph = &self.translated;

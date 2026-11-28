@@ -1,0 +1,12 @@
+flowchart LR
+  subgraph Archive
+    subgraph Campus
+      direction LR
+      Trunk --> Branch
+      Branch --> First
+      Branch --> Second
+      First --> Leaf1
+      Second --> Leaf2
+    end
+  end
+  Directory["Directory"]
