@@ -8,14 +8,13 @@ use crate::quality::{PositionedGraph, inspection::inspect_rectangular};
 use crate::seed_selection::refinement::TrialFailure;
 
 pub(crate) fn preserves_geometry(
-    graph: &LayoutGraph,
-    before: &PositionedGraph,
-    after: &PositionedGraph,
+    (before_graph, before): (&LayoutGraph, &PositionedGraph),
+    (after_graph, after): (&LayoutGraph, &PositionedGraph),
     distinct_directions: bool,
 ) -> Result<(), TrialFailure> {
     if distinct_directions {
-        let prior = direction_agreement(graph, before);
-        let next = direction_agreement(graph, after);
+        let prior = direction_agreement(before_graph, before);
+        let next = direction_agreement(after_graph, after);
         if next.distinct <= prior.distinct || next.all < prior.all {
             return Err(TrialFailure::Rejected);
         }
