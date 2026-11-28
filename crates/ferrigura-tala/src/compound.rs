@@ -26,7 +26,7 @@ use crate::ovg_seed::flat_search::{
 };
 use crate::ovg_seed::{
     PortShape, RankedVisibility, compound_linked_visibility,
-    compound_linked_visibility_with_clusters, rectangular_ranked_compound_linked_visibility,
+    compound_linked_visibility_with_clusters, rectangular_ranked_clustered_linked_visibility,
 };
 use crate::quality::{
     Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
@@ -728,7 +728,7 @@ impl<'a> CompoundWorkspace<'a> {
                 .collect::<Vec<_>>()
         });
         let visibility = if let Some(levels) = &ranks {
-            rectangular_ranked_compound_linked_visibility(
+            rectangular_ranked_clustered_linked_visibility(
                 &bodies,
                 &topology.parents,
                 &topology.incident,
@@ -739,6 +739,7 @@ impl<'a> CompoundWorkspace<'a> {
                     containers: &topology.containers,
                     edges: &topology.pairs,
                 },
+                &clusters,
             )?
         } else {
             topology.clustered_visibility(&bodies, &clusters)?

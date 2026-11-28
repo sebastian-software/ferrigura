@@ -18,22 +18,41 @@ const rigidWinners = JSON.parse(
 const compounds = orientationFixtures.filter(
   ({ members, trial }) => members.length && trial === 'distinct'
 );
+const fixtures = [...rigidWinners, ...compounds].map((fixture) => ({
+  name: fixture.name,
+  input: JSON.stringify(measured(fixture)),
+  flags: ['--default'],
+  grouped: false,
+}));
+const clustered = readFileSync(
+  new URL('fixtures/nested-clusters/with-ranked-outer-reroute.measured.json', import.meta.url),
+  'utf8'
+);
+for (const seed of [1, 2, 3]) {
+  fixtures.push({
+    name: `with-ranked-outer-reroute seed ${seed}`,
+    input: clustered,
+    flags: ['--seed', String(seed)],
+    grouped: true,
+  });
+}
 let paths = 0;
 
-for (const fixture of [...rigidWinners, ...compounds]) {
+for (const fixture of fixtures) {
   const options = {
-    input: JSON.stringify(measured(fixture)),
+    input: fixture.input,
     encoding: 'utf8',
     maxBuffer: 16_000_000,
     timeout: 30_000,
   };
-  const original = execFileSync(reference, ['--default'], options);
-  const traced = spawnSync(tracedReference, ['--default'], {
+  const original = execFileSync(reference, fixture.flags, options);
+  const traced = spawnSync(tracedReference, fixture.flags, {
     ...options,
     env: {
       ...process.env,
       TALA_PILOT_TRACE_RAW_ROUTES: '1',
       TALA_PILOT_TRACE_RANKED_RAW_ROUTES: '1',
+      TALA_PILOT_TRACE_GROUPED_RAW_ROUTES: fixture.grouped ? '1' : '0',
     },
   });
   assert.ifError(traced.error);
@@ -50,6 +69,7 @@ for (const fixture of [...rigidWinners, ...compounds]) {
     capture: { input, flavor, cost, routes },
     index,
   } = ranked[0];
+  assert.equal(Boolean(input.clusters?.length), fixture.grouped, fixture.name);
   assert.equal(flavor, 'TopDownLeftRight', fixture.name);
   const native = JSON.parse(
     execFileSync(rust, ['--raw-route-flavors'], { ...options, input: JSON.stringify(input) })
@@ -71,7 +91,7 @@ for (const fixture of [...rigidWinners, ...compounds]) {
   paths += routes.length;
 }
 console.log(
-  `Matched ${paths} raw ranked routes and their selected materialization in ${rigidWinners.length + compounds.length} scopes.`
+  `Matched ${paths} raw ranked routes and their selected materialization in ${fixtures.length} scopes.`
 );
 
 function geometry({ edge, strategy, points }) {

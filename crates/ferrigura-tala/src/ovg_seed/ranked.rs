@@ -3,10 +3,12 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::flat_search::RoutingCluster;
 use super::{
     Bounds, LinkedVisibility, PortLines, PortOwner, Vertex, VisibilitySeed, add_intersections,
-    append_unowned, boundary, compound_port_inventory, edge_points, key, links, point_key,
-    ports_in_order, rectangle_bounds, too_close_to_port, tunnels,
+    append_unowned, boundary, cluster_bounds, compound_port_inventory, compound_tunnel_incidence,
+    edge_points, key, links, point_key, ports_in_order, rectangle_bounds, too_close_to_port,
+    tunnels,
 };
 use crate::{Error, NodeGeometry, Point};
 
@@ -102,6 +104,21 @@ pub fn rectangular_ranked_compound_linked_visibility(
     incident: &[Vec<usize>],
     topology: RankedVisibility<'_>,
 ) -> Result<LinkedVisibility, Error> {
+    rectangular_ranked_clustered_linked_visibility(nodes, parents, incident, topology, &[])
+}
+
+/// Builds mixed ranked visibility with the cluster bounds of its ordinary edges.
+///
+/// # Errors
+/// Rejects inconsistent topology, malformed geometry or excessive work.
+#[doc(hidden)]
+pub fn rectangular_ranked_clustered_linked_visibility(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    incident: &[Vec<usize>],
+    topology: RankedVisibility<'_>,
+    clusters: &[RoutingCluster],
+) -> Result<LinkedVisibility, Error> {
     let with_ports =
         compound_port_inventory(nodes.len(), parents, topology.containers, topology.edges)?;
     if incident.len() != nodes.len()
@@ -158,25 +175,28 @@ pub fn rectangular_ranked_compound_linked_visibility(
         .copied()
         .filter(|&[from, to]| topology.levels[from].is_none() || topology.levels[to].is_none())
         .collect();
-    edge_points::add(
+    let grouped = cluster_bounds(&bounds, clusters)?;
+    edge_points::add_with_cluster_bounds(
         &mut ordinary,
         &bounds,
         0,
         &ordinary_edges,
         Some(topology.containers),
+        &grouped,
     );
     let frames = boundary::Frames {
         parents,
         containers: topology.containers,
     };
     boundary::add_in_scope(&mut ordinary, &bounds, 0, Some(frames), &[]);
+    let without_clusters = compound_tunnel_incidence(incident, topology.edges, &grouped);
     let tunnels = tunnels::add_in_scope(
         ordinary,
         &bounds,
         0,
         topology.edges,
         Some(frames),
-        Some(incident),
+        Some(without_clusters.as_deref().unwrap_or(incident)),
         (&[], None),
     );
     Ok(links::connect_in_scope(

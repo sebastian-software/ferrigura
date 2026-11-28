@@ -7,7 +7,7 @@ use ferrigura_tala::ovg_seed::flat_search::{
 };
 use ferrigura_tala::ovg_seed::{
     RankedVisibility, compound_linked_visibility_with_clusters,
-    rectangular_linked_visibility_with_nearby, rectangular_ranked_compound_linked_visibility,
+    rectangular_linked_visibility_with_nearby, rectangular_ranked_clustered_linked_visibility,
 };
 use ferrigura_tala::{Edge, EdgeGeometry, Graph, Layout, Node, NodeGeometry, Point};
 use serde::{Deserialize, Serialize};
@@ -167,7 +167,7 @@ pub(super) fn trace_raw_routes(
             return Err("compound raw routing does not take nearby nodes or flat balancing".into());
         }
         graph = if let Some(ranked) = &ranks {
-            rectangular_ranked_compound_linked_visibility(
+            rectangular_ranked_clustered_linked_visibility(
                 &all_nodes,
                 &frame.parents,
                 &frame.incident,
@@ -178,6 +178,7 @@ pub(super) fn trace_raw_routes(
                     containers: &frame.containers,
                     edges: &pairs,
                 },
+                &clusters,
             )?
         } else {
             compound_linked_visibility_with_clusters(
