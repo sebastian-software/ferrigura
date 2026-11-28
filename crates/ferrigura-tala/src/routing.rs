@@ -13,8 +13,12 @@
 use std::collections::HashMap;
 
 use crate::normalize::normalize_routed;
+use crate::ovg_seed::PortShape;
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::{Edge, EdgeGeometry, Error, Graph, NodeGeometry, Point};
+
+mod shaped_loops;
+pub(crate) use shaped_loops::isolated_shaped_loop;
 
 const SHARED_PORT_LOOP_GAP: f64 = 30.0;
 pub(super) const SIDE_EDGE_SPACING: f64 = 40.0;

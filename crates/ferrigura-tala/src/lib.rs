@@ -179,6 +179,24 @@ pub fn layout(graph: &Graph) -> Result<Layout, Error> {
         .iter()
         .any(|node| node.shape != layout_graph::Shape::Square)
     {
+        if let ([node], [edge]) = (graph.nodes.as_slice(), graph.edges.as_slice())
+            && !node.is_group
+            && node.parent_id.is_none()
+        {
+            let mut body = NodeGeometry {
+                id: node.id.clone(),
+                x: 0.0,
+                y: 0.0,
+                width: node.width,
+                height: node.height,
+            };
+            let route =
+                routing::isolated_shaped_loop(translated.nodes[0].shape.into(), &mut body, edge)?;
+            return Ok(Layout {
+                nodes: vec![body],
+                edges: vec![route],
+            });
+        }
         let layout = flat::production_layout(graph, translated)?;
         check_bounds(&layout.nodes)?;
         return Ok(layout);

@@ -2302,5 +2302,356 @@
         }
       ]
     }
+  },
+  {
+    "name": "isolated self-loop traces to the diamond outline",
+    "input": {
+      "nodes": [
+        {
+          "id": "host",
+          "shape": "diamond",
+          "width": 104,
+          "height": 65,
+          "label": "Host",
+          "labelWidth": 37,
+          "labelHeight": 18,
+          "isGroup": false
+        }
+      ],
+      "edges": [
+        {
+          "id": "loop",
+          "source": "host",
+          "target": "host",
+          "sourceArrow": true,
+          "targetArrow": false,
+          "label": "Retry",
+          "labelWidth": 33,
+          "labelHeight": 17
+        }
+      ]
+    },
+    "expected": {
+      "nodes": [
+        {
+          "id": "host",
+          "x": 37,
+          "y": 53,
+          "width": 104,
+          "height": 65
+        }
+      ],
+      "edges": [
+        {
+          "id": "loop",
+          "points": [
+            {
+              "x": 89,
+              "y": 53
+            },
+            {
+              "x": 89,
+              "y": 23
+            },
+            {
+              "x": 7,
+              "y": 23
+            },
+            {
+              "x": 7,
+              "y": 86
+            },
+            {
+              "x": 37,
+              "y": 86
+            }
+          ],
+          "label": {
+            "x": 16.5,
+            "y": 8.5
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "isolated self-loop traces to the circle outline",
+    "input": {
+      "nodes": [
+        {
+          "id": "host",
+          "shape": "circle",
+          "width": 111,
+          "height": 70,
+          "label": "Host",
+          "labelWidth": 37,
+          "labelHeight": 18,
+          "isGroup": false
+        }
+      ],
+      "edges": [
+        {
+          "id": "loop",
+          "source": "host",
+          "target": "host",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "",
+          "labelWidth": 0,
+          "labelHeight": 0
+        }
+      ]
+    },
+    "expected": {
+      "nodes": [
+        {
+          "id": "host",
+          "x": 30,
+          "y": 30,
+          "width": 111,
+          "height": 111
+        }
+      ],
+      "edges": [
+        {
+          "id": "loop",
+          "points": [
+            {
+              "x": 37,
+              "y": 58
+            },
+            {
+              "x": 0,
+              "y": 58
+            },
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 58,
+              "y": 0
+            },
+            {
+              "x": 58,
+              "y": 37
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "isolated self-loop traces to the oval outline",
+    "input": {
+      "nodes": [
+        {
+          "id": "host",
+          "shape": "oval",
+          "width": 118,
+          "height": 75,
+          "label": "Host",
+          "labelWidth": 37,
+          "labelHeight": 18,
+          "isGroup": false
+        }
+      ],
+      "edges": [
+        {
+          "id": "loop",
+          "source": "host",
+          "target": "host",
+          "sourceArrow": false,
+          "targetArrow": false,
+          "label": "Retry",
+          "labelWidth": 33,
+          "labelHeight": 17
+        }
+      ]
+    },
+    "expected": {
+      "nodes": [
+        {
+          "id": "host",
+          "x": 34,
+          "y": 48,
+          "width": 118,
+          "height": 75
+        }
+      ],
+      "edges": [
+        {
+          "id": "loop",
+          "points": [
+            {
+              "x": 42,
+              "y": 67
+            },
+            {
+              "x": 12,
+              "y": 67
+            },
+            {
+              "x": 12,
+              "y": 23
+            },
+            {
+              "x": 64,
+              "y": 23
+            },
+            {
+              "x": 64,
+              "y": 53
+            }
+          ],
+          "label": {
+            "x": 15.5,
+            "y": 8.5
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "isolated self-loop traces to the cylinder outline",
+    "input": {
+      "nodes": [
+        {
+          "id": "host",
+          "shape": "cylinder",
+          "width": 125,
+          "height": 80,
+          "label": "Host",
+          "labelWidth": 37,
+          "labelHeight": 18,
+          "isGroup": false
+        }
+      ],
+      "edges": [
+        {
+          "id": "loop",
+          "source": "host",
+          "target": "host",
+          "sourceArrow": true,
+          "targetArrow": true,
+          "label": "Retry",
+          "labelWidth": 33,
+          "labelHeight": 17
+        }
+      ]
+    },
+    "expected": {
+      "nodes": [
+        {
+          "id": "host",
+          "x": 69,
+          "y": 35,
+          "width": 125,
+          "height": 80
+        }
+      ],
+      "edges": [
+        {
+          "id": "loop",
+          "points": [
+            {
+              "x": 69,
+              "y": 67
+            },
+            {
+              "x": 39,
+              "y": 67
+            },
+            {
+              "x": 39,
+              "y": 8
+            },
+            {
+              "x": 98,
+              "y": 8
+            },
+            {
+              "x": 98,
+              "y": 38
+            }
+          ],
+          "label": {
+            "x": 16.5,
+            "y": 7.5
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "isolated self-loop traces to the hexagon outline",
+    "input": {
+      "nodes": [
+        {
+          "id": "host",
+          "shape": "hexagon",
+          "width": 132,
+          "height": 85,
+          "label": "Host",
+          "labelWidth": 37,
+          "labelHeight": 18,
+          "isGroup": false
+        }
+      ],
+      "edges": [
+        {
+          "id": "loop",
+          "source": "host",
+          "target": "host",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Retry",
+          "labelWidth": 33,
+          "labelHeight": 17
+        }
+      ]
+    },
+    "expected": {
+      "nodes": [
+        {
+          "id": "host",
+          "x": 52,
+          "y": 36,
+          "width": 132,
+          "height": 85
+        }
+      ],
+      "edges": [
+        {
+          "id": "loop",
+          "points": [
+            {
+              "x": 68,
+              "y": 57
+            },
+            {
+              "x": 39,
+              "y": 57
+            },
+            {
+              "x": 39,
+              "y": 6
+            },
+            {
+              "x": 85,
+              "y": 6
+            },
+            {
+              "x": 85,
+              "y": 36
+            }
+          ],
+          "label": {
+            "x": 16.5,
+            "y": 7.5
+          }
+        }
+      ]
+    }
   }
 ]
