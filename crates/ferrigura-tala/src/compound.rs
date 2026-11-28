@@ -6,12 +6,12 @@
 // Ported from D2 TALA at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/engine/pipeline.go and internal/routing/graph_stage.go.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::flat::{
     balance_shape_ports, body_box, finish_positioned_routes, ordinary_edge, trace_shape_ports,
 };
-use crate::labeling::{OrdinaryLabels, place_compound};
+use crate::labeling::{OrdinaryLabels, place_compound, place_new_edges};
 use crate::layout_graph::{
     Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, Shape,
     compound_routing_bodies_for_trial, grouped_compound_routing_geometry,
@@ -32,7 +32,7 @@ use crate::quality::{
     Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
     inspection::inspect_rectangular,
 };
-use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
+use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
 use crate::seed_selection::{Scored, coordinate_default};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
@@ -906,6 +906,65 @@ pub fn place_positioned_captions_with_cancellation(
         edge_labels: captions.edge_labels,
         edge_boxes: captions.edge_boxes,
     })
+}
+
+/// A previously measured edge caption. The route retains the supplied location
+/// if it is fixed or omitted from the requested connector list.
+#[derive(Clone, Copy, Deserialize)]
+pub struct EdgeCaptionLocation {
+    pub anchor: Anchor,
+    pub percentage: f64,
+    pub fixed: bool,
+}
+
+/// A previously positioned node caption in the current body coordinates.
+#[derive(Clone, Copy, Deserialize)]
+pub struct PositionedNodeCaption {
+    pub bounds: Box,
+    pub outside: bool,
+}
+
+/// A caller-owned snapshot of captions before relabeling selected routes.
+/// All slots index the supplied positioned layout in its current order.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EdgeCaptionSelection {
+    pub requested: Vec<usize>,
+    pub edge_locations: Vec<Option<EdgeCaptionLocation>>,
+    pub node_captions: Vec<Option<PositionedNodeCaption>>,
+    #[serde(default)]
+    pub node_icons: Vec<Option<Box>>,
+    #[serde(default)]
+    pub arrowhead_boxes: Vec<[Option<Box>; 2]>,
+}
+
+/// All edge captions after a successful selected placement, in layout order.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionedEdgeCaptions {
+    pub edge_labels: Vec<Option<RoutedLabel>>,
+    pub edge_boxes: Vec<Option<Box>>,
+    pub work: i64,
+}
+
+/// Places new captions on selected already-routed connectors. Existing captions
+/// and node bodies remain reserved throughout the search. Paths use layout-time
+/// orientation after source-only edges have been reversed.
+///
+/// # Errors
+/// Rejects inconsistent caption state, duplicate selection, invalid routes,
+/// exhausted label work or cancellation without publishing any caption changes.
+pub fn place_positioned_edge_captions(
+    input: &Graph,
+    mut layout: Layout,
+    clusters: &[RoutingCluster],
+    captions: &EdgeCaptionSelection,
+    cancellation: Cancellation<'_>,
+) -> Result<PositionedEdgeCaptions, Error> {
+    let (graph, clusters) = replay_positioned_topology(input, &layout, clusters)?;
+    let bodies: Vec<_> = layout.nodes.iter().map(body_box).collect();
+    let paths = take_paths(&mut layout.edges);
+    place_new_edges(&graph, &bodies, &paths, &clusters, captions, cancellation)
 }
 
 fn replay_positioned_topology(

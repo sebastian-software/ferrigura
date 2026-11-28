@@ -1,0 +1,158 @@
+
+// SPDX-License-Identifier: MPL-2.0
+// Based on internal/labeling/{fixed_caption_test,refine_test,atomicity_test}.go.
+
+func TestPilotSelectedEdgeCaptions(t *testing.T) {
+	add := func(g *layoutgraph.Graph, id int64, x, y, w, h float64) *layoutgraph.Node {
+		n := g.AddNode(layoutgraph.NewNode(id, w, h))
+		n.TopLeft = geo.NewPoint(x, y)
+		return n
+	}
+	link := func(g *layoutgraph.Graph, from, to *layoutgraph.Node, width, height float64, path ...*geo.Point) *layoutgraph.Edge {
+		e := g.Connect(from, to)
+		e.Points = path
+		e.Label = &layoutgraph.Label{Text: "caption", Width: width, Height: height}
+		return e
+	}
+	{
+		g := layoutgraph.NewGraph()
+		from, to := add(g, 1, 0, 0, 40, 40), add(g, 2, 340, 0, 40, 40)
+		e := link(g, from, to, 60, 16, geo.NewPoint(40, 20), geo.NewPoint(340, 20))
+		pilotRunSelected(t, "free-caption", g, []*layoutgraph.Edge{e})
+		initial := e.LabelTopLeft(e.Label.Position, e.Label.Width, e.Label.Height)
+		n := add(g, 3, initial.X+20, initial.Y+e.Label.Height+label.PADDING, 20, 20)
+		n.Label = &layoutgraph.Label{Text: "fixed", Position: label.OutsideTopCenter, Width: 60, Height: 16}
+		n.Label.FixPosition()
+		pilotRunSelected(t, "avoids-new-fixed-caption", g, []*layoutgraph.Edge{e})
+	}
+	for _, position := range []label.Position{label.InsideMiddleCenter, label.OutsideTopCenter} {
+		g := layoutgraph.NewGraph()
+		from, to := add(g, 1, 0, 0, 40, 40), add(g, 2, 300, 0, 40, 40)
+		path := []*geo.Point{geo.NewPoint(40, 20), geo.NewPoint(300, 20)}
+		fixed := link(g, from, to, 80, 20, path...)
+		fixed.Label.Position = position
+		fixed.LabelPercentage = 0.25
+		fixed.Label.FixPosition()
+		movable := link(g, from, to, 80, 20, path...)
+		pilotRunSelected(t, "preserves-fixed-"+position.String(), g, []*layoutgraph.Edge{movable, fixed})
+	}
+	{
+		g := layoutgraph.NewGraph()
+		a, b := add(g, 1, 0, 0, 160, 160), add(g, 2, 0, 319, 160, 160)
+		for _, x := range []float64{40, 80, 120} {
+			link(g, a, b, 75, 69, geo.NewPoint(x, 160), geo.NewPoint(x, 319))
+		}
+		pilotRunSelected(t, "repair-with-caller-order", g, []*layoutgraph.Edge{g.Edges[2], g.Edges[0], g.Edges[1]})
+	}
+	{
+		g := layoutgraph.NewGraph()
+		a, b := add(g, 1, 0, 0, 40, 40), add(g, 2, 400, 0, 40, 40)
+		c := add(g, 3, 130, 60, 60, 40)
+		c.Label = &layoutgraph.Label{Text: "node", Width: 60, Height: 16, Position: label.OutsideTopCenter}
+		c.Icon = &layoutgraph.Icon{Position: label.OutsideBottomCenter}
+		path := []*geo.Point{geo.NewPoint(40, 20), geo.NewPoint(195, 20), geo.NewPoint(300, 20), geo.NewPoint(400, 20)}
+		locked := link(g, a, b, 75, 16, path...)
+		locked.Label.Position = label.OutsideTopCenter
+		locked.SourceArrowhead = layoutgraph.TriangleArrowhead
+		locked.SourceArrowheadLabel = &layoutgraph.Label{Text: "src", Width: 38, Height: 14}
+		u := link(g, a, b, 50, 12, path...)
+		u.Label.Position, u.LabelPercentage = label.UnlockedBottom, 0.35
+		v := link(g, a, b, 72, 14, path...)
+		pilotRunSelected(t, "existing-arrow-and-hint", g, []*layoutgraph.Edge{v, u})
+		pilotRunSelected(t, "empty-caller-selection", g, nil)
+	}
+	{
+		g := layoutgraph.NewGraph()
+		a, b := add(g, 1, 0, 0, 40, 40), add(g, 2, 300, 0, 40, 40)
+		loop := link(g, a, a, 46, 14, geo.NewPoint(20, 0), geo.NewPoint(20, -40), geo.NewPoint(90, -40), geo.NewPoint(90, 20), geo.NewPoint(40, 20))
+		loop.Label.Position = label.OutsideTopCenter
+		ordinary := link(g, a, b, 80, 20, geo.NewPoint(40, 20), geo.NewPoint(300, 20))
+		pilotRunSelected(t, "preserves-labeled-loop", g, []*layoutgraph.Edge{ordinary, loop})
+	}
+	{
+		g, edges := newLabelPlacementAtomicityGraph()
+		pilotRunSelected(t, "atomicity-test-success", g, edges)
+	}
+}
+
+func pilotRunSelected(t *testing.T, name string, g *layoutgraph.Graph, selected []*layoutgraph.Edge) {
+	t.Helper()
+	area := func(p *geo.Point, width, height float64) map[string]float64 {
+		return map[string]float64{"x": p.X, "y": p.Y, "width": width, "height": height}
+	}
+	position := func(e *layoutgraph.Edge) any {
+		if e.Label == nil || e.Label.Position == label.Unset {
+			return nil
+		}
+		return map[string]any{"anchor": e.Label.Position.String(), "percentage": e.LabelPercentage, "fixed": e.Label.PositionFixed()}
+	}
+	nodeNames := map[*layoutgraph.Node]string{}
+	var nodes, bodies []any
+	nodeCaptions, nodeIcons := make([]any, len(g.Nodes)), make([]any, len(g.Nodes))
+	for i, node := range g.Nodes {
+		id := fmt.Sprintf("n%d", i)
+		nodeNames[node] = id
+		text := ""
+		width, height := 0.0, 0.0
+		if node.Label != nil {
+			text, width, height = node.Label.Text, node.Label.Width, node.Label.Height
+			current := node.LabelTopLeft(node.Label.Position, width, height)
+			nodeCaptions[i] = map[string]any{"bounds": area(current, width, height), "outside": node.Label.Position.IsOutside()}
+		}
+		if node.Icon != nil && !node.IsImage() {
+			size := node.IconSize(node.Icon.Position)
+			current := node.LabelTopLeft(node.Icon.Position, size, size)
+			nodeIcons[i] = area(current, size, size)
+		}
+		nodes = append(nodes, map[string]any{"id": id, "shape": "rect", "isGroup": false, "width": node.Width, "height": node.Height, "label": text, "labelWidth": width, "labelHeight": height})
+		bodies = append(bodies, map[string]any{"id": id, "x": node.TopLeft.X, "y": node.TopLeft.Y, "width": node.Width, "height": node.Height})
+	}
+	var edges, routes []any
+	existing := make([]any, len(g.Edges))
+	arrowheads := make([][2]any, len(g.Edges))
+	edgeIndices := map[*layoutgraph.Edge]int{}
+	for i, edge := range g.Edges {
+		id := fmt.Sprintf("e%d", i)
+		edgeIndices[edge] = i
+		m := map[string]any{"id": id, "source": nodeNames[edge.From], "target": nodeNames[edge.To], "sourceArrow": false, "targetArrow": true}
+		m["label"], m["labelWidth"], m["labelHeight"] = "", 0, 0
+		if edge.Label != nil {
+			m["label"], m["labelWidth"], m["labelHeight"] = edge.Label.Text, edge.Label.Width, edge.Label.Height
+		}
+		existing[i] = position(edge)
+		for j := range arrowheads[i] {
+			if arrow := PositionArrowheadLabel(edge, j == 1, edge.Points); arrow != nil {
+				arrowheads[i][j] = area(arrow.TopLeft, arrow.Width, arrow.Height)
+			}
+		}
+		edges = append(edges, m)
+		routes = append(routes, map[string]any{"id": id, "points": edge.Points, "label": nil})
+	}
+	requested := make([]int, 0, len(selected))
+	for _, edge := range selected {
+		requested = append(requested, edgeIndices[edge])
+	}
+	input := map[string]any{
+		"graph":    map[string]any{"nodes": nodes, "edges": edges},
+		"layout":   map[string]any{"nodes": bodies, "edges": routes},
+		"captions": map[string]any{"requested": requested, "edgeLocations": existing, "nodeCaptions": nodeCaptions, "nodeIcons": nodeIcons, "arrowheadBoxes": arrowheads},
+	}
+	if err := PlaceNewEdges(t.Context(), g, selected); err != nil {
+		t.Fatal(err)
+	}
+	labels, boxes := make([]any, len(g.Edges)), make([]any, len(g.Edges))
+	for i, edge := range g.Edges {
+		if edge.Label == nil || edge.Label.Position == label.Unset {
+			continue
+		}
+		l := edge.Label
+		labels[i] = map[string]any{"anchor": l.Position.String(), "percentage": edge.LabelPercentage, "width": l.Width, "height": l.Height}
+		boxes[i] = area(edge.LabelTopLeft(l.Position, l.Width, l.Height), l.Width, l.Height)
+	}
+	result := map[string]any{"name": name, "input": input, "expected": map[string]any{"edgeLabels": labels, "edgeBoxes": boxes, "work": pilotSelectedLabelWork}}
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SELECTED_EDGE_LABELS %s\n", data)
+}

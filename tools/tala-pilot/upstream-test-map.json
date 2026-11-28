@@ -92,6 +92,13 @@
   "internal/labeling/atomicity_test.go#TestLabelPlacementDescendantAllowsExactMaximumDepth": [
     "labeling::guard::tests::label_ancestry_accepts_exact_maximum_depth"
   ],
+  "internal/labeling/atomicity_test.go#TestLabelPlacementRejectsCanceledContextBeforeWork": [
+    "compound::tests::positioned_caption_entry_point_observes_cancellation",
+    "labeling::ordinary::selected::tests::selected_label_rejects_preexisting_cancellation"
+  ],
+  "internal/labeling/atomicity_test.go#TestLabelPlacementRejectsRepeatedEdgeAliasesWithinEachInputList": [
+    "labeling::ordinary::selected::tests::positioned_captions_reject_duplicates_within_each_edge_list"
+  ],
   "internal/labeling/atomicity_test.go#TestLabelPlacementWorkGuardRejectsOverflow": [
     "labeling::guard::tests::label_work_guard_rejects_overflow"
   ],
@@ -104,6 +111,18 @@
   "internal/labeling/atomicity_test.go#TestPlaceLabelsWorkLimitDuringOverlapRestoresExactLabelState": [
     "labeling::ordinary::tests::place_labels_work_limit_during_overlap_is_atomic"
   ],
+  "internal/labeling/atomicity_test.go#TestPlaceNewEdgeLabelsCancellationDuringOverlapRestoresExactLabelState": [
+    "labeling::ordinary::selected::tests::selected_label_cancellation_during_overlap_is_atomic"
+  ],
+  "internal/labeling/atomicity_test.go#TestPlaceNewEdgeLabelsPanicRestoresExactLabelState": [
+    "labeling::ordinary::selected::tests::selected_label_panic_during_overlap_is_atomic"
+  ],
+  "internal/labeling/atomicity_test.go#TestPlaceNewEdgeLabelsWorkLimitDuringOverlapRestoresExactLabelState": [
+    "labeling::ordinary::selected::tests::selected_label_work_limit_during_overlap_is_atomic"
+  ],
+  "internal/labeling/fixed_caption_test.go#TestPlaceNewEdgesAvoidsFixedNodeCaption": [
+    "labeling::ordinary::selected::tests::selected_label_avoids_fixed_node_caption"
+  ],
   "internal/labeling/placement_test.go#TestFindSharedSegments": [
     "labeling::ordinary::tests::shared_route_intervals_match_all_three_pinned_go_overlaps"
   ],
@@ -114,7 +133,8 @@
     "labeling::ordinary::clusters::tests::cluster_label_percentage_search_range_is_mirror_invariant"
   ],
   "internal/labeling/refine_test.go#TestLabelPlacementPreservesFixedEdgeLabelsAndReservesTheirSpace": [
-    "labeling::ordinary::tests::fixed_edge_labels_keep_position_and_reserve_space_for_other_labels"
+    "labeling::ordinary::tests::fixed_edge_labels_keep_position_and_reserve_space_for_other_labels",
+    "labeling::ordinary::selected::tests::selected_label_respects_fixed_edge_anchor_and_percentage"
   ],
   "internal/labeling/refine_test.go#TestParallelLabelRepairKeepsCompletedPlacementWhenBudgetRunsOut": [
     "labeling::ordinary::tests::parallel_label_repair_keeps_completed_placement_when_budget_runs_out"
