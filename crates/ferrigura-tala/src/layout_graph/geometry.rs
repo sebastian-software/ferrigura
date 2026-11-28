@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/layoutgraph/node.go and lib/geo/math.go.
+
+use crate::{Point, quality::Box};
+
+pub(crate) type Bounds = [[f64; 2]; 2];
+
+/// Tests open box interiors after allowing the specified strict clearance.
+pub(crate) fn boxes_overlap(first: Box, second: Box, padding: f64) -> bool {
+    if first.x >= second.right() + padding || second.x >= first.right() + padding {
+        return false;
+    }
+    first.y < second.bottom() + padding && second.y < first.bottom() + padding
+}
+
+/// Shortest Euclidean distance between the closed axis intervals of two boxes.
+pub(crate) fn bounds_distance([x, y]: Bounds, [u, v]: Bounds) -> f64 {
+    let x_gap = interval_gap(x, u);
+    let y_gap = interval_gap(y, v);
+    if x_gap == 0.0 {
+        return y_gap.abs();
+    }
+    if y_gap == 0.0 {
+        return x_gap.abs();
+    }
+    (x_gap * x_gap + y_gap * y_gap).sqrt()
+}
+
+fn interval_gap([start, end]: [f64; 2], [other_start, other_end]: [f64; 2]) -> f64 {
+    if end < other_start {
+        other_start - end
+    } else if other_end < start {
+        start - other_end
+    } else {
+        0.0
+    }
+}
+
+/// Positive for a clockwise turn and negative for a counter-clockwise turn.
+pub(crate) fn orientation(p: Point, q: Point, r: Point) -> f64 {
+    let pq_x = q.x - p.x;
+    let pq_y = q.y - p.y;
+    let pr_x = r.x - p.x;
+    let pr_y = r.y - p.y;
+    pq_y * pr_x - pq_x * pr_y
+}
+
+pub(crate) fn segments_intersect(a: Point, b: Point, c: Point, d: Point) -> bool {
+    let [abc, abd, cda, cdb] = [
+        orientation(a, b, c),
+        orientation(a, b, d),
+        orientation(c, d, a),
+        orientation(c, d, b),
+    ];
+    if abc == 0.0 && abd == 0.0 && cda == 0.0 && cdb == 0.0 {
+        return intervals_overlap([a.x, b.x], [c.x, d.x])
+            && intervals_overlap([a.y, b.y], [c.y, d.y]);
+    }
+    straddles(abc, abd) && straddles(cda, cdb)
+}
+
+fn intervals_overlap([a, b]: [f64; 2], [c, d]: [f64; 2]) -> bool {
+    go_min(a, b) <= go_max(c, d) && go_min(c, d) <= go_max(a, b)
+}
+
+fn straddles(a: f64, b: f64) -> bool {
+    a == 0.0 || b == 0.0 || (a < 0.0) != (b < 0.0)
+}
+
+/// The padded overlap predicate accepts a segment touching a corner.
+pub(crate) fn box_overlaps_line(area: Box, first: Point, second: Point, padding: f64) -> bool {
+    let left = area.x - padding;
+    let right = area.right() + padding;
+    let top = area.y - padding;
+    let bottom = area.bottom() + padding;
+    let contains = |p: Point| left <= p.x && p.x <= right && top <= p.y && p.y <= bottom;
+    if contains(first) || contains(second) {
+        return true;
+    }
+    let corners = [
+        Point { x: left, y: top },
+        Point { x: right, y: top },
+        Point {
+            x: right,
+            y: bottom,
+        },
+        Point { x: left, y: bottom },
+    ];
+    corners.into_iter().enumerate().any(|(index, point)| {
+        segments_intersect(point, corners[(index + 1) % corners.len()], first, second)
+    })
+}
+
+/// Tests whether a route crosses or overlaps a node box. A single-point
+/// tangency only counts if the point is an endpoint of the route segment.
+pub(crate) fn segment_intersects_box(
+    first: Option<Point>,
+    second: Option<Point>,
+    bounds: Option<Bounds>,
+) -> bool {
+    let (Some(first), Some(second), Some([[mut left, mut right], [mut top, mut bottom]])) =
+        (first, second, bounds)
+    else {
+        return false;
+    };
+    if left > right {
+        std::mem::swap(&mut left, &mut right);
+    }
+    if top > bottom {
+        std::mem::swap(&mut top, &mut bottom);
+    }
+    if [left, right, top, bottom].into_iter().any(f64::is_nan) {
+        return false;
+    }
+    if (first.x < left && second.x < left)
+        || (first.x > right && second.x > right)
+        || (first.y < top && second.y < top)
+        || (first.y > bottom && second.y > bottom)
+    {
+        return false;
+    }
+    let contains = |p: Point| left <= p.x && p.x <= right && top <= p.y && p.y <= bottom;
+    if contains(first) || contains(second) {
+        return true;
+    }
+
+    let mut enter = 0.0;
+    let mut exit = 1.0;
+    for (start, end, min, max) in [
+        (first.x, second.x, left, right),
+        (first.y, second.y, top, bottom),
+    ] {
+        let delta = end - start;
+        if delta == 0.0 {
+            if !(min <= start && start <= max) {
+                return false;
+            }
+            continue;
+        }
+        let mut one = (min - start) / delta;
+        let mut two = (max - start) / delta;
+        if one > two {
+            std::mem::swap(&mut one, &mut two);
+        }
+        enter = go_max(enter, one);
+        exit = go_min(exit, two);
+        if !matches!(
+            enter.partial_cmp(&exit),
+            Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+        ) {
+            return false;
+        }
+    }
+    enter < exit
+}
+
+// Rust's min/max ignore a single NaN. Go propagates it unless the selected
+// infinity dominates the comparison. Signed zero does not change predicates.
+fn go_min(a: f64, b: f64) -> f64 {
+    if a == f64::NEG_INFINITY || b == f64::NEG_INFINITY {
+        f64::NEG_INFINITY
+    } else if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.min(b)
+    }
+}
+
+fn go_max(a: f64, b: f64) -> f64 {
+    if a == f64::INFINITY || b == f64::INFINITY {
+        f64::INFINITY
+    } else if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.max(b)
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -83,6 +83,21 @@
   "internal/layoutgraph/node_test.go#TestAddNearIsSymmetricAndInitializesZeroValueNearMaps": [
     "layout_graph::reachability::tests::adding_nears_is_symmetric_idempotent_and_initializes_empty_storage"
   ],
+  "internal/layoutgraph/node_test.go#TestBoxesOverlapWithPadding": [
+    "layout_graph::geometry::tests::box_overlap_uses_open_boundaries_and_symmetric_padding"
+  ],
+  "internal/layoutgraph/node_test.go#TestIntersects": [
+    "layout_graph::geometry::tests::segment_intersection_is_symmetric_for_closed_endpoints_and_collinear_spans"
+  ],
+  "internal/layoutgraph/node_test.go#TestNodeDistance": [
+    "layout_graph::geometry::tests::node_distance_is_the_shortest_closed_box_or_point_gap"
+  ],
+  "internal/layoutgraph/node_test.go#TestOrientation": [
+    "layout_graph::geometry::tests::orientation_preserves_clockwise_sign_and_collinearity"
+  ],
+  "internal/layoutgraph/node_test.go#TestPassesThrough": [
+    "layout_graph::geometry::tests::route_passes_through_a_node_when_it_exits_or_crosses_the_body"
+  ],
   "internal/layoutgraph/node_test.go#TestReachableNodes": [
     "layout_graph::reachability::tests::reachable_nodes_follow_edges_through_connected_and_cyclic_components"
   ],
@@ -95,6 +110,9 @@
   "internal/layoutgraph/node_test.go#TestReachableNodesWithContainers": [
     "layout_graph::reachability::tests::edge_reachability_does_not_implicitly_walk_containers"
   ],
+  "internal/layoutgraph/node_test.go#TestSegmentIntersectsBoxIsSymmetric": [
+    "layout_graph::geometry::tests::segment_box_clipping_is_symmetric_and_distinguishes_corner_tangency"
+  ],
   "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryCancellationIsObservedInsideParentWalk": [
     "layout_graph::ancestry::tests::ancestry_walk_observes_cancellation_inside_parent_hops"
   ],
@@ -106,6 +124,9 @@
   ],
   "internal/layoutgraph/resource_cancellation_test.go#TestSplitSubgraphsPreservesDuplicateEdgeDeduplication": [
     "layout_graph::reachability::tests::graph_splitting_deduplicates_records_and_keeps_distinct_parallel_edges"
+  ],
+  "internal/layoutgraph/segment_box_parity_test.go#TestSegmentIntersectsBoxReferenceParity": [
+    "layout_graph::geometry::tests::segment_box_clipping_matches_seeded_legacy_special_value_cases"
   ],
   "internal/limits/fastpath_test.go#TestOptimizationWorkGuardFastPathMatchesReference": [
     "limits::optimization::tests::optimization_fast_path_matches_reference"

@@ -22,6 +22,7 @@ const LABEL_PADDING: f64 = 5.0;
 mod ancestry;
 mod compound_placement;
 pub(crate) use compound_placement::orientation::OrientationTrial;
+pub(crate) mod geometry;
 pub(crate) use compound_placement::routing::CompoundRoutingOrder;
 pub use compound_placement::{FittedContainer, HerdSide, PlacedBody, PlacedContainer};
 pub(crate) mod cluster_workspace;

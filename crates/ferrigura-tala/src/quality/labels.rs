@@ -212,10 +212,7 @@ fn node_overlap_area(
 }
 
 pub(crate) fn overlaps(first: Box, second: Box, padding: f64) -> bool {
-    first.x < second.right() + padding
-        && second.x < first.right() + padding
-        && first.y < second.bottom() + padding
-        && second.y < first.bottom() + padding
+    crate::layout_graph::geometry::boxes_overlap(first, second, padding)
 }
 
 pub(crate) fn covers(outer: Box, inner: Box) -> bool {

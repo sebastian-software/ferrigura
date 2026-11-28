@@ -7,7 +7,7 @@
 // See internal/labeling/{model,placement,guard}.go,
 // internal/nodeshape/policy.go, and lib/label/label.go.
 
-use crate::layout_graph::{Label, LayoutGraph};
+use crate::layout_graph::{Label, LayoutGraph, geometry::box_overlaps_line};
 use crate::{Error, Point};
 
 use super::{Box, PADDING, overlaps, spend};
@@ -260,7 +260,7 @@ impl Obstacles<'_> {
         for points in self.paths {
             spend(remaining, points.len())?;
             for pair in points.windows(2) {
-                if intersects_box(area, pair[0], pair[1], PADDING - 1.0) {
+                if box_overlaps_line(area, pair[0], pair[1], PADDING - 1.0) {
                     score += 1;
                 }
             }
@@ -298,46 +298,4 @@ fn pad(body: Box, clearance: f64) -> Box {
         width: body.width + 2.0 * clearance,
         height: body.height + 2.0 * clearance,
     }
-}
-
-fn intersects_box(area: Box, a: Point, b: Point, padding: f64) -> bool {
-    let bounds = [
-        area.x - padding,
-        area.y - padding,
-        area.right() + padding,
-        area.bottom() + padding,
-    ];
-    if [a, b]
-        .into_iter()
-        .any(|p| bounds[0] <= p.x && p.x <= bounds[2] && bounds[1] <= p.y && p.y <= bounds[3])
-    {
-        return true;
-    }
-    let [left, top, right, bottom] = bounds;
-    let corners = [
-        Point { x: left, y: top },
-        Point { x: right, y: top },
-        Point {
-            x: right,
-            y: bottom,
-        },
-        Point { x: left, y: bottom },
-    ];
-    corners
-        .iter()
-        .zip(corners.iter().cycle().skip(1))
-        .any(|(&p, &q)| intersects(p, q, a, b))
-}
-
-fn intersects(a: Point, b: Point, c: Point, d: Point) -> bool {
-    let turn = |p: Point, q: Point, r: Point| (q.y - p.y) * (r.x - p.x) - (q.x - p.x) * (r.y - p.y);
-    let [abc, abd, cda, cdb] = [turn(a, b, c), turn(a, b, d), turn(c, d, a), turn(c, d, b)];
-    if [abc, abd, cda, cdb].into_iter().all(|side| side == 0.0) {
-        return a.x.min(b.x) <= c.x.max(d.x)
-            && c.x.min(d.x) <= a.x.max(b.x)
-            && a.y.min(b.y) <= c.y.max(d.y)
-            && c.y.min(d.y) <= a.y.max(b.y);
-    }
-    let straddles = |p: f64, q: f64| p == 0.0 || q == 0.0 || (p < 0.0) != (q < 0.0);
-    straddles(abc, abd) && straddles(cda, cdb)
 }
