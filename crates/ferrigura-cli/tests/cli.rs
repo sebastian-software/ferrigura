@@ -9,6 +9,30 @@ use std::process::{Command, Output, Stdio};
 const PIE: &str = "pie title Pets\n  \"Dogs\" : 386\n  \"Cats\" : 85\n";
 
 #[test]
+fn reports_notices_for_the_layout_engines_in_this_build() {
+    let output = run(&["--licenses"], "");
+    assert!(output.status.success(), "{}", stderr(&output));
+    let notice = stdout(&output);
+    assert!(notice.contains("ELK Layered (EPL-2.0)"));
+    assert!(notice.contains(ferrigura_elk::LICENSE_TEXT));
+    assert_eq!(
+        notice.contains("TALA (MPL-2.0)"),
+        cfg!(feature = "experimental-tala")
+    );
+    #[cfg(feature = "experimental-tala")]
+    {
+        if let Some(revision) = ferrigura_tala::SOURCE_REVISION {
+            assert!(notice.contains(&format!("/tree/{revision}/crates/ferrigura-tala")));
+        } else {
+            assert!(notice.contains("TALA Rust source repository:"));
+        }
+        assert!(notice.contains(ferrigura_tala::SOURCE_NOTICE));
+        assert!(notice.contains(ferrigura_tala::LICENSE_TEXT));
+        assert!(notice.contains(ferrigura_tala::GO_LICENSE_TEXT));
+    }
+}
+
+#[test]
 fn animation_is_optional_and_has_validated_speed_and_order() {
     let text = "flowchart LR\n A --> B\n B --> C\n";
     let animated = run(&["--id", "drawing", "--animate"], text);

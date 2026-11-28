@@ -9,6 +9,15 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 #[doc(hidden)]
+pub const LICENSE_TEXT: &str = include_str!("../LICENSE");
+#[doc(hidden)]
+pub const GO_LICENSE_TEXT: &str = include_str!("../LICENSE-GO");
+#[doc(hidden)]
+pub const SOURCE_NOTICE: &str = include_str!("../NOTICE.md");
+#[doc(hidden)]
+pub const SOURCE_REVISION: Option<&str> = option_env!("FERRIGURA_TALA_SOURCE_REVISION");
+
+#[doc(hidden)]
 pub mod balance;
 #[doc(hidden)]
 pub mod compound;

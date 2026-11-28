@@ -8,15 +8,19 @@ const root = path.resolve(import.meta.dirname, '../..');
 const talaCrate = 'crates/ferrigura-tala';
 export const packageTala = process.env.FERRIGURA_PACKAGE_TALA === '1';
 
-export function talaSourceUrl() {
+function checkedSourceRevision() {
   const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
   const revision = git(['rev-parse', 'HEAD']);
-  assert.match(revision, /^[0-9a-f]{40}$/);
   assert.equal(
     git(['status', '--porcelain', '--untracked-files=normal', '--', talaCrate]),
     '',
     'Commit the TALA source before building packages that link to the covered revision'
   );
+  return revision;
+}
+
+export function talaSourceUrl(revision = checkedSourceRevision()) {
+  assert.match(revision, /^[0-9a-f]{40}$/);
   return `https://github.com/sebastian-software/ferrigura/tree/${revision}/${talaCrate}`;
 }
 

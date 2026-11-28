@@ -1,5 +1,6 @@
 import { NATIVE_TARGETS } from 'ferramenta-native/targets';
 import path from 'node:path';
+import { talaSmoke, verifyReleaseNotices } from './scripts/verify-release-notices.mjs';
 const root = import.meta.dirname;
 export default {
   name: 'ferrigura',
@@ -22,11 +23,12 @@ export default {
     platformMaxUnpackedSize: { default: 16_000_000, 'win32-x64-msvc': 22_000_000 },
   },
   consumer: {
-    smoke: `import { render, Renderer } from '@ferrigura/core'; import manifest from '@ferrigura/core/package.json' with { type: 'json' }; const text = 'graph TD; A-->B'; const renderer = new Renderer(); if (!manifest.version || !render(text).includes('<svg') || !renderer.render(text).includes('<svg') || !renderer.render(text).includes('<svg')) throw new Error('Packed consumer mismatch');`,
+    smoke: talaSmoke,
   },
   release: {
     repository: 'https://github.com/sebastian-software/ferrigura',
     tagPrefix: 'v',
+    verifyPublic: verifyReleaseNotices,
     ci: {
       requiredJobs: ['lint', 'test', 'rust', 'minimum-rust', 'snapshots', 'port-geometry'],
       platformJobs: NATIVE_TARGETS.map(({ id }) => ({
