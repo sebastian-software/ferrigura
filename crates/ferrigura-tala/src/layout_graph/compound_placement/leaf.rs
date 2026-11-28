@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::fitting::{fit, position_children};
+use super::orientation::direct_compound_component;
 use super::{
     FittedContainer, Herds, MAX_NEAR_WORK, NodeNears, PlacedBody, Scope, ScopePlan, Visit,
 };
@@ -113,6 +114,7 @@ pub(super) struct LocalInputs<'a> {
 pub(super) struct ScopedChildren {
     pub bodies: Vec<PlacedBody>,
     pub fences: Vec<(i64, Option<HerdFence>)>,
+    pub mirrored: HashMap<i64, Vec<PlacedBody>>,
 }
 
 pub(super) fn place_children(
@@ -131,6 +133,7 @@ pub(super) fn place_children(
     let mut boxes = Vec::with_capacity(components.len());
     let mut numeric_ids = Vec::with_capacity(scope.nodes.len());
     let mut fences = Vec::with_capacity(scope.nodes.len());
+    let mut mirrored = HashMap::new();
     for component in &components {
         let part = MeasuredComponent::project_scope(
             state.input,
@@ -162,7 +165,15 @@ pub(super) fn place_children(
             });
         let mut placed =
             optimize_scoped_bodies(&part.graph, seed, part.order(), &nears, &herd_sides, frames)?;
-        if !framed {
+        if let Some((descendants, _)) = &geometry {
+            mirrored.extend(direct_compound_component(
+                state,
+                scope,
+                &part,
+                &mut placed.nodes,
+                descendants,
+            )?);
+        } else {
             direct_flat_component(&part.graph, &mut placed.nodes)?;
         }
         fences.extend(part.node_ids.iter().copied().zip(placed.fences));
@@ -194,7 +205,11 @@ pub(super) fn place_children(
             height: body.height,
         })
         .collect();
-    Ok(ScopedChildren { bodies, fences })
+    Ok(ScopedChildren {
+        bodies,
+        fences,
+        mirrored,
+    })
 }
 
 fn frame_geometry(
@@ -286,21 +301,6 @@ fn frame_geometry(
             original_from: resolve(edge.original_from)?,
             original_to: resolve(edge.original_to)?,
         });
-    }
-    // Direct frame attachments can trigger a recursive mirroring trial when
-    // edges are restored. Descendant-to-descendant edges leave no such votes.
-    for edge in &scope.edges {
-        if !local.contains_key(&edge.from) {
-            continue;
-        }
-        let index = state.edge_slots[&edge.id];
-        let authored = &state.authored.edges[index];
-        if authored.source_arrow != authored.target_arrow
-            && (state.authored.nodes[authored.from].id == edge.from
-                || state.authored.nodes[authored.to].id == edge.to)
-        {
-            return Err(Error::UnsupportedGraph);
-        }
     }
     Ok((descendants, abductions))
 }

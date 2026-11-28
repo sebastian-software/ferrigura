@@ -13,6 +13,7 @@ use crate::Error;
 pub(super) mod fitting;
 mod herding;
 pub(super) mod leaf;
+mod orientation;
 pub(super) mod routing;
 pub(super) mod workspace;
 pub use fitting::{FittedContainer, PlacedBody, PlacedContainer};

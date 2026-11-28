@@ -88,7 +88,11 @@ pub(in crate::layout_graph) fn place_all(
         }
         let mut nodes = Vec::new();
         for frame in direct.bodies {
-            if let Some(interior) = interiors.get(&frame.id) {
+            if let Some(interior) = direct
+                .mirrored
+                .get(&frame.id)
+                .or_else(|| interiors.get(&frame.id))
+            {
                 let mut contents = interior.clone();
                 position_children(&projected, &node_slots, &frame, &mut contents)?;
                 nodes.push(frame);

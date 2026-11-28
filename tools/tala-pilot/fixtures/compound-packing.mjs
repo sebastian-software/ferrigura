@@ -58,3 +58,34 @@ export function mixedCompound() {
   });
   return graph;
 }
+
+export function mirroredCompound(axis) {
+  const graph = mixedCompound();
+  graph.edges.at(-1).sourceArrow = false;
+  const dimensions =
+    axis === 'x'
+      ? [
+          [138, 78],
+          [65, 99],
+          [121, 94],
+          [128, 94],
+          [113, 69],
+          [138, 63],
+          [75, 90],
+          [90, 61],
+        ]
+      : [
+          [56, 113],
+          [166, 52],
+          [165, 98],
+          [56, 107],
+          [117, 65],
+          [153, 63],
+          [141, 43],
+          [167, 108],
+        ];
+  for (const [i, node] of graph.nodes.filter(({ isGroup }) => !isGroup).entries()) {
+    [node.width, node.height] = dimensions[i];
+  }
+  return graph;
+}

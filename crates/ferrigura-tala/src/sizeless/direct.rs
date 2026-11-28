@@ -130,7 +130,7 @@ pub fn direct_flat_component(graph: &Graph, bodies: &mut [NodeGeometry]) -> Resu
     Ok(())
 }
 
-pub(super) fn directed_mirror_axes(
+pub(crate) fn directed_mirror_axes(
     bodies: &[NodeGeometry],
     directed: impl IntoIterator<Item = [usize; 2]>,
     preferred: Option<i32>,

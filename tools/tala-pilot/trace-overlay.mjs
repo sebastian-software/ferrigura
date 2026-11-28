@@ -94,6 +94,13 @@ if (mode === 'tree-routing') {
   execFileSync('gofmt', ['-w', tracedCoordinator]);
   replace[coordinator] = tracedCoordinator;
 }
+if (mode === 'placement-bodies') {
+  const direct = join(root, 'd2layouts/d2talalayout/internal/placement/direct.go');
+  const tracedDirect = join(dest, 'compound-direct-overlay.go');
+  await writeFile(tracedDirect, tracePlacementDirections(await readFile(direct, 'utf8')));
+  execFileSync('gofmt', ['-w', tracedDirect]);
+  replace[direct] = tracedDirect;
+}
 await writeFile(join(dest, 'overlay.json'), JSON.stringify({ Replace: replace }));
 
 function replaceOnce(source, match, replacement) {
@@ -220,6 +227,23 @@ function traceTreePlacement(source) {
     'tracePilotTreePlacement("before", g, container)\n' +
       '\terr := placeTreesWithWorkLimit(ctx, g, container, limits.MaxPlaceTreesWorkUnits)\n' +
       '\tif err == nil { tracePilotTreePlacement("after", g, container) }\n\treturn err'
+  );
+}
+
+function tracePlacementDirections(source) {
+  const imports = '\t"cmp"\n';
+  const mirror =
+    '\tif !options.checkEdgeLength {\n\t\treturn mirrorAxes(ctx, graph, transforms.mirrorX, transforms.mirrorY)\n\t}';
+  return replaceOnce(
+    replaceOnce(source, imports, imports + '\t"fmt"\n\t"os"\n'),
+    mirror,
+    '\tif !options.checkEdgeLength && os.Getenv("TALA_PILOT_TRACE_COMPOUND_DIRECTIONS") == "1" {\n' +
+      '\t\tfor _, node := range nodes {\n' +
+      '\t\t\tif node.IsContainer() {\n' +
+      '\t\t\t\tfmt.Fprintf(os.Stderr, "TALA_PILOT_COMPOUND_DIRECTIONS %v %v\\n", transforms.mirrorX, transforms.mirrorY)\n' +
+      '\t\t\t\tbreak\n' +
+      '\t\t\t}\n\t\t}\n\t}\n' +
+      mirror
   );
 }
 
