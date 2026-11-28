@@ -12,6 +12,7 @@ use super::{
 };
 use crate::Error;
 use crate::limits::{CancelReason, scoring::ScoringPoll};
+use crate::sizeless::refinement::GraphScoreOptions;
 use crate::sizeless::refinement::session::workers::{WORKER_INVARIANT_FAILURE, helper_count};
 use crate::sizeless::sized_cost::ScoringChecks;
 
@@ -93,6 +94,55 @@ fn eligible_inline_worker_panics_preserve_only_the_source_invariant_marker() {
     );
 }
 
+#[test]
+fn shared_graph_rounds_match_inline_in_all_source_scoring_modes() {
+    with_large_refinement(|refinement| {
+        assert!(helper_count(refinement.order.len(), refinement.edges.len(), 8) > 0);
+    });
+    for (options, [arm, x86]) in [
+        (
+            NodeScoreOptions::sized(true).into(),
+            [0x4161_2dce_9ac4_1da5, 0x4161_2dce_9ac4_1da5],
+        ),
+        (
+            NodeScoreOptions {
+                include_sizes: false,
+                enforce_gap: false,
+                penalize_direction: true,
+            }
+            .into(),
+            [0x4138_c1fb_2745_738c, 0x4138_c1fb_2745_738d],
+        ),
+        (
+            GraphScoreOptions {
+                node: NodeScoreOptions::sized(false),
+                restore_symmetry_children: false,
+            },
+            [0x4161_2dce_aa01_1174, 0x4161_2dce_aa01_1174],
+        ),
+    ] {
+        let score = |workers| {
+            with_large_refinement(|refinement| {
+                refinement
+                    .score_with_worker_context(&mut Work::new(u64::MAX), options, workers, || {
+                        Cancellation::None
+                    })
+                    .unwrap()
+                    .to_bits()
+            })
+        };
+        let inline = score(1);
+        if cfg!(target_arch = "aarch64") {
+            assert_eq!(inline, arm);
+        } else if cfg!(target_arch = "x86_64") {
+            assert_eq!(inline, x86);
+        }
+        for _ in 0..20 {
+            assert_eq!(score(8), inline);
+        }
+    }
+}
+
 struct InvariantPayload(Arc<AtomicBool>);
 
 impl fmt::Display for InvariantPayload {
@@ -131,7 +181,7 @@ fn assert_sanitized_panic(refinement: &Refinement<'_>, options: NodeScoreOptions
     assert!(refinement.edge_length_cache.get(key).is_none());
 }
 
-fn with_large_refinement(run: impl FnOnce(&Refinement<'_>)) {
+fn with_large_refinement<R>(run: impl FnOnce(&Refinement<'_>) -> R) -> R {
     let (graph, bodies, order, layout_graph) = large_edge_length_graph();
     let topology = TreePreprocess::from_authored(&layout_graph);
     let mut refinement =
@@ -144,7 +194,7 @@ fn with_large_refinement(run: impl FnOnce(&Refinement<'_>)) {
         Vec::new(),
     ));
     refinement.configure_compound_scorer().unwrap();
-    run(&refinement);
+    run(&refinement)
 }
 
 #[test]

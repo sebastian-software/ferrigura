@@ -117,9 +117,11 @@ impl FrameCosts {
         &self,
         frame: usize,
         positions: &[NodeGeometry],
-        scan: PairScan<'_>,
+        mut scan: PairScan<'_>,
+        restore_children: bool,
         work: &mut Work,
     ) -> Result<f64, Error> {
+        scan.restored_children = restore_children;
         self.symmetry_at(
             self.frame_ids[frame],
             positions,
@@ -146,7 +148,7 @@ impl FrameCosts {
         let mut used = vec![false; self.abductions.len()];
         let mut members = SymmetryMembers::new(set_threshold);
         let is_container = topology.children.contains_key(&Some(node));
-        if is_container && self.restored {
+        if is_container && self.restored && scan.restored_children {
             for (index, child) in topology.children[&Some(node)].iter().enumerate() {
                 scan.at(index)?;
                 let mut protrudes = false;

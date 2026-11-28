@@ -185,6 +185,7 @@ fn cancellation_in_symmetry_pair_scan_returns_no_matches() {
             Ok(())
         };
         let scan = PairScan {
+            restored_children: true,
             cell: 0.0,
             checkpoint: Some(&checkpoint),
         };

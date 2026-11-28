@@ -42,6 +42,21 @@ const CROSSING_COST_WEIGHT: f64 = 0.110_592;
 const ROUTING_PADDING: f64 = 1000.0;
 
 #[derive(Clone, Copy)]
+struct GraphScoreOptions {
+    node: NodeScoreOptions,
+    restore_symmetry_children: bool,
+}
+
+impl From<NodeScoreOptions> for GraphScoreOptions {
+    fn from(node: NodeScoreOptions) -> Self {
+        Self {
+            node,
+            restore_symmetry_children: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct GraphScore {
     edge_length: f64,
     crossings: u32,
@@ -711,7 +726,7 @@ impl<'a> Refinement<'a> {
                     node,
                     &self.nodes,
                     work,
-                    options,
+                    options.into(),
                     checks,
                     cancellation,
                 )?;
@@ -725,11 +740,12 @@ impl<'a> Refinement<'a> {
     fn score_with_worker_context<'context>(
         &self,
         work: &mut Work,
-        options: NodeScoreOptions,
+        options: impl Into<GraphScoreOptions>,
         workers: usize,
         context: impl Fn() -> Cancellation<'context> + Sync,
     ) -> Result<f64, Error> {
-        self.memoized_graph_score(work, options, context(), |work, _| {
+        let options = options.into();
+        self.memoized_graph_score(work, options.node, context(), |work, _| {
             self.graph_score_sum_with_context(work, options, workers, context)
         })
     }
@@ -793,13 +809,13 @@ impl<'a> Refinement<'a> {
         options: NodeScoreOptions,
         workers: usize,
     ) -> Result<f64, Error> {
-        self.graph_score_sum_with_context(work, options, workers, || Cancellation::None)
+        self.graph_score_sum_with_context(work, options.into(), workers, || Cancellation::None)
     }
 
     fn graph_score_sum_with_context<'context>(
         &self,
         work: &mut Work,
-        options: NodeScoreOptions,
+        options: GraphScoreOptions,
         workers: usize,
         context: impl Fn() -> Cancellation<'context> + Sync,
     ) -> Result<f64, Error> {
@@ -844,7 +860,7 @@ impl<'a> Refinement<'a> {
             node,
             &self.nodes,
             work,
-            options,
+            options.into(),
             ScoringChecks(None),
             Cancellation::None,
         )
@@ -1411,7 +1427,7 @@ impl EdgeCost {
         node: usize,
         nodes: &[NodeGeometry],
         work: &mut Work,
-        options: NodeScoreOptions,
+        options: GraphScoreOptions,
         checks: ScoringChecks<'_>,
         cancellation: Cancellation<'_>,
     ) -> Result<f64, Error> {
@@ -1429,15 +1445,21 @@ impl EdgeCost {
             Cancellation::None => ScoringChecks(None),
             _ => ScoringChecks(Some(&check_node)),
         };
-        let edge = self.score_with_checks(node, nodes, work, options, node_checks)?;
-        if !options.include_sizes {
+        let edge = self.score_with_checks(node, nodes, work, options.node, node_checks)?;
+        if !options.node.include_sizes {
             return Ok(edge);
         }
         if !matches!(cancellation, Cancellation::None) {
             // ColumnCrossingCost has a preflight even for ordinary non-tables.
             ScoringPoll::new(cancellation).map_err(|_| Error::Cancelled)?;
         }
-        let symmetry = self.symmetry_with_checks(node, nodes, work, checks)?;
+        let symmetry = self.symmetry_for_graph_score(
+            node,
+            nodes,
+            work,
+            checks,
+            options.restore_symmetry_children,
+        )?;
         Ok(self.edge_length_term(node, edge, symmetry))
     }
 }

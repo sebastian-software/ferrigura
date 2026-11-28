@@ -33,9 +33,20 @@ impl EdgeCost {
         work: &mut Work,
         checks: ScoringChecks<'_>,
     ) -> Result<f64, Error> {
+        self.symmetry_for_graph_score(node, nodes, work, checks, true)
+    }
+
+    pub(in crate::sizeless) fn symmetry_for_graph_score(
+        &self,
+        node: usize,
+        nodes: &[NodeGeometry],
+        work: &mut Work,
+        checks: ScoringChecks<'_>,
+        restore_children: bool,
+    ) -> Result<f64, Error> {
         let scan = PairScan::with_checks(self.cell_size, checks);
         if let Some(frames) = &self.frames {
-            frames.symmetry(node, nodes, scan, work)
+            frames.symmetry(node, nodes, scan, restore_children, work)
         } else {
             self.symmetry_inner(node, nodes, true, scan, work)
         }
@@ -157,6 +168,7 @@ impl<N> SymmetryBody<N> {
 
 #[derive(Clone, Copy)]
 pub(super) struct PairScan<'a> {
+    pub(super) restored_children: bool,
     cell: f64,
     checkpoint: Option<&'a dyn Fn() -> Result<(), Error>>,
 }
@@ -164,6 +176,7 @@ pub(super) struct PairScan<'a> {
 impl PairScan<'_> {
     pub(super) fn with_checks(cell: f64, checks: ScoringChecks<'_>) -> PairScan<'_> {
         PairScan {
+            restored_children: true,
             cell,
             checkpoint: checks.0,
         }

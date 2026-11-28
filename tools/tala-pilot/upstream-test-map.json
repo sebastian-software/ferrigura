@@ -423,6 +423,9 @@
   "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthHelpers": [
     "sizeless::refinement::session::workers::tests::graph_edge_length_helper_limits_follow_source_chunks_and_work"
   ],
+  "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedEvaluationMatchesInline": [
+    "sizeless::refinement::session::tests::checked::workers::shared_graph_rounds_match_inline_in_all_source_scoring_modes"
+  ],
   "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedEvaluationReportsCancellation": [
     "sizeless::refinement::session::tests::checked::workers::shared_graph_scoring_reports_cancellation_without_caching_partials"
   ],
