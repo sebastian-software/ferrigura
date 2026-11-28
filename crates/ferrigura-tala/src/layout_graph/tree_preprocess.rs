@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
-use super::{LayoutEdge, LayoutGraph, Shape};
+use super::{LayoutEdge, LayoutGraph, Shape, reachability};
 use crate::Error;
 
 const MAX_WORK: usize = 61_440_000;
@@ -254,25 +254,26 @@ impl<'a> Preprocessing<'a> {
             return Ok(());
         }
         let in_scope: HashSet<_> = scope.iter().copied().collect();
-        let mut seen = HashSet::new();
         for table in tables {
             self.charge(1)?;
-            if !seen.insert(table) {
+            if terminal[table] {
                 continue;
             }
-            let mut queue = vec![table];
-            let mut head = 0;
-            while head < queue.len() {
-                let node = queue[head];
-                head += 1;
+            let incident = &self.state.incident;
+            let graph = self.graph;
+            let reached = reachability::reachable(
+                table,
+                |node| {
+                    incident[node]
+                        .iter()
+                        .map(move |&edge| opposite(node, &graph.edges[edge]))
+                },
+                |adjacent| in_scope.contains(&adjacent),
+                &mut || charge_work(&mut self.work, 1),
+            )?;
+            for node in reached {
+                self.charge(1)?;
                 terminal[node] = true;
-                self.charge(2 + self.state.incident[node].len())?;
-                for &edge in &self.state.incident[node] {
-                    let adjacent = opposite(node, &self.graph.edges[edge]);
-                    if in_scope.contains(&adjacent) && seen.insert(adjacent) {
-                        queue.push(adjacent);
-                    }
-                }
             }
         }
         Ok(())
@@ -578,12 +579,16 @@ impl<'a> Preprocessing<'a> {
     }
 
     fn charge(&mut self, work: usize) -> Result<(), Error> {
-        self.work = self.work.saturating_add(work);
-        if self.work > MAX_WORK {
-            return Err(Error::WorkLimit);
-        }
-        Ok(())
+        charge_work(&mut self.work, work)
     }
+}
+
+fn charge_work(used: &mut usize, work: usize) -> Result<(), Error> {
+    *used = used.saturating_add(work);
+    if *used > MAX_WORK {
+        return Err(Error::WorkLimit);
+    }
+    Ok(())
 }
 
 fn opposite(node: usize, edge: &LayoutEdge) -> usize {

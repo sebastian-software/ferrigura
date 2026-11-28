@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from D2 TALA b463ea5, internal/placement/node_placement.go.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use serde::Serialize;
 
@@ -10,7 +10,7 @@ use super::orientation::{OrientationTrial, direct_compound_component, orient_sou
 use super::{
     FittedContainer, Herds, MAX_NEAR_WORK, NodeNears, PlacedBody, Scope, ScopePlan, Visit,
 };
-use crate::layout_graph::{Component, LayoutGraph};
+use crate::layout_graph::{Component, LayoutGraph, reachability};
 use crate::sizeless::HerdFence;
 use crate::sizeless::measured::MeasuredComponent;
 use crate::sizeless::{
@@ -338,37 +338,22 @@ fn split_components(scope: &Scope, hints: &[NodeNears], state: &LocalInputs<'_>)
             .expect("scope owns near")
             .extend(&hint.nears);
     }
-    let mut seen = HashSet::new();
-    let mut local_component = HashMap::new();
-    let mut components = Vec::new();
-    for &start in &scope.nodes {
-        if !seen.insert(start) {
-            continue;
-        }
-        let slot = components.len();
-        let mut component = Component {
-            nodes: Vec::new(),
-            edges: Vec::new(),
-        };
-        let mut pending = vec![start];
-        let mut cursor = 0;
-        while let Some(node) = pending.get(cursor).copied() {
-            cursor += 1;
-            local_component.insert(node, slot);
-            component.nodes.push(state.node_slots[&node]);
-            pending.extend(
-                adjacency[&node]
-                    .iter()
-                    .copied()
-                    .filter(|id| seen.insert(*id)),
-            );
-        }
-        components.push(component);
-    }
-    for edge in &scope.edges {
-        components[local_component[&edge.from]]
+    reachability::split(
+        scope.nodes.iter().copied(),
+        scope
             .edges
-            .push(state.edge_slots[&edge.id]);
-    }
-    components
+            .iter()
+            .map(|edge| (state.edge_slots[&edge.id], edge.from, edge.to)),
+        |node| adjacency[&node].iter().copied(),
+    )
+    .into_iter()
+    .map(|group| Component {
+        nodes: group
+            .nodes
+            .into_iter()
+            .map(|id| state.node_slots[&id])
+            .collect(),
+        edges: group.edges,
+    })
+    .collect()
 }

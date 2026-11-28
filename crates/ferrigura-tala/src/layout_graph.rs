@@ -34,6 +34,7 @@ pub use ordinary_placement::first_candidates_checkpoint as cluster_sized_candida
 pub use ordinary_placement::sized_phase_checkpoint as cluster_sized_phase_checkpoint;
 pub use ordinary_placement::tree_routing_checkpoint as ordinary_tree_routing_checkpoint;
 mod prescale;
+mod reachability;
 pub(crate) mod tree_preprocess;
 pub use cluster_workspace::Capture as ClusterPlacementCapture;
 pub use ordinary_trees::proof::{
@@ -240,42 +241,20 @@ impl LayoutGraph {
     /// Splits ordinary flat topology using Go's breadth-first incident order
     /// for nodes and the original graph order for edges.
     pub(crate) fn flat_components(&self) -> Vec<Component> {
-        let mut membership = vec![None; self.nodes.len()];
-        let mut components = Vec::new();
-        for start in 0..self.nodes.len() {
-            if membership[start].is_some() {
-                continue;
-            }
-            let index = components.len();
-            let mut component = Component {
-                nodes: vec![start],
-                edges: Vec::new(),
-            };
-            membership[start] = Some(index);
-            let mut head = 0;
-            while let Some(&node) = component.nodes.get(head) {
-                for &edge in &self.nodes[node].incident_edges {
-                    let edge = &self.edges[edge];
-                    let other = if node == edge.from {
-                        edge.to
-                    } else {
-                        edge.from
-                    };
-                    if membership[other].is_none() {
-                        membership[other] = Some(index);
-                        component.nodes.push(other);
-                    }
-                }
-                head += 1;
-            }
-            components.push(component);
-        }
-        for (index, edge) in self.edges.iter().enumerate() {
-            let component =
-                membership[edge.from].expect("translated endpoints belong to a component");
-            components[component].edges.push(index);
-        }
-        components
+        reachability::split(
+            0..self.nodes.len(),
+            self.edges
+                .iter()
+                .enumerate()
+                .map(|(index, edge)| (index, edge.from, edge.to)),
+            |node| reachability::incident_neighbors(self, node),
+        )
+        .into_iter()
+        .map(|group| Component {
+            nodes: group.nodes,
+            edges: group.edges,
+        })
+        .collect()
     }
 
     /// Translates the measured graph into the state supplied to each seed.
