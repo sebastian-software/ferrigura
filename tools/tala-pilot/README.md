@@ -112,9 +112,11 @@ node tools/tala-pilot/check-end-to-end.mjs \
 ```
 
 The command prints a JSON result for every fixture and exits nonzero when
-any case differs or fails. For diagnosis, pass `--case` followed by one
-fixture path relative to `fixtures/`. The fixed-seed replay also verifies the saved captures
-used by the stage fixtures and website.
+any case differs or fails. Pass `--explicit-seeds` to run the native configured
+engine with seeds 1, 2, and 3 separately on every fixture. It compares ordered
+geometry and paints both captures with the same Ferrigura painter, then records
+each seed in the JSON report. For diagnosis, pass `--case` followed by a path
+relative to `fixtures/`.
 
 ## Check the upstream correctness suite
 
@@ -132,7 +134,7 @@ node tools/tala-pilot/check-upstream-tests.mjs \
 Use `--require-complete` to fail when any correctness declaration is
 unmapped. The **TALA parity** GitHub Actions workflow runs the unchanged
 Go suite, checks the map with `--require-complete`, and runs the full
-end-to-end comparison. The workflow is manually dispatched and publishes
+end-to-end comparison with explicit seeds. The workflow is manually dispatched and publishes
 both reports. Its status is independent of the routine repository checks.
 
 ## Replay placement and routing stages
@@ -335,6 +337,14 @@ compares lane reassignment, work, and cancellation polls on positioned routes.
 The `compound-duplicate-lanes.mmd` fixture exercises an outside lane on a
 compound connector, including a reversed duplicate, in the public layout.
 
+`check-flavor-budget.mjs` exercises the route coordinator against the pinned
+sequential Go scheduler. The matrix compares selected flavor, error, and
+aggregate units with different per-flavor and aggregate ceilings. The native
+materializer charges the winning flavor's remaining allowance. The raw route
+matrix separately compares constructor work and the routes produced by every
+variant. The coordinator matrix uses scripted workers, so it measures
+resource coordination independently of the geometry kernels' total charges.
+
 `check-route-search-work.mjs` compares the weighted search guard's accepted
 units, next poll boundary, and error on every case of the pinned bulk-step
 matrix. The Rust counterparts also check cancellation precedence, allocation-free
@@ -358,10 +368,12 @@ geometry, where the external route inventory carries the ownership decision.
 `check-loop-scope.mjs` takes the pinned D2 checkout and compares the painted
 collision pairs, work, and repair decisions on positioned loop scopes. Pass
 the Ferrigura example executable and Rust pilot as the second and third
-arguments to check both isolated multi-loop diagrams through layout.
-The accepted retry separates two loops across opposite corners. The rejected
-retry keeps the incumbent when a collision pair gets worse even though the
-aggregate conflict count falls. Both diagrams are in the public geometry and SVG suite.
+arguments to check the isolated and connected rectangular diagrams through
+layout. The connected cases cover a clean graph, a retry that changes
+multiple hosts, a host with mixed arrowheads, and a wide loop reserve that
+affects placement. A retry can reduce the total number of conflicts and
+still be rejected when it worsens an individual collision pair. The
+diagrams are also in the public geometry and SVG suite.
 
 `check-shortcut-routes.mjs` runs the pinned shortcut fixtures against the
 native transaction and checks path order, cancellation, and protection for
@@ -530,7 +542,8 @@ uses seed 1 and checks the assembled stages through the test runner. The
 public default multi-seed renderer has its own comparison.
 
 The generated [raw routing matrix](./check-raw-route-matrix.mjs) checks all
-three flavors across 128 positioned inputs. The candidate score check
+three flavors across 128 positioned inputs, including each constructor's
+preparation work. The candidate score check
 compares all three complete native Observatory and Workshop candidates and
 then draws each default winner through the public Ferrigura renderer.
 

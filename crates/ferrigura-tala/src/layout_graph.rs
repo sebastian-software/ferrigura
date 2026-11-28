@@ -342,15 +342,15 @@ impl LayoutGraph {
             return Err(Error::WorkLimit);
         }
         let direction = Direction::parse(graph.direction.as_deref())?;
-        let topology = topology::Topology::new(graph, || {
-            guard.check().map_err(WorkError::into_layout_error)
-        })?;
+        let check = || guard.check().map_err(WorkError::into_layout_error);
+        let topology = topology::Topology::new(graph, check)?;
         let mut nodes = Vec::<LayoutNode>::with_capacity(graph.nodes.len());
         let mut paths = Vec::<Vec<&str>>::with_capacity(graph.nodes.len());
         let mut slots = vec![0; graph.nodes.len()];
         let mut roots = Vec::new();
 
         for input_index in topology.preorder {
+            check()?;
             let node = &graph.nodes[input_index];
             let slot = nodes.len();
             slots[input_index] = slot;
@@ -384,7 +384,7 @@ impl LayoutGraph {
                 packing_decoration: PackingDecoration::default(),
             });
         }
-        let ids = allocate_ids(nodes.iter().map(|node| node.absolute_id.as_bytes()))?;
+        let ids = allocate_ids(nodes.iter().map(|node| node.absolute_id.as_bytes()), check)?;
         for (node, id) in nodes.iter_mut().zip(ids) {
             node.id = id;
         }
@@ -392,6 +392,7 @@ impl LayoutGraph {
         let mut edge_ids = HashSet::with_capacity(graph.edges.len());
         let mut edges = Vec::with_capacity(graph.edges.len());
         for (index, edge) in graph.edges.iter().enumerate() {
+            check()?;
             if edge.id.is_empty()
                 || !edge_ids.insert(edge.id.as_str())
                 || !valid_measurement(edge.label_width)
@@ -439,7 +440,7 @@ impl LayoutGraph {
                 border_radius: None,
             });
         }
-        let ids = allocate_ids(edges.iter().map(|edge| edge.absolute_id.as_bytes()))?;
+        let ids = allocate_ids(edges.iter().map(|edge| edge.absolute_id.as_bytes()), check)?;
         for (edge, id) in edges.iter_mut().zip(ids) {
             edge.id = id;
         }
@@ -1061,11 +1062,18 @@ fn fnv32(bytes: &[u8]) -> u32 {
     })
 }
 
-fn allocate_ids<'a>(keys: impl IntoIterator<Item = &'a [u8]>) -> Result<Vec<i64>, Error> {
+fn allocate_ids<'a>(
+    keys: impl IntoIterator<Item = &'a [u8]>,
+    mut check: impl FnMut() -> Result<(), Error>,
+) -> Result<Vec<i64>, Error> {
+    const CHECK_STRIDE: usize = 256;
     let mut seen = HashSet::new();
     let mut buckets = HashMap::new();
     let mut hashed = Vec::new();
-    for key in keys {
+    for (index, key) in keys.into_iter().enumerate() {
+        if index.is_multiple_of(CHECK_STRIDE) {
+            check()?;
+        }
         if !seen.insert(key) {
             return Err(Error::InvalidGraph);
         }
@@ -1076,6 +1084,9 @@ fn allocate_ids<'a>(keys: impl IntoIterator<Item = &'a [u8]>) -> Result<Vec<i64>
     let mut ids = vec![0; hashed.len()];
     let mut spills = Vec::new();
     for (index, (hash, key)) in hashed.into_iter().enumerate() {
+        if index.is_multiple_of(CHECK_STRIDE) {
+            check()?;
+        }
         if hash != 0 && buckets[&hash] == 1 {
             ids[index] = i64::from(hash);
         } else {
@@ -1083,6 +1094,7 @@ fn allocate_ids<'a>(keys: impl IntoIterator<Item = &'a [u8]>) -> Result<Vec<i64>
         }
     }
     spills.sort_unstable();
+    check()?;
     for (id, (_, _, index)) in (FIRST_SPILL_ID..).zip(spills) {
         ids[index] = id;
     }

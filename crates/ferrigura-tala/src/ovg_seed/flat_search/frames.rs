@@ -6,6 +6,7 @@
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/routing/{ovg,ovg_edge_router,cluster_route_guard}.go.
 
+use super::super::RouteScan;
 use super::{FlatSearch, Rectangle};
 use crate::ovg_seed::{LinkedVisibility, slingshot::step};
 use crate::{Error, NodeGeometry, Point};
@@ -68,7 +69,7 @@ impl<'a> FrameRouting<'a> {
         &self,
         mut node: Option<usize>,
         frame: usize,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<bool, Error> {
         loop {
             step(work)?;
@@ -83,7 +84,7 @@ impl<'a> FrameRouting<'a> {
     pub(super) fn route(
         &self,
         [source, target]: [usize; 2],
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<RouteFrames<'_>, Error> {
         let same_parent =
             self.parents[source].filter(|&parent| self.parents[target] == Some(parent));
@@ -114,7 +115,11 @@ pub(super) struct RouteFrames<'a> {
 }
 
 impl RouteFrames<'_> {
-    pub(super) fn can_enter(&self, vertex: usize, work: &mut usize) -> Result<bool, Error> {
+    pub(super) fn can_enter(
+        &self,
+        vertex: usize,
+        work: &mut impl RouteScan,
+    ) -> Result<bool, Error> {
         let Some(container) = self.routing.vertex_container[vertex] else {
             return Ok(true);
         };
@@ -136,7 +141,7 @@ impl FlatSearch<'_> {
         &self,
         node: usize,
         owners: [usize; 2],
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<bool, Error> {
         if owners.contains(&node) {
             return Ok(false);

@@ -378,3 +378,147 @@ fn route_search_rejects_an_unaffordable_edge_inventory_before_allocation() {
     assert_eq!(remaining, 0);
     assert_eq!(capture.count_total, 0);
 }
+
+#[test]
+fn shared_grid_preserves_every_flavor_preparation_charge() {
+    use crate::ovg_seed::flat_search::Weights;
+    use crate::ovg_seed::rectangular_linked_visibility;
+
+    for count in [2, 3, 5, 8] {
+        let nodes: Vec<_> = (0..count)
+            .map(|i| node(f64::from(i) * 200.0, f64::from(i % 3) * 100.0, 60.0))
+            .collect();
+        let pairs: Vec<_> = (1..nodes.len()).map(|index| [index - 1, index]).collect();
+        let graph = rectangular_linked_visibility(&nodes, &pairs).unwrap();
+        let labels = vec![None; nodes.len()];
+        let search = FlatSearch::new(
+            &graph,
+            &nodes,
+            &labels,
+            Weights::from_graph(&nodes, &pairs).unwrap(),
+        )
+        .unwrap();
+        let edges: Vec<_> = pairs
+            .iter()
+            .map(|&owners| OrdinaryEdge {
+                owners,
+                arrowheads: Default::default(),
+                appearance: Appearance::default(),
+                invisible: false,
+            })
+            .collect();
+        let ids: Vec<_> = (1..=i64::from(count)).collect();
+        let grouped = HashSet::new();
+        let input = FlavorInput {
+            node_ids: &ids,
+            edges: &edges,
+            fixed_paths: &[],
+            cluster_nodes: &grouped,
+        };
+        let prepare = |flavor, shared: &mut Option<SharedGrid>, mut limit| {
+            let mut aggregate = usize::MAX;
+            with_flavor_budget(&mut limit, &mut aggregate, |work| {
+                search.prepare_flavor(flavor, input, shared, work)
+            })
+        };
+        let mut shared = None;
+        let mut plans = Vec::new();
+        for flavor in ORDINARY_FLAVORS {
+            let isolated = prepare(flavor, &mut None, usize::MAX).unwrap();
+            let prepared = prepare(flavor, &mut shared, isolated.work).unwrap();
+            assert_eq!(prepared.order, isolated.order);
+            assert_eq!(prepared.work, isolated.work);
+            assert!(matches!(
+                prepare(flavor, &mut shared, isolated.work - 1),
+                Err(FlavorFailure::Local(Error::WorkLimit))
+            ));
+            plans.push(prepared);
+        }
+        assert_eq!(Arc::strong_count(&shared.unwrap().grid), 1 + plans.len());
+    }
+}
+
+#[test]
+fn flavor_count_is_bounded_before_preparation_or_generation() {
+    let declared = [
+        Flavor::ShortestToLongest,
+        Flavor::LongestToShortest,
+        Flavor::Default,
+        Flavor::TopDownLeftRight,
+    ];
+    let mut work = 100;
+    let result = coordinate_flavors(
+        &declared,
+        50,
+        &mut work,
+        |_, _| -> Result<(), Error> { panic!("prepared an excessive flavor declaration") },
+        |(), _| panic!("ran an excessive flavor declaration"),
+    );
+    assert_eq!(result, Err(Error::WorkLimit));
+    assert_eq!(work, 100);
+}
+
+#[test]
+fn flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix() {
+    // Exercise the production coordinator with the same deterministic workers
+    // as the sequential Go scheduler witness.
+    let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+    for case in 0..4 {
+        for per_flavor in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 16] {
+            for initial in 0..=26 {
+                let mut aggregate = initial;
+                let index = |flavor| {
+                    ORDINARY_FLAVORS
+                        .iter()
+                        .position(|&known| known == flavor)
+                        .unwrap()
+                };
+                let result = coordinate_flavors(
+                    &ORDINARY_FLAVORS,
+                    per_flavor,
+                    &mut aggregate,
+                    |flavor, work| {
+                        charge(work, index(flavor) + 1)?;
+                        Ok(flavor)
+                    },
+                    |flavor, work| {
+                        let number = index(flavor);
+                        let [first, second] = [[2, 3], [3, 2], [1, 7]][number];
+                        charge(work, first)?;
+                        charge(work, second)?;
+                        match (case, number) {
+                            (1, 0) | (2, 1 | 2) => return Err(Error::InvalidGraph),
+                            (2, 0) | (3, 1) => return Err(Error::UnsupportedGraph),
+                            _ => {}
+                        }
+                        Ok(Some(FlavorRoutes {
+                            flavor,
+                            cost: [5.0, 1.0, 3.0][number],
+                            routes: Vec::new(),
+                            detached: Vec::new(),
+                            preparation_work: 0,
+                            remaining_work: usize::MAX,
+                        }))
+                    },
+                );
+                let outcome = match result {
+                    Ok(Some(routes)) => u64::try_from(index(routes.flavor)).unwrap() + 1,
+                    Err(Error::WorkLimit) => 4,
+                    Err(Error::InvalidGraph) => 5,
+                    Err(Error::UnsupportedGraph) => 6,
+                    other => panic!("unexpected coordinator outcome {other:?}"),
+                };
+                if per_flavor == 16 && initial == 26 {
+                    assert_eq!(outcome, [2, 2, 6, 3][case]);
+                }
+                for value in [outcome, u64::try_from(initial - aggregate).unwrap()] {
+                    digest = (digest ^ value).wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+        }
+    }
+    assert_eq!(digest, 0x6151_5232_67fb_b9c8);
+    if let Ok(expected) = std::env::var("TALA_TEST_FLAVOR_BUDGET_DIGEST") {
+        assert_eq!(format!("{digest:016x}"), expected);
+    }
+}
