@@ -15,10 +15,10 @@ use super::{OrdinaryEdge, PositionedText, step};
 pub(super) mod geometry;
 use geometry::candidate_safe;
 
-const INPUT_LIMIT: usize = 256;
+pub(super) const INPUT_LIMIT: usize = 256;
 const MAX_ROUTE: usize = 32;
-const EPSILON: f64 = 1e-6;
-const SPACING: f64 = 40.0;
+pub(super) const EPSILON: f64 = 1e-6;
+pub(super) const SPACING: f64 = 40.0;
 
 /// Reduces bends while retaining the ports, their approaches, and other
 /// geometry of a positioned, flat rectangular drawing with a closed edge inventory.
@@ -172,15 +172,7 @@ fn best_shortcut(
                 {
                     continue;
                 }
-                if candidate_safe(
-                    obstacles.nodes,
-                    edge,
-                    paths,
-                    &candidate,
-                    texts,
-                    |owner, work| obstacles.endpoint_ancestor(edge, owner, work),
-                    work,
-                )? {
+                if candidate_safe(obstacles, edge, paths, &candidate, texts, true, work)? {
                     best = Some(candidate);
                     best_bends = candidate_bends;
                     best_length = candidate_length;

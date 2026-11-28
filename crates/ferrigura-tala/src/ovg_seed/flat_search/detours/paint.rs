@@ -6,6 +6,7 @@
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/routing/{hierarchy_fan_clearance,hierarchy_corridors}.go.
 
+use super::super::nudge_channels::safety::RouteObstacles;
 use crate::{Error, NodeGeometry, Point};
 
 use super::{OrdinaryEdge, Rectangle, charge, length, orthogonal, step};
@@ -80,6 +81,36 @@ impl<'a> PaintObstacles<'a> {
         ignored: &[usize],
         work: &mut usize,
     ) -> Result<bool, Error> {
+        self.corridor(paths, candidate, points, ignored, None, work)
+    }
+
+    pub(in crate::ovg_seed::flat_search) fn hierarchy_corridor_is_clear(
+        &self,
+        paths: &[Vec<Point>],
+        candidate: usize,
+        points: &[Point],
+        obstacles: RouteObstacles<'_>,
+        work: &mut usize,
+    ) -> Result<bool, Error> {
+        self.corridor(
+            paths,
+            candidate,
+            points,
+            &[candidate],
+            Some(obstacles),
+            work,
+        )
+    }
+
+    fn corridor(
+        &self,
+        paths: &[Vec<Point>],
+        candidate: usize,
+        points: &[Point],
+        ignored: &[usize],
+        obstacles: Option<RouteObstacles<'_>>,
+        work: &mut usize,
+    ) -> Result<bool, Error> {
         let edge = &self.edges[candidate];
         let endpoints = edge.owners;
         let old = &paths[candidate];
@@ -89,20 +120,21 @@ impl<'a> PaintObstacles<'a> {
             } else {
                 [points[points.len() - 1], old[old.len() - 1]]
             };
+            let against = obstacles.map_or(endpoints, |_| [endpoints[index]; 2]);
             if new != old
                 && let Some(marker) = marker
-                && !self.clear(paths, marker, endpoints, ignored, work)?
+                && !self.clear(paths, marker, against, ignored, obstacles, work)?
             {
                 return Ok(false);
             }
         }
         for (index, pair) in points.windows(2).enumerate() {
             let strip = shaft_bounds(pair);
-            if !self.clear(paths, strip, endpoints, ignored, work)? {
+            if !self.clear(paths, strip, endpoints, ignored, obstacles, work)? {
                 return Ok(false);
             }
             if let Some(corner) = corner_bounds(points, index + 1)
-                && !self.clear(paths, corner, endpoints, ignored, work)?
+                && !self.clear(paths, corner, endpoints, ignored, obstacles, work)?
             {
                 return Ok(false);
             }
@@ -116,11 +148,16 @@ impl<'a> PaintObstacles<'a> {
         strip: Rectangle,
         endpoints: [usize; 2],
         ignored: &[usize],
+        obstacles: Option<RouteObstacles<'_>>,
         work: &mut usize,
     ) -> Result<bool, Error> {
         for (index, node) in self.active_nodes() {
             step(work)?;
-            if !endpoints.contains(&index) && overlaps(Rectangle::from(node), strip) {
+            let bounds = Rectangle::from(node);
+            if !endpoints.contains(&index)
+                && overlaps(bounds, strip)
+                && !inside_shared_container(index, bounds, strip, endpoints, obstacles, work)?
+            {
                 return Ok(false);
             }
         }
@@ -150,6 +187,27 @@ impl<'a> PaintObstacles<'a> {
         }
         Ok(true)
     }
+}
+
+fn inside_shared_container(
+    container: usize,
+    bounds: Rectangle,
+    strip: Rectangle,
+    [from, to]: [usize; 2],
+    obstacles: Option<RouteObstacles<'_>>,
+    work: &mut usize,
+) -> Result<bool, Error> {
+    let Some(obstacles) = obstacles else {
+        return Ok(false);
+    };
+    let [[left, right], [top, bottom]] = bounds.limits();
+    let [[x, far_x], [y, far_y]] = strip.limits();
+    Ok(x > left
+        && far_x < right
+        && y > top
+        && far_y < bottom
+        && obstacles.ancestor(from, container, work)?
+        && (from == to || obstacles.ancestor(to, container, work)?))
 }
 
 pub(in crate::ovg_seed::flat_search) fn supports_marker(edge: &OrdinaryEdge) -> bool {

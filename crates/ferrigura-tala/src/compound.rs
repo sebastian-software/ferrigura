@@ -17,8 +17,9 @@ use crate::layout_graph::{
     compound_routing_bodies_for_trial, tree_preprocess::TreePreprocess,
 };
 use crate::ovg_seed::flat_search::{
-    DetourNode, DetourPolicy, FlatSearch, Flavor, OrdinaryEdge, PositionedText, Rectangle,
-    RouteObstacles, TextOwner, Weights, refine_ordinary_detours_with_policy, swap_ports,
+    DetourNode, DetourPolicy, FlatSearch, Flavor, HierarchyCorridorNode, OrdinaryEdge,
+    PositionedText, Rectangle, RouteObstacles, TextOwner, Weights, refine_hierarchy_corridors,
+    refine_ordinary_detours_with_policy, swap_ports,
 };
 use crate::ovg_seed::{
     PortShape, RankedVisibility, compound_linked_visibility,
@@ -83,7 +84,7 @@ struct FinishedSeed {
     output: CompoundSeed,
     positioned: PositionedGraph,
     orientation: OrientationTrial,
-    rigid: bool,
+    ranks: Option<Vec<Option<usize>>>,
 }
 
 struct CompoundWorkspace<'a> {
@@ -146,9 +147,7 @@ impl<'a> CompoundWorkspace<'a> {
     }
 
     fn finish_selected(&self, mut candidate: FinishedSeed) -> CompoundSeed {
-        if !candidate.rigid
-            && let Ok(replacements) = self.selected_detours(&mut candidate)
-        {
+        if let Ok(replacements) = self.refine_selected_routes(&mut candidate) {
             for (slot, geometry) in replacements {
                 candidate.output.layout.edges[slot] = geometry;
             }
@@ -156,7 +155,7 @@ impl<'a> CompoundWorkspace<'a> {
         candidate.output
     }
 
-    fn selected_detours(
+    fn refine_selected_routes(
         &self,
         candidate: &mut FinishedSeed,
     ) -> Result<Vec<(usize, EdgeGeometry)>, Error> {
@@ -180,7 +179,6 @@ impl<'a> CompoundWorkspace<'a> {
                 ranked: !trees.nodes.contains(authored),
             })
             .collect();
-        let fixed_edges = vec![false; self.global.edges.len()];
         let labeled: Vec<_> = self
             .global
             .edges
@@ -191,12 +189,24 @@ impl<'a> CompoundWorkspace<'a> {
         let labels: Vec<_> = geometry
             .nodes
             .iter()
-            .filter_map(|node| node.label.map(|label| painted_label(label, 0.0)))
+            .enumerate()
+            .filter_map(|(index, node)| {
+                node.label.map(|label| PositionedText {
+                    owner: TextOwner::Node(index),
+                    area: painted_label(label, 0.0),
+                })
+            })
             .chain(
                 geometry
                     .edges
                     .iter()
-                    .filter_map(|edge| edge.label.map(|label| painted_label(label, 2.0))),
+                    .enumerate()
+                    .filter_map(|(index, edge)| {
+                        edge.label.map(|label| PositionedText {
+                            owner: TextOwner::Edge(index),
+                            area: painted_label(label, 2.0),
+                        })
+                    }),
             )
             .collect();
         let mut paths: Vec<_> = geometry
@@ -205,18 +215,43 @@ impl<'a> CompoundWorkspace<'a> {
             .map(|edge| edge.points.clone())
             .collect();
         let mut work = MAX_SELECTED_ROUTE_WORK;
-        refine_ordinary_detours_with_policy(
-            &nodes,
-            &ordinary_edges(&self.global),
-            &mut paths,
-            &labeled,
-            &labels,
-            DetourPolicy {
-                nodes: &detour_nodes,
-                fixed_edges: &fixed_edges,
-            },
-            &mut work,
-        )?;
+        let edges = ordinary_edges(&self.global);
+        if let Some(ranks) = &candidate.ranks {
+            let topology = PositionedTopology::new(&self.global);
+            let ranked_nodes: Vec<_> = ranks
+                .iter()
+                .zip(&detour_nodes)
+                .map(|(rank, node)| HierarchyCorridorNode {
+                    group: rank.map(|_| 0),
+                    tree: node.ranked,
+                    automatic_port: !node.container && node.rectangular && node.visible,
+                })
+                .collect();
+            refine_hierarchy_corridors(
+                topology.obstacles(&nodes, &edges),
+                &mut paths,
+                &labeled,
+                &ranked_nodes,
+                &topology.incident,
+                &labels,
+                &mut work,
+            )?;
+        } else {
+            let label_boxes: Vec<_> = labels.iter().map(|text| text.area).collect();
+            let fixed_edges = vec![false; edges.len()];
+            refine_ordinary_detours_with_policy(
+                &nodes,
+                &edges,
+                &mut paths,
+                &labeled,
+                &label_boxes,
+                DetourPolicy {
+                    nodes: &detour_nodes,
+                    fixed_edges: &fixed_edges,
+                },
+                &mut work,
+            )?;
+        }
         let changed = geometry
             .edges
             .iter()
@@ -295,7 +330,7 @@ impl<'a> CompoundWorkspace<'a> {
         let completion =
             complete(&self.global, position, Some(&ranks)).map_err(|_| TrialFailure::Rejected)?;
         let proposal = self
-            .attempt_result(seed, completion, OrientationTrial::default(), true)
+            .attempt_result(seed, completion, OrientationTrial::default(), Some(&ranks))
             .map_err(|_| TrialFailure::Rejected)?;
         if !proposal.score.compare(before.score).is_lt() {
             return Err(TrialFailure::Rejected);
@@ -344,7 +379,7 @@ impl<'a> CompoundWorkspace<'a> {
             proposal.candidate.output.seed,
             complete,
             OrientationTrial::default(),
-            true,
+            proposal.candidate.ranks.as_deref(),
         )
         .map_err(|_| TrialFailure::Rejected)
     }
@@ -362,7 +397,7 @@ impl<'a> CompoundWorkspace<'a> {
         }
         let layout = self.positioned_layout(&nodes, paths);
         let completion = complete(&self.global, layout, None)?;
-        self.attempt_result(seed, completion, orientation, false)
+        self.attempt_result(seed, completion, orientation, None)
     }
 
     fn positioned_layout(&self, nodes: &[NodeGeometry], mut paths: Vec<Vec<Point>>) -> Layout {
@@ -391,7 +426,7 @@ impl<'a> CompoundWorkspace<'a> {
         seed: i64,
         completion: Completion,
         orientation: OrientationTrial,
-        rigid: bool,
+        ranks: Option<&[Option<usize>]>,
     ) -> Result<Scored<FinishedSeed>, Error> {
         let Completion {
             nodes,
@@ -421,7 +456,7 @@ impl<'a> CompoundWorkspace<'a> {
                 output,
                 positioned,
                 orientation,
-                rigid,
+                ranks: ranks.map(<[_]>::to_vec),
             },
         })
     }

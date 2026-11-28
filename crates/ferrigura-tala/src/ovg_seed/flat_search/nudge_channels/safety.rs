@@ -51,7 +51,12 @@ impl<'a> RouteObstacles<'a> {
         self.port_shape(node) == PortShape::Square
     }
 
-    fn ancestor(self, mut child: usize, node: usize, work: &mut usize) -> Result<bool, Error> {
+    pub(in crate::ovg_seed::flat_search) fn ancestor(
+        self,
+        mut child: usize,
+        node: usize,
+        work: &mut usize,
+    ) -> Result<bool, Error> {
         let mut depth = 0;
         while let Some(&Some(parent)) = self.parents.get(child) {
             step(work)?;

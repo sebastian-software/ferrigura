@@ -108,12 +108,12 @@ fn shortcut_rejects_obstacles_labels_and_bad_ports() {
         let mut work = usize::MAX;
         assert!(
             !candidate_safe(
-                &nodes,
+                RouteObstacles::flat(&nodes, &[edge([0, 1])]),
                 0,
                 &[points(&BEFORE)],
                 &candidate,
                 &texts,
-                |_, _| Ok(false),
+                true,
                 &mut work
             )
             .unwrap(),
@@ -146,12 +146,12 @@ fn shortcut_keeps_short_unchanged_legs_and_rejects_new_tiny_jogs() {
         let mut work = usize::MAX;
         assert_eq!(
             candidate_safe(
-                &nodes(),
+                RouteObstacles::flat(&nodes(), &[edge([0, 1])]),
                 0,
                 std::slice::from_ref(&before),
                 &points,
                 &[],
-                |_, _| Ok(false),
+                true,
                 &mut work
             ),
             Ok(x == 400.0)
@@ -219,12 +219,12 @@ fn shortcut_preserves_parallel_route_clearance() {
         let mut work = usize::MAX;
         assert_eq!(
             candidate_safe(
-                &nodes,
+                RouteObstacles::flat(&nodes, &[edge([0, 1]), edge([2, 3])]),
                 0,
                 &paths,
                 &points(&AFTER),
                 &[],
-                |_, _| Ok(false),
+                true,
                 &mut work
             ),
             Ok(x == 440.0)

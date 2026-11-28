@@ -37,6 +37,7 @@
   },
   {
     "name": "rigid-frame-with-shorter-interior",
+    "runtimeSeed": 3,
     "direction": "RL",
     "frameDirection": "LR",
     "members": [

@@ -410,6 +410,15 @@
   "internal/routing/graph_test.go#TestHasSharpAngleToBorder": [
     "ovg_seed::flat_search::line::tests::distinguishes_sharp_border_angles_in_both_travel_directions"
   ],
+  "internal/routing/hierarchy_corridors_test.go#TestHierarchyCorridorKeepsPerimeterClearance": [
+    "ovg_seed::flat_search::hierarchy_corridors::tests::keeps_perimeter_clearance_in_both_orientations"
+  ],
+  "internal/routing/hierarchy_corridors_test.go#TestHierarchyCorridorSeparatesLongUnmarkedExit": [
+    "ovg_seed::flat_search::hierarchy_corridors::tests::separates_only_a_long_unmarked_departure_with_ink_clearance"
+  ],
+  "internal/routing/hierarchy_corridors_test.go#TestHierarchyCorridorStraightensFacingBoxPorts": [
+    "ovg_seed::flat_search::hierarchy_corridors::tests::straightens_facing_box_ports_only_when_clear_and_automatic"
+  ],
   "internal/routing/loop_router_correctness_test.go#TestRouteLoopsSupportsAllFourArrowCategories": [
     "routing::upstream_tests::routes_all_four_raw_arrowhead_categories_on_distinct_corners"
   ],

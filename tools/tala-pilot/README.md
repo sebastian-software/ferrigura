@@ -342,7 +342,9 @@ The rigid-compound observer captures the selected layout's outer blocks,
 descendant port offsets, directed ranking graph and proposed translation. The
 native checkpoint independently solves the weighted DAG, places the ranked
 blocks, and checks the rank coordinates and objective against Go. The check
-also verifies boundary ordering and translation for every descendant.
+also verifies boundary ordering and translation for every descendant. The
+accepted public layouts include a relocated frame that retains its interior
+routes and an exterior corridor that contracts after the rigid trial wins.
 
 ```sh
 node tools/tala-pilot/trace-overlay.mjs \

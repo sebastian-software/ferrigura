@@ -317,5 +317,45 @@
       ["q", "r"],
       ["r", "frame"]
     ]
+  },
+  {
+    "name": "compound-distinct-preserves-ancestor-route-channels",
+    "seed": 2,
+    "trial": "distinct",
+    "outcome": "accepted",
+    "direction": null,
+    "frameDirection": "LR",
+    "members": [
+      ["a", 133, 103],
+      ["b", 63, 112],
+      ["c", 40, 99],
+      ["d", 137, 38],
+      ["e", 46, 124]
+    ],
+    "peers": [
+      ["q", 45, 92],
+      ["r", 60, 72]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "d"],
+      ["d", "e"],
+      ["e", "a"],
+      ["d", "c"],
+      ["d", "c"],
+      ["d", "c"],
+      ["d", "c"],
+      ["b", "d"],
+      ["b", "d"],
+      ["b", "d"],
+      ["d", "c"],
+      ["d", "c"],
+      ["d", "c"],
+      ["d", "c"],
+      ["frame", "q"],
+      ["q", "r"],
+      ["r", "frame"]
+    ]
   }
 ]
