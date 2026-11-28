@@ -8,10 +8,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::limits::{Cancellation, WorkError, WorkGuard, sort_checked};
+use crate::quality::EVALUATION_LIMIT;
 use crate::{Error, NodeGeometry, Point};
 
-use super::super::grid::{charge, charge_sort};
-use super::super::slingshot::step;
+use super::work::{GuardedScan, RouteInventory, RouteScan, RouteStageFailure, optional_stage};
 use super::{OrdinaryEdge, PortShape, Rectangle, shape_for};
 
 mod constraints;
@@ -23,6 +24,7 @@ pub use safety::{PositionedText, TextOwner, count_text_occlusions};
 const ADMISSION_LIMIT: usize = 256;
 const EPSILON: f64 = 1e-6;
 const SPACING: f64 = 40.0;
+const INSPECTION_LIMIT: i64 = EVALUATION_LIMIT as i64;
 
 #[derive(Clone, Copy)]
 enum MoveAxis {
@@ -87,14 +89,14 @@ impl Wall {
         self.run[0] - other.run[1] < buffer && other.run[0] - self.run[1] < buffer
     }
 
-    fn bounds(self, walls: &[Self], work: &mut usize) -> Result<Bounds, Error> {
+    fn bounds(self, walls: &[Self], work: &mut impl RouteScan) -> Result<Bounds, Error> {
         let mut result = Bounds::UNBOUNDED;
         if self.run[0] == self.run[1] {
-            step(work)?;
+            work.step()?;
             return Ok(result);
         }
         for wall in walls {
-            step(work)?;
+            work.step()?;
             if wall.run[1] < self.run[0] - SPACING || wall.run[0] > self.run[1] + SPACING {
                 continue;
             }
@@ -147,42 +149,86 @@ impl UnionFind {
 }
 
 /// Nudges the interior channels of a positioned ordinary rectangular drawing.
-/// The callback calculates the reference text-occlusion count for the
-/// current paths, using the caption positions retained by label placement.
-/// An optional stage that exhausts its work allowance leaves paths unchanged.
+/// The callback inspects authored captions at their retained positions.
+/// Route-stage exhaustion leaves paths unchanged.
 ///
 /// # Errors
-/// Returns invalid graph for mismatched input and propagates non-budget
-/// errors from caption inspection. Route mutations publish atomically.
+/// Returns invalid graph for mismatched input and propagates inspection
+/// errors. Route mutations publish atomically.
 pub fn nudge_edge_channels(
     nodes: &[NodeGeometry],
     edges: &[OrdinaryEdge],
     paths: &mut [Vec<Point>],
-    work: &mut usize,
+    remaining: &mut usize,
     text_occlusions: impl Fn(&[Vec<Point>], &mut usize) -> Result<usize, Error>,
 ) -> Result<(), Error> {
     nudge_edge_channels_with_obstacles(
         RouteObstacles::flat(nodes, edges),
         paths,
-        work,
-        text_occlusions,
+        RouteInventory::default(),
+        remaining,
+        |paths, work| {
+            let available = INSPECTION_LIMIT - work.used();
+            let mut remaining = usize::try_from(available).map_err(|_| Error::WorkLimit)?;
+            let result = text_occlusions(paths, &mut remaining)?;
+            let used = available - i64::try_from(remaining).map_err(|_| Error::InvalidGraph)?;
+            work.add(used).map_err(WorkError::into_layout_error)?;
+            Ok(result)
+        },
     )
+}
+
+/// Metadata and fixed caption geometry for a positioned nudge pass.
+pub struct NudgeRoutes<'a> {
+    pub nodes: &'a [NodeGeometry],
+    pub edges: &'a [OrdinaryEdge],
+    pub texts: &'a [PositionedText],
+    pub inventory: RouteInventory<'a>,
+}
+
+/// Runs the bounded nudge pass with cooperative cancellation.
+///
+/// # Errors
+/// Rejects malformed inventory, cancellation, and failed quality inspection
+/// before publishing any routes.
+pub fn nudge_edge_channels_with_cancellation(
+    inputs: NudgeRoutes<'_>,
+    paths: &mut [Vec<Point>],
+    remaining: &mut usize,
+    cancellation: Cancellation<'_>,
+) -> Result<(), Error> {
+    let obstacles = RouteObstacles::flat(inputs.nodes, inputs.edges);
+    let mut work = GuardedScan::new(remaining, cancellation);
+    optional_stage(nudge_stage(
+        obstacles,
+        paths,
+        inputs.inventory,
+        &mut work,
+        INSPECTION_LIMIT,
+        |paths, work| obstacles.count_text_occlusions(paths, inputs.texts, work),
+    ))
 }
 
 pub(crate) fn nudge_edge_channels_with_obstacles(
     obstacles: RouteObstacles<'_>,
     paths: &mut [Vec<Point>],
-    work: &mut usize,
-    text_occlusions: impl Fn(&[Vec<Point>], &mut usize) -> Result<usize, Error>,
+    inventory: RouteInventory<'_>,
+    remaining: &mut usize,
+    text_occlusions: impl Fn(&[Vec<Point>], &mut WorkGuard<'_>) -> Result<usize, Error>,
 ) -> Result<(), Error> {
-    match nudge_stage(obstacles, paths, work, text_occlusions) {
-        Err(Error::WorkLimit) => Ok(()),
-        result => result,
-    }
+    let mut work = GuardedScan::new(remaining, Cancellation::None);
+    optional_stage(nudge_stage(
+        obstacles,
+        paths,
+        inventory,
+        &mut work,
+        INSPECTION_LIMIT,
+        text_occlusions,
+    ))
 }
 
 fn channel_input_is_too_large(nodes: usize, edges: usize, paths: &[Vec<Point>]) -> bool {
-    if nodes > ADMISSION_LIMIT || edges > ADMISSION_LIMIT {
+    if nodes > ADMISSION_LIMIT || edges > ADMISSION_LIMIT || paths.len() > ADMISSION_LIMIT {
         return true;
     }
     let mut remaining = ADMISSION_LIMIT;
@@ -198,20 +244,20 @@ fn channel_input_is_too_large(nodes: usize, edges: usize, paths: &[Vec<Point>]) 
 fn nudge_stage(
     obstacles: RouteObstacles<'_>,
     paths: &mut [Vec<Point>],
-    work: &mut usize,
-    text_occlusions: impl Fn(&[Vec<Point>], &mut usize) -> Result<usize, Error>,
-) -> Result<(), Error> {
-    let RouteObstacles {
-        nodes,
-        edges,
-        shapes,
-        ..
-    } = obstacles;
+    inventory: RouteInventory<'_>,
+    work: &mut GuardedScan<'_, '_>,
+    inspection_limit: i64,
+    text_occlusions: impl Fn(&[Vec<Point>], &mut WorkGuard<'_>) -> Result<usize, Error>,
+) -> Result<(), RouteStageFailure> {
+    work.check()?;
+    let RouteObstacles { nodes, edges, .. } = obstacles;
     if channel_input_is_too_large(nodes.len(), edges.len(), paths) {
+        work.check()?;
         return Ok(());
     }
     if edges.len() != paths.len()
         || !obstacles.has_valid_inventory()
+        || !inventory.matches(nodes.len(), edges.len())
         || edges
             .iter()
             .flat_map(|edge| edge.owners)
@@ -228,27 +274,39 @@ fn nudge_stage(
             .into_iter()
             .all(f64::is_finite)
         })
+        || paths.iter().any(|path| path.len() == 1)
         || paths
             .iter()
             .flatten()
             .any(|point| !point.x.is_finite() || !point.y.is_finite())
     {
-        return Err(Error::InvalidGraph);
+        return Err(Error::InvalidGraph.into());
     }
+    let inspect = |paths: &[Vec<Point>], cancellation| {
+        let mut inspection = WorkGuard::new(cancellation, "Inspect", inspection_limit)
+            .map_err(WorkError::into_layout_error)?;
+        let metrics = obstacles.inspect(paths, &mut inspection)?;
+        let occlusions = text_occlusions(paths, &mut inspection)?;
+        inspection.finish().map_err(WorkError::into_layout_error)?;
+        Ok((metrics, occlusions))
+    };
     let mut staged = paths.to_vec();
     for axis in [MoveAxis::X, MoveAxis::Y] {
-        let problem = build_problem(nodes, edges, &staged, shapes, axis, work)?;
+        let problem = build_problem(obstacles, &staged, inventory, axis, work)?;
         if problem.groups.is_empty() {
             continue;
         }
+        if !inventory.is_closed(edges.len(), work)? {
+            break;
+        }
         let baseline = staged.clone();
-        let before = obstacles.inspect(&staged, work)?;
-        let before_occlusions = text_occlusions(&staged, work)?;
+        let (before, before_occlusions) =
+            inspect(&staged, work.cancellation()).map_err(RouteStageFailure::Inspection)?;
         if !apply_problem(obstacles, &mut staged, &problem, axis, work)? {
             continue;
         }
-        let after = obstacles.inspect(&staged, work)?;
-        let after_occlusions = text_occlusions(&staged, work)?;
+        let (after, after_occlusions) =
+            inspect(&staged, work.cancellation()).map_err(RouteStageFailure::Inspection)?;
         if after.obstructions > before.obstructions
             || after.crossings > before.crossings
             || after.length > before.length + EPSILON
@@ -259,7 +317,7 @@ fn nudge_stage(
         }
         for (path, original) in staged.iter_mut().zip(&baseline) {
             if path != original {
-                charge(work, path.len().saturating_sub(1))?;
+                work.add(path.len().saturating_sub(1))?;
                 path.dedup();
                 if let [only] = path.as_slice() {
                     path.push(Point {
@@ -270,23 +328,24 @@ fn nudge_stage(
             }
         }
     }
+    work.check()?;
     paths.clone_from_slice(&staged);
     Ok(())
 }
 
 fn build_problem(
-    nodes: &[NodeGeometry],
-    edges: &[OrdinaryEdge],
+    obstacles: RouteObstacles<'_>,
     paths: &[Vec<Point>],
-    shapes: Option<&[PortShape]>,
+    inventory: RouteInventory<'_>,
     axis: MoveAxis,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<Problem, Error> {
-    let segments = route_segments(nodes, edges, paths, shapes, axis, work)?;
+    let segments = route_segments(obstacles, paths, inventory, axis, work)?;
+    let nodes = obstacles.nodes;
     let mut parents = UnionFind::new(segments.len());
     for (i, segment) in segments.iter().enumerate() {
         for (j, other) in segments[..i].iter().enumerate() {
-            step(work)?;
+            work.step()?;
             if segment.wall.position == other.wall.position
                 && segment.wall.overlaps(other.wall, SPACING)
             {
@@ -297,7 +356,7 @@ fn build_problem(
     let mut root_indices = HashMap::new();
     let mut groups = Vec::new();
     for (index, segment) in segments.into_iter().enumerate() {
-        step(work)?;
+        work.step()?;
         let root = parents.root(index);
         let slot = *root_indices.entry(root).or_insert_with(|| {
             let slot = groups.len();
@@ -317,7 +376,7 @@ fn build_problem(
     }
     let mut walls = Vec::with_capacity(nodes.len() * 2);
     for node in nodes {
-        step(work)?;
+        work.step()?;
         walls.extend(axis.walls(node));
     }
     apply_clearance(&mut groups, &walls, work)?;
@@ -328,23 +387,41 @@ fn build_problem(
     }
     mark_unbounded(&mut groups, &mut walls, work)?;
     groups.retain(|group| !group.fixed);
-    charge_sort(work, groups.len())?;
-    groups.sort_by(|a, b| a.position.partial_cmp(&b.position).unwrap());
+    if groups.len() < 2 {
+        work.step()?;
+    } else {
+        let mut order: Vec<_> = (0..groups.len()).collect();
+        sort_checked(
+            &mut order,
+            |a, b| groups[a].position < groups[b].position,
+            || work.step(),
+        )?;
+        let mut by_slot: Vec<_> = groups.into_iter().map(Some).collect();
+        groups = order
+            .into_iter()
+            .map(|slot| by_slot[slot].take().unwrap())
+            .collect();
+    }
     let arcs = channel_arcs(&groups, work)?;
     Ok(Problem { groups, arcs })
 }
 
 fn route_segments(
-    nodes: &[NodeGeometry],
-    edges: &[OrdinaryEdge],
+    obstacles: RouteObstacles<'_>,
     paths: &[Vec<Point>],
-    shapes: Option<&[PortShape]>,
+    inventory: RouteInventory<'_>,
     axis: MoveAxis,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<Vec<Segment>, Error> {
+    let RouteObstacles {
+        nodes,
+        edges,
+        shapes,
+        ..
+    } = obstacles;
     let mut segments = Vec::new();
     for (route, (edge, path)) in edges.iter().zip(paths).enumerate() {
-        step(work)?;
+        work.step()?;
         if path.len() < 2 {
             continue;
         }
@@ -353,14 +430,16 @@ fn route_segments(
             .owners
             .iter()
             .any(|&node| shape_for(shapes, node) == PortShape::Diamond);
-        let locked_edge = edge.owners[0] == edge.owners[1]
+        let locked_edge = inventory.curved(route)
+            || inventory.touches_tree(edge.owners)
+            || edge.owners[0] == edge.owners[1]
             || (!has_fixed_port
                 && ((start.x - end.x).abs() == 1.0 || (start.y - end.y).abs() == 1.0))
             || path
                 .windows(2)
                 .any(|pair| pair[0] == pair[1] || pair[0].x != pair[1].x && pair[0].y != pair[1].y);
         for (first, pair) in path.windows(2).enumerate() {
-            step(work)?;
+            work.step()?;
             if axis.coordinate(pair[0]) != axis.coordinate(pair[1]) {
                 continue;
             }
@@ -373,7 +452,7 @@ fn route_segments(
             };
             let mut locked = locked_edge || first == 0 || second + 1 == path.len();
             for obstacle in nodes {
-                step(work)?;
+                work.step()?;
                 if obstacle.width == 1.0
                     && obstacle.height == 1.0
                     && pair.iter().any(|point| {
@@ -397,7 +476,11 @@ fn route_segments(
     Ok(segments)
 }
 
-fn apply_clearance(groups: &mut [Group], walls: &[Wall], work: &mut usize) -> Result<(), Error> {
+fn apply_clearance(
+    groups: &mut [Group],
+    walls: &[Wall],
+    work: &mut impl RouteScan,
+) -> Result<(), Error> {
     for group in groups {
         if group.fixed {
             continue;
@@ -415,7 +498,7 @@ fn apply_clearance(groups: &mut [Group], walls: &[Wall], work: &mut usize) -> Re
 fn mark_unbounded(
     groups: &mut [Group],
     walls: &mut Vec<Wall>,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<(), Error> {
     for _ in 0..2 {
         for group in groups.iter_mut() {
@@ -444,7 +527,7 @@ fn mark_unbounded(
     Ok(())
 }
 
-fn channel_arcs(groups: &[Group], work: &mut usize) -> Result<Vec<Arc>, Error> {
+fn channel_arcs(groups: &[Group], work: &mut impl RouteScan) -> Result<Vec<Arc>, Error> {
     let mut arcs = Vec::new();
     for (from, first) in groups.iter().enumerate() {
         for (to, second) in groups.iter().enumerate().skip(from + 1) {
@@ -458,7 +541,7 @@ fn channel_arcs(groups: &[Group], work: &mut usize) -> Result<Vec<Arc>, Error> {
             let mut linked = false;
             for first in &first.segments {
                 for second in &second.segments {
-                    step(work)?;
+                    work.step()?;
                     linked |= first.wall.overlaps(second.wall, buffer);
                 }
             }
@@ -500,7 +583,7 @@ fn apply_problem(
     paths: &mut [Vec<Point>],
     problem: &Problem,
     axis: MoveAxis,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     let mut changed = false;
     for component in components(problem) {
@@ -526,7 +609,7 @@ fn apply_problem(
             .collect::<Vec<_>>();
         if let Some(proposal) = best_proposal(obstacles, paths, &groups, &arcs, axis, work)? {
             for (position, point) in proposal {
-                step(work)?;
+                work.step()?;
                 paths[position.route][position.point] = point;
             }
             changed = true;
@@ -541,7 +624,7 @@ fn best_proposal(
     groups: &[&Group],
     arcs: &[Arc],
     axis: MoveAxis,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<Option<Proposal>, Error> {
     let limits: Vec<_> = groups.iter().map(|group| group.limits).collect();
     let positions: Vec<_> = groups.iter().map(|group| group.position).collect();
@@ -600,13 +683,13 @@ fn propose_points(
     groups: &[&Group],
     positions: &[f64],
     axis: MoveAxis,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<Option<Proposal>, Error> {
     let mut proposal = Proposal::new();
     for (group, &position) in groups.iter().zip(positions) {
         for segment in &group.segments {
             for end in segment.ends {
-                step(work)?;
+                work.step()?;
                 let old = paths[end.route][end.point];
                 let next = axis.replace(old, position);
                 if proposal
@@ -621,11 +704,15 @@ fn propose_points(
     Ok(Some(proposal))
 }
 
-fn wire_length(paths: &[Vec<Point>], proposal: &Proposal, work: &mut usize) -> Result<f64, Error> {
+fn wire_length(
+    paths: &[Vec<Point>],
+    proposal: &Proposal,
+    work: &mut impl RouteScan,
+) -> Result<f64, Error> {
     let mut length = 0.0;
     for (route, path) in paths.iter().enumerate() {
         for (point, pair) in path.windows(2).enumerate() {
-            step(work)?;
+            work.step()?;
             let a = *proposal
                 .get(&RoutePoint { route, point })
                 .unwrap_or(&pair[0]);

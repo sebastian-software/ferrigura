@@ -1,0 +1,133 @@
+
+// SPDX-License-Identifier: MPL-2.0
+// Captures positioned NudgeEdgeChannels outcomes from D2 b463ea5.
+
+func TestPilotNudgeRoutes(t *testing.T) {
+	for _, name := range []string{"four-point", "shared", "outer-unbounded", "curve", "tree-source", "tree-target", "incomplete-route", "outside-endpoint", "open-alias", "oversized", "cancel-before", "cancel-after-admission", "budget-refusal"} {
+		t.Run(name, func(t *testing.T) {
+			g, e := channelZGraph()
+			input := map[string]any{"texts": []any{}, "limit": maxRouteStageWorkUnits}
+			ctx := context.Background()
+			switch name {
+			case "shared":
+				other := g.Connect(e.From, e.To)
+				for _, point := range e.Points {
+					other.Points = append(other.Points, point.Copy())
+				}
+				loop := g.Connect(e.From, e.From)
+				p := geo.NewPoint(50, 50)
+				loop.Points = []*geo.Point{p, p}
+			case "outer-unbounded":
+				e.To.TopLeft.X = 0
+				e.Points = shortcutTestPoints(100, 50, 160, 50, 160, 250, 100, 250)
+			case "curve":
+				e.IsCurve = true
+			case "tree-source", "tree-target":
+				member, sentinel := e.From, e.To
+				if name == "tree-target" {
+					member, sentinel = sentinel, member
+				}
+				tree := layoutgraph.NewTree(member)
+				tree.SentinelEdge = e
+				g.Trees[sentinel] = []*layoutgraph.Tree{tree}
+				g.NodeToTree = map[*layoutgraph.Node]*layoutgraph.Tree{member: tree}
+			case "incomplete-route":
+				e.Points = e.Points[:1]
+			case "outside-endpoint":
+				e.To = layoutgraph.NewNode(3, 100, 100)
+				e.To.TopLeft = geo.NewPoint(500, 200)
+			case "open-alias":
+				other := layoutgraph.NewEdge(e.From, e.To)
+				other.Points = []*geo.Point{e.Points[1], geo.NewPoint(120, 150)}
+				e.From.Edges = append(e.From.Edges, other)
+				outside := captureExactRouteTest(other)
+				defer outside.assertRestored(t)
+			case "oversized", "cancel-after-admission":
+				g, e = oversizedChannelGraph("points")
+				input["limit"] = uint64(1)
+				if name == "cancel-after-admission" {
+					ctx = &cancelAfterChannelAdmission{Context: ctx}
+					input["cancelOnCheck"] = 2
+				}
+			case "cancel-before":
+				canceled, cancel := context.WithCancel(ctx)
+				cancel()
+				ctx = canceled
+				input["cancelBefore"] = true
+			case "budget-refusal":
+				input["limit"] = uint64(1)
+			}
+			pilotNudge(t, name, g, ctx, input)
+		})
+	}
+}
+
+func pilotNudge(t *testing.T, name string, g *layoutgraph.Graph, ctx context.Context, input map[string]any) {
+	t.Helper()
+	nodes := make([]any, 0, len(g.Nodes))
+	owners := make([][2]int, 0, len(g.Edges))
+	curved := make([]bool, 0, len(g.Edges))
+	treeNodes := make([]bool, 0, len(g.Nodes))
+	incident := make([][]int, 0, len(g.Nodes))
+	nodeIndices := make(map[*layoutgraph.Node]int, len(g.Nodes))
+	edgeIndices := make(map[*layoutgraph.Edge]int, len(g.Edges))
+	for i, e := range g.Edges {
+		edgeIndices[e] = i
+	}
+	for i, n := range g.Nodes {
+		nodeIndices[n] = i
+		_, inTree := g.NodeToTree[n]
+		treeNodes = append(treeNodes, inTree)
+		nodes = append(nodes, map[string]any{"id": fmt.Sprint(i), "x": n.TopLeft.X, "y": n.TopLeft.Y, "width": n.Width, "height": n.Height})
+		row := make([]int, 0, len(n.Edges))
+		for _, e := range n.Edges {
+			index, known := edgeIndices[e]
+			if !known {
+				index = len(g.Edges)
+			}
+			row = append(row, index)
+		}
+		incident = append(incident, row)
+	}
+	paths := func() [][]geo.Point {
+		result := make([][]geo.Point, 0, len(g.Edges))
+		for _, e := range g.Edges {
+			line := make([]geo.Point, 0, len(e.Points))
+			for _, p := range e.Points {
+				line = append(line, *p)
+			}
+			result = append(result, line)
+		}
+		return result
+	}
+	owner := func(node *layoutgraph.Node) int {
+		index, exists := nodeIndices[node]
+		if !exists {
+			return len(g.Nodes)
+		}
+		return index
+	}
+	for _, e := range g.Edges {
+		owners = append(owners, [2]int{owner(e.From), owner(e.To)})
+		curved = append(curved, e.IsCurve)
+	}
+	input["nodes"], input["paths"], input["owners"] = nodes, paths(), owners
+	input["nodeEdges"], input["curvedEdges"], input["treeNodes"] = incident, curved, treeNodes
+	status := "ok"
+	err := nudgeChannelsWithLimit(ctx, g, input["limit"].(uint64))
+	if name == "incomplete-route" || name == "outside-endpoint" {
+		if err == nil || errors.Is(err, errRouteStageWorkLimit) || errors.Is(err, context.Canceled) {
+			t.Fatalf("expected input validation error, got %v", err)
+		}
+		status = "invalid-graph"
+	} else if errors.Is(err, context.Canceled) {
+		status = "cancelled"
+	} else if err != nil && !errors.Is(err, errRouteStageWorkLimit) {
+		t.Fatal(err)
+	}
+	bytes, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": map[string]any{"paths": paths(), "status": status}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_NUDGE_ROUTES %s\n", bytes)
+}
