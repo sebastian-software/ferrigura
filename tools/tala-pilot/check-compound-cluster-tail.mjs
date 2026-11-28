@@ -21,6 +21,7 @@ let routed = 0;
 let rejoined = 0;
 let scored = 0;
 let adjusted = 0;
+let crosshatched = 0;
 for (const fixture of fixtures) {
   const graph = measured(fixture);
   const options = {
@@ -77,7 +78,23 @@ for (const fixture of fixtures) {
       const label = `${fixture.name}, seed ${seed}, attempt ${index + 1}`;
       const { clusters } = run.get(24);
       assert.equal(clusters.length, 1, label);
+      const groups = clusters.map(({ members, arrangement, desiredArrangement }) => ({
+        members: members.map(({ id }) => nodes.get(id)),
+        arrangement,
+        desired: desiredArrangement,
+      }));
+      const firstRoutes = authoredOrder(run.get(21));
       const beforeAdjustment = authoredOrder(run.get(22));
+      const diagonals = JSON.parse(
+        execFileSync(rust, ['--compound-crosshatch'], {
+          ...options,
+          input: JSON.stringify({ graph, ...firstRoutes, clusters: groups }),
+        })
+      );
+      assert.deepEqual(diagonals, beforeAdjustment.paths, `${label}: Crosshatch`);
+      crosshatched += firstRoutes.paths.filter(
+        (path, index) => JSON.stringify(path) !== JSON.stringify(diagonals[index])
+      ).length;
       const afterAdjustment = authoredOrder(run.get(23));
       const clustered = new Set(clusters.flatMap(({ members }) => members.map(({ id }) => id)));
       const movement = JSON.parse(
@@ -106,11 +123,7 @@ for (const fixture of fixtures) {
           input: JSON.stringify({
             graph,
             layout: positioned,
-            clusters: clusters.map(({ members, arrangement, desiredArrangement }) => ({
-              members: members.map(({ id }) => nodes.get(id)),
-              arrangement,
-              desired: desiredArrangement,
-            })),
+            clusters: groups,
           }),
         })
       );
@@ -129,7 +142,9 @@ for (const fixture of fixtures) {
   }
 }
 assert(rejoined >= 2, 'The fixtures must exercise branch rejoining.');
+assert(crosshatched > 0, 'The fixtures must share cluster ports.');
 console.log(`Matched ${routed} finished clustered compound routes (${rejoined} rejoined by Go).`);
+console.log(`Matched ${crosshatched} Crosshatch route conversions.`);
 console.log(`Matched cluster-aware Dejitter on ${adjusted} routing attempts.`);
 if (scoreReference)
   console.log(`Matched scores and work for ${scored} grouped compound seed attempts.`);

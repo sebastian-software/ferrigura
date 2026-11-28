@@ -175,7 +175,7 @@ impl Rectangle {
         })
     }
 
-    fn intersects(self, start: Point, end: Point) -> bool {
+    pub(crate) fn intersects(self, start: Point, end: Point) -> bool {
         geometry::segment_intersects_box(Some(start), Some(end), Some(self.limits()))
     }
 }

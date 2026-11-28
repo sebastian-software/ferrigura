@@ -35,6 +35,7 @@ use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate
 use crate::seed_selection::{Scored, coordinate_default};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
+mod crosshatch;
 mod rigid;
 pub use rigid::{RigidCapture, RigidRank, rigid_compound_checkpoint};
 
@@ -130,6 +131,29 @@ pub fn route_positioned(
             label: None,
         })
         .collect())
+}
+
+/// Straightens eligible shared cluster-port routes before the Dejitter pass.
+/// Nodes and cluster members use the depth-first authored graph order.
+/// # Errors
+/// Rejects invalid positioned geometry or a routing work limit violation.
+pub fn crosshatch_positioned(
+    input: &Graph,
+    nodes: &[NodeGeometry],
+    paths: &mut [Vec<Point>],
+    clusters: &[RoutingCluster],
+) -> Result<(), Error> {
+    let graph = LayoutGraph::translate(input)?;
+    if graph.nodes.len() != nodes.len()
+        || graph
+            .nodes
+            .iter()
+            .zip(nodes)
+            .any(|(node, body)| input.nodes[node.input_index].id != body.id)
+    {
+        return Err(Error::InvalidGraph);
+    }
+    crosshatch::apply(&graph, nodes, paths, clusters)
 }
 
 struct FinishedSeed {

@@ -219,7 +219,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &ferrigura_tala::layout_graph::compound_routing_order_checkpoint(&graph)?,
             )?;
         }
-        Some("--compound-dejitter") => {
+        Some(mode @ ("--compound-dejitter" | "--compound-crosshatch")) => {
             #[derive(Deserialize)]
             struct CompoundRoutes {
                 graph: Graph,
@@ -227,8 +227,20 @@ fn main() -> Result<(), Box<dyn Error>> {
                 paths: Vec<Vec<ferrigura_tala::Point>>,
                 #[serde(default, rename = "clusterNodes")]
                 cluster_nodes: Vec<bool>,
+                #[serde(default)]
+                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
             }
             let mut request: CompoundRoutes = serde_json::from_reader(input)?;
+            if mode == "--compound-crosshatch" {
+                ferrigura_tala::compound::crosshatch_positioned(
+                    &request.graph,
+                    &request.nodes,
+                    &mut request.paths,
+                    &request.clusters,
+                )?;
+                serde_json::to_writer(output, &request.paths)?;
+                return Ok(());
+            }
             let changed = ferrigura_tala::sizeless::dejitter_compound_routes_with_clusters(
                 &request.graph,
                 &mut request.nodes,
