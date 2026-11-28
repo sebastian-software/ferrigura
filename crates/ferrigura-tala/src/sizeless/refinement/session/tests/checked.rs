@@ -542,3 +542,5 @@ fn source_cluster_links(edge_count: usize) -> Vec<Option<crate::sizeless::Cluste
     }
     links
 }
+
+mod workers;

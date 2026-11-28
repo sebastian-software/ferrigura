@@ -5,6 +5,7 @@ use std::cell::Cell;
 
 use super::frames::Body;
 use super::{Bounds, DIRECTION_DELTA_FACTOR, EdgeCost, IncidentEdge, Work, opposite};
+use crate::limits::scoring::{SCORING_POLL_INTERVAL, poll_slice};
 use crate::{Error, NodeGeometry, Point};
 
 #[cfg(test)]
@@ -16,8 +17,6 @@ pub(in crate::sizeless) struct ScoringChecks<'a>(
 );
 
 impl<'a> ScoringChecks<'a> {
-    const INTERVAL: usize = 64;
-
     fn observed(self) -> bool {
         self.0.is_some()
     }
@@ -27,17 +26,14 @@ impl<'a> ScoringChecks<'a> {
     }
 
     pub(super) fn at(self, index: usize) -> Result<(), Error> {
-        if index.is_multiple_of(Self::INTERVAL) {
+        if index.is_multiple_of(SCORING_POLL_INTERVAL) {
             self.check()?;
         }
         Ok(())
     }
 
     fn slice(self, length: usize) -> Result<(), Error> {
-        for _ in (0..length).step_by(Self::INTERVAL) {
-            self.check()?;
-        }
-        Ok(())
+        poll_slice(length, || self.check())
     }
 
     pub(super) fn obstacles<T: 'a>(

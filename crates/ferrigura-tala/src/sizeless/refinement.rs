@@ -698,17 +698,11 @@ impl<'a> Refinement<'a> {
         options: NodeScoreOptions,
         cancellation: Cancellation<'_>,
     ) -> Result<f64, Error> {
-        let poll = ScoringPoll::new(cancellation).map_err(|_| Error::Cancelled)?;
-        let header = self.edge_length_options_header(options);
-        let hash = self.edge_length_cache.key(header, &self.nodes);
-        if let Some(cached) = self.edge_length_cache.get(hash) {
-            work.add(session::from_units(cached.units)?)?;
-            return Ok(cached.value);
+        if matches!(cancellation, Cancellation::None) {
+            let workers = session::workers::available_workers(self.order.len());
+            return self.score_with_worker_context(work, options, workers, || Cancellation::None);
         }
-        let used = work.0.used();
-        let value = if matches!(cancellation, Cancellation::None) {
-            self.graph_score_options(work, options)?.edge_length
-        } else {
+        self.memoized_graph_score(work, options, cancellation, |work, poll| {
             let check = || poll.check().map_err(|_| Error::Cancelled);
             let checks = ScoringChecks(Some(&check));
             let mut sum = 0.0;
@@ -724,10 +718,41 @@ impl<'a> Refinement<'a> {
                 check()?;
                 sum += value;
             }
-            let crossings = self.crossings_with_cancellation(work, cancellation)?;
-            check()?;
-            self.finish_graph_score(sum, crossings).edge_length
-        };
+            Ok(sum)
+        })
+    }
+
+    fn score_with_worker_context<'context>(
+        &self,
+        work: &mut Work,
+        options: NodeScoreOptions,
+        workers: usize,
+        context: impl Fn() -> Cancellation<'context> + Sync,
+    ) -> Result<f64, Error> {
+        self.memoized_graph_score(work, options, context(), |work, _| {
+            self.graph_score_sum_with_context(work, options, workers, context)
+        })
+    }
+
+    fn memoized_graph_score(
+        &self,
+        work: &mut Work,
+        options: NodeScoreOptions,
+        cancellation: Cancellation<'_>,
+        score_terms: impl FnOnce(&mut Work, &ScoringPoll<'_>) -> Result<f64, Error>,
+    ) -> Result<f64, Error> {
+        let poll = ScoringPoll::new(cancellation).map_err(|_| Error::Cancelled)?;
+        let header = self.edge_length_options_header(options);
+        let hash = self.edge_length_cache.key(header, &self.nodes);
+        if let Some(cached) = self.edge_length_cache.get(hash) {
+            work.add(session::from_units(cached.units)?)?;
+            return Ok(cached.value);
+        }
+        let used = work.0.used();
+        let sum = score_terms(work, &poll)?;
+        let crossings = self.crossings_with_cancellation(work, cancellation)?;
+        poll.check().map_err(|_| Error::Cancelled)?;
+        let value = self.finish_graph_score(sum, crossings).edge_length;
         self.edge_length_cache
             .store(hash, value, work.0.used() - used);
         Ok(value)
@@ -742,7 +767,7 @@ impl<'a> Refinement<'a> {
         work: &mut Work,
         options: NodeScoreOptions,
     ) -> Result<GraphScore, Error> {
-        let workers = session::workers::available_workers(self.order.len(), self.edges.len());
+        let workers = session::workers::available_workers(self.order.len());
         self.graph_score_with_workers(work, options, workers)
     }
 
@@ -758,7 +783,7 @@ impl<'a> Refinement<'a> {
     }
 
     fn graph_score_sum(&self, work: &mut Work, options: NodeScoreOptions) -> Result<f64, Error> {
-        let workers = session::workers::available_workers(self.order.len(), self.edges.len());
+        let workers = session::workers::available_workers(self.order.len());
         self.graph_score_sum_with_workers(work, options, workers)
     }
 
@@ -768,6 +793,16 @@ impl<'a> Refinement<'a> {
         options: NodeScoreOptions,
         workers: usize,
     ) -> Result<f64, Error> {
+        self.graph_score_sum_with_context(work, options, workers, || Cancellation::None)
+    }
+
+    fn graph_score_sum_with_context<'context>(
+        &self,
+        work: &mut Work,
+        options: NodeScoreOptions,
+        workers: usize,
+        context: impl Fn() -> Cancellation<'context> + Sync,
+    ) -> Result<f64, Error> {
         let scorer = &self.scorer;
         let nodes = &self.nodes;
         session::workers::sum_node_terms(
@@ -775,15 +810,26 @@ impl<'a> Refinement<'a> {
             self.edges.len(),
             workers,
             work,
-            |node, work| {
-                scorer.graph_score_term_with_checks(
+            || {
+                let cancellation = context();
+                (cancellation, ScoringPoll::deferred(cancellation))
+            },
+            |(cancellation, poll), node, work| {
+                let check = || poll.check().map_err(|_| Error::Cancelled);
+                let checks = match cancellation {
+                    Cancellation::None => ScoringChecks(None),
+                    _ => ScoringChecks(Some(&check)),
+                };
+                let value = scorer.graph_score_term_with_checks(
                     node,
                     nodes,
                     work,
                     options,
-                    ScoringChecks(None),
-                    Cancellation::None,
-                )
+                    checks,
+                    *cancellation,
+                )?;
+                check()?;
+                Ok(value)
             },
         )
     }
@@ -1369,7 +1415,21 @@ impl EdgeCost {
         checks: ScoringChecks<'_>,
         cancellation: Cancellation<'_>,
     ) -> Result<f64, Error> {
-        let edge = self.score_with_checks(node, nodes, work, options, checks)?;
+        let node_poll = ScoringPoll::deferred(cancellation);
+        let first = Cell::new(true);
+        let check_node = || {
+            if first.replace(false) {
+                node_poll.entry()
+            } else {
+                node_poll.check()
+            }
+            .map_err(|_| Error::Cancelled)
+        };
+        let node_checks = match cancellation {
+            Cancellation::None => ScoringChecks(None),
+            _ => ScoringChecks(Some(&check_node)),
+        };
+        let edge = self.score_with_checks(node, nodes, work, options, node_checks)?;
         if !options.include_sizes {
             return Ok(edge);
         }

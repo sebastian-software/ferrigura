@@ -423,6 +423,12 @@
   "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthHelpers": [
     "sizeless::refinement::session::workers::tests::graph_edge_length_helper_limits_follow_source_chunks_and_work"
   ],
+  "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedEvaluationReportsCancellation": [
+    "sizeless::refinement::session::tests::checked::workers::shared_graph_scoring_reports_cancellation_without_caching_partials"
+  ],
+  "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedWorkerPanicIsSanitized": [
+    "sizeless::refinement::session::tests::checked::workers::shared_worker_panics_preserve_only_the_source_invariant_marker"
+  ],
   "internal/placementcost/edge_length_runtime_test.go#TestContainerAlignmentCanceledDuringPairScan": [
     "sizeless::refinement::axis::containers::tests::container_alignment_cancellation_at_pair_entry_publishes_no_score"
   ],
@@ -443,6 +449,15 @@
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsReleasesScratchAfterPanic": [
     "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_releases_after_prior_context_panic"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelSummationMatchesSequential": [
+    "sizeless::refinement::session::tests::checked::workers::small_graph_scoring_matches_inline_at_the_source_processor_counts"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthWorkerCount": [
+    "sizeless::refinement::session::workers::tests::edge_length_worker_count_matches_the_source_parallelism_limits"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthWorkerPanicIsSanitizedAfterJoin": [
+    "sizeless::refinement::session::tests::checked::workers::eligible_inline_worker_panics_preserve_only_the_source_invariant_marker"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestNodeEdgeLengthCountsAllParallelLabeledEdges": [
     "sizeless::sized_cost::label_counts::tests::node_edge_length_counts_every_parallel_label"
@@ -511,6 +526,15 @@
   ],
   "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsStrictSeparation": [
     "sizeless::sized_cost::obstruction::tests::obstruction_envelope_rejects_only_strictly_separated_obstacles"
+  ],
+  "internal/placementcost/poll_test.go#TestScoringPollCallsErrAtEveryPointWithoutDone": [
+    "limits::scoring::tests::score_poll_observes_every_entry_loop_check_and_slice_point_without_signal"
+  ],
+  "internal/placementcost/poll_test.go#TestScoringPollSamplesDoneWithinInterval": [
+    "limits::scoring::tests::score_poll_samples_a_late_signal_within_one_stride_and_on_entry"
+  ],
+  "internal/placementcost/poll_test.go#TestScoringResultsDoNotDependOnPollingMode": [
+    "sizeless::refinement::session::tests::checked::workers::graph_scoring_parts_are_identical_under_polled_and_signalled_contexts"
   ],
   "internal/placementcost/state_hash_test.go#TestPlacementEdgeLengthStateMatchesHashFNV": [
     "sizeless::refinement::session::state::tests::graph_score_state_hash_matches_go_fnv_and_unpositioned_sentinel"
