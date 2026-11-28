@@ -1010,10 +1010,10 @@ fn route_split(
             .iter()
             .enumerate()
             .filter(|(other, _)| index != *other)
-            .flat_map(|(_, other)| &other.graph.nodes)
-            .map(|node| node_by_id[node.id.as_str()])
-            .filter(|body| nearby_obstacle(bounds.map(f64::round), &active, body))
-            .cloned()
+            .flat_map(|(_, other)| other.graph.nodes.iter().zip(&other.port_shapes))
+            .map(|(node, &shape)| (node_by_id[node.id.as_str()], shape))
+            .filter(|(body, _)| nearby_obstacle(bounds.map(f64::round), &active, body))
+            .map(|(body, shape)| (body.clone(), shape))
             .collect::<Vec<_>>();
         for (edge, path) in component
             .graph
@@ -1101,17 +1101,22 @@ fn initialized_node_labels(
 fn route_initial(
     component: &MeasuredComponent,
     active: &[NodeGeometry],
-    nearby: &[NodeGeometry],
+    nearby: &[(NodeGeometry, PortShape)],
 ) -> Result<Vec<Vec<Point>>, Error> {
     let offset = nearby.len();
-    let inventory: Vec<_> = nearby.iter().chain(active).cloned().collect();
+    let inventory: Vec<_> = nearby
+        .iter()
+        .map(|(body, _)| body)
+        .chain(active)
+        .cloned()
+        .collect();
     let weights = Weights::from_graph(active, &component.edge_owners)?;
     let pairs: Vec<_> = component
         .edge_owners
         .iter()
         .map(|pair| pair.map(|owner| owner + offset))
         .collect();
-    let mut shapes = vec![PortShape::Square; offset];
+    let mut shapes: Vec<_> = nearby.iter().map(|&(_, shape)| shape).collect();
     shapes.extend_from_slice(&component.port_shapes);
     let visibility = linked_visibility_with_port_shapes(&inventory, &pairs, offset, &shapes)?;
     let mut labels = vec![None; offset];

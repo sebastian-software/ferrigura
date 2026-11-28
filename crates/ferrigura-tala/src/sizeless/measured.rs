@@ -258,7 +258,10 @@ impl MeasuredSplit {
     pub(crate) fn new(input: &Graph, mut graph: LayoutGraph) -> Result<Self, Error> {
         if graph.roots.len() != graph.nodes.len()
             || input.nodes.iter().any(|node| node.is_group)
-            || graph.nodes.iter().any(|node| node.shape != Shape::Square)
+            || graph
+                .edges
+                .iter()
+                .any(|edge| edge.from == edge.to && graph.nodes[edge.from].shape != Shape::Square)
         {
             return Err(Error::UnsupportedGraph);
         }

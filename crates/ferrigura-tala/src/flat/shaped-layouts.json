@@ -1795,5 +1795,512 @@
       ],
       "edges": []
     }
+  },
+  {
+    "name": "shaped neighbors participate in visibility beside fixed rectangular loops",
+    "input": {
+      "direction": "LR",
+      "edges": [
+        {
+          "id": "L_sensor_panel_0",
+          "label": "reading",
+          "labelHeight": 21.0,
+          "labelWidth": 72.75,
+          "source": "sensor",
+          "sourceArrow": false,
+          "target": "panel",
+          "targetArrow": true
+        },
+        {
+          "id": "L_sensor_panel_2",
+          "label": "low battery",
+          "labelHeight": 21.0,
+          "labelWidth": 93.203125,
+          "source": "sensor",
+          "sourceArrow": false,
+          "target": "panel",
+          "targetArrow": true
+        },
+        {
+          "id": "L_panel_panel_0",
+          "label": "retry",
+          "labelHeight": 21.0,
+          "labelWidth": 53.984375,
+          "source": "panel",
+          "sourceArrow": false,
+          "target": "panel",
+          "targetArrow": true
+        },
+        {
+          "id": "L_checklist_lights_0",
+          "label": "",
+          "labelHeight": 0.0,
+          "labelWidth": 0.0,
+          "source": "checklist",
+          "sourceArrow": false,
+          "target": "lights",
+          "targetArrow": true
+        }
+      ],
+      "nodes": [
+        {
+          "direction": null,
+          "height": 68.0,
+          "id": "sensor",
+          "isGroup": false,
+          "label": "Temperature sensor",
+          "labelHeight": 0.0,
+          "labelWidth": 0.0,
+          "parentId": null,
+          "shape": "diamond",
+          "width": 152.0
+        },
+        {
+          "direction": null,
+          "height": 68.0,
+          "id": "panel",
+          "isGroup": false,
+          "label": "Control panel",
+          "labelHeight": 0.0,
+          "labelWidth": 0.0,
+          "parentId": null,
+          "shape": "squareRect",
+          "width": 152.0
+        },
+        {
+          "direction": null,
+          "height": 41.0,
+          "id": "checklist",
+          "isGroup": false,
+          "label": "Opening checklist",
+          "labelHeight": 0.0,
+          "labelWidth": 0.0,
+          "parentId": null,
+          "shape": "cylinder",
+          "width": 152.0
+        },
+        {
+          "direction": null,
+          "height": 41.0,
+          "id": "lights",
+          "isGroup": false,
+          "label": "Shop lights",
+          "labelHeight": 0.0,
+          "labelWidth": 0.0,
+          "parentId": null,
+          "shape": "cylinder",
+          "width": 152.0
+        },
+        {
+          "direction": null,
+          "height": 41.0,
+          "id": "clock",
+          "isGroup": false,
+          "label": "Wall clock",
+          "labelHeight": 0.0,
+          "labelWidth": 0.0,
+          "parentId": null,
+          "shape": "oval",
+          "width": 152.0
+        }
+      ]
+    },
+    "expected": {
+      "nodes": [
+        {
+          "id": "sensor",
+          "x": 0,
+          "y": 57,
+          "width": 152,
+          "height": 120
+        },
+        {
+          "id": "panel",
+          "x": 302,
+          "y": 57,
+          "width": 152,
+          "height": 120
+        },
+        {
+          "id": "checklist",
+          "x": 0,
+          "y": 197,
+          "width": 152,
+          "height": 41
+        },
+        {
+          "id": "lights",
+          "x": 248,
+          "y": 197,
+          "width": 152,
+          "height": 41
+        },
+        {
+          "id": "clock",
+          "x": 0,
+          "y": 258,
+          "width": 152,
+          "height": 41
+        }
+      ],
+      "edges": [
+        {
+          "id": "L_sensor_panel_0",
+          "points": [
+            {
+              "x": 128,
+              "y": 97
+            },
+            {
+              "x": 302,
+              "y": 97
+            }
+          ],
+          "label": {
+            "x": 215.5,
+            "y": 80.5
+          }
+        },
+        {
+          "id": "L_sensor_panel_2",
+          "points": [
+            {
+              "x": 153,
+              "y": 117
+            },
+            {
+              "x": 302,
+              "y": 117
+            }
+          ],
+          "label": {
+            "x": 228,
+            "y": 133.5
+          }
+        },
+        {
+          "id": "L_panel_panel_0",
+          "points": [
+            {
+              "x": 302,
+              "y": 87
+            },
+            {
+              "x": 272,
+              "y": 87
+            },
+            {
+              "x": 272,
+              "y": 27
+            },
+            {
+              "x": 340,
+              "y": 27
+            },
+            {
+              "x": 340,
+              "y": 57
+            }
+          ],
+          "label": {
+            "x": 276,
+            "y": 10.5
+          }
+        },
+        {
+          "id": "L_checklist_lights_0",
+          "points": [
+            {
+              "x": 152,
+              "y": 217
+            },
+            {
+              "x": 248,
+              "y": 217
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "two connected shape components retain their separate packed routes",
+    "input": {
+      "nodes": [
+        {
+          "id": "body-0-0",
+          "shape": "rect",
+          "width": 106,
+          "height": 91,
+          "isGroup": false,
+          "label": "Task 0",
+          "labelWidth": 74,
+          "labelHeight": 19
+        },
+        {
+          "id": "body-0-1",
+          "shape": "oval",
+          "width": 87,
+          "height": 108,
+          "isGroup": false,
+          "label": "Task 1",
+          "labelWidth": 70,
+          "labelHeight": 19
+        },
+        {
+          "id": "body-0-2",
+          "shape": "cylinder",
+          "width": 188,
+          "height": 159,
+          "isGroup": false,
+          "label": "Task 2",
+          "labelWidth": 68,
+          "labelHeight": 19
+        },
+        {
+          "id": "body-1-0",
+          "shape": "oval",
+          "width": 167,
+          "height": 76,
+          "isGroup": false,
+          "label": "Task 0",
+          "labelWidth": 64,
+          "labelHeight": 19
+        },
+        {
+          "id": "body-1-1",
+          "shape": "circle",
+          "width": 163,
+          "height": 65,
+          "isGroup": false,
+          "label": "Task 1",
+          "labelWidth": 46,
+          "labelHeight": 19
+        },
+        {
+          "id": "body-1-2",
+          "shape": "oval",
+          "width": 171,
+          "height": 122,
+          "isGroup": false,
+          "label": "Task 2",
+          "labelWidth": 48,
+          "labelHeight": 19
+        }
+      ],
+      "edges": [
+        {
+          "id": "lane-0-0",
+          "source": "body-0-0",
+          "target": "body-0-1",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "",
+          "labelWidth": 0,
+          "labelHeight": 0
+        },
+        {
+          "id": "lane-0-1",
+          "source": "body-0-1",
+          "target": "body-0-2",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Operation 1",
+          "labelWidth": 41,
+          "labelHeight": 17
+        },
+        {
+          "id": "lane-0-2",
+          "source": "body-0-2",
+          "target": "body-0-0",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "",
+          "labelWidth": 0,
+          "labelHeight": 0
+        },
+        {
+          "id": "lane-1-0",
+          "source": "body-1-0",
+          "target": "body-1-1",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "",
+          "labelWidth": 0,
+          "labelHeight": 0
+        },
+        {
+          "id": "lane-1-1",
+          "source": "body-1-1",
+          "target": "body-1-2",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Operation 1",
+          "labelWidth": 35,
+          "labelHeight": 17
+        },
+        {
+          "id": "lane-1-2",
+          "source": "body-1-2",
+          "target": "body-1-0",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "",
+          "labelWidth": 0,
+          "labelHeight": 0
+        }
+      ],
+      "direction": "RL"
+    },
+    "expected": {
+      "nodes": [
+        {
+          "id": "body-0-0",
+          "x": 188,
+          "y": 334,
+          "width": 106,
+          "height": 91
+        },
+        {
+          "id": "body-0-1",
+          "x": 0,
+          "y": 325,
+          "width": 87,
+          "height": 108
+        },
+        {
+          "id": "body-0-2",
+          "x": 53,
+          "y": 513,
+          "width": 188,
+          "height": 159
+        },
+        {
+          "id": "body-1-0",
+          "x": 169,
+          "y": 0,
+          "width": 167,
+          "height": 76
+        },
+        {
+          "id": "body-1-1",
+          "x": 342,
+          "y": 171,
+          "width": 163,
+          "height": 163
+        },
+        {
+          "id": "body-1-2",
+          "x": 0,
+          "y": 171,
+          "width": 171,
+          "height": 122
+        }
+      ],
+      "edges": [
+        {
+          "id": "lane-0-0",
+          "points": [
+            {
+              "x": 188,
+              "y": 379
+            },
+            {
+              "x": 87,
+              "y": 379
+            }
+          ]
+        },
+        {
+          "id": "lane-0-1",
+          "points": [
+            {
+              "x": 26,
+              "y": 428
+            },
+            {
+              "x": 26,
+              "y": 473
+            },
+            {
+              "x": 150,
+              "y": 473
+            },
+            {
+              "x": 150,
+              "y": 513
+            }
+          ],
+          "label": {
+            "x": 85.5,
+            "y": 458.5
+          }
+        },
+        {
+          "id": "lane-0-2",
+          "points": [
+            {
+              "x": 214,
+              "y": 519
+            },
+            {
+              "x": 214,
+              "y": 425
+            }
+          ]
+        },
+        {
+          "id": "lane-1-0",
+          "points": [
+            {
+              "x": 336,
+              "y": 38
+            },
+            {
+              "x": 423,
+              "y": 38
+            },
+            {
+              "x": 423,
+              "y": 171
+            }
+          ]
+        },
+        {
+          "id": "lane-1-1",
+          "points": [
+            {
+              "x": 345,
+              "y": 232
+            },
+            {
+              "x": 171,
+              "y": 232
+            }
+          ],
+          "label": {
+            "x": 258.5,
+            "y": 246.5
+          }
+        },
+        {
+          "id": "lane-1-2",
+          "points": [
+            {
+              "x": 84,
+              "y": 171
+            },
+            {
+              "x": 84,
+              "y": 38
+            },
+            {
+              "x": 169,
+              "y": 38
+            }
+          ]
+        }
+      ]
+    }
   }
 ]
