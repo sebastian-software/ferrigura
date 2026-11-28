@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{layout,node,topology_preflight}.go.
 
+#[cfg(test)]
 use std::convert::Infallible;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -35,6 +36,7 @@ impl<Node: Copy> Ownership<Node> {
     }
 }
 
+#[cfg(test)]
 pub(super) fn is_descendant_of<Node: Copy + Eq>(
     node: Option<Node>,
     ancestor: Option<Node>,

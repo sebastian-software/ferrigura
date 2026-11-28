@@ -4,13 +4,16 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::limits::Cancellation;
 use crate::quality::Box;
 use crate::quality::labels::{covers, overlaps};
 use crate::quality::routes::box_crosses_line;
-use crate::route_output::{Anchor, RoutedLabel, route_length};
+use crate::route_output::{Anchor, RoutedLabel, guarded_route_length};
 use crate::{Error, Point};
 
+mod guard;
 mod ordinary;
+use guard::{LabelWork, MAX_WORK};
 use ordinary::clusters::ClusterSearch;
 pub(crate) use ordinary::{OrdinaryLabels, place_compound};
 pub(crate) use ordinary::{initialized_caption, place_shaped_ordinary};
@@ -18,7 +21,6 @@ pub(crate) use ordinary::{initialized_caption, place_shaped_ordinary};
 const PADDING: f64 = 5.0;
 const STROKE_WIDTH: f64 = 3.0;
 const SEARCH_INTERVAL: f64 = 0.025;
-const MAX_WORK: u32 = 50_000_000;
 const PREFERRED: [Anchor; 9] = [
     Anchor::OutsideTopCenter,
     Anchor::OutsideBottomCenter,
@@ -143,17 +145,17 @@ pub fn select(scenario: &LabelScenario) -> Result<LabelSelection, Error> {
         return Err(Error::InvalidGraph);
     }
 
-    let mut remaining = MAX_WORK;
-    select_with_budget(scenario, &mut remaining)
+    let mut work = LabelWork::new(Cancellation::None, MAX_WORK)?;
+    select_with_budget(scenario, &mut work)
 }
 
 fn select_with_budget(
     scenario: Scenario<'_>,
-    remaining: &mut u32,
+    work: &mut LabelWork<'_>,
 ) -> Result<LabelSelection, Error> {
     let mut search = Search {
         scenario,
-        remaining,
+        work,
         best: None,
         choices: Vec::new(),
     };
@@ -162,7 +164,7 @@ fn select_with_budget(
         scenario.hint,
         scenario.cluster.and_then(|cluster| cluster.preference),
     ) {
-        search.spend(1)?;
+        search.work.add(1)?;
         if search.found_clear_position() {
             break;
         }
@@ -172,13 +174,10 @@ fn select_with_budget(
                 None => {
                     let range = if let Some(cluster) = scenario.cluster {
                         let path = &scenario.routes[scenario.route];
-                        search.spend(path.len() - 1)?;
-                        cluster.endpoint.search_range(
-                            path,
-                            route_length(path),
-                            scenario.width,
-                            scenario.height,
-                        )
+                        let length = guarded_route_length(path, || search.work.add(1))?;
+                        cluster
+                            .endpoint
+                            .search_range(path, length, scenario.width, scenario.height)
                     } else {
                         (0.0, 1.0)
                     };
@@ -187,7 +186,7 @@ fn select_with_budget(
                 }
             };
             while percentage < end {
-                search.spend(1)?;
+                search.work.add(1)?;
                 search.consider(anchor, percentage)?;
                 if search.found_clear_position() {
                     break;
@@ -198,6 +197,7 @@ fn select_with_budget(
             search.consider(anchor, scenario.percentage)?;
         }
     }
+    search.work.finish()?;
     Ok(LabelSelection {
         best: search.best.ok_or(Error::InvalidGraph)?,
         choices: search.choices,
@@ -262,24 +262,14 @@ fn on_route(anchor: Anchor) -> bool {
     )
 }
 
-fn spend(remaining: &mut u32, count: usize) -> Result<(), Error> {
-    let count = u32::try_from(count).map_err(|_| Error::WorkLimit)?;
-    *remaining = remaining.checked_sub(count).ok_or(Error::WorkLimit)?;
-    Ok(())
-}
-
-struct Search<'scene, 'budget> {
+struct Search<'scene, 'budget, 'cancel> {
     scenario: Scenario<'scene>,
-    remaining: &'budget mut u32,
+    work: &'budget mut LabelWork<'cancel>,
     best: Option<LabelCandidate>,
     choices: Vec<LabelCandidate>,
 }
 
-impl Search<'_, '_> {
-    fn spend(&mut self, count: usize) -> Result<(), Error> {
-        spend(self.remaining, count)
-    }
-
+impl Search<'_, '_, '_> {
     fn found_clear_position(&self) -> bool {
         self.scenario.repair_conflicts.is_none()
             && self
@@ -290,7 +280,7 @@ impl Search<'_, '_> {
     fn consider(&mut self, anchor: Anchor, percentage: f64) -> Result<(), Error> {
         let scenario = self.scenario;
         let route = &scenario.routes[scenario.route];
-        self.spend(1 + 2 * route.len())?;
+        self.work.add(1 + 2 * route.len())?;
         let label = RoutedLabel {
             anchor,
             percentage,
@@ -300,6 +290,7 @@ impl Search<'_, '_> {
         let point = label
             .top_left(route, STROKE_WIDTH)
             .ok_or(Error::InvalidGraph)?;
+        self.work.finish()?;
         let body = Box {
             x: point.x,
             y: point.y,
@@ -307,19 +298,19 @@ impl Search<'_, '_> {
             height: label.height,
         };
         let area = label.width * label.height;
+        if !body.valid() || !area.is_finite() {
+            return Err(Error::InvalidGraph);
+        }
 
-        self.spend(scenario.ancestors.len() + scenario.others.len())?;
-        let ancestors = shape_overlaps(body, scenario.ancestors, true);
-        let others = shape_overlaps(body, scenario.others, false);
+        let ancestors = shape_overlaps(body, scenario.ancestors, true, self.work)?;
+        let others = shape_overlaps(body, scenario.others, false, self.work)?;
         let edge_overlaps = self.edge_overlaps(body, anchor)?;
         let (padded_labels, exact_labels, blocker) = self.label_overlaps(body)?;
-        self.spend(scenario.shared.len())?;
-        let shared = scenario
-            .shared
-            .iter()
-            .filter(|&&rect| overlaps(body, rect, PADDING))
-            .count();
-        let shared = u32::try_from(shared).map_err(|_| Error::WorkLimit)?;
+        let mut shared = 0;
+        for &rect in scenario.shared {
+            self.work.add(1)?;
+            shared += u32::from(overlaps(body, rect, PADDING));
+        }
 
         let mut score = 0.0;
         if area > 0.0 {
@@ -367,8 +358,9 @@ impl Search<'_, '_> {
                 .map(|(_, route)| route)
                 .chain(weighted.iter().map(|&index| &scenario.routes[index]));
             for route in routes {
-                self.spend(1 + route.len().saturating_sub(1))?;
+                self.work.add(1)?;
                 for pair in route.windows(2) {
+                    self.work.add(1)?;
                     *count += u32::from(box_crosses_line(body, pair[0], pair[1], padding));
                 }
             }
@@ -378,9 +370,9 @@ impl Search<'_, '_> {
 
     fn label_overlaps(&mut self, body: Box) -> Result<(u32, u32, Option<usize>), Error> {
         let labels = self.scenario.labels;
-        self.spend(labels.len())?;
         let (mut padded, mut exact, mut blocker) = (0, 0, None);
         for (index, &rect) in labels.iter().enumerate() {
+            self.work.add(1)?;
             if overlaps(body, rect, PADDING) {
                 padded += 1;
                 if overlaps(body, rect, 0.0) {
@@ -400,9 +392,15 @@ struct Overlap {
     exact: u32,
 }
 
-fn shape_overlaps(body: Box, nodes: &[NodeObstacle], partial: bool) -> Overlap {
+fn shape_overlaps(
+    body: Box,
+    nodes: &[NodeObstacle],
+    partial: bool,
+    work: &mut LabelWork<'_>,
+) -> Result<Overlap, Error> {
     let mut total = Overlap::default();
     for node in nodes {
+        work.add(1)?;
         let other = node.body;
         if !overlaps(body, other, PADDING) || partial && covers(other, body) {
             continue;
@@ -419,7 +417,7 @@ fn shape_overlaps(body: Box, nodes: &[NodeObstacle], partial: bool) -> Overlap {
             total.count += 1;
         }
     }
-    total
+    Ok(total)
 }
 
 #[cfg(test)]

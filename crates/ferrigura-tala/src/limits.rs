@@ -4,9 +4,11 @@
 use std::fmt;
 
 mod optimization;
+mod sort;
 pub use optimization::{
     MAX_OPTIMIZATION_WORK_UNITS, OptimizationError, OptimizationErrorKind, OptimizationWorkGuard,
 };
+pub(crate) use sort::sort_checked;
 
 const ERROR_POLL_STRIDE: i64 = 64;
 const SIGNAL_POLL_STRIDE: i64 = 1024;
@@ -14,6 +16,8 @@ const SIGNAL_POLL_STRIDE: i64 = 1024;
 pub const MAX_ENGINE_WORK_UNITS: i64 = (10_000 + 50_000) * 1024;
 pub const MAX_PLACE_TREES_WORK_UNITS: i64 = 68_000_000;
 pub const MAX_BIN_PACK_WORK_UNITS: i64 = 1_000_000_000;
+pub(crate) const MAX_TOPOLOGY_DEPTH: usize = 256;
+pub(crate) const MAX_POSITIONED_ROUTE_POINTS: usize = 1_000_000;
 
 /// Cancellation can be signalled directly or exposed only by an error poll.
 #[derive(Clone, Copy)]

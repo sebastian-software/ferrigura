@@ -89,6 +89,21 @@
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGUsesDeterministicNormalizedOptimum": [
     "compound::rigid::rank::tests::rank_dag_uses_deterministic_normalized_optimum"
   ],
+  "internal/labeling/atomicity_test.go#TestLabelPlacementDescendantAllowsExactMaximumDepth": [
+    "labeling::guard::tests::label_ancestry_accepts_exact_maximum_depth"
+  ],
+  "internal/labeling/atomicity_test.go#TestLabelPlacementWorkGuardRejectsOverflow": [
+    "labeling::guard::tests::label_work_guard_rejects_overflow"
+  ],
+  "internal/labeling/atomicity_test.go#TestPlaceLabelsCancellationDuringOverlapRestoresExactLabelState": [
+    "labeling::ordinary::tests::place_labels_cancellation_during_overlap_is_atomic"
+  ],
+  "internal/labeling/atomicity_test.go#TestPlaceLabelsPanicRestoresExactLabelState": [
+    "labeling::ordinary::tests::place_labels_panic_during_overlap_leaves_inputs_unchanged"
+  ],
+  "internal/labeling/atomicity_test.go#TestPlaceLabelsWorkLimitDuringOverlapRestoresExactLabelState": [
+    "labeling::ordinary::tests::place_labels_work_limit_during_overlap_is_atomic"
+  ],
   "internal/labeling/placement_test.go#TestFindSharedSegments": [
     "labeling::ordinary::tests::shared_route_intervals_match_all_three_pinned_go_overlaps"
   ],

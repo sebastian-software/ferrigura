@@ -8,7 +8,7 @@ use crate::route_output::Anchor;
 use crate::{Error, Point};
 
 use super::node_captions::NodeCaption;
-use super::{PADDING, spend};
+use super::{LabelWork, PADDING};
 
 #[derive(Clone, Copy)]
 pub(in crate::labeling) enum Endpoint {
@@ -87,7 +87,7 @@ impl<'a> ClusterCaptions<'a> {
         graph: &LayoutGraph,
         paths: &[Vec<Point>],
         route: usize,
-        remaining: &mut u32,
+        work: &mut LabelWork<'_>,
     ) -> Result<Option<ClusterSearch>, Error> {
         let edge = &graph.edges[route];
         let (group, endpoint, member, adjacent) = if let Some(group) = self.membership[edge.from] {
@@ -98,15 +98,15 @@ impl<'a> ClusterCaptions<'a> {
             return Ok(None);
         };
         let members = &self.groups[group].members;
-        let preference =
-            if path_is_shared(graph, paths, route, members, adjacent, endpoint, remaining)? {
-                Some(self.preferred_anchor(members, member, adjacent, endpoint, remaining)?)
-            } else {
-                None
-            };
+        let preference = if path_is_shared(graph, paths, route, members, adjacent, endpoint, work)?
+        {
+            Some(self.preferred_anchor(members, member, adjacent, endpoint, work)?)
+        } else {
+            None
+        };
         let mut weighted_routes = Vec::new();
         for (index, edge) in graph.edges.iter().enumerate() {
-            spend(remaining, 1)?;
+            work.add(1)?;
             let node = match endpoint {
                 Endpoint::Source => edge.from,
                 Endpoint::Target => edge.to,
@@ -128,13 +128,13 @@ impl<'a> ClusterCaptions<'a> {
         member: usize,
         adjacent: usize,
         endpoint: Endpoint,
-        remaining: &mut u32,
+        work: &mut LabelWork<'_>,
     ) -> Result<Anchor, Error> {
-        let cluster = self.bounds(members, remaining)?;
+        let cluster = self.bounds(members, work)?;
         let adjacent = self.bodies[adjacent];
         let x = relative_axis(adjacent.x, adjacent.right(), cluster[0], cluster[2]);
         let y = relative_axis(adjacent.y, adjacent.bottom(), cluster[1], cluster[3]);
-        spend(remaining, members.len())?;
+        work.add(members.len())?;
         let index = members
             .iter()
             .position(|&node| node == member)
@@ -153,7 +153,7 @@ impl<'a> ClusterCaptions<'a> {
         })
     }
 
-    fn bounds(&self, members: &[usize], remaining: &mut u32) -> Result<[f64; 4], Error> {
+    fn bounds(&self, members: &[usize], work: &mut LabelWork<'_>) -> Result<[f64; 4], Error> {
         let mut hull = [
             f64::INFINITY,
             f64::INFINITY,
@@ -161,7 +161,7 @@ impl<'a> ClusterCaptions<'a> {
             f64::NEG_INFINITY,
         ];
         for &member in members {
-            spend(remaining, 1)?;
+            work.add(1)?;
             let body = self.bodies[member];
             let mut box_edges = [body.x, body.y, body.right().round(), body.bottom().round()];
             if let Some(caption) = self.captions[member].filter(|caption| caption.outside()) {
@@ -171,7 +171,7 @@ impl<'a> ClusterCaptions<'a> {
                     let is_min = side < 2;
                     let overflows = if is_min { text < *edge } else { text > *edge };
                     if overflows {
-                        let boundary = self.on_boundary(body, members, side, remaining)?;
+                        let boundary = self.on_boundary(body, members, side, work)?;
                         let pad = if boundary { PADDING } else { 2.0 * PADDING };
                         *edge = if is_min {
                             (text - pad).floor()
@@ -194,10 +194,10 @@ impl<'a> ClusterCaptions<'a> {
         body: Box,
         members: &[usize],
         side: usize,
-        remaining: &mut u32,
+        work: &mut LabelWork<'_>,
     ) -> Result<bool, Error> {
         for &member in members {
-            spend(remaining, 1)?;
+            work.add(1)?;
             let other = self.bodies[member];
             let protrudes = match side {
                 0 => other.x < body.x,
@@ -230,14 +230,14 @@ fn path_is_shared(
     members: &[usize],
     adjacent: usize,
     endpoint: Endpoint,
-    remaining: &mut u32,
+    work: &mut LabelWork<'_>,
 ) -> Result<bool, Error> {
     let terminal = endpoint.opposite();
     let first = terminal.segment(&paths[route]);
     for &member in members {
-        spend(remaining, 1)?;
+        work.add(1)?;
         for &other in &graph.nodes[member].incident_edges {
-            spend(remaining, 1)?;
+            work.add(1)?;
             let edge = &graph.edges[other];
             let peer = if edge.from == member {
                 edge.to
@@ -268,6 +268,7 @@ fn intervals_overlap([a, b]: [Point; 2], [c, d]: [Point; 2]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits::Cancellation;
     use crate::route_output::route_length;
     use crate::{Edge, Graph, Node};
 
@@ -355,8 +356,9 @@ mod tests {
             ),
         ] {
             let paths = [points(first), points(second)];
+            let mut work = LabelWork::new(Cancellation::None, 100).unwrap();
             assert_eq!(
-                path_is_shared(&graph, &paths, 0, &[1, 2], 0, Endpoint::Source, &mut 100),
+                path_is_shared(&graph, &paths, 0, &[1, 2], 0, Endpoint::Source, &mut work),
                 Ok(expect)
             );
         }
