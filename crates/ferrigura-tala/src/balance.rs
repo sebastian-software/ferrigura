@@ -15,6 +15,7 @@ use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 mod crossings;
 mod fixed_ports;
 pub(crate) use crossings::{collinear_overlap, non_shared_crossing};
+pub(crate) use fixed_ports::balance_positioned_routes_with_clusters;
 pub use fixed_ports::{PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes};
 
 const SEGMENT_SPACING_BUFFER: f64 = 40.0;
@@ -305,23 +306,12 @@ pub(crate) fn balance_translated(
     {
         return Err(Error::InvalidGraph);
     }
-    let edge_clusters = if membership.is_empty() {
-        Vec::new()
-    } else {
-        if membership.len() != graph.nodes.len()
-            || membership
-                .iter()
-                .flatten()
-                .any(|&cluster| cluster >= arrangements.len())
-        {
-            return Err(Error::InvalidGraph);
-        }
-        graph
-            .edges
-            .iter()
-            .map(|edge| [membership[edge.from], membership[edge.to]])
-            .collect()
-    };
+    let edge_clusters = cluster_edges(
+        graph.nodes.len(),
+        graph.edges.iter().map(|edge| [edge.from, edge.to]),
+        membership,
+        arrangements,
+    )?;
     balance_positioned(
         layout,
         graph.edges.iter().map(|edge| edge.from == edge.to),
@@ -389,6 +379,28 @@ pub(crate) fn balance_selected(
         paths[index] = edge.points;
     }
     Ok(())
+}
+
+fn cluster_edges(
+    node_count: usize,
+    owners: impl Iterator<Item = [usize; 2]>,
+    membership: &[Option<usize>],
+    arrangements: &[Option<Arrangement>],
+) -> Result<Vec<[Option<usize>; 2]>, Error> {
+    if membership.is_empty() {
+        return Ok(Vec::new());
+    }
+    if membership.len() != node_count
+        || membership
+            .iter()
+            .flatten()
+            .any(|&cluster| cluster >= arrangements.len())
+    {
+        return Err(Error::InvalidGraph);
+    }
+    Ok(owners
+        .map(|pair| pair.map(|owner| membership[owner]))
+        .collect())
 }
 
 fn balance_positioned(

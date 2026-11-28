@@ -1,0 +1,24 @@
+flowchart TB
+  subgraph Origin
+    direction LR
+    OA((A))
+    OB((B))
+    OX["X"]
+    OY["Y"]
+    OA --> OX
+    OA --> OY
+    OB --> OX
+    OB --> OY
+    OX --> OY
+    OY --> OX
+  end
+  subgraph Target
+    direction TB
+    TA["A"]
+    TB{B}
+    TX([X])
+    TA --> TB
+    TB --> TX
+    TX --> TA
+  end
+  Detached["Detached"]

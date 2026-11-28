@@ -1,0 +1,217 @@
+{
+  "direction": "TB",
+  "edges": [
+    {
+      "id": "L_OA_OX_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "OA",
+      "sourceArrow": false,
+      "target": "OX",
+      "targetArrow": true
+    },
+    {
+      "id": "L_OA_OY_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "OA",
+      "sourceArrow": false,
+      "target": "OY",
+      "targetArrow": true
+    },
+    {
+      "id": "L_OB_OX_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "OB",
+      "sourceArrow": false,
+      "target": "OX",
+      "targetArrow": true
+    },
+    {
+      "id": "L_OB_OY_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "OB",
+      "sourceArrow": false,
+      "target": "OY",
+      "targetArrow": true
+    },
+    {
+      "id": "L_OX_OY_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "OX",
+      "sourceArrow": false,
+      "target": "OY",
+      "targetArrow": true
+    },
+    {
+      "id": "L_OY_OX_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "OY",
+      "sourceArrow": false,
+      "target": "OX",
+      "targetArrow": true
+    },
+    {
+      "id": "L_TA_TB_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "TA",
+      "sourceArrow": false,
+      "target": "TB",
+      "targetArrow": true
+    },
+    {
+      "id": "L_TB_TX_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "TB",
+      "sourceArrow": false,
+      "target": "TX",
+      "targetArrow": true
+    },
+    {
+      "id": "L_TX_TA_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "TX",
+      "sourceArrow": false,
+      "target": "TA",
+      "targetArrow": true
+    }
+  ],
+  "nodes": [
+    {
+      "direction": "TB",
+      "height": 0.0,
+      "id": "Target",
+      "isGroup": true,
+      "label": "Target",
+      "labelHeight": 17.0,
+      "labelWidth": 38.6875,
+      "parentId": null,
+      "shape": "rect",
+      "width": 0.0
+    },
+    {
+      "direction": "LR",
+      "height": 0.0,
+      "id": "Origin",
+      "isGroup": true,
+      "label": "Origin",
+      "labelHeight": 17.0,
+      "labelWidth": 38.21875,
+      "parentId": null,
+      "shape": "rect",
+      "width": 0.0
+    },
+    {
+      "direction": null,
+      "height": 51.12684631347656,
+      "id": "OA",
+      "isGroup": false,
+      "label": "A",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Origin",
+      "shape": "circle",
+      "width": 51.12684631347656
+    },
+    {
+      "direction": null,
+      "height": 51.08406066894531,
+      "id": "OB",
+      "isGroup": false,
+      "label": "B",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Origin",
+      "shape": "circle",
+      "width": 51.08406066894531
+    },
+    {
+      "direction": null,
+      "height": 88.0,
+      "id": "OX",
+      "isGroup": false,
+      "label": "X",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Origin",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 88.0,
+      "id": "OY",
+      "isGroup": false,
+      "label": "Y",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Origin",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "TA",
+      "isGroup": false,
+      "label": "A",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Target",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 60.0,
+      "id": "TB",
+      "isGroup": false,
+      "label": "B",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Target",
+      "shape": "diamond",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "TX",
+      "isGroup": false,
+      "label": "X",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Target",
+      "shape": "stadium",
+      "width": 170.2289276123047
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "Detached",
+      "isGroup": false,
+      "label": "Detached",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": null,
+      "shape": "squareRect",
+      "width": 152.0
+    }
+  ]
+}
