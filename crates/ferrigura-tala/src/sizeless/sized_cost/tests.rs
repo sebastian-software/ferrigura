@@ -25,6 +25,7 @@ fn edge(neighbor: usize, incoming: bool) -> IncidentEdge {
         directed: true,
         outgoing: !incoming,
         labeled: false,
+        paired_labels: 0,
     }
 }
 

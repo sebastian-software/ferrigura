@@ -14,11 +14,13 @@ use crate::{Error, Graph, NodeGeometry, Point};
 
 pub(crate) mod clusters;
 mod frames;
+mod label_counts;
 mod obstruction;
 mod symmetry;
 
 use frames::FrameCosts;
 pub use frames::FrameDescendant;
+use label_counts::{EndpointId, LabeledPairs};
 use obstruction::ObstructionBounds;
 
 #[cfg(test)]
@@ -36,6 +38,7 @@ pub(super) struct IncidentEdge {
     directed: bool,
     outgoing: bool,
     labeled: bool,
+    paired_labels: u32,
 }
 
 pub(super) struct EdgeCost {
@@ -85,6 +88,7 @@ impl EdgeCost {
                 directed,
                 outgoing: !reversed,
                 labeled,
+                paired_labels: 0,
             });
             if from != to {
                 adjacency[to].push(IncidentEdge {
@@ -93,6 +97,7 @@ impl EdgeCost {
                     directed,
                     outgoing: reversed,
                     labeled,
+                    paired_labels: 0,
                 });
             }
             maximum_length = maximum_length
@@ -101,7 +106,7 @@ impl EdgeCost {
         let count = u32::try_from(graph.edges.len()).map_err(|_| Error::WorkLimit)?;
         // The sized phase caches this using the boxes immediately after transition and halves it.
         let turn_cost = TURN_PENALTY_MULTIPLIER * f64::from(count) * maximum_length / 2.0;
-        Ok(Self {
+        let mut scorer = Self {
             adjacency,
             direction: preferred_direction(graph)?,
             directions: Vec::new(),
@@ -115,7 +120,9 @@ impl EdgeCost {
             fixed_herds: Vec::new(),
             frames: None,
             clusters: Vec::new(),
-        })
+        };
+        scorer.refresh_label_counts();
+        Ok(scorer)
     }
 
     pub(super) fn set_positioned_compound(
@@ -132,6 +139,7 @@ impl EdgeCost {
             parents,
         )?);
         self.directions = directions;
+        self.refresh_label_counts();
         Ok(())
     }
 
@@ -171,6 +179,7 @@ impl EdgeCost {
             descendants,
             abductions,
         )?);
+        self.refresh_label_counts();
         Ok(())
     }
 
@@ -217,6 +226,29 @@ impl EdgeCost {
 
     pub(super) fn set_clusters(&mut self, clusters: &[Option<clusters::ClusterLink>]) {
         self.clusters = clusters.to_vec();
+        self.refresh_label_counts();
+    }
+
+    fn refresh_label_counts(&mut self) {
+        // Resolved IDs stay fixed while candidate positions are scored.
+        let mut scratch = LabeledPairs::default();
+        for (node, incident) in self.adjacency.iter_mut().enumerate() {
+            scratch.recount(incident, |slot, edge| {
+                let mut ids = self.frames.as_ref().map_or(
+                    [EndpointId::Slot(node), EndpointId::Slot(edge.neighbor)],
+                    |frames| {
+                        frames
+                            .connection(node, slot)
+                            .endpoint_ids()
+                            .map(EndpointId::Entity)
+                    },
+                );
+                if let Some(cluster) = self.clusters.get(edge.index).copied().flatten() {
+                    ids[usize::from(cluster.vessel != node)] = EndpointId::Entity(cluster.member);
+                }
+                ids
+            });
+        }
     }
 
     pub(super) fn order_incidence(&mut self, order: &[Vec<usize>]) -> Result<(), Error> {
@@ -313,6 +345,7 @@ impl EdgeCost {
         let incident = &self.adjacency[node];
         work.add(incident.len().saturating_mul(nodes.len() + incident.len()))?;
         let node_bounds = Bounds::from(&nodes[node]);
+        // Only the original, directly connected peers can elect a flow direction.
         let mut labeled_counts: HashMap<_, (u32, u32)> = HashMap::new();
         let mut repeated_label_neighbor = None;
         for (slot, edge) in incident.iter().enumerate() {
@@ -489,16 +522,11 @@ impl EdgeCost {
                 }
                 distance += direction_factor * delta * self.cell_size * DIRECTION_DELTA_FACTOR;
             }
-            if edge.labeled
+            if edge.paired_labels > 2
                 && (!penalize_direction || desired.rem_euclid(4) != 0)
                 && relative.abs() != 2
             {
-                let count = labeled_counts
-                    .get(&edge.neighbor)
-                    .map_or(0, |(count, _)| *count);
-                if count > 2 {
-                    distance += f64::from(count) * self.turn_cost;
-                }
+                distance += f64::from(edge.paired_labels) * self.turn_cost;
             }
             total += distance;
         }

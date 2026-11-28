@@ -269,6 +269,9 @@
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsReleasesScratchAfterPanic": [
     "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_releases_after_prior_context_panic"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestNodeEdgeLengthCountsAllParallelLabeledEdges": [
+    "sizeless::sized_cost::label_counts::tests::node_edge_length_counts_every_parallel_label"
+  ],
   "internal/placementcost/edge_length_session_test.go#TestObstructionBoundsExcludesGeometryMatchesExcludes": [
     "sizeless::sized_cost::obstruction::tests::recorded_obstruction_geometry_matches_live_boxes"
   ],
@@ -284,6 +287,9 @@
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityReciprocalPairHasBothRoles": [
     "sizeless::sized_cost::tests::flow_reciprocal_pair_has_both_roles"
   ],
+  "internal/placementcost/label_counts_test.go#TestCountLabeledEdgePairsMatchesMapCount": [
+    "sizeless::sized_cost::label_counts::tests::labeled_pairs_count_replacement_ids_and_clear_reused_scratch"
+  ],
   "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsExcludesMatchesReference": [
     "sizeless::sized_cost::obstruction::tests::obstruction_envelope_matches_reference_for_seeded_special_values"
   ],
@@ -295,6 +301,9 @@
   ],
   "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsStrictSeparation": [
     "sizeless::sized_cost::obstruction::tests::obstruction_envelope_rejects_only_strictly_separated_obstacles"
+  ],
+  "internal/placementcost/symmetry_test.go#TestSourceArrowDistanceMatchesEquivalentTargetArrow": [
+    "sizeless::sized_cost::label_counts::tests::source_arrow_and_reversed_target_arrow_have_identical_direction_cost"
   ],
   "internal/placementcost/symmetry_test.go#TestAxisScore": [
     "sizeless::refinement::tests::axis_score_matches_the_go_alignment_cases"

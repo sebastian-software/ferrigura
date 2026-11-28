@@ -46,11 +46,16 @@ impl Body {
 pub(super) struct FrameConnection {
     start: Body,
     end: Body,
+    endpoint_ids: [i64; 2],
     obstacles: Vec<Body>,
     rebound: bool,
 }
 
 impl FrameConnection {
+    pub(super) fn endpoint_ids(&self) -> [i64; 2] {
+        self.endpoint_ids
+    }
+
     pub(super) fn bounds(&self, positions: &[NodeGeometry]) -> (Bounds, Bounds) {
         (self.start.bounds(positions), self.end.bounds(positions))
     }
@@ -319,6 +324,7 @@ fn build_connections(
                     Ok(FrameConnection {
                         start: topology.nodes.get(&start).ok_or(Error::InvalidGraph)?.1,
                         end: topology.nodes.get(&end).ok_or(Error::InvalidGraph)?.1,
+                        endpoint_ids: [start, end],
                         obstacles: topology.obstacles(start, end),
                         rebound,
                     })
