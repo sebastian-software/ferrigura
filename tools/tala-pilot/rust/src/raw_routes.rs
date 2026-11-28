@@ -2,11 +2,11 @@ use std::collections::HashSet;
 use std::error::Error;
 
 use ferrigura_tala::ovg_seed::flat_search::{
-    Appearance, FixedLoop, FlatSearch, Flavor, OrdinaryEdge, Rectangle, RouteStrategy, Weights,
-    first_positioned_rectangle_loop,
+    Appearance, FixedLoop, FlatSearch, Flavor, OrdinaryEdge, Rectangle, RouteStrategy,
+    RoutingCluster, Weights, first_positioned_rectangle_loop,
 };
 use ferrigura_tala::ovg_seed::{
-    RankedVisibility, rectangular_compound_linked_visibility,
+    RankedVisibility, compound_linked_visibility_with_clusters,
     rectangular_linked_visibility_with_nearby, rectangular_ranked_compound_linked_visibility,
 };
 use ferrigura_tala::{Edge, EdgeGeometry, Graph, Layout, Node, NodeGeometry, Point};
@@ -23,6 +23,8 @@ pub(super) struct RawRouteInput {
     nearby: Vec<NodeGeometry>,
     frames: Option<PilotFrames>,
     ranks: Option<PilotRanks>,
+    #[serde(default)]
+    clusters: Vec<RoutingCluster>,
 }
 
 #[derive(Deserialize)]
@@ -114,6 +116,7 @@ pub(super) fn trace_raw_routes(
         nearby,
         frames,
         ranks,
+        clusters,
     } = capture;
     let nearby_count = nearby.len();
     let mut node_ids_with_nearby = vec![0; nearby_count];
@@ -158,7 +161,7 @@ pub(super) fn trace_raw_routes(
     }));
     let pairs = edges.iter().map(|edge| edge.owners).collect::<Vec<_>>();
     let graph;
-    let search;
+    let mut search;
     if let Some(frame) = &frames {
         if nearby_count != 0 || include_balance {
             return Err("compound raw routing does not take nearby nodes or flat balancing".into());
@@ -177,12 +180,14 @@ pub(super) fn trace_raw_routes(
                 },
             )?
         } else {
-            rectangular_compound_linked_visibility(
+            compound_linked_visibility_with_clusters(
                 &all_nodes,
                 &frame.parents,
                 &frame.containers,
                 &pairs,
                 &frame.incident,
+                None,
+                &clusters,
             )?
         };
         search = FlatSearch::new_with_containers(
@@ -195,10 +200,14 @@ pub(super) fn trace_raw_routes(
             &frame.order,
         )?;
     } else {
+        if !clusters.is_empty() {
+            return Err("grouped raw routing capture requires authored frames".into());
+        }
         graph = rectangular_linked_visibility_with_nearby(&all_nodes, &pairs, nearby_count)?;
         search =
             FlatSearch::new_with_nearby(&graph, &all_nodes, nearby_count, &all_labels, weights)?;
     }
+    search.set_clusters(clusters)?;
     let mut visited_loops = HashSet::new();
     let mut fixed_paths = Vec::new();
     for (index, edge) in edges.iter().enumerate() {

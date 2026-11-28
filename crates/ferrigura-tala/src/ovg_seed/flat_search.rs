@@ -33,7 +33,7 @@ mod flavors;
 mod flight;
 mod frames;
 pub(crate) use cluster_branching::{BranchTopology, fix_cluster_edge_branching};
-pub(crate) use cluster_search::RoutingCluster;
+pub use cluster_search::{ClusterArrangement, RoutingCluster};
 use cluster_search::{ClusterLookup, ClusterPolicy};
 pub(crate) use flavors::FixedPath;
 pub use flavors::{FixedLoop, Flavor, FlavorRoutes, RouteChoice, RouteStrategy, order_routes};
@@ -329,7 +329,10 @@ impl<'a> FlatSearch<'a> {
         })
     }
 
-    pub(crate) fn set_clusters(&mut self, clusters: Vec<RoutingCluster>) -> Result<(), Error> {
+    /// Installs the visual order and arrangement of restored leaf clusters.
+    /// # Errors
+    /// Rejects overlapping groups, missing members, and illegal owner slots.
+    pub fn set_clusters(&mut self, clusters: Vec<RoutingCluster>) -> Result<(), Error> {
         self.clusters = ClusterLookup::new(self.nodes.len(), clusters)?;
         Ok(())
     }

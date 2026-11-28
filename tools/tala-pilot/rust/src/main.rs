@@ -920,6 +920,23 @@ fn main() -> Result<(), Box<dyn Error>> {
             let graph: Graph = serde_json::from_reader(input)?;
             serde_json::to_writer(output, &ferrigura_tala::compound::default_layout(&graph)?)?;
         }
+        Some("--compound-route-positioned") => {
+            #[derive(Deserialize)]
+            struct Input {
+                graph: Graph,
+                nodes: Vec<ferrigura_tala::NodeGeometry>,
+                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+            }
+            let Input {
+                graph,
+                nodes,
+                clusters,
+            } = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::compound::route_positioned(&graph, nodes, &clusters)?,
+            )?;
+        }
         Some("--compound-finish-positioned") => {
             let RoutedCapture { graph, layout } = serde_json::from_reader(input)?;
             serde_json::to_writer(
@@ -948,7 +965,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--flat-refinement-snapshots, --measured-flat-refinement, --measured-split-flat-refinement, --ovg-seed, ",
                 "--ovg-edge-points, --ovg-boundary-points, --ovg-tunnels, --ovg-links, ",
                 "--candidate-score, --route-output, --raw-routes, --raw-route-flavors, --flat-routes, --flat-layout, --flat-layout-default, --edge-label-placement, ",
-                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-selected, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-finish-positioned, or no argument"
+                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-selected, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-route-positioned, --compound-finish-positioned, or no argument"
             )
             .into());
         }

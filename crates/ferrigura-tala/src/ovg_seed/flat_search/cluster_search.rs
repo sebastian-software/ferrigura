@@ -5,7 +5,10 @@ use super::super::slingshot::Orientation;
 use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::{Error, NodeGeometry};
 
-pub(crate) struct RoutingCluster {
+pub use crate::layout_graph::leaf_clusters::Arrangement as ClusterArrangement;
+
+#[derive(serde::Deserialize)]
+pub struct RoutingCluster {
     /// Members in the cluster's visual order.
     pub members: Vec<usize>,
     pub arrangement: Arrangement,
@@ -27,6 +30,13 @@ pub(super) struct ClusterPolicy<'a> {
 }
 
 impl ClusterLookup {
+    pub(super) fn owners(&self) -> impl Iterator<Item = usize> + '_ {
+        self.membership
+            .iter()
+            .enumerate()
+            .filter_map(|(node, cluster)| cluster.map(|_| node))
+    }
+
     pub(super) fn new(nodes: usize, clusters: Vec<RoutingCluster>) -> Result<Self, Error> {
         let mut membership = vec![None; nodes];
         for (cluster, group) in clusters.iter().enumerate() {

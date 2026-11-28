@@ -475,12 +475,14 @@ impl<'a> RouteHistory<'a> {
                 if clusters.facing_ports.is_some() {
                     let [source, target] = route.edge.owners;
                     if target == owners[1]
+                        && source != owners[0]
                         && clusters.members[0].is_some_and(|members| members.contains(&source))
                     {
                         ports.cluster_shared[1]
                             .insert(self.key(route.vertices[route.vertices.len() - 2]));
                     }
                     if source == owners[0]
+                        && target != owners[1]
                         && clusters.members[1].is_some_and(|members| members.contains(&target))
                     {
                         ports.cluster_shared[0].insert(self.key(route.vertices[1]));

@@ -35,6 +35,13 @@ type pilotRawInput struct {
     Nearby []pilotRawNode `json:"nearby,omitempty"`
     Frames *pilotRawFrames `json:"frames,omitempty"`
     Ranks *pilotRawRanks `json:"ranks,omitempty"`
+    Clusters []pilotRawCluster `json:"clusters,omitempty"`
+}
+
+type pilotRawCluster struct {
+    Members []int `json:"members"`
+    Arrangement layoutgraph.ClusterArrangement `json:"arrangement"`
+    Desired layoutgraph.ClusterArrangement `json:"desired"`
 }
 
 type pilotRawRanks struct {
@@ -70,7 +77,7 @@ func startPilotRawRoutes(router *ovgEdgeRouter) *pilotRawTrace {
         return nil
     }
     graph := router.graph
-    if len(graph.NodeToTree) != 0 || len(graph.Clusters) != 0 {
+    if len(graph.NodeToTree) != 0 || len(graph.Clusters) != 0 && os.Getenv("TALA_PILOT_TRACE_GROUPED_RAW_ROUTES") != "1" {
         return nil
     }
     trace := &pilotRawTrace{Flavor: router.flavor, edgeIndices: make(map[*layoutgraph.Edge]int)}
@@ -124,6 +131,19 @@ func startPilotRawRoutes(router *ovgEdgeRouter) *pilotRawTrace {
             }
         }
         trace.Input.Labels = append(trace.Input.Labels, box)
+    }
+    if len(graph.Clusters) != 0 {
+        if !containsFrames || hierarchy != nil { return nil }
+        for _, vessel := range graph.ClusterOrder() {
+            group := graph.Clusters[vessel]
+            record := pilotRawCluster{Arrangement: group.Arrangement, Desired: group.DesiredArrangement}
+            for _, member := range group.Nodes {
+                slot, present := nodeIndices[member]
+                if !present { return nil }
+                record.Members = append(record.Members, slot)
+            }
+            trace.Input.Clusters = append(trace.Input.Clusters, record)
+        }
     }
     scalar := func(value *layoutgraph.StyleScalar) *string {
         if value == nil {

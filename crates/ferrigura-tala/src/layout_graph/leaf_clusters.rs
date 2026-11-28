@@ -32,7 +32,7 @@ pub(crate) struct LeafCluster {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, Serialize)]
-pub(crate) enum Arrangement {
+pub enum Arrangement {
     Row,
     Column,
 }
