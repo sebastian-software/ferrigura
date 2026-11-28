@@ -1,0 +1,17 @@
+flowchart LR
+  subgraph Campus
+    A["A"]
+    B["B"]
+    X["X"]
+    Y["Y"]
+    X --> A
+    A --> Y
+    X --> B
+    B --> Y
+    Y --> X
+  end
+  Outside1["Outside1"]
+  Outside2["Outside2"]
+  Campus --> Outside1
+  Outside1 --> Outside2
+  Outside2 --> Campus

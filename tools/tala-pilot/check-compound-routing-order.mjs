@@ -39,6 +39,24 @@ for (const fixture of grouped) {
   fixtures.push([fixture.name, input]);
 }
 
+// These measured Mermaid inputs cover a nested cluster next to an inner frame
+// and a nested scope whose enclosing frame participates in a root-level cycle.
+for (const fixture of ['with-inner-frame', 'with-outer-cycle']) {
+  const input = await readFile(
+    new URL(`fixtures/nested-clusters/${fixture}.measured.json`, import.meta.url),
+    'utf8'
+  );
+  const translated = JSON.parse(execFileSync(rust, ['--translate'], { input }));
+  const campusIndex = JSON.parse(input).nodes.findIndex(({ id }) => id === 'Campus');
+  const campus = translated.nodes.find(({ inputIndex }) => inputIndex === campusIndex);
+  const { clusters } = JSON.parse(execFileSync(rust, ['--leaf-clusters'], { input }));
+  assert(campus, fixture);
+  assert.equal(clusters.length, 1, fixture);
+  assert.equal(clusters[0].container, campus.id, fixture);
+  assert.equal(clusters[0].nodes.length, 2, fixture);
+  fixtures.push([fixture, input]);
+}
+
 for (const [fixture, input] of fixtures) {
   const options = { input, encoding: 'utf8', maxBuffer: 8_000_000, timeout: 30_000 };
   const translated = JSON.parse(execFileSync(rust, ['--translate'], options));
