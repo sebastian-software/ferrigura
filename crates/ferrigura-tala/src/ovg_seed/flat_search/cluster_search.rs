@@ -56,6 +56,15 @@ impl ClusterLookup {
         })
     }
 
+    pub(super) fn has_other_member(&self, owner: usize, endpoints: [usize; 2]) -> bool {
+        let Some(group) = self.membership.get(owner).copied().flatten() else {
+            return false;
+        };
+        endpoints.into_iter().any(|peer| {
+            peer != owner && self.membership.get(peer).copied().flatten() == Some(group)
+        })
+    }
+
     pub(super) fn policy<'a>(
         &'a self,
         owners: [usize; 2],

@@ -332,7 +332,12 @@ impl LineSelector<'_, '_> {
                 }
             }
         }
-        if !can_share(self.edge, overlapping.into_iter(), work)? {
+        if !can_share(
+            self.edge,
+            overlapping.into_iter(),
+            &self.routing.clusters,
+            work,
+        )? {
             return Ok(None);
         }
         Ok(Some(estimated_route_cost(

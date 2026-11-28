@@ -27,6 +27,58 @@ fn edge() -> OrdinaryEdge {
     }
 }
 
+#[test]
+fn nondirected_edges_share_only_one_cluster_siblings_with_matching_appearance() {
+    use crate::layout_graph::leaf_clusters::Arrangement;
+    use crate::ovg_seed::flat_search::cluster_search::RoutingCluster;
+
+    let clusters = ClusterLookup::new(
+        9,
+        [vec![0, 2, 3], vec![1, 4, 5]]
+            .into_iter()
+            .map(|members| RoutingCluster {
+                members,
+                arrangement: Arrangement::Row,
+                desired: Arrangement::Row,
+            })
+            .collect(),
+    )
+    .unwrap();
+    let candidate = edge();
+    let case = |arrowheads: [&str; 2]| {
+        let make = |owners| OrdinaryEdge {
+            owners,
+            arrowheads: arrowheads.map(String::from),
+            ..candidate.clone()
+        };
+        let candidate = make([0, 1]);
+        let shares = |others: &[OrdinaryEdge]| {
+            let mut work = usize::MAX;
+            can_share(&candidate, others.iter(), &clusters, &mut work).unwrap()
+        };
+        assert!(shares(&[make([2, 6]), make([7, 3])]));
+        assert!(shares(&[make([4, 6]), make([7, 5])]));
+        assert!(!shares(&[make([2, 6]), make([7, 4])]));
+        assert!(!shares(&[make([2, 6]), make([0, 7])]));
+        assert!(shares(&[make([0, 6]), make([0, 7])]));
+
+        let mut changed = make([7, 3]);
+        changed.appearance.opacity = Some(String::from("0.5"));
+        assert!(!shares(&[make([2, 6]), changed]));
+        let mut directed = make([7, 3]);
+        directed.arrowheads = [String::new(), String::from("triangle")];
+        assert!(!shares(&[make([2, 6]), directed]));
+    };
+    case(["triangle", "triangle"]);
+    case(["", ""]);
+    let others = [OrdinaryEdge {
+        owners: [2, 6],
+        ..candidate.clone()
+    }];
+    let mut work = usize::MAX;
+    assert!(!can_share(&candidate, others.iter(), &clusters, &mut work).unwrap());
+}
+
 fn route(vertices: &[usize]) -> SearchRoute {
     SearchRoute {
         vertices: vertices.to_vec(),
