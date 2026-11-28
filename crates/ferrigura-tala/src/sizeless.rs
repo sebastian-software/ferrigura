@@ -324,7 +324,7 @@ fn run_with_nears(
         ranks,
         cost,
         idle,
-        |_, _| {},
+        |_| Ok(()),
     )
 }
 
@@ -348,6 +348,11 @@ fn grid_cost<'a>(
     })
 }
 
+enum GridIteration<'a> {
+    BeforeWork,
+    FirstPass(&'a Grid, &'a [Cell]),
+}
+
 fn run_initialized(
     mut grid: Grid,
     mut rng: GoRand,
@@ -355,7 +360,7 @@ fn run_initialized(
     ranks: &[usize],
     cost: GridCost<'_>,
     idle: bool,
-    mut first_pass: impl FnMut(&Grid, &[Cell]),
+    mut checkpoint: impl FnMut(GridIteration<'_>) -> Result<(), Error>,
 ) -> Result<PhaseState, Error> {
     let size = f64::from(u32::try_from(grid.nodes.len()).map_err(|_| Error::WorkLimit)?).sqrt();
     let mut temperature = 2.0 * size;
@@ -371,13 +376,15 @@ fn run_initialized(
         .collect::<Vec<_>>();
     let mut axis = compaction::Axis::Horizontal;
     for pass in 0..passes {
+        checkpoint(GridIteration::BeforeWork)?;
         if !idle {
             optimize_pass(&cost, &mut positions, temperature, &mut rng)?;
         }
         if pass == 0 {
-            first_pass(&grid, &positions);
+            checkpoint(GridIteration::FirstPass(&grid, &positions))?;
         }
         if !first_pass_only && pass % COMPACTION_ITERATION == 0 {
+            checkpoint(GridIteration::BeforeWork)?;
             compaction::compact(&cost, &mut positions, axis, ranks)?;
             axis = axis.opposite();
         }

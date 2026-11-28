@@ -82,7 +82,7 @@ pub(crate) fn initialize_for_seed(
     seed: i64,
     vessels: &[Option<Arrangement>],
 ) -> Result<Grid, Error> {
-    Ok(initialize_source_grid(graph, nears, seed, vessels)?.0)
+    Ok(initialize_source_grid(graph, nears, seed, vessels, &|| false)?.0)
 }
 
 pub(crate) fn initialize_source_grid(
@@ -90,6 +90,7 @@ pub(crate) fn initialize_source_grid(
     nears: &[Vec<usize>],
     seed: i64,
     vessels: &[Option<Arrangement>],
+    is_cancelled: &dyn Fn() -> bool,
 ) -> Result<(Grid, bool), Error> {
     if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
         return Err(Error::WorkLimit);
@@ -118,7 +119,7 @@ pub(crate) fn initialize_source_grid(
     };
     let adjacency = placement_adjacency(graph)?;
     let positions = match seed % 2 {
-        0 => distance_positions(&adjacency, graph.edges.len(), &|| false)?,
+        0 => distance_positions(&adjacency, graph.edges.len(), is_cancelled)?,
         _ => None,
     };
     let by_graph_distance = positions.is_some();

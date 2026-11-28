@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::{
     FrameScoring, SizedOptimizer,
-    compaction::{Step, run_sized_optimizer},
+    compaction::{Step, run_sized_optimizer_with_checks},
     frames::set_frame_metadata,
     vessel_arrangements,
 };
@@ -14,9 +14,12 @@ use crate::{
     go_rand::GoRand,
     initialize::{Grid, GridNode, initialize_source_grid, placement_adjacency},
     layout_graph::HerdSide,
+    limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
     sizeless::{
-        ClusterLink, PlacementOrder, grid_cost, measured::measured_component, order_ranks,
-        ordered_nears, run_initialized, transition::transition_with_phase,
+        ClusterLink, GridIteration, PlacementOrder, grid_cost,
+        measured::{MeasuredComponent, measured_component},
+        order_ranks, ordered_nears, run_initialized,
+        transition::transition_with_phase,
     },
 };
 
@@ -32,6 +35,23 @@ pub(crate) struct OrthogonalScope<'a> {
     pub frames: Option<FrameScoring<'a>>,
     pub scoped_container: bool,
     pub separate_loop_corners: bool,
+}
+
+impl<'a> From<&'a MeasuredComponent> for OrthogonalScope<'a> {
+    fn from(component: &'a MeasuredComponent) -> Self {
+        Self {
+            graph: &component.graph,
+            order: component.order(),
+            entity_ids: &component.node_ids,
+            nears: &[],
+            herds: &[],
+            common_uncles: &[],
+            clusters: &[],
+            frames: None,
+            scoped_container: false,
+            separate_loop_corners: false,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -73,8 +93,12 @@ pub enum OrthogonalCheckpoint<'a> {
 pub(crate) fn place_nodes_orthogonally(
     scope: OrthogonalScope<'_>,
     seed: i64,
+    cancellation: Cancellation<'_>,
     mut observe: impl FnMut(OrthogonalCheckpoint<'_>),
 ) -> Result<Vec<NodeGeometry>, Error> {
+    let guard = WorkGuard::new(cancellation, "PlaceNodes", MAX_ENGINE_WORK_UNITS)
+        .map_err(WorkError::into_layout_error)?;
+    let check = || guard.check().map_err(WorkError::into_layout_error);
     let graph = scope.graph;
     let ranks = order_ranks(graph.nodes.len(), scope.order.entities)?;
     let nears = ordered_nears(scope.nears, &ranks)?;
@@ -82,7 +106,9 @@ pub(crate) fn place_nodes_orthogonally(
         return Err(Error::InvalidGraph);
     }
     let vessels = vessel_arrangements(graph.nodes.len(), scope.clusters)?;
-    let (grid, by_graph_distance) = initialize_source_grid(graph, &nears, seed, &vessels)?;
+    let (grid, by_graph_distance) =
+        initialize_source_grid(graph, &nears, seed, &vessels, &|| check().is_err())?;
+    check()?;
     // Source SyncNestedGeometry keeps local frame descendants at their offsets.
     // The prepared scope's relative descendant boxes remain attached to the frames.
     let rng = GoRand::new(seed);
@@ -108,7 +134,10 @@ pub(crate) fn place_nodes_orthogonally(
     let adjacency = placement_adjacency(graph)?;
     let cost = grid_cost(graph, &adjacency, &nears, scope.common_uncles, &vessels)?;
     let idle = graph.edges.is_empty() && nears.iter().all(Vec::is_empty);
-    let phase = run_initialized(grid, rng, false, &ranks, cost, idle, |grid, positions| {
+    let phase = run_initialized(grid, rng, false, &ranks, cost, idle, |iteration| {
+        let GridIteration::FirstPass(grid, positions) = iteration else {
+            return check();
+        };
         let placed = Grid {
             cell_size: grid.cell_size,
             nodes: grid
@@ -123,11 +152,14 @@ pub(crate) fn place_nodes_orthogonally(
                 .collect(),
         };
         observe(OrthogonalCheckpoint::FirstSizelessPass(&placed));
+        Ok(())
     })?;
     observe(OrthogonalCheckpoint::Sizeless(&phase.grid));
 
+    check()?;
     let state = transition_with_phase(graph, ranks, phase, scope.separate_loop_corners)?;
     observe(OrthogonalCheckpoint::SizedTransition(&state.nodes));
+    check()?;
     let mut optimizer = SizedOptimizer::from_transition(graph, state, scope.order.obstacles)?;
     optimizer
         .scorer
@@ -148,10 +180,11 @@ pub(crate) fn place_nodes_orthogonally(
             .set_frames(frames.ids, frames.descendants, frames.abductions)?;
     }
 
-    run_sized_optimizer(
+    run_sized_optimizer_with_checks(
         &mut optimizer,
         graph.edges.len(),
         false,
+        check,
         |step, iteration, bodies| {
             let positions = bodies.iter().map(|body| [body.x, body.y]).collect();
             observe(match step {
@@ -170,6 +203,7 @@ pub(crate) fn place_nodes_orthogonally(
             });
         },
     )?;
+    check()?;
     observe(OrthogonalCheckpoint::SizedPhase(&optimizer.state.nodes));
     Ok(optimizer.state.nodes)
 }
@@ -183,21 +217,10 @@ pub fn orthogonal_checkpoints_from_measurements(
     seed: i64,
 ) -> Result<Vec<serde_json::Value>, Error> {
     let component = measured_component(input)?;
-    let scope = OrthogonalScope {
-        graph: &component.graph,
-        order: component.order(),
-        entity_ids: &component.node_ids,
-        nears: &[],
-        herds: &[],
-        common_uncles: &[],
-        clusters: &[],
-        frames: None,
-        scoped_container: false,
-        separate_loop_corners: false,
-    };
+    let scope = OrthogonalScope::from(&component);
     let mut checkpoints = Vec::new();
     let mut serialization = Ok(());
-    place_nodes_orthogonally(scope, seed, |event| {
+    place_nodes_orthogonally(scope, seed, Cancellation::None, |event| {
         serialization = serialization.and_then(|()| {
             checkpoints.push(serde_json::to_value(event).map_err(|_| Error::InvalidGraph)?);
             Ok(())
@@ -205,4 +228,52 @@ pub fn orthogonal_checkpoints_from_measurements(
     })?;
     serialization?;
     Ok(checkpoints)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+    use crate::limits::CancelReason;
+
+    #[test]
+    fn cancellation_at_a_source_boundary_prevents_later_placement_steps() {
+        #[derive(serde::Deserialize)]
+        struct Fixture {
+            name: String,
+            graph: Graph,
+        }
+        let fixtures: Vec<Fixture> =
+            serde_json::from_str(include_str!("../../initialize/fixtures.json")).unwrap();
+        let fixture = fixtures
+            .iter()
+            .find(|fixture| fixture.name == "Cyclic observatory services")
+            .unwrap();
+        let component = measured_component(&fixture.graph).unwrap();
+
+        for boundary in [0, 1, 2, 3, 4] {
+            let cancel = Cell::new(false);
+            let poll = || cancel.get().then_some(CancelReason::Cancelled);
+            let mut steps = 0;
+            let result = place_nodes_orthogonally(
+                OrthogonalScope::from(&component),
+                1,
+                Cancellation::Poll(&poll),
+                |_| {
+                    steps += 1;
+                    if steps == boundary {
+                        cancel.set(true);
+                    }
+                },
+            );
+            if boundary == 0 {
+                assert!(result.is_ok());
+                assert!(steps > 4);
+            } else {
+                assert_eq!(result, Err(Error::Cancelled));
+                assert_eq!(steps, boundary);
+            }
+        }
+    }
 }
