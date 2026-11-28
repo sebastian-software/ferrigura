@@ -389,6 +389,9 @@
   "internal/placementcost/edge_length_scorer_test.go#TestNodeEdgeLengthScorerCanceledPreparationCanRetry": [
     "sizeless::sized_cost::node_scorer::tests::cancelled_node_preparation_leaves_the_scorer_retryable"
   ],
+  "internal/placementcost/edge_length_scorer_test.go#TestNodeEdgeLengthScorerPreservesEveryCancellationCheckpoint": [
+    "sizeless::sized_cost::node_scorer::tests::prepared_node_scoring_replays_every_source_cancellation_point"
+  ],
   "internal/placementcost/edge_length_scorer_test.go#TestNodeEdgeLengthScorerReadsLiveGeometry": [
     "sizeless::sized_cost::node_scorer::tests::prepared_node_scores_live_bodies_in_all_options"
   ],

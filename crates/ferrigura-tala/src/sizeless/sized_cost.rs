@@ -23,7 +23,9 @@ mod symmetry;
 use frames::FrameCosts;
 pub use frames::FrameDescendant;
 use label_counts::LabeledPairs;
-use node_scorer::{DirectionSetup, NodeEdgeLengthScorer, NodeScoreOptions, compass_penalty};
+use node_scorer::{
+    DirectionSetup, NodeEdgeLengthScorer, NodeScoreOptions, ScoringChecks, compass_penalty,
+};
 use obstruction::ObstructionBounds;
 
 #[cfg(test)]
@@ -366,8 +368,12 @@ impl EdgeCost {
         scorer.score(nodes, work, None)
     }
 
+    fn authored_direction(&self, node: usize) -> Option<i32> {
+        self.directions.get(node).copied().unwrap_or(self.direction)
+    }
+
     fn prepare_direction(&self, node: usize, options: NodeScoreOptions) -> DirectionSetup {
-        let direction = self.directions.get(node).copied().unwrap_or(self.direction);
+        let direction = self.authored_direction(node);
         let (desired, factor) = match (options.include_sizes, direction) {
             (false, Some(direction)) => (direction, 1.5),
             (false, None) => (3, 0.3),
@@ -419,6 +425,7 @@ impl EdgeCost {
         work: &mut Work,
         options: NodeScoreOptions,
         setup: DirectionSetup,
+        checks: ScoringChecks<'_>,
     ) -> Result<f64, Error> {
         let incident = &self.adjacency[node];
         work.add(incident.len().saturating_mul(nodes.len() + incident.len()))?;
@@ -431,6 +438,7 @@ impl EdgeCost {
         let penalize_direction = options.penalize_direction;
         let mut total = 0.0;
         for (slot, &edge) in incident.iter().enumerate() {
+            checks.at(slot)?;
             let peer_bounds = Bounds::from(&nodes[edge.neighbor]);
             let connected = self
                 .frames
@@ -454,28 +462,35 @@ impl EdgeCost {
                     .including(ObstructionBounds::new(Some(second)));
             }
             let obstacles = || {
-                let ordinary = connected.is_none();
-                self.obstacle_order
-                    .iter()
-                    .copied()
-                    .filter(move |&index| ordinary && index != node && index != edge.neighbor)
-                    .filter(move |&index| {
-                        let obstacle = &nodes[index];
-                        !envelope.excludes_geometry(
-                            Some(Point {
-                                x: obstacle.x,
-                                y: obstacle.y,
-                            }),
-                            obstacle.width,
-                            obstacle.height,
-                        )
+                connected
+                    .is_none()
+                    .then(|| {
+                        checks.obstacles(0, self.obstacle_order.iter().copied(), |index| {
+                            if index == node || index == edge.neighbor {
+                                return None;
+                            }
+                            let body = &nodes[index];
+                            (!envelope.excludes_geometry(
+                                Some(Point {
+                                    x: body.x,
+                                    y: body.y,
+                                }),
+                                body.width,
+                                body.height,
+                            ))
+                            .then(|| Bounds::from(body))
+                        })
                     })
-                    .map(|index| Bounds::from(&nodes[index]))
+                    .into_iter()
+                    .flatten()
                     .chain(
                         connected
                             .into_iter()
-                            .flat_map(|edge| edge.obstacles(nodes))
-                            .filter(move |&obstacle| !envelope.excludes(Some(obstacle))),
+                            .flat_map(|edge| edge.obstacles(nodes, checks))
+                            .filter(move |body| match body {
+                                Ok(body) => !envelope.excludes(Some(*body)),
+                                Err(_) => true,
+                            }),
                     )
             };
             let mut distance;
@@ -487,8 +502,11 @@ impl EdgeCost {
                     cluster.penalty(node, [bounds, adjacent], relative, nodes, self.turn_cost);
                 let [first, second] = scored.expect("cluster endpoints are available");
                 let [start, end] = clusters::route_segment(first, second, relative);
-                if obstacles().any(|obstacle| obstacle.blocks(start, end)) {
-                    distance += 2.0 * self.turn_cost;
+                for obstacle in obstacles() {
+                    if obstacle?.blocks(start, end) {
+                        distance += 2.0 * self.turn_cost;
+                        break;
+                    }
                 }
             } else if relative.abs() % 2 == 1 {
                 let a = bounds.center();
@@ -501,6 +519,7 @@ impl EdgeCost {
                 let mut blocked_a = false;
                 let mut blocked_b = false;
                 for obstacle in obstacles() {
+                    let obstacle = obstacle?;
                     blocked_a |= obstacle.blocks(a, corner_a) || obstacle.blocks(b, corner_a);
                     blocked_b |= obstacle.blocks(a, corner_b) || obstacle.blocks(b, corner_b);
                     if blocked_a && blocked_b {
@@ -525,13 +544,15 @@ impl EdgeCost {
                     upper,
                     lower,
                     obstacles().map(|obstacle| {
-                        if horizontal {
-                            obstacle.transposed()
-                        } else {
-                            obstacle
-                        }
+                        obstacle.map(|obstacle| {
+                            if horizontal {
+                                obstacle.transposed()
+                            } else {
+                                obstacle
+                            }
+                        })
                     }),
-                );
+                )?;
                 distance = bounds.placement_distance(adjacent);
                 distance += self.turn_cost * f64::from(blocked_turns);
             }
@@ -586,11 +607,12 @@ impl EdgeCost {
         }
         let nears = self.nears(node);
         work.add(nears.len())?;
-        if let Some(near_distance) = nears
-            .iter()
-            .map(|&near| node_bounds.distance_to(Bounds::from(&nodes[near])))
-            .reduce(f64::min)
-        {
+        let mut near_distance = f64::INFINITY;
+        for (index, &near) in nears.iter().enumerate() {
+            checks.at(index)?;
+            near_distance = near_distance.min(node_bounds.distance_to(Bounds::from(&nodes[near])));
+        }
+        if !nears.is_empty() {
             total += near_distance;
         }
         if let Some(HerdFence { side, coordinate }) = self.herd_fence(node) {
@@ -617,6 +639,7 @@ impl EdgeCost {
                 work,
             )?;
         }
+        checks.check()?;
         Ok(total + self.flow_continuity(node, nodes))
     }
 }
@@ -840,8 +863,8 @@ impl Bounds {
 fn orthogonal_detour_turns(
     upper: Bounds,
     lower: Bounds,
-    obstacles: impl Iterator<Item = Bounds>,
-) -> u32 {
+    obstacles: impl Iterator<Item = Result<Bounds, Error>>,
+) -> Result<u32, Error> {
     let floor = upper.left.max(lower.left);
     let ceiling = upper.right.min(lower.right);
     let middle = (floor + ceiling) / 2.0;
@@ -852,6 +875,7 @@ fn orthogonal_detour_turns(
     let mut upper_route_blocked = !in_line && out_line;
     let mut straight_blocked = false;
     for obstacle in obstacles {
+        let obstacle = obstacle?;
         straight_blocked |= obstacle.blocks(
             Point {
                 x: middle,
@@ -866,7 +890,7 @@ fn orthogonal_detour_turns(
             continue;
         }
         if !semi_diagonal {
-            return 2;
+            return Ok(2);
         }
         if !lower_route_blocked {
             let min = upper.left.min(lower.left);
@@ -889,10 +913,10 @@ fn orthogonal_detour_turns(
             upper_route_blocked = alternate_blocked(obstacle, upper, lower, near, cross);
         }
         if lower_route_blocked && upper_route_blocked {
-            return 2;
+            return Ok(2);
         }
     }
-    u32::from(straight_blocked)
+    Ok(u32::from(straight_blocked))
 }
 
 fn alternate_blocked(

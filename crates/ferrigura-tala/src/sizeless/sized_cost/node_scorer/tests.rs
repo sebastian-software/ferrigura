@@ -120,6 +120,50 @@ fn cancelled_node_preparation_leaves_the_scorer_retryable() {
     assert_eq!(retried, LABELED);
 }
 
+#[test]
+fn prepared_node_scoring_replays_every_source_cancellation_point() {
+    let (positions, topology) = fixture(129, true, true);
+    let options = NodeScoreOptions::sized(true);
+    let mut prepared = NodeEdgeLengthScorer::new(&topology, 0, options);
+    let (complete, checks) = count_score(&mut prepared, &positions, usize::MAX);
+    assert_eq!(complete, Ok(0x40db_a0d3_ec27_9d15));
+    assert_eq!(checks, 477);
+    assert_eq!(prepared.prep_checks, Some(213));
+    for cancel_at in 1..=478 {
+        let mut direct = NodeEdgeLengthScorer::new(&topology, 0, options);
+        let got = count_score(&mut prepared, &positions, cancel_at);
+        let want = count_score(&mut direct, &positions, cancel_at);
+        assert_eq!(got, want, "cancel at {cancel_at}");
+        let expected = if cancel_at <= checks {
+            Err(Error::Cancelled)
+        } else {
+            complete
+        };
+        assert_eq!(got, (expected, cancel_at.min(checks)));
+    }
+}
+
+fn count_score(
+    scorer: &mut NodeEdgeLengthScorer<'_>,
+    positions: &[NodeGeometry],
+    cancel_at: usize,
+) -> (Result<u64, Error>, usize) {
+    let calls = Cell::new(0);
+    let check = || {
+        let now = calls.get() + 1;
+        calls.set(now);
+        if now >= cancel_at {
+            Err(Error::Cancelled)
+        } else {
+            Ok(())
+        }
+    };
+    let score = scorer
+        .score(positions, &mut Work::new(u64::MAX), Some(&check))
+        .map(f64::to_bits);
+    (score, calls.get())
+}
+
 fn score(scorer: &mut NodeEdgeLengthScorer<'_>, positions: &[NodeGeometry]) -> u64 {
     scorer
         .score(positions, &mut Work::new(u64::MAX), None)

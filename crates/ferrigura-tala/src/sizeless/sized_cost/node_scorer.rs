@@ -1,11 +1,59 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/{edge_length,edge_length_scorer}.go.
 
+use std::cell::Cell;
+
 use super::{Bounds, DIRECTION_DELTA_FACTOR, EdgeCost, IncidentEdge, Work, opposite};
 use crate::{Error, NodeGeometry, Point};
 
 #[cfg(test)]
 mod tests;
+
+#[derive(Clone, Copy)]
+pub(super) struct ScoringChecks<'a>(Option<&'a dyn Fn() -> Result<(), Error>>);
+
+impl<'a> ScoringChecks<'a> {
+    const INTERVAL: usize = 64;
+
+    fn observed(self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(super) fn check(self) -> Result<(), Error> {
+        self.0.map_or(Ok(()), |check| check())
+    }
+
+    pub(super) fn at(self, index: usize) -> Result<(), Error> {
+        if index.is_multiple_of(Self::INTERVAL) {
+            self.check()?;
+        }
+        Ok(())
+    }
+
+    fn slice(self, length: usize) -> Result<(), Error> {
+        for _ in (0..length).step_by(Self::INTERVAL) {
+            self.check()?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn obstacles<T: 'a>(
+        self,
+        group: usize,
+        rows: impl Iterator<Item = T> + 'a,
+        bounds: impl Fn(T) -> Option<Bounds> + 'a,
+    ) -> impl Iterator<Item = Result<Bounds, Error>> + 'a {
+        std::iter::once_with(move || self.at(group).err().map(Err))
+            .flatten()
+            .chain(
+                rows.enumerate()
+                    .filter_map(move |(index, row)| match self.at(index) {
+                        Ok(()) => bounds(row).map(Ok),
+                        Err(error) => Some(Err(error)),
+                    }),
+            )
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct NodeScoreOptions {
@@ -52,6 +100,7 @@ struct Source<'a> {
 pub(super) struct NodeEdgeLengthScorer<'a> {
     source: Option<Source<'a>>,
     prepared: Option<DirectionSetup>,
+    prep_checks: Option<usize>,
 }
 
 impl<'a> NodeEdgeLengthScorer<'a> {
@@ -63,6 +112,7 @@ impl<'a> NodeEdgeLengthScorer<'a> {
                 options,
             }),
             prepared: None,
+            prep_checks: None,
         }
     }
 
@@ -72,29 +122,45 @@ impl<'a> NodeEdgeLengthScorer<'a> {
         work: &mut Work,
         check: Option<&dyn Fn() -> Result<(), Error>>,
     ) -> Result<f64, Error> {
-        if let Some(check) = check {
-            check()?;
-        }
+        let checks = ScoringChecks(check);
+        checks.check()?;
         let source = self.source.ok_or(Error::InvalidGraph)?;
+        if checks.observed() {
+            if let Some(count) = self.prep_checks {
+                for _ in 0..count {
+                    checks.check()?;
+                }
+            } else {
+                let count = Cell::new(0);
+                let track = || {
+                    checks.check()?;
+                    count.set(count.get() + 1);
+                    Ok(())
+                };
+                source.check_preparation(ScoringChecks(Some(&track)))?;
+                self.prep_checks = Some(count.get());
+            }
+        }
         let setup = if let Some(setup) = self.prepared {
             setup
         } else {
-            let setup = source.prepare(check)?;
+            let setup = source.graph.prepare_direction(source.node, source.options);
             self.prepared = Some(setup);
             setup
         };
         if source.options.include_sizes {
             source
                 .graph
-                .evaluate_sized(source.node, positions, work, source.options, setup)
+                .evaluate_sized(source.node, positions, work, source.options, setup, checks)
         } else {
-            source.evaluate_unsized(positions, work, setup)
+            source.evaluate_unsized(positions, work, setup, checks)
         }
     }
 
     fn close(&mut self) {
         self.prepared = None;
         self.source = None;
+        self.prep_checks = None;
     }
 }
 
@@ -105,21 +171,28 @@ impl Drop for NodeEdgeLengthScorer<'_> {
 }
 
 impl Source<'_> {
-    fn prepare(
-        self,
-        check: Option<&dyn Fn() -> Result<(), Error>>,
-    ) -> Result<DirectionSetup, Error> {
-        if let Some(check) = check {
-            // Resolutions already live in the graph-owned index. Keep the source's
-            // cancellation boundaries for the consumed/replacement scratch ranges.
-            let degree = self.graph.adjacency[self.node].len();
-            for count in [self.graph.frame_abductions, degree, degree] {
-                for _ in (0..count).step_by(64) {
-                    check()?;
-                }
+    fn check_preparation(self, checks: ScoringChecks<'_>) -> Result<(), Error> {
+        let degree = self.graph.adjacency[self.node].len();
+        // Resolutions already live in the graph-owned incidence index. Replay
+        // the scratch ranges and ordered resolution scan if their polls are observable.
+        checks.slice(self.graph.frame_abductions)?;
+        checks.slice(degree)?;
+        checks.slice(degree)?;
+        for slot in 0..degree {
+            checks.at(slot)?;
+            if self.options.include_sizes
+                && let Some(frames) = &self.graph.frames
+            {
+                checks.slice(frames.connection(self.node, slot).abductions_scanned())?;
             }
         }
-        Ok(self.graph.prepare_direction(self.node, self.options))
+        if self.options.include_sizes
+            && self.options.penalize_direction
+            && self.graph.authored_direction(self.node).is_none()
+        {
+            checks.slice(degree)?;
+        }
+        checks.slice(degree)
     }
 
     fn evaluate_unsized(
@@ -127,6 +200,7 @@ impl Source<'_> {
         positions: &[NodeGeometry],
         work: &mut Work,
         setup: DirectionSetup,
+        checks: ScoringChecks<'_>,
     ) -> Result<f64, Error> {
         let incident = &self.graph.adjacency[self.node];
         let nears = self.graph.nears(self.node);
@@ -140,7 +214,8 @@ impl Source<'_> {
         };
         let own = origin(self.node);
         let mut total = 0.0;
-        for &edge in incident {
+        for (slot, &edge) in incident.iter().enumerate() {
+            checks.at(slot)?;
             let peer = origin(edge.neighbor);
             let point = Bounds::point(own);
             let adjacent = Bounds::point(peer);
@@ -154,13 +229,15 @@ impl Source<'_> {
             }
             total += cost;
         }
-        if let Some(distance) = nears
-            .iter()
-            .map(|&node| Bounds::point(own).distance_to(Bounds::point(origin(node))))
-            .reduce(f64::min)
-        {
+        let mut distance = f64::INFINITY;
+        for (slot, &node) in nears.iter().enumerate() {
+            checks.at(slot)?;
+            distance = distance.min(Bounds::point(own).distance_to(Bounds::point(origin(node))));
+        }
+        if !nears.is_empty() {
             total += distance;
         }
+        checks.check()?;
         Ok(total)
     }
 }

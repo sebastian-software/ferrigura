@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 
+use super::node_scorer::ScoringChecks;
 use super::{Bounds, IncidentEdge, measured_center};
 use crate::sizeless::{FrameAbduction, RelativeBody};
 use crate::{Error, NodeGeometry, Point, valid_dimension};
@@ -58,7 +59,8 @@ pub(super) struct FrameConnection {
     start: Body,
     end: Body,
     endpoint_ids: [i64; 2],
-    obstacles: Vec<Body>,
+    obstruction_groups: Vec<Vec<Option<Body>>>,
+    abductions_scanned: usize,
     rebound: bool,
 }
 
@@ -74,8 +76,20 @@ impl FrameConnection {
     pub(super) fn obstacles<'a>(
         &'a self,
         positions: &'a [NodeGeometry],
-    ) -> impl Iterator<Item = Bounds> + 'a {
-        self.obstacles.iter().map(|body| body.bounds(positions))
+        checks: ScoringChecks<'a>,
+    ) -> impl Iterator<Item = Result<Bounds, Error>> + 'a {
+        self.obstruction_groups
+            .iter()
+            .enumerate()
+            .flat_map(move |(group, rows)| {
+                checks.obstacles(group, rows.iter().copied(), move |body| {
+                    body.map(|body| body.bounds(positions))
+                })
+            })
+    }
+
+    pub(super) fn abductions_scanned(&self) -> usize {
+        self.abductions_scanned
     }
 
     pub(super) fn rebound(&self) -> bool {
@@ -320,7 +334,9 @@ fn build_connections(
                     let other = edge.neighbor;
                     let [mut start, mut end] = [frame_ids[node], frame_ids[other]];
                     let mut rebound = false;
-                    for (used, abduction) in used.iter_mut().zip(abductions) {
+                    let mut scanned = 0;
+                    for (index, (used, abduction)) in used.iter_mut().zip(abductions).enumerate() {
+                        scanned = index + 1;
                         if *used {
                             continue;
                         }
@@ -345,7 +361,8 @@ fn build_connections(
                         start: topology.nodes.get(&start).ok_or(Error::InvalidGraph)?.1,
                         end: topology.nodes.get(&end).ok_or(Error::InvalidGraph)?.1,
                         endpoint_ids: [start, end],
-                        obstacles: topology.obstacles(start, end),
+                        obstruction_groups: topology.obstruction_groups(start, end),
+                        abductions_scanned: scanned,
                         rebound,
                     })
                 })
@@ -385,7 +402,7 @@ impl Topology {
         ancestry
     }
 
-    fn obstacles(&self, a: i64, b: i64) -> Vec<Body> {
+    fn obstruction_groups(&self, a: i64, b: i64) -> Vec<Vec<Option<Body>>> {
         let ancestry = [self.ancestry(a), self.ancestry(b)];
         let shared = ancestry[0]
             .iter()
@@ -399,15 +416,16 @@ impl Topology {
                 if !seen.insert(parent) {
                     break;
                 }
-                if let Some(siblings) = self.children.get(&parent) {
-                    selected.extend(
-                        siblings
-                            .iter()
-                            .copied()
-                            .filter(|id| !ancestry.iter().any(|parents| parents.contains(id)))
-                            .map(|id| self.nodes[&id].1),
-                    );
-                }
+                let siblings = self.children.get(&parent).map_or(&[][..], Vec::as_slice);
+                selected.push(
+                    siblings
+                        .iter()
+                        .map(|id| {
+                            (!ancestry.iter().any(|parents| parents.contains(id)))
+                                .then(|| self.nodes[id].1)
+                        })
+                        .collect(),
+                );
                 let Some(id) = parent else { break };
                 parent = self.nodes[&id].0;
                 if parent == shared {
