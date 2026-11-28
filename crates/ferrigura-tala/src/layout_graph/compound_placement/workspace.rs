@@ -14,7 +14,7 @@ use crate::layout_graph::cluster_workspace::ClusterWorkspace;
 use crate::layout_graph::ordinary_placement::{
     Projection, apply_cluster_refinements, cluster_refinements, initial_cluster_links,
 };
-use crate::layout_graph::{LayoutGraph, Shape, tree_preprocess::TreePreprocess};
+use crate::layout_graph::{LayoutGraph, tree_preprocess::TreePreprocess};
 use crate::sizeless::{ClusterRefinement, HerdFence};
 use crate::{Error, Graph};
 
@@ -59,10 +59,7 @@ pub(in crate::layout_graph) fn place_grouped(
     seed: i64,
     orientation: &mut OrientationTrial,
 ) -> Result<(PlacedWorkspace, ClusterWorkspace), Error> {
-    if graph.nodes.iter().any(|node| node.shape != Shape::Square)
-        || topology.nodes.len() != graph.nodes.len()
-        || topology.edges.len() != graph.edges.len()
-    {
+    if topology.nodes.len() != graph.nodes.len() || topology.edges.len() != graph.edges.len() {
         return Err(Error::UnsupportedGraph);
     }
     let mut clusters =
