@@ -159,6 +159,14 @@ pub(super) fn fixed_bounding_box(
     Ok((min, max))
 }
 
+/// Measures source bounding boxes without applying a fixed-origin translation.
+pub(crate) fn bounding_box_values(
+    indices: &[usize],
+    node_at: impl Fn(usize) -> Option<BoundsNode>,
+) -> Measure {
+    bounding_box(indices, node_at, &mut UnmeteredBounds)
+}
+
 /// Measures fitted geometry with the source's unmetered fixed-bounds path.
 /// Owner lookup considers all supplied bodies, including unfixed ancestors.
 pub(crate) fn fixed_bounding_box_values(

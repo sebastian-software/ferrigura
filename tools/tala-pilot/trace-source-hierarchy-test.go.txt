@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/trees"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 )
 
@@ -536,6 +537,51 @@ func pilotPlacementHierarchy(levels map[*layoutgraph.Node]int) *layoutgraph.Hier
 	return h
 }
 
+func pilotRankFields(g *layoutgraph.Graph, scope map[string]any) {
+	shapes, bodies, labels, directions := [][2]any{}, [][2]any{}, [][2]any{}, [][2]any{}
+	for _, n := range g.Nodes {
+		if name := n.Shape.GetType(); name != "" {
+			shapes = append(shapes, [2]any{n.ID, name})
+		}
+		body := map[string]any{"desiredWidth": n.DesiredWidth, "desiredHeight": n.DesiredHeight}
+		if n.Label != nil {
+			body["label"] = pilotPlacementLabel(n.Label)
+			var position any
+			switch n.Label.Position {
+			case label.InsideMiddleCenter:
+				position = map[string][]string{"inside": {"middle", "middle"}}
+			case label.InsideTopCenter:
+				position = map[string][]string{"inside": {"middle", "near"}}
+			case label.InsideMiddleLeft:
+				position = map[string][]string{"inside": {"near", "middle"}}
+			case label.OutsideTopCenter:
+				position = map[string]string{"top": "middle"}
+			case label.OutsideRightMiddle:
+				position = map[string]string{"right": "middle"}
+			}
+			body["decoration"] = map[string]any{"labelPosition": position, "labelPositionFixed": n.Label.PositionFixed()}
+		}
+		if len(n.LoopOffsets) > 0 {
+			body["loopOffsets"] = [4]float64{n.LoopOffsets[geo.Left], n.LoopOffsets[geo.Top], n.LoopOffsets[geo.Right], n.LoopOffsets[geo.Bottom]}
+		}
+		bodies = append(bodies, [2]any{n.ID, body})
+	}
+	for _, edge := range g.Edges {
+		if edge.Label != nil {
+			labels = append(labels, [2]any{edge.ID, pilotPlacementLabel(edge.Label)})
+		}
+	}
+	for owner, direction := range g.Directions {
+		name := map[geo.Orientation]string{geo.Top: "Top", geo.Bottom: "Bottom", geo.Left: "Left", geo.Right: "Right"}[direction]
+		directions = append(directions, [2]any{pilotHierarchyID(owner), name})
+	}
+	scope["shapes"], scope["bodies"], scope["edgeLabels"], scope["directions"] = shapes, bodies, labels, directions
+}
+
+func pilotPlacementLabel(value *layoutgraph.Label) map[string]any {
+	return map[string]any{"text": value.Text, "width": value.Width, "height": value.Height}
+}
+
 func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root []*layoutgraph.Node, seed *int64, removeColumns bool, optimization ...string) {
 	t.Helper()
 	graph := pilotHierarchyGraph(g, g.Nodes)
@@ -560,6 +606,13 @@ func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root [
 	scope := map[string]any{
 		"graph": graph, "tableColumns": tableColumns, "edgeColumns": edgeColumns,
 		"memberships": pilotHierarchyLevels(hierarchies),
+	}
+	var rankRows *bool
+	if len(optimization) > 0 && (optimization[0] == "rankRows" || optimization[0] == "compactRows") {
+		compact := optimization[0] == "compactRows"
+		rankRows = &compact
+		optimization[0] = "sifted"
+		pilotRankFields(g, scope)
 	}
 	var random *rand.Rand
 	if seed != nil {
@@ -591,6 +644,28 @@ func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root [
 			length += addLengths(segments)
 		}
 		score = []any{crossings, length}
+	}
+	var rowPositions [][]any
+	if rankRows != nil {
+		all := g.Nodes
+		g.Nodes = root
+		horizontal := IsHorizontal(g.Nodes)
+		if horizontal {
+			transpose(g)
+		}
+		Placement{CompactSpacing: *rankRows}.placeNodesByLevel(g, byLevel, horizontal)
+		if horizontal {
+			transpose(g)
+		}
+		g.Nodes = all
+		ordered := slices.Clone(all)
+		layoutgraph.SortNodesByID(ordered)
+		rowPositions = [][]any{}
+		for _, node := range ordered {
+			if node.TopLeft != nil {
+				rowPositions = append(rowPositions, []any{node.ID, node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height})
+			}
+		}
 	}
 	if removeColumns {
 		for level := 0; level < len(byLevel); level++ {
@@ -662,6 +737,10 @@ func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root [
 	if len(optimization) > 0 {
 		input["optimize"] = optimization[0]
 		expected["score"] = score
+	}
+	if rankRows != nil {
+		input["rankRows"] = *rankRows
+		expected["rankRows"] = rowPositions
 	}
 	packet, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
 	if err != nil {
@@ -927,4 +1006,96 @@ func TestPilotSourceHierarchyStageTopology(t *testing.T) {
 	directed(g, right, middle)
 	directed(g, middle, end)
 	check("forced nested scope before non-hierarchical root", g)
+}
+
+func TestPilotSourceHierarchyRankRows(t *testing.T) {
+	seed := int64(1)
+	for _, tc := range []struct {
+		name      string
+		direction geo.Orientation
+		mode      string
+		parallel  bool
+		labeled   bool
+	}{
+		{"fractional-vertical", geo.Bottom, "rankRows", false, true},
+		{"fractional-horizontal", geo.Right, "rankRows", false, true},
+		{"compact-single", geo.Bottom, "compactRows", false, false},
+		{"compact-parallel", geo.Bottom, "compactRows", true, false},
+	} {
+		g := layoutgraph.NewGraph()
+		g.Directions[nil] = tc.direction
+		a := pilotHierarchyNode(g, nil, 1)
+		b := pilotHierarchyNode(g, nil, 2)
+		c := pilotHierarchyNode(g, nil, 3)
+		a.Width, a.Height = 45.8, 71.25
+		b.Width, b.Height = 63.125, 86.5
+		c.Width, c.Height = 114, 77.5
+		e := g.Connect(a, b)
+		g.Connect(b, c)
+		if tc.parallel {
+			g.Connect(a, b)
+		}
+		if tc.labeled {
+			e.Label = &layoutgraph.Label{Text: "measure", Width: 143.5, Height: 26.75}
+			a.Label = &layoutgraph.Label{Text: "outside", Width: 107, Height: 32, Position: label.OutsideTopCenter}
+			b.LoopOffsets = map[geo.Orientation]float64{geo.Left: 12, geo.Top: 27}
+		}
+		pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 1, c: 2})
+		pilotPlacementGraph(t, tc.name, g, g.Nodes, &seed, false, tc.mode)
+	}
+
+	for _, direction := range []geo.Orientation{geo.Bottom, geo.Right} {
+		g := layoutgraph.NewGraph()
+		g.Directions[nil] = direction
+		levels := make(map[*layoutgraph.Node]int)
+		for index, shapeName := range []string{shape.SQUARE_TYPE, shape.PACKAGE_TYPE, shape.STORED_DATA_TYPE, shape.QUEUE_TYPE, shape.STEP_TYPE} {
+			frame := pilotHierarchyNode(g, nil, index+1)
+			frame.SetShape(shapeName)
+			levels[frame] = 0
+			first := pilotHierarchyNode(g, frame, 10+2*index)
+			second := pilotHierarchyNode(g, frame, 11+2*index)
+			first.Width, first.Height = 43.5+float64(index), 66.75
+			second.Width, second.Height = 53.0, 52.5+float64(index)
+			levels[first], levels[second] = 0, 0
+			if index == 0 {
+				frame.Label = &layoutgraph.Label{Text: "Frame label", Width: 79.5, Height: 68.25, Position: label.InsideTopCenter}
+			}
+		}
+		next := pilotHierarchyNode(g, nil, 100)
+		levels[next] = 1
+		for _, node := range g.Containers[nil] {
+			if node != next {
+				g.Connect(node, next)
+			}
+		}
+		pilotPlacementHierarchy(levels)
+		pilotPlacementGraph(t, fmt.Sprintf("nested-frames-%v", direction), g, g.Containers[nil], &seed, false, "rankRows")
+	}
+
+	g := layoutgraph.NewGraph()
+	frame := pilotHierarchyNode(g, nil, 1)
+	child := pilotHierarchyNode(g, frame, 2)
+	peer := pilotHierarchyNode(g, nil, 3)
+	sink := pilotHierarchyNode(g, nil, 4)
+	frame.Label = &layoutgraph.Label{Text: "Centered title", Width: 98, Height: 42, Position: label.InsideMiddleCenter}
+	frame.Label.FixPosition()
+	w, h := 180.0, 380.0
+	frame.DesiredWidth, frame.DesiredHeight = &w, &h
+	g.Connect(frame, sink)
+	g.Connect(peer, sink)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{frame: 0, child: 0, peer: 0, sink: 1})
+	pilotPlacementGraph(t, "authored-centered-title", g, g.Containers[nil], nil, false, "rankRows")
+
+	g = layoutgraph.NewGraph()
+	a, b := pilotHierarchyNode(g, nil, 1), pilotHierarchyNode(g, nil, 2)
+	a.SetShape(shape.TABLE_TYPE)
+	a.SetNumColumns(3)
+	b.SetShape(shape.TABLE_TYPE)
+	b.SetNumColumns(2)
+	e := g.Connect(b, a)
+	from, to := 1, 2
+	e.FromTableColumnIndex, e.ToTableColumnIndex = &from, &to
+	e.Label = &layoutgraph.Label{Text: "Reference", Width: 80, Height: 15}
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 1})
+	pilotPlacementGraph(t, "tables-horizontal-fallback", g, g.Nodes, &seed, false, "rankRows")
 }

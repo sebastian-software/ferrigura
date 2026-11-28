@@ -20,6 +20,7 @@ pub struct PlacementGraphInput {
     #[serde(default)]
     remove_table_columns: bool,
     optimize: Option<Optimizer>,
+    rank_rows: Option<bool>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -31,6 +32,8 @@ enum Optimizer {
     SiftOnly,
 }
 
+type RankGeometry = (i64, f64, f64, f64, f64);
+
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlacementGraphCapture {
@@ -39,6 +42,8 @@ pub struct PlacementGraphCapture {
     next_random: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     score: Option<(i64, f64)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rank_rows: Option<Vec<RankGeometry>>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -93,12 +98,39 @@ pub fn placement_graph_checkpoint(
         graph.sift(&arena)?;
     }
     let score = input.optimize.map(|_| score_levels(&graph)).transpose()?;
+    let rank_rows = input
+        .rank_rows
+        .map(|compact| {
+            let horizontal = super::rows::is_horizontal(&arena, root);
+            if horizontal {
+                super::rows::transpose(&mut arena, root);
+            }
+            graph.place_rank_rows(&mut arena, root, horizontal, compact)?;
+            if horizontal {
+                super::rows::transpose(&mut arena, root);
+            }
+            let mut values: Vec<_> = arena
+                .ordered_graph
+                .nodes
+                .iter()
+                .zip(&arena.node_state)
+                .filter_map(|(node, state)| {
+                    state
+                        .top_left
+                        .map(|point| (node.id, point.x, point.y, node.width, node.height))
+                })
+                .collect();
+            values.sort_by_key(|value| value.0);
+            Ok::<_, Error>(values)
+        })
+        .transpose()?;
+
     if input.remove_table_columns {
         graph.remove_table_columns()?;
         graph.initialize_ranks();
     }
     let next_random = random.as_mut().map(|random| random.int63().to_string());
-    Ok(capture(&graph, &arena, next_random, score))
+    Ok(capture(&graph, &arena, next_random, score, rank_rows))
 }
 
 fn capture(
@@ -106,6 +138,7 @@ fn capture(
     arena: &GraphArena,
     next_random: Option<String>,
     score: Option<(i64, f64)>,
+    rank_rows: Option<Vec<RankGeometry>>,
 ) -> PlacementGraphCapture {
     let mut order = Vec::new();
     let mut slots = HashMap::new();
@@ -158,6 +191,7 @@ fn capture(
         records,
         next_random,
         score,
+        rank_rows,
     }
 }
 

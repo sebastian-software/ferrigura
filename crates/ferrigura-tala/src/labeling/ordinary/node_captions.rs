@@ -249,6 +249,30 @@ pub(crate) fn initialized_caption(
 }
 
 impl Position {
+    pub(crate) const fn transposed(self) -> Self {
+        match self {
+            Inside(horizontal, vertical) => Inside(vertical, horizontal),
+            Top(horizontal) => Left(horizontal),
+            Bottom(horizontal) => Right(horizontal),
+            Left(vertical) => Top(vertical),
+            Right(vertical) => Bottom(vertical),
+        }
+    }
+
+    pub(crate) const fn container_padding_side(self) -> Option<usize> {
+        match self {
+            Inside(_, Near) => Some(1),
+            Inside(_, Far) => Some(3),
+            Inside(Near, Middle) => Some(0),
+            Inside(Far, Middle) => Some(2),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn is_inside_center(self) -> bool {
+        matches!(self, Inside(Middle, Middle))
+    }
+
     pub(crate) const fn outside(self) -> bool {
         !matches!(self, Self::Inside(..))
     }

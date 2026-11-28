@@ -10,6 +10,7 @@ use crate::go_rand::GoRand;
 
 mod crossing;
 pub(super) mod proof;
+mod rows;
 
 type RankSlot = usize;
 
@@ -30,6 +31,7 @@ struct RankNode {
     children: Vec<RankSlot>,
     optimize_children: bool,
     is_container: bool,
+    dummy_position: Option<crate::Point>,
 }
 
 impl RankNode {
@@ -44,6 +46,7 @@ impl RankNode {
             children: Vec::new(),
             optimize_children: true,
             is_container: false,
+            dummy_position: None,
         }
     }
 }

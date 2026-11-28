@@ -4,11 +4,11 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::super::Direction;
 use super::super::source_trees::{TreePreprocessInput, preprocess_trees, source_fixture};
 use super::super::source_views::{
     ClusterId, ClusterView, GraphArena, HierarchyId, HierarchyView, ViewId,
 };
+use super::super::{Direction, Label, PackingDecoration};
 use super::Discovery;
 use super::{candidates, remove_isolated_memberships};
 use crate::Error;
@@ -39,6 +39,25 @@ pub struct HierarchyCandidatesInput {
     table_columns: Vec<(i64, usize)>,
     #[serde(default)]
     edge_columns: Vec<(i64, [Option<usize>; 2])>,
+    #[serde(default)]
+    bodies: Vec<(i64, BodyFields)>,
+    #[serde(default)]
+    edge_labels: Vec<(i64, Label)>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BodyFields {
+    #[serde(default)]
+    padding: [f64; 4],
+    #[serde(default)]
+    margin: [f64; 4],
+    loop_offsets: Option<[f64; 4]>,
+    desired_width: Option<f64>,
+    desired_height: Option<f64>,
+    label: Option<Label>,
+    #[serde(default)]
+    decoration: PackingDecoration,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -105,6 +124,27 @@ pub(super) fn fixture(input: HierarchyCandidatesInput) -> Result<GraphArena, Err
         .enumerate()
         .map(|(slot, node)| (node.id, slot))
         .collect();
+    for (id, fields) in input.bodies {
+        let slot = *slots.get(&id).ok_or(Error::InvalidGraph)?;
+        let node = &mut arena.ordered_graph.nodes[slot];
+        let state = &mut arena.node_state[slot];
+        state.padding = fields.padding;
+        state.margin = fields.margin;
+        state.loop_offsets = fields.loop_offsets;
+        node.desired_width = fields.desired_width;
+        node.desired_height = fields.desired_height;
+        node.label = fields.label;
+        node.packing_decoration = fields.decoration;
+    }
+    for (id, label) in input.edge_labels {
+        let edge = arena
+            .ordered_graph
+            .edges
+            .iter_mut()
+            .find(|edge| edge.id == id)
+            .ok_or(Error::InvalidGraph)?;
+        edge.label = Some(label);
+    }
     for (id, count) in input.table_columns {
         let slot = *slots.get(&id).ok_or(Error::InvalidGraph)?;
         arena.node_state[slot].table_columns = count;

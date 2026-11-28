@@ -319,3 +319,18 @@ fn global_sifting_retains_the_shorter_order_at_equal_crossings() {
     assert_eq!(after.0, before.0);
     assert!(after.1 <= before.1 + 0.0001);
 }
+
+#[test]
+fn source_rank_geometry_before_alignment_matches_go() {
+    let cases: Vec<PlacementCase> =
+        serde_json::from_str(include_str!("testdata/rank-rows.json")).unwrap();
+    for case in cases {
+        let capture = super::placement_graph_checkpoint(case.input).unwrap();
+        assert_eq!(
+            serde_json::to_value(capture).unwrap(),
+            case.expected,
+            "{}",
+            case.name
+        );
+    }
+}

@@ -221,7 +221,7 @@ impl PlacementGraph {
         }
     }
 
-    fn visit_descendants(
+    pub(super) fn visit_descendants(
         &self,
         nodes: &[RankSlot],
         for_optimization: bool,
@@ -286,6 +286,10 @@ impl CrossingScratch {
         });
         self.segments
             .sort_by_key(|segment| (segment[0][0], segment[1][0]));
+    }
+
+    pub(super) const fn segment_count(&self) -> usize {
+        self.segments.len()
     }
 
     pub(super) fn crossings(&mut self) -> Result<i64, Error> {
