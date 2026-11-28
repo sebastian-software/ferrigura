@@ -396,7 +396,7 @@ fn available_id(arena: &GraphArena, view: ViewId, mut id: i64, reserved: &HashSe
     let tree_has_id = |id: i64| {
         let mut pending = Vec::new();
         for (&sentinel, roots) in arena.trees(view) {
-            if arena.ordered_graph.nodes[sentinel].id == id {
+            if sentinel.is_some_and(|slot| arena.ordered_graph.nodes[slot].id == id) {
                 return true;
             }
             pending.extend(roots.iter().copied());
