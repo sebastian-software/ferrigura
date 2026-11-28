@@ -322,6 +322,12 @@ It checks the caption boxes, anchors, and unlocked route percentages at
 cluster routes. The `compound-cluster-labels.mmd` fixture also checks the
 measured geometry and SVG through the public renderer.
 
+`check-selected-edge-labels.mjs` takes the pinned D2 checkout and Rust pilot.
+It runs Go `PlaceNewEdges` on already routed graphs and compares the selected
+caption anchors, percentages, boxes, and work. The fixtures cover fixed node
+and edge captions, selected order, unlocked hints, labeled loops, and the
+collision repair. The overlay leaves the D2 checkout untouched.
+
 The same `sizeless-placement` overlay checks the first sized candidate search
 for measured Publishing Flow, Artifact Distribution, Long Prefix, and
 Right-to-Left Cluster. It compares the node identity, median, search distance,

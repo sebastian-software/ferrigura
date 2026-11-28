@@ -165,6 +165,7 @@ fn parallel_label_repair_keeps_completed_placement_when_budget_runs_out() {
     let mut placement = Placement {
         paths: &paths,
         edge_labels: &captions,
+        previous: None,
         order: vec![0, 1, 2],
         topology: None,
         clusters: None,
