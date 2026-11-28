@@ -69,6 +69,8 @@ impl ClusterWorkspace {
                     desired_width: original.and_then(|node| node.desired_width),
                     desired_height: original.and_then(|node| node.desired_height),
                     fixed_top_left: original.and_then(|node| node.fixed_top_left),
+                    packing_decoration: original
+                        .map_or_else(Default::default, |node| node.packing_decoration),
                 })
             })
             .collect::<Result<_, Error>>()?;

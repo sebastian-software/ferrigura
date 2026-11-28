@@ -78,3 +78,7 @@ under BSD-3-Clause. [Go sorting source](https://go.googlesource.com/go/+/refs/ta
 `src/go_rand/fixture_pcg.rs` adapts Go 1.27.4’s `math/rand/v2` for test fixtures.
 Copyright 2009, 2023 The Go Authors, under [BSD-3-Clause](LICENSE-GO).
 [Go source](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/math/rand/v2/).
+
+`src/go_rand/fixture_legacy*` adapts the seeded test-fixture stream from
+Go 1.27.4 `math/rand`, copyright 2009 The Go Authors, under
+[BSD-3-Clause](LICENSE-GO). [Go source](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/math/rand/).

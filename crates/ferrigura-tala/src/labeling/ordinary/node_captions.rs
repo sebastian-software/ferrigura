@@ -7,6 +7,8 @@
 // See internal/labeling/{model,placement,guard}.go,
 // internal/nodeshape/policy.go, and lib/label/label.go.
 
+use serde::{Deserialize, Serialize};
+
 use crate::layout_graph::{Label, LayoutGraph, geometry::box_overlaps_line};
 use crate::ovg_seed::{PortShape, cylinder_arc_depth};
 use crate::{Error, Point};
@@ -31,15 +33,17 @@ impl NodeCaption {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Alignment {
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Alignment {
     Near,
     Middle,
     Far,
 }
 
-#[derive(Clone, Copy)]
-enum Position {
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Position {
     Inside(Alignment, Alignment),
     Top(Alignment),
     Bottom(Alignment),
@@ -245,11 +249,11 @@ pub(crate) fn initialized_caption(
 }
 
 impl Position {
-    const fn outside(self) -> bool {
+    pub(crate) const fn outside(self) -> bool {
         !matches!(self, Self::Inside(..))
     }
 
-    fn bounds(self, node: Box, shape: PortShape, width: f64, height: f64) -> Box {
+    pub(crate) fn bounds(self, node: Box, shape: PortShape, width: f64, height: f64) -> Box {
         let [x, y] = match self {
             Self::Inside(x, y) => {
                 let inner = inner_box(node, shape);

@@ -58,10 +58,15 @@ const modes = {
     'edge-label-placement-overlay.go',
     traceEdgeLabelPlacement,
   ],
+  'packing-bounds': [
+    'internal/packing/bounds_test.go',
+    'packing-bounds-overlay_test.go',
+    tracePackingBounds,
+  ],
 };
 assert(
   sourceRoot && output && (Object.hasOwn(modes, mode) || mode === 'candidate-score'),
-  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|compound-placement|route-output|ranked-visibility|rigid-compound|selected-orientation|edge-label-placement|placement-bodies|hierarchy-preprocess|cluster-workspace|tree-placement|tree-routing|candidate-score]'
+  `usage: node trace-overlay.mjs <D2 checkout> <output directory> [${Object.keys(modes).join('|')}|candidate-score]`
 );
 const pin = 'b463ea5d47272f4da6e1e08012dbb15a6a4dbcde';
 const root = resolve(sourceRoot);
@@ -174,6 +179,37 @@ await writeFile(join(dest, 'overlay.json'), JSON.stringify({ Replace: replace })
 function replaceOnce(source, match, replacement) {
   assert.equal(source.split(match).length, 2, `Go trace anchor changed: ${match.trim()}`);
   return source.replace(match, replacement);
+}
+
+function tracePackingBounds(source) {
+  const test = 'func TestPackValueBoundsMatchGraphbounds(t *testing.T) {\n';
+  const check = 'func checkPackBoundsParity(t *testing.T, nodes layoutgraph.Nodes, limit int64';
+  const run = 'checkPackBoundsParity(t, nodes, limit';
+  for (const [before, after] of [
+    ['\t"math"\n', '\t"fmt"\n\t"math"\n\t"strings"\n'],
+    [
+      test,
+      test +
+        '\twitness := packBoundsWitness{digest: 0xcbf29ce484222325}\n\tdefer witness.print()\n',
+    ],
+    [check, check + ', witness *packBoundsWitness'],
+    [run, run + ', &witness'],
+  ]) {
+    source = replaceOnce(source, before, after);
+  }
+  for (const [indent, bounds] of [
+    ['\t\t\t', 'packNodeBoundingBox(node, all, got)'],
+    ['\t', 'packBoundingBox(nodes, got)'],
+    ['\t', 'packFixedBoundingBox(nodes, got)'],
+  ]) {
+    const line = `${bounds}\n`;
+    source = replaceOnce(
+      source,
+      line,
+      `${line}${indent}witness.record(t, got.Used(), gotErr, gotTL, gotBR)\n`
+    );
+  }
+  return source;
 }
 
 function traceRankedVisibility(source) {

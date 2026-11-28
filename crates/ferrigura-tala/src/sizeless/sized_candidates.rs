@@ -10,9 +10,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::sized_cost::EdgeCost;
-use super::transition::{
-    Spacing, Transition, overlaps_at, prepare_transition, prepared_transition,
-};
+use super::transition::{Spacing, Transition, overlaps_at, prepare_transition};
 use super::{
     MAX_OPTIMIZATION_WORK, MAX_SEARCH_DISTANCE, PlacementOrder, Work, order_ranks, ordered_nears,
     placement_adjacency,
@@ -73,7 +71,7 @@ pub(crate) fn first_sized_candidates_with_clusters(
     order: PlacementOrder<'_>,
     links: &[Option<super::ClusterLink>],
 ) -> Result<SizedCandidates, Error> {
-    let mut optimizer = SizedOptimizer::new(graph, seed, order)?;
+    let mut optimizer = SizedOptimizer::new(graph, seed, order, links)?;
     optimizer.scorer.set_clusters(links);
     let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let node = optimizer.first_node(&mut work)?;
@@ -123,7 +121,7 @@ fn first_sized_evaluation(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<(SizedEdgeCosts, Point), Error> {
-    let mut optimizer = SizedOptimizer::new(graph, seed, order)?;
+    let mut optimizer = SizedOptimizer::new(graph, seed, order, &[])?;
     let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let node = optimizer.first_node(&mut work)?;
     let candidates = optimizer.candidates(node, optimizer.state.phase.temperature, &mut work)?;
@@ -152,7 +150,7 @@ pub fn first_sized_pass(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
-    let mut optimizer = SizedOptimizer::new(graph, seed, order)?;
+    let mut optimizer = SizedOptimizer::new(graph, seed, order, &[])?;
     optimizer.pass(optimizer.state.phase.temperature)?;
     Ok(optimizer.state.nodes)
 }
@@ -181,9 +179,33 @@ struct SizedOptimizer {
     frame_ids: Vec<i64>,
 }
 
+fn vessel_arrangements(
+    size: usize,
+    links: &[Option<super::ClusterLink>],
+) -> Result<Vec<Option<crate::layout_graph::leaf_clusters::Arrangement>>, Error> {
+    if links.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut arrangements = vec![None; size];
+    for link in links.iter().flatten() {
+        let arrangement = arrangements
+            .get_mut(link.vessel)
+            .ok_or(Error::InvalidGraph)?;
+        *arrangement = Some(link.arrangement);
+    }
+    Ok(arrangements)
+}
+
 impl SizedOptimizer {
-    fn new(graph: &Graph, seed: i64, order: PlacementOrder<'_>) -> Result<Self, Error> {
-        let state = prepared_transition(graph, seed, order.entities)?;
+    fn new(
+        graph: &Graph,
+        seed: i64,
+        order: PlacementOrder<'_>,
+        clusters: &[Option<super::ClusterLink>],
+    ) -> Result<Self, Error> {
+        let ranks = order_ranks(graph.nodes.len(), order.entities)?;
+        let vessels = vessel_arrangements(graph.nodes.len(), clusters)?;
+        let state = prepare_transition(graph, seed, ranks, &[], &[], &vessels)?;
         Self::from_transition(graph, state, order.obstacles)
     }
 
@@ -194,7 +216,7 @@ impl SizedOptimizer {
         nears: &[Vec<usize>],
         herds: &[Option<HerdSide>],
     ) -> Result<Self, Error> {
-        Self::new_with_scope_proximity(graph, seed, order, nears, herds, Vec::new())
+        Self::new_with_scope_proximity(graph, seed, order, nears, herds, Vec::new(), &[])
     }
 
     fn new_with_scope_proximity(
@@ -204,6 +226,7 @@ impl SizedOptimizer {
         nears: &[Vec<usize>],
         herds: &[Option<HerdSide>],
         common_uncles: Vec<Vec<usize>>,
+        clusters: &[Option<super::ClusterLink>],
     ) -> Result<Self, Error> {
         let ranks = order_ranks(graph.nodes.len(), order.entities)?;
         let nears = ordered_nears(nears, &ranks)?;
@@ -212,7 +235,8 @@ impl SizedOptimizer {
         } else {
             return Err(Error::InvalidGraph);
         };
-        let state = prepare_transition(graph, seed, ranks, &nears, &common_uncles)?;
+        let vessels = vessel_arrangements(graph.nodes.len(), clusters)?;
+        let state = prepare_transition(graph, seed, ranks, &nears, &common_uncles, &vessels)?;
         let mut optimizer = Self::from_transition(graph, state, order.obstacles)?;
         optimizer.scorer.set_common_uncles(common_uncles);
         optimizer
