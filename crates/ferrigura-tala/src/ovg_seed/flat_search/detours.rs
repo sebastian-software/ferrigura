@@ -14,6 +14,8 @@ use super::shortcut::geometry::{changed_route_is_clear, segments_meet};
 use super::shortcut::{bends, length, orthogonal};
 use super::{OrdinaryEdge, Rectangle, step};
 
+mod boundary;
+pub use boundary::{DetourNode, DetourPolicy};
 pub(super) mod paint;
 use paint::{CORNER_RADIUS, PaintObstacles};
 
@@ -41,6 +43,37 @@ pub fn refine_ordinary_detours(
         paths,
         labeled_edges,
         painted_label_boxes,
+        None,
+        work,
+    ) {
+        Err(Error::WorkLimit) => Ok(()),
+        result => result,
+    }
+}
+
+/// Repairs unnecessary wall crossings and crossed ordinary doglegs in a
+/// positioned drawing with rectangular container geometry.
+///
+/// The paths and rendered text boxes must belong to the same closed polyline
+/// inventory. The optional stage commits all paths together.
+/// # Errors
+/// Returns invalid graph for inconsistent path or policy metadata.
+pub fn refine_ordinary_detours_with_policy(
+    nodes: &[NodeGeometry],
+    edges: &[OrdinaryEdge],
+    paths: &mut [Vec<Point>],
+    labeled_edges: &[bool],
+    painted_label_boxes: &[Rectangle],
+    policy: DetourPolicy<'_>,
+    work: &mut usize,
+) -> Result<(), Error> {
+    match detour_stage(
+        nodes,
+        edges,
+        paths,
+        labeled_edges,
+        painted_label_boxes,
+        Some(policy),
         work,
     ) {
         Err(Error::WorkLimit) => Ok(()),
@@ -54,6 +87,7 @@ fn detour_stage(
     paths: &mut [Vec<Point>],
     labeled_edges: &[bool],
     painted_label_boxes: &[Rectangle],
+    policy: Option<DetourPolicy<'_>>,
     work: &mut usize,
 ) -> Result<(), Error> {
     if nodes.len() > ADMISSION_LIMIT
@@ -65,6 +99,7 @@ fn detour_stage(
     }
     if edges.len() != paths.len()
         || edges.len() != labeled_edges.len()
+        || policy.is_some_and(|policy| !policy.valid(nodes.len(), edges.len()))
         || edges
             .iter()
             .flat_map(|edge| edge.owners)
@@ -72,16 +107,39 @@ fn detour_stage(
     {
         return Err(Error::InvalidGraph);
     }
+    let enclosed = |edge: &OrdinaryEdge| {
+        policy.is_some_and(|policy| {
+            edge.owners
+                .iter()
+                .any(|&owner| policy.nodes[owner].parent.is_some())
+        })
+    };
     let eligible = |index: usize, points: &[Point]| {
         let edge = &edges[index];
+        if edge.owners[0] == edge.owners[1]
+            || edge.invisible
+            || labeled_edges[index]
+            || policy.is_some_and(|policy| {
+                policy.fixed_edges[index]
+                    || edge.owners.iter().any(|&owner| policy.nodes[owner].ranked)
+            })
+        {
+            return false;
+        }
+        if enclosed(edge) {
+            return (4..=6).contains(&points.len());
+        }
         points.len() == 4
-            && edge.owners[0] != edge.owners[1]
-            && !edge.invisible
-            && !labeled_edges[index]
             && edge
                 .arrowheads
                 .iter()
                 .all(|arrow| arrow.is_empty() || arrow == "none")
+            && policy.is_none_or(|policy| {
+                edge.owners.iter().all(|&owner| {
+                    let node = policy.nodes[owner];
+                    !node.container && node.rectangular && node.visible
+                })
+            })
     };
     if !paths
         .iter()
@@ -96,11 +154,18 @@ fn detour_stage(
     };
     let mut staged = paths.to_vec();
     for index in 0..staged.len() {
-        if eligible(index, &staged[index])
-            && bends(&staged[index]) == 2
-            && let Some(best) = repair_crossed_dogleg(&obstacles, &staged, index, work)?
-        {
-            staged[index] = best;
+        if !eligible(index, &staged[index]) {
+            continue;
+        }
+        let proposal = if let Some(policy) = policy.filter(|_| enclosed(&edges[index])) {
+            boundary::repair_boundary_detour(&obstacles, policy, &staged, index, work)?
+        } else if bends(&staged[index]) == 2 {
+            repair_crossed_dogleg(&obstacles, &staged, index, work)?
+        } else {
+            None
+        };
+        if let Some(proposal) = proposal {
+            staged[index] = proposal;
         }
     }
     paths.clone_from_slice(&staged);

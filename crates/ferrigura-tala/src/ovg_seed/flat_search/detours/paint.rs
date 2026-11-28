@@ -17,6 +17,7 @@ pub(in crate::ovg_seed::flat_search) struct PaintObstacles<'a> {
     pub nodes: &'a [NodeGeometry],
     pub edges: &'a [OrdinaryEdge],
     labels: &'a [Rectangle],
+    ignored_nodes: &'a [usize],
 }
 
 impl<'a> PaintObstacles<'a> {
@@ -37,7 +38,28 @@ impl<'a> PaintObstacles<'a> {
             nodes,
             edges,
             labels,
+            ignored_nodes: &[],
         }))
+    }
+
+    pub(super) fn without_nodes<'b>(&'b self, ignored_nodes: &'b [usize]) -> PaintObstacles<'b> {
+        PaintObstacles {
+            nodes: self.nodes,
+            edges: self.edges,
+            labels: self.labels,
+            ignored_nodes,
+        }
+    }
+
+    pub(super) fn active_nodes(&self) -> impl Iterator<Item = (usize, &NodeGeometry)> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !self.ignored_nodes.contains(index))
+    }
+
+    pub(super) fn labels(&self) -> &[Rectangle] {
+        self.labels
     }
 
     pub(in crate::ovg_seed::flat_search) fn corridor_is_clear(
@@ -96,7 +118,7 @@ impl<'a> PaintObstacles<'a> {
         ignored: &[usize],
         work: &mut usize,
     ) -> Result<bool, Error> {
-        for (index, node) in self.nodes.iter().enumerate() {
+        for (index, node) in self.active_nodes() {
             step(work)?;
             if !endpoints.contains(&index) && overlaps(Rectangle::from(node), strip) {
                 return Ok(false);

@@ -119,6 +119,17 @@ pub fn count_text_occlusions(
     texts: &[PositionedText],
     work: &mut usize,
 ) -> Result<usize, Error> {
+    count_text_occlusions_with_bodies(nodes, edges, paths, texts, |_| true, work)
+}
+
+pub(crate) fn count_text_occlusions_with_bodies(
+    nodes: &[NodeGeometry],
+    edges: &[OrdinaryEdge],
+    paths: &[Vec<Point>],
+    texts: &[PositionedText],
+    rectangular: impl Fn(usize) -> bool,
+    work: &mut usize,
+) -> Result<usize, Error> {
     if edges.len() != paths.len() {
         return Err(Error::InvalidGraph);
     }
@@ -150,6 +161,9 @@ pub fn count_text_occlusions(
         }
         for (node, bounds) in nodes.iter().enumerate() {
             step(work)?;
+            if !rectangular(node) {
+                continue;
+            }
             let box_area = Rectangle::from(bounds);
             if boxes_overlap(text.area, box_area)
                 && (text.owner != TextOwner::Node(node) || !box_covers(box_area, text.area))

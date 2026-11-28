@@ -7,6 +7,7 @@
 // See internal/nodeshape/{policy,snappoints}.go, internal/layoutgraph/node.go,
 // lib/shape/shape_step.go and lib/geo/bezier.go.
 
+use crate::layout_graph::Shape;
 use crate::{NodeGeometry, Point};
 
 use super::SIDE_FRACTIONS;
@@ -21,6 +22,19 @@ pub enum PortShape {
     Cylinder,
     Hexagon,
     Step,
+}
+
+impl From<Shape> for PortShape {
+    fn from(shape: Shape) -> Self {
+        match shape {
+            Shape::Square => Self::Square,
+            Shape::Diamond => Self::Diamond,
+            Shape::Circle => Self::Circle,
+            Shape::Oval => Self::Oval,
+            Shape::Cylinder => Self::Cylinder,
+            Shape::Hexagon => Self::Hexagon,
+        }
+    }
 }
 
 impl PortShape {
@@ -192,7 +206,7 @@ pub(super) fn step_wedge_width(width: f64) -> f64 {
     if width <= 35.0 { width / 2.0 } else { 35.0 }
 }
 
-pub(super) fn cylinder_arc_depth(height: f64) -> f64 {
+pub(crate) fn cylinder_arc_depth(height: f64) -> f64 {
     if height < 48.0 { height / 2.0 } else { 24.0 }
 }
 

@@ -9,7 +9,7 @@
 
 use crate::{Error, Point};
 
-use super::super::ports::{cylinder_arc_depth, step_wedge_width};
+use super::super::ports::{PortShape, cylinder_arc_depth, step_wedge_width};
 use super::flavors::segment_intersection;
 use super::{Rectangle, euclidean, step};
 
@@ -26,6 +26,20 @@ pub enum ShapeOutline {
     Oval,
     Cylinder,
     Step,
+}
+
+impl From<PortShape> for ShapeOutline {
+    fn from(value: PortShape) -> Self {
+        match value {
+            PortShape::Square => Self::Rectangle,
+            PortShape::Diamond => Self::Diamond,
+            PortShape::Circle => Self::Circle,
+            PortShape::Oval => Self::Oval,
+            PortShape::Cylinder => Self::Cylinder,
+            PortShape::Hexagon => Self::Hexagon,
+            PortShape::Step => Self::Step,
+        }
+    }
 }
 
 /// The rendered outline and its enclosing unmodified node box.

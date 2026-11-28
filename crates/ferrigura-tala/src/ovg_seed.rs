@@ -23,6 +23,7 @@ mod links;
 mod ports;
 #[doc(hidden)]
 pub mod priority_queue;
+pub(crate) use ports::cylinder_arc_depth;
 pub use ports::{PortShape, PortSide, ShapePort, positioned_shape_ports};
 #[doc(hidden)]
 pub mod search;

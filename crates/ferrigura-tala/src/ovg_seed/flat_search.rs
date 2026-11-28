@@ -22,7 +22,9 @@ mod assignment;
 mod detours;
 mod fan_lanes;
 pub use assignment::MaterializedRoute;
-pub use detours::refine_ordinary_detours;
+pub use detours::{
+    DetourNode, DetourPolicy, refine_ordinary_detours, refine_ordinary_detours_with_policy,
+};
 pub use fan_lanes::refine_ordinary_fan_lanes;
 mod cluster_branching;
 mod cluster_search;
@@ -40,9 +42,13 @@ mod labeled_lanes;
 pub use labeled_lanes::{can_refine_labeled_lanes, refine_labeled_lanes};
 mod line;
 mod nudge_channels;
-pub(crate) use nudge_channels::safety::{enters_box, enters_inset, same_direction};
+pub(crate) use nudge_channels::safety::{
+    count_text_occlusions_with_bodies, enters_box, enters_inset, same_direction,
+};
 pub use nudge_channels::{PositionedText, TextOwner, count_text_occlusions, nudge_edge_channels};
 mod port_swap;
+mod reorder_duplicates;
+pub(crate) use reorder_duplicates::reorder_duplicate_routes;
 mod selected_labels;
 mod shape_trace;
 pub use shape_trace::{PositionedOutline, ShapeOutline, trace_shape_border, trace_shape_borders};

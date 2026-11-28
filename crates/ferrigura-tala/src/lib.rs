@@ -179,7 +179,9 @@ pub fn layout(graph: &Graph) -> Result<Layout, Error> {
         .iter()
         .any(|node| node.shape != layout_graph::Shape::Square)
     {
-        return Err(Error::UnsupportedGraph);
+        let layout = flat::production_layout(graph, translated)?;
+        check_bounds(&layout.nodes)?;
+        return Ok(layout);
     }
 
     if graph
