@@ -12,6 +12,8 @@ use crate::{Point, route_output::Anchor};
 mod clone;
 pub(crate) use clone::CloneError;
 mod preflight;
+mod snapshot;
+pub(crate) use snapshot::SnapshotError;
 mod split;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
 
