@@ -7,7 +7,6 @@ use crate::quality::Box;
 use crate::route_output::Anchor;
 use crate::{Error, Point};
 
-use super::node_captions::NodeCaption;
 use super::{LabelWork, PADDING};
 
 #[derive(Clone, Copy)]
@@ -64,7 +63,7 @@ pub(super) struct ClusterCaptions<'a> {
     groups: &'a [RoutingCluster],
     membership: &'a [Option<usize>],
     bodies: &'a [Box],
-    captions: &'a [Option<NodeCaption>],
+    outside_captions: &'a [Option<Box>],
 }
 
 impl<'a> ClusterCaptions<'a> {
@@ -72,13 +71,13 @@ impl<'a> ClusterCaptions<'a> {
         groups: &'a [RoutingCluster],
         membership: &'a [Option<usize>],
         bodies: &'a [Box],
-        captions: &'a [Option<NodeCaption>],
+        outside_captions: &'a [Option<Box>],
     ) -> Self {
         Self {
             groups,
             membership,
             bodies,
-            captions,
+            outside_captions,
         }
     }
 
@@ -87,6 +86,7 @@ impl<'a> ClusterCaptions<'a> {
         graph: &LayoutGraph,
         paths: &[Vec<Point>],
         route: usize,
+        use_cluster_preference: bool,
         work: &mut LabelWork<'_>,
     ) -> Result<Option<ClusterSearch>, Error> {
         let edge = &graph.edges[route];
@@ -98,7 +98,8 @@ impl<'a> ClusterCaptions<'a> {
             return Ok(None);
         };
         let members = &self.groups[group].members;
-        let preference = if path_is_shared(graph, paths, route, members, adjacent, endpoint, work)?
+        let preference = if use_cluster_preference
+            && path_is_shared(graph, paths, route, members, adjacent, endpoint, work)?
         {
             Some(self.preferred_anchor(members, member, adjacent, endpoint, work)?)
         } else {
@@ -106,7 +107,6 @@ impl<'a> ClusterCaptions<'a> {
         };
         let mut weighted_routes = Vec::new();
         for (index, edge) in graph.edges.iter().enumerate() {
-            work.add(1)?;
             let node = match endpoint {
                 Endpoint::Source => edge.from,
                 Endpoint::Target => edge.to,
@@ -134,11 +134,15 @@ impl<'a> ClusterCaptions<'a> {
         let adjacent = self.bodies[adjacent];
         let x = relative_axis(adjacent.x, adjacent.right(), cluster[0], cluster[2]);
         let y = relative_axis(adjacent.y, adjacent.bottom(), cluster[1], cluster[3]);
-        work.add(members.len())?;
-        let index = members
-            .iter()
-            .position(|&node| node == member)
-            .ok_or(Error::InvalidGraph)?;
+        let mut index = None;
+        for (slot, &node) in members.iter().enumerate() {
+            work.add(1)?;
+            if node == member {
+                index = Some(slot);
+                break;
+            }
+        }
+        let index = index.ok_or(Error::InvalidGraph)?;
         let midpoint = members.len() - 1;
         let upper_first = match (x, y) {
             (1, 0) | (0, -1) => Some(matches!(endpoint, Endpoint::Source)),
@@ -164,8 +168,7 @@ impl<'a> ClusterCaptions<'a> {
             work.add(1)?;
             let body = self.bodies[member];
             let mut box_edges = [body.x, body.y, body.right().round(), body.bottom().round()];
-            if let Some(caption) = self.captions[member].filter(|caption| caption.outside()) {
-                let text = caption.area;
+            if let Some(text) = self.outside_captions[member] {
                 let text_edges = [text.x, text.y, text.right(), text.bottom()];
                 for (side, (&text, edge)) in text_edges.iter().zip(&mut box_edges).enumerate() {
                     let is_min = side < 2;
@@ -232,6 +235,7 @@ fn path_is_shared(
     endpoint: Endpoint,
     work: &mut LabelWork<'_>,
 ) -> Result<bool, Error> {
+    work.add(1)?;
     let terminal = endpoint.opposite();
     let first = terminal.segment(&paths[route]);
     for &member in members {

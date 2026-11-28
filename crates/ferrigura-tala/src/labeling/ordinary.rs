@@ -5,7 +5,8 @@ use std::collections::HashMap;
 
 use super::guard::is_descendant_of;
 use super::{LabelCandidate, LabelSelection, LabelWork, MAX_WORK, NodeObstacle, PADDING, Scenario};
-use super::{overlaps, select_with_budget};
+use super::{overlaps, select_with_budget, unlocked};
+use crate::compound::EdgeCaptionLocation;
 use crate::layout_graph::{Label, LayoutGraph};
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS, sort_checked};
 use crate::ovg_seed::PortShape;
@@ -17,10 +18,12 @@ use crate::{Error, Point};
 
 pub(super) mod clusters;
 mod node_captions;
+mod selected;
 use clusters::ClusterCaptions;
 #[cfg(test)]
 pub(crate) use node_captions::Alignment as CaptionAlignment;
 pub(crate) use node_captions::{Position as CaptionPosition, initialized_caption};
+pub(crate) use selected::place_new_edges;
 
 pub(crate) struct OrdinaryLabels {
     /// Caption boxes in the positioned node coordinate frame, in node order.
@@ -214,24 +217,9 @@ fn place(
     let graph = topology.map(|topology| topology.graph);
     let mut edge_boxes = Vec::with_capacity(paths.len());
     for (label, path) in fixed_labels.iter().zip(paths) {
-        let body = if let Some(label) = label {
-            work.add(2 * path.len())?;
-            let point = label
-                .top_left(path, LAYOUT_STROKE_WIDTH)
-                .ok_or(Error::InvalidGraph)?;
-            let rect = Box {
-                x: point.x,
-                y: point.y,
-                width: label.width,
-                height: label.height,
-            };
-            if !rect.valid() {
-                return Err(Error::InvalidGraph);
-            }
-            Some(rect)
-        } else {
-            None
-        };
+        let body = label
+            .map(|label| reserved_label_box(label, path, work))
+            .transpose()?;
         edge_boxes.push(body);
     }
     let reserved = edge_boxes.iter().flatten().copied().collect::<Vec<_>>();
@@ -257,11 +245,21 @@ fn place(
         work.finish()?;
         return Ok(result);
     }
-    let clusters = (!groups.is_empty())
-        .then(|| ClusterCaptions::new(groups, &membership, nodes, &result.node_captions));
-    let mut placement = Placement {
+    let outside_captions = (!groups.is_empty()).then(|| {
+        result
+            .node_boxes
+            .iter()
+            .zip(&result.node_label_outside)
+            .map(|(&bounds, &outside)| bounds.filter(|_| outside))
+            .collect::<Vec<_>>()
+    });
+    let clusters = outside_captions
+        .as_ref()
+        .map(|captions| ClusterCaptions::new(groups, &membership, nodes, captions));
+    let placement = Placement {
         paths,
         edge_labels,
+        previous: None,
         order,
         topology: graph,
         clusters,
@@ -283,20 +281,29 @@ fn place(
             .collect(),
         candidates: Vec::new(),
     };
-    let (fixed, collisions) = placement.greedy(work)?;
-    work.restrict_repair();
-    placement.repair(fixed, collisions, work)?;
-    work.finish()?;
-    for (edge, candidate) in placement.order.into_iter().zip(placement.candidates) {
-        result.edge_labels[edge] = Some(RoutedLabel {
-            anchor: candidate.anchor,
-            percentage: candidate.percentage,
-            width: candidate.body.width,
-            height: candidate.body.height,
-        });
-        result.edge_boxes[edge] = Some(candidate.body);
-    }
+    placement.commit(&mut result.edge_labels, &mut result.edge_boxes, work)?;
     Ok(result)
+}
+
+fn reserved_label_box(
+    label: RoutedLabel,
+    path: &[Point],
+    work: &mut LabelWork<'_>,
+) -> Result<Box, Error> {
+    for _ in 0..2 {
+        work.add(path.len())?;
+    }
+    let point = label
+        .top_left(path, LAYOUT_STROKE_WIDTH)
+        .ok_or(Error::InvalidGraph)?;
+    work.finish()?;
+    let rect = Box {
+        x: point.x,
+        y: point.y,
+        width: label.width,
+        height: label.height,
+    };
+    rect.valid().then_some(rect).ok_or(Error::InvalidGraph)
 }
 
 fn valid_size(width: f64, height: f64) -> bool {
@@ -309,16 +316,28 @@ fn placement_order(
     fixed: &[Option<RoutedLabel>],
     work: &mut LabelWork<'_>,
 ) -> Result<Vec<usize>, Error> {
+    let selected = labels
+        .iter()
+        .zip(fixed)
+        .enumerate()
+        .filter_map(|(edge, (label, fixed))| (label.is_some() && fixed.is_none()).then_some(edge));
+    order_selected(paths, selected, work)
+}
+
+fn order_selected(
+    paths: &[Vec<Point>],
+    selected: impl IntoIterator<Item = usize>,
+    work: &mut LabelWork<'_>,
+) -> Result<Vec<usize>, Error> {
     let mut order = Vec::new();
-    for (edge, path) in paths.iter().enumerate() {
-        if labels[edge].is_some() && fixed[edge].is_none() {
-            work.add(1)?;
-            let length = guarded_route_length(path, || work.add(1))?;
-            if !length.is_finite() || length == 0.0 {
-                return Err(Error::InvalidGraph);
-            }
-            order.push((edge, path.len() == 2, length));
+    for edge in selected {
+        let path = &paths[edge];
+        work.add(1)?;
+        let length = guarded_route_length(path, || work.add(1))?;
+        if !length.is_finite() || length == 0.0 {
+            return Err(Error::InvalidGraph);
         }
+        order.push((edge, path.len() == 2, length));
     }
     sort_checked(
         &mut order,
@@ -330,12 +349,14 @@ fn placement_order(
         },
         || work.add(1),
     )?;
+    work.finish()?;
     Ok(order.into_iter().map(|item| item.0).collect())
 }
 
 struct Placement<'a> {
     paths: &'a [Vec<Point>],
     edge_labels: &'a [Option<&'a Label>],
+    previous: Option<&'a [Option<EdgeCaptionLocation>]>,
     order: Vec<usize>,
     topology: Option<&'a LayoutGraph>,
     clusters: Option<ClusterCaptions<'a>>,
@@ -357,10 +378,9 @@ impl Placement<'_> {
         let mut others = Vec::new();
         for (index, &body) in self.others.iter().enumerate() {
             work.add(1)?;
-            let ancestor = index != edge.from
-                && index != edge.to
-                && (is_descendant_of(graph, edge.from, index, work)?
-                    || is_descendant_of(graph, edge.to, index, work)?);
+            let from = is_descendant_of(graph, edge.from, index, work)?;
+            let to = is_descendant_of(graph, edge.to, index, work)?;
+            let ancestor = index != edge.from && index != edge.to && (from || to);
             if ancestor {
                 ancestors.push(body);
             } else {
@@ -379,6 +399,10 @@ impl Placement<'_> {
     ) -> Result<LabelSelection, Error> {
         let route = self.order[index];
         let measured = self.edge_labels[route].ok_or(Error::InvalidGraph)?;
+        for _ in self.paths {
+            work.add(1)?;
+        }
+        let previous = self.previous.and_then(|locations| locations[route]);
         let obstacles;
         let (ancestors, others) = if let Some(graph) = self.topology {
             obstacles = self.obstacles_for(graph, route, work)?;
@@ -389,15 +413,23 @@ impl Placement<'_> {
         let cluster = self
             .topology
             .zip(self.clusters.as_ref())
-            .map(|(graph, clusters)| clusters.for_route(graph, self.paths, route, work))
+            .map(|(graph, clusters)| {
+                clusters.for_route(
+                    graph,
+                    self.paths,
+                    route,
+                    !previous.is_some_and(|label| unlocked(label.anchor)),
+                    work,
+                )
+            })
             .transpose()?
             .flatten();
         select_with_budget(
             Scenario {
                 route,
                 routes: self.paths,
-                hint: None,
-                percentage: 0.0,
+                hint: previous.map(|label| label.anchor),
+                percentage: previous.map_or(0.0, |label| label.percentage),
                 width: measured.width,
                 height: measured.height,
                 ancestors,
@@ -409,6 +441,30 @@ impl Placement<'_> {
             },
             work,
         )
+    }
+
+    fn commit(
+        mut self,
+        edge_labels: &mut [Option<RoutedLabel>],
+        edge_boxes: &mut [Option<Box>],
+        work: &mut LabelWork<'_>,
+    ) -> Result<(), Error> {
+        let (fixed, collisions) = self.greedy(work)?;
+        if !collisions.is_empty() {
+            work.restrict_repair();
+            self.repair(fixed, collisions, work)?;
+        }
+        work.finish()?;
+        for (edge, candidate) in self.order.into_iter().zip(self.candidates) {
+            edge_labels[edge] = Some(RoutedLabel {
+                anchor: candidate.anchor,
+                percentage: candidate.percentage,
+                width: candidate.body.width,
+                height: candidate.body.height,
+            });
+            edge_boxes[edge] = Some(candidate.body);
+        }
+        Ok(())
     }
 
     fn greedy(&mut self, work: &mut LabelWork<'_>) -> Result<(usize, Vec<usize>), Error> {

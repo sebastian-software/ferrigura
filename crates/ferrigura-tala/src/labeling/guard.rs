@@ -14,12 +14,20 @@ pub(super) struct LabelWork<'a> {
 
 impl<'a> LabelWork<'a> {
     pub(super) fn new(cancellation: Cancellation<'a>, limit: i64) -> Result<Self, Error> {
+        Self::for_stage(cancellation, "PlaceLabels", limit)
+    }
+
+    pub(super) fn for_stage(
+        cancellation: Cancellation<'a>,
+        stage: &'static str,
+        limit: i64,
+    ) -> Result<Self, Error> {
         // The label stage checks at the error-poll stride for both cancellation sources.
         let cancellation = match cancellation {
             Cancellation::Signal(check) => Cancellation::Poll(check),
             cancellation => cancellation,
         };
-        let guard = WorkGuard::new(cancellation, "PlaceLabels", limit).map_err(work_error)?;
+        let guard = WorkGuard::new(cancellation, stage, limit).map_err(work_error)?;
         Ok(Self { guard, limit })
     }
 
@@ -37,6 +45,10 @@ impl<'a> LabelWork<'a> {
             return self.finish();
         }
         self.guard.add(units).map_err(work_error)
+    }
+
+    pub(super) fn used(&self) -> i64 {
+        self.guard.used()
     }
 
     pub(super) fn finish(&self) -> Result<(), Error> {

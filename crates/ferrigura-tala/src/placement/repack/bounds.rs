@@ -68,6 +68,22 @@ impl BoundsError {
 
 type Corners = (Point, Point);
 type Measure = Result<Corners, BoundsError>;
+
+pub(super) trait BoundsWork {
+    fn step(&mut self) -> Result<(), WorkError>;
+    fn finish(&mut self) -> Result<(), WorkError>;
+}
+
+impl BoundsWork for WorkGuard<'_> {
+    fn step(&mut self) -> Result<(), WorkError> {
+        WorkGuard::step(self)
+    }
+
+    fn finish(&mut self) -> Result<(), WorkError> {
+        WorkGuard::finish(self)
+    }
+}
+
 const POSITIVE_INFINITY: Point = Point {
     x: f64::INFINITY,
     y: f64::INFINITY,
@@ -80,7 +96,7 @@ const NEGATIVE_INFINITY: Point = Point {
 pub(super) fn bounding_box(
     indices: &[usize],
     node_at: impl Fn(usize) -> Option<BoundsNode>,
-    work: &mut WorkGuard<'_>,
+    work: &mut impl BoundsWork,
 ) -> Measure {
     if indices.is_empty() {
         work.finish()?;
@@ -103,7 +119,7 @@ pub(super) fn bounding_box(
 pub(super) fn fixed_bounding_box(
     indices: &[usize],
     node_at: impl Fn(usize) -> Option<BoundsNode>,
-    work: &mut WorkGuard<'_>,
+    work: &mut impl BoundsWork,
 ) -> Measure {
     let (mut min, max) = bounding_box(indices, &node_at, work)?;
     if let Some(origin) = fixed_origin(indices, &node_at, work)? {
@@ -118,7 +134,7 @@ fn node_bounds(
     peers: Option<&[usize]>,
     node_at: &impl Fn(usize) -> Option<BoundsNode>,
     extrema: &mut Option<Corners>,
-    work: &mut WorkGuard<'_>,
+    work: &mut impl BoundsWork,
 ) -> Measure {
     work.step()?;
     let node = node_at(index).ok_or(BoundsError::Unplaced)?;
@@ -201,7 +217,7 @@ fn node_bounds(
 fn measure_extrema(
     peers: &[usize],
     node_at: &impl Fn(usize) -> Option<BoundsNode>,
-    work: &mut WorkGuard<'_>,
+    work: &mut impl BoundsWork,
 ) -> Measure {
     let mut min = POSITIVE_INFINITY;
     let mut max = NEGATIVE_INFINITY;
@@ -235,7 +251,7 @@ fn measure_extrema(
 fn fixed_origin(
     indices: &[usize],
     node_at: &impl Fn(usize) -> Option<BoundsNode>,
-    work: &mut WorkGuard<'_>,
+    work: &mut impl BoundsWork,
 ) -> Result<Option<Point>, BoundsError> {
     let mut owner = None;
     let mut shallowest = usize::MAX;
@@ -265,7 +281,7 @@ fn fixed_origin(
 fn container_level(
     container: usize,
     node_at: &impl Fn(usize) -> Option<BoundsNode>,
-    work: &mut WorkGuard<'_>,
+    work: &mut impl BoundsWork,
 ) -> Result<usize, BoundsError> {
     let mut stack = [0; 16];
     let mut overflow = Vec::new();
