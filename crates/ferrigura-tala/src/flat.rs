@@ -356,7 +356,7 @@ impl FlatWorkspace {
                 fixed_top_left: None,
                 modifier_extension: None,
                 loop_offsets: loops.get(body.id.as_str()).map_or([0.0; 4], |edge| {
-                    let reserve = crate::routing::rectangle_loop_extents(body, &[*edge]);
+                    let reserve = edge.extents(body);
                     [reserve.left, reserve.top, reserve.right, reserve.bottom]
                 }),
             })
@@ -1154,7 +1154,10 @@ fn route_initial(
         .map(|(index, edge)| {
             (
                 index,
-                crate::routing::first_positioned_rectangle_loop(&inventory[edge.owners[0]]),
+                crate::routing::first_positioned_shape_loop(
+                    &inventory[edge.owners[0]],
+                    shapes[edge.owners[0]],
+                ),
             )
         })
         .collect();

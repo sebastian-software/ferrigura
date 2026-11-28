@@ -95,10 +95,7 @@ impl MeasuredComponent {
     }
 
     pub(crate) fn new(input: &Graph, mut graph: LayoutGraph) -> Result<Self, Error> {
-        if graph.roots.len() != graph.nodes.len()
-            || input.nodes.iter().any(|node| node.is_group)
-            || graph.edges.iter().any(|edge| edge.from == edge.to)
-        {
+        if graph.roots.len() != graph.nodes.len() || input.nodes.iter().any(|node| node.is_group) {
             return Err(Error::UnsupportedGraph);
         }
         graph.prescale();
@@ -156,7 +153,11 @@ impl MeasuredComponent {
                     parent_id: None,
                     direction: None,
                     is_group: false,
-                    shape: "rect".into(),
+                    shape: if node.shape == Shape::Square {
+                        "rect".into()
+                    } else {
+                        input.nodes[node.input_index].shape.clone()
+                    },
                     width: node.width,
                     height: node.height,
                     label: String::new(),
@@ -238,7 +239,7 @@ impl MeasuredComponent {
     }
 }
 
-/// Places, combines, and refines disconnected measured rectangles before routing.
+/// Places, combines, and refines disconnected measured components before routing.
 ///
 /// # Errors
 /// Rejects topology requiring a tree, hierarchy, cluster, or hub placement.
@@ -256,13 +257,7 @@ pub(crate) struct MeasuredSplit {
 
 impl MeasuredSplit {
     pub(crate) fn new(input: &Graph, mut graph: LayoutGraph) -> Result<Self, Error> {
-        if graph.roots.len() != graph.nodes.len()
-            || input.nodes.iter().any(|node| node.is_group)
-            || graph
-                .edges
-                .iter()
-                .any(|edge| edge.from == edge.to && graph.nodes[edge.from].shape != Shape::Square)
-        {
+        if graph.roots.len() != graph.nodes.len() || input.nodes.iter().any(|node| node.is_group) {
             return Err(Error::UnsupportedGraph);
         }
         graph.prescale();

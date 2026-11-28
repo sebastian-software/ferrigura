@@ -2653,5 +2653,855 @@
         }
       ]
     }
+  },
+  {
+    "name": "a shaped loop contributes to its connected component clearance and routing history",
+    "input": {
+      "nodes": [
+        {
+          "id": "workshop-unit-0",
+          "shape": "rect",
+          "isGroup": false,
+          "width": 121,
+          "height": 54,
+          "label": "Unit 0",
+          "labelWidth": 49,
+          "labelHeight": 19
+        },
+        {
+          "id": "workshop-unit-1",
+          "shape": "hexagon",
+          "isGroup": false,
+          "width": 116,
+          "height": 37,
+          "label": "Unit 1",
+          "labelWidth": 49,
+          "labelHeight": 19
+        },
+        {
+          "id": "workshop-unit-2",
+          "shape": "diamond",
+          "isGroup": false,
+          "width": 165,
+          "height": 85,
+          "label": "Unit 2",
+          "labelWidth": 49,
+          "labelHeight": 19
+        },
+        {
+          "id": "workshop-unit-3",
+          "shape": "rect",
+          "isGroup": false,
+          "width": 174,
+          "height": 36,
+          "label": "Unit 3",
+          "labelWidth": 49,
+          "labelHeight": 19
+        },
+        {
+          "id": "workshop-unit-4",
+          "shape": "oval",
+          "isGroup": false,
+          "width": 138,
+          "height": 43,
+          "label": "Unit 4",
+          "labelWidth": 49,
+          "labelHeight": 19
+        },
+        {
+          "id": "workshop-unit-5",
+          "shape": "cylinder",
+          "isGroup": false,
+          "width": 73,
+          "height": 39,
+          "label": "Unit 5",
+          "labelWidth": 49,
+          "labelHeight": 19
+        },
+        {
+          "id": "workshop-unit-6",
+          "shape": "rect",
+          "isGroup": false,
+          "width": 118,
+          "height": 80,
+          "label": "Unit 6",
+          "labelWidth": 49,
+          "labelHeight": 19
+        },
+        {
+          "id": "workshop-unit-7",
+          "shape": "diamond",
+          "isGroup": false,
+          "width": 75,
+          "height": 61,
+          "label": "Unit 7",
+          "labelWidth": 49,
+          "labelHeight": 19
+        },
+        {
+          "id": "workshop-unit-8",
+          "shape": "circle",
+          "isGroup": false,
+          "width": 105,
+          "height": 79,
+          "label": "Unit 8",
+          "labelWidth": 49,
+          "labelHeight": 19
+        },
+        {
+          "id": "workshop-unit-9",
+          "shape": "cylinder",
+          "isGroup": false,
+          "width": 162,
+          "height": 59,
+          "label": "Unit 9",
+          "labelWidth": 49,
+          "labelHeight": 19
+        }
+      ],
+      "edges": [
+        {
+          "id": "trace-0",
+          "source": "workshop-unit-0",
+          "target": "workshop-unit-1",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Operation 0",
+          "labelWidth": 46,
+          "labelHeight": 18
+        },
+        {
+          "id": "trace-1",
+          "source": "workshop-unit-1",
+          "target": "workshop-unit-2",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Operation 1",
+          "labelWidth": 84,
+          "labelHeight": 18
+        },
+        {
+          "id": "trace-2",
+          "source": "workshop-unit-2",
+          "target": "workshop-unit-3",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Operation 2",
+          "labelWidth": 88,
+          "labelHeight": 18
+        },
+        {
+          "id": "loop-3",
+          "source": "workshop-unit-9",
+          "target": "workshop-unit-9",
+          "sourceArrow": true,
+          "targetArrow": true,
+          "label": "sustain",
+          "labelWidth": 45,
+          "labelHeight": 18
+        },
+        {
+          "id": "trace-3",
+          "source": "workshop-unit-3",
+          "target": "workshop-unit-4",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Operation 3",
+          "labelWidth": 105,
+          "labelHeight": 18
+        },
+        {
+          "id": "trace-4",
+          "source": "workshop-unit-4",
+          "target": "workshop-unit-5",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Operation 4",
+          "labelWidth": 43,
+          "labelHeight": 18
+        },
+        {
+          "id": "trace-5",
+          "source": "workshop-unit-5",
+          "target": "workshop-unit-6",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Operation 5",
+          "labelWidth": 50,
+          "labelHeight": 18
+        },
+        {
+          "id": "trace-6",
+          "source": "workshop-unit-6",
+          "target": "workshop-unit-7",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Operation 6",
+          "labelWidth": 69,
+          "labelHeight": 18
+        },
+        {
+          "id": "trace-7",
+          "source": "workshop-unit-7",
+          "target": "workshop-unit-8",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "",
+          "labelWidth": 0,
+          "labelHeight": 0
+        },
+        {
+          "id": "trace-8",
+          "source": "workshop-unit-8",
+          "target": "workshop-unit-9",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "",
+          "labelWidth": 0,
+          "labelHeight": 0
+        },
+        {
+          "id": "trace-9",
+          "source": "workshop-unit-9",
+          "target": "workshop-unit-0",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "",
+          "labelWidth": 0,
+          "labelHeight": 0
+        },
+        {
+          "id": "trace-10",
+          "source": "workshop-unit-2",
+          "target": "workshop-unit-7",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "",
+          "labelWidth": 0,
+          "labelHeight": 0
+        },
+        {
+          "id": "trace-11",
+          "source": "workshop-unit-7",
+          "target": "workshop-unit-4",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Operation 11",
+          "labelWidth": 95,
+          "labelHeight": 18
+        },
+        {
+          "id": "trace-12",
+          "source": "workshop-unit-1",
+          "target": "workshop-unit-3",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Operation 12",
+          "labelWidth": 83,
+          "labelHeight": 18
+        },
+        {
+          "id": "trace-13",
+          "source": "workshop-unit-1",
+          "target": "workshop-unit-8",
+          "sourceArrow": false,
+          "targetArrow": true,
+          "label": "Operation 13",
+          "labelWidth": 92,
+          "labelHeight": 18
+        }
+      ],
+      "direction": ""
+    },
+    "expected": {
+      "nodes": [
+        {
+          "id": "workshop-unit-0",
+          "x": 281,
+          "y": 166,
+          "width": 121,
+          "height": 54
+        },
+        {
+          "id": "workshop-unit-1",
+          "x": 389,
+          "y": 344,
+          "width": 116,
+          "height": 37
+        },
+        {
+          "id": "workshop-unit-2",
+          "x": 605,
+          "y": 297,
+          "width": 165,
+          "height": 85
+        },
+        {
+          "id": "workshop-unit-3",
+          "x": 551,
+          "y": 451,
+          "width": 174,
+          "height": 36
+        },
+        {
+          "id": "workshop-unit-4",
+          "x": 281,
+          "y": 447,
+          "width": 138,
+          "height": 43
+        },
+        {
+          "id": "workshop-unit-5",
+          "x": 119,
+          "y": 449,
+          "width": 73,
+          "height": 39
+        },
+        {
+          "id": "workshop-unit-6",
+          "x": 70,
+          "y": 258,
+          "width": 118,
+          "height": 80
+        },
+        {
+          "id": "workshop-unit-7",
+          "x": 281,
+          "y": 267,
+          "width": 75,
+          "height": 61
+        },
+        {
+          "id": "workshop-unit-8",
+          "x": 448,
+          "y": 175,
+          "width": 105,
+          "height": 105
+        },
+        {
+          "id": "workshop-unit-9",
+          "x": 335,
+          "y": 51,
+          "width": 162,
+          "height": 59
+        }
+      ],
+      "edges": [
+        {
+          "id": "trace-0",
+          "points": [
+            {
+              "x": 342,
+              "y": 220
+            },
+            {
+              "x": 447,
+              "y": 344
+            }
+          ],
+          "label": {
+            "x": 368,
+            "y": 251
+          }
+        },
+        {
+          "id": "trace-1",
+          "points": [
+            {
+              "x": 503,
+              "y": 363
+            },
+            {
+              "x": 555,
+              "y": 363
+            },
+            {
+              "x": 555,
+              "y": 340
+            },
+            {
+              "x": 606,
+              "y": 340
+            }
+          ],
+          "label": {
+            "x": 555,
+            "y": 352
+          }
+        },
+        {
+          "id": "trace-2",
+          "points": [
+            {
+              "x": 665,
+              "y": 371
+            },
+            {
+              "x": 665,
+              "y": 451
+            }
+          ],
+          "label": {
+            "x": 715,
+            "y": 411
+          }
+        },
+        {
+          "id": "loop-3",
+          "points": [
+            {
+              "x": 335,
+              "y": 78
+            },
+            {
+              "x": 305,
+              "y": 78
+            },
+            {
+              "x": 305,
+              "y": 24
+            },
+            {
+              "x": 372,
+              "y": 24
+            },
+            {
+              "x": 372,
+              "y": 54
+            }
+          ],
+          "label": {
+            "x": 311.5,
+            "y": 9
+          }
+        },
+        {
+          "id": "trace-3",
+          "points": [
+            {
+              "x": 551,
+              "y": 475
+            },
+            {
+              "x": 416,
+              "y": 475
+            }
+          ],
+          "label": {
+            "x": 483.5,
+            "y": 490
+          }
+        },
+        {
+          "id": "trace-4",
+          "points": [
+            {
+              "x": 281,
+              "y": 468
+            },
+            {
+              "x": 192,
+              "y": 468
+            }
+          ],
+          "label": {
+            "x": 236.5,
+            "y": 483
+          }
+        },
+        {
+          "id": "trace-5",
+          "points": [
+            {
+              "x": 153,
+              "y": 449
+            },
+            {
+              "x": 153,
+              "y": 338
+            }
+          ],
+          "label": {
+            "x": 122,
+            "y": 394
+          }
+        },
+        {
+          "id": "trace-6",
+          "points": [
+            {
+              "x": 188,
+              "y": 298
+            },
+            {
+              "x": 281,
+              "y": 298
+            }
+          ],
+          "label": {
+            "x": 234.5,
+            "y": 313
+          }
+        },
+        {
+          "id": "trace-7",
+          "points": [
+            {
+              "x": 356,
+              "y": 298
+            },
+            {
+              "x": 404,
+              "y": 298
+            },
+            {
+              "x": 404,
+              "y": 254
+            },
+            {
+              "x": 455,
+              "y": 254
+            }
+          ]
+        },
+        {
+          "id": "trace-8",
+          "points": [
+            {
+              "x": 472,
+              "y": 183
+            },
+            {
+              "x": 472,
+              "y": 105
+            }
+          ]
+        },
+        {
+          "id": "trace-9",
+          "points": [
+            {
+              "x": 368,
+              "y": 106
+            },
+            {
+              "x": 368,
+              "y": 166
+            }
+          ]
+        },
+        {
+          "id": "trace-10",
+          "points": [
+            {
+              "x": 688,
+              "y": 297
+            },
+            {
+              "x": 688,
+              "y": 11
+            },
+            {
+              "x": 0,
+              "y": 11
+            },
+            {
+              "x": 0,
+              "y": 247
+            },
+            {
+              "x": 319,
+              "y": 247
+            },
+            {
+              "x": 319,
+              "y": 267
+            }
+          ]
+        },
+        {
+          "id": "trace-11",
+          "points": [
+            {
+              "x": 319,
+              "y": 328
+            },
+            {
+              "x": 319,
+              "y": 449
+            }
+          ],
+          "label": {
+            "x": 265.5,
+            "y": 389
+          }
+        },
+        {
+          "id": "trace-12",
+          "points": [
+            {
+              "x": 490,
+              "y": 372
+            },
+            {
+              "x": 490,
+              "y": 463
+            },
+            {
+              "x": 551,
+              "y": 463
+            }
+          ],
+          "label": {
+            "x": 537.5,
+            "y": 410
+          }
+        },
+        {
+          "id": "trace-13",
+          "points": [
+            {
+              "x": 476,
+              "y": 344
+            },
+            {
+              "x": 476,
+              "y": 274
+            }
+          ],
+          "label": {
+            "x": 528,
+            "y": 309
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "packed components reserve the outlines of shaped self-loop hosts",
+    "input": {
+      "direction": "LR",
+      "edges": [
+        {
+          "id": "L_sensor_panel_0",
+          "label": "reading",
+          "labelHeight": 21.0,
+          "labelWidth": 72.75,
+          "source": "sensor",
+          "sourceArrow": false,
+          "target": "panel",
+          "targetArrow": true
+        },
+        {
+          "id": "L_sensor_panel_2",
+          "label": "low battery",
+          "labelHeight": 21.0,
+          "labelWidth": 93.203125,
+          "source": "sensor",
+          "sourceArrow": false,
+          "target": "panel",
+          "targetArrow": true
+        },
+        {
+          "id": "L_panel_panel_0",
+          "label": "retry",
+          "labelHeight": 21.0,
+          "labelWidth": 53.984375,
+          "source": "panel",
+          "sourceArrow": false,
+          "target": "panel",
+          "targetArrow": true
+        },
+        {
+          "id": "L_checklist_lights_0",
+          "label": "",
+          "labelHeight": 0.0,
+          "labelWidth": 0.0,
+          "source": "checklist",
+          "sourceArrow": false,
+          "target": "lights",
+          "targetArrow": true
+        }
+      ],
+      "nodes": [
+        {
+          "direction": null,
+          "height": 68.0,
+          "id": "sensor",
+          "isGroup": false,
+          "label": "Temperature sensor",
+          "labelHeight": 0.0,
+          "labelWidth": 0.0,
+          "parentId": null,
+          "shape": "diamond",
+          "width": 152.0
+        },
+        {
+          "direction": null,
+          "height": 68.0,
+          "id": "panel",
+          "isGroup": false,
+          "label": "Control panel",
+          "labelHeight": 0.0,
+          "labelWidth": 0.0,
+          "parentId": null,
+          "shape": "diamond",
+          "width": 152.0
+        },
+        {
+          "direction": null,
+          "height": 41.0,
+          "id": "checklist",
+          "isGroup": false,
+          "label": "Opening checklist",
+          "labelHeight": 0.0,
+          "labelWidth": 0.0,
+          "parentId": null,
+          "shape": "cylinder",
+          "width": 152.0
+        },
+        {
+          "direction": null,
+          "height": 41.0,
+          "id": "lights",
+          "isGroup": false,
+          "label": "Shop lights",
+          "labelHeight": 0.0,
+          "labelWidth": 0.0,
+          "parentId": null,
+          "shape": "cylinder",
+          "width": 152.0
+        },
+        {
+          "direction": null,
+          "height": 41.0,
+          "id": "clock",
+          "isGroup": false,
+          "label": "Wall clock",
+          "labelHeight": 0.0,
+          "labelWidth": 0.0,
+          "parentId": null,
+          "shape": "oval",
+          "width": 152.0
+        }
+      ]
+    },
+    "expected": {
+      "nodes": [
+        {
+          "id": "sensor",
+          "x": 0,
+          "y": 57,
+          "width": 152,
+          "height": 120
+        },
+        {
+          "id": "panel",
+          "x": 302,
+          "y": 57,
+          "width": 152,
+          "height": 120
+        },
+        {
+          "id": "checklist",
+          "x": 0,
+          "y": 197,
+          "width": 152,
+          "height": 41
+        },
+        {
+          "id": "lights",
+          "x": 248,
+          "y": 197,
+          "width": 152,
+          "height": 41
+        },
+        {
+          "id": "clock",
+          "x": 0,
+          "y": 258,
+          "width": 152,
+          "height": 41
+        }
+      ],
+      "edges": [
+        {
+          "id": "L_sensor_panel_0",
+          "points": [
+            {
+              "x": 128,
+              "y": 97
+            },
+            {
+              "x": 327,
+              "y": 97
+            }
+          ],
+          "label": {
+            "x": 227.5,
+            "y": 80.5
+          }
+        },
+        {
+          "id": "L_sensor_panel_2",
+          "points": [
+            {
+              "x": 128,
+              "y": 137
+            },
+            {
+              "x": 327,
+              "y": 137
+            }
+          ],
+          "label": {
+            "x": 228,
+            "y": 153.5
+          }
+        },
+        {
+          "id": "L_panel_panel_0",
+          "points": [
+            {
+              "x": 302,
+              "y": 117
+            },
+            {
+              "x": 272,
+              "y": 117
+            },
+            {
+              "x": 272,
+              "y": 27
+            },
+            {
+              "x": 378,
+              "y": 27
+            },
+            {
+              "x": 378,
+              "y": 56
+            }
+          ],
+          "label": {
+            "x": 280,
+            "y": 10.5
+          }
+        },
+        {
+          "id": "L_checklist_lights_0",
+          "points": [
+            {
+              "x": 152,
+              "y": 217
+            },
+            {
+              "x": 248,
+              "y": 217
+            }
+          ]
+        }
+      ]
+    }
   }
 ]

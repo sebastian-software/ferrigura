@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use super::{PhaseState, compaction::Axis, order_ranks, ordered_nears, run_with_nears};
-use crate::routing::{LoopExtents, loops_by_host, rectangle_loop_extents};
+use crate::routing::{LoopExtents, loops_by_host};
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
 const NODE_GAP: f64 = 20.0;
@@ -139,9 +139,7 @@ pub(super) fn loop_reservations(graph: &Graph, nodes: &[NodeGeometry]) -> Vec<Lo
         .map(|body| {
             loops
                 .get(body.id.as_str())
-                .map_or_else(LoopExtents::default, |edges| {
-                    rectangle_loop_extents(body, edges)
-                })
+                .map_or_else(LoopExtents::default, |group| group.extents(body))
         })
         .collect()
 }

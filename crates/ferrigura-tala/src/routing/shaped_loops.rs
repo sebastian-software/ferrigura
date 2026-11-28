@@ -36,11 +36,14 @@ pub(crate) fn isolated_shaped_loop(
     route.into_geometry()
 }
 
-pub(super) fn first_positioned_shape_loop(node: &NodeGeometry, shape: PortShape) -> [Point; 5] {
+pub(crate) fn first_positioned_shape_loop(node: &NodeGeometry, shape: PortShape) -> [Point; 5] {
+    if shape == PortShape::Square {
+        return super::first_positioned_rectangle_loop(node);
+    }
     corner_shape_loop(node, shape, [PortSide::Left, PortSide::Top], [0.0, 0.0])
 }
 
-fn corner_shape_loop(
+pub(super) fn corner_shape_loop(
     node: &NodeGeometry,
     shape: PortShape,
     sides: [PortSide; 2],

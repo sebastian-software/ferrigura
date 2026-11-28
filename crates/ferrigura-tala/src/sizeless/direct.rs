@@ -56,7 +56,7 @@ pub fn place_flat_subgraph(
     Ok(bodies)
 }
 
-/// Mirrors a placed flat rectangular component toward its prevailing
+/// Mirrors a placed flat component toward its prevailing
 /// directed-edge orientations. Both axes reflect about the origin.
 ///
 /// # Errors
@@ -68,7 +68,7 @@ pub fn direct_flat_component(graph: &Graph, bodies: &mut [NodeGeometry]) -> Resu
     if graph.nodes.iter().any(|node| {
         node.parent_id.is_some()
             || node.is_group
-            || !matches!(node.shape.as_str(), "rect" | "rectangle" | "squareRect")
+            || crate::layout_graph::Shape::parse(node).is_err()
     }) {
         return Err(Error::UnsupportedGraph);
     }

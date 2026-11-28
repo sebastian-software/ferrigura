@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use crate::routing::{LoopExtents, loops_by_host, rectangle_loop_extents};
+use crate::routing::{LoopExtents, loops_by_host};
 use crate::{Error, Graph, Node, NodeGeometry, Point, valid_dimension};
 
 mod repack;
@@ -276,7 +276,7 @@ pub fn combine_flat_components(
     if graph.nodes.iter().any(|node| {
         node.parent_id.is_some()
             || node.is_group
-            || !matches!(node.shape.as_str(), "rect" | "rectangle" | "squareRect")
+            || crate::layout_graph::Shape::parse(node).is_err()
     }) {
         return Err(Error::UnsupportedGraph);
     }
@@ -302,9 +302,7 @@ pub fn combine_flat_components(
             }
             let reserve = loops
                 .get(body.id.as_str())
-                .map_or_else(LoopExtents::default, |edges| {
-                    rectangle_loop_extents(body, edges)
-                });
+                .map_or_else(LoopExtents::default, |group| group.extents(body));
             component_extents.push(reserve);
         }
         let with_extents = || nodes.iter().zip(component_extents.iter().copied());
