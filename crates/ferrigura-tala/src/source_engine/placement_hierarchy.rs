@@ -28,6 +28,15 @@ pub(crate) enum VisitError {
     AssignNears(AssignNearsError),
 }
 
+impl VisitError {
+    pub(super) fn into_layout_error(self) -> Error {
+        match self {
+            Self::ChildOrder(error) => error.into_layout_error(),
+            Self::AssignNears(error) => error.into_layout_error(),
+        }
+    }
+}
+
 /// Visits the original graph's container scopes as placeNodes does, including
 /// container-edge rebinding and inherited group endpoints. Fixed obstacles,
 /// loop offsets and local placement are adjoining phases.
@@ -37,7 +46,9 @@ pub(crate) fn visit_child_views(
     cancellation: Cancellation<'_>,
     mut observe: impl FnMut(&GraphArena, Option<usize>, Boundary<'_>),
 ) -> Result<(), VisitError> {
-    visit(arena, source, None, &[], cancellation, &mut observe)
+    arena.with_common_uncle_siblings(source, |arena| {
+        visit(arena, source, None, &[], cancellation, &mut observe)
+    })
 }
 
 fn visit(

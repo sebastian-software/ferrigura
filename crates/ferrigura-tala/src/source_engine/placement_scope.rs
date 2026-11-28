@@ -3,8 +3,7 @@
 
 use serde::Serialize;
 
-use super::placement_hierarchy::{Boundary, visit_child_views};
-use crate::go_rand::GoRand;
+use super::placement_hierarchy::{Boundary, VisitError, visit_child_views};
 use crate::layout_graph::{
     Direction, LayoutGraph, Shape,
     source_views::{CloneError, GraphArena, SplitError, SplitOptions, ViewId},
@@ -245,17 +244,14 @@ struct CommonUncleScope {
 pub fn common_uncle_scope_checkpoints(input: &Graph) -> Result<impl Serialize, Error> {
     let mut arena = GraphArena::from_layout_graph(LayoutGraph::translate(input)?);
     let root = arena.root();
-    arena.with_common_uncle_siblings(root, |arena| {
-        let mut scopes = Vec::new();
-        visit_child_views(
-            arena,
-            root,
-            Cancellation::None,
-            |arena, container, boundary| {
-                if let Boundary::BeforeAssignNears(view) = boundary {
-                    let checkpoint = PreparedPlacementScope::from_view(
-                        arena, view, container, None,
-                    )
+    let mut scopes = Vec::new();
+    visit_child_views(
+        arena,
+        root,
+        Cancellation::None,
+        |arena, container, boundary| {
+            if let Boundary::BeforeAssignNears(view) = boundary {
+                let checkpoint = PreparedPlacementScope::from_view(arena, view, container, None)
                     .map(|scope| {
                         let orthogonal = scope.orthogonal();
                         let ids = orthogonal.entity_ids;
@@ -277,19 +273,15 @@ pub fn common_uncle_scope_checkpoints(input: &Graph) -> Result<impl Serialize, E
                             groups,
                         }
                     });
-                    scopes.push(checkpoint);
-                }
-            },
-        )
-        .map_err(|error| match error {
-            super::placement_hierarchy::VisitError::ChildOrder(error) => error.into_layout_error(),
-            super::placement_hierarchy::VisitError::AssignNears(error) => error.into_layout_error(),
-        })?;
-        let mut scopes = scopes.into_iter().collect::<Result<Vec<_>, _>>()?;
-        scopes.retain(|scope| !scope.groups.is_empty());
-        scopes.sort_unstable_by_key(|scope| scope.container);
-        Ok::<_, Error>(scopes)
-    })
+                scopes.push(checkpoint);
+            }
+        },
+    )
+    .map_err(VisitError::into_layout_error)?;
+    let mut scopes = scopes.into_iter().collect::<Result<Vec<_>, _>>()?;
+    scopes.retain(|scope| !scope.groups.is_empty());
+    scopes.sort_unstable_by_key(|scope| scope.container);
+    Ok(scopes)
 }
 
 fn kernel_shape(shape: Shape) -> &'static str {
