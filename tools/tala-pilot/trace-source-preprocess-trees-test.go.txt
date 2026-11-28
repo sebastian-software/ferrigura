@@ -3,8 +3,10 @@ package trees
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -64,8 +66,13 @@ func pilotTreeInput(g *layoutgraph.Graph, all []*layoutgraph.Node, extractOnly b
 			nears = append(nears, near.ID)
 		}
 		slices.Sort(nears)
+		var topLeft any
+		if node.TopLeft != nil {
+			topLeft = [2]float64{node.TopLeft.X, node.TopLeft.Y}
+		}
 		nodes = append(nodes, map[string]any{
-			"id": node.ID, "parent": pilotTreeNodeID(node.Container),
+			"topLeft": topLeft,
+			"id":      node.ID, "parent": pilotTreeNodeID(node.Container),
 			"fixed": node.FixedTopLeft != nil, "table": node.IsTable(),
 			"isContainer": node.IsContainer(), "forceHierarchy": node.ForceHierarchy,
 			"nears": nears, "active": slices.Contains(g.Nodes, node), "ownsGraph": node.Graph == g,
@@ -74,8 +81,13 @@ func pilotTreeInput(g *layoutgraph.Graph, all []*layoutgraph.Node, extractOnly b
 	edges := []map[string]any{}
 	for i, edge := range g.Edges {
 		edge.ID = layoutgraph.EntityID(i + 100)
+		route := make([][2]float64, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			route = append(route, [2]float64{point.X, point.Y})
+		}
 		edges = append(edges, map[string]any{
-			"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID,
+			"route": route,
+			"id":    edge.ID, "from": edge.From.ID, "to": edge.To.ID,
 			"arrows": [2]layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
 		})
 	}
@@ -266,4 +278,103 @@ func TestPilotSourcePreprocessTrees(t *testing.T) {
 	g.Connect(g.Nodes[4], b).SourceArrowhead = triangle
 	g.Connect(g.Nodes[5], c).SourceArrowhead = triangle
 	pilotTreeObserve(t, "empty-and-none-are-distinct", g, false)
+}
+
+type pilotTreePollCount struct {
+	context.Context
+	polls int
+}
+
+func (ctx *pilotTreePollCount) Err() error {
+	ctx.polls++
+	return ctx.Context.Err()
+}
+
+func pilotTreeRun(t *testing.T, ctx context.Context, g *layoutgraph.Graph, limit int64) (outcome string) {
+	t.Helper()
+	defer func() {
+		if recover() != nil {
+			outcome = "panic"
+		}
+	}()
+	var err error
+	if limit != 0 {
+		err = preprocessTreesWithWorkLimit(ctx, g, limit)
+	} else {
+		err = Preprocess(ctx, g)
+	}
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	case strings.Contains(err.Error(), "work exceeds limit"):
+		return "work-limit"
+	default:
+		t.Fatal(err)
+		return ""
+	}
+}
+
+func TestPilotSourcePreprocessTreeTransaction(t *testing.T) {
+	parent := context.Background()
+	for _, name := range []string{"cancel-fringe", "cancel-map", "cancel-reconnect", "panic-fringe", "work-after-fringe", "success"} {
+		lineLength := 8
+		if name == "work-after-fringe" {
+			lineLength = 80
+		}
+		g, leaf := treePreprocessReconnectGraph(lineLength)
+		input := map[string]any{"graph": pilotTreeInput(g, g.Nodes, false)}
+		state := captureTreePreprocessState(g)
+		probe := &pilotTreePollCount{Context: parent}
+		var limit int64
+		switch name {
+		case "cancel-fringe":
+			probe.Context = &cancelAfterFringeRemoval{Context: parent, graph: g, nodeCount: len(g.Nodes)}
+		case "cancel-map":
+			probe.Context = &cancelAfterTreesInstalled{Context: parent, graph: g}
+		case "cancel-reconnect":
+			probe.Context = &cancelAfterTreeReconnect{Context: parent, graph: g, target: leaf}
+		case "panic-fringe":
+			probe.Context = &panicAfterFringeRemoval{Context: parent, graph: g, nodeCount: len(g.Nodes)}
+		case "work-after-fringe":
+			probe.Context = &observeTreeMutation{Context: parent, graph: g, nodeCount: len(g.Nodes)}
+			limit = measureTreeSnapshotWork(t, g) + 900
+		}
+		outcome := pilotTreeRun(t, probe, g, limit)
+		switch name {
+		case "cancel-fringe", "cancel-map", "cancel-reconnect":
+			if outcome != "cancelled" {
+				t.Fatalf("%s = %s", name, outcome)
+			}
+			input["cancelAt"] = probe.polls
+		case "panic-fringe":
+			if outcome != "panic" {
+				t.Fatal(outcome)
+			}
+			input["panicAt"] = probe.polls
+		case "work-after-fringe":
+			if outcome != "work-limit" || !probe.Context.(*observeTreeMutation).observed {
+				t.Fatal("work limit did not exercise rollback after removing a real fringe node")
+			}
+			input["limit"] = limit
+		case "success":
+			if outcome != "ok" {
+				t.Fatal(outcome)
+			}
+		}
+		restored := outcome != "ok"
+		if restored {
+			state.assertRestored(t, g)
+		}
+		packet, err := json.Marshal(map[string]any{
+			"name": name, "input": input, "expected": map[string]any{
+				"outcome": outcome, "polls": probe.polls, "restored": restored,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_PREPROCESS_TREE_TRANSACTION %s\n", packet)
+	}
 }

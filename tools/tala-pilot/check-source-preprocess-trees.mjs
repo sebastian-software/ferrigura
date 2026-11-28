@@ -29,7 +29,7 @@ try {
   );
   const observed = execFileSync(
     'go',
-    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourcePreprocessTrees$', '-v', `./${packageName}`],
+    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourcePreprocessTree(s|Transaction)$', '-v', `./${packageName}`],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
   );
   const prefix = 'TALA_SOURCE_PREPROCESS_TREES ';
@@ -44,6 +44,19 @@ try {
     assert.deepEqual(actual, expected, name);
   }
   console.log(`${cases.length} source PreprocessTrees topology, forest and guarded work comparisons matched Go.`);
+  const transactionPrefix = 'TALA_SOURCE_PREPROCESS_TREE_TRANSACTION ';
+  const transactions = observed
+    .split('\n')
+    .flatMap((line) => (line.startsWith(transactionPrefix) ? [JSON.parse(line.slice(transactionPrefix.length))] : []));
+  assert.equal(transactions.length, 6);
+  for (const { name, expected, input } of transactions) {
+    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-preprocess-tree-transaction'], {
+      ...options, input: JSON.stringify(input), stdio: ['pipe', 'pipe', 'pipe'],
+    }));
+    assert.deepEqual(actual, expected, name);
+  }
+  console.log(`${transactions.length} source PreprocessTrees transaction outcomes and poll counts matched Go.`);
+
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

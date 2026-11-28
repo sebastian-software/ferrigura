@@ -27,6 +27,7 @@ struct NodeInput {
     id: i64,
     parent: Option<i64>,
     fixed: bool,
+    top_left: Option<Point>,
     table: bool,
     is_container: bool,
     force_hierarchy: bool,
@@ -41,6 +42,8 @@ struct EdgeInput {
     from: i64,
     to: i64,
     arrows: [String; 2],
+    #[serde(default)]
+    route: Vec<Point>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -144,6 +147,7 @@ pub(super) fn fixture(input: &TreePreprocessInput) -> Result<GraphArena, Error> 
     for (index, node) in input.nodes.iter().enumerate() {
         let state = &mut arena.node_state[index];
         state.graph = node.owns_graph.then_some(view);
+        state.top_left = node.top_left;
         state.is_container = node.is_container;
         state.force_hierarchy = node.force_hierarchy;
         for &near in &node.nears {
@@ -185,6 +189,11 @@ pub(super) fn fixture(input: &TreePreprocessInput) -> Result<GraphArena, Error> 
         .enumerate()
         .map(|(slot, edge)| (slot, edge.arrows.clone()))
         .collect();
+    for (slot, edge) in input.edges.iter().enumerate() {
+        if !edge.route.is_empty() {
+            arena.edge_routes.insert(slot, edge.route.clone());
+        }
+    }
     Ok(arena)
 }
 
@@ -213,7 +222,7 @@ pub fn tree_preprocess_checkpoint(
     Ok(capture(&arena, view, work.used()))
 }
 
-fn capture(arena: &GraphArena, view: ViewId, work: i64) -> TreePreprocessCapture {
+pub(super) fn capture(arena: &GraphArena, view: ViewId, work: i64) -> TreePreprocessCapture {
     let node_id = |slot: usize| arena.ordered_graph.nodes[slot].id;
     let edge_id = |slot: usize| arena.ordered_graph.edges[slot].id;
     let tree_node_id = |tree: TreeId| node_id(arena.tree_records[tree.0].node);

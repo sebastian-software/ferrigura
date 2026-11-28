@@ -84,3 +84,86 @@ fn complete_preprocess_respects_nested_hierarchy_and_raw_arrowhead_identity() {
     check("raw-arrowhead-and-self-edge", false);
     check("empty-and-none-are-distinct", false);
 }
+
+fn check_transaction(length: usize, injection: serde_json::Value, outcome: &str, polls: usize) {
+    use serde_json::{Value, json};
+
+    let ids: Vec<_> = [1, 2, 3].into_iter().chain(10..(10 + length)).collect();
+    let nodes: Vec<_> = ids
+        .iter()
+        .map(|&id| {
+            json!({
+                "id": id,
+                "parent": None::<i32>,
+                "topLeft": [id * 20, 0],
+                "fixed": false,
+                "table": false,
+                "isContainer": false,
+                "forceHierarchy": false,
+                "nears": [],
+                "active": true,
+                "ownsGraph": true
+            })
+        })
+        .collect();
+    let sources = [(1, 2), (2, 3), (3, 1), (1, 10)]
+        .into_iter()
+        .chain((10..10 + length - 1).map(|id| (id, id + 1)));
+    let edges: Vec<_> = sources
+        .enumerate()
+        .map(|(index, (from, to))| {
+            json!({
+                "id": 100 + index,
+                "from": from,
+                "to": to,
+                "arrows": ["", ""],
+                "route": [[from * 20, 0], [to * 20, 0]]
+            })
+        })
+        .collect();
+    let mut input = injection;
+    input["graph"] = json!({
+        "nodes": nodes,
+        "edges": edges,
+        "containers": [[Value::Null, ids]],
+        "sequences": [],
+        "rootHierarchy": false,
+        "extractOnly": false
+    });
+    let capture =
+        super::tree_transaction_checkpoint(serde_json::from_value(input).unwrap()).unwrap();
+    assert_eq!(
+        serde_json::to_value(capture).unwrap(),
+        json!({"outcome": outcome, "polls": polls, "restored": outcome != "ok"})
+    );
+}
+
+#[test]
+fn cancellation_after_fringe_removal_restores_exact_topology() {
+    check_transaction(8, serde_json::json!({"cancelAt": 26}), "cancelled", 26);
+}
+
+#[test]
+fn cancellation_after_tree_map_mutation_restores_exact_topology() {
+    check_transaction(8, serde_json::json!({"cancelAt": 35}), "cancelled", 35);
+}
+
+#[test]
+fn cancellation_after_reconnect_restores_exact_topology() {
+    check_transaction(8, serde_json::json!({"cancelAt": 36}), "cancelled", 36);
+}
+
+#[test]
+fn panic_after_mutation_restores_exact_topology() {
+    check_transaction(8, serde_json::json!({"panicAt": 26}), "panic", 26);
+}
+
+#[test]
+fn injected_work_limit_after_mutation_is_atomic() {
+    check_transaction(80, serde_json::json!({"limit": 2480}), "work-limit", 145);
+}
+
+#[test]
+fn successful_transaction_uses_the_pinned_poll_order() {
+    check_transaction(8, serde_json::json!({}), "ok", 39);
+}

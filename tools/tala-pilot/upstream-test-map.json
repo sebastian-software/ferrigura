@@ -1298,6 +1298,21 @@
   "internal/trees/cancellation_test.go#TestPlaceAtOrientationCanceledBeforeWork": [
     "layout_graph::ordinary_trees::tests::orientation_trial_checks_cancellation_before_work"
   ],
+  "internal/trees/atomicity_test.go#TestPreprocessTreesCancellationAfterFringeRemovalRestoresExactTopology": [
+    "layout_graph::source_trees::tests::cancellation_after_fringe_removal_restores_exact_topology"
+  ],
+  "internal/trees/atomicity_test.go#TestPreprocessTreesCancellationAfterReconnectRestoresExactTopology": [
+    "layout_graph::source_trees::tests::cancellation_after_reconnect_restores_exact_topology"
+  ],
+  "internal/trees/atomicity_test.go#TestPreprocessTreesCancellationAfterTreeMapMutationRestoresExactTopology": [
+    "layout_graph::source_trees::tests::cancellation_after_tree_map_mutation_restores_exact_topology"
+  ],
+  "internal/trees/atomicity_test.go#TestPreprocessTreesInjectedWorkLimitAfterMutationIsAtomic": [
+    "layout_graph::source_trees::tests::injected_work_limit_after_mutation_is_atomic"
+  ],
+  "internal/trees/atomicity_test.go#TestPreprocessTreesPanicAfterMutationRestoresExactTopology": [
+    "layout_graph::source_trees::tests::panic_after_mutation_restores_exact_topology"
+  ],
   "internal/trees/direction_order_test.go#TestPlacementTreesInDirectionOrder": [
     "layout_graph::ordinary_trees::tests::placement_trees_in_direction_order"
   ],

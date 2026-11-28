@@ -3,16 +3,20 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::source_views::{GraphArena, TreeId, TreeView, ViewId};
+use super::source_views::{GraphArena, SnapshotError, TreeId, TreeView, ViewId};
 use super::tree_preprocess::{EdgeDirection, edge_direction};
 use crate::Error;
-use crate::limits::{WorkError, WorkGuard};
+use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
 mod extraction;
 mod forest;
 mod proof;
 pub use proof::{TreePreprocessCapture, TreePreprocessInput, tree_preprocess_checkpoint};
 mod topology;
+mod transaction_proof;
+pub use transaction_proof::{
+    TreeTransactionCapture, TreeTransactionInput, tree_transaction_checkpoint,
+};
 
 #[cfg(test)]
 mod tests;
@@ -27,6 +31,44 @@ struct Preprocessing<'a, 'w, 'c> {
     arena: &'a mut GraphArena,
     view: ViewId,
     work: &'w mut WorkGuard<'c>,
+}
+
+const STAGE: &str = "PreprocessTrees";
+
+struct TreeStageError(Error);
+
+impl From<SnapshotError> for TreeStageError {
+    fn from(error: SnapshotError) -> Self {
+        Self(error.into_layout_error())
+    }
+}
+
+/// Prepares the current candidate view using the source validation and
+/// topology transaction boundaries.
+pub(crate) fn preprocess_trees(
+    arena: &mut GraphArena,
+    view: ViewId,
+    cancellation: Cancellation<'_>,
+) -> Result<(), Error> {
+    preprocess_trees_with_work_limit(arena, view, cancellation, MAX_ENGINE_WORK_UNITS)
+}
+
+fn preprocess_trees_with_work_limit(
+    arena: &mut GraphArena,
+    view: ViewId,
+    cancellation: Cancellation<'_>,
+    limit: i64,
+) -> Result<(), Error> {
+    arena
+        .validate_source_view(view, cancellation, STAGE)
+        .map_err(|error| error.into_layout_error())?;
+    let mut work =
+        WorkGuard::new(cancellation, STAGE, limit).map_err(WorkError::into_layout_error)?;
+    arena
+        .topology_transaction(view, &mut work, |arena, work| {
+            preprocess_trees_guarded(arena, view, work).map_err(TreeStageError)
+        })
+        .map_err(|error| error.0)
 }
 
 /// Executes the guarded body of Go Preprocess after graph validation and
