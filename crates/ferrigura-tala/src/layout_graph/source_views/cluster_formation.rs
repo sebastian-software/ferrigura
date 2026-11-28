@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: pinned D2 TALA b463ea5, internal/grouping/clusters.go.
 
-use std::{cmp::Ordering, collections::HashSet};
+use std::collections::HashSet;
 
 use super::{ClusterId, ClusterView, Endpoint, GraphArena, NodeState, SourceEdgeAbduction, ViewId};
 use crate::layout_graph::{LayoutNode, Shape, leaf_clusters::Arrangement};
 use crate::limits::{WorkError, WorkGuard};
-use crate::{Error, Point};
+use crate::{Error, Point, go_sort};
 
 impl GraphArena {
     /// Creates the vessel and installs it in the shared container and graph
@@ -55,7 +55,7 @@ impl GraphArena {
             {
                 return Err(Error::InvalidGraph);
             }
-            cluster.nodes.sort_by(|&left, &right| {
+            go_sort::sort(&mut cluster.nodes, |left, right| {
                 let point = |node: usize| {
                     let origin = self.node_state[node].top_left.expect("positioned member");
                     match alignment {
@@ -63,9 +63,7 @@ impl GraphArena {
                         Arrangement::Column => origin.y,
                     }
                 };
-                point(left)
-                    .partial_cmp(&point(right))
-                    .unwrap_or(Ordering::Equal)
+                point(left) < point(right)
             });
             Some(Point {
                 x: minimum_x,

@@ -2,9 +2,8 @@
 // Copyright 2022 The Go Authors. All rights reserved.
 // Adapted from Go 1.27.4 src/sort/{sort,zsortfunc}.go. See LICENSE-GO.
 
-// The duplicate-route stage compares source and target lists by identity, so
-// the permutation of equal coordinates must match Go's sort.Slice.
-pub(super) fn sort(entries: &mut [usize], less: impl Fn(usize, usize) -> bool) {
+// Routing bundles and cluster members retain Go's equal-key permutation.
+pub(crate) fn sort(entries: &mut [usize], less: impl Fn(usize, usize) -> bool) {
     let end = entries.len();
     let limit = usize::BITS - end.leading_zeros();
     pdqsort(entries, 0, end, limit, &less);

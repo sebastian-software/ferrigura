@@ -110,6 +110,20 @@ func TestPilotSourceClusterDiscovery(t *testing.T) {
 		capturePilotClusterDiscovery(t, "stage-nested-container-estimates", graph, slices.Clone(graph.Nodes), nil, false, &seed)
 	}
 
+	{
+		seed := int64(2)
+		graph = layoutgraph.NewGraph()
+		center := newNode(0)
+		graph.AddNewNodeToContainer(nil, center)
+		for slot := 1; slot <= 24; slot++ {
+			member := newNode(slot)
+			member.TopLeft = geo.NewPoint(float64((29*slot)%5)*10, float64(slot*50))
+			graph.AddNewNodeToContainer(nil, member)
+			graph.Connect(center, member)
+		}
+		capturePilotClusterDiscovery(t, "stage-position-sort-tied-axis", graph, slices.Clone(graph.Nodes), nil, false, &seed)
+	}
+
 }
 
 func capturePilotClusterDiscovery(t *testing.T, name string, graph *layoutgraph.Graph, nodes []*layoutgraph.Node, sequence *layoutgraph.Sequence, form bool, runSeed *int64) {

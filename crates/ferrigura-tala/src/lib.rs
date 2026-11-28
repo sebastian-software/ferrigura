@@ -16,6 +16,7 @@ mod connected;
 #[doc(hidden)]
 pub mod flat;
 mod go_rand;
+mod go_sort;
 mod hierarchy;
 #[doc(hidden)]
 pub mod initialize;
