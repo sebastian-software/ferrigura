@@ -209,6 +209,9 @@
   "internal/layoutgraph/container_order_test.go#TestIsDescendantOfMatchesRecursion": [
     "layout_graph::ancestry::tests::iterative_ancestry_matches_legacy_recursion"
   ],
+  "internal/layoutgraph/container_order_test.go#TestTransactionFiniteBoxMatchesPredicates": [
+    "layout_graph::geometry::tests::finite_positioned_boxes_match_the_source_subtraction_predicate"
+  ],
   "internal/layoutgraph/graph_test.go#TestGraphRDFSOrder": [
     "layout_graph::scope_order::tests::graph_reverse_depth_first_order_prefers_container_children_for_dual_role_vessel"
   ],
@@ -290,6 +293,9 @@
   ],
   "internal/layoutgraph/segment_crossing_test.go#TestCountSegmentCrossingsEndpointContract": [
     "layout_graph::geometry::crossings::tests::segment_crossing_counts_end_to_start_contact_but_excludes_equal_starts_and_ends"
+  ],
+  "internal/layoutgraph/walk_scratch_test.go#TestFixedBoundsValuesMatchesFixedBounds": [
+    "placement::repack::bounds::tests::fixed_box_value_path_matches_legacy_and_all_pinned_scope_samples"
   ],
   "internal/limits/fastpath_test.go#TestOptimizationWorkGuardFastPathMatchesReference": [
     "limits::optimization::tests::optimization_fast_path_matches_reference"

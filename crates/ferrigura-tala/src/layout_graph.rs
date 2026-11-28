@@ -176,7 +176,7 @@ impl PackingDecoration {
 }
 
 impl LayoutNode {
-    pub(crate) fn fixed_origin(&self, positioned: &NodeGeometry) -> Option<Point> {
+    pub(crate) fn fixed_origin(&self, positioned: Point) -> Option<Point> {
         self.fixed_top_left.map(|fixed| Point {
             x: positioned.x - fixed.x,
             y: positioned.y - fixed.y,

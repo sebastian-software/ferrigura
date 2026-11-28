@@ -14,6 +14,7 @@ mod routed_container;
 pub(crate) use routed_container::pack_compounds;
 pub(crate) mod routed_inventory;
 
+pub(crate) use repack::bounds::{BoundsNode, fixed_bounding_box_values};
 pub(crate) use repack::{PackFrame, PackScope, repack_compound_scope};
 pub use repack::{repack_flat_components, repack_flat_routes};
 
