@@ -131,6 +131,9 @@
   "internal/layoutgraph/graph_test.go#TestGraphSplittingNears": [
     "layout_graph::reachability::tests::graph_splitting_only_follows_nears_when_included"
   ],
+  "internal/layoutgraph/icon_reserve_test.go#TestOutsideIconReserveKeepsSiblingClearance": [
+    "placement::repack::tests::outside_icon_reserve_keeps_sibling_clearance"
+  ],
   "internal/layoutgraph/node_test.go#TestAddNearIsSymmetricAndInitializesZeroValueNearMaps": [
     "layout_graph::reachability::tests::adding_nears_is_symmetric_idempotent_and_initializes_empty_storage"
   ],
@@ -281,6 +284,9 @@
   ],
   "internal/packing/atomicity_test.go#TestBinPackWorkLimitAfterMutationRestoresExactState": [
     "placement::routed_container::packing::tests::work_limit_during_candidate_search_keeps_the_routed_layout"
+  ],
+  "internal/packing/bounds_test.go#TestPackValueBoundsMatchGraphbounds": [
+    "placement::repack::bounds::tests::pack_value_bounds_match_graphbounds"
   ],
   "internal/packing/correctness_test.go#TestPackCompactsRoutedRectangularContainerWhenEndpointStaysOnOriginalSide": [
     "placement::routed_container::packing::tests::compacts_an_authored_width_without_moving_the_attached_side"

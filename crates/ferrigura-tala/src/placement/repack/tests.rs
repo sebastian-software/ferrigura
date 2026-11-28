@@ -8,6 +8,57 @@ use crate::limits::MAX_BIN_PACK_WORK_UNITS;
 use crate::placement::routed_inventory::tests::positioned;
 
 #[test]
+fn outside_icon_reserve_keeps_sibling_clearance() {
+    use crate::labeling::{CaptionAlignment::Middle, CaptionPosition::Right};
+
+    for framed in [false, true] {
+        let parent = framed.then_some("frame");
+        let mut cases = Vec::new();
+        if framed {
+            cases.push(("frame", None, [0.0, 0.0, 200.0, 180.0]));
+        }
+        cases.push(("owner", parent, [0.0, 0.0, 80.0, 60.0]));
+        for (fixed, sibling, expected) in [
+            (false, false, 64.0),
+            (true, false, 32.0),
+            (true, true, 64.0),
+        ] {
+            let mut cases = cases.clone();
+            if sibling {
+                cases.push(("sibling", parent, [120.0, 0.0, 80.0, 60.0]));
+            }
+            let (mut graph, layout) = positioned(&cases, &[]);
+            let owner = usize::from(framed);
+            graph.nodes[owner].packing_decoration.icon_position = Some(Right(Middle));
+            graph.nodes[owner].packing_decoration.icon_position_fixed = fixed;
+            let reserves = vec![LoopExtents::default(); graph.nodes.len()];
+            let pack = Pack {
+                original: &layout.nodes,
+                reserves: &reserves,
+                components: &[],
+                neighbors: &[],
+                edges: &[],
+                route_anchors: &[],
+                routed: None,
+                graph: Some(&graph),
+                children: None,
+                frame: None,
+                anchors: &[],
+                ancestors: None,
+                allow_above: true,
+                allow_left: true,
+            };
+            assert_eq!(
+                pack.bounds_node(&layout.nodes, owner)
+                    .unwrap()
+                    .outside_icon_reserve(),
+                expected
+            );
+        }
+    }
+}
+
+#[test]
 fn placement_candidates_match_pinned_table_and_fixed_origin_inventory() {
     let (mut graph, layout) = positioned(
         &[

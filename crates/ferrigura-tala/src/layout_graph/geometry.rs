@@ -157,22 +157,26 @@ pub(crate) fn segment_intersects_box(
 }
 
 // Rust's min/max ignore a single NaN. Go propagates it unless the selected
-// infinity dominates the comparison. Signed zero does not change predicates.
-fn go_min(a: f64, b: f64) -> f64 {
+// infinity dominates the comparison. Its zero ties preserve the ordered signs.
+pub(crate) fn go_min(a: f64, b: f64) -> f64 {
     if a == f64::NEG_INFINITY || b == f64::NEG_INFINITY {
         f64::NEG_INFINITY
     } else if a.is_nan() || b.is_nan() {
         f64::NAN
+    } else if a == 0.0 && b == 0.0 {
+        f64::from_bits(a.to_bits() | b.to_bits())
     } else {
         a.min(b)
     }
 }
 
-fn go_max(a: f64, b: f64) -> f64 {
+pub(crate) fn go_max(a: f64, b: f64) -> f64 {
     if a == f64::INFINITY || b == f64::INFINITY {
         f64::INFINITY
     } else if a.is_nan() || b.is_nan() {
         f64::NAN
+    } else if a == 0.0 && b == 0.0 {
+        f64::from_bits(a.to_bits() & b.to_bits())
     } else {
         a.max(b)
     }

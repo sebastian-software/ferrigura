@@ -10,6 +10,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
+use crate::labeling::CaptionPosition;
 use crate::limits::MAX_TOPOLOGY_DEPTH;
 use crate::{Error, Graph, Node, NodeGeometry, Point};
 
@@ -147,6 +148,24 @@ pub(crate) struct LayoutNode {
     pub desired_height: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed_top_left: Option<Point>,
+    #[serde(default, skip_serializing_if = "PackingDecoration::is_empty")]
+    pub packing_decoration: PackingDecoration,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct PackingDecoration {
+    pub label_position: Option<CaptionPosition>,
+    pub icon_position: Option<CaptionPosition>,
+    pub icon_position_fixed: bool,
+    pub is_3d: bool,
+    pub is_multiple: bool,
+}
+
+impl PackingDecoration {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl LayoutNode {
@@ -349,6 +368,7 @@ impl LayoutGraph {
                 desired_width: None,
                 desired_height: None,
                 fixed_top_left: None,
+                packing_decoration: PackingDecoration::default(),
             });
         }
         let ids = allocate_ids(nodes.iter().map(|node| node.absolute_id.as_bytes()))?;

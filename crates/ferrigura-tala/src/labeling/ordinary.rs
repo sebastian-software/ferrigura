@@ -18,7 +18,9 @@ use crate::{Error, Point};
 pub(super) mod clusters;
 mod node_captions;
 use clusters::ClusterCaptions;
-pub(crate) use node_captions::initialized_caption;
+#[cfg(test)]
+pub(crate) use node_captions::Alignment as CaptionAlignment;
+pub(crate) use node_captions::{Position as CaptionPosition, initialized_caption};
 
 pub(crate) struct OrdinaryLabels {
     /// Caption boxes in the positioned node coordinate frame, in node order.

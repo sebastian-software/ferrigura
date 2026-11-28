@@ -8,18 +8,20 @@
 use std::collections::HashMap;
 
 use super::routed_inventory::spend;
-use super::{COMPONENT_GAP, TEMPORARY_OFFSET, Tile, component_bounds, corners};
+use super::{COMPONENT_GAP, TEMPORARY_OFFSET, Tile, corners};
 use crate::initialize::placement_adjacency;
 use crate::layout_graph::{LayoutGraph, Shape};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::routing::{LoopExtents, loops_by_host};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
+mod bounds;
 mod frame_score;
 
 #[cfg(test)]
 mod tests;
 
+use bounds::{BoundsError, BoundsNode, bounding_box, fixed_bounding_box};
 pub(crate) use frame_score::FrameScore;
 use frame_score::Score;
 
@@ -556,42 +558,14 @@ impl Pack<'_> {
         Ok(points)
     }
 
-    // Every admitted node is a direct child of the same packing scope.
-    // Charge the bounds, container ancestry and fixed-origin scans separately.
     fn candidate_bounds(
         &self,
         nodes: &[NodeGeometry],
         in_scope: &[usize],
         work: &mut WorkGuard<'_>,
     ) -> Result<(Point, Point), Error> {
-        for _ in in_scope {
-            spend(work, 1)?;
-        }
-        let (minimum, maximum) = self.bounds(nodes, in_scope);
-        work.finish().map_err(WorkError::into_layout_error)?;
-        for &index in in_scope {
-            spend(work, 1)?;
-            let depth = self.ancestors.map_or(0, |ancestors| ancestors[index].len());
-            if depth == 0 {
-                break;
-            }
-            for _ in 0..depth {
-                spend(work, 1)?;
-            }
-        }
-        for &index in in_scope {
-            spend(work, 1)?;
-            if let Some(origin) = self
-                .graph
-                .and_then(|graph| graph.nodes[index].fixed_origin(&nodes[index]))
-            {
-                work.finish().map_err(WorkError::into_layout_error)?;
-                return Ok((origin, maximum));
-            }
-        }
-        work.finish().map_err(WorkError::into_layout_error)?;
-        work.finish().map_err(WorkError::into_layout_error)?;
-        Ok((minimum, maximum))
+        fixed_bounding_box(in_scope, |index| self.bounds_node(nodes, index), work)
+            .map_err(BoundsError::into_layout_error)
     }
 
     fn packed_segments(
@@ -725,32 +699,66 @@ impl Pack<'_> {
     }
 
     fn bounds(&self, nodes: &[NodeGeometry], indices: &[usize]) -> (Point, Point) {
-        component_bounds(
-            indices
-                .iter()
-                .map(|&index| (&nodes[index], self.reserves[index])),
-            true,
+        let mut unbounded = WorkGuard::new(Cancellation::None, "BinPack bounds", i64::MAX)
+            .expect("an uncancelled, positive budget");
+        bounding_box(
+            indices,
+            |index| self.bounds_node(nodes, index),
+            &mut unbounded,
         )
+        .expect("packing has placed every admitted node")
     }
 
     fn fixed_bounds(&self, nodes: &[NodeGeometry], indices: &[usize]) -> (Point, Point) {
-        let (minimum, maximum) = self.bounds(nodes, indices);
-        let (Some(graph), Some(ancestors)) = (self.graph, self.ancestors) else {
-            return (minimum, maximum);
+        if self.graph.is_none() {
+            return self.bounds(nodes, indices);
+        }
+        let mut unbounded = WorkGuard::new(Cancellation::None, "BinPack bounds", i64::MAX)
+            .expect("an uncancelled, positive budget");
+        fixed_bounding_box(
+            indices,
+            |index| self.bounds_node(nodes, index),
+            &mut unbounded,
+        )
+        .expect("packing has validated ownership and placed every admitted node")
+    }
+
+    fn bounds_node(&self, nodes: &[NodeGeometry], index: usize) -> Option<BoundsNode> {
+        let body = nodes.get(index)?;
+        let mut node = BoundsNode {
+            top_left: Some(Point {
+                x: body.x,
+                y: body.y,
+            }),
+            width: body.width,
+            height: body.height,
+            shape: Shape::Square,
+            owner: None,
+            fixed_origin: None,
+            loop_extents: self.reserves[index],
+            label_size: None,
+            decoration: Default::default(),
+            only_child: false,
         };
-        let Some(&shallowest) = indices.iter().min_by_key(|&&index| ancestors[index].len()) else {
-            return (minimum, maximum);
-        };
-        let owner = graph.nodes[shallowest].parent;
-        let origin = indices.iter().find_map(|&index| {
-            let node = &graph.nodes[index];
-            if node.parent == owner {
-                node.fixed_origin(&nodes[index])
-            } else {
-                None
+        if let Some(graph) = self.graph {
+            let source = graph.nodes.get(index)?;
+            node.owner = source.parent;
+            node.fixed_origin = source.fixed_origin(body);
+            node.shape = source.shape;
+            node.decoration = source.packing_decoration;
+            node.label_size = source.label.as_ref().map(|label| Point {
+                x: label.width,
+                y: label.height,
+            });
+            if node.decoration.icon_position_fixed {
+                node.only_child = source
+                    .parent
+                    .map_or(&graph.roots, |parent| &graph.nodes[parent].children)
+                    .len()
+                    == 1;
             }
-        });
-        (origin.unwrap_or(minimum), maximum)
+        }
+        Some(node)
     }
 
     fn score(&self, nodes: &[NodeGeometry], indices: &[usize]) -> Score {

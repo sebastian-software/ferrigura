@@ -14,11 +14,13 @@ use crate::{Error, Point};
 mod guard;
 mod ordinary;
 use guard::{LabelWork, MAX_WORK};
+#[cfg(test)]
+pub(crate) use ordinary::CaptionAlignment;
 use ordinary::clusters::ClusterSearch;
+pub(crate) use ordinary::{CaptionPosition, initialized_caption, place_shaped_ordinary};
 pub(crate) use ordinary::{OrdinaryLabels, place_compound};
-pub(crate) use ordinary::{initialized_caption, place_shaped_ordinary};
 
-const PADDING: f64 = 5.0;
+pub(crate) const PADDING: f64 = 5.0;
 const STROKE_WIDTH: f64 = 3.0;
 const SEARCH_INTERVAL: f64 = 0.025;
 const PREFERRED: [Anchor; 9] = [
