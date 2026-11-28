@@ -26,7 +26,9 @@ pub use detours::refine_ordinary_detours;
 pub use fan_lanes::refine_ordinary_fan_lanes;
 mod flavors;
 mod flight;
+mod frames;
 pub use flavors::{FixedLoop, Flavor, FlavorRoutes, RouteChoice, RouteStrategy, order_routes};
+use frames::{FrameRouting, RouteFrames};
 mod history;
 mod labeled_lanes;
 pub use labeled_lanes::{can_refine_labeled_lanes, refine_labeled_lanes};
@@ -66,6 +68,20 @@ impl Weights {
     /// # Errors
     /// Returns an invalid graph error if an edge endpoint is out of range.
     pub fn from_graph(nodes: &[NodeGeometry], edges: &[[usize; 2]]) -> Result<Self, Error> {
+        Self::for_rectangles(nodes, edges, &[])
+    }
+
+    /// Calculates the same weights while omitting container sizes from the port floor.
+    /// # Errors
+    /// Returns invalid graph if container metadata or edge endpoints are inconsistent.
+    pub fn for_rectangles(
+        nodes: &[NodeGeometry],
+        edges: &[[usize; 2]],
+        containers: &[bool],
+    ) -> Result<Self, Error> {
+        if !containers.is_empty() && containers.len() != nodes.len() {
+            return Err(Error::InvalidGraph);
+        }
         let mut max_length = if edges.is_empty() {
             0.0
         } else {
@@ -80,7 +96,9 @@ impl Weights {
         let count = edges.len() as f64;
         let min_size = nodes
             .iter()
-            .map(|node| node.width.min(node.height))
+            .enumerate()
+            .filter(|(index, _)| containers.get(*index) != Some(&true))
+            .map(|(_, node)| node.width.min(node.height))
             .reduce(f64::min);
         let mut non_center_port = CENTER_PORT_MULTIPLIER * count * max_length;
         if count != 0.0
@@ -211,6 +229,7 @@ pub struct FlatSearch<'a> {
     weights: Weights,
     adjacency: VisibilityAdjacency<'a>,
     is_center: Vec<bool>,
+    frames: Option<FrameRouting<'a>>,
 }
 
 impl<'a> FlatSearch<'a> {
@@ -239,21 +258,50 @@ impl<'a> FlatSearch<'a> {
         labels: &'a [Option<Rectangle>],
         weights: Weights,
     ) -> Result<Self, Error> {
+        Self::bind(graph, nodes, nearby, labels, weights, None)
+    }
+
+    /// Binds compound geometry and an innermost-first frame order to a linked graph.
+    /// # Errors
+    /// Returns an error when frame, port, or node inventories are inconsistent.
+    pub fn new_with_containers(
+        graph: &'a LinkedVisibility,
+        nodes: &'a [NodeGeometry],
+        labels: &'a [Option<Rectangle>],
+        weights: Weights,
+        parents: &'a [Option<usize>],
+        containers: &[bool],
+        container_order: &[usize],
+    ) -> Result<Self, Error> {
+        let frames = FrameRouting::new(graph, nodes, parents, containers, container_order)?;
+        Self::bind(graph, nodes, 0, labels, weights, Some(frames))
+    }
+
+    fn bind(
+        graph: &'a LinkedVisibility,
+        nodes: &'a [NodeGeometry],
+        nearby: usize,
+        labels: &'a [Option<Rectangle>],
+        weights: Weights,
+        frames: Option<FrameRouting<'a>>,
+    ) -> Result<Self, Error> {
         if nearby > nodes.len()
             || nodes.len() != labels.len()
             || graph.centers_by_node.len() != nodes.len()
             || graph.ports_by_node.len() != nodes.len()
             || graph.near_port_owners.len() != graph.vertices.len()
             || graph.ports_by_node.iter().any(|ports| {
-                ports.len() < SLOTS_PER_RECTANGLE
+                (ports.len() < SLOTS_PER_RECTANGLE && !(frames.is_some() && ports.is_empty()))
                     || ports.iter().any(|&index| index >= graph.vertices.len())
             })
         {
             return Err(Error::InvalidGraph);
         }
         let mut is_center = vec![false; graph.vertices.len()];
-        for &index in &graph.centers_by_node {
-            *is_center.get_mut(index).ok_or(Error::InvalidGraph)? = true;
+        for (&index, ports) in graph.centers_by_node.iter().zip(&graph.ports_by_node) {
+            if !(index == usize::MAX && ports.is_empty() && frames.is_some()) {
+                *is_center.get_mut(index).ok_or(Error::InvalidGraph)? = true;
+            }
         }
         Ok(Self {
             graph,
@@ -263,6 +311,7 @@ impl<'a> FlatSearch<'a> {
             weights,
             adjacency: VisibilityAdjacency::new(graph)?,
             is_center,
+            frames,
         })
     }
 
@@ -326,8 +375,11 @@ impl<'a> FlatSearch<'a> {
             .checked_mul(target_ports.len())
             .ok_or(Error::WorkLimit)?;
         *work = work.checked_sub(overlap_checks).ok_or(Error::WorkLimit)?;
-        let blocked = self.shared_base_port_coordinates(source_ports, target_ports);
         let centers = owners.map(|owner| self.graph.centers_by_node[owner]);
+        if centers.contains(&usize::MAX) {
+            return Err(Error::InvalidGraph);
+        }
+        let blocked = self.shared_base_port_coordinates(source_ports, target_ports);
         let used = if let Some((history, _)) = &history {
             history.used_ports(owners, centers, work)?
         } else {
@@ -342,6 +394,11 @@ impl<'a> FlatSearch<'a> {
             blocked,
             history,
             used,
+            frames: self
+                .frames
+                .as_ref()
+                .map(|frames| frames.route(owners, work))
+                .transpose()?,
         };
         scratch.find(
             &self.adjacency,
@@ -384,6 +441,7 @@ struct RouteCost<'a, 'h, 'g> {
     blocked: HashSet<(u64, u64)>,
     history: Option<(&'h mut RouteHistory<'g>, &'h OrdinaryEdge)>,
     used: UsedPorts,
+    frames: Option<RouteFrames<'a>>,
 }
 
 impl RouteCost<'_, '_, '_> {
@@ -411,6 +469,15 @@ impl RouteCost<'_, '_, '_> {
         {
             return Ok(None);
         }
+        if !leaving_source
+            && !entering_target
+            && port(second, source).is_none()
+            && port(second, target).is_none()
+            && let Some(frames) = &self.frames
+            && !frames.can_enter(candidate.to, work)?
+        {
+            return Ok(None);
+        }
         if (port(second, target).is_some() || port(second, source).is_some())
             && self.blocked.contains(&point_key(second.point))
         {
@@ -422,6 +489,13 @@ impl RouteCost<'_, '_, '_> {
         } else {
             euclidean(first.point, second.point)
         };
+        if self
+            .frames
+            .as_ref()
+            .is_some_and(|frames| frames.leaves_internal_scope(candidate.from, candidate.to))
+        {
+            cost += self.routing.weights.turn * 4.0;
+        }
         if first
             .owners
             .iter()

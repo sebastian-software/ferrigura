@@ -278,7 +278,10 @@ impl LineSelector<'_, '_> {
             .skip(self.routing.nearby)
         {
             step(work)?;
-            if !self.edge.owners.contains(&index) {
+            if self
+                .routing
+                .is_route_obstacle(index, self.edge.owners, work)?
+            {
                 step(work)?;
                 if Rectangle::from(node).intersects(from, to) {
                     return Ok(None);

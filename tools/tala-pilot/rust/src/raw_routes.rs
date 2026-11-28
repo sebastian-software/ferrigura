@@ -5,7 +5,9 @@ use ferrigura_tala::ovg_seed::flat_search::{
     Appearance, FixedLoop, FlatSearch, Flavor, OrdinaryEdge, Rectangle, RouteStrategy, Weights,
     first_positioned_rectangle_loop,
 };
-use ferrigura_tala::ovg_seed::rectangular_linked_visibility_with_nearby;
+use ferrigura_tala::ovg_seed::{
+    rectangular_compound_linked_visibility, rectangular_linked_visibility_with_nearby,
+};
 use ferrigura_tala::{Edge, EdgeGeometry, Graph, Layout, Node, NodeGeometry, Point};
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +20,15 @@ pub(super) struct RawRouteInput {
     labels: Vec<Option<PilotLabelBox>>,
     #[serde(default)]
     nearby: Vec<NodeGeometry>,
+    frames: Option<PilotFrames>,
+}
+
+#[derive(Deserialize)]
+struct PilotFrames {
+    parents: Vec<Option<usize>>,
+    containers: Vec<bool>,
+    order: Vec<usize>,
+    incident: Vec<Vec<usize>>,
 }
 
 #[derive(Deserialize)]
@@ -91,6 +102,7 @@ pub(super) fn trace_raw_routes(
         edges,
         labels,
         nearby,
+        frames,
     } = capture;
     let nearby_count = nearby.len();
     let mut node_ids_with_nearby = vec![0; nearby_count];
@@ -101,7 +113,13 @@ pub(super) fn trace_raw_routes(
             .collect::<Result<Vec<i64>, _>>()?,
     );
     let active_pairs = edges.iter().map(|edge| edge.owners).collect::<Vec<_>>();
-    let weights = Weights::from_graph(&nodes, &active_pairs)?;
+    let weights = Weights::for_rectangles(
+        &nodes,
+        &active_pairs,
+        frames
+            .as_ref()
+            .map_or(&[], |frame| frame.containers.as_slice()),
+    )?;
     let all_nodes = nearby.into_iter().chain(nodes).collect::<Vec<_>>();
     let edges = edges
         .into_iter()
@@ -128,9 +146,33 @@ pub(super) fn trace_raw_routes(
         })
     }));
     let pairs = edges.iter().map(|edge| edge.owners).collect::<Vec<_>>();
-    let graph = rectangular_linked_visibility_with_nearby(&all_nodes, &pairs, nearby_count)?;
-    let search =
-        FlatSearch::new_with_nearby(&graph, &all_nodes, nearby_count, &all_labels, weights)?;
+    let graph;
+    let search;
+    if let Some(frame) = &frames {
+        if nearby_count != 0 || include_balance {
+            return Err("compound raw routing does not take nearby nodes or flat balancing".into());
+        }
+        graph = rectangular_compound_linked_visibility(
+            &all_nodes,
+            &frame.parents,
+            &frame.containers,
+            &pairs,
+            &frame.incident,
+        )?;
+        search = FlatSearch::new_with_containers(
+            &graph,
+            &all_nodes,
+            &all_labels,
+            weights,
+            &frame.parents,
+            &frame.containers,
+            &frame.order,
+        )?;
+    } else {
+        graph = rectangular_linked_visibility_with_nearby(&all_nodes, &pairs, nearby_count)?;
+        search =
+            FlatSearch::new_with_nearby(&graph, &all_nodes, nearby_count, &all_labels, weights)?;
+    }
     let mut visited_loops = HashSet::new();
     let mut fixed_paths = Vec::new();
     for (index, edge) in edges.iter().enumerate() {

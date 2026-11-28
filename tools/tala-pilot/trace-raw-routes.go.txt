@@ -33,6 +33,14 @@ type pilotRawInput struct {
     Edges []pilotRawEdge `json:"edges"`
     Labels []*pilotRawRectangle `json:"labels"`
     Nearby []pilotRawNode `json:"nearby,omitempty"`
+    Frames *pilotRawFrames `json:"frames,omitempty"`
+}
+
+type pilotRawFrames struct {
+    Parents []*int `json:"parents"`
+    Containers []bool `json:"containers"`
+    Order []int `json:"order"`
+    Incident [][]int `json:"incident"`
 }
 
 type pilotRawPath struct {
@@ -60,11 +68,13 @@ func startPilotRawRoutes(router *ovgEdgeRouter) *pilotRawTrace {
     }
     trace := &pilotRawTrace{Flavor: router.flavor, edgeIndices: make(map[*layoutgraph.Edge]int)}
     nodeIndices := make(map[*layoutgraph.Node]int)
+    containsFrames := false
     for i, node := range graph.Nodes {
-        if node.Shape.GetType() != "Square" || node.IsContainer() || node.IsInvisible ||
+        if node.Shape.GetType() != "Square" || node.IsInvisible ||
             node.Sequence != nil || node.FixedTopLeft != nil || node.Hierarchy != nil {
             return nil
         }
+        containsFrames = containsFrames || node.IsContainer()
         nodeIndices[node] = i
         trace.Input.Nodes = append(trace.Input.Nodes, pilotRawNode{
             pilotRawRectangle{node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height},
@@ -117,6 +127,33 @@ func startPilotRawRoutes(router *ovgEdgeRouter) *pilotRawTrace {
             pilotRawRectangle{node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height},
             node.DebugID(),
         })
+    }
+    if containsFrames {
+        if len(trace.Input.Nearby) != 0 { return nil }
+        frame := &pilotRawFrames{
+            Parents: make([]*int, len(graph.Nodes)), Containers: make([]bool, len(graph.Nodes)),
+            Incident: make([][]int, len(graph.Nodes)),
+        }
+        for i, node := range graph.Nodes {
+            frame.Containers[i] = node.IsContainer()
+            if node.Container != nil {
+                index, ok := nodeIndices[node.Container]
+                if !ok { return nil }
+                frame.Parents[i] = &index
+            }
+            frame.Incident[i] = make([]int, 0, len(node.Edges))
+            for _, edge := range node.Edges {
+                slot, ok := trace.edgeIndices[edge]
+                if !ok { return nil }
+                frame.Incident[i] = append(frame.Incident[i], slot)
+            }
+        }
+        for _, container := range graph.ContainerRDFSOrderUnbounded(nil) {
+            slot, ok := nodeIndices[container]
+            if !ok { return nil }
+            frame.Order = append(frame.Order, slot)
+        }
+        trace.Input.Frames = frame
     }
     for _, route := range router.routes {
         if !route.GEdge.IsLoop() {
