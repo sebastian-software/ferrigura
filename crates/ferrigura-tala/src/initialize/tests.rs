@@ -50,10 +50,48 @@ fn implicit_direction_prefers_lower_right_only_for_directed_edges() {
         directed: true,
         incoming: false,
     };
-    let cost = |edge, target| super::edge_cost(edge, (0, 0), target, None, true);
+    let cost =
+        |edge, target| super::edge_cost(edge, (0, 0), target, super::GridDirection::Default, true);
     assert!(cost(edge, (0, 1)) < cost(edge, (-1, 0)));
     edge.directed = false;
     assert_eq!(cost(edge, (0, 1)), cost(edge, (-1, 0)));
+}
+
+#[test]
+fn nested_vessel_grid_flow_matches_pinned_direction_costs() {
+    use super::{GridDirections, Neighbor, edge_cost};
+    use crate::layout_graph::leaf_clusters::Arrangement::{Column, Row};
+
+    // Scores from a vessel and an adjacent node inside one frame in the
+    // pinned placementcost.NodeEdgeLength, with IncludeNodeSizes false.
+    let cases = [
+        (Row, None, true, false, [1.1, 1.0, 1.1, 1.2]),
+        (Row, None, true, true, [1.1, 1.2, 1.1, 1.0]),
+        (Column, None, true, false, [1.0, 1.1, 1.2, 1.1]),
+        (Column, None, true, true, [1.2, 1.1, 1.0, 1.1]),
+        (Row, None, false, false, [1.0; 4]),
+        (Column, None, false, false, [1.0; 4]),
+        (Row, Some(-2), true, false, [2.5, 1.75, 1.0, 1.75]),
+        (Column, Some(-2), true, false, [2.5, 1.75, 1.0, 1.75]),
+        (Row, Some(-2), false, false, [1.15, 1.75, 1.0, 1.75]),
+    ];
+    for (arrangement, authored, directed, incoming, expected) in cases {
+        let directions = GridDirections {
+            authored,
+            vessels: &[Some(arrangement)],
+        };
+        let edge = Neighbor {
+            node: 1,
+            authored_from_here: true,
+            directed,
+            incoming,
+        };
+        let actual = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+            .map(|target| edge_cost(edge, (0, 0), target, directions.at(0), true));
+        for (got, expected) in actual.into_iter().zip(expected) {
+            assert!((got - expected).abs() <= f64::EPSILON);
+        }
+    }
 }
 
 #[test]
@@ -93,7 +131,7 @@ fn initializes_every_node_of_a_near_only_cycle() {
     }
     graph.edges.clear();
     let nears = [vec![1, 2], vec![0, 2], vec![0, 1]];
-    let grid = initialize_for_seed(&graph, &nears, 1).unwrap();
+    let grid = initialize_for_seed(&graph, &nears, 1, &[]).unwrap();
     assert_eq!(grid.cell_size, 10.0);
     assert_eq!(
         grid.nodes
@@ -115,8 +153,8 @@ fn even_seed_falls_back_to_ordinary_initialization_across_nears() {
     }
     graph.edges.clear();
     let nears = [vec![1, 2], vec![0, 2], vec![0, 1, 3], vec![2]];
-    let grid = initialize_for_seed(&graph, &nears, 2).unwrap();
-    assert_eq!(grid, initialize_for_seed(&graph, &nears, 1).unwrap());
+    let grid = initialize_for_seed(&graph, &nears, 2, &[]).unwrap();
+    assert_eq!(grid, initialize_for_seed(&graph, &nears, 1, &[]).unwrap());
     assert_eq!(
         grid.nodes
             .iter()

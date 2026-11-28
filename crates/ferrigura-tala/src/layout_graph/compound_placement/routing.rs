@@ -167,9 +167,6 @@ fn restore_grouped(
     let [cluster] = workspace.clusters.as_slice() else {
         return Err(Error::UnsupportedGraph);
     };
-    if cluster.container.is_some() {
-        return Err(Error::UnsupportedGraph);
-    }
     let members = cluster.members.clone();
     let collapsed = workspace.project_layout(graph)?;
     let plan =

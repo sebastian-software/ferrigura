@@ -206,6 +206,7 @@ pub(crate) fn optimize_scoped_bodies(
         nears,
         herds,
         costs.common_uncles,
+        costs.clusters,
     )?;
     optimizer.scorer.set_clusters(costs.clusters);
     if let Some(frames) = costs.frames {

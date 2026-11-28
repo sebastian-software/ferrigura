@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 
 use super::{PhaseState, compaction::Axis, order_ranks, ordered_nears, run_with_nears};
+use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::routing::{LoopExtents, loops_by_host};
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
@@ -42,7 +43,7 @@ pub fn transition_with_nears(
 ) -> Result<Vec<NodeGeometry>, Error> {
     let ranks = order_ranks(graph.nodes.len(), entity_order)?;
     let nears = ordered_nears(nears, &ranks)?;
-    Ok(prepare_transition(graph, seed, ranks, &nears, &[])?.nodes)
+    Ok(prepare_transition(graph, seed, ranks, &nears, &[], &[])?.nodes)
 }
 
 pub(super) struct Transition {
@@ -59,7 +60,7 @@ pub(super) fn prepared_transition(
     entity_order: &[usize],
 ) -> Result<Transition, Error> {
     let ranks = order_ranks(graph.nodes.len(), entity_order)?;
-    prepare_transition(graph, seed, ranks, &[], &[])
+    prepare_transition(graph, seed, ranks, &[], &[], &[])
 }
 
 pub(super) fn prepare_transition(
@@ -68,8 +69,9 @@ pub(super) fn prepare_transition(
     ranks: Vec<usize>,
     nears: &[Vec<usize>],
     common_uncles: &[Vec<usize>],
+    vessels: &[Option<Arrangement>],
 ) -> Result<Transition, Error> {
-    let phase = run_with_nears(graph, seed, false, &ranks, nears, common_uncles)?;
+    let phase = run_with_nears(graph, seed, false, &ranks, nears, common_uncles, vessels)?;
     let grid = &phase.grid;
     let mut nodes = graph
         .nodes
