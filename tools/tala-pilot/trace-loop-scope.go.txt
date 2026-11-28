@@ -1,0 +1,144 @@
+
+// SPDX-License-Identifier: MPL-2.0
+// Observes the pinned loop inspection on a positioned graph with actual self-loops.
+
+func TestPilotLoopScope(t *testing.T) {
+	reports := make(map[string]*LoopInspection)
+	for _, name := range []string{"obstructed", "cleared", "traded", "shaped-veto", "visible-curve", "invisible-curve", "caption-pairs", "route-crossings", "container-ancestry"} {
+		g := layoutgraph.NewGraph()
+		add := func(id int64, x, y, width, height float64) *layoutgraph.Node {
+			n := g.AddNode(layoutgraph.NewNode(id, width, height))
+			n.TopLeft = geo.NewPoint(x, y)
+			return n
+		}
+		host := add(1, 0, 0, 40, 40)
+		host.LoopOffsets = map[geo.Orientation]float64{geo.Top: 30, geo.Left: 30}
+		blocker := add(2, -35, -40, 20, 25)
+		other := add(3, 80, 80, 20, 20)
+		if name == "traded" || name == "shaped-veto" {
+			other.TopLeft = geo.NewPoint(55, 55)
+		}
+		if name != "traded" {
+			other.SetShape(shape.DIAMOND_TYPE)
+		}
+		edge := g.Connect(host, host)
+		edge.Points = []*geo.Point{geo.NewPoint(0,10), geo.NewPoint(-30,10), geo.NewPoint(-30,-30), geo.NewPoint(10,-30), geo.NewPoint(10,0)}
+		if name == "cleared" || name == "traded" || name == "shaped-veto" {
+			edge.Points = []*geo.Point{geo.NewPoint(40,30), geo.NewPoint(70,30), geo.NewPoint(70,70), geo.NewPoint(30,70), geo.NewPoint(30,40)}
+		}
+		if name == "visible-curve" || name == "invisible-curve" {
+			edge.IsCurve = true
+			edge.IsInvisible = name == "invisible-curve"
+		}
+		switch name {
+		case "caption-pairs":
+			edge.Label = &layoutgraph.Label{Text: "loop", Position: label.OutsideTopCenter, Width: 76, Height: 30}
+			edge.SourceArrowheadLabel = &layoutgraph.Label{Text: "send", Width: 55, Height: 22}
+			edge.TargetArrowheadLabel = &layoutgraph.Label{Text: "receive", Width: 60, Height: 24}
+			blocker.Label = &layoutgraph.Label{Text: "obstacle", Position: label.InsideMiddleCenter, Width: 15, Height: 10}
+		case "route-crossings":
+			second := g.Connect(blocker, other)
+			second.Points = []*geo.Point{geo.NewPoint(-20,-27), geo.NewPoint(-43,-27), geo.NewPoint(90,85)}
+		case "container-ancestry":
+			frame := add(9, -40,-50, 160,160)
+			frame.SetContainer(true)
+			host.Container = frame
+			g.Containers[frame] = []*layoutgraph.Node{host}
+		}
+		report, err := InspectLoopClearance(t.Context(), g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var work int64
+		if !report.incomplete {
+			_, work, err = inspectWithIssues(t.Context(), g, maxEvaluationWorkUnits, &LoopInspection{pairs: make(map[[2]inspectionItem]int64)})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		record := pilotLoopCheckpoint(g, report, work)
+		record["name"] = name
+		switch name {
+		case "cleared", "traded", "shaped-veto":
+			before := reports["obstructed"]
+			record["against"], record["improves"], record["preserves"] = "obstructed", report.Improves(before), report.Preserves(before)
+		}
+		reports[name] = report
+		bytes, err := json.Marshal(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_LOOP_SCOPE %s\n", bytes)
+	}
+}
+
+func pilotLoopCheckpoint(g *layoutgraph.Graph, report *LoopInspection, work int64) map[string]any {
+	box := func(b geo.Box) any {
+		return map[string]float64{"x": b.TopLeft.X, "y": b.TopLeft.Y, "width": b.Width, "height": b.Height}
+	}
+	nodes := make([]any, 0, len(g.Nodes))
+	edges := make([]any, 0, len(g.Edges))
+	nodeMeta := make([]any, 0, len(g.Nodes))
+	edgeMeta := make([]any, 0, len(g.Edges))
+	slots := make(map[*layoutgraph.Node]int, len(g.Nodes))
+	for i, n := range g.Nodes {
+		slots[n] = i
+	}
+	for _, n := range g.Nodes {
+		input := map[string]any{"body": box(n.Box), "isContainer": n.IsContainer()}
+		if p := n.AncestryParent(); p != nil {
+			input["ancestryParent"] = slots[p]
+			input["container"] = slots[p]
+			input["effectiveContainer"] = slots[p]
+		}
+		if n.Label != nil && n.Label.Position != label.Unset {
+			input["label"] = box(geo.Box{TopLeft: n.LabelTopLeft(n.Label.Position, n.Label.Width, n.Label.Height), Width: n.Label.Width, Height: n.Label.Height})
+			input["outsideLabel"] = n.Label.Position.IsOutside()
+		}
+		nodes = append(nodes, input)
+		nodeMeta = append(nodeMeta, map[string]any{"id": n.ID, "rectangular": n.Shape.IsRectangular(), "invisible": n.IsInvisible, "hasLoopOffsets": len(n.LoopOffsets) > 0})
+	}
+	for _, e := range g.Edges {
+		points := make([]geo.Point, 0, len(e.Points))
+		for _, p := range e.Points {
+			points = append(points, *p)
+		}
+		input := map[string]any{"source": slots[e.From], "target": slots[e.To], "points": points}
+		if e.Label != nil && e.Label.Position != label.Unset {
+			input["label"], input["labelIsPositioned"] = box(labelBox(e)), true
+		}
+		for _, side := range []bool{false, true} {
+			if caption := labeling.PositionArrowheadLabel(e, side, e.Points); caption != nil {
+				field := "sourceArrowheadLabel"
+				if side {
+					field = "targetArrowheadLabel"
+				}
+				input[field] = box(caption.Box)
+			}
+		}
+		edges = append(edges, input)
+		edgeMeta = append(edgeMeta, map[string]any{"id": e.ID, "curved": e.IsCurve, "invisible": e.IsInvisible})
+	}
+	partNames := []string{"nodeBody", "nodeText", "nodeIcon", "edgeRoute", "edgeText", "sourceText", "targetText", "interiorRoute"}
+	keys := make([][2]inspectionItem, 0, len(report.pairs))
+	for key := range report.pairs {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys,func(i,j int) bool {
+		for k := range 2 {
+			a,b := keys[i][k], keys[j][k]
+			if a.id != b.id { return a.id < b.id }
+			if a.part != b.part { return a.part < b.part }
+		}
+		return false
+	})
+	pairs := make([][2]any, 0, len(keys))
+	for _, key := range keys {
+		items := [2]any{}
+		for j, part := range key {
+			items[j] = map[string]any{"id":part.id,"part":partNames[part.part]}
+		}
+		pairs = append(pairs, [2]any{items, report.pairs[key]})
+	}
+	return map[string]any{"graph":map[string]any{"nodes":nodes,"edges":edges},"nodes":nodeMeta,"edges":edgeMeta,"expected":map[string]any{"pairs":pairs,"conflicts":report.LoopConflicts,"incomplete":report.incomplete,"work":work}}
+}

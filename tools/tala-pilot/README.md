@@ -343,6 +343,14 @@ The Rust admission tests exercise malformed indexed geometry. Missing Go
 pointers and backing-slice aliases have no representation in Rust's owned
 geometry, where the external route inventory carries the ownership decision.
 
+`check-loop-scope.mjs` takes the pinned D2 checkout and compares the painted
+collision pairs, work, and repair decisions on positioned loop scopes. Pass
+the Ferrigura example executable and Rust pilot as the second and third
+arguments to check both isolated multi-loop diagrams through layout.
+The accepted retry separates two loops across opposite corners. The rejected
+retry keeps the incumbent when a collision pair gets worse even though the
+aggregate conflict count falls. Both diagrams are in the public geometry and SVG suite.
+
 `check-shortcut-routes.mjs` runs the pinned shortcut fixtures against the
 native transaction and checks path order, cancellation, and protection for
 curved routes and tree endpoints. Each pre- and post-change quality
