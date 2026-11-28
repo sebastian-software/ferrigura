@@ -3,13 +3,9 @@
 // internal/layoutgraph/{layout,node}.go (ComputeNodeSpacing, UpdateSpacing).
 
 use crate::labeling::{CaptionAlignment as Alignment, CaptionPosition as Position};
-use crate::layout_graph::{
-    Shape,
-    source_views::{GraphArena, ViewId},
-};
-use crate::ovg_seed::D2ShapeKind;
+use crate::layout_graph::source_views::{GraphArena, ViewId};
 
-use super::{Decorations, NodeContext};
+use super::{Decorations, NodeContext, measured_shape_kind};
 
 pub(in crate::source_engine) fn apply_to_view(arena: &mut GraphArena, view: ViewId) {
     let count = arena.view(view).nodes.len();
@@ -67,15 +63,7 @@ fn node_context(arena: &GraphArena, slot: usize) -> NodeContext {
             .is_some_and(|siblings| siblings.len() == 1)
     });
     NodeContext {
-        shape: match node.shape {
-            Shape::Square => D2ShapeKind::Square,
-            Shape::Diamond => D2ShapeKind::Diamond,
-            Shape::Circle => D2ShapeKind::Circle,
-            Shape::Oval => D2ShapeKind::Oval,
-            Shape::Cylinder => D2ShapeKind::Cylinder,
-            Shape::Hexagon => D2ShapeKind::Hexagon,
-            Shape::Table => D2ShapeKind::Table,
-        },
+        shape: measured_shape_kind(node.shape),
         is_container: state.is_container,
         only_child,
         is_3d: node.packing_decoration.is_3d,

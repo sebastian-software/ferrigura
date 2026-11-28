@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::source_sequences::StepPaint;
 use super::{Direction, LayoutGraph};
-use crate::Point;
+use crate::{Point, route_output::Anchor};
 
 mod clone;
 pub(crate) use clone::CloneError;
@@ -26,6 +26,7 @@ pub(crate) struct GraphArena {
     pub(crate) ordered_graph: LayoutGraph,
     pub(crate) node_state: Vec<NodeState>,
     pub(crate) edge_routes: HashMap<usize, Vec<Point>>,
+    pub(crate) edge_label_anchors: HashMap<usize, Anchor>,
     pub(crate) cluster_records: Vec<ClusterView>,
     pub(crate) sequence_records: Vec<SequenceView>,
     pub(crate) tree_records: Vec<TreeView>,
@@ -38,6 +39,8 @@ pub(crate) struct GraphArena {
 pub(crate) struct NodeState {
     pub(crate) graph: Option<ViewId>,
     pub(crate) top_left: Option<Point>,
+    pub(crate) loop_offsets: Option<[f64; 4]>,
+    pub(crate) separate_loop_corners: bool,
     pub(crate) font_size: Option<i32>,
     pub(crate) nears: HashSet<usize>,
     pub(crate) cluster: Option<ClusterId>,
@@ -205,6 +208,7 @@ impl GraphArena {
                 .collect(),
             ordered_graph,
             edge_routes: HashMap::new(),
+            edge_label_anchors: HashMap::new(),
             cluster_records: Vec::new(),
             sequence_records: Vec::new(),
             tree_records: Vec::new(),

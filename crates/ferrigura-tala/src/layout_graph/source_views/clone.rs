@@ -385,6 +385,8 @@ impl CloneProjection<'_> {
         state.is_container = false;
         state.is_cluster_vessel = false;
         state.margin = [0.0; 4];
+        state.loop_offsets = None;
+        state.separate_loop_corners = false;
         state.padding = [0.0; 4];
         self.target.node_state.push(state);
         Ok(cloned)
@@ -432,6 +434,9 @@ impl CloneProjection<'_> {
         record.is_curve = false;
         if let Some(&facts) = self.source.sequence_edge_facts.get(&edge) {
             self.target.sequence_edge_facts.insert(cloned, facts);
+        }
+        if let Some(&anchor) = self.source.edge_label_anchors.get(&edge) {
+            self.target.edge_label_anchors.insert(cloned, anchor);
         }
         if let Some(points) = self.source.edge_routes.get(&edge) {
             let mut route = Vec::new();

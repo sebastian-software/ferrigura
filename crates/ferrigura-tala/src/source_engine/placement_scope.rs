@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: pinned D2 TALA b463ea5, internal/placement/node_placement.go.
 
-use crate::go_rand::GoRand;
 use crate::layout_graph::{
     Direction, LayoutGraph, Shape,
-    source_sequences::add_sequences,
     source_views::{CloneError, GraphArena, SplitError, SplitOptions, ViewId},
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
@@ -169,14 +167,13 @@ pub(crate) fn measured_root_scopes(
     seed: i64,
 ) -> Result<Vec<PreparedPlacementScope>, Error> {
     let authored = GraphArena::from_layout_graph(LayoutGraph::translate(input)?);
-    let mut arena = authored
+    let arena = authored
         .clone_source_view(authored.root(), Some(Cancellation::None))
         .map_err(CloneError::into_layout_error)?;
+    let mut pipeline = super::SourceStartup::new(arena, seed);
+    pipeline.run_through(super::pipeline::Stage::Preprocess)?;
+    let mut arena = pipeline.arena;
     let root = arena.root();
-    super::apply_prescale(&mut arena, root);
-    let mut random = GoRand::new(seed);
-    add_sequences(&mut arena, root, &mut random, Cancellation::None)?;
-    super::preprocess::apply_to_view(&mut arena, root);
     let mut guard = WorkGuard::new(
         Cancellation::None,
         "PlaceNodes",

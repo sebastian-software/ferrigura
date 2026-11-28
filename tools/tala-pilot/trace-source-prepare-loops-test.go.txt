@@ -1,0 +1,143 @@
+// Observes the loop offsets stored by Prepare, before any nodes are placed.
+package placement
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type pilotLoopNode struct {
+	ID          string  `json:"id"`
+	Shape       string  `json:"shape"`
+	IsGroup     bool    `json:"isGroup"`
+	Width       float64 `json:"width"`
+	Height      float64 `json:"height"`
+	Label       string  `json:"label"`
+	LabelWidth  float64 `json:"labelWidth"`
+	LabelHeight float64 `json:"labelHeight"`
+}
+type pilotLoopEdge struct {
+	ID          string  `json:"id"`
+	Source      string  `json:"source"`
+	Target      string  `json:"target"`
+	SourceArrow bool    `json:"sourceArrow"`
+	TargetArrow bool    `json:"targetArrow"`
+	Label       string  `json:"label"`
+	LabelWidth  float64 `json:"labelWidth"`
+	LabelHeight float64 `json:"labelHeight"`
+}
+type pilotLoopGraph struct {
+	Nodes []pilotLoopNode `json:"nodes"`
+	Edges []pilotLoopEdge `json:"edges"`
+}
+type pilotLoopInput struct {
+	Graph           pilotLoopGraph `json:"graph"`
+	TopLeft         []*geo.Point   `json:"topLeft"`
+	SeparateCorners bool           `json:"separateCorners"`
+}
+
+func pilotLowercasePoints(points []*geo.Point) []map[string]float64 {
+	result := make([]map[string]float64, len(points))
+	for i, point := range points {
+		if point != nil {
+			result[i] = map[string]float64{"x": point.X, "y": point.Y}
+		}
+	}
+	return result
+}
+
+func (p pilotLoopInput) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Graph           pilotLoopGraph       `json:"graph"`
+		TopLeft         []map[string]float64 `json:"topLeft"`
+		SeparateCorners bool                 `json:"separateCorners"`
+	}{p.Graph, pilotLowercasePoints(p.TopLeft), p.SeparateCorners})
+}
+
+func TestPilotSourcePrepareLoops(t *testing.T) {
+	types := [][2]string{{"rect", "Square"}, {"circle", "Circle"}, {"oval", "Oval"}, {"diamond", "Diamond"}, {"hexagon", "Hexagon"}, {"cylinder", "Cylinder"}, {"sql_table", "Table"}}
+	for _, shape := range types {
+		for _, choice := range []struct {
+			name                             string
+			pos                              *geo.Point
+			loopCount                        int
+			separate, mixedArrows, captioned bool
+		}{
+			{"single", nil, 1, false, false, false},
+			{"fractional-captioned", geo.NewPoint(17.25, 53.5), 1, false, false, true},
+			{"nested-mixed", geo.NewPoint(-19.625, 7.375), 4, false, true, true},
+			{"opposed-corners", nil, 7, true, false, true},
+		} {
+			name := shape[1] + "-" + choice.name
+			graph := layoutgraph.NewGraph()
+			host := layoutgraph.NewNode(1, 115.8, 68.4)
+			host.SetShape(shape[1])
+			host.TopLeft = choice.pos
+			host.SeparateLoopCorners = choice.separate
+			peer := layoutgraph.NewNode(2, 100, 50)
+			graph.AddNewNodeToContainer(nil, host)
+			graph.AddNewNodeToContainer(nil, peer)
+			input := pilotLoopInput{
+				Graph: pilotLoopGraph{
+					Nodes: []pilotLoopNode{{ID: "A", Shape: shape[0], Width: 115.8, Height: 68.4}, {ID: "B", Shape: "rect", Width: 100, Height: 50}},
+				},
+				TopLeft: []*geo.Point{choice.pos, nil}, SeparateCorners: choice.separate,
+			}
+			for i := 0; i < choice.loopCount; i++ {
+				edge := graph.Connect(host, host)
+				edge.ID = layoutgraph.EntityID(i + 1)
+				edge.SourceArrowhead, edge.TargetArrowhead = layoutgraph.NoArrowhead, layoutgraph.NoArrowhead
+				measured := pilotLoopEdge{ID: fmt.Sprint("L", i), Source: "A", Target: "A", TargetArrow: true}
+				if choice.mixedArrows && i%3 == 1 {
+					measured.SourceArrow = true
+				}
+				if choice.mixedArrows && i%3 == 2 {
+					measured.TargetArrow = false
+				}
+				if measured.SourceArrow {
+					edge.SourceArrowhead = layoutgraph.TriangleArrowhead
+				}
+				if measured.TargetArrow {
+					edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+				}
+				if choice.captioned {
+					measured.Label = fmt.Sprint("caption", i)
+					measured.LabelWidth, measured.LabelHeight = 25.25+float64(i), 17.125
+					edge.Label = &layoutgraph.Label{Text: measured.Label, Width: math.Ceil(measured.LabelWidth), Height: math.Ceil(measured.LabelHeight)}
+				}
+				input.Graph.Edges = append(input.Graph.Edges, measured)
+			}
+			edge := graph.Connect(host, peer)
+			edge.ID = layoutgraph.EntityID(choice.loopCount + 1)
+			edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+			input.Graph.Edges = append(input.Graph.Edges, pilotLoopEdge{ID: "regular", Source: "A", Target: "B", TargetArrow: true})
+			Prescale(graph)
+			Prepare(graph)
+			topLeft := []*geo.Point{host.TopLeft, peer.TopLeft}
+			reserved := [][4]float64{{host.LoopOffsets[geo.Left], host.LoopOffsets[geo.Top], host.LoopOffsets[geo.Right], host.LoopOffsets[geo.Bottom]}}
+			loopOffsets := []*[4]float64{&reserved[0], nil}
+			labelPositions := make([]bool, len(graph.Edges))
+			for i, e := range graph.Edges {
+				labelPositions[i] = e.Label != nil && e.Label.Position == label.OutsideTopCenter
+				if len(e.Points) != 0 {
+					t.Fatalf("loop preparation retained route %d", i)
+				}
+			}
+			payload, err := json.Marshal(struct {
+				Name     string         `json:"name"`
+				Input    pilotLoopInput `json:"input"`
+				Expected any            `json:"expected"`
+			}{name, input, map[string]any{"topLeft": pilotLowercasePoints(topLeft), "loopOffsets": loopOffsets, "loopLabelPositions": labelPositions}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Printf("TALA_SOURCE_PREPARE_LOOPS %s\n", payload)
+		}
+	}
+}

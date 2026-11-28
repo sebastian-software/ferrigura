@@ -9,7 +9,16 @@ use crate::layout_graph::geometry::{go_max, go_min};
 use crate::ovg_seed::D2ShapeKind;
 
 mod arena;
-pub(super) use arena::apply_to_view;
+mod loops;
+pub use loops::LoopScenario;
+
+pub(super) fn apply_to_view(
+    state: &mut crate::layout_graph::source_views::GraphArena,
+    view: crate::layout_graph::source_views::ViewId,
+) {
+    loops::apply_to_view(state, view);
+    arena::apply_to_view(state, view);
+}
 
 const INSIDE_TOP_CENTER: i8 = 14;
 const INSIDE_MIDDLE_CENTER: i8 = 17;
@@ -85,16 +94,10 @@ impl Decorations {
             spacing[side] = go_max(spacing[side], size + 2.0 * PADDING);
         }
 
-        if node.is_3d {
-            self.margin[1] += if node.shape == D2ShapeKind::Hexagon {
-                7.0
-            } else {
-                15.0
-            };
-            self.margin[2] += 15.0;
-        } else if node.is_multiple {
-            self.margin[1] += 10.0;
-            self.margin[2] += 10.0;
+        let [right, top] = modifier_extent(node.shape, node.is_3d, node.is_multiple);
+        if right != 0.0 || top != 0.0 {
+            self.margin[1] += top;
+            self.margin[2] += right;
         }
     }
 
@@ -110,6 +113,36 @@ impl Decorations {
             19..=21 => Some((&mut self.padding, 3)),
             _ => None,
         }
+    }
+}
+
+fn measured_shape_kind(shape: crate::layout_graph::Shape) -> D2ShapeKind {
+    use crate::layout_graph::Shape;
+    match shape {
+        Shape::Square => D2ShapeKind::Square,
+        Shape::Diamond => D2ShapeKind::Diamond,
+        Shape::Circle => D2ShapeKind::Circle,
+        Shape::Oval => D2ShapeKind::Oval,
+        Shape::Cylinder => D2ShapeKind::Cylinder,
+        Shape::Hexagon => D2ShapeKind::Hexagon,
+        Shape::Table => D2ShapeKind::Table,
+    }
+}
+
+fn modifier_extent(shape: D2ShapeKind, is_3d: bool, is_multiple: bool) -> [f64; 2] {
+    if is_3d {
+        [
+            15.0,
+            if shape == D2ShapeKind::Hexagon {
+                7.0
+            } else {
+                15.0
+            },
+        ]
+    } else if is_multiple {
+        [10.0, 10.0]
+    } else {
+        [0.0, 0.0]
     }
 }
 

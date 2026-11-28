@@ -527,6 +527,54 @@ fn loop_extents(
     }
 }
 
+/// Loop growth relative to the source node bounds, rounded once for each route.
+pub(crate) fn source_loop_offsets(
+    body: &NodeGeometry,
+    edges: &[Edge],
+    shape: PortShape,
+    separate: bool,
+    [extension_x, extension_y]: [f64; 2],
+) -> [f64; 4] {
+    use crate::layout_graph::geometry::{go_max, go_min};
+
+    let original = [
+        body.x,
+        body.y - extension_y,
+        (body.x + body.width).round() + extension_x,
+        (body.y + body.height).round(),
+    ];
+    let mut bounds = original;
+    for (index, points) in
+        corner_loops_in_routing_order(body, edges, layout_arrowheads, shape, separate)
+    {
+        let mut extent = [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for point in points {
+            extent[0] = go_min(extent[0], point.x);
+            extent[1] = go_min(extent[1], point.y);
+            extent[2] = go_max(extent[2], point.x);
+            extent[3] = go_max(extent[3], point.y);
+        }
+        if let Some(label) = rectangle_loop_label(&edges[index])
+            && let Some(top_left) = label.top_left(&points, LAYOUT_STROKE_WIDTH)
+        {
+            extent[0] = go_min(extent[0], top_left.x);
+            extent[1] = go_min(extent[1], top_left.y);
+            extent[2] = go_max(extent[2], top_left.x + label.width);
+            extent[3] = go_max(extent[3], top_left.y + label.height);
+        }
+        bounds[0] = go_min(bounds[0], extent[0].round());
+        bounds[1] = go_min(bounds[1], extent[1].round());
+        bounds[2] = go_max(bounds[2], extent[2].round());
+        bounds[3] = go_max(bounds[3], extent[3].round());
+    }
+    std::array::from_fn(|side| (bounds[side] - original[side]).abs().round())
+}
+
 pub(crate) struct AuthoredLoops<'a> {
     edges: Vec<(usize, &'a Edge)>,
     shape: PortShape,
