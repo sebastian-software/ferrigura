@@ -53,6 +53,22 @@ pub struct TurnPolicy<'a> {
 }
 
 impl TurnPolicy<'_> {
+    pub(super) fn add_to(
+        &self,
+        distance: f64,
+        point: Point,
+        work: &mut usize,
+    ) -> Result<f64, Error> {
+        let multiplier = self.multiplier(point, work)?;
+        // Go 1.27 contracts the multiply-add on arm64. Its baseline amd64
+        // target uses separate operations and rounds the product first.
+        #[cfg(target_arch = "aarch64")]
+        let total = self.cost.mul_add(multiplier, distance);
+        #[cfg(not(target_arch = "aarch64"))]
+        let total = distance + self.cost * multiplier;
+        Ok(total)
+    }
+
     /// # Errors
     /// Returns a work limit when the axis checks exhaust the search budget.
     pub fn multiplier(&self, point: Point, work: &mut usize) -> Result<f64, Error> {
@@ -276,7 +292,7 @@ impl SearchScratch {
                     before.x == point.x
                 };
                 if would_turn {
-                    let with_turn = chosen.distance + turns.cost * turns.multiplier(point, work)?;
+                    let with_turn = turns.add_to(chosen.distance, point, work)?;
                     if precision_greater(with_turn, alternate.distance)
                         && alternate.distance < BASICALLY_INFINITY
                         && alternate.previous.is_some()

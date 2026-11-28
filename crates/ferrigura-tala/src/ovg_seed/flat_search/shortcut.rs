@@ -9,8 +9,8 @@
 use crate::{Error, NodeGeometry, Point};
 
 use super::super::grid::charge;
-use super::nudge_channels::safety::{inspect, same_direction};
-use super::{OrdinaryEdge, PositionedText, count_text_occlusions, step};
+use super::nudge_channels::safety::{count_text_occlusions_with_bodies, inspect, same_direction};
+use super::{OrdinaryEdge, PositionedText, step};
 
 pub(super) mod geometry;
 use geometry::candidate_safe;
@@ -36,7 +36,19 @@ pub fn shortcut_edge_routes(
     texts: &[PositionedText],
     work: &mut usize,
 ) -> Result<(), Error> {
-    match shortcut_stage(nodes, edges, paths, labeled_edges, texts, work) {
+    shortcut_edge_routes_with_bodies(nodes, edges, paths, labeled_edges, texts, |_| true, work)
+}
+
+pub(crate) fn shortcut_edge_routes_with_bodies(
+    nodes: &[NodeGeometry],
+    edges: &[OrdinaryEdge],
+    paths: &mut [Vec<Point>],
+    labeled_edges: &[bool],
+    texts: &[PositionedText],
+    rectangular: impl Fn(usize) -> bool + Copy,
+    work: &mut usize,
+) -> Result<(), Error> {
+    match shortcut_stage(nodes, edges, paths, labeled_edges, texts, rectangular, work) {
         Err(Error::WorkLimit) => Ok(()),
         result => result,
     }
@@ -48,6 +60,7 @@ fn shortcut_stage(
     paths: &mut [Vec<Point>],
     labeled_edges: &[bool],
     texts: &[PositionedText],
+    rectangular: impl Fn(usize) -> bool + Copy,
     work: &mut usize,
 ) -> Result<(), Error> {
     if nodes.len() > INPUT_LIMIT
@@ -110,11 +123,13 @@ fn shortcut_stage(
         let Some(best) = best_shortcut(nodes, edge, &staged, texts, work)? else {
             continue;
         };
-        let before_metrics = inspect(nodes, edges, &staged, work)?;
-        let before_occlusions = count_text_occlusions(nodes, edges, &staged, texts, work)?;
+        let before_metrics = inspect(nodes, edges, &staged, rectangular, work)?;
+        let before_occlusions =
+            count_text_occlusions_with_bodies(nodes, edges, &staged, texts, rectangular, work)?;
         let original = std::mem::replace(&mut staged[edge], best);
-        let after_metrics = inspect(nodes, edges, &staged, work)?;
-        let after_occlusions = count_text_occlusions(nodes, edges, &staged, texts, work)?;
+        let after_metrics = inspect(nodes, edges, &staged, rectangular, work)?;
+        let after_occlusions =
+            count_text_occlusions_with_bodies(nodes, edges, &staged, texts, rectangular, work)?;
         if after_metrics.obstructions > before_metrics.obstructions
             || after_metrics.crossings > before_metrics.crossings
             || after_occlusions > before_occlusions

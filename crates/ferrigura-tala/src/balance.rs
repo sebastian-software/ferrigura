@@ -12,7 +12,9 @@ use std::collections::HashSet;
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 mod crossings;
+mod fixed_ports;
 pub(crate) use crossings::{collinear_overlap, non_shared_crossing};
+pub use fixed_ports::{PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes};
 
 const SEGMENT_SPACING_BUFFER: f64 = 40.0;
 const UNBOUNDED_SEGMENT_MOVE: f64 = 100.0;
@@ -62,6 +64,26 @@ impl Axis {
                 end: start + height,
             },
         ]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RouteMode {
+    Ordinary,
+    Locked,
+    FixedApproaches,
+}
+
+struct BalanceWork<'a> {
+    rail: &'a mut usize,
+    independent_reversal: Option<&'a mut usize>,
+}
+
+impl BalanceWork<'_> {
+    fn reversal(&mut self) -> &mut usize {
+        self.independent_reversal
+            .as_deref_mut()
+            .unwrap_or(self.rail)
     }
 }
 
@@ -265,37 +287,57 @@ fn balance_positioned(
     mut reversal_work: usize,
 ) -> Result<(), Error> {
     let mut edges = layout.edges.clone();
-    let fixed: Vec<_> = special
+    let modes: Vec<_> = special
         .zip(&edges)
         .map(|(is_special, edge)| {
-            let first = edge.points[0];
-            let last = edge.points[edge.points.len() - 1];
-            is_special || (first.x - last.x).abs() == 1.0 || (first.y - last.y).abs() == 1.0
+            if is_special || one_pixel_alignment(&edge.points) {
+                RouteMode::Locked
+            } else {
+                RouteMode::Ordinary
+            }
         })
         .collect();
     let mut balance_work = MAX_BALANCE_WORK;
+    run_balance(
+        &layout.nodes,
+        &mut edges,
+        &modes,
+        &mut BalanceWork {
+            rail: &mut balance_work,
+            independent_reversal: Some(&mut reversal_work),
+        },
+    )?;
+    layout.edges = edges;
+    Ok(())
+}
+
+fn one_pixel_alignment(points: &[Point]) -> bool {
+    let first = points[0];
+    let last = points[points.len() - 1];
+    (first.x - last.x).abs() == 1.0 || (first.y - last.y).abs() == 1.0
+}
+
+fn run_balance(
+    nodes: &[NodeGeometry],
+    edges: &mut [EdgeGeometry],
+    modes: &[RouteMode],
+    work: &mut BalanceWork<'_>,
+) -> Result<(), Error> {
     for axis in [Axis::X, Axis::Y] {
-        balance_axis(
-            &layout.nodes,
-            &mut edges,
-            &fixed,
-            axis,
-            &mut balance_work,
-            &mut reversal_work,
-        )?;
+        balance_axis(nodes, edges, modes, axis, work)?;
     }
-    for (edge, fixed) in edges.iter_mut().zip(fixed) {
-        if !fixed {
-            edge.points.dedup();
-            if let [point] = edge.points.as_slice() {
-                edge.points.push(Point {
-                    x: point.x + 1.0,
-                    y: point.y,
-                });
-            }
+    for (edge, &mode) in edges.iter_mut().zip(modes) {
+        if mode == RouteMode::Locked {
+            continue;
+        }
+        edge.points.dedup();
+        if let [point] = edge.points.as_slice() {
+            edge.points.push(Point {
+                x: point.x + 1.0,
+                y: point.y,
+            });
         }
     }
-    layout.edges = edges;
     Ok(())
 }
 
@@ -367,42 +409,66 @@ fn validate_geometry(layout: &Layout) -> Result<(), Error> {
 fn balance_axis(
     nodes: &[NodeGeometry],
     edges: &mut [EdgeGeometry],
-    fixed_edges: &[bool],
+    modes: &[RouteMode],
     axis: Axis,
-    balance_work: &mut usize,
-    reversal_work: &mut usize,
+    work: &mut BalanceWork<'_>,
 ) -> Result<(), Error> {
+    charge_balance(work.rail, nodes.len())?;
     let node_sides: Vec<_> = nodes
         .iter()
         .flat_map(|node| axis.body_sides(node))
         .collect();
+    let unit_nodes: Vec<_> = nodes
+        .iter()
+        .filter(|node| node.width == 1.0 && node.height == 1.0)
+        .collect();
     let mut movable = Vec::new();
+    let mut approaches = Vec::new();
     let mut special = Vec::new();
-    for (edge, route) in edges.iter().enumerate() {
-        let rails = route
-            .points
-            .windows(2)
-            .enumerate()
-            .filter_map(|(segment, points)| {
-                (axis.coordinates(points[0]).0 == axis.coordinates(points[1]).0)
-                    .then_some(Rail { edge, segment })
+    for (edge, (route, &mode)) in edges.iter().zip(modes).enumerate() {
+        charge_balance(work.rail, route.points.len())?;
+        for (segment, points) in route.points.windows(2).enumerate() {
+            if axis.coordinates(points[0]).0 != axis.coordinates(points[1]).0 {
+                continue;
+            }
+            let rail = Rail { edge, segment };
+            if mode == RouteMode::Locked {
+                special.push(rail);
+                continue;
+            }
+            if mode == RouteMode::FixedApproaches
+                && (segment < 2 || segment >= route.points.len() - 3)
+            {
+                approaches.push(rail);
+                continue;
+            }
+            charge_balance(work.rail, 2 * unit_nodes.len())?;
+            let at_unit_node = points.iter().any(|point| {
+                unit_nodes.iter().any(|node| {
+                    (point.x == node.x || point.x == node.x + 1.0)
+                        && (point.y == node.y || point.y == node.y + 1.0)
+                })
             });
-        if fixed_edges[edge] {
-            special.extend(rails);
-        } else {
-            movable.extend(rails);
+            if !at_unit_node {
+                movable.push(rail);
+            }
         }
     }
+    approaches.append(&mut special);
+    let special = approaches;
 
     let mut locks = special.clone();
     let mut done = vec![false; movable.len()];
     for (index, &rail) in movable.iter().enumerate() {
         let span = rail.span(edges, axis);
-        if locks
-            .iter()
-            .any(|other| shared(span, other.span(edges, axis)))
-        {
-            done[index] = true;
+        for &other in &locks {
+            charge_balance(work.rail, 1)?;
+            if shared(span, other.span(edges, axis)) {
+                done[index] = true;
+                break;
+            }
+        }
+        if done[index] {
             locks.push(rail);
         }
     }
@@ -415,7 +481,7 @@ fn balance_axis(
             .copied()
             .chain(locks.iter().map(|&lock| lock.span(edges, axis)))
             .collect();
-        charge_balance(balance_work, locked.len())?;
+        charge_balance(work.rail, locked.len())?;
         let known = if locked.starts_with(&previous_locks) {
             previous_locks.len()
         } else {
@@ -431,7 +497,7 @@ fn balance_axis(
                     return Ok(None);
                 }
                 let span = rail.span(edges, axis);
-                let range = bounds.update(span, &previous_locks, known, balance_work)?;
+                let range = bounds.update(span, &previous_locks, known, work.rail)?;
                 Ok(Some(range.with_limit(span.position)))
             })
             .collect::<Result<_, Error>>()?;
@@ -449,6 +515,7 @@ fn balance_axis(
             }
         }
         for (index, &range) in ranges.iter().enumerate() {
+            charge_balance(work.rail, 1)?;
             if done[index] || range != Some(minimum) {
                 continue;
             }
@@ -456,6 +523,7 @@ fn balance_axis(
             let span = rail.span(edges, axis);
             let mut batch = vec![index];
             for (other_index, &other) in movable.iter().enumerate() {
+                charge_balance(work.rail, 1)?;
                 if other_index == index || done[other_index] {
                     continue;
                 }
@@ -492,16 +560,16 @@ fn balance_axis(
                     work,
                 )
             };
-            let mut order = check_order(&movable, balance_work)?;
+            let mut order = check_order(&movable, work.rail)?;
             if order != BalanceOrder::ContactChanged {
-                order = order.max(check_order(&special, balance_work)?);
+                order = order.max(check_order(&special, work.rail)?);
             }
             let accepted = match order {
                 BalanceOrder::Preserved => true,
                 BalanceOrder::ContactChanged => false,
                 BalanceOrder::Reversed => {
                     let moves = proposed_rails.iter().copied().zip(proposed.iter().copied());
-                    crossings::reversal_removes_crossings(edges, axis, moves, reversal_work)?
+                    crossings::reversal_removes_crossings(edges, axis, moves, work.reversal())?
                 }
             };
             if accepted {

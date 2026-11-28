@@ -20,8 +20,14 @@ pub mod flat_search;
 #[doc(hidden)]
 pub mod grid;
 mod links;
+mod ports;
 #[doc(hidden)]
 pub mod priority_queue;
+pub(crate) use ports::cylinder_arc_depth;
+pub use ports::{
+    D2ShapeKind, PortShape, PortSide, PositionedD2Shape, ShapePort, positioned_shape_ports,
+    positioned_table_column_port,
+};
 #[doc(hidden)]
 pub mod search;
 #[doc(hidden)]
@@ -64,7 +70,7 @@ pub struct PortOwner {
 /// experimental work limit.
 pub fn rectangular_visibility_seed(nodes: &[NodeGeometry]) -> Result<VisibilitySeed, Error> {
     let bounds = rectangle_bounds(nodes)?;
-    Ok(visibility_seed(nodes, &bounds, 0, None, None))
+    Ok(visibility_seed(nodes, &bounds, 0, None, None, None))
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -121,7 +127,7 @@ pub fn rectangular_compound_visibility_seed(
     let with_ports: Vec<_> = (0..nodes.len())
         .map(|node| connected_scopes[siblings(node)])
         .collect();
-    let mut seed = visibility_seed(nodes, &bounds, 0, Some(&with_ports), Some(containers));
+    let mut seed = visibility_seed(nodes, &bounds, 0, Some(&with_ports), Some(containers), None);
     if !matches!(stage, CompoundVisibilityStage::Seed) {
         edge_points::add(&mut seed, &bounds, 0, edges, Some(containers));
     }
@@ -177,7 +183,7 @@ pub fn rectangular_compound_tunnel_visibility(
             containers,
         }),
         Some(incident),
-        &[],
+        (&[], None),
     ))
 }
 
@@ -218,6 +224,7 @@ fn visibility_seed(
     nearby: usize,
     with_ports: Option<&[bool]>,
     containers: Option<&[bool]>,
+    shapes: Option<&[PortShape]>,
 ) -> VisibilitySeed {
     let mut seed = VisibilitySeed {
         vertices: Vec::with_capacity(SLOTS_PER_RECTANGLE * nodes.len()),
@@ -229,44 +236,32 @@ fn visibility_seed(
             seed.ports_by_node.push(Vec::new());
             continue;
         }
-        let mut ports = [0; SLOTS_PER_RECTANGLE];
-        for (side, side_slots) in ports.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            for (slot, fraction) in SIDE_FRACTIONS.into_iter().enumerate() {
-                let (x, y) = match side {
-                    0 => (fraction, 0.0),
-                    1 => (0.0, fraction),
-                    2 => (fraction, 1.0),
-                    _ => (1.0, fraction),
-                };
-                let point = Point {
-                    x: node.x + (node.width * x).round(),
-                    y: node.y + (node.height * y).round(),
-                };
-                let port = *occupied.entry(point_key(point)).or_insert_with(|| {
-                    let index = seed.vertices.len();
-                    seed.vertices.push(Vertex {
-                        point,
-                        owners: Vec::new(),
-                    });
-                    index
+        let shape = shapes.map_or(PortShape::Square, |shapes| shapes[index]);
+        let mut ports = Vec::with_capacity(shape.port_count());
+        for snap in positioned_shape_ports(shape, node) {
+            let port = *occupied.entry(point_key(snap.point)).or_insert_with(|| {
+                let index = seed.vertices.len();
+                seed.vertices.push(Vertex {
+                    point: snap.point,
+                    owners: Vec::new(),
                 });
-                let owners = &mut seed.vertices[port].owners;
-                let side_flag = 1 << side;
-                let center = slot == 1;
-                if let Some(owner) = owners.last_mut().filter(|owner| owner.node == index) {
-                    owner.sides |= side_flag;
-                    owner.center |= center;
-                } else {
-                    owners.push(PortOwner {
-                        node: index,
-                        sides: side_flag,
-                        center,
-                    });
-                }
-                side_slots[slot] = port;
+                index
+            });
+            let owners = &mut seed.vertices[port].owners;
+            let side = snap.side.flag();
+            if let Some(owner) = owners.last_mut().filter(|owner| owner.node == index) {
+                owner.sides |= side;
+                owner.center |= snap.center;
+            } else {
+                owners.push(PortOwner {
+                    node: index,
+                    sides: side,
+                    center: snap.center,
+                });
             }
+            ports.push(port);
         }
-        seed.ports_by_node.push(ports.to_vec());
+        seed.ports_by_node.push(ports);
     }
     add_intersections(&mut seed.vertices, bounds, nearby, containers);
     seed
@@ -387,6 +382,32 @@ pub fn rectangular_linked_visibility_with_nearby(
     rectangular_tree_visibility(nodes, edges, nearby, &[]).map(|(visibility, _)| visibility)
 }
 
+/// Builds positioned visibility links using the routing port policy of each
+/// node. Shape policies follow `nodes`, including the nearby prefix.
+/// # Errors
+/// Returns invalid graph for mismatched shape policies, invalid geometry or
+/// endpoints, or work limit for excessive node and edge counts.
+pub fn linked_visibility_with_port_shapes(
+    nodes: &[NodeGeometry],
+    edges: &[[usize; 2]],
+    nearby: usize,
+    shapes: &[PortShape],
+) -> Result<LinkedVisibility, Error> {
+    if shapes.len() != nodes.len() {
+        return Err(Error::InvalidGraph);
+    }
+    // The pinned Go adapter charges table columns against its input node limit.
+    let column_count: usize = shapes
+        .iter()
+        .map(|shape| usize::from(shape.table_columns()))
+        .sum();
+    if nodes.len().saturating_add(column_count) > 10_000 {
+        return Err(Error::WorkLimit);
+    }
+    grouped_visibility(nodes, edges, nearby, &[], &[], Some(shapes))
+        .map(|(visibility, _)| visibility)
+}
+
 pub(crate) fn rectangular_tree_visibility(
     nodes: &[NodeGeometry],
     edges: &[[usize; 2]],
@@ -403,6 +424,17 @@ pub(crate) fn rectangular_grouped_visibility(
     trees: &[tree_routes::Connector],
     clusters: &[Vec<usize>],
 ) -> Result<(LinkedVisibility, Vec<tree_routes::Path>), Error> {
+    grouped_visibility(nodes, edges, nearby, trees, clusters, None)
+}
+
+fn grouped_visibility(
+    nodes: &[NodeGeometry],
+    edges: &[[usize; 2]],
+    nearby: usize,
+    trees: &[tree_routes::Connector],
+    clusters: &[Vec<usize>],
+    shapes: Option<&[PortShape]>,
+) -> Result<(LinkedVisibility, Vec<tree_routes::Path>), Error> {
     if edges.len() > super::MAX_EDGES {
         return Err(Error::WorkLimit);
     }
@@ -415,7 +447,7 @@ pub(crate) fn rectangular_grouped_visibility(
         return Err(Error::InvalidGraph);
     }
     let bounds = rectangle_bounds(nodes)?;
-    let mut seed = visibility_seed(nodes, &bounds, nearby, None, None);
+    let mut seed = visibility_seed(nodes, &bounds, nearby, None, None, shapes);
     edge_points::add(&mut seed, &bounds, nearby, edges, None);
     let (tree_plans, extra_ports) = if trees.is_empty() {
         (Vec::new(), Vec::new())
@@ -443,7 +475,7 @@ pub(crate) fn rectangular_grouped_visibility(
         )
     };
     let tunnel_edges = filtered_edges.as_deref().unwrap_or(edges);
-    let graph = tunnels::add(seed, &bounds, nearby, tunnel_edges, &extra_ports);
+    let graph = tunnels::add_with_shapes(seed, &bounds, nearby, tunnel_edges, &extra_ports, shapes);
     Ok((links::connect(graph, &bounds, nodes), tree_plans))
 }
 
@@ -824,3 +856,7 @@ mod tests {
 #[cfg(test)]
 #[path = "ovg_seed/upstream_tests.rs"]
 mod upstream_tests;
+
+#[cfg(test)]
+#[path = "ovg_seed/shaped_tests.rs"]
+mod shaped_tests;

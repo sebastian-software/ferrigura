@@ -13,8 +13,12 @@
 use std::collections::HashMap;
 
 use crate::normalize::normalize_routed;
+use crate::ovg_seed::{PortShape, PortSide};
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::{Edge, EdgeGeometry, Error, Graph, NodeGeometry, Point};
+
+mod shaped_loops;
+pub(crate) use shaped_loops::{first_positioned_shape_loop, isolated_shaped_loop};
 
 const SHARED_PORT_LOOP_GAP: f64 = 30.0;
 pub(super) const SIDE_EDGE_SPACING: f64 = 40.0;
@@ -92,6 +96,15 @@ fn rectangle_loops_in_routing_order<'a>(
     edges: impl IntoIterator<Item = &'a Edge>,
     arrowheads: impl Fn(&Edge) -> [bool; 2],
 ) -> Vec<(usize, [Point; 5])> {
+    corner_loops_in_routing_order(node, edges, arrowheads, PortShape::Square)
+}
+
+fn corner_loops_in_routing_order<'a>(
+    node: &NodeGeometry,
+    edges: impl IntoIterator<Item = &'a Edge>,
+    arrowheads: impl Fn(&Edge) -> [bool; 2],
+    shape: PortShape,
+) -> Vec<(usize, [Point; 5])> {
     let rank = |[source, target]: [bool; 2]| match (source, target) {
         (true, false) | (false, true) => 0,
         (true, true) => 1,
@@ -128,7 +141,12 @@ fn rectangle_loops_in_routing_order<'a>(
             .position(|assigned| *assigned == Some(arrows))
             .or_else(|| port_owners.iter().position(Option::is_none))
             .expect("there are four rectangle corners for the four arrowhead combinations");
-        let points = corner_route(node, corners[slot], offsets[slot]);
+        let corner = corners[slot];
+        let points = if shape == PortShape::Square {
+            corner_route(node, corner, offsets[slot])
+        } else {
+            shaped_loops::corner_shape_loop(node, shape, corner.sides(), offsets[slot])
+        };
         let [from, from_bend, _, to_bend, to] = points;
         let [label_width, label_height] =
             label.map_or([0.0, 0.0], |label| [label.width, label.height]);
@@ -158,6 +176,17 @@ enum Corner {
     TopRight,
     BottomLeft,
     BottomRight,
+}
+
+impl Corner {
+    const fn sides(self) -> [PortSide; 2] {
+        match self {
+            Self::TopLeft => [PortSide::Left, PortSide::Top],
+            Self::TopRight => [PortSide::Top, PortSide::Right],
+            Self::BottomLeft => [PortSide::Bottom, PortSide::Left],
+            Self::BottomRight => [PortSide::Right, PortSide::Bottom],
+        }
+    }
 }
 
 fn corner_route(
@@ -317,7 +346,7 @@ impl LoopExtents {
 }
 
 /// Measures loop routes and captions used by placement before any node moves.
-pub(crate) fn rectangle_loop_extents(body: &NodeGeometry, edges: &[&Edge]) -> LoopExtents {
+fn loop_extents(body: &NodeGeometry, edges: &[&Edge], shape: PortShape) -> LoopExtents {
     let origin = NodeGeometry {
         id: String::new(),
         x: 0.0,
@@ -331,7 +360,7 @@ pub(crate) fn rectangle_loop_extents(body: &NodeGeometry, edges: &[&Edge]) -> Lo
         y: body.height.round(),
     };
     for (index, points) in
-        rectangle_loops_in_routing_order(&origin, edges.iter().copied(), layout_arrowheads)
+        corner_loops_in_routing_order(&origin, edges.iter().copied(), layout_arrowheads, shape)
     {
         for point in points {
             minimum.x = minimum.x.min(point.x);
@@ -356,22 +385,52 @@ pub(crate) fn rectangle_loop_extents(body: &NodeGeometry, edges: &[&Edge]) -> Lo
     }
 }
 
-pub(crate) fn loops_by_host(graph: &Graph) -> HashMap<&str, Vec<&Edge>> {
-    let mut loops = HashMap::<_, Vec<_>>::new();
-    for edge in graph.edges.iter().filter(|edge| edge.source == edge.target) {
-        loops.entry(edge.source.as_str()).or_default().push(edge);
+pub(crate) struct AuthoredLoops<'a> {
+    edges: Vec<&'a Edge>,
+    shape: PortShape,
+}
+
+impl AuthoredLoops<'_> {
+    pub(crate) fn extents(&self, body: &NodeGeometry) -> LoopExtents {
+        loop_extents(body, &self.edges, self.shape)
+    }
+}
+
+pub(crate) fn loops_by_host(graph: &Graph) -> HashMap<&str, AuthoredLoops<'_>> {
+    let mut edges = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.source == edge.target)
+        .peekable();
+    if edges.peek().is_none() {
+        return HashMap::new();
+    }
+    let nodes: HashMap<_, _> = graph
+        .nodes
+        .iter()
+        .map(|node| (node.id.as_str(), node))
+        .collect();
+    let mut loops = HashMap::<_, AuthoredLoops<'_>>::new();
+    for edge in edges {
+        let owner = edge.source.as_str();
+        let group = loops.entry(owner).or_insert_with(|| AuthoredLoops {
+            edges: Vec::new(),
+            shape: nodes
+                .get(owner)
+                .and_then(|node| crate::layout_graph::Shape::parse(node).ok())
+                .map_or(PortShape::Square, PortShape::from),
+        });
+        group.edges.push(edge);
     }
     loops
 }
 
-pub(crate) fn single_loops(graph: &Graph) -> Result<HashMap<&str, &Edge>, Error> {
-    let mut loops = HashMap::new();
-    for edge in graph.edges.iter().filter(|edge| edge.source == edge.target) {
-        if loops.insert(edge.source.as_str(), edge).is_some() {
-            return Err(Error::UnsupportedGraph);
-        }
+pub(crate) fn single_loops(graph: &Graph) -> Result<HashMap<&str, AuthoredLoops<'_>>, Error> {
+    let groups = loops_by_host(graph);
+    if groups.values().any(|group| group.edges.len() != 1) {
+        return Err(Error::UnsupportedGraph);
     }
-    Ok(loops)
+    Ok(groups)
 }
 
 #[cfg(test)]

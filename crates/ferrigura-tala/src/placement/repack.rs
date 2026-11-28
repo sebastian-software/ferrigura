@@ -11,7 +11,7 @@ use super::routed_inventory::spend;
 use super::{COMPONENT_GAP, TEMPORARY_OFFSET, Tile, component_bounds, corners, footprint};
 use crate::initialize::placement_adjacency;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::routing::{LoopExtents, loops_by_host, rectangle_loop_extents};
+use crate::routing::{LoopExtents, loops_by_host};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 type Segment = [Point; 2];
@@ -197,7 +197,7 @@ fn repack_positions(
     if graph.nodes.iter().any(|node| {
         node.parent_id.is_some()
             || node.is_group
-            || !matches!(node.shape.as_str(), "rect" | "rectangle" | "squareRect")
+            || crate::layout_graph::Shape::parse(node).is_err()
     }) {
         return Err(Error::UnsupportedGraph);
     }
@@ -243,9 +243,7 @@ fn repack_positions(
         .map(|body| {
             loop_edges
                 .get(body.id.as_str())
-                .map_or_else(LoopExtents::default, |edges| {
-                    rectangle_loop_extents(body, edges)
-                })
+                .map_or_else(LoopExtents::default, |group| group.extents(body))
         })
         .collect::<Vec<_>>();
     let indices: HashMap<_, _> = bodies

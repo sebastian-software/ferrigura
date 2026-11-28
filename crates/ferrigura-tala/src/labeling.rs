@@ -11,8 +11,8 @@ use crate::route_output::{Anchor, RoutedLabel};
 use crate::{Error, Point};
 
 mod ordinary;
-pub(crate) use ordinary::place_ordinary;
 pub(crate) use ordinary::{OrdinaryLabels, place_compound};
+pub(crate) use ordinary::{initialized_caption, place_shaped_ordinary};
 
 const PADDING: f64 = 5.0;
 const STROKE_WIDTH: f64 = 3.0;

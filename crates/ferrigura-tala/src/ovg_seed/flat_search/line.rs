@@ -109,9 +109,14 @@ impl FlatSearch<'_> {
         if orientations.contains(&Orientation::Overlap) {
             return Ok(None);
         }
-        let candidates = [source, target].map(|owner| &self.graph.ports_by_node[owner]);
-        let [launching, landing] =
-            [0, 1].map(|side| facing_ports(candidates[side], orientations[side]));
+        let [launching, landing] = [0, 1].map(|side| {
+            let owner = edge.owners[side];
+            facing_ports(
+                &self.graph.ports_by_node[owner],
+                self.port_shape(owner),
+                orientations[side],
+            )
+        });
         let ports = [
             port_edges(existing, source, work)?,
             port_edges(existing, target, work)?,
@@ -160,11 +165,17 @@ impl FlatSearch<'_> {
                 }
                 let endpoints = [(source, from), (target, to)];
                 for (owner, point) in endpoints {
-                    if ![1, 4, 7, 10].into_iter().any(|slot| {
-                        let center =
-                            self.graph.vertices[self.graph.ports_by_node[owner][slot]].point;
-                        point == center
-                    }) {
+                    if !self
+                        .port_shape(owner)
+                        .center_slots()
+                        .into_iter()
+                        .flatten()
+                        .any(|slot| {
+                            let center =
+                                self.graph.vertices[self.graph.ports_by_node[owner][slot]].point;
+                            point == center
+                        })
+                    {
                         cost += self.weights.non_center_port;
                     }
                 }
@@ -181,21 +192,21 @@ impl FlatSearch<'_> {
     }
 }
 
-fn facing_ports(ports: &[usize], orientation: Orientation) -> Vec<usize> {
-    let sides: &[usize] = match orientation {
-        Orientation::TopLeft => &[2, 3],
-        Orientation::Top => &[2],
-        Orientation::TopRight => &[2, 1],
-        Orientation::Left => &[3],
-        Orientation::Overlap => &[],
-        Orientation::Right => &[1],
-        Orientation::BottomLeft => &[0, 3],
-        Orientation::Bottom => &[0],
-        Orientation::BottomRight => &[0, 1],
+fn facing_ports(ports: &[usize], shape: super::PortShape, orientation: Orientation) -> Vec<usize> {
+    let opposite = match orientation {
+        Orientation::TopLeft => Orientation::BottomRight,
+        Orientation::Top => Orientation::Bottom,
+        Orientation::TopRight => Orientation::BottomLeft,
+        Orientation::Left => Orientation::Right,
+        Orientation::Overlap => Orientation::Overlap,
+        Orientation::Right => Orientation::Left,
+        Orientation::BottomLeft => Orientation::TopRight,
+        Orientation::Bottom => Orientation::Top,
+        Orientation::BottomRight => Orientation::TopLeft,
     };
-    sides
-        .iter()
-        .flat_map(|&side| ports[side * 3..side * 3 + 3].iter().copied())
+    shape
+        .port_indices(opposite)
+        .map(|index| ports[index])
         .collect()
 }
 
