@@ -8,7 +8,11 @@
 cargo install ferrigura-cli
 ```
 
-This installs the `ferrigura` binary. To install it from a checkout of the repository:
+This installs the `ferrigura` binary with TALA available via `--layout-engine tala`.
+Use `ferrigura --licenses` for the layout engine notices and the corresponding
+release source. Install with `--no-default-features` to omit TALA.
+
+To install it from a checkout of the repository:
 
 ```sh
 cargo install --path crates/ferrigura-cli
@@ -51,6 +55,7 @@ Options:
                           (file inputs only)
   -h, --help              Print this help
   -V, --version           Print the version
+      --licenses           Print the layout engine license texts and source notices
 ```
 
 Without a `FILE`, the diagram text is read from standard input. `-` also means standard input.

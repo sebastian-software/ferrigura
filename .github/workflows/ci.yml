@@ -76,6 +76,7 @@ jobs:
       - run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
       - run: cargo test --workspace --no-fail-fast
       - run: cargo test --locked -p ferrigura --features experimental-tala --test layout_engine
+      - run: cargo test --locked -p ferrigura-cli --no-default-features --test cli
       - name: Verify the separately licensed TALA archive
         run: |
           cargo package --locked -p ferrigura-tala
@@ -109,10 +110,12 @@ jobs:
           cargo +"$version" build --locked -p ferrigura -p ferrigura-cli
           cargo +"$version" test --locked -p ferrigura --doc
           cargo +"$version" test --locked -p ferrigura --features experimental-tala --test layout_engine
-          cargo +"$version" build --locked -p ferrigura-cli --features experimental-tala
+          cargo +"$version" build --locked -p ferrigura-cli
           printf 'flowchart TB\n  Worker[Worker] -->|retry| Worker\n' |
             target/debug/ferrigura --layout-engine tala > "$RUNNER_TEMP/tala-smoke.svg"
           grep -q '^<svg ' "$RUNNER_TEMP/tala-smoke.svg"
+          target/debug/ferrigura --licenses > "$RUNNER_TEMP/tala-notices.txt"
+          grep -Fx 'TALA (MPL-2.0)' "$RUNNER_TEMP/tala-notices.txt"
 
   snapshots:
     # ferrigura's own output against crates/ferrigura/tests/snapshots/svg.tsv. The manifest holds the
@@ -268,6 +271,8 @@ jobs:
     needs: native-matrix
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      FERRIGURA_PACKAGE_TALA: '1'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.native-matrix.outputs.matrix) }}
@@ -361,7 +366,7 @@ jobs:
       - name: Exercise the musl addon in Alpine
         if: matrix.libc == 'musl'
         run: |
-          docker run --rm -e CI=true -v "$PWD/..:/repo" -w /repo/node node:26-alpine sh -ec '
+          docker run --rm -e CI=true -e FERRIGURA_PACKAGE_TALA -v "$PWD/..:/repo" -w /repo/node node:26-alpine sh -ec '
             npm install --global pnpm@12.21.0
             pnpm install --frozen-lockfile --ignore-scripts
             pnpm test

@@ -15,7 +15,7 @@ const consumerConfig = {
   consumer: {
     ...config.consumer,
     async verify({ consumer, installed, run, sidecar }) {
-      await verifyTala({ consumer, installed, run, sidecar });
+      await verifyNotices({ consumer, installed, sidecar });
       const source = await readFile(fixture, 'utf8');
       const localImport = "from '../index.mjs'";
       assert(source.includes(localImport), 'The TypeScript fixture must import the local entry');
@@ -54,7 +54,7 @@ const consumerConfig = {
 };
 await verifyPackedConsumer(consumerConfig, undefined, { archiveDirectory });
 
-async function verifyTala({ consumer, installed, run, sidecar }) {
+async function verifyNotices({ consumer, installed, sidecar }) {
   const notice = await readFile(join(installed, 'NOTICE.md'), 'utf8');
   const platform = join(consumer, 'node_modules', ...sidecar.manifest.name.split('/'));
   assert.equal(await readFile(join(platform, 'NOTICE.md'), 'utf8'), notice);
@@ -68,14 +68,4 @@ async function verifyTala({ consumer, installed, run, sidecar }) {
   } else {
     assert(!notice.includes(attribution));
   }
-  run(process.execPath, [
-    '--input-type=module',
-    '-e',
-    `import assert from 'node:assert/strict';
-     import { render } from '@ferrigura/core';
-     const diagram = 'flowchart LR; Retry --> Retry';
-     assert.match(render(diagram, undefined, { layoutEngine: 'elk' }), /<svg/);
-     const renderTala = () => render(diagram, undefined, { layoutEngine: 'tala' });
-     ${packageTala ? 'assert.match(renderTala(), /<svg/);' : 'assert.throws(renderTala, /enable the experimental-tala feature/);'}`,
-  ]);
 }

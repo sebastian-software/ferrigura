@@ -158,7 +158,9 @@ name = "ferrigura-cli"
 version = "0.10.0"
 dependencies = [
  "ferrigura",
+ "ferrigura-elk",
  "ferrigura-model",
+ "ferrigura-tala",
  "libc",
  "mimalloc",
  "serde_json",
