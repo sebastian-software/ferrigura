@@ -302,6 +302,14 @@ jobs:
         run: |
           node tools/tala-pilot/check-shaped-layouts.mjs \
             "$RUNNER_TEMP/tala-reference" tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare duplicate-route tie order with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          cp tools/tala-pilot/replay-route-sort.go.txt "$RUNNER_TEMP/tala-route-sort.go"
+          GOWORK=off GOTOOLCHAIN=local go run "$RUNNER_TEMP/tala-route-sort.go" > "$RUNNER_TEMP/tala-route-sort-go.log"
+          cargo test --locked -p ferrigura-tala route_sort_matches_go_equal_coordinate_permutations -- --nocapture > "$RUNNER_TEMP/tala-route-sort-rust.log"
+          grep '^TALA route sort ' "$RUNNER_TEMP/tala-route-sort-rust.log" > "$RUNNER_TEMP/tala-route-sort-rust.receipt"
+          diff -u "$RUNNER_TEMP/tala-route-sort-go.log" "$RUNNER_TEMP/tala-route-sort-rust.receipt"
       - name: Compare guarded packing bounds with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |
@@ -326,7 +334,8 @@ jobs:
           node tools/tala-pilot/check-end-to-end.mjs \
             --reference "$RUNNER_TEMP/tala-reference" \
             --ferrigura target/debug/examples/tala_pilot \
-            --rust tools/tala-pilot/rust/target/debug/ferrigura-tala > "$RUNNER_TEMP/tala-flowcharts.json"
+            --rust tools/tala-pilot/rust/target/debug/ferrigura-tala \
+            --explicit-seeds > "$RUNNER_TEMP/tala-flowcharts.json"
       - name: Upload the parity reports
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
