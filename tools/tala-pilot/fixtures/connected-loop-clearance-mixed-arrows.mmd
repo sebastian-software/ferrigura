@@ -1,0 +1,12 @@
+flowchart LR
+  A["Payment audit notification bridge"]
+  B["Alerts"]
+  C["Database"]
+  A --> B
+  B --> C
+  C --> A
+  C --- B
+  A -->|Check the next batch| A
+  A <-->|Wait for a response| A
+  B -->|text| B
+  B -->|Pick audit entry| B

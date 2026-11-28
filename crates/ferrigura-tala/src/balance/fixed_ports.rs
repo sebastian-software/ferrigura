@@ -3,11 +3,13 @@
 // See internal/routing/{postprocess,port_interior_balance,edge_simplify}.go and
 // internal/quality/{inspection,inspection_geometry,crossings}.go.
 
+use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::ovg_seed::flat_search::{Rectangle, enters_box, enters_inset, same_direction};
 use crate::{EdgeGeometry, Error, NodeGeometry, Point};
 
 use super::{
-    BalanceWork, RouteMode, charge_balance, non_shared_crossing, one_pixel_alignment, run_balance,
+    BalanceWork, ClusterBalance, RouteMode, charge_balance, cluster_edges, non_shared_crossing,
+    one_pixel_alignment, run_balance,
 };
 
 /// The body and ancestry used for positioned route inspection.
@@ -45,7 +47,37 @@ pub fn balance_positioned_routes(
     work: &mut usize,
     text_occlusions: impl Fn(&[EdgeGeometry], &mut usize) -> Result<usize, Error>,
 ) -> Result<(), Error> {
+    balance_positioned_routes_with_clusters(
+        nodes,
+        edges,
+        node_policy,
+        edge_policy,
+        (&[], &[]),
+        work,
+        text_occlusions,
+    )
+}
+
+pub(crate) fn balance_positioned_routes_with_clusters(
+    nodes: &[NodeGeometry],
+    edges: &mut [EdgeGeometry],
+    node_policy: &[PositionedBalanceNode],
+    edge_policy: &[PositionedBalanceEdge],
+    (membership, arrangements): (&[Option<usize>], &[Option<Arrangement>]),
+    work: &mut usize,
+    text_occlusions: impl Fn(&[EdgeGeometry], &mut usize) -> Result<usize, Error>,
+) -> Result<(), Error> {
     validate(nodes, edges, node_policy, edge_policy, work)?;
+    let edge_clusters = cluster_edges(
+        nodes.len(),
+        edge_policy.iter().map(|edge| edge.owners),
+        membership,
+        arrangements,
+    )?;
+    let clusters = ClusterBalance {
+        edge_clusters: &edge_clusters,
+        arrangements,
+    };
     let first_pass: Vec<_> = edges
         .iter()
         .zip(edge_policy)
@@ -66,13 +98,7 @@ pub fn balance_positioned_routes(
         rail: work,
         independent_reversal: None,
     };
-    run_balance(
-        nodes,
-        &mut staged,
-        &first_pass,
-        Default::default(),
-        &mut balance_work,
-    )?;
+    run_balance(nodes, &mut staged, &first_pass, clusters, &mut balance_work)?;
     let mut selected = Vec::new();
     let mut fixed_pass = Vec::with_capacity(edges.len());
     for (index, (edge, policy)) in staged.iter().zip(edge_policy).enumerate() {
@@ -101,7 +127,7 @@ pub fn balance_positioned_routes(
             nodes,
             &mut candidate,
             &fixed_pass,
-            Default::default(),
+            clusters,
             &mut BalanceWork {
                 rail: work,
                 independent_reversal: None,

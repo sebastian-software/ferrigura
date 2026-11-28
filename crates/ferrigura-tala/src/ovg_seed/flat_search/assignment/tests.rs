@@ -45,6 +45,8 @@ fn matches_pinned_go_selected_parallel_routes_with_opposite_directions() {
             cost: 0.0,
             routes: Vec::new(),
             detached: Vec::new(),
+            preparation_work: 0,
+            remaining_work: usize::MAX,
         };
         let length = if shared { 3 } else { 2 };
         for (edge, coords) in raw[..length].iter().enumerate() {
@@ -99,4 +101,64 @@ fn matches_pinned_go_selected_parallel_routes_with_opposite_directions() {
         };
         assert_eq!(actual, expected);
     }
+}
+
+#[test]
+fn selected_materialization_uses_the_winning_flavor_budget_atomically() {
+    use crate::NodeGeometry;
+    use crate::ovg_seed::flat_search::{Appearance, Weights};
+    use crate::ovg_seed::rectangular_linked_visibility;
+
+    let nodes = [0.0, 250.0].map(|x| NodeGeometry {
+        id: String::new(),
+        x,
+        y: 0.0,
+        width: 100.0,
+        height: 100.0,
+    });
+    let owners = [[0, 1]];
+    let edges = [OrdinaryEdge {
+        owners: owners[0],
+        appearance: Appearance::default(),
+        arrowheads: Default::default(),
+        invisible: false,
+    }];
+    let graph = rectangular_linked_visibility(&nodes, &owners).unwrap();
+    let search = FlatSearch::new(
+        &graph,
+        &nodes,
+        &[None, None],
+        Weights::from_graph(&nodes, &owners).unwrap(),
+    )
+    .unwrap();
+    let mut aggregate = 50_000;
+    let mut selected = search
+        .select_flavor(&[1, 2], &edges, &mut aggregate)
+        .unwrap()
+        .unwrap();
+    let available = aggregate;
+    let original = selected.routes[0].route.clone();
+    let expected = search
+        .materialize_selected_routes(&selected, &edges, &mut aggregate)
+        .unwrap();
+    let materialization_work = available - aggregate;
+    assert!(materialization_work > 1);
+
+    selected.remaining_work = materialization_work - 1;
+    let mut remaining = available;
+    assert_eq!(
+        search.materialize_selected_routes(&selected, &edges, &mut remaining),
+        Err(Error::WorkLimit)
+    );
+    assert_eq!(selected.routes[0].route, original);
+    assert!(
+        remaining < available,
+        "refusal follows real materialization work"
+    );
+
+    selected.remaining_work = materialization_work;
+    let result = search
+        .materialize_selected_routes(&selected, &edges, &mut remaining)
+        .unwrap();
+    assert_eq!(result, expected);
 }

@@ -2,11 +2,12 @@
 // Source: D2 b463ea5, internal/grouping/lifecycle.go and internal/layoutgraph/cluster.go.
 
 use super::*;
+use crate::layout_graph::body_movement::{Movement, subtree};
 
 impl ClusterWorkspace {
     /// Restores the measured leaves after placement. Active clusters are
     /// expanded in vessel-ID order and keep their routing metadata.
-    pub(crate) fn expand(&mut self) {
+    pub(crate) fn expand(&mut self) -> Result<(), Error> {
         let mut active: Vec<_> = self
             .nodes
             .iter()
@@ -17,7 +18,7 @@ impl ClusterWorkspace {
             .collect();
         active.sort_by_key(|&index| self.clusters[index].vessel.id);
         for index in active {
-            self.arrange_members(index);
+            self.arrange_members(index)?;
             let cluster = &self.clusters[index];
             let container = cluster.container;
             let siblings = &mut self.containers[container_slot(container)];
@@ -40,48 +41,102 @@ impl ClusterWorkspace {
             self.containers[container_slot(container)].retain(|&node| node != vessel);
             self.clusters[index].vessel.parent = None;
         }
+        Ok(())
     }
 
-    pub(crate) fn arrange_members(&mut self, index: usize) {
+    pub(crate) fn arrange_members(&mut self, index: usize) -> Result<(), Error> {
         let cluster = &self.clusters[index];
         let Some(origin) = cluster.vessel.position else {
-            return;
+            return Ok(());
         };
-        let mut cursor = match cluster.arrangement {
+        let arrangement = cluster.arrangement;
+        let padding = cluster.padding;
+        let [vessel_width, vessel_height] = [cluster.vessel.width, cluster.vessel.height];
+        let mut cursor = match arrangement {
             Arrangement::Row => origin.x,
             Arrangement::Column => origin.y,
         };
-        for &member in &cluster.members {
-            let node = &mut self.authored[member];
-            let next = match (cluster.arrangement, node.position) {
-                (Arrangement::Row, Some(current)) => Point {
-                    x: current.x + (cursor - current.x),
-                    y: current.y
-                        + (origin.y + cluster.vessel.height / 2.0
-                            - (current.y + node.height / 2.0))
-                            .round(),
-                },
-                (Arrangement::Column, Some(current)) => Point {
-                    x: current.x
-                        + (origin.x + cluster.vessel.width / 2.0 - (current.x + node.width / 2.0))
-                            .round(),
-                    y: current.y + (cursor - current.y),
-                },
-                (Arrangement::Row, None) => Point {
-                    x: cursor,
-                    y: (origin.y + cluster.vessel.height / 2.0 - node.height / 2.0).round(),
-                },
-                (Arrangement::Column, None) => Point {
-                    x: (origin.x + cluster.vessel.width / 2.0 - node.width / 2.0).round(),
-                    y: cursor,
-                },
-            };
-            node.position = Some(next);
-            cursor += match cluster.arrangement {
+        for member in cluster.members.clone() {
+            let node = &self.authored[member];
+            let span = match arrangement {
                 Arrangement::Row => node.width,
                 Arrangement::Column => node.height,
-            } + cluster.padding;
+            };
+            if let Some(current) = node.position {
+                let delta = match arrangement {
+                    Arrangement::Row => Point {
+                        x: cursor - current.x,
+                        y: (origin.y + vessel_height / 2.0 - (current.y + node.height / 2.0))
+                            .round(),
+                    },
+                    Arrangement::Column => Point {
+                        x: (origin.x + vessel_width / 2.0 - (current.x + node.width / 2.0)).round(),
+                        y: cursor - current.y,
+                    },
+                };
+                self.move_positioned_subtree(Endpoint::Node(member), Movement::By(delta))?;
+            } else {
+                self.authored[member].position = Some(match arrangement {
+                    Arrangement::Row => Point {
+                        x: cursor,
+                        y: (origin.y + vessel_height / 2.0 - node.height / 2.0).round(),
+                    },
+                    Arrangement::Column => Point {
+                        x: (origin.x + vessel_width / 2.0 - node.width / 2.0).round(),
+                        y: cursor,
+                    },
+                });
+            }
+            cursor += span + padding;
         }
+        Ok(())
+    }
+
+    fn move_positioned_subtree(&mut self, root: Endpoint, movement: Movement) -> Result<(), Error> {
+        let delta = movement.delta(self.node(root).position.ok_or(Error::InvalidGraph)?);
+        if delta.x == 0.0 && delta.y == 0.0 {
+            return Ok(());
+        }
+        if let Endpoint::Node(slot) = root
+            && self.containers[container_slot(Some(slot))].is_empty()
+        {
+            let origin = self.authored[slot]
+                .position
+                .as_mut()
+                .expect("checked root position");
+            origin.x += delta.x;
+            origin.y += delta.y;
+            return Ok(());
+        }
+        let moving = subtree(root, |endpoint| {
+            let (children, members) = match endpoint {
+                Endpoint::Node(slot) => (
+                    self.containers[container_slot(Some(slot))].as_slice(),
+                    &[][..],
+                ),
+                Endpoint::Vessel(cluster) => (&[][..], self.clusters[cluster].members.as_slice()),
+            };
+            children
+                .iter()
+                .copied()
+                .chain(members.iter().copied().map(Endpoint::Node))
+        });
+        if moving
+            .iter()
+            .any(|&node| self.node(node).position.is_none())
+        {
+            return Err(Error::InvalidGraph);
+        }
+        for node in moving {
+            let origin = self
+                .node_mut(node)
+                .position
+                .as_mut()
+                .expect("preflight checked position");
+            origin.x += delta.x;
+            origin.y += delta.y;
+        }
+        Ok(())
     }
 
     // Restore the observable inputs of the standalone cleanup differential.
@@ -196,3 +251,6 @@ impl ClusterWorkspace {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod movement_tests;

@@ -7,6 +7,7 @@
 // See internal/routing/{coordinator,standalone_route_guard,cluster_route_guard,
 // geometry,cost,tuning}.go and internal/nodeshape/shape.go.
 
+use super::super::RouteScan;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
@@ -53,7 +54,7 @@ impl FlatSearch<'_> {
         &self,
         edges: &[OrdinaryEdge],
         routes: &mut [Vec<Point>],
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<(), Error> {
         self.straight_edges_fallback_except(edges, routes, &[], &[], work)
     }
@@ -64,7 +65,7 @@ impl FlatSearch<'_> {
         routes: &mut [Vec<Point>],
         ranked: &[Option<usize>],
         clustered: &[Option<usize>],
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<(), Error> {
         self.straight_edges_fallback_for(
             edges,
@@ -81,7 +82,7 @@ impl FlatSearch<'_> {
         routes: &mut [Vec<Point>],
         requested: impl IntoIterator<Item = usize>,
         policies: StraightPolicies<'_>,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<(), Error> {
         if edges.len() != routes.len() || routes.iter().any(|points| points.len() < 2) {
             return Err(Error::InvalidGraph);
@@ -139,7 +140,7 @@ impl FlatSearch<'_> {
         &self,
         edge: &OrdinaryEdge,
         existing: &[ExistingLine<'_>],
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Option<StraightRoute>, Error> {
         step(work)?;
         let [source, target] = edge.owners;
@@ -261,7 +262,7 @@ type PortEdges = HashMap<(u64, u64), Vec<usize>>;
 fn port_edges(
     existing: &[ExistingLine<'_>],
     owner: usize,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<PortEdges, Error> {
     let mut ports = PortEdges::new();
     for (index, route) in existing.iter().enumerate() {
@@ -293,7 +294,12 @@ struct LineSelector<'a, 'e> {
 }
 
 impl LineSelector<'_, '_> {
-    fn port_cost(&self, port: Point, end: usize, work: &mut usize) -> Result<Option<f64>, Error> {
+    fn port_cost(
+        &self,
+        port: Point,
+        end: usize,
+        work: &mut impl RouteScan,
+    ) -> Result<Option<f64>, Error> {
         let Some(occupants) = self.ports[end].get(&point_key(port)) else {
             return Ok(Some(0.0));
         };
@@ -325,7 +331,11 @@ impl LineSelector<'_, '_> {
         Ok(Some(side_length(node, self.orientations[end]) / 2.0))
     }
 
-    fn route_cost(&self, pair: [Point; 2], work: &mut usize) -> Result<Option<f64>, Error> {
+    fn route_cost(
+        &self,
+        pair: [Point; 2],
+        work: &mut impl RouteScan,
+    ) -> Result<Option<f64>, Error> {
         let [from, to] = pair;
         for (index, node) in self
             .routing
@@ -380,7 +390,7 @@ fn estimated_route_cost(
     points: &[Point],
     others: &[ExistingLine<'_>],
     skipped: Option<usize>,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<f64, Error> {
     let mut length = 0.0;
     for segment in points.windows(2) {

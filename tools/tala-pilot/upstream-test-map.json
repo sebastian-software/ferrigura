@@ -209,6 +209,9 @@
   "internal/layoutgraph/container_order_test.go#TestIsDescendantOfMatchesRecursion": [
     "layout_graph::ancestry::tests::iterative_ancestry_matches_legacy_recursion"
   ],
+  "internal/layoutgraph/container_order_test.go#TestTransactionFiniteBoxMatchesPredicates": [
+    "layout_graph::geometry::tests::finite_positioned_boxes_match_the_source_subtraction_predicate"
+  ],
   "internal/layoutgraph/graph_test.go#TestGraphRDFSOrder": [
     "layout_graph::scope_order::tests::graph_reverse_depth_first_order_prefers_container_children_for_dual_role_vessel"
   ],
@@ -232,6 +235,18 @@
   ],
   "internal/layoutgraph/node_test.go#TestIntersects": [
     "layout_graph::geometry::tests::segment_intersection_is_symmetric_for_closed_endpoints_and_collinear_spans"
+  ],
+  "internal/layoutgraph/node_test.go#TestMirrorWithLoops": [
+    "layout_graph::body_movement::tests::mirroring_uses_the_full_extent_of_asymmetric_loop_bounds"
+  ],
+  "internal/layoutgraph/node_test.go#TestMoveNodeAbs": [
+    "layout_graph::cluster_workspace::cleanup::movement_tests::moving_a_container_round_trips_its_cluster_vessel_and_its_members"
+  ],
+  "internal/layoutgraph/node_test.go#TestMoveNodeAbsSuperNested": [
+    "layout_graph::cluster_workspace::cleanup::movement_tests::nested_container_movement_descends_through_both_cluster_vessels"
+  ],
+  "internal/layoutgraph/node_test.go#TestMoveNodeWithChildrenSupportsFractionalOffsets": [
+    "layout_graph::body_movement::tests::relative_movement_preserves_fractional_offsets_on_parent_and_child"
   ],
   "internal/layoutgraph/node_test.go#TestNodeDistance": [
     "layout_graph::geometry::tests::node_distance_is_the_shortest_closed_box_or_point_gap"
@@ -278,6 +293,9 @@
   ],
   "internal/layoutgraph/segment_crossing_test.go#TestCountSegmentCrossingsEndpointContract": [
     "layout_graph::geometry::crossings::tests::segment_crossing_counts_end_to_start_contact_but_excludes_equal_starts_and_ends"
+  ],
+  "internal/layoutgraph/walk_scratch_test.go#TestFixedBoundsValuesMatchesFixedBounds": [
+    "placement::repack::bounds::tests::fixed_box_value_path_matches_legacy_and_all_pinned_scope_samples"
   ],
   "internal/limits/fastpath_test.go#TestOptimizationWorkGuardFastPathMatchesReference": [
     "limits::optimization::tests::optimization_fast_path_matches_reference"
@@ -932,6 +950,9 @@
   "internal/routing/ordinary_detours_test.go#TestOrdinaryDetourNeedsCrossingsOnPaintedStraightRuns": [
     "ovg_seed::flat_search::detours::tests::detour_requires_crossings_on_painted_straight_portions"
   ],
+  "internal/routing/ovg_crossing_index_shared_test.go#TestSharedCrossingIndexMatchesOwnIndex": [
+    "ovg_seed::flat_search::flavors::tests::shared_grid_preserves_every_flavor_preparation_charge"
+  ],
   "internal/routing/ovg_crossing_index_test.go#TestCrossingIndexMatchesRouteSegments": [
     "ovg_seed::grid::tests::crossing_index_matches_route_segments"
   ],
@@ -1052,8 +1073,23 @@
   "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesRollsBackPanicAfterSwap": [
     "ovg_seed::flat_search::reorder_duplicates::tests::duplicate_reordering_panic_after_swap_restores_both_directions"
   ],
+  "internal/routing/route_flavor_worker_test.go#TestAllRouteFlavorFailuresUseDeclaredOrder": [
+    "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix"
+  ],
+  "internal/routing/route_flavor_worker_test.go#TestRouteFlavorAggregateFailureRejectsSuccessfulFallback": [
+    "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix"
+  ],
+  "internal/routing/route_flavor_worker_test.go#TestRouteFlavorOrdinaryFailureAllowsSuccessfulFallback": [
+    "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix"
+  ],
   "internal/routing/route_search_guard_stepn_test.go#TestRouteSearchWorkGuardStepNMatchesSteps": [
     "ovg_seed::search::work::tests::route_search_bulk_steps_match_literal_steps"
+  ],
+  "internal/routing/route_search_resource_test.go#TestRouteFinalizationWorkLimitIsAtomic": [
+    "ovg_seed::flat_search::assignment::tests::selected_materialization_uses_the_winning_flavor_budget_atomically"
+  ],
+  "internal/routing/route_search_resource_test.go#TestRouteFlavorCountBoundsWholeOperation": [
+    "ovg_seed::flat_search::flavors::tests::flavor_count_is_bounded_before_preparation_or_generation"
   ],
   "internal/routing/route_search_resource_test.go#TestRouteSearchGuardCancellationPrecedesOverflow": [
     "ovg_seed::search::work::tests::route_search_checks_cancellation_before_overflowing_reservations"

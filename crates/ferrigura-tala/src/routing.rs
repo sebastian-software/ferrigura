@@ -21,7 +21,7 @@ use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::{Edge, EdgeGeometry, Error, Graph, NodeGeometry, Point};
 
 mod shaped_loops;
-pub(crate) use shaped_loops::{first_positioned_shape_loop, isolated_shaped_loop};
+pub(crate) use shaped_loops::isolated_shaped_loop;
 
 const SHARED_PORT_LOOP_GAP: f64 = 30.0;
 pub(super) const SIDE_EDGE_SPACING: f64 = 40.0;
@@ -479,7 +479,12 @@ impl LoopExtents {
 }
 
 /// Measures loop routes and captions used by placement before any node moves.
-fn loop_extents(body: &NodeGeometry, edges: &[&Edge], shape: PortShape) -> LoopExtents {
+fn loop_extents(
+    body: &NodeGeometry,
+    edges: &[(usize, &Edge)],
+    shape: PortShape,
+    separate: bool,
+) -> LoopExtents {
     let origin = NodeGeometry {
         id: String::new(),
         x: 0.0,
@@ -494,10 +499,10 @@ fn loop_extents(body: &NodeGeometry, edges: &[&Edge], shape: PortShape) -> LoopE
     };
     for (index, points) in corner_loops_in_routing_order(
         &origin,
-        edges.iter().copied(),
+        edges.iter().map(|&(_, edge)| edge),
         layout_arrowheads,
         shape,
-        false,
+        separate,
     ) {
         for point in points {
             minimum.x = minimum.x.min(point.x);
@@ -505,7 +510,7 @@ fn loop_extents(body: &NodeGeometry, edges: &[&Edge], shape: PortShape) -> LoopE
             maximum.x = maximum.x.max(point.x);
             maximum.y = maximum.y.max(point.y);
         }
-        if let Some(label) = rectangle_loop_label(edges[index])
+        if let Some(label) = rectangle_loop_label(edges[index].1)
             && let Some(top_left) = label.top_left(&points, LAYOUT_STROKE_WIDTH)
         {
             minimum.x = minimum.x.min(top_left.x);
@@ -523,13 +528,45 @@ fn loop_extents(body: &NodeGeometry, edges: &[&Edge], shape: PortShape) -> LoopE
 }
 
 pub(crate) struct AuthoredLoops<'a> {
-    edges: Vec<&'a Edge>,
+    edges: Vec<(usize, &'a Edge)>,
     shape: PortShape,
 }
 
 impl AuthoredLoops<'_> {
     pub(crate) fn extents(&self, body: &NodeGeometry) -> LoopExtents {
-        loop_extents(body, &self.edges, self.shape)
+        self.extents_with_corners(body, false)
+    }
+
+    pub(crate) fn extents_with_corners(&self, body: &NodeGeometry, separate: bool) -> LoopExtents {
+        loop_extents(body, &self.edges, self.shape, separate)
+    }
+
+    pub(crate) fn routes(
+        &self,
+        body: &NodeGeometry,
+        separate: bool,
+    ) -> impl Iterator<Item = (usize, [Point; 5])> + '_ {
+        corner_loops_in_routing_order(
+            body,
+            self.edges.iter().map(|&(_, edge)| edge),
+            layout_arrowheads,
+            self.shape,
+            separate,
+        )
+        .into_iter()
+        .map(|(local, points)| (self.edges[local].0, points))
+    }
+
+    pub(crate) fn can_separate_corners(&self) -> bool {
+        self.edges.len() > 1
+            && self
+                .edges
+                .windows(2)
+                .all(|pair| layout_arrowheads(pair[0].1) == layout_arrowheads(pair[1].1))
+    }
+
+    pub(crate) fn is_multi(&self) -> bool {
+        self.edges.len() > 1
     }
 }
 
@@ -537,7 +574,8 @@ pub(crate) fn loops_by_host(graph: &Graph) -> HashMap<&str, AuthoredLoops<'_>> {
     let mut edges = graph
         .edges
         .iter()
-        .filter(|edge| edge.source == edge.target)
+        .enumerate()
+        .filter(|(_, edge)| edge.source == edge.target)
         .peekable();
     if edges.peek().is_none() {
         return HashMap::new();
@@ -548,7 +586,7 @@ pub(crate) fn loops_by_host(graph: &Graph) -> HashMap<&str, AuthoredLoops<'_>> {
         .map(|node| (node.id.as_str(), node))
         .collect();
     let mut loops = HashMap::<_, AuthoredLoops<'_>>::new();
-    for edge in edges {
+    for (slot, edge) in edges {
         let owner = edge.source.as_str();
         let group = loops.entry(owner).or_insert_with(|| AuthoredLoops {
             edges: Vec::new(),
@@ -557,17 +595,9 @@ pub(crate) fn loops_by_host(graph: &Graph) -> HashMap<&str, AuthoredLoops<'_>> {
                 .and_then(|node| crate::layout_graph::Shape::parse(node).ok())
                 .map_or(PortShape::Square, PortShape::from),
         });
-        group.edges.push(edge);
+        group.edges.push((slot, edge));
     }
     loops
-}
-
-pub(crate) fn single_loops(graph: &Graph) -> Result<HashMap<&str, AuthoredLoops<'_>>, Error> {
-    let groups = loops_by_host(graph);
-    if groups.values().any(|group| group.edges.len() != 1) {
-        return Err(Error::UnsupportedGraph);
-    }
-    Ok(groups)
 }
 
 #[cfg(test)]
