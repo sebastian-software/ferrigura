@@ -21,6 +21,11 @@ const modes = {
   ],
   'layout-graph': ['seedgraph.go', 'seedgraph-overlay.go', traceLayoutGraph],
   'route-output': ['patch.go', 'patch-overlay.go', traceRouteOutput],
+  'ranked-visibility': [
+    'internal/routing/ovg_hierarchy.go',
+    'ranked-visibility-overlay.go',
+    traceRankedVisibility,
+  ],
   'rigid-compound': [
     'internal/hierarchy/compound.go',
     'rigid-compound-overlay.go',
@@ -56,7 +61,7 @@ const modes = {
 };
 assert(
   sourceRoot && output && (Object.hasOwn(modes, mode) || mode === 'candidate-score'),
-  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|compound-placement|route-output|rigid-compound|selected-orientation|edge-label-placement|placement-bodies|hierarchy-preprocess|cluster-workspace|tree-placement|tree-routing|candidate-score]'
+  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|compound-placement|route-output|ranked-visibility|rigid-compound|selected-orientation|edge-label-placement|placement-bodies|hierarchy-preprocess|cluster-workspace|tree-placement|tree-routing|candidate-score]'
 );
 const pin = 'b463ea5d47272f4da6e1e08012dbb15a6a4dbcde';
 const root = resolve(sourceRoot);
@@ -127,6 +132,16 @@ await writeFile(join(dest, 'overlay.json'), JSON.stringify({ Replace: replace })
 function replaceOnce(source, match, replacement) {
   assert.equal(source.split(match).length, 2, `Go trace anchor changed: ${match.trim()}`);
   return source.replace(match, replacement);
+}
+
+function traceRankedVisibility(source) {
+  const imports = '\t"cmp"\n';
+  const build = '\tovg := newBuildOVG(nodes, guard)\n';
+  return replaceOnce(
+    replaceOnce(source, imports, imports + '\t"encoding/json"\n\t"os"\n'),
+    build,
+    build + '\tdefer func() { tracePilotRankedVisibility(g, h, ovg) }()\n'
+  );
 }
 
 function traceRigidCompound(source) {

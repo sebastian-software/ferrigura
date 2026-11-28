@@ -1,0 +1,403 @@
+// SPDX-License-Identifier: MPL-2.0
+// Ported from D2 TALA b463ea5, internal/routing/ovg_hierarchy.go.
+
+use std::collections::{BTreeMap, HashSet};
+
+use super::{
+    Bounds, PortLines, VisibilitySeed, add_intersections, append_unowned, boundary, key, point_key,
+    ports_in_order, rectangle_bounds, too_close_to_port,
+};
+use crate::{Error, NodeGeometry, Point};
+
+const GRID: f64 = 20.0;
+const MAX_CANDIDATES: usize = 1_000_000;
+const MAX_WORK: usize = 250_000_000;
+
+pub struct RankedVisibility<'a> {
+    pub ids: &'a [i64],
+    pub levels: &'a [Option<usize>],
+    pub direction: Option<&'a str>,
+    pub containers: &'a [bool],
+    pub edges: &'a [[usize; 2]],
+}
+
+/// Builds the isolated rank-lane OVG of one rectangular hierarchy, before its
+/// ports and other vertices are merged into the complete routing workspace.
+///
+/// # Errors
+/// Rejects inconsistent rank data, invalid boxes or excessive OVG work.
+pub fn rectangular_ranked_visibility_seed(
+    nodes: &[NodeGeometry],
+    topology: RankedVisibility<'_>,
+) -> Result<VisibilitySeed, Error> {
+    if topology.ids.len() != nodes.len()
+        || topology.levels.len() != nodes.len()
+        || topology.containers.len() != nodes.len()
+        || topology.edges.len() > crate::MAX_EDGES
+        || topology
+            .edges
+            .iter()
+            .flatten()
+            .any(|&slot| slot >= nodes.len())
+        || nodes.len() > crate::MAX_NODES
+    {
+        return Err(Error::InvalidGraph);
+    }
+    if nodes.iter().any(|node| {
+        [node.x, node.y, node.x + node.width, node.y + node.height]
+            .into_iter()
+            .any(|coordinate| !coordinate.is_finite() || coordinate.abs() > 100_000.0)
+    }) {
+        return Err(Error::InvalidGraph);
+    }
+    let transform = Transform::new(topology.direction)?;
+    let mut members: Vec<_> = (0..nodes.len())
+        .filter(|&node| topology.levels[node].is_some())
+        .collect();
+    if members.is_empty() {
+        return Err(Error::InvalidGraph);
+    }
+    members.sort_unstable_by_key(|&node| topology.ids[node]);
+    let mut seed = ports_in_order(nodes, members.iter().copied(), None);
+    let mut canonical = nodes.to_vec();
+    for &owner in &members {
+        transform.rectangle(&mut canonical[owner]);
+    }
+    for vertex in &mut seed.vertices {
+        vertex.point = transform.point(vertex.point);
+        for owner in &mut vertex.owners {
+            owner.sides = transform.sides(owner.sides);
+        }
+    }
+    let bounds = rectangle_bounds(&canonical)?;
+    add_intersections(&mut seed.vertices, &bounds, 0, Some(topology.containers));
+    let mut work = MAX_WORK;
+    add_lanes(&mut seed, &bounds, &members, &topology, &mut work)?;
+    let extent = vertex_extent(&seed)?;
+    let obstacles: Vec<_> = bounds
+        .iter()
+        .copied()
+        .zip(topology.containers)
+        .filter_map(|(body, &container)| (!container).then_some(body))
+        .collect();
+    boundary::add_ranked(&mut seed, &obstacles, extent);
+    for vertex in &mut seed.vertices {
+        vertex.point = transform.inverse_point(vertex.point);
+        for owner in &mut vertex.owners {
+            owner.sides = transform.inverse_sides(owner.sides);
+        }
+    }
+    Ok(seed)
+}
+
+fn add_lanes(
+    seed: &mut VisibilitySeed,
+    bounds: &[Bounds],
+    members: &[usize],
+    topology: &RankedVisibility<'_>,
+    work: &mut usize,
+) -> Result<(), Error> {
+    let mut levels = BTreeMap::<usize, Vec<usize>>::new();
+    for &node in members {
+        levels
+            .entry(topology.levels[node].ok_or(Error::InvalidGraph)?)
+            .or_default()
+            .push(node);
+    }
+    let mut rows: Vec<_> = levels.into_values().collect();
+    for row in &mut rows {
+        row.sort_unstable_by(|&a, &b| {
+            bounds[a]
+                .left
+                .partial_cmp(&bounds[b].left)
+                .expect("finite rank")
+                .then_with(|| topology.ids[a].cmp(&topology.ids[b]))
+        });
+    }
+    let extent = vertex_extent(seed)?;
+    let min_x = ((extent.left - GRID) / GRID).floor() * GRID;
+    let width = ((extent.right - min_x) / GRID).ceil() * GRID;
+    let max_x = min_x + width + GRID;
+    if !min_x.is_finite() || !max_x.is_finite() || max_x - min_x > 100_000.0 {
+        return Err(Error::WorkLimit);
+    }
+    let mut occupied: HashSet<_> = seed
+        .vertices
+        .iter()
+        .map(|vertex| point_key(vertex.point))
+        .collect();
+    let mut xs = Vec::new();
+    let mut ys = Vec::new();
+    for pair in rows.windows(2) {
+        let above = &pair[0];
+        let below = &pair[1];
+        let upper = above
+            .iter()
+            .map(|&node| bounds[node].bottom)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let lower = below
+            .iter()
+            .map(|&node| bounds[node].top)
+            .fold(f64::INFINITY, f64::min);
+        let mut edge_count = 1_usize;
+        for &node in below {
+            for [from, to] in topology.edges.iter().copied() {
+                let peer = if from == node {
+                    to
+                } else if to == node {
+                    from
+                } else {
+                    continue;
+                };
+                if topology.levels[peer]
+                    .zip(topology.levels[node])
+                    .is_some_and(|(a, b)| a < b)
+                {
+                    edge_count += 1;
+                }
+            }
+        }
+        let distance = lower - upper;
+        let number =
+            f64::from(u32::try_from(edge_count).expect("bounded inputs")).min(distance / GRID);
+        if number < 2.0 {
+            continue;
+        }
+        let pitch = (distance / number).ceil().max(GRID);
+        let mut y = lower;
+        let mut gap_lines = Vec::new();
+        for _ in 1..(number as usize) {
+            charge(work, 1)?;
+            y -= pitch;
+            gap_lines.push(y);
+            for x in [min_x, max_x] {
+                append_unowned(&mut seed.vertices, &mut occupied, Point { x, y });
+            }
+        }
+        for &y in &gap_lines {
+            for (row, side) in [(above, 4), (below, 1)] {
+                for &node in row {
+                    for point in ports(seed, node, side) {
+                        append_unowned(&mut seed.vertices, &mut occupied, Point { x: point.x, y });
+                    }
+                }
+            }
+        }
+        ys.extend(gap_lines);
+    }
+    for row in &rows {
+        let mut x = min_x;
+        let mut ni = 0;
+        let mut node = row[ni];
+        let mut side_ports = ports(seed, node, 2);
+        let mut last = false;
+        while x <= max_x {
+            charge(work, 1)?;
+            xs.push(x);
+            for &port in &side_ports {
+                append_unowned(&mut seed.vertices, &mut occupied, Point { x, y: port.y });
+            }
+            if !last && x >= bounds[node].left - GRID {
+                x = (bounds[node].right / GRID).ceil() * GRID;
+                side_ports = ports(seed, node, 8);
+                last = ni + 1 == row.len();
+                if !last {
+                    ni += 1;
+                    node = row[ni];
+                    side_ports.extend(ports(seed, node, 2));
+                }
+            }
+            x += GRID;
+        }
+    }
+    xs.sort_unstable_by(f64::total_cmp);
+    xs.dedup();
+    ys.sort_unstable_by(f64::total_cmp);
+    ys.dedup();
+    let candidates = xs
+        .len()
+        .checked_mul(ys.len())
+        .filter(|&count| count <= MAX_CANDIDATES)
+        .ok_or(Error::WorkLimit)?;
+    charge(work, candidates * (1 + bounds.len()))?;
+    let port_lines = PortLines::new(&seed.vertices);
+    for x in xs {
+        let column = port_lines
+            .columns
+            .get(&key(x))
+            .map_or(&[][..], Vec::as_slice);
+        for &y in &ys {
+            let row = port_lines.rows.get(&key(y)).map_or(&[][..], Vec::as_slice);
+            let point = Point { x, y };
+            if too_close_to_port(&seed.vertices, column, y, |p| p.y)
+                || too_close_to_port(&seed.vertices, row, x, |p| p.x)
+                || bounds
+                    .iter()
+                    .zip(topology.containers)
+                    .any(|(bounds, &container)| !container && bounds.near(point))
+                || !port_lines.visible(
+                    &seed.vertices,
+                    bounds,
+                    0,
+                    point,
+                    2,
+                    Some(topology.containers),
+                )
+            {
+                continue;
+            }
+            append_unowned(&mut seed.vertices, &mut occupied, point);
+        }
+    }
+    Ok(())
+}
+
+fn ports(seed: &VisibilitySeed, owner: usize, side: u8) -> Vec<Point> {
+    let mut seen = HashSet::new();
+    seed.ports_by_node[owner]
+        .iter()
+        .copied()
+        .filter_map(|index| {
+            let vertex = &seed.vertices[index];
+            (seen.insert(index)
+                && vertex
+                    .owners
+                    .iter()
+                    .any(|port| port.node == owner && port.sides & side != 0))
+            .then_some(vertex.point)
+        })
+        .collect()
+}
+
+fn vertex_extent(seed: &VisibilitySeed) -> Result<Bounds, Error> {
+    let initial = seed.vertices.first().ok_or(Error::InvalidGraph)?.point;
+    Ok(seed.vertices.iter().fold(
+        Bounds {
+            left: initial.x,
+            right: initial.x,
+            top: initial.y,
+            bottom: initial.y,
+        },
+        |frame, vertex| Bounds {
+            left: frame.left.min(vertex.point.x),
+            right: frame.right.max(vertex.point.x),
+            top: frame.top.min(vertex.point.y),
+            bottom: frame.bottom.max(vertex.point.y),
+        },
+    ))
+}
+
+fn charge(work: &mut usize, units: usize) -> Result<(), Error> {
+    *work = work.checked_sub(units).ok_or(Error::WorkLimit)?;
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct Transform {
+    horizontal: bool,
+    reverse: bool,
+}
+
+impl Transform {
+    fn new(direction: Option<&str>) -> Result<Self, Error> {
+        match direction {
+            Some("LR") => Ok(Self {
+                horizontal: true,
+                reverse: false,
+            }),
+            Some("RL") => Ok(Self {
+                horizontal: true,
+                reverse: true,
+            }),
+            Some("BT") => Ok(Self {
+                horizontal: false,
+                reverse: true,
+            }),
+            None | Some("TB" | "TD") => Ok(Self {
+                horizontal: false,
+                reverse: false,
+            }),
+            _ => Err(Error::InvalidGraph),
+        }
+    }
+
+    fn point(self, mut point: Point) -> Point {
+        if self.reverse {
+            if self.horizontal {
+                point.x = -point.x;
+            } else {
+                point.y = -point.y;
+            }
+        }
+        if self.horizontal {
+            std::mem::swap(&mut point.x, &mut point.y);
+        }
+        point
+    }
+
+    fn inverse_point(self, mut point: Point) -> Point {
+        if self.horizontal {
+            std::mem::swap(&mut point.x, &mut point.y);
+        }
+        if self.reverse {
+            if self.horizontal {
+                point.x = -point.x;
+            } else {
+                point.y = -point.y;
+            }
+        }
+        point
+    }
+
+    fn rectangle(self, node: &mut NodeGeometry) {
+        let first = self.point(Point {
+            x: node.x,
+            y: node.y,
+        });
+        let second = self.point(Point {
+            x: node.x + node.width,
+            y: node.y + node.height,
+        });
+        node.x = first.x.min(second.x);
+        node.y = first.y.min(second.y);
+        if self.horizontal {
+            std::mem::swap(&mut node.width, &mut node.height);
+        }
+    }
+
+    fn sides(self, mut bits: u8) -> u8 {
+        if self.reverse {
+            bits = if self.horizontal {
+                remap(bits, [1, 8, 4, 2])
+            } else {
+                remap(bits, [4, 2, 1, 8])
+            };
+        }
+        if self.horizontal {
+            bits = remap(bits, [2, 1, 8, 4]);
+        }
+        bits
+    }
+
+    fn inverse_sides(self, mut bits: u8) -> u8 {
+        if self.horizontal {
+            bits = remap(bits, [2, 1, 8, 4]);
+        }
+        if self.reverse {
+            bits = if self.horizontal {
+                remap(bits, [1, 8, 4, 2])
+            } else {
+                remap(bits, [4, 2, 1, 8])
+            };
+        }
+        bits
+    }
+}
+
+fn remap(flags: u8, target: [u8; 4]) -> u8 {
+    [1, 2, 4, 8]
+        .into_iter()
+        .zip(target)
+        .filter_map(|(bit, value)| (flags & bit != 0).then_some(value))
+        .fold(0, |result, bit| result | bit)
+}

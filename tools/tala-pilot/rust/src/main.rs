@@ -823,6 +823,31 @@ fn main() -> Result<(), Box<dyn Error>> {
             ferrigura_tala::simplify::simplify_routes(&graph, &mut layout)?;
             serde_json::to_writer(output, &layout)?;
         }
+        Some("--ranked-visibility") => {
+            #[derive(Deserialize)]
+            struct Input {
+                nodes: Vec<ferrigura_tala::NodeGeometry>,
+                ids: Vec<i64>,
+                levels: Vec<Option<usize>>,
+                direction: Option<String>,
+                containers: Vec<bool>,
+                edges: Vec<[usize; 2]>,
+            }
+            let capture: Input = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::ovg_seed::rectangular_ranked_visibility_seed(
+                    &capture.nodes,
+                    ferrigura_tala::ovg_seed::RankedVisibility {
+                        ids: &capture.ids,
+                        levels: &capture.levels,
+                        direction: capture.direction.as_deref(),
+                        containers: &capture.containers,
+                        edges: &capture.edges,
+                    },
+                )?,
+            )?;
+        }
         Some("--compound-rigid") => {
             #[derive(Deserialize)]
             struct Input {
@@ -883,7 +908,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--flat-refinement-snapshots, --measured-flat-refinement, --measured-split-flat-refinement, --ovg-seed, ",
                 "--ovg-edge-points, --ovg-boundary-points, --ovg-tunnels, --ovg-links, ",
                 "--candidate-score, --route-output, --raw-routes, --raw-route-flavors, --flat-routes, --flat-layout, --flat-layout-default, --edge-label-placement, ",
-                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-default, --compound-rigid, --compound-finish-positioned, or no argument"
+                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-default, --compound-rigid, --ranked-visibility, --compound-finish-positioned, or no argument"
             )
             .into());
         }

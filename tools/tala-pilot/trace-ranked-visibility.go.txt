@@ -1,0 +1,75 @@
+// The observer runs after the hierarchy's temporary transforms are restored.
+func tracePilotRankedVisibility(g *layoutgraph.Graph, h *layoutgraph.Hierarchy, ovg *OVG) {
+	if os.Getenv("TALA_PILOT_TRACE_RANKED_VISIBILITY") != "1" {
+		return
+	}
+	rankedContainer := false
+	for n := range h.Levels() {
+		rankedContainer = rankedContainer || n.Container == nil && n.IsContainer()
+		if n.Container != nil {
+			return
+		}
+	}
+	if !rankedContainer {
+		return
+	}
+	indices := make(map[*layoutgraph.Node]int, len(g.Nodes))
+	nodes := make([]any, len(g.Nodes))
+	ids := make([]int64, len(g.Nodes))
+	levels := make([]any, len(g.Nodes))
+	containers := make([]bool, len(g.Nodes))
+	for i, n := range g.Nodes {
+		indices[n] = i
+		nodes[i] = map[string]any{"id": n.DebugID(), "x": n.TopLeft.X, "y": n.TopLeft.Y, "width": n.Width, "height": n.Height}
+		ids[i] = int64(n.ID)
+		if level, ok := h.Levels()[n]; ok {
+			levels[i] = level
+		}
+		containers[i] = n.IsContainer()
+	}
+	var direction any
+	switch g.Direction(nil) {
+	case geo.Left:
+		direction = "RL"
+	case geo.Right:
+		direction = "LR"
+	case geo.Top:
+		direction = "BT"
+	case geo.Bottom:
+		direction = "TB"
+	}
+	edges := make([][2]int, len(g.Edges))
+	for i, e := range g.Edges {
+		edges[i] = [2]int{indices[e.From], indices[e.To]}
+	}
+	byVertex := make(map[*OVGNode]int, len(ovg.Nodes))
+	vertices := make([]any, len(ovg.Nodes))
+	for i, node := range ovg.Nodes {
+		byVertex[node] = i
+		owners := make([]any, 0, len(node.portOwners()))
+		for j, owner := range g.Nodes {
+			if node.isPortOf(owner) {
+				sides := 0
+				for index, dir := range []geo.Orientation{geo.Top, geo.Left, geo.Bottom, geo.Right} {
+					if node.hasPortDirection(owner, dir) {
+						sides |= 1 << index
+					}
+				}
+				owners = append(owners, map[string]any{"node": j, "sides": sides, "center": node.isCenterPortOf(owner)})
+			}
+		}
+		vertices[i] = map[string]any{"point": node.Point, "owners": owners}
+	}
+	ports := make([][]int, len(g.Nodes))
+	for i, n := range g.Nodes {
+		ports[i] = make([]int, 0, len(ovg.Ports[n]))
+		for _, port := range ovg.Ports[n] {
+			ports[i] = append(ports[i], byVertex[port])
+		}
+	}
+	input := map[string]any{"nodes": nodes, "ids": ids, "levels": levels, "direction": direction, "containers": containers, "edges": edges}
+	expected := map[string]any{"vertices": vertices, "portsByNode": ports}
+	if data, err := json.Marshal(map[string]any{"input": input, "expected": expected}); err == nil {
+		fmt.Fprintf(os.Stderr, "TALA_PILOT_RANKED_VISIBILITY %s\n", data)
+	}
+}

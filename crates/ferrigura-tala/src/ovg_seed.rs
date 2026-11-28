@@ -21,6 +21,7 @@ pub mod flat_search;
 pub mod grid;
 mod links;
 mod ports;
+mod ranked;
 #[doc(hidden)]
 pub mod priority_queue;
 pub(crate) use ports::cylinder_arc_depth;
@@ -28,6 +29,7 @@ pub use ports::{
     D2ShapeKind, PortShape, PortSide, PositionedD2Shape, ShapePort, positioned_shape_ports,
     positioned_table_column_port,
 };
+pub use ranked::{RankedVisibility, rectangular_ranked_visibility_seed};
 #[doc(hidden)]
 pub mod search;
 #[doc(hidden)]
@@ -226,16 +228,24 @@ fn visibility_seed(
     containers: Option<&[bool]>,
     shapes: Option<&[PortShape]>,
 ) -> VisibilitySeed {
+    let order = (0..nodes.len()).filter(|&node| with_ports.is_none_or(|active| active[node]));
+    let mut seed = ports_in_order(nodes, order, shapes);
+    add_intersections(&mut seed.vertices, bounds, nearby, containers);
+    seed
+}
+
+fn ports_in_order(
+    nodes: &[NodeGeometry],
+    order: impl Iterator<Item = usize>,
+    shapes: Option<&[PortShape]>,
+) -> VisibilitySeed {
     let mut seed = VisibilitySeed {
         vertices: Vec::with_capacity(SLOTS_PER_RECTANGLE * nodes.len()),
-        ports_by_node: Vec::with_capacity(nodes.len()),
+        ports_by_node: vec![Vec::new(); nodes.len()],
     };
     let mut occupied = HashMap::with_capacity(SLOTS_PER_RECTANGLE * nodes.len());
-    for (index, node) in nodes.iter().enumerate() {
-        if with_ports.is_some_and(|active| !active[index]) {
-            seed.ports_by_node.push(Vec::new());
-            continue;
-        }
+    for index in order {
+        let node = &nodes[index];
         let shape = shapes.map_or(PortShape::Square, |shapes| shapes[index]);
         let mut ports = Vec::with_capacity(shape.port_count());
         for snap in positioned_shape_ports(shape, node) {
@@ -261,9 +271,8 @@ fn visibility_seed(
             }
             ports.push(port);
         }
-        seed.ports_by_node.push(ports);
+        seed.ports_by_node[index] = ports;
     }
-    add_intersections(&mut seed.vertices, bounds, nearby, containers);
     seed
 }
 

@@ -120,6 +120,12 @@ pub(super) fn add_in_scope(
     add_corners(seed, &obstacles, &graph, &mut occupied);
 }
 
+pub(super) fn add_ranked(seed: &mut VisibilitySeed, obstacles: &[Bounds], extent: Bounds) {
+    let mut occupied: HashSet<_> = seed.vertices.iter().map(|v| point_key(v.point)).collect();
+    extend_layers(seed, obstacles, &extent, &mut occupied);
+    add_corners(seed, obstacles, &extent, &mut occupied);
+}
+
 fn graph_bounds(bounds: &[Bounds]) -> Option<Bounds> {
     let (first, rest) = bounds.split_first()?;
     Some(rest.iter().fold(

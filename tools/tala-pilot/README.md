@@ -355,6 +355,21 @@ node tools/tala-pilot/check-rigid-compound.mjs \
   tools/tala-pilot/rust/target/debug/ferrigura-tala
 ```
 
+The ranked visibility check captures each isolated hierarchy's rectangle ports,
+boundary layers, and rank lanes before merging them into the complete routing
+graph. It checks the ordered vertices and their port ownership metadata.
+
+```sh
+node tools/tala-pilot/trace-overlay.mjs \
+  /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-ranked-visibility ranked-visibility
+GOFLAGS=-overlay=/tmp/ferrigura-tala-ranked-visibility/overlay.json \
+  tools/tala-pilot/reference/build.sh \
+  /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-ranked-visibility-reference
+node tools/tala-pilot/check-ranked-visibility.mjs \
+  /tmp/ferrigura-tala-reference /tmp/ferrigura-tala-ranked-visibility-reference \
+  tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
 ### Authored routes and edge labels
 
 The native rectangle-loop paths use the same projection as the general
