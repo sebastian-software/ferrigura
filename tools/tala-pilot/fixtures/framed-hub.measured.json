@@ -1,0 +1,327 @@
+{
+  "direction": "TB",
+  "nodes": [
+    {
+      "id": "Frame",
+      "parentId": null,
+      "isGroup": true,
+      "shape": "rect",
+      "width": 0,
+      "height": 0,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "A",
+      "parentId": "Frame",
+      "isGroup": false,
+      "shape": "rect",
+      "width": 64,
+      "height": 52,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "B",
+      "parentId": "Frame",
+      "isGroup": false,
+      "shape": "rect",
+      "width": 92,
+      "height": 67,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "C",
+      "parentId": "Frame",
+      "isGroup": false,
+      "shape": "rect",
+      "width": 92,
+      "height": 67,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "Peer3",
+      "parentId": null,
+      "isGroup": false,
+      "shape": "rect",
+      "width": 65,
+      "height": 54,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "Peer2",
+      "parentId": null,
+      "isGroup": false,
+      "shape": "rect",
+      "width": 34,
+      "height": 32,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "Peer0",
+      "parentId": null,
+      "isGroup": false,
+      "shape": "rect",
+      "width": 60,
+      "height": 59,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "Peer4",
+      "parentId": null,
+      "isGroup": false,
+      "shape": "rect",
+      "width": 28,
+      "height": 110,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "Peer1",
+      "parentId": null,
+      "isGroup": false,
+      "shape": "rect",
+      "width": 44,
+      "height": 47,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "Peer5",
+      "parentId": null,
+      "isGroup": false,
+      "shape": "rect",
+      "width": 71,
+      "height": 45,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "A",
+      "target": "B",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e1",
+      "source": "B",
+      "target": "C",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e2",
+      "source": "C",
+      "target": "A",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e3",
+      "source": "Peer3",
+      "target": "Peer2",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e4",
+      "source": "Peer2",
+      "target": "Peer0",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e5",
+      "source": "Peer3",
+      "target": "Frame",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e6",
+      "source": "Peer0",
+      "target": "Peer4",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e7",
+      "source": "Peer3",
+      "target": "Peer1",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e8",
+      "source": "Peer0",
+      "target": "Peer5",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e9",
+      "source": "Peer2",
+      "target": "Peer0",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e10",
+      "source": "Peer0",
+      "target": "Peer4",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e11",
+      "source": "Peer4",
+      "target": "Peer1",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e12",
+      "source": "Peer4",
+      "target": "Peer1",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e13",
+      "source": "Peer2",
+      "target": "Peer5",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e14",
+      "source": "Peer2",
+      "target": "Peer5",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e15",
+      "source": "Peer2",
+      "target": "Peer1",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e16",
+      "source": "Peer2",
+      "target": "Peer1",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e17",
+      "source": "Peer3",
+      "target": "Peer2",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e18",
+      "source": "Peer0",
+      "target": "Peer4",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e19",
+      "source": "Peer0",
+      "target": "Peer4",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    },
+    {
+      "id": "e20",
+      "source": "Peer2",
+      "target": "Peer1",
+      "sourceArrow": false,
+      "targetArrow": true,
+      "label": "",
+      "labelWidth": 0,
+      "labelHeight": 0
+    }
+  ]
+}

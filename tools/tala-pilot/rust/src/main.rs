@@ -893,6 +893,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &ferrigura_tala::compound::layout_for_seed(&graph, seed)?,
             )?;
         }
+        Some("--compound-layout-selected") => {
+            let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
+            serde_json::to_writer(output, &ferrigura_tala::compound::selected_layout_for_seed(&graph, seed)?)?;
+        }
         Some("--compound-layout-default") => {
             let graph: Graph = serde_json::from_reader(input)?;
             serde_json::to_writer(output, &ferrigura_tala::compound::default_layout(&graph)?)?;
@@ -925,7 +929,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--flat-refinement-snapshots, --measured-flat-refinement, --measured-split-flat-refinement, --ovg-seed, ",
                 "--ovg-edge-points, --ovg-boundary-points, --ovg-tunnels, --ovg-links, ",
                 "--candidate-score, --route-output, --raw-routes, --raw-route-flavors, --flat-routes, --flat-layout, --flat-layout-default, --edge-label-placement, ",
-                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-finish-positioned, or no argument"
+                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-selected, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-finish-positioned, or no argument"
             )
             .into());
         }

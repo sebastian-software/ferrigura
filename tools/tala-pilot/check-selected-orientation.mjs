@@ -1,6 +1,7 @@
 // Compare the final native geometry with the unchanged, pinned D2 engine.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -73,6 +74,34 @@ for (const fixture of fixtures) {
 console.log(
   `Matched final native geometry for ${fixtures.length} selected-orientation acceptance and rejection witnesses.`
 );
+
+// The fixed seed still goes through winning-layout refinement. The first two
+// seeds of this measured hub accept rigid hierarchy placement after the
+// ordinary attempt has finished.
+const hubInput = await readFile(
+  new URL('./fixtures/framed-hub.measured.json', import.meta.url),
+  'utf8'
+);
+const hub = JSON.parse(hubInput);
+for (const seed of [1, 2, 3]) {
+  const referenceOptions = { input: hubInput, encoding: 'utf8', timeout: 30_000 };
+  const rustOptions = { ...referenceOptions, input: JSON.stringify({ graph: hub, seed }) };
+  const expected = geometry(
+    JSON.parse(execFileSync(reference, ['--seed', String(seed)], referenceOptions))
+  );
+  const selected = JSON.parse(execFileSync(rust, ['--compound-layout-selected'], rustOptions));
+  assert.equal(selected.seed, seed);
+  assert.deepEqual(geometry(selected.layout), expected, `framed hub selected seed ${seed}`);
+  const ordinary = geometry(
+    JSON.parse(execFileSync(rust, ['--compound-layout'], rustOptions)).layout
+  );
+  if (seed === 3) {
+    assert.deepEqual(ordinary, expected);
+  } else {
+    assert.notDeepEqual(ordinary.nodes, expected.nodes);
+  }
+}
+console.log('Matched all three fixed-seed layouts through winning-layout refinement.');
 
 function geometry({ nodes, edges }) {
   return {
