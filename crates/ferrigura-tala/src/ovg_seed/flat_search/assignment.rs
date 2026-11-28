@@ -10,8 +10,10 @@ use std::cmp::Ordering;
 
 use crate::{Error, Point};
 
+use super::super::RouteScan;
 use super::super::grid::{charge, charge_sort};
 use super::super::slingshot::{Orientation, step};
+use super::flavors::{FlavorFailure, with_flavor_budget};
 use super::{FlatSearch, FlavorRoutes, OrdinaryEdge};
 
 #[derive(Debug, PartialEq)]
@@ -40,6 +42,19 @@ impl FlatSearch<'_> {
         flavor: &FlavorRoutes,
         edges: &[OrdinaryEdge],
         work: &mut usize,
+    ) -> Result<Vec<MaterializedRoute>, Error> {
+        let mut local = flavor.remaining_work;
+        with_flavor_budget(&mut local, work, |work| {
+            self.prepare_selected_routes(flavor, edges, work)
+        })
+        .map_err(FlavorFailure::into_error)
+    }
+
+    fn prepare_selected_routes(
+        &self,
+        flavor: &FlavorRoutes,
+        edges: &[OrdinaryEdge],
+        work: &mut impl RouteScan,
     ) -> Result<Vec<MaterializedRoute>, Error> {
         if flavor.routes.len() != edges.len() {
             return Err(Error::InvalidGraph);
@@ -100,7 +115,7 @@ impl FlatSearch<'_> {
     }
 }
 
-fn reassign_parallel(candidates: &mut [Candidate], work: &mut usize) -> Result<(), Error> {
+fn reassign_parallel(candidates: &mut [Candidate], work: &mut impl RouteScan) -> Result<(), Error> {
     let mut grouped = vec![false; candidates.len()];
     let mut buckets = Vec::new();
     for index in 0..candidates.len() {
@@ -147,7 +162,7 @@ fn can_exchange(
     candidates: &[Candidate],
     first_index: usize,
     second_index: usize,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     let first = &candidates[first_index];
     let second = &candidates[second_index];

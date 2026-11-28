@@ -7,7 +7,9 @@
 // See internal/routing/{ovg_edge_router,ovg_edge_set,route,route_directions,route_search_index,coordinator}.go
 // and internal/layoutgraph/edge.go.
 
+use super::super::RouteScan;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::{Error, Point};
 
@@ -92,7 +94,7 @@ struct RouteInsertion {
 /// Membership and overlap information for routes already chosen in one flavor.
 pub struct RouteHistory<'a> {
     graph: &'a LinkedVisibility,
-    grid: Grid,
+    grid: Arc<Grid>,
     routes: Vec<AcceptedRoute>,
     points: HashMap<PointKey, Vec<usize>>,
     links: Vec<LinkUsage>,
@@ -108,14 +110,18 @@ impl<'a> RouteHistory<'a> {
     /// # Errors
     /// Returns an invalid graph error for invalid links or a work limit
     /// when index construction exceeds the remaining work.
-    pub fn new(graph: &'a LinkedVisibility, work: &mut usize) -> Result<Self, Error> {
+    pub fn new(graph: &'a LinkedVisibility, work: &mut impl RouteScan) -> Result<Self, Error> {
+        Self::with_grid(graph, Arc::new(Grid::new(graph, work)?))
+    }
+
+    pub(super) fn with_grid(graph: &'a LinkedVisibility, grid: Arc<Grid>) -> Result<Self, Error> {
         let tunnels = graph
             .links
             .get(..graph.tunnel_link_count)
             .ok_or(Error::InvalidGraph)?;
         Ok(Self {
             graph,
-            grid: Grid::new(graph, work)?,
+            grid,
             routes: Vec::new(),
             points: HashMap::new(),
             links: (0..graph.links.len())
@@ -160,7 +166,7 @@ impl<'a> RouteHistory<'a> {
         &mut self,
         edge: OrdinaryEdge,
         route: SearchRoute,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<(), Error> {
         let mut visited = HashSet::new();
         let vertices = route.vertices;
@@ -213,7 +219,7 @@ impl<'a> RouteHistory<'a> {
         &self,
         vertices: &[usize],
         invisible: bool,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<RouteInsertion, Error> {
         let mut new_segments = Vec::new();
         let mut active_lines = HashMap::new();
@@ -303,7 +309,11 @@ impl<'a> RouteHistory<'a> {
         segments.insert(position, pair);
     }
 
-    pub(super) fn has_crossing(&self, pair: [usize; 2], work: &mut usize) -> Result<bool, Error> {
+    pub(super) fn has_crossing(
+        &self,
+        pair: [usize; 2],
+        work: &mut impl RouteScan,
+    ) -> Result<bool, Error> {
         let probe = self.segment(pair);
         // Go checks horizontal first for a zero-length query.
         let Some((key, _, _)) = along_line(probe) else {
@@ -328,11 +338,7 @@ impl<'a> RouteHistory<'a> {
         let first = lines.partition_point(|line| line.coordinate < start);
         // Account for the skipped scan even when its length exhausts the
         // remaining search allowance.
-        let consumed = first.min(*work);
-        *work -= consumed;
-        if consumed < first {
-            return Err(Error::WorkLimit);
-        }
+        work.steps(first)?;
         for line in &lines[first..] {
             step(work)?;
             if end < line.coordinate {
@@ -356,7 +362,7 @@ impl<'a> RouteHistory<'a> {
     fn overlapping_segments(
         &self,
         probe: Segment,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Vec<[usize; 2]>, Error> {
         let Some(direction) = probe.direction() else {
             return Ok(Vec::new());
@@ -380,7 +386,7 @@ impl<'a> RouteHistory<'a> {
         &mut self,
         edge: &OrdinaryEdge,
         pair: [usize; 2],
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<bool, Error> {
         let probe = self.segment(pair);
         let overlap = self.overlapping_segments(probe, work)?;
@@ -412,7 +418,11 @@ impl<'a> RouteHistory<'a> {
         Ok(!self.shareable(edge, &routes, &ClusterLookup::default(), work)?)
     }
 
-    pub(super) fn is_duplicate(&self, path: &[usize], work: &mut usize) -> Result<bool, Error> {
+    pub(super) fn is_duplicate(
+        &self,
+        path: &[usize],
+        work: &mut impl RouteScan,
+    ) -> Result<bool, Error> {
         for route in &self.routes {
             step(work)?;
             let vertices = &route.vertices;
@@ -457,7 +467,7 @@ impl<'a> RouteHistory<'a> {
         centers: [usize; 2],
         clusters: &super::ClusterPolicy<'_>,
         shapes: [PortShape; 2],
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<UsedPorts, Error> {
         let mut ports = UsedPorts::default();
         let mut used = [HashSet::new(), HashSet::new()];
@@ -531,7 +541,7 @@ impl<'a> RouteHistory<'a> {
         transition: Transition,
         source: usize,
         clusters: &ClusterLookup,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Passage, Error> {
         let leaving_source = transition.from == source;
         let usage = &self.links[transition.link];
@@ -571,7 +581,7 @@ impl<'a> RouteHistory<'a> {
         edge: &OrdinaryEdge,
         routes: &[usize],
         clusters: &ClusterLookup,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<bool, Error> {
         let others = routes.iter().map(|&route| &self.routes[route].edge);
         can_share(edge, others, clusters, work)
@@ -582,7 +592,7 @@ impl<'a> RouteHistory<'a> {
         routes: &[usize],
         directed: bool,
         transition: Transition,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<bool, Error> {
         let is_tunnel = self.tunnel_vertices.contains(&transition.to);
         if !directed && !is_tunnel {
@@ -613,7 +623,7 @@ pub(super) fn can_share<'a>(
     edge: &'a OrdinaryEdge,
     others: impl ExactSizeIterator<Item = &'a OrdinaryEdge> + Clone,
     clusters: &ClusterLookup,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     let count = others.len();
     if count == 0 {
@@ -725,7 +735,7 @@ impl AcceptedRoute {
         graph: &LinkedVisibility,
         detached: &[Point],
         candidate: Segment,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<bool, Error> {
         if self.directions.is_none() {
             let mut directions: HashMap<_, Vec<_>> = HashMap::new();

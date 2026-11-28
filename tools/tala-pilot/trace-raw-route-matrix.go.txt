@@ -65,6 +65,7 @@ func TestPilotOrdinaryRawMatrix(t *testing.T) {
 			if err != nil {
 				t.Fatalf("trial %d %s: %v", trial, flavor, err)
 			}
+			fmt.Printf("TALA_PILOT_MATRIX_PREPARATION %d\n", router.work.used)
 			response := router.generateRoutes(ctx, true)
 			if response.Err != nil {
 				t.Logf("trial %d %s: %v", trial, flavor, response.Err)
