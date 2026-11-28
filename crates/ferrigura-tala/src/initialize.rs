@@ -250,7 +250,7 @@ fn place_node(
                     } else {
                         positions[neighbor.node]
                     }?;
-                    Some(edge_cost(neighbor, candidate, position, direction))
+                    Some(edge_cost(neighbor, candidate, position, direction, true))
                 })
                 .sum();
             let proximity = nears
@@ -292,6 +292,7 @@ pub(crate) fn edge_cost(
     here: Cell,
     there: Cell,
     preferred: Option<i32>,
+    penalize_direction: bool,
 ) -> f64 {
     let goes_from_here = if neighbor.directed {
         !neighbor.incoming
@@ -306,6 +307,9 @@ pub(crate) fn edge_cost(
     let (dx, dy) = (target.0 - source.0, target.1 - source.1);
     let axis_distance = f64::from(dx.abs().min(dy.abs())) / 20.0;
     let direct_distance = f64::from(dx * dx + dy * dy).sqrt();
+    if !penalize_direction {
+        return direct_distance + axis_distance;
+    }
     let (preferred, weight) = match preferred {
         Some(direction) => (direction, 1.5),
         // Absent an authored axis, directed edges weakly prefer bottom-right.

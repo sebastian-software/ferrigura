@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 
+use crate::layout_graph::geometry;
 pub use crate::routing::first_positioned_rectangle_loop;
 use crate::{Error, NodeGeometry, Point};
 
@@ -160,11 +161,7 @@ impl Rectangle {
     }
 
     fn distance_to(self, other: Self) -> f64 {
-        let [x, y] = self.limits();
-        let [u, v] = other.limits();
-        let dx = interval_gap(x, u);
-        let dy = interval_gap(y, v);
-        euclidean(Point { x: 0.0, y: 0.0 }, Point { x: dx, y: dy })
+        geometry::bounds_distance(self.limits(), other.limits())
     }
 
     fn distance_to_point(self, point: Point) -> f64 {
@@ -177,53 +174,7 @@ impl Rectangle {
     }
 
     fn intersects(self, start: Point, end: Point) -> bool {
-        let [[x1, x2], [y1, y2]] = self.limits();
-        let [left, right] = [x1.min(x2), x1.max(x2)];
-        let [top, bottom] = [y1.min(y2), y1.max(y2)];
-        if start.x.max(end.x) < left
-            || right < start.x.min(end.x)
-            || start.y.max(end.y) < top
-            || bottom < start.y.min(end.y)
-        {
-            return false;
-        }
-        let contains = |point: Point| {
-            left <= point.x && point.x <= right && top <= point.y && point.y <= bottom
-        };
-        if contains(start) || contains(end) {
-            return true;
-        }
-        let mut t_enter: f64 = 0.0;
-        let mut t_exit: f64 = 1.0;
-        for (first, last, lower, upper) in
-            [(start.x, end.x, left, right), (start.y, end.y, top, bottom)]
-        {
-            let delta = last - first;
-            if delta == 0.0 {
-                if first < lower || upper < first {
-                    return false;
-                }
-                continue;
-            }
-            let one = (lower - first) / delta;
-            let two = (upper - first) / delta;
-            t_enter = t_enter.max(one.min(two));
-            t_exit = t_exit.min(one.max(two));
-            if t_enter > t_exit {
-                return false;
-            }
-        }
-        t_enter < t_exit
-    }
-}
-
-fn interval_gap(a: [f64; 2], b: [f64; 2]) -> f64 {
-    if a[1] < b[0] {
-        b[0] - a[1]
-    } else if b[1] < a[0] {
-        a[0] - b[1]
-    } else {
-        0.0
+        geometry::segment_intersects_box(Some(start), Some(end), Some(self.limits()))
     }
 }
 

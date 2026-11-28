@@ -5,7 +5,7 @@
 //
 // Ported from pinned D2 TALA: internal/placementcost/symmetry.go.
 
-use super::{Bounds, EdgeCost};
+use super::{Bounds, EdgeCost, obstruction::ObstructionBounds};
 use crate::{Error, NodeGeometry};
 
 use super::super::Work;
@@ -85,14 +85,18 @@ impl EdgeCost {
                     None
                 };
                 let Some(aligned) = mirrored else { continue };
+                let envelope = ObstructionBounds::new(Some(center))
+                    .including(ObstructionBounds::new(Some(a)))
+                    .including(ObstructionBounds::new(Some(b)));
                 work.add(nodes.len())?;
                 let unobstructed = nodes.iter().enumerate().all(|(index, body)| {
                     if [node, first, second].contains(&index) {
                         return true;
                     }
                     let body = Bounds::from(body);
-                    !body.blocks(center.center(), a.center())
-                        && !body.blocks(center.center(), b.center())
+                    envelope.excludes(Some(body))
+                        || !body.blocks(center.center(), a.center())
+                            && !body.blocks(center.center(), b.center())
                 });
                 let match_score = if aligned { 2.0 } else { 0.5 };
                 if unobstructed && match_score > best_score {
