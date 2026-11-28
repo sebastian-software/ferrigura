@@ -18,13 +18,13 @@ impl From<SnapshotError> for PlaceError {
     }
 }
 
-pub(super) fn preprocess(
+pub(super) fn preprocess<'a>(
     arena: &mut GraphArena,
     view: ViewId,
     discovery: &mut Discovery,
     random: &mut GoRand,
-    cancellation: Cancellation<'_>,
-    transactions: &mut WorkGuard<'_>,
+    cancellation: Cancellation<'a>,
+    transactions: &mut WorkGuard<'a>,
     mut place_component: impl FnMut(
         &mut GraphArena,
         ViewId,

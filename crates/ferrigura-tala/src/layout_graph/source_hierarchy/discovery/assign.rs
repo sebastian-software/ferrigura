@@ -34,14 +34,14 @@ impl Discovery {
         self.assign_with_transaction_work(arena, view, root, candidates, cancellation, None)
     }
 
-    pub(super) fn assign_with_transaction_work(
+    pub(in crate::layout_graph::source_hierarchy) fn assign_with_transaction_work<'a>(
         &mut self,
         arena: &mut GraphArena,
         view: ViewId,
         root: Option<usize>,
         candidates: &HashSet<usize>,
-        cancellation: Cancellation<'_>,
-        shared: Option<&mut WorkGuard<'_>>,
+        cancellation: Cancellation<'a>,
+        shared: Option<&mut WorkGuard<'a>>,
     ) -> Result<(), Error> {
         self.used_directed_split_join = false;
         arena
