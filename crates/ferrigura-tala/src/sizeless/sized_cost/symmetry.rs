@@ -5,7 +5,7 @@
 //
 // Ported from pinned D2 TALA: internal/placementcost/symmetry.go.
 
-use super::{Bounds, EdgeCost, obstruction::ObstructionBounds};
+use super::{Bounds, EdgeCost, ScoringChecks, obstruction::ObstructionBounds};
 use crate::{Error, NodeGeometry, Point};
 
 #[cfg(test)]
@@ -23,10 +23,21 @@ impl EdgeCost {
         nodes: &[NodeGeometry],
         work: &mut Work,
     ) -> Result<f64, Error> {
+        self.symmetry_with_checks(node, nodes, work, ScoringChecks(None))
+    }
+
+    pub(in crate::sizeless) fn symmetry_with_checks(
+        &self,
+        node: usize,
+        nodes: &[NodeGeometry],
+        work: &mut Work,
+        checks: ScoringChecks<'_>,
+    ) -> Result<f64, Error> {
+        let scan = PairScan::with_checks(self.cell_size, checks);
         if let Some(frames) = &self.frames {
-            frames.symmetry(node, nodes, self.cell_size, work)
+            frames.symmetry(node, nodes, scan, work)
         } else {
-            self.symmetry_inner(node, nodes, true, work)
+            self.symmetry_inner(node, nodes, true, scan, work)
         }
     }
 
@@ -35,33 +46,39 @@ impl EdgeCost {
         node: usize,
         nodes: &[NodeGeometry],
         check_neighbors: bool,
+        scan: PairScan<'_>,
         work: &mut Work,
     ) -> Result<f64, Error> {
+        scan.check()?;
         let center = Bounds::from(&nodes[node]);
         let mut neighbors = Vec::new();
         let mut seen = vec![false; nodes.len()];
         work.add(self.adjacency[node].len())?;
-        for edge in &self.adjacency[node] {
+        for (slot, edge) in self.adjacency[node].iter().enumerate() {
+            scan.at(slot)?;
             let index = edge.neighbor;
-            if !seen[index]
-                && center.distance_to(Bounds::from(&nodes[index])) <= MAX_NEIGHBOR_DISTANCE
-            {
+            if !seen[index] {
                 neighbors.push(index);
                 seen[index] = true;
+            }
+        }
+        filter_close_neighbors(&mut neighbors, scan, |index| {
+            center.distance_to(Bounds::from(&nodes[index])) <= MAX_NEIGHBOR_DISTANCE
+        })?;
+        let mut matched = vec![false; neighbors.len()];
+        let mut score = self.flat_pairs(node, &neighbors, nodes, &mut matched, scan, work)?;
+        if check_neighbors {
+            for (slot, (&neighbor, matched)) in neighbors.iter().zip(matched).enumerate() {
+                scan.at(slot)?;
+                if !matched {
+                    score += self.symmetry_inner(neighbor, nodes, false, scan, work)?;
+                }
             }
         }
         if neighbors.is_empty() {
             return Ok(0.0);
         }
-        let mut matched = vec![false; neighbors.len()];
-        let mut score = self.flat_pairs(node, &neighbors, nodes, &mut matched, work)?;
-        if check_neighbors {
-            for (&neighbor, matched) in neighbors.iter().zip(matched) {
-                if !matched {
-                    score += self.symmetry_inner(neighbor, nodes, false, work)?;
-                }
-            }
-        }
+        scan.check()?;
         let count = u32::try_from(neighbors.len()).map_err(|_| Error::WorkLimit)?;
         Ok(score / f64::from(count))
     }
@@ -72,13 +89,13 @@ impl EdgeCost {
         neighbors: &[usize],
         nodes: &[NodeGeometry],
         matched: &mut [bool],
+        scan: PairScan<'_>,
         work: &mut Work,
     ) -> Result<f64, Error> {
         let body = |id: usize| {
             let n = &nodes[id];
             SymmetryBody::new(None, Point { x: n.x, y: n.y }, n.width, n.height)
         };
-        let scan = PairScan::new(self.cell_size);
         symmetry_pairs(
             node,
             neighbors,
@@ -139,10 +156,10 @@ pub(super) struct PairScan<'a> {
 }
 
 impl PairScan<'_> {
-    pub(super) fn new(cell: f64) -> Self {
-        Self {
+    pub(super) fn with_checks(cell: f64, checks: ScoringChecks<'_>) -> PairScan<'_> {
+        PairScan {
             cell,
-            checkpoint: None,
+            checkpoint: checks.0,
         }
     }
 
@@ -150,12 +167,29 @@ impl PairScan<'_> {
         self.checkpoint.map_or(Ok(()), |check| check())
     }
 
-    fn at(self, index: usize) -> Result<(), Error> {
+    pub(super) fn at(self, index: usize) -> Result<(), Error> {
         if index.is_multiple_of(CHECK_INTERVAL) {
             self.check()?;
         }
         Ok(())
     }
+}
+
+pub(super) fn filter_close_neighbors<T: Copy>(
+    neighbors: &mut Vec<T>,
+    scan: PairScan<'_>,
+    close: impl Fn(T) -> bool,
+) -> Result<(), Error> {
+    let mut slot = 0;
+    while slot < neighbors.len() {
+        scan.at(slot)?;
+        if close(neighbors[slot]) {
+            slot += 1;
+        } else {
+            neighbors.remove(slot);
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn symmetry_pairs<N: Copy + Eq>(

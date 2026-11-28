@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use super::{FrameAbduction, HerdFence, Work, order_ranks, preferred_direction};
+use super::{FrameAbduction, HerdFence, Work, geometry_order_ranks, preferred_direction};
 use crate::layout_graph::HerdSide;
 use crate::{Error, Graph, NodeGeometry, Point};
 
@@ -23,6 +23,7 @@ mod symmetry;
 pub use frames::FrameDescendant;
 use frames::{FrameCosts, RemovedConnection};
 use label_counts::LabeledPairs;
+pub(super) use node_scorer::ScoringChecks;
 use node_scorer::{
     DirectionSetup, NodeEdgeLengthScorer, NodeScoreOptions, ScoringState, SweepObstacle,
     compass_penalty,
@@ -83,7 +84,7 @@ impl EdgeCost {
         cell_size: f64,
         obstacle_order: &[usize],
     ) -> Result<Self, Error> {
-        order_ranks(nodes.len(), obstacle_order)?;
+        geometry_order_ranks(nodes.len(), obstacle_order)?;
         let indices: HashMap<_, _> = nodes
             .iter()
             .enumerate()
@@ -386,9 +387,20 @@ impl EdgeCost {
         work: &mut Work,
         penalize_direction: bool,
     ) -> Result<f64, Error> {
+        self.score_with_checks(node, nodes, work, penalize_direction, ScoringChecks(None))
+    }
+
+    pub(super) fn score_with_checks(
+        &self,
+        node: usize,
+        nodes: &[NodeGeometry],
+        work: &mut Work,
+        penalize_direction: bool,
+        checks: ScoringChecks<'_>,
+    ) -> Result<f64, Error> {
         let options = NodeScoreOptions::sized(penalize_direction);
         let mut scorer = NodeEdgeLengthScorer::new(self, node, options);
-        scorer.score(nodes, work, None)
+        scorer.score(nodes, work, checks.0)
     }
 
     fn authored_direction(&self, node: usize) -> Option<i32> {

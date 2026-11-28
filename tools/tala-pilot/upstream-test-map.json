@@ -459,6 +459,9 @@
   "internal/placementcost/edge_length_scorer_test.go#TestNodeEdgeLengthScorerReleasesReferences": [
     "sizeless::sized_cost::node_scorer::tests::closing_prepared_node_scoring_releases_topology_and_setup"
   ],
+  "internal/placementcost/edge_length_session_test.go#TestEdgeLengthSessionWithoutDoneUsesPlainFunctions": [
+    "sizeless::refinement::session::tests::checked::session_without_done_delegates_full_graph_score_and_polls"
+  ],
   "internal/placementcost/edge_length_session_test.go#TestObstructionBoundsExcludesGeometryMatchesExcludes": [
     "sizeless::sized_cost::obstruction::tests::recorded_obstruction_geometry_matches_live_boxes"
   ],

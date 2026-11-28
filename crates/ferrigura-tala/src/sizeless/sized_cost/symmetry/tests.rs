@@ -151,7 +151,13 @@ fn split_component_does_not_use_foreign_obstacles_in_placement_scoring() {
     );
     assert_eq!(
         scorer
-            .symmetry_inner(root, &geometry, false, &mut work)
+            .symmetry_inner(
+                root,
+                &geometry,
+                false,
+                PairScan::with_checks(scorer.cell_size, super::ScoringChecks(None)),
+                &mut work
+            )
             .unwrap(),
         1.0
     );
@@ -212,7 +218,14 @@ fn assert_pairs(positions: &[NodeGeometry], peers: &[usize], score: f64, expecte
     let mut work = Work::new(u64::MAX);
     assert_eq!(
         scorer
-            .flat_pairs(0, peers, positions, &mut matched, &mut work)
+            .flat_pairs(
+                0,
+                peers,
+                positions,
+                &mut matched,
+                PairScan::with_checks(scorer.cell_size, super::ScoringChecks(None)),
+                &mut work
+            )
             .unwrap(),
         score
     );

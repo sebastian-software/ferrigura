@@ -282,3 +282,5 @@ fn graph_crossing_deltas_match_pinned_rebases_and_changes_on_both_edges() {
         assert_eq!((direct, incremental), (expected, expected), "step {step}");
     }
 }
+
+mod checked;

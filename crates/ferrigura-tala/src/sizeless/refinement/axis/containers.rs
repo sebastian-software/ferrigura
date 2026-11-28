@@ -21,7 +21,7 @@ pub(super) fn container_alignment_cost<E>(
     cancellation: Cancellation<'_>,
     map_cancellation: impl Fn(WorkError) -> E,
 ) -> Result<f64, E> {
-    let mut poll = ScoringPoll::new(cancellation).map_err(&map_cancellation)?;
+    let poll = ScoringPoll::new(cancellation).map_err(&map_cancellation)?;
     let mut total = 0.0;
     for (position, &first) in order.iter().take(order.len().saturating_sub(1)).enumerate() {
         poll.at(position).map_err(&map_cancellation)?;

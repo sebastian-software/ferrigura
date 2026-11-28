@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/placementcost/edge_length_session.go.
 
 use super::{Refinement, Work};
+use crate::limits::Cancellation;
 use crate::{Error, NodeGeometry};
 
 mod cache;
@@ -38,24 +39,34 @@ impl ScoredState {
 /// Swap and equidistance only move or resize existing boxes during the session.
 pub(super) struct EdgeLengthSession {
     hash_prefix: Vec<StateHash>,
-    flat_terms: Option<FlatTerms>,
-    crossing_topology: IncrementalCrossings,
+    topology: Option<SessionTopology>,
     base: Option<ScoredState>,
     trial: Option<ScoredState>,
+}
+
+struct SessionTopology {
+    flat_terms: Option<FlatTerms>,
+    crossings: IncrementalCrossings,
 }
 
 impl EdgeLengthSession {
     pub(super) fn new(refinement: &Refinement<'_>) -> Self {
         Self {
             hash_prefix: vec![refinement.edge_length_header(true)],
+            topology: None,
+            base: None,
+            trial: None,
+        }
+    }
+
+    fn topology(&mut self, refinement: &Refinement<'_>) -> &SessionTopology {
+        self.topology.get_or_insert_with(|| SessionTopology {
             flat_terms: refinement
                 .scorer
                 .has_flat_scoring_topology()
                 .then(|| FlatTerms::new(refinement)),
-            crossing_topology: IncrementalCrossings::new(refinement),
-            base: None,
-            trial: None,
-        }
+            crossings: IncrementalCrossings::new(refinement),
+        })
     }
 
     pub(super) fn score_base(
@@ -63,7 +74,7 @@ impl EdgeLengthSession {
         refinement: &Refinement<'_>,
         work: &mut Work,
     ) -> Result<f64, Error> {
-        self.score(refinement, work, true)
+        self.score(refinement, work, true, Cancellation::None)
     }
 
     pub(super) fn score_trial(
@@ -71,7 +82,7 @@ impl EdgeLengthSession {
         refinement: &Refinement<'_>,
         work: &mut Work,
     ) -> Result<f64, Error> {
-        self.score(refinement, work, false)
+        self.score(refinement, work, false, Cancellation::None)
     }
 
     fn score(
@@ -79,7 +90,16 @@ impl EdgeLengthSession {
         refinement: &Refinement<'_>,
         work: &mut Work,
         rebase: bool,
+        cancellation: Cancellation<'_>,
     ) -> Result<f64, Error> {
+        if matches!(cancellation, Cancellation::Poll(_)) {
+            return refinement.score_with_cancellation(work, true, cancellation);
+        }
+        self.topology(refinement);
+        let topology = self
+            .topology
+            .as_ref()
+            .expect("initialized scoring topology");
         let (hash, geometry, first_changed) = self.state(refinement);
         let cached = refinement.edge_length_cache.get(hash);
         if let Some(base) = self
@@ -112,14 +132,15 @@ impl EdgeLengthSession {
             return Ok(cached.value);
         }
         let used = work.0.used();
-        let (sum, terms) = if let Some(flat) = &self.flat_terms {
+        let (sum, terms) = if let Some(flat) = &topology.flat_terms {
             let (sum, terms) = flat.evaluate(refinement, &geometry, self.base.as_ref(), work)?;
             (sum, Some(terms))
         } else {
             (refinement.graph_score_sum(work, true)?, None)
         };
         let crossings =
-            self.crossing_topology
+            topology
+                .crossings
                 .evaluate(refinement, self.base.as_ref(), &geometry, work)?;
         let score = refinement
             .finish_graph_score(sum, crossings.count)
@@ -171,12 +192,12 @@ impl EdgeLengthSession {
             refinement.charge_crossings(work)?;
             return Ok(state.crossings.count);
         }
-        let Some(base) = &self.base else {
+        let (Some(base), Some(topology)) = (&self.base, &self.topology) else {
             return refinement.crossings(work);
         };
         let geometry: Vec<_> = refinement.nodes.iter().map(geometry_bits).collect();
-        Ok(self
-            .crossing_topology
+        Ok(topology
+            .crossings
             .evaluate(refinement, Some(base), &geometry, work)?
             .count)
     }

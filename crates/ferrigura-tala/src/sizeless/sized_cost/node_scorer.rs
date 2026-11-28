@@ -11,7 +11,9 @@ use crate::{Error, NodeGeometry, Point};
 mod tests;
 
 #[derive(Clone, Copy)]
-pub(super) struct ScoringChecks<'a>(Option<&'a dyn Fn() -> Result<(), Error>>);
+pub(in crate::sizeless) struct ScoringChecks<'a>(
+    pub(in crate::sizeless) Option<&'a dyn Fn() -> Result<(), Error>>,
+);
 
 impl<'a> ScoringChecks<'a> {
     const INTERVAL: usize = 64;

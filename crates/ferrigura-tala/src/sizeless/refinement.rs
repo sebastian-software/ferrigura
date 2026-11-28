@@ -14,14 +14,15 @@ use serde::Serialize;
 use super::compaction::Axis;
 use super::measured::MeasuredComponent;
 use super::sized_cost::clusters::ClusterLink;
-use super::sized_cost::{Bounds, EdgeCost};
+use super::sized_cost::{Bounds, EdgeCost, ScoringChecks};
 use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
-use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, order_ranks};
+use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_order_ranks};
 use crate::layout_graph::{
     Component, Direction, LayoutGraph, OrientationTrial, compound_child_fit_shift,
     compound_frame_inside, geometry::crossings::graph::graph_edge_crossings,
     tree_preprocess::TreePreprocess, wrap_compound_frame,
 };
+use crate::limits::{Cancellation, scoring::ScoringPoll};
 use crate::placement::{PackFrame, PackScope, repack_compound_scope};
 use crate::routing::LoopExtents;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, Point, valid_dimension};
@@ -538,6 +539,14 @@ impl<'a> Refinement<'a> {
         if graph.edges.len() > MAX_EDGES || graph.nodes.len() > MAX_NODES {
             return Err(Error::WorkLimit);
         }
+        Self::for_positioned_graph(graph, bodies, order)
+    }
+
+    fn for_positioned_graph(
+        graph: &Graph,
+        bodies: &[NodeGeometry],
+        order: PlacementOrder<'a>,
+    ) -> Result<Self, Error> {
         if graph.nodes.len() != bodies.len()
             || bodies.is_empty()
             || graph
@@ -589,7 +598,7 @@ impl<'a> Refinement<'a> {
         Ok(Self {
             nodes: bodies.to_vec(),
             order: order.obstacles,
-            ranks: order_ranks(bodies.len(), order.entities)?,
+            ranks: geometry_order_ranks(bodies.len(), order.entities)?,
             edge_length_cache: session::PlacementCostCache::new(bodies.len(), &edges),
             non_center_port_cost: Cell::new(0.0),
             edges,
@@ -663,6 +672,16 @@ impl<'a> Refinement<'a> {
         work: &mut Work,
         penalize_direction: bool,
     ) -> Result<f64, Error> {
+        self.score_with_cancellation(work, penalize_direction, Cancellation::None)
+    }
+
+    fn score_with_cancellation(
+        &self,
+        work: &mut Work,
+        penalize_direction: bool,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, Error> {
+        let poll = ScoringPoll::new(cancellation).map_err(|_| Error::Cancelled)?;
         let header = self.edge_length_header(penalize_direction);
         let hash = self.edge_length_cache.key(header, &self.nodes);
         if let Some(cached) = self.edge_length_cache.get(hash) {
@@ -670,7 +689,33 @@ impl<'a> Refinement<'a> {
             return Ok(cached.value);
         }
         let used = work.0.used();
-        let value = self.graph_score(work, penalize_direction)?.edge_length;
+        let value = if matches!(cancellation, Cancellation::None) {
+            self.graph_score(work, penalize_direction)?.edge_length
+        } else {
+            let check = || poll.check().map_err(|_| Error::Cancelled);
+            let checks = ScoringChecks(Some(&check));
+            let mut sum = 0.0;
+            for &node in self.order {
+                let edge = self.scorer.score_with_checks(
+                    node,
+                    &self.nodes,
+                    work,
+                    penalize_direction,
+                    checks,
+                )?;
+                // ColumnCrossingCost has a preflight even for ordinary non-tables.
+                ScoringPoll::new(cancellation).map_err(|_| Error::Cancelled)?;
+                let symmetry = self
+                    .scorer
+                    .symmetry_with_checks(node, &self.nodes, work, checks)?;
+                let value = edge - self.scorer.global_symmetry_credit(node, symmetry);
+                check()?;
+                sum += value;
+            }
+            let crossings = self.crossings_with_cancellation(work, cancellation)?;
+            check()?;
+            self.finish_graph_score(sum, crossings).edge_length
+        };
         self.edge_length_cache
             .store(hash, value, work.0.used() - used);
         Ok(value)
@@ -718,11 +763,19 @@ impl<'a> Refinement<'a> {
     }
 
     fn crossings(&self, work: &mut Work) -> Result<u32, Error> {
+        self.crossings_with_cancellation(work, Cancellation::None)
+    }
+
+    fn crossings_with_cancellation(
+        &self,
+        work: &mut Work,
+        cancellation: Cancellation<'_>,
+    ) -> Result<u32, Error> {
         self.charge_crossings(work)?;
         let crossings = graph_edge_crossings(
             self.edges.iter().copied().map(Some),
             |node| Some((self.crossing_level(node), self.center(node))),
-            crate::limits::Cancellation::None,
+            cancellation,
         )
         .map_err(|_| Error::Cancelled)?;
         u32::try_from(crossings).map_err(|_| Error::WorkLimit)

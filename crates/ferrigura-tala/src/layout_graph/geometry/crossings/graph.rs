@@ -50,7 +50,7 @@ impl GraphCrossingScratch {
         positioned: impl Fn(usize) -> Option<(usize, Point)>,
         cancellation: Cancellation<'_>,
     ) -> Result<i64, WorkError> {
-        let mut poll = ScoringPoll::new(cancellation)?;
+        let poll = ScoringPoll::new(cancellation)?;
         let lease = ScratchLease(self);
         for (index, endpoints) in edges.into_iter().enumerate() {
             poll.at(index)?;
@@ -76,7 +76,7 @@ impl GraphCrossingScratch {
         let mut total = 0;
         let active = lease.0.level_slots.len();
         for group in &lease.0.groups[..active] {
-            total += count_group(group, &mut poll)?;
+            total += count_group(group, &poll)?;
         }
         poll.check()?;
         Ok(total)
@@ -117,7 +117,7 @@ impl Drop for ScratchLease<'_> {
     }
 }
 
-fn count_group(group: &[PositionedEdge], poll: &mut ScoringPoll<'_>) -> Result<i64, WorkError> {
+fn count_group(group: &[PositionedEdge], poll: &ScoringPoll<'_>) -> Result<i64, WorkError> {
     let mut count = 0;
     for (index, first) in group.iter().take(group.len().saturating_sub(1)).enumerate() {
         poll.at(index)?;
