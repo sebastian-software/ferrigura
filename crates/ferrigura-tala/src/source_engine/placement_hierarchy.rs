@@ -102,7 +102,7 @@ fn visit(
     observe(arena, root, Boundary::ChildOrder(children_graph, &order));
 
     for child in order {
-        if arena.node_state[child].has_hierarchy {
+        if arena.node_state[child].hierarchy.is_some() {
             continue;
         }
         if arena.node_state[child].is_container {

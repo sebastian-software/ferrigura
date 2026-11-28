@@ -61,7 +61,6 @@ pub(crate) struct NodeState {
     pub(crate) source_shape: Option<D2ShapeKind>,
     pub(crate) is_cluster_vessel: bool,
     pub(crate) is_container: bool,
-    pub(crate) has_hierarchy: bool,
     pub(crate) margin: [f64; 4],
     pub(crate) padding: [f64; 4],
     pub(crate) force_hierarchy: bool,

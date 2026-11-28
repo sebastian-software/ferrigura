@@ -99,7 +99,8 @@ impl GraphArena {
             for (index, &first) in nodes.iter().enumerate() {
                 for &second in &nodes[index + 1..] {
                     guard.step()?;
-                    if self.node_state[first].has_hierarchy || self.node_state[second].has_hierarchy
+                    if self.node_state[first].hierarchy.is_some()
+                        || self.node_state[second].hierarchy.is_some()
                     {
                         continue;
                     }
@@ -130,7 +131,7 @@ impl GraphArena {
             .original_to
             .and_then(|node| self.near_group_vessel(node));
         let shallow = |node: Option<usize>| {
-            let parent = node.and_then(|node| self.near_ancestry_parent(node));
+            let parent = node.and_then(|node| self.ancestry_parent(node));
             parent.is_none() || parent == root
         };
         let direct = shallow(from) && shallow(to);
@@ -165,19 +166,6 @@ impl GraphArena {
         }
     }
 
-    fn near_ancestry_parent(&self, node: usize) -> Option<usize> {
-        let state = &self.node_state[node];
-        self.ordered_graph.nodes[node].parent.or_else(|| {
-            if let Some(cluster) = state.cluster {
-                self.cluster_records[cluster.0].vessel
-            } else {
-                state
-                    .sequence
-                    .and_then(|sequence| self.sequence_records[sequence.0].vessel)
-            }
-        })
-    }
-
     fn is_near_descendant(
         &self,
         mut node: Option<usize>,
@@ -192,7 +180,7 @@ impl GraphArena {
             if slot == ancestor {
                 return Ok(true);
             }
-            node = self.near_ancestry_parent(slot);
+            node = self.ancestry_parent(slot);
         }
     }
 

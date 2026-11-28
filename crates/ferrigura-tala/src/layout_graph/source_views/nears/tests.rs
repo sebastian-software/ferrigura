@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use super::super::tests::arena;
+use super::super::{HierarchyId, HierarchyView, tests::arena};
 use super::*;
 use crate::limits::{CancelReason, WorkErrorKind};
 
@@ -46,6 +46,18 @@ fn nested() -> (GraphArena, [SourceEdgeAbduction; 3]) {
     (graph, [connect(0, 5), connect(1, 5), connect(2, 5)])
 }
 
+fn hierarchy(arena: &mut GraphArena, nodes: [usize; 2]) {
+    let id = HierarchyId(arena.hierarchy_records.len());
+    let levels = nodes.into_iter().zip(0..).collect();
+    arena.hierarchy_records.push(HierarchyView {
+        levels,
+        level_count: nodes.len(),
+    });
+    for node in nodes {
+        arena.node_state[node].hierarchy = Some(id);
+    }
+}
+
 fn work(limit: i64) -> WorkGuard<'static> {
     WorkGuard::new(Cancellation::None, "AssignNears", limit).unwrap()
 }
@@ -79,8 +91,7 @@ fn assign_nears_groups_the_direct_children_of_nested_endpoints() {
 #[test]
 fn assign_nears_skips_hierarchy_members() {
     let (mut graph, abductions) = direct(0);
-    graph.node_state[0].has_hierarchy = true;
-    graph.node_state[1].has_hierarchy = true;
+    hierarchy(&mut graph, [0, 1]);
     graph
         .assign_nears(graph.root(), Some(3), &abductions, Cancellation::None)
         .unwrap();
@@ -91,8 +102,7 @@ fn assign_nears_skips_hierarchy_members() {
 #[test]
 fn assign_nears_keeps_direct_children_near_under_a_hierarchy() {
     let (mut graph, abductions) = nested();
-    graph.node_state[1].has_hierarchy = true;
-    graph.node_state[2].has_hierarchy = true;
+    hierarchy(&mut graph, [1, 2]);
     graph
         .assign_nears(graph.root(), Some(4), &abductions, Cancellation::None)
         .unwrap();

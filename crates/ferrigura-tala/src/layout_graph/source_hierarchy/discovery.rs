@@ -224,11 +224,11 @@ impl Component<'_> {
             if !is_structural_edge(edge) {
                 continue;
             }
-            if abduction.original_from.is_some() {
-                *abducted.entry(abduction.current_from).or_default() += 1;
+            if let (Some(_), Some(current)) = (abduction.original_from, abduction.current_from) {
+                *abducted.entry(current).or_default() += 1;
             }
-            if abduction.original_to.is_some() {
-                *abducted.entry(abduction.current_to).or_default() += 1;
+            if let (Some(_), Some(current)) = (abduction.original_to, abduction.current_to) {
+                *abducted.entry(current).or_default() += 1;
             }
         }
         unique.iter().copied().any(|node| {
