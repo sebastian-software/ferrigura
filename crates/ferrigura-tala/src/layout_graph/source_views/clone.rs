@@ -36,6 +36,16 @@ impl From<WorkError> for CloneError {
     }
 }
 
+impl CloneError {
+    pub(crate) fn into_layout_error(self) -> crate::Error {
+        match self {
+            Self::Work(error) => error.into_layout_error(),
+            Self::Preflight(error) => error.into_layout_error(),
+            _ => crate::Error::InvalidGraph,
+        }
+    }
+}
+
 impl GraphArena {
     /// Copies the source view's engine records into an independent seed arena.
     pub(crate) fn clone_source_view(

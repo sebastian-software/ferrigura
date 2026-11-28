@@ -14,7 +14,6 @@ use crate::{Error, Point};
 mod guard;
 mod ordinary;
 use guard::{LabelWork, MAX_WORK};
-#[cfg(test)]
 pub(crate) use ordinary::CaptionAlignment;
 use ordinary::clusters::ClusterSearch;
 pub(crate) use ordinary::place_new_edges;

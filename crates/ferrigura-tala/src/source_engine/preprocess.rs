@@ -8,6 +8,9 @@ use crate::labeling::PADDING;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::ovg_seed::D2ShapeKind;
 
+mod arena;
+pub(super) use arena::apply_to_view;
+
 const INSIDE_TOP_CENTER: i8 = 14;
 const INSIDE_MIDDLE_CENTER: i8 = 17;
 const INSIDE_BOTTOM_CENTER: i8 = 20;

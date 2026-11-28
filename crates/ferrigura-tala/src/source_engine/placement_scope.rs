@@ -3,7 +3,7 @@
 
 use crate::layout_graph::{
     Direction, LayoutGraph, Shape,
-    source_views::{GraphArena, SplitError, SplitOptions, ViewId},
+    source_views::{CloneError, GraphArena, SplitError, SplitOptions, ViewId},
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::sizeless::{PlacementOrder, source::OrthogonalScope};
@@ -163,9 +163,13 @@ impl PreparedPlacementScope {
 /// pipeline has supplied container-specific processing. Views are split using
 /// the same arena operation as the eventual placement stage.
 pub(crate) fn measured_root_scopes(input: &Graph) -> Result<Vec<PreparedPlacementScope>, Error> {
-    let mut arena = GraphArena::from_layout_graph(LayoutGraph::translate(input)?);
+    let authored = GraphArena::from_layout_graph(LayoutGraph::translate(input)?);
+    let mut arena = authored
+        .clone_source_view(authored.root(), Some(Cancellation::None))
+        .map_err(CloneError::into_layout_error)?;
     let root = arena.root();
     super::apply_prescale(&mut arena, root);
+    super::preprocess::apply_to_view(&mut arena, root);
     let mut guard = WorkGuard::new(
         Cancellation::None,
         "PlaceNodes",
@@ -184,6 +188,7 @@ pub(crate) fn measured_root_scopes(input: &Graph) -> Result<Vec<PreparedPlacemen
         )
         .map_err(|error| match error {
             SplitError::Work(error) => error.into_layout_error(),
+            SplitError::Preflight(error) => error.into_layout_error(),
             SplitError::NodeOwnershipLimit => Error::WorkLimit,
             SplitError::MissingOwner | SplitError::MissingTreeSentinel => Error::InvalidGraph,
         })?;

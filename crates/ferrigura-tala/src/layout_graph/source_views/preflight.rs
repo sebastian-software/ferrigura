@@ -28,6 +28,20 @@ pub(crate) enum PreflightError {
     TreeIndex,
 }
 
+impl PreflightError {
+    pub(crate) fn into_layout_error(self) -> crate::Error {
+        match self {
+            Self::Work(error) => error.into_layout_error(),
+            Self::NodeLimit
+            | Self::EdgeLimit
+            | Self::RoutePointLimit
+            | Self::ReferenceLimit
+            | Self::Depth(_) => crate::Error::WorkLimit,
+            _ => crate::Error::InvalidGraph,
+        }
+    }
+}
+
 impl From<WorkError> for PreflightError {
     fn from(error: WorkError) -> Self {
         Self::Work(error)
