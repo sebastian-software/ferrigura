@@ -66,7 +66,13 @@ pub fn balance_positioned_routes(
         rail: work,
         independent_reversal: None,
     };
-    run_balance(nodes, &mut staged, &first_pass, &mut balance_work)?;
+    run_balance(
+        nodes,
+        &mut staged,
+        &first_pass,
+        Default::default(),
+        &mut balance_work,
+    )?;
     let mut selected = Vec::new();
     let mut fixed_pass = Vec::with_capacity(edges.len());
     for (index, (edge, policy)) in staged.iter().zip(edge_policy).enumerate() {
@@ -95,6 +101,7 @@ pub fn balance_positioned_routes(
             nodes,
             &mut candidate,
             &fixed_pass,
+            Default::default(),
             &mut BalanceWork {
                 rail: work,
                 independent_reversal: None,

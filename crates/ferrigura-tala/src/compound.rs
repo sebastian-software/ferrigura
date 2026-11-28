@@ -982,6 +982,11 @@ fn complete(
         edge.points = path;
     }
     let shapes = topology.shape_ports();
+    let membership = cluster_membership(layout.nodes.len(), clusters)?;
+    let arrangements: Vec<_> = clusters
+        .iter()
+        .map(|cluster| (cluster.arrangement == cluster.desired).then_some(cluster.arrangement))
+        .collect();
     if shapes.is_some() {
         let texts = topology.initialized_node_labels(graph, &layout.nodes);
         balance_shape_ports(
@@ -990,7 +995,7 @@ fn complete(
             &texts,
         )?;
     } else {
-        crate::balance::balance_translated(graph, &mut layout)?;
+        crate::balance::balance_translated(graph, &mut layout, &membership, &arrangements)?;
     }
     if ranks.is_none() {
         crate::placement::pack_compounds(graph, &mut layout)?;
@@ -1005,12 +1010,7 @@ fn complete(
     }
     let mut paths = take_paths(&mut layout.edges);
     if !clusters.is_empty() {
-        let membership = cluster_membership(layout.nodes.len(), clusters)?;
         let mut branch_work = MAX_SELECTED_ROUTE_WORK;
-        let arrangements: Vec<_> = clusters
-            .iter()
-            .map(|cluster| (cluster.arrangement == cluster.desired).then_some(cluster.arrangement))
-            .collect();
         fix_cluster_edge_branching(
             &layout.nodes,
             BranchTopology {

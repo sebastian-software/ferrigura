@@ -1,0 +1,36 @@
+{
+  "direction": "RL",
+  "edges": [
+    {"id": "L_A_B_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "A", "sourceArrow": false, "target": "B", "targetArrow": true},
+    {"id": "L_B_C_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "B", "sourceArrow": false, "target": "C", "targetArrow": true},
+    {"id": "L_C_A_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "C", "sourceArrow": false, "target": "A", "targetArrow": true},
+    {"id": "L_Peer1_Peer0_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Peer1", "sourceArrow": false, "target": "Peer0", "targetArrow": true},
+    {"id": "L_Peer0_Peer2_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Peer0", "sourceArrow": false, "target": "Peer2", "targetArrow": true},
+    {"id": "L_Peer1_Peer3_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Peer1", "sourceArrow": false, "target": "Peer3", "targetArrow": true},
+    {"id": "L_Peer3_Frame_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Peer3", "sourceArrow": false, "target": "Frame", "targetArrow": true},
+    {"id": "L_Peer1_Peer3_2", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Peer1", "sourceArrow": false, "target": "Peer3", "targetArrow": true},
+    {"id": "L_Peer1_Peer2_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Peer1", "sourceArrow": false, "target": "Peer2", "targetArrow": true},
+    {"id": "L_Peer1_Peer2_2", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Peer1", "sourceArrow": false, "target": "Peer2", "targetArrow": true},
+    {"id": "L_Peer0_Frame_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Peer0", "sourceArrow": false, "target": "Frame", "targetArrow": true},
+    {"id": "L_Peer0_Frame_2", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Peer0", "sourceArrow": false, "target": "Frame", "targetArrow": true},
+    {"id": "L_Peer0_Frame_3", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Peer0", "sourceArrow": false, "target": "Frame", "targetArrow": true},
+    {"id": "L_Peer0_Peer3_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Peer0", "sourceArrow": false, "target": "Peer3", "targetArrow": true},
+    {"id": "L_Peer2_Frame_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Peer2", "sourceArrow": false, "target": "Frame", "targetArrow": true},
+    {"id": "L_Campus_Outside1_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Campus", "sourceArrow": false, "target": "Outside1", "targetArrow": true},
+    {"id": "L_Outside1_Outside2_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Outside1", "sourceArrow": false, "target": "Outside2", "targetArrow": true},
+    {"id": "L_Outside2_Campus_0", "label": "", "labelHeight": 0.0, "labelWidth": 0.0, "source": "Outside2", "sourceArrow": false, "target": "Campus", "targetArrow": true}
+  ],
+  "nodes": [
+    {"direction": null, "height": 0.0, "id": "Campus", "isGroup": true, "label": "Campus", "labelHeight": 17.0, "labelWidth": 50.359375, "parentId": null, "shape": "rect", "width": 0.0},
+    {"direction": null, "height": 0.0, "id": "Frame", "isGroup": true, "label": "Frame", "labelHeight": 17.0, "labelWidth": 38.765625, "parentId": "Campus", "shape": "rect", "width": 0.0},
+    {"direction": null, "height": 41.0, "id": "A", "isGroup": false, "label": "A", "labelHeight": 0.0, "labelWidth": 0.0, "parentId": "Frame", "shape": "squareRect", "width": 152.0},
+    {"direction": null, "height": 41.0, "id": "B", "isGroup": false, "label": "B", "labelHeight": 0.0, "labelWidth": 0.0, "parentId": "Frame", "shape": "squareRect", "width": 152.0},
+    {"direction": null, "height": 41.0, "id": "C", "isGroup": false, "label": "C", "labelHeight": 0.0, "labelWidth": 0.0, "parentId": "Frame", "shape": "squareRect", "width": 152.0},
+    {"direction": null, "height": 128.0, "id": "Peer1", "isGroup": false, "label": "Peer1", "labelHeight": 0.0, "labelWidth": 0.0, "parentId": "Campus", "shape": "squareRect", "width": 152.0},
+    {"direction": null, "height": 128.0, "id": "Peer0", "isGroup": false, "label": "Peer0", "labelHeight": 0.0, "labelWidth": 0.0, "parentId": "Campus", "shape": "squareRect", "width": 152.0},
+    {"direction": null, "height": 88.0, "id": "Peer2", "isGroup": false, "label": "Peer2", "labelHeight": 0.0, "labelWidth": 0.0, "parentId": "Campus", "shape": "squareRect", "width": 152.0},
+    {"direction": null, "height": 88.0, "id": "Peer3", "isGroup": false, "label": "Peer3", "labelHeight": 0.0, "labelWidth": 0.0, "parentId": "Campus", "shape": "squareRect", "width": 152.0},
+    {"direction": null, "height": 41.0, "id": "Outside1", "isGroup": false, "label": "Outside1", "labelHeight": 0.0, "labelWidth": 0.0, "parentId": null, "shape": "squareRect", "width": 152.0},
+    {"direction": null, "height": 41.0, "id": "Outside2", "isGroup": false, "label": "Outside2", "labelHeight": 0.0, "labelWidth": 0.0, "parentId": null, "shape": "squareRect", "width": 152.0}
+  ]
+}

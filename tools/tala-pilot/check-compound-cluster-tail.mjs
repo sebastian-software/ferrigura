@@ -1,4 +1,4 @@
-// Replay the route tail of authored compounds after root-cluster restoration.
+// Replay the route tail of authored compounds after leaf-cluster restoration.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -15,7 +15,14 @@ assert(
 );
 const fixtures = JSON.parse(
   await readFile(new URL('fixtures/compound-clusters.json', import.meta.url), 'utf8')
-);
+).map((fixture) => ({ name: fixture.name, graph: measured(fixture) }));
+const nested = 'with-separated-cluster-lanes';
+fixtures.push({
+  name: nested,
+  graph: JSON.parse(
+    await readFile(new URL(`fixtures/nested-clusters/${nested}.measured.json`, import.meta.url), 'utf8')
+  ),
+});
 const prefix = 'TALA_PILOT_CLUSTER_WORKSPACE ';
 let routed = 0;
 let rejoined = 0;
@@ -23,7 +30,7 @@ let scored = 0;
 let adjusted = 0;
 let crosshatched = 0;
 for (const fixture of fixtures) {
-  const graph = measured(fixture);
+  const { graph } = fixture;
   const options = {
     input: JSON.stringify(graph),
     encoding: 'utf8',
