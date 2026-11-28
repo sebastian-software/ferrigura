@@ -829,6 +829,9 @@ fn refine_grouped_compound(
     };
 
     let topology = graph.tree_preprocess()?;
+    if topology.nodes.len() != graph.nodes.len() || topology.edges.len() != graph.edges.len() {
+        return Err(Error::UnsupportedGraph);
+    }
     let (placed, mut grouped) =
         compound_placement::workspace::place_grouped(graph, &topology, seed, orientation)?;
     let active = grouped.project_layout(graph)?;

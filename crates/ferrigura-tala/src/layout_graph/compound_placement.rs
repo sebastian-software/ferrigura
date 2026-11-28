@@ -17,6 +17,7 @@ pub(super) mod leaf;
 mod near_assignment;
 pub(super) mod orientation;
 pub(super) mod routing;
+mod trees;
 pub(super) mod workspace;
 pub use fitting::{FittedContainer, PlacedBody, PlacedContainer};
 pub use herding::HerdSide;

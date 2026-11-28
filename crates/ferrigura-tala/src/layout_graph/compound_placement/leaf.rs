@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use super::fitting::{fit, position_children};
 use super::orientation::{OrientationTrial, direct_compound_component, orient_source_interior};
+use super::trees::{RestoredScope, ScopeTrees};
 use super::{
     FittedContainer, Herds, MAX_NEAR_WORK, NodeNears, PlacedBody, Scope, ScopePlan, Visit,
 };
@@ -64,6 +65,7 @@ pub(in crate::layout_graph) fn place_all(
         interiors: &HashMap::new(),
         common_uncles: &common_uncles,
         clusters: ScopedClusters::default(),
+        trees: None,
     };
     let mut positioned: HashMap<_, _> = positioned_frames
         .iter()
@@ -120,6 +122,7 @@ pub(in crate::layout_graph) fn place_all(
     Ok(placed)
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct LocalInputs<'a> {
     pub input: &'a Graph,
     pub graph: &'a LayoutGraph,
@@ -129,6 +132,7 @@ pub(super) struct LocalInputs<'a> {
     pub interiors: &'a HashMap<i64, Vec<PlacedBody>>,
     pub common_uncles: &'a [Option<Arc<[usize]>>],
     pub clusters: ScopedClusters<'a>,
+    pub trees: Option<&'a ScopeTrees<'a>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -142,6 +146,7 @@ pub(super) struct ScopedChildren {
     pub fences: Vec<(i64, Option<HerdFence>)>,
     pub mirrored: HashMap<i64, Vec<PlacedBody>>,
     pub clusters: Vec<ClusterRefinement>,
+    pub restored: RestoredScope,
 }
 
 pub(super) fn place_children(
@@ -152,7 +157,7 @@ pub(super) fn place_children(
     seed: i64,
     orientation: &mut OrientationTrial,
 ) -> Result<ScopedChildren, Error> {
-    let siblings: Vec<_> = scope.nodes.iter().map(|id| state.node_slots[id]).collect();
+    let mut siblings: Vec<_> = scope.nodes.iter().map(|id| state.node_slots[id]).collect();
     let direction = scope.container.map_or(state.graph.direction, |id| {
         state.graph.nodes[state.node_slots[&id]].direction
     });
@@ -163,8 +168,10 @@ pub(super) fn place_children(
     let mut fences = Vec::with_capacity(scope.nodes.len());
     let mut mirrored = HashMap::new();
     let mut clusters = Vec::new();
+    let mut restored = RestoredScope::default();
+    let mut restored_edge_slots = Vec::new();
     for component in &components {
-        let part = MeasuredComponent::project_scope(
+        let mut part = MeasuredComponent::project_scope(
             state.input,
             state.graph,
             component,
@@ -237,7 +244,6 @@ pub(super) fn place_children(
                 scoped_container: scope.container.is_some(),
             },
         )?;
-        let global_slot = |local: usize| state.node_slots[&part.node_ids[local]];
         let mut local_clusters = state
             .clusters
             .refinements
@@ -263,6 +269,54 @@ pub(super) fn place_children(
                 &mut cluster_links,
             )?;
         }
+        fences.extend(part.node_ids.iter().copied().zip(placed.fences));
+        if let Some(trees) = state.trees
+            && let Some(attached) = trees.restore(
+                scope.container,
+                &part.node_ids,
+                component
+                    .edges
+                    .iter()
+                    .map(|&edge| state.graph.edges[edge].id),
+                &placed.nodes,
+            )?
+        {
+            let mut expanded = Component {
+                nodes: component.nodes.clone(),
+                edges: component.edges.clone(),
+            };
+            let member_slots = attached
+                .ordered_members
+                .iter()
+                .map(|&node| state.node_slots[&trees.node_id(node)]);
+            let edge_slots = attached
+                .ordered_edges
+                .iter()
+                .map(|&edge| state.edge_slots[&trees.edge_id(edge)]);
+            siblings.extend(member_slots.clone());
+            expanded.nodes.extend(member_slots);
+            restored_edge_slots.extend(edge_slots.clone());
+            expanded.edges.extend(edge_slots);
+            part = MeasuredComponent::project_scope(
+                state.input,
+                state.graph,
+                &expanded,
+                &siblings,
+                direction,
+            );
+            // The owning graph has taken back the tree members by the time
+            // Direct counts edges incident to the local graph's children.
+            (part.graph.edges, part.edge_owners) = std::mem::take(&mut part.graph.edges)
+                .into_iter()
+                .zip(std::mem::take(&mut part.edge_owners))
+                .filter(|(_, owners)| owners.iter().any(|&node| node < component.nodes.len()))
+                .unzip();
+            placed.nodes = attached.bodies;
+            restored.members.extend(attached.ordered_members);
+            restored.edges.extend(attached.ordered_edges);
+            restored.owner_order.extend(attached.owner_order);
+        }
+        let global_slot = |local: usize| state.node_slots[&part.node_ids[local]];
         let axes = if let Some((descendants, _)) = &geometry {
             let directed = direct_compound_component(
                 state,
@@ -285,7 +339,6 @@ pub(super) fn place_children(
             }
             clusters.push(cluster);
         }
-        fences.extend(part.node_ids.iter().copied().zip(placed.fences));
         numeric_ids.extend(part.node_ids);
         boxes.push(placed.nodes);
     }
@@ -295,6 +348,7 @@ pub(super) fn place_children(
             .edges
             .iter()
             .map(|edge| state.edge_slots[&edge.id])
+            .chain(restored_edge_slots)
             .collect(),
     };
     let master =
@@ -319,6 +373,7 @@ pub(super) fn place_children(
         fences,
         mirrored,
         clusters,
+        restored,
     })
 }
 
