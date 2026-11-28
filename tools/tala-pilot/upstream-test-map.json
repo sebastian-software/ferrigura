@@ -793,6 +793,12 @@
   "internal/placementcost/symmetry_test.go#TestSourceArrowDistanceMatchesEquivalentTargetArrow": [
     "sizeless::sized_cost::label_counts::tests::source_arrow_and_reversed_target_arrow_have_identical_direction_cost"
   ],
+  "internal/proximity/hubs_cancellation_test.go#TestAddHubsMidLoopCancellationIsAtomic": [
+    "layout_graph::source_views::hubs::tests::add_hubs_cancellation_leaves_the_original_shared_map"
+  ],
+  "internal/proximity/proximity_test.go#TestAddHubsFindsLeafSpokesInSameContainer": [
+    "layout_graph::source_views::hubs::tests::add_hubs_finds_leaf_spokes_in_same_container"
+  ],
   "internal/proximity/common_uncle_test.go#TestCommonUncleTieAcrossContainers": [
     "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery"
   ],

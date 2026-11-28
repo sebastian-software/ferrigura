@@ -296,13 +296,7 @@ impl GraphArena {
         check_parents(nodes, raw, "container parent", guard)?;
         check_parents(
             nodes,
-            |node| {
-                let (cluster, sequence) = members(node);
-                cluster
-                    .filter(|&vessel| self.node_state[vessel].graph.is_some())
-                    .or_else(|| sequence.filter(|&vessel| self.node_state[vessel].graph.is_some()))
-                    .map_or_else(|| raw(node), raw)
-            },
+            |node| self.owning_container(node),
             "effective container parent",
             guard,
         )?;

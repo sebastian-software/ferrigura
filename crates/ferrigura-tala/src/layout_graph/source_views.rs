@@ -13,6 +13,8 @@ mod abduction;
 pub(super) use abduction::Endpoint;
 mod clone;
 pub(crate) use clone::CloneError;
+mod hubs;
+pub(crate) use hubs::AddHubsError;
 mod preflight;
 mod snapshot;
 pub(crate) use snapshot::SnapshotError;
@@ -319,6 +321,27 @@ impl GraphArena {
 
     pub(crate) fn replace_sequences(&mut self, view: ViewId, entries: SequenceMap) {
         self.views[view.0].entities.sequences = self.tables.sequences.insert(entries);
+    }
+
+    pub(crate) fn hubs(&self, view: ViewId) -> &HashMap<usize, Vec<usize>> {
+        self.tables.hubs.get(self.view(view).entities.hubs)
+    }
+
+    pub(crate) fn owning_container(&self, node: usize) -> Option<usize> {
+        let state = &self.node_state[node];
+        let active = |vessel: &usize| self.node_state[*vessel].graph.is_some();
+        let owner = state
+            .cluster
+            .and_then(|id| self.cluster_records[id.0].vessel)
+            .filter(active)
+            .or_else(|| {
+                state
+                    .sequence
+                    .and_then(|id| self.sequence_records[id.0].vessel)
+                    .filter(active)
+            })
+            .unwrap_or(node);
+        self.ordered_graph.nodes[owner].parent
     }
 
     pub(crate) fn directions(&self, view: ViewId) -> &HashMap<Option<usize>, Direction> {
