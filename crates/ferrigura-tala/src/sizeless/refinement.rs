@@ -17,9 +17,9 @@ use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, order_ranks};
 use crate::layout_graph::{
-    Component, Direction, LayoutGraph, OrientationTrial, compound_child_fit_shift, compound_frame_inside,
-    geometry::crossings::graph::graph_edge_crossings, tree_preprocess::TreePreprocess,
-    wrap_compound_frame,
+    Component, Direction, LayoutGraph, OrientationTrial, compound_child_fit_shift,
+    compound_frame_inside, geometry::crossings::graph::graph_edge_crossings,
+    tree_preprocess::TreePreprocess, wrap_compound_frame,
 };
 use crate::placement::{PackFrame, PackScope, repack_compound_scope};
 use crate::routing::LoopExtents;
