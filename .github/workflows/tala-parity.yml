@@ -276,6 +276,12 @@ jobs:
             --trace "$RUNNER_TEMP/tala-clusters-reference" \
             --ferrigura target/debug/examples/tala_pilot \
             --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare straight-route transactions with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: node tools/tala-pilot/check-straight-fallback.mjs .tala-reference
       - name: Compare scores on the upstream completed-layout corpus
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

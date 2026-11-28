@@ -7,17 +7,18 @@
 // See internal/routing/{coordinator,standalone_route_guard,cluster_route_guard,
 // geometry,cost,tuning}.go and internal/nodeshape/shape.go.
 
-use super::super::RouteScan;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
 use crate::balance::non_shared_crossing;
+use crate::limits::Cancellation;
 use crate::{Error, NodeGeometry, Point};
 
-use super::super::grid::{Direction, Segment, charge};
+use super::super::grid::{Direction, Segment};
 use super::super::point_key;
-use super::super::slingshot::{Orientation, step};
+use super::super::slingshot::Orientation;
 use super::history::can_share;
+use super::work::{GuardedScan, RouteScan};
 use super::{CROSSING_MULTIPLIER, FlatSearch, OrdinaryEdge, Rectangle, euclidean};
 
 const NON_ORTHOGONAL_FACTOR: f64 = 4.0;
@@ -60,6 +61,22 @@ impl FlatSearch<'_> {
         self.straight_edges_fallback_except(edges, routes, &[], &[], &[], work)
     }
 
+    /// Tries straight replacements with cancellation before publication.
+    ///
+    /// # Errors
+    /// Returns invalid geometry, budget exhaustion, or cancellation. Failure
+    /// leaves all of the original route allocations and points intact.
+    pub fn straight_edges_fallback_with_cancellation(
+        &self,
+        edges: &[OrdinaryEdge],
+        routes: &mut [Vec<Point>],
+        work: &mut usize,
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        let mut work = GuardedScan::new(work, cancellation).with_poll_every_step();
+        self.straight_edges_fallback_except(edges, routes, &[], &[], &[], &mut work)
+    }
+
     pub(crate) fn straight_edges_fallback_except(
         &self,
         edges: &[OrdinaryEdge],
@@ -90,36 +107,40 @@ impl FlatSearch<'_> {
         policies: StraightPolicies<'_>,
         work: &mut impl RouteScan,
     ) -> Result<(), Error> {
+        work.check()?;
         if edges.len() != routes.len() || routes.iter().any(|points| points.len() < 2) {
             return Err(Error::InvalidGraph);
         }
-        let mut staged = routes.to_vec();
+        self.scan_clusters(None, work)?;
+        let mut staged = None;
         for index in requested {
             let edge = edges.get(index).ok_or(Error::InvalidGraph)?;
-            step(work)?;
+            work.step()?;
             if policies.fixed.get(index) == Some(&true)
                 || policies
                     .ranked
                     .get(edge.owners[0])
                     .is_some_and(Option::is_some)
-                || edge
-                    .owners
-                    .iter()
-                    .any(|&node| policies.clustered.get(node).is_some_and(Option::is_some))
+                || edge.owners.iter().any(|&node| {
+                    self.clusters.is_member(node)
+                        || policies.clustered.get(node).is_some_and(Option::is_some)
+                })
             {
                 continue;
             }
+            let staged = staged.get_or_insert_with(|| routes.to_vec());
+            work.step()?;
             let original = &staged[index];
             let previous = edges
                 .iter()
-                .zip(&staged)
+                .zip(&*staged)
                 .map(|(edge, points)| ExistingLine { edge, points })
                 .collect::<Vec<_>>();
-            step(work)?;
-            let original_cost = estimated_route_cost(original, &previous, Some(index), work)?;
-            let mut other_routes = previous;
-            other_routes.remove(index);
-            let Some(replacement) = self.straight_line(edge, &other_routes, work)? else {
+            let original_cost =
+                estimated_route_cost(original, scan_routes(&previous, Some(index)), work)?;
+            let Some(replacement) =
+                self.straight_line_guarded(edge, &previous, Some(index), work)?
+            else {
                 continue;
             };
             let mut cost = replacement.cost;
@@ -127,12 +148,19 @@ impl FlatSearch<'_> {
             {
                 cost /= NON_ORTHOGONAL_FACTOR;
             }
-            step(work)?;
+            work.step()?;
             if cost < original_cost {
                 staged[index] = replacement.ports.to_vec();
             }
         }
-        routes.clone_from_slice(&staged);
+        if let Some(staged) = staged {
+            work.check()?;
+            for (route, points) in routes.iter_mut().zip(staged) {
+                if *route != points {
+                    *route = points;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -149,7 +177,17 @@ impl FlatSearch<'_> {
         existing: &[ExistingLine<'_>],
         work: &mut impl RouteScan,
     ) -> Result<Option<StraightRoute>, Error> {
-        step(work)?;
+        self.straight_line_guarded(edge, existing, None, work)
+    }
+
+    fn straight_line_guarded(
+        &self,
+        edge: &OrdinaryEdge,
+        existing: &[ExistingLine<'_>],
+        current: Option<usize>,
+        work: &mut impl RouteScan,
+    ) -> Result<Option<StraightRoute>, Error> {
+        work.step()?;
         let [source, target] = edge.owners;
         if source < self.nearby || target < self.nearby {
             return Err(Error::InvalidGraph);
@@ -171,31 +209,41 @@ impl FlatSearch<'_> {
                 orientations[side],
             )
         });
-        let ports = [
+        let mut ports = [
             port_edges(existing, source, work)?,
             port_edges(existing, target, work)?,
         ];
-        for route in existing {
-            step(work)?;
-            charge(work, route.points.len())?;
+        for edges in ports.iter_mut().flat_map(HashMap::values_mut) {
+            for _ in edges.iter() {
+                work.step()?;
+            }
+            edges.retain(|&index| current != Some(index));
+        }
+        self.scan_clusters(Some(edge.owners), work)?;
+        for (index, route) in existing.iter().enumerate() {
+            work.step()?;
+            if current != Some(index) && !route.points.is_empty() {
+                work.add(route.points.len())?;
+            }
         }
         let selector = LineSelector {
             routing: self,
             edge,
             existing,
+            current,
             ports,
             orientations,
         };
         let mut best = None;
         let mut lowest = f64::INFINITY;
         for start in launching {
-            step(work)?;
+            work.step()?;
             let from = self.graph.vertices[start].point;
             let Some(from_cost) = selector.port_cost(from, 0, work)? else {
                 continue;
             };
             for &end in &landing {
-                step(work)?;
+                work.step()?;
                 let to = self.graph.vertices[end].point;
                 let Some(to_cost) = selector.port_cost(to, 1, work)? else {
                     continue;
@@ -244,6 +292,33 @@ impl FlatSearch<'_> {
         }
         Ok(best)
     }
+
+    fn scan_clusters(
+        &self,
+        endpoints: Option<[usize; 2]>,
+        work: &mut impl RouteScan,
+    ) -> Result<(), Error> {
+        for group in self.clusters.groups() {
+            work.step()?;
+            let mut members = [false; 2];
+            for &member in &group.members {
+                work.step()?;
+                if let Some(endpoints) = endpoints {
+                    for (found, endpoint) in members.iter_mut().zip(endpoints) {
+                        *found |= endpoint == member;
+                    }
+                }
+            }
+            for is_member in members {
+                if is_member {
+                    for _ in &group.members {
+                        work.step()?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 fn facing_ports(ports: &[usize], shape: super::PortShape, orientation: Orientation) -> Vec<usize> {
@@ -273,7 +348,7 @@ fn port_edges(
 ) -> Result<PortEdges, Error> {
     let mut ports = PortEdges::new();
     for (index, route) in existing.iter().enumerate() {
-        step(work)?;
+        work.step()?;
         let [from, to] = route.edge.owners;
         let port = if from == owner {
             route.points.first()
@@ -286,9 +361,6 @@ fn port_edges(
             ports.entry(point_key(port)).or_default().push(index);
         }
     }
-    for edges in ports.values() {
-        charge(work, edges.len())?;
-    }
     Ok(ports)
 }
 
@@ -296,6 +368,7 @@ struct LineSelector<'a, 'e> {
     routing: &'a FlatSearch<'a>,
     edge: &'e OrdinaryEdge,
     existing: &'e [ExistingLine<'e>],
+    current: Option<usize>,
     ports: [PortEdges; 2],
     orientations: [Orientation; 2],
 }
@@ -307,19 +380,22 @@ impl LineSelector<'_, '_> {
         end: usize,
         work: &mut impl RouteScan,
     ) -> Result<Option<f64>, Error> {
-        let Some(occupants) = self.ports[end].get(&point_key(port)) else {
+        let Some(occupants) = self.ports[end]
+            .get(&point_key(port))
+            .filter(|edges| !edges.is_empty())
+        else {
             return Ok(Some(0.0));
         };
         let owners = self.edge.owners;
         for &index in occupants {
-            step(work)?;
+            work.step()?;
             let [from, to] = self.existing[index].edge.owners;
             if owners == [from, to] || owners == [to, from] {
                 return Ok(None);
             }
         }
         for &index in occupants {
-            step(work)?;
+            work.step()?;
             let other = self.existing[index].edge;
             let other_end = if end == 0 {
                 usize::from(other.owners[0] != owners[end])
@@ -351,25 +427,28 @@ impl LineSelector<'_, '_> {
             .enumerate()
             .skip(self.routing.nearby)
         {
-            step(work)?;
+            work.step()?;
             if self
                 .routing
                 .is_route_obstacle(index, self.edge.owners, work)?
             {
-                step(work)?;
+                work.step()?;
                 if Rectangle::from(node).intersects(from, to) {
                     return Ok(None);
                 }
             }
         }
-        // The reference filters the candidate itself out of the existing set
-        // for each pair. This interface receives those already distinct routes.
-        charge(work, self.existing.len())?;
+        // The source visits every edge when forming the set of other routes
+        // for this pair, including the candidate when it is already routed.
+        for _ in self.existing {
+            work.step()?;
+        }
+        let others = || scan_routes(self.existing, self.current).flatten();
         let mut overlapping = Vec::new();
-        for route in self.existing {
-            step(work)?;
+        for route in others() {
+            work.step()?;
             for points in route.points.windows(2) {
-                step(work)?;
+                work.step()?;
                 if axis_overlap(pair, [points[0], points[1]]) {
                     overlapping.push(route.edge);
                     break;
@@ -384,35 +463,37 @@ impl LineSelector<'_, '_> {
         )? {
             return Ok(None);
         }
-        Ok(Some(estimated_route_cost(
-            &pair,
-            self.existing,
-            None,
-            work,
-        )?))
+        Ok(Some(estimated_route_cost(&pair, others().map(Some), work)?))
     }
 }
 
-fn estimated_route_cost(
+fn scan_routes<'a>(
+    routes: &'a [ExistingLine<'a>],
+    current: Option<usize>,
+) -> impl Iterator<Item = Option<&'a ExistingLine<'a>>> {
+    routes
+        .iter()
+        .enumerate()
+        .map(move |(index, route)| (Some(index) != current).then_some(route))
+}
+
+fn estimated_route_cost<'a>(
     points: &[Point],
-    others: &[ExistingLine<'_>],
-    skipped: Option<usize>,
+    others: impl Iterator<Item = Option<&'a ExistingLine<'a>>>,
     work: &mut impl RouteScan,
 ) -> Result<f64, Error> {
     let mut length = 0.0;
     for segment in points.windows(2) {
-        step(work)?;
+        work.step()?;
         length += euclidean(segment[0], segment[1]);
     }
     let mut crossings = 0_i64;
-    for (index, route) in others.iter().enumerate() {
-        step(work)?;
-        if skipped == Some(index) {
-            continue;
-        }
+    for route in others {
+        work.step()?;
+        let Some(route) = route else { continue };
         for current in points.windows(2) {
             for other in route.points.windows(2) {
-                step(work)?;
+                work.step()?;
                 crossings += i64::from(non_shared_crossing(current, other));
             }
         }
