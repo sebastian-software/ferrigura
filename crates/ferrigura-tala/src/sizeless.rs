@@ -43,6 +43,8 @@ pub(crate) struct HerdFence {
 
 pub use crate::placement::{combine_flat_components, repack_flat_components, repack_flat_routes};
 
+pub(crate) use self::dejitter::dejitter_compound_routes_in_order;
+
 pub use self::{
     dejitter::{
         dejitter as dejitter_flat_routes, dejitter_compound_routes,
