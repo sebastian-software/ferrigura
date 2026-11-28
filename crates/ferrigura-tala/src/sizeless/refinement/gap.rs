@@ -5,11 +5,17 @@
 //
 // Ported from pinned D2 TALA: internal/placement/{gapreduction,stages,tuning}.go.
 
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+
 use super::super::precision_compare;
 use super::super::transition::oriented_body_gap;
+use super::session::PlacementCostSnapshot;
 use super::{Axis, Refinement, Work, cell_size, end, start};
 use crate::layout_graph::compound_frame_padding;
 use crate::{Error, NodeGeometry, Point};
+
+#[cfg(test)]
+mod tests;
 
 const LARGE_GAP_THRESHOLD: f64 = 0.5;
 const IDEAL_GAP_SIZE: f64 = 150.0;
@@ -71,6 +77,34 @@ struct GapBaseline<'a> {
     cost: f64,
 }
 
+enum ScoreRollback {
+    Untracked,
+    AwaitingFirstScore,
+    Captured(PlacementCostSnapshot),
+}
+
+struct GapWork<'stage, 'context> {
+    work: &'stage mut Work<'context>,
+    scores: ScoreRollback,
+}
+
+impl GapWork<'_, '_> {
+    fn score(&mut self, refinement: &Refinement<'_>) -> Result<f64, Error> {
+        if matches!(self.scores, ScoreRollback::AwaitingFirstScore) {
+            self.scores =
+                ScoreRollback::Captured(refinement.edge_length_cache.snapshot(self.work)?);
+        }
+        let cancellation = self.work.0.cancellation();
+        refinement.score_with_cancellation(self.work, false, cancellation)
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum GapCheckpoint {
+    CloneGeometry,
+    Finish,
+}
+
 impl Refinement<'_> {
     pub(super) fn reduce_cluster_gap(
         &mut self,
@@ -79,6 +113,10 @@ impl Refinement<'_> {
         work: &mut Work,
     ) -> Result<(), Error> {
         let before = self.nodes.clone();
+        let mut gap_work = GapWork {
+            work,
+            scores: ScoreRollback::Untracked,
+        };
         self.reduce_gap(
             vessel,
             Traversal {
@@ -87,12 +125,50 @@ impl Refinement<'_> {
             },
             true,
             &before,
-            work,
+            &mut gap_work,
         )?;
         Ok(())
     }
 
     pub(super) fn normalize_gaps(&mut self, work: &mut Work) -> Result<bool, Error> {
+        self.normalize_gaps_with_checkpoint(work, |_, _| {})
+    }
+
+    fn normalize_gaps_with_checkpoint(
+        &mut self,
+        work: &mut Work<'_>,
+        checkpoint: impl FnMut(GapCheckpoint, &Self),
+    ) -> Result<bool, Error> {
+        work.finish()?;
+        let original = self.nodes.clone();
+        let original_score = self.scorer.pass_state();
+        let crossing_cost_used = self.crossing_cost_used.get();
+        let non_center_port_cost = self.non_center_port_cost.get();
+        let mut gap_work = GapWork {
+            work,
+            scores: ScoreRollback::AwaitingFirstScore,
+        };
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            self.normalize_gaps_guarded(&original, &mut gap_work, checkpoint)
+        }));
+        if !matches!(result, Ok(Ok(_))) {
+            self.nodes.clone_from_slice(&original);
+            if let ScoreRollback::Captured(scores) = gap_work.scores {
+                self.edge_length_cache.restore(scores);
+            }
+            self.scorer.restore_pass_state(original_score);
+            self.crossing_cost_used.set(crossing_cost_used);
+            self.non_center_port_cost.set(non_center_port_cost);
+        }
+        result.unwrap_or_else(|panic| resume_unwind(panic))
+    }
+
+    fn normalize_gaps_guarded(
+        &mut self,
+        original_overlaps: &[NodeGeometry],
+        work: &mut GapWork<'_, '_>,
+        mut checkpoint: impl FnMut(GapCheckpoint, &Self),
+    ) -> Result<bool, Error> {
         let mut scopes = Vec::new();
         if let Some(compound) = &self.compound {
             for frame in compound
@@ -113,7 +189,6 @@ impl Refinement<'_> {
         scopes.push(self.order.to_vec());
         // The forward, reverse and mirrored D2 transactions share the
         // overlap exceptions created at the start of NormalizeGaps.
-        let original_overlaps = self.nodes.clone();
         let mut accepted = false;
         for mut order in scopes {
             order.sort_unstable_by_key(|&node| {
@@ -126,25 +201,30 @@ impl Refinement<'_> {
                 for forwards in [true, false] {
                     let traversal = Traversal { axis, forwards };
                     for &node in &order {
+                        checkpoint(GapCheckpoint::CloneGeometry, self);
+                        work.work.finish()?;
                         if self.compound.is_none() {
-                            self.reduce_gap(node, traversal, true, &original_overlaps, work)?;
+                            self.reduce_gap(node, traversal, true, original_overlaps, work)?;
                             accepted = true;
                             continue;
                         }
                         let before = self.nodes.clone();
-                        self.reduce_gap(node, traversal, true, &original_overlaps, work)?;
+                        self.reduce_gap(node, traversal, true, original_overlaps, work)?;
                         // Even a no-op is an accepted transaction if it can
                         // refresh the container bounds and validate.
                         self.wrap_containers();
-                        if self.validate_gap_moves(&before, &original_overlaps, work)? {
+                        if self.validate_gap_moves(&before, original_overlaps, work.work)? {
                             accepted = true;
                         } else {
-                            self.nodes = before;
+                            self.nodes.clone_from_slice(&before);
                         }
                     }
                 }
             }
         }
+        self.scorer.reset_cached_turn_cost();
+        checkpoint(GapCheckpoint::Finish, self);
+        work.work.finish()?;
         Ok(accepted)
     }
 
@@ -154,7 +234,7 @@ impl Refinement<'_> {
         traversal: Traversal,
         recover_symmetry: bool,
         original_overlaps: &[NodeGeometry],
-        work: &mut Work,
+        work: &mut GapWork<'_, '_>,
     ) -> Result<Option<f64>, Error> {
         let Some(initial_ahead) = self.nearest_connected_ahead(behind, traversal) else {
             return Ok(None);
@@ -178,7 +258,7 @@ impl Refinement<'_> {
                     }),
             );
         }
-        let connected = self.connected_nodes(initial_ahead, &blocked, false, work)?;
+        let connected = self.connected_nodes(initial_ahead, &blocked, false, work.work)?;
         let nearest = self
             .nearest_between(behind, initial_ahead, &connected, traversal)
             .unwrap_or(initial_ahead);
@@ -186,7 +266,7 @@ impl Refinement<'_> {
         let baseline = GapBaseline {
             rollback: &before,
             overlaps: original_overlaps,
-            cost: self.score_with_direction(work, false)?,
+            cost: work.score(self)?,
         };
         let threshold = LARGE_GAP_THRESHOLD * cell_size(&self.nodes);
         let candidates = std::iter::once(behind)
@@ -255,7 +335,7 @@ impl Refinement<'_> {
         traversal: Traversal,
         original_overlaps: &[NodeGeometry],
         score: &mut f64,
-        work: &mut Work,
+        work: &mut GapWork<'_, '_>,
     ) -> Result<bool, Error> {
         let mut moved = false;
         loop {
@@ -294,15 +374,15 @@ impl Refinement<'_> {
                     let before = self.nodes.clone();
                     self.translate_subtrees(&[node], traversal.delta(distance));
                     self.wrap_containers();
-                    if self.validate_gap_moves(&before, original_overlaps, work)? {
-                        let trial = self.score_with_direction(work, false)?;
+                    if self.validate_gap_moves(&before, original_overlaps, work.work)? {
+                        let trial = work.score(self)?;
                         if precision_compare(trial, *score).is_lt() {
                             *score = trial;
                             moved = true;
                             break;
                         }
                     }
-                    self.nodes = before;
+                    self.nodes.clone_from_slice(&before);
                 }
             }
             node = frame;
@@ -316,9 +396,9 @@ impl Refinement<'_> {
         baseline: &GapBaseline<'_>,
         traversal: Traversal,
         recover_symmetry: bool,
-        work: &mut Work,
+        work: &mut GapWork<'_, '_>,
     ) -> Result<GapTrial, Error> {
-        let score = self.score_with_direction(work, false)?;
+        let score = work.score(self)?;
         let mut accepted = score < baseline.cost;
         if recover_symmetry {
             let forward = self.nodes.clone();
@@ -326,7 +406,7 @@ impl Refinement<'_> {
                 self.reduce_gap(behind, traversal.reverse(), false, baseline.overlaps, work)?;
             if reverse.is_some_and(|reverse| reverse < score && reverse < baseline.cost) {
                 self.wrap_containers();
-                if self.validate_gap_moves(&forward, baseline.overlaps, work)? {
+                if self.validate_gap_moves(&forward, baseline.overlaps, work.work)? {
                     accepted = true;
                 } else {
                     self.nodes.clone_from(&forward);
@@ -339,7 +419,7 @@ impl Refinement<'_> {
             return Ok(GapTrial::NoImprovement);
         }
         self.wrap_containers();
-        if !self.validate_gap_moves(baseline.rollback, baseline.overlaps, work)? {
+        if !self.validate_gap_moves(baseline.rollback, baseline.overlaps, work.work)? {
             return Ok(GapTrial::Blocked);
         }
         // The upstream routine returns the forward score even if reversing

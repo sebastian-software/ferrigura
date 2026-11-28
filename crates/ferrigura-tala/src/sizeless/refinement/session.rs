@@ -15,7 +15,7 @@ pub(super) mod workers;
 #[cfg(test)]
 mod tests;
 
-pub(super) use cache::PlacementCostCache;
+pub(super) use cache::{PlacementCostCache, PlacementCostSnapshot};
 use crossings::{CrossingSnapshot, IncrementalCrossings};
 use state::StateHash;
 use terms::{PositionedTerms, TermScore};

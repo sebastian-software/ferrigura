@@ -474,6 +474,21 @@
   "internal/placement/extracted_kernels_test.go#TestDirectionTransforms": [
     "sizeless::direct::tests::direction_transforms_follow_primary_and_secondary_votes"
   ],
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsCancellationAfterCommitRestoresStage": [
+    "sizeless::refinement::gap::tests::gap_normalization_cancellation_after_commit_restores_the_stage"
+  ],
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsCancellationAfterNoScoreCommitRestoresStage": [
+    "sizeless::refinement::gap::tests::gap_normalization_cancellation_after_no_score_commit_restores_the_stage"
+  ],
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsFinalPollRestoresNoScoreState": [
+    "sizeless::refinement::gap::tests::gap_normalization_final_poll_restores_no_score_state"
+  ],
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsPanicAfterCommitRestoresStage": [
+    "sizeless::refinement::gap::tests::gap_normalization_panic_after_commit_restores_the_stage"
+  ],
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsSuccessCommitsStage": [
+    "sizeless::refinement::gap::tests::gap_normalization_commits_its_accepted_move_without_replacing_bodies"
+  ],
   "internal/placement/graph_test.go#TestGraphInitialization": [
     "initialize::tests::initializes_the_undirected_two_node_graph"
   ],

@@ -4,8 +4,8 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use super::{Geometry, StateHash, geometry_bits};
-use crate::NodeGeometry;
+use super::{Geometry, StateHash, Work, geometry_bits};
+use crate::{Error, NodeGeometry};
 
 /// Placement scores belong to the owned refinement graph and survive each
 /// local session. The option and routing cost bits are part of each key.
@@ -19,6 +19,8 @@ pub(in crate::sizeless::refinement) struct CachedCost {
     pub(in crate::sizeless::refinement) value: f64,
     pub(in crate::sizeless::refinement) units: u64,
 }
+
+pub(in crate::sizeless::refinement) struct PlacementCostSnapshot(HashMap<u64, CachedCost>);
 
 impl PlacementCostCache {
     pub(in crate::sizeless::refinement) fn new(nodes: usize, edges: &[[usize; 2]]) -> Self {
@@ -46,6 +48,26 @@ impl PlacementCostCache {
                 .borrow_mut()
                 .insert(hash, CachedCost { value, units });
         }
+    }
+
+    pub(in crate::sizeless::refinement) fn snapshot(
+        &self,
+        work: &mut Work<'_>,
+    ) -> Result<PlacementCostSnapshot, Error> {
+        for _ in 0..self.entries() {
+            work.add(1)?;
+        }
+        let snapshot = PlacementCostSnapshot(self.scores.borrow().clone());
+        work.finish()?;
+        Ok(snapshot)
+    }
+
+    pub(in crate::sizeless::refinement) fn restore(&self, snapshot: PlacementCostSnapshot) {
+        self.scores.replace(snapshot.0);
+    }
+
+    pub(in crate::sizeless::refinement) fn entries(&self) -> usize {
+        self.scores.borrow().len()
     }
 
     pub(in crate::sizeless::refinement) fn key(

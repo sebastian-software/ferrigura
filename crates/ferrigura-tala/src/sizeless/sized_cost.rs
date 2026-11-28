@@ -62,6 +62,13 @@ pub(super) struct SuppressedSpokes {
     connections: Vec<RemovedConnection>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct PassCostState {
+    pub(super) fences: [f64; 4],
+    pub(super) turn_cost: f64,
+    pub(super) turn_cost_used: bool,
+}
+
 pub(super) struct EdgeCost {
     adjacency: Vec<Vec<IncidentEdge>>,
     direction: Option<i32>,
@@ -284,16 +291,19 @@ impl EdgeCost {
         self.herd_fences = [top, right, bottom, left];
     }
 
-    pub(super) fn pass_state(&self) -> ([f64; 4], bool) {
-        (
-            self.herd_fences,
-            self.turn_cost_used.load(Ordering::Relaxed),
-        )
+    pub(super) fn pass_state(&self) -> PassCostState {
+        PassCostState {
+            fences: self.herd_fences,
+            turn_cost: self.turn_cost,
+            turn_cost_used: self.turn_cost_used.load(Ordering::Relaxed),
+        }
     }
 
-    pub(super) fn restore_pass_state(&mut self, (fences, turn_cost_used): ([f64; 4], bool)) {
-        self.herd_fences = fences;
-        self.turn_cost_used.store(turn_cost_used, Ordering::Relaxed);
+    pub(super) fn restore_pass_state(&mut self, state: PassCostState) {
+        self.herd_fences = state.fences;
+        self.turn_cost = state.turn_cost;
+        self.turn_cost_used
+            .store(state.turn_cost_used, Ordering::Relaxed);
     }
 
     pub(super) fn nears(&self, node: usize) -> &[usize] {
@@ -421,6 +431,10 @@ impl EdgeCost {
         } else {
             0.0
         }
+    }
+
+    pub(super) fn reset_cached_turn_cost(&self) {
+        self.turn_cost_used.store(false, Ordering::Relaxed);
     }
 
     pub(super) fn max_edge_length(&self) -> f64 {

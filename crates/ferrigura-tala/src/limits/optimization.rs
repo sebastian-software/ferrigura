@@ -226,6 +226,10 @@ impl<'a> OptimizationWorkGuard<'a> {
         self.location
     }
 
+    pub(crate) const fn cancellation(&self) -> Cancellation<'a> {
+        self.cancellation
+    }
+
     const fn error(&self, kind: OptimizationErrorKind) -> OptimizationError {
         OptimizationError {
             location: self.location,

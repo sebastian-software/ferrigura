@@ -557,6 +557,9 @@ impl<'a> Refinement<'a> {
         if graph.edges.len() > MAX_EDGES || graph.nodes.len() > MAX_NODES {
             return Err(Error::WorkLimit);
         }
+        if bodies.is_empty() {
+            return Err(Error::UnsupportedGraph);
+        }
         Self::for_positioned_graph(graph, bodies, order, cell_size(bodies))
     }
 
@@ -567,7 +570,6 @@ impl<'a> Refinement<'a> {
         cell: f64,
     ) -> Result<Self, Error> {
         if graph.nodes.len() != bodies.len()
-            || bodies.is_empty()
             || graph
                 .nodes
                 .iter()
