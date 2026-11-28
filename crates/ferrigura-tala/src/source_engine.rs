@@ -12,6 +12,7 @@ use crate::limits::{Cancellation, WorkGuard};
 use crate::{Error, Graph, Point};
 
 mod pipeline;
+pub(crate) mod placement_scope;
 mod prescale;
 
 /// Observes the measured graph immediately after the first Go pipeline stage.

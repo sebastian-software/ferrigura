@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: pinned D2 TALA b463ea5, internal/placement/node_placement.go.
+
+use crate::layout_graph::{
+    Direction, LayoutGraph, Shape,
+    source_views::{GraphArena, SplitError, SplitOptions, ViewId},
+};
+use crate::limits::{Cancellation, WorkError, WorkGuard};
+use crate::sizeless::{PlacementOrder, source::OrthogonalScope};
+use crate::{Edge, Error, Graph, Node};
+
+/// Local kernel bindings derived from the source arena's current graph view.
+/// The view owns traversal order; the enclosing container owns sibling order.
+pub(crate) struct PreparedPlacementScope {
+    graph: Graph,
+    entity_ids: Vec<i64>,
+    entity_order: Vec<usize>,
+    obstacle_order: Vec<usize>,
+    nears: Vec<Vec<usize>>,
+    scoped_container: bool,
+}
+
+impl PreparedPlacementScope {
+    pub(crate) fn from_view(
+        arena: &GraphArena,
+        view: ViewId,
+        container: Option<usize>,
+        authored_measurements: Option<&Graph>,
+    ) -> Result<Self, Error> {
+        let active = arena.view(view);
+        let mut by_slot = vec![None; arena.ordered_graph.nodes.len()];
+        for (index, &slot) in active.nodes.iter().enumerate() {
+            if by_slot
+                .get_mut(slot)
+                .ok_or(Error::InvalidGraph)?
+                .replace(index)
+                .is_some()
+            {
+                return Err(Error::InvalidGraph);
+            }
+        }
+        let local = |slot: usize| {
+            by_slot
+                .get(slot)
+                .copied()
+                .flatten()
+                .ok_or(Error::InvalidGraph)
+        };
+
+        let mut entity_ids = Vec::with_capacity(active.nodes.len());
+        let mut nodes = Vec::with_capacity(active.nodes.len());
+        for &slot in &active.nodes {
+            let node = &arena.ordered_graph.nodes[slot];
+            let id = authored_measurements
+                .and_then(|input| input.nodes.get(node.input_index))
+                .map_or_else(|| node.id.to_string(), |node| node.id.clone());
+            entity_ids.push(node.id);
+            nodes.push(Node {
+                id,
+                parent_id: None,
+                direction: None,
+                is_group: false,
+                shape: kernel_shape(node.shape).to_owned(),
+                width: node.width,
+                height: node.height,
+                label: String::new(),
+                label_width: 0.0,
+                label_height: 0.0,
+            });
+        }
+        let edges = active
+            .edges
+            .iter()
+            .map(|&slot| {
+                let edge = arena
+                    .ordered_graph
+                    .edges
+                    .get(slot)
+                    .ok_or(Error::InvalidGraph)?;
+                let from = local(edge.from)?;
+                let to = local(edge.to)?;
+                let (label, label_width, label_height) =
+                    edge.label.as_ref().map_or_else(Default::default, |label| {
+                        (label.text.clone(), label.width, label.height)
+                    });
+                Ok(Edge {
+                    id: edge.id.to_string(),
+                    source: nodes[from].id.clone(),
+                    target: nodes[to].id.clone(),
+                    source_arrow: edge.source_arrow,
+                    target_arrow: edge.target_arrow,
+                    label,
+                    label_width,
+                    label_height,
+                })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let obstacle_order = arena
+            .containers(view)
+            .get(&container)
+            .into_iter()
+            .flatten()
+            .filter_map(|&slot| local(slot).ok())
+            .collect();
+        let mut entity_order = (0..entity_ids.len()).collect::<Vec<_>>();
+        entity_order.sort_unstable_by_key(|&slot| entity_ids[slot]);
+        let nears = active
+            .nodes
+            .iter()
+            .map(|&slot| {
+                arena.node_state[slot]
+                    .nears
+                    .iter()
+                    .copied()
+                    .map(local)
+                    .collect()
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let direction = arena.direction(view, container).map(|value| {
+            match value {
+                Direction::Top => "BT",
+                Direction::Right => "LR",
+                Direction::Bottom => "TB",
+                Direction::Left => "RL",
+            }
+            .to_owned()
+        });
+
+        Ok(Self {
+            graph: Graph {
+                direction,
+                nodes,
+                edges,
+            },
+            entity_ids,
+            entity_order,
+            obstacle_order,
+            nears,
+            scoped_container: container.is_some(),
+        })
+    }
+
+    pub(crate) fn orthogonal(&self) -> OrthogonalScope<'_> {
+        OrthogonalScope {
+            graph: &self.graph,
+            order: PlacementOrder {
+                obstacles: &self.obstacle_order,
+                entities: &self.entity_order,
+            },
+            entity_ids: &self.entity_ids,
+            nears: &self.nears,
+            herds: &[],
+            common_uncles: &[],
+            clusters: &[],
+            frames: None,
+            scoped_container: self.scoped_container,
+            separate_loop_corners: false,
+        }
+    }
+}
+
+/// Public diagnostic preparation for root-level placement before the source
+/// pipeline has supplied container-specific processing. Views are split using
+/// the same arena operation as the eventual placement stage.
+pub(crate) fn measured_root_scopes(input: &Graph) -> Result<Vec<PreparedPlacementScope>, Error> {
+    let mut arena = GraphArena::from_layout_graph(LayoutGraph::translate(input)?);
+    let root = arena.root();
+    super::apply_prescale(&mut arena, root);
+    let mut guard = WorkGuard::new(
+        Cancellation::None,
+        "PlaceNodes",
+        super::pipeline::MAX_TRANSACTION_WORK,
+    )
+    .map_err(WorkError::into_layout_error)?;
+    let (views, ownership) = arena
+        .split_subgraphs_tracked(
+            root,
+            SplitOptions {
+                include_containers: false,
+                include_nears: true,
+                traverse_trees: true,
+            },
+            &mut guard,
+        )
+        .map_err(|error| match error {
+            SplitError::Work(error) => error.into_layout_error(),
+            SplitError::NodeOwnershipLimit => Error::WorkLimit,
+            SplitError::MissingOwner | SplitError::MissingTreeSentinel => Error::InvalidGraph,
+        })?;
+    let scopes = views
+        .into_iter()
+        .map(|view| PreparedPlacementScope::from_view(&arena, view, None, Some(input)))
+        .collect();
+    ownership.restore(&mut arena);
+    scopes
+}
+
+fn kernel_shape(shape: Shape) -> &'static str {
+    match shape {
+        Shape::Square => "rect",
+        Shape::Diamond => "diamond",
+        Shape::Circle => "circle",
+        Shape::Oval => "oval",
+        Shape::Cylinder => "cylinder",
+        Shape::Hexagon => "hexagon",
+        Shape::Table => "sql_table",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_bindings_follow_view_order_but_obstacles_follow_owned_siblings() {
+        let input = Graph {
+            direction: Some("TB".to_owned()),
+            nodes: [("A", 10.0, 12.0), ("B", 20.0, 22.0), ("C", 30.0, 32.0)]
+                .into_iter()
+                .map(|(id, width, height)| Node {
+                    id: id.to_owned(),
+                    parent_id: None,
+                    direction: None,
+                    is_group: false,
+                    shape: "rect".to_owned(),
+                    width,
+                    height,
+                    label: String::new(),
+                    label_width: 0.0,
+                    label_height: 0.0,
+                })
+                .collect(),
+            edges: vec![Edge {
+                id: "CA".to_owned(),
+                source: "C".to_owned(),
+                target: "A".to_owned(),
+                source_arrow: false,
+                target_arrow: true,
+                label: String::new(),
+                label_width: 0.0,
+                label_height: 0.0,
+            }],
+        };
+        let mut arena = GraphArena::from_layout_graph(LayoutGraph::translate(&input).unwrap());
+        let root = arena.root();
+        let slot = |arena: &GraphArena, input_index| {
+            arena
+                .ordered_graph
+                .nodes
+                .iter()
+                .position(|node| node.input_index == input_index)
+                .unwrap()
+        };
+        let [a, b, c] = [0, 1, 2].map(|index| slot(&arena, index));
+        let view = arena.new_view();
+        arena.copy_entities_from(view, root);
+        arena.view_mut(view).nodes = vec![c, a];
+        arena.view_mut(view).edges = vec![0];
+        arena.node_state[c].nears.insert(a);
+        let generated = arena.ordered_graph.nodes[c].id.to_string();
+        arena.ordered_graph.nodes[c].input_index = usize::MAX;
+
+        let projection =
+            PreparedPlacementScope::from_view(&arena, view, None, Some(&input)).unwrap();
+        let scope = projection.orthogonal();
+        assert_eq!(
+            scope
+                .graph
+                .nodes
+                .iter()
+                .map(|node| node.id.as_str())
+                .collect::<Vec<_>>(),
+            [generated.as_str(), "A"]
+        );
+        assert_eq!(scope.order.obstacles, [1, 0]);
+        assert_eq!(scope.graph.direction.as_deref(), Some("TB"));
+        assert_eq!(scope.nears, [vec![1], vec![]]);
+        assert_eq!(
+            scope.entity_ids,
+            [
+                arena.ordered_graph.nodes[c].id,
+                arena.ordered_graph.nodes[a].id
+            ]
+        );
+        assert_eq!(scope.graph.edges[0].source, generated);
+        assert_eq!(scope.graph.edges[0].target, "A");
+        let numeric = PreparedPlacementScope::from_view(&arena, view, None, None).unwrap();
+        assert_eq!(
+            numeric.graph.nodes[1].id,
+            arena.ordered_graph.nodes[a].id.to_string()
+        );
+        assert_eq!(arena.view(root).nodes, [a, b, c]);
+        assert_eq!(arena.view(view).nodes, [c, a]);
+    }
+}

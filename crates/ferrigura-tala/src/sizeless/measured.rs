@@ -77,7 +77,7 @@ pub(crate) struct MeasuredComponent {
     pub edge_owners: Vec<[usize; 2]>,
 }
 
-pub(super) fn measured_component(input: &Graph) -> Result<MeasuredComponent, Error> {
+fn measured_component(input: &Graph) -> Result<MeasuredComponent, Error> {
     MeasuredComponent::new(input, LayoutGraph::translate(input)?)
 }
 

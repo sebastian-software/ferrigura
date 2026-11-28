@@ -234,6 +234,14 @@ impl GraphArena {
             .get_mut(self.views[view.0].entities.containers)
     }
 
+    pub(crate) fn direction(&self, view: ViewId, container: Option<usize>) -> Option<Direction> {
+        self.tables
+            .directions
+            .get(self.view(view).entities.directions)
+            .get(&container)
+            .copied()
+    }
+
     pub(crate) fn sequences(&self, view: ViewId) -> &SequenceMap {
         self.tables
             .sequences
