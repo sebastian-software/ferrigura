@@ -4,6 +4,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
+import {
+  disconnectedCompounds,
+  mirroredCompound,
+  mixedCompound,
+  sourceFrame,
+} from './fixtures/compound-packing.mjs';
+
 const [reference, tracedReference, rust] = process.argv.slice(2).map((path) => resolve(path));
 assert(reference && tracedReference && rust, 'Pass the pinned Go, traced Go and Rust binaries.');
 const prefix = 'TALA_PILOT_PLACEMENT_BODIES ';
@@ -14,6 +21,9 @@ let movedBodies = 0;
 let refinementBodies = 0;
 let alignedBodies = 0;
 let rescaledBodies = 0;
+let packedBodies = 0;
+let localMirrors = 0;
+let verticalTurns = 0;
 
 function compareScore(actual, expected, context) {
   const sameFloat = (got, want, term) => {
@@ -36,11 +46,24 @@ function compareScore(actual, expected, context) {
   scoreTerms += terms.length;
 }
 
-for (const fixture of ['library-architecture', 'service-mesh']) {
-  const input = await readFile(
-    new URL(`captures/${fixture}.measured.json`, import.meta.url),
-    'utf8'
-  );
+const fixtures = await Promise.all(
+  ['library-architecture', 'service-mesh'].map(async (name) => [
+    name,
+    await readFile(new URL(`captures/${name}.measured.json`, import.meta.url), 'utf8'),
+  ])
+);
+fixtures.push(
+  ['disconnected root compounds', JSON.stringify(disconnectedCompounds())],
+  ['disconnected inner compounds', JSON.stringify(disconnectedCompounds(true))],
+  ['cross-container anchored component', JSON.stringify(mixedCompound())],
+  ['x mirror across a frame attachment', JSON.stringify(mirroredCompound('x')), 'true false'],
+  ['y mirror across a frame attachment', JSON.stringify(mirroredCompound('y')), 'false true']
+);
+fixtures.push(
+  ['source frame turning down', JSON.stringify(sourceFrame('TB')), null, true],
+  ['source frame turning up', JSON.stringify(sourceFrame('BT')), null, true]
+);
+for (const [fixture, input, mirror, sourceTurn] of fixtures) {
   const options = { input, encoding: 'utf8', maxBuffer: 8_000_000, timeout: 30_000 };
   const traced = spawnSync(tracedReference, ['--default'], {
     ...options,
@@ -49,11 +72,27 @@ for (const fixture of ['library-architecture', 'service-mesh']) {
       TALA_PILOT_TRACE_PLACEMENT_BODIES: '1',
       TALA_PILOT_TRACE_COMPOUND_BODIES: '1',
       TALA_PILOT_TRACE_COMPOUND_SCORES: '1',
+      TALA_PILOT_TRACE_COMPOUND_DIRECTIONS: '1',
+      TALA_PILOT_TRACE_SOURCE_TURN: '1',
     },
   });
   assert.ifError(traced.error);
   assert.equal(traced.status, 0, traced.stderr);
   assert.equal(traced.stdout, execFileSync(reference, ['--default'], options), fixture);
+  if (mirror) {
+    const observed = traced.stderr
+      .split('\n')
+      .filter((line) => line === `TALA_PILOT_COMPOUND_DIRECTIONS ${mirror}`);
+    assert.equal(observed.length, seeds.length, fixture);
+    localMirrors += observed.length;
+  }
+  if (sourceTurn) {
+    const accepted = traced.stderr
+      .split('\n')
+      .filter((line) => line.startsWith('TALA_PILOT_SOURCE_TURN '));
+    assert.equal(accepted.length, seeds.length, fixture);
+    verticalTurns += accepted.length;
+  }
   const records = traced.stderr
     .split('\n')
     .filter((line) => line.startsWith(prefix))
@@ -127,6 +166,9 @@ for (const fixture of ['library-architecture', 'service-mesh']) {
     );
     assert.deepEqual(final, native.stages.at(-1).nodes, `${context} measured-to-routing output`);
     rescaledBodies += final.length;
+    packedBodies += capture(18).nodes.filter(
+      (node, i) => JSON.stringify(node) !== JSON.stringify(capture(17).nodes[i])
+    ).length;
     alignedBodies += capture(10).nodes.filter(
       (node, i) => JSON.stringify(node) !== JSON.stringify(capture(9).nodes[i])
     ).length;
@@ -141,3 +183,11 @@ console.log(
   `Matched ${refinementBodies} compound refinement stage rectangles (${alignedBodies} moved or rewrapped during alignment).`
 );
 console.log(`Matched ${rescaledBodies} routing-ready bodies directly from measured input.`);
+assert(packedBodies > 0, 'The fixtures must repack disconnected bodies.');
+console.log(
+  `BinPack moved or resized ${packedBodies} bodies across the root and interior witnesses.`
+);
+console.log(
+  `Matched ${localMirrors} actual local direction mirrors across rooted frame attachments.`
+);
+console.log(`Matched ${verticalTurns} source-frame quarter turns before frame fitting.`);

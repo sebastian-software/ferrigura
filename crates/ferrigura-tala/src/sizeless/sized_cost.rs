@@ -42,6 +42,7 @@ pub(super) struct EdgeCost {
     directions: Vec<Option<i32>>,
     cell_size: f64,
     turn_cost: f64,
+    max_edge_length: f64,
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
     herds: Vec<Option<HerdSide>>,
@@ -104,6 +105,7 @@ impl EdgeCost {
             directions: Vec::new(),
             cell_size,
             turn_cost,
+            max_edge_length: maximum_length,
             obstacle_order: obstacle_order.to_vec(),
             nears: Vec::new(),
             herds: Vec::new(),
@@ -284,6 +286,10 @@ impl EdgeCost {
 
     pub(super) fn turn_cost(&self) -> f64 {
         self.turn_cost
+    }
+
+    pub(super) fn max_edge_length(&self) -> f64 {
+        self.max_edge_length
     }
 
     pub(super) fn score(

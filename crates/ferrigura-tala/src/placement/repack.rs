@@ -88,6 +88,60 @@ pub fn repack_flat_routes(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct PackFrame {
+    pub index: usize,
+    pub anchor: Point,
+    pub size: Point,
+}
+
+pub(crate) struct PackScope<'a> {
+    pub components: &'a [Vec<usize>],
+    pub anchors: &'a [Vec<usize>],
+    pub children: &'a [usize],
+    pub ancestors: &'a [Vec<usize>],
+    pub frame: Option<PackFrame>,
+}
+
+pub(crate) fn repack_compound_scope(
+    graph: &Graph,
+    bodies: &mut [NodeGeometry],
+    scope: PackScope<'_>,
+) -> Result<bool, Error> {
+    let neighbors = placement_adjacency(graph)?;
+    let by_id: HashMap<_, _> = bodies
+        .iter()
+        .enumerate()
+        .map(|(i, node)| (node.id.as_str(), i))
+        .collect();
+    let edges: Vec<_> = graph
+        .edges
+        .iter()
+        .map(|edge| [by_id[edge.source.as_str()], by_id[edge.target.as_str()]])
+        .collect();
+    let reserves = vec![LoopExtents::default(); bodies.len()];
+    let packed = Pack {
+        original: bodies,
+        reserves: &reserves,
+        components: scope.components,
+        neighbors: &neighbors,
+        edges: &edges,
+        route_anchors: &[],
+        routed: None,
+        children: Some(scope.children),
+        frame: scope.frame,
+        anchors: scope.anchors,
+        ancestors: Some(scope.ancestors),
+    }
+    .repack();
+    if let Some(packed) = packed {
+        bodies.clone_from_slice(&packed);
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
 struct Repacked {
     nodes: Vec<NodeGeometry>,
     route_anchors: Vec<usize>,
@@ -182,6 +236,10 @@ fn repack_positions(
         edges: &edges,
         route_anchors: &route_anchors,
         routed,
+        children: None,
+        frame: None,
+        anchors: &[],
+        ancestors: None,
     }
     .repack();
     Ok(packed.map(|nodes| Repacked {
@@ -198,13 +256,19 @@ struct Pack<'a> {
     edges: &'a [[usize; 2]],
     route_anchors: &'a [usize],
     routed: Option<&'a [&'a EdgeGeometry]>,
+    children: Option<&'a [usize]>,
+    frame: Option<PackFrame>,
+    anchors: &'a [Vec<usize>],
+    ancestors: Option<&'a [Vec<usize>]>,
 }
 
 impl Pack<'_> {
     fn repack(&self) -> Option<Vec<NodeGeometry>> {
-        let (start, _) = self.bounds(self.original, &self.components[0]);
-        let whole = (0..self.original.len()).collect::<Vec<_>>();
-        let baseline = self.score(self.original, &whole);
+        let (first, _) = self.bounds(self.original, &self.components[0]);
+        let start = self.frame.map_or(first, |frame| frame.anchor);
+        let whole: Vec<_> = self.components.iter().flatten().copied().collect();
+        let score_nodes = self.children.unwrap_or(&whole);
+        let baseline = self.score(self.original, score_nodes);
         let mut nodes = self.original.to_vec();
         shift(
             &mut nodes,
@@ -214,35 +278,36 @@ impl Pack<'_> {
                 y: TEMPORARY_OFFSET,
             },
         );
-        let (trial_start, _) = self.bounds(&nodes, &self.components[0]);
-        shift(
-            &mut nodes,
-            &self.components[0],
-            difference(start, trial_start),
-        );
-
-        let mut packed = self.components[0].clone();
+        let mut groups = self.anchors.to_vec();
+        let mut next = 0;
+        if groups.is_empty() {
+            let (trial_start, _) = self.bounds(&nodes, &self.components[0]);
+            shift(
+                &mut nodes,
+                &self.components[0],
+                difference(start, trial_start),
+            );
+            groups.push(self.components[0].clone());
+            next = 1;
+        }
+        let mut packed = groups.iter().flatten().copied().collect::<Vec<_>>();
         let mut used = Vec::new();
         let mut segments = self.packed_segments(
             &nodes,
             &packed,
-            self.smallest_extents(&nodes, &self.components[1..]),
+            self.smallest_extents(&nodes, &self.components[next..]),
         );
-        for index in 1..self.components.len() {
+        for index in next..self.components.len() {
             let moving = &self.components[index];
             let (trial_start, trial_end) = self.bounds(&nodes, moving);
             let extents = difference(trial_end, trial_start);
-            let points = self.candidates(
-                &nodes,
-                &self.components[..index],
-                moving,
-                &used,
-                start,
-                extents,
-            );
-            let gaps = self.smallest_extents(&nodes, &self.components[..index]);
+            let points = self.candidates(&nodes, &groups, moving, &used, start, extents);
+            let gaps = self.smallest_extents(&nodes, &groups);
             let mut together = packed.clone();
             together.extend_from_slice(moving);
+            if self.children.is_some() {
+                together.retain(|node| score_nodes.contains(node));
+            }
             let pending = moving
                 .iter()
                 .map(|&node| top_left(&nodes[node]))
@@ -252,7 +317,12 @@ impl Pack<'_> {
             for point in points {
                 let translation = difference(point, trial_start);
                 shift(&mut nodes, moving, translation);
-                let collides = self.overlaps(&nodes, moving, &packed)
+                let expands_frame = self.frame.is_some_and(|frame| {
+                    let (min, max) = self.bounds(&nodes, &together);
+                    max.x - min.x > frame.size.x || max.y - min.y > frame.size.y
+                });
+                let collides = expands_frame
+                    || self.overlaps(&nodes, moving, &packed)
                     || blocks_segments(&nodes, moving, &segments)
                     || blocks_segments(
                         &nodes,
@@ -275,10 +345,11 @@ impl Pack<'_> {
             shift(&mut nodes, moving, difference(best, trial_start));
             used.push(best);
             packed.extend_from_slice(moving);
+            groups.push(moving.clone());
             let future = self.smallest_extents(&nodes, &self.components[index + 1..]);
             segments.extend(self.packed_segments(&nodes, moving, future));
         }
-        (self.score(&nodes, &whole) <= baseline).then_some(nodes)
+        (self.score(&nodes, score_nodes) <= baseline).then_some(nodes)
     }
 
     fn candidates(
@@ -297,7 +368,15 @@ impl Pack<'_> {
             let (minimum, maximum) = self.bounds(nodes, group);
             left = left.min(minimum.x);
             top = top.min(minimum.y);
-            for &index in group {
+            let in_scope: Vec<_> = group
+                .iter()
+                .copied()
+                .filter(|index| {
+                    self.children
+                        .is_none_or(|children| children.contains(index))
+                })
+                .collect();
+            for &index in &in_scope {
                 let body = &nodes[index];
                 let (mut right, mut down, mut diagonal) = (false, false, false);
                 if self.routed.is_none() {
@@ -336,7 +415,15 @@ impl Pack<'_> {
                     }
                 }
             }
-            for point in corners(minimum, maximum) {
+            if in_scope.is_empty() {
+                continue;
+            }
+            let (child_min, child_max) = if self.children.is_some() {
+                self.bounds(nodes, &in_scope)
+            } else {
+                (minimum, maximum)
+            };
+            for point in corners(child_min, child_max) {
                 if !used.contains(&point) && !points.contains(&point) {
                     points.push(point);
                 }
@@ -369,6 +456,18 @@ impl Pack<'_> {
         gaps: Point,
     ) -> Vec<Segment> {
         let Some(routes) = self.routed else {
+            let scoped: Vec<_>;
+            let indices = if let Some(frame) = self.frame {
+                let ancestors = self.ancestors.expect("compound scope has ancestry");
+                scoped = indices
+                    .iter()
+                    .copied()
+                    .filter(|&index| ancestors[index].contains(&frame.index))
+                    .collect();
+                &scoped
+            } else {
+                indices
+            };
             return self.estimate_routes(nodes, indices, gaps);
         };
         let mut segments = Vec::new();
@@ -403,7 +502,10 @@ impl Pack<'_> {
     ) -> Vec<Segment> {
         let mut routes = Vec::new();
         for &[source, target] in self.edges {
-            if !indices.contains(&source) || !indices.contains(&target) {
+            let included = [source, target].map(|node| indices.contains(&node));
+            if !included.into_iter().any(|present| present)
+                || self.ancestors.is_none() && !included.into_iter().all(|present| present)
+            {
                 continue;
             }
             let first = &nodes[source];
@@ -451,6 +553,12 @@ impl Pack<'_> {
             let body = &nodes[a];
             let tile = as_tile(body);
             second.iter().any(|&b| {
+                if self
+                    .ancestors
+                    .is_some_and(|ancestors| ancestors[a].contains(&b) || ancestors[b].contains(&a))
+                {
+                    return false;
+                }
                 let other = &nodes[b];
                 let gap = COMPONENT_GAP
                     + self.reserves[a].clearance(self.reserves[b], body, tile.top_left, other);

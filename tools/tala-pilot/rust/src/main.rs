@@ -178,6 +178,24 @@ fn main() -> Result<(), Box<dyn Error>> {
                 )?,
             };
         }
+        Some("--compound-source-trial") => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct SourceTrial {
+                graph: Graph,
+                seed: i64,
+                turn_horizontal_sources: bool,
+            }
+            let request: SourceTrial = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::layout_graph::compound_source_trial_checkpoint(
+                    &request.graph,
+                    request.seed,
+                    request.turn_horizontal_sources,
+                )?,
+            )?;
+        }
         Some("--compound-routing-order") => {
             let graph = serde_json::from_reader(input)?;
             serde_json::to_writer(

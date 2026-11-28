@@ -17,9 +17,10 @@ use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, order_ranks};
 use crate::layout_graph::{
-    Component, Direction, LayoutGraph, compound_child_fit_shift, tree_preprocess::TreePreprocess,
-    wrap_compound_frame,
+    Component, Direction, LayoutGraph, OrientationTrial, compound_child_fit_shift,
+    compound_frame_inside, tree_preprocess::TreePreprocess, wrap_compound_frame,
 };
+use crate::placement::{PackFrame, PackScope, repack_compound_scope};
 use crate::routing::LoopExtents;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, Point, valid_dimension};
 
@@ -73,11 +74,23 @@ pub fn refine_flat_component(
     bodies: &[NodeGeometry],
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
+    refine_flat_component_for_trial(graph, bodies, order, &mut OrientationTrial::default())
+}
+
+pub(crate) fn refine_flat_component_for_trial(
+    graph: &Graph,
+    bodies: &[NodeGeometry],
+    order: PlacementOrder<'_>,
+    orientation: &mut OrientationTrial,
+) -> Result<Vec<NodeGeometry>, Error> {
     let mut nodes = refine_component(
         graph,
         bodies,
         order,
-        RefinementTopology::default(),
+        RefinementTopology {
+            orientation: Some(orientation),
+            ..RefinementTopology::default()
+        },
         |_, _| {},
     )?;
     crate::placement::repack_flat_components(graph, &mut nodes, order.obstacles)?;
@@ -128,6 +141,7 @@ pub(crate) struct RefinementTopology<'a> {
     pub clusters: &'a [Option<ClusterLink>],
     pub incidence: Option<&'a [Vec<usize>]>,
     pub cluster_refinements: &'a mut [ClusterRefinement],
+    pub orientation: Option<&'a mut OrientationTrial>,
 }
 
 pub(crate) fn refine_component(
@@ -150,7 +164,12 @@ pub(crate) fn refine_component(
         }
     }
     let mut work = Work(MAX_OPTIMIZATION_WORK);
-    pass.swap_stuff(graph, &mut work)?;
+    let mut untracked = OrientationTrial::default();
+    pass.swap_stuff(
+        graph,
+        &mut work,
+        topology.orientation.unwrap_or(&mut untracked),
+    )?;
     observe(Stage::SwapStuff, &pass.nodes);
     pass.transpose_all(&mut work)?;
     observe(Stage::Transpose, &pass.nodes);
@@ -235,6 +254,7 @@ pub(crate) fn refine_compound(
     nears: Vec<Vec<usize>>,
     herd_fences: Vec<Option<HerdFence>>,
     trace: bool,
+    orientation: &mut OrientationTrial,
 ) -> Result<(Vec<NodeGeometry>, Option<CompoundSwapCheckpoint>), Error> {
     let topology = graph.tree_preprocess()?;
     let authored: Vec<_> = (0..graph.nodes.len()).collect();
@@ -254,7 +274,7 @@ pub(crate) fn refine_compound(
     pass.configure_compound_scorer()?;
     let mut work = Work(MAX_OPTIMIZATION_WORK);
     let before = trace.then(|| pass.score_snapshot(&mut work)).transpose()?;
-    pass.swap_stuff(&projected.graph, &mut work)?;
+    pass.swap_stuff(&projected.graph, &mut work, orientation)?;
     let swap = trace
         .then(|| -> Result<_, Error> { Ok((pass.score_snapshot(&mut work)?, pass.nodes.clone())) })
         .transpose()?;
@@ -286,7 +306,7 @@ pub(crate) fn refine_compound(
         pass.align(&mut work)?;
     }
     observe(Stage::FinalAlignAxes, &pass.nodes);
-    pass.check_anchored_packing(&mut work)?;
+    pass.pack_compound(&projected.graph, &mut work)?;
     observe(Stage::BinPack, &pass.nodes);
     for node in &mut pass.nodes {
         node.x += ROUTING_PADDING;
@@ -486,7 +506,8 @@ impl<'a> Refinement<'a> {
         let cell = cell_size(bodies);
         let mut scorer = EdgeCost::new(graph, bodies, cell, order.obstacles)?;
         scorer.restore_full_turn_cost();
-        let crossing_cost = CROSSING_COST_WEIGHT * (scorer.turn_cost() / TURN_PENALTY_MULTIPLIER);
+        let edge_count = u32::try_from(edges.len()).map_err(|_| Error::WorkLimit)?;
+        let crossing_cost = CROSSING_COST_WEIGHT * f64::from(edge_count) * scorer.max_edge_length();
         Ok(Self {
             nodes: bodies.to_vec(),
             order: order.obstacles,
@@ -774,70 +795,186 @@ impl<'a> Refinement<'a> {
         Ok(queue)
     }
 
-    /// Admits the BinPack partitions that keep their coordinates: an anchored
-    /// interior with cross-container connections or one complete root component.
-    fn check_anchored_packing(&self, work: &mut Work) -> Result<(), Error> {
+    fn pack_compound(&mut self, graph: &Graph, work: &mut Work) -> Result<(), Error> {
         let compound = self.compound.as_ref().expect("compound packing");
         for container in compound.topology.container_order() {
             let frame = container.checked_sub(1);
             let children = &compound.topology.containers[container];
-            let mut processed = vec![false; self.nodes.len()];
-            let mut component_count = 0;
+            let mut contained = vec![false; self.nodes.len()];
+            let mut components = Vec::new();
+            let inside = |node| {
+                frame.is_none_or(|frame| node != frame && compound.descends_from(node, frame))
+            };
             for &start in children {
-                if processed[start] {
+                if contained[start] {
                     continue;
                 }
-                component_count += 1;
-                let inside = |node| {
-                    frame.is_none_or(|frame| node != frame && compound.descends_from(node, frame))
-                };
-                let mut queue = vec![start];
-                let mut seen = vec![false; self.nodes.len()];
-                seen[start] = true;
-                let mut next = 0;
-                let mut external = false;
-                while let Some(&node) = queue.get(next) {
-                    next += 1;
-                    processed[node] = true;
-                    work.add(
-                        1 + self.adjacency[node].len()
-                            + compound.nears[node].len()
-                            + self.nodes.len(),
-                    )?;
-                    external |= self.adjacency[node]
+                let reachable = self.pack_reachable(start, frame, true, work)?;
+                let external = reachable.iter().copied().any(|node| {
+                    self.adjacency[node]
                         .iter()
-                        .any(|&peer| Some(peer) != frame && !inside(peer));
-                    external |= compound.nears[node].iter().any(|&peer| {
-                        compound.parent(node) != compound.parent(peer) || !inside(peer)
-                    });
-                    let mut enqueue = |index: usize| {
-                        if inside(index) && !seen[index] {
-                            seen[index] = true;
-                            queue.push(index);
-                        }
-                    };
-                    for &peer in &self.adjacency[node] {
-                        enqueue(peer);
+                        .any(|&peer| Some(peer) != frame && !inside(peer))
+                        || compound.nears[node].iter().any(|&peer| {
+                            compound.parent(node) != compound.parent(peer)
+                                || Some(peer) != frame && !inside(peer)
+                        })
+                });
+                if !external {
+                    for &node in &reachable {
+                        contained[node] = true;
                     }
-                    for &peer in &compound.nears[node] {
-                        if compound.parent(peer) == frame {
-                            enqueue(peer);
-                        }
-                    }
-                    for &other in self.order {
-                        if compound.is_enclosing_pair(node, other) {
-                            enqueue(other);
-                        }
-                    }
+                    components.push(reachable);
                 }
-                if frame.is_some() && !external
-                    || frame.is_none() && (component_count > 1 || external)
-                {
-                    return Err(Error::UnsupportedGraph);
+            }
+            if components.is_empty() {
+                continue;
+            }
+            let mut added = contained.clone();
+            let mut anchors = Vec::new();
+            for &start in children {
+                if added[start] {
+                    continue;
+                }
+                let mut reachable = self.pack_reachable(start, frame, false, work)?;
+                reachable.retain(|&node| !contained[node]);
+                for &node in &reachable {
+                    added[node] = true;
+                }
+                anchors.push(reachable);
+            }
+            if frame.is_none() && components.len() == 1 && anchors.is_empty() {
+                continue;
+            }
+            if components.iter().chain(&anchors).flatten().any(|&node| {
+                compound.graph.nodes[node]
+                    .label
+                    .as_ref()
+                    .is_some_and(|label| {
+                        label.width > self.nodes[node].width
+                            || label.height > self.nodes[node].height
+                    })
+            }) {
+                return Err(Error::UnsupportedGraph);
+            }
+            let before = self.nodes.clone();
+            let surrounding = frame.map(|frame| {
+                let body = &self.nodes[frame];
+                PackFrame {
+                    index: frame,
+                    anchor: compound_frame_inside(compound.graph, frame, body),
+                    size: Point {
+                        x: body.width.round(),
+                        y: body.height.round(),
+                    },
+                }
+            });
+            let packed = repack_compound_scope(
+                graph,
+                &mut self.nodes,
+                PackScope {
+                    components: &components,
+                    anchors: &anchors,
+                    children,
+                    ancestors: &compound.ancestors,
+                    frame: surrounding,
+                },
+            )?;
+            if packed && let Some(frame) = frame {
+                wrap_compound_frame(compound.graph, frame, &mut self.nodes);
+                if self.wrapped_frame_invalid(frame, children, work)? {
+                    self.nodes = before;
                 }
             }
         }
         Ok(())
+    }
+
+    fn pack_reachable(
+        &self,
+        start: usize,
+        frame: Option<usize>,
+        contained: bool,
+        work: &mut Work,
+    ) -> Result<Vec<usize>, Error> {
+        let compound = self.compound.as_ref().expect("compound packing");
+        let mut queue = vec![start];
+        let mut seen = vec![false; self.nodes.len()];
+        seen[start] = true;
+        let mut next = 0;
+        while let Some(&node) = queue.get(next) {
+            next += 1;
+            work.add(
+                1 + self.adjacency[node].len() + compound.nears[node].len() + self.nodes.len(),
+            )?;
+            let mut enqueue = |index: usize| {
+                let eligible = frame.is_none_or(|frame| {
+                    index != frame && (!contained || compound.descends_from(index, frame))
+                });
+                if eligible && !seen[index] {
+                    seen[index] = true;
+                    queue.push(index);
+                }
+            };
+            for &peer in &self.adjacency[node] {
+                enqueue(peer);
+            }
+            if contained {
+                for &peer in &compound.nears[node] {
+                    if compound.parent(peer) == frame {
+                        enqueue(peer);
+                    }
+                }
+            }
+            for &peer in self.order {
+                if compound.is_enclosing_pair(node, peer) {
+                    enqueue(peer);
+                }
+            }
+        }
+        Ok(queue)
+    }
+
+    fn wrapped_frame_invalid(
+        &self,
+        frame: usize,
+        children: &[usize],
+        work: &mut Work,
+    ) -> Result<bool, Error> {
+        let compound = self.compound.as_ref().expect("compound packing");
+        let body = &self.nodes[frame];
+        let covers = |a: &NodeGeometry, b: &NodeGeometry| {
+            a.x <= b.x
+                && a.y <= b.y
+                && a.x + a.width >= b.x + b.width
+                && a.y + a.height >= b.y + b.height
+        };
+        if compound
+            .parent(frame)
+            .is_some_and(|parent| !covers(&self.nodes[parent], body))
+            || children
+                .iter()
+                .any(|&child| !covers(body, &self.nodes[child]))
+        {
+            return Ok(true);
+        }
+        for (index, other) in self.nodes.iter().enumerate() {
+            work.add(1)?;
+            if index != frame
+                && !compound.is_enclosing_pair(frame, index)
+                && overlaps_at(
+                    body,
+                    other,
+                    Point {
+                        x: body.x,
+                        y: body.y,
+                    },
+                    self.gaps[frame][index],
+                )
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn mirror_frame_children(&mut self) {

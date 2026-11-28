@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, d2talalayout/placement_axes_test.go.
+
+use super::*;
+use crate::placement_axes::cases::{Fixture, fixtures};
+
+#[test]
+fn horizontal_source_orientation_considers_whole_drawing() {
+    for fixture in fixtures().into_iter().take(3) {
+        let graph = fixture.graph();
+        let layout = crate::layout(&graph).unwrap();
+        let [a, b, c] = [&layout.nodes[1], &layout.nodes[2], &layout.nodes[3]];
+        if fixture.outcome == "accepted" {
+            assert!(a.x < b.x && b.x < c.x, "{}", fixture.name);
+            assert!(a.y == b.y && b.y == c.y, "{}", fixture.name);
+        } else {
+            assert!(a.y < b.y && b.y < c.y, "{}", fixture.name);
+            assert!(a.x == b.x && b.x == c.x, "{}", fixture.name);
+        }
+    }
+}
+
+#[test]
+fn optional_orientation_keeps_or_replaces_the_complete_selected_seed() {
+    for fixture in fixtures().into_iter().filter(Fixture::is_compound) {
+        let input = fixture.graph();
+        let workspace =
+            CompoundWorkspace::new(&input, LayoutGraph::translate(&input).unwrap()).unwrap();
+        let ordinary = workspace
+            .seed(fixture.seed, OrientationTrial::default())
+            .unwrap();
+        assert_eq!(
+            ordinary.candidate.orientation.source_eligible,
+            fixture.trial == "source"
+        );
+        assert_eq!(
+            ordinary.candidate.orientation.direction_eligible,
+            fixture.trial == "distinct"
+        );
+        let selected = workspace.select().unwrap();
+        assert_eq!(selected.seed, fixture.seed, "{}", fixture.name);
+        assert_eq!(
+            selected.layout == ordinary.candidate.output.layout,
+            fixture.outcome != "accepted",
+            "{}",
+            fixture.name
+        );
+        assert_eq!(
+            selected.layout,
+            crate::layout(&input).unwrap(),
+            "{}",
+            fixture.name
+        );
+    }
+}

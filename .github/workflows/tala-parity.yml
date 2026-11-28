@@ -239,6 +239,15 @@ jobs:
           node tools/tala-pilot/check-upstream-quality.mjs \
             --d2 .tala-reference --overlay "$RUNNER_TEMP/tala-upstream-score/overlay.json" \
             --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare selected orientation acceptance and rejection with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/trace-overlay.mjs .tala-reference "$RUNNER_TEMP/tala-orientation" selected-orientation
+          GOFLAGS="-overlay=$RUNNER_TEMP/tala-orientation/overlay.json" \
+            tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-orientation-reference"
+          node tools/tala-pilot/check-selected-orientation.mjs \
+            "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-orientation-reference" \
+            tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Require a passing Rust counterpart for every upstream correctness test
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

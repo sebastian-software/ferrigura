@@ -4,6 +4,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
+import { disconnectedCompounds, mixedCompound } from './fixtures/compound-packing.mjs';
+
 const [reference, tracedReference, rust] = process.argv.slice(2).map((path) => resolve(path));
 assert(
   reference && tracedReference && rust,
@@ -21,7 +23,10 @@ const fixtures = await Promise.all(
     await readFile(new URL(`captures/${name}.measured.json`, import.meta.url), 'utf8'),
   ])
 );
-fixtures.push(['disconnected compounds', JSON.stringify(disconnectedCompounds())]);
+fixtures.push(
+  ['disconnected compounds', JSON.stringify(disconnectedCompounds())],
+  ['cross-container anchored component', JSON.stringify(mixedCompound())]
+);
 
 for (const [fixture, input] of fixtures) {
   const options = { input, encoding: 'utf8', maxBuffer: 8_000_000, timeout: 30_000 };
@@ -85,37 +90,3 @@ assert(disconnected > 0, 'The split must retain an edgeless component between ro
 console.log(
   `Matched ${partitions} compound routing partitions and ${incidentEdges} ordered incidences against pinned Go.`
 );
-
-function disconnectedCompounds() {
-  const node = (id, parentId = null, isGroup = false) => ({
-    id,
-    parentId,
-    isGroup,
-    shape: 'rect',
-    width: isGroup ? 0 : 82,
-    height: isGroup ? 0 : 44,
-    label: '',
-    labelWidth: 0,
-    labelHeight: 0,
-  });
-  const nodes = [
-    node('First', null, true),
-    ...[0, 1, 2].map((index) => node(`a${index}`, 'First')),
-    node('Isolate'),
-    node('Second', null, true),
-    ...[0, 1, 2].map((index) => node(`b${index}`, 'Second')),
-  ];
-  const edges = ['a', 'b'].flatMap((group) =>
-    [0, 1, 2].map((index) => ({
-      id: `${group}${index}`,
-      source: `${group}${index}`,
-      target: `${group}${(index + 1) % 3}`,
-      sourceArrow: false,
-      targetArrow: true,
-      label: '',
-      labelWidth: 0,
-      labelHeight: 0,
-    }))
-  );
-  return { nodes, edges };
-}
