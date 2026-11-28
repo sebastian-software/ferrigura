@@ -19,6 +19,7 @@ use super::transition::{
     Spacing, edge_gaps, end, loop_reservations, overlaps_at, start, within_overlap_prefilter,
 };
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_order_ranks};
+use crate::layout_graph::body_movement::{Movement, move_bodies, translate_body};
 use crate::layout_graph::{
     Component, Direction, LayoutGraph, OrientationTrial, OwnerViews, Ownership,
     compound_child_fit_shift, compound_frame_inside,
@@ -1053,16 +1054,9 @@ impl<'a> Refinement<'a> {
     }
 
     fn translate_subtrees(&mut self, moving: &[usize], delta: Point) {
-        if self.compound.is_none() {
-            self.translate(moving, delta);
-            return;
-        }
+        let graph = self.compound.as_ref().map(|scope| scope.graph);
         for &index in moving {
-            let position = Point {
-                x: self.nodes[index].x + delta.x,
-                y: self.nodes[index].y + delta.y,
-            };
-            self.move_subtree(index, position);
+            move_bodies(&mut self.nodes, graph, index, Movement::By(delta));
         }
     }
 
@@ -1330,26 +1324,17 @@ impl<'a> Refinement<'a> {
 
     fn translate(&mut self, moving: &[usize], delta: Point) {
         for &index in moving {
-            self.nodes[index].x += delta.x;
-            self.nodes[index].y += delta.y;
+            translate_body(&mut self.nodes[index], delta);
         }
     }
 
     fn move_subtree(&mut self, index: usize, position: Point) {
-        let delta = Point {
-            x: position.x - self.nodes[index].x,
-            y: position.y - self.nodes[index].y,
-        };
-        if let Some(compound) = &self.compound {
-            for (child, ancestors) in compound.ancestors.iter().enumerate() {
-                if ancestors.contains(&index) {
-                    self.nodes[child].x += delta.x;
-                    self.nodes[child].y += delta.y;
-                }
-            }
-        }
-        self.nodes[index].x = position.x;
-        self.nodes[index].y = position.y;
+        move_bodies(
+            &mut self.nodes,
+            self.compound.as_ref().map(|scope| scope.graph),
+            index,
+            Movement::To(position),
+        );
     }
 
     fn wrap_containers(&mut self) {

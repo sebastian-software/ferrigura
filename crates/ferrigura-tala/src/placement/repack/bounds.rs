@@ -4,7 +4,7 @@
 
 use crate::labeling::PADDING;
 use crate::layout_graph::{
-    PackingDecoration, Shape,
+    LayoutGraph, PackingDecoration, Shape,
     geometry::{go_max, go_min},
 };
 use crate::limits::{WorkError, WorkGuard};
@@ -14,7 +14,7 @@ use crate::routing::LoopExtents;
 use crate::{Error, Point};
 
 #[derive(Clone, Copy)]
-pub(super) struct BoundsNode {
+pub(crate) struct BoundsNode {
     pub top_left: Option<Point>,
     pub width: f64,
     pub height: f64,
@@ -28,6 +28,38 @@ pub(super) struct BoundsNode {
 }
 
 impl BoundsNode {
+    pub(crate) fn from_layout(
+        graph: &LayoutGraph,
+        index: usize,
+        top_left: Option<Point>,
+        [width, height]: [f64; 2],
+        loop_extents: LoopExtents,
+    ) -> Option<Self> {
+        let source = graph.nodes.get(index)?;
+        let owner = source.parent;
+        let decoration = source.packing_decoration;
+        let only_child = decoration.icon_position_fixed
+            && owner
+                .map_or(&graph.roots, |parent| &graph.nodes[parent].children)
+                .len()
+                == 1;
+        Some(Self {
+            top_left,
+            width,
+            height,
+            shape: source.shape,
+            owner,
+            fixed_origin: top_left.and_then(|position| source.fixed_origin(position)),
+            loop_extents,
+            label_size: source.label.as_ref().map(|label| Point {
+                x: label.width,
+                y: label.height,
+            }),
+            decoration,
+            only_child,
+        })
+    }
+
     pub(super) fn outside_icon_reserve(self) -> f64 {
         if self.decoration.icon_position_fixed && self.only_child {
             painted_outside_icon_size(self.width, self.height)
@@ -43,7 +75,7 @@ pub(super) fn painted_outside_icon_size(width: f64, height: f64) -> f64 {
 }
 
 #[derive(Debug)]
-pub(super) enum BoundsError {
+pub(crate) enum BoundsError {
     Unplaced,
     ContainerCycle,
     Work(WorkError),
@@ -56,7 +88,7 @@ impl From<WorkError> for BoundsError {
 }
 
 impl BoundsError {
-    pub(super) fn into_layout_error(self) -> Error {
+    pub(crate) fn into_layout_error(self) -> Error {
         match self {
             Self::Unplaced | Self::ContainerCycle => Error::InvalidGraph,
             Self::Work(error) => error.into_layout_error(),
@@ -125,6 +157,36 @@ pub(super) fn fixed_bounding_box(
     }
     work.finish()?;
     Ok((min, max))
+}
+
+/// Measures fitted geometry with the source's unmetered fixed-bounds path.
+/// Owner lookup considers all supplied bodies, including unfixed ancestors.
+pub(crate) fn fixed_bounding_box_values(
+    indices: &[usize],
+    node_at: impl Fn(usize) -> Option<BoundsNode>,
+) -> Measure {
+    let mut work = UnmeteredBounds;
+    let (mut min, max) = bounding_box(indices, &node_at, &mut work)?;
+    if indices
+        .iter()
+        .any(|&index| node_at(index).is_some_and(|node| node.fixed_origin.is_some()))
+        && let Some(origin) = fixed_origin(indices, &node_at, &mut work)?
+    {
+        min = origin;
+    }
+    Ok((min, max))
+}
+
+struct UnmeteredBounds;
+
+impl BoundsWork for UnmeteredBounds {
+    fn step(&mut self) -> Result<(), WorkError> {
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<(), WorkError> {
+        Ok(())
+    }
 }
 
 fn node_bounds(
