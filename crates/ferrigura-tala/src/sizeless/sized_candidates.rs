@@ -5,7 +5,10 @@
 //
 // Ported from pinned D2 TALA: internal/placement/{sized_optimizer,optimization_guard,types}.go.
 
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -15,8 +18,8 @@ use super::optimizer_median::{
 use super::sized_cost::{EdgeCost, ScoreBound};
 use super::transition::{Spacing, Transition, overlaps_at, prepare_transition};
 use super::{
-    MAX_OPTIMIZATION_WORK, MAX_SEARCH_DISTANCE, PlacementOrder, Work, order_ranks, ordered_nears,
-    placement_adjacency,
+    MAX_OPTIMIZATION_WORK, MAX_SEARCH_DISTANCE, PlacementOrder, Work, capture_optimizer_bodies,
+    order_ranks, ordered_nears, placement_adjacency,
 };
 use crate::go_rand::GoRand;
 use crate::layout_graph::HerdSide;
@@ -181,6 +184,7 @@ struct SizedOptimizer {
     cell: f64,
     abductions: Vec<FrameAbduction>,
     frame_ids: Vec<i64>,
+    saved_bodies: Vec<[f64; 4]>,
 }
 
 fn vessel_arrangements(
@@ -264,6 +268,7 @@ impl SizedOptimizer {
             cell,
             abductions: Vec::new(),
             frame_ids: Vec::new(),
+            saved_bodies: Vec::new(),
         })
     }
 
@@ -502,33 +507,66 @@ impl SizedOptimizer {
     }
 
     fn pass(&mut self, temperature: f64) -> Result<bool, Error> {
-        let mut work = Work::new(MAX_OPTIMIZATION_WORK);
-        let order = self.shuffled_indices(&mut work)?;
+        self.pass_with_limit(temperature, Cancellation::None, MAX_OPTIMIZATION_WORK)
+    }
+
+    fn pass_with_limit(
+        &mut self,
+        temperature: f64,
+        cancellation: Cancellation<'_>,
+        limit: u64,
+    ) -> Result<bool, Error> {
+        let mut work = Work::start(cancellation, "LocalOptimize", limit)?;
+        let mut snapshot = std::mem::take(&mut self.saved_bodies);
+        let boxes = self
+            .state
+            .nodes
+            .iter()
+            .map(|node| [node.x, node.y, node.width, node.height]);
+        if let Err(error) = capture_optimizer_bodies(boxes, &mut snapshot, &mut work) {
+            snapshot.clear();
+            self.saved_bodies = snapshot;
+            return Err(error);
+        }
+        let score_state = self.scorer.pass_state();
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let changed = self.pass_guarded(temperature, &mut work)?;
+            work.finish()?;
+            Ok(changed)
+        }));
+        if !matches!(result, Ok(Ok(_))) {
+            for (node, &[x, y, width, height]) in self.state.nodes.iter_mut().zip(&snapshot) {
+                (node.x, node.y, node.width, node.height) = (x, y, width, height);
+            }
+            self.scorer.restore_pass_state(score_state);
+        }
+        snapshot.clear();
+        self.saved_bodies = snapshot;
+        result.unwrap_or_else(|panic| resume_unwind(panic))
+    }
+
+    fn pass_guarded(&mut self, temperature: f64, work: &mut Work<'_>) -> Result<bool, Error> {
+        let order = self.shuffled_indices(work)?;
         let mut changed = false;
         for node in order {
             if !self.movable(node) {
                 continue;
             }
-            let candidates = self.candidates(node, temperature, &mut work)?;
-            let point = self.choose_move(
-                node,
-                &candidates.points,
-                temperature == 0.0,
-                &mut work,
-                None,
-            )?;
+            let candidates = self.candidates(node, temperature, work)?;
+            let point =
+                self.choose_move(node, &candidates.points, temperature == 0.0, work, None)?;
             if point != self.position(node) {
                 changed = true;
                 self.move_to(node, point);
                 self.scorer.sync_herd_fences(&self.state.nodes);
-            } else if let Some(other) = self.best_swap(node, &mut work)? {
+            } else if let Some(other) = self.best_swap(node, work)? {
                 changed = true;
                 self.swap(node, other);
                 self.scorer.sync_herd_fences(&self.state.nodes);
-            } else if self.transpose(node, &mut work)? {
+            } else if self.transpose(node, work)? {
                 changed = true;
             } else if temperature != 0.0 {
-                self.reconsider_hub(node, temperature, &mut work)?;
+                self.reconsider_hub(node, temperature, work)?;
             }
         }
         Ok(changed)
@@ -575,11 +613,11 @@ impl SizedOptimizer {
         for &spoke in spokes {
             self.state.gaps[node][spoke].edge_count = 0;
         }
-        let result = search(self);
+        let result = catch_unwind(AssertUnwindSafe(|| search(self)));
         self.state.gaps[node] = original_gaps;
         self.adjacency[node] = original_neighbors;
         self.scorer.restore_incident_edges(node, original_edges);
-        result
+        result.unwrap_or_else(|panic| resume_unwind(panic))
     }
 }
 

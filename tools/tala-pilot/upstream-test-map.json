@@ -490,6 +490,12 @@
     "sizeless::sized_candidates::tests::successful_sized_passes_remain_deterministic",
     "sizeless::tests::successful_sizeless_passes_remain_deterministic"
   ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestSizedOptimizerLowLimitRestoresExactState": [
+    "sizeless::sized_candidates::tests::sized_low_work_limit_preserves_exact_body_identity_and_geometry"
+  ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestSizelessOptimizerLowLimitRestoresExactState": [
+    "sizeless::tests::sizeless_low_work_limit_preserves_exact_bodies_and_occupancy"
+  ],
   "internal/placement/optimizer_unoccupied_test.go#TestOptimizerMedianMatchesLegacy": [
     "sizeless::optimizer_median::tests::optimizer_median_matches_all_legacy_samples_and_the_pinned_source"
   ],

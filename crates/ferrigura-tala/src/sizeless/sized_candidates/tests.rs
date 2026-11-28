@@ -381,13 +381,24 @@ fn successful_sized_passes_remain_deterministic() {
 
 fn run_seed_seven_sized_pass() -> Vec<[f64; 2]> {
     let graph = super::super::tests::simple_optimizer_graph();
+    let mut optimizer = simple_sized_optimizer(&graph, 7);
+    optimizer.pass(0.0).unwrap();
+    optimizer
+        .state
+        .nodes
+        .iter()
+        .map(|node| [node.x, node.y])
+        .collect()
+}
+
+fn simple_sized_optimizer(graph: &Graph, seed: i64) -> SizedOptimizer {
     let bodies = vec![
         node(1, 0.0, 0.0, 50.0),
         node(2, 200.0, 0.0, 50.0),
         node(3, 400.0, 100.0, 50.0),
     ];
-    let loops = super::super::transition::loop_reservations(&graph, &bodies);
-    let gaps = super::super::transition::edge_gaps(&graph, &loops).unwrap();
+    let loops = super::super::transition::loop_reservations(graph, &bodies);
+    let gaps = super::super::transition::edge_gaps(graph, &loops).unwrap();
     let state = Transition {
         nodes: bodies,
         ranks: vec![0, 1, 2],
@@ -398,19 +409,57 @@ fn run_seed_seven_sized_pass() -> Vec<[f64; 2]> {
                 cell_size: 50.0,
                 nodes: Vec::new(),
             },
-            rng: GoRand::new(7),
+            rng: GoRand::new(seed),
             temperature: 0.0,
             iterations: 0,
             cooling: 1.0,
             next_compaction: super::super::compaction::Axis::Horizontal,
         },
     };
-    let mut optimizer = SizedOptimizer::from_transition(&graph, state, &[0, 1, 2]).unwrap();
-    optimizer.pass(0.0).unwrap();
+    SizedOptimizer::from_transition(graph, state, &[0, 1, 2]).unwrap()
+}
+
+#[test]
+fn sized_low_work_limit_preserves_exact_body_identity_and_geometry() {
+    let graph = super::super::tests::simple_optimizer_graph();
+    let mut optimizer = simple_sized_optimizer(&graph, 1);
+    let original = optimizer.state.nodes.clone();
+    let address = optimizer.state.nodes.as_ptr();
+
+    let result = optimizer.pass_with_limit(0.0, Cancellation::None, 2);
+    assert_eq!(result, Err(Error::WorkLimit));
+    assert_eq!(optimizer.state.nodes.as_ptr(), address);
+    assert_eq!(optimizer.state.nodes, original);
+}
+
+#[test]
+fn sized_cancellation_at_pass_finish_restores_accepted_moves() {
+    use crate::limits::CancelReason;
+    use std::cell::Cell;
+
+    let graph = super::super::tests::simple_optimizer_graph();
+    let mut optimizer = simple_sized_optimizer(&graph, 7);
+    let original = optimizer.state.nodes.clone();
+    let checks = Cell::new(0);
+    let count = || {
+        checks.set(checks.get() + 1);
+        None
+    };
     optimizer
-        .state
-        .nodes
-        .iter()
-        .map(|node| [node.x, node.y])
-        .collect()
+        .pass_with_limit(0.0, Cancellation::Poll(&count), MAX_OPTIMIZATION_WORK)
+        .unwrap();
+    assert_ne!(optimizer.state.nodes, original);
+
+    let mut optimizer = simple_sized_optimizer(&graph, 7);
+    let address = optimizer.state.nodes.as_ptr();
+    let cancel = || {
+        checks.set(checks.get() - 1);
+        (checks.get() == 0).then_some(CancelReason::Cancelled)
+    };
+    assert_eq!(
+        optimizer.pass_with_limit(0.0, Cancellation::Poll(&cancel), MAX_OPTIMIZATION_WORK),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(optimizer.state.nodes.as_ptr(), address);
+    assert_eq!(optimizer.state.nodes, original);
 }

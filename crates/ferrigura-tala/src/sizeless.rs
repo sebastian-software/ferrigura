@@ -9,6 +9,7 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use crate::go_rand::GoRand;
 use crate::initialize::{
@@ -93,14 +94,24 @@ const MAX_OPTIMIZATION_WORK: u64 = crate::limits::MAX_OPTIMIZATION_WORK_UNITS;
 const MAX_SEARCH_DISTANCE: i32 = 100;
 const PRECISION: f64 = 0.0001;
 
-struct Work(crate::limits::OptimizationWorkGuard<'static>);
+struct Work<'a>(crate::limits::OptimizationWorkGuard<'a>);
 
-impl Work {
+impl<'a> Work<'a> {
     const fn new(limit: u64) -> Self {
         Self(crate::limits::OptimizationWorkGuard::uncancellable(
             "OptimizePlacement",
             limit,
         ))
+    }
+
+    fn start(
+        cancellation: crate::limits::Cancellation<'a>,
+        location: &'static str,
+        limit: u64,
+    ) -> Result<Self, Error> {
+        crate::limits::OptimizationWorkGuard::new(cancellation, location, limit)
+            .map(Self)
+            .map_err(Self::layout_error)
     }
 
     fn add(&mut self, count: usize) -> Result<(), Error> {
@@ -110,8 +121,36 @@ impl Work {
         } else {
             self.0.add(count)
         };
-        result.map_err(|_| Error::WorkLimit)
+        result.map_err(Self::layout_error)
     }
+
+    fn finish(&self) -> Result<(), Error> {
+        self.0.finish().map_err(Self::layout_error)
+    }
+
+    const fn layout_error(error: crate::limits::OptimizationError) -> Error {
+        match error.kind {
+            crate::limits::OptimizationErrorKind::Cancelled(_) => Error::Cancelled,
+            _ => Error::WorkLimit,
+        }
+    }
+}
+
+fn capture_optimizer_bodies<T>(
+    bodies: impl IntoIterator<Item = T>,
+    snapshot: &mut Vec<T>,
+    work: &mut Work<'_>,
+) -> Result<(), Error> {
+    // The locally owned bodies precede the separate scan of herd assignments.
+    work.finish()?;
+    for body in bodies {
+        work.add(1)?;
+        snapshot.push(body);
+    }
+    for _ in &*snapshot {
+        work.add(1)?;
+    }
+    Ok(())
 }
 
 /// Executes the seed-dependent first sizeless placement pass for an already
@@ -339,14 +378,16 @@ fn run_with_nears(
         .iter()
         .map(|node| (node.x, node.y))
         .collect::<Vec<_>>();
+    let mut optimizer = SizelessOptimizer::new(cost, &positions);
     let mut axis = compaction::Axis::Horizontal;
     let idle = graph.edges.is_empty() && nears.iter().all(Vec::is_empty);
     for pass in 0..passes {
         if !idle {
-            optimize_pass(&cost, &mut positions, temperature, &mut rng)?;
+            optimizer.pass(&mut positions, temperature, &mut rng)?;
         }
         if !first_pass_only && pass % COMPACTION_ITERATION == 0 {
-            compaction::compact(&cost, &mut positions, axis, ranks)?;
+            compaction::compact(&optimizer.cost, &mut positions, axis, ranks)?;
+            optimizer.reset_occupied(&positions);
             axis = axis.opposite();
         }
         temperature *= cooling;
@@ -364,13 +405,135 @@ fn run_with_nears(
     })
 }
 
+struct SizelessOptimizer<'a> {
+    cost: GridCost<'a>,
+    occupied: HashMap<Cell, usize>,
+    occupied_log: Vec<(Cell, Option<usize>)>,
+    saved_positions: Vec<Cell>,
+}
+
+impl<'a> SizelessOptimizer<'a> {
+    fn new(cost: GridCost<'a>, positions: &[Cell]) -> Self {
+        Self {
+            cost,
+            occupied: positions
+                .iter()
+                .enumerate()
+                .map(|(index, cell)| (*cell, index))
+                .collect(),
+            occupied_log: Vec::new(),
+            saved_positions: Vec::new(),
+        }
+    }
+
+    fn reset_occupied(&mut self, positions: &[Cell]) {
+        self.occupied.clear();
+        self.occupied.extend(
+            positions
+                .iter()
+                .enumerate()
+                .map(|(index, cell)| (*cell, index)),
+        );
+    }
+
+    fn pass(
+        &mut self,
+        positions: &mut [Cell],
+        temperature: f64,
+        rng: &mut GoRand,
+    ) -> Result<(), Error> {
+        self.pass_with_limit(
+            positions,
+            temperature,
+            rng,
+            crate::limits::Cancellation::None,
+            MAX_OPTIMIZATION_WORK,
+        )
+    }
+
+    fn pass_with_limit(
+        &mut self,
+        positions: &mut [Cell],
+        temperature: f64,
+        rng: &mut GoRand,
+        cancellation: crate::limits::Cancellation<'_>,
+        limit: u64,
+    ) -> Result<(), Error> {
+        let mut work = Work::start(cancellation, "sizelessOptimizer.optimize", limit)?;
+        let result = capture_optimizer_bodies(
+            positions.iter().copied(),
+            &mut self.saved_positions,
+            &mut work,
+        )
+        .and_then(|()| {
+            // The source charges the finite-key journal for the work of an occupancy snapshot.
+            for _ in &self.occupied {
+                work.add(1)?;
+            }
+            Ok(())
+        });
+        if let Err(error) = result {
+            self.saved_positions.clear();
+            return Err(error);
+        }
+
+        let mut occupied = OccupiedCells {
+            cells: &mut self.occupied,
+            log: &mut self.occupied_log,
+        };
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            optimize_pass(
+                &self.cost,
+                positions,
+                temperature,
+                rng,
+                &mut occupied,
+                &mut work,
+            )?;
+            work.finish()
+        }));
+        if !matches!(result, Ok(Ok(()))) {
+            positions.copy_from_slice(&self.saved_positions);
+            occupied.restore();
+        }
+        occupied.log.clear();
+        self.saved_positions.clear();
+        result.unwrap_or_else(|panic| resume_unwind(panic))
+    }
+}
+
+struct OccupiedCells<'a> {
+    cells: &'a mut HashMap<Cell, usize>,
+    log: &'a mut Vec<(Cell, Option<usize>)>,
+}
+
+impl OccupiedCells<'_> {
+    fn set(&mut self, cell: Cell, node: Option<usize>) {
+        let prior = match node {
+            Some(node) => self.cells.insert(cell, node),
+            None => self.cells.remove(&cell),
+        };
+        self.log.push((cell, prior));
+    }
+
+    fn restore(&mut self) {
+        for (cell, prior) in self.log.drain(..).rev() {
+            match prior {
+                Some(node) => self.cells.insert(cell, node),
+                None => self.cells.remove(&cell),
+            };
+        }
+    }
+}
+
 fn optimize_pass(
     cost: &GridCost<'_>,
     positions: &mut [Cell],
     temperature: f64,
     rng: &mut GoRand,
+    occupied: &mut OccupiedCells<'_>,
+    work: &mut Work<'_>,
 ) -> Result<(), Error> {
-    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let movable: Vec<_> = cost
         .adjacency
         .iter()
@@ -385,17 +548,12 @@ fn optimize_pass(
     work.add(order.len())?;
     rng.shuffle(&mut order, || work.add(1))?;
 
-    let mut occupied: HashMap<_, _> = positions
-        .iter()
-        .enumerate()
-        .map(|(index, cell)| (*cell, index))
-        .collect();
     for node in order {
         work.add(1)?;
         let previous = positions[node];
         // Zero and equal scores compare using the upstream tolerance. The
         // candidate search can move farther than the original node's location.
-        occupied.remove(&previous);
+        occupied.set(previous, None);
         let links = &cost.adjacency[node];
         let nearby = if links.is_empty() {
             cost.nears(node)
@@ -406,21 +564,21 @@ fn optimize_pass(
             .iter()
             .map(|edge| edge.node)
             .chain(nearby.iter().copied());
-        let median = jittered_median(neighbors, positions, temperature, rng, &mut work)?;
-        let distance = nearest_distance(median, &occupied, &mut work)?;
-        let mut candidates = placement_points(median, distance, &occupied, &mut work)?;
+        let median = jittered_median(neighbors, positions, temperature, rng, work)?;
+        let distance = nearest_distance(median, occupied.cells, work)?;
+        let mut candidates = placement_points(median, distance, occupied.cells, work)?;
         rng.shuffle(&mut candidates, || work.add(1))?;
-        positions[node] = preferred_cell(cost, positions, node, &candidates, &mut work)?;
+        positions[node] = preferred_cell(cost, positions, node, &candidates, work)?;
 
         if positions[node] == previous {
-            let mut neighbors = swap_candidates(previous, &movable, &occupied);
+            let mut neighbors = swap_candidates(previous, &movable, occupied.cells);
             rng.shuffle(&mut neighbors, || work.add(1))?;
-            if let Some(neighbor) = preferred_swap(cost, positions, node, neighbors, &mut work)? {
+            if let Some(neighbor) = preferred_swap(cost, positions, node, neighbors, work)? {
                 positions.swap(node, neighbor);
-                occupied.insert(positions[neighbor], neighbor);
+                occupied.set(positions[neighbor], Some(neighbor));
             }
         }
-        occupied.insert(positions[node], node);
+        occupied.set(positions[node], Some(node));
     }
     Ok(())
 }

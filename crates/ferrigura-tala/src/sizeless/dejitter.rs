@@ -321,7 +321,7 @@ struct Workspace<'a> {
     owners: &'a [[usize; 2]],
     original: &'a [NodeGeometry],
     gaps: Vec<Vec<Spacing>>,
-    work: Work,
+    work: Work<'static>,
     compound: Option<&'a Compound<'a>>,
 }
 

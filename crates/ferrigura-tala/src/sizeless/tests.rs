@@ -5,6 +5,7 @@
 use serde::Deserialize;
 
 use super::*;
+use crate::limits::Cancellation;
 use crate::{NodeGeometry, Point};
 use sized_candidates::{SizedCandidates, SizedEdgeCosts};
 
@@ -246,8 +247,18 @@ fn successful_sizeless_passes_remain_deterministic() {
 fn run_seed_seven_sizeless_pass() -> [Cell; 3] {
     let graph = simple_optimizer_graph();
     let adjacency = placement_adjacency(&graph).unwrap();
-    let cost = GridCost {
-        adjacency: &adjacency,
+    let cost = simple_grid_cost(&graph, &adjacency);
+    let mut positions = [(0, 0), (2, 0), (4, 1)];
+    let mut optimizer = SizelessOptimizer::new(cost, &positions);
+    optimizer
+        .pass(&mut positions, 0.0, &mut GoRand::new(7))
+        .unwrap();
+    positions
+}
+
+fn simple_grid_cost<'a>(graph: &'a Graph, adjacency: &'a [Vec<Neighbor>]) -> GridCost<'a> {
+    GridCost {
+        adjacency,
         nears: &[],
         common_uncles: &[],
         measured: &graph.nodes,
@@ -256,8 +267,85 @@ fn run_seed_seven_sizeless_pass() -> [Cell; 3] {
             vessels: &[],
         },
         penalize_direction: true,
-    };
+    }
+}
+
+#[test]
+fn sizeless_low_work_limit_preserves_exact_bodies_and_occupancy() {
+    let graph = simple_optimizer_graph();
+    let adjacency = placement_adjacency(&graph).unwrap();
     let mut positions = [(0, 0), (2, 0), (4, 1)];
-    optimize_pass(&cost, &mut positions, 0.0, &mut GoRand::new(7)).unwrap();
-    positions
+    let original = positions;
+    let original_address = positions.as_ptr();
+    let mut optimizer = SizelessOptimizer::new(simple_grid_cost(&graph, &adjacency), &positions);
+    let occupied_ref = std::ptr::from_ref(&optimizer.occupied);
+    let stored_key = std::ptr::from_ref(optimizer.occupied.get_key_value(&(0, 0)).unwrap().0);
+    let occupied = optimizer.occupied.clone();
+    let result = optimizer.pass_with_limit(
+        &mut positions,
+        0.0,
+        &mut GoRand::new(1),
+        Cancellation::None,
+        2,
+    );
+    assert_eq!(result, Err(Error::WorkLimit));
+    assert_eq!(original_address, positions.as_ptr());
+    assert_eq!(positions, original);
+    assert_eq!(std::ptr::from_ref(&optimizer.occupied), occupied_ref);
+    assert_eq!(
+        std::ptr::from_ref(optimizer.occupied.get_key_value(&(0, 0)).unwrap().0),
+        stored_key,
+    );
+    assert_eq!(optimizer.occupied, occupied);
+    optimizer.occupied.insert((-1, -1), 0);
+    assert_eq!(optimizer.occupied.remove(&(-1, -1)), Some(0));
+}
+
+#[test]
+fn sizeless_cancellation_at_pass_finish_undoes_occupancy_changes() {
+    use crate::limits::CancelReason;
+
+    let graph = simple_optimizer_graph();
+    let adjacency = placement_adjacency(&graph).unwrap();
+    let original = [(0, 0), (2, 0), (4, 1)];
+    let mut positions = original;
+    let mut optimizer = SizelessOptimizer::new(simple_grid_cost(&graph, &adjacency), &original);
+    let original_occupied = optimizer.occupied.clone();
+    let checks = std::cell::Cell::new(0);
+    let count = || {
+        checks.set(checks.get() + 1);
+        None
+    };
+    optimizer
+        .pass_with_limit(
+            &mut positions,
+            0.0,
+            &mut GoRand::new(7),
+            Cancellation::Poll(&count),
+            MAX_OPTIMIZATION_WORK,
+        )
+        .unwrap();
+    assert_ne!(positions, original);
+    assert_ne!(optimizer.occupied, original_occupied);
+
+    positions = original;
+    optimizer.reset_occupied(&original);
+    let occupied_ref = std::ptr::from_ref(&optimizer.occupied);
+    let cancel = || {
+        checks.set(checks.get() - 1);
+        (checks.get() == 0).then_some(CancelReason::Cancelled)
+    };
+    assert_eq!(
+        optimizer.pass_with_limit(
+            &mut positions,
+            0.0,
+            &mut GoRand::new(7),
+            Cancellation::Poll(&cancel),
+            MAX_OPTIMIZATION_WORK,
+        ),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(positions, original);
+    assert_eq!(std::ptr::from_ref(&optimizer.occupied), occupied_ref);
+    assert_eq!(optimizer.occupied, original_occupied);
 }

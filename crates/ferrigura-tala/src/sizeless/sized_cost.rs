@@ -284,6 +284,18 @@ impl EdgeCost {
         self.herd_fences = [top, right, bottom, left];
     }
 
+    pub(super) fn pass_state(&self) -> ([f64; 4], bool) {
+        (
+            self.herd_fences,
+            self.turn_cost_used.load(Ordering::Relaxed),
+        )
+    }
+
+    pub(super) fn restore_pass_state(&mut self, (fences, turn_cost_used): ([f64; 4], bool)) {
+        self.herd_fences = fences;
+        self.turn_cost_used.store(turn_cost_used, Ordering::Relaxed);
+    }
+
     pub(super) fn nears(&self, node: usize) -> &[usize] {
         self.nears.get(node).map_or(&[], Vec::as_slice)
     }
