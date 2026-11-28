@@ -30,8 +30,8 @@ pub use ports::{
     positioned_table_column_port,
 };
 pub use ranked::{
-    RankedVisibility, rectangular_ranked_compound_linked_visibility,
-    rectangular_ranked_visibility_seed,
+    RankedVisibility, rectangular_ranked_clustered_linked_visibility,
+    rectangular_ranked_compound_linked_visibility, rectangular_ranked_visibility_seed,
 };
 #[doc(hidden)]
 pub mod search;
@@ -238,18 +238,7 @@ fn compound_tunnel_visibility(
         CompoundVisibilityStage::BoundaryPoints,
         (shapes, &grouped),
     )?;
-    let without_clusters = (!grouped.is_empty()).then(|| {
-        incident
-            .iter()
-            .map(|edges_at_node| {
-                edges_at_node
-                    .iter()
-                    .copied()
-                    .filter(|&slot| edges[slot].iter().all(|&owner| grouped[owner].is_none()))
-                    .collect()
-            })
-            .collect::<Vec<Vec<usize>>>()
-    });
+    let without_clusters = compound_tunnel_incidence(incident, edges, &grouped);
     Ok(tunnels::add_in_scope(
         seed,
         &bounds,
@@ -322,6 +311,29 @@ pub fn compound_linked_visibility_with_clusters(
             containers,
         }),
     ))
+}
+
+fn compound_tunnel_incidence(
+    incident: &[Vec<usize>],
+    edges: &[[usize; 2]],
+    cluster_bounds: &[Option<Bounds>],
+) -> Option<Vec<Vec<usize>>> {
+    (!cluster_bounds.is_empty()).then(|| {
+        incident
+            .iter()
+            .map(|edges_at_node| {
+                edges_at_node
+                    .iter()
+                    .copied()
+                    .filter(|&slot| {
+                        edges[slot]
+                            .iter()
+                            .all(|&owner| cluster_bounds[owner].is_none())
+                    })
+                    .collect()
+            })
+            .collect()
+    })
 }
 
 fn cluster_bounds(

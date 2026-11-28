@@ -133,7 +133,7 @@ func startPilotRawRoutes(router *ovgEdgeRouter) *pilotRawTrace {
         trace.Input.Labels = append(trace.Input.Labels, box)
     }
     if len(graph.Clusters) != 0 {
-        if !containsFrames || hierarchy != nil { return nil }
+        if !containsFrames { return nil }
         for _, vessel := range graph.ClusterOrder() {
             group := graph.Clusters[vessel]
             record := pilotRawCluster{Arrangement: group.Arrangement, Desired: group.DesiredArrangement}

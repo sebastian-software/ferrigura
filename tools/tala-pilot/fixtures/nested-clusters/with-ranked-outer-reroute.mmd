@@ -1,0 +1,18 @@
+flowchart TB
+  subgraph Campus
+    A["A"]
+    B["B"]
+    X["X"]
+    Y["Y"]
+    A --> X
+    A --> Y
+    B --> X
+    B --> Y
+    X --> Y
+    Y --> X
+  end
+  Outside1["Outside1"]
+  Outside2["Outside2"]
+  Campus --> Outside1
+  Outside1 --> Outside2
+  Outside2 --> Campus
