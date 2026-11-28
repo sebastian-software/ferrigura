@@ -249,6 +249,9 @@
   "internal/nodeshape/shape_test.go#TestUnknownKindString": [
     "ovg_seed::ports::kind::tests::unknown_shape_ordinal_returns_an_empty_name"
   ],
+  "internal/packing/atomicity_test.go#TestBinPackCancellationInsideRoutedContainerRouteScanRestoresExactState": [
+    "placement::routed_container::packing::tests::cancellation_during_routed_container_clipping_preserves_layout_storage"
+  ],
   "internal/packing/atomicity_test.go#TestBinPackCancellationInsideRoutedInventoryValidationRestoresExactState": [
     "placement::routed_container::packing::tests::cancellation_during_route_inventory_keeps_all_geometry_and_route_storage"
   ],
@@ -258,11 +261,17 @@
   "internal/packing/correctness_test.go#TestPackDoesNotMoveRoutedChildAttachedToContainer": [
     "placement::routed_container::packing::tests::keeps_the_routed_child_attached_to_the_frame"
   ],
+  "internal/packing/correctness_test.go#TestPackPreservesContainerWhenDescendantRouteLeavesCandidate": [
+    "placement::routed_container::packing::tests::routed_descendant_loop_that_leaves_the_candidate_keeps_the_frame"
+  ],
   "internal/packing/correctness_test.go#TestPackPreservesFixedRoutedContainerOrigin": [
     "placement::routed_container::packing::tests::keeps_the_fixed_routed_frame_origin"
   ],
   "internal/packing/correctness_test.go#TestPackPreservesRoutedRectangularContainerWhenShrinkChangesAttachedSide": [
     "placement::routed_container::packing::tests::keeps_the_complete_attached_side_when_the_children_move"
+  ],
+  "internal/packing/correctness_test.go#TestPackPreservesRoutedSelfLoopContainerBox": [
+    "placement::routed_container::packing::tests::routed_self_loop_owned_by_the_frame_keeps_its_box"
   ],
   "internal/packing/correctness_test.go#TestPackRejectsDescendantEdgeInventoryMismatch": [
     "placement::routed_inventory::tests::rejects_mismatched_descendant_route_inventory"

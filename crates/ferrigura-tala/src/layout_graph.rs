@@ -162,6 +162,10 @@ pub(crate) struct LayoutEdge {
     pub min_width: f64,
     pub min_height: f64,
     pub label: Option<Label>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_curve: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_radius: Option<String>,
 }
 
 /// An owned graph. Nodes use D2 depth-first order and edges keep input order.
@@ -381,6 +385,8 @@ impl LayoutGraph {
                 min_width: edge.label_width.ceil() + 2.0 * LABEL_PADDING,
                 min_height: edge.label_height.ceil() + 2.0 * LABEL_PADDING,
                 label: Label::measured(&edge.label, edge.label_width, edge.label_height),
+                is_curve: false,
+                border_radius: None,
             });
         }
         let ids = allocate_ids(edges.iter().map(|edge| edge.absolute_id.as_bytes()))?;
