@@ -40,7 +40,6 @@ mod swap;
 mod tests;
 
 const MAX_GRAPH_SIZE: f64 = 30_000.0;
-const CROSSING_COST_WEIGHT: f64 = 0.110_592;
 const ROUTING_PADDING: f64 = 1000.0;
 
 #[derive(Clone, Copy)]
@@ -614,7 +613,9 @@ impl<'a> Refinement<'a> {
         let mut scorer = EdgeCost::new(graph, bodies, cell, order.obstacles)?;
         scorer.restore_full_turn_cost();
         let edge_count = u32::try_from(edges.len()).map_err(|_| Error::WorkLimit)?;
-        let crossing_cost = CROSSING_COST_WEIGHT * f64::from(edge_count) * scorer.max_edge_length();
+        let crossing_cost = super::sized_cost::CROSSING_COST_WEIGHT
+            * f64::from(edge_count)
+            * scorer.max_edge_length();
         Ok(Self {
             nodes: bodies.to_vec(),
             order: order.obstacles,
@@ -1415,10 +1416,9 @@ impl EdgeCost {
         if !options.node.include_sizes {
             return Ok(edge);
         }
-        if !matches!(cancellation, Cancellation::None) {
-            // ColumnCrossingCost has a preflight even for ordinary non-tables.
-            ScoringPoll::new(cancellation).map_err(|_| Error::Cancelled)?;
-        }
+        let column_crossing = self
+            .table_column_crossing(node, nodes, cancellation)
+            .map_err(crate::limits::WorkError::into_layout_error)?;
         let symmetry = self.symmetry_for_graph_score(
             node,
             nodes,
@@ -1426,7 +1426,7 @@ impl EdgeCost {
             checks,
             options.restore_symmetry_children,
         )?;
-        Ok(self.edge_length_term(node, edge, symmetry))
+        Ok(self.edge_length_term(node, edge + column_crossing, symmetry))
     }
 }
 

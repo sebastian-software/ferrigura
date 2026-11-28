@@ -307,6 +307,12 @@ jobs:
           grep '^TALA packing bounds ' "$RUNNER_TEMP/tala-bounds/go.log" > "$RUNNER_TEMP/tala-bounds/go.receipt"
           grep '^TALA packing bounds ' "$RUNNER_TEMP/tala-bounds/rust.log" > "$RUNNER_TEMP/tala-bounds/rust.receipt"
           diff -u "$RUNNER_TEMP/tala-bounds/go.receipt" "$RUNNER_TEMP/tala-bounds/rust.receipt"
+      - name: Compare configured native seed selection with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/check-configured-layout.mjs \
+            "$RUNNER_TEMP/tala-reference" tools/tala-pilot/rust/target/debug/ferrigura-tala \
+            target/debug/examples/tala_pilot
       - name: Require exact geometry and SVG parity on every flowchart
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |
