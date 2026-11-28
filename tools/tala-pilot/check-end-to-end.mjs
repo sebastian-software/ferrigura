@@ -13,6 +13,7 @@ const { values } = parseArgs({
     ferrigura: { type: 'string' },
     rust: { type: 'string' },
     case: { type: 'string', multiple: true },
+    'explicit-seeds': { type: 'boolean' },
   },
 });
 assert(
@@ -33,14 +34,27 @@ for (const name of selected) assert(available.includes(name), `Unknown fixture $
 
 const temp = await mkdtemp(join(tmpdir(), 'ferrigura-tala-parity-'));
 const results = [];
+const seedResults = [];
 try {
   for (const name of selected) {
     const source = join(fixtures, name);
     let measured;
+    try {
+      measured = run(ferrigura, ['measure', source]);
+    } catch (error) {
+      results.push({ name, status: 'oracle-input-error', detail: diagnostic(error) });
+      continue;
+    }
+    if (values['explicit-seeds']) {
+      for (const seed of [1, 2, 3]) {
+        const result = await compareConfiguredSeed(source, measured, seed);
+        seedResults.push({ name, seed, ...result });
+      }
+    }
+
     let capture;
     let expected;
     try {
-      measured = run(ferrigura, ['measure', source]);
       capture = run(reference, ['--default'], measured);
       expected = geometry(JSON.parse(capture));
     } catch (error) {
@@ -95,14 +109,48 @@ try {
 }
 
 const passed = results.filter(({ status }) => status === 'pass').length;
-console.log(
-  JSON.stringify(
-    { reference: 'D2 default layout', passed, total: results.length, results },
-    null,
-    2
-  )
-);
-process.exitCode = passed === results.length ? 0 : 1;
+const seeded = seedResults.filter(({ status }) => status === 'pass').length;
+const report = { reference: 'D2 default layout', passed, total: results.length, results };
+if (values['explicit-seeds']) {
+  report.explicitSeeds = { passed: seeded, total: seedResults.length, results: seedResults };
+}
+console.log(JSON.stringify(report, null, 2));
+process.exitCode = passed === results.length && seeded === seedResults.length ? 0 : 1;
+
+async function compareConfiguredSeed(source, measured, seed) {
+  let goCapture;
+  let expected;
+  try {
+    goCapture = run(reference, ['--seed', String(seed)], measured);
+    expected = geometry(JSON.parse(goCapture));
+  } catch (error) {
+    return { status: 'oracle-seed-error', detail: diagnostic(error) };
+  }
+  let rustCapture;
+  let actual;
+  try {
+    const graph = JSON.parse(measured);
+    const request = JSON.stringify({ graph, seeds: [seed], maxConcurrency: 1 });
+    rustCapture = run(rust, ['--layout-configured'], request);
+    actual = geometry(JSON.parse(rustCapture));
+  } catch (error) {
+    return { status: 'rust-seed-error', detail: diagnostic(error) };
+  }
+  const difference = firstDifference(expected, actual);
+  if (difference) return { status: 'seed-geometry-mismatch', ...difference };
+
+  const goPath = join(temp, 'configured-go.json');
+  const rustPath = join(temp, 'configured-rust.json');
+  await writeFile(goPath, goCapture);
+  await writeFile(rustPath, rustCapture);
+  try {
+    const expectedSvg = run(ferrigura, ['paint', source, goPath]);
+    const actualSvg = run(ferrigura, ['paint', source, rustPath]);
+    return { status: actualSvg === expectedSvg ? 'pass' : 'seed-svg-mismatch' };
+  } catch (error) {
+    return { status: 'seed-paint-error', detail: diagnostic(error) };
+  }
+}
 
 function compareSeeds(measured, mode) {
   const graph = JSON.parse(measured);

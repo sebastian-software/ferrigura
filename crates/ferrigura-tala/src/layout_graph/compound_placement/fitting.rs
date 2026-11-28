@@ -5,7 +5,10 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::layout_graph::{LayoutGraph, LayoutNode, Shape};
+use crate::labeling::CaptionPosition;
+use crate::layout_graph::{LayoutGraph, LayoutNode, Shape, geometry::finite_positioned_box};
+use crate::placement::{BoundsNode, fixed_bounding_box_values};
+use crate::routing::LoopExtents;
 use crate::{Error, NodeGeometry, Point, valid_dimension};
 
 const CONTAINER_PADDING: f64 = 60.0;
@@ -40,24 +43,6 @@ struct Bounds {
 }
 
 impl Bounds {
-    fn of<'a>(bodies: impl IntoIterator<Item = &'a PlacedBody>) -> Self {
-        let mut min = Point {
-            x: f64::INFINITY,
-            y: f64::INFINITY,
-        };
-        let mut max = Point {
-            x: f64::NEG_INFINITY,
-            y: f64::NEG_INFINITY,
-        };
-        for body in bodies {
-            min.x = min.x.min(body.position.x);
-            min.y = min.y.min(body.position.y);
-            max.x = max.x.max((body.position.x + body.width).round());
-            max.y = max.y.max((body.position.y + body.height).round());
-        }
-        Self { min, max }
-    }
-
     fn size(self) -> [f64; 2] {
         [self.max.x - self.min.x, self.max.y - self.min.y]
     }
@@ -69,7 +54,12 @@ pub(in crate::layout_graph) fn padding(
     [width, height]: [f64; 2],
 ) -> [f64; 4] {
     let [mut horizontal, mut top, mut bottom] = [CONTAINER_PADDING; 3];
-    if let Some(label) = &container.label {
+    if let Some(label) = &container.label
+        && !container
+            .packing_decoration
+            .label_position
+            .is_some_and(CaptionPosition::outside)
+    {
         let label_width = label.width + 2.0 * LABEL_PADDING;
         let label_height = label.height + 2.0 * LABEL_PADDING;
         top = top.max(label_height);
@@ -119,35 +109,50 @@ pub(in crate::layout_graph) fn child_fit_shift(
 }
 
 fn live_child_bounds(graph: &LayoutGraph, index: usize, bodies: &[NodeGeometry]) -> Bounds {
+    let children = &graph.nodes[index].children;
+    let body_at = |slot: usize| {
+        let body = bodies.get(slot)?;
+        Some((
+            Point {
+                x: body.x,
+                y: body.y,
+            },
+            [body.width, body.height],
+        ))
+    };
+    fitted_bounds(graph, index, children, body_at)
+        .expect("placed containers carry valid ownership and geometry")
+}
+
+fn fitted_bounds(
+    graph: &LayoutGraph,
+    index: usize,
+    measured: &[usize],
+    body_at: impl Fn(usize) -> Option<(Point, [f64; 2])>,
+) -> Result<Bounds, Error> {
+    let (min, max) = fixed_bounding_box_values(measured, |slot| {
+        let source = graph.nodes.get(slot)?;
+        let (position, size) = body_at(slot)
+            .map_or((None, [source.width, source.height]), |(position, size)| {
+                (Some(position), size)
+            });
+        BoundsNode::from_layout(graph, slot, position, size, LoopExtents::default())
+    })
+    .map_err(|error| error.into_layout_error())?;
+    let mut bounds = Bounds { min, max };
     let container = &graph.nodes[index];
-    let children = container
-        .children
-        .iter()
-        .map(|&slot| {
-            let child = &bodies[slot];
-            PlacedBody {
-                id: graph.nodes[slot].id,
-                position: Point {
-                    x: child.x,
-                    y: child.y,
-                },
-                width: child.width,
-                height: child.height,
-            }
-        })
-        .collect::<Vec<_>>();
-    let mut bounds = Bounds::of(&children);
-    for (&slot, child) in container.children.iter().zip(&children) {
-        expand_caption(&mut bounds, &graph.nodes[slot], child);
+    let automatic_room = needs_automatic_caption_room(graph, container, &body_at);
+    for &slot in &container.children {
+        let (position, [width, _]) = body_at(slot).ok_or(Error::InvalidGraph)?;
+        expand_caption(
+            &mut bounds,
+            &graph.nodes[slot],
+            position,
+            width,
+            automatic_room,
+        );
     }
-    if let Some(origin) = container
-        .children
-        .iter()
-        .find_map(|&slot| graph.nodes[slot].fixed_origin(&bodies[slot]))
-    {
-        bounds.min = origin;
-    }
-    bounds
+    Ok(bounds)
 }
 
 pub(in crate::layout_graph) fn inside_origin(
@@ -162,17 +167,58 @@ pub(in crate::layout_graph) fn inside_origin(
     ]
 }
 
-fn expand_caption(bounds: &mut Bounds, child: &LayoutNode, body: &PlacedBody) {
-    if let Some(label) = &child.label
-        && label.width > body.width
-        && (body.position.x == bounds.min.x || body.position.x + body.width == bounds.max.x)
+fn needs_automatic_caption_room(
+    graph: &LayoutGraph,
+    container: &LayoutNode,
+    body_at: &impl Fn(usize) -> Option<(Point, [f64; 2])>,
+) -> bool {
+    if container.shape != Shape::Square
+        || container.fixed_top_left.is_some()
+        || container.desired_width.is_some()
+        || container.desired_height.is_some()
     {
-        let inset = body.width / 2.0 - label.width / 2.0;
-        bounds.min.x = bounds.min.x.min((body.position.x + inset).floor());
-        bounds.max.x = bounds
-            .max
-            .x
-            .max((body.position.x + body.width - inset).ceil());
+        return false;
+    }
+    container
+        .children
+        .iter()
+        .filter(|&&slot| {
+            let child = &graph.nodes[slot];
+            let decoration = child.packing_decoration;
+            decoration.icon_position.is_some()
+                && decoration.icon_position_fixed
+                && !decoration.label_position_fixed
+                && child
+                    .label
+                    .as_ref()
+                    .zip(body_at(slot))
+                    .is_some_and(|(label, (_, [width, _]))| label.width > width)
+        })
+        .take(2)
+        .count()
+        == 1
+}
+
+fn expand_caption(
+    bounds: &mut Bounds,
+    child: &LayoutNode,
+    position: Point,
+    width: f64,
+    automatic_room: bool,
+) {
+    let decoration = child.packing_decoration;
+    let fixed_outside = decoration.label_position_fixed
+        && decoration
+            .label_position
+            .is_some_and(CaptionPosition::outside);
+    if let Some(label) = &child.label
+        && label.width > width
+        && (automatic_room || !fixed_outside)
+        && (position.x == bounds.min.x || position.x + width == bounds.max.x)
+    {
+        let inset = width / 2.0 - label.width / 2.0;
+        bounds.min.x = bounds.min.x.min((position.x + inset).floor());
+        bounds.max.x = bounds.max.x.max((position.x + width - inset).ceil());
     }
 }
 
@@ -185,26 +231,18 @@ pub(super) fn position_children(
 ) -> Result<(), Error> {
     let &index = node_slots.get(&frame.id).ok_or(Error::InvalidGraph)?;
     let container = &graph.nodes[index];
-    let mut by_slot = HashMap::new();
-    for body in &*bodies {
-        let &slot = node_slots.get(&body.id).ok_or(Error::InvalidGraph)?;
-        if by_slot.insert(slot, body).is_some() {
-            return Err(Error::InvalidGraph);
-        }
-    }
-    let children = container
-        .children
-        .iter()
-        .map(|slot| by_slot.get(slot).copied())
-        .collect::<Option<Vec<_>>>()
-        .ok_or(Error::InvalidGraph)?;
-    if children.is_empty() || !frame.position.x.is_finite() || !frame.position.y.is_finite() {
+    let by_slot = scoped_bodies(graph, node_slots, index, bodies)?;
+    let children = &container.children;
+    if children.is_empty()
+        || !finite_positioned_box(Some(frame.position), frame.width, frame.height)
+    {
         return Err(Error::InvalidGraph);
     }
-    let mut bounds = Bounds::of(children.iter().copied());
-    for (&slot, child) in container.children.iter().zip(children) {
-        expand_caption(&mut bounds, &graph.nodes[slot], child);
-    }
+    let bounds = fitted_bounds(graph, index, children, |slot| {
+        by_slot
+            .get(&slot)
+            .map(|body| (body.position, [body.width, body.height]))
+    })?;
     let [inside_x, inside_y] = inside_origin(
         frame.position.x,
         frame.position.y,
@@ -212,6 +250,18 @@ pub(super) fn position_children(
     );
     let dx = inside_x - bounds.min.x;
     let dy = inside_y - bounds.min.y;
+    if bodies.iter().any(|body| {
+        !finite_positioned_box(
+            Some(Point {
+                x: body.position.x + dx,
+                y: body.position.y + dy,
+            }),
+            body.width,
+            body.height,
+        )
+    }) {
+        return Err(Error::InvalidGraph);
+    }
     for body in bodies {
         body.position.x += dx;
         body.position.y += dy;
@@ -257,44 +307,57 @@ pub(super) fn fit(
     bodies: &[PlacedBody],
 ) -> Result<FittedContainer, Error> {
     let container = &graph.nodes[index];
-    if container.children.is_empty() || bodies.len() < container.children.len() {
+    if container.children.is_empty()
+        || bodies.len() < container.children.len()
+        || bodies
+            .iter()
+            .any(|body| !valid_dimension(body.width) || !valid_dimension(body.height))
+    {
         return Err(Error::InvalidGraph);
     }
-    let mut by_node = HashMap::with_capacity(bodies.len());
-    for body in bodies {
-        let slot = *node_slots.get(&body.id).ok_or(Error::InvalidGraph)?;
-        let mut parent = graph.nodes[slot].parent;
-        while let Some(ancestor) = parent {
-            if ancestor == index {
-                break;
-            }
-            parent = graph.nodes[ancestor].parent;
-        }
-        if parent != Some(index)
-            || !body.position.x.is_finite()
-            || !body.position.y.is_finite()
-            || !valid_dimension(body.width)
-            || !valid_dimension(body.height)
-            || by_node.insert(slot, body).is_some()
-        {
-            return Err(Error::InvalidGraph);
-        }
-    }
-    let mut bounds = Bounds::of(bodies);
-    for child in &container.children {
-        let body = by_node.get(child).ok_or(Error::InvalidGraph)?;
-        expand_caption(&mut bounds, &graph.nodes[*child], body);
-    }
+    let by_node = scoped_bodies(graph, node_slots, index, bodies)?;
+    let measured = bodies
+        .iter()
+        .map(|body| node_slots[&body.id])
+        .collect::<Vec<_>>();
+    let bounds = fitted_bounds(graph, index, &measured, |slot| {
+        by_node
+            .get(&slot)
+            .map(|body| (body.position, [body.width, body.height]))
+    })?;
     let [width, height] = fitted_dimensions(
         container,
         bounds.size(),
         padding(container, [container.width, container.height]),
     );
+    if !width.is_finite() || !height.is_finite() {
+        return Err(Error::InvalidGraph);
+    }
     Ok(FittedContainer {
         id: container.id,
         width,
         height,
     })
+}
+
+fn scoped_bodies<'a>(
+    graph: &LayoutGraph,
+    node_slots: &HashMap<i64, usize>,
+    owner: usize,
+    bodies: &'a [PlacedBody],
+) -> Result<HashMap<usize, &'a PlacedBody>, Error> {
+    let mut by_node = HashMap::with_capacity(bodies.len());
+    for body in bodies {
+        let slot = *node_slots.get(&body.id).ok_or(Error::InvalidGraph)?;
+        if slot == owner
+            || !graph.guarded_descendant_of(slot, owner, |_| Ok(()))?
+            || !finite_positioned_box(Some(body.position), body.width, body.height)
+            || by_node.insert(slot, body).is_some()
+        {
+            return Err(Error::InvalidGraph);
+        }
+    }
+    Ok(by_node)
 }
 
 fn fitted_dimensions(
@@ -303,7 +366,12 @@ fn fitted_dimensions(
     [left, top, right, bottom]: [f64; 4],
 ) -> [f64; 2] {
     let [pad_x, pad_y] = [left + right, top + bottom];
-    if let Some(label) = &container.label {
+    if let Some(label) = &container.label
+        && !container
+            .packing_decoration
+            .label_position
+            .is_some_and(CaptionPosition::outside)
+    {
         if container.desired_width.is_none() {
             width = width.max(label.width - pad_x + 4.0 * LABEL_PADDING);
         }
@@ -350,3 +418,6 @@ mod tests {
         assert_eq!((fitted[0].width, fitted[0].height), (220.0, 215.0));
     }
 }
+
+#[cfg(test)]
+mod scoped_tests;

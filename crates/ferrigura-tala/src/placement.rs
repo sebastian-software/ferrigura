@@ -14,6 +14,7 @@ mod routed_container;
 pub(crate) use routed_container::pack_compounds;
 pub(crate) mod routed_inventory;
 
+pub(crate) use repack::bounds::{BoundsNode, fixed_bounding_box_values};
 pub(crate) use repack::{PackFrame, PackScope, repack_compound_scope};
 pub use repack::{repack_flat_components, repack_flat_routes};
 
@@ -271,6 +272,14 @@ pub fn combine_flat_components(
     graph: &Graph,
     components: &mut [Vec<NodeGeometry>],
 ) -> Result<(), Error> {
+    combine_flat_components_with_loop_corners(graph, components, false)
+}
+
+pub(crate) fn combine_flat_components_with_loop_corners(
+    graph: &Graph,
+    components: &mut [Vec<NodeGeometry>],
+    separate_loop_corners: bool,
+) -> Result<(), Error> {
     if components.len() > MAX_COMPONENTS {
         return Err(Error::WorkLimit);
     }
@@ -306,7 +315,9 @@ pub fn combine_flat_components(
             }
             let reserve = loops
                 .get(body.id.as_str())
-                .map_or_else(LoopExtents::default, |group| group.extents(body));
+                .map_or_else(LoopExtents::default, |group| {
+                    group.extents_with_corners(body, separate_loop_corners)
+                });
             component_extents.push(reserve);
         }
         let with_extents = || nodes.iter().zip(component_extents.iter().copied());

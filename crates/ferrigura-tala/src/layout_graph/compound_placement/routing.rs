@@ -211,7 +211,7 @@ fn restore_grouped(
             }
         }
     }
-    workspace.expand();
+    workspace.expand()?;
     let authored = |endpoint: Endpoint| match endpoint {
         Endpoint::Node(index) => Ok(index),
         Endpoint::Vessel(_) => Err(Error::InvalidGraph),

@@ -9,10 +9,12 @@
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use crate::{Error, NodeGeometry, Point};
 
-use super::super::grid::{charge, charge_sort};
+use super::super::RouteScan;
+use super::super::grid::{Grid, charge, charge_sort};
 use super::super::search::{SearchRoute, SearchScratch};
 use super::super::slingshot::{Orientation, step};
 use super::{Appearance, ExistingLine, FlatSearch, OrdinaryEdge, Rectangle, RouteHistory};
@@ -20,6 +22,13 @@ use super::{Appearance, ExistingLine, FlatSearch, OrdinaryEdge, Rectangle, Route
 const MIN_ROUTE_NODE_CLEARANCE: f64 = 20.0;
 const MIN_ARROWHEAD_CLEARANCE: f64 = 20.0;
 const PRECISION: f64 = 0.0001;
+const MAX_ROUTE_SEARCH_FLAVORS: usize = 3;
+const MAX_ROUTE_SEARCH_WORK: usize = 120_000_000;
+const ORDINARY_FLAVORS: [Flavor; MAX_ROUTE_SEARCH_FLAVORS] = [
+    Flavor::ShortestToLongest,
+    Flavor::LongestToShortest,
+    Flavor::Default,
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flavor {
@@ -53,6 +62,15 @@ pub(crate) enum FixedPath<'a> {
     Retained { edge: usize, vertices: &'a [usize] },
 }
 
+impl FixedPath<'_> {
+    fn edge(&self) -> usize {
+        match self {
+            Self::Loop(fixed) => fixed.edge,
+            Self::Tree { edge, .. } | Self::Retained { edge, .. } => *edge,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub struct RouteChoice {
     /// Index of the edge in the reference input order.
@@ -68,6 +86,144 @@ pub struct FlavorRoutes {
     /// Routing order for this flavor.
     pub routes: Vec<RouteChoice>,
     pub(super) detached: Vec<Point>,
+    pub(super) preparation_work: usize,
+    pub(super) remaining_work: usize,
+}
+
+impl FlavorRoutes {
+    /// Work charged before this flavor starts searching ordinary edges.
+    #[must_use]
+    pub const fn preparation_work(&self) -> usize {
+        self.preparation_work
+    }
+}
+
+#[derive(Clone, Copy)]
+struct FlavorInput<'a> {
+    node_ids: &'a [i64],
+    edges: &'a [OrdinaryEdge],
+    fixed_paths: &'a [FixedPath<'a>],
+    cluster_nodes: &'a HashSet<usize>,
+}
+
+struct PreparedFlavor<'a> {
+    flavor: Flavor,
+    history: RouteHistory<'a>,
+    routes: Vec<RouteChoice>,
+    order: Vec<usize>,
+    work: usize,
+}
+
+struct SharedGrid {
+    grid: Arc<Grid>,
+    work: usize,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum FlavorFailure {
+    Local(Error),
+    Aggregate,
+}
+
+impl FlavorFailure {
+    pub(super) fn into_error(self) -> Error {
+        match self {
+            Self::Local(error) => error,
+            Self::Aggregate => Error::WorkLimit,
+        }
+    }
+}
+
+pub(super) struct FlavorWork<'a> {
+    local: &'a mut usize,
+    aggregate: &'a mut usize,
+    aggregate_failed: bool,
+}
+
+impl RouteScan for FlavorWork<'_> {
+    fn add(&mut self, amount: usize) -> Result<(), Error> {
+        // Go charges the local guard first. A local refusal leaves the
+        // aggregate available for another flavor, even when both are low.
+        self.local.add(amount)?;
+        self.aggregate
+            .add(amount)
+            .inspect_err(|_| self.aggregate_failed = true)
+    }
+
+    fn steps(&mut self, count: usize) -> Result<(), Error> {
+        let accepted = count.min(*self.local).min(*self.aggregate);
+        *self.local -= accepted;
+        *self.aggregate -= accepted;
+        if accepted < count {
+            self.step()?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn with_flavor_budget<T>(
+    local: &mut usize,
+    aggregate: &mut usize,
+    run: impl FnOnce(&mut FlavorWork<'_>) -> Result<T, Error>,
+) -> Result<T, FlavorFailure> {
+    let mut work = FlavorWork {
+        local,
+        aggregate,
+        aggregate_failed: false,
+    };
+    let result = run(&mut work);
+    if work.aggregate_failed {
+        return Err(FlavorFailure::Aggregate);
+    }
+    result.map_err(FlavorFailure::Local)
+}
+
+fn coordinate_flavors<P>(
+    flavors: &[Flavor],
+    per_flavor: usize,
+    aggregate: &mut usize,
+    mut prepare: impl FnMut(Flavor, &mut FlavorWork<'_>) -> Result<P, Error>,
+    mut run: impl FnMut(P, &mut FlavorWork<'_>) -> Result<Option<FlavorRoutes>, Error>,
+) -> Result<Option<FlavorRoutes>, Error> {
+    if flavors.len() > MAX_ROUTE_SEARCH_FLAVORS {
+        return Err(Error::WorkLimit);
+    }
+    let mut prepared = Vec::with_capacity(flavors.len());
+    for &flavor in flavors {
+        let mut local = per_flavor;
+        let plan = with_flavor_budget(&mut local, aggregate, |work| prepare(flavor, work))
+            .map_err(FlavorFailure::into_error)?;
+        prepared.push((plan, local));
+    }
+    let mut first_failure = None;
+    let mut aggregate_failed = false;
+    let mut best = None::<FlavorRoutes>;
+    for (plan, mut local) in prepared {
+        let result = match with_flavor_budget(&mut local, aggregate, |work| run(plan, work)) {
+            Ok(Some(result)) => result,
+            Ok(None) => continue,
+            Err(FlavorFailure::Aggregate) => {
+                aggregate_failed = true;
+                continue;
+            }
+            Err(FlavorFailure::Local(Error::Cancelled)) => return Err(Error::Cancelled),
+            Err(FlavorFailure::Local(error)) => {
+                first_failure.get_or_insert(error);
+                continue;
+            }
+        };
+        let least = best.as_ref().map_or(f64::INFINITY, |routes| routes.cost);
+        if (result.cost - least).abs() >= PRECISION && result.cost < least {
+            best = Some(result);
+        }
+    }
+    if aggregate_failed {
+        return Err(Error::WorkLimit);
+    }
+    match (best, first_failure) {
+        (None, Some(error)) => Err(error),
+        (best, _) => Ok(best),
+    }
 }
 
 /// Orders edges by the reference flavor and stably moves cluster edges first.
@@ -82,23 +238,47 @@ pub fn order_routes(
     cluster_nodes: &HashSet<usize>,
     work: &mut usize,
 ) -> Result<Vec<usize>, Error> {
+    charge(work, edges.len())?;
     let mut order: Vec<_> = (0..edges.len()).collect();
-    charge(work, order.len())?;
     let mut degree = vec![0; nodes.len()];
     for &[from, to] in edges {
         *degree.get_mut(from).ok_or(Error::InvalidGraph)? += 1;
-        *degree.get_mut(to).ok_or(Error::InvalidGraph)? += 1;
+        if from != to {
+            *degree.get_mut(to).ok_or(Error::InvalidGraph)? += 1;
+        }
     }
-    for &[from, to] in edges {
+    let owners = |index| edges[index];
+    charge_edge_order(&order, owners, &degree, work)?;
+    sort_flavor(flavor, nodes, owners, cluster_nodes, &mut order);
+    Ok(order)
+}
+
+fn charge_edge_order(
+    order: &[usize],
+    owners: impl Fn(usize) -> [usize; 2],
+    degree: &[usize],
+    work: &mut impl RouteScan,
+) -> Result<(), Error> {
+    for &index in order {
+        let [from, to] = owners(index);
         step(work)?;
         charge(work, degree[from] + degree[to])?;
     }
-    charge_sort(work, edges.len())?;
-    charge_sort(work, edges.len())?;
+    charge_sort(work, order.len())?;
+    charge_sort(work, order.len())
+}
+
+fn sort_flavor(
+    flavor: Flavor,
+    nodes: &[NodeGeometry],
+    owners: impl Fn(usize) -> [usize; 2],
+    cluster_nodes: &HashSet<usize>,
+    order: &mut [usize],
+) {
     match flavor {
         Flavor::ShortestToLongest | Flavor::LongestToShortest => {
             let distance = |index| {
-                let [from, to] = edges[index];
+                let [from, to] = owners(index);
                 routing_distance(&nodes[from], &nodes[to])
             };
             order.sort_by(|&first, &second| {
@@ -113,12 +293,15 @@ pub fn order_routes(
             });
         }
         Flavor::TopDownLeftRight => {
-            order.sort_by(|&first, &second| compare_top_left(nodes, edges[first], edges[second]));
+            order.sort_by(|&first, &second| compare_top_left(nodes, owners(first), owners(second)));
         }
         Flavor::Default => {}
     }
-    order.sort_by_key(|&index| !edges[index].iter().any(|node| cluster_nodes.contains(node)));
-    Ok(order)
+    order.sort_by_key(|&index| {
+        !owners(index)
+            .iter()
+            .any(|node| cluster_nodes.contains(node))
+    });
 }
 
 fn compare_top_left(
@@ -202,30 +385,91 @@ impl FlatSearch<'_> {
         cluster_nodes: &HashSet<usize>,
         work: &mut usize,
     ) -> Result<Option<FlavorRoutes>, Error> {
+        let input = FlavorInput {
+            node_ids,
+            edges,
+            fixed_paths,
+            cluster_nodes,
+        };
+        let mut local = MAX_ROUTE_SEARCH_WORK;
+        with_flavor_budget(&mut local, work, |work| {
+            let prepared = self.prepare_flavor(flavor, input, &mut None, work)?;
+            self.run_flavor(prepared, input, work)
+        })
+        .map_err(FlavorFailure::into_error)
+    }
+
+    fn prepare_flavor(
+        &self,
+        flavor: Flavor,
+        input: FlavorInput<'_>,
+        shared: &mut Option<SharedGrid>,
+        work: &mut FlavorWork<'_>,
+    ) -> Result<PreparedFlavor<'_>, Error> {
+        let FlavorInput {
+            node_ids,
+            edges,
+            fixed_paths,
+            cluster_nodes,
+        } = input;
         if node_ids.len() != self.nodes.len()
             || edges
                 .iter()
                 .flat_map(|edge| edge.owners)
-                .any(|owner| owner < self.nearby)
+                .any(|owner| owner < self.nearby || owner >= self.nodes.len())
         {
             return Err(Error::InvalidGraph);
         }
-        // Admit the edge inventory before any flavor buffers are allocated.
-        charge(work, edges.len())?;
-        let mut history = RouteHistory::new(self.graph, work)?;
-        let mut routes = Vec::with_capacity(edges.len());
+        let initial = *work.local;
+        let ordinary_count = edges
+            .len()
+            .checked_sub(fixed_paths.len())
+            .ok_or(Error::InvalidGraph)?;
+        charge(work, ordinary_count)?;
         let mut routed = vec![false; edges.len()];
         for fixed in fixed_paths {
-            step(work)?;
-            let index = match fixed {
-                FixedPath::Loop(fixed) => fixed.edge,
-                FixedPath::Tree { edge, .. } | FixedPath::Retained { edge, .. } => *edge,
-            };
-            let edge = edges.get(index).ok_or(Error::InvalidGraph)?;
-            if routed[index] {
+            let slot = routed.get_mut(fixed.edge()).ok_or(Error::InvalidGraph)?;
+            if std::mem::replace(slot, true) {
                 return Err(Error::InvalidGraph);
             }
-            routed[index] = true;
+        }
+        let mut order = Vec::with_capacity(ordinary_count);
+        let mut degree = vec![0; self.nodes.len()];
+        for (index, edge) in edges.iter().enumerate() {
+            let [from, to] = edge.owners;
+            degree[from] += 1;
+            if from != to {
+                degree[to] += 1;
+            }
+            if !routed[index] {
+                if from == to {
+                    return Err(Error::InvalidGraph);
+                }
+                order.push(index);
+            }
+        }
+        work.steps(self.clusters.groups() + cluster_nodes.len())?;
+        let owners = |index: usize| edges[index].owners;
+        charge_edge_order(&order, owners, &degree, work)?;
+        sort_flavor(flavor, self.nodes, owners, cluster_nodes, &mut order);
+        let grid = if let Some(cached) = shared {
+            charge(work, cached.work)?;
+            Arc::clone(&cached.grid)
+        } else {
+            let before = *work.local;
+            let grid = Arc::new(Grid::new(self.graph, work)?);
+            *shared = Some(SharedGrid {
+                grid: Arc::clone(&grid),
+                work: before - *work.local,
+            });
+            grid
+        };
+        let mut history = RouteHistory::with_grid(self.graph, grid)?;
+        let mut routes = Vec::with_capacity(edges.len());
+        for fixed in fixed_paths {
+            step(work)?;
+            let index = fixed.edge();
+            let edge = &edges[index];
             let [source, target] = edge
                 .owners
                 .map(|owner| self.graph.centers_by_node.get(owner).copied());
@@ -289,24 +533,38 @@ impl FlatSearch<'_> {
             });
         }
 
-        let mut pairs = Vec::new();
-        let mut ordinary = Vec::new();
-        for (index, edge) in edges.iter().enumerate() {
-            step(work)?;
-            if !routed[index] {
-                if edge.owners[0] == edge.owners[1] {
-                    return Err(Error::InvalidGraph);
-                }
-                pairs.push(edge.owners);
-                ordinary.push(index);
-            }
-        }
-        let order = order_routes(flavor, self.nodes, &pairs, cluster_nodes, work)?;
+        Ok(PreparedFlavor {
+            flavor,
+            history,
+            routes,
+            order,
+            work: initial - *work.local,
+        })
+    }
+
+    fn run_flavor(
+        &self,
+        prepared: PreparedFlavor<'_>,
+        input: FlavorInput<'_>,
+        work: &mut FlavorWork<'_>,
+    ) -> Result<Option<FlavorRoutes>, Error> {
+        let FlavorInput {
+            node_ids,
+            edges,
+            cluster_nodes,
+            ..
+        } = input;
+        let PreparedFlavor {
+            flavor,
+            mut history,
+            mut routes,
+            order,
+            work: preparation_work,
+        } = prepared;
         let mut scratch = SearchScratch::default();
         let mut cost = 0.0;
         for index in order {
             step(work)?;
-            let index = ordinary[index];
             let edge = &edges[index];
             let (strategy, route) = if !edge.owners.iter().any(|node| cluster_nodes.contains(node))
                 && let Some(route) = self.slingshot(&mut history, edge, node_ids, edges, work)?
@@ -339,6 +597,8 @@ impl FlatSearch<'_> {
             cost,
             routes,
             detached: history.into_detached(),
+            preparation_work,
+            remaining_work: *work.local,
         }))
     }
 
@@ -379,29 +639,20 @@ impl FlatSearch<'_> {
         cluster_nodes: &HashSet<usize>,
         work: &mut usize,
     ) -> Result<Option<FlavorRoutes>, Error> {
-        let mut best = None::<FlavorRoutes>;
-        for flavor in [
-            Flavor::ShortestToLongest,
-            Flavor::LongestToShortest,
-            Flavor::Default,
-        ] {
-            let Some(result) = self.route_flavor_with_topology(
-                flavor,
-                node_ids,
-                edges,
-                fixed_paths,
-                cluster_nodes,
-                work,
-            )?
-            else {
-                continue;
-            };
-            let least = best.as_ref().map_or(f64::INFINITY, |routes| routes.cost);
-            if (result.cost - least).abs() >= PRECISION && result.cost < least {
-                best = Some(result);
-            }
-        }
-        Ok(best)
+        let input = FlavorInput {
+            node_ids,
+            edges,
+            fixed_paths,
+            cluster_nodes,
+        };
+        let mut shared = None;
+        coordinate_flavors(
+            &ORDINARY_FLAVORS,
+            MAX_ROUTE_SEARCH_WORK,
+            work,
+            |flavor, work| self.prepare_flavor(flavor, input, &mut shared, work),
+            |prepared, work| self.run_flavor(prepared, input, work),
+        )
     }
 
     fn quick_route(
@@ -410,7 +661,7 @@ impl FlatSearch<'_> {
         edges: &[OrdinaryEdge],
         routes: &[RouteChoice],
         history: &mut RouteHistory<'_>,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<Option<SearchRoute>, Error> {
         let previous = routes
             .iter()
@@ -445,7 +696,7 @@ impl FlatSearch<'_> {
         edges: &[OrdinaryEdge],
         routes: &[RouteChoice],
         history: &mut RouteHistory<'_>,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<SearchRoute, Error> {
         // Newly routed ordinary edges do not have materialized graph points
         // yet. Go passes their original edges, not quick-style copies.

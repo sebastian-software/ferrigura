@@ -7,6 +7,18 @@ pub(crate) mod crossings;
 
 pub(crate) type Bounds = [[f64; 2]; 2];
 
+/// Validates the raw geometry, including both computed far edges, before a
+/// fitted frame or a placement candidate can use it.
+pub(crate) fn finite_positioned_box(top_left: Option<Point>, width: f64, height: f64) -> bool {
+    top_left.is_some_and(|Point { x, y }| {
+        [x, y, width, height, x + width, y + height]
+            .into_iter()
+            .all(f64::is_finite)
+            && width >= 0.0
+            && height >= 0.0
+    })
+}
+
 /// Tests open box interiors after allowing the specified strict clearance.
 pub(crate) fn boxes_overlap(first: Box, second: Box, padding: f64) -> bool {
     if first.x >= second.right() + padding || second.x >= first.right() + padding {

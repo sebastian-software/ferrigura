@@ -408,3 +408,59 @@ fn decorated_bounds_share_one_extrema_scan() {
     );
     assert_eq!((guard.used, guard.finishes), (768, 1));
 }
+
+#[test]
+fn fixed_box_value_path_matches_legacy_and_all_pinned_scope_samples() {
+    let positions = [
+        Top(Near),
+        Bottom(Far),
+        Inside(Middle, Middle),
+        Right(Middle),
+    ];
+    let mut fingerprint = 0xcbf2_9ce4_8422_2325_u64;
+    for seed in 0..500 {
+        let mut rng = LegacyRand::new(seed);
+        let mut nodes = vec![placed(0.0, 0.0, 400.0, 400.0)];
+        // The original Go fixture redraws the upper bound on every iteration.
+        while nodes.len() - 1 < pick(&mut rng, 6) {
+            let width = (1 + rng.intn(90)) as f64 + 0.5;
+            let height = (1 + rng.intn(90)) as f64 + 0.25;
+            let x = rng.intn(300) as f64 + 0.3;
+            let y = rng.intn(300) as f64 - 0.7;
+            let mut node = placed(x, y, width, height);
+            node.owner = Some(0);
+            if rng.intn(3) == 0 {
+                let width = rng.intn(200) as f64;
+                let height = rng.intn(40) as f64;
+                let anchor = positions[pick(&mut rng, positions.len())];
+                node = with_caption(node, anchor, width, height);
+            }
+            if rng.intn(4) == 0 {
+                node.loop_extents.left = rng.intn(30) as f64;
+                node.loop_extents.bottom = rng.intn(30) as f64;
+            }
+            if rng.intn(5) == 0 {
+                node.fixed_origin = Some(Point {
+                    x: x - rng.intn(50) as f64,
+                    y: y - rng.intn(50) as f64,
+                });
+            }
+            nodes.push(node);
+        }
+        let measured = (1..nodes.len()).collect::<Vec<_>>();
+        let node_at = |index| nodes.get(index).copied();
+        let actual = fixed_bounding_box_values(&measured, node_at).unwrap();
+        let (min, max) = actual;
+        assert_eq!(
+            actual,
+            fixed_bounding_box(&measured, node_at, &mut CountingGuard::default()).unwrap(),
+            "seed {seed}"
+        );
+        for value in [min.x, min.y, max.x, max.y] {
+            for byte in value.to_bits().to_le_bytes() {
+                fingerprint = (fingerprint ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    assert_eq!(fingerprint, 0xc558_49c0_49e2_a2e5);
+}

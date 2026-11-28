@@ -145,7 +145,7 @@ pub(crate) fn prepare_routing(
     )?;
     apply_positions(&mut placed.workspace, &bodies)?;
     apply_cluster_refinements(&mut placed.workspace, cluster_refinements)?;
-    placed.workspace.expand();
+    placed.workspace.expand()?;
     before_pad(&placed.workspace);
     for node in placed.workspace.nodes.clone() {
         let position = placed
@@ -682,7 +682,7 @@ pub(crate) fn place(
         )?;
         apply_positions(&mut component, &bodies)?;
     }
-    synchronize_clusters(&mut component);
+    synchronize_clusters(&mut component)?;
     observe(&component);
 
     let mut trees = place_ordinary_trees(graph, &detached, &mut component, None, false)?;
@@ -703,7 +703,7 @@ pub(crate) fn place(
     }
     let [bodies] = components;
     apply_positions(&mut component, &bodies)?;
-    synchronize_clusters(&mut component);
+    synchronize_clusters(&mut component)?;
 
     owner.authored = component.authored;
     owner.clusters = component.clusters;
@@ -799,7 +799,7 @@ pub(super) fn initial_cluster_links(
     for cluster in &mut component.clusters {
         cluster.vessel.position = Some(Point { x: 0.0, y: 0.0 });
     }
-    synchronize_clusters(component);
+    synchronize_clusters(component)?;
     cluster_links(component)
 }
 
@@ -968,10 +968,11 @@ pub(super) fn apply_positions(
     Ok(())
 }
 
-pub(super) fn synchronize_clusters(workspace: &mut ClusterWorkspace) {
+pub(super) fn synchronize_clusters(workspace: &mut ClusterWorkspace) -> Result<(), Error> {
     for index in 0..workspace.clusters.len() {
-        workspace.arrange_members(index);
+        workspace.arrange_members(index)?;
     }
+    Ok(())
 }
 
 pub(super) fn cluster_links(

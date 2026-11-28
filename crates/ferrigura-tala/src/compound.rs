@@ -773,6 +773,7 @@ impl<'a> CompoundWorkspace<'a> {
                 cluster_nodes: &cluster_nodes,
                 tree_nodes: &routing.trees.members,
                 incident_order: None,
+                separate_loop_corners: false,
             },
         )? {
             paths = self.route(&routing.order, &nodes, subjects, &mut work)?;
