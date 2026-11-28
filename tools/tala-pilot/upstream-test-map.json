@@ -71,6 +71,42 @@
   "internal/labeling/refine_test.go#TestSharedSegmentsPreserveExclusiveGaps": [
     "labeling::ordinary::tests::shared_routes_leave_exclusive_gaps_between_occupied_intervals"
   ],
+  "internal/layoutgraph/container_order_test.go#TestIsDescendantOfMatchesRecursion": [
+    "layout_graph::ancestry::tests::iterative_ancestry_matches_legacy_recursion"
+  ],
+  "internal/layoutgraph/graph_test.go#TestGraphSplitting": [
+    "layout_graph::reachability::tests::graph_splitting_preserves_incident_breadth_first_and_authored_edge_order"
+  ],
+  "internal/layoutgraph/graph_test.go#TestGraphSplittingNears": [
+    "layout_graph::reachability::tests::graph_splitting_only_follows_nears_when_included"
+  ],
+  "internal/layoutgraph/node_test.go#TestAddNearIsSymmetricAndInitializesZeroValueNearMaps": [
+    "layout_graph::reachability::tests::adding_nears_is_symmetric_idempotent_and_initializes_empty_storage"
+  ],
+  "internal/layoutgraph/node_test.go#TestReachableNodes": [
+    "layout_graph::reachability::tests::reachable_nodes_follow_edges_through_connected_and_cyclic_components"
+  ],
+  "internal/layoutgraph/node_test.go#TestReachableNodesNears": [
+    "layout_graph::reachability::tests::near_reachability_can_be_enabled_per_traversal"
+  ],
+  "internal/layoutgraph/node_test.go#TestReachableNodesNearsDeterminism": [
+    "layout_graph::reachability::tests::near_traversal_always_visits_in_entity_id_order"
+  ],
+  "internal/layoutgraph/node_test.go#TestReachableNodesWithContainers": [
+    "layout_graph::reachability::tests::edge_reachability_does_not_implicitly_walk_containers"
+  ],
+  "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryCancellationIsObservedInsideParentWalk": [
+    "layout_graph::ancestry::tests::ancestry_walk_observes_cancellation_inside_parent_hops"
+  ],
+  "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryConsumesAggregatePerParentHop": [
+    "layout_graph::ancestry::tests::ancestry_walk_charges_the_shared_limit_at_every_parent_hop"
+  ],
+  "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryMatchesLegacyPrecedence": [
+    "layout_graph::ancestry::tests::guarded_ancestry_matches_legacy_ownership_precedence"
+  ],
+  "internal/layoutgraph/resource_cancellation_test.go#TestSplitSubgraphsPreservesDuplicateEdgeDeduplication": [
+    "layout_graph::reachability::tests::graph_splitting_deduplicates_records_and_keeps_distinct_parallel_edges"
+  ],
   "internal/limits/fastpath_test.go#TestOptimizationWorkGuardFastPathMatchesReference": [
     "limits::optimization::tests::optimization_fast_path_matches_reference"
   ],
