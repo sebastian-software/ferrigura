@@ -10,14 +10,20 @@ use std::collections::HashMap;
 use super::routed_inventory::spend;
 use super::{COMPONENT_GAP, TEMPORARY_OFFSET, Tile, component_bounds, corners};
 use crate::initialize::placement_adjacency;
+use crate::layout_graph::{LayoutGraph, Shape};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::routing::{LoopExtents, loops_by_host};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 mod frame_score;
 
+#[cfg(test)]
+mod tests;
+
 pub(crate) use frame_score::FrameScore;
 use frame_score::Score;
+
+const TABLE_HORIZONTAL_GAP: f64 = 120.0;
 
 type Segment = [Point; 2];
 
@@ -104,6 +110,7 @@ pub(crate) struct PackFrame {
 }
 
 pub(crate) struct PackScope<'a> {
+    pub graph: &'a LayoutGraph,
     pub components: &'a [Vec<usize>],
     pub anchors: &'a [Vec<usize>],
     pub children: &'a [usize],
@@ -136,6 +143,7 @@ pub(crate) fn repack_compound_scope(
         edges: &edges,
         route_anchors: &[],
         routed: None,
+        graph: Some(scope.graph),
         children: Some(scope.children),
         frame: scope.frame,
         anchors: scope.anchors,
@@ -176,6 +184,7 @@ pub(super) fn repack_routed_scope(
         edges: routes.endpoints,
         route_anchors: routes.anchors,
         routed: Some(&paths),
+        graph: Some(scope.graph),
         children: Some(scope.children),
         frame: scope.frame,
         anchors: scope.anchors,
@@ -278,6 +287,7 @@ fn repack_positions(
         edges: &edges,
         route_anchors: &route_anchors,
         routed,
+        graph: None,
         children: None,
         frame: None,
         anchors: &[],
@@ -300,6 +310,7 @@ struct Pack<'a> {
     edges: &'a [[usize; 2]],
     route_anchors: &'a [usize],
     routed: Option<&'a [&'a EdgeGeometry]>,
+    graph: Option<&'a LayoutGraph>,
     children: Option<&'a [usize]>,
     frame: Option<PackFrame>,
     anchors: &'a [Vec<usize>],
@@ -440,74 +451,15 @@ impl Pack<'_> {
         let mut top = f64::INFINITY;
         for group in packed {
             spend(work, 1 + group.len())?;
-            let (minimum, maximum) = self.bounds(nodes, group);
+            let (minimum, _) = self.bounds(nodes, group);
             left = left.min(minimum.x);
             top = top.min(minimum.y);
-            let in_scope: Vec<_> = group
-                .iter()
-                .copied()
-                .filter(|index| {
-                    self.children
-                        .is_none_or(|children| children.contains(index))
-                })
-                .collect();
-            for &index in &in_scope {
-                spend(work, 1)?;
-                let body = &nodes[index];
-                let (mut right, mut down, mut diagonal) = (false, false, false);
-                if self.routed.is_none() {
-                    for neighbor in &self.neighbors[index] {
-                        spend(work, 1)?;
-                        let (x, y) = side(body, &nodes[neighbor.node]);
-                        right |= (x, y) == (1, 0);
-                        down |= (x, y) == (0, 1);
-                        diagonal |= (x, y) == (1, 1);
-                    }
-                }
-                for (blocked, point) in [
-                    (
-                        right,
-                        Point {
-                            x: body.x + body.width + COMPONENT_GAP,
-                            y: body.y,
-                        },
-                    ),
-                    (
-                        down,
-                        Point {
-                            x: body.x,
-                            y: body.y + body.height + COMPONENT_GAP,
-                        },
-                    ),
-                    (
-                        diagonal,
-                        Point {
-                            x: body.x + body.width + COMPONENT_GAP,
-                            y: body.y + body.height,
-                        },
-                    ),
-                ] {
-                    if !blocked && !used.contains(&point) && !points.contains(&point) {
-                        points.push(point);
-                    }
-                }
-            }
-            if in_scope.is_empty() {
-                work.finish().map_err(WorkError::into_layout_error)?;
-                continue;
-            }
-            let (child_min, child_max) = if self.children.is_some() {
-                self.bounds(nodes, &in_scope)
-            } else {
-                (minimum, maximum)
-            };
-            for point in corners(child_min, child_max) {
+            for point in self.placement_candidates(nodes, group, work)? {
                 spend(work, 1)?;
                 if !used.contains(&point) && !points.contains(&point) {
                     points.push(point);
                 }
             }
-            work.finish().map_err(WorkError::into_layout_error)?;
         }
 
         spend(work, moving.len())?;
@@ -532,6 +484,114 @@ impl Pack<'_> {
         }
         points.extend(original);
         Ok(points)
+    }
+
+    fn placement_candidates(
+        &self,
+        nodes: &[NodeGeometry],
+        group: &[usize],
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Vec<Point>, Error> {
+        let mut in_scope = Vec::new();
+        let mut points = Vec::new();
+        for &index in group {
+            spend(work, 1)?;
+            if self
+                .children
+                .is_some_and(|children| !children.contains(&index))
+            {
+                continue;
+            }
+            in_scope.push(index);
+            let body = &nodes[index];
+            let gap = if self
+                .graph
+                .is_some_and(|graph| graph.nodes[index].shape == Shape::Table)
+            {
+                TABLE_HORIZONTAL_GAP
+            } else {
+                COMPONENT_GAP
+            };
+            let mut blocked = [false; 3];
+            if self.routed.is_none() {
+                for neighbor in &self.neighbors[index] {
+                    spend(work, 1)?;
+                    match side(body, &nodes[neighbor.node]) {
+                        (1, 0) => blocked[0] = true,
+                        (0, 1) => blocked[1] = true,
+                        (1, 1) => blocked[2] = true,
+                        _ => {}
+                    }
+                    if blocked == [true; 3] {
+                        break;
+                    }
+                }
+            }
+            let right = body.x + body.width + gap;
+            let bottom = body.y + body.height;
+            for (is_blocked, point) in blocked.into_iter().zip([
+                Point {
+                    x: right,
+                    y: body.y,
+                },
+                Point {
+                    x: body.x,
+                    y: bottom + COMPONENT_GAP,
+                },
+                Point {
+                    x: right,
+                    y: bottom,
+                },
+            ]) {
+                if !is_blocked {
+                    points.push(point);
+                }
+            }
+        }
+        if !in_scope.is_empty() {
+            let (min, max) = self.candidate_bounds(nodes, &in_scope, work)?;
+            points.extend(corners(min, max));
+        }
+        work.finish().map_err(WorkError::into_layout_error)?;
+        Ok(points)
+    }
+
+    // Every admitted node is a direct child of the same packing scope.
+    // Charge the bounds, container ancestry and fixed-origin scans separately.
+    fn candidate_bounds(
+        &self,
+        nodes: &[NodeGeometry],
+        in_scope: &[usize],
+        work: &mut WorkGuard<'_>,
+    ) -> Result<(Point, Point), Error> {
+        for _ in in_scope {
+            spend(work, 1)?;
+        }
+        let (minimum, maximum) = self.bounds(nodes, in_scope);
+        work.finish().map_err(WorkError::into_layout_error)?;
+        for &index in in_scope {
+            spend(work, 1)?;
+            let depth = self.ancestors.map_or(0, |ancestors| ancestors[index].len());
+            if depth == 0 {
+                break;
+            }
+            for _ in 0..depth {
+                spend(work, 1)?;
+            }
+        }
+        for &index in in_scope {
+            spend(work, 1)?;
+            if let Some(origin) = self
+                .graph
+                .and_then(|graph| graph.nodes[index].fixed_origin(&nodes[index]))
+            {
+                work.finish().map_err(WorkError::into_layout_error)?;
+                return Ok((origin, maximum));
+            }
+        }
+        work.finish().map_err(WorkError::into_layout_error)?;
+        work.finish().map_err(WorkError::into_layout_error)?;
+        Ok((minimum, maximum))
     }
 
     fn packed_segments(
@@ -673,8 +733,28 @@ impl Pack<'_> {
         )
     }
 
+    fn fixed_bounds(&self, nodes: &[NodeGeometry], indices: &[usize]) -> (Point, Point) {
+        let (minimum, maximum) = self.bounds(nodes, indices);
+        let (Some(graph), Some(ancestors)) = (self.graph, self.ancestors) else {
+            return (minimum, maximum);
+        };
+        let Some(&shallowest) = indices.iter().min_by_key(|&&index| ancestors[index].len()) else {
+            return (minimum, maximum);
+        };
+        let owner = graph.nodes[shallowest].parent;
+        let origin = indices.iter().find_map(|&index| {
+            let node = &graph.nodes[index];
+            if node.parent == owner {
+                node.fixed_origin(&nodes[index])
+            } else {
+                None
+            }
+        });
+        (origin.unwrap_or(minimum), maximum)
+    }
+
     fn score(&self, nodes: &[NodeGeometry], indices: &[usize]) -> Score {
-        let (start, end) = self.bounds(nodes, indices);
+        let (start, end) = self.fixed_bounds(nodes, indices);
         let frame = self.frame.map_or(FrameScore::Plain, |frame| frame.score);
         frame.score(end.x - start.x, end.y - start.y)
     }

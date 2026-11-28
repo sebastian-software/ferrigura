@@ -359,6 +359,80 @@ fn routed_self_loop_owned_by_the_frame_keeps_its_box() {
     assert_eq!(layout.edges[0], exterior);
 }
 
+fn root_routed_candidate() -> (LayoutGraph, Layout) {
+    let (graph, mut layout) = positioned(
+        &[
+            ("from", None, [0.0, 0.0, 10.0, 10.0]),
+            ("to", None, [500.0, 500.0, 10.0, 10.0]),
+            ("isolate", None, [1000.0, 1000.0, 10.0, 10.0]),
+        ],
+        &[(
+            "from",
+            "to",
+            &[[10.0, 5.0], [250.0, 5.0], [250.0, 505.0], [500.0, 505.0]],
+        )],
+    );
+    layout.edges[0].points.reserve_exact(4);
+    (graph, layout)
+}
+
+#[test]
+fn work_limit_during_candidate_search_keeps_the_routed_layout() {
+    let (graph, mut layout) = root_routed_candidate();
+    let snapshot = serde_json::to_vec(&layout).unwrap();
+    let nodes = layout.nodes.as_ptr();
+    let route = &layout.edges[0].points;
+    let storage = (route.as_ptr(), route.capacity());
+    // Packing temporarily translates the unanchored node before the body
+    // bounds are scanned at work unit 66 on this fixture.
+    let mut work = WorkGuard::new(Cancellation::None, "BinPack", 75).unwrap();
+    assert_eq!(
+        pack_with_work(&graph, &mut layout, &mut work),
+        Err(Error::WorkLimit)
+    );
+    assert!(work.used() > 75);
+    assert_eq!(serde_json::to_vec(&layout).unwrap(), snapshot);
+    assert_eq!(layout.nodes.as_ptr(), nodes);
+    let route = &layout.edges[0].points;
+    assert_eq!((route.as_ptr(), route.capacity()), storage);
+}
+
+#[test]
+fn cancellation_inside_candidate_discovery_keeps_the_routed_layout() {
+    let (graph, mut layout) = root_routed_candidate();
+    let (_, mut control) = root_routed_candidate();
+    pack_with_work(&graph, &mut control, &mut packing_work()).unwrap();
+    assert_eq!(boxes(&control)[2], [0.0, 30.0, 10.0, 10.0]);
+
+    let before = serde_json::to_vec(&layout).unwrap();
+    let nodes = layout.nodes.as_ptr();
+    let route = &layout.edges[0].points;
+    let storage = (route.as_ptr(), route.capacity());
+    let polls = Cell::new(0);
+    let cancel = || {
+        let poll = polls.get() + 1;
+        polls.set(poll);
+        // This poll completes the body-bounds scan in placement candidate
+        // discovery, after the isolated node has moved in the private trial.
+        (poll == 4).then_some(CancelReason::Cancelled)
+    };
+    let mut work = WorkGuard::new(
+        Cancellation::Poll(&cancel),
+        "BinPack",
+        MAX_BIN_PACK_WORK_UNITS,
+    )
+    .unwrap();
+    assert_eq!(
+        pack_with_work(&graph, &mut layout, &mut work),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(work.used(), 66);
+    assert_eq!(serde_json::to_vec(&layout).unwrap(), before);
+    assert_eq!(layout.nodes.as_ptr(), nodes);
+    let route = &layout.edges[0].points;
+    assert_eq!((route.as_ptr(), route.capacity()), storage);
+}
+
 #[test]
 fn cancellation_during_routed_container_clipping_preserves_layout_storage() {
     let (mut graph, mut layout) = routed_paint();
@@ -376,7 +450,7 @@ fn cancellation_during_routed_container_clipping_preserves_layout_storage() {
         polls.set(poll);
         // The first poll after validating the long edge's points and corner
         // controls is inside its segment scan, after trial placement has moved.
-        (poll == 47).then_some(CancelReason::Cancelled)
+        (poll == 50).then_some(CancelReason::Cancelled)
     };
     let mut work = WorkGuard::new(
         Cancellation::Poll(&cancel),
