@@ -64,6 +64,7 @@ pub(crate) struct DejitterTopology<'a> {
     pub cluster_nodes: &'a [bool],
     pub tree_nodes: &'a [bool],
     pub incident_order: Option<&'a [Vec<usize>]>,
+    pub separate_loop_corners: bool,
 }
 
 /// Adjusts ordinary compound rectangles and their incident paths after the
@@ -272,7 +273,10 @@ fn adjust_routes(
         paths: paths.to_vec(),
         owners,
         original: nodes,
-        gaps: edge_gaps(graph, &loop_reservations(graph, nodes))?,
+        gaps: edge_gaps(
+            graph,
+            &loop_reservations(graph, nodes, topology.separate_loop_corners),
+        )?,
         work: Work::new(MAX_OPTIMIZATION_WORK),
         compound,
     };

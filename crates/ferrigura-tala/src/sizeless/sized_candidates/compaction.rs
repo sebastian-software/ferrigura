@@ -29,7 +29,7 @@ pub fn first_sized_compaction(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
-    sized_phase(graph, seed, order, &[], true, |_, _, _| {})
+    sized_phase(graph, seed, order, &[], true, false, |_, _, _| {})
 }
 
 /// Places an already preprocessed flat rectangular component using the entire
@@ -44,7 +44,24 @@ pub fn optimize_sized_phase(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
-    optimize_sized_with_cluster_candidates(graph, seed, order, &[])
+    optimize_sized_with_loop_corners(graph, seed, order, false)
+}
+
+pub(crate) fn optimize_sized_with_loop_corners(
+    graph: &Graph,
+    seed: i64,
+    order: PlacementOrder<'_>,
+    separate_loop_corners: bool,
+) -> Result<Vec<NodeGeometry>, Error> {
+    sized_phase(
+        graph,
+        seed,
+        order,
+        &[],
+        false,
+        separate_loop_corners,
+        |_, _, _| {},
+    )
 }
 
 pub(crate) fn optimize_sized_with_cluster_candidates(
@@ -53,7 +70,7 @@ pub(crate) fn optimize_sized_with_cluster_candidates(
     order: PlacementOrder<'_>,
     links: &[Option<super::super::ClusterLink>],
 ) -> Result<Vec<NodeGeometry>, Error> {
-    sized_phase(graph, seed, order, links, false, |_, _, _| {})
+    sized_phase(graph, seed, order, links, false, false, |_, _, _| {})
 }
 
 /// Runs the complete size-aware search for an ordinary local compound scope.
@@ -111,6 +128,7 @@ pub(crate) fn sized_phase_snapshots_with_clusters(
         order,
         links,
         false,
+        false,
         |step, iteration, nodes| {
             captures.push(SizedStep {
                 step,
@@ -128,9 +146,11 @@ fn sized_phase(
     order: PlacementOrder<'_>,
     cluster_links: &[Option<super::super::ClusterLink>],
     compaction_only: bool,
+    separate_loop_corners: bool,
     observe: impl FnMut(Step, usize, &[NodeGeometry]),
 ) -> Result<Vec<NodeGeometry>, Error> {
-    let mut optimizer = SizedOptimizer::new(graph, seed, order, cluster_links)?;
+    let mut optimizer =
+        SizedOptimizer::new(graph, seed, order, cluster_links, separate_loop_corners)?;
     optimizer.scorer.set_clusters(cluster_links);
     run_sized_optimizer(&mut optimizer, graph.edges.len(), compaction_only, observe)?;
     Ok(optimizer.state.nodes)

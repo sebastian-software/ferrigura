@@ -16,7 +16,9 @@ use super::optimizer_median::{
     MedianError, Mode, Neighbor as MedianNeighbor, median as optimizer_median,
 };
 use super::sized_cost::{EdgeCost, ScoreBound};
-use super::transition::{Spacing, Transition, overlaps_at, prepare_transition};
+use super::transition::{
+    Spacing, Transition, overlaps_at, prepare_transition, within_overlap_prefilter,
+};
 use super::{
     MAX_OPTIMIZATION_WORK, MAX_SEARCH_DISTANCE, PlacementOrder, Work, capture_optimizer_bodies,
     order_ranks, ordered_nears, placement_adjacency,
@@ -38,7 +40,8 @@ pub use compaction::{
 };
 
 pub(crate) use compaction::{
-    optimize_sized_with_cluster_candidates, sized_phase_snapshots_with_clusters,
+    optimize_sized_with_cluster_candidates, optimize_sized_with_loop_corners,
+    sized_phase_snapshots_with_clusters,
 };
 pub use frames::{
     FrameAbduction, FrameScoring, RelativeBody, first_sized_candidates_with_frames,
@@ -78,7 +81,7 @@ pub(crate) fn first_sized_candidates_with_clusters(
     order: PlacementOrder<'_>,
     links: &[Option<super::ClusterLink>],
 ) -> Result<SizedCandidates, Error> {
-    let mut optimizer = SizedOptimizer::new(graph, seed, order, links)?;
+    let mut optimizer = SizedOptimizer::new(graph, seed, order, links, false)?;
     optimizer.scorer.set_clusters(links);
     let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let node = optimizer.first_node(&mut work)?;
@@ -128,7 +131,7 @@ fn first_sized_evaluation(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<(SizedEdgeCosts, Point), Error> {
-    let mut optimizer = SizedOptimizer::new(graph, seed, order, &[])?;
+    let mut optimizer = SizedOptimizer::new(graph, seed, order, &[], false)?;
     let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let node = optimizer.first_node(&mut work)?;
     let candidates = optimizer.candidates(node, optimizer.state.phase.temperature, &mut work)?;
@@ -157,7 +160,7 @@ pub fn first_sized_pass(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
-    let mut optimizer = SizedOptimizer::new(graph, seed, order, &[])?;
+    let mut optimizer = SizedOptimizer::new(graph, seed, order, &[], false)?;
     optimizer.pass(optimizer.state.phase.temperature)?;
     Ok(optimizer.state.nodes)
 }
@@ -210,10 +213,19 @@ impl SizedOptimizer {
         seed: i64,
         order: PlacementOrder<'_>,
         clusters: &[Option<super::ClusterLink>],
+        separate_loop_corners: bool,
     ) -> Result<Self, Error> {
         let ranks = order_ranks(graph.nodes.len(), order.entities)?;
         let vessels = vessel_arrangements(graph.nodes.len(), clusters)?;
-        let state = prepare_transition(graph, seed, ranks, &[], &[], &vessels)?;
+        let state = prepare_transition(
+            graph,
+            seed,
+            ranks,
+            &[],
+            &[],
+            &vessels,
+            separate_loop_corners,
+        )?;
         Self::from_transition(graph, state, order.obstacles)
     }
 
@@ -244,7 +256,8 @@ impl SizedOptimizer {
             return Err(Error::InvalidGraph);
         };
         let vessels = vessel_arrangements(graph.nodes.len(), clusters)?;
-        let state = prepare_transition(graph, seed, ranks, &nears, &common_uncles, &vessels)?;
+        let state =
+            prepare_transition(graph, seed, ranks, &nears, &common_uncles, &vessels, false)?;
         let mut optimizer = Self::from_transition(graph, state, order.obstacles)?;
         optimizer.scorer.set_common_uncles(common_uncles);
         optimizer
@@ -776,18 +789,10 @@ impl CandidateSearch<'_> {
     ) -> Result<bool, Error> {
         work.add(self.bodies.len())?;
         let own = &self.bodies[self.index];
-        let right = point.x + own.width;
-        let bottom = point.y + own.height;
         for (index, other) in self.bodies.iter().enumerate() {
-            if index == self.index || exception == Some(index) {
-                continue;
-            }
-            let other_right = other.x + other.width;
-            let other_bottom = other.y + other.height;
-            if point.x > other_right + 500.0
-                || right + 500.0 < other.x
-                || point.y > other_bottom + 500.0
-                || bottom + 500.0 < other.y
+            if index == self.index
+                || exception == Some(index)
+                || !within_overlap_prefilter(own, point, other)
             {
                 continue;
             }
