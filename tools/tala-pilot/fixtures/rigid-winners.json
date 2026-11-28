@@ -1,0 +1,65 @@
+[
+  {
+    "name": "rigid-frame-with-wide-interior",
+    "direction": "RL",
+    "frameDirection": "LR",
+    "members": [
+      ["a", 133, 98],
+      ["b", 52, 90],
+      ["c", 46, 108]
+    ],
+    "peers": [
+      ["q", 74, 84],
+      ["r", 58, 69]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "a"],
+      ["b", "c"],
+      ["b", "c"],
+      ["b", "c"],
+      ["c", "b"],
+      ["b", "a"],
+      ["b", "a"],
+      ["b", "a"],
+      ["a", "b"],
+      ["a", "b"],
+      ["a", "b"],
+      ["b", "c"],
+      ["b", "c"],
+      ["b", "c"],
+      ["frame", "q"],
+      ["q", "r"],
+      ["r", "frame"]
+    ]
+  },
+  {
+    "name": "rigid-frame-with-shorter-interior",
+    "direction": "RL",
+    "frameDirection": "LR",
+    "members": [
+      ["a", 121, 128],
+      ["b", 65, 90],
+      ["c", 79, 79]
+    ],
+    "peers": [
+      ["q", 95, 88],
+      ["r", 74, 62]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "a"],
+      ["c", "b"],
+      ["c", "b"],
+      ["b", "c"],
+      ["b", "c"],
+      ["b", "c"],
+      ["a", "b"],
+      ["frame", "q"],
+      ["q", "r"],
+      ["r", "frame"]
+    ]
+  }
+]

@@ -21,6 +21,11 @@ const modes = {
   ],
   'layout-graph': ['seedgraph.go', 'seedgraph-overlay.go', traceLayoutGraph],
   'route-output': ['patch.go', 'patch-overlay.go', traceRouteOutput],
+  'rigid-compound': [
+    'internal/hierarchy/compound.go',
+    'rigid-compound-overlay.go',
+    traceRigidCompound,
+  ],
   'selected-orientation': [
     'placement_axes.go',
     'selected-orientation-overlay.go',
@@ -51,7 +56,7 @@ const modes = {
 };
 assert(
   sourceRoot && output && (Object.hasOwn(modes, mode) || mode === 'candidate-score'),
-  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|compound-placement|route-output|selected-orientation|edge-label-placement|placement-bodies|hierarchy-preprocess|cluster-workspace|tree-placement|tree-routing|candidate-score]'
+  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|compound-placement|route-output|rigid-compound|selected-orientation|edge-label-placement|placement-bodies|hierarchy-preprocess|cluster-workspace|tree-placement|tree-routing|candidate-score]'
 );
 const pin = 'b463ea5d47272f4da6e1e08012dbb15a6a4dbcde';
 const root = resolve(sourceRoot);
@@ -122,6 +127,20 @@ await writeFile(join(dest, 'overlay.json'), JSON.stringify({ Replace: replace })
 function replaceOnce(source, match, replacement) {
   assert.equal(source.split(match).length, 2, `Go trace anchor changed: ${match.trim()}`);
   return source.replace(match, replacement);
+}
+
+function traceRigidCompound(source) {
+  const placed =
+    '\tif err := orderCompoundInterfaces(blocks, interfaces, proxy.Direction(nil).IsHorizontal(), guard); err != nil {\n';
+  const moved = '\tcomplete = true\n\treturn true, nil\n';
+  for (const [before, after] of [
+    ['\t"math"\n', '\t"encoding/json"\n\t"fmt"\n\t"math"\n\t"os"\n'],
+    [placed, '\ttracePilotRigidCompound("placed", g, proxy, blocks, interfaces)\n' + placed],
+    [moved, '\ttracePilotRigidCompound("translated", g, proxy, blocks, interfaces)\n' + moved],
+  ]) {
+    source = replaceOnce(source, before, after);
+  }
+  return source;
 }
 
 function traceSelectedOrientation(source) {

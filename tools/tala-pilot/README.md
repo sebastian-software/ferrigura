@@ -336,6 +336,25 @@ node tools/tala-pilot/check-selected-orientation.mjs \
   tools/tala-pilot/rust/target/debug/ferrigura-tala
 ```
 
+### Rigid compound placement
+
+The rigid-compound observer captures the selected layout's outer blocks,
+descendant port offsets, directed ranking graph and proposed translation. The
+native checkpoint takes those ranks and independently reproduces the block
+ordering and translation, including every descendant coordinate. This checks
+the preparation and translation stages of the optional rigid proposal.
+
+```sh
+node tools/tala-pilot/trace-overlay.mjs \
+  /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-rigid rigid-compound
+GOFLAGS=-overlay=/tmp/ferrigura-tala-rigid/overlay.json \
+  tools/tala-pilot/reference/build.sh \
+  /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-rigid-reference
+node tools/tala-pilot/check-rigid-compound.mjs \
+  /tmp/ferrigura-tala-reference /tmp/ferrigura-tala-rigid-reference \
+  tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
 ### Authored routes and edge labels
 
 The native rectangle-loop paths use the same projection as the general

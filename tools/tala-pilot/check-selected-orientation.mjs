@@ -1,9 +1,10 @@
 // Compare the final native geometry with the unchanged, pinned D2 engine.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+
+import { measured, orientationFixtures as fixtures } from './fixtures/selected-orientation.mjs';
 
 const [reference, tracedReference, rust] = process.argv.slice(2).map((path) => resolve(path));
 assert(
@@ -11,15 +12,6 @@ assert(
   'Pass the pinned Go, selected-orientation Go and Rust binaries.'
 );
 
-const fixtures = JSON.parse(
-  readFileSync(
-    new URL(
-      '../../crates/ferrigura-tala/src/placement_axes/selected-orientation.json',
-      import.meta.url
-    ),
-    'utf8'
-  )
-);
 for (const fixture of fixtures) {
   const graph = measured(fixture);
   const options = {
@@ -81,39 +73,6 @@ for (const fixture of fixtures) {
 console.log(
   `Matched final native geometry for ${fixtures.length} selected-orientation acceptance and rejection witnesses.`
 );
-
-function measured({ direction, frameDirection, members, peers, edges }) {
-  const node = (id, width, height, parentId = null, isGroup = false, direction = null) => ({
-    id,
-    width,
-    height,
-    parentId,
-    isGroup,
-    direction,
-    shape: 'rect',
-    label: '',
-    labelWidth: 0,
-    labelHeight: 0,
-  });
-  return {
-    direction,
-    nodes: [
-      ...(members.length ? [node('frame', 0, 0, null, true, frameDirection)] : []),
-      ...members.map(([id, width, height]) => node(id, width, height, 'frame')),
-      ...peers.map(([id, width, height]) => node(id, width, height)),
-    ],
-    edges: edges.map(([source, target], index) => ({
-      id: `e${index}`,
-      source,
-      target,
-      sourceArrow: false,
-      targetArrow: true,
-      label: '',
-      labelWidth: 0,
-      labelHeight: 0,
-    })),
-  };
-}
 
 function geometry({ nodes, edges }) {
   return {

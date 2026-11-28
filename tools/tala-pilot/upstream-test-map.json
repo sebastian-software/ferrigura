@@ -59,6 +59,12 @@
   "internal/grouping/clusters_test.go#TestMultipleSharedAdjacent": [
     "layout_graph::leaf_clusters::tests::multiple_shared_adjacent"
   ],
+  "internal/hierarchy/compound_test.go#TestCompoundOrderingUsesBoundaryOffsets": [
+    "compound::rigid::tests::compound_ordering_uses_boundary_offsets"
+  ],
+  "internal/hierarchy/discovery_correctness_test.go#TestMakeSimpleDAGPreservesSourcesAndSinks": [
+    "compound::rigid::dag::tests::make_simple_dag_preserves_sources_and_sinks"
+  ],
   "internal/labeling/placement_test.go#TestFindSharedSegments": [
     "labeling::ordinary::tests::shared_route_intervals_match_all_three_pinned_go_overlaps"
   ],

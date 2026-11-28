@@ -28,6 +28,9 @@ use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate
 use crate::seed_selection::{Scored, coordinate_default};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
+mod rigid;
+pub use rigid::{RigidCapture, RigidRank, rigid_compound_checkpoint};
+
 const MAX_ROUTE_WORK: usize = 3 * 120_000_000;
 const MAX_SELECTED_ROUTE_WORK: usize = 50_000_000;
 
