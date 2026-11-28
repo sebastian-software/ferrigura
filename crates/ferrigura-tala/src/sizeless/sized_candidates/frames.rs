@@ -46,7 +46,7 @@ pub fn first_sized_candidates_with_frames(
 ) -> Result<SizedCandidates, Error> {
     let mut optimizer =
         optimizer_with_frames(graph, seed, order, nears, herds, frame_ids, abductions)?;
-    let mut work = Work(MAX_OPTIMIZATION_WORK);
+    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let node = optimizer.first_node(&mut work)?;
     optimizer.candidates(node, optimizer.state.phase.temperature, &mut work)
 }
@@ -121,7 +121,7 @@ pub fn first_sized_frame_edge_costs(
     optimizer
         .scorer
         .set_frames(frames.ids, frames.descendants, frames.abductions)?;
-    let mut work = Work(MAX_OPTIMIZATION_WORK);
+    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let node = optimizer.first_node(&mut work)?;
     let candidates = optimizer.candidates(node, optimizer.state.phase.temperature, &mut work)?;
     let mut costs = SizedEdgeCosts {

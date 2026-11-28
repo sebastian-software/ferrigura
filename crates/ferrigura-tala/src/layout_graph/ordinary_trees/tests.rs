@@ -54,7 +54,7 @@ fn placement_trees_do_not_merge_disconnected_sentinels() {
             .count(),
         2
     );
-    let tiles = make_tiles(&graph, &detached, &component, &mut Work(MAX_WORK)).unwrap();
+    let tiles = make_tiles(&graph, &detached, &component, &mut tree_work(MAX_WORK)).unwrap();
     assert_eq!(tiles.len(), 2);
     for tile in tiles {
         let sentinel = tile.nodes[0].node;
@@ -85,7 +85,7 @@ fn build_placement_trees_for_isolated_tree() {
         ],
     );
     let (detached, component) = workspace(&graph);
-    let tiles = make_tiles(&graph, &detached, &component, &mut Work(MAX_WORK)).unwrap();
+    let tiles = make_tiles(&graph, &detached, &component, &mut tree_work(MAX_WORK)).unwrap();
     assert_eq!(tiles.len(), 3);
     let mut groups: Vec<_> = tiles.iter().map(roots).collect();
     for group in &mut groups {
@@ -118,7 +118,7 @@ fn placement_trees_in_direction_order() {
             ],
         );
         let (detached, component) = workspace(&graph);
-        let tiles = make_tiles(&graph, &detached, &component, &mut Work(MAX_WORK)).unwrap();
+        let tiles = make_tiles(&graph, &detached, &component, &mut tree_work(MAX_WORK)).unwrap();
         assert_eq!(
             tiles.iter().map(roots).collect::<Vec<_>>(),
             [vec![1, 2, 3], vec![4, 5, 6]]
@@ -138,7 +138,8 @@ fn roots_by_tree_direction_uses_descendant_arrows() {
         member.sentinel_edge = Some(node);
     }
     detached.members[0].children = vec![1, 2, 3];
-    let directions = roots_by_tree_direction(&graph, &detached, &[0], &mut Work(MAX_WORK)).unwrap();
+    let directions =
+        roots_by_tree_direction(&graph, &detached, &[0], &mut tree_work(MAX_WORK)).unwrap();
     assert_eq!(directions, [vec![], vec![0], vec![], vec![]]);
 }
 
@@ -251,7 +252,7 @@ fn caption_fixture_tile(graph: &LayoutGraph, roots: &[usize]) -> Tile {
     for (edge, &root) in roots.iter().enumerate() {
         detached.members[root].sentinel_edge = Some(edge);
     }
-    Tile::new(0, roots, &detached, &mut Work(MAX_WORK)).unwrap()
+    Tile::new(0, roots, &detached, &mut tree_work(MAX_WORK)).unwrap()
 }
 
 fn body(x: f64, y: f64, width: f64, height: f64) -> Box {
@@ -264,14 +265,47 @@ fn body(x: f64, y: f64, width: f64, height: f64) -> Box {
 }
 
 #[test]
+fn orientation_trial_checks_cancellation_before_work() {
+    use std::cell::Cell;
+
+    let graph = graph_with_ids(&[1], &[]);
+    let (detached, mut component) = workspace(&graph);
+    component.authored[0].position = Some(Point { x: 0.0, y: 0.0 });
+    let tile = Tile::new(0, &[], &detached, &mut tree_work(MAX_WORK)).unwrap();
+    let canceled = Cell::new(false);
+    let signal = || {
+        canceled
+            .get()
+            .then_some(crate::limits::CancelReason::Cancelled)
+    };
+    let mut work = Work::new(Cancellation::Signal(&signal), MAX_WORK).unwrap();
+    canceled.set(true);
+
+    let mut trial = TrialPlacement {
+        graph: &graph,
+        component: &component,
+        tile: &tile,
+        authored: None,
+        used: &[],
+        isolated: true,
+        work: &mut work,
+    };
+    assert!(matches!(
+        trial.trial(Direction::Left, false),
+        Err(Error::Cancelled)
+    ));
+    assert_eq!(work.0.used(), 0);
+}
+
+#[test]
 fn aspect_ratio_charges_all_caption_peers_and_active_edges() {
-    let mut exact = Work(15);
+    let mut exact = tree_work(15);
     assert_eq!(charge_aspect_ratio(3, 3, &mut exact), Ok(()));
-    assert_eq!(exact.0, 0);
+    assert_eq!(exact.0.used(), 15);
     let bodies = [20.0, 40.0, 60.0].map(|x| body(x, 0.0, 10.0, 10.0));
     assert_eq!(aspect_ratio(bodies.into_iter()), 5.0);
     assert_eq!(
-        charge_aspect_ratio(3, 3, &mut Work(14)),
+        charge_aspect_ratio(3, 3, &mut tree_work(14)),
         Err(Error::WorkLimit)
     );
 }
@@ -295,8 +329,8 @@ fn place_trees_calibrated_budget_accepts_representative_stress() {
 #[test]
 fn place_trees_calibrated_budget_bounds_measured_stress() {
     // These are the two measured pinned Go fixture constants used by its test.
-    const MEASURED_WIDE_64: usize = 22_133_252;
-    const MEASURED_WIDE_96: usize = 69_067_924;
+    const MEASURED_WIDE_64: i64 = 22_133_252;
+    const MEASURED_WIDE_96: i64 = 69_067_924;
     assert!(std::hint::black_box(MAX_WORK) >= 3 * MEASURED_WIDE_64);
     assert!(std::hint::black_box(MAX_WORK) < MEASURED_WIDE_96);
 }
@@ -305,12 +339,12 @@ fn place_trees_calibrated_budget_bounds_measured_stress() {
 fn place_trees_accepts_the_exact_required_work_limit() {
     let (graph, detached, mut component) = stressed_placement(4, 0);
     let required = measured_placement_work(&graph, &detached, &component);
-    let mut work = Work(required);
+    let mut work = tree_work(required);
     let placement =
         place_ordinary_trees_with_work(&graph, &detached, &mut component, None, false, &mut work)
             .unwrap();
     assert_eq!(placement.attachments.len(), 12);
-    assert_eq!(work.0, 0);
+    assert_eq!(work.0.used(), required);
 }
 
 #[test]
@@ -324,7 +358,7 @@ fn place_trees_rejects_one_unit_less_without_publishing_the_draft() {
         &mut component,
         None,
         false,
-        &mut Work(required - 1),
+        &mut tree_work(required - 1),
     );
     assert!(matches!(result, Err(Error::WorkLimit)));
     assert_eq!(component.capture(&graph), before);
@@ -334,12 +368,12 @@ fn measured_placement_work(
     graph: &LayoutGraph,
     detached: &TreePreprocess,
     component: &ClusterWorkspace,
-) -> usize {
+) -> i64 {
     let mut copy = component.clone();
-    let mut work = Work(MAX_WORK);
+    let mut work = tree_work(MAX_WORK);
     place_ordinary_trees_with_work(graph, detached, &mut copy, None, false, &mut work).unwrap();
-    assert!(work.0 < MAX_WORK);
-    MAX_WORK - work.0
+    assert!(work.0.used() > 0);
+    work.0.used()
 }
 
 fn stressed_placement(wide: usize, deep: usize) -> (LayoutGraph, TreePreprocess, ClusterWorkspace) {
@@ -379,6 +413,10 @@ fn stressed_placement(wide: usize, deep: usize) -> (LayoutGraph, TreePreprocess,
         });
     }
     (graph, detached, component)
+}
+
+fn tree_work(limit: i64) -> Work<'static> {
+    Work::new(Cancellation::None, limit).unwrap()
 }
 
 fn roots(tile: &Tile) -> Vec<usize> {

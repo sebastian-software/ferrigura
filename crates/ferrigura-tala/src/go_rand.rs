@@ -44,11 +44,15 @@ impl GoRand {
     }
 
     pub(crate) fn int63(&mut self) -> u64 {
+        self.uint64() & (INT63_RANGE - 1)
+    }
+
+    pub(crate) fn uint64(&mut self) -> u64 {
         self.tap = previous_index(self.tap);
         self.feed = previous_index(self.feed);
         let next = self.state[self.feed].wrapping_add(self.state[self.tap]);
         self.state[self.feed] = next;
-        next & (INT63_RANGE - 1)
+        next
     }
 
     fn uint32(&mut self) -> u32 {
@@ -97,7 +101,7 @@ impl GoRand {
         }
     }
 
-    fn uint32_below<E>(
+    pub(crate) fn uint32_below<E>(
         &mut self,
         upper: u32,
         step: &mut impl FnMut() -> Result<(), E>,

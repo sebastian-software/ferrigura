@@ -27,7 +27,7 @@ impl Tile {
         sentinel: usize,
         branches: &[usize],
         trees: &TreePreprocess,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Self, Error> {
         let mut nodes = vec![TileNode {
             node: sentinel,
@@ -89,7 +89,7 @@ impl Tile {
         graph: &LayoutGraph,
         mut bodies: Vec<Box>,
         direction: Direction,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<Vec<Box>, Error> {
         for body in &mut bodies {
             *body = bottom_axes(*body, direction);
@@ -155,7 +155,7 @@ impl Tile {
         graph: &LayoutGraph,
         parent: usize,
         direction: Direction,
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<f64, Error> {
         let children = &self.nodes[parent].children;
         work.spend(children.len())?;
@@ -187,7 +187,7 @@ impl Tile {
         &self,
         children: &[usize],
         bodies: &mut [Box],
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<(), Error> {
         let mut spacing: Vec<_> = children
             .windows(2)
@@ -223,7 +223,7 @@ impl Tile {
         left: usize,
         right: usize,
         bodies: &[Box],
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<f64, Error> {
         let mut left = vec![left];
         let mut right = vec![right];
@@ -249,7 +249,7 @@ impl Tile {
         index: usize,
         dx: f64,
         bodies: &mut [Box],
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<(), Error> {
         for &child in &self.levels[level + 1][index..] {
             self.shift_subtree(child, dx, bodies, work)?;
@@ -262,7 +262,7 @@ impl Tile {
         root: usize,
         dx: f64,
         bodies: &mut [Box],
-        work: &mut Work,
+        work: &mut Work<'_>,
     ) -> Result<(), Error> {
         let mut pending = vec![root];
         while let Some(slot) = pending.pop() {

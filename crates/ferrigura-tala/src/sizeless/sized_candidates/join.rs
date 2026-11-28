@@ -21,7 +21,7 @@ impl SizedOptimizer {
         if self.state.nodes.len() <= 1 {
             return Ok(());
         }
-        let mut work = Work(MAX_OPTIMIZATION_WORK);
+        let mut work = Work::new(MAX_OPTIMIZATION_WORK);
         let clusters = self.distance_clusters(&mut work)?;
         if clusters.is_empty() {
             return Ok(());
