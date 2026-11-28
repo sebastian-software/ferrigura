@@ -11,6 +11,8 @@ use crate::{Error, Graph, Node, NodeGeometry, Point, valid_dimension};
 
 mod repack;
 pub(crate) mod routed_inventory;
+#[cfg(test)]
+mod routed_container;
 
 pub(crate) use repack::{PackFrame, PackScope, repack_compound_scope};
 pub use repack::{repack_flat_components, repack_flat_routes};

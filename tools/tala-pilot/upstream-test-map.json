@@ -80,6 +80,9 @@
   "internal/packing/correctness_test.go#TestPackRejectsRoutedContainerWhenRootIncidenceIsMissing": [
     "placement::routed_inventory::tests::rejects_missing_routed_container_incidence"
   ],
+  "internal/packing/routed_container_test.go#TestRoutedContainerSegmentStaysInsideShrink": [
+    "placement::routed_container::tests::segment_stays_inside_shrink"
+  ],
   "internal/placement/centered_neighbors_test.go#TestBalanceSymmetryUsesExactPeerCenterline": [
     "sizeless::refinement::tests::symmetry_uses_the_exact_peer_centerline"
   ],
