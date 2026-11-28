@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::labeling::CaptionPosition;
 use crate::limits::MAX_TOPOLOGY_DEPTH;
+use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Graph, Node, NodeGeometry, Point};
 
 const MAX_NODES: usize = 10_000;
@@ -39,6 +40,7 @@ pub use ordinary_placement::tree_routing_checkpoint as ordinary_tree_routing_che
 mod prescale;
 mod reachability;
 mod scope_order;
+mod topology;
 pub(crate) use ancestry::Ownership;
 pub(crate) use reachability::OwnerViews;
 pub(crate) mod tree_preprocess;
@@ -258,6 +260,7 @@ impl LayoutGraph {
     }
 
     pub(crate) fn reordered(&self, nodes: &[usize], edges: &[usize]) -> Result<Self, Error> {
+        topology::validate_solver_objects(self)?;
         let node_slots = inverse_order(nodes, self.nodes.len())?;
         let edge_slots = inverse_order(edges, self.edges.len())?;
         let mut result = Self {
@@ -326,28 +329,34 @@ impl LayoutGraph {
     /// Rejects malformed measurements and topology, unsupported measured shapes,
     /// or input beyond the source engine's bounds.
     pub(crate) fn translate(graph: &Graph) -> Result<Self, Error> {
+        Self::translate_with_cancellation(graph, Cancellation::None)
+    }
+
+    pub(crate) fn translate_with_cancellation(
+        graph: &Graph,
+        cancellation: Cancellation<'_>,
+    ) -> Result<Self, Error> {
+        let guard = WorkGuard::new(cancellation, "TranslateGraph", i64::MAX)
+            .map_err(WorkError::into_layout_error)?;
         if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
             return Err(Error::WorkLimit);
         }
         let direction = Direction::parse(graph.direction.as_deref())?;
-        let topology = Topology::new(graph)?;
-        let object_keys: Vec<_> = graph
-            .nodes
-            .iter()
-            .map(|node| object_key(&node.id))
-            .collect();
+        let topology = topology::Topology::new(graph, || {
+            guard.check().map_err(WorkError::into_layout_error)
+        })?;
         let mut nodes = Vec::<LayoutNode>::with_capacity(graph.nodes.len());
         let mut paths = Vec::<Vec<&str>>::with_capacity(graph.nodes.len());
         let mut slots = vec![0; graph.nodes.len()];
         let mut roots = Vec::new();
 
-        for input_index in topology.preorder()? {
+        for input_index in topology.preorder {
             let node = &graph.nodes[input_index];
             let slot = nodes.len();
             slots[input_index] = slot;
             let parent = topology.parents[input_index].map(|index| slots[index]);
             let mut path = parent.map_or_else(Vec::new, |index| paths[index].clone());
-            path.push(&object_keys[input_index]);
+            path.push(&topology.object_keys[input_index]);
             let absolute_id = path.join(".");
             paths.push(path);
             if let Some(parent) = parent {
@@ -893,13 +902,6 @@ fn pad_grouped_compound(workspace: &mut cluster_workspace::ClusterWorkspace) -> 
     Ok(())
 }
 
-struct Topology<'a> {
-    indices: HashMap<&'a str, usize>,
-    parents: Vec<Option<usize>>,
-    children: Vec<Vec<usize>>,
-    roots: Vec<usize>,
-}
-
 fn inverse_order(order: &[usize], size: usize) -> Result<Vec<usize>, Error> {
     if order.len() != size {
         return Err(Error::InvalidGraph);
@@ -912,66 +914,6 @@ fn inverse_order(order: &[usize], size: usize) -> Result<Vec<usize>, Error> {
         }
     }
     Ok(inverse)
-}
-
-impl<'a> Topology<'a> {
-    fn new(graph: &'a Graph) -> Result<Self, Error> {
-        let mut indices = HashMap::with_capacity(graph.nodes.len());
-        for (index, node) in graph.nodes.iter().enumerate() {
-            if node.id.is_empty()
-                || indices.insert(node.id.as_str(), index).is_some()
-                || !node.is_group && (node.width == 0.0 || node.height == 0.0)
-                || ![node.width, node.height, node.label_width, node.label_height]
-                    .into_iter()
-                    .all(valid_measurement)
-            {
-                return Err(Error::InvalidGraph);
-            }
-        }
-
-        let mut parents = Vec::with_capacity(graph.nodes.len());
-        let mut children = vec![Vec::new(); graph.nodes.len()];
-        let mut roots = Vec::new();
-        for (index, node) in graph.nodes.iter().enumerate() {
-            let parent = if let Some(id) = node.parent_id.as_deref().filter(|id| !id.is_empty()) {
-                let parent = *indices.get(id).ok_or(Error::InvalidGraph)?;
-                children[parent].push(index);
-                Some(parent)
-            } else {
-                roots.push(index);
-                None
-            };
-            parents.push(parent);
-        }
-        Ok(Self {
-            indices,
-            parents,
-            children,
-            roots,
-        })
-    }
-
-    fn preorder(&self) -> Result<Vec<usize>, Error> {
-        let mut stack: Vec<_> = self.roots.iter().rev().map(|&index| (index, 1)).collect();
-        let mut order = Vec::with_capacity(self.parents.len());
-        while let Some((index, depth)) = stack.pop() {
-            if depth > MAX_TOPOLOGY_DEPTH {
-                return Err(Error::WorkLimit);
-            }
-            order.push(index);
-            stack.extend(
-                self.children[index]
-                    .iter()
-                    .rev()
-                    .map(|&child| (child, depth + 1)),
-            );
-        }
-        // A cycle cannot be reached from a root because each node has one parent.
-        if order.len() != self.parents.len() {
-            return Err(Error::InvalidGraph);
-        }
-        Ok(order)
-    }
 }
 
 fn valid_measurement(value: f64) -> bool {

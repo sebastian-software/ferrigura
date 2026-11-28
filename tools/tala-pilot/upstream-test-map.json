@@ -11,6 +11,9 @@
   "adapter_test.go#TestAllocateD2EntityIDsSpillsReservedZeroHash": [
     "layout_graph::tests::spills_the_reserved_zero_hash"
   ],
+  "adapter_test.go#TestCollectD2ObjectVisitsChecksContextDuringTraversal": [
+    "layout_graph::topology::tests::adapter_observes_cancellation_inside_object_tree_preorder"
+  ],
   "adapter_test.go#TestCollectD2ObjectVisitsPreservesDFSOrder": [
     "layout_graph::tests::preserves_d2_object_visit_order"
   ],
@@ -31,6 +34,16 @@
   ],
   "adapter_test.go#TestNormalizeSeeds": [
     "seed_selection::tests::normalize_seeds_in_first_seen_order"
+  ],
+  "adapter_test.go#TestTranslateGraphBoundsObjectsAndDepth": [
+    "layout_graph::topology::tests::adapter_bounds_scheduled_objects_and_traversal_depth"
+  ],
+  "adapter_test.go#TestTranslateGraphRejectsMalformedObjectTrees": [
+    "layout_graph::topology::tests::adapter_rejects_each_malformed_ordered_object_tree"
+  ],
+  "adapter_test.go#TestTranslateGraphRequiresCoherentD2TopologyViews": [
+    "layout_graph::topology::tests::adapter_requires_coherent_parent_named_child_and_flat_object_views",
+    "layout_graph::topology::tests::solver_reordering_rejects_inconsistent_authored_identity_and_child_views"
   ],
   "candidate_test.go#TestOptionalSeedCandidateCancellationPropagates": [
     "seed_selection::refinement::tests::optional_seed_candidate_cancellation_propagates"
