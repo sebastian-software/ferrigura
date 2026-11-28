@@ -37,7 +37,7 @@ const SIDE_FRACTIONS: [f64; 3] = [0.25, 0.5, 0.75];
 #[serde(rename_all = "camelCase")]
 pub struct VisibilitySeed {
     pub vertices: Vec<Vertex>,
-    pub ports_by_node: Vec<[usize; SLOTS_PER_RECTANGLE]>,
+    pub ports_by_node: Vec<Vec<usize>>,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -63,7 +63,79 @@ pub struct PortOwner {
 /// experimental work limit.
 pub fn rectangular_visibility_seed(nodes: &[NodeGeometry]) -> Result<VisibilitySeed, Error> {
     let bounds = rectangle_bounds(nodes)?;
-    Ok(visibility_seed(nodes, &bounds, 0))
+    Ok(visibility_seed(nodes, &bounds, 0, None, None))
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompoundVisibilityStage {
+    Seed,
+    EdgePoints,
+    BoundaryPoints,
+}
+
+/// Builds ports and intersections for a positioned rectangular component with
+/// authored container boundaries. Container outlines do not block port rays.
+///
+/// # Errors
+/// Returns an error for malformed ownership or out-of-bounds geometry.
+pub fn rectangular_compound_visibility_seed(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+    stage: CompoundVisibilityStage,
+) -> Result<VisibilitySeed, Error> {
+    if edges.len() > super::MAX_EDGES {
+        return Err(Error::WorkLimit);
+    }
+    if parents.len() != nodes.len() || containers.len() != nodes.len() {
+        return Err(Error::InvalidGraph);
+    }
+    let bounds = rectangle_bounds(nodes)?;
+    let siblings = |index: usize| parents[index].map_or(nodes.len(), |parent| parent);
+    let mut connected_scopes = vec![false; nodes.len() + 1];
+    for &parent in parents.iter().flatten() {
+        if containers.get(parent) != Some(&true) {
+            return Err(Error::InvalidGraph);
+        }
+    }
+    for index in 0..parents.len() {
+        let mut path = parents[index];
+        let mut depth = 0;
+        while let Some(parent) = path {
+            depth += 1;
+            if depth >= parents.len() {
+                return Err(Error::InvalidGraph);
+            }
+            path = parents[parent];
+        }
+    }
+    for &owner in edges.iter().flatten() {
+        if owner >= nodes.len() {
+            return Err(Error::InvalidGraph);
+        }
+        connected_scopes[siblings(owner)] = true;
+    }
+    let with_ports: Vec<_> = (0..nodes.len())
+        .map(|node| connected_scopes[siblings(node)])
+        .collect();
+    let mut seed = visibility_seed(nodes, &bounds, 0, Some(&with_ports), Some(containers));
+    if !matches!(stage, CompoundVisibilityStage::Seed) {
+        edge_points::add(&mut seed, &bounds, 0, edges, Some(containers));
+    }
+    if matches!(stage, CompoundVisibilityStage::BoundaryPoints) {
+        boundary::add_in_scope(
+            &mut seed,
+            &bounds,
+            0,
+            Some(boundary::Frames {
+                parents,
+                containers,
+            }),
+        );
+    }
+    Ok(seed)
 }
 
 fn rectangle_bounds(nodes: &[NodeGeometry]) -> Result<Vec<Bounds>, Error> {
@@ -73,13 +145,23 @@ fn rectangle_bounds(nodes: &[NodeGeometry]) -> Result<Vec<Bounds>, Error> {
     nodes.iter().map(Bounds::try_from).collect()
 }
 
-fn visibility_seed(nodes: &[NodeGeometry], bounds: &[Bounds], nearby: usize) -> VisibilitySeed {
+fn visibility_seed(
+    nodes: &[NodeGeometry],
+    bounds: &[Bounds],
+    nearby: usize,
+    with_ports: Option<&[bool]>,
+    containers: Option<&[bool]>,
+) -> VisibilitySeed {
     let mut seed = VisibilitySeed {
         vertices: Vec::with_capacity(SLOTS_PER_RECTANGLE * nodes.len()),
         ports_by_node: Vec::with_capacity(nodes.len()),
     };
     let mut occupied = HashMap::with_capacity(SLOTS_PER_RECTANGLE * nodes.len());
     for (index, node) in nodes.iter().enumerate() {
+        if with_ports.is_some_and(|active| !active[index]) {
+            seed.ports_by_node.push(Vec::new());
+            continue;
+        }
         let mut ports = [0; SLOTS_PER_RECTANGLE];
         for (side, side_slots) in ports.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             for (slot, fraction) in SIDE_FRACTIONS.into_iter().enumerate() {
@@ -117,9 +199,9 @@ fn visibility_seed(nodes: &[NodeGeometry], bounds: &[Bounds], nearby: usize) -> 
                 side_slots[slot] = port;
             }
         }
-        seed.ports_by_node.push(ports);
+        seed.ports_by_node.push(ports.to_vec());
     }
-    add_intersections(&mut seed.vertices, bounds, nearby);
+    add_intersections(&mut seed.vertices, bounds, nearby, containers);
     seed
 }
 
@@ -146,7 +228,7 @@ pub fn rectangular_edge_visibility_seed(
         .iter()
         .map(Bounds::try_from)
         .collect::<Result<_, _>>()?;
-    edge_points::add(&mut seed, &bounds, 0, edges);
+    edge_points::add(&mut seed, &bounds, 0, edges, None);
     Ok(seed)
 }
 
@@ -247,8 +329,8 @@ pub fn rectangular_linked_visibility_with_nearby(
         return Err(Error::InvalidGraph);
     }
     let bounds = rectangle_bounds(nodes)?;
-    let mut seed = visibility_seed(nodes, &bounds, nearby);
-    edge_points::add(&mut seed, &bounds, nearby, edges);
+    let mut seed = visibility_seed(nodes, &bounds, nearby, None, None);
+    edge_points::add(&mut seed, &bounds, nearby, edges, None);
     boundary::add(&mut seed, &bounds, nearby);
     let graph = tunnels::add(seed, &bounds, nearby, edges);
     Ok(links::connect(graph, &bounds, nodes))
@@ -303,15 +385,23 @@ impl PortLines {
         nearby: usize,
         point: Point,
         required: usize,
+        containers: Option<&[bool]>,
     ) -> bool {
         let (x, y) = point_key(point);
         let column = self.columns.get(&x).map_or(&[][..], Vec::as_slice);
         let row = self.rows.get(&y).map_or(&[][..], Vec::as_slice);
-        sees_owners(vertices, column, row, bounds, nearby, point, required)
+        sees_owners(
+            vertices, column, row, bounds, nearby, point, required, containers,
+        )
     }
 }
 
-fn add_intersections(vertices: &mut Vec<Vertex>, bounds: &[Bounds], nearby: usize) {
+fn add_intersections(
+    vertices: &mut Vec<Vertex>,
+    bounds: &[Bounds],
+    nearby: usize,
+    containers: Option<&[bool]>,
+) {
     let lines = PortLines::new(vertices);
     // The reference enumerates the Cartesian product in sorted X/Y order.
     let mut xs: Vec<_> = lines.columns.keys().copied().map(f64::from_bits).collect();
@@ -325,8 +415,10 @@ fn add_intersections(vertices: &mut Vec<Vertex>, bounds: &[Bounds], nearby: usiz
             let point = Point { x, y };
             if too_close_to_port(vertices, column, y, |p| p.y)
                 || too_close_to_port(vertices, row, x, |p| p.x)
-                || bounds[nearby..].iter().any(|node| node.near(point))
-                || !sees_owners(vertices, column, row, bounds, nearby, point, 2)
+                || bounds.iter().enumerate().skip(nearby).any(|(index, node)| {
+                    containers.is_none_or(|groups| !groups[index]) && node.near(point)
+                })
+                || !sees_owners(vertices, column, row, bounds, nearby, point, 2, containers)
             {
                 continue;
             }
@@ -358,6 +450,7 @@ fn sees_owners(
     nearby: usize,
     point: Point,
     required: usize,
+    containers: Option<&[bool]>,
 ) -> bool {
     if column.is_empty() && row.is_empty() {
         // Without any aligned port the reference accepts the candidate.
@@ -377,7 +470,9 @@ fn sees_owners(
                 continue;
             }
             if bounds.iter().enumerate().skip(nearby).any(|(index, node)| {
-                index != owner.node && node.blocks_axis_segment(port.point, point)
+                index != owner.node
+                    && containers.is_none_or(|groups| !groups[index])
+                    && node.blocks_axis_segment(port.point, point)
             }) {
                 continue;
             }
@@ -391,6 +486,7 @@ fn sees_owners(
     false
 }
 
+#[derive(Clone, Copy)]
 struct Bounds {
     left: f64,
     right: f64,

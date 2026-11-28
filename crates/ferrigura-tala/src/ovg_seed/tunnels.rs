@@ -64,7 +64,7 @@ pub(super) fn add(
 ) -> TunnelVisibility {
     let mut graph = TunnelVisibility {
         vertices: seed.vertices,
-        ports_by_node: seed.ports_by_node.into_iter().map(Vec::from).collect(),
+        ports_by_node: seed.ports_by_node,
         tunnel_links: Vec::new(),
     };
     let mut occupied: HashMap<_, _> = graph

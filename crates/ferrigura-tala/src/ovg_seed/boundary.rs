@@ -54,13 +54,48 @@ impl Side {
 }
 
 pub(super) fn add(seed: &mut VisibilitySeed, bounds: &[Bounds], nearby: usize) {
+    add_in_scope(seed, bounds, nearby, None);
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Frames<'a> {
+    pub parents: &'a [Option<usize>],
+    pub containers: &'a [bool],
+}
+
+impl Frames<'_> {
+    fn contains(self, frame: usize, owner: usize) -> bool {
+        let mut current = Some(owner);
+        while let Some(slot) = current {
+            if slot == frame {
+                return true;
+            }
+            current = self.parents[slot];
+        }
+        false
+    }
+}
+
+pub(super) fn add_in_scope(
+    seed: &mut VisibilitySeed,
+    bounds: &[Bounds],
+    nearby: usize,
+    frames: Option<Frames<'_>>,
+) {
     let Some(graph) = graph_bounds(bounds) else {
         return;
     };
+    let obstacles: Vec<_> = bounds
+        .iter()
+        .copied()
+        .enumerate()
+        .skip(nearby)
+        .filter_map(|(index, body)| frames.is_none_or(|f| !f.containers[index]).then_some(body))
+        .collect();
     let mut occupied: HashSet<_> = seed.vertices.iter().map(|v| point_key(v.point)).collect();
-    extend_layers(seed, &bounds[nearby..], &graph, &mut occupied);
-    connect_ports(seed, bounds, nearby, &graph, &mut occupied);
-    add_corners(seed, &bounds[nearby..], &graph, &mut occupied);
+    extend_layers(seed, &obstacles, &graph, &mut occupied);
+    connect_ports(seed, bounds, &obstacles, &graph, &mut occupied, frames);
+    add_corners(seed, &obstacles, &graph, &mut occupied);
 }
 
 fn graph_bounds(bounds: &[Bounds]) -> Option<Bounds> {
@@ -117,9 +152,10 @@ fn extend_layers(
 fn connect_ports(
     seed: &mut VisibilitySeed,
     bounds: &[Bounds],
-    nearby: usize,
+    obstacles: &[Bounds],
     graph: &Bounds,
     occupied: &mut HashSet<(u64, u64)>,
+    frames: Option<Frames<'_>>,
 ) {
     // Port owner map iteration in Go does not define an order for this
     // stage's added vertices. Visit owners in the positioned input order.
@@ -128,8 +164,8 @@ fn connect_ports(
             let mut added = false;
             for (port, side) in port_directions(seed, owner) {
                 for point in exterior_points(port, graph, padding) {
-                    if ray_is_clear(seed, bounds, side, port, point)
-                        && unobstructed(point, &bounds[nearby..])
+                    if ray_is_clear(seed, bounds, owner, side, port, point, frames)
+                        && unobstructed(point, obstacles)
                     {
                         append_unowned(&mut seed.vertices, occupied, point);
                         added = true;
@@ -192,13 +228,16 @@ fn exterior_points(point: Point, graph: &Bounds, padding: f64) -> [Point; 4] {
 fn ray_is_clear(
     seed: &VisibilitySeed,
     bounds: &[Bounds],
+    owner: usize,
     side: Side,
     port: Point,
     end: Point,
+    frames: Option<Frames<'_>>,
 ) -> bool {
     let allow_ports = side.allows_ray(port, end);
     !bounds.iter().enumerate().any(|(node, bounds)| {
         bounds.blocks_axis_segment(port, end)
+            && !frames.is_some_and(|f| f.containers[node] && f.contains(node, owner))
             && !(allow_ports
                 && seed.ports_by_node[node].iter().any(|&index| {
                     let point = seed.vertices[index].point;

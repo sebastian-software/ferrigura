@@ -402,6 +402,31 @@ fn main() -> Result<(), Box<dyn Error>> {
             )?;
             serde_json::to_writer(output, &result)?;
         }
+        Some("--compound-ovg-seed") => {
+            #[derive(Deserialize)]
+            struct Component {
+                nodes: Vec<ferrigura_tala::NodeGeometry>,
+                parents: Vec<Option<usize>>,
+                containers: Vec<bool>,
+                edges: Vec<[usize; 2]>,
+                stage: ferrigura_tala::ovg_seed::CompoundVisibilityStage,
+            }
+            let Component {
+                nodes,
+                parents,
+                containers,
+                edges,
+                stage,
+            } = serde_json::from_reader(input)?;
+            let seed = ferrigura_tala::ovg_seed::rectangular_compound_visibility_seed(
+                &nodes,
+                &parents,
+                &containers,
+                &edges,
+                stage,
+            )?;
+            serde_json::to_writer(output, &seed)?;
+        }
         Some("--ovg-seed") => {
             let nodes: Vec<_> = serde_json::from_reader(input)?;
             let seed = ferrigura_tala::ovg_seed::rectangular_visibility_seed(&nodes)?;
