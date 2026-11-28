@@ -10,7 +10,7 @@ use crate::layout_graph::{LayoutGraph, OrientationTrial};
 use crate::ovg_seed::flat_search::{
     Appearance, DetourNode, DetourPolicy, FixedLoop, FlatSearch, OrdinaryEdge, PositionedOutline,
     PositionedText, Rectangle, RouteObstacles, SelectedNodeText, SelectedRouteLabels,
-    SelectedRouteText, TextOwner, Weights, can_refine_labeled_lanes,
+    SelectedRouteText, ShortcutInventory, TextOwner, Weights, can_refine_labeled_lanes,
     nudge_edge_channels_with_obstacles, refine_labeled_lanes, refine_ordinary_detours_with_policy,
     refine_ordinary_fan_lanes, refine_ordinary_label_routes, reorder_duplicate_routes,
     selected_routes_are_safe_with_bodies, shortcut_edge_routes_with_obstacles, swap_ports,
@@ -310,6 +310,12 @@ impl FlatWorkspace {
             .map(|edge| ordinary_edge([edge.from, edge.to], [edge.source_arrow, edge.target_arrow]))
             .collect();
         let labeled: Vec<_> = edge_labels.iter().map(Option::is_some).collect();
+        let curved: Vec<_> = self
+            .translated
+            .edges
+            .iter()
+            .map(|edge| edge.is_curve)
+            .collect();
         finish_positioned_routes(
             RouteObstacles {
                 nodes: &nodes,
@@ -319,6 +325,7 @@ impl FlatWorkspace {
             },
             &mut paths,
             &labeled,
+            &curved,
             &captions.node_boxes,
             &captions.edge_labels,
         )?;
@@ -725,6 +732,7 @@ pub(crate) fn finish_positioned_routes(
     obstacles: RouteObstacles<'_>,
     paths: &mut [Vec<Point>],
     labeled: &[bool],
+    curved: &[bool],
     node_labels: &[Option<Box>],
     edge_labels: &[Option<RoutedLabel>],
 ) -> Result<(), Error> {
@@ -764,13 +772,30 @@ pub(crate) fn finish_positioned_routes(
             ))
             .collect::<Vec<_>>()
     };
+    let inventory = ShortcutInventory {
+        curved_edges: curved,
+        ..ShortcutInventory::default()
+    };
     let mut nudge_work = MAX_ROUTE_STAGE_WORK;
-    nudge_edge_channels_with_obstacles(obstacles, paths, &mut nudge_work, |proposed, work| {
-        obstacles.count_text_occlusions(proposed, &positioned_text(proposed), work)
-    })?;
+    nudge_edge_channels_with_obstacles(
+        obstacles,
+        paths,
+        inventory,
+        &mut nudge_work,
+        |proposed, work| {
+            obstacles.count_text_occlusions(proposed, &positioned_text(proposed), work)
+        },
+    )?;
     let texts = positioned_text(paths);
     let mut shortcut_work = MAX_ROUTE_STAGE_WORK;
-    shortcut_edge_routes_with_obstacles(obstacles, paths, labeled, &texts, &mut shortcut_work)
+    shortcut_edge_routes_with_obstacles(
+        obstacles,
+        paths,
+        labeled,
+        &texts,
+        inventory,
+        &mut shortcut_work,
+    )
 }
 
 pub(crate) fn body_box(body: &NodeGeometry) -> Box {
