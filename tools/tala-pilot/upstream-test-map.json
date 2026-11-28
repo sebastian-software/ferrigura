@@ -485,6 +485,15 @@
   "internal/trees/domain_test.go#TestRootsByTreeDirection": [
     "layout_graph::ordinary_trees::tests::roots_by_tree_direction_uses_descendant_arrows"
   ],
+  "internal/trees/invariants_test.go#TestPositionTreeEdgeLabelsRestoresOrientationOnError": [
+    "layout_graph::ordinary_trees::tests::failing_tree_caption_positioning_preserves_preexisting_orientation"
+  ],
+  "internal/trees/invariants_test.go#TestPositionTreeEdgeLabelsValidatesBeforeMutation": [
+    "layout_graph::ordinary_trees::tests::tree_caption_positioning_validates_all_children_before_publication"
+  ],
+  "internal/trees/invariants_test.go#TestValidateBottomOrientation": [
+    "layout_graph::ordinary_trees::tests::validate_bottom_orientation_rejects_the_child_above_the_parent_bottom"
+  ],
   "internal/trees/placement_correctness_test.go#TestPlacementTreesDoNotMergeDisconnectedSentinels": [
     "layout_graph::ordinary_trees::tests::placement_trees_do_not_merge_disconnected_sentinels"
   ],

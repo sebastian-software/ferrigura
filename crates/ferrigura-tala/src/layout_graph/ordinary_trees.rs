@@ -99,22 +99,17 @@ pub(crate) fn place_ordinary_trees(
             None
         })?;
         prior.push(orientation);
-        for index in tile.preorder() {
-            let placed = &tile.nodes[index];
-            let edge = placed.edge.ok_or(Error::InvalidGraph)?;
-            let (hint, percentage) =
-                caption_hint(graph, tile, index, &bodies, orientation, isolated)?;
-            restore_member(&mut next, placed.node, edge, bodies[index], container)?;
-            finished.insert(
-                placed.node,
-                TreeAttachment {
-                    node: placed.node,
-                    edge,
-                    orientation,
-                    hint,
-                    percentage,
-                },
-            );
+        work.spend(tile.nodes.len())?;
+        for (index, attachment) in caption_attachments(graph, tile, &bodies, orientation, isolated)?
+        {
+            restore_member(
+                &mut next,
+                attachment.node,
+                attachment.edge,
+                bodies[index],
+                container,
+            )?;
+            finished.insert(attachment.node, attachment);
         }
     }
     for &endpoint in &component.nodes {
@@ -517,6 +512,53 @@ fn restore_member(
     Ok(())
 }
 
+fn caption_attachments(
+    graph: &LayoutGraph,
+    tile: &Tile,
+    bodies: &[Box],
+    orientation: Direction,
+    isolated: bool,
+) -> Result<Vec<(usize, TreeAttachment)>, Error> {
+    let bottom: Vec<_> = bodies
+        .iter()
+        .map(|&body| bottom_axes(body, orientation))
+        .collect();
+    validate_bottom_orientation(tile, &bottom, isolated)?;
+    tile.preorder()
+        .into_iter()
+        .map(|index| {
+            let placed = &tile.nodes[index];
+            let edge = placed.edge.ok_or(Error::InvalidGraph)?;
+            let (hint, percentage) =
+                caption_hint(graph, tile, index, &bottom, orientation, isolated)?;
+            Ok((
+                index,
+                TreeAttachment {
+                    node: placed.node,
+                    edge,
+                    orientation,
+                    hint,
+                    percentage,
+                },
+            ))
+        })
+        .collect()
+}
+
+fn validate_bottom_orientation(tile: &Tile, bodies: &[Box], isolated: bool) -> Result<(), Error> {
+    if tile.nodes.len() != bodies.len() {
+        return Err(Error::InvalidGraph);
+    }
+    for (node, body) in tile.nodes.iter().zip(bodies).skip(1) {
+        let parent = node.parent.ok_or(Error::InvalidGraph)?;
+        // A non-isolated root routes through the ordinary caption path.
+        if (parent != 0 || isolated) && body.y < bodies[parent].bottom() {
+            return Err(Error::InvalidGraph);
+        }
+    }
+    Ok(())
+}
+
 fn caption_hint(
     graph: &LayoutGraph,
     tile: &Tile,
@@ -542,8 +584,8 @@ fn caption_hint(
     if tile.nodes[parent_index].children.len() == 1 {
         return Ok((Some(Anchor::UnlockedMiddle), 0.5));
     }
-    let parent = bottom_axes(bodies[parent_index], orientation);
-    let child = bottom_axes(bodies[index], orientation);
+    let parent = bodies[parent_index];
+    let child = bodies[index];
     let dx = (child.x + child.width / 2.0) - (parent.x + parent.width / 2.0);
     let dy = child.y - parent.bottom();
     let length = dx.abs() + dy;

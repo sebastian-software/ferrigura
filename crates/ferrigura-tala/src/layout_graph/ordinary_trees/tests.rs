@@ -194,6 +194,75 @@ fn place_trees_mixed() {
     }
 }
 
+#[test]
+fn validate_bottom_orientation_rejects_the_child_above_the_parent_bottom() {
+    let graph = graph_with_ids(&[1, 2], &[(1, 0, false)]);
+    let tile = caption_fixture_tile(&graph, &[1]);
+    let mut bodies = [body(0.0, 0.0, 10.0, 10.0), body(0.0, 20.0, 10.0, 10.0)];
+    assert_eq!(validate_bottom_orientation(&tile, &bodies, true), Ok(()));
+    bodies[1].y = 5.0;
+    assert_eq!(
+        validate_bottom_orientation(&tile, &bodies, true),
+        Err(Error::InvalidGraph)
+    );
+}
+
+#[test]
+fn tree_caption_positioning_validates_all_children_before_publication() {
+    let mut graph = graph_with_ids(&[1, 2, 3], &[(1, 0, false), (2, 0, false)]);
+    graph.edges[0].label = Some(crate::layout_graph::Label {
+        text: String::new(),
+        width: 0.0,
+        height: 0.0,
+    });
+    graph.edges[0].min_height = 10.0;
+    let tile = caption_fixture_tile(&graph, &[1, 2]);
+    let mut bodies = [
+        body(0.0, 0.0, 10.0, 10.0),
+        body(0.0, 20.0, 10.0, 10.0),
+        body(20.0, 5.0, 10.0, 10.0),
+    ];
+    let originals = graph.edges.clone();
+    let result = caption_attachments(&graph, &tile, &bodies, Direction::Bottom, true);
+    assert!(matches!(result, Err(Error::InvalidGraph)));
+    assert_eq!(graph.edges, originals);
+
+    bodies[2].y = 20.0;
+    let next = caption_attachments(&graph, &tile, &bodies, Direction::Bottom, true).unwrap();
+    assert!(next[0].1.hint.is_some());
+}
+
+#[test]
+fn failing_tree_caption_positioning_preserves_preexisting_orientation() {
+    let graph = graph_with_ids(&[1, 2], &[(1, 0, false)]);
+    let tile = caption_fixture_tile(&graph, &[1]);
+    let mut bodies = [body(10.0, 20.0, 10.0, 20.0), body(10.0, 20.0, 6.0, 8.0)];
+    let authored = bodies;
+    let result = caption_attachments(&graph, &tile, &bodies, Direction::Right, true);
+    assert!(matches!(result, Err(Error::InvalidGraph)));
+    assert_eq!(bodies, authored);
+
+    bodies[1].x = 30.0;
+    assert!(caption_attachments(&graph, &tile, &bodies, Direction::Right, true).is_ok());
+}
+
+fn caption_fixture_tile(graph: &LayoutGraph, roots: &[usize]) -> Tile {
+    let mut detached = TreePreprocess::from_authored(graph);
+    for (edge, &root) in roots.iter().enumerate() {
+        detached.members[root].sentinel_edge = Some(edge);
+    }
+    Tile::new(0, roots, &detached, &mut Work(MAX_WORK)).unwrap()
+}
+
+fn body(x: f64, y: f64, width: f64, height: f64) -> Box {
+    Box {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
 fn roots(tile: &Tile) -> Vec<usize> {
     tile.nodes[0]
         .children
