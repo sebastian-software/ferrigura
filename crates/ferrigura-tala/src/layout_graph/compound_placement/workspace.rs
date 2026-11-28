@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use super::fitting::{fit, position_children};
 use super::leaf::{LocalInputs, place_children};
-use super::orientation::orient_source_interior;
+use super::orientation::{SourceOrientationTrial, orient_source_interior};
 use super::{FittedContainer, Herds, MAX_NEAR_WORK, PlacedBody, ScopePlan, Visit, assign_nears};
 use crate::layout_graph::LayoutGraph;
 use crate::sizeless::HerdFence;
@@ -29,6 +29,7 @@ pub(in crate::layout_graph) fn place_all(
     input: &Graph,
     graph: &LayoutGraph,
     seed: i64,
+    source_orientation: &mut SourceOrientationTrial,
 ) -> Result<PlacedWorkspace, Error> {
     if graph.nodes.len() <= 1 || graph.edges.iter().any(|edge| edge.from == edge.to) {
         return Err(Error::UnsupportedGraph);
@@ -97,7 +98,14 @@ pub(in crate::layout_graph) fn place_all(
                 nodes.push(frame);
             }
         }
-        orient_source_interior(&local, scope, inherited, &herds, &mut nodes)?;
+        orient_source_interior(
+            &local,
+            scope,
+            inherited,
+            &herds,
+            &mut nodes,
+            source_orientation,
+        )?;
         let mut container = None;
         if let Some(id) = scope.container {
             let slot = node_slots[&id];

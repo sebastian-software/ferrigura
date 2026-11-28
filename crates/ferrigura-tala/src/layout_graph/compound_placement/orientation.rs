@@ -156,6 +156,12 @@ pub(super) fn direct_compound_component(
     Ok(interiors)
 }
 
+#[derive(Default)]
+pub(crate) struct SourceOrientationTrial {
+    pub turn_horizontal_sources: bool,
+    pub eligible: bool,
+}
+
 /// The ordinary pipeline takes a vertical turn locally. Horizontal turns are
 /// considered separately on the selected-seed orientation trial.
 pub(super) fn orient_source_interior(
@@ -164,8 +170,8 @@ pub(super) fn orient_source_interior(
     inherited: &[Abduction],
     herds: &Herds<'_>,
     nodes: &mut [PlacedBody],
+    trial: &mut SourceOrientationTrial,
 ) -> Result<(), Error> {
-    const MAX_GRAPH_SIZE: f64 = 30_000.0;
     let Some(frame_id) = scope.container else {
         return Ok(());
     };
@@ -174,10 +180,8 @@ pub(super) fn orient_source_interior(
     let outer_direction = container.parent.map_or(state.authored.direction, |parent| {
         state.authored.nodes[parent].direction
     });
-    let negative = match outer_direction {
-        Some(Direction::Bottom) => false,
-        Some(Direction::Top) => true,
-        _ => return Ok(()),
+    let Some(direction) = outer_direction else {
+        return Ok(());
     };
     if container.direction.is_some()
         || !(3..=16).contains(&nodes.len())
@@ -229,7 +233,7 @@ pub(super) fn orient_source_interior(
         let fitted = fit(state.graph, state.node_slots, frame, &placed)?;
         Ok::<_, Error>([fitted.width, fitted.height])
     };
-    if let Some(turned) = quarter_turn(&component, &bodies, negative, MAX_GRAPH_SIZE, footprint)? {
+    if let Some(turned) = quarter_turn(&component, &bodies, direction, trial, footprint)? {
         for (node, body) in nodes.iter_mut().zip(turned) {
             node.position = Point {
                 x: body.x,
@@ -279,8 +283,8 @@ fn source_boundary(state: &LocalInputs<'_>, frame: i64, inherited: &[Abduction])
 fn quarter_turn(
     component: &MeasuredComponent,
     bodies: &[NodeGeometry],
-    negative: bool,
-    max_graph_size: f64,
+    direction: Direction,
+    orientation: &mut SourceOrientationTrial,
     footprint: impl Fn(&[NodeGeometry]) -> Result<[f64; 2], Error>,
 ) -> Result<Option<Vec<NodeGeometry>>, Error> {
     let mut seen = HashSet::new();
@@ -294,11 +298,23 @@ fn quarter_turn(
                 .then_some([from, to])
         })
         .collect::<Vec<_>>();
+    const MAX_GRAPH_SIZE: f64 = 30_000.0;
+    let horizontal = matches!(direction, Direction::Left | Direction::Right);
+    let negative = matches!(direction, Direction::Top | Direction::Left);
     let before = flow(&flows, bodies);
-    if before.across <= before.along + 1e-9 || before.x.abs() <= 1e-9 {
+    let (across, along, transverse, forward) = if horizontal {
+        (before.along, before.across, before.y, before.x)
+    } else {
+        (before.across, before.along, before.x, before.y)
+    };
+    if across <= along + 1e-9 || transverse.abs() <= 1e-9 {
         return Ok(None);
     }
-    let turn = if (before.x < 0.0) == negative {
+    if horizontal && !orientation.turn_horizontal_sources {
+        orientation.eligible = true;
+        return Ok(None);
+    }
+    let turn = if ((transverse < 0.0) == negative) != horizontal {
         1.0
     } else {
         -1.0
@@ -326,12 +342,15 @@ fn quarter_turn(
     let [width_before, height_before] = footprint(bodies)?;
     let [width, height] = footprint(&trial)?;
     let sign = if negative { -1.0 } else { 1.0 };
+    let after = flow(&flows, &trial);
+    let after_forward = if horizontal { after.x } else { after.y };
     let accepted = width >= 0.0
         && height >= 0.0
-        && width <= max_graph_size
-        && height <= max_graph_size
+        && width <= MAX_GRAPH_SIZE
+        && height <= MAX_GRAPH_SIZE
         && width * height <= 2.0 * width_before * height_before
-        && sign * flow(&flows, &trial).y > sign * before.y + 1e-9;
+        && sign * after_forward > sign * forward + 1e-9;
+    orientation.eligible |= horizontal && accepted;
     Ok(accepted.then_some(trial))
 }
 
@@ -451,7 +470,15 @@ mod tests {
                 height: 60.0,
             })
             .collect::<Vec<_>>();
-        orient_source_interior(&state, scope, &[], &herds, &mut nodes).unwrap();
+        orient_source_interior(
+            &state,
+            scope,
+            &[],
+            &herds,
+            &mut nodes,
+            &mut SourceOrientationTrial::default(),
+        )
+        .unwrap();
         nodes
     }
 

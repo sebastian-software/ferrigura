@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::fitting::{fit, position_children};
-use super::orientation::{direct_compound_component, orient_source_interior};
+use super::orientation::{
+    SourceOrientationTrial, direct_compound_component, orient_source_interior,
+};
 use super::{
     FittedContainer, Herds, MAX_NEAR_WORK, NodeNears, PlacedBody, Scope, ScopePlan, Visit,
 };
@@ -86,7 +88,14 @@ pub(in crate::layout_graph) fn place_all(
         let nears = super::assign_nears(graph, &node_slots, scope, inherited, &mut near_work)?;
         herds.assign(scope, inherited, &mut near_work)?;
         let mut nodes = place_children(&state, scope, &nears, &herds, seed)?.bodies;
-        orient_source_interior(&state, scope, inherited, &herds, &mut nodes)?;
+        orient_source_interior(
+            &state,
+            scope,
+            inherited,
+            &herds,
+            &mut nodes,
+            &mut SourceOrientationTrial::default(),
+        )?;
         let frame = fit(graph, &node_slots, index, &nodes)?;
         herds.complete_fitted(&frame);
         if let Some(body) = positioned.remove(&container) {

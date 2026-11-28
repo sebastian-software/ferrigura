@@ -20,6 +20,7 @@ const FIRST_SPILL_ID: i64 = 1 << 32;
 const LABEL_PADDING: f64 = 5.0;
 
 mod compound_placement;
+pub(crate) use compound_placement::orientation::SourceOrientationTrial;
 pub(crate) use compound_placement::routing::CompoundRoutingOrder;
 pub use compound_placement::{FittedContainer, HerdSide, PlacedBody, PlacedContainer};
 pub(crate) mod cluster_workspace;
@@ -541,7 +542,13 @@ pub fn compound_node_placement_checkpoint(
 ) -> Result<impl Serialize, Error> {
     let mut translated = LayoutGraph::translate(graph)?;
     translated.prescale();
-    Ok(compound_placement::workspace::place_all(graph, &translated, seed)?.scopes)
+    Ok(compound_placement::workspace::place_all(
+        graph,
+        &translated,
+        seed,
+        &mut SourceOrientationTrial::default(),
+    )?
+    .scopes)
 }
 
 pub(crate) fn wrap_compound_frame(graph: &LayoutGraph, frame: usize, nodes: &mut [NodeGeometry]) {
@@ -590,7 +597,41 @@ pub fn compound_routing_order_checkpoint(graph: &Graph) -> Result<impl Serialize
 /// # Errors
 /// Rejects unsupported compound grouping or packing, invalid input, or exhausted work.
 pub fn compound_routing_bodies(graph: &Graph, seed: i64) -> Result<Vec<NodeGeometry>, Error> {
-    Ok(refined_compound(graph, seed, false)?.0)
+    compound_routing_bodies_for_trial(graph, seed, &mut SourceOrientationTrial::default())
+}
+
+pub(crate) fn compound_routing_bodies_for_trial(
+    graph: &Graph,
+    seed: i64,
+    orientation: &mut SourceOrientationTrial,
+) -> Result<Vec<NodeGeometry>, Error> {
+    Ok(refined_compound(graph, seed, false, orientation)?.0)
+}
+
+/// Records the optional source-orientation attempt up to the routing boundary.
+///
+/// # Errors
+/// Rejects unsupported compound grouping or packing, invalid input, or exhausted work.
+pub fn compound_source_trial_checkpoint(
+    graph: &Graph,
+    seed: i64,
+    turn_horizontal_sources: bool,
+) -> Result<impl Serialize, Error> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SourceTrial {
+        eligible: bool,
+        nodes: Vec<NodeGeometry>,
+    }
+    let mut orientation = SourceOrientationTrial {
+        turn_horizontal_sources,
+        eligible: false,
+    };
+    let nodes = compound_routing_bodies_for_trial(graph, seed, &mut orientation)?;
+    Ok(SourceTrial {
+        eligible: orientation.eligible,
+        nodes,
+    })
 }
 
 /// Records the global stages after recursively placing authored scopes.
@@ -598,7 +639,7 @@ pub fn compound_routing_bodies(graph: &Graph, seed: i64) -> Result<Vec<NodeGeome
 /// # Errors
 /// Rejects unsupported compound grouping or packing, invalid input, or exhausted work.
 pub fn compound_refinement_checkpoint(graph: &Graph, seed: i64) -> Result<impl Serialize, Error> {
-    refined_compound(graph, seed, true)?
+    refined_compound(graph, seed, true, &mut SourceOrientationTrial::default())?
         .1
         .ok_or(Error::InvalidGraph)
 }
@@ -607,6 +648,7 @@ fn refined_compound(
     graph: &Graph,
     seed: i64,
     trace: bool,
+    orientation: &mut SourceOrientationTrial,
 ) -> Result<
     (
         Vec<NodeGeometry>,
@@ -616,7 +658,7 @@ fn refined_compound(
 > {
     let mut translated = LayoutGraph::translate(graph)?;
     translated.prescale();
-    let placed = compound_placement::workspace::place_all(graph, &translated, seed)?;
+    let placed = compound_placement::workspace::place_all(graph, &translated, seed, orientation)?;
     let root = placed.scopes.last().ok_or(Error::InvalidGraph)?;
     let bodies: HashMap<_, _> = root.nodes.iter().map(|node| (node.id, node)).collect();
     let nodes = translated

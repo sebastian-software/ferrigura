@@ -92,24 +92,40 @@ export function mirroredCompound(axis) {
 
 export function sourceFrame(direction) {
   const names = ['a0', 'a1', 'a2', 'x0', 'x1', 'x2'];
-  const dimensions =
-    direction === 'TB'
-      ? [
-          [55, 86],
-          [104, 79],
-          [111, 172],
-          [129, 118],
-          [158, 146],
-          [88, 79],
-        ]
-      : [
-          [142, 143],
-          [123, 41],
-          [133, 50],
-          [58, 77],
-          [102, 74],
-          [104, 62],
-        ];
+  const dimensions = {
+    TB: [
+      [55, 86],
+      [104, 79],
+      [111, 172],
+      [129, 118],
+      [158, 146],
+      [88, 79],
+    ],
+    BT: [
+      [142, 143],
+      [123, 41],
+      [133, 50],
+      [58, 77],
+      [102, 74],
+      [104, 62],
+    ],
+    LR: [
+      [44, 41],
+      [119, 40],
+      [95, 101],
+      [162, 40],
+      [154, 173],
+      [54, 160],
+    ],
+    RL: [
+      [105, 103],
+      [56, 149],
+      [159, 77],
+      [109, 179],
+      [49, 174],
+      [147, 96],
+    ],
+  }[direction];
   const node = (id, parentId, width, height, isGroup = false) => ({
     id,
     parentId,
@@ -146,5 +162,8 @@ export function sourceFrame(direction) {
     labelWidth: 0,
     labelHeight: 0,
   }));
+  if (direction === 'LR' || direction === 'RL') {
+    edges.splice(1, 1);
+  }
   return { direction, nodes, edges };
 }
