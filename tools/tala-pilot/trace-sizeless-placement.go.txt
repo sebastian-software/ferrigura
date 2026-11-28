@@ -157,7 +157,7 @@ func tracePilotFirstSizedCandidates(ctx context.Context, optim *sizedOptimizer, 
 		candidates[i] = position(p)
 	}
 	lookup := map[string]any{"node": id, "median": position(*median), "distance": distance, "points": candidates}
-	if os.Getenv("TALA_PILOT_TRACE_SIZELESS_FRAMES") == "1" && node.IsContainer() {
+	if os.Getenv("TALA_PILOT_TRACE_SIZELESS_FRAMES") == "1" && (node.IsContainer() || len(optim.edgeAbductions) > 0) {
 		slots := make(map[*layoutgraph.Node]int)
 		for slot, n := range g.Nodes {
 			slots[n] = slot
