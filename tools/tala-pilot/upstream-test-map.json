@@ -57,6 +57,12 @@
   "internal/engine/compound_admission_test.go#TestCompoundAdmissionTouchingAndDegenerateSpans": [
     "compound::rigid::tests::compound_admission_touching_and_degenerate_spans"
   ],
+  "internal/engine/compound_candidate_test.go#TestCompoundCandidateReroutesAnIsolatedSelectedDrawing": [
+    "compound::tests::rigid_candidate_reroutes_an_isolated_selected_drawing"
+  ],
+  "internal/engine/compound_candidate_test.go#TestCompoundCandidateSkipsFixedAndOrdinaryDrawings": [
+    "compound::tests::rigid_candidate_skips_fixed_and_ordinary_drawings"
+  ],
   "internal/graphbounds/bounds_test.go#TestDecoratedBoundsShareOneExtremaScan": [
     "placement::repack::bounds::tests::decorated_bounds_share_one_extrema_scan"
   ],

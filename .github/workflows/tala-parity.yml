@@ -236,6 +236,9 @@ jobs:
           node tools/tala-pilot/trace-overlay.mjs .tala-reference "$RUNNER_TEMP/tala-clusters" cluster-workspace
           GOFLAGS="-overlay=$RUNNER_TEMP/tala-clusters/overlay.json" \
             tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-clusters-reference"
+          node tools/tala-pilot/check-disconnected-compound-routing.mjs \
+            "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-clusters-reference" \
+            tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-compound-cluster-tail.mjs \
             "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-clusters-reference" \
             tools/tala-pilot/rust/target/debug/ferrigura-tala "$RUNNER_TEMP/tala-score-reference"
