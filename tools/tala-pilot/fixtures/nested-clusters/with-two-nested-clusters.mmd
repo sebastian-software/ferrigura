@@ -1,0 +1,31 @@
+flowchart TB
+  subgraph Left
+    direction LR
+    A["A"]
+    B["B"]
+    X["X"]
+    Y["Y"]
+    A --> X
+    A --> Y
+    B --> X
+    B --> Y
+    X --> Y
+    Y --> X
+  end
+  subgraph Right
+    direction TB
+    C["C"]
+    D["D"]
+    U["U"]
+    V["V"]
+    C --> U
+    C --> V
+    D --> U
+    D --> V
+    U --> V
+    V --> U
+  end
+  Outside["Outside"]
+  Left --> Right
+  Right --> Outside
+  Outside --> Left

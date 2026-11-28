@@ -1,0 +1,43 @@
+flowchart TB
+  subgraph Origin
+    direction LR
+    OA["OA"]
+    OB["OB"]
+    OX["OX"]
+    OY["OY"]
+    OA --> OX
+    OA --> OY
+    OB --> OX
+    OB --> OY
+    OX --> OY
+    OY --> OX
+  end
+  subgraph Target
+    direction RL
+    TA["TA"]
+    TB["TB"]
+    TX["TX"]
+    TY["TY"]
+    TX --> TA
+    TY --> TA
+    TX --> TB
+    TY --> TB
+    TX --> TY
+    TY --> TX
+  end
+  subgraph Stage
+    direction BT
+    SA["SA"]
+    SB["SB"]
+    SX["SX"]
+    SY["SY"]
+    SA --> SX
+    SA --> SY
+    SB --> SX
+    SB --> SY
+    SX --> SY
+    SY --> SX
+  end
+  Origin --> Target
+  Target --> Stage
+  Stage --> Origin
