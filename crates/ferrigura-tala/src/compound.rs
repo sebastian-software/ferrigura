@@ -39,7 +39,7 @@ use crate::quality::{
 };
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
-use crate::seed_selection::{Scored, coordinate_default};
+use crate::seed_selection::{LayoutRun, Scored};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 mod crosshatch;
@@ -92,11 +92,18 @@ pub fn selected_layout_for_seed(graph: &Graph, seed: i64) -> Result<CompoundSeed
 /// # Errors
 /// Returns an error if input preparation or every seed fails.
 pub fn default_layout(graph: &Graph) -> Result<CompoundSeed, Error> {
-    CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?.select()
+    CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?
+        .select(&LayoutRun::with_defaults())
 }
 
-pub(crate) fn production_layout(graph: &Graph, translated: LayoutGraph) -> Result<Layout, Error> {
-    Ok(CompoundWorkspace::new(graph, translated)?.select()?.layout)
+pub(crate) fn production_layout(
+    graph: &Graph,
+    translated: LayoutGraph,
+    run: &LayoutRun<'_>,
+) -> Result<Layout, Error> {
+    Ok(CompoundWorkspace::new(graph, translated)?
+        .select(run)?
+        .layout)
 }
 
 /// Routes prepared compound bodies with any restored leaf clusters.
@@ -257,8 +264,8 @@ impl<'a> CompoundWorkspace<'a> {
         })
     }
 
-    fn select(&self) -> Result<CompoundSeed, Error> {
-        let selected = coordinate_default(|seed| {
+    fn select(&self, run: &LayoutRun<'_>) -> Result<CompoundSeed, Error> {
+        let selected = run.coordinate(|seed| {
             let candidate = self.seed(seed, OrientationTrial::default())?;
             Ok(Scored {
                 score: candidate.score,

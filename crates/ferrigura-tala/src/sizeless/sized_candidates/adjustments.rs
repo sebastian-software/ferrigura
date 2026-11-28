@@ -93,6 +93,18 @@ impl SizedOptimizer {
     }
 
     pub(super) fn transpose(&mut self, node: usize, work: &mut Work) -> Result<bool, Error> {
+        let authored = self.frame_ids.get(node).copied();
+        for edge in &self.abductions {
+            work.add(1)?;
+            if [edge.from, edge.to].contains(&node)
+                || [edge.original_from, edge.original_to]
+                    .into_iter()
+                    .flatten()
+                    .any(|body| Some(body.id) == authored)
+            {
+                return Ok(false);
+            }
+        }
         let Some((pivot, rotating)) = self.transpose_nodes(node, work)? else {
             return Ok(false);
         };

@@ -37,7 +37,7 @@ fn optional_orientation_keeps_or_replaces_the_complete_selected_seed() {
             ordinary.candidate.orientation.direction_eligible,
             fixture.trial == "distinct"
         );
-        let selected = workspace.select().unwrap();
+        let selected = workspace.select(&LayoutRun::with_defaults()).unwrap();
         assert_eq!(selected.seed, fixture.seed, "{}", fixture.name);
         if let Some(refined) = &fixture.refined_edge {
             let retained = &ordinary.candidate.output.layout;

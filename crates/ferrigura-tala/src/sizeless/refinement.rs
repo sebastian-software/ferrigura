@@ -18,9 +18,10 @@ use super::sized_cost::{Bounds, EdgeCost, NodeScoreOptions, ScoringChecks};
 use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_order_ranks};
 use crate::layout_graph::{
-    Component, Direction, LayoutGraph, OrientationTrial, compound_child_fit_shift,
-    compound_frame_inside, geometry::crossings::graph::graph_edge_crossings,
-    tree_preprocess::TreePreprocess, wrap_compound_frame,
+    Component, Direction, LayoutGraph, OrientationTrial, OwnerViews, Ownership,
+    compound_child_fit_shift, compound_frame_inside,
+    geometry::crossings::graph::graph_edge_crossings, tree_preprocess::TreePreprocess,
+    wrap_compound_frame,
 };
 use crate::limits::{Cancellation, scoring::ScoringPoll};
 use crate::placement::{PackFrame, PackScope, repack_compound_scope};
@@ -38,7 +39,6 @@ mod swap;
 mod tests;
 
 const MAX_GRAPH_SIZE: f64 = 30_000.0;
-const CROSSING_COST_WEIGHT: f64 = 0.110_592;
 const ROUTING_PADDING: f64 = 1000.0;
 
 #[derive(Clone, Copy)]
@@ -423,6 +423,7 @@ pub(super) struct Compound<'a> {
     graph: &'a LayoutGraph,
     topology: &'a TreePreprocess,
     ancestors: Vec<Vec<usize>>,
+    container_views: Vec<(Option<usize>, &'a [usize])>,
     nears: Vec<Vec<usize>>,
     herd_fences: Vec<Option<HerdFence>>,
     common_uncles: Vec<Vec<usize>>,
@@ -442,10 +443,16 @@ impl<'a> Compound<'a> {
                 std::iter::successors(node.parent, |&index| graph.nodes[index].parent).collect()
             })
             .collect();
+        let container_views = std::iter::once((None, graph.roots.as_slice()))
+            .chain(graph.nodes.iter().enumerate().filter_map(|(node, body)| {
+                (!body.children.is_empty()).then_some((Some(node), body.children.as_slice()))
+            }))
+            .collect();
         Self {
             graph,
             topology,
             ancestors,
+            container_views,
             nears,
             herd_fences,
             common_uncles: Vec::new(),
@@ -510,14 +517,6 @@ impl<'a> Compound<'a> {
                 .expect("shared parent belongs to ancestry");
         }
         child
-    }
-
-    fn allows_container(&self, frame: usize, blocked: &[usize]) -> bool {
-        !blocked.contains(&frame)
-            && !self.graph.nodes[frame]
-                .children
-                .iter()
-                .any(|child| blocked.contains(child))
     }
 
     fn has_leaky_edge(&self, node: usize, adjacency: &[Vec<usize>]) -> bool {
@@ -613,7 +612,9 @@ impl<'a> Refinement<'a> {
         let mut scorer = EdgeCost::new(graph, bodies, cell, order.obstacles)?;
         scorer.restore_full_turn_cost();
         let edge_count = u32::try_from(edges.len()).map_err(|_| Error::WorkLimit)?;
-        let crossing_cost = CROSSING_COST_WEIGHT * f64::from(edge_count) * scorer.max_edge_length();
+        let crossing_cost = super::sized_cost::CROSSING_COST_WEIGHT
+            * f64::from(edge_count)
+            * scorer.max_edge_length();
         Ok(Self {
             nodes: bodies.to_vec(),
             order: order.obstacles,
@@ -955,52 +956,27 @@ impl<'a> Refinement<'a> {
         &self,
         start: usize,
         blocked: &[usize],
+        unordered: bool,
         work: &mut Work,
     ) -> Result<Vec<usize>, Error> {
-        let Some(compound) = &self.compound else {
-            return self.component(start, blocked, work);
+        let views = OwnerViews {
+            node_count: self.nodes.len(),
+            containers: self
+                .compound
+                .as_ref()
+                .map_or(&[], |scope| scope.container_views.as_slice()),
+            clusters: &[],
         };
-        let mut queued = vec![start];
-        let mut seen = vec![false; self.nodes.len()];
-        seen[start] = true;
-        let mut next = 0;
-        let mut reached = Vec::new();
-        while let Some(&node) = queued.get(next) {
-            next += 1;
-            work.add(1)?;
-            if blocked.iter().any(|&other| {
-                node == other
-                    || compound.ancestors[node].contains(&other)
-                    || compound.ancestors[other].contains(&node)
-                        && !compound.ancestors[start].contains(&node)
-                        && start != node
-            }) {
-                continue;
-            }
-            reached.push(node);
-            let mut enqueue = |index: usize| {
-                if !seen[index] {
-                    seen[index] = true;
-                    queued.push(index);
-                }
-            };
-            for &other in &self.adjacency[node] {
-                if !blocked.contains(&other) {
-                    enqueue(other);
-                }
-            }
-            if let Some(parent) = compound.graph.nodes[node].parent
-                && compound.allows_container(parent, blocked)
-            {
-                enqueue(parent);
-            }
-            if compound.allows_container(node, blocked) {
-                for &child in &compound.graph.nodes[node].children {
-                    enqueue(child);
-                }
-            }
+        let neighbors = |node: usize| self.adjacency[node].as_slice();
+        let ownership = |node| {
+            Ownership::contained(self.compound.as_ref().and_then(|scope| scope.parent(node)))
+        };
+        let step = || work.add(1);
+        if unordered {
+            views.connected_set(start, blocked, neighbors, ownership, step)
+        } else {
+            views.connected(start, blocked, neighbors, ownership, step)
         }
-        Ok(reached)
     }
 
     fn reachable_with_nears(
@@ -1455,10 +1431,9 @@ impl EdgeCost {
         if !options.node.include_sizes {
             return Ok(edge);
         }
-        if !matches!(cancellation, Cancellation::None) {
-            // ColumnCrossingCost has a preflight even for ordinary non-tables.
-            ScoringPoll::new(cancellation).map_err(|_| Error::Cancelled)?;
-        }
+        let column_crossing = self
+            .table_column_crossing(node, nodes, cancellation)
+            .map_err(crate::limits::WorkError::into_layout_error)?;
         let symmetry = self.symmetry_for_graph_score(
             node,
             nodes,
@@ -1466,7 +1441,7 @@ impl EdgeCost {
             checks,
             options.restore_symmetry_children,
         )?;
-        Ok(self.edge_length_term(node, edge, symmetry))
+        Ok(self.edge_length_term(node, edge + column_crossing, symmetry))
     }
 }
 
