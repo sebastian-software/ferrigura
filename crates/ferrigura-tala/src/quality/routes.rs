@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/quality/{crossings,labels}.go.
 
+use crate::limits::sort_checked;
 use std::collections::HashMap;
 
 use crate::layout_graph::geometry::{box_overlaps_line, orientation};
@@ -113,18 +114,18 @@ pub(super) enum SharedSegments {
     LabelPlacement,
 }
 
-pub(super) fn shared_segment_boxes<'a>(
+pub(super) fn shared_segment_boxes<'a, E>(
     paths: impl IntoIterator<Item = &'a [Point]>,
     mode: SharedSegments,
-    work: &mut Work<'_>,
-) -> Result<Vec<Box>, EvaluationError> {
-    work.step()?;
+    mut step: impl FnMut() -> Result<(), E>,
+) -> Result<Vec<Box>, E> {
+    step()?;
     let mut vertical = Groups::new();
     let mut horizontal = Groups::new();
     for path in paths {
-        work.step()?;
+        step()?;
         for pair in path.windows(2) {
-            work.step()?;
+            step()?;
             if matches!(mode, SharedSegments::LabelPlacement) && pair[0] == pair[1] {
                 continue;
             }
@@ -139,11 +140,17 @@ pub(super) fn shared_segment_boxes<'a>(
     let mut boxes = Vec::new();
     for (groups, horizontal) in [(vertical, false), (horizontal, true)] {
         for (axis, mut spans) in groups.into_values() {
-            work.step()?;
+            step()?;
             if spans.len() < 2 {
                 continue;
             }
-            sort_spans(&mut spans, work)?;
+            sort_checked(
+                &mut spans,
+                |left, right| {
+                    left.start < right.start || left.start == right.start && left.end < right.end
+                },
+                &mut step,
+            )?;
             let mut previous = spans[0];
             let mut shared: Option<Span> = None;
             let mut add = |span: Span| {
@@ -164,7 +171,7 @@ pub(super) fn shared_segment_boxes<'a>(
                 }
             };
             for &span in &spans[1..] {
-                work.step()?;
+                step()?;
                 if previous.end > span.start {
                     if matches!(mode, SharedSegments::LabelPlacement)
                         && let Some(overlap) = shared.filter(|overlap| span.start > overlap.end)
@@ -196,7 +203,7 @@ pub(super) fn shared_segment_boxes<'a>(
 
     // Go accounts for the expansion from segments into padded label boxes.
     for _ in &boxes {
-        work.step()?;
+        step()?;
     }
     Ok(boxes)
 }
@@ -206,9 +213,20 @@ pub(crate) fn shared_obstacles(paths: &[Vec<Point>]) -> Result<Vec<Box>, Error> 
     shared_segment_boxes(
         paths.iter().map(Vec::as_slice),
         SharedSegments::LabelPlacement,
-        &mut work,
+        || work.step(),
     )
     .map_err(|_| Error::WorkLimit)
+}
+
+pub(crate) fn guarded_shared_obstacles(
+    paths: &[Vec<Point>],
+    step: impl FnMut() -> Result<(), Error>,
+) -> Result<Vec<Box>, Error> {
+    shared_segment_boxes(
+        paths.iter().map(Vec::as_slice),
+        SharedSegments::LabelPlacement,
+        step,
+    )
 }
 
 fn add_span(groups: &mut Groups, axis: f64, one: f64, two: f64) {
@@ -221,37 +239,6 @@ fn add_span(groups: &mut Groups, axis: f64, one: f64, two: f64) {
             start: one.min(two),
             end: one.max(two),
         });
-}
-
-fn sort_spans(spans: &mut Vec<Span>, work: &mut Work<'_>) -> Result<(), EvaluationError> {
-    let mut buffer = vec![spans[0]; spans.len()];
-    let mut width = 1;
-    while width < spans.len() {
-        for start in (0..spans.len()).step_by(width * 2) {
-            let middle = (start + width).min(spans.len());
-            let end = (start + 2 * width).min(spans.len());
-            let mut left = start;
-            let mut right = middle;
-            for slot in &mut buffer[start..end] {
-                work.step()?;
-                let take_left = right == end
-                    || left < middle
-                        && (spans[left].start < spans[right].start
-                            || (spans[left].start == spans[right].start
-                                && spans[left].end <= spans[right].end));
-                if take_left {
-                    *slot = spans[left];
-                    left += 1;
-                } else {
-                    *slot = spans[right];
-                    right += 1;
-                }
-            }
-        }
-        std::mem::swap(spans, &mut buffer);
-        width *= 2;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

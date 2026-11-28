@@ -11,11 +11,11 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 
 use crate::labeling::CaptionPosition;
+use crate::limits::MAX_TOPOLOGY_DEPTH;
 use crate::{Error, Graph, Node, NodeGeometry, Point};
 
 const MAX_NODES: usize = 10_000;
 const MAX_EDGES: usize = 50_000;
-const MAX_DEPTH: usize = 256;
 const MAX_MEASUREMENT: f64 = 1_000_000.0;
 const FIRST_SPILL_ID: i64 = 1 << 32;
 const LABEL_PADDING: f64 = 5.0;
@@ -278,10 +278,18 @@ impl LayoutGraph {
         Ok(result)
     }
 
-    pub(crate) fn is_ancestor_of(&self, ancestor: usize, node: usize) -> bool {
-        ancestry::is_descendant_of(self.nodes[node].parent, Some(ancestor), |index| {
-            ancestry::Ownership::contained(self.nodes[index].parent)
-        })
+    pub(crate) fn guarded_descendant_of(
+        &self,
+        node: usize,
+        ancestor: usize,
+        step: impl FnMut(Option<usize>) -> Result<(), Error>,
+    ) -> Result<bool, Error> {
+        ancestry::guarded_descendant_of(
+            Some(node),
+            Some(ancestor),
+            |index| ancestry::Ownership::contained(self.nodes[index].parent),
+            step,
+        )
     }
 
     /// Reserves space for measured shapes and the port demand of incident edges.
@@ -943,7 +951,7 @@ impl<'a> Topology<'a> {
         let mut stack: Vec<_> = self.roots.iter().rev().map(|&index| (index, 1)).collect();
         let mut order = Vec::with_capacity(self.parents.len());
         while let Some((index, depth)) = stack.pop() {
-            if depth > MAX_DEPTH {
+            if depth > MAX_TOPOLOGY_DEPTH {
                 return Err(Error::WorkLimit);
             }
             order.push(index);

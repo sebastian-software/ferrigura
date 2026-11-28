@@ -67,3 +67,20 @@ fn optional_orientation_keeps_or_replaces_the_complete_selected_seed() {
         );
     }
 }
+
+#[test]
+fn positioned_caption_entry_point_observes_cancellation() {
+    let fixture = fixtures().into_iter().find(Fixture::is_compound).unwrap();
+    let graph = fixture.graph();
+    let layout = crate::layout(&graph).unwrap();
+    let cancel = || Some(crate::limits::CancelReason::Cancelled);
+    assert!(matches!(
+        place_positioned_captions_with_cancellation(
+            &graph,
+            layout,
+            &[],
+            Cancellation::Poll(&cancel)
+        ),
+        Err(Error::Cancelled)
+    ));
+}

@@ -17,6 +17,7 @@ use crate::layout_graph::{
     compound_routing_bodies_for_trial, grouped_compound_routing_geometry,
     tree_preprocess::TreePreprocess,
 };
+use crate::limits::Cancellation;
 use crate::ovg_seed::flat_search::{
     BranchTopology, DetourNode, DetourPolicy, FlatSearch, Flavor, HierarchyRouteNode,
     HierarchyRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteObstacles, RoutingCluster,
@@ -880,13 +881,26 @@ pub struct PositionedCaptions {
 /// Rejects missing bodies, malformed paths, incorrect cluster membership or loops.
 pub fn place_positioned_captions(
     input: &Graph,
+    layout: Layout,
+    clusters: &[RoutingCluster],
+) -> Result<PositionedCaptions, Error> {
+    place_positioned_captions_with_cancellation(input, layout, clusters, Cancellation::None)
+}
+
+/// Replays the production compound label stage with cooperative cancellation.
+///
+/// # Errors
+/// Returns an input, work-limit or cancellation error before publishing captions.
+pub fn place_positioned_captions_with_cancellation(
+    input: &Graph,
     mut layout: Layout,
     clusters: &[RoutingCluster],
+    cancellation: Cancellation<'_>,
 ) -> Result<PositionedCaptions, Error> {
     let (graph, clusters) = replay_positioned_topology(input, &layout, clusters)?;
     let bodies: Vec<_> = layout.nodes.iter().map(body_box).collect();
     let paths = take_paths(&mut layout.edges);
-    let captions = place_compound(&graph, &bodies, &paths, &clusters)?;
+    let captions = place_compound(&graph, &bodies, &paths, &clusters, cancellation)?;
     Ok(PositionedCaptions {
         node_boxes: captions.node_boxes,
         edge_labels: captions.edge_labels,
@@ -899,6 +913,9 @@ fn replay_positioned_topology(
     layout: &Layout,
     clusters: &[RoutingCluster],
 ) -> Result<(LayoutGraph, Vec<RoutingCluster>), Error> {
+    if layout.nodes.len() != input.nodes.len() || layout.edges.len() != input.edges.len() {
+        return Err(Error::InvalidGraph);
+    }
     let graph = LayoutGraph::translate(input)?;
     let (nodes, edges) = graph.order_for_layout(input, layout)?;
     let remapped = remap_clusters(clusters, &indexed_slots(graph.nodes.len(), &nodes))?;
@@ -1004,7 +1021,7 @@ fn finish(
     clusters: &[RoutingCluster],
 ) -> Result<Completion, Error> {
     let bodies: Vec<_> = layout.nodes.iter().map(body_box).collect();
-    let captions = place_compound(graph, &bodies, &paths, clusters)?;
+    let captions = place_compound(graph, &bodies, &paths, clusters, Cancellation::None)?;
     if finish_channels {
         let topology = PositionedTopology::new(graph);
         let connectors = ordinary_edges(graph);

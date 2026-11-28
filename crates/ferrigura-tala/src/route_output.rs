@@ -139,20 +139,36 @@ pub(crate) fn route_length(points: &[Point]) -> f64 {
     segments(points).map(|(_, _, length)| length).sum()
 }
 
+pub(crate) fn guarded_route_length<E>(
+    points: &[Point],
+    mut step: impl FnMut() -> Result<(), E>,
+) -> Result<f64, E> {
+    let mut length = 0.0;
+    for pair in points.windows(2) {
+        step()?;
+        length += segment_length(pair[0], pair[1]);
+    }
+    Ok(length)
+}
+
 fn segments(points: &[Point]) -> impl Iterator<Item = (Point, Point, f64)> + '_ {
     points.windows(2).filter_map(|pair| {
         let [from, to] = [pair[0], pair[1]];
-        let x = to.x - from.x;
-        let y = to.y - from.y;
-        let length = if x == 0.0 {
-            y.abs()
-        } else if y == 0.0 {
-            x.abs()
-        } else {
-            (x * x + y * y).sqrt()
-        };
+        let length = segment_length(from, to);
         (length != 0.0).then_some((from, to, length))
     })
+}
+
+fn segment_length(from: Point, to: Point) -> f64 {
+    let x = to.x - from.x;
+    let y = to.y - from.y;
+    if x == 0.0 {
+        y.abs()
+    } else if y == 0.0 {
+        x.abs()
+    } else {
+        (x * x + y * y).sqrt()
+    }
 }
 
 fn round_label_coordinate(value: f64) -> f64 {
