@@ -17,9 +17,10 @@ use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, order_ranks};
 use crate::layout_graph::{
-    Component, Direction, LayoutGraph, compound_child_fit_shift, tree_preprocess::TreePreprocess,
-    wrap_compound_frame,
+    Component, Direction, LayoutGraph, compound_child_fit_shift, compound_frame_inside,
+    tree_preprocess::TreePreprocess, wrap_compound_frame,
 };
+use crate::placement::{PackFrame, repack_compound_scope};
 use crate::routing::LoopExtents;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, Point, valid_dimension};
 
@@ -286,7 +287,7 @@ pub(crate) fn refine_compound(
         pass.align(&mut work)?;
     }
     observe(Stage::FinalAlignAxes, &pass.nodes);
-    pass.check_anchored_packing(&mut work)?;
+    pass.pack_compound(&projected.graph, &mut work)?;
     observe(Stage::BinPack, &pass.nodes);
     for node in &mut pass.nodes {
         node.x += ROUTING_PADDING;
@@ -774,20 +775,18 @@ impl<'a> Refinement<'a> {
         Ok(queue)
     }
 
-    /// Admits the BinPack partitions that keep their coordinates: an anchored
-    /// interior with cross-container connections or one complete root component.
-    fn check_anchored_packing(&self, work: &mut Work) -> Result<(), Error> {
+    fn pack_compound(&mut self, graph: &Graph, work: &mut Work) -> Result<(), Error> {
         let compound = self.compound.as_ref().expect("compound packing");
         for container in compound.topology.container_order() {
             let frame = container.checked_sub(1);
             let children = &compound.topology.containers[container];
             let mut processed = vec![false; self.nodes.len()];
-            let mut component_count = 0;
+            let mut components = Vec::new();
+            let mut anchored = false;
             for &start in children {
                 if processed[start] {
                     continue;
                 }
-                component_count += 1;
                 let inside = |node| {
                     frame.is_none_or(|frame| node != frame && compound.descends_from(node, frame))
                 };
@@ -808,7 +807,8 @@ impl<'a> Refinement<'a> {
                         .iter()
                         .any(|&peer| Some(peer) != frame && !inside(peer));
                     external |= compound.nears[node].iter().any(|&peer| {
-                        compound.parent(node) != compound.parent(peer) || !inside(peer)
+                        compound.parent(node) != compound.parent(peer)
+                            || Some(peer) != frame && !inside(peer)
                     });
                     let mut enqueue = |index: usize| {
                         if inside(index) && !seen[index] {
@@ -830,14 +830,93 @@ impl<'a> Refinement<'a> {
                         }
                     }
                 }
-                if frame.is_some() && !external
-                    || frame.is_none() && (component_count > 1 || external)
-                {
-                    return Err(Error::UnsupportedGraph);
+                if external {
+                    anchored = true;
+                } else {
+                    components.push(queue);
+                }
+            }
+
+            if components.is_empty() || frame.is_none() && components.len() == 1 && !anchored {
+                continue;
+            }
+            if anchored
+                || components.iter().flatten().any(|&node| {
+                    compound.graph.nodes[node]
+                        .label
+                        .as_ref()
+                        .is_some_and(|label| {
+                            label.width > self.nodes[node].width
+                                || label.height > self.nodes[node].height
+                        })
+                })
+            {
+                return Err(Error::UnsupportedGraph);
+            }
+            let before = self.nodes.clone();
+            let surrounding = frame.map(|frame| {
+                let body = &self.nodes[frame];
+                PackFrame {
+                    anchor: compound_frame_inside(compound.graph, frame, body),
+                    size: Point {
+                        x: body.width.round(),
+                        y: body.height.round(),
+                    },
+                }
+            });
+            let packed =
+                repack_compound_scope(graph, &mut self.nodes, &components, children, surrounding)?;
+            if packed && let Some(frame) = frame {
+                wrap_compound_frame(compound.graph, frame, &mut self.nodes);
+                if self.wrapped_frame_invalid(frame, children, work)? {
+                    self.nodes = before;
                 }
             }
         }
         Ok(())
+    }
+
+    fn wrapped_frame_invalid(
+        &self,
+        frame: usize,
+        children: &[usize],
+        work: &mut Work,
+    ) -> Result<bool, Error> {
+        let compound = self.compound.as_ref().expect("compound packing");
+        let body = &self.nodes[frame];
+        let covers = |a: &NodeGeometry, b: &NodeGeometry| {
+            a.x <= b.x
+                && a.y <= b.y
+                && a.x + a.width >= b.x + b.width
+                && a.y + a.height >= b.y + b.height
+        };
+        if compound
+            .parent(frame)
+            .is_some_and(|parent| !covers(&self.nodes[parent], body))
+            || children
+                .iter()
+                .any(|&child| !covers(body, &self.nodes[child]))
+        {
+            return Ok(true);
+        }
+        for (index, other) in self.nodes.iter().enumerate() {
+            work.add(1)?;
+            if index != frame
+                && !compound.is_enclosing_pair(frame, index)
+                && overlaps_at(
+                    body,
+                    other,
+                    Point {
+                        x: body.x,
+                        y: body.y,
+                    },
+                    self.gaps[frame][index],
+                )
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn mirror_frame_children(&mut self) {

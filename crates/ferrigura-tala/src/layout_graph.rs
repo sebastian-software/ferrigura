@@ -556,6 +556,16 @@ pub(crate) fn compound_frame_padding(
     compound_placement::fitting::padding(&graph.nodes[index], [body.width, body.height])
 }
 
+pub(crate) fn compound_frame_inside(
+    graph: &LayoutGraph,
+    index: usize,
+    body: &NodeGeometry,
+) -> crate::Point {
+    let padding = compound_frame_padding(graph, index, body);
+    let [x, y] = compound_placement::fitting::inside_origin(body.x, body.y, padding);
+    crate::Point { x, y }
+}
+
 pub(crate) fn compound_child_fit_shift(
     graph: &LayoutGraph,
     frame: usize,
