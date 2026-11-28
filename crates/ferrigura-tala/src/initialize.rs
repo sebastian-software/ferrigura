@@ -10,10 +10,34 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
+use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::stress_initialize::distance_positions;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, valid_dimension};
 
 pub(crate) type Cell = (i32, i32);
+
+#[derive(Clone, Copy)]
+pub(crate) struct GridDirections<'a> {
+    pub(crate) authored: Option<i32>,
+    pub(crate) vessels: &'a [Option<Arrangement>],
+}
+
+impl GridDirections<'_> {
+    pub(crate) fn at(self, node: usize) -> GridDirection {
+        match (self.authored, self.vessels.get(node).copied().flatten()) {
+            (Some(compass), _) => GridDirection::Authored(compass),
+            (None, Some(arrangement)) => GridDirection::Vessel(arrangement),
+            (None, None) => GridDirection::Default,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum GridDirection {
+    Authored(i32),
+    Vessel(Arrangement),
+    Default,
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Neighbor {
@@ -49,13 +73,14 @@ pub struct GridNode {
 /// Returns an error for invalid measurements, unsupported topology, or inputs
 /// exceeding this replay's work limits.
 pub fn initialize(graph: &Graph) -> Result<Grid, Error> {
-    initialize_for_seed(graph, &[], 1)
+    initialize_for_seed(graph, &[], 1, &[])
 }
 
 pub(crate) fn initialize_for_seed(
     graph: &Graph,
     nears: &[Vec<usize>],
     seed: i64,
+    vessels: &[Option<Arrangement>],
 ) -> Result<Grid, Error> {
     if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
         return Err(Error::WorkLimit);
@@ -78,7 +103,10 @@ pub(crate) fn initialize_for_seed(
     }) {
         return Err(Error::InvalidGraph);
     }
-    let direction = preferred_direction(graph)?;
+    let directions = GridDirections {
+        authored: preferred_direction(graph)?,
+        vessels,
+    };
     let adjacency = placement_adjacency(graph)?;
     let positions = match seed % 2 {
         0 => distance_positions(&adjacency, graph.edges.len(), &|| false)?,
@@ -86,7 +114,7 @@ pub(crate) fn initialize_for_seed(
     };
     let positions = match positions {
         Some(positions) => positions,
-        None => initialize_ordinary(&adjacency, nears, direction)?,
+        None => initialize_ordinary(&adjacency, nears, directions)?,
     };
     Ok(build_grid(graph, positions))
 }
@@ -94,7 +122,7 @@ pub(crate) fn initialize_for_seed(
 fn initialize_ordinary(
     adjacency: &[Vec<Neighbor>],
     nears: &[Vec<usize>],
-    direction: Option<i32>,
+    directions: GridDirections<'_>,
 ) -> Result<Vec<Cell>, Error> {
     let mut positions = vec![None; adjacency.len()];
     let start = i32::try_from(adjacency.len()).map_err(|_| Error::WorkLimit)?;
@@ -126,7 +154,7 @@ fn initialize_ordinary(
             nearby,
             &positions,
             &occupied,
-            direction,
+            directions.at(index),
         )
         .ok_or(Error::UnsupportedGraph)?;
         positions[index] = Some(cell);
@@ -218,7 +246,7 @@ fn place_node(
     nears: &[usize],
     positions: &[Option<Cell>],
     occupied: &HashSet<Cell>,
-    direction: Option<i32>,
+    direction: GridDirection,
 ) -> Option<Cell> {
     let mut positioned_neighbors: Vec<_> = neighbors
         .iter()
@@ -315,7 +343,7 @@ pub(crate) fn edge_cost(
     neighbor: Neighbor,
     here: Cell,
     there: Cell,
-    preferred: Option<i32>,
+    direction: GridDirection,
     penalize_direction: bool,
 ) -> f64 {
     let goes_from_here = if neighbor.directed {
@@ -334,11 +362,14 @@ pub(crate) fn edge_cost(
     if !penalize_direction {
         return direct_distance + axis_distance;
     }
-    let (preferred, weight) = match preferred {
-        Some(direction) => (direction, 1.5),
-        // Absent an authored axis, directed edges weakly prefer bottom-right.
-        None if neighbor.directed => (3, 0.3),
-        None => return direct_distance + axis_distance,
+    let (preferred, weight) = match direction {
+        GridDirection::Authored(compass) => (compass, 1.5),
+        // Without an authored axis, a vessel weakly favors flow perpendicular
+        // to the arrangement of its members. The fallback only affects arrows.
+        GridDirection::Vessel(Arrangement::Row) if neighbor.directed => (4, 0.2),
+        GridDirection::Vessel(Arrangement::Column) if neighbor.directed => (2, 0.2),
+        GridDirection::Default if neighbor.directed => (3, 0.3),
+        _ => return direct_distance + axis_distance,
     };
     let compass = compass(dx, dy);
     let mut delta = f64::from(((compass - preferred + 12).rem_euclid(8) - 4).abs());

@@ -349,7 +349,7 @@ mod tests {
         assert_eq!(positions, prior);
 
         let cells = |seed| {
-            crate::initialize::initialize_for_seed(&graph, &[], seed)
+            crate::initialize::initialize_for_seed(&graph, &[], seed, &[])
                 .unwrap()
                 .nodes
                 .into_iter()

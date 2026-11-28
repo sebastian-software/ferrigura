@@ -130,7 +130,7 @@ fn sized_phase(
     compaction_only: bool,
     observe: impl FnMut(Step, usize, &[NodeGeometry]),
 ) -> Result<Vec<NodeGeometry>, Error> {
-    let mut optimizer = SizedOptimizer::new(graph, seed, order)?;
+    let mut optimizer = SizedOptimizer::new(graph, seed, order, cluster_links)?;
     optimizer.scorer.set_clusters(cluster_links);
     run_sized_optimizer(&mut optimizer, graph.edges.len(), compaction_only, observe)?;
     Ok(optimizer.state.nodes)

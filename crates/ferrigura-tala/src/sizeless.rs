@@ -12,9 +12,10 @@ use std::collections::HashMap;
 
 use crate::go_rand::GoRand;
 use crate::initialize::{
-    Cell, Grid, Neighbor, edge_cost, initialize_for_seed, near_distance, placement_adjacency,
-    preferred_direction,
+    Cell, Grid, GridDirection, GridDirections, Neighbor, edge_cost, initialize_for_seed,
+    near_distance, placement_adjacency, preferred_direction,
 };
+use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::{Error, Graph};
 
 mod compaction;
@@ -142,7 +143,7 @@ pub fn phase_with_nears(
 ) -> Result<Grid, Error> {
     let ranks = order_ranks(graph.nodes.len(), entity_order)?;
     let nears = ordered_nears(nears, &ranks)?;
-    Ok(run_with_nears(graph, seed, first_pass_only, &ranks, &nears, &[])?.grid)
+    Ok(run_with_nears(graph, seed, first_pass_only, &ranks, &nears, &[], &[])?.grid)
 }
 
 fn ordered_nears(nears: &[Vec<usize>], ranks: &[usize]) -> Result<Vec<Vec<usize>>, Error> {
@@ -198,7 +199,7 @@ fn run(
     first_pass_only: bool,
     ranks: &[usize],
 ) -> Result<PhaseState, Error> {
-    run_with_nears(graph, seed, first_pass_only, ranks, &[], &[])
+    run_with_nears(graph, seed, first_pass_only, ranks, &[], &[], &[])
 }
 
 struct GridCost<'a> {
@@ -206,7 +207,7 @@ struct GridCost<'a> {
     nears: &'a [Vec<usize>],
     common_uncles: &'a [Vec<usize>],
     measured: &'a [crate::Node],
-    direction: Option<i32>,
+    directions: GridDirections<'a>,
     penalize_direction: bool,
 }
 
@@ -227,7 +228,7 @@ impl GridCost<'_> {
             nears: self.nears(node),
             common_uncles: self.common_uncles.get(node).map(Vec::as_slice),
             measured: self.measured,
-            direction: self.direction,
+            direction: self.directions.at(node),
             penalize_direction: self.penalize_direction,
         }
     }
@@ -239,7 +240,7 @@ struct GridNodeCost<'a> {
     nears: &'a [usize],
     common_uncles: Option<&'a [usize]>,
     measured: &'a [crate::Node],
-    direction: Option<i32>,
+    direction: GridDirection,
     penalize_direction: bool,
 }
 
@@ -303,8 +304,9 @@ fn run_with_nears(
     ranks: &[usize],
     nears: &[Vec<usize>],
     common_uncles: &[Vec<usize>],
+    vessels: &[Option<Arrangement>],
 ) -> Result<PhaseState, Error> {
-    let mut grid = initialize_for_seed(graph, nears, seed)?;
+    let mut grid = initialize_for_seed(graph, nears, seed, vessels)?;
     let size = f64::from(u32::try_from(grid.nodes.len()).map_err(|_| Error::WorkLimit)?).sqrt();
     let mut temperature = 2.0 * size;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -319,7 +321,10 @@ fn run_with_nears(
         nears,
         common_uncles,
         measured: &graph.nodes,
-        direction: preferred_direction(graph)?,
+        directions: GridDirections {
+            authored: preferred_direction(graph)?,
+            vessels,
+        },
         penalize_direction: true,
     };
     let mut positions = grid

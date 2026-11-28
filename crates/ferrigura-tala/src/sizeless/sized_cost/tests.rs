@@ -246,7 +246,10 @@ fn whole_node_score_includes_live_flow_only_in_sized_placement() {
             nears: &[],
             common_uncles: &[],
             measured: &graphs[0].nodes,
-            direction: None,
+            directions: crate::initialize::GridDirections {
+                authored: None,
+                vessels: &[],
+            },
             penalize_direction: false,
         };
         cost.score(cells, 0, &mut Work::new(u64::MAX)).unwrap() * 40.0
