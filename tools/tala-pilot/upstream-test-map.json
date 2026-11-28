@@ -29,6 +29,21 @@
   "adapter_test.go#TestCoordinateLocalSeedsToleratesPartialFailure": [
     "seed_selection::tests::tolerates_partial_failure"
   ],
+  "adapter_test.go#TestDefaultOptionsReturnsFreshCopy": [
+    "options_tests::default_options_return_independent_seeds"
+  ],
+  "adapter_test.go#TestLayoutIsDeterministicAcrossConcurrency": [
+    "options_tests::layout_is_deterministic_across_concurrency"
+  ],
+  "adapter_test.go#TestLayoutPlanPrecedence": [
+    "options_tests::layout_plan_preserves_source_precedence"
+  ],
+  "adapter_test.go#TestLayoutPlanRejectsInvalidInput": [
+    "options_tests::layout_plan_rejects_invalid_input"
+  ],
+  "adapter_test.go#TestLayoutPreCanceledErrorPrecedesSeedResolution": [
+    "options_tests::canceled_layout_precedes_seed_resolution"
+  ],
   "adapter_test.go#TestNormalizeSeeds": [
     "seed_selection::tests::normalize_seeds_in_first_seen_order"
   ],
@@ -1085,6 +1100,9 @@
   ],
   "placement_axes_test.go#TestHorizontalSourceOrientationConsidersWholeDrawing": [
     "compound::tests::horizontal_source_orientation_considers_whole_drawing"
+  ],
+  "public_api_external_test.go#TestZeroValueOptionsUseDefaults": [
+    "options_tests::zero_options_lay_out_an_empty_graph"
   ],
   "refinement_test.go#TestOptionalSeedRefinementCallerCancellationAlwaysPropagates": [
     "seed_selection::refinement::tests::optional_seed_refinement_caller_cancellation_always_propagates"

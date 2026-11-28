@@ -38,6 +38,7 @@ pub mod route_output;
 mod routing;
 #[doc(hidden)]
 pub mod seed_selection;
+pub use seed_selection::{Options, PlanError, default_options};
 #[doc(hidden)]
 pub mod simplify;
 #[doc(hidden)]
@@ -115,6 +116,7 @@ pub struct Layout {
 pub enum Error {
     UnsupportedGraph,
     InvalidGraph,
+    InvalidOptions(PlanError),
     WorkLimit,
     Cancelled,
 }
@@ -126,6 +128,7 @@ impl fmt::Display for Error {
                 "this graph is outside the experimental TALA port; select ELK for this diagram",
             ),
             Self::InvalidGraph => formatter.write_str("invalid measured graph for TALA"),
+            Self::InvalidOptions(error) => fmt::Display::fmt(error, formatter),
             Self::WorkLimit => {
                 formatter.write_str("experimental TALA input exceeds its work limit")
             }
@@ -158,6 +161,40 @@ fn valid_dimension(value: f64) -> bool {
 /// Returns an error for invalid measurement, graphs over the pilot work limit, and topology
 /// whose placement or routing has not yet been ported.
 pub fn layout(graph: &Graph) -> Result<Layout, Error> {
+    layout_measured(graph, &seed_selection::LayoutRun::with_defaults())
+}
+
+/// Lays out a measured graph with explicit solver options.
+///
+/// The graph's `tala-seeds` data, when supplied, takes precedence over caller
+/// seeds. Its entries can be signed integers or their decimal string form.
+///
+/// # Errors
+/// Returns cancellation, an invalid option or graph, exhausted work, or an
+/// unsupported placement or routing mode.
+pub fn layout_with_options(
+    graph: &Graph,
+    graph_seeds: Option<&serde_json::Value>,
+    options: &Options,
+    cancelled: impl Fn() -> bool + Sync,
+) -> Result<Layout, Error> {
+    if cancelled() {
+        return Err(Error::Cancelled);
+    }
+    let plan = seed_selection::SeedPlan::from_options(graph_seeds, options)
+        .map_err(Error::InvalidOptions)?;
+    let run = seed_selection::LayoutRun {
+        plan,
+        cancelled: &cancelled,
+    };
+    let result = layout_measured(graph, &run);
+    if cancelled() {
+        return Err(Error::Cancelled);
+    }
+    result
+}
+
+fn layout_measured(graph: &Graph, run: &seed_selection::LayoutRun<'_>) -> Result<Layout, Error> {
     if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
         return Err(Error::WorkLimit);
     }
@@ -191,7 +228,7 @@ pub fn layout(graph: &Graph) -> Result<Layout, Error> {
         let layout = if !shaped && let Some(layout) = hierarchy::layout(graph, &translated) {
             layout
         } else {
-            compound::production_layout(graph, translated)?
+            compound::production_layout(graph, translated, run)?
         };
         check_bounds(&layout.nodes)?;
         return Ok(layout);
@@ -216,7 +253,7 @@ pub fn layout(graph: &Graph) -> Result<Layout, Error> {
                 edges: vec![route],
             });
         }
-        let layout = flat::production_layout(graph, translated)?;
+        let layout = flat::production_layout(graph, translated, run)?;
         check_bounds(&layout.nodes)?;
         return Ok(layout);
     }
@@ -247,7 +284,7 @@ pub fn layout(graph: &Graph) -> Result<Layout, Error> {
         if let Some(layout) = connected::layout(graph) {
             return Ok(layout);
         }
-        let layout = flat::production_layout(graph, translated)?;
+        let layout = flat::production_layout(graph, translated, run)?;
         check_bounds(&layout.nodes)?;
         return Ok(layout);
     }
@@ -268,3 +305,6 @@ fn check_bounds(nodes: &[NodeGeometry]) -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod options_tests;

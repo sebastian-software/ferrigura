@@ -128,6 +128,29 @@ fn main() -> Result<(), Box<dyn Error>> {
             let graph = serde_json::from_reader(input)?;
             serde_json::to_writer(output, &ferrigura_tala::layout(&graph)?)?;
         }
+        Some("--layout-configured") => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Request {
+                graph: Graph,
+                graph_seeds: Option<serde_json::Value>,
+                seeds: Option<Vec<i64>>,
+                #[serde(default)]
+                max_concurrency: i32,
+            }
+            let request: Request = serde_json::from_reader(input)?;
+            let options = ferrigura_tala::Options {
+                seeds: request.seeds,
+                max_concurrency: request.max_concurrency,
+            };
+            let layout = ferrigura_tala::layout_with_options(
+                &request.graph,
+                request.graph_seeds.as_ref(),
+                &options,
+                || false,
+            )?;
+            serde_json::to_writer(output, &layout)?;
+        }
         Some("--hierarchy-preprocess") => {
             let graph = serde_json::from_reader(input)?;
             let stages = ferrigura_tala::layout_graph::hierarchy_preprocess_checkpoint(&graph)?;
@@ -1195,7 +1218,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(concat!(
-                "expected --layout, --translate, --prescale, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --grouped-compound-placement, --grouped-compound-refinement, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
+                "expected --layout, --layout-configured, --translate, --prescale, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --grouped-compound-placement, --grouped-compound-refinement, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
                 "--compound-sizeless-first-pass, --compound-sizeless-phase, --compound-sized-transition, --compound-sized-first-pass, --compound-sized-phase, --compound-frame-candidates, --compound-frame-costs, --compound-frame-first-pass, --compound-frame-sized-phase, --sizeless-first-pass, --sizeless-phase, --sized-transition, --measured-sized-transition, ",
                 "--first-sized-candidates, --first-sized-edge-costs, --first-sized-move, --first-sized-pass, ",
                 "--measured-first-sized-pass, --measured-sized-phase, ",

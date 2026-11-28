@@ -366,6 +366,13 @@ node tools/tala-pilot/check-cluster-sized-candidates.mjs \
   --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
 ```
 
+### Configured seeds
+
+`check-configured-layout.mjs` compares the public Rust layout with the pinned
+Go engine for default options, a serial default plan, and individual seeds
+on a compound and a flat graph. Graph seed data overrides caller seeds,
+and duplicate entries keep their first occurrence.
+
 ### Selected orientation
 
 After selecting the ordinary seed, native flat and compound layouts can try
