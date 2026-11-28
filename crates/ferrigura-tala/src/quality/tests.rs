@@ -280,3 +280,75 @@ fn evaluate_work_limit_covers_layout_corpus() {
     assert_eq!(count, 34);
     assert!((50_000..=75_000).contains(&peak));
 }
+
+// Source: internal/quality/inspection_test.go.
+#[test]
+fn inspect_finds_triggers_without_changing_the_legacy_score() {
+    let mut graph = empty();
+    graph.nodes.extend([
+        node(0.0, 0.0, 20.0, 20.0),
+        node(100.0, 0.0, 20.0, 20.0),
+        node(50.0, 30.0, 20.0, 20.0),
+    ]);
+    for _ in 0..2 {
+        let mut link = edge(
+            0,
+            1,
+            &[(10.0, 20.0), (10.0, 40.0), (110.0, 40.0), (110.0, 20.0)],
+        );
+        link.label = Some(Box {
+            x: 40.0,
+            y: 35.0,
+            width: 40.0,
+            height: 10.0,
+        });
+        link.label_is_positioned = true;
+        graph.edges.push(link);
+    }
+    let before = evaluate(&graph, None).unwrap();
+    let metrics = inspection::inspect(&graph, None).unwrap();
+    assert_eq!(
+        metrics,
+        inspection::Inspection {
+            route_obstructions: 2,
+            text_occlusions: 5,
+            detour: 0.8,
+            route_length: 14.0,
+            ..inspection::Inspection::default()
+        }
+    );
+    assert_eq!(before, evaluate(&graph, None).unwrap());
+}
+
+#[test]
+fn inspection_keeps_exact_penalty_and_area_ordering() {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+
+    let score = |penalty, area| LayoutScore { penalty, area };
+    for (a, b, order) in [
+        (score(1.0, 100.0), score(2.0, 1.0), Less),
+        (score(1.0, 10.0), score(1.0_f64.next_up(), 1.0), Less),
+        (score(1.0, 10.0), score(1.0, 20.0), Less),
+        (score(f64::NAN, 10.0), score(f64::INFINITY, 20.0), Less),
+        (score(1.0, -1.0), score(1.0, 20.0), Greater),
+        (score(1.0, 100.0), score(f64::NAN, 1.0), Less),
+        (score(f64::INFINITY, 1.0), score(1.0, 100.0), Greater),
+        (score(1.0, 10.0), score(1.0, f64::NAN), Less),
+        (score(1.0, f64::INFINITY), score(1.0, 10.0), Greater),
+        (
+            score(f64::NAN, f64::INFINITY),
+            score(f64::INFINITY, f64::NAN),
+            Equal,
+        ),
+    ] {
+        assert_eq!(a.compare(b), order);
+    }
+}
+
+#[test]
+fn inspect_rejects_cancellation_before_work() {
+    assert_eq!(
+        inspection::inspect(&empty(), Some(&|| true)),
+        Err(EvaluationError::Cancelled)
+    );
+}
