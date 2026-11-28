@@ -89,6 +89,7 @@ struct RuntimeObjects {
     sequences: Queue<usize>,
     trees: Queue<usize>,
     abductions: Queue<(AbductionOwner, usize)>,
+    herds: Queue<usize>,
     hierarchies: Queue<usize>,
 }
 
@@ -329,8 +330,9 @@ impl GraphArena {
                 }
                 objects.cluster(state.cluster, work)?;
                 objects.sequence(state.sequence, work)?;
-                // The source collector charges a nil herd reference as well.
-                work.step()?;
+                objects
+                    .herds
+                    .record(state.herd.map(|herd| herd.0), MAX_NODES, "herd", work)?;
                 objects.hierarchy(state.hierarchy, work)?;
             } else if let Some(slot) = objects.edges.next() {
                 let edge = self
@@ -401,6 +403,18 @@ impl GraphArena {
                 ] {
                     objects.node(node, work)?;
                 }
+            } else if let Some(slot) = objects.herds.next() {
+                let herd = self
+                    .herd_records
+                    .get(slot)
+                    .ok_or(SnapshotError::InvalidReference("herd"))?;
+                for &node in herd
+                    .opposite_side_paired
+                    .iter()
+                    .chain(&herd.same_side_paired)
+                {
+                    objects.node(Some(node), work)?;
+                }
             } else if let Some(slot) = objects.hierarchies.next() {
                 let hierarchy = self
                     .hierarchy_records
@@ -424,6 +438,7 @@ impl RuntimeObjects {
             + self.sequences.order.len()
             + self.trees.order.len()
             + self.abductions.order.len()
+            + self.herds.order.len()
             + self.hierarchies.order.len()
     }
 

@@ -11,8 +11,8 @@ use crate::limits::WorkGuard;
 
 use super::super::{
     ClusterId, ClusterView, CommonUncleSiblings, ContainerMap, Direction, EdgeLabelState,
-    GraphEntities, HierarchyView, NodeState, SequenceEdgeFacts, SequenceMap, SequenceView, Tables,
-    TreeId, TreeView,
+    GraphEntities, HerdAssignment, HierarchyView, NodeState, SequenceEdgeFacts, SequenceMap,
+    SequenceView, Tables, TreeId, TreeView,
 };
 
 impl GraphArena {
@@ -125,6 +125,7 @@ struct GraphState {
     cluster_records: Slots<ClusterView>,
     sequence_records: Slots<SequenceView>,
     tree_records: Slots<TreeView>,
+    herd_records: Slots<HerdAssignment>,
     hierarchy_records: Slots<HierarchyView>,
 }
 
@@ -239,6 +240,11 @@ impl GraphState {
                     ..*sequence
                 },
             ),
+            herd_records: Slots::capture(
+                &mut arena.herd_records,
+                &objects.herds.order,
+                Clone::clone,
+            ),
             hierarchy_records: Slots::capture(
                 &mut arena.hierarchy_records,
                 &objects.hierarchies.order,
@@ -290,6 +296,7 @@ impl GraphState {
         self.cluster_records.restore(&mut arena.cluster_records);
         self.sequence_records.restore(&mut arena.sequence_records);
         self.tree_records.restore(&mut arena.tree_records);
+        self.herd_records.restore(&mut arena.herd_records);
         self.hierarchy_records.restore(&mut arena.hierarchy_records);
     }
 }

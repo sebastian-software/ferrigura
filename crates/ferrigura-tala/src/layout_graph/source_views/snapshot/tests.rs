@@ -387,3 +387,107 @@ fn hierarchy_snapshot_tracks_shared_members_and_restores_the_owned_level_map() {
     assert!(result.is_ok());
     assert_eq!(capture.used(), charge.used());
 }
+
+#[test]
+fn source_topology_snapshot_tracks_shared_herd_pair_nodes_and_restores_the_record() {
+    use super::super::{HerdAssignment, HerdId, HerdOrientation};
+    use crate::layout_graph::HerdSide;
+
+    let mut arena = arena(4, &[]);
+    let root = arena.root();
+    arena.view_mut(root).nodes.truncate(2);
+    arena.containers_mut(root).insert(None, vec![0, 1]);
+    for state in &mut arena.node_state[2..] {
+        state.graph = None;
+    }
+    arena.herd_records.push(HerdAssignment {
+        orientation: HerdOrientation::Side(HerdSide::Right),
+        value: 13.0,
+        opposite_side_paired: HashSet::from([2]),
+        same_side_paired: HashSet::from([3]),
+    });
+    arena.node_state[0].herd = Some(HerdId(0));
+    arena.node_state[1].herd = Some(HerdId(0));
+    arena
+        .validate_source_view(root, Cancellation::None, "herd snapshot")
+        .unwrap();
+
+    for limit in 0..=37 {
+        let mut full = work(limit);
+        let mut charge = work(limit);
+        let planned = arena.charge_topology_snapshot(root, &mut charge, Some(3));
+        let retained =
+            arena.topology_transaction(root, &mut full, |_, _| Ok::<(), SnapshotError>(()));
+        assert_eq!(planned.map(|tracked| assert!(tracked)), retained);
+        assert_eq!(full.used(), if limit < 36 { limit + 1 } else { 36 });
+        assert_eq!(full.used(), charge.used());
+        assert_eq!(retained.is_ok(), limit >= 36);
+    }
+    assert!(
+        arena
+            .charge_topology_snapshot(root, &mut work(36), Some(2))
+            .unwrap()
+    );
+
+    let shared = arena.herd_records[0].clone();
+    let same = std::ptr::from_ref(
+        arena.herd_records[0]
+            .same_side_paired
+            .iter()
+            .next()
+            .unwrap(),
+    );
+    let opposite = std::ptr::from_ref(
+        arena.herd_records[0]
+            .opposite_side_paired
+            .iter()
+            .next()
+            .unwrap(),
+    );
+    let abort = SnapshotError::InvalidReference("abort after herd writes");
+    let result = arena.topology_transaction(root, &mut work(36), |arena, _| {
+        arena.node_state[0].herd = Some(HerdId(1));
+        arena.node_state[1].herd = None;
+        arena.herd_records.push(HerdAssignment::default());
+        let state = &mut arena.herd_records[0];
+        state.value = 99.0;
+        state.orientation = HerdOrientation::Side(HerdSide::Bottom);
+        state.same_side_paired.clear();
+        state.opposite_side_paired = HashSet::from([0]);
+        arena.ordered_graph.nodes[3].width = 42.0;
+        Err::<(), _>(abort)
+    });
+    assert_eq!(result, Err(abort));
+    assert_eq!(arena.node_state[0].herd, Some(HerdId(0)));
+    assert_eq!(arena.node_state[1].herd, Some(HerdId(0)));
+    assert_eq!(arena.herd_records, [shared]);
+    assert_eq!(
+        std::ptr::from_ref(
+            arena.herd_records[0]
+                .same_side_paired
+                .iter()
+                .next()
+                .unwrap()
+        ),
+        same
+    );
+    assert_eq!(
+        std::ptr::from_ref(
+            arena.herd_records[0]
+                .opposite_side_paired
+                .iter()
+                .next()
+                .unwrap()
+        ),
+        opposite
+    );
+    assert_eq!(arena.ordered_graph.nodes[3].width, 10.0);
+
+    arena.herd_records[0].same_side_paired.insert(99);
+    assert!(matches!(
+        arena.validate_source_view(root, Cancellation::None, "herd snapshot"),
+        Err(super::super::preflight::PreflightError::MissingRecord(
+            "node"
+        ))
+    ));
+}
