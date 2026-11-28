@@ -15,6 +15,7 @@ mod guard;
 mod ordinary;
 use guard::{LabelWork, MAX_WORK};
 use ordinary::clusters::ClusterSearch;
+pub(crate) use ordinary::place_new_edges;
 pub(crate) use ordinary::{OrdinaryLabels, place_compound};
 pub(crate) use ordinary::{initialized_caption, place_shaped_ordinary};
 
@@ -172,15 +173,13 @@ fn select_with_budget(
             let (mut percentage, end) = match search_range {
                 Some(range) => range,
                 None => {
-                    let range = if let Some(cluster) = scenario.cluster {
-                        let path = &scenario.routes[scenario.route];
-                        let length = guarded_route_length(path, || search.work.add(1))?;
+                    let path = &scenario.routes[scenario.route];
+                    let length = guarded_route_length(path, || search.work.add(1))?;
+                    let range = scenario.cluster.map_or((0.0, 1.0), |cluster| {
                         cluster
                             .endpoint
                             .search_range(path, length, scenario.width, scenario.height)
-                    } else {
-                        (0.0, 1.0)
-                    };
+                    });
                     search_range = Some(range);
                     range
                 }
@@ -280,7 +279,10 @@ impl Search<'_, '_, '_> {
     fn consider(&mut self, anchor: Anchor, percentage: f64) -> Result<(), Error> {
         let scenario = self.scenario;
         let route = &scenario.routes[scenario.route];
-        self.work.add(1 + 2 * route.len())?;
+        self.work.add(1)?;
+        for _ in 0..2 {
+            self.work.add(route.len())?;
+        }
         let label = RoutedLabel {
             anchor,
             percentage,
@@ -302,6 +304,11 @@ impl Search<'_, '_, '_> {
             return Err(Error::InvalidGraph);
         }
 
+        if scenario.cluster.is_some() {
+            for _ in 1..scenario.routes.len() {
+                self.work.add(1)?;
+            }
+        }
         let ancestors = shape_overlaps(body, scenario.ancestors, true, self.work)?;
         let others = shape_overlaps(body, scenario.others, false, self.work)?;
         let edge_overlaps = self.edge_overlaps(body, anchor)?;
