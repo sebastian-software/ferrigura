@@ -38,6 +38,9 @@ impl Refinement<'_> {
     }
 
     fn center_between(&mut self, node: usize, axis: Axis, work: &mut Work) -> Result<bool, Error> {
+        if self.is_tree_member(node) || self.is_tree_sentinel(node) {
+            return Ok(false);
+        }
         let Some([back, front]) = self.nearest_along_axis(node, axis) else {
             return Ok(false);
         };

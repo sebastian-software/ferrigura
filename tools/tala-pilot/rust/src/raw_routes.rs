@@ -224,6 +224,7 @@ pub(super) fn trace_raw_routes(
                         RouteStrategy::Quick | RouteStrategy::Weighted => "search",
                         RouteStrategy::Fallback => "line",
                         RouteStrategy::Loop => "loop",
+                        RouteStrategy::Tree => "tree",
                     },
                     cost: route.route.cost,
                     points: search

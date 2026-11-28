@@ -1,0 +1,8 @@
+flowchart TB
+    start[Intake] --> review[Review records]
+    review --> private[Check policy] --> merge[Prepare package]
+    review --> shared[Calculate totals] --> merge
+    merge --> send[Deliver]
+    send --> archive[Archive]
+    send --> receipt[Send receipt]
+    send --> track[Record status]

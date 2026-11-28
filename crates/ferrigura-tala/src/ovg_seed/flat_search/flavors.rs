@@ -32,6 +32,7 @@ pub enum Flavor {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RouteStrategy {
     Loop,
+    Tree,
     Slingshot,
     Quick,
     Weighted,
@@ -44,6 +45,11 @@ pub struct FixedLoop<'a> {
     pub edge: usize,
     /// Port and bend points in routing orientation.
     pub points: &'a [Point],
+}
+
+pub(crate) enum FixedPath<'a> {
+    Loop(&'a FixedLoop<'a>),
+    Tree { edge: usize, vertices: &'a [usize] },
 }
 
 #[derive(Debug, PartialEq)]
@@ -181,6 +187,19 @@ impl FlatSearch<'_> {
         fixed_loops: &[FixedLoop<'_>],
         work: &mut usize,
     ) -> Result<Option<FlavorRoutes>, Error> {
+        let fixed = fixed_loops.iter().map(FixedPath::Loop).collect::<Vec<_>>();
+        self.route_flavor_with_topology(flavor, node_ids, edges, &fixed, &HashSet::new(), work)
+    }
+
+    pub(crate) fn route_flavor_with_topology(
+        &self,
+        flavor: Flavor,
+        node_ids: &[i64],
+        edges: &[OrdinaryEdge],
+        fixed_paths: &[FixedPath<'_>],
+        cluster_nodes: &HashSet<usize>,
+        work: &mut usize,
+    ) -> Result<Option<FlavorRoutes>, Error> {
         if node_ids.len() != self.nodes.len()
             || edges
                 .iter()
@@ -192,38 +211,63 @@ impl FlatSearch<'_> {
         let mut history = RouteHistory::new(self.graph, work)?;
         let mut routes = Vec::with_capacity(edges.len());
         let mut routed = vec![false; edges.len()];
-        for fixed in fixed_loops {
+        for fixed in fixed_paths {
             step(work)?;
-            let edge = edges.get(fixed.edge).ok_or(Error::InvalidGraph)?;
-            if routed[fixed.edge]
-                || edge.owners[0] != edge.owners[1]
-                || fixed.points.len() < 2
-                || fixed
-                    .points
-                    .iter()
-                    .any(|p| !p.x.is_finite() || !p.y.is_finite())
-            {
+            let index = match fixed {
+                FixedPath::Loop(fixed) => fixed.edge,
+                FixedPath::Tree { edge, .. } => *edge,
+            };
+            let edge = edges.get(index).ok_or(Error::InvalidGraph)?;
+            if routed[index] {
                 return Err(Error::InvalidGraph);
             }
-            charge(work, fixed.points.len())?;
-            routed[fixed.edge] = true;
-            let center = *self
-                .graph
-                .centers_by_node
-                .get(edge.owners[0])
-                .ok_or(Error::InvalidGraph)?;
-            let mut vertices = Vec::with_capacity(fixed.points.len() + 2);
-            vertices.push(center);
-            vertices.extend(history.add_detached_vertices(fixed.points));
-            vertices.push(center);
+            routed[index] = true;
+            let [source, target] = edge
+                .owners
+                .map(|owner| self.graph.centers_by_node.get(owner).copied());
+            let source = source.ok_or(Error::InvalidGraph)?;
+            let target = target.ok_or(Error::InvalidGraph)?;
+            let (strategy, vertices) = match fixed {
+                FixedPath::Loop(fixed) => {
+                    if source != target
+                        || fixed.points.len() < 2
+                        || fixed
+                            .points
+                            .iter()
+                            .any(|p| !p.x.is_finite() || !p.y.is_finite())
+                    {
+                        return Err(Error::InvalidGraph);
+                    }
+                    charge(work, fixed.points.len())?;
+                    let mut vertices = Vec::with_capacity(fixed.points.len() + 2);
+                    vertices.push(source);
+                    vertices.extend(history.add_detached_vertices(fixed.points));
+                    vertices.push(target);
+                    (RouteStrategy::Loop, vertices)
+                }
+                FixedPath::Tree { vertices, .. } => {
+                    if source == target
+                        || vertices.len() < 4
+                        || vertices.first() != Some(&source)
+                        || vertices.last() != Some(&target)
+                        || vertices
+                            .iter()
+                            .any(|&vertex| vertex >= self.graph.vertices.len())
+                    {
+                        return Err(Error::InvalidGraph);
+                    }
+                    charge(work, vertices.len())?;
+                    (RouteStrategy::Tree, vertices.to_vec())
+                }
+            };
             let route = SearchRoute {
                 vertices,
                 cost: 0.0,
             };
             history.accept(edge.clone(), route.clone(), work)?;
             routes.push(RouteChoice {
-                edge: fixed.edge,
-                strategy: RouteStrategy::Loop,
+                edge: index,
+                strategy,
                 route,
             });
         }
@@ -240,15 +284,15 @@ impl FlatSearch<'_> {
                 ordinary.push(index);
             }
         }
-        let order = order_routes(flavor, self.nodes, &pairs, &HashSet::new(), work)?;
+        let order = order_routes(flavor, self.nodes, &pairs, cluster_nodes, work)?;
         let mut scratch = SearchScratch::default();
         let mut cost = 0.0;
         for index in order {
             step(work)?;
             let index = ordinary[index];
             let edge = &edges[index];
-            let (strategy, route) = if let Some(route) =
-                self.slingshot(&mut history, edge, node_ids, edges, work)?
+            let (strategy, route) = if !edge.owners.iter().any(|node| cluster_nodes.contains(node))
+                && let Some(route) = self.slingshot(&mut history, edge, node_ids, edges, work)?
             {
                 (RouteStrategy::Slingshot, route)
             } else if self.uses_direct_shortcut(edge)
@@ -305,14 +349,32 @@ impl FlatSearch<'_> {
         fixed_loops: &[FixedLoop<'_>],
         work: &mut usize,
     ) -> Result<Option<FlavorRoutes>, Error> {
+        let fixed = fixed_loops.iter().map(FixedPath::Loop).collect::<Vec<_>>();
+        self.select_flavor_with_topology(node_ids, edges, &fixed, &HashSet::new(), work)
+    }
+
+    pub(crate) fn select_flavor_with_topology(
+        &self,
+        node_ids: &[i64],
+        edges: &[OrdinaryEdge],
+        fixed_paths: &[FixedPath<'_>],
+        cluster_nodes: &HashSet<usize>,
+        work: &mut usize,
+    ) -> Result<Option<FlavorRoutes>, Error> {
         let mut best = None::<FlavorRoutes>;
         for flavor in [
             Flavor::ShortestToLongest,
             Flavor::LongestToShortest,
             Flavor::Default,
         ] {
-            let Some(result) =
-                self.route_flavor_with_fixed_loops(flavor, node_ids, edges, fixed_loops, work)?
+            let Some(result) = self.route_flavor_with_topology(
+                flavor,
+                node_ids,
+                edges,
+                fixed_paths,
+                cluster_nodes,
+                work,
+            )?
             else {
                 continue;
             };

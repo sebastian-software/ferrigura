@@ -53,8 +53,13 @@ impl Side {
     }
 }
 
-pub(super) fn add(seed: &mut VisibilitySeed, bounds: &[Bounds], nearby: usize) {
-    add_in_scope(seed, bounds, nearby, None);
+pub(super) fn add(
+    seed: &mut VisibilitySeed,
+    bounds: &[Bounds],
+    nearby: usize,
+    extra_ports: &[Vec<usize>],
+) {
+    add_in_scope(seed, bounds, nearby, None, extra_ports);
 }
 
 #[derive(Clone, Copy)]
@@ -76,11 +81,18 @@ impl Frames<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct PortsInScope<'a> {
+    frames: Option<Frames<'a>>,
+    extra: &'a [Vec<usize>],
+}
+
 pub(super) fn add_in_scope(
     seed: &mut VisibilitySeed,
     bounds: &[Bounds],
     nearby: usize,
     frames: Option<Frames<'_>>,
+    extra_ports: &[Vec<usize>],
 ) {
     let Some(graph) = graph_bounds(bounds) else {
         return;
@@ -94,7 +106,17 @@ pub(super) fn add_in_scope(
         .collect();
     let mut occupied: HashSet<_> = seed.vertices.iter().map(|v| point_key(v.point)).collect();
     extend_layers(seed, &obstacles, &graph, &mut occupied);
-    connect_ports(seed, bounds, &obstacles, &graph, &mut occupied, frames);
+    connect_ports(
+        seed,
+        bounds,
+        &obstacles,
+        &graph,
+        &mut occupied,
+        PortsInScope {
+            frames,
+            extra: extra_ports,
+        },
+    );
     add_corners(seed, &obstacles, &graph, &mut occupied);
 }
 
@@ -155,16 +177,16 @@ fn connect_ports(
     obstacles: &[Bounds],
     graph: &Bounds,
     occupied: &mut HashSet<(u64, u64)>,
-    frames: Option<Frames<'_>>,
+    scope: PortsInScope<'_>,
 ) {
     // Port owner map iteration in Go does not define an order for this
     // stage's added vertices. Visit owners in the positioned input order.
     for padding in LAYER_PADDING {
         for owner in 0..seed.ports_by_node.len() {
             let mut added = false;
-            for (port, side) in port_directions(seed, owner) {
+            for (port, side) in port_directions(seed, scope.extra, owner) {
                 for point in exterior_points(port, graph, padding) {
-                    if ray_is_clear(seed, bounds, owner, side, port, point, frames)
+                    if ray_is_clear(seed, bounds, owner, side, port, point, scope)
                         && unobstructed(point, obstacles)
                     {
                         append_unowned(&mut seed.vertices, occupied, point);
@@ -173,16 +195,31 @@ fn connect_ports(
                 }
             }
             if !added {
-                extend_isolated_ports(seed, owner, graph, occupied);
+                extend_isolated_ports(seed, scope.extra, owner, graph, occupied);
             }
         }
     }
 }
 
-fn port_directions(seed: &VisibilitySeed, owner: usize) -> Vec<(Point, Side)> {
+fn ports_for<'a>(
+    seed: &'a VisibilitySeed,
+    extra: &'a [Vec<usize>],
+    owner: usize,
+) -> impl Iterator<Item = usize> + 'a {
+    seed.ports_by_node[owner]
+        .iter()
+        .chain(extra.get(owner).into_iter().flatten())
+        .copied()
+}
+
+fn port_directions(
+    seed: &VisibilitySeed,
+    extra_ports: &[Vec<usize>],
+    owner: usize,
+) -> Vec<(Point, Side)> {
     let mut seen = HashSet::new();
     let mut ports = Vec::new();
-    for &index in &seed.ports_by_node[owner] {
+    for index in ports_for(seed, extra_ports, owner) {
         if !seen.insert(index) {
             continue;
         }
@@ -232,14 +269,16 @@ fn ray_is_clear(
     side: Side,
     port: Point,
     end: Point,
-    frames: Option<Frames<'_>>,
+    scope: PortsInScope<'_>,
 ) -> bool {
     let allow_ports = side.allows_ray(port, end);
     !bounds.iter().enumerate().any(|(node, bounds)| {
         bounds.blocks_axis_segment(port, end)
-            && !frames.is_some_and(|f| f.containers[node] && f.contains(node, owner))
+            && !scope
+                .frames
+                .is_some_and(|f| f.containers[node] && f.contains(node, owner))
             && !(allow_ports
-                && seed.ports_by_node[node].iter().any(|&index| {
+                && ports_for(seed, scope.extra, node).any(|index| {
                     let point = seed.vertices[index].point;
                     point == port || point == end
                 }))
@@ -248,11 +287,12 @@ fn ray_is_clear(
 
 fn extend_isolated_ports(
     seed: &mut VisibilitySeed,
+    extra_ports: &[Vec<usize>],
     owner: usize,
     graph: &Bounds,
     occupied: &mut HashSet<(u64, u64)>,
 ) {
-    for (port, side) in port_directions(seed, owner) {
+    for (port, side) in port_directions(seed, extra_ports, owner) {
         let point = side.extend(port, MIN_PORT_CLEARANCE);
         append_unowned(&mut seed.vertices, occupied, point);
         for padding in LAYER_PADDING {

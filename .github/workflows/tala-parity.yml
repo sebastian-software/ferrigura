@@ -199,6 +199,39 @@ jobs:
             --reference "$RUNNER_TEMP/tala-reference" \
             --trace "$RUNNER_TEMP/tala-hierarchy-reference" \
             --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare native clustered placement and tree restoration with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/trace-overlay.mjs .tala-reference "$RUNNER_TEMP/tala-clusters" cluster-workspace
+          GOFLAGS="-overlay=$RUNNER_TEMP/tala-clusters/overlay.json" \
+            tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-clusters-reference"
+          node tools/tala-pilot/trace-overlay.mjs .tala-reference "$RUNNER_TEMP/tala-trees" tree-placement
+          GOFLAGS="-overlay=$RUNNER_TEMP/tala-trees/overlay.json" \
+            tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-trees-reference"
+          node tools/tala-pilot/check-ordinary-placement.mjs \
+            --reference "$RUNNER_TEMP/tala-reference" \
+            --cluster "$RUNNER_TEMP/tala-clusters-reference" \
+            --tree "$RUNNER_TEMP/tala-trees-reference" \
+            --ferrigura target/debug/examples/tala_pilot \
+            --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-cluster-sized-candidates.mjs \
+            --reference "$RUNNER_TEMP/tala-reference" \
+            --trace "$RUNNER_TEMP/tala-sizeless-reference" \
+            --ferrigura target/debug/examples/tala_pilot \
+            --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/trace-overlay.mjs .tala-reference "$RUNNER_TEMP/tala-tree-routing" tree-routing
+          GOFLAGS="-overlay=$RUNNER_TEMP/tala-tree-routing/overlay.json" \
+            tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-tree-routing-reference"
+          node tools/tala-pilot/check-ordinary-tree-routing.mjs \
+            --reference "$RUNNER_TEMP/tala-reference" \
+            --cluster "$RUNNER_TEMP/tala-clusters-reference" \
+            --trace "$RUNNER_TEMP/tala-tree-routing-reference" \
+            --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-ordinary-routing-tail.mjs \
+            --reference "$RUNNER_TEMP/tala-reference" \
+            --trace "$RUNNER_TEMP/tala-clusters-reference" \
+            --ferrigura target/debug/examples/tala_pilot \
+            --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare scores on the upstream completed-layout corpus
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

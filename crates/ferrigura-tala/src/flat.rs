@@ -47,32 +47,54 @@ pub struct FlatSeed {
 /// # Errors
 /// Rejects invalid graphs, unsupported flat topology and exhausted layout work.
 pub fn layout_for_seed(graph: &Graph, seed: i64) -> Result<FlatSeed, Error> {
-    let workspace = FlatWorkspace::new(graph)?;
-    workspace.candidate(seed)?.finish(&workspace.translated)
+    match FlatWorkspace::new(graph) {
+        Ok(workspace) => workspace.candidate(seed)?.finish(&workspace.translated),
+        Err(Error::UnsupportedGraph) => {
+            crate::layout_graph::ordinary_placement::ClusteredFlat::new(
+                graph,
+                LayoutGraph::translate(graph)?,
+            )?
+            .layout(seed)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Evaluates the default seeds and returns the selected candidate.
 /// # Errors
 /// Returns an input error or the failure reported by the unsuccessful seed attempts.
 pub fn default_layout(graph: &Graph) -> Result<FlatSeed, Error> {
-    FlatWorkspace::new(graph)?.select()
+    select_layout(graph, LayoutGraph::translate(graph)?)
 }
 
 pub(crate) fn production_layout(graph: &Graph, translated: LayoutGraph) -> Result<Layout, Error> {
-    let workspace = FlatWorkspace::from_translated(graph, translated)?;
-    workspace.select().map(|seed| seed.layout)
+    select_layout(graph, translated).map(|seed| seed.layout)
 }
 
-impl FlatWorkspace {
-    fn select(&self) -> Result<FlatSeed, Error> {
-        let candidate = coordinate_default(|seed| {
-            let candidate = self.candidate(seed)?;
-            Ok(Scored {
-                score: candidate.score,
-                candidate,
+fn select_layout(graph: &Graph, translated: LayoutGraph) -> Result<FlatSeed, Error> {
+    match FlatWorkspace::from_translated(graph, translated.clone()) {
+        Ok(workspace) => {
+            let candidate = coordinate_default(|seed| {
+                let candidate = workspace.candidate(seed)?;
+                Ok(Scored {
+                    score: candidate.score,
+                    candidate,
+                })
+            })?;
+            candidate.finish(&workspace.translated)
+        }
+        Err(Error::UnsupportedGraph) => {
+            let workspace =
+                crate::layout_graph::ordinary_placement::ClusteredFlat::new(graph, translated)?;
+            coordinate_default(|seed| {
+                let candidate = workspace.layout(seed)?;
+                Ok(Scored {
+                    score: candidate.score,
+                    candidate,
+                })
             })
-        })?;
-        candidate.finish(&self.translated)
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -292,67 +314,7 @@ impl FlatWorkspace {
             return Err(Error::InvalidGraph);
         }
 
-        let node_ids: Vec<_> = self.translated.nodes.iter().map(|node| node.id).collect();
-        let completed_nodes: Vec<_> = nodes
-            .iter()
-            .zip(&self.translated.nodes)
-            .map(|(body, source)| CompletedNode {
-                id: source.id,
-                top_left: Some(Point {
-                    x: body.x,
-                    y: body.y,
-                }),
-                size: Dimensions {
-                    width: body.width,
-                    height: body.height,
-                },
-                label_size: source.label.as_ref().map(|caption| Dimensions {
-                    width: caption.width,
-                    height: caption.height,
-                }),
-            })
-            .collect();
-        let completed_edges: Vec<_> = edges
-            .iter()
-            .zip(&self.translated.edges)
-            .map(|(route, source)| CompletedEdge {
-                id: source.id,
-                source: Some(source.from),
-                target: Some(source.to),
-                points: &route.points,
-                label_percentage: route.label.map_or(0.0, |label| label.percentage),
-                label_size: route.label.map(|label| Dimensions {
-                    width: label.width,
-                    height: label.height,
-                }),
-                source_arrowhead_label_size: None,
-                target_arrowhead_label_size: None,
-            })
-            .collect();
-        let expected_edges: Vec<_> = self
-            .translated
-            .edges
-            .iter()
-            .map(|edge| AuthoredEdge {
-                id: edge.id,
-                source: node_ids[edge.from],
-                target: node_ids[edge.to],
-            })
-            .collect();
-        CompletedGraph {
-            nodes: &completed_nodes,
-            edges: &completed_edges,
-        }
-        .validate_topology(
-            &AuthoredTopology {
-                node_ids: &node_ids,
-                edges: &expected_edges,
-            },
-            Default::default(),
-            &|| false,
-        )
-        .map(|_| ())
-        .map_err(|_| Error::InvalidGraph)
+        validate_authored(&self.translated, nodes, edges)
     }
 
     fn evaluate(
@@ -425,6 +387,76 @@ impl FlatWorkspace {
             | EvaluationError::Cancelled => Error::WorkLimit,
         })
     }
+}
+
+pub(crate) fn validate_authored(
+    translated: &LayoutGraph,
+    nodes: &[NodeGeometry],
+    edges: &[RoutedEdge],
+) -> Result<(), Error> {
+    if nodes.len() != translated.nodes.len() || edges.len() != translated.edges.len() {
+        return Err(Error::InvalidGraph);
+    }
+    let node_ids: Vec<_> = translated.nodes.iter().map(|node| node.id).collect();
+    let completed_nodes: Vec<_> = nodes
+        .iter()
+        .zip(&translated.nodes)
+        .map(|(body, source)| CompletedNode {
+            id: source.id,
+            top_left: Some(Point {
+                x: body.x,
+                y: body.y,
+            }),
+            size: Dimensions {
+                width: body.width,
+                height: body.height,
+            },
+            label_size: source.label.as_ref().map(|caption| Dimensions {
+                width: caption.width,
+                height: caption.height,
+            }),
+        })
+        .collect();
+    let completed_edges: Vec<_> = edges
+        .iter()
+        .zip(&translated.edges)
+        .map(|(route, source)| CompletedEdge {
+            id: source.id,
+            source: Some(source.from),
+            target: Some(source.to),
+            points: &route.points,
+            label_percentage: route.label.map_or(0.0, |label| label.percentage),
+            label_size: route.label.map(|label| Dimensions {
+                width: label.width,
+                height: label.height,
+            }),
+            source_arrowhead_label_size: None,
+            target_arrowhead_label_size: None,
+        })
+        .collect();
+    let expected_edges: Vec<_> = translated
+        .edges
+        .iter()
+        .map(|edge| AuthoredEdge {
+            id: edge.id,
+            source: node_ids[edge.from],
+            target: node_ids[edge.to],
+        })
+        .collect();
+    CompletedGraph {
+        nodes: &completed_nodes,
+        edges: &completed_edges,
+    }
+    .validate_topology(
+        &AuthoredTopology {
+            node_ids: &node_ids,
+            edges: &expected_edges,
+        },
+        Default::default(),
+        &|| false,
+    )
+    .map(|_| ())
+    .map_err(|_| Error::InvalidGraph)
 }
 
 struct FlatCandidate {

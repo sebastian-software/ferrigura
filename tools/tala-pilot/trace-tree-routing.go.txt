@@ -1,0 +1,38 @@
+// Observe positioned tree connectors before the general routing search.
+func tracePilotTreePath(g *layoutgraph.Graph, tree *layoutgraph.Tree, path TreeEdgePath) {
+  if os.Getenv("TALA_PILOT_TRACE_TREE_ROUTING") == "" {
+    return
+  }
+  treeEdges := g.TreeEdgeMap()
+  g.AddIsolatedTreeEdges(treeEdges)
+  tracePilotTreeRouting("TREE_PATH", map[string]any{
+    "edge": strconv.FormatInt(int64(tree.SentinelEdge.ID), 10),
+    "sourcePort": path.SourcePortNode.Point,
+    "sourceMidpoint": path.SourceMidpoint,
+    "targetMidpoint": path.TargetMidpoint,
+    "targetPort": path.TargetPortNode.Point,
+    "fixed": treeEdges[tree.SentinelEdge],
+  })
+}
+
+func tracePilotFixedTreeRoute(edge *layoutgraph.Edge, nodes []*OVGNode) {
+  if os.Getenv("TALA_PILOT_TRACE_TREE_ROUTING") == "" {
+    return
+  }
+  points := make([]*geo.Point, 0, len(nodes))
+  for _, node := range nodes {
+    points = append(points, node.Point)
+  }
+  tracePilotTreeRouting("FIXED_TREE_ROUTE", map[string]any{
+    "edge": strconv.FormatInt(int64(edge.ID), 10),
+    "points": points,
+  })
+}
+
+func tracePilotTreeRouting(kind string, value any) {
+  serialized, err := json.Marshal(value)
+  if err != nil {
+    panic(err)
+  }
+  fmt.Fprintf(os.Stderr, "TALA_PILOT_%s %s\n", kind, serialized)
+}

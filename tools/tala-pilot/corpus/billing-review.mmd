@@ -1,0 +1,9 @@
+flowchart LR
+    request[Invoice received] --> validate[Validate entries] --> classify[Classify invoice]
+    classify --> checks[Run checks] --> export[Export statement]
+    classify --> flags[Flag exceptions] --> export
+    classify --> audit[Record audit] --> export
+    export --> dispatch[Dispatch]
+    dispatch --> archive[Archive]
+    dispatch --> receipt[Send receipt]
+    dispatch --> report[Send report]

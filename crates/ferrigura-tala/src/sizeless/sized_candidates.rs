@@ -28,10 +28,13 @@ pub(crate) use self::frames::optimize_scoped_bodies;
 mod join;
 
 pub use compaction::{
-    first_sized_compaction, optimize_sized_phase, optimize_sized_with_proximity,
+    SizedStep, first_sized_compaction, optimize_sized_phase, optimize_sized_with_proximity,
     sized_phase_snapshots,
 };
 
+pub(crate) use compaction::{
+    optimize_sized_with_cluster_candidates, sized_phase_snapshots_with_clusters,
+};
 pub use frames::{
     FrameAbduction, FrameScoring, RelativeBody, first_sized_candidates_with_frames,
     first_sized_frame_edge_costs, optimize_sized_frames,
@@ -61,7 +64,17 @@ pub fn first_sized_candidates(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<SizedCandidates, Error> {
+    first_sized_candidates_with_clusters(graph, seed, order, &[])
+}
+
+pub(crate) fn first_sized_candidates_with_clusters(
+    graph: &Graph,
+    seed: i64,
+    order: PlacementOrder<'_>,
+    links: &[Option<super::ClusterLink>],
+) -> Result<SizedCandidates, Error> {
     let mut optimizer = SizedOptimizer::new(graph, seed, order)?;
+    optimizer.scorer.set_clusters(links);
     let mut work = Work(MAX_OPTIMIZATION_WORK);
     let node = optimizer.first_node(&mut work)?;
     optimizer.candidates(node, optimizer.state.phase.temperature, &mut work)
@@ -250,7 +263,34 @@ impl SizedOptimizer {
             neighbors.extend_from_slice(self.scorer.nears(node));
         }
         work.add(neighbors.len())?;
-        let (median, minimizing_self) = if self.abductions.is_empty() {
+        let (median, minimizing_self) = if let Some((neighbors, protruding)) =
+            self.scorer.optimization_neighbors(&self.state.nodes, node)
+        {
+            let neighbors = median_of_member_boxes(neighbors);
+            let minimizing_self = protruding.is_empty();
+            // A vessel's candidate aligns its authored endpoints with the
+            // adjacent median rather than aligning the vessel origin itself.
+            let adjustment = if minimizing_self {
+                Point { x: 0.0, y: 0.0 }
+            } else {
+                let center = median_of_member_boxes(protruding);
+                Point {
+                    x: center.x / self.cell - body.x / self.cell,
+                    y: center.y / self.cell - body.y / self.cell,
+                }
+            };
+            let mut coordinate = |center: f64, extent: f64, adjustment: f64| {
+                let extent = extent / self.cell;
+                let jitter = -temperature * extent
+                    + self.state.phase.rng.float64() * (2.0 * temperature * extent);
+                ((center / self.cell + jitter - adjustment) * self.cell).round()
+            };
+            let median = Point {
+                x: coordinate(neighbors.x, body.width, adjustment.x),
+                y: coordinate(neighbors.y, body.height, adjustment.y),
+            };
+            (median, minimizing_self)
+        } else if self.abductions.is_empty() {
             (
                 neighbor_median(
                     body,
@@ -475,6 +515,36 @@ fn neighbor_median(
     }
 }
 
+fn median_of_member_boxes(mut nodes: Vec<NodeGeometry>) -> Point {
+    let mut coordinate = |project: fn(&NodeGeometry) -> (f64, f64)| {
+        let center = |node: &NodeGeometry| {
+            let (start, extent) = project(node);
+            start + extent / 2.0
+        };
+        nodes.sort_unstable_by(|first, second| {
+            center(first).total_cmp(&center(second)).then_with(|| {
+                first
+                    .id
+                    .parse::<i64>()
+                    .ok()
+                    .cmp(&second.id.parse::<i64>().ok())
+            })
+        });
+        let middle = nodes.len() / 2;
+        let high = center(&nodes[middle]);
+        if nodes.len().is_multiple_of(2) {
+            let (start, extent) = project(&nodes[middle - 1]);
+            (high + start + extent / 2.0) / 2.0
+        } else {
+            high
+        }
+    };
+    Point {
+        x: coordinate(|node| (node.x, node.width)),
+        y: coordinate(|node| (node.y, node.height)),
+    }
+}
+
 struct CandidateSearch<'a> {
     bodies: &'a [NodeGeometry],
     index: usize,
@@ -638,6 +708,7 @@ impl CandidateSearch<'_> {
         if test(Point { x, y })? {
             return Ok(true);
         }
+        // Only moves minimizing the body's own position search its corners.
         if !self.minimizing_self {
             return Ok(false);
         }

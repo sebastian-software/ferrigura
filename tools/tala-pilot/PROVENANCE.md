@@ -28,11 +28,10 @@ layout implementation, copyright notice, and license used for the port.
   implement D2's graph translation, result application, and seed scoring.
   Ferrigura's measured-graph and SVG adapters are project code under MIT.
 
-The Rust slice does not use the fixed-position branch of `Normalize` or the
-separate `NormalizeGaps` stage. The Go reference owns the upstream graph,
-shape and label policies, grouping, placement, packing, routing, and
-scoring. Ports of those stages need their own source mapping and tests.
-[Upstream architecture](https://github.com/d2lang/d2/blob/b463ea5d47272f4da6e1e08012dbb15a6a4dbcde/d2layouts/d2talalayout/ARCHITECTURE.md)
+The Rust crate notice lists the source files for the translated graph,
+grouping, placement, packing, routing, labeling, and scoring code. The Go
+runner supplies the independent reference for comparisons at those boundaries.
+[Rust notice](../../crates/ferrigura-tala/NOTICE.md) · [Upstream architecture](https://github.com/d2lang/d2/blob/b463ea5d47272f4da6e1e08012dbb15a6a4dbcde/d2layouts/d2talalayout/ARCHITECTURE.md)
 
 ## Reference dependencies
 
@@ -46,9 +45,8 @@ import these Go packages or copy their dependencies.
 [Pinned Go module](https://github.com/d2lang/d2/blob/b463ea5d47272f4da6e1e08012dbb15a6a4dbcde/go.mod) ·
 [Pinned third-party notices](https://github.com/d2lang/d2/blob/b463ea5d47272f4da6e1e08012dbb15a6a4dbcde/THIRD_PARTY_NOTICES.txt)
 
-The comparison uses original Mermaid inputs and Ferrigura-generated SVGs.
-Upstream D2 example diagrams, icons, fonts, and test fixtures have separate
-reuse questions and stay outside this pilot.
+The diagram comparisons use original Mermaid inputs and Ferrigura-generated
+SVGs. The Rust test inventory records the upstream tests mirrored in the port.
 
 ## Distribution boundary
 

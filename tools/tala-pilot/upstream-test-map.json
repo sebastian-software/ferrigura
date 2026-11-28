@@ -41,6 +41,9 @@
   "internal/grouping/clusters_test.go#TestAddClusters": [
     "layout_graph::leaf_clusters::tests::add_clusters"
   ],
+  "internal/grouping/clusters_test.go#TestAddClustersAvoidsOrdinaryNodeIDCollision": [
+    "layout_graph::cluster_workspace::tests::add_clusters_avoids_ordinary_node_id_collision"
+  ],
   "internal/grouping/clusters_test.go#TestAddClustersHierarchy": [
     "layout_graph::leaf_clusters::tests::add_clusters_hierarchy"
   ],
@@ -67,6 +70,12 @@
   ],
   "internal/placement/centered_neighbors_test.go#TestEquidistanceDoesNotReportAlreadyCenteredNodeAsMoved": [
     "sizeless::refinement::tests::equidistance_leaves_already_centered_nodes_in_place"
+  ],
+  "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersRejectedFlipRetainsDesiredArrangement": [
+    "sizeless::refinement::tests::optimize_clusters_rejected_flip_retains_desired_arrangement"
+  ],
+  "internal/placement/cluster_optimization_test.go#TestFlipClustersGapReduce": [
+    "sizeless::refinement::tests::flip_clusters_gap_reduce"
   ],
   "internal/placement/dejitter_test.go#TestBasicDejitter": [
     "sizeless::dejitter::tests::basic_dejitter"
@@ -215,6 +224,9 @@
   "internal/routing/edge_postprocess_test.go#TestEvenlyDistribute": [
     "balance::upstream_tests::evenly_distributes_only_when_an_integral_step_is_positive"
   ],
+  "internal/routing/edge_postprocess_test.go#TestFixClusterEdgeBranchingChoosesLowestCostPoint": [
+    "ovg_seed::flat_search::cluster_branching::tests::fix_cluster_edge_branching_chooses_lowest_cost_point"
+  ],
   "internal/routing/edge_simplify_safety_test.go#TestSimplifyChecksBothReplacementLegs": [
     "simplify::tests::both_replacement_legs_and_the_target_approach_follow_the_reference"
   ],
@@ -319,6 +331,9 @@
   ],
   "internal/routing/ovg_test.go#TestAddNode": [
     "ovg_seed::upstream_tests::visibility_port_insertion_reuses_the_first_exact_coordinate"
+  ],
+  "internal/routing/ovg_test.go#TestAddTreeNodesSharesOccupiedAlignedPort": [
+    "ovg_seed::tree_routes::tests::add_tree_nodes_shares_occupied_aligned_port"
   ],
   "internal/routing/ovg_test.go#TestBuildOVGFromGraphCanonicalizesCoincidentPorts": [
     "ovg_seed::upstream_tests::touching_rectangles_canonicalize_ports_with_directions_for_both_owners"
@@ -433,6 +448,12 @@
   ],
   "internal/trees/domain_test.go#TestExtractLineGraph": [
     "layout_graph::tree_preprocess::tests::extract_line_graph"
+  ],
+  "internal/trees/placement_correctness_test.go#TestPlacementTreesDoNotMergeDisconnectedSentinels": [
+    "layout_graph::ordinary_trees::tests::placement_trees_do_not_merge_disconnected_sentinels"
+  ],
+  "internal/trees/placement_test.go#TestBuildPlacementTreesForIsolatedTree": [
+    "layout_graph::ordinary_trees::tests::build_placement_trees_for_isolated_tree"
   ],
   "refinement_test.go#TestOptionalSeedRefinementCallerCancellationAlwaysPropagates": [
     "seed_selection::refinement::tests::optional_seed_refinement_caller_cancellation_always_propagates"

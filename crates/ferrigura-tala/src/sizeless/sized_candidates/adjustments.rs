@@ -3,8 +3,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 //
-// Ported from pinned D2 TALA: internal/placement/{sized_optimizer,transpose}.go.
+// Ported from pinned D2 TALA: internal/placement/{sized_optimizer,transpose}.go
+// and internal/layoutgraph/transaction.go.
 
+use super::super::refinement::exact_overlap;
 use super::super::sized_cost::Bounds;
 use super::super::transition::overlaps_at;
 use super::super::{precision_compare, rotate_box_around};
@@ -219,7 +221,11 @@ impl SizedOptimizer {
                     let a = &bodies[node];
                     overlaps_at(a, &bodies[other], Point { x: a.x, y: a.y }, spacing)
                 };
-                if overlaps(&self.state.nodes) && !overlaps(before) {
+                if overlaps(&self.state.nodes)
+                    && (!overlaps(before)
+                        || exact_overlap(&self.state.nodes[node], &self.state.nodes[other])
+                            && !exact_overlap(&before[node], &before[other]))
+                {
                     return Ok(true);
                 }
             }

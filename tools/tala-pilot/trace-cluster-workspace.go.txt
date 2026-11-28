@@ -1,0 +1,161 @@
+// Observe the pinned pipeline after each relevant stage without changing it.
+// Vessel IDs are arbitrary signed 64-bit values and use strings in JSON.
+type pilotClusterNode struct {
+	ID string `json:"id"`
+	Parent *string `json:"parent"`
+	Position *geo.Point `json:"position"`
+	Width float64 `json:"width"`
+	Height float64 `json:"height"`
+	Incident []string `json:"incident"`
+}
+
+type pilotClusterEdge struct {
+	ID string `json:"id"`
+	Source string `json:"source"`
+	Target string `json:"target"`
+	Route []geo.Point `json:"route"`
+}
+
+type pilotClusterRecord struct {
+	Vessel pilotClusterNode `json:"vessel"`
+	Container *string `json:"container"`
+	Members []pilotClusterNode `json:"members"`
+	Arrangement layoutgraph.ClusterArrangement `json:"arrangement"`
+	DesiredArrangement layoutgraph.ClusterArrangement `json:"desiredArrangement"`
+	Padding float64 `json:"padding"`
+	FixedSize bool `json:"fixedSize"`
+	Abductions []pilotClusterAbduction `json:"abductions"`
+}
+
+type pilotClusterAbduction struct {
+	ID string `json:"id"`
+	OriginalSource *string `json:"originalSource"`
+	OriginalTarget *string `json:"originalTarget"`
+	CurrentSource *string `json:"currentSource"`
+	CurrentTarget *string `json:"currentTarget"`
+}
+
+type pilotClusterContainer struct {
+	ID *string `json:"id"`
+	Children []string `json:"children"`
+}
+
+type pilotClusterWorkspace struct {
+	Nodes []pilotClusterNode `json:"nodes"`
+	Edges []pilotClusterEdge `json:"edges"`
+	Containers []pilotClusterContainer `json:"containers"`
+	Clusters []pilotClusterRecord `json:"clusters"`
+}
+
+func tracePilotClusterWorkspace(p *pipeline, stage string, index int) {
+	if os.Getenv("TALA_PILOT_TRACE_CLUSTER_WORKSPACE") == "" {
+		return
+	}
+	switch stage {
+	case "PreprocessTrees", "PreprocessHierarchies", "PreprocessClusters", "PreprocessHubs", "NodePlacement", "SwapStuff", "Transpose", "AlignAxes", "GapNormalization", "OptimizeClusters", "BalanceSymmetry", "Equidistance", "BinPack", "CleanupStuff", "Rescale", "EdgeRouting", "FixClusterEdgeBranching", "Normalize":
+	default:
+		return
+	}
+	g := p.graph
+	nodeID := func(node *layoutgraph.Node) *string {
+		if node == nil {
+			return nil
+		}
+		id := fmt.Sprint(node.ID)
+		return &id
+	}
+	nodeOf := func(node *layoutgraph.Node) pilotClusterNode {
+		record := pilotClusterNode{*nodeID(node), nodeID(node.Container), node.TopLeft, node.Width, node.Height, []string{}}
+		for _, edge := range node.Edges {
+			record.Incident = append(record.Incident, fmt.Sprint(edge.ID))
+		}
+		return record
+	}
+	containerOf := func(node *layoutgraph.Node) pilotClusterContainer {
+		container := pilotClusterContainer{nodeID(node), []string{}}
+		for _, child := range g.Containers[node] {
+			container.Children = append(container.Children, *nodeID(child))
+		}
+		return container
+	}
+	workspace := pilotClusterWorkspace{[]pilotClusterNode{}, []pilotClusterEdge{}, []pilotClusterContainer{containerOf(nil)}, []pilotClusterRecord{}}
+	for _, node := range g.Nodes {
+		workspace.Nodes = append(workspace.Nodes, nodeOf(node))
+		if node.IsContainer() {
+			workspace.Containers = append(workspace.Containers, containerOf(node))
+		}
+	}
+	for _, edge := range g.Edges {
+		record := pilotClusterEdge{fmt.Sprint(edge.ID), *nodeID(edge.From), *nodeID(edge.To), []geo.Point{}}
+		for _, point := range edge.Points {
+			record.Route = append(record.Route, *point)
+		}
+		workspace.Edges = append(workspace.Edges, record)
+	}
+	for _, vessel := range g.ClusterOrder() {
+		cluster := g.Clusters[vessel]
+		record := pilotClusterRecord{nodeOf(vessel), nodeID(cluster.Container), []pilotClusterNode{}, cluster.Arrangement, cluster.DesiredArrangement, cluster.Padding, cluster.FixedSize, []pilotClusterAbduction{}}
+		for _, member := range cluster.Nodes {
+			record.Members = append(record.Members, nodeOf(member))
+		}
+		for _, edge := range cluster.EdgeAbductions {
+			record.Abductions = append(record.Abductions, pilotClusterAbduction{fmt.Sprint(edge.Edge.ID), nodeID(edge.OriginallyFrom), nodeID(edge.OriginallyTo), nodeID(edge.CurrentFrom), nodeID(edge.CurrentTo)})
+		}
+		workspace.Clusters = append(workspace.Clusters, record)
+	}
+	value := struct {
+		Seed int64 `json:"seed"`
+		Stage string `json:"stage"`
+		Index int `json:"index"`
+		Workspace pilotClusterWorkspace `json:"workspace"`
+	}{p.seed, stage, index, workspace}
+	payload, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Fprintf(os.Stderr, "TALA_PILOT_CLUSTER_WORKSPACE %s\n", payload)
+}
+
+func tracePilotPostRouting(p *pipeline, stage string, index int) {
+	if index < 21 || os.Getenv("TALA_PILOT_TRACE_POST_ROUTING") == "" {
+		return
+	}
+	type caption struct {
+		ID string `json:"id"`
+		Position string `json:"position"`
+		Percentage float64 `json:"percentage"`
+		TopLeft *geo.Point `json:"topLeft"`
+		Width float64 `json:"width"`
+		Height float64 `json:"height"`
+	}
+	routes := make([]pilotClusterEdge, 0, len(p.graph.Edges))
+	nodes := make([]pilotClusterNode, 0, len(p.graph.Nodes))
+	edgeLabels := make([]caption, 0)
+	nodeLabels := make([]caption, 0)
+	for _, edge := range p.graph.Edges {
+		id := fmt.Sprint(edge.ID)
+		record := pilotClusterEdge{id, fmt.Sprint(edge.From.ID), fmt.Sprint(edge.To.ID), []geo.Point{}}
+		for _, point := range edge.Points {
+			record.Route = append(record.Route, *point)
+		}
+		routes = append(routes, record)
+		if label := edge.Label; label != nil && index >= 33 && len(edge.Points) >= 2 {
+			edgeLabels = append(edgeLabels, caption{id, label.Position.String(), edge.LabelPercentage, edge.LabelTopLeft(label.Position, label.Width, label.Height), label.Width, label.Height})
+		}
+	}
+	for _, node := range p.graph.Nodes {
+		id := fmt.Sprint(node.ID)
+		nodes = append(nodes, pilotClusterNode{id, nil, node.TopLeft, node.Width, node.Height, nil})
+		if label := node.Label; label != nil && index >= 33 {
+			nodeLabels = append(nodeLabels, caption{id, label.Position.String(), 0, node.LabelTopLeft(label.Position, label.Width, label.Height), label.Width, label.Height})
+		}
+	}
+	payload, err := json.Marshal(map[string]any{
+		"seed": p.seed, "stage": stage, "index": index,
+		"nodes": nodes, "routes": routes, "edgeLabels": edgeLabels, "nodeLabels": nodeLabels,
+	})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Fprintf(os.Stderr, "TALA_PILOT_POST_ROUTING %s\n", payload)
+}

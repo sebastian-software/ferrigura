@@ -4,27 +4,34 @@ func tracePilotSizelessPlacement(stage string, seed []int64, g *layoutgraph.Grap
 	}
 	includeNears := os.Getenv("TALA_PILOT_TRACE_SIZELESS_NEARS") == "1"
 	includeFrames := os.Getenv("TALA_PILOT_TRACE_SIZELESS_FRAMES") == "1"
+	clustered := os.Getenv("TALA_PILOT_TRACE_CLUSTER_LOCAL") == "1"
+	if clustered && (len(g.Clusters) == 0 || stage != "firstSizedCandidates") {
+		return
+	}
 	ids := make(map[*layoutgraph.Node]string, len(g.Nodes))
 	indices := make(map[*layoutgraph.Node]int, len(g.Nodes))
 	nodes := make([]map[string]any, 0, len(g.Nodes))
 	positions := make([]map[string]any, 0, len(g.Nodes))
 	for index, n := range g.Nodes {
-		if n.ShapeType() != "Square" || (!includeFrames && n.IsContainer()) || n.Cluster != nil || n.FixedTopLeft != nil ||
-			(!includeNears && len(n.Nears) != 0) || len(g.CommonUncleSiblings[n]) != 0 || g.NodeToTree[n] != nil {
-			return
+		id := fmt.Sprint(n.ID)
+		if !clustered {
+			if n.ShapeType() != "Square" || (!includeFrames && n.IsContainer()) || n.Cluster != nil || n.FixedTopLeft != nil ||
+				(!includeNears && len(n.Nears) != 0) || len(g.CommonUncleSiblings[n]) != 0 || g.NodeToTree[n] != nil {
+				return
+			}
+			internalID := n.DebugID()
+			if includeNears || includeFrames {
+				internalID = internalID[strings.LastIndexByte(internalID, '.')+1:]
+			}
+			if len(internalID) < 2 || internalID[0] != 'n' {
+				return
+			}
+			decoded, err := hex.DecodeString(internalID[1:])
+			if err != nil {
+				return
+			}
+			id = string(decoded)
 		}
-		internalID := n.DebugID()
-		if includeNears || includeFrames {
-			internalID = internalID[strings.LastIndexByte(internalID, '.')+1:]
-		}
-		if len(internalID) < 2 || internalID[0] != 'n' {
-			return
-		}
-		decoded, err := hex.DecodeString(internalID[1:])
-		if err != nil {
-			return
-		}
-		id := string(decoded)
 		ids[n] = id
 		indices[n] = index
 		nodes = append(nodes, map[string]any{
@@ -81,7 +88,7 @@ func tracePilotSizelessPlacement(stage string, seed []int64, g *layoutgraph.Grap
 	})
 	trace := map[string]any{
 		"stage": stage, "seed": seed[0], "obstacleOrder": obstacleOrder, "entityOrder": entityOrder,
-		"graph": map[string]any{"direction": direction, "nodes": nodes, "edges": edges},
+		"graph":    map[string]any{"direction": direction, "nodes": nodes, "edges": edges},
 		"expected": expected,
 	}
 	if includeNears {
@@ -126,16 +133,21 @@ func tracePilotFirstSizedCandidates(ctx context.Context, optim *sizedOptimizer, 
 	if os.Getenv("TALA_PILOT_TRACE_SIZELESS") != "1" {
 		return
 	}
-	internalID := node.DebugID()
-	if os.Getenv("TALA_PILOT_TRACE_SIZELESS_NEARS") == "1" || os.Getenv("TALA_PILOT_TRACE_SIZELESS_FRAMES") == "1" {
-		internalID = internalID[strings.LastIndexByte(internalID, '.')+1:]
-	}
-	if len(internalID) < 2 || internalID[0] != 'n' {
-		return
-	}
-	decoded, err := hex.DecodeString(internalID[1:])
-	if err != nil {
-		return
+	clustered := os.Getenv("TALA_PILOT_TRACE_CLUSTER_LOCAL") == "1"
+	id := fmt.Sprint(node.ID)
+	if !clustered {
+		internalID := node.DebugID()
+		if os.Getenv("TALA_PILOT_TRACE_SIZELESS_NEARS") == "1" || os.Getenv("TALA_PILOT_TRACE_SIZELESS_FRAMES") == "1" {
+			internalID = internalID[strings.LastIndexByte(internalID, '.')+1:]
+		}
+		if len(internalID) < 2 || internalID[0] != 'n' {
+			return
+		}
+		decoded, err := hex.DecodeString(internalID[1:])
+		if err != nil {
+			return
+		}
+		id = string(decoded)
 	}
 	position := func(p geo.Point) map[string]float64 {
 		return map[string]float64{"x": p.X, "y": p.Y}
@@ -144,7 +156,7 @@ func tracePilotFirstSizedCandidates(ctx context.Context, optim *sizedOptimizer, 
 	for i, p := range points {
 		candidates[i] = position(p)
 	}
-	lookup := map[string]any{"node": string(decoded), "median": position(*median), "distance": distance, "points": candidates}
+	lookup := map[string]any{"node": id, "median": position(*median), "distance": distance, "points": candidates}
 	if os.Getenv("TALA_PILOT_TRACE_SIZELESS_FRAMES") == "1" && node.IsContainer() {
 		slots := make(map[*layoutgraph.Node]int)
 		for slot, n := range g.Nodes {
@@ -187,7 +199,9 @@ func tracePilotFirstSizedCandidates(ctx context.Context, optim *sizedOptimizer, 
 		lookup["descendants"] = descendants
 	}
 	tracePilotSizelessPlacement("firstSizedCandidates", seed, g, lookup)
-	tracePilotFirstSizedEdgeCosts(ctx, optim, node, string(decoded), points)
+	if !clustered {
+		tracePilotFirstSizedEdgeCosts(ctx, optim, node, id, points)
+	}
 }
 
 func tracePilotFirstSizedEdgeCosts(ctx context.Context, optim *sizedOptimizer, node *layoutgraph.Node, id string, points []geo.Point) {
@@ -236,6 +250,9 @@ func tracePilotFirstSizedEdgeCosts(ctx context.Context, optim *sizedOptimizer, n
 
 func tracePilotSizedIteration(step string, iteration int, seed []int64, g *layoutgraph.Graph) {
 	if os.Getenv("TALA_PILOT_TRACE_SIZED_ITERATIONS") != "1" || len(seed) != 1 {
+		return
+	}
+	if os.Getenv("TALA_PILOT_TRACE_CLUSTER_LOCAL") == "1" && len(g.Clusters) == 0 {
 		return
 	}
 	positions := make([][2]float64, len(g.Nodes))

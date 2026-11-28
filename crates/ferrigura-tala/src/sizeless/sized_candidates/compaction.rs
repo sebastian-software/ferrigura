@@ -29,7 +29,7 @@ pub fn first_sized_compaction(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
-    sized_phase(graph, seed, order, true, |_, _, _| {})
+    sized_phase(graph, seed, order, &[], true, |_, _, _| {})
 }
 
 /// Places an already preprocessed flat rectangular component using the entire
@@ -44,7 +44,16 @@ pub fn optimize_sized_phase(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
-    sized_phase(graph, seed, order, false, |_, _, _| {})
+    optimize_sized_with_cluster_candidates(graph, seed, order, &[])
+}
+
+pub(crate) fn optimize_sized_with_cluster_candidates(
+    graph: &Graph,
+    seed: i64,
+    order: PlacementOrder<'_>,
+    links: &[Option<super::super::ClusterLink>],
+) -> Result<Vec<NodeGeometry>, Error> {
+    sized_phase(graph, seed, order, links, false, |_, _, _| {})
 }
 
 /// Runs the complete size-aware search for an ordinary local compound scope.
@@ -86,14 +95,30 @@ pub fn sized_phase_snapshots(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<Vec<SizedStep>, Error> {
+    sized_phase_snapshots_with_clusters(graph, seed, order, &[])
+}
+
+pub(crate) fn sized_phase_snapshots_with_clusters(
+    graph: &Graph,
+    seed: i64,
+    order: PlacementOrder<'_>,
+    links: &[Option<super::super::ClusterLink>],
+) -> Result<Vec<SizedStep>, Error> {
     let mut captures = Vec::new();
-    sized_phase(graph, seed, order, false, |step, iteration, nodes| {
-        captures.push(SizedStep {
-            step,
-            iteration,
-            positions: nodes.iter().map(|node| [node.x, node.y]).collect(),
-        });
-    })?;
+    sized_phase(
+        graph,
+        seed,
+        order,
+        links,
+        false,
+        |step, iteration, nodes| {
+            captures.push(SizedStep {
+                step,
+                iteration,
+                positions: nodes.iter().map(|node| [node.x, node.y]).collect(),
+            });
+        },
+    )?;
     Ok(captures)
 }
 
@@ -101,10 +126,12 @@ fn sized_phase(
     graph: &Graph,
     seed: i64,
     order: PlacementOrder<'_>,
+    cluster_links: &[Option<super::super::ClusterLink>],
     compaction_only: bool,
     observe: impl FnMut(Step, usize, &[NodeGeometry]),
 ) -> Result<Vec<NodeGeometry>, Error> {
     let mut optimizer = SizedOptimizer::new(graph, seed, order)?;
+    optimizer.scorer.set_clusters(cluster_links);
     run_sized_optimizer(&mut optimizer, graph.edges.len(), compaction_only, observe)?;
     Ok(optimizer.state.nodes)
 }

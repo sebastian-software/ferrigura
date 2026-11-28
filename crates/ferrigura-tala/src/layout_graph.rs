@@ -22,10 +22,22 @@ const LABEL_PADDING: f64 = 5.0;
 mod compound_placement;
 pub(crate) use compound_placement::routing::CompoundRoutingOrder;
 pub use compound_placement::{FittedContainer, HerdSide, PlacedBody, PlacedContainer};
+pub(crate) mod cluster_workspace;
 pub(crate) mod hierarchy_preprocess;
 pub(crate) mod leaf_clusters;
+pub(crate) mod ordinary_placement;
+pub(crate) mod ordinary_trees;
+pub use ordinary_placement::checkpoint as ordinary_placement_checkpoint;
+pub use ordinary_placement::first_candidates_checkpoint as cluster_sized_candidates_checkpoint;
+pub use ordinary_placement::sized_phase_checkpoint as cluster_sized_phase_checkpoint;
+pub use ordinary_placement::tree_routing_checkpoint as ordinary_tree_routing_checkpoint;
 mod prescale;
 pub(crate) mod tree_preprocess;
+pub use cluster_workspace::Capture as ClusterPlacementCapture;
+pub use ordinary_trees::proof::{
+    CoreCapture as TreeCoreCapture, PlacedCapture as TreePlacementCapture,
+    checkpoint as tree_placement_checkpoint,
+};
 pub(crate) use prescale::port_dimensions;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -422,6 +434,41 @@ pub fn tree_preprocess_checkpoint(graph: &Graph) -> Result<impl Serialize, Error
         tree: trees.capture(&graph),
         hierarchy: graph.hierarchy_for(&trees),
     })
+}
+
+/// Captures the initialized flat cluster workspace in solver order.
+/// # Errors
+/// Returns measured translation, tree preprocessing, or clustering failures.
+pub fn cluster_workspace_checkpoint(
+    graph: &Graph,
+    seed: i64,
+) -> Result<ClusterPlacementCapture, Error> {
+    let mut graph = LayoutGraph::translate(graph)?;
+    graph.prescale();
+    let trees = graph.tree_preprocess()?;
+    let mut random = crate::go_rand::GoRand::new(seed);
+    let workspace =
+        cluster_workspace::ClusterWorkspace::collapse(&graph, &trees, &[], seed, &mut random)?;
+    Ok(workspace.capture(&graph))
+}
+
+/// Replays placed leaf cluster cleanup using the supplied placement stage.
+/// # Errors
+/// Rejects invalid graph identities or inconsistent measured workspaces.
+pub fn cluster_cleanup_checkpoint(
+    graph: &Graph,
+    seed: i64,
+    placed: ClusterPlacementCapture,
+) -> Result<ClusterPlacementCapture, Error> {
+    let mut graph = LayoutGraph::translate(graph)?;
+    graph.prescale();
+    let trees = graph.tree_preprocess()?;
+    let mut random = crate::go_rand::GoRand::new(seed);
+    let mut workspace =
+        cluster_workspace::ClusterWorkspace::collapse(&graph, &trees, &[], seed, &mut random)?;
+    workspace.apply_placement_capture(&graph, placed)?;
+    workspace.expand();
+    Ok(workspace.capture(&graph))
 }
 
 /// Captures measured leaf cluster admission and endpoint rebinding.

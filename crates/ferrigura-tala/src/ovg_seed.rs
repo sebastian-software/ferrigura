@@ -26,6 +26,7 @@ pub mod priority_queue;
 pub mod search;
 #[doc(hidden)]
 pub mod slingshot;
+pub(crate) mod tree_routes;
 mod tunnels;
 
 const MIN_PORT_CLEARANCE: f64 = 20.0;
@@ -133,6 +134,7 @@ pub fn rectangular_compound_visibility_seed(
                 parents,
                 containers,
             }),
+            &[],
         );
     }
     Ok(seed)
@@ -175,6 +177,7 @@ pub fn rectangular_compound_tunnel_visibility(
             containers,
         }),
         Some(incident),
+        &[],
     ))
 }
 
@@ -311,7 +314,7 @@ pub fn rectangular_boundary_visibility_seed(
         .iter()
         .map(Bounds::try_from)
         .collect::<Result<_, _>>()?;
-    boundary::add(&mut seed, &bounds, 0);
+    boundary::add(&mut seed, &bounds, 0, &[]);
     Ok(seed)
 }
 
@@ -340,7 +343,7 @@ pub fn rectangular_tunnel_visibility(
         .iter()
         .map(Bounds::try_from)
         .collect::<Result<_, _>>()?;
-    Ok(tunnels::add(seed, &bounds, 0, edges))
+    Ok(tunnels::add(seed, &bounds, 0, edges, &[]))
 }
 
 /// Fully linked flat rectangular OVG. Tunnel links occupy the ordered prefix
@@ -381,6 +384,25 @@ pub fn rectangular_linked_visibility_with_nearby(
     edges: &[[usize; 2]],
     nearby: usize,
 ) -> Result<LinkedVisibility, Error> {
+    rectangular_tree_visibility(nodes, edges, nearby, &[]).map(|(visibility, _)| visibility)
+}
+
+pub(crate) fn rectangular_tree_visibility(
+    nodes: &[NodeGeometry],
+    edges: &[[usize; 2]],
+    nearby: usize,
+    trees: &[tree_routes::Connector],
+) -> Result<(LinkedVisibility, Vec<tree_routes::Path>), Error> {
+    rectangular_grouped_visibility(nodes, edges, nearby, trees, &[])
+}
+
+pub(crate) fn rectangular_grouped_visibility(
+    nodes: &[NodeGeometry],
+    edges: &[[usize; 2]],
+    nearby: usize,
+    trees: &[tree_routes::Connector],
+    clusters: &[Vec<usize>],
+) -> Result<(LinkedVisibility, Vec<tree_routes::Path>), Error> {
     if edges.len() > super::MAX_EDGES {
         return Err(Error::WorkLimit);
     }
@@ -395,9 +417,34 @@ pub fn rectangular_linked_visibility_with_nearby(
     let bounds = rectangle_bounds(nodes)?;
     let mut seed = visibility_seed(nodes, &bounds, nearby, None, None);
     edge_points::add(&mut seed, &bounds, nearby, edges, None);
-    boundary::add(&mut seed, &bounds, nearby);
-    let graph = tunnels::add(seed, &bounds, nearby, edges);
-    Ok(links::connect(graph, &bounds, nodes))
+    let (tree_plans, extra_ports) = if trees.is_empty() {
+        (Vec::new(), Vec::new())
+    } else {
+        tree_routes::add_geometry(&mut seed, nodes, trees)?
+    };
+    boundary::add(&mut seed, &bounds, nearby, &extra_ports);
+    let filtered_edges = if trees.is_empty() && clusters.is_empty() {
+        None
+    } else {
+        let mut special = vec![false; nodes.len()];
+        for child in trees
+            .iter()
+            .map(|tree| tree.child)
+            .chain(clusters.iter().flatten().copied())
+        {
+            *special.get_mut(child).ok_or(Error::InvalidGraph)? = true;
+        }
+        Some(
+            edges
+                .iter()
+                .copied()
+                .filter(|&[from, to]| !special[from] && !special[to])
+                .collect::<Vec<_>>(),
+        )
+    };
+    let tunnel_edges = filtered_edges.as_deref().unwrap_or(edges);
+    let graph = tunnels::add(seed, &bounds, nearby, tunnel_edges, &extra_ports);
+    Ok((links::connect(graph, &bounds, nodes), tree_plans))
 }
 
 fn append_unowned(vertices: &mut Vec<Vertex>, occupied: &mut HashSet<(u64, u64)>, point: Point) {

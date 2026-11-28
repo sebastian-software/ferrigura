@@ -67,6 +67,7 @@ struct AcceptedRoute {
 pub(super) struct UsedPorts {
     pub duplicate: [HashSet<PointKey>; 2],
     pub symmetrical: HashSet<usize>,
+    pub cluster_shared: [HashSet<PointKey>; 2],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -452,6 +453,7 @@ impl<'a> RouteHistory<'a> {
         &self,
         owners: [usize; 2],
         centers: [usize; 2],
+        clusters: &super::ClusterPolicy<'_>,
         work: &mut usize,
     ) -> Result<UsedPorts, Error> {
         let mut ports = UsedPorts::default();
@@ -468,6 +470,20 @@ impl<'a> RouteHistory<'a> {
                 if route.edge.owners == owners {
                     ports.duplicate[0].insert(self.key(route.vertices[1]));
                     ports.duplicate[1].insert(self.key(route.vertices[route.vertices.len() - 2]));
+                }
+                if clusters.facing_ports.is_some() {
+                    let [source, target] = route.edge.owners;
+                    if target == owners[1]
+                        && clusters.members[0].is_some_and(|members| members.contains(&source))
+                    {
+                        ports.cluster_shared[1]
+                            .insert(self.key(route.vertices[route.vertices.len() - 2]));
+                    }
+                    if source == owners[0]
+                        && clusters.members[1].is_some_and(|members| members.contains(&target))
+                    {
+                        ports.cluster_shared[0].insert(self.key(route.vertices[1]));
+                    }
                 }
                 for &vertex in &route.vertices {
                     step(work)?;

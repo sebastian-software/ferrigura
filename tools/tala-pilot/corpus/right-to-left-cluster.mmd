@@ -1,0 +1,7 @@
+flowchart RL
+    up0[Step 0] --> up1[Step 1] --> gateway[Gateway]
+    gateway --> part0[Module 0] --> join[Merge]
+    gateway --> part1[Module 1] --> join[Merge]
+    join --> fan[Distribute]
+    fan --> leaf0[Leaf 0]
+    fan --> leaf1[Leaf 1]

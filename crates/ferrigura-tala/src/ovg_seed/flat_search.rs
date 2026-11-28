@@ -24,9 +24,15 @@ mod fan_lanes;
 pub use assignment::MaterializedRoute;
 pub use detours::refine_ordinary_detours;
 pub use fan_lanes::refine_ordinary_fan_lanes;
+mod cluster_branching;
+mod cluster_search;
 mod flavors;
 mod flight;
 mod frames;
+pub(crate) use cluster_branching::{BranchTopology, fix_cluster_edge_branching};
+pub(crate) use cluster_search::RoutingCluster;
+use cluster_search::{ClusterLookup, ClusterPolicy};
+pub(crate) use flavors::FixedPath;
 pub use flavors::{FixedLoop, Flavor, FlavorRoutes, RouteChoice, RouteStrategy, order_routes};
 use frames::{FrameRouting, RouteFrames};
 mod history;
@@ -230,6 +236,7 @@ pub struct FlatSearch<'a> {
     adjacency: VisibilityAdjacency<'a>,
     is_center: Vec<bool>,
     frames: Option<FrameRouting<'a>>,
+    clusters: ClusterLookup,
 }
 
 impl<'a> FlatSearch<'a> {
@@ -312,7 +319,13 @@ impl<'a> FlatSearch<'a> {
             adjacency: VisibilityAdjacency::new(graph)?,
             is_center,
             frames,
+            clusters: ClusterLookup::default(),
         })
+    }
+
+    pub(crate) fn set_clusters(&mut self, clusters: Vec<RoutingCluster>) -> Result<(), Error> {
+        self.clusters = ClusterLookup::new(self.nodes.len(), clusters)?;
+        Ok(())
     }
 
     /// Calculates the first weighted search of a flat routing flavor, before
@@ -360,11 +373,12 @@ impl<'a> FlatSearch<'a> {
         let [source, target] = owners.map(|index| self.nodes.get(index));
         let source = source.ok_or(Error::InvalidGraph)?;
         let target = target.ok_or(Error::InvalidGraph)?;
+        let clusters = self.clusters.policy(owners, self.nodes);
         let axes = ideal_turn_axes(source, target);
         let turns = TurnPolicy {
             axes: &axes,
             cost: self.weights.turn,
-            even_arranged_source_cluster: false,
+            even_arranged_source_cluster: clusters.even_arranged_source,
         };
         for _ in &self.nodes[self.nearby..] {
             step(work)?;
@@ -381,7 +395,7 @@ impl<'a> FlatSearch<'a> {
         }
         let blocked = self.shared_base_port_coordinates(source_ports, target_ports);
         let used = if let Some((history, _)) = &history {
-            history.used_ports(owners, centers, work)?
+            history.used_ports(owners, centers, &clusters, work)?
         } else {
             UsedPorts::default()
         };
@@ -399,6 +413,7 @@ impl<'a> FlatSearch<'a> {
                 .as_ref()
                 .map(|frames| frames.route(owners, work))
                 .transpose()?,
+            clusters,
         };
         scratch.find(
             &self.adjacency,
@@ -442,6 +457,7 @@ struct RouteCost<'a, 'h, 'g> {
     history: Option<(&'h mut RouteHistory<'g>, &'h OrdinaryEdge)>,
     used: UsedPorts,
     frames: Option<RouteFrames<'a>>,
+    clusters: ClusterPolicy<'a>,
 }
 
 impl RouteCost<'_, '_, '_> {
@@ -555,12 +571,28 @@ impl RouteCost<'_, '_, '_> {
 
     fn endpoint_penalty(&self, index: usize, side: usize) -> f64 {
         let vertex = &self.routing.graph.vertices[index];
-        let mut penalty = if self.used.duplicate[side].contains(&point_key(vertex.point)) {
-            BASICALLY_INFINITY
-        } else {
-            1.0
-        };
-        match port(vertex, self.owners[side]) {
+        let key = point_key(vertex.point);
+        let mut penalty =
+            if self.clusters.facing_ports.is_none() && self.used.duplicate[side].contains(&key) {
+                BASICALLY_INFINITY
+            } else {
+                1.0
+            };
+        let owner = self.owners[side];
+        let metadata = port(vertex, owner);
+        if let Some(facing) = self.clusters.facing_ports {
+            let shared = &self.used.cluster_shared[side];
+            if !shared.is_empty() && !shared.contains(&key) {
+                penalty += 2.0 * self.routing.weights.turn;
+            }
+            let slots = &self.routing.graph.ports_by_node[owner][..SLOTS_PER_RECTANGLE];
+            if !slots.contains(&index)
+                || !metadata.is_some_and(|port| port.sides & facing[side] != 0)
+            {
+                penalty += 2.0 * self.routing.weights.turn;
+            }
+        }
+        match metadata {
             Some(metadata) if metadata.center => {
                 if !self.used.symmetrical.contains(&index) {
                     penalty += 1.0;

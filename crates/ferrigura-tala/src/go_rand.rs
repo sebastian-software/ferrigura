@@ -43,7 +43,7 @@ impl GoRand {
         }
     }
 
-    fn int63(&mut self) -> u64 {
+    pub(crate) fn int63(&mut self) -> u64 {
         self.tap = previous_index(self.tap);
         self.feed = previous_index(self.feed);
         let next = self.state[self.feed].wrapping_add(self.state[self.tap]);

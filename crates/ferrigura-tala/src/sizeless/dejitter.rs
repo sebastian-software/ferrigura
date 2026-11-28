@@ -49,8 +49,21 @@ pub fn dejitter(
     nodes: &mut [NodeGeometry],
     paths: &mut [Vec<Point>],
 ) -> Result<bool, Error> {
-    let scorer = EdgeCost::new(graph, nodes, cell_size(nodes), node_order)?;
-    adjust_routes(graph, owners, node_order, nodes, paths, &scorer, None)
+    dejitter_with_topology(
+        graph,
+        owners,
+        node_order,
+        nodes,
+        paths,
+        DejitterTopology::default(),
+    )
+}
+
+#[derive(Default)]
+pub(crate) struct DejitterTopology<'a> {
+    pub cluster_nodes: &'a [bool],
+    pub tree_nodes: &'a [bool],
+    pub incident_order: Option<&'a [Vec<usize>]>,
 }
 
 /// Adjusts ordinary compound rectangles and their incident paths after the
@@ -100,9 +113,41 @@ pub fn dejitter_compound_routes(
         &routing_order.nodes,
         nodes,
         paths,
-        &scorer,
-        Some((&compound, &routing_order.incident)),
+        RouteAdjustment {
+            scorer: &scorer,
+            compound: Some((&compound, &routing_order.incident)),
+            topology: DejitterTopology::default(),
+        },
     )
+}
+
+pub(crate) fn dejitter_with_topology(
+    graph: &Graph,
+    owners: &[[usize; 2]],
+    node_order: &[usize],
+    nodes: &mut [NodeGeometry],
+    paths: &mut [Vec<Point>],
+    topology: DejitterTopology<'_>,
+) -> Result<bool, Error> {
+    let scorer = EdgeCost::new(graph, nodes, cell_size(nodes), node_order)?;
+    adjust_routes(
+        graph,
+        owners,
+        node_order,
+        nodes,
+        paths,
+        RouteAdjustment {
+            scorer: &scorer,
+            compound: None,
+            topology,
+        },
+    )
+}
+
+struct RouteAdjustment<'a> {
+    scorer: &'a EdgeCost,
+    compound: Option<(&'a Compound<'a>, &'a [Vec<usize>])>,
+    topology: DejitterTopology<'a>,
 }
 
 fn adjust_routes(
@@ -111,9 +156,13 @@ fn adjust_routes(
     node_order: &[usize],
     nodes: &mut [NodeGeometry],
     paths: &mut [Vec<Point>],
-    scorer: &EdgeCost,
-    routed_compound: Option<(&Compound<'_>, &[Vec<usize>])>,
+    adjustment: RouteAdjustment<'_>,
 ) -> Result<bool, Error> {
+    let RouteAdjustment {
+        scorer,
+        compound: routed_compound,
+        topology,
+    } = adjustment;
     order_ranks(nodes.len(), node_order)?;
     if nodes.len() != graph.nodes.len()
         || owners.len() != paths.len()
@@ -130,6 +179,12 @@ fn adjust_routes(
                     .iter()
                     .any(|point| !point.x.is_finite() || !point.y.is_finite())
         })
+        || [topology.cluster_nodes, topology.tree_nodes]
+            .iter()
+            .any(|members| !members.is_empty() && members.len() != nodes.len())
+        || topology
+            .incident_order
+            .is_some_and(|incident| incident.len() != nodes.len())
     {
         return Err(Error::InvalidGraph);
     }
@@ -161,6 +216,21 @@ fn adjust_routes(
                 })
                 .collect();
         }
+    } else if let Some(order) = topology.incident_order {
+        for (edges, original) in adjacent.iter_mut().zip(order) {
+            if edges.len() != original.len() {
+                return Err(Error::InvalidGraph);
+            }
+            let mut ranked = Vec::with_capacity(edges.len());
+            for &slot in original {
+                let endpoint = edges
+                    .iter()
+                    .position(|endpoint| endpoint.edge == slot)
+                    .ok_or(Error::InvalidGraph)?;
+                ranked.push(edges.swap_remove(endpoint));
+            }
+            *edges = ranked;
+        }
     }
     let compound = routed_compound.map(|(compound, _)| compound);
     let mut workspace = Workspace {
@@ -174,12 +244,19 @@ fn adjust_routes(
     };
     let mut changed = false;
     for &node in node_order {
-        if compound.is_some_and(|compound| compound.is_frame(node)) {
+        if topology.cluster_nodes.get(node) == Some(&true)
+            || topology.tree_nodes.get(node) == Some(&true)
+            || compound.is_some_and(|compound| compound.is_frame(node))
+        {
             continue;
         }
         let previous = scorer.symmetry(node, &workspace.nodes, &mut workspace.work)?;
         let endpoints = &adjacent[node];
         for &endpoint in endpoints {
+            let other = owners[endpoint.edge][usize::from(!endpoint.reverse)];
+            if topology.cluster_nodes.get(other) == Some(&true) {
+                continue;
+            }
             let path = &workspace.paths[endpoint.edge];
             let Some((axis, amount)) = jitter(endpoint, path) else {
                 continue;

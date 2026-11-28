@@ -46,17 +46,26 @@ pub use self::{
         refined_flat_from_measurements, refined_split_flat_from_measurements,
         sized_phase_from_measurements, sized_transition_from_measurements,
     },
-    refinement::{refine_flat_component, refinement_snapshots},
+    refinement::{RefinementSnapshot, refine_flat_component, refinement_snapshots},
     sized_candidates::{
-        FrameAbduction, FrameScoring, RelativeBody, first_sized_candidates,
-        first_sized_candidates_with_frames, first_sized_compaction, first_sized_edge_costs,
-        first_sized_frame_edge_costs, first_sized_move, first_sized_pass,
+        FrameAbduction, FrameScoring, RelativeBody, SizedCandidates, SizedStep,
+        first_sized_candidates, first_sized_candidates_with_frames, first_sized_compaction,
+        first_sized_edge_costs, first_sized_frame_edge_costs, first_sized_move, first_sized_pass,
         first_sized_pass_with_proximity, optimize_sized_frames, optimize_sized_phase,
         optimize_sized_with_proximity, sized_phase_snapshots,
     },
     sized_cost::FrameDescendant,
     transition::{transition_to_sized, transition_with_nears},
 };
+pub(crate) use refinement::Stage as RefinementStage;
+pub(crate) use refinement::{
+    ClusterMember, ClusterRefinement, RefinementTopology, refine_component,
+};
+pub(crate) use sized_candidates::{
+    first_sized_candidates_with_clusters, optimize_sized_with_cluster_candidates,
+    sized_phase_snapshots_with_clusters,
+};
+pub(crate) use sized_cost::clusters::ClusterLink;
 
 /// Projects sibling and entity order into the prepared component's node indices.
 #[derive(Clone, Copy)]

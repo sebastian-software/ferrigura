@@ -20,6 +20,7 @@ fn bodies(points: &[Point]) -> Vec<NodeGeometry> {
 
 fn edge(neighbor: usize, incoming: bool) -> IncidentEdge {
     IncidentEdge {
+        index: 0,
         neighbor,
         directed: true,
         outgoing: !incoming,
@@ -46,6 +47,7 @@ fn fixture(n: usize, incoming: &[bool]) -> EdgeCost {
         herd_fences: [0.0; 4],
         fixed_herds: Vec::new(),
         frames: None,
+        clusters: Vec::new(),
     }
 }
 

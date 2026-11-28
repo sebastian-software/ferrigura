@@ -168,6 +168,7 @@ fn matches_every_pinned_go_raw_observatory_route() {
             assert_eq!(owners, expected.owners, "{}", fixture.name);
             let strategy = match choice.strategy {
                 RouteStrategy::Loop => "loop",
+                RouteStrategy::Tree => "tree",
                 RouteStrategy::Slingshot => {
                     slingshot += 1;
                     "slingshot"
