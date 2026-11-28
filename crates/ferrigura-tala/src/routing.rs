@@ -91,6 +91,14 @@ fn layout_arrowheads(edge: &Edge) -> [bool; 2] {
     ]
 }
 
+fn rectangle_loops_in_routing_order<'a>(
+    node: &NodeGeometry,
+    edges: impl IntoIterator<Item = &'a Edge>,
+    arrowheads: impl Fn(&Edge) -> [bool; 2],
+) -> Vec<(usize, [Point; 5])> {
+    corner_loops_in_routing_order(node, edges, arrowheads, PortShape::Square)
+}
+
 fn corner_loops_in_routing_order<'a>(
     node: &NodeGeometry,
     edges: impl IntoIterator<Item = &'a Edge>,

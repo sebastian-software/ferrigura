@@ -16,7 +16,7 @@ use super::search::{
     BASICALLY_INFINITY, SearchRoute, SearchScratch, Transition, TurnPolicy, ideal_turn_axes,
 };
 use super::slingshot::{Orientation, VisibilityAdjacency, step};
-use super::{LinkedVisibility, PortOwner, PortShape, point_key};
+use super::{LinkedVisibility, PortOwner, PortShape, Vertex, point_key};
 
 mod assignment;
 mod detours;
