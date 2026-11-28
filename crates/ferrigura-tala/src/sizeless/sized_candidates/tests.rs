@@ -398,7 +398,7 @@ fn simple_sized_optimizer(graph: &Graph, seed: i64) -> SizedOptimizer {
         node(2, 200.0, 0.0, 50.0),
         node(3, 400.0, 100.0, 50.0),
     ];
-    let loops = super::super::transition::loop_reservations(graph, &bodies);
+    let loops = super::super::transition::loop_reservations(graph, &bodies, false);
     let gaps = super::super::transition::edge_gaps(graph, &loops).unwrap();
     let state = Transition {
         nodes: bodies,
