@@ -118,6 +118,8 @@ jobs:
           GOWORK: 'off'
         run: |
           node tools/tala-pilot/check-source-reset-clusters.mjs .tala-reference
+          node tools/tala-pilot/check-source-cluster-discovery.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-assign-nears.mjs .tala-reference
           node tools/tala-pilot/check-source-herds.mjs .tala-reference
           cargo test --locked -p ferrigura-tala layout_graph::source_views::cluster_lifecycle::tests

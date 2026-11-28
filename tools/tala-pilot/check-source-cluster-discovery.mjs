@@ -1,0 +1,42 @@
+// Compare guarded cluster discovery with the pinned Go engine.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const [source, rust] = process.argv.slice(2).map((path) => resolve(path));
+assert(source && rust, 'usage: node check-source-cluster-discovery.mjs <D2 checkout> <Rust>');
+const reference = await readFile(new URL('reference/build.sh', import.meta.url), 'utf8');
+const pin = /^pin=([a-f0-9]{40})$/m.exec(reference)?.[1];
+assert(pin, 'The reference must declare a D2 pin.');
+const options = { encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000 };
+assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { ...options, cwd: source }).trim(), pin);
+const scratch = await mkdtemp(join(tmpdir(), 'tala-cluster-discovery-'));
+const pkg = 'd2layouts/d2talalayout/internal/grouping';
+try {
+  const probe = join(scratch, 'probe.go');
+  const overlay = join(scratch, 'overlay.json');
+  await copyFile(new URL('trace-source-cluster-discovery.go.txt', import.meta.url), probe);
+  await writeFile(overlay, JSON.stringify({
+    Replace: { [join(source, pkg, 'pilot_cluster_discovery_test.go')]: probe },
+  }));
+  const reference = execFileSync('go', [
+    'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run',
+    '^TestPilotSourceClusterDiscovery$', '-v', `./${pkg}`,
+  ], { ...options, cwd: source, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
+  const prefix = 'TALA_SOURCE_CLUSTER_DISCOVERY ';
+  const expected = reference.split('\n').filter((line) => line.startsWith(prefix))
+    .map((line) => JSON.parse(line.slice(prefix.length)));
+  assert.equal(expected.length, 103);
+  const results = JSON.parse(execFileSync(rust, ['--source-cluster-discovery'], {
+    ...options, input: JSON.stringify(expected.map(({ input }) => input)),
+  }));
+  assert.equal(results.length, expected.length);
+  for (const [index, { name, expected: capture }] of expected.entries()) {
+    assert.deepEqual(results[index], capture, name);
+  }
+  console.log(`Matched ${results.length} live source cluster indexes and guarded work totals.`);
+} finally {
+  await rm(scratch, { recursive: true, force: true });
+}

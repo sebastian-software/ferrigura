@@ -14,6 +14,7 @@ use crate::{Point, ovg_seed::D2ShapeKind, route_output::Anchor};
 mod abduction;
 pub(super) use abduction::Endpoint;
 mod clone;
+pub(super) mod cluster_discovery;
 mod cluster_lifecycle;
 mod common_uncles;
 pub(crate) use clone::CloneError;

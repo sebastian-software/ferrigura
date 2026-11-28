@@ -52,6 +52,8 @@ mod topology;
 pub(crate) use ancestry::Ownership;
 pub(crate) use reachability::OwnerViews;
 #[doc(hidden)]
+pub mod source_clusters;
+#[doc(hidden)]
 pub mod source_hierarchy;
 #[doc(hidden)]
 pub mod source_sequences;

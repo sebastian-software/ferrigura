@@ -114,6 +114,15 @@
   "internal/graphbounds/bounds_test.go#TestOutsideLabelFarEdgeIncludedInBounds": [
     "placement::repack::bounds::tests::outside_label_far_edge_is_included_in_bounds"
   ],
+  "internal/grouping/cluster_discovery_parity_test.go#TestClusterDiscoveryIndexMatchesLegacyEdgeScan": [
+    "layout_graph::source_views::cluster_discovery::tests::discovery_matches_the_legacy_scan_for_asymmetric_incidence_and_arrowheads"
+  ],
+  "internal/grouping/cluster_discovery_parity_test.go#TestClusterDiscoveryIndexPreservesLeakyContainerClassification": [
+    "layout_graph::source_views::cluster_discovery::tests::discovery_excludes_a_container_only_when_its_descendant_edge_is_leaky"
+  ],
+  "internal/grouping/cluster_discovery_parity_test.go#TestClusterDiscoveryIndexPreservesSequenceNeighborRecovery": [
+    "layout_graph::source_views::cluster_discovery::tests::discovery_recovers_the_first_sequence_abduction_from_live_incidence"
+  ],
   "internal/grouping/clusters_atomicity_test.go#TestAddClustersPreservesExternalRandomConsumption": [
     "layout_graph::cluster_workspace::tests::preserves_external_random_consumption"
   ],
