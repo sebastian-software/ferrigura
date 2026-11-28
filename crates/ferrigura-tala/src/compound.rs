@@ -166,18 +166,12 @@ struct FinishedSeed {
     clusters: Vec<RoutingCluster>,
 }
 
-enum CompoundGrouping {
-    Ungrouped,
-    Root,
-    Nested,
-}
-
 struct CompoundWorkspace<'a> {
     input: &'a Graph,
     translated: LayoutGraph,
     order: CompoundRoutingOrder,
     global: LayoutGraph,
-    grouping: CompoundGrouping,
+    grouped: bool,
 }
 
 impl<'a> CompoundWorkspace<'a> {
@@ -195,26 +189,21 @@ impl<'a> CompoundWorkspace<'a> {
             return Err(Error::UnsupportedGraph);
         }
         let topology = translated.tree_preprocess()?;
-        let discovered = translated.leaf_clusters(&topology, &[])?;
-        let grouping = match discovered.clusters.as_slice() {
-            [] => CompoundGrouping::Ungrouped,
-            clusters if clusters.iter().any(|cluster| cluster.container.is_some()) => {
-                CompoundGrouping::Nested
-            }
-            _ => CompoundGrouping::Root,
-        };
-        let global = match grouping {
-            CompoundGrouping::Ungrouped => translated.reordered(&order.nodes, &order.edges)?,
-            CompoundGrouping::Root | CompoundGrouping::Nested => {
-                restored_graph(&translated, &order, &order.nodes, &order.edges)?
-            }
+        let grouped = !translated
+            .leaf_clusters(&topology, &[])?
+            .clusters
+            .is_empty();
+        let global = if grouped {
+            restored_graph(&translated, &order, &order.nodes, &order.edges)?
+        } else {
+            translated.reordered(&order.nodes, &order.edges)?
         };
         Ok(Self {
             input,
             translated,
             order,
             global,
-            grouping,
+            grouped,
         })
     }
 
@@ -518,18 +507,13 @@ impl<'a> CompoundWorkspace<'a> {
         seed: i64,
         mut orientation: OrientationTrial,
     ) -> Result<Scored<FinishedSeed>, Error> {
-        let (mut nodes, clusters) = match self.grouping {
-            CompoundGrouping::Ungrouped => (
+        let (mut nodes, clusters) = if self.grouped {
+            grouped_compound_routing_geometry(self.input, &self.translated, seed, &mut orientation)?
+        } else {
+            (
                 compound_routing_bodies_for_trial(self.input, seed, &mut orientation)?,
                 Vec::new(),
-            ),
-            CompoundGrouping::Root => grouped_compound_routing_geometry(
-                self.input,
-                &self.translated,
-                seed,
-                &mut orientation,
-            )?,
-            CompoundGrouping::Nested => return Err(Error::UnsupportedGraph),
+            )
         };
         let mut work = MAX_ROUTE_WORK;
         let mut paths = self.route(&nodes, None, &clusters, &mut work)?;

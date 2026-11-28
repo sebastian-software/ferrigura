@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 
@@ -23,7 +23,9 @@ const reference = resolve(values.reference);
 const ferrigura = resolve(values.ferrigura);
 const rust = resolve(values.rust);
 const fixtures = fileURLToPath(new URL('fixtures/', import.meta.url));
-const available = (await readdir(fixtures)).filter((name) => name.endsWith('.mmd')).sort();
+const available = (await readdir(fixtures, { recursive: true }))
+  .filter((name) => name.endsWith('.mmd'))
+  .sort();
 const selected = values.case ?? available;
 assert(selected.length > 0, 'No flowchart fixtures');
 assert.equal(new Set(selected).size, selected.length, 'A fixture was selected more than once');
@@ -57,6 +59,13 @@ try {
       results.push({ name, status: 'geometry-mismatch', ...difference });
       continue;
     }
+    if (dirname(name) === 'nested-clusters') {
+      const seededDifference = compareCompoundSeeds(measured);
+      if (seededDifference) {
+        results.push({ name, ...seededDifference });
+        continue;
+      }
+    }
     const capturePath = join(temp, 'reference.json');
     await writeFile(capturePath, capture);
     let expectedSvg;
@@ -86,6 +95,30 @@ console.log(
   )
 );
 process.exitCode = passed === results.length ? 0 : 1;
+
+function compareCompoundSeeds(measured) {
+  const graph = JSON.parse(measured);
+  for (const seed of [1, 2, 3]) {
+    let expected;
+    try {
+      expected = geometry(JSON.parse(run(reference, ['--seed', String(seed)], measured)));
+    } catch (error) {
+      return { status: 'oracle-seed-error', seed, detail: diagnostic(error) };
+    }
+    let actual;
+    try {
+      actual = geometry(
+        JSON.parse(run(rust, ['--compound-layout-selected'], JSON.stringify({ graph, seed })))
+          .layout
+      );
+    } catch (error) {
+      return { status: 'rust-seed-error', seed, detail: diagnostic(error) };
+    }
+    const difference = firstDifference(expected, actual);
+    if (difference) return { status: 'seed-geometry-mismatch', seed, ...difference };
+  }
+  return null;
+}
 
 function run(binary, args, input) {
   return execFileSync(binary, args, {
