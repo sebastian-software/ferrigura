@@ -22,6 +22,7 @@ const FIRST_SPILL_ID: i64 = 1 << 32;
 const LABEL_PADDING: f64 = 5.0;
 
 mod ancestry;
+pub(crate) mod body_movement;
 mod compound_placement;
 pub(crate) use compound_placement::orientation::OrientationTrial;
 pub(crate) mod geometry;
@@ -523,7 +524,7 @@ pub fn cluster_cleanup_checkpoint(
     let mut workspace =
         cluster_workspace::ClusterWorkspace::collapse(&graph, &trees, &[], seed, &mut random)?;
     workspace.apply_placement_capture(&graph, placed)?;
-    workspace.expand();
+    workspace.expand()?;
     Ok(workspace.capture(&graph))
 }
 
@@ -800,7 +801,7 @@ pub fn grouped_compound_refinement_checkpoint(
     translated.prescale();
     let (mut grouped, refinement) =
         refine_grouped_compound(&translated, seed, true, &mut OrientationTrial::default())?;
-    grouped.expand();
+    grouped.expand()?;
     let cleanup = grouped.capture(&translated);
     pad_grouped_compound(&mut grouped)?;
     Ok(Capture {
