@@ -215,7 +215,11 @@ fn layout_measured(graph: &Graph, run: &seed_selection::LayoutRun<'_>) -> Result
     {
         return Err(Error::InvalidGraph);
     }
-    let translated = layout_graph::LayoutGraph::translate(graph)?;
+    let cancel = || (run.cancelled)().then_some(limits::CancelReason::Cancelled);
+    let translated = layout_graph::LayoutGraph::translate_with_cancellation(
+        graph,
+        limits::Cancellation::Poll(&cancel),
+    )?;
     let shaped = translated
         .nodes
         .iter()
