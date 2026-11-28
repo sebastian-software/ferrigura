@@ -1,0 +1,277 @@
+{
+  "direction": "LR",
+  "edges": [
+    {
+      "id": "L_A_B_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "A",
+      "sourceArrow": false,
+      "target": "B",
+      "targetArrow": true
+    },
+    {
+      "id": "L_B_C_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "B",
+      "sourceArrow": false,
+      "target": "C",
+      "targetArrow": true
+    },
+    {
+      "id": "L_C_A_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "C",
+      "sourceArrow": false,
+      "target": "A",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Frame_Peer0_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Frame",
+      "sourceArrow": false,
+      "target": "Peer0",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Frame_Peer2_0",
+      "label": "Event 1",
+      "labelHeight": 21.0,
+      "labelWidth": 69.21875,
+      "source": "Frame",
+      "sourceArrow": false,
+      "target": "Peer2",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Frame_Peer1_0",
+      "label": "Event 2",
+      "labelHeight": 21.0,
+      "labelWidth": 71.265625,
+      "source": "Frame",
+      "sourceArrow": false,
+      "target": "Peer1",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Peer0_Peer1_0",
+      "label": "Event 3",
+      "labelHeight": 21.0,
+      "labelWidth": 71.625,
+      "source": "Peer0",
+      "sourceArrow": false,
+      "target": "Peer1",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Peer0_Frame_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Peer0",
+      "sourceArrow": false,
+      "target": "Frame",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Peer0_Frame_2",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Peer0",
+      "sourceArrow": false,
+      "target": "Frame",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Peer0_Peer2_0",
+      "label": "Event 4",
+      "labelHeight": 21.0,
+      "labelWidth": 72.1875,
+      "source": "Peer0",
+      "sourceArrow": false,
+      "target": "Peer2",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Peer0_Peer1_2",
+      "label": "Event 5",
+      "labelHeight": 21.0,
+      "labelWidth": 71.75,
+      "source": "Peer0",
+      "sourceArrow": false,
+      "target": "Peer1",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Peer0_Peer2_2",
+      "label": "Event 6",
+      "labelHeight": 21.0,
+      "labelWidth": 71.953125,
+      "source": "Peer0",
+      "sourceArrow": false,
+      "target": "Peer2",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Campus_Outside1_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Campus",
+      "sourceArrow": false,
+      "target": "Outside1",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Outside1_Outside2_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Outside1",
+      "sourceArrow": false,
+      "target": "Outside2",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Outside2_Campus_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Outside2",
+      "sourceArrow": false,
+      "target": "Campus",
+      "targetArrow": true
+    }
+  ],
+  "nodes": [
+    {
+      "direction": null,
+      "height": 0.0,
+      "id": "Campus",
+      "isGroup": true,
+      "label": "Campus",
+      "labelHeight": 17.0,
+      "labelWidth": 50.359375,
+      "parentId": null,
+      "shape": "rect",
+      "width": 0.0
+    },
+    {
+      "direction": null,
+      "height": 0.0,
+      "id": "Frame",
+      "isGroup": true,
+      "label": "Frame",
+      "labelHeight": 17.0,
+      "labelWidth": 38.765625,
+      "parentId": "Campus",
+      "shape": "rect",
+      "width": 0.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "A",
+      "isGroup": false,
+      "label": "A",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Frame",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "B",
+      "isGroup": false,
+      "label": "B",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Frame",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "C",
+      "isGroup": false,
+      "label": "C",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Frame",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 148.0,
+      "id": "Peer0",
+      "isGroup": false,
+      "label": "Peer0",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Campus",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 88.0,
+      "id": "Peer2",
+      "isGroup": false,
+      "label": "Peer2",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Campus",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 88.0,
+      "id": "Peer1",
+      "isGroup": false,
+      "label": "Peer1",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Campus",
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "Outside1",
+      "isGroup": false,
+      "label": "Outside1",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": null,
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "Outside2",
+      "isGroup": false,
+      "label": "Outside2",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": null,
+      "shape": "squareRect",
+      "width": 152.0
+    }
+  ]
+}

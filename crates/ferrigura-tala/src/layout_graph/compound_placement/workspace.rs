@@ -67,12 +67,7 @@ pub(in crate::layout_graph) fn place_grouped(
     }
     let mut clusters =
         ClusterWorkspace::collapse(graph, topology, &[], seed, &mut GoRand::new(seed))?;
-    if clusters.clusters.is_empty()
-        || clusters
-            .clusters
-            .iter()
-            .any(|cluster| cluster.container.is_some())
-    {
+    if clusters.clusters.is_empty() {
         return Err(Error::UnsupportedGraph);
     }
     let active = clusters.project_layout(graph)?;

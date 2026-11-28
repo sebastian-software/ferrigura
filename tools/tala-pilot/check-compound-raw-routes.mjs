@@ -24,6 +24,13 @@ const groups = JSON.parse(
 for (const fixture of groups) {
   fixtures.push({ name: fixture.name, input: JSON.stringify(measured(fixture)), grouped: true });
 }
+for (const name of ['with-separated-cluster-lanes', 'with-clustered-straight-candidate']) {
+  const input = await readFile(
+    new URL(`fixtures/nested-clusters/${name}.measured.json`, import.meta.url),
+    'utf8'
+  );
+  fixtures.push({ name, input, grouped: true });
+}
 for (const { name: fixture, input, grouped } of fixtures) {
   const options = { input, encoding: 'utf8', timeout: 60_000, maxBuffer: 64_000_000 };
   const graph = JSON.parse(input);

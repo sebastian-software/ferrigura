@@ -189,6 +189,7 @@ pub(crate) struct ScopedCosts<'a> {
     pub frames: Option<FrameScoring<'a>>,
     pub common_uncles: Vec<Vec<usize>>,
     pub clusters: &'a [Option<ClusterLink>],
+    pub scoped_container: bool,
 }
 
 pub(crate) fn optimize_scoped_bodies(
@@ -209,6 +210,9 @@ pub(crate) fn optimize_scoped_bodies(
         costs.clusters,
     )?;
     optimizer.scorer.set_clusters(costs.clusters);
+    optimizer
+        .scorer
+        .set_scoped_container(costs.scoped_container);
     if let Some(frames) = costs.frames {
         set_frame_metadata(&mut optimizer, frames.ids, frames.abductions)?;
         optimizer

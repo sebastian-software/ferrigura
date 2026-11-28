@@ -98,8 +98,10 @@ impl EdgeCost {
         positions: &[NodeGeometry],
     ) -> Option<(EndpointId, Point)> {
         if let Some(link) = self.clusters.get(edge.index).copied().flatten() {
-            // A collapsed member has no raw container. Its vessel may have one.
+            // A collapsed member has no raw container. Nodes in a local
+            // scope retain their enclosing container even in its flat projection.
             if link.vessel == node
+                || self.scoped_container
                 || self
                     .frames
                     .as_ref()

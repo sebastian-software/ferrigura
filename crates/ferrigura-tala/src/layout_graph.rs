@@ -594,7 +594,7 @@ pub fn compound_node_placement_checkpoint(
     .scopes)
 }
 
-/// Captures the installed root clusters and active bodies after compound placement.
+/// Captures the installed clusters and active bodies after compound placement.
 ///
 /// # Errors
 /// Rejects unsupported grouping and invalid or exhausted placement work.
@@ -752,7 +752,7 @@ fn refined_compound(
     )
 }
 
-/// Records the placed and restored geometry of one rooted grouped compound seed.
+/// Records the placed and restored geometry of one grouped compound seed.
 ///
 /// # Errors
 /// Rejects unsupported grouping and invalid or exhausted placement work.

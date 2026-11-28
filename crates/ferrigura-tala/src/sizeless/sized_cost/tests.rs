@@ -54,6 +54,7 @@ fn fixture(n: usize, incoming: &[bool]) -> EdgeCost {
         frames: None,
         frame_abductions: 0,
         clusters: Vec::new(),
+        scoped_container: false,
     }
 }
 
@@ -107,6 +108,70 @@ fn nested_vessel_keeps_pinned_direction_preference_in_size_aware_scores() {
     assert_eq!(
         (ordinary.direction, ordinary.desired, ordinary.factor),
         (None, 3, 0.3)
+    );
+}
+
+#[test]
+fn flow_uses_raw_container_ownership_of_collapsed_members() {
+    use super::clusters::ClusterLink;
+    use crate::layout_graph::leaf_clusters::Arrangement::Column;
+
+    let mut scorer = fixture(3, &[true, false]);
+    scorer.adjacency[0][1].index = 1;
+    scorer.set_clusters(&[
+        Some(ClusterLink {
+            member: 5,
+            vessel: 1,
+            arrangement: Column,
+            member_offset: Point { x: 0.0, y: 0.0 },
+            member_width: 40.0,
+            member_height: 40.0,
+            other_external: None,
+        }),
+        None,
+    ]);
+    let positions = bodies(&[Point { x: 0.0, y: 160.0 }, Point { x: 0.0, y: 260.0 }]);
+    // In Go's root scope the authored node and detached member both have
+    // no raw container. An enclosing frame removes the member from this vote.
+    assert_eq!(scorer.flow_continuity(0, &positions), 2.0);
+    scorer.set_scoped_container(true);
+    assert_eq!(scorer.flow_continuity(0, &positions), 0.0);
+}
+
+#[test]
+fn resolved_cluster_members_do_not_vote_as_direct_parallel_label_peers() {
+    use super::{clusters::ClusterLink, node_scorer::NodeScoreOptions};
+    use crate::layout_graph::leaf_clusters::Arrangement::Column;
+
+    let mut scorer = fixture(4, &[false; 3]);
+    for (index, edge) in scorer.adjacency[0].iter_mut().enumerate() {
+        edge.index = index;
+        edge.neighbor = 1;
+        edge.labeled = true;
+    }
+    let options = NodeScoreOptions::sized(true);
+    let explicit = scorer.prepare_direction(0, options);
+    assert_eq!((explicit.desired, explicit.factor), (-2, 10.0));
+    scorer.set_clusters(&[5, 6, 6].map(|member| {
+        Some(ClusterLink {
+            member,
+            vessel: 1,
+            arrangement: Column,
+            member_offset: Point { x: 0.0, y: 0.0 },
+            member_width: 40.0,
+            member_height: 40.0,
+            other_external: None,
+        })
+    }));
+    let inferred = scorer.prepare_direction(0, options);
+    assert_eq!((inferred.desired, inferred.factor), (3, 0.3));
+    // Resolved label counts still distinguish the individual authored peers.
+    assert_eq!(
+        scorer.adjacency[0]
+            .iter()
+            .map(|edge| edge.paired_labels)
+            .collect::<Vec<_>>(),
+        [1, 2, 2]
     );
 }
 
