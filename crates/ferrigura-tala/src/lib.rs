@@ -15,11 +15,7 @@ pub const GO_LICENSE_TEXT: &str = include_str!("../LICENSE-GO");
 #[doc(hidden)]
 pub const SOURCE_NOTICE: &str = include_str!("../NOTICE.md");
 #[doc(hidden)]
-pub const RELEASE_SOURCE: &str = concat!(
-    "https://github.com/sebastian-software/ferrigura/tree/v",
-    env!("CARGO_PKG_VERSION"),
-    "/crates/ferrigura-tala"
-);
+pub const SOURCE_REVISION: Option<&str> = option_env!("FERRIGURA_TALA_SOURCE_REVISION");
 
 #[doc(hidden)]
 pub mod balance;

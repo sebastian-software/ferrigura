@@ -174,10 +174,15 @@ fn print_layout_licenses() {
     #[cfg(feature = "experimental-tala")]
     {
         println!("TALA (MPL-2.0)\n");
-        println!(
-            "Corresponding release source: {}\n",
-            ferrigura_tala::RELEASE_SOURCE
-        );
+        if let Some(revision) = ferrigura_tala::SOURCE_REVISION {
+            println!(
+                "Corresponding Rust source: https://github.com/sebastian-software/ferrigura/tree/{revision}/crates/ferrigura-tala\n"
+            );
+        } else {
+            println!(
+                "TALA Rust source repository: https://github.com/sebastian-software/ferrigura\n"
+            );
+        }
         println!("{}", ferrigura_tala::SOURCE_NOTICE);
         println!("{}", ferrigura_tala::LICENSE_TEXT);
         println!("Go-compatible random source (BSD-3-Clause)\n");
