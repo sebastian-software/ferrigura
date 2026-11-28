@@ -823,7 +823,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             ferrigura_tala::simplify::simplify_routes(&graph, &mut layout)?;
             serde_json::to_writer(output, &layout)?;
         }
-        Some("--ranked-visibility") => {
+        Some(command @ ("--ranked-visibility" | "--ranked-linked-visibility")) => {
             #[derive(Deserialize)]
             struct Input {
                 nodes: Vec<ferrigura_tala::NodeGeometry>,
@@ -832,21 +832,38 @@ fn main() -> Result<(), Box<dyn Error>> {
                 direction: Option<String>,
                 containers: Vec<bool>,
                 edges: Vec<[usize; 2]>,
+                #[serde(default)]
+                parents: Vec<Option<usize>>,
+                #[serde(default)]
+                incident: Vec<Vec<usize>>,
             }
             let capture: Input = serde_json::from_reader(input)?;
-            serde_json::to_writer(
-                output,
-                &ferrigura_tala::ovg_seed::rectangular_ranked_visibility_seed(
-                    &capture.nodes,
-                    ferrigura_tala::ovg_seed::RankedVisibility {
-                        ids: &capture.ids,
-                        levels: &capture.levels,
-                        direction: capture.direction.as_deref(),
-                        containers: &capture.containers,
-                        edges: &capture.edges,
-                    },
-                )?,
-            )?;
+            let topology = ferrigura_tala::ovg_seed::RankedVisibility {
+                ids: &capture.ids,
+                levels: &capture.levels,
+                direction: capture.direction.as_deref(),
+                containers: &capture.containers,
+                edges: &capture.edges,
+            };
+            if command == "--ranked-linked-visibility" {
+                serde_json::to_writer(
+                    output,
+                    &ferrigura_tala::ovg_seed::rectangular_ranked_compound_linked_visibility(
+                        &capture.nodes,
+                        &capture.parents,
+                        &capture.incident,
+                        topology,
+                    )?,
+                )?;
+            } else {
+                serde_json::to_writer(
+                    output,
+                    &ferrigura_tala::ovg_seed::rectangular_ranked_visibility_seed(
+                        &capture.nodes,
+                        topology,
+                    )?,
+                )?;
+            }
         }
         Some("--compound-rigid") => {
             #[derive(Deserialize)]
@@ -908,7 +925,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--flat-refinement-snapshots, --measured-flat-refinement, --measured-split-flat-refinement, --ovg-seed, ",
                 "--ovg-edge-points, --ovg-boundary-points, --ovg-tunnels, --ovg-links, ",
                 "--candidate-score, --route-output, --raw-routes, --raw-route-flavors, --flat-routes, --flat-layout, --flat-layout-default, --edge-label-placement, ",
-                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-default, --compound-rigid, --ranked-visibility, --compound-finish-positioned, or no argument"
+                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-finish-positioned, or no argument"
             )
             .into());
         }

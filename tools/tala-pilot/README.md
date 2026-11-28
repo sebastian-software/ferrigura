@@ -357,7 +357,9 @@ node tools/tala-pilot/check-rigid-compound.mjs \
 
 The ranked visibility check captures each isolated hierarchy's rectangle ports,
 boundary layers, and rank lanes before merging them into the complete routing
-graph. It checks the ordered vertices and their port ownership metadata.
+graph. It checks the ordered vertices, merged link geometry and port owners.
+Run `check-ranked-raw-routes.mjs` with the `trace-raw-routes.mjs` Go binary
+to verify the subsequent ranked routing flavor and its materialized paths.
 
 ```sh
 node tools/tala-pilot/trace-overlay.mjs \

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from D2 TALA b463ea5, internal/routing/ovg_hierarchy.go.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::{
-    Bounds, PortLines, VisibilitySeed, add_intersections, append_unowned, boundary, key, point_key,
-    ports_in_order, rectangle_bounds, too_close_to_port,
+    Bounds, LinkedVisibility, PortLines, PortOwner, Vertex, VisibilitySeed, add_intersections,
+    append_unowned, boundary, compound_port_inventory, edge_points, key, links, point_key,
+    ports_in_order, rectangle_bounds, too_close_to_port, tunnels,
 };
 use crate::{Error, NodeGeometry, Point};
 
@@ -88,6 +89,142 @@ pub fn rectangular_ranked_visibility_seed(
         }
     }
     Ok(seed)
+}
+
+/// Builds the mixed ordered OVG, including its ordinary nodes and one ranked
+/// group that supplies its own ports and lanes.
+///
+/// # Errors
+/// Rejects inconsistent topology, malformed geometry or excessive work.
+pub fn rectangular_ranked_compound_linked_visibility(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    incident: &[Vec<usize>],
+    topology: RankedVisibility<'_>,
+) -> Result<LinkedVisibility, Error> {
+    let with_ports =
+        compound_port_inventory(nodes.len(), parents, topology.containers, topology.edges)?;
+    if incident.len() != nodes.len()
+        || incident.iter().enumerate().any(|(owner, edges)| {
+            edges.iter().any(|&slot| {
+                !topology
+                    .edges
+                    .get(slot)
+                    .is_some_and(|edge| edge.contains(&owner))
+            })
+        })
+    {
+        return Err(Error::InvalidGraph);
+    }
+    let bounds = rectangle_bounds(nodes)?;
+    let mut ordinary = ports_in_order(
+        nodes,
+        (0..nodes.len())
+            .filter(|&node| with_ports[node] && topology.levels.get(node) == Some(&None)),
+        None,
+    );
+    let hierarchy = rectangular_ranked_visibility_seed(
+        nodes,
+        RankedVisibility {
+            ids: topology.ids,
+            levels: topology.levels,
+            direction: topology.direction,
+            containers: topology.containers,
+            edges: topology.edges,
+        },
+    )?;
+    merge_ports(&mut ordinary, &hierarchy, topology.ids);
+    add_intersections(
+        &mut ordinary.vertices,
+        &bounds,
+        0,
+        Some(topology.containers),
+    );
+    let mut occupied: HashSet<_> = ordinary
+        .vertices
+        .iter()
+        .map(|vertex| point_key(vertex.point))
+        .collect();
+    for vertex in hierarchy
+        .vertices
+        .into_iter()
+        .filter(|vertex| vertex.owners.is_empty())
+    {
+        append_unowned(&mut ordinary.vertices, &mut occupied, vertex.point);
+    }
+    let ordinary_edges: Vec<_> = topology
+        .edges
+        .iter()
+        .copied()
+        .filter(|&[from, to]| topology.levels[from].is_none() || topology.levels[to].is_none())
+        .collect();
+    edge_points::add(
+        &mut ordinary,
+        &bounds,
+        0,
+        &ordinary_edges,
+        Some(topology.containers),
+    );
+    let frames = boundary::Frames {
+        parents,
+        containers: topology.containers,
+    };
+    boundary::add_in_scope(&mut ordinary, &bounds, 0, Some(frames), &[]);
+    let tunnels = tunnels::add_in_scope(
+        ordinary,
+        &bounds,
+        0,
+        topology.edges,
+        Some(frames),
+        Some(incident),
+        (&[], None),
+    );
+    Ok(links::connect_in_scope(
+        tunnels,
+        &bounds,
+        nodes,
+        Some(frames),
+    ))
+}
+
+fn merge_ports(ordinary: &mut VisibilitySeed, hierarchy: &VisibilitySeed, ids: &[i64]) {
+    let mut occupied: HashMap<_, _> = ordinary
+        .vertices
+        .iter()
+        .enumerate()
+        .map(|(slot, vertex)| (point_key(vertex.point), slot))
+        .collect();
+    let mut owners: Vec<_> = (0..ids.len())
+        .filter(|&node| !hierarchy.ports_by_node[node].is_empty())
+        .collect();
+    owners.sort_unstable_by_key(|&node| ids[node]);
+    for owner in owners {
+        for &port in &hierarchy.ports_by_node[owner] {
+            let vertex = &hierarchy.vertices[port];
+            let slot = *occupied.entry(point_key(vertex.point)).or_insert_with(|| {
+                let slot = ordinary.vertices.len();
+                ordinary.vertices.push(Vertex {
+                    point: vertex.point,
+                    owners: Vec::new(),
+                });
+                slot
+            });
+            for metadata in &vertex.owners {
+                let roles = &mut ordinary.vertices[slot].owners;
+                if let Some(previous) = roles.iter_mut().find(|role| role.node == metadata.node) {
+                    previous.sides |= metadata.sides;
+                    previous.center |= metadata.center;
+                } else {
+                    roles.push(PortOwner {
+                        node: metadata.node,
+                        sides: metadata.sides,
+                        center: metadata.center,
+                    });
+                }
+            }
+            ordinary.ports_by_node[owner].push(slot);
+        }
+    }
 }
 
 fn add_lanes(

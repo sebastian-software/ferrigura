@@ -11,6 +11,7 @@ assert(
   'Pass the pinned Go, ranked-visibility Go and Rust binaries.'
 );
 const prefix = 'TALA_PILOT_RANKED_VISIBILITY ';
+const linkedPrefix = 'TALA_PILOT_RANKED_LINKED_VISIBILITY ';
 const rigidWinners = JSON.parse(
   readFileSync(new URL('fixtures/rigid-winners.json', import.meta.url), 'utf8')
 ).slice(0, 2);
@@ -19,6 +20,7 @@ const compounds = orientationFixtures.filter(
 );
 let proposals = 0;
 let vertices = 0;
+let links = 0;
 
 for (const fixture of [...rigidWinners, ...compounds]) {
   const options = {
@@ -47,7 +49,34 @@ for (const fixture of [...rigidWinners, ...compounds]) {
     proposals++;
     vertices += actual.vertices.length;
   }
+  for (const capture of traced.stderr.split('\n').filter((line) => line.startsWith(linkedPrefix))) {
+    const { input, expected } = JSON.parse(capture.slice(linkedPrefix.length));
+    const actual = JSON.parse(
+      execFileSync(rust, ['--ranked-linked-visibility'], {
+        ...options,
+        input: JSON.stringify(input),
+      })
+    );
+    assert.deepEqual(connected(actual), connected(expected), fixture.name);
+    links += actual.links.length;
+  }
 }
 console.log(
-  `Matched ${vertices} ordered visibility vertices and port ownership in ${proposals} ranked Go scopes.`
+  `Matched ${vertices} ordered visibility vertices and ${links} merged links in ${proposals} ranked Go scopes.`
 );
+
+function connected(graph) {
+  const point = (slot) => {
+    const { point, owners } = graph.vertices[slot];
+    return JSON.stringify([
+      point.x,
+      point.y,
+      owners.map(({ node, sides, center }) => [node, sides, center]).sort((a, b) => a[0] - b[0]),
+      graph.centersByNode.indexOf(slot),
+    ]);
+  };
+  return {
+    ports: graph.portsByNode.map((ports) => ports.map(point)),
+    links: graph.links.map((link) => link.map(point).sort().join(' ')).sort(),
+  };
+}

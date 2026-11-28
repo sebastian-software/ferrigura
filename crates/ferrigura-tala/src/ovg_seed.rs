@@ -29,7 +29,10 @@ pub use ports::{
     D2ShapeKind, PortShape, PortSide, PositionedD2Shape, ShapePort, positioned_shape_ports,
     positioned_table_column_port,
 };
-pub use ranked::{RankedVisibility, rectangular_ranked_visibility_seed};
+pub use ranked::{
+    RankedVisibility, rectangular_ranked_compound_linked_visibility,
+    rectangular_ranked_visibility_seed,
+};
 #[doc(hidden)]
 pub mod search;
 #[doc(hidden)]
@@ -95,40 +98,8 @@ pub fn rectangular_compound_visibility_seed(
     edges: &[[usize; 2]],
     stage: CompoundVisibilityStage,
 ) -> Result<VisibilitySeed, Error> {
-    if edges.len() > super::MAX_EDGES {
-        return Err(Error::WorkLimit);
-    }
-    if parents.len() != nodes.len() || containers.len() != nodes.len() {
-        return Err(Error::InvalidGraph);
-    }
+    let with_ports = compound_port_inventory(nodes.len(), parents, containers, edges)?;
     let bounds = rectangle_bounds(nodes)?;
-    let siblings = |index: usize| parents[index].unwrap_or(nodes.len());
-    let mut connected_scopes = vec![false; nodes.len() + 1];
-    for &parent in parents.iter().flatten() {
-        if containers.get(parent) != Some(&true) {
-            return Err(Error::InvalidGraph);
-        }
-    }
-    for index in 0..parents.len() {
-        let mut path = parents[index];
-        let mut depth = 0;
-        while let Some(parent) = path {
-            depth += 1;
-            if depth >= parents.len() {
-                return Err(Error::InvalidGraph);
-            }
-            path = parents[parent];
-        }
-    }
-    for &owner in edges.iter().flatten() {
-        if owner >= nodes.len() {
-            return Err(Error::InvalidGraph);
-        }
-        connected_scopes[siblings(owner)] = true;
-    }
-    let with_ports: Vec<_> = (0..nodes.len())
-        .map(|node| connected_scopes[siblings(node)])
-        .collect();
     let mut seed = visibility_seed(nodes, &bounds, 0, Some(&with_ports), Some(containers), None);
     if !matches!(stage, CompoundVisibilityStage::Seed) {
         edge_points::add(&mut seed, &bounds, 0, edges, Some(containers));
@@ -146,6 +117,48 @@ pub fn rectangular_compound_visibility_seed(
         );
     }
     Ok(seed)
+}
+
+fn compound_port_inventory(
+    node_count: usize,
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+) -> Result<Vec<bool>, Error> {
+    if edges.len() > super::MAX_EDGES {
+        return Err(Error::WorkLimit);
+    }
+    if parents.len() != node_count || containers.len() != node_count {
+        return Err(Error::InvalidGraph);
+    }
+    let siblings = |index: usize| parents[index].unwrap_or(node_count);
+    let mut connected_scopes = vec![false; node_count + 1];
+    for &parent in parents.iter().flatten() {
+        if containers.get(parent) != Some(&true) {
+            return Err(Error::InvalidGraph);
+        }
+    }
+    for index in 0..parents.len() {
+        let mut path = parents[index];
+        let mut depth = 0;
+        while let Some(parent) = path {
+            depth += 1;
+            if depth >= parents.len() {
+                return Err(Error::InvalidGraph);
+            }
+            path = parents[parent];
+        }
+    }
+    for &owner in edges.iter().flatten() {
+        if owner >= node_count {
+            return Err(Error::InvalidGraph);
+        }
+        connected_scopes[siblings(owner)] = true;
+    }
+    let with_ports: Vec<_> = (0..node_count)
+        .map(|node| connected_scopes[siblings(node)])
+        .collect();
+    Ok(with_ports)
 }
 
 /// Builds direct tunnels between positioned rectangular compound endpoints.

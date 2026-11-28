@@ -109,6 +109,22 @@ if (mode === 'tree-routing') {
   execFileSync('gofmt', ['-w', tracedCoordinator]);
   replace[coordinator] = tracedCoordinator;
 }
+if (mode === 'ranked-visibility') {
+  const full = join(root, 'd2layouts/d2talalayout/internal/routing/ovg.go');
+  const traced = join(dest, 'ranked-full-visibility-overlay.go');
+  const linked =
+    '\tif err := ovg.connectPortsToCenter(guard); err != nil {\n\t\treturn nil, err\n\t}\n';
+  await writeFile(
+    traced,
+    replaceOnce(
+      await readFile(full, 'utf8'),
+      linked,
+      linked + '\ttracePilotRankedLinkedVisibility(g, ovg)\n'
+    )
+  );
+  execFileSync('gofmt', ['-w', traced]);
+  replace[full] = traced;
+}
 if (mode === 'placement-bodies') {
   const direct = join(root, 'd2layouts/d2talalayout/internal/placement/direct.go');
   const tracedDirect = join(dest, 'compound-direct-overlay.go');
@@ -140,7 +156,7 @@ function traceRankedVisibility(source) {
   return replaceOnce(
     replaceOnce(source, imports, imports + '\t"encoding/json"\n\t"os"\n'),
     build,
-    build + '\tdefer func() { tracePilotRankedVisibility(g, h, ovg) }()\n'
+    build + '\tdefer func() { tracePilotRankedVisibility(g, h, ovg, false) }()\n'
   );
 }
 
