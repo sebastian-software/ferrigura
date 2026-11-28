@@ -31,11 +31,13 @@ pub mod normalize;
 pub mod ovg_seed;
 mod placement;
 mod placement_axes;
+mod positioned_routes;
 #[doc(hidden)]
 pub mod quality;
 #[doc(hidden)]
 pub mod route_output;
 mod routing;
+pub use positioned_routes::{PositionedLayout, PositionedRoute, PositionedRouteLabel, route_edges};
 #[doc(hidden)]
 pub mod seed_selection;
 #[doc(hidden)]
