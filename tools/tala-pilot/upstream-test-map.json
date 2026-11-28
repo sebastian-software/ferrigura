@@ -221,8 +221,14 @@
   "internal/packing/atomicity_test.go#TestBinPackCancellationInsideRoutedInventoryValidationRestoresExactState": [
     "placement::routed_container::packing::tests::cancellation_during_route_inventory_keeps_all_geometry_and_route_storage"
   ],
+  "internal/packing/correctness_test.go#TestPackCompactsRoutedRectangularContainerWhenEndpointStaysOnOriginalSide": [
+    "placement::routed_container::packing::tests::compacts_an_authored_width_without_moving_the_attached_side"
+  ],
   "internal/packing/correctness_test.go#TestPackDoesNotMoveRoutedChildAttachedToContainer": [
     "placement::routed_container::packing::tests::keeps_the_routed_child_attached_to_the_frame"
+  ],
+  "internal/packing/correctness_test.go#TestPackPreservesFixedRoutedContainerOrigin": [
+    "placement::routed_container::packing::tests::keeps_the_fixed_routed_frame_origin"
   ],
   "internal/packing/correctness_test.go#TestPackPreservesRoutedRectangularContainerWhenShrinkChangesAttachedSide": [
     "placement::routed_container::packing::tests::keeps_the_complete_attached_side_when_the_children_move"
@@ -238,6 +244,9 @@
   ],
   "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxDefersDescendantOnlyRouteToSideConstraints": [
     "placement::routed_container::tests::defers_descendant_only_routes_to_the_ordinary_side_constraints"
+  ],
+  "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxForDescendantRouteBodies": [
+    "placement::routed_container::tests::clipping_preserves_rounded_descendant_route_bodies"
   ],
   "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxForSameSideEndpoint": [
     "placement::routed_container::tests::permits_opposite_side_compaction_with_an_unchanged_attachment"

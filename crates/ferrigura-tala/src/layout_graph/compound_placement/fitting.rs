@@ -140,6 +140,15 @@ fn live_child_bounds(graph: &LayoutGraph, index: usize, bodies: &[NodeGeometry])
     for (&slot, child) in container.children.iter().zip(&children) {
         expand_caption(&mut bounds, &graph.nodes[slot], child);
     }
+    if let Some(origin) = container.children.iter().find_map(|&slot| {
+        let body = &bodies[slot];
+        graph.nodes[slot].fixed_top_left.map(|fixed| Point {
+            x: body.x - fixed.x,
+            y: body.y - fixed.y,
+        })
+    }) {
+        bounds.min = origin;
+    }
     bounds
 }
 
@@ -294,10 +303,21 @@ fn fitted_dimensions(
 ) -> [f64; 2] {
     let [pad_x, pad_y] = [left + right, top + bottom];
     if let Some(label) = &container.label {
-        width = width.max(label.width - pad_x + 4.0 * LABEL_PADDING);
-        height = height.max(label.height - pad_y + 4.0 * LABEL_PADDING);
+        if container.desired_width.is_none() {
+            width = width.max(label.width - pad_x + 4.0 * LABEL_PADDING);
+        }
+        if container.desired_height.is_none() {
+            height = height.max(label.height - pad_y + 4.0 * LABEL_PADDING);
+        }
     }
-    [(width + pad_x).ceil(), (height + pad_y).ceil()]
+    [
+        (width + pad_x)
+            .ceil()
+            .max(container.desired_width.unwrap_or(0.0)),
+        (height + pad_y)
+            .ceil()
+            .max(container.desired_height.unwrap_or(0.0)),
+    ]
 }
 
 #[cfg(test)]
