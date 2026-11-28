@@ -469,6 +469,21 @@ impl SizedOptimizer {
         if spokes.is_empty() || spokes.len() == neighbors.len() {
             return Ok(());
         }
+        let chosen = self.with_spokes_suppressed(node, &spokes, |optimizer| {
+            let candidates = optimizer.candidates(node, temperature, work)?;
+            optimizer.choose_move(node, &candidates.points, false, work, None)
+        })?;
+        self.move_to(node, chosen);
+        // The upstream pass reports the first move, swap and transpose only.
+        Ok(())
+    }
+
+    fn with_spokes_suppressed<T>(
+        &mut self,
+        node: usize,
+        spokes: &[usize],
+        search: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         let original_neighbors = std::mem::take(&mut self.adjacency[node]);
         self.adjacency[node].extend(
             original_neighbors
@@ -476,20 +491,16 @@ impl SizedOptimizer {
                 .copied()
                 .filter(|edge| !spokes.contains(&edge.node)),
         );
-        let original_edges = self.scorer.suppress_spokes(node, &spokes);
+        let original_edges = self.scorer.suppress_spokes(node, spokes);
         let original_gaps = self.state.gaps[node].clone();
-        for spoke in spokes {
+        for &spoke in spokes {
             self.state.gaps[node][spoke].edge_count = 0;
         }
-        let chosen = self
-            .candidates(node, temperature, work)
-            .and_then(|candidates| self.choose_move(node, &candidates.points, false, work, None));
+        let result = search(self);
         self.state.gaps[node] = original_gaps;
         self.adjacency[node] = original_neighbors;
         self.scorer.restore_incident_edges(node, original_edges);
-        self.move_to(node, chosen?);
-        // The upstream pass reports the first move, swap and transpose only.
-        Ok(())
+        result
     }
 }
 

@@ -83,6 +83,12 @@ impl FrameConnection {
     }
 }
 
+pub(super) struct RemovedConnection {
+    slot: usize,
+    neighbor: i64,
+    connection: FrameConnection,
+}
+
 pub(super) struct FrameCosts {
     connections: Vec<Vec<FrameConnection>>,
     frames: Vec<bool>,
@@ -292,6 +298,46 @@ impl FrameCosts {
             && self.contains_frame(b)
             && self.topology.nodes[&self.frame_ids[a]].0
                 == self.topology.nodes[&self.frame_ids[b]].0
+    }
+
+    // Hub re-search removes spokes only from the hub's incidence. Its
+    // connection bounds and symmetry neighbors must use the same ordered view.
+    pub(super) fn remove_connections(
+        &mut self,
+        node: usize,
+        slots: &[usize],
+    ) -> Vec<RemovedConnection> {
+        let adjacent = self
+            .adjacency
+            .get_mut(&self.frame_ids[node])
+            .expect("frame incidence");
+        let connections = &mut self.connections[node];
+        slots
+            .iter()
+            .rev()
+            .map(|&slot| RemovedConnection {
+                slot,
+                neighbor: adjacent.remove(slot),
+                connection: connections.remove(slot),
+            })
+            .collect()
+    }
+
+    pub(super) fn restore_connections(&mut self, node: usize, removed: Vec<RemovedConnection>) {
+        let adjacent = self
+            .adjacency
+            .get_mut(&self.frame_ids[node])
+            .expect("frame incidence");
+        let connections = &mut self.connections[node];
+        for RemovedConnection {
+            slot,
+            neighbor,
+            connection,
+        } in removed.into_iter().rev()
+        {
+            adjacent.insert(slot, neighbor);
+            connections.insert(slot, connection);
+        }
     }
 
     pub(super) fn connection(&self, node: usize, incident: usize) -> &FrameConnection {

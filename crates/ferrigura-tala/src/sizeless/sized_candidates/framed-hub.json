@@ -1,0 +1,361 @@
+{
+  "graph": {
+    "direction": "RL",
+    "edges": [
+      {
+        "id": "e0",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer3",
+        "sourceArrow": false,
+        "target": "Peer1",
+        "targetArrow": true
+      },
+      {
+        "id": "e1",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer3",
+        "sourceArrow": false,
+        "target": "Peer2",
+        "targetArrow": true
+      },
+      {
+        "id": "e2",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer1",
+        "sourceArrow": false,
+        "target": "Peer4",
+        "targetArrow": true
+      },
+      {
+        "id": "e3",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer4",
+        "sourceArrow": false,
+        "target": "Peer5",
+        "targetArrow": true
+      },
+      {
+        "id": "e4",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer5",
+        "sourceArrow": false,
+        "target": "Peer0",
+        "targetArrow": true
+      },
+      {
+        "id": "e5",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer4",
+        "sourceArrow": false,
+        "target": "Frame",
+        "targetArrow": true
+      },
+      {
+        "id": "e6",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer5",
+        "sourceArrow": false,
+        "target": "Peer0",
+        "targetArrow": true
+      },
+      {
+        "id": "e7",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer5",
+        "sourceArrow": false,
+        "target": "Peer0",
+        "targetArrow": true
+      },
+      {
+        "id": "e8",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer1",
+        "sourceArrow": false,
+        "target": "Peer2",
+        "targetArrow": true
+      },
+      {
+        "id": "e9",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer1",
+        "sourceArrow": false,
+        "target": "Peer2",
+        "targetArrow": true
+      },
+      {
+        "id": "e10",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer1",
+        "sourceArrow": false,
+        "target": "Peer4",
+        "targetArrow": true
+      },
+      {
+        "id": "e11",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer1",
+        "sourceArrow": false,
+        "target": "Peer4",
+        "targetArrow": true
+      },
+      {
+        "id": "e12",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer3",
+        "sourceArrow": false,
+        "target": "Peer2",
+        "targetArrow": true
+      },
+      {
+        "id": "e13",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer3",
+        "sourceArrow": false,
+        "target": "Peer1",
+        "targetArrow": true
+      },
+      {
+        "id": "e14",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer3",
+        "sourceArrow": false,
+        "target": "Peer1",
+        "targetArrow": true
+      },
+      {
+        "id": "e15",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer4",
+        "sourceArrow": false,
+        "target": "Peer0",
+        "targetArrow": true
+      },
+      {
+        "id": "e16",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer4",
+        "sourceArrow": false,
+        "target": "Peer0",
+        "targetArrow": true
+      },
+      {
+        "id": "e17",
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "source": "Peer2",
+        "sourceArrow": false,
+        "target": "Peer5",
+        "targetArrow": true
+      }
+    ],
+    "nodes": [
+      {
+        "height": 396,
+        "id": "Frame",
+        "isGroup": false,
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "shape": "rect",
+        "width": 424
+      },
+      {
+        "height": 160,
+        "id": "Peer4",
+        "isGroup": false,
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "shape": "rect",
+        "width": 160
+      },
+      {
+        "height": 160,
+        "id": "Peer1",
+        "isGroup": false,
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "shape": "rect",
+        "width": 160
+      },
+      {
+        "height": 160,
+        "id": "Peer5",
+        "isGroup": false,
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "shape": "rect",
+        "width": 160
+      },
+      {
+        "height": 160,
+        "id": "Peer0",
+        "isGroup": false,
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "shape": "rect",
+        "width": 160
+      },
+      {
+        "height": 160,
+        "id": "Peer3",
+        "isGroup": false,
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "shape": "rect",
+        "width": 160
+      },
+      {
+        "height": 120,
+        "id": "Peer2",
+        "isGroup": false,
+        "label": "",
+        "labelHeight": 0,
+        "labelWidth": 0,
+        "shape": "rect",
+        "width": 120
+      }
+    ]
+  },
+  "seed": 1,
+  "obstacleOrder": [0, 5, 2, 6, 1, 3, 4],
+  "entityOrder": [6, 5, 4, 2, 1, 3, 0],
+  "nears": [[], [], [], [], [], [], []],
+  "herds": [null, null, null, null, null, null, null],
+  "frameIds": [4188185204, 3634444874, 3584112017, 3651222493, 3567334398, 3550556779, 3533779160],
+  "descendants": [
+    {
+      "body": {
+        "height": 97,
+        "id": 3606217047,
+        "position": {
+          "x": 60,
+          "y": 167
+        },
+        "width": 81
+      },
+      "neighbors": [3622994666, 3639772285],
+      "owner": 0,
+      "parent": 4188185204
+    },
+    {
+      "body": {
+        "height": 62,
+        "id": 3622994666,
+        "position": {
+          "x": 274,
+          "y": 274
+        },
+        "width": 90
+      },
+      "neighbors": [3606217047, 3639772285],
+      "owner": 0,
+      "parent": 4188185204
+    },
+    {
+      "body": {
+        "height": 107,
+        "id": 3639772285,
+        "position": {
+          "x": 274,
+          "y": 60
+        },
+        "width": 50
+      },
+      "neighbors": [3622994666, 3606217047],
+      "owner": 0,
+      "parent": 4188185204
+    }
+  ],
+  "abductions": [],
+  "expected": [
+    {
+      "height": 396,
+      "id": "Frame",
+      "width": 424,
+      "x": 1620,
+      "y": 360
+    },
+    {
+      "height": 160,
+      "id": "Peer4",
+      "width": 160,
+      "x": 2160,
+      "y": 540
+    },
+    {
+      "height": 160,
+      "id": "Peer1",
+      "width": 160,
+      "x": 2520,
+      "y": 540
+    },
+    {
+      "height": 160,
+      "id": "Peer5",
+      "width": 160,
+      "x": 2160,
+      "y": 0
+    },
+    {
+      "height": 160,
+      "id": "Peer0",
+      "width": 160,
+      "x": 1800,
+      "y": 0
+    },
+    {
+      "height": 160,
+      "id": "Peer3",
+      "width": 160,
+      "x": 2880,
+      "y": 540
+    },
+    {
+      "height": 120,
+      "id": "Peer2",
+      "width": 120,
+      "x": 2520,
+      "y": 360
+    }
+  ]
+}

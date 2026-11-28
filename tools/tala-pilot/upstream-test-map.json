@@ -332,6 +332,9 @@
   "internal/placement/sized_optimizer_test.go#TestFindClosestUnoccupiedDistanceNoConnections": [
     "sizeless::sized_candidates::tests::finds_the_closest_unoccupied_distance_without_connections"
   ],
+  "internal/placement/sized_optimizer_test.go#TestHubSpokeSuppressionRestoresExactEdgeSliceOnCancellation": [
+    "sizeless::sized_candidates::tests::hub_spoke_suppression_restores_exact_incidence_on_cancellation"
+  ],
   "internal/placement/sized_optimizer_test.go#TestIterPlacementsAroundPoint": [
     "sizeless::sized_candidates::tests::visits_placements_touching_the_offset_point"
   ],
