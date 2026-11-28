@@ -35,6 +35,7 @@ impl VisitError {
         match self {
             Self::ChildOrder(error) => error.into_layout_error(),
             Self::AssignNears(error) => error.into_layout_error(),
+            Self::AssignHerds(error) => error.into_layout_error(),
         }
     }
 }

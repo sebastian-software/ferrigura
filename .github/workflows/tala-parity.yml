@@ -111,7 +111,7 @@ jobs:
         run: |
           node tools/tala-pilot/check-source-hierarchy.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
-      - name: Compare source cluster reset and near assignment with Go
+      - name: Compare source cluster reset, near assignment, and herds with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
           GOTOOLCHAIN: local
@@ -119,8 +119,10 @@ jobs:
         run: |
           node tools/tala-pilot/check-source-reset-clusters.mjs .tala-reference
           node tools/tala-pilot/check-source-assign-nears.mjs .tala-reference
+          node tools/tala-pilot/check-source-herds.mjs .tala-reference
           cargo test --locked -p ferrigura-tala layout_graph::source_views::cluster_lifecycle::tests
           cargo test --locked -p ferrigura-tala layout_graph::source_views::nears::tests
+          cargo test --locked -p ferrigura-tala layout_graph::source_views::herds::tests
       - name: Compare source hub discovery and cancellation with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
