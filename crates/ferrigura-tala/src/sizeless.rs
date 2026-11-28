@@ -128,6 +128,14 @@ impl<'a> Work<'a> {
         self.0.finish().map_err(Self::layout_error)
     }
 
+    fn steps(&mut self, count: usize) -> Result<(), Error> {
+        // A rejected scan retains all the units accepted before the refusal.
+        for _ in 0..count {
+            self.0.step().map_err(Self::layout_error)?;
+        }
+        Ok(())
+    }
+
     const fn layout_error(error: crate::limits::OptimizationError) -> Error {
         match error.kind {
             crate::limits::OptimizationErrorKind::Cancelled(_) => Error::Cancelled,
@@ -291,6 +299,21 @@ struct GridNodeCost<'a> {
 }
 
 impl GridNodeCost<'_> {
+    fn optimizer_score(&self, positions: &[Cell], work: &mut Work) -> Result<f64, Error> {
+        let degree = u64::try_from(self.links.len() + 1).map_err(|_| Error::WorkLimit)?;
+        let size = u64::try_from(positions.len() + 1).map_err(|_| Error::WorkLimit)?;
+        work.0
+            .add_product(degree, size)
+            .map_err(Work::layout_error)?;
+        work.finish()?;
+        // The node scorer uses its own work allowance after the optimizer charge.
+        self.score_at(
+            positions,
+            positions[self.node],
+            &mut Work::new(MAX_OPTIMIZATION_WORK),
+        )
+    }
+
     fn score_at(&self, positions: &[Cell], candidate: Cell, work: &mut Work) -> Result<f64, Error> {
         let at = |node| {
             if node == self.node {
@@ -459,19 +482,30 @@ impl<'a> SizelessOptimizer<'a> {
         cancellation: crate::limits::Cancellation<'_>,
         limit: u64,
     ) -> Result<(), Error> {
-        let mut work = Work::start(cancellation, "sizelessOptimizer.optimize", limit)?;
-        let result = capture_optimizer_bodies(
-            positions.iter().copied(),
-            &mut self.saved_positions,
-            &mut work,
-        )
-        .and_then(|()| {
-            // The source charges the finite-key journal for the work of an occupancy snapshot.
-            for _ in &self.occupied {
-                work.add(1)?;
-            }
-            Ok(())
-        });
+        let mut work = Self::pass_work(cancellation, limit)?;
+        self.pass_guarded(positions, temperature, rng, &mut work)
+    }
+
+    fn pass_work(
+        cancellation: crate::limits::Cancellation<'_>,
+        limit: u64,
+    ) -> Result<Work<'_>, Error> {
+        Work::start(cancellation, "sizelessOptimizer.optimize", limit)
+    }
+
+    fn pass_guarded(
+        &mut self,
+        positions: &mut [Cell],
+        temperature: f64,
+        rng: &mut GoRand,
+        work: &mut Work<'_>,
+    ) -> Result<(), Error> {
+        let result =
+            capture_optimizer_bodies(positions.iter().copied(), &mut self.saved_positions, work)
+                .and_then(|()| {
+                    // The source charges the finite-key journal for the work of an occupancy snapshot.
+                    work.steps(self.occupied.len())
+                });
         if let Err(error) = result {
             self.saved_positions.clear();
             return Err(error);
@@ -479,24 +513,17 @@ impl<'a> SizelessOptimizer<'a> {
 
         let mut occupied = OccupiedCells {
             cells: &mut self.occupied,
-            log: &mut self.occupied_log,
+            log: Some(&mut self.occupied_log),
         };
         let result = catch_unwind(AssertUnwindSafe(|| {
-            optimize_pass(
-                &self.cost,
-                positions,
-                temperature,
-                rng,
-                &mut occupied,
-                &mut work,
-            )?;
+            optimize_pass(&self.cost, positions, temperature, rng, &mut occupied, work)?;
             work.finish()
         }));
         if !matches!(result, Ok(Ok(()))) {
             positions.copy_from_slice(&self.saved_positions);
             occupied.restore();
         }
-        occupied.log.clear();
+        self.occupied_log.clear();
         self.saved_positions.clear();
         result.unwrap_or_else(|panic| resume_unwind(panic))
     }
@@ -504,7 +531,7 @@ impl<'a> SizelessOptimizer<'a> {
 
 struct OccupiedCells<'a> {
     cells: &'a mut HashMap<Cell, usize>,
-    log: &'a mut Vec<(Cell, Option<usize>)>,
+    log: Option<&'a mut Vec<(Cell, Option<usize>)>>,
 }
 
 impl OccupiedCells<'_> {
@@ -513,11 +540,17 @@ impl OccupiedCells<'_> {
             Some(node) => self.cells.insert(cell, node),
             None => self.cells.remove(&cell),
         };
-        self.log.push((cell, prior));
+        if let Some(log) = &mut self.log {
+            log.push((cell, prior));
+        }
     }
 
     fn restore(&mut self) {
-        for (cell, prior) in self.log.drain(..).rev() {
+        let log = self
+            .log
+            .as_mut()
+            .expect("the placement pass records occupancy changes");
+        for (cell, prior) in log.drain(..).rev() {
             match prior {
                 Some(node) => self.cells.insert(cell, node),
                 None => self.cells.remove(&cell),
@@ -545,7 +578,7 @@ fn optimize_pass(
         .enumerate()
         .filter_map(|(index, &can_move)| can_move.then_some(index))
         .collect();
-    work.add(order.len())?;
+    work.steps(order.len())?;
     rng.shuffle(&mut order, || work.add(1))?;
 
     for node in order {
@@ -564,23 +597,31 @@ fn optimize_pass(
             .iter()
             .map(|edge| edge.node)
             .chain(nearby.iter().copied());
+        work.steps(links.len())?;
         let median = jittered_median(neighbors, positions, temperature, rng, work)?;
+        // The projected raster has no fixed origin. The source visits
+        // every local body to establish this before each search.
+        work.steps(positions.len())?;
         let distance = nearest_distance(median, occupied.cells, work)?;
+        work.steps(positions.len())?;
         let mut candidates = placement_points(median, distance, occupied.cells, work)?;
         rng.shuffle(&mut candidates, || work.add(1))?;
-        positions[node] = preferred_cell(cost, positions, node, &candidates, work)?;
+        move_to_best_cell(cost, positions, node, &candidates, work)?;
 
         if positions[node] == previous {
+            let lowest = cost.prepare(node).optimizer_score(positions, work)?;
+            work.steps(4)?;
             let mut neighbors = swap_candidates(previous, &movable, occupied.cells);
             rng.shuffle(&mut neighbors, || work.add(1))?;
-            if let Some(neighbor) = preferred_swap(cost, positions, node, neighbors, work)? {
-                positions.swap(node, neighbor);
+            if let Some(neighbor) = preferred_swap(cost, positions, node, neighbors, lowest, work)?
+            {
+                swap_cells(positions, node, neighbor, false, work)?;
                 occupied.set(positions[neighbor], Some(neighbor));
             }
         }
         occupied.set(positions[node], Some(node));
     }
-    Ok(())
+    work.finish()
 }
 
 fn jittered_median(
@@ -610,6 +651,7 @@ fn jittered_median(
         &mut work.0,
     )
     .map_err(optimizer_median::MedianError::into_layout_error)?;
+    work.steps(positions.len())?;
     Ok((
         round_cell(center.x + (-temperature + rng.float64() * (2.0 * temperature))),
         round_cell(center.y + (-temperature + rng.float64() * (2.0 * temperature))),
@@ -674,15 +716,43 @@ fn preferred_cell(
     positions: &[Cell],
     node: usize,
     candidates: &[Cell],
-    work: &mut Work,
+    work: &mut Work<'_>,
 ) -> Result<Cell, Error> {
+    let scorer = cost.prepare(node);
+    best_cell(candidates, positions[node], |candidate| {
+        work.add(1)?;
+        scorer.score_at(positions, candidate, work)
+    })
+}
+
+fn move_to_best_cell(
+    cost: &GridCost<'_>,
+    positions: &mut [Cell],
+    node: usize,
+    candidates: &[Cell],
+    work: &mut Work,
+) -> Result<(), Error> {
     let previous = positions[node];
     let scorer = cost.prepare(node);
+    work.steps(1)?;
+    let best = best_cell(candidates, previous, |candidate| {
+        work.add(1)?;
+        move_cell(positions, node, candidate, work)?;
+        scorer.optimizer_score(positions, work)
+    })?;
+    work.finish()?;
+    move_cell(positions, node, best, work)
+}
+
+fn best_cell(
+    candidates: &[Cell],
+    previous: Cell,
+    mut score_at: impl FnMut(Cell) -> Result<f64, Error>,
+) -> Result<Cell, Error> {
     let mut best = None;
     let mut lowest = f64::INFINITY;
     for &candidate in candidates {
-        work.add(1)?;
-        let score = scorer.score_at(positions, candidate, work)?;
+        let score = score_at(candidate)?;
         let comparison = precision_compare(score, lowest);
         if comparison == Ordering::Less || comparison == Ordering::Equal && candidate == previous {
             best = Some(candidate);
@@ -705,25 +775,56 @@ fn preferred_swap(
     positions: &mut [Cell],
     node: usize,
     candidates: Vec<usize>,
+    mut lowest: f64,
     work: &mut Work,
 ) -> Result<Option<usize>, Error> {
-    let mut lowest = cost.score(positions, node, work)?;
     let mut best = None;
     for neighbor in candidates {
         work.add(1)?;
-        let current = cost.score(positions, neighbor, work)?;
-        positions.swap(node, neighbor);
-        let score = cost.score(positions, node, work)?;
+        let current = cost.prepare(neighbor).optimizer_score(positions, work)?;
+        swap_cells(positions, node, neighbor, true, work)?;
+        let score = cost.prepare(node).optimizer_score(positions, work)?;
         if precision_compare(score, lowest) == Ordering::Less
-            && precision_compare(cost.score(positions, neighbor, work)?, current)
-                != Ordering::Greater
+            && precision_compare(
+                cost.prepare(neighbor).optimizer_score(positions, work)?,
+                current,
+            ) != Ordering::Greater
         {
             lowest = score;
             best = Some(neighbor);
         }
         positions.swap(node, neighbor);
     }
+    work.finish()?;
     Ok(best)
+}
+
+fn move_cell(
+    positions: &mut [Cell],
+    node: usize,
+    point: Cell,
+    work: &mut Work<'_>,
+) -> Result<(), Error> {
+    if positions[node] == point {
+        work.add(1)?;
+    }
+    positions[node] = point;
+    Ok(())
+}
+
+fn swap_cells(
+    positions: &mut [Cell],
+    node: usize,
+    neighbor: usize,
+    trial: bool,
+    work: &mut Work<'_>,
+) -> Result<(), Error> {
+    let snapshots = if node == neighbor { 1 } else { 2 };
+    work.steps(if trial { 2 * snapshots } else { snapshots })?;
+    let old = positions[node];
+    let other = positions[neighbor];
+    move_cell(positions, node, other, work)?;
+    move_cell(positions, neighbor, old, work)
 }
 
 fn rotate_box_around(

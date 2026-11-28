@@ -514,6 +514,9 @@
   "internal/placement/optimizer_unoccupied_test.go#TestOptimizerMedianMatchesLegacy": [
     "sizeless::optimizer_median::tests::optimizer_median_matches_all_legacy_samples_and_the_pinned_source"
   ],
+  "internal/placement/optimizer_unoccupied_test.go#TestSizelessOccupiedLogMatchesSnapshot": [
+    "sizeless::tests::occupancy::sizeless_occupied_journal_matches_cloned_snapshots_for_the_source_corpus"
+  ],
   "internal/placement/sized_optimizer_test.go#TestBestSwapCandidate": [
     "sizeless::sized_candidates::tests::best_swap_candidate_respects_adjacent_spacing"
   ],
@@ -540,6 +543,9 @@
   ],
   "internal/placement/sizeless_optimizer_test.go#TestPlacementPoints": [
     "sizeless::tests::generates_unoccupied_placement_points"
+  ],
+  "internal/placement/sizeless_optimizer_test.go#TestSizelessOptimizerRebuildsOccupancyAfterCancellation": [
+    "sizeless::tests::occupancy::sizeless_early_guard_cancellation_preserves_the_occupied_nodes"
   ],
   "internal/placement/sizeless_optimizer_test.go#TestSwapCandidates": [
     "sizeless::tests::finds_optimizable_swaps_in_go_order"

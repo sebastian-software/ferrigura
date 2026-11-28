@@ -9,6 +9,8 @@ use crate::limits::Cancellation;
 use crate::{NodeGeometry, Point};
 use sized_candidates::{SizedCandidates, SizedEdgeCosts};
 
+mod occupancy;
+
 const OCCUPIED: [Cell; 5] = [(1, 0), (0, 1), (1, 2), (2, 1), (0, 0)];
 
 fn occupied(cells: &[Cell]) -> HashMap<Cell, usize> {
