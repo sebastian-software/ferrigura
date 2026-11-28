@@ -23,7 +23,7 @@ use crate::seed_selection::completed::{
     AuthoredEdge, AuthoredTopology, CompletedEdge, CompletedGraph, CompletedNode, Dimensions,
 };
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
-use crate::seed_selection::{LayoutScore, Scored, coordinate_default};
+use crate::seed_selection::{LayoutRun, LayoutScore, Scored};
 use crate::sizeless::measured::{MeasuredComponent, MeasuredSplit};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
@@ -70,17 +70,29 @@ pub fn layout_for_seed(graph: &Graph, seed: i64) -> Result<FlatSeed, Error> {
 /// # Errors
 /// Returns an input error or the failure reported by the unsuccessful seed attempts.
 pub fn default_layout(graph: &Graph) -> Result<FlatSeed, Error> {
-    select_layout(graph, LayoutGraph::translate(graph)?)
+    select_layout(
+        graph,
+        LayoutGraph::translate(graph)?,
+        &LayoutRun::with_defaults(),
+    )
 }
 
-pub(crate) fn production_layout(graph: &Graph, translated: LayoutGraph) -> Result<Layout, Error> {
-    select_layout(graph, translated).map(|seed| seed.layout)
+pub(crate) fn production_layout(
+    graph: &Graph,
+    translated: LayoutGraph,
+    run: &LayoutRun<'_>,
+) -> Result<Layout, Error> {
+    select_layout(graph, translated, run).map(|seed| seed.layout)
 }
 
-fn select_layout(graph: &Graph, translated: LayoutGraph) -> Result<FlatSeed, Error> {
+fn select_layout(
+    graph: &Graph,
+    translated: LayoutGraph,
+    run: &LayoutRun<'_>,
+) -> Result<FlatSeed, Error> {
     match FlatWorkspace::from_translated(graph, translated.clone()) {
         Ok(workspace) => {
-            let candidate = coordinate_default(|seed| {
+            let candidate = run.coordinate(|seed| {
                 let candidate = workspace.candidate(seed)?;
                 Ok(Scored {
                     score: candidate.score,
@@ -94,7 +106,7 @@ fn select_layout(graph: &Graph, translated: LayoutGraph) -> Result<FlatSeed, Err
         Err(Error::UnsupportedGraph) => {
             let workspace =
                 crate::layout_graph::ordinary_placement::ClusteredFlat::new(graph, translated)?;
-            coordinate_default(|seed| {
+            run.coordinate(|seed| {
                 let candidate = workspace.layout(seed)?;
                 Ok(Scored {
                     score: candidate.score,
@@ -1091,7 +1103,7 @@ fn route_split(
     Ok(paths)
 }
 
-fn component_bounds(active: &[NodeGeometry]) -> [f64; 4] {
+pub(crate) fn component_bounds(active: &[NodeGeometry]) -> [f64; 4] {
     let mut bounds = [
         f64::INFINITY,
         f64::INFINITY,
@@ -1124,7 +1136,11 @@ fn extend_bounds([left, top, right, bottom]: &mut [f64; 4], point: Point) {
     *bottom = bottom.max(point.y);
 }
 
-fn nearby_obstacle(bounds: [f64; 4], active: &[NodeGeometry], other: &NodeGeometry) -> bool {
+pub(crate) fn nearby_obstacle(
+    bounds: [f64; 4],
+    active: &[NodeGeometry],
+    other: &NodeGeometry,
+) -> bool {
     let [left, top, right, bottom] = bounds;
     const OVERSHOOT: f64 = 100.0;
     other.x <= right + OVERSHOOT

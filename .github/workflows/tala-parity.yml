@@ -206,6 +206,11 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-nudge-routes.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare shape border transactions and weighted search work with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/check-shape-border-stage.mjs .tala-reference
+          node tools/tala-pilot/check-route-search-work.mjs .tala-reference
       - name: Compare ordinary edge label placement with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |
@@ -231,6 +236,9 @@ jobs:
           node tools/tala-pilot/trace-overlay.mjs .tala-reference "$RUNNER_TEMP/tala-clusters" cluster-workspace
           GOFLAGS="-overlay=$RUNNER_TEMP/tala-clusters/overlay.json" \
             tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-clusters-reference"
+          node tools/tala-pilot/check-disconnected-compound-routing.mjs \
+            "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-clusters-reference" \
+            tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-compound-cluster-tail.mjs \
             "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-clusters-reference" \
             tools/tala-pilot/rust/target/debug/ferrigura-tala "$RUNNER_TEMP/tala-score-reference"
@@ -305,6 +313,12 @@ jobs:
           grep '^TALA packing bounds ' "$RUNNER_TEMP/tala-bounds/go.log" > "$RUNNER_TEMP/tala-bounds/go.receipt"
           grep '^TALA packing bounds ' "$RUNNER_TEMP/tala-bounds/rust.log" > "$RUNNER_TEMP/tala-bounds/rust.receipt"
           diff -u "$RUNNER_TEMP/tala-bounds/go.receipt" "$RUNNER_TEMP/tala-bounds/rust.receipt"
+      - name: Compare configured native seed selection with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/check-configured-layout.mjs \
+            "$RUNNER_TEMP/tala-reference" tools/tala-pilot/rust/target/debug/ferrigura-tala \
+            target/debug/examples/tala_pilot
       - name: Require exact geometry and SVG parity on every flowchart
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

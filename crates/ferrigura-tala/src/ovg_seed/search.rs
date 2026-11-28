@@ -8,10 +8,15 @@
 
 use std::collections::HashSet;
 
+use crate::limits::Cancellation;
 use crate::{Error, NodeGeometry, Point};
 
+use super::flat_search::work::RouteScan;
 use super::priority_queue::{EntryId, Popped, PriorityQueue};
-use super::slingshot::{Incident, VisibilityAdjacency, step};
+use super::slingshot::{Incident, VisibilityAdjacency};
+
+mod work;
+pub use work::RouteSearchWork;
 
 pub const BASICALLY_INFINITY: f64 = 10_000_000.0;
 const IDEAL_TURN_AXIS_TOLERANCE: f64 = 4.0;
@@ -57,9 +62,9 @@ impl TurnPolicy<'_> {
         &self,
         distance: f64,
         point: Point,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<f64, Error> {
-        let multiplier = self.multiplier(point, work)?;
+        let multiplier = self.guarded_multiplier(point, work)?;
         // Go 1.27 contracts the multiply-add on arm64. Its baseline amd64
         // target uses separate operations and rounds the product first.
         #[cfg(target_arch = "aarch64")]
@@ -72,8 +77,12 @@ impl TurnPolicy<'_> {
     /// # Errors
     /// Returns a work limit when the axis checks exhaust the search budget.
     pub fn multiplier(&self, point: Point, work: &mut usize) -> Result<f64, Error> {
+        self.guarded_multiplier(point, work)
+    }
+
+    fn guarded_multiplier(&self, point: Point, work: &mut impl RouteScan) -> Result<f64, Error> {
         for axis in self.axes {
-            step(work)?;
+            work.step()?;
             let distance = match axis {
                 TurnAxis::X(value) => (point.x - value).abs(),
                 TurnAxis::Y(value) => (point.y - value).abs(),
@@ -146,6 +155,40 @@ impl SearchScratch {
         work: &mut usize,
         mut transition_cost: impl FnMut(Transition, &mut usize) -> Result<Option<f64>, Error>,
     ) -> Result<Option<SearchRoute>, Error> {
+        let mut budget = RouteSearchWork::new(
+            u64::try_from(*work).map_err(|_| Error::WorkLimit)?,
+            Cancellation::None,
+        )?;
+        let result = self.find_guarded(
+            graph,
+            endpoints,
+            turns,
+            &mut budget,
+            |transition, budget| {
+                budget.with_remaining(|remaining| transition_cost(transition, remaining))
+            },
+        );
+        *work -= usize::try_from(budget.used()).map_err(|_| Error::WorkLimit)?;
+        result
+    }
+
+    /// Searches the same weighted graph with a signalled or polled cancellation
+    /// context. The transition callback can charge the live search budget.
+    ///
+    /// # Errors
+    /// Returns cancellation, rejected work, or invalid graph state.
+    pub fn find_guarded(
+        &mut self,
+        graph: &VisibilityAdjacency<'_>,
+        endpoints: [usize; 2],
+        turns: &TurnPolicy<'_>,
+        work: &mut RouteSearchWork<'_>,
+        mut transition_cost: impl FnMut(
+            Transition,
+            &mut RouteSearchWork<'_>,
+        ) -> Result<Option<f64>, Error>,
+    ) -> Result<Option<SearchRoute>, Error> {
+        work.check()?;
         let [source, target] = endpoints;
         let count = graph.vertex_count();
         if source >= count || target >= count {
@@ -153,11 +196,11 @@ impl SearchScratch {
         }
         self.prepare(count, work)?;
         self.context(source);
-        self.queue.push(source, false, 0.0, work)?;
-        self.queue.push(source, true, 0.0, work)?;
+        self.queue.push_guarded(source, false, 0.0, work)?;
+        self.queue.push_guarded(source, true, 0.0, work)?;
         while !self.queue.is_empty() {
-            step(work)?;
-            let popped = self.queue.pop(work)?;
+            work.step()?;
+            let popped = self.queue.pop_guarded(work)?;
             let Popped {
                 node,
                 horizontal,
@@ -166,6 +209,7 @@ impl SearchScratch {
             } = popped;
             if node == target {
                 let vertices = self.reconstruct(graph, endpoints, turns, work)?;
+                work.check()?;
                 return Ok(Some(SearchRoute {
                     vertices,
                     cost: priority,
@@ -174,7 +218,7 @@ impl SearchScratch {
             let previous = self.context(node)[usize::from(horizontal)].previous;
             let current = graph.vertex(node).point;
             for &Incident { neighbor, link } in graph.incidents(node) {
-                step(work)?;
+                work.step()?;
                 if Some(neighbor) == previous {
                     continue;
                 }
@@ -197,16 +241,20 @@ impl SearchScratch {
                 }
             }
         }
+        work.check()?;
         Ok(None)
     }
 
-    fn prepare(&mut self, count: usize, work: &mut usize) -> Result<(), Error> {
+    fn prepare(&mut self, count: usize, work: &mut RouteSearchWork<'_>) -> Result<(), Error> {
         if self.arrivals.len() != count {
-            reserve(work, count, 4)?;
+            work.reserve_product(u64::try_from(count).map_err(|_| Error::WorkLimit)?, 4)?;
             self.arrivals.clear();
             self.arrivals.resize(count, None);
         } else {
-            reserve(work, self.touched.len(), 3)?;
+            work.reserve_product(
+                u64::try_from(self.touched.len()).map_err(|_| Error::WorkLimit)?,
+                3,
+            )?;
             for &node in &self.touched {
                 self.arrivals[node] = None;
             }
@@ -229,7 +277,7 @@ impl SearchScratch {
         neighbor: usize,
         axis: usize,
         distance: f64,
-        work: &mut usize,
+        work: &mut RouteSearchWork<'_>,
     ) -> Result<(), Error> {
         let old = self.context(neighbor)[axis];
         if distance.partial_cmp(&old.distance) != Some(std::cmp::Ordering::Less) {
@@ -239,13 +287,14 @@ impl SearchScratch {
         if let Some(previous) = old.previous {
             let previous_distance = self.context(previous)[axis].distance;
             self.queue
-                .push(previous, horizontal, previous_distance, work)?;
+                .push_guarded(previous, horizontal, previous_distance, work)?;
         }
         let entry = if let Some(entry) = old.entry {
-            self.queue.decrease(entry, distance, work)?;
+            self.queue.decrease_guarded(entry, distance, work)?;
             entry
         } else {
-            self.queue.push(neighbor, horizontal, distance, work)?
+            self.queue
+                .push_guarded(neighbor, horizontal, distance, work)?
         };
         self.context(neighbor)[axis] = Arrival {
             distance,
@@ -260,7 +309,7 @@ impl SearchScratch {
         graph: &VisibilityAdjacency<'_>,
         endpoints: [usize; 2],
         turns: &TurnPolicy<'_>,
-        work: &mut usize,
+        work: &mut RouteSearchWork<'_>,
     ) -> Result<Vec<usize>, Error> {
         let [source, target] = endpoints;
         let mut sequence = Vec::new();
@@ -268,7 +317,7 @@ impl SearchScratch {
         let mut current = Some(target);
         let mut previous = None;
         while let Some(node) = current {
-            step(work)?;
+            work.step()?;
             if !visited.insert(node) {
                 break;
             }
@@ -304,19 +353,10 @@ impl SearchScratch {
             previous = current;
             current = next;
         }
-        let last = sequence.len();
-        for index in 0..last / 2 {
-            step(work)?;
-            sequence.swap(index, last - index - 1);
-        }
+        work.step_many(u64::try_from(sequence.len() / 2).map_err(|_| Error::WorkLimit)?)?;
+        sequence.reverse();
         Ok(sequence)
     }
-}
-
-fn reserve(work: &mut usize, terms: usize, units: usize) -> Result<(), Error> {
-    let amount = terms.checked_mul(units).ok_or(Error::WorkLimit)?;
-    *work = work.checked_sub(amount).ok_or(Error::WorkLimit)?;
-    Ok(())
 }
 
 fn precision_greater(left: f64, right: f64) -> bool {

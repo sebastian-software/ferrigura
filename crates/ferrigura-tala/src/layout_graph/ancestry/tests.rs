@@ -5,6 +5,22 @@ use crate::go_rand::GoRand;
 use crate::limits::{CancelReason, Cancellation, WorkErrorKind, WorkGuard};
 
 #[test]
+fn cluster_vessel_is_the_ancestor_of_a_member_and_its_child() {
+    let owners = [
+        Ownership::contained(None),
+        Ownership {
+            container: None,
+            cluster: Some(Vessel { node: Some(0) }),
+            sequence: None,
+        },
+        Ownership::contained(Some(1)),
+    ];
+    for node in [1, 2] {
+        assert!(is_descendant_of(Some(node), Some(0), |index| owners[index]));
+    }
+}
+
+#[test]
 fn guarded_ancestry_matches_legacy_ownership_precedence() {
     let mut owners = [Ownership::contained(None); 8];
     owners[4].container = Some(0);

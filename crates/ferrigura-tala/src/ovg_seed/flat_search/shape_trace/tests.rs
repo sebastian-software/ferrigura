@@ -173,3 +173,189 @@ fn outline_tracing_commits_both_ends_in_order_and_preserves_layout_on_exhaustion
         ]]
     );
 }
+
+#[test]
+fn traced_circle_routes_remain_unchanged_when_publication_is_cancelled() {
+    use std::cell::Cell;
+
+    use crate::limits::CancelReason;
+
+    let outlines = [0.0, 300.0].map(|x| PositionedOutline {
+        shape: ShapeOutline::Circle,
+        area: Rectangle {
+            x,
+            y: 0.0,
+            width: 100.0,
+            height: 100.0,
+        },
+    });
+    let edges = [[0, 1], [1, 0]];
+    let original = [
+        vec![Point { x: 100.0, y: 25.0 }, Point { x: 300.0, y: 25.0 }],
+        Vec::new(),
+    ];
+    let mut paths = original.clone();
+    let allocation = paths[0].as_ptr();
+    let polls = Cell::new(0);
+    let cancelled_at_publication = || {
+        polls.set(polls.get() + 1);
+        (polls.get() == 2).then_some(CancelReason::Cancelled)
+    };
+    let mut remaining = 3;
+    assert_eq!(
+        trace_shape_borders_with_cancellation(
+            &outlines,
+            &edges,
+            &mut paths,
+            &mut remaining,
+            Cancellation::Poll(&cancelled_at_publication),
+        ),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(remaining, 0);
+    assert_eq!(polls.get(), 2);
+    assert_eq!(paths, original);
+    assert_eq!(paths[0].as_ptr(), allocation);
+
+    assert_eq!(
+        trace_shape_borders(&outlines, &edges, &mut paths, &mut 2),
+        Err(Error::WorkLimit)
+    );
+    assert_eq!(paths, original);
+    assert_eq!(paths[0].as_ptr(), allocation);
+    trace_shape_borders(&outlines, &edges, &mut paths, &mut 3).unwrap();
+    assert_ne!(paths[0], original[0], "expected a useful border trace");
+    assert!(paths[1].is_empty());
+    if let Ok(path) = std::env::var("TALA_TEST_TRACE_STAGE_ORACLE") {
+        replays_go_shape_border_stage(&path);
+    }
+}
+
+#[test]
+fn shape_trace_preflight_rejects_incomplete_or_non_finite_routes() {
+    let outline = PositionedOutline {
+        shape: ShapeOutline::Rectangle,
+        area: Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 100.0,
+            height: 100.0,
+        },
+    };
+    let port = Point { x: 0.0, y: 50.0 };
+    for path in [
+        vec![port],
+        vec![
+            port,
+            Point {
+                x: f64::INFINITY,
+                y: 0.0,
+            },
+        ],
+    ] {
+        let mut paths = [path.clone()];
+        let mut remaining = 2;
+        assert_eq!(
+            trace_shape_borders(&[outline], &[[0, 0]], &mut paths, &mut remaining),
+            Err(Error::InvalidGraph)
+        );
+        assert_eq!(paths, [path]);
+        assert_eq!(remaining, 2);
+    }
+}
+
+fn replays_go_shape_border_stage(path: &str) {
+    use std::cell::Cell;
+
+    use crate::limits::CancelReason;
+
+    #[derive(serde::Deserialize)]
+    struct Node {
+        shape: String,
+        area: [f64; 4],
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input {
+        nodes: Vec<Node>,
+        owners: Vec<[usize; 2]>,
+        paths: Vec<Vec<Point>>,
+        limit: usize,
+        cancel_at: usize,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        name: String,
+        input: Input,
+        paths: Vec<Vec<Point>>,
+        status: String,
+        work: usize,
+    }
+
+    let cases: Vec<Fixture> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(cases.len(), 10);
+    for Fixture {
+        name,
+        input,
+        paths,
+        status,
+        work,
+    } in cases
+    {
+        let outlines: Vec<_> = input
+            .nodes
+            .iter()
+            .map(|node| {
+                let [x, y, width, height] = node.area;
+                let shape = match node.shape.as_str() {
+                    "Square" => ShapeOutline::Rectangle,
+                    "Diamond" => ShapeOutline::Diamond,
+                    "Hexagon" => ShapeOutline::Hexagon,
+                    "Circle" => ShapeOutline::Circle,
+                    "Oval" => ShapeOutline::Oval,
+                    "Step" => ShapeOutline::Step,
+                    shape => panic!("unexpected oracle shape {shape}"),
+                };
+                PositionedOutline {
+                    shape,
+                    area: Rectangle {
+                        x,
+                        y,
+                        width,
+                        height,
+                    },
+                }
+            })
+            .collect();
+        let mut actual_routes = input.paths;
+        let mut remaining = input.limit;
+        let polls = Cell::new(0);
+        let cancel = || {
+            polls.set(polls.get() + 1);
+            (polls.get() == input.cancel_at).then_some(CancelReason::Cancelled)
+        };
+        let result = trace_shape_borders_with_cancellation(
+            &outlines,
+            &input.owners,
+            &mut actual_routes,
+            &mut remaining,
+            Cancellation::Poll(&cancel),
+        );
+        let actual_status = match result {
+            Ok(()) => "ok",
+            Err(Error::Cancelled) => "cancelled",
+            Err(Error::WorkLimit) => "work-limit",
+            Err(Error::InvalidGraph) => "invalid-graph",
+            Err(error) => panic!("unexpected trace failure: {error}"),
+        };
+        assert_eq!(actual_status, status, "{name} status");
+        assert_eq!(actual_routes, paths, "{name} paths");
+        for (actual, expected) in actual_routes.iter().flatten().zip(paths.iter().flatten()) {
+            assert_eq!(actual.x.to_bits(), expected.x.to_bits(), "{name} x bits");
+            assert_eq!(actual.y.to_bits(), expected.y.to_bits(), "{name} y bits");
+        }
+        assert_eq!(input.limit - remaining, work, "{name} route-kernel work");
+    }
+}

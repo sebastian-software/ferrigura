@@ -1,0 +1,25 @@
+flowchart LR
+  subgraph Workspace
+    direction LR
+    subgraph Origin
+      direction TB
+      a0["Router"]
+      a1["Storage with variable geometry"]
+      a2["I/O"]
+      a0 --> a1
+      a1 --> a2
+      a2 --> a0
+    end
+    subgraph Target
+      direction RL
+      b0["Router"]
+      b1["Storage with variable geometry"]
+      b2["I/O"]
+      b0 --> b1
+      b1 --> b2
+      b2 --> b0
+    end
+    Unconnected["Unconnected rectangle"]
+  end
+  External["External shared handler"]
+  a1 --> External
