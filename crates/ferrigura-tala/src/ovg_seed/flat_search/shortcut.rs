@@ -12,7 +12,7 @@ use super::super::grid::charge;
 use super::nudge_channels::safety::{inspect, same_direction};
 use super::{OrdinaryEdge, PositionedText, count_text_occlusions, step};
 
-mod geometry;
+pub(super) mod geometry;
 use geometry::candidate_safe;
 
 const INPUT_LIMIT: usize = 256;
@@ -166,7 +166,7 @@ fn best_shortcut(
     Ok(best)
 }
 
-fn orthogonal(points: &[Point]) -> bool {
+pub(super) fn orthogonal(points: &[Point]) -> bool {
     points.len() >= 2
         && points
             .windows(2)
@@ -176,14 +176,14 @@ fn orthogonal(points: &[Point]) -> bool {
         })
 }
 
-fn length(points: &[Point]) -> f64 {
+pub(super) fn length(points: &[Point]) -> f64 {
     points
         .windows(2)
         .map(|p| (p[1].x - p[0].x).abs() + (p[1].y - p[0].y).abs())
         .sum()
 }
 
-fn bends(points: &[Point]) -> usize {
+pub(super) fn bends(points: &[Point]) -> usize {
     points
         .windows(3)
         .filter(|p| (p[1].x - p[0].x) * (p[2].y - p[1].y) != (p[1].y - p[0].y) * (p[2].x - p[1].x))

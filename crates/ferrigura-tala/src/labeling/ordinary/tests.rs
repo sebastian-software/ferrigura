@@ -135,7 +135,7 @@ fn caption_order_prioritizes_bends_and_preserves_caller_order_on_equal_lengths()
             None,
             Some(Box {
                 x: 3.0,
-                y: 2.0,
+                y: -9.0,
                 width: 4.0,
                 height: 4.0
             })
@@ -221,5 +221,228 @@ fn parallel_label_repair_keeps_completed_placement_when_budget_runs_out() {
         );
         assert!(occupied.iter().all(|&other| !overlaps(body, other, 0.0)));
         occupied.push(body);
+    }
+}
+
+#[test]
+fn places_outside_node_caption_before_selecting_the_pinned_go_edge_caption() {
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        bodies: Vec<Box>,
+        node_labels: Vec<Option<NodeLabel>>,
+        edges: Vec<EdgeLabel>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct NodeLabel {
+        area: Box,
+        outside: bool,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct EdgeLabel {
+        path: Vec<[f64; 2]>,
+        size: Option<[f64; 2]>,
+    }
+
+    let fixture: Fixture = serde_json::from_str(include_str!("case32.json")).unwrap();
+    let label = |width, height| Label {
+        text: String::new(),
+        width,
+        height,
+    };
+    let nodes: Vec<_> = fixture
+        .node_labels
+        .iter()
+        .map(|caption| {
+            caption
+                .as_ref()
+                .map(|caption| label(caption.area.width, caption.area.height))
+        })
+        .collect();
+    let edges: Vec<_> = fixture
+        .edges
+        .iter()
+        .map(|edge| edge.size.map(|[width, height]| label(width, height)))
+        .collect();
+    let paths: Vec<_> = fixture
+        .edges
+        .iter()
+        .map(|edge| edge.path.iter().map(|&[x, y]| Point { x, y }).collect())
+        .collect();
+    let placed = place_ordinary(
+        &fixture.bodies,
+        &nodes.iter().map(Option::as_ref).collect::<Vec<_>>(),
+        &paths,
+        &edges.iter().map(Option::as_ref).collect::<Vec<_>>(),
+        &vec![None; edges.len()],
+    )
+    .unwrap();
+    assert_eq!(
+        placed.node_boxes,
+        fixture
+            .node_labels
+            .iter()
+            .map(|caption| caption.as_ref().map(|label| label.area))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        placed.node_label_outside,
+        fixture
+            .node_labels
+            .iter()
+            .map(|caption| caption.as_ref().is_some_and(|label| label.outside))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        placed.edge_boxes[10],
+        Some(Box {
+            x: 194.0,
+            y: 546.0,
+            width: 84.0,
+            height: 18.0
+        })
+    );
+}
+
+#[test]
+fn shared_routes_leave_exclusive_gaps_between_occupied_intervals() {
+    for vertical in [false, true] {
+        for reverse in [false, true] {
+            let routes: Vec<Vec<Point>> = [[0.0, 100.0], [10.0, 20.0], [30.0, 40.0], [50.0, 50.0]]
+                .into_iter()
+                .map(|range| {
+                    let mut path = range.map(|position| {
+                        if vertical {
+                            Point {
+                                x: 0.0,
+                                y: position,
+                            }
+                        } else {
+                            Point {
+                                x: position,
+                                y: 0.0,
+                            }
+                        }
+                    });
+                    if reverse {
+                        path.reverse();
+                    }
+                    path.to_vec()
+                })
+                .collect();
+            let result = shared_obstacles(&routes).unwrap();
+            let expected = [10.0, 30.0].map(|start| {
+                if vertical {
+                    Box {
+                        x: -12.5,
+                        y: start,
+                        width: 25.0,
+                        height: 10.0,
+                    }
+                } else {
+                    Box {
+                        x: start,
+                        y: -12.5,
+                        width: 10.0,
+                        height: 25.0,
+                    }
+                }
+            });
+            assert_eq!(result, expected);
+        }
+    }
+}
+
+#[test]
+fn shared_route_intervals_match_all_three_pinned_go_overlaps() {
+    let path =
+        |coordinates: &[[f64; 2]]| coordinates.iter().map(|&[x, y]| Point { x, y }).collect();
+    let routes = [
+        path(&[
+            [300.0, 300.0],
+            [200.0, 300.0],
+            [200.0, 200.0],
+            [100.0, 200.0],
+        ]),
+        path(&[
+            [300.0, 350.0],
+            [200.0, 350.0],
+            [200.0, 100.0],
+            [300.0, 100.0],
+        ]),
+        path(&[[300.0, 100.0], [50.0, 100.0], [50.0, 150.0]]),
+        path(&[
+            [300.0, 100.0],
+            [200.0, 100.0],
+            [200.0, 180.0],
+            [100.0, 180.0],
+        ]),
+    ];
+    assert_eq!(
+        shared_obstacles(&routes).unwrap(),
+        [
+            Box {
+                x: 187.5,
+                y: 100.0,
+                width: 25.0,
+                height: 80.0
+            },
+            Box {
+                x: 187.5,
+                y: 200.0,
+                width: 25.0,
+                height: 100.0
+            },
+            Box {
+                x: 200.0,
+                y: 87.5,
+                width: 100.0,
+                height: 25.0
+            },
+        ],
+    );
+}
+
+#[test]
+fn fixed_edge_labels_keep_position_and_reserve_space_for_other_labels() {
+    use crate::route_output::Anchor;
+
+    let nodes = [0.0, 300.0].map(|x| Box {
+        x,
+        y: 0.0,
+        width: 40.0,
+        height: 40.0,
+    });
+    let path = vec![Point { x: 40.0, y: 20.0 }, Point { x: 300.0, y: 20.0 }];
+    let paths = [path.clone(), path];
+    let caption = Label {
+        text: "the label".to_owned(),
+        width: 80.0,
+        height: 20.0,
+    };
+    for anchor in [Anchor::InsideMiddleCenter, Anchor::OutsideTopCenter] {
+        let fixed = RoutedLabel {
+            anchor,
+            percentage: 0.25,
+            width: 80.0,
+            height: 20.0,
+        };
+        let result = place_ordinary(
+            &nodes,
+            &[None; 2],
+            &paths,
+            &[Some(&caption); 2],
+            &[Some(fixed), None],
+        )
+        .unwrap();
+        let retained = result.edge_labels[0].unwrap();
+        assert_eq!(retained.anchor, anchor);
+        assert_eq!(retained.percentage, 0.25);
+        assert!(!overlaps(
+            result.edge_boxes[0].unwrap(),
+            result.edge_boxes[1].unwrap(),
+            0.0
+        ));
     }
 }

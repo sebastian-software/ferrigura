@@ -105,3 +105,29 @@ fn add_route_preserves_order_at_points_and_deduplicates_indexed_segments() {
         assert_eq!(history.routes_at(index), &[0, 1]);
     }
 }
+
+#[test]
+fn rejects_duplicate_ovg_identity_inside_an_ordinary_route() {
+    let mut graph = graph(&[[5.0, 5.0], [10.0, 5.0], [20.0, 5.0]]);
+    graph.centers_by_node = vec![0, 2];
+    let mut work = usize::MAX;
+    let mut history = RouteHistory::new(&graph, &mut work).unwrap();
+    assert_eq!(
+        history.accept(edge(), route(&[0, 1, 1, 2]), &mut work),
+        Err(Error::InvalidGraph)
+    );
+    assert!(history.routes.is_empty());
+}
+
+#[test]
+fn accepts_the_same_loop_center_at_both_ends() {
+    let mut graph = graph(&[[5.0, 5.0], [10.0, 5.0]]);
+    graph.centers_by_node = vec![0];
+    let mut work = usize::MAX;
+    let mut history = RouteHistory::new(&graph, &mut work).unwrap();
+    let mut edge = edge();
+    edge.owners = [0, 0];
+    history.accept(edge, route(&[0, 1, 0]), &mut work).unwrap();
+    assert_eq!(history.routes_at(0), &[0, 0]);
+    assert_eq!(history.routes_at(1), &[0]);
+}

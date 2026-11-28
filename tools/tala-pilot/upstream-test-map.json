@@ -50,8 +50,17 @@
   "internal/grouping/clusters_test.go#TestMultipleSharedAdjacent": [
     "layout_graph::leaf_clusters::tests::multiple_shared_adjacent"
   ],
+  "internal/labeling/placement_test.go#TestFindSharedSegments": [
+    "labeling::ordinary::tests::shared_route_intervals_match_all_three_pinned_go_overlaps"
+  ],
+  "internal/labeling/refine_test.go#TestLabelPlacementPreservesFixedEdgeLabelsAndReservesTheirSpace": [
+    "labeling::ordinary::tests::fixed_edge_labels_keep_position_and_reserve_space_for_other_labels"
+  ],
   "internal/labeling/refine_test.go#TestParallelLabelRepairKeepsCompletedPlacementWhenBudgetRunsOut": [
     "labeling::ordinary::tests::parallel_label_repair_keeps_completed_placement_when_budget_runs_out"
+  ],
+  "internal/labeling/refine_test.go#TestSharedSegmentsPreserveExclusiveGaps": [
+    "labeling::ordinary::tests::shared_routes_leave_exclusive_gaps_between_occupied_intervals"
   ],
   "internal/placement/centered_neighbors_test.go#TestBalanceSymmetryUsesExactPeerCenterline": [
     "sizeless::refinement::tests::symmetry_uses_the_exact_peer_centerline"
@@ -155,6 +164,15 @@
   "internal/routing/balance_order_test.go#TestBalanceReversalDoesNotTradeCrossingsOrAddSharedRuns": [
     "balance::crossings::tests::balance_reversal_does_not_trade_crossings_or_add_shared_runs"
   ],
+  "internal/routing/cost_test.go#TestEstimateRouteCostCountsNonSharedCrossingsWithFixedWidthAccumulator": [
+    "ovg_seed::flat_search::line::tests::estimates_non_shared_crossings_with_fixed_width_count_and_exact_work"
+  ],
+  "internal/routing/cost_test.go#TestEstimateRouteCostGuardedChargesEdgesWithoutSegments": [
+    "ovg_seed::flat_search::line::tests::route_cost_charges_inventory_entries_without_segments"
+  ],
+  "internal/routing/cost_test.go#TestEstimateRouteCostGuardedMatchesAndChargesEveryScan": [
+    "ovg_seed::flat_search::line::tests::estimates_non_shared_crossings_with_fixed_width_count_and_exact_work"
+  ],
   "internal/routing/edge_postprocess_test.go#TestBalanceEdgeSegmentsBackToBack": [
     "balance::upstream_tests::back_to_back"
   ],
@@ -188,6 +206,12 @@
   "internal/routing/edge_simplify_safety_test.go#TestSimplifyChecksObstacleContainingNewBend": [
     "simplify::tests::rejects_an_obstacle_that_contains_the_new_bend"
   ],
+  "internal/routing/graph_test.go#TestHasSharpAngleToBorder": [
+    "ovg_seed::flat_search::line::tests::distinguishes_sharp_border_angles_in_both_travel_directions"
+  ],
+  "internal/routing/nudge_channels_test.go#TestChannelAdmissionBoundary": [
+    "ovg_seed::flat_search::nudge_channels::tests::channel_input_admission_exactly_matches_the_go_size_boundary"
+  ],
   "internal/routing/nudge_channels_test.go#TestChannelGapAllowsSamePathLegsToMeet": [
     "ovg_seed::flat_search::nudge_channels::constraints::tests::channel_gap_allows_same_path_legs_to_meet"
   ],
@@ -209,11 +233,20 @@
   "internal/routing/nudge_channels_test.go#TestNudgeChannelsLeavesUnboundedOuterRoutesAlone": [
     "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_leaves_unbounded_outer_routes_alone"
   ],
+  "internal/routing/ordinary_detours_test.go#TestOrdinaryDetourNeedsCrossingsOnPaintedStraightRuns": [
+    "ovg_seed::flat_search::detours::tests::detour_requires_crossings_on_painted_straight_portions"
+  ],
   "internal/routing/ovg_crossing_index_test.go#TestCrossingIndexMatchesRouteSegments": [
     "ovg_seed::grid::tests::crossing_index_matches_route_segments"
   ],
   "internal/routing/ovg_edge_router_test.go#TestAddRoute": [
     "ovg_seed::flat_search::history::tests::add_route_preserves_order_at_points_and_deduplicates_indexed_segments"
+  ],
+  "internal/routing/ovg_edge_router_test.go#TestAddRouteAllowsLoopCenterAtBothEnds": [
+    "ovg_seed::flat_search::history::tests::accepts_the_same_loop_center_at_both_ends"
+  ],
+  "internal/routing/ovg_edge_router_test.go#TestAddRouteRejectsDuplicateOVGNode": [
+    "ovg_seed::flat_search::history::tests::rejects_duplicate_ovg_identity_inside_an_ordinary_route"
   ],
   "internal/routing/ovg_edge_router_test.go#TestSortEdgesPreservesClusterTies": [
     "ovg_seed::flat_search::flavors::tests::sort_edges_preserves_cluster_ties"
@@ -226,6 +259,9 @@
   ],
   "internal/routing/ovg_edge_router_test.go#TestSortEdgesTopDownLeftRight": [
     "ovg_seed::flat_search::flavors::tests::sort_edges_top_down_left_right"
+  ],
+  "internal/routing/ovg_edge_test.go#TestIsVertical": [
+    "ovg_seed::grid::tests::tests_vertical_ovg_edges_against_horizontal_and_diagonal_segments"
   ],
   "internal/routing/ovg_test.go#TestTunnelKeepsExistingPortDirections": [
     "ovg_seed::tunnels::tests::tunnel_keeps_existing_port_directions"
@@ -251,11 +287,20 @@
   "internal/routing/route_test.go#TestRouteOpposingColinear": [
     "ovg_seed::flat_search::history::tests::route_opposing_colinear"
   ],
+  "internal/routing/routing_cancellation_test.go#TestGuardedStraightEdgeFallbackMatchesOrdinarySuccess": [
+    "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically"
+  ],
   "internal/routing/routing_cancellation_test.go#TestRouteLineIgnoresNonOverlappingEdgesWhenCheckingSharedRoutes": [
     "ovg_seed::flat_search::line::tests::route_line_ignores_non_overlapping_edges_when_checking_shared_routes"
   ],
   "internal/routing/routing_cancellation_test.go#TestRouteLineReturnsPorts": [
     "ovg_seed::flat_search::line::tests::route_line_returns_ports"
+  ],
+  "internal/routing/routing_cancellation_test.go#TestStraightEdgeFallbackPreservesCandidateRejection": [
+    "ovg_seed::flat_search::line::tests::straight_edge_fallback_preserves_candidate_rejection"
+  ],
+  "internal/routing/selected_label_clearance_test.go#TestLabelRepairCannotWorsenAnotherOverlap": [
+    "ovg_seed::flat_search::selected_labels::tests::label_repair_cannot_worsen_another_overlap"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutComparesContactsGeometrically": [
     "ovg_seed::flat_search::shortcut::tests::shortcut_compares_route_contacts_geometrically"
@@ -283,6 +328,9 @@
     "ovg_seed::slingshot::tests::prefer_launching_vertically"
   ],
   "internal/routing/slingshot_test.go#TestSlingshot": ["ovg_seed::flat_search::tests::slingshot"],
+  "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackCommitsSuccessfulReplacement": [
+    "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically"
+  ],
   "internal/routing/swap_ports_test.go#TestInvalidSwapArrowhead": [
     "ovg_seed::flat_search::port_swap::tests::invalid_swap_arrowhead"
   ],

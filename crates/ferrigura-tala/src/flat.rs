@@ -7,8 +7,11 @@ use serde::Serialize;
 
 use crate::layout_graph::LayoutGraph;
 use crate::ovg_seed::flat_search::{
-    Appearance, FixedLoop, FlatSearch, OrdinaryEdge, PositionedText, Rectangle, TextOwner, Weights,
-    count_text_occlusions, nudge_edge_channels, shortcut_edge_routes, swap_ports,
+    Appearance, FixedLoop, FlatSearch, OrdinaryEdge, PositionedText, Rectangle, SelectedNodeText,
+    SelectedRouteLabels, SelectedRouteText, TextOwner, Weights, can_refine_labeled_lanes,
+    count_text_occlusions, nudge_edge_channels, refine_labeled_lanes, refine_ordinary_detours,
+    refine_ordinary_fan_lanes, refine_ordinary_label_routes, selected_routes_are_safe,
+    shortcut_edge_routes, swap_ports,
 };
 use crate::ovg_seed::{rectangular_linked_visibility, rectangular_linked_visibility_with_nearby};
 use crate::quality::{Box, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode};
@@ -44,7 +47,8 @@ pub struct FlatSeed {
 /// # Errors
 /// Rejects invalid graphs, unsupported flat topology and exhausted layout work.
 pub fn layout_for_seed(graph: &Graph, seed: i64) -> Result<FlatSeed, Error> {
-    FlatWorkspace::new(graph)?.layout(seed)
+    let workspace = FlatWorkspace::new(graph)?;
+    workspace.candidate(seed)?.finish(&workspace.translated)
 }
 
 /// Evaluates the default seeds and returns the selected candidate.
@@ -66,7 +70,7 @@ impl FlatWorkspace {
             .coordinate(
                 || false,
                 |_, seed| {
-                    let candidate = self.layout(seed)?;
+                    let candidate = self.candidate(seed)?;
                     Ok(Scored {
                         score: candidate.score,
                         candidate,
@@ -83,7 +87,7 @@ impl FlatWorkspace {
                     })
                     .unwrap_or(Error::InvalidGraph),
             })?;
-        Ok(selected.result.candidate)
+        selected.result.candidate.finish(&self.translated)
     }
 }
 
@@ -181,7 +185,7 @@ impl FlatWorkspace {
         })
     }
 
-    fn layout(&self, seed: i64) -> Result<FlatSeed, Error> {
+    fn candidate(&self, seed: i64) -> Result<FlatCandidate, Error> {
         let component = self.placement.master();
         let mut routed = self.placement.route(seed)?;
         crate::sizeless::repack_flat_routes(
@@ -246,7 +250,7 @@ impl FlatWorkspace {
         )?;
         let mut edges: Vec<_> = paths
             .into_iter()
-            .zip(captions.edge_labels)
+            .zip(captions.edge_labels.iter().copied())
             .enumerate()
             .map(|(index, (points, label))| RoutedEdge {
                 id: component.graph.edges[self.authored_edge_order[index]]
@@ -259,17 +263,31 @@ impl FlatWorkspace {
             .collect();
         crate::normalize::normalize_routed(&mut nodes, &mut edges)?;
         self.validate(&nodes, &edges)?;
-        let evaluation =
-            self.evaluate(&nodes, &edges, &captions.node_boxes, &captions.edge_boxes)?;
-        let layout = Layout {
-            nodes,
-            edges: crate::route_output::project(edges)?,
-        };
-        Ok(FlatSeed {
+        let node_boxes = captions.node_boxes_for(nodes.iter().map(body_box));
+        let evaluation = self.evaluate(
+            &nodes,
+            &edges,
+            &node_boxes,
+            &captions.node_label_outside,
+            &captions.edge_boxes,
+        )?;
+        let node_text = node_boxes
+            .into_iter()
+            .zip(captions.node_label_outside)
+            .map(|(area, outside)| {
+                area.map(|area| SelectedNodeText {
+                    area: caption_rectangle(area),
+                    outside,
+                })
+            })
+            .collect();
+        Ok(FlatCandidate {
             seed,
             score: evaluation.score,
             work: evaluation.work,
-            layout,
+            nodes,
+            edges,
+            node_text,
         })
     }
 
@@ -357,26 +375,23 @@ impl FlatWorkspace {
         nodes: &[NodeGeometry],
         edges: &[RoutedEdge],
         node_boxes: &[Option<Box>],
+        node_label_outside: &[bool],
         edge_boxes: &[Option<Box>],
     ) -> Result<crate::quality::Evaluation, Error> {
         let loops = crate::routing::single_loops(&self.placement.master().graph)?;
         let nodes = nodes
             .iter()
             .zip(node_boxes)
-            .map(|(body, caption)| PositionedNode {
+            .zip(node_label_outside)
+            .map(|((body, caption), outside)| PositionedNode {
                 body: body_box(body),
                 container: None,
                 effective_container: None,
                 ancestry_parent: None,
                 is_container: false,
                 clustered: false,
-                label: caption.map(|caption| Box {
-                    x: body.x + body.width / 2.0 - caption.width / 2.0,
-                    y: body.y + body.height / 2.0 - caption.height / 2.0,
-                    width: caption.width,
-                    height: caption.height,
-                }),
-                outside_label: false,
+                label: *caption,
+                outside_label: *outside,
                 icon: None,
                 outside_icon_reserve: None,
                 fixed_top_left: None,
@@ -424,6 +439,157 @@ impl FlatWorkspace {
             | EvaluationError::WorkLimit
             | EvaluationError::Cancelled => Error::WorkLimit,
         })
+    }
+}
+
+struct FlatCandidate {
+    seed: i64,
+    score: LayoutScore,
+    work: u64,
+    nodes: Vec<NodeGeometry>,
+    edges: Vec<RoutedEdge>,
+    node_text: Vec<Option<SelectedNodeText>>,
+}
+
+impl FlatCandidate {
+    fn finish(mut self, translated: &LayoutGraph) -> Result<FlatSeed, Error> {
+        if let Ok(Some(selected)) = self.refine_routes(translated) {
+            for (edge, path) in self.edges.iter_mut().zip(selected) {
+                edge.points = path;
+            }
+        }
+        Ok(FlatSeed {
+            seed: self.seed,
+            score: self.score,
+            work: self.work,
+            layout: Layout {
+                nodes: self.nodes,
+                edges: crate::route_output::project(self.edges)?,
+            },
+        })
+    }
+
+    fn refine_routes(&self, translated: &LayoutGraph) -> Result<Option<Vec<Vec<Point>>>, Error> {
+        let connectors = translated
+            .edges
+            .iter()
+            .map(|edge| ordinary_edge([edge.from, edge.to], [edge.source_arrow, edge.target_arrow]))
+            .collect::<Vec<_>>();
+        let authored = translated
+            .edges
+            .iter()
+            .map(|edge| SelectedRouteLabels {
+                main: edge.label.is_some(),
+                endpoints: [false; 2],
+            })
+            .collect::<Vec<_>>();
+        let baseline = self
+            .edges
+            .iter()
+            .map(|edge| edge.points.clone())
+            .collect::<Vec<_>>();
+        let refine_pair = can_refine_labeled_lanes(
+            &self.nodes,
+            &connectors,
+            &baseline,
+            &self.node_text,
+            &authored,
+        );
+        let mut paths = baseline.clone();
+        let mut work = MAX_ROUTE_STAGE_WORK;
+        refine_ordinary_label_routes(
+            &self.nodes,
+            &connectors,
+            &mut paths,
+            &self.node_text,
+            &authored,
+            |edge, path, _| Ok(self.route_text(edge, path, true)),
+            &mut work,
+        )?;
+        let labels = authored.iter().map(|label| label.main).collect::<Vec<_>>();
+        let mut painted_obstacles = self
+            .node_text
+            .iter()
+            .flatten()
+            .map(|text| text.area)
+            .collect::<Vec<_>>();
+        painted_obstacles.extend(
+            paths
+                .iter()
+                .enumerate()
+                .filter_map(|(edge, path)| self.route_text(edge, path, true).main),
+        );
+        let mut work = MAX_ROUTE_STAGE_WORK;
+        refine_ordinary_detours(
+            &self.nodes,
+            &connectors,
+            &mut paths,
+            &labels,
+            &painted_obstacles,
+            &mut work,
+        )?;
+
+        let mut work = MAX_ROUTE_STAGE_WORK;
+        let selected: Vec<_> = (0..paths.len()).collect();
+        refine_ordinary_fan_lanes(
+            &self.nodes,
+            &connectors,
+            &mut paths,
+            &labels,
+            &painted_obstacles,
+            &selected,
+            &mut work,
+        )?;
+
+        if refine_pair {
+            let mut work = MAX_ROUTE_STAGE_WORK;
+            refine_labeled_lanes(
+                &self.nodes,
+                &connectors,
+                &mut paths,
+                &self.node_text,
+                &authored,
+                |edge, path, _| Ok(self.route_text(edge, path, true)),
+                &mut work,
+            )?;
+        }
+
+        let mut work = MAX_ROUTE_STAGE_WORK;
+        let safe = selected_routes_are_safe(
+            &self.nodes,
+            &connectors,
+            &baseline,
+            &paths,
+            &self.node_text,
+            |edge, path, _| Ok(self.route_text(edge, path, false)),
+            &mut work,
+        )?;
+        Ok(safe.then_some(paths))
+    }
+
+    fn route_text(&self, index: usize, points: &[Point], paint: bool) -> SelectedRouteText {
+        SelectedRouteText {
+            main: self.edges[index].label.and_then(|label| {
+                let top_left = label.top_left(points, LAYOUT_STROKE_WIDTH)?;
+                let mask = if paint { 2.0 } else { 0.0 };
+                Some(Rectangle {
+                    x: top_left.x - mask,
+                    y: top_left.y,
+                    width: label.width + 2.0 * mask,
+                    height: label.height,
+                })
+            }),
+            endpoints: [None; 2],
+        }
+    }
+}
+
+fn caption_rectangle(area: Box) -> Rectangle {
+    Rectangle {
+        x: area.x,
+        y: area.y,
+        width: area.width,
+        height: area.height,
     }
 }
 

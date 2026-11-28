@@ -10,20 +10,37 @@ use crate::quality::Box;
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedLabel};
 use crate::{Error, Point};
 
+mod node_captions;
+
 const MAX_REPAIR_WORK: u32 = MAX_WORK / 100;
 
 pub(crate) struct OrdinaryLabels {
     /// Caption boxes in the positioned node coordinate frame, in node order.
     pub node_boxes: Vec<Option<Box>>,
+    /// Whether each positioned caption is outside its node body.
+    pub node_label_outside: Vec<bool>,
+    node_captions: Vec<Option<node_captions::NodeCaption>>,
     /// Resolved anchor and metrics in input edge order.
     pub edge_labels: Vec<Option<RoutedLabel>>,
     /// Edge-label boxes use layout-time stroke width and original position.
     pub edge_boxes: Vec<Option<Box>>,
 }
 
-/// Places movable labels on ordinary flat flowcharts with centered node
-/// captions. Node inputs follow authored order. Edges and paths share caller
-/// order and remain in layout-time orientation.
+impl OrdinaryLabels {
+    /// Recomputes each retained caption at the normalized body. The
+    /// reference rounds each inside content box in its current frame.
+    pub(crate) fn node_boxes_for(&self, nodes: impl IntoIterator<Item = Box>) -> Vec<Option<Box>> {
+        self.node_captions
+            .iter()
+            .zip(nodes)
+            .map(|(caption, body)| caption.map(|caption| caption.bounds(body)))
+            .collect()
+    }
+}
+
+/// Places movable node captions and edge labels on ordinary flat flowcharts.
+/// Node inputs follow authored order. Edges and paths share caller order
+/// and remain in layout-time orientation.
 pub(crate) fn place_ordinary(
     nodes: &[Box],
     node_labels: &[Option<&Label>],
@@ -51,21 +68,6 @@ pub(crate) fn place_ordinary(
     {
         return Err(Error::InvalidGraph);
     }
-    let node_boxes: Vec<_> = nodes
-        .iter()
-        .zip(node_labels)
-        .map(|(body, label)| {
-            label.map(|label| Box {
-                x: body.x + body.width / 2.0 - label.width / 2.0,
-                y: body.y + body.height / 2.0 - label.height / 2.0,
-                width: label.width,
-                height: label.height,
-            })
-        })
-        .collect();
-    if node_boxes.iter().flatten().any(|body| !body.valid()) {
-        return Err(Error::InvalidGraph);
-    }
     let edge_boxes = fixed_labels
         .iter()
         .zip(paths)
@@ -79,13 +81,25 @@ pub(crate) fn place_ordinary(
                 })
             })
         })
+        .collect::<Vec<_>>();
+    let mut remaining = MAX_WORK;
+    let reserved = edge_boxes.iter().flatten().copied().collect::<Vec<_>>();
+    let node_captions = node_captions::place(nodes, node_labels, paths, &reserved, &mut remaining)?;
+    let node_boxes = node_captions
+        .iter()
+        .map(|label| label.map(|label| label.area))
+        .collect();
+    let node_label_outside = node_captions
+        .iter()
+        .map(|label| label.is_some_and(node_captions::NodeCaption::outside))
         .collect();
     let mut result = OrdinaryLabels {
         node_boxes,
+        node_label_outside,
+        node_captions,
         edge_labels: fixed_labels.to_vec(),
         edge_boxes,
     };
-    let mut remaining = MAX_WORK;
     let order = placement_order(paths, edge_labels, fixed_labels, &mut remaining)?;
     if order.is_empty() {
         return Ok(result);

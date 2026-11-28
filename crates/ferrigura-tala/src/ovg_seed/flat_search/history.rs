@@ -165,7 +165,7 @@ impl<'a> RouteHistory<'a> {
         let [source, target] = edge
             .owners
             .map(|owner| self.graph.centers_by_node.get(owner));
-        if vertices.len() < 4 || vertices.first() != source || vertices.last() != target {
+        if vertices.len() < 3 || vertices.first() != source || vertices.last() != target {
             return Err(Error::InvalidGraph);
         }
         // Both center endpoints deliberately refer to the same OVG vertex for

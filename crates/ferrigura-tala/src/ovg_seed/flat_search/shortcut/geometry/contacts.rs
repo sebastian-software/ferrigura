@@ -111,7 +111,7 @@ fn point_on_segment(point: Point, pair: &[Point]) -> bool {
         && point.y <= a.y.max(b.y) + EPSILON
 }
 
-pub(super) fn segments_meet(first: &[Point], second: &[Point]) -> bool {
+pub(in crate::ovg_seed::flat_search) fn segments_meet(first: &[Point], second: &[Point]) -> bool {
     let [a, b, c, d] = [first[0], first[1], second[0], second[1]];
     a.x.min(b.x).max(c.x.min(d.x)) <= a.x.max(b.x).min(c.x.max(d.x))
         && a.y.min(b.y).max(c.y.min(d.y)) <= a.y.max(b.y).min(c.y.max(d.y))

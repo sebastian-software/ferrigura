@@ -107,8 +107,15 @@ struct Span {
 
 type Groups = HashMap<u64, (f64, Vec<Span>)>;
 
+#[derive(Clone, Copy)]
+pub(super) enum SharedSegments {
+    QualityScore,
+    LabelPlacement,
+}
+
 pub(super) fn shared_segment_boxes<'a>(
     paths: impl IntoIterator<Item = &'a [Point]>,
+    mode: SharedSegments,
     work: &mut Work<'_>,
 ) -> Result<Vec<Box>, EvaluationError> {
     work.step()?;
@@ -118,6 +125,9 @@ pub(super) fn shared_segment_boxes<'a>(
         work.step()?;
         for pair in path.windows(2) {
             work.step()?;
+            if matches!(mode, SharedSegments::LabelPlacement) && pair[0] == pair[1] {
+                continue;
+            }
             if pair[0].x == pair[1].x {
                 add_span(&mut vertical, pair[0].x, pair[0].y, pair[1].y);
             } else if pair[0].y == pair[1].y {
@@ -156,6 +166,12 @@ pub(super) fn shared_segment_boxes<'a>(
             for &span in &spans[1..] {
                 work.step()?;
                 if previous.end > span.start {
+                    if matches!(mode, SharedSegments::LabelPlacement)
+                        && let Some(overlap) = shared.filter(|overlap| span.start > overlap.end)
+                    {
+                        add(overlap);
+                        shared = None;
+                    }
                     let end = previous.end.min(span.end);
                     if let Some(overlap) = &mut shared {
                         overlap.end = overlap.end.max(end);
@@ -187,7 +203,12 @@ pub(super) fn shared_segment_boxes<'a>(
 
 pub(crate) fn shared_obstacles(paths: &[Vec<Point>]) -> Result<Vec<Box>, Error> {
     let mut work = Work::new(None, super::EVALUATION_LIMIT).map_err(|_| Error::WorkLimit)?;
-    shared_segment_boxes(paths.iter().map(Vec::as_slice), &mut work).map_err(|_| Error::WorkLimit)
+    shared_segment_boxes(
+        paths.iter().map(Vec::as_slice),
+        SharedSegments::LabelPlacement,
+        &mut work,
+    )
+    .map_err(|_| Error::WorkLimit)
 }
 
 fn add_span(groups: &mut Groups, axis: f64, one: f64, two: f64) {

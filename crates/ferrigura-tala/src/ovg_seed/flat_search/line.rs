@@ -59,13 +59,13 @@ impl FlatSearch<'_> {
             let previous = edges
                 .iter()
                 .zip(&staged)
-                .enumerate()
-                .filter(|&(other, _)| other != index)
-                .map(|(_, (edge, points))| ExistingLine { edge, points })
+                .map(|(edge, points)| ExistingLine { edge, points })
                 .collect::<Vec<_>>();
             step(work)?;
-            let original_cost = estimated_route_cost(original, &previous, work)?;
-            let Some(replacement) = self.straight_line(edge, &previous, work)? else {
+            let original_cost = estimated_route_cost(original, &previous, Some(index), work)?;
+            let mut other_routes = previous;
+            other_routes.remove(index);
+            let Some(replacement) = self.straight_line(edge, &other_routes, work)? else {
                 continue;
             };
             let mut cost = replacement.cost;
@@ -302,13 +302,19 @@ impl LineSelector<'_, '_> {
         if !can_share(self.edge, overlapping.into_iter(), work)? {
             return Ok(None);
         }
-        Ok(Some(estimated_route_cost(&pair, self.existing, work)?))
+        Ok(Some(estimated_route_cost(
+            &pair,
+            self.existing,
+            None,
+            work,
+        )?))
     }
 }
 
 fn estimated_route_cost(
     points: &[Point],
     others: &[ExistingLine<'_>],
+    skipped: Option<usize>,
     work: &mut usize,
 ) -> Result<f64, Error> {
     let mut length = 0.0;
@@ -316,17 +322,21 @@ fn estimated_route_cost(
         step(work)?;
         length += euclidean(segment[0], segment[1]);
     }
-    let mut crossings = 0;
-    for route in others {
+    let mut crossings = 0_i64;
+    for (index, route) in others.iter().enumerate() {
         step(work)?;
+        if skipped == Some(index) {
+            continue;
+        }
         for current in points.windows(2) {
             for other in route.points.windows(2) {
                 step(work)?;
-                crossings += usize::from(non_shared_crossing(current, other));
+                crossings += i64::from(non_shared_crossing(current, other));
             }
         }
     }
-    Ok(length * cost_by_turns(points.len() - 2) + CROSSING_MULTIPLIER * crossings as f64)
+    Ok(length * cost_by_turns(points.len().saturating_sub(2))
+        + CROSSING_MULTIPLIER * crossings as f64)
 }
 
 fn cost_by_turns(mut turns: usize) -> f64 {

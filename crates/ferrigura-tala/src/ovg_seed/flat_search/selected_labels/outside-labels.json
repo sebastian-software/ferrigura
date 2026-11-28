@@ -1,0 +1,643 @@
+[
+  {
+    "edges": [
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [0, 1],
+        "points": [
+          [135, 214],
+          [135, 129]
+        ],
+        "text": {
+          "paint": [66, 163, 65, 18],
+          "position": "TopCenter",
+          "size": [61, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [1, 2],
+        "points": [
+          [100, 102],
+          [100, 38]
+        ],
+        "text": {
+          "paint": [37, 61, 59, 18],
+          "position": "TopCenter",
+          "size": [55, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [2, 3],
+        "points": [
+          [194, 24],
+          [289, 24]
+        ],
+        "text": {
+          "paint": [204, -1, 76, 18],
+          "position": "TopCenter",
+          "size": [72, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [3, 4],
+        "points": [
+          [325, 47],
+          [325, 112]
+        ],
+        "text": {
+          "paint": [330, 71, 109, 18],
+          "position": "TopCenter",
+          "size": [105, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [4, 5],
+        "points": [
+          [346, 170],
+          [346, 265]
+        ],
+        "text": {
+          "paint": [351, 209, 111, 18],
+          "position": "TopCenter",
+          "size": [107, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [5, 6],
+        "points": [
+          [273, 293],
+          [273, 363]
+        ],
+        "text": {
+          "paint": [278, 319, 49, 18],
+          "position": "TopCenter",
+          "size": [45, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [6, 7],
+        "points": [
+          [226, 395],
+          [117, 395],
+          [117, 375]
+        ],
+        "text": {
+          "paint": [136, 402, 52, 18],
+          "position": "TopCenter",
+          "size": [48, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [7, 0],
+        "points": [
+          [117, 326],
+          [117, 252]
+        ],
+        "text": {
+          "paint": [-3, 280, 115, 18],
+          "position": "TopCenter",
+          "size": [111, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [4, 0],
+        "points": [
+          [293, 149],
+          [173, 149],
+          [173, 214]
+        ],
+        "text": null
+      }
+    ],
+    "labels": [
+      {
+        "area": [112.5, 223.5, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [71, 134, 49, 19],
+        "outside": true
+      },
+      {
+        "area": [90, -14, 49, 19],
+        "outside": true
+      },
+      {
+        "area": [299, 14.5, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [342, 131.5, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [289.5, 241, 49, 19],
+        "outside": true
+      },
+      {
+        "area": [247, 380, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [93, 341, 49, 19],
+        "outside": false
+      }
+    ],
+    "nodes": [
+      {
+        "height": 38,
+        "id": "n776f726b73686f702d756e69742d30",
+        "width": 114,
+        "x": 80,
+        "y": 214
+      },
+      {
+        "height": 27,
+        "id": "n776f726b73686f702d756e69742d31",
+        "width": 87,
+        "x": 66,
+        "y": 102
+      },
+      {
+        "height": 28,
+        "id": "n776f726b73686f702d756e69742d32",
+        "width": 159,
+        "x": 35,
+        "y": 10
+      },
+      {
+        "height": 46,
+        "id": "n776f726b73686f702d756e69742d33",
+        "width": 69,
+        "x": 289,
+        "y": 1
+      },
+      {
+        "height": 58,
+        "id": "n776f726b73686f702d756e69742d34",
+        "width": 147,
+        "x": 293,
+        "y": 112
+      },
+      {
+        "height": 28,
+        "id": "n776f726b73686f702d756e69742d35",
+        "width": 170,
+        "x": 229,
+        "y": 265
+      },
+      {
+        "height": 53,
+        "id": "n776f726b73686f702d756e69742d36",
+        "width": 91,
+        "x": 226,
+        "y": 363
+      },
+      {
+        "height": 49,
+        "id": "n776f726b73686f702d756e69742d37",
+        "width": 71,
+        "x": 82,
+        "y": 326
+      }
+    ],
+    "after": [
+      [
+        [135, 214],
+        [135, 129]
+      ],
+      [
+        [100, 102],
+        [100, 38]
+      ],
+      [
+        [194, 24],
+        [289, 24]
+      ],
+      [
+        [325, 47],
+        [325, 112]
+      ],
+      [
+        [348, 170],
+        [348, 265]
+      ],
+      [
+        [273, 293],
+        [273, 363]
+      ],
+      [
+        [226, 395],
+        [117, 395],
+        [117, 375]
+      ],
+      [
+        [117, 326],
+        [117, 252]
+      ],
+      [
+        [293, 149],
+        [173, 149],
+        [173, 214]
+      ]
+    ],
+    "case": 23
+  },
+  {
+    "edges": [
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [0, 1],
+        "points": [
+          [285, 666],
+          [240, 666],
+          [240, 557]
+        ],
+        "text": null
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [1, 2],
+        "points": [
+          [195, 512],
+          [103, 512]
+        ],
+        "text": {
+          "paint": [106, 519, 86, 18],
+          "position": "TopCenter",
+          "size": [82, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [2, 3],
+        "points": [
+          [62, 486],
+          [62, 399]
+        ],
+        "text": {
+          "paint": [0, 434, 58, 18],
+          "position": "TopCenter",
+          "size": [54, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [3, 4],
+        "points": [
+          [81, 299],
+          [81, 212]
+        ],
+        "text": {
+          "paint": [40, 247, 37, 18],
+          "position": "TopCenter",
+          "size": [33, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [4, 5],
+        "points": [
+          [134, 186],
+          [134, 49],
+          [234, 49]
+        ],
+        "text": {
+          "paint": [50, 59, 80, 18],
+          "position": "TopCenter",
+          "size": [76, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [5, 6],
+        "points": [
+          [286, 98],
+          [286, 186]
+        ],
+        "text": {
+          "paint": [291, 133, 43, 18],
+          "position": "TopCenter",
+          "size": [39, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [6, 7],
+        "points": [
+          [225, 236],
+          [206, 236],
+          [206, 351]
+        ],
+        "text": {
+          "paint": [211, 275, 73, 18],
+          "position": "TopCenter",
+          "size": [69, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [7, 8],
+        "points": [
+          [240, 369],
+          [390, 369]
+        ],
+        "text": null
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [8, 9],
+        "points": [
+          [435, 353],
+          [435, 274]
+        ],
+        "text": {
+          "paint": [347, 305, 84, 18],
+          "position": "TopCenter",
+          "size": [80, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [9, 10],
+        "points": [
+          [472, 234],
+          [609, 234],
+          [609, 506],
+          [539, 506]
+        ],
+        "text": {
+          "paint": [614, 328, 92, 18],
+          "position": "TopCenter",
+          "size": [88, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [10, 0],
+        "points": [
+          [400, 545],
+          [400, 622]
+        ],
+        "text": {
+          "paint": [405, 575, 76, 18],
+          "position": "TopCenter",
+          "size": [72, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [5, 9],
+        "points": [
+          [406, 49],
+          [439, 49],
+          [439, 195]
+        ],
+        "text": {
+          "paint": [444, 97, 69, 18],
+          "position": "TopCenter",
+          "size": [65, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [10, 8],
+        "points": [
+          [435, 468],
+          [435, 403]
+        ],
+        "text": {
+          "paint": [440, 427, 113, 18],
+          "position": "BottomCenter",
+          "size": [109, 18]
+        }
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [7, 1],
+        "points": [
+          [217, 405],
+          [217, 468]
+        ],
+        "text": null
+      },
+      {
+        "arrowheads": ["none", "triangle"],
+        "owners": [8, 1],
+        "points": [
+          [390, 385],
+          [281, 385],
+          [281, 468]
+        ],
+        "text": {
+          "paint": [286, 411, 97, 18],
+          "position": "TopRight",
+          "size": [93, 18]
+        }
+      }
+    ],
+    "labels": [
+      {
+        "area": [342.5, 656.5, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [234, 503, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [38, 503, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [37.5, 339.5, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [88.5, 217, 49, 19],
+        "outside": true
+      },
+      {
+        "area": [295.5, 39.5, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [257, 214, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [167.5, 368.5, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [411, 368.5, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [411, 225, 49, 19],
+        "outside": false
+      },
+      {
+        "area": [420.5, 497, 49, 19],
+        "outside": false
+      }
+    ],
+    "nodes": [
+      {
+        "height": 88,
+        "id": "n776f726b73686f702d756e69742d30",
+        "width": 164,
+        "x": 285,
+        "y": 622
+      },
+      {
+        "height": 89,
+        "id": "n776f726b73686f702d756e69742d31",
+        "width": 127,
+        "x": 195,
+        "y": 468
+      },
+      {
+        "height": 53,
+        "id": "n776f726b73686f702d756e69742d32",
+        "width": 81,
+        "x": 22,
+        "y": 486
+      },
+      {
+        "height": 100,
+        "id": "n776f726b73686f702d756e69742d33",
+        "width": 124,
+        "x": 0,
+        "y": 299
+      },
+      {
+        "height": 26,
+        "id": "n776f726b73686f702d756e69742d34",
+        "width": 148,
+        "x": 39,
+        "y": 186
+      },
+      {
+        "height": 98,
+        "id": "n776f726b73686f702d756e69742d35",
+        "width": 172,
+        "x": 234,
+        "y": 0
+      },
+      {
+        "height": 75,
+        "id": "n776f726b73686f702d756e69742d36",
+        "width": 113,
+        "x": 225,
+        "y": 186
+      },
+      {
+        "height": 54,
+        "id": "n776f726b73686f702d756e69742d37",
+        "width": 96,
+        "x": 144,
+        "y": 351
+      },
+      {
+        "height": 50,
+        "id": "n776f726b73686f702d756e69742d38",
+        "width": 91,
+        "x": 390,
+        "y": 353
+      },
+      {
+        "height": 79,
+        "id": "n776f726b73686f702d756e69742d39",
+        "width": 73,
+        "x": 399,
+        "y": 195
+      },
+      {
+        "height": 77,
+        "id": "n776f726b73686f702d756e69742d3130",
+        "width": 188,
+        "x": 351,
+        "y": 468
+      }
+    ],
+    "after": [
+      [
+        [285, 666],
+        [240, 666],
+        [240, 557]
+      ],
+      [
+        [195, 512],
+        [103, 512]
+      ],
+      [
+        [62, 486],
+        [62, 399]
+      ],
+      [
+        [80, 299],
+        [80, 212]
+      ],
+      [
+        [134, 186],
+        [134, 49],
+        [234, 49]
+      ],
+      [
+        [286, 98],
+        [286, 186]
+      ],
+      [
+        [225, 236],
+        [206, 236],
+        [206, 351]
+      ],
+      [
+        [240, 369],
+        [390, 369]
+      ],
+      [
+        [435, 353],
+        [435, 274]
+      ],
+      [
+        [472, 234],
+        [609, 234],
+        [609, 506],
+        [539, 506]
+      ],
+      [
+        [400, 545],
+        [400, 622]
+      ],
+      [
+        [406, 49],
+        [439, 49],
+        [439, 195]
+      ],
+      [
+        [435, 468],
+        [435, 403]
+      ],
+      [
+        [217, 405],
+        [217, 468]
+      ],
+      [
+        [390, 385],
+        [281, 385],
+        [281, 468]
+      ]
+    ],
+    "case": 26
+  }
+]

@@ -17,6 +17,7 @@ use super::{EPSILON, OrdinaryEdge, Proposal, Rectangle, RoutePoint, SPACING, ste
 pub(in crate::ovg_seed::flat_search) struct Metrics {
     pub obstructions: usize,
     pub crossings: usize,
+    pub interior_crossings: usize,
     pub length: f64,
 }
 
@@ -53,7 +54,10 @@ pub(in crate::ovg_seed::flat_search) fn inspect(
                 step(work)?;
                 for second in other.windows(2) {
                     step(work)?;
-                    result.crossings += usize::from(non_shared_crossing(first, second));
+                    if non_shared_crossing(first, second) {
+                        result.crossings += 1;
+                        result.interior_crossings += usize::from(interior_crossing(first, second));
+                    }
                 }
             }
         }
@@ -77,6 +81,16 @@ pub(in crate::ovg_seed::flat_search) fn inspect(
         return Err(Error::InvalidGraph);
     }
     Ok(result)
+}
+
+fn interior_crossing(first: &[Point], second: &[Point]) -> bool {
+    let [a, b, c, d] = [first[0], first[1], second[0], second[1]];
+    let orientation =
+        |p: Point, q: Point, r: Point| (q.y - p.y) * (r.x - p.x) - (q.x - p.x) * (r.y - p.y);
+    orientation(a, b, c) != 0.0
+        && orientation(a, b, d) != 0.0
+        && orientation(c, d, a) != 0.0
+        && orientation(c, d, b) != 0.0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
