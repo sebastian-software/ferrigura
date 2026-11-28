@@ -392,6 +392,30 @@
   "internal/quality/inspection_test.go#TestInteriorCrossingsDistinguishForksFromThroughCrossings": [
     "quality::routes::inspection_tests::interior_crossings_distinguish_forks_from_through_crossings"
   ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreDiagonal": [
+    "sizeless::sized_cost::symmetry::tests::diagonal_opposites_do_not_make_a_mirrored_pair"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreForAlignedNodes": [
+    "sizeless::sized_cost::symmetry::tests::aligned_neighbors_match_in_two_full_score_pairs"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreMisalignedNodes": [
+    "sizeless::sized_cost::symmetry::tests::off_axis_mirrored_neighbors_match_for_partial_score"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreObstruction": [
+    "sizeless::sized_cost::symmetry::tests::the_obstruction_fixture_produces_no_pair"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreOddMisalignedNodes": [
+    "sizeless::sized_cost::symmetry::tests::equally_good_mirrored_pairs_use_neighbor_order"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreOddMisalignedNodesWithObstruction": [
+    "sizeless::sized_cost::symmetry::tests::a_blocked_first_pair_leaves_the_later_pair_available"
+  ],
+  "internal/placementcost/symmetry_test.go#TestConsiderSubgraphsWhenCheckingForObstructions": [
+    "sizeless::sized_cost::symmetry::tests::split_component_does_not_use_foreign_obstacles_in_placement_scoring"
+  ],
+  "internal/placementcost/symmetry_test.go#TestIsLocallySymmetrical": [
+    "sizeless::sized_cost::symmetry::tests::local_symmetry_includes_credit_from_unmatched_neighbors"
+  ],
   "internal/quality/scoring_test.go#TestEvaluateCanceledBeforeWork": [
     "quality::tests::evaluate_canceled_before_work"
   ],

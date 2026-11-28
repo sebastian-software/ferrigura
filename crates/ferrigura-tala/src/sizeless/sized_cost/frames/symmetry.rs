@@ -5,9 +5,8 @@ use std::collections::HashSet;
 
 use super::FrameCosts;
 use crate::sizeless::Work;
-use crate::sizeless::sized_cost::obstruction::ObstructionBounds;
-use crate::sizeless::sized_cost::symmetry::{mirrored_across_x, overlaps_y};
-use crate::{Error, NodeGeometry};
+use crate::sizeless::sized_cost::symmetry::{SymmetryBody, SymmetryRays, symmetry_pairs};
+use crate::{Error, NodeGeometry, Point};
 
 const MAX_NEIGHBOR_DISTANCE: f64 = 1200.0;
 
@@ -133,84 +132,55 @@ impl FrameCosts {
         });
         count += neighbors.len();
 
-        let parent = topology.nodes[&node].0;
         let mut matched = vec![false; neighbors.len()];
-        for (slot, &first) in neighbors.iter().enumerate() {
-            if matched[slot] {
-                continue;
-            }
-            let (first_parent, first_body) = topology.nodes[&first];
-            let a = first_body.bounds(positions);
-            let mut best = None;
-            let mut best_score = 0.0;
-            for (other, &second) in neighbors.iter().enumerate().skip(slot + 1) {
-                work.add(1)?;
-                let (second_parent, second_body) = topology.nodes[&second];
-                if matched[other] || first_parent != second_parent {
-                    continue;
-                }
-                let b = second_body.bounds(positions);
-                let a_area = a.width() * a.height();
-                let b_area = b.width() * b.height();
-                if a_area > 2.0 * b_area || b_area > 2.0 * a_area {
-                    continue;
-                }
-                let aligned = if mirrored_across_x(center, a, b, cell) {
-                    overlaps_y(center, a) && overlaps_y(center, b)
-                } else if mirrored_across_x(
-                    center.transposed(),
-                    a.transposed(),
-                    b.transposed(),
-                    cell,
-                ) {
-                    overlaps_y(center.transposed(), a.transposed())
-                        && overlaps_y(center.transposed(), b.transposed())
-                } else {
-                    continue;
-                };
-                let envelope = ObstructionBounds::new(Some(center))
-                    .including(ObstructionBounds::new(Some(a)))
-                    .including(ObstructionBounds::new(Some(b)));
+        score += symmetry_pairs(
+            node,
+            &neighbors,
+            &mut matched,
+            cell,
+            |id| {
+                let (parent, body) = topology.nodes[&id];
+                let root = &positions[body.frame];
+                let (width, height) = body
+                    .relative
+                    .map_or((root.width, root.height), |r| (r.width, r.height));
+                let bounds = body.bounds(positions);
+                SymmetryBody::new(
+                    parent,
+                    Point {
+                        x: bounds.left,
+                        y: bounds.top,
+                    },
+                    width,
+                    height,
+                )
+            },
+            work,
+            |ids, bodies, work| {
+                let rays = SymmetryRays::new(bodies);
+                let parent = bodies[0].parent;
+                let other_parent = bodies[1].parent;
                 let candidates = topology.children[&parent].iter().chain(
-                    (first_parent != parent)
-                        .then(|| &topology.children[&first_parent])
+                    (other_parent != parent)
+                        .then(|| &topology.children[&other_parent])
                         .into_iter()
                         .flatten(),
                 );
-                let mut blocked = false;
                 for &obstacle in candidates {
                     work.add(1)?;
-                    let body = topology.nodes[&obstacle].1.bounds(positions);
-                    if envelope.excludes(Some(body))
-                        || [node, first, second].iter().any(|&id| {
-                            self.ancestry[&id].contains(&obstacle)
-                                || self.ancestry[&obstacle].contains(&id)
-                        })
-                    {
+                    if ids.iter().any(|&id| {
+                        self.ancestry[&id].contains(&obstacle)
+                            || self.ancestry[&obstacle].contains(&id)
+                    }) {
                         continue;
                     }
-                    if body.blocks(center.center(), a.center())
-                        || body.blocks(center.center(), b.center())
-                    {
-                        blocked = true;
-                        break;
+                    if rays.blocked_by(topology.nodes[&obstacle].1.bounds(positions)) {
+                        return Ok(true);
                     }
                 }
-                let value = if aligned { 2.0 } else { 0.5 };
-                if !blocked && value > best_score {
-                    best = Some(other);
-                    best_score = value;
-                    if aligned {
-                        break;
-                    }
-                }
-            }
-            if let Some(other) = best {
-                matched[slot] = true;
-                matched[other] = true;
-                score += best_score;
-            }
-        }
+                Ok(false)
+            },
+        )?;
         if check_neighbors {
             for (&neighbor, matched) in neighbors.iter().zip(matched) {
                 if !matched {
