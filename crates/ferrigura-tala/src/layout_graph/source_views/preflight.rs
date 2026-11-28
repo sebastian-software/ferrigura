@@ -48,6 +48,22 @@ impl From<WorkError> for PreflightError {
     }
 }
 
+impl PreflightError {
+    pub(crate) fn into_layout_error(self) -> crate::Error {
+        match self {
+            Self::Work(error) => error.into_layout_error(),
+            Self::NodeLimit
+            | Self::EdgeLimit
+            | Self::RoutePointLimit
+            | Self::ReferenceLimit
+            | Self::Depth(_) => crate::Error::WorkLimit,
+            Self::MissingRecord(_) | Self::Cycle(_) | Self::TreeOwnership | Self::TreeIndex => {
+                crate::Error::InvalidGraph
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Record {
     Node(usize),
@@ -260,7 +276,7 @@ impl Inventory<'_, '_> {
 }
 
 impl GraphArena {
-    pub(super) fn validate_source_view(
+    pub(crate) fn validate_source_view(
         &self,
         source: ViewId,
         cancellation: Cancellation<'_>,

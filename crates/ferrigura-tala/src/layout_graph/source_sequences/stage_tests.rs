@@ -149,38 +149,106 @@ fn add_sequences_reserves_an_ordinary_id_without_drawing_again() {
     assert!(serde_json::to_string(&arena.ordered_graph).is_ok());
 }
 
-#[test]
-fn add_sequences_rolls_back_live_and_shared_view_on_cancellation() {
-    let mut arena = graph(&[1, 2], &[[0, 1]], 30.0, 19.0);
-    let root = arena.root();
-    let shared = arena.new_view();
-    arena.copy_entities_from(shared, root);
+fn snapshot_steps() -> GraphArena {
+    let mut arena = graph(&[1, 2], &[[0, 1]], 20.0, 10.0);
     for node in &mut arena.node_state {
         node.is_sequence_step = true;
     }
-    let graph = arena.ordered_graph.clone();
+    arena
+}
+
+#[test]
+fn add_sequences_snapshot_cancellation_precedes_mutation() {
+    let mut arena = snapshot_steps();
+    let root = arena.root();
+    let validation_polls = Cell::new(0);
+    let count_validation = || {
+        validation_polls.set(validation_polls.get() + 1);
+        None
+    };
+    arena
+        .validate_source_view(root, Cancellation::Poll(&count_validation), "AddSequences")
+        .unwrap();
+    assert_eq!(validation_polls.get(), 7);
+
+    let sequence_table = std::ptr::from_ref(arena.sequences(root));
     let polls = Cell::new(0);
-    let cancel_at_commit = || {
+    let stop_at = validation_polls.get() + 2;
+    let cancel_during_snapshot = || {
         polls.set(polls.get() + 1);
-        (polls.get() >= 3).then_some(CancelReason::Cancelled)
+        (polls.get() >= stop_at).then_some(CancelReason::Cancelled)
     };
     let mut random = GoRand::new(1);
-    assert!(matches!(
+    assert_eq!(
         add_sequences(
             &mut arena,
             root,
             &mut random,
-            Cancellation::Signal(&cancel_at_commit)
+            Cancellation::Poll(&cancel_during_snapshot)
         ),
         Err(Error::Cancelled)
-    ));
-    assert_eq!(arena.ordered_graph, graph);
-    assert_eq!(arena.view(root).nodes, [0, 1]);
-    assert_eq!(arena.view(root).edges, [0]);
-    assert_eq!(arena.containers(root), arena.containers(shared));
+    );
+    assert_eq!(polls.get(), stop_at);
+    assert_eq!(std::ptr::from_ref(arena.sequences(root)), sequence_table);
     assert!(arena.sequences(root).is_empty());
-    assert!(arena.sequence_records.is_empty());
-    let mut expected = GoRand::new(1);
-    expected.int63();
-    assert_eq!(random.int63(), expected.int63());
+    assert_eq!(random.int63(), 5_577_006_791_947_779_410);
+}
+
+#[test]
+fn add_sequences_cancellation_polls_and_random_draws_match_source() {
+    // The pinned observer records seven validation checks, then three guard
+    // and snapshot checks. The last one sees the installed sequence.
+    for stop_at in 0..=11 {
+        let mut arena = snapshot_steps();
+        let root = arena.root();
+        let shared = arena.new_view();
+        arena.copy_entities_from(shared, root);
+        arena.node_state[0].top_left = Some(Point { x: 0.0, y: 0.0 });
+        arena.node_state[1].top_left = Some(Point { x: 20.0, y: 0.0 });
+        let graph = arena.ordered_graph.clone();
+        let nodes = arena.view(root).nodes.as_ptr();
+        let edges = arena.view(root).edges.as_ptr();
+        let container_row = arena.containers(root)[&None].as_ptr();
+        let incidence = [
+            arena.ordered_graph.nodes[0].incident_edges.as_ptr(),
+            arena.ordered_graph.nodes[1].incident_edges.as_ptr(),
+        ];
+        let polls = Cell::new(0);
+        let cancel = || {
+            polls.set(polls.get() + 1);
+            (stop_at > 0 && polls.get() >= stop_at).then_some(CancelReason::Cancelled)
+        };
+        let mut random = GoRand::new(1);
+        let result = add_sequences(&mut arena, root, &mut random, Cancellation::Poll(&cancel));
+        if stop_at == 0 {
+            assert_eq!(result, Ok(()));
+            assert_eq!(polls.get(), 11);
+            assert_eq!(arena.sequences(root).len(), 1);
+        } else {
+            assert_eq!(result, Err(Error::Cancelled));
+            assert_eq!(polls.get(), stop_at);
+            assert_eq!(arena.ordered_graph, graph);
+            assert_eq!(arena.view(root).nodes.as_ptr(), nodes);
+            assert_eq!(arena.view(root).edges.as_ptr(), edges);
+            assert_eq!(arena.containers(root)[&None].as_ptr(), container_row);
+            assert_eq!(arena.containers(shared)[&None].as_ptr(), container_row);
+            assert_eq!(
+                arena.ordered_graph.nodes[0].incident_edges.as_ptr(),
+                incidence[0]
+            );
+            assert_eq!(
+                arena.ordered_graph.nodes[1].incident_edges.as_ptr(),
+                incidence[1]
+            );
+            assert!(arena.sequences(root).is_empty());
+            assert!(arena.sequence_records.is_empty());
+            assert!(arena.node_state.iter().all(|node| node.sequence.is_none()));
+        }
+        let expected = if stop_at == 0 || stop_at == 11 {
+            8_674_665_223_082_153_551
+        } else {
+            5_577_006_791_947_779_410
+        };
+        assert_eq!(random.int63(), expected, "poll {stop_at}");
+    }
 }

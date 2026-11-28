@@ -330,37 +330,6 @@ impl GraphArena {
         self.tables.trees.get(self.view(view).entities.trees)
     }
 
-    pub(crate) fn checkpoint_sequence_topology(&self, view: ViewId) -> SequenceTopology {
-        let active = self.view(view);
-        let entities = active.entities;
-        SequenceTopology {
-            graph: self.ordered_graph.clone(),
-            node_state: self.node_state.clone(),
-            nodes: active.nodes.clone(),
-            edges: active.edges.clone(),
-            containers: self.containers(view).clone(),
-            container_table: entities.containers,
-            sequence_table: entities.sequences,
-            sequence_tables_len: self.tables.sequences.0.len(),
-            sequences_len: self.sequence_records.len(),
-        }
-    }
-
-    pub(crate) fn restore_sequence_topology(&mut self, view: ViewId, snapshot: SequenceTopology) {
-        self.ordered_graph = snapshot.graph;
-        self.node_state = snapshot.node_state;
-        self.sequence_records.truncate(snapshot.sequences_len);
-        self.tables
-            .sequences
-            .0
-            .truncate(snapshot.sequence_tables_len);
-        *self.tables.containers.get_mut(snapshot.container_table) = snapshot.containers;
-        let active = self.view_mut(view);
-        active.nodes = snapshot.nodes;
-        active.edges = snapshot.edges;
-        active.entities.sequences = snapshot.sequence_table;
-    }
-
     /// Copies the graph-owned table handles and root hierarchy flag. The
     /// target's active node/edge slices and cell size belong to its view.
     pub(crate) fn copy_entities_from(&mut self, target: ViewId, source: ViewId) {
@@ -380,18 +349,4 @@ impl GraphArena {
             ..GraphView::default()
         }
     }
-}
-
-/// The sequence stage writes one active view and container table. It replaces
-/// the sequence table and appends records, leaving the detached table intact.
-pub(crate) struct SequenceTopology {
-    graph: LayoutGraph,
-    node_state: Vec<NodeState>,
-    nodes: Vec<usize>,
-    edges: Vec<usize>,
-    containers: ContainerMap,
-    container_table: usize,
-    sequence_table: usize,
-    sequence_tables_len: usize,
-    sequences_len: usize,
 }

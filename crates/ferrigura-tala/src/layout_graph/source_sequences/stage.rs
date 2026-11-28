@@ -2,7 +2,6 @@
 // Source: D2 b463ea5, internal/grouping/sequences.go.
 
 use std::collections::{HashMap, HashSet, hash_map::Entry};
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::{
     StepGraph, StepNode, StepPresentation, StepTransition, build_sequence_geometry,
@@ -11,39 +10,45 @@ use super::{
 use crate::Error;
 use crate::go_rand::GoRand;
 use crate::layout_graph::source_views::{
-    GraphArena, NodeState, SequenceId, SequenceView, SourceEdgeAbduction, ViewId,
+    GraphArena, NodeState, SequenceId, SequenceView, SnapshotError, SourceEdgeAbduction, ViewId,
 };
 use crate::layout_graph::{Direction, LayoutNode, Shape};
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
+enum SequenceStageError {
+    Snapshot(SnapshotError),
+    Mutation(Error),
+}
+
+impl From<SnapshotError> for SequenceStageError {
+    fn from(error: SnapshotError) -> Self {
+        Self::Snapshot(error)
+    }
+}
+
 type ChildIndex = HashMap<usize, Option<usize>>;
 
-/// Executes AddSequences on the current graph view. The input has passed the
-/// source graph precheck. The pipeline RNG intentionally outlives rollback.
+/// Executes AddSequences on the current graph view. The pipeline RNG and
+/// consumed work intentionally outlive a rollback.
 pub(crate) fn add_sequences(
     arena: &mut GraphArena,
     view: ViewId,
     random: &mut GoRand,
     cancellation: Cancellation<'_>,
 ) -> Result<(), Error> {
-    let mut work = WorkGuard::acquire(Some(cancellation), "AddSequences", MAX_ENGINE_WORK_UNITS)
+    arena
+        .validate_source_view(view, cancellation, "AddSequences")
+        .map_err(|error| error.into_layout_error())?;
+    let mut work = WorkGuard::new(cancellation, "AddSequences", MAX_ENGINE_WORK_UNITS)
         .map_err(WorkError::into_layout_error)?;
-    let snapshot = arena.checkpoint_sequence_topology(view);
-    work.finish().map_err(WorkError::into_layout_error)?;
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        add_sequences_guarded(arena, view, random, &mut work)
-    }));
-    match result {
-        Ok(Ok(())) => Ok(()),
-        Ok(Err(error)) => {
-            arena.restore_sequence_topology(view, snapshot);
-            Err(error)
-        }
-        Err(panic) => {
-            arena.restore_sequence_topology(view, snapshot);
-            resume_unwind(panic)
-        }
-    }
+    arena
+        .topology_transaction(view, &mut work, |arena, work| {
+            add_sequences_guarded(arena, view, random, work).map_err(SequenceStageError::Mutation)
+        })
+        .map_err(|error| match error {
+            SequenceStageError::Snapshot(error) => error.into_layout_error(),
+            SequenceStageError::Mutation(error) => error,
+        })
 }
 
 fn add_sequences_guarded(

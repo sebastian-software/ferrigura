@@ -138,6 +138,9 @@
   "internal/grouping/sequences_correctness_test.go#TestAddSequencesReservesOrdinaryNodeIDs": [
     "layout_graph::source_sequences::stage::tests::add_sequences_reserves_an_ordinary_id_without_drawing_again"
   ],
+  "internal/grouping/sequences_correctness_test.go#TestAddSequencesSnapshotCancellationPrecedesMutation": [
+    "layout_graph::source_sequences::stage::tests::add_sequences_snapshot_cancellation_precedes_mutation"
+  ],
   "internal/grouping/sequences_correctness_test.go#TestBuildSequenceCanReuseRememberedSteps": [
     "layout_graph::source_sequences::stage::tests::build_sequence_uses_remembered_steps_without_defining_edges"
   ],

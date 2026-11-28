@@ -2,7 +2,9 @@
 package grouping
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"slices"
@@ -445,4 +447,52 @@ func pilotSequenceOutput(g *layoutgraph.Graph, nodes []*layoutgraph.Node, seen m
 	}
 	return map[string]any{"nodes": bodies, "edges": links, "sequences": sequences, "containers": containers,
 		"activeNodes": pilotIndexed(g.Nodes, seen), "activeEdges": pilotIndexed(g.Edges, edges)}
+}
+
+type sourceSequenceSnapshotContext struct {
+	context.Context
+	polls     int
+	cancelAt  int
+	graph     *layoutgraph.Graph
+	installed bool
+}
+
+func (ctx *sourceSequenceSnapshotContext) Err() error {
+	ctx.polls++
+	if len(ctx.graph.Sequences) > 0 {
+		ctx.installed = true
+	}
+	if ctx.polls >= ctx.cancelAt && ctx.cancelAt > 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPilotSourceAddSequencesSnapshotCancellation(t *testing.T) {
+	for at := 0; ; at++ {
+		g := layoutgraph.NewGraph()
+		first := layoutgraph.NewNode(1, 20, 10)
+		second := layoutgraph.NewNode(2, 20, 10)
+		for i, node := range []*layoutgraph.Node{first, second} {
+			node.SetShape(shape.STEP_TYPE)
+			node.TopLeft = geo.NewPoint(float64(i*20), 0)
+			g.AddNewNodeToContainer(nil, node)
+		}
+		g.Connect(first, second)
+		probe := &sourceSequenceSnapshotContext{Context: context.Background(), graph: g}
+		if err := layoutgraph.Validate(probe, "AddSequences", g); err != nil {
+			t.Fatal(err)
+		}
+		ctx := &sourceSequenceSnapshotContext{Context: context.Background(), cancelAt: at, graph: g}
+		random := rand.New(rand.NewSource(1))
+		err := AddSequences(ctx, g, random)
+		if at > 0 && err == nil {
+			break
+		}
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_ADD_SEQUENCES_CANCELLATION preflight=%d at=%d polls=%d installed=%t final=%d next=%d\n",
+			probe.polls, at, ctx.polls, ctx.installed, len(g.Sequences), random.Int63())
+	}
 }
