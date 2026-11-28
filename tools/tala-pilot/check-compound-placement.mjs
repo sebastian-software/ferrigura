@@ -301,3 +301,68 @@ console.log(
 console.log(
   `Matched complete NodePlacement for ${fittedScopeCount} compound scopes with ${completePlacementBodyCount} body rectangles directly from measured input.`
 );
+
+// The selected move stays on its initial point while this rebound edge is
+// active. A further transpose would move the external authored endpoint.
+const reboundInput = await readFile(
+  new URL('fixtures/compound-abducted-transpose.measured.json', import.meta.url),
+  'utf8'
+);
+const reboundOptions = {
+  input: reboundInput,
+  encoding: 'utf8',
+  maxBuffer: 8_000_000,
+  timeout: 30_000,
+};
+const reboundTrace = spawnSync(tracedReference, ['--seed', '2'], {
+  ...reboundOptions,
+  env: {
+    ...process.env,
+    TALA_PILOT_TRACE_COMPOUND_PLACEMENT: '1',
+    TALA_PILOT_TRACE_SIZELESS: '1',
+    TALA_PILOT_TRACE_SIZELESS_NEARS: '1',
+    TALA_PILOT_TRACE_SIZELESS_FRAMES: '1',
+  },
+});
+assert.ifError(reboundTrace.error);
+assert.equal(reboundTrace.status, 0, reboundTrace.stderr);
+assert.equal(
+  reboundTrace.stdout,
+  execFileSync(reference, ['--seed', '2'], reboundOptions)
+);
+const mixedRoot = reboundTrace.stderr
+  .split('\n')
+  .filter((line) => line.startsWith('TALA_PILOT_SIZELESS '))
+  .map((line) => JSON.parse(line.slice('TALA_PILOT_SIZELESS '.length)))
+  .filter(
+    ({ graph, frames }) =>
+      graph.nodes[0].id === 'Workspace' && frames.length === 2 && frames[0] && !frames[1]
+  );
+const firstMixed = mixedRoot.find(({ stage }) => stage === 'firstSizedCandidates');
+const sizedMixed = mixedRoot.find(({ stage }) => stage === 'sizedPhase');
+assert(firstMixed && sizedMixed, 'Missing the mixed root scoped sized stages.');
+const { abductions, descendants } = firstMixed.expected;
+assert.equal(abductions.length, 1);
+assert(abductions[0].originalFrom);
+const mixedActual = JSON.parse(
+  execFileSync(rust, ['--compound-frame-sized-phase'], {
+    ...reboundOptions,
+    input: JSON.stringify({ ...sizedMixed, abductions, descendants }),
+  })
+);
+assert.deepEqual(mixedActual, sizedMixed.expected, 'Rebound frame endpoint transpose');
+const selectedMixed = JSON.parse(
+  execFileSync(rust, ['--compound-layout-selected'], {
+    ...reboundOptions,
+    input: JSON.stringify({ graph: JSON.parse(reboundInput), seed: 2 }),
+  })
+);
+const referenceMixed = JSON.parse(reboundTrace.stdout);
+assert.deepEqual(selectedMixed.layout.nodes, referenceMixed.nodes);
+const comparableRoutes = (edges) =>
+  edges.map(({ id, points, label }) => ({ id, points, label: label ?? null }));
+assert.deepEqual(
+  comparableRoutes(selectedMixed.layout.edges),
+  comparableRoutes(referenceMixed.edges)
+);
+console.log('Matched the abducted frame pair’s complete sized stage and selected route geometry.');
