@@ -112,7 +112,7 @@ const rootGrouped = JSON.parse(
   await readFile(new URL('fixtures/compound-clusters.json', import.meta.url), 'utf8')
 ).map((fixture) => ({ name: fixture.name, graph: measured(fixture), nested: false }));
 const nestedGrouped = await Promise.all(
-  ['with-inner-frame', 'with-outer-cycle'].map(async (name) => {
+  ['with-inner-frame', 'with-outer-cycle', 'with-labeled-inner-frame'].map(async (name) => {
     const input = await readFile(
       new URL(`fixtures/nested-clusters/${name}.measured.json`, import.meta.url),
       'utf8'
