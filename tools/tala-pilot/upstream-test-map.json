@@ -534,6 +534,9 @@
   "internal/placement/initialize_nears_test.go#TestInitializeNodesHandlesNearCycle": [
     "initialize::tests::initializes_every_node_of_a_near_only_cycle"
   ],
+  "internal/placement/optimizer_unoccupied_test.go#TestOptimizerCheckedSetMatchesMap": [
+    "sizeless::sized_candidates::checked_offsets::tests::checked_offsets_match_go_map_operations_and_rollback"
+  ],
   "internal/placement/sized_optimizer_test.go#TestBestSwapCandidate": [
     "sizeless::sized_candidates::tests::best_swap_candidate_respects_adjacent_spacing"
   ],

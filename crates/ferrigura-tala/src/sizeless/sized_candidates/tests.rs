@@ -87,14 +87,14 @@ fn finds_the_closest_unoccupied_distance_with_connected_spacing() {
     let search = cross_search(&nodes, &gaps);
     for (x, y, distance) in [(0.0, 0.0, 0), (100.0, 100.0, 4), (100.0, 200.0, 3)] {
         assert_eq!(
-            search.nearest_distance(Point { x, y }, &mut work),
+            search.nearest_distance(Point { x, y }, None, &mut work),
             Ok(distance)
         );
     }
     nodes.push(node(6, 100.0, 100.0, 50.0));
     let search = cross_search(&nodes, &gaps);
     assert_eq!(
-        search.nearest_distance(Point { x: 100.0, y: 100.0 }, &mut work),
+        search.nearest_distance(Point { x: 100.0, y: 100.0 }, None, &mut work),
         Ok(4)
     );
 }
@@ -107,14 +107,14 @@ fn finds_the_closest_unoccupied_distance_without_connections() {
     let search = cross_search(&nodes, &gaps);
     for (x, y, distance) in [(0.0, 0.0, 0), (100.0, 100.0, 0), (100.0, 200.0, 1)] {
         assert_eq!(
-            search.nearest_distance(Point { x, y }, &mut work),
+            search.nearest_distance(Point { x, y }, None, &mut work),
             Ok(distance)
         );
     }
     nodes.push(node(6, 100.0, 100.0, 50.0));
     let search = cross_search(&nodes, &gaps);
     assert_eq!(
-        search.nearest_distance(Point { x: 100.0, y: 100.0 }, &mut work),
+        search.nearest_distance(Point { x: 100.0, y: 100.0 }, None, &mut work),
         Ok(3)
     );
 }

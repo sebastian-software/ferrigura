@@ -161,6 +161,7 @@ pub(crate) fn place_nodes_orthogonally(
     observe(OrthogonalCheckpoint::SizedTransition(&state.nodes));
     check()?;
     let mut optimizer = SizedOptimizer::from_transition(graph, state, scope.order.obstacles)?;
+    optimizer.checked_offsets = (graph.nodes.len() > 10).then(Default::default);
     optimizer
         .scorer
         .set_common_uncles(scope.common_uncles.to_vec());

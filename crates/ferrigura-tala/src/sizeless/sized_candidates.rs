@@ -23,6 +23,7 @@ use crate::limits::{Cancellation, WorkError};
 use crate::{Error, Graph, NodeGeometry, Point};
 
 mod adjustments;
+mod checked_offsets;
 mod compaction;
 mod frames;
 pub(crate) use self::frames::{ScopedCosts, optimize_scoped_bodies};
@@ -182,6 +183,7 @@ struct SizedOptimizer {
     cell: f64,
     abductions: Vec<FrameAbduction>,
     frame_ids: Vec<i64>,
+    checked_offsets: Option<checked_offsets::CheckedOffsets>,
 }
 
 fn vessel_arrangements(
@@ -275,6 +277,7 @@ impl SizedOptimizer {
             cell,
             abductions: Vec::new(),
             frame_ids: Vec::new(),
+            checked_offsets: None,
         })
     }
 
@@ -365,7 +368,7 @@ impl SizedOptimizer {
             gaps: &self.state.gaps[node],
             minimizing_self,
         };
-        let distance = search.nearest_distance(median, work)?;
+        let distance = search.nearest_distance(median, self.checked_offsets.as_mut(), work)?;
         let mut points = search.placement_points(median, distance, &self.state.ranks, work)?;
         if self.scorer.has_herd(node) {
             if points.len() >= MAX_PLACEMENT_CANDIDATES {
@@ -505,6 +508,9 @@ impl SizedOptimizer {
         for node in order {
             if !self.movable(node) {
                 continue;
+            }
+            if let Some(offsets) = &mut self.checked_offsets {
+                offsets.clear();
             }
             let candidates = self.candidates(node, temperature, &mut work)?;
             let point = self.choose_move(
@@ -688,14 +694,21 @@ struct CandidateSearch<'a> {
 }
 
 impl CandidateSearch<'_> {
-    fn nearest_distance(&self, median: Point, work: &mut Work) -> Result<i32, Error> {
+    fn nearest_distance(
+        &self,
+        median: Point,
+        mut checked: Option<&mut checked_offsets::CheckedOffsets>,
+        work: &mut Work,
+    ) -> Result<i32, Error> {
         for distance in 0..=MAX_SEARCH_DISTANCE {
             for x in (-distance..=distance).rev() {
                 let y = distance - x.abs();
-                if y != 0 && self.ring_point_unoccupied(median, x, -y, work)? {
+                if y != 0
+                    && self.ring_point_unoccupied(median, x, -y, checked.as_deref_mut(), work)?
+                {
                     return Ok(distance);
                 }
-                if self.ring_point_unoccupied(median, x, y, work)? {
+                if self.ring_point_unoccupied(median, x, y, checked.as_deref_mut(), work)? {
                     return Ok(distance);
                 }
             }
@@ -708,9 +721,16 @@ impl CandidateSearch<'_> {
         median: Point,
         x: i32,
         y: i32,
+        mut checked: Option<&mut checked_offsets::CheckedOffsets>,
         work: &mut Work,
     ) -> Result<bool, Error> {
         self.around(x, y, |offset| {
+            if let Some(offsets) = &mut checked {
+                work.add(1)?;
+                if !offsets.register(offset)? {
+                    return Ok(false);
+                }
+            }
             let point = self.rounded(median, offset);
             self.occupied(point, work).map(|occupied| !occupied)
         })
