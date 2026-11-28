@@ -12,7 +12,7 @@ use crate::{Error, NodeGeometry, Point};
 
 use super::super::grid::{charge, charge_sort};
 use super::super::slingshot::step;
-use super::{OrdinaryEdge, Rectangle};
+use super::{OrdinaryEdge, PortShape, Rectangle, shape_for};
 
 mod constraints;
 use constraints::{Arc, Bounds, Limits, find_limits, spacing};
@@ -160,7 +160,18 @@ pub fn nudge_edge_channels(
     work: &mut usize,
     text_occlusions: impl Fn(&[Vec<Point>], &mut usize) -> Result<usize, Error>,
 ) -> Result<(), Error> {
-    match nudge_stage(nodes, edges, paths, work, text_occlusions) {
+    nudge_edge_channels_with_shapes(nodes, edges, paths, None, work, text_occlusions)
+}
+
+pub(crate) fn nudge_edge_channels_with_shapes(
+    nodes: &[NodeGeometry],
+    edges: &[OrdinaryEdge],
+    paths: &mut [Vec<Point>],
+    shapes: Option<&[PortShape]>,
+    work: &mut usize,
+    text_occlusions: impl Fn(&[Vec<Point>], &mut usize) -> Result<usize, Error>,
+) -> Result<(), Error> {
+    match nudge_stage(nodes, edges, paths, shapes, work, text_occlusions) {
         Err(Error::WorkLimit) => Ok(()),
         result => result,
     }
@@ -184,6 +195,7 @@ fn nudge_stage(
     nodes: &[NodeGeometry],
     edges: &[OrdinaryEdge],
     paths: &mut [Vec<Point>],
+    shapes: Option<&[PortShape]>,
     work: &mut usize,
     text_occlusions: impl Fn(&[Vec<Point>], &mut usize) -> Result<usize, Error>,
 ) -> Result<(), Error> {
@@ -191,6 +203,7 @@ fn nudge_stage(
         return Ok(());
     }
     if edges.len() != paths.len()
+        || shapes.is_some_and(|shapes| shapes.len() != nodes.len())
         || edges
             .iter()
             .flat_map(|edge| edge.owners)
@@ -215,18 +228,19 @@ fn nudge_stage(
         return Err(Error::InvalidGraph);
     }
     let mut staged = paths.to_vec();
+    let rectangular = |node| shape_for(shapes, node) == PortShape::Square;
     for axis in [MoveAxis::X, MoveAxis::Y] {
-        let problem = build_problem(nodes, edges, &staged, axis, work)?;
+        let problem = build_problem(nodes, edges, &staged, shapes, axis, work)?;
         if problem.groups.is_empty() {
             continue;
         }
         let baseline = staged.clone();
-        let before = safety::inspect(nodes, edges, &staged, work)?;
+        let before = safety::inspect(nodes, edges, &staged, rectangular, work)?;
         let before_occlusions = text_occlusions(&staged, work)?;
         if !apply_problem(nodes, &mut staged, &problem, axis, work)? {
             continue;
         }
-        let after = safety::inspect(nodes, edges, &staged, work)?;
+        let after = safety::inspect(nodes, edges, &staged, rectangular, work)?;
         let after_occlusions = text_occlusions(&staged, work)?;
         if after.obstructions > before.obstructions
             || after.crossings > before.crossings
@@ -257,10 +271,11 @@ fn build_problem(
     nodes: &[NodeGeometry],
     edges: &[OrdinaryEdge],
     paths: &[Vec<Point>],
+    shapes: Option<&[PortShape]>,
     axis: MoveAxis,
     work: &mut usize,
 ) -> Result<Problem, Error> {
-    let segments = route_segments(nodes, edges, paths, axis, work)?;
+    let segments = route_segments(nodes, edges, paths, shapes, axis, work)?;
     let mut parents = UnionFind::new(segments.len());
     for (i, segment) in segments.iter().enumerate() {
         for (j, other) in segments[..i].iter().enumerate() {
@@ -316,6 +331,7 @@ fn route_segments(
     nodes: &[NodeGeometry],
     edges: &[OrdinaryEdge],
     paths: &[Vec<Point>],
+    shapes: Option<&[PortShape]>,
     axis: MoveAxis,
     work: &mut usize,
 ) -> Result<Vec<Segment>, Error> {
@@ -326,9 +342,13 @@ fn route_segments(
             continue;
         }
         let [start, end] = [path[0], *path.last().unwrap()];
+        let has_fixed_port = edge
+            .owners
+            .iter()
+            .any(|&node| shape_for(shapes, node) == PortShape::Diamond);
         let locked_edge = edge.owners[0] == edge.owners[1]
-            || (start.x - end.x).abs() == 1.0
-            || (start.y - end.y).abs() == 1.0
+            || (!has_fixed_port
+                && ((start.x - end.x).abs() == 1.0 || (start.y - end.y).abs() == 1.0))
             || path
                 .windows(2)
                 .any(|pair| pair[0] == pair[1] || pair[0].x != pair[1].x && pair[0].y != pair[1].y);

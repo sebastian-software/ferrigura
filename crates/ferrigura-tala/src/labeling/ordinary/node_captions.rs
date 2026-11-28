@@ -8,6 +8,7 @@
 // internal/nodeshape/policy.go, and lib/label/label.go.
 
 use crate::layout_graph::{Label, LayoutGraph, geometry::box_overlaps_line};
+use crate::ovg_seed::{PortShape, cylinder_arc_depth};
 use crate::{Error, Point};
 
 use super::{Box, PADDING, overlaps, spend};
@@ -16,6 +17,7 @@ use super::{Box, PADDING, overlaps, spend};
 pub(super) struct NodeCaption {
     pub area: Box,
     position: Position,
+    shape: PortShape,
 }
 
 impl NodeCaption {
@@ -25,7 +27,7 @@ impl NodeCaption {
 
     pub(super) fn bounds(self, body: Box) -> Box {
         self.position
-            .bounds(body, self.area.width, self.area.height)
+            .bounds(body, self.shape, self.area.width, self.area.height)
     }
 }
 
@@ -101,15 +103,146 @@ const CONTAINER_PREFERENCES: [&[Position]; 3] = [
     SQUARE_PREFERENCES[2],
 ];
 
+const ROUND_GOOD: &[Position] = &[Inside(Middle, Middle), Top(Middle), Bottom(Middle)];
+const ROUND_OK: &[Position] = &[
+    Inside(Middle, Near),
+    Inside(Middle, Far),
+    Inside(Near, Middle),
+    Inside(Far, Middle),
+];
+const OUTSIDE_MIDDLE_SIDES: &[Position] = &[Left(Middle), Right(Middle)];
+const OUTSIDE_CORNER_SIDES: &[Position] = &[Left(Near), Left(Far), Right(Near), Right(Far)];
+const OUTSIDE_CORNERS: &[Position] = &[
+    Top(Near),
+    Top(Far),
+    Bottom(Near),
+    Bottom(Far),
+    Left(Near),
+    Left(Far),
+    Right(Near),
+    Right(Far),
+];
+const INSIDE_CORNERS: &[Position] = &[
+    Inside(Near, Near),
+    Inside(Far, Near),
+    Inside(Near, Far),
+    Inside(Far, Far),
+];
+const ROUND_PREFERENCES: &[&[Position]] = &[
+    ROUND_GOOD,
+    ROUND_OK,
+    &[
+        Inside(Near, Near),
+        Inside(Far, Near),
+        Inside(Near, Far),
+        Inside(Far, Far),
+        Left(Middle),
+        Right(Middle),
+    ],
+    OUTSIDE_CORNERS,
+];
+const OVAL_PREFERENCES: &[&[Position]] = &[
+    ROUND_GOOD,
+    ROUND_OK,
+    OUTSIDE_MIDDLE_SIDES,
+    &[
+        Inside(Near, Near),
+        Inside(Far, Near),
+        Inside(Near, Far),
+        Inside(Far, Far),
+        Top(Near),
+        Top(Far),
+        Bottom(Near),
+        Bottom(Far),
+        Left(Near),
+        Left(Far),
+        Right(Near),
+        Right(Far),
+    ],
+];
+const DIAMOND_PREFERENCES: &[&[Position]] = &[
+    &[Inside(Middle, Middle)],
+    &[
+        Inside(Middle, Near),
+        Inside(Middle, Far),
+        Inside(Near, Middle),
+        Inside(Far, Middle),
+        Top(Middle),
+        Bottom(Middle),
+        Left(Middle),
+        Right(Middle),
+    ],
+    INSIDE_CORNERS,
+    OUTSIDE_CORNERS,
+];
+const CYLINDER_PREFERENCES: &[&[Position]] = &[
+    ROUND_GOOD,
+    &[
+        Inside(Middle, Near),
+        Inside(Middle, Far),
+        Inside(Near, Middle),
+        Inside(Far, Middle),
+        Inside(Near, Near),
+        Inside(Far, Near),
+        Inside(Near, Far),
+        Inside(Far, Far),
+        Left(Middle),
+        Right(Middle),
+        Top(Near),
+        Top(Far),
+        Bottom(Near),
+        Bottom(Far),
+    ],
+    OUTSIDE_CORNER_SIDES,
+];
+const STEP_PREFERENCES: &[&[Position]] = &[
+    &[Inside(Middle, Middle)],
+    &[
+        Inside(Middle, Near),
+        Inside(Middle, Far),
+        Inside(Near, Middle),
+        Inside(Far, Middle),
+        Inside(Far, Near),
+        Inside(Far, Far),
+        Top(Middle),
+        Bottom(Middle),
+        Top(Near),
+        Bottom(Near),
+    ],
+    &[
+        Inside(Near, Near),
+        Inside(Near, Far),
+        Right(Middle),
+        Left(Near),
+        Left(Far),
+    ],
+    &[Left(Middle), Top(Far), Bottom(Far), Right(Near), Right(Far)],
+];
+
+fn preferences(shape: PortShape) -> &'static [&'static [Position]] {
+    match shape {
+        PortShape::Square | PortShape::Table(_) => &SQUARE_PREFERENCES,
+        PortShape::Circle | PortShape::Hexagon => ROUND_PREFERENCES,
+        PortShape::Oval => OVAL_PREFERENCES,
+        PortShape::Diamond => DIAMOND_PREFERENCES,
+        PortShape::Cylinder => CYLINDER_PREFERENCES,
+        PortShape::Step => STEP_PREFERENCES,
+    }
+}
+
+pub(crate) fn initialized_caption(node: Box, shape: PortShape, label: &Label) -> Box {
+    preferences(shape)[0][0].bounds(node, shape, label.width, label.height)
+}
+
 impl Position {
     const fn outside(self) -> bool {
         !matches!(self, Self::Inside(..))
     }
 
-    fn bounds(self, node: Box, width: f64, height: f64) -> Box {
+    fn bounds(self, node: Box, shape: PortShape, width: f64, height: f64) -> Box {
         let [x, y] = match self {
             Self::Inside(x, y) => {
-                let inner = inner_box(node);
+                let inner = inner_box(node, shape);
                 [
                     x.coordinate(inner.x, inner.width, width),
                     y.coordinate(inner.y, inner.height, height),
@@ -159,6 +292,7 @@ pub(super) fn place(
     fixed: &[Box],
     remaining: &mut u32,
     topology: Option<&LayoutGraph>,
+    shapes: Option<&[PortShape]>,
 ) -> Result<Vec<Option<NodeCaption>>, Error> {
     let mut reserved = fixed.to_vec();
     let mut result = Vec::with_capacity(nodes.len());
@@ -169,6 +303,7 @@ pub(super) fn place(
             continue;
         };
         let node = nodes[owner];
+        let shape = shapes.map_or(PortShape::Square, |shapes| shapes[owner]);
         let obstacles = Obstacles {
             owner,
             nodes,
@@ -179,16 +314,16 @@ pub(super) fn place(
         let mut best: Option<(Position, Box, usize)> = None;
         let mut best_score = usize::MAX;
         let preferences = if topology.is_some_and(|graph| !graph.nodes[owner].children.is_empty()) {
-            CONTAINER_PREFERENCES
+            &CONTAINER_PREFERENCES[..]
         } else {
-            SQUARE_PREFERENCES
+            preferences(shape)
         };
         for (tier, positions) in preferences.iter().enumerate() {
             let mut tied = Vec::new();
             for &position in *positions {
                 spend(remaining, 1)?;
-                let area = position.bounds(node, label.width, label.height);
-                if !position.outside() && !covers(inner_box(node), pad(area, PADDING)) {
+                let area = position.bounds(node, shape, label.width, label.height);
+                if !position.outside() && !covers(inner_box(node, shape), pad(area, PADDING)) {
                     continue;
                 }
                 let score = obstacles.score(area, remaining)?;
@@ -209,7 +344,8 @@ pub(super) fn place(
             if tied.len() > 1 {
                 let mut tiebreak_score = usize::MAX;
                 for (position, area) in tied {
-                    let double = position.bounds(node, label.width * 2.0, label.height * 2.0);
+                    let double =
+                        position.bounds(node, shape, label.width * 2.0, label.height * 2.0);
                     let score = obstacles.score(double, remaining)?;
                     if score < tiebreak_score {
                         best = Some((position, area, tier));
@@ -220,7 +356,11 @@ pub(super) fn place(
         }
         let (position, area, _) = best.ok_or(Error::InvalidGraph)?;
         reserved.push(area);
-        result.push(Some(NodeCaption { area, position }));
+        result.push(Some(NodeCaption {
+            area,
+            position,
+            shape,
+        }));
     }
     Ok(result)
 }
@@ -275,13 +415,62 @@ impl Obstacles<'_> {
     }
 }
 
-fn inner_box(body: Box) -> Box {
+fn inner_box(body: Box, shape: PortShape) -> Box {
+    let [x, y, width, height] = match shape {
+        PortShape::Square | PortShape::Table(_) => [body.x, body.y, body.width, body.height],
+        PortShape::Diamond => [
+            body.x + body.width / 4.0,
+            body.y + body.height / 4.0,
+            body.width / 2.0,
+            body.height / 2.0,
+        ],
+        PortShape::Hexagon => [
+            body.x + body.width / 6.0,
+            body.y + body.height / 6.0,
+            body.width / 1.5,
+            body.height / 1.5,
+        ],
+        PortShape::Circle => {
+            let r = body.width / 2.0;
+            let inset = (r - r * std::f64::consts::SQRT_2 / 2.0).ceil();
+            ellipse_content(body, inset, inset)
+        }
+        PortShape::Oval => {
+            let rx = body.width / 2.0;
+            let ry = body.height / 2.0;
+            let theta = f64::from(ry.atan2(rx) as f32);
+            let (sin, cos) = theta.sin_cos();
+            let r = rx * ry / ((rx * sin).powi(2) + (ry * cos).powi(2)).sqrt();
+            ellipse_content(body, (rx - cos * r).ceil(), (ry - sin * r).ceil())
+        }
+        PortShape::Cylinder => {
+            let arc = cylinder_arc_depth(body.height);
+            [
+                body.x,
+                body.y + 2.0 * arc,
+                body.width,
+                body.height - 3.0 * arc,
+            ]
+        }
+        PortShape::Step => [body.x + 35.0, body.y, body.width - 70.0, body.height],
+    };
     Box {
-        x: body.x.round(),
-        y: body.y.round(),
-        width: body.width.round(),
-        height: body.height.round(),
+        x: x.round(),
+        y: y.round(),
+        width: width.round(),
+        height: height.round(),
     }
+}
+
+fn ellipse_content(body: Box, dx: f64, dy: f64) -> [f64; 4] {
+    let x = body.x + dx;
+    let y = body.y + dy;
+    [
+        x,
+        y,
+        body.width - 2.0 * (x - body.x),
+        body.height - 2.0 * (y - body.y),
+    ]
 }
 
 fn covers(outer: Box, inner: Box) -> bool {

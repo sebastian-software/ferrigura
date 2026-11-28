@@ -21,10 +21,11 @@ pub(in crate::ovg_seed::flat_search) struct Metrics {
     pub length: f64,
 }
 
-pub(in crate::ovg_seed::flat_search) fn inspect(
+pub(crate) fn inspect(
     nodes: &[NodeGeometry],
     edges: &[OrdinaryEdge],
     paths: &[Vec<Point>],
+    rectangular: impl Fn(usize) -> bool,
     work: &mut usize,
 ) -> Result<Metrics, Error> {
     let mut result = Metrics::default();
@@ -63,6 +64,9 @@ pub(in crate::ovg_seed::flat_search) fn inspect(
         }
         for (owner, node) in nodes.iter().enumerate() {
             step(work)?;
+            if !rectangular(owner) {
+                continue;
+            }
             for (leg, pair) in path.windows(2).enumerate() {
                 step(work)?;
                 if (leg == 0 && edge.owners[0] == owner)
@@ -119,6 +123,17 @@ pub fn count_text_occlusions(
     texts: &[PositionedText],
     work: &mut usize,
 ) -> Result<usize, Error> {
+    count_text_occlusions_with_bodies(nodes, edges, paths, texts, |_| true, work)
+}
+
+pub(crate) fn count_text_occlusions_with_bodies(
+    nodes: &[NodeGeometry],
+    edges: &[OrdinaryEdge],
+    paths: &[Vec<Point>],
+    texts: &[PositionedText],
+    rectangular: impl Fn(usize) -> bool,
+    work: &mut usize,
+) -> Result<usize, Error> {
     if edges.len() != paths.len() {
         return Err(Error::InvalidGraph);
     }
@@ -150,6 +165,9 @@ pub fn count_text_occlusions(
         }
         for (node, bounds) in nodes.iter().enumerate() {
             step(work)?;
+            if !rectangular(node) {
+                continue;
+            }
             let box_area = Rectangle::from(bounds);
             if boxes_overlap(text.area, box_area)
                 && (text.owner != TextOwner::Node(node) || !box_covers(box_area, text.area))
@@ -340,22 +358,13 @@ fn distance(a: Point, b: Point) -> f64 {
     (b.x - a.x).hypot(b.y - a.y)
 }
 
-pub(in crate::ovg_seed::flat_search) fn same_direction(
-    a: Point,
-    b: Point,
-    c: Point,
-    d: Point,
-) -> bool {
+pub(crate) fn same_direction(a: Point, b: Point, c: Point, d: Point) -> bool {
     let [dx, dy] = [b.x - a.x, b.y - a.y];
     let [u, v] = [d.x - c.x, d.y - c.y];
     dx * u + dy * v > 0.0 && dx * v == dy * u
 }
 
-pub(in crate::ovg_seed::flat_search) fn enters_inset(
-    rectangle: Rectangle,
-    a: Point,
-    b: Point,
-) -> bool {
+pub(crate) fn enters_inset(rectangle: Rectangle, a: Point, b: Point) -> bool {
     let [[left, right], [top, bottom]] = rectangle.limits();
     let [left, right, top, bottom] = [
         left + EPSILON,
@@ -372,7 +381,7 @@ pub(in crate::ovg_seed::flat_search) fn enters_inset(
     }
 }
 
-pub(super) fn enters_box(rectangle: Rectangle, a: Point, b: Point) -> bool {
+pub(crate) fn enters_box(rectangle: Rectangle, a: Point, b: Point) -> bool {
     if rectangle.width <= 0.0 || rectangle.height <= 0.0 || a == b {
         return false;
     }

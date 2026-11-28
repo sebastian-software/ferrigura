@@ -1,0 +1,65 @@
+// Overlay this test as ferrigura_shape_ports_test.go inside internal/nodeshape
+// of the pinned D2 tree to print the positioned-port oracle fingerprint.
+package nodeshape
+
+import (
+	"math"
+	"math/rand"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+func TestFerriguraPositionedShapePorts(t *testing.T) {
+	types := []string{shape.SQUARE_TYPE, shape.DIAMOND_TYPE, shape.CIRCLE_TYPE, shape.OVAL_TYPE, shape.CYLINDER_TYPE, shape.HEXAGON_TYPE, shape.STEP_TYPE}
+	random := rand.New(rand.NewSource(1857))
+	var fingerprint uint64 = 14695981039346656037
+	var count int
+	add := func(value uint64) {
+		fingerprint ^= value
+		fingerprint *= 1099511628211
+	}
+	for trial := range 243 {
+		x, y := float64(random.Intn(1800)-800)/4, float64(random.Intn(2000)-900)/4
+		width, height := float64(random.Intn(1599)+1)/4, float64(random.Intn(1200)+1)/4
+		if trial%3 == 0 {
+			width = 34.75 + float64(trial%5)/4
+		}
+		if trial%7 == 0 {
+			height = 47.75 + float64(trial%5)/4
+		}
+		for _, kind := range types {
+			box := geo.Box{TopLeft: geo.NewPoint(x, y), Width: width, Height: height}
+			policy, _, ok := New(kind, &box)
+			if !ok {
+				t.Fatalf("shape %q rejected", kind)
+			}
+			center, mirrored := policy.CenterPortIndices(), policy.MirroredPortIndices()
+			var port int
+			for side, group := range policy.SnapPointPercentages() {
+				for _, snap := range group {
+					x := box.TopLeft.X + math.Round(box.Width*snap.XPercentage)
+					y := box.TopLeft.Y + math.Round(box.Height*snap.YPercentage)
+					add(uint64((x + 1_000_000) * 4))
+					add(uint64((y + 1_000_000) * 4))
+					add(uint64(1 << side))
+					if slices.Contains(center, port) {
+						add(1)
+					} else {
+						add(0)
+					}
+					if mirror, ok := mirrored[port]; ok {
+						add(uint64(mirror + 1))
+					} else {
+						add(0)
+					}
+					port++
+					count++
+				}
+			}
+		}
+	}
+	t.Logf("FERRIGURA_POSITIONED_PORTS %d %x", count, fingerprint)
+}

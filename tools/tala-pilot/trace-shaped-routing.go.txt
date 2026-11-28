@@ -1,0 +1,84 @@
+// Run with go test -overlay after mounting this file as ferrigura_shaped_routing_test.go
+// under d2layouts/d2talalayout/internal/routing in the pinned D2 checkout.
+// Set TALA_TEST_SHAPED_ROUTING_ORACLE to the JSON part of FERRIGURA_SHAPED_ROUTING
+// to compare all eight live stage snapshots with cargo test positioned_shaped_routing.
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+type shapedRoutePoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+type shapedRouteNode struct {
+	Id     string  `json:"id"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+func TestFerriguraShapedRouting(t *testing.T) {
+	nodes := []shapedRouteNode{{"square", 0, 0, 100, 80}, {"diamond", 260, 10, 115, 120}, {"hexagon", 490, 270, 120, 100}, {"oval", 220, 265, 134, 96}, {"cylinder", 0, 280, 100, 140}, {"circle", 500, 0, 106, 106}, {"step", 780, 130, 140, 80}}
+	shapes := []string{shape.SQUARE_TYPE, shape.DIAMOND_TYPE, shape.HEXAGON_TYPE, shape.OVAL_TYPE, shape.CYLINDER_TYPE, shape.CIRCLE_TYPE, shape.STEP_TYPE}
+	edges := [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 0}, {1, 5}, {5, 6}, {2, 6}, {6, 3}}
+	g := layoutgraph.NewGraph()
+	for i, box := range nodes {
+		n := layoutgraph.NewNode(int64(i+1), box.Width, box.Height)
+		n.TopLeft = geo.NewPoint(box.X, box.Y)
+		n.SetShape(shapes[i])
+		g.AddNodeUnchecked(n)
+	}
+	for _, ends := range edges {
+		g.Connect(g.Nodes[ends[0]], g.Nodes[ends[1]])
+	}
+	g.ComputeCellSize()
+	stages := []struct {
+		Name string
+		Run  func(context.Context, *layoutgraph.Graph) error
+	}{
+		{"edge-routing", func(ctx context.Context, g *layoutgraph.Graph) error {
+			_, err := RouteGraph(ctx, g, GraphRouteOptions{})
+			return err
+		}},
+		{"simplify", SimplifyEdgeRoutes},
+		{"swap", SwapAllEdgePorts},
+		{"straight", StraightEdgesFallback},
+		{"balance", BalanceEdgeSegments},
+		{"branching", FixClusterEdgeBranching},
+		{"trace", TraceEdgesToShapeBorder},
+		{"reorder", ReorderDuplicates},
+	}
+	result := struct {
+		Nodes  []shapedRouteNode `json:"nodes"`
+		Shapes []string          `json:"shapes"`
+		Edges  [][2]int          `json:"edges"`
+		Stages [][2]any          `json:"stages"`
+	}{Nodes: nodes, Shapes: shapes, Edges: edges}
+	for _, stage := range stages {
+		if err := stage.Run(t.Context(), g); err != nil {
+			t.Fatal(stage.Name, err)
+		}
+		paths := make([][]shapedRoutePoint, len(g.Edges))
+		for i, e := range g.Edges {
+			for _, p := range e.Points {
+				paths[i] = append(paths[i], shapedRoutePoint{p.X, p.Y})
+			}
+		}
+		result.Stages = append(result.Stages, [2]any{stage.Name, paths})
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("FERRIGURA_SHAPED_ROUTING %s\n", data)
+}

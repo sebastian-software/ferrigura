@@ -6,11 +6,13 @@ use std::collections::HashMap;
 use super::{LabelCandidate, LabelSelection, MAX_WORK, NodeObstacle, PADDING, Scenario};
 use super::{overlaps, select_with_budget, shared_obstacles, spend};
 use crate::layout_graph::{Label, LayoutGraph};
+use crate::ovg_seed::PortShape;
 use crate::quality::Box;
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedLabel};
 use crate::{Error, Point};
 
 mod node_captions;
+pub(crate) use node_captions::initialized_caption;
 
 const MAX_REPAIR_WORK: u32 = MAX_WORK / 100;
 
@@ -41,14 +43,42 @@ impl OrdinaryLabels {
 /// Places movable node captions and edge labels on ordinary flat flowcharts.
 /// Node inputs follow authored order. Edges and paths share caller order
 /// and remain in layout-time orientation.
-pub(crate) fn place_ordinary(
+#[cfg(test)]
+fn place_ordinary(
     nodes: &[Box],
     node_labels: &[Option<&Label>],
     paths: &[Vec<Point>],
     edge_labels: &[Option<&Label>],
     fixed_labels: &[Option<RoutedLabel>],
 ) -> Result<OrdinaryLabels, Error> {
-    place(nodes, node_labels, paths, edge_labels, fixed_labels, None)
+    place(
+        nodes,
+        node_labels,
+        paths,
+        edge_labels,
+        fixed_labels,
+        None,
+        None,
+    )
+}
+
+pub(crate) fn place_shaped_ordinary(
+    nodes: &[Box],
+    shapes: &[PortShape],
+    node_labels: &[Option<&Label>],
+    paths: &[Vec<Point>],
+    edge_labels: &[Option<&Label>],
+    fixed_labels: &[Option<RoutedLabel>],
+) -> Result<OrdinaryLabels, Error> {
+    place(
+        nodes,
+        node_labels,
+        paths,
+        edge_labels,
+        fixed_labels,
+        None,
+        Some(shapes),
+    )
 }
 
 pub(crate) fn place_compound(
@@ -74,6 +104,7 @@ pub(crate) fn place_compound(
         &edge_labels,
         fixed_labels,
         Some(graph),
+        None,
     )
 }
 
@@ -84,8 +115,10 @@ fn place(
     edge_labels: &[Option<&Label>],
     fixed_labels: &[Option<RoutedLabel>],
     topology: Option<&LayoutGraph>,
+    shapes: Option<&[PortShape]>,
 ) -> Result<OrdinaryLabels, Error> {
     if nodes.len() != node_labels.len()
+        || shapes.is_some_and(|shapes| shapes.len() != nodes.len())
         || paths.len() != edge_labels.len()
         || paths.len() != fixed_labels.len()
         || nodes.iter().any(|body| !body.valid())
@@ -128,6 +161,7 @@ fn place(
         &reserved,
         &mut remaining,
         topology,
+        shapes,
     )?;
     let node_boxes = node_captions
         .iter()

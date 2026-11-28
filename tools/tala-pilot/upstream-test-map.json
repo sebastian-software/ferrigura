@@ -179,6 +179,45 @@
   "internal/limits/work_test.go#TestWorkGuardRejectsInvalidOrExceededZeroLimit": [
     "limits::tests::work_guard_rejects_negative_and_exceeded_zero_limits"
   ],
+  "internal/nodeshape/shape_table_test.go#TestCenterPortIndices": [
+    "ovg_seed::ports::tests::table_with_rows_has_no_center_ports"
+  ],
+  "internal/nodeshape/shape_table_test.go#TestCenterPortIndicesWithoutColumns": [
+    "ovg_seed::ports::tests::table_without_rows_has_one_center_port_for_each_side"
+  ],
+  "internal/nodeshape/shape_table_test.go#TestMirroredPortIndices": [
+    "ovg_seed::ports::tests::table_with_rows_has_no_mirrored_ports"
+  ],
+  "internal/nodeshape/shape_table_test.go#TestMirroredPortIndicesWithoutColumns": [
+    "ovg_seed::ports::tests::table_without_rows_mirrors_opposite_center_ports"
+  ],
+  "internal/nodeshape/shape_table_test.go#TestPortIndices": [
+    "ovg_seed::ports::tests::table_port_indices_include_adjacent_sides_in_pinned_order"
+  ],
+  "internal/nodeshape/shape_table_test.go#TestPortIndicesWithoutColumns": [
+    "ovg_seed::ports::tests::table_without_rows_retains_the_pinned_four_side_indices"
+  ],
+  "internal/nodeshape/shape_table_test.go#TestSnapPointPercentages": [
+    "ovg_seed::ports::tests::table_rows_follow_the_header_and_share_left_right_offsets"
+  ],
+  "internal/nodeshape/shape_table_test.go#TestSnapPointPercentagesWithoutColumns": [
+    "ovg_seed::ports::tests::table_without_columns_has_two_header_ports"
+  ],
+  "internal/nodeshape/shape_test.go#TestNew": [
+    "ovg_seed::ports::kind::tests::constructs_each_d2_kind_without_replacing_its_declared_type_or_box"
+  ],
+  "internal/nodeshape/shape_test.go#TestNewRejectsUnsupportedShape": [
+    "ovg_seed::ports::kind::tests::rejects_an_unrecognized_d2_shape_name"
+  ],
+  "internal/nodeshape/shape_test.go#TestStepPortsFollowWedgeAtThreshold": [
+    "ovg_seed::ports::tests::step_midpoints_follow_the_wedge_at_the_exact_threshold"
+  ],
+  "internal/nodeshape/shape_test.go#TestTableShapeColumns": [
+    "ovg_seed::ports::kind::tests::table_shape_starts_without_rows_and_accepts_column_metadata"
+  ],
+  "internal/nodeshape/shape_test.go#TestUnknownKindString": [
+    "ovg_seed::ports::kind::tests::unknown_shape_ordinal_returns_an_empty_name"
+  ],
   "internal/packing/correctness_test.go#TestPackRejectsDescendantEdgeInventoryMismatch": [
     "placement::routed_inventory::tests::rejects_mismatched_descendant_route_inventory"
   ],
@@ -302,11 +341,11 @@
   "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsStrictSeparation": [
     "sizeless::sized_cost::obstruction::tests::obstruction_envelope_rejects_only_strictly_separated_obstacles"
   ],
-  "internal/placementcost/symmetry_test.go#TestSourceArrowDistanceMatchesEquivalentTargetArrow": [
-    "sizeless::sized_cost::label_counts::tests::source_arrow_and_reversed_target_arrow_have_identical_direction_cost"
-  ],
   "internal/placementcost/symmetry_test.go#TestAxisScore": [
     "sizeless::refinement::tests::axis_score_matches_the_go_alignment_cases"
+  ],
+  "internal/placementcost/symmetry_test.go#TestSourceArrowDistanceMatchesEquivalentTargetArrow": [
+    "sizeless::sized_cost::label_counts::tests::source_arrow_and_reversed_target_arrow_have_identical_direction_cost"
   ],
   "internal/quality/inspection_test.go#TestInteriorCrossingsDistinguishForksFromThroughCrossings": [
     "quality::routes::inspection_tests::interior_crossings_distinguish_forks_from_through_crossings"
@@ -449,6 +488,9 @@
   "internal/routing/nudge_channels_test.go#TestNudgeChannelsLeavesUnboundedOuterRoutesAlone": [
     "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_leaves_unbounded_outer_routes_alone"
   ],
+  "internal/routing/ordinary_detours_test.go#TestOrdinaryDetourKeepsBlockedExteriorBypass": [
+    "ovg_seed::flat_search::detours::tests::stays_outside_the_container_when_a_child_blocks_the_interior"
+  ],
   "internal/routing/ordinary_detours_test.go#TestOrdinaryDetourNeedsCrossingsOnPaintedStraightRuns": [
     "ovg_seed::flat_search::detours::tests::detour_requires_crossings_on_painted_straight_portions"
   ],
@@ -527,6 +569,12 @@
   "internal/routing/ovg_test.go#TestTunnelKeepsExistingPortDirections": [
     "ovg_seed::tunnels::tests::tunnel_keeps_existing_port_directions"
   ],
+  "internal/routing/port_interior_balance_test.go#TestBalanceFixedPortsMovesOnlyInteriorCorridor": [
+    "balance::fixed_ports::tests::balances_only_the_interior_of_table_and_diamond_corridors"
+  ],
+  "internal/routing/port_interior_balance_test.go#TestBalanceFixedPortsPreservesCurves": [
+    "balance::fixed_ports::tests::fixed_port_balance_preserves_both_cubic_control_polygons"
+  ],
   "internal/routing/priority_queue_heap_test.go#TestPriorityQueueMatchesSwapHeap": [
     "ovg_seed::priority_queue::tests::priority_queue_matches_swap_heap"
   ],
@@ -551,6 +599,9 @@
   "internal/routing/priority_queue_test.go#TestPriorityQueueResetReusesEntries": [
     "ovg_seed::priority_queue::tests::resetting_the_queue_reuses_the_allocated_entry_slot"
   ],
+  "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesCommitsSuccessfulSwap": [
+    "ovg_seed::flat_search::reorder_duplicates::tests::reorders_a_middle_caption_in_both_original_endpoint_directions"
+  ],
   "internal/routing/route_test.go#TestRouteOpposingColinear": [
     "ovg_seed::flat_search::history::tests::route_opposing_colinear"
   ],
@@ -568,6 +619,9 @@
   ],
   "internal/routing/selected_label_clearance_test.go#TestLabelRepairCannotWorsenAnotherOverlap": [
     "ovg_seed::flat_search::selected_labels::tests::label_repair_cannot_worsen_another_overlap"
+  ],
+  "internal/routing/shortcut_routes_test.go#TestShortcutAdmittedEnvelopeHonorsBudget": [
+    "ovg_seed::flat_search::shortcut::tests::shortcut_envelope_of_eight_staircases_honors_the_pinned_budget"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutComparesContactsGeometrically": [
     "ovg_seed::flat_search::shortcut::tests::shortcut_compares_route_contacts_geometrically"

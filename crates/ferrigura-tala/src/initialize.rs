@@ -59,7 +59,7 @@ pub(crate) fn initialize_with_nears(graph: &Graph, nears: &[Vec<usize>]) -> Resu
         || graph.nodes.iter().any(|node| {
             node.parent_id.is_some()
                 || node.is_group
-                || !matches!(node.shape.as_str(), "rect" | "rectangle" | "squareRect")
+                || crate::layout_graph::Shape::parse(node).is_err()
         })
     {
         return Err(Error::UnsupportedGraph);
