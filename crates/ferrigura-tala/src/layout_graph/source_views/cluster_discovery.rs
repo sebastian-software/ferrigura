@@ -156,7 +156,7 @@ impl ClusterDiscovery {
                 || state.is_cluster_vessel
                 || arena.sequences(source).contains_key(&node)
                 || record.shape == Shape::Table
-                || state.has_hierarchy
+                || state.hierarchy.is_some()
                 || record.fixed_top_left.is_some()
                 || leaky
                 || has_loop;
