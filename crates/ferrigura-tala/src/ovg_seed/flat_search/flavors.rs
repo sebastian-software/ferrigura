@@ -31,10 +31,19 @@ pub enum Flavor {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RouteStrategy {
+    Loop,
     Slingshot,
     Quick,
     Weighted,
     Fallback,
+}
+
+/// Self-edge already routed on its positioned shape before ordinary search.
+pub struct FixedLoop<'a> {
+    /// Index in the component's authored edge order after endpoint orientation.
+    pub edge: usize,
+    /// Port and bend points in routing orientation.
+    pub points: &'a [Point],
 }
 
 #[derive(Debug, PartialEq)]
@@ -155,17 +164,88 @@ impl FlatSearch<'_> {
         edges: &[OrdinaryEdge],
         work: &mut usize,
     ) -> Result<Option<FlavorRoutes>, Error> {
-        if node_ids.len() != self.nodes.len() {
+        self.route_flavor_with_fixed_loops(flavor, node_ids, edges, &[], work)
+    }
+
+    /// Routes a flavor after registering fixed loops in the reference node and
+    /// per-node loop order. The loops use detached OVG vertices and contribute
+    /// history and geometry, with zero search cost.
+    /// # Errors
+    /// Returns invalid graph for missing or duplicate self-edges or invalid
+    /// path points, or a work limit if routing the flavor exceeds its allowance.
+    pub fn route_flavor_with_fixed_loops(
+        &self,
+        flavor: Flavor,
+        node_ids: &[i64],
+        edges: &[OrdinaryEdge],
+        fixed_loops: &[FixedLoop<'_>],
+        work: &mut usize,
+    ) -> Result<Option<FlavorRoutes>, Error> {
+        if node_ids.len() != self.nodes.len()
+            || edges
+                .iter()
+                .flat_map(|edge| edge.owners)
+                .any(|owner| owner < self.nearby)
+        {
             return Err(Error::InvalidGraph);
         }
-        let pairs: Vec<_> = edges.iter().map(|edge| edge.owners).collect();
-        let order = order_routes(flavor, self.nodes, &pairs, &HashSet::new(), work)?;
         let mut history = RouteHistory::new(self.graph, work)?;
+        let mut routes = Vec::with_capacity(edges.len());
+        let mut routed = vec![false; edges.len()];
+        for fixed in fixed_loops {
+            step(work)?;
+            let edge = edges.get(fixed.edge).ok_or(Error::InvalidGraph)?;
+            if routed[fixed.edge]
+                || edge.owners[0] != edge.owners[1]
+                || fixed.points.len() < 2
+                || fixed
+                    .points
+                    .iter()
+                    .any(|p| !p.x.is_finite() || !p.y.is_finite())
+            {
+                return Err(Error::InvalidGraph);
+            }
+            charge(work, fixed.points.len())?;
+            routed[fixed.edge] = true;
+            let center = *self
+                .graph
+                .centers_by_node
+                .get(edge.owners[0])
+                .ok_or(Error::InvalidGraph)?;
+            let mut vertices = Vec::with_capacity(fixed.points.len() + 2);
+            vertices.push(center);
+            vertices.extend(history.add_detached_vertices(fixed.points));
+            vertices.push(center);
+            let route = SearchRoute {
+                vertices,
+                cost: 0.0,
+            };
+            history.accept(edge.clone(), route.clone(), work)?;
+            routes.push(RouteChoice {
+                edge: fixed.edge,
+                strategy: RouteStrategy::Loop,
+                route,
+            });
+        }
+
+        let mut pairs = Vec::new();
+        let mut ordinary = Vec::new();
+        for (index, edge) in edges.iter().enumerate() {
+            step(work)?;
+            if !routed[index] {
+                if edge.owners[0] == edge.owners[1] {
+                    return Err(Error::InvalidGraph);
+                }
+                pairs.push(edge.owners);
+                ordinary.push(index);
+            }
+        }
+        let order = order_routes(flavor, self.nodes, &pairs, &HashSet::new(), work)?;
         let mut scratch = SearchScratch::default();
-        let mut routes = Vec::with_capacity(order.len());
         let mut cost = 0.0;
         for index in order {
             step(work)?;
+            let index = ordinary[index];
             let edge = &edges[index];
             let (strategy, route) = if let Some(route) =
                 self.slingshot(&mut history, edge, node_ids, edges, work)?
@@ -212,13 +292,28 @@ impl FlatSearch<'_> {
         edges: &[OrdinaryEdge],
         work: &mut usize,
     ) -> Result<Option<FlavorRoutes>, Error> {
+        self.select_flavor_with_fixed_loops(node_ids, edges, &[], work)
+    }
+
+    /// Selects the least-cost ordinary flavor with the same retained loops.
+    /// # Errors
+    /// Returns an invalid graph or work limit from the flavor searches.
+    pub fn select_flavor_with_fixed_loops(
+        &self,
+        node_ids: &[i64],
+        edges: &[OrdinaryEdge],
+        fixed_loops: &[FixedLoop<'_>],
+        work: &mut usize,
+    ) -> Result<Option<FlavorRoutes>, Error> {
         let mut best = None::<FlavorRoutes>;
         for flavor in [
             Flavor::ShortestToLongest,
             Flavor::LongestToShortest,
             Flavor::Default,
         ] {
-            let Some(result) = self.route_flavor(flavor, node_ids, edges, work)? else {
+            let Some(result) =
+                self.route_flavor_with_fixed_loops(flavor, node_ids, edges, fixed_loops, work)?
+            else {
                 continue;
             };
             let least = best.as_ref().map_or(f64::INFINITY, |routes| routes.cost);
@@ -274,11 +369,22 @@ impl FlatSearch<'_> {
     ) -> Result<SearchRoute, Error> {
         // Newly routed ordinary edges do not have materialized graph points
         // yet. Go passes their original edges, not quick-style copies.
+        let points = routes
+            .iter()
+            .map(|choice| {
+                if choice.strategy == RouteStrategy::Loop {
+                    self.materialize(&choice.route, history.detached())
+                } else {
+                    Ok(Vec::new())
+                }
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
         let previous = routes
             .iter()
-            .map(|route| ExistingLine {
+            .zip(&points)
+            .map(|(route, points)| ExistingLine {
                 edge: &edges[route.edge],
-                points: &[],
+                points,
             })
             .collect::<Vec<_>>();
         let centers = edge.owners.map(|owner| self.graph.centers_by_node[owner]);

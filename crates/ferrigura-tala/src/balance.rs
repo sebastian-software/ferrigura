@@ -10,7 +10,7 @@
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 mod crossings;
-pub(crate) use crossings::non_shared_crossing;
+pub(crate) use crossings::{collinear_overlap, non_shared_crossing};
 
 const SEGMENT_SPACING_BUFFER: f64 = 40.0;
 const UNBOUNDED_SEGMENT_MOVE: f64 = 100.0;
@@ -154,12 +154,16 @@ fn balance_routes_with_work_limit(
 ) -> Result<(), Error> {
     validate_stage_input(graph, layout)?;
     let mut edges = layout.edges.clone();
-    let fixed: Vec<_> = edges
+    let fixed: Vec<_> = graph
+        .edges
         .iter()
-        .map(|edge| {
+        .zip(&edges)
+        .map(|(source, edge)| {
             let first = edge.points[0];
             let last = edge.points[edge.points.len() - 1];
-            (first.x - last.x).abs() == 1.0 || (first.y - last.y).abs() == 1.0
+            source.source == source.target
+                || (first.x - last.x).abs() == 1.0
+                || (first.y - last.y).abs() == 1.0
         })
         .collect();
     for axis in [Axis::X, Axis::Y] {
@@ -217,7 +221,7 @@ fn validate_stage_input(graph: &Graph, layout: &Layout) -> Result<(), Error> {
         }
     }
     for (source, edge) in graph.edges.iter().zip(&layout.edges) {
-        if source.source == source.target || edge.label.is_some() {
+        if edge.label.is_some() {
             return Err(Error::UnsupportedGraph);
         }
         if source.id != edge.id

@@ -103,9 +103,14 @@ fn sized_phase(
             cooling = (0.2 / temperature).powf(1.0 / iteration_number(maximum)?);
         }
     }
+    let idle = graph.edges.is_empty();
     let mut quiet = 0;
     for i in first..end {
-        if optimizer.pass(temperature)? {
+        if idle {
+            if i == first {
+                optimizer.pass(temperature)?;
+            }
+        } else if optimizer.pass(temperature)? {
             quiet = 0;
         } else {
             quiet += 1;
@@ -133,7 +138,7 @@ fn sized_phase(
         return Err(Error::UnsupportedGraph);
     }
     optimizer.join_distanced_clusters()?;
-    for i in 0..10 {
+    for i in 0..if idle { 0 } else { 10 } {
         let changed = optimizer.pass(0.0)?;
         observe(Step::SettlingPass, i, &optimizer.state.nodes);
         if !changed {

@@ -221,7 +221,11 @@ node tools/tala-pilot/check-sizeless-placement.mjs \
 To compare the boxes through the first routing pass, build the
 `placement-bodies` overlay the same way and pass its Go reference as the
 fourth argument. It observes axis alignment, symmetry, equidistance,
-and the final unpinned placement offset before routing.
+and the final unpinned placement offset before routing. The Workshop check
+starts from Ferrigura's measured input and verifies all three disconnected
+components, including the one that carries the self-loop, through packing
+and the routing-ready node boxes. The packing checker also verifies that
+post-routing component moves translate boxes and their associated routes.
 
 ### Authored routes and edge labels
 
@@ -293,8 +297,8 @@ public default multi-seed renderer has its own comparison.
 
 The generated [raw routing matrix](./check-raw-route-matrix.mjs) checks all
 three flavors across 128 positioned inputs. The candidate score check
-compares all three complete native Observatory candidates and then draws the
-default winner through the public Ferrigura renderer.
+compares all three complete native Observatory and Workshop candidates and
+then draws each default winner through the public Ferrigura renderer.
 
 ### Ordinary edge label placement
 

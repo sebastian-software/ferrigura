@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
+// See internal/routing/shortcut_routes.go.
+
+use crate::{Error, NodeGeometry, Point};
+
+use super::super::grid::charge;
+use super::nudge_channels::safety::{inspect, same_direction};
+use super::{OrdinaryEdge, PositionedText, count_text_occlusions, step};
+
+mod geometry;
+use geometry::candidate_safe;
+
+const INPUT_LIMIT: usize = 256;
+const MAX_ROUTE: usize = 32;
+const EPSILON: f64 = 1e-6;
+const SPACING: f64 = 40.0;
+
+/// Reduces bends while retaining the ports, their approaches, and other
+/// geometry of a positioned, flat rectangular drawing with a closed edge inventory.
+/// Each `labeled_edges` entry marks an edge carrying any authored label.
+/// `texts` contains boxes at their retained position on the current paths.
+/// Like the reference, oversized inputs and work exhaustion make this stage a no-op.
+/// # Errors
+/// Returns invalid graph if the node, edge, or label inputs do not describe the
+/// supplied drawing. Successful mutations publish atomically.
+pub fn shortcut_edge_routes(
+    nodes: &[NodeGeometry],
+    edges: &[OrdinaryEdge],
+    paths: &mut [Vec<Point>],
+    labeled_edges: &[bool],
+    texts: &[PositionedText],
+    work: &mut usize,
+) -> Result<(), Error> {
+    match shortcut_stage(nodes, edges, paths, labeled_edges, texts, work) {
+        Err(Error::WorkLimit) => Ok(()),
+        result => result,
+    }
+}
+
+fn shortcut_stage(
+    nodes: &[NodeGeometry],
+    edges: &[OrdinaryEdge],
+    paths: &mut [Vec<Point>],
+    labeled_edges: &[bool],
+    texts: &[PositionedText],
+    work: &mut usize,
+) -> Result<(), Error> {
+    if nodes.len() > INPUT_LIMIT
+        || edges.len() > INPUT_LIMIT
+        || paths.len() > INPUT_LIMIT
+        || paths.iter().map(Vec::len).sum::<usize>() > INPUT_LIMIT
+    {
+        return Ok(());
+    }
+    if edges.len() != paths.len()
+        || edges.len() != labeled_edges.len()
+        || edges
+            .iter()
+            .flat_map(|edge| edge.owners)
+            .any(|owner| owner >= nodes.len())
+        || nodes.iter().any(|node| {
+            ![
+                node.x,
+                node.y,
+                node.width,
+                node.height,
+                node.x + node.width,
+                node.y + node.height,
+            ]
+            .into_iter()
+            .all(f64::is_finite)
+        })
+        || paths
+            .iter()
+            .flatten()
+            .any(|p| !p.x.is_finite() || !p.y.is_finite())
+    {
+        return Err(Error::InvalidGraph);
+    }
+
+    let mut staged = paths.to_vec();
+    let mut labels_ready = false;
+    for (edge, data) in edges.iter().enumerate() {
+        step(work)?;
+        let before = &staged[edge];
+        if data.invisible
+            || data.owners[0] == data.owners[1]
+            || labeled_edges[edge]
+            || !(5..=MAX_ROUTE).contains(&before.len())
+            || !orthogonal(before)
+        {
+            continue;
+        }
+        charge(work, edges.len())?;
+        if staged.iter().any(|route| !orthogonal(route)) {
+            return Ok(());
+        }
+        if !labels_ready {
+            charge(work, nodes.len() * (1 + 4 * nodes.len()))?;
+            for path in &staged {
+                charge(work, 1 + 3 * path.len())?;
+            }
+            labels_ready = true;
+        }
+        let Some(best) = best_shortcut(nodes, edge, &staged, texts, work)? else {
+            continue;
+        };
+        let before_metrics = inspect(nodes, edges, &staged, work)?;
+        let before_occlusions = count_text_occlusions(nodes, edges, &staged, texts, work)?;
+        let original = std::mem::replace(&mut staged[edge], best);
+        let after_metrics = inspect(nodes, edges, &staged, work)?;
+        let after_occlusions = count_text_occlusions(nodes, edges, &staged, texts, work)?;
+        if after_metrics.obstructions > before_metrics.obstructions
+            || after_metrics.crossings > before_metrics.crossings
+            || after_occlusions > before_occlusions
+            || after_metrics.length > before_metrics.length + EPSILON
+        {
+            staged[edge] = original;
+        }
+    }
+    paths.clone_from_slice(&staged);
+    Ok(())
+}
+
+fn best_shortcut(
+    nodes: &[NodeGeometry],
+    edge: usize,
+    paths: &[Vec<Point>],
+    texts: &[PositionedText],
+    work: &mut usize,
+) -> Result<Option<Vec<Point>>, Error> {
+    let before = &paths[edge];
+    let original_bends = bends(before);
+    let original_length = length(before);
+    let mut best = None;
+    let mut best_bends = original_bends;
+    let mut best_length = original_length;
+    for start in 0..before.len() - 3 {
+        for end in start + 3..before.len() {
+            for horizontal in [true, false] {
+                charge(work, before.len())?;
+                let candidate = candidate(before, start, end, horizontal);
+                let candidate_length = length(&candidate);
+                let candidate_bends = bends(&candidate);
+                if candidate_bends >= original_bends
+                    || candidate_bends > best_bends
+                    || candidate_length > original_length + EPSILON
+                    || (candidate_bends == best_bends && candidate_length >= best_length - EPSILON)
+                    || !orthogonal(&candidate)
+                {
+                    continue;
+                }
+                if candidate_safe(nodes, edge, paths, &candidate, texts, work)? {
+                    best = Some(candidate);
+                    best_bends = candidate_bends;
+                    best_length = candidate_length;
+                }
+            }
+        }
+    }
+    Ok(best)
+}
+
+fn orthogonal(points: &[Point]) -> bool {
+    points.len() >= 2
+        && points
+            .windows(2)
+            .all(|pair| pair[0] != pair[1] && (pair[0].x == pair[1].x || pair[0].y == pair[1].y))
+        && points.windows(3).all(|p| {
+            (p[0].x != p[2].x && p[0].y != p[2].y) || same_direction(p[0], p[1], p[1], p[2])
+        })
+}
+
+fn length(points: &[Point]) -> f64 {
+    points
+        .windows(2)
+        .map(|p| (p[1].x - p[0].x).abs() + (p[1].y - p[0].y).abs())
+        .sum()
+}
+
+fn bends(points: &[Point]) -> usize {
+    points
+        .windows(3)
+        .filter(|p| (p[1].x - p[0].x) * (p[2].y - p[1].y) != (p[1].y - p[0].y) * (p[2].x - p[1].x))
+        .count()
+}
+
+fn candidate(points: &[Point], start: usize, end: usize, horizontal: bool) -> Vec<Point> {
+    let elbow = if horizontal {
+        Point {
+            x: points[end].x,
+            y: points[start].y,
+        }
+    } else {
+        Point {
+            x: points[start].x,
+            y: points[end].y,
+        }
+    };
+    let mut output = Vec::with_capacity(points.len());
+    for &point in points[..=start]
+        .iter()
+        .chain(std::iter::once(&elbow))
+        .chain(&points[end..])
+    {
+        if output.last() == Some(&point) {
+            continue;
+        }
+        while let [.., a, b] = output.as_slice() {
+            if !same_direction(*a, *b, *b, point) {
+                break;
+            }
+            output.pop();
+        }
+        output.push(point);
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests;

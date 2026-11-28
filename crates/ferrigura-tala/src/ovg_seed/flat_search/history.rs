@@ -139,9 +139,14 @@ impl<'a> RouteHistory<'a> {
     }
 
     pub(super) fn add_detached(&mut self, points: [Point; 2]) -> [usize; 2] {
+        let interior = self.add_detached_vertices(&points);
+        [interior.start, interior.start + 1]
+    }
+
+    pub(super) fn add_detached_vertices(&mut self, points: &[Point]) -> std::ops::Range<usize> {
         let first = self.graph.vertices.len() + self.detached.len();
-        self.detached.extend(points);
-        [first, first + 1]
+        self.detached.extend_from_slice(points);
+        first..first + points.len()
     }
 
     /// Registers a raw route and marks the grid for subsequent searches.
@@ -160,14 +165,13 @@ impl<'a> RouteHistory<'a> {
         let [source, target] = edge
             .owners
             .map(|owner| self.graph.centers_by_node.get(owner));
-        if vertices.len() < 4
-            || vertices.first() != source
-            || vertices.last() != target
-            || source == target
-        {
+        if vertices.len() < 4 || vertices.first() != source || vertices.last() != target {
             return Err(Error::InvalidGraph);
         }
-        for &index in &vertices {
+        // Both center endpoints deliberately refer to the same OVG vertex for
+        // a loop. The Go duplicate-identity check excludes its initial center.
+        let unique = &vertices[usize::from(source == target)..];
+        for &index in unique {
             step(work)?;
             if index >= self.graph.vertices.len() + self.detached.len() || !visited.insert(index) {
                 return Err(Error::InvalidGraph);

@@ -25,6 +25,7 @@ const measured = new URL('captures/', import.meta.url);
 const fixtures = (await readdir(measured)).filter((name) => name.endsWith('.measured.json')).sort();
 assert(fixtures.length > 0);
 const checkedIn = new Set(['library-architecture', 'observatory-services', 'publishing-flow']);
+const nativeFixtures = new Set(['observatory-services', 'workshop-edges']);
 const snapshots = [];
 
 for (const filename of fixtures) {
@@ -53,8 +54,8 @@ for (const filename of fixtures) {
   }));
   assert.deepEqual(evaluated.evaluations, expectedEvaluations, `${fixture}: exact scoring or work`);
   assert.equal(evaluated.selected_seed, selectedSeed, `${fixture}: winning seed`);
-  if (ferrigura && fixture === 'observatory-services') {
-    await checkNativeObservatory(input, expected.stdout, candidates, selectedSeed);
+  if (ferrigura && nativeFixtures.has(fixture)) {
+    await checkNativeCandidates(fixture, input, expected.stdout, candidates, selectedSeed);
   }
   if (checkedIn.has(fixture)) snapshots.push({ fixture, selected: selectedSeed, candidates });
   console.log(
@@ -66,11 +67,11 @@ if (values['write-fixtures']) {
   await writeFile(values['write-fixtures'], `${JSON.stringify(snapshots, null, 2)}\n`);
 }
 
-async function checkNativeObservatory(input, defaultCapture, candidates, selectedSeed) {
-  const source = fileURLToPath(new URL('fixtures/observatory-services.mmd', import.meta.url));
+async function checkNativeCandidates(fixture, input, defaultCapture, candidates, selectedSeed) {
+  const source = fileURLToPath(new URL(`fixtures/${fixture}.mmd`, import.meta.url));
   const measured = run(ferrigura, ['measure', source]).stdout;
   const graph = JSON.parse(measured);
-  assert.deepEqual(graph, JSON.parse(input), 'Observatory measured fixture has changed');
+  assert.deepEqual(graph, JSON.parse(input), `${fixture}: measured fixture has changed`);
 
   const scratch = await mkdtemp(join(tmpdir(), 'ferrigura-tala-seeds-'));
   try {
@@ -92,7 +93,7 @@ async function checkNativeObservatory(input, defaultCapture, candidates, selecte
     assert.deepEqual(geometry(publicLayout), geometry(winner.layout), 'public default geometry');
     assert.equal(run(ferrigura, ['tala', source]).stdout, expectedSvg, 'public default SVG');
     console.log(
-      'Observatory: all three native seeds and the default winner match Go geometry and SVG.'
+      `${fixture}: all three native seeds and the public winner match Go geometry and SVG.`
     );
   } finally {
     await rm(scratch, { recursive: true, force: true });

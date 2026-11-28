@@ -32,6 +32,7 @@ type pilotRawInput struct {
     NodeIDs []string `json:"nodeIds"`
     Edges []pilotRawEdge `json:"edges"`
     Labels []*pilotRawRectangle `json:"labels"`
+    Nearby []pilotRawNode `json:"nearby,omitempty"`
 }
 
 type pilotRawPath struct {
@@ -89,7 +90,7 @@ func startPilotRawRoutes(router *ovgEdgeRouter) *pilotRawTrace {
     for i, edge := range graph.Edges {
         from, hasFrom := nodeIndices[edge.From]
         to, hasTo := nodeIndices[edge.To]
-        if !hasFrom || !hasTo || from == to || edge.HasTableColumn() ||
+        if !hasFrom || !hasTo || edge.HasTableColumn() ||
             edge.SourceArrowheadLabel != nil || edge.TargetArrowheadLabel != nil {
             return nil
         }
@@ -103,6 +104,25 @@ func startPilotRawRoutes(router *ovgEdgeRouter) *pilotRawTrace {
             },
             Invisible: edge.IsInvisible,
         })
+    }
+    for _, node := range router.ovg.NodesInsideBoundingBox {
+        if _, active := nodeIndices[node]; active {
+            continue
+        }
+        if node.Shape.GetType() != "Square" || node.IsContainer() || node.IsInvisible ||
+            node.Sequence != nil || node.FixedTopLeft != nil || node.Hierarchy != nil {
+            return nil
+        }
+        trace.Input.Nearby = append(trace.Input.Nearby, pilotRawNode{
+            pilotRawRectangle{node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height},
+            node.DebugID(),
+        })
+    }
+    for _, route := range router.routes {
+        if !route.GEdge.IsLoop() {
+            return nil
+        }
+        trace.add(route.GEdge, "loop", 0, route.OVGNodes)
     }
     return trace
 }

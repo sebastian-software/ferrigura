@@ -10,6 +10,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use super::sized_cost::{Bounds, opposite};
+use super::transition::loop_reservations;
 use super::{PlacementOrder, optimize_sized_phase, preferred_direction};
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, valid_dimension};
 
@@ -34,22 +35,24 @@ pub fn place_flat_component(
     seed: i64,
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
+    let bodies = place_flat_subgraph(graph, seed, order)?;
+    let mut components = [bodies];
+    crate::placement::combine_flat_components(graph, &mut components)?;
+    let [placed] = components;
+    Ok(placed)
+}
+
+/// Places and directs one component in its local optimization coordinates.
+///
+/// # Errors
+/// Returns an error for unsupported topology, invalid geometry or exhausted placement work.
+pub fn place_flat_subgraph(
+    graph: &Graph,
+    seed: i64,
+    order: PlacementOrder<'_>,
+) -> Result<Vec<NodeGeometry>, Error> {
     let mut bodies = optimize_sized_phase(graph, seed, order)?;
     direct_flat_component(graph, &mut bodies)?;
-    let min_x = bodies
-        .iter()
-        .map(|body| body.x)
-        .fold(f64::INFINITY, f64::min)
-        .round();
-    let min_y = bodies
-        .iter()
-        .map(|body| body.y)
-        .fold(f64::INFINITY, f64::min)
-        .round();
-    for body in &mut bodies {
-        body.x -= min_x;
-        body.y -= min_y;
-    }
     Ok(bodies)
 }
 
@@ -66,8 +69,7 @@ pub fn direct_flat_component(graph: &Graph, bodies: &mut [NodeGeometry]) -> Resu
         node.parent_id.is_some()
             || node.is_group
             || !matches!(node.shape.as_str(), "rect" | "rectangle" | "squareRect")
-    }) || graph.edges.iter().any(|edge| edge.source == edge.target)
-    {
+    }) {
         return Err(Error::UnsupportedGraph);
     }
     if graph.nodes.len() != bodies.len()
@@ -116,12 +118,13 @@ pub fn direct_flat_component(graph: &Graph, bodies: &mut [NodeGeometry]) -> Resu
         }
     }
     let (mirror_x, mirror_y) = mirror_axes(counts, preferred_direction(graph)?);
-    for body in bodies {
+    let loop_reserves = loop_reservations(graph, bodies)?;
+    for (body, reserve) in bodies.iter_mut().zip(loop_reserves) {
         if mirror_x {
-            body.x = -body.x - body.width + 0.0;
+            body.x = -body.x - body.width + reserve.left - reserve.right;
         }
         if mirror_y {
-            body.y = -body.y - body.height + 0.0;
+            body.y = -body.y - body.height + reserve.top - reserve.bottom;
         }
     }
     Ok(())

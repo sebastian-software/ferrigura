@@ -188,6 +188,27 @@
   "internal/routing/edge_simplify_safety_test.go#TestSimplifyChecksObstacleContainingNewBend": [
     "simplify::tests::rejects_an_obstacle_that_contains_the_new_bend"
   ],
+  "internal/routing/nudge_channels_test.go#TestChannelGapAllowsSamePathLegsToMeet": [
+    "ovg_seed::flat_search::nudge_channels::constraints::tests::channel_gap_allows_same_path_legs_to_meet"
+  ],
+  "internal/routing/nudge_channels_test.go#TestChannelGapAppliesNodeClearanceAsAnAbsoluteBound": [
+    "ovg_seed::flat_search::nudge_channels::constraints::tests::channel_gap_applies_node_clearance_as_an_absolute_bound"
+  ],
+  "internal/routing/nudge_channels_test.go#TestChannelGapSolvesCoupledDifferentIntervals": [
+    "ovg_seed::flat_search::nudge_channels::constraints::tests::channel_gap_solves_coupled_different_intervals"
+  ],
+  "internal/routing/nudge_channels_test.go#TestChannelProposalRejectsShortLegAndNewPointContact": [
+    "ovg_seed::flat_search::nudge_channels::tests::channel_proposal_rejects_short_leg_and_new_point_contact"
+  ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsBalancesFourPointRoutesAndPreservesPorts": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_balances_four_point_routes_and_preserves_ports"
+  ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsKeepsSharedTrunksAndUnrelatedLockedRoutes": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_keeps_shared_trunks_and_unrelated_locked_routes"
+  ],
+  "internal/routing/nudge_channels_test.go#TestNudgeChannelsLeavesUnboundedOuterRoutesAlone": [
+    "ovg_seed::flat_search::nudge_channels::tests::nudge_channels_leaves_unbounded_outer_routes_alone"
+  ],
   "internal/routing/ovg_crossing_index_test.go#TestCrossingIndexMatchesRouteSegments": [
     "ovg_seed::grid::tests::crossing_index_matches_route_segments"
   ],
@@ -235,6 +256,27 @@
   ],
   "internal/routing/routing_cancellation_test.go#TestRouteLineReturnsPorts": [
     "ovg_seed::flat_search::line::tests::route_line_returns_ports"
+  ],
+  "internal/routing/shortcut_routes_test.go#TestShortcutComparesContactsGeometrically": [
+    "ovg_seed::flat_search::shortcut::tests::shortcut_compares_route_contacts_geometrically"
+  ],
+  "internal/routing/shortcut_routes_test.go#TestShortcutDoesNotTurnSharedCornerIntoThroughCrossing": [
+    "ovg_seed::flat_search::shortcut::tests::shortcut_does_not_turn_shared_corners_into_through_crossings"
+  ],
+  "internal/routing/shortcut_routes_test.go#TestShortcutKeepsShortUnchangedLegsButRejectsNewTinyJogs": [
+    "ovg_seed::flat_search::shortcut::tests::shortcut_keeps_short_unchanged_legs_and_rejects_new_tiny_jogs"
+  ],
+  "internal/routing/shortcut_routes_test.go#TestShortcutParallelClearanceKeepsExistingSharedPortGeometry": [
+    "ovg_seed::flat_search::shortcut::tests::shortcut_preserves_old_shared_port_geometry_but_not_a_new_tiny_clearance"
+  ],
+  "internal/routing/shortcut_routes_test.go#TestShortcutPreservesParallelRouteClearance": [
+    "ovg_seed::flat_search::shortcut::tests::shortcut_preserves_parallel_route_clearance"
+  ],
+  "internal/routing/shortcut_routes_test.go#TestShortcutRejectsObstaclesLabelsAndBadPorts": [
+    "ovg_seed::flat_search::shortcut::tests::shortcut_rejects_obstacles_labels_and_bad_ports"
+  ],
+  "internal/routing/shortcut_routes_test.go#TestShortcutRemovesMonotoneStaircaseBends": [
+    "ovg_seed::flat_search::shortcut::tests::shortcut_removes_monotone_staircase_bends_exactly_as_pinned_go"
   ],
   "internal/routing/slingshot_test.go#TestFillPath": ["ovg_seed::slingshot::tests::fill_path"],
   "internal/routing/slingshot_test.go#TestPreferLaunchingVertically": [

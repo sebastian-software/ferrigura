@@ -115,6 +115,19 @@ jobs:
             "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-raw-routes-reference" \
             tools/tala-pilot/rust/target/debug/ferrigura-tala "$RUNNER_TEMP/tala-observatory-label-reference" \
             target/debug/examples/tala_pilot
+      - name: Compare Workshop visibility graphs and route searches with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const [ovg, raw] = process.argv.slice(1).map(path => JSON.parse(readFileSync(path)));
+            console.log(JSON.stringify({ Replace: { ...ovg.Replace, ...raw.Replace } }));
+          ' "$RUNNER_TEMP/tala-ovg/overlay.json" "$RUNNER_TEMP/tala-raw-routes/overlay.json" > "$RUNNER_TEMP/tala-workshop-overlay.json"
+          GOFLAGS="-overlay=$RUNNER_TEMP/tala-workshop-overlay.json" \
+            tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-workshop-reference"
+          node tools/tala-pilot/check-workshop-routing.mjs \
+            "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-workshop-reference" \
+            tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare generated raw routing graphs with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

@@ -10,9 +10,11 @@
 // (buildEdgePatch). Label and route arithmetic come from D2's lib/label/label.go
 // (GetPointOnRoute, chopPrecision) and lib/geo/route.go (GetPointAtDistance).
 
+use std::collections::HashMap;
+
 use crate::normalize::normalize_routed;
-use crate::route_output::{Anchor, RoutedEdge, RoutedLabel};
-use crate::{Edge, EdgeGeometry, Error, NodeGeometry, Point};
+use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
+use crate::{Edge, EdgeGeometry, Error, Graph, NodeGeometry, Point};
 
 const SHARED_PORT_LOOP_GAP: f64 = 30.0;
 pub(super) const SIDE_EDGE_SPACING: f64 = 40.0;
@@ -29,18 +31,28 @@ pub(crate) fn isolated_rectangle_loop(
     edge: &Edge,
 ) -> Result<EdgeGeometry, Error> {
     prepare(node);
-    let points = corner_route(node, Corner::TopLeft, SHARED_PORT_LOOP_GAP);
+    let mut route = positioned_rectangle_loop(node, edge);
+    normalize_routed(std::slice::from_mut(node), std::slice::from_mut(&mut route))?;
+    route.into_geometry()
+}
 
-    // The reference adapter takes integer measured text dimensions.
-    let label = (!edge.label.is_empty()).then(|| RoutedLabel {
+/// Routes the first loop on a rectangle whose position and size are already resolved.
+pub(crate) fn positioned_rectangle_loop(node: &NodeGeometry, edge: &Edge) -> RoutedEdge {
+    let points = first_positioned_rectangle_loop(node);
+    routed_loop(edge, points, rectangle_loop_label(edge))
+}
+
+pub fn first_positioned_rectangle_loop(node: &NodeGeometry) -> [Point; 5] {
+    corner_route(node, Corner::TopLeft, SHARED_PORT_LOOP_GAP)
+}
+
+pub(crate) fn rectangle_loop_label(edge: &Edge) -> Option<RoutedLabel> {
+    (!edge.label.is_empty()).then(|| RoutedLabel {
         anchor: Anchor::OutsideTopCenter,
         percentage: 0.5,
         width: edge.label_width.ceil(),
         height: edge.label_height.ceil(),
-    });
-    let mut route = routed_loop(edge, points, label);
-    normalize_routed(std::slice::from_mut(node), std::slice::from_mut(&mut route))?;
-    route.into_geometry()
+    })
 }
 
 /// Lays out the unpinned rectangle when all its edges are unlabeled self-loops.
@@ -198,6 +210,87 @@ fn routed_loop(edge: &Edge, points: [Point; 5], label: Option<RoutedLabel>) -> R
         label,
         reversed_for_layout: edge.source_arrow && !edge.target_arrow,
     }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct LoopExtents {
+    pub(crate) left: f64,
+    pub(crate) top: f64,
+    pub(crate) right: f64,
+    pub(crate) bottom: f64,
+}
+
+impl LoopExtents {
+    pub(crate) fn clearance(
+        self,
+        other_extents: Self,
+        body: &NodeGeometry,
+        point: Point,
+        other: &NodeGeometry,
+    ) -> f64 {
+        let (self_x, other_x) = if point.x + body.width < other.x {
+            (self.right, other_extents.left)
+        } else if other.x + other.width < point.x {
+            (self.left, other_extents.right)
+        } else {
+            (0.0, 0.0)
+        };
+        let (self_y, other_y) = if point.y + body.height < other.y {
+            (self.bottom, other_extents.top)
+        } else if other.y + other.height < point.y {
+            (self.top, other_extents.bottom)
+        } else {
+            (0.0, 0.0)
+        };
+        self_x.max(self_y) + other_x.max(other_y)
+    }
+}
+
+/// Measures the same loop and caption used by placement before any node moves.
+pub(crate) fn rectangle_loop_extents(body: &NodeGeometry, edge: &Edge) -> LoopExtents {
+    let origin = NodeGeometry {
+        id: String::new(),
+        x: 0.0,
+        y: 0.0,
+        width: body.width,
+        height: body.height,
+    };
+    let points = corner_route(&origin, Corner::TopLeft, SHARED_PORT_LOOP_GAP);
+    let mut minimum = Point { x: 0.0, y: 0.0 };
+    let mut maximum = Point {
+        x: body.width.round(),
+        y: body.height.round(),
+    };
+    for point in points {
+        minimum.x = minimum.x.min(point.x);
+        minimum.y = minimum.y.min(point.y);
+        maximum.x = maximum.x.max(point.x);
+        maximum.y = maximum.y.max(point.y);
+    }
+    if let Some(label) = rectangle_loop_label(edge)
+        && let Some(top_left) = label.top_left(&points, LAYOUT_STROKE_WIDTH)
+    {
+        minimum.x = minimum.x.min(top_left.x);
+        minimum.y = minimum.y.min(top_left.y);
+        maximum.x = maximum.x.max(top_left.x + label.width);
+        maximum.y = maximum.y.max(top_left.y + label.height);
+    }
+    LoopExtents {
+        left: -minimum.x.round(),
+        top: -minimum.y.round(),
+        right: maximum.x.round() - body.width.round(),
+        bottom: maximum.y.round() - body.height.round(),
+    }
+}
+
+pub(crate) fn single_loops(graph: &Graph) -> Result<HashMap<&str, &Edge>, Error> {
+    let mut loops = HashMap::new();
+    for edge in graph.edges.iter().filter(|edge| edge.source == edge.target) {
+        if loops.insert(edge.source.as_str(), edge).is_some() {
+            return Err(Error::UnsupportedGraph);
+        }
+    }
+    Ok(loops)
 }
 
 #[cfg(test)]

@@ -68,12 +68,14 @@ impl EdgeCost {
                 outgoing: !reversed,
                 labeled,
             });
-            adjacency[to].push(IncidentEdge {
-                neighbor: from,
-                directed,
-                outgoing: reversed,
-                labeled,
-            });
+            if from != to {
+                adjacency[to].push(IncidentEdge {
+                    neighbor: from,
+                    directed,
+                    outgoing: reversed,
+                    labeled,
+                });
+            }
             maximum_length = maximum_length
                 .max(Bounds::from(&nodes[from]).distance_to(Bounds::from(&nodes[to])));
         }
@@ -133,7 +135,10 @@ impl EdgeCost {
         let bounds = Bounds::from(&nodes[node]);
         let mut labeled_counts: HashMap<_, (u32, u32)> = HashMap::new();
         let mut repeated_label_neighbor = None;
-        for edge in incident.iter().filter(|edge| edge.labeled) {
+        for edge in incident
+            .iter()
+            .filter(|edge| edge.labeled && edge.neighbor != node)
+        {
             let (count, outgoing_count) = labeled_counts.entry(edge.neighbor).or_default();
             *count += 1;
             *outgoing_count += u32::from(edge.outgoing);

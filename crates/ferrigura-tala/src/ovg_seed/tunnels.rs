@@ -59,6 +59,7 @@ impl Axis {
 pub(super) fn add(
     seed: VisibilitySeed,
     bounds: &[Bounds],
+    nearby: usize,
     edges: &[[usize; 2]],
 ) -> TunnelVisibility {
     let mut graph = TunnelVisibility {
@@ -73,7 +74,12 @@ pub(super) fn add(
         .map(|(index, vertex)| (point_key(vertex.point), index))
         .collect();
     let mut seen = HashSet::new();
-    for node in 0..bounds.len() {
+    let excluded = if nearby == 0 {
+        Vec::new()
+    } else {
+        vec![true; nearby]
+    };
+    for node in nearby..bounds.len() {
         // Go searches node order, then each node's original edge order.
         for &edge in edges {
             let other = match edge {
@@ -88,7 +94,7 @@ pub(super) fn add(
                 .iter()
                 .filter(|edge| edge.contains(&node) && edge.contains(&other))
                 .count();
-            let points = tunnel_points(bounds, node, other, count);
+            let points = tunnel_points(bounds, node, other, count, &excluded);
             for [from, to] in points {
                 let from = add_endpoint(&mut graph, &mut occupied, node, from);
                 let to = add_endpoint(&mut graph, &mut occupied, other, to);
@@ -130,8 +136,14 @@ fn add_endpoint(
     index
 }
 
-fn tunnel_points(bounds: &[Bounds], a: usize, b: usize, count: usize) -> Vec<[Point; 2]> {
-    let Some((axis, first, second, ranges)) = tunnel_ranges(bounds, a, b, &[], SPACING) else {
+fn tunnel_points(
+    bounds: &[Bounds],
+    a: usize,
+    b: usize,
+    count: usize,
+    excluded: &[bool],
+) -> Vec<[Point; 2]> {
+    let Some((axis, first, second, ranges)) = tunnel_ranges(bounds, a, b, excluded, SPACING) else {
         return Vec::new();
     };
     let (from, to) = if first.start > second.start {
@@ -234,7 +246,7 @@ mod tests {
     fn tunnel_simple() {
         let a = rectangle(0.0, 0.0, 100.0, 100.0);
         let b = rectangle(300.0, 0.0, 100.0, 100.0);
-        let [from, to] = tunnel_points(&[a, b], 0, 1, 1)[0];
+        let [from, to] = tunnel_points(&[a, b], 0, 1, 1, &[])[0];
         assert_eq!(from, Point { x: 100.0, y: 50.0 });
         assert_eq!(to, Point { x: 300.0, y: 50.0 });
         let mut graph = TunnelVisibility {
@@ -256,7 +268,7 @@ mod tests {
         }
         let a = rectangle(0.0, 0.0, 100.0, 100.0);
         let b = rectangle(300.0, 300.0, 100.0, 100.0);
-        assert!(tunnel_points(&[a, b], 0, 1, 1).is_empty());
+        assert!(tunnel_points(&[a, b], 0, 1, 1, &[]).is_empty());
     }
 
     #[test]
@@ -267,7 +279,7 @@ mod tests {
                 rectangle(500.0, 0.0, 100.0, 100.0),
                 rectangle(300.0, blocker_y, 100.0, 100.0),
             ];
-            assert_eq!(tunnel_points(&nodes, 0, 1, 1).len(), count);
+            assert_eq!(tunnel_points(&nodes, 0, 1, 1, &[]).len(), count);
         }
     }
 
@@ -277,7 +289,7 @@ mod tests {
             rectangle(0.0, 0.0, 1000.0, 1000.0),
             rectangle(5000.0, 0.0, 1000.0, 1000.0),
         ];
-        let count = |nodes: &[Bounds]| tunnel_points(nodes, 0, 1, 3).len();
+        let count = |nodes: &[Bounds]| tunnel_points(nodes, 0, 1, 3, &[]).len();
         assert_eq!(count(&nodes), 3);
         nodes[1] = rectangle(5000.0, 1000.0 - 2.0 * SPACING, 1000.0, 1000.0);
         assert_eq!(count(&nodes), 2);
@@ -300,7 +312,7 @@ mod tests {
         let seed = rectangular_visibility_seed(&nodes).unwrap();
         let bounds = [0.0, 300.0].map(|x| rectangle(x, 0.0, 100.0, 100.0));
         let expected = [seed.ports_by_node[0][10], seed.ports_by_node[1][4]];
-        let graph = add(seed, &bounds, &[[0, 1]]);
+        let graph = add(seed, &bounds, 0, &[[0, 1]]);
         assert_eq!(graph.tunnel_links, [expected]);
         for (node, side) in [8, 2].into_iter().enumerate() {
             let port = graph.ports_by_node[node][12];

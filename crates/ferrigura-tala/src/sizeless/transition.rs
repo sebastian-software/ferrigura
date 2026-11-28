@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 
 use super::{PhaseState, compaction::Axis, order_ranks, run};
+use crate::routing::{LoopExtents, rectangle_loop_extents, single_loops};
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
 const NODE_GAP: f64 = 20.0;
@@ -34,6 +35,7 @@ pub(super) struct Transition {
     pub(super) nodes: Vec<NodeGeometry>,
     pub(super) ranks: Vec<usize>,
     pub(super) gaps: Vec<Vec<Spacing>>,
+    pub(super) loops: Vec<LoopExtents>,
     pub(super) phase: PhaseState,
 }
 
@@ -42,13 +44,9 @@ pub(super) fn prepared_transition(
     seed: i64,
     entity_order: &[usize],
 ) -> Result<Transition, Error> {
-    if graph.edges.iter().any(|edge| edge.source == edge.target) {
-        return Err(Error::UnsupportedGraph);
-    }
     let ranks = order_ranks(graph.nodes.len(), entity_order)?;
     let phase = run(graph, seed, false, &ranks)?;
     let grid = &phase.grid;
-    let gaps = edge_gaps(graph)?;
     let mut nodes = graph
         .nodes
         .iter()
@@ -61,6 +59,8 @@ pub(super) fn prepared_transition(
             height: node.height,
         })
         .collect::<Vec<_>>();
+    let loops = loop_reservations(graph, &nodes)?;
+    let gaps = edge_gaps(graph, &loops)?;
     for axis in [Axis::Horizontal, Axis::Vertical] {
         transition_axis(&mut nodes, &gaps, axis, grid.cell_size, &ranks);
     }
@@ -74,6 +74,7 @@ pub(super) fn prepared_transition(
     Ok(Transition {
         nodes,
         gaps,
+        loops,
         phase,
         ranks,
     })
@@ -83,18 +84,52 @@ pub(super) fn prepared_transition(
 pub(super) struct Spacing {
     pub(super) edge_count: usize,
     pub(super) minimum: [f64; 2],
+    loops: [LoopExtents; 2],
 }
 
 impl Spacing {
-    pub(super) fn gap(self) -> [f64; 2] {
+    fn gap(self) -> [f64; 2] {
         if self.edge_count == 0 {
             return [NODE_GAP; 2];
         }
         self.minimum.map(|size| size.max(CONNECTED_NODE_GAP))
     }
+
+    fn at(self, first: &NodeGeometry, point: Point, second: &NodeGeometry) -> f64 {
+        let gap = oriented_gap(
+            point.x,
+            point.y,
+            first.width,
+            first.height,
+            second,
+            self.gap(),
+        );
+        let [a, b] = self.loops;
+        gap.max(NODE_GAP + a.clearance(b, first, point, second))
+    }
 }
 
-pub(super) fn edge_gaps(graph: &Graph) -> Result<Vec<Vec<Spacing>>, Error> {
+pub(super) fn loop_reservations(
+    graph: &Graph,
+    nodes: &[NodeGeometry],
+) -> Result<Vec<LoopExtents>, Error> {
+    let loops = single_loops(graph)?;
+    Ok(nodes
+        .iter()
+        .map(|body| {
+            loops
+                .get(body.id.as_str())
+                .map_or_else(LoopExtents::default, |edge| {
+                    rectangle_loop_extents(body, edge)
+                })
+        })
+        .collect())
+}
+
+pub(super) fn edge_gaps(
+    graph: &Graph,
+    loop_reserves: &[LoopExtents],
+) -> Result<Vec<Vec<Spacing>>, Error> {
     let indices: HashMap<_, _> = graph
         .nodes
         .iter()
@@ -103,6 +138,11 @@ pub(super) fn edge_gaps(graph: &Graph) -> Result<Vec<Vec<Spacing>>, Error> {
         .collect();
     let size = graph.nodes.len();
     let mut gaps = vec![vec![Spacing::default(); size]; size];
+    for (a, &reserve_a) in loop_reserves.iter().enumerate() {
+        for (b, &reserve_b) in loop_reserves.iter().enumerate() {
+            gaps[a][b].loops = [reserve_a, reserve_b];
+        }
+    }
     for edge in &graph.edges {
         if !valid_dimension(edge.label_width) || !valid_dimension(edge.label_height) {
             return Err(Error::InvalidGraph);
@@ -121,6 +161,7 @@ pub(super) fn edge_gaps(graph: &Graph) -> Result<Vec<Vec<Spacing>>, Error> {
                 spacing.minimum[axis].max(dimension.ceil() + EDGE_LABEL_PADDING);
         }
         gaps[source][target] = spacing;
+        spacing.loops.reverse();
         gaps[target][source] = spacing;
     }
     Ok(gaps)
@@ -236,13 +277,13 @@ pub(super) fn oriented_body_gap(
     second: &NodeGeometry,
     spacing: Spacing,
 ) -> f64 {
-    oriented_gap(
-        first.x,
-        first.y,
-        first.width,
-        first.height,
+    spacing.at(
+        first,
+        Point {
+            x: first.x,
+            y: first.y,
+        },
         second,
-        spacing.gap(),
     )
 }
 
@@ -252,14 +293,7 @@ pub(super) fn overlaps_at(
     point: Point,
     spacing: Spacing,
 ) -> bool {
-    let gap = oriented_gap(
-        point.x,
-        point.y,
-        first.width,
-        first.height,
-        second,
-        spacing.gap(),
-    );
+    let gap = spacing.at(first, point, second);
     point.x < second.x + second.width + gap
         && point.x + first.width + gap > second.x
         && point.y < second.y + second.height + gap

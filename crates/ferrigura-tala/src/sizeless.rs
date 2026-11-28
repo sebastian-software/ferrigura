@@ -26,12 +26,15 @@ mod sized_candidates;
 mod sized_cost;
 mod transition;
 
+pub use crate::placement::{combine_flat_components, repack_flat_components, repack_flat_routes};
+
 pub use self::{
-    direct::{direct_flat_component, place_flat_component},
+    dejitter::dejitter as dejitter_flat_routes,
+    direct::{direct_flat_component, place_flat_component, place_flat_subgraph},
     measured::{
         first_sized_pass_from_measurements, flat_placement_from_measurements,
-        refined_flat_from_measurements, sized_phase_from_measurements,
-        sized_transition_from_measurements,
+        refined_flat_from_measurements, refined_split_flat_from_measurements,
+        sized_phase_from_measurements, sized_transition_from_measurements,
     },
     refinement::{refine_flat_component, refinement_snapshots},
     sized_candidates::{
@@ -85,7 +88,7 @@ pub fn optimize_phase(graph: &Graph, seed: i64, entity_order: &[usize]) -> Resul
     Ok(run(graph, seed, false, &ranks)?.grid)
 }
 
-fn order_ranks(node_count: usize, order: &[usize]) -> Result<Vec<usize>, Error> {
+pub(crate) fn order_ranks(node_count: usize, order: &[usize]) -> Result<Vec<usize>, Error> {
     if node_count > crate::MAX_NODES {
         return Err(Error::WorkLimit);
     }
@@ -141,8 +144,11 @@ fn run(
         .map(|node| (node.x, node.y))
         .collect::<Vec<_>>();
     let mut axis = compaction::Axis::Horizontal;
+    let idle = graph.edges.is_empty();
     for pass in 0..passes {
-        optimize_pass(&adjacency, &mut positions, direction, temperature, &mut rng)?;
+        if !idle {
+            optimize_pass(&adjacency, &mut positions, direction, temperature, &mut rng)?;
+        }
         if !first_pass_only && pass % COMPACTION_ITERATION == 0 {
             compaction::compact(&adjacency, &mut positions, direction, axis, ranks)?;
             axis = axis.opposite();

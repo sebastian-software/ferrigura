@@ -140,7 +140,7 @@ fn equal_signs(first: f64, second: f64) -> bool {
     first > 0.0 && second > 0.0 || first == 0.0 && second == 0.0 || first < 0.0 && second < 0.0
 }
 
-fn collinear_overlap(first: &[Point], second: &[Point]) -> f64 {
+pub(crate) fn collinear_overlap(first: &[Point], second: &[Point]) -> f64 {
     let (a, b, c, d) = (first[0], first[1], second[0], second[1]);
     if a.x == b.x && c.x == d.x && a.x == c.x {
         overlap_length(a.y, b.y, c.y, d.y)

@@ -62,13 +62,18 @@ pub struct PortOwner {
 /// Returns an error for invalid rectangle geometry or subgraphs beyond the
 /// experimental work limit.
 pub fn rectangular_visibility_seed(nodes: &[NodeGeometry]) -> Result<VisibilitySeed, Error> {
+    let bounds = rectangle_bounds(nodes)?;
+    Ok(visibility_seed(nodes, &bounds, 0))
+}
+
+fn rectangle_bounds(nodes: &[NodeGeometry]) -> Result<Vec<Bounds>, Error> {
     if nodes.len() > super::MAX_NODES {
         return Err(Error::WorkLimit);
     }
-    let bounds: Vec<_> = nodes
-        .iter()
-        .map(Bounds::try_from)
-        .collect::<Result<_, _>>()?;
+    nodes.iter().map(Bounds::try_from).collect()
+}
+
+fn visibility_seed(nodes: &[NodeGeometry], bounds: &[Bounds], nearby: usize) -> VisibilitySeed {
     let mut seed = VisibilitySeed {
         vertices: Vec::with_capacity(SLOTS_PER_RECTANGLE * nodes.len()),
         ports_by_node: Vec::with_capacity(nodes.len()),
@@ -114,8 +119,8 @@ pub fn rectangular_visibility_seed(nodes: &[NodeGeometry]) -> Result<VisibilityS
         }
         seed.ports_by_node.push(ports);
     }
-    add_intersections(&mut seed.vertices, &bounds);
-    Ok(seed)
+    add_intersections(&mut seed.vertices, bounds, nearby);
+    seed
 }
 
 /// Adds the reference's perimeter and halfway vertices after the initial
@@ -141,7 +146,7 @@ pub fn rectangular_edge_visibility_seed(
         .iter()
         .map(Bounds::try_from)
         .collect::<Result<_, _>>()?;
-    edge_points::add(&mut seed, &bounds, edges);
+    edge_points::add(&mut seed, &bounds, 0, edges);
     Ok(seed)
 }
 
@@ -160,7 +165,7 @@ pub fn rectangular_boundary_visibility_seed(
         .iter()
         .map(Bounds::try_from)
         .collect::<Result<_, _>>()?;
-    boundary::add(&mut seed, &bounds);
+    boundary::add(&mut seed, &bounds, 0);
     Ok(seed)
 }
 
@@ -189,7 +194,7 @@ pub fn rectangular_tunnel_visibility(
         .iter()
         .map(Bounds::try_from)
         .collect::<Result<_, _>>()?;
-    Ok(tunnels::add(seed, &bounds, edges))
+    Ok(tunnels::add(seed, &bounds, 0, edges))
 }
 
 /// Fully linked flat rectangular OVG. Tunnel links occupy the ordered prefix
@@ -216,11 +221,36 @@ pub fn rectangular_linked_visibility(
     nodes: &[NodeGeometry],
     edges: &[[usize; 2]],
 ) -> Result<LinkedVisibility, Error> {
-    let graph = rectangular_tunnel_visibility(nodes, edges)?;
-    let bounds: Vec<_> = nodes
-        .iter()
-        .map(Bounds::try_from)
-        .collect::<Result<_, _>>()?;
+    rectangular_linked_visibility_with_nearby(nodes, edges, 0)
+}
+
+/// Builds a component's linked OVG with nearby rectangles from other components
+/// at the start of `nodes`. The edge owners are indices in the complete list
+/// and always refer to the active component after that prefix.
+/// # Errors
+/// Returns invalid graph for bad node or edge geometry, or work limit for
+/// excessive node and edge counts.
+pub fn rectangular_linked_visibility_with_nearby(
+    nodes: &[NodeGeometry],
+    edges: &[[usize; 2]],
+    nearby: usize,
+) -> Result<LinkedVisibility, Error> {
+    if edges.len() > super::MAX_EDGES {
+        return Err(Error::WorkLimit);
+    }
+    if nearby > nodes.len()
+        || edges
+            .iter()
+            .flatten()
+            .any(|&owner| !(nearby..nodes.len()).contains(&owner))
+    {
+        return Err(Error::InvalidGraph);
+    }
+    let bounds = rectangle_bounds(nodes)?;
+    let mut seed = visibility_seed(nodes, &bounds, nearby);
+    edge_points::add(&mut seed, &bounds, nearby, edges);
+    boundary::add(&mut seed, &bounds, nearby);
+    let graph = tunnels::add(seed, &bounds, nearby, edges);
     Ok(links::connect(graph, &bounds, nodes))
 }
 
@@ -270,17 +300,18 @@ impl PortLines {
         &self,
         vertices: &[Vertex],
         bounds: &[Bounds],
+        nearby: usize,
         point: Point,
         required: usize,
     ) -> bool {
         let (x, y) = point_key(point);
         let column = self.columns.get(&x).map_or(&[][..], Vec::as_slice);
         let row = self.rows.get(&y).map_or(&[][..], Vec::as_slice);
-        sees_owners(vertices, column, row, bounds, point, required)
+        sees_owners(vertices, column, row, bounds, nearby, point, required)
     }
 }
 
-fn add_intersections(vertices: &mut Vec<Vertex>, bounds: &[Bounds]) {
+fn add_intersections(vertices: &mut Vec<Vertex>, bounds: &[Bounds], nearby: usize) {
     let lines = PortLines::new(vertices);
     // The reference enumerates the Cartesian product in sorted X/Y order.
     let mut xs: Vec<_> = lines.columns.keys().copied().map(f64::from_bits).collect();
@@ -294,8 +325,8 @@ fn add_intersections(vertices: &mut Vec<Vertex>, bounds: &[Bounds]) {
             let point = Point { x, y };
             if too_close_to_port(vertices, column, y, |p| p.y)
                 || too_close_to_port(vertices, row, x, |p| p.x)
-                || bounds.iter().any(|node| node.near(point))
-                || !sees_owners(vertices, column, row, bounds, point, 2)
+                || bounds[nearby..].iter().any(|node| node.near(point))
+                || !sees_owners(vertices, column, row, bounds, nearby, point, 2)
             {
                 continue;
             }
@@ -324,6 +355,7 @@ fn sees_owners(
     column: &[usize],
     row: &[usize],
     bounds: &[Bounds],
+    nearby: usize,
     point: Point,
     required: usize,
 ) -> bool {
@@ -344,7 +376,7 @@ fn sees_owners(
             {
                 continue;
             }
-            if bounds.iter().enumerate().any(|(index, node)| {
+            if bounds.iter().enumerate().skip(nearby).any(|(index, node)| {
                 index != owner.node && node.blocks_axis_segment(port.point, point)
             }) {
                 continue;

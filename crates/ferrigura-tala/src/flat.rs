@@ -1,29 +1,34 @@
 // SPDX-License-Identifier: MPL-2.0
 // The native flat component uses D2 TALA's ordinary placement and routing stages.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 
 use crate::layout_graph::LayoutGraph;
-use crate::ovg_seed::flat_search::{Appearance, FlatSearch, OrdinaryEdge, Weights, swap_ports};
-use crate::ovg_seed::rectangular_linked_visibility;
+use crate::ovg_seed::flat_search::{
+    Appearance, FixedLoop, FlatSearch, OrdinaryEdge, PositionedText, Rectangle, TextOwner, Weights,
+    count_text_occlusions, nudge_edge_channels, shortcut_edge_routes, swap_ports,
+};
+use crate::ovg_seed::{rectangular_linked_visibility, rectangular_linked_visibility_with_nearby};
 use crate::quality::{Box, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode};
-use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge};
+use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::seed_selection::completed::{
     AuthoredEdge, AuthoredTopology, CompletedEdge, CompletedGraph, CompletedNode, Dimensions,
 };
 use crate::seed_selection::{AttemptError, LayoutScore, Scored, SeedPlan, SelectionError};
-use crate::sizeless::measured::MeasuredComponent;
+use crate::sizeless::measured::{MeasuredComponent, MeasuredSplit};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 const MAX_ROUTE_WORK: usize = 3 * 120_000_000;
+const MAX_ROUTE_STAGE_WORK: usize = 50_000_000;
 
 /// Captures positioned nodes and balanced edges for a prepared flat seed.
 ///
 /// # Errors
 /// Rejects invalid graphs, unsupported topology, and exhausted layout work.
 pub fn route_for_seed(graph: &Graph, seed: i64) -> Result<Layout, Error> {
-    let component = MeasuredComponent::new(graph, LayoutGraph::translate(graph)?)?;
-    route_component(&component, seed)
+    FlatWorkspace::new(graph)?.placement.route(seed)
 }
 
 /// An evaluated seed and its authored layout.
@@ -82,9 +87,42 @@ impl FlatWorkspace {
     }
 }
 
+enum FlatPlacement {
+    Connected(MeasuredComponent),
+    Split(MeasuredSplit),
+}
+
+impl FlatPlacement {
+    fn master(&self) -> &MeasuredComponent {
+        match self {
+            Self::Connected(component) => component,
+            Self::Split(placement) => &placement.master,
+        }
+    }
+
+    fn route(&self, seed: i64) -> Result<Layout, Error> {
+        match self {
+            Self::Connected(component) => {
+                let nodes = component.place(seed)?;
+                route_positioned(component, nodes, |nodes, _| {
+                    route_initial(component, nodes, &[])
+                })
+            }
+            Self::Split(placement) => {
+                let nodes = placement.place(seed)?;
+                route_positioned(&placement.master, nodes, |nodes, previous| {
+                    route_split(placement, nodes, previous)
+                })
+            }
+        }
+    }
+}
+
 struct FlatWorkspace {
-    component: MeasuredComponent,
+    placement: FlatPlacement,
     translated: LayoutGraph,
+    authored_node_order: Vec<usize>,
+    authored_edge_order: Vec<usize>,
 }
 
 impl FlatWorkspace {
@@ -93,23 +131,75 @@ impl FlatWorkspace {
     }
 
     fn from_translated(graph: &Graph, translated: LayoutGraph) -> Result<Self, Error> {
-        let component = MeasuredComponent::new(graph, translated.clone())?;
+        let placement = match MeasuredComponent::new(graph, translated.clone()) {
+            Ok(component) => FlatPlacement::Connected(component),
+            Err(Error::UnsupportedGraph) => {
+                FlatPlacement::Split(MeasuredSplit::new(graph, translated.clone())?)
+            }
+            Err(error) => return Err(error),
+        };
+        let master = placement.master();
+        let nodes: HashMap<_, _> = master
+            .graph
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| (node.id.as_str(), index))
+            .collect();
+        let edges: HashMap<_, _> = master
+            .graph
+            .edges
+            .iter()
+            .enumerate()
+            .map(|(index, edge)| (edge.id.as_str(), index))
+            .collect();
+        let authored_node_order = translated
+            .nodes
+            .iter()
+            .map(|node| {
+                nodes
+                    .get(graph.nodes[node.input_index].id.as_str())
+                    .copied()
+                    .ok_or(Error::InvalidGraph)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let authored_edge_order = graph
+            .edges
+            .iter()
+            .map(|edge| {
+                edges
+                    .get(edge.id.as_str())
+                    .copied()
+                    .ok_or(Error::InvalidGraph)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
-            component,
+            placement,
             translated,
+            authored_node_order,
+            authored_edge_order,
         })
     }
 
     fn layout(&self, seed: i64) -> Result<FlatSeed, Error> {
-        let routed = route_component(&self.component, seed)?;
+        let component = self.placement.master();
+        let mut routed = self.placement.route(seed)?;
+        crate::sizeless::repack_flat_routes(
+            &component.graph,
+            &mut routed,
+            &component.obstacle_order,
+        )?;
         let mut nodes: Vec<_> = self
-            .component
-            .obstacle_order
+            .authored_node_order
             .iter()
             .map(|&index| routed.nodes[index].clone())
             .collect();
         let bodies: Vec<_> = nodes.iter().map(body_box).collect();
-        let paths: Vec<_> = routed.edges.into_iter().map(|edge| edge.points).collect();
+        let mut paths: Vec<_> = self
+            .authored_edge_order
+            .iter()
+            .map(|&index| std::mem::take(&mut routed.edges[index].points))
+            .collect();
         let node_labels: Vec<_> = self
             .translated
             .nodes
@@ -122,14 +212,46 @@ impl FlatWorkspace {
             .iter()
             .map(|edge| edge.label.as_ref())
             .collect();
-        let captions =
-            crate::labeling::place_ordinary(&bodies, &node_labels, &paths, &edge_labels)?;
+        let fixed_labels: Vec<_> = self
+            .authored_edge_order
+            .iter()
+            .map(|&index| {
+                let edge = &component.graph.edges[index];
+                (edge.source == edge.target)
+                    .then(|| crate::routing::rectangle_loop_label(edge))
+                    .flatten()
+            })
+            .collect();
+        let captions = crate::labeling::place_ordinary(
+            &bodies,
+            &node_labels,
+            &paths,
+            &edge_labels,
+            &fixed_labels,
+        )?;
+        let connectors: Vec<_> = self
+            .translated
+            .edges
+            .iter()
+            .map(|edge| ordinary_edge([edge.from, edge.to], [edge.source_arrow, edge.target_arrow]))
+            .collect();
+        let labeled: Vec<_> = edge_labels.iter().map(Option::is_some).collect();
+        finish_routes(
+            &nodes,
+            &connectors,
+            &mut paths,
+            &labeled,
+            &captions.node_boxes,
+            &captions.edge_labels,
+        )?;
         let mut edges: Vec<_> = paths
             .into_iter()
             .zip(captions.edge_labels)
             .enumerate()
             .map(|(index, (points, label))| RoutedEdge {
-                id: self.component.graph.edges[index].id.clone(),
+                id: component.graph.edges[self.authored_edge_order[index]]
+                    .id
+                    .clone(),
                 points,
                 label,
                 reversed_for_layout: self.translated.edges[index].reversed_for_layout,
@@ -152,16 +274,17 @@ impl FlatWorkspace {
     }
 
     fn validate(&self, nodes: &[NodeGeometry], edges: &[RoutedEdge]) -> Result<(), Error> {
+        let component = self.placement.master();
         if nodes.len() != self.translated.nodes.len()
             || edges.len() != self.translated.edges.len()
             || nodes
                 .iter()
-                .zip(&self.component.obstacle_order)
-                .any(|(body, &index)| body.id != self.component.graph.nodes[index].id)
+                .zip(&self.authored_node_order)
+                .any(|(body, &index)| body.id != component.graph.nodes[index].id)
             || edges
                 .iter()
-                .zip(&self.component.graph.edges)
-                .any(|(route, source)| route.id != source.id)
+                .zip(&self.authored_edge_order)
+                .any(|(route, &index)| route.id != component.graph.edges[index].id)
         {
             return Err(Error::InvalidGraph);
         }
@@ -236,6 +359,7 @@ impl FlatWorkspace {
         node_boxes: &[Option<Box>],
         edge_boxes: &[Option<Box>],
     ) -> Result<crate::quality::Evaluation, Error> {
+        let loops = crate::routing::single_loops(&self.placement.master().graph)?;
         let nodes = nodes
             .iter()
             .zip(node_boxes)
@@ -257,7 +381,10 @@ impl FlatWorkspace {
                 outside_icon_reserve: None,
                 fixed_top_left: None,
                 modifier_extension: None,
-                loop_offsets: [0.0; 4],
+                loop_offsets: loops.get(body.id.as_str()).map_or([0.0; 4], |edge| {
+                    let reserve = crate::routing::rectangle_loop_extents(body, edge);
+                    [reserve.left, reserve.top, reserve.right, reserve.bottom]
+                }),
             })
             .collect();
         let edges = edges
@@ -300,6 +427,68 @@ impl FlatWorkspace {
     }
 }
 
+fn ordinary_edge(owners: [usize; 2], arrows: [bool; 2]) -> OrdinaryEdge {
+    OrdinaryEdge {
+        owners,
+        arrowheads: arrows.map(|present| if present { "triangle" } else { "none" }.into()),
+        appearance: Appearance::default(),
+        invisible: false,
+    }
+}
+
+fn finish_routes(
+    nodes: &[NodeGeometry],
+    edges: &[OrdinaryEdge],
+    paths: &mut [Vec<Point>],
+    labeled: &[bool],
+    node_labels: &[Option<Box>],
+    edge_labels: &[Option<RoutedLabel>],
+) -> Result<(), Error> {
+    let positioned_nodes: Vec<_> = node_labels
+        .iter()
+        .enumerate()
+        .filter_map(|(index, label)| {
+            label.map(|area| PositionedText {
+                owner: TextOwner::Node(index),
+                area: Rectangle {
+                    x: area.x,
+                    y: area.y,
+                    width: area.width,
+                    height: area.height,
+                },
+            })
+        })
+        .collect();
+    let positioned_text = |candidate: &[Vec<Point>]| {
+        positioned_nodes
+            .iter()
+            .copied()
+            .chain(edge_labels.iter().zip(candidate).enumerate().filter_map(
+                |(index, (label, path))| {
+                    let label = (*label)?;
+                    let position = label.top_left(path, LAYOUT_STROKE_WIDTH)?;
+                    Some(PositionedText {
+                        owner: TextOwner::Edge(index),
+                        area: Rectangle {
+                            x: position.x,
+                            y: position.y,
+                            width: label.width,
+                            height: label.height,
+                        },
+                    })
+                },
+            ))
+            .collect::<Vec<_>>()
+    };
+    let mut nudge_work = MAX_ROUTE_STAGE_WORK;
+    nudge_edge_channels(nodes, edges, paths, &mut nudge_work, |proposed, work| {
+        count_text_occlusions(nodes, edges, proposed, &positioned_text(proposed), work)
+    })?;
+    let texts = positioned_text(paths);
+    let mut shortcut_work = MAX_ROUTE_STAGE_WORK;
+    shortcut_edge_routes(nodes, edges, paths, labeled, &texts, &mut shortcut_work)
+}
+
 fn body_box(body: &NodeGeometry) -> Box {
     Box {
         x: body.x,
@@ -309,22 +498,19 @@ fn body_box(body: &NodeGeometry) -> Box {
     }
 }
 
-fn route_component(component: &MeasuredComponent, seed: i64) -> Result<Layout, Error> {
-    let mut nodes = component.place(seed)?;
+fn route_positioned(
+    component: &MeasuredComponent,
+    mut nodes: Vec<NodeGeometry>,
+    route: impl Fn(&[NodeGeometry], Option<&[Vec<Point>]>) -> Result<Vec<Vec<Point>>, Error>,
+) -> Result<Layout, Error> {
     let edges: Vec<_> = component
         .graph
         .edges
         .iter()
         .zip(&component.edge_owners)
-        .map(|(edge, &owners)| OrdinaryEdge {
-            owners,
-            arrowheads: [edge.source_arrow, edge.target_arrow]
-                .map(|present| if present { "triangle" } else { "none" }.into()),
-            appearance: Appearance::default(),
-            invisible: false,
-        })
+        .map(|(edge, &owners)| ordinary_edge(owners, [edge.source_arrow, edge.target_arrow]))
         .collect();
-    let mut paths = route_ordinary(component, &nodes, &edges)?;
+    let mut paths = route(&nodes, None)?;
     if crate::sizeless::dejitter::dejitter(
         &component.graph,
         &component.edge_owners,
@@ -332,7 +518,7 @@ fn route_component(component: &MeasuredComponent, seed: i64) -> Result<Layout, E
         &mut nodes,
         &mut paths,
     )? {
-        paths = route_ordinary(component, &nodes, &edges)?;
+        paths = route(&nodes, Some(&paths))?;
     }
     let mut layout = Layout {
         nodes,
@@ -370,21 +556,176 @@ fn route_component(component: &MeasuredComponent, seed: i64) -> Result<Layout, E
     Ok(layout)
 }
 
-fn route_ordinary(
-    component: &MeasuredComponent,
+fn route_split(
+    placement: &MeasuredSplit,
     nodes: &[NodeGeometry],
-    edges: &[OrdinaryEdge],
+    previous: Option<&[Vec<Point>]>,
 ) -> Result<Vec<Vec<Point>>, Error> {
-    let visibility = rectangular_linked_visibility(nodes, &component.edge_owners)?;
-    let weights = Weights::from_graph(nodes, &component.edge_owners)?;
-    let labels = vec![None; nodes.len()];
-    let search = FlatSearch::new(&visibility, nodes, &labels, weights)?;
+    let node_by_id: HashMap<_, _> = nodes.iter().map(|body| (body.id.as_str(), body)).collect();
+    let edge_slots: HashMap<_, _> = placement
+        .master
+        .graph
+        .edges
+        .iter()
+        .enumerate()
+        .map(|(index, edge)| (edge.id.as_str(), index))
+        .collect();
+    let mut paths = vec![Vec::new(); edge_slots.len()];
+    for (index, component) in placement.components.iter().enumerate() {
+        if component.graph.edges.is_empty() {
+            continue;
+        }
+        let active: Vec<_> = component
+            .graph
+            .nodes
+            .iter()
+            .map(|node| node_by_id[node.id.as_str()].clone())
+            .collect();
+        let mut bounds = component_bounds(&active);
+        if let Some(previous) = previous {
+            for edge in &component.graph.edges {
+                let path = &previous[edge_slots[edge.id.as_str()]];
+                for &point in path {
+                    extend_bounds(&mut bounds, point);
+                }
+                if edge.source == edge.target
+                    && let Some(label) = crate::routing::rectangle_loop_label(edge)
+                    && let Some(position) = label.top_left(path, LAYOUT_STROKE_WIDTH)
+                {
+                    extend_bounds(&mut bounds, position);
+                    extend_bounds(
+                        &mut bounds,
+                        Point {
+                            x: position.x + label.width,
+                            y: position.y + label.height,
+                        },
+                    );
+                }
+            }
+        }
+        let nearby = placement
+            .components
+            .iter()
+            .enumerate()
+            .filter(|(other, _)| index != *other)
+            .flat_map(|(_, other)| &other.graph.nodes)
+            .map(|node| node_by_id[node.id.as_str()])
+            .filter(|body| nearby_obstacle(bounds.map(f64::round), &active, body))
+            .cloned()
+            .collect::<Vec<_>>();
+        for (edge, path) in component
+            .graph
+            .edges
+            .iter()
+            .zip(route_initial(component, &active, &nearby)?)
+        {
+            paths[edge_slots[edge.id.as_str()]] = path;
+        }
+    }
+    Ok(paths)
+}
+
+fn component_bounds(active: &[NodeGeometry]) -> [f64; 4] {
+    let mut bounds = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for body in active {
+        extend_bounds(
+            &mut bounds,
+            Point {
+                x: body.x,
+                y: body.y,
+            },
+        );
+        extend_bounds(
+            &mut bounds,
+            Point {
+                x: body.x + body.width,
+                y: body.y + body.height,
+            },
+        );
+    }
+    bounds
+}
+
+fn extend_bounds([left, top, right, bottom]: &mut [f64; 4], point: Point) {
+    *left = left.min(point.x);
+    *top = top.min(point.y);
+    *right = right.max(point.x);
+    *bottom = bottom.max(point.y);
+}
+
+fn nearby_obstacle(bounds: [f64; 4], active: &[NodeGeometry], other: &NodeGeometry) -> bool {
+    let [left, top, right, bottom] = bounds;
+    const OVERSHOOT: f64 = 100.0;
+    other.x <= right + OVERSHOOT
+        && other.y <= bottom + OVERSHOOT
+        && other.x + other.width >= left - OVERSHOOT
+        && other.y + other.height >= top - OVERSHOOT
+        && active.iter().all(|body| !overlapping_bodies(body, other))
+}
+
+fn overlapping_bodies(first: &NodeGeometry, second: &NodeGeometry) -> bool {
+    first.x < second.x + second.width
+        && second.x < first.x + first.width
+        && first.y < second.y + second.height
+        && second.y < first.y + first.height
+}
+
+fn route_initial(
+    component: &MeasuredComponent,
+    active: &[NodeGeometry],
+    nearby: &[NodeGeometry],
+) -> Result<Vec<Vec<Point>>, Error> {
+    let offset = nearby.len();
+    let inventory: Vec<_> = nearby.iter().chain(active).cloned().collect();
+    let weights = Weights::from_graph(active, &component.edge_owners)?;
+    let pairs: Vec<_> = component
+        .edge_owners
+        .iter()
+        .map(|pair| pair.map(|owner| owner + offset))
+        .collect();
+    let visibility = rectangular_linked_visibility_with_nearby(&inventory, &pairs, offset)?;
+    let labels = vec![None; inventory.len()];
+    let search = FlatSearch::new_with_nearby(&visibility, &inventory, offset, &labels, weights)?;
+    let mut node_ids = vec![0; offset];
+    node_ids.extend_from_slice(&component.node_ids);
+    let edges: Vec<_> = component
+        .graph
+        .edges
+        .iter()
+        .zip(pairs)
+        .map(|(edge, owners)| ordinary_edge(owners, [edge.source_arrow, edge.target_arrow]))
+        .collect();
+    let mut fixed_paths: Vec<_> = edges
+        .iter()
+        .enumerate()
+        .filter(|(_, edge)| edge.owners[0] == edge.owners[1])
+        .map(|(index, edge)| {
+            (
+                index,
+                crate::routing::first_positioned_rectangle_loop(&inventory[edge.owners[0]]),
+            )
+        })
+        .collect();
+    // Go seeds routes by positioned node order rather than edge declaration.
+    fixed_paths.sort_by_key(|(edge, _)| edges[*edge].owners[0]);
+    let fixed: Vec<_> = fixed_paths
+        .iter()
+        .map(|(edge, points)| FixedLoop {
+            edge: *edge,
+            points,
+        })
+        .collect();
     let mut work = MAX_ROUTE_WORK;
     let selection = search
-        .select_flavor(&component.node_ids, edges, &mut work)?
+        .select_flavor_with_fixed_loops(&node_ids, &edges, &fixed, &mut work)?
         .ok_or(Error::UnsupportedGraph)?;
     let mut paths = vec![Vec::new(); edges.len()];
-    for route in search.materialize_selected_routes(&selection, edges, &mut work)? {
+    for route in search.materialize_selected_routes(&selection, &edges, &mut work)? {
         paths[route.edge] = route.points;
     }
     Ok(paths)

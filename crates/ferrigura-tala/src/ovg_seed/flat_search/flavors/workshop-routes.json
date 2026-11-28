@@ -1,0 +1,202 @@
+[
+  {
+    "input": {
+      "nodes": [
+        {
+          "x": 1000,
+          "y": 1058,
+          "width": 152,
+          "height": 120,
+          "id": "n73656e736f72"
+        },
+        {
+          "x": 1302,
+          "y": 1058,
+          "width": 152,
+          "height": 120,
+          "id": "n70616e656c"
+        }
+      ],
+      "nodeIds": ["866278032", "3507090496"],
+      "edges": [
+        {
+          "owners": [0, 1],
+          "arrowheads": ["none", "triangle"],
+          "appearance": {
+            "opacity": null,
+            "stroke": null,
+            "strokeWidth": null,
+            "strokeDash": null,
+            "animated": null
+          },
+          "invisible": false
+        },
+        {
+          "owners": [0, 1],
+          "arrowheads": ["none", "triangle"],
+          "appearance": {
+            "opacity": null,
+            "stroke": null,
+            "strokeWidth": null,
+            "strokeDash": null,
+            "animated": null
+          },
+          "invisible": false
+        },
+        {
+          "owners": [1, 1],
+          "arrowheads": ["none", "triangle"],
+          "appearance": {
+            "opacity": null,
+            "stroke": null,
+            "strokeWidth": null,
+            "strokeDash": null,
+            "animated": null
+          },
+          "invisible": false
+        }
+      ],
+      "labels": [null, null],
+      "nearby": [
+        {
+          "x": 1000,
+          "y": 1198,
+          "width": 152,
+          "height": 41,
+          "id": "n636865636b6c697374"
+        },
+        {
+          "x": 1248,
+          "y": 1198,
+          "width": 152,
+          "height": 41,
+          "id": "n6c6967687473"
+        },
+        {
+          "x": 1000,
+          "y": 1259,
+          "width": 152,
+          "height": 41,
+          "id": "n636c6f636b"
+        }
+      ]
+    },
+    "flavor": "Default",
+    "cost": 387,
+    "routes": [
+      {
+        "edge": 2,
+        "strategy": "loop",
+        "cost": 0,
+        "points": [
+          [1378, 1118],
+          [1302, 1088],
+          [1272, 1088],
+          [1272, 1028],
+          [1340, 1028],
+          [1340, 1058],
+          [1378, 1118]
+        ]
+      },
+      {
+        "edge": 0,
+        "strategy": "search",
+        "cost": 155,
+        "points": [
+          [1076, 1118],
+          [1152, 1118],
+          [1172, 1118],
+          [1227, 1118],
+          [1248, 1118],
+          [1302, 1118],
+          [1378, 1118]
+        ]
+      },
+      {
+        "edge": 1,
+        "strategy": "search",
+        "cost": 232,
+        "points": [
+          [1076, 1118],
+          [1152, 1098],
+          [1302, 1098],
+          [1378, 1118]
+        ]
+      }
+    ]
+  },
+  {
+    "input": {
+      "nodes": [
+        {
+          "x": 1000,
+          "y": 1198,
+          "width": 152,
+          "height": 41,
+          "id": "n636865636b6c697374"
+        },
+        {
+          "x": 1248,
+          "y": 1198,
+          "width": 152,
+          "height": 41,
+          "id": "n6c6967687473"
+        }
+      ],
+      "nodeIds": ["429363857", "4203394475"],
+      "edges": [
+        {
+          "owners": [0, 1],
+          "arrowheads": ["none", "triangle"],
+          "appearance": {
+            "opacity": null,
+            "stroke": null,
+            "strokeWidth": null,
+            "strokeDash": null,
+            "animated": null
+          },
+          "invisible": false
+        }
+      ],
+      "labels": [null, null],
+      "nearby": [
+        {
+          "x": 1000,
+          "y": 1058,
+          "width": 152,
+          "height": 120,
+          "id": "n73656e736f72"
+        },
+        {
+          "x": 1302,
+          "y": 1058,
+          "width": 152,
+          "height": 120,
+          "id": "n70616e656c"
+        },
+        {
+          "x": 1000,
+          "y": 1259,
+          "width": 152,
+          "height": 41,
+          "id": "n636c6f636b"
+        }
+      ]
+    },
+    "flavor": "Default",
+    "cost": 100,
+    "routes": [
+      {
+        "edge": 0,
+        "strategy": "search",
+        "cost": 100,
+        "points": [
+          [1076, 1218.5],
+          [1152, 1219],
+          [1248, 1219],
+          [1324, 1218.5]
+        ]
+      }
+    ]
+  }
+]

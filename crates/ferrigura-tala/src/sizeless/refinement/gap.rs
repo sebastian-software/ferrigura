@@ -63,6 +63,12 @@ enum GapTrial {
     Accepted(f64),
 }
 
+struct GapBaseline<'a> {
+    rollback: &'a [NodeGeometry],
+    overlaps: &'a [NodeGeometry],
+    cost: f64,
+}
+
 impl Refinement<'_> {
     pub(super) fn normalize_gaps(&mut self, work: &mut Work) -> Result<bool, Error> {
         let mut order = self.order.to_vec();
@@ -72,12 +78,15 @@ impl Refinement<'_> {
                 self.ranks[node],
             )
         });
+        // The forward, reverse and mirrored D2 transactions share the
+        // overlap exceptions created at the start of NormalizeGaps.
+        let original_overlaps = self.nodes.clone();
         let mut accepted = false;
         for axis in [Axis::Horizontal, Axis::Vertical] {
             for forwards in [true, false] {
                 let traversal = Traversal { axis, forwards };
                 for &node in &order {
-                    self.reduce_gap(node, traversal, true, work)?;
+                    self.reduce_gap(node, traversal, true, &original_overlaps, work)?;
                     // A valid no-op has the same transaction outcome as an
                     // accepted move. Both ask the pipeline to align again.
                     accepted = true;
@@ -92,6 +101,7 @@ impl Refinement<'_> {
         behind: usize,
         traversal: Traversal,
         recover_symmetry: bool,
+        original_overlaps: &[NodeGeometry],
         work: &mut Work,
     ) -> Result<Option<f64>, Error> {
         let Some(initial_ahead) = self.nearest_connected_ahead(behind, traversal) else {
@@ -102,7 +112,11 @@ impl Refinement<'_> {
             .nearest_between(behind, initial_ahead, &connected, traversal)
             .unwrap_or(initial_ahead);
         let before = self.nodes.clone();
-        let baseline = self.score_with_direction(work, false)?;
+        let baseline = GapBaseline {
+            rollback: &before,
+            overlaps: original_overlaps,
+            cost: self.score_with_direction(work, false)?,
+        };
         let threshold = LARGE_GAP_THRESHOLD * cell_size(&self.nodes);
         let candidates = std::iter::once(behind)
             .chain(self.order.iter().copied().filter(|&node| {
@@ -121,7 +135,7 @@ impl Refinement<'_> {
             let delta = traversal.delta(IDEAL_GAP_SIZE - gap);
             self.translate(&connected, delta);
             let attempt =
-                self.score_gap_trial(behind, &before, baseline, traversal, recover_symmetry, work);
+                self.score_gap_trial(behind, &baseline, traversal, recover_symmetry, work);
             match attempt {
                 Ok(GapTrial::Accepted(score)) => return Ok(Some(score)),
                 Ok(GapTrial::Blocked) => self.nodes.clone_from(&before),
@@ -141,19 +155,19 @@ impl Refinement<'_> {
     fn score_gap_trial(
         &mut self,
         behind: usize,
-        before: &[NodeGeometry],
-        baseline: f64,
+        baseline: &GapBaseline<'_>,
         traversal: Traversal,
         recover_symmetry: bool,
         work: &mut Work,
     ) -> Result<GapTrial, Error> {
         let score = self.score_with_direction(work, false)?;
-        let mut accepted = score < baseline;
+        let mut accepted = score < baseline.cost;
         if recover_symmetry {
             let forward = self.nodes.clone();
-            let reverse = self.reduce_gap(behind, traversal.reverse(), false, work)?;
-            if reverse.is_some_and(|reverse| reverse < score && reverse < baseline)
-                && self.validate_gap_moves(&forward, work)?
+            let reverse =
+                self.reduce_gap(behind, traversal.reverse(), false, baseline.overlaps, work)?;
+            if reverse.is_some_and(|reverse| reverse < score && reverse < baseline.cost)
+                && self.validate_gap_moves(&forward, baseline.overlaps, work)?
             {
                 accepted = true;
             } else {
@@ -163,7 +177,7 @@ impl Refinement<'_> {
         if !accepted {
             return Ok(GapTrial::NoImprovement);
         }
-        if !self.validate_gap_moves(before, work)? {
+        if !self.validate_gap_moves(baseline.rollback, baseline.overlaps, work)? {
             return Ok(GapTrial::Blocked);
         }
         // The upstream routine returns the forward score even if reversing
@@ -171,7 +185,12 @@ impl Refinement<'_> {
         Ok(GapTrial::Accepted(score))
     }
 
-    fn validate_gap_moves(&self, before: &[NodeGeometry], work: &mut Work) -> Result<bool, Error> {
+    fn validate_gap_moves(
+        &self,
+        before: &[NodeGeometry],
+        original_overlaps: &[NodeGeometry],
+        work: &mut Work,
+    ) -> Result<bool, Error> {
         let moving = self
             .nodes
             .iter()
@@ -179,7 +198,7 @@ impl Refinement<'_> {
             .enumerate()
             .filter_map(|(index, (new, old))| (new.x != old.x || new.y != old.y).then_some(index))
             .collect::<Vec<_>>();
-        self.validate_move(before, &moving, work)
+        self.validate_move(original_overlaps, &moving, work)
     }
 
     fn nearest_connected_ahead(&self, behind: usize, traversal: Traversal) -> Option<usize> {

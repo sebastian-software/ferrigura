@@ -86,7 +86,7 @@ function tracePlacementBodies(source) {
   const imports = '\t"encoding/json"\n';
   const run = '\t\tif err := stage.run(p, ctx); err != nil {\n\t\t\treturn err\n\t\t}\n';
   return replaceOnce(
-    replaceOnce(source, imports, imports + '\t"encoding/hex"\n\t"os"\n'),
+    replaceOnce(source, imports, imports + '\t"encoding/hex"\n\t"os"\n\t"strconv"\n\t"strings"\n'),
     run,
     run + '\t\ttracePilotPlacementBodies(p, stage.name, stageIndex)\n'
   );

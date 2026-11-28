@@ -14,7 +14,12 @@ use super::{Bounds, PortLines, VisibilitySeed, append_unowned, point_key};
 
 const OVERSHOOT: f64 = 100.0;
 
-pub(super) fn add(seed: &mut VisibilitySeed, bounds: &[Bounds], edges: &[[usize; 2]]) {
+pub(super) fn add(
+    seed: &mut VisibilitySeed,
+    bounds: &[Bounds],
+    nearby: usize,
+    edges: &[[usize; 2]],
+) {
     let lines = PortLines::new(&seed.vertices);
     let mut occupied: HashSet<_> = seed.vertices.iter().map(|v| point_key(v.point)).collect();
     for &[source, target] in edges {
@@ -26,8 +31,8 @@ pub(super) fn add(seed: &mut VisibilitySeed, bounds: &[Bounds], edges: &[[usize;
         halfway(seed, bounds, [source, target], &mut candidates);
         for point in candidates {
             if occupied.contains(&point_key(point))
-                || bounds.iter().any(|node| node.near(point))
-                || !lines.visible(&seed.vertices, bounds, point, 1)
+                || bounds[nearby..].iter().any(|node| node.near(point))
+                || !lines.visible(&seed.vertices, bounds, nearby, point, 1)
             {
                 continue;
             }

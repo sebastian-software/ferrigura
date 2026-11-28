@@ -1,0 +1,315 @@
+use super::super::{Appearance, Rectangle, TextOwner};
+use super::geometry::{ParallelLeg, contacts_preserved, parallel_clearance};
+use super::*;
+
+const BEFORE: [[f64; 2]; 6] = [
+    [100.0, 250.0],
+    [200.0, 250.0],
+    [200.0, 150.0],
+    [400.0, 150.0],
+    [400.0, 50.0],
+    [500.0, 50.0],
+];
+const AFTER: [[f64; 2]; 4] = [[100.0, 250.0], [400.0, 250.0], [400.0, 50.0], [500.0, 50.0]];
+
+fn node(x: f64, y: f64, width: f64, height: f64) -> NodeGeometry {
+    NodeGeometry {
+        id: String::new(),
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+fn nodes() -> Vec<NodeGeometry> {
+    vec![
+        node(0.0, 200.0, 100.0, 100.0),
+        node(500.0, 0.0, 100.0, 100.0),
+    ]
+}
+
+fn edge(owners: [usize; 2]) -> OrdinaryEdge {
+    OrdinaryEdge {
+        owners,
+        arrowheads: Default::default(),
+        appearance: Appearance::default(),
+        invisible: false,
+    }
+}
+
+fn points(input: &[[f64; 2]]) -> Vec<Point> {
+    input.iter().map(|&[x, y]| Point { x, y }).collect()
+}
+
+#[test]
+fn shortcut_removes_monotone_staircase_bends_exactly_as_pinned_go() {
+    for transpose in [false, true] {
+        let mut nodes = nodes();
+        let mut before = points(&BEFORE);
+        let mut after = points(&AFTER);
+        if transpose {
+            for node in &mut nodes {
+                std::mem::swap(&mut node.x, &mut node.y);
+            }
+            for point in before.iter_mut().chain(&mut after) {
+                std::mem::swap(&mut point.x, &mut point.y);
+            }
+        }
+        assert_eq!(bends(&before), 4);
+        assert_eq!(length(&before), length(&after));
+        let mut paths = [before.clone()];
+        let mut work = usize::MAX;
+        for _ in 0..2 {
+            shortcut_edge_routes(
+                &nodes,
+                &[edge([0, 1])],
+                &mut paths,
+                &[false],
+                &[],
+                &mut work,
+            )
+            .unwrap();
+            assert_eq!(paths[0], after);
+        }
+        assert_eq!(paths[0].first(), before.first());
+        assert_eq!(paths[0].last(), before.last());
+    }
+}
+
+#[test]
+fn shortcut_rejects_obstacles_labels_and_bad_ports() {
+    for reason in ["node", "label", "node wall", "reversed port", "short port"] {
+        let mut nodes = nodes();
+        let mut candidate = points(&AFTER);
+        let mut texts = Vec::new();
+        match reason {
+            "node" => nodes.push(node(280.0, 230.0, 40.0, 40.0)),
+            "label" => texts.push(PositionedText {
+                owner: TextOwner::Node(0),
+                area: Rectangle {
+                    x: 280.0,
+                    y: 230.0,
+                    width: 40.0,
+                    height: 40.0,
+                },
+            }),
+            "node wall" => nodes.push(node(280.0, 280.0, 40.0, 40.0)),
+            "reversed port" => {
+                candidate[1].x = 60.0;
+                candidate[2].x = 60.0;
+            }
+            "short port" => {
+                candidate[1].x = 120.0;
+                candidate[2].x = 120.0;
+            }
+            _ => unreachable!(),
+        }
+        let mut work = usize::MAX;
+        assert!(
+            !candidate_safe(&nodes, 0, &[points(&BEFORE)], &candidate, &texts, &mut work).unwrap(),
+            "{reason}"
+        );
+    }
+}
+
+#[test]
+fn shortcut_keeps_short_unchanged_legs_and_rejects_new_tiny_jogs() {
+    let before = points(&[
+        [100.0, 250.0],
+        [200.0, 250.0],
+        [200.0, 150.0],
+        [300.0, 150.0],
+        [300.0, 60.0],
+        [400.0, 60.0],
+        [400.0, 50.0],
+        [500.0, 50.0],
+    ]);
+    for x in [400.0, 350.0] {
+        let points = points(&[
+            [100.0, 250.0],
+            [300.0, 250.0],
+            [300.0, 60.0],
+            [x, 60.0],
+            [x, 50.0],
+            [500.0, 50.0],
+        ]);
+        let mut work = usize::MAX;
+        assert_eq!(
+            candidate_safe(
+                &nodes(),
+                0,
+                std::slice::from_ref(&before),
+                &points,
+                &[],
+                &mut work
+            ),
+            Ok(x == 400.0)
+        );
+    }
+}
+
+#[test]
+fn shortcut_compares_route_contacts_geometrically() {
+    let before = points(&BEFORE);
+    let after = points(&AFTER);
+    for (other, expected) in [
+        ([[300.0, 220.0], [300.0, 280.0]], false),
+        ([[300.0, 250.0], [300.0, 300.0]], false),
+        ([[300.0, 250.0], [350.0, 250.0]], false),
+        ([[150.0, 250.0], [350.0, 250.0]], false),
+        ([[150.0, 250.0], [180.0, 250.0]], true),
+        ([[150.0, 220.0], [150.0, 280.0]], true),
+        ([[250.0, 300.0], [350.0, 300.0]], true),
+    ] {
+        let mut work = usize::MAX;
+        assert_eq!(
+            contacts_preserved(&before, &after, &points(&other), &mut work),
+            Ok(expected)
+        );
+    }
+}
+
+#[test]
+fn shortcut_does_not_turn_shared_corners_into_through_crossings() {
+    let before = points(&[
+        [0.0, 0.0],
+        [100.0, 0.0],
+        [100.0, 100.0],
+        [200.0, 100.0],
+        [200.0, 200.0],
+        [300.0, 200.0],
+        [300.0, 300.0],
+    ]);
+    let after = points(&[[0.0, 0.0], [300.0, 0.0], [300.0, 300.0]]);
+    for other in [
+        points(&[[100.0, -100.0], [100.0, 300.0]]),
+        points(&[[100.0, -100.0], [100.0, 0.0], [100.0, 300.0]]),
+    ] {
+        let mut work = usize::MAX;
+        assert_eq!(
+            contacts_preserved(&before, &after, &other, &mut work),
+            Ok(false)
+        );
+    }
+}
+
+#[test]
+fn shortcut_preserves_parallel_route_clearance() {
+    let mut nodes = nodes();
+    nodes.extend([
+        node(600.0, 170.0, 20.0, 20.0),
+        node(600.0, 220.0, 20.0, 20.0),
+    ]);
+    for x in [401.0, 440.0] {
+        let paths = [
+            points(&BEFORE),
+            points(&[[600.0, 180.0], [x, 180.0], [x, 230.0], [600.0, 230.0]]),
+        ];
+        let mut work = usize::MAX;
+        assert_eq!(
+            candidate_safe(&nodes, 0, &paths, &points(&AFTER), &[], &mut work),
+            Ok(x == 440.0)
+        );
+    }
+}
+
+#[test]
+fn shortcut_preserves_old_shared_port_geometry_but_not_a_new_tiny_clearance() {
+    let paths = [
+        points(&BEFORE),
+        points(&[
+            [100.0, 250.0],
+            [200.0, 250.0],
+            [200.0, 350.0],
+            [500.0, 350.0],
+            [500.0, 50.0],
+        ]),
+    ];
+    for y in [250.0, 251.0] {
+        let mut work = usize::MAX;
+        let leg = ParallelLeg::from_pair(&points(&[[100.0, y], [400.0, y]]));
+        assert_eq!(
+            parallel_clearance(&paths, 0, leg, &mut work),
+            Ok(y == 250.0)
+        );
+    }
+}
+
+#[test]
+fn shortcut_skips_labeled_routes_mixed_directions_and_oversized_inputs() {
+    let route = points(&BEFORE);
+    let mut paths = [route.clone()];
+    let mut work = usize::MAX;
+    shortcut_edge_routes(
+        &nodes(),
+        &[edge([0, 1])],
+        &mut paths,
+        &[true],
+        &[],
+        &mut work,
+    )
+    .unwrap();
+    assert_eq!(paths[0], route);
+    let mut paths = [route.clone(), points(&[[0.0, 250.0], [4.0, 700.0]])];
+    shortcut_edge_routes(
+        &nodes(),
+        &[edge([0, 1]), edge([1, 0])],
+        &mut paths,
+        &[false; 2],
+        &[],
+        &mut work,
+    )
+    .unwrap();
+    assert_eq!(paths[0], route);
+    let mut paths = [route.clone(), vec![Point { x: 0.0, y: 250.0 }; 256]];
+    shortcut_edge_routes(
+        &nodes(),
+        &[edge([0, 1]), edge([1, 0])],
+        &mut paths,
+        &[false; 2],
+        &[],
+        &mut 0,
+    )
+    .unwrap();
+    assert_eq!(paths[0], route);
+}
+
+#[test]
+fn shortcut_work_exhaustion_after_a_useful_mutation_restores_every_route() {
+    let input = [
+        points(&BEFORE),
+        points(&BEFORE.map(|[x, y]| [x + 1_000.0, y])),
+    ];
+    let mut drawing = nodes();
+    drawing.extend([
+        node(1_000.0, 200.0, 100.0, 100.0),
+        node(1_500.0, 0.0, 100.0, 100.0),
+    ]);
+    let edges = [edge([0, 1]), edge([2, 3])];
+
+    let mut paths = input.clone();
+    let mut completed_work = usize::MAX;
+    shortcut_edge_routes(
+        &drawing,
+        &edges,
+        &mut paths,
+        &[false; 2],
+        &[],
+        &mut completed_work,
+    )
+    .unwrap();
+    assert_eq!(paths[0], points(&AFTER));
+    assert_eq!(paths[1], points(&AFTER.map(|[x, y]| [x + 1_000.0, y])));
+
+    let mut paths = input.clone();
+    let mut work = usize::MAX - completed_work - 1;
+    assert_eq!(
+        shortcut_stage(&drawing, &edges, &mut paths, &[false; 2], &[], &mut work),
+        Err(Error::WorkLimit)
+    );
+    assert_eq!(paths, input);
+    let mut work = usize::MAX - completed_work - 1;
+    shortcut_edge_routes(&drawing, &edges, &mut paths, &[false; 2], &[], &mut work).unwrap();
+    assert_eq!(paths, input);
+}

@@ -167,6 +167,7 @@ fn matches_every_pinned_go_raw_observatory_route() {
             let owners = edges[choice.edge].owners;
             assert_eq!(owners, expected.owners, "{}", fixture.name);
             let strategy = match choice.strategy {
+                RouteStrategy::Loop => "loop",
                 RouteStrategy::Slingshot => {
                     slingshot += 1;
                     "slingshot"

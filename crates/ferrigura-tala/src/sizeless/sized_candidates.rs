@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::sized_cost::EdgeCost;
-use super::transition::{Spacing, Transition, oriented_gap, prepared_transition};
+use super::transition::{Spacing, Transition, overlaps_at, prepared_transition};
 use super::{
     MAX_OPTIMIZATION_WORK, MAX_SEARCH_DISTANCE, PlacementOrder, Work, placement_adjacency,
 };
@@ -461,19 +461,7 @@ impl CandidateSearch<'_> {
             {
                 continue;
             }
-            let gap = oriented_gap(
-                point.x,
-                point.y,
-                own.width,
-                own.height,
-                other,
-                self.gaps[index].gap(),
-            );
-            if point.x < other_right + gap
-                && right + gap > other.x
-                && point.y < other_bottom + gap
-                && bottom + gap > other.y
-            {
+            if overlaps_at(own, other, point, self.gaps[index]) {
                 return Ok(true);
             }
         }

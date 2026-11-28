@@ -12,8 +12,9 @@ use serde::Serialize;
 
 use super::compaction::Axis;
 use super::sized_cost::{Bounds, EdgeCost};
-use super::transition::{Spacing, edge_gaps, end, overlaps_at, start};
+use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
 use super::{MAX_OPTIMIZATION_WORK, PlacementOrder, Work, order_ranks};
+use crate::routing::LoopExtents;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, Point, valid_dimension};
 
 mod axis;
@@ -46,6 +47,7 @@ enum Stage {
     BalanceSymmetry,
     Equidistance,
     FinalAlignAxes,
+    BinPack,
     Rescale,
 }
 
@@ -112,6 +114,8 @@ fn refine(
         pass.align(&mut work)?;
     }
     observe(Stage::FinalAlignAxes, &pass.nodes);
+    crate::placement::repack_flat_components(graph, &mut pass.nodes, order.obstacles)?;
+    observe(Stage::BinPack, &pass.nodes);
     for node in &mut pass.nodes {
         node.x += ROUTING_PADDING;
         node.y += ROUTING_PADDING;
@@ -127,6 +131,7 @@ struct Refinement<'a> {
     edges: Vec<[usize; 2]>,
     adjacency: Vec<Vec<usize>>,
     gaps: Vec<Vec<Spacing>>,
+    loops: Vec<LoopExtents>,
     scorer: EdgeCost,
     crossing_cost: f64,
 }
@@ -175,14 +180,14 @@ impl<'a> Refinement<'a> {
             let b = *indices
                 .get(edge.target.as_str())
                 .ok_or(Error::InvalidGraph)?;
-            if a == b {
-                return Err(Error::UnsupportedGraph);
-            }
             adjacency[a].push(b);
-            adjacency[b].push(a);
+            if a != b {
+                adjacency[b].push(a);
+            }
             edges.push([a, b]);
         }
-        let gaps = edge_gaps(graph)?;
+        let loops = loop_reservations(graph, bodies)?;
+        let gaps = edge_gaps(graph, &loops)?;
         let cell = cell_size(bodies);
         let mut scorer = EdgeCost::new(graph, bodies, cell, order.obstacles)?;
         scorer.restore_full_turn_cost();
@@ -194,6 +199,7 @@ impl<'a> Refinement<'a> {
             edges,
             adjacency,
             gaps,
+            loops,
             scorer,
             crossing_cost,
         })
@@ -366,7 +372,7 @@ pub(super) fn cell_size(nodes: &[NodeGeometry]) -> f64 {
     cell.ceil().max(10.0)
 }
 
-fn exact_overlap(a: &NodeGeometry, b: &NodeGeometry) -> bool {
+pub(super) fn exact_overlap(a: &NodeGeometry, b: &NodeGeometry) -> bool {
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 

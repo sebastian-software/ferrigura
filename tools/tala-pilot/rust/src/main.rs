@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::error::Error;
 use std::io;
 
@@ -14,6 +15,8 @@ mod raw_routes;
 struct PositionedEdges {
     nodes: Vec<ferrigura_tala::NodeGeometry>,
     edges: Vec<[usize; 2]>,
+    #[serde(default)]
+    nearby: usize,
 }
 
 #[derive(Deserialize)]
@@ -37,6 +40,8 @@ struct PlacementCapture {
     obstacle_order: Vec<usize>,
     #[serde(default)]
     entity_order: Vec<usize>,
+    #[serde(default)]
+    bodies: Option<Vec<ferrigura_tala::NodeGeometry>>,
 }
 
 impl PlacementCapture {
@@ -83,6 +88,20 @@ fn score_candidates(candidates: &[Candidate]) -> Result<CandidateScores, Box<dyn
         evaluations,
         selected_seed: winner.result.candidate.seed,
     })
+}
+
+#[derive(Deserialize)]
+struct PackingCapture {
+    graph: Graph,
+    components: Vec<Vec<ferrigura_tala::NodeGeometry>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RoutedPlacementCapture {
+    graph: Graph,
+    layout: Layout,
+    obstacle_order: Vec<usize>,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -249,20 +268,28 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("--direct-flat-component") => {
             let request: PlacementCapture = serde_json::from_reader(input)?;
-            let mut bodies = ferrigura_tala::sizeless::optimize_sized_phase(
+            let bodies = ferrigura_tala::sizeless::place_flat_subgraph(
                 &request.graph,
                 request.seed,
                 request.order(),
             )?;
-            ferrigura_tala::sizeless::direct_flat_component(&request.graph, &mut bodies)?;
             serde_json::to_writer(output, &bodies)?;
+        }
+        Some("--combine-flat-components") => {
+            let PackingCapture {
+                graph,
+                mut components,
+            } = serde_json::from_reader(input)?;
+            ferrigura_tala::sizeless::combine_flat_components(&graph, &mut components)?;
+            serde_json::to_writer(output, &components)?;
         }
         Some(
             "--measured-first-sized-pass"
             | "--measured-sized-transition"
             | "--measured-sized-phase"
             | "--measured-flat-placement"
-            | "--measured-flat-refinement",
+            | "--measured-flat-refinement"
+            | "--measured-split-flat-refinement",
         ) => {
             let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
             let stage = match command.as_deref() {
@@ -278,20 +305,99 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Some("--measured-flat-placement") => {
                     ferrigura_tala::sizeless::flat_placement_from_measurements
                 }
+                Some("--measured-split-flat-refinement") => {
+                    ferrigura_tala::sizeless::refined_split_flat_from_measurements
+                }
                 _ => ferrigura_tala::sizeless::refined_flat_from_measurements,
             };
             serde_json::to_writer(output, &stage(&graph, seed)?)?;
         }
+        Some("--pack-flat-bodies") => {
+            let request: PlacementCapture = serde_json::from_reader(input)?;
+            let mut bodies = request.bodies.ok_or(ferrigura_tala::Error::InvalidGraph)?;
+            ferrigura_tala::sizeless::repack_flat_components(
+                &request.graph,
+                &mut bodies,
+                &request.obstacle_order,
+            )?;
+            serde_json::to_writer(output, &bodies)?;
+        }
+        Some("--dejitter-flat-routes") => {
+            let RoutedPlacementCapture {
+                graph,
+                mut layout,
+                obstacle_order,
+            } = serde_json::from_reader(input)?;
+            let index: HashMap<_, _> = graph
+                .nodes
+                .iter()
+                .enumerate()
+                .map(|(index, node)| (node.id.as_str(), index))
+                .collect();
+            let owners = graph
+                .edges
+                .iter()
+                .map(|edge| {
+                    let source = index
+                        .get(edge.source.as_str())
+                        .ok_or(ferrigura_tala::Error::InvalidGraph)?;
+                    let target = index
+                        .get(edge.target.as_str())
+                        .ok_or(ferrigura_tala::Error::InvalidGraph)?;
+                    Ok([*source, *target])
+                })
+                .collect::<Result<Vec<_>, ferrigura_tala::Error>>()?;
+            if layout.edges.len() != graph.edges.len()
+                || layout
+                    .edges
+                    .iter()
+                    .zip(&graph.edges)
+                    .any(|(route, edge)| route.id != edge.id)
+            {
+                return Err(ferrigura_tala::Error::InvalidGraph.into());
+            }
+            let mut paths = layout
+                .edges
+                .iter_mut()
+                .map(|edge| std::mem::take(&mut edge.points))
+                .collect::<Vec<_>>();
+            let changed = ferrigura_tala::sizeless::dejitter_flat_routes(
+                &graph,
+                &owners,
+                &obstacle_order,
+                &mut layout.nodes,
+                &mut paths,
+            )?;
+            for (edge, path) in layout.edges.iter_mut().zip(paths) {
+                edge.points = path;
+            }
+            serde_json::to_writer(output, &(changed, layout))?;
+        }
+        Some("--pack-flat-routes") => {
+            let RoutedPlacementCapture {
+                graph,
+                mut layout,
+                obstacle_order,
+            } = serde_json::from_reader(input)?;
+            ferrigura_tala::sizeless::repack_flat_routes(&graph, &mut layout, &obstacle_order)?;
+            serde_json::to_writer(output, &layout)?;
+        }
         Some("--flat-refinement-snapshots") => {
             let request: PlacementCapture = serde_json::from_reader(input)?;
-            let bodies = ferrigura_tala::sizeless::place_flat_component(
-                &request.graph,
-                request.seed,
-                request.order(),
-            )?;
+            let placed;
+            let bodies = if let Some(bodies) = &request.bodies {
+                bodies
+            } else {
+                placed = ferrigura_tala::sizeless::place_flat_component(
+                    &request.graph,
+                    request.seed,
+                    request.order(),
+                )?;
+                &placed
+            };
             let result = ferrigura_tala::sizeless::refinement_snapshots(
                 &request.graph,
-                &bodies,
+                bodies,
                 request.order(),
             )?;
             serde_json::to_writer(output, &result)?;
@@ -302,24 +408,30 @@ fn main() -> Result<(), Box<dyn Error>> {
             serde_json::to_writer(output, &seed)?;
         }
         Some("--ovg-edge-points") => {
-            let PositionedEdges { nodes, edges } = serde_json::from_reader(input)?;
+            let PositionedEdges { nodes, edges, .. } = serde_json::from_reader(input)?;
             let graph = ferrigura_tala::ovg_seed::rectangular_edge_visibility_seed(&nodes, &edges)?;
             serde_json::to_writer(output, &graph)?;
         }
         Some("--ovg-boundary-points") => {
-            let PositionedEdges { nodes, edges } = serde_json::from_reader(input)?;
+            let PositionedEdges { nodes, edges, .. } = serde_json::from_reader(input)?;
             let graph =
                 ferrigura_tala::ovg_seed::rectangular_boundary_visibility_seed(&nodes, &edges)?;
             serde_json::to_writer(output, &graph)?;
         }
         Some("--ovg-tunnels") => {
-            let PositionedEdges { nodes, edges } = serde_json::from_reader(input)?;
+            let PositionedEdges { nodes, edges, .. } = serde_json::from_reader(input)?;
             let graph = ferrigura_tala::ovg_seed::rectangular_tunnel_visibility(&nodes, &edges)?;
             serde_json::to_writer(output, &graph)?;
         }
         Some("--ovg-links") => {
-            let PositionedEdges { nodes, edges } = serde_json::from_reader(input)?;
-            let graph = ferrigura_tala::ovg_seed::rectangular_linked_visibility(&nodes, &edges)?;
+            let PositionedEdges {
+                nodes,
+                edges,
+                nearby,
+            } = serde_json::from_reader(input)?;
+            let graph = ferrigura_tala::ovg_seed::rectangular_linked_visibility_with_nearby(
+                &nodes, &edges, nearby,
+            )?;
             serde_json::to_writer(output, &graph)?;
         }
         Some("--candidate-score") => {
@@ -372,7 +484,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--measured-first-sized-pass, --measured-sized-phase, ",
                 "--first-sized-compaction, --sized-phase, --sized-phase-snapshots, ",
                 "--direct-flat-component, --place-flat-component, --measured-flat-placement, ",
-                "--flat-refinement-snapshots, --measured-flat-refinement, --ovg-seed, ",
+                "--flat-refinement-snapshots, --measured-flat-refinement, --measured-split-flat-refinement, --ovg-seed, ",
                 "--ovg-edge-points, --ovg-boundary-points, --ovg-tunnels, --ovg-links, ",
                 "--candidate-score, --route-output, --raw-routes, --raw-route-flavors, --flat-routes, --flat-layout, --flat-layout-default, --edge-label-placement, ",
                 "--shared-label-obstacles, --finalize-routes, --simplify, --balance, or no argument"
