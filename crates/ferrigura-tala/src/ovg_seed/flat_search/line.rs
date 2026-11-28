@@ -49,7 +49,7 @@ impl FlatSearch<'_> {
         routes: &mut [Vec<Point>],
         work: &mut usize,
     ) -> Result<(), Error> {
-        self.straight_edges_fallback_except(edges, routes, &[], work)
+        self.straight_edges_fallback_except(edges, routes, &[], &[], work)
     }
 
     pub(crate) fn straight_edges_fallback_except(
@@ -57,6 +57,7 @@ impl FlatSearch<'_> {
         edges: &[OrdinaryEdge],
         routes: &mut [Vec<Point>],
         ranked: &[Option<usize>],
+        clustered: &[Option<usize>],
         work: &mut usize,
     ) -> Result<(), Error> {
         if edges.len() != routes.len() || routes.iter().any(|points| points.len() < 2) {
@@ -65,7 +66,12 @@ impl FlatSearch<'_> {
         let mut staged = routes.to_vec();
         for (index, edge) in edges.iter().enumerate() {
             step(work)?;
-            if ranked.get(edge.owners[0]).is_some_and(Option::is_some) {
+            if ranked.get(edge.owners[0]).is_some_and(Option::is_some)
+                || edge
+                    .owners
+                    .iter()
+                    .any(|&node| clustered.get(node).is_some_and(Option::is_some))
+            {
                 continue;
             }
             let original = &staged[index];
@@ -326,7 +332,12 @@ impl LineSelector<'_, '_> {
                 }
             }
         }
-        if !can_share(self.edge, overlapping.into_iter(), work)? {
+        if !can_share(
+            self.edge,
+            overlapping.into_iter(),
+            &self.routing.clusters,
+            work,
+        )? {
             return Ok(None);
         }
         Ok(Some(estimated_route_cost(

@@ -1204,7 +1204,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--flat-refinement-snapshots, --measured-flat-refinement, --measured-split-flat-refinement, --ovg-seed, ",
                 "--ovg-edge-points, --ovg-boundary-points, --ovg-tunnels, --ovg-links, ",
                 "--candidate-score, --route-output, --raw-routes, --raw-route-flavors, --flat-routes, --flat-layout, --flat-layout-default, --edge-label-placement, ",
-                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-selected, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-route-positioned, --compound-finish-positioned, --compound-place-labels, --place-new-edge-labels, --reorder-duplicate-routes, --shortcut-routes, or no argument"
+                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-selected, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-route-positioned, --compound-finish-positioned, --compound-place-labels, --place-new-edge-labels, --reorder-duplicate-routes, --shortcut-routes, --nudge-routes, or no argument"
             )
             .into());
         }

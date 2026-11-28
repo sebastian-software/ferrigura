@@ -257,8 +257,16 @@ impl Refinement<'_> {
 
     fn apply_cluster_moves(&mut self, moves: &[(usize, Point)]) {
         for &(node, delta) in moves {
-            self.translate(&[node], delta);
+            let body = &self.nodes[node];
+            self.move_subtree(
+                node,
+                Point {
+                    x: body.x + delta.x,
+                    y: body.y + delta.y,
+                },
+            );
         }
+        self.wrap_containers();
     }
 }
 

@@ -53,23 +53,43 @@ impl PlacementCostCache {
         header: StateHash,
         nodes: &[NodeGeometry],
     ) -> u64 {
-        self.key_from_bits(header, nodes.iter().map(geometry_bits))
+        self.resume_key(header, 0, nodes.iter().map(geometry_bits))
     }
 
-    pub(super) fn key_from_bits(
+    pub(super) fn resume_key(
         &self,
-        mut hash: StateHash,
+        hash: StateHash,
+        start: usize,
         geometry: impl Iterator<Item = Geometry>,
     ) -> u64 {
-        for (node, (bits, edges)) in geometry.zip(&self.incidence).enumerate() {
-            hash = hash
-                .node(
-                    i64::try_from(node).expect("validated node slot"),
-                    Some(bits),
-                    edges.iter().copied(),
-                )
-                .expect("refinement nodes are positioned");
+        geometry
+            .enumerate()
+            .fold(hash, |hash, (offset, bits)| {
+                self.hash_node(hash, start + offset, bits)
+            })
+            .finish(std::iter::empty())
+    }
+
+    pub(super) fn update_prefix(
+        &self,
+        prefix: &mut Vec<StateHash>,
+        start: usize,
+        geometry: &[Geometry],
+    ) {
+        prefix.truncate(start + 1);
+        let mut hash = prefix[start];
+        for (offset, &bits) in geometry[start..].iter().enumerate() {
+            hash = self.hash_node(hash, start + offset, bits);
+            prefix.push(hash);
         }
-        hash.finish(std::iter::empty())
+    }
+
+    fn hash_node(&self, hash: StateHash, node: usize, bits: Geometry) -> StateHash {
+        hash.node(
+            i64::try_from(node).expect("validated node slot"),
+            Some(bits),
+            self.incidence[node].iter().copied(),
+        )
+        .expect("refinement nodes are positioned")
     }
 }

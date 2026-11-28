@@ -297,6 +297,17 @@ impl FrameCosts {
         })
     }
 
+    pub(super) fn add_positioned_term_reads(&self, frame: usize, reads: &mut Vec<usize>) {
+        for edge in &self.connections[frame] {
+            reads.extend([edge.start.frame, edge.end.frame]);
+        }
+        self.add_positioned_symmetry_reads(frame, reads);
+    }
+
+    pub(super) fn restored(&self) -> bool {
+        self.restored
+    }
+
     pub(super) fn flow_peer(
         &self,
         node: usize,

@@ -44,6 +44,21 @@
   "internal/engine/compound_admission_test.go#TestCompoundAdmissionTouchingAndDegenerateSpans": [
     "compound::rigid::tests::compound_admission_touching_and_degenerate_spans"
   ],
+  "internal/graphbounds/bounds_test.go#TestDecoratedBoundsShareOneExtremaScan": [
+    "placement::repack::bounds::tests::decorated_bounds_share_one_extrema_scan"
+  ],
+  "internal/graphbounds/bounds_test.go#TestFixedBoundsPreserveAggregateWorkAccounting": [
+    "placement::repack::bounds::tests::fixed_bounds_preserve_aggregate_work_accounting"
+  ],
+  "internal/graphbounds/bounds_test.go#TestGuardedGeometryMatchesLegacyBranches": [
+    "placement::repack::bounds::tests::legacy::guarded_geometry_matches_legacy_branches"
+  ],
+  "internal/graphbounds/bounds_test.go#TestGuardedGeometryRandomizedLegacyParity": [
+    "placement::repack::bounds::tests::legacy::guarded_geometry_randomized_legacy_parity"
+  ],
+  "internal/graphbounds/bounds_test.go#TestOutsideLabelFarEdgeIncludedInBounds": [
+    "placement::repack::bounds::tests::outside_label_far_edge_is_included_in_bounds"
+  ],
   "internal/grouping/clusters_atomicity_test.go#TestAddClustersPreservesExternalRandomConsumption": [
     "layout_graph::cluster_workspace::tests::preserves_external_random_consumption"
   ],
@@ -440,6 +455,21 @@
   "internal/placement/transpose_test.go#TestTransposeRejectsDiagonalSecondNeighbor": [
     "sizeless::sized_candidates::tests::transpose_rejects_the_second_neighbor_when_diagonal"
   ],
+  "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthHelpers": [
+    "sizeless::refinement::session::workers::tests::graph_edge_length_helper_limits_follow_source_chunks_and_work"
+  ],
+  "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedEvaluationMatchesInline": [
+    "sizeless::refinement::session::tests::checked::workers::shared_graph_rounds_match_inline_in_all_source_scoring_modes"
+  ],
+  "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedEvaluationReportsCancellation": [
+    "sizeless::refinement::session::tests::checked::workers::shared_graph_scoring_reports_cancellation_without_caching_partials"
+  ],
+  "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedWorkerPanicIsSanitized": [
+    "sizeless::refinement::session::tests::checked::workers::shared_worker_panics_preserve_only_the_source_invariant_marker"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestContainerAlignmentCanceledDuringPairScan": [
+    "sizeless::refinement::axis::containers::tests::container_alignment_cancellation_at_pair_entry_publishes_no_score"
+  ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsCanceledDuringGroupingReleasesScratch": [
     "layout_graph::geometry::crossings::graph::tests::cancelling_graph_crossing_grouping_releases_scratch_for_the_next_graph"
   ],
@@ -458,6 +488,18 @@
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsReleasesScratchAfterPanic": [
     "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_releases_after_prior_context_panic"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelCacheRoundTrip": [
+    "sizeless::refinement::session::tests::checked::workers::graph_cache_keeps_the_entry_key_captured_before_lazy_routing_costs"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelSummationMatchesSequential": [
+    "sizeless::refinement::session::tests::checked::workers::small_graph_scoring_matches_inline_at_the_source_processor_counts"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthWorkerCount": [
+    "sizeless::refinement::session::workers::tests::edge_length_worker_count_matches_the_source_parallelism_limits"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthWorkerPanicIsSanitizedAfterJoin": [
+    "sizeless::refinement::session::tests::checked::workers::eligible_inline_worker_panics_preserve_only_the_source_invariant_marker"
+  ],
   "internal/placementcost/edge_length_runtime_test.go#TestNodeEdgeLengthCountsAllParallelLabeledEdges": [
     "sizeless::sized_cost::label_counts::tests::node_edge_length_counts_every_parallel_label"
   ],
@@ -475,6 +517,14 @@
   ],
   "internal/placementcost/edge_length_scorer_test.go#TestNodeEdgeLengthScorerReleasesReferences": [
     "sizeless::sized_cost::node_scorer::tests::closing_prepared_node_scoring_releases_topology_and_setup"
+  ],
+  "internal/placementcost/edge_length_session_test.go#TestEdgeLengthSessionMatchesEdgeLength": [
+    "sizeless::refinement::session::tests::checked::positioned_compound_session_reuses_terms_across_live_source_trials",
+    "sizeless::refinement::session::tests::checked::wide_symmetry_session_reuses_terms_across_live_source_trials",
+    "sizeless::refinement::session::tests::checked::collapsed_cluster_session_reuses_terms_with_live_common_uncle_and_herd_geometry"
+  ],
+  "internal/placementcost/edge_length_session_test.go#TestEdgeLengthSessionWithoutDoneUsesPlainFunctions": [
+    "sizeless::refinement::session::tests::checked::session_without_done_delegates_full_graph_score_and_polls"
   ],
   "internal/placementcost/edge_length_session_test.go#TestObstructionBoundsExcludesGeometryMatchesExcludes": [
     "sizeless::sized_cost::obstruction::tests::recorded_obstruction_geometry_matches_live_boxes"
@@ -517,6 +567,15 @@
   ],
   "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsStrictSeparation": [
     "sizeless::sized_cost::obstruction::tests::obstruction_envelope_rejects_only_strictly_separated_obstacles"
+  ],
+  "internal/placementcost/poll_test.go#TestScoringPollCallsErrAtEveryPointWithoutDone": [
+    "limits::scoring::tests::score_poll_observes_every_entry_loop_check_and_slice_point_without_signal"
+  ],
+  "internal/placementcost/poll_test.go#TestScoringPollSamplesDoneWithinInterval": [
+    "limits::scoring::tests::score_poll_samples_a_late_signal_within_one_stride_and_on_entry"
+  ],
+  "internal/placementcost/poll_test.go#TestScoringResultsDoNotDependOnPollingMode": [
+    "sizeless::refinement::session::tests::checked::workers::graph_scoring_parts_are_identical_under_polled_and_signalled_contexts"
   ],
   "internal/placementcost/state_hash_test.go#TestPlacementEdgeLengthStateMatchesHashFNV": [
     "sizeless::refinement::session::state::tests::graph_score_state_hash_matches_go_fnv_and_unpositioned_sentinel"
@@ -649,6 +708,9 @@
   ],
   "internal/routing/edge_postprocess_test.go#TestBounds": [
     "balance::upstream_tests::computes_buffered_bounds_and_preserves_unbounded_directions"
+  ],
+  "internal/routing/edge_postprocess_test.go#TestClusterBalancing": [
+    "balance::upstream_tests::cluster_balancing"
   ],
   "internal/routing/edge_postprocess_test.go#TestEvenlyDistribute": [
     "balance::upstream_tests::evenly_distributes_only_when_an_integral_step_is_positive"

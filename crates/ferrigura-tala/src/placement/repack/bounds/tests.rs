@@ -11,6 +11,8 @@ use crate::limits::{Cancellation, WorkErrorKind};
 
 use super::*;
 
+mod legacy;
+
 const POSITIONS: [crate::labeling::CaptionPosition; 13] = [
     Top(Near),
     Top(Middle),
@@ -162,6 +164,13 @@ struct Receipt {
 }
 
 impl Receipt {
+    const fn new() -> Self {
+        Self {
+            digest: 0xcbf2_9ce4_8422_2325,
+            counts: [0; 4],
+        }
+    }
+
     fn cell(&mut self, value: u64) {
         self.digest = (self.digest ^ value).wrapping_mul(0x0100_0000_01b3);
     }
@@ -210,10 +219,7 @@ impl Receipt {
 #[test]
 fn pack_value_bounds_match_graphbounds() {
     let mut rng = LegacyRand::new(0x7a1a3);
-    let mut receipt = Receipt {
-        digest: 0xcbf2_9ce4_8422_2325,
-        counts: [0; 4],
-    };
+    let mut receipt = Receipt::new();
     for _ in 0..600 {
         let fixture = Fixture::new(&mut rng);
         for limit in [1 << 40, 0, 1, 2, 3, 5, 8, 13, fixture.extra_limit] {
@@ -239,4 +245,166 @@ fn pack_value_bounds_match_graphbounds() {
         "TALA packing bounds {:016x} [{pass} {limit} {unplaced} {cycle}]",
         receipt.digest
     );
+}
+
+#[derive(Default)]
+struct CountingGuard {
+    used: i64,
+    limit: Option<i64>,
+    finishes: usize,
+}
+
+impl BoundsWork for CountingGuard {
+    fn step(&mut self) -> Result<(), WorkError> {
+        self.used += 1;
+        if let Some(limit) = self.limit
+            && self.used > limit
+        {
+            return Err(WorkError {
+                location: "injected graph-bounds work",
+                kind: WorkErrorKind::Limit(limit),
+            });
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<(), WorkError> {
+        self.finishes += 1;
+        Ok(())
+    }
+}
+
+fn placed(x: f64, y: f64, width: f64, height: f64) -> BoundsNode {
+    BoundsNode {
+        top_left: Some(Point { x, y }),
+        ..plain_node(width, height)
+    }
+}
+
+fn with_caption(
+    node: BoundsNode,
+    position: crate::labeling::CaptionPosition,
+    width: f64,
+    height: f64,
+) -> BoundsNode {
+    let mut node = node;
+    node.decoration.label_position = Some(position);
+    node.label_size = Some(Point {
+        x: width,
+        y: height,
+    });
+    node
+}
+
+#[test]
+fn fixed_bounds_preserve_aggregate_work_accounting() {
+    let nodes = [placed(0.0, 0.0, 20.0, 10.0), placed(40.0, 20.0, 30.0, 15.0)];
+    let mut guard = CountingGuard::default();
+    assert_eq!(
+        fixed_bounding_box(&[0, 1], |index| nodes.get(index).copied(), &mut guard).unwrap(),
+        (Point { x: 0.0, y: 0.0 }, Point { x: 70.0, y: 35.0 })
+    );
+    assert_eq!((guard.used, guard.finishes), (5, 3));
+
+    let nodes = [
+        with_caption(placed(100.0, 100.0, 40.0, 30.0), Left(Middle), 80.0, 10.0),
+        placed(20.0, 100.0, 20.0, 20.0),
+    ];
+    let mut guard = CountingGuard {
+        limit: Some(2),
+        ..Default::default()
+    };
+    let result = node_bounds(
+        0,
+        Some(&[0, 1]),
+        &|index| nodes.get(index).copied(),
+        &mut None,
+        &mut guard,
+    );
+    assert!(matches!(
+        result,
+        Err(BoundsError::Work(WorkError {
+            location: "injected graph-bounds work",
+            kind: WorkErrorKind::Limit(2)
+        }))
+    ));
+    assert_eq!((guard.used, guard.finishes), (3, 0));
+}
+
+#[test]
+fn outside_label_far_edge_is_included_in_bounds() {
+    for (position, near, far) in [
+        (
+            Top(Near),
+            Point { x: 90.0, y: -60.0 },
+            Point { x: 280.0, y: 160.0 },
+        ),
+        (
+            Left(Near),
+            Point { x: -90.0, y: 100.0 },
+            Point { x: 180.0, y: 260.0 },
+        ),
+    ] {
+        let node = with_caption(placed(100.0, 100.0, 80.0, 60.0), position, 180.0, 150.0);
+        let node_at = |index| (index == 0).then_some(node);
+        let mut work =
+            WorkGuard::new(Cancellation::None, "GraphBoundsParity", 1_000_000_000).unwrap();
+        let direct = node_bounds(0, Some(&[0]), &node_at, &mut None, &mut work).unwrap();
+        assert_eq!(direct, (near, far));
+        assert_eq!(bounding_box(&[0], node_at, &mut work).unwrap(), direct);
+        assert_eq!(
+            fixed_bounding_box(&[0], node_at, &mut work).unwrap(),
+            direct
+        );
+        let text = position.bounds(
+            Box {
+                x: 100.0,
+                y: 100.0,
+                width: 80.0,
+                height: 60.0,
+            },
+            PortShape::Square,
+            180.0,
+            150.0,
+        );
+        assert!(near.x <= text.x && near.y <= text.y);
+        assert!(far.x >= text.x + text.width && far.y >= text.y + text.height);
+    }
+}
+
+#[test]
+fn decorated_bounds_share_one_extrema_scan() {
+    let positions = [Bottom(Middle), Left(Middle), Top(Middle), Right(Middle)];
+    let nodes: Vec<_> = (0..384)
+        .zip(positions.into_iter().cycle())
+        .map(|(index, position)| {
+            with_caption(
+                placed(
+                    f64::from(index % 24) * 100.5,
+                    f64::from(index / 24) * 77.5,
+                    64.0,
+                    45.0,
+                ),
+                position,
+                100.0,
+                55.0,
+            )
+        })
+        .collect();
+    let indices: Vec<_> = (0..nodes.len()).collect();
+    let mut guard = CountingGuard {
+        limit: Some(768),
+        ..Default::default()
+    };
+    assert_eq!(
+        bounding_box(&indices, |index| nodes.get(index).copied(), &mut guard).unwrap(),
+        (
+            Point { x: -23.0, y: -65.0 },
+            Point {
+                x: 2486.0,
+                y: 1273.0
+            }
+        )
+    );
+    assert_eq!((guard.used, guard.finishes), (768, 1));
 }
