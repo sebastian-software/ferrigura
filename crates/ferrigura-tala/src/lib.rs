@@ -46,6 +46,8 @@ pub mod simplify;
 #[doc(hidden)]
 pub mod sizeless;
 #[doc(hidden)]
+pub mod source_engine;
+#[doc(hidden)]
 pub mod stress_initialize;
 
 /// Input measured by the renderer. Positions in the output share one absolute coordinate system.

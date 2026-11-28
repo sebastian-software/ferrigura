@@ -492,6 +492,9 @@
   "internal/placement/extracted_kernels_test.go#TestDirectionTransforms": [
     "sizeless::direct::tests::direction_transforms_follow_primary_and_secondary_votes"
   ],
+  "internal/placement/font_sizes_test.go#TestTALAFontSizesMatchD2AdapterContract": [
+    "source_engine::prescale::tests::tala_font_sizes_match_d2_adapter_contract"
+  ],
   "internal/placement/graph_test.go#TestGraphInitialization": [
     "initialize::tests::initializes_the_undirected_two_node_graph"
   ],
