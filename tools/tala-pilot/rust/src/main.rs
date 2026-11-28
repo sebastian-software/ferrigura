@@ -984,8 +984,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some("--shortcut-routes") => {
             use ferrigura_tala::limits::{CancelReason, Cancellation};
             use ferrigura_tala::ovg_seed::flat_search::{
-                Appearance, OrdinaryEdge, PositionedText, Rectangle, ShortcutRoutes, TextOwner,
-                shortcut_edge_routes_with_cancellation,
+                Appearance, OrdinaryEdge, PositionedText, Rectangle, ShortcutInventory,
+                ShortcutRoutes, TextOwner, shortcut_edge_routes_with_cancellation,
             };
 
             #[derive(Deserialize)]
@@ -1006,6 +1006,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 labeled_edges: Vec<bool>,
                 texts: Vec<Caption>,
                 node_edges: Option<Vec<Vec<usize>>>,
+                #[serde(default)]
+                curved_edges: Vec<bool>,
+                #[serde(default)]
+                tree_nodes: Vec<bool>,
                 limit: usize,
                 cancel_before: bool,
             }
@@ -1022,6 +1026,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 labeled_edges,
                 texts,
                 node_edges,
+                curved_edges,
+                tree_nodes,
                 limit,
                 cancel_before,
             } = serde_json::from_reader(input)?;
@@ -1061,7 +1067,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                     edges: &edges,
                     labeled_edges: &labeled_edges,
                     texts: &texts,
-                    node_edges: node_edges.as_deref(),
+                    inventory: ShortcutInventory {
+                        node_edges: node_edges.as_deref(),
+                        curved_edges: &curved_edges,
+                        tree_nodes: &tree_nodes,
+                    },
                 },
                 &mut paths,
                 &mut remaining,

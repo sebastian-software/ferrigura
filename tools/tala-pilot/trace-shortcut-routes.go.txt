@@ -3,7 +3,7 @@
 // Captures the original shortcut fixtures from D2 b463ea5.
 
 func TestPilotShortcutRoutes(t *testing.T) {
-	for _, name := range []string{"staircase", "transposed", "main-label", "source-label", "target-label", "open-inventory", "node-obstacle", "in-budget-refusal", "cancel-before"} {
+	for _, name := range []string{"staircase", "transposed", "main-label", "source-label", "target-label", "curve-target", "curve-neighbor", "tree-source", "tree-target", "open-inventory", "node-obstacle", "in-budget-refusal", "cancel-before"} {
 		g, edge := shortcutTestGraph()
 		work := uint64(maxRouteStageWorkUnits)
 		cancelled := false
@@ -22,6 +22,21 @@ func TestPilotShortcutRoutes(t *testing.T) {
 			edge.SourceArrowheadLabel = caption
 		case "target-label":
 			edge.TargetArrowheadLabel = caption
+		case "curve-target":
+			edge.IsCurve = true
+		case "curve-neighbor":
+			other := g.Connect(edge.From, edge.To)
+			other.Points = shortcutTestPoints(100, 250, 100, 400, 500, 400, 500, 50)
+			other.IsCurve = true
+		case "tree-source", "tree-target":
+			member, sentinel := edge.From, edge.To
+			if name == "tree-target" {
+				member, sentinel = sentinel, member
+			}
+			tree := layoutgraph.NewTree(member)
+			tree.SentinelEdge = edge
+			g.Trees[sentinel] = []*layoutgraph.Tree{tree}
+			g.NodeToTree = map[*layoutgraph.Node]*layoutgraph.Tree{member: tree}
 		case "open-inventory":
 			other := layoutgraph.NewEdge(edge.From, edge.To)
 			other.Points = shortcutTestPoints(100, 250, 100, 400, 500, 400, 500, 50)
@@ -44,6 +59,8 @@ func pilotShortcut(t *testing.T, name string, g *layoutgraph.Graph, limit uint64
 	nodes := make([]any, 0, len(g.Nodes))
 	owners := make([][2]int, 0, len(g.Edges))
 	labels := make([]bool, 0, len(g.Edges))
+	curved := make([]bool, 0, len(g.Edges))
+	treeNodes := make([]bool, 0, len(g.Nodes))
 	texts := make([]any, 0)
 	incident := make([][]int, 0, len(g.Nodes))
 	nodeIndices := make(map[*layoutgraph.Node]int, len(g.Nodes))
@@ -53,6 +70,8 @@ func pilotShortcut(t *testing.T, name string, g *layoutgraph.Graph, limit uint64
 	}
 	for i, n := range g.Nodes {
 		nodeIndices[n] = i
+		_, inTree := g.NodeToTree[n]
+		treeNodes = append(treeNodes, inTree)
 		nodes = append(nodes, map[string]any{"id": fmt.Sprint(i), "x": n.TopLeft.X, "y": n.TopLeft.Y, "width": n.Width, "height": n.Height})
 		row := make([]int, 0, len(n.Edges))
 		for _, e := range n.Edges {
@@ -78,6 +97,7 @@ func pilotShortcut(t *testing.T, name string, g *layoutgraph.Graph, limit uint64
 	for i, edge := range g.Edges {
 		owners = append(owners, [2]int{nodeIndices[edge.From], nodeIndices[edge.To]})
 		labels = append(labels, edge.Label != nil)
+		curved = append(curved, edge.IsCurve)
 		for _, side := range []bool{false, true} {
 			if caption := labeling.PositionArrowheadLabel(edge, side, edge.Points); caption != nil {
 				b := caption.Box
@@ -85,17 +105,40 @@ func pilotShortcut(t *testing.T, name string, g *layoutgraph.Graph, limit uint64
 			}
 		}
 	}
-	input := map[string]any{"nodes": nodes, "paths": paths(), "owners": owners, "labeledEdges": labels, "texts": texts, "nodeEdges": incident, "limit": limit, "cancelBefore": cancelled}
+	input := map[string]any{"nodes": nodes, "paths": paths(), "owners": owners, "labeledEdges": labels, "texts": texts, "nodeEdges": incident, "curvedEdges": curved, "treeNodes": treeNodes, "limit": limit, "cancelBefore": cancelled}
 	status := "ok"
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if cancelled {
 		cancel()
 	}
-	var used uint64
+	before := paths()
+	var prefixWork, used uint64
+	var ownershipWork uint64
+	if limit == maxRouteStageWorkUnits && !cancelled && name != "open-inventory" {
+		// These fixtures have at most one prospective change. Measure the
+		// optional ownership checks on that same pre-change graph.
+		guard, err := newRouteWorkGuard(context.Background(), "Shortcut observer", maxRouteStageWorkUnits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := captureRouteMutations(g, nil, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closed, err := channelInventoryIsClosed(g, snapshot, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !closed {
+			t.Fatal("expected a closed positioned fixture for search accounting")
+		}
+		ownershipWork = guard.used
+	}
 	// Use the original transaction and search. The observer records charges
 	// at the end of the guarded stage, before the transaction's final poll.
 	err := runAtomicRouteStage(ctx, "ShortcutEdgeRoutes", g, nil, limit, func(guard *routeWorkGuard) error {
+		prefixWork = guard.used
 		err := shortcutRoutesGuarded(g, guard)
 		used = guard.used
 		return err
@@ -105,9 +148,58 @@ func pilotShortcut(t *testing.T, name string, g *layoutgraph.Graph, limit uint64
 	} else if err != nil && !errors.Is(err, errRouteStageWorkLimit) {
 		t.Fatal(err)
 	}
-	bytes, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": map[string]any{"paths": paths(), "status": status}, "goWork": used})
+	after := paths()
+	record := map[string]any{"name": name, "input": input, "expected": map[string]any{"paths": after, "status": status}, "goWork": used}
+	if ownershipWork != 0 && err == nil {
+		checkedOwnership := len(after[0]) < len(before[0])
+		overhead := prefixWork
+		if checkedOwnership {
+			overhead += ownershipWork
+		}
+		if overhead > used {
+			t.Fatalf("positioned ownership cost %d exceeds the complete stage cost %d", overhead, used)
+		}
+		record["goSearchWork"] = used - overhead
+		record["checkedOwnership"] = checkedOwnership
+	}
+	bytes, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fmt.Printf("TALA_SHORTCUT_ROUTES %s\n", bytes)
+}
+
+// The source charges rollback visits to the full backing slice, including
+// spare capacity. Isolate that cost with the same positioned fixture.
+func TestPilotShortcutCapacity(t *testing.T) {
+	run := func(capacity int, limit uint64) (uint64, bool) {
+		g, edge := shortcutTestGraph()
+		backing := make([]*geo.Point, len(edge.Points), capacity)
+		copy(backing, edge.Points)
+		edge.Points = backing
+
+		var used uint64
+		err := runAtomicRouteStage(context.Background(), "ShortcutEdgeRoutes", g, nil, limit, func(guard *routeWorkGuard) error {
+			err := shortcutRoutesGuarded(g, guard)
+			used = guard.used
+			return err
+		})
+		accepted := err == nil && len(edge.Points) == 4
+		if err != nil && !errors.Is(err, errRouteStageWorkLimit) {
+			t.Fatal(err)
+		}
+		if !accepted && (len(edge.Points) != 6 || &edge.Points[0] != &backing[0]) {
+			t.Fatal("shortcut refusal changed the backing route")
+		}
+		return used, accepted
+	}
+
+	exact, accepted := run(6, maxRouteStageWorkUnits)
+	padded, paddedAccepted := run(16, maxRouteStageWorkUnits)
+	_, atExact := run(6, exact)
+	_, paddedAtExact := run(16, exact)
+	if !accepted || !paddedAccepted || padded <= exact || !atExact || paddedAtExact {
+		t.Fatalf("work should depend on backing capacity: exact=%d accepted=%t padded=%d accepted=%t at exact=%t padded at exact=%t", exact, accepted, padded, paddedAccepted, atExact, paddedAtExact)
+	}
+	fmt.Printf("TALA_SHORTCUT_CAPACITY capacity 6 uses %d and capacity 16 uses %d; acceptance differs at limit %d\n", exact, padded, exact)
 }

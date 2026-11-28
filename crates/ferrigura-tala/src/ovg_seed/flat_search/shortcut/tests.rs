@@ -328,10 +328,11 @@ fn shortcut_work_exhaustion_after_a_useful_mutation_restores_every_route() {
             &mut paths,
             &[false; 2],
             &[],
-            None,
+            ShortcutInventory::default(),
+            INSPECTION_LIMIT,
             &mut GuardedScan::new(&mut work, Cancellation::None),
         ),
-        Err(Error::WorkLimit)
+        Err(ShortcutFailure::Routing(Error::WorkLimit))
     );
     assert_eq!(paths, input);
     let mut work = usize::MAX - completed_work - 1;
@@ -374,10 +375,11 @@ fn shortcut_envelope_of_eight_staircases_honors_the_pinned_budget() {
             &mut after,
             &[false; 8],
             &[],
-            None,
+            ShortcutInventory::default(),
+            INSPECTION_LIMIT,
             &mut GuardedScan::new(&mut work, Cancellation::None),
         ),
-        Err(Error::WorkLimit)
+        Err(ShortcutFailure::Routing(Error::WorkLimit))
     );
     assert_eq!(after, before);
 }
@@ -417,7 +419,10 @@ fn shortcut_preserves_all_label_owners_and_open_inventories() {
                 edges: &edges,
                 labeled_edges: &[kind == "main label"],
                 texts,
-                node_edges,
+                inventory: ShortcutInventory {
+                    node_edges,
+                    ..ShortcutInventory::default()
+                },
             },
             &mut paths,
             &mut 50_000_000,
@@ -440,7 +445,7 @@ fn shortcut_cancellation_at_publication_rolls_back_useful_candidate() {
         edges: &edges,
         labeled_edges: &[false],
         texts: &[],
-        node_edges: None,
+        inventory: ShortcutInventory::default(),
     };
     let mut accepted = [points(&BEFORE)];
     let polls = Cell::new(0);
@@ -493,7 +498,7 @@ fn shortcut_admission_checks_cancellation_without_oversized_allocation() {
         edges: &[],
         labeled_edges: &[],
         texts: &[],
-        node_edges: None,
+        inventory: ShortcutInventory::default(),
     };
     let result = allocation_counter::measure(|| {
         let mut work = 100_000;
@@ -528,7 +533,7 @@ fn shortcut_admission_checks_cancellation_without_oversized_allocation() {
                 edges: &edges,
                 labeled_edges: &[false],
                 texts: &[],
-                node_edges: None,
+                inventory: ShortcutInventory::default(),
             },
             &mut [points(&BEFORE)],
             &mut 100_000,
@@ -545,10 +550,115 @@ fn shortcut_admission_checks_cancellation_without_oversized_allocation() {
             &mut routes,
             &[false],
             &[],
-            None,
+            ShortcutInventory::default(),
+            INSPECTION_LIMIT,
             &mut GuardedScan::new(&mut remaining, Cancellation::None)
         ),
-        Err(Error::WorkLimit)
+        Err(ShortcutFailure::Routing(Error::WorkLimit))
     );
     assert_eq!(routes, [points(&BEFORE)]);
+}
+
+#[test]
+fn shortcut_observes_curved_routes_and_tree_membership() {
+    let nodes = nodes();
+    let edges = [edge([0, 1]), edge([0, 1])];
+    let original = [
+        points(&BEFORE),
+        points(&[
+            [100.0, 250.0],
+            [100.0, 400.0],
+            [500.0, 400.0],
+            [500.0, 50.0],
+        ]),
+    ];
+    for inventory in [
+        ShortcutInventory {
+            curved_edges: &[true, false],
+            ..ShortcutInventory::default()
+        },
+        ShortcutInventory {
+            curved_edges: &[false, true],
+            ..ShortcutInventory::default()
+        },
+        ShortcutInventory {
+            tree_nodes: &[true, false],
+            ..ShortcutInventory::default()
+        },
+        ShortcutInventory {
+            tree_nodes: &[false, true],
+            ..ShortcutInventory::default()
+        },
+    ] {
+        let mut paths = original.clone();
+        let inputs = ShortcutRoutes {
+            nodes: &nodes,
+            edges: &edges,
+            labeled_edges: &[false; 2],
+            texts: &[],
+            inventory,
+        };
+        shortcut_edge_routes_with_cancellation(
+            inputs,
+            &mut paths,
+            &mut 50_000_000,
+            Cancellation::None,
+        )
+        .unwrap();
+        assert_eq!(paths, original);
+    }
+}
+
+#[test]
+fn shortcut_gives_each_inspection_its_own_limit_and_propagates_exhaustion() {
+    let nodes = nodes();
+    let edges = [edge([0, 1])];
+    let obstacles = RouteObstacles::flat(&nodes, &edges);
+    let original = [points(&BEFORE)];
+    let expected = [points(&AFTER)];
+    let mut remaining = 50_000_000;
+    let mut work = GuardedScan::new(&mut remaining, Cancellation::None);
+    let minimum_inspection_budget = |paths: &[Vec<Point>]| {
+        (1..100)
+            .find(|&limit| inspect(obstacles, paths, &[], limit, &work).is_ok())
+            .unwrap()
+    };
+    let before_units = minimum_inspection_budget(&original);
+    let after_units = minimum_inspection_budget(&expected);
+    let inspection_budget = before_units.max(after_units);
+    let mut paths = original.clone();
+    shortcut_stage(
+        obstacles,
+        &mut paths,
+        &[false],
+        &[],
+        ShortcutInventory::default(),
+        inspection_budget,
+        &mut work,
+    )
+    .unwrap();
+    assert_eq!(paths, expected);
+    let routing_units = 50_000_000 - remaining;
+
+    let mut paths = original.clone();
+    let allocation = paths[0].as_ptr();
+    let mut stage_budget = routing_units;
+    let failure = shortcut_stage(
+        obstacles,
+        &mut paths,
+        &[false],
+        &[],
+        ShortcutInventory::default(),
+        before_units - 1,
+        &mut GuardedScan::new(&mut stage_budget, Cancellation::None),
+    );
+    assert_eq!(failure, Err(ShortcutFailure::Inspection(Error::WorkLimit)));
+    assert_eq!(optional_stage(failure), Err(Error::WorkLimit));
+    assert_eq!(paths, original);
+    assert_eq!(paths[0].as_ptr(), allocation);
+
+    stage_budget = routing_units;
+    shortcut_edge_routes(&nodes, &edges, &mut paths, &[false], &[], &mut stage_budget).unwrap();
+    assert_eq!(stage_budget, 0);
+    assert_eq!(paths, expected);
 }

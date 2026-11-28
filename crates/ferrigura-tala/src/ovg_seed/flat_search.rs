@@ -70,7 +70,9 @@ pub use selected_labels::{
     selected_routes_are_safe,
 };
 pub(crate) use shortcut::shortcut_edge_routes_with_obstacles;
-pub use shortcut::{ShortcutRoutes, shortcut_edge_routes, shortcut_edge_routes_with_cancellation};
+pub use shortcut::{
+    ShortcutInventory, ShortcutRoutes, shortcut_edge_routes, shortcut_edge_routes_with_cancellation,
+};
 
 const CONNECTED_NODE_GAP: f64 = 60.0;
 const TURN_MULTIPLIER: f64 = 0.125;

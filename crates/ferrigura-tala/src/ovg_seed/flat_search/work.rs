@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/routing/route_stage_guard.go.
 
 use crate::Error;
-use crate::limits::Cancellation;
+use crate::limits::{Cancellation, WorkError, WorkGuard};
 
 use super::super::grid::charge;
 
@@ -22,6 +22,17 @@ impl RouteScan for usize {
     }
 }
 
+impl RouteScan for WorkGuard<'_> {
+    fn add(&mut self, amount: usize) -> Result<(), Error> {
+        let units = i64::try_from(amount).map_err(|_| Error::WorkLimit)?;
+        WorkGuard::add(self, units).map_err(WorkError::into_layout_error)
+    }
+
+    fn step(&mut self) -> Result<(), Error> {
+        WorkGuard::step(self).map_err(WorkError::into_layout_error)
+    }
+}
+
 pub(super) struct GuardedScan<'work, 'context> {
     remaining: &'work mut usize,
     limit: usize,
@@ -36,6 +47,10 @@ impl<'work, 'context> GuardedScan<'work, 'context> {
             limit,
             cancellation,
         }
+    }
+
+    pub(super) fn cancellation(&self) -> Cancellation<'context> {
+        self.cancellation
     }
 
     pub(super) fn check(&self) -> Result<(), Error> {

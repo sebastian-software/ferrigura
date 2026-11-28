@@ -334,9 +334,13 @@ The `compound-duplicate-lanes.mmd` fixture exercises an outside lane on a
 compound connector, including a reversed duplicate, in the public layout.
 
 `check-shortcut-routes.mjs` runs the pinned shortcut fixtures against the
-native transaction and checks path order and cancellation outcomes. It reports
-both work counters. Go charges route-snapshot discovery. Rust charges route
-inspection to the stage budget.
+native transaction and checks path order, cancellation, and protection for
+curved routes and tree endpoints. Each pre- and post-change quality
+inspection has its own work limit. The script compares search work for the
+closed fixtures that complete and reports both route-stage counters. Go
+includes the backing capacity of rollback snapshots in its work.
+The same staircase needs 195 or 215 Go work units with two different backing
+capacities and only the smaller capacity succeeds at a limit of 195.
 
 The same `sizeless-placement` overlay checks the first sized candidate search
 for measured Publishing Flow, Artifact Distribution, Long Prefix, and
