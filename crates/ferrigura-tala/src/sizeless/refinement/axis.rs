@@ -23,11 +23,20 @@ impl Refinement<'_> {
         // Align reuses one D2 transaction. Existing overlap exceptions stay
         // anchored to its first snapshot even when the rollback point changes.
         let original_overlaps = self.nodes.clone();
+        let mut excluded: Vec<_> = self
+            .order
+            .iter()
+            .copied()
+            .filter(|&node| self.is_tree_member(node))
+            .collect();
         for _ in 0..100 {
             let mut changed = false;
             for i in 0..self.edges.len() {
                 let [from, to] = self.edges[i];
-                if self.is_tree_member(from) && self.is_tree_member(to) {
+                if self.is_tree_member(from) && self.is_tree_member(to)
+                    || self.is_tree_member(from) && self.is_isolated_tree_sentinel(to)
+                    || self.is_tree_member(to) && self.is_isolated_tree_sentinel(from)
+                {
                     continue;
                 }
                 let a = self.center(from);
@@ -42,7 +51,10 @@ impl Refinement<'_> {
                 let mut best = None;
                 for (pivot, fixed, factor) in [(from, to, 1.0), (to, from, -1.0)] {
                     let moving = if self.compound.is_some() {
-                        self.connected_nodes(pivot, &[fixed], true, work)?
+                        excluded.push(fixed);
+                        let reached = self.connected_nodes(pivot, &excluded, true, work)?;
+                        excluded.pop();
+                        reached
                     } else {
                         self.component_excluding(pivot, &[fixed], self.tree_members, work)?
                     };
@@ -72,6 +84,17 @@ impl Refinement<'_> {
             }
         }
         Ok(())
+    }
+
+    fn is_isolated_tree_sentinel(&self, node: usize) -> bool {
+        self.is_tree_sentinel(node)
+            && self
+                .compound
+                .as_ref()
+                .is_none_or(|compound| compound.graph.nodes[node].children.is_empty())
+            && self.adjacency[node]
+                .iter()
+                .all(|&peer| self.is_tree_member(peer))
     }
 
     fn alignment_score(&self, work: &mut Work) -> Result<f64, Error> {

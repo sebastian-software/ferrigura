@@ -297,6 +297,8 @@ pub(crate) struct CompoundGroups<'a> {
     pub vessels: &'a [bool],
     pub geometry: &'a mut [ClusterRefinement],
     pub links: &'a mut [Option<ClusterLink>],
+    pub tree_members: Option<&'a [bool]>,
+    pub tree_sentinels: Option<&'a [bool]>,
 }
 
 pub(crate) fn refine_compound(
@@ -326,6 +328,8 @@ pub(crate) fn refine_compound(
         graph.direction,
     );
     let mut pass = Refinement::new(&projected.graph, nodes, projected.order())?;
+    pass.tree_members = groups.tree_members;
+    pass.tree_sentinels = groups.tree_sentinels;
     pass.order = &topology.nodes;
     pass.compound = Some(Compound::new(
         graph,

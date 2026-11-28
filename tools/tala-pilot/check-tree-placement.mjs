@@ -45,7 +45,7 @@ if (values.ferrigura) {
     const input = execFileSync(resolve(values.ferrigura), ['measure', source], options);
     for (const seed of [1, 2, 3]) {
       check(name, input, seed, counts, nested);
-      if (values.cluster) checkNodePlacement(name, input, seed);
+      if (values.cluster) checkGroupedPlacement(name, input, seed);
     }
   }
 }
@@ -116,7 +116,7 @@ function check(name, input, seed, [coreNodes, restoredNodes, restoredEdges], nes
   return { seed, core: before, expected };
 }
 
-function checkNodePlacement(name, input, seed) {
+function checkGroupedPlacement(name, input, seed) {
   const label = `${name} seed ${seed}`;
   const flags = ['--seed', String(seed)];
   const traced = spawnSync(resolve(values.cluster), flags, {
@@ -133,17 +133,45 @@ function checkNodePlacement(name, input, seed) {
     .split('\n')
     .filter((line) => line.startsWith(prefix))
     .map((line) => JSON.parse(line.slice(prefix.length)));
-  const [placement] = checkpoints.filter(({ index }) => index === 7);
+  const stages = new Map(checkpoints.map(({ index, workspace }) => [index, workspace]));
+  const placement = stages.get(7);
   assert(placement, label);
-  assert.equal(placement.workspace.clusters.length, 1, label);
-  const actual = JSON.parse(
-    execFileSync(resolve(values.rust), ['--grouped-compound-placement'], {
-      ...options,
-      input: JSON.stringify({ graph: JSON.parse(input), seed }),
-    })
-  );
-  assert.deepEqual(actual, placement.workspace, `${label}: native compound NodePlacement`);
-  console.log(`${label} matched the positioned grouped workspace after tree restoration and packing.`);
+  assert.equal(placement.clusters.length, 1, label);
+  const native = (mode) =>
+    JSON.parse(
+      execFileSync(resolve(values.rust), [mode], {
+        ...options,
+        input: JSON.stringify({ graph: JSON.parse(input), seed }),
+      })
+    );
+  assert.deepEqual(native('--grouped-compound-placement'), placement, `${label}: NodePlacement`);
+  const { refinement, cleanup, routingReady } = native('--grouped-compound-refinement');
+  const steps = [{ stage: 'swapStuff', nodes: refinement.nodes }, ...refinement.stages];
+  assert.deepEqual(steps.map(({ stage }) => stage), [
+    'swapStuff',
+    'transpose',
+    'alignAxes',
+    'gapNormalization',
+    'postGapAlignAxes',
+    'optimizeClusters',
+    'postClusterAlignAxes',
+    'balanceSymmetry',
+    'equidistance',
+    'finalAlignAxes',
+    'binPack',
+  ]);
+  for (const [index, { stage, nodes }] of steps.entries()) {
+    const expected = stages.get(index + 8).nodes.map(({ id, position, width, height }) => ({
+      id,
+      ...position,
+      width,
+      height,
+    }));
+    assert.deepEqual(nodes, expected, `${label}: ${stage}`);
+  }
+  assert.deepEqual(cleanup, stages.get(19), `${label}: CleanupStuff`);
+  assert.deepEqual(routingReady, stages.get(20), `${label}: Rescale`);
+  console.log(`${label} matched compound NodePlacement, all 11 refinements, cleanup and rescale.`);
 }
 
 function owningOrder(root) {

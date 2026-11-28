@@ -352,6 +352,9 @@ impl Refinement<'_> {
         node: usize,
         work: &mut Work,
     ) -> Result<Option<(usize, Vec<usize>)>, Error> {
+        if self.is_tree_member(node) || self.is_tree_sentinel(node) {
+            return Ok(None);
+        }
         let Some(compound) = &self.compound else {
             return self
                 .transpose_pivot(node, work)?
@@ -413,9 +416,6 @@ impl Refinement<'_> {
     }
 
     fn transpose_pivot(&self, node: usize, work: &mut Work) -> Result<Option<usize>, Error> {
-        if self.is_tree_member(node) || self.is_tree_sentinel(node) {
-            return Ok(None);
-        }
         let diagonal = |other| {
             self.orientation(node, other)
                 .is_some_and(|angle| angle.abs() % 2 == 1)

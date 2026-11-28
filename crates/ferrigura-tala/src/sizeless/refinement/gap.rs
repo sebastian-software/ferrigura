@@ -126,6 +126,9 @@ impl Refinement<'_> {
                 for forwards in [true, false] {
                     let traversal = Traversal { axis, forwards };
                     for &node in &order {
+                        if self.is_tree_member(node) {
+                            continue;
+                        }
                         if self.compound.is_none() {
                             self.reduce_gap(node, traversal, true, &original_overlaps, work)?;
                             accepted = true;
