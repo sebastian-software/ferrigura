@@ -20,6 +20,7 @@ mod label_counts;
 mod node_scorer;
 pub(super) mod obstruction;
 mod symmetry;
+mod table_columns;
 
 pub use frames::FrameDescendant;
 use frames::{FrameCosts, RemovedConnection};
@@ -29,6 +30,8 @@ use node_scorer::{
 };
 pub(super) use node_scorer::{NodeScoreOptions, ScoreBound, ScoringChecks};
 use obstruction::ObstructionBounds;
+pub(super) use table_columns::CROSSING_COST_WEIGHT;
+use table_columns::TablePorts;
 
 #[cfg(test)]
 mod tests;
@@ -77,6 +80,7 @@ pub(super) struct EdgeCost {
     frame_abductions: usize,
     clusters: Vec<Option<clusters::ClusterLink>>,
     scoped_container: bool,
+    table_ports: TablePorts,
 }
 
 impl EdgeCost {
@@ -126,6 +130,14 @@ impl EdgeCost {
                 .max(Bounds::from(&nodes[from]).distance_to(Bounds::from(&nodes[to])));
         }
         let count = u32::try_from(graph.edges.len()).map_err(|_| Error::WorkLimit)?;
+        let mut shapes = vec![crate::ovg_seed::PortShape::Square; nodes.len()];
+        for node in &graph.nodes {
+            if let Some(index) = indices.get(node.id.as_str())
+                && let Ok(shape) = crate::layout_graph::Shape::parse(node)
+            {
+                shapes[*index] = shape.into();
+            }
+        }
         // The sized phase caches this using the boxes immediately after transition and halves it.
         let turn_cost = TURN_PENALTY_MULTIPLIER * f64::from(count) * maximum_length / 2.0;
         let mut scorer = Self {
@@ -146,6 +158,10 @@ impl EdgeCost {
             frame_abductions: 0,
             clusters: Vec::new(),
             scoped_container: false,
+            table_ports: TablePorts {
+                shapes,
+                ..TablePorts::default()
+            },
         };
         scorer.refresh_label_counts();
         Ok(scorer)
