@@ -19,7 +19,7 @@ use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::seed_selection::completed::{
     AuthoredEdge, AuthoredTopology, CompletedEdge, CompletedGraph, CompletedNode, Dimensions,
 };
-use crate::seed_selection::{AttemptError, LayoutScore, Scored, SeedPlan, SelectionError};
+use crate::seed_selection::{LayoutScore, Scored, coordinate_default};
 use crate::sizeless::measured::{MeasuredComponent, MeasuredSplit};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
@@ -65,29 +65,14 @@ pub(crate) fn production_layout(graph: &Graph, translated: LayoutGraph) -> Resul
 
 impl FlatWorkspace {
     fn select(&self) -> Result<FlatSeed, Error> {
-        let plan = SeedPlan::new(None, None, 0).map_err(|_| Error::InvalidGraph)?;
-        let selected = plan
-            .coordinate(
-                || false,
-                |_, seed| {
-                    let candidate = self.candidate(seed)?;
-                    Ok(Scored {
-                        score: candidate.score,
-                        candidate,
-                    })
-                },
-            )
-            .map_err(|error| match error {
-                SelectionError::Cancelled => Error::WorkLimit,
-                SelectionError::AllFailed(failures) => failures
-                    .into_iter()
-                    .find_map(|failure| match failure.error {
-                        AttemptError::Failed(error) => Some(error),
-                        AttemptError::Panicked => None,
-                    })
-                    .unwrap_or(Error::InvalidGraph),
-            })?;
-        selected.result.candidate.finish(&self.translated)
+        let candidate = coordinate_default(|seed| {
+            let candidate = self.candidate(seed)?;
+            Ok(Scored {
+                score: candidate.score,
+                candidate,
+            })
+        })?;
+        candidate.finish(&self.translated)
     }
 }
 
@@ -397,7 +382,7 @@ impl FlatWorkspace {
                 fixed_top_left: None,
                 modifier_extension: None,
                 loop_offsets: loops.get(body.id.as_str()).map_or([0.0; 4], |edge| {
-                    let reserve = crate::routing::rectangle_loop_extents(body, edge);
+                    let reserve = crate::routing::rectangle_loop_extents(body, &[*edge]);
                     [reserve.left, reserve.top, reserve.right, reserve.bottom]
                 }),
             })
@@ -593,7 +578,7 @@ fn caption_rectangle(area: Box) -> Rectangle {
     }
 }
 
-fn ordinary_edge(owners: [usize; 2], arrows: [bool; 2]) -> OrdinaryEdge {
+pub(crate) fn ordinary_edge(owners: [usize; 2], arrows: [bool; 2]) -> OrdinaryEdge {
     OrdinaryEdge {
         owners,
         arrowheads: arrows.map(|present| if present { "triangle" } else { "none" }.into()),
@@ -602,7 +587,7 @@ fn ordinary_edge(owners: [usize; 2], arrows: [bool; 2]) -> OrdinaryEdge {
     }
 }
 
-fn finish_routes(
+pub(crate) fn finish_routes(
     nodes: &[NodeGeometry],
     edges: &[OrdinaryEdge],
     paths: &mut [Vec<Point>],
@@ -655,7 +640,7 @@ fn finish_routes(
     shortcut_edge_routes(nodes, edges, paths, labeled, &texts, &mut shortcut_work)
 }
 
-fn body_box(body: &NodeGeometry) -> Box {
+pub(crate) fn body_box(body: &NodeGeometry) -> Box {
     Box {
         x: body.x,
         y: body.y,

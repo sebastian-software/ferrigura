@@ -1,0 +1,394 @@
+// SPDX-License-Identifier: MPL-2.0
+// Ported from D2 TALA b463ea5, internal/placementcost/edge_length.go.
+
+use std::collections::{HashMap, HashSet};
+
+use serde::Deserialize;
+
+use super::{Bounds, IncidentEdge};
+use crate::sizeless::{FrameAbduction, RelativeBody};
+use crate::{Error, NodeGeometry, valid_dimension};
+
+mod symmetry;
+
+#[derive(Deserialize)]
+pub struct FrameDescendant {
+    pub owner: usize,
+    pub parent: i64,
+    pub body: RelativeBody,
+    pub neighbors: Vec<i64>,
+}
+
+#[derive(Clone, Copy)]
+struct Body {
+    frame: usize,
+    relative: Option<RelativeBody>,
+}
+
+impl Body {
+    fn bounds(self, frames: &[NodeGeometry]) -> Bounds {
+        let frame = &frames[self.frame];
+        if let Some(body) = self.relative {
+            let left = frame.x + body.position.x;
+            let top = frame.y + body.position.y;
+            Bounds {
+                left,
+                top,
+                right: left + body.width,
+                bottom: top + body.height,
+            }
+        } else {
+            Bounds::from(frame)
+        }
+    }
+}
+
+pub(super) struct FrameConnection {
+    start: Body,
+    end: Body,
+    obstacles: Vec<Body>,
+    rebound: bool,
+}
+
+impl FrameConnection {
+    pub(super) fn bounds(&self, positions: &[NodeGeometry]) -> (Bounds, Bounds) {
+        (self.start.bounds(positions), self.end.bounds(positions))
+    }
+
+    pub(super) fn obstacles<'a>(
+        &'a self,
+        positions: &'a [NodeGeometry],
+    ) -> impl Iterator<Item = Bounds> + 'a {
+        self.obstacles.iter().map(|body| body.bounds(positions))
+    }
+
+    pub(super) fn rebound(&self) -> bool {
+        self.rebound
+    }
+}
+
+pub(super) struct FrameCosts {
+    connections: Vec<Vec<FrameConnection>>,
+    frames: Vec<bool>,
+    frame_ids: Vec<i64>,
+    topology: Topology,
+    ancestry: HashMap<i64, Vec<i64>>,
+    adjacency: HashMap<i64, Vec<i64>>,
+    abductions: Vec<Abduction>,
+    restored: bool,
+}
+
+struct Abduction {
+    current: [i64; 2],
+    original: [Option<i64>; 2],
+}
+
+impl FrameCosts {
+    pub(super) fn new(
+        adjacency: &[Vec<IncidentEdge>],
+        order: &[usize],
+        frame_ids: &[i64],
+        descendants: &[FrameDescendant],
+        abductions: &[FrameAbduction],
+    ) -> Result<Self, Error> {
+        let mut topology = Topology {
+            children: HashMap::new(),
+            nodes: HashMap::new(),
+        };
+        let mut frames = vec![false; frame_ids.len()];
+        for &frame in order {
+            let id = frame_ids[frame];
+            topology.children.entry(None).or_default().push(id);
+            if topology
+                .nodes
+                .insert(
+                    id,
+                    (
+                        None,
+                        Body {
+                            frame,
+                            relative: None,
+                        },
+                    ),
+                )
+                .is_some()
+            {
+                return Err(Error::InvalidGraph);
+            }
+        }
+        for child in descendants {
+            let body = child.body;
+            if child.owner >= frames.len()
+                || !body.position.x.is_finite()
+                || !body.position.y.is_finite()
+                || !valid_dimension(body.width)
+                || !valid_dimension(body.height)
+            {
+                return Err(Error::InvalidGraph);
+            }
+            frames[child.owner] = true;
+            topology
+                .children
+                .entry(Some(child.parent))
+                .or_default()
+                .push(body.id);
+            if topology
+                .nodes
+                .insert(
+                    body.id,
+                    (
+                        Some(child.parent),
+                        Body {
+                            frame: child.owner,
+                            relative: Some(body),
+                        },
+                    ),
+                )
+                .is_some()
+            {
+                return Err(Error::InvalidGraph);
+            }
+        }
+        if topology.nodes.iter().any(|(&id, (parent, b))| {
+            parent.is_some() && !topology.valid_owner(id, frame_ids[b.frame])
+        }) {
+            return Err(Error::InvalidGraph);
+        }
+
+        let connections = build_connections(adjacency, frame_ids, &topology, abductions)?;
+        let adjacency: HashMap<_, Vec<_>> = adjacency
+            .iter()
+            .zip(frame_ids)
+            .map(|(edges, &id)| {
+                (
+                    id,
+                    edges.iter().map(|edge| frame_ids[edge.neighbor]).collect(),
+                )
+            })
+            .chain(
+                descendants
+                    .iter()
+                    .map(|child| (child.body.id, child.neighbors.clone())),
+            )
+            .collect();
+        if adjacency
+            .values()
+            .flatten()
+            .any(|id| !topology.nodes.contains_key(id))
+        {
+            return Err(Error::InvalidGraph);
+        }
+        let ancestry = topology
+            .nodes
+            .keys()
+            .map(|&id| (id, topology.ancestry(id)))
+            .collect();
+        let abductions = abductions
+            .iter()
+            .map(|a| Abduction {
+                current: [frame_ids[a.from], frame_ids[a.to]],
+                original: [
+                    a.original_from.map(|body| body.id),
+                    a.original_to.map(|body| body.id),
+                ],
+            })
+            .collect();
+        Ok(Self {
+            connections,
+            frames,
+            frame_ids: frame_ids.to_vec(),
+            topology,
+            ancestry,
+            adjacency,
+            abductions,
+            restored: false,
+        })
+    }
+
+    pub(super) fn positioned(
+        adjacency: &[Vec<IncidentEdge>],
+        order: &[usize],
+        ids: &[i64],
+        parents: &[Option<usize>],
+    ) -> Result<Self, Error> {
+        let mut topology = Topology {
+            children: HashMap::new(),
+            nodes: HashMap::new(),
+        };
+        for &frame in order {
+            let id = ids[frame];
+            let parent = parents[frame].map(|slot| ids[slot]);
+            topology.children.entry(parent).or_default().push(id);
+            topology.nodes.insert(
+                id,
+                (
+                    parent,
+                    Body {
+                        frame,
+                        relative: None,
+                    },
+                ),
+            );
+        }
+        let frames = ids
+            .iter()
+            .map(|id| topology.children.contains_key(&Some(*id)))
+            .collect();
+        let connections = build_connections(adjacency, ids, &topology, &[])?;
+        let adjacency = adjacency
+            .iter()
+            .zip(ids)
+            .map(|(edges, &id)| (id, edges.iter().map(|edge| ids[edge.neighbor]).collect()))
+            .collect();
+        let ancestry = ids.iter().map(|&id| (id, topology.ancestry(id))).collect();
+        Ok(Self {
+            connections,
+            frames,
+            frame_ids: ids.to_vec(),
+            topology,
+            ancestry,
+            adjacency,
+            abductions: Vec::new(),
+            restored: true,
+        })
+    }
+
+    pub(super) fn flow_edge(&self, node: usize, slot: usize, neighbor: usize) -> bool {
+        let edge = self.connection(node, slot);
+        !edge.rebound && self.parent(node) == self.parent(neighbor)
+    }
+
+    fn parent(&self, node: usize) -> Option<i64> {
+        self.topology.nodes[&self.frame_ids[node]].0
+    }
+
+    pub(super) fn sibling_frames(&self, a: usize, b: usize) -> bool {
+        self.contains_frame(a)
+            && self.contains_frame(b)
+            && self.topology.nodes[&self.frame_ids[a]].0
+                == self.topology.nodes[&self.frame_ids[b]].0
+    }
+
+    pub(super) fn connection(&self, node: usize, incident: usize) -> &FrameConnection {
+        &self.connections[node][incident]
+    }
+
+    pub(super) fn contains_frame(&self, node: usize) -> bool {
+        self.frames[node]
+    }
+}
+
+fn build_connections(
+    adjacency: &[Vec<IncidentEdge>],
+    frame_ids: &[i64],
+    topology: &Topology,
+    abductions: &[FrameAbduction],
+) -> Result<Vec<Vec<FrameConnection>>, Error> {
+    adjacency
+        .iter()
+        .enumerate()
+        .map(|(node, incident)| {
+            let mut used = vec![false; abductions.len()];
+            incident
+                .iter()
+                .map(|edge| {
+                    let other = edge.neighbor;
+                    let [mut start, mut end] = [frame_ids[node], frame_ids[other]];
+                    let mut rebound = false;
+                    for (used, abduction) in used.iter_mut().zip(abductions) {
+                        if *used {
+                            continue;
+                        }
+                        let (from, to) = if (abduction.from, abduction.to) == (node, other) {
+                            (abduction.original_from, abduction.original_to)
+                        } else if (abduction.from, abduction.to) == (other, node) {
+                            (abduction.original_to, abduction.original_from)
+                        } else {
+                            continue;
+                        };
+                        *used = true;
+                        rebound = from.is_some() || to.is_some();
+                        if let Some(from) = from {
+                            start = from.id;
+                        }
+                        if let Some(to) = to {
+                            end = to.id;
+                        }
+                        break;
+                    }
+                    Ok(FrameConnection {
+                        start: topology.nodes.get(&start).ok_or(Error::InvalidGraph)?.1,
+                        end: topology.nodes.get(&end).ok_or(Error::InvalidGraph)?.1,
+                        obstacles: topology.obstacles(start, end),
+                        rebound,
+                    })
+                })
+                .collect::<Result<_, Error>>()
+        })
+        .collect::<Result<_, Error>>()
+}
+
+struct Topology {
+    children: HashMap<Option<i64>, Vec<i64>>,
+    nodes: HashMap<i64, (Option<i64>, Body)>,
+}
+
+impl Topology {
+    fn valid_owner(&self, id: i64, frame: i64) -> bool {
+        let mut seen = HashSet::new();
+        let mut parent = Some(id);
+        while let Some(node) = parent {
+            if node == frame {
+                return true;
+            }
+            if !seen.insert(node) {
+                return false;
+            }
+            parent = self.nodes.get(&node).and_then(|(parent, _)| *parent);
+        }
+        false
+    }
+
+    fn ancestry(&self, id: i64) -> Vec<i64> {
+        let mut ancestry = vec![id];
+        let mut node = id;
+        while let Some(parent) = self.nodes[&node].0 {
+            ancestry.push(parent);
+            node = parent;
+        }
+        ancestry
+    }
+
+    fn obstacles(&self, a: i64, b: i64) -> Vec<Body> {
+        let ancestry = [self.ancestry(a), self.ancestry(b)];
+        let shared = ancestry[0]
+            .iter()
+            .find(|id| ancestry[1].contains(id))
+            .copied();
+        let mut selected = Vec::new();
+        let mut seen = HashSet::new();
+        for id in [a, b] {
+            let mut parent = self.nodes[&id].0;
+            loop {
+                if !seen.insert(parent) {
+                    break;
+                }
+                if let Some(siblings) = self.children.get(&parent) {
+                    selected.extend(
+                        siblings
+                            .iter()
+                            .copied()
+                            .filter(|id| !ancestry.iter().any(|parents| parents.contains(id)))
+                            .map(|id| self.nodes[&id].1),
+                    );
+                }
+                let Some(id) = parent else { break };
+                parent = self.nodes[&id].0;
+                if parent == shared {
+                    break;
+                }
+            }
+        }
+        selected
+    }
+}

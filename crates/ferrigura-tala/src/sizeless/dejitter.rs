@@ -2,11 +2,13 @@
 // Ported from pinned D2 TALA: internal/placement/{dejitter,tuning}.go.
 
 use super::compaction::Axis;
-use super::refinement::{cell_size, exact_overlap};
+use super::measured::MeasuredComponent;
+use super::refinement::{Compound, cell_size, exact_overlap};
 use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, loop_reservations, overlaps_at};
 use super::{MAX_OPTIMIZATION_WORK, Work, order_ranks};
-use crate::{Error, Graph, NodeGeometry, Point};
+use crate::layout_graph::{Component, CompoundRoutingOrder, LayoutGraph};
+use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
 const JITTER_THRESHOLD: f64 = 80.0;
 const SIGN_FLIP_PADDING: f64 = 5.0;
@@ -39,9 +41,6 @@ impl Endpoint {
 /// Geometry is committed together if the complete stage succeeds.
 ///
 /// # Errors
-/// Rejects invalid route ownership or geometry and exhausted layout work.
-///
-/// # Errors
 /// Rejects mismatched body or path ownership, or exhausted placement work.
 pub fn dejitter(
     graph: &Graph,
@@ -50,11 +49,87 @@ pub fn dejitter(
     nodes: &mut [NodeGeometry],
     paths: &mut [Vec<Point>],
 ) -> Result<bool, Error> {
+    let scorer = EdgeCost::new(graph, nodes, cell_size(nodes), node_order)?;
+    adjust_routes(graph, owners, node_order, nodes, paths, &scorer, None)
+}
+
+/// Adjusts ordinary compound rectangles and their incident paths after the
+/// first routing pass. Returns whether the engine must route a second time.
+///
+/// Nodes use canonical D2 depth-first order. Paths use authored graph edge
+/// order and run from each canonical source (after source-only arrow reversal).
+///
+/// # Errors
+/// Returns an error for unsupported positioned compound topology, mismatched
+/// body or path ownership, or exhausted adjustment work.
+pub fn dejitter_compound_routes(
+    graph: &Graph,
+    nodes: &mut [NodeGeometry],
+    paths: &mut [Vec<Point>],
+) -> Result<bool, Error> {
+    let mut translated = LayoutGraph::translate(graph)?;
+    translated.prescale();
+    let routing_order = CompoundRoutingOrder::new(&translated)?;
+    let topology = translated.tree_preprocess()?;
+    if nodes.len() != translated.nodes.len()
+        || nodes
+            .iter()
+            .zip(&translated.nodes)
+            .any(|(body, node)| graph.nodes[node.input_index].id != body.id)
+    {
+        return Err(Error::InvalidGraph);
+    }
+    let indices: Vec<_> = (0..nodes.len()).collect();
+    let measured = MeasuredComponent::project_scope(
+        graph,
+        &translated,
+        &Component {
+            nodes: indices.clone(),
+            edges: (0..translated.edges.len()).collect(),
+        },
+        &indices,
+        translated.direction,
+    );
+    let mut scorer = EdgeCost::new(&measured.graph, nodes, cell_size(nodes), &indices)?;
+    let parents: Vec<_> = translated.nodes.iter().map(|node| node.parent).collect();
+    scorer.set_positioned_compound(&measured.node_ids, &parents, &indices, Vec::new())?;
+    let compound = Compound::new(&translated, &topology, Vec::new(), Vec::new());
+    adjust_routes(
+        &measured.graph,
+        &measured.edge_owners,
+        &routing_order.nodes,
+        nodes,
+        paths,
+        &scorer,
+        Some((&compound, &routing_order.incident)),
+    )
+}
+
+fn adjust_routes(
+    graph: &Graph,
+    owners: &[[usize; 2]],
+    node_order: &[usize],
+    nodes: &mut [NodeGeometry],
+    paths: &mut [Vec<Point>],
+    scorer: &EdgeCost,
+    routed_compound: Option<(&Compound<'_>, &[Vec<usize>])>,
+) -> Result<bool, Error> {
     order_ranks(nodes.len(), node_order)?;
     if nodes.len() != graph.nodes.len()
         || owners.len() != paths.len()
         || paths.len() != graph.edges.len()
-        || paths.iter().any(|path| path.len() < 2)
+        || nodes.iter().any(|node| {
+            !node.x.is_finite()
+                || !node.y.is_finite()
+                || !valid_dimension(node.width)
+                || !valid_dimension(node.height)
+        })
+        || paths.iter().any(|path| {
+            path.len() < 2
+                || path
+                    .iter()
+                    .any(|point| !point.x.is_finite() || !point.y.is_finite())
+        })
     {
         return Err(Error::InvalidGraph);
     }
@@ -76,17 +151,32 @@ pub fn dejitter(
             });
         }
     }
+    if let Some((_, ordered_incidence)) = routed_compound {
+        for (node, incident) in ordered_incidence.iter().enumerate() {
+            adjacent[node] = incident
+                .iter()
+                .map(|&edge| Endpoint {
+                    edge,
+                    reverse: owners[edge][0] != node,
+                })
+                .collect();
+        }
+    }
+    let compound = routed_compound.map(|(compound, _)| compound);
     let mut workspace = Workspace {
         nodes: nodes.to_vec(),
         paths: paths.to_vec(),
         owners,
         original: nodes,
-        gaps: edge_gaps(graph, &loop_reservations(graph, nodes)?)?,
+        gaps: edge_gaps(graph, &loop_reservations(graph, nodes))?,
         work: Work(MAX_OPTIMIZATION_WORK),
+        compound,
     };
-    let scorer = EdgeCost::new(graph, nodes, cell_size(nodes), node_order)?;
     let mut changed = false;
     for &node in node_order {
+        if compound.is_some_and(|compound| compound.is_frame(node)) {
+            continue;
+        }
         let previous = scorer.symmetry(node, &workspace.nodes, &mut workspace.work)?;
         let endpoints = &adjacent[node];
         for &endpoint in endpoints {
@@ -95,7 +185,7 @@ pub fn dejitter(
                 continue;
             };
             if let Some(updates) = workspace.propose(node, endpoint, endpoints, axis, amount)?
-                && workspace.move_node(node, axis, amount, previous, &scorer)?
+                && workspace.move_node(node, axis, amount, previous, scorer)?
             {
                 workspace.apply(endpoint, updates);
                 changed = true;
@@ -121,6 +211,7 @@ struct Workspace<'a> {
     original: &'a [NodeGeometry],
     gaps: Vec<Vec<Spacing>>,
     work: Work,
+    compound: Option<&'a Compound<'a>>,
 }
 
 struct Update {
@@ -187,6 +278,11 @@ impl Workspace<'_> {
                 self.work.add(1)?;
                 if index != node
                     && !owners.contains(&index)
+                    && !self.compound.is_some_and(|compound| {
+                        owners
+                            .iter()
+                            .any(|&owner| compound.descends_from(owner, index))
+                    })
                     && Bounds::from(obstacle).blocks(shifted_port, shifted_bend)
                 {
                     return Ok(None);
@@ -215,32 +311,8 @@ impl Workspace<'_> {
             Axis::Horizontal => trial.x += delta,
             Axis::Vertical => trial.y += delta,
         }
-        for (index, other) in self.nodes.iter().enumerate() {
-            self.work.add(1)?;
-            if index == node {
-                continue;
-            }
-            let spacing = self.gaps[node][index];
-            let before = &self.original[node];
-            let before_peer = &self.original[index];
-            let overlaps = |body: &NodeGeometry, peer: &NodeGeometry| {
-                overlaps_at(
-                    body,
-                    peer,
-                    Point {
-                        x: body.x,
-                        y: body.y,
-                    },
-                    spacing,
-                )
-            };
-            // All accepted dejitter moves share the transaction's original
-            // overlap exceptions, even after its rollback snapshot advances.
-            if overlaps(&trial, other) && !overlaps(before, before_peer)
-                || exact_overlap(&trial, other) && !exact_overlap(before, before_peer)
-            {
-                return Ok(false);
-            }
+        if self.compound.is_none() && !self.admits_body(node, &trial)? {
+            return Ok(false);
         }
         let old = Bounds::from(&original);
         let moved = Bounds::from(&trial);
@@ -259,10 +331,81 @@ impl Workspace<'_> {
         if trial_hits > prior_hits {
             return Ok(false);
         }
+        if self
+            .compound
+            .and_then(|compound| compound.parent(node))
+            .is_some_and(|parent| {
+                let frame = &self.nodes[parent];
+                let mut inside = 0;
+                for x in [trial.x, trial.x + trial.width] {
+                    for y in [trial.y, trial.y + trial.height] {
+                        inside += usize::from(
+                            x >= frame.x
+                                && x <= frame.x + frame.width
+                                && y >= frame.y
+                                && y <= frame.y + frame.height,
+                        );
+                    }
+                }
+                inside > 0 && inside < 4
+            })
+        {
+            return Ok(false);
+        }
         self.nodes[node] = trial;
         if scorer.symmetry(node, &self.nodes, &mut self.work)? < previous {
             self.nodes[node] = original;
             return Ok(false);
+        }
+        if let Some(compound) = self.compound {
+            let mut previous = self.nodes.clone();
+            previous[node] = original;
+            compound.apply(&mut self.nodes);
+            for index in 0..self.nodes.len() {
+                let adjusted = &self.nodes[index];
+                if adjusted != &previous[index] {
+                    let adjusted = adjusted.clone();
+                    if !self.admits_body(index, &adjusted)? {
+                        self.nodes = previous;
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    fn admits_body(&mut self, node: usize, trial: &NodeGeometry) -> Result<bool, Error> {
+        for (index, other) in self.nodes.iter().enumerate() {
+            self.work.add(1)?;
+            if index == node
+                || self
+                    .compound
+                    .is_some_and(|compound| compound.is_enclosing_pair(node, index))
+            {
+                continue;
+            }
+            let spacing = self.gaps[node][index];
+            let before = &self.original[node];
+            let before_peer = &self.original[index];
+            let overlaps = |body: &NodeGeometry, peer: &NodeGeometry| {
+                overlaps_at(
+                    body,
+                    peer,
+                    Point {
+                        x: body.x,
+                        y: body.y,
+                    },
+                    spacing,
+                )
+            };
+            // All accepted moves share the transaction's initial overlap
+            // exceptions, even as its rollback points advance.
+            if overlaps(trial, other) && !overlaps(before, before_peer)
+                || exact_overlap(trial, other) && !exact_overlap(before, before_peer)
+            {
+                return Ok(false);
+            }
         }
         Ok(true)
     }

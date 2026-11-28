@@ -15,6 +15,9 @@ func tracePilotPlacementBodies(p *pipeline, stage string, index int) {
 			return
 		}
 		id := node.DebugID()
+		if os.Getenv("TALA_PILOT_TRACE_COMPOUND_BODIES") == "1" {
+			id = id[strings.LastIndexByte(id, '.')+1:]
+		}
 		if len(id) < 2 || id[0] != 'n' {
 			return
 		}
@@ -25,8 +28,42 @@ func tracePilotPlacementBodies(p *pipeline, stage string, index int) {
 		bodies = append(bodies, body{string(decoded), node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height})
 	}
 	payload := map[string]any{"seed":p.seed,"stage":stage,"index":index,"nodes":bodies,"cellSize":p.graph.CellSize}
+	if os.Getenv("TALA_PILOT_TRACE_COMPOUND_ROUTING_ORDER") == "1" && (index == 20 || index == 21) {
+		payload["routingOrder"] = pilotCompoundRoutingOrder(p.graph)
+	}
+	if os.Getenv("TALA_PILOT_TRACE_COMPOUND_SCORES") == "1" && (index == 7 || index == 8) {
+		ctx := context.Background()
+		graph, err := layoutgraph.Clone(ctx, p.graph)
+		if err != nil { panic(err) }
+		options := placementcost.EdgeLengthOptions{IncludeNodeSizes: true, PenalizeDirection: true}
+		type term struct {
+			ID string `json:"id"`
+			Edge float64 `json:"edge"`
+			Symmetry float64 `json:"symmetry"`
+		}
+		terms := make([]term, len(graph.Nodes))
+		for i, node := range graph.Nodes {
+			// Clone omits the transient per-node placement fence.
+			node.HerdAssignment = p.graph.Nodes[i].HerdAssignment
+		}
+		for i, node := range graph.Nodes {
+			edge, err := placementcost.NodeEdgeLength(ctx, node, options)
+			if err != nil { panic(err) }
+			symmetry, err := placementcost.NodeSymmetry(ctx, node, nil)
+			if err != nil { panic(err) }
+			terms[i] = term{bodies[i].ID, edge, symmetry}
+		}
+		total, err := placementcost.EdgeLength(ctx, graph, options)
+		if err != nil { panic(err) }
+		crossings, err := placementcost.GraphEdgeCrossings(ctx, graph)
+		if err != nil { panic(err) }
+		payload["scores"] = map[string]any{"cellSize":graph.CellSize,"turn":graph.TurnCost(),"crossingCost":graph.CrossingCost(),"crossings":crossings,"total":total,"terms":terms}
+	}
 	packedRoutes := os.Getenv("TALA_PILOT_TRACE_PACKED_ROUTES") == "1" && (index == 31 || index == 32)
-	dejitteredRoutes := os.Getenv("TALA_PILOT_TRACE_DEJITTER_ROUTES") == "1" && (index == 22 || index == 23)
+	dejitteredRoutes := os.Getenv("TALA_PILOT_TRACE_DEJITTER_ROUTES") == "1" && (index == 22 || index == 23 || index == 24)
+	if dejitteredRoutes && index == 23 {
+		payload["forceReroute"] = p.forceReroute
+	}
 	if packedRoutes || dejitteredRoutes {
 		type routePoint struct {
 			X float64 `json:"x"`
@@ -60,5 +97,57 @@ func tracePilotPlacementBodies(p *pipeline, stage string, index int) {
 	}
 	if data, err := json.Marshal(payload); err == nil {
 		fmt.Fprintf(os.Stderr, "TALA_PILOT_PLACEMENT_BODIES %s\n", data)
+	}
+}
+
+// The split changes only temporary Node.Graph ownership. Restore those
+// references before the real pipeline advances to its next stage.
+func pilotCompoundRoutingOrder(graph *layoutgraph.Graph) any {
+	type component struct {
+		Nodes []int64 `json:"nodes"`
+		Edges []int64 `json:"edges"`
+	}
+	type nodeRecord struct {
+		ID int64 `json:"id"`
+		Parent *int64 `json:"parent"`
+		Children []int64 `json:"children"`
+		Incident []int64 `json:"incident"`
+	}
+	nodeIDs := func(nodes []*layoutgraph.Node) []int64 {
+		result := make([]int64, 0, len(nodes))
+		for _, node := range nodes {
+			result = append(result, node.IDValue())
+		}
+		return result
+	}
+	edgeIDs := func(edges []*layoutgraph.Edge) []int64 {
+		result := make([]int64, 0, len(edges))
+		for _, edge := range edges {
+			result = append(result, edge.IDValue())
+		}
+		return result
+	}
+	nodes := make([]nodeRecord, 0, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		var parent *int64
+		if owner := node.OwningContainer(); owner != nil {
+			id := owner.IDValue()
+			parent = &id
+		}
+		nodes = append(nodes, nodeRecord{node.IDValue(), parent, nodeIDs(graph.Containers[node]), edgeIDs(node.Edges)})
+	}
+	groups, ownership, err := graph.SplitSubgraphsTracked(context.Background(), layoutgraph.SplitOptions{IncludeContainers:true,IncludeNears:true}, nil)
+	if err != nil { panic(err) }
+	defer ownership.Restore()
+	subgraphs := make([]component, 0, len(groups))
+	for _, group := range groups {
+		subgraphs = append(subgraphs, component{nodeIDs(group.Nodes), edgeIDs(group.Edges)})
+	}
+	return map[string]any{
+		"nodes":nodes,
+		"edges":edgeIDs(graph.Edges),
+		"roots":nodeIDs(graph.Containers[nil]),
+		"containers":nodeIDs(graph.ContainerRDFSOrderUnbounded(nil)),
+		"subgraphs":subgraphs,
 	}
 }

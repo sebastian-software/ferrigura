@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use crate::routing::{LoopExtents, rectangle_loop_extents, single_loops};
+use crate::routing::{LoopExtents, loops_by_host, rectangle_loop_extents};
 use crate::{Error, Graph, Node, NodeGeometry, Point, valid_dimension};
 
 mod repack;
@@ -282,7 +282,7 @@ pub fn combine_flat_components(
     }
     let graph_ids: HashSet<_> = graph.nodes.iter().map(|node| node.id.as_str()).collect();
     let mut covered = HashSet::with_capacity(graph_ids.len());
-    let loops = single_loops(graph)?;
+    let loops = loops_by_host(graph);
     let mut footprint_boxes = Vec::with_capacity(components.len());
     let mut extents = Vec::with_capacity(components.len());
     for nodes in &*components {
@@ -302,8 +302,8 @@ pub fn combine_flat_components(
             }
             let reserve = loops
                 .get(body.id.as_str())
-                .map_or_else(LoopExtents::default, |edge| {
-                    rectangle_loop_extents(body, edge)
+                .map_or_else(LoopExtents::default, |edges| {
+                    rectangle_loop_extents(body, edges)
                 });
             component_extents.push(reserve);
         }

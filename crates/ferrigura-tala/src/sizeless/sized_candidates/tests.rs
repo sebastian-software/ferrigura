@@ -49,6 +49,7 @@ fn visits_placements_touching_the_offset_point() {
         index: 0,
         cell: 2.0,
         gaps: &[Spacing::default()],
+        minimizing_self: true,
     };
     let mut candidates = Vec::new();
     search
@@ -71,6 +72,7 @@ fn cross_search<'a>(nodes: &'a [NodeGeometry], gaps: &'a [Spacing]) -> Candidate
         index: 4,
         cell: 50.0,
         gaps: &gaps[..nodes.len()],
+        minimizing_self: true,
     }
 }
 
@@ -122,7 +124,7 @@ fn sized_placement_candidates_land_on_the_grid() {
     let nodes = cross();
     let mut work = Work(MAX_OPTIMIZATION_WORK);
     let points = cross_search(&nodes, &[Spacing::default(); 5])
-        .placement_points(Point { x: 100.0, y: 100.0 }, 1, &mut work)
+        .placement_points(Point { x: 100.0, y: 100.0 }, 1, &[], &mut work)
         .unwrap();
     assert_eq!(points.len(), 24);
     assert!(

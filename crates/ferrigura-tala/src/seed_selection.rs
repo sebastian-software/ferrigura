@@ -11,6 +11,8 @@ use std::thread;
 
 use serde::{Deserialize, Serialize};
 
+use crate::Error;
+
 pub mod completed;
 pub mod refinement;
 
@@ -18,6 +20,25 @@ const DEFAULT_SEEDS: [i64; 3] = [1, 2, 3];
 const MAX_SEEDS: usize = 16;
 const MAX_SEED_ENTRIES: usize = MAX_SEEDS * 4;
 const DEFAULT_MAX_CONCURRENCY: usize = 4;
+
+pub(crate) fn coordinate_default<T: Send>(
+    run: impl Fn(i64) -> Result<Scored<T>, Error> + Sync,
+) -> Result<T, Error> {
+    let plan = SeedPlan::new(None, None, 0).map_err(|_| Error::InvalidGraph)?;
+    let selected = plan
+        .coordinate(|| false, |_, seed| run(seed))
+        .map_err(|error| match error {
+            SelectionError::Cancelled => Error::WorkLimit,
+            SelectionError::AllFailed(failures) => failures
+                .into_iter()
+                .find_map(|failure| match failure.error {
+                    AttemptError::Failed(error) => Some(error),
+                    AttemptError::Panicked => None,
+                })
+                .unwrap_or(Error::InvalidGraph),
+        })?;
+    Ok(selected.result.candidate)
+}
 
 /// Penalty and exact area tie-breaker for a completed layout.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]

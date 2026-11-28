@@ -60,6 +60,20 @@ jobs:
           node tools/tala-pilot/check-sizeless-placement.mjs \
             "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-sizeless-reference" \
             tools/tala-pilot/rust/target/debug/ferrigura-tala "$RUNNER_TEMP/tala-bodies-reference"
+      - name: Compare recursive compound placement, graph order, and Dejitter with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/trace-overlay.mjs .tala-reference "$RUNNER_TEMP/tala-compound-placement" compound-placement
+          GOFLAGS="-overlay=$RUNNER_TEMP/tala-compound-placement/overlay.json" \
+            tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-compound-placement-reference"
+          node tools/tala-pilot/check-compound-placement.mjs \
+            "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-compound-placement-reference" \
+            tools/tala-pilot/rust/target/debug/ferrigura-tala
+          for program in check-compound-refinement check-compound-routing-order check-compound-dejitter; do
+            node "tools/tala-pilot/$program.mjs" \
+              "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-bodies-reference" \
+              tools/tala-pilot/rust/target/debug/ferrigura-tala
+          done
       - name: Compare authored edge routes and label centers with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |
@@ -99,6 +113,19 @@ jobs:
             --traced "$RUNNER_TEMP/tala-score-reference" \
             --rust tools/tala-pilot/rust/target/debug/ferrigura-tala \
             --ferrigura target/debug/examples/tala_pilot
+      - name: Compare the compound route tail and scoring work with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const overlays = process.argv.slice(1).map(path => JSON.parse(readFileSync(path)).Replace);
+            console.log(JSON.stringify({ Replace: Object.assign({}, ...overlays) }));
+          ' "$RUNNER_TEMP/tala-bodies/overlay.json" "$RUNNER_TEMP/tala-score/overlay.json" > "$RUNNER_TEMP/tala-compound-tail-overlay.json"
+          GOFLAGS="-overlay=$RUNNER_TEMP/tala-compound-tail-overlay.json" \
+            tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-compound-tail-reference"
+          node tools/tala-pilot/check-compound-route-tail.mjs \
+            "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-compound-tail-reference" \
+            tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare final normalization and its SVG with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

@@ -85,6 +85,7 @@ impl SizedOptimizer {
             index: node,
             cell: self.cell,
             gaps: &self.state.gaps[node],
+            minimizing_self: true,
         };
         search.overlaps(point, exception, work)
     }

@@ -7,7 +7,7 @@
 // internal/placementcost/axis.go and lib/geo/orientation.go.
 
 use super::super::precision_compare;
-use super::{Axis, Bounds, Refinement, Work, end, start};
+use super::{Axis, Bounds, Refinement, TURN_PENALTY_MULTIPLIER, Work, end, start};
 use crate::{Error, NodeGeometry, Point};
 
 const AXIS_ALIGNMENT_TOLERANCE: f64 = 1.0;
@@ -30,10 +30,10 @@ impl Refinement<'_> {
                     continue;
                 }
                 let delta = self.alignment_delta(from, to);
-                let mut best_score = self.score(work)?;
+                let mut best_score = self.alignment_score(work)?;
                 let mut best = None;
                 for (pivot, fixed, factor) in [(from, to, 1.0), (to, from, -1.0)] {
-                    let moving = self.component(pivot, &[fixed], work)?;
+                    let moving = self.connected_nodes(pivot, &[fixed], work)?;
                     let delta = Point {
                         x: delta.x * factor,
                         y: delta.y * factor,
@@ -48,6 +48,7 @@ impl Refinement<'_> {
                 }
                 if let Some((moving, attempt)) = best {
                     self.translate(&moving, attempt);
+                    self.wrap_containers();
                     changed = true;
                 }
             }
@@ -56,6 +57,44 @@ impl Refinement<'_> {
             }
         }
         Ok(())
+    }
+
+    fn alignment_score(&self, work: &mut Work) -> Result<f64, Error> {
+        let mut score = self.score(work)?;
+        let Some(compound) = &self.compound else {
+            return Ok(score);
+        };
+        const CENTER_PORT_MULTIPLIER: f64 = 0.04287499999999999;
+        let min_leaf = self
+            .nodes
+            .iter()
+            .zip(&compound.graph.nodes)
+            .filter(|(_, node)| node.children.is_empty())
+            .map(|(body, _)| body.width.min(body.height))
+            .fold(f64::INFINITY, f64::min);
+        let cost = (CENTER_PORT_MULTIPLIER * (self.scorer.turn_cost() / TURN_PENALTY_MULTIPLIER))
+            .max(min_leaf / 3.0);
+        let frames: Vec<_> = compound
+            .topology
+            .container_order()
+            .into_iter()
+            .filter_map(|i| i.checked_sub(1))
+            .collect();
+        for (i, &frame) in frames.iter().enumerate() {
+            for &other in &frames[i + 1..] {
+                if compound.graph.nodes[frame].parent == compound.graph.nodes[other].parent {
+                    let (first, second) = (&self.nodes[frame], &self.nodes[other]);
+                    if first.width == second.width
+                        && first.height == second.height
+                        && first.x != second.x
+                        && first.y != second.y
+                    {
+                        score += cost;
+                    }
+                }
+            }
+        }
+        Ok(score)
     }
 
     fn alignment_delta(&self, from: usize, to: usize) -> Point {
@@ -102,14 +141,18 @@ impl Refinement<'_> {
                 continue;
             }
             self.translate(moving, attempt);
-            let result = self
-                .validate_move(original_overlaps, moving, work)
-                .and_then(|valid| {
-                    if !valid || self.edge_is_blocked(edge) {
-                        return Ok(None);
-                    }
-                    self.score(work).map(Some)
-                });
+            let result = if self.edge_is_blocked(edge) {
+                Ok(None)
+            } else {
+                self.wrap_containers();
+                self.validate_move(original_overlaps, moving, work)
+                    .and_then(|valid| {
+                        if !valid {
+                            return Ok(None);
+                        }
+                        self.alignment_score(work).map(Some)
+                    })
+            };
             self.nodes.clone_from(&before);
             if let Some(score) = result?
                 && best.is_none_or(|(previous, _)| !precision_compare(score, previous).is_gt())
@@ -124,12 +167,25 @@ impl Refinement<'_> {
         let from = self.center(first);
         let to = self.center(second);
         self.nodes.iter().enumerate().any(|(index, node)| {
-            index != first && index != second && Bounds::from(node).blocks(from, to)
+            index != first
+                && index != second
+                && !self.compound.as_ref().is_some_and(|compound| {
+                    compound.is_enclosing_pair(index, first)
+                        || compound.is_enclosing_pair(index, second)
+                })
+                && Bounds::from(node).blocks(from, to)
         })
     }
 
     pub(super) fn balance_symmetry(&mut self, work: &mut Work) -> Result<(), Error> {
         for &node in self.order {
+            if self
+                .compound
+                .as_ref()
+                .is_some_and(|compound| !compound.graph.nodes[node].children.is_empty())
+            {
+                continue;
+            }
             let mut adjacent = Vec::new();
             let links = &self.adjacency[node];
             if links.len() < 2
@@ -201,7 +257,8 @@ impl Refinement<'_> {
                 }
             };
             let before = self.nodes.clone();
-            self.translate(&[node], delta);
+            self.translate_subtrees(&[node], delta);
+            self.wrap_containers();
             if !self.validate_move(&before, &[node], work)? {
                 self.nodes = before;
             }

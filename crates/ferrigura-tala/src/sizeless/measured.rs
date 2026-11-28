@@ -80,7 +80,7 @@ fn measured_component(input: &Graph) -> Result<MeasuredComponent, Error> {
 }
 
 impl MeasuredComponent {
-    fn order(&self) -> PlacementOrder<'_> {
+    pub(crate) fn order(&self) -> PlacementOrder<'_> {
         PlacementOrder {
             obstacles: &self.obstacle_order,
             entities: &self.entity_order,
@@ -125,7 +125,17 @@ impl MeasuredComponent {
         component: &Component,
         siblings: &[usize],
     ) -> Self {
-        let direction = graph.direction.map(|direction| {
+        Self::project_scope(input, graph, component, siblings, graph.direction)
+    }
+
+    pub(crate) fn project_scope(
+        input: &Graph,
+        graph: &LayoutGraph,
+        component: &Component,
+        siblings: &[usize],
+        direction: Option<Direction>,
+    ) -> Self {
+        let direction = direction.map(|direction| {
             match direction {
                 Direction::Top => "BT",
                 Direction::Right => "LR",

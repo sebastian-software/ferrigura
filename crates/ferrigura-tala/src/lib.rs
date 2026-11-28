@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 
 #[doc(hidden)]
 pub mod balance;
+#[doc(hidden)]
+pub mod compound;
 mod connected;
 #[doc(hidden)]
 pub mod flat;
@@ -185,7 +187,10 @@ pub fn layout(graph: &Graph) -> Result<Layout, Error> {
         .iter()
         .any(|node| node.is_group || node.parent_id.is_some())
     {
-        let layout = hierarchy::layout(graph, &translated).ok_or(Error::UnsupportedGraph)?;
+        let layout = match hierarchy::layout(graph, &translated) {
+            Some(layout) => layout,
+            None => compound::production_layout(graph, translated)?,
+        };
         check_bounds(&layout.nodes)?;
         return Ok(layout);
     }

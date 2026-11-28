@@ -11,6 +11,7 @@ Enable the `experimental-tala` Cargo feature in a custom build. The standard npm
 - Up to twelve disconnected rectangles, or an isolated rectangle with one labeled or up to thirty-two unlabeled self-loops.
 - Short straight paths and bounded parallel edges. For example, a pair of horizontal edges can carry captions with the same measured height.
 - Simple nested containers, and an unlabeled, one-way connection across a single container boundary.
+- Connected rectangular compounds with nested groups, labeled edges, and cycles, as exercised by Library Architecture and Service Mesh.
 
 The ordinary layout path also handles rectangular cycles and disconnected components with labeled routes and self-loops.
 

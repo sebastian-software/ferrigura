@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Graph, Node};
+use crate::{Error, Graph, Node, NodeGeometry};
 
 const MAX_NODES: usize = 10_000;
 const MAX_EDGES: usize = 50_000;
@@ -19,6 +19,9 @@ const MAX_MEASUREMENT: f64 = 1_000_000.0;
 const FIRST_SPILL_ID: i64 = 1 << 32;
 const LABEL_PADDING: f64 = 5.0;
 
+mod compound_placement;
+pub(crate) use compound_placement::routing::CompoundRoutingOrder;
+pub use compound_placement::{FittedContainer, HerdSide, PlacedBody, PlacedContainer};
 pub(crate) mod hierarchy_preprocess;
 pub(crate) mod leaf_clusters;
 mod prescale;
@@ -135,12 +138,89 @@ pub(crate) struct LayoutGraph {
     pub edges: Vec<LayoutEdge>,
 }
 
+#[derive(Debug, Serialize)]
 pub(crate) struct Component {
     pub nodes: Vec<usize>,
     pub edges: Vec<usize>,
 }
 
 impl LayoutGraph {
+    pub(crate) fn order_for_layout(
+        &self,
+        input: &Graph,
+        layout: &crate::Layout,
+    ) -> Result<(Vec<usize>, Vec<usize>), Error> {
+        let node_slots: HashMap<_, _> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(slot, node)| (input.nodes[node.input_index].id.as_str(), slot))
+            .collect();
+        let edge_slots: HashMap<_, _> = input
+            .edges
+            .iter()
+            .enumerate()
+            .map(|(slot, edge)| (edge.id.as_str(), slot))
+            .collect();
+        let nodes = layout
+            .nodes
+            .iter()
+            .map(|node| {
+                node_slots
+                    .get(node.id.as_str())
+                    .copied()
+                    .ok_or(Error::InvalidGraph)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let edges = layout
+            .edges
+            .iter()
+            .map(|edge| {
+                edge_slots
+                    .get(edge.id.as_str())
+                    .copied()
+                    .ok_or(Error::InvalidGraph)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((nodes, edges))
+    }
+
+    pub(crate) fn reordered(&self, nodes: &[usize], edges: &[usize]) -> Result<Self, Error> {
+        let node_slots = inverse_order(nodes, self.nodes.len())?;
+        let edge_slots = inverse_order(edges, self.edges.len())?;
+        let mut result = Self {
+            direction: self.direction,
+            roots: self.roots.iter().map(|&node| node_slots[node]).collect(),
+            nodes: nodes.iter().map(|&node| self.nodes[node].clone()).collect(),
+            edges: edges.iter().map(|&edge| self.edges[edge].clone()).collect(),
+        };
+        for node in &mut result.nodes {
+            node.parent = node.parent.map(|parent| node_slots[parent]);
+            for child in &mut node.children {
+                *child = node_slots[*child];
+            }
+            for edge in &mut node.incident_edges {
+                *edge = edge_slots[*edge];
+            }
+        }
+        for edge in &mut result.edges {
+            edge.from = node_slots[edge.from];
+            edge.to = node_slots[edge.to];
+        }
+        Ok(result)
+    }
+
+    pub(crate) fn is_ancestor_of(&self, ancestor: usize, node: usize) -> bool {
+        let mut parent = self.nodes[node].parent;
+        while let Some(index) = parent {
+            if index == ancestor {
+                return true;
+            }
+            parent = self.nodes[index].parent;
+        }
+        false
+    }
+
     /// Reserves space for measured shapes and the port demand of incident edges.
     pub(crate) fn prescale(&mut self) {
         prescale::apply(self);
@@ -355,11 +435,176 @@ pub fn leaf_cluster_checkpoint(graph: &Graph) -> Result<impl Serialize, Error> {
     Ok(state.capture(&graph))
 }
 
+/// Captures recursive child order and shared-uncle proximity hints for rectangular scopes.
+///
+/// # Errors
+/// Rejects invalid measurements and scopes requiring tree, cluster, or hierarchy placement.
+pub fn compound_placement_checkpoint(graph: &Graph) -> Result<impl Serialize, Error> {
+    let mut graph = LayoutGraph::translate(graph)?;
+    graph.prescale();
+    compound_placement::checkpoint(&graph, None)
+}
+
+/// Replays compound placement through assignment of child proximity hints,
+/// passing the footprint of each already fitted scope into its siblings.
+/// # Errors
+/// Rejects invalid scoped measurements or unsupported compound topology.
+pub fn compound_herd_checkpoint(
+    graph: &Graph,
+    fitted: &[FittedContainer],
+) -> Result<impl Serialize, Error> {
+    let mut graph = LayoutGraph::translate(graph)?;
+    graph.prescale();
+    compound_placement::checkpoint(&graph, Some(fitted))
+}
+
+/// Fits automatic rectangular frames to the combined bodies in each local scope.
+///
+/// # Errors
+/// Rejects unsupported shapes, loop reserves, and invalid scoped bodies.
+pub fn compound_fitting_checkpoint(
+    graph: &Graph,
+    placed: &[PlacedContainer],
+) -> Result<Vec<FittedContainer>, Error> {
+    let mut graph = LayoutGraph::translate(graph)?;
+    graph.prescale();
+    compound_placement::fitting::fit_all(&graph, placed)
+}
+
+/// Solves leaf scopes from measured input through local packing and frame fitting.
+/// # Errors
+/// Rejects topology outside ordinary rectangular compound placement or exhausted work.
+pub fn compound_leaf_layout_checkpoint(
+    graph: &Graph,
+    seed: i64,
+    positioned_frames: &[PlacedBody],
+) -> Result<impl Serialize, Error> {
+    let mut translated = LayoutGraph::translate(graph)?;
+    translated.prescale();
+    compound_placement::leaf::place_all(graph, &translated, seed, positioned_frames)
+}
+
+/// Places rectangular nested scopes from measured input before global refinement.
+///
+/// # Errors
+/// Rejects unsupported shapes, other grouping phases, or exhausted placement work.
+pub fn compound_node_placement_checkpoint(
+    graph: &Graph,
+    seed: i64,
+) -> Result<impl Serialize, Error> {
+    let mut translated = LayoutGraph::translate(graph)?;
+    translated.prescale();
+    Ok(compound_placement::workspace::place_all(graph, &translated, seed)?.scopes)
+}
+
+pub(crate) fn wrap_compound_frame(graph: &LayoutGraph, frame: usize, nodes: &mut [NodeGeometry]) {
+    compound_placement::fitting::wrap(graph, frame, nodes);
+}
+
+pub(crate) fn compound_frame_padding(
+    graph: &LayoutGraph,
+    index: usize,
+    body: &NodeGeometry,
+) -> [f64; 4] {
+    compound_placement::fitting::padding(&graph.nodes[index], [body.width, body.height])
+}
+
+pub(crate) fn compound_child_fit_shift(
+    graph: &LayoutGraph,
+    frame: usize,
+    nodes: &[NodeGeometry],
+) -> crate::Point {
+    compound_placement::fitting::child_fit_shift(graph, frame, nodes)
+}
+
+/// Records native routing order using canonical node and edge slots.
+///
+/// # Errors
+/// Rejects compound topology that requires an unported grouping stage.
+pub fn compound_routing_order_checkpoint(graph: &Graph) -> Result<impl Serialize, Error> {
+    let mut graph = LayoutGraph::translate(graph)?;
+    graph.prescale();
+    CompoundRoutingOrder::new(&graph)
+}
+
+/// Returns positioned rectangular compound bodies at the routing boundary,
+/// in D2 authored traversal order.
+///
+/// # Errors
+/// Rejects unsupported compound grouping or packing, invalid input, or exhausted work.
+pub fn compound_routing_bodies(graph: &Graph, seed: i64) -> Result<Vec<NodeGeometry>, Error> {
+    Ok(refined_compound(graph, seed, false)?.0)
+}
+
+/// Records the global stages after recursively placing authored scopes.
+///
+/// # Errors
+/// Rejects unsupported compound grouping or packing, invalid input, or exhausted work.
+pub fn compound_refinement_checkpoint(graph: &Graph, seed: i64) -> Result<impl Serialize, Error> {
+    refined_compound(graph, seed, true)?
+        .1
+        .ok_or(Error::InvalidGraph)
+}
+
+fn refined_compound(
+    graph: &Graph,
+    seed: i64,
+    trace: bool,
+) -> Result<
+    (
+        Vec<NodeGeometry>,
+        Option<crate::sizeless::CompoundSwapCheckpoint>,
+    ),
+    Error,
+> {
+    let mut translated = LayoutGraph::translate(graph)?;
+    translated.prescale();
+    let placed = compound_placement::workspace::place_all(graph, &translated, seed)?;
+    let root = placed.scopes.last().ok_or(Error::InvalidGraph)?;
+    let bodies: HashMap<_, _> = root.nodes.iter().map(|node| (node.id, node)).collect();
+    let nodes = translated
+        .nodes
+        .iter()
+        .map(|node| {
+            let body = bodies.get(&node.id).ok_or(Error::InvalidGraph)?;
+            Ok(NodeGeometry {
+                id: graph.nodes[node.input_index].id.clone(),
+                x: body.position.x,
+                y: body.position.y,
+                width: body.width,
+                height: body.height,
+            })
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    crate::sizeless::refine_compound(
+        graph,
+        &translated,
+        &nodes,
+        placed.nears,
+        placed.herd_fences,
+        trace,
+    )
+}
+
 struct Topology<'a> {
     indices: HashMap<&'a str, usize>,
     parents: Vec<Option<usize>>,
     children: Vec<Vec<usize>>,
     roots: Vec<usize>,
+}
+
+fn inverse_order(order: &[usize], size: usize) -> Result<Vec<usize>, Error> {
+    if order.len() != size {
+        return Err(Error::InvalidGraph);
+    }
+    let mut inverse = vec![usize::MAX; size];
+    for (index, &original) in order.iter().enumerate() {
+        let mapped = inverse.get_mut(original).ok_or(Error::InvalidGraph)?;
+        if std::mem::replace(mapped, index) != usize::MAX {
+            return Err(Error::InvalidGraph);
+        }
+    }
+    Ok(inverse)
 }
 
 impl<'a> Topology<'a> {

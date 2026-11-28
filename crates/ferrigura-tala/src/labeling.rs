@@ -12,6 +12,7 @@ use crate::{Error, Point};
 
 mod ordinary;
 pub(crate) use ordinary::place_ordinary;
+pub(crate) use ordinary::{OrdinaryLabels, place_compound};
 
 const PADDING: f64 = 5.0;
 const STROKE_WIDTH: f64 = 3.0;
@@ -29,7 +30,7 @@ const PREFERRED: [Anchor; 9] = [
     Anchor::InsideMiddleRight,
 ];
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeObstacle {
     pub body: Box,

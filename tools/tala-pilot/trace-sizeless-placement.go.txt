@@ -2,16 +2,21 @@ func tracePilotSizelessPlacement(stage string, seed []int64, g *layoutgraph.Grap
 	if os.Getenv("TALA_PILOT_TRACE_SIZELESS") != "1" || len(seed) != 1 || len(g.Nodes) == 0 {
 		return
 	}
+	includeNears := os.Getenv("TALA_PILOT_TRACE_SIZELESS_NEARS") == "1"
+	includeFrames := os.Getenv("TALA_PILOT_TRACE_SIZELESS_FRAMES") == "1"
 	ids := make(map[*layoutgraph.Node]string, len(g.Nodes))
 	indices := make(map[*layoutgraph.Node]int, len(g.Nodes))
 	nodes := make([]map[string]any, 0, len(g.Nodes))
 	positions := make([]map[string]any, 0, len(g.Nodes))
 	for index, n := range g.Nodes {
-		if n.ShapeType() != "Square" || n.IsContainer() || n.Cluster != nil || n.FixedTopLeft != nil ||
-			len(n.Nears) != 0 || len(g.CommonUncleSiblings[n]) != 0 || g.NodeToTree[n] != nil {
+		if n.ShapeType() != "Square" || (!includeFrames && n.IsContainer()) || n.Cluster != nil || n.FixedTopLeft != nil ||
+			(!includeNears && len(n.Nears) != 0) || len(g.CommonUncleSiblings[n]) != 0 || g.NodeToTree[n] != nil {
 			return
 		}
 		internalID := n.DebugID()
+		if includeNears || includeFrames {
+			internalID = internalID[strings.LastIndexByte(internalID, '.')+1:]
+		}
 		if len(internalID) < 2 || internalID[0] != 'n' {
 			return
 		}
@@ -79,6 +84,38 @@ func tracePilotSizelessPlacement(stage string, seed []int64, g *layoutgraph.Grap
 		"graph": map[string]any{"direction": direction, "nodes": nodes, "edges": edges},
 		"expected": expected,
 	}
+	if includeNears {
+		nears := make([][]int, len(g.Nodes))
+		herds := make([]*string, len(g.Nodes))
+		sides := map[geo.Orientation]string{geo.Top: "top", geo.Right: "right", geo.Bottom: "bottom", geo.Left: "left"}
+		for slot, n := range g.Nodes {
+			if n.HerdAssignment != nil {
+				side := sides[n.HerdAssignment.Orientation]
+				herds[slot] = &side
+			}
+			nears[slot] = []int{}
+			for near := range n.Nears {
+				index, ok := indices[near]
+				if !ok {
+					return
+				}
+				nears[slot] = append(nears[slot], index)
+			}
+			slices.Sort(nears[slot])
+		}
+		trace["nears"] = nears
+		trace["herds"] = herds
+	}
+	if includeFrames {
+		frames := make([]bool, len(g.Nodes))
+		frameIDs := make([]layoutgraph.EntityID, len(g.Nodes))
+		for slot, n := range g.Nodes {
+			frames[slot] = n.IsContainer()
+			frameIDs[slot] = n.ID
+		}
+		trace["frames"] = frames
+		trace["frameIds"] = frameIDs
+	}
 	if data, err := json.Marshal(trace); err == nil {
 		fmt.Fprintf(os.Stderr, "TALA_PILOT_SIZELESS %s\n", data)
 	}
@@ -90,6 +127,9 @@ func tracePilotFirstSizedCandidates(ctx context.Context, optim *sizedOptimizer, 
 		return
 	}
 	internalID := node.DebugID()
+	if os.Getenv("TALA_PILOT_TRACE_SIZELESS_NEARS") == "1" || os.Getenv("TALA_PILOT_TRACE_SIZELESS_FRAMES") == "1" {
+		internalID = internalID[strings.LastIndexByte(internalID, '.')+1:]
+	}
 	if len(internalID) < 2 || internalID[0] != 'n' {
 		return
 	}
@@ -104,9 +144,49 @@ func tracePilotFirstSizedCandidates(ctx context.Context, optim *sizedOptimizer, 
 	for i, p := range points {
 		candidates[i] = position(p)
 	}
-	tracePilotSizelessPlacement("firstSizedCandidates", seed, g, map[string]any{
-		"node": string(decoded), "median": position(*median), "distance": distance, "points": candidates,
-	})
+	lookup := map[string]any{"node": string(decoded), "median": position(*median), "distance": distance, "points": candidates}
+	if os.Getenv("TALA_PILOT_TRACE_SIZELESS_FRAMES") == "1" && node.IsContainer() {
+		slots := make(map[*layoutgraph.Node]int)
+		for slot, n := range g.Nodes {
+			slots[n] = slot
+		}
+		relative := func(body, frame *layoutgraph.Node) map[string]any {
+			if body == nil {
+				return nil
+			}
+			return map[string]any{
+				"id": body.ID,
+				"position": map[string]float64{"x": body.TopLeft.X - frame.TopLeft.X, "y": body.TopLeft.Y - frame.TopLeft.Y},
+				"width": body.Width, "height": body.Height,
+			}
+		}
+		abductions := []map[string]any{}
+		for _, a := range optim.edgeAbductions {
+			from, fromOK := slots[a.CurrentFrom]
+			to, toOK := slots[a.CurrentTo]
+			if fromOK && toOK {
+				abductions = append(abductions, map[string]any{
+					"from": from, "to": to, "originalFrom": relative(a.OriginallyFrom, a.CurrentFrom),
+					"originalTo": relative(a.OriginallyTo, a.CurrentTo),
+				})
+			}
+		}
+		descendants := []map[string]any{}
+		for owner, frame := range g.Nodes {
+			for _, child := range g.AllDescendantNodes(frame, true) {
+				neighbors := []layoutgraph.EntityID{}
+				for _, edge := range child.Edges {
+					neighbors = append(neighbors, child.Adjacent(edge).ID)
+				}
+				descendants = append(descendants, map[string]any{
+					"owner": owner, "parent": child.Container.ID, "body": relative(child, frame), "neighbors": neighbors,
+				})
+			}
+		}
+		lookup["abductions"] = abductions
+		lookup["descendants"] = descendants
+	}
+	tracePilotSizelessPlacement("firstSizedCandidates", seed, g, lookup)
 	tracePilotFirstSizedEdgeCosts(ctx, optim, node, string(decoded), points)
 }
 
@@ -117,8 +197,15 @@ func tracePilotFirstSizedEdgeCosts(ctx context.Context, optim *sizedOptimizer, n
 	}
 	scores := make([]*float64, len(points))
 	symmetries := make([]*float64, len(points))
-	original := node.TopLeft
-	defer func() { node.TopLeft = original }()
+	original := node.TopLeft.Copy()
+	move := func(at *geo.Point) {
+		if node.IsContainer() {
+			node.MoveAbsWithChildren(at.X, at.Y)
+		} else {
+			node.TopLeft = at
+		}
+	}
+	defer move(original)
 	for i, point := range points {
 		canMove, err := optim.indexedCanMove(node, &point, guard)
 		if err != nil {
@@ -127,7 +214,7 @@ func tracePilotFirstSizedEdgeCosts(ctx context.Context, optim *sizedOptimizer, n
 		if !canMove {
 			continue
 		}
-		node.TopLeft = &point
+		move(&point)
 		cost, err := placementcost.NodeEdgeLength(ctx, node, placementcost.EdgeLengthOptions{
 			IncludeNodeSizes: true, PenalizeDirection: true, EdgeAbductions: optim.edgeAbductions,
 		})
@@ -135,7 +222,7 @@ func tracePilotFirstSizedEdgeCosts(ctx context.Context, optim *sizedOptimizer, n
 			return
 		}
 		symmetry, err := placementcost.NodeSymmetry(ctx, node, optim.edgeAbductions)
-		node.TopLeft = original
+		move(original)
 		if err != nil {
 			return
 		}

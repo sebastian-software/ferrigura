@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 
-use super::{Grid, initialize};
+use super::{Grid, initialize, initialize_with_nears};
 use crate::{Error, Graph};
 
 #[derive(Deserialize)]
@@ -54,4 +54,20 @@ fn implicit_direction_prefers_lower_right_only_for_directed_edges() {
     assert!(cost(edge, (0, 1)) < cost(edge, (-1, 0)));
     edge.directed = false;
     assert_eq!(cost(edge, (0, 1)), cost(edge, (-1, 0)));
+}
+
+#[test]
+fn initializes_every_node_of_a_near_only_cycle() {
+    let mut graph = fixtures().remove(0).graph;
+    graph.nodes.truncate(3);
+    graph.edges.clear();
+    let nears = [vec![1, 2], vec![0, 2], vec![0, 1]];
+    let grid = initialize_with_nears(&graph, &nears).unwrap();
+    assert_eq!(grid.nodes.len(), graph.nodes.len());
+    let grid_locations: std::collections::HashSet<_> = grid
+        .nodes
+        .into_iter()
+        .map(|node| (node.x, node.y))
+        .collect();
+    assert_eq!(grid_locations.len(), graph.nodes.len());
 }

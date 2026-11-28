@@ -138,6 +138,117 @@ fn main() -> Result<(), Box<dyn Error>> {
             let stage = ferrigura_tala::layout_graph::tree_preprocess_checkpoint(&graph)?;
             serde_json::to_writer(output, &stage)?;
         }
+        Some("--compound-placement") => {
+            let graph = serde_json::from_reader(input)?;
+            let stage = ferrigura_tala::layout_graph::compound_placement_checkpoint(&graph)?;
+            serde_json::to_writer(output, &stage)?;
+        }
+        Some(
+            mode @ ("--compound-node-placement"
+            | "--compound-refinement"
+            | "--compound-routing-bodies"),
+        ) => {
+            #[derive(Deserialize)]
+            struct ScopeInput {
+                graph: Graph,
+                seed: i64,
+            }
+            let request: ScopeInput = serde_json::from_reader(input)?;
+            match mode {
+                "--compound-refinement" => serde_json::to_writer(
+                    output,
+                    &ferrigura_tala::layout_graph::compound_refinement_checkpoint(
+                        &request.graph,
+                        request.seed,
+                    )?,
+                )?,
+                "--compound-routing-bodies" => serde_json::to_writer(
+                    output,
+                    &ferrigura_tala::layout_graph::compound_routing_bodies(
+                        &request.graph,
+                        request.seed,
+                    )?,
+                )?,
+                _ => serde_json::to_writer(
+                    output,
+                    &ferrigura_tala::layout_graph::compound_node_placement_checkpoint(
+                        &request.graph,
+                        request.seed,
+                    )?,
+                )?,
+            };
+        }
+        Some("--compound-routing-order") => {
+            let graph = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::layout_graph::compound_routing_order_checkpoint(&graph)?,
+            )?;
+        }
+        Some("--compound-dejitter") => {
+            #[derive(Deserialize)]
+            struct CompoundRoutes {
+                graph: Graph,
+                nodes: Vec<ferrigura_tala::NodeGeometry>,
+                paths: Vec<Vec<ferrigura_tala::Point>>,
+            }
+            let mut request: CompoundRoutes = serde_json::from_reader(input)?;
+            let changed = ferrigura_tala::sizeless::dejitter_compound_routes(
+                &request.graph,
+                &mut request.nodes,
+                &mut request.paths,
+            )?;
+            serde_json::to_writer(
+                output,
+                &serde_json::json!({
+                    "changed": changed,
+                    "nodes": request.nodes,
+                    "paths": request.paths,
+                }),
+            )?;
+        }
+        Some("--compound-leaf-layout") => {
+            #[derive(Deserialize)]
+            struct ScopeInput {
+                graph: Graph,
+                seed: i64,
+                #[serde(default)]
+                frames: Vec<ferrigura_tala::layout_graph::PlacedBody>,
+            }
+            let request: ScopeInput = serde_json::from_reader(input)?;
+            let stages = ferrigura_tala::layout_graph::compound_leaf_layout_checkpoint(
+                &request.graph,
+                request.seed,
+                &request.frames,
+            )?;
+            serde_json::to_writer(output, &stages)?;
+        }
+        Some("--compound-fitted-bounds") => {
+            #[derive(Deserialize)]
+            struct ScopeInput {
+                graph: Graph,
+                placed: Vec<ferrigura_tala::layout_graph::PlacedContainer>,
+            }
+            let request: ScopeInput = serde_json::from_reader(input)?;
+            let stages = ferrigura_tala::layout_graph::compound_fitting_checkpoint(
+                &request.graph,
+                &request.placed,
+            )?;
+            serde_json::to_writer(output, &stages)?;
+        }
+        Some("--compound-herds") => {
+            #[derive(Deserialize)]
+            struct ScopeInput {
+                graph: Graph,
+                fitted: Vec<ferrigura_tala::layout_graph::FittedContainer>,
+            }
+            let request: ScopeInput = serde_json::from_reader(input)?;
+            let stages = ferrigura_tala::layout_graph::compound_herd_checkpoint(
+                &request.graph,
+                &request.fitted,
+            )?;
+            serde_json::to_writer(output, &stages)?;
+        }
         Some("--leaf-clusters") => {
             let graph = serde_json::from_reader(input)?;
             let stage = ferrigura_tala::layout_graph::leaf_cluster_checkpoint(&graph)?;
@@ -152,6 +263,119 @@ fn main() -> Result<(), Box<dyn Error>> {
             let positions =
                 ferrigura_tala::stress_initialize::initialize_by_graph_distance(&graph)?;
             serde_json::to_writer(output, &positions)?;
+        }
+        Some(
+            mode @ ("--compound-sizeless-first-pass"
+            | "--compound-sizeless-phase"
+            | "--compound-sized-transition"
+            | "--compound-sized-first-pass"
+            | "--compound-sized-phase"
+            | "--compound-frame-candidates"
+            | "--compound-frame-costs"
+            | "--compound-frame-first-pass"
+            | "--compound-frame-sized-phase"),
+        ) => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct PhaseInput {
+                #[serde(flatten)]
+                placement: PlacementCapture,
+                nears: Vec<Vec<usize>>,
+                #[serde(default)]
+                herds: Vec<Option<ferrigura_tala::layout_graph::HerdSide>>,
+                #[serde(default)]
+                abductions: Vec<ferrigura_tala::sizeless::FrameAbduction>,
+                #[serde(default)]
+                frame_ids: Vec<i64>,
+                #[serde(default)]
+                descendants: Vec<ferrigura_tala::sizeless::FrameDescendant>,
+            }
+            let request: PhaseInput = serde_json::from_reader(input)?;
+            let stage = &request.placement;
+            match mode {
+                "--compound-frame-first-pass" | "--compound-frame-sized-phase" => {
+                    let result = ferrigura_tala::sizeless::optimize_sized_frames(
+                        &stage.graph,
+                        stage.seed,
+                        stage.order(),
+                        &request.nears,
+                        &request.herds,
+                        ferrigura_tala::sizeless::FrameScoring {
+                            ids: &request.frame_ids,
+                            abductions: &request.abductions,
+                            descendants: &request.descendants,
+                        },
+                        mode == "--compound-frame-first-pass",
+                    )?;
+                    serde_json::to_writer(output, &result)?;
+                }
+                "--compound-frame-costs" => {
+                    let result = ferrigura_tala::sizeless::first_sized_frame_edge_costs(
+                        &stage.graph,
+                        stage.seed,
+                        stage.order(),
+                        &request.nears,
+                        &request.herds,
+                        ferrigura_tala::sizeless::FrameScoring {
+                            ids: &request.frame_ids,
+                            abductions: &request.abductions,
+                            descendants: &request.descendants,
+                        },
+                    )?;
+                    serde_json::to_writer(output, &result)?;
+                }
+                "--compound-frame-candidates" => {
+                    let result = ferrigura_tala::sizeless::first_sized_candidates_with_frames(
+                        &stage.graph,
+                        stage.seed,
+                        stage.order(),
+                        &request.nears,
+                        &request.herds,
+                        &request.frame_ids,
+                        &request.abductions,
+                    )?;
+                    serde_json::to_writer(output, &result)?;
+                }
+                "--compound-sized-transition" => {
+                    let result = ferrigura_tala::sizeless::transition_with_nears(
+                        &stage.graph,
+                        stage.seed,
+                        &stage.entity_order,
+                        &request.nears,
+                    )?;
+                    serde_json::to_writer(output, &result)?;
+                }
+                "--compound-sized-phase" => {
+                    let result = ferrigura_tala::sizeless::optimize_sized_with_proximity(
+                        &stage.graph,
+                        stage.seed,
+                        stage.order(),
+                        &request.nears,
+                        &request.herds,
+                    )?;
+                    serde_json::to_writer(output, &result)?;
+                }
+                "--compound-sized-first-pass" => {
+                    let result = ferrigura_tala::sizeless::first_sized_pass_with_proximity(
+                        &stage.graph,
+                        stage.seed,
+                        stage.order(),
+                        &request.nears,
+                        &request.herds,
+                    )?;
+                    serde_json::to_writer(output, &result)?;
+                }
+                _ => {
+                    let result = ferrigura_tala::sizeless::phase_with_nears(
+                        &stage.graph,
+                        stage.seed,
+                        mode == "--compound-sizeless-first-pass",
+                        &stage.entity_order,
+                        &request.nears,
+                    )?;
+                    serde_json::to_writer(output, &result)?;
+                }
+            }
         }
         Some("--sizeless-first-pass") => {
             let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
@@ -516,6 +740,24 @@ fn main() -> Result<(), Box<dyn Error>> {
             ferrigura_tala::simplify::simplify_routes(&graph, &mut layout)?;
             serde_json::to_writer(output, &layout)?;
         }
+        Some("--compound-layout") => {
+            let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::compound::layout_for_seed(&graph, seed)?,
+            )?;
+        }
+        Some("--compound-layout-default") => {
+            let graph: Graph = serde_json::from_reader(input)?;
+            serde_json::to_writer(output, &ferrigura_tala::compound::default_layout(&graph)?)?;
+        }
+        Some("--compound-finish-positioned") => {
+            let RoutedCapture { graph, layout } = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::compound::complete_positioned(&graph, layout)?,
+            )?;
+        }
         Some("--balance") => {
             let RoutedCapture { graph, mut layout } = serde_json::from_reader(input)?;
             ferrigura_tala::balance::balance_routes(&graph, &mut layout)?;
@@ -528,8 +770,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(concat!(
-                "expected --layout, --translate, --prescale, --hierarchy-preprocess, --tree-preprocess, --leaf-clusters, --initialize, --initialize-by-distance, ",
-                "--sizeless-first-pass, --sizeless-phase, --sized-transition, --measured-sized-transition, ",
+                "expected --layout, --translate, --prescale, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --initialize, --initialize-by-distance, ",
+                "--compound-sizeless-first-pass, --compound-sizeless-phase, --compound-sized-transition, --compound-sized-first-pass, --compound-sized-phase, --compound-frame-candidates, --compound-frame-costs, --compound-frame-first-pass, --compound-frame-sized-phase, --sizeless-first-pass, --sizeless-phase, --sized-transition, --measured-sized-transition, ",
                 "--first-sized-candidates, --first-sized-edge-costs, --first-sized-move, --first-sized-pass, ",
                 "--measured-first-sized-pass, --measured-sized-phase, ",
                 "--first-sized-compaction, --sized-phase, --sized-phase-snapshots, ",
@@ -537,7 +779,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--flat-refinement-snapshots, --measured-flat-refinement, --measured-split-flat-refinement, --ovg-seed, ",
                 "--ovg-edge-points, --ovg-boundary-points, --ovg-tunnels, --ovg-links, ",
                 "--candidate-score, --route-output, --raw-routes, --raw-route-flavors, --flat-routes, --flat-layout, --flat-layout-default, --edge-label-placement, ",
-                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, or no argument"
+                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-default, --compound-finish-positioned, or no argument"
             )
             .into());
         }

@@ -1,0 +1,490 @@
+// SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Ported from D2 TALA at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
+// See internal/engine/pipeline.go and internal/routing/graph_stage.go.
+
+use serde::Serialize;
+
+use crate::flat::{body_box, finish_routes, ordinary_edge};
+use crate::labeling::{OrdinaryLabels, place_compound};
+use crate::layout_graph::{
+    Component, CompoundRoutingOrder, LayoutGraph, Shape, tree_preprocess::TreePreprocess,
+};
+use crate::ovg_seed::flat_search::{FlatSearch, OrdinaryEdge, Weights, swap_ports};
+use crate::ovg_seed::rectangular_compound_linked_visibility;
+use crate::quality::{
+    Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
+};
+use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge};
+use crate::seed_selection::{Scored, coordinate_default};
+use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
+
+const MAX_ROUTE_WORK: usize = 3 * 120_000_000;
+
+#[derive(Serialize)]
+pub struct PositionedCompound {
+    pub layout: Layout,
+    pub evaluation: Evaluation,
+}
+
+/// A complete seed generated through native compound placement and routing.
+#[derive(Serialize)]
+pub struct CompoundSeed {
+    pub seed: i64,
+    pub layout: Layout,
+    pub evaluation: Evaluation,
+}
+
+/// Runs one ordinary rectangular compound seed from measured input.
+///
+/// # Errors
+/// Rejects invalid input, currently unsupported preparation or route modes,
+/// and excessive work in the native pipeline.
+pub fn layout_for_seed(graph: &Graph, seed: i64) -> Result<CompoundSeed, Error> {
+    CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?.seed(seed)
+}
+
+/// Picks the winning seed using the default ordered D2 TALA seed list.
+///
+/// # Errors
+/// Returns an error if input preparation or every seed fails.
+pub fn default_layout(graph: &Graph) -> Result<CompoundSeed, Error> {
+    CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?.select()
+}
+
+pub(crate) fn production_layout(graph: &Graph, translated: LayoutGraph) -> Result<Layout, Error> {
+    Ok(CompoundWorkspace::new(graph, translated)?.select()?.layout)
+}
+
+struct CompoundWorkspace<'a> {
+    input: &'a Graph,
+    translated: LayoutGraph,
+    order: CompoundRoutingOrder,
+    global: LayoutGraph,
+}
+
+impl<'a> CompoundWorkspace<'a> {
+    fn new(input: &'a Graph, mut translated: LayoutGraph) -> Result<Self, Error> {
+        if translated.edges.is_empty()
+            || translated.nodes.iter().all(|node| node.children.is_empty())
+            || translated
+                .nodes
+                .iter()
+                .any(|node| node.shape != Shape::Square)
+        {
+            return Err(Error::UnsupportedGraph);
+        }
+        translated.prescale();
+        let order = CompoundRoutingOrder::new(&translated)?;
+        // A disconnected routing scope also needs the neighboring compound
+        // obstacle inventory in its visibility graph.
+        if order.subgraphs.len() != 1 {
+            return Err(Error::UnsupportedGraph);
+        }
+        let global = translated.reordered(&order.nodes, &order.edges)?;
+        Ok(Self {
+            input,
+            translated,
+            order,
+            global,
+        })
+    }
+
+    fn select(&self) -> Result<CompoundSeed, Error> {
+        coordinate_default(|seed| {
+            let candidate = self.seed(seed)?;
+            Ok(Scored {
+                score: candidate.evaluation.score,
+                candidate,
+            })
+        })
+    }
+
+    fn seed(&self, seed: i64) -> Result<CompoundSeed, Error> {
+        let mut nodes = crate::layout_graph::compound_routing_bodies(self.input, seed)?;
+        let mut work = MAX_ROUTE_WORK;
+        let mut paths = self.route(&nodes, &mut work)?;
+        if crate::sizeless::dejitter_compound_routes(self.input, &mut nodes, &mut paths)? {
+            paths = self.route(&nodes, &mut work)?;
+        }
+        let layout = Layout {
+            nodes: self
+                .order
+                .nodes
+                .iter()
+                .map(|&node| nodes[node].clone())
+                .collect(),
+            edges: self
+                .order
+                .edges
+                .iter()
+                .map(|&edge| EdgeGeometry {
+                    id: self.input.edges[edge].id.clone(),
+                    points: std::mem::take(&mut paths[edge]),
+                    label: None,
+                })
+                .collect(),
+        };
+        let (nodes, edges, evaluation) = complete(&self.global, layout)?;
+        let mut nodes: Vec<_> = nodes.into_iter().zip(&self.global.nodes).collect();
+        nodes.sort_unstable_by_key(|(_, node)| node.input_index);
+        let mut edges: Vec<_> = crate::route_output::project(edges)?
+            .into_iter()
+            .zip(&self.order.edges)
+            .collect();
+        edges.sort_unstable_by_key(|(_, index)| *index);
+        Ok(CompoundSeed {
+            seed,
+            layout: Layout {
+                nodes: nodes.into_iter().map(|(body, _)| body).collect(),
+                edges: edges.into_iter().map(|(route, _)| route).collect(),
+            },
+            evaluation,
+        })
+    }
+
+    fn route(&self, nodes: &[NodeGeometry], work: &mut usize) -> Result<Vec<Vec<Point>>, Error> {
+        let mut routes = vec![Vec::new(); self.translated.edges.len()];
+        for scope in &self.order.subgraphs {
+            self.route_scope(scope, nodes, &mut routes, work)?;
+        }
+        if routes.iter().any(|path| path.len() < 2) {
+            return Err(Error::InvalidGraph);
+        }
+        Ok(routes)
+    }
+
+    fn route_scope(
+        &self,
+        scope: &Component,
+        nodes: &[NodeGeometry],
+        routes: &mut [Vec<Point>],
+        work: &mut usize,
+    ) -> Result<(), Error> {
+        if scope.edges.is_empty() {
+            return Ok(());
+        }
+        let bodies: Vec<_> = scope
+            .nodes
+            .iter()
+            .map(|&slot| nodes[slot].clone())
+            .collect();
+        let ids: Vec<_> = scope
+            .nodes
+            .iter()
+            .map(|&slot| self.translated.nodes[slot].id)
+            .collect();
+        let node_slots = indexed_slots(nodes.len(), &scope.nodes);
+        let edge_slots = indexed_slots(routes.len(), &scope.edges);
+        let topology = PositionedTopology {
+            parents: scope
+                .nodes
+                .iter()
+                .map(|&slot| self.order.parents[slot].and_then(|parent| node_slots[parent]))
+                .collect(),
+            containers: scope
+                .nodes
+                .iter()
+                .map(|&slot| !self.order.children[slot + 1].is_empty())
+                .collect(),
+            order: self
+                .order
+                .containers
+                .iter()
+                .filter_map(|&slot| node_slots[slot])
+                .collect(),
+            incident: scope
+                .nodes
+                .iter()
+                .map(|&slot| {
+                    self.order.incident[slot]
+                        .iter()
+                        .filter_map(|&edge| edge_slots[edge])
+                        .collect()
+                })
+                .collect(),
+            pairs: scope
+                .edges
+                .iter()
+                .map(|&edge| {
+                    let edge = &self.translated.edges[edge];
+                    Ok([
+                        node_slots[edge.from].ok_or(Error::InvalidGraph)?,
+                        node_slots[edge.to].ok_or(Error::InvalidGraph)?,
+                    ])
+                })
+                .collect::<Result<_, Error>>()?,
+        };
+        let edges: Vec<_> = scope
+            .edges
+            .iter()
+            .zip(&topology.pairs)
+            .map(|(&slot, &owners)| {
+                let source = &self.translated.edges[slot];
+                ordinary_edge(owners, [source.source_arrow, source.target_arrow])
+            })
+            .collect();
+        let visibility = topology.visibility(&bodies)?;
+        let labels = vec![None; bodies.len()];
+        let search = topology.search(&visibility, &bodies, &labels)?;
+        let selected = search
+            .select_flavor_with_fixed_loops(&ids, &edges, &[], work)?
+            .ok_or(Error::UnsupportedGraph)?;
+        for route in search.materialize_selected_routes(&selected, &edges, work)? {
+            routes[scope.edges[route.edge]] = route.points;
+        }
+        Ok(())
+    }
+}
+
+fn indexed_slots(size: usize, order: &[usize]) -> Vec<Option<usize>> {
+    let mut slots = vec![None; size];
+    for (slot, &index) in order.iter().enumerate() {
+        slots[index] = Some(slot);
+    }
+    slots
+}
+
+/// Replays the route tail for a positioned rectangle compound in solver order.
+/// Routes use layout-time orientation after source-only arrows are reversed.
+///
+/// # Errors
+/// Rejects inconsistent or unsupported topology and exhausted route or label work.
+pub fn complete_positioned(input: &Graph, layout: Layout) -> Result<PositionedCompound, Error> {
+    let graph = LayoutGraph::translate(input)?;
+    let (nodes, edges) = graph.order_for_layout(input, &layout)?;
+    let graph = graph.reordered(&nodes, &edges)?;
+    let (nodes, edges, evaluation) = complete(&graph, layout)?;
+    Ok(PositionedCompound {
+        layout: Layout {
+            nodes,
+            edges: crate::route_output::project(edges)?,
+        },
+        evaluation,
+    })
+}
+
+fn complete(
+    graph: &LayoutGraph,
+    mut layout: Layout,
+) -> Result<(Vec<NodeGeometry>, Vec<RoutedEdge>, Evaluation), Error> {
+    if graph.nodes.iter().any(|node| node.shape != Shape::Square) {
+        return Err(Error::UnsupportedGraph);
+    }
+    crate::simplify::simplify_translated(graph, &mut layout)?;
+    let mut paths = take_paths(&mut layout);
+    let connectors = ordinary_edges(graph);
+    let topology = PositionedTopology::new(graph);
+    let mut work = MAX_ROUTE_WORK;
+    swap_ports(
+        &layout.nodes,
+        &topology.parents,
+        &connectors,
+        &mut paths,
+        &mut work,
+    )?;
+    topology.straight_fallback(&layout.nodes, &connectors, &mut paths, &mut work)?;
+    for (edge, path) in layout.edges.iter_mut().zip(paths) {
+        edge.points = path;
+    }
+    crate::balance::balance_translated(graph, &mut layout)?;
+    let mut paths = take_paths(&mut layout);
+    let bodies: Vec<_> = layout.nodes.iter().map(body_box).collect();
+    // Compound placement currently admits graphs without loops.
+    if graph.edges.iter().any(|edge| edge.from == edge.to) {
+        return Err(Error::UnsupportedGraph);
+    }
+    let captions = place_compound(graph, &bodies, &paths, &vec![None; paths.len()])?;
+    let labeled: Vec<_> = graph
+        .edges
+        .iter()
+        .map(|edge| edge.label.is_some())
+        .collect();
+    finish_routes(
+        &layout.nodes,
+        &connectors,
+        &mut paths,
+        &labeled,
+        &captions.node_boxes,
+        &captions.edge_labels,
+    )?;
+    let mut edges = layout
+        .edges
+        .into_iter()
+        .zip(
+            graph
+                .edges
+                .iter()
+                .zip(paths)
+                .zip(captions.edge_labels.iter().copied()),
+        )
+        .map(|(edge, ((source, points), label))| RoutedEdge {
+            id: edge.id,
+            points,
+            label,
+            reversed_for_layout: source.reversed_for_layout,
+        })
+        .collect::<Vec<_>>();
+    crate::normalize::normalize_routed(&mut layout.nodes, &mut edges)?;
+    let evaluation = evaluate(graph, &layout.nodes, &edges, &captions)?;
+    Ok((layout.nodes, edges, evaluation))
+}
+
+struct PositionedTopology {
+    parents: Vec<Option<usize>>,
+    containers: Vec<bool>,
+    order: Vec<usize>,
+    incident: Vec<Vec<usize>>,
+    pairs: Vec<[usize; 2]>,
+}
+
+impl PositionedTopology {
+    fn new(graph: &LayoutGraph) -> Self {
+        let tree = TreePreprocess::from_authored(graph);
+        Self {
+            parents: graph.nodes.iter().map(|node| node.parent).collect(),
+            containers: graph
+                .nodes
+                .iter()
+                .map(|node| !node.children.is_empty())
+                .collect(),
+            order: tree
+                .container_order()
+                .into_iter()
+                .filter_map(|node| node.checked_sub(1))
+                .collect(),
+            incident: tree.incident,
+            pairs: graph
+                .edges
+                .iter()
+                .map(|edge| [edge.from, edge.to])
+                .collect(),
+        }
+    }
+
+    fn visibility(
+        &self,
+        nodes: &[NodeGeometry],
+    ) -> Result<crate::ovg_seed::LinkedVisibility, Error> {
+        rectangular_compound_linked_visibility(
+            nodes,
+            &self.parents,
+            &self.containers,
+            &self.pairs,
+            &self.incident,
+        )
+    }
+
+    fn search<'a>(
+        &'a self,
+        visibility: &'a crate::ovg_seed::LinkedVisibility,
+        nodes: &'a [NodeGeometry],
+        labels: &'a [Option<crate::ovg_seed::flat_search::Rectangle>],
+    ) -> Result<FlatSearch<'a>, Error> {
+        let weights = Weights::for_rectangles(nodes, &self.pairs, &self.containers)?;
+        FlatSearch::new_with_containers(
+            visibility,
+            nodes,
+            labels,
+            weights,
+            &self.parents,
+            &self.containers,
+            &self.order,
+        )
+    }
+
+    fn straight_fallback(
+        &self,
+        nodes: &[NodeGeometry],
+        edges: &[OrdinaryEdge],
+        paths: &mut [Vec<Point>],
+        work: &mut usize,
+    ) -> Result<(), Error> {
+        let visibility = self.visibility(nodes)?;
+        self.search(&visibility, nodes, &vec![None; nodes.len()])?
+            .straight_edges_fallback(edges, paths, work)
+    }
+}
+
+fn take_paths(layout: &mut Layout) -> Vec<Vec<Point>> {
+    layout
+        .edges
+        .iter_mut()
+        .map(|edge| std::mem::take(&mut edge.points))
+        .collect()
+}
+
+fn ordinary_edges(graph: &LayoutGraph) -> Vec<OrdinaryEdge> {
+    graph
+        .edges
+        .iter()
+        .map(|edge| ordinary_edge([edge.from, edge.to], [edge.source_arrow, edge.target_arrow]))
+        .collect()
+}
+
+fn evaluate(
+    graph: &LayoutGraph,
+    bodies: &[NodeGeometry],
+    routes: &[RoutedEdge],
+    captions: &OrdinaryLabels,
+) -> Result<Evaluation, Error> {
+    let boxes = captions.node_boxes_for(bodies.iter().map(body_box));
+    let nodes = bodies
+        .iter()
+        .zip(&graph.nodes)
+        .zip(boxes.iter().zip(&captions.node_label_outside))
+        .map(|((body, node), (&label, &outside_label))| PositionedNode {
+            body: body_box(body),
+            container: node.parent,
+            effective_container: node.parent,
+            ancestry_parent: node.parent,
+            is_container: !node.children.is_empty(),
+            clustered: false,
+            label,
+            outside_label,
+            icon: None,
+            outside_icon_reserve: None,
+            fixed_top_left: None,
+            modifier_extension: None,
+            loop_offsets: [0.0; 4],
+        })
+        .collect();
+    let edges = routes
+        .iter()
+        .zip(&graph.edges)
+        .map(|(route, edge)| PositionedEdge {
+            source: edge.from,
+            target: edge.to,
+            points: route.points.clone(),
+            label: route.label.and_then(|caption| {
+                let origin = caption.top_left(&route.points, LAYOUT_STROKE_WIDTH)?;
+                Some(Box {
+                    x: origin.x,
+                    y: origin.y,
+                    width: caption.width,
+                    height: caption.height,
+                })
+            }),
+            label_is_positioned: route.label.is_some(),
+            source_arrowhead_label: None,
+            target_arrowhead_label: None,
+        })
+        .collect();
+    crate::quality::evaluate(
+        &PositionedGraph {
+            nodes,
+            edges,
+            detached_ancestry: Vec::new(),
+        },
+        None,
+    )
+    .map_err(|error| match error {
+        EvaluationError::InvalidGeometry => Error::InvalidGraph,
+        EvaluationError::Cancelled
+        | EvaluationError::ResourceLimit
+        | EvaluationError::WorkLimit => Error::WorkLimit,
+    })
+}

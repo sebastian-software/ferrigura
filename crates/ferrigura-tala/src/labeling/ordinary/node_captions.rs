@@ -7,7 +7,7 @@
 // See internal/labeling/{model,placement,guard}.go,
 // internal/nodeshape/policy.go, and lib/label/label.go.
 
-use crate::layout_graph::Label;
+use crate::layout_graph::{Label, LayoutGraph};
 use crate::{Error, Point};
 
 use super::{Box, PADDING, overlaps, spend};
@@ -78,6 +78,29 @@ const SQUARE_PREFERENCES: [&[Position]; 3] = [
     ],
 ];
 
+const CONTAINER_PREFERENCES: [&[Position]; 3] = [
+    &[
+        Inside(Middle, Near),
+        Top(Middle),
+        Inside(Middle, Far),
+        Bottom(Middle),
+        Inside(Near, Near),
+        Inside(Far, Near),
+        Inside(Near, Far),
+        Inside(Far, Far),
+        Inside(Middle, Middle),
+    ],
+    &[
+        Top(Near),
+        Top(Far),
+        Bottom(Near),
+        Bottom(Far),
+        Inside(Near, Middle),
+        Inside(Far, Middle),
+    ],
+    SQUARE_PREFERENCES[2],
+];
+
 impl Position {
     const fn outside(self) -> bool {
         !matches!(self, Self::Inside(..))
@@ -135,6 +158,7 @@ pub(super) fn place(
     paths: &[Vec<Point>],
     fixed: &[Box],
     remaining: &mut u32,
+    topology: Option<&LayoutGraph>,
 ) -> Result<Vec<Option<NodeCaption>>, Error> {
     let mut reserved = fixed.to_vec();
     let mut result = Vec::with_capacity(nodes.len());
@@ -150,10 +174,16 @@ pub(super) fn place(
             nodes,
             paths,
             reserved: &reserved,
+            topology,
         };
         let mut best: Option<(Position, Box, usize)> = None;
         let mut best_score = usize::MAX;
-        for (tier, positions) in SQUARE_PREFERENCES.iter().enumerate() {
+        let preferences = if topology.is_some_and(|graph| !graph.nodes[owner].children.is_empty()) {
+            CONTAINER_PREFERENCES
+        } else {
+            SQUARE_PREFERENCES
+        };
+        for (tier, positions) in preferences.iter().enumerate() {
             let mut tied = Vec::new();
             for &position in *positions {
                 spend(remaining, 1)?;
@@ -200,14 +230,30 @@ struct Obstacles<'a> {
     nodes: &'a [Box],
     paths: &'a [Vec<Point>],
     reserved: &'a [Box],
+    topology: Option<&'a LayoutGraph>,
 }
 
 impl Obstacles<'_> {
+    fn overlaps_body(&self, area: Box, body: Box, index: usize) -> bool {
+        if !overlaps(area, body, PADDING) {
+            return false;
+        }
+        if index == self.owner {
+            return !covers(body, area);
+        }
+        self.topology.is_none_or(|graph| {
+            let parent = graph.nodes[index].parent;
+            parent == graph.nodes[self.owner].parent
+                || parent == Some(self.owner)
+                || (graph.is_ancestor_of(index, self.owner) && !covers(body, area))
+        })
+    }
+
     fn score(&self, area: Box, remaining: &mut u32) -> Result<usize, Error> {
         let mut score = 0;
         for (index, &body) in self.nodes.iter().enumerate() {
             spend(remaining, 1)?;
-            if overlaps(area, body, PADDING) && (index != self.owner || !covers(body, area)) {
+            if self.overlaps_body(area, body, index) {
                 score += 1;
             }
         }

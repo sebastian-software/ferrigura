@@ -37,9 +37,15 @@ fn fixture(n: usize, incoming: &[bool]) -> EdgeCost {
     EdgeCost {
         adjacency,
         direction: None,
+        directions: Vec::new(),
         cell_size: 40.0,
         turn_cost: 1.0,
         obstacle_order: (0..n).collect(),
+        nears: Vec::new(),
+        herds: Vec::new(),
+        herd_fences: [0.0; 4],
+        fixed_herds: Vec::new(),
+        frames: None,
     }
 }
 

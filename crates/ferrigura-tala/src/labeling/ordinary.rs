@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use super::{LabelCandidate, LabelSelection, MAX_WORK, NodeObstacle, PADDING, Scenario};
 use super::{overlaps, select_with_budget, shared_obstacles, spend};
-use crate::layout_graph::Label;
+use crate::layout_graph::{Label, LayoutGraph};
 use crate::quality::Box;
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedLabel};
 use crate::{Error, Point};
@@ -48,6 +48,43 @@ pub(crate) fn place_ordinary(
     edge_labels: &[Option<&Label>],
     fixed_labels: &[Option<RoutedLabel>],
 ) -> Result<OrdinaryLabels, Error> {
+    place(nodes, node_labels, paths, edge_labels, fixed_labels, None)
+}
+
+pub(crate) fn place_compound(
+    graph: &LayoutGraph,
+    nodes: &[Box],
+    paths: &[Vec<Point>],
+    fixed_labels: &[Option<RoutedLabel>],
+) -> Result<OrdinaryLabels, Error> {
+    let node_labels = graph
+        .nodes
+        .iter()
+        .map(|node| node.label.as_ref())
+        .collect::<Vec<_>>();
+    let edge_labels = graph
+        .edges
+        .iter()
+        .map(|edge| edge.label.as_ref())
+        .collect::<Vec<_>>();
+    place(
+        nodes,
+        &node_labels,
+        paths,
+        &edge_labels,
+        fixed_labels,
+        Some(graph),
+    )
+}
+
+fn place(
+    nodes: &[Box],
+    node_labels: &[Option<&Label>],
+    paths: &[Vec<Point>],
+    edge_labels: &[Option<&Label>],
+    fixed_labels: &[Option<RoutedLabel>],
+    topology: Option<&LayoutGraph>,
+) -> Result<OrdinaryLabels, Error> {
     if nodes.len() != node_labels.len()
         || paths.len() != edge_labels.len()
         || paths.len() != fixed_labels.len()
@@ -84,7 +121,14 @@ pub(crate) fn place_ordinary(
         .collect::<Vec<_>>();
     let mut remaining = MAX_WORK;
     let reserved = edge_boxes.iter().flatten().copied().collect::<Vec<_>>();
-    let node_captions = node_captions::place(nodes, node_labels, paths, &reserved, &mut remaining)?;
+    let node_captions = node_captions::place(
+        nodes,
+        node_labels,
+        paths,
+        &reserved,
+        &mut remaining,
+        topology,
+    )?;
     let node_boxes = node_captions
         .iter()
         .map(|label| label.map(|label| label.area))
@@ -108,11 +152,13 @@ pub(crate) fn place_ordinary(
         paths,
         edge_labels,
         order,
+        topology,
         others: nodes
             .iter()
-            .map(|&body| NodeObstacle {
+            .enumerate()
+            .map(|(index, &body)| NodeObstacle {
                 body,
-                is_container: false,
+                is_container: topology.is_some_and(|graph| !graph.nodes[index].children.is_empty()),
             })
             .collect(),
         shared: shared_obstacles(paths)?,
@@ -182,6 +228,7 @@ struct Placement<'a> {
     paths: &'a [Vec<Point>],
     edge_labels: &'a [Option<&'a Label>],
     order: Vec<usize>,
+    topology: Option<&'a LayoutGraph>,
     others: Vec<NodeObstacle>,
     shared: Vec<Box>,
     obstacles: Vec<Box>,
@@ -189,6 +236,29 @@ struct Placement<'a> {
 }
 
 impl Placement<'_> {
+    fn obstacles_for(
+        &self,
+        graph: &LayoutGraph,
+        route: usize,
+        remaining: &mut u32,
+    ) -> Result<(Vec<NodeObstacle>, Vec<NodeObstacle>), Error> {
+        let edge = &graph.edges[route];
+        let mut ancestors = Vec::new();
+        let mut others = Vec::new();
+        for (index, &body) in self.others.iter().enumerate() {
+            spend(remaining, 1)?;
+            let ancestor = index != edge.from
+                && index != edge.to
+                && (graph.is_ancestor_of(index, edge.from) || graph.is_ancestor_of(index, edge.to));
+            if ancestor {
+                ancestors.push(body);
+            } else {
+                others.push(body);
+            }
+        }
+        Ok((ancestors, others))
+    }
+
     fn search(
         &self,
         index: usize,
@@ -198,6 +268,13 @@ impl Placement<'_> {
     ) -> Result<LabelSelection, Error> {
         let route = self.order[index];
         let measured = self.edge_labels[route].ok_or(Error::InvalidGraph)?;
+        let obstacles;
+        let (ancestors, others) = if let Some(graph) = self.topology {
+            obstacles = self.obstacles_for(graph, route, remaining)?;
+            (obstacles.0.as_slice(), obstacles.1.as_slice())
+        } else {
+            ([].as_slice(), self.others.as_slice())
+        };
         select_with_budget(
             Scenario {
                 route,
@@ -206,8 +283,8 @@ impl Placement<'_> {
                 percentage: 0.0,
                 width: measured.width,
                 height: measured.height,
-                ancestors: &[],
-                others: &self.others,
+                ancestors,
+                others,
                 labels,
                 shared: &self.shared,
                 repair_conflicts,
