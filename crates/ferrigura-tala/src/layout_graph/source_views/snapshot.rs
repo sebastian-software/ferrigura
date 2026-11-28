@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 
-use super::{ClusterId, GraphArena, SequenceId, TreeId, ViewId};
+use super::{ClusterId, GraphArena, HierarchyId, SequenceId, TreeId, ViewId};
 use crate::layout_graph::{MAX_EDGES, MAX_NODES};
 use crate::limits::{WorkError, WorkGuard};
 
@@ -89,6 +89,7 @@ struct RuntimeObjects {
     sequences: Queue<usize>,
     trees: Queue<usize>,
     abductions: Queue<(AbductionOwner, usize)>,
+    hierarchies: Queue<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -328,10 +329,9 @@ impl GraphArena {
                 }
                 objects.cluster(state.cluster, work)?;
                 objects.sequence(state.sequence, work)?;
-                // The current source arena has no herd or hierarchy records.
-                // The collector charges their nil references too.
+                // The source collector charges a nil herd reference as well.
                 work.step()?;
-                work.step()?;
+                objects.hierarchy(state.hierarchy, work)?;
             } else if let Some(slot) = objects.edges.next() {
                 let edge = self
                     .ordered_graph
@@ -401,6 +401,14 @@ impl GraphArena {
                 ] {
                     objects.node(node, work)?;
                 }
+            } else if let Some(slot) = objects.hierarchies.next() {
+                let hierarchy = self
+                    .hierarchy_records
+                    .get(slot)
+                    .ok_or(SnapshotError::InvalidReference("hierarchy"))?;
+                for &node in hierarchy.levels.keys() {
+                    objects.node(Some(node), work)?;
+                }
             } else {
                 return Ok(objects);
             }
@@ -416,6 +424,7 @@ impl RuntimeObjects {
             + self.sequences.order.len()
             + self.trees.order.len()
             + self.abductions.order.len()
+            + self.hierarchies.order.len()
     }
 
     fn node(&mut self, id: Option<usize>, work: &mut WorkGuard<'_>) -> Result<(), SnapshotError> {
@@ -449,6 +458,15 @@ impl RuntimeObjects {
     ) -> Result<(), SnapshotError> {
         self.sequences
             .record(id.map(|id| id.0), MAX_NODES, "sequence", work)
+    }
+
+    fn hierarchy(
+        &mut self,
+        id: Option<HierarchyId>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<(), SnapshotError> {
+        self.hierarchies
+            .record(id.map(|id| id.0), MAX_NODES, "hierarchy", work)
     }
 
     fn tree(&mut self, id: Option<TreeId>, work: &mut WorkGuard<'_>) -> Result<(), SnapshotError> {

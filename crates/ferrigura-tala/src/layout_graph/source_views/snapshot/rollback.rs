@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/transaction_snapshot.go.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use super::{GraphArena, RuntimeObjects, SnapshotError, ViewId};
@@ -10,8 +10,8 @@ use crate::layout_graph::{LayoutEdge, LayoutNode};
 use crate::limits::WorkGuard;
 
 use super::super::{
-    ClusterId, ClusterView, ContainerMap, Direction, EdgeLabelState, GraphEntities, NodeState,
-    SequenceEdgeFacts, SequenceMap, SequenceView, Tables, TreeId, TreeView,
+    ClusterId, ClusterView, ContainerMap, Direction, EdgeLabelState, GraphEntities, HierarchyView,
+    NodeState, SequenceEdgeFacts, SequenceMap, SequenceView, Tables, TreeId, TreeView,
 };
 
 impl GraphArena {
@@ -27,13 +27,54 @@ impl GraphArena {
     where
         E: From<SnapshotError>,
     {
+        self.mutate_topology(view, work, |arena, work, _| operation(arena, work))
+    }
+
+    pub(crate) fn topology_transaction_with_owned_nodes<T, E>(
+        &mut self,
+        view: ViewId,
+        work: &mut WorkGuard<'_>,
+        operation: impl FnOnce(&mut Self, &mut WorkGuard<'_>, HashSet<usize>) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<SnapshotError>,
+    {
+        self.mutate_topology(view, work, |arena, work, snapshot| {
+            let mut owned = HashSet::with_capacity(snapshot.nodes.values.len());
+            for &node in &arena.view(view).nodes {
+                work.step().map_err(SnapshotError::from)?;
+                owned.insert(node);
+            }
+            for &(node, _) in &snapshot.nodes.values {
+                work.step().map_err(SnapshotError::from)?;
+                if arena.node_state[node].graph == Some(view) {
+                    owned.insert(node);
+                }
+            }
+            operation(arena, work, owned)
+        })
+    }
+
+    fn mutate_topology<T, E>(
+        &mut self,
+        view: ViewId,
+        work: &mut WorkGuard<'_>,
+        operation: impl FnOnce(&mut Self, &mut WorkGuard<'_>, &GraphState) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<SnapshotError>,
+    {
         let objects = self.capture_topology(view, work)?;
         let state = GraphState::capture(self, view, objects);
         let mut pending = Pending {
             arena: self,
             state: Some(state),
         };
-        let result = operation(pending.arena, work);
+        let snapshot = pending
+            .state
+            .as_ref()
+            .expect("transaction captures a rollback state");
+        let result = operation(pending.arena, work, snapshot);
         if result.is_ok() {
             pending.state = None;
         }
@@ -83,6 +124,7 @@ struct GraphState {
     cluster_records: Slots<ClusterView>,
     sequence_records: Slots<SequenceView>,
     tree_records: Slots<TreeView>,
+    hierarchy_records: Slots<HierarchyView>,
 }
 
 impl GraphState {
@@ -196,6 +238,11 @@ impl GraphState {
                     ..*sequence
                 },
             ),
+            hierarchy_records: Slots::capture(
+                &mut arena.hierarchy_records,
+                &objects.hierarchies.order,
+                Clone::clone,
+            ),
             tree_records: Slots::capture(&mut arena.tree_records, &objects.trees.order, |tree| {
                 TreeView {
                     children: copy_slice(&tree.children),
@@ -242,6 +289,7 @@ impl GraphState {
         self.cluster_records.restore(&mut arena.cluster_records);
         self.sequence_records.restore(&mut arena.sequence_records);
         self.tree_records.restore(&mut arena.tree_records);
+        self.hierarchy_records.restore(&mut arena.hierarchy_records);
     }
 }
 

@@ -329,3 +329,60 @@ fn cluster_abduction_keeps_a_hidden_endpoint_inside_the_snapshot() {
     );
     assert_eq!(arena.ordered_graph.nodes[12].height, original_height);
 }
+
+#[test]
+fn hierarchy_snapshot_tracks_shared_members_and_restores_the_owned_level_map() {
+    use super::super::{HierarchyId, HierarchyView};
+
+    let mut arena = fixture(5);
+    let root = arena.root();
+    let external = arena.new_view();
+    arena.node_state[12].graph = Some(external);
+    let id = HierarchyId(0);
+    let levels = [(0, 0), (9, 1), (12, 2)].into();
+    arena.hierarchy_records.push(HierarchyView {
+        levels,
+        level_count: 3,
+    });
+    for node in [0, 9, 12] {
+        arena.node_state[node].hierarchy = Some(id);
+    }
+
+    let mut charge = work(1_000);
+    assert!(
+        arena
+            .charge_topology_snapshot(root, &mut charge, Some(12))
+            .unwrap()
+    );
+    let original_levels = arena.hierarchy_records[0].levels.clone();
+    let mut transaction_work = work(1_000);
+    let result = arena.topology_transaction_with_owned_nodes(
+        root,
+        &mut transaction_work,
+        |arena, _, owned| {
+            // Node 9 is detached but retains its source graph. Node 12 is
+            // reachable from the hierarchy's levels but belongs to another view.
+            assert!(owned.contains(&0));
+            assert!(owned.contains(&9));
+            assert!(!owned.contains(&12));
+            arena.hierarchy_records[0].levels.remove(&0);
+            arena.hierarchy_records[0].levels.remove(&9);
+            arena.hierarchy_records[0].level_count = 9;
+            arena.node_state[12].hierarchy = None;
+            arena.hierarchy_records.push(HierarchyView::default());
+            Err::<(), _>(SnapshotError::InvalidReference("injected"))
+        },
+    );
+    assert_eq!(result, Err(SnapshotError::InvalidReference("injected")));
+    assert_eq!(arena.hierarchy_records.len(), 1);
+    assert_eq!(arena.hierarchy_records[0].level_count, 3);
+    assert_eq!(arena.hierarchy_records[0].levels, original_levels);
+    for node in [0, 9, 12] {
+        assert_eq!(arena.node_state[node].hierarchy, Some(id));
+    }
+    assert_eq!(arena.node_state[12].graph, Some(external));
+    let mut capture = work(1_000);
+    let result = arena.topology_transaction(root, &mut capture, |_, _| Ok::<_, SnapshotError>(()));
+    assert!(result.is_ok());
+    assert_eq!(capture.used(), charge.used());
+}

@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::preflight::PreflightError;
 use super::{
-    ClusterId, ClusterView, GraphArena, GraphEntities, LayoutGraph, SequenceId, SequenceView,
-    SourceEdgeAbduction, TreeId, TreeView, ViewId,
+    ClusterId, ClusterView, GraphArena, GraphEntities, HierarchyId, HierarchyView, LayoutGraph,
+    SequenceId, SequenceView, SourceEdgeAbduction, TreeId, TreeView, ViewId,
 };
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
@@ -278,11 +278,7 @@ impl CloneProjection<'_> {
                 }
             }
         }
-        // This is the source hierarchy-discovery walk. There are no hierarchy
-        // records in the initial arena model yet.
-        for _ in &source.nodes {
-            work.step()?;
-        }
+        self.copy_hierarchies(work)?;
         for (&container, &direction) in self
             .source
             .tables
@@ -326,6 +322,34 @@ impl CloneProjection<'_> {
         Ok(self.target)
     }
 
+    fn copy_hierarchies(&mut self, work: &mut WorkGuard<'_>) -> Result<(), CloneError> {
+        let mut seen = HashSet::new();
+        for &node in &self.source.view(self.view).nodes {
+            work.step()?;
+            let Some(id) = self.source.node_state[node].hierarchy else {
+                continue;
+            };
+            if !seen.insert(id) {
+                continue;
+            }
+            let hierarchy = HierarchyId(self.target.hierarchy_records.len());
+            let source = &self.source.hierarchy_records[id.0];
+            let mut levels = HashMap::with_capacity(source.levels.len());
+            for (&member, &level) in &source.levels {
+                let copied = self.resolve(member, work)?;
+                levels.insert(copied, level);
+                self.target.node_state[copied].hierarchy = Some(hierarchy);
+            }
+            // The pinned clone deliberately preserves the map but creates a
+            // fresh record with Go's zero-value LevelCount.
+            self.target.hierarchy_records.push(HierarchyView {
+                levels,
+                level_count: 0,
+            });
+        }
+        Ok(())
+    }
+
     fn add_node(&mut self, node: usize, work: &mut WorkGuard<'_>) -> Result<(), CloneError> {
         work.step()?;
         let id = self.source.ordered_graph.nodes[node].id;
@@ -364,6 +388,7 @@ impl CloneProjection<'_> {
         state.nears.clear();
         state.cluster = None;
         state.sequence = None;
+        state.hierarchy = None;
         state.is_container = false;
         state.is_cluster_vessel = false;
         state.margin = [0.0; 4];

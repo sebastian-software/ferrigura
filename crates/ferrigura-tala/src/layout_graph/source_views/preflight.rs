@@ -57,6 +57,7 @@ enum Record {
     Cluster(usize),
     Sequence(usize),
     Tree(usize),
+    Hierarchy(usize),
 }
 
 struct Inventory<'a, 'c> {
@@ -64,12 +65,13 @@ struct Inventory<'a, 'c> {
     guard: WorkGuard<'c>,
     references: usize,
     route_points: usize,
-    lists: [Vec<usize>; 5],
-    seen: [HashSet<usize>; 5],
+    lists: [Vec<usize>; 6],
+    seen: [HashSet<usize>; 6],
 }
 
 const NODES: usize = 0;
 const TREES: usize = 4;
+const HIERARCHIES: usize = 5;
 
 impl Inventory<'_, '_> {
     fn charge_references(&mut self, count: usize) -> Result<(), PreflightError> {
@@ -94,6 +96,12 @@ impl Inventory<'_, '_> {
             Record::Cluster(c) => (2, c, self.arena.cluster_records.len(), "cluster"),
             Record::Sequence(s) => (3, s, self.arena.sequence_records.len(), "sequence"),
             Record::Tree(t) => (TREES, t, self.arena.tree_records.len(), "tree"),
+            Record::Hierarchy(h) => (
+                HIERARCHIES,
+                h,
+                self.arena.hierarchy_records.len(),
+                "hierarchy",
+            ),
         };
         if item >= len {
             return Err(PreflightError::MissingRecord(name));
@@ -194,7 +202,7 @@ impl Inventory<'_, '_> {
             }
         }
 
-        let mut cursor = [0; 5];
+        let mut cursor = [0; 6];
         let mut abductions: Vec<SourceEdgeAbduction> = Vec::new();
         let mut next_abduction = 0;
         loop {
@@ -204,7 +212,7 @@ impl Inventory<'_, '_> {
                     .copied()
                     .map(|entry| (kind, entry))
             });
-            if next.is_none_or(|(kind, _)| kind == TREES)
+            if next.is_none_or(|(kind, _)| kind >= TREES)
                 && let Some(abduction) = abductions.get(next_abduction)
             {
                 next_abduction += 1;
@@ -236,6 +244,9 @@ impl Inventory<'_, '_> {
                     }
                     if let Some(sequence) = state.sequence {
                         self.record(Record::Sequence(sequence.0))?;
+                    }
+                    if let Some(hierarchy) = state.hierarchy {
+                        self.record(Record::Hierarchy(hierarchy.0))?;
                     }
                 }
                 1 => {
@@ -284,6 +295,12 @@ impl Inventory<'_, '_> {
                         self.record(Record::Edge(edge))?;
                     }
                     self.forest_records(&tree.children)?;
+                }
+                HIERARCHIES => {
+                    let hierarchy = &arena.hierarchy_records[index];
+                    for &node in hierarchy.levels.keys() {
+                        self.record(Record::Node(node))?;
+                    }
                 }
                 _ => unreachable!("inventory record kind"),
             }
