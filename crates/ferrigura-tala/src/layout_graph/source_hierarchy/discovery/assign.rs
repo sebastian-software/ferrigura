@@ -81,7 +81,7 @@ impl Discovery {
 
         let (components, graph_references) = arena
             .split_subgraphs_with_new_guard(scoped, SplitOptions::default(), cancellation)
-            .map_err(split_error)?;
+            .map_err(SplitError::into_layout_error)?;
         for component in components {
             let Some(mut hierarchy) = self.build(
                 arena,
@@ -142,13 +142,4 @@ fn clear_memberships(
         arena.node_state[node].hierarchy = None;
     }
     Ok(())
-}
-
-fn split_error(error: SplitError) -> Error {
-    match error {
-        SplitError::Preflight(error) => error.into_layout_error(),
-        SplitError::Work(error) => error.into_layout_error(),
-        SplitError::NodeOwnershipLimit => Error::WorkLimit,
-        SplitError::MissingOwner | SplitError::MissingTreeSentinel => Error::InvalidGraph,
-    }
 }

@@ -816,3 +816,115 @@ func TestPilotSourceHierarchyCrossingOrder(t *testing.T) {
 		pilotPlacementGraph(t, "dense-fenwick-"+mode, g, g.Nodes, nil, false, mode)
 	}
 }
+
+var pilotRankScopes *[]map[string]any
+
+func pilotHierarchyScopeEdges(g *layoutgraph.Graph) [][3]layoutgraph.EntityID {
+	result := make([][3]layoutgraph.EntityID, 0, len(g.Edges))
+	for _, edge := range g.Edges {
+		result = append(result, [3]layoutgraph.EntityID{edge.ID, edge.From.ID, edge.To.ID})
+	}
+	return result
+}
+
+func pilotHierarchyScopeNears(g *layoutgraph.Graph) [][2]any {
+	result := [][2]any{}
+	for _, node := range g.Nodes {
+		if len(node.Nears) != 0 {
+			result = append(result, [2]any{node.ID, pilotSortedIDSet(node.Nears)})
+		}
+	}
+	return result
+}
+
+func pilotHierarchyScopeOwners(g, owner *layoutgraph.Graph) []layoutgraph.EntityID {
+	result := []layoutgraph.EntityID{}
+	for _, node := range g.Nodes {
+		if node.Graph == owner {
+			result = append(result, node.ID)
+		}
+	}
+	return result
+}
+
+func pilotObserveRankedScope(g, scope *layoutgraph.Graph) {
+	if pilotRankScopes != nil {
+		*pilotRankScopes = append(*pilotRankScopes, map[string]any{
+			"nodes": pilotHierarchyChildren(scope.Nodes), "edges": pilotHierarchyScopeEdges(scope),
+			"cellSize": scope.CellSize, "sharedOwners": pilotHierarchyScopeOwners(g, scope),
+			"nears": pilotHierarchyScopeNears(g),
+		})
+	}
+}
+
+func TestPilotSourceHierarchyStageTopology(t *testing.T) {
+	check := func(name string, g *layoutgraph.Graph) {
+		t.Helper()
+		input := map[string]any{"scope": map[string]any{"graph": pilotHierarchyGraph(g, g.Nodes)}}
+		scopes := []map[string]any{}
+		pilotRankScopes = &scopes
+		defer func() { pilotRankScopes = nil }()
+		if err := Assign(t.Context(), g, nil, Candidates(g)); err != nil {
+			t.Fatal(err)
+		}
+		if err := Place(t.Context(), g, nil, rand.New(rand.NewSource(3))); err != nil {
+			t.Fatal(err)
+		}
+		RemoveIsolatedMemberships(g)
+		members := []layoutgraph.EntityID{}
+		for _, node := range g.Nodes {
+			if node.Hierarchy != nil {
+				members = append(members, node.ID)
+			}
+		}
+		packet, err := json.Marshal(map[string]any{
+			"name": name, "input": input,
+			"expected": map[string]any{
+				"scopes": scopes, "restoredEdges": pilotHierarchyScopeEdges(g),
+				"restoredNears": pilotHierarchyScopeNears(g), "restoredRootOwners": pilotHierarchyScopeOwners(g, g),
+				"members": members,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_HIERARCHY_STAGE %s\n", packet)
+	}
+	directed := func(g *layoutgraph.Graph, from, to *layoutgraph.Node) {
+		g.Connect(from, to).TargetArrowhead = layoutgraph.TriangleArrowhead
+	}
+
+	g := layoutgraph.NewGraph()
+	g.IsRootHierarchy = true
+	hierarchyComponent(g, 1)
+	hierarchyComponent(g, 10)
+	g.Nodes[0].Nears[g.Nodes[3]] = struct{}{}
+	pilotHierarchyNode(g, nil, 99)
+	check("ordered rank scopes and restored cross-component Near", g)
+
+	g = layoutgraph.NewGraph()
+	g.IsRootHierarchy = true
+	block := pilotHierarchyNode(g, nil, 1)
+	left := pilotHierarchyNode(g, block, 2)
+	right := pilotHierarchyNode(g, block, 3)
+	middle := pilotHierarchyNode(g, nil, 4)
+	end := pilotHierarchyNode(g, nil, 5)
+	isolated := pilotHierarchyNode(g, block, 6)
+	directed(g, left, middle)
+	directed(g, right, end)
+	directed(g, middle, end)
+	isolated.Nears[end] = struct{}{}
+	check("authored edges restored for ranked container and isolate removed", g)
+
+	g = layoutgraph.NewGraph()
+	block = pilotHierarchyNode(g, nil, 1)
+	block.ForceHierarchy = true
+	left = pilotHierarchyNode(g, block, 2)
+	right = pilotHierarchyNode(g, block, 3)
+	middle = pilotHierarchyNode(g, block, 4)
+	end = pilotHierarchyNode(g, nil, 5)
+	directed(g, left, right)
+	directed(g, right, middle)
+	directed(g, middle, end)
+	check("forced nested scope before non-hierarchical root", g)
+}

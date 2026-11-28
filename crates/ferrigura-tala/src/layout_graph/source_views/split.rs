@@ -25,6 +25,17 @@ pub(crate) enum SplitError {
     Preflight(super::preflight::PreflightError),
 }
 
+impl SplitError {
+    pub(crate) fn into_layout_error(self) -> crate::Error {
+        match self {
+            Self::Work(error) => error.into_layout_error(),
+            Self::Preflight(error) => error.into_layout_error(),
+            Self::NodeOwnershipLimit => crate::Error::WorkLimit,
+            Self::MissingOwner | Self::MissingTreeSentinel => crate::Error::InvalidGraph,
+        }
+    }
+}
+
 impl From<WorkError> for SplitError {
     fn from(error: WorkError) -> Self {
         Self::Work(error)

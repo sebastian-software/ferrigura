@@ -20,14 +20,28 @@ try {
   const observer = join(temp, 'trace_test.go');
   await copyFile(new URL('trace-source-hierarchy-test.go.txt', import.meta.url), observer);
   const packageName = 'd2layouts/d2talalayout/internal/hierarchy';
+  const originalPlacement = join(root, packageName, 'placement.go');
+  const observedPlacement = join(temp, 'placement.go');
+  const placementCode = await readFile(originalPlacement, 'utf8');
+  const hook = '\t\tif err := p.placeNodesInHierarchy(ctx, subgraph); err != nil {';
+  assert.equal(placementCode.split(hook).length, 2, 'hierarchy placement observer hook');
+  await writeFile(
+    observedPlacement,
+    placementCode.replace(hook, `\t\tpilotObserveRankedScope(g, subgraph)\n${hook}`)
+  );
   const overlay = join(temp, 'overlay.json');
   await writeFile(
     overlay,
-    JSON.stringify({ Replace: { [join(root, packageName, 'pilot_source_hierarchy_test.go')]: observer } })
+    JSON.stringify({
+      Replace: {
+        [join(root, packageName, 'pilot_source_hierarchy_test.go')]: observer,
+        [originalPlacement]: observedPlacement,
+      },
+    })
   );
   const observed = execFileSync(
     'go',
-    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder)$', '-v', `./${packageName}`],
+    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder|StageTopology)$', '-v', `./${packageName}`],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
   );
   const prefix = 'TALA_SOURCE_HIERARCHY_CANDIDATES ';
@@ -78,6 +92,19 @@ try {
     assert.deepEqual(actual, expected, name);
   }
   console.log(`${placements.length} source hierarchy placement inventories and next random states matched Go.`);
+
+  const stagePrefix = 'TALA_SOURCE_HIERARCHY_STAGE ';
+  const stages = observed
+    .split('\n')
+    .flatMap((line) => (line.startsWith(stagePrefix) ? [JSON.parse(line.slice(stagePrefix.length))] : []));
+  assert.equal(stages.length, 3);
+  for (const { name, expected, input } of stages) {
+    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-stage-topology'], {
+      ...options, input: JSON.stringify(input),
+    }));
+    assert.deepEqual(actual, expected, name);
+  }
+  console.log(`${stages.length} recursive source hierarchy stage handoffs and final memberships matched Go.`);
 
 
 

@@ -42,7 +42,7 @@ fn fixture() -> (GraphArena, ViewId) {
     arena.cluster_records.push(ClusterView {
         vessel: Some(6),
         nodes: vec![7],
-        abductions: Vec::new(),
+        ..ClusterView::default()
     });
     arena.node_state[7].cluster = Some(ClusterId(0));
     arena.clusters_mut(owner).insert(6, ClusterId(0));

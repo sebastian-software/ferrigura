@@ -1470,18 +1470,7 @@ fn compass(direction: Option<Direction>) -> Option<i32> {
 }
 
 pub(super) fn cell_size(nodes: &[NodeGeometry]) -> f64 {
-    let mut shortest = f64::INFINITY;
-    let mut longest = f64::NEG_INFINITY;
-    for n in nodes {
-        shortest = shortest.min(n.width).min(n.height);
-        longest = longest.max(n.width).max(n.height);
-    }
-    let cell = if longest < 3.0 * shortest {
-        longest
-    } else {
-        3.0 * shortest / 2.0
-    };
-    cell.ceil().max(10.0)
+    crate::layout_graph::geometry::cell_size(nodes.iter().map(|node| (node.width, node.height)))
 }
 
 pub(super) fn exact_overlap(a: &NodeGeometry, b: &NodeGeometry) -> bool {

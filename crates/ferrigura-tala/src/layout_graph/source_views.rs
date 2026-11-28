@@ -334,6 +334,24 @@ impl GraphArena {
         }
     }
 
+    pub(crate) fn set_node_owners(&mut self, source: ViewId, owner: ViewId) {
+        for index in 0..self.view(source).nodes.len() {
+            let node = self.view(source).nodes[index];
+            self.node_state[node].graph = Some(owner);
+            for child in self.all_descendants(owner, Some(node), true) {
+                self.node_state[child].graph = Some(owner);
+            }
+        }
+    }
+
+    pub(crate) fn compute_cell_size(&mut self, view: ViewId) {
+        let size = super::geometry::cell_size(self.view(view).nodes.iter().map(|&slot| {
+            let node = &self.ordered_graph.nodes[slot];
+            (node.width, node.height)
+        }));
+        self.view_mut(view).cell_size = size;
+    }
+
     pub(crate) fn direction(&self, view: ViewId, container: Option<usize>) -> Option<Direction> {
         self.tables
             .directions

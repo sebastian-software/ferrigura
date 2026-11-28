@@ -14,10 +14,12 @@ pub use placement::proof::{
     PlacementGraphCapture, PlacementGraphInput, placement_graph_checkpoint,
 };
 mod proof;
+mod stage;
 pub use proof::{
     HierarchyAssignCapture, HierarchyAssignInput, HierarchyBuildCapture, HierarchyBuildInput,
-    HierarchyCandidatesCapture, HierarchyCandidatesInput, hierarchy_assign_checkpoint,
-    hierarchy_build_checkpoint, hierarchy_candidates_checkpoint,
+    HierarchyCandidatesCapture, HierarchyCandidatesInput, HierarchyStageCapture,
+    hierarchy_assign_checkpoint, hierarchy_build_checkpoint, hierarchy_candidates_checkpoint,
+    hierarchy_stage_checkpoint,
 };
 
 /// Generates the candidate set from the current source graph. Prior

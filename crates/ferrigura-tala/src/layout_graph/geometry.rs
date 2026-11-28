@@ -7,6 +7,23 @@ pub(crate) mod crossings;
 
 pub(crate) type Bounds = [[f64; 2]; 2];
 
+/// The source grid follows the largest side until it reaches three times
+/// the smallest side. Use the pinned Go float ordering on raw dimensions.
+pub(crate) fn cell_size(dimensions: impl IntoIterator<Item = (f64, f64)>) -> f64 {
+    let mut shortest = f64::INFINITY;
+    let mut longest = f64::NEG_INFINITY;
+    for (width, height) in dimensions {
+        shortest = go_min(shortest, go_min(width, height));
+        longest = go_max(longest, go_max(width, height));
+    }
+    let cell = if longest < 3.0 * shortest {
+        longest
+    } else {
+        3.0 * shortest / 2.0
+    };
+    go_max(cell.ceil(), 10.0)
+}
+
 /// Validates the raw geometry, including both computed far edges, before a
 /// fitted frame or a placement candidate can use it.
 pub(crate) fn finite_positioned_box(top_left: Option<Point>, width: f64, height: f64) -> bool {

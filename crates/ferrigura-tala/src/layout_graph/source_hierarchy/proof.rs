@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use super::super::Direction;
 use super::super::source_trees::{TreePreprocessInput, preprocess_trees, source_fixture};
-use super::super::source_views::{ClusterId, ClusterView, GraphArena, HierarchyId, HierarchyView};
+use super::super::source_views::{
+    ClusterId, ClusterView, GraphArena, HierarchyId, HierarchyView, ViewId,
+};
 use super::Discovery;
 use super::{candidates, remove_isolated_memberships};
 use crate::Error;
@@ -239,6 +241,126 @@ pub struct HierarchyAssignInput {
     scope: HierarchyCandidatesInput,
     #[serde(default)]
     skip_directed_split_joins: bool,
+}
+
+/// Source topology at each handoff to ranked component placement.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HierarchyStageCapture {
+    scopes: Vec<RankedScope>,
+    restored_edges: Vec<(i64, i64, i64)>,
+    restored_nears: Vec<(i64, Vec<i64>)>,
+    restored_root_owners: Vec<i64>,
+    members: Vec<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RankedScope {
+    nodes: Vec<i64>,
+    edges: Vec<(i64, i64, i64)>,
+    cell_size: f64,
+    shared_owners: Vec<i64>,
+    nears: Vec<(i64, Vec<i64>)>,
+}
+
+/// Observes the topological handoffs in PreprocessHierarchies.
+/// # Errors
+/// Returns an error if hierarchy discovery or recursive scoping fails.
+pub fn hierarchy_stage_checkpoint(
+    input: HierarchyAssignInput,
+) -> Result<HierarchyStageCapture, Error> {
+    use crate::go_rand::GoRand;
+    use crate::limits::{WorkError, WorkGuard};
+    let mut arena = fixture(input.scope)?;
+    let source = arena.root();
+    let mut scopes = Vec::new();
+    let mut discovery = Discovery {
+        skip_directed_split_joins: input.skip_directed_split_joins,
+        ..Discovery::default()
+    };
+    let mut random = GoRand::new(3);
+    let mut work = WorkGuard::new(Cancellation::None, "AutolayoutTransactions", 1_000_000_000)
+        .map_err(WorkError::into_layout_error)?;
+    super::stage::preprocess(
+        &mut arena,
+        source,
+        &mut discovery,
+        &mut random,
+        Cancellation::None,
+        &mut work,
+        |arena, view, _, _, _| {
+            let id = |slot: usize| arena.ordered_graph.nodes[slot].id;
+            scopes.push(RankedScope {
+                nodes: arena.view(view).nodes.iter().copied().map(id).collect(),
+                edges: ranked_edges(arena, view),
+                cell_size: arena.view(view).cell_size,
+                shared_owners: ranked_owners(arena, source, view),
+                nears: ranked_nears(arena, source),
+            });
+            Ok(())
+        },
+    )?;
+    let members = arena
+        .view(source)
+        .nodes
+        .iter()
+        .copied()
+        .filter(|&slot| arena.node_state[slot].hierarchy.is_some())
+        .map(|slot| arena.ordered_graph.nodes[slot].id)
+        .collect();
+    Ok(HierarchyStageCapture {
+        scopes,
+        restored_edges: ranked_edges(&arena, source),
+        restored_nears: ranked_nears(&arena, source),
+        restored_root_owners: ranked_owners(&arena, source, source),
+        members,
+    })
+}
+
+fn ranked_owners(arena: &GraphArena, source: ViewId, owner: ViewId) -> Vec<i64> {
+    arena
+        .view(source)
+        .nodes
+        .iter()
+        .copied()
+        .filter(|&slot| arena.node_state[slot].graph == Some(owner))
+        .map(|slot| arena.ordered_graph.nodes[slot].id)
+        .collect()
+}
+
+fn ranked_nears(arena: &GraphArena, source: ViewId) -> Vec<(i64, Vec<i64>)> {
+    let id = |slot: usize| arena.ordered_graph.nodes[slot].id;
+    arena
+        .view(source)
+        .nodes
+        .iter()
+        .copied()
+        .filter(|&slot| !arena.node_state[slot].nears.is_empty())
+        .map(|slot| {
+            let mut neighbors: Vec<_> = arena.node_state[slot]
+                .nears
+                .iter()
+                .copied()
+                .map(id)
+                .collect();
+            neighbors.sort_unstable();
+            (id(slot), neighbors)
+        })
+        .collect()
+}
+
+fn ranked_edges(arena: &GraphArena, view: ViewId) -> Vec<(i64, i64, i64)> {
+    let id = |slot: usize| arena.ordered_graph.nodes[slot].id;
+    arena
+        .view(view)
+        .edges
+        .iter()
+        .map(|&slot| {
+            let edge = &arena.ordered_graph.edges[slot];
+            (edge.id, id(edge.from), id(edge.to))
+        })
+        .collect()
 }
 
 #[derive(Debug, PartialEq, Serialize)]
