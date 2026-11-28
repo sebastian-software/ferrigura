@@ -1,0 +1,146 @@
+
+func TestPilotCaptureOVGIndexes(t *testing.T) {
+	const initHash = uint64(0xcbf29ce484222325)
+	const prime = uint64(0x100000001b3)
+	add := func(hash *uint64, value uint64) { *hash = (*hash ^ value) * prime }
+	values := make([]uint64, 0, 10)
+
+	rng := rand.New(rand.NewPCG(53, 97))
+	ports := make(map[*layoutgraph.Node][]*OVGNode)
+	for i := range 64 {
+		owner := layoutgraph.NewNode(layoutgraph.EntityID(i+1), 40, 40)
+		for range 9 {
+			ports[owner] = append(ports[owner], NewOVGNode(geo.NewPoint(float64(rng.IntN(11)-5), float64(rng.IntN(11)-5))))
+		}
+	}
+	guard := newOVGBuildGuardForTest(t.Context(), t)
+	index, err := newOVGPortIndex(ports, nil, nil, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alignedHash := initHash
+	for x := -6; x <= 6; x++ {
+		for y := -6; y <= 6; y++ {
+			aligned := index.alignedOwners(float64(x), float64(y))
+			var owners []int
+			for {
+				owner, ok, err := aligned.next(guard)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !ok {
+					break
+				}
+				owners = append(owners, owner)
+			}
+			add(&alignedHash, uint64(len(owners)))
+			for _, owner := range owners {
+				add(&alignedHash, uint64(owner))
+			}
+		}
+	}
+	values = append(values, alignedHash, guard.work)
+
+	graph := sparseOVGIndexGraph()
+	guard = newOVGBuildGuardForTest(t.Context(), t)
+	proximity, err := newOVGPointProximityIndex(graph, []float64{20}, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hits uint64
+	for i := range 1000 {
+		got, err := proximity.pointNear(20, float64(i-100), guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got {
+			hits++
+		}
+	}
+	values = append(values, hits, guard.work)
+
+	for _, blocked := range []bool{false, true} {
+		graph := sparseOVGIndexGraph()
+		if blocked {
+			obstacle := layoutgraph.NewNode(1003, 20, 40)
+			obstacle.TopLeft = geo.NewPoint(80, 0)
+			graph.AddNode(obstacle)
+		}
+		ovg := NewOVG(graph.Nodes)
+		ovg.Ports[graph.Nodes[0]] = []*OVGNode{NewOVGNode(geo.NewPoint(40, 20))}
+		ovg.Ports[graph.Nodes[1]] = []*OVGNode{NewOVGNode(geo.NewPoint(200, 20))}
+		guard := newOVGBuildGuardForTest(t.Context(), t)
+		index, err := newOVGPortIndex(ovg.Ports, graph, nil, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		candidate := NewOVGNode(geo.NewPoint(120, 20))
+		var hits uint64
+		for range 1000 {
+			got, err := candidate.hasUnobstructedLineToPorts(ovg, index, 2, guard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got {
+				hits++
+			}
+		}
+		values = append(values, hits, guard.work)
+	}
+
+	indexHash, mergedHash := initHash, initHash
+	for seed := range int64(20) {
+		ports := portOrderOwners(seed)
+		guard := newOVGBuildGuardForTest(t.Context(), t)
+		index, err := newOVGPortIndex(ports, nil, nil, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, owner := range index.owners {
+			add(&indexHash, uint64(owner.ID))
+			add(&indexHash, math.Float64bits(owner.TopLeft.X))
+			add(&indexHash, math.Float64bits(owner.TopLeft.Y))
+		}
+		add(&indexHash, guard.work)
+		limits := defaultOVGBuildLimits()
+		limits.work = guard.work - 7
+		limited, err := newOVGBuildGuard(t.Context(), limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = newOVGPortIndex(ports, nil, nil, limited)
+		if err == nil {
+			t.Fatal("missing sort limit")
+		}
+		var requested, limit uint64
+		_, suffix, _ := strings.Cut(err.Error(), "work units ")
+		if _, err := fmt.Sscanf(suffix, "%d exceeds limit %d", &requested, &limit); err != nil {
+			t.Fatal(err)
+		}
+		add(&indexHash, limited.work)
+		add(&indexHash, requested)
+		add(&indexHash, limit)
+
+		other := NewOVG(nil)
+		other.Ports = ports
+		merged := newBuildOVG(nil, guard)
+		if err := merged.mergePorts(other, guard); err != nil {
+			t.Fatal(err)
+		}
+		add(&mergedHash, uint64(len(merged.Nodes)))
+		for _, point := range merged.Nodes {
+			add(&mergedHash, math.Float64bits(point.X))
+			add(&mergedHash, math.Float64bits(point.Y))
+		}
+	}
+	values = append(values, indexHash, mergedHash)
+	out := make([]string, len(values))
+	for i, value := range values {
+		out[i] = fmt.Sprintf("%016x", value)
+	}
+	payload, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_OVG_INDEX %s\n", payload)
+}

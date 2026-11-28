@@ -4,16 +4,17 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::flat_search::RoutingCluster;
+use super::index::ordered_port_owners;
 use super::{
-    Bounds, LinkedVisibility, PortLines, PortOwner, Vertex, VisibilitySeed, add_intersections,
-    append_unowned, boundary, cluster_bounds, compound_port_inventory, compound_tunnel_incidence,
-    edge_points, key, links, point_key, ports_in_order, rectangle_bounds, too_close_to_port,
-    tunnels,
+    Bounds, IndexBounds, IndexError, IndexWork, LinkedVisibility, PortIndex, PortOwner,
+    ProximityIndex, Vertex, VisibilitySeed, add_intersections, append_unowned, boundary,
+    cluster_bounds, compound_port_inventory, compound_tunnel_incidence, edge_points, links,
+    point_key, ports_in_order, rectangle_bounds, tunnels,
 };
+use crate::limits::Cancellation;
 use crate::{Error, NodeGeometry, Point};
 
 const GRID: f64 = 20.0;
-const MAX_CANDIDATES: usize = 1_000_000;
 const MAX_WORK: usize = 250_000_000;
 
 pub struct RankedVisibility<'a> {
@@ -73,7 +74,14 @@ pub fn rectangular_ranked_visibility_seed(
         }
     }
     let bounds = rectangle_bounds(&canonical)?;
-    add_intersections(&mut seed.vertices, &bounds, 0, Some(topology.containers));
+    let scope = IndexBounds {
+        bounds: &bounds,
+        nearby: 0,
+        containers: Some(topology.containers),
+        entity_ids: Some(topology.ids),
+    };
+    add_intersections(&mut seed, scope, &mut IndexWork::default())
+        .map_err(IndexError::layout_error)?;
     let mut work = MAX_WORK;
     add_lanes(&mut seed, &bounds, &members, &topology, &mut work)?;
     let extent = vertex_extent(&seed)?;
@@ -150,13 +158,15 @@ pub fn rectangular_ranked_clustered_linked_visibility(
             edges: topology.edges,
         },
     )?;
-    merge_ports(&mut ordinary, &hierarchy, topology.ids);
-    add_intersections(
-        &mut ordinary.vertices,
-        &bounds,
-        0,
-        Some(topology.containers),
-    );
+    let scope = IndexBounds {
+        bounds: &bounds,
+        nearby: 0,
+        containers: Some(topology.containers),
+        entity_ids: Some(topology.ids),
+    };
+    merge_ports(&mut ordinary, &hierarchy, scope);
+    let mut work = IndexWork::default();
+    add_intersections(&mut ordinary, scope, &mut work).map_err(IndexError::layout_error)?;
     let mut occupied: HashSet<_> = ordinary
         .vertices
         .iter()
@@ -176,14 +186,8 @@ pub fn rectangular_ranked_clustered_linked_visibility(
         .filter(|&[from, to]| topology.levels[from].is_none() || topology.levels[to].is_none())
         .collect();
     let grouped = cluster_bounds(&bounds, clusters)?;
-    edge_points::add_with_cluster_bounds(
-        &mut ordinary,
-        &bounds,
-        0,
-        &ordinary_edges,
-        Some(topology.containers),
-        &grouped,
-    );
+    edge_points::add(&mut ordinary, scope, &ordinary_edges, &grouped, &mut work)
+        .map_err(IndexError::layout_error)?;
     let frames = boundary::Frames {
         parents,
         containers: topology.containers,
@@ -207,18 +211,18 @@ pub fn rectangular_ranked_clustered_linked_visibility(
     ))
 }
 
-fn merge_ports(ordinary: &mut VisibilitySeed, hierarchy: &VisibilitySeed, ids: &[i64]) {
+pub(super) fn merge_ports(
+    ordinary: &mut VisibilitySeed,
+    hierarchy: &VisibilitySeed,
+    scope: IndexBounds<'_>,
+) {
     let mut occupied: HashMap<_, _> = ordinary
         .vertices
         .iter()
         .enumerate()
         .map(|(slot, vertex)| (point_key(vertex.point), slot))
         .collect();
-    let mut owners: Vec<_> = (0..ids.len())
-        .filter(|&node| !hierarchy.ports_by_node[node].is_empty())
-        .collect();
-    owners.sort_unstable_by_key(|&node| ids[node]);
-    for owner in owners {
+    for owner in ordered_port_owners(hierarchy, scope) {
         for &port in &hierarchy.ports_by_node[owner] {
             let vertex = &hierarchy.vertices[port];
             let slot = *occupied.entry(point_key(vertex.point)).or_insert_with(|| {
@@ -371,35 +375,32 @@ fn add_lanes(
     xs.dedup();
     ys.sort_unstable_by(f64::total_cmp);
     ys.dedup();
-    let candidates = xs
-        .len()
-        .checked_mul(ys.len())
-        .filter(|&count| count <= MAX_CANDIDATES)
-        .ok_or(Error::WorkLimit)?;
-    charge(work, candidates * (1 + bounds.len()))?;
-    let port_lines = PortLines::new(&seed.vertices);
+    let scope = IndexBounds {
+        bounds,
+        nearby: 0,
+        containers: Some(topology.containers),
+        entity_ids: Some(topology.ids),
+    };
+    let mut index_work = IndexWork::new(MAX_WORK as u64, Some(work), Cancellation::None);
+    index_work
+        .reserve_intersections(xs.len(), ys.len())
+        .map_err(IndexError::layout_error)?;
+    let ports =
+        PortIndex::new(seed, scope, true, &mut index_work).map_err(IndexError::layout_error)?;
+    let proximity =
+        ProximityIndex::new(&xs, scope, &mut index_work).map_err(IndexError::layout_error)?;
     for x in xs {
-        let column = port_lines
-            .columns
-            .get(&key(x))
-            .map_or(&[][..], Vec::as_slice);
         for &y in &ys {
-            let row = port_lines.rows.get(&key(y)).map_or(&[][..], Vec::as_slice);
             let point = Point { x, y };
-            if too_close_to_port(&seed.vertices, column, y, |p| p.y)
-                || too_close_to_port(&seed.vertices, row, x, |p| p.x)
-                || bounds
-                    .iter()
-                    .zip(topology.containers)
-                    .any(|(bounds, &container)| !container && bounds.near(point))
-                || !port_lines.visible(
-                    &seed.vertices,
-                    bounds,
-                    0,
-                    point,
-                    2,
-                    Some(topology.containers),
-                )
+            if ports
+                .too_close(point, &mut index_work)
+                .map_err(IndexError::layout_error)?
+                || proximity
+                    .near(bounds, point, &mut index_work)
+                    .map_err(IndexError::layout_error)?
+                || !ports
+                    .visible(seed, scope, point, 2, &mut index_work)
+                    .map_err(IndexError::layout_error)?
             {
                 continue;
             }

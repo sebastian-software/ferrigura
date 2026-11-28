@@ -907,6 +907,12 @@
   "internal/routing/ordinary_detours_test.go#TestOrdinaryDetourNeedsCrossingsOnPaintedStraightRuns": [
     "ovg_seed::flat_search::detours::tests::detour_requires_crossings_on_painted_straight_portions"
   ],
+  "internal/routing/ovg_aligned_owners_test.go#TestOVGAlignedOwnerWorkIsBounded": [
+    "ovg_seed::index::tests::aligned_owners_observe_local_aggregate_and_cancellation_boundaries"
+  ],
+  "internal/routing/ovg_aligned_owners_test.go#TestOVGAlignedOwnersMatchesOrderedScan": [
+    "ovg_seed::index::tests::aligned_port_owners_match_full_ordered_pinned_scan"
+  ],
   "internal/routing/ovg_crossing_index_test.go#TestCrossingIndexMatchesRouteSegments": [
     "ovg_seed::grid::tests::crossing_index_matches_route_segments"
   ],
@@ -949,6 +955,15 @@
   "internal/routing/ovg_edge_test.go#TestIsVertical": [
     "ovg_seed::grid::tests::tests_vertical_ovg_edges_against_horizontal_and_diagonal_segments"
   ],
+  "internal/routing/ovg_index_resource_test.go#TestOVGIndexConstructionConsumesBudgetsAndCancels": [
+    "ovg_seed::index::tests::index_builders_charge_local_and_aggregate_and_cancel_mid_scan"
+  ],
+  "internal/routing/ovg_index_resource_test.go#TestOVGPortIndexDoesNotChargeEliminatedComparisons": [
+    "ovg_seed::index::tests::sparse_port_queries_charge_only_axis_blockers"
+  ],
+  "internal/routing/ovg_index_resource_test.go#TestOVGProximityIndexDoesNotChargeEliminatedComparisons": [
+    "ovg_seed::index::tests::sparse_proximity_queries_charge_only_axis_candidates"
+  ],
   "internal/routing/ovg_node_test.go#TestAdjacent": [
     "ovg_seed::upstream_tests::visibility_link_resolves_the_other_endpoint_from_either_node"
   ],
@@ -957,6 +972,15 @@
   ],
   "internal/routing/ovg_node_test.go#TestPortDirectionsForObstacleWithoutOwnerAreUnrestricted": [
     "ovg_seed::flat_search::tests::obstacle_without_port_ownership_has_no_direction_restriction"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGIntersectionLimitRejectsBeforeCartesianWork": [
+    "ovg_seed::index::tests::cartesian_candidate_preflight_preserves_nodes_and_work_on_rejection"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGRequiredGuardCancellationPrecedesResourceChecks": [
+    "ovg_seed::index::tests::cartesian_preflight_checks_cancellation_before_reserving_resources"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGWorkLimitRejectsBeforeCartesianWork": [
+    "ovg_seed::index::tests::cartesian_candidate_preflight_preserves_nodes_and_work_on_rejection"
   ],
   "internal/routing/ovg_test.go#TestAddNode": [
     "ovg_seed::upstream_tests::visibility_port_insertion_reuses_the_first_exact_coordinate"
@@ -987,6 +1011,12 @@
   ],
   "internal/routing/port_interior_balance_test.go#TestBalanceFixedPortsPreservesCurves": [
     "balance::fixed_ports::tests::fixed_port_balance_preserves_both_cubic_control_polygons"
+  ],
+  "internal/routing/port_order_test.go#TestMergePortsDoesNotDependOnMapOrder": [
+    "ovg_seed::index::tests::merged_ports_follow_the_same_deterministic_owner_order"
+  ],
+  "internal/routing/port_order_test.go#TestPortIndexDoesNotDependOnMapOrder": [
+    "ovg_seed::index::tests::port_index_owner_and_limit_order_are_independent_of_inventory_order"
   ],
   "internal/routing/priority_queue_heap_test.go#TestPriorityQueueMatchesSwapHeap": [
     "ovg_seed::priority_queue::tests::priority_queue_matches_swap_heap"

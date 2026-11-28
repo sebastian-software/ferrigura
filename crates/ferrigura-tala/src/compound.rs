@@ -30,8 +30,7 @@ use crate::ovg_seed::flat_search::{
 };
 use crate::ovg_seed::{
     CompoundOvg, PortShape, RankedVisibility, compound_linked_visibility,
-    compound_linked_visibility_with_clusters, compound_linked_visibility_with_inventory,
-    rectangular_ranked_clustered_linked_visibility,
+    compound_linked_visibility_with_inventory, rectangular_ranked_clustered_linked_visibility,
 };
 use crate::quality::{
     Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
@@ -828,7 +827,7 @@ impl<'a> CompoundWorkspace<'a> {
                 &clusters,
             )?
         } else if order.subgraphs.len() == 1 {
-            topology.clustered_visibility(&bodies, &clusters)?
+            topology.clustered_visibility(&bodies, &clusters, &ids)?
         } else {
             let ports: Vec<_> = scoped_nodes
                 .iter()
@@ -850,6 +849,7 @@ impl<'a> CompoundWorkspace<'a> {
                     clusters: &clusters,
                     nearby: nearby.len(),
                     ports: Some(&ports),
+                    entity_ids: Some(&ids),
                 },
             )?
         };
@@ -1411,18 +1411,20 @@ impl PositionedTopology {
         &self,
         nodes: &[NodeGeometry],
         clusters: &[RoutingCluster],
+        ids: &[i64],
     ) -> Result<crate::ovg_seed::LinkedVisibility, Error> {
-        if clusters.is_empty() {
-            return self.visibility(nodes);
-        }
-        compound_linked_visibility_with_clusters(
+        compound_linked_visibility_with_inventory(
             nodes,
             &self.parents,
             &self.containers,
             &self.pairs,
             &self.incident,
-            self.shape_ports(),
-            clusters,
+            CompoundOvg {
+                shapes: self.shape_ports(),
+                clusters,
+                entity_ids: Some(ids),
+                ..CompoundOvg::default()
+            },
         )
     }
 

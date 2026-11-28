@@ -335,6 +335,13 @@ compares lane reassignment, work, and cancellation polls on positioned routes.
 The `compound-duplicate-lanes.mmd` fixture exercises an outside lane on a
 compound connector, including a reversed duplicate, in the public layout.
 
+Run `check-ovg-index.mjs` with the pinned D2 checkout to compare ordered
+port owners, merged ports, and sparse proximity and blocker queries. The
+intersection sweep reserves its Cartesian product before constructing
+indexes in ordinary and ranked scopes. Its axis indexes retain only
+the boxes that can affect a query, and duplicate ports count once per
+owner when checking visibility.
+
 `check-route-search-work.mjs` compares the weighted search guard's accepted
 units, next poll boundary, and error on every case of the pinned bulk-step
 matrix. The Rust counterparts also check cancellation precedence, allocation-free

@@ -16,7 +16,7 @@ use crate::ovg_seed::flat_search::{
     selected_routes_are_safe_with_bodies, shortcut_edge_routes_with_obstacles, swap_ports,
     trace_shape_borders,
 };
-use crate::ovg_seed::{PortShape, linked_visibility_with_port_shapes};
+use crate::ovg_seed::{PortShape, linked_visibility_with_port_shapes_and_ids};
 use crate::quality::{Box, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode};
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::seed_selection::completed::{
@@ -864,11 +864,12 @@ fn route_positioned(
     let mut work = MAX_ROUTE_WORK;
     let parents = vec![None; layout.nodes.len()];
     swap_ports(&layout.nodes, &parents, &edges, &mut paths, &mut work)?;
-    let visibility = linked_visibility_with_port_shapes(
+    let visibility = linked_visibility_with_port_shapes_and_ids(
         &layout.nodes,
         &component.edge_owners,
         0,
         &component.port_shapes,
+        Some(&component.node_ids),
     )?;
     let weights = Weights::from_graph(&layout.nodes, &component.edge_owners)?;
     let labels = vec![None; layout.nodes.len()];
@@ -1199,7 +1200,15 @@ fn route_initial(
         .collect();
     let mut shapes: Vec<_> = nearby.iter().map(|&(_, shape)| shape).collect();
     shapes.extend_from_slice(&component.port_shapes);
-    let visibility = linked_visibility_with_port_shapes(&inventory, &pairs, offset, &shapes)?;
+    let mut node_ids = vec![0; offset];
+    node_ids.extend_from_slice(&component.node_ids);
+    let visibility = linked_visibility_with_port_shapes_and_ids(
+        &inventory,
+        &pairs,
+        offset,
+        &shapes,
+        Some(&node_ids),
+    )?;
     let mut labels = vec![None; offset];
     if component
         .port_shapes
@@ -1219,8 +1228,6 @@ fn route_initial(
         weights,
         &shapes,
     )?;
-    let mut node_ids = vec![0; offset];
-    node_ids.extend_from_slice(&component.node_ids);
     let edges: Vec<_> = component
         .graph
         .edges

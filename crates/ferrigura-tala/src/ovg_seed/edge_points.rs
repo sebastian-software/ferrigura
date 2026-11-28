@@ -10,29 +10,22 @@ use std::collections::HashSet;
 
 use crate::Point;
 
-use super::{Bounds, PortLines, VisibilitySeed, append_unowned, point_key};
+use super::{
+    Bounds, IndexBounds, IndexError, IndexWork, PortIndex, VisibilitySeed, append_unowned,
+    point_key,
+};
 
 const OVERSHOOT: f64 = 100.0;
 
 pub(super) fn add(
     seed: &mut VisibilitySeed,
-    bounds: &[Bounds],
-    nearby: usize,
+    scope: IndexBounds<'_>,
     edges: &[[usize; 2]],
-    containers: Option<&[bool]>,
-) {
-    add_with_cluster_bounds(seed, bounds, nearby, edges, containers, &[]);
-}
-
-pub(super) fn add_with_cluster_bounds(
-    seed: &mut VisibilitySeed,
-    bounds: &[Bounds],
-    nearby: usize,
-    edges: &[[usize; 2]],
-    containers: Option<&[bool]>,
     clusters: &[Option<Bounds>],
-) {
-    let lines = PortLines::new(&seed.vertices);
+    work: &mut IndexWork<'_>,
+) -> Result<(), IndexError> {
+    let bounds = scope.bounds;
+    let lines = PortIndex::new(seed, scope, true, work)?;
     let mut occupied: HashSet<_> = seed.vertices.iter().map(|v| point_key(v.point)).collect();
     for &[source, target] in edges {
         if source == target {
@@ -43,16 +36,21 @@ pub(super) fn add_with_cluster_bounds(
         halfway(seed, bounds, [source, target], clusters, &mut candidates);
         for point in candidates {
             if occupied.contains(&point_key(point))
-                || bounds.iter().enumerate().skip(nearby).any(|(index, node)| {
-                    containers.is_none_or(|groups| !groups[index]) && node.near(point)
-                })
-                || !lines.visible(&seed.vertices, bounds, nearby, point, 1, containers)
+                || bounds
+                    .iter()
+                    .enumerate()
+                    .skip(scope.nearby)
+                    .any(|(index, node)| {
+                        scope.containers.is_none_or(|groups| !groups[index]) && node.near(point)
+                    })
+                || !lines.visible(seed, scope, point, 1, work)?
             {
                 continue;
             }
             append_unowned(&mut seed.vertices, &mut occupied, point);
         }
     }
+    Ok(())
 }
 
 fn perimeter(seed: &VisibilitySeed, bounds: &[Bounds], edge: [usize; 2], out: &mut Vec<Point>) {

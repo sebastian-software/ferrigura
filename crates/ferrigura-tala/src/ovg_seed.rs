@@ -15,6 +15,8 @@ use crate::{Error, NodeGeometry, Point};
 
 mod boundary;
 mod edge_points;
+mod index;
+use index::{IndexBounds, IndexError, IndexWork, PortIndex, ProximityIndex};
 #[doc(hidden)]
 pub mod flat_search;
 #[doc(hidden)]
@@ -75,7 +77,13 @@ pub struct PortOwner {
 /// experimental work limit.
 pub fn rectangular_visibility_seed(nodes: &[NodeGeometry]) -> Result<VisibilitySeed, Error> {
     let bounds = rectangle_bounds(nodes)?;
-    Ok(visibility_seed(nodes, &bounds, 0, None, None, None))
+    let scope = IndexBounds {
+        bounds: &bounds,
+        nearby: 0,
+        containers: None,
+        entity_ids: None,
+    };
+    visibility_seed(nodes, scope, None, None, &mut IndexWork::default())
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -141,23 +149,29 @@ fn compound_visibility_seed(
         return Err(Error::UnsupportedGraph);
     }
     let bounds = rectangle_bounds(nodes)?;
+    if options
+        .entity_ids
+        .is_some_and(|ids| ids.len() != nodes.len())
+    {
+        return Err(Error::InvalidGraph);
+    }
+    let scope = IndexBounds {
+        bounds: &bounds,
+        nearby: options.nearby,
+        containers: Some(containers),
+        entity_ids: options.entity_ids,
+    };
+    let mut work = IndexWork::default();
     let mut seed = visibility_seed(
         nodes,
-        &bounds,
-        options.nearby,
+        scope,
         Some(options.ports.unwrap_or(&with_ports)),
-        Some(containers),
         options.shapes,
-    );
+        &mut work,
+    )?;
     if !matches!(stage, CompoundVisibilityStage::Seed) {
-        edge_points::add_with_cluster_bounds(
-            &mut seed,
-            &bounds,
-            options.nearby,
-            edges,
-            Some(containers),
-            clusters,
-        );
+        edge_points::add(&mut seed, scope, edges, clusters, &mut work)
+            .map_err(IndexError::layout_error)?;
     }
     if matches!(stage, CompoundVisibilityStage::BoundaryPoints) {
         boundary::add_in_scope(
@@ -242,6 +256,7 @@ pub(crate) struct CompoundOvg<'a> {
     pub clusters: &'a [flat_search::RoutingCluster],
     pub nearby: usize,
     pub ports: Option<&'a [bool]>,
+    pub entity_ids: Option<&'a [i64]>,
 }
 
 fn compound_tunnel_visibility(
@@ -430,16 +445,15 @@ fn rectangle_bounds(nodes: &[NodeGeometry]) -> Result<Vec<Bounds>, Error> {
 
 fn visibility_seed(
     nodes: &[NodeGeometry],
-    bounds: &[Bounds],
-    nearby: usize,
+    scope: IndexBounds<'_>,
     with_ports: Option<&[bool]>,
-    containers: Option<&[bool]>,
     shapes: Option<&[PortShape]>,
-) -> VisibilitySeed {
+    work: &mut IndexWork<'_>,
+) -> Result<VisibilitySeed, Error> {
     let order = (0..nodes.len()).filter(|&node| with_ports.is_none_or(|active| active[node]));
     let mut seed = ports_in_order(nodes, order, shapes);
-    add_intersections(&mut seed.vertices, bounds, nearby, containers);
-    seed
+    add_intersections(&mut seed, scope, work).map_err(IndexError::layout_error)?;
+    Ok(seed)
 }
 
 fn ports_in_order(
@@ -502,12 +516,16 @@ pub fn rectangular_edge_visibility_seed(
     if edges.iter().flatten().any(|&index| index >= nodes.len()) {
         return Err(Error::InvalidGraph);
     }
-    let mut seed = rectangular_visibility_seed(nodes)?;
-    let bounds: Vec<_> = nodes
-        .iter()
-        .map(Bounds::try_from)
-        .collect::<Result<_, _>>()?;
-    edge_points::add(&mut seed, &bounds, 0, edges, None);
+    let bounds = rectangle_bounds(nodes)?;
+    let scope = IndexBounds {
+        bounds: &bounds,
+        nearby: 0,
+        containers: None,
+        entity_ids: None,
+    };
+    let mut work = IndexWork::default();
+    let mut seed = visibility_seed(nodes, scope, None, None, &mut work)?;
+    edge_points::add(&mut seed, scope, edges, &[], &mut work).map_err(IndexError::layout_error)?;
     Ok(seed)
 }
 
@@ -661,7 +679,17 @@ pub fn linked_visibility_with_port_shapes(
     nearby: usize,
     shapes: &[PortShape],
 ) -> Result<LinkedVisibility, Error> {
-    if shapes.len() != nodes.len() {
+    linked_visibility_with_port_shapes_and_ids(nodes, edges, nearby, shapes, None)
+}
+
+pub(crate) fn linked_visibility_with_port_shapes_and_ids(
+    nodes: &[NodeGeometry],
+    edges: &[[usize; 2]],
+    nearby: usize,
+    shapes: &[PortShape],
+    ids: Option<&[i64]>,
+) -> Result<LinkedVisibility, Error> {
+    if shapes.len() != nodes.len() || ids.is_some_and(|ids| ids.len() != nodes.len()) {
         return Err(Error::InvalidGraph);
     }
     // The pinned Go adapter charges table columns against its input node limit.
@@ -672,7 +700,7 @@ pub fn linked_visibility_with_port_shapes(
     if nodes.len().saturating_add(column_count) > 10_000 {
         return Err(Error::WorkLimit);
     }
-    grouped_visibility(nodes, edges, nearby, &[], &[], Some(shapes))
+    grouped_visibility(nodes, edges, nearby, &[], &[], Some(shapes), ids)
         .map(|(visibility, _)| visibility)
 }
 
@@ -692,7 +720,7 @@ pub(crate) fn rectangular_grouped_visibility(
     trees: &[tree_routes::Connector],
     clusters: &[Vec<usize>],
 ) -> Result<(LinkedVisibility, Vec<tree_routes::Path>), Error> {
-    grouped_visibility(nodes, edges, nearby, trees, clusters, None)
+    grouped_visibility(nodes, edges, nearby, trees, clusters, None, None)
 }
 
 fn grouped_visibility(
@@ -702,6 +730,7 @@ fn grouped_visibility(
     trees: &[tree_routes::Connector],
     clusters: &[Vec<usize>],
     shapes: Option<&[PortShape]>,
+    ids: Option<&[i64]>,
 ) -> Result<(LinkedVisibility, Vec<tree_routes::Path>), Error> {
     if edges.len() > super::MAX_EDGES {
         return Err(Error::WorkLimit);
@@ -715,8 +744,15 @@ fn grouped_visibility(
         return Err(Error::InvalidGraph);
     }
     let bounds = rectangle_bounds(nodes)?;
-    let mut seed = visibility_seed(nodes, &bounds, nearby, None, None, shapes);
-    edge_points::add(&mut seed, &bounds, nearby, edges, None);
+    let scope = IndexBounds {
+        bounds: &bounds,
+        nearby,
+        containers: None,
+        entity_ids: ids,
+    };
+    let mut work = IndexWork::default();
+    let mut seed = visibility_seed(nodes, scope, None, shapes, &mut work)?;
+    edge_points::add(&mut seed, scope, edges, &[], &mut work).map_err(IndexError::layout_error)?;
     let (tree_plans, extra_ports) = if trees.is_empty() {
         (Vec::new(), Vec::new())
     } else {
@@ -768,146 +804,62 @@ fn key(coordinate: f64) -> u64 {
     }
 }
 
-#[derive(Default)]
-struct PortLines {
-    columns: HashMap<u64, Vec<usize>>,
-    rows: HashMap<u64, Vec<usize>>,
-}
-
-impl PortLines {
-    fn new(vertices: &[Vertex]) -> Self {
-        let mut lines = Self::default();
-        for (index, vertex) in vertices
-            .iter()
-            .enumerate()
-            .filter(|(_, vertex)| !vertex.owners.is_empty())
-        {
-            let (x, y) = point_key(vertex.point);
-            lines.columns.entry(x).or_default().push(index);
-            lines.rows.entry(y).or_default().push(index);
-        }
-        lines
-    }
-
-    fn visible(
-        &self,
-        vertices: &[Vertex],
-        bounds: &[Bounds],
-        nearby: usize,
-        point: Point,
-        required: usize,
-        containers: Option<&[bool]>,
-    ) -> bool {
-        let (x, y) = point_key(point);
-        let column = self.columns.get(&x).map_or(&[][..], Vec::as_slice);
-        let row = self.rows.get(&y).map_or(&[][..], Vec::as_slice);
-        sees_owners(
-            vertices,
-            [column, row],
-            bounds,
-            nearby,
-            point,
-            required,
-            containers,
-        )
-    }
-}
-
 fn add_intersections(
-    vertices: &mut Vec<Vertex>,
-    bounds: &[Bounds],
-    nearby: usize,
-    containers: Option<&[bool]>,
-) {
-    let lines = PortLines::new(vertices);
-    // The reference enumerates the Cartesian product in sorted X/Y order.
-    let mut xs: Vec<_> = lines.columns.keys().copied().map(f64::from_bits).collect();
-    let mut ys: Vec<_> = lines.rows.keys().copied().map(f64::from_bits).collect();
+    seed: &mut VisibilitySeed,
+    scope: IndexBounds<'_>,
+    work: &mut IndexWork<'_>,
+) -> Result<(), IndexError> {
+    let mut xs = HashSet::new();
+    let mut ys = HashSet::new();
+    for vertex in &seed.vertices {
+        work.add(1)?;
+        xs.insert(key(vertex.point.x));
+        ys.insert(key(vertex.point.y));
+    }
+    add_intersections_on_axes(seed, scope, xs, ys, work)
+}
+
+fn add_intersections_on_axes(
+    seed: &mut VisibilitySeed,
+    scope: IndexBounds<'_>,
+    xs: HashSet<u64>,
+    ys: HashSet<u64>,
+    work: &mut IndexWork<'_>,
+) -> Result<(), IndexError> {
+    work.reserve_intersections(xs.len(), ys.len())?;
+    work.sort(xs.len())?;
+    work.sort(ys.len())?;
+    let mut xs: Vec<_> = xs.into_iter().map(f64::from_bits).collect();
+    let mut ys: Vec<_> = ys.into_iter().map(f64::from_bits).collect();
     xs.sort_unstable_by(f64::total_cmp);
     ys.sort_unstable_by(f64::total_cmp);
+    let ports = PortIndex::new(seed, scope, true, work)?;
+    let proximity = ProximityIndex::new(&xs, scope, work)?;
     for x in xs {
-        let column = &lines.columns[&key(x)];
         for &y in &ys {
-            let row = &lines.rows[&key(y)];
             let point = Point { x, y };
-            if too_close_to_port(vertices, column, y, |p| p.y)
-                || too_close_to_port(vertices, row, x, |p| p.x)
-                || bounds.iter().enumerate().skip(nearby).any(|(index, node)| {
-                    containers.is_none_or(|groups| !groups[index]) && node.near(point)
-                })
-                || !sees_owners(
-                    vertices,
-                    [column, row],
-                    bounds,
-                    nearby,
-                    point,
-                    2,
-                    containers,
-                )
+            if ports.too_close(point, work)? {
+                continue;
+            }
+            work.add(1)?;
+            if proximity.near(scope.bounds, point, work)?
+                || !ports.visible(seed, scope, point, 2, work)?
             {
                 continue;
             }
-            vertices.push(Vertex {
+            work.add(1)?;
+            if seed.vertices.len() >= 200_000 {
+                work.check()?;
+                return Err(IndexError::NodeLimit);
+            }
+            seed.vertices.push(Vertex {
                 point,
                 owners: Vec::new(),
             });
         }
     }
-}
-
-fn too_close_to_port(
-    vertices: &[Vertex],
-    line: &[usize],
-    coordinate: f64,
-    axis: impl Fn(Point) -> f64,
-) -> bool {
-    line.iter().any(|&index| {
-        let nearby = axis(vertices[index].point);
-        (coordinate - MIN_PORT_CLEARANCE..=coordinate + MIN_PORT_CLEARANCE).contains(&nearby)
-    })
-}
-
-fn sees_owners(
-    vertices: &[Vertex],
-    [column, row]: [&[usize]; 2],
-    bounds: &[Bounds],
-    nearby: usize,
-    point: Point,
-    required: usize,
-    containers: Option<&[bool]>,
-) -> bool {
-    if column.is_empty() && row.is_empty() {
-        // Without any aligned port the reference accepts the candidate.
-        return true;
-    }
-    let mut visible_owner = None;
-    for &index in column.iter().chain(row) {
-        let port = &vertices[index];
-        for owner in &port.owners {
-            if visible_owner == Some(owner.node) {
-                continue;
-            }
-            let body = &bounds[owner.node];
-            if port.point.x == point.x && (point.x == body.left || point.x == body.right)
-                || port.point.y == point.y && (point.y == body.top || point.y == body.bottom)
-            {
-                continue;
-            }
-            if bounds.iter().enumerate().skip(nearby).any(|(index, node)| {
-                index != owner.node
-                    && containers.is_none_or(|groups| !groups[index])
-                    && node.blocks_axis_segment(port.point, point)
-            }) {
-                continue;
-            }
-            // Initial intersections need two owners, edge fill points one.
-            if required == 1 || visible_owner.is_some() {
-                return true;
-            }
-            visible_owner = Some(owner.node);
-        }
-    }
-    false
+    work.check()?;
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
