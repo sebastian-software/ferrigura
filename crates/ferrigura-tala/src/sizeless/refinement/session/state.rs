@@ -4,7 +4,7 @@
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::sizeless::refinement) struct StateHash(u64);
 
 impl StateHash {

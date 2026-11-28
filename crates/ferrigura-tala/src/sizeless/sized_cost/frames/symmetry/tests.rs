@@ -127,10 +127,30 @@ impl WideGraph {
             let mut work = Work::new(u64::MAX);
             for &node in &ids {
                 let checked = workspace
-                    .symmetry_at(node, &self.bodies, 45.0, true, threshold, &mut work)
+                    .symmetry_at(
+                        node,
+                        &self.bodies,
+                        super::PairScan::with_checks(
+                            45.0,
+                            crate::sizeless::sized_cost::ScoringChecks(None),
+                        ),
+                        true,
+                        threshold,
+                        &mut work,
+                    )
                     .unwrap();
                 let direct = workspace
-                    .symmetry_at(node, &self.bodies, 45.0, false, threshold, &mut work)
+                    .symmetry_at(
+                        node,
+                        &self.bodies,
+                        super::PairScan::with_checks(
+                            45.0,
+                            crate::sizeless::sized_cost::ScoringChecks(None),
+                        ),
+                        false,
+                        threshold,
+                        &mut work,
+                    )
                     .unwrap();
                 values.extend([checked.to_bits(), direct.to_bits()]);
                 total += checked;

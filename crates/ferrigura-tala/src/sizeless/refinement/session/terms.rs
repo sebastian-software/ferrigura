@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/edge_length_session.go.
 
-use super::{Geometry, GraphScore, Refinement, ScoredState, Work, from_units};
+use super::{Geometry, NodeScoreOptions, Refinement, ScoredState, Work, from_units};
 use crate::sizeless::sized_cost::{Bounds, obstruction::ObstructionBounds};
 use crate::{Error, Point};
 
 #[cfg(test)]
 mod tests;
 
-pub(super) struct FlatTerms {
+pub(super) struct PositionedTerms {
     dependencies: Vec<Vec<usize>>,
-    crossing_endpoints: Vec<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -26,7 +25,7 @@ struct Change {
     after: Geometry,
 }
 
-impl FlatTerms {
+impl PositionedTerms {
     pub(super) fn new(refinement: &Refinement<'_>) -> Self {
         let peers = &refinement.adjacency;
         let dependencies = refinement
@@ -37,6 +36,12 @@ impl FlatTerms {
                 // reads every immediate neighbor's own symmetry, at depth one.
                 let mut reads = std::iter::once(node)
                     .chain(refinement.scorer.nears(node).iter().copied())
+                    .chain(refinement.scorer.common_uncles(node).iter().copied())
+                    .chain(refinement.scorer.incident_clusters(node).flat_map(|link| {
+                        [Some(link.vessel), link.other_external]
+                            .into_iter()
+                            .flatten()
+                    }))
                     .chain(peers[node].iter().copied())
                     .chain(
                         peers[node]
@@ -44,16 +49,27 @@ impl FlatTerms {
                             .flat_map(|&peer| peers[peer].iter().copied()),
                     )
                     .collect::<Vec<_>>();
+                refinement
+                    .scorer
+                    .add_positioned_frame_reads(node, &mut reads);
                 reads.sort_unstable();
                 reads.dedup();
                 reads
             })
             .collect();
-        let crossing_endpoints = peers.iter().map(|incident| !incident.is_empty()).collect();
-        Self {
-            dependencies,
-            crossing_endpoints,
-        }
+        Self { dependencies }
+    }
+
+    #[cfg(test)]
+    pub(super) fn reusable_terms(&self, base: &ScoredState, geometry: &[Geometry]) -> usize {
+        let changes = changed(&base.geometry, geometry);
+        base.terms
+            .as_ref()
+            .expect("prepared node terms")
+            .iter()
+            .zip(&self.dependencies)
+            .filter(|(term, deps)| !term.invalidated(deps, &changes))
+            .count()
     }
 
     pub(super) fn evaluate(
@@ -61,8 +77,9 @@ impl FlatTerms {
         refinement: &Refinement<'_>,
         geometry: &[Geometry],
         base: Option<&ScoredState>,
+        options: NodeScoreOptions,
         work: &mut Work,
-    ) -> Result<(GraphScore, Vec<TermScore>), Error> {
+    ) -> Result<(f64, Vec<TermScore>), Error> {
         let changes = base.map_or_else(Vec::new, |base| changed(&base.geometry, geometry));
         let mut terms = Vec::with_capacity(refinement.order.len());
         let mut total = 0.0;
@@ -76,8 +93,14 @@ impl FlatTerms {
                 term
             } else {
                 let used = work.0.used();
-                let value = refinement.graph_score_term(node, work, true)?;
-                let region = region(geometry, deps);
+                let value = refinement.graph_score_term(node, work, options)?;
+                let region = refinement.scorer.incident_clusters(node).fold(
+                    region(geometry, deps),
+                    |region, cluster| {
+                        let member = cluster.member_geometry(&refinement.nodes[cluster.vessel]);
+                        region.including(ObstructionBounds::new(Some(Bounds::from(&member))))
+                    },
+                );
                 TermScore {
                     value,
                     units: work.0.used() - used,
@@ -87,18 +110,7 @@ impl FlatTerms {
             total += term.value;
             terms.push(term);
         }
-        let crossings = match base {
-            Some(base)
-                if !changes
-                    .iter()
-                    .any(|change| self.crossing_endpoints[change.node]) =>
-            {
-                refinement.charge_crossings(work)?;
-                base.score.crossings
-            }
-            _ => refinement.crossings(work)?,
-        };
-        Ok((refinement.finish_graph_score(total, crossings), terms))
+        Ok((total, terms))
     }
 }
 

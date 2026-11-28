@@ -18,8 +18,33 @@ pub(crate) struct ClusterLink {
     pub other_external: Option<usize>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::sizeless) struct ClusterScoringGeometry {
+    vessel: usize,
+    member: i64,
+    arrangement: Arrangement,
+    geometry: [u64; 4],
+    other_external: Option<usize>,
+}
+
 impl ClusterLink {
-    pub(super) fn member_geometry(self, vessel: &NodeGeometry) -> NodeGeometry {
+    pub(super) fn scoring_geometry(self) -> ClusterScoringGeometry {
+        ClusterScoringGeometry {
+            vessel: self.vessel,
+            member: self.member,
+            arrangement: self.arrangement,
+            geometry: [
+                self.member_offset.x,
+                self.member_offset.y,
+                self.member_width,
+                self.member_height,
+            ]
+            .map(f64::to_bits),
+            other_external: self.other_external,
+        }
+    }
+
+    pub(in crate::sizeless) fn member_geometry(self, vessel: &NodeGeometry) -> NodeGeometry {
         NodeGeometry {
             id: self.member.to_string(),
             x: vessel.x + self.member_offset.x,
@@ -48,13 +73,14 @@ impl ClusterLink {
         }
     }
 
-    pub(super) fn penalty(
+    pub(super) fn penalized_distance(
         self,
         node: usize,
         [first, second]: [Bounds; 2],
         relative: i32,
         nodes: &[NodeGeometry],
         turn_cost: f64,
+        mut distance: f64,
     ) -> f64 {
         let [vessel, external] = if node == self.vessel {
             [first, second]
@@ -63,22 +89,21 @@ impl ClusterLink {
         };
         let direction = vessel.direction_relative_to(external);
         let side = self.side(direction);
-        let mut penalty = 0.0;
         if match self.arrangement {
             Arrangement::Row => matches!(relative, -2 | 2),
             Arrangement::Column => matches!(relative, 0 | 4),
         } {
-            penalty += 2.0 * turn_cost;
+            distance += 2.0 * turn_cost;
         }
         if let Some(other) = self.other_external
             && side != 0
             && self.side(vessel.direction_relative_to(Bounds::from(&nodes[other]))) == side
         {
-            penalty += turn_cost;
+            distance += turn_cost;
         }
         let a = vessel.center();
         let b = external.center();
-        penalty
+        distance
             + match (self.arrangement, direction) {
                 (Arrangement::Row, Some(0 | 4)) => (a.x - b.x).abs(),
                 (Arrangement::Column, Some(-2 | 2)) => (a.y - b.y).abs(),

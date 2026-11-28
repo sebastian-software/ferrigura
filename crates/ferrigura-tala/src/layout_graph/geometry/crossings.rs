@@ -2,11 +2,9 @@
 // Source: D2 b463ea5, internal/layoutgraph/segment_crossing.go.
 
 use crate::Point;
-use crate::limits::{Cancellation, WorkError, WorkGuard};
+use crate::limits::{Cancellation, WorkError, WorkGuard, scoring::SCORING_POLL_INTERVAL};
 
 pub(crate) mod graph;
-
-pub(crate) const SCORING_POLL_INTERVAL: usize = 64;
 
 /// Counts oriented segment crossings, excluding equal starts and equal ends.
 ///

@@ -264,7 +264,7 @@ impl Refinement<'_> {
     fn local_swap_score(&self, node: usize, work: &mut Work) -> Result<f64, Error> {
         let edge = self.scorer.score(node, &self.nodes, work)?;
         let symmetry = self.scorer.symmetry(node, &self.nodes, work)?;
-        Ok(edge - self.scorer.global_symmetry_credit(node, symmetry))
+        Ok(self.scorer.edge_length_term(node, edge, symmetry))
     }
 
     fn try_swap(
