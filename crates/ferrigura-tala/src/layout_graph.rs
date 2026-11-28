@@ -901,6 +901,7 @@ pub(crate) struct GroupedRoutingGeometry {
     pub clusters: Vec<crate::ovg_seed::flat_search::RoutingCluster>,
     pub order: CompoundRoutingOrder,
     pub trees: Vec<crate::ovg_seed::tree_routes::Connector>,
+    pub tree_labels: Vec<(usize, crate::route_output::Anchor, f64)>,
 }
 
 pub(crate) fn grouped_compound_routing_geometry(
@@ -934,6 +935,14 @@ pub(crate) fn grouped_compound_routing_geometry(
             &edges,
         )?
     };
+    let tree_labels = attachments
+        .iter()
+        .filter_map(|attachment| {
+            attachment
+                .hint
+                .map(|hint| (attachment.edge, hint, attachment.percentage))
+        })
+        .collect();
     let order = CompoundRoutingOrder::restored_grouped(translated, topology, &mut grouped)?;
     pad_grouped_compound(&mut grouped)?;
     let nodes = grouped
@@ -966,6 +975,7 @@ pub(crate) fn grouped_compound_routing_geometry(
         clusters,
         order,
         trees,
+        tree_labels,
     })
 }
 

@@ -34,6 +34,7 @@ pub struct ExistingLine<'a> {
 pub(crate) struct StraightPolicies<'a> {
     pub ranked: &'a [Option<usize>],
     pub clustered: &'a [Option<usize>],
+    pub fixed: &'a [bool],
 }
 
 #[derive(Debug, PartialEq)]
@@ -55,7 +56,7 @@ impl FlatSearch<'_> {
         routes: &mut [Vec<Point>],
         work: &mut usize,
     ) -> Result<(), Error> {
-        self.straight_edges_fallback_except(edges, routes, &[], &[], work)
+        self.straight_edges_fallback_except(edges, routes, &[], &[], &[], work)
     }
 
     pub(crate) fn straight_edges_fallback_except(
@@ -64,13 +65,18 @@ impl FlatSearch<'_> {
         routes: &mut [Vec<Point>],
         ranked: &[Option<usize>],
         clustered: &[Option<usize>],
+        fixed: &[bool],
         work: &mut usize,
     ) -> Result<(), Error> {
         self.straight_edges_fallback_for(
             edges,
             routes,
             0..edges.len(),
-            StraightPolicies { ranked, clustered },
+            StraightPolicies {
+                ranked,
+                clustered,
+                fixed,
+            },
             work,
         )
     }
@@ -90,10 +96,11 @@ impl FlatSearch<'_> {
         for index in requested {
             let edge = edges.get(index).ok_or(Error::InvalidGraph)?;
             step(work)?;
-            if policies
-                .ranked
-                .get(edge.owners[0])
-                .is_some_and(Option::is_some)
+            if policies.fixed.get(index) == Some(&true)
+                || policies
+                    .ranked
+                    .get(edge.owners[0])
+                    .is_some_and(Option::is_some)
                 || edge
                     .owners
                     .iter()

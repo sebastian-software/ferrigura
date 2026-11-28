@@ -338,7 +338,10 @@ impl FlatWorkspace {
             },
             &mut paths,
             &labeled,
-            &curved,
+            ShortcutInventory {
+                curved_edges: &curved,
+                ..ShortcutInventory::default()
+            },
             &captions.node_boxes,
             &captions.edge_labels,
         )?;
@@ -745,7 +748,7 @@ pub(crate) fn finish_positioned_routes(
     obstacles: RouteObstacles<'_>,
     paths: &mut [Vec<Point>],
     labeled: &[bool],
-    curved: &[bool],
+    inventory: ShortcutInventory<'_>,
     node_labels: &[Option<Box>],
     edge_labels: &[Option<RoutedLabel>],
 ) -> Result<(), Error> {
@@ -784,10 +787,6 @@ pub(crate) fn finish_positioned_routes(
                 },
             ))
             .collect::<Vec<_>>()
-    };
-    let inventory = ShortcutInventory {
-        curved_edges: curved,
-        ..ShortcutInventory::default()
     };
     let mut nudge_work = MAX_ROUTE_STAGE_WORK;
     nudge_edge_channels_with_obstacles(
@@ -923,6 +922,7 @@ fn balance_shaped_routes(
         &mut layout.edges,
         &texts,
         (&[], &[]),
+        &[],
     )?;
 
     let mut paths: Vec<_> = layout
@@ -950,6 +950,7 @@ pub(crate) fn balance_shape_ports(
         &[Option<usize>],
         &[Option<crate::layout_graph::leaf_clusters::Arrangement>],
     ),
+    tree_edges: &[bool],
 ) -> Result<(), Error> {
     let mut containers = vec![false; obstacles.nodes.len()];
     for &parent in obstacles.parents.iter().flatten() {
@@ -968,13 +969,14 @@ pub(crate) fn balance_shape_ports(
     let edge_policy: Vec<_> = obstacles
         .edges
         .iter()
-        .map(|edge| PositionedBalanceEdge {
+        .enumerate()
+        .map(|(index, edge)| PositionedBalanceEdge {
             owners: edge.owners,
             fixed_port: edge
                 .owners
                 .iter()
                 .any(|&owner| obstacles.port_shape(owner) == PortShape::Diamond),
-            tree: false,
+            tree: tree_edges.get(index) == Some(&true),
             curve: false,
             visible: true,
         })

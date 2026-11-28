@@ -40,8 +40,11 @@ if (values.ferrigura) {
     ['scope-attached-tier', [3, 8, 11], true],
     ['scope-attached-inbound', [3, 8, 11], true],
     ['external-detached-tree', [1, 6, 5], false],
+    ['scope-attached-labels', [3, 8, 11], true],
+    ['scope-attached-inbound-labels', [3, 8, 11], true],
+    ['external-detached-labels', [1, 6, 5], false],
   ]) {
-    const source = fileURLToPath(new URL(`corpus/scoped-trees/${name}.mmd`, import.meta.url));
+    const source = fileURLToPath(new URL(`fixtures/scoped-trees/${name}.mmd`, import.meta.url));
     const input = execFileSync(resolve(values.ferrigura), ['measure', source], options);
     for (const seed of [1, 2, 3]) {
       check(name, input, seed, counts, nested);

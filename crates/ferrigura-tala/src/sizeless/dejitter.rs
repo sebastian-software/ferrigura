@@ -7,7 +7,9 @@ use super::refinement::{Compound, cell_size, exact_overlap};
 use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, loop_reservations, overlaps_at};
 use super::{MAX_OPTIMIZATION_WORK, Work, order_ranks};
-use crate::layout_graph::{Component, CompoundRoutingOrder, LayoutGraph};
+use crate::layout_graph::{
+    Component, CompoundRoutingOrder, LayoutGraph, tree_preprocess::TreePreprocess,
+};
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
 const JITTER_THRESHOLD: f64 = 80.0;
@@ -102,7 +104,10 @@ pub fn dejitter_compound_routes_with_clusters(
         &routing_order,
         nodes,
         paths,
-        cluster_nodes,
+        DejitterTopology {
+            cluster_nodes,
+            ..DejitterTopology::default()
+        },
     )
 }
 
@@ -112,9 +117,10 @@ pub(crate) fn dejitter_compound_routes_in_order(
     routing_order: &CompoundRoutingOrder,
     nodes: &mut [NodeGeometry],
     paths: &mut [Vec<Point>],
-    cluster_nodes: &[bool],
+    topology: DejitterTopology<'_>,
 ) -> Result<bool, Error> {
-    let topology = translated.tree_preprocess()?;
+    let mut restored = TreePreprocess::from_authored(translated);
+    restored.containers.clone_from(&routing_order.children);
     if nodes.len() != translated.nodes.len()
         || nodes
             .iter()
@@ -137,7 +143,7 @@ pub(crate) fn dejitter_compound_routes_in_order(
     let mut scorer = EdgeCost::new(&measured.graph, nodes, cell_size(nodes), &indices)?;
     let parents: Vec<_> = translated.nodes.iter().map(|node| node.parent).collect();
     scorer.set_positioned_compound(&measured.node_ids, &parents, &indices, Vec::new())?;
-    let compound = Compound::new(translated, &topology, Vec::new(), Vec::new());
+    let compound = Compound::new(translated, &restored, Vec::new(), Vec::new());
     adjust_routes(
         &measured.graph,
         &measured.edge_owners,
@@ -147,10 +153,7 @@ pub(crate) fn dejitter_compound_routes_in_order(
         RouteAdjustment {
             scorer: &scorer,
             compound: Some((&compound, &routing_order.incident)),
-            topology: DejitterTopology {
-                cluster_nodes,
-                ..DejitterTopology::default()
-            },
+            topology,
         },
     )
 }

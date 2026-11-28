@@ -19,7 +19,7 @@ pub(crate) use ordinary::CaptionAlignment;
 use ordinary::clusters::ClusterSearch;
 pub(crate) use ordinary::place_new_edges;
 pub(crate) use ordinary::{CaptionPosition, initialized_caption, place_shaped_ordinary};
-pub(crate) use ordinary::{OrdinaryLabels, place_compound};
+pub(crate) use ordinary::{OrdinaryLabels, place_compound, place_compound_with_tree_hints};
 
 pub(crate) const PADDING: f64 = 5.0;
 const STROKE_WIDTH: f64 = 3.0;

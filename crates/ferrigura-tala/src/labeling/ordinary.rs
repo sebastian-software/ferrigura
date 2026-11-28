@@ -105,7 +105,21 @@ pub(crate) fn place_compound(
     clusters: &[RoutingCluster],
     cancellation: Cancellation<'_>,
 ) -> Result<OrdinaryLabels, Error> {
+    place_compound_with_tree_hints(graph, nodes, paths, clusters, None, cancellation)
+}
+
+pub(crate) fn place_compound_with_tree_hints(
+    graph: &LayoutGraph,
+    nodes: &[Box],
+    paths: &[Vec<Point>],
+    clusters: &[RoutingCluster],
+    tree_hints: Option<&[Option<EdgeCaptionLocation>]>,
+    cancellation: Cancellation<'_>,
+) -> Result<OrdinaryLabels, Error> {
     let mut work = LabelWork::new(cancellation, MAX_WORK)?;
+    if tree_hints.is_some_and(|hints| hints.len() != paths.len()) {
+        return Err(Error::InvalidGraph);
+    }
     if graph.edges.iter().any(|edge| edge.from == edge.to) {
         return Err(Error::UnsupportedGraph);
     }
@@ -129,7 +143,11 @@ pub(crate) fn place_compound(
         &node_labels,
         &edge_labels,
         &vec![None; paths.len()],
-        Some(Topology { graph, clusters }),
+        Some(Topology {
+            graph,
+            clusters,
+            tree_hints,
+        }),
         &mut work,
     )
 }
@@ -138,6 +156,7 @@ pub(crate) fn place_compound(
 struct Topology<'a> {
     graph: &'a LayoutGraph,
     clusters: &'a [RoutingCluster],
+    tree_hints: Option<&'a [Option<EdgeCaptionLocation>]>,
 }
 
 #[derive(Clone, Copy)]
@@ -259,7 +278,7 @@ fn place(
     let placement = Placement {
         paths,
         edge_labels,
-        previous: None,
+        previous: topology.and_then(|topology| topology.tree_hints),
         order,
         topology: graph,
         clusters,

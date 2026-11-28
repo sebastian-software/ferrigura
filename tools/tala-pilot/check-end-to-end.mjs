@@ -59,7 +59,7 @@ try {
       results.push({ name, status: 'geometry-mismatch', ...difference });
       continue;
     }
-    if (['nested-clusters', 'disconnected-compounds'].includes(dirname(name))) {
+    if (['nested-clusters', 'disconnected-compounds', 'scoped-trees'].includes(dirname(name))) {
       const seededDifference = compareCompoundSeeds(measured);
       if (seededDifference) {
         results.push({ name, ...seededDifference });

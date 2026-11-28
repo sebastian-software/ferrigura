@@ -1,0 +1,17 @@
+flowchart LR
+  subgraph Campus
+    direction LR
+    A --> X
+    A --> Y
+    B --> X
+    B --> Y
+    X --> Y
+    Y --> X
+
+  end
+  Outside["Outside"]
+  Trunk -->|verifies the branch release| Branch
+  Branch -->|verifies the first release| First
+  Branch -->|verifies the second release| Second
+  First -->|verifies the leaf1 release| Leaf1
+  Second -->|verifies the leaf2 release| Leaf2

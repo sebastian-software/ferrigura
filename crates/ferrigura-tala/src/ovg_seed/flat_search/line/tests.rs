@@ -159,6 +159,7 @@ fn straight_edges_fallback_commits_successful_replacement_and_publishes_atomical
                 &mut grouped,
                 &[],
                 &protected,
+                &[],
                 &mut unrestricted_work,
             )
             .unwrap();

@@ -15,9 +15,11 @@ use crate::flat::{
     balance_shape_ports, body_box, component_bounds, finish_positioned_routes, nearby_obstacle,
     ordinary_edge, trace_shape_ports,
 };
-use crate::labeling::{OrdinaryLabels, place_compound, place_new_edges};
+use crate::labeling::{
+    OrdinaryLabels, place_compound, place_compound_with_tree_hints, place_new_edges,
+};
 use crate::layout_graph::{
-    Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, Shape,
+    Component, CompoundRoutingOrder, Direction, LayoutGraph, OrientationTrial, Shape,
     compound_routing_bodies_for_trial, grouped_compound_routing_geometry,
     tree_preprocess::TreePreprocess,
 };
@@ -25,7 +27,7 @@ use crate::limits::Cancellation;
 use crate::ovg_seed::flat_search::{
     BranchTopology, DetourNode, DetourPolicy, FixedPath, FlatSearch, Flavor, HierarchyRouteNode,
     HierarchyRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteObstacles, RoutingCluster,
-    TextOwner, Weights, fix_cluster_edge_branching, refine_hierarchy_corridors,
+    ShortcutInventory, TextOwner, Weights, fix_cluster_edge_branching, refine_hierarchy_corridors,
     refine_hierarchy_fan_ports, refine_ordinary_detours_with_policy,
     reorder_duplicate_routes_with_cancellation, swap_ports,
 };
@@ -257,6 +259,19 @@ struct FinishedSeed {
 struct RoutingInventory {
     order: CompoundRoutingOrder,
     global: LayoutGraph,
+    trees: RouteTrees,
+}
+
+#[derive(Default)]
+struct RouteTrees {
+    connectors: Vec<tree_routes::Connector>,
+    /// Canonical graph node slots for route construction and Dejitter.
+    members: Vec<bool>,
+    solver_members: Vec<bool>,
+    /// Solver edge slots once routing has finished.
+    locked: Vec<bool>,
+    fixed: Vec<bool>,
+    hints: Vec<Option<EdgeCaptionLocation>>,
 }
 
 impl RoutingInventory {
@@ -266,7 +281,49 @@ impl RoutingInventory {
         } else {
             graph.reordered(&order.nodes, &order.edges)?
         };
-        Ok(Self { order, global })
+        Ok(Self {
+            order,
+            global,
+            trees: RouteTrees::default(),
+        })
+    }
+
+    fn install_trees(
+        &mut self,
+        connectors: Vec<tree_routes::Connector>,
+        labels: &[(usize, Anchor, f64)],
+    ) -> Result<(), Error> {
+        if connectors.is_empty() {
+            return Ok(());
+        }
+        let edges = indexed_slots(self.global.edges.len(), &self.order.edges);
+        let mut members = vec![false; self.global.nodes.len()];
+        let mut locked = vec![false; self.global.edges.len()];
+        let mut fixed = locked.clone();
+        let mut hints = vec![None; self.global.edges.len()];
+        for tree in &connectors {
+            let slot = edges[tree.edge].ok_or(Error::InvalidGraph)?;
+            members[tree.child] = true;
+            locked[slot] = true;
+            fixed[slot] = tree.fixed;
+        }
+        for &(edge, hint, percentage) in labels {
+            hints[edges[edge].ok_or(Error::InvalidGraph)?] = Some(EdgeCaptionLocation {
+                anchor: hint,
+                percentage,
+                fixed: false,
+            });
+        }
+        let solver_members = self.order.nodes.iter().map(|&node| members[node]).collect();
+        self.trees = RouteTrees {
+            connectors,
+            members,
+            solver_members,
+            locked,
+            fixed,
+            hints,
+        };
+        Ok(())
     }
 
     fn solver_clusters(&self, clusters: &[RoutingCluster]) -> Result<Vec<RoutingCluster>, Error> {
@@ -448,7 +505,13 @@ impl<'a> CompoundWorkspace<'a> {
             let mut fan_work = MAX_SELECTED_ROUTE_WORK;
             refine_hierarchy_fan_ports(input, &mut paths, &label_boxes, &mut fan_work)?;
         } else {
-            let fixed_edges = vec![false; edges.len()];
+            let unlocked;
+            let fixed_edges = if routing.trees.locked.is_empty() {
+                unlocked = vec![false; edges.len()];
+                &unlocked
+            } else {
+                &routing.trees.locked
+            };
             refine_ordinary_detours_with_policy(
                 &nodes,
                 &edges,
@@ -457,7 +520,7 @@ impl<'a> CompoundWorkspace<'a> {
                 &label_boxes,
                 DetourPolicy {
                     nodes: &detour_nodes,
-                    fixed_edges: &fixed_edges,
+                    fixed_edges,
                 },
                 &mut work,
             )?;
@@ -563,7 +626,7 @@ impl<'a> CompoundWorkspace<'a> {
                 RouteSubjects {
                     ranks: Some(&plan.levels),
                     clusters,
-                    ..RouteSubjects::default()
+                    trees: &routing.trees.connectors,
                 },
                 &mut work,
             )
@@ -578,8 +641,14 @@ impl<'a> CompoundWorkspace<'a> {
         let remapped = routing
             .solver_clusters(clusters)
             .map_err(|_| TrialFailure::Rejected)?;
-        let completion = complete(&routing.global, position, Some(&ranks), &remapped)
-            .map_err(|_| TrialFailure::Rejected)?;
+        let completion = complete(
+            &routing.global,
+            position,
+            Some(&ranks),
+            &remapped,
+            &routing.trees,
+        )
+        .map_err(|_| TrialFailure::Rejected)?;
         Self::attempt_result(
             Arc::clone(routing),
             seed,
@@ -632,6 +701,7 @@ impl<'a> CompoundWorkspace<'a> {
             paths,
             false,
             &remapped,
+            &routing.trees,
         )
         .map_err(|_| TrialFailure::Rejected)?;
         Self::attempt_result(
@@ -663,15 +733,17 @@ impl<'a> CompoundWorkspace<'a> {
                 seed,
                 &mut orientation,
             )?;
-            if !placed.trees.is_empty() {
+            if !self.admits_tree_completion(&placed.trees) {
                 return Err(Error::UnsupportedGraph);
             }
-            let routing = RoutingInventory::new(&self.translated, placed.order, true)?;
+            let mut routing = RoutingInventory::new(&self.translated, placed.order, true)?;
+            routing.install_trees(placed.trees, &placed.tree_labels)?;
             (placed.nodes, placed.clusters, Arc::new(routing))
         };
         let mut work = MAX_ROUTE_WORK;
         let subjects = RouteSubjects {
             clusters: &clusters,
+            trees: &routing.trees.connectors,
             ..RouteSubjects::default()
         };
         let mut paths = self.route(&routing.order, &nodes, subjects, &mut work)?;
@@ -686,14 +758,38 @@ impl<'a> CompoundWorkspace<'a> {
             &routing.order,
             &mut nodes,
             &mut paths,
-            &cluster_nodes,
+            crate::sizeless::dejitter::DejitterTopology {
+                cluster_nodes: &cluster_nodes,
+                tree_nodes: &routing.trees.members,
+                incident_order: None,
+            },
         )? {
             paths = self.route(&routing.order, &nodes, subjects, &mut work)?;
         }
         let layout = self.positioned_layout(&routing.order, &nodes, paths);
         let remapped = routing.solver_clusters(&clusters)?;
-        let completion = complete(&routing.global, layout, None, &remapped)?;
+        let completion = complete(&routing.global, layout, None, &remapped, &routing.trees)?;
         Self::attempt_result(routing, seed, completion, orientation, None, clusters)
+    }
+
+    fn admits_tree_completion(&self, trees: &[tree_routes::Connector]) -> bool {
+        if trees.is_empty() {
+            return true;
+        }
+        // Frame-edge abductions still diverge before routing with restored trees.
+        let graph = &self.translated;
+        if graph.edges.iter().any(|edge| {
+            let from = &graph.nodes[edge.from];
+            let to = &graph.nodes[edge.to];
+            from.parent != to.parent || !from.children.is_empty() || !to.children.is_empty()
+        }) {
+            return false;
+        }
+        // The detached bottom-to-top partition still differs after raw routing.
+        graph.direction != Some(Direction::Top)
+            || trees
+                .iter()
+                .all(|tree| graph.nodes[tree.child].parent.is_some())
     }
 
     fn positioned_layout(
@@ -1087,7 +1183,7 @@ pub fn complete_positioned_with_clusters(
         edges,
         evaluation,
         ..
-    } = complete(&graph, layout, None, &remapped)?;
+    } = complete(&graph, layout, None, &remapped, &RouteTrees::default())?;
     Ok(PositionedCompound {
         layout: Layout {
             nodes,
@@ -1300,6 +1396,7 @@ fn complete(
     mut layout: Layout,
     ranks: Option<&[Option<usize>]>,
     clusters: &[RoutingCluster],
+    trees: &RouteTrees,
 ) -> Result<Completion, Error> {
     crate::simplify::simplify_translated(graph, &mut layout)?;
     let mut paths = take_paths(&mut layout.edges);
@@ -1319,7 +1416,7 @@ fn complete(
         &connectors,
         &mut paths,
         ranks.unwrap_or(&[]),
-        &membership,
+        (&membership, &trees.fixed),
         &mut work,
     )?;
     for (edge, path) in layout.edges.iter_mut().zip(paths) {
@@ -1337,9 +1434,16 @@ fn complete(
             &mut layout.edges,
             &texts,
             (&membership, &arrangements),
+            &trees.locked,
         )?;
     } else {
-        crate::balance::balance_translated(graph, &mut layout, &membership, &arrangements)?;
+        crate::balance::balance_translated(
+            graph,
+            &mut layout,
+            &membership,
+            &arrangements,
+            &trees.locked,
+        )?;
     }
     let mut paths = take_paths(&mut layout.edges);
     if !clusters.is_empty() {
@@ -1381,7 +1485,7 @@ fn complete(
         crate::placement::routed_inventory::validate(graph, &layout.edges, &mut work)?;
     }
     let paths = take_paths(&mut layout.edges);
-    finish(graph, layout, paths, ranks.is_none(), clusters)
+    finish(graph, layout, paths, ranks.is_none(), clusters, trees)
 }
 
 fn reorder_compound_duplicates(
@@ -1414,9 +1518,17 @@ fn finish(
     mut paths: Vec<Vec<Point>>,
     finish_channels: bool,
     clusters: &[RoutingCluster],
+    trees: &RouteTrees,
 ) -> Result<Completion, Error> {
     let bodies: Vec<_> = layout.nodes.iter().map(body_box).collect();
-    let captions = place_compound(graph, &bodies, &paths, clusters, Cancellation::None)?;
+    let captions = place_compound_with_tree_hints(
+        graph,
+        &bodies,
+        &paths,
+        clusters,
+        (!trees.hints.is_empty()).then_some(trees.hints.as_slice()),
+        Cancellation::None,
+    )?;
     if finish_channels {
         let topology = PositionedTopology::new(graph);
         let connectors = ordinary_edges(graph);
@@ -1430,7 +1542,11 @@ fn finish(
             topology.obstacles(&layout.nodes, &connectors),
             &mut paths,
             &labeled,
-            &curved,
+            ShortcutInventory {
+                curved_edges: &curved,
+                tree_nodes: &trees.solver_members,
+                ..ShortcutInventory::default()
+            },
             &captions.node_boxes,
             &captions.edge_labels,
         )?;
@@ -1615,12 +1731,12 @@ impl PositionedTopology {
         edges: &[OrdinaryEdge],
         paths: &mut [Vec<Point>],
         ranks: &[Option<usize>],
-        clustered: &[Option<usize>],
+        (clustered, fixed): (&[Option<usize>], &[bool]),
         work: &mut usize,
     ) -> Result<(), Error> {
         let visibility = self.visibility(nodes)?;
         self.search(&visibility, nodes, &vec![None; nodes.len()])?
-            .straight_edges_fallback_except(edges, paths, ranks, clustered, work)
+            .straight_edges_fallback_except(edges, paths, ranks, clustered, fixed, work)
     }
 }
 

@@ -295,10 +295,12 @@ pub(crate) fn balance_translated(
     layout: &mut Layout,
     membership: &[Option<usize>],
     arrangements: &[Option<Arrangement>],
+    tree_edges: &[bool],
 ) -> Result<(), Error> {
     validate_geometry(layout)?;
     if graph.nodes.len() != layout.nodes.len()
         || graph.edges.len() != layout.edges.len()
+        || !tree_edges.is_empty() && tree_edges.len() != layout.edges.len()
         || graph
             .nodes
             .iter()
@@ -314,7 +316,11 @@ pub(crate) fn balance_translated(
     )?;
     balance_positioned(
         layout,
-        graph.edges.iter().map(|edge| edge.from == edge.to),
+        graph
+            .edges
+            .iter()
+            .enumerate()
+            .map(|(index, edge)| edge.from == edge.to || tree_edges.get(index) == Some(&true)),
         ClusterBalance {
             edge_clusters: &edge_clusters,
             arrangements,
