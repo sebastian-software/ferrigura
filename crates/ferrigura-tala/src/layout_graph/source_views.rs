@@ -165,6 +165,7 @@ pub(crate) struct ClusterId(pub(crate) usize);
 pub(crate) struct ClusterView {
     pub(crate) vessel: Option<usize>,
     pub(crate) nodes: Vec<usize>,
+    pub(crate) abductions: Vec<SourceEdgeAbduction>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -354,6 +355,12 @@ impl GraphArena {
 
     pub(crate) fn clusters(&self, view: ViewId) -> &HashMap<usize, ClusterId> {
         self.tables.clusters.get(self.view(view).entities.clusters)
+    }
+
+    pub(crate) fn clusters_mut(&mut self, view: ViewId) -> &mut HashMap<usize, ClusterId> {
+        self.tables
+            .clusters
+            .get_mut(self.views[view.0].entities.clusters)
     }
 
     pub(crate) fn trees(&self, view: ViewId) -> &HashMap<Option<usize>, Vec<TreeId>> {

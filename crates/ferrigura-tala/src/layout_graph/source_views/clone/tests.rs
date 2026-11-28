@@ -65,6 +65,7 @@ fn clone_rejects_cluster_and_sequence_vessel_key_mismatch() {
             original.cluster_records.push(ClusterView {
                 vessel: Some(1),
                 nodes: Vec::new(),
+                abductions: Vec::new(),
             });
             original
                 .tables
@@ -155,6 +156,7 @@ fn clone_rebinds_groups_and_trees_and_keeps_only_active_nodes() {
     original.cluster_records.push(ClusterView {
         vessel: Some(1),
         nodes: vec![2, 3],
+        abductions: Vec::new(),
     });
     original
         .tables
@@ -238,6 +240,7 @@ fn clone_preserves_shared_inactive_group_vessel_as_hub_spoke() {
     original.cluster_records.push(ClusterView {
         vessel: Some(3),
         nodes: vec![0, 1],
+        abductions: Vec::new(),
     });
     original
         .tables
@@ -335,4 +338,57 @@ fn clone_rebinds_the_sequence_owner_and_current_and_original_edge_ends() {
         (Some(4), Some(1))
     );
     assert!(cloned.sequence_edge_facts[&abduction.edge].styled);
+}
+
+#[test]
+fn clones_cluster_abductions_as_independent_owned_edge_records() {
+    let mut original = arena(3, &[[2, 0]]);
+    let root = original.root();
+    original.view_mut(root).nodes = vec![0, 2];
+    original.containers_mut(root).insert(None, vec![0, 2]);
+    original.ordered_graph.roots = vec![0, 2];
+    original.node_state[1].cluster = Some(ClusterId(0));
+    original.node_state[2].is_cluster_vessel = true;
+    original.clusters_mut(root).insert(2, ClusterId(0));
+    original.cluster_records.push(ClusterView {
+        vessel: Some(2),
+        nodes: vec![1],
+        abductions: vec![SourceEdgeAbduction {
+            edge: 0,
+            original_from: Some(1),
+            original_to: None,
+            current_from: Some(2),
+            current_to: Some(0),
+        }],
+    });
+
+    let mut cloned = original
+        .clone_source_view(root, Some(Cancellation::None))
+        .unwrap();
+    let root = cloned.root();
+    let group = &cloned.cluster_records[0];
+    let [record] = group.abductions.as_slice() else {
+        panic!("expected one abduction");
+    };
+    let node_id = |slot: usize| cloned.ordered_graph.nodes[slot].id;
+    assert_eq!(record.edge, cloned.view(root).edges[0]);
+    assert_eq!(record.current_from, group.vessel);
+    assert_eq!(record.original_from.map(node_id), Some(2));
+    assert_eq!(record.current_from.map(node_id), Some(3));
+    assert_eq!(record.current_to.map(node_id), Some(1));
+
+    let child = cloned.new_view();
+    cloned.copy_entities_from(child, root);
+    let mut scope = cloned.abduct_container_edges(root, None, child);
+    assert_eq!(scope, cloned.cluster_records[0].abductions);
+    assert!(cloned.restore_edge_abductions(root, &mut scope).is_empty());
+    assert_eq!(scope[0].original_from, scope[0].current_from);
+    assert_ne!(
+        scope[0].original_from,
+        cloned.cluster_records[0].abductions[0].original_from
+    );
+    assert_eq!(
+        original.cluster_records[0].abductions[0].original_from,
+        Some(1)
+    );
 }

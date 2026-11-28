@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-use super::{GraphArena, ViewId};
+use super::{GraphArena, SourceEdgeAbduction, ViewId};
 use crate::layout_graph::{MAX_EDGES, MAX_NODES};
 use crate::limits::{
     Cancellation, MAX_ENGINE_WORK_UNITS, MAX_POSITIONED_ROUTE_POINTS, MAX_TOPOLOGY_DEPTH,
@@ -127,6 +127,20 @@ impl Inventory<'_, '_> {
         Ok(())
     }
 
+    fn queue_abductions(
+        &mut self,
+        records: &Vec<SourceEdgeAbduction>,
+        pending: &mut Vec<SourceEdgeAbduction>,
+    ) -> Result<(), PreflightError> {
+        self.spare(records)?;
+        for record in records {
+            self.charge_references(1)?;
+            self.guard.step()?;
+            pending.push(*record);
+        }
+        Ok(())
+    }
+
     fn forest_records(&mut self, roots: &Vec<super::TreeId>) -> Result<(), PreflightError> {
         self.spare(roots)?;
         for tree in roots {
@@ -181,12 +195,29 @@ impl Inventory<'_, '_> {
         }
 
         let mut cursor = [0; 5];
-        while let Some((kind, index)) = cursor.iter().enumerate().find_map(|(kind, &cursor)| {
-            self.lists[kind]
-                .get(cursor)
-                .copied()
-                .map(|entry| (kind, entry))
-        }) {
+        let mut abductions: Vec<SourceEdgeAbduction> = Vec::new();
+        let mut next_abduction = 0;
+        loop {
+            let next = cursor.iter().enumerate().find_map(|(kind, &cursor)| {
+                self.lists[kind]
+                    .get(cursor)
+                    .copied()
+                    .map(|entry| (kind, entry))
+            });
+            if next.is_none_or(|(kind, _)| kind == TREES)
+                && let Some(abduction) = abductions.get(next_abduction)
+            {
+                next_abduction += 1;
+                self.record(Record::Edge(abduction.edge))?;
+                self.node(abduction.original_from)?;
+                self.node(abduction.original_to)?;
+                self.node(abduction.current_from)?;
+                self.node(abduction.current_to)?;
+                continue;
+            }
+            let Some((kind, index)) = next else {
+                break;
+            };
             cursor[kind] += 1;
             match kind {
                 NODES => {
@@ -230,8 +261,7 @@ impl Inventory<'_, '_> {
                             .ok_or(PreflightError::MissingRecord("cluster vessel"))?,
                     ))?;
                     self.nodes(&cluster.nodes)?;
-                    // The Go validator polls at the (currently empty) abduction list.
-                    self.guard.check()?;
+                    self.queue_abductions(&cluster.abductions, &mut abductions)?;
                 }
                 3 => {
                     let sequence = &arena.sequence_records[index];
@@ -240,8 +270,9 @@ impl Inventory<'_, '_> {
                             .vessel
                             .ok_or(PreflightError::MissingRecord("sequence vessel"))?,
                     ))?;
+                    self.node(sequence.container)?;
                     self.nodes(&sequence.nodes)?;
-                    self.guard.check()?;
+                    self.queue_abductions(&sequence.abductions, &mut abductions)?;
                 }
                 TREES => {
                     let tree = &arena.tree_records[index];

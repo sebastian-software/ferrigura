@@ -31,6 +31,7 @@ fn fixture(capacity: usize) -> GraphArena {
     arena.cluster_records.push(ClusterView {
         vessel: Some(4),
         nodes: vec![2],
+        abductions: Vec::new(),
     });
     arena
         .tables

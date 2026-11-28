@@ -79,7 +79,13 @@ struct RuntimeObjects {
     clusters: Queue<usize>,
     sequences: Queue<usize>,
     trees: Queue<usize>,
-    abductions: Queue<(usize, usize)>,
+    abductions: Queue<(AbductionOwner, usize)>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum AbductionOwner {
+    Cluster(usize),
+    Sequence(usize),
 }
 
 impl GraphArena {
@@ -333,6 +339,14 @@ impl GraphArena {
                 objects.node(cluster.vessel, work)?;
                 objects.node(None, work)?;
                 objects.node_list(&cluster.nodes, work)?;
+                for index in 0..cluster.abductions.len() {
+                    objects.abductions.record(
+                        Some((AbductionOwner::Cluster(slot), index)),
+                        MAX_EDGES,
+                        "edge-abduction",
+                        work,
+                    )?;
+                }
             } else if let Some(slot) = objects.sequences.next() {
                 let sequence = self
                     .sequence_records
@@ -343,7 +357,7 @@ impl GraphArena {
                 objects.node_list(&sequence.nodes, work)?;
                 for index in 0..sequence.abductions.len() {
                     objects.abductions.record(
-                        Some((slot, index)),
+                        Some((AbductionOwner::Sequence(slot), index)),
                         MAX_EDGES,
                         "edge-abduction",
                         work,
@@ -360,8 +374,15 @@ impl GraphArena {
                 for &child in &tree.children {
                     objects.tree(Some(child), work)?;
                 }
-            } else if let Some((sequence, index)) = objects.abductions.next() {
-                let abduction = &self.sequence_records[sequence].abductions[index];
+            } else if let Some((owner, index)) = objects.abductions.next() {
+                let abduction = match owner {
+                    AbductionOwner::Cluster(cluster) => {
+                        &self.cluster_records[cluster].abductions[index]
+                    }
+                    AbductionOwner::Sequence(sequence) => {
+                        &self.sequence_records[sequence].abductions[index]
+                    }
+                };
                 objects.edge(Some(abduction.edge), work)?;
                 for node in [
                     abduction.original_from,

@@ -183,6 +183,7 @@ impl GraphState {
                 &objects.clusters.order,
                 |cluster| ClusterView {
                     nodes: copy_slice(&cluster.nodes),
+                    abductions: copy_slice(&cluster.abductions),
                     ..*cluster
                 },
             ),

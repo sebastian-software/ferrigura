@@ -17,6 +17,55 @@ struct ChildEndpoint {
     descendant: Option<usize>,
 }
 
+struct GroupAbductions(Vec<Option<SourceEdgeAbduction>>);
+
+impl GroupAbductions {
+    fn from_view(arena: &GraphArena, view: ViewId) -> Self {
+        let mut clusters: Vec<_> = arena.clusters(view).values().copied().collect();
+        let mut sequences: Vec<_> = arena.sequences(view).values().copied().collect();
+        // Preserve each group's recorded abduction order. Traversal of the
+        // separate Go group maps is unspecified; the arena uses insertion order.
+        clusters.sort_unstable_by_key(|id| id.0);
+        sequences.sort_unstable_by_key(|id| id.0);
+        Self(
+            clusters
+                .into_iter()
+                .flat_map(|id| &arena.cluster_records[id.0].abductions)
+                .chain(
+                    sequences
+                        .into_iter()
+                        .flat_map(|id| &arena.sequence_records[id.0].abductions),
+                )
+                .copied()
+                .map(Some)
+                .collect(),
+        )
+    }
+
+    fn take_matching(
+        &mut self,
+        from: Option<usize>,
+        to: Option<usize>,
+    ) -> Option<SourceEdgeAbduction> {
+        for entry in &mut self.0 {
+            if entry.is_some_and(|abduction| {
+                abduction.current_from == from && abduction.current_to == to
+            }) {
+                return entry.take();
+            }
+        }
+        None
+    }
+}
+
+fn inherit_original(group: SourceEdgeAbduction, scope: &mut SourceEdgeAbduction) {
+    if group.original_from.is_some() {
+        scope.original_from = group.original_from;
+    } else {
+        scope.original_to = group.original_to;
+    }
+}
+
 impl GraphArena {
     /// Projects the source view's edges onto the direct children of a placement
     /// scope. Current endpoint slots address the shared edge records.
@@ -31,6 +80,7 @@ impl GraphArena {
             .get(&container)
             .cloned()
             .unwrap_or_default();
+        let mut inherited = GroupAbductions::from_view(self, source);
         let mut abductions = Vec::new();
         for edge in self.view(source).edges.clone() {
             let record = &self.ordered_graph.edges[edge];
@@ -52,6 +102,17 @@ impl GraphArena {
                 self.remove_edge_incidence(to, edge);
             } else if from_child.direct && to_child.direct {
                 self.add_edge_to_view(target, edge);
+                if let Some(group) = inherited.take_matching(Some(from), Some(to)) {
+                    let mut abduction = SourceEdgeAbduction {
+                        edge,
+                        original_from: None,
+                        original_to: None,
+                        current_from: Some(from),
+                        current_to: Some(to),
+                    };
+                    inherit_original(group, &mut abduction);
+                    abductions.push(abduction);
+                }
             } else {
                 let (new_from, new_to) = match (from_child, to_child) {
                     (
@@ -96,7 +157,34 @@ impl GraphArena {
                 self.add_edge_to_view(target, edge);
             }
         }
+        for abduction in &mut abductions {
+            let (from, to) = match (abduction.original_from, abduction.original_to) {
+                (None, to) => (abduction.current_from, to),
+                (from, None) => (from, abduction.current_to),
+                pair => pair,
+            };
+            if let Some(group) = inherited.take_matching(from, to) {
+                inherit_original(group, abduction);
+            }
+        }
         abductions
+    }
+
+    /// Reapplies temporary endpoints after scoped orientation uses authored edges.
+    pub(crate) fn apply_edge_abductions(&mut self, abductions: &[SourceEdgeAbduction]) {
+        for abduction in abductions {
+            if let (Some(original), Some(current)) =
+                (abduction.original_from, abduction.current_from)
+                && original != current
+            {
+                self.reconnect_edge(abduction.edge, current, Endpoint::From);
+            }
+            if let (Some(original), Some(current)) = (abduction.original_to, abduction.current_to)
+                && original != current
+            {
+                self.reconnect_edge(abduction.edge, current, Endpoint::To);
+            }
+        }
     }
 
     /// Restores only abductions whose authored endpoints are both owned by this

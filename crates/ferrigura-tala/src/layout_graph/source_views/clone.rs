@@ -23,7 +23,7 @@ pub(crate) enum CloneError {
     DuplicateEdgeId(i64),
     VesselKey(&'static str),
     SequenceSteps,
-    SequenceAbduction(i64),
+    GroupAbduction(i64),
     ContainerRows,
     ContainerChild,
     HubSpoke,
@@ -163,7 +163,7 @@ impl CloneProjection<'_> {
             self.target.views[0].edges.push(edge);
         }
         self.copy_containers(source_entities, target, work)?;
-        for vessel in cluster_order.into_iter().flatten() {
+        for &vessel in cluster_order.iter().flatten() {
             work.step()?;
             let record = &self.source.cluster_records[clusters[&vessel].0];
             if record.vessel != Some(vessel) {
@@ -180,6 +180,7 @@ impl CloneProjection<'_> {
             self.target.cluster_records.push(ClusterView {
                 vessel: Some(vessel),
                 nodes,
+                abductions: Vec::new(),
             });
             self.target
                 .tables
@@ -247,45 +248,20 @@ impl CloneProjection<'_> {
                 .get_mut(target.hubs)
                 .insert(owner, spokes);
         }
+        for vessel in cluster_order.into_iter().flatten() {
+            let record = &self.source.cluster_records[clusters[&vessel].0];
+            let target_vessel = self.nodes[&self.source.ordered_graph.nodes[vessel].id].1;
+            let target_cluster = self.target.tables.clusters.get(target.clusters)[&target_vessel];
+            self.target.cluster_records[target_cluster.0].abductions =
+                self.copy_abductions(&record.abductions, work)?;
+        }
         for vessel in sequence_order.into_iter().flatten() {
             let record = &self.source.sequence_records[sequences[&vessel].0];
-            if record.abductions.is_empty() {
-                continue;
-            }
             let target_vessel = self.nodes[&self.source.ordered_graph.nodes[vessel].id].1;
             let target_sequence =
                 self.target.tables.sequences.get(target.sequences)[&target_vessel];
-            let mut abductions = Vec::with_capacity(record.abductions.len());
-            for &abduction in &record.abductions {
-                work.step()?;
-                let source_edge_id = self.source.ordered_graph.edges[abduction.edge].id;
-                let edge = self
-                    .edges
-                    .get(&abduction.edge)
-                    .or_else(|| self.edge_slots_by_id.get(&source_edge_id))
-                    .copied()
-                    .ok_or(CloneError::SequenceAbduction(source_edge_id))?;
-                abductions.push(SourceEdgeAbduction {
-                    edge,
-                    original_from: abduction
-                        .original_from
-                        .map(|node| self.resolve(node, work))
-                        .transpose()?,
-                    original_to: abduction
-                        .original_to
-                        .map(|node| self.resolve(node, work))
-                        .transpose()?,
-                    current_from: abduction
-                        .current_from
-                        .map(|node| self.resolve(node, work))
-                        .transpose()?,
-                    current_to: abduction
-                        .current_to
-                        .map(|node| self.resolve(node, work))
-                        .transpose()?,
-                });
-            }
-            self.target.sequence_records[target_sequence.0].abductions = abductions;
+            self.target.sequence_records[target_sequence.0].abductions =
+                self.copy_abductions(&record.abductions, work)?;
         }
         self.copy_trees(source_entities, target, work)?;
 
@@ -461,6 +437,34 @@ impl CloneProjection<'_> {
         self.edges.insert(edge, cloned);
         self.target.ordered_graph.edges.push(record);
         Ok(cloned)
+    }
+
+    fn copy_abductions(
+        &self,
+        records: &[SourceEdgeAbduction],
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Vec<SourceEdgeAbduction>, CloneError> {
+        let mut abductions = Vec::with_capacity(records.len());
+        for &record in records {
+            work.step()?;
+            let source_edge_id = self.source.ordered_graph.edges[record.edge].id;
+            let edge = self
+                .edges
+                .get(&record.edge)
+                .or_else(|| self.edge_slots_by_id.get(&source_edge_id))
+                .copied()
+                .ok_or(CloneError::GroupAbduction(source_edge_id))?;
+            let mut resolve =
+                |node: Option<usize>| node.map(|node| self.resolve(node, work)).transpose();
+            abductions.push(SourceEdgeAbduction {
+                edge,
+                original_from: resolve(record.original_from)?,
+                original_to: resolve(record.original_to)?,
+                current_from: resolve(record.current_from)?,
+                current_to: resolve(record.current_to)?,
+            });
+        }
+        Ok(abductions)
     }
 
     fn copy_containers(

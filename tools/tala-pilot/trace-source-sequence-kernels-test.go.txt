@@ -272,6 +272,30 @@ func TestPilotSourceAddSequences(t *testing.T) {
 		captureSourceAddSequences(t, "reverse-container-order", g, 2)
 	}
 	{
+		g := layoutgraph.NewGraph()
+		outside := create(g, nil, 10, false)
+		steps := line(g, nil, 1)
+		edge(g, outside, steps[0])
+		edge(g, outside, steps[1])
+		captureSourceAddSequences(t, "parallel-inherited-edges", g, 7)
+	}
+	{
+		g := layoutgraph.NewGraph()
+		center := create(g, nil, 1, false)
+		left := create(g, nil, 2, false)
+		right := create(g, nil, 3, false)
+		center.TopLeft, left.TopLeft, right.TopLeft = geo.NewPoint(0, 100), geo.NewPoint(80, 80), geo.NewPoint(80, 120)
+		g.Connect(center, left).ID = 1
+		g.Connect(center, right).ID = 2
+		if err := AddClusters(t.Context(), g, 1, rand.New(rand.NewSource(1))); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Clusters) != 1 {
+			t.Fatalf("cluster abduction witness got %d clusters", len(g.Clusters))
+		}
+		captureSourceAddSequences(t, "inherited-source-cluster", g, 1)
+	}
+	{
 		const seed = 19
 		g := layoutgraph.NewGraph()
 		create(g, nil, rand.New(rand.NewSource(seed)).Int63(), false)
@@ -330,14 +354,30 @@ func captureSourceAddSequences(t *testing.T, name string, g *layoutgraph.Graph, 
 		rememberedIDs[seq] = len(remembered)
 		remembered = append(remembered, map[string]any{"vessel": seen[vessel], "nodes": pilotIndexed(seq.Nodes, seen), "container": pilotOptionalIndex(seq.Container, seen)})
 	}
+	for _, vessel := range g.ClusterOrder() {
+		addNode(vessel)
+		for _, node := range g.Clusters[vessel].Nodes {
+			addNode(node)
+		}
+	}
 	originalEdges := slices.Clone(g.Edges)
 	edges := map[*layoutgraph.Edge]int{}
 	for i, e := range originalEdges {
 		edges[e] = i
 	}
 	input := pilotSequenceInput(g, nodes, seen, originalEdges, edges, rememberedIDs)
+	clusterInput := []any{}
+	for _, vessel := range g.ClusterOrder() {
+		cluster := g.Clusters[vessel]
+		clusterInput = append(clusterInput, map[string]any{
+			"vessel": seen[vessel], "nodes": pilotIndexed(cluster.Nodes, seen),
+			"abductions": pilotPlacementAbductionRecords(cluster.EdgeAbductions, seen, edges),
+		})
+	}
+	input["clusters"] = clusterInput
 	input["remembered"] = remembered
 	input["seed"] = seed
+	input["checkPlacementAbductions"] = true
 	in, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
@@ -351,6 +391,7 @@ func captureSourceAddSequences(t *testing.T, name string, g *layoutgraph.Graph, 
 	}
 	out := pilotSequenceOutput(g, nodes, seen, originalEdges, edges)
 	out["nextDraw"] = fmt.Sprint(rng.Int63())
+	out["placementAbductions"] = pilotPlacementAbductions(g, nodes, seen, originalEdges, edges)
 	payload, err := json.Marshal(map[string]any{"name": name, "input": string(in), "expected": out})
 	if err != nil {
 		t.Fatal(err)
@@ -495,4 +536,48 @@ func TestPilotSourceAddSequencesSnapshotCancellation(t *testing.T) {
 		fmt.Printf("TALA_SOURCE_ADD_SEQUENCES_CANCELLATION preflight=%d at=%d polls=%d installed=%t final=%d next=%d\n",
 			probe.polls, at, ctx.polls, ctx.installed, len(g.Sequences), random.Int63())
 	}
+}
+
+func pilotPlacementAbductions(g *layoutgraph.Graph, nodes []*layoutgraph.Node, nodeSlots map[*layoutgraph.Node]int, originalEdges []*layoutgraph.Edge, edgeSlots map[*layoutgraph.Edge]int) map[string]any {
+	view := layoutgraph.NewGraph()
+	view.CopyEntitiesFrom(g)
+	for _, node := range g.Containers[nil] {
+		view.AddNodeUnchecked(node)
+	}
+	abductions := g.AbductEdges(nil, view)
+	before := pilotPlacementAbductionState(nodes, nodeSlots, originalEdges, edgeSlots, abductions)
+	remaining := g.RestoreEdgeAbductions(abductions)
+	after := pilotPlacementAbductionState(nodes, nodeSlots, originalEdges, edgeSlots, abductions)
+	g.ApplyEdgeAbductions(abductions)
+	reapplied := pilotPlacementAbductionState(nodes, nodeSlots, originalEdges, edgeSlots, abductions)
+	return map[string]any{
+		"viewEdges": pilotIndexed(view.Edges, edgeSlots), "beforeRestore": before,
+		"afterRestore": after, "reapplied": reapplied,
+		"remaining": pilotPlacementAbductionRecords(remaining, nodeSlots, edgeSlots),
+	}
+}
+
+func pilotPlacementAbductionState(nodes []*layoutgraph.Node, nodeSlots map[*layoutgraph.Node]int, originalEdges []*layoutgraph.Edge, edgeSlots map[*layoutgraph.Edge]int, abductions []*layoutgraph.EdgeAbduction) map[string]any {
+	links := [][2]int{}
+	for _, edge := range originalEdges {
+		links = append(links, [2]int{nodeSlots[edge.From], nodeSlots[edge.To]})
+	}
+	incidence := [][]int{}
+	for _, node := range nodes {
+		incidence = append(incidence, pilotIndexed(node.Edges, edgeSlots))
+	}
+	return map[string]any{"edges": links, "incidence": incidence,
+		"abductions": pilotPlacementAbductionRecords(abductions, nodeSlots, edgeSlots)}
+}
+
+func pilotPlacementAbductionRecords(abductions []*layoutgraph.EdgeAbduction, nodeSlots map[*layoutgraph.Node]int, edgeSlots map[*layoutgraph.Edge]int) []any {
+	result := []any{}
+	for _, a := range abductions {
+		result = append(result, map[string]any{
+			"edge":     edgeSlots[a.Edge],
+			"original": [2]any{pilotOptionalIndex(a.OriginallyFrom, nodeSlots), pilotOptionalIndex(a.OriginallyTo, nodeSlots)},
+			"current":  [2]any{pilotOptionalIndex(a.CurrentFrom, nodeSlots), pilotOptionalIndex(a.CurrentTo, nodeSlots)},
+		})
+	}
+	return result
 }

@@ -66,6 +66,7 @@ fn make_shared_rows(arena: &mut GraphArena) {
     arena.cluster_records.push(ClusterView {
         vessel: Some(3),
         nodes: Vec::new(),
+        abductions: Vec::new(),
     });
     arena
         .tables

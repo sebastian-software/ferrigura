@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use super::{StepPaint, add_sequences};
 use crate::go_rand::GoRand;
 use crate::layout_graph::source_views::{
-    GraphArena, SequenceEdgeFacts, SequenceId, SequenceView, SourceEdgeAbduction, ViewId,
+    ClusterId, ClusterView, GraphArena, SequenceEdgeFacts, SequenceId, SequenceView,
+    SourceEdgeAbduction, ViewId,
 };
 use crate::layout_graph::{LayoutGraph, MAX_EDGES, MAX_NODES};
 use crate::limits::Cancellation;
@@ -23,6 +24,10 @@ pub struct AddSequencesRequest {
     active_nodes: Vec<usize>,
     edge_facts: HashMap<usize, SequenceEdgeFacts>,
     remembered: Vec<Remembered>,
+    #[serde(default)]
+    check_placement_abductions: bool,
+    #[serde(default)]
+    clusters: Vec<SourceCluster>,
 }
 
 #[derive(Deserialize)]
@@ -44,6 +49,13 @@ struct Remembered {
     container: Option<usize>,
 }
 
+#[derive(Deserialize)]
+struct SourceCluster {
+    vessel: usize,
+    nodes: Vec<usize>,
+    abductions: Vec<AbductionCapture>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddSequencesCapture {
@@ -54,6 +66,25 @@ pub struct AddSequencesCapture {
     edges: Vec<[usize; 2]>,
     containers: Vec<(Option<usize>, Vec<usize>)>,
     sequences: Vec<SequenceCapture>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    placement_abductions: Option<PlacementAbductionCapture>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlacementAbductionCapture {
+    view_edges: Vec<usize>,
+    before_restore: PlacementEdgeCapture,
+    after_restore: PlacementEdgeCapture,
+    reapplied: PlacementEdgeCapture,
+    remaining: Vec<AbductionCapture>,
+}
+
+#[derive(Serialize)]
+struct PlacementEdgeCapture {
+    edges: Vec<[usize; 2]>,
+    incidence: Vec<Vec<usize>>,
+    abductions: Vec<AbductionCapture>,
 }
 
 #[derive(Serialize)]
@@ -75,11 +106,21 @@ struct SequenceCapture {
     abductions: Vec<AbductionCapture>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 struct AbductionCapture {
     edge: usize,
     original: [Option<usize>; 2],
     current: [Option<usize>; 2],
+}
+
+impl From<&SourceEdgeAbduction> for AbductionCapture {
+    fn from(abduction: &SourceEdgeAbduction) -> Self {
+        Self {
+            edge: abduction.edge,
+            original: [abduction.original_from, abduction.original_to],
+            current: [abduction.current_from, abduction.current_to],
+        }
+    }
 }
 
 /// Replays the pinned grouping stage over an ordered source graph snapshot.
@@ -102,6 +143,19 @@ pub fn add_sequences_checkpoint(input: AddSequencesRequest) -> Result<AddSequenc
             node.parent.is_some_and(|node| node >= nodes)
                 || node.children.iter().any(|&node| node >= nodes)
                 || node.incident_edges.iter().any(|&edge| edge >= edges)
+        })
+        || input.clusters.iter().any(|cluster| {
+            cluster.vessel >= nodes
+                || cluster.nodes.iter().any(|&node| node >= nodes)
+                || cluster.abductions.iter().any(|abduction| {
+                    abduction.edge >= edges
+                        || abduction
+                            .original
+                            .into_iter()
+                            .chain(abduction.current)
+                            .flatten()
+                            .any(|node| node >= nodes)
+                })
         })
         || input
             .node_state
@@ -134,6 +188,37 @@ pub fn add_sequences_checkpoint(input: AddSequencesRequest) -> Result<AddSequenc
         node.step_paint = state.step_paint;
         node.sequence = state.sequence.map(SequenceId);
     }
+    for cluster in input.clusters {
+        let id = ClusterId(arena.cluster_records.len());
+        if arena
+            .clusters_mut(root)
+            .insert(cluster.vessel, id)
+            .is_some()
+        {
+            return Err(Error::InvalidGraph);
+        }
+        arena.node_state[cluster.vessel].is_cluster_vessel = true;
+        for &member in &cluster.nodes {
+            if member == cluster.vessel || arena.node_state[member].cluster.replace(id).is_some() {
+                return Err(Error::InvalidGraph);
+            }
+        }
+        arena.cluster_records.push(ClusterView {
+            vessel: Some(cluster.vessel),
+            nodes: cluster.nodes,
+            abductions: cluster
+                .abductions
+                .into_iter()
+                .map(|abduction| SourceEdgeAbduction {
+                    edge: abduction.edge,
+                    original_from: abduction.original[0],
+                    original_to: abduction.original[1],
+                    current_from: abduction.current[0],
+                    current_to: abduction.current[1],
+                })
+                .collect(),
+        });
+    }
     for remembered in input.remembered {
         let record = SequenceId(arena.sequence_records.len());
         arena.sequence_records.push(SequenceView {
@@ -148,7 +233,11 @@ pub fn add_sequences_checkpoint(input: AddSequencesRequest) -> Result<AddSequenc
     arena.view_mut(root).nodes = input.active_nodes;
     arena.sequence_edge_facts = input.edge_facts;
     add_sequences(&mut arena, root, &mut random, Cancellation::None)?;
-    Ok(capture(&arena, root, random.int63().to_string()))
+    let mut result = capture(&arena, root, random.int63().to_string());
+    if input.check_placement_abductions {
+        result.placement_abductions = Some(capture_placement_abductions(&mut arena, root));
+    }
+    Ok(result)
 }
 
 fn capture(arena: &GraphArena, root: ViewId, next_draw: String) -> AddSequencesCapture {
@@ -187,19 +276,7 @@ fn capture(arena: &GraphArena, root: ViewId, next_draw: String) -> AddSequencesC
                 abductions: sequence
                     .abductions
                     .iter()
-                    .map(
-                        |&SourceEdgeAbduction {
-                             edge,
-                             original_from,
-                             original_to,
-                             current_from,
-                             current_to,
-                         }| AbductionCapture {
-                            edge,
-                            original: [original_from, original_to],
-                            current: [current_from, current_to],
-                        },
-                    )
+                    .map(AbductionCapture::from)
                     .collect(),
             }
         })
@@ -218,5 +295,53 @@ fn capture(arena: &GraphArena, root: ViewId, next_draw: String) -> AddSequencesC
             .collect(),
         containers,
         sequences,
+        placement_abductions: None,
+    }
+}
+
+fn capture_placement_abductions(arena: &mut GraphArena, root: ViewId) -> PlacementAbductionCapture {
+    let child_view = arena.new_view();
+    arena.copy_entities_from(child_view, root);
+    let children = arena
+        .containers(root)
+        .get(&None)
+        .cloned()
+        .unwrap_or_default();
+    for &node in &children {
+        arena.node_state[node].graph = Some(child_view);
+    }
+    arena.view_mut(child_view).nodes = children;
+    let mut abductions = arena.abduct_container_edges(root, None, child_view);
+    let before_restore = capture_placement_edges(arena, &abductions);
+    let remaining = arena.restore_edge_abductions(root, &mut abductions);
+    let after_restore = capture_placement_edges(arena, &abductions);
+    arena.apply_edge_abductions(&abductions);
+    PlacementAbductionCapture {
+        view_edges: arena.view(child_view).edges.clone(),
+        before_restore,
+        after_restore,
+        reapplied: capture_placement_edges(arena, &abductions),
+        remaining: remaining.iter().map(AbductionCapture::from).collect(),
+    }
+}
+
+fn capture_placement_edges(
+    arena: &GraphArena,
+    abductions: &[SourceEdgeAbduction],
+) -> PlacementEdgeCapture {
+    PlacementEdgeCapture {
+        edges: arena
+            .ordered_graph
+            .edges
+            .iter()
+            .map(|edge| [edge.from, edge.to])
+            .collect(),
+        incidence: arena
+            .ordered_graph
+            .nodes
+            .iter()
+            .map(|node| node.incident_edges.clone())
+            .collect(),
+        abductions: abductions.iter().map(AbductionCapture::from).collect(),
     }
 }

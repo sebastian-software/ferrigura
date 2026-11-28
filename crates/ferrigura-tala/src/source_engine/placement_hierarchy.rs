@@ -29,8 +29,8 @@ pub(crate) enum VisitError {
 }
 
 /// Visits the original graph's container scopes as placeNodes does, including
-/// temporary container-edge rebinding. Group abduction inheritance, fixed
-/// obstacles, loop offsets and local placement are adjoining phases.
+/// container-edge rebinding and inherited group endpoints. Fixed obstacles,
+/// loop offsets and local placement are adjoining phases.
 pub(crate) fn visit_child_views(
     arena: &mut GraphArena,
     source: ViewId,

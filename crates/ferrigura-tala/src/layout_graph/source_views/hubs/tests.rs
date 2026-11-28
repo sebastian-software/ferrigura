@@ -95,6 +95,7 @@ fn add_hubs_resolves_active_group_containers_before_the_raw_parent() {
             graph.cluster_records.push(ClusterView {
                 vessel: Some(vessel),
                 nodes: vec![3],
+                abductions: Vec::new(),
             });
             graph
                 .tables

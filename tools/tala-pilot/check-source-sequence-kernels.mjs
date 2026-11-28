@@ -63,14 +63,26 @@ try {
     .flatMap((line) =>
       line.startsWith(stagePrefix) ? [JSON.parse(line.slice(stagePrefix.length))] : []
     );
-  assert.equal(stages.length, 8);
+  assert.equal(stages.length, 10);
   for (const { name, input, expected } of stages) {
     const actual = JSON.parse(
       execFileSync(resolve(values.rust), ['--source-add-sequences'], { ...options, input })
     );
     assert.deepEqual(actual, expected, name);
+    if (name === 'reverse-container-order') {
+      const { beforeRestore, afterRestore, reapplied } = actual.placementAbductions;
+      assert.notDeepEqual(afterRestore.edges, beforeRestore.edges, name);
+      assert.deepEqual(reapplied.edges, beforeRestore.edges, name);
+    }
+    if (['parallel-inherited-edges', 'inherited-source-cluster'].includes(name)) {
+      const { beforeRestore, afterRestore } = actual.placementAbductions;
+      assert.equal(beforeRestore.abductions.length, 2, name);
+      assert.notDeepEqual(afterRestore.abductions, beforeRestore.abductions, name);
+    }
   }
-  console.log(`${stages.length} complete AddSequences topology and next RNG states matched Go.`);
+  console.log(
+    `${stages.length} complete AddSequences, next RNG, and inherited placement abduction states matched Go.`
+  );
   const cancellations = observed
     .split('\n')
     .filter((line) => line.startsWith('TALA_SOURCE_ADD_SEQUENCES_CANCELLATION '));
