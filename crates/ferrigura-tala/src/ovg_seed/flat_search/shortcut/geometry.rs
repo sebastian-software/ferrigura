@@ -10,7 +10,8 @@ use crate::{Error, NodeGeometry, Point};
 
 use super::super::Rectangle;
 use super::super::nudge_channels::safety::{RouteObstacles, enters_inset, same_direction};
-use super::{EPSILON, PositionedText, SPACING, length, step};
+use super::super::work::RouteScan;
+use super::{EPSILON, PositionedText, SPACING, length};
 
 mod contacts;
 pub(super) use contacts::contacts_preserved;
@@ -23,7 +24,7 @@ pub(in crate::ovg_seed::flat_search) fn candidate_safe(
     points: &[Point],
     texts: &[PositionedText],
     fixed_ports: bool,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     let nodes = obstacles.nodes;
     let before = &paths[edge];
@@ -42,7 +43,7 @@ pub(in crate::ovg_seed::flat_search) fn candidate_safe(
     for (index, pair) in points.windows(2).enumerate() {
         let mut unchanged = false;
         for old in before.windows(2) {
-            step(work)?;
+            work.step()?;
             unchanged |= pair == old;
         }
         let mut minimum = SPACING;
@@ -56,7 +57,7 @@ pub(in crate::ovg_seed::flat_search) fn candidate_safe(
             return Ok(false);
         }
         for other in points[index + 2..].windows(2) {
-            step(work)?;
+            work.step()?;
             if segments_meet(pair, other) {
                 return Ok(false);
             }
@@ -65,7 +66,7 @@ pub(in crate::ovg_seed::flat_search) fn candidate_safe(
             continue;
         }
         for text in texts {
-            step(work)?;
+            work.step()?;
             if enters_inset(text.area, pair[0], pair[1]) {
                 return Ok(false);
             }
@@ -90,7 +91,7 @@ pub(in crate::ovg_seed::flat_search) fn changed_route_is_clear(
     before: &[Point],
     points: &[Point],
     fixed_ports: bool,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     changed_route_is_clear_with_ancestors(
         nodes,
@@ -102,13 +103,13 @@ pub(in crate::ovg_seed::flat_search) fn changed_route_is_clear(
     )
 }
 
-fn changed_route_is_clear_with_ancestors(
+fn changed_route_is_clear_with_ancestors<W: RouteScan>(
     nodes: &[NodeGeometry],
     before: &[Point],
     points: &[Point],
     fixed_ports: bool,
-    ancestor: impl Fn(usize, &mut usize) -> Result<bool, Error>,
-    work: &mut usize,
+    ancestor: impl Fn(usize, &mut W) -> Result<bool, Error>,
+    work: &mut W,
 ) -> Result<bool, Error> {
     let n = points.len();
     let old = before.len();
@@ -132,7 +133,7 @@ fn changed_route_is_clear_with_ancestors(
     for pair in points.windows(2) {
         let mut unchanged = false;
         for old in before.windows(2) {
-            step(work)?;
+            work.step()?;
             if pair == old {
                 unchanged = true;
                 break;
@@ -140,7 +141,7 @@ fn changed_route_is_clear_with_ancestors(
         }
         if !unchanged {
             for (index, node) in nodes.iter().enumerate() {
-                step(work)?;
+                work.step()?;
                 if node.width > 0.0
                     && node.height > 0.0
                     && !ancestor(index, work)?
@@ -196,10 +197,10 @@ fn wall_clearance(
     nodes: &[NodeGeometry],
     before: &[Point],
     leg: ParallelLeg,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     for node in nodes {
-        step(work)?;
+        work.step()?;
         let [x, y] = Rectangle::from(node).limits();
         let (walls, range) = if leg.horizontal { (y, x) } else { (x, y) };
         if !overlaps(range, leg.range) {
@@ -212,7 +213,7 @@ fn wall_clearance(
             }
             let mut minimum = SPACING;
             for pair in before.windows(2) {
-                step(work)?;
+                work.step()?;
                 if let Some(old) = ParallelLeg::on_axis(pair, leg.horizontal)
                     && (old.position - wall) * (leg.position - wall) >= 0.0
                     && overlaps(old.range, range)
@@ -232,14 +233,14 @@ pub(super) fn parallel_clearance(
     paths: &[Vec<Point>],
     edge: usize,
     leg: ParallelLeg,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     for (other, path) in paths.iter().enumerate() {
         if edge == other {
             continue;
         }
         for pair in path.windows(2) {
-            step(work)?;
+            work.step()?;
             let Some(wall) = ParallelLeg::on_axis(pair, leg.horizontal) else {
                 continue;
             };
@@ -249,7 +250,7 @@ pub(super) fn parallel_clearance(
             }
             let mut minimum = SPACING;
             for pair in paths[edge].windows(2) {
-                step(work)?;
+                work.step()?;
                 if let Some(old) = ParallelLeg::on_axis(pair, leg.horizontal) {
                     let old_gap = (old.position - wall.position).abs();
                     if old_gap > EPSILON && overlaps(old.range, wall.range) {

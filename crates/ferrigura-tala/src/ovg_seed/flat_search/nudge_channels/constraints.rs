@@ -8,7 +8,7 @@
 
 use crate::Error;
 
-use super::{charge, step};
+use super::RouteScan;
 
 #[derive(Clone, Copy)]
 pub(super) struct Bounds {
@@ -45,9 +45,9 @@ pub(super) fn find_limits(
     groups: &[Limits],
     arcs: &[Arc],
     gap: f64,
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<Option<Vec<Bounds>>, Error> {
-    charge(work, groups.len() * 2)?;
+    work.add(groups.len() * 2)?;
     let mut positions: Vec<_> = groups
         .iter()
         .map(|group| {
@@ -60,14 +60,14 @@ pub(super) fn find_limits(
         })
         .collect();
     for arc in arcs {
-        step(work)?;
+        work.step()?;
         let separation = if arc.separate { gap } else { 0.0 };
         positions[arc.to].lower = positions[arc.to]
             .lower
             .max(positions[arc.from].lower + separation);
     }
     for arc in arcs.iter().rev() {
-        step(work)?;
+        work.step()?;
         let separation = if arc.separate { gap } else { 0.0 };
         positions[arc.from].upper = positions[arc.from]
             .upper

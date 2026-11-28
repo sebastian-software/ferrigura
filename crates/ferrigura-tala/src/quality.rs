@@ -12,7 +12,7 @@ pub(crate) mod inspection;
 pub(crate) mod labels;
 pub(crate) mod routes;
 
-const EVALUATION_LIMIT: u64 = 50_000_000;
+pub(crate) const EVALUATION_LIMIT: u64 = 50_000_000;
 const MAX_NODES: usize = 10_000;
 const MAX_EDGES: usize = 50_000;
 const LABEL_PADDING: f64 = 5.0;
