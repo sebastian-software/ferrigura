@@ -480,6 +480,10 @@
   "internal/placementcost/edge_length_inline_test.go#TestScoreUnlessAboveScoresUncleSiblingsInFull": [
     "sizeless::sized_cost::node_scorer::tests::bound::bounded_node_score_evaluates_negative_common_uncle_cost_in_full"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestColumnCrossingCostCanceledDuringPairScan": [
+    "sizeless::sized_cost::table_columns::tests::table_column_cost_cancels_during_the_crossing_pair_scan",
+    "sizeless::sized_cost::table_columns::tests::column_crossings_use_live_ports_and_the_last_matching_abduction"
+  ],
   "internal/placementcost/edge_length_runtime_test.go#TestContainerAlignmentCanceledDuringPairScan": [
     "sizeless::refinement::axis::containers::tests::container_alignment_cancellation_at_pair_entry_publishes_no_score"
   ],
