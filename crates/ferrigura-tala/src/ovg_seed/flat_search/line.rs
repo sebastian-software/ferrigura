@@ -82,7 +82,7 @@ impl FlatSearch<'_> {
         routes: &mut [Vec<Point>],
         requested: impl IntoIterator<Item = usize>,
         policies: StraightPolicies<'_>,
-        work: &mut usize,
+        work: &mut impl RouteScan,
     ) -> Result<(), Error> {
         if edges.len() != routes.len() || routes.iter().any(|points| points.len() < 2) {
             return Err(Error::InvalidGraph);
