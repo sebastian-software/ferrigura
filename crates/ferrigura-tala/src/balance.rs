@@ -338,6 +338,7 @@ pub(crate) fn balance_selected(
     paths: &mut [Vec<Point>],
     selected: &[bool],
     requested: &[usize],
+    special: impl Fn(usize) -> bool,
     work: &mut usize,
 ) -> Result<(), Error> {
     let mut locked = selected
@@ -351,7 +352,7 @@ pub(crate) fn balance_selected(
         if points.len() < 2 {
             return Err(Error::InvalidGraph);
         }
-        if one_pixel_alignment(points) {
+        if special(index) || one_pixel_alignment(points) {
             locked.push(index);
         } else {
             regular.push(index);

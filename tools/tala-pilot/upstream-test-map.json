@@ -303,6 +303,15 @@
   "internal/limits/work_test.go#TestWorkGuardRejectsInvalidOrExceededZeroLimit": [
     "limits::tests::work_guard_rejects_negative_and_exceeded_zero_limits"
   ],
+  "internal/loops/loops_test.go#TestEdgesInOrderPreservesEqualLabelOrder": [
+    "routing::positioned_loops::tests::loop_order_keeps_equal_caption_areas_in_their_source_order"
+  ],
+  "internal/loops/loops_test.go#TestEdgesInOrderPreservesNaNLabelTie": [
+    "routing::positioned_loops::tests::loop_order_treats_nan_caption_area_as_an_unchanged_tie"
+  ],
+  "internal/loops/loops_test.go#TestEdgesInOrderPreservesOneSidedArrowOrder": [
+    "routing::positioned_loops::tests::loop_order_preserves_the_order_of_opposite_one_sided_arrows"
+  ],
   "internal/nodeshape/shape_table_test.go#TestCenterPortIndices": [
     "ovg_seed::ports::tests::table_with_rows_has_no_center_ports"
   ],

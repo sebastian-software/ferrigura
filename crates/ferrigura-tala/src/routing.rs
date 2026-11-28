@@ -17,7 +17,9 @@ use crate::ovg_seed::{PortShape, PortSide};
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::{Edge, EdgeGeometry, Error, Graph, NodeGeometry, Point};
 
+mod positioned_loops;
 mod shaped_loops;
+pub(crate) use positioned_loops::{LoopOrderEntry, plan_selected_rectangle_loops};
 pub(crate) use shaped_loops::{first_positioned_shape_loop, isolated_shaped_loop};
 
 const SHARED_PORT_LOOP_GAP: f64 = 30.0;
@@ -105,59 +107,53 @@ fn corner_loops_in_routing_order<'a>(
     arrowheads: impl Fn(&Edge) -> [bool; 2],
     shape: PortShape,
 ) -> Vec<(usize, [Point; 5])> {
-    let rank = |[source, target]: [bool; 2]| match (source, target) {
-        (true, false) | (false, true) => 0,
-        (true, true) => 1,
-        (false, false) => 2,
-    };
-    let mut ordered: Vec<_> = edges
-        .into_iter()
-        .enumerate()
-        .filter(|(_, edge)| edge.source == edge.target)
-        .map(|(index, edge)| (index, arrowheads(edge), rectangle_loop_label(edge)))
-        .collect();
-    ordered.sort_by(|&(_, first, first_label), &(_, second, second_label)| {
-        if first != second {
-            return rank(first).cmp(&rank(second));
-        }
-        let area =
-            |label: Option<RoutedLabel>| label.map_or(0.0, |label| label.width * label.height);
-        area(first_label)
-            .partial_cmp(&area(second_label))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    let corners = [
-        Corner::TopLeft,
-        Corner::TopRight,
-        Corner::BottomLeft,
-        Corner::BottomRight,
-    ];
+    let ordered = positioned_loops::order_loop_edges(
+        edges
+            .into_iter()
+            .enumerate()
+            .filter(|(_, edge)| edge.source == edge.target)
+            .map(|(index, edge)| LoopOrderEntry {
+                index,
+                arrows: arrowheads(edge),
+                label_dimensions: rectangle_loop_label(edge)
+                    .map_or([0.0; 2], |label| [label.width, label.height]),
+            }),
+    );
     let mut port_owners = [None; 4];
     let mut offsets = [[0.0, 0.0]; 4];
     let mut routes = Vec::with_capacity(ordered.len());
-    for (index, arrows, label) in ordered {
+    for LoopOrderEntry {
+        index,
+        arrows,
+        label_dimensions: [label_width, label_height],
+    } in ordered
+    {
         let slot = port_owners
             .iter()
             .position(|assigned| *assigned == Some(arrows))
             .or_else(|| port_owners.iter().position(Option::is_none))
             .expect("there are four rectangle corners for the four arrowhead combinations");
-        let corner = corners[slot];
+        let corner = Corner::PORT_ORDER[slot];
         let points = if shape == PortShape::Square {
             corner_route(node, corner, offsets[slot])
         } else {
             shaped_loops::corner_shape_loop(node, shape, corner.sides(), offsets[slot])
         };
-        let [from, from_bend, _, to_bend, to] = points;
-        let [label_width, label_height] =
-            label.map_or([0.0, 0.0], |label| [label.width, label.height]);
-        offsets[slot] = [
-            (from.x - from_bend.x).abs() + (to.x - to_bend.x).abs() + label_width,
-            (from.y - from_bend.y).abs() + (to.y - to_bend.y).abs() + label_height,
-        ];
+        offsets[slot] = next_loop_offsets(points, [label_width, label_height]);
         port_owners[slot] = Some(arrows);
         routes.push((index, points));
     }
     routes
+}
+
+fn next_loop_offsets(
+    [from, from_bend, _, to_bend, to]: [Point; 5],
+    [width, height]: [f64; 2],
+) -> [f64; 2] {
+    [
+        (from.x - from_bend.x).abs() + (to.x - to_bend.x).abs() + width,
+        (from.y - from_bend.y).abs() + (to.y - to_bend.y).abs() + height,
+    ]
 }
 
 fn prepare(node: &mut NodeGeometry) {
@@ -179,6 +175,13 @@ enum Corner {
 }
 
 impl Corner {
+    const PORT_ORDER: [Self; 4] = [
+        Self::TopLeft,
+        Self::TopRight,
+        Self::BottomLeft,
+        Self::BottomRight,
+    ];
+
     const fn sides(self) -> [PortSide; 2] {
         match self {
             Self::TopLeft => [PortSide::Left, PortSide::Top],

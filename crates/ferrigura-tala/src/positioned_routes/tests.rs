@@ -397,3 +397,159 @@ fn edge(id: &str, reverse: bool, label: &str) -> Edge {
         label_height: if label.is_empty() { 0.0 } else { 20.0 },
     }
 }
+
+#[test]
+fn selected_loops_nest_around_a_retained_curve_and_its_caption() {
+    let (mut graph, mut layout) = fixture();
+    layout.nodes[0].x = 100.0;
+    layout.nodes[0].y = 100.0;
+    layout.nodes[1].x = 350.0;
+    layout.nodes[1].y = 110.0;
+    graph.edges.clear();
+    layout.edges.clear();
+    for (id, target, source_arrow, target_arrow, [width, height]) in [
+        ("frozen", "a", false, true, [60.0, 20.0]),
+        ("large", "a", false, true, [65.0, 22.0]),
+        ("small", "a", false, true, [20.0, 10.0]),
+        ("both", "a", true, true, [0.0, 0.0]),
+        ("reversed", "a", true, false, [40.0, 15.0]),
+        ("plain", "a", false, false, [35.0, 18.0]),
+        ("ordinary", "b", false, true, [55.0, 19.0]),
+    ] {
+        graph.edges.push(Edge {
+            target: target.to_owned(),
+            source_arrow,
+            target_arrow,
+            label_width: width,
+            label_height: height,
+            ..edge(id, false, if width > 0.0 { id } else { "" })
+        });
+        layout.edges.push(PositionedRoute {
+            id: id.to_owned(),
+            points: Vec::new(),
+            label: None,
+            is_curve: false,
+        });
+    }
+    layout.edges[0].points = route_points(&[
+        [100.0, 115.0],
+        [25.0, 115.0],
+        [25.0, 65.0],
+        [125.0, 65.0],
+        [125.0, 100.0],
+    ]);
+    layout.edges[0].label = Some(positioned_label(Anchor::OutsideTopCenter, 0.5));
+    layout.edges[0].is_curve = true;
+    layout.edges[1].label = Some(positioned_label(Anchor::UnlockedBottom, 0.37));
+
+    let before = layout.clone();
+    let retained_points = layout.edges[0].points.as_ptr();
+    let requested = [6, 1, 3, 4, 5, 2].map(|index| &graph.edges[index]);
+    route_edges(&graph, &mut layout, &requested, Cancellation::None).unwrap();
+    assert_eq!(layout.nodes, before.nodes);
+    assert_eq!(layout.edges[0], before.edges[0]);
+    assert_eq!(layout.edges[0].points.as_ptr(), retained_points);
+    let expected: [(&[[f64; 2]], Option<PositionedRouteLabel>); 6] = [
+        (
+            &[
+                [100.0, 115.0],
+                [-150.0, 115.0],
+                [-150.0, -76.0],
+                [125.0, -76.0],
+                [125.0, 100.0],
+            ],
+            Some(positioned_label(Anchor::OutsideTopCenter, 0.37)),
+        ),
+        (
+            &[
+                [100.0, 115.0],
+                [-30.0, 115.0],
+                [-30.0, 9.0],
+                [125.0, 9.0],
+                [125.0, 100.0],
+            ],
+            Some(positioned_label(Anchor::OutsideTopCenter, 0.0)),
+        ),
+        (
+            &[
+                [175.0, 100.0],
+                [175.0, 70.0],
+                [230.0, 70.0],
+                [230.0, 115.0],
+                [200.0, 115.0],
+            ],
+            None,
+        ),
+        (
+            &[
+                [125.0, 100.0],
+                [125.0, -31.0],
+                [-80.0, -31.0],
+                [-80.0, 115.0],
+                [100.0, 115.0],
+            ],
+            Some(positioned_label(Anchor::OutsideBottomCenter, 1.0)),
+        ),
+        (
+            &[
+                [125.0, 160.0],
+                [125.0, 190.0],
+                [70.0, 190.0],
+                [70.0, 145.0],
+                [100.0, 145.0],
+            ],
+            Some(positioned_label(Anchor::OutsideTopCenter, 0.0)),
+        ),
+        (
+            &[[200.0, 137.0], [350.0, 137.0]],
+            Some(positioned_label(Anchor::OutsideTopCenter, 0.0)),
+        ),
+    ];
+    for (selected, (points, label)) in layout.edges.iter().skip(1).zip(expected) {
+        assert_eq!(selected.points, route_points(points), "{}", selected.id);
+        assert_eq!(selected.label, label, "{}", selected.id);
+        assert!(!selected.is_curve, "{}", selected.id);
+    }
+
+    // Rerouting a smaller subset must reserve all its now-authoritative peers,
+    // including the selected loops created by the previous call.
+    let before = layout.clone();
+    let route_allocations = layout
+        .edges
+        .iter()
+        .map(|route| route.points.as_ptr())
+        .collect::<Vec<_>>();
+    let requested = [6, 2].map(|index| &graph.edges[index]);
+    route_edges(&graph, &mut layout, &requested, Cancellation::None).unwrap();
+    assert_eq!(layout.nodes, before.nodes);
+    for index in [0, 1, 3, 4, 5] {
+        assert_eq!(layout.edges[index], before.edges[index]);
+        assert_eq!(
+            layout.edges[index].points.as_ptr(),
+            route_allocations[index]
+        );
+    }
+    assert_eq!(
+        layout.edges[2].points,
+        route_points(&[
+            [100.0, 115.0],
+            [-208.0, 115.0],
+            [-208.0, -135.0],
+            [125.0, -135.0],
+            [125.0, 100.0]
+        ])
+    );
+    assert_eq!(layout.edges[2].label, before.edges[2].label);
+    assert_eq!(layout.edges[6], before.edges[6]);
+}
+
+fn route_points(points: &[[f64; 2]]) -> Vec<Point> {
+    points.iter().map(|&[x, y]| Point { x, y }).collect()
+}
+
+fn positioned_label(anchor: Anchor, percentage: f64) -> PositionedRouteLabel {
+    PositionedRouteLabel {
+        anchor,
+        percentage: Some(percentage),
+    }
+}

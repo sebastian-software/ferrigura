@@ -13,6 +13,7 @@ use crate::layout_graph::{LayoutGraph, Shape};
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS, WorkError, WorkGuard};
 use crate::ovg_seed::{PortShape, flat_search, linked_visibility_with_port_shapes};
 use crate::route_output::{Anchor, RoutedLabel};
+use crate::routing::{LoopOrderEntry, plan_selected_rectangle_loops};
 use crate::{Edge, Error, Graph, NodeGeometry, Point};
 
 const MAX_INPUT_EDGES: usize = 50_000;
@@ -46,8 +47,8 @@ pub struct PositionedRouteLabel {
     pub percentage: Option<f64>,
 }
 
-/// Reroutes selected ordinary rectangular connectors in their existing absolute
-/// coordinates. Each selection must borrow an edge from `graph.edges`.
+/// Reroutes selected connectors and self-loops on ordinary rectangles in their
+/// existing absolute coordinates. Each selection must borrow an edge from `graph.edges`.
 /// Existing routes and saved captions reserve space while new routes are found.
 ///
 /// # Errors
@@ -193,10 +194,6 @@ impl Prepared {
                     node.parent.is_some()
                         || !node.children.is_empty()
                         || node.shape != Shape::Square
-                })
-                || requested.iter().any(|&index| {
-                    let edge = &graph.edges[index];
-                    edge.from == edge.to
                 }))
         {
             return Err(Error::UnsupportedGraph);
@@ -218,6 +215,7 @@ impl Prepared {
         cancellation: Cancellation<'_>,
     ) -> Result<Vec<RouteUpdate>, Error> {
         let mut work = MAX_ROUTE_WORK;
+        self.plan_loops(requested, guard)?;
         let connectors = self
             .graph
             .edges
@@ -244,6 +242,10 @@ impl Prepared {
             &mut self.paths,
             &self.selected,
             requested,
+            |index| {
+                let edge = &self.graph.edges[index];
+                edge.from == edge.to
+            },
             &mut work,
         )?;
         let labeled = self
@@ -327,6 +329,60 @@ impl Prepared {
             .collect()
     }
 
+    fn plan_loops(&mut self, requested: &[usize], guard: &WorkGuard<'_>) -> Result<(), Error> {
+        let mut planned_hosts = HashSet::new();
+        for &index in requested {
+            let edge = &self.graph.edges[index];
+            if edge.from != edge.to || !planned_hosts.insert(edge.from) {
+                continue;
+            }
+            guard.check().map_err(WorkError::into_layout_error)?;
+            let host = edge.from;
+            let loops = self.graph.nodes[host]
+                .incident_edges
+                .iter()
+                .copied()
+                .filter(|&index| self.graph.edges[index].from == self.graph.edges[index].to);
+            let moving = loops
+                .clone()
+                .filter(|&index| self.selected[index])
+                .map(|index| {
+                    let edge = &self.graph.edges[index];
+                    LoopOrderEntry {
+                        index,
+                        arrows: [edge.source_arrow, edge.target_arrow],
+                        label_dimensions: edge
+                            .label
+                            .as_ref()
+                            .map_or([0.0; 2], |label| [label.width, label.height]),
+                    }
+                });
+            let retained = loops.filter(|&index| !self.selected[index]).map(|index| {
+                let caption = self.graph.edges[index].label.as_ref().and_then(|label| {
+                    self.locations[index].map(|saved| RoutedLabel {
+                        anchor: saved.anchor,
+                        percentage: saved.percentage,
+                        width: label.width,
+                        height: label.height,
+                    })
+                });
+                (self.paths[index].as_slice(), caption)
+            });
+            for (edge, points) in plan_selected_rectangle_loops(&self.nodes[host], moving, retained)
+            {
+                self.paths[edge] = points.to_vec();
+                if self.graph.edges[edge].label.is_some() {
+                    self.locations[edge] = Some(EdgeCaptionLocation {
+                        anchor: Anchor::OutsideTopCenter,
+                        percentage: self.locations[edge].map_or(0.0, |saved| saved.percentage),
+                        fixed: true,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn search(
         &mut self,
         requested: &[usize],
@@ -337,7 +393,16 @@ impl Prepared {
         let fixed = (0..self.selected.len())
             .filter(|&index| !self.selected[index])
             .collect::<Vec<_>>();
-        let order = fixed.iter().chain(requested).copied().collect::<Vec<_>>();
+        let (loops, ordinary): (Vec<_>, Vec<_>) = requested.iter().copied().partition(|&index| {
+            let edge = &connectors[index];
+            edge.owners[0] == edge.owners[1]
+        });
+        let order = loops
+            .iter()
+            .chain(&fixed)
+            .chain(&ordinary)
+            .copied()
+            .collect::<Vec<_>>();
         let edges = order
             .iter()
             .map(|&index| connectors[index].clone())
@@ -355,10 +420,23 @@ impl Prepared {
                 .map(|&index| (owners[index], self.paths[index].as_slice())),
             work,
         )?;
-        let history = retained
+        let loop_history = loops
             .iter()
             .enumerate()
-            .map(|(edge, vertices)| flat_search::FixedPath::Retained { edge, vertices })
+            .map(|(edge, &index)| flat_search::FixedLoop {
+                edge,
+                points: &self.paths[index],
+            })
+            .collect::<Vec<_>>();
+        let history = loop_history
+            .iter()
+            .map(flat_search::FixedPath::Loop)
+            .chain(retained.iter().enumerate().map(|(slot, vertices)| {
+                flat_search::FixedPath::Retained {
+                    edge: loops.len() + slot,
+                    vertices,
+                }
+            }))
             .collect::<Vec<_>>();
         let labels = node_captions
             .iter()
@@ -389,7 +467,7 @@ impl Prepared {
         search.straight_edges_fallback_for(
             connectors,
             &mut self.paths,
-            requested.iter().copied(),
+            ordinary,
             flat_search::StraightPolicies::default(),
             work,
         )
