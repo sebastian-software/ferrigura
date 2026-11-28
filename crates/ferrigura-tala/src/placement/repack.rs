@@ -8,11 +8,16 @@
 use std::collections::HashMap;
 
 use super::routed_inventory::spend;
-use super::{COMPONENT_GAP, TEMPORARY_OFFSET, Tile, component_bounds, corners, footprint};
+use super::{COMPONENT_GAP, TEMPORARY_OFFSET, Tile, component_bounds, corners};
 use crate::initialize::placement_adjacency;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::routing::{LoopExtents, loops_by_host};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
+
+mod frame_score;
+
+pub(crate) use frame_score::FrameScore;
+use frame_score::Score;
 
 type Segment = [Point; 2];
 
@@ -95,6 +100,7 @@ pub(crate) struct PackFrame {
     pub index: usize,
     pub anchor: Point,
     pub size: Point,
+    pub score: FrameScore,
 }
 
 pub(crate) struct PackScope<'a> {
@@ -363,7 +369,7 @@ impl Pack<'_> {
                 .map(|&node| top_left(&nodes[node]))
                 .collect::<Vec<_>>();
             let mut best = None;
-            let mut score = f64::INFINITY;
+            let mut score = Score::WORST;
             for point in points {
                 self.charge_segment_scan(work, moving.len())?;
                 spend(
@@ -385,10 +391,10 @@ impl Pack<'_> {
                         &self.estimate_routes(&nodes, moving, gaps),
                     );
                 if !collides {
-                    let footprint = self.score(&nodes, &together);
-                    if footprint < score {
+                    let candidate_score = self.score(&nodes, &together);
+                    if candidate_score.usable() && candidate_score < score {
                         best = Some(point);
-                        score = footprint;
+                        score = candidate_score;
                     }
                 }
                 for (&node, position) in moving.iter().zip(&pending) {
@@ -667,9 +673,10 @@ impl Pack<'_> {
         )
     }
 
-    fn score(&self, nodes: &[NodeGeometry], indices: &[usize]) -> f64 {
+    fn score(&self, nodes: &[NodeGeometry], indices: &[usize]) -> Score {
         let (start, end) = self.bounds(nodes, indices);
-        footprint(end.x - start.x, end.y - start.y)
+        let frame = self.frame.map_or(FrameScore::Plain, |frame| frame.score);
+        frame.score(end.x - start.x, end.y - start.y)
     }
 
     fn smallest_extents(&self, nodes: &[NodeGeometry], groups: &[Vec<usize>]) -> Point {

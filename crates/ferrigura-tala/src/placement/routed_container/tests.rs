@@ -124,47 +124,76 @@ fn clipping_preserves_rounded_descendant_route_bodies() {
         (110.0, 100.0),
     ];
     let oversized = "1".repeat(MAX_BORDER_RADIUS_BYTES + 1);
-    type Case<'a> = (&'a str, &'a [(f64, f64)], bool, Option<&'a str>, bool);
+    type Case<'a> = (&'a str, &'a [(f64, f64)], bool, bool, Option<&'a str>, bool);
     let cases: [Case; 12] = [
-        ("contained", &contained, false, None, true),
-        ("unchanged exit", &crosses_top, false, None, true),
-        ("removed exit", &crosses_bottom, false, None, false),
-        ("reentry", &reentry, false, None, false),
-        ("curved", &contained, true, None, false),
-        ("rounded boundary", &corner_hull, false, None, false),
-        ("short segment", &short_corner, false, None, false),
-        ("square corner", &corner_hull, false, Some("0"), true),
+        ("contained", &contained, false, false, None, true),
+        ("unchanged exit", &crosses_top, true, false, None, true),
+        ("removed exit", &crosses_bottom, true, false, None, false),
+        ("reentry", &reentry, false, false, None, false),
+        ("curved", &contained, false, true, None, false),
+        ("rounded boundary", &corner_hull, true, false, None, false),
+        ("short segment", &short_corner, false, false, None, false),
+        ("square corner", &corner_hull, true, false, Some("0"), true),
         (
             "invalid radius",
             &crosses_top,
+            true,
             false,
             Some("not-a-radius"),
             false,
         ),
-        ("negative radius", &crosses_top, false, Some("-1"), false),
-        ("nonfinite radius", &crosses_top, false, Some("NaN"), false),
+        (
+            "negative radius",
+            &crosses_top,
+            true,
+            false,
+            Some("-1"),
+            false,
+        ),
+        (
+            "nonfinite radius",
+            &crosses_top,
+            true,
+            false,
+            Some("NaN"),
+            false,
+        ),
         (
             "oversized radius",
             &crosses_top,
+            true,
             false,
             Some(&oversized),
             false,
         ),
     ];
-    for (name, coordinates, is_curve, radius, expected) in cases {
+    let frame = Frame {
+        original,
+        proposed,
+        ..frame_with_shrink()
+    };
+    let root_points = [Point { x: 200.0, y: 0.0 }, Point { x: 200.0, y: -80.0 }];
+    for (name, coordinates, goes_outside, curved, border_radius, expected) in cases {
         let points: Vec<_> = coordinates.iter().map(|&(x, y)| Point { x, y }).collect();
-        assert_eq!(
-            preserves_route(
-                original,
-                proposed,
-                &points,
-                is_curve,
-                radius,
-                &mut packing_work()
-            ),
-            Ok(expected),
-            "{name}"
+        let child_route = Route {
+            endpoints: [1, if goes_outside { 2 } else { 1 }],
+            points: &points,
+            curved,
+            border_radius,
+        };
+        let root_route = route([0, 3], &root_points);
+        let actual = choose_box(
+            frame,
+            &[false, true, false, false],
+            &[child_route, root_route],
+            &mut packing_work(),
         );
+        let expected = if expected {
+            BoxDecision::UseProposed
+        } else {
+            BoxDecision::KeepOriginal
+        };
+        assert_eq!(actual, Ok(expected), "{name}");
     }
 }
 

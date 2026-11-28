@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Graph, Node, NodeGeometry};
+use crate::{Error, Graph, Node, NodeGeometry, Point};
 
 const MAX_NODES: usize = 10_000;
 const MAX_EDGES: usize = 50_000;
@@ -141,6 +141,12 @@ pub(crate) struct LayoutNode {
     pub width: f64,
     pub height: f64,
     pub label: Option<Label>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desired_width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desired_height: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_top_left: Option<Point>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -319,6 +325,9 @@ impl LayoutGraph {
                 width,
                 height,
                 label: Label::measured(&node.label, node.label_width, node.label_height),
+                desired_width: None,
+                desired_height: None,
+                fixed_top_left: None,
             });
         }
         let ids = allocate_ids(nodes.iter().map(|node| node.absolute_id.as_bytes()))?;
