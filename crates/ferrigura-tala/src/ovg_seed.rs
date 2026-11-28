@@ -20,8 +20,10 @@ pub mod flat_search;
 #[doc(hidden)]
 pub mod grid;
 mod links;
+mod ports;
 #[doc(hidden)]
 pub mod priority_queue;
+pub use ports::{PortShape, PortSide, ShapePort, positioned_shape_ports};
 #[doc(hidden)]
 pub mod search;
 #[doc(hidden)]
@@ -230,41 +232,28 @@ fn visibility_seed(
             continue;
         }
         let mut ports = [0; SLOTS_PER_RECTANGLE];
-        for (side, side_slots) in ports.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            for (slot, fraction) in SIDE_FRACTIONS.into_iter().enumerate() {
-                let (x, y) = match side {
-                    0 => (fraction, 0.0),
-                    1 => (0.0, fraction),
-                    2 => (fraction, 1.0),
-                    _ => (1.0, fraction),
-                };
-                let point = Point {
-                    x: node.x + (node.width * x).round(),
-                    y: node.y + (node.height * y).round(),
-                };
-                let port = *occupied.entry(point_key(point)).or_insert_with(|| {
-                    let index = seed.vertices.len();
-                    seed.vertices.push(Vertex {
-                        point,
-                        owners: Vec::new(),
-                    });
-                    index
+        for (slot, snap) in positioned_shape_ports(PortShape::Square, node).enumerate() {
+            let port = *occupied.entry(point_key(snap.point)).or_insert_with(|| {
+                let index = seed.vertices.len();
+                seed.vertices.push(Vertex {
+                    point: snap.point,
+                    owners: Vec::new(),
                 });
-                let owners = &mut seed.vertices[port].owners;
-                let side_flag = 1 << side;
-                let center = slot == 1;
-                if let Some(owner) = owners.last_mut().filter(|owner| owner.node == index) {
-                    owner.sides |= side_flag;
-                    owner.center |= center;
-                } else {
-                    owners.push(PortOwner {
-                        node: index,
-                        sides: side_flag,
-                        center,
-                    });
-                }
-                side_slots[slot] = port;
+                index
+            });
+            let owners = &mut seed.vertices[port].owners;
+            let side = snap.side.flag();
+            if let Some(owner) = owners.last_mut().filter(|owner| owner.node == index) {
+                owner.sides |= side;
+                owner.center |= snap.center;
+            } else {
+                owners.push(PortOwner {
+                    node: index,
+                    sides: side,
+                    center: snap.center,
+                });
             }
+            ports[slot] = port;
         }
         seed.ports_by_node.push(ports.to_vec());
     }

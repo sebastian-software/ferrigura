@@ -71,6 +71,9 @@
   "internal/labeling/refine_test.go#TestSharedSegmentsPreserveExclusiveGaps": [
     "labeling::ordinary::tests::shared_routes_leave_exclusive_gaps_between_occupied_intervals"
   ],
+  "internal/nodeshape/shape_test.go#TestStepPortsFollowWedgeAtThreshold": [
+    "ovg_seed::ports::tests::step_midpoints_follow_the_wedge_at_the_exact_threshold"
+  ],
   "internal/placement/centered_neighbors_test.go#TestBalanceSymmetryUsesExactPeerCenterline": [
     "sizeless::refinement::tests::symmetry_uses_the_exact_peer_centerline"
   ],
