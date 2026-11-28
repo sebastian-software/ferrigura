@@ -228,3 +228,98 @@ fn preserves_route(
     }
     Ok(true)
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum BoxDecision {
+    UseSideConstraints,
+    KeepOriginal,
+    UseProposed,
+}
+
+#[derive(Clone, Copy)]
+struct Frame {
+    node: usize,
+    original: Box,
+    proposed: Box,
+    fixed_origin: bool,
+    supports_rectangular_shrink: bool,
+}
+
+struct Route<'a> {
+    endpoints: [usize; 2],
+    points: &'a [Point],
+    curved: bool,
+    border_radius: Option<&'a str>,
+}
+
+/// Decides a proposed wrap after all route inventories have been validated.
+/// Descendant-only attachments use the ordinary packing side constraints.
+fn choose_box(
+    frame: Frame,
+    descendants: &[bool],
+    routes: &[Route<'_>],
+    work: &mut usize,
+) -> Result<BoxDecision, Error> {
+    step(work)?;
+    let mut direct_routes = Vec::new();
+    let mut affected_routes = Vec::new();
+    for route in routes {
+        step(work)?;
+        let [from, to] = route.endpoints;
+        if from == frame.node || to == frame.node {
+            direct_routes.push(route);
+            affected_routes.push(route);
+        } else if descendants[from] || descendants[to] {
+            affected_routes.push(route);
+        }
+    }
+    if direct_routes.is_empty() {
+        return Ok(BoxDecision::UseSideConstraints);
+    }
+
+    let original = frame.original;
+    let proposed = frame.proposed;
+    if !frame.supports_rectangular_shrink
+        || !valid_box(original)
+        || !valid_box(proposed)
+        || proposed.x < original.x
+        || proposed.y < original.y
+        || proposed.right() > original.right()
+        || proposed.bottom() > original.bottom()
+        || (frame.fixed_origin && [proposed.x, proposed.y] != [original.x, original.y])
+    {
+        return Ok(BoxDecision::KeepOriginal);
+    }
+
+    for route in direct_routes {
+        step(work)?;
+        let [from, to] = route.endpoints;
+        if from == to || route.points.len() < 2 {
+            return Ok(BoxDecision::KeepOriginal);
+        }
+        let (other_node, point) = if from == frame.node {
+            (to, route.points[0])
+        } else {
+            (from, route.points[route.points.len() - 1])
+        };
+        step(work)?;
+        if !preserves_endpoint(original, proposed, point) || descendants[other_node] {
+            return Ok(BoxDecision::KeepOriginal);
+        }
+    }
+
+    for route in affected_routes {
+        step(work)?;
+        if !preserves_route(
+            original,
+            proposed,
+            route.points,
+            route.curved,
+            route.border_radius,
+            work,
+        )? {
+            return Ok(BoxDecision::KeepOriginal);
+        }
+    }
+    Ok(BoxDecision::UseProposed)
+}

@@ -162,3 +162,112 @@ fn clipping_preserves_rounded_descendant_route_bodies() {
         );
     }
 }
+
+fn frame_with_shrink() -> Frame {
+    let original = Box {
+        x: 0.0,
+        y: 0.0,
+        width: 300.0,
+        height: 300.0,
+    };
+    Frame {
+        node: 0,
+        original,
+        proposed: Box {
+            height: 180.0,
+            ..original
+        },
+        fixed_origin: false,
+        supports_rectangular_shrink: true,
+    }
+}
+
+fn route(endpoints: [usize; 2], points: &[Point]) -> Route<'_> {
+    Route {
+        endpoints,
+        points,
+        curved: false,
+        border_radius: None,
+    }
+}
+
+fn choose(frame: Frame, routes: &[Route<'_>]) -> BoxDecision {
+    choose_box(frame, &[false, true, false], routes, &mut 1_000_000).unwrap()
+}
+
+#[test]
+fn permits_opposite_side_compaction_with_an_unchanged_attachment() {
+    let mut frame = frame_with_shrink();
+    frame.fixed_origin = true;
+    let points = [Point { x: 100.0, y: 0.0 }, Point { x: 100.0, y: -80.0 }];
+    assert_eq!(
+        choose(frame, &[route([0, 2], &points)]),
+        BoxDecision::UseProposed
+    );
+}
+
+#[test]
+fn rejects_an_attachment_that_becomes_a_corner() {
+    let mut frame = frame_with_shrink();
+    frame.proposed.width = 180.0;
+    let points = [Point { x: 180.0, y: 0.0 }, Point { x: 180.0, y: -80.0 }];
+    assert_eq!(
+        choose(frame, &[route([0, 2], &points)]),
+        BoxDecision::KeepOriginal
+    );
+}
+
+#[test]
+fn rejects_a_loop_owned_by_the_frame() {
+    let points = [
+        Point { x: 100.0, y: 0.0 },
+        Point { x: 100.0, y: -50.0 },
+        Point { x: 150.0, y: -50.0 },
+        Point { x: 150.0, y: 0.0 },
+    ];
+    assert_eq!(
+        choose(frame_with_shrink(), &[route([0, 0], &points)]),
+        BoxDecision::KeepOriginal
+    );
+}
+
+#[test]
+fn rejects_an_attachment_from_the_frame_to_a_descendant() {
+    let points = [
+        Point { x: 150.0, y: 0.0 },
+        Point { x: 150.0, y: 250.0 },
+        Point { x: 120.0, y: 250.0 },
+        Point { x: 120.0, y: 110.0 },
+    ];
+    assert_eq!(
+        choose(frame_with_shrink(), &[route([0, 1], &points)]),
+        BoxDecision::KeepOriginal
+    );
+}
+
+#[test]
+fn defers_descendant_only_routes_to_the_ordinary_side_constraints() {
+    let points = [
+        Point { x: 100.0, y: 100.0 },
+        Point { x: 100.0, y: 150.0 },
+        Point { x: 120.0, y: 150.0 },
+        Point { x: 120.0, y: 100.0 },
+    ];
+    assert_eq!(
+        choose(frame_with_shrink(), &[route([1, 1], &points)]),
+        BoxDecision::UseSideConstraints
+    );
+}
+
+#[test]
+fn rejects_a_translation_for_a_fixed_frame() {
+    let mut frame = frame_with_shrink();
+    frame.fixed_origin = true;
+    frame.proposed.y = 20.0;
+    frame.proposed.height = 280.0;
+    let points = [Point { x: 100.0, y: 300.0 }, Point { x: 100.0, y: 400.0 }];
+    assert_eq!(
+        choose(frame, &[route([0, 2], &points)]),
+        BoxDecision::KeepOriginal
+    );
+}
