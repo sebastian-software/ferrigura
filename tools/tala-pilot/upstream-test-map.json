@@ -161,6 +161,12 @@
   "internal/routing/balance_order_test.go#TestBalanceEdgeSegmentsStillUncrossesDifferentRanges": [
     "balance::tests::balance_edge_segments_still_uncrosses_different_ranges"
   ],
+  "internal/routing/balance_order_test.go#TestBalanceOrderChecksClosedIntervalsAndEverySharedMember": [
+    "balance::upstream_tests::balance_order_checks_closed_intervals_and_every_shared_member"
+  ],
+  "internal/routing/balance_order_test.go#TestBalanceOrderReversalDoesNotHideLaterContact": [
+    "balance::upstream_tests::balance_order_continues_after_a_reversal_to_detect_later_contact"
+  ],
   "internal/routing/balance_order_test.go#TestBalanceReversalDoesNotTradeCrossingsOrAddSharedRuns": [
     "balance::crossings::tests::balance_reversal_does_not_trade_crossings_or_add_shared_runs"
   ],
@@ -172,6 +178,9 @@
   ],
   "internal/routing/cost_test.go#TestEstimateRouteCostGuardedMatchesAndChargesEveryScan": [
     "ovg_seed::flat_search::line::tests::estimates_non_shared_crossings_with_fixed_width_count_and_exact_work"
+  ],
+  "internal/routing/edge_postprocess_test.go#TestBalanceBoundsReuseUnchangedSegments": [
+    "balance::upstream_tests::balance_bounds_reuse_only_the_unchanged_lock_prefix"
   ],
   "internal/routing/edge_postprocess_test.go#TestBalanceEdgeSegmentsBackToBack": [
     "balance::upstream_tests::back_to_back"
@@ -200,6 +209,12 @@
   "internal/routing/edge_postprocess_test.go#TestBalanceEdgeSegmentsSingleBendy": [
     "balance::upstream_tests::single_bendy"
   ],
+  "internal/routing/edge_postprocess_test.go#TestBounds": [
+    "balance::upstream_tests::computes_buffered_bounds_and_preserves_unbounded_directions"
+  ],
+  "internal/routing/edge_postprocess_test.go#TestEvenlyDistribute": [
+    "balance::upstream_tests::evenly_distributes_only_when_an_integral_step_is_positive"
+  ],
   "internal/routing/edge_simplify_safety_test.go#TestSimplifyChecksBothReplacementLegs": [
     "simplify::tests::both_replacement_legs_and_the_target_approach_follow_the_reference"
   ],
@@ -208,6 +223,21 @@
   ],
   "internal/routing/graph_test.go#TestHasSharpAngleToBorder": [
     "ovg_seed::flat_search::line::tests::distinguishes_sharp_border_angles_in_both_travel_directions"
+  ],
+  "internal/routing/loop_router_correctness_test.go#TestRouteLoopsSupportsAllFourArrowCategories": [
+    "routing::upstream_tests::routes_all_four_raw_arrowhead_categories_on_distinct_corners"
+  ],
+  "internal/routing/loop_router_test.go#TestNoLoops": [
+    "routing::upstream_tests::an_ordinary_connector_is_not_a_self_loop"
+  ],
+  "internal/routing/loop_router_test.go#TestRouteLoop": [
+    "routing::upstream_tests::rectangular_loop_has_seven_visibility_vertices_and_quarter_ports"
+  ],
+  "internal/routing/loop_router_test.go#TestRouteLoopsSortedByArea": [
+    "routing::upstream_tests::nest_larger_labeled_loops_after_smaller_loops_in_the_same_arrowhead_class"
+  ],
+  "internal/routing/loop_router_test.go#TestRouteLoopsWithDifferentArrowheads": [
+    "routing::upstream_tests::rectangle_loop_arrowhead_categories_get_the_reference_port_pairs"
   ],
   "internal/routing/nudge_channels_test.go#TestChannelAdmissionBoundary": [
     "ovg_seed::flat_search::nudge_channels::tests::channel_input_admission_exactly_matches_the_go_size_boundary"
@@ -260,8 +290,50 @@
   "internal/routing/ovg_edge_router_test.go#TestSortEdgesTopDownLeftRight": [
     "ovg_seed::flat_search::flavors::tests::sort_edges_top_down_left_right"
   ],
+  "internal/routing/ovg_edge_set_index_test.go#TestOVGEdgeSetIndexedCrossingWork": [
+    "ovg_seed::flat_search::history::tests::sparse_crossings_charge_the_exact_logical_scan_in_both_directions"
+  ],
+  "internal/routing/ovg_edge_set_index_test.go#TestOVGEdgeSetIndexedCrossings": [
+    "ovg_seed::flat_search::history::tests::indexed_crossings_match_the_pinned_go_seeded_brute_force_comparison"
+  ],
+  "internal/routing/ovg_edge_set_test.go#TestOverlappingEdges": [
+    "ovg_seed::flat_search::history::tests::overlaps_include_touching_collinear_spans_and_exclude_crossings"
+  ],
+  "internal/routing/ovg_edge_set_test.go#TestOvgEdgeSetAdd": [
+    "ovg_seed::flat_search::history::tests::indexes_horizontal_and_vertical_edges_and_ignores_diagonals"
+  ],
+  "internal/routing/ovg_edge_set_test.go#TestOvgEdgeSetIntersectsWith": [
+    "ovg_seed::flat_search::history::tests::indexed_crossings_ignore_shared_endpoints_self_and_diagonals"
+  ],
   "internal/routing/ovg_edge_test.go#TestIsVertical": [
     "ovg_seed::grid::tests::tests_vertical_ovg_edges_against_horizontal_and_diagonal_segments"
+  ],
+  "internal/routing/ovg_node_test.go#TestAdjacent": [
+    "ovg_seed::upstream_tests::visibility_link_resolves_the_other_endpoint_from_either_node"
+  ],
+  "internal/routing/ovg_node_test.go#TestDistanceToBoundary": [
+    "ovg_seed::flat_search::tests::distance_from_visibility_point_to_the_node_boundary"
+  ],
+  "internal/routing/ovg_node_test.go#TestPortDirectionsForObstacleWithoutOwnerAreUnrestricted": [
+    "ovg_seed::flat_search::tests::obstacle_without_port_ownership_has_no_direction_restriction"
+  ],
+  "internal/routing/ovg_test.go#TestAddNode": [
+    "ovg_seed::upstream_tests::visibility_port_insertion_reuses_the_first_exact_coordinate"
+  ],
+  "internal/routing/ovg_test.go#TestBuildOVGFromGraphCanonicalizesCoincidentPorts": [
+    "ovg_seed::upstream_tests::touching_rectangles_canonicalize_ports_with_directions_for_both_owners"
+  ],
+  "internal/routing/ovg_test.go#TestOVGJSONRoundTripPreservesFractionalCoordinates": [
+    "ovg_seed::upstream_tests::visibility_json_preserves_distinct_fractional_coordinates_in_one_integer_bucket"
+  ],
+  "internal/routing/ovg_test.go#TestRemoveIsolatedNodes": [
+    "ovg_seed::links::tests::removes_isolated_visibility_vertices_without_reordering_the_connected_pair"
+  ],
+  "internal/routing/ovg_test.go#TestSerialize": [
+    "ovg_seed::upstream_tests::visibility_json_preserves_the_authored_cycle"
+  ],
+  "internal/routing/ovg_test.go#TestTinyNodeRoutesDirectlyToNodeAbove": [
+    "ovg_seed::upstream_tests::one_by_one_node_keeps_four_port_roles_and_routes_directly_above"
   ],
   "internal/routing/ovg_test.go#TestTunnelKeepsExistingPortDirections": [
     "ovg_seed::tunnels::tests::tunnel_keeps_existing_port_directions"
@@ -271,6 +343,9 @@
   ],
   "internal/routing/priority_queue_test.go#TestPriorityQueue": [
     "ovg_seed::priority_queue::tests::priority_queue"
+  ],
+  "internal/routing/priority_queue_test.go#TestPriorityQueueAcrossEntryChunks": [
+    "ovg_seed::priority_queue::tests::priority_order_and_decrease_survive_the_reference_entry_chunk_boundaries"
   ],
   "internal/routing/priority_queue_test.go#TestPriorityQueueDecrease": [
     "ovg_seed::priority_queue::tests::priority_queue_decrease"
@@ -283,6 +358,9 @@
   ],
   "internal/routing/priority_queue_test.go#TestPriorityQueueGuardFailureDoesNotMutate": [
     "ovg_seed::priority_queue::tests::priority_queue_guard_failure_does_not_mutate"
+  ],
+  "internal/routing/priority_queue_test.go#TestPriorityQueueResetReusesEntries": [
+    "ovg_seed::priority_queue::tests::resetting_the_queue_reuses_the_allocated_entry_slot"
   ],
   "internal/routing/route_test.go#TestRouteOpposingColinear": [
     "ovg_seed::flat_search::history::tests::route_opposing_colinear"

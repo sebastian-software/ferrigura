@@ -79,6 +79,15 @@ jobs:
           node tools/tala-pilot/check-ovg-seed.mjs \
             "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-ovg-reference" \
             tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare compound orthogonal ports and visibility points with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/trace-overlay.mjs .tala-reference "$RUNNER_TEMP/tala-compound-ovg" compound-ovg-seed
+          GOFLAGS="-overlay=$RUNNER_TEMP/tala-compound-ovg/overlay.json" \
+            tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-compound-ovg-reference"
+          node tools/tala-pilot/check-compound-ovg-seed.mjs \
+            "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-compound-ovg-reference" \
+            tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare complete candidate scores and seed selection with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

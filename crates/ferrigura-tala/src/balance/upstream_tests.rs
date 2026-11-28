@@ -345,3 +345,206 @@ fn shared_routes_different_ranges() {
         ],
     );
 }
+
+#[test]
+fn evenly_distributes_only_when_an_integral_step_is_positive() {
+    use super::Range;
+
+    let cases: [(f64, f64, i32, &[f64]); 7] = [
+        (0.0, 10.0, 1, &[5.0]),
+        (0.0, 10.0, 2, &[3.0, 6.0]),
+        (0.0, 5.0, 3, &[1.0, 2.0, 3.0]),
+        (20.0, 40.0, 5, &[23.0, 26.0, 29.0, 32.0, 35.0]),
+        (0.0, 10.0, 0, &[]),
+        (0.0, 10.0, -1, &[]),
+        (-235.0, -234.0, 1, &[]),
+    ];
+    for (floor, ceil, count, expected) in cases {
+        assert_eq!(
+            Range { floor, ceil }.slots(count).collect::<Vec<_>>(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn computes_buffered_bounds_and_preserves_unbounded_directions() {
+    use super::{Axis, Range, Span};
+
+    type Segment = [Coordinates; 2];
+    fn span(axis: Axis, [a, b]: Segment) -> Span {
+        let (position, start) = axis.coordinates(point(a));
+        let (_, end) = axis.coordinates(point(b));
+        Span {
+            position,
+            start,
+            end,
+        }
+    }
+    fn point((x, y): Coordinates) -> Point {
+        Point { x, y }
+    }
+    fn check(axis: Axis, moving: Segment, locked: &[Segment], expected: [f64; 2]) {
+        let bounds = Range::raw(
+            span(axis, moving),
+            locked.iter().map(|&segment| span(axis, segment)),
+            2.0,
+        );
+        assert_eq!([bounds.floor, bounds.ceil], expected);
+    }
+    const MOVING: Segment = [(10.0, 0.0), (10.0, 10.0)];
+    const LOWER: Segment = [(0.0, 0.0), (0.0, 10.0)];
+    const UPPER: Segment = [(20.0, 0.0), (20.0, 10.0)];
+    const SECOND_UPPER: Segment = [(21.0, 0.0), (21.0, 10.0)];
+
+    check(Axis::X, MOVING, &[LOWER, UPPER], [0.0, 20.0]);
+    check(
+        Axis::Y,
+        [(0.0, 10.0), (10.0, 10.0)],
+        &[[(0.0, 0.0), (10.0, 0.0)], [(0.0, 20.0), (10.0, 20.0)]],
+        [0.0, 20.0],
+    );
+    check(
+        Axis::X,
+        MOVING,
+        &[
+            LOWER,
+            UPPER,
+            [(8.0, 100.0), (8.0, 110.0)],
+            [(18.0, -100.0), (18.0, -110.0)],
+            [(15.0, -2.0), (15.0, -12.0)],
+        ],
+        [0.0, 20.0],
+    );
+    check(
+        Axis::X,
+        MOVING,
+        &[SECOND_UPPER, UPPER],
+        [f64::NEG_INFINITY, 20.0],
+    );
+    check(
+        Axis::X,
+        [(10.0, 0.0); 2],
+        &[SECOND_UPPER, UPPER],
+        [f64::NEG_INFINITY, f64::INFINITY],
+    );
+}
+
+#[test]
+fn balance_bounds_reuse_only_the_unchanged_lock_prefix() {
+    use super::{BalanceBounds, Span};
+
+    let vertical = |position| Span {
+        position,
+        start: 20.0,
+        end: 80.0,
+    };
+    let mut moving = vertical(10.0);
+    let mut locked = vec![vertical(0.0), vertical(30.0)];
+    let mut bounds = BalanceBounds::default();
+    let mut work = 100;
+    let mut check = |moving, locked: &[Span], known, expected, charged| {
+        let before = work;
+        let range = bounds.update(moving, locked, known, &mut work).unwrap();
+        assert_eq!([range.floor, range.ceil], expected);
+        assert_eq!(before - work, charged);
+    };
+    check(moving, &locked, 0, [0.0, 30.0], 2);
+    locked.push(vertical(15.0));
+    check(moving, &locked, 2, [0.0, 15.0], 1);
+    moving.position = 20.0;
+    check(moving, &locked, 3, [15.0, 30.0], 3);
+}
+
+fn vertical_route(x: f64, start: f64, end: f64) -> EdgeGeometry {
+    EdgeGeometry {
+        id: String::new(),
+        points: vec![Point { x, y: start }, Point { x, y: end }],
+        label: None,
+    }
+}
+
+fn rail(edge: usize) -> super::Rail {
+    super::Rail { edge, segment: 0 }
+}
+
+#[test]
+fn balance_order_checks_closed_intervals_and_every_shared_member() {
+    use super::{Axis, BalanceOrder, check_balance_order};
+    use crate::Error;
+
+    for (start, end, target, expected) in [
+        (5.0, 15.0, 30.0, false),
+        (10.0, 20.0, 30.0, false),
+        (11.0, 20.0, 30.0, true),
+        (5.0, 15.0, 19.0, true),
+        (5.0, 15.0, 20.0, false),
+    ] {
+        let edges = [
+            vertical_route(10.0, 0.0, 10.0),
+            vertical_route(20.0, start, end),
+        ];
+        let mut work = 100;
+        let got = check_balance_order(
+            &edges,
+            Axis::X,
+            [rail(0), rail(1)].into_iter(),
+            &[rail(0)],
+            &[target],
+            &mut work,
+        )
+        .unwrap();
+        assert_eq!(got == BalanceOrder::Preserved, expected);
+    }
+    let edges = [
+        vertical_route(10.0, 0.0, 10.0),
+        vertical_route(10.0, 5.0, 30.0),
+        vertical_route(20.0, 20.0, 40.0),
+    ];
+    let batch = [rail(0), rail(1)];
+    let proposals = [30.0, 30.0];
+    assert_ne!(
+        check_balance_order(
+            &edges,
+            Axis::X,
+            (0..3).map(rail),
+            &batch,
+            &proposals,
+            &mut 100
+        )
+        .unwrap(),
+        BalanceOrder::Preserved
+    );
+    assert_eq!(edges[0].points[0].x, 10.0);
+    assert_eq!(edges[1].points[0].x, 10.0);
+    assert_eq!(
+        check_balance_order(
+            &edges,
+            Axis::X,
+            std::iter::once(rail(2)),
+            &batch,
+            &proposals,
+            &mut 1,
+        ),
+        Err(Error::WorkLimit)
+    );
+    assert_eq!(edges[0].points[0].x, 10.0);
+    assert_eq!(edges[1].points[0].x, 10.0);
+}
+
+#[test]
+fn balance_order_continues_after_a_reversal_to_detect_later_contact() {
+    use super::{Axis, BalanceOrder, check_balance_order};
+
+    let edges = [10.0, 20.0, 30.0].map(|x| vertical_route(x, 0.0, 10.0));
+    let actual = check_balance_order(
+        &edges,
+        Axis::X,
+        [rail(1), rail(2)].into_iter(),
+        &[rail(0)],
+        &[30.0],
+        &mut 100,
+    )
+    .unwrap();
+    assert_eq!(actual, BalanceOrder::ContactChanged);
+}

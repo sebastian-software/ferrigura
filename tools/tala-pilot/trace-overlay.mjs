@@ -8,6 +8,7 @@ const [sourceRoot, output, mode = 'normalization'] = process.argv.slice(2);
 const modes = {
   normalization: ['internal/engine/pipeline.go', 'pipeline-overlay.go', traceNormalization],
   'ovg-seed': ['internal/routing/ovg.go', 'ovg-overlay.go', traceOvgSeed],
+  'compound-ovg-seed': ['internal/routing/ovg.go', 'compound-ovg-overlay.go', traceCompoundOvgSeed],
   'sizeless-placement': [
     'internal/placement/node_placement.go',
     'sizeless-placement-overlay.go',
@@ -33,7 +34,7 @@ const modes = {
 };
 assert(
   sourceRoot && output && (Object.hasOwn(modes, mode) || mode === 'candidate-score'),
-  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|layout-graph|sizeless-placement|route-output|edge-label-placement|placement-bodies|hierarchy-preprocess|candidate-score]'
+  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|route-output|edge-label-placement|placement-bodies|hierarchy-preprocess|candidate-score]'
 );
 const pin = 'b463ea5d47272f4da6e1e08012dbb15a6a4dbcde';
 const root = resolve(sourceRoot);
@@ -90,6 +91,27 @@ function tracePlacementBodies(source) {
     run,
     run + '\t\ttracePilotPlacementBodies(p, stage.name, stageIndex)\n'
   );
+}
+
+function traceCompoundOvgSeed(source) {
+  const imports = '\t"math"\n';
+  let instrumented = replaceOnce(source, imports, imports + '\t"encoding/json"\n\t"os"\n');
+  const calls = [
+    ['addNodesIntersections(g, guard)', 'seed'],
+    ['addEdgesNodes(g, hierarchies, guard)', 'edge_points'],
+    ['addCornerNodes(g, tl, br, guard)', 'boundary_points'],
+    ['addTunnels(g, guard)', 'tunnels'],
+    ['flagNodesNearPorts(guard)', 'links'],
+  ];
+  for (const [call, stage] of calls) {
+    const anchor = `\tif err := ovg.${call}; err != nil {\n\t\treturn nil, err\n\t}\n`;
+    instrumented = replaceOnce(
+      instrumented,
+      anchor,
+      `${anchor}\ttracePilotCompoundOVGSeed(ovg, g, len(hierarchyOVGs) == 0, "${stage}")\n`
+    );
+  }
+  return instrumented;
 }
 
 function traceOvgSeed(source) {

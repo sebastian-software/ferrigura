@@ -1,0 +1,145 @@
+// Observe authored rectangular container domains before edge-specific fill points.
+func tracePilotCompoundOVGSeed(ovg *OVG, graph *layoutgraph.Graph, ordinary bool, stage string) {
+  if os.Getenv("TALA_PILOT_TRACE_COMPOUND_OVG") != "1" || !ordinary || len(ovg.NodesInsideBoundingBox) != len(graph.Nodes) {
+    return
+  }
+  type nodeGeometry struct {
+    ID string `json:"id"`
+    X float64 `json:"x"`
+    Y float64 `json:"y"`
+    Width float64 `json:"width"`
+    Height float64 `json:"height"`
+  }
+  type portOwner struct {
+    Node int `json:"node"`
+    Sides uint8 `json:"sides"`
+    Center bool `json:"center"`
+  }
+  type vertex struct {
+    Point struct {
+      X float64 `json:"x"`
+      Y float64 `json:"y"`
+    } `json:"point"`
+    Owners []portOwner `json:"owners"`
+  }
+  var capture struct {
+    Nodes []nodeGeometry `json:"nodes"`
+    Parents []*int `json:"parents"`
+    Containers []bool `json:"containers"`
+    Edges [][2]int `json:"edges"`
+    Stage string `json:"stage"`
+    Incident [][]int `json:"incident,omitempty"`
+    Expected struct {
+      Vertices []vertex `json:"vertices"`
+      PortsByNode [][]int `json:"portsByNode"`
+      Tunnels *[][2]int `json:"tunnelLinks,omitempty"`
+      Links *[][2]int `json:"links,omitempty"`
+      Centers *[]*int `json:"centersByNode,omitempty"`
+      Near *[][]int `json:"nearPortOwners,omitempty"`
+      TunnelCount *int `json:"tunnelLinkCount,omitempty"`
+    } `json:"expected"`
+  }
+  nodes := ovg.NodesInsideBoundingBox
+  slots := make(map[*layoutgraph.Node]int, len(nodes))
+  hasContainer := false
+  for i, node := range nodes {
+    if node.Shape.GetType() != "Square" || node.IsInvisible || node.Cluster != nil || node.Sequence != nil || node.FixedTopLeft != nil || node.TopLeft == nil {
+      return
+    }
+    hasContainer = hasContainer || node.IsContainer()
+    slots[node] = i
+  }
+  if !hasContainer {
+    return
+  }
+  capture.Stage = stage
+  capture.Parents = make([]*int, len(nodes))
+  capture.Expected.PortsByNode = make([][]int, len(nodes))
+  vertexSlots := make(map[*OVGNode]int, len(ovg.Nodes))
+  sides := [...]geo.Orientation{geo.Top, geo.Left, geo.Bottom, geo.Right}
+  for i, current := range ovg.Nodes {
+    vertexSlots[current] = i
+    entry := vertex{Owners: make([]portOwner, 0, len(current.portOwners()))}
+    entry.Point.X, entry.Point.Y = current.X, current.Y
+    for j, node := range nodes {
+      directions, ok := current.portDirectionsFor(node)
+      if !ok {
+        continue
+      }
+      var flags uint8
+      for side, direction := range sides {
+        if directions.has(direction) {
+          flags |= 1 << side
+        }
+      }
+      entry.Owners = append(entry.Owners, portOwner{j, flags, current.isCenterPortOf(node)})
+    }
+    capture.Expected.Vertices = append(capture.Expected.Vertices, entry)
+  }
+  for i, node := range nodes {
+    capture.Nodes = append(capture.Nodes, nodeGeometry{node.DebugID(), node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height})
+    capture.Containers = append(capture.Containers, node.IsContainer())
+    if node.Container != nil {
+      parent, ok := slots[node.Container]
+      if !ok { return }
+      capture.Parents[i] = &parent
+    }
+    ports := ovg.Ports[node]
+    capture.Expected.PortsByNode[i] = make([]int, 0, len(ports))
+    for _, port := range ports {
+      capture.Expected.PortsByNode[i] = append(capture.Expected.PortsByNode[i], vertexSlots[port])
+    }
+  }
+  edgeSlots := make(map[*layoutgraph.Edge]int, len(graph.Edges))
+  for slot, edge := range graph.Edges {
+    edgeSlots[edge] = slot
+    from, fromOK := slots[edge.From]
+    to, toOK := slots[edge.To]
+    if !fromOK || !toOK { return }
+    capture.Edges = append(capture.Edges, [2]int{from, to})
+  }
+  if stage == "tunnels" || stage == "links" {
+    capture.Incident = make([][]int, len(nodes))
+    for i, node := range nodes {
+      capture.Incident[i] = make([]int, 0, len(node.Edges))
+      for _, edge := range node.Edges {
+        slot, ok := edgeSlots[edge]
+        if !ok { return }
+        capture.Incident[i] = append(capture.Incident[i], slot)
+      }
+    }
+  }
+  if stage == "tunnels" {
+    links := make([][2]int, 0, len(ovg.Edges))
+    for _, edge := range ovg.Edges {
+      links = append(links, [2]int{vertexSlots[edge.From], vertexSlots[edge.To]})
+    }
+    capture.Expected.Tunnels = &links
+  }
+  if stage == "links" {
+    links := make([][2]int, 0, len(ovg.Edges))
+    var tunnelCount int
+    for _, edge := range ovg.Edges {
+      links = append(links, [2]int{vertexSlots[edge.From], vertexSlots[edge.To]})
+      if edge.From.IsTunnel && edge.To.IsTunnel { tunnelCount++ }
+    }
+    centers := make([]*int, len(nodes))
+    for i, node := range nodes {
+      if slot, ok := vertexSlots[ovg.Centers[node]]; ok { centers[i] = &slot }
+    }
+    near := make([][]int, len(ovg.Nodes))
+    for i, vertex := range ovg.Nodes {
+      near[i] = make([]int, 0, len(vertex.IsNearPort))
+      for j, node := range nodes {
+        if _, ok := vertex.IsNearPort[node]; ok { near[i] = append(near[i], j) }
+      }
+    }
+    capture.Expected.Links = &links
+    capture.Expected.Centers = &centers
+    capture.Expected.Near = &near
+    capture.Expected.TunnelCount = &tunnelCount
+  }
+  wire, err := json.Marshal(capture)
+  if err != nil { panic(err) }
+  fmt.Fprintf(os.Stderr, "TALA_PILOT_COMPOUND_OVG %s\n", wire)
+}

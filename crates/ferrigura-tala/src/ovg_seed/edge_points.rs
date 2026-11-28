@@ -19,6 +19,7 @@ pub(super) fn add(
     bounds: &[Bounds],
     nearby: usize,
     edges: &[[usize; 2]],
+    containers: Option<&[bool]>,
 ) {
     let lines = PortLines::new(&seed.vertices);
     let mut occupied: HashSet<_> = seed.vertices.iter().map(|v| point_key(v.point)).collect();
@@ -31,8 +32,10 @@ pub(super) fn add(
         halfway(seed, bounds, [source, target], &mut candidates);
         for point in candidates {
             if occupied.contains(&point_key(point))
-                || bounds[nearby..].iter().any(|node| node.near(point))
-                || !lines.visible(&seed.vertices, bounds, nearby, point, 1)
+                || bounds.iter().enumerate().skip(nearby).any(|(index, node)| {
+                    containers.is_none_or(|groups| !groups[index]) && node.near(point)
+                })
+                || !lines.visible(&seed.vertices, bounds, nearby, point, 1, containers)
             {
                 continue;
             }
@@ -100,7 +103,7 @@ fn halfway(seed: &VisibilitySeed, bounds: &[Bounds], edge: [usize; 2], out: &mut
     };
     let ports = edge
         .into_iter()
-        .flat_map(|node| seed.ports_by_node[node])
+        .flat_map(|node| seed.ports_by_node[node].iter().copied())
         .map(|port| seed.vertices[port].point);
     if let Some(y) = between_y {
         out.extend(ports.clone().map(|point| Point { x: point.x, y }));

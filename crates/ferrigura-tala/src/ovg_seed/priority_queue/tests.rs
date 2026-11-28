@@ -201,3 +201,54 @@ fn priority_queue_matches_swap_heap() {
         }
     }
 }
+
+#[test]
+fn resetting_the_queue_reuses_the_allocated_entry_slot() {
+    let mut queue = PriorityQueue::default();
+    let first = push(&mut queue, 1.0);
+    let address = queue.entries.as_ptr();
+    let capacity = queue.entries.capacity();
+    queue.reset();
+    assert!(queue.is_empty());
+    assert_eq!(queue.entries.capacity(), capacity);
+    let second = push(&mut queue, 2.0);
+    assert_eq!(second, first);
+    assert_eq!(queue.entries.as_ptr(), address);
+}
+
+#[test]
+fn priority_order_and_decrease_survive_the_reference_entry_chunk_boundaries() {
+    const GO_CHUNK_SIZE: u32 = 256;
+    const SIZE: u32 = GO_CHUNK_SIZE * 2 + 1;
+    let mut queue = PriorityQueue::default();
+    let mut work = usize::MAX;
+    let mut entries: Vec<_> = (0..SIZE)
+        .map(|order| {
+            let priority = f64::from((order * 37) % 100);
+            let node = usize::try_from(order).unwrap();
+            let id = queue
+                .push(node, order % 2 == 0, priority, &mut work)
+                .unwrap();
+            (id, priority, order)
+        })
+        .collect();
+    for (id, priority, order) in entries.iter_mut().step_by(17) {
+        *priority = -f64::from(*order + 1);
+        queue.decrease(*id, *priority, &mut work).unwrap();
+    }
+    entries.sort_by(|first, second| {
+        first
+            .1
+            .partial_cmp(&second.1)
+            .unwrap()
+            .then(first.2.cmp(&second.2))
+    });
+    for (id, priority, order) in entries {
+        let popped = queue.pop(&mut work).unwrap();
+        assert_eq!(popped.id, id);
+        assert_eq!(popped.priority, priority);
+        assert_eq!(popped.node, usize::try_from(order).unwrap());
+        assert_eq!(popped.horizontal, order % 2 == 0);
+    }
+    assert!(queue.is_empty());
+}

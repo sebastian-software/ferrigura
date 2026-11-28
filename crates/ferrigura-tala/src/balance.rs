@@ -7,6 +7,8 @@
 // See d2layouts/d2talalayout/internal/routing/{postprocess,balance_route_guard,tuning}.go
 // and lib/geo/segment.go.
 
+use std::collections::HashSet;
+
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 mod crossings;
@@ -16,6 +18,7 @@ const SEGMENT_SPACING_BUFFER: f64 = 40.0;
 const UNBOUNDED_SEGMENT_MOVE: f64 = 100.0;
 const MAX_STAGED_POINTS: usize = 128;
 const MAX_REVERSAL_WORK: usize = 50_000_000;
+const MAX_BALANCE_WORK: usize = 50_000_000;
 
 #[derive(Clone, Copy)]
 enum Axis {
@@ -62,7 +65,7 @@ impl Axis {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Rail {
     edge: usize,
     segment: usize,
@@ -87,7 +90,7 @@ impl Rail {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Span {
     position: f64,
     start: f64,
@@ -111,14 +114,22 @@ impl Range {
         self.ceil - self.floor
     }
 
-    fn around(span: Span, locks: impl Iterator<Item = Span>) -> Self {
+    fn with_limit(mut self, position: f64) -> Self {
+        if self.floor == f64::NEG_INFINITY {
+            self.floor = position - UNBOUNDED_SEGMENT_MOVE;
+        }
+        if self.ceil == f64::INFINITY {
+            self.ceil = position + UNBOUNDED_SEGMENT_MOVE;
+        }
+        self
+    }
+
+    fn raw(span: Span, locks: impl Iterator<Item = Span>, buffer: f64) -> Self {
         let mut floor = f64::NEG_INFINITY;
         let mut ceil = f64::INFINITY;
         if span.start != span.end {
             for other in locks {
-                if other.end < span.start - SEGMENT_SPACING_BUFFER
-                    || other.start > span.end + SEGMENT_SPACING_BUFFER
-                {
+                if other.end < span.start - buffer || other.start > span.end + buffer {
                     continue;
                 }
                 if other.position <= span.position {
@@ -128,14 +139,61 @@ impl Range {
                 }
             }
         }
-        if !floor.is_finite() {
-            floor = span.position - UNBOUNDED_SEGMENT_MOVE;
-        }
-        if !ceil.is_finite() {
-            ceil = span.position + UNBOUNDED_SEGMENT_MOVE;
-        }
         Self { floor, ceil }
     }
+
+    fn slots(self, count: i32) -> impl Iterator<Item = f64> {
+        let increment = (self.len() / (f64::from(count) + 1.0)).floor();
+        let count = if count > 0 && increment > 0.0 {
+            count
+        } else {
+            0
+        };
+        (1..=count).map(move |index| self.floor + f64::from(index) * increment)
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct BalanceBounds {
+    previous: Option<(Span, Range)>,
+}
+
+impl BalanceBounds {
+    fn update(
+        &mut self,
+        moving: Span,
+        locks: &[Span],
+        known: usize,
+        work: &mut usize,
+    ) -> Result<Range, Error> {
+        let old = self.previous.filter(|(span, _)| *span == moving);
+        let known = if old.is_some() { known } else { 0 };
+        let unchecked = &locks[known..];
+        charge_balance(
+            work,
+            if moving.start == moving.end {
+                1
+            } else {
+                unchecked.len()
+            },
+        )?;
+        let mut bounds = Range::raw(moving, unchecked.iter().copied(), SEGMENT_SPACING_BUFFER);
+        if let Some((_, previous)) = old.filter(|_| known > 0) {
+            bounds.floor = bounds.floor.max(previous.floor);
+            bounds.ceil = bounds.ceil.min(previous.ceil);
+        }
+        self.previous = Some((moving, bounds));
+        Ok(bounds)
+    }
+}
+
+fn charge_balance(work: &mut usize, units: usize) -> Result<(), Error> {
+    let available = *work;
+    *work = work.saturating_sub(units);
+    if units > available {
+        return Err(Error::WorkLimit);
+    }
+    Ok(())
 }
 
 /// Balances rectangular corridors after initial orthogonal routing.
@@ -166,8 +224,16 @@ fn balance_routes_with_work_limit(
                 || (first.y - last.y).abs() == 1.0
         })
         .collect();
+    let mut balance_work = MAX_BALANCE_WORK;
     for axis in [Axis::X, Axis::Y] {
-        balance_axis(&layout.nodes, &mut edges, &fixed, axis, &mut reversal_work)?;
+        balance_axis(
+            &layout.nodes,
+            &mut edges,
+            &fixed,
+            axis,
+            &mut balance_work,
+            &mut reversal_work,
+        )?;
     }
     for (edge, fixed) in edges.iter_mut().zip(fixed) {
         if !fixed {
@@ -242,6 +308,7 @@ fn balance_axis(
     edges: &mut [EdgeGeometry],
     fixed_edges: &[bool],
     axis: Axis,
+    balance_work: &mut usize,
     reversal_work: &mut usize,
 ) -> Result<(), Error> {
     let node_sides: Vec<_> = nodes
@@ -279,22 +346,34 @@ fn balance_axis(
         }
     }
 
+    let mut previous_locks = Vec::new();
+    let mut cached_bounds = vec![BalanceBounds::default(); movable.len()];
     while done.iter().any(|locked| !locked) {
+        let locked: Vec<_> = node_sides
+            .iter()
+            .copied()
+            .chain(locks.iter().map(|&lock| lock.span(edges, axis)))
+            .collect();
+        charge_balance(balance_work, locked.len())?;
+        let known = if locked.starts_with(&previous_locks) {
+            previous_locks.len()
+        } else {
+            0
+        };
+        previous_locks = locked;
         let ranges: Vec<_> = movable
             .iter()
             .zip(&done)
-            .map(|(&rail, &done)| {
-                (!done).then(|| {
-                    Range::around(
-                        rail.span(edges, axis),
-                        node_sides
-                            .iter()
-                            .copied()
-                            .chain(locks.iter().map(|&lock| lock.span(edges, axis))),
-                    )
-                })
+            .zip(&mut cached_bounds)
+            .map(|((&rail, &done), bounds)| {
+                if done {
+                    return Ok(None);
+                }
+                let span = rail.span(edges, axis);
+                let range = bounds.update(span, &previous_locks, known, balance_work)?;
+                Ok(Some(range.with_limit(span.position)))
             })
-            .collect();
+            .collect::<Result<_, Error>>()?;
         let mut minimum = Range {
             floor: f64::NEG_INFINITY,
             ceil: f64::INFINITY,
@@ -341,15 +420,30 @@ fn balance_axis(
                     .then_with(|| a.start.partial_cmp(&b.start).unwrap())
             });
             let proposed = distribute(edges, axis, &movable, &batch, minimum);
-            if accepts_proposal(
-                edges,
-                axis,
-                &movable,
-                &special,
-                &batch,
-                &proposed,
-                reversal_work,
-            )? {
+            let proposed_rails: Vec<_> = batch.iter().map(|&index| movable[index]).collect();
+            let check_order = |rails: &[Rail], work: &mut usize| {
+                check_balance_order(
+                    edges,
+                    axis,
+                    rails.iter().copied(),
+                    &proposed_rails,
+                    &proposed,
+                    work,
+                )
+            };
+            let mut order = check_order(&movable, balance_work)?;
+            if order != BalanceOrder::ContactChanged {
+                order = order.max(check_order(&special, balance_work)?);
+            }
+            let accepted = match order {
+                BalanceOrder::Preserved => true,
+                BalanceOrder::ContactChanged => false,
+                BalanceOrder::Reversed => {
+                    let moves = proposed_rails.iter().copied().zip(proposed.iter().copied());
+                    crossings::reversal_removes_crossings(edges, axis, moves, reversal_work)?
+                }
+            };
+            if accepted {
                 for (&index, position) in batch.iter().zip(proposed) {
                     movable[index].move_to(edges, axis, position);
                 }
@@ -382,42 +476,56 @@ fn distribute(
     // coordinates before grouping nearby coordinates to keep a trunk shared.
     let mut distinct: Vec<_> = positions.iter().map(|position| position.round()).collect();
     distinct.dedup();
-    let count = f64::from(u32::try_from(distinct.len()).expect("staged points are bounded"));
-    let increment = (range.len() / (count + 1.0)).floor();
-    if increment <= 0.0 {
-        return positions;
-    }
-    let mut slot = range.floor + increment;
+    let count = i32::try_from(distinct.len()).expect("staged points are bounded");
     let mut rest = positions.as_mut_slice();
-    while let Some(&anchor) = rest.first() {
+    for slot in range.slots(count) {
+        let Some(&anchor) = rest.first() else {
+            break;
+        };
         let group = rest.partition_point(|position| (*position - anchor).abs() <= 1.0);
         let (aligned, remaining) = rest.split_at_mut(group);
         aligned.fill(slot);
-        slot += increment;
         rest = remaining;
     }
     positions
 }
 
-fn accepts_proposal(
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum BalanceOrder {
+    Preserved,
+    Reversed,
+    ContactChanged,
+}
+
+fn check_balance_order(
     edges: &[EdgeGeometry],
     axis: Axis,
-    movable: &[Rail],
-    special: &[Rail],
-    batch: &[usize],
+    outside: impl Iterator<Item = Rail>,
+    batch: &[Rail],
     positions: &[f64],
-    reversal_work: &mut usize,
-) -> Result<bool, Error> {
-    let others = movable
-        .iter()
-        .enumerate()
-        .filter_map(|(index, &rail)| (!batch.contains(&index)).then_some(rail))
-        .chain(special.iter().copied());
-    let mut reversal = false;
-    for other in others {
+    work: &mut usize,
+) -> Result<BalanceOrder, Error> {
+    let mut moving = false;
+    for (&rail, &new) in batch.iter().zip(positions) {
+        charge_balance(work, 1)?;
+        if rail.span(edges, axis).position != new {
+            moving = true;
+            break;
+        }
+    }
+    if !moving {
+        return Ok(BalanceOrder::Preserved);
+    }
+    let members: HashSet<_> = batch.iter().copied().collect();
+    let mut order = BalanceOrder::Preserved;
+    for other in outside {
+        charge_balance(work, 1)?;
+        if members.contains(&other) {
+            continue;
+        }
         let other = (other.edge, other.span(edges, axis));
-        for (&index, &new) in batch.iter().zip(positions) {
-            let rail = movable[index];
+        for (&rail, &new) in batch.iter().zip(positions) {
+            charge_balance(work, 1)?;
             let old = rail.span(edges, axis);
             if rail.edge == other.0
                 || old.position == new
@@ -427,19 +535,14 @@ fn accepts_proposal(
                 continue;
             }
             if old.position == other.1.position || new == other.1.position {
-                return Ok(false);
+                return Ok(BalanceOrder::ContactChanged);
             }
-            reversal |= (old.position < other.1.position) != (new < other.1.position);
+            if (old.position < other.1.position) != (new < other.1.position) {
+                order = BalanceOrder::Reversed;
+            }
         }
     }
-    if !reversal {
-        return Ok(true);
-    }
-    let moves = batch
-        .iter()
-        .zip(positions)
-        .map(|(&index, &position)| (movable[index], position));
-    crossings::reversal_removes_crossings(edges, axis, moves, reversal_work)
+    Ok(order)
 }
 
 #[cfg(test)]
