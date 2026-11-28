@@ -326,10 +326,7 @@ const reboundTrace = spawnSync(tracedReference, ['--seed', '2'], {
 });
 assert.ifError(reboundTrace.error);
 assert.equal(reboundTrace.status, 0, reboundTrace.stderr);
-assert.equal(
-  reboundTrace.stdout,
-  execFileSync(reference, ['--seed', '2'], reboundOptions)
-);
+assert.equal(reboundTrace.stdout, execFileSync(reference, ['--seed', '2'], reboundOptions));
 const mixedRoot = reboundTrace.stderr
   .split('\n')
   .filter((line) => line.startsWith('TALA_PILOT_SIZELESS '))
