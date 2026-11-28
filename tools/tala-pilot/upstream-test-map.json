@@ -47,6 +47,9 @@
   "internal/engine/compound_candidate_test.go#TestCompoundCandidateReroutesAnIsolatedSelectedDrawing": [
     "compound::tests::rigid_candidate_reroutes_an_isolated_selected_drawing"
   ],
+  "internal/engine/compound_candidate_test.go#TestCompoundCandidateSkipsFixedAndOrdinaryDrawings": [
+    "compound::tests::rigid_candidate_skips_fixed_and_ordinary_drawings"
+  ],
   "internal/graphbounds/bounds_test.go#TestDecoratedBoundsShareOneExtremaScan": [
     "placement::repack::bounds::tests::decorated_bounds_share_one_extrema_scan"
   ],
@@ -338,11 +341,11 @@
   "internal/packing/correctness_test.go#TestPackPreservesFixedRoutedContainerOrigin": [
     "placement::routed_container::packing::tests::keeps_the_fixed_routed_frame_origin"
   ],
-  "internal/packing/correctness_test.go#TestPackPreservesRoutedCurvedContainerBox": [
-    "placement::routed_container::packing::tests::keeps_the_box_of_a_routed_curved_or_modified_container"
-  ],
   "internal/packing/correctness_test.go#TestPackPreservesRoutedRectangularContainerWhenShrinkChangesAttachedSide": [
     "placement::routed_container::packing::tests::keeps_the_complete_attached_side_when_the_children_move"
+  ],
+  "internal/packing/correctness_test.go#TestPackPreservesRoutedCurvedContainerBox": [
+    "placement::routed_container::packing::tests::keeps_the_box_of_a_routed_curved_or_modified_container"
   ],
   "internal/packing/correctness_test.go#TestPackPreservesRoutedSelfLoopContainerBox": [
     "placement::routed_container::packing::tests::routed_self_loop_owned_by_the_frame_keeps_its_box"
@@ -479,18 +482,6 @@
   "internal/placementcost/edge_length_runtime_test.go#TestContainerAlignmentCanceledDuringPairScan": [
     "sizeless::refinement::axis::containers::tests::container_alignment_cancellation_at_pair_entry_publishes_no_score"
   ],
-  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelCacheRoundTrip": [
-    "sizeless::refinement::session::tests::checked::workers::graph_cache_keeps_the_entry_key_captured_before_lazy_routing_costs"
-  ],
-  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelSummationMatchesSequential": [
-    "sizeless::refinement::session::tests::checked::workers::small_graph_scoring_matches_inline_at_the_source_processor_counts"
-  ],
-  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthWorkerCount": [
-    "sizeless::refinement::session::workers::tests::edge_length_worker_count_matches_the_source_parallelism_limits"
-  ],
-  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthWorkerPanicIsSanitizedAfterJoin": [
-    "sizeless::refinement::session::tests::checked::workers::eligible_inline_worker_panics_preserve_only_the_source_invariant_marker"
-  ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsCanceledDuringGroupingReleasesScratch": [
     "layout_graph::geometry::crossings::graph::tests::cancelling_graph_crossing_grouping_releases_scratch_for_the_next_graph"
   ],
@@ -508,6 +499,18 @@
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsReleasesScratchAfterPanic": [
     "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_releases_after_prior_context_panic"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelCacheRoundTrip": [
+    "sizeless::refinement::session::tests::checked::workers::graph_cache_keeps_the_entry_key_captured_before_lazy_routing_costs"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelSummationMatchesSequential": [
+    "sizeless::refinement::session::tests::checked::workers::small_graph_scoring_matches_inline_at_the_source_processor_counts"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthWorkerCount": [
+    "sizeless::refinement::session::workers::tests::edge_length_worker_count_matches_the_source_parallelism_limits"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthWorkerPanicIsSanitizedAfterJoin": [
+    "sizeless::refinement::session::tests::checked::workers::eligible_inline_worker_panics_preserve_only_the_source_invariant_marker"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestNodeEdgeLengthCountsAllParallelLabeledEdges": [
     "sizeless::sized_cost::label_counts::tests::node_edge_length_counts_every_parallel_label"
@@ -963,14 +966,14 @@
     "ovg_seed::slingshot::tests::prefer_launching_vertically"
   ],
   "internal/routing/slingshot_test.go#TestSlingshot": ["ovg_seed::flat_search::tests::slingshot"],
+  "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackCommitsSuccessfulReplacement": [
+    "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically"
+  ],
   "internal/routing/stage_context_atomicity_test.go#TestCrosshatchCancellationAfterRouteMutationRollsBack": [
     "compound::crosshatch::tests::cancellation_after_the_first_staged_route_keeps_every_original_path"
   ],
   "internal/routing/stage_context_atomicity_test.go#TestCrosshatchWorkLimitIsDeterministicAndAtomic": [
     "compound::crosshatch::tests::crosshatch_work_limit_is_deterministic_and_atomic"
-  ],
-  "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackCommitsSuccessfulReplacement": [
-    "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically"
   ],
   "internal/routing/swap_ports_test.go#TestInvalidSwapArrowhead": [
     "ovg_seed::flat_search::port_swap::tests::invalid_swap_arrowhead"

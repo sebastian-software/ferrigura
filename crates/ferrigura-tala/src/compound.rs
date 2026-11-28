@@ -472,7 +472,7 @@ impl<'a> CompoundWorkspace<'a> {
         routing: &Arc<RoutingInventory>,
         clusters: &[RoutingCluster],
     ) -> Result<Scored<FinishedSeed>, TrialFailure> {
-        let plan = rigid::proposal(self.input, incumbent, &routing.order)
+        let plan = rigid::proposal(self.input, &self.translated, incumbent, &routing.order)
             .map_err(|_| TrialFailure::Rejected)?
             .ok_or(TrialFailure::Rejected)?;
         let mut work = MAX_ROUTE_WORK;
