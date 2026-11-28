@@ -198,6 +198,36 @@
   "internal/hierarchy/flow_rules_test.go#TestBuildFlowRulesCancellation": [
     "layout_graph::source_hierarchy::tests::build_flow_rules_propagate_preexisting_cancellation"
   ],
+  "internal/hierarchy/placement_test.go#TestBreakLongConnections": [
+    "layout_graph::source_hierarchy::tests::breaks_long_connections_with_level_dummies"
+  ],
+  "internal/hierarchy/placement_test.go#TestComputeLevelRanks": [
+    "layout_graph::source_hierarchy::tests::assigns_level_ranks_in_container_dfs_order"
+  ],
+  "internal/hierarchy/placement_test.go#TestConnectPlacementNodes": [
+    "layout_graph::source_hierarchy::tests::connects_levels_independent_of_declared_endpoints"
+  ],
+  "internal/hierarchy/placement_test.go#TestConnectPlacementNodesContainers": [
+    "layout_graph::source_hierarchy::tests::connects_only_the_authored_container_descendant"
+  ],
+  "internal/hierarchy/placement_test.go#TestConnectTableColumns": [
+    "layout_graph::source_hierarchy::tests::connects_both_table_bodies_and_column_endpoints"
+  ],
+  "internal/hierarchy/placement_test.go#TestCreatePlacementNodes": [
+    "layout_graph::source_hierarchy::tests::builds_source_placement_nodes"
+  ],
+  "internal/hierarchy/placement_test.go#TestCreatePlacementNodesContainers": [
+    "layout_graph::source_hierarchy::tests::builds_nested_placement_children"
+  ],
+  "internal/hierarchy/placement_test.go#TestCreatePlacementNodesForTables": [
+    "layout_graph::source_hierarchy::tests::creates_ordered_table_column_dummies"
+  ],
+  "internal/hierarchy/placement_test.go#TestRemoveDummyChainNodesForTables": [
+    "layout_graph::source_hierarchy::tests::drops_only_long_chains_for_table_column_links"
+  ],
+  "internal/hierarchy/placement_test.go#TestRemoveDummyNodes": [
+    "layout_graph::source_hierarchy::tests::removes_table_column_nodes_after_ordering"
+  ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGFindsOptimalRanks": [
     "compound::rigid::rank::tests::rank_dag_finds_optimal_ranks"
   ],

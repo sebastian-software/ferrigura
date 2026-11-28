@@ -33,6 +33,10 @@ pub struct HierarchyCandidatesInput {
     external_graphs: Vec<Vec<i64>>,
     #[serde(default)]
     without_membership: Vec<i64>,
+    #[serde(default)]
+    table_columns: Vec<(i64, usize)>,
+    #[serde(default)]
+    edge_columns: Vec<(i64, [Option<usize>; 2])>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -89,7 +93,7 @@ pub fn hierarchy_candidates_checkpoint(
     })
 }
 
-fn fixture(input: HierarchyCandidatesInput) -> Result<GraphArena, Error> {
+pub(super) fn fixture(input: HierarchyCandidatesInput) -> Result<GraphArena, Error> {
     let mut arena = source_fixture(&input.graph)?;
     let view = arena.root();
     let slots: HashMap<_, _> = arena
@@ -99,6 +103,19 @@ fn fixture(input: HierarchyCandidatesInput) -> Result<GraphArena, Error> {
         .enumerate()
         .map(|(slot, node)| (node.id, slot))
         .collect();
+    for (id, count) in input.table_columns {
+        let slot = *slots.get(&id).ok_or(Error::InvalidGraph)?;
+        arena.node_state[slot].table_columns = count;
+    }
+    for (id, columns) in input.edge_columns {
+        let slot = arena
+            .ordered_graph
+            .edges
+            .iter()
+            .position(|edge| edge.id == id)
+            .ok_or(Error::InvalidGraph)?;
+        arena.edge_columns.insert(slot, columns);
+    }
     for (id, name) in input.shapes {
         let slot = *slots.get(&id).ok_or(Error::InvalidGraph)?;
         arena.node_state[slot].source_shape =

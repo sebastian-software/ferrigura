@@ -199,6 +199,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             )?;
             serde_json::to_writer(output, &layout)?;
         }
+        Some("--source-hierarchy-placement-graph") => {
+            let request = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::layout_graph::source_hierarchy::placement_graph_checkpoint(
+                    request,
+                )?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-hierarchy-assign") => {
             let request = serde_json::from_reader(input)?;
             let capture =
@@ -1335,7 +1343,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(concat!(
-                "expected --layout, --layout-configured, --translate, --prescale, --source-prescale, --source-prepare-decorations, --source-prepare-loops, --source-placement-child-views, --source-common-uncle-scopes, --source-stage-order, --source-orthogonal-checkpoints, --source-sequence-kernels, --source-add-sequences, --source-preprocess-trees, --source-preprocess-tree-transaction, --source-hierarchy-candidates, --source-hierarchy-build, --source-hierarchy-assign, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --grouped-compound-placement, --grouped-compound-refinement, --grouped-compound-routing-order, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
+                "expected --layout, --layout-configured, --translate, --prescale, --source-prescale, --source-prepare-decorations, --source-prepare-loops, --source-placement-child-views, --source-common-uncle-scopes, --source-stage-order, --source-orthogonal-checkpoints, --source-sequence-kernels, --source-add-sequences, --source-preprocess-trees, --source-preprocess-tree-transaction, --source-hierarchy-candidates, --source-hierarchy-build, --source-hierarchy-assign, --source-hierarchy-placement-graph, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --grouped-compound-placement, --grouped-compound-refinement, --grouped-compound-routing-order, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
                 "--compound-sizeless-first-pass, --compound-sizeless-phase, --compound-sized-transition, --compound-sized-first-pass, --compound-sized-phase, --compound-frame-candidates, --compound-frame-costs, --compound-frame-first-pass, --compound-frame-sized-phase, --sizeless-first-pass, --sizeless-phase, --sized-transition, --measured-sized-transition, ",
                 "--first-sized-candidates, --first-sized-edge-costs, --first-sized-move, --first-sized-pass, ",
                 "--measured-first-sized-pass, --measured-sized-phase, ",

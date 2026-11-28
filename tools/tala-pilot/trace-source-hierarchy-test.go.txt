@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -522,4 +524,207 @@ func TestPilotSourceHierarchyAssign(t *testing.T) {
 	g.Connect(right, ward).TargetArrowhead = layoutgraph.TriangleArrowhead
 	g.Connect(ward, sink).TargetArrowhead = layoutgraph.TriangleArrowhead
 	pilotAssignHierarchy(t, "recursive-ineligible-container-restores-edges", g, false, nil)
+}
+
+func pilotPlacementHierarchy(levels map[*layoutgraph.Node]int) *layoutgraph.Hierarchy {
+	h := layoutgraph.NewHierarchy()
+	for node, level := range levels {
+		h.Levels()[node] = level
+		h.LevelCount = max(h.LevelCount, level+1)
+		node.Hierarchy = h
+	}
+	return h
+}
+
+func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root []*layoutgraph.Node, seed *int64, removeColumns bool) {
+	t.Helper()
+	graph := pilotHierarchyGraph(g, g.Nodes)
+	tableColumns := [][2]int{}
+	edgeColumns := [][2]any{}
+	for _, n := range g.Nodes {
+		if n.IsTable() {
+			tableColumns = append(tableColumns, [2]int{int(n.ID), n.NumColumns()})
+		}
+	}
+	for _, edge := range g.Edges {
+		if edge.FromTableColumnIndex != nil || edge.ToTableColumnIndex != nil {
+			edgeColumns = append(edgeColumns, [2]any{edge.ID, [2]*int{edge.FromTableColumnIndex, edge.ToTableColumnIndex}})
+		}
+	}
+	hierarchies := []*layoutgraph.Hierarchy{}
+	for _, n := range g.Nodes {
+		if n.Hierarchy != nil && !slices.Contains(hierarchies, n.Hierarchy) {
+			hierarchies = append(hierarchies, n.Hierarchy)
+		}
+	}
+	scope := map[string]any{
+		"graph": graph, "tableColumns": tableColumns, "edgeColumns": edgeColumns,
+		"memberships": pilotHierarchyLevels(hierarchies),
+	}
+	var random *rand.Rand
+	if seed != nil {
+		random = rand.New(rand.NewSource(*seed))
+	}
+	nodes := createPlacementNodes(g, root, random)
+	connectPlacementNodes(g, nodes)
+	byLevel := groupPlacementNodesByLevel(nodes)
+	initializeRanks(byLevel)
+	breakLongConnections(nodes, byLevel)
+	if removeColumns {
+		for level := 0; level < len(byLevel); level++ {
+			byLevel[level] = removeTableColumnNodes(byLevel[level])
+			computeLevelRanks(byLevel[level])
+		}
+	}
+	levels := []int{}
+	for level := range byLevel {
+		levels = append(levels, level)
+	}
+	slices.Sort(levels)
+	order := []*placementNode{}
+	indices := make(map[*placementNode]int)
+	for _, level := range levels {
+		stack := slices.Clone(byLevel[level])
+		slices.Reverse(stack)
+		for len(stack) > 0 {
+			n := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			indices[n] = len(order)
+			order = append(order, n)
+			for _, child := range slices.Backward(n.children) {
+				stack = append(stack, child)
+			}
+		}
+	}
+	indexList := func(nodes []*placementNode) []int {
+		ids := []int{}
+		for _, n := range nodes {
+			ids = append(ids, indices[n])
+		}
+		return ids
+	}
+	neighbors := func(nodes map[*placementNode]struct{}) []int {
+		ids := []int{}
+		for n := range nodes {
+			if id, member := indices[n]; member {
+				ids = append(ids, id)
+			}
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	rows := [][2]any{}
+	for _, level := range levels {
+		rows = append(rows, [2]any{level, indexList(byLevel[level])})
+	}
+	records := []map[string]any{}
+	for _, pn := range order {
+		var parent any
+		if pn.container != nil {
+			parent = indices[pn.container]
+		}
+		records = append(records, map[string]any{
+			"body": pilotHierarchyID(pn.graphNode), "level": pn.level, "rank": pn.rank,
+			"above": neighbors(pn.aboves), "below": neighbors(pn.belows),
+			"parent": parent, "children": indexList(pn.children),
+			"optimizeChildren": pn.optimizeChildrenCrossings, "isContainer": pn.isContainer,
+			"isDummy": pn.isDummy, "isChain": pn.isChainningConnection,
+		})
+	}
+	var next any
+	if random != nil {
+		next = strconv.FormatInt(random.Int63(), 10)
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name": name,
+		"input": map[string]any{
+			"scope": scope, "roots": pilotHierarchyChildren(root), "seed": seed, "removeTableColumns": removeColumns,
+		},
+		"expected": map[string]any{"levels": rows, "records": records, "nextRandom": next},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_HIERARCHY_PLACEMENT_GRAPH %s\n", packet)
+}
+
+func TestPilotSourceHierarchyPlacementGraph(t *testing.T) {
+	g := flowRuleGraph(5, [][2]int{{0, 1}, {1, 2}, {0, 3}, {1, 4}, {0, 4}})
+	declareRootContainment(g)
+	if err := Assign(t.Context(), g, nil, Candidates(g)); err != nil {
+		t.Fatal(err)
+	}
+	pilotPlacementGraph(t, "simple-placement-nodes", g, g.Nodes, nil, false)
+
+	g = layoutgraph.NewGraph()
+	a, b := pilotHierarchyNode(g, nil, 1), pilotHierarchyNode(g, nil, 2)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 1})
+	g.Connect(b, a)
+	pilotPlacementGraph(t, "connect-levels-reversed-endpoints", g, g.Nodes, nil, false)
+
+	g = layoutgraph.NewGraph()
+	a, b = pilotHierarchyNode(g, nil, 1), pilotHierarchyNode(g, nil, 2)
+	g.Connect(b, a)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 3})
+	pilotPlacementGraph(t, "break-long-connection", g, g.Nodes, nil, false)
+
+	g = layoutgraph.NewGraph()
+	a = pilotHierarchyNode(g, nil, 1)
+	b = pilotHierarchyNode(g, a, 2)
+	c := pilotHierarchyNode(g, b, 3)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 0, c: 0})
+	pilotPlacementGraph(t, "nested-container-inventory", g, g.Containers[nil], nil, false)
+
+	g = layoutgraph.NewGraph()
+	a = pilotHierarchyNode(g, nil, 1)
+	c = pilotHierarchyNode(g, nil, 3)
+	b = pilotHierarchyNode(g, c, 2)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, c: 1, b: 1})
+	g.Connect(b, a)
+	pilotPlacementGraph(t, "nested-connection", g, g.Containers[nil], nil, false)
+
+	g = layoutgraph.NewGraph()
+	a, b = pilotHierarchyNode(g, nil, 1), pilotHierarchyNode(g, nil, 2)
+	a.SetShape(shape.TABLE_TYPE)
+	a.SetNumColumns(3)
+	b.SetShape(shape.TABLE_TYPE)
+	b.SetNumColumns(2)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 1})
+	pilotPlacementGraph(t, "table-inventory", g, g.Nodes, nil, false)
+	e := g.Connect(b, a)
+	from, to := 0, 0
+	e.FromTableColumnIndex, e.ToTableColumnIndex = &from, &to
+	pilotPlacementGraph(t, "table-column-connections", g, g.Nodes, nil, false)
+	from, to = 1, 2
+	pilotPlacementGraph(t, "remove-table-dummies", g, g.Nodes, nil, true)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 3})
+	pilotPlacementGraph(t, "table-column-chain", g, g.Nodes, nil, false)
+	pilotPlacementGraph(t, "remove-table-column-chain", g, g.Nodes, nil, true)
+
+	g = layoutgraph.NewGraph()
+	a = pilotHierarchyNode(g, nil, 1)
+	b = pilotHierarchyNode(g, a, 2)
+	c = pilotHierarchyNode(g, b, 3)
+	other := pilotHierarchyNode(g, nil, 4)
+	frame := pilotHierarchyNode(g, nil, 5)
+	descendant := pilotHierarchyNode(g, frame, 6)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 0, c: 0, other: 0, frame: 0, descendant: 0})
+	pilotPlacementGraph(t, "depth-first-ranks", g, g.Containers[nil], nil, false)
+
+	g = layoutgraph.NewGraph()
+	a = pilotHierarchyNode(g, nil, 1)
+	b = pilotHierarchyNode(g, a, 2)
+	c = pilotHierarchyNode(g, a, 3)
+	frame = pilotHierarchyNode(g, nil, 4)
+	other = pilotHierarchyNode(g, frame, 5)
+	descendant = pilotHierarchyNode(g, frame, 6)
+	sink := pilotHierarchyNode(g, nil, 7)
+	g.Connect(b, other)
+	g.Connect(c, descendant)
+	g.Connect(c, sink)
+	g.Connect(other, sink)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 0, c: 0, frame: 2, other: 2, descendant: 2, sink: 3})
+	for _, seed := range []int64{0, 1, 3} {
+		pilotPlacementGraph(t, fmt.Sprintf("nested-shuffle-%d", seed), g, g.Containers[nil], &seed, false)
+	}
 }

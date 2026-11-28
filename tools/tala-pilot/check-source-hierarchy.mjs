@@ -27,7 +27,7 @@ try {
   );
   const observed = execFileSync(
     'go',
-    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign)$', '-v', `./${packageName}`],
+    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph)$', '-v', `./${packageName}`],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
   );
   const prefix = 'TALA_SOURCE_HIERARCHY_CANDIDATES ';
@@ -66,6 +66,19 @@ try {
     assert.deepEqual(actual, expected, name);
   }
   console.log(`${assignments.length} source hierarchy assignments and restored graph states matched Go.`);
+  const placementPrefix = 'TALA_SOURCE_HIERARCHY_PLACEMENT_GRAPH ';
+  const placements = observed
+    .split('\n')
+    .flatMap((line) => (line.startsWith(placementPrefix) ? [JSON.parse(line.slice(placementPrefix.length))] : []));
+  assert.equal(placements.length, 14);
+  for (const { name, expected, input } of placements) {
+    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-placement-graph'], {
+      ...options, input: JSON.stringify(input),
+    }));
+    assert.deepEqual(actual, expected, name);
+  }
+  console.log(`${placements.length} source hierarchy placement inventories and next random states matched Go.`);
+
 
 
 } finally {

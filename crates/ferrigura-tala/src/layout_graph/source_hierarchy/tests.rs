@@ -202,3 +202,80 @@ fn assignment_inherits_levels_and_restores_container_abductions() {
     check_assignment("eligible-container-inherits-ranks-and-restores-abductions");
     check_assignment("recursive-ineligible-container-restores-edges");
 }
+
+#[derive(serde::Deserialize)]
+struct PlacementCase {
+    name: String,
+    input: super::PlacementGraphInput,
+    expected: serde_json::Value,
+}
+
+fn check_placement_graph(name: &str) {
+    let cases: Vec<PlacementCase> =
+        serde_json::from_str(include_str!("testdata/placement-graph.json")).unwrap();
+    let case = cases.into_iter().find(|case| case.name == name).unwrap();
+    let capture = super::placement_graph_checkpoint(case.input).unwrap();
+    assert_eq!(
+        serde_json::to_value(capture).unwrap(),
+        case.expected,
+        "{name}"
+    );
+}
+
+#[test]
+fn builds_source_placement_nodes() {
+    check_placement_graph("simple-placement-nodes");
+}
+
+#[test]
+fn builds_nested_placement_children() {
+    check_placement_graph("nested-container-inventory");
+}
+
+#[test]
+fn creates_ordered_table_column_dummies() {
+    check_placement_graph("table-inventory");
+}
+
+#[test]
+fn breaks_long_connections_with_level_dummies() {
+    check_placement_graph("break-long-connection");
+}
+
+#[test]
+fn connects_levels_independent_of_declared_endpoints() {
+    check_placement_graph("connect-levels-reversed-endpoints");
+}
+
+#[test]
+fn connects_only_the_authored_container_descendant() {
+    check_placement_graph("nested-connection");
+}
+
+#[test]
+fn connects_both_table_bodies_and_column_endpoints() {
+    check_placement_graph("table-column-connections");
+}
+
+#[test]
+fn assigns_level_ranks_in_container_dfs_order() {
+    check_placement_graph("depth-first-ranks");
+}
+
+#[test]
+fn removes_table_column_nodes_after_ordering() {
+    check_placement_graph("remove-table-dummies");
+}
+
+#[test]
+fn drops_only_long_chains_for_table_column_links() {
+    check_placement_graph("table-column-chain");
+    check_placement_graph("remove-table-column-chain");
+}
+
+#[test]
+fn nested_hierarchy_shuffle_preserves_the_independent_source_random_stream() {
+    for name in ["nested-shuffle-0", "nested-shuffle-1", "nested-shuffle-3"] {
+        check_placement_graph(name);
+    }
+}

@@ -9,6 +9,10 @@ use crate::ovg_seed::D2ShapeKind;
 
 mod discovery;
 pub(crate) use discovery::Discovery;
+mod placement;
+pub use placement::proof::{
+    PlacementGraphCapture, PlacementGraphInput, placement_graph_checkpoint,
+};
 mod proof;
 pub use proof::{
     HierarchyAssignCapture, HierarchyAssignInput, HierarchyBuildCapture, HierarchyBuildInput,
