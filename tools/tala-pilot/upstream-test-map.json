@@ -215,14 +215,22 @@
   "internal/layoutgraph/container_order_test.go#TestTransactionFiniteBoxMatchesPredicates": [
     "layout_graph::geometry::tests::finite_positioned_boxes_match_the_source_subtraction_predicate"
   ],
+  "internal/layoutgraph/graph_test.go#TestCopyEntitiesFrom": [
+    "layout_graph::source_views::tests::copies_each_graph_owned_entity_reference"
+  ],
   "internal/layoutgraph/graph_test.go#TestGraphRDFSOrder": [
     "layout_graph::scope_order::tests::graph_reverse_depth_first_order_prefers_container_children_for_dual_role_vessel"
   ],
   "internal/layoutgraph/graph_test.go#TestGraphSplitting": [
-    "layout_graph::reachability::tests::graph_splitting_preserves_incident_breadth_first_and_authored_edge_order"
+    "layout_graph::reachability::tests::graph_splitting_preserves_incident_breadth_first_and_authored_edge_order",
+    "layout_graph::source_views::tests::tracked_graph_splitting_preserves_source_breadth_first_order"
   ],
   "internal/layoutgraph/graph_test.go#TestGraphSplittingNears": [
-    "layout_graph::reachability::tests::graph_splitting_only_follows_nears_when_included"
+    "layout_graph::reachability::tests::graph_splitting_only_follows_nears_when_included",
+    "layout_graph::source_views::tests::tracked_graph_splitting_includes_nears_only_when_requested"
+  ],
+  "internal/layoutgraph/graph_test.go#TestSplitSubgraphsCopyEntities": [
+    "layout_graph::source_views::tests::split_views_share_full_entity_tables_and_own_active_membership"
   ],
   "internal/layoutgraph/icon_reserve_test.go#TestOutsideIconReserveKeepsSiblingClearance": [
     "placement::repack::tests::outside_icon_reserve_keeps_sibling_clearance"
@@ -286,7 +294,8 @@
   ],
   "internal/layoutgraph/resource_cancellation_test.go#TestSplitSubgraphsPreservesDuplicateEdgeDeduplication": [
     "layout_graph::reachability::tests::graph_splitting_deduplicates_records_and_keeps_distinct_parallel_edges",
-    "layout_graph::compound_placement::routing::tests::split_retains_the_first_reference_to_each_routing_edge"
+    "layout_graph::compound_placement::routing::tests::split_retains_the_first_reference_to_each_routing_edge",
+    "layout_graph::source_views::tests::tracked_graph_splitting_deduplicates_reference_to_one_edge"
   ],
   "internal/layoutgraph/segment_box_parity_test.go#TestSegmentIntersectsBoxReferenceParity": [
     "layout_graph::geometry::tests::segment_box_clipping_matches_seeded_legacy_special_value_cases"

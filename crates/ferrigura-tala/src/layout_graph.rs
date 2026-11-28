@@ -41,6 +41,13 @@ pub use ordinary_placement::tree_routing_checkpoint as ordinary_tree_routing_che
 mod prescale;
 mod reachability;
 mod scope_order;
+// Built in isolation until the source pipeline owns this view.
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "The source pipeline is integrated stage by stage"
+)]
+pub(crate) mod source_views;
 mod topology;
 pub(crate) use ancestry::Ownership;
 pub(crate) use reachability::OwnerViews;

@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/layoutgraph/{graph,node,subgraph_access}.go.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{Direction, LayoutGraph};
+use crate::Point;
+
+mod split;
+pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
+
+#[cfg(test)]
+mod tests;
+
+/// Graph identity is separate from node slots and numeric entity IDs.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct ViewId(usize);
+
+pub(crate) struct GraphArena {
+    pub(crate) ordered_graph: LayoutGraph,
+    pub(crate) node_state: Vec<NodeState>,
+    pub(crate) cluster_records: Vec<ClusterView>,
+    pub(crate) sequence_records: Vec<SequenceView>,
+    pub(crate) tree_records: Vec<TreeView>,
+    views: Vec<GraphView>,
+    tables: GraphTables,
+}
+
+#[derive(Default)]
+pub(crate) struct NodeState {
+    pub(crate) graph: Option<ViewId>,
+    pub(crate) top_left: Option<Point>,
+    pub(crate) font_size: Option<i32>,
+    pub(crate) nears: HashSet<usize>,
+    pub(crate) cluster: Option<ClusterId>,
+    pub(crate) sequence: Option<SequenceId>,
+    pub(crate) is_cluster_vessel: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct GraphView {
+    pub(crate) nodes: Vec<usize>,
+    pub(crate) edges: Vec<usize>,
+    pub(crate) cell_size: f64,
+    pub(crate) is_root_hierarchy: bool,
+    entities: GraphEntities,
+}
+
+/// Go's map identities are shared independently. Replacing one map of a
+/// view does not detach any of its other maps or rewrite a previously copied view.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct GraphEntities {
+    containers: usize,
+    clusters: usize,
+    trees: usize,
+    node_to_tree: Option<usize>,
+    sequences: usize,
+    hubs: usize,
+    directions: usize,
+    common_uncle_siblings: Option<usize>,
+}
+
+type ContainerMap = HashMap<Option<usize>, Vec<usize>>;
+type SequenceMap = HashMap<usize, SequenceId>;
+
+#[derive(Default)]
+struct GraphTables {
+    containers: Tables<ContainerMap>,
+    clusters: Tables<HashMap<usize, ClusterId>>,
+    trees: Tables<HashMap<usize, Vec<TreeId>>>,
+    node_to_tree: Tables<HashMap<usize, TreeId>>,
+    sequences: Tables<SequenceMap>,
+    hubs: Tables<HashMap<usize, Vec<usize>>>,
+    directions: Tables<HashMap<Option<usize>, Direction>>,
+    common_uncle_siblings: Tables<HashMap<usize, Vec<usize>>>,
+}
+
+struct Tables<T>(Vec<T>);
+
+impl<T> Default for Tables<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T> Tables<T> {
+    fn insert(&mut self, entries: T) -> usize {
+        let slot = self.0.len();
+        self.0.push(entries);
+        slot
+    }
+
+    fn get(&self, slot: usize) -> &T {
+        &self.0[slot]
+    }
+
+    fn get_mut(&mut self, slot: usize) -> &mut T {
+        &mut self.0[slot]
+    }
+}
+
+impl GraphTables {
+    fn empty_entities(&mut self) -> GraphEntities {
+        GraphEntities {
+            containers: self.containers.insert(HashMap::new()),
+            clusters: self.clusters.insert(HashMap::new()),
+            trees: self.trees.insert(HashMap::new()),
+            sequences: self.sequences.insert(HashMap::new()),
+            hubs: self.hubs.insert(HashMap::new()),
+            directions: self.directions.insert(HashMap::new()),
+            // NewGraph leaves these two map references nil.
+            node_to_tree: None,
+            common_uncle_siblings: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct ClusterId(pub(crate) usize);
+
+pub(crate) struct ClusterView {
+    pub(crate) vessel: Option<usize>,
+    pub(crate) nodes: Vec<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct SequenceId(pub(crate) usize);
+
+pub(crate) struct SequenceView {
+    pub(crate) vessel: Option<usize>,
+    pub(crate) nodes: Vec<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct TreeId(pub(crate) usize);
+
+pub(crate) struct TreeView {
+    pub(crate) node: usize,
+    pub(crate) parent: Option<TreeId>,
+    pub(crate) children: Vec<TreeId>,
+    pub(crate) sentinel_edge: Option<usize>,
+}
+
+impl GraphArena {
+    /// Takes the canonical adapter records without re-indexing authored
+    /// nodes or edges. Generated entities can occupy additional arena slots.
+    pub(crate) fn from_layout_graph(ordered_graph: LayoutGraph) -> Self {
+        let mut arena = Self {
+            node_state: (0..ordered_graph.nodes.len())
+                .map(|_| NodeState {
+                    graph: Some(ViewId(0)),
+                    ..NodeState::default()
+                })
+                .collect(),
+            ordered_graph,
+            cluster_records: Vec::new(),
+            sequence_records: Vec::new(),
+            tree_records: Vec::new(),
+            views: Vec::new(),
+            tables: GraphTables::default(),
+        };
+        let root = arena.new_view();
+        let view = &mut arena.views[root.0];
+        view.nodes = (0..arena.ordered_graph.nodes.len()).collect();
+        view.edges = (0..arena.ordered_graph.edges.len()).collect();
+        let containers = arena.tables.containers.get_mut(view.entities.containers);
+        let directions = arena.tables.directions.get_mut(view.entities.directions);
+        if !arena.ordered_graph.roots.is_empty() {
+            containers.insert(None, arena.ordered_graph.roots.clone());
+        }
+        if let Some(direction) = arena.ordered_graph.direction {
+            directions.insert(None, direction);
+        }
+        for (slot, node) in arena.ordered_graph.nodes.iter().enumerate() {
+            if !node.children.is_empty() {
+                containers.insert(Some(slot), node.children.clone());
+            }
+            if let Some(direction) = node.direction {
+                directions.insert(Some(slot), direction);
+            }
+        }
+        arena
+    }
+
+    pub(crate) const fn root(&self) -> ViewId {
+        ViewId(0)
+    }
+
+    pub(crate) fn new_view(&mut self) -> ViewId {
+        let id = ViewId(self.views.len());
+        self.views.push(GraphView {
+            entities: self.tables.empty_entities(),
+            ..GraphView::default()
+        });
+        id
+    }
+
+    pub(crate) fn view(&self, id: ViewId) -> &GraphView {
+        &self.views[id.0]
+    }
+
+    pub(crate) fn view_mut(&mut self, id: ViewId) -> &mut GraphView {
+        &mut self.views[id.0]
+    }
+
+    pub(crate) fn containers(&self, view: ViewId) -> &ContainerMap {
+        self.tables
+            .containers
+            .get(self.view(view).entities.containers)
+    }
+
+    pub(crate) fn containers_mut(&mut self, view: ViewId) -> &mut ContainerMap {
+        self.tables
+            .containers
+            .get_mut(self.views[view.0].entities.containers)
+    }
+
+    pub(crate) fn sequences(&self, view: ViewId) -> &SequenceMap {
+        self.tables
+            .sequences
+            .get(self.view(view).entities.sequences)
+    }
+
+    pub(crate) fn sequences_mut(&mut self, view: ViewId) -> &mut SequenceMap {
+        self.tables
+            .sequences
+            .get_mut(self.views[view.0].entities.sequences)
+    }
+
+    pub(crate) fn replace_sequences(&mut self, view: ViewId, entries: SequenceMap) {
+        self.views[view.0].entities.sequences = self.tables.sequences.insert(entries);
+    }
+
+    /// Copies the graph-owned table handles and root hierarchy flag. The
+    /// target's active node/edge slices and cell size belong to its view.
+    pub(crate) fn copy_entities_from(&mut self, target: ViewId, source: ViewId) {
+        let source = self.view(source);
+        let entities = source.entities;
+        let is_root_hierarchy = source.is_root_hierarchy;
+        let target = self.view_mut(target);
+        target.entities = entities;
+        target.is_root_hierarchy = is_root_hierarchy;
+    }
+
+    fn empty_view_with_entities(&self, source: ViewId) -> GraphView {
+        let source = self.view(source);
+        GraphView {
+            entities: source.entities,
+            is_root_hierarchy: source.is_root_hierarchy,
+            ..GraphView::default()
+        }
+    }
+}

@@ -1,0 +1,416 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/layoutgraph/{graph,node,subgraph_access}.go.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{GraphArena, GraphEntities, GraphView, ViewId};
+use crate::layout_graph::MAX_NODES;
+use crate::limits::{WorkError, WorkGuard};
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct SplitOptions {
+    pub(crate) include_containers: bool,
+    pub(crate) include_nears: bool,
+    pub(crate) traverse_trees: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SplitError {
+    Work(WorkError),
+    NodeOwnershipLimit,
+    MissingOwner,
+    MissingTreeSentinel,
+}
+
+impl From<WorkError> for SplitError {
+    fn from(error: WorkError) -> Self {
+        Self::Work(error)
+    }
+}
+
+/// Prior Graph references for the source's active nodes and any extra nodes
+/// reached during the split. Restoring ownership leaves the views alive.
+#[derive(Debug)]
+pub(crate) struct NodeGraphOwnershipJournal(HashMap<usize, Option<ViewId>>);
+
+impl NodeGraphOwnershipJournal {
+    pub(crate) fn original_graph(&self, node: usize) -> Option<Option<ViewId>> {
+        self.0.get(&node).copied()
+    }
+
+    pub(crate) fn restore(&self, arena: &mut GraphArena) {
+        for (&node, &graph) in &self.0 {
+            arena.node_state[node].graph = graph;
+        }
+    }
+}
+
+impl GraphArena {
+    /// Mirrors SplitSubgraphsTracked when the caller supplies the enclosing
+    /// source operation's guard and has already validated the graph.
+    ///
+    /// New views and Graph references publish together. While preparing them,
+    /// a later traversal sees references assigned by earlier traversals.
+    pub(crate) fn split_subgraphs_tracked(
+        &mut self,
+        source: ViewId,
+        options: SplitOptions,
+        guard: &mut WorkGuard<'_>,
+    ) -> Result<(Vec<ViewId>, NodeGraphOwnershipJournal), SplitError> {
+        let first = self.views.len();
+        let staged = Split::new(self, source, guard)?.run(options, guard)?;
+        let view_ids = (first..first + staged.views.len()).map(ViewId).collect();
+        for (node, graph) in staged.owners {
+            self.node_state[node].graph = Some(graph);
+        }
+        self.views.extend(staged.views);
+        Ok((view_ids, staged.journal))
+    }
+}
+
+struct Split<'a> {
+    arena: &'a GraphArena,
+    source: ViewId,
+    views: Vec<GraphView>,
+    owners: HashMap<usize, ViewId>,
+    journal: NodeGraphOwnershipJournal,
+}
+
+struct StagedSplit {
+    views: Vec<GraphView>,
+    owners: HashMap<usize, ViewId>,
+    journal: NodeGraphOwnershipJournal,
+}
+
+impl<'a> Split<'a> {
+    fn new(
+        arena: &'a GraphArena,
+        source: ViewId,
+        guard: &mut WorkGuard<'_>,
+    ) -> Result<Self, SplitError> {
+        guard.finish()?;
+        let source_nodes = &arena.view(source).nodes;
+        let mut prior = HashMap::with_capacity(source_nodes.len());
+        for &node in source_nodes {
+            guard.step()?;
+            prior.insert(node, arena.node_state[node].graph);
+        }
+        Ok(Self {
+            arena,
+            source,
+            views: Vec::new(),
+            owners: HashMap::with_capacity(source_nodes.len()),
+            journal: NodeGraphOwnershipJournal(prior),
+        })
+    }
+
+    fn run(
+        mut self,
+        options: SplitOptions,
+        guard: &mut WorkGuard<'_>,
+    ) -> Result<StagedSplit, SplitError> {
+        let source = self.arena.view(self.source);
+        if !source.nodes.is_empty() {
+            let mut fixed = Vec::new();
+            for &node in &source.nodes {
+                guard.step()?;
+                if self.arena.ordered_graph.nodes[node]
+                    .fixed_top_left
+                    .is_some()
+                {
+                    fixed.push(node);
+                }
+            }
+            if !fixed.is_empty() {
+                let view = self.add_view();
+                for node in fixed {
+                    self.add_reachable(node, view, options, guard)?;
+                }
+            }
+            for &node in &source.nodes {
+                guard.step()?;
+                if !self.owners.contains_key(&node) {
+                    let view = self.add_view();
+                    self.add_reachable(node, view, options, guard)?;
+                }
+            }
+            let mut seen = HashSet::new();
+            for &edge in &source.edges {
+                guard.step()?;
+                if !seen.insert(edge) {
+                    continue;
+                }
+                let record = &self.arena.ordered_graph.edges[edge];
+                let from = self.owners.get(&record.from).copied();
+                let to = self.owners.get(&record.to).copied();
+                if let Some(graph) = from {
+                    self.staged_view_mut(graph).edges.push(edge);
+                }
+                if let Some(graph) = to
+                    && Some(graph) != from
+                {
+                    self.staged_view_mut(graph).edges.push(edge);
+                }
+            }
+            guard.finish()?;
+        }
+        Ok(StagedSplit {
+            views: self.views,
+            owners: self.owners,
+            journal: self.journal,
+        })
+    }
+
+    fn add_view(&mut self) -> ViewId {
+        let id = ViewId(self.arena.views.len() + self.views.len());
+        self.views
+            .push(self.arena.empty_view_with_entities(self.source));
+        id
+    }
+
+    fn staged_view_mut(&mut self, graph: ViewId) -> &mut GraphView {
+        &mut self.views[graph.0 - self.arena.views.len()]
+    }
+
+    fn view(&self, graph: ViewId) -> &GraphView {
+        match graph.0.checked_sub(self.arena.views.len()) {
+            Some(index) => &self.views[index],
+            None => self.arena.view(graph),
+        }
+    }
+
+    fn owner(&self, node: usize) -> Option<ViewId> {
+        self.owners
+            .get(&node)
+            .copied()
+            .or(self.arena.node_state[node].graph)
+    }
+
+    fn add_reachable(
+        &mut self,
+        start: usize,
+        graph: ViewId,
+        options: SplitOptions,
+        guard: &mut WorkGuard<'_>,
+    ) -> Result<(), SplitError> {
+        for node in self.reachable(start, options, guard)? {
+            guard.step()?;
+            if self.owners.contains_key(&node) {
+                continue;
+            }
+            if !self.journal.0.contains_key(&node) {
+                if self.journal.0.len() >= MAX_NODES {
+                    return Err(SplitError::NodeOwnershipLimit);
+                }
+                self.journal
+                    .0
+                    .insert(node, self.arena.node_state[node].graph);
+            }
+            self.staged_view_mut(graph).nodes.push(node);
+            self.owners.insert(node, graph);
+        }
+        Ok(())
+    }
+
+    fn reachable(
+        &self,
+        start: usize,
+        options: SplitOptions,
+        guard: &mut WorkGuard<'_>,
+    ) -> Result<Vec<usize>, SplitError> {
+        let start_view = self.owner(start).map(|id| self.view(id));
+        let entities = || {
+            let source = start_view.ok_or(SplitError::MissingOwner)?;
+            Ok::<_, SplitError>(source.entities)
+        };
+        let mut pending = Queue::new(start);
+        let mut reached = Vec::new();
+        let mut index = 0;
+        while let Some(&node) = pending.nodes.get(index) {
+            guard.step()?;
+            index += 1;
+            let is_tree = options.traverse_trees
+                && entities()?.node_to_tree.is_some_and(|table| {
+                    self.arena
+                        .tables
+                        .node_to_tree
+                        .get(table)
+                        .contains_key(&node)
+                });
+            if !is_tree {
+                reached.push(node);
+            }
+            let record = &self.arena.ordered_graph.nodes[node];
+            for &edge in &record.incident_edges {
+                guard.step()?;
+                pending.push(self.adjacent(node, edge));
+            }
+            if options.traverse_trees {
+                self.queue_trees(node, entities()?, &mut pending, guard)?;
+            }
+            if options.include_nears {
+                self.queue_nears(node, start, &mut pending, guard)?;
+                if self.arena.node_state[node].is_cluster_vessel {
+                    for &member in self.cluster_members(entities()?, node) {
+                        self.queue_nears(member, start, &mut pending, guard)?;
+                    }
+                }
+            }
+            if options.include_containers {
+                let tables = entities()?;
+                let state = &self.arena.node_state[node];
+                if let Some(sequence) = state.sequence {
+                    for &step in &self.arena.sequence_records[sequence.0].nodes {
+                        guard.step()?;
+                        pending.push(step);
+                    }
+                }
+                if state.is_cluster_vessel {
+                    for &member in self.cluster_members(tables, node) {
+                        guard.step()?;
+                        pending.push(member);
+                    }
+                }
+                for &other in &start_view.ok_or(SplitError::MissingOwner)?.nodes {
+                    guard.step()?;
+                    if !pending.seen.contains(&other)
+                        && (self.descends_from(node, other, guard)?
+                            || self.descends_from(other, node, guard)?)
+                    {
+                        pending.push(other);
+                    }
+                }
+            }
+        }
+        Ok(reached)
+    }
+
+    fn cluster_members(&self, entities: GraphEntities, vessel: usize) -> &[usize] {
+        let cluster = self.arena.tables.clusters.get(entities.clusters)[&vessel];
+        &self.arena.cluster_records[cluster.0].nodes
+    }
+
+    fn adjacent(&self, node: usize, edge: usize) -> usize {
+        let edge = &self.arena.ordered_graph.edges[edge];
+        if edge.from == node {
+            edge.to
+        } else {
+            edge.from
+        }
+    }
+
+    fn queue_trees(
+        &self,
+        node: usize,
+        entities: GraphEntities,
+        pending: &mut Queue,
+        guard: &mut WorkGuard<'_>,
+    ) -> Result<(), SplitError> {
+        let trees = self.arena.tables.trees.get(entities.trees);
+        if let Some(trees) = trees.get(&node) {
+            for tree in trees {
+                guard.step()?;
+                pending.push(self.arena.tree_records[tree.0].node);
+            }
+        } else if let Some(tree) = entities
+            .node_to_tree
+            .and_then(|table| self.arena.tables.node_to_tree.get(table).get(&node))
+        {
+            let tree = &self.arena.tree_records[tree.0];
+            let parent = if let Some(parent) = tree.parent {
+                self.arena.tree_records[parent.0].node
+            } else {
+                let edge = tree.sentinel_edge.ok_or(SplitError::MissingTreeSentinel)?;
+                self.adjacent(tree.node, edge)
+            };
+            pending.push(parent);
+            for child in &tree.children {
+                guard.step()?;
+                pending.push(self.arena.tree_records[child.0].node);
+            }
+        }
+        Ok(())
+    }
+
+    fn queue_nears(
+        &self,
+        node: usize,
+        start: usize,
+        pending: &mut Queue,
+        guard: &mut WorkGuard<'_>,
+    ) -> Result<(), SplitError> {
+        let nodes = &self.arena.ordered_graph.nodes;
+        let mut nears: Vec<_> = self.arena.node_state[node].nears.iter().copied().collect();
+        nears.sort_unstable_by_key(|&near| nodes[near].id);
+        for near in nears {
+            guard.step()?;
+            let state = &self.arena.node_state[near];
+            let active_vessel = state
+                .cluster
+                .and_then(|cluster| self.arena.cluster_records[cluster.0].vessel)
+                .filter(|&vessel| self.owner(vessel).is_some())
+                .or_else(|| {
+                    state
+                        .sequence
+                        .and_then(|sequence| self.arena.sequence_records[sequence.0].vessel)
+                        .filter(|&vessel| self.owner(vessel).is_some())
+                });
+            let near = active_vessel.unwrap_or(near);
+            if nodes[near].parent == nodes[start].parent {
+                pending.push(near);
+            }
+        }
+        Ok(())
+    }
+
+    fn descends_from(
+        &self,
+        node: usize,
+        ancestor: usize,
+        guard: &mut WorkGuard<'_>,
+    ) -> Result<bool, SplitError> {
+        let mut current = Some(node);
+        loop {
+            guard.step()?;
+            let Some(node) = current else {
+                return Ok(false);
+            };
+            if node == ancestor {
+                return Ok(true);
+            }
+            let state = &self.arena.node_state[node];
+            current = self.arena.ordered_graph.nodes[node]
+                .parent
+                .or_else(|| {
+                    state
+                        .cluster
+                        .and_then(|cluster| self.arena.cluster_records[cluster.0].vessel)
+                })
+                .or_else(|| {
+                    state
+                        .sequence
+                        .and_then(|sequence| self.arena.sequence_records[sequence.0].vessel)
+                });
+        }
+    }
+}
+
+struct Queue {
+    nodes: Vec<usize>,
+    seen: HashSet<usize>,
+}
+
+impl Queue {
+    fn new(start: usize) -> Self {
+        Self {
+            nodes: vec![start],
+            seen: HashSet::from([start]),
+        }
+    }
+
+    fn push(&mut self, node: usize) {
+        if self.seen.insert(node) {
+            self.nodes.push(node);
+        }
+    }
+}

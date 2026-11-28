@@ -4,7 +4,10 @@
 
 use serde::Serialize;
 
-use crate::layout_graph::{LayoutGraph, Shape};
+use crate::layout_graph::{
+    LayoutGraph, Shape,
+    source_views::{GraphArena, ViewId},
+};
 use crate::limits::{Cancellation, WorkGuard};
 use crate::{Error, Graph, Point};
 
@@ -16,7 +19,8 @@ mod prescale;
 /// # Errors
 /// Returns the same errors as measured graph translation.
 pub fn prescale_checkpoint(input: &Graph) -> Result<impl Serialize, Error> {
-    let mut measured = MeasuredPrescale(LayoutGraph::translate(input)?);
+    let translated = LayoutGraph::translate(input)?;
+    let mut measured = MeasuredPrescale(GraphArena::from_layout_graph(translated));
     let mut transactions = WorkGuard::new(
         Cancellation::None,
         "AutolayoutTransactions",
@@ -35,7 +39,7 @@ pub fn prescale_checkpoint(input: &Graph) -> Result<impl Serialize, Error> {
         pipeline::Failure::Stage(error) => error,
         pipeline::Failure::Dimensions { .. } => Error::WorkLimit,
     })?;
-    Ok(measured.0)
+    Ok(measured.0.ordered_graph)
 }
 
 /// Names the pinned pipeline stages in execution order, including repeated stages.
@@ -44,7 +48,7 @@ pub fn stage_order() -> impl Serialize {
 }
 
 /// Freshly translated Mermaid measurements contain no clusters, positions, or routes.
-struct MeasuredPrescale(LayoutGraph);
+struct MeasuredPrescale(GraphArena);
 
 impl pipeline::Workspace for MeasuredPrescale {
     type Error = Error;
@@ -61,7 +65,8 @@ impl pipeline::Workspace for MeasuredPrescale {
         if stage != pipeline::Stage::Prescale {
             return Err(Error::UnsupportedGraph);
         }
-        apply_prescale(&mut self.0);
+        let root = self.0.root();
+        apply_prescale(&mut self.0, root);
         Ok(())
     }
 
@@ -74,9 +79,10 @@ impl pipeline::Workspace for MeasuredPrescale {
     }
 }
 
-fn apply_prescale(graph: &mut LayoutGraph) {
-    for (index, node) in graph.nodes.iter_mut().enumerate() {
-        let mut font_size = None;
+fn apply_prescale(arena: &mut GraphArena, view: ViewId) {
+    for index in 0..arena.view(view).nodes.len() {
+        let slot = arena.view(view).nodes[index];
+        let node = &mut arena.ordered_graph.nodes[slot];
         let body = prescale::Node {
             width: &mut node.width,
             height: &mut node.height,
@@ -85,17 +91,17 @@ fn apply_prescale(graph: &mut LayoutGraph) {
             has_fixed_geometry: node.fixed_top_left.is_some()
                 || node.desired_width.is_some()
                 || node.desired_height.is_some(),
-            font_size: &mut font_size,
+            font_size: &mut arena.node_state[slot].font_size,
             label: node.label.as_mut(),
         };
-        let adjacent = node.incident_edges.iter().map(|&slot| {
-            let edge = &graph.edges[slot];
-            if edge.from == index {
+        let adjacent = node.incident_edges.iter().map(|&edge_slot| {
+            let edge = &arena.ordered_graph.edges[edge_slot];
+            if edge.from == slot {
                 edge.to
             } else {
                 edge.from
             }
         });
-        body.apply(index, adjacent);
+        body.apply(slot, adjacent);
     }
 }
