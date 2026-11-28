@@ -4,9 +4,11 @@ A layout engine places a flowchart’s nodes and routes its connections. Ferrigu
 
 Start with ELK for directed workflows, graphs outside the experimental subset, and diagrams that need Mermaid’s geometry in `compat` mode. The [ELK and TALA comparison](https://ferrigura.dev/comparisons/elk-and-tala/) shows the same text with both geometries. In the grouped reference case TALA takes fewer turns and uses less width, while ELK makes a shallower drawing. In the directional case ELK uses shorter routes. In the native cyclic service example, choose TALA for a narrow reading column with shorter routes and fewer turns.
 
-## Experimental TALA
+## TALA
 
-Enable the `experimental-tala` Cargo feature in a custom build. The standard npm distribution and default source builds omit it. The Rust port accepts a subset of rectangular flowcharts:
+The CLI and npm distribution include TALA. Rust library consumers enable the
+`experimental-tala` Cargo feature. The Rust port accepts a subset of
+rectangular flowcharts:
 
 - Up to twelve disconnected rectangles, or an isolated rectangle with one labeled or up to thirty-two unlabeled self-loops.
 - Short straight paths and bounded parallel edges. For example, a pair of horizontal edges can carry captions with the same measured height.
@@ -21,11 +23,10 @@ Engine selection belongs to the render call and takes precedence over the Mermai
 
 ## Rust
 
-Use a checkout that contains the experimental crate and enable the Cargo feature:
+Add the library with the Cargo feature enabled.
 
-```toml
-[dependencies]
-ferrigura = { path = "../ferrigura", features = ["experimental-tala"] }
+```sh
+cargo add ferrigura --features experimental-tala
 ```
 
 ```rust
@@ -42,28 +43,39 @@ let svg = renderer.render_with_engine(
 
 ## Command line
 
-From the repository root, build the feature and select the engine when rendering:
+Install the CLI and select the engine when rendering.
 
 ```sh
+cargo install --locked ferrigura-cli
 printf 'flowchart TB\n  Queue[Retry queue] -->|retry job| Queue\n' |
-  cargo run -q -p ferrigura-cli --features experimental-tala -- --layout-engine tala
+  ferrigura --layout-engine tala
 ```
+
+Use `cargo install --locked --no-default-features ferrigura-cli` for a CLI build
+that omits TALA.
 
 ## Node.js
 
-Build a custom [Node.js addon](../crates/ferrigura-node/README.md) with `cargo build -p ferrigura-node --features experimental-tala`. The example loads the macOS artifact directly. Use the `.so` on Linux or the `.dll` on Windows.
+Install the published facade with optional dependencies enabled, then import
+`render`.
+
+```sh
+npm install @ferrigura/core
+```
 
 ```js
-const addon = { exports: {} };
-process.dlopen(addon, 'target/debug/libferrigura_node.dylib');
-const svg = addon.exports.render(
-  'flowchart TB\n  Queue[Retry queue] -->|retry job| Queue',
-  undefined,
-  { layoutEngine: 'tala' }
-);
+import { render } from '@ferrigura/core';
+
+const svg = render('flowchart TB\n  Queue[Retry queue] -->|retry job| Queue', undefined, {
+  layoutEngine: 'tala',
+});
 console.log(svg);
 ```
 
 ## Licenses
 
-Ferrigura’s core is MIT-licensed. Its ELK Layered port uses Eclipse Public License 2.0. Its experimental Rust port of D2’s TALA from Terrastruct uses Mozilla Public License 2.0. Distributions that include the TALA port need to identify the covered Rust source at the corresponding revision and include its licensing notice. [ELK source notice](../crates/ferrigura-elk/NOTICE.md) · [TALA source notice and upstream pin](../crates/ferrigura-tala/NOTICE.md)
+Ferrigura’s core is MIT-licensed. ELK Layered uses Eclipse Public License 2.0.
+The Rust port of D2’s TALA from Terrastruct uses Mozilla Public License 2.0.
+`ferrigura --licenses` and the npm packages’ `NOTICE.md` include the separate
+notices and link to the TALA source revision used by the release.
+[ELK source notice](../crates/ferrigura-elk/NOTICE.md) · [TALA source notice and upstream pin](../crates/ferrigura-tala/NOTICE.md)
