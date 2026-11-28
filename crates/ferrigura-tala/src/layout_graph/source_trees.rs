@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/trees/{layout,preprocess_helpers,types}.go.
+
+use std::collections::{HashMap, HashSet};
+
+use super::source_views::{GraphArena, TreeId, TreeView, ViewId};
+use super::tree_preprocess::{EdgeDirection, edge_direction};
+use crate::Error;
+use crate::limits::{WorkError, WorkGuard};
+
+mod extraction;
+mod forest;
+mod proof;
+pub use proof::{TreePreprocessCapture, TreePreprocessInput, tree_preprocess_checkpoint};
+mod topology;
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Default)]
+struct TreeMaps {
+    roots: HashMap<usize, Vec<TreeId>>,
+    arrowheads: HashMap<usize, HashSet<String>>,
+}
+
+struct Preprocessing<'a, 'w, 'c> {
+    arena: &'a mut GraphArena,
+    view: ViewId,
+    work: &'w mut WorkGuard<'c>,
+}
+
+/// Executes the guarded body of Go Preprocess after graph validation and
+/// topology snapshot acquisition. Its caller owns the rollback transaction.
+pub(crate) fn preprocess_trees_guarded(
+    arena: &mut GraphArena,
+    view: ViewId,
+    work: &mut WorkGuard<'_>,
+) -> Result<(), Error> {
+    let mut state = Preprocessing { arena, view, work };
+    let trees = state.extract_trees()?;
+    state.arena.replace_trees(view, trees);
+    state.step()?;
+    state.check()?;
+    state.put_back_non_branching_trees()?;
+    state.build_node_to_tree()?;
+    state.check()
+}
+
+impl Preprocessing<'_, '_, '_> {
+    fn step(&mut self) -> Result<(), Error> {
+        self.work.step().map_err(WorkError::into_layout_error)
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        self.work.check().map_err(WorkError::into_layout_error)
+    }
+
+    fn create_tree(&mut self, node: usize) -> TreeId {
+        let id = TreeId(self.arena.tree_records.len());
+        self.arena.tree_records.push(TreeView {
+            node,
+            parent: None,
+            children: Vec::new(),
+            sentinel_edge: None,
+            orientation: None,
+        });
+        id
+    }
+
+    fn tree(&self, id: TreeId) -> &TreeView {
+        &self.arena.tree_records[id.0]
+    }
+
+    fn tree_mut(&mut self, id: TreeId) -> &mut TreeView {
+        &mut self.arena.tree_records[id.0]
+    }
+
+    fn children(&self, parent: Option<usize>) -> &[usize] {
+        self.arena
+            .containers(self.view)
+            .get(&parent)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn direction(&self, tree: TreeId) -> Result<EdgeDirection, Error> {
+        let record = self.tree(tree);
+        let edge = record.sentinel_edge.ok_or(Error::InvalidGraph)?;
+        Ok(edge_direction(
+            record.node,
+            &self.arena.ordered_graph.edges[edge],
+        ))
+    }
+}

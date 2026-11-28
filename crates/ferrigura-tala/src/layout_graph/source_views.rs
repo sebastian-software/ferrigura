@@ -32,6 +32,7 @@ pub(crate) struct GraphArena {
     pub(crate) cluster_records: Vec<ClusterView>,
     pub(crate) sequence_records: Vec<SequenceView>,
     pub(crate) tree_records: Vec<TreeView>,
+    pub(crate) edge_arrowheads: HashMap<usize, [String; 2]>,
     pub(crate) sequence_edge_facts: HashMap<usize, SequenceEdgeFacts>,
     views: Vec<GraphView>,
     tables: GraphTables,
@@ -52,6 +53,7 @@ pub(crate) struct NodeState {
     pub(crate) has_hierarchy: bool,
     pub(crate) margin: [f64; 4],
     pub(crate) padding: [f64; 4],
+    pub(crate) force_hierarchy: bool,
     pub(crate) is_sequence_step: bool,
     pub(crate) invisible: bool,
     pub(crate) step_paint: Option<StepPaint>,
@@ -223,6 +225,7 @@ impl GraphArena {
             sequence_records: Vec::new(),
             tree_records: Vec::new(),
             sequence_edge_facts: HashMap::new(),
+            edge_arrowheads: HashMap::new(),
             views: Vec::new(),
             tables: GraphTables::default(),
         };
@@ -328,6 +331,29 @@ impl GraphArena {
 
     pub(crate) fn trees(&self, view: ViewId) -> &HashMap<Option<usize>, Vec<TreeId>> {
         self.tables.trees.get(self.view(view).entities.trees)
+    }
+
+    pub(crate) fn trees_mut(&mut self, view: ViewId) -> &mut HashMap<Option<usize>, Vec<TreeId>> {
+        self.tables.trees.get_mut(self.views[view.0].entities.trees)
+    }
+
+    pub(crate) fn replace_trees(&mut self, view: ViewId, entries: HashMap<usize, Vec<TreeId>>) {
+        let entries = entries
+            .into_iter()
+            .map(|(node, roots)| (Some(node), roots))
+            .collect();
+        self.views[view.0].entities.trees = self.tables.trees.insert(entries);
+    }
+
+    pub(crate) fn node_to_tree(&self, view: ViewId) -> Option<&HashMap<usize, TreeId>> {
+        self.view(view)
+            .entities
+            .node_to_tree
+            .map(|table| self.tables.node_to_tree.get(table))
+    }
+
+    pub(crate) fn replace_node_to_tree(&mut self, view: ViewId, entries: HashMap<usize, TreeId>) {
+        self.views[view.0].entities.node_to_tree = Some(self.tables.node_to_tree.insert(entries));
     }
 
     /// Copies the graph-owned table handles and root hierarchy flag. The

@@ -1305,28 +1305,36 @@
     "layout_graph::tree_preprocess::tests::tree_edge_direction_owns_policy"
   ],
   "internal/trees/domain_test.go#TestExtractDirectedGraph1": [
-    "layout_graph::tree_preprocess::tests::extract_directed_graph_1"
+    "layout_graph::tree_preprocess::tests::extract_directed_graph_1",
+    "layout_graph::source_trees::tests::extract_directed_graph_1"
   ],
   "internal/trees/domain_test.go#TestExtractDirectedGraph2": [
-    "layout_graph::tree_preprocess::tests::extract_directed_graph_2"
+    "layout_graph::tree_preprocess::tests::extract_directed_graph_2",
+    "layout_graph::source_trees::tests::extract_directed_graph_2"
   ],
   "internal/trees/domain_test.go#TestExtractDirectedGraph3": [
-    "layout_graph::tree_preprocess::tests::extract_directed_graph_3"
+    "layout_graph::tree_preprocess::tests::extract_directed_graph_3",
+    "layout_graph::source_trees::tests::extract_directed_graph_3"
   ],
   "internal/trees/domain_test.go#TestExtractDirectedPair": [
-    "layout_graph::tree_preprocess::tests::extract_directed_pair"
+    "layout_graph::tree_preprocess::tests::extract_directed_pair",
+    "layout_graph::source_trees::tests::extract_directed_pair"
   ],
   "internal/trees/domain_test.go#TestExtractLineGraph": [
-    "layout_graph::tree_preprocess::tests::extract_line_graph"
+    "layout_graph::tree_preprocess::tests::extract_line_graph",
+    "layout_graph::source_trees::tests::extract_line_graph"
   ],
   "internal/trees/domain_test.go#TestExtractTreesDirected": [
-    "layout_graph::tree_preprocess::tests::extract_trees_directed"
+    "layout_graph::tree_preprocess::tests::extract_trees_directed",
+    "layout_graph::source_trees::tests::extract_trees_directed"
   ],
   "internal/trees/domain_test.go#TestExtractTreesMixed": [
-    "layout_graph::tree_preprocess::tests::extract_trees_mixed"
+    "layout_graph::tree_preprocess::tests::extract_trees_mixed",
+    "layout_graph::source_trees::tests::extract_trees_mixed"
   ],
   "internal/trees/domain_test.go#TestExtractTreesUndirected": [
-    "layout_graph::tree_preprocess::tests::extract_trees_undirected"
+    "layout_graph::tree_preprocess::tests::extract_trees_undirected",
+    "layout_graph::source_trees::tests::extract_trees_undirected"
   ],
   "internal/trees/domain_test.go#TestPlaceTreesMixed": [
     "layout_graph::ordinary_trees::tests::place_trees_mixed"
@@ -1335,7 +1343,8 @@
     "layout_graph::ordinary_trees::tests::roots_by_tree_direction_uses_descendant_arrows"
   ],
   "internal/trees/domain_test.go#TestSqlTableTree": [
-    "layout_graph::tree_preprocess::tests::sql_table_keeps_its_connected_component_in_ordinary_placement"
+    "layout_graph::tree_preprocess::tests::sql_table_keeps_its_connected_component_in_ordinary_placement",
+    "layout_graph::source_trees::tests::sql_table_keeps_only_its_reachable_component"
   ],
   "internal/trees/invariants_test.go#TestPositionTreeEdgeLabelsRestoresOrientationOnError": [
     "layout_graph::ordinary_trees::tests::failing_tree_caption_positioning_preserves_preexisting_orientation"
