@@ -205,6 +205,26 @@ pub fn balance_routes(graph: &Graph, layout: &mut Layout) -> Result<(), Error> {
     balance_routes_with_work_limit(graph, layout, MAX_REVERSAL_WORK)
 }
 
+pub(crate) fn balance_routes_with_tree_edges(
+    graph: &Graph,
+    layout: &mut Layout,
+    tree_edges: &[bool],
+) -> Result<(), Error> {
+    if tree_edges.len() != graph.edges.len() {
+        return Err(Error::InvalidGraph);
+    }
+    validate_stage_input(graph, layout)?;
+    balance_positioned(
+        layout,
+        graph
+            .edges
+            .iter()
+            .zip(tree_edges)
+            .map(|(edge, &tree)| tree || edge.source == edge.target),
+        MAX_REVERSAL_WORK,
+    )
+}
+
 fn balance_routes_with_work_limit(
     graph: &Graph,
     layout: &mut Layout,
@@ -241,16 +261,16 @@ pub(crate) fn balance_translated(
 
 fn balance_positioned(
     layout: &mut Layout,
-    loops: impl Iterator<Item = bool>,
+    special: impl Iterator<Item = bool>,
     mut reversal_work: usize,
 ) -> Result<(), Error> {
     let mut edges = layout.edges.clone();
-    let fixed: Vec<_> = loops
+    let fixed: Vec<_> = special
         .zip(&edges)
-        .map(|(is_loop, edge)| {
+        .map(|(is_special, edge)| {
             let first = edge.points[0];
             let last = edge.points[edge.points.len() - 1];
-            is_loop || (first.x - last.x).abs() == 1.0 || (first.y - last.y).abs() == 1.0
+            is_special || (first.x - last.x).abs() == 1.0 || (first.y - last.y).abs() == 1.0
         })
         .collect();
     let mut balance_work = MAX_BALANCE_WORK;

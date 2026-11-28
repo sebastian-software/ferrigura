@@ -329,6 +329,7 @@ fn complete(
         })
         .collect::<Vec<_>>();
     crate::normalize::normalize_routed(&mut layout.nodes, &mut edges)?;
+    crate::flat::validate_authored(graph, &layout.nodes, &edges)?;
     let evaluation = evaluate(graph, &layout.nodes, &edges, &captions)?;
     Ok((layout.nodes, edges, evaluation))
 }

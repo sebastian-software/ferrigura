@@ -25,13 +25,33 @@ const measured = new URL('captures/', import.meta.url);
 const fixtures = (await readdir(measured)).filter((name) => name.endsWith('.measured.json')).sort();
 assert(fixtures.length > 0);
 const checkedIn = new Set(['library-architecture', 'observatory-services', 'publishing-flow']);
-const nativeFixtures = new Set(['observatory-services', 'workshop-edges']);
+const nativeFixtures = new Set(['observatory-services', 'publishing-flow', 'workshop-edges']);
 const nativeCompounds = new Set(['library-architecture', 'service-mesh']);
 const snapshots = [];
 
 for (const filename of fixtures) {
   const fixture = filename.slice(0, -'.measured.json'.length);
   const input = await readFile(new URL(filename, measured));
+  const source =
+    nativeFixtures.has(fixture) || nativeCompounds.has(fixture)
+      ? fileURLToPath(new URL(`fixtures/${fixture}.mmd`, import.meta.url))
+      : undefined;
+  const { selectedSeed, candidates } = await verifyCandidates(fixture, input, source);
+  if (checkedIn.has(fixture)) snapshots.push({ fixture, selected: selectedSeed, candidates });
+}
+
+if (ferrigura) {
+  const source = fileURLToPath(new URL('corpus/cross-review.mmd', import.meta.url));
+  const input = run(ferrigura, ['measure', source]).stdout;
+  await verifyCandidates('cross-review', input, source);
+}
+
+if (values['write-fixtures']) {
+  assert.equal(snapshots.length, checkedIn.size, 'Missing fixtures for the Rust stage test');
+  await writeFile(values['write-fixtures'], `${JSON.stringify(snapshots, null, 2)}\n`);
+}
+
+async function verifyCandidates(fixture, input, source) {
   const expected = run(reference, ['--default'], input);
   const observed = run(traced, ['--default'], input, { TALA_TRACE_CANDIDATE_SCORE: '1' });
   assert.equal(observed.stdout, expected.stdout, `${fixture}: tracing changed the oracle layout`);
@@ -55,21 +75,23 @@ for (const filename of fixtures) {
   }));
   assert.deepEqual(evaluated.evaluations, expectedEvaluations, `${fixture}: exact scoring or work`);
   assert.equal(evaluated.selected_seed, selectedSeed, `${fixture}: winning seed`);
-  if (ferrigura && (nativeFixtures.has(fixture) || nativeCompounds.has(fixture))) {
-    await checkNativeCandidates(fixture, input, expected.stdout, candidates, selectedSeed);
+  if (ferrigura && source) {
+    await checkNativeCandidates(fixture, source, input, expected.stdout, candidates, selectedSeed);
   }
-  if (checkedIn.has(fixture)) snapshots.push({ fixture, selected: selectedSeed, candidates });
   console.log(
     `${fixture}: ${candidates.length} candidate scores, work counts and seed ${selectedSeed} verified`
   );
-}
-if (values['write-fixtures']) {
-  assert.equal(snapshots.length, checkedIn.size, 'Missing fixtures for the Rust stage test');
-  await writeFile(values['write-fixtures'], `${JSON.stringify(snapshots, null, 2)}\n`);
+  return { selectedSeed, candidates };
 }
 
-async function checkNativeCandidates(fixture, input, defaultCapture, candidates, selectedSeed) {
-  const source = fileURLToPath(new URL(`fixtures/${fixture}.mmd`, import.meta.url));
+async function checkNativeCandidates(
+  fixture,
+  source,
+  input,
+  defaultCapture,
+  candidates,
+  selectedSeed
+) {
   const measured = run(ferrigura, ['measure', source]).stdout;
   const graph = JSON.parse(measured);
   assert.deepEqual(graph, JSON.parse(input), `${fixture}: measured fixture has changed`);

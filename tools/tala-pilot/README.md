@@ -194,6 +194,71 @@ detached branch and its connectors in Publishing Flow, and the order in
 which Workshop Edges restores a non-branching tree. Pass `--write` to update
 the stored checkpoints after the live comparison passes.
 
+### Clustered placement and tree restoration
+
+Publishing Flow starts with the measured diagram and runs native leaf-cluster
+creation, tree detachment, seeded placement of the active components, tree
+restoration, packing, and the refinements that precede routing. The checker
+matches the ordered workspace and its geometry at each boundary for all
+three default seeds. At the local tree boundary it removes a uniform
+translation before the packed workspace is compared in absolute coordinates.
+
+With the Ferrigura example binary, the checker measures Cross Review and
+compares an accepted cluster alignment and all subsequent placement stages
+with Go.
+
+Build Go overlays with `trace-overlay.mjs` modes `cluster-workspace` and
+`tree-placement`, then compare them with the unmodified pinned binary:
+
+```sh
+node tools/tala-pilot/check-ordinary-placement.mjs \
+  --reference /tmp/ferrigura-tala-reference \
+  --cluster /tmp/ferrigura-tala-clusters-reference \
+  --tree /tmp/ferrigura-tala-trees-reference \
+  --ferrigura target/debug/examples/tala_pilot \
+  --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
+Publishing Flow also exercises tree-specific routing. The test compares the
+ordered ports and bend coordinates added to the visibility graph, then every
+vertex on both fixed internal routes and all nine selected routes from the
+first routing stage, for all three default seeds. The
+connector to the core receives the tree visibility points and enters ordinary
+route search.
+
+```sh
+node tools/tala-pilot/trace-overlay.mjs /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-tree-routing tree-routing
+GOFLAGS=-overlay=/tmp/ferrigura-tala-tree-routing/overlay.json \
+  tools/tala-pilot/reference/build.sh /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-traced-tree-routing
+node tools/tala-pilot/check-ordinary-tree-routing.mjs \
+  --reference /tmp/ferrigura-tala-reference \
+  --trace /tmp/ferrigura-tala-traced-tree-routing \
+  --cluster /tmp/ferrigura-tala-traced-clusters \
+  --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
+Use the cluster workspace overlay to inspect every Publishing Flow stage
+between the first routing pass and normalization. The comparison checks the
+native selected paths, cluster-aware dejitter and rerouting, tree-aware
+segment balancing, and native
+normalization of the resulting paths and bodies. It validates which stages
+change the pinned graph and records its label positions.
+Pass the Ferrigura example binary to measure the additional corpus diagrams.
+Billing Review has three cluster members and three downstream leaves.
+Wide Branch exercises dejitter moves, Artifact Distribution adds a deeper
+downstream tree, Long Prefix exercises the tree's incidence order during
+alignment, Vertical Cluster checks top-to-bottom routing, Cross Review
+exercises cluster optimization and the tree exclusions during equidistance,
+and Right-to-Left Cluster exercises local transpose without overlap.
+
+```sh
+node tools/tala-pilot/check-ordinary-routing-tail.mjs \
+  --reference /tmp/ferrigura-tala-reference \
+  --trace /tmp/ferrigura-tala-traced-clusters \
+  --ferrigura target/debug/examples/tala_pilot \
+  --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
 ### Seeded sizeless placement
 
 The Rust stage initializes a flat rectangular component, then optimizes
@@ -229,6 +294,20 @@ starts from Ferrigura's measured input and verifies all three disconnected
 components, including the one that carries the self-loop, through packing
 and the routing-ready node boxes. The packing checker also verifies that
 post-routing component moves translate boxes and their associated routes.
+
+The same `sizeless-placement` overlay checks the first sized candidate search
+for measured Publishing Flow, Artifact Distribution, Long Prefix, and
+Right-to-Left Cluster. It compares the node identity, median, search distance,
+and shuffled candidate points in each of the default seeds, followed by every
+pass, compaction, and settling pass in the sized optimizer.
+
+```sh
+node tools/tala-pilot/check-cluster-sized-candidates.mjs \
+  --reference /tmp/ferrigura-tala-reference \
+  --trace /tmp/ferrigura-tala-sizeless-reference \
+  --ferrigura target/debug/examples/tala_pilot \
+  --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
 
 ### Authored routes and edge labels
 
@@ -329,6 +408,10 @@ Rust scorer receives positioned geometry and resolved decoration boxes.
 The check compares exact penalty, unrounded area, work consumed and the
 winning seed. It checks that the traced runner produces the same complete
 layout as an independent uninstrumented Go runner.
+With the Ferrigura example binary, the same check verifies all three native
+layouts and SVGs on Observatory Services, Publishing Flow, Workshop Edges,
+and Cross Review. It also exercises the public entry points for the winning
+layout of each diagram.
 
 ```sh
 node tools/tala-pilot/trace-overlay.mjs /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-score candidate-score
@@ -337,6 +420,7 @@ GOFLAGS=-overlay=/tmp/ferrigura-tala-score/overlay.json \
 node tools/tala-pilot/check-candidate-scores.mjs \
   --reference /tmp/ferrigura-tala-reference \
   --traced /tmp/ferrigura-tala-traced-score \
+  --ferrigura target/debug/examples/tala_pilot \
   --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
 ```
 

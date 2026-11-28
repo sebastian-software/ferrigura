@@ -11,7 +11,7 @@ use crate::Error;
 
 const MAX_ESTIMATED_SIZE_RATIO: f64 = 4.0;
 const MAX_WORK: usize = 1_000_000_000;
-const NODE_GAP: f64 = 20.0;
+pub(crate) const NODE_GAP: f64 = 20.0;
 
 /// Temporary placement endpoints retain canonical authored node and edge slots.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
@@ -27,10 +27,10 @@ pub(crate) struct LeafCluster {
     pub nodes: Vec<usize>,
     pub edges: Vec<usize>,
     pub fixed_size: bool,
+    pub skipped_square_trials: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(serde::Deserialize))]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, Serialize)]
 pub(crate) enum Arrangement {
     Row,
     Column,
@@ -56,17 +56,13 @@ impl LeafCluster {
         square_draw: impl FnOnce() -> Option<f64>,
     ) -> Option<VesselGeometry> {
         let count = f64::from(u32::try_from(self.nodes.len()).ok()?);
-        let (mut total_width, mut total_height) = (0.0, 0.0);
+        let [average_width, average_height] = rounded_averages(graph, &self.nodes, count);
         let (mut maximum_width, mut maximum_height) = (0.0_f64, 0.0_f64);
         for &node in &self.nodes {
             let node = &graph.nodes[node];
-            total_width += node.width;
-            total_height += node.height;
             maximum_width = maximum_width.max(node.width);
             maximum_height = maximum_height.max(node.height);
         }
-        let average_width = (total_width / count).round();
-        let average_height = (total_height / count).round();
         let arrangement = if average_width > average_height {
             Arrangement::Column
         } else if average_width < average_height {
@@ -111,6 +107,15 @@ impl LeafCluster {
             member_sizes,
         })
     }
+}
+
+fn rounded_averages(graph: &LayoutGraph, nodes: &[usize], count: f64) -> [f64; 2] {
+    let mut total = [0.0, 0.0];
+    for &node in nodes {
+        total[0] += graph.nodes[node].width;
+        total[1] += graph.nodes[node].height;
+    }
+    total.map(|side| (side / count).round())
 }
 
 #[derive(Debug)]
@@ -249,6 +254,7 @@ impl<'a> Discovery<'a> {
 
     fn discover_container(&mut self, container: usize) -> Result<(), Error> {
         let children = &self.workspace.containers[container];
+        let mut skipped_square_trials = 0;
         for &node in children {
             self.charge(1)?;
             if !self.can_join(node)
@@ -273,8 +279,21 @@ impl<'a> Discovery<'a> {
                     members.push(other);
                 }
             }
-            if members.len() > 1 && self.legal_scope(&members)? {
-                self.install(container.checked_sub(1), members)?;
+            if members.len() > 1 {
+                if self.legal_scope(&members)? {
+                    self.install(
+                        container.checked_sub(1),
+                        members,
+                        std::mem::take(&mut skipped_square_trials),
+                    )?;
+                } else {
+                    // AssignArrangement draws before the ancestor rejection.
+                    // Rejected square groups advance only this scope's RNG.
+                    let count =
+                        f64::from(u32::try_from(members.len()).map_err(|_| Error::WorkLimit)?);
+                    let [width, height] = rounded_averages(self.graph, &members, count);
+                    skipped_square_trials += usize::from(width.to_bits() == height.to_bits());
+                }
             }
         }
         Ok(())
@@ -313,7 +332,12 @@ impl<'a> Discovery<'a> {
         Ok(true)
     }
 
-    fn install(&mut self, container: Option<usize>, nodes: Vec<usize>) -> Result<(), Error> {
+    fn install(
+        &mut self,
+        container: Option<usize>,
+        nodes: Vec<usize>,
+        skipped_square_trials: usize,
+    ) -> Result<(), Error> {
         self.charge(nodes.len().saturating_mul(nodes.len()))?;
         let vessel = self.result.clusters.len();
         let mut incident = HashSet::new();
@@ -350,6 +374,7 @@ impl<'a> Discovery<'a> {
             nodes,
             edges,
             fixed_size,
+            skipped_square_trials,
         });
         Ok(())
     }

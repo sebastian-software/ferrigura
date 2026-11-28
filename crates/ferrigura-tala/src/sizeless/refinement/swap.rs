@@ -78,11 +78,12 @@ impl Refinement<'_> {
     fn swap_nearby(&mut self, work: &mut Work) -> Result<bool, Error> {
         let mut changed = false;
         for &node in self.order {
-            if self.adjacency[node].is_empty()
-                && !self
-                    .compound
-                    .as_ref()
-                    .is_some_and(|compound| compound.has_leaky_edge(node, &self.adjacency))
+            if self.is_tree_member(node)
+                || self.adjacency[node].is_empty()
+                    && !self
+                        .compound
+                        .as_ref()
+                        .is_some_and(|compound| compound.has_leaky_edge(node, &self.adjacency))
             {
                 continue;
             }
@@ -132,7 +133,7 @@ impl Refinement<'_> {
         let mut candidates = siblings
             .iter()
             .copied()
-            .filter(|&other| other != node)
+            .filter(|&other| other != node && !self.is_tree_member(other))
             .collect::<Vec<_>>();
         if candidates.len() <= SWAP_NEIGHBORHOOD {
             return candidates;
@@ -293,6 +294,9 @@ impl Refinement<'_> {
     }
 
     fn transpose_pivot(&self, node: usize, work: &mut Work) -> Result<Option<usize>, Error> {
+        if self.is_tree_member(node) || self.is_tree_sentinel(node) {
+            return Ok(None);
+        }
         let diagonal = |other| {
             self.orientation(node, other)
                 .is_some_and(|angle| angle.abs() % 2 == 1)

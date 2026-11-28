@@ -1,0 +1,113 @@
+// Observe Go's measured cluster lifecycle and compare the native collapse.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+const { values } = parseArgs({
+  options: {
+    reference: { type: 'string' },
+    trace: { type: 'string' },
+    rust: { type: 'string' },
+    write: { type: 'boolean' },
+  },
+});
+assert(values.reference && values.trace && values.rust, 'Pass --reference, --trace and --rust.');
+const options = { encoding: 'utf8', maxBuffer: 16_000_000, timeout: 60_000 };
+const input = await readFile(
+  new URL('captures/publishing-flow.measured.json', import.meta.url),
+  'utf8'
+);
+const expectedFinal = execFileSync(resolve(values.reference), ['--default'], { ...options, input });
+const traced = spawnSync(resolve(values.trace), ['--default'], {
+  ...options,
+  input,
+  env: { ...process.env, TALA_PILOT_TRACE_CLUSTER_WORKSPACE: '1' },
+});
+assert.ifError(traced.error);
+assert.equal(traced.status, 0, traced.stderr);
+assert.equal(traced.stdout, expectedFinal, 'Tracing changed the pinned default Go output.');
+const prefix = 'TALA_PILOT_CLUSTER_WORKSPACE ';
+const records = traced.stderr
+  .split('\n')
+  .flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
+
+const snapshots = [];
+const cleanupSnapshots = [];
+for (const seed of [1, 2, 3]) {
+  const stages = records.filter((record) => record.seed === seed).sort((a, b) => a.index - b.index);
+  const before = unique(stages, 'PreprocessTrees');
+  const collapsed = unique(stages, 'PreprocessClusters');
+  const placed = unique(stages, 'NodePlacement');
+  const [packed, routedPack] = stages.filter(({ stage }) => stage === 'BinPack');
+  const expanded = unique(stages, 'CleanupStuff');
+  const rescaled = unique(stages, 'Rescale');
+  const [routed] = stages.filter(({ stage }) => stage === 'EdgeRouting');
+  assert.equal(stages.length, 23, `Seed ${seed}: incomplete cluster lifecycle trace`);
+  assert.equal(before.workspace.nodes.length, 6);
+  assert.equal(collapsed.workspace.nodes.length, 5);
+  assert.equal(placed.workspace.nodes.length, 8);
+  assert.equal(packed.workspace.nodes.length, 8);
+  assert.equal(expanded.workspace.nodes.length, 9);
+  assert.equal(rescaled.workspace.nodes.length, 9);
+  assert.equal(routed.workspace.edges.filter(({ route }) => route.length !== 0).length, 9);
+  assert(
+    packed.index < expanded.index &&
+      expanded.index < rescaled.index &&
+      rescaled.index < routed.index &&
+      routed.index < routedPack.index
+  );
+  const [cluster] = collapsed.workspace.clusters;
+  assert.equal(cluster.abductions.length, 4);
+  assert.equal(
+    expanded.workspace.nodes.some(({ id }) => id === cluster.vessel.id),
+    false
+  );
+  for (const { id, originalSource, originalTarget } of cluster.abductions) {
+    const edge = expanded.workspace.edges.find((candidate) => candidate.id === id);
+    assert(edge);
+    if (originalSource !== null) assert.equal(edge.source, originalSource);
+    if (originalTarget !== null) assert.equal(edge.target, originalTarget);
+  }
+
+  const actual = execFileSync(resolve(values.rust), ['--cluster-workspace'], {
+    ...options,
+    input: JSON.stringify({ graph: JSON.parse(input), seed }),
+  });
+  assert.deepEqual(JSON.parse(actual), collapsed.workspace, `Seed ${seed}: collapsed workspace`);
+  snapshots.push({ seed, workspace: collapsed.workspace });
+
+  const cleanup = execFileSync(resolve(values.rust), ['--cluster-cleanup'], {
+    ...options,
+    input: JSON.stringify({ graph: JSON.parse(input), seed, placed: packed.workspace }),
+  });
+  assert.deepEqual(JSON.parse(cleanup), expanded.workspace, `Seed ${seed}: restored workspace`);
+  cleanupSnapshots.push({ seed, placed: packed.workspace, expanded: expanded.workspace });
+  console.log(
+    `Seed ${seed} matched vessel ${cluster.vessel.id}, member and incidence order, and the collapse and restoration of ${cluster.abductions.length} endpoints.`
+  );
+}
+assert.equal(records.length, 69, 'Expected all three default seed traces.');
+const fixture = new URL(
+  '../../crates/ferrigura-tala/src/layout_graph/cluster_workspace/publishing.json',
+  import.meta.url
+);
+const cleanupFixture = new URL(
+  '../../crates/ferrigura-tala/src/layout_graph/cluster_workspace/publishing-cleanup.json',
+  import.meta.url
+);
+if (values.write) {
+  await writeFile(fixture, `${JSON.stringify(snapshots, null, 2)}\n`);
+  // Each seed is compared live. Keep the first positioned replay in the crate tests.
+  await writeFile(cleanupFixture, `${JSON.stringify(cleanupSnapshots[0], null, 2)}\n`);
+} else {
+  assert.deepEqual(snapshots, JSON.parse(await readFile(fixture, 'utf8')));
+  assert.deepEqual(cleanupSnapshots[0], JSON.parse(await readFile(cleanupFixture, 'utf8')));
+}
+
+function unique(records, stage) {
+  const found = records.filter((record) => record.stage === stage);
+  assert.equal(found.length, 1, `Expected one ${stage} stage per seed.`);
+  return found[0];
+}

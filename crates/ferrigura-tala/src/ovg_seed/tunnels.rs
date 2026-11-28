@@ -63,8 +63,9 @@ pub(super) fn add(
     bounds: &[Bounds],
     nearby: usize,
     edges: &[[usize; 2]],
+    extra_ports: &[Vec<usize>],
 ) -> TunnelVisibility {
-    add_in_scope(seed, bounds, nearby, edges, None, None)
+    add_in_scope(seed, bounds, nearby, edges, None, None, extra_ports)
 }
 
 pub(super) fn add_in_scope(
@@ -74,12 +75,16 @@ pub(super) fn add_in_scope(
     edges: &[[usize; 2]],
     frames: Option<Frames<'_>>,
     incident: Option<&[Vec<usize>]>,
+    extra_ports: &[Vec<usize>],
 ) -> TunnelVisibility {
     let mut graph = TunnelVisibility {
         vertices: seed.vertices,
         ports_by_node: seed.ports_by_node,
         tunnel_links: Vec::new(),
     };
+    for (ports, additions) in graph.ports_by_node.iter_mut().zip(extra_ports) {
+        ports.extend(additions.iter().copied());
+    }
     let mut occupied: HashMap<_, _> = graph
         .vertices
         .iter()
@@ -334,7 +339,7 @@ mod tests {
         let seed = rectangular_visibility_seed(&nodes).unwrap();
         let bounds = [0.0, 300.0].map(|x| rectangle(x, 0.0, 100.0, 100.0));
         let expected = [seed.ports_by_node[0][10], seed.ports_by_node[1][4]];
-        let graph = add(seed, &bounds, 0, &[[0, 1]]);
+        let graph = add(seed, &bounds, 0, &[[0, 1]], &[]);
         assert_eq!(graph.tunnel_links, [expected]);
         for (node, side) in [8, 2].into_iter().enumerate() {
             let port = graph.ports_by_node[node][12];

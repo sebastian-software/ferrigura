@@ -55,6 +55,132 @@ fn graph_with_bodies(
     (graph, bodies, order)
 }
 
+// D2 internal/placement/cluster_optimization_test.go and
+// cluster_optimization_atomicity_test.go share these two measured members.
+fn cluster_flip_fixture(
+    desired: crate::layout_graph::leaf_clusters::Arrangement,
+) -> (ClusterRefinement, Vec<Option<ClusterLink>>) {
+    use crate::layout_graph::leaf_clusters::Arrangement;
+
+    let members = [0.0, 220.0]
+        .into_iter()
+        .zip(3..=4)
+        .map(|(y, id)| ClusterMember {
+            id,
+            offset: Point { x: 0.0, y },
+            width: 200.0,
+            height: 100.0,
+        })
+        .collect::<Vec<_>>();
+    let links = [1, 0]
+        .into_iter()
+        .flat_map(|external| {
+            members.iter().map(move |member| {
+                Some(ClusterLink {
+                    member: member.id,
+                    vessel: 2,
+                    arrangement: Arrangement::Column,
+                    member_offset: member.offset,
+                    member_width: member.width,
+                    member_height: member.height,
+                    other_external: Some(external),
+                })
+            })
+        })
+        .collect();
+    (
+        ClusterRefinement {
+            vessel: 2,
+            arrangement: Arrangement::Column,
+            desired,
+            external: vec![0, 1],
+            members,
+            padding: 0.0,
+        },
+        links,
+    )
+}
+
+const CLUSTER_FLIP_POSITIONS: [(f64, f64, f64, f64); 3] = [
+    (1000.0, 1000.0, 200.0, 100.0),
+    (1000.0, 1660.0, 200.0, 100.0),
+    (1000.0, 1220.0, 200.0, 320.0),
+];
+const CLUSTER_FLIP_EDGES: [(usize, usize); 4] = [(0, 2), (0, 2), (2, 1), (2, 1)];
+
+#[test]
+fn flip_clusters_gap_reduce() {
+    use crate::layout_graph::leaf_clusters::Arrangement;
+
+    let (graph, bodies, order) = graph_with_bodies(&CLUSTER_FLIP_POSITIONS, &CLUSTER_FLIP_EDGES);
+    let mut stage = Refinement::new(
+        &graph,
+        &bodies,
+        PlacementOrder {
+            obstacles: &order,
+            entities: &order,
+        },
+    )
+    .unwrap();
+    let (mut cluster, mut links) = cluster_flip_fixture(Arrangement::Row);
+    stage.scorer.set_clusters(&links);
+    assert_eq!(
+        stage.optimize_clusters(
+            std::slice::from_mut(&mut cluster),
+            &mut links,
+            &mut Work(MAX_OPTIMIZATION_WORK)
+        ),
+        Ok(true)
+    );
+    assert_eq!(&stage.nodes[..2], &bodies[..2]);
+    let vessel = &stage.nodes[2];
+    assert_eq!(
+        (vessel.x, vessel.y, vessel.width, vessel.height),
+        (890.0, 1220.0, 420.0, 100.0)
+    );
+    assert_eq!(cluster.arrangement, Arrangement::Row);
+    assert_eq!(cluster.desired, Arrangement::Row);
+    assert_eq!(cluster.padding, 20.0);
+    assert_eq!(cluster.members[0].offset, Point { x: 0.0, y: 0.0 });
+    assert_eq!(cluster.members[1].offset, Point { x: 220.0, y: 0.0 });
+    assert_eq!(links[1].unwrap().member_offset, cluster.members[1].offset);
+}
+
+#[test]
+fn optimize_clusters_rejected_flip_retains_desired_arrangement() {
+    use crate::layout_graph::leaf_clusters::Arrangement;
+
+    let positions = [
+        CLUSTER_FLIP_POSITIONS.as_slice(),
+        &[(900.0, 1220.0, 90.0, 100.0), (1210.0, 1220.0, 200.0, 100.0)],
+    ]
+    .concat();
+    let (graph, bodies, order) = graph_with_bodies(&positions, &CLUSTER_FLIP_EDGES);
+    let mut stage = Refinement::new(
+        &graph,
+        &bodies,
+        PlacementOrder {
+            obstacles: &order,
+            entities: &order,
+        },
+    )
+    .unwrap();
+    let (mut cluster, mut links) = cluster_flip_fixture(Arrangement::Column);
+    stage.scorer.set_clusters(&links);
+    assert_eq!(
+        stage.optimize_clusters(
+            std::slice::from_mut(&mut cluster),
+            &mut links,
+            &mut Work(MAX_OPTIMIZATION_WORK)
+        ),
+        Ok(false)
+    );
+    assert_eq!(stage.nodes, bodies);
+    assert_eq!(cluster.arrangement, Arrangement::Column);
+    assert_eq!(cluster.desired, Arrangement::Row);
+    assert_eq!(cluster.padding, 0.0);
+}
+
 #[test]
 fn symmetry_uses_the_exact_peer_centerline() {
     let positions = [

@@ -1,0 +1,105 @@
+// Observe the ordinary tree placement kernel before subsequent direction and packing.
+type pilotTreePlacementNode struct {
+	ID string `json:"id"`
+	Parent *string `json:"parent"`
+	Position *geo.Point `json:"position"`
+	Width float64 `json:"width"`
+	Height float64 `json:"height"`
+	Incident []string `json:"incident"`
+	Near []string `json:"near"`
+}
+
+type pilotTreePlacementEdge struct {
+	ID string `json:"id"`
+	Source string `json:"source"`
+	Target string `json:"target"`
+	Hint *string `json:"hint"`
+	Percentage float64 `json:"percentage"`
+}
+
+type pilotTreePlacementBranch struct {
+	ID string `json:"id"`
+	Edge pilotTreePlacementEdge `json:"edge"`
+	Orientation string `json:"orientation"`
+	Children []pilotTreePlacementBranch `json:"children"`
+}
+
+type pilotTreePlacementRoot struct {
+	Sentinel string `json:"sentinel"`
+	Branches []pilotTreePlacementBranch `json:"branches"`
+}
+
+func pilotTreeID(node *layoutgraph.Node) *string {
+	if node == nil { return nil }
+	id := fmt.Sprint(node.ID)
+	return &id
+}
+
+func pilotTreeNode(node *layoutgraph.Node) pilotTreePlacementNode {
+	value := pilotTreePlacementNode{*pilotTreeID(node), pilotTreeID(node.Container), node.TopLeft, node.Width, node.Height, []string{}, []string{}}
+	for _, edge := range node.Edges { value.Incident = append(value.Incident, fmt.Sprint(edge.ID)) }
+	for _, near := range node.OrderedNears() { value.Near = append(value.Near, *pilotTreeID(near)) }
+	return value
+}
+
+func pilotTreeEdge(edge *layoutgraph.Edge) pilotTreePlacementEdge {
+	value := pilotTreePlacementEdge{fmt.Sprint(edge.ID), *pilotTreeID(edge.From), *pilotTreeID(edge.To), nil, edge.LabelPercentage}
+	if edge.Label != nil && edge.Label.Position != label.Unset {
+		position := edge.Label.Position.String()
+		value.Hint = &position
+	}
+	return value
+}
+
+func pilotTreeBranch(tree *layoutgraph.Tree) pilotTreePlacementBranch {
+	value := pilotTreePlacementBranch{*pilotTreeID(tree.Node), pilotTreeEdge(tree.SentinelEdge), tree.Orientation.ToString(), []pilotTreePlacementBranch{}}
+	for _, child := range tree.Children { value.Children = append(value.Children, pilotTreeBranch(child)) }
+	return value
+}
+
+func pilotTreePlacementNodes(g *layoutgraph.Graph) []pilotTreePlacementNode {
+	value := []pilotTreePlacementNode{}
+	for _, node := range g.Nodes { value = append(value, pilotTreeNode(node)) }
+	return value
+}
+
+func tracePilotTreePlacement(stage string, g *layoutgraph.Graph, container *layoutgraph.Node) {
+	if os.Getenv("TALA_PILOT_TRACE_TREE_PLACEMENT") == "" || !hasTreeRootSentinel(g) { return }
+	edges := []pilotTreePlacementEdge{}
+	for _, edge := range g.Edges { edges = append(edges, pilotTreeEdge(edge)) }
+	forest := []pilotTreePlacementRoot{}
+	for _, node := range g.Nodes {
+		if roots := g.Trees[node]; len(roots) > 0 {
+			value := pilotTreePlacementRoot{*pilotTreeID(node), []pilotTreePlacementBranch{}}
+			for _, root := range roots { value.Branches = append(value.Branches, pilotTreeBranch(root)) }
+			forest = append(forest, value)
+		}
+	}
+	children := []string{}
+	for _, child := range g.Containers[container] { children = append(children, *pilotTreeID(child)) }
+	value := struct {
+		Stage string `json:"stage"`
+		Direction string `json:"direction"`
+		Nodes []pilotTreePlacementNode `json:"nodes"`
+		Edges []pilotTreePlacementEdge `json:"edges"`
+		Forest []pilotTreePlacementRoot `json:"forest"`
+		Children []string `json:"children"`
+	}{stage, g.Direction(container).ToString(), pilotTreePlacementNodes(g), edges, forest, children}
+	payload, err := json.Marshal(value)
+	if err != nil { panic(err) }
+	fmt.Fprintf(os.Stderr,"TALA_PILOT_TREE_PLACEMENT %s\n", payload)
+}
+
+func tracePilotTreeTile(g *layoutgraph.Graph, tree *layoutgraph.Tree, orientation geo.Orientation, distance, ratio float64) {
+	if os.Getenv("TALA_PILOT_TRACE_TREE_PLACEMENT") == "" { return }
+	value := struct {
+		Sentinel string `json:"sentinel"`
+		Orientation string `json:"orientation"`
+		Distance float64 `json:"distance"`
+		Ratio float64 `json:"ratio"`
+		Nodes []pilotTreePlacementNode `json:"nodes"`
+	}{*pilotTreeID(tree.Node), orientation.ToString(), distance, ratio, pilotTreePlacementNodes(g)}
+	payload, err := json.Marshal(value)
+	if err != nil { panic(err) }
+	fmt.Fprintf(os.Stderr,"TALA_PILOT_TREE_TILE %s\n", payload)
+}

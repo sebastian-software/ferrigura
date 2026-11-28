@@ -254,6 +254,71 @@ fn main() -> Result<(), Box<dyn Error>> {
             let stage = ferrigura_tala::layout_graph::leaf_cluster_checkpoint(&graph)?;
             serde_json::to_writer(output, &stage)?;
         }
+        Some("--cluster-workspace") => {
+            #[derive(Deserialize)]
+            struct ClusterInput {
+                graph: Graph,
+                seed: i64,
+            }
+            let ClusterInput { graph, seed } = serde_json::from_reader(input)?;
+            let stage = ferrigura_tala::layout_graph::cluster_workspace_checkpoint(&graph, seed)?;
+            serde_json::to_writer(output, &stage)?;
+        }
+        Some("--cluster-cleanup") => {
+            #[derive(Deserialize)]
+            struct CleanupInput {
+                graph: Graph,
+                seed: i64,
+                placed: ferrigura_tala::layout_graph::ClusterPlacementCapture,
+            }
+            let CleanupInput {
+                graph,
+                seed,
+                placed,
+            } = serde_json::from_reader(input)?;
+            let stage =
+                ferrigura_tala::layout_graph::cluster_cleanup_checkpoint(&graph, seed, placed)?;
+            serde_json::to_writer(output, &stage)?;
+        }
+        Some("--ordinary-placement") => {
+            #[derive(Deserialize)]
+            struct PlacementInput {
+                graph: Graph,
+                seed: i64,
+            }
+            let PlacementInput { graph, seed } = serde_json::from_reader(input)?;
+            let stage = ferrigura_tala::layout_graph::ordinary_placement_checkpoint(&graph, seed)?;
+            serde_json::to_writer(output, &stage)?;
+        }
+        Some("--ordinary-tree-routing") => {
+            let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
+            let stage =
+                ferrigura_tala::layout_graph::ordinary_tree_routing_checkpoint(&graph, seed)?;
+            serde_json::to_writer(output, &stage)?;
+        }
+        Some("--cluster-sized-candidates") => {
+            let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
+            let stage =
+                ferrigura_tala::layout_graph::cluster_sized_candidates_checkpoint(&graph, seed)?;
+            serde_json::to_writer(output, &stage)?;
+        }
+        Some("--cluster-sized-phase") => {
+            let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
+            let stage = ferrigura_tala::layout_graph::cluster_sized_phase_checkpoint(&graph, seed)?;
+            serde_json::to_writer(output, &stage)?;
+        }
+        Some("--tree-placement") => {
+            #[derive(Deserialize)]
+            struct TreeInput {
+                graph: Graph,
+                seed: i64,
+                core: ferrigura_tala::layout_graph::TreeCoreCapture,
+            }
+            let TreeInput { graph, seed, core } = serde_json::from_reader(input)?;
+            let stage =
+                ferrigura_tala::layout_graph::tree_placement_checkpoint(&graph, seed, core)?;
+            serde_json::to_writer(output, &stage)?;
+        }
         Some("--initialize") => {
             let graph = serde_json::from_reader(input)?;
             serde_json::to_writer(output, &ferrigura_tala::initialize::initialize(&graph)?)?;
@@ -770,7 +835,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(concat!(
-                "expected --layout, --translate, --prescale, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --initialize, --initialize-by-distance, ",
+                "expected --layout, --translate, --prescale, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
                 "--compound-sizeless-first-pass, --compound-sizeless-phase, --compound-sized-transition, --compound-sized-first-pass, --compound-sized-phase, --compound-frame-candidates, --compound-frame-costs, --compound-frame-first-pass, --compound-frame-sized-phase, --sizeless-first-pass, --sizeless-phase, --sized-transition, --measured-sized-transition, ",
                 "--first-sized-candidates, --first-sized-edge-costs, --first-sized-move, --first-sized-pass, ",
                 "--measured-first-sized-pass, --measured-sized-phase, ",

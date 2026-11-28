@@ -22,6 +22,9 @@ impl Refinement<'_> {
             let mut changed = false;
             for i in 0..self.edges.len() {
                 let [from, to] = self.edges[i];
+                if self.is_tree_member(from) && self.is_tree_member(to) {
+                    continue;
+                }
                 let a = self.center(from);
                 let b = self.center(to);
                 if (a.x - b.x).abs() < AXIS_ALIGNMENT_TOLERANCE
@@ -33,7 +36,14 @@ impl Refinement<'_> {
                 let mut best_score = self.alignment_score(work)?;
                 let mut best = None;
                 for (pivot, fixed, factor) in [(from, to, 1.0), (to, from, -1.0)] {
-                    let moving = self.connected_nodes(pivot, &[fixed], work)?;
+                    let moving = if self.compound.is_some() {
+                        self.connected_nodes(pivot, &[fixed], work)?
+                    } else {
+                        self.component_excluding(pivot, &[fixed], self.tree_members, work)?
+                    };
+                    if moving.is_empty() {
+                        continue;
+                    }
                     let delta = Point {
                         x: delta.x * factor,
                         y: delta.y * factor,
@@ -179,10 +189,12 @@ impl Refinement<'_> {
 
     pub(super) fn balance_symmetry(&mut self, work: &mut Work) -> Result<(), Error> {
         for &node in self.order {
-            if self
-                .compound
-                .as_ref()
-                .is_some_and(|compound| !compound.graph.nodes[node].children.is_empty())
+            if self.is_tree_sentinel(node)
+                || self.is_cluster_vessel(node)
+                || self
+                    .compound
+                    .as_ref()
+                    .is_some_and(|compound| !compound.graph.nodes[node].children.is_empty())
             {
                 continue;
             }

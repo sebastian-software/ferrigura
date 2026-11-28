@@ -72,6 +72,26 @@ struct GapBaseline<'a> {
 }
 
 impl Refinement<'_> {
+    pub(super) fn reduce_cluster_gap(
+        &mut self,
+        vessel: usize,
+        axis: Axis,
+        work: &mut Work,
+    ) -> Result<(), Error> {
+        let before = self.nodes.clone();
+        self.reduce_gap(
+            vessel,
+            Traversal {
+                axis,
+                forwards: true,
+            },
+            true,
+            &before,
+            work,
+        )?;
+        Ok(())
+    }
+
     pub(super) fn normalize_gaps(&mut self, work: &mut Work) -> Result<bool, Error> {
         let mut scopes = Vec::new();
         if let Some(compound) = &self.compound {

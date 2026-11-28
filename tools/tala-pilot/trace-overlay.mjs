@@ -26,6 +26,13 @@ const modes = {
     'hierarchy-preprocess-overlay.go',
     traceHierarchyPreprocess,
   ],
+  'cluster-workspace': [
+    'internal/engine/pipeline.go',
+    'cluster-workspace-overlay.go',
+    traceClusterWorkspace,
+  ],
+  'tree-placement': ['internal/trees/layout.go', 'tree-placement-overlay.go', traceTreePlacement],
+  'tree-routing': ['internal/routing/ovg.go', 'tree-routing-overlay.go', traceTreeRouting],
   'placement-bodies': [
     'internal/engine/pipeline.go',
     'placement-bodies-overlay.go',
@@ -39,7 +46,7 @@ const modes = {
 };
 assert(
   sourceRoot && output && (Object.hasOwn(modes, mode) || mode === 'candidate-score'),
-  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|compound-placement|route-output|edge-label-placement|placement-bodies|hierarchy-preprocess|candidate-score]'
+  'usage: node trace-overlay.mjs <D2 checkout> <output directory> [normalization|ovg-seed|compound-ovg-seed|layout-graph|sizeless-placement|compound-placement|route-output|edge-label-placement|placement-bodies|hierarchy-preprocess|cluster-workspace|tree-placement|tree-routing|candidate-score]'
 );
 const pin = 'b463ea5d47272f4da6e1e08012dbb15a6a4dbcde';
 const root = resolve(sourceRoot);
@@ -72,11 +79,36 @@ if (mode === 'sizeless-placement' || mode === 'compound-placement') {
   execFileSync('gofmt', ['-w', tracedOptimizer]);
   replace[optimizer] = tracedOptimizer;
 }
+if (mode === 'tree-routing') {
+  const coordinator = join(root, 'd2layouts/d2talalayout/internal/routing/coordinator.go');
+  const tracedCoordinator = join(dest, 'tree-routing-coordinator-overlay.go');
+  const anchor = '\tovgNodes = append(ovgNodes, centers[edge.To])\n';
+  await writeFile(
+    tracedCoordinator,
+    replaceOnce(
+      await readFile(coordinator, 'utf8'),
+      anchor,
+      anchor + '\ttracePilotFixedTreeRoute(edge, ovgNodes)\n'
+    )
+  );
+  execFileSync('gofmt', ['-w', tracedCoordinator]);
+  replace[coordinator] = tracedCoordinator;
+}
 await writeFile(join(dest, 'overlay.json'), JSON.stringify({ Replace: replace }));
 
 function replaceOnce(source, match, replacement) {
   assert.equal(source.split(match).length, 2, `Go trace anchor changed: ${match.trim()}`);
   return source.replace(match, replacement);
+}
+
+function traceTreeRouting(source) {
+  const imports = '\t"math"\n';
+  const build = '\t\t\tif _, err := guard.addPoint(ovg, treePath.SourceMidpoint); err != nil {\n';
+  return replaceOnce(
+    replaceOnce(source, imports, imports + '\t"os"\n\t"strconv"\n'),
+    build,
+    '\t\t\ttracePilotTreePath(g, tree, treePath)\n' + build
+  );
 }
 
 function traceNormalization(source) {
@@ -153,6 +185,42 @@ function traceCompoundOvgSeed(source) {
     );
   }
   return instrumented;
+}
+
+function traceClusterWorkspace(source) {
+  const imports = '\t"encoding/json"\n';
+  const run = '\t\tif err := stage.run(p, ctx); err != nil {\n\t\t\treturn err\n\t\t}\n';
+  return replaceOnce(
+    replaceOnce(source, imports, imports + '\t"os"\n\t"github.com/d2lang/d2/lib/geo"\n'),
+    run,
+    run +
+      '\t\ttracePilotClusterWorkspace(p, stage.name, stageIndex)\n' +
+      '\t\ttracePilotPostRouting(p, stage.name, stageIndex)\n'
+  );
+}
+
+function traceTreePlacement(source) {
+  const imports = '\t"context"\n';
+  const boundary =
+    'return placeTreesWithWorkLimit(ctx, g, container, limits.MaxPlaceTreesWorkUnits)';
+  const trial =
+    '\t\t\tratio, err := normalizedAspectRatio(g, guard)\n\t\t\tif err != nil {\n\t\t\t\treturn bestOrientation, err\n\t\t\t}\n';
+  const withTrials = replaceOnce(
+    source,
+    trial,
+    trial + '\t\t\ttracePilotTreeTile(g, placementTree, orientation, distance, ratio)\n'
+  );
+  return replaceOnce(
+    replaceOnce(
+      withTrials,
+      imports,
+      imports + '\t"encoding/json"\n\t"fmt"\n\t"os"\n\t"github.com/d2lang/d2/lib/label"\n'
+    ),
+    boundary,
+    'tracePilotTreePlacement("before", g, container)\n' +
+      '\terr := placeTreesWithWorkLimit(ctx, g, container, limits.MaxPlaceTreesWorkUnits)\n' +
+      '\tif err == nil { tracePilotTreePlacement("after", g, container) }\n\treturn err'
+  );
 }
 
 function traceOvgSeed(source) {

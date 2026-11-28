@@ -12,6 +12,7 @@ use super::{FrameAbduction, HerdFence, Work, order_ranks, preferred_direction};
 use crate::layout_graph::HerdSide;
 use crate::{Error, Graph, NodeGeometry, Point};
 
+pub(crate) mod clusters;
 mod frames;
 mod symmetry;
 
@@ -28,6 +29,7 @@ const SIDE_EDGE_SPACING: f64 = 40.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct IncidentEdge {
+    index: usize,
     neighbor: usize,
     directed: bool,
     outgoing: bool,
@@ -46,6 +48,7 @@ pub(super) struct EdgeCost {
     herd_fences: [f64; 4],
     fixed_herds: Vec<Option<HerdFence>>,
     frames: Option<FrameCosts>,
+    clusters: Vec<Option<clusters::ClusterLink>>,
 }
 
 impl EdgeCost {
@@ -63,7 +66,7 @@ impl EdgeCost {
             .collect();
         let mut adjacency = vec![Vec::new(); nodes.len()];
         let mut maximum_length = CONNECTED_NODE_GAP;
-        for edge in &graph.edges {
+        for (index, edge) in graph.edges.iter().enumerate() {
             let from = *indices
                 .get(edge.source.as_str())
                 .ok_or(Error::InvalidGraph)?;
@@ -74,6 +77,7 @@ impl EdgeCost {
             let reversed = directed && edge.source_arrow;
             let labeled = !edge.label.is_empty();
             adjacency[from].push(IncidentEdge {
+                index,
                 neighbor: to,
                 directed,
                 outgoing: !reversed,
@@ -81,6 +85,7 @@ impl EdgeCost {
             });
             if from != to {
                 adjacency[to].push(IncidentEdge {
+                    index,
                     neighbor: from,
                     directed,
                     outgoing: reversed,
@@ -105,6 +110,7 @@ impl EdgeCost {
             herd_fences: [0.0; 4],
             fixed_herds: Vec::new(),
             frames: None,
+            clusters: Vec::new(),
         })
     }
 
@@ -205,6 +211,58 @@ impl EdgeCost {
         self.herds.get(node).is_some_and(Option::is_some)
     }
 
+    pub(super) fn set_clusters(&mut self, clusters: &[Option<clusters::ClusterLink>]) {
+        self.clusters = clusters.to_vec();
+    }
+
+    pub(super) fn order_incidence(&mut self, order: &[Vec<usize>]) -> Result<(), Error> {
+        if order.len() != self.adjacency.len() {
+            return Err(Error::InvalidGraph);
+        }
+        let mut by_edge = HashMap::new();
+        for (incident, order) in self.adjacency.iter_mut().zip(order) {
+            if order.len() != incident.len() {
+                return Err(Error::InvalidGraph);
+            }
+            by_edge.extend(incident.drain(..).map(|edge| (edge.index, edge)));
+            for edge in order {
+                incident.push(by_edge.remove(edge).ok_or(Error::InvalidGraph)?);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn neighbors(&self, node: usize) -> impl Iterator<Item = usize> + '_ {
+        self.adjacency[node].iter().map(|edge| edge.neighbor)
+    }
+
+    pub(super) fn optimization_neighbors(
+        &self,
+        nodes: &[NodeGeometry],
+        node: usize,
+    ) -> Option<(Vec<NodeGeometry>, Vec<NodeGeometry>)> {
+        let incident = &self.adjacency[node];
+        if !incident
+            .iter()
+            .any(|edge| self.clusters.get(edge.index).is_some_and(Option::is_some))
+        {
+            return None;
+        }
+        let mut neighbors = Vec::with_capacity(incident.len());
+        let mut protruding = Vec::new();
+        for edge in incident {
+            match self.clusters.get(edge.index).copied().flatten() {
+                Some(link) if link.vessel == node => {
+                    protruding.push(link.member_geometry(&nodes[node]));
+                    neighbors.push(nodes[edge.neighbor].clone());
+                }
+                Some(link) => neighbors.push(link.member_geometry(&nodes[edge.neighbor])),
+                None => neighbors.push(nodes[edge.neighbor].clone()),
+            }
+        }
+        Some((neighbors, protruding))
+    }
+
     pub(super) fn suppress_spokes(&mut self, node: usize, spokes: &[usize]) -> Vec<IncidentEdge> {
         let originals = std::mem::take(&mut self.adjacency[node]);
         self.adjacency[node].extend(
@@ -284,7 +342,12 @@ impl EdgeCost {
                 .map(|frames| frames.connection(node, slot));
             let (bounds, adjacent) =
                 connected.map_or((node_bounds, peer_bounds), |edge| edge.bounds(nodes));
-            let Some(relative) = bounds.direction_relative_to(adjacent) else {
+            let cluster = self.clusters.get(edge.index).copied().flatten();
+            let scored = cluster.map(|link| link.endpoints(node, bounds, adjacent));
+            let Some(relative) = scored.map_or_else(
+                || bounds.direction_relative_to(adjacent),
+                |[first, second]| first.direction_relative_to(second),
+            ) else {
                 continue;
             };
             let obstacles = || {
@@ -296,8 +359,19 @@ impl EdgeCost {
                     .map(|index| Bounds::from(&nodes[index]))
                     .chain(connected.into_iter().flat_map(|edge| edge.obstacles(nodes)))
             };
-            let mut distance = bounds.distance_to(adjacent);
-            if relative.abs() % 2 == 1 {
+            let mut distance;
+            if let Some(cluster) = cluster {
+                // Measure from the whole vessel so the optimizer won't bounce
+                // between members, including the source center-alignment term.
+                distance = bounds.placement_distance(adjacent);
+                distance +=
+                    cluster.penalty(node, [bounds, adjacent], relative, nodes, self.turn_cost);
+                let [first, second] = scored.expect("cluster endpoints are available");
+                let [start, end] = clusters::route_segment(first, second, relative);
+                if obstacles().any(|obstacle| obstacle.blocks(start, end)) {
+                    distance += 2.0 * self.turn_cost;
+                }
+            } else if relative.abs() % 2 == 1 {
                 let a = bounds.center();
                 let b = adjacent.center();
                 let corner_a = Point { x: a.x, y: b.y };
@@ -339,11 +413,7 @@ impl EdgeCost {
                         }
                     }),
                 );
-                let x = (bounds.center().x - adjacent.center().x).abs()
-                    / (bounds.width() + adjacent.width());
-                let y = (bounds.center().y - adjacent.center().y).abs()
-                    / (bounds.height() + adjacent.height());
-                distance += x.min(y) / 20.0;
+                distance = bounds.placement_distance(adjacent);
                 distance += self.turn_cost * f64::from(blocked_turns);
             }
             if self
@@ -371,6 +441,11 @@ impl EdgeCost {
                 }
             }
             if penalize_direction && (edge.directed || direction.is_some()) {
+                let relative = if cluster.is_some() {
+                    clusters::coalesce_direction(relative, edge.outgoing, desired)
+                } else {
+                    relative
+                };
                 let compass = if edge.outgoing {
                     opposite(relative)
                 } else {
@@ -435,7 +510,7 @@ impl EdgeCost {
             return 0.0;
         }
         struct Ray {
-            neighbor: usize,
+            neighbor: (usize, Option<i64>),
             directions: u8,
             x: f64,
             y: f64,
@@ -451,12 +526,20 @@ impl EdgeCost {
             {
                 continue;
             }
+            let cluster = self.clusters.get(edge.index).copied().flatten();
+            if cluster.is_some_and(|link| link.vessel == node) {
+                continue;
+            }
+            let neighbor = (edge.neighbor, cluster.map(|link| link.member));
             let direction = if edge.outgoing { OUTGOING } else { INCOMING };
-            if let Some(ray) = rays.iter_mut().find(|ray| ray.neighbor == edge.neighbor) {
+            if let Some(ray) = rays.iter_mut().find(|ray| ray.neighbor == neighbor) {
                 ray.directions |= direction;
                 continue;
             }
-            let adjacent = Bounds::from(&nodes[edge.neighbor]).center();
+            let adjacent = Bounds::from(&nodes[edge.neighbor]);
+            let adjacent = cluster
+                .map_or(adjacent, |link| link.member_bounds(adjacent))
+                .center();
             let x = adjacent.x - center.x;
             let y = adjacent.y - center.y;
             let largest = x.abs().max(y.abs());
@@ -466,7 +549,7 @@ impl EdgeCost {
             let factor = x.abs().min(y.abs()) / largest;
             let length = largest * (1.0 + factor * factor).sqrt();
             rays.push(Ray {
-                neighbor: edge.neighbor,
+                neighbor,
                 directions: direction,
                 x: x / length,
                 y: y / length,
@@ -511,16 +594,27 @@ pub(super) struct Bounds {
 
 impl From<&NodeGeometry> for Bounds {
     fn from(body: &NodeGeometry) -> Self {
-        Self {
-            left: body.x,
-            top: body.y,
-            right: body.x + body.width,
-            bottom: body.y + body.height,
-        }
+        Self::rectangle(
+            Point {
+                x: body.x,
+                y: body.y,
+            },
+            body.width,
+            body.height,
+        )
     }
 }
 
 impl Bounds {
+    pub(super) fn rectangle(origin: Point, width: f64, height: f64) -> Self {
+        Self {
+            left: origin.x,
+            top: origin.y,
+            right: origin.x + width,
+            bottom: origin.y + height,
+        }
+    }
+
     fn point(point: Point) -> Self {
         Self {
             left: point.x,
@@ -568,6 +662,14 @@ impl Bounds {
             return x;
         }
         (x * x + y * y).sqrt()
+    }
+
+    fn placement_distance(self, other: Self) -> f64 {
+        let first = self.center();
+        let second = other.center();
+        let x = (first.x - second.x).abs() / (self.width() + other.width());
+        let y = (first.y - second.y).abs() / (self.height() + other.height());
+        self.distance_to(other) + x.min(y) / 20.0
     }
 
     pub(super) fn direction_relative_to(self, other: Self) -> Option<i32> {

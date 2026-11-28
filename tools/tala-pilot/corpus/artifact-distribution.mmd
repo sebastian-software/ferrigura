@@ -1,0 +1,8 @@
+flowchart LR
+    request[Request] --> validate[Validate] --> classify[Classify] --> store[Store]
+    store --> fingerprint[Fingerprint] --> manifest[Manifest]
+    store --> announce[Announce] --> manifest
+    manifest --> deliver[Deliver]
+    deliver --> cache[Cache]
+    deliver --> notify[Notify]
+    cache --> index[Index]

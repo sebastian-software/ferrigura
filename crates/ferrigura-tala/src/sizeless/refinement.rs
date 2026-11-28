@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use super::compaction::Axis;
 use super::measured::MeasuredComponent;
+use super::sized_cost::clusters::ClusterLink;
 use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, end, loop_reservations, overlaps_at, start};
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, order_ranks};
@@ -23,6 +24,7 @@ use crate::routing::LoopExtents;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, Point, valid_dimension};
 
 mod axis;
+mod clusters;
 mod equidistance;
 mod gap;
 mod swap;
@@ -35,20 +37,24 @@ const CROSSING_COST_WEIGHT: f64 = 0.110_592;
 const TURN_PENALTY_MULTIPLIER: f64 = 0.125;
 const ROUTING_PADDING: f64 = 1000.0;
 
+pub(crate) use clusters::{ClusterMember, ClusterRefinement};
+
 #[derive(Debug, Serialize)]
 pub struct RefinementSnapshot {
-    stage: Stage,
-    nodes: Vec<NodeGeometry>,
+    pub(crate) stage: Stage,
+    pub(crate) nodes: Vec<NodeGeometry>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-enum Stage {
+pub(crate) enum Stage {
     SwapStuff,
     Transpose,
     AlignAxes,
     GapNormalization,
     PostGapAlignAxes,
+    OptimizeClusters,
+    PostClusterAlignAxes,
     BalanceSymmetry,
     Equidistance,
     FinalAlignAxes,
@@ -67,7 +73,16 @@ pub fn refine_flat_component(
     bodies: &[NodeGeometry],
     order: PlacementOrder<'_>,
 ) -> Result<Vec<NodeGeometry>, Error> {
-    refine(graph, bodies, order, |_, _| {})
+    let mut nodes = refine_component(
+        graph,
+        bodies,
+        order,
+        RefinementTopology::default(),
+        |_, _| {},
+    )?;
+    crate::placement::repack_flat_components(graph, &mut nodes, order.obstacles)?;
+    pad(&mut nodes);
+    Ok(nodes)
 }
 
 /// Records each geometric refinement stage and the routing padding.
@@ -80,22 +95,60 @@ pub fn refinement_snapshots(
     order: PlacementOrder<'_>,
 ) -> Result<Vec<RefinementSnapshot>, Error> {
     let mut snapshots = Vec::new();
-    refine(graph, bodies, order, |stage, nodes| {
-        snapshots.push(RefinementSnapshot {
-            stage,
-            nodes: nodes.to_vec(),
-        });
-    })?;
+    let mut nodes = refine_component(
+        graph,
+        bodies,
+        order,
+        RefinementTopology::default(),
+        |stage, nodes| {
+            snapshots.push(RefinementSnapshot {
+                stage,
+                nodes: nodes.to_vec(),
+            });
+        },
+    )?;
+    crate::placement::repack_flat_components(graph, &mut nodes, order.obstacles)?;
+    snapshots.push(RefinementSnapshot {
+        stage: Stage::BinPack,
+        nodes: nodes.clone(),
+    });
+    pad(&mut nodes);
+    snapshots.push(RefinementSnapshot {
+        stage: Stage::Rescale,
+        nodes,
+    });
     Ok(snapshots)
 }
 
-fn refine(
+#[derive(Default)]
+pub(crate) struct RefinementTopology<'a> {
+    pub tree_members: Option<&'a [bool]>,
+    pub tree_sentinels: Option<&'a [bool]>,
+    pub cluster_vessels: Option<&'a [bool]>,
+    pub clusters: &'a [Option<ClusterLink>],
+    pub incidence: Option<&'a [Vec<usize>]>,
+    pub cluster_refinements: &'a mut [ClusterRefinement],
+}
+
+pub(crate) fn refine_component(
     graph: &Graph,
     bodies: &[NodeGeometry],
     order: PlacementOrder<'_>,
+    topology: RefinementTopology<'_>,
     mut observe: impl FnMut(Stage, &[NodeGeometry]),
 ) -> Result<Vec<NodeGeometry>, Error> {
     let mut pass = Refinement::new(graph, bodies, order)?;
+    pass.tree_members = topology.tree_members;
+    pass.tree_sentinels = topology.tree_sentinels;
+    pass.cluster_vessels = topology.cluster_vessels;
+    pass.scorer.set_clusters(topology.clusters);
+    if let Some(incidence) = topology.incidence {
+        pass.scorer.order_incidence(incidence)?;
+        for (node, neighbors) in pass.adjacency.iter_mut().enumerate() {
+            neighbors.clear();
+            neighbors.extend(pass.scorer.neighbors(node));
+        }
+    }
     let mut work = Work(MAX_OPTIMIZATION_WORK);
     pass.swap_stuff(graph, &mut work)?;
     observe(Stage::SwapStuff, &pass.nodes);
@@ -106,10 +159,25 @@ fn refine(
     let normalize_gaps_accepted = pass.normalize_gaps(&mut work)?;
     observe(Stage::GapNormalization, &pass.nodes);
     pass.refresh_turn_cost(graph)?;
+    pass.scorer.set_clusters(topology.clusters);
+    if let Some(incidence) = topology.incidence {
+        pass.scorer.order_incidence(incidence)?;
+    }
     if normalize_gaps_accepted {
         pass.align(&mut work)?;
     }
     observe(Stage::PostGapAlignAxes, &pass.nodes);
+
+    if !topology.cluster_refinements.is_empty() {
+        let mut links = topology.clusters.to_vec();
+        let changed =
+            pass.optimize_clusters(topology.cluster_refinements, &mut links, &mut work)?;
+        observe(Stage::OptimizeClusters, &pass.nodes);
+        if changed {
+            pass.align(&mut work)?;
+        }
+        observe(Stage::PostClusterAlignAxes, &pass.nodes);
+    }
 
     pass.balance_symmetry(&mut work)?;
     observe(Stage::BalanceSymmetry, &pass.nodes);
@@ -119,14 +187,18 @@ fn refine(
         pass.align(&mut work)?;
     }
     observe(Stage::FinalAlignAxes, &pass.nodes);
-    crate::placement::repack_flat_components(graph, &mut pass.nodes, order.obstacles)?;
-    observe(Stage::BinPack, &pass.nodes);
-    for node in &mut pass.nodes {
+    if topology.tree_members.is_some() {
+        crate::placement::repack_flat_components(graph, &mut pass.nodes, order.obstacles)?;
+        observe(Stage::BinPack, &pass.nodes);
+    }
+    Ok(pass.nodes)
+}
+
+fn pad(nodes: &mut [NodeGeometry]) {
+    for node in nodes {
         node.x += ROUTING_PADDING;
         node.y += ROUTING_PADDING;
     }
-    observe(Stage::Rescale, &pass.nodes);
-    Ok(pass.nodes)
 }
 
 #[derive(Serialize)]
@@ -354,6 +426,9 @@ struct Refinement<'a> {
     scorer: EdgeCost,
     crossing_cost: f64,
     compound: Option<Compound<'a>>,
+    tree_members: Option<&'a [bool]>,
+    tree_sentinels: Option<&'a [bool]>,
+    cluster_vessels: Option<&'a [bool]>,
 }
 
 impl<'a> Refinement<'a> {
@@ -423,6 +498,9 @@ impl<'a> Refinement<'a> {
             scorer,
             crossing_cost,
             compound: None,
+            tree_members: None,
+            tree_sentinels: None,
+            cluster_vessels: None,
         })
     }
 
@@ -528,8 +606,18 @@ impl<'a> Refinement<'a> {
         blocked: &[usize],
         work: &mut Work,
     ) -> Result<Vec<usize>, Error> {
+        self.component_excluding(start, blocked, None, work)
+    }
+
+    fn component_excluding(
+        &self,
+        start: usize,
+        blocked: &[usize],
+        excluded: Option<&[bool]>,
+        work: &mut Work,
+    ) -> Result<Vec<usize>, Error> {
         let mut stack = vec![start];
-        let mut seen = vec![false; self.nodes.len()];
+        let mut seen = excluded.map_or_else(|| vec![false; self.nodes.len()], <[bool]>::to_vec);
         for &node in blocked {
             seen[node] = true;
         }
@@ -769,6 +857,18 @@ impl<'a> Refinement<'a> {
                 }
             }
         }
+    }
+
+    fn is_tree_member(&self, node: usize) -> bool {
+        self.tree_members.is_some_and(|members| members[node])
+    }
+
+    fn is_tree_sentinel(&self, node: usize) -> bool {
+        self.tree_sentinels.is_some_and(|sentinels| sentinels[node])
+    }
+
+    fn is_cluster_vessel(&self, node: usize) -> bool {
+        self.cluster_vessels.is_some_and(|vessels| vessels[node])
     }
 
     fn center(&self, index: usize) -> Point {
