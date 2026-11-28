@@ -2,7 +2,7 @@
 
 A layout engine places a flowchart’s nodes and routes its connections. Ferrigura’s standard builds use ELK Layered for flowcharts, class diagrams, state diagrams and entity relationship diagrams. The other types keep their own layouts.
 
-Start with ELK for directed workflows, graphs outside the experimental subset, and diagrams that need Mermaid’s geometry in `compat` mode. The [ELK and TALA comparison](https://ferrigura.dev/comparisons/elk-and-tala/) shows the same text with both geometries. In the grouped reference case TALA takes fewer turns and uses less width, while ELK makes a shallower drawing. In the directional case ELK uses shorter routes. In the native cyclic service example, choose TALA for a narrow reading column with shorter routes and fewer turns.
+Start with ELK for directed workflows, graphs outside the experimental subset, and diagrams that need Mermaid’s geometry in `compat` mode. The [ELK and TALA comparison](https://ferrigura.dev/comparisons/elk-and-tala/) shows the same text with both geometries. In the nested services example TALA takes fewer turns and uses less width, while ELK makes a shallower drawing. ELK uses shorter routes in the directional example. TALA fits the cyclic network into a narrow reading column and uses fewer turns. On the denser service mesh, TALA cuts route length and bends, and ELK has fewer crossings.
 
 ## TALA
 
@@ -17,7 +17,7 @@ rectangular flowcharts:
 
 The ordinary layout path also handles rectangular cycles and disconnected components with labeled routes and self-loops.
 
-The [TALA crate README](../crates/ferrigura-tala/README.md) lists the exact shape, size, direction, and topology limits. The comparison identifies which examples use the Rust engine and which use the pinned Go reference.
+The [TALA crate README](../crates/ferrigura-tala/README.md) lists the exact shape, size, direction, and topology limits. The comparison shows eight examples rendered by the Rust engine and verified against the pinned Go implementation.
 
 Engine selection belongs to the render call and takes precedence over the Mermaid layout setting in the document. Ferrigura’s default look is available with TALA. Mermaid compatibility mode and unsupported graph shapes or connections return an error when TALA is selected. Ferrigura leaves the engine choice to the caller when a render fails.
 

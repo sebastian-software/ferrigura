@@ -1,11 +1,11 @@
 {
   "reference": "b463ea5d47272f4da6e1e08012dbb15a6a4dbcde",
+  "referenceMode": "default",
   "examples": [
     {
       "id": "library-architecture",
       "title": "Library service architecture",
       "source": "flowchart LR\n  subgraph product[\"Library service\"]\n    subgraph intake[\"Reader requests\"]\n      portal[\"Reader portal\"]\n      reserve[\"Reservation API\"]\n      portal --> reserve\n    end\n    subgraph stock[\"Branch inventory\"]\n      queue[\"Transfer queue\"]\n      shelf[\"Shelf inventory\"]\n      queue --> shelf\n    end\n    reserve -->|hold request| queue\n    shelf -->|availability| portal\n  end\n  subgraph delivery[\"Delivery\"]\n    schedule[\"Delivery scheduler\"]\n    alert[\"Reader notification\"]\n    schedule --> alert\n  end\n  shelf -->|branch transfer| schedule\n  schedule -->|confirmed slot| reserve\n",
-      "native": false,
       "nodes": 6,
       "groups": 4,
       "edges": 7,
@@ -22,23 +22,22 @@
         "height": 306
       },
       "tala": {
-        "engine": "go",
-        "name": "TALA (Go reference)",
+        "engine": "tala",
+        "name": "TALA in Rust",
         "crossings": 0,
-        "bends": 5,
-        "length": 3398,
+        "bends": 4,
+        "length": 2986,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 1380,
-        "height": 888
+        "width": 1326,
+        "height": 786
       }
     },
     {
       "id": "publishing-flow",
       "title": "Publishing workflow",
       "source": "flowchart LR\n  draft[\"Draft\"] --> read[\"Editorial review\"]\n  read --> fact[\"Fact check\"]\n  fact --> typeset[\"Typesetting\"]\n  typeset --> proofs[\"Proof approval\"]\n  proofs --> build[\"Build edition\"]\n  build --> publish[\"Publish\"]\n  fact --> permissions[\"Check image rights\"]\n  permissions --> proofs\n  build --> archive[\"Archive originals\"]\n",
-      "native": false,
       "nodes": 9,
       "groups": 0,
       "edges": 9,
@@ -55,8 +54,8 @@
         "height": 146
       },
       "tala": {
-        "engine": "go",
-        "name": "TALA (Go reference)",
+        "engine": "tala",
+        "name": "TALA in Rust",
         "crossings": 0,
         "bends": 14,
         "length": 1120,
@@ -71,7 +70,6 @@
       "id": "observatory-services",
       "title": "Observatory services",
       "source": "flowchart LR\n  control[\"Control room\"] -->|observe| antenna[\"Antenna\"]\n  antenna -->|signal| sampler[\"Signal sampler\"]\n  sampler -->|batch| store[\"Data store\"]\n  store -->|latest batch| quality[\"Quality monitor\"]\n  quality -->|resample| control\n  store -->|catalog| archive[\"Archive\"]\n  quality -->|status| archive\n  control -->|forecast| calendar[\"Night schedule\"]\n  calendar -->|window| antenna\n",
-      "native": true,
       "nodes": 7,
       "groups": 0,
       "edges": 9,
@@ -104,7 +102,6 @@
       "id": "workshop-edges",
       "title": "Workshop controls",
       "source": "flowchart LR\n  sensor[\"Temperature sensor\"] -->|reading| panel[\"Control panel\"]\n  sensor -->|low battery| panel\n  panel -->|retry| panel\n  checklist[\"Opening checklist\"] --> lights[\"Shop lights\"]\n  clock[\"Wall clock\"]\n",
-      "native": true,
       "nodes": 5,
       "groups": 0,
       "edges": 4,
@@ -137,7 +134,6 @@
       "id": "native-loop",
       "title": "Retry queue",
       "source": "flowchart TB\n  Queue[Retry queue] -->|retry job| Queue\n",
-      "native": true,
       "nodes": 1,
       "groups": 0,
       "edges": 1,
@@ -170,7 +166,6 @@
       "id": "native-boundary",
       "title": "Job service",
       "source": "flowchart LR\n  subgraph Service[Job service]\n    Worker[Worker]\n  end\n  Worker --> Queue[Queue]\n",
-      "native": true,
       "nodes": 2,
       "groups": 1,
       "edges": 1,
@@ -203,7 +198,6 @@
       "id": "native-parallel",
       "title": "Sensor to panel",
       "source": "flowchart LR\n  Sensor -->|reading| Panel\n  Sensor -->|rate| Panel\n",
-      "native": true,
       "nodes": 2,
       "groups": 0,
       "edges": 2,
@@ -236,7 +230,6 @@
       "id": "service-mesh",
       "title": "Service mesh",
       "source": "flowchart LR\n  subgraph Intake\n    A1[Intake gateway]\n    A2[Intake queue]\n    A3[Intake worker]\n    A4[Intake archive]\n    A5[Intake monitor]\n    A1 --> A2\n    A2 --> A3\n    A3 --> A4\n    A4 --> A5\n    A5 --> A1\n  end\n  subgraph Catalog\n    B1[Catalog gateway]\n    B2[Catalog queue]\n    B3[Catalog worker]\n    B4[Catalog archive]\n    B5[Catalog monitor]\n    B1 --> B2\n    B2 --> B3\n    B3 --> B4\n    B4 --> B5\n    B5 --> B1\n  end\n  subgraph Dispatch\n    C1[Dispatch gateway]\n    C2[Dispatch queue]\n    C3[Dispatch worker]\n    C4[Dispatch archive]\n    C5[Dispatch monitor]\n    C1 --> C2\n    C2 --> C3\n    C3 --> C4\n    C4 --> C5\n    C5 --> C1\n  end\n  subgraph Fulfillment\n    D1[Fulfillment gateway]\n    D2[Fulfillment queue]\n    D3[Fulfillment worker]\n    D4[Fulfillment archive]\n    D5[Fulfillment monitor]\n    D1 --> D2\n    D2 --> D3\n    D3 --> D4\n    D4 --> D5\n    D5 --> D1\n  end\n  A2 -->|lookup| B1\n  A3 -->|schedule| C1\n  B3 -->|enrich| C2\n  B4 -->|store copy| D2\n  C3 -->|dispatch| D1\n  C4 -->|update cache| B4\n  D2 -->|status| B5\n  D4 -->|audit| A5\n  A5 -->|probe| C5\n  D3 -->|heartbeat| C5\n  B1 -->|outbound| D5\n  C1 -->|receipt| A4\n",
-      "native": false,
       "nodes": 20,
       "groups": 4,
       "edges": 32,
@@ -253,16 +246,16 @@
         "height": 557
       },
       "tala": {
-        "engine": "go",
-        "name": "TALA (Go reference)",
-        "crossings": 7,
-        "bends": 20,
-        "length": 15941,
+        "engine": "tala",
+        "name": "TALA in Rust",
+        "crossings": 4,
+        "bends": 22,
+        "length": 18774,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 1846,
-        "height": 1733
+        "width": 1056,
+        "height": 2988
       }
     }
   ]

@@ -13,13 +13,16 @@ const data = new URL('../app/data/layout-comparison.json', import.meta.url);
 const assets = new URL('../public/layout-comparison/', import.meta.url);
 const captures = fileURLToPath(new URL('tools/tala-pilot/captures/', repository));
 const check = process.argv.includes('--check');
-const nativeDefaultCases = ['observatory-services', 'workshop-edges'];
-const nativeCases = new Set([
-  ...nativeDefaultCases,
+const cases = [
+  'library-architecture',
+  'publishing-flow',
+  'observatory-services',
+  'workshop-edges',
   'native-loop',
   'native-boundary',
   'native-parallel',
-]);
+  'service-mesh',
+];
 const temporary = await mkdtemp(join(tmpdir(), 'ferrigura-layouts-'));
 
 function run(command, args) {
@@ -62,7 +65,7 @@ try {
     captures,
     '--out',
     temporary,
-    ...nativeDefaultCases.flatMap((id) => ['--default-case', id]),
+    ...cases.flatMap((id) => ['--default-case', id]),
   ]);
   const samples = JSON.parse(await readFile(join(temporary, 'metrics.json'), 'utf8'));
   if (!check) await mkdir(assets, { recursive: true });
@@ -73,9 +76,8 @@ try {
     const source = await readFile(sourcePath, 'utf8');
     const elk = await readFile(join(temporary, `${id}.elk.svg`), 'utf8');
     const reference = await readFile(join(temporary, `${id}.go.svg`), 'utf8');
-    const native = nativeCases.has(id);
-    const tala = native ? run(binary, ['tala', sourcePath]) : reference;
-    if (native) assert.equal(tala, reference, `${id}: native and Go SVG outputs differ`);
+    const tala = run(binary, ['tala', sourcePath]);
+    assert.equal(tala, reference, `${id}: native and default Go SVG outputs differ`);
 
     await save(new URL(`${id}.mmd`, assets), source);
     await save(new URL(`${id}-elk.svg`, assets), elk);
@@ -84,21 +86,25 @@ try {
       id,
       title,
       source,
-      native,
       nodes: measured.nodes.filter(({ isGroup }) => !isGroup).length,
       groups: measured.nodes.filter(({ isGroup }) => isGroup).length,
       edges: measured.edges.length,
       elk: results[0],
-      tala: native ? { ...results[1], engine: 'tala', name: 'TALA in Rust' } : results[1],
+      tala: { ...results[1], engine: 'tala', name: 'TALA in Rust' },
     });
   }
   const pin = await readFile(new URL('tools/tala-pilot/reference/build.sh', repository), 'utf8');
   const reference = /^pin=([a-f0-9]{40})$/m.exec(pin)?.[1];
   assert(reference, 'The TALA bridge has no pinned revision');
-  const output = await format('layout-comparison.json', JSON.stringify({ reference, examples }));
+  const output = await format(
+    'layout-comparison.json',
+    JSON.stringify({ reference, referenceMode: 'default', examples })
+  );
   assert.deepEqual(output.errors, []);
   await save(data, output.code);
-  console.log(`Verified ${examples.length} ELK/TALA pairs against the checked-in layout captures.`);
+  console.log(
+    `Verified ${examples.length} native ELK/TALA pairs against default Go layout captures.`
+  );
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

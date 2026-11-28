@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use super::cluster_workspace::ClusterWorkspace;
 use super::leaf_clusters::Endpoint;
-use super::tree_preprocess::TreePreprocess;
+use super::tree_preprocess::{EdgeDirection, TreePreprocess, edge_direction};
 use super::{Direction, LayoutGraph, Shape};
 use crate::quality::{Box, labels::overlaps};
 use crate::route_output::Anchor;
@@ -99,22 +99,17 @@ pub(crate) fn place_ordinary_trees(
             None
         })?;
         prior.push(orientation);
-        for index in tile.preorder() {
-            let placed = &tile.nodes[index];
-            let edge = placed.edge.ok_or(Error::InvalidGraph)?;
-            let (hint, percentage) =
-                caption_hint(graph, tile, index, &bodies, orientation, isolated)?;
-            restore_member(&mut next, placed.node, edge, bodies[index], container)?;
-            finished.insert(
-                placed.node,
-                TreeAttachment {
-                    node: placed.node,
-                    edge,
-                    orientation,
-                    hint,
-                    percentage,
-                },
-            );
+        work.spend(tile.nodes.len())?;
+        for (index, attachment) in caption_attachments(graph, tile, &bodies, orientation, isolated)?
+        {
+            restore_member(
+                &mut next,
+                attachment.node,
+                attachment.edge,
+                bodies[index],
+                container,
+            )?;
+            finished.insert(attachment.node, attachment);
         }
     }
     for &endpoint in &component.nodes {
@@ -224,12 +219,10 @@ fn isolated_root_groups(
     roots: &[usize],
     work: &mut Work,
 ) -> Result<Vec<Vec<usize>>, Error> {
-    let mut by_direction: [Vec<usize>; 4] = std::array::from_fn(|_| Vec::new());
-    for &root in roots {
-        by_direction[dominant_direction(graph, detached, root, work)?].push(root);
-    }
+    let mut by_direction = roots_by_tree_direction(graph, detached, roots, work)?;
     let mut groups = Vec::<(bool, Vec<usize>)>::new();
-    for matching in &by_direction[..3] {
+    for direction in PLACEMENT_DIRECTION_ORDER {
+        let matching = &by_direction[direction as usize];
         let start = groups.len();
         for &root in matching {
             work.spend(1)?;
@@ -248,14 +241,15 @@ fn isolated_root_groups(
             }
         }
     }
-    if !by_direction[3].is_empty() {
+    let undirected = &mut by_direction[EdgeDirection::Undirected as usize];
+    if !undirected.is_empty() {
         let mut longest = None;
         for (index, (arrow, roots)) in groups.iter().enumerate() {
             if !arrow && longest.is_none_or(|(_, count)| roots.len() > count) {
                 longest = Some((index, roots.len()));
             }
         }
-        let roots = std::mem::take(&mut by_direction[3]);
+        let roots = std::mem::take(undirected);
         if let Some((index, _)) = longest {
             groups[index].1.extend(roots);
         } else {
@@ -265,22 +259,36 @@ fn isolated_root_groups(
     Ok(groups.into_iter().map(|(_, roots)| roots).collect())
 }
 
+const PLACEMENT_DIRECTION_ORDER: [EdgeDirection; 3] = [
+    EdgeDirection::Outwards,
+    EdgeDirection::Inwards,
+    EdgeDirection::Bidirectional,
+];
+
+fn roots_by_tree_direction(
+    graph: &LayoutGraph,
+    detached: &TreePreprocess,
+    roots: &[usize],
+    work: &mut Work,
+) -> Result<[Vec<usize>; 4], Error> {
+    let mut groups: [Vec<usize>; 4] = std::array::from_fn(|_| Vec::new());
+    for &root in roots {
+        groups[dominant_direction(graph, detached, root, work)? as usize].push(root);
+    }
+    Ok(groups)
+}
+
 fn dominant_direction(
     graph: &LayoutGraph,
     detached: &TreePreprocess,
     root: usize,
     work: &mut Work,
-) -> Result<usize, Error> {
+) -> Result<EdgeDirection, Error> {
     let direction = |node: usize| {
         let edge = &graph.edges[detached.members[node]
             .sentinel_edge
             .ok_or(Error::InvalidGraph)?];
-        Ok::<_, Error>(match (edge.source_arrow, edge.target_arrow) {
-            (true, true) => 2,
-            (false, false) => 3,
-            _ if edge.to == node => 1,
-            _ => 0,
-        })
+        Ok::<_, Error>(edge_direction(node, edge))
     };
     let mut pending: Vec<_> = detached.members[root]
         .children
@@ -291,7 +299,7 @@ fn dominant_direction(
     while let Some(node) = pending.pop() {
         work.spend(1)?;
         let code = direction(node)?;
-        if code != 3 {
+        if code != EdgeDirection::Undirected {
             return Ok(code);
         }
         pending.extend(detached.members[node].children.iter().rev().copied());
@@ -504,6 +512,53 @@ fn restore_member(
     Ok(())
 }
 
+fn caption_attachments(
+    graph: &LayoutGraph,
+    tile: &Tile,
+    bodies: &[Box],
+    orientation: Direction,
+    isolated: bool,
+) -> Result<Vec<(usize, TreeAttachment)>, Error> {
+    let bottom: Vec<_> = bodies
+        .iter()
+        .map(|&body| bottom_axes(body, orientation))
+        .collect();
+    validate_bottom_orientation(tile, &bottom, isolated)?;
+    tile.preorder()
+        .into_iter()
+        .map(|index| {
+            let placed = &tile.nodes[index];
+            let edge = placed.edge.ok_or(Error::InvalidGraph)?;
+            let (hint, percentage) =
+                caption_hint(graph, tile, index, &bottom, orientation, isolated)?;
+            Ok((
+                index,
+                TreeAttachment {
+                    node: placed.node,
+                    edge,
+                    orientation,
+                    hint,
+                    percentage,
+                },
+            ))
+        })
+        .collect()
+}
+
+fn validate_bottom_orientation(tile: &Tile, bodies: &[Box], isolated: bool) -> Result<(), Error> {
+    if tile.nodes.len() != bodies.len() {
+        return Err(Error::InvalidGraph);
+    }
+    for (node, body) in tile.nodes.iter().zip(bodies).skip(1) {
+        let parent = node.parent.ok_or(Error::InvalidGraph)?;
+        // A non-isolated root routes through the ordinary caption path.
+        if (parent != 0 || isolated) && body.y < bodies[parent].bottom() {
+            return Err(Error::InvalidGraph);
+        }
+    }
+    Ok(())
+}
+
 fn caption_hint(
     graph: &LayoutGraph,
     tile: &Tile,
@@ -529,8 +584,8 @@ fn caption_hint(
     if tile.nodes[parent_index].children.len() == 1 {
         return Ok((Some(Anchor::UnlockedMiddle), 0.5));
     }
-    let parent = bottom_axes(bodies[parent_index], orientation);
-    let child = bottom_axes(bodies[index], orientation);
+    let parent = bodies[parent_index];
+    let child = bodies[index];
     let dx = (child.x + child.width / 2.0) - (parent.x + parent.width / 2.0);
     let dy = child.y - parent.bottom();
     let length = dx.abs() + dy;

@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 
 use super::proof::{CoreCapture, PlacedCapture, checkpoint};
 use super::*;
+use crate::layout_graph::tree_preprocess::tests::{extract_root, mixed_tree_graph};
 use crate::{Graph, go_rand::GoRand};
 
 #[test]
@@ -96,6 +97,14 @@ fn build_placement_trees_for_isolated_tree() {
 
 #[test]
 fn placement_trees_in_direction_order() {
+    assert_eq!(
+        PLACEMENT_DIRECTION_ORDER,
+        [
+            EdgeDirection::Outwards,
+            EdgeDirection::Inwards,
+            EdgeDirection::Bidirectional
+        ]
+    );
     for _ in 0..40 {
         let graph = graph_with_ids(
             &[0, 1, 2, 3, 4, 5, 6],
@@ -114,6 +123,143 @@ fn placement_trees_in_direction_order() {
             tiles.iter().map(roots).collect::<Vec<_>>(),
             [vec![1, 2, 3], vec![4, 5, 6]]
         );
+    }
+}
+
+#[test]
+fn roots_by_tree_direction_uses_descendant_arrows() {
+    let mut graph = graph_with_ids(
+        &[1, 2, 3, 4, 5],
+        &[(4, 0, true), (0, 1, false), (0, 2, true), (2, 3, true)],
+    );
+    graph.edges[0].source_arrow = true;
+    let mut detached = TreePreprocess::from_authored(&graph);
+    for (node, member) in detached.members[..4].iter_mut().enumerate() {
+        member.sentinel_edge = Some(node);
+    }
+    detached.members[0].children = vec![1, 2, 3];
+    let directions = roots_by_tree_direction(&graph, &detached, &[0], &mut Work(MAX_WORK)).unwrap();
+    assert_eq!(directions, [vec![], vec![0], vec![], vec![]]);
+}
+
+#[test]
+fn place_trees_mixed() {
+    let graph = mixed_tree_graph();
+    let detached = extract_root(&graph);
+    let mut component =
+        ClusterWorkspace::collapse(&graph, &detached, &[], 1, &mut GoRand::new(1)).unwrap();
+    assert_eq!(component.nodes, [Endpoint::Node(4), Endpoint::Node(5)]);
+    for (node, x) in [(4, 300.0), (5, 800.0)] {
+        component.authored[node].position = Some(Point { x, y: 200.0 });
+    }
+
+    let placement = place_ordinary_trees(&graph, &detached, &mut component, None, false).unwrap();
+    let expected_positions = [
+        (300.0, 400.0),
+        (300.0, 600.0),
+        (300.0, 800.0),
+        (300.0, 1000.0),
+        (300.0, 200.0),
+        (800.0, 200.0),
+        (300.0, 0.0),
+        (100.0, 200.0),
+        (-100.0, 275.0),
+        (1000.0, 200.0),
+        (1200.0, 200.0),
+        (375.0, -200.0),
+        (225.0, -200.0),
+        (-100.0, 125.0),
+        (1400.0, 125.0),
+        (1400.0, 275.0),
+    ];
+    assert_eq!(component.nodes.len(), 16);
+    assert_eq!(component.edges.len(), 16);
+    for (node, (x, y)) in expected_positions.into_iter().enumerate() {
+        assert_eq!(
+            component.authored[node].position,
+            Some(Point { x, y }),
+            "node {node}"
+        );
+    }
+    assert_eq!(placement.attachments.len(), 14);
+    for attachment in placement.attachments {
+        let expected = match attachment.node {
+            0..=3 => Direction::Bottom,
+            6 | 11 | 12 => Direction::Top,
+            7 | 8 | 13 => Direction::Left,
+            9 | 10 | 14 | 15 => Direction::Right,
+            node => panic!("unexpected tree attachment {node}"),
+        };
+        assert_eq!(attachment.orientation, expected, "node {}", attachment.node);
+    }
+}
+
+#[test]
+fn validate_bottom_orientation_rejects_the_child_above_the_parent_bottom() {
+    let graph = graph_with_ids(&[1, 2], &[(1, 0, false)]);
+    let tile = caption_fixture_tile(&graph, &[1]);
+    let mut bodies = [body(0.0, 0.0, 10.0, 10.0), body(0.0, 20.0, 10.0, 10.0)];
+    assert_eq!(validate_bottom_orientation(&tile, &bodies, true), Ok(()));
+    bodies[1].y = 5.0;
+    assert_eq!(
+        validate_bottom_orientation(&tile, &bodies, true),
+        Err(Error::InvalidGraph)
+    );
+}
+
+#[test]
+fn tree_caption_positioning_validates_all_children_before_publication() {
+    let mut graph = graph_with_ids(&[1, 2, 3], &[(1, 0, false), (2, 0, false)]);
+    graph.edges[0].label = Some(crate::layout_graph::Label {
+        text: String::new(),
+        width: 0.0,
+        height: 0.0,
+    });
+    graph.edges[0].min_height = 10.0;
+    let tile = caption_fixture_tile(&graph, &[1, 2]);
+    let mut bodies = [
+        body(0.0, 0.0, 10.0, 10.0),
+        body(0.0, 20.0, 10.0, 10.0),
+        body(20.0, 5.0, 10.0, 10.0),
+    ];
+    let originals = graph.edges.clone();
+    let result = caption_attachments(&graph, &tile, &bodies, Direction::Bottom, true);
+    assert!(matches!(result, Err(Error::InvalidGraph)));
+    assert_eq!(graph.edges, originals);
+
+    bodies[2].y = 20.0;
+    let next = caption_attachments(&graph, &tile, &bodies, Direction::Bottom, true).unwrap();
+    assert!(next[0].1.hint.is_some());
+}
+
+#[test]
+fn failing_tree_caption_positioning_preserves_preexisting_orientation() {
+    let graph = graph_with_ids(&[1, 2], &[(1, 0, false)]);
+    let tile = caption_fixture_tile(&graph, &[1]);
+    let mut bodies = [body(10.0, 20.0, 10.0, 20.0), body(10.0, 20.0, 6.0, 8.0)];
+    let authored = bodies;
+    let result = caption_attachments(&graph, &tile, &bodies, Direction::Right, true);
+    assert!(matches!(result, Err(Error::InvalidGraph)));
+    assert_eq!(bodies, authored);
+
+    bodies[1].x = 30.0;
+    assert!(caption_attachments(&graph, &tile, &bodies, Direction::Right, true).is_ok());
+}
+
+fn caption_fixture_tile(graph: &LayoutGraph, roots: &[usize]) -> Tile {
+    let mut detached = TreePreprocess::from_authored(graph);
+    for (edge, &root) in roots.iter().enumerate() {
+        detached.members[root].sentinel_edge = Some(edge);
+    }
+    Tile::new(0, roots, &detached, &mut Work(MAX_WORK)).unwrap()
+}
+
+fn body(x: f64, y: f64, width: f64, height: f64) -> Box {
+    Box {
+        x,
+        y,
+        width,
+        height,
     }
 }
 
