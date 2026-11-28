@@ -7,7 +7,7 @@ use crate::Point;
 /// Conservative bounds around the straight, bent, and midpoint routes used
 /// by placement scoring. Touching boxes still require the segment predicate.
 #[derive(Clone, Copy, Default)]
-pub(super) struct ObstructionBounds {
+pub(in crate::sizeless) struct ObstructionBounds {
     left: f64,
     top: f64,
     right: f64,
@@ -16,7 +16,7 @@ pub(super) struct ObstructionBounds {
 }
 
 impl ObstructionBounds {
-    pub(super) fn new(body: Option<Bounds>) -> Self {
+    pub(in crate::sizeless) fn new(body: Option<Bounds>) -> Self {
         let Some(body) = body else {
             return Self::default();
         };
@@ -32,7 +32,7 @@ impl ObstructionBounds {
         }
     }
 
-    pub(super) fn including(self, other: Self) -> Self {
+    pub(in crate::sizeless) fn including(self, other: Self) -> Self {
         Self {
             left: builtin_min(self.left, other.left),
             top: builtin_min(self.top, other.top),
@@ -62,7 +62,12 @@ impl ObstructionBounds {
     }
 
     /// Evaluates the raw geometry read from a placement snapshot.
-    pub(super) fn excludes_geometry(self, origin: Option<Point>, width: f64, height: f64) -> bool {
+    pub(in crate::sizeless) fn excludes_geometry(
+        self,
+        origin: Option<Point>,
+        width: f64,
+        height: f64,
+    ) -> bool {
         self.excludes(origin.map(|origin| Bounds::rectangle(origin, width, height)))
     }
 }

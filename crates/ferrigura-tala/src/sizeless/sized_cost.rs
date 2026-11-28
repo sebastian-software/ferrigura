@@ -17,7 +17,7 @@ mod flow;
 mod frames;
 mod label_counts;
 mod node_scorer;
-mod obstruction;
+pub(super) mod obstruction;
 mod symmetry;
 
 pub use frames::FrameDescendant;
@@ -360,6 +360,14 @@ impl EdgeCost {
 
     pub(super) fn max_edge_length(&self) -> f64 {
         self.max_edge_length
+    }
+
+    pub(super) fn scoring_cell_size(&self) -> f64 {
+        self.cell_size
+    }
+
+    pub(super) fn has_flat_scoring_topology(&self) -> bool {
+        self.frames.is_none() && self.clusters.iter().all(Option::is_none)
     }
 
     pub(super) fn score(

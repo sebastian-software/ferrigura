@@ -146,5 +146,49 @@
       ["Peer0", "Peer3"],
       ["Peer2", "Frame"]
     ]
+  },
+  {
+    "name": "mirrored-root-cluster-swap",
+    "frame": "Frame",
+    "direction": "TB",
+    "frameDirection": null,
+    "members": [
+      ["A", 38, 96],
+      ["B", 37, 61],
+      ["C", 87, 112]
+    ],
+    "peers": [
+      ["Peer1", 81, 63],
+      ["Peer3", 49, 48],
+      ["Peer0", 61, 65],
+      ["Peer2", 67, 83],
+      ["Peer4", 64, 50],
+      ["Peer5", 44, 65],
+      ["Peer6", 66, 96]
+    ],
+    "edges": [
+      ["A", "B"],
+      ["B", "C"],
+      ["C", "A"],
+      ["Peer1", "Frame"],
+      ["Frame", "Peer3"],
+      ["Peer1", "Peer0"],
+      ["Frame", "Peer2"],
+      ["Peer2", "Peer4"],
+      ["Peer2", "Peer5"],
+      ["Peer2", "Peer6"],
+      ["Peer0", "Peer6"],
+      ["Peer0", "Peer6"],
+      ["Peer6", "Peer0"],
+      ["Peer1", "Peer3"],
+      ["Peer2", "Peer6"],
+      ["Peer1", "Peer4"],
+      ["Peer2", "Peer4"],
+      ["Peer3", "Peer0"],
+      ["Peer3", "Peer0"],
+      ["Peer1", "Peer5"],
+      ["Peer1", "Peer5"],
+      ["Peer0", "Peer2"]
+    ]
   }
 ]

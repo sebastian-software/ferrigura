@@ -4,7 +4,7 @@
 
 use super::*;
 
-fn graph_with_bodies(
+pub(super) fn graph_with_bodies(
     positions: &[(f64, f64, f64, f64)],
     edges: &[(usize, usize)],
 ) -> (Graph, Vec<NodeGeometry>, Vec<usize>) {

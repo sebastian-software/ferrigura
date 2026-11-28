@@ -6,16 +6,18 @@
 // Ported from pinned D2 TALA: internal/placement/equidistance.go.
 
 use super::super::precision_compare;
+use super::session::EdgeLengthSession;
 use super::{Axis, Refinement, Work, end, start};
 use crate::{Error, NodeGeometry, Point};
 
 impl Refinement<'_> {
     pub(super) fn equidistance(&mut self, work: &mut Work) -> Result<bool, Error> {
+        let mut scores = EdgeLengthSession::new(self);
         let mut moved_horizontally = false;
         let mut moved_vertically = false;
         for &node in self.order {
-            moved_horizontally |= self.center_between(node, Axis::Horizontal, work)?;
-            moved_vertically |= self.center_between(node, Axis::Vertical, work)?;
+            moved_horizontally |= self.center_between(node, Axis::Horizontal, &mut scores, work)?;
+            moved_vertically |= self.center_between(node, Axis::Vertical, &mut scores, work)?;
         }
         for (axis, moved) in [
             (Axis::Horizontal, moved_horizontally),
@@ -27,7 +29,7 @@ impl Refinement<'_> {
             for _ in 0..5 {
                 let mut adjusted = false;
                 for &node in self.order {
-                    adjusted |= self.center_between(node, axis, work)?;
+                    adjusted |= self.center_between(node, axis, &mut scores, work)?;
                 }
                 if !adjusted {
                     break;
@@ -37,7 +39,13 @@ impl Refinement<'_> {
         Ok(moved_horizontally || moved_vertically)
     }
 
-    fn center_between(&mut self, node: usize, axis: Axis, work: &mut Work) -> Result<bool, Error> {
+    fn center_between(
+        &mut self,
+        node: usize,
+        axis: Axis,
+        scores: &mut EdgeLengthSession,
+        work: &mut Work,
+    ) -> Result<bool, Error> {
         if self.is_tree_member(node) || self.is_tree_sentinel(node) {
             return Ok(false);
         }
@@ -91,13 +99,13 @@ impl Refinement<'_> {
             },
         };
         let before = self.nodes.clone();
-        let baseline = self.score(work)?;
-        let solo = self.try_center(&[node], delta, &before, baseline, work)?;
+        let baseline = scores.score_base(self, work)?;
+        let solo = self.try_center(&[node], delta, &before, baseline, scores, work)?;
         let group = if connected.is_empty() {
             None
         } else {
             connected.push(node);
-            self.try_center(&connected, delta, &before, baseline, work)?
+            self.try_center(&connected, delta, &before, baseline, scores, work)?
         };
         let moving = match (solo, group) {
             (None, None) => return Ok(false),
@@ -183,6 +191,7 @@ impl Refinement<'_> {
         delta: Point,
         before: &[NodeGeometry],
         baseline: f64,
+        scores: &mut EdgeLengthSession,
         work: &mut Work,
     ) -> Result<Option<f64>, Error> {
         self.translate_subtrees(moving, delta);
@@ -191,7 +200,7 @@ impl Refinement<'_> {
             if !valid {
                 return Ok(None);
             }
-            let score = self.score(work)?;
+            let score = scores.score_trial(self, work)?;
             let accepted = score > 0.0 && !precision_compare(score, baseline).is_gt();
             Ok(accepted.then_some(score))
         });
