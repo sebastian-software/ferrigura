@@ -34,7 +34,14 @@ pub(super) fn preprocess(
     ) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let candidates = candidates(arena, view);
-    discovery.assign(arena, view, None, &candidates, cancellation)?;
+    discovery.assign_with_transaction_work(
+        arena,
+        view,
+        None,
+        &candidates,
+        cancellation,
+        Some(transactions),
+    )?;
     arena
         .validate_source_view(view, cancellation, "PlaceHierarchies")
         .map_err(|error| error.into_layout_error())?;
@@ -168,6 +175,7 @@ mod tests {
         let mut arena =
             super::super::proof::fixture(serde_json::from_value(scope).unwrap()).unwrap();
         let root = arena.root();
+        let original: Vec<_> = arena.node_state.iter().map(|node| node.top_left).collect();
         let mut discovery = Discovery::default();
         let mut random = GoRand::new(3);
         let mut work =
@@ -194,7 +202,7 @@ mod tests {
         assert_eq!(calls, 2);
         for &slot in &arena.view(root).nodes {
             assert!(arena.node_state[slot].hierarchy.is_some());
-            assert_eq!(arena.node_state[slot].top_left, None);
+            assert_eq!(arena.node_state[slot].top_left, original[slot]);
             assert_eq!(arena.node_state[slot].graph, Some(root));
         }
     }

@@ -31,18 +31,40 @@ impl Discovery {
         candidates: &HashSet<usize>,
         cancellation: Cancellation<'_>,
     ) -> Result<(), Error> {
+        self.assign_with_transaction_work(arena, view, root, candidates, cancellation, None)
+    }
+
+    pub(super) fn assign_with_transaction_work(
+        &mut self,
+        arena: &mut GraphArena,
+        view: ViewId,
+        root: Option<usize>,
+        candidates: &HashSet<usize>,
+        cancellation: Cancellation<'_>,
+        shared: Option<&mut WorkGuard<'_>>,
+    ) -> Result<(), Error> {
         self.used_directed_split_join = false;
         arena
             .validate_source_view(view, cancellation, "AssignNodeHierarchy")
             .map_err(|error| error.into_layout_error())?;
-        let mut work = WorkGuard::new(
-            cancellation,
-            "AssignNodeHierarchyTransactions",
-            TRANSACTION_WORK_LIMIT,
-        )
-        .map_err(WorkError::into_layout_error)?;
+        let mut owned;
+        let work = match shared {
+            Some(work) => {
+                work.finish().map_err(WorkError::into_layout_error)?;
+                work
+            }
+            None => {
+                owned = WorkGuard::new(
+                    cancellation,
+                    "AssignNodeHierarchyTransactions",
+                    TRANSACTION_WORK_LIMIT,
+                )
+                .map_err(WorkError::into_layout_error)?;
+                &mut owned
+            }
+        };
         arena
-            .topology_transaction_with_owned_nodes(view, &mut work, |arena, work, owned| {
+            .topology_transaction_with_owned_nodes(view, work, |arena, work, owned| {
                 clear_memberships(arena, &owned, work).map_err(AssignError)?;
                 self.assign_scope(arena, view, root, candidates, cancellation)
                     .map_err(AssignError)?;
