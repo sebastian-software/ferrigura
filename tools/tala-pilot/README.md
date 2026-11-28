@@ -96,9 +96,9 @@ The end-to-end check runs all authored flowcharts in `fixtures/` through
 D2's default TALA layout, which tries three seeds. It compares native Rust
 node boxes, route points and edge-label centers exactly, then compares
 the SVG from the public Ferrigura renderer with the same Go geometry
-painted by Ferrigura. For nested leaf clusters, it also compares the geometry
-from each seed independently of default selection. An unsupported Rust layout
-fails the check.
+painted by Ferrigura. For nested leaf clusters and disconnected compounds,
+it also compares geometry from each seed independently of default selection.
+An unsupported Rust layout fails the check.
 
 Build the Go bridge as above, then run from the repository root:
 

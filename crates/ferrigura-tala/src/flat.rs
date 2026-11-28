@@ -1066,7 +1066,7 @@ fn route_split(
     Ok(paths)
 }
 
-fn component_bounds(active: &[NodeGeometry]) -> [f64; 4] {
+pub(crate) fn component_bounds(active: &[NodeGeometry]) -> [f64; 4] {
     let mut bounds = [
         f64::INFINITY,
         f64::INFINITY,
@@ -1099,7 +1099,11 @@ fn extend_bounds([left, top, right, bottom]: &mut [f64; 4], point: Point) {
     *bottom = bottom.max(point.y);
 }
 
-fn nearby_obstacle(bounds: [f64; 4], active: &[NodeGeometry], other: &NodeGeometry) -> bool {
+pub(crate) fn nearby_obstacle(
+    bounds: [f64; 4],
+    active: &[NodeGeometry],
+    other: &NodeGeometry,
+) -> bool {
     let [left, top, right, bottom] = bounds;
     const OVERSHOOT: f64 = 100.0;
     other.x <= right + OVERSHOOT

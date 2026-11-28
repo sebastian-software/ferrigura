@@ -102,7 +102,16 @@ impl Weights {
         edges: &[[usize; 2]],
         containers: &[bool],
     ) -> Result<Self, Error> {
-        if !containers.is_empty() && containers.len() != nodes.len() {
+        Self::for_active_rectangles(nodes, edges, containers, 0)
+    }
+
+    pub(crate) fn for_active_rectangles(
+        nodes: &[NodeGeometry],
+        edges: &[[usize; 2]],
+        containers: &[bool],
+        nearby: usize,
+    ) -> Result<Self, Error> {
+        if nearby > nodes.len() || !containers.is_empty() && containers.len() != nodes.len() {
             return Err(Error::InvalidGraph);
         }
         let mut max_length = if edges.is_empty() {
@@ -120,6 +129,7 @@ impl Weights {
         let min_size = nodes
             .iter()
             .enumerate()
+            .skip(nearby)
             .filter(|(index, _)| containers.get(*index) != Some(&true))
             .map(|(_, node)| node.width.min(node.height))
             .reduce(f64::min);
@@ -263,11 +273,23 @@ impl<'a> FlatSearch<'a> {
         nodes: &'a [NodeGeometry],
         labels: &'a [Option<Rectangle>],
         weights: Weights,
-        (parents, containers, container_order): (&'a [Option<usize>], &[bool], &[usize]),
+        frames: (&'a [Option<usize>], &[bool], &[usize]),
         shapes: Option<&'a [PortShape]>,
     ) -> Result<Self, Error> {
+        Self::with_nearby_container_shapes(graph, nodes, labels, weights, frames, shapes, 0)
+    }
+
+    pub(crate) fn with_nearby_container_shapes(
+        graph: &'a LinkedVisibility,
+        nodes: &'a [NodeGeometry],
+        labels: &'a [Option<Rectangle>],
+        weights: Weights,
+        (parents, containers, container_order): (&'a [Option<usize>], &[bool], &[usize]),
+        shapes: Option<&'a [PortShape]>,
+        nearby: usize,
+    ) -> Result<Self, Error> {
         let frames = FrameRouting::new(graph, nodes, parents, containers, container_order)?;
-        Self::bind(graph, nodes, 0, labels, weights, Some(frames), shapes)
+        Self::bind(graph, nodes, nearby, labels, weights, Some(frames), shapes)
     }
 
     /// Binds a positioned OVG to the matching shape port policy and label boxes.
