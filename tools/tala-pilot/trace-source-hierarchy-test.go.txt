@@ -608,11 +608,16 @@ func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root [
 		"memberships": pilotHierarchyLevels(hierarchies),
 	}
 	var rankRows *bool
-	if len(optimization) > 0 && (optimization[0] == "rankRows" || optimization[0] == "compactRows") {
-		compact := optimization[0] == "compactRows"
-		rankRows = &compact
-		optimization[0] = "sifted"
-		pilotRankFields(g, scope)
+	align := false
+	if len(optimization) > 0 {
+		mode := optimization[0]
+		if mode == "rankRows" || mode == "compactRows" || mode == "aligned" || mode == "alignedCompact" {
+			compact := mode == "compactRows" || mode == "alignedCompact"
+			align = mode == "aligned" || mode == "alignedCompact"
+			rankRows = &compact
+			optimization[0] = "sifted"
+			pilotRankFields(g, scope)
+		}
 	}
 	var random *rand.Rand
 	if seed != nil {
@@ -654,6 +659,16 @@ func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root [
 			transpose(g)
 		}
 		Placement{CompactSpacing: *rankRows}.placeNodesByLevel(g, byLevel, horizontal)
+		if align {
+			for level := 0; level < len(byLevel); level++ {
+				byLevel[level] = removeTableColumnNodes(byLevel[level])
+				computeLevelRanks(byLevel[level])
+			}
+			if err := (Placement{CompactSpacing: *rankRows}).alignHierarchy(t.Context(), byLevel); err != nil {
+				t.Fatal(err)
+			}
+		}
+
 		if horizontal {
 			transpose(g)
 		}
@@ -740,6 +755,7 @@ func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root [
 	}
 	if rankRows != nil {
 		input["rankRows"] = *rankRows
+		input["align"] = align
 		expected["rankRows"] = rowPositions
 	}
 	packet, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
@@ -1009,6 +1025,25 @@ func TestPilotSourceHierarchyStageTopology(t *testing.T) {
 }
 
 func TestPilotSourceHierarchyRankRows(t *testing.T) {
+	pilotSourceHierarchyRankRows(t, false)
+}
+
+func TestPilotSourceHierarchyAligned(t *testing.T) {
+	pilotSourceHierarchyRankRows(t, true)
+}
+
+func pilotSourceHierarchyRankRows(t *testing.T, align bool) {
+	defaultMode, compactMode := "rankRows", "compactRows"
+	if align {
+		defaultMode, compactMode = "aligned", "alignedCompact"
+	}
+	name := func(value string) string {
+		if align {
+			return value + "-aligned"
+		}
+		return value
+	}
+
 	seed := int64(1)
 	for _, tc := range []struct {
 		name      string
@@ -1017,10 +1052,10 @@ func TestPilotSourceHierarchyRankRows(t *testing.T) {
 		parallel  bool
 		labeled   bool
 	}{
-		{"fractional-vertical", geo.Bottom, "rankRows", false, true},
-		{"fractional-horizontal", geo.Right, "rankRows", false, true},
-		{"compact-single", geo.Bottom, "compactRows", false, false},
-		{"compact-parallel", geo.Bottom, "compactRows", true, false},
+		{"fractional-vertical", geo.Bottom, defaultMode, false, true},
+		{"fractional-horizontal", geo.Right, defaultMode, false, true},
+		{"compact-single", geo.Bottom, compactMode, false, false},
+		{"compact-parallel", geo.Bottom, compactMode, true, false},
 	} {
 		g := layoutgraph.NewGraph()
 		g.Directions[nil] = tc.direction
@@ -1041,7 +1076,7 @@ func TestPilotSourceHierarchyRankRows(t *testing.T) {
 			b.LoopOffsets = map[geo.Orientation]float64{geo.Left: 12, geo.Top: 27}
 		}
 		pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 1, c: 2})
-		pilotPlacementGraph(t, tc.name, g, g.Nodes, &seed, false, tc.mode)
+		pilotPlacementGraph(t, name(tc.name), g, g.Nodes, &seed, false, tc.mode)
 	}
 
 	for _, direction := range []geo.Orientation{geo.Bottom, geo.Right} {
@@ -1069,7 +1104,7 @@ func TestPilotSourceHierarchyRankRows(t *testing.T) {
 			}
 		}
 		pilotPlacementHierarchy(levels)
-		pilotPlacementGraph(t, fmt.Sprintf("nested-frames-%v", direction), g, g.Containers[nil], &seed, false, "rankRows")
+		pilotPlacementGraph(t, name(fmt.Sprintf("nested-frames-%v", direction)), g, g.Containers[nil], &seed, false, defaultMode)
 	}
 
 	g := layoutgraph.NewGraph()
@@ -1084,7 +1119,7 @@ func TestPilotSourceHierarchyRankRows(t *testing.T) {
 	g.Connect(frame, sink)
 	g.Connect(peer, sink)
 	pilotPlacementHierarchy(map[*layoutgraph.Node]int{frame: 0, child: 0, peer: 0, sink: 1})
-	pilotPlacementGraph(t, "authored-centered-title", g, g.Containers[nil], nil, false, "rankRows")
+	pilotPlacementGraph(t, name("authored-centered-title"), g, g.Containers[nil], nil, false, defaultMode)
 
 	g = layoutgraph.NewGraph()
 	a, b := pilotHierarchyNode(g, nil, 1), pilotHierarchyNode(g, nil, 2)
@@ -1097,5 +1132,5 @@ func TestPilotSourceHierarchyRankRows(t *testing.T) {
 	e.FromTableColumnIndex, e.ToTableColumnIndex = &from, &to
 	e.Label = &layoutgraph.Label{Text: "Reference", Width: 80, Height: 15}
 	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 1})
-	pilotPlacementGraph(t, "tables-horizontal-fallback", g, g.Nodes, &seed, false, "rankRows")
+	pilotPlacementGraph(t, name("tables-horizontal-fallback"), g, g.Nodes, &seed, false, defaultMode)
 }

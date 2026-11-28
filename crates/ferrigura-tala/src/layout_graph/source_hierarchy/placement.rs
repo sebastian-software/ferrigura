@@ -8,6 +8,7 @@ use super::super::source_views::{GraphArena, ViewId};
 use crate::Error;
 use crate::go_rand::GoRand;
 
+mod alignment;
 mod crossing;
 pub(super) mod proof;
 mod rows;

@@ -21,6 +21,8 @@ pub struct PlacementGraphInput {
     remove_table_columns: bool,
     optimize: Option<Optimizer>,
     rank_rows: Option<bool>,
+    #[serde(default)]
+    align: bool,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -106,6 +108,17 @@ pub fn placement_graph_checkpoint(
                 super::rows::transpose(&mut arena, root);
             }
             graph.place_rank_rows(&mut arena, root, horizontal, compact)?;
+            if input.align {
+                graph.remove_table_columns()?;
+                graph.initialize_ranks();
+                graph.align_hierarchy(
+                    &mut arena,
+                    root,
+                    compact,
+                    crate::limits::Cancellation::None,
+                )?;
+            }
+
             if horizontal {
                 super::rows::transpose(&mut arena, root);
             }

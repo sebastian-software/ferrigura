@@ -8,7 +8,7 @@ use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::placement::{BoundsNode, bounding_box_values};
 use crate::{Error, Point};
 
-mod frames;
+pub(super) mod frames;
 
 const SIBLING_SPACING: f64 = 60.0;
 const CROSSING_SPACING: f64 = 50.0;
@@ -79,7 +79,7 @@ impl PlacementGraph {
         let Body::Node(node) = self.items[slot].body else {
             return Err(Error::InvalidGraph);
         };
-        let padding = frames::container_padding(arena, view, node);
+        let padding = frames::container_padding(arena, view, node, true);
         let origin = frames::inside(arena, node, padding)?;
         let mut x = origin.x;
         for index in 0..self.items[slot].children.len() {

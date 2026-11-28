@@ -334,3 +334,18 @@ fn source_rank_geometry_before_alignment_matches_go() {
         );
     }
 }
+
+#[test]
+fn source_hierarchy_alignment_and_wrapped_frames_match_go() {
+    let cases: Vec<PlacementCase> =
+        serde_json::from_str(include_str!("testdata/aligned.json")).unwrap();
+    for case in cases {
+        let capture = super::placement_graph_checkpoint(case.input).unwrap();
+        assert_eq!(
+            serde_json::to_value(capture).unwrap(),
+            case.expected,
+            "{}",
+            case.name
+        );
+    }
+}

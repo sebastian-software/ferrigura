@@ -18,7 +18,12 @@ const STORED_WEDGE: f64 = 15.0;
 const STEP_WEDGE: f64 = 35.0;
 const QUEUE_ARC: f64 = 24.0;
 
-pub(super) fn container_padding(arena: &GraphArena, view: ViewId, node: usize) -> [f64; 4] {
+pub(in crate::layout_graph::source_hierarchy::placement) fn container_padding(
+    arena: &GraphArena,
+    view: ViewId,
+    node: usize,
+    consider_children: bool,
+) -> [f64; 4] {
     let frame = &arena.ordered_graph.nodes[node];
     let state = &arena.node_state[node];
     let children = arena
@@ -27,7 +32,7 @@ pub(super) fn container_padding(arena: &GraphArena, view: ViewId, node: usize) -
         .map_or(&[][..], Vec::as_slice);
     let mut margins = [0.0_f64; 4];
     let mut has_child_icon = false;
-    for &child in children {
+    for &child in children.iter().filter(|_| consider_children) {
         let child_record = &arena.ordered_graph.nodes[child];
         let decoration = child_record.packing_decoration;
         has_child_icon |= decoration.icon_position.is_some()
@@ -187,7 +192,11 @@ fn fit_authored_gutters(arena: &GraphArena, frame: usize, child: usize, spacing:
     }
 }
 
-pub(super) fn inside(arena: &GraphArena, node: usize, padding: [f64; 4]) -> Result<Point, Error> {
+pub(in crate::layout_graph::source_hierarchy::placement) fn inside(
+    arena: &GraphArena,
+    node: usize,
+    padding: [f64; 4],
+) -> Result<Point, Error> {
     let body = &arena.ordered_graph.nodes[node];
     let mut point = arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
     match kind(arena, node) {
@@ -208,7 +217,7 @@ pub(super) fn inside(arena: &GraphArena, node: usize, padding: [f64; 4]) -> Resu
     })
 }
 
-pub(super) fn fitted_dimensions(
+pub(in crate::layout_graph::source_hierarchy::placement) fn fitted_dimensions(
     arena: &GraphArena,
     node: usize,
     [mut width, mut height]: [f64; 2],
@@ -262,7 +271,11 @@ pub(super) fn fitted_dimensions(
     }
 }
 
-pub(super) fn measure_node(arena: &GraphArena, view: ViewId, slot: usize) -> Option<BoundsNode> {
+pub(in crate::layout_graph::source_hierarchy::placement) fn measure_node(
+    arena: &GraphArena,
+    view: ViewId,
+    slot: usize,
+) -> Option<BoundsNode> {
     let node = arena.ordered_graph.nodes.get(slot)?;
     let state = &arena.node_state[slot];
     let [left, top, right, bottom] = state.loop_offsets.unwrap_or_default();
@@ -295,6 +308,13 @@ fn is_inside_label(node: &LayoutNode) -> bool {
         .is_some_and(|position| position.outside())
 }
 
+pub(in crate::layout_graph::source_hierarchy::placement) fn is_rectangular(
+    arena: &GraphArena,
+    node: usize,
+) -> bool {
+    rectangular(kind(arena, node))
+}
+
 fn rectangular(kind: D2ShapeKind) -> bool {
     matches!(
         kind,
@@ -312,7 +332,10 @@ fn aspect_one(kind: D2ShapeKind) -> bool {
     matches!(kind, D2ShapeKind::RealSquare | D2ShapeKind::Circle)
 }
 
-pub(super) fn kind(arena: &GraphArena, node: usize) -> D2ShapeKind {
+pub(in crate::layout_graph::source_hierarchy::placement) fn kind(
+    arena: &GraphArena,
+    node: usize,
+) -> D2ShapeKind {
     arena.node_state[node].source_shape.unwrap_or_else(|| {
         match arena.ordered_graph.nodes[node].shape {
             Shape::Square => D2ShapeKind::Square,
