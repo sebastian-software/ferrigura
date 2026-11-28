@@ -14,10 +14,12 @@ use crate::{Error, Graph, NodeGeometry, Point};
 
 pub(crate) mod clusters;
 mod frames;
+mod obstruction;
 mod symmetry;
 
 use frames::FrameCosts;
 pub use frames::FrameDescendant;
+use obstruction::ObstructionBounds;
 
 #[cfg(test)]
 mod tests;
@@ -356,14 +358,37 @@ impl EdgeCost {
             ) else {
                 continue;
             };
+            let mut envelope = ObstructionBounds::new(Some(bounds))
+                .including(ObstructionBounds::new(Some(adjacent)));
+            if let Some([first, second]) = scored {
+                envelope = envelope
+                    .including(ObstructionBounds::new(Some(first)))
+                    .including(ObstructionBounds::new(Some(second)));
+            }
             let obstacles = || {
                 let ordinary = connected.is_none();
                 self.obstacle_order
                     .iter()
                     .copied()
                     .filter(move |&index| ordinary && index != node && index != edge.neighbor)
+                    .filter(move |&index| {
+                        let obstacle = &nodes[index];
+                        !envelope.excludes_geometry(
+                            Some(Point {
+                                x: obstacle.x,
+                                y: obstacle.y,
+                            }),
+                            obstacle.width,
+                            obstacle.height,
+                        )
+                    })
                     .map(|index| Bounds::from(&nodes[index]))
-                    .chain(connected.into_iter().flat_map(|edge| edge.obstacles(nodes)))
+                    .chain(
+                        connected
+                            .into_iter()
+                            .flat_map(|edge| edge.obstacles(nodes))
+                            .filter(move |&obstacle| !envelope.excludes(Some(obstacle))),
+                    )
             };
             let mut distance;
             if let Some(cluster) = cluster {
@@ -696,44 +721,11 @@ impl Bounds {
     }
 
     pub(super) fn blocks(self, a: Point, b: Point) -> bool {
-        fn overlaps(floor: f64, ceiling: f64, a: f64, b: f64) -> bool {
-            floor <= a && a <= ceiling
-                || floor <= b && b <= ceiling
-                || a.min(b) < floor && ceiling < a.max(b)
-        }
-        if a.x == b.x {
-            return self.left <= a.x
-                && a.x <= self.right
-                && overlaps(self.top, self.bottom, a.y, b.y);
-        }
-        if a.y == b.y {
-            return self.top <= a.y
-                && a.y <= self.bottom
-                && overlaps(self.left, self.right, a.x, b.x);
-        }
-        let contains = |p: Point| {
-            self.left <= p.x && p.x <= self.right && self.top <= p.y && p.y <= self.bottom
-        };
-        if contains(a) || contains(b) {
-            return true;
-        }
-        let cross_x = [
-            (self.left - a.x) / (b.x - a.x),
-            (self.right - a.x) / (b.x - a.x),
-        ];
-        let cross_y = [
-            (self.top - a.y) / (b.y - a.y),
-            (self.bottom - a.y) / (b.y - a.y),
-        ];
-        let enter = cross_x[0]
-            .min(cross_x[1])
-            .max(cross_y[0].min(cross_y[1]))
-            .max(0.0);
-        let exit = cross_x[0]
-            .max(cross_x[1])
-            .min(cross_y[0].max(cross_y[1]))
-            .min(1.0);
-        enter < exit
+        crate::layout_graph::geometry::segment_intersects_box(
+            Some(a),
+            Some(b),
+            Some([[self.left, self.right], [self.top, self.bottom]]),
+        )
     }
 }
 

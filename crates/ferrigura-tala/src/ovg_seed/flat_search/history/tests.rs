@@ -266,7 +266,7 @@ fn sparse_crossings_charge_the_exact_logical_scan_in_both_directions() {
 
 #[test]
 fn indexed_crossings_match_the_pinned_go_seeded_brute_force_comparison() {
-    let mut random = GoFixturePcg((143u128 << 64) + 731);
+    let mut random = crate::go_rand::fixture_pcg::GoFixturePcg::new(143, 731);
     let segments: Vec<_> = (0..200)
         .map(|_| {
             let x = random.below(100) - 50.25;
@@ -328,35 +328,5 @@ fn brute_force_crosses(a: Segment, b: Segment) -> bool {
         axis == other_axis && first.max(other_first) < last.min(other_last)
     } else {
         first <= other_axis && other_axis <= last && other_first <= axis && axis <= other_last
-    }
-}
-
-// Go math/rand/v2 PCG and IntN on a 64-bit target for the pinned test fixture.
-struct GoFixturePcg(u128);
-
-impl GoFixturePcg {
-    fn next(&mut self) -> u64 {
-        const MULTIPLIER: u128 = (2549297995355413924_u128 << 64) + 4865540595714422341;
-        const INCREMENT: u128 = (6364136223846793005_u128 << 64) + 1442695040888963407;
-        self.0 = self.0.wrapping_mul(MULTIPLIER).wrapping_add(INCREMENT);
-        let low = self.0 as u64;
-        let mut high = (self.0 >> 64) as u64;
-        high ^= high >> 32;
-        high = high.wrapping_mul(0xda942042e4dd58b5);
-        high ^= high >> 48;
-        high.wrapping_mul(low | 1)
-    }
-
-    fn below(&mut self, limit: u64) -> f64 {
-        if limit.is_power_of_two() {
-            return (self.next() & (limit - 1)) as f64;
-        }
-        let threshold = limit.wrapping_neg() % limit;
-        loop {
-            let product = u128::from(self.next()) * u128::from(limit);
-            if product as u64 >= threshold {
-                return (product >> 64) as f64;
-            }
-        }
     }
 }

@@ -269,6 +269,9 @@
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsReleasesScratchAfterPanic": [
     "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_releases_after_prior_context_panic"
   ],
+  "internal/placementcost/edge_length_session_test.go#TestObstructionBoundsExcludesGeometryMatchesExcludes": [
+    "sizeless::sized_cost::obstruction::tests::recorded_obstruction_geometry_matches_live_boxes"
+  ],
   "internal/placementcost/flow_continuity_test.go#TestFlowBranchesRewardAngularRoomForFanInAndFanOut": [
     "sizeless::sized_cost::tests::flow_branches_reward_angular_room_for_fan_in_and_fan_out"
   ],
@@ -280,6 +283,18 @@
   ],
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityReciprocalPairHasBothRoles": [
     "sizeless::sized_cost::tests::flow_reciprocal_pair_has_both_roles"
+  ],
+  "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsExcludesMatchesReference": [
+    "sizeless::sized_cost::obstruction::tests::obstruction_envelope_matches_reference_for_seeded_special_values"
+  ],
+  "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsFallback": [
+    "sizeless::sized_cost::obstruction::tests::obstruction_envelope_falls_back_for_unpositioned_or_overflow_prone_geometry"
+  ],
+  "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsGeneratedRouteParity": [
+    "sizeless::sized_cost::obstruction::tests::obstruction_envelope_contains_every_generated_route_coordinate"
+  ],
+  "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsStrictSeparation": [
+    "sizeless::sized_cost::obstruction::tests::obstruction_envelope_rejects_only_strictly_separated_obstacles"
   ],
   "internal/placementcost/symmetry_test.go#TestAxisScore": [
     "sizeless::refinement::tests::axis_score_matches_the_go_alignment_cases"

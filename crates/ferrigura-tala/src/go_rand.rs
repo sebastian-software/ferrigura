@@ -156,4 +156,7 @@ fn advance_seed(seed: &mut u64) -> u64 {
 }
 
 #[cfg(test)]
+pub(crate) mod fixture_pcg;
+
+#[cfg(test)]
 mod tests;

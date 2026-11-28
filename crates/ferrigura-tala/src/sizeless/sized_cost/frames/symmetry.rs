@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use super::FrameCosts;
 use crate::sizeless::Work;
+use crate::sizeless::sized_cost::obstruction::ObstructionBounds;
 use crate::sizeless::sized_cost::symmetry::{mirrored_across_x, overlaps_y};
 use crate::{Error, NodeGeometry};
 
@@ -167,6 +168,9 @@ impl FrameCosts {
                 } else {
                     continue;
                 };
+                let envelope = ObstructionBounds::new(Some(center))
+                    .including(ObstructionBounds::new(Some(a)))
+                    .including(ObstructionBounds::new(Some(b)));
                 let candidates = topology.children[&parent].iter().chain(
                     (first_parent != parent)
                         .then(|| &topology.children[&first_parent])
@@ -176,13 +180,15 @@ impl FrameCosts {
                 let mut blocked = false;
                 for &obstacle in candidates {
                     work.add(1)?;
-                    if [node, first, second].iter().any(|&id| {
-                        self.ancestry[&id].contains(&obstacle)
-                            || self.ancestry[&obstacle].contains(&id)
-                    }) {
+                    let body = topology.nodes[&obstacle].1.bounds(positions);
+                    if envelope.excludes(Some(body))
+                        || [node, first, second].iter().any(|&id| {
+                            self.ancestry[&id].contains(&obstacle)
+                                || self.ancestry[&obstacle].contains(&id)
+                        })
+                    {
                         continue;
                     }
-                    let body = topology.nodes[&obstacle].1.bounds(positions);
                     if body.blocks(center.center(), a.center())
                         || body.blocks(center.center(), b.center())
                     {
