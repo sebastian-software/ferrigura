@@ -3,9 +3,9 @@
 
 use std::cell::Cell;
 
-use super::{EdgeCost, NodeEdgeLengthScorer, NodeScoreOptions, Work};
-use crate::sizeless::FrameAbduction;
-use crate::{Edge, Error, Graph, NodeGeometry};
+use super::{EdgeCost, NodeEdgeLengthScorer, NodeScoreOptions, SweepObstacle, Work};
+use crate::sizeless::{FrameAbduction, FrameDescendant, RelativeBody};
+use crate::{Edge, Error, Graph, NodeGeometry, Point};
 
 const LABELED: u64 = 0x4086_7a7d_84f3_a298;
 const UNLABELED: u64 = 0x4084_f27d_84f3_a298;
@@ -162,6 +162,100 @@ fn count_score(
         .score(positions, &mut Work::new(u64::MAX), Some(&check))
         .map(f64::to_bits);
     (score, calls.get())
+}
+
+#[test]
+fn sized_sweep_keeps_fixed_boxes_and_reads_moving_descendants() {
+    let mut positions: Vec<_> = [
+        (0.0, 0.0, 60.0, 80.0),
+        (200.0, 20.0, 30.0, 20.0),
+        (120.0, 30.0, 8.0, 5.0),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(slot, (x, y, width, height))| NodeGeometry {
+        id: slot.to_string(),
+        x,
+        y,
+        width,
+        height,
+    })
+    .collect();
+    let endpoint = RelativeBody {
+        id: 4,
+        position: Point { x: 10.0, y: 30.0 },
+        width: 10.0,
+        height: 10.0,
+    };
+    let blocker = RelativeBody {
+        id: 5,
+        position: Point { x: 30.0, y: 32.0 },
+        width: 10.0,
+        height: 6.0,
+    };
+    let descendants = [endpoint, blocker].map(|body| FrameDescendant {
+        owner: 0,
+        parent: 1,
+        body,
+        neighbors: Vec::new(),
+    });
+    let graph = Graph {
+        direction: None,
+        nodes: Vec::new(),
+        edges: vec![Edge {
+            id: "edge".into(),
+            source: "0".into(),
+            target: "1".into(),
+            source_arrow: false,
+            target_arrow: false,
+            label: String::new(),
+            label_width: 0.0,
+            label_height: 0.0,
+        }],
+    };
+    let mut topology = EdgeCost::new(&graph, &positions, 30.0, &[0, 1, 2]).unwrap();
+    topology.turn_cost = 7.0;
+    topology
+        .set_frames(
+            &[1, 2, 3],
+            &descendants,
+            &[FrameAbduction {
+                from: 0,
+                to: 1,
+                original_from: Some(endpoint),
+                original_to: None,
+            }],
+        )
+        .unwrap();
+    let mut sweep = topology.sweep_scorer(0);
+    assert!(sweep.sweep.as_ref().unwrap().edges.is_empty());
+    for ((x, y), pinned) in [
+        ((0.0, 0.0), 0x4068_4044_4444_4444),
+        ((80.0, 0.0), 0x405c_8088_8888_8889),
+        ((0.0, 100.0), 0x4072_b000_0000_0000),
+        ((-40.0, 20.0), 0x4070_3000_0000_0000),
+        ((0.0, 0.0), 0x4068_4044_4444_4444),
+    ] {
+        (positions[0].x, positions[0].y) = (x, y);
+        let direct = topology
+            .score(0, &positions, &mut Work::new(u64::MAX))
+            .unwrap()
+            .to_bits();
+        assert_eq!(score(&mut sweep, &positions), direct);
+        assert_eq!(direct, pinned, "candidate ({x}, {y})");
+        let cache = sweep.sweep.as_ref().unwrap().edges[0].as_deref().unwrap();
+        assert!(matches!(
+            cache,
+            [SweepObstacle::Moving(_), SweepObstacle::Fixed(_)]
+        ));
+    }
+    let mut plain = NodeEdgeLengthScorer::new(&topology, 0, NodeScoreOptions::sized(true));
+    let mut counted_sweep = topology.sweep_scorer(0);
+    assert_eq!(
+        count_score(&mut counted_sweep, &positions, usize::MAX),
+        count_score(&mut plain, &positions, usize::MAX)
+    );
+    assert!(counted_sweep.sweep.as_ref().unwrap().edges.is_empty());
 }
 
 fn score(scorer: &mut NodeEdgeLengthScorer<'_>, positions: &[NodeGeometry]) -> u64 {

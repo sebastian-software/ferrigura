@@ -21,12 +21,16 @@ pub struct FrameDescendant {
 }
 
 #[derive(Clone, Copy)]
-struct Body {
+pub(super) struct Body {
     frame: usize,
     relative: Option<RelativeBody>,
 }
 
 impl Body {
+    pub(super) fn travels_with(self, node: usize) -> bool {
+        self.frame == node
+    }
+
     fn center(self, frames: &[NodeGeometry]) -> Point {
         let frame = &frames[self.frame];
         self.relative.map_or_else(
@@ -38,7 +42,7 @@ impl Body {
         )
     }
 
-    fn bounds(self, frames: &[NodeGeometry]) -> Bounds {
+    pub(super) fn bounds(self, frames: &[NodeGeometry]) -> Bounds {
         let frame = &frames[self.frame];
         if let Some(body) = self.relative {
             let left = frame.x + body.position.x;
@@ -65,6 +69,10 @@ pub(super) struct FrameConnection {
 }
 
 impl FrameConnection {
+    pub(super) fn obstacle_bodies(&self) -> impl Iterator<Item = Body> + '_ {
+        self.obstruction_groups.iter().flatten().flatten().copied()
+    }
+
     pub(super) fn endpoint_ids(&self) -> [i64; 2] {
         self.endpoint_ids
     }

@@ -24,7 +24,8 @@ use frames::FrameCosts;
 pub use frames::FrameDescendant;
 use label_counts::LabeledPairs;
 use node_scorer::{
-    DirectionSetup, NodeEdgeLengthScorer, NodeScoreOptions, ScoringChecks, compass_penalty,
+    DirectionSetup, NodeEdgeLengthScorer, NodeScoreOptions, ScoringState, SweepObstacle,
+    compass_penalty,
 };
 use obstruction::ObstructionBounds;
 
@@ -372,6 +373,10 @@ impl EdgeCost {
         self.directions.get(node).copied().unwrap_or(self.direction)
     }
 
+    pub(super) fn sweep_scorer(&self, node: usize) -> NodeEdgeLengthScorer<'_> {
+        NodeEdgeLengthScorer::sweep(self, node, NodeScoreOptions::sized(true))
+    }
+
     fn prepare_direction(&self, node: usize, options: NodeScoreOptions) -> DirectionSetup {
         let direction = self.authored_direction(node);
         let (desired, factor) = match (options.include_sizes, direction) {
@@ -423,10 +428,14 @@ impl EdgeCost {
         node: usize,
         nodes: &[NodeGeometry],
         work: &mut Work,
-        options: NodeScoreOptions,
-        setup: DirectionSetup,
-        checks: ScoringChecks<'_>,
+        state: ScoringState<'_, '_>,
     ) -> Result<f64, Error> {
+        let ScoringState {
+            options,
+            setup,
+            checks,
+            mut sweep,
+        } = state;
         let incident = &self.adjacency[node];
         work.add(incident.len().saturating_mul(nodes.len() + incident.len()))?;
         let node_bounds = Bounds::from(&nodes[node]);
@@ -461,9 +470,30 @@ impl EdgeCost {
                     .including(ObstructionBounds::new(Some(first)))
                     .including(ObstructionBounds::new(Some(second)));
             }
+            let cached = sweep.as_deref_mut().map(|sweep| {
+                sweep.obstacles(slot, incident.len(), || match connected {
+                    Some(frame) => frame
+                        .obstacle_bodies()
+                        .map(|body| {
+                            if body.travels_with(node) {
+                                SweepObstacle::Moving(body)
+                            } else {
+                                SweepObstacle::Fixed(body.bounds(nodes))
+                            }
+                        })
+                        .collect(),
+                    None => self
+                        .obstacle_order
+                        .iter()
+                        .copied()
+                        .filter(|&owner| owner != node && owner != edge.neighbor)
+                        .map(|owner| SweepObstacle::Fixed(Bounds::from(&nodes[owner])))
+                        .collect(),
+                })
+            });
             let obstacles = || {
-                connected
-                    .is_none()
+                let plain_frames = if cached.is_none() { connected } else { None };
+                (cached.is_none() && connected.is_none())
                     .then(|| {
                         checks.obstacles(0, self.obstacle_order.iter().copied(), |index| {
                             if index == node || index == edge.neighbor {
@@ -484,7 +514,7 @@ impl EdgeCost {
                     .into_iter()
                     .flatten()
                     .chain(
-                        connected
+                        plain_frames
                             .into_iter()
                             .flat_map(|edge| edge.obstacles(nodes, checks))
                             .filter(move |body| match body {
@@ -492,6 +522,10 @@ impl EdgeCost {
                                 Err(_) => true,
                             }),
                     )
+                    .chain(cached.into_iter().flatten().filter_map(|obstacle| {
+                        let body = obstacle.bounds(nodes);
+                        (!envelope.excludes(Some(body))).then_some(Ok(body))
+                    }))
             };
             let mut distance;
             if let Some(cluster) = cluster {

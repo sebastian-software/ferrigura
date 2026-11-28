@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 
+use super::frames::Body;
 use super::{Bounds, DIRECTION_DELTA_FACTOR, EdgeCost, IncidentEdge, Work, opposite};
 use crate::{Error, NodeGeometry, Point};
 
@@ -79,6 +80,47 @@ pub(super) struct DirectionSetup {
     pub(super) factor: f64,
 }
 
+pub(super) struct ScoringState<'a, 'cache> {
+    pub(super) options: NodeScoreOptions,
+    pub(super) setup: DirectionSetup,
+    pub(super) checks: ScoringChecks<'a>,
+    pub(super) sweep: Option<&'cache mut ObstacleSweep>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum SweepObstacle {
+    Fixed(Bounds),
+    Moving(Body),
+}
+
+impl SweepObstacle {
+    pub(super) fn bounds(self, positions: &[NodeGeometry]) -> Bounds {
+        match self {
+            Self::Fixed(bounds) => bounds,
+            Self::Moving(body) => body.bounds(positions),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ObstacleSweep {
+    edges: Vec<Option<Vec<SweepObstacle>>>,
+}
+
+impl ObstacleSweep {
+    pub(super) fn obstacles(
+        &mut self,
+        slot: usize,
+        degree: usize,
+        collect: impl FnOnce() -> Vec<SweepObstacle>,
+    ) -> &[SweepObstacle] {
+        if self.edges.len() < degree {
+            self.edges.resize_with(degree, || None);
+        }
+        self.edges[slot].get_or_insert_with(collect)
+    }
+}
+
 pub(super) fn compass_penalty(desired: i32, compass: i32, directed: bool) -> f64 {
     let delta = f64::from(((compass - desired + 12).rem_euclid(8) - 4).abs());
     if directed {
@@ -97,10 +139,11 @@ struct Source<'a> {
 
 /// Lazily prepares the topology of one node. Each evaluation receives the
 /// placement's current geometry, including all changing obstacle and neighbor boxes.
-pub(super) struct NodeEdgeLengthScorer<'a> {
+pub(in crate::sizeless) struct NodeEdgeLengthScorer<'a> {
     source: Option<Source<'a>>,
     prepared: Option<DirectionSetup>,
     prep_checks: Option<usize>,
+    sweep: Option<ObstacleSweep>,
 }
 
 impl<'a> NodeEdgeLengthScorer<'a> {
@@ -113,10 +156,17 @@ impl<'a> NodeEdgeLengthScorer<'a> {
             }),
             prepared: None,
             prep_checks: None,
+            sweep: None,
         }
     }
 
-    pub(super) fn score(
+    pub(super) fn sweep(graph: &'a EdgeCost, node: usize, options: NodeScoreOptions) -> Self {
+        let mut scorer = Self::new(graph, node, options);
+        scorer.sweep = Some(ObstacleSweep::default());
+        scorer
+    }
+
+    pub(in crate::sizeless) fn score(
         &mut self,
         positions: &[NodeGeometry],
         work: &mut Work,
@@ -149,9 +199,20 @@ impl<'a> NodeEdgeLengthScorer<'a> {
             setup
         };
         if source.options.include_sizes {
-            source
-                .graph
-                .evaluate_sized(source.node, positions, work, source.options, setup, checks)
+            // Explicit counting checks observe the original topology and raw
+            // sibling steps. The optimized sweep is used only when they aren't observed.
+            let sweep = self.sweep.as_mut().filter(|_| !checks.observed());
+            source.graph.evaluate_sized(
+                source.node,
+                positions,
+                work,
+                ScoringState {
+                    options: source.options,
+                    setup,
+                    checks,
+                    sweep,
+                },
+            )
         } else {
             source.evaluate_unsized(positions, work, setup, checks)
         }
@@ -161,6 +222,7 @@ impl<'a> NodeEdgeLengthScorer<'a> {
         self.prepared = None;
         self.source = None;
         self.prep_checks = None;
+        self.sweep = None;
     }
 }
 

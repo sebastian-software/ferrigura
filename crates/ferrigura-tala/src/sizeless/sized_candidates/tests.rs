@@ -173,6 +173,81 @@ fn positioned_optimizer(
 }
 
 #[test]
+fn candidate_search_restores_exact_geometry_after_scoring_stops() {
+    use std::cell::Cell;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let mut optimizer = positioned_optimizer(&[(-0.0, 0.0), (300.0, 0.0)], 20.0, &[(0, 1)], 20.0);
+    let before = optimizer.state.nodes.clone();
+    let point = Point { x: 0.0, y: 200.0 };
+    let trial = [point];
+    let checks = Cell::new(0);
+    let count = || {
+        checks.set(checks.get() + 1);
+        Ok(())
+    };
+    assert_eq!(
+        optimizer.choose_move_with_checks(
+            0,
+            &trial,
+            false,
+            &mut Work::new(u64::MAX),
+            None,
+            Some(&count)
+        ),
+        Ok(point)
+    );
+    let total = checks.get();
+    assert_eq!(total, 10);
+    for stop in 1..=total {
+        let remaining = Cell::new(stop);
+        let check = || {
+            let available = remaining.get() - 1;
+            remaining.set(available);
+            if available == 0 {
+                Err(Error::Cancelled)
+            } else {
+                Ok(())
+            }
+        };
+        assert_eq!(
+            optimizer.choose_move_with_checks(
+                0,
+                &trial,
+                false,
+                &mut Work::new(u64::MAX),
+                None,
+                Some(&check)
+            ),
+            Err(Error::Cancelled)
+        );
+        assert_eq!(optimizer.state.nodes, before);
+        assert_eq!(optimizer.state.nodes[0].x.to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(remaining.get(), 0);
+    }
+    let panic = || panic!("scoring observation");
+    assert!(
+        catch_unwind(AssertUnwindSafe(|| optimizer.choose_move_with_checks(
+            0,
+            &trial,
+            false,
+            &mut Work::new(u64::MAX),
+            None,
+            Some(&panic)
+        )))
+        .is_err()
+    );
+    assert_eq!(optimizer.state.nodes, before);
+    assert_eq!(optimizer.state.nodes[0].x.to_bits(), (-0.0_f64).to_bits());
+    let chosen = optimizer
+        .choose_move(0, &trial, false, &mut Work::new(u64::MAX), None)
+        .unwrap();
+    optimizer.move_to(0, chosen);
+    assert_eq!(optimizer.position(0), point);
+    assert_eq!(optimizer.state.nodes[0].x.to_bits(), 0.0_f64.to_bits());
+}
+
+#[test]
 fn best_swap_candidate_respects_adjacent_spacing() {
     let positions = [
         (100.0, 0.0),
