@@ -406,3 +406,19 @@ unsupported while clustered placement is being ported. Run it with both binaries
 ```sh
 node tools/tala-pilot/check-selected-flat-routes.mjs /tmp/tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
 ```
+
+### Verify a TALA-enabled Node archive
+
+On a matching native host, build and install the generated facade and platform
+archives in a clean directory. The check renders a flowchart with both engines
+and checks the two installed copies of the license notices. The MPL notice
+links to the committed source used by the addon.
+
+```sh
+FERRIGURA_PACKAGE_TALA=1 pnpm -C node build
+FERRIGURA_PACKAGE_TALA=1 pnpm -C node pack:check
+```
+
+Use the same commands without the environment setting to verify the default
+package and its TALA-unavailable error. These commands verify local archives.
+The release workflow selects the build profile for official packages.
