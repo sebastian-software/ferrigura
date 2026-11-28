@@ -895,7 +895,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("--compound-layout-selected") => {
             let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
-            serde_json::to_writer(output, &ferrigura_tala::compound::selected_layout_for_seed(&graph, seed)?)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::compound::selected_layout_for_seed(&graph, seed)?,
+            )?;
         }
         Some("--compound-layout-default") => {
             let graph: Graph = serde_json::from_reader(input)?;

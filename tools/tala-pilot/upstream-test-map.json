@@ -251,8 +251,14 @@
   "internal/packing/atomicity_test.go#TestBinPackCancellationInsideRoutedInventoryValidationRestoresExactState": [
     "placement::routed_container::packing::tests::cancellation_during_route_inventory_keeps_all_geometry_and_route_storage"
   ],
+  "internal/packing/correctness_test.go#TestPackCompactsRoutedRectangularContainerWhenEndpointStaysOnOriginalSide": [
+    "placement::routed_container::packing::tests::compacts_an_authored_width_without_moving_the_attached_side"
+  ],
   "internal/packing/correctness_test.go#TestPackDoesNotMoveRoutedChildAttachedToContainer": [
     "placement::routed_container::packing::tests::keeps_the_routed_child_attached_to_the_frame"
+  ],
+  "internal/packing/correctness_test.go#TestPackPreservesFixedRoutedContainerOrigin": [
+    "placement::routed_container::packing::tests::keeps_the_fixed_routed_frame_origin"
   ],
   "internal/packing/correctness_test.go#TestPackPreservesRoutedRectangularContainerWhenShrinkChangesAttachedSide": [
     "placement::routed_container::packing::tests::keeps_the_complete_attached_side_when_the_children_move"
@@ -266,8 +272,14 @@
   "internal/packing/correctness_test.go#TestPackRejectsRoutedContainerWhenRootIncidenceIsMissing": [
     "placement::routed_inventory::tests::rejects_missing_routed_container_incidence"
   ],
+  "internal/packing/guard_test.go#TestBinPackScoreGuardedMatchesLegacyPolicy": [
+    "placement::repack::frame_score::tests::guarded_frame_score_keeps_the_legacy_scalar_policy"
+  ],
   "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxDefersDescendantOnlyRouteToSideConstraints": [
     "placement::routed_container::tests::defers_descendant_only_routes_to_the_ordinary_side_constraints"
+  ],
+  "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxForDescendantRouteBodies": [
+    "placement::routed_container::tests::clipping_preserves_rounded_descendant_route_bodies"
   ],
   "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxForSameSideEndpoint": [
     "placement::routed_container::tests::permits_opposite_side_compaction_with_an_unchanged_attachment"
@@ -386,6 +398,9 @@
   "internal/placementcost/edge_length_runtime_test.go#TestNodeEdgeLengthCountsAllParallelLabeledEdges": [
     "sizeless::sized_cost::label_counts::tests::node_edge_length_counts_every_parallel_label"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestSymmetryCanceledDuringPairScan": [
+    "sizeless::sized_cost::symmetry::tests::cancellation_in_symmetry_pair_scan_returns_no_matches"
+  ],
   "internal/placementcost/edge_length_session_test.go#TestObstructionBoundsExcludesGeometryMatchesExcludes": [
     "sizeless::sized_cost::obstruction::tests::recorded_obstruction_geometry_matches_live_boxes"
   ],
@@ -428,8 +443,38 @@
   "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsStrictSeparation": [
     "sizeless::sized_cost::obstruction::tests::obstruction_envelope_rejects_only_strictly_separated_obstacles"
   ],
+  "internal/placementcost/symmetry_frames_test.go#TestSymmetryFrameMembershipRepresentationsAgree": [
+    "sizeless::sized_cost::frames::symmetry::tests::wide_recursive_symmetry_keeps_values_across_membership_representations"
+  ],
+  "internal/placementcost/symmetry_obstructed_test.go#TestObstructedMatchesReference": [
+    "sizeless::sized_cost::symmetry::tests::obstruction::sibling_obstruction_scan_matches_go_boxes_and_cancellation_points"
+  ],
   "internal/placementcost/symmetry_test.go#TestAxisScore": [
     "sizeless::refinement::tests::axis_score_matches_the_go_alignment_cases"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreDiagonal": [
+    "sizeless::sized_cost::symmetry::tests::diagonal_opposites_do_not_make_a_mirrored_pair"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreForAlignedNodes": [
+    "sizeless::sized_cost::symmetry::tests::aligned_neighbors_match_in_two_full_score_pairs"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreMisalignedNodes": [
+    "sizeless::sized_cost::symmetry::tests::off_axis_mirrored_neighbors_match_for_partial_score"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreObstruction": [
+    "sizeless::sized_cost::symmetry::tests::the_obstruction_fixture_produces_no_pair"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreOddMisalignedNodes": [
+    "sizeless::sized_cost::symmetry::tests::equally_good_mirrored_pairs_use_neighbor_order"
+  ],
+  "internal/placementcost/symmetry_test.go#TestComputeSymmetryScoreOddMisalignedNodesWithObstruction": [
+    "sizeless::sized_cost::symmetry::tests::a_blocked_first_pair_leaves_the_later_pair_available"
+  ],
+  "internal/placementcost/symmetry_test.go#TestConsiderSubgraphsWhenCheckingForObstructions": [
+    "sizeless::sized_cost::symmetry::tests::split_component_does_not_use_foreign_obstacles_in_placement_scoring"
+  ],
+  "internal/placementcost/symmetry_test.go#TestIsLocallySymmetrical": [
+    "sizeless::sized_cost::symmetry::tests::local_symmetry_includes_credit_from_unmatched_neighbors"
   ],
   "internal/placementcost/symmetry_test.go#TestSourceArrowDistanceMatchesEquivalentTargetArrow": [
     "sizeless::sized_cost::label_counts::tests::source_arrow_and_reversed_target_arrow_have_identical_direction_cost"

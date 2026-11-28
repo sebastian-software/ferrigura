@@ -4,7 +4,9 @@
 use crate::flat::body_box;
 use crate::layout_graph::{LayoutGraph, Shape, compound_frame_inside, wrap_compound_frame};
 use crate::limits::{Cancellation, MAX_BIN_PACK_WORK_UNITS, WorkError, WorkGuard};
-use crate::placement::repack::{PackFrame, PackScope, PackedRoutes, repack_routed_scope};
+use crate::placement::repack::{
+    FrameScore, PackFrame, PackScope, PackedRoutes, repack_routed_scope,
+};
 use crate::placement::routed_inventory::spend;
 use crate::quality::Box;
 use crate::{EdgeGeometry, Error, Layout, NodeGeometry, Point};
@@ -108,9 +110,22 @@ impl<'a> Pass<'a> {
     ) -> Result<Groups, Error> {
         let mut movable = Vec::new();
         let mut anchors = Vec::new();
+        let mut fixed_group = Vec::new();
+        let mut fixed = vec![false; self.graph.nodes.len()];
+        for &start in children {
+            if self.graph.nodes[start].fixed_top_left.is_none() {
+                continue;
+            }
+            for node in self.reachable(start, frame, false, work)? {
+                spend(work, 1)?;
+                if !std::mem::replace(&mut fixed[node], true) {
+                    fixed_group.push(node);
+                }
+            }
+        }
         let mut contained = vec![false; self.graph.nodes.len()];
         for &start in children {
-            if contained[start] {
+            if contained[start] || fixed[start] {
                 continue;
             }
             let reached = self.reachable(start, frame, true, work)?;
@@ -129,17 +144,24 @@ impl<'a> Pass<'a> {
                 movable.push(reached);
             }
         }
-        let mut added = contained.clone();
+        let mut added: Vec<_> = contained
+            .iter()
+            .zip(&fixed)
+            .map(|(a, b)| *a || *b)
+            .collect();
         for &start in children {
             if added[start] {
                 continue;
             }
             let mut reached = self.reachable(start, frame, false, work)?;
-            reached.retain(|&node| !contained[node]);
+            reached.retain(|&node| !contained[node] && !fixed[node]);
             for &node in &reached {
                 added[node] = true;
             }
             anchors.push(reached);
+        }
+        if !fixed_group.is_empty() {
+            anchors.push(fixed_group);
         }
         Ok(Groups { movable, anchors })
     }
@@ -206,17 +228,20 @@ impl<'a> Pass<'a> {
             return Ok(());
         }
 
-        let surrounding = frame.map(|index| {
-            let body = &layout.nodes[index];
-            PackFrame {
-                index,
-                anchor: compound_frame_inside(self.graph, index, body),
-                size: Point {
-                    x: body.width,
-                    y: body.height,
-                },
-            }
-        });
+        let surrounding = frame
+            .map(|index| -> Result<_, Error> {
+                let body = &layout.nodes[index];
+                Ok(PackFrame {
+                    index,
+                    anchor: compound_frame_inside(self.graph, index, body),
+                    size: Point {
+                        x: body.width,
+                        y: body.height,
+                    },
+                    score: FrameScore::for_container(self.graph, index, &layout.nodes, work)?,
+                })
+            })
+            .transpose()?;
         let mut moved_by = vec![None; self.endpoints.len()];
         for &node in movable.iter().flatten() {
             for &edge in &self.graph.nodes[node].incident_edges {
@@ -362,7 +387,7 @@ impl<'a> Pass<'a> {
                 node: index,
                 original: body_box(original),
                 proposed: body_box(&nodes[index]),
-                fixed_origin: false,
+                fixed_origin: self.graph.nodes[index].fixed_top_left.is_some(),
                 supports_rectangular_shrink: self.graph.nodes[index].shape == Shape::Square,
             },
             &descendants,

@@ -186,6 +186,69 @@ fn compacts_only_the_side_opposite_the_fixed_top_attachment() {
 }
 
 #[test]
+fn compacts_an_authored_width_without_moving_the_attached_side() {
+    let (mut graph, mut layout) = positioned(
+        &[
+            ("container", None, [20.0, 30.0, 700.0, 600.0]),
+            ("first", Some("container"), [80.0, 90.0, 20.0, 20.0]),
+            ("moving", Some("container"), [40.0, 130.0, 20.0, 20.0]),
+            ("external", None, [80.0, -100.0, 20.0, 20.0]),
+        ],
+        &[
+            ("container", "external", &[[50.0, 30.0], [50.0, -80.0]]),
+            ("first", "external", &[[90.0, 90.0], [90.0, -80.0]]),
+        ],
+    );
+    graph.nodes[0].desired_width = Some(700.0);
+    let routes = layout.edges.clone();
+    let storage: Vec<_> = layout
+        .edges
+        .iter()
+        .map(|route| route.points.as_ptr())
+        .collect();
+    pack_frame(&graph, &mut layout);
+    assert_eq!(
+        boxes(&layout),
+        [
+            [20.0, 30.0, 700.0, 140.0],
+            [80.0, 90.0, 20.0, 20.0],
+            [120.0, 90.0, 20.0, 20.0],
+            [80.0, -100.0, 20.0, 20.0],
+        ]
+    );
+    assert_eq!(layout.edges, routes);
+    for (route, backing) in layout.edges.iter().zip(storage) {
+        assert_eq!(route.points.as_ptr(), backing);
+    }
+}
+
+#[test]
+fn keeps_the_fixed_routed_frame_origin() {
+    for (fixed, expected) in [
+        (false, [0.0, 40.0, 300.0, 260.0]),
+        (true, [0.0, 0.0, 300.0, 300.0]),
+    ] {
+        let (mut graph, mut layout) = positioned(
+            &[
+                ("container", None, [0.0, 0.0, 300.0, 300.0]),
+                ("anchor", Some("container"), [100.0, 220.0, 20.0, 20.0]),
+                ("moving", Some("container"), [100.0, 140.0, 20.0, 20.0]),
+                ("external", None, [90.0, 400.0, 20.0, 20.0]),
+            ],
+            &[("container", "external", &[[100.0, 300.0], [100.0, 400.0]])],
+        );
+        graph.nodes[0].desired_width = Some(300.0);
+        graph.nodes[0].fixed_top_left = fixed.then_some(Point { x: 0.0, y: 0.0 });
+        graph.nodes[1].fixed_top_left = Some(Point { x: 40.0, y: 120.0 });
+        let routes = layout.edges.clone();
+        pack_frame(&graph, &mut layout);
+        assert_eq!(boxes(&layout)[0], expected, "fixed={fixed}");
+        assert_eq!(boxes(&layout)[1], [100.0, 220.0, 20.0, 20.0]);
+        assert_eq!(layout.edges, routes);
+    }
+}
+
+#[test]
 fn cancellation_during_route_inventory_keeps_all_geometry_and_route_storage() {
     let names: Vec<_> = (0..100).map(|index| index.to_string()).collect();
     let bodies: Vec<_> = names

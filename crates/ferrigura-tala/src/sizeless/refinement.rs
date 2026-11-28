@@ -857,6 +857,7 @@ impl<'a> Refinement<'a> {
                 PackFrame {
                     index: frame,
                     anchor: compound_frame_inside(compound.graph, frame, body),
+                    score: Default::default(),
                     size: Point {
                         x: body.width.round(),
                         y: body.height.round(),
