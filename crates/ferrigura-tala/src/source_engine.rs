@@ -81,7 +81,10 @@ impl SourceStartup {
 impl pipeline::Workspace for SourceStartup {
     type Error = Error;
 
-    fn reset_clusters(&mut self) {}
+    fn reset_clusters(&mut self) {
+        let root = self.arena.root();
+        self.arena.reset_clusters(root);
+    }
 
     fn reset_full_layout_route_state(&mut self) {
         let root = self.arena.root();

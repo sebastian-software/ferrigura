@@ -12,6 +12,7 @@ use crate::{Point, route_output::Anchor};
 mod abduction;
 pub(super) use abduction::Endpoint;
 mod clone;
+mod cluster_lifecycle;
 pub(crate) use clone::CloneError;
 mod hubs;
 pub(crate) use hubs::AddHubsError;

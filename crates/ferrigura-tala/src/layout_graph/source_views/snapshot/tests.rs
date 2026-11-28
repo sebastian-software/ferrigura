@@ -294,3 +294,38 @@ fn source_topology_snapshot_rejects_active_limit_before_charging() {
     );
     assert_eq!(guard.used(), 0);
 }
+
+#[test]
+fn cluster_abduction_keeps_a_hidden_endpoint_inside_the_snapshot() {
+    let mut arena = fixture(5);
+    let root = arena.root();
+    arena.cluster_records[0]
+        .abductions
+        .push(SourceEdgeAbduction {
+            edge: 0,
+            original_from: Some(12),
+            original_to: None,
+            current_from: None,
+            current_to: None,
+        });
+    let mut charged = work(1_000);
+    assert!(
+        arena
+            .charge_topology_snapshot(root, &mut charged, Some(12))
+            .unwrap()
+    );
+    let mut capture = work(1_000);
+    let original_height = arena.ordered_graph.nodes[12].height;
+    let result = arena.topology_transaction(root, &mut capture, |arena, _| {
+        arena.cluster_records[0].abductions.clear();
+        arena.ordered_graph.nodes[12].height += 3.0;
+        Err::<(), _>(SnapshotError::InvalidReference("stage"))
+    });
+    assert!(result.is_err());
+    assert_eq!(capture.used(), charged.used());
+    assert_eq!(
+        arena.cluster_records[0].abductions[0].original_from,
+        Some(12)
+    );
+    assert_eq!(arena.ordered_graph.nodes[12].height, original_height);
+}
