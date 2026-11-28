@@ -635,8 +635,17 @@
   "internal/proximity/proximity_test.go#TestCommonUncleSiblingsUsesLargestGroup": [
     "layout_graph::compound_placement::common_uncle::tests::common_uncle_siblings_use_the_largest_group"
   ],
+  "internal/quality/inspection_test.go#TestInspectFindsRepairTriggersWithoutChangingLegacyScore": [
+    "quality::tests::inspect_finds_triggers_without_changing_the_legacy_score"
+  ],
+  "internal/quality/inspection_test.go#TestInspectRejectsCancellationBeforeWork": [
+    "quality::tests::inspect_rejects_cancellation_before_work"
+  ],
   "internal/quality/inspection_test.go#TestInteriorCrossingsDistinguishForksFromThroughCrossings": [
     "quality::routes::inspection_tests::interior_crossings_distinguish_forks_from_through_crossings"
+  ],
+  "internal/quality/inspection_test.go#TestScoreRetainsOriginalExactPenaltyAreaOrdering": [
+    "quality::tests::inspection_keeps_exact_penalty_and_area_ordering"
   ],
   "internal/quality/scoring_test.go#TestEvaluateCanceledBeforeWork": [
     "quality::tests::evaluate_canceled_before_work"
