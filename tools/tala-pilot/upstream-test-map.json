@@ -1130,11 +1130,23 @@
   "internal/routing/routing_cancellation_test.go#TestGuardedStraightEdgeFallbackMatchesOrdinarySuccess": [
     "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically"
   ],
+  "internal/routing/routing_cancellation_test.go#TestPipelineStraightEdgeFallbackPreservesCancellation": [
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_cancels_before_the_first_edge_scan"
+  ],
+  "internal/routing/routing_cancellation_test.go#TestRouteLineCanceledBeforeWork": [
+    "ovg_seed::flat_search::line::tests::atomicity::route_line_cancels_at_the_pinned_entry_and_pair_preparation_polls"
+  ],
+  "internal/routing/routing_cancellation_test.go#TestRouteLineCanceledDuringPortPairEvaluation": [
+    "ovg_seed::flat_search::line::tests::atomicity::route_line_cancels_at_the_pinned_entry_and_pair_preparation_polls"
+  ],
   "internal/routing/routing_cancellation_test.go#TestRouteLineIgnoresNonOverlappingEdgesWhenCheckingSharedRoutes": [
     "ovg_seed::flat_search::line::tests::route_line_ignores_non_overlapping_edges_when_checking_shared_routes"
   ],
   "internal/routing/routing_cancellation_test.go#TestRouteLineReturnsPorts": [
     "ovg_seed::flat_search::line::tests::route_line_returns_ports"
+  ],
+  "internal/routing/routing_cancellation_test.go#TestStraightEdgeFallbackCanceledBeforeWork": [
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_cancels_before_the_first_edge_scan"
   ],
   "internal/routing/routing_cancellation_test.go#TestStraightEdgeFallbackPreservesCandidateRejection": [
     "ovg_seed::flat_search::line::tests::straight_edge_fallback_preserves_candidate_rejection"
@@ -1189,6 +1201,18 @@
   ],
   "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackCommitsSuccessfulReplacement": [
     "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically"
+  ],
+  "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackFinalPollRestoresCostOnlyMutation": [
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_keeps_weights_and_routes_at_cost_and_final_polls"
+  ],
+  "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackRestoresCostsWhenCanceledDuringEvaluation": [
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_keeps_weights_and_routes_at_cost_and_final_polls"
+  ],
+  "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackRollsBackCancellationAfterReplacement": [
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_keeps_routes_when_cancelled_after_one_or_two_replacements"
+  ],
+  "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackRollsBackPanicAfterReplacement": [
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_propagates_panics_without_publishing_replacements"
   ],
   "internal/routing/stage_context_atomicity_test.go#TestCrosshatchCancellationAfterRouteMutationRollsBack": [
     "compound::crosshatch::tests::cancellation_after_the_first_staged_route_keeps_every_original_path"
