@@ -335,6 +335,12 @@ compares lane reassignment, work, and cancellation polls on positioned routes.
 The `compound-duplicate-lanes.mmd` fixture exercises an outside lane on a
 compound connector, including a reversed duplicate, in the public layout.
 
+`check-route-search-work.mjs` compares the weighted search guard's accepted
+units, next poll boundary, and error on every case of the pinned bulk-step
+matrix. The Rust counterparts also check cancellation precedence, allocation-free
+refusal before flavor admission, and reusable weighted-search state. The work digest
+measures the guard operation. It excludes total work for an entire route flavor.
+
 `check-shape-border-stage.mjs` runs the pinned shape-border transaction
 fixtures and compares endpoint coordinates, route order, cancellation,
 invalid inputs, and route-kernel work. It compares the work of tracing

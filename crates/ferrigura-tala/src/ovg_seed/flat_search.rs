@@ -66,7 +66,7 @@ pub use shape_trace::{
     trace_shape_borders_with_cancellation,
 };
 mod shortcut;
-mod work;
+pub(super) mod work;
 pub use history::{Appearance, OrdinaryEdge, RouteHistory};
 use history::{Passage, UsedPorts};
 pub use line::{ExistingLine, StraightRoute};
