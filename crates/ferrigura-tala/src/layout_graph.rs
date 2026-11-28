@@ -149,6 +149,15 @@ pub(crate) struct LayoutNode {
     pub fixed_top_left: Option<Point>,
 }
 
+impl LayoutNode {
+    pub(crate) fn fixed_origin(&self, positioned: &NodeGeometry) -> Option<Point> {
+        self.fixed_top_left.map(|fixed| Point {
+            x: positioned.x - fixed.x,
+            y: positioned.y - fixed.y,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LayoutEdge {
