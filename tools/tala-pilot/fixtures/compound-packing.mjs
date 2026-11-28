@@ -38,3 +38,23 @@ export function disconnectedCompounds(enclosed = false) {
   }
   return { nodes, edges };
 }
+
+// One child cycle reaches across the outer frame, while its peers can repack.
+export function mixedCompound() {
+  const graph = disconnectedCompounds(true);
+  graph.nodes.push({
+    ...graph.nodes.at(-1),
+    id: 'External',
+    parentId: null,
+    width: 50,
+    height: 84,
+  });
+  graph.edges.push({
+    ...graph.edges[0],
+    id: 'external',
+    source: 'a1',
+    target: 'External',
+    sourceArrow: true,
+  });
+  return graph;
+}

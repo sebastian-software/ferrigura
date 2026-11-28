@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { disconnectedCompounds } from './fixtures/compound-packing.mjs';
+import { disconnectedCompounds, mixedCompound } from './fixtures/compound-packing.mjs';
 
 const [reference, tracedReference, rust] = process.argv.slice(2).map((path) => resolve(path));
 assert(reference && tracedReference && rust, 'Pass the pinned Go, traced Go and Rust binaries.');
@@ -47,7 +47,8 @@ const fixtures = await Promise.all(
 );
 fixtures.push(
   ['disconnected root compounds', JSON.stringify(disconnectedCompounds())],
-  ['disconnected inner compounds', JSON.stringify(disconnectedCompounds(true))]
+  ['disconnected inner compounds', JSON.stringify(disconnectedCompounds(true))],
+  ['cross-container anchored component', JSON.stringify(mixedCompound())]
 );
 for (const [fixture, input] of fixtures) {
   const options = { input, encoding: 'utf8', maxBuffer: 8_000_000, timeout: 30_000 };

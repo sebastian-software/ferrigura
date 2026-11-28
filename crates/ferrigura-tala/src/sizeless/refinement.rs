@@ -20,7 +20,7 @@ use crate::layout_graph::{
     Component, Direction, LayoutGraph, compound_child_fit_shift, compound_frame_inside,
     tree_preprocess::TreePreprocess, wrap_compound_frame,
 };
-use crate::placement::{PackFrame, repack_compound_scope};
+use crate::placement::{PackFrame, PackScope, repack_compound_scope};
 use crate::routing::LoopExtents;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, Point, valid_dimension};
 
@@ -780,83 +780,67 @@ impl<'a> Refinement<'a> {
         for container in compound.topology.container_order() {
             let frame = container.checked_sub(1);
             let children = &compound.topology.containers[container];
-            let mut processed = vec![false; self.nodes.len()];
+            let mut contained = vec![false; self.nodes.len()];
             let mut components = Vec::new();
-            let mut anchored = false;
+            let inside = |node| {
+                frame.is_none_or(|frame| node != frame && compound.descends_from(node, frame))
+            };
             for &start in children {
-                if processed[start] {
+                if contained[start] {
                     continue;
                 }
-                let inside = |node| {
-                    frame.is_none_or(|frame| node != frame && compound.descends_from(node, frame))
-                };
-                let mut queue = vec![start];
-                let mut seen = vec![false; self.nodes.len()];
-                seen[start] = true;
-                let mut next = 0;
-                let mut external = false;
-                while let Some(&node) = queue.get(next) {
-                    next += 1;
-                    processed[node] = true;
-                    work.add(
-                        1 + self.adjacency[node].len()
-                            + compound.nears[node].len()
-                            + self.nodes.len(),
-                    )?;
-                    external |= self.adjacency[node]
+                let reachable = self.pack_reachable(start, frame, true, work)?;
+                let external = reachable.iter().copied().any(|node| {
+                    self.adjacency[node]
                         .iter()
-                        .any(|&peer| Some(peer) != frame && !inside(peer));
-                    external |= compound.nears[node].iter().any(|&peer| {
-                        compound.parent(node) != compound.parent(peer)
-                            || Some(peer) != frame && !inside(peer)
-                    });
-                    let mut enqueue = |index: usize| {
-                        if inside(index) && !seen[index] {
-                            seen[index] = true;
-                            queue.push(index);
-                        }
-                    };
-                    for &peer in &self.adjacency[node] {
-                        enqueue(peer);
+                        .any(|&peer| Some(peer) != frame && !inside(peer))
+                        || compound.nears[node].iter().any(|&peer| {
+                            compound.parent(node) != compound.parent(peer)
+                                || Some(peer) != frame && !inside(peer)
+                        })
+                });
+                if !external {
+                    for &node in &reachable {
+                        contained[node] = true;
                     }
-                    for &peer in &compound.nears[node] {
-                        if compound.parent(peer) == frame {
-                            enqueue(peer);
-                        }
-                    }
-                    for &other in self.order {
-                        if compound.is_enclosing_pair(node, other) {
-                            enqueue(other);
-                        }
-                    }
-                }
-                if external {
-                    anchored = true;
-                } else {
-                    components.push(queue);
+                    components.push(reachable);
                 }
             }
-
-            if components.is_empty() || frame.is_none() && components.len() == 1 && !anchored {
+            if components.is_empty() {
                 continue;
             }
-            if anchored
-                || components.iter().flatten().any(|&node| {
-                    compound.graph.nodes[node]
-                        .label
-                        .as_ref()
-                        .is_some_and(|label| {
-                            label.width > self.nodes[node].width
-                                || label.height > self.nodes[node].height
-                        })
-                })
-            {
+            let mut added = contained.clone();
+            let mut anchors = Vec::new();
+            for &start in children {
+                if added[start] {
+                    continue;
+                }
+                let mut reachable = self.pack_reachable(start, frame, false, work)?;
+                reachable.retain(|&node| !contained[node]);
+                for &node in &reachable {
+                    added[node] = true;
+                }
+                anchors.push(reachable);
+            }
+            if frame.is_none() && components.len() == 1 && anchors.is_empty() {
+                continue;
+            }
+            if components.iter().chain(&anchors).flatten().any(|&node| {
+                compound.graph.nodes[node]
+                    .label
+                    .as_ref()
+                    .is_some_and(|label| {
+                        label.width > self.nodes[node].width
+                            || label.height > self.nodes[node].height
+                    })
+            }) {
                 return Err(Error::UnsupportedGraph);
             }
             let before = self.nodes.clone();
             let surrounding = frame.map(|frame| {
                 let body = &self.nodes[frame];
                 PackFrame {
+                    index: frame,
                     anchor: compound_frame_inside(compound.graph, frame, body),
                     size: Point {
                         x: body.width.round(),
@@ -864,8 +848,17 @@ impl<'a> Refinement<'a> {
                     },
                 }
             });
-            let packed =
-                repack_compound_scope(graph, &mut self.nodes, &components, children, surrounding)?;
+            let packed = repack_compound_scope(
+                graph,
+                &mut self.nodes,
+                PackScope {
+                    components: &components,
+                    anchors: &anchors,
+                    children,
+                    ancestors: &compound.ancestors,
+                    frame: surrounding,
+                },
+            )?;
             if packed && let Some(frame) = frame {
                 wrap_compound_frame(compound.graph, frame, &mut self.nodes);
                 if self.wrapped_frame_invalid(frame, children, work)? {
@@ -874,6 +867,51 @@ impl<'a> Refinement<'a> {
             }
         }
         Ok(())
+    }
+
+    fn pack_reachable(
+        &self,
+        start: usize,
+        frame: Option<usize>,
+        contained: bool,
+        work: &mut Work,
+    ) -> Result<Vec<usize>, Error> {
+        let compound = self.compound.as_ref().expect("compound packing");
+        let mut queue = vec![start];
+        let mut seen = vec![false; self.nodes.len()];
+        seen[start] = true;
+        let mut next = 0;
+        while let Some(&node) = queue.get(next) {
+            next += 1;
+            work.add(
+                1 + self.adjacency[node].len() + compound.nears[node].len() + self.nodes.len(),
+            )?;
+            let mut enqueue = |index: usize| {
+                let eligible = frame.is_none_or(|frame| {
+                    index != frame && (!contained || compound.descends_from(index, frame))
+                });
+                if eligible && !seen[index] {
+                    seen[index] = true;
+                    queue.push(index);
+                }
+            };
+            for &peer in &self.adjacency[node] {
+                enqueue(peer);
+            }
+            if contained {
+                for &peer in &compound.nears[node] {
+                    if compound.parent(peer) == frame {
+                        enqueue(peer);
+                    }
+                }
+            }
+            for &peer in self.order {
+                if compound.is_enclosing_pair(node, peer) {
+                    enqueue(peer);
+                }
+            }
+        }
+        Ok(queue)
     }
 
     fn wrapped_frame_invalid(

@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { disconnectedCompounds } from './fixtures/compound-packing.mjs';
+import { disconnectedCompounds, mixedCompound } from './fixtures/compound-packing.mjs';
 
 const [reference, tracedReference, rust] = process.argv.slice(2).map((path) => resolve(path));
 assert(
@@ -23,7 +23,10 @@ const fixtures = await Promise.all(
     await readFile(new URL(`captures/${name}.measured.json`, import.meta.url), 'utf8'),
   ])
 );
-fixtures.push(['disconnected compounds', JSON.stringify(disconnectedCompounds())]);
+fixtures.push(
+  ['disconnected compounds', JSON.stringify(disconnectedCompounds())],
+  ['cross-container anchored component', JSON.stringify(mixedCompound())]
+);
 
 for (const [fixture, input] of fixtures) {
   const options = { input, encoding: 'utf8', maxBuffer: 8_000_000, timeout: 30_000 };
