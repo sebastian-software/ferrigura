@@ -309,6 +309,31 @@ node tools/tala-pilot/check-cluster-sized-candidates.mjs \
   --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
 ```
 
+### Selected orientation
+
+After selecting the ordinary seed, native flat and compound layouts can try
+that same seed once with distinct-direction votes. Compound layouts can also
+try a horizontal source turn. The
+retry must preserve the drawing's area and all five quality counts. The
+distinct-direction retry must also improve agreement across distinct
+connections and preserve agreement across all directed edges.
+
+The pinned observer reports the selected seed and the actual acceptance
+decision. The check compares public native nodes, routes, and label positions
+with the unchanged Go output, and confirms whether the result kept the
+ordinary geometry for that seed.
+
+```sh
+node tools/tala-pilot/trace-overlay.mjs \
+  /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-orientation selected-orientation
+GOFLAGS=-overlay=/tmp/ferrigura-tala-orientation/overlay.json \
+  tools/tala-pilot/reference/build.sh \
+  /tmp/ferrigura-tala-d2 /tmp/ferrigura-tala-orientation-reference
+node tools/tala-pilot/check-selected-orientation.mjs \
+  /tmp/ferrigura-tala-reference /tmp/ferrigura-tala-orientation-reference \
+  tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
 ### Authored routes and edge labels
 
 The native rectangle-loop paths use the same projection as the general

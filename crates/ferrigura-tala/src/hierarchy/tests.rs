@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 
-use crate::{Error, Graph, Layout};
+use crate::{Error, Graph, Layout, Point};
 
 #[derive(Deserialize)]
 struct Fixture {
@@ -54,9 +54,28 @@ fn rejects_topology_and_labels_outside_the_container_slice() {
         .graph;
     graph.edges[0].target = String::from("outer");
     assert_eq!(crate::layout(&graph), Err(Error::UnsupportedGraph));
-    graph.edges[0].target = String::from("sink");
-    graph.edges[0].label = String::from("label clearance affects this route");
-    assert_eq!(crate::layout(&graph), Err(Error::UnsupportedGraph));
+}
+
+#[test]
+fn nested_pair_places_measured_edge_labels_like_pinned_go() {
+    let Fixture {
+        mut graph,
+        mut expected,
+        ..
+    } = fixtures()
+        .into_iter()
+        .find(|fixture| fixture.name == "directed pair uses implicit innermost direction")
+        .unwrap();
+    graph.edges[0].label = String::from("Clearance");
+    for (width, height, position) in [
+        (80.0, 14.0, Point { x: 242.0, y: 203.0 }),
+        (180.0, 25.0, Point { x: 196.0, y: 202.5 }),
+    ] {
+        graph.edges[0].label_width = width;
+        graph.edges[0].label_height = height;
+        expected.edges[0].label = Some(position);
+        assert_eq!(crate::layout(&graph).unwrap(), expected);
+    }
 }
 
 fn boundary_fixtures() -> Vec<Fixture> {

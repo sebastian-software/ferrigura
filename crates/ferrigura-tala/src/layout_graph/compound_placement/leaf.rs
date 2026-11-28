@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::fitting::{fit, position_children};
+use super::orientation::{OrientationTrial, direct_compound_component, orient_source_interior};
 use super::{
     FittedContainer, Herds, MAX_NEAR_WORK, NodeNears, PlacedBody, Scope, ScopePlan, Visit,
 };
@@ -14,7 +15,7 @@ use crate::sizeless::HerdFence;
 use crate::sizeless::measured::MeasuredComponent;
 use crate::sizeless::{
     FrameAbduction, FrameDescendant, FrameScoring, RelativeBody, combine_flat_components,
-    direct_flat_component, optimize_scoped_bodies,
+    direct_flat_component_for_trial, optimize_scoped_bodies,
 };
 use crate::{Error, Graph, Point};
 
@@ -84,7 +85,17 @@ pub(in crate::layout_graph) fn place_all(
         let inherited = plan.inherited(parent);
         let nears = super::assign_nears(graph, &node_slots, scope, inherited, &mut near_work)?;
         herds.assign(scope, inherited, &mut near_work)?;
-        let mut nodes = place_children(&state, scope, &nears, &herds, seed)?.bodies;
+        let mut orientation = OrientationTrial::default();
+        let mut nodes =
+            place_children(&state, scope, &nears, &herds, seed, &mut orientation)?.bodies;
+        orient_source_interior(
+            &state,
+            scope,
+            inherited,
+            &herds,
+            &mut nodes,
+            &mut orientation,
+        )?;
         let frame = fit(graph, &node_slots, index, &nodes)?;
         herds.complete_fitted(&frame);
         if let Some(body) = positioned.remove(&container) {
@@ -113,6 +124,7 @@ pub(super) struct LocalInputs<'a> {
 pub(super) struct ScopedChildren {
     pub bodies: Vec<PlacedBody>,
     pub fences: Vec<(i64, Option<HerdFence>)>,
+    pub mirrored: HashMap<i64, Vec<PlacedBody>>,
 }
 
 pub(super) fn place_children(
@@ -121,6 +133,7 @@ pub(super) fn place_children(
     hints: &[NodeNears],
     herds: &Herds<'_>,
     seed: i64,
+    orientation: &mut OrientationTrial,
 ) -> Result<ScopedChildren, Error> {
     let siblings: Vec<_> = scope.nodes.iter().map(|id| state.node_slots[id]).collect();
     let direction = scope.container.map_or(state.graph.direction, |id| {
@@ -131,6 +144,7 @@ pub(super) fn place_children(
     let mut boxes = Vec::with_capacity(components.len());
     let mut numeric_ids = Vec::with_capacity(scope.nodes.len());
     let mut fences = Vec::with_capacity(scope.nodes.len());
+    let mut mirrored = HashMap::new();
     for component in &components {
         let part = MeasuredComponent::project_scope(
             state.input,
@@ -162,8 +176,17 @@ pub(super) fn place_children(
             });
         let mut placed =
             optimize_scoped_bodies(&part.graph, seed, part.order(), &nears, &herd_sides, frames)?;
-        if !framed {
-            direct_flat_component(&part.graph, &mut placed.nodes)?;
+        if let Some((descendants, _)) = &geometry {
+            mirrored.extend(direct_compound_component(
+                state,
+                scope,
+                &part,
+                &mut placed.nodes,
+                descendants,
+                orientation,
+            )?);
+        } else {
+            direct_flat_component_for_trial(&part.graph, &mut placed.nodes, orientation)?;
         }
         fences.extend(part.node_ids.iter().copied().zip(placed.fences));
         numeric_ids.extend(part.node_ids);
@@ -194,7 +217,11 @@ pub(super) fn place_children(
             height: body.height,
         })
         .collect();
-    Ok(ScopedChildren { bodies, fences })
+    Ok(ScopedChildren {
+        bodies,
+        fences,
+        mirrored,
+    })
 }
 
 fn frame_geometry(
@@ -286,21 +313,6 @@ fn frame_geometry(
             original_from: resolve(edge.original_from)?,
             original_to: resolve(edge.original_to)?,
         });
-    }
-    // Direct frame attachments can trigger a recursive mirroring trial when
-    // edges are restored. Descendant-to-descendant edges leave no such votes.
-    for edge in &scope.edges {
-        if !local.contains_key(&edge.from) {
-            continue;
-        }
-        let index = state.edge_slots[&edge.id];
-        let authored = &state.authored.edges[index];
-        if authored.source_arrow != authored.target_arrow
-            && (state.authored.nodes[authored.from].id == edge.from
-                || state.authored.nodes[authored.to].id == edge.to)
-        {
-            return Err(Error::UnsupportedGraph);
-        }
     }
     Ok((descendants, abductions))
 }

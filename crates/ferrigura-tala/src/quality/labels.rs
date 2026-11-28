@@ -136,7 +136,7 @@ pub(super) fn score(graph: &PositionedGraph, work: &mut Work<'_>) -> Result<f64,
     Ok(1.0 / (1.0 + score))
 }
 
-fn is_descendant(
+pub(super) fn is_descendant(
     graph: &PositionedGraph,
     mut descendant: usize,
     ancestor: usize,
