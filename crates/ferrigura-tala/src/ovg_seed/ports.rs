@@ -154,7 +154,7 @@ fn relative_ports(shape: PortShape, width: f64, height: f64) -> [Group; 4] {
         .map(Group::all),
         PortShape::Cylinder => cylinder(width, height),
         PortShape::Step => {
-            let wedge = if width <= 35.0 { width / 2.0 } else { 35.0 };
+            let wedge = step_wedge_width(width);
             let inner = (width - wedge) / width;
             [
                 Group::all(SIDE_FRACTIONS.map(|fraction| [inner * fraction, 0.0])),
@@ -170,8 +170,16 @@ fn relative_ports(shape: PortShape, width: f64, height: f64) -> [Group; 4] {
     }
 }
 
+pub(super) fn step_wedge_width(width: f64) -> f64 {
+    if width <= 35.0 { width / 2.0 } else { 35.0 }
+}
+
+pub(super) fn cylinder_arc_depth(height: f64) -> f64 {
+    if height < 48.0 { height / 2.0 } else { 24.0 }
+}
+
 fn cylinder(width: f64, height: f64) -> [Group; 4] {
-    let depth = 24.0_f64.min(height / 2.0);
+    let depth = cylinder_arc_depth(height);
     let left = width * 0.45;
     let right = width - left;
     let center = width / 2.0;

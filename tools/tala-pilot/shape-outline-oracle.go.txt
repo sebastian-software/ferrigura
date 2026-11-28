@@ -59,7 +59,7 @@ func main() {
 		if trial%29 == 0 {
 			ax, ay = px, py
 		}
-		for _, shapeType := range []string{shape.DIAMOND_TYPE, shape.HEXAGON_TYPE} {
+		for _, shapeType := range []string{shape.DIAMOND_TYPE, shape.HEXAGON_TYPE, shape.CIRCLE_TYPE, shape.OVAL_TYPE, shape.CYLINDER_TYPE, shape.STEP_TYPE} {
 			outline := shape.NewShape(shapeType, geo.NewBox(geo.NewPoint(x, y), w, h))
 			want := shape.TraceToShapeBorder(outline, geo.NewPoint(px, py), geo.NewPoint(ax, ay))
 			if math.IsNaN(want.X) || math.IsNaN(want.Y) {

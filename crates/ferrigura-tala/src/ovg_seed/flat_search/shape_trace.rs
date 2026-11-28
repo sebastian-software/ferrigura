@@ -4,15 +4,17 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 //
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
-// See internal/routing/trace.go, lib/shape/{shape,outline,shape_diamond,shape_hexagon}.go,
-// and lib/svg/path.go.
+// See internal/routing/trace.go, lib/shape/{shape,outline,shape_diamond,shape_hexagon,
+// shape_cylinder,shape_step,shape_circle,shape_oval}.go, and lib/svg/path.go.
 
 use crate::{Error, Point};
 
+use super::super::ports::{cylinder_arc_depth, step_wedge_width};
 use super::flavors::segment_intersection;
 use super::{Rectangle, euclidean, step};
 
 mod bezier;
+mod ellipse;
 
 /// A positioned outline at the route tracing stage.
 #[derive(Clone, Copy, Debug)]
@@ -20,6 +22,10 @@ pub enum ShapeOutline {
     Rectangle,
     Diamond,
     Hexagon,
+    Circle,
+    Oval,
+    Cylinder,
+    Step,
 }
 
 /// The rendered outline and its enclosing unmodified node box.
@@ -75,6 +81,9 @@ pub fn trace_shape_border(outline: PositionedOutline, port: Point, adjacent: Poi
         ShapeOutline::Rectangle => return port,
         ShapeOutline::Diamond => Outline::diamond,
         ShapeOutline::Hexagon => Outline::hexagon,
+        ShapeOutline::Circle | ShapeOutline::Oval => Outline::ellipse,
+        ShapeOutline::Cylinder => Outline::cylinder,
+        ShapeOutline::Step => Outline::step,
     };
     let scale = if port.x == adjacent.x {
         area.height
@@ -206,6 +215,44 @@ impl Outline {
             [0.75, 1.0],
             [1.0, shoulder],
             [0.75, 0.0],
+        ] {
+            self.line(true, point);
+        }
+        self.line_to(self.outline_start);
+    }
+    fn ellipse(&mut self) {
+        ellipse::intersections(self.body, self.trace, |point| self.consider(point));
+    }
+
+    fn cylinder(&mut self) {
+        self.scale = Point { x: 1.0, y: 1.0 };
+        let Rectangle { width, height, .. } = self.body;
+        let arc = cylinder_arc_depth(height);
+        let middle = width / 2.0;
+        let left = width * 0.45;
+        let right = width - left;
+        let shaft = height - arc * 2.0;
+        self.start_at([0.0, arc]);
+        self.cubic(true, [[0.0, 0.0], [left, 0.0], [middle, 0.0]]);
+        self.cubic(true, [[right, 0.0], [width, 0.0], [width, arc]]);
+        self.line(false, [0.0, shaft]);
+        self.cubic(true, [[width, height], [right, height], [middle, height]]);
+        self.cubic(true, [[left, height], [0.0, height], [0.0, height - arc]]);
+        self.line(false, [0.0, -shaft]);
+        self.line_to(self.outline_start);
+    }
+
+    fn step(&mut self) {
+        self.scale = Point { x: 1.0, y: 1.0 };
+        let Rectangle { width, height, .. } = self.body;
+        let wedge = step_wedge_width(width);
+        self.start_at([0.0, 0.0]);
+        for point in [
+            [width - wedge, 0.0],
+            [width, height / 2.0],
+            [width - wedge, height],
+            [0.0, height],
+            [wedge, height / 2.0],
         ] {
             self.line(true, point);
         }

@@ -34,6 +34,10 @@ fn traces_live_go_oracle(path: &str) {
         let shape = match case.shape.as_str() {
             "Diamond" => ShapeOutline::Diamond,
             "Hexagon" => ShapeOutline::Hexagon,
+            "Circle" => ShapeOutline::Circle,
+            "Oval" => ShapeOutline::Oval,
+            "Cylinder" => ShapeOutline::Cylinder,
+            "Step" => ShapeOutline::Step,
             _ => unreachable!(),
         };
         let point = |[x, y]: [f64; 2]| Point { x, y };
@@ -59,7 +63,7 @@ fn traces_live_go_oracle(path: &str) {
 }
 
 #[test]
-fn diamond_and_hexagon_endpoints_match_all_4800_pinned_go_traces() {
+fn shaped_endpoints_match_all_14400_pinned_go_traces() {
     use crate::go_rand::GoRand;
 
     let mut rng = GoRand::new(1103);
@@ -103,7 +107,14 @@ fn diamond_and_hexagon_endpoints_match_all_4800_pinned_go_traces() {
             width,
             height,
         };
-        for shape in [ShapeOutline::Diamond, ShapeOutline::Hexagon] {
+        for shape in [
+            ShapeOutline::Diamond,
+            ShapeOutline::Hexagon,
+            ShapeOutline::Circle,
+            ShapeOutline::Oval,
+            ShapeOutline::Cylinder,
+            ShapeOutline::Step,
+        ] {
             let result = trace_shape_border(PositionedOutline { shape, area }, port, adjacent);
             for coordinate in [result.x, result.y] {
                 assert!(coordinate.is_finite() && coordinate.fract() == 0.0);
@@ -114,7 +125,7 @@ fn diamond_and_hexagon_endpoints_match_all_4800_pinned_go_traces() {
         }
     }
     // The Go oracle emits positions from shape.TraceToShapeBorder at b463ea5.
-    assert_eq!(fingerprint, 0xf25c_b407_4823_9dbe);
+    assert_eq!(fingerprint, 0x9d5b_db2c_5846_d130);
     if let Ok(path) = std::env::var("TALA_TEST_SHAPE_ORACLE") {
         traces_live_go_oracle(&path);
     }
