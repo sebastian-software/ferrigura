@@ -60,8 +60,25 @@ pub(crate) fn place_ordinary_trees(
     container: Option<usize>,
     observe_trials: bool,
 ) -> Result<TreePlacement, Error> {
-    let mut work = Work(MAX_WORK);
-    let mut tiles = make_tiles(graph, detached, component, &mut work)?;
+    place_ordinary_trees_with_work(
+        graph,
+        detached,
+        component,
+        container,
+        observe_trials,
+        &mut Work(MAX_WORK),
+    )
+}
+
+fn place_ordinary_trees_with_work(
+    graph: &LayoutGraph,
+    detached: &TreePreprocess,
+    component: &mut ClusterWorkspace,
+    container: Option<usize>,
+    observe_trials: bool,
+    work: &mut Work,
+) -> Result<TreePlacement, Error> {
+    let mut tiles = make_tiles(graph, detached, component, work)?;
     tiles.sort_by_key(|tile| {
         (
             std::cmp::Reverse(tile.nodes.len()),
@@ -91,7 +108,7 @@ pub(crate) fn place_ordinary_trees(
             authored: direction,
             used: prior,
             isolated,
-            work: &mut work,
+            work,
         };
         let (orientation, bodies) = placement.choose(if observe_trials {
             Some(&mut result.trials)

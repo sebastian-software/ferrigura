@@ -449,6 +449,12 @@
   "internal/routing/turns_test.go#TestIdealTurnAxesOwnsRouteTurnPolicy": [
     "ovg_seed::search::tests::ideal_turn_axes_owns_route_turn_policy"
   ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesCalibratedBudgetAcceptsRepresentativeStress": [
+    "layout_graph::ordinary_trees::tests::place_trees_calibrated_budget_accepts_representative_stress"
+  ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesCalibratedBudgetBoundsMeasuredStress": [
+    "layout_graph::ordinary_trees::tests::place_trees_calibrated_budget_bounds_measured_stress"
+  ],
   "internal/trees/direction_order_test.go#TestPlacementTreesInDirectionOrder": [
     "layout_graph::ordinary_trees::tests::placement_trees_in_direction_order"
   ],

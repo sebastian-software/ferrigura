@@ -263,6 +263,111 @@ fn body(x: f64, y: f64, width: f64, height: f64) -> Box {
     }
 }
 
+#[test]
+fn place_trees_calibrated_budget_accepts_representative_stress() {
+    for (wide, deep) in [(48, 0), (64, 0), (0, 240)] {
+        let (graph, detached, mut component) = stressed_placement(wide, deep);
+        let expected = wide * 3 + if deep == 0 { 0 } else { deep + 2 };
+        let placed = place_ordinary_trees(&graph, &detached, &mut component, None, false).unwrap();
+        assert_eq!(
+            placed.attachments.len(),
+            expected,
+            "wide={wide} deep={deep}"
+        );
+        assert_eq!(component.nodes.len(), graph.nodes.len());
+        assert_eq!(component.edges.len(), graph.edges.len());
+    }
+}
+
+#[test]
+fn place_trees_calibrated_budget_bounds_measured_stress() {
+    // These are the two measured pinned Go fixture constants used by its test.
+    const MEASURED_WIDE_64: usize = 22_133_252;
+    const MEASURED_WIDE_96: usize = 69_067_924;
+    assert!(std::hint::black_box(MAX_WORK) >= 3 * MEASURED_WIDE_64);
+    assert!(std::hint::black_box(MAX_WORK) < MEASURED_WIDE_96);
+}
+
+#[test]
+fn place_trees_accepts_the_exact_required_work_limit() {
+    let (graph, detached, mut component) = stressed_placement(4, 0);
+    let required = measured_placement_work(&graph, &detached, &component);
+    let mut work = Work(required);
+    let placement =
+        place_ordinary_trees_with_work(&graph, &detached, &mut component, None, false, &mut work)
+            .unwrap();
+    assert_eq!(placement.attachments.len(), 12);
+    assert_eq!(work.0, 0);
+}
+
+#[test]
+fn place_trees_rejects_one_unit_less_without_publishing_the_draft() {
+    let (graph, detached, mut component) = stressed_placement(4, 0);
+    let required = measured_placement_work(&graph, &detached, &component);
+    let before = component.capture(&graph);
+    let result = place_ordinary_trees_with_work(
+        &graph,
+        &detached,
+        &mut component,
+        None,
+        false,
+        &mut Work(required - 1),
+    );
+    assert!(matches!(result, Err(Error::WorkLimit)));
+    assert_eq!(component.capture(&graph), before);
+}
+
+fn measured_placement_work(
+    graph: &LayoutGraph,
+    detached: &TreePreprocess,
+    component: &ClusterWorkspace,
+) -> usize {
+    let mut copy = component.clone();
+    let mut work = Work(MAX_WORK);
+    place_ordinary_trees_with_work(graph, detached, &mut copy, None, false, &mut work).unwrap();
+    assert!(work.0 < MAX_WORK);
+    MAX_WORK - work.0
+}
+
+fn stressed_placement(wide: usize, deep: usize) -> (LayoutGraph, TreePreprocess, ClusterWorkspace) {
+    let mut ids = vec![1, 2, 3];
+    let mut edges = vec![(0, 1, false), (1, 2, false), (2, 0, false)];
+    for offset in 0..wide {
+        let root = ids.len();
+        let id = 1000 + 3 * i64::try_from(offset).unwrap();
+        ids.extend([id, id + 1, id + 2]);
+        edges.extend([
+            (0, root, false),
+            (root, root + 1, false),
+            (root, root + 2, false),
+        ]);
+    }
+    if deep != 0 {
+        let mut prior = 0;
+        for offset in 0..deep {
+            let node = ids.len();
+            ids.push(10_000 + i64::try_from(offset).unwrap());
+            edges.push((prior, node, false));
+            prior = node;
+        }
+        edges.extend([(prior, ids.len(), false), (prior, ids.len() + 1, false)]);
+        ids.extend([20_000, 20_001]);
+    }
+    let graph = graph_with_ids(&ids, &edges);
+    let (detached, mut component) = workspace(&graph);
+    assert_eq!(
+        component.nodes,
+        [Endpoint::Node(0), Endpoint::Node(1), Endpoint::Node(2)]
+    );
+    for node in 0..3 {
+        component.authored[node].position = Some(Point {
+            x: f64::from(u32::try_from(node + 1).unwrap()) * 20.0,
+            y: 0.0,
+        });
+    }
+    (graph, detached, component)
+}
+
 fn roots(tile: &Tile) -> Vec<usize> {
     tile.nodes[0]
         .children
