@@ -1,0 +1,131 @@
+// Run with go test -overlay after mounting this file as ferrigura_shaped_ovg_test.go
+// under d2layouts/d2talalayout/internal/routing in the pinned D2 checkout.
+// Set TALA_TEST_SHAPED_OVG_ORACLE to the JSON part of FERRIGURA_SHAPED_OVG to
+// compare the full live graph and routes with cargo test positioned_shaped_ovg.
+package routing
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+type shapedOVGPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+type shapedOVGNode struct {
+	Id     string  `json:"id"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+type shapedOVGOwner struct {
+	Node   int   `json:"node"`
+	Sides  uint8 `json:"sides"`
+	Center bool  `json:"center"`
+}
+type shapedOVGVertex struct {
+	Point  shapedOVGPoint   `json:"point"`
+	Owners []shapedOVGOwner `json:"owners"`
+}
+type shapedOVGRoute struct {
+	CostBits uint64           `json:"costBits"`
+	Points   []shapedOVGPoint `json:"points"`
+}
+type shapedOVGResult struct {
+	Nodes           []shapedOVGNode   `json:"nodes"`
+	Shapes          []string          `json:"shapes"`
+	Edges           [][2]int          `json:"edges"`
+	Vertices        []shapedOVGVertex `json:"vertices"`
+	PortsByNode     [][]int           `json:"portsByNode"`
+	CentersByNode   []int             `json:"centersByNode"`
+	Links           [][2]int          `json:"links"`
+	TunnelLinkCount int               `json:"tunnelLinkCount"`
+	NearPortOwners  [][]int           `json:"nearPortOwners"`
+	Routes          []shapedOVGRoute  `json:"routes"`
+}
+
+func TestFerriguraShapedOVG(t *testing.T) {
+	nodes := []shapedOVGNode{{"square", 0, 0, 100, 80}, {"diamond", 260, 10, 115, 120}, {"hexagon", 490, 270, 120, 100}, {"oval", 220, 265, 134, 96}, {"cylinder", 0, 280, 100, 140}, {"circle", 500, 0, 106, 106}, {"step", 780, 130, 140, 80}}
+	shapes := []string{shape.SQUARE_TYPE, shape.DIAMOND_TYPE, shape.HEXAGON_TYPE, shape.OVAL_TYPE, shape.CYLINDER_TYPE, shape.CIRCLE_TYPE, shape.STEP_TYPE}
+	edges := [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 0}, {1, 5}, {5, 6}, {2, 6}, {6, 3}}
+	g := layoutgraph.NewGraph()
+	for i, box := range nodes {
+		n := layoutgraph.NewNode(int64(i+1), box.Width, box.Height)
+		n.TopLeft = geo.NewPoint(box.X, box.Y)
+		n.SetShape(shapes[i])
+		g.AddNodeUnchecked(n)
+	}
+	for _, ends := range edges {
+		g.Connect(g.Nodes[ends[0]], g.Nodes[ends[1]])
+	}
+	g.ComputeCellSize()
+	ovg, err := buildOVGFromGraph(t.Context(), g, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, err := newOVGEdgeRouter(t.Context(), Default, ovg, g, nil, g.Edges)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := shapedOVGResult{Nodes: nodes, Shapes: shapes, Edges: edges}
+	indices := map[*OVGNode]int{}
+	for i, v := range ovg.Nodes {
+		indices[v] = i
+		var near = []int{}
+		var owners = []shapedOVGOwner{}
+		for j, n := range g.Nodes {
+			if _, ok := v.IsNearPort[n]; ok {
+				near = append(near, j)
+			}
+			if directions, ok := v.portDirectionsFor(n); ok {
+				var mask uint8
+				for k, side := range []geo.Orientation{geo.Top, geo.Left, geo.Bottom, geo.Right} {
+					if directions.has(side) {
+						mask |= 1 << k
+					}
+				}
+				owners = append(owners, shapedOVGOwner{j, mask, v.isCenterPortOf(n)})
+			}
+		}
+		result.Vertices = append(result.Vertices, shapedOVGVertex{shapedOVGPoint{v.X, v.Y}, owners})
+		result.NearPortOwners = append(result.NearPortOwners, near)
+	}
+	for _, n := range g.Nodes {
+		var ports = []int{}
+		for _, v := range ovg.Ports[n] {
+			ports = append(ports, indices[v])
+		}
+		result.PortsByNode = append(result.PortsByNode, ports)
+		result.CentersByNode = append(result.CentersByNode, indices[ovg.Centers[n]])
+	}
+	for _, e := range ovg.Edges {
+		result.Links = append(result.Links, [2]int{indices[e.From], indices[e.To]})
+		if e.From.IsTunnel && e.To.IsTunnel {
+			result.TunnelLinkCount++
+		}
+	}
+	for _, e := range g.Edges {
+		path, cost, err := router.search(t.Context(), e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		points := []shapedOVGPoint{}
+		for _, v := range path {
+			points = append(points, shapedOVGPoint{v.X, v.Y})
+		}
+		result.Routes = append(result.Routes, shapedOVGRoute{math.Float64bits(cost), points})
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("FERRIGURA_SHAPED_OVG %s\n", data)
+}

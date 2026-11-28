@@ -23,6 +23,28 @@ pub enum PortShape {
     Step,
 }
 
+impl PortShape {
+    pub(super) fn side_counts(self) -> [usize; 4] {
+        match self {
+            Self::Diamond => [1; 4],
+            Self::Step => [3, 3, 3, 1],
+            _ => [3; 4],
+        }
+    }
+
+    pub(super) fn center_slots(self) -> [usize; 4] {
+        match self {
+            Self::Diamond => [0, 1, 2, 3],
+            Self::Step => [1, 4, 7, 9],
+            _ => [1, 4, 7, 10],
+        }
+    }
+
+    pub(super) fn port_count(self) -> usize {
+        self.side_counts().into_iter().sum()
+    }
+}
+
 /// The side a snap port belongs to even when its rounded location is shared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PortSide {
@@ -58,11 +80,7 @@ pub fn positioned_shape_ports(
     shape: PortShape,
     node: &NodeGeometry,
 ) -> impl Iterator<Item = ShapePort> {
-    let centers = match shape {
-        PortShape::Diamond => [0, 1, 2, 3],
-        PortShape::Step => [1, 4, 7, 9],
-        _ => [1, 4, 7, 10],
-    };
+    let centers = shape.center_slots();
     relative_ports(shape, node.width, node.height)
         .into_iter()
         .zip([
