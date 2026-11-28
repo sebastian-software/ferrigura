@@ -5,6 +5,7 @@
 //
 // Ported from pinned D2 TALA: internal/packing/routed_container.go.
 
+use crate::limits::{WorkError, WorkGuard};
 use crate::quality::Box;
 use crate::{Error, Point};
 
@@ -29,16 +30,11 @@ fn valid_box(bounds: Box) -> bool {
     bounds.valid() && bounds.width > 0.0 && bounds.height > 0.0
 }
 
-fn step(work: &mut usize) -> Result<(), Error> {
-    *work = work.checked_sub(1).ok_or(Error::WorkLimit)?;
-    Ok(())
-}
-
 /// Clips a line against a closed rectangle in the reference's constraint order.
 pub(super) fn segment_interval(
     bounds: Box,
     [start, end]: [Point; 2],
-    work: &mut usize,
+    work: &mut WorkGuard<'_>,
 ) -> Result<Intersection, Error> {
     let dx = end.x - start.x;
     let dy = end.y - start.y;
@@ -53,7 +49,7 @@ pub(super) fn segment_interval(
     ];
     let (mut enter, mut exit) = (0.0, 1.0);
     for (divisor, distance) in constraints {
-        step(work)?;
+        work.step().map_err(WorkError::into_layout_error)?;
         if divisor == 0.0 {
             if distance < 0.0 {
                 return Ok(Intersection::Disjoint);
@@ -88,7 +84,7 @@ pub(super) fn preserves_segment(
     original: Box,
     proposed: Box,
     segment: [Point; 2],
-    work: &mut usize,
+    work: &mut WorkGuard<'_>,
 ) -> Result<bool, Error> {
     if !valid_box(original)
         || !valid_box(proposed)
@@ -166,10 +162,10 @@ fn preserves_rounding(
     proposed: Box,
     points: &[Point],
     radius: f64,
-    work: &mut usize,
+    work: &mut WorkGuard<'_>,
 ) -> Result<bool, Error> {
     for corner in points.windows(3) {
-        step(work)?;
+        work.step().map_err(WorkError::into_layout_error)?;
         let [previous, turning, next] = [corner[0], corner[1], corner[2]];
         let [in_x, in_y] = [turning.x - previous.x, turning.y - previous.y];
         let [out_x, out_y] = [next.x - turning.x, next.y - turning.y];
@@ -206,13 +202,13 @@ fn preserves_route(
     points: &[Point],
     is_curve: bool,
     explicit_radius: Option<&str>,
-    work: &mut usize,
+    work: &mut WorkGuard<'_>,
 ) -> Result<bool, Error> {
     if is_curve || points.len() < 2 {
         return Ok(false);
     }
     for &point in points {
-        step(work)?;
+        work.step().map_err(WorkError::into_layout_error)?;
         if !finite_point(point) {
             return Ok(false);
         }
@@ -224,7 +220,7 @@ fn preserves_route(
         return Ok(false);
     }
     for pair in points.windows(2) {
-        step(work)?;
+        work.step().map_err(WorkError::into_layout_error)?;
         if !preserves_segment(original, proposed, [pair[0], pair[1]], work)? {
             return Ok(false);
         }
@@ -261,13 +257,13 @@ fn choose_box(
     frame: Frame,
     descendants: &[bool],
     routes: &[Route<'_>],
-    work: &mut usize,
+    work: &mut WorkGuard<'_>,
 ) -> Result<BoxDecision, Error> {
-    step(work)?;
+    work.step().map_err(WorkError::into_layout_error)?;
     let mut direct_routes = Vec::new();
     let mut affected_routes = Vec::new();
     for route in routes {
-        step(work)?;
+        work.step().map_err(WorkError::into_layout_error)?;
         let [from, to] = route.endpoints;
         if from == frame.node || to == frame.node {
             direct_routes.push(route);
@@ -295,7 +291,7 @@ fn choose_box(
     }
 
     for route in direct_routes {
-        step(work)?;
+        work.step().map_err(WorkError::into_layout_error)?;
         let [from, to] = route.endpoints;
         if from == to || route.points.len() < 2 {
             return Ok(BoxDecision::KeepOriginal);
@@ -305,14 +301,14 @@ fn choose_box(
         } else {
             (from, route.points[route.points.len() - 1])
         };
-        step(work)?;
+        work.step().map_err(WorkError::into_layout_error)?;
         if !preserves_endpoint(original, proposed, point) || descendants[other_node] {
             return Ok(BoxDecision::KeepOriginal);
         }
     }
 
     for route in affected_routes {
-        step(work)?;
+        work.step().map_err(WorkError::into_layout_error)?;
         if !preserves_route(
             original,
             proposed,

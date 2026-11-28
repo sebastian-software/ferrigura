@@ -116,6 +116,9 @@
   "internal/limits/work_test.go#TestWorkGuardRejectsInvalidOrExceededZeroLimit": [
     "limits::tests::work_guard_rejects_negative_and_exceeded_zero_limits"
   ],
+  "internal/packing/atomicity_test.go#TestBinPackCancellationInsideRoutedInventoryValidationRestoresExactState": [
+    "placement::routed_container::packing::tests::cancellation_during_route_inventory_keeps_all_geometry_and_route_storage"
+  ],
   "internal/packing/correctness_test.go#TestPackDoesNotMoveRoutedChildAttachedToContainer": [
     "placement::routed_container::packing::tests::keeps_the_routed_child_attached_to_the_frame"
   ],

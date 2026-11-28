@@ -6,41 +6,54 @@
 // Ported from pinned D2 TALA: internal/packing/guard.go.
 
 use crate::layout_graph::LayoutGraph;
-use crate::{EdgeGeometry, Error, MAX_EDGES, MAX_NODES};
+use crate::limits::{WorkError, WorkGuard};
+use crate::{EdgeGeometry, Error};
 
 #[cfg(test)]
 pub(super) mod tests;
-
-const MAX_WORK: usize = (MAX_NODES + MAX_EDGES) * 1024;
 
 /// Checks the graph-wide packing preflight. Both endpoints must own every
 /// edge once, including routes that cross container scopes. A self-loop is
 /// owned once. The stage can use routed geometry only when every edge has a
 /// complete path.
-pub(crate) fn validate(graph: &LayoutGraph, routes: &[EdgeGeometry]) -> Result<(), Error> {
+pub(crate) fn validate(
+    graph: &LayoutGraph,
+    routes: &[EdgeGeometry],
+    work: &mut WorkGuard<'_>,
+) -> Result<bool, Error> {
     if graph.edges.len() != routes.len() {
         return Err(Error::InvalidGraph);
     }
 
-    let mut work = MAX_WORK;
+    // Node and edge slots replace Go pointer ownership. Each traversed slot
+    // and route point is still charged in the reference inventory order.
+    for _ in &graph.nodes {
+        work.step().map_err(WorkError::into_layout_error)?;
+    }
     let mut routed_edges = 0;
-    for route in routes {
-        spend(&mut work, 1 + route.points.len())?;
-        match route.points.len() {
-            0 => {}
-            1 => return Err(Error::InvalidGraph),
-            _ => routed_edges += 1,
+    for (edge, route) in graph.edges.iter().zip(routes) {
+        work.step().map_err(WorkError::into_layout_error)?;
+        if edge.from >= graph.nodes.len() || edge.to >= graph.nodes.len() {
+            return Err(Error::InvalidGraph);
         }
+        match route.points.len() {
+            0 => continue,
+            1 => return Err(Error::InvalidGraph),
+            _ => {}
+        }
+        for _ in &route.points {
+            work.step().map_err(WorkError::into_layout_error)?;
+        }
+        routed_edges += 1;
     }
     if routed_edges != 0 && routed_edges != routes.len() {
         return Err(Error::InvalidGraph);
     }
 
-    spend(&mut work, graph.nodes.len())?;
     let mut seen = vec![[false; 2]; graph.edges.len()];
     for (node, entry) in graph.nodes.iter().enumerate() {
         for &slot in &entry.incident_edges {
-            spend(&mut work, 1)?;
+            work.step().map_err(WorkError::into_layout_error)?;
             let edge = graph.edges.get(slot).ok_or(Error::InvalidGraph)?;
             let side = if edge.from == node {
                 0
@@ -59,10 +72,16 @@ pub(crate) fn validate(graph: &LayoutGraph, routes: &[EdgeGeometry]) -> Result<(
             return Err(Error::InvalidGraph);
         }
     }
-    Ok(())
+    work.finish().map_err(WorkError::into_layout_error)?;
+    Ok(routed_edges != 0)
 }
 
-pub(super) fn spend(work: &mut usize, count: usize) -> Result<(), Error> {
-    *work = work.checked_sub(count).ok_or(Error::WorkLimit)?;
+pub(super) fn spend(work: &mut WorkGuard<'_>, count: usize) -> Result<(), Error> {
+    let count = i64::try_from(count).map_err(|_| Error::WorkLimit)?;
+    if count == 1 {
+        work.step().map_err(WorkError::into_layout_error)?;
+    } else if count != 0 {
+        work.add(count).map_err(WorkError::into_layout_error)?;
+    }
     Ok(())
 }

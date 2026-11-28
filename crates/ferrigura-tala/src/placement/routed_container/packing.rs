@@ -3,6 +3,7 @@
 
 use crate::flat::body_box;
 use crate::layout_graph::{LayoutGraph, Shape, compound_frame_inside, wrap_compound_frame};
+use crate::limits::{Cancellation, MAX_BIN_PACK_WORK_UNITS, WorkError, WorkGuard};
 use crate::placement::repack::{PackFrame, PackScope, PackedRoutes, repack_routed_scope};
 use crate::placement::routed_inventory::spend;
 use crate::quality::Box;
@@ -13,27 +14,26 @@ use super::{BoxDecision, Frame, Intersection, Route, choose_box, segment_interva
 #[cfg(test)]
 mod tests;
 
-const MAX_WORK: usize = (crate::MAX_NODES + crate::MAX_EDGES) * 1024;
-
 pub(crate) fn pack_compounds(graph: &LayoutGraph, layout: &mut Layout) -> Result<(), Error> {
-    crate::placement::routed_inventory::validate(graph, &layout.edges)?;
-    if graph.nodes.len() != layout.nodes.len() {
-        return Err(Error::InvalidGraph);
-    }
-    if layout
-        .edges
-        .first()
-        .is_none_or(|edge| edge.points.is_empty())
-    {
-        return Ok(());
-    }
-    let mut work = MAX_WORK;
+    let mut work = WorkGuard::new(Cancellation::None, "BinPack", MAX_BIN_PACK_WORK_UNITS)
+        .map_err(WorkError::into_layout_error)?;
     pack_with_work(graph, layout, &mut work)
 }
 
-fn pack_with_work(graph: &LayoutGraph, layout: &mut Layout, work: &mut usize) -> Result<(), Error> {
-    let pass = Pass::new(graph, work)?;
+fn pack_with_work(
+    graph: &LayoutGraph,
+    layout: &mut Layout,
+    work: &mut WorkGuard<'_>,
+) -> Result<(), Error> {
+    if graph.nodes.len() != layout.nodes.len() {
+        return Err(Error::InvalidGraph);
+    }
     spend(work, layout.nodes.len() + route_size(&layout.edges))?;
+    work.step().map_err(WorkError::into_layout_error)?;
+    if !crate::placement::routed_inventory::validate(graph, &layout.edges, work)? {
+        return Ok(());
+    }
+    let pass = Pass::new(graph, work)?;
     // Commit the complete postorder traversal atomically if every scope ran.
     let mut draft = Layout {
         nodes: layout.nodes.clone(),
@@ -43,6 +43,7 @@ fn pack_with_work(graph: &LayoutGraph, layout: &mut Layout, work: &mut usize) ->
         pass.pack_nested(root, &mut draft, work)?;
     }
     pass.pack_scope(None, &mut draft, work)?;
+    work.finish().map_err(WorkError::into_layout_error)?;
     apply_packing(layout, &draft.nodes, &draft.edges);
     Ok(())
 }
@@ -59,7 +60,7 @@ struct Pass<'a> {
 }
 
 impl<'a> Pass<'a> {
-    fn new(graph: &'a LayoutGraph, work: &mut usize) -> Result<Self, Error> {
+    fn new(graph: &'a LayoutGraph, work: &mut WorkGuard<'_>) -> Result<Self, Error> {
         let mut ancestors = Vec::with_capacity(graph.nodes.len());
         for node in &graph.nodes {
             let mut chain = Vec::new();
@@ -86,7 +87,7 @@ impl<'a> Pass<'a> {
         &self,
         frame: usize,
         layout: &mut Layout,
-        work: &mut usize,
+        work: &mut WorkGuard<'_>,
     ) -> Result<(), Error> {
         let children = &self.graph.nodes[frame].children;
         spend(work, 1 + children.len())?;
@@ -103,7 +104,7 @@ impl<'a> Pass<'a> {
         &self,
         frame: Option<usize>,
         children: &[usize],
-        work: &mut usize,
+        work: &mut WorkGuard<'_>,
     ) -> Result<Groups, Error> {
         let mut movable = Vec::new();
         let mut anchors = Vec::new();
@@ -148,7 +149,7 @@ impl<'a> Pass<'a> {
         start: usize,
         frame: Option<usize>,
         contained: bool,
-        work: &mut usize,
+        work: &mut WorkGuard<'_>,
     ) -> Result<Vec<usize>, Error> {
         spend(work, self.graph.nodes.len())?;
         let mut reached = vec![start];
@@ -195,7 +196,7 @@ impl<'a> Pass<'a> {
         &self,
         frame: Option<usize>,
         layout: &mut Layout,
-        work: &mut usize,
+        work: &mut WorkGuard<'_>,
     ) -> Result<(), Error> {
         let children = frame.map_or(self.graph.roots.as_slice(), |frame| {
             &self.graph.nodes[frame].children
@@ -302,7 +303,7 @@ impl<'a> Pass<'a> {
         original: &Layout,
         movable: &[Vec<usize>],
         moved_by: &[Option<usize>],
-        work: &mut usize,
+        work: &mut WorkGuard<'_>,
     ) -> Result<bool, Error> {
         for &index in movable.iter().flatten() {
             if !self.graph.nodes[index].children.is_empty()
@@ -336,7 +337,7 @@ impl<'a> Pass<'a> {
         nodes: &mut [NodeGeometry],
         original: &NodeGeometry,
         geometry: &[EdgeGeometry],
-        work: &mut usize,
+        work: &mut WorkGuard<'_>,
     ) -> Result<bool, Error> {
         wrap_compound_frame(self.graph, index, nodes);
         spend(work, nodes.len() + geometry.len())?;

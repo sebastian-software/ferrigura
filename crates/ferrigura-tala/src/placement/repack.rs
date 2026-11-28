@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use super::routed_inventory::spend;
 use super::{COMPONENT_GAP, TEMPORARY_OFFSET, Tile, component_bounds, corners, footprint};
 use crate::initialize::placement_adjacency;
+use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::routing::{LoopExtents, loops_by_host, rectangle_loop_extents};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
@@ -157,7 +158,7 @@ pub(super) fn repack_routed_scope(
     nodes: &[NodeGeometry],
     scope: PackScope<'_>,
     routes: PackedRoutes<'_>,
-    work: &mut usize,
+    work: &mut WorkGuard<'_>,
 ) -> Result<Option<Vec<NodeGeometry>>, Error> {
     let reserves = vec![LoopExtents::default(); nodes.len()];
     let paths: Vec<_> = routes.paths.iter().collect();
@@ -305,11 +306,11 @@ struct Pack<'a> {
 
 impl Pack<'_> {
     fn repack(&self) -> Option<Vec<NodeGeometry>> {
-        let mut work = usize::MAX;
+        let mut work = WorkGuard::new(Cancellation::None, "BinPack", i64::MAX).ok()?;
         self.repack_guarded(&mut work).ok().flatten()
     }
 
-    fn repack_guarded(&self, work: &mut usize) -> Result<Option<Vec<NodeGeometry>>, Error> {
+    fn repack_guarded(&self, work: &mut WorkGuard<'_>) -> Result<Option<Vec<NodeGeometry>>, Error> {
         let Some(first_group) = self.components.first() else {
             return Ok(None);
         };
@@ -352,11 +353,7 @@ impl Pack<'_> {
             let moving = &self.components[index];
             let (trial_start, trial_end) = self.bounds(&nodes, moving);
             let extents = difference(trial_end, trial_start);
-            spend(
-                work,
-                packed.len().saturating_mul(packed.len()) + moving.len(),
-            )?;
-            let points = self.candidates(&nodes, &groups, moving, &used, start, extents);
+            let points = self.candidates(&nodes, &groups, moving, &used, [start, extents], work)?;
             let gaps = self.smallest_extents(&nodes, &groups);
             let mut together = packed.clone();
             together.extend_from_slice(moving);
@@ -415,7 +412,7 @@ impl Pack<'_> {
         Ok((self.score(&nodes, score_nodes) <= baseline).then_some(nodes))
     }
 
-    fn charge_segment_scan(&self, work: &mut usize, nodes: usize) -> Result<(), Error> {
+    fn charge_segment_scan(&self, work: &mut WorkGuard<'_>, nodes: usize) -> Result<(), Error> {
         let points = self
             .routed
             .map_or(0, |paths| paths.iter().map(|path| path.points.len()).sum());
@@ -431,13 +428,14 @@ impl Pack<'_> {
         packed: &[Vec<usize>],
         moving: &[usize],
         used: &[Point],
-        start: Point,
-        size: Point,
-    ) -> Vec<Point> {
+        [start, size]: [Point; 2],
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Vec<Point>, Error> {
         let mut points = vec![start];
         let mut left = f64::INFINITY;
         let mut top = f64::INFINITY;
         for group in packed {
+            spend(work, 1 + group.len())?;
             let (minimum, maximum) = self.bounds(nodes, group);
             left = left.min(minimum.x);
             top = top.min(minimum.y);
@@ -450,10 +448,12 @@ impl Pack<'_> {
                 })
                 .collect();
             for &index in &in_scope {
+                spend(work, 1)?;
                 let body = &nodes[index];
                 let (mut right, mut down, mut diagonal) = (false, false, false);
                 if self.routed.is_none() {
                     for neighbor in &self.neighbors[index] {
+                        spend(work, 1)?;
                         let (x, y) = side(body, &nodes[neighbor.node]);
                         right |= (x, y) == (1, 0);
                         down |= (x, y) == (0, 1);
@@ -489,6 +489,7 @@ impl Pack<'_> {
                 }
             }
             if in_scope.is_empty() {
+                work.finish().map_err(WorkError::into_layout_error)?;
                 continue;
             }
             let (child_min, child_max) = if self.children.is_some() {
@@ -497,12 +498,15 @@ impl Pack<'_> {
                 (minimum, maximum)
             };
             for point in corners(child_min, child_max) {
+                spend(work, 1)?;
                 if !used.contains(&point) && !points.contains(&point) {
                     points.push(point);
                 }
             }
+            work.finish().map_err(WorkError::into_layout_error)?;
         }
 
+        spend(work, moving.len())?;
         let original = moving
             .iter()
             .map(|&node| top_left(&self.original[node]))
@@ -523,7 +527,7 @@ impl Pack<'_> {
             });
         }
         points.extend(original);
-        points
+        Ok(points)
     }
 
     fn packed_segments(

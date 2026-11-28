@@ -4,6 +4,7 @@
 // file, you can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::limits::{Cancellation, MAX_BIN_PACK_WORK_UNITS};
 use crate::{Graph, Layout, NodeGeometry, Point};
 use serde_json::json;
 
@@ -36,7 +37,10 @@ fn rejects_mismatched_descendant_route_inventory() {
             &[[45.0, 150.0], [45.0, 550.0], [55.0, 550.0], [55.0, 150.0]],
         )],
     );
-    assert_eq!(validate(&graph, &layout.edges), Ok(()));
+    assert_eq!(
+        validate(&graph, &layout.edges, &mut packing_work()),
+        Ok(true)
+    );
     let mut missing_graph_edge = graph.clone();
     missing_graph_edge.edges.clear();
     rejects_without_changing_geometry(&missing_graph_edge, &layout);
@@ -70,7 +74,10 @@ fn rejects_without_changing_geometry(graph: &LayoutGraph, layout: &Layout) {
         .iter()
         .map(|edge| edge.points.as_ptr())
         .collect();
-    assert_eq!(validate(graph, &layout.edges), Err(Error::InvalidGraph));
+    assert_eq!(
+        validate(graph, &layout.edges, &mut packing_work()),
+        Err(Error::InvalidGraph)
+    );
     assert_eq!(serde_json::to_vec(layout).unwrap(), snapshot);
     assert!(
         layout
@@ -132,4 +139,8 @@ pub(in crate::placement) fn positioned(
             .collect(),
     };
     (LayoutGraph::translate(&graph).unwrap(), layout)
+}
+
+fn packing_work() -> WorkGuard<'static> {
+    WorkGuard::new(Cancellation::None, "BinPack", MAX_BIN_PACK_WORK_UNITS).unwrap()
 }

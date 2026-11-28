@@ -4,6 +4,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::limits::{Cancellation, MAX_BIN_PACK_WORK_UNITS};
+
+fn packing_work() -> WorkGuard<'static> {
+    WorkGuard::new(Cancellation::None, "BinPack", MAX_BIN_PACK_WORK_UNITS).unwrap()
+}
 
 #[test]
 fn segment_stays_inside_shrink() {
@@ -40,7 +45,7 @@ fn segment_stays_inside_shrink() {
     ] {
         let segment = [Point { x: x1, y: y1 }, Point { x: x2, y: y2 }];
         assert_eq!(
-            preserves_segment(original, proposed, segment, &mut 1_000_000),
+            preserves_segment(original, proposed, segment, &mut packing_work()),
             Ok(expected),
             "{name}"
         );
@@ -155,7 +160,7 @@ fn clipping_preserves_rounded_descendant_route_bodies() {
                 &points,
                 is_curve,
                 radius,
-                &mut 1_000_000
+                &mut packing_work()
             ),
             Ok(expected),
             "{name}"
@@ -192,7 +197,7 @@ fn route(endpoints: [usize; 2], points: &[Point]) -> Route<'_> {
 }
 
 fn choose(frame: Frame, routes: &[Route<'_>]) -> BoxDecision {
-    choose_box(frame, &[false, true, false], routes, &mut 1_000_000).unwrap()
+    choose_box(frame, &[false, true, false], routes, &mut packing_work()).unwrap()
 }
 
 #[test]

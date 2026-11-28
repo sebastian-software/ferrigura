@@ -2,6 +2,12 @@
 // Positioned fixtures captured by running Pack against pinned D2 TALA.
 
 use super::*;
+use crate::limits::CancelReason;
+use std::cell::Cell;
+
+fn packing_work() -> WorkGuard<'static> {
+    WorkGuard::new(Cancellation::None, "BinPack", MAX_BIN_PACK_WORK_UNITS).unwrap()
+}
 use crate::placement::routed_inventory::tests::positioned;
 
 #[test]
@@ -95,7 +101,7 @@ fn leaves_the_scope_unchanged_if_a_moved_leaf_blocks_an_external_route() {
 }
 
 fn pack_frame(graph: &LayoutGraph, layout: &mut Layout) {
-    let mut work = MAX_WORK;
+    let mut work = packing_work();
     let pass = Pass::new(graph, &mut work).unwrap();
     pass.pack_scope(Some(0), layout, &mut work).unwrap();
 }
@@ -112,14 +118,16 @@ fn boxes(layout: &Layout) -> Vec<[f64; 4]> {
 fn exhausted_work_cannot_publish_a_partially_packed_layout() {
     let (graph, mut baseline) = routed_component();
     let before = serde_json::to_vec(&baseline).unwrap();
-    let mut work = MAX_WORK;
+    let mut work = packing_work();
     pack_with_work(&graph, &mut baseline, &mut work).unwrap();
-    let used = MAX_WORK - work;
+    let used = work.used();
+    work = packing_work();
+    work.set_limit(used - 1);
     assert_ne!(serde_json::to_vec(&baseline).unwrap(), before);
     let (_, mut layout) = routed_component();
     let points = layout.edges[0].points.as_ptr();
     assert_eq!(
-        pack_with_work(&graph, &mut layout, &mut (used - 1)),
+        pack_with_work(&graph, &mut layout, &mut work),
         Err(Error::WorkLimit)
     );
     assert_eq!(serde_json::to_vec(&layout).unwrap(), before);
@@ -175,4 +183,96 @@ fn compacts_only_the_side_opposite_the_fixed_top_attachment() {
             [140.0, -120.0, 20.0, 20.0],
         ]
     );
+}
+
+#[test]
+fn cancellation_during_route_inventory_keeps_all_geometry_and_route_storage() {
+    let names: Vec<_> = (0..100).map(|index| index.to_string()).collect();
+    let bodies: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(index, id)| {
+            (
+                id.as_str(),
+                None,
+                [
+                    f64::from(u32::try_from(index).unwrap()) * 20.0,
+                    0.0,
+                    10.0,
+                    10.0,
+                ],
+            )
+        })
+        .collect();
+    let (graph, mut layout) = positioned(
+        &bodies,
+        &[(&names[0], &names[99], &[[10.0, 5.0], [1980.0, 5.0]])],
+    );
+    layout.edges[0].points.reserve(4);
+    let before = serde_json::to_vec(&layout).unwrap();
+    let node_backing = layout.nodes.as_ptr();
+    let route_backing = layout.edges[0].points.as_ptr();
+    let capacity = layout.edges[0].points.capacity();
+    let calls = Cell::new(0);
+    let cancellation = || {
+        let call = calls.get() + 1;
+        calls.set(call);
+        (call == 3).then_some(CancelReason::Cancelled)
+    };
+    let mut work = WorkGuard::new(
+        Cancellation::Poll(&cancellation),
+        "BinPack",
+        MAX_BIN_PACK_WORK_UNITS,
+    )
+    .unwrap();
+    assert_eq!(
+        pack_with_work(&graph, &mut layout, &mut work),
+        Err(Error::Cancelled)
+    );
+    // The initial and snapshot polls pass. Work 128 is inside the ordered
+    // node scan, before the inventory has reached any edge or solver mutation.
+    assert_eq!(work.used(), 128);
+    assert_eq!(calls.get(), 3);
+    assert_eq!(serde_json::to_vec(&layout).unwrap(), before);
+    assert_eq!(layout.nodes.as_ptr(), node_backing);
+    assert_eq!(layout.edges[0].points.as_ptr(), route_backing);
+    assert_eq!(layout.edges[0].points.capacity(), capacity);
+}
+
+#[test]
+fn cancellation_before_publication_rolls_back_the_entire_routed_layout() {
+    let (graph, mut baseline) = routed_component();
+    let started = Cell::new(0);
+    let observe = || {
+        started.set(started.get() + 1);
+        None
+    };
+    let mut work = WorkGuard::new(
+        Cancellation::Poll(&observe),
+        "BinPack",
+        MAX_BIN_PACK_WORK_UNITS,
+    )
+    .unwrap();
+    pack_with_work(&graph, &mut baseline, &mut work).unwrap();
+
+    let (_, mut layout) = routed_component();
+    let before = serde_json::to_vec(&layout).unwrap();
+    assert_ne!(serde_json::to_vec(&baseline).unwrap(), before);
+    let calls = Cell::new(0);
+    let cancellation = || {
+        let call = calls.get() + 1;
+        calls.set(call);
+        (call == started.get()).then_some(CancelReason::Cancelled)
+    };
+    let mut work = WorkGuard::new(
+        Cancellation::Poll(&cancellation),
+        "BinPack",
+        MAX_BIN_PACK_WORK_UNITS,
+    )
+    .unwrap();
+    assert_eq!(
+        pack_with_work(&graph, &mut layout, &mut work),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(serde_json::to_vec(&layout).unwrap(), before);
 }
