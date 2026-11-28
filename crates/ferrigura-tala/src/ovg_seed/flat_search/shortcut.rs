@@ -6,11 +6,14 @@
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/routing/shortcut_routes.go.
 
+use crate::limits::{Cancellation, WorkError, WorkGuard};
+use crate::quality::EVALUATION_LIMIT;
 use crate::{Error, NodeGeometry, Point};
 
-use super::super::grid::charge;
 use super::nudge_channels::safety::{RouteObstacles, same_direction};
-use super::{OrdinaryEdge, PositionedText, step};
+pub use super::work::RouteInventory as ShortcutInventory;
+use super::work::{GuardedScan, RouteScan, RouteStageFailure, optional_stage};
+use super::{OrdinaryEdge, PositionedText, TextOwner};
 
 pub(super) mod geometry;
 use geometry::candidate_safe;
@@ -19,15 +22,17 @@ pub(super) const INPUT_LIMIT: usize = 256;
 const MAX_ROUTE: usize = 32;
 pub(super) const EPSILON: f64 = 1e-6;
 pub(super) const SPACING: f64 = 40.0;
+const INSPECTION_LIMIT: i64 = EVALUATION_LIMIT as i64;
 
 /// Reduces bends while retaining the ports, their approaches, and other
 /// geometry of a positioned, flat rectangular drawing with a closed edge inventory.
 /// Each `labeled_edges` entry marks an edge carrying any authored label.
 /// `texts` contains boxes at their retained position on the current paths.
-/// Like the reference, oversized inputs and work exhaustion make this stage a no-op.
+/// Oversized inputs and shortcut search exhaustion leave routes unchanged.
 /// # Errors
 /// Returns invalid graph if the node, edge, or label inputs do not describe the
-/// supplied drawing. Successful mutations publish atomically.
+/// supplied drawing or work limit if an independent quality inspection exhausts
+/// its budget. Successful mutations publish atomically.
 pub fn shortcut_edge_routes(
     nodes: &[NodeGeometry],
     edges: &[OrdinaryEdge],
@@ -41,8 +46,43 @@ pub fn shortcut_edge_routes(
         paths,
         labeled_edges,
         texts,
+        ShortcutInventory::default(),
         work,
     )
+}
+
+/// Positioned route inventory for the cancellable shortcut pass. Any text
+/// owned by an edge locks that route, including endpoint captions. A supplied
+/// incidence table can record routes outside the active inventory.
+pub struct ShortcutRoutes<'a> {
+    pub nodes: &'a [NodeGeometry],
+    pub edges: &'a [OrdinaryEdge],
+    pub labeled_edges: &'a [bool],
+    pub texts: &'a [PositionedText],
+    pub inventory: ShortcutInventory<'a>,
+}
+
+/// Runs the native shortcut pass with cooperative cancellation.
+///
+/// # Errors
+/// Rejects invalid inventory, cancellation, and quality inspection exhaustion
+/// before publishing routes.
+pub fn shortcut_edge_routes_with_cancellation(
+    inputs: ShortcutRoutes<'_>,
+    paths: &mut [Vec<Point>],
+    remaining: &mut usize,
+    cancellation: Cancellation<'_>,
+) -> Result<(), Error> {
+    let mut work = GuardedScan::new(remaining, cancellation);
+    optional_stage(shortcut_stage(
+        RouteObstacles::flat(inputs.nodes, inputs.edges),
+        paths,
+        inputs.labeled_edges,
+        inputs.texts,
+        inputs.inventory,
+        INSPECTION_LIMIT,
+        &mut work,
+    ))
 }
 
 pub(crate) fn shortcut_edge_routes_with_obstacles(
@@ -50,12 +90,19 @@ pub(crate) fn shortcut_edge_routes_with_obstacles(
     paths: &mut [Vec<Point>],
     labeled_edges: &[bool],
     texts: &[PositionedText],
-    work: &mut usize,
+    inventory: ShortcutInventory<'_>,
+    remaining: &mut usize,
 ) -> Result<(), Error> {
-    match shortcut_stage(obstacles, paths, labeled_edges, texts, work) {
-        Err(Error::WorkLimit) => Ok(()),
-        result => result,
-    }
+    let mut work = GuardedScan::new(remaining, Cancellation::None);
+    optional_stage(shortcut_stage(
+        obstacles,
+        paths,
+        labeled_edges,
+        texts,
+        inventory,
+        INSPECTION_LIMIT,
+        &mut work,
+    ))
 }
 
 fn shortcut_stage(
@@ -63,17 +110,25 @@ fn shortcut_stage(
     paths: &mut [Vec<Point>],
     labeled_edges: &[bool],
     texts: &[PositionedText],
-    work: &mut usize,
-) -> Result<(), Error> {
+    inventory: ShortcutInventory<'_>,
+    inspection_limit: i64,
+    work: &mut GuardedScan<'_, '_>,
+) -> Result<(), RouteStageFailure> {
+    work.check()?;
     let RouteObstacles { nodes, edges, .. } = obstacles;
     if nodes.len() > INPUT_LIMIT
         || edges.len() > INPUT_LIMIT
         || paths.len() > INPUT_LIMIT
-        || paths.iter().map(Vec::len).sum::<usize>() > INPUT_LIMIT
+        || paths
+            .iter()
+            .try_fold(INPUT_LIMIT, |points, path| points.checked_sub(path.len()))
+            .is_none()
     {
+        work.check()?;
         return Ok(());
     }
     if !obstacles.has_valid_inventory()
+        || !inventory.matches(nodes.len(), edges.len())
         || edges.len() != paths.len()
         || edges.len() != labeled_edges.len()
         || edges
@@ -97,41 +152,70 @@ fn shortcut_stage(
             .flatten()
             .any(|p| !p.x.is_finite() || !p.y.is_finite())
     {
-        return Err(Error::InvalidGraph);
+        return Err(Error::InvalidGraph.into());
     }
 
+    let mut locks = [false; INPUT_LIMIT];
+    for text in texts {
+        match text.owner {
+            TextOwner::Node(node) if node >= nodes.len() => return Err(Error::InvalidGraph.into()),
+            TextOwner::Edge(edge) if edge >= edges.len() => return Err(Error::InvalidGraph.into()),
+            TextOwner::Edge(edge) => locks[edge] = true,
+            TextOwner::Node(_) => {}
+        }
+    }
     let mut staged = paths.to_vec();
     let mut labels_ready = false;
+    let mut inventory_checked = false;
     for (edge, data) in edges.iter().enumerate() {
-        step(work)?;
+        work.step()?;
         let before = &staged[edge];
         if data.invisible
+            || inventory.curved(edge)
+            || inventory.touches_tree(data.owners)
             || data.owners[0] == data.owners[1]
             || labeled_edges[edge]
+            || locks[edge]
             || !(5..=MAX_ROUTE).contains(&before.len())
             || !orthogonal(before)
         {
             continue;
         }
-        charge(work, edges.len())?;
-        if staged.iter().any(|route| !orthogonal(route)) {
+        let mut unsupported = false;
+        for (index, route) in staged.iter().enumerate() {
+            work.step()?;
+            unsupported = unsupported || inventory.curved(index) || !orthogonal(route);
+        }
+        if unsupported {
+            work.check()?;
             return Ok(());
         }
         if !labels_ready {
-            charge(work, nodes.len() * (1 + 4 * nodes.len()))?;
+            for _ in nodes {
+                work.add(1 + 4 * nodes.len())?;
+            }
             for path in &staged {
-                charge(work, 1 + 3 * path.len())?;
+                work.add(1 + 3 * path.len())?;
             }
             labels_ready = true;
         }
         let Some(best) = best_shortcut(obstacles, edge, &staged, texts, work)? else {
             continue;
         };
-        let before_metrics = obstacles.inspect(&staged, work)?;
-        let before_occlusions = obstacles.count_text_occlusions(&staged, texts, work)?;
+        if !inventory_checked {
+            if !inventory.is_closed(edges.len(), work)? {
+                work.check()?;
+                return Ok(());
+            }
+            inventory_checked = true;
+        }
+        let (before_metrics, before_occlusions) =
+            inspect(obstacles, &staged, texts, inspection_limit, work)
+                .map_err(RouteStageFailure::Inspection)?;
         let original = std::mem::replace(&mut staged[edge], best);
-        let after_metrics = obstacles.inspect(&staged, work)?;
-        let after_occlusions = obstacles.count_text_occlusions(&staged, texts, work)?;
+        let (after_metrics, after_occlusions) =
+            inspect(obstacles, &staged, texts, inspection_limit, work)
+                .map_err(RouteStageFailure::Inspection)?;
         if after_metrics.obstructions > before_metrics.obstructions
             || after_metrics.crossings > before_metrics.crossings
             || after_occlusions > before_occlusions
@@ -140,8 +224,24 @@ fn shortcut_stage(
             staged[edge] = original;
         }
     }
+    work.check()?;
     paths.clone_from_slice(&staged);
     Ok(())
+}
+
+fn inspect(
+    obstacles: RouteObstacles<'_>,
+    paths: &[Vec<Point>],
+    texts: &[PositionedText],
+    limit: i64,
+    stage: &GuardedScan<'_, '_>,
+) -> Result<(super::nudge_channels::safety::Metrics, usize), Error> {
+    let mut inspection = WorkGuard::new(stage.cancellation(), "Inspect", limit)
+        .map_err(WorkError::into_layout_error)?;
+    let metrics = obstacles.inspect(paths, &mut inspection)?;
+    let occlusions = obstacles.count_text_occlusions(paths, texts, &mut inspection)?;
+    inspection.finish().map_err(WorkError::into_layout_error)?;
+    Ok((metrics, occlusions))
 }
 
 fn best_shortcut(
@@ -149,7 +249,7 @@ fn best_shortcut(
     edge: usize,
     paths: &[Vec<Point>],
     texts: &[PositionedText],
-    work: &mut usize,
+    work: &mut impl RouteScan,
 ) -> Result<Option<Vec<Point>>, Error> {
     let before = &paths[edge];
     let original_bends = bends(before);
@@ -160,7 +260,7 @@ fn best_shortcut(
     for start in 0..before.len() - 3 {
         for end in start + 3..before.len() {
             for horizontal in [true, false] {
-                charge(work, before.len())?;
+                work.add(before.len())?;
                 let candidate = candidate(before, start, end, horizontal);
                 let candidate_length = length(&candidate);
                 let candidate_bends = bends(&candidate);
