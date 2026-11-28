@@ -21,9 +21,9 @@ The experimental Ferrigura integration covers:
   cycles, labeled edges, and cross-frame routing. Leaf clusters are supported
   at the root and inside frames. The compound path evaluates the three default
   D2 seeds.
-- Independent rectangular compound components, with or without leaf clusters.
-  Their route search includes nearby nodes and frames from other components.
-  Independent shaped components can return an unsupported-graph error.
+- Independent compound components with rectangular frames. Their route
+  search uses the actual port geometry of nearby nodes and frames from other
+  components. Rectangular leaf clusters are supported in detached scopes.
 - One chain of nested containers around a single rectangular leaf, supported
   unlabeled self-loops, or a supported unlabeled connection between two
   congruent rectangles in the innermost container.

@@ -16,6 +16,8 @@ for (const [name, scopes, groups] of [
   ['detached-labeled-cycles', 2, 0],
   ['detached-leaf-and-ordinary', 2, 1],
   ['detached-leaf-groups', 3, 3],
+  ['detached-shape-ports', 2, 0],
+  ['detached-shaped-captions', 2, 0],
 ]) {
   const input = await readFile(
     new URL(`fixtures/disconnected-compounds/${name}.measured.json`, import.meta.url),

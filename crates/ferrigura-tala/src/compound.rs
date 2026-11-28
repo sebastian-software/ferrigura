@@ -206,9 +206,6 @@ struct RoutingInventory {
 
 impl RoutingInventory {
     fn new(graph: &LayoutGraph, order: CompoundRoutingOrder, grouped: bool) -> Result<Self, Error> {
-        if order.subgraphs.len() > 1 && graph.nodes.iter().any(|node| node.shape != Shape::Square) {
-            return Err(Error::UnsupportedGraph);
-        }
         let global = if grouped {
             restored_graph(graph, &order, &order.nodes, &order.edges)?
         } else {
@@ -842,10 +839,10 @@ impl<'a> CompoundWorkspace<'a> {
                 &topology.pairs,
                 &topology.incident,
                 CompoundOvg {
+                    shapes: topology.shape_ports(),
                     clusters: &clusters,
                     nearby: nearby.len(),
                     ports: Some(&ports),
-                    ..CompoundOvg::default()
                 },
             )?
         };
