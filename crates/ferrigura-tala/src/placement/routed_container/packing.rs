@@ -258,6 +258,7 @@ impl<'a> Pass<'a> {
         let Some(mut nodes) = repack_routed_scope(
             &layout.nodes,
             PackScope {
+                graph: self.graph,
                 components: &movable,
                 anchors: &anchors,
                 children,
