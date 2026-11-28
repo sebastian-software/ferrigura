@@ -349,11 +349,27 @@ impl SizedOptimizer {
         candidates: &[Point],
         must_improve: bool,
         work: &mut Work,
+        trace: Option<&mut SizedEdgeCosts>,
+    ) -> Result<Point, Error> {
+        self.choose_move_with_checks(node, candidates, must_improve, work, trace, None)
+    }
+
+    fn choose_move_with_checks(
+        &mut self,
+        node: usize,
+        candidates: &[Point],
+        must_improve: bool,
+        work: &mut Work,
         mut trace: Option<&mut SizedEdgeCosts>,
+        check: Option<&dyn Fn() -> Result<(), Error>>,
     ) -> Result<Point, Error> {
         let original = self.position(node);
+        let mut scorer = self.scorer.sweep_scorer(node);
+        let symmetry_cost = self.scorer.symmetry_cost(node);
         let mut best_score = if must_improve {
-            self.move_score(node, work)?
+            let edge = scorer.score(&self.state.nodes, work, check)?;
+            let symmetry = self.scorer.symmetry(node, &self.state.nodes, work)?;
+            edge - symmetry * symmetry_cost
         } else {
             f64::INFINITY
         };
@@ -373,15 +389,17 @@ impl SizedOptimizer {
                 }
                 continue;
             }
-            self.move_to(node, point);
-            let scores = self.candidate_score(node, work);
-            self.move_to(node, original);
-            let (edge, symmetry) = scores?;
+            let (edge, symmetry) = {
+                let trial = CandidatePosition::new(&mut self.state.nodes, node, point);
+                let edge = scorer.score(trial.bodies, work, check)?;
+                let symmetry = self.scorer.symmetry(node, trial.bodies, work)?;
+                (edge, symmetry)
+            };
             if let Some(trace) = &mut trace {
                 trace.edge_costs.push(Some(edge));
                 trace.symmetry.push(Some(symmetry));
             }
-            let score = edge - symmetry * self.scorer.symmetry_cost(node);
+            let score = edge - symmetry * symmetry_cost;
             let comparison = super::precision_compare(score, best_score);
             if comparison.is_lt() || comparison.is_eq() && point == original {
                 best_score = score;
@@ -416,10 +434,7 @@ impl SizedOptimizer {
     }
 
     fn move_to(&mut self, node: usize, point: Point) {
-        // A grid move is applied as a delta to the prior position in Go.
-        // Its addition canonicalizes a rounded negative zero at the origin.
-        self.state.nodes[node].x = point.x + 0.0;
-        self.state.nodes[node].y = point.y + 0.0;
+        move_body(&mut self.state.nodes[node], point);
     }
 
     fn pass(&mut self, temperature: f64) -> Result<bool, Error> {
@@ -501,6 +516,41 @@ impl SizedOptimizer {
         self.adjacency[node] = original_neighbors;
         self.scorer.restore_incident_edges(node, original_edges);
         result
+    }
+}
+
+fn move_body(body: &mut NodeGeometry, point: Point) {
+    // Go applies a movement delta, canonicalizing rounded negative zero.
+    body.x = point.x + 0.0;
+    body.y = point.y + 0.0;
+}
+
+struct CandidatePosition<'a> {
+    bodies: &'a mut [NodeGeometry],
+    node: usize,
+    original: Point,
+}
+
+impl<'a> CandidatePosition<'a> {
+    fn new(bodies: &'a mut [NodeGeometry], node: usize, candidate: Point) -> Self {
+        let body = &mut bodies[node];
+        let original = Point {
+            x: body.x,
+            y: body.y,
+        };
+        move_body(body, candidate);
+        Self {
+            bodies,
+            node,
+            original,
+        }
+    }
+}
+
+impl Drop for CandidatePosition<'_> {
+    fn drop(&mut self) {
+        let body = &mut self.bodies[self.node];
+        (body.x, body.y) = (self.original.x, self.original.y);
     }
 }
 

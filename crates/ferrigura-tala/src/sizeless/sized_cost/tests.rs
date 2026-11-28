@@ -52,6 +52,7 @@ fn fixture(n: usize, incoming: &[bool]) -> EdgeCost {
         herd_fences: [0.0; 4],
         fixed_herds: Vec::new(),
         frames: None,
+        frame_abductions: 0,
         clusters: Vec::new(),
     }
 }
