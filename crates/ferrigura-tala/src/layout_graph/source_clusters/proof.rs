@@ -75,11 +75,13 @@ struct FormationCapture {
     incidence: Vec<Vec<usize>>,
     edge_endpoints: Vec<[usize; 2]>,
     neighbors: Vec<Vec<Option<usize>>>,
-    abductions: Vec<(usize, [Option<usize>; 2], [Option<usize>; 2])>,
+    abductions: Vec<AbductionCapture>,
     vessel_size: [f64; 2],
     vessel_position: Option<Point>,
     used: i64,
 }
+
+type AbductionCapture = (usize, [Option<usize>; 2], [Option<usize>; 2]);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
