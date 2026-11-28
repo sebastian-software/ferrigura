@@ -286,6 +286,9 @@
   "internal/layoutgraph/layout_test.go#TestIsDescendantOfClusterVessel": [
     "layout_graph::ancestry::tests::cluster_vessel_is_the_ancestor_of_a_member_and_its_child"
   ],
+  "internal/layoutgraph/layout_test.go#TestRestoreSubgraphEdgeAbductions": [
+    "layout_graph::source_views::abduction::tests::restores_abductions_one_owned_subgraph_at_a_time"
+  ],
   "internal/layoutgraph/node_test.go#TestAddNearIsSymmetricAndInitializesZeroValueNearMaps": [
     "layout_graph::reachability::tests::adding_nears_is_symmetric_idempotent_and_initializes_empty_storage"
   ],
@@ -536,6 +539,9 @@
   ],
   "internal/placement/centered_neighbors_test.go#TestEquidistanceDoesNotReportAlreadyCenteredNodeAsMoved": [
     "sizeless::refinement::tests::equidistance_leaves_already_centered_nodes_in_place"
+  ],
+  "internal/placement/cancellation_test.go#TestPlaceNodesCancellationRestoresEdgeAbductions": [
+    "source_engine::placement_hierarchy::tests::cancellation_restores_edge_abductions_and_source_graph_owners"
   ],
   "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersRejectedFlipRetainsDesiredArrangement": [
     "sizeless::refinement::tests::optimize_clusters_rejected_flip_retains_desired_arrangement"

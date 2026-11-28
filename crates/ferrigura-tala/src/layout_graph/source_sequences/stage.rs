@@ -10,7 +10,7 @@ use super::{
 use crate::Error;
 use crate::go_rand::GoRand;
 use crate::layout_graph::source_views::{
-    GraphArena, NodeState, SequenceId, SequenceView, SnapshotError, SourceEdgeAbduction, ViewId,
+    Endpoint, GraphArena, NodeState, SequenceId, SequenceView, SnapshotError, SourceEdgeAbduction, ViewId,
 };
 use crate::layout_graph::{Direction, LayoutNode, Shape};
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
@@ -451,8 +451,8 @@ fn build_sequence(
         if let Some(connection) = connection {
             let from = arena.ordered_graph.edges[connection].from;
             let to = arena.ordered_graph.edges[connection].to;
-            remove_incident(arena, from, connection);
-            remove_incident(arena, to, connection);
+            arena.remove_edge_incidence(from, connection);
+            arena.remove_edge_incidence(to, connection);
             arena.view_mut(view).edges.retain(|&old| old != connection);
         }
     }
@@ -552,9 +552,7 @@ fn abduct_edges(
                     current_from: Some(vessel),
                     current_to: Some(to),
                 });
-                remove_incident(arena, from, slot);
-                arena.ordered_graph.nodes[vessel].incident_edges.push(slot);
-                arena.ordered_graph.edges[slot].from = vessel;
+                arena.reconnect_edge(slot, vessel, Endpoint::From);
             }
             (false, true) => {
                 abductions.push(SourceEdgeAbduction {
@@ -564,21 +562,12 @@ fn abduct_edges(
                     current_from: Some(from),
                     current_to: Some(vessel),
                 });
-                remove_incident(arena, to, slot);
-                arena.ordered_graph.nodes[vessel].incident_edges.push(slot);
-                arena.ordered_graph.edges[slot].to = vessel;
+                arena.reconnect_edge(slot, vessel, Endpoint::To);
             }
             _ => (),
         }
     }
     abductions
-}
-
-fn remove_incident(arena: &mut GraphArena, node: usize, edge: usize) {
-    let incident = &mut arena.ordered_graph.nodes[node].incident_edges;
-    if let Some(index) = incident.iter().position(|&item| item == edge) {
-        incident.remove(index);
-    }
 }
 
 fn tick(work: &mut WorkGuard<'_>) -> Result<(), Error> {

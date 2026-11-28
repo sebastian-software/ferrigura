@@ -37,12 +37,37 @@ const hierarchy = [
   node('East A', 'East'),
   node('Inner B', 'Inner'),
 ];
+const edgePairs = [
+  ['East', 'Independent'],
+  ['Independent', 'West A'],
+  ['West A', 'East'],
+  ['Inner B', 'East A'],
+  ['West', 'Inner A'],
+  ['Inner A', 'West A'],
+];
 const inputs = [
-  [hierarchy, null],
-  [hierarchy, 'West'],
-  [[node('Singleton')], null],
-  [[], null],
-].map(([nodes, cancelOnScope]) => ({ graph: { nodes, edges: [] }, cancelOnScope }));
+  [hierarchy, [], null],
+  [hierarchy, [], 'West'],
+  [[node('Singleton')], [], null],
+  [[], [], null],
+  [hierarchy, edgePairs, null],
+  [hierarchy, edgePairs, 'West'],
+].map(([nodes, pairs, cancelOnScope]) => ({
+  graph: {
+    nodes,
+    edges: pairs.map(([source, target], index) => ({
+      id: String(index),
+      source,
+      target,
+      sourceArrow: false,
+      targetArrow: true,
+      label: '',
+      labelWidth: 0,
+      labelHeight: 0,
+    })),
+  },
+  cancelOnScope,
+}));
 
 const scratch = mkdtempSync(join(tmpdir(), 'tala-placement-hierarchy-'));
 const goPackage = join(source, 'd2layouts/d2talalayout/internal/placement');
@@ -55,22 +80,13 @@ try {
     assert.equal(text.split(anchor).length, 2, 'source observer anchor');
     text = text.replace(anchor, insert + anchor);
   };
-  hook(
-    '\t\tnode := g.Nodes[0]\n',
-    '\t\ttraceSourcePlacement(ctx, g, root, "singleNode", nil, nil)\n'
-  );
-  hook(
-    '\tif len(childrenGraph.Nodes) == 0 {\n',
-    '\ttraceSourcePlacement(ctx, g, root, "children", childrenGraph, nil)\n'
-  );
-  hook(
-    '\tfor _, child := range childrenOrder {\n',
-    '\ttraceSourcePlacement(ctx, g, root, "order", childrenGraph, childrenOrder)\n'
-  );
-  hook(
-    '\tif err := proximity.AssignNears(ctx, childrenGraph, root, prevEdgeAbductions); err != nil {\n',
-    '\ttraceSourcePlacement(ctx, g, root, "beforeAssignNears", childrenGraph, nil)\n'
-  );
+  hook('\t\tnode := g.Nodes[0]\n', '\t\ttraceSourcePlacement(ctx, g, root, "singleNode", nil, nil, nil)\n');
+  hook('\tif len(childrenGraph.Nodes) == 0 {\n', '\ttraceSourcePlacement(ctx, g, root, "children", childrenGraph, nil, nil)\n');
+  hook('\tchildrenOrder, err := PlaceChildrenOrder(ctx, g.Containers[root], edgeAbductions)\n',
+    '\ttraceSourcePlacement(ctx, g, root, "abducted", childrenGraph, nil, edgeAbductions)\n');
+  hook('\tfor _, child := range childrenOrder {\n', '\ttraceSourcePlacement(ctx, g, root, "order", childrenGraph, childrenOrder, nil)\n');
+  hook('\tif err := proximity.AssignNears(ctx, childrenGraph, root, prevEdgeAbductions); err != nil {\n',
+    '\ttraceSourcePlacement(ctx, g, root, "beforeAssignNears", childrenGraph, nil, nil)\n');
   const overlay = join(scratch, 'overlay.json');
   const inputFile = join(scratch, 'inputs.json');
   writeFileSync(observed, text);
@@ -123,8 +139,10 @@ try {
     assert.deepEqual(JSON.parse(native), traces[index], `source input ${index}`);
   }
   assert.equal(traces[1].error, 'PlaceChildrenOrder: context canceled');
+  assert.equal(traces[5].error, 'PlaceChildrenOrder: context canceled');
+  assert.ok(traces[5].checkpoints.some(({ abductions }) => abductions.length > 0));
   const checkpoints = traces.reduce((total, trace) => total + trace.checkpoints.length, 0);
-  console.log(`Matched ${checkpoints} source hierarchy and nested cancellation checkpoints.`);
+  console.log(`Matched ${checkpoints} source hierarchy, edge abduction, and nested cancellation checkpoints.`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

@@ -8,38 +8,35 @@ use serde::Serialize;
 use super::child_order::{ChildAbduction, ChildOrderError, place_children_order};
 use crate::layout_graph::{
     LayoutGraph,
-    source_views::{GraphArena, ViewId},
+    source_views::{GraphArena, SourceEdgeAbduction, ViewId},
 };
 use crate::limits::{CancelReason, Cancellation};
 use crate::{Error, Graph};
 
-pub(crate) type ChildAbductions = HashMap<Option<usize>, Vec<Option<ChildAbduction>>>;
-
 pub(crate) enum Boundary<'a> {
     SingleNode,
     ChildView(ViewId),
+    EdgesAbducted(ViewId, &'a [SourceEdgeAbduction]),
     ChildOrder(ViewId, &'a [usize]),
     BeforeAssignNears(ViewId),
 }
 
-/// Visits the original graph's container scopes as placeNodes does. The caller
-/// supplies current abduction endpoints for child ordering. Fixed obstacles,
-/// edge rebinding, loop offsets and local placement are the adjoining phases.
+/// Visits the original graph's container scopes as placeNodes does, including
+/// temporary container-edge rebinding. Group abduction inheritance, fixed
+/// obstacles, loop offsets and local placement are adjoining phases.
 pub(crate) fn visit_child_views(
     arena: &mut GraphArena,
     source: ViewId,
-    abductions: &ChildAbductions,
     cancellation: Cancellation<'_>,
     mut observe: impl FnMut(&GraphArena, Option<usize>, Boundary<'_>),
 ) -> Result<(), ChildOrderError> {
-    visit(arena, source, None, abductions, cancellation, &mut observe)
+    visit(arena, source, None, cancellation, &mut observe)
 }
 
 fn visit(
     arena: &mut GraphArena,
     source: ViewId,
     root: Option<usize>,
-    abductions: &ChildAbductions,
     cancellation: Cancellation<'_>,
     observe: &mut impl FnMut(&GraphArena, Option<usize>, Boundary<'_>),
 ) -> Result<(), ChildOrderError> {
@@ -68,15 +65,31 @@ fn visit(
         return Ok(());
     }
 
-    let restore_owners = RestoreSourceOwners { arena, source };
-    let arena = &mut *restore_owners.arena;
+    let mut transaction = ChildViewTransaction {
+        arena,
+        source,
+        abductions: Vec::new(),
+    };
+    let arena = &mut *transaction.arena;
     observe(arena, root, Boundary::ChildView(children_graph));
+    transaction.abductions = arena.abduct_container_edges(source, root, children_graph);
+    observe(
+        arena,
+        root,
+        Boundary::EdgesAbducted(children_graph, &transaction.abductions),
+    );
     let children: Vec<_> = children.into_iter().map(Some).collect();
-    let order = place_children_order(
-        &children,
-        abductions.get(&root).map_or(&[], Vec::as_slice),
-        cancellation,
-    )?;
+    let order_abductions: Vec<_> = transaction
+        .abductions
+        .iter()
+        .map(|abduction| {
+            Some(ChildAbduction {
+                current_from: abduction.current_from,
+                current_to: abduction.current_to,
+            })
+        })
+        .collect();
+    let order = place_children_order(&children, &order_abductions, cancellation)?;
     observe(arena, root, Boundary::ChildOrder(children_graph, &order));
 
     for child in order {
@@ -84,14 +97,7 @@ fn visit(
             continue;
         }
         if arena.node_state[child].is_container {
-            visit(
-                arena,
-                source,
-                Some(child),
-                abductions,
-                cancellation,
-                observe,
-            )?;
+            visit(arena, source, Some(child), cancellation, observe)?;
             arena.copy_containers_from(children_graph, source);
         }
         if arena.node_state[child].is_cluster_vessel {
@@ -99,14 +105,7 @@ fn visit(
             let members = arena.cluster_records[cluster.0].nodes.clone();
             for member in members {
                 if arena.node_state[member].is_container {
-                    visit(
-                        arena,
-                        source,
-                        Some(member),
-                        abductions,
-                        cancellation,
-                        observe,
-                    )?;
+                    visit(arena, source, Some(member), cancellation, observe)?;
                     arena.copy_containers_from(children_graph, source);
                 }
             }
@@ -116,13 +115,16 @@ fn visit(
     Ok(())
 }
 
-struct RestoreSourceOwners<'a> {
+struct ChildViewTransaction<'a> {
     arena: &'a mut GraphArena,
     source: ViewId,
+    abductions: Vec<SourceEdgeAbduction>,
 }
 
-impl Drop for RestoreSourceOwners<'_> {
+impl Drop for ChildViewTransaction<'_> {
     fn drop(&mut self) {
+        self.arena
+            .restore_edge_abductions(self.source, &mut self.abductions);
         self.arena.reset_active_node_owners(self.source);
     }
 }
@@ -136,6 +138,17 @@ struct HierarchyCheckpoint {
     nodes: Vec<i64>,
     order: Vec<i64>,
     owners: Vec<(i64, Option<usize>)>,
+    view_edges: Vec<usize>,
+    endpoints: Vec<[i64; 2]>,
+    incidence: Vec<Vec<usize>>,
+    abductions: Vec<AbductionCheckpoint>,
+}
+
+#[derive(Serialize)]
+struct AbductionCheckpoint {
+    edge: usize,
+    original: [Option<i64>; 2],
+    current: [Option<i64>; 2],
 }
 
 #[derive(Serialize)]
@@ -145,20 +158,16 @@ struct HierarchyTrace {
 }
 
 /// Observes ordered source child views and node owners up to the proximity phase
-/// for a freshly measured hierarchy with no edges. The optional authored scope
-/// ID cancels immediately after its child view acquires ownership.
+/// for a freshly measured hierarchy. The optional authored scope ID cancels
+/// after its child view acquires ownership, at child ordering's first poll.
 ///
 /// # Errors
-/// Returns invalid measurements, an unknown cancellation scope, or a graph
-/// that requires edge abduction.
+/// Returns invalid measurements or an unknown cancellation scope.
 pub fn placement_child_views_checkpoints(
     input: &Graph,
     cancel_on_scope: Option<&str>,
 ) -> Result<impl Serialize, Error> {
     let translated = LayoutGraph::translate(input)?;
-    if !translated.edges.is_empty() {
-        return Err(Error::UnsupportedGraph);
-    }
     let cancel_scope = cancel_on_scope
         .map(|id| {
             translated
@@ -176,7 +185,12 @@ pub fn placement_child_views_checkpoints(
     let mut views = HashMap::from([(root, 0)]);
     let cancelled = Cell::new(false);
     let poll = || cancelled.get().then_some(CancelReason::Cancelled);
-    let mut record = |arena: &GraphArena, scope: Option<usize>, phase, view, order: &[usize]| {
+    let mut record = |arena: &GraphArena,
+                      scope: Option<usize>,
+                      phase,
+                      view,
+                      order: &[usize],
+                      abductions: &[SourceEdgeAbduction]| {
         if let Some(view) = view {
             let next = views.len();
             views.entry(view).or_insert(next);
@@ -201,33 +215,117 @@ pub fn placement_child_views_checkpoints(
                     )
                 })
                 .collect(),
+            view_edges: view.map_or_else(Vec::new, |view| arena.view(view).edges.clone()),
+            endpoints: arena
+                .view(root)
+                .edges
+                .iter()
+                .map(|&slot| {
+                    let edge = &arena.ordered_graph.edges[slot];
+                    [id(edge.from), id(edge.to)]
+                })
+                .collect(),
+            incidence: arena
+                .view(root)
+                .nodes
+                .iter()
+                .map(|&node| arena.ordered_graph.nodes[node].incident_edges.clone())
+                .collect(),
+            abductions: abductions
+                .iter()
+                .map(|a| AbductionCheckpoint {
+                    edge: a.edge,
+                    original: [a.original_from.map(id), a.original_to.map(id)],
+                    current: [a.current_from.map(id), a.current_to.map(id)],
+                })
+                .collect(),
         });
     };
     let result = visit_child_views(
         &mut arena,
         root,
-        &ChildAbductions::new(),
         Cancellation::Poll(&poll),
         |arena, scope, boundary| {
-            let (phase, view, order) = match boundary {
-                Boundary::SingleNode => ("singleNode", None, &[][..]),
+            let (phase, view, order, abductions) = match boundary {
+                Boundary::SingleNode => ("singleNode", None, &[][..], &[][..]),
                 Boundary::ChildView(view) => {
                     if cancel_scope.is_some() && scope == cancel_scope {
                         cancelled.set(true);
                     }
-                    ("children", Some(view), &[][..])
+                    ("children", Some(view), &[][..], &[][..])
                 }
-                Boundary::ChildOrder(view, order) => ("order", Some(view), order),
-                Boundary::BeforeAssignNears(view) => ("beforeAssignNears", Some(view), &[][..]),
+                Boundary::EdgesAbducted(view, abductions) => {
+                    ("abducted", Some(view), &[][..], abductions)
+                }
+                Boundary::ChildOrder(view, order) => ("order", Some(view), order, &[][..]),
+                Boundary::BeforeAssignNears(view) => {
+                    ("beforeAssignNears", Some(view), &[][..], &[][..])
+                }
             };
-            record(arena, scope, phase, view, order);
+            record(arena, scope, phase, view, order, abductions);
         },
     );
-    record(&arena, None, "returned", None, &[]);
+    record(&arena, None, "returned", None, &[], &[]);
     let error = match result {
         Ok(()) => None,
         Err(ChildOrderError::Cancelled(error)) => Some(error.to_string()),
         Err(error) => return Err(error.into_layout_error()),
     };
     Ok(HierarchyTrace { checkpoints, error })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::limits::{WorkError, WorkErrorKind};
+
+    #[test]
+    fn cancellation_restores_edge_abductions_and_source_graph_owners() {
+        let input: Graph = serde_json::from_value(serde_json::json!({
+            "nodes": [
+                { "id": "container", "isGroup": true, "shape": "rect", "width": 100,
+                  "height": 100, "label": "", "labelWidth": 0, "labelHeight": 0 },
+                { "id": "nested", "parentId": "container", "isGroup": false, "shape": "rect",
+                  "width": 10, "height": 10, "label": "", "labelWidth": 0, "labelHeight": 0 },
+                { "id": "sibling", "isGroup": false, "shape": "rect", "width": 10,
+                  "height": 10, "label": "", "labelWidth": 0, "labelHeight": 0 },
+            ],
+            "edges": [{
+                "id": "edge", "source": "nested", "target": "sibling",
+                "sourceArrow": false, "targetArrow": true,
+                "label": "", "labelWidth": 0, "labelHeight": 0,
+            }],
+        }))
+        .unwrap();
+        let mut arena = GraphArena::from_layout_graph(LayoutGraph::translate(&input).unwrap());
+        let root = arena.root();
+        let incidence: Vec<_> = arena
+            .ordered_graph
+            .nodes
+            .iter()
+            .map(|node| node.incident_edges.clone())
+            .collect();
+
+        let error = visit_child_views(
+            &mut arena,
+            root,
+            Cancellation::Poll(&|| Some(CancelReason::Cancelled)),
+            |_, _, _| {},
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            ChildOrderError::Cancelled(WorkError {
+                location: "PlaceChildrenOrder",
+                kind: WorkErrorKind::Cancelled(CancelReason::Cancelled),
+            })
+        );
+        assert_eq!(arena.view(root).edges, [0]);
+        let edge = &arena.ordered_graph.edges[0];
+        assert_eq!((edge.from, edge.to), (1, 2));
+        for (&node, expected) in arena.view(root).nodes.iter().zip(incidence) {
+            assert_eq!(arena.node_state[node].graph, Some(root));
+            assert_eq!(arena.ordered_graph.nodes[node].incident_edges, expected);
+        }
+    }
 }

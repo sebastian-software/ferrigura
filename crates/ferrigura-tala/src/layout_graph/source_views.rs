@@ -9,6 +9,8 @@ use super::source_sequences::StepPaint;
 use super::{Direction, LayoutGraph};
 use crate::{Point, route_output::Anchor};
 
+mod abduction;
+pub(super) use abduction::Endpoint;
 mod clone;
 pub(crate) use clone::CloneError;
 mod preflight;

@@ -20,28 +20,49 @@ type sourcePlacementNode struct {
 	Height   float64
 }
 
+type sourcePlacementAbduction struct {
+	Edge     int       `json:"edge"`
+	Original [2]*int64 `json:"original"`
+	Current  [2]*int64 `json:"current"`
+}
+
 type sourcePlacementCheckpoint struct {
-	Phase  string     `json:"phase"`
-	Root   *int64     `json:"root"`
-	View   *int       `json:"view"`
-	Nodes  []int64    `json:"nodes"`
-	Order  []int64    `json:"order"`
-	Owners [][2]int64 `json:"owners"`
+	Phase      string                     `json:"phase"`
+	Root       *int64                     `json:"root"`
+	View       *int                       `json:"view"`
+	Nodes      []int64                    `json:"nodes"`
+	Order      []int64                    `json:"order"`
+	Owners     [][2]int64                 `json:"owners"`
+	ViewEdges  []int                      `json:"viewEdges"`
+	Endpoints  [][2]int64                 `json:"endpoints"`
+	Incidence  [][]int                    `json:"incidence"`
+	Abductions []sourcePlacementAbduction `json:"abductions"`
 }
 
 type sourcePlacementTrace struct {
+	edges        map[*layoutgraph.Edge]int
 	views        map[*layoutgraph.Graph]int
 	checkpoints  []sourcePlacementCheckpoint
 	cancelOnView *layoutgraph.Node
 	cancel       context.CancelFunc
 }
 
-func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, phase string, view *layoutgraph.Graph, order []*layoutgraph.Node) {
+func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Node, phase string, view *layoutgraph.Graph, order []*layoutgraph.Node, abductions []*layoutgraph.EdgeAbduction) {
 	trace, _ := ctx.Value(sourcePlacementTraceKey{}).(*sourcePlacementTrace)
 	if trace == nil {
 		return
 	}
-	checkpoint := sourcePlacementCheckpoint{Phase: phase, Nodes: []int64{}, Order: []int64{}, Owners: [][2]int64{}}
+	checkpoint := sourcePlacementCheckpoint{
+		Phase: phase, Nodes: []int64{}, Order: []int64{}, Owners: [][2]int64{},
+		ViewEdges: []int{}, Endpoints: [][2]int64{}, Incidence: [][]int{}, Abductions: []sourcePlacementAbduction{},
+	}
+	nodeID := func(node *layoutgraph.Node) *int64 {
+		if node == nil {
+			return nil
+		}
+		value := int64(node.ID)
+		return &value
+	}
 	if root != nil {
 		id := int64(root.ID)
 		checkpoint.Root = &id
@@ -56,6 +77,9 @@ func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layou
 		for _, node := range view.Nodes {
 			checkpoint.Nodes = append(checkpoint.Nodes, int64(node.ID))
 		}
+		for _, edge := range view.Edges {
+			checkpoint.ViewEdges = append(checkpoint.ViewEdges, trace.edges[edge])
+		}
 	}
 	for _, node := range order {
 		checkpoint.Order = append(checkpoint.Order, int64(node.ID))
@@ -66,6 +90,21 @@ func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layou
 			panic("unexpected node owner")
 		}
 		checkpoint.Owners = append(checkpoint.Owners, [2]int64{int64(node.ID), int64(owner)})
+		incidence := []int{}
+		for _, edge := range node.Edges {
+			incidence = append(incidence, trace.edges[edge])
+		}
+		checkpoint.Incidence = append(checkpoint.Incidence, incidence)
+	}
+	for _, edge := range g.Edges {
+		checkpoint.Endpoints = append(checkpoint.Endpoints, [2]int64{int64(edge.From.ID), int64(edge.To.ID)})
+	}
+	for _, a := range abductions {
+		checkpoint.Abductions = append(checkpoint.Abductions, sourcePlacementAbduction{
+			Edge:     trace.edges[a.Edge],
+			Original: [2]*int64{nodeID(a.OriginallyFrom), nodeID(a.OriginallyTo)},
+			Current:  [2]*int64{nodeID(a.CurrentFrom), nodeID(a.CurrentTo)},
+		})
 	}
 	trace.checkpoints = append(trace.checkpoints, checkpoint)
 	if trace.cancelOnView != nil && root == trace.cancelOnView && phase == "children" {
@@ -81,6 +120,7 @@ func TestSourcePlacementHierarchyTrace(t *testing.T) {
 	var inputs []struct {
 		Graph struct {
 			Nodes []sourcePlacementNode
+			Edges []struct{ Source, Target string }
 		}
 		CancelOnScope string
 	}
@@ -94,7 +134,12 @@ func TestSourcePlacementHierarchyTrace(t *testing.T) {
 		}
 
 		graph := layoutgraph.NewGraph()
-		trace := &sourcePlacementTrace{views: map[*layoutgraph.Graph]int{graph: 0}, checkpoints: []sourcePlacementCheckpoint{}}
+		nodes := map[string]*layoutgraph.Node{}
+		trace := &sourcePlacementTrace{
+			views:       map[*layoutgraph.Graph]int{graph: 0},
+			edges:       map[*layoutgraph.Edge]int{},
+			checkpoints: []sourcePlacementCheckpoint{},
+		}
 		var addChildren func(*layoutgraph.Node, string, string)
 		addChildren = func(parent *layoutgraph.Node, parentID, path string) {
 			for _, child := range byParent[parentID] {
@@ -103,6 +148,7 @@ func TestSourcePlacementHierarchyTrace(t *testing.T) {
 				_, _ = hash.Write([]byte(key))
 				node := layoutgraph.NewNode(layoutgraph.EntityID(hash.Sum32()), child.Width, child.Height)
 				graph.AddNewNodeToContainer(parent, node)
+				nodes[child.ID] = node
 				if child.ID == input.CancelOnScope {
 					trace.cancelOnView = node
 				}
@@ -110,6 +156,12 @@ func TestSourcePlacementHierarchyTrace(t *testing.T) {
 			}
 		}
 		addChildren(nil, "", "")
+		for index, inputEdge := range input.Graph.Edges {
+			edge := graph.Connect(nodes[inputEdge.Source], nodes[inputEdge.Target])
+			edge.ID = layoutgraph.EntityID(index + 1)
+			edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+			trace.edges[edge] = index
+		}
 		ctx := context.WithValue(context.Background(), sourcePlacementTraceKey{}, trace)
 		if trace.cancelOnView != nil {
 			ctx, trace.cancel = context.WithCancel(ctx)
@@ -119,7 +171,7 @@ func TestSourcePlacementHierarchyTrace(t *testing.T) {
 		if trace.cancelOnView != nil {
 			trace.cancel()
 			requireCanceledAt(t, err, "PlaceChildrenOrder")
-			if last := trace.checkpoints[len(trace.checkpoints)-1]; last.Phase != "children" || *last.Root != int64(trace.cancelOnView.ID) {
+			if last := trace.checkpoints[len(trace.checkpoints)-1]; last.Phase != "abducted" || *last.Root != int64(trace.cancelOnView.ID) {
 				t.Fatalf("cancellation checkpoint = %+v", last)
 			}
 			text := err.Error()
@@ -132,7 +184,7 @@ func TestSourcePlacementHierarchyTrace(t *testing.T) {
 				t.Fatalf("node %d owner was left assigned to a temporary view", node.ID)
 			}
 		}
-		traceSourcePlacement(ctx, graph, nil, "returned", nil, nil)
+		traceSourcePlacement(ctx, graph, nil, "returned", nil, nil, nil)
 		encoded, err := json.Marshal(struct {
 			Checkpoints []sourcePlacementCheckpoint `json:"checkpoints"`
 			Error       *string                     `json:"error"`

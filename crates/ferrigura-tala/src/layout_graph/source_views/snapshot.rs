@@ -366,8 +366,8 @@ impl GraphArena {
                 for node in [
                     abduction.original_from,
                     abduction.original_to,
-                    Some(abduction.current_from),
-                    Some(abduction.current_to),
+                    abduction.current_from,
+                    abduction.current_to,
                 ] {
                     objects.node(node, work)?;
                 }

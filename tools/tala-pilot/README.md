@@ -155,9 +155,9 @@ argument the pilot replays terminal coordinate normalization.
 ### Source placement child views
 
 The source driver visits nested containers using TALA's authored children and
-placement order. The checkpoint compares node and view identity up to the
-proximity phase, including owner restoration after cancellation in a nested
-container.
+placement order. The checkpoint compares node and view identity, temporarily
+rebound edge endpoints, and incidence order up to the proximity phase. It
+also checks restoration after cancellation in a nested container.
 
 ```sh
 node tools/tala-pilot/check-source-placement-hierarchy.mjs \

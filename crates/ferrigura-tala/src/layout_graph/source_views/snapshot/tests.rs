@@ -47,8 +47,8 @@ fn fixture(capacity: usize) -> GraphArena {
             edge: 1,
             original_from: Some(7),
             original_to: None,
-            current_from: 7,
-            current_to: 6,
+            current_from: Some(7),
+            current_to: Some(6),
         }],
     });
     arena.sequences_mut(root).insert(5, SequenceId(0));
