@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-11-28T09:54:20.889Z",
+  "capturedAt": "2026-11-28T14:46:40.767Z",
   "platform": "darwin",
   "architecture": "arm64",
   "system": "27.2.0",
@@ -9,7 +9,7 @@
   "warmup": 10,
   "samples": 50,
   "ferrigura": {
-    "baseline": "e743e1c99daa7d6ad8dcfbc34e432b5c06f13abe",
+    "baseline": "04ce26c83a63b6f02c7913967c54c607a5abff6c",
     "version": "0.10.0",
     "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
     "profile": "release",
@@ -26,14 +26,14 @@
     {
       "fixture": "library-architecture.mmd",
       "elkLayout": {
-        "medianNs": 509208.5,
-        "p95Ns": 575667,
-        "residentBytes": 8388608
+        "medianNs": 416104.5,
+        "p95Ns": 549000,
+        "residentBytes": 8601600
       },
       "elkRender": {
-        "medianNs": 699187.5,
-        "p95Ns": 720000,
-        "residentBytes": 9240576
+        "medianNs": 749625.5,
+        "p95Ns": 927167,
+        "residentBytes": 9666560
       },
       "talaLayout": {
         "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
@@ -42,130 +42,134 @@
         "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
       },
       "goLayout": {
-        "medianNs": 8657833,
-        "p95Ns": 9076459,
-        "residentBytes": 27590656
+        "medianNs": 9057813,
+        "p95Ns": 9691250,
+        "residentBytes": 28065792
       }
     },
     {
       "fixture": "native-boundary.mmd",
       "elkLayout": {
-        "medianNs": 62958,
-        "p95Ns": 64458,
-        "residentBytes": 7864320
+        "medianNs": 66666.5,
+        "p95Ns": 68875,
+        "residentBytes": 7946240
       },
       "elkRender": {
-        "medianNs": 122187.5,
-        "p95Ns": 127000,
-        "residentBytes": 8929280
+        "medianNs": 133145.5,
+        "p95Ns": 138000,
+        "residentBytes": 9043968
       },
       "talaLayout": {
-        "medianNs": 1083.5,
-        "p95Ns": 1208,
-        "residentBytes": 6225920
+        "medianNs": 3125,
+        "p95Ns": 3417,
+        "residentBytes": 6488064
       },
       "talaRender": {
-        "medianNs": 53104.5,
-        "p95Ns": 54708,
-        "residentBytes": 7553024
+        "medianNs": 59916,
+        "p95Ns": 61292,
+        "residentBytes": 7749632
       },
       "goLayout": {
-        "medianNs": 1955125,
-        "p95Ns": 2475084,
-        "residentBytes": 25591808
+        "medianNs": 2078479.5,
+        "p95Ns": 2610083,
+        "residentBytes": 25690112
       }
     },
     {
       "fixture": "native-loop.mmd",
       "elkLayout": {
-        "medianNs": 23292,
-        "p95Ns": 27333,
-        "residentBytes": 7684096
+        "medianNs": 24375,
+        "p95Ns": 28750,
+        "residentBytes": 7831552
       },
       "elkRender": {
-        "medianNs": 79416.5,
-        "p95Ns": 81708,
-        "residentBytes": 8830976
+        "medianNs": 79208.5,
+        "p95Ns": 84000,
+        "residentBytes": 9027584
       },
       "talaLayout": {
-        "medianNs": 750,
-        "p95Ns": 958,
-        "residentBytes": 6144000
+        "medianNs": 1958,
+        "p95Ns": 2250,
+        "residentBytes": 6488064
       },
       "talaRender": {
-        "medianNs": 46312.5,
-        "p95Ns": 49917,
-        "residentBytes": 7651328
+        "medianNs": 50146,
+        "p95Ns": 56625,
+        "residentBytes": 7798784
       },
       "goLayout": {
-        "medianNs": 209354.5,
-        "p95Ns": 624500,
-        "residentBytes": 23281664
+        "medianNs": 226146,
+        "p95Ns": 325000,
+        "residentBytes": 23248896
       }
     },
     {
       "fixture": "native-parallel.mmd",
       "elkLayout": {
-        "medianNs": 49500,
-        "p95Ns": 53167,
-        "residentBytes": 7700480
+        "medianNs": 51166.5,
+        "p95Ns": 53875,
+        "residentBytes": 7946240
       },
       "elkRender": {
-        "medianNs": 118604.5,
-        "p95Ns": 120959,
-        "residentBytes": 8781824
+        "medianNs": 122812,
+        "p95Ns": 125333,
+        "residentBytes": 9109504
       },
       "talaLayout": {
-        "medianNs": 2750,
-        "p95Ns": 2959,
-        "residentBytes": 6193152
+        "medianNs": 4687.5,
+        "p95Ns": 5042,
+        "residentBytes": 6488064
       },
       "talaRender": {
-        "medianNs": 65583.5,
-        "p95Ns": 66458,
-        "residentBytes": 7618560
+        "medianNs": 70042,
+        "p95Ns": 73333,
+        "residentBytes": 7946240
       },
       "goLayout": {
-        "medianNs": 1590292,
-        "p95Ns": 2042084,
-        "residentBytes": 25821184
+        "medianNs": 1667271,
+        "p95Ns": 2213917,
+        "residentBytes": 25886720
       }
     },
     {
       "fixture": "observatory-services.mmd",
       "elkLayout": {
-        "medianNs": 329729.5,
-        "p95Ns": 352250,
-        "residentBytes": 8290304
+        "medianNs": 324812.5,
+        "p95Ns": 338084,
+        "residentBytes": 8437760
       },
       "elkRender": {
-        "medianNs": 623146,
-        "p95Ns": 667541,
-        "residentBytes": 9371648
+        "medianNs": 649729,
+        "p95Ns": 698167,
+        "residentBytes": 9748480
       },
       "talaLayout": {
-        "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
+        "medianNs": 25603250,
+        "p95Ns": 28333584,
+        "residentBytes": 10125312
       },
       "talaRender": {
-        "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
+        "medianNs": 25459958.5,
+        "p95Ns": 28266333,
+        "residentBytes": 12484608
       },
       "goLayout": {
-        "medianNs": 18127166.5,
-        "p95Ns": 19121875,
-        "residentBytes": 28753920
+        "medianNs": 17899625,
+        "p95Ns": 18716750,
+        "residentBytes": 27492352
       }
     },
     {
       "fixture": "publishing-flow.mmd",
       "elkLayout": {
-        "medianNs": 132271,
-        "p95Ns": 136083,
-        "residentBytes": 7979008
+        "medianNs": 131083,
+        "p95Ns": 134875,
+        "residentBytes": 8290304
       },
       "elkRender": {
-        "medianNs": 391917,
-        "p95Ns": 445459,
-        "residentBytes": 9338880
+        "medianNs": 384583,
+        "p95Ns": 411375,
+        "residentBytes": 9584640
       },
       "talaLayout": {
         "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
@@ -174,22 +178,22 @@
         "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
       },
       "goLayout": {
-        "medianNs": 11873021,
-        "p95Ns": 12734041,
-        "residentBytes": 27557888
+        "medianNs": 11881021,
+        "p95Ns": 12670000,
+        "residentBytes": 27820032
       }
     },
     {
       "fixture": "service-mesh.mmd",
       "elkLayout": {
-        "medianNs": 2053479.5,
-        "p95Ns": 2244709,
-        "residentBytes": 9191424
+        "medianNs": 1930041,
+        "p95Ns": 2093666,
+        "residentBytes": 9256960
       },
       "elkRender": {
-        "medianNs": 3246333.5,
-        "p95Ns": 3449708,
-        "residentBytes": 10010624
+        "medianNs": 3122688,
+        "p95Ns": 3500875,
+        "residentBytes": 10846208
       },
       "talaLayout": {
         "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
@@ -198,33 +202,37 @@
         "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
       },
       "goLayout": {
-        "medianNs": 73753646,
-        "p95Ns": 75560791,
-        "residentBytes": 32243712
+        "medianNs": 72372083.5,
+        "p95Ns": 73985209,
+        "residentBytes": 33439744
       }
     },
     {
       "fixture": "workshop-edges.mmd",
       "elkLayout": {
-        "medianNs": 83125,
-        "p95Ns": 91792,
-        "residentBytes": 8044544
+        "medianNs": 82937,
+        "p95Ns": 85416,
+        "residentBytes": 8192000
       },
       "elkRender": {
-        "medianNs": 249083.5,
-        "p95Ns": 386750,
-        "residentBytes": 9142272
+        "medianNs": 246916.5,
+        "p95Ns": 250416,
+        "residentBytes": 9437184
       },
       "talaLayout": {
-        "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
+        "medianNs": 4690854,
+        "p95Ns": 5108542,
+        "residentBytes": 8994816
       },
       "talaRender": {
-        "error": "Error: Layout(\"this graph is outside the experimental TALA port; select ELK for this diagram\")"
+        "medianNs": 4902646,
+        "p95Ns": 6798333,
+        "residentBytes": 10223616
       },
       "goLayout": {
-        "medianNs": 4203229,
-        "p95Ns": 4742042,
-        "residentBytes": 26214400
+        "medianNs": 4237666.5,
+        "p95Ns": 4610625,
+        "residentBytes": 26345472
       }
     }
   ]

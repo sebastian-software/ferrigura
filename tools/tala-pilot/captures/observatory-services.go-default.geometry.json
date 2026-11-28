@@ -1,0 +1,242 @@
+{
+  "nodes": [
+    {
+      "id": "control",
+      "x": 0,
+      "y": 7,
+      "width": 152,
+      "height": 68
+    },
+    {
+      "id": "antenna",
+      "x": 124,
+      "y": 138,
+      "width": 152,
+      "height": 68
+    },
+    {
+      "id": "sampler",
+      "x": 372,
+      "y": 200,
+      "width": 152,
+      "height": 41
+    },
+    {
+      "id": "store",
+      "x": 372,
+      "y": 324,
+      "width": 152,
+      "height": 68
+    },
+    {
+      "id": "quality",
+      "x": 62,
+      "y": 324,
+      "width": 152,
+      "height": 68
+    },
+    {
+      "id": "archive",
+      "x": 372,
+      "y": 516,
+      "width": 152,
+      "height": 68
+    },
+    {
+      "id": "calendar",
+      "x": 248,
+      "y": 14,
+      "width": 152,
+      "height": 41
+    }
+  ],
+  "edges": [
+    {
+      "id": "L_control_antenna_0",
+      "points": [
+        {
+          "x": 152,
+          "y": 57
+        },
+        {
+          "x": 200,
+          "y": 57
+        },
+        {
+          "x": 200,
+          "y": 138
+        }
+      ],
+      "label": {
+        "x": 243.5,
+        "y": 73.5
+      },
+      "labelWidth": 75,
+      "labelHeight": 21
+    },
+    {
+      "id": "L_antenna_sampler_0",
+      "points": [
+        {
+          "x": 276,
+          "y": 169
+        },
+        {
+          "x": 448,
+          "y": 169
+        },
+        {
+          "x": 448,
+          "y": 200
+        }
+      ],
+      "label": {
+        "x": 377.5,
+        "y": 152.5
+      },
+      "labelWidth": 63,
+      "labelHeight": 21
+    },
+    {
+      "id": "L_sampler_store_0",
+      "points": [
+        {
+          "x": 448,
+          "y": 241
+        },
+        {
+          "x": 448,
+          "y": 324
+        }
+      ],
+      "label": {
+        "x": 484.5,
+        "y": 282.5
+      },
+      "labelWidth": 61,
+      "labelHeight": 21
+    },
+    {
+      "id": "L_store_quality_0",
+      "points": [
+        {
+          "x": 372,
+          "y": 358
+        },
+        {
+          "x": 214,
+          "y": 358
+        }
+      ],
+      "label": {
+        "x": 293.5,
+        "y": 374.5
+      },
+      "labelWidth": 99,
+      "labelHeight": 21
+    },
+    {
+      "id": "L_quality_control_0",
+      "points": [
+        {
+          "x": 93,
+          "y": 324
+        },
+        {
+          "x": 93,
+          "y": 75
+        }
+      ],
+      "label": {
+        "x": 45.5,
+        "y": 199.5
+      },
+      "labelWidth": 83,
+      "labelHeight": 21
+    },
+    {
+      "id": "L_store_archive_0",
+      "points": [
+        {
+          "x": 448,
+          "y": 392
+        },
+        {
+          "x": 448,
+          "y": 516
+        }
+      ],
+      "label": {
+        "x": 490,
+        "y": 454.5
+      },
+      "labelWidth": 72,
+      "labelHeight": 21
+    },
+    {
+      "id": "L_quality_archive_0",
+      "points": [
+        {
+          "x": 138,
+          "y": 392
+        },
+        {
+          "x": 138,
+          "y": 550
+        },
+        {
+          "x": 372,
+          "y": 550
+        }
+      ],
+      "label": {
+        "x": 176,
+        "y": 533.5
+      },
+      "labelWidth": 64,
+      "labelHeight": 21
+    },
+    {
+      "id": "L_control_calendar_0",
+      "points": [
+        {
+          "x": 152,
+          "y": 27
+        },
+        {
+          "x": 248,
+          "y": 27
+        }
+      ],
+      "label": {
+        "x": 200,
+        "y": 10.5
+      },
+      "labelWidth": 76,
+      "labelHeight": 21
+    },
+    {
+      "id": "L_calendar_antenna_0",
+      "points": [
+        {
+          "x": 248,
+          "y": 40
+        },
+        {
+          "x": 200,
+          "y": 40
+        },
+        {
+          "x": 200,
+          "y": 138
+        }
+      ],
+      "label": {
+        "x": 242,
+        "y": 101.5
+      },
+      "labelWidth": 72,
+      "labelHeight": 21
+    }
+  ]
+}

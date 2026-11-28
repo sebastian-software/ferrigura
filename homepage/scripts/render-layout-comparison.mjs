@@ -13,7 +13,13 @@ const data = new URL('../app/data/layout-comparison.json', import.meta.url);
 const assets = new URL('../public/layout-comparison/', import.meta.url);
 const captures = fileURLToPath(new URL('tools/tala-pilot/captures/', repository));
 const check = process.argv.includes('--check');
-const nativeCases = new Set(['native-loop', 'native-boundary', 'native-parallel']);
+const nativeDefaultCases = ['observatory-services', 'workshop-edges'];
+const nativeCases = new Set([
+  ...nativeDefaultCases,
+  'native-loop',
+  'native-boundary',
+  'native-parallel',
+]);
 const temporary = await mkdtemp(join(tmpdir(), 'ferrigura-layouts-'));
 
 function run(command, args) {
@@ -56,6 +62,7 @@ try {
     captures,
     '--out',
     temporary,
+    ...nativeDefaultCases.flatMap((id) => ['--default-case', id]),
   ]);
   const samples = JSON.parse(await readFile(join(temporary, 'metrics.json'), 'utf8'));
   if (!check) await mkdir(assets, { recursive: true });
@@ -82,7 +89,7 @@ try {
       groups: measured.nodes.filter(({ isGroup }) => isGroup).length,
       edges: measured.edges.length,
       elk: results[0],
-      tala: results[1],
+      tala: native ? { ...results[1], engine: 'tala', name: 'TALA in Rust' } : results[1],
     });
   }
   const pin = await readFile(new URL('tools/tala-pilot/reference/build.sh', repository), 'utf8');

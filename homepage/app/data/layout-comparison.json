@@ -71,7 +71,7 @@
       "id": "observatory-services",
       "title": "Observatory services",
       "source": "flowchart LR\n  control[\"Control room\"] -->|observe| antenna[\"Antenna\"]\n  antenna -->|signal| sampler[\"Signal sampler\"]\n  sampler -->|batch| store[\"Data store\"]\n  store -->|latest batch| quality[\"Quality monitor\"]\n  quality -->|resample| control\n  store -->|catalog| archive[\"Archive\"]\n  quality -->|status| archive\n  control -->|forecast| calendar[\"Night schedule\"]\n  calendar -->|window| antenna\n",
-      "native": false,
+      "native": true,
       "nodes": 7,
       "groups": 0,
       "edges": 9,
@@ -88,23 +88,23 @@
         "height": 188
       },
       "tala": {
-        "engine": "go",
-        "name": "TALA (Go reference)",
-        "crossings": 1,
-        "bends": 7,
-        "length": 1829,
+        "engine": "tala",
+        "name": "TALA in Rust",
+        "crossings": 0,
+        "bends": 4,
+        "length": 1580,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 674,
-        "height": 580
+        "width": 540,
+        "height": 600
       }
     },
     {
       "id": "workshop-edges",
       "title": "Workshop controls",
       "source": "flowchart LR\n  sensor[\"Temperature sensor\"] -->|reading| panel[\"Control panel\"]\n  sensor -->|low battery| panel\n  panel -->|retry| panel\n  checklist[\"Opening checklist\"] --> lights[\"Shop lights\"]\n  clock[\"Wall clock\"]\n",
-      "native": false,
+      "native": true,
       "nodes": 5,
       "groups": 0,
       "edges": 4,
@@ -121,8 +121,8 @@
         "height": 307
       },
       "tala": {
-        "engine": "go",
-        "name": "TALA (Go reference)",
+        "engine": "tala",
+        "name": "TALA in Rust",
         "crossings": 0,
         "bends": 3,
         "length": 584,
@@ -154,8 +154,8 @@
         "height": 57
       },
       "tala": {
-        "engine": "go",
-        "name": "TALA (Go reference)",
+        "engine": "tala",
+        "name": "TALA in Rust",
         "crossings": 0,
         "bends": 3,
         "length": 168,
@@ -187,8 +187,8 @@
         "height": 153
       },
       "tala": {
-        "engine": "go",
-        "name": "TALA (Go reference)",
+        "engine": "tala",
+        "name": "TALA in Rust",
         "crossings": 0,
         "bends": 0,
         "length": 160,
@@ -220,8 +220,8 @@
         "height": 84
       },
       "tala": {
-        "engine": "go",
-        "name": "TALA (Go reference)",
+        "engine": "tala",
+        "name": "TALA in Rust",
         "crossings": 0,
         "bends": 0,
         "length": 300,

@@ -33,7 +33,10 @@ node tools/tala-pilot/check-normalization.mjs \
 ```
 
 Open `/tmp/ferrigura-tala-preview/index.html` for the diagrams, source,
-measurements, and raw SVG links.
+measurements, and raw SVG links. The comparison generator accepts repeated
+`--default-case <id>` arguments for fixtures captured with the default seed
+plan. With an offline capture directory it reads `<id>.go-default.geometry.json`
+for those fixtures.
 
 ## Regenerate from Go and check the mixed layout
 
