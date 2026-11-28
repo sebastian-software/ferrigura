@@ -35,7 +35,7 @@ try {
       '-count=1',
       `-overlay=${overlay}`,
       '-run',
-      '^TestPilotSourceSequenceKernels$',
+      '^TestPilotSource(SequenceKernels|AddSequences)$',
       '-v',
       `./${packageName}`,
     ],
@@ -57,6 +57,20 @@ try {
     assert.deepEqual(actual[index], expected, name);
   }
   console.log(`${cases.length} ordered step discovery and vessel geometry comparisons matched Go.`);
+  const stagePrefix = 'TALA_SOURCE_ADD_SEQUENCES ';
+  const stages = observed
+    .split('\n')
+    .flatMap((line) =>
+      line.startsWith(stagePrefix) ? [JSON.parse(line.slice(stagePrefix.length))] : []
+    );
+  assert.equal(stages.length, 8);
+  for (const { name, input, expected } of stages) {
+    const actual = JSON.parse(
+      execFileSync(resolve(values.rust), ['--source-add-sequences'], { ...options, input })
+    );
+    assert.deepEqual(actual, expected, name);
+  }
+  console.log(`${stages.length} complete AddSequences topology and next RNG states matched Go.`);
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

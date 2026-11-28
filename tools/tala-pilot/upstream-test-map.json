@@ -132,8 +132,23 @@
   "internal/grouping/clusters_test.go#TestMultipleSharedAdjacent": [
     "layout_graph::leaf_clusters::tests::multiple_shared_adjacent"
   ],
+  "internal/grouping/sequences_correctness_test.go#TestAddSequencesReservesOrdinaryNodeIDs": [
+    "layout_graph::source_sequences::stage::tests::add_sequences_reserves_an_ordinary_id_without_drawing_again"
+  ],
+  "internal/grouping/sequences_correctness_test.go#TestBuildSequenceCanReuseRememberedSteps": [
+    "layout_graph::source_sequences::stage::tests::build_sequence_uses_remembered_steps_without_defining_edges"
+  ],
   "internal/grouping/sequences_correctness_test.go#TestIdentifySequencesDoesNotRediscoverRememberedSteps": [
     "layout_graph::source_sequences::discovery::tests::remembered_inactive_steps_are_not_rediscovered"
+  ],
+  "internal/grouping/sequences_regression_test.go#TestBuildSequence": [
+    "layout_graph::source_sequences::stage::tests::build_sequence_stays_unpositioned_until_steps_are_positioned"
+  ],
+  "internal/grouping/sequences_regression_test.go#TestBuildSequenceUsesPositionedSteps": [
+    "layout_graph::source_sequences::stage::tests::build_sequence_uses_minimum_positioned_step_coordinates"
+  ],
+  "internal/grouping/sequences_test.go#TestAbductSequenceEdgesRetainsGraphOrder": [
+    "layout_graph::source_sequences::stage::tests::abduct_sequence_edges_retains_graph_and_original_endpoint_order"
   ],
   "internal/grouping/sequences_test.go#TestIdentifySequencesSkipsRememberedInactiveSteps": [
     "layout_graph::source_sequences::discovery::tests::remembered_inactive_steps_are_not_rediscovered"

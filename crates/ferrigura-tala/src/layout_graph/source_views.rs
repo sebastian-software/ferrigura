@@ -3,6 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde::Deserialize;
+
+use super::source_sequences::StepPaint;
 use super::{Direction, LayoutGraph};
 use crate::Point;
 
@@ -26,6 +29,7 @@ pub(crate) struct GraphArena {
     pub(crate) cluster_records: Vec<ClusterView>,
     pub(crate) sequence_records: Vec<SequenceView>,
     pub(crate) tree_records: Vec<TreeView>,
+    pub(crate) sequence_edge_facts: HashMap<usize, SequenceEdgeFacts>,
     views: Vec<GraphView>,
     tables: GraphTables,
 }
@@ -42,6 +46,9 @@ pub(crate) struct NodeState {
     pub(crate) is_container: bool,
     pub(crate) margin: [f64; 4],
     pub(crate) padding: [f64; 4],
+    pub(crate) is_sequence_step: bool,
+    pub(crate) invisible: bool,
+    pub(crate) step_paint: Option<StepPaint>,
 }
 
 #[derive(Default)]
@@ -142,9 +149,33 @@ pub(crate) struct ClusterView {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct SequenceId(pub(crate) usize);
 
+#[derive(Default)]
 pub(crate) struct SequenceView {
     pub(crate) vessel: Option<usize>,
     pub(crate) nodes: Vec<usize>,
+    pub(crate) container: Option<usize>,
+    pub(crate) owner: Option<ViewId>,
+    pub(crate) abductions: Vec<SourceEdgeAbduction>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SourceEdgeAbduction {
+    pub(crate) edge: usize,
+    pub(crate) original_from: Option<usize>,
+    pub(crate) original_to: Option<usize>,
+    pub(crate) current_from: usize,
+    pub(crate) current_to: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct SequenceEdgeFacts {
+    pub(crate) keep_explicit: bool,
+    pub(crate) invisible: bool,
+    pub(crate) table_column: bool,
+    pub(crate) arrow_captioned: bool,
+    pub(crate) styled: bool,
+    pub(crate) nonstandard_arrowhead: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -163,10 +194,12 @@ impl GraphArena {
     /// nodes or edges. Generated entities can occupy additional arena slots.
     pub(crate) fn from_layout_graph(ordered_graph: LayoutGraph) -> Self {
         let mut arena = Self {
-            node_state: (0..ordered_graph.nodes.len())
-                .map(|slot| NodeState {
-                    is_container: !ordered_graph.nodes[slot].children.is_empty(),
+            node_state: ordered_graph
+                .nodes
+                .iter()
+                .map(|node| NodeState {
                     graph: Some(ViewId(0)),
+                    is_container: !node.children.is_empty(),
                     ..NodeState::default()
                 })
                 .collect(),
@@ -175,6 +208,7 @@ impl GraphArena {
             cluster_records: Vec::new(),
             sequence_records: Vec::new(),
             tree_records: Vec::new(),
+            sequence_edge_facts: HashMap::new(),
             views: Vec::new(),
             tables: GraphTables::default(),
         };
@@ -258,6 +292,51 @@ impl GraphArena {
         self.views[view.0].entities.sequences = self.tables.sequences.insert(entries);
     }
 
+    pub(crate) fn directions(&self, view: ViewId) -> &HashMap<Option<usize>, Direction> {
+        self.tables
+            .directions
+            .get(self.view(view).entities.directions)
+    }
+
+    pub(crate) fn clusters(&self, view: ViewId) -> &HashMap<usize, ClusterId> {
+        self.tables.clusters.get(self.view(view).entities.clusters)
+    }
+
+    pub(crate) fn trees(&self, view: ViewId) -> &HashMap<Option<usize>, Vec<TreeId>> {
+        self.tables.trees.get(self.view(view).entities.trees)
+    }
+
+    pub(crate) fn checkpoint_sequence_topology(&self, view: ViewId) -> SequenceTopology {
+        let active = self.view(view);
+        let entities = active.entities;
+        SequenceTopology {
+            graph: self.ordered_graph.clone(),
+            node_state: self.node_state.clone(),
+            nodes: active.nodes.clone(),
+            edges: active.edges.clone(),
+            containers: self.containers(view).clone(),
+            container_table: entities.containers,
+            sequence_table: entities.sequences,
+            sequence_tables_len: self.tables.sequences.0.len(),
+            sequences_len: self.sequence_records.len(),
+        }
+    }
+
+    pub(crate) fn restore_sequence_topology(&mut self, view: ViewId, snapshot: SequenceTopology) {
+        self.ordered_graph = snapshot.graph;
+        self.node_state = snapshot.node_state;
+        self.sequence_records.truncate(snapshot.sequences_len);
+        self.tables
+            .sequences
+            .0
+            .truncate(snapshot.sequence_tables_len);
+        *self.tables.containers.get_mut(snapshot.container_table) = snapshot.containers;
+        let active = self.view_mut(view);
+        active.nodes = snapshot.nodes;
+        active.edges = snapshot.edges;
+        active.entities.sequences = snapshot.sequence_table;
+    }
+
     /// Copies the graph-owned table handles and root hierarchy flag. The
     /// target's active node/edge slices and cell size belong to its view.
     pub(crate) fn copy_entities_from(&mut self, target: ViewId, source: ViewId) {
@@ -277,4 +356,18 @@ impl GraphArena {
             ..GraphView::default()
         }
     }
+}
+
+/// The sequence stage writes one active view and container table. It replaces
+/// the sequence table and appends records, leaving the detached table intact.
+pub(crate) struct SequenceTopology {
+    graph: LayoutGraph,
+    node_state: Vec<NodeState>,
+    nodes: Vec<usize>,
+    edges: Vec<usize>,
+    containers: ContainerMap,
+    container_table: usize,
+    sequence_table: usize,
+    sequence_tables_len: usize,
+    sequences_len: usize,
 }

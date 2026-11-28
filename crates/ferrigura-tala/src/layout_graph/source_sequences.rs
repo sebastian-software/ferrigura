@@ -11,4 +11,9 @@ pub use discovery::{StepGraph, StepNode, StepTransition, identify_sequences};
 pub use geometry::{SequenceGeometry, StepBody, build_sequence_geometry, sequence_advance};
 
 mod presentation;
+mod probe;
+mod stage;
 pub use presentation::{StepPaint, StepPresentation, compatible_step_geometry};
+
+pub use probe::{AddSequencesCapture, AddSequencesRequest, add_sequences_checkpoint};
+pub(crate) use stage::add_sequences;

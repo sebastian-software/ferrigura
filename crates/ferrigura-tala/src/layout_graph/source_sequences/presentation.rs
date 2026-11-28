@@ -92,6 +92,33 @@ impl Decoration {
 }
 
 impl StepPresentation {
+    pub(super) fn from_layout(
+        node: &crate::layout_graph::LayoutNode,
+        state: &crate::layout_graph::source_views::NodeState,
+    ) -> Self {
+        Self {
+            body: StepBody {
+                top_left: state.top_left,
+                width: node.width,
+                height: node.height,
+                desired_width: node.desired_width,
+            },
+            desired_height: node.desired_height,
+            label: node
+                .label
+                .as_ref()
+                .zip(node.packing_decoration.label_position)
+                .map(|(label, position)| Caption {
+                    position,
+                    text: label.text.clone(),
+                    width: label.width,
+                    height: label.height,
+                }),
+            icon_position: node.packing_decoration.icon_position,
+            paint: state.step_paint,
+        }
+    }
+
     fn decorations(&self, owner: usize, body: Box) -> [Option<Decoration>; 2] {
         let label = self.label.as_ref().and_then(|label| {
             let mut decoration =

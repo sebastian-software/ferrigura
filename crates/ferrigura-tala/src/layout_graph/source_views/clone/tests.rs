@@ -58,6 +58,7 @@ fn clone_rejects_cluster_and_sequence_vessel_key_mismatch() {
             original.sequence_records.push(SequenceView {
                 vessel: Some(1),
                 nodes: vec![2, 3],
+                ..SequenceView::default()
             });
             original.sequences_mut(root).insert(0, SequenceId(0));
         } else {
@@ -163,6 +164,7 @@ fn clone_rebinds_groups_and_trees_and_keeps_only_active_nodes() {
     original.sequence_records.push(SequenceView {
         vessel: Some(4),
         nodes: vec![5, 6],
+        ..SequenceView::default()
     });
     original.sequences_mut(root).insert(4, SequenceId(0));
     original.tree_records.push(TreeView {
@@ -245,6 +247,7 @@ fn clone_preserves_shared_inactive_group_vessel_as_hub_spoke() {
     original.sequence_records.push(SequenceView {
         vessel: Some(3),
         nodes: vec![1, 2],
+        ..SequenceView::default()
     });
     original.sequences_mut(root).insert(3, SequenceId(0));
     original

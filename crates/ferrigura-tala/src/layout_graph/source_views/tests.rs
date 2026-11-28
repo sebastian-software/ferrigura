@@ -80,6 +80,7 @@ fn make_shared_rows(arena: &mut GraphArena) {
     arena.sequence_records.push(SequenceView {
         vessel: Some(5),
         nodes: Vec::new(),
+        ..SequenceView::default()
     });
     arena.sequences_mut(root).insert(5, SequenceId(0));
 }

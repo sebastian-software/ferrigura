@@ -4,6 +4,8 @@ package grouping
 import (
 	"encoding/json"
 	"fmt"
+	"math/rand"
+	"slices"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -217,4 +219,230 @@ func capturePilotStepKernel(t *testing.T, name string, g *layoutgraph.Graph) {
 
 func pilotStepBody(n *layoutgraph.Node) map[string]any {
 	return map[string]any{"topLeft": n.TopLeft, "width": n.Width, "height": n.Height, "desiredWidth": n.DesiredWidth}
+}
+
+func TestPilotSourceAddSequences(t *testing.T) {
+	create := func(g *layoutgraph.Graph, owner *layoutgraph.Node, id int64, step bool) *layoutgraph.Node {
+		n := layoutgraph.NewNode(id, 40, 30)
+		if step {
+			n.SetShape(shape.STEP_TYPE)
+		}
+		g.AddNewNodeToContainer(owner, n)
+		return n
+	}
+	edge := func(g *layoutgraph.Graph, from, to *layoutgraph.Node) *layoutgraph.Edge {
+		e := g.Connect(from, to)
+		e.ID = int64(len(g.Edges))
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		return e
+	}
+	line := func(g *layoutgraph.Graph, parent *layoutgraph.Node, id int64) [2]*layoutgraph.Node {
+		a, b := create(g, parent, id, true), create(g, parent, id+1, true)
+		edge(g, a, b)
+		return [2]*layoutgraph.Node{a, b}
+	}
+	{
+		g := layoutgraph.NewGraph()
+		outside := create(g, nil, 10, false)
+		steps := line(g, nil, 1)
+		steps[0].Width = 20
+		steps[1].Height = 47
+		steps[0].TopLeft = geo.NewPoint(-5, -3)
+		steps[1].TopLeft = geo.NewPoint(120, 10)
+		edge(g, outside, steps[1])
+		edge(g, steps[0], outside)
+		captureSourceAddSequences(t, "positioned-abduction-order", g, 1)
+	}
+	{
+		g := layoutgraph.NewGraph()
+		left := line(g, nil, 1)
+		right := line(g, nil, 3)
+		edge(g, left[1], right[0])
+		edge(g, right[0], left[1])
+		captureSourceAddSequences(t, "two-same-scope-vessels", g, 3)
+	}
+	{
+		g := layoutgraph.NewGraph()
+		last, first := create(g, nil, 100, false), create(g, nil, 200, false)
+		a, b := line(g, first, 1), line(g, last, 3)
+		edge(g, a[0], b[1])
+		edge(g, b[0], a[1])
+		captureSourceAddSequences(t, "reverse-container-order", g, 2)
+	}
+	{
+		const seed = 19
+		g := layoutgraph.NewGraph()
+		create(g, nil, rand.New(rand.NewSource(seed)).Int63(), false)
+		line(g, nil, 1)
+		captureSourceAddSequences(t, "ordinary-id-reservation", g, seed)
+	}
+	for _, edit := range []string{"rebuild", "stale-explicit", "removed-step"} {
+		g := layoutgraph.NewGraph()
+		steps := line(g, nil, 1)
+		if err := AddSequences(t.Context(), g, rand.New(rand.NewSource(1))); err != nil {
+			t.Fatal(err)
+		}
+		Cleanup(g)
+		if edit == "stale-explicit" {
+			edge(g, steps[0], steps[1]).KeepExplicit = true
+		}
+		if edit == "removed-step" {
+			g.RemoveNode(steps[1])
+		}
+		captureSourceAddSequences(t, edit, g, 1)
+	}
+	{
+		g := layoutgraph.NewGraph()
+		second, first := create(g, nil, 100, false), create(g, nil, 200, false)
+		line(g, second, 1)
+		if err := AddSequences(t.Context(), g, rand.New(rand.NewSource(1))); err != nil {
+			t.Fatal(err)
+		}
+		Cleanup(g)
+		line(g, first, 3)
+		captureSourceAddSequences(t, "reserved-remembered-id-across-containers", g, 1)
+	}
+}
+
+func captureSourceAddSequences(t *testing.T, name string, g *layoutgraph.Graph, seed int64) {
+	t.Helper()
+	nodes := slices.Clone(g.Nodes)
+	seen := map[*layoutgraph.Node]int{}
+	for i, n := range nodes {
+		seen[n] = i
+	}
+	addNode := func(n *layoutgraph.Node) {
+		if _, ok := seen[n]; !ok && n != nil {
+			seen[n] = len(nodes)
+			nodes = append(nodes, n)
+		}
+	}
+	rememberedIDs := map[*layoutgraph.Sequence]int{}
+	remembered := []any{}
+	for _, vessel := range g.SequenceOrder() {
+		seq := g.Sequences[vessel]
+		addNode(vessel)
+		for _, n := range seq.Nodes {
+			addNode(n)
+		}
+		rememberedIDs[seq] = len(remembered)
+		remembered = append(remembered, map[string]any{"vessel": seen[vessel], "nodes": pilotIndexed(seq.Nodes, seen), "container": pilotOptionalIndex(seq.Container, seen)})
+	}
+	originalEdges := slices.Clone(g.Edges)
+	edges := map[*layoutgraph.Edge]int{}
+	for i, e := range originalEdges {
+		edges[e] = i
+	}
+	input := pilotSequenceInput(g, nodes, seen, originalEdges, edges, rememberedIDs)
+	input["remembered"] = remembered
+	input["seed"] = seed
+	in, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rng := rand.New(rand.NewSource(seed))
+	if err := AddSequences(t.Context(), g, rng); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range g.Nodes {
+		addNode(n)
+	}
+	out := pilotSequenceOutput(g, nodes, seen, originalEdges, edges)
+	out["nextDraw"] = fmt.Sprint(rng.Int63())
+	payload, err := json.Marshal(map[string]any{"name": name, "input": string(in), "expected": out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_ADD_SEQUENCES %s\n", payload)
+}
+
+func pilotOptionalIndex[T any](value *T, ids map[*T]int) any {
+	if value == nil {
+		return nil
+	}
+	return ids[value]
+}
+
+func pilotIndexed[T any](items []*T, ids map[*T]int) []int {
+	slots := make([]int, 0, len(items))
+	for _, item := range items {
+		slots = append(slots, ids[item])
+	}
+	return slots
+}
+
+func pilotSequenceInput(g *layoutgraph.Graph, nodes []*layoutgraph.Node, seen map[*layoutgraph.Node]int,
+	originalEdges []*layoutgraph.Edge, edges map[*layoutgraph.Edge]int, rememberedIDs map[*layoutgraph.Sequence]int) map[string]any {
+	direction := func(node *layoutgraph.Node) any {
+		if dir := g.Direction(node); dir != geo.NONE {
+			return dir.ToString()
+		}
+		return nil
+	}
+	authored := []any{}
+	states := []any{}
+	for slot, node := range nodes {
+		authored = append(authored, map[string]any{
+			"id": node.ID, "inputIndex": slot, "absoluteId": fmt.Sprint(node.ID), "width": node.Width, "height": node.Height,
+			"parent": pilotOptionalIndex(node.Container, seen), "children": pilotIndexed(g.Containers[node], seen),
+			"incidentEdges": pilotIndexed(node.Edges, edges), "direction": direction(node), "shape": "Square",
+			"desiredWidth": node.DesiredWidth, "desiredHeight": node.DesiredHeight, "fixedTopLeft": node.FixedTopLeft,
+		})
+		var sequence any
+		if id, ok := rememberedIDs[node.Sequence]; ok {
+			sequence = id
+		}
+		states = append(states, map[string]any{"owned": node.Graph == g, "position": node.TopLeft,
+			"isSequenceStep": node.IsSequenceStep(), "isContainer": node.IsContainer(), "invisible": node.IsInvisible,
+			"stepPaint": node.StepPaint, "sequence": sequence})
+	}
+	connectors := []any{}
+	facts := map[int]any{}
+	for slot, e := range originalEdges {
+		connectors = append(connectors, map[string]any{"id": e.ID, "absoluteId": fmt.Sprint(e.ID), "from": seen[e.From],
+			"to": seen[e.To], "sourceArrow": e.HasSourceArrow(), "targetArrow": e.HasTargetArrow(), "reversedForLayout": false,
+			"minWidth": 10, "minHeight": 10, "isCurve": e.IsCurve})
+		if e.KeepExplicit {
+			facts[slot] = map[string]bool{"keepExplicit": true}
+		}
+	}
+	return map[string]any{"graph": map[string]any{"direction": direction(nil), "roots": pilotIndexed(g.Containers[nil], seen), "nodes": authored, "edges": connectors},
+		"nodeState": states, "activeNodes": pilotIndexed(g.Nodes, seen), "edgeFacts": facts}
+}
+
+func pilotSequenceOutput(g *layoutgraph.Graph, nodes []*layoutgraph.Node, seen map[*layoutgraph.Node]int,
+	originalEdges []*layoutgraph.Edge, edges map[*layoutgraph.Edge]int) map[string]any {
+	bodies := []any{}
+	for _, n := range nodes {
+		var vessel any
+		if n.Sequence != nil {
+			vessel = pilotOptionalIndex(n.Sequence.Vessel, seen)
+		}
+		bodies = append(bodies, map[string]any{"id": fmt.Sprint(n.ID), "position": n.TopLeft, "dimensions": [2]float64{n.Width, n.Height},
+			"parent": pilotOptionalIndex(n.Container, seen), "incident": pilotIndexed(n.Edges, edges), "owned": n.Graph == g, "vessel": vessel})
+	}
+	links := [][2]int{}
+	for _, e := range originalEdges {
+		links = append(links, [2]int{seen[e.From], seen[e.To]})
+	}
+	containers := []any{[2]any{nil, pilotIndexed(g.Containers[nil], seen)}}
+	for _, n := range nodes {
+		if children, has := g.Containers[n]; has {
+			containers = append(containers, [2]any{seen[n], pilotIndexed(children, seen)})
+		}
+	}
+	sequences := []any{}
+	for _, vessel := range g.SequenceOrder() {
+		seq := g.Sequences[vessel]
+		abductions := []any{}
+		for _, e := range seq.EdgeAbductions {
+			abductions = append(abductions, map[string]any{"edge": edges[e.Edge],
+				"original": [2]any{pilotOptionalIndex(e.OriginallyFrom, seen), pilotOptionalIndex(e.OriginallyTo, seen)},
+				"current":  [2]int{seen[e.CurrentFrom], seen[e.CurrentTo]}})
+		}
+		sequences = append(sequences, map[string]any{"vessel": seen[vessel], "nodes": pilotIndexed(seq.Nodes, seen),
+			"container": pilotOptionalIndex(seq.Container, seen), "abductions": abductions})
+	}
+	return map[string]any{"nodes": bodies, "edges": links, "sequences": sequences, "containers": containers,
+		"activeNodes": pilotIndexed(g.Nodes, seen), "activeEdges": pilotIndexed(g.Edges, edges)}
 }
