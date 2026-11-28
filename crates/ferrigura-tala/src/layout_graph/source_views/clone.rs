@@ -181,6 +181,7 @@ impl CloneProjection<'_> {
                 vessel: Some(vessel),
                 nodes,
                 abductions: Vec::new(),
+                arrangement: record.arrangement,
             });
             self.target
                 .tables
@@ -389,6 +390,7 @@ impl CloneProjection<'_> {
         state.cluster = None;
         state.sequence = None;
         state.hierarchy = None;
+        state.herd = None;
         state.is_container = false;
         state.is_cluster_vessel = false;
         state.margin = [0.0; 4];

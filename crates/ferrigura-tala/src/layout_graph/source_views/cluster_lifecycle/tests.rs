@@ -35,6 +35,7 @@ fn reset_retires_vessels_and_keeps_survivor_and_incidence_order() {
             graph.cluster_records.push(ClusterView {
                 vessel: Some(vessel),
                 nodes: vec![member, survivor],
+                arrangement: None,
                 abductions: vec![
                     SourceEdgeAbduction {
                         edge: from,
@@ -63,6 +64,7 @@ fn reset_retires_vessels_and_keeps_survivor_and_incidence_order() {
             vessel: None,
             nodes: Vec::new(),
             abductions: Vec::new(),
+            arrangement: None,
         });
         graph
             .containers_mut(root)

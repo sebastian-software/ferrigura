@@ -155,7 +155,7 @@ impl GraphArena {
         Ok(None)
     }
 
-    fn near_group_vessel(&self, node: usize) -> Option<usize> {
+    pub(super) fn near_group_vessel(&self, node: usize) -> Option<usize> {
         let state = &self.node_state[node];
         if let Some(cluster) = state.cluster {
             self.cluster_records[cluster.0].vessel

@@ -217,6 +217,7 @@ pub fn add_sequences_checkpoint(input: AddSequencesRequest) -> Result<AddSequenc
                     current_to: abduction.current[1],
                 })
                 .collect(),
+            arrangement: None,
         });
     }
     for remembered in input.remembered {

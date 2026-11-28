@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MPL-2.0
+package proximity
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type sourceHerdContext struct {
+	context.Context
+	polls int
+	at    int
+}
+
+func (ctx *sourceHerdContext) Err() error {
+	ctx.polls++
+	if ctx.polls == ctx.at {
+		return context.Canceled
+	}
+	return nil
+}
+
+func sourceHerdFixture() (*layoutgraph.Graph, []*layoutgraph.Node, []*layoutgraph.EdgeAbduction) {
+	g := layoutgraph.NewGraph()
+	ns := make([]*layoutgraph.Node, 6)
+	for i := range ns {
+		ns[i] = layoutgraph.NewNode(layoutgraph.EntityID(i+1), 10, 10)
+	}
+	g.AddNewNodeToContainer(nil, ns[0])
+	g.AddNewNodeToContainer(ns[0], ns[1])
+	g.AddNewNodeToContainer(ns[0], ns[2])
+	g.AddNewNodeToContainer(nil, ns[4])
+	g.AddNewNodeToContainer(ns[4], ns[3])
+	g.AddNewNodeToContainer(nil, ns[5])
+	cluster := &layoutgraph.Cluster{Vessel: ns[1], Nodes: []*layoutgraph.Node{ns[5]}, Arrangement: layoutgraph.Column, Graph: g}
+	ns[1].SetClusterVessel(true)
+	g.Clusters[ns[1]] = cluster
+	return g, ns, []*layoutgraph.EdgeAbduction{
+		{OriginallyFrom: ns[1], OriginallyTo: ns[3], CurrentTo: ns[4]},
+		{OriginallyFrom: ns[2], OriginallyTo: ns[3], CurrentTo: ns[4]},
+	}
+}
+
+func TestPilotSourceAssignHerdsState(t *testing.T) {
+	for at := 0; at <= 12; at++ {
+		g, ns, abductions := sourceHerdFixture()
+		ctx := &sourceHerdContext{Context: context.Background(), at: at}
+		err := AssignHerds(ctx, g, ns[0], abductions)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		hasAssignment := ns[1].HerdAssignment != nil
+		if hasAssignment && (ns[1].HerdAssignment.Orientation != geo.Top || ns[2].HerdAssignment == nil ||
+			ns[2].HerdAssignment.Orientation != geo.Top || ns[1].HerdAssignment == ns[2].HerdAssignment) {
+			t.Fatal("unexpected orientation or shared assignment identity")
+		}
+		fmt.Printf("TALA_SOURCE_HERDS_POLL at=%d polls=%d published=%t arrangement=%s cancelled=%t\n",
+			at, ctx.polls, hasAssignment, g.Clusters[ns[1]].Arrangement, err != nil)
+	}
+
+	g, ns, abductions := sourceHerdFixture()
+	ns[3].TopLeft = geo.NewPoint(1, 2)
+	ns[3].HerdAssignment = layoutgraph.NewHerdAssignment()
+	ns[3].HerdAssignment.Orientation = geo.Right
+	ns[4].Height = 20
+	ns[3].HerdAssignment.PairOppositeSide(ns[5])
+	if err := AssignHerds(context.Background(), g, ns[0], abductions); err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range ns[1:4] {
+		h := node.HerdAssignment
+		fmt.Printf("TALA_SOURCE_HERDS_PAIR node=%d side=%s same=%d opposite=%d\n",
+			node.ID, h.Orientation.ToString(), h.SameSidePairCount(), h.OppositeSidePairCount())
+	}
+}
+
+func TestPilotSourceHerdAssignmentCopy(t *testing.T) {
+	first, second, uncle := layoutgraph.NewNode(1, 10, 10), layoutgraph.NewNode(2, 10, 10), layoutgraph.NewNode(3, 10, 10)
+	first.HerdAssignment = layoutgraph.NewHerdAssignment()
+	first.HerdAssignment.Val = 7
+	first.HerdAssignment.PairSameSide(uncle)
+	if err := ApplyVirally(context.Background(), []*layoutgraph.Node{uncle}, map[*layoutgraph.Node][]*layoutgraph.Node{
+		uncle: {first, second},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if second.HerdAssignment == nil || second.HerdAssignment == first.HerdAssignment || second.HerdAssignment.Orientation != geo.TopLeft ||
+		second.HerdAssignment.Val != 7 || second.HerdAssignment.SameSidePairCount() != 1 {
+		t.Fatal("viral assignment did not copy the zero-value orientation and paired state")
+	}
+	fmt.Println("TALA_SOURCE_HERD_COPY TopLeft value=7 same=1 separate_identity=true")
+}

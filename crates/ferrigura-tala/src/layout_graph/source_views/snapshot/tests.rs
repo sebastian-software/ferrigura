@@ -32,6 +32,7 @@ fn fixture(capacity: usize) -> GraphArena {
         vessel: Some(4),
         nodes: vec![2],
         abductions: Vec::new(),
+        arrangement: None,
     });
     arena
         .tables

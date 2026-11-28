@@ -65,7 +65,7 @@ fn clone_rejects_cluster_and_sequence_vessel_key_mismatch() {
             original.cluster_records.push(ClusterView {
                 vessel: Some(1),
                 nodes: Vec::new(),
-                abductions: Vec::new(),
+                ..ClusterView::default()
             });
             original
                 .tables
@@ -156,7 +156,7 @@ fn clone_rebinds_groups_and_trees_and_keeps_only_active_nodes() {
     original.cluster_records.push(ClusterView {
         vessel: Some(1),
         nodes: vec![2, 3],
-        abductions: Vec::new(),
+        ..ClusterView::default()
     });
     original
         .tables
@@ -240,7 +240,7 @@ fn clone_preserves_shared_inactive_group_vessel_as_hub_spoke() {
     original.cluster_records.push(ClusterView {
         vessel: Some(3),
         nodes: vec![0, 1],
-        abductions: Vec::new(),
+        ..ClusterView::default()
     });
     original
         .tables
@@ -353,6 +353,7 @@ fn clones_cluster_abductions_as_independent_owned_edge_records() {
     original.cluster_records.push(ClusterView {
         vessel: Some(2),
         nodes: vec![1],
+        arrangement: None,
         abductions: vec![SourceEdgeAbduction {
             edge: 0,
             original_from: Some(1),

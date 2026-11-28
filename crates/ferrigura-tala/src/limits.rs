@@ -29,7 +29,7 @@ pub enum Cancellation<'a> {
 }
 
 impl Cancellation<'_> {
-    fn reason(self) -> Option<CancelReason> {
+    pub(crate) fn reason(self) -> Option<CancelReason> {
         match self {
             Self::None => None,
             Self::Signal(error) | Self::Poll(error) => error(),

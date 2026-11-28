@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
+use super::leaf_clusters::Arrangement;
 use super::source_sequences::StepPaint;
 use super::{Direction, LayoutGraph};
 use crate::{Point, ovg_seed::D2ShapeKind, route_output::Anchor};
@@ -18,6 +19,8 @@ mod common_uncles;
 pub(crate) use clone::CloneError;
 mod hubs;
 pub(crate) use hubs::AddHubsError;
+mod herds;
+pub(crate) use herds::{AssignHerdsError, HerdAssignment, HerdId, HerdOrientation};
 mod nears;
 pub(crate) use nears::AssignNearsError;
 mod preflight;
@@ -45,6 +48,7 @@ pub(crate) struct GraphArena {
     pub(crate) tree_records: Vec<TreeView>,
     pub(crate) hierarchy_records: Vec<HierarchyView>,
     pub(crate) edge_arrowheads: HashMap<usize, [String; 2]>,
+    pub(crate) herd_records: Vec<HerdAssignment>,
     pub(crate) sequence_edge_facts: HashMap<usize, SequenceEdgeFacts>,
     views: Vec<GraphView>,
     tables: GraphTables,
@@ -62,6 +66,7 @@ pub(crate) struct NodeState {
     pub(crate) sequence: Option<SequenceId>,
     pub(crate) hierarchy: Option<HierarchyId>,
     pub(crate) source_shape: Option<D2ShapeKind>,
+    pub(crate) herd: Option<HerdId>,
     pub(crate) is_cluster_vessel: bool,
     pub(crate) is_container: bool,
     pub(crate) margin: [f64; 4],
@@ -170,10 +175,12 @@ impl GraphTables {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct ClusterId(pub(crate) usize);
 
+#[derive(Default)]
 pub(crate) struct ClusterView {
     pub(crate) vessel: Option<usize>,
     pub(crate) nodes: Vec<usize>,
     pub(crate) abductions: Vec<SourceEdgeAbduction>,
+    pub(crate) arrangement: Option<Arrangement>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -249,6 +256,7 @@ impl GraphArena {
             sequence_records: Vec::new(),
             tree_records: Vec::new(),
             hierarchy_records: Vec::new(),
+            herd_records: Vec::new(),
             sequence_edge_facts: HashMap::new(),
             edge_arrowheads: HashMap::new(),
             views: Vec::new(),

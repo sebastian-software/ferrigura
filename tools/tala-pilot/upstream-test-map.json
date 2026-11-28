@@ -836,6 +836,33 @@
     "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery",
     "layout_graph::source_views::common_uncles::tests::common_uncle_ties_preserve_first_discovery_across_owned_containers"
   ],
+  "internal/proximity/herding_test.go#TestApplyVirallyRejectsConflictingOrientations": [
+    "layout_graph::source_views::herds::tests::apply_herd_virally_rejects_conflicting_orientations"
+  ],
+  "internal/proximity/herding_test.go#TestAssignHerdVirality": [
+    "layout_graph::source_views::herds::tests::assign_herds_propagates_the_placed_cousins_choice_to_overlapping_groups"
+  ],
+  "internal/proximity/herding_test.go#TestAssignHerdsReconcilesOverlappingGroups": [
+    "layout_graph::source_views::herds::tests::assign_herds_reconciles_overlapping_group_constraints_and_counts"
+  ],
+  "internal/proximity/herding_test.go#TestAssignHerdsRejectsUnindexedUncleChildren": [
+    "layout_graph::source_views::herds::tests::assign_herds_rejects_an_uncle_missing_its_container_children"
+  ],
+  "internal/proximity/herding_test.go#TestGroupClusterSheep": [
+    "layout_graph::source_views::herds::tests::group_sheep_uses_the_vessel_for_a_cluster_member"
+  ],
+  "internal/proximity/herding_test.go#TestGroupNestedSheep": [
+    "layout_graph::source_views::herds::tests::group_sheep_uses_the_direct_child_for_nested_members"
+  ],
+  "internal/proximity/herding_test.go#TestGroupSheep": [
+    "layout_graph::source_views::herds::tests::group_sheep_preserves_children_and_cousin_order"
+  ],
+  "internal/proximity/herding_test.go#TestRandomHerdVirality": [
+    "layout_graph::source_views::herds::tests::assign_herds_connects_unplaced_groups_with_common_members_in_both_uncle_orders"
+  ],
+  "internal/proximity/herding_test.go#TestUseBothSides": [
+    "layout_graph::source_views::herds::tests::assign_herds_uses_both_sides_and_counts_the_uncle_once"
+  ],
   "internal/proximity/herding_test.go#TestPlaceChildrenOrder": [
     "source_engine::child_order::tests::orders_isolated_children_before_local_abduction_paths"
   ],

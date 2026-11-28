@@ -22,9 +22,9 @@ pub enum HerdSide {
 }
 
 impl HerdSide {
-    const ORDERED: [Self; 4] = [Self::Top, Self::Right, Self::Bottom, Self::Left];
+    pub(crate) const ORDERED: [Self; 4] = [Self::Top, Self::Right, Self::Bottom, Self::Left];
 
-    fn opposite(self) -> Self {
+    pub(crate) const fn opposite(self) -> Self {
         match self {
             Self::Top => Self::Bottom,
             Self::Right => Self::Left,
@@ -33,7 +33,7 @@ impl HerdSide {
         }
     }
 
-    fn can_use_both(self, [width, height]: [f64; 2]) -> bool {
+    pub(crate) fn can_use_both(self, [width, height]: [f64; 2]) -> bool {
         match self {
             Self::Top | Self::Bottom => width >= 2.0 * height,
             Self::Left | Self::Right => height >= 2.0 * width,

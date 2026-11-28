@@ -119,6 +119,7 @@ fn fixture(input: HierarchyCandidatesInput) -> Result<GraphArena, Error> {
             vessel: Some(vessel),
             nodes,
             abductions: Vec::new(),
+            arrangement: None,
         });
         arena.clusters_mut(view).insert(vessel, id);
     }
