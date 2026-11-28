@@ -22,7 +22,10 @@ try {
   const coordinator = join(scratch, 'coordinator.go');
   const overlay = join(scratch, 'overlay.json');
   const oracle = join(scratch, 'straight-fallback.json');
-  const extension = await readFile(new URL('trace-straight-fallback.go.txt', import.meta.url), 'utf8');
+  const extension = await readFile(
+    new URL('trace-straight-fallback.go.txt', import.meta.url),
+    'utf8'
+  );
   const constructor = 'guard.pollAlways = true';
   const original = await readFile(goCoordinator, 'utf8');
   assert(original.includes(constructor), 'Missing pinned straight-line work guard constructor.');
@@ -39,10 +42,22 @@ try {
     (await readFile(goTest, 'utf8')).replace('import (', 'import (\n"encoding/json"\n"fmt"') +
       extension
   );
-  await writeFile(overlay, JSON.stringify({ Replace: { [goTest]: test, [goCoordinator]: coordinator } }));
+  await writeFile(
+    overlay,
+    JSON.stringify({ Replace: { [goTest]: test, [goCoordinator]: coordinator } })
+  );
   const stdout = execFileSync(
     'go',
-    ['test', '-overlay', overlay, './' + scope, '-run', '^TestPilotTraceStraightFallback$', '-v', '-count=1'],
+    [
+      'test',
+      '-overlay',
+      overlay,
+      './' + scope,
+      '-run',
+      '^TestPilotTraceStraightFallback$',
+      '-v',
+      '-count=1',
+    ],
     { cwd: d2, encoding: 'utf8', timeout: 60_000 }
   );
   const prefix = 'TALA_STRAIGHT_FALLBACK ';
@@ -55,9 +70,13 @@ try {
   const rust = execFileSync(
     'cargo',
     [
-      'test', '--locked', '-p', 'ferrigura-tala',
+      'test',
+      '--locked',
+      '-p',
+      'ferrigura-tala',
       'ovg_seed::flat_search::line::tests::atomicity::completed_straight_fallback_matches_pinned_go',
-      '--', '--exact',
+      '--',
+      '--exact',
     ],
     {
       cwd: fileURLToPath(new URL('../..', import.meta.url)),
@@ -67,7 +86,11 @@ try {
       timeout: 60_000,
     }
   );
-  assert.match(rust, /test result: ok\. 1 passed/, 'The Rust straight-line fallback replay did not run.');
+  assert.match(
+    rust,
+    /test result: ok\. 1 passed/,
+    'The Rust straight-line fallback replay did not run.'
+  );
   for (const { name, polls, work, replacements } of cases) {
     console.log(
       `${name} · ${polls} polls · ${work} units · replacement polls ${replacements.join(', ')}`
