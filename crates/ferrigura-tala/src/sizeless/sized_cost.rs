@@ -27,7 +27,7 @@ use label_counts::LabeledPairs;
 use node_scorer::{
     DirectionSetup, NodeEdgeLengthScorer, ScoringState, SweepObstacle, compass_penalty,
 };
-pub(super) use node_scorer::{NodeScoreOptions, ScoringChecks};
+pub(super) use node_scorer::{NodeScoreOptions, ScoreBound, ScoringChecks};
 use obstruction::ObstructionBounds;
 
 #[cfg(test)]
@@ -530,8 +530,10 @@ impl EdgeCost {
             setup,
             checks,
             mut sweep,
+            bound,
         } = state;
         let incident = &self.adjacency[node];
+        let nears = self.nears(node);
         work.add(incident.len().saturating_mul(nodes.len() + incident.len()))?;
         let node_bounds = Bounds::from(&nodes[node]);
         let DirectionSetup {
@@ -540,6 +542,11 @@ impl EdgeCost {
             factor: direction_factor,
         } = setup;
         let penalize_direction = options.penalize_direction;
+        let minimum_gap = if options.enforce_gap {
+            self.cell_size
+        } else {
+            0.0
+        };
         let mut total = 0.0;
         for (slot, &edge) in incident.iter().enumerate() {
             checks.at(slot)?;
@@ -547,9 +554,9 @@ impl EdgeCost {
             let connected = self
                 .frames
                 .as_ref()
-                .map(|frames| frames.connection(node, slot));
+                .map(|frames| (frames, frames.connection(node, slot)));
             let (bounds, adjacent) =
-                connected.map_or((node_bounds, peer_bounds), |edge| edge.bounds(nodes));
+                connected.map_or((node_bounds, peer_bounds), |(_, edge)| edge.bounds(nodes));
             let cluster = self.clusters.get(edge.index).copied().flatten();
             let scored = cluster.map(|link| link.endpoints(node, bounds, adjacent));
             let Some(relative) = scored.map_or_else(
@@ -563,6 +570,24 @@ impl EdgeCost {
             if !self.turn_cost_used.load(Ordering::Relaxed) {
                 self.turn_cost_used.store(true, Ordering::Relaxed);
             }
+            let diagonal = (cluster.is_none() && relative.abs() % 2 == 1).then(|| {
+                let a = bounds.center();
+                let b = adjacent.center();
+                (a, b, Point { x: a.x, y: b.y }, Point { x: b.x, y: a.y })
+            });
+            let mut distance = if let Some((_, _, corner, _)) = diagonal {
+                bounds.distance_to(Bounds::point(corner))
+                    + adjacent.distance_to(Bounds::point(corner))
+                    + self.turn_cost
+            } else {
+                // The whole vessel contributes the distance and the alignment term.
+                bounds.placement_distance(adjacent)
+            };
+            let partial = total + distance;
+            if bound.is_some_and(|bound| bound.discards(partial)) {
+                work.add(nears.len())?;
+                return Ok(partial);
+            }
             let mut envelope = ObstructionBounds::new(Some(bounds))
                 .including(ObstructionBounds::new(Some(adjacent)));
             if let Some([first, second]) = scored {
@@ -572,10 +597,10 @@ impl EdgeCost {
             }
             let cached = sweep.as_deref_mut().map(|sweep| {
                 sweep.obstacles(slot, incident.len(), || match connected {
-                    Some(frame) => frame
+                    Some((frames, connection)) => connection
                         .obstacle_bodies()
                         .map(|body| {
-                            if body.travels_with(node) {
+                            if frames.travels_with(body, node) {
                                 SweepObstacle::Moving(body)
                             } else {
                                 SweepObstacle::Fixed(body.bounds(nodes))
@@ -616,7 +641,7 @@ impl EdgeCost {
                     .chain(
                         plain_frames
                             .into_iter()
-                            .flat_map(|edge| edge.obstacles(nodes, checks))
+                            .flat_map(|(_, edge)| edge.obstacles(nodes, checks))
                             .filter(move |body| match body {
                                 Ok(body) => !envelope.excludes(Some(*body)),
                                 Err(_) => true,
@@ -627,11 +652,7 @@ impl EdgeCost {
                         (!envelope.excludes(Some(body))).then_some(Ok(body))
                     }))
             };
-            let mut distance;
             if let Some(cluster) = cluster {
-                // Measure from the whole vessel so the optimizer won't bounce
-                // between members, including the source center-alignment term.
-                distance = bounds.placement_distance(adjacent);
                 let [first, second] = scored.expect("cluster endpoints are available");
                 let [start, end] = clusters::route_segment(first, second, relative);
                 for obstacle in obstacles() {
@@ -648,14 +669,7 @@ impl EdgeCost {
                     self.turn_cost,
                     distance,
                 );
-            } else if relative.abs() % 2 == 1 {
-                let a = bounds.center();
-                let b = adjacent.center();
-                let corner_a = Point { x: a.x, y: b.y };
-                let corner_b = Point { x: b.x, y: a.y };
-                distance = bounds.distance_to(Bounds::point(corner_a))
-                    + adjacent.distance_to(Bounds::point(corner_a))
-                    + self.turn_cost;
+            } else if let Some((a, b, corner_a, corner_b)) = diagonal {
                 let mut blocked_a = false;
                 let mut blocked_b = false;
                 for obstacle in obstacles() {
@@ -693,7 +707,6 @@ impl EdgeCost {
                         })
                     }),
                 )?;
-                distance = bounds.placement_distance(adjacent);
                 distance += self.turn_cost * f64::from(blocked_turns);
             }
             if self
@@ -720,8 +733,8 @@ impl EdgeCost {
                     distance += self.turn_cost;
                 }
             }
-            if options.enforce_gap {
-                distance = distance.max(self.cell_size);
+            if distance <= minimum_gap {
+                distance = minimum_gap;
             }
             if penalize_direction && (edge.directed || direction.is_some()) {
                 let relative = if cluster.is_some() {
@@ -744,8 +757,11 @@ impl EdgeCost {
                 distance += f64::from(edge.paired_labels) * self.turn_cost;
             }
             total += distance;
+            if bound.is_some_and(|bound| bound.discards(total)) {
+                work.add(nears.len())?;
+                return Ok(total);
+            }
         }
-        let nears = self.nears(node);
         work.add(nears.len())?;
         let mut near_distance = f64::INFINITY;
         for (index, &near) in nears.iter().enumerate() {
