@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/edge_length_session.go.
 
-use super::{Geometry, GraphScore, Refinement, ScoredState, Work, from_units};
+use super::{Geometry, Refinement, ScoredState, Work, from_units};
 use crate::sizeless::sized_cost::{Bounds, obstruction::ObstructionBounds};
 use crate::{Error, Point};
 
@@ -10,7 +10,6 @@ mod tests;
 
 pub(super) struct FlatTerms {
     dependencies: Vec<Vec<usize>>,
-    crossing_endpoints: Vec<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -49,11 +48,7 @@ impl FlatTerms {
                 reads
             })
             .collect();
-        let crossing_endpoints = peers.iter().map(|incident| !incident.is_empty()).collect();
-        Self {
-            dependencies,
-            crossing_endpoints,
-        }
+        Self { dependencies }
     }
 
     pub(super) fn evaluate(
@@ -62,7 +57,7 @@ impl FlatTerms {
         geometry: &[Geometry],
         base: Option<&ScoredState>,
         work: &mut Work,
-    ) -> Result<(GraphScore, Vec<TermScore>), Error> {
+    ) -> Result<(f64, Vec<TermScore>), Error> {
         let changes = base.map_or_else(Vec::new, |base| changed(&base.geometry, geometry));
         let mut terms = Vec::with_capacity(refinement.order.len());
         let mut total = 0.0;
@@ -87,18 +82,7 @@ impl FlatTerms {
             total += term.value;
             terms.push(term);
         }
-        let crossings = match base {
-            Some(base)
-                if !changes
-                    .iter()
-                    .any(|change| self.crossing_endpoints[change.node]) =>
-            {
-                refinement.charge_crossings(work)?;
-                base.score.crossings
-            }
-            _ => refinement.crossings(work)?,
-        };
-        Ok((refinement.finish_graph_score(total, crossings), terms))
+        Ok((total, terms))
     }
 }
 

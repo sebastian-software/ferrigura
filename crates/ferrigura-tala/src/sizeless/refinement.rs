@@ -642,12 +642,13 @@ impl<'a> Refinement<'a> {
                 })
             })
             .collect::<Result<_, Error>>()?;
+        let score = self.graph_score(work, true)?;
         Ok(CompoundScores {
             cell_size: cell_size(&self.nodes),
             turn: self.scorer.turn_cost(),
             crossing_cost: self.crossing_cost,
-            crossings: self.crossings(work)?,
-            total: self.graph_score(work, true)?.edge_length,
+            crossings: score.crossings,
+            total: score.edge_length,
             terms,
         })
     }
@@ -675,12 +676,17 @@ impl<'a> Refinement<'a> {
     }
 
     fn graph_score(&self, work: &mut Work, penalize_direction: bool) -> Result<GraphScore, Error> {
+        let total = self.graph_score_sum(work, penalize_direction)?;
+        let crossings = self.crossings(work)?;
+        Ok(self.finish_graph_score(total, crossings))
+    }
+
+    fn graph_score_sum(&self, work: &mut Work, penalize_direction: bool) -> Result<f64, Error> {
         let mut total = 0.0;
         for &node in self.order {
             total += self.graph_score_term(node, work, penalize_direction)?;
         }
-        let crossings = self.crossings(work)?;
-        Ok(self.finish_graph_score(total, crossings))
+        Ok(total)
     }
 
     fn graph_score_term(
@@ -714,17 +720,17 @@ impl<'a> Refinement<'a> {
         self.charge_crossings(work)?;
         let crossings = graph_edge_crossings(
             self.edges.iter().copied().map(Some),
-            |node| {
-                let level = self
-                    .compound
-                    .as_ref()
-                    .map_or(0, |scope| scope.ancestors[node].len());
-                Some((level, self.center(node)))
-            },
+            |node| Some((self.crossing_level(node), self.center(node))),
             crate::limits::Cancellation::None,
         )
         .map_err(|_| Error::Cancelled)?;
         u32::try_from(crossings).map_err(|_| Error::WorkLimit)
+    }
+
+    fn crossing_level(&self, node: usize) -> usize {
+        self.compound
+            .as_ref()
+            .map_or(0, |scope| scope.ancestors[node].len())
     }
 
     fn component(

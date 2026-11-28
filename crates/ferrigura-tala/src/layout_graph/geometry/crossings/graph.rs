@@ -123,18 +123,25 @@ fn count_group(group: &[PositionedEdge], poll: &mut ScoringPoll<'_>) -> Result<i
         poll.at(index)?;
         for (offset, second) in group[index + 1..].iter().enumerate() {
             poll.at(offset)?;
-            let [a, b] = first.endpoints;
-            let [c, d] = second.endpoints;
-            if a == c || a == d || b == c || b == d {
-                continue;
-            }
-            let [a, b] = first.centers;
-            let [c, d] = second.centers;
-            count += i64::from(segments_cross(a, b, c, d));
+            count += i64::from(positioned_edges_cross(
+                first.endpoints,
+                first.centers,
+                second.endpoints,
+                second.centers,
+            ));
         }
     }
     poll.check()?;
     Ok(count)
+}
+
+pub(crate) fn positioned_edges_cross(
+    [a, b]: [usize; 2],
+    [start, end]: [Point; 2],
+    [c, d]: [usize; 2],
+    [next_start, next_end]: [Point; 2],
+) -> bool {
+    a != c && a != d && b != c && b != d && segments_cross(start, end, next_start, next_end)
 }
 
 struct ScoringPoll<'a> {

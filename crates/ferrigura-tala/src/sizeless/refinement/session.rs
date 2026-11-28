@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/edge_length_session.go.
 
-use super::{GraphScore, Refinement, Work};
+use super::{Refinement, Work};
 use crate::{Error, NodeGeometry};
 
 mod cache;
+mod crossings;
 mod state;
 mod terms;
 
@@ -12,6 +13,7 @@ mod terms;
 mod tests;
 
 pub(super) use cache::PlacementCostCache;
+use crossings::{CrossingSnapshot, IncrementalCrossings};
 use state::StateHash;
 use terms::{FlatTerms, TermScore};
 
@@ -20,7 +22,8 @@ type Geometry = [u64; 4];
 struct ScoredState {
     hash: u64,
     geometry: Vec<Geometry>,
-    score: GraphScore,
+    score: f64,
+    crossings: CrossingSnapshot,
     units: u64,
     terms: Option<Vec<TermScore>>,
 }
@@ -36,6 +39,7 @@ impl ScoredState {
 pub(super) struct EdgeLengthSession {
     hash_prefix: Vec<StateHash>,
     flat_terms: Option<FlatTerms>,
+    crossing_topology: IncrementalCrossings,
     base: Option<ScoredState>,
     trial: Option<ScoredState>,
 }
@@ -48,6 +52,7 @@ impl EdgeLengthSession {
                 .scorer
                 .has_flat_scoring_topology()
                 .then(|| FlatTerms::new(refinement)),
+            crossing_topology: IncrementalCrossings::new(refinement),
             base: None,
             trial: None,
         }
@@ -83,7 +88,7 @@ impl EdgeLengthSession {
             .filter(|base| base.matches(hash, &geometry))
         {
             work.add(from_units(base.units)?)?;
-            return Ok(cached.map_or(base.score.edge_length, |cost| cost.value));
+            return Ok(cached.map_or(base.score, |cost| cost.value));
         }
         if let Some(trial) = self
             .trial
@@ -91,7 +96,7 @@ impl EdgeLengthSession {
             .filter(|trial| trial.matches(hash, &geometry))
         {
             work.add(from_units(trial.units)?)?;
-            let score = cached.map_or(trial.score.edge_length, |cost| cost.value);
+            let score = cached.map_or(trial.score, |cost| cost.value);
             if rebase {
                 refinement.edge_length_cache.update_prefix(
                     &mut self.hash_prefix,
@@ -107,25 +112,30 @@ impl EdgeLengthSession {
             return Ok(cached.value);
         }
         let used = work.0.used();
-        let (score, terms) = if let Some(flat) = &self.flat_terms {
-            let (score, terms) = flat.evaluate(refinement, &geometry, self.base.as_ref(), work)?;
-            (score, Some(terms))
+        let (sum, terms) = if let Some(flat) = &self.flat_terms {
+            let (sum, terms) = flat.evaluate(refinement, &geometry, self.base.as_ref(), work)?;
+            (sum, Some(terms))
         } else {
-            (refinement.graph_score(work, true)?, None)
+            (refinement.graph_score_sum(work, true)?, None)
         };
+        let crossings =
+            self.crossing_topology
+                .evaluate(refinement, self.base.as_ref(), &geometry, work)?;
+        let score = refinement
+            .finish_graph_score(sum, crossings.count)
+            .edge_length;
         let state = ScoredState {
             hash,
             geometry,
             score,
+            crossings,
             units: work.0.used() - used,
             terms,
         };
         let value = cached.map_or_else(
             || {
-                refinement
-                    .edge_length_cache
-                    .store(hash, score.edge_length, state.units);
-                score.edge_length
+                refinement.edge_length_cache.store(hash, score, state.units);
+                score
             },
             |cached| cached.value,
         );
@@ -159,9 +169,16 @@ impl EdgeLengthSession {
             })
         {
             refinement.charge_crossings(work)?;
-            return Ok(state.score.crossings);
+            return Ok(state.crossings.count);
         }
-        refinement.crossings(work)
+        let Some(base) = &self.base else {
+            return refinement.crossings(work);
+        };
+        let geometry: Vec<_> = refinement.nodes.iter().map(geometry_bits).collect();
+        Ok(self
+            .crossing_topology
+            .evaluate(refinement, Some(base), &geometry, work)?
+            .count)
     }
 
     fn state(&self, refinement: &Refinement<'_>) -> (u64, Vec<Geometry>, usize) {

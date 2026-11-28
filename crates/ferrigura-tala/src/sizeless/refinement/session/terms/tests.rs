@@ -40,7 +40,6 @@ fn graph_terms_distinguish_direct_reads_entering_obstacles_and_far_changes() {
         units: 0,
         region: region(&geometry, reads),
     };
-    assert!(!flat.crossing_endpoints[4]);
     for (node, x, y, dirty) in [
         (2, 2000.0, 1000.0, true),
         (3, 1600.0, 1000.0, true),

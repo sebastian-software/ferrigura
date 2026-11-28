@@ -228,3 +228,57 @@ fn placement_memo_survives_sessions_and_preserves_the_source_graph_key() {
     );
     assert_eq!(refinement.score(&mut work).unwrap(), baseline);
 }
+
+#[test]
+fn graph_crossing_deltas_match_pinned_rebases_and_changes_on_both_edges() {
+    let (graph, bodies, order) = graph_with_bodies(
+        &[
+            (0.0, 0.0, 40.0, 40.0),
+            (200.0, 200.0, 40.0, 40.0),
+            (0.0, 200.0, 40.0, 40.0),
+            (200.0, 0.0, 40.0, 40.0),
+            (400.0, 20.0, 40.0, 40.0),
+            (450.0, 90.0, 40.0, 40.0),
+            (1600.0, 900.0, 40.0, 40.0),
+        ],
+        &[(0, 1), (2, 3), (4, 5), (0, 3), (6, 6), (2, 3)],
+    );
+    let mut refinement = Refinement::new(
+        &graph,
+        &bodies,
+        PlacementOrder {
+            obstacles: &order,
+            entities: &order,
+        },
+    )
+    .unwrap();
+    let mut session = EdgeLengthSession::new(&refinement);
+    let mut work = Work::new(u64::MAX);
+    let rebase = [
+        (0, [160.0, 40.0, 80.0, 70.0]),
+        (1, [20.0, 200.0, 20.0, 40.0]),
+        (3, [380.0, 0.0, 40.0, 40.0]),
+    ];
+    let steps: [&[(usize, [f64; 4])]; 7] = [
+        &[],
+        &[(2, [300.0, 0.0, 40.0, 40.0]), (4, [0.0, 120.0, 40.0, 40.0])],
+        &[(4, [0.0, 120.0, 40.0, 40.0])],
+        &rebase,
+        &rebase,
+        &[(6, [2000.0, 1200.0, 100.0, 40.0])],
+        &[],
+    ];
+    for (step, (changes, expected)) in steps.into_iter().zip([2, 1, 5, 2, 2, 2, 2]).enumerate() {
+        refinement.nodes.clone_from(&bodies);
+        for &(node, [x, y, width, height]) in changes {
+            let body = &mut refinement.nodes[node];
+            (body.x, body.y, body.width, body.height) = (x, y, width, height);
+        }
+        if step == 0 || step == 3 {
+            session.score_base(&refinement, &mut work).unwrap();
+        }
+        let direct = refinement.crossings(&mut work).unwrap();
+        let incremental = session.crossings(&refinement, &mut work).unwrap();
+        assert_eq!((direct, incremental), (expected, expected), "step {step}");
+    }
+}
