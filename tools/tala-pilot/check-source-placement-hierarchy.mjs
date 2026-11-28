@@ -8,10 +8,7 @@ import { join, resolve } from 'node:path';
 const [source, rust] = process.argv.slice(2).map((path) => resolve(path));
 assert(source && rust, 'usage: node check-source-placement-hierarchy.mjs <D2 checkout> <Rust>');
 const pin = 'b463ea5d47272f4da6e1e08012dbb15a6a4dbcde';
-assert.equal(
-  execFileSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8' }).trim(),
-  pin
-);
+assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8' }).trim(), pin);
 
 const group = (id, parentId = null) => ({ ...node(id, parentId), isGroup: true });
 function node(id, parentId = null) {
@@ -52,6 +49,8 @@ const inputs = [
   [[], [], null],
   [hierarchy, edgePairs, null],
   [hierarchy, edgePairs, 'West'],
+  [[group('Panel'), node('First', 'Panel'), node('Second', 'Panel'), node('External')],
+    [['First', 'External'], ['External', 'Second']], null],
 ].map(([nodes, pairs, cancelOnScope]) => ({
   graph: {
     nodes,
@@ -80,84 +79,49 @@ try {
     assert.equal(text.split(anchor).length, 2, 'source observer anchor');
     text = text.replace(anchor, insert + anchor);
   };
-  hook(
-    '\t\tnode := g.Nodes[0]\n',
-    '\t\ttraceSourcePlacement(ctx, g, root, "singleNode", nil, nil, nil)\n'
-  );
-  hook(
-    '\tif len(childrenGraph.Nodes) == 0 {\n',
-    '\ttraceSourcePlacement(ctx, g, root, "children", childrenGraph, nil, nil)\n'
-  );
-  hook(
-    '\tchildrenOrder, err := PlaceChildrenOrder(ctx, g.Containers[root], edgeAbductions)\n',
-    '\ttraceSourcePlacement(ctx, g, root, "abducted", childrenGraph, nil, edgeAbductions)\n'
-  );
-  hook(
-    '\tfor _, child := range childrenOrder {\n',
-    '\ttraceSourcePlacement(ctx, g, root, "order", childrenGraph, childrenOrder, nil)\n'
-  );
-  hook(
-    '\tif err := proximity.AssignNears(ctx, childrenGraph, root, prevEdgeAbductions); err != nil {\n',
-    '\ttraceSourcePlacement(ctx, g, root, "beforeAssignNears", childrenGraph, nil, nil)\n'
-  );
+  hook('\t\tnode := g.Nodes[0]\n', '\t\ttraceSourcePlacement(ctx, g, root, "singleNode", nil, nil, nil)\n');
+  hook('\tif len(childrenGraph.Nodes) == 0 {\n', '\ttraceSourcePlacement(ctx, g, root, "children", childrenGraph, nil, nil)\n');
+  hook('\tchildrenOrder, err := PlaceChildrenOrder(ctx, g.Containers[root], edgeAbductions)\n',
+    '\ttraceSourcePlacement(ctx, g, root, "abducted", childrenGraph, nil, edgeAbductions)\n');
+  hook('\tfor _, child := range childrenOrder {\n', '\ttraceSourcePlacement(ctx, g, root, "order", childrenGraph, childrenOrder, nil)\n');
+  hook('\tif err := proximity.AssignNears(ctx, childrenGraph, root, prevEdgeAbductions); err != nil {\n',
+    '\ttraceSourcePlacement(ctx, g, root, "beforeAssignNears", childrenGraph, nil, nil)\n');
+  hook('\tif err := proximity.AssignHerds(ctx, childrenGraph, root, prevEdgeAbductions); err != nil {\n',
+    '\ttraceSourcePlacement(ctx, g, root, "afterAssignNears", childrenGraph, nil, nil)\n');
   const overlay = join(scratch, 'overlay.json');
   const inputFile = join(scratch, 'inputs.json');
   writeFileSync(observed, text);
-  writeFileSync(
-    test,
-    readFileSync(new URL('trace-source-placement-hierarchy.go.txt', import.meta.url))
-  );
+  writeFileSync(test, readFileSync(new URL('trace-source-placement-hierarchy.go.txt', import.meta.url)));
   writeFileSync(inputFile, JSON.stringify(inputs));
-  writeFileSync(
-    overlay,
-    JSON.stringify({
-      Replace: {
-        [original]: observed,
-        [join(goPackage, 'source_placement_hierarchy_test.go')]: test,
-      },
-    })
-  );
-  const go = execFileSync(
-    'go',
-    [
-      'test',
-      '-vet=off',
-      '-overlay',
-      overlay,
-      './d2layouts/d2talalayout/internal/placement',
-      '-run',
-      '^TestSourcePlacementHierarchyTrace$',
-      '-count=1',
-      '-v',
-    ],
-    {
-      cwd: source,
-      env: { ...process.env, TALA_SOURCE_PLACEMENT_HIERARCHY_PROBE: inputFile },
-      encoding: 'utf8',
-      timeout: 60_000,
-    }
-  );
+  writeFileSync(overlay, JSON.stringify({ Replace: {
+    [original]: observed,
+    [join(goPackage, 'source_placement_hierarchy_test.go')]: test,
+  }}));
+  const go = execFileSync('go', [
+    'test', '-vet=off', '-overlay', overlay, './d2layouts/d2talalayout/internal/placement',
+    '-run', '^TestSourcePlacementHierarchyTrace$', '-count=1', '-v',
+  ], {
+    cwd: source, env: { ...process.env, TALA_SOURCE_PLACEMENT_HIERARCHY_PROBE: inputFile },
+    encoding: 'utf8', timeout: 60_000,
+  });
   const prefix = 'TALA_SOURCE_PLACEMENT_HIERARCHY ';
-  const traces = go
-    .split('\n')
-    .filter((line) => line.startsWith(prefix))
+  const traces = go.split('\n').filter((line) => line.startsWith(prefix))
     .map((line) => JSON.parse(line.slice(prefix.length)));
   assert.equal(traces.length, inputs.length);
   for (const [index, input] of inputs.entries()) {
     const native = execFileSync(rust, ['--source-placement-child-views'], {
-      input: JSON.stringify(input),
-      encoding: 'utf8',
-      timeout: 20_000,
+      input: JSON.stringify(input), encoding: 'utf8', timeout: 20_000,
     });
     assert.deepEqual(JSON.parse(native), traces[index], `source input ${index}`);
   }
   assert.equal(traces[1].error, 'PlaceChildrenOrder: context canceled');
   assert.equal(traces[5].error, 'PlaceChildrenOrder: context canceled');
   assert.ok(traces[5].checkpoints.some(({ abductions }) => abductions.length > 0));
+  const nearRows = traces.at(-1).checkpoints.find(({ nearRows }) => nearRows.length > 0)?.nearRows;
+  assert.equal(nearRows?.length, 2, 'The nested scope must use inherited abductions to find both nears.');
+  assert.deepEqual(nearRows[0], nearRows[1].toReversed());
   const checkpoints = traces.reduce((total, trace) => total + trace.checkpoints.length, 0);
-  console.log(
-    `Matched ${checkpoints} source hierarchy, edge abduction, and nested cancellation checkpoints.`
-  );
+  console.log(`Matched ${checkpoints} source hierarchy, edge abduction, near assignment, and nested cancellation checkpoints.`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

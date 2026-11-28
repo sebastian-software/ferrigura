@@ -8,7 +8,7 @@ use serde::Serialize;
 use super::child_order::{ChildAbduction, ChildOrderError, place_children_order};
 use crate::layout_graph::{
     LayoutGraph,
-    source_views::{GraphArena, SourceEdgeAbduction, ViewId},
+    source_views::{AssignNearsError, GraphArena, SourceEdgeAbduction, ViewId},
 };
 use crate::limits::{CancelReason, Cancellation};
 use crate::{Error, Graph};
@@ -19,6 +19,13 @@ pub(crate) enum Boundary<'a> {
     EdgesAbducted(ViewId, &'a [SourceEdgeAbduction]),
     ChildOrder(ViewId, &'a [usize]),
     BeforeAssignNears(ViewId),
+    AfterAssignNears(ViewId),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum VisitError {
+    ChildOrder(ChildOrderError),
+    AssignNears(AssignNearsError),
 }
 
 /// Visits the original graph's container scopes as placeNodes does, including
@@ -29,17 +36,18 @@ pub(crate) fn visit_child_views(
     source: ViewId,
     cancellation: Cancellation<'_>,
     mut observe: impl FnMut(&GraphArena, Option<usize>, Boundary<'_>),
-) -> Result<(), ChildOrderError> {
-    visit(arena, source, None, cancellation, &mut observe)
+) -> Result<(), VisitError> {
+    visit(arena, source, None, &[], cancellation, &mut observe)
 }
 
 fn visit(
     arena: &mut GraphArena,
     source: ViewId,
     root: Option<usize>,
+    parent_abductions: &[SourceEdgeAbduction],
     cancellation: Cancellation<'_>,
     observe: &mut impl FnMut(&GraphArena, Option<usize>, Boundary<'_>),
-) -> Result<(), ChildOrderError> {
+) -> Result<(), VisitError> {
     match arena.view(source).nodes.len() {
         0 => return Ok(()),
         1 => {
@@ -89,7 +97,8 @@ fn visit(
             })
         })
         .collect();
-    let order = place_children_order(&children, &order_abductions, cancellation)?;
+    let order = place_children_order(&children, &order_abductions, cancellation)
+        .map_err(VisitError::ChildOrder)?;
     observe(arena, root, Boundary::ChildOrder(children_graph, &order));
 
     for child in order {
@@ -97,7 +106,14 @@ fn visit(
             continue;
         }
         if arena.node_state[child].is_container {
-            visit(arena, source, Some(child), cancellation, observe)?;
+            visit(
+                arena,
+                source,
+                Some(child),
+                &transaction.abductions,
+                cancellation,
+                observe,
+            )?;
             arena.copy_containers_from(children_graph, source);
         }
         if arena.node_state[child].is_cluster_vessel {
@@ -105,13 +121,24 @@ fn visit(
             let members = arena.cluster_records[cluster.0].nodes.clone();
             for member in members {
                 if arena.node_state[member].is_container {
-                    visit(arena, source, Some(member), cancellation, observe)?;
+                    visit(
+                        arena,
+                        source,
+                        Some(member),
+                        &transaction.abductions,
+                        cancellation,
+                        observe,
+                    )?;
                     arena.copy_containers_from(children_graph, source);
                 }
             }
         }
     }
     observe(arena, root, Boundary::BeforeAssignNears(children_graph));
+    arena
+        .assign_nears(children_graph, root, parent_abductions, cancellation)
+        .map_err(VisitError::AssignNears)?;
+    observe(arena, root, Boundary::AfterAssignNears(children_graph));
     Ok(())
 }
 
@@ -142,6 +169,7 @@ struct HierarchyCheckpoint {
     endpoints: Vec<[i64; 2]>,
     incidence: Vec<Vec<usize>>,
     abductions: Vec<AbductionCheckpoint>,
+    near_rows: Vec<Vec<i64>>,
 }
 
 #[derive(Serialize)]
@@ -231,6 +259,25 @@ pub fn placement_child_views_checkpoints(
                 .iter()
                 .map(|&node| arena.ordered_graph.nodes[node].incident_edges.clone())
                 .collect(),
+            near_rows: view
+                .filter(|_| phase == "afterAssignNears")
+                .map_or_else(Vec::new, |view| {
+                    arena
+                        .view(view)
+                        .nodes
+                        .iter()
+                        .filter_map(|&node| {
+                            let neighbors = &arena.node_state[node].nears;
+                            if neighbors.is_empty() {
+                                return None;
+                            }
+                            let mut row = vec![id(node)];
+                            row.extend(neighbors.iter().copied().map(id));
+                            row[1..].sort_unstable();
+                            Some(row)
+                        })
+                        .collect()
+                }),
             abductions: abductions
                 .iter()
                 .map(|a| AbductionCheckpoint {
@@ -261,6 +308,9 @@ pub fn placement_child_views_checkpoints(
                 Boundary::BeforeAssignNears(view) => {
                     ("beforeAssignNears", Some(view), &[][..], &[][..])
                 }
+                Boundary::AfterAssignNears(view) => {
+                    ("afterAssignNears", Some(view), &[][..], &[][..])
+                }
             };
             record(arena, scope, phase, view, order, abductions);
         },
@@ -268,8 +318,12 @@ pub fn placement_child_views_checkpoints(
     record(&arena, None, "returned", None, &[], &[]);
     let error = match result {
         Ok(()) => None,
-        Err(ChildOrderError::Cancelled(error)) => Some(error.to_string()),
-        Err(error) => return Err(error.into_layout_error()),
+        Err(
+            VisitError::ChildOrder(ChildOrderError::Cancelled(error))
+            | VisitError::AssignNears(AssignNearsError::Work(error)),
+        ) => Some(error.to_string()),
+        Err(VisitError::ChildOrder(error)) => return Err(error.into_layout_error()),
+        Err(VisitError::AssignNears(error)) => return Err(error.into_layout_error()),
     };
     Ok(HierarchyTrace { checkpoints, error })
 }
@@ -315,10 +369,10 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             error,
-            ChildOrderError::Cancelled(WorkError {
+            VisitError::ChildOrder(ChildOrderError::Cancelled(WorkError {
                 location: "PlaceChildrenOrder",
                 kind: WorkErrorKind::Cancelled(CancelReason::Cancelled),
-            })
+            }))
         );
         assert_eq!(arena.view(root).edges, [0]);
         let edge = &arena.ordered_graph.edges[0];

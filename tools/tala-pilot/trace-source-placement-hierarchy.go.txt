@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"os"
+	"sort"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -37,6 +38,7 @@ type sourcePlacementCheckpoint struct {
 	Endpoints  [][2]int64                 `json:"endpoints"`
 	Incidence  [][]int                    `json:"incidence"`
 	Abductions []sourcePlacementAbduction `json:"abductions"`
+	NearRows   [][]int64                  `json:"nearRows"`
 }
 
 type sourcePlacementTrace struct {
@@ -55,6 +57,7 @@ func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layou
 	checkpoint := sourcePlacementCheckpoint{
 		Phase: phase, Nodes: []int64{}, Order: []int64{}, Owners: [][2]int64{},
 		ViewEdges: []int{}, Endpoints: [][2]int64{}, Incidence: [][]int{}, Abductions: []sourcePlacementAbduction{},
+		NearRows: [][]int64{},
 	}
 	nodeID := func(node *layoutgraph.Node) *int64 {
 		if node == nil {
@@ -76,6 +79,14 @@ func traceSourcePlacement(ctx context.Context, g *layoutgraph.Graph, root *layou
 		checkpoint.View = &id
 		for _, node := range view.Nodes {
 			checkpoint.Nodes = append(checkpoint.Nodes, int64(node.ID))
+			if phase == "afterAssignNears" && len(node.Nears) > 0 {
+				row := []int64{int64(node.ID)}
+				for near := range node.Nears {
+					row = append(row, int64(near.ID))
+				}
+				sort.Slice(row[1:], func(i, j int) bool { return row[i+1] < row[j+1] })
+				checkpoint.NearRows = append(checkpoint.NearRows, row)
+			}
 		}
 		for _, edge := range view.Edges {
 			checkpoint.ViewEdges = append(checkpoint.ViewEdges, trace.edges[edge])
