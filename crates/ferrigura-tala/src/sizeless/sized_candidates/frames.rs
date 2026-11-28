@@ -65,7 +65,7 @@ fn optimizer_with_frames(
     Ok(optimizer)
 }
 
-fn set_frame_metadata(
+pub(super) fn set_frame_metadata(
     optimizer: &mut SizedOptimizer,
     frame_ids: &[i64],
     abductions: &[FrameAbduction],

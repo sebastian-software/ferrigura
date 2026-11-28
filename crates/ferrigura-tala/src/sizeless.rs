@@ -32,6 +32,7 @@ pub(crate) use self::refinement::{
     CompoundGroups, CompoundProximity, CompoundSwapCheckpoint, optimize_local_clusters,
     refine_compound,
 };
+pub use self::sized_candidates::source;
 pub(crate) use self::sized_candidates::{ScopedCosts, optimize_scoped_bodies};
 pub(crate) use self::transition::clear_rotated_scope;
 
@@ -312,18 +313,30 @@ fn run_with_nears(
     common_uncles: &[Vec<usize>],
     vessels: &[Option<Arrangement>],
 ) -> Result<PhaseState, Error> {
-    let mut grid = initialize_for_seed(graph, nears, seed, vessels)?;
-    let size = f64::from(u32::try_from(grid.nodes.len()).map_err(|_| Error::WorkLimit)?).sqrt();
-    let mut temperature = 2.0 * size;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let iterations = (ITERATIONS_PER_SQRT_NODE * size) as usize;
-    let passes = if first_pass_only { 1 } else { iterations / 2 };
-    let iteration_count = u32::try_from(iterations).map_err(|_| Error::WorkLimit)?;
-    let cooling = (0.2 / temperature).powf(1.0 / f64::from(iteration_count));
-    let mut rng = GoRand::new(seed);
+    let grid = initialize_for_seed(graph, nears, seed, vessels)?;
     let adjacency = placement_adjacency(graph)?;
-    let cost = GridCost {
-        adjacency: &adjacency,
+    let cost = grid_cost(graph, &adjacency, nears, common_uncles, vessels)?;
+    let idle = graph.edges.is_empty() && nears.iter().all(Vec::is_empty);
+    run_initialized(
+        grid,
+        GoRand::new(seed),
+        first_pass_only,
+        ranks,
+        cost,
+        idle,
+        |_, _| {},
+    )
+}
+
+fn grid_cost<'a>(
+    graph: &'a Graph,
+    adjacency: &'a [Vec<Neighbor>],
+    nears: &'a [Vec<usize>],
+    common_uncles: &'a [Vec<usize>],
+    vessels: &'a [Option<Arrangement>],
+) -> Result<GridCost<'a>, Error> {
+    Ok(GridCost {
+        adjacency,
         nears,
         common_uncles,
         measured: &graph.nodes,
@@ -332,17 +345,37 @@ fn run_with_nears(
             vessels,
         },
         penalize_direction: true,
-    };
+    })
+}
+
+fn run_initialized(
+    mut grid: Grid,
+    mut rng: GoRand,
+    first_pass_only: bool,
+    ranks: &[usize],
+    cost: GridCost<'_>,
+    idle: bool,
+    mut first_pass: impl FnMut(&Grid, &[Cell]),
+) -> Result<PhaseState, Error> {
+    let size = f64::from(u32::try_from(grid.nodes.len()).map_err(|_| Error::WorkLimit)?).sqrt();
+    let mut temperature = 2.0 * size;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let iterations = (ITERATIONS_PER_SQRT_NODE * size) as usize;
+    let passes = if first_pass_only { 1 } else { iterations / 2 };
+    let iteration_count = u32::try_from(iterations).map_err(|_| Error::WorkLimit)?;
+    let cooling = (0.2 / temperature).powf(1.0 / f64::from(iteration_count));
     let mut positions = grid
         .nodes
         .iter()
         .map(|node| (node.x, node.y))
         .collect::<Vec<_>>();
     let mut axis = compaction::Axis::Horizontal;
-    let idle = graph.edges.is_empty() && nears.iter().all(Vec::is_empty);
     for pass in 0..passes {
         if !idle {
             optimize_pass(&cost, &mut positions, temperature, &mut rng)?;
+        }
+        if pass == 0 {
+            first_pass(&grid, &positions);
         }
         if !first_pass_only && pass % COMPACTION_ITERATION == 0 {
             compaction::compact(&cost, &mut positions, axis, ranks)?;

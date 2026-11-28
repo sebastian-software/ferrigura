@@ -70,7 +70,7 @@ func tracePilotSizelessPlacement(stage string, seed []int64, g *layoutgraph.Grap
 	if stage == "sizedTransition" || stage == "firstSizedPass" || stage == "firstSizedCompaction" || stage == "sizedPhase" || stage == "directedComponent" || stage == "placedComponent" {
 		expected = positions
 	}
-	if stageValue != nil {
+	if stageValue != nil && stage != "sourceInitialized" {
 		expected = stageValue
 	}
 	obstacleOrder := make([]int, 0, len(g.Nodes))
@@ -86,6 +86,22 @@ func tracePilotSizelessPlacement(stage string, seed []int64, g *layoutgraph.Grap
 	slices.SortFunc(entityOrder, func(a, b int) int {
 		return cmp.Compare(g.Nodes[a].ID, g.Nodes[b].ID)
 	})
+	if stage == "sourceInitialized" {
+		metadata := stageValue.(map[string]any)
+		entityIDs := make([]layoutgraph.EntityID, 0, len(g.Nodes))
+		dimensions := make([][2]float64, 0, len(g.Nodes))
+		for _, node := range g.Nodes {
+			entityIDs = append(entityIDs, node.ID)
+			dimensions = append(dimensions, [2]float64{node.Width, node.Height})
+		}
+		endpoints := make([][2]string, 0, len(g.Edges))
+		for _, edge := range g.Edges {
+			endpoints = append(endpoints, [2]string{ids[edge.From], ids[edge.To]})
+		}
+		metadata["grid"], metadata["obstacleOrder"], metadata["entityOrder"] = expected, obstacleOrder, entityOrder
+		metadata["entityIds"], metadata["dimensions"], metadata["edgeEndpoints"] = entityIDs, dimensions, endpoints
+		expected = metadata
+	}
 	trace := map[string]any{
 		"stage": stage, "seed": seed[0], "obstacleOrder": obstacleOrder, "entityOrder": entityOrder,
 		"graph":    map[string]any{"direction": direction, "nodes": nodes, "edges": edges},

@@ -27,6 +27,7 @@ mod compaction;
 mod frames;
 pub(crate) use self::frames::{ScopedCosts, optimize_scoped_bodies};
 mod join;
+pub mod source;
 
 pub use compaction::{
     SizedStep, first_sized_compaction, optimize_sized_phase, optimize_sized_with_proximity,

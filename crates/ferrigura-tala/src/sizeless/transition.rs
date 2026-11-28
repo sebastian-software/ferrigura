@@ -73,6 +73,15 @@ pub(super) fn prepare_transition(
     separate_loop_corners: bool,
 ) -> Result<Transition, Error> {
     let phase = run_with_nears(graph, seed, false, &ranks, nears, common_uncles, vessels)?;
+    transition_with_phase(graph, ranks, phase, separate_loop_corners)
+}
+
+pub(super) fn transition_with_phase(
+    graph: &Graph,
+    ranks: Vec<usize>,
+    phase: PhaseState,
+    separate_loop_corners: bool,
+) -> Result<Transition, Error> {
     let grid = &phase.grid;
     let mut nodes = graph
         .nodes

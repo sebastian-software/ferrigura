@@ -490,8 +490,17 @@ function traceSizelessPlacement(source) {
       '\t"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"\n' +
       '\t"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"\n'
   );
-  const withFirstPass = replaceOnce(
+  const initialized = '\tsubgraph.SyncNestedGeometry()\n\n\tnumIterations :=';
+  const withInitialized = replaceOnce(
     withImports,
+    initialized,
+    '\tsubgraph.SyncNestedGeometry()\n' +
+      '\tif os.Getenv("TALA_PILOT_TRACE_ORTHOGONAL_SCOPE") == "1" && len(seed) == 1 {\n' +
+      '\t\ttracePilotSizelessPlacement("sourceInitialized", seed, subgraph, map[string]any{"byGraphDistance": initialized, "nextRandom": fmt.Sprint(rand.New(rand.NewSource(seed[0])).Int63())})\n' +
+      '\t}\n\n\tnumIterations :='
+  );
+  const withFirstPass = replaceOnce(
+    withInitialized,
     optimize,
     optimize + '\t\tif i == 0 { tracePilotSizelessPlacement("firstPass", seed, subgraph, nil) }\n'
   );

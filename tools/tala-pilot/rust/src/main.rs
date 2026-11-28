@@ -119,7 +119,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("--source-prescale") => {
             let graph = serde_json::from_reader(input)?;
-            serde_json::to_writer(output, &ferrigura_tala::source_engine::prescale_checkpoint(&graph)?)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::prescale_checkpoint(&graph)?,
+            )?;
         }
         Some(mode @ ("--raw-routes" | "--raw-route-flavors")) => {
             let capture = serde_json::from_reader(input)?;
@@ -412,6 +415,19 @@ fn main() -> Result<(), Box<dyn Error>> {
             let positions =
                 ferrigura_tala::stress_initialize::initialize_by_graph_distance(&graph)?;
             serde_json::to_writer(output, &positions)?;
+        }
+        Some("--source-orthogonal-checkpoints") => {
+            #[derive(Deserialize)]
+            struct Measurement {
+                graph: Graph,
+                seed: i64,
+            }
+            let Measurement { graph, seed } = serde_json::from_reader(input)?;
+            let checkpoints =
+                ferrigura_tala::sizeless::source::orthogonal_checkpoints_from_measurements(
+                    &graph, seed,
+                )?;
+            serde_json::to_writer(output, &checkpoints)?;
         }
         Some(
             mode @ ("--compound-sizeless-first-pass"

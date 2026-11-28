@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: pinned D2 TALA b463ea5, internal/placement/node_placement.go.
+
+use serde::Serialize;
+
+use super::{
+    FrameScoring, SizedOptimizer,
+    compaction::{Step, run_sized_optimizer},
+    frames::set_frame_metadata,
+    vessel_arrangements,
+};
+use crate::{
+    Error, Graph, NodeGeometry,
+    go_rand::GoRand,
+    initialize::{Grid, GridNode, initialize_source_grid, placement_adjacency},
+    layout_graph::HerdSide,
+    sizeless::{
+        ClusterLink, PlacementOrder, grid_cost, measured::measured_component, order_ranks,
+        ordered_nears, run_initialized, transition::transition_with_phase,
+    },
+};
+
+/// Ordered, prescaled local inputs from the owner's placement scope.
+pub(crate) struct OrthogonalScope<'a> {
+    pub graph: &'a Graph,
+    pub order: PlacementOrder<'a>,
+    pub entity_ids: &'a [i64],
+    pub nears: &'a [Vec<usize>],
+    pub herds: &'a [Option<HerdSide>],
+    pub common_uncles: &'a [Vec<usize>],
+    pub clusters: &'a [Option<ClusterLink>],
+    pub frames: Option<FrameScoring<'a>>,
+    pub scoped_container: bool,
+    pub separate_loop_corners: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitializedScope<'a> {
+    pub grid: &'a Grid,
+    pub by_graph_distance: bool,
+    pub next_random: String,
+    pub obstacle_order: &'a [usize],
+    pub entity_order: &'a [usize],
+    pub entity_ids: &'a [i64],
+    pub dimensions: Vec<[f64; 2]>,
+    pub edge_endpoints: Vec<[&'a str; 2]>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "stage", content = "state", rename_all = "camelCase")]
+pub enum OrthogonalCheckpoint<'a> {
+    Initialized(InitializedScope<'a>),
+    FirstSizelessPass(&'a Grid),
+    Sizeless(&'a Grid),
+    SizedTransition(&'a [NodeGeometry]),
+    SizedPass {
+        iteration: usize,
+        positions: Vec<[f64; 2]>,
+    },
+    SizedCompaction {
+        iteration: usize,
+        positions: Vec<[f64; 2]>,
+    },
+    SettlingPass {
+        iteration: usize,
+        positions: Vec<[f64; 2]>,
+    },
+    SizedPhase(&'a [NodeGeometry]),
+}
+
+/// The local source call sequence, entered after splitting the current level.
+pub(crate) fn place_nodes_orthogonally(
+    scope: OrthogonalScope<'_>,
+    seed: i64,
+    mut observe: impl FnMut(OrthogonalCheckpoint<'_>),
+) -> Result<Vec<NodeGeometry>, Error> {
+    let graph = scope.graph;
+    let ranks = order_ranks(graph.nodes.len(), scope.order.entities)?;
+    let nears = ordered_nears(scope.nears, &ranks)?;
+    if !scope.herds.is_empty() && scope.herds.len() != graph.nodes.len() {
+        return Err(Error::InvalidGraph);
+    }
+    let vessels = vessel_arrangements(graph.nodes.len(), scope.clusters)?;
+    let (grid, by_graph_distance) = initialize_source_grid(graph, &nears, seed, &vessels)?;
+    // Source SyncNestedGeometry keeps local frame descendants at their offsets.
+    // The prepared scope's relative descendant boxes remain attached to the frames.
+    let rng = GoRand::new(seed);
+    observe(OrthogonalCheckpoint::Initialized(InitializedScope {
+        grid: &grid,
+        by_graph_distance,
+        next_random: rng.peek_int63().to_string(),
+        obstacle_order: scope.order.obstacles,
+        entity_order: scope.order.entities,
+        entity_ids: scope.entity_ids,
+        dimensions: graph
+            .nodes
+            .iter()
+            .map(|body| [body.width, body.height])
+            .collect(),
+        edge_endpoints: graph
+            .edges
+            .iter()
+            .map(|edge| [edge.source.as_str(), edge.target.as_str()])
+            .collect(),
+    }));
+
+    let adjacency = placement_adjacency(graph)?;
+    let cost = grid_cost(graph, &adjacency, &nears, scope.common_uncles, &vessels)?;
+    let idle = graph.edges.is_empty() && nears.iter().all(Vec::is_empty);
+    let phase = run_initialized(grid, rng, false, &ranks, cost, idle, |grid, positions| {
+        let placed = Grid {
+            cell_size: grid.cell_size,
+            nodes: grid
+                .nodes
+                .iter()
+                .zip(positions)
+                .map(|(node, &(x, y))| GridNode {
+                    id: node.id.clone(),
+                    x,
+                    y,
+                })
+                .collect(),
+        };
+        observe(OrthogonalCheckpoint::FirstSizelessPass(&placed));
+    })?;
+    observe(OrthogonalCheckpoint::Sizeless(&phase.grid));
+
+    let state = transition_with_phase(graph, ranks, phase, scope.separate_loop_corners)?;
+    observe(OrthogonalCheckpoint::SizedTransition(&state.nodes));
+    let mut optimizer = SizedOptimizer::from_transition(graph, state, scope.order.obstacles)?;
+    optimizer
+        .scorer
+        .set_common_uncles(scope.common_uncles.to_vec());
+    if !scope.herds.is_empty() || !nears.is_empty() {
+        optimizer
+            .scorer
+            .set_proximity(nears, scope.herds.to_vec(), &optimizer.state.nodes);
+    }
+    optimizer.scorer.set_clusters(scope.clusters);
+    optimizer
+        .scorer
+        .set_scoped_container(scope.scoped_container);
+    if let Some(frames) = scope.frames {
+        set_frame_metadata(&mut optimizer, frames.ids, frames.abductions)?;
+        optimizer
+            .scorer
+            .set_frames(frames.ids, frames.descendants, frames.abductions)?;
+    }
+
+    run_sized_optimizer(
+        &mut optimizer,
+        graph.edges.len(),
+        false,
+        |step, iteration, bodies| {
+            let positions = bodies.iter().map(|body| [body.x, body.y]).collect();
+            observe(match step {
+                Step::Pass => OrthogonalCheckpoint::SizedPass {
+                    iteration,
+                    positions,
+                },
+                Step::Compaction => OrthogonalCheckpoint::SizedCompaction {
+                    iteration,
+                    positions,
+                },
+                Step::SettlingPass => OrthogonalCheckpoint::SettlingPass {
+                    iteration,
+                    positions,
+                },
+            });
+        },
+    )?;
+    observe(OrthogonalCheckpoint::SizedPhase(&optimizer.state.nodes));
+    Ok(optimizer.state.nodes)
+}
+
+/// Captures local source phase boundaries using real Ferrigura measurements.
+///
+/// # Errors
+/// Returns a translation, prescale, or local placement error.
+pub fn orthogonal_checkpoints_from_measurements(
+    input: &Graph,
+    seed: i64,
+) -> Result<Vec<serde_json::Value>, Error> {
+    let component = measured_component(input)?;
+    let scope = OrthogonalScope {
+        graph: &component.graph,
+        order: component.order(),
+        entity_ids: &component.node_ids,
+        nears: &[],
+        herds: &[],
+        common_uncles: &[],
+        clusters: &[],
+        frames: None,
+        scoped_container: false,
+        separate_loop_corners: false,
+    };
+    let mut checkpoints = Vec::new();
+    let mut serialization = Ok(());
+    place_nodes_orthogonally(scope, seed, |event| {
+        serialization = serialization.and_then(|()| {
+            checkpoints.push(serde_json::to_value(event).map_err(|_| Error::InvalidGraph)?);
+            Ok(())
+        });
+    })?;
+    serialization?;
+    Ok(checkpoints)
+}
