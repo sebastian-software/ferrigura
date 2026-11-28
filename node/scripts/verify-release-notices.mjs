@@ -43,9 +43,10 @@ export async function verifyReleaseNotices({ name, version }, { directory, insta
   assert.equal(manifest.license, 'SEE LICENSE IN NOTICE.md');
   for (const [sidecar, release] of Object.entries(manifest.optionalDependencies)) {
     assert.equal(release, version);
-    const downloaded = JSON.parse(
+    const report = JSON.parse(
       run('npm', ['pack', '--ignore-scripts', '--json', `${sidecar}@${version}`]).stdout
     );
+    const downloaded = Array.isArray(report) ? report : Object.values(report);
     assert.equal(downloaded.length, 1);
     const [{ name, version: packedVersion, filename }] = downloaded;
     assert.equal(name, sidecar);
