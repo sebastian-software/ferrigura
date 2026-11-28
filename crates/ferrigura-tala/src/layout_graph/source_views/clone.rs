@@ -275,8 +275,14 @@ impl CloneProjection<'_> {
                         .original_to
                         .map(|node| self.resolve(node, work))
                         .transpose()?,
-                    current_from: self.resolve(abduction.current_from, work)?,
-                    current_to: self.resolve(abduction.current_to, work)?,
+                    current_from: abduction
+                        .current_from
+                        .map(|node| self.resolve(node, work))
+                        .transpose()?,
+                    current_to: abduction
+                        .current_to
+                        .map(|node| self.resolve(node, work))
+                        .transpose()?,
                 });
             }
             self.target.sequence_records[target_sequence.0].abductions = abductions;

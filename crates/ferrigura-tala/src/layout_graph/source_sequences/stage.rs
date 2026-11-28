@@ -549,8 +549,8 @@ fn abduct_edges(
                     edge: slot,
                     original_from: Some(from),
                     original_to: None,
-                    current_from: vessel,
-                    current_to: to,
+                    current_from: Some(vessel),
+                    current_to: Some(to),
                 });
                 remove_incident(arena, from, slot);
                 arena.ordered_graph.nodes[vessel].incident_edges.push(slot);
@@ -561,8 +561,8 @@ fn abduct_edges(
                     edge: slot,
                     original_from: None,
                     original_to: Some(to),
-                    current_from: from,
-                    current_to: vessel,
+                    current_from: Some(from),
+                    current_to: Some(vessel),
                 });
                 remove_incident(arena, to, slot);
                 arena.ordered_graph.nodes[vessel].incident_edges.push(slot);

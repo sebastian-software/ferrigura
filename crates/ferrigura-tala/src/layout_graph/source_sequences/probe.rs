@@ -79,7 +79,7 @@ struct SequenceCapture {
 struct AbductionCapture {
     edge: usize,
     original: [Option<usize>; 2],
-    current: [usize; 2],
+    current: [Option<usize>; 2],
 }
 
 /// Replays the pinned grouping stage over an ordered source graph snapshot.

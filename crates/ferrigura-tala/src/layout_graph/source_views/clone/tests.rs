@@ -287,8 +287,8 @@ fn clone_rebinds_the_sequence_owner_and_current_and_original_edge_ends() {
             edge: 0,
             original_from: Some(1),
             original_to: None,
-            current_from: 3,
-            current_to: 0,
+            current_from: Some(3),
+            current_to: Some(0),
         }],
     });
     original.sequences_mut(root).insert(3, SequenceId(0));
@@ -322,17 +322,17 @@ fn clone_rebinds_the_sequence_owner_and_current_and_original_edge_ends() {
     let edge = &cloned.ordered_graph.edges[abduction.edge];
     assert_eq!(edge.id, 101);
     assert_eq!(
-        (edge.from, edge.to),
+        (Some(edge.from), Some(edge.to)),
         (abduction.current_from, abduction.current_to)
     );
     assert_eq!(abduction.original_from.map(node_id), Some(2));
     assert_eq!(abduction.original_to, None);
     assert_eq!(
         (
-            node_id(abduction.current_from),
-            node_id(abduction.current_to)
+            abduction.current_from.map(node_id),
+            abduction.current_to.map(node_id)
         ),
-        (4, 1)
+        (Some(4), Some(1))
     );
     assert!(cloned.sequence_edge_facts[&abduction.edge].styled);
 }

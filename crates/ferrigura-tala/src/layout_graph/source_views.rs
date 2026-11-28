@@ -173,13 +173,13 @@ pub(crate) struct SequenceView {
     pub(crate) abductions: Vec<SourceEdgeAbduction>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SourceEdgeAbduction {
     pub(crate) edge: usize,
     pub(crate) original_from: Option<usize>,
     pub(crate) original_to: Option<usize>,
-    pub(crate) current_from: usize,
-    pub(crate) current_to: usize,
+    pub(crate) current_from: Option<usize>,
+    pub(crate) current_to: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
