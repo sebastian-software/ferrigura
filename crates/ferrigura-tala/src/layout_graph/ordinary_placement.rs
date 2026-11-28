@@ -667,15 +667,21 @@ pub(crate) fn place(
     mut observe: impl FnMut(&ClusterWorkspace),
 ) -> Result<Placement, Error> {
     let (mut owner, mut component, detached) = local_component(graph, seed)?;
-    let projection = Projection::new(graph, &component)?;
-    let links = initial_cluster_links(&mut component)?;
-    let bodies = optimize_sized_with_cluster_candidates(
-        &projection.graph,
-        seed,
-        projection.order(),
-        &links,
-    )?;
-    apply_positions(&mut component, &bodies)?;
+    let singleton = owner.nodes.len() == 1;
+    if singleton {
+        let endpoint = component.nodes[0];
+        component.node_mut(endpoint).position = Some(Point { x: 0.0, y: 0.0 });
+    } else {
+        let projection = Projection::new(graph, &component)?;
+        let links = initial_cluster_links(&mut component)?;
+        let bodies = optimize_sized_with_cluster_candidates(
+            &projection.graph,
+            seed,
+            projection.order(),
+            &links,
+        )?;
+        apply_positions(&mut component, &bodies)?;
+    }
     synchronize_clusters(&mut component);
     observe(&component);
 
@@ -685,7 +691,9 @@ pub(crate) fn place(
     let mut bodies = positions(&component)?;
     direct_flat_component(&projection.graph, &mut bodies)?;
     let mut components = [bodies];
-    combine_flat_components(&projection.graph, &mut components)?;
+    if !singleton {
+        combine_flat_components(&projection.graph, &mut components)?;
+    }
     let [bodies] = components;
     apply_positions(&mut component, &bodies)?;
     synchronize_clusters(&mut component);
@@ -693,10 +701,17 @@ pub(crate) fn place(
     owner.authored = component.authored;
     owner.clusters = component.clusters;
     owner.containers = component.containers;
-    for attachment in &trees.attachments {
-        let node = Endpoint::Node(attachment.node);
-        owner.nodes.push(node);
-        owner.edges.push(attachment.edge);
+    if singleton {
+        // placeNodes gives its graph directly to trees.Place for a singleton.
+        // The returned local preorder is already the owning graph's order.
+        owner.nodes = component.nodes;
+        owner.edges = component.edges;
+    } else {
+        for attachment in &trees.attachments {
+            let node = Endpoint::Node(attachment.node);
+            owner.nodes.push(node);
+            owner.edges.push(attachment.edge);
+        }
     }
     let tree_sentinels = owner
         .nodes

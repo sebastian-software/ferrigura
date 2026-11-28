@@ -725,7 +725,9 @@ fn aspect_ratio(bodies: impl Iterator<Item = Box>) -> f64 {
             )
         },
     );
-    let (width, height) = (right - left, bottom - top);
+    // Graph.bounds pixel-aligns the measured outer coordinates before the
+    // tree orientation tie-break compares their aspect ratio.
+    let (width, height) = (right.round() - left.round(), bottom.round() - top.round());
     width.max(height) / width.min(height)
 }
 

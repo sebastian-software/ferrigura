@@ -59,8 +59,14 @@ try {
       results.push({ name, status: 'geometry-mismatch', ...difference });
       continue;
     }
-    if (['nested-clusters', 'disconnected-compounds', 'scoped-trees'].includes(dirname(name))) {
-      const seededDifference = compareCompoundSeeds(measured);
+    const directory = dirname(name);
+    const seedMode = ['nested-clusters', 'disconnected-compounds', 'scoped-trees'].includes(directory)
+      ? '--compound-layout-selected'
+      : directory === 'isolated-trees'
+        ? '--flat-layout'
+        : null;
+    if (seedMode) {
+      const seededDifference = compareSeeds(measured, seedMode);
       if (seededDifference) {
         results.push({ name, ...seededDifference });
         continue;
@@ -96,7 +102,7 @@ console.log(
 );
 process.exitCode = passed === results.length ? 0 : 1;
 
-function compareCompoundSeeds(measured) {
+function compareSeeds(measured, mode) {
   const graph = JSON.parse(measured);
   for (const seed of [1, 2, 3]) {
     let expected;
@@ -108,8 +114,7 @@ function compareCompoundSeeds(measured) {
     let actual;
     try {
       actual = geometry(
-        JSON.parse(run(rust, ['--compound-layout-selected'], JSON.stringify({ graph, seed })))
-          .layout
+        JSON.parse(run(rust, [mode], JSON.stringify({ graph, seed }))).layout
       );
     } catch (error) {
       return { status: 'rust-seed-error', seed, detail: diagnostic(error) };

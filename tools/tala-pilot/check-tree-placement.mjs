@@ -36,6 +36,19 @@ if (values.write) {
 for (const seed of [2, 3]) check('Publishing Flow', publishing, seed, [5, 8, 9], false);
 
 if (values.ferrigura) {
+  for (const [name, direction, size] of [
+    ['outbound-tree', 'Right', 6],
+    ['downward-tree', 'Bottom', 6],
+    ['upward-tree-captions', 'Top', 6],
+    ['wide-tree-captions', 'Left', 15],
+  ]) {
+    const source = fileURLToPath(new URL(`fixtures/isolated-trees/${name}.mmd`, import.meta.url));
+    const input = execFileSync(resolve(values.ferrigura), ['measure', source], options);
+    for (const seed of [1, 2, 3]) {
+      check(name, input, seed, [1, size, size - 1], false, direction);
+      if (values.cluster) checkFlatPlacement(name, input, seed);
+    }
+  }
   for (const [name, counts, nested, direction = 'Right', groups = 1] of [
     ['scope-attached-tier', [3, 8, 11], true],
     ['scope-attached-inbound', [3, 8, 11], true],
@@ -138,8 +151,7 @@ function check(
   return { seed, core: before, expected };
 }
 
-function checkCompoundPlacement(name, input, seed, groups, fanWitness) {
-  const label = `${name} seed ${seed}`;
+function observeWorkspace(input, seed, label, postRouting) {
   const flags = ['--seed', String(seed)];
   const traced = spawnSync(resolve(values.cluster), flags, {
     ...options,
@@ -147,7 +159,7 @@ function checkCompoundPlacement(name, input, seed, groups, fanWitness) {
     env: {
       ...process.env,
       TALA_PILOT_TRACE_CLUSTER_WORKSPACE: '1',
-      TALA_PILOT_TRACE_POST_ROUTING: '1',
+      ...(postRouting ? { TALA_PILOT_TRACE_POST_ROUTING: '1' } : {}),
     },
   });
   assert.ifError(traced.error);
@@ -161,18 +173,38 @@ function checkCompoundPlacement(name, input, seed, groups, fanWitness) {
       .filter((line) => line.startsWith(prefix))
       .map((line) => JSON.parse(line.slice(prefix.length)));
   };
-  const checkpoints = observations('CLUSTER_WORKSPACE');
-  const stages = new Map(checkpoints.map(({ index, workspace }) => [index, workspace]));
+  const stages = new Map(
+    observations('CLUSTER_WORKSPACE').map(({ index, workspace }) => [index, workspace])
+  );
+  return { stages, observations, reference };
+}
+
+function nativeWorkspace(mode, input, seed) {
+  return JSON.parse(
+    execFileSync(resolve(values.rust), [mode], {
+      ...options,
+      input: JSON.stringify({ graph: JSON.parse(input), seed }),
+    })
+  );
+}
+
+function checkFlatPlacement(name, input, seed) {
+  const label = `${name} seed ${seed}`;
+  const { stages } = observeWorkspace(input, seed, label, false);
+  const { nodePlacement, cleanup, routingReady } = nativeWorkspace('--ordinary-placement', input, seed);
+  assert.deepEqual(nodePlacement, stages.get(7), `${label}: NodePlacement and owning order`);
+  assert.deepEqual(cleanup, stages.get(19), `${label}: CleanupStuff`);
+  assert.deepEqual(routingReady, stages.get(20), `${label}: Rescale`);
+  console.log(`${label} matched absolute NodePlacement, owning order, cleanup and rescale.`);
+}
+
+function checkCompoundPlacement(name, input, seed, groups, fanWitness) {
+  const label = `${name} seed ${seed}`;
+  const { stages, observations, reference } = observeWorkspace(input, seed, label, true);
   const placement = stages.get(7);
   assert(placement, label);
   assert.equal(placement.clusters.length, groups, label);
-  const native = (mode) =>
-    JSON.parse(
-      execFileSync(resolve(values.rust), [mode], {
-        ...options,
-        input: JSON.stringify({ graph: JSON.parse(input), seed }),
-      })
-    );
+  const native = (mode) => nativeWorkspace(mode, input, seed);
   assert.deepEqual(native('--grouped-compound-placement'), placement, `${label}: NodePlacement`);
   const { refinement, cleanup, routingReady } = native('--grouped-compound-refinement');
   const steps = [{ stage: 'swapStuff', nodes: refinement.nodes }, ...refinement.stages];
