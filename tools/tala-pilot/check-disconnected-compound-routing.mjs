@@ -66,11 +66,13 @@ for (const [name, scopes, groups] of [
       height,
     }));
     const workspace = entries(lines, workspacePrefix).find(({ index }) => index === 21)?.workspace;
-    const clusters = (workspace?.clusters ?? []).map(({ members, arrangement, desiredArrangement }) => ({
-      members: members.map(({ id }) => nodeSlots.get(id)),
-      arrangement,
-      desired: desiredArrangement,
-    }));
+    const clusters = (workspace?.clusters ?? []).map(
+      ({ members, arrangement, desiredArrangement }) => ({
+        members: members.map(({ id }) => nodeSlots.get(id)),
+        arrangement,
+        desired: desiredArrangement,
+      })
+    );
     assert.equal(clusters.length, groups, label);
     const native = JSON.parse(
       execFileSync(rust, ['--compound-route-positioned'], {
@@ -84,7 +86,9 @@ for (const [name, scopes, groups] of [
     pathCount += expected.size;
   }
 }
-console.log(`Matched ${pathCount} positioned routes on ${attempts} disconnected compound attempts.`);
+console.log(
+  `Matched ${pathCount} positioned routes on ${attempts} disconnected compound attempts.`
+);
 
 function entries(lines, prefix) {
   return lines
