@@ -134,6 +134,129 @@ fn evaluate_seed_cancellation_precedes_validation() {
 }
 
 #[test]
+fn evaluate_seed_rejects_derived_evaluation_work() {
+    use crate::quality::{
+        self, Box, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
+    };
+
+    let nodes = [
+        CompletedNode {
+            id: 1,
+            top_left: Some(Point { x: 0.0, y: 0.0 }),
+            ..NODES[0]
+        },
+        CompletedNode {
+            id: 2,
+            top_left: Some(Point { x: 100.0, y: 100.0 }),
+            ..NODES[1]
+        },
+    ];
+    let routes: Vec<_> = (0..7_100)
+        .map(|index| {
+            let y = f64::from(index);
+            [
+                Point { x: 0.0, y },
+                Point {
+                    x: 100.0,
+                    y: y + 1.0,
+                },
+            ]
+        })
+        .collect();
+    let edges: Vec<_> = (1..=7_100)
+        .zip(&routes)
+        .map(|(id, points)| CompletedEdge { id, points, ..EDGE })
+        .collect();
+    let authored_edges: Vec<_> = edges
+        .iter()
+        .map(|edge| AuthoredEdge {
+            id: edge.id,
+            source: 1,
+            target: 2,
+        })
+        .collect();
+    let missing_sequence_edges = CompletedGraph {
+        nodes: &nodes,
+        edges: &edges,
+    }
+    .validate_topology(
+        &AuthoredTopology {
+            node_ids: &[1, 2],
+            edges: &authored_edges,
+        },
+        HashSet::new(),
+        &|| false,
+    )
+    .unwrap();
+    assert!(missing_sequence_edges.is_empty());
+
+    let node_metadata = nodes.map(|node| metadata::NodeMetadata {
+        id: node.id,
+        ..Default::default()
+    });
+    let edge_metadata: Vec<_> = edges
+        .iter()
+        .map(|edge| metadata::EdgeMetadata {
+            id: edge.id,
+            ..Default::default()
+        })
+        .collect();
+    let metadata = metadata::GraphMetadata {
+        root_hierarchy: false,
+        directions: &[],
+        nodes: &node_metadata,
+        edges: &edge_metadata,
+    };
+    metadata::validate(&metadata, &metadata, &missing_sequence_edges, &|| false).unwrap();
+
+    let positioned = PositionedGraph {
+        nodes: nodes
+            .iter()
+            .map(|node| {
+                let top_left = node.top_left.unwrap();
+                PositionedNode {
+                    body: Box {
+                        x: top_left.x,
+                        y: top_left.y,
+                        width: node.size.width,
+                        height: node.size.height,
+                    },
+                    container: None,
+                    effective_container: None,
+                    ancestry_parent: None,
+                    is_container: false,
+                    clustered: false,
+                    label: None,
+                    outside_label: false,
+                    icon: None,
+                    outside_icon_reserve: None,
+                    fixed_top_left: None,
+                    modifier_extension: None,
+                    loop_offsets: [0.0; 4],
+                }
+            })
+            .collect(),
+        edges: routes
+            .iter()
+            .map(|points| PositionedEdge {
+                source: 0,
+                target: 1,
+                points: points.to_vec(),
+                label: None,
+                label_is_positioned: false,
+                source_arrowhead_label: None,
+                target_arrowhead_label: None,
+            })
+            .collect(),
+        detached_ancestry: Vec::new(),
+    };
+    assert_eq!(
+        quality::evaluate(&positioned, None),
+        Err(EvaluationError::WorkLimit)
+    );
+}
+
+#[test]
 fn completed_geometry_checks_source_ranges_without_changing_coordinates() {
     let mut nodes = NODES;
     nodes[0].top_left = Some(Point {

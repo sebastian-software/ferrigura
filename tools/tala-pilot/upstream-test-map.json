@@ -1295,6 +1295,9 @@
   "result_test.go#TestEvaluateSeedRejectsChangedTopology": [
     "seed_selection::completed::tests::evaluate_seed_rejects_changed_topology"
   ],
+  "result_test.go#TestEvaluateSeedRejectsDerivedEvaluationWork": [
+    "seed_selection::completed::tests::evaluate_seed_rejects_derived_evaluation_work"
+  ],
   "result_test.go#TestEvaluateSeedRejectsInvalidCompletedGraphs": [
     "seed_selection::completed::tests::evaluate_seed_rejects_invalid_completed_graphs"
   ],
