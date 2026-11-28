@@ -74,6 +74,15 @@
   "internal/nodeshape/shape_test.go#TestStepPortsFollowWedgeAtThreshold": [
     "ovg_seed::ports::tests::step_midpoints_follow_the_wedge_at_the_exact_threshold"
   ],
+  "internal/packing/correctness_test.go#TestPackRejectsDescendantEdgeInventoryMismatch": [
+    "placement::routed_inventory::tests::rejects_mismatched_descendant_route_inventory"
+  ],
+  "internal/packing/correctness_test.go#TestPackRejectsPartiallyRoutedGraph": [
+    "placement::routed_inventory::tests::rejects_partial_routes_without_moving_the_container"
+  ],
+  "internal/packing/correctness_test.go#TestPackRejectsRoutedContainerWhenRootIncidenceIsMissing": [
+    "placement::routed_inventory::tests::rejects_missing_routed_container_incidence"
+  ],
   "internal/placement/centered_neighbors_test.go#TestBalanceSymmetryUsesExactPeerCenterline": [
     "sizeless::refinement::tests::symmetry_uses_the_exact_peer_centerline"
   ],
@@ -476,6 +485,12 @@
   "internal/routing/turns_test.go#TestIdealTurnAxesOwnsRouteTurnPolicy": [
     "ovg_seed::search::tests::ideal_turn_axes_owns_route_turn_policy"
   ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesCalibratedBudgetAcceptsRepresentativeStress": [
+    "layout_graph::ordinary_trees::tests::place_trees_calibrated_budget_accepts_representative_stress"
+  ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesCalibratedBudgetBoundsMeasuredStress": [
+    "layout_graph::ordinary_trees::tests::place_trees_calibrated_budget_bounds_measured_stress"
+  ],
   "internal/trees/direction_order_test.go#TestPlacementTreesInDirectionOrder": [
     "layout_graph::ordinary_trees::tests::placement_trees_in_direction_order"
   ],
@@ -511,6 +526,9 @@
   ],
   "internal/trees/domain_test.go#TestRootsByTreeDirection": [
     "layout_graph::ordinary_trees::tests::roots_by_tree_direction_uses_descendant_arrows"
+  ],
+  "internal/trees/domain_test.go#TestSqlTableTree": [
+    "layout_graph::tree_preprocess::tests::sql_table_keeps_its_connected_component_in_ordinary_placement"
   ],
   "internal/trees/invariants_test.go#TestPositionTreeEdgeLabelsRestoresOrientationOnError": [
     "layout_graph::ordinary_trees::tests::failing_tree_caption_positioning_preserves_preexisting_orientation"

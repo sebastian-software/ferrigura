@@ -10,6 +10,7 @@ use crate::routing::{LoopExtents, loops_by_host};
 use crate::{Error, Graph, Node, NodeGeometry, Point, valid_dimension};
 
 mod repack;
+pub(crate) mod routed_inventory;
 
 pub(crate) use repack::{PackFrame, PackScope, repack_compound_scope};
 pub use repack::{repack_flat_components, repack_flat_routes};
