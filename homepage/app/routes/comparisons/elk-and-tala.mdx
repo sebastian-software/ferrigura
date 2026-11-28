@@ -5,9 +5,9 @@ description: Compare the same Mermaid flowcharts laid out with ELK Layered and T
 
 import { LayoutExample } from '../../components/layout-comparison';
 
-ELK Layered is the layout engine in Ferrigura’s standard builds. The pinned Go implementation of TALA shows other ways to arrange groups and route their links. Three examples use the experimental Rust port, including a route across a group boundary and two labeled parallel routes.
+ELK Layered is the layout engine in Ferrigura’s standard builds. The pinned Go implementation of TALA shows other ways to arrange groups and route their links. Five examples use the experimental Rust port, including the cyclic service network and a disconnected workshop diagram with a self-loop.
 
-Ferrigura measures and paints each pair with its default look, bundled fonts, and SVG text labels. The sheets labeled Go reference take their TALA coordinates from the [pinned Go implementation of D2 0.10.0](https://github.com/d2lang/d2/tree/b463ea5d47272f4da6e1e08012dbb15a6a4dbcde/d2layouts/d2talalayout) with seed 1. Each sheet labeled TALA in Rust is byte-identical to its Go replay. The [layout engine guide](/guide/layout-engines/) describes the selection available in a build.
+Ferrigura measures and paints each pair with its default look, bundled fonts, and SVG text labels. The sheets labeled Go reference take their TALA coordinates from the [pinned Go implementation of D2 0.10.0](https://github.com/d2lang/d2/tree/b463ea5d47272f4da6e1e08012dbb15a6a4dbcde/d2layouts/d2talalayout) with seed 1. Each sheet labeled TALA in Rust is byte-identical to its Go replay. The cyclic services and workshop use the default three-seed selection. The [layout engine guide](/guide/layout-engines/) describes the selection available in a build.
 
 ## Nested services
 
@@ -23,13 +23,13 @@ The publishing workflow mostly moves in one direction. ELK uses fewer bends and 
 
 ## Cyclic services
 
-TALA shortens the routes and uses fewer turns in this service network. It also adds a crossing. In a diagram where a reader needs to trace one connection through several similar ones, that crossing matters.
+TALA arranges this service network in a narrower, taller drawing with shorter routes and fewer turns. Both layouts avoid crossings. Choose TALA when the cycle needs to fit a narrow reading column. Choose ELK when a horizontal strip fits the page.
 
 <LayoutExample id="observatory-services" />
 
 ## Parallel edges
 
-TALA grows two endpoints so their parallel routes have room. ELK holds the original node sizes. A resized box can help separate routes and can also change the balance of the surrounding diagram.
+TALA grows the sensor and panel to make space for the two captions. It also shortens the overall routes and uses a narrower drawing. Choose ELK when you want the original box sizes.
 
 <LayoutExample id="workshop-edges" />
 
@@ -65,21 +65,21 @@ These figures describe the geometry of this corpus. Each example identifies the 
 
 ## Release timing on this corpus
 
-One run on November 28, 2026 used an Apple M1 Ultra with 64 GiB of RAM and Darwin 27.2.0 arm64. Ferrigura 0.10.0 was built in Cargo’s release profile with Rust 1.99.0 and the experimental TALA feature. The pinned D2 0.10.0 reference used Go 1.27.4, seed 1 and one worker. Each result is the median of 50 in-process calls after 10 warmups. Times are in milliseconds.
+One run on November 28, 2026 used an Apple M1 Ultra with 64 GiB of RAM and Darwin 27.2.0 arm64. Ferrigura 0.10.0 was built in Cargo’s release profile with Rust 1.99.0 and the experimental TALA feature. The pinned D2 0.10.0 reference used Go 1.27.4, seed 1 and one worker. Each result is the median of 50 in-process calls after 10 warmups. Times are in milliseconds. Rust TALA evaluates the default three seeds for the cyclic services and workshop. ELK laid out both cases faster on this machine.
 
 | Case                        | ELK layout | Rust TALA layout | Go TALA layout | ELK render | Rust TALA render |
 | --------------------------- | ---------: | ---------------: | -------------: | ---------: | ---------------: |
-| Nested services             |      0.509 |                — |          8.658 |      0.699 |                — |
-| Directional workflow        |      0.132 |                — |         11.873 |      0.392 |                — |
-| Cyclic services             |      0.330 |                — |         18.127 |      0.623 |                — |
-| Parallel edges              |      0.083 |                — |          4.203 |      0.249 |                — |
-| Retry queue                 |      0.023 |            0.001 |          0.209 |      0.079 |            0.046 |
-| One group boundary          |      0.063 |            0.001 |          1.955 |      0.122 |            0.053 |
-| Two labeled parallel routes |      0.050 |            0.003 |          1.590 |      0.119 |            0.066 |
-| Denser service mesh         |      2.053 |                — |         73.754 |      3.246 |                — |
+| Nested services             |      0.416 |                — |          9.058 |      0.750 |                — |
+| Directional workflow        |      0.131 |                — |         11.881 |      0.385 |                — |
+| Cyclic services             |      0.325 |           25.603 |         17.900 |      0.650 |           25.460 |
+| Parallel edges              |      0.083 |            4.691 |          4.238 |      0.247 |            4.903 |
+| Retry queue                 |      0.024 |            0.002 |          0.226 |      0.079 |            0.050 |
+| One group boundary          |      0.067 |            0.003 |          2.078 |      0.133 |            0.060 |
+| Two labeled parallel routes |      0.051 |            0.005 |          1.667 |      0.123 |            0.070 |
+| Denser service mesh         |      1.930 |                — |         72.372 |      3.123 |                — |
 
 The Rust layout timer starts after text measurement. It includes adapter work and applying the resulting geometry. The render timer starts at the public Rust API and ends when the SVG string is ready. The Go timer covers the upstream layout call on an already-built D2 graph. The Go run supplies layout reference data only. A dash records an explicit unsupported-graph error from the experimental Rust implementation.
 
-Peak process memory for the eight ELK renders was 8.4–9.5 MiB. The three Rust TALA renders peaked at 7.2–7.3 MiB. The Go layout runner peaked at 22.2–30.8 MiB. These figures include runtime startup and warmup in each process. The [full results](https://github.com/sebastian-software/ferrigura/blob/main/tools/tala-pilot/benchmark-results.json) include p95 times, memory per run and all unsupported-input errors. The layout guide describes the scope of the experimental engine.
+Peak process memory for the eight ELK renders was 8.6–10.3 MiB. The five Rust TALA renders peaked at 7.4–11.9 MiB. The Go layout runner peaked at 22.2–31.9 MiB. These figures include runtime startup and warmup in each process. The [full results](https://github.com/sebastian-software/ferrigura/blob/main/tools/tala-pilot/benchmark-results.json) include p95 times, memory per run and all unsupported-input errors. The layout guide describes the scope of the experimental engine.
 
 Regenerate the figures with `pnpm layouts:write` from `homepage/`. The [comparison harness](https://github.com/sebastian-software/ferrigura/tree/main/tools/tala-pilot) includes the sources, pinned reference bridge and replay captures.

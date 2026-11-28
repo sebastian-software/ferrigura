@@ -142,7 +142,18 @@ async function verifyLayouts(page, origin) {
     await drawing.evaluate((image) => image.decode());
     assert((await drawing.evaluate((image) => image.naturalWidth)) > 0, 'An SVG is missing');
   }
-  assert.equal(await page.getByRole('img', { name: /TALA in Rust/ }).count(), 3);
+  assert.deepEqual(
+    await page
+      .getByRole('img', { name: /TALA in Rust/ })
+      .evaluateAll((images) => images.map((image) => image.getAttribute('src')).sort()),
+    [
+      '/layout-comparison/native-boundary-tala.svg',
+      '/layout-comparison/native-loop-tala.svg',
+      '/layout-comparison/native-parallel-tala.svg',
+      '/layout-comparison/observatory-services-tala.svg',
+      '/layout-comparison/workshop-edges-tala.svg',
+    ]
+  );
   await verifyLayoutSource(page, origin);
 }
 

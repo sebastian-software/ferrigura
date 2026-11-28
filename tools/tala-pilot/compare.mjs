@@ -44,17 +44,25 @@ const { values } = parseArgs({
     reference: { type: 'string' },
     captures: { type: 'string' },
     out: { type: 'string' },
+    'default-case': { type: 'string', multiple: true },
   },
 });
 assert(
   values.ferrigura && Boolean(values.reference) !== Boolean(values.captures) && values.out,
-  'Usage: node tools/tala-pilot/compare.mjs --ferrigura <pilot-binary> (--reference <go-binary> | --captures <dir>) --out <dir>'
+  'Usage: node tools/tala-pilot/compare.mjs --ferrigura <pilot-binary> (--reference <go-binary> | --captures <dir>) --out <dir> [--default-case <id> ...]'
 );
 
 const ferrigura = resolve(values.ferrigura);
 const reference = values.reference && resolve(values.reference);
 const captures = values.captures && resolve(values.captures);
 const out = resolve(values.out);
+const defaultCases = new Set(values['default-case']);
+for (const id of defaultCases) {
+  assert(
+    cases.some(([known]) => known === id),
+    `Unknown default-seed fixture: ${id}`
+  );
+}
 assert.notEqual(out, captures, 'Use a separate output directory for capture replay');
 await mkdir(out, { recursive: true });
 
@@ -68,15 +76,18 @@ for (const [id, title, description] of cases) {
   await writeFile(join(out, `${id}.measured.json`), measured);
   const graph = JSON.parse(measured);
   const elk = run(ferrigura, ['elk-geometry', sourcePath]);
+  const defaultSeeds = defaultCases.has(id);
+  const referenceArgs = defaultSeeds ? ['--default'] : [];
   let go;
   if (captures) {
     const capturedGraph = await readFile(join(captures, `${id}.measured.json`), 'utf8');
     assert.deepEqual(graph, JSON.parse(capturedGraph), `${id}: measured graph changed`);
-    go = await readFile(join(captures, `${id}.go.geometry.json`), 'utf8');
+    const mode = defaultSeeds ? 'go-default' : 'go';
+    go = await readFile(join(captures, `${id}.${mode}.geometry.json`), 'utf8');
   } else {
-    go = run(reference, [], measured);
+    go = run(reference, referenceArgs, measured);
     assert.deepEqual(
-      JSON.parse(run(reference, [], measured)),
+      JSON.parse(run(reference, referenceArgs, measured)),
       JSON.parse(go),
       `${id}: Go replay changed`
     );
