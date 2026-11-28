@@ -208,20 +208,49 @@ pub fn balance_routes(graph: &Graph, layout: &mut Layout) -> Result<(), Error> {
 fn balance_routes_with_work_limit(
     graph: &Graph,
     layout: &mut Layout,
-    mut reversal_work: usize,
+    reversal_work: usize,
 ) -> Result<(), Error> {
     validate_stage_input(graph, layout)?;
+    balance_positioned(
+        layout,
+        graph.edges.iter().map(|edge| edge.source == edge.target),
+        reversal_work,
+    )
+}
+
+pub(crate) fn balance_translated(
+    graph: &crate::layout_graph::LayoutGraph,
+    layout: &mut Layout,
+) -> Result<(), Error> {
+    validate_geometry(layout)?;
+    if graph.nodes.len() != layout.nodes.len()
+        || graph.edges.len() != layout.edges.len()
+        || graph
+            .nodes
+            .iter()
+            .any(|node| node.shape != crate::layout_graph::Shape::Square)
+    {
+        return Err(Error::InvalidGraph);
+    }
+    balance_positioned(
+        layout,
+        graph.edges.iter().map(|edge| edge.from == edge.to),
+        MAX_REVERSAL_WORK,
+    )
+}
+
+fn balance_positioned(
+    layout: &mut Layout,
+    loops: impl Iterator<Item = bool>,
+    mut reversal_work: usize,
+) -> Result<(), Error> {
     let mut edges = layout.edges.clone();
-    let fixed: Vec<_> = graph
-        .edges
-        .iter()
+    let fixed: Vec<_> = loops
         .zip(&edges)
-        .map(|(source, edge)| {
+        .map(|(is_loop, edge)| {
             let first = edge.points[0];
             let last = edge.points[edge.points.len() - 1];
-            source.source == source.target
-                || (first.x - last.x).abs() == 1.0
-                || (first.y - last.y).abs() == 1.0
+            is_loop || (first.x - last.x).abs() == 1.0 || (first.y - last.y).abs() == 1.0
         })
         .collect();
     let mut balance_work = MAX_BALANCE_WORK;
@@ -251,8 +280,29 @@ fn balance_routes_with_work_limit(
 }
 
 fn validate_stage_input(graph: &Graph, layout: &Layout) -> Result<(), Error> {
-    if graph.nodes.len() > super::MAX_NODES
-        || graph.edges.len() > super::MAX_EDGES
+    validate_geometry(layout)?;
+    if graph.nodes.len() != layout.nodes.len() || graph.edges.len() != layout.edges.len() {
+        return Err(Error::InvalidGraph);
+    }
+    for (source, node) in graph.nodes.iter().zip(&layout.nodes) {
+        if crate::layout_graph::Shape::parse(source)? != crate::layout_graph::Shape::Square {
+            return Err(Error::UnsupportedGraph);
+        }
+        if source.id != node.id {
+            return Err(Error::InvalidGraph);
+        }
+    }
+    for (source, edge) in graph.edges.iter().zip(&layout.edges) {
+        if source.id != edge.id {
+            return Err(Error::InvalidGraph);
+        }
+    }
+    Ok(())
+}
+
+fn validate_geometry(layout: &Layout) -> Result<(), Error> {
+    if layout.nodes.len() > super::MAX_NODES
+        || layout.edges.len() > super::MAX_EDGES
         || layout
             .edges
             .iter()
@@ -262,19 +312,11 @@ fn validate_stage_input(graph: &Graph, layout: &Layout) -> Result<(), Error> {
     {
         return Err(Error::WorkLimit);
     }
-    if graph.nodes.len() != layout.nodes.len() || graph.edges.len() != layout.edges.len() {
-        return Err(Error::InvalidGraph);
-    }
-    for (source, node) in graph.nodes.iter().zip(&layout.nodes) {
-        if source.is_group
-            || source.parent_id.is_some()
-            || !matches!(source.shape.as_str(), "rect" | "rectangle" | "squareRect")
-            || (node.width == 1.0 && node.height == 1.0)
-        {
+    for node in &layout.nodes {
+        if node.width == 1.0 && node.height == 1.0 {
             return Err(Error::UnsupportedGraph);
         }
-        if source.id != node.id
-            || !node.x.is_finite()
+        if !node.x.is_finite()
             || !node.y.is_finite()
             || !node.width.is_finite()
             || !node.height.is_finite()
@@ -286,12 +328,11 @@ fn validate_stage_input(graph: &Graph, layout: &Layout) -> Result<(), Error> {
             return Err(Error::InvalidGraph);
         }
     }
-    for (source, edge) in graph.edges.iter().zip(&layout.edges) {
+    for edge in &layout.edges {
         if edge.label.is_some() {
             return Err(Error::UnsupportedGraph);
         }
-        if source.id != edge.id
-            || edge.points.len() < 2
+        if edge.points.len() < 2
             || edge
                 .points
                 .iter()

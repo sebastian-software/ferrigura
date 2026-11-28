@@ -17,6 +17,10 @@ The experimental Ferrigura integration covers:
   edges, and a single self-loop on an ordinary node in disconnected
   layouts. This path covers components whose placement needs no tree,
   hierarchy, cluster, or hub rewrite.
+- A connected rectangular compound with supported nested frames, directed
+  cycles, labeled edges, and cross-frame routing. The compound path evaluates
+  the three default D2 seeds. Independent routed compounds and layouts that
+  need specialized placement or routing can return an unsupported-graph error.
 - One chain of nested containers around a single rectangular leaf, supported
   unlabeled self-loops, or a supported unlabeled connection between two
   congruent rectangles in the innermost container.
@@ -27,9 +31,8 @@ The experimental Ferrigura integration covers:
   outer container, with one rectangular leaf per chain.
 
 The public Ferrigura renderer uses its existing engine without an explicit
-TALA request. Larger compound graphs and additional combinations of shapes,
-measurements, and edges return an unsupported-graph error. The Go reference and the stage replay instructions
-are in the [development harness](../../tools/tala-pilot/README.md).
+TALA request. The Go reference and stage replay instructions are in the
+[development harness](../../tools/tala-pilot/README.md).
 
 The source pin, attribution, and file map are in [NOTICE.md](./NOTICE.md).
 The TALA port uses [MPL-2.0](./LICENSE). Its Go-compatible random source

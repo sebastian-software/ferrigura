@@ -26,6 +26,7 @@ const fixtures = (await readdir(measured)).filter((name) => name.endsWith('.meas
 assert(fixtures.length > 0);
 const checkedIn = new Set(['library-architecture', 'observatory-services', 'publishing-flow']);
 const nativeFixtures = new Set(['observatory-services', 'workshop-edges']);
+const nativeCompounds = new Set(['library-architecture', 'service-mesh']);
 const snapshots = [];
 
 for (const filename of fixtures) {
@@ -54,7 +55,7 @@ for (const filename of fixtures) {
   }));
   assert.deepEqual(evaluated.evaluations, expectedEvaluations, `${fixture}: exact scoring or work`);
   assert.equal(evaluated.selected_seed, selectedSeed, `${fixture}: winning seed`);
-  if (ferrigura && nativeFixtures.has(fixture)) {
+  if (ferrigura && (nativeFixtures.has(fixture) || nativeCompounds.has(fixture))) {
     await checkNativeCandidates(fixture, input, expected.stdout, candidates, selectedSeed);
   }
   if (checkedIn.has(fixture)) snapshots.push({ fixture, selected: selectedSeed, candidates });
@@ -72,21 +73,21 @@ async function checkNativeCandidates(fixture, input, defaultCapture, candidates,
   const measured = run(ferrigura, ['measure', source]).stdout;
   const graph = JSON.parse(measured);
   assert.deepEqual(graph, JSON.parse(input), `${fixture}: measured fixture has changed`);
+  const mode = nativeCompounds.has(fixture) ? '--compound-layout' : '--flat-layout';
 
   const scratch = await mkdtemp(join(tmpdir(), 'ferrigura-tala-seeds-'));
   try {
     for (const { seed, penalty, area, work } of candidates) {
       const expected = run(reference, ['--seed', String(seed)], measured).stdout;
-      const candidate = JSON.parse(
-        run(rust, ['--flat-layout'], JSON.stringify({ graph, seed })).stdout
-      );
+      const candidate = JSON.parse(run(rust, [mode], JSON.stringify({ graph, seed })).stdout);
+      const evaluation = candidate.evaluation ?? candidate;
       assert.equal(candidate.seed, seed, 'native seed');
-      assert.deepEqual(candidate.score, { penalty, area }, `seed ${seed}: exact score`);
-      assert.equal(candidate.work, work, `seed ${seed}: exact scoring work`);
+      assert.deepEqual(evaluation.score, { penalty, area }, `seed ${seed}: exact score`);
+      assert.equal(evaluation.work, work, `seed ${seed}: exact scoring work`);
       await checkLayout(expected, candidate.layout, `seed ${seed}`);
     }
 
-    const winner = JSON.parse(run(rust, ['--flat-layout-default'], measured).stdout);
+    const winner = JSON.parse(run(rust, [`${mode}-default`], measured).stdout);
     assert.equal(winner.seed, selectedSeed, 'native winning seed');
     const expectedSvg = await checkLayout(defaultCapture, winner.layout, 'default layout');
     const publicLayout = JSON.parse(run(rust, ['--layout'], measured).stdout);

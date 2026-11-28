@@ -178,6 +178,35 @@ fn main() -> Result<(), Box<dyn Error>> {
                 )?,
             };
         }
+        Some("--compound-routing-order") => {
+            let graph = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::layout_graph::compound_routing_order_checkpoint(&graph)?,
+            )?;
+        }
+        Some("--compound-dejitter") => {
+            #[derive(Deserialize)]
+            struct CompoundRoutes {
+                graph: Graph,
+                nodes: Vec<ferrigura_tala::NodeGeometry>,
+                paths: Vec<Vec<ferrigura_tala::Point>>,
+            }
+            let mut request: CompoundRoutes = serde_json::from_reader(input)?;
+            let changed = ferrigura_tala::sizeless::dejitter_compound_routes(
+                &request.graph,
+                &mut request.nodes,
+                &mut request.paths,
+            )?;
+            serde_json::to_writer(
+                output,
+                &serde_json::json!({
+                    "changed": changed,
+                    "nodes": request.nodes,
+                    "paths": request.paths,
+                }),
+            )?;
+        }
         Some("--compound-leaf-layout") => {
             #[derive(Deserialize)]
             struct ScopeInput {
@@ -711,6 +740,24 @@ fn main() -> Result<(), Box<dyn Error>> {
             ferrigura_tala::simplify::simplify_routes(&graph, &mut layout)?;
             serde_json::to_writer(output, &layout)?;
         }
+        Some("--compound-layout") => {
+            let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::compound::layout_for_seed(&graph, seed)?,
+            )?;
+        }
+        Some("--compound-layout-default") => {
+            let graph: Graph = serde_json::from_reader(input)?;
+            serde_json::to_writer(output, &ferrigura_tala::compound::default_layout(&graph)?)?;
+        }
+        Some("--compound-finish-positioned") => {
+            let RoutedCapture { graph, layout } = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::compound::complete_positioned(&graph, layout)?,
+            )?;
+        }
         Some("--balance") => {
             let RoutedCapture { graph, mut layout } = serde_json::from_reader(input)?;
             ferrigura_tala::balance::balance_routes(&graph, &mut layout)?;
@@ -732,7 +779,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--flat-refinement-snapshots, --measured-flat-refinement, --measured-split-flat-refinement, --ovg-seed, ",
                 "--ovg-edge-points, --ovg-boundary-points, --ovg-tunnels, --ovg-links, ",
                 "--candidate-score, --route-output, --raw-routes, --raw-route-flavors, --flat-routes, --flat-layout, --flat-layout-default, --edge-label-placement, ",
-                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, or no argument"
+                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-default, --compound-finish-positioned, or no argument"
             )
             .into());
         }

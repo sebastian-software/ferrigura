@@ -7,12 +7,13 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use serde::Serialize;
 
 use super::hierarchy_preprocess::{Abduction, Scope};
-use super::{LayoutGraph, Shape};
+use super::{LayoutGraph, Shape, tree_preprocess::TreePreprocess};
 use crate::Error;
 
 pub(super) mod fitting;
 mod herding;
 pub(super) mod leaf;
+pub(super) mod routing;
 pub(super) mod workspace;
 pub use fitting::{FittedContainer, PlacedBody, PlacedContainer};
 pub use herding::HerdSide;
@@ -67,27 +68,37 @@ enum Visit {
 
 impl ScopePlan {
     fn new(graph: &LayoutGraph) -> Result<Self, Error> {
-        if graph.nodes.iter().any(|node| node.shape != Shape::Square) {
-            return Err(Error::UnsupportedGraph);
-        }
-        let trees = graph.tree_preprocess()?;
-        if trees.nodes.len() != graph.nodes.len()
-            || !graph.leaf_clusters(&trees, &[])?.clusters.is_empty()
+        Self::for_topology(graph, &graph.tree_preprocess()?, false)
+    }
+
+    fn for_topology(
+        graph: &LayoutGraph,
+        trees: &TreePreprocess,
+        allow_unary_leaf: bool,
+    ) -> Result<Self, Error> {
+        if graph.nodes.iter().any(|node| node.shape != Shape::Square)
+            || trees.nodes.len() != graph.nodes.len()
+            || trees.edges.len() != graph.edges.len()
+            || !graph.leaf_clusters(trees, &[])?.clusters.is_empty()
         {
             return Err(Error::UnsupportedGraph);
         }
-        let hierarchy = graph.hierarchy_for(&trees);
+        let hierarchy = graph.hierarchy_for(trees);
         let scope_slots: HashMap<_, _> = hierarchy
             .scopes
             .iter()
             .enumerate()
             .map(|(slot, scope)| (scope.container, slot))
             .collect();
-        if graph
-            .nodes
-            .iter()
-            .any(|node| !node.children.is_empty() && !scope_slots.contains_key(&Some(node.id)))
-        {
+        if graph.nodes.iter().any(|node| {
+            !node.children.is_empty()
+                && !scope_slots.contains_key(&Some(node.id))
+                // A source hierarchy can own a unary leaf. That omitted
+                // scope contributes neither sibling nears nor rebound edges
+                // of its own at the restored routing stage.
+                && (!allow_unary_leaf
+                    || !matches!(node.children.as_slice(), [child] if graph.nodes[*child].children.is_empty()))
+        }) {
             return Err(Error::UnsupportedGraph);
         }
         Ok(Self {

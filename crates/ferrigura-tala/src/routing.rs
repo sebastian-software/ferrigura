@@ -330,11 +330,9 @@ pub(crate) fn rectangle_loop_extents(body: &NodeGeometry, edges: &[&Edge]) -> Lo
         x: body.width.round(),
         y: body.height.round(),
     };
-    for (index, points) in rectangle_loops_in_routing_order(
-        &origin,
-        edges.iter().copied(),
-        layout_arrowheads,
-    ) {
+    for (index, points) in
+        rectangle_loops_in_routing_order(&origin, edges.iter().copied(), layout_arrowheads)
+    {
         for point in points {
             minimum.x = minimum.x.min(point.x);
             minimum.y = minimum.y.min(point.y);

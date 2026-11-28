@@ -20,6 +20,7 @@ const FIRST_SPILL_ID: i64 = 1 << 32;
 const LABEL_PADDING: f64 = 5.0;
 
 mod compound_placement;
+pub(crate) use compound_placement::routing::CompoundRoutingOrder;
 pub use compound_placement::{FittedContainer, HerdSide, PlacedBody, PlacedContainer};
 pub(crate) mod hierarchy_preprocess;
 pub(crate) mod leaf_clusters;
@@ -137,12 +138,89 @@ pub(crate) struct LayoutGraph {
     pub edges: Vec<LayoutEdge>,
 }
 
+#[derive(Debug, Serialize)]
 pub(crate) struct Component {
     pub nodes: Vec<usize>,
     pub edges: Vec<usize>,
 }
 
 impl LayoutGraph {
+    pub(crate) fn order_for_layout(
+        &self,
+        input: &Graph,
+        layout: &crate::Layout,
+    ) -> Result<(Vec<usize>, Vec<usize>), Error> {
+        let node_slots: HashMap<_, _> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(slot, node)| (input.nodes[node.input_index].id.as_str(), slot))
+            .collect();
+        let edge_slots: HashMap<_, _> = input
+            .edges
+            .iter()
+            .enumerate()
+            .map(|(slot, edge)| (edge.id.as_str(), slot))
+            .collect();
+        let nodes = layout
+            .nodes
+            .iter()
+            .map(|node| {
+                node_slots
+                    .get(node.id.as_str())
+                    .copied()
+                    .ok_or(Error::InvalidGraph)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let edges = layout
+            .edges
+            .iter()
+            .map(|edge| {
+                edge_slots
+                    .get(edge.id.as_str())
+                    .copied()
+                    .ok_or(Error::InvalidGraph)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((nodes, edges))
+    }
+
+    pub(crate) fn reordered(&self, nodes: &[usize], edges: &[usize]) -> Result<Self, Error> {
+        let node_slots = inverse_order(nodes, self.nodes.len())?;
+        let edge_slots = inverse_order(edges, self.edges.len())?;
+        let mut result = Self {
+            direction: self.direction,
+            roots: self.roots.iter().map(|&node| node_slots[node]).collect(),
+            nodes: nodes.iter().map(|&node| self.nodes[node].clone()).collect(),
+            edges: edges.iter().map(|&edge| self.edges[edge].clone()).collect(),
+        };
+        for node in &mut result.nodes {
+            node.parent = node.parent.map(|parent| node_slots[parent]);
+            for child in &mut node.children {
+                *child = node_slots[*child];
+            }
+            for edge in &mut node.incident_edges {
+                *edge = edge_slots[*edge];
+            }
+        }
+        for edge in &mut result.edges {
+            edge.from = node_slots[edge.from];
+            edge.to = node_slots[edge.to];
+        }
+        Ok(result)
+    }
+
+    pub(crate) fn is_ancestor_of(&self, ancestor: usize, node: usize) -> bool {
+        let mut parent = self.nodes[node].parent;
+        while let Some(index) = parent {
+            if index == ancestor {
+                return true;
+            }
+            parent = self.nodes[index].parent;
+        }
+        false
+    }
+
     /// Reserves space for measured shapes and the port demand of incident edges.
     pub(crate) fn prescale(&mut self) {
         prescale::apply(self);
@@ -439,6 +517,16 @@ pub(crate) fn compound_child_fit_shift(
     compound_placement::fitting::child_fit_shift(graph, frame, nodes)
 }
 
+/// Records native routing order using canonical node and edge slots.
+///
+/// # Errors
+/// Rejects compound topology that requires an unported grouping stage.
+pub fn compound_routing_order_checkpoint(graph: &Graph) -> Result<impl Serialize, Error> {
+    let mut graph = LayoutGraph::translate(graph)?;
+    graph.prescale();
+    CompoundRoutingOrder::new(&graph)
+}
+
 /// Returns positioned rectangular compound bodies at the routing boundary,
 /// in D2 authored traversal order.
 ///
@@ -503,6 +591,20 @@ struct Topology<'a> {
     parents: Vec<Option<usize>>,
     children: Vec<Vec<usize>>,
     roots: Vec<usize>,
+}
+
+fn inverse_order(order: &[usize], size: usize) -> Result<Vec<usize>, Error> {
+    if order.len() != size {
+        return Err(Error::InvalidGraph);
+    }
+    let mut inverse = vec![usize::MAX; size];
+    for (index, &original) in order.iter().enumerate() {
+        let mapped = inverse.get_mut(original).ok_or(Error::InvalidGraph)?;
+        if std::mem::replace(mapped, index) != usize::MAX {
+            return Err(Error::InvalidGraph);
+        }
+    }
+    Ok(inverse)
 }
 
 impl<'a> Topology<'a> {

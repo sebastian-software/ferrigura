@@ -234,7 +234,7 @@ pub(crate) fn refine_compound(
     ))
 }
 
-struct Compound<'a> {
+pub(super) struct Compound<'a> {
     graph: &'a LayoutGraph,
     topology: &'a TreePreprocess,
     ancestors: Vec<Vec<usize>>,
@@ -243,7 +243,7 @@ struct Compound<'a> {
 }
 
 impl<'a> Compound<'a> {
-    fn new(
+    pub(super) fn new(
         graph: &'a LayoutGraph,
         topology: &'a TreePreprocess,
         nears: Vec<Vec<usize>>,
@@ -265,7 +265,7 @@ impl<'a> Compound<'a> {
         }
     }
 
-    fn apply(&self, nodes: &mut [NodeGeometry]) {
+    pub(super) fn apply(&self, nodes: &mut [NodeGeometry]) {
         let mut frames: Vec<_> = self
             .topology
             .container_order()
@@ -282,7 +282,7 @@ impl<'a> Compound<'a> {
         }
     }
 
-    fn is_enclosing_pair(&self, a: usize, b: usize) -> bool {
+    pub(super) fn is_enclosing_pair(&self, a: usize, b: usize) -> bool {
         self.ancestors[a].contains(&b) || self.ancestors[b].contains(&a)
     }
 
@@ -290,11 +290,15 @@ impl<'a> Compound<'a> {
         &self.topology.containers[self.graph.nodes[node].parent.map_or(0, |parent| parent + 1)]
     }
 
-    fn parent(&self, node: usize) -> Option<usize> {
+    pub(super) fn is_frame(&self, node: usize) -> bool {
+        !self.graph.nodes[node].children.is_empty()
+    }
+
+    pub(super) fn parent(&self, node: usize) -> Option<usize> {
         self.graph.nodes[node].parent
     }
 
-    fn descends_from(&self, node: usize, parent: usize) -> bool {
+    pub(super) fn descends_from(&self, node: usize, parent: usize) -> bool {
         parent == node || self.ancestors[node].contains(&parent)
     }
 

@@ -1,0 +1,121 @@
+// Match restored compound graph inventories and the routing split against pinned Go.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+const [reference, tracedReference, rust] = process.argv.slice(2).map((path) => resolve(path));
+assert(
+  reference && tracedReference && rust,
+  'Pass the pinned Go, placement-bodies Go and Rust binaries.'
+);
+const prefix = 'TALA_PILOT_PLACEMENT_BODIES ';
+let partitions = 0;
+let incidentEdges = 0;
+let reordered = 0;
+let disconnected = 0;
+
+const fixtures = await Promise.all(
+  ['library-architecture', 'service-mesh', 'native-boundary'].map(async (name) => [
+    name,
+    await readFile(new URL(`captures/${name}.measured.json`, import.meta.url), 'utf8'),
+  ])
+);
+fixtures.push(['disconnected compounds', JSON.stringify(disconnectedCompounds())]);
+
+for (const [fixture, input] of fixtures) {
+  const options = { input, encoding: 'utf8', maxBuffer: 8_000_000, timeout: 30_000 };
+  const translated = JSON.parse(execFileSync(rust, ['--translate'], options));
+  const order = JSON.parse(execFileSync(rust, ['--compound-routing-order'], options));
+  const nodes = (indices) => indices.map((index) => translated.nodes[index].id);
+  const edges = (indices) => indices.map((index) => translated.edges[index].id);
+  const expected = {
+    nodes: order.nodes.map((index) => ({
+      id: translated.nodes[index].id,
+      parent: order.parents[index] === null ? null : translated.nodes[order.parents[index]].id,
+      children: nodes(order.children[index + 1]),
+      incident: edges(order.incident[index]),
+    })),
+    edges: edges(order.edges),
+    roots: nodes(order.children[0]),
+    containers: nodes(order.containers),
+    subgraphs: order.subgraphs.map((scope) => ({
+      nodes: nodes(scope.nodes),
+      edges: edges(scope.edges),
+    })),
+  };
+  if (order.edges.some((index, i) => i !== index)) reordered++;
+  if (order.subgraphs.length > 1 && order.subgraphs.some(({ edges }) => edges.length === 0)) {
+    disconnected++;
+  }
+  for (const seed of [1, 2, 3]) {
+    const label = `${fixture} seed ${seed}`;
+    const flags = ['--seed', String(seed)];
+    const traced = spawnSync(tracedReference, flags, {
+      ...options,
+      env: {
+        ...process.env,
+        TALA_PILOT_TRACE_PLACEMENT_BODIES: '1',
+        TALA_PILOT_TRACE_COMPOUND_BODIES: '1',
+        TALA_PILOT_TRACE_COMPOUND_ROUTING_ORDER: '1',
+      },
+    });
+    assert.ifError(traced.error);
+    assert.equal(traced.status, 0, traced.stderr);
+    assert.equal(traced.stdout, execFileSync(reference, flags, options), label);
+    const stages = traced.stderr
+      .split('\n')
+      .filter((line) => line.startsWith(prefix))
+      .map((line) => JSON.parse(line.slice(prefix.length)))
+      .filter(({ routingOrder }) => routingOrder);
+    assert.deepEqual(
+      stages.map(({ index }) => index),
+      [20, 21]
+    );
+    for (const { index, routingOrder } of stages) {
+      assert.deepEqual(expected, routingOrder, `${label} stage ${index} topology`);
+      partitions += order.subgraphs.length;
+      incidentEdges += order.incident.flat().length;
+    }
+  }
+}
+
+assert(reordered > 0, 'At least one fixture must reorder authored edges.');
+assert(disconnected > 0, 'The split must retain an edgeless component between routed ones.');
+console.log(
+  `Matched ${partitions} compound routing partitions and ${incidentEdges} ordered incidences against pinned Go.`
+);
+
+function disconnectedCompounds() {
+  const node = (id, parentId = null, isGroup = false) => ({
+    id,
+    parentId,
+    isGroup,
+    shape: 'rect',
+    width: isGroup ? 0 : 82,
+    height: isGroup ? 0 : 44,
+    label: '',
+    labelWidth: 0,
+    labelHeight: 0,
+  });
+  const nodes = [
+    node('First', null, true),
+    ...[0, 1, 2].map((index) => node(`a${index}`, 'First')),
+    node('Isolate'),
+    node('Second', null, true),
+    ...[0, 1, 2].map((index) => node(`b${index}`, 'Second')),
+  ];
+  const edges = ['a', 'b'].flatMap((group) =>
+    [0, 1, 2].map((index) => ({
+      id: `${group}${index}`,
+      source: `${group}${index}`,
+      target: `${group}${(index + 1) % 3}`,
+      sourceArrow: false,
+      targetArrow: true,
+      label: '',
+      labelWidth: 0,
+      labelHeight: 0,
+    }))
+  );
+  return { nodes, edges };
+}

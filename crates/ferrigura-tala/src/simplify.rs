@@ -19,21 +19,24 @@ struct Topology<'a> {
 }
 
 impl<'a> Topology<'a> {
-    fn new(graph: &Graph, layout: &'a Layout) -> Result<Self, Error> {
+    fn new(
+        graph: &Graph,
+        nodes: &'a [NodeGeometry],
+        edges: &[crate::EdgeGeometry],
+    ) -> Result<Self, Error> {
         if graph.nodes.len() > MAX_ENTITIES || graph.edges.len() > MAX_ENTITIES {
             return Err(Error::WorkLimit);
         }
-        if graph.nodes.len() != layout.nodes.len() || graph.edges.len() != layout.edges.len() {
+        if graph.nodes.len() != nodes.len() || graph.edges.len() != edges.len() {
             return Err(Error::InvalidGraph);
         }
-        let indices: HashMap<_, _> = layout
-            .nodes
+        let indices: HashMap<_, _> = nodes
             .iter()
             .enumerate()
             .map(|(index, node)| (node.id.as_str(), index))
             .collect();
-        if indices.len() != layout.nodes.len()
-            || layout.nodes.iter().any(|node| {
+        if indices.len() != nodes.len()
+            || nodes.iter().any(|node| {
                 ![node.x, node.y, node.width, node.height]
                     .iter()
                     .all(|value| value.is_finite())
@@ -41,8 +44,8 @@ impl<'a> Topology<'a> {
         {
             return Err(Error::InvalidGraph);
         }
-        let mut parents = vec![None; layout.nodes.len()];
-        let mut seen = vec![false; layout.nodes.len()];
+        let mut parents = vec![None; nodes.len()];
+        let mut seen = vec![false; nodes.len()];
         for node in &graph.nodes {
             let index = *indices.get(node.id.as_str()).ok_or(Error::InvalidGraph)?;
             if std::mem::replace(&mut seen[index], true) {
@@ -66,7 +69,7 @@ impl<'a> Topology<'a> {
         let endpoints = graph
             .edges
             .iter()
-            .zip(&layout.edges)
+            .zip(edges)
             .map(|(edge, route)| {
                 if edge.id != route.id {
                     return Err(Error::InvalidGraph);
@@ -82,7 +85,7 @@ impl<'a> Topology<'a> {
             })
             .collect::<Result<_, Error>>()?;
         Ok(Self {
-            nodes: &layout.nodes,
+            nodes,
             parents,
             endpoints,
         })
@@ -108,10 +111,36 @@ impl<'a> Topology<'a> {
 /// # Errors
 /// Refuses inconsistent topology and work beyond the experimental stage budget.
 pub fn simplify_routes(graph: &Graph, layout: &mut Layout) -> Result<(), Error> {
-    let topology = Topology::new(graph, layout)?;
+    let topology = Topology::new(graph, &layout.nodes, &layout.edges)?;
+    simplify_positioned(&topology, &mut layout.edges)
+}
+
+pub(crate) fn simplify_translated(
+    graph: &crate::layout_graph::LayoutGraph,
+    layout: &mut Layout,
+) -> Result<(), Error> {
+    if graph.nodes.len() != layout.nodes.len() || graph.edges.len() != layout.edges.len() {
+        return Err(Error::InvalidGraph);
+    }
+    let topology = Topology {
+        nodes: &layout.nodes,
+        parents: graph.nodes.iter().map(|node| node.parent).collect(),
+        endpoints: graph
+            .edges
+            .iter()
+            .map(|edge| (edge.from, edge.to))
+            .collect(),
+    };
+    simplify_positioned(&topology, &mut layout.edges)
+}
+
+fn simplify_positioned(
+    topology: &Topology<'_>,
+    edges: &mut [crate::EdgeGeometry],
+) -> Result<(), Error> {
     let mut work = MAX_WORK;
-    let mut routes = Vec::with_capacity(layout.edges.len());
-    for edge in &layout.edges {
+    let mut routes = Vec::with_capacity(edges.len());
+    for edge in &*edges {
         spend(&mut work, edge.points.len())?;
         spend(&mut work, 1)?;
         if edge
@@ -124,11 +153,11 @@ pub fn simplify_routes(graph: &Graph, layout: &mut Layout) -> Result<(), Error> 
         routes.push(edge.points.clone());
     }
     for index in 0..routes.len() {
-        while let Some(route) = simplify_once(&topology, &routes, index, &mut work)? {
+        while let Some(route) = simplify_once(topology, &routes, index, &mut work)? {
             routes[index] = route;
         }
     }
-    for (edge, route) in layout.edges.iter_mut().zip(routes) {
+    for (edge, route) in edges.iter_mut().zip(routes) {
         edge.points = route;
     }
     Ok(())
