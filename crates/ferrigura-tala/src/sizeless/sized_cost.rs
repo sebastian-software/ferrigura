@@ -16,12 +16,14 @@ pub(crate) mod clusters;
 mod flow;
 mod frames;
 mod label_counts;
+mod node_scorer;
 mod obstruction;
 mod symmetry;
 
 use frames::FrameCosts;
 pub use frames::FrameDescendant;
 use label_counts::LabeledPairs;
+use node_scorer::{DirectionSetup, NodeEdgeLengthScorer, NodeScoreOptions, compass_penalty};
 use obstruction::ObstructionBounds;
 
 #[cfg(test)]
@@ -62,6 +64,7 @@ pub(super) struct EdgeCost {
     herd_fences: [f64; 4],
     fixed_herds: Vec<Option<HerdFence>>,
     frames: Option<FrameCosts>,
+    frame_abductions: usize,
     clusters: Vec<Option<clusters::ClusterLink>>,
 }
 
@@ -128,6 +131,7 @@ impl EdgeCost {
             herd_fences: [0.0; 4],
             fixed_herds: Vec::new(),
             frames: None,
+            frame_abductions: 0,
             clusters: Vec::new(),
         };
         scorer.refresh_label_counts();
@@ -148,6 +152,7 @@ impl EdgeCost {
             parents,
         )?);
         self.directions = directions;
+        self.frame_abductions = 0;
         self.refresh_label_counts();
         Ok(())
     }
@@ -192,6 +197,7 @@ impl EdgeCost {
             descendants,
             abductions,
         )?);
+        self.frame_abductions = abductions.len();
         self.refresh_label_counts();
         Ok(())
     }
@@ -355,9 +361,29 @@ impl EdgeCost {
         work: &mut Work,
         penalize_direction: bool,
     ) -> Result<f64, Error> {
+        let options = NodeScoreOptions::sized(penalize_direction);
+        let mut scorer = NodeEdgeLengthScorer::new(self, node, options);
+        scorer.score(nodes, work, None)
+    }
+
+    fn prepare_direction(&self, node: usize, options: NodeScoreOptions) -> DirectionSetup {
+        let direction = self.directions.get(node).copied().unwrap_or(self.direction);
+        let (desired, factor) = match (options.include_sizes, direction) {
+            (false, Some(direction)) => (direction, 1.5),
+            (false, None) => (3, 0.3),
+            (true, Some(direction)) => (direction, 6.0),
+            (true, None) if !options.penalize_direction => (3, 0.3),
+            (true, None) => self.infer_direction(node),
+        };
+        DirectionSetup {
+            direction,
+            desired,
+            factor,
+        }
+    }
+
+    fn infer_direction(&self, node: usize) -> (i32, f64) {
         let incident = &self.adjacency[node];
-        work.add(incident.len().saturating_mul(nodes.len() + incident.len()))?;
-        let node_bounds = Bounds::from(&nodes[node]);
         // Only the original, directly connected peers can elect a flow direction.
         let mut labeled_counts: HashMap<_, (u32, u32)> = HashMap::new();
         let mut repeated_label_neighbor = None;
@@ -378,15 +404,31 @@ impl EdgeCost {
                 repeated_label_neighbor = Some(edge.neighbor);
             }
         }
-        let direction = self.directions.get(node).copied().unwrap_or(self.direction);
-        let (desired, direction_factor) = match (direction, repeated_label_neighbor) {
-            (Some(direction), _) => (direction, 6.0),
-            (None, Some(neighbor)) => {
-                let (count, outgoing) = labeled_counts[&neighbor];
-                (if outgoing > count / 2 { -2 } else { 2 }, 10.0)
-            }
-            (None, None) => (3, 0.3),
-        };
+        if let Some(neighbor) = repeated_label_neighbor {
+            let (count, outgoing) = labeled_counts[&neighbor];
+            (if outgoing > count / 2 { -2 } else { 2 }, 10.0)
+        } else {
+            (3, 0.3)
+        }
+    }
+
+    fn evaluate_sized(
+        &self,
+        node: usize,
+        nodes: &[NodeGeometry],
+        work: &mut Work,
+        options: NodeScoreOptions,
+        setup: DirectionSetup,
+    ) -> Result<f64, Error> {
+        let incident = &self.adjacency[node];
+        work.add(incident.len().saturating_mul(nodes.len() + incident.len()))?;
+        let node_bounds = Bounds::from(&nodes[node]);
+        let DirectionSetup {
+            direction,
+            desired,
+            factor: direction_factor,
+        } = setup;
+        let penalize_direction = options.penalize_direction;
         let mut total = 0.0;
         for (slot, &edge) in incident.iter().enumerate() {
             let peer_bounds = Bounds::from(&nodes[edge.neighbor]);
@@ -517,6 +559,9 @@ impl EdgeCost {
                     distance += self.turn_cost;
                 }
             }
+            if options.enforce_gap {
+                distance = distance.max(self.cell_size);
+            }
             if penalize_direction && (edge.directed || direction.is_some()) {
                 let relative = if cluster.is_some() {
                     clusters::coalesce_direction(relative, edge.outgoing, desired)
@@ -528,11 +573,7 @@ impl EdgeCost {
                 } else {
                     relative
                 };
-                let mut delta = f64::from(((compass - desired + 12).rem_euclid(8) - 4).abs());
-                if !edge.directed {
-                    let axis = (compass + 4).rem_euclid(4) - (desired + 4).rem_euclid(4);
-                    delta = 0.1 * delta + 0.9 * f64::from(if axis == 3 { 1 } else { axis.abs() });
-                }
+                let delta = compass_penalty(desired, compass, edge.directed);
                 distance += direction_factor * delta * self.cell_size * DIRECTION_DELTA_FACTOR;
             }
             if edge.paired_labels > 2
