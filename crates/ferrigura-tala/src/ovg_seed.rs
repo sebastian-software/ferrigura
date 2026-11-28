@@ -93,7 +93,7 @@ pub fn rectangular_compound_visibility_seed(
         return Err(Error::InvalidGraph);
     }
     let bounds = rectangle_bounds(nodes)?;
-    let siblings = |index: usize| parents[index].map_or(nodes.len(), |parent| parent);
+    let siblings = |index: usize| parents[index].unwrap_or(nodes.len());
     let mut connected_scopes = vec![false; nodes.len() + 1];
     for &parent in parents.iter().flatten() {
         if containers.get(parent) != Some(&true) {
@@ -391,7 +391,13 @@ impl PortLines {
         let column = self.columns.get(&x).map_or(&[][..], Vec::as_slice);
         let row = self.rows.get(&y).map_or(&[][..], Vec::as_slice);
         sees_owners(
-            vertices, column, row, bounds, nearby, point, required, containers,
+            vertices,
+            [column, row],
+            bounds,
+            nearby,
+            point,
+            required,
+            containers,
         )
     }
 }
@@ -418,7 +424,15 @@ fn add_intersections(
                 || bounds.iter().enumerate().skip(nearby).any(|(index, node)| {
                     containers.is_none_or(|groups| !groups[index]) && node.near(point)
                 })
-                || !sees_owners(vertices, column, row, bounds, nearby, point, 2, containers)
+                || !sees_owners(
+                    vertices,
+                    [column, row],
+                    bounds,
+                    nearby,
+                    point,
+                    2,
+                    containers,
+                )
             {
                 continue;
             }
@@ -444,8 +458,7 @@ fn too_close_to_port(
 
 fn sees_owners(
     vertices: &[Vertex],
-    column: &[usize],
-    row: &[usize],
+    [column, row]: [&[usize]; 2],
     bounds: &[Bounds],
     nearby: usize,
     point: Point,
@@ -696,3 +709,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "ovg_seed/upstream_tests.rs"]
+mod upstream_tests;

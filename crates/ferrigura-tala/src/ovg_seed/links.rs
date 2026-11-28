@@ -232,3 +232,36 @@ fn near_ports(graph: &LinkedVisibility) -> Vec<Vec<usize>> {
     }
     owners
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removes_isolated_visibility_vertices_without_reordering_the_connected_pair() {
+        let original = [
+            Point { x: 1.0, y: 2.0 },
+            Point { x: 5.0, y: 10.0 },
+            Point { x: 7.0, y: 11.0 },
+        ];
+        let mut graph = LinkedVisibility {
+            vertices: original
+                .into_iter()
+                .map(|point| Vertex {
+                    point,
+                    owners: Vec::new(),
+                })
+                .collect(),
+            ports_by_node: Vec::new(),
+            centers_by_node: Vec::new(),
+            links: vec![[0, 1]],
+            tunnel_link_count: 0,
+            near_port_owners: Vec::new(),
+        };
+        remove_isolated(&mut graph);
+        assert_eq!(graph.vertices.len(), 2);
+        assert_eq!(graph.vertices[0].point, original[0]);
+        assert_eq!(graph.vertices[1].point, original[1]);
+        assert_eq!(graph.links, [[0, 1]]);
+    }
+}

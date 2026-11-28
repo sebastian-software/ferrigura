@@ -363,3 +363,37 @@ fn matches_the_pinned_go_s_shaped_flight() {
     assert_eq!(path, expected.map(|(x, y)| Point { x, y }));
     assert_eq!(cost.to_bits(), 387.063_561_052_566_6_f64.to_bits());
 }
+
+#[test]
+fn distance_from_visibility_point_to_the_node_boundary() {
+    let mut node = Rectangle {
+        x: 6.0,
+        y: 0.0,
+        width: 1.0,
+        height: 1.0,
+    };
+    assert_eq!(node.distance_to_point(Point { x: 0.0, y: 0.0 }), 6.0);
+    node.x = 5.0;
+    node.y = 6.0;
+    assert_eq!(node.distance_to_point(Point { x: 10.0, y: 10.0 }), 5.0);
+}
+
+#[test]
+fn obstacle_without_port_ownership_has_no_direction_restriction() {
+    let vertex = Vertex {
+        point: Point { x: 0.0, y: 0.0 },
+        owners: Vec::new(),
+    };
+    assert!(port(&vertex, 0).is_none());
+    let unknown_direction = PortOwner {
+        node: 0,
+        sides: 0,
+        center: false,
+    };
+    assert!(port_faces(
+        &unknown_direction,
+        vertex.point,
+        vertex.point,
+        false
+    ));
+}

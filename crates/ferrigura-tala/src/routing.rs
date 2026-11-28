@@ -43,7 +43,7 @@ pub(crate) fn positioned_rectangle_loop(node: &NodeGeometry, edge: &Edge) -> Rou
 }
 
 pub fn first_positioned_rectangle_loop(node: &NodeGeometry) -> [Point; 5] {
-    corner_route(node, Corner::TopLeft, SHARED_PORT_LOOP_GAP)
+    corner_route(node, Corner::TopLeft, [0.0, 0.0])
 }
 
 pub(crate) fn rectangle_loop_label(edge: &Edge) -> Option<RoutedLabel> {
@@ -67,39 +67,79 @@ pub(crate) fn isolated_unlabeled_loops(
     edges: &[Edge],
 ) -> Result<Vec<EdgeGeometry>, Error> {
     prepare(node);
-    let mut active = [false; 3];
-    for edge in edges {
-        active[arrow_class(edge)] = true;
+    let mut planned = rectangle_loops_in_routing_order(node, edges, layout_arrowheads);
+    if planned.len() != edges.len() {
+        return Err(Error::InvalidGraph);
     }
-    let mut order = [0; 3];
-    let mut next_corner = 0;
-    for (index, occupied) in active.into_iter().enumerate() {
-        if occupied {
-            order[index] = next_corner;
-            next_corner += 1;
-        }
-    }
-
-    let corners = [Corner::TopLeft, Corner::TopRight, Corner::BottomLeft];
-    let mut gaps = [SHARED_PORT_LOOP_GAP; 3];
-    let mut routes = Vec::with_capacity(edges.len());
-    for edge in edges {
-        let slot = order[arrow_class(edge)];
-        let points = corner_route(node, corners[slot], gaps[slot]);
-        gaps[slot] += SHARED_PORT_LOOP_GAP;
-        routes.push(routed_loop(edge, points, None));
-    }
-
+    planned.sort_unstable_by_key(|(index, _)| *index);
+    let mut routes: Vec<_> = planned
+        .into_iter()
+        .map(|(index, points)| routed_loop(&edges[index], points, None))
+        .collect();
     normalize_routed(std::slice::from_mut(node), &mut routes)?;
     routes.into_iter().map(RoutedEdge::into_geometry).collect()
 }
 
-fn arrow_class(edge: &Edge) -> usize {
-    match (edge.source_arrow, edge.target_arrow) {
+fn layout_arrowheads(edge: &Edge) -> [bool; 2] {
+    [
+        edge.source_arrow && edge.target_arrow,
+        edge.source_arrow || edge.target_arrow,
+    ]
+}
+
+fn rectangle_loops_in_routing_order(
+    node: &NodeGeometry,
+    edges: &[Edge],
+    arrowheads: impl Fn(&Edge) -> [bool; 2],
+) -> Vec<(usize, [Point; 5])> {
+    let rank = |[source, target]: [bool; 2]| match (source, target) {
         (true, false) | (false, true) => 0,
         (true, true) => 1,
         (false, false) => 2,
+    };
+    let mut ordered: Vec<_> = edges
+        .iter()
+        .enumerate()
+        .filter(|(_, edge)| edge.source == edge.target)
+        .map(|(index, edge)| (index, arrowheads(edge), rectangle_loop_label(edge)))
+        .collect();
+    ordered.sort_by(|&(_, first, first_label), &(_, second, second_label)| {
+        if first != second {
+            return rank(first).cmp(&rank(second));
+        }
+        let area =
+            |label: Option<RoutedLabel>| label.map_or(0.0, |label| label.width * label.height);
+        area(first_label)
+            .partial_cmp(&area(second_label))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let corners = [
+        Corner::TopLeft,
+        Corner::TopRight,
+        Corner::BottomLeft,
+        Corner::BottomRight,
+    ];
+    let mut port_owners = [None; 4];
+    let mut offsets = [[0.0, 0.0]; 4];
+    let mut routes = Vec::with_capacity(ordered.len());
+    for (index, arrows, label) in ordered {
+        let slot = port_owners
+            .iter()
+            .position(|assigned| *assigned == Some(arrows))
+            .or_else(|| port_owners.iter().position(Option::is_none))
+            .expect("there are four rectangle corners for the four arrowhead combinations");
+        let points = corner_route(node, corners[slot], offsets[slot]);
+        let [from, from_bend, _, to_bend, to] = points;
+        let [label_width, label_height] =
+            label.map_or([0.0, 0.0], |label| [label.width, label.height]);
+        offsets[slot] = [
+            (from.x - from_bend.x).abs() + (to.x - to_bend.x).abs() + label_width,
+            (from.y - from_bend.y).abs() + (to.y - to_bend.y).abs() + label_height,
+        ];
+        port_owners[slot] = Some(arrows);
+        routes.push((index, points));
     }
+    routes
 }
 
 fn prepare(node: &mut NodeGeometry) {
@@ -117,9 +157,14 @@ enum Corner {
     TopLeft,
     TopRight,
     BottomLeft,
+    BottomRight,
 }
 
-fn corner_route(node: &NodeGeometry, corner: Corner, gap: f64) -> [Point; 5] {
+fn corner_route(
+    node: &NodeGeometry,
+    corner: Corner,
+    [horizontal, vertical]: [f64; 2],
+) -> [Point; 5] {
     let quarter_x = node.x + (node.width * 0.25).round();
     let quarter_y = node.y + (node.height * 0.25).round();
     let (from, to, from_bend, to_bend, from_vertical) = match corner {
@@ -133,12 +178,12 @@ fn corner_route(node: &NodeGeometry, corner: Corner, gap: f64) -> [Point; 5] {
                 y: node.y,
             },
             Point {
-                x: node.x - gap,
+                x: node.x - horizontal - SHARED_PORT_LOOP_GAP,
                 y: quarter_y,
             },
             Point {
                 x: quarter_x,
-                y: node.y - gap,
+                y: node.y - vertical - SHARED_PORT_LOOP_GAP,
             },
             false,
         ),
@@ -156,10 +201,10 @@ fn corner_route(node: &NodeGeometry, corner: Corner, gap: f64) -> [Point; 5] {
                 },
                 Point {
                     x: port_x,
-                    y: node.y - gap,
+                    y: node.y - vertical - SHARED_PORT_LOOP_GAP,
                 },
                 Point {
-                    x: side_x + gap,
+                    x: side_x + horizontal + SHARED_PORT_LOOP_GAP,
                     y: quarter_y,
                 },
                 true,
@@ -179,13 +224,38 @@ fn corner_route(node: &NodeGeometry, corner: Corner, gap: f64) -> [Point; 5] {
                 },
                 Point {
                     x: quarter_x,
-                    y: side_y + gap,
+                    y: side_y + vertical + SHARED_PORT_LOOP_GAP,
                 },
                 Point {
-                    x: node.x - gap,
+                    x: node.x - horizontal - SHARED_PORT_LOOP_GAP,
                     y: port_y,
                 },
                 true,
+            )
+        }
+        Corner::BottomRight => {
+            let side_x = node.x + node.width.round();
+            let side_y = node.y + node.height.round();
+            let port_x = node.x + (node.width * 0.75).round();
+            let port_y = node.y + (node.height * 0.75).round();
+            (
+                Point {
+                    x: side_x,
+                    y: port_y,
+                },
+                Point {
+                    x: port_x,
+                    y: side_y,
+                },
+                Point {
+                    x: side_x + horizontal + SHARED_PORT_LOOP_GAP,
+                    y: port_y,
+                },
+                Point {
+                    x: port_x,
+                    y: side_y + vertical + SHARED_PORT_LOOP_GAP,
+                },
+                false,
             )
         }
     };
@@ -255,7 +325,7 @@ pub(crate) fn rectangle_loop_extents(body: &NodeGeometry, edge: &Edge) -> LoopEx
         width: body.width,
         height: body.height,
     };
-    let points = corner_route(&origin, Corner::TopLeft, SHARED_PORT_LOOP_GAP);
+    let points = corner_route(&origin, Corner::TopLeft, [0.0, 0.0]);
     let mut minimum = Point { x: 0.0, y: 0.0 };
     let mut maximum = Point {
         x: body.width.round(),
@@ -341,3 +411,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "routing/upstream_tests.rs"]
+mod upstream_tests;

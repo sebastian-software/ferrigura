@@ -324,7 +324,13 @@ impl<'a> RouteHistory<'a> {
         }
         let lines = &self.lines[direction.other().index()];
         let first = lines.partition_point(|line| line.coordinate < start);
-        charge(work, first)?;
+        // Account for the skipped scan even when its length exhausts the
+        // remaining search allowance.
+        let consumed = first.min(*work);
+        *work -= consumed;
+        if consumed < first {
+            return Err(Error::WorkLimit);
+        }
         for line in &lines[first..] {
             step(work)?;
             if end < line.coordinate {
@@ -345,19 +351,17 @@ impl<'a> RouteHistory<'a> {
         Ok(false)
     }
 
-    pub(super) fn is_occupied(
-        &mut self,
-        edge: &OrdinaryEdge,
-        pair: [usize; 2],
+    fn overlapping_segments(
+        &self,
+        probe: Segment,
         work: &mut usize,
-    ) -> Result<bool, Error> {
-        let probe = self.segment(pair);
+    ) -> Result<Vec<[usize; 2]>, Error> {
         let Some(direction) = probe.direction() else {
-            return Ok(false);
+            return Ok(Vec::new());
         };
         let (axis, start, end) = probe.ordered(direction);
         let Some(line) = self.line(direction, axis) else {
-            return Ok(false);
+            return Ok(Vec::new());
         };
         let mut overlap = Vec::new();
         for &entry in &line.segments {
@@ -367,6 +371,17 @@ impl<'a> RouteHistory<'a> {
                 overlap.push(entry);
             }
         }
+        Ok(overlap)
+    }
+
+    pub(super) fn is_occupied(
+        &mut self,
+        edge: &OrdinaryEdge,
+        pair: [usize; 2],
+        work: &mut usize,
+    ) -> Result<bool, Error> {
+        let probe = self.segment(pair);
+        let overlap = self.overlapping_segments(probe, work)?;
         let mut routes = Vec::new();
         let mut seen = HashSet::new();
         for [from, to] in overlap {

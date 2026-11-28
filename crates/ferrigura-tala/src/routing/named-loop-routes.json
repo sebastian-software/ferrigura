@@ -1,0 +1,176 @@
+[
+  {
+    "name": "all four raw arrowhead categories",
+    "edges": [
+      {
+        "sourceArrow": true,
+        "targetArrow": false,
+        "width": 0,
+        "height": 0
+      },
+      {
+        "sourceArrow": false,
+        "targetArrow": true,
+        "width": 0,
+        "height": 0
+      },
+      {
+        "sourceArrow": true,
+        "targetArrow": true,
+        "width": 0,
+        "height": 0
+      },
+      {
+        "sourceArrow": false,
+        "targetArrow": false,
+        "width": 0,
+        "height": 0
+      }
+    ],
+    "routes": [
+      {
+        "edge": 0,
+        "points": [
+          [0, 25],
+          [-30, 25],
+          [-30, -30],
+          [25, -30],
+          [25, 0]
+        ]
+      },
+      {
+        "edge": 1,
+        "points": [
+          [75, 0],
+          [75, -30],
+          [130, -30],
+          [130, 25],
+          [100, 25]
+        ]
+      },
+      {
+        "edge": 2,
+        "points": [
+          [25, 100],
+          [25, 130],
+          [-30, 130],
+          [-30, 75],
+          [0, 75]
+        ]
+      },
+      {
+        "edge": 3,
+        "points": [
+          [100, 75],
+          [130, 75],
+          [130, 130],
+          [75, 130],
+          [75, 100]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ascending caption area and independent nested offsets",
+    "edges": [
+      {
+        "sourceArrow": false,
+        "targetArrow": true,
+        "width": 71,
+        "height": 11
+      },
+      {
+        "sourceArrow": false,
+        "targetArrow": true,
+        "width": 0,
+        "height": 0
+      },
+      {
+        "sourceArrow": false,
+        "targetArrow": true,
+        "width": 8,
+        "height": 13
+      },
+      {
+        "sourceArrow": false,
+        "targetArrow": true,
+        "width": 26,
+        "height": 10
+      },
+      {
+        "sourceArrow": true,
+        "targetArrow": true,
+        "width": 10,
+        "height": 2
+      },
+      {
+        "sourceArrow": true,
+        "targetArrow": true,
+        "width": 0,
+        "height": 0
+      }
+    ],
+    "routes": [
+      {
+        "edge": 1,
+        "points": [
+          [0, 25],
+          [-30, 25],
+          [-30, -30],
+          [25, -30],
+          [25, 0]
+        ]
+      },
+      {
+        "edge": 2,
+        "points": [
+          [0, 25],
+          [-60, 25],
+          [-60, -60],
+          [25, -60],
+          [25, 0]
+        ]
+      },
+      {
+        "edge": 3,
+        "points": [
+          [0, 25],
+          [-98, 25],
+          [-98, -103],
+          [25, -103],
+          [25, 0]
+        ]
+      },
+      {
+        "edge": 0,
+        "points": [
+          [0, 25],
+          [-154, 25],
+          [-154, -143],
+          [25, -143],
+          [25, 0]
+        ]
+      },
+      {
+        "edge": 5,
+        "points": [
+          [75, 0],
+          [75, -30],
+          [130, -30],
+          [130, 25],
+          [100, 25]
+        ]
+      },
+      {
+        "edge": 4,
+        "points": [
+          [75, 0],
+          [75, -60],
+          [160, -60],
+          [160, 25],
+          [100, 25]
+        ]
+      }
+    ]
+  }
+]
