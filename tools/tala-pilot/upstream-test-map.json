@@ -963,6 +963,21 @@
   "internal/routing/reorder_duplicates_test.go#TestReorderDuplicatesRollsBackPanicAfterSwap": [
     "ovg_seed::flat_search::reorder_duplicates::tests::duplicate_reordering_panic_after_swap_restores_both_directions"
   ],
+  "internal/routing/route_search_guard_stepn_test.go#TestRouteSearchWorkGuardStepNMatchesSteps": [
+    "ovg_seed::search::work::tests::route_search_bulk_steps_match_literal_steps"
+  ],
+  "internal/routing/route_search_resource_test.go#TestRouteSearchGuardCancellationPrecedesOverflow": [
+    "ovg_seed::search::work::tests::route_search_checks_cancellation_before_overflowing_reservations"
+  ],
+  "internal/routing/route_search_resource_test.go#TestRouteSearchGuardRejectsOverflow": [
+    "ovg_seed::search::work::tests::route_search_rejects_unsigned_overflow_without_charging"
+  ],
+  "internal/routing/route_search_resource_test.go#TestRouteSearchRejectsBeforeEdgeSliceAllocation": [
+    "ovg_seed::flat_search::flavors::tests::route_search_rejects_an_unaffordable_edge_inventory_before_allocation"
+  ],
+  "internal/routing/route_search_scratch_test.go#TestRouteSearchScratchReuseKeepsRoutes": [
+    "ovg_seed::search::tests::reusing_weighted_search_scratch_preserves_routes_across_graph_sizes"
+  ],
   "internal/routing/route_test.go#TestRouteOpposingColinear": [
     "ovg_seed::flat_search::history::tests::route_opposing_colinear"
   ],
@@ -1028,6 +1043,9 @@
   ],
   "internal/routing/stage_context_atomicity_test.go#TestCrosshatchWorkLimitIsDeterministicAndAtomic": [
     "compound::crosshatch::tests::crosshatch_work_limit_is_deterministic_and_atomic"
+  ],
+  "internal/routing/stage_context_atomicity_test.go#TestTraceEdgesCancellationAfterMutationRollsBack": [
+    "ovg_seed::flat_search::shape_trace::tests::traced_circle_routes_remain_unchanged_when_publication_is_cancelled"
   ],
   "internal/routing/swap_ports_test.go#TestInvalidSwapArrowhead": [
     "ovg_seed::flat_search::port_swap::tests::invalid_swap_arrowhead"

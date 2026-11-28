@@ -204,3 +204,75 @@ fn matches_pinned_go_observatory_search() {
     let fixture: SearchFixture = serde_json::from_str(include_str!("observatory.json")).unwrap();
     replay(&fixture);
 }
+
+#[test]
+fn reusing_weighted_search_scratch_preserves_routes_across_graph_sizes() {
+    let turns = TurnPolicy {
+        axes: &[],
+        cost: 10.0,
+        even_arranged_source_cluster: false,
+    };
+    let mut reused = SearchScratch::default();
+    for count in [8_u32, 2, 13, 3, 13, 8, 5, 2] {
+        let points: Vec<_> = (0..count)
+            .map(|index| (f64::from(index % 3) * 10.0, f64::from(index / 3) * 10.0))
+            .collect();
+        let mut links = Vec::new();
+        for index in 1..points.len() {
+            if index % 3 != 0 {
+                links.push([index - 1, index]);
+            }
+            if index >= 3 {
+                links.push([index - 3, index]);
+            }
+        }
+        let visibility = graph(&points, &links);
+        let adjacency = VisibilityAdjacency::new(&visibility).unwrap();
+        for endpoints in [[0, points.len() - 1], [points.len() - 1, 0]] {
+            let run = |scratch: &mut SearchScratch| {
+                scratch
+                    .find(&adjacency, endpoints, &turns, &mut 50_000, |_, _| {
+                        Ok(Some(10.0))
+                    })
+                    .unwrap()
+            };
+            assert_eq!(run(&mut reused), run(&mut SearchScratch::default()));
+        }
+    }
+}
+
+#[test]
+fn cancelled_weighted_transition_leaves_scratch_reusable() {
+    use crate::limits::CancelReason;
+    use std::cell::Cell;
+
+    let visibility = graph(&[(0.0, 0.0), (0.0, 10.0), (10.0, 10.0)], &[[0, 1], [1, 2]]);
+    let adjacency = VisibilityAdjacency::new(&visibility).unwrap();
+    let turns = TurnPolicy {
+        axes: &[],
+        cost: 10.0,
+        even_arranged_source_cluster: false,
+    };
+    let mut scratch = SearchScratch::default();
+    let visited = Cell::new(false);
+    let cancel = || visited.get().then_some(CancelReason::Cancelled);
+    let mut work = RouteSearchWork::new(10_000, Cancellation::Poll(&cancel)).unwrap();
+    assert_eq!(
+        scratch.find_guarded(&adjacency, [0, 2], &turns, &mut work, |_, budget| {
+            visited.set(true);
+            budget.step()?;
+            Ok(Some(1.0))
+        }),
+        Err(Error::Cancelled)
+    );
+    assert!(visited.get());
+    assert_eq!(
+        scratch.find(&adjacency, [0, 2], &turns, &mut 10_000, |_, _| Ok(Some(
+            1.0
+        ))),
+        Ok(Some(SearchRoute {
+            vertices: vec![0, 1, 2],
+            cost: 2.0
+        }))
+    );
+}
