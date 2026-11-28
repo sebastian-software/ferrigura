@@ -30,15 +30,39 @@ fn cross() -> Vec<NodeGeometry> {
 #[test]
 fn median_point_uses_the_neighbors_measured_centers() {
     let nodes = cross();
-    let median = neighbor_median(
-        &nodes[4],
+    let center = neighbor_median(
         &nodes,
-        &mut [0, 1, 2, 3],
+        &[0, 1, 2, 3],
+        &[0, 1, 2, 3, 4],
         50.0,
-        0.0,
-        &mut GoRand::new(1),
+        &mut Work::new(MAX_OPTIMIZATION_WORK),
+    )
+    .unwrap();
+    let median = grid_position(
+        jitter_median(&nodes[4], center, 50.0, 0.0, &mut GoRand::new(1)),
+        50.0,
     );
     assert_eq!(median, Point { x: 125.0, y: 125.0 });
+}
+
+#[test]
+fn sized_median_uses_entity_order_when_fractional_centers_are_equal() {
+    let mut nodes = [
+        node(1, -174.141_589_651_665, 40.0, 228.298_101_204_041_6),
+        node(2, -127.288_893_500_335_82, 40.0, 134.592_708_901_383_25),
+    ];
+    nodes[0].height = 30.0;
+    nodes[1].height = 30.0;
+    for (ranks, bits) in [
+        ([0, 1], 0xc04d_ff0b_8503_1cc4),
+        ([1, 0], 0xc04d_ff0b_8503_1cc5),
+    ] {
+        let mut work = Work::new(100);
+        let median = neighbor_median(&nodes, &[0, 1], &ranks, 1.0, &mut work).unwrap();
+        assert_eq!(median.x.to_bits(), bits);
+        assert_eq!(median.y, 55.0);
+        assert_eq!(work.0.used(), 6);
+    }
 }
 
 #[test]

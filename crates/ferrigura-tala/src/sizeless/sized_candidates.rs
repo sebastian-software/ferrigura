@@ -9,6 +9,9 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+use super::optimizer_median::{
+    MedianError, Mode, Neighbor as MedianNeighbor, median as optimizer_median,
+};
 use super::sized_cost::{EdgeCost, ScoreBound};
 use super::transition::{Spacing, Transition, overlaps_at, prepare_transition};
 use super::{
@@ -303,45 +306,59 @@ impl SizedOptimizer {
         let (median, minimizing_self) = if let Some((neighbors, protruding)) =
             self.scorer.optimization_neighbors(&self.state.nodes, node)
         {
-            let neighbors = median_of_member_boxes(neighbors);
+            let center = median_of_member_boxes(&neighbors, self.cell, work)?;
+            let center = jitter_median(
+                body,
+                center,
+                self.cell,
+                temperature,
+                &mut self.state.phase.rng,
+            );
             let minimizing_self = protruding.is_empty();
             // A vessel's candidate aligns its authored endpoints with the
             // adjacent median rather than aligning the vessel origin itself.
             let adjustment = if minimizing_self {
                 Point { x: 0.0, y: 0.0 }
             } else {
-                let center = median_of_member_boxes(protruding);
+                let interior = median_of_member_boxes(&protruding, self.cell, work)?;
                 Point {
-                    x: center.x / self.cell - body.x / self.cell,
-                    y: center.y / self.cell - body.y / self.cell,
+                    x: interior.x - body.x / self.cell,
+                    y: interior.y - body.y / self.cell,
                 }
             };
-            let mut coordinate = |center: f64, extent: f64, adjustment: f64| {
-                let extent = extent / self.cell;
-                let jitter = -temperature * extent
-                    + self.state.phase.rng.float64() * (2.0 * temperature * extent);
-                ((center / self.cell + jitter - adjustment) * self.cell).round()
-            };
-            let median = Point {
-                x: coordinate(neighbors.x, body.width, adjustment.x),
-                y: coordinate(neighbors.y, body.height, adjustment.y),
-            };
+            let median = grid_position(
+                Point {
+                    x: center.x - adjustment.x,
+                    y: center.y - adjustment.y,
+                },
+                self.cell,
+            );
             (median, minimizing_self)
         } else if self.abductions.is_empty() {
-            (
-                neighbor_median(
-                    body,
-                    &self.state.nodes,
-                    &mut neighbors,
-                    self.cell,
-                    temperature,
-                    &mut self.state.phase.rng,
-                ),
-                true,
-            )
+            let center = neighbor_median(
+                &self.state.nodes,
+                &neighbors,
+                &self.state.ranks,
+                self.cell,
+                work,
+            )?;
+            let center = jitter_median(
+                body,
+                center,
+                self.cell,
+                temperature,
+                &mut self.state.phase.rng,
+            );
+            (grid_position(center, self.cell), true)
         } else {
-            let mut frame = frames::FrameMedian::new(self, node, &neighbors);
-            let median = frame.jittered(body, self.cell, temperature, &mut self.state.phase.rng);
+            let frame = frames::FrameMedian::new(self, node, &neighbors);
+            let median = frame.jittered(
+                body,
+                self.cell,
+                temperature,
+                &mut self.state.phase.rng,
+                work,
+            )?;
             (median, frame.minimizing_self())
         };
         let search = CandidateSearch {
@@ -602,66 +619,65 @@ impl Drop for CandidatePosition<'_> {
 }
 
 fn neighbor_median(
-    body: &NodeGeometry,
     nodes: &[NodeGeometry],
-    indices: &mut [usize],
+    indices: &[usize],
+    entity_ranks: &[usize],
+    cell: f64,
+    work: &mut Work,
+) -> Result<Point, Error> {
+    optimizer_median(
+        indices.iter().map(|&index| {
+            let id = i64::try_from(entity_ranks[index]).expect("bounded placement entity rank");
+            nodes
+                .get(index)
+                .map(|body| MedianNeighbor::positioned(id, body))
+        }),
+        Mode::Sized(cell),
+        &mut work.0,
+    )
+    .map_err(MedianError::into_layout_error)
+}
+
+fn median_of_member_boxes(
+    nodes: &[NodeGeometry],
+    cell: f64,
+    work: &mut Work,
+) -> Result<Point, Error> {
+    optimizer_median(
+        nodes.iter().map(|body| {
+            Some(MedianNeighbor::positioned(
+                body.id.parse().unwrap_or_default(),
+                body,
+            ))
+        }),
+        Mode::Sized(cell),
+        &mut work.0,
+    )
+    .map_err(MedianError::into_layout_error)
+}
+
+fn jitter_median(
+    body: &NodeGeometry,
+    median: Point,
     cell: f64,
     temperature: f64,
     rng: &mut GoRand,
 ) -> Point {
-    let median = |indices: &mut [usize], size: f64, projection: fn(&NodeGeometry) -> (f64, f64)| {
-        indices.sort_unstable_by(|&a, &b| {
-            let (a_start, a_width) = projection(&nodes[a]);
-            let (b_start, b_width) = projection(&nodes[b]);
-            (a_start + a_width / 2.0)
-                .total_cmp(&(b_start + b_width / 2.0))
-                .then(a.cmp(&b))
-        });
-        let middle = indices.len() / 2;
-        let (start, width) = projection(&nodes[indices[middle]]);
-        let mut median = start + width / 2.0;
-        if indices.len().is_multiple_of(2) {
-            let (start, width) = projection(&nodes[indices[middle - 1]]);
-            median = (median + start + width / 2.0) / 2.0;
-        }
+    let mut coordinate = |center: f64, size: f64| {
         let extent = size / cell;
         let jitter = -temperature * extent + rng.float64() * (2.0 * temperature * extent);
-        ((median / cell + jitter) * cell).round()
+        center + jitter
     };
-    let mut median = median;
     Point {
-        x: median(indices, body.width, |body| (body.x, body.width)),
-        y: median(indices, body.height, |body| (body.y, body.height)),
+        x: coordinate(median.x, body.width),
+        y: coordinate(median.y, body.height),
     }
 }
 
-fn median_of_member_boxes(mut nodes: Vec<NodeGeometry>) -> Point {
-    let mut coordinate = |project: fn(&NodeGeometry) -> (f64, f64)| {
-        let center = |node: &NodeGeometry| {
-            let (start, extent) = project(node);
-            start + extent / 2.0
-        };
-        nodes.sort_unstable_by(|first, second| {
-            center(first).total_cmp(&center(second)).then_with(|| {
-                first
-                    .id
-                    .parse::<i64>()
-                    .ok()
-                    .cmp(&second.id.parse::<i64>().ok())
-            })
-        });
-        let middle = nodes.len() / 2;
-        let high = center(&nodes[middle]);
-        if nodes.len().is_multiple_of(2) {
-            let (start, extent) = project(&nodes[middle - 1]);
-            (high + start + extent / 2.0) / 2.0
-        } else {
-            high
-        }
-    };
+fn grid_position(median: Point, cell: f64) -> Point {
     Point {
-        x: coordinate(|node| (node.x, node.width)),
-        y: coordinate(|node| (node.y, node.height)),
+        x: (median.x * cell).round(),
+        y: (median.y * cell).round(),
     }
 }
 

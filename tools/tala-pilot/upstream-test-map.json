@@ -480,6 +480,15 @@
   "internal/placement/initialize_nears_test.go#TestInitializeNodesHandlesNearCycle": [
     "initialize::tests::initializes_every_node_of_a_near_only_cycle"
   ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerMedianSingleton": [
+    "sizeless::optimizer_median::tests::optimizer_median_singleton_coordinates_and_work_match_the_source"
+  ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerMedianSingletonRetainsErrorOrder": [
+    "sizeless::optimizer_median::tests::optimizer_median_singleton_retains_source_error_and_polling_order"
+  ],
+  "internal/placement/optimizer_unoccupied_test.go#TestOptimizerMedianMatchesLegacy": [
+    "sizeless::optimizer_median::tests::optimizer_median_matches_all_legacy_samples_and_the_pinned_source"
+  ],
   "internal/placement/sized_optimizer_test.go#TestBestSwapCandidate": [
     "sizeless::sized_candidates::tests::best_swap_candidate_respects_adjacent_spacing"
   ],

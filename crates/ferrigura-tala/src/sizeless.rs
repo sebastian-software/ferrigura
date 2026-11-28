@@ -22,6 +22,7 @@ mod compaction;
 pub(crate) mod dejitter;
 mod direct;
 pub(crate) mod measured;
+mod optimizer_median;
 mod refinement;
 mod sized_candidates;
 mod sized_cost;
@@ -431,26 +432,30 @@ fn jittered_median(
     rng: &mut GoRand,
     work: &mut Work,
 ) -> Result<Cell, Error> {
-    let mut xs: Vec<_> = neighbors.clone().map(|node| positions[node].0).collect();
-    work.add(xs.len())?;
-    let mut ys: Vec<_> = neighbors.map(|node| positions[node].1).collect();
-    let median_x = axis_median(&mut xs);
-    let median_y = axis_median(&mut ys);
-    Ok((
-        round_cell(median_x + (-temperature + rng.float64() * (2.0 * temperature))),
-        round_cell(median_y + (-temperature + rng.float64() * (2.0 * temperature))),
-    ))
-}
+    use crate::Point;
+    use optimizer_median::{Mode, Neighbor, median};
 
-fn axis_median(coordinates: &mut [i32]) -> f64 {
-    coordinates.sort_unstable();
-    let middle = coordinates.len() / 2;
-    let right = f64::from(coordinates[middle]) + 0.5;
-    if coordinates.len().is_multiple_of(2) {
-        (right + f64::from(coordinates[middle - 1])) / 2.0
-    } else {
-        right
-    }
+    let neighboring = neighbors.collect::<Vec<_>>();
+    let center = median(
+        neighboring.into_iter().map(|index| {
+            let (x, y) = positions[index];
+            Some(Neighbor {
+                id: i64::try_from(index).expect("bounded placement node slot"),
+                origin: Point {
+                    x: f64::from(x),
+                    y: f64::from(y),
+                },
+                size: Point { x: 0.0, y: 0.0 },
+            })
+        }),
+        Mode::Sizeless,
+        &mut work.0,
+    )
+    .map_err(optimizer_median::MedianError::into_layout_error)?;
+    Ok((
+        round_cell(center.x + (-temperature + rng.float64() * (2.0 * temperature))),
+        round_cell(center.y + (-temperature + rng.float64() * (2.0 * temperature))),
+    ))
 }
 
 fn round_cell(value: f64) -> i32 {

@@ -321,51 +321,45 @@ impl FrameMedian {
     }
 
     pub(super) fn jittered(
-        &mut self,
+        &self,
         body: &NodeGeometry,
         cell: f64,
         temperature: f64,
         rng: &mut GoRand,
-    ) -> Point {
-        let mut median = center_median(&mut self.neighbors, cell);
-        let mut jitter = |size: f64| {
-            let extent = size / cell;
-            -temperature * extent + rng.float64() * (2.0 * temperature * extent)
-        };
-        median.x += jitter(body.width);
-        median.y += jitter(body.height);
+        work: &mut super::Work,
+    ) -> Result<Point, Error> {
+        let center = center_median(&self.neighbors, cell, work)?;
+        let mut median = super::jitter_median(body, center, cell, temperature, rng);
         if !self.minimizing_self() {
-            let interior = center_median(&mut self.protruding, cell);
+            let interior = center_median(&self.protruding, cell, work)?;
             median.x -= interior.x - body.x / cell;
             median.y -= interior.y - body.y / cell;
         }
-        Point {
-            x: (median.x * cell).round(),
-            y: (median.y * cell).round(),
-        }
+        Ok(super::grid_position(median, cell))
     }
 }
 
-fn center_median(bodies: &mut [PositionedBody], cell: f64) -> Point {
-    let axis = |bodies: &mut [PositionedBody], coordinate: fn(&PositionedBody) -> (f64, f64)| {
-        bodies.sort_unstable_by(|a, b| {
-            let (a_start, a_extent) = coordinate(a);
-            let (b_start, b_extent) = coordinate(b);
-            (a_start + a_extent / 2.0)
-                .total_cmp(&(b_start + b_extent / 2.0))
-                .then(a.id.cmp(&b.id))
-        });
-        let middle = bodies.len() / 2;
-        let (start, extent) = coordinate(&bodies[middle]);
-        let mut center = start + extent / 2.0;
-        if bodies.len().is_multiple_of(2) {
-            let (start, extent) = coordinate(&bodies[middle - 1]);
-            center = (center + start + extent / 2.0) / 2.0;
-        }
-        center / cell
-    };
-    Point {
-        x: axis(bodies, |body| (body.x, body.width)),
-        y: axis(bodies, |body| (body.y, body.height)),
-    }
+fn center_median(
+    bodies: &[PositionedBody],
+    cell: f64,
+    work: &mut super::Work,
+) -> Result<Point, Error> {
+    super::optimizer_median(
+        bodies.iter().map(|body| {
+            Some(super::MedianNeighbor {
+                id: body.id,
+                origin: Point {
+                    x: body.x,
+                    y: body.y,
+                },
+                size: Point {
+                    x: body.width,
+                    y: body.height,
+                },
+            })
+        }),
+        super::Mode::Sized(cell),
+        &mut work.0,
+    )
+    .map_err(super::MedianError::into_layout_error)
 }
