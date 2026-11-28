@@ -261,3 +261,39 @@ fn legacy_segment_intersects_box(a: Option<Point>, b: Option<Point>, area: Optio
     };
     clip_axis(a.x, b.x - a.x, left, right) && clip_axis(a.y, b.y - a.y, top, bottom) && enter < exit
 }
+
+#[test]
+fn finite_positioned_boxes_match_the_source_subtraction_predicate() {
+    let values = [
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        0.5,
+        1e308,
+        -1e308,
+        f64::MAX,
+        f64::from_bits(1),
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ];
+    for x in values {
+        for y in values {
+            for width in values {
+                for height in values {
+                    let finite = [x, y, width, height, x + width, y + height]
+                        .into_iter()
+                        .fold(0.0, |sum, value| sum + std::ops::Sub::sub(value, value));
+                    let expected = finite == 0.0 && width >= 0.0 && height >= 0.0;
+                    assert_eq!(
+                        finite_positioned_box(Some(Point { x, y }), width, height),
+                        expected,
+                        "x={x}, y={y}, width={width}, height={height}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(!finite_positioned_box(None, 1.0, 1.0));
+}

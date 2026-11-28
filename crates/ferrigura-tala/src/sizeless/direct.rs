@@ -14,6 +14,7 @@ use super::sized_cost::{Bounds, opposite};
 use super::transition::loop_reservations;
 use super::{PlacementOrder, preferred_direction};
 use crate::layout_graph::OrientationTrial;
+use crate::layout_graph::body_movement::mirror_body;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, valid_dimension};
 
 const RIGHT: i32 = 2;
@@ -156,12 +157,7 @@ pub(crate) fn direct_flat_component_for_trial(
     );
     let loop_reserves = loop_reservations(graph, bodies, orientation.separate_loop_corners);
     for (body, reserve) in bodies.iter_mut().zip(loop_reserves) {
-        if mirror_x {
-            body.x = -body.x - body.width + reserve.left - reserve.right;
-        }
-        if mirror_y {
-            body.y = -body.y - body.height + reserve.top - reserve.bottom;
-        }
+        mirror_body(body, reserve, (mirror_x, mirror_y));
     }
     Ok((mirror_x, mirror_y))
 }

@@ -209,6 +209,9 @@
   "internal/layoutgraph/container_order_test.go#TestIsDescendantOfMatchesRecursion": [
     "layout_graph::ancestry::tests::iterative_ancestry_matches_legacy_recursion"
   ],
+  "internal/layoutgraph/container_order_test.go#TestTransactionFiniteBoxMatchesPredicates": [
+    "layout_graph::geometry::tests::finite_positioned_boxes_match_the_source_subtraction_predicate"
+  ],
   "internal/layoutgraph/graph_test.go#TestGraphRDFSOrder": [
     "layout_graph::scope_order::tests::graph_reverse_depth_first_order_prefers_container_children_for_dual_role_vessel"
   ],
@@ -232,6 +235,18 @@
   ],
   "internal/layoutgraph/node_test.go#TestIntersects": [
     "layout_graph::geometry::tests::segment_intersection_is_symmetric_for_closed_endpoints_and_collinear_spans"
+  ],
+  "internal/layoutgraph/node_test.go#TestMirrorWithLoops": [
+    "layout_graph::body_movement::tests::mirroring_uses_the_full_extent_of_asymmetric_loop_bounds"
+  ],
+  "internal/layoutgraph/node_test.go#TestMoveNodeAbs": [
+    "layout_graph::cluster_workspace::cleanup::movement_tests::moving_a_container_round_trips_its_cluster_vessel_and_its_members"
+  ],
+  "internal/layoutgraph/node_test.go#TestMoveNodeAbsSuperNested": [
+    "layout_graph::cluster_workspace::cleanup::movement_tests::nested_container_movement_descends_through_both_cluster_vessels"
+  ],
+  "internal/layoutgraph/node_test.go#TestMoveNodeWithChildrenSupportsFractionalOffsets": [
+    "layout_graph::body_movement::tests::relative_movement_preserves_fractional_offsets_on_parent_and_child"
   ],
   "internal/layoutgraph/node_test.go#TestNodeDistance": [
     "layout_graph::geometry::tests::node_distance_is_the_shortest_closed_box_or_point_gap"
@@ -278,6 +293,9 @@
   ],
   "internal/layoutgraph/segment_crossing_test.go#TestCountSegmentCrossingsEndpointContract": [
     "layout_graph::geometry::crossings::tests::segment_crossing_counts_end_to_start_contact_but_excludes_equal_starts_and_ends"
+  ],
+  "internal/layoutgraph/walk_scratch_test.go#TestFixedBoundsValuesMatchesFixedBounds": [
+    "placement::repack::bounds::tests::fixed_box_value_path_matches_legacy_and_all_pinned_scope_samples"
   ],
   "internal/limits/fastpath_test.go#TestOptimizationWorkGuardFastPathMatchesReference": [
     "limits::optimization::tests::optimization_fast_path_matches_reference"
@@ -1081,11 +1099,23 @@
   "internal/routing/routing_cancellation_test.go#TestGuardedStraightEdgeFallbackMatchesOrdinarySuccess": [
     "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically"
   ],
+  "internal/routing/routing_cancellation_test.go#TestPipelineStraightEdgeFallbackPreservesCancellation": [
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_cancels_before_the_first_edge_scan"
+  ],
+  "internal/routing/routing_cancellation_test.go#TestRouteLineCanceledBeforeWork": [
+    "ovg_seed::flat_search::line::tests::atomicity::route_line_cancels_at_the_pinned_entry_and_pair_preparation_polls"
+  ],
+  "internal/routing/routing_cancellation_test.go#TestRouteLineCanceledDuringPortPairEvaluation": [
+    "ovg_seed::flat_search::line::tests::atomicity::route_line_cancels_at_the_pinned_entry_and_pair_preparation_polls"
+  ],
   "internal/routing/routing_cancellation_test.go#TestRouteLineIgnoresNonOverlappingEdgesWhenCheckingSharedRoutes": [
     "ovg_seed::flat_search::line::tests::route_line_ignores_non_overlapping_edges_when_checking_shared_routes"
   ],
   "internal/routing/routing_cancellation_test.go#TestRouteLineReturnsPorts": [
     "ovg_seed::flat_search::line::tests::route_line_returns_ports"
+  ],
+  "internal/routing/routing_cancellation_test.go#TestStraightEdgeFallbackCanceledBeforeWork": [
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_cancels_before_the_first_edge_scan"
   ],
   "internal/routing/routing_cancellation_test.go#TestStraightEdgeFallbackPreservesCandidateRejection": [
     "ovg_seed::flat_search::line::tests::straight_edge_fallback_preserves_candidate_rejection"
@@ -1140,6 +1170,18 @@
   ],
   "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackCommitsSuccessfulReplacement": [
     "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically"
+  ],
+  "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackFinalPollRestoresCostOnlyMutation": [
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_keeps_weights_and_routes_at_cost_and_final_polls"
+  ],
+  "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackRestoresCostsWhenCanceledDuringEvaluation": [
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_keeps_weights_and_routes_at_cost_and_final_polls"
+  ],
+  "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackRollsBackCancellationAfterReplacement": [
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_keeps_routes_when_cancelled_after_one_or_two_replacements"
+  ],
+  "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackRollsBackPanicAfterReplacement": [
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_propagates_panics_without_publishing_replacements"
   ],
   "internal/routing/stage_context_atomicity_test.go#TestCrosshatchCancellationAfterRouteMutationRollsBack": [
     "compound::crosshatch::tests::cancellation_after_the_first_staged_route_keeps_every_original_path"
