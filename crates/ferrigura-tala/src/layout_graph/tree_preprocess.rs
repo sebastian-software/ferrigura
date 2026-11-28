@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
-use super::{LayoutEdge, LayoutGraph};
+use super::{LayoutEdge, LayoutGraph, Shape};
 use crate::Error;
 
 const MAX_WORK: usize = 61_440_000;
@@ -171,8 +171,8 @@ struct Preprocessing<'a> {
 }
 
 impl LayoutGraph {
-    /// Applies ordinary tree extraction and returns a private result. Measured
-    /// graphs have no table columns, Nears, fixed nodes or sequence vessels.
+    /// Applies tree extraction to the measured topology and returns a private result.
+    /// Measured graphs have no Nears, fixed nodes or sequence vessels.
     pub(crate) fn tree_preprocess(&self) -> Result<TreePreprocess, Error> {
         let mut preprocessing = Preprocessing::new(self);
         let containers = preprocessing.state.container_order();
@@ -203,6 +203,7 @@ impl<'a> Preprocessing<'a> {
             .iter()
             .map(|node| !node.children.is_empty())
             .collect();
+        self.mark_table_components(&nodes, &mut terminal)?;
         let mut roots: Vec<Vec<usize>> = (0..self.graph.nodes.len()).map(|_| Vec::new()).collect();
         let mut arrows = vec![[false; 2]; self.graph.nodes.len()];
         loop {
@@ -235,6 +236,44 @@ impl<'a> Preprocessing<'a> {
             }
             let (sentinel, attached) = self.merge_tree(node, container, attached)?;
             self.state.tree_roots[sentinel] = attached;
+        }
+        Ok(())
+    }
+
+    fn mark_table_components(
+        &mut self,
+        scope: &[usize],
+        terminal: &mut [bool],
+    ) -> Result<(), Error> {
+        let tables: Vec<_> = scope
+            .iter()
+            .copied()
+            .filter(|&node| self.graph.nodes[node].shape == Shape::Table)
+            .collect();
+        if tables.is_empty() {
+            return Ok(());
+        }
+        let in_scope: HashSet<_> = scope.iter().copied().collect();
+        let mut seen = HashSet::new();
+        for table in tables {
+            self.charge(1)?;
+            if !seen.insert(table) {
+                continue;
+            }
+            let mut queue = vec![table];
+            let mut head = 0;
+            while head < queue.len() {
+                let node = queue[head];
+                head += 1;
+                terminal[node] = true;
+                self.charge(2 + self.state.incident[node].len())?;
+                for &edge in &self.state.incident[node] {
+                    let adjacent = opposite(node, &self.graph.edges[edge]);
+                    if in_scope.contains(&adjacent) && seen.insert(adjacent) {
+                        queue.push(adjacent);
+                    }
+                }
+            }
         }
         Ok(())
     }

@@ -485,6 +485,9 @@
   "internal/trees/domain_test.go#TestRootsByTreeDirection": [
     "layout_graph::ordinary_trees::tests::roots_by_tree_direction_uses_descendant_arrows"
   ],
+  "internal/trees/domain_test.go#TestSqlTableTree": [
+    "layout_graph::tree_preprocess::tests::sql_table_keeps_its_connected_component_in_ordinary_placement"
+  ],
   "internal/trees/invariants_test.go#TestPositionTreeEdgeLabelsRestoresOrientationOnError": [
     "layout_graph::ordinary_trees::tests::failing_tree_caption_positioning_preserves_preexisting_orientation"
   ],
