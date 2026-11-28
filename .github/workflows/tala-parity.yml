@@ -8,7 +8,16 @@ permissions:
 
 jobs:
   parity:
-    runs-on: ubuntu-latest
+    name: Parity (${{ matrix.architecture }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x86_64
+            runner: ubuntu-latest
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -269,7 +278,7 @@ jobs:
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: tala-parity
+          name: tala-parity-${{ matrix.architecture }}
           path: |
             ${{ runner.temp }}/tala-tests.json
             ${{ runner.temp }}/tala-flowcharts.json
