@@ -324,8 +324,14 @@ fn relative_ports(shape: PortShape, width: f64, height: f64) -> [Group; 4] {
     }
 }
 
-pub(super) fn step_wedge_width(width: f64) -> f64 {
-    if width <= 35.0 { width / 2.0 } else { 35.0 }
+pub(crate) const STEP_WEDGE_WIDTH: f64 = 35.0;
+
+pub(crate) fn step_wedge_width(width: f64) -> f64 {
+    if width <= STEP_WEDGE_WIDTH {
+        width / 2.0
+    } else {
+        STEP_WEDGE_WIDTH
+    }
 }
 
 pub(crate) fn cylinder_arc_depth(height: f64) -> f64 {

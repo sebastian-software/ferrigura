@@ -126,6 +126,12 @@
   "internal/grouping/clusters_test.go#TestMultipleSharedAdjacent": [
     "layout_graph::leaf_clusters::tests::multiple_shared_adjacent"
   ],
+  "internal/grouping/sequences_correctness_test.go#TestIdentifySequencesDoesNotRediscoverRememberedSteps": [
+    "layout_graph::source_sequences::discovery::tests::remembered_inactive_steps_are_not_rediscovered"
+  ],
+  "internal/grouping/sequences_test.go#TestIdentifySequencesSkipsRememberedInactiveSteps": [
+    "layout_graph::source_sequences::discovery::tests::remembered_inactive_steps_are_not_rediscovered"
+  ],
   "internal/hierarchy/compound_test.go#TestCompoundOrderingUsesBoundaryOffsets": [
     "compound::rigid::tests::compound_ordering_uses_boundary_offsets"
   ],
@@ -305,6 +311,9 @@
   ],
   "internal/layoutgraph/segment_crossing_test.go#TestCountSegmentCrossingsEndpointContract": [
     "layout_graph::geometry::crossings::tests::segment_crossing_counts_end_to_start_contact_but_excludes_equal_starts_and_ends"
+  ],
+  "internal/layoutgraph/sequence_test.go#TestSequenceAdvance": [
+    "layout_graph::source_sequences::geometry::tests::sequence_advance_uses_clamped_step_wedge"
   ],
   "internal/layoutgraph/walk_scratch_test.go#TestFixedBoundsValuesMatchesFixedBounds": [
     "placement::repack::bounds::tests::fixed_box_value_path_matches_legacy_and_all_pinned_scope_samples"

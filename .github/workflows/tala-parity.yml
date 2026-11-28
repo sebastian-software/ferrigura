@@ -69,6 +69,14 @@ jobs:
           node tools/tala-pilot/check-sizeless-placement.mjs \
             "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-sizeless-reference" \
             tools/tala-pilot/rust/target/debug/ferrigura-tala "$RUNNER_TEMP/tala-bodies-reference"
+      - name: Compare source step discovery and sequence geometry with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-sequence-kernels.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare the source stage order with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

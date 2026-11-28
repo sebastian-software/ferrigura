@@ -51,6 +51,8 @@ pub(crate) mod source_views;
 mod topology;
 pub(crate) use ancestry::Ownership;
 pub(crate) use reachability::OwnerViews;
+#[doc(hidden)]
+pub mod source_sequences;
 pub(crate) mod tree_preprocess;
 pub use cluster_workspace::Capture as ClusterPlacementCapture;
 pub use ordinary_trees::proof::{

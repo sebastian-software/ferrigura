@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: MPL-2.0
+package grouping
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+func TestPilotSourceSequenceKernels(t *testing.T) {
+	directed := func(a, b int) pilotSequenceLink {
+		return pilotSequenceLink{a: a, b: b, target: layoutgraph.TriangleArrowhead}
+	}
+	chain := []pilotSequenceLink{directed(0, 1), directed(1, 2)}
+	unit := func() *float64 { value := 40.0; return &value }
+	cases := []struct {
+		name  string
+		size  [][2]float64
+		links []pilotSequenceLink
+		edit  func(*layoutgraph.Graph)
+	}{
+		{"unpositioned", [][2]float64{{30, 30}, {30, 30}, {30, 30}}, chain, nil},
+		{"positioned", [][2]float64{{30, 30}, {30, 30}, {30, 30}}, chain, func(g *layoutgraph.Graph) {
+			g.Nodes[0].TopLeft = geo.NewPoint(10, 10)
+			g.Nodes[1].TopLeft = geo.NewPoint(50, 5)
+			g.Nodes[2].TopLeft = geo.NewPoint(30, 35)
+		}},
+		{"fractional", [][2]float64{{37.25, 20.8}, {80.2, 42.5}, {20, 14.1}}, chain, nil},
+		{"source-arrow", [][2]float64{{100, 60}, {100, 60}, {100, 60}}, []pilotSequenceLink{
+			{a: 0, b: 1, source: layoutgraph.TriangleArrowhead},
+			{a: 1, b: 2, source: layoutgraph.TriangleArrowhead},
+		}, nil},
+		{"explicit-transition", [][2]float64{{100, 60}, {100, 60}, {100, 60}}, chain, func(g *layoutgraph.Graph) {
+			g.Edges[0].KeepExplicit = true
+		}},
+		{"explicit-label", [][2]float64{{100, 60}, {100, 60}, {100, 60}}, chain, func(g *layoutgraph.Graph) {
+			g.Edges[0].Label = &layoutgraph.Label{Text: "verify", Width: 28, Height: 12}
+		}},
+		{"both-arrowheads", [][2]float64{{100, 60}, {100, 60}, {100, 60}}, chain, func(g *layoutgraph.Graph) {
+			g.Edges[0].SourceArrowhead = layoutgraph.TriangleArrowhead
+		}},
+		{"different-arrowhead", [][2]float64{{100, 60}, {100, 60}, {100, 60}}, chain, func(g *layoutgraph.Graph) {
+			g.Edges[0].TargetArrowhead = "diamond"
+		}},
+		{"curved-connector", [][2]float64{{100, 60}, {100, 60}, {100, 60}}, chain, func(g *layoutgraph.Graph) {
+			g.Edges[0].IsCurve = true
+		}},
+		{"styled-transition", [][2]float64{{100, 60}, {100, 60}, {100, 60}}, chain, func(g *layoutgraph.Graph) {
+			g.Edges[0].Style.Stroke = &layoutgraph.StyleScalar{Value: "red"}
+		}},
+		{"fixed-height", [][2]float64{{100, 40}, {100, 60}, {100, 60}}, chain, func(g *layoutgraph.Graph) {
+			g.Nodes[0].DesiredHeight = unit()
+		}},
+		{"fixed-width", [][2]float64{{10, 40}, {100, 60}, {100, 60}}, chain, func(g *layoutgraph.Graph) {
+			g.Nodes[0].DesiredWidth = unit()
+		}},
+		{"equal-narrow-wedges", [][2]float64{{10, 40}, {10, 60}, {10, 60}}, chain, func(g *layoutgraph.Graph) {
+			for _, n := range g.Nodes {
+				n.DesiredWidth = unit()
+			}
+		}},
+		{"parallel-rows", [][2]float64{{100, 60}, {100, 60}, {90, 45}, {110, 50}}, []pilotSequenceLink{
+			directed(0, 1), directed(2, 3), directed(1, 2), directed(2, 1),
+		}, nil},
+		{"parallel-inside-row", [][2]float64{{100, 60}, {100, 60}, {100, 60}}, []pilotSequenceLink{
+			directed(0, 1), directed(1, 2), directed(0, 2), directed(2, 0),
+		}, nil},
+		{"remembered", [][2]float64{{40, 30}, {40, 30}}, []pilotSequenceLink{directed(0, 1)}, func(g *layoutgraph.Graph) {
+			remembered := &layoutgraph.Sequence{Vessel: layoutgraph.NewNode(3, 0, 0), Nodes: g.Nodes, Graph: g}
+			for _, node := range g.Nodes {
+				node.Sequence = remembered
+			}
+		}},
+		{"vertical-scope", [][2]float64{{100, 60}, {100, 60}, {100, 60}}, chain, func(g *layoutgraph.Graph) {
+			g.Directions[nil] = geo.Bottom
+		}},
+		{"overlapping-outside-captions", [][2]float64{{100, 75}, {100, 75}, {100, 75}}, chain, func(g *layoutgraph.Graph) {
+			for _, n := range g.Nodes {
+				n.Label = &layoutgraph.Label{Text: "release gate", Position: label.OutsideTopCenter, Width: 150, Height: 20}
+			}
+		}},
+		{"occluding-step-face", [][2]float64{{100, 80}, {120, 80}, {100, 80}}, chain, func(g *layoutgraph.Graph) {
+			g.Nodes[0].Label = &layoutgraph.Label{Text: "release gate", Position: label.OutsideRightMiddle, Width: 50, Height: 20}
+			g.Nodes[0].StepPaint = &layoutgraph.StepPaint{Order: 1, Opaque: true}
+			g.Nodes[1].StepPaint = &layoutgraph.StepPaint{Order: 2, Opaque: true}
+		}},
+		{"non-occluding-step-face", [][2]float64{{100, 80}, {120, 80}, {100, 80}}, chain, func(g *layoutgraph.Graph) {
+			g.Nodes[0].Label = &layoutgraph.Label{Text: "release gate", Position: label.OutsideRightMiddle, Width: 50, Height: 20}
+			g.Nodes[0].StepPaint = &layoutgraph.StepPaint{Order: 2, ZIndex: 1, Opaque: true}
+			g.Nodes[1].StepPaint = &layoutgraph.StepPaint{Order: 1, Opaque: true}
+		}},
+		{"multiline-caption", [][2]float64{{100, 90}, {150, 90}, {100, 90}}, chain, func(g *layoutgraph.Graph) {
+			g.Nodes[0].Label = &layoutgraph.Label{Text: "first\nsecond", Position: label.OutsideRightMiddle, Width: 36, Height: 26}
+			g.Nodes[0].StepPaint = &layoutgraph.StepPaint{Order: 1, Opaque: true}
+			g.Nodes[1].StepPaint = &layoutgraph.StepPaint{Order: 2, Opaque: true}
+		}},
+		{"fractional-icon", [][2]float64{{80.25, 34.9}, {49, 34.9}, {80, 34.9}}, chain, func(g *layoutgraph.Graph) {
+			g.Nodes[0].Icon = &layoutgraph.Icon{Position: label.OutsideRightMiddle}
+			g.Nodes[0].StepPaint = &layoutgraph.StepPaint{Order: 1, Opaque: true}
+			g.Nodes[1].StepPaint = &layoutgraph.StepPaint{Order: 2, Opaque: true}
+		}},
+	}
+	for _, tc := range cases {
+		g := layoutgraph.NewGraph()
+		for i, size := range tc.size {
+			n := layoutgraph.NewNode(layoutgraph.EntityID(i+1), size[0], size[1])
+			n.SetShape(shape.STEP_TYPE)
+			g.AddNewNodeToContainer(nil, n)
+		}
+		for _, link := range tc.links {
+			edge := g.Connect(g.Nodes[link.a], g.Nodes[link.b])
+			edge.SourceArrowhead, edge.TargetArrowhead = link.source, link.target
+		}
+		if tc.edit != nil {
+			tc.edit(g)
+		}
+		capturePilotStepKernel(t, tc.name, g)
+	}
+}
+
+type pilotSequenceLink struct {
+	a, b           int
+	source, target layoutgraph.Arrowhead
+}
+
+func capturePilotStepKernel(t *testing.T, name string, g *layoutgraph.Graph) {
+	t.Helper()
+	guard, err := limits.NewWorkGuard(t.Context(), "IdentifySequences", limits.MaxEngineWorkUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := activeSequenceNodes(g, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeSlots := make(map[*layoutgraph.Node]int, len(g.Nodes))
+	edgeSlots := make(map[*layoutgraph.Edge]int, len(g.Edges))
+	for i, n := range g.Nodes {
+		nodeSlots[n] = i
+	}
+	for i, e := range g.Edges {
+		edgeSlots[e] = i
+	}
+	inputNodes, inputEdges := []any{}, []any{}
+	children := make([]int, 0, len(g.Containers[nil]))
+	for _, n := range g.Containers[nil] {
+		children = append(children, nodeSlots[n])
+	}
+	for _, n := range g.Nodes {
+		incident := make([]int, 0, len(n.Edges))
+		for _, e := range n.Edges {
+			incident = append(incident, edgeSlots[e])
+		}
+		_, live := active[n]
+		node := map[string]any{"id": n.ID, "active": live, "isStep": n.IsSequenceStep(),
+			"invisible": n.IsInvisible, "container": n.IsContainer(), "fixed": n.FixedTopLeft != nil,
+			"remembered": n.Sequence != nil && !n.Sequence.IsActive()}
+		geometry := map[string]any{"body": pilotStepBody(n), "desiredHeight": n.DesiredHeight, "paint": n.StepPaint}
+		position := func(p label.Position) any {
+			switch p {
+			case label.OutsideRightMiddle:
+				return map[string]string{"right": "middle"}
+			case label.OutsideTopCenter:
+				return map[string]string{"top": "middle"}
+			default:
+				t.Fatalf("unencoded test caption position %v", p)
+				return nil
+			}
+		}
+		if n.Icon != nil {
+			geometry["iconPosition"] = position(n.Icon.Position)
+		}
+		if n.Label != nil {
+			geometry["label"] = map[string]any{"position": position(n.Label.Position), "text": n.Label.Text, "width": n.Label.Width, "height": n.Label.Height}
+		}
+		inputNodes = append(inputNodes, map[string]any{"facts": node, "incident": incident, "presentation": geometry})
+	}
+	for _, e := range g.Edges {
+		ordinary := func(h layoutgraph.Arrowhead) bool {
+			return h == "" || h == layoutgraph.NoArrowhead || h == layoutgraph.TriangleArrowhead
+		}
+		inputEdges = append(inputEdges, map[string]any{
+			"from": nodeSlots[e.From], "to": nodeSlots[e.To], "sourceArrow": e.HasSourceArrow(), "targetArrow": e.HasTargetArrow(),
+			"ordinaryArrowheads": ordinary(e.SourceArrowhead) && ordinary(e.TargetArrowhead), "keepExplicit": e.KeepExplicit,
+			"invisible": e.IsInvisible, "curved": e.IsCurve, "tableColumn": e.HasTableColumn(),
+			"captioned": e.Label != nil || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil,
+			"styled":    e.Style != (layoutgraph.EdgeStyle{}),
+		})
+	}
+	rows, err := identifySequences(active, g.Containers[nil], guard, compatibleStepGeometry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []any{}
+	for _, row := range rows {
+		vessel := buildSequence(row, g, nil, 123).Vessel
+		steps, bodies := make([]int, 0, len(row)), make([]any, 0, len(row))
+		for _, step := range row {
+			steps = append(steps, nodeSlots[step])
+			bodies = append(bodies, pilotStepBody(step))
+		}
+		want = append(want, map[string]any{"steps": steps, "bodies": bodies, "vessel": map[string]any{"topLeft": vessel.TopLeft, "width": vessel.Width, "height": vessel.Height}})
+	}
+	input := map[string]any{"nodes": inputNodes, "edges": inputEdges, "children": children, "rightward": rightwardStepRow(g.Nodes[0])}
+	payload, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": want})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_SEQUENCE_KERNELS %s\n", payload)
+}
+
+func pilotStepBody(n *layoutgraph.Node) map[string]any {
+	return map[string]any{"topLeft": n.TopLeft, "width": n.Width, "height": n.Height, "desiredWidth": n.DesiredWidth}
+}

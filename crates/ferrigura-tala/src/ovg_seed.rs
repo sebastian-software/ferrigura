@@ -23,6 +23,7 @@ pub use flat_search::work::RouteScan;
 pub mod grid;
 mod links;
 mod ports;
+pub(crate) use ports::{STEP_WEDGE_WIDTH, step_wedge_width};
 #[doc(hidden)]
 pub mod priority_queue;
 mod ranked;
