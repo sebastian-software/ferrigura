@@ -239,7 +239,7 @@ fn adjust_routes(
         owners,
         original: nodes,
         gaps: edge_gaps(graph, &loop_reservations(graph, nodes))?,
-        work: Work(MAX_OPTIMIZATION_WORK),
+        work: Work::new(MAX_OPTIMIZATION_WORK),
         compound,
     };
     let mut changed = false;

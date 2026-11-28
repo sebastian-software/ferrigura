@@ -71,6 +71,51 @@
   "internal/labeling/refine_test.go#TestSharedSegmentsPreserveExclusiveGaps": [
     "labeling::ordinary::tests::shared_routes_leave_exclusive_gaps_between_occupied_intervals"
   ],
+  "internal/limits/fastpath_test.go#TestOptimizationWorkGuardFastPathMatchesReference": [
+    "limits::optimization::tests::optimization_fast_path_matches_reference"
+  ],
+  "internal/limits/fastpath_test.go#TestWorkGuardFastPathMatchesReference": [
+    "limits::tests::work_guard_fast_path_matches_reference"
+  ],
+  "internal/limits/optimization_test.go#TestOptimizationShuffleMatchesMathRand": [
+    "limits::optimization::tests::optimization_shuffle_matches_math_rand"
+  ],
+  "internal/limits/optimization_test.go#TestOptimizationShuffleRetriesRejectedDraw": [
+    "limits::optimization::tests::optimization_shuffle_retries_rejected_draw"
+  ],
+  "internal/limits/optimization_test.go#TestOptimizationWorkGuardRejectsArithmeticOverflow": [
+    "limits::optimization::tests::optimization_rejects_arithmetic_overflow"
+  ],
+  "internal/limits/optimization_test.go#TestOptimizationWorkGuardTreatsZeroAsZeroWork": [
+    "limits::optimization::tests::optimization_treats_zero_as_zero_work"
+  ],
+  "internal/limits/reuse_test.go#TestAcquiredWorkGuardsDoNotAllocate": [
+    "limits::reuse::acquiring_using_and_releasing_work_guards_has_no_allocations"
+  ],
+  "internal/limits/reuse_test.go#TestAddProductOverflowMatchesDivisionTest": [
+    "limits::optimization::tests::add_product_overflow_matches_division_test"
+  ],
+  "internal/limits/reuse_test.go#TestReusedWorkGuardsMatchNewGuards": [
+    "limits::reuse::reused_and_acquired_work_guards_match_fresh_work_guards"
+  ],
+  "internal/limits/work_test.go#TestCheckedUint64Arithmetic": [
+    "limits::optimization::tests::checked_uint64_arithmetic"
+  ],
+  "internal/limits/work_test.go#TestWorkGuardAddLimitPrecedesCancellationWithoutAcceptedBoundary": [
+    "limits::tests::work_guard_add_limit_precedes_cancellation_without_accepted_boundary"
+  ],
+  "internal/limits/work_test.go#TestWorkGuardAddObservesCrossedCancellationStride": [
+    "limits::tests::work_guard_add_observes_crossed_cancellation_stride"
+  ],
+  "internal/limits/work_test.go#TestWorkGuardAddZeroPreservesBoundaryPolling": [
+    "limits::tests::work_guard_zero_charge_preserves_boundary_polling"
+  ],
+  "internal/limits/work_test.go#TestWorkGuardPreservesLimitAndCancellationErrors": [
+    "limits::tests::work_guard_preserves_limit_and_cancellation_errors"
+  ],
+  "internal/limits/work_test.go#TestWorkGuardRejectsInvalidOrExceededZeroLimit": [
+    "limits::tests::work_guard_rejects_negative_and_exceeded_zero_limits"
+  ],
   "internal/packing/correctness_test.go#TestPackDoesNotMoveRoutedChildAttachedToContainer": [
     "placement::routed_container::packing::tests::keeps_the_routed_child_attached_to_the_frame"
   ],
@@ -499,6 +544,9 @@
   ],
   "internal/trees/atomicity_test.go#TestPlaceTreesCalibratedBudgetBoundsMeasuredStress": [
     "layout_graph::ordinary_trees::tests::place_trees_calibrated_budget_bounds_measured_stress"
+  ],
+  "internal/trees/cancellation_test.go#TestPlaceAtOrientationCanceledBeforeWork": [
+    "layout_graph::ordinary_trees::tests::orientation_trial_checks_cancellation_before_work"
   ],
   "internal/trees/direction_order_test.go#TestPlacementTreesInDirectionOrder": [
     "layout_graph::ordinary_trees::tests::placement_trees_in_direction_order"
