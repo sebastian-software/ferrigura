@@ -104,7 +104,14 @@ fn live_container_alignment_matches_pinned_pairs_and_lazy_graph_routing_cost() {
             &bodies,
             &order,
             scope,
-            || Ok(non_center_port_cost(&bodies, &edges, |index| scope(index).is_some(), &cached)),
+            || {
+                Ok(non_center_port_cost(
+                    &bodies,
+                    &edges,
+                    |index| scope(index).is_some(),
+                    &cached,
+                ))
+            },
             Cancellation::None,
             std::convert::identity,
         )

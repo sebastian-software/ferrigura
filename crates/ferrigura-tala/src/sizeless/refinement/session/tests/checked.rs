@@ -187,6 +187,9 @@ fn positioned_fixture(
             width,
             height,
             label: None,
+            desired_width: None,
+            desired_height: None,
+            fixed_top_left: None,
         })
         .collect();
     let mut roots = Vec::new();
@@ -214,6 +217,8 @@ fn positioned_fixture(
                 min_width: 0.0,
                 min_height: 0.0,
                 label: None,
+                border_radius: None,
+                is_curve: false,
             }
         })
         .collect();
@@ -285,14 +290,23 @@ fn assert_replayed_digests(
     bodies: &[NodeGeometry],
     digests: [[u64; 2]; 3],
 ) {
-    for (seed, [arm, x86]) in (1..=3).zip(digests) {
-        refinement.nodes.clone_from_slice(bodies);
-        let (digest, reuse) = run_source_trials(refinement, layout_graph, seed);
-        assert!(reuse > 0, "seed {seed}");
-        if cfg!(target_arch = "aarch64") {
-            assert_eq!(digest, arm, "seed {seed}");
-        } else if cfg!(target_arch = "x86_64") {
-            assert_eq!(digest, x86, "seed {seed}");
+    use super::super::workers::helper_count;
+
+    for workers in [1, 8] {
+        // Both processor settings take the same inline path for wide and
+        // clustered fixtures. The large fixture also exercises real helpers.
+        if workers == 8 && helper_count(bodies.len(), layout_graph.edges.len(), workers) == 0 {
+            continue;
+        }
+        for (seed, [arm, x86]) in (1..=3).zip(digests) {
+            refinement.nodes.clone_from_slice(bodies);
+            let (digest, reuse) = run_source_trials(refinement, layout_graph, seed, workers);
+            assert!(reuse > 0, "seed {seed}, workers {workers}");
+            if cfg!(target_arch = "aarch64") {
+                assert_eq!(digest, arm, "seed {seed}, workers {workers}");
+            } else if cfg!(target_arch = "x86_64") {
+                assert_eq!(digest, x86, "seed {seed}, workers {workers}");
+            }
         }
     }
 }
@@ -301,6 +315,7 @@ fn run_source_trials(
     refinement: &mut Refinement<'_>,
     layout_graph: &LayoutGraph,
     seed: i64,
+    workers: usize,
 ) -> (u64, usize) {
     let options = NodeScoreOptions {
         include_sizes: true,
@@ -356,7 +371,9 @@ fn run_source_trials(
             }
             _ => {}
         }
-        let reference = refinement.graph_score_options(&mut work, options).unwrap();
+        let reference = refinement
+            .graph_score_with_workers(&mut work, options, workers)
+            .unwrap();
         if let Some(base) = session.base.as_ref() {
             let (_, geometry, _) = session.state(refinement);
             let terms = session

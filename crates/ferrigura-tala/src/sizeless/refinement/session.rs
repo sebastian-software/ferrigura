@@ -10,6 +10,7 @@ mod cache;
 mod crossings;
 mod state;
 mod terms;
+pub(super) mod workers;
 
 #[cfg(test)]
 mod tests;

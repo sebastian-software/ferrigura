@@ -420,6 +420,9 @@
   "internal/placement/transpose_test.go#TestTransposeRejectsDiagonalSecondNeighbor": [
     "sizeless::sized_candidates::tests::transpose_rejects_the_second_neighbor_when_diagonal"
   ],
+  "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthHelpers": [
+    "sizeless::refinement::session::workers::tests::graph_edge_length_helper_limits_follow_source_chunks_and_work"
+  ],
   "internal/placementcost/edge_length_runtime_test.go#TestContainerAlignmentCanceledDuringPairScan": [
     "sizeless::refinement::axis::containers::tests::container_alignment_cancellation_at_pair_entry_publishes_no_score"
   ],
@@ -458,6 +461,11 @@
   ],
   "internal/placementcost/edge_length_scorer_test.go#TestNodeEdgeLengthScorerReleasesReferences": [
     "sizeless::sized_cost::node_scorer::tests::closing_prepared_node_scoring_releases_topology_and_setup"
+  ],
+  "internal/placementcost/edge_length_session_test.go#TestEdgeLengthSessionMatchesEdgeLength": [
+    "sizeless::refinement::session::tests::checked::positioned_compound_session_reuses_terms_across_live_source_trials",
+    "sizeless::refinement::session::tests::checked::wide_symmetry_session_reuses_terms_across_live_source_trials",
+    "sizeless::refinement::session::tests::checked::collapsed_cluster_session_reuses_terms_with_live_common_uncle_and_herd_geometry"
   ],
   "internal/placementcost/edge_length_session_test.go#TestEdgeLengthSessionWithoutDoneUsesPlainFunctions": [
     "sizeless::refinement::session::tests::checked::session_without_done_delegates_full_graph_score_and_polls"
