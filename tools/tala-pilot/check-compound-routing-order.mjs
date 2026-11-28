@@ -78,12 +78,14 @@ for (const [fixture, input, seeded] of fixtures) {
     : JSON.parse(execFileSync(rust, ['--compound-routing-order'], options));
   const graph = JSON.parse(input);
   for (const seed of [1, 2, 3]) {
-    const order = stable ?? JSON.parse(
-      execFileSync(rust, ['--grouped-compound-routing-order'], {
-        ...options,
-        input: JSON.stringify({ graph, seed }),
-      })
-    );
+    const order =
+      stable ??
+      JSON.parse(
+        execFileSync(rust, ['--grouped-compound-routing-order'], {
+          ...options,
+          input: JSON.stringify({ graph, seed }),
+        })
+      );
     if (seeded) seededOrders.add(order.nodes.join(','));
     const expected = inventory(order, translated);
     if (order.edges.some((index, i) => i !== index)) reordered++;
