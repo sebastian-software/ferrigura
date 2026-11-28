@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::source_sequences::StepPaint;
 use super::{Direction, LayoutGraph};
-use crate::{Point, route_output::Anchor};
+use crate::{Point, ovg_seed::D2ShapeKind, route_output::Anchor};
 
 mod abduction;
 pub(super) use abduction::Endpoint;
@@ -21,6 +21,7 @@ pub(crate) use nears::AssignNearsError;
 mod preflight;
 mod snapshot;
 pub(crate) use snapshot::SnapshotError;
+mod ancestry;
 mod split;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
 
@@ -39,6 +40,7 @@ pub(crate) struct GraphArena {
     pub(crate) cluster_records: Vec<ClusterView>,
     pub(crate) sequence_records: Vec<SequenceView>,
     pub(crate) tree_records: Vec<TreeView>,
+    pub(crate) hierarchy_records: Vec<HierarchyView>,
     pub(crate) edge_arrowheads: HashMap<usize, [String; 2]>,
     pub(crate) sequence_edge_facts: HashMap<usize, SequenceEdgeFacts>,
     views: Vec<GraphView>,
@@ -55,6 +57,8 @@ pub(crate) struct NodeState {
     pub(crate) nears: HashSet<usize>,
     pub(crate) cluster: Option<ClusterId>,
     pub(crate) sequence: Option<SequenceId>,
+    pub(crate) hierarchy: Option<HierarchyId>,
+    pub(crate) source_shape: Option<D2ShapeKind>,
     pub(crate) is_cluster_vessel: bool,
     pub(crate) is_container: bool,
     pub(crate) has_hierarchy: bool,
@@ -212,6 +216,15 @@ pub(crate) struct TreeView {
     pub(crate) orientation: Option<Direction>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct HierarchyId(pub(crate) usize);
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct HierarchyView {
+    pub(crate) levels: HashMap<usize, usize>,
+    pub(crate) level_count: usize,
+}
+
 impl GraphArena {
     /// Takes the canonical adapter records without re-indexing authored
     /// nodes or edges. Generated entities can occupy additional arena slots.
@@ -232,6 +245,7 @@ impl GraphArena {
             cluster_records: Vec::new(),
             sequence_records: Vec::new(),
             tree_records: Vec::new(),
+            hierarchy_records: Vec::new(),
             sequence_edge_facts: HashMap::new(),
             edge_arrowheads: HashMap::new(),
             views: Vec::new(),

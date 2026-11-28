@@ -11,6 +11,7 @@ use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 mod extraction;
 mod forest;
 mod proof;
+pub(super) use proof::fixture as source_fixture;
 pub use proof::{TreePreprocessCapture, TreePreprocessInput, tree_preprocess_checkpoint};
 mod topology;
 mod transaction_proof;

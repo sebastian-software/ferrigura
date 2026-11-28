@@ -75,7 +75,7 @@ struct NodeRecord {
     incident: Vec<i64>,
 }
 
-pub(super) fn fixture(input: &TreePreprocessInput) -> Result<GraphArena, Error> {
+pub(in crate::layout_graph) fn fixture(input: &TreePreprocessInput) -> Result<GraphArena, Error> {
     let slots: HashMap<_, _> = input
         .nodes
         .iter()

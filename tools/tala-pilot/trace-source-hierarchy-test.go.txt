@@ -1,0 +1,195 @@
+package hierarchy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/trees"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+func pilotHierarchyID(node *layoutgraph.Node) any {
+	if node != nil {
+		return node.ID
+	}
+	return nil
+}
+
+func pilotSortedIDSet(nodes map[*layoutgraph.Node]struct{}) []layoutgraph.EntityID {
+	ids := make([]layoutgraph.EntityID, 0, len(nodes))
+	for node := range nodes {
+		ids = append(ids, node.ID)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+func pilotHierarchyChildren(nodes []*layoutgraph.Node) []layoutgraph.EntityID {
+	ids := make([]layoutgraph.EntityID, 0, len(nodes))
+	for _, n := range nodes {
+		ids = append(ids, n.ID)
+	}
+	return ids
+}
+
+func pilotHierarchyNode(g *layoutgraph.Graph, parent *layoutgraph.Node, id int) *layoutgraph.Node {
+	node := layoutgraph.NewNode(layoutgraph.EntityID(id), 100, 100)
+	g.AddNewNodeToContainer(parent, node)
+	return node
+}
+
+func pilotHierarchyGraph(g *layoutgraph.Graph, all []*layoutgraph.Node) map[string]any {
+	nodes := []map[string]any{}
+	edges := []map[string]any{}
+	for _, node := range all {
+		nodes = append(nodes, map[string]any{
+			"id": node.ID, "parent": pilotHierarchyID(node.Container),
+			"fixed": node.FixedTopLeft != nil, "table": node.IsTable(),
+			"isContainer": node.IsContainer(), "forceHierarchy": node.ForceHierarchy,
+			"nears": pilotSortedIDSet(node.Nears), "active": slices.Contains(g.Nodes, node), "ownsGraph": node.Graph == g,
+		})
+	}
+	for i, edge := range g.Edges {
+		edge.ID = layoutgraph.EntityID(i + 100)
+		edges = append(edges, map[string]any{
+			"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID,
+			"arrows": [2]layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
+		})
+	}
+	containers := [][2]any{}
+	for container, children := range g.Containers {
+		containers = append(containers, [2]any{pilotHierarchyID(container), pilotHierarchyChildren(children)})
+	}
+	sequences := [][2]any{}
+	for vessel, sequence := range g.Sequences {
+		sequences = append(sequences, [2]any{vessel.ID, pilotHierarchyChildren(sequence.Nodes)})
+	}
+	return map[string]any{
+		"nodes": nodes, "edges": edges, "containers": containers, "sequences": sequences,
+		"rootHierarchy": g.IsRootHierarchy, "extractOnly": false,
+	}
+}
+
+func pilotHierarchyLevels(hierarchies []*layoutgraph.Hierarchy) [][][2]int {
+	levels := make([][][2]int, 0, len(hierarchies))
+	for _, h := range hierarchies {
+		members := make([][2]int, 0, len(h.Levels()))
+		for node, level := range h.Levels() {
+			members = append(members, [2]int{int(node.ID), level})
+		}
+		slices.SortFunc(members, func(a, b [2]int) int { return a[0] - b[0] })
+		levels = append(levels, members)
+	}
+	return levels
+}
+
+func pilotHierarchyObserve(t *testing.T, name string, g *layoutgraph.Graph, preprocess bool, hierarchies []*layoutgraph.Hierarchy, detached ...*layoutgraph.Node) {
+	t.Helper()
+	all := append(slices.Clone(g.Nodes), detached...)
+	shapes := [][2]any{}
+	for _, node := range all {
+		if name := node.Shape.GetType(); name != "" {
+			shapes = append(shapes, [2]any{node.ID, name})
+		}
+	}
+	clusters := [][2]any{}
+	for vessel, cluster := range g.Clusters {
+		clusters = append(clusters, [2]any{vessel.ID, pilotHierarchyChildren(cluster.Nodes)})
+	}
+	input := map[string]any{
+		"graph": pilotHierarchyGraph(g, all), "shapes": shapes, "preprocessTrees": preprocess,
+		"clusters": clusters, "memberships": pilotHierarchyLevels(hierarchies),
+	}
+	if preprocess {
+		if err := trees.Preprocess(context.Background(), g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	candidates := pilotSortedIDSet(Candidates(g))
+	RemoveIsolatedMemberships(g)
+	owner := make(map[*layoutgraph.Hierarchy]int)
+	for index, hierarchy := range hierarchies {
+		owner[hierarchy] = index
+	}
+	references := [][2]int{}
+	for _, node := range all {
+		if node.Hierarchy != nil {
+			references = append(references, [2]int{int(node.ID), owner[node.Hierarchy]})
+		}
+	}
+	slices.SortFunc(references, func(a, b [2]int) int { return a[0] - b[0] })
+	packet, err := json.Marshal(map[string]any{
+		"name": name, "input": input, "expected": map[string]any{
+			"candidates": candidates, "remainingMemberships": pilotHierarchyLevels(hierarchies), "memberReferences": references,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_HIERARCHY_CANDIDATES %s\n", packet)
+}
+
+func TestPilotSourceHierarchyCandidates(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	for i, kind := range []string{
+		shape.SQUARE_TYPE, shape.PACKAGE_TYPE, shape.STORED_DATA_TYPE, shape.QUEUE_TYPE, shape.STEP_TYPE,
+		shape.REAL_SQUARE_TYPE, shape.CIRCLE_TYPE, shape.HEXAGON_TYPE, shape.TABLE_TYPE, shape.PAGE_TYPE,
+	} {
+		container := pilotHierarchyNode(g, nil, i+1)
+		container.SetShape(kind)
+		pilotHierarchyNode(g, container, i+11)
+	}
+	pilotHierarchyObserve(t, "horizontal-growth-shape-policy", g, false, nil)
+
+	g = layoutgraph.NewGraph()
+	first, second, third := pilotHierarchyNode(g, nil, -2), pilotHierarchyNode(g, nil, 30), pilotHierarchyNode(g, nil, 50)
+	fixed := pilotHierarchyNode(g, first, 100)
+	fixed.FixedTopLeft = geo.NewPoint(0, 0)
+	child := pilotHierarchyNode(g, second, 101)
+	g.Connect(child, second)
+	nested := pilotHierarchyNode(g, third, 102)
+	nestedChild := pilotHierarchyNode(g, nested, 103)
+	g.Connect(nestedChild, nestedChild)
+	g.Connect(nestedChild, child)
+	pilotHierarchyObserve(t, "fixed-descendant-and-inclusive-ancestry", g, false, nil)
+
+	g = layoutgraph.NewGraph()
+	a, b, c, d := pilotHierarchyNode(g, nil, 1), pilotHierarchyNode(g, nil, 2), pilotHierarchyNode(g, nil, 3), pilotHierarchyNode(g, nil, 4)
+	g.Connect(a, b)
+	g.Connect(a, c)
+	g.Connect(a, d)
+	pilotHierarchyObserve(t, "detached-tree-and-live-sentinel", g, true, nil)
+
+	g = layoutgraph.NewGraph()
+	container := pilotHierarchyNode(g, nil, 12)
+	clusterVessel := pilotHierarchyNode(g, container, 90)
+	clusterVessel.SetClusterVessel(true)
+	member := layoutgraph.NewNode(110, 100, 100)
+	memberChild := pilotHierarchyNode(g, member, 120)
+	cluster := &layoutgraph.Cluster{Vessel: clusterVessel, Nodes: []*layoutgraph.Node{member}, Container: container, Graph: g}
+	member.Cluster, g.Clusters[clusterVessel] = cluster, cluster
+	sequenceVessel := pilotHierarchyNode(g, nil, 30)
+	step := layoutgraph.NewNode(300, 100, 100)
+	sequence := &layoutgraph.Sequence{Vessel: sequenceVessel, Nodes: []*layoutgraph.Node{step}, Graph: g}
+	step.Sequence, g.Sequences[sequenceVessel] = sequence, sequence
+	g.Connect(memberChild, member)
+	pilotHierarchyObserve(t, "cluster-sequence-and-masked-descendant", g, false, nil, member, step)
+
+	g = layoutgraph.NewGraph()
+	frame := pilotHierarchyNode(g, nil, -1)
+	isolated := pilotHierarchyNode(g, frame, 3)
+	withLoop := pilotHierarchyNode(g, frame, 4)
+	outside := pilotHierarchyNode(g, nil, 9)
+	g.Connect(withLoop, withLoop)
+	h := layoutgraph.NewHierarchy()
+	for i, node := range []*layoutgraph.Node{frame, isolated, withLoop, outside} {
+		node.Hierarchy = h
+		h.Levels()[node] = i
+	}
+	pilotHierarchyObserve(t, "derived-membership-cleanup-preserves-frames-and-loops", g, false, []*layoutgraph.Hierarchy{h})
+}
