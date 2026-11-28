@@ -142,6 +142,12 @@ jobs:
         run: |
           node tools/tala-pilot/check-raw-route-matrix.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare compound routing flavors and selected paths with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/check-compound-raw-routes.mjs \
+            "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-raw-routes-reference" \
+            tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare selected flat routes and captions with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

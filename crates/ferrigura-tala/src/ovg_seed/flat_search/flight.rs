@@ -161,7 +161,7 @@ impl FlightSearch<'_, '_, '_> {
         let [from, to] = pair.map(|vertex| self.point(vertex));
         for (index, node) in self.flat.nodes.iter().enumerate() {
             step(work)?;
-            if !self.edge.owners.contains(&index) {
+            if self.flat.is_route_obstacle(index, self.edge.owners, work)? {
                 step(work)?;
                 if Rectangle::from(node).intersects(from, to) {
                     return Ok(true);
