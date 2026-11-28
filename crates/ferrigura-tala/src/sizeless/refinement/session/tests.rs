@@ -42,6 +42,12 @@ fn live_score_session_matches_go_rebase_and_trial_crossings() {
     {
         let body = &mut refinement.nodes[node];
         (body.x, body.y) = (x, y);
+        let (resumed, _, first_changed) = session.state(&refinement);
+        let clean = refinement
+            .edge_length_cache
+            .key(refinement.edge_length_header(true), &refinement.nodes);
+        assert_eq!(resumed, clean, "step {step}");
+        assert_eq!(first_changed, [0, 2, 6, 4, 6, 6][step]);
         let score = if step.is_multiple_of(2) {
             session.score_base(&refinement, &mut session_work)
         } else {

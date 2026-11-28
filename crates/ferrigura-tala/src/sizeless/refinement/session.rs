@@ -34,7 +34,7 @@ impl ScoredState {
 /// A baseline and the most recent trial for one fixed topology and score mode.
 /// Swap and equidistance only move or resize existing boxes during the session.
 pub(super) struct EdgeLengthSession {
-    header: StateHash,
+    hash_prefix: Vec<StateHash>,
     flat_terms: Option<FlatTerms>,
     base: Option<ScoredState>,
     trial: Option<ScoredState>,
@@ -43,7 +43,7 @@ pub(super) struct EdgeLengthSession {
 impl EdgeLengthSession {
     pub(super) fn new(refinement: &Refinement<'_>) -> Self {
         Self {
-            header: refinement.edge_length_header(true),
+            hash_prefix: vec![refinement.edge_length_header(true)],
             flat_terms: refinement
                 .scorer
                 .has_flat_scoring_topology()
@@ -75,7 +75,7 @@ impl EdgeLengthSession {
         work: &mut Work,
         rebase: bool,
     ) -> Result<f64, Error> {
-        let (hash, geometry) = self.state(refinement);
+        let (hash, geometry, first_changed) = self.state(refinement);
         let cached = refinement.edge_length_cache.get(hash);
         if let Some(base) = self
             .base
@@ -93,6 +93,11 @@ impl EdgeLengthSession {
             work.add(from_units(trial.units)?)?;
             let score = cached.map_or(trial.score.edge_length, |cost| cost.value);
             if rebase {
+                refinement.edge_length_cache.update_prefix(
+                    &mut self.hash_prefix,
+                    first_changed,
+                    &geometry,
+                );
                 self.base = self.trial.take();
             }
             return Ok(score);
@@ -125,6 +130,11 @@ impl EdgeLengthSession {
             |cached| cached.value,
         );
         if rebase || self.base.is_none() {
+            refinement.edge_length_cache.update_prefix(
+                &mut self.hash_prefix,
+                first_changed,
+                &state.geometry,
+            );
             self.base = Some(state);
         } else {
             self.trial = Some(state);
@@ -137,11 +147,16 @@ impl EdgeLengthSession {
         refinement: &Refinement<'_>,
         work: &mut Work,
     ) -> Result<u32, Error> {
-        let (hash, geometry) = self.state(refinement);
         if let Some(state) = [&self.base, &self.trial]
             .into_iter()
             .flatten()
-            .find(|state| state.matches(hash, &geometry))
+            .find(|state| {
+                state
+                    .geometry
+                    .iter()
+                    .copied()
+                    .eq(refinement.nodes.iter().map(geometry_bits))
+            })
         {
             refinement.charge_crossings(work)?;
             return Ok(state.score.crossings);
@@ -149,12 +164,21 @@ impl EdgeLengthSession {
         refinement.crossings(work)
     }
 
-    fn state(&self, refinement: &Refinement<'_>) -> (u64, Vec<Geometry>) {
+    fn state(&self, refinement: &Refinement<'_>) -> (u64, Vec<Geometry>, usize) {
         let geometry: Vec<_> = refinement.nodes.iter().map(geometry_bits).collect();
-        let hash = refinement
-            .edge_length_cache
-            .key_from_bits(self.header, geometry.iter().copied());
-        (hash, geometry)
+        let first_changed = self.base.as_ref().map_or(0, |base| {
+            base.geometry
+                .iter()
+                .zip(&geometry)
+                .take_while(|(before, after)| before == after)
+                .count()
+        });
+        let hash = refinement.edge_length_cache.resume_key(
+            self.hash_prefix[first_changed],
+            first_changed,
+            geometry[first_changed..].iter().copied(),
+        );
+        (hash, geometry, first_changed)
     }
 }
 
