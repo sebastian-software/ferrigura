@@ -445,7 +445,7 @@ fn cancellation_inside_candidate_discovery_keeps_the_routed_layout() {
         polls.set(poll);
         // This poll completes the body-bounds scan in placement candidate
         // discovery, after the isolated node has moved in the private trial.
-        (poll == 4).then_some(CancelReason::Cancelled)
+        (poll == 6).then_some(CancelReason::Cancelled)
     };
     let mut work = WorkGuard::new(
         Cancellation::Poll(&cancel),
@@ -457,7 +457,7 @@ fn cancellation_inside_candidate_discovery_keeps_the_routed_layout() {
         pack_with_work(&graph, &mut layout, &mut work),
         Err(Error::Cancelled)
     );
-    assert_eq!(work.used(), 66);
+    assert_eq!(work.used(), 68);
     assert_eq!(serde_json::to_vec(&layout).unwrap(), before);
     assert_eq!(layout.nodes.as_ptr(), nodes);
     let route = &layout.edges[0].points;
@@ -481,7 +481,7 @@ fn cancellation_during_routed_container_clipping_preserves_layout_storage() {
         polls.set(poll);
         // The first poll after validating the long edge's points and corner
         // controls is inside its segment scan, after trial placement has moved.
-        (poll == 50).then_some(CancelReason::Cancelled)
+        (poll == 74).then_some(CancelReason::Cancelled)
     };
     let mut work = WorkGuard::new(
         Cancellation::Poll(&cancel),
@@ -493,7 +493,7 @@ fn cancellation_during_routed_container_clipping_preserves_layout_storage() {
         pack_with_work(&graph, &mut layout, &mut work),
         Err(Error::Cancelled)
     );
-    assert_eq!(work.used(), 8064);
+    assert_eq!(work.used(), 6912);
     assert_eq!(serde_json::to_vec(&layout).unwrap(), before);
     assert_eq!(layout.nodes.as_ptr(), nodes);
     for (edge, (backing, capacity)) in layout.edges.iter().zip(route_storage) {
