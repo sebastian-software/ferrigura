@@ -43,6 +43,20 @@ pub(crate) struct TreeAttachment {
     pub percentage: f64,
 }
 
+impl TreeAttachment {
+    pub(super) fn mirror(&mut self, axes: (bool, bool)) {
+        match self.orientation {
+            Direction::Left | Direction::Right if axes.0 => {
+                self.orientation = opposite(self.orientation);
+            }
+            Direction::Top | Direction::Bottom if axes.1 => {
+                self.orientation = opposite(self.orientation);
+            }
+            _ => {}
+        }
+    }
+}
+
 pub(crate) struct TreeTrial {
     pub sentinel: usize,
     pub orientation: Direction,

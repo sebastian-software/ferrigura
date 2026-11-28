@@ -171,6 +171,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             | "--grouped-compound-placement"
             | "--grouped-compound-refinement"
             | "--grouped-compound-routing-order"
+            | "--grouped-compound-tree-routes"
             | "--compound-refinement"
             | "--compound-routing-bodies"),
         ) => {
@@ -181,6 +182,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             let request: ScopeInput = serde_json::from_reader(input)?;
             match mode {
+                "--grouped-compound-tree-routes" => serde_json::to_writer(
+                    output,
+                    &ferrigura_tala::compound::grouped_compound_tree_routes_checkpoint(
+                        &request.graph,
+                        request.seed,
+                    )?,
+                )?,
                 "--grouped-compound-refinement" => serde_json::to_writer(
                     output,
                     &ferrigura_tala::layout_graph::grouped_compound_refinement_checkpoint(

@@ -141,6 +141,10 @@ impl<'a> ScopeTrees<'a> {
         self.authored.nodes[authored].id
     }
 
+    pub(super) fn is_sentinel(&self, id: i64) -> bool {
+        matches!(self.nodes.get(&id), Some(Endpoint::Node(index)) if !self.forest.tree_roots[*index].is_empty())
+    }
+
     pub(super) fn edge_id(&self, authored: usize) -> i64 {
         self.authored.edges[authored].id
     }

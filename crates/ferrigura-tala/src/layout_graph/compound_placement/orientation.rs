@@ -15,6 +15,7 @@ use crate::{Error, NodeGeometry, Point};
 pub(super) struct DirectedComponent {
     pub contents: HashMap<i64, Vec<PlacedBody>>,
     pub axes: (bool, bool),
+    pub mirrored_nodes: Vec<i64>,
 }
 
 pub(super) fn direct_compound_component(
@@ -68,6 +69,7 @@ pub(super) fn direct_compound_component(
         return Ok(DirectedComponent {
             contents: HashMap::new(),
             axes: (false, false),
+            mirrored_nodes: Vec::new(),
         });
     }
 
@@ -105,9 +107,13 @@ pub(super) fn direct_compound_component(
             .collect()
         })
         .collect();
-    for (body, ancestors) in positioned.iter_mut().zip(&ancestry) {
+    let mut mirrored_nodes = Vec::new();
+    for (index, (body, ancestors)) in positioned.iter_mut().zip(&ancestry).enumerate() {
         if !reached_frames.contains(&ancestors.first().copied()) {
             continue;
+        }
+        if state.trees.is_some() && index >= bodies.len() {
+            mirrored_nodes.push(ids[index]);
         }
         if flip_x {
             body.x = -body.x - body.width;
@@ -177,6 +183,7 @@ pub(super) fn direct_compound_component(
     Ok(DirectedComponent {
         contents: interiors,
         axes: (flip_x, flip_y),
+        mirrored_nodes,
     })
 }
 
@@ -216,6 +223,7 @@ pub(super) fn orient_source_interior(
                 .children
                 .is_empty()
                 || herds.side(node.id).is_some()
+                || state.trees.is_some_and(|trees| trees.is_sentinel(node.id))
         })
         || !source_boundary(state, frame_id, inherited)
     {

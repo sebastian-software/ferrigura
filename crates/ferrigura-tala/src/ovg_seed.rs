@@ -234,6 +234,7 @@ pub fn rectangular_compound_tunnel_visibility(
         incident,
         CompoundOvg::default(),
     )
+    .map(|(visibility, _)| visibility)
 }
 
 #[derive(Clone, Copy, Default)]
@@ -242,6 +243,7 @@ pub(crate) struct CompoundOvg<'a> {
     pub clusters: &'a [flat_search::RoutingCluster],
     pub nearby: usize,
     pub ports: Option<&'a [bool]>,
+    pub trees: &'a [tree_routes::Connector],
 }
 
 fn compound_tunnel_visibility(
@@ -251,7 +253,7 @@ fn compound_tunnel_visibility(
     edges: &[[usize; 2]],
     incident: &[Vec<usize>],
     options: CompoundOvg<'_>,
-) -> Result<TunnelVisibility, Error> {
+) -> Result<(TunnelVisibility, Vec<tree_routes::Path>), Error> {
     if incident.len() != nodes.len()
         || incident.iter().enumerate().any(|(node, slots)| {
             slots
@@ -263,27 +265,52 @@ fn compound_tunnel_visibility(
     }
     let bounds = rectangle_bounds(nodes)?;
     let grouped = cluster_bounds(&bounds, options.clusters)?;
-    let seed = compound_visibility_seed(
+    let mut seed = compound_visibility_seed(
         nodes,
         parents,
         containers,
         edges,
-        CompoundVisibilityStage::BoundaryPoints,
+        CompoundVisibilityStage::EdgePoints,
         options,
         &grouped,
     )?;
-    let without_clusters = compound_tunnel_incidence(incident, edges, &grouped);
-    Ok(tunnels::add_in_scope(
-        seed,
-        &bounds,
-        options.nearby,
-        edges,
-        Some(boundary::Frames {
-            parents,
-            containers,
-        }),
-        Some(without_clusters.as_deref().unwrap_or(incident)),
-        (&[], options.shapes),
+    let (plans, ports) = if options.trees.is_empty() {
+        (Vec::new(), Vec::new())
+    } else {
+        tree_routes::add_geometry(&mut seed, nodes, options.trees)?
+    };
+    let frames = Some(boundary::Frames {
+        parents,
+        containers,
+    });
+    boundary::add_in_scope(&mut seed, &bounds, options.nearby, frames, &ports);
+    let without_groups = compound_tunnel_incidence(incident, edges, &grouped);
+    let base_incidence = without_groups.as_deref().unwrap_or(incident);
+    let mut without_trees;
+    let final_incidence = if options.trees.is_empty() {
+        base_incidence
+    } else {
+        let mut tree_nodes = vec![false; nodes.len()];
+        for tree in options.trees {
+            tree_nodes[tree.child] = true;
+        }
+        without_trees = base_incidence.to_vec();
+        for node in &mut without_trees {
+            node.retain(|&edge| edges[edge].iter().all(|&owner| !tree_nodes[owner]));
+        }
+        &without_trees
+    };
+    Ok((
+        tunnels::add_in_scope(
+            seed,
+            &bounds,
+            options.nearby,
+            edges,
+            frames,
+            Some(final_incidence),
+            (&ports, options.shapes),
+        ),
+        plans,
     ))
 }
 
@@ -354,16 +381,32 @@ pub(crate) fn compound_linked_visibility_with_inventory(
     incident: &[Vec<usize>],
     options: CompoundOvg<'_>,
 ) -> Result<LinkedVisibility, Error> {
-    let seed = compound_tunnel_visibility(nodes, parents, containers, edges, incident, options)?;
+    compound_linked_visibility_with_trees(nodes, parents, containers, edges, incident, options)
+        .map(|(visibility, _)| visibility)
+}
+
+pub(crate) fn compound_linked_visibility_with_trees(
+    nodes: &[NodeGeometry],
+    parents: &[Option<usize>],
+    containers: &[bool],
+    edges: &[[usize; 2]],
+    incident: &[Vec<usize>],
+    options: CompoundOvg<'_>,
+) -> Result<(LinkedVisibility, Vec<tree_routes::Path>), Error> {
+    let (seed, paths) =
+        compound_tunnel_visibility(nodes, parents, containers, edges, incident, options)?;
     let bounds = rectangle_bounds(nodes)?;
-    Ok(links::connect_in_scope(
-        seed,
-        &bounds,
-        nodes,
-        Some(boundary::Frames {
-            parents,
-            containers,
-        }),
+    Ok((
+        links::connect_in_scope(
+            seed,
+            &bounds,
+            nodes,
+            Some(boundary::Frames {
+                parents,
+                containers,
+            }),
+        ),
+        paths,
     ))
 }
 

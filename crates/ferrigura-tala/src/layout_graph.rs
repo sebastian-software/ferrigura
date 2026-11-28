@@ -677,8 +677,10 @@ pub fn grouped_compound_routing_order_checkpoint(
 ) -> Result<impl Serialize, Error> {
     let mut graph = LayoutGraph::translate(graph)?;
     graph.prescale();
-    let (mut grouped, _) =
-        refine_grouped_compound(&graph, seed, false, &mut OrientationTrial::default())?;
+    let RefinedGroup {
+        workspace: mut grouped,
+        ..
+    } = refine_grouped_compound(&graph, seed, false, &mut OrientationTrial::default())?;
     let topology = graph.tree_preprocess()?;
     CompoundRoutingOrder::restored_grouped(&graph, topology, &mut grouped)
 }
@@ -798,8 +800,11 @@ pub fn grouped_compound_refinement_checkpoint(
     }
     let mut translated = LayoutGraph::translate(graph)?;
     translated.prescale();
-    let (mut grouped, refinement) =
-        refine_grouped_compound(&translated, seed, true, &mut OrientationTrial::default())?;
+    let RefinedGroup {
+        workspace: mut grouped,
+        refinement,
+        ..
+    } = refine_grouped_compound(&translated, seed, true, &mut OrientationTrial::default())?;
     grouped.expand();
     let cleanup = grouped.capture(&translated);
     pad_grouped_compound(&mut grouped)?;
@@ -810,18 +815,18 @@ pub fn grouped_compound_refinement_checkpoint(
     })
 }
 
+struct RefinedGroup {
+    workspace: cluster_workspace::ClusterWorkspace,
+    refinement: Option<crate::sizeless::CompoundSwapCheckpoint>,
+    attachments: Vec<ordinary_trees::TreeAttachment>,
+}
+
 fn refine_grouped_compound(
     graph: &LayoutGraph,
     seed: i64,
     trace: bool,
     orientation: &mut OrientationTrial,
-) -> Result<
-    (
-        cluster_workspace::ClusterWorkspace,
-        Option<crate::sizeless::CompoundSwapCheckpoint>,
-    ),
-    Error,
-> {
+) -> Result<RefinedGroup, Error> {
     use crate::sizeless::{CompoundGroups, CompoundProximity};
     use ordinary_placement::{
         Projection, apply_cluster_refinements, apply_positions, cluster_links, cluster_refinements,
@@ -831,6 +836,7 @@ fn refine_grouped_compound(
     let topology = graph.tree_preprocess()?;
     let (placed, mut grouped) =
         compound_placement::workspace::place_grouped(graph, &topology, seed, orientation)?;
+    let attachments = placed.attachments();
     let active = grouped.project_layout(graph)?;
     let projection = Projection::new(graph, &grouped)?;
     let bodies = positions(&grouped)?;
@@ -883,13 +889,18 @@ fn refine_grouped_compound(
     )?;
     apply_positions(&mut grouped, &bodies)?;
     apply_cluster_refinements(&mut grouped, geometry)?;
-    Ok((grouped, refinement))
+    Ok(RefinedGroup {
+        workspace: grouped,
+        refinement,
+        attachments,
+    })
 }
 
 pub(crate) struct GroupedRoutingGeometry {
     pub nodes: Vec<NodeGeometry>,
     pub clusters: Vec<crate::ovg_seed::flat_search::RoutingCluster>,
     pub order: CompoundRoutingOrder,
+    pub trees: Vec<crate::ovg_seed::tree_routes::Connector>,
 }
 
 pub(crate) fn grouped_compound_routing_geometry(
@@ -899,14 +910,30 @@ pub(crate) fn grouped_compound_routing_geometry(
     orientation: &mut OrientationTrial,
 ) -> Result<GroupedRoutingGeometry, Error> {
     use crate::ovg_seed::flat_search::RoutingCluster;
+    use leaf_clusters::Endpoint;
 
     let topology = translated.tree_preprocess()?;
-    if topology.nodes.len() != translated.nodes.len()
-        || topology.edges.len() != translated.edges.len()
-    {
-        return Err(Error::UnsupportedGraph);
-    }
-    let (mut grouped, _) = refine_grouped_compound(translated, seed, false, orientation)?;
+    let RefinedGroup {
+        workspace: mut grouped,
+        attachments,
+        ..
+    } = refine_grouped_compound(translated, seed, false, orientation)?;
+    let trees = if attachments.is_empty() {
+        Vec::new()
+    } else {
+        let slots = (0..translated.nodes.len())
+            .map(|node| (Endpoint::Node(node), node))
+            .collect();
+        let edges = (0..translated.edges.len()).map(Some).collect::<Vec<_>>();
+        ordinary_placement::tree_route_connectors(
+            translated,
+            &topology,
+            &grouped,
+            &attachments,
+            &slots,
+            &edges,
+        )?
+    };
     let order = CompoundRoutingOrder::restored_grouped(translated, topology, &mut grouped)?;
     pad_grouped_compound(&mut grouped)?;
     let nodes = grouped
@@ -938,6 +965,7 @@ pub(crate) fn grouped_compound_routing_geometry(
         nodes,
         clusters,
         order,
+        trees,
     })
 }
 

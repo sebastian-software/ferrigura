@@ -6,6 +6,7 @@
 // Ported from D2 TALA at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/engine/pipeline.go and internal/routing/graph_stage.go.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -22,7 +23,7 @@ use crate::layout_graph::{
 };
 use crate::limits::Cancellation;
 use crate::ovg_seed::flat_search::{
-    BranchTopology, DetourNode, DetourPolicy, FlatSearch, Flavor, HierarchyRouteNode,
+    BranchTopology, DetourNode, DetourPolicy, FixedPath, FlatSearch, Flavor, HierarchyRouteNode,
     HierarchyRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteObstacles, RoutingCluster,
     TextOwner, Weights, fix_cluster_edge_branching, refine_hierarchy_corridors,
     refine_hierarchy_fan_ports, refine_ordinary_detours_with_policy,
@@ -30,8 +31,8 @@ use crate::ovg_seed::flat_search::{
 };
 use crate::ovg_seed::{
     CompoundOvg, PortShape, RankedVisibility, compound_linked_visibility,
-    compound_linked_visibility_with_clusters, compound_linked_visibility_with_inventory,
-    rectangular_ranked_clustered_linked_visibility,
+    compound_linked_visibility_with_clusters, compound_linked_visibility_with_trees,
+    rectangular_ranked_clustered_linked_visibility, tree_routes,
 };
 use crate::quality::{
     Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
@@ -148,21 +149,68 @@ pub fn route_positioned_with_seed(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut work = MAX_ROUTE_WORK;
-    let order = match (&workspace.shared_routing, seed) {
-        (Some(routing), _) => &routing.order,
+    let grouped;
+    let (order, trees) = match (&workspace.shared_routing, seed) {
+        (Some(routing), _) => (&routing.order, &[][..]),
         (None, Some(seed)) => {
-            &grouped_compound_routing_geometry(
+            grouped = grouped_compound_routing_geometry(
                 graph,
                 &workspace.translated,
                 seed,
                 &mut OrientationTrial::default(),
-            )?
-            .order
+            )?;
+            (&grouped.order, grouped.trees.as_slice())
         }
-        (None, None) => &CompoundRoutingOrder::new(&workspace.translated)?,
+        (None, None) => (&CompoundRoutingOrder::new(&workspace.translated)?, &[][..]),
     };
-    let paths = workspace.route(order, &nodes, None, clusters, &mut work)?;
-    Ok(graph
+    let paths = workspace.route(
+        order,
+        &nodes,
+        RouteSubjects {
+            clusters,
+            trees,
+            ..RouteSubjects::default()
+        },
+        &mut work,
+    )?;
+    Ok(materialized_edges(graph, paths))
+}
+
+/// Routes the actual native seed through the grouped tree visibility search.
+///
+/// # Errors
+/// Rejects inputs without a grouped tree and exhausted or invalid routing.
+#[doc(hidden)]
+pub fn grouped_compound_tree_routes_checkpoint(
+    graph: &Graph,
+    seed: i64,
+) -> Result<Vec<EdgeGeometry>, Error> {
+    let workspace = CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?;
+    let placed = grouped_compound_routing_geometry(
+        graph,
+        &workspace.translated,
+        seed,
+        &mut OrientationTrial::default(),
+    )?;
+    if placed.trees.is_empty() {
+        return Err(Error::UnsupportedGraph);
+    }
+    let mut work = MAX_ROUTE_WORK;
+    let paths = workspace.route(
+        &placed.order,
+        &placed.nodes,
+        RouteSubjects {
+            clusters: &placed.clusters,
+            trees: &placed.trees,
+            ..RouteSubjects::default()
+        },
+        &mut work,
+    )?;
+    Ok(materialized_edges(graph, paths))
+}
+
+fn materialized_edges(graph: &Graph, paths: Vec<Vec<Point>>) -> Vec<EdgeGeometry> {
+    graph
         .edges
         .iter()
         .zip(paths)
@@ -171,7 +219,7 @@ pub fn route_positioned_with_seed(
             points,
             label: None,
         })
-        .collect())
+        .collect()
 }
 
 /// Straightens eligible shared cluster-port routes before the Dejitter pass.
@@ -236,6 +284,13 @@ struct CompoundWorkspace<'a> {
     input: &'a Graph,
     translated: LayoutGraph,
     shared_routing: Option<Arc<RoutingInventory>>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct RouteSubjects<'a> {
+    ranks: Option<&'a [Option<usize>]>,
+    clusters: &'a [RoutingCluster],
+    trees: &'a [tree_routes::Connector],
 }
 
 impl<'a> CompoundWorkspace<'a> {
@@ -505,8 +560,11 @@ impl<'a> CompoundWorkspace<'a> {
             .route(
                 &routing.order,
                 &plan.nodes,
-                Some(&plan.levels),
-                clusters,
+                RouteSubjects {
+                    ranks: Some(&plan.levels),
+                    clusters,
+                    ..RouteSubjects::default()
+                },
                 &mut work,
             )
             .map_err(|_| TrialFailure::Rejected)?;
@@ -605,11 +663,18 @@ impl<'a> CompoundWorkspace<'a> {
                 seed,
                 &mut orientation,
             )?;
+            if !placed.trees.is_empty() {
+                return Err(Error::UnsupportedGraph);
+            }
             let routing = RoutingInventory::new(&self.translated, placed.order, true)?;
             (placed.nodes, placed.clusters, Arc::new(routing))
         };
         let mut work = MAX_ROUTE_WORK;
-        let mut paths = self.route(&routing.order, &nodes, None, &clusters, &mut work)?;
+        let subjects = RouteSubjects {
+            clusters: &clusters,
+            ..RouteSubjects::default()
+        };
+        let mut paths = self.route(&routing.order, &nodes, subjects, &mut work)?;
         crosshatch::apply(&self.translated, &nodes, &mut paths, &clusters)?;
         let cluster_nodes: Vec<_> = cluster_membership(nodes.len(), &clusters)?
             .iter()
@@ -623,7 +688,7 @@ impl<'a> CompoundWorkspace<'a> {
             &mut paths,
             &cluster_nodes,
         )? {
-            paths = self.route(&routing.order, &nodes, None, &clusters, &mut work)?;
+            paths = self.route(&routing.order, &nodes, subjects, &mut work)?;
         }
         let layout = self.positioned_layout(&routing.order, &nodes, paths);
         let remapped = routing.solver_clusters(&clusters)?;
@@ -702,8 +767,7 @@ impl<'a> CompoundWorkspace<'a> {
         &self,
         order: &CompoundRoutingOrder,
         nodes: &[NodeGeometry],
-        ranks: Option<&[Option<usize>]>,
-        clusters: &[RoutingCluster],
+        subjects: RouteSubjects<'_>,
         work: &mut usize,
     ) -> Result<Vec<Vec<Point>>, Error> {
         let mut routes = vec![Vec::new(); self.translated.edges.len()];
@@ -712,14 +776,7 @@ impl<'a> CompoundWorkspace<'a> {
                 continue;
             }
             let nearby = nearby_compound_nodes(&order.subgraphs, index, nodes, work)?;
-            self.route_scope(
-                order,
-                (scope, &nearby),
-                nodes,
-                (ranks, clusters),
-                &mut routes,
-                work,
-            )?;
+            self.route_scope(order, (scope, &nearby), nodes, subjects, &mut routes, work)?;
         }
         if routes.iter().any(|path| path.len() < 2) {
             return Err(Error::InvalidGraph);
@@ -732,7 +789,7 @@ impl<'a> CompoundWorkspace<'a> {
         order: &CompoundRoutingOrder,
         (scope, nearby): (&Component, &[usize]),
         nodes: &[NodeGeometry],
-        (ranks, clusters): (Option<&[Option<usize>]>, &[RoutingCluster]),
+        subjects: RouteSubjects<'_>,
         routes: &mut [Vec<Point>],
         work: &mut usize,
     ) -> Result<(), Error> {
@@ -749,7 +806,7 @@ impl<'a> CompoundWorkspace<'a> {
         let edge_slots = indexed_slots(routes.len(), &scope.edges);
         // Attached members are restored into the active routing graph. The
         // same group's geometry in another component is only a nearby obstacle.
-        let active_clusters = clusters.iter().filter(|cluster| {
+        let active_clusters = subjects.clusters.iter().filter(|cluster| {
             cluster.members.iter().any(|&member| {
                 node_slots
                     .get(member)
@@ -759,6 +816,20 @@ impl<'a> CompoundWorkspace<'a> {
             })
         });
         let clusters = remap_clusters(active_clusters, &node_slots)?;
+        let mut trees = subjects
+            .trees
+            .iter()
+            .filter_map(|tree| edge_slots[tree.edge].map(|edge| (tree, edge)))
+            .map(|(tree, edge)| {
+                Ok(tree_routes::Connector {
+                    edge,
+                    parent: node_slots[tree.parent].ok_or(Error::InvalidGraph)?,
+                    child: node_slots[tree.child].ok_or(Error::InvalidGraph)?,
+                    ..*tree
+                })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        trees.sort_unstable_by_key(|tree| tree.child);
         let topology = PositionedTopology {
             shapes: scoped_nodes
                 .iter()
@@ -807,28 +878,37 @@ impl<'a> CompoundWorkspace<'a> {
                 ordinary_edge(owners, [source.source_arrow, source.target_arrow])
             })
             .collect();
-        let ranks = ranks.map(|ranks| {
+        let ranks = subjects.ranks.map(|ranks| {
             scoped_nodes
                 .iter()
                 .map(|&slot| ranks[slot])
                 .collect::<Vec<_>>()
         });
-        let visibility = if let Some(levels) = &ranks {
-            rectangular_ranked_clustered_linked_visibility(
-                &bodies,
-                &topology.parents,
-                &topology.incident,
-                RankedVisibility {
-                    ids: &ids,
-                    levels,
-                    direction: self.input.direction.as_deref(),
-                    containers: &topology.containers,
-                    edges: &topology.pairs,
-                },
-                &clusters,
-            )?
-        } else if order.subgraphs.len() == 1 {
-            topology.clustered_visibility(&bodies, &clusters)?
+        let (visibility, tree_paths) = if let Some(levels) = &ranks {
+            if !trees.is_empty() {
+                return Err(Error::UnsupportedGraph);
+            }
+            (
+                rectangular_ranked_clustered_linked_visibility(
+                    &bodies,
+                    &topology.parents,
+                    &topology.incident,
+                    RankedVisibility {
+                        ids: &ids,
+                        levels,
+                        direction: self.input.direction.as_deref(),
+                        containers: &topology.containers,
+                        edges: &topology.pairs,
+                    },
+                    &clusters,
+                )?,
+                Vec::new(),
+            )
+        } else if order.subgraphs.len() == 1 && trees.is_empty() {
+            (
+                topology.clustered_visibility(&bodies, &clusters)?,
+                Vec::new(),
+            )
         } else {
             let ports: Vec<_> = scoped_nodes
                 .iter()
@@ -839,7 +919,7 @@ impl<'a> CompoundWorkspace<'a> {
                         .any(|&node| !order.incident[node].is_empty())
                 })
                 .collect();
-            compound_linked_visibility_with_inventory(
+            compound_linked_visibility_with_trees(
                 &bodies,
                 &topology.parents,
                 &topology.containers,
@@ -849,19 +929,39 @@ impl<'a> CompoundWorkspace<'a> {
                     shapes: topology.shape_ports(),
                     clusters: &clusters,
                     nearby: nearby.len(),
-                    ports: Some(&ports),
+                    ports: (order.subgraphs.len() > 1).then_some(ports.as_slice()),
+                    trees: &trees,
                 },
             )?
         };
         let labels = vec![None; bodies.len()];
         let mut search =
             topology.search_with_nearby(&visibility, &bodies, &labels, nearby.len())?;
+        let cluster_nodes = if tree_paths.is_empty() {
+            HashSet::new()
+        } else {
+            clusters
+                .iter()
+                .flat_map(|group| &group.members)
+                .copied()
+                .collect()
+        };
         search.set_clusters(clusters)?;
         let is_top_down = ranks
             .as_ref()
             .is_some_and(|levels| levels.first().is_some_and(Option::is_some));
         let selected = if is_top_down {
             search.route_flavor(Flavor::TopDownLeftRight, &ids, &edges, work)?
+        } else if !tree_paths.is_empty() {
+            let fixed = tree_routes::trace_fixed(&visibility, &tree_paths, &topology.pairs);
+            let fixed = fixed
+                .iter()
+                .map(|(edge, vertices)| FixedPath::Tree {
+                    edge: *edge,
+                    vertices,
+                })
+                .collect::<Vec<_>>();
+            search.select_flavor_with_topology(&ids, &edges, &fixed, &cluster_nodes, work)?
         } else {
             search.select_flavor(&ids, &edges, work)?
         }

@@ -122,17 +122,24 @@ function checkGroupedPlacement(name, input, seed) {
   const traced = spawnSync(resolve(values.cluster), flags, {
     ...options,
     input,
-    env: { ...process.env, TALA_PILOT_TRACE_CLUSTER_WORKSPACE: '1' },
+    env: {
+      ...process.env,
+      TALA_PILOT_TRACE_CLUSTER_WORKSPACE: '1',
+      TALA_PILOT_TRACE_POST_ROUTING: '1',
+    },
   });
   assert.ifError(traced.error);
   assert.equal(traced.status, 0, traced.stderr);
   const reference = execFileSync(resolve(values.reference), flags, { ...options, input });
   assert.equal(traced.stdout, reference, `${label}: cluster tracing changed the pinned Go output`);
-  const prefix = 'TALA_PILOT_CLUSTER_WORKSPACE ';
-  const checkpoints = traced.stderr
-    .split('\n')
-    .filter((line) => line.startsWith(prefix))
-    .map((line) => JSON.parse(line.slice(prefix.length)));
+  const observations = (kind) => {
+    const prefix = `TALA_PILOT_${kind} `;
+    return traced.stderr
+      .split('\n')
+      .filter((line) => line.startsWith(prefix))
+      .map((line) => JSON.parse(line.slice(prefix.length)));
+  };
+  const checkpoints = observations('CLUSTER_WORKSPACE');
   const stages = new Map(checkpoints.map(({ index, workspace }) => [index, workspace]));
   const placement = stages.get(7);
   assert(placement, label);
@@ -171,7 +178,25 @@ function checkGroupedPlacement(name, input, seed) {
   }
   assert.deepEqual(cleanup, stages.get(19), `${label}: CleanupStuff`);
   assert.deepEqual(routingReady, stages.get(20), `${label}: Rescale`);
-  console.log(`${label} matched compound NodePlacement, all 11 refinements, cleanup and rescale.`);
+  const authored = JSON.parse(input);
+  const translated = JSON.parse(
+    execFileSync(resolve(values.rust), ['--translate'], { ...options, input })
+  );
+  const edgeNames = new Map(
+    translated.edges.map(({ id }, index) => [String(id), authored.edges[index].id])
+  );
+  const initial = observations('POST_ROUTING').find(({ index }) => index === 21);
+  assert(initial, label);
+  assert.equal(initial.routes.length, authored.edges.length, label);
+  const routes = native('--grouped-compound-tree-routes');
+  assert.deepEqual(
+    new Map(routes.map(({ id, points }) => [id, points])),
+    new Map(initial.routes.map(({ id, route }) => [edgeNames.get(id), route])),
+    `${label}: EdgeRouting`
+  );
+  console.log(
+    `${label} matched compound NodePlacement, 11 refinements, cleanup, rescale and ${routes.length} routes.`
+  );
 }
 
 function owningOrder(root) {

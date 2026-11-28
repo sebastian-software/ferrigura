@@ -15,6 +15,7 @@ use crate::layout_graph::cluster_workspace::ClusterWorkspace;
 use crate::layout_graph::ordinary_placement::{
     Projection, apply_cluster_refinements, cluster_refinements, initial_cluster_links,
 };
+use crate::layout_graph::ordinary_trees::TreeAttachment;
 use crate::layout_graph::{LayoutGraph, tree_preprocess::TreePreprocess};
 use crate::sizeless::{ClusterRefinement, HerdFence};
 use crate::{Error, Graph};
@@ -30,7 +31,16 @@ pub(in crate::layout_graph) struct PlacedWorkspace {
     pub nears: Vec<Vec<usize>>,
     pub herd_fences: Vec<Option<HerdFence>>,
     pub cluster_refinements: Vec<ClusterRefinement>,
-    pub(super) restored: Vec<RestoredScope>,
+    restored: Vec<RestoredScope>,
+}
+
+impl PlacedWorkspace {
+    pub(in crate::layout_graph) fn attachments(&self) -> Vec<TreeAttachment> {
+        self.restored
+            .iter()
+            .flat_map(|scope| scope.owner_order.iter().copied())
+            .collect()
+    }
 }
 
 #[derive(Default)]
@@ -160,7 +170,7 @@ fn place_scopes(
     let mut global_nears = vec![Vec::new(); authored.nodes.len()];
     let mut herd_fences = vec![None; authored.nodes.len()];
     let mut cluster_refinements = Vec::new();
-    let mut restored = Vec::new();
+    let mut restored = Vec::<RestoredScope>::new();
     for visit in plan.visits() {
         let Visit::Place { slot, parent } = visit else {
             continue;
@@ -197,6 +207,18 @@ fn place_scopes(
             orientation,
         )?;
         cluster_refinements.extend(direct.clusters);
+        if let Some(trees) = placement.trees
+            && !direct.mirrored_descendants.is_empty()
+        {
+            for attachment in restored.iter_mut().flat_map(|scope| &mut scope.owner_order) {
+                if let Some(axes) = direct
+                    .mirrored_descendants
+                    .get(&trees.node_id(attachment.node))
+                {
+                    attachment.mirror(*axes);
+                }
+            }
+        }
         if !direct.restored.members.is_empty() {
             let trees = placement.trees.ok_or(Error::InvalidGraph)?;
             let children = match scope.container {

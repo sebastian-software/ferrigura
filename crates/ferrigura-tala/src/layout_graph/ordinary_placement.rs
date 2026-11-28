@@ -604,14 +604,31 @@ pub(crate) fn route_connectors(
     for (slot, &edge) in placed.workspace.edges.iter().enumerate() {
         edge_slots[edge] = Some(slot);
     }
-    let attached: HashMap<_, _> = placed
-        .attachments
+    tree_route_connectors(
+        graph,
+        &detached,
+        &placed.workspace,
+        &placed.attachments,
+        slots,
+        &edge_slots,
+    )
+}
+
+pub(super) fn tree_route_connectors(
+    graph: &LayoutGraph,
+    detached: &super::tree_preprocess::TreePreprocess,
+    workspace: &ClusterWorkspace,
+    attachments: &[TreeAttachment],
+    slots: &HashMap<Endpoint, usize>,
+    edge_slots: &[Option<usize>],
+) -> Result<Vec<tree_routes::Connector>, Error> {
+    let attached: HashMap<_, _> = attachments
         .iter()
         .map(|tree| (Endpoint::Node(tree.node), tree))
         .collect();
     let mut connectors = Vec::with_capacity(attached.len());
     for (end, tree) in attached {
-        let (from, to) = placed.workspace.endpoints[tree.edge];
+        let (from, to) = workspace.endpoints[tree.edge];
         let edge = &graph.edges[tree.edge];
         let (parent, from_child, parent_arrow) = if from == end {
             (to, true, edge.target_arrow)
@@ -622,16 +639,11 @@ pub(crate) fn route_connectors(
         };
         let isolated_sentinel = if let Endpoint::Node(index) = parent {
             graph.nodes[index].children.is_empty()
-                && placed
-                    .workspace
-                    .node(parent)
-                    .incident
-                    .iter()
-                    .all(|&incident| {
-                        detached.tree_roots[index]
-                            .iter()
-                            .any(|&root| detached.members[root].sentinel_edge == Some(incident))
-                    })
+                && workspace.node(parent).incident.iter().all(|&incident| {
+                    detached.tree_roots[index]
+                        .iter()
+                        .any(|&root| detached.members[root].sentinel_edge == Some(incident))
+                })
         } else {
             false
         };

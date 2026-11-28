@@ -173,14 +173,20 @@ fn restore_grouped(
     topology: &mut TreePreprocess,
     workspace: &mut ClusterWorkspace,
 ) -> Result<Vec<Vec<usize>>, Error> {
-    if topology.nodes.len() != graph.nodes.len() || topology.edges.len() != graph.edges.len() {
-        return Err(Error::UnsupportedGraph);
-    }
-    let collapsed = workspace.project_layout(graph)?;
+    let detached = if topology.nodes.len() != graph.nodes.len() {
+        if workspace.edges.len() != graph.edges.len() {
+            return Err(Error::UnsupportedGraph);
+        }
+        Some(without_restored_trees(graph, topology, workspace))
+    } else {
+        None
+    };
+    let preparation = detached.as_ref().unwrap_or(workspace);
+    let collapsed = preparation.project_layout(graph)?;
     let plan =
         ScopePlan::after_grouping(&collapsed, &TreePreprocess::from_authored(&collapsed), true)?;
-    let endpoints = workspace.nodes.clone();
-    let edges = workspace.edges.clone();
+    let endpoints = preparation.nodes.clone();
+    let edges = preparation.edges.clone();
     let hints = restore_scopes(&collapsed, &plan, |node, edge| {
         append_incidence(
             &mut workspace.node_mut(endpoints[node]).incident,
@@ -234,6 +240,38 @@ fn restore_grouped(
         neighbors.dedup();
     }
     Ok(nears)
+}
+
+fn without_restored_trees(
+    graph: &LayoutGraph,
+    topology: &TreePreprocess,
+    workspace: &ClusterWorkspace,
+) -> ClusterWorkspace {
+    let mut retained_nodes = vec![false; graph.nodes.len()];
+    let mut retained_edges = vec![false; graph.edges.len()];
+    for &node in &topology.nodes {
+        retained_nodes[node] = true;
+    }
+    for &edge in &topology.edges {
+        retained_edges[edge] = true;
+    }
+    let retain_node = |node: &Endpoint| match *node {
+        Endpoint::Node(index) => retained_nodes[index],
+        Endpoint::Vessel(_) => true,
+    };
+    let mut preparation = workspace.clone();
+    preparation.nodes.retain(retain_node);
+    preparation.edges.retain(|&edge| retained_edges[edge]);
+    for children in &mut preparation.containers {
+        children.retain(retain_node);
+    }
+    for node in preparation.nodes.clone() {
+        preparation
+            .node_mut(node)
+            .incident
+            .retain(|&edge| retained_edges[edge]);
+    }
+    preparation
 }
 
 fn restored_members<'a>(endpoint: &'a Endpoint, workspace: &'a ClusterWorkspace) -> &'a [usize] {

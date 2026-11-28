@@ -145,6 +145,7 @@ pub(super) struct ScopedChildren {
     pub bodies: Vec<PlacedBody>,
     pub fences: Vec<(i64, Option<HerdFence>)>,
     pub mirrored: HashMap<i64, Vec<PlacedBody>>,
+    pub mirrored_descendants: HashMap<i64, (bool, bool)>,
     pub clusters: Vec<ClusterRefinement>,
     pub restored: RestoredScope,
 }
@@ -167,6 +168,7 @@ pub(super) fn place_children(
     let mut numeric_ids = Vec::with_capacity(scope.nodes.len());
     let mut fences = Vec::with_capacity(scope.nodes.len());
     let mut mirrored = HashMap::new();
+    let mut mirrored_descendants = HashMap::new();
     let mut clusters = Vec::new();
     let mut restored = RestoredScope::default();
     let mut restored_edge_slots = Vec::new();
@@ -270,6 +272,7 @@ pub(super) fn place_children(
             )?;
         }
         fences.extend(part.node_ids.iter().copied().zip(placed.fences));
+        let original_tree_count = restored.owner_order.len();
         if let Some(trees) = state.trees
             && let Some(attached) = trees.restore(
                 scope.container,
@@ -327,10 +330,19 @@ pub(super) fn place_children(
                 orientation,
             )?;
             mirrored.extend(directed.contents);
+            mirrored_descendants.extend(
+                directed
+                    .mirrored_nodes
+                    .into_iter()
+                    .map(|id| (id, directed.axes)),
+            );
             directed.axes
         } else {
             direct_flat_component_for_trial(&part.graph, &mut placed.nodes, orientation)?
         };
+        for attachment in &mut restored.owner_order[original_tree_count..] {
+            attachment.mirror(axes);
+        }
         for mut cluster in local_clusters {
             cluster.mirror_members(&placed.nodes[cluster.vessel], axes);
             cluster.vessel = global_slot(cluster.vessel);
@@ -372,6 +384,7 @@ pub(super) fn place_children(
         bodies,
         fences,
         mirrored,
+        mirrored_descendants,
         clusters,
         restored,
     })
