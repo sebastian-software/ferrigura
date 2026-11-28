@@ -16,7 +16,7 @@ use super::search::{
     BASICALLY_INFINITY, SearchRoute, SearchScratch, Transition, TurnPolicy, ideal_turn_axes,
 };
 use super::slingshot::{Orientation, VisibilityAdjacency, step};
-use super::{LinkedVisibility, PortOwner, PortShape, Vertex, point_key};
+use super::{LinkedVisibility, PortOwner, PortShape, point_key};
 
 mod assignment;
 mod detours;
@@ -40,6 +40,7 @@ mod labeled_lanes;
 pub use labeled_lanes::{can_refine_labeled_lanes, refine_labeled_lanes};
 mod line;
 mod nudge_channels;
+pub(crate) use nudge_channels::safety::{enters_box, enters_inset, same_direction};
 pub use nudge_channels::{PositionedText, TextOwner, count_text_occlusions, nudge_edge_channels};
 mod port_swap;
 mod selected_labels;
@@ -609,7 +610,8 @@ impl RouteCost<'_, '_, '_> {
             if !shared.is_empty() && !shared.contains(&key) {
                 penalty += 2.0 * self.routing.weights.turn;
             }
-            let slots = &self.routing.graph.ports_by_node[owner][..SLOTS_PER_RECTANGLE];
+            let slots = &self.routing.graph.ports_by_node[owner]
+                [..self.routing.port_shape(owner).port_count()];
             if !slots.contains(&index)
                 || !metadata.is_some_and(|port| port.sides & facing[side] != 0)
             {

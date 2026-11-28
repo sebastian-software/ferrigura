@@ -340,22 +340,13 @@ fn distance(a: Point, b: Point) -> f64 {
     (b.x - a.x).hypot(b.y - a.y)
 }
 
-pub(in crate::ovg_seed::flat_search) fn same_direction(
-    a: Point,
-    b: Point,
-    c: Point,
-    d: Point,
-) -> bool {
+pub(crate) fn same_direction(a: Point, b: Point, c: Point, d: Point) -> bool {
     let [dx, dy] = [b.x - a.x, b.y - a.y];
     let [u, v] = [d.x - c.x, d.y - c.y];
     dx * u + dy * v > 0.0 && dx * v == dy * u
 }
 
-pub(in crate::ovg_seed::flat_search) fn enters_inset(
-    rectangle: Rectangle,
-    a: Point,
-    b: Point,
-) -> bool {
+pub(crate) fn enters_inset(rectangle: Rectangle, a: Point, b: Point) -> bool {
     let [[left, right], [top, bottom]] = rectangle.limits();
     let [left, right, top, bottom] = [
         left + EPSILON,
@@ -372,7 +363,7 @@ pub(in crate::ovg_seed::flat_search) fn enters_inset(
     }
 }
 
-pub(super) fn enters_box(rectangle: Rectangle, a: Point, b: Point) -> bool {
+pub(crate) fn enters_box(rectangle: Rectangle, a: Point, b: Point) -> bool {
     if rectangle.width <= 0.0 || rectangle.height <= 0.0 || a == b {
         return false;
     }

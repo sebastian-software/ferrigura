@@ -362,6 +362,12 @@
   "internal/routing/ovg_test.go#TestTunnelKeepsExistingPortDirections": [
     "ovg_seed::tunnels::tests::tunnel_keeps_existing_port_directions"
   ],
+  "internal/routing/port_interior_balance_test.go#TestBalanceFixedPortsMovesOnlyInteriorCorridor": [
+    "balance::fixed_ports::tests::balances_only_the_interior_of_table_and_diamond_corridors"
+  ],
+  "internal/routing/port_interior_balance_test.go#TestBalanceFixedPortsPreservesCurves": [
+    "balance::fixed_ports::tests::fixed_port_balance_preserves_both_cubic_control_polygons"
+  ],
   "internal/routing/priority_queue_heap_test.go#TestPriorityQueueMatchesSwapHeap": [
     "ovg_seed::priority_queue::tests::priority_queue_matches_swap_heap"
   ],
