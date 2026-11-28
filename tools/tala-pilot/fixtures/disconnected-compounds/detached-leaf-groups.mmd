@@ -1,0 +1,41 @@
+flowchart TB
+  subgraph Origin
+    direction LR
+    OA["OA"]
+    OB["OB"]
+    OX["OX"]
+    OY["OY"]
+    OA --> OX
+    OA --> OY
+    OB --> OX
+    OB --> OY
+    OX --> OY
+    OY --> OX
+  end
+  subgraph Target
+    direction TB
+    TA["TA"]
+    TB["TB"]
+    TX["TX"]
+    TY["TY"]
+    TX --> TA
+    TY --> TA
+    TX --> TB
+    TY --> TB
+    TX --> TY
+    TY --> TX
+  end
+  subgraph Dispatch
+    direction LR
+    DA["DA"]
+    DB["DB"]
+    DX["DX"]
+    DY["DY"]
+    DX --> DA
+    DY --> DA
+    DX --> DB
+    DY --> DB
+    DX --> DY
+    DY --> DX
+  end
+  Outside["Outside"]
