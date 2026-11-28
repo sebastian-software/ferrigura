@@ -210,34 +210,70 @@ impl GridCost<'_> {
     }
 
     fn score(&self, positions: &[Cell], node: usize, work: &mut Work) -> Result<f64, Error> {
-        let links = &self.adjacency[node];
-        let nears = self.nears(node);
-        work.add(links.len() + nears.len())?;
-        let edges = links
+        self.prepare(node)
+            .score_at(positions, positions[node], work)
+    }
+
+    fn prepare(&self, node: usize) -> GridNodeCost<'_> {
+        GridNodeCost {
+            node,
+            links: &self.adjacency[node],
+            nears: self.nears(node),
+            common_uncles: self.common_uncles.get(node).map(Vec::as_slice),
+            measured: self.measured,
+            direction: self.direction,
+            penalize_direction: self.penalize_direction,
+        }
+    }
+}
+
+struct GridNodeCost<'a> {
+    node: usize,
+    links: &'a [Neighbor],
+    nears: &'a [usize],
+    common_uncles: Option<&'a [usize]>,
+    measured: &'a [crate::Node],
+    direction: Option<i32>,
+    penalize_direction: bool,
+}
+
+impl GridNodeCost<'_> {
+    fn score_at(&self, positions: &[Cell], candidate: Cell, work: &mut Work) -> Result<f64, Error> {
+        let at = |node| {
+            if node == self.node {
+                candidate
+            } else {
+                positions[node]
+            }
+        };
+        work.add(self.links.len() + self.nears.len())?;
+        let edges = self
+            .links
             .iter()
             .map(|&edge| {
                 edge_cost(
                     edge,
-                    positions[node],
-                    positions[edge.node],
+                    candidate,
+                    at(edge.node),
                     self.direction,
                     self.penalize_direction,
                 )
             })
             .sum::<f64>();
-        let gap = nears
+        let gap = self
+            .nears
             .iter()
-            .map(|&near| near_distance(positions[node], positions[near]))
+            .map(|&near| near_distance(candidate, at(near)))
             .reduce(f64::min)
             .unwrap_or(0.0);
         let mut total = edges + gap;
-        if let Some(siblings) = self.common_uncles.get(node) {
+        if let Some(siblings) = self.common_uncles {
             total += sized_cost::uncle_penalty(
                 siblings,
                 1.0,
                 |index| {
                     let node = &self.measured[index];
-                    let (x, y) = positions[index];
+                    let (x, y) = at(index);
                     let origin = crate::Point {
                         x: f64::from(x),
                         y: f64::from(y),
@@ -455,18 +491,18 @@ fn placement_points(
 
 fn preferred_cell(
     cost: &GridCost<'_>,
-    positions: &mut [Cell],
+    positions: &[Cell],
     node: usize,
     candidates: &[Cell],
     work: &mut Work,
 ) -> Result<Cell, Error> {
     let previous = positions[node];
+    let scorer = cost.prepare(node);
     let mut best = None;
     let mut lowest = f64::INFINITY;
     for &candidate in candidates {
         work.add(1)?;
-        positions[node] = candidate;
-        let score = cost.score(positions, node, work)?;
+        let score = scorer.score_at(positions, candidate, work)?;
         let comparison = precision_compare(score, lowest);
         if comparison == Ordering::Less || comparison == Ordering::Equal && candidate == previous {
             best = Some(candidate);

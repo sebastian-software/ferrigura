@@ -410,6 +410,18 @@
   "internal/placementcost/edge_length_runtime_test.go#TestSymmetryCanceledDuringPairScan": [
     "sizeless::sized_cost::symmetry::tests::cancellation_in_symmetry_pair_scan_returns_no_matches"
   ],
+  "internal/placementcost/edge_length_scorer_test.go#TestNodeEdgeLengthScorerCanceledPreparationCanRetry": [
+    "sizeless::sized_cost::node_scorer::tests::cancelled_node_preparation_leaves_the_scorer_retryable"
+  ],
+  "internal/placementcost/edge_length_scorer_test.go#TestNodeEdgeLengthScorerPreservesEveryCancellationCheckpoint": [
+    "sizeless::sized_cost::node_scorer::tests::prepared_node_scoring_replays_every_source_cancellation_point"
+  ],
+  "internal/placementcost/edge_length_scorer_test.go#TestNodeEdgeLengthScorerReadsLiveGeometry": [
+    "sizeless::sized_cost::node_scorer::tests::prepared_node_scores_live_bodies_in_all_options"
+  ],
+  "internal/placementcost/edge_length_scorer_test.go#TestNodeEdgeLengthScorerReleasesReferences": [
+    "sizeless::sized_cost::node_scorer::tests::closing_prepared_node_scoring_releases_topology_and_setup"
+  ],
   "internal/placementcost/edge_length_session_test.go#TestObstructionBoundsExcludesGeometryMatchesExcludes": [
     "sizeless::sized_cost::obstruction::tests::recorded_obstruction_geometry_matches_live_boxes"
   ],
