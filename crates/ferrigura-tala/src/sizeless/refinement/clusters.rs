@@ -38,6 +38,51 @@ pub(crate) struct ClusterRefinement {
 }
 
 impl ClusterRefinement {
+    pub(super) fn synchronize_members(
+        &mut self,
+        width: f64,
+        height: f64,
+        links: &mut [Option<ClusterLink>],
+    ) -> Result<(), Error> {
+        let mut cursor = 0.0;
+        let mut offsets = HashMap::with_capacity(self.members.len());
+        for member in &mut self.members {
+            let (offset, length) = match self.arrangement {
+                Arrangement::Row => (
+                    Point {
+                        x: cursor,
+                        y: member.offset.y
+                            + ((height - member.height) / 2.0 - member.offset.y).round(),
+                    },
+                    member.width,
+                ),
+                Arrangement::Column => (
+                    Point {
+                        x: member.offset.x
+                            + ((width - member.width) / 2.0 - member.offset.x).round(),
+                        y: cursor,
+                    },
+                    member.height,
+                ),
+            };
+            member.offset = offset;
+            offsets.insert(member.id, offset);
+            cursor += length + self.padding;
+        }
+        for link in links
+            .iter_mut()
+            .flatten()
+            .filter(|link| link.vessel == self.vessel)
+        {
+            link.arrangement = self.arrangement;
+            link.member_offset = offsets
+                .get(&link.member)
+                .copied()
+                .ok_or(Error::InvalidGraph)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn mirror_members(&mut self, vessel: &crate::NodeGeometry, axes: (bool, bool)) {
         for member in &mut self.members {
             if axes.0 {
@@ -111,42 +156,7 @@ impl Refinement<'_> {
         work.add(cluster.members.len() + links.len())?;
         cluster.arrangement = arrangement;
         cluster.padding = padding;
-        let mut cursor = 0.0;
-        let mut offsets = HashMap::with_capacity(cluster.members.len());
-        for member in &mut cluster.members {
-            let (offset, length) = match arrangement {
-                Arrangement::Row => (
-                    Point {
-                        x: cursor,
-                        y: member.offset.y
-                            + ((height - member.height) / 2.0 - member.offset.y).round(),
-                    },
-                    member.width,
-                ),
-                Arrangement::Column => (
-                    Point {
-                        x: member.offset.x
-                            + ((width - member.width) / 2.0 - member.offset.x).round(),
-                        y: cursor,
-                    },
-                    member.height,
-                ),
-            };
-            member.offset = offset;
-            offsets.insert(member.id, offset);
-            cursor += length + padding;
-        }
-        for link in links
-            .iter_mut()
-            .flatten()
-            .filter(|link| link.vessel == vessel)
-        {
-            link.arrangement = arrangement;
-            link.member_offset = offsets
-                .get(&link.member)
-                .copied()
-                .ok_or(Error::InvalidGraph)?;
-        }
+        cluster.synchronize_members(width, height, links)?;
         self.scorer.set_clusters(links);
         Ok(true)
     }

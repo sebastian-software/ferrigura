@@ -29,6 +29,7 @@ mod axis;
 mod clusters;
 mod equidistance;
 mod gap;
+mod session;
 mod swap;
 
 #[cfg(test)]
@@ -37,6 +38,12 @@ mod tests;
 const MAX_GRAPH_SIZE: f64 = 30_000.0;
 const CROSSING_COST_WEIGHT: f64 = 0.110_592;
 const ROUTING_PADDING: f64 = 1000.0;
+
+#[derive(Clone, Copy)]
+struct GraphScore {
+    edge_length: f64,
+    crossings: u32,
+}
 
 pub(crate) use clusters::{ClusterMember, ClusterRefinement};
 
@@ -169,6 +176,7 @@ pub(crate) fn refine_component(
         graph,
         &mut work,
         topology.orientation.unwrap_or(&mut untracked),
+        None,
     )?;
     observe(Stage::SwapStuff, &pass.nodes);
     pass.transpose_all(&mut work)?;
@@ -319,7 +327,18 @@ pub(crate) fn refine_compound(
     }
     let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let before = trace.then(|| pass.score_snapshot(&mut work)).transpose()?;
-    pass.swap_stuff(&projected.graph, &mut work, orientation)?;
+    let mut cluster_swap = grouped
+        .then(|| swap::ClusterSwap::new(groups.geometry, groups.links, &pass.nodes))
+        .transpose()?;
+    pass.swap_stuff(
+        &projected.graph,
+        &mut work,
+        orientation,
+        cluster_swap.as_mut(),
+    )?;
+    if let Some(cluster_swap) = cluster_swap {
+        cluster_swap.update(groups.geometry, groups.links);
+    }
     let swap = trace
         .then(|| -> Result<_, Error> { Ok((pass.score_snapshot(&mut work)?, pass.nodes.clone())) })
         .transpose()?;
@@ -500,6 +519,7 @@ struct Refinement<'a> {
     gaps: Vec<Vec<Spacing>>,
     loops: Vec<LoopExtents>,
     scorer: EdgeCost,
+    edge_length_cache: session::PlacementCostCache,
     crossing_cost: f64,
     non_center_port_cost: Option<f64>,
     compound: Option<Compound<'a>>,
@@ -569,6 +589,7 @@ impl<'a> Refinement<'a> {
             nodes: bodies.to_vec(),
             order: order.obstacles,
             ranks: order_ranks(bodies.len(), order.entities)?,
+            edge_length_cache: session::PlacementCostCache::new(bodies.len(), &edges),
             edges,
             adjacency,
             gaps,
@@ -626,7 +647,7 @@ impl<'a> Refinement<'a> {
             turn: self.scorer.turn_cost(),
             crossing_cost: self.crossing_cost,
             crossings: self.crossings(work)?,
-            total: self.score(work)?,
+            total: self.graph_score(work, true)?.edge_length,
             terms,
         })
     }
@@ -640,23 +661,57 @@ impl<'a> Refinement<'a> {
         work: &mut Work,
         penalize_direction: bool,
     ) -> Result<f64, Error> {
-        let mut total = 0.0;
-        for &node in self.order {
-            let edge =
-                self.scorer
-                    .score_with_direction(node, &self.nodes, work, penalize_direction)?;
-            let symmetry = self.scorer.symmetry(node, &self.nodes, work)?;
-            total += edge - self.scorer.global_symmetry_credit(node, symmetry);
+        let header = self.edge_length_header(penalize_direction);
+        let hash = self.edge_length_cache.key(header, &self.nodes);
+        if let Some(cached) = self.edge_length_cache.get(hash) {
+            work.add(session::from_units(cached.units)?)?;
+            return Ok(cached.value);
         }
-        let crossings = self.crossings(work)?;
-        Ok(total + self.crossing_cost * f64::from(crossings))
+        let used = work.0.used();
+        let value = self.graph_score(work, penalize_direction)?.edge_length;
+        self.edge_length_cache
+            .store(hash, value, work.0.used() - used);
+        Ok(value)
     }
 
-    fn crossings(&self, work: &mut Work) -> Result<u32, Error> {
+    fn graph_score(&self, work: &mut Work, penalize_direction: bool) -> Result<GraphScore, Error> {
+        let mut total = 0.0;
+        for &node in self.order {
+            total += self.graph_score_term(node, work, penalize_direction)?;
+        }
+        let crossings = self.crossings(work)?;
+        Ok(self.finish_graph_score(total, crossings))
+    }
+
+    fn graph_score_term(
+        &self,
+        node: usize,
+        work: &mut Work,
+        penalize_direction: bool,
+    ) -> Result<f64, Error> {
+        let edge = self
+            .scorer
+            .score_with_direction(node, &self.nodes, work, penalize_direction)?;
+        let symmetry = self.scorer.symmetry(node, &self.nodes, work)?;
+        Ok(edge - self.scorer.global_symmetry_credit(node, symmetry))
+    }
+
+    fn finish_graph_score(&self, sum: f64, crossings: u32) -> GraphScore {
+        GraphScore {
+            edge_length: sum + self.crossing_cost * f64::from(crossings),
+            crossings,
+        }
+    }
+
+    fn charge_crossings(&self, work: &mut Work) -> Result<(), Error> {
         // Preserve the native refinement's aggregate pair budget while the
         // scorer skips pairs that cannot cross across container levels.
         let edges = self.edges.len();
-        work.add(edges.saturating_mul(edges.saturating_sub(1)) / 2)?;
+        work.add(edges.saturating_mul(edges.saturating_sub(1)) / 2)
+    }
+
+    fn crossings(&self, work: &mut Work) -> Result<u32, Error> {
+        self.charge_crossings(work)?;
         let crossings = graph_edge_crossings(
             self.edges.iter().copied().map(Some),
             |node| {

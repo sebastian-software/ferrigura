@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/placementcost/edge_length_session.go.
+
+use super::{GraphScore, Refinement, Work};
+use crate::{Error, NodeGeometry};
+
+mod cache;
+mod state;
+mod terms;
+
+#[cfg(test)]
+mod tests;
+
+pub(super) use cache::PlacementCostCache;
+use state::StateHash;
+use terms::{FlatTerms, TermScore};
+
+type Geometry = [u64; 4];
+
+struct ScoredState {
+    hash: u64,
+    geometry: Vec<Geometry>,
+    score: GraphScore,
+    units: u64,
+    terms: Option<Vec<TermScore>>,
+}
+
+impl ScoredState {
+    fn matches(&self, hash: u64, geometry: &[Geometry]) -> bool {
+        self.hash == hash && self.geometry == geometry
+    }
+}
+
+/// A baseline and the most recent trial for one fixed topology and score mode.
+/// Swap and equidistance only move or resize existing boxes during the session.
+pub(super) struct EdgeLengthSession {
+    header: StateHash,
+    flat_terms: Option<FlatTerms>,
+    base: Option<ScoredState>,
+    trial: Option<ScoredState>,
+}
+
+impl EdgeLengthSession {
+    pub(super) fn new(refinement: &Refinement<'_>) -> Self {
+        Self {
+            header: refinement.edge_length_header(true),
+            flat_terms: refinement
+                .scorer
+                .has_flat_scoring_topology()
+                .then(|| FlatTerms::new(refinement)),
+            base: None,
+            trial: None,
+        }
+    }
+
+    pub(super) fn score_base(
+        &mut self,
+        refinement: &Refinement<'_>,
+        work: &mut Work,
+    ) -> Result<f64, Error> {
+        self.score(refinement, work, true)
+    }
+
+    pub(super) fn score_trial(
+        &mut self,
+        refinement: &Refinement<'_>,
+        work: &mut Work,
+    ) -> Result<f64, Error> {
+        self.score(refinement, work, false)
+    }
+
+    fn score(
+        &mut self,
+        refinement: &Refinement<'_>,
+        work: &mut Work,
+        rebase: bool,
+    ) -> Result<f64, Error> {
+        let (hash, geometry) = self.state(refinement);
+        let cached = refinement.edge_length_cache.get(hash);
+        if let Some(base) = self
+            .base
+            .as_ref()
+            .filter(|base| base.matches(hash, &geometry))
+        {
+            work.add(from_units(base.units)?)?;
+            return Ok(cached.map_or(base.score.edge_length, |cost| cost.value));
+        }
+        if let Some(trial) = self
+            .trial
+            .as_ref()
+            .filter(|trial| trial.matches(hash, &geometry))
+        {
+            work.add(from_units(trial.units)?)?;
+            let score = cached.map_or(trial.score.edge_length, |cost| cost.value);
+            if rebase {
+                self.base = self.trial.take();
+            }
+            return Ok(score);
+        }
+        if let Some(cached) = cached.filter(|_| !rebase) {
+            work.add(from_units(cached.units)?)?;
+            return Ok(cached.value);
+        }
+        let used = work.0.used();
+        let (score, terms) = if let Some(flat) = &self.flat_terms {
+            let (score, terms) = flat.evaluate(refinement, &geometry, self.base.as_ref(), work)?;
+            (score, Some(terms))
+        } else {
+            (refinement.graph_score(work, true)?, None)
+        };
+        let state = ScoredState {
+            hash,
+            geometry,
+            score,
+            units: work.0.used() - used,
+            terms,
+        };
+        let value = cached.map_or_else(
+            || {
+                refinement
+                    .edge_length_cache
+                    .store(hash, score.edge_length, state.units);
+                score.edge_length
+            },
+            |cached| cached.value,
+        );
+        if rebase || self.base.is_none() {
+            self.base = Some(state);
+        } else {
+            self.trial = Some(state);
+        }
+        Ok(value)
+    }
+
+    pub(super) fn crossings(
+        &self,
+        refinement: &Refinement<'_>,
+        work: &mut Work,
+    ) -> Result<u32, Error> {
+        let (hash, geometry) = self.state(refinement);
+        if let Some(state) = [&self.base, &self.trial]
+            .into_iter()
+            .flatten()
+            .find(|state| state.matches(hash, &geometry))
+        {
+            refinement.charge_crossings(work)?;
+            return Ok(state.score.crossings);
+        }
+        refinement.crossings(work)
+    }
+
+    fn state(&self, refinement: &Refinement<'_>) -> (u64, Vec<Geometry>) {
+        let geometry: Vec<_> = refinement.nodes.iter().map(geometry_bits).collect();
+        let hash = refinement
+            .edge_length_cache
+            .key_from_bits(self.header, geometry.iter().copied());
+        (hash, geometry)
+    }
+}
+
+impl Refinement<'_> {
+    pub(super) fn edge_length_header(&self, penalize_direction: bool) -> StateHash {
+        StateHash::header(
+            1 | (u8::from(penalize_direction) << 2),
+            [
+                self.scorer.scoring_cell_size(),
+                self.scorer.turn_cost(),
+                0.0,
+                self.crossing_cost,
+            ],
+        )
+    }
+}
+
+fn geometry_bits(node: &NodeGeometry) -> Geometry {
+    [node.x, node.y, node.width, node.height].map(f64::to_bits)
+}
+
+pub(super) fn from_units(units: u64) -> Result<usize, Error> {
+    usize::try_from(units).map_err(|_| Error::WorkLimit)
+}
