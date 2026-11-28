@@ -83,6 +83,24 @@ pub(super) struct ScoringState<'a, 'cache> {
     pub(super) setup: DirectionSetup,
     pub(super) checks: ScoringChecks<'a>,
     pub(super) sweep: Option<&'cache mut ObstacleSweep>,
+    pub(super) bound: Option<ScoreBound>,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::sizeless) struct ScoreBound {
+    offset: f64,
+    maximum: f64,
+}
+
+impl ScoreBound {
+    pub(in crate::sizeless) fn new(offset: f64, maximum: f64) -> Self {
+        Self { offset, maximum }
+    }
+
+    pub(in crate::sizeless) fn discards(self, score: f64) -> bool {
+        self.maximum != f64::INFINITY
+            && crate::sizeless::precision_compare(score - self.offset, self.maximum).is_gt()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -170,7 +188,32 @@ impl<'a> NodeEdgeLengthScorer<'a> {
         work: &mut Work,
         check: Option<&dyn Fn() -> Result<(), Error>>,
     ) -> Result<f64, Error> {
+        self.evaluate(positions, work, ScoringChecks(check), None)
+    }
+
+    pub(in crate::sizeless) fn score_unless_above(
+        &mut self,
+        positions: &[NodeGeometry],
+        work: &mut Work,
+        check: Option<&dyn Fn() -> Result<(), Error>>,
+        bound: ScoreBound,
+    ) -> Result<f64, Error> {
         let checks = ScoringChecks(check);
+        let bound = Some(bound).filter(|bound| {
+            !checks.observed()
+                && bound.maximum != f64::INFINITY
+                && self.source.is_some_and(Source::non_negative_rest)
+        });
+        self.evaluate(positions, work, checks, bound)
+    }
+
+    fn evaluate(
+        &mut self,
+        positions: &[NodeGeometry],
+        work: &mut Work,
+        checks: ScoringChecks<'_>,
+        bound: Option<ScoreBound>,
+    ) -> Result<f64, Error> {
         checks.check()?;
         let source = self.source.ok_or(Error::InvalidGraph)?;
         if checks.observed() {
@@ -209,6 +252,7 @@ impl<'a> NodeEdgeLengthScorer<'a> {
                     setup,
                     checks,
                     sweep,
+                    bound,
                 },
             )
         } else {
@@ -231,6 +275,15 @@ impl Drop for NodeEdgeLengthScorer<'_> {
 }
 
 impl Source<'_> {
+    fn non_negative_rest(self) -> bool {
+        // The native Mermaid placement graph has no table-column connections.
+        // It only needs the turn coefficient, which a full evaluation publishes.
+        self.options.include_sizes
+            && self.graph.cell_size >= 0.0
+            && self.graph.cached_turn_cost() > 0.0
+            && self.graph.common_uncles(self.node).is_empty()
+    }
+
     fn check_preparation(self, checks: ScoringChecks<'_>) -> Result<(), Error> {
         let degree = self.graph.adjacency[self.node].len();
         // Resolutions already live in the graph-owned incidence index. Replay

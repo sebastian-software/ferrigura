@@ -22,19 +22,24 @@ const fixtures = [...rigidWinners, ...compounds].map((fixture) => ({
   name: fixture.name,
   input: JSON.stringify(measured(fixture)),
   flags: ['--default'],
-  grouped: false,
+  clusters: 0,
 }));
-const clustered = readFileSync(
-  new URL('fixtures/nested-clusters/with-ranked-outer-reroute.measured.json', import.meta.url),
-  'utf8'
-);
-for (const seed of [1, 2, 3]) {
-  fixtures.push({
-    name: `with-ranked-outer-reroute seed ${seed}`,
-    input: clustered,
-    flags: ['--seed', String(seed)],
-    grouped: true,
-  });
+for (const [name, seeds, clusters] of [
+  ['with-ranked-outer-reroute', [1, 2, 3], 1],
+  ['with-rigid-two-nested-clusters', [2, 3], 2],
+]) {
+  const input = readFileSync(
+    new URL(`fixtures/nested-clusters/${name}.measured.json`, import.meta.url),
+    'utf8'
+  );
+  for (const seed of seeds) {
+    fixtures.push({
+      name: `${name} seed ${seed}`,
+      input,
+      flags: ['--seed', String(seed)],
+      clusters,
+    });
+  }
 }
 let paths = 0;
 
@@ -52,7 +57,7 @@ for (const fixture of fixtures) {
       ...process.env,
       TALA_PILOT_TRACE_RAW_ROUTES: '1',
       TALA_PILOT_TRACE_RANKED_RAW_ROUTES: '1',
-      TALA_PILOT_TRACE_GROUPED_RAW_ROUTES: fixture.grouped ? '1' : '0',
+      TALA_PILOT_TRACE_GROUPED_RAW_ROUTES: fixture.clusters ? '1' : '0',
     },
   });
   assert.ifError(traced.error);
@@ -69,7 +74,7 @@ for (const fixture of fixtures) {
     capture: { input, flavor, cost, routes },
     index,
   } = ranked[0];
-  assert.equal(Boolean(input.clusters?.length), fixture.grouped, fixture.name);
+  assert.equal(input.clusters?.length ?? 0, fixture.clusters, fixture.name);
   assert.equal(flavor, 'TopDownLeftRight', fixture.name);
   const native = JSON.parse(
     execFileSync(rust, ['--raw-route-flavors'], { ...options, input: JSON.stringify(input) })
