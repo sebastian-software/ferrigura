@@ -18,6 +18,7 @@ pub(super) fn direct_compound_component(
     component: &MeasuredComponent,
     bodies: &mut [NodeGeometry],
     descendants: &[FrameDescendant],
+    orientation: &mut OrientationTrial,
 ) -> Result<HashMap<i64, Vec<PlacedBody>>, Error> {
     let mut positioned = bodies.to_vec();
     let mut ids = component.node_ids.clone();
@@ -36,16 +37,28 @@ pub(super) fn direct_compound_component(
         ids.push(child.body.id);
     }
     let positions: HashMap<_, _> = ids.iter().copied().zip(0..).collect();
-    let votes = scope.edges.iter().filter_map(|edge| {
+    let mut directed_edges = Vec::new();
+    let mut incident_edges = 0;
+    for edge in &scope.edges {
         let authored = &state.authored.edges[state.edge_slots[&edge.id]];
         let [from, to] = [authored.from, authored.to].map(|node| state.authored.nodes[node].id);
-        let (&from, &to) = (positions.get(&from)?, positions.get(&to)?);
-        (authored.source_arrow != authored.target_arrow
-            && (from < bodies.len() || to < bodies.len()))
-        .then_some([from, to])
-    });
-    let (flip_x, flip_y) =
-        directed_mirror_axes(&positioned, votes, preferred_direction(&component.graph)?);
+        if let (Some(&from), Some(&to)) = (positions.get(&from), positions.get(&to))
+            && (from < bodies.len() || to < bodies.len())
+        {
+            incident_edges += 1;
+            if authored.source_arrow != authored.target_arrow {
+                directed_edges.push([from, to]);
+            }
+        }
+    }
+    let (flip_x, flip_y) = directed_mirror_axes(
+        &positioned,
+        directed_edges.into_iter(),
+        preferred_direction(&component.graph)?,
+        bodies.len(),
+        incident_edges,
+        orientation,
+    );
     if !flip_x && !flip_y {
         return Ok(HashMap::new());
     }
@@ -157,9 +170,11 @@ pub(super) fn direct_compound_component(
 }
 
 #[derive(Default)]
-pub(crate) struct SourceOrientationTrial {
+pub(crate) struct OrientationTrial {
     pub turn_horizontal_sources: bool,
-    pub eligible: bool,
+    pub source_eligible: bool,
+    pub distinct_directions: bool,
+    pub direction_eligible: bool,
 }
 
 /// The ordinary pipeline takes a vertical turn locally. Horizontal turns are
@@ -170,7 +185,7 @@ pub(super) fn orient_source_interior(
     inherited: &[Abduction],
     herds: &Herds<'_>,
     nodes: &mut [PlacedBody],
-    trial: &mut SourceOrientationTrial,
+    trial: &mut OrientationTrial,
 ) -> Result<(), Error> {
     let Some(frame_id) = scope.container else {
         return Ok(());
@@ -284,7 +299,7 @@ fn quarter_turn(
     component: &MeasuredComponent,
     bodies: &[NodeGeometry],
     direction: Direction,
-    orientation: &mut SourceOrientationTrial,
+    orientation: &mut OrientationTrial,
     footprint: impl Fn(&[NodeGeometry]) -> Result<[f64; 2], Error>,
 ) -> Result<Option<Vec<NodeGeometry>>, Error> {
     let mut seen = HashSet::new();
@@ -311,7 +326,7 @@ fn quarter_turn(
         return Ok(None);
     }
     if horizontal && !orientation.turn_horizontal_sources {
-        orientation.eligible = true;
+        orientation.source_eligible = true;
         return Ok(None);
     }
     let turn = if ((transverse < 0.0) == negative) != horizontal {
@@ -350,7 +365,7 @@ fn quarter_turn(
         && height <= MAX_GRAPH_SIZE
         && width * height <= 2.0 * width_before * height_before
         && sign * after_forward > sign * forward + 1e-9;
-    orientation.eligible |= horizontal && accepted;
+    orientation.source_eligible |= horizontal && accepted;
     Ok(accepted.then_some(trial))
 }
 
@@ -476,7 +491,7 @@ mod tests {
             &[],
             &herds,
             &mut nodes,
-            &mut SourceOrientationTrial::default(),
+            &mut OrientationTrial::default(),
         )
         .unwrap();
         nodes

@@ -151,7 +151,11 @@ pub(crate) fn refine_component(
         }
     }
     let mut work = Work(MAX_OPTIMIZATION_WORK);
-    pass.swap_stuff(graph, &mut work)?;
+    pass.swap_stuff(
+        graph,
+        &mut work,
+        &mut crate::layout_graph::OrientationTrial::default(),
+    )?;
     observe(Stage::SwapStuff, &pass.nodes);
     pass.transpose_all(&mut work)?;
     observe(Stage::Transpose, &pass.nodes);
@@ -236,6 +240,7 @@ pub(crate) fn refine_compound(
     nears: Vec<Vec<usize>>,
     herd_fences: Vec<Option<HerdFence>>,
     trace: bool,
+    orientation: &mut crate::layout_graph::OrientationTrial,
 ) -> Result<(Vec<NodeGeometry>, Option<CompoundSwapCheckpoint>), Error> {
     let topology = graph.tree_preprocess()?;
     let authored: Vec<_> = (0..graph.nodes.len()).collect();
@@ -255,7 +260,7 @@ pub(crate) fn refine_compound(
     pass.configure_compound_scorer()?;
     let mut work = Work(MAX_OPTIMIZATION_WORK);
     let before = trace.then(|| pass.score_snapshot(&mut work)).transpose()?;
-    pass.swap_stuff(&projected.graph, &mut work)?;
+    pass.swap_stuff(&projected.graph, &mut work, orientation)?;
     let swap = trace
         .then(|| -> Result<_, Error> { Ok((pass.score_snapshot(&mut work)?, pass.nodes.clone())) })
         .transpose()?;

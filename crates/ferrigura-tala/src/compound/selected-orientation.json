@@ -1,0 +1,191 @@
+[
+  {
+    "name": "smaller",
+    "seed": 3,
+    "trial": "source",
+    "outcome": "accepted",
+    "direction": "LR",
+    "frameDirection": null,
+    "members": [
+      ["a", 45, 49],
+      ["b", 45, 49],
+      ["c", 45, 49]
+    ],
+    "peers": [
+      ["x", 45, 49],
+      ["y", 45, 49],
+      ["z", 45, 49],
+      ["h", 45, 49]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["frame", "x"],
+      ["frame", "y"],
+      ["frame", "z"],
+      ["x", "y"],
+      ["y", "h"],
+      ["z", "x"]
+    ]
+  },
+  {
+    "name": "larger",
+    "seed": 3,
+    "trial": "source",
+    "outcome": "area",
+    "direction": "LR",
+    "frameDirection": null,
+    "members": [
+      ["a", 45, 49],
+      ["b", 45, 49],
+      ["c", 45, 49]
+    ],
+    "peers": [
+      ["review", 45, 49],
+      ["audit", 45, 49],
+      ["archive", 45, 49]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["frame", "review"],
+      ["frame", "audit"],
+      ["frame", "archive"],
+      ["review", "archive"]
+    ]
+  },
+  {
+    "name": "explicit",
+    "seed": 3,
+    "trial": "none",
+    "outcome": "none",
+    "direction": "LR",
+    "frameDirection": "TB",
+    "members": [
+      ["a", 45, 49],
+      ["b", 45, 49],
+      ["c", 45, 49]
+    ],
+    "peers": [
+      ["x", 45, 49],
+      ["y", 45, 49],
+      ["z", 45, 49],
+      ["h", 45, 49]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["frame", "x"],
+      ["frame", "y"],
+      ["frame", "z"],
+      ["x", "y"],
+      ["y", "h"],
+      ["z", "x"]
+    ]
+  },
+  {
+    "name": "distinct-flow",
+    "seed": 3,
+    "trial": "distinct",
+    "outcome": "flow",
+    "direction": "TB",
+    "frameDirection": "BT",
+    "members": [
+      ["a", 78, 63],
+      ["b", 59, 73],
+      ["c", 74, 85],
+      ["d", 106, 102]
+    ],
+    "peers": [
+      ["q", 86, 68],
+      ["r", 54, 53]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "d"],
+      ["d", "a"],
+      ["c", "d"],
+      ["c", "d"],
+      ["c", "d"],
+      ["c", "d"],
+      ["c", "d"],
+      ["c", "d"],
+      ["c", "d"],
+      ["d", "c"],
+      ["a", "c"],
+      ["a", "c"],
+      ["frame", "q"],
+      ["q", "r"],
+      ["r", "frame"]
+    ]
+  },
+  {
+    "name": "distinct-quality",
+    "seed": 1,
+    "trial": "distinct",
+    "outcome": "quality",
+    "direction": "BT",
+    "frameDirection": "LR",
+    "members": [
+      ["a", 70, 134],
+      ["b", 38, 90],
+      ["c", 88, 112],
+      ["d", 53, 122]
+    ],
+    "peers": [
+      ["q", 67, 106],
+      ["r", 71, 49]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "d"],
+      ["d", "a"],
+      ["a", "c"],
+      ["c", "d"],
+      ["b", "d"],
+      ["d", "c"],
+      ["d", "c"],
+      ["d", "c"],
+      ["d", "c"],
+      ["frame", "q"],
+      ["q", "r"],
+      ["r", "frame"]
+    ]
+  },
+  {
+    "name": "distinct-accepted",
+    "seed": 3,
+    "trial": "distinct",
+    "outcome": "accepted",
+    "direction": "RL",
+    "frameDirection": "LR",
+    "members": [
+      ["a", 122, 66],
+      ["b", 39, 105],
+      ["c", 100, 47],
+      ["d", 39, 51]
+    ],
+    "peers": [
+      ["q", 96, 65],
+      ["r", 55, 54]
+    ],
+    "edges": [
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "d"],
+      ["d", "a"],
+      ["d", "a"],
+      ["d", "a"],
+      ["d", "a"],
+      ["d", "a"],
+      ["a", "d"],
+      ["a", "d"],
+      ["a", "d"],
+      ["frame", "q"],
+      ["q", "r"],
+      ["r", "frame"]
+    ]
+  }
+]

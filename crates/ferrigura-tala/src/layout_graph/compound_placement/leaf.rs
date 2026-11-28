@@ -6,9 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::fitting::{fit, position_children};
-use super::orientation::{
-    SourceOrientationTrial, direct_compound_component, orient_source_interior,
-};
+use super::orientation::{OrientationTrial, direct_compound_component, orient_source_interior};
 use super::{
     FittedContainer, Herds, MAX_NEAR_WORK, NodeNears, PlacedBody, Scope, ScopePlan, Visit,
 };
@@ -17,7 +15,7 @@ use crate::sizeless::HerdFence;
 use crate::sizeless::measured::MeasuredComponent;
 use crate::sizeless::{
     FrameAbduction, FrameDescendant, FrameScoring, RelativeBody, combine_flat_components,
-    direct_flat_component, optimize_scoped_bodies,
+    direct_flat_component_for_trial, optimize_scoped_bodies,
 };
 use crate::{Error, Graph, Point};
 
@@ -87,14 +85,16 @@ pub(in crate::layout_graph) fn place_all(
         let inherited = plan.inherited(parent);
         let nears = super::assign_nears(graph, &node_slots, scope, inherited, &mut near_work)?;
         herds.assign(scope, inherited, &mut near_work)?;
-        let mut nodes = place_children(&state, scope, &nears, &herds, seed)?.bodies;
+        let mut orientation = OrientationTrial::default();
+        let mut nodes =
+            place_children(&state, scope, &nears, &herds, seed, &mut orientation)?.bodies;
         orient_source_interior(
             &state,
             scope,
             inherited,
             &herds,
             &mut nodes,
-            &mut SourceOrientationTrial::default(),
+            &mut orientation,
         )?;
         let frame = fit(graph, &node_slots, index, &nodes)?;
         herds.complete_fitted(&frame);
@@ -133,6 +133,7 @@ pub(super) fn place_children(
     hints: &[NodeNears],
     herds: &Herds<'_>,
     seed: i64,
+    orientation: &mut OrientationTrial,
 ) -> Result<ScopedChildren, Error> {
     let siblings: Vec<_> = scope.nodes.iter().map(|id| state.node_slots[id]).collect();
     let direction = scope.container.map_or(state.graph.direction, |id| {
@@ -182,9 +183,10 @@ pub(super) fn place_children(
                 &part,
                 &mut placed.nodes,
                 descendants,
+                orientation,
             )?);
         } else {
-            direct_flat_component(&part.graph, &mut placed.nodes)?;
+            direct_flat_component_for_trial(&part.graph, &mut placed.nodes, orientation)?;
         }
         fences.extend(part.node_ids.iter().copied().zip(placed.fences));
         numeric_ids.extend(part.node_ids);

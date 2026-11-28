@@ -20,7 +20,7 @@ const FIRST_SPILL_ID: i64 = 1 << 32;
 const LABEL_PADDING: f64 = 5.0;
 
 mod compound_placement;
-pub(crate) use compound_placement::orientation::SourceOrientationTrial;
+pub(crate) use compound_placement::orientation::OrientationTrial;
 pub(crate) use compound_placement::routing::CompoundRoutingOrder;
 pub use compound_placement::{FittedContainer, HerdSide, PlacedBody, PlacedContainer};
 pub(crate) mod cluster_workspace;
@@ -546,7 +546,7 @@ pub fn compound_node_placement_checkpoint(
         graph,
         &translated,
         seed,
-        &mut SourceOrientationTrial::default(),
+        &mut OrientationTrial::default(),
     )?
     .scopes)
 }
@@ -597,13 +597,13 @@ pub fn compound_routing_order_checkpoint(graph: &Graph) -> Result<impl Serialize
 /// # Errors
 /// Rejects unsupported compound grouping or packing, invalid input, or exhausted work.
 pub fn compound_routing_bodies(graph: &Graph, seed: i64) -> Result<Vec<NodeGeometry>, Error> {
-    compound_routing_bodies_for_trial(graph, seed, &mut SourceOrientationTrial::default())
+    compound_routing_bodies_for_trial(graph, seed, &mut OrientationTrial::default())
 }
 
 pub(crate) fn compound_routing_bodies_for_trial(
     graph: &Graph,
     seed: i64,
-    orientation: &mut SourceOrientationTrial,
+    orientation: &mut OrientationTrial,
 ) -> Result<Vec<NodeGeometry>, Error> {
     Ok(refined_compound(graph, seed, false, orientation)?.0)
 }
@@ -623,13 +623,13 @@ pub fn compound_source_trial_checkpoint(
         eligible: bool,
         nodes: Vec<NodeGeometry>,
     }
-    let mut orientation = SourceOrientationTrial {
+    let mut orientation = OrientationTrial {
         turn_horizontal_sources,
-        eligible: false,
+        ..OrientationTrial::default()
     };
     let nodes = compound_routing_bodies_for_trial(graph, seed, &mut orientation)?;
     Ok(SourceTrial {
-        eligible: orientation.eligible,
+        eligible: orientation.source_eligible,
         nodes,
     })
 }
@@ -639,7 +639,7 @@ pub fn compound_source_trial_checkpoint(
 /// # Errors
 /// Rejects unsupported compound grouping or packing, invalid input, or exhausted work.
 pub fn compound_refinement_checkpoint(graph: &Graph, seed: i64) -> Result<impl Serialize, Error> {
-    refined_compound(graph, seed, true, &mut SourceOrientationTrial::default())?
+    refined_compound(graph, seed, true, &mut OrientationTrial::default())?
         .1
         .ok_or(Error::InvalidGraph)
 }
@@ -648,7 +648,7 @@ fn refined_compound(
     graph: &Graph,
     seed: i64,
     trace: bool,
-    orientation: &mut SourceOrientationTrial,
+    orientation: &mut OrientationTrial,
 ) -> Result<
     (
         Vec<NodeGeometry>,
@@ -682,6 +682,7 @@ fn refined_compound(
         placed.nears,
         placed.herd_fences,
         trace,
+        orientation,
     )
 }
 

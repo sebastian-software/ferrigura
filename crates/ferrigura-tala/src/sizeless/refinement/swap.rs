@@ -6,9 +6,10 @@
 // Ported from pinned D2 TALA: internal/placement/{swap,transpose,stages,direct}.go.
 
 use super::super::{
-    direct::directed_mirror_axes, direct_flat_component, precision_compare, rotate_box_around,
+    direct_flat_component_for_trial, directed_mirror_axes, precision_compare, rotate_box_around,
 };
 use super::{Refinement, Work, compass};
+use crate::layout_graph::OrientationTrial;
 use crate::{Error, Graph, NodeGeometry, Point};
 
 const SWAP_NEIGHBORHOOD: usize = 6;
@@ -21,7 +22,12 @@ struct SwapTrial {
 }
 
 impl Refinement<'_> {
-    pub(super) fn swap_stuff(&mut self, graph: &Graph, work: &mut Work) -> Result<(), Error> {
+    pub(super) fn swap_stuff(
+        &mut self,
+        graph: &Graph,
+        work: &mut Work,
+        orientation: &mut OrientationTrial,
+    ) -> Result<(), Error> {
         for _ in 0..4 {
             if !self.swap_nearby(work)? {
                 break;
@@ -29,14 +35,22 @@ impl Refinement<'_> {
         }
         let before = self.nodes.clone();
         if let Some(compound) = &self.compound {
-            let edges = compound.graph.edges.iter().filter_map(|edge| {
-                (edge.source_arrow != edge.target_arrow
-                    && (compound.graph.nodes[edge.from].parent.is_none()
-                        || compound.graph.nodes[edge.to].parent.is_none()))
-                .then_some([edge.from, edge.to])
+            let edges = compound.graph.edges.iter().filter(|edge| {
+                compound.graph.nodes[edge.from].parent.is_none()
+                    || compound.graph.nodes[edge.to].parent.is_none()
             });
-            let (mirror_x, mirror_y) =
-                directed_mirror_axes(&self.nodes, edges, compass(compound.graph.direction));
+            let incident_edge_count = edges.clone().count();
+            let directed = edges.filter_map(|edge| {
+                (edge.source_arrow != edge.target_arrow).then_some([edge.from, edge.to])
+            });
+            let (mirror_x, mirror_y) = directed_mirror_axes(
+                &self.nodes,
+                directed,
+                compass(compound.graph.direction),
+                self.order.len(),
+                incident_edge_count,
+                orientation,
+            );
             if !mirror_x && !mirror_y {
                 return Ok(());
             }
@@ -51,7 +65,7 @@ impl Refinement<'_> {
             self.mirror_frame_children();
             self.wrap_containers();
         } else {
-            direct_flat_component(graph, &mut self.nodes)?;
+            direct_flat_component_for_trial(graph, &mut self.nodes, orientation)?;
         }
         if self.nodes == before {
             return Ok(());

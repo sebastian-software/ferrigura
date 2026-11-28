@@ -1,0 +1,12 @@
+// Observe the selected engine attempt and its own acceptance predicate.
+func tracePilotOrientationSeed(seed int64, source, distinct bool, portLengths int) {
+	if os.Getenv("TALA_PILOT_TRACE_SELECTED_ORIENTATION") != "" {
+		fmt.Fprintf(os.Stderr, "TALA_PILOT_ORIENTATION_SEED %d %t %t %d\n", seed, source, distinct, portLengths)
+	}
+}
+
+func tracePilotOrientationOutcome(outcome string) {
+	if os.Getenv("TALA_PILOT_TRACE_SELECTED_ORIENTATION") != "" {
+		fmt.Fprintln(os.Stderr, "TALA_PILOT_ORIENTATION_OUTCOME " + outcome)
+	}
+}

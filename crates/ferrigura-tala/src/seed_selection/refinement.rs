@@ -55,6 +55,16 @@ pub fn refine_selected_routes<T>(
     interruption: impl FnOnce() -> Option<Interruption>,
     build: impl FnOnce(&Scored<T>) -> Result<Scored<T>, TrialFailure>,
 ) -> TrialOutcome<T> {
+    refine_validated_candidate(incumbent, interruption, build)
+}
+
+/// Preserves the incumbent on an optional trial failure. The caller supplies
+/// trial-specific acceptance checks independently of seed ordering.
+pub(crate) fn refine_validated_candidate<T>(
+    incumbent: Scored<T>,
+    interruption: impl FnOnce() -> Option<Interruption>,
+    build: impl FnOnce(&Scored<T>) -> Result<Scored<T>, TrialFailure>,
+) -> TrialOutcome<T> {
     let (candidate, local_interruption) = try_candidate(&incumbent, build);
     TrialOutcome {
         selected: candidate.unwrap_or(incumbent),
