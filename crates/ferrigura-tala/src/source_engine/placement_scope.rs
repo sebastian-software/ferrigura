@@ -246,7 +246,7 @@ pub fn common_uncle_scope_checkpoints(input: &Graph) -> Result<impl Serialize, E
     let root = arena.root();
     let mut scopes = Vec::new();
     visit_child_views(
-        arena,
+        &mut arena,
         root,
         Cancellation::None,
         |arena, container, boundary| {
