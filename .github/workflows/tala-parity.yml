@@ -276,6 +276,12 @@ jobs:
           GOTOOLCHAIN: local
           GOWORK: 'off'
         run: node tools/tala-pilot/check-ovg-index.mjs .tala-reference
+      - name: Compare straight-route transactions with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: node tools/tala-pilot/check-straight-fallback.mjs .tala-reference
       - name: Compare scores on the upstream completed-layout corpus
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

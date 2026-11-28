@@ -1,3 +1,5 @@
+mod atomicity;
+
 use super::*;
 use crate::ovg_seed::flat_search::{Appearance, Weights};
 use crate::ovg_seed::rectangular_linked_visibility;
@@ -217,18 +219,18 @@ fn estimates_non_shared_crossings_with_fixed_width_count_and_exact_work() {
     let expected = euclidean(first[0], first[1]) + CROSSING_MULTIPLIER;
     let mut work = usize::MAX;
     assert_eq!(
-        estimated_route_cost(&first, &inventory, Some(0), &mut work),
+        estimated_route_cost(&first, scan_routes(&inventory, Some(0)), &mut work),
         Ok(expected)
     );
     let mut work = 4;
     assert_eq!(
-        estimated_route_cost(&first, &inventory, Some(0), &mut work),
+        estimated_route_cost(&first, scan_routes(&inventory, Some(0)), &mut work),
         Ok(expected)
     );
     assert_eq!(work, 0);
     let mut work = 3;
     assert_eq!(
-        estimated_route_cost(&first, &inventory, Some(0), &mut work),
+        estimated_route_cost(&first, scan_routes(&inventory, Some(0)), &mut work),
         Err(Error::WorkLimit)
     );
 }
@@ -244,13 +246,13 @@ fn route_cost_charges_inventory_entries_without_segments() {
         .collect();
     let mut work = 10;
     assert_eq!(
-        estimated_route_cost(&[], &inventory, None, &mut work),
+        estimated_route_cost(&[], scan_routes(&inventory, None), &mut work),
         Err(Error::WorkLimit)
     );
     assert_eq!(work, 0);
     let mut work = 1000;
     assert_eq!(
-        estimated_route_cost(&[], &inventory, None, &mut work),
+        estimated_route_cost(&[], scan_routes(&inventory, None), &mut work),
         Ok(0.0)
     );
     assert_eq!(work, 0);

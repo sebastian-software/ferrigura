@@ -8,7 +8,7 @@
 
 use super::super::RouteScan;
 use super::{FlatSearch, Rectangle};
-use crate::ovg_seed::{LinkedVisibility, slingshot::step};
+use crate::ovg_seed::LinkedVisibility;
 use crate::{Error, NodeGeometry, Point};
 
 pub(super) struct FrameRouting<'a> {
@@ -72,7 +72,7 @@ impl<'a> FrameRouting<'a> {
         work: &mut impl RouteScan,
     ) -> Result<bool, Error> {
         loop {
-            step(work)?;
+            work.step()?;
             let Some(index) = node else { return Ok(false) };
             if index == frame {
                 return Ok(true);
