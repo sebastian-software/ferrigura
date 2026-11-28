@@ -7,6 +7,7 @@
 // and internal/layoutgraph/{graph,node}.go.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{FrameAbduction, HerdFence, Work, geometry_order_ranks, preferred_direction};
 use crate::layout_graph::HerdSide;
@@ -64,6 +65,7 @@ pub(super) struct EdgeCost {
     directions: Vec<Option<i32>>,
     cell_size: f64,
     turn_cost: f64,
+    turn_cost_used: AtomicBool,
     max_edge_length: f64,
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
@@ -131,6 +133,7 @@ impl EdgeCost {
             directions: Vec::new(),
             cell_size,
             turn_cost,
+            turn_cost_used: AtomicBool::new(false),
             max_edge_length: maximum_length,
             obstacle_order: obstacle_order.to_vec(),
             nears: Vec::new(),
@@ -378,6 +381,14 @@ impl EdgeCost {
         self.turn_cost
     }
 
+    pub(super) fn cached_turn_cost(&self) -> f64 {
+        if self.turn_cost_used.load(Ordering::Relaxed) {
+            self.turn_cost
+        } else {
+            0.0
+        }
+    }
+
     pub(super) fn max_edge_length(&self) -> f64 {
         self.max_edge_length
     }
@@ -540,6 +551,11 @@ impl EdgeCost {
             ) else {
                 continue;
             };
+            // The sized edge evaluator reads the graph turn cost once the
+            // endpoints have a direction, even without a cluster adjustment.
+            if !self.turn_cost_used.load(Ordering::Relaxed) {
+                self.turn_cost_used.store(true, Ordering::Relaxed);
+            }
             let mut envelope = ObstructionBounds::new(Some(bounds))
                 .including(ObstructionBounds::new(Some(adjacent)));
             if let Some([first, second]) = scored {

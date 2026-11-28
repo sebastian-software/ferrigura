@@ -143,6 +143,77 @@ fn shared_graph_rounds_match_inline_in_all_source_scoring_modes() {
     }
 }
 
+#[test]
+fn graph_cache_keeps_the_entry_key_captured_before_lazy_routing_costs() {
+    let (positions, edges) = runtime_graph_geometry();
+    let (graph, bodies, order) = graph_with_bodies(&positions, &edges);
+    let refinement = Refinement::new(&graph, &bodies, order_from(&order)).unwrap();
+    let options = NodeScoreOptions::sized(true);
+    let state = || {
+        refinement.edge_length_cache.key(
+            refinement.edge_length_options_header(options),
+            &refinement.nodes,
+        )
+    };
+    assert_eq!(refinement.scorer.cached_turn_cost(), 0.0);
+    assert_eq!(refinement.cached_crossing_cost(), 0.0);
+    let cold = state();
+    assert!(refinement.edge_length_cache.get(cold).is_none());
+    let run = || {
+        refinement
+            .score_with_worker_context(&mut Work::new(u64::MAX), options, 4, || Cancellation::None)
+            .unwrap()
+    };
+
+    let first = run();
+    assert_eq!(first.to_bits(), 0x40ad_efe8_bcde_4d22);
+    assert_eq!(refinement.scorer.cached_turn_cost(), 111.111_571_179_603_08);
+    assert_eq!(refinement.cached_crossing_cost(), 98.304_407_039_157_31);
+    let warm = state();
+    assert_ne!(cold, warm);
+    assert!(refinement.edge_length_cache.get(warm).is_none());
+
+    let second = run();
+    assert_eq!(second.to_bits(), first.to_bits());
+    for cache_key in [cold, warm] {
+        assert_eq!(
+            refinement.edge_length_cache.get(cache_key).unwrap().value,
+            first
+        );
+    }
+
+    let checks = AtomicUsize::new(0);
+    let poll = || {
+        checks.fetch_add(1, Ordering::Relaxed);
+        None
+    };
+    let third = refinement
+        .score_with_worker_context(&mut Work::new(u64::MAX), options, 4, || {
+            Cancellation::Poll(&poll)
+        })
+        .unwrap();
+    assert_eq!(third.to_bits(), first.to_bits());
+    assert_eq!(checks.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn graph_session_prepares_terms_only_after_routing_costs_are_live() {
+    use crate::sizeless::refinement::session::EdgeLengthSession;
+
+    let (positions, edges) = runtime_graph_geometry();
+    let (graph, bodies, order) = graph_with_bodies(&positions, &edges);
+    let refinement = Refinement::new(&graph, &bodies, order_from(&order)).unwrap();
+    let mut session = EdgeLengthSession::new(&refinement);
+    let mut work = Work::new(u64::MAX);
+    let cold = session.score_base(&refinement, &mut work).unwrap();
+    assert!(session.base.is_none());
+    assert!(session.topology.is_none());
+    let warm = session.score_base(&refinement, &mut work).unwrap();
+    assert_eq!(cold.to_bits(), warm.to_bits());
+    assert!(session.base.is_some());
+    assert!(session.topology.is_some());
+}
+
 struct InvariantPayload(Arc<AtomicBool>);
 
 impl fmt::Display for InvariantPayload {

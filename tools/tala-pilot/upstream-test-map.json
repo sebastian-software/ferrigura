@@ -453,6 +453,9 @@
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsReleasesScratchAfterPanic": [
     "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_releases_after_prior_context_panic"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelCacheRoundTrip": [
+    "sizeless::refinement::session::tests::checked::workers::graph_cache_keeps_the_entry_key_captured_before_lazy_routing_costs"
+  ],
   "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelSummationMatchesSequential": [
     "sizeless::refinement::session::tests::checked::workers::small_graph_scoring_matches_inline_at_the_source_processor_counts"
   ],

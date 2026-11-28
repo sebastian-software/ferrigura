@@ -44,6 +44,7 @@ const ROUTING_PADDING: f64 = 1000.0;
 #[derive(Clone, Copy)]
 struct GraphScoreOptions {
     node: NodeScoreOptions,
+    // An explicit Go abduction slice bypasses restored-child symmetry.
     restore_symmetry_children: bool,
 }
 
@@ -541,6 +542,7 @@ struct Refinement<'a> {
     edge_length_cache: session::PlacementCostCache,
     non_center_port_cost: Cell<f64>,
     crossing_cost: f64,
+    crossing_cost_used: Cell<bool>,
     compound: Option<Compound<'a>>,
     tree_members: Option<&'a [bool]>,
     tree_sentinels: Option<&'a [bool]>,
@@ -624,6 +626,7 @@ impl<'a> Refinement<'a> {
             loops,
             scorer,
             crossing_cost,
+            crossing_cost_used: Cell::new(false),
             compound: None,
             tree_members: None,
             tree_sentinels: None,
@@ -767,8 +770,11 @@ impl<'a> Refinement<'a> {
         let used = work.0.used();
         let sum = score_terms(work, &poll)?;
         let crossings = self.crossings_with_cancellation(work, cancellation)?;
-        poll.check().map_err(|_| Error::Cancelled)?;
         let value = self.finish_graph_score(sum, crossings).edge_length;
+        // The source derives CrossingCost before its final checkpoint, even
+        // when that last check rejects publication of the memoized score.
+        self.crossing_cost_used.set(true);
+        poll.check().map_err(|_| Error::Cancelled)?;
         self.edge_length_cache
             .store(hash, value, work.0.used() - used);
         Ok(value)

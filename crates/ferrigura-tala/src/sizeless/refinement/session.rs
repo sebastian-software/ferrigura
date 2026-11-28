@@ -101,8 +101,18 @@ impl EdgeLengthSession {
         rebase: bool,
         cancellation: Cancellation<'_>,
     ) -> Result<f64, Error> {
-        if !self.options.include_sizes || matches!(cancellation, Cancellation::Poll(_)) {
+        if !self.options.include_sizes
+            || matches!(cancellation, Cancellation::Poll(_))
+            || !refinement.routing_costs_ready()
+        {
             return refinement.score_with_options(work, self.options, cancellation);
+        }
+        let header = refinement.edge_length_options_header(self.options);
+        if self.hash_prefix[0] != header {
+            self.hash_prefix = vec![header];
+            self.topology = None;
+            self.base = None;
+            self.trial = None;
         }
         self.topology(refinement);
         let topology = self
@@ -242,6 +252,18 @@ impl Refinement<'_> {
         self.edge_length_options_header(NodeScoreOptions::sized(penalize_direction))
     }
 
+    fn cached_crossing_cost(&self) -> f64 {
+        if self.crossing_cost_used.get() {
+            self.crossing_cost
+        } else {
+            0.0
+        }
+    }
+
+    fn routing_costs_ready(&self) -> bool {
+        self.scorer.cached_turn_cost() != 0.0 && self.cached_crossing_cost() != 0.0
+    }
+
     pub(super) fn edge_length_options_header(&self, options: NodeScoreOptions) -> StateHash {
         StateHash::header(
             u8::from(options.include_sizes)
@@ -249,9 +271,9 @@ impl Refinement<'_> {
                 | (u8::from(options.penalize_direction) << 2),
             [
                 self.scorer.scoring_cell_size(),
-                self.scorer.turn_cost(),
+                self.scorer.cached_turn_cost(),
                 self.non_center_port_cost.get(),
-                self.crossing_cost,
+                self.cached_crossing_cost(),
             ],
         )
     }

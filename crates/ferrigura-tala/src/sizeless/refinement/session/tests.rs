@@ -26,6 +26,9 @@ fn live_score_session_matches_go_rebase_and_trial_crossings() {
         },
     )
     .unwrap();
+    // The pinned source fixture evaluates the graph once before opening
+    // the incremental session, so both routing coefficients are live.
+    refinement.score(&mut Work::new(u64::MAX)).unwrap();
     let mut session = EdgeLengthSession::new(&refinement);
     let mut session_work = Work::new(u64::MAX);
     let mut plain_work = Work::new(u64::MAX);
@@ -98,6 +101,9 @@ fn moving_or_resizing_nonincident_obstacles_invalidates_live_graph_terms() {
         },
     )
     .unwrap();
+    // The pinned source fixture evaluates the graph once before opening
+    // the incremental session, so both routing coefficients are live.
+    refinement.score(&mut Work::new(u64::MAX)).unwrap();
     let mut session = EdgeLengthSession::new(&refinement);
     for (x, y, width, pinned) in [
         (1600.0, 100.0, 40.0, 640.0),
@@ -167,6 +173,7 @@ fn placement_memo_survives_sessions_and_preserves_the_source_graph_key() {
     refinement.scorer.set_clusters(&[Some(member)]);
     let mut work = Work::new(u64::MAX);
     let baseline = {
+        refinement.score(&mut work).unwrap();
         let mut session = EdgeLengthSession::new(&refinement);
         let baseline = session.score_base(&refinement, &mut work).unwrap();
         for x in [420.0, 440.0, 460.0] {
@@ -252,6 +259,9 @@ fn graph_crossing_deltas_match_pinned_rebases_and_changes_on_both_edges() {
         },
     )
     .unwrap();
+    // The pinned source fixture evaluates the graph once before opening
+    // the incremental session, so both routing coefficients are live.
+    refinement.score(&mut Work::new(u64::MAX)).unwrap();
     let mut session = EdgeLengthSession::new(&refinement);
     let mut work = Work::new(u64::MAX);
     let rebase = [

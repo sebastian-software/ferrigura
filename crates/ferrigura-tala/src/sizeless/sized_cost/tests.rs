@@ -44,6 +44,7 @@ fn fixture(n: usize, incoming: &[bool]) -> EdgeCost {
         directions: Vec::new(),
         cell_size: 40.0,
         turn_cost: 1.0,
+        turn_cost_used: std::sync::atomic::AtomicBool::new(false),
         max_edge_length: 0.0,
         obstacle_order: (0..n).collect(),
         common_uncles: Vec::new(),
