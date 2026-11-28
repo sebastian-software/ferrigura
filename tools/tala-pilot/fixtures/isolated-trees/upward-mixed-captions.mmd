@@ -1,0 +1,12 @@
+flowchart BT
+  N0["a substantially wider destination box 0"]
+  N1["component 1"]
+  N2["component 2"]
+  N3["a substantially wider destination box 3"]
+  N4["component 4"]
+  N5["component 5"]
+  N1 -->|keep run 1 ready| N0
+  N0 --> N2
+  N3 -->|keep a longer caption for validation| N0
+  N4 --> N2
+  N0 -->|keep run 5 ready| N5

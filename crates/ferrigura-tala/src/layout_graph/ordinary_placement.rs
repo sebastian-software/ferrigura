@@ -9,7 +9,7 @@ use serde::Serialize;
 use super::cluster_workspace::{Capture, ClusterWorkspace};
 use super::leaf_clusters::Endpoint;
 use super::ordinary_trees::{TreeAttachment, place_ordinary_trees};
-use super::{Direction, LayoutGraph, Shape};
+use super::{Direction, LayoutGraph, OrientationTrial, Shape};
 use crate::go_rand::GoRand;
 use crate::ovg_seed::flat_search::{
     Appearance, BranchTopology, FixedPath, FlatSearch, MaterializedRoute, OrdinaryEdge,
@@ -20,7 +20,7 @@ use crate::route_output::Anchor;
 use crate::sizeless::{
     ClusterLink, ClusterMember, ClusterRefinement, PlacementOrder, RefinementSnapshot,
     RefinementStage, RefinementTopology, SizedCandidates, SizedStep, combine_flat_components,
-    direct_flat_component, first_sized_candidates_with_clusters,
+    direct_flat_component_for_trial, first_sized_candidates_with_clusters,
     optimize_sized_with_cluster_candidates, refine_component, sized_phase_snapshots_with_clusters,
 };
 use crate::{Edge, EdgeGeometry, Error, Graph, Layout, Node, NodeGeometry, Point};
@@ -685,11 +685,18 @@ pub(crate) fn place(
     synchronize_clusters(&mut component);
     observe(&component);
 
-    let trees = place_ordinary_trees(graph, &detached, &mut component, None, false)?;
+    let mut trees = place_ordinary_trees(graph, &detached, &mut component, None, false)?;
     observe(&component);
     let projection = Projection::new(graph, &component)?;
     let mut bodies = positions(&component)?;
-    direct_flat_component(&projection.graph, &mut bodies)?;
+    let axes = direct_flat_component_for_trial(
+        &projection.graph,
+        &mut bodies,
+        &mut OrientationTrial::default(),
+    )?;
+    for attachment in &mut trees.attachments {
+        attachment.mirror(axes);
+    }
     let mut components = [bodies];
     if !singleton {
         combine_flat_components(&projection.graph, &mut components)?;

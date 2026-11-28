@@ -41,11 +41,13 @@ if (values.ferrigura) {
     ['downward-tree', 'Bottom', 6],
     ['upward-tree-captions', 'Top', 6],
     ['wide-tree-captions', 'Left', 15],
+    ['upward-mixed-branches'],
+    ['upward-mixed-captions'],
   ]) {
     const source = fileURLToPath(new URL(`fixtures/isolated-trees/${name}.mmd`, import.meta.url));
     const input = execFileSync(resolve(values.ferrigura), ['measure', source], options);
     for (const seed of [1, 2, 3]) {
-      check(name, input, seed, [1, size, size - 1], false, direction);
+      if (size) check(name, input, seed, [1, size, size - 1], false, direction);
       if (values.cluster) checkFlatPlacement(name, input, seed);
     }
   }
@@ -195,7 +197,15 @@ function checkFlatPlacement(name, input, seed) {
   assert.deepEqual(nodePlacement, stages.get(7), `${label}: NodePlacement and owning order`);
   assert.deepEqual(cleanup, stages.get(19), `${label}: CleanupStuff`);
   assert.deepEqual(routingReady, stages.get(20), `${label}: Rescale`);
-  console.log(`${label} matched absolute NodePlacement, owning order, cleanup and rescale.`);
+  const { selectedRoutes } = nativeWorkspace('--ordinary-tree-routing', input, seed);
+  const actualRoutes = new Map(
+    selectedRoutes.map(({ edge, points }) => [routingReady.edges[edge].id, points])
+  );
+  const expectedRoutes = new Map(stages.get(21).edges.map(({ id, route }) => [id, route]));
+  assert.deepEqual(actualRoutes, expectedRoutes, `${label}: first EdgeRouting polylines`);
+  console.log(
+    `${label} matched absolute NodePlacement, owning order, cleanup, rescale and ${actualRoutes.size} routes.`
+  );
 }
 
 function checkCompoundPlacement(name, input, seed, groups, fanWitness) {
