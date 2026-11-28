@@ -7,7 +7,7 @@
 // internal/placementcost/axis.go and lib/geo/orientation.go.
 
 use super::super::precision_compare;
-use super::{Axis, Bounds, Refinement, TURN_PENALTY_MULTIPLIER, Work, end, start};
+use super::{Axis, Bounds, Refinement, Work, end, start};
 use crate::{Error, NodeGeometry, Point};
 
 const AXIS_ALIGNMENT_TOLERANCE: f64 = 1.0;
@@ -69,27 +69,18 @@ impl Refinement<'_> {
         Ok(())
     }
 
-    fn alignment_score(&self, work: &mut Work) -> Result<f64, Error> {
-        let mut score = self.score(work)?;
+    fn alignment_score(&mut self, work: &mut Work) -> Result<f64, Error> {
+        let score = self.score(work)?;
         let Some(compound) = &self.compound else {
             return Ok(score);
         };
-        const CENTER_PORT_MULTIPLIER: f64 = 0.04287499999999999;
-        let min_leaf = self
-            .nodes
-            .iter()
-            .zip(&compound.graph.nodes)
-            .filter(|(_, node)| node.children.is_empty())
-            .map(|(body, _)| body.width.min(body.height))
-            .fold(f64::INFINITY, f64::min);
-        let cost = (CENTER_PORT_MULTIPLIER * (self.scorer.turn_cost() / TURN_PENALTY_MULTIPLIER))
-            .max(min_leaf / 3.0);
         let frames: Vec<_> = compound
             .topology
             .container_order()
             .into_iter()
             .filter_map(|i| i.checked_sub(1))
             .collect();
+        let mut penalty = 0.0;
         for (i, &frame) in frames.iter().enumerate() {
             for &other in &frames[i + 1..] {
                 if compound.graph.nodes[frame].parent == compound.graph.nodes[other].parent {
@@ -99,12 +90,51 @@ impl Refinement<'_> {
                         && first.x != second.x
                         && first.y != second.y
                     {
-                        score += cost;
+                        // Go caches this weight on its first use, including a
+                        // trial alignment. Gap normalization resets only TurnCost.
+                        let cost = if let Some(cost) = self.non_center_port_cost {
+                            cost
+                        } else {
+                            let cost = self.container_alignment_weight(work)?;
+                            self.non_center_port_cost = Some(cost);
+                            cost
+                        };
+                        penalty += cost;
                     }
                 }
             }
         }
-        Ok(score)
+        Ok(score + penalty)
+    }
+
+    fn container_alignment_weight(&self, work: &mut Work) -> Result<f64, Error> {
+        const CENTER_PORT_MULTIPLIER: f64 = 0.04287499999999999;
+        let Some(compound) = &self.compound else {
+            return Err(Error::InvalidGraph);
+        };
+        if self.edges.is_empty() {
+            return Ok(0.0);
+        }
+        work.add(self.edges.len() + self.nodes.len())?;
+        let mut max_length = CONNECTED_NODE_GAP;
+        for &[source, target] in &self.edges {
+            max_length = max_length.max(
+                Bounds::from(&self.nodes[source]).distance_to(Bounds::from(&self.nodes[target])),
+            );
+        }
+        let minimum = self
+            .nodes
+            .iter()
+            .zip(&compound.graph.nodes)
+            .filter(|(_, node)| node.children.is_empty())
+            .map(|(body, _)| body.width.min(body.height))
+            .fold(f64::INFINITY, f64::min);
+        let edge_count = u32::try_from(self.edges.len()).map_err(|_| Error::WorkLimit)?;
+        let mut cost = CENTER_PORT_MULTIPLIER * f64::from(edge_count) * max_length;
+        if minimum.is_finite() {
+            cost = cost.max(minimum / 3.0);
+        }
+        Ok(cost)
     }
 
     fn alignment_delta(&self, from: usize, to: usize) -> Point {
