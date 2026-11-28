@@ -36,11 +36,20 @@ impl SnapshotError {
     }
 }
 
-#[derive(Default)]
 struct Queue<T> {
     seen: HashSet<T>,
     order: Vec<T>,
     cursor: usize,
+}
+
+impl<T> Default for Queue<T> {
+    fn default() -> Self {
+        Self {
+            seen: HashSet::new(),
+            order: Vec::new(),
+            cursor: 0,
+        }
+    }
 }
 
 impl<T: Copy + Eq + Hash> Queue<T> {
