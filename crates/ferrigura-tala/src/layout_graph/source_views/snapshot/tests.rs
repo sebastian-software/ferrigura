@@ -33,6 +33,7 @@ fn fixture(capacity: usize) -> GraphArena {
         nodes: vec![2],
         abductions: Vec::new(),
         arrangement: None,
+        ..ClusterView::default()
     });
     arena
         .tables

@@ -97,6 +97,7 @@ fn add_hubs_resolves_active_group_containers_before_the_raw_parent() {
                 nodes: vec![3],
                 abductions: Vec::new(),
                 arrangement: None,
+                ..ClusterView::default()
             });
             graph
                 .tables

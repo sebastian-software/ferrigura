@@ -123,6 +123,9 @@
   "internal/grouping/cluster_discovery_parity_test.go#TestClusterDiscoveryIndexPreservesSequenceNeighborRecovery": [
     "layout_graph::source_views::cluster_discovery::tests::discovery_recovers_the_first_sequence_abduction_from_live_incidence"
   ],
+  "internal/grouping/cluster_discovery_parity_test.go#TestClusterDiscoveryIndexRefreshesNeighborsAfterAcceptedCluster": [
+    "layout_graph::source_views::cluster_discovery::tests::accepted_cluster_updates_ordered_neighbors_including_asymmetric_observers"
+  ],
   "internal/grouping/clusters_atomicity_test.go#TestAddClustersPreservesExternalRandomConsumption": [
     "layout_graph::cluster_workspace::tests::preserves_external_random_consumption"
   ],

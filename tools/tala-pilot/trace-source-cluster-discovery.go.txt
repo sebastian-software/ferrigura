@@ -38,7 +38,7 @@ func TestPilotSourceClusterDiscovery(t *testing.T) {
 				edge.FromTableColumnIndex = &column
 			}
 		}
-		capturePilotClusterDiscovery(t, fmt.Sprintf("seed-%d", seed), graph, graph.Nodes, nil)
+		capturePilotClusterDiscovery(t, fmt.Sprintf("seed-%d", seed), graph, graph.Nodes, nil, false)
 	}
 
 	for _, leaky := range []bool{false, true} {
@@ -52,7 +52,7 @@ func TestPilotSourceClusterDiscovery(t *testing.T) {
 		} else {
 			graph.Connect(nodes[0], nodes[1])
 		}
-		capturePilotClusterDiscovery(t, fmt.Sprintf("leaky-%v", leaky), graph, nodes, nil)
+		capturePilotClusterDiscovery(t, fmt.Sprintf("leaky-%v", leaky), graph, nodes, nil, false)
 	}
 
 	graph := layoutgraph.NewGraph()
@@ -72,10 +72,20 @@ func TestPilotSourceClusterDiscovery(t *testing.T) {
 		},
 	}
 	graph.Sequences[sequence.Vessel] = sequence
-	capturePilotClusterDiscovery(t, "first-sequence-record-even-when-nil", graph, nodes, sequence)
+	capturePilotClusterDiscovery(t, "first-sequence-record-even-when-nil", graph, nodes, sequence, false)
+
+	graph = layoutgraph.NewGraph()
+	for slot := range 5 {
+		graph.AddNewNodeToContainer(nil, newNode(slot))
+	}
+	edge = graph.Connect(graph.Nodes[0], graph.Nodes[2])
+	legacyAddIncidentEdge(graph.Nodes[4], edge)
+	graph.Connect(graph.Nodes[2], graph.Nodes[3])
+	graph.Connect(graph.Nodes[1], graph.Nodes[2])
+	capturePilotClusterDiscovery(t, "accepted-cluster-and-asymmetric-observer", graph, slices.Clone(graph.Nodes), nil, true)
 }
 
-func capturePilotClusterDiscovery(t *testing.T, name string, graph *layoutgraph.Graph, nodes []*layoutgraph.Node, sequence *layoutgraph.Sequence) {
+func capturePilotClusterDiscovery(t *testing.T, name string, graph *layoutgraph.Graph, nodes []*layoutgraph.Node, sequence *layoutgraph.Sequence, form bool) {
 	t.Helper()
 	ids := map[*layoutgraph.Node]int{}
 	for slot, node := range nodes {
@@ -108,7 +118,7 @@ func capturePilotClusterDiscovery(t *testing.T, name string, graph *layoutgraph.
 	bodies, links, containers := []any{}, []any{}, []any{}
 	for _, node := range nodes {
 		bodies = append(bodies, map[string]any{
-			"dimensions": [2]float64{node.Width, node.Height}, "parent": nodeSlot(node.Container), "incident": flatEdges(node.Edges),
+			"dimensions": [2]float64{node.Width, node.Height}, "parent": nodeSlot(node.Container), "position": node.TopLeft, "incident": flatEdges(node.Edges),
 		})
 	}
 	for _, edge := range graph.Edges {
@@ -195,6 +205,58 @@ func capturePilotClusterDiscovery(t *testing.T, name string, graph *layoutgraph.
 		matches = append(matches, row)
 	}
 	expected := map[string]any{"containerOrder": flatNodes(order), "orderedNodes": flatNodes(arenaOrder), "rows": rows, "matches": matches, "used": guard.Used()}
+	if form {
+		cluster := &layoutgraph.Cluster{
+			Nodes: []*layoutgraph.Node{nodes[0], nodes[1]}, Graph: graph,
+			Arrangement: layoutgraph.Row, DesiredArrangement: layoutgraph.Row,
+		}
+		input["form"] = map[string]any{"members": []int{0, 1}, "vesselId": 100,
+			"arrangement": "Row", "padding": 0, "fixedSize": false}
+		cluster.Vessel = CreateVessel(cluster, 100)
+		AddCluster(graph, cluster)
+		edges, err := clusterIncidentEdges(cluster, index.infos, index.edgeOrder, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := abductClusterEdges(cluster, edges, guard); err != nil {
+			t.Fatal(err)
+		}
+		if err := index.refreshAfterClusterAbduction(graph, cluster, edges, guard); err != nil {
+			t.Fatal(err)
+		}
+		ids[cluster.Vessel] = len(nodes)
+		nodes = append(nodes, cluster.Vessel)
+		groups, incidence, endpoints, rebound, records := []any{}, [][]int{}, [][2]int{}, [][]any{}, []any{}
+		for _, n := range nodes {
+			var group any
+			if n.Cluster == cluster {
+				group = 0
+			}
+			groups = append(groups, group)
+			incidence = append(incidence, flatEdges(n.Edges))
+		}
+		for _, edge := range graph.Edges {
+			endpoints = append(endpoints, [2]int{ids[edge.From], ids[edge.To]})
+		}
+		for _, n := range arenaOrder {
+			neighbors := []any{}
+			for _, neighbor := range index.infos[n].neighbors {
+				neighbors = append(neighbors, nodeSlot(neighbor))
+			}
+			rebound = append(rebound, neighbors)
+		}
+		for _, a := range cluster.EdgeAbductions {
+			records = append(records, [3]any{edgeSlots[a.Edge],
+				[2]any{nodeSlot(a.OriginallyFrom), nodeSlot(a.OriginallyTo)},
+				[2]any{nodeSlot(a.CurrentFrom), nodeSlot(a.CurrentTo)}})
+		}
+		expected["formation"] = map[string]any{
+			"activeNodes": flatNodes(graph.Nodes), "members": flatNodes(cluster.Nodes), "owners": groups,
+			"incidence": incidence, "edgeEndpoints": endpoints, "abductions": records,
+			"vesselSize": [2]float64{cluster.Vessel.Width, cluster.Vessel.Height}, "vesselPosition": cluster.Vessel.TopLeft,
+			"neighbors": rebound, "used": guard.Used(),
+		}
+	}
 	body, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
 	if err != nil {
 		t.Fatal(err)

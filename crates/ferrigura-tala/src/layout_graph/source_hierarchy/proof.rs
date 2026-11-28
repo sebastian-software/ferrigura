@@ -138,7 +138,7 @@ pub(super) fn fixture(input: HierarchyCandidatesInput) -> Result<GraphArena, Err
             vessel: Some(vessel),
             nodes,
             abductions: Vec::new(),
-            arrangement: None,
+            ..ClusterView::default()
         });
         arena.clusters_mut(view).insert(vessel, id);
     }

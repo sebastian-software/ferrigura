@@ -182,6 +182,13 @@ impl CloneProjection<'_> {
                 nodes,
                 abductions: Vec::new(),
                 arrangement: record.arrangement,
+                desired_arrangement: record.desired_arrangement,
+                container: record
+                    .container
+                    .map(|node| self.resolve(node, work))
+                    .transpose()?,
+                padding: record.padding,
+                fixed_size: record.fixed_size,
             });
             self.target
                 .tables

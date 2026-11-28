@@ -52,6 +52,7 @@ fn reset_retires_vessels_and_keeps_survivor_and_incidence_order() {
                         current_to: Some(vessel),
                     },
                 ],
+                ..ClusterView::default()
             });
             graph
                 .tables
@@ -65,6 +66,7 @@ fn reset_retires_vessels_and_keeps_survivor_and_incidence_order() {
             nodes: Vec::new(),
             abductions: Vec::new(),
             arrangement: None,
+            ..ClusterView::default()
         });
         graph
             .containers_mut(root)

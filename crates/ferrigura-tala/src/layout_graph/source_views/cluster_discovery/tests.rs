@@ -185,3 +185,54 @@ fn discovery_excludes_a_container_only_when_its_descendant_edge_is_leaky() {
         assert_eq!(index.infos[&0].no_clustering, leaky);
     }
 }
+
+#[test]
+fn accepted_cluster_updates_ordered_neighbors_including_asymmetric_observers() {
+    use crate::layout_graph::{leaf_clusters::Arrangement, source_views::ClusterView};
+
+    let mut graph = arena(5, &[[0, 2], [2, 3], [1, 2]]);
+    let view = graph.root();
+    graph.ordered_graph.nodes[4].incident_edges.push(0);
+    let mut work = work();
+    let mut index = ClusterDiscovery::build(&graph, view, &[], &mut work).unwrap();
+    assert_eq!(index.infos[&2].neighbors, [Some(0), Some(3), Some(1)]);
+    assert_eq!(index.infos[&4].neighbors, [Some(0)]);
+
+    let cluster = graph
+        .install_cluster(
+            view,
+            100,
+            ClusterView {
+                nodes: vec![0, 1],
+                arrangement: Some(Arrangement::Row),
+                desired_arrangement: Some(Arrangement::Row),
+                ..ClusterView::default()
+            },
+        )
+        .unwrap();
+    let vessel = graph.cluster_records[cluster.0].vessel.unwrap();
+    let edges = index
+        .incident_edges(&graph.cluster_records[cluster.0].nodes, &mut work)
+        .unwrap();
+    graph
+        .abduct_cluster_edges(cluster, &edges, &mut work)
+        .unwrap();
+    index
+        .refresh_after_abduction(&graph, view, vessel, &edges, &mut work)
+        .unwrap();
+
+    let scan = |node: usize| {
+        let mut neighbors = Vec::new();
+        for &edge in &graph.ordered_graph.nodes[node].incident_edges {
+            let slot = adjacent(&graph.ordered_graph.edges[edge], node);
+            if !neighbors.contains(&Some(slot)) {
+                neighbors.push(Some(slot));
+            }
+        }
+        neighbors
+    };
+    assert_eq!(index.infos[&2].neighbors, scan(2));
+    assert_eq!(index.infos[&4].neighbors, scan(4));
+    assert_eq!(scan(2), [Some(vessel), Some(3)]);
+    assert_eq!(scan(4), [Some(vessel)]);
+}

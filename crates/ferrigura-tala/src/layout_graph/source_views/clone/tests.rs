@@ -361,6 +361,7 @@ fn clones_cluster_abductions_as_independent_owned_edge_records() {
             current_from: Some(2),
             current_to: Some(0),
         }],
+        ..ClusterView::default()
     });
 
     let mut cloned = original

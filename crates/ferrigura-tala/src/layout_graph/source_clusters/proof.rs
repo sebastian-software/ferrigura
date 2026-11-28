@@ -7,13 +7,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::layout_graph::{
     LayoutGraph, MAX_EDGES, MAX_NODES,
+    leaf_clusters::Arrangement,
     source_views::{
-        GraphArena, SequenceId, SequenceView, SourceEdgeAbduction,
+        ClusterView, GraphArena, SequenceId, SequenceView, SourceEdgeAbduction,
         cluster_discovery::ClusterDiscovery,
     },
 };
 use crate::limits::{Cancellation, MAX_TOPOLOGY_DEPTH, WorkError, WorkGuard};
-use crate::{Edge, Error, Graph, Node};
+use crate::{Edge, Error, Graph, Node, Point};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,11 +24,13 @@ pub struct ClusterDiscoveryRequest {
     containers: Vec<(Option<usize>, Vec<usize>)>,
     active_nodes: Vec<usize>,
     sequence: Option<SequenceInput>,
+    form: Option<FormationInput>,
 }
 
 #[derive(Deserialize)]
 struct NodeInput {
     dimensions: [f64; 2],
+    position: Option<Point>,
     parent: Option<usize>,
     incident: Vec<usize>,
 }
@@ -53,6 +56,31 @@ struct AbductionInput {
     current: [Option<usize>; 2],
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FormationInput {
+    members: Vec<usize>,
+    vessel_id: i64,
+    arrangement: Arrangement,
+    padding: f64,
+    fixed_size: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FormationCapture {
+    active_nodes: Vec<usize>,
+    members: Vec<usize>,
+    owners: Vec<Option<usize>>,
+    incidence: Vec<Vec<usize>>,
+    edge_endpoints: Vec<[usize; 2]>,
+    neighbors: Vec<Vec<Option<usize>>>,
+    abductions: Vec<(usize, [Option<usize>; 2], [Option<usize>; 2])>,
+    vessel_size: [f64; 2],
+    vessel_position: Option<Point>,
+    used: i64,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Capture {
@@ -61,6 +89,8 @@ struct Capture {
     rows: Vec<Row>,
     matches: Vec<Vec<bool>>,
     used: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    formation: Option<FormationCapture>,
 }
 
 #[derive(Serialize)]
@@ -98,6 +128,9 @@ pub fn cluster_discovery_checkpoint(
             .any(|edge| edge.endpoints.iter().any(|&slot| slot >= count))
         || input.containers.iter().any(|(parent, nodes)| {
             parent.is_some_and(|slot| slot >= count) || nodes.iter().any(|&slot| slot >= count)
+        })
+        || input.form.as_ref().is_some_and(|form| {
+            form.members.len() < 2 || form.members.iter().any(|&member| member >= count)
         })
         || input.sequence.as_ref().is_some_and(|sequence| {
             sequence.vessel >= count
@@ -185,6 +218,7 @@ pub fn cluster_discovery_checkpoint(
         record.id = i64::try_from(slot + 1).map_err(|_| Error::WorkLimit)?;
         record.parent = node.parent;
         record.incident_edges = node.incident;
+        arena.node_state[slot].top_left = node.position;
     }
     for (slot, edge) in input.edges.into_iter().enumerate() {
         let record = &mut arena.ordered_graph.edges[slot];
@@ -229,15 +263,16 @@ pub fn cluster_discovery_checkpoint(
     let order = arena.container_rdfs_order(root, None, || {
         guard.step().map_err(WorkError::into_layout_error)
     })?;
-    capture(&arena, &order, &mut guard)
+    capture(&mut arena, &order, input.form, &mut guard)
 }
 
 fn capture(
-    arena: &GraphArena,
+    arena: &mut GraphArena,
     order: &[usize],
+    form: Option<FormationInput>,
     guard: &mut WorkGuard<'_>,
 ) -> Result<Capture, Error> {
-    let index = ClusterDiscovery::build(arena, arena.root(), order, guard)?;
+    let mut index = ClusterDiscovery::build(arena, arena.root(), order, guard)?;
     let sorted = |entries: &HashSet<String>| {
         let mut result: Vec<_> = entries.iter().cloned().collect();
         result.sort_unstable();
@@ -285,11 +320,85 @@ fn capture(
                 .collect()
         })
         .collect();
+    let used = guard.used();
+    let formation = form
+        .map(|form| capture_formation(arena, &mut index, form, guard))
+        .transpose()?;
     Ok(Capture {
         container_order: order.to_vec(),
         ordered_nodes: index.ordered_nodes,
         rows,
         matches,
+        used,
+        formation,
+    })
+}
+
+fn capture_formation(
+    arena: &mut GraphArena,
+    index: &mut ClusterDiscovery,
+    form: FormationInput,
+    guard: &mut WorkGuard<'_>,
+) -> Result<FormationCapture, Error> {
+    let view = arena.root();
+    let cluster = arena.install_cluster(
+        view,
+        form.vessel_id,
+        ClusterView {
+            nodes: form.members,
+            arrangement: Some(form.arrangement),
+            desired_arrangement: Some(form.arrangement),
+            padding: form.padding,
+            fixed_size: form.fixed_size,
+            ..ClusterView::default()
+        },
+    )?;
+    let vessel = arena.cluster_records[cluster.0]
+        .vessel
+        .ok_or(Error::InvalidGraph)?;
+    let edges = index.incident_edges(&arena.cluster_records[cluster.0].nodes, guard)?;
+    arena.abduct_cluster_edges(cluster, &edges, guard)?;
+    index.refresh_after_abduction(arena, view, vessel, &edges, guard)?;
+    let record = &arena.cluster_records[cluster.0];
+    let body = &arena.ordered_graph.nodes[vessel];
+    Ok(FormationCapture {
+        active_nodes: arena.view(view).nodes.clone(),
+        members: record.nodes.clone(),
+        owners: arena
+            .node_state
+            .iter()
+            .map(|node| node.cluster.map(|id| id.0))
+            .collect(),
+        incidence: arena
+            .ordered_graph
+            .nodes
+            .iter()
+            .map(|node| node.incident_edges.clone())
+            .collect(),
+        edge_endpoints: arena
+            .ordered_graph
+            .edges
+            .iter()
+            .map(|edge| [edge.from, edge.to])
+            .collect(),
+        neighbors: index
+            .ordered_nodes
+            .iter()
+            .map(|node| index.infos[node].neighbors.clone())
+            .collect(),
+        abductions: record
+            .abductions
+            .iter()
+            .map(|a| {
+                (
+                    a.edge,
+                    [a.original_from, a.original_to],
+                    [a.current_from, a.current_to],
+                )
+            })
+            .collect(),
+        vessel_size: [body.width, body.height],
+        vessel_position: arena.node_state[vessel].top_left,
         used: guard.used(),
     })
 }

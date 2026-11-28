@@ -277,6 +277,7 @@ impl Inventory<'_, '_> {
                             .vessel
                             .ok_or(PreflightError::MissingRecord("cluster vessel"))?,
                     ))?;
+                    self.node(cluster.container)?;
                     self.nodes(&cluster.nodes)?;
                     self.queue_abductions(&cluster.abductions, &mut abductions)?;
                 }

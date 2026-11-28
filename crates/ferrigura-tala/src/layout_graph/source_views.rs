@@ -15,6 +15,7 @@ mod abduction;
 pub(super) use abduction::Endpoint;
 mod clone;
 pub(super) mod cluster_discovery;
+pub(super) mod cluster_formation;
 mod cluster_lifecycle;
 mod common_uncles;
 pub(crate) use clone::CloneError;
@@ -186,6 +187,10 @@ pub(crate) struct ClusterView {
     pub(crate) nodes: Vec<usize>,
     pub(crate) abductions: Vec<SourceEdgeAbduction>,
     pub(crate) arrangement: Option<Arrangement>,
+    pub(crate) desired_arrangement: Option<Arrangement>,
+    pub(crate) container: Option<usize>,
+    pub(crate) padding: f64,
+    pub(crate) fixed_size: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

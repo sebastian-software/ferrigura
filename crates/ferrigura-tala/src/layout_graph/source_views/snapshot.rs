@@ -348,7 +348,7 @@ impl GraphArena {
                     .get(slot)
                     .ok_or(SnapshotError::InvalidReference("cluster"))?;
                 objects.node(cluster.vessel, work)?;
-                objects.node(None, work)?;
+                objects.node(cluster.container, work)?;
                 objects.node_list(&cluster.nodes, work)?;
                 for index in 0..cluster.abductions.len() {
                     objects.abductions.record(
