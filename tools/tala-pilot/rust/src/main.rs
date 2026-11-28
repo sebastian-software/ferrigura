@@ -981,6 +981,44 @@ fn main() -> Result<(), Box<dyn Error>> {
                 )?;
             }
         }
+        Some("--reorder-duplicate-routes") => {
+            #[derive(Deserialize)]
+            struct Input {
+                graph: Graph,
+                layout: Layout,
+                #[serde(default)]
+                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+            }
+            let Input {
+                graph,
+                layout,
+                clusters,
+            } = serde_json::from_reader(input)?;
+            #[derive(Serialize)]
+            struct Capture {
+                #[serde(flatten)]
+                result: ferrigura_tala::compound::PositionedRouteOrdering,
+                polls: usize,
+            }
+            let polls = std::cell::Cell::new(0);
+            let poll = || {
+                polls.set(polls.get() + 1);
+                None
+            };
+            let result = ferrigura_tala::compound::reorder_positioned_duplicate_routes(
+                &graph,
+                layout,
+                &clusters,
+                ferrigura_tala::limits::Cancellation::Poll(&poll),
+            )?;
+            serde_json::to_writer(
+                output,
+                &Capture {
+                    result,
+                    polls: polls.get(),
+                },
+            )?;
+        }
         Some("--place-new-edge-labels") => {
             #[derive(Deserialize)]
             struct Input {
@@ -1028,7 +1066,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "--flat-refinement-snapshots, --measured-flat-refinement, --measured-split-flat-refinement, --ovg-seed, ",
                 "--ovg-edge-points, --ovg-boundary-points, --ovg-tunnels, --ovg-links, ",
                 "--candidate-score, --route-output, --raw-routes, --raw-route-flavors, --flat-routes, --flat-layout, --flat-layout-default, --edge-label-placement, ",
-                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-selected, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-route-positioned, --compound-finish-positioned, --compound-place-labels, --place-new-edge-labels, or no argument"
+                "--shared-label-obstacles, --finalize-routes, --simplify, --balance, --compound-layout, --compound-layout-selected, --compound-layout-default, --compound-rigid, --ranked-visibility, --ranked-linked-visibility, --compound-route-positioned, --compound-finish-positioned, --compound-place-labels, --place-new-edge-labels, --reorder-duplicate-routes, or no argument"
             )
             .into());
         }
