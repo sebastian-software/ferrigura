@@ -125,17 +125,64 @@ assert.equal(regressions.length, 18, 'Original Autolayout regression graph count
 assert.equal(new Set(regressions.map(({ name }) => name)).size, regressions.length);
 regressions.sort((left, right) => left.name.localeCompare(right.name));
 
+const fuzzSeeds = JSON.parse(await readFile(new URL('source-fuzz-seeds.json', import.meta.url), 'utf8'));
+const fuzzReceipts = await observeSourceTest(root, {
+  observer: 'trace-source-pipeline-seed-test.go.txt',
+  packageName: 'engine',
+  testPattern: '^FuzzAutolayout$',
+  sourceHooks: {
+    'graph_fuzzer_test.go': (source) => {
+      const before = 'before := roundTripGraph(ctx, t, graph)\n';
+      const after = '\t\troundTripGraph(ctx, t, graph)\n';
+      const start = '\tf.Fuzz(func(';
+      assert.equal(source.split(before).length, 2);
+      assert.equal(source.split(after).length, 2);
+      assert.equal(source.split(start).length, 2);
+      const additions = fuzzSeeds.map(([seed, ...sizes]) => {
+        assert.equal(sizes.length, 6);
+        const values = [`int64(${seed})`, ...sizes.map((value) => `uint8(${value})`)];
+        return `\tf.Add(${values.join(', ')})\n`;
+      }).join('');
+      return source
+        .replace(start, additions + start)
+        .replace(before, before + '\t\temitFerriguraFuzzGraph(t, ctx, "INPUT", config.seed, graph)\n')
+        .replace(after, after + '\t\temitFerriguraFuzzGraph(t, ctx, "OUTPUT", config.seed, graph)\n');
+    },
+  },
+});
+const fuzzGraphs = new Map();
+for (const line of fuzzReceipts) {
+  const receipt = /^FERRIGURA_FUZZ_GRAPH (INPUT|OUTPUT) (\S+) (-?\d+) (.+)$/.exec(line);
+  if (!receipt) continue;
+  const [, phase, name, seed, graph] = receipt;
+  const record = fuzzGraphs.get(name) ?? { seed };
+  assert.equal(record.seed, seed, name);
+  assert(!Object.hasOwn(record, phase), `${name} emitted ${phase} twice`);
+  record[phase] = graph;
+  fuzzGraphs.set(name, record);
+}
+assert.equal(fuzzGraphs.size, 6 + fuzzSeeds.length, 'Original and extended fuzz cases did not all run');
+const fuzz = [...fuzzGraphs.entries()].sort(([left], [right]) => left.localeCompare(right))
+  .map(([name, { seed, INPUT, OUTPUT }]) => {
+    assert(INPUT && OUTPUT, name);
+    return runCase(name, INPUT, parseGraph(OUTPUT), seed);
+  });
+
 assert(results.length > 0, 'No pinned source engine fixtures found');
 const exact = results.filter(({ status }) => status === 'ok').length;
 const exactSeeds = seeded.filter(({ status }) => status === 'ok').length;
 const exactRegressions = regressions.filter(({ status }) => status === 'ok').length;
-const report = { exact, total: results.length, results, exactSeeds, seeded, exactRegressions, regressions };
+const exactFuzz = fuzz.filter(({ status }) => status === 'ok').length;
+const report = {
+  exact, total: results.length, results, exactSeeds, seeded, exactRegressions, regressions, exactFuzz, fuzz,
+};
 if (reportPath) await writeFile(resolve(reportPath), JSON.stringify(report, null, 2) + '\n');
 console.log(`${exact}/${results.length} original engine pipeline golden graphs match.`);
 console.log(`${exactSeeds}/${seeded.length} original seeded engine fingerprints match.`);
 console.log(`${exactRegressions}/${regressions.length} historical Autolayout regressions match their same-architecture Go output.`);
-for (const row of [...results, ...seeded, ...regressions].filter(({ status }) => status !== 'ok')) {
+console.log(`${exactFuzz}/${fuzz.length} original and extended Autolayout fuzz seed graphs match.`);
+for (const row of [...results, ...seeded, ...regressions, ...fuzz].filter(({ status }) => status !== 'ok')) {
   console.log(`${row.name}: ${row.error ?? `${row.fields} fields, first at ${row.first[0]?.path}`}`);
 }
 process.exitCode = exact === results.length && exactSeeds === seeded.length
-  && exactRegressions === regressions.length ? 0 : 1;
+  && exactRegressions === regressions.length && exactFuzz === fuzz.length ? 0 : 1;

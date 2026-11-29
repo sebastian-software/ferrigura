@@ -270,3 +270,43 @@ fn source_pipeline_original_corpus_routes_within_calibrated_work() {
     assert_eq!(MAX_ROUTE_SEARCH_WORK, 120_000_000);
     println!("Native route search corpus: cases=34 flavor samples={sampled} peak={peak}");
 }
+
+#[test]
+fn source_pipeline_original_fuzz_corpus_matches_graph_and_codec_invariants() {
+    use serde_json::value::RawValue;
+
+    #[derive(serde::Deserialize)]
+    struct FuzzCase {
+        name: String,
+        seed: i64,
+        input: Box<RawValue>,
+        output: Value,
+    }
+
+    let cases: Vec<FuzzCase> = serde_json::from_str(include_str!("fixtures/fuzz.go.json")).unwrap();
+    assert_eq!(cases.len(), 38);
+    let round_trip = |graph: &RawValue, seed| {
+        let copy = SourcePipelineGraph {
+            graph: serde_json::from_str(graph.get()).unwrap(),
+            seed,
+            stage_count: Some(0),
+        };
+        let copied = run_source_pipeline_graph(copy).unwrap();
+        serde_json::from_str::<Value>(copied.get()).unwrap()
+    };
+    for case in cases {
+        let input = serde_json::from_str(case.input.get()).unwrap();
+        assert_matches_graph(&round_trip(&case.input, case.seed), &input, &case.name);
+
+        let request = SourcePipelineGraph {
+            graph: case.input,
+            seed: case.seed,
+            stage_count: None,
+        };
+        let after = run_source_pipeline_graph(request)
+            .unwrap_or_else(|error| panic!("{}: {error}", case.name));
+        let actual = serde_json::from_str(after.get()).unwrap();
+        assert_matches_graph(&actual, &case.output, &case.name);
+        assert_matches_graph(&round_trip(&after, case.seed), &actual, &case.name);
+    }
+}

@@ -462,6 +462,9 @@
   "internal/engine/autolayout_test.go#TestAutolayoutRegression": [
     "source_engine::pipeline_graph_proof::tests::source_pipeline_original_autolayout_regressions"
   ],
+  "internal/engine/graph_fuzzer_test.go#FuzzAutolayout": [
+    "source_engine::pipeline_graph_proof::tests::source_pipeline_original_fuzz_corpus_matches_graph_and_codec_invariants"
+  ],
   "internal/engine/layout_seed_regression_test.go#TestLayoutOutputAcrossSeeds": [
     "source_engine::pipeline_graph_proof::tests::source_pipeline_original_graphs_match_across_seeds"
   ],

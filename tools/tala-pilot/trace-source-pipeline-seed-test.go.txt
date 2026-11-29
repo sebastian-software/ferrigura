@@ -17,6 +17,14 @@ func emitFerriguraSeededGraph(fixture string, seed int64, graph []byte) {
 }
 
 func emitFerriguraRegressionGraph(t *testing.T, ctx context.Context, fixture string, seed int64, graph *layoutgraph.Graph) {
+	fmt.Printf("FERRIGURA_REGRESSION_GRAPH %s %d %s\n", fixture, seed, ferriguraEngineGraphJSON(t, ctx, graph))
+}
+
+func emitFerriguraFuzzGraph(t *testing.T, ctx context.Context, phase string, seed int64, graph *layoutgraph.Graph) {
+	fmt.Printf("FERRIGURA_FUZZ_GRAPH %s %s %d %s\n", phase, t.Name(), seed, ferriguraEngineGraphJSON(t, ctx, graph))
+}
+
+func ferriguraEngineGraphJSON(t *testing.T, ctx context.Context, graph *layoutgraph.Graph) []byte {
 	t.Helper()
 	serialized, err := graphjson.Serialize(ctx, graph)
 	if err != nil {
@@ -26,5 +34,5 @@ func emitFerriguraRegressionGraph(t *testing.T, ctx context.Context, fixture str
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Printf("FERRIGURA_REGRESSION_GRAPH %s %d %s\n", fixture, seed, payload)
+	return payload
 }
