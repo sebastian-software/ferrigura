@@ -249,3 +249,26 @@ func TestPilotOVGResourceOperations(t *testing.T) {
 	}
 	fmt.Printf("TALA_SOURCE_OVG_RESOURCES %s\n", payload)
 }
+
+func hashSourceOVGStageWork(digest *uint64, cells ...uint64) {
+	for _, cell := range cells {
+		*digest = (*digest ^ cell) * 1099511628211
+	}
+}
+
+func sourceOVGStageError(err error) uint64 {
+	switch {
+	case errors.Is(err, errRouteStageWorkLimit):
+		return 2
+	case errors.Is(err, errOVGResourceLimit):
+		return 1
+	case err == nil:
+		return 0
+	default:
+		panic(err)
+	}
+}
+
+func observeSourceOVGStageDigest(name string, count int, digest uint64) {
+	fmt.Printf("TALA_SOURCE_OVG_STAGE_WORK %s %d %016x\n", name, count, digest)
+}

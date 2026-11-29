@@ -2651,6 +2651,12 @@
   "internal/routing/ovg_port_direction_filter_test.go#TestOVGPortDirectionFilterChecksCancellation": [
     "layout_graph::source_views::route_stage::ovg::tests::port_direction::source_ovg_port_direction_filter_checks_cancellation"
   ],
+  "internal/routing/ovg_resource_stage_test.go#TestOVGBuildGuardBatchedStageMatchesPerStep": [
+    "layout_graph::source_views::route_stage::ovg::tests::source_ovg_batched_stage_matches_per_step"
+  ],
+  "internal/routing/ovg_stage_room_test.go#TestOVGBuildGuardBatchesAgainstCurrentStageRoom": [
+    "layout_graph::source_views::route_stage::ovg::tests::source_ovg_batches_against_current_stage_room"
+  ],
   "internal/routing/ovg_resource_test.go#TestOVGBuildLimitsPreserveSuccessfulOutputOrder": [
     "positioned_routes::tests::native_standalone_ovg_limits_preserve_successful_output_order"
   ],
