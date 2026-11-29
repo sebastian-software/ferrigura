@@ -242,3 +242,44 @@ func observeAuthoredPaintLayout(t *testing.T, ctx context.Context, g *d2graph.Gr
 	fmt.Printf("TALA_AUTHORED_PAINT %s\n", row)
 	return nil
 }
+
+func observeAuthoredFontLayout(t *testing.T, ctx context.Context, g *d2graph.Graph, seed int64) error {
+	t.Helper()
+	input := continuationInput(g)
+	before := make([]*d2graph.Scalar, 0, len(g.Objects))
+	for _, object := range g.Objects {
+		before = append(before, object.Style.FontSize)
+	}
+	err := d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}})
+	if err != nil {
+		return err
+	}
+	fonts := []continuationPacket{}
+	for i, object := range g.Objects {
+		var raw any
+		if object.Style.FontSize != nil {
+			raw = object.Style.FontSize.Value
+		}
+		fonts = append(fonts, continuationPacket{
+			"raw": raw, "automatic": object.HasLayoutFontSize(), "preserved": before[i] == object.Style.FontSize,
+			"box": [4]float64{object.TopLeft.X, object.TopLeft.Y, object.Width, object.Height},
+		})
+	}
+	paths := [][]*geo.Point{}
+	for _, edge := range g.Edges {
+		if edge.Route == nil {
+			paths = append(paths, []*geo.Point{})
+		} else {
+			paths = append(paths, edge.Route)
+		}
+	}
+	data, err := json.Marshal(continuationPacket{
+		"name": t.Name(), "input": input, "seed": seed,
+		"expected": continuationPacket{"fonts": fonts, "routes": paths},
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("TALA_AUTHORED_FONT %s\n", data)
+	return nil
+}

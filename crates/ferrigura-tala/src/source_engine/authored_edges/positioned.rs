@@ -21,6 +21,8 @@ use crate::{
 
 mod board;
 pub use board::{SourceBoardScenario, source_board_checkpoints};
+mod font;
+pub use font::{SourceAuthoredFontScenario, source_authored_font_checkpoints};
 mod layout;
 mod paint;
 pub use layout::{AuthoredLayoutScenario, source_authored_layout_checkpoints};

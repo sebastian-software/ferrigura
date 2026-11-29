@@ -380,6 +380,19 @@ impl BoundEdge<'_> {
 }
 
 impl AuthoredEdge {
+    pub(crate) fn is_plain_loop_on(&self, object: usize) -> bool {
+        [self.from.as_ref(), self.to.as_ref()].into_iter().all(
+            |endpoint| matches!(endpoint, Some(EdgeEndpoint::Object { slot }) if *slot == object),
+        ) && self.arrows[0] != self.arrows[1]
+            && self.heads.iter().all(Option::is_none)
+            && !self.has_classes
+            && self.label.is_empty()
+            && !self.has_tooltip
+            && !self.has_link
+            && !self.has_icon
+            && self.style.is_plain()
+    }
+
     pub(crate) fn permits_route_refinement(&self) -> bool {
         !self.has_icon
             && !self.has_tooltip

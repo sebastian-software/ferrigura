@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, d2talalayout/adapter_validate.go.
 
+use std::sync::{Arc, Mutex};
+
 use serde::{Deserialize, Deserializer, de};
 
 use super::{AuthoredObjectError as E, MAX_COORDINATE, paint};
@@ -39,10 +41,14 @@ pub(crate) struct AuthoredObjectGeometry {
     #[serde(default)]
     has_tooltip: bool,
     text_font_size: i64,
-    #[serde(default)]
-    layout_font_size: bool,
+    #[serde(default, rename = "layoutFontSize")]
+    serialized_layout_font: bool,
+    #[serde(skip)]
+    layout_font: Option<AssignedFont>,
     #[serde(default)]
     has_class: bool,
+    #[serde(default)]
+    has_classes: bool,
     shape: Option<String>,
     #[serde(default)]
     sql_shape: bool,
@@ -71,7 +77,7 @@ pub(super) struct AuthoredStyle {
     three_dee: Option<String>,
     multiple: Option<String>,
     font: Option<String>,
-    font_size: Option<Box<AuthoredFontScalar>>,
+    font_size: Option<AuthoredFontScalar>,
     font_color: Option<String>,
     animated: Option<String>,
     bold: Option<String>,
@@ -82,9 +88,31 @@ pub(super) struct AuthoredStyle {
     text_transform: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(transparent)]
-struct AuthoredFontScalar(String);
+#[derive(Clone, Debug, Deserialize)]
+#[serde(from = "String")]
+struct AuthoredFontScalar(Arc<Mutex<String>>);
+
+impl From<String> for AuthoredFontScalar {
+    fn from(value: String) -> Self {
+        Self(Arc::new(Mutex::new(value)))
+    }
+}
+
+impl AuthoredFontScalar {
+    fn value(&self) -> String {
+        self.0.lock().expect("font scalar lock").clone()
+    }
+
+    fn edit(&self, value: String) {
+        *self.0.lock().expect("font scalar lock") = value;
+    }
+}
+
+#[derive(Debug)]
+struct AssignedFont {
+    scalar: AuthoredFontScalar,
+    value: String,
+}
 
 pub(crate) struct AuthoredObjectUpdate {
     top_left: [f64; 2],
@@ -96,7 +124,7 @@ pub(crate) struct AuthoredObjectUpdate {
 
 enum AuthoredFontUpdate {
     InPlace(String),
-    Replacement(Box<AuthoredFontScalar>),
+    Replacement(AuthoredFontScalar),
 }
 
 /// Current authored D2 geometry after the layout transaction.
@@ -150,6 +178,17 @@ impl AuthoredObjectGeometry {
             stroke_width: width.map(|width| width.integer),
             stroke_width_offset: width.map_or(0.0, |width| width.tween_offset),
         }
+    }
+
+    pub(crate) fn is_plain_loop_text(&self) -> bool {
+        self.shape.as_deref() == Some("text")
+            && self.language.is_empty()
+            && self.label_position.is_none()
+            && !self.has_classes
+            && !self.has_icon
+            && !self.has_tooltip
+            && !self.has_link
+            && self.style.is_plain_except_font()
     }
 
     pub(crate) fn board_box(&self) -> Option<[f64; 4]> {
@@ -219,10 +258,10 @@ impl AuthoredObjectGeometry {
         let font = node.font_size.map(|size| {
             let value = size.to_string();
             let update = match &self.style.font_size {
-                Some(existing) if !self.layout_font_size || existing.0 == value => {
+                Some(existing) if !self.has_layout_font() || existing.value() == value => {
                     AuthoredFontUpdate::InPlace(value)
                 }
-                _ => AuthoredFontUpdate::Replacement(Box::new(AuthoredFontScalar(value))),
+                _ => AuthoredFontUpdate::Replacement(value.into()),
             };
             let mut size = i64::from(size);
             if self.has_class || self.sql_columns.is_some() {
@@ -256,14 +295,14 @@ impl AuthoredObjectGeometry {
                 AuthoredFontUpdate::InPlace(value) => {
                     self.style
                         .font_size
-                        .as_mut()
+                        .as_ref()
                         .expect("font scalar is unchanged before commit")
-                        .0 = value;
+                        .edit(value);
                 }
                 AuthoredFontUpdate::Replacement(value) => self.style.font_size = Some(value),
             }
             self.text_font_size = size;
-            self.layout_font_size = true;
+            self.mark_layout_font();
         }
     }
 
@@ -274,16 +313,58 @@ impl AuthoredObjectGeometry {
             label_position: self.label_position,
             label_size: self.label_size,
             icon_position: self.icon_position,
-            font_size: self.style.font_size.as_ref().map(|value| value.0.clone()),
-            layout_font_size: self.layout_font_size,
+            font_size: self.style.font_size.as_ref().map(AuthoredFontScalar::value),
+            layout_font_size: self.has_layout_font(),
         }
     }
 
     pub(crate) fn font_scalar_identity(&self) -> Option<*const ()> {
         self.style
             .font_size
-            .as_deref()
-            .map(|value| std::ptr::from_ref(value).cast())
+            .as_ref()
+            .map(|font| Arc::as_ptr(&font.0).cast())
+    }
+
+    fn has_layout_font(&self) -> bool {
+        let Some(current) = &self.style.font_size else {
+            return false;
+        };
+        self.layout_font
+            .as_ref()
+            .map_or(self.serialized_layout_font, |assigned| {
+                Arc::ptr_eq(&current.0, &assigned.scalar.0) && current.value() == assigned.value
+            })
+    }
+
+    fn mark_layout_font(&mut self) {
+        self.serialized_layout_font = false;
+        self.layout_font = self.style.font_size.as_ref().map(|scalar| AssignedFont {
+            scalar: scalar.clone(),
+            value: scalar.value(),
+        });
+    }
+
+    fn materialize_layout_font(&mut self) {
+        if self.serialized_layout_font {
+            self.mark_layout_font();
+        }
+    }
+
+    pub(crate) fn replace_font(&mut self, value: i64) {
+        self.materialize_layout_font();
+        self.style.font_size = Some(value.to_string().into());
+    }
+
+    pub(crate) fn edit_font(&mut self, value: i64) -> Option<()> {
+        self.materialize_layout_font();
+        self.style.font_size.as_ref()?.edit(value.to_string());
+        Some(())
+    }
+
+    pub(crate) fn share_font(&mut self, donor: &Self) -> Option<()> {
+        self.materialize_layout_font();
+        self.style.font_size = Some(donor.style.font_size.as_ref()?.clone());
+        Some(())
     }
 }
 
@@ -317,6 +398,36 @@ pub(super) fn paint_is_clear(value: Option<&str>) -> bool {
 }
 
 impl AuthoredStyle {
+    pub(super) fn is_plain_except_font(&self) -> bool {
+        self.opacity.is_none()
+            && [
+                &self.stroke,
+                &self.fill,
+                &self.fill_pattern,
+                &self.stroke_width,
+                &self.stroke_dash,
+                &self.border_radius,
+                &self.shadow,
+                &self.three_dee,
+                &self.multiple,
+                &self.font,
+                &self.font_color,
+                &self.animated,
+                &self.bold,
+                &self.italic,
+                &self.underline,
+                &self.filled,
+                &self.double_border,
+                &self.text_transform,
+            ]
+            .into_iter()
+            .all(Option::is_none)
+    }
+
+    pub(super) fn is_plain(&self) -> bool {
+        self.font_size.is_none() && self.is_plain_except_font()
+    }
+
     pub(super) fn step_opacity(&self) -> Option<StepOpacity> {
         self.opacity.as_ref().map(|opacity| {
             opacity
@@ -383,7 +494,7 @@ impl AuthoredStyle {
             multiple: scalar(&self.multiple),
             font: scalar(&self.font),
             font_size: self.font_size.as_ref().map(|value| SourceStyleScalar {
-                value: value.0.clone(),
+                value: value.value(),
             }),
             font_color: scalar(&self.font_color),
             animated: scalar(&self.animated),
@@ -440,13 +551,10 @@ impl AuthoredStyle {
         {
             return Err(E::InvalidOpacity);
         }
+        let font = self.font_size.as_ref().map(AuthoredFontScalar::value);
         for (raw, min, error) in [
             (self.stroke_width.as_deref(), 0, E::InvalidStrokeWidth),
-            (
-                self.font_size.as_ref().map(|value| value.0.as_str()),
-                1,
-                E::InvalidFontSize,
-            ),
+            (font.as_deref(), 1, E::InvalidFontSize),
         ] {
             if raw.is_some_and(|raw| {
                 raw.parse::<i64>().map_or(true, |value| {
@@ -536,10 +644,12 @@ impl AuthoredObjectGeometry {
     }
 
     pub(super) fn validate_after_constraints(&self, columns: &mut usize) -> Result<i32, E> {
-        let font_size = if self.has_class || self.sql_columns.is_some() {
-            self.text_font_size.wrapping_sub(HEADER_FONT_ADD)
-        } else {
-            self.text_font_size
+        let font_size = match &self.style.font_size {
+            Some(font) => font.value().parse().map_err(|_| E::InvalidFontSize)?,
+            None if self.has_class || self.sql_columns.is_some() => {
+                self.text_font_size.wrapping_sub(HEADER_FONT_ADD)
+            }
+            None => self.text_font_size,
         };
         if !(1..=i64::from(MAX_COORDINATE)).contains(&font_size) {
             return Err(E::EffectiveFontSizeRange);
@@ -588,7 +698,8 @@ impl AuthoredObjectGeometry {
         } else {
             None
         };
-        state.font_size = (self.style.font_size.is_none() || self.layout_font_size).then_some(font);
+        state.font_size =
+            (self.style.font_size.is_none() || self.has_layout_font()).then_some(font);
         state.invisible = self
             .style
             .opacity

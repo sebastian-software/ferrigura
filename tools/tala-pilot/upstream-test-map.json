@@ -2885,6 +2885,15 @@
   "refinement_test.go#TestOptionalSeedRefinementKeepsSelectedPlacementDespiteHigherScore": [
     "seed_selection::refinement::tests::optional_seed_refinement_keeps_selected_placement_despite_higher_score"
   ],
+  "prescale_font_test.go#TestPrescaleRetainsAuthoredFont": [
+    "source_engine::authored_edges::positioned::font::tests::source_prescale_keeps_authored_font_scalars_and_grows_density"
+  ],
+  "prescale_font_test.go#TestIsolatedTextLoopKeepsMeasuredSize": [
+    "source_engine::authored_edges::positioned::font::tests::source_isolated_text_loop_keeps_measured_size_and_routes"
+  ],
+  "prescale_font_test.go#TestRepeatedLayoutKeepsAutomaticFontsAdjustable": [
+    "source_engine::authored_edges::positioned::font::tests::source_repeated_layout_tracks_scalar_identity_and_previous_value"
+  ],
   "reroute_label_geometry_test.go#TestInvalidEdgeLabelPercentageIsRejectedAtomically": [
     "source_engine::authored_edges::positioned::layout::proof::reroute_labels::invalid_edge_label_percentages_leave_the_host_graph_unchanged"
   ],

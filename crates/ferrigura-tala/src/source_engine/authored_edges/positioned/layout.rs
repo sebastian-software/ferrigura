@@ -138,6 +138,11 @@ impl AuthoredPositionedGraph {
             .bind_source_authored_edges(&self.objects, &self.edges, order, false, cancellation)
             .map_err(edge_error)?;
         self.bind_source_paint(&mut arena, order, cancellation)?;
+        if self.has_plain_text_loop(order) {
+            let node = &mut arena.ordered_graph.nodes[0];
+            node.desired_width = Some(node.width);
+            node.desired_height = Some(node.height);
+        }
         let handles: Vec<_> = order
             .iter()
             .map(|handle| handle.expect("edge binding already validated"))
@@ -158,6 +163,32 @@ impl AuthoredPositionedGraph {
                 destinations,
             },
         ))
+    }
+
+    // D2 b463ea5, d2talalayout/seedgraph.go: a plain lone text loop keeps the
+    // measured size as a desired box before the input is shared across seeds.
+    fn has_plain_text_loop(&self, edge_order: &[Option<usize>]) -> bool {
+        let ([object], [Some(edge)], [node]) = (
+            self.objects.as_slice(),
+            edge_order,
+            self.graph.nodes.as_slice(),
+        ) else {
+            return false;
+        };
+        self.root_level == 0
+            && !self.is_partial_layout
+            && self.root_shape.as_deref() != Some("hierarchy")
+            && !node.label.is_empty()
+            && crate::layout_graph::source_views::plain_caption_spacing(&node.label)
+            && object.left.is_none()
+            && object.top.is_none()
+            && object.width.is_none()
+            && object.height.is_none()
+            && object
+                .geometry
+                .as_ref()
+                .is_some_and(|geometry| geometry.is_plain_loop_text())
+            && self.edges[*edge].is_plain_loop_on(0)
     }
 
     fn prepare_layout_patch(
