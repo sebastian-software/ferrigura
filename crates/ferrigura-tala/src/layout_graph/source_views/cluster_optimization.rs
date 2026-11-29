@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use super::{ClusterId, GraphArena, PlacementCandidate, PlacementTransactionOptions, ViewId};
 use crate::geometry::Box;
-use crate::graph_bounds::fixed_bounding_box_values;
+use crate::layout_graph::bounds::fixed_bounding_box_values;
 use crate::layout_graph::{
     Arrangement,
     geometry::{go_max, go_min, interval_gap},

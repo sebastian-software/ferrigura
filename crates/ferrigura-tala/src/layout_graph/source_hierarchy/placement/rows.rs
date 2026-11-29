@@ -4,7 +4,7 @@
 use super::super::super::{Direction, Shape};
 use super::crossing::CrossingScratch;
 use super::{Body, PlacementGraph, RankSlot};
-use crate::graph_bounds::{BoundsNode, bounding_box_values};
+use crate::layout_graph::bounds::{BoundsNode, bounding_box_values};
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::{Error, Point};
 

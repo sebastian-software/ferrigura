@@ -2,12 +2,18 @@
 // Replays TestPackValueBoundsMatchGraphbounds from D2 b463ea5,
 // internal/packing/bounds_test.go, against the production bounds kernels.
 
+use crate::Point;
+use crate::geometry::Box;
 use crate::go_rand::fixture_legacy::LegacyRand;
 use crate::label_geometry::{
     CaptionAlignment::{Far, Middle, Near},
     CaptionPosition::{Bottom, Inside, Left, Right, Top},
 };
+use crate::layout_graph::{
+    PackingDecoration, Shape, bounds::fixed_bounding_box_values, geometry::LoopExtents,
+};
 use crate::limits::{Cancellation, WorkErrorKind};
+use crate::node_shape::PortShape;
 
 use super::*;
 
@@ -305,6 +311,16 @@ fn fixed_bounds_preserve_aggregate_work_accounting() {
         (Point { x: 0.0, y: 0.0 }, Point { x: 70.0, y: 35.0 })
     );
     assert_eq!((guard.used, guard.finishes), (5, 3));
+
+    let mut fixed = nodes;
+    let origin = Point { x: -10.0, y: -8.0 };
+    fixed[0].fixed_origin = Some(origin);
+    let mut guard = CountingGuard::default();
+    assert_eq!(
+        fixed_bounding_box(&[0, 1], |index| fixed.get(index).copied(), &mut guard).unwrap(),
+        (origin, Point { x: 70.0, y: 35.0 })
+    );
+    assert_eq!((guard.used, guard.finishes), (4, 2));
 
     let nodes = [
         with_caption(placed(100.0, 100.0, 40.0, 30.0), Left(Middle), 80.0, 10.0),

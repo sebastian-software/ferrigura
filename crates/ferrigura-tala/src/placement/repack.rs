@@ -9,13 +9,16 @@ use std::collections::HashMap;
 
 use super::routed_inventory::spend;
 use super::{COMPONENT_GAP, TEMPORARY_OFFSET, Tile, corners};
-use crate::graph_bounds::{BoundsError, BoundsNode, bounding_box, fixed_bounding_box};
 use crate::initialize::placement_adjacency;
 use crate::layout_graph::geometry::{LoopExtents, go_min};
 use crate::layout_graph::{LayoutGraph, Shape};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::routing::loops_by_host;
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
+use crate::{
+    graph_bounds::{bounding_box, fixed_bounding_box},
+    layout_graph::bounds::{BoundsError, BoundsNode},
+};
 
 mod decorations;
 mod frame_score;

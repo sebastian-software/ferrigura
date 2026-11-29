@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::go_rand::GoRand;
 
-use crate::graph_bounds::bounding_box_values;
+use crate::layout_graph::bounds::bounding_box_values;
 use crate::layout_graph::source_views::route_stage::{
     graph::{RouteStageState, RoutingSnapshot},
     route_component::RoutedComponent,

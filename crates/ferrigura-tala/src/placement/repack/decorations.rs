@@ -9,7 +9,7 @@ use crate::limits::{WorkError, WorkGuard};
 use crate::node_shape::PortShape;
 use crate::{Error, NodeGeometry};
 
-use crate::graph_bounds::painted_outside_icon_size;
+use crate::layout_graph::bounds::painted_outside_icon_size;
 
 pub(super) struct DecorationFrame<'a> {
     graph: &'a LayoutGraph,

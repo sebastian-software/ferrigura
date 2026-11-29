@@ -23,6 +23,7 @@ const LABEL_PADDING: f64 = 5.0;
 
 mod ancestry;
 mod arrangement;
+pub(crate) mod bounds;
 pub use arrangement::Arrangement;
 pub(crate) mod body_movement;
 mod compound_placement;

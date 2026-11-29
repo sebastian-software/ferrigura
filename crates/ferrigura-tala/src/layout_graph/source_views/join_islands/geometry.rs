@@ -4,7 +4,7 @@
 use super::{GraphArena, IslandJoinGeometry, SharedJoinPositions, ViewId, box_center};
 use crate::{
     Error, Point,
-    graph_bounds::bounding_box_values,
+    layout_graph::bounds::bounding_box_values,
     limits::{WorkError, WorkGuard},
 };
 

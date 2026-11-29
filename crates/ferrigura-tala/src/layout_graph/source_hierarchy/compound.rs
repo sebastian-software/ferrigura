@@ -8,7 +8,7 @@ use super::{
     place_nodes_in_hierarchy, stage,
 };
 use crate::go_rand::GoRand;
-use crate::graph_bounds::bounding_box_values;
+use crate::layout_graph::bounds::bounding_box_values;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::layout_graph::source_views::{HierarchyId, HierarchyView, SnapshotError};
 use crate::layout_graph::{Direction, LayoutEdge, LayoutGraph, LayoutNode, Shape};

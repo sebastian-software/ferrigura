@@ -6,7 +6,7 @@ use super::{
     labels::{endpoint_label_top_left, route_label_top_left},
 };
 use crate::geometry::Box;
-use crate::graph_bounds::{
+use crate::layout_graph::bounds::{
     bounding_box_values, fixed_bounding_box_values, unrounded_fixed_bounding_box_values,
 };
 use crate::layout_graph::geometry::{go_max, go_min};

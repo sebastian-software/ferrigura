@@ -118,8 +118,8 @@ pub fn tala_package(module: &ModulePath) -> Option<Package> {
         ["layout_graph", "source_views", branch, ..] => source_view_package(branch),
         [
             "layout_graph",
-            "ancestry" | "arrangement" | "body_movement" | "edge_appearance" | "projected_geometry"
-            | "reachability" | "scope_order" | "step_paint",
+            "ancestry" | "arrangement" | "bounds" | "body_movement" | "edge_appearance"
+            | "projected_geometry" | "reachability" | "scope_order" | "step_paint",
             ..,
         ] => Some(LayoutGraph),
         ["layout_graph", "geometry", ..] => Some(Geometry),

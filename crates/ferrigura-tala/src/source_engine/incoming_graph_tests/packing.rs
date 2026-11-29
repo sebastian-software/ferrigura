@@ -5,7 +5,7 @@ use super::{GraphArena, SourceStartup, decode};
 use crate::{
     Point,
     geometry::Box,
-    graph_bounds::{bounding_box_values, fixed_bounding_box_values},
+    layout_graph::bounds::{bounding_box_values, fixed_bounding_box_values},
     limits::Cancellation,
     node_shape::D2ShapeKind,
     ovg_seed::flat_search::{Rectangle, trace_d2_shape_border},

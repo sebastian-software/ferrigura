@@ -9,7 +9,7 @@ use super::{
     GraphArena, PlacementCandidate, PlacementTransaction, PlacementTransactionOptions, ViewId,
 };
 use crate::geometry::Box;
-use crate::graph_bounds::bounding_box_values;
+use crate::layout_graph::bounds::bounding_box_values;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point};
 

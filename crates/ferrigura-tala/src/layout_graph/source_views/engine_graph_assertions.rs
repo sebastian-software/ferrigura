@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::GraphArena;
-use crate::graph_bounds::fixed_bounding_box_values;
+use crate::layout_graph::bounds::fixed_bounding_box_values;
 use crate::layout_graph::geometry::boxes_overlap;
 use crate::layout_graph::source_trees::source_fixture;
 use crate::node_shape::D2ShapeKind;

@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::graph_bounds::{BoundsNode, fixed_bounding_box_values};
 use crate::label_geometry::CaptionPosition;
+use crate::layout_graph::bounds::{BoundsNode, fixed_bounding_box_values};
 use crate::layout_graph::geometry::LoopExtents;
 use crate::layout_graph::{LayoutGraph, LayoutNode, Shape, geometry::finite_positioned_box};
 use crate::{Error, NodeGeometry, Point, valid_dimension};
