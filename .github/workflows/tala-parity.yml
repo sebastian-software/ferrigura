@@ -87,6 +87,14 @@ jobs:
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-cluster-flip.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare source placement scores, swap geometry, and transposition with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-placement-scoring.mjs .tala-reference
+          node tools/tala-pilot/check-source-swap-geometry.mjs .tala-reference
           node tools/tala-pilot/check-source-transpose.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare source step discovery and sequence geometry with Go
