@@ -9,6 +9,9 @@ use super::{EdgeDirection, Error, GraphArena, Preprocessing, TreeId, TreeStageEr
 use crate::Point;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
+mod captions;
+mod motion;
+
 const STAGE: &str = "PlaceTrees";
 
 fn direction_name(direction: EdgeDirection) -> &'static str {
@@ -270,19 +273,33 @@ impl Preprocessing<'_, '_, '_> {
     }
 
     fn tree_size(&mut self, root: TreeId) -> Result<usize, Error> {
+        let mut count = 0;
+        self.walk_tree_preorder(root, |_, _| {
+            count += 1;
+            Ok(())
+        })?;
+        Ok(count)
+    }
+
+    fn walk_tree_preorder(
+        &mut self,
+        root: TreeId,
+        mut visit: impl FnMut(&mut Self, TreeId) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         let mut pending = vec![root];
         let mut seen = HashSet::new();
         while let Some(tree) = pending.pop() {
             self.step()?;
-            if !seen.insert(tree) {
+            if !seen.insert(tree) || self.arena.tree_records.get(tree.0).is_none() {
                 return Err(Error::InvalidGraph);
             }
+            visit(self, tree)?;
             for index in (0..self.tree(tree).children.len()).rev() {
                 self.step()?;
                 pending.push(self.tree(tree).children[index]);
             }
         }
-        Ok(seen.len())
+        Ok(())
     }
 }
 

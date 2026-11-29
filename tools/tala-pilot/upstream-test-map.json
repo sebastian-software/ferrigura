@@ -1697,13 +1697,16 @@
     "layout_graph::source_trees::tests::sql_table_keeps_only_its_reachable_component"
   ],
   "internal/trees/invariants_test.go#TestPositionTreeEdgeLabelsRestoresOrientationOnError": [
-    "layout_graph::ordinary_trees::tests::failing_tree_caption_positioning_preserves_preexisting_orientation"
+    "layout_graph::ordinary_trees::tests::failing_tree_caption_positioning_preserves_preexisting_orientation",
+    "layout_graph::source_trees::placement::tests::source_tree_checks_bottom_spacing_and_restores_axes_on_caption_error"
   ],
   "internal/trees/invariants_test.go#TestPositionTreeEdgeLabelsValidatesBeforeMutation": [
-    "layout_graph::ordinary_trees::tests::tree_caption_positioning_validates_all_children_before_publication"
+    "layout_graph::ordinary_trees::tests::tree_caption_positioning_validates_all_children_before_publication",
+    "layout_graph::source_trees::placement::tests::source_tree_validates_bottom_geometry_before_mutating_any_caption"
   ],
   "internal/trees/invariants_test.go#TestValidateBottomOrientation": [
-    "layout_graph::ordinary_trees::tests::validate_bottom_orientation_rejects_the_child_above_the_parent_bottom"
+    "layout_graph::ordinary_trees::tests::validate_bottom_orientation_rejects_the_child_above_the_parent_bottom",
+    "layout_graph::source_trees::placement::tests::source_tree_checks_bottom_spacing_and_restores_axes_on_caption_error"
   ],
   "internal/trees/placement_correctness_test.go#TestPlacementTreesDoNotMergeDisconnectedSentinels": [
     "layout_graph::ordinary_trees::tests::placement_trees_do_not_merge_disconnected_sentinels",

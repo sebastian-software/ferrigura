@@ -33,6 +33,36 @@ impl GraphArena {
         Ok(nodes)
     }
 
+    /// Tree geometry charges every authored child visit individually and
+    /// lets its caller decide when to poll after a completed walk.
+    pub(crate) fn tree_placement_descendants(
+        &self,
+        view: ViewId,
+        root: usize,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Vec<usize>, WorkError> {
+        let mut pending = Vec::new();
+        let mut seen = HashSet::from([root]);
+        let mut result = Vec::new();
+        let push = |parent, pending: &mut Vec<_>, work: &mut WorkGuard<'_>| {
+            let before = pending.len();
+            self.push_children(view, Some(parent), true, pending);
+            for _ in before..pending.len() {
+                work.step()?;
+            }
+            Ok::<_, WorkError>(())
+        };
+        push(root, &mut pending, work)?;
+        while let Some((node, _)) = pending.pop() {
+            work.step()?;
+            if seen.insert(node) {
+                result.push(node);
+                push(node, &mut pending, work)?;
+            }
+        }
+        Ok(result)
+    }
+
     fn descendants(
         &self,
         view: ViewId,

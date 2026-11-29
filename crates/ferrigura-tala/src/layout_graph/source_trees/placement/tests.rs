@@ -4,8 +4,11 @@
 use serde_json::json;
 
 use super::*;
+use crate::layout_graph::Label;
 use crate::layout_graph::source_trees::{GraphArena, preprocess_trees, source_fixture};
+use crate::layout_graph::source_views::{EdgeLabelState, TreeView};
 use crate::limits::{Cancellation, MAX_PLACE_TREES_WORK_UNITS, WorkGuard};
+use crate::route_output::Anchor;
 
 type Link<'a> = (usize, usize, [&'a str; 2]);
 
@@ -54,6 +57,25 @@ const ATTACHED: [Link<'_>; 9] = [
 ];
 
 fn fixture(count: usize, links: &[Link<'_>], extract_only: bool) -> GraphArena {
+    let mut arena = authored_fixture(count, links);
+    let view = arena.root();
+    if extract_only {
+        let mut guard = work();
+        let trees = Preprocessing {
+            arena: &mut arena,
+            view,
+            work: &mut guard,
+        }
+        .extract_trees()
+        .unwrap();
+        arena.replace_trees(view, trees);
+    } else {
+        preprocess_trees(&mut arena, view, Cancellation::None).unwrap();
+    }
+    arena
+}
+
+fn authored_fixture(count: usize, links: &[Link<'_>]) -> GraphArena {
     let ids: Vec<_> = (1..=count).collect();
     let nodes: Vec<_> = ids
         .iter()
@@ -78,25 +100,10 @@ fn fixture(count: usize, links: &[Link<'_>], extract_only: bool) -> GraphArena {
     let input = serde_json::from_value(json!({
         "nodes": nodes, "edges": edges,
         "containers": if ids.is_empty() { json!([]) } else { json!([[null, ids]]) },
-        "sequences": [], "rootHierarchy": false, "extractOnly": extract_only,
+        "sequences": [], "rootHierarchy": false, "extractOnly": false,
     }))
     .unwrap();
-    let mut arena = source_fixture(&input).unwrap();
-    let view = arena.root();
-    if extract_only {
-        let mut guard = work();
-        let trees = Preprocessing {
-            arena: &mut arena,
-            view,
-            work: &mut guard,
-        }
-        .extract_trees()
-        .unwrap();
-        arena.replace_trees(view, trees);
-    } else {
-        preprocess_trees(&mut arena, view, Cancellation::None).unwrap();
-    }
-    arena
+    source_fixture(&input).unwrap()
 }
 
 fn work() -> WorkGuard<'static> {
@@ -348,4 +355,282 @@ fn failed_placement_after_reconnect_keeps_original_forest_and_order() {
     assert_eq!(super::super::proof::capture(&arena, view, 0), before);
     assert_eq!(points(&arena), old_positions);
     assert_eq!(arena.tree_records.len(), old_tree_count);
+}
+
+fn install_tree(arena: &mut GraphArena, parents: &[Option<(usize, usize)>]) {
+    arena.tree_records = parents
+        .iter()
+        .enumerate()
+        .map(|(node, parent)| TreeView {
+            node,
+            parent: parent.map(|(slot, _)| TreeId(slot)),
+            children: Vec::new(),
+            sentinel_edge: parent.map(|(_, slot)| slot),
+            orientation: None,
+        })
+        .collect();
+    for (child, parent) in parents.iter().enumerate() {
+        if let Some((root, _)) = parent {
+            arena.tree_records[*root].children.push(TreeId(child));
+        }
+    }
+}
+
+fn put_bodies(arena: &mut GraphArena, bodies: &[[f64; 4]]) {
+    for (slot, &[x, y, width, height]) in bodies.iter().enumerate() {
+        arena.node_state[slot].top_left = Some(Point { x, y });
+        arena.ordered_graph.nodes[slot].width = width;
+        arena.ordered_graph.nodes[slot].height = height;
+    }
+}
+
+fn bodies(arena: &GraphArena) -> Vec<[f64; 4]> {
+    arena
+        .ordered_graph
+        .nodes
+        .iter()
+        .zip(&arena.node_state)
+        .map(|(node, state)| {
+            let Point { x, y } = state.top_left.unwrap();
+            [x, y, node.width, node.height]
+        })
+        .collect()
+}
+
+const INITIAL_BODIES: [[f64; 4]; 5] = [
+    [7.25, 11.5, 24.0, 33.0],
+    [5.5, 90.25, 12.0, 16.0],
+    [41.75, 117.5, 10.0, 17.0],
+    [2.5, 180.25, 7.0, 9.0],
+    [13.25, 20.5, 2.0, 4.0],
+];
+
+fn motion_case() -> GraphArena {
+    let mut arena = authored_fixture(5, &[(1, 0, TRIANGLE), (0, 2, TRIANGLE), (1, 3, TRIANGLE)]);
+    let view = arena.root();
+    arena.view_mut(view).nodes.truncate(4);
+    arena.containers_mut(view).insert(None, vec![0, 1, 2, 3]);
+    arena.containers_mut(view).insert(Some(0), vec![4]);
+    arena.node_state[0].is_container = true;
+    arena.ordered_graph.nodes[4].parent = Some(0);
+    install_tree(
+        &mut arena,
+        &[None, Some((0, 0)), Some((0, 1)), Some((1, 2))],
+    );
+    put_bodies(&mut arena, &INITIAL_BODIES);
+    for (slot, edge) in arena.ordered_graph.edges.iter_mut().enumerate() {
+        edge.label = Some(Label {
+            text: "label".into(),
+            width: 25.0,
+            height: 12.0,
+        });
+        edge.min_height = 20.0;
+        edge.min_width = 34.0;
+        arena.edge_labels.insert(
+            slot,
+            EdgeLabelState {
+                anchor: Some(Anchor::OutsideBottomCenter),
+                percentage: 0.17,
+                fixed: false,
+            },
+        );
+    }
+    arena
+}
+
+#[test]
+fn source_tree_axes_motion_translates_live_owned_descendants_and_charges_each_visit() {
+    let a = INITIAL_BODIES;
+    for (direction, work_by_phase, inverted) in [
+        (Direction::Bottom, [7, 7, 7, 12], a),
+        (
+            Direction::Top,
+            [7, 21, 35, 40],
+            [
+                [-31.25, -44.5, 24.0, 33.0],
+                [-17.5, -106.25, 12.0, 16.0],
+                [-51.75, -134.5, 10.0, 17.0],
+                [-9.5, -189.25, 7.0, 9.0],
+                [-25.25, -35.5, 2.0, 4.0],
+            ],
+        ),
+        (
+            Direction::Left,
+            [7, 35, 63, 68],
+            [
+                [-44.5, -31.25, 33.0, 24.0],
+                [-106.25, -17.5, 16.0, 12.0],
+                [-134.5, -51.75, 17.0, 10.0],
+                [-189.25, -9.5, 9.0, 7.0],
+                [-38.5, -22.25, 2.0, 4.0],
+            ],
+        ),
+        (
+            Direction::Right,
+            [7, 21, 35, 40],
+            [
+                [11.5, 7.25, 33.0, 24.0],
+                [90.25, 5.5, 16.0, 12.0],
+                [117.5, 41.75, 17.0, 10.0],
+                [180.25, 2.5, 9.0, 7.0],
+                [17.5, 16.25, 2.0, 4.0],
+            ],
+        ),
+    ] {
+        let mut arena = motion_case();
+        let view = arena.root();
+        let mut guard = work();
+        let mut stage = Preprocessing {
+            arena: &mut arena,
+            view,
+            work: &mut guard,
+        };
+        let root = TreeId(0);
+        stage.set_orientation(root, direction).unwrap();
+        assert_eq!(stage.work.used(), work_by_phase[0]);
+        assert!(
+            stage
+                .arena
+                .tree_records
+                .iter()
+                .all(|tree| tree.orientation == Some(direction))
+        );
+        stage.invert_orientation_to_bottom(root, direction).unwrap();
+        assert_eq!(bodies(stage.arena), inverted);
+        assert_eq!(stage.work.used(), work_by_phase[1]);
+        stage.invert_orientation_to_bottom(root, direction).unwrap();
+        assert_eq!(bodies(stage.arena), INITIAL_BODIES);
+        assert_eq!(stage.work.used(), work_by_phase[2]);
+        stage
+            .offset_subtree(TreeId(1), Point { x: -5.25, y: 30.75 })
+            .unwrap();
+        assert_eq!(
+            bodies(stage.arena),
+            [
+                a[0],
+                [0.25, 121.0, 12.0, 16.0],
+                a[2],
+                [-2.75, 211.0, 7.0, 9.0],
+                a[4]
+            ]
+        );
+        assert_eq!(stage.work.used(), work_by_phase[3]);
+    }
+}
+
+#[test]
+fn source_tree_caption_side_percentage_and_work_match_go_in_all_axes() {
+    for (direction, label, [attached, isolated]) in [
+        (Direction::Bottom, Anchor::UnlockedTop, [8, 17]),
+        (Direction::Top, Anchor::UnlockedTop, [36, 45]),
+        (Direction::Left, Anchor::UnlockedBottom, [64, 73]),
+        (Direction::Right, Anchor::UnlockedBottom, [36, 45]),
+    ] {
+        for (is_isolated, expected_work) in [(false, attached), (true, isolated)] {
+            let mut arena = motion_case();
+            let view = arena.root();
+            let mut guard = work();
+            let mut stage = Preprocessing {
+                arena: &mut arena,
+                view,
+                work: &mut guard,
+            };
+            let root = TreeId(0);
+            stage.set_orientation(root, direction).unwrap();
+            stage.invert_orientation_to_bottom(root, direction).unwrap();
+            let before = bodies(stage.arena);
+            let used = stage.work.used();
+            stage.position_tree_edge_labels(root, is_isolated).unwrap();
+            assert_eq!(bodies(stage.arena), before);
+            assert_eq!(stage.work.used() - used, expected_work);
+            let expected = if is_isolated {
+                [
+                    (label, -0.039_719_626_168_224_3),
+                    (label, 0.885_572_139_303_482_6),
+                ]
+            } else {
+                [(Anchor::OutsideBottomCenter, 0.17); 2]
+            };
+            for (slot, (anchor, percentage)) in expected.into_iter().enumerate() {
+                let label = stage.arena.edge_labels[&slot];
+                assert_eq!((label.anchor, label.percentage), (Some(anchor), percentage));
+            }
+            let label = stage.arena.edge_labels[&2];
+            assert_eq!(
+                (label.anchor, label.percentage),
+                (Some(Anchor::UnlockedMiddle), 0.5)
+            );
+        }
+    }
+}
+
+#[test]
+fn source_tree_validates_bottom_geometry_before_mutating_any_caption() {
+    let mut arena = authored_fixture(3, &[(1, 0, TRIANGLE), (2, 0, TRIANGLE)]);
+    let view = arena.root();
+    install_tree(&mut arena, &[None, Some((0, 0)), Some((0, 1))]);
+    put_bodies(
+        &mut arena,
+        &[
+            [0.0, 0.0, 10.0, 10.0],
+            [0.0, 20.0, 10.0, 10.0],
+            [20.0, 5.0, 10.0, 10.0],
+        ],
+    );
+    arena.tree_records[0].orientation = Some(Direction::Bottom);
+    arena.ordered_graph.edges[0].label = Some(Label {
+        text: String::new(),
+        width: 0.0,
+        height: 0.0,
+    });
+    arena.ordered_graph.edges[0].min_height = 10.0;
+    let mut guard = work();
+    let mut stage = Preprocessing {
+        arena: &mut arena,
+        view,
+        work: &mut guard,
+    };
+    assert!(matches!(
+        stage.position_tree_edge_labels(TreeId(0), true),
+        Err(Error::InvalidGraph)
+    ));
+    assert_eq!(
+        stage.arena.edge_labels.get(&0).copied().unwrap_or_default(),
+        EdgeLabelState::default()
+    );
+}
+
+#[test]
+fn source_tree_checks_bottom_spacing_and_restores_axes_on_caption_error() {
+    let mut arena = authored_fixture(2, &[]);
+    let view = arena.root();
+    install_tree(&mut arena, &[None, Some((0, 0))]);
+    put_bodies(
+        &mut arena,
+        &[[0.0, 0.0, 10.0, 10.0], [0.0, 20.0, 10.0, 10.0]],
+    );
+    let mut guard = work();
+    let mut stage = Preprocessing {
+        arena: &mut arena,
+        view,
+        work: &mut guard,
+    };
+    stage.validate_bottom_orientation(TreeId(0)).unwrap();
+    stage.arena.node_state[1].top_left.as_mut().unwrap().y = 5.0;
+    assert!(matches!(
+        stage.validate_bottom_orientation(TreeId(0)),
+        Err(Error::InvalidGraph)
+    ));
+
+    put_bodies(
+        stage.arena,
+        &[[10.0, 20.0, 10.0, 20.0], [10.0, 20.0, 6.0, 8.0]],
+    );
+    stage.arena.tree_records[0].orientation = Some(Direction::Right);
+    let before = bodies(stage.arena);
+    assert!(matches!(
+        stage.position_tree_edge_labels(TreeId(0), true),
+        Err(Error::InvalidGraph)
+    ));
+    assert_eq!(bodies(stage.arena), before);
 }
