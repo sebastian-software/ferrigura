@@ -139,7 +139,7 @@ impl GraphArena {
         Ok(total)
     }
 
-    fn raw_scoring_depth(&self, node: usize) -> usize {
+    pub(super) fn raw_scoring_depth(&self, node: usize) -> usize {
         let mut depth = 1;
         let mut next = self.ordered_graph.nodes[node].parent;
         while let Some(slot) = next {
@@ -149,7 +149,7 @@ impl GraphArena {
         depth
     }
 
-    fn source_axis_score(&self, nodes: &[usize]) -> f64 {
+    pub(super) fn source_axis_score(&self, nodes: &[usize]) -> f64 {
         let area = |node| self.node_box(node).expect("source axis node exists");
         match nodes {
             [] | [_] => return 1.0,
@@ -270,7 +270,7 @@ fn facing_compass(facing: Facing) -> Option<i8> {
     }
 }
 
-fn coalesce_direction(compass: Option<i8>, preferred: Option<i8>) -> Option<i8> {
+pub(super) fn coalesce_direction(compass: Option<i8>, preferred: Option<i8>) -> Option<i8> {
     match (preferred, compass) {
         (Some(-2), Some(-3 | -1))
         | (Some(2), Some(1 | 3))
@@ -280,11 +280,11 @@ fn coalesce_direction(compass: Option<i8>, preferred: Option<i8>) -> Option<i8> 
     }
 }
 
-fn opposite(orientation: i8) -> i8 {
+pub(super) fn opposite(orientation: i8) -> i8 {
     (orientation + 7).rem_euclid(8) - 3
 }
 
-fn direction_delta(preferred: i8, compass: i8, directed: bool) -> f64 {
+pub(super) fn direction_delta(preferred: i8, compass: i8, directed: bool) -> f64 {
     let mut delta = compass - preferred;
     if delta > 4 {
         delta -= 8;
@@ -321,4 +321,4 @@ fn placement_point_distance(first: Point, second: Point) -> f64 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

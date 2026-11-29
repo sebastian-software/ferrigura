@@ -10,7 +10,9 @@ use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 mod columns;
 mod flow;
 pub use flow::proof::{SourceFlowScenario, source_flow_checkpoints};
+mod positioned;
 mod prepare;
+mod routes;
 mod sizeless;
 
 const TURN_PENALTY_MULTIPLIER: f64 = 0.125;
@@ -47,6 +49,41 @@ impl SourceEdgeLengthOptions<'_> {
 }
 
 impl GraphArena {
+    pub(crate) fn source_node_edge_length(
+        &mut self,
+        node: usize,
+        options: SourceEdgeLengthOptions<'_>,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, WorkError> {
+        let poll = ScoringPoll::new(cancellation)?;
+        self.source_node_edge_length_polled(node, options, &poll)
+    }
+
+    pub(crate) fn source_nodes_edge_length(
+        &mut self,
+        nodes: &[usize],
+        options: SourceEdgeLengthOptions<'_>,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, WorkError> {
+        if !options.include_node_sizes {
+            return self.source_sizeless_nodes_edge_length(nodes, options, cancellation);
+        }
+        self.source_positioned_nodes_edge_length(nodes, options, cancellation)
+    }
+
+    fn source_node_edge_length_polled(
+        &mut self,
+        node: usize,
+        options: SourceEdgeLengthOptions<'_>,
+        poll: &ScoringPoll<'_>,
+    ) -> Result<f64, WorkError> {
+        if options.include_node_sizes {
+            self.source_positioned_node_edge_length(node, options, poll)
+        } else {
+            self.source_sizeless_node_edge_length(node, options, poll)
+        }
+    }
+
     pub(crate) fn source_sizeless_edge_length(
         &mut self,
         view: ViewId,

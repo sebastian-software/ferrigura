@@ -442,3 +442,107 @@ func TestPilotSourceEndpointCaptionByteLength(t *testing.T) {
 		}
 	}
 }
+
+func ferriguraSourcePositionedScore(caseIndex int) (*layoutgraph.Graph, EdgeLengthOptions) {
+	if caseIndex < 12 {
+		g, opts := ferriguraSourceSizeless(caseIndex)
+		opts.IncludeNodeSizes = true
+		opts.EnforceMinimumGap = caseIndex%3 == 2
+		g.Nodes[1].SetContainer(true)
+		if caseIndex == 6 {
+			c := g.Clusters[g.Nodes[0]]
+			c.Nodes = []*layoutgraph.Node{g.Nodes[8]}
+			g.Nodes[8].Cluster = c
+		}
+		if caseIndex == 7 {
+			c := g.Clusters[g.Nodes[0]]
+			c.Nodes = []*layoutgraph.Node{g.Nodes[2]}
+		}
+		return g, opts
+	}
+	offsets := [10][2]float64{{185.3, 6.3}, {-181.22, 8.75}, {190, 170}, {-180.2, 167.3}, {-170.9, -156}, {178, -167.1}, {9.3, 163.87}, {-7.43, -201.2}, {183.7, 52.35}, {-6.7, 135.51}}
+	delta := offsets[caseIndex-12]
+	g := layoutgraph.NewGraph()
+	geometry := [7][4]float64{{5.3, -4.25, 73.6, 75.5}, {delta[0], delta[1], 78.73, 59.3}, {40, 52, 31.5, 28.7}, {106, 33.25, 30.4, 39.3}, {-20, 87.2, 39.2, 20.1}, {118, 118, 20, 20}, {92, -37, 50.5, 65.125}}
+	nodes := make([]*layoutgraph.Node, len(geometry))
+	for i, b := range geometry {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), b[2], b[3])
+		node.TopLeft = geo.NewPoint(b[0], b[1])
+		nodes[i] = node
+		var parent *layoutgraph.Node
+		if caseIndex == 17 && (i == 4 || i == 5) {
+			parent = nodes[3]
+		}
+		if caseIndex == 17 && i == 3 {
+			node.SetContainer(true)
+		}
+		if caseIndex == 18 && i < 2 {
+			node.SetContainer(true)
+		}
+		if caseIndex >= 19 && i < 3 {
+			node.SetShape("Table")
+			node.SetNumColumns(3)
+		}
+		g.AddNewNodeToContainer(parent, node)
+	}
+	edge := g.Connect(nodes[0], nodes[1])
+	if caseIndex%2 == 0 {
+		edge.TargetArrowhead = "triangle"
+	} else {
+		edge.SourceArrowhead = "triangle"
+	}
+	if caseIndex == 13 {
+		g.Directions[nil] = geo.Top
+		edge.TargetArrowhead = edge.SourceArrowhead
+	}
+	texts := []string{"猫", "猫猫", "abcd", "abc"}
+	if caseIndex >= 14 && caseIndex <= 17 {
+		edge.TargetArrowheadLabel = &layoutgraph.Label{Text: texts[caseIndex-14], Width: 35, Height: 10}
+	}
+	if caseIndex == 21 {
+		edge.Label = &layoutgraph.Label{Text: "l", Width: 30, Height: 10}
+		g.Connect(nodes[1], nodes[0]).Label = edge.Label
+		g.Connect(nodes[0], nodes[1]).Label = edge.Label
+		g.Connect(nodes[0], nodes[2])
+	}
+	col := [3]int{0, 1, 2}
+	if caseIndex >= 19 {
+		edge.FromTableColumnIndex = &col[0]
+		edge.ToTableColumnIndex = &col[2]
+		if caseIndex == 20 {
+			edge.ToTableColumnIndex = nil
+		}
+		if caseIndex >= 21 {
+			e := g.Connect(nodes[2], nodes[1])
+			e.FromTableColumnIndex = &col[2]
+			e.ToTableColumnIndex = &col[1]
+		}
+	}
+	g.ComputeCellSize()
+	return g, EdgeLengthOptions{IncludeNodeSizes: true, PenalizeDirection: caseIndex%4 != 0, EnforceMinimumGap: caseIndex%3 == 0}
+}
+
+func TestPilotSourcePositionedNodeEdgeLength(t *testing.T) {
+	float := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	for i := 0; i < 22; i++ {
+		graph, _ := ferriguraSourcePositionedScore(i)
+		for slot := range graph.Nodes {
+			g, opts := ferriguraSourcePositionedScore(i)
+			context := &ferriguraSourceScorePoll{Context: context.Background()}
+			value, err := NodeEdgeLength(context, g.Nodes[slot], opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for stop := 1; stop <= context.checks; stop++ {
+				fixture, costOptions := ferriguraSourcePositionedScore(i)
+				guard := &ferriguraSourceScorePoll{Context: context.Context, stop: stop}
+				canceled, err := NodeEdgeLength(guard, fixture.Nodes[slot], costOptions)
+				if err == nil || canceled != 0 || guard.checks != stop {
+					t.Fatalf("fixture %d node %d checkpoint %d: %g %v", i, slot, stop, canceled, err)
+				}
+			}
+			routing := g.RoutingCosts()
+			fmt.Printf("TALA_SOURCE_SCORE_POSITIONED [%d,%d,%q,%q,%q,%d]\n", i, slot, float(value), float(routing.Turn), float(routing.Crossing), context.checks)
+		}
+	}
+}

@@ -10,7 +10,9 @@ use super::*;
 use crate::layout_graph::Direction;
 use crate::limits::{CancelReason, WorkErrorKind};
 
-fn sized_input(case: usize) -> (GraphArena, SourceEdgeLengthOptions<'static>) {
+pub(in crate::layout_graph::source_views::scoring) fn sized_input(
+    case: usize,
+) -> (GraphArena, SourceEdgeLengthOptions<'static>) {
     let (mut arena, _, mut options) = setup(case);
     options.include_node_sizes = false;
     let root = arena.root();
