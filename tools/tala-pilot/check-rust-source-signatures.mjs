@@ -250,11 +250,16 @@ export const sourceSignatureCases = Object.freeze(Object.keys(cases));
 export function verifySourceSignatures(root, names, build) {
   if (!names.length) return { controls: 0, rejections: 0 };
   const probes = names.flatMap((name) => cases[name]);
-  const source = join(root, 'crates/ferrigura-tala/src');
+  const crateDirectory = join(root, 'crates/ferrigura-tala');
+  const source = join(crateDirectory, 'src');
   const owners = [...new Set(probes.map(({ owner }) => owner))];
   const { scratch, compiler, host, artifacts, targetDependencies, dependencies, options } = build;
-  const overlay = join(scratch, 'source');
-  mkdirSync(overlay);
+  const overlayCrate = join(scratch, 'source');
+  const overlay = join(overlayCrate, 'src');
+  mkdirSync(overlay, { recursive: true });
+  for (const entry of readdirSync(crateDirectory)) {
+    if (entry !== 'src') symlinkSync(join(crateDirectory, entry), join(overlayCrate, entry));
+  }
   for (const entry of readdirSync(source)) {
     if (owners.includes(entry)) continue;
     const original = join(source, entry);
