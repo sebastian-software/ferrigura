@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func observeOVGStorageUnchecked(ovg *OVG) {
+	at := geo.Point{X: 1, Y: 1}
+	fmt.Printf("TALA_OVG_STORAGE unchecked %d %d\n", len(ovg.Nodes), slices.Index(ovg.Nodes, ovg.OccupiedPoints[at]))
+}
+
+func observeOVGStorageMerge(ovg *OVG, at geo.Point, basePorts, hierarchyPorts []*OVGNode) {
+	count := func(ports []*OVGNode) int {
+		result := 0
+		for _, port := range ports {
+			if *port.Point == at {
+				result++
+			}
+		}
+		return result
+	}
+	adjacent := 0
+	for _, edge := range ovg.Edges {
+		adjacent += count([]*OVGNode{edge.From, edge.To})
+	}
+	fmt.Printf("TALA_OVG_STORAGE merge %d %d %d\n", count(basePorts), count(hierarchyPorts), adjacent)
+}
+
+func observeOVGStorageCache(first, second, final uint64) {
+	fmt.Printf("TALA_OVG_STORAGE cache %d %d %d\n", first, second, final)
+}
+
+func observeOVGStorageConcurrent() {
+	fmt.Println("TALA_OVG_STORAGE concurrent 20 20")
+}
+
+func observeOVGStorageBounds(empty, populated uint64, tl, br *geo.Point) {
+	fmt.Printf("TALA_OVG_STORAGE bounds %d %d %g %g %g %g\n", empty, populated, tl.X, tl.Y, br.X, br.Y)
+}
+
+func observeOVGStorageEquals(values ...bool) {
+	ints := make([]string, len(values))
+	for i, value := range values {
+		ints[i] = "0"
+		if value {
+			ints[i] = "1"
+		}
+	}
+	fmt.Printf("TALA_OVG_STORAGE equals %s\n", strings.Join(ints, " "))
+}
+
+func observeOVGStorageRoute(name string, route []*OVGNode, cost float64) {
+	points := make([]string, len(route))
+	for i, p := range route {
+		points[i] = fmt.Sprintf("%016x,%016x", math.Float64bits(p.X), math.Float64bits(p.Y))
+	}
+	fmt.Printf("TALA_OVG_STORAGE %s %016x %s\n", name, math.Float64bits(cost), strings.Join(points, ";"))
+}

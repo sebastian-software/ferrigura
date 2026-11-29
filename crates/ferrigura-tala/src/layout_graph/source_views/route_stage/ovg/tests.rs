@@ -4,6 +4,7 @@
 mod fastpath;
 mod port_direction;
 mod resources;
+mod storage;
 mod sweep;
 
 use super::*;

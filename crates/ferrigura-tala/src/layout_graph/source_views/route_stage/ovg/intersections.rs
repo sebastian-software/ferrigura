@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/routing/{ovg,ovg_fastpath,ovg_resource}.go.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, PoisonError};
 
 use super::{
     OvgResource, SourceOvgBuild, SourceRouteGuard, fast_geometry::SegmentBox, ports::SourceOvg,
@@ -421,49 +422,46 @@ pub(super) fn node_bounds(arena: &GraphArena, slot: usize) -> Result<Bounds, Err
 pub(super) struct FixedOverlapEntry {
     view: ViewId,
     active: Vec<usize>,
-    overlaps: HashSet<usize>,
+    overlaps: Arc<HashSet<usize>>,
 }
 
 impl SourceOvg {
     pub(super) fn fixed_overlaps(
-        &mut self,
+        &self,
         arena: &GraphArena,
         view: ViewId,
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
-    ) -> Result<HashSet<usize>, Error> {
-        fixed_overlaps_for(
-            &mut self.fixed_overlaps,
-            arena,
-            view,
-            &arena.view(view).nodes,
-            work,
-            stage,
-        )
+    ) -> Result<Arc<HashSet<usize>>, Error> {
+        self.fixed_overlaps_for(arena, view, &arena.view(view).nodes, work, stage)
     }
-}
 
-pub(super) fn fixed_overlaps_for(
-    cache: &mut Vec<FixedOverlapEntry>,
-    arena: &GraphArena,
-    view: ViewId,
-    active: &[usize],
-    work: &mut SourceOvgBuild<'_>,
-    stage: &mut SourceRouteGuard<'_>,
-) -> Result<HashSet<usize>, Error> {
-    for entry in cache.iter() {
-        work.step(stage)?;
-        if same_nodes(&entry.active, active, work, stage)? && entry.view == view {
-            return Ok(entry.overlaps.clone());
+    pub(super) fn fixed_overlaps_for(
+        &self,
+        arena: &GraphArena,
+        view: ViewId,
+        active: &[usize],
+        work: &mut SourceOvgBuild<'_>,
+        stage: &mut SourceRouteGuard<'_>,
+    ) -> Result<Arc<HashSet<usize>>, Error> {
+        let mut cache = self
+            .fixed_overlap_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for entry in cache.iter() {
+            work.step(stage)?;
+            if same_nodes(&entry.active, active, work, stage)? && entry.view == view {
+                return Ok(Arc::clone(&entry.overlaps));
+            }
         }
+        let overlaps = Arc::new(source_fixed_overlaps(arena, active, work, stage)?);
+        cache.push(FixedOverlapEntry {
+            view,
+            active: active.to_vec(),
+            overlaps: Arc::clone(&overlaps),
+        });
+        Ok(overlaps)
     }
-    let overlaps = source_fixed_overlaps(arena, active, work, stage)?;
-    cache.push(FixedOverlapEntry {
-        view,
-        active: active.to_vec(),
-        overlaps: overlaps.clone(),
-    });
-    Ok(overlaps)
 }
 
 fn same_nodes(

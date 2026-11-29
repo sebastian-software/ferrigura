@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use super::{
     OvgResource, SourceOvgBuild, SourceRouteGuard, checked_edge_capacity,
     fast_geometry::SegmentBox,
-    intersections::{descends_counted, fixed_overlaps_for, node_bounds},
+    intersections::{descends_counted, node_bounds},
     ports::SourceOvg,
     source_ovg_distance,
 };
@@ -75,14 +75,7 @@ impl SourceOvg {
         self.edges
             .try_reserve_exact(capacity - self.edges.len())
             .map_err(|_| Error::WorkLimit)?;
-        let fixed = fixed_overlaps_for(
-            &mut self.fixed_overlaps,
-            arena,
-            view,
-            &self.inside,
-            work,
-            stage,
-        )?;
+        let fixed = self.fixed_overlaps_for(arena, view, &self.inside, work, stage)?;
         let rectangles = self
             .inside
             .iter()

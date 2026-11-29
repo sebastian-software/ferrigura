@@ -172,7 +172,7 @@ fn source_ovg_intersection_candidates_counted_matches_stepped() {
         let count = 4 + random.int31n(24);
         let graph = make_arena(&graph_bodies(&mut random, count), &[]);
         let root = graph.root();
-        let mut base = ports(&graph, context);
+        let base = ports(&graph, context);
         let points = node_points(&base);
         let sorted = |mut values: Vec<f64>| {
             values.sort_by(f64::total_cmp);
@@ -289,7 +289,7 @@ fn complete_points(graph: &GraphArena, context: Cancellation<'_>) -> SourceOvg {
         .unwrap();
     // The source's twin constructor copies ports and points, but starts
     // each connection sweep with a fresh fixed-overlap cache.
-    ovg.fixed_overlaps.clear();
+    ovg.fixed_overlap_cache.get_mut().unwrap().clear();
     ovg
 }
 
@@ -355,7 +355,7 @@ fn source_ovg_edge_fill_points_counted_matches_stepped() {
         let graph = make_arena(&bodies, &edges);
         let root = graph.root();
         let (mut work, mut stage) = setup(context);
-        let mut base = ports(&graph, context);
+        let base = ports(&graph, context);
         let fixed = base
             .fixed_overlaps(&graph, root, &mut work, &mut stage)
             .unwrap();

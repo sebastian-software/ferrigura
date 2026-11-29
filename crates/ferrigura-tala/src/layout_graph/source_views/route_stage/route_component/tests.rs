@@ -5,6 +5,8 @@ use crate::layout_graph::source_trees::preprocess_trees;
 use crate::layout_graph::source_views::{EdgeEndpointLabels, tests::arena};
 use serde_json::json;
 
+mod visibility;
+
 fn annotated_tree() -> GraphArena {
     let mut arena = arena(4, &[[0, 1], [0, 2], [0, 3]]);
     let bodies = [

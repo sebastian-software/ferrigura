@@ -3,6 +3,7 @@
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 
 use super::intersections::FixedOverlapEntry;
 use super::{OvgResource, SourceOvgBuild, SourceRouteGuard};
@@ -25,7 +26,7 @@ pub(crate) struct SourceOvg {
     pub(crate) edges: Vec<SourceOvgEdge>,
     pub(crate) vertical: HashMap<u64, Vec<usize>>,
     pub(crate) horizontal: HashMap<u64, Vec<usize>>,
-    pub(super) fixed_overlaps: Vec<FixedOverlapEntry>,
+    pub(super) fixed_overlap_cache: Mutex<Vec<FixedOverlapEntry>>,
     occupied: HashMap<(u64, u64), usize>,
 }
 
@@ -41,7 +42,7 @@ impl SourceOvg {
             edges: Vec::new(),
             vertical: HashMap::new(),
             horizontal: HashMap::new(),
-            fixed_overlaps: Vec::new(),
+            fixed_overlap_cache: Mutex::new(Vec::new()),
             occupied: HashMap::new(),
         }
     }
