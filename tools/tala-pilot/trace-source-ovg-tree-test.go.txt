@@ -1,0 +1,206 @@
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type ferriguraTreeOvg struct {
+	Points   [][2]float64 `json:"points"`
+	Ports    [][]int      `json:"ports"`
+	Centers  []int        `json:"centers"`
+	Owners   [][][3]int   `json:"owners"`
+	Adjacent [][]int      `json:"adjacent,omitempty"`
+}
+
+func ferriguraTreeOvgReceipt(ovg *OVG, nodes []*layoutgraph.Node, link bool) (ferriguraTreeOvg, map[*OVGNode]int) {
+	ids := make(map[*OVGNode]int, len(ovg.Nodes))
+	result := ferriguraTreeOvg{Ports: make([][]int, len(nodes)), Centers: make([]int, len(nodes))}
+	for i, node := range ovg.Nodes {
+		ids[node] = i
+		result.Points = append(result.Points, [2]float64{node.X, node.Y})
+	}
+	for i, node := range nodes {
+		row := []int{}
+		for _, port := range ovg.Ports[node] {
+			row = append(row, ids[port])
+		}
+		result.Ports[i] = row
+		result.Centers[i] = -1
+		if center := ovg.Centers[node]; center != nil {
+			result.Centers[i] = ids[center]
+		}
+	}
+	for _, node := range ovg.Nodes {
+		owners := [][3]int{}
+		for i, owner := range nodes {
+			if v, ok := node.portOwnersByNode[owner]; ok {
+				side, center := 0, 0
+				for i, dir := range []geo.Orientation{geo.Top, geo.Left, geo.Bottom, geo.Right} {
+					if v.directions.has(dir) {
+						side |= 1 << i
+					}
+				}
+				if v.isCenterPort {
+					center = 1
+				}
+				owners = append(owners, [3]int{i, side, center})
+			}
+		}
+		result.Owners = append(result.Owners, owners)
+		if link {
+			adjacent := []int{}
+			for _, edge := range node.Edges {
+				adjacent = append(adjacent, ids[node.adjacent(edge)])
+			}
+			result.Adjacent = append(result.Adjacent, adjacent)
+		}
+	}
+	return result, ids
+}
+
+func TestFerriguraSourceOvgTreeLane(t *testing.T) {
+	type Scenario struct {
+		name                         string
+		axis                         geo.Orientation
+		reversed, attached, occupied bool
+	}
+	for _, c := range []Scenario{
+		{"bottom", geo.Bottom, false, false, false},
+		{"bottom-coincident", geo.Bottom, true, false, true},
+		{"top-attached", geo.Top, false, true, false},
+		{"left", geo.Left, true, false, false},
+		{"right-attached", geo.Right, true, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := layoutgraph.NewGraph()
+			bodies := [][4]float64{{0, 0, 101, 100}, {0, 200, 100, 100}, {152, 200, 100, 100}, {40, 418, 70, 70}, {41, 200, 20, 20}, {500, 200, 80, 80}}
+			transform := func(b [4]float64) [4]float64 {
+				if c.axis == geo.Top {
+					b[1] = -b[1] - b[3]
+				}
+				if c.axis == geo.Right {
+					b = [4]float64{b[1], b[0], b[3], b[2]}
+				}
+				if c.axis == geo.Left {
+					b = [4]float64{-b[1] - b[3], b[0], b[3], b[2]}
+				}
+				return b
+			}
+			nodes := make([]*layoutgraph.Node, 0, len(bodies))
+			var names []string
+			for i, body := range bodies {
+				if i == 4 && !c.occupied {
+					body[0] += 270
+				}
+				body = transform(body)
+				bodies[i] = body
+				n := layoutgraph.NewNode(int64(i+1), body[2], body[3])
+				n.TopLeft = geo.NewPoint(body[0], body[1])
+				n.SetShape("Square")
+				if i == 2 {
+					n.SetShape("StoredData")
+				}
+				g.AddNewNodeToContainer(nil, n)
+				nodes = append(nodes, n)
+				names = append(names, n.ShapeType())
+			}
+			g.NodeToTree = make(map[*layoutgraph.Node]*layoutgraph.Tree)
+			edges := [][2]int{{0, 1}, {0, 2}, {1, 3}}
+			if c.reversed {
+				edges[0] = [2]int{1, 0}
+				edges[2] = [2]int{3, 1}
+			}
+			if c.attached {
+				edges = append(edges, [2]int{0, 5})
+			}
+			heads := [][2]string{}
+			for i, ends := range edges {
+				edge := g.Connect(nodes[ends[0]], nodes[ends[1]])
+				edge.SourceArrowhead = layoutgraph.NoArrowhead
+				edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+				if i == 1 {
+					edge.SourceArrowhead = layoutgraph.Arrowhead("diamond")
+				}
+				heads = append(heads, [2]string{string(edge.SourceArrowhead), string(edge.TargetArrowhead)})
+			}
+			trees := make([]*layoutgraph.Tree, 3)
+			for i := range trees {
+				trees[i] = layoutgraph.NewTree(nodes[i+1])
+				trees[i].Orientation = c.axis
+				trees[i].SentinelEdge = g.Edges[i]
+				g.NodeToTree[nodes[i+1]] = trees[i]
+			}
+			trees[2].Parent = trees[0]
+			trees[0].Children = []*layoutgraph.Tree{trees[2]}
+			g.Trees[nodes[0]] = []*layoutgraph.Tree{trees[0], trees[1]}
+
+			guard, err := newOVGBuildGuard(context.Background(), defaultOVGBuildLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			direct := newBuildOVG(g.Nodes, guard)
+			if err := direct.addPorts(g, guard); err != nil {
+				t.Fatal(err)
+			}
+			pre, _ := ferriguraTreeOvgReceipt(direct, nodes, false)
+			previousWork, previousNodes := guard.work, guard.nodes
+			if err := direct.addTreeNodes(g, guard); err != nil {
+				t.Fatal(err)
+			}
+			post, _ := ferriguraTreeOvgReceipt(direct, nodes, false)
+
+			ovg, err := buildOVGFromGraph(context.Background(), g, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			linked, slot := ferriguraTreeOvgReceipt(ovg, nodes, true)
+			membership := g.TreeEdgeMap()
+			take := func(set map[*layoutgraph.Edge]bool) []int {
+				ids := []int{}
+				for i, edge := range g.Edges {
+					if set[edge] {
+						ids = append(ids, i)
+					}
+				}
+				return ids
+			}
+			internal := take(membership)
+			g.AddIsolatedTreeEdges(membership)
+			fixed := take(membership)
+			arrows := make(map[*OVGNode]map[layoutgraph.Arrowhead]struct{})
+			routes := [][]int{}
+			for _, node := range nodes {
+				if tree := g.NodeToTree[node]; tree != nil && membership[tree.SentinelEdge] {
+					route, err := routeSentinelEdge(tree, ovg.Ports, ovg.Centers, arrows)
+					if err != nil {
+						continue
+					}
+					row := []int{slices.Index(g.Edges, tree.SentinelEdge)}
+					for _, vertex := range route.OVGNodes {
+						row = append(row, slot[vertex])
+					}
+					routes = append(routes, row)
+					ports := [2]*OVGNode{route.OVGNodes[1], route.OVGNodes[len(route.OVGNodes)-2]}
+					for i, a := range []layoutgraph.Arrowhead{tree.SentinelEdge.SourceArrowhead, tree.SentinelEdge.TargetArrowhead} {
+						if arrows[ports[i]] == nil {
+							arrows[ports[i]] = make(map[layoutgraph.Arrowhead]struct{})
+						}
+						arrows[ports[i]][a] = struct{}{}
+					}
+				}
+			}
+			data, err := json.Marshal([]any{c.name, int(c.axis), bodies, names, edges, heads, pre, post, linked, internal, fixed, routes, guard.work - previousWork, guard.nodes - previousNodes})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Printf("FERRIGURA_OVG_TREE %s\n", data)
+		})
+	}
+}

@@ -15,6 +15,7 @@ mod ovg;
 mod point_capacity;
 mod proof;
 mod simplify;
+pub(crate) mod tree_lane;
 pub(crate) mod tunnels;
 pub(super) use mutation::EdgeMutation;
 pub use ovg::hierarchy::proof::{
