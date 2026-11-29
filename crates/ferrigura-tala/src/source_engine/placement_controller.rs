@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/placement/{node_placement,stages}.go.
 
 use super::container_direct::{
-    OrientationContext, direct_component,
+    OrientationContext, OrientationTrial, direct_component,
     quarter_turn::{InteriorScope, orient_source_interior},
 };
 use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
@@ -16,6 +16,7 @@ pub(super) fn place(
     arena: &mut GraphArena,
     source: ViewId,
     seed: i64,
+    mut trial: Option<&mut OrientationTrial>,
     cancellation: Cancellation<'_>,
     work: &mut WorkGuard<'_>,
 ) -> Result<(), Error> {
@@ -38,7 +39,13 @@ pub(super) fn place(
                     );
                     arena.sync_nested_geometry(scope.source)?;
                     arena.place_source_trees(scope.source, scope.root, cancellation)?;
-                    direct(arena, scope.source, scope.root, cancellation)?;
+                    direct(
+                        arena,
+                        scope.source,
+                        scope.root,
+                        trial.as_deref_mut(),
+                        cancellation,
+                    )?;
                 }
                 PlacementStep::Local {
                     view,
@@ -74,7 +81,7 @@ pub(super) fn place(
                     reconnect_parent_trees(arena, scope.source, view)?;
                 }
                 PlacementStep::Direct { view, .. } => {
-                    direct(arena, view, scope.root, cancellation)?;
+                    direct(arena, view, scope.root, trial.as_deref_mut(), cancellation)?;
                     if arena
                         .view(view)
                         .nodes
@@ -99,7 +106,7 @@ pub(super) fn place(
                             has_ancestor_obstacles: !scope.ancestor_obstacles.is_empty(),
                             orientation: orientation.ok_or(Error::InvalidGraph)?,
                         },
-                        None,
+                        trial.as_deref_mut(),
                         cancellation,
                         work,
                         None,
@@ -123,11 +130,17 @@ fn direct(
     arena: &mut GraphArena,
     view: ViewId,
     container: Option<usize>,
+    trial: Option<&mut OrientationTrial>,
     cancellation: Cancellation<'_>,
 ) -> Result<(), Error> {
-    direct_component(arena, view, container, None, cancellation, |arena, node| {
-        arena.position_container_children(node, true)
-    })
+    direct_component(
+        arena,
+        view,
+        container,
+        trial,
+        cancellation,
+        |arena, node| arena.position_container_children(node, true),
+    )
 }
 
 fn reconnect_parent_trees(

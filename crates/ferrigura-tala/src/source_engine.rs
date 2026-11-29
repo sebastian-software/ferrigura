@@ -131,6 +131,7 @@ struct SourceStartup {
     random: GoRand,
     hierarchy_random: GoRand,
     hierarchy: Discovery,
+    orientation: Option<container_direct::OrientationTrial>,
     align_axes_needed: bool,
     edge_routing_complete: bool,
     force_reroute: bool,
@@ -145,6 +146,7 @@ impl SourceStartup {
             random: GoRand::new(seed),
             hierarchy_random: GoRand::new(seed),
             hierarchy: Discovery::default(),
+            orientation: None,
             align_axes_needed: true,
             edge_routing_complete: false,
             force_reroute: false,
@@ -181,6 +183,7 @@ impl SourceStartup {
                 return Ok(workspace);
             }
             workspace.hierarchy.skip_directed_split_joins = skip_directed_split_joins;
+            workspace.orientation = Some(container_direct::OrientationTrial::default());
             workspace.routing_selections = observe_routing.then(Vec::new);
             match pipeline::run_stages(&mut workspace, stages, &mut transactions, None) {
                 Ok(()) => return Ok(workspace),
@@ -282,12 +285,17 @@ impl pipeline::Workspace for SourceStartup {
                 &mut self.arena,
                 root,
                 self.seed,
+                self.orientation.as_mut(),
                 cancellation,
                 transactions,
             )?,
             pipeline::Stage::SwapStuff => {
-                self.arena
-                    .source_swap_stuff(root, None, cancellation, transactions)?;
+                self.arena.source_swap_stuff(
+                    root,
+                    self.orientation.as_mut(),
+                    cancellation,
+                    transactions,
+                )?;
             }
             pipeline::Stage::Transpose => {
                 self.arena.transpose_all(root, cancellation, transactions)?;
