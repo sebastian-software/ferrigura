@@ -2922,6 +2922,12 @@
   "pinned_frame_test.go#TestPinnedFrameClearsNeighborWithItsAuthoredHeight": [
     "layout_graph::source_views::root_polish::proof::source_pinned_frame_clears_neighbor_with_its_authored_height"
   ],
+  "pinned_hexagon_test.go#TestPinned3DHexagonKeepsShortVerticalConnector": [
+    "source_engine::authored_edges::positioned::layout::proof::pinned_hexagons::pinned_hexagon_preserves_the_short_painted_border_connector"
+  ],
+  "pinned_hexagon_test.go#TestTouchingPinnedModifiersHaveAnExteriorConnector": [
+    "source_engine::authored_edges::positioned::layout::proof::pinned_hexagons::touching_pinned_modifiers_get_labeled_exterior_connector_lanes"
+  ],
   "placement_axes_test.go#TestAuthoredDimensionRelievesOnlyCrowdedParallelPorts": [
     "source_engine::placement_axes::proof::tests::source_axes_only_expands_the_free_face_of_crowded_parallel_ports"
   ],

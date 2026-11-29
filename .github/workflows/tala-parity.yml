@@ -217,6 +217,8 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-decoration-geometry.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-pinned-hexagons.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-reroute-label-geometry.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare source visibility builds and routed packing with Go
