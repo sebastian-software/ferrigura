@@ -63,6 +63,7 @@ mod reachability;
 mod scope_order;
 mod scoring;
 pub(crate) use scoring::SourceEdgeLengthOptions;
+pub use scoring::{SourceFlowScenario, source_flow_checkpoints};
 mod split;
 mod transpose;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};

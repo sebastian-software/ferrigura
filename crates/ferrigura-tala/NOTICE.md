@@ -33,6 +33,7 @@ engine, copyright 2022 Terrastruct Inc., under the Mozilla Public License
 | `src/layout_graph/prescale.rs`                                                | `d2layouts/d2talalayout/internal/placement/stages.go`, `internal/placementcost/geometry.go`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `src/layout_graph/source_views/transpose.rs` | `d2layouts/d2talalayout/internal/placement/transpose.go` |
 | `src/layout_graph/source_views/snapshot/placement_transaction/memo.rs` | `d2layouts/d2talalayout/internal/layoutgraph/container_memo.go` |
+| `src/layout_graph/source_views/scoring/flow.rs` | `d2layouts/d2talalayout/internal/placementcost/flow_continuity.go` |
 | `src/layout_graph/source_hierarchy*` | `d2layouts/d2talalayout/internal/hierarchy/{eligibility,discovery,placement,crossing,sifting,brandes_kopf}.go`, `internal/layoutgraph/{graph,node}.go`, `lib/shape` |
 | `src/layout_graph/source_views/ancestry.rs` | `d2layouts/d2talalayout/internal/layoutgraph/{graph,layout}.go` |
 | `src/layout_graph/source_views/cluster_optimization*` | `d2layouts/d2talalayout/internal/placement/{cluster_connections,cluster_optimization}.go`, `internal/grouping/clusters.go`, `internal/layoutgraph/cluster.go` |
@@ -77,6 +78,10 @@ engine, copyright 2022 Terrastruct Inc., under the Mozilla Public License
 | `src/ovg_seed/flat_search/reorder_duplicates.rs`                              | `d2layouts/d2talalayout/internal/routing/{coordinator,reorder_duplicates_test}.go`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## Go standard library
+
+The scaled hypotenuse arithmetic in `src/layout_graph/source_views/scoring/flow.rs`
+follows Go 1.27.4 `math.Hypot`, copyright 2010 The Go Authors, under
+[BSD-3-Clause](LICENSE-GO). [Go source](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/math/hypot.go).
 
 `src/ovg_seed/flat_search/reorder_duplicates/go_sort.rs` adapts Go 1.27.4's
 `sort.Slice` implementation for duplicate-route ordering, copyright 2022 The Go

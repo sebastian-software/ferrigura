@@ -1067,6 +1067,9 @@
   "internal/placementcost/flow_continuity_test.go#TestFlowBranchesRewardAngularRoomForFanInAndFanOut": [
     "sizeless::sized_cost::tests::flow_branches_reward_angular_room_for_fan_in_and_fan_out"
   ],
+  "internal/placementcost/flow_continuity_test.go#TestFlowContinuityLeavesSpecialEndpointsToExistingPlacement": [
+    "layout_graph::source_views::scoring::flow::tests::live_flow_ignores_special_edges_and_skips_grouped_or_container_pivots"
+  ],
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityNeverPairsANeighborWithItself": [
     "sizeless::sized_cost::tests::flow_never_pairs_a_neighbor_with_itself"
   ],
@@ -1074,10 +1077,12 @@
     "sizeless::sized_cost::tests::flow_parallel_edges_do_not_reweight_branches"
   ],
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityPreservesBoundedAllocationFreeEvaluation": [
-    "sizeless::sized_cost::tests::flow_evaluation_at_the_degree_limit_does_not_allocate"
+    "sizeless::sized_cost::tests::flow_evaluation_at_the_degree_limit_does_not_allocate",
+    "layout_graph::source_views::scoring::flow::tests::live_flow_is_allocation_free_at_eight_edges_and_short_circuits_at_nine"
   ],
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityReciprocalDirectionsIgnoreDeclarationOrder": [
-    "sizeless::sized_cost::tests::reciprocal_flow_ignores_declaration_order_and_arrow_side"
+    "sizeless::sized_cost::tests::reciprocal_flow_ignores_declaration_order_and_arrow_side",
+    "layout_graph::source_views::scoring::flow::tests::live_flow_merges_reciprocal_roles_across_source_arrow_and_incidence_orders"
   ],
   "internal/placementcost/flow_continuity_test.go#TestFlowContinuityReciprocalPairHasBothRoles": [
     "sizeless::sized_cost::tests::flow_reciprocal_pair_has_both_roles"

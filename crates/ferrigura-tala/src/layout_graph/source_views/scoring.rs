@@ -8,6 +8,8 @@ use crate::layout_graph::scoring_hash::StateHash;
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 
 mod columns;
+mod flow;
+pub use flow::proof::{SourceFlowScenario, source_flow_checkpoints};
 mod prepare;
 mod sizeless;
 
