@@ -921,6 +921,24 @@
   "internal/placement/font_sizes_test.go#TestTALAFontSizesMatchD2AdapterContract": [
     "source_engine::prescale::tests::tala_font_sizes_match_d2_adapter_contract"
   ],
+  "internal/placement/gap_noop_replay_test.go#TestGapNormalizationNoopReplayIsUsed": [
+    "layout_graph::source_views::gap_normalization::stage::tests::source_gap_noop_replay_preserves_work_and_uses_the_fixed_point"
+  ],
+  "internal/placement/gapreduction_test.go#TestGapContainerExpansionPushing": [
+    "layout_graph::source_views::gap_normalization::stage::tests::source_gap_container_expansion_keeps_the_neighbor_outside"
+  ],
+  "internal/placement/gapreduction_test.go#TestGapNormalizationBasic": [
+    "layout_graph::source_views::gap_normalization::stage::tests::source_gap_normalization_basic_pulls_one_neighbor_to_the_ideal_gap"
+  ],
+  "internal/placement/gapreduction_test.go#TestGapNormalizationBothDirections": [
+    "layout_graph::source_views::gap_normalization::stage::tests::source_gap_normalization_both_axes_leave_the_isolated_node_alone"
+  ],
+  "internal/placement/gapreduction_test.go#TestGapNormalizationMovesConnectedSubgraphTogether": [
+    "layout_graph::source_views::gap_normalization::stage::tests::source_gap_normalization_moves_connected_subgraph_together"
+  ],
+  "internal/placement/gapreduction_test.go#TestGapNormalizationWithContainer": [
+    "layout_graph::source_views::gap_normalization::stage::tests::source_gap_normalization_with_container_preserves_its_original_coverage"
+  ],
   "internal/placement/graph_test.go#TestGraphInitialization": [
     "initialize::tests::initializes_the_undirected_two_node_graph"
   ],

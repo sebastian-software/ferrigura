@@ -253,6 +253,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let capture = ferrigura_tala::source_engine::optimizer_geometry_checkpoint(request)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-gap") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_gap_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-transition-compaction") => {
             let request = serde_json::from_reader(input)?;
             let capture = ferrigura_tala::source_engine::transition_compaction_checkpoint(request)?;

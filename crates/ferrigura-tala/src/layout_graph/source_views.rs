@@ -26,6 +26,7 @@ mod container_padding;
 mod decorations;
 mod frame_fit;
 mod gap_normalization;
+pub use gap_normalization::proof::{SourceGapScenario, source_gap_checkpoints};
 pub(crate) use gap_normalization::{GapDirection, GapReduction};
 mod shape_fit;
 pub(crate) use decorations::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE};
@@ -120,6 +121,7 @@ pub(crate) struct GraphArena {
 pub(crate) struct NodeState {
     pub(crate) graph: Option<ViewId>,
     pub(crate) top_left: Option<Point>,
+    pub(crate) position_identity: u64,
     pub(crate) loop_offsets: Option<[f64; 4]>,
     pub(crate) separate_loop_corners: bool,
     pub(crate) font_size: Option<i32>,

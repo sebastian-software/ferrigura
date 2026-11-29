@@ -41,6 +41,8 @@ pub use crate::layout_graph::source_views::{
     cluster_flip_stage_checkpoints, transpose_checkpoints, transpose_execution_checkpoints,
 };
 
+pub use crate::layout_graph::source_views::{SourceGapScenario, source_gap_checkpoints};
+
 pub mod child_order;
 pub(crate) mod container_direct;
 pub use container_direct::quarter_turn::{QuarterTurnScenario, quarter_turn_checkpoint};

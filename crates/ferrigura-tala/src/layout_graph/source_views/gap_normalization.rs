@@ -12,6 +12,8 @@ use crate::quality::Box;
 use crate::{Error, Point};
 
 mod geometry;
+pub(super) mod proof;
+mod stage;
 
 const LARGE_GAP_THRESHOLD: f64 = 0.5;
 const IDEAL_GAP: f64 = 150.0;

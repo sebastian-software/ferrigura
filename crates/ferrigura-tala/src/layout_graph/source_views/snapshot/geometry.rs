@@ -29,6 +29,7 @@ pub(super) struct GeometryValues {
 #[derive(Clone, Copy)]
 pub(super) struct BodyGeometry {
     pub(super) origin: Option<Point>,
+    position_identity: u64,
     pub(super) width: f64,
     pub(super) height: f64,
 }
@@ -228,30 +229,12 @@ impl GeometryValues {
 
         let nodes = nodes
             .into_iter()
-            .map(|slot| {
-                let body = &arena.ordered_graph.nodes[slot];
-                (
-                    slot,
-                    BodyGeometry {
-                        origin: arena.node_state[slot].top_left,
-                        width: body.width,
-                        height: body.height,
-                    },
-                )
-            })
+            .map(|slot| (slot, BodyGeometry::capture(arena, slot)))
             .collect();
         let clusters = arena
             .clusters(view)
             .values()
-            .map(|&id| {
-                let cluster = &arena.cluster_records[id.0];
-                ClusterGeometry {
-                    id,
-                    arrangement: cluster.arrangement,
-                    desired_arrangement: cluster.desired_arrangement,
-                    padding: cluster.padding,
-                }
-            })
+            .map(|&id| ClusterGeometry::capture(arena, id))
             .collect();
 
         Ok(Self {
@@ -269,6 +252,7 @@ impl GeometryValues {
     pub(super) fn restore(&self, arena: &mut GraphArena) {
         for (&slot, node) in &self.nodes {
             arena.node_state[slot].top_left = node.origin;
+            arena.node_state[slot].position_identity = node.position_identity;
             let body = &mut arena.ordered_graph.nodes[slot];
             body.width = node.width;
             body.height = node.height;
@@ -290,5 +274,93 @@ fn restore_edge_field<T>(map: &mut HashMap<usize, T>, slot: usize, value: Option
         map.insert(slot, value);
     } else {
         map.remove(&slot);
+    }
+}
+
+impl BodyGeometry {
+    fn capture(arena: &GraphArena, slot: usize) -> Self {
+        let node = &arena.ordered_graph.nodes[slot];
+        let state = &arena.node_state[slot];
+        Self {
+            origin: state.top_left,
+            position_identity: state.position_identity,
+            width: node.width,
+            height: node.height,
+        }
+    }
+}
+
+impl PartialEq for BodyGeometry {
+    fn eq(&self, other: &Self) -> bool {
+        let origin = |point: Point| [point.x.to_bits(), point.y.to_bits()];
+        self.origin.map(origin) == other.origin.map(origin)
+            && (self.origin.is_none() || self.position_identity == other.position_identity)
+            && self.width.to_bits() == other.width.to_bits()
+            && self.height.to_bits() == other.height.to_bits()
+    }
+}
+
+impl ClusterGeometry {
+    fn capture(arena: &GraphArena, id: ClusterId) -> Self {
+        let cluster = &arena.cluster_records[id.0];
+        Self {
+            id,
+            arrangement: cluster.arrangement,
+            desired_arrangement: cluster.desired_arrangement,
+            padding: cluster.padding,
+        }
+    }
+}
+
+impl PartialEq for ClusterGeometry {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.arrangement == other.arrangement
+            && self.desired_arrangement == other.desired_arrangement
+            && self.padding.to_bits() == other.padding.to_bits()
+    }
+}
+
+/// Source GeometryImage includes top-left identity, unlike the optimizer memo.
+#[derive(Default, PartialEq)]
+pub(in crate::layout_graph::source_views) struct GapGeometryImage {
+    order: Vec<usize>,
+    nodes: HashMap<usize, BodyGeometry>,
+    clusters: HashMap<ClusterId, ClusterGeometry>,
+    trees: HashMap<TreeId, Option<Direction>>,
+}
+
+impl GapGeometryImage {
+    pub(in crate::layout_graph::source_views) fn capture(
+        &mut self,
+        arena: &GraphArena,
+        view: ViewId,
+    ) -> Result<(), Error> {
+        let nodes = arena
+            .geometry_nodes(view, |_| Ok(()))
+            .map_err(SnapshotError::into_layout_error)?;
+        self.order.clone_from(&arena.view(view).nodes);
+        self.nodes.clear();
+        self.nodes.extend(
+            nodes
+                .into_iter()
+                .map(|slot| (slot, BodyGeometry::capture(arena, slot))),
+        );
+        self.clusters.clear();
+        self.clusters.extend(
+            arena
+                .clusters(view)
+                .values()
+                .map(|&id| (id, ClusterGeometry::capture(arena, id))),
+        );
+        self.trees.clear();
+        if let Some(index) = arena.node_to_tree(view) {
+            self.trees.extend(
+                index
+                    .values()
+                    .map(|&id| (id, arena.tree_records[id.0].orientation)),
+            );
+        }
+        Ok(())
     }
 }

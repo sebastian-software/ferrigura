@@ -76,7 +76,12 @@ impl GraphArena {
             self.ordered_graph.nodes[node].width = vessel.width;
             self.ordered_graph.nodes[node].height = vessel.height;
             for (&slot, step) in members.iter().zip(steps) {
-                self.node_state[slot].top_left = step.top_left;
+                let state = &mut self.node_state[slot];
+                state.top_left = step.top_left;
+                // Source assigns a new Point to every positioned sequence step.
+                if vessel.top_left.is_some() {
+                    state.position_identity = state.position_identity.wrapping_add(1);
+                }
             }
         }
         Ok(())

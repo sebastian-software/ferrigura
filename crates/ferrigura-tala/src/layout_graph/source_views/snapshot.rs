@@ -9,6 +9,7 @@ use crate::layout_graph::{MAX_EDGES, MAX_NODES};
 use crate::limits::{WorkError, WorkGuard};
 
 mod geometry;
+pub(super) use geometry::GapGeometryImage;
 mod ownership;
 pub(crate) mod placement_transaction;
 mod positions;
@@ -163,6 +164,14 @@ impl GraphArena {
         id: ViewId,
         work: &mut WorkGuard<'_>,
     ) -> Result<Vec<usize>, SnapshotError> {
+        self.geometry_nodes(id, |units| work.add(units).map_err(SnapshotError::from))
+    }
+
+    fn geometry_nodes(
+        &self,
+        id: ViewId,
+        mut charge: impl FnMut(i64) -> Result<(), SnapshotError>,
+    ) -> Result<Vec<usize>, SnapshotError> {
         let view = self
             .views
             .get(id.0)
@@ -205,63 +214,65 @@ impl GraphArena {
         let mut seen = HashSet::with_capacity(view.nodes.len());
         let mut order = Vec::with_capacity(view.nodes.len());
         let mut stack = Vec::new();
-        let mut visit = |node: Option<usize>, work: &mut WorkGuard<'_>| {
-            stack.extend(node);
-            while let Some(node) = stack.pop() {
-                if seen.contains(&node) {
-                    continue;
+        let mut visit =
+            |node: Option<usize>, charge: &mut dyn FnMut(i64) -> Result<(), SnapshotError>| {
+                stack.extend(node);
+                while let Some(node) = stack.pop() {
+                    if seen.contains(&node) {
+                        continue;
+                    }
+                    if seen.len() == MAX_NODES {
+                        return Err(SnapshotError::CollectionLimit("geometry node"));
+                    }
+                    charge(1)?;
+                    seen.insert(node);
+                    order.push(node);
+                    if let Some(children) = containers
+                        .get(&Some(node))
+                        .filter(|children| !children.is_empty())
+                    {
+                        charge(
+                            i64::try_from(children.len()).map_err(|_| {
+                                SnapshotError::CollectionLimit("container children")
+                            })?,
+                        )?;
+                        stack.extend(children.iter().copied());
+                    }
                 }
-                if seen.len() == MAX_NODES {
-                    return Err(SnapshotError::CollectionLimit("geometry node"));
-                }
-                work.step()?;
-                seen.insert(node);
-                order.push(node);
-                if let Some(children) = containers
-                    .get(&Some(node))
-                    .filter(|children| !children.is_empty())
-                {
-                    work.add(
-                        i64::try_from(children.len())
-                            .map_err(|_| SnapshotError::CollectionLimit("container children"))?,
-                    )?;
-                    stack.extend(children.iter().copied());
-                }
-            }
-            Ok(())
-        };
+                Ok(())
+            };
         for &node in &view.nodes {
-            visit(Some(node), work)?;
+            visit(Some(node), &mut charge)?;
         }
         for (&container, children) in containers {
-            work.step()?;
-            visit(container, work)?;
+            charge(1)?;
+            visit(container, &mut charge)?;
             for &child in children {
-                visit(Some(child), work)?;
+                visit(Some(child), &mut charge)?;
             }
         }
         for id in clusters.values() {
-            work.step()?;
+            charge(1)?;
             let cluster = self
                 .cluster_records
                 .get(id.0)
                 .ok_or(SnapshotError::InvalidReference("cluster"))?;
-            visit(cluster.vessel, work)?;
-            visit(cluster.container, work)?;
+            visit(cluster.vessel, &mut charge)?;
+            visit(cluster.container, &mut charge)?;
             for &node in &cluster.nodes {
-                visit(Some(node), work)?;
+                visit(Some(node), &mut charge)?;
             }
         }
         for id in sequences.values() {
-            work.step()?;
+            charge(1)?;
             let sequence = self
                 .sequence_records
                 .get(id.0)
                 .ok_or(SnapshotError::InvalidReference("sequence"))?;
-            visit(sequence.vessel, work)?;
-            visit(sequence.container, work)?;
+            visit(sequence.vessel, &mut charge)?;
+            visit(sequence.container, &mut charge)?;
             for &node in &sequence.nodes {
-                visit(Some(node), work)?;
+                visit(Some(node), &mut charge)?;
             }
         }
         Ok(order)
