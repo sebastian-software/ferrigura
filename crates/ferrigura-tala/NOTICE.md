@@ -49,6 +49,8 @@ engine, copyright 2022 Terrastruct Inc., under the Mozilla Public License
 | `src/layout_graph/source_views/cluster_optimization*` | `d2layouts/d2talalayout/internal/placement/{cluster_connections,cluster_optimization}.go`, `internal/grouping/clusters.go`, `internal/layoutgraph/cluster.go` |
 | `src/layout_graph/source_views/{container_padding,frame_fit,shape_fit}.rs` | `d2layouts/d2talalayout/internal/layoutgraph/{graph,node}.go`, `lib/shape` |
 | `src/layout_graph/source_views/gap_normalization*`, `shape_fit/inner.rs` | `d2layouts/d2talalayout/internal/placement/{gapreduction,gap_noop_replay,stages}.go`, `internal/layoutgraph/{geometry_image,node}.go`, `lib/shape` |
+| `src/layout_graph/source_views/coordinate_stages*` | `d2layouts/d2talalayout/internal/engine/pipeline.go`, `internal/placement/stages.go`, `lib/{geo,label}` |
+| `src/source_engine/projection*` | `d2layouts/d2talalayout/{patch,result_validate}.go` |
 | `src/layout_graph/source_views/route_stage*` | `d2layouts/d2talalayout/internal/routing/{coordinator,route_stage_guard,tunnel,work}.go` |
 | `src/layout_graph/source_views/combine*` | `d2layouts/d2talalayout/internal/packing/{combine,combine_snapshot,guard,score}.go`, `internal/layoutgraph/{graph,edge,topology_preflight}.go`, `internal/labelgeom/arrowhead.go`, `lib/{geo,label}`, `d2target/d2target.go` |
 | `src/layout_graph/source_trees*` | `d2layouts/d2talalayout/internal/trees/{layout,preprocess_helpers,types,domain_test}.go`, `internal/layoutgraph/{node,tree,tree_access}.go` |

@@ -264,6 +264,10 @@ impl pipeline::Workspace for SourceStartup {
             }
             pipeline::Stage::CleanupStuff => self.arena.cleanup_source_groups(root)?,
             pipeline::Stage::Rescale => self.arena.source_rescale(root),
+            pipeline::Stage::Crosshatch => {
+                self.arena
+                    .crosshatch_source_routes(root, Cancellation::None)?;
+            }
             pipeline::Stage::Normalize => self.arena.source_normalize(root)?,
             _ => return Err(Error::UnsupportedGraph),
         }
