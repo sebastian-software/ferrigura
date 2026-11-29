@@ -298,16 +298,17 @@ impl GraphArena {
         let sequence = self
             .sequences(view)
             .get(&node)
-            .map(|id| &self.sequence_records[id.0].nodes);
+            .map(|id| self.sequence_records[id.0].nodes.as_slice());
         let cluster = self
             .clusters(view)
             .get(&node)
             .filter(|_| state.is_cluster_vessel)
-            .map(|id| &self.cluster_records[id.0].nodes);
+            .map(|id| self.cluster_records[id.0].nodes.as_slice());
         let children = self
             .containers(view)
             .get(&Some(node))
-            .filter(|_| state.is_container);
-        [sequence, cluster, children].map(|children| children.map_or(&[][..], Vec::as_slice))
+            .filter(|_| state.is_container)
+            .map(Vec::as_slice);
+        [sequence, cluster, children].map(Option::unwrap_or_default)
     }
 }

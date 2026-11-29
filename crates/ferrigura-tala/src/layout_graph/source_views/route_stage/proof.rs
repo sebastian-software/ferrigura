@@ -291,7 +291,7 @@ impl SourceRouteStageScenario {
             arena.cluster_records.push(ClusterView {
                 owner: Some(view),
                 vessel: Some(group.vessel),
-                nodes: group.members.clone(),
+                nodes: group.members.clone().into(),
                 abductions,
                 arrangement: group.arrangement,
                 desired_arrangement: group.desired_arrangement,
@@ -307,7 +307,7 @@ impl SourceRouteStageScenario {
             arena.sequence_records.push(SequenceView {
                 owner: Some(view),
                 vessel: *vessel,
-                nodes: members.clone(),
+                nodes: members.clone().into(),
                 ..SequenceView::default()
             });
             if let Some(vessel) = *vessel {

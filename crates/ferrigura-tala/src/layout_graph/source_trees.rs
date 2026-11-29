@@ -108,7 +108,7 @@ impl Preprocessing<'_, '_, '_> {
         self.arena.tree_records.push(TreeView {
             node,
             parent: None,
-            children: Vec::new(),
+            children: Default::default(),
             sentinel_edge: None,
             orientation: None,
         });

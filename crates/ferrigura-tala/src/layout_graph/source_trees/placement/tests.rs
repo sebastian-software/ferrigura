@@ -369,7 +369,7 @@ fn install_tree(arena: &mut GraphArena, parents: &[Option<(usize, usize)>]) {
         .map(|(node, parent)| TreeView {
             node,
             parent: parent.map(|(slot, _)| TreeId(slot)),
-            children: Vec::new(),
+            children: Default::default(),
             sentinel_edge: parent.map(|(_, slot)| slot),
             orientation: None,
         })

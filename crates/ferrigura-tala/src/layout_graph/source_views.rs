@@ -158,6 +158,8 @@ pub use scoring::{
     source_symmetry_checkpoints,
 };
 mod split;
+mod topology_slice;
+pub(crate) use topology_slice::TopologySlice;
 mod transpose;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
 pub use transpose::proof::{
@@ -342,16 +344,18 @@ struct GraphEntities {
 
 type ContainerMap = HashMap<Option<usize>, Vec<usize>>;
 type SequenceMap = HashMap<usize, SequenceId>;
-type CommonUncleSiblings = HashMap<usize, Arc<Vec<usize>>>;
+type CommonUncleSiblings = HashMap<usize, Arc<TopologySlice<usize>>>;
+type TreeMap = HashMap<Option<usize>, TopologySlice<TreeId>>;
+type HubMap = HashMap<usize, TopologySlice<usize>>;
 
 #[derive(Default)]
 struct GraphTables {
     containers: Tables<ContainerMap>,
     clusters: Tables<HashMap<usize, ClusterId>>,
-    trees: Tables<HashMap<Option<usize>, Vec<TreeId>>>,
+    trees: Tables<TreeMap>,
     node_to_tree: Tables<HashMap<usize, TreeId>>,
     sequences: Tables<SequenceMap>,
-    hubs: Tables<HashMap<usize, Vec<usize>>>,
+    hubs: Tables<HubMap>,
     directions: Tables<HashMap<Option<usize>, Direction>>,
     common_uncle_siblings: Tables<CommonUncleSiblings>,
 }
@@ -403,8 +407,8 @@ pub(crate) struct ClusterId(pub(crate) usize);
 pub(crate) struct ClusterView {
     pub(crate) owner: Option<ViewId>,
     pub(crate) vessel: Option<usize>,
-    pub(crate) nodes: Vec<usize>,
-    pub(crate) abductions: Vec<SourceEdgeAbduction>,
+    pub(crate) nodes: TopologySlice<usize>,
+    pub(crate) abductions: TopologySlice<SourceEdgeAbduction>,
     pub(crate) arrangement: Option<Arrangement>,
     pub(crate) desired_arrangement: Option<Arrangement>,
     pub(crate) container: Option<usize>,
@@ -418,10 +422,10 @@ pub(crate) struct SequenceId(pub(crate) usize);
 #[derive(Default)]
 pub(crate) struct SequenceView {
     pub(crate) vessel: Option<usize>,
-    pub(crate) nodes: Vec<usize>,
+    pub(crate) nodes: TopologySlice<usize>,
     pub(crate) container: Option<usize>,
     pub(crate) owner: Option<ViewId>,
-    pub(crate) abductions: Vec<SourceEdgeAbduction>,
+    pub(crate) abductions: TopologySlice<SourceEdgeAbduction>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -450,7 +454,7 @@ pub(crate) struct TreeId(pub(crate) usize);
 pub(crate) struct TreeView {
     pub(crate) node: usize,
     pub(crate) parent: Option<TreeId>,
-    pub(crate) children: Vec<TreeId>,
+    pub(crate) children: TopologySlice<TreeId>,
     pub(crate) sentinel_edge: Option<usize>,
     pub(crate) orientation: Option<Direction>,
 }
@@ -626,7 +630,7 @@ impl GraphArena {
         self.views[view.0].entities.sequences = self.tables.sequences.insert(entries);
     }
 
-    pub(crate) fn hubs(&self, view: ViewId) -> &HashMap<usize, Vec<usize>> {
+    pub(crate) fn hubs(&self, view: ViewId) -> &HubMap {
         self.tables.hubs.get(self.view(view).entities.hubs)
     }
 
@@ -672,18 +676,18 @@ impl GraphArena {
             .get_mut(self.views[view.0].entities.clusters)
     }
 
-    pub(crate) fn trees(&self, view: ViewId) -> &HashMap<Option<usize>, Vec<TreeId>> {
+    pub(crate) fn trees(&self, view: ViewId) -> &TreeMap {
         self.tables.trees.get(self.view(view).entities.trees)
     }
 
-    pub(crate) fn trees_mut(&mut self, view: ViewId) -> &mut HashMap<Option<usize>, Vec<TreeId>> {
+    pub(crate) fn trees_mut(&mut self, view: ViewId) -> &mut TreeMap {
         self.tables.trees.get_mut(self.views[view.0].entities.trees)
     }
 
     pub(crate) fn replace_trees(&mut self, view: ViewId, entries: HashMap<usize, Vec<TreeId>>) {
         let entries = entries
             .into_iter()
-            .map(|(node, roots)| (Some(node), roots))
+            .map(|(node, roots)| (Some(node), roots.into()))
             .collect();
         self.views[view.0].entities.trees = self.tables.trees.insert(entries);
     }

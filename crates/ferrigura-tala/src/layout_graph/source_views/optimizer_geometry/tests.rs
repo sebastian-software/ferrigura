@@ -180,7 +180,7 @@ fn source_sizeless_admission_rejects_isolated_fixed_and_tree_nodes() {
     graph.tree_records.push(TreeView {
         node: 2,
         parent: None,
-        children: Vec::new(),
+        children: Default::default(),
         sentinel_edge: None,
         orientation: None,
     });

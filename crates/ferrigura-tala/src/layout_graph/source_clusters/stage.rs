@@ -95,7 +95,7 @@ fn add_clusters_guarded(
                 Arrangement::Row
             };
             let cluster = ClusterView {
-                nodes: members,
+                nodes: members.into(),
                 fixed_size,
                 container,
                 ..ClusterView::default()
@@ -310,7 +310,7 @@ fn reserve_ids(
         if let Some(node) = sentinel {
             ids.insert(node_id(node));
         }
-        let mut pending = roots.clone();
+        let mut pending = roots.to_vec();
         while let Some(tree) = pending.pop() {
             step(work)?;
             if seen.insert(tree) {

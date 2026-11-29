@@ -165,7 +165,7 @@ impl Preprocessing<'_, '_, '_> {
                 .arena
                 .trees(self.view)
                 .get(&Some(node))
-                .map_or(0, Vec::len);
+                .map_or(0, |row| row.len());
             for root_index in 0..root_count {
                 self.step()?;
                 let root = self.arena.trees(self.view)[&Some(node)][root_index];

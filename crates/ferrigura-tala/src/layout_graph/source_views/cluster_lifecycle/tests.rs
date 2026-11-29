@@ -23,8 +23,8 @@ fn cleanup_restores_visible_members_and_keeps_inactive_group_metadata() {
     graph.cluster_records.push(ClusterView {
         owner: Some(root),
         vessel: Some(0),
-        nodes: vec![1, 2],
-        abductions: vec![abduction(0, 1, 0)],
+        nodes: vec![1, 2].into(),
+        abductions: vec![abduction(0, 1, 0)].into(),
         arrangement: Some(Arrangement::Row),
         padding: 16.0,
         ..Default::default()
@@ -32,8 +32,8 @@ fn cleanup_restores_visible_members_and_keeps_inactive_group_metadata() {
     graph.sequence_records.push(SequenceView {
         owner: Some(root),
         vessel: Some(3),
-        nodes: vec![4, 5],
-        abductions: vec![abduction(1, 5, 3)],
+        nodes: vec![4, 5].into(),
+        abductions: vec![abduction(1, 5, 3)].into(),
         ..Default::default()
     });
     graph.clusters_mut(root).insert(0, ClusterId(0));
@@ -125,7 +125,7 @@ fn reset_retires_vessels_and_keeps_survivor_and_incidence_order() {
             graph.ordered_graph.nodes[vessel].parent = Some(outside);
             graph.cluster_records.push(ClusterView {
                 vessel: Some(vessel),
-                nodes: vec![member, survivor],
+                nodes: vec![member, survivor].into(),
                 arrangement: None,
                 abductions: vec![
                     SourceEdgeAbduction {
@@ -142,7 +142,8 @@ fn reset_retires_vessels_and_keeps_survivor_and_incidence_order() {
                         current_from: Some(outside),
                         current_to: Some(vessel),
                     },
-                ],
+                ]
+                .into(),
                 ..ClusterView::default()
             });
             graph
@@ -154,8 +155,8 @@ fn reset_retires_vessels_and_keeps_survivor_and_incidence_order() {
         }
         graph.cluster_records.push(ClusterView {
             vessel: None,
-            nodes: Vec::new(),
-            abductions: Vec::new(),
+            nodes: Default::default(),
+            abductions: Default::default(),
             arrangement: None,
             ..ClusterView::default()
         });

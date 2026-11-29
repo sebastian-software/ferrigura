@@ -400,12 +400,12 @@ fn serialize_rejects_hostile_tree_topology_before_encoding() {
     let mut deep = deserialize(&tree_chain(MAX_TOPOLOGY_DEPTH as i64));
     let last = deep.tree_records.len() - 1;
     let extra = TreeId(last + 1);
-    deep.tree_records[last].children = vec![extra];
+    deep.tree_records[last].children = vec![extra].into();
     deep.tree_records
         .push(crate::layout_graph::source_views::TreeView {
             node: deep.tree_records[last].node,
             parent: Some(TreeId(last)),
-            children: Vec::new(),
+            children: Default::default(),
             sentinel_edge: deep.tree_records[last].sentinel_edge,
             orientation: None,
         });

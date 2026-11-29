@@ -46,7 +46,7 @@ fn fixture() -> GraphArena {
     arena.cluster_records.push(ClusterView {
         owner: Some(view),
         vessel: Some(4),
-        nodes: vec![0, 1],
+        nodes: vec![0, 1].into(),
         abductions: (0..2)
             .map(|edge| SourceEdgeAbduction {
                 edge,

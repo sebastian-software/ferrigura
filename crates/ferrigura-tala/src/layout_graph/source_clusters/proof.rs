@@ -273,7 +273,7 @@ pub fn cluster_discovery_checkpoint(
     if let Some(sequence) = input.sequence {
         arena.sequence_records.push(SequenceView {
             vessel: Some(sequence.vessel),
-            nodes: sequence.nodes,
+            nodes: sequence.nodes.into(),
             owner: Some(root),
             abductions: sequence
                 .abductions
@@ -388,7 +388,7 @@ fn capture_formation(
         view,
         form.vessel_id,
         ClusterView {
-            nodes: form.members,
+            nodes: form.members.into(),
             arrangement: Some(form.arrangement),
             desired_arrangement: Some(form.arrangement),
             padding: form.padding,
@@ -406,7 +406,7 @@ fn capture_formation(
     let body = &arena.ordered_graph.nodes[vessel];
     Ok(FormationCapture {
         active_nodes: arena.view(view).nodes.clone(),
-        members: record.nodes.clone(),
+        members: record.nodes.to_vec(),
         owners: arena
             .node_state
             .iter()
@@ -474,7 +474,7 @@ fn capture_stage(arena: &mut GraphArena, seed: i64) -> Result<StageCapture, Erro
             Ok(StageCluster {
                 vessel,
                 id: body.id.to_string(),
-                members: record.nodes.clone(),
+                members: record.nodes.to_vec(),
                 container: record.container,
                 dimensions: [body.width, body.height],
                 position: arena.node_state[vessel].top_left,

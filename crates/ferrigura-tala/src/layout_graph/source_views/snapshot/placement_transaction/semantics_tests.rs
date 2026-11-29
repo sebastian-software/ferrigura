@@ -250,11 +250,11 @@ fn source_transaction_restores_reallocated_route_and_tree_orientation() {
     graph.tree_records.push(TreeView {
         node: 0,
         parent: None,
-        children: Vec::new(),
+        children: Default::default(),
         sentinel_edge: None,
         orientation: Some(Direction::Right),
     });
-    graph.trees_mut(root).insert(Some(0), vec![tree]);
+    graph.trees_mut(root).insert(Some(0), vec![tree].into());
     graph.view_mut(root).entities.node_to_tree =
         Some(graph.tables.node_to_tree.insert([(0, tree)].into()));
 

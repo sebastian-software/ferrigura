@@ -176,8 +176,8 @@ pub(super) fn fixture(input: HierarchyCandidatesInput) -> Result<GraphArena, Err
         arena.node_state[vessel].is_cluster_vessel = true;
         arena.cluster_records.push(ClusterView {
             vessel: Some(vessel),
-            nodes,
-            abductions: Vec::new(),
+            nodes: nodes.into(),
+            abductions: Default::default(),
             ..ClusterView::default()
         });
         arena.clusters_mut(view).insert(vessel, id);

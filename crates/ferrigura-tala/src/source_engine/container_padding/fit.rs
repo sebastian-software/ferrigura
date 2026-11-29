@@ -59,7 +59,7 @@ impl NestedGroup {
                 arena.node_state[vessel].is_cluster_vessel = true;
                 arena.cluster_records.push(ClusterView {
                     vessel: Some(vessel),
-                    nodes: self.members,
+                    nodes: self.members.into(),
                     arrangement: Some(match self.kind {
                         GroupKind::Row => Arrangement::Row,
                         _ => Arrangement::Column,
@@ -77,7 +77,7 @@ impl NestedGroup {
                 }
                 arena.sequence_records.push(SequenceView {
                     vessel: Some(vessel),
-                    nodes: self.members,
+                    nodes: self.members.into(),
                     owner: Some(view),
                     ..SequenceView::default()
                 });

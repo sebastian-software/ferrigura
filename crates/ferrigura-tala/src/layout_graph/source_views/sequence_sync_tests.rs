@@ -38,7 +38,7 @@ fn sync_sequences_in_graph_moves_only_steps_of_active_vessels() {
         let id = SequenceId(arena.sequence_records.len());
         arena.sequence_records.push(SequenceView {
             vessel: Some(vessel),
-            nodes: members.to_vec(),
+            nodes: members.to_vec().into(),
             ..SequenceView::default()
         });
         arena.sequences_mut(root).insert(vessel, id);

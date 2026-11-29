@@ -389,8 +389,8 @@ impl<'w, 'c> Decoder<'w, 'c> {
                 owner: Some(root),
                 vessel: Some(vessel),
                 container,
-                nodes,
-                abductions: Vec::new(),
+                nodes: nodes.into(),
+                abductions: Default::default(),
                 arrangement,
                 desired_arrangement,
                 padding: cluster.padding,
@@ -429,8 +429,8 @@ impl<'w, 'c> Decoder<'w, 'c> {
                 owner: Some(root),
                 vessel: Some(vessel),
                 container,
-                nodes,
-                abductions: Vec::new(),
+                nodes: nodes.into(),
+                abductions: Default::default(),
             });
             self.arena.sequences_mut(root).insert(vessel, group);
         }
@@ -469,7 +469,11 @@ impl<'w, 'c> Decoder<'w, 'c> {
                 format!("error while deserializing: hub {id} is missing from g.Nodes")
             })?;
             let spokes = self.members(references, "hub", id)?;
-            self.arena.tables.hubs.get_mut(hubs).insert(slot, spokes);
+            self.arena
+                .tables
+                .hubs
+                .get_mut(hubs)
+                .insert(slot, spokes.into());
         }
         Ok(())
     }
@@ -480,15 +484,17 @@ impl<'w, 'c> Decoder<'w, 'c> {
             self.work.step()?;
             let vessel = self.nodes[&id];
             let slot = self.arena.clusters(root)[&vessel].0;
-            self.arena.cluster_records[slot].abductions =
-                self.abductions(&cluster.edge_abductions, "cluster", id)?;
+            self.arena.cluster_records[slot].abductions = self
+                .abductions(&cluster.edge_abductions, "cluster", id)?
+                .into();
         }
         for (&id, sequence) in &graph.sequences {
             self.work.step()?;
             let vessel = self.nodes[&id];
             let slot = self.arena.sequences(root)[&vessel].0;
-            self.arena.sequence_records[slot].abductions =
-                self.abductions(&sequence.edge_abductions, "sequence", id)?;
+            self.arena.sequence_records[slot].abductions = self
+                .abductions(&sequence.edge_abductions, "sequence", id)?
+                .into();
         }
         Ok(())
     }
@@ -586,7 +592,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
         self.arena.tree_records.push(TreeView {
             node,
             parent,
-            children: Vec::new(),
+            children: Default::default(),
             sentinel_edge: Some(edge),
             orientation,
         });

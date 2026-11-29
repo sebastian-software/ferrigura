@@ -263,7 +263,7 @@ fn branching_graph() -> GraphArena {
     arena.cluster_records.push(ClusterView {
         owner: Some(root),
         vessel: Some(3),
-        nodes: vec![1, 2],
+        nodes: vec![1, 2].into(),
         arrangement: Some(Arrangement::Row),
         desired_arrangement: Some(Arrangement::Row),
         ..ClusterView::default()

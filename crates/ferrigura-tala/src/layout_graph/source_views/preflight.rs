@@ -235,8 +235,8 @@ impl Inventory<'_, '_> {
         Ok(())
     }
 
-    fn spare<T>(&mut self, slice: &Vec<T>) -> Result<(), PreflightError> {
-        self.charge_references(slice.capacity() - slice.len())?;
+    fn spare(&mut self, len: usize, capacity: usize) -> Result<(), PreflightError> {
+        self.charge_references(capacity - len)?;
         self.guard.check()?;
         Ok(())
     }
@@ -297,8 +297,8 @@ impl Inventory<'_, '_> {
         Ok(())
     }
 
-    fn nodes(&mut self, nodes: &Vec<usize>) -> Result<(), PreflightError> {
-        self.spare(nodes)?;
+    fn nodes(&mut self, nodes: &[usize], capacity: usize) -> Result<(), PreflightError> {
+        self.spare(nodes.len(), capacity)?;
         for &node in nodes {
             self.record(Record::Node(node))?;
         }
@@ -307,10 +307,10 @@ impl Inventory<'_, '_> {
 
     fn queue_abductions(
         &mut self,
-        records: &Vec<SourceEdgeAbduction>,
+        records: &super::TopologySlice<SourceEdgeAbduction>,
         pending: &mut Vec<SourceEdgeAbduction>,
     ) -> Result<(), PreflightError> {
-        self.spare(records)?;
+        self.spare(records.len(), records.capacity())?;
         for record in records {
             self.charge_references(1)?;
             self.guard.step()?;
@@ -321,10 +321,10 @@ impl Inventory<'_, '_> {
 
     fn forest_records(
         &mut self,
-        roots: &Vec<super::TreeId>,
+        roots: &super::TopologySlice<super::TreeId>,
         kind: &'static str,
     ) -> Result<(), PreflightError> {
-        self.spare(roots)?;
+        self.spare(roots.len(), roots.capacity())?;
         for tree in roots {
             if tree.0 >= self.arena.tree_records.len() {
                 return Err(PreflightError::MissingRecord(kind));
@@ -341,13 +341,13 @@ impl Inventory<'_, '_> {
     ) -> Result<(), PreflightError> {
         let view = self.arena.view(source);
         if check_capacity {
-            self.spare(&view.nodes)?;
+            self.spare(view.nodes.len(), view.nodes.capacity())?;
         }
         for &node in &view.nodes {
             self.record(Record::Node(node))?;
         }
         if check_capacity {
-            self.spare(&view.edges)?;
+            self.spare(view.edges.len(), view.edges.capacity())?;
         }
         for &edge in &view.edges {
             self.record(Record::Edge(edge))?;
@@ -361,7 +361,7 @@ impl Inventory<'_, '_> {
         let entities = arena.view(source).entities;
         for (&container, children) in arena.tables.containers.get(entities.containers) {
             self.node(container)?;
-            self.nodes(children)?;
+            self.nodes(children, children.capacity())?;
         }
         for (&vessel, cluster) in arena.tables.clusters.get(entities.clusters) {
             self.record(Record::Node(vessel))?;
@@ -383,7 +383,7 @@ impl Inventory<'_, '_> {
         }
         for (&hub, spokes) in arena.tables.hubs.get(entities.hubs) {
             self.record(Record::Node(hub))?;
-            self.nodes(spokes)?;
+            self.nodes(spokes, spokes.capacity())?;
         }
         for &node in arena.tables.directions.get(entities.directions).keys() {
             self.node(node)?;
@@ -394,7 +394,7 @@ impl Inventory<'_, '_> {
         if let Some(table) = entities.common_uncle_siblings {
             for (&node, siblings) in arena.tables.common_uncle_siblings.get(table) {
                 self.record(Record::Node(node))?;
-                self.nodes(siblings)?;
+                self.nodes(siblings, siblings.capacity())?;
             }
         }
 
@@ -433,7 +433,7 @@ impl Inventory<'_, '_> {
                     let state = &arena.node_state[index];
                     let node = &arena.ordered_graph.nodes[index];
                     self.node(node.parent)?;
-                    self.spare(&node.incident_edges)?;
+                    self.spare(node.incident_edges.len(), node.incident_edges.capacity())?;
                     for &edge in &node.incident_edges {
                         self.record(Record::Edge(edge))?;
                     }
@@ -483,7 +483,7 @@ impl Inventory<'_, '_> {
                             .ok_or(PreflightError::MissingRecord("cluster vessel"))?,
                     ))?;
                     self.node(cluster.container)?;
-                    self.nodes(&cluster.nodes)?;
+                    self.nodes(&cluster.nodes, cluster.nodes.capacity())?;
                     self.queue_abductions(&cluster.abductions, &mut abductions)?;
                 }
                 3 => {
@@ -494,7 +494,7 @@ impl Inventory<'_, '_> {
                             .ok_or(PreflightError::MissingRecord("sequence vessel"))?,
                     ))?;
                     self.node(sequence.container)?;
-                    self.nodes(&sequence.nodes)?;
+                    self.nodes(&sequence.nodes, sequence.nodes.capacity())?;
                     self.queue_abductions(&sequence.abductions, &mut abductions)?;
                 }
                 TREES => {

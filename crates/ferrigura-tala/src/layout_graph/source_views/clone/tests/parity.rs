@@ -65,7 +65,7 @@ fn cluster(graph: &mut GraphArena, vessel: usize, nodes: &[usize], parent: Optio
     graph.cluster_records.push(ClusterView {
         owner: Some(root),
         vessel: Some(vessel),
-        nodes: nodes.to_vec(),
+        nodes: nodes.to_vec().into(),
         container: parent,
         ..Default::default()
     });
@@ -81,7 +81,7 @@ fn sequence(graph: &mut GraphArena, vessel: usize, nodes: &[usize], parent: Opti
     graph.sequence_records.push(SequenceView {
         owner: Some(root),
         vessel: Some(vessel),
-        nodes: nodes.to_vec(),
+        nodes: nodes.to_vec().into(),
         container: parent,
         ..Default::default()
     });
@@ -96,7 +96,7 @@ fn tree(graph: &mut GraphArena, sentinel: usize, node: usize, edge: usize) {
     graph.tree_records.push(TreeView {
         node,
         parent: None,
-        children: Vec::new(),
+        children: Default::default(),
         sentinel_edge: Some(edge),
         orientation: None,
     });
@@ -109,7 +109,11 @@ fn tree(graph: &mut GraphArena, sentinel: usize, node: usize, edge: usize) {
 
 fn hub(graph: &mut GraphArena, owner: usize, spokes: Vec<usize>) {
     let table = graph.view(graph.root()).entities.hubs;
-    graph.tables.hubs.get_mut(table).insert(owner, spokes);
+    graph
+        .tables
+        .hubs
+        .get_mut(table)
+        .insert(owner, spokes.into());
 }
 
 fn abduction(edge: usize, first: usize, peer: usize, vessel: usize) -> SourceEdgeAbduction {
@@ -241,7 +245,7 @@ fn layout_state() -> GraphArena {
     let derived = graph
         .tables
         .common_uncle_siblings
-        .insert(HashMap::from([(1, Arc::new(vec![4]))]));
+        .insert(HashMap::from([(1, Arc::new(vec![4].into()))]));
     graph.view_mut(root).entities.common_uncle_siblings = Some(derived);
     graph
 }

@@ -140,14 +140,15 @@ fn nil_key_cluster(graph: &mut GraphArena, node: usize, to: bool) {
     graph.node_state[node].cluster = Some(ClusterId(0));
     graph.cluster_records.push(ClusterView {
         owner: Some(graph.root()),
-        nodes: vec![node],
+        nodes: vec![node].into(),
         abductions: vec![SourceEdgeAbduction {
             edge: 0,
             original_from: (!to).then_some(node),
             original_to: to.then_some(node),
             current_from: None,
             current_to: None,
-        }],
+        }]
+        .into(),
         ..ClusterView::default()
     });
 }

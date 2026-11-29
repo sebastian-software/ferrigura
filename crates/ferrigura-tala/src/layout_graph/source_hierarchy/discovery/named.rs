@@ -277,7 +277,7 @@ fn workflow_extent_reads_effective_container_direction() {
     arena.node_state[0].cluster = Some(ClusterId(0));
     arena.cluster_records.push(ClusterView {
         vessel: Some(82),
-        nodes: vec![0],
+        nodes: vec![0].into(),
         ..Default::default()
     });
     arena

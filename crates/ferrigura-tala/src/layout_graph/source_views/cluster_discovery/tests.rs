@@ -152,7 +152,7 @@ fn discovery_recovers_the_first_sequence_abduction_from_live_incidence() {
     };
     graph.sequence_records.push(SequenceView {
         vessel: Some(3),
-        nodes: vec![2],
+        nodes: vec![2].into(),
         owner: Some(view),
         abductions: vec![
             first,
@@ -160,7 +160,8 @@ fn discovery_recovers_the_first_sequence_abduction_from_live_incidence() {
                 original_to: Some(2),
                 ..first
             },
-        ],
+        ]
+        .into(),
         ..SequenceView::default()
     });
     graph.sequences_mut(view).insert(3, SequenceId(0));
@@ -203,7 +204,7 @@ fn accepted_cluster_updates_ordered_neighbors_including_asymmetric_observers() {
             view,
             100,
             ClusterView {
-                nodes: vec![0, 1],
+                nodes: vec![0, 1].into(),
                 arrangement: Some(Arrangement::Row),
                 desired_arrangement: Some(Arrangement::Row),
                 ..ClusterView::default()

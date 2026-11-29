@@ -257,12 +257,12 @@ fn source_transaction_deduplicates_cluster_and_sequence_membership() {
     }
     graph.cluster_records.push(ClusterView {
         vessel: Some(0),
-        nodes: graph.view(root).nodes.clone(),
+        nodes: graph.view(root).nodes.clone().into(),
         ..Default::default()
     });
     graph.sequence_records.push(SequenceView {
         vessel: Some(1),
-        nodes: graph.view(root).nodes.clone(),
+        nodes: graph.view(root).nodes.clone().into(),
         ..Default::default()
     });
     graph.clusters_mut(root).insert(0, ClusterId(0));

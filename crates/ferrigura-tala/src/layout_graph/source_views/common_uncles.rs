@@ -18,7 +18,7 @@ impl GraphArena {
         let table = self
             .tables
             .common_uncle_siblings
-            .insert(HashMap::from([(node, Arc::new(siblings))]));
+            .insert(HashMap::from([(node, Arc::new(siblings.into()))]));
         self.view_mut(view).entities.common_uncle_siblings = Some(table);
         table
     }
@@ -101,7 +101,7 @@ impl GraphArena {
                 if siblings.len() < 2 {
                     continue;
                 }
-                let siblings = Arc::new(siblings);
+                let siblings = Arc::new(super::TopologySlice::from(siblings));
                 for &child in siblings.iter() {
                     if common
                         .get(&child)
@@ -189,7 +189,7 @@ mod tests {
         let prior = graph
             .tables
             .common_uncle_siblings
-            .insert(HashMap::from([(3, Arc::new(vec![0]))]));
+            .insert(HashMap::from([(3, Arc::new(vec![0].into()))]));
         graph.view_mut(root).entities.common_uncle_siblings = Some(prior);
 
         let mut temporary = None;

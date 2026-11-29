@@ -27,12 +27,12 @@ pub(in crate::layout_graph::source_views::scoring) fn positioned_input(
         graph.containers_mut(root).insert(Some(1), vec![2]);
         if case == 6 {
             let cluster = graph.clusters(root)[&0];
-            graph.cluster_records[cluster.0].nodes = vec![8];
+            graph.cluster_records[cluster.0].nodes = vec![8].into();
             graph.node_state[8].cluster = Some(cluster);
         }
         if case == 7 {
             let cluster = graph.clusters(root)[&0];
-            graph.cluster_records[cluster.0].nodes = vec![2];
+            graph.cluster_records[cluster.0].nodes = vec![2].into();
         }
         return (graph, opts);
     }

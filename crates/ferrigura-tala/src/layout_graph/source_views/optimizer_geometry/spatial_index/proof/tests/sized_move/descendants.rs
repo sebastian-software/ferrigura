@@ -334,7 +334,7 @@ pub(super) fn nested_graph_input(
         graph.cluster_records.push(ClusterView {
             owner: Some(full),
             vessel: Some(vessel),
-            nodes: members.to_vec(),
+            nodes: members.to_vec().into(),
             arrangement: Some(Arrangement::Row),
             desired_arrangement: Some(Arrangement::Row),
             ..ClusterView::default()
@@ -349,7 +349,7 @@ pub(super) fn nested_graph_input(
         graph.sequence_records.push(SequenceView {
             owner: Some(full),
             vessel: Some(vessel),
-            nodes: members.to_vec(),
+            nodes: members.to_vec().into(),
             ..SequenceView::default()
         });
         graph.sequences_mut(full).insert(vessel, SequenceId(0));

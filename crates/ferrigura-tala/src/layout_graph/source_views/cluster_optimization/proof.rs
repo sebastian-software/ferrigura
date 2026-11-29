@@ -121,7 +121,7 @@ impl ClusterFlipScenario {
         arena.cluster_records.push(ClusterView {
             owner: Some(owner),
             vessel: Some(self.vessel),
-            nodes: self.members.clone(),
+            nodes: self.members.clone().into(),
             arrangement: Some(self.arrangement),
             desired_arrangement: Some(self.desired),
             container: self.container,

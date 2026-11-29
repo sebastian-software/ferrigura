@@ -197,7 +197,7 @@ fn fixture(input: &[Value]) -> (GraphArena, Visibility) {
         arena.node_state[1].cluster = Some(ClusterId(0));
         arena.cluster_records.push(ClusterView {
             vessel: Some(6),
-            nodes: vec![1],
+            nodes: vec![1].into(),
             ..ClusterView::default()
         });
         arena.clusters_mut(view).insert(6, ClusterId(0));

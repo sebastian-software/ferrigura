@@ -206,7 +206,7 @@ pub fn add_sequences_checkpoint(input: AddSequencesRequest) -> Result<AddSequenc
         }
         arena.cluster_records.push(ClusterView {
             vessel: Some(cluster.vessel),
-            nodes: cluster.nodes,
+            nodes: cluster.nodes.into(),
             abductions: cluster
                 .abductions
                 .into_iter()
@@ -225,10 +225,10 @@ pub fn add_sequences_checkpoint(input: AddSequencesRequest) -> Result<AddSequenc
         let record = SequenceId(arena.sequence_records.len());
         arena.sequence_records.push(SequenceView {
             vessel: Some(remembered.vessel),
-            nodes: remembered.nodes,
+            nodes: remembered.nodes.into(),
             container: remembered.container,
             owner: Some(root),
-            abductions: Vec::new(),
+            abductions: Default::default(),
         });
         arena.sequences_mut(root).insert(remembered.vessel, record);
     }
@@ -273,7 +273,7 @@ fn capture(arena: &GraphArena, root: ViewId, next_draw: String) -> AddSequencesC
             let sequence = &arena.sequence_records[id.0];
             SequenceCapture {
                 vessel,
-                nodes: sequence.nodes.clone(),
+                nodes: sequence.nodes.to_vec(),
                 container: sequence.container,
                 abductions: sequence
                     .abductions

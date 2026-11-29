@@ -94,9 +94,9 @@ fn graph(row: &[Value]) -> GraphArena {
         arena.tree_records.push(TreeView {
             node: slot + 1,
             children: if slot == 0 {
-                vec![TreeId(2)]
+                vec![TreeId(2)].into()
             } else {
-                Vec::new()
+                Default::default()
             },
             parent: (slot == 2).then_some(TreeId(0)),
             sentinel_edge: Some(slot),
@@ -106,7 +106,7 @@ fn graph(row: &[Value]) -> GraphArena {
     let view = arena.root();
     arena
         .trees_mut(view)
-        .insert(Some(0), vec![TreeId(0), TreeId(1)]);
+        .insert(Some(0), vec![TreeId(0), TreeId(1)].into());
     arena.replace_node_to_tree(
         view,
         [(1, TreeId(0)), (2, TreeId(1)), (3, TreeId(2))].into(),
@@ -314,7 +314,7 @@ fn source_add_tree_nodes_shares_occupied_aligned_port() {
         arena.tree_records.push(TreeView {
             node: 1,
             parent: None,
-            children: Vec::new(),
+            children: Default::default(),
             sentinel_edge: Some(0),
             orientation: Some(Direction::Bottom),
         });

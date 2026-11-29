@@ -29,7 +29,7 @@ fn forest_node(node: usize, children: Vec<TreeId>) -> TreeView {
     TreeView {
         node,
         parent: None,
-        children,
+        children: children.into(),
         sentinel_edge: None,
         orientation: None,
     }
@@ -65,7 +65,7 @@ fn source_preflight_counts_hidden_nodes_and_accepts_the_nil_forest_owner() {
     forest.containers_mut(root).clear();
     forest.node_state[0] = NodeState::default();
     forest.tree_records.push(forest_node(0, Vec::new()));
-    forest.trees_mut(root).insert(None, vec![TreeId(0)]);
+    forest.trees_mut(root).insert(None, vec![TreeId(0)].into());
     validate(&forest, "nil forest owner", Ok(()));
 }
 
@@ -134,7 +134,7 @@ fn source_preflight_bounds_runtime_capacity_and_ownership() {
     }
     graph.tree_records.push(forest_node(0, vec![TreeId(1)]));
     graph.tree_records.push(forest_node(1, vec![TreeId(0)]));
-    graph.trees_mut(root).insert(None, vec![TreeId(0)]);
+    graph.trees_mut(root).insert(None, vec![TreeId(0)].into());
     validate(
         &graph,
         "tree child cycle",
@@ -202,7 +202,7 @@ fn add_group(
             graph.cluster_records.push(ClusterView {
                 owner: Some(root),
                 vessel: Some(vessel),
-                nodes,
+                nodes: nodes.into(),
                 ..ClusterView::default()
             });
             graph.clusters_mut(root).insert(vessel, id);
@@ -213,7 +213,7 @@ fn add_group(
             graph.sequence_records.push(SequenceView {
                 owner: Some(root),
                 vessel: Some(vessel),
-                nodes,
+                nodes: nodes.into(),
                 ..SequenceView::default()
             });
             graph.sequences_mut(root).insert(vessel, id);

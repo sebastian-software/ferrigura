@@ -27,7 +27,7 @@ fn add_hubs_cancellation_leaves_the_original_shared_map() {
     let mut graph = isolated();
     let root = graph.root();
     let before = graph.view(root).entities.hubs;
-    graph.tables.hubs.get_mut(before).insert(0, vec![1]);
+    graph.tables.hubs.get_mut(before).insert(0, vec![1].into());
 
     let polls = Cell::new(0);
     let cancel = || {
@@ -46,7 +46,7 @@ fn add_hubs_cancellation_leaves_the_original_shared_map() {
     );
     assert_eq!(polls.get(), 2);
     assert_eq!(graph.view(root).entities.hubs, before);
-    assert_eq!(graph.hubs(root), &HashMap::from([(0, vec![1])]));
+    assert_eq!(graph.hubs(root), &HashMap::from([(0, vec![1].into())]));
 }
 
 #[test]
@@ -54,15 +54,15 @@ fn add_hubs_preserves_incidence_order_and_rebinds_just_the_receiving_view() {
     let mut graph = arena(5, &[[0, 2], [1, 0], [0, 3], [3, 4]]);
     let root = graph.root();
     let before = graph.view(root).entities.hubs;
-    graph.tables.hubs.get_mut(before).insert(2, vec![1]);
+    graph.tables.hubs.get_mut(before).insert(2, vec![1].into());
     let peer = graph.new_view();
     graph.copy_entities_from(peer, root);
     graph.add_hubs(root, Cancellation::None).unwrap();
     assert_eq!(
         graph.hubs(root),
-        &HashMap::from([(0, vec![2, 1]), (3, vec![4])])
+        &HashMap::from([(0, vec![2, 1].into()), (3, vec![4].into())])
     );
-    assert_eq!(graph.hubs(peer), &HashMap::from([(2, vec![1])]));
+    assert_eq!(graph.hubs(peer), &HashMap::from([(2, vec![1].into())]));
     assert_ne!(graph.view(root).entities.hubs, before);
     assert_eq!(graph.view(peer).entities.hubs, before);
 }
@@ -94,8 +94,8 @@ fn add_hubs_resolves_active_group_containers_before_the_raw_parent() {
         if let Some((vessel, active)) = cluster {
             graph.cluster_records.push(ClusterView {
                 vessel: Some(vessel),
-                nodes: vec![3],
-                abductions: Vec::new(),
+                nodes: vec![3].into(),
+                abductions: Default::default(),
                 arrangement: None,
                 ..ClusterView::default()
             });
@@ -110,7 +110,7 @@ fn add_hubs_resolves_active_group_containers_before_the_raw_parent() {
         if let Some((vessel, active)) = sequence {
             graph.sequence_records.push(SequenceView {
                 vessel: Some(vessel),
-                nodes: vec![3],
+                nodes: vec![3].into(),
                 owner: Some(root),
                 ..SequenceView::default()
             });
@@ -119,9 +119,9 @@ fn add_hubs_resolves_active_group_containers_before_the_raw_parent() {
             graph.node_state[vessel].graph = active.then_some(root);
         }
         graph.add_hubs(root, Cancellation::None).unwrap();
-        let mut expected = HashMap::from([(4, vec![5])]);
+        let mut expected = HashMap::from([(4, vec![5].into())]);
         if expected_hub {
-            expected.insert(2, vec![3]);
+            expected.insert(2, vec![3].into());
         }
         assert_eq!(
             graph.hubs(root),
@@ -138,7 +138,7 @@ fn add_hubs_preserves_map_through_every_stage_poll_and_exact_work_ceiling() {
         let mut graph = isolated();
         let root = graph.root();
         let before = graph.view(root).entities.hubs;
-        graph.tables.hubs.get_mut(before).insert(0, vec![1]);
+        graph.tables.hubs.get_mut(before).insert(0, vec![1].into());
         let checks = Cell::new(0);
         let count = || {
             checks.set(checks.get() + 1);
@@ -170,7 +170,7 @@ fn add_hubs_preserves_map_through_every_stage_poll_and_exact_work_ceiling() {
                 }))
             );
             assert_eq!(graph.view(root).entities.hubs, before);
-            assert_eq!(graph.hubs(root), &HashMap::from([(0, vec![1])]));
+            assert_eq!(graph.hubs(root), &HashMap::from([(0, vec![1].into())]));
         }
     }
 

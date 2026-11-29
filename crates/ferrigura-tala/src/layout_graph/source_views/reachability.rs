@@ -281,7 +281,7 @@ mod connected_tests {
             arena.cluster_records.push(ClusterView {
                 owner: Some(view),
                 vessel: Some(vessel),
-                nodes: vec![container],
+                nodes: vec![container].into(),
                 ..Default::default()
             });
             arena.clusters_mut(view).insert(vessel, ClusterId(0));

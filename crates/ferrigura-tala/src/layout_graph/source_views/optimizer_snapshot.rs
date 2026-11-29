@@ -73,19 +73,19 @@ impl OptimizerMutationSnapshot {
         while let Some(node) = self.nodes.get(next) {
             let slot = node.slot;
             next += 1;
-            let children = arena.containers(view).get(&Some(slot));
+            let children = arena.containers(view).get(&Some(slot)).map(Vec::as_slice);
             let cluster = arena
                 .clusters(view)
                 .get(&slot)
                 .map(|id| arena.cluster_records.get(id.0).ok_or(Error::InvalidGraph))
                 .transpose()?
-                .map(|record| &record.nodes);
+                .map(|record| record.nodes.as_slice());
             let sequence = arena
                 .sequences(view)
                 .get(&slot)
                 .map(|id| arena.sequence_records.get(id.0).ok_or(Error::InvalidGraph))
                 .transpose()?
-                .map(|record| &record.nodes);
+                .map(|record| record.nodes.as_slice());
             for members in [children, cluster, sequence].into_iter().flatten() {
                 if members.len() > MAX_NODES {
                     return Err(Error::WorkLimit);

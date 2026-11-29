@@ -242,8 +242,8 @@ impl CloneProjection<'_> {
             self.target.cluster_records.push(ClusterView {
                 owner: Some(self.target.root()),
                 vessel: Some(vessel),
-                nodes,
-                abductions: Vec::new(),
+                nodes: nodes.into(),
+                abductions: Default::default(),
                 arrangement: record.arrangement,
                 desired_arrangement: record.desired_arrangement,
                 container: record
@@ -288,10 +288,10 @@ impl CloneProjection<'_> {
             }
             self.target.sequence_records.push(SequenceView {
                 vessel: Some(vessel),
-                nodes,
+                nodes: nodes.into(),
                 container,
                 owner: Some(self.target.root()),
-                abductions: Vec::new(),
+                abductions: Default::default(),
             });
             self.target
                 .tables
@@ -318,14 +318,14 @@ impl CloneProjection<'_> {
                 .tables
                 .hubs
                 .get_mut(target.hubs)
-                .insert(owner, spokes);
+                .insert(owner, spokes.into());
         }
         for vessel in cluster_order.into_iter().flatten() {
             let record = &self.source.cluster_records[clusters[&vessel].0];
             let target_vessel = self.nodes[&self.source.ordered_graph.nodes[vessel].id].1;
             let target_cluster = self.target.tables.clusters.get(target.clusters)[&target_vessel];
             self.target.cluster_records[target_cluster.0].abductions =
-                self.copy_abductions(&record.abductions, work)?;
+                self.copy_abductions(&record.abductions, work)?.into();
         }
         for vessel in sequence_order.into_iter().flatten() {
             let record = &self.source.sequence_records[sequences[&vessel].0];
@@ -333,7 +333,7 @@ impl CloneProjection<'_> {
             let target_sequence =
                 self.target.tables.sequences.get(target.sequences)[&target_vessel];
             self.target.sequence_records[target_sequence.0].abductions =
-                self.copy_abductions(&record.abductions, work)?;
+                self.copy_abductions(&record.abductions, work)?.into();
         }
         self.copy_trees(source_entities, target, work)?;
 
@@ -663,7 +663,7 @@ impl CloneProjection<'_> {
                     .tables
                     .trees
                     .get_mut(target.trees)
-                    .insert(cloned, copied);
+                    .insert(cloned, copied.into());
             }
         }
         self.target.views[0].entities.node_to_tree =
@@ -708,7 +708,7 @@ impl CloneProjection<'_> {
         self.target.tree_records.push(TreeView {
             node,
             parent,
-            children: Vec::new(),
+            children: Default::default(),
             sentinel_edge: Some(sentinel),
             orientation: record.orientation,
         });

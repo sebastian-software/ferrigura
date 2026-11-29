@@ -25,7 +25,7 @@ impl Preprocessing<'_, '_, '_> {
                 filtered.push(current);
             }
         }
-        self.tree_mut(parent).children = filtered;
+        self.tree_mut(parent).children = filtered.into();
         Ok(())
     }
 
@@ -79,7 +79,11 @@ impl Preprocessing<'_, '_, '_> {
         use EdgeDirection::{Bidirectional, Inwards, Outwards, Undirected};
 
         let by_direction = self.roots_by_direction(roots)?;
-        let by = |direction| by_direction.get(&direction).map_or(&[][..], Vec::as_slice);
+        let by = |direction| {
+            by_direction
+                .get(&direction)
+                .map_or(&[][..], |row| row.as_slice())
+        };
         let (out, inside, both, neither) = (
             by(Outwards).len(),
             by(Inwards).len(),
@@ -215,7 +219,7 @@ impl Preprocessing<'_, '_, '_> {
             .arena
             .trees(self.view)
             .get(&Some(node))
-            .map_or(&[][..], Vec::as_slice);
+            .map_or(&[][..], |row| row.as_slice());
         for &edge in &self.arena.ordered_graph.nodes[node].incident_edges {
             self.work
                 .step()
@@ -271,7 +275,7 @@ impl Preprocessing<'_, '_, '_> {
                 if branching.is_empty() {
                     trees.remove(&Some(node));
                 } else {
-                    trees.insert(Some(node), branching);
+                    trees.insert(Some(node), branching.into());
                 }
             }
         }

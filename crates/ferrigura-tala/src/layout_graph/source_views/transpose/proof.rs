@@ -83,7 +83,7 @@ impl TransposeScenario {
             arena.node_state[slot].hierarchy = Some(HierarchyId(0));
         }
         if let Some(slot) = self.sentinel {
-            arena.trees_mut(view).insert(Some(slot), Vec::new());
+            arena.trees_mut(view).insert(Some(slot), Default::default());
         }
         if let Some(slot) = self.tree_member {
             arena.replace_node_to_tree(view, [(slot, TreeId(0))].into());
@@ -93,7 +93,7 @@ impl TransposeScenario {
             arena.cluster_records.push(ClusterView {
                 owner: Some(view),
                 vessel: Some(cluster.vessel),
-                nodes: cluster.members.clone(),
+                nodes: cluster.members.clone().into(),
                 arrangement: Some(Arrangement::Column),
                 desired_arrangement: Some(Arrangement::Column),
                 padding: 120.0,

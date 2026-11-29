@@ -92,7 +92,7 @@ fn source_reset_clusters_matches_the_present_legacy_objects() {
     graph.cluster_records.push(ClusterView {
         owner: Some(view),
         vessel: Some(vessel_a),
-        nodes: vec![member, mismatched],
+        nodes: vec![member, mismatched].into(),
         abductions: vec![
             SourceEdgeAbduction {
                 edge: 0,
@@ -108,7 +108,8 @@ fn source_reset_clusters_matches_the_present_legacy_objects() {
                 current_from: None,
                 current_to: None,
             },
-        ],
+        ]
+        .into(),
         ..ClusterView::default()
     });
     graph.cluster_records.push(ClusterView {

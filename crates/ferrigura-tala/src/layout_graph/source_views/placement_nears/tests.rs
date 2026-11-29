@@ -41,14 +41,14 @@ fn fixture() -> (GraphArena, ViewId) {
 
     arena.cluster_records.push(ClusterView {
         vessel: Some(6),
-        nodes: vec![7],
+        nodes: vec![7].into(),
         ..ClusterView::default()
     });
     arena.node_state[7].cluster = Some(ClusterId(0));
     arena.clusters_mut(owner).insert(6, ClusterId(0));
     arena.sequence_records.push(SequenceView {
         vessel: Some(8),
-        nodes: vec![9],
+        nodes: vec![9].into(),
         owner: Some(owner),
         ..SequenceView::default()
     });

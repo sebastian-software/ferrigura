@@ -119,7 +119,7 @@ fn observe(input: SourceNudgeScenario) -> Result<Observation, Error> {
             .tables
             .hubs
             .get_mut(hubs_table)
-            .insert(node_slot(id)?, spokes);
+            .insert(node_slot(id)?, spokes.into());
     }
     let backing =
         |arena: &GraphArena, edge| arena.edge_routes.get(&edge).map(|points| points.as_ptr());

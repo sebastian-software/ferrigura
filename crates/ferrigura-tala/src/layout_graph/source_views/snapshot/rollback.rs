@@ -12,8 +12,9 @@ use crate::limits::WorkGuard;
 
 use super::super::{
     ClusterId, ClusterView, CommonUncleSiblings, ContainerMap, Direction, EdgeEndpointLabels,
-    EdgeLabelState, EdgeRouteMetadata, GraphEntities, HerdAssignment, HierarchyView, NodeState,
-    SequenceEdgeFacts, SequenceMap, SequenceView, SlotHint, Tables, TreeId, TreeView,
+    EdgeLabelState, EdgeRouteMetadata, GraphEntities, HerdAssignment, HierarchyView, HubMap,
+    NodeState, SequenceEdgeFacts, SequenceMap, SequenceView, SlotHint, Tables, TreeId, TreeMap,
+    TreeView,
 };
 
 impl GraphArena {
@@ -129,9 +130,9 @@ struct GraphState {
     containers: TableState<ContainerMap>,
     clusters: TableState<HashMap<usize, ClusterId>>,
     sequences: TableState<SequenceMap>,
-    trees: TableState<HashMap<Option<usize>, Vec<TreeId>>>,
+    trees: TableState<TreeMap>,
     node_to_tree: TableState<HashMap<usize, TreeId>>,
-    hubs: TableState<HashMap<usize, Vec<usize>>>,
+    hubs: TableState<HubMap>,
     directions: TableState<HashMap<Option<usize>, Direction>>,
     common_uncle_siblings: TableState<CommonUncleSiblings>,
     nodes: Slots<LayoutNode>,
@@ -180,13 +181,13 @@ impl GraphState {
                 Some(entities.sequences),
                 Clone::clone,
             ),
-            trees: TableState::capture(&mut tables.trees, Some(entities.trees), copy_slice_map),
+            trees: TableState::capture(&mut tables.trees, Some(entities.trees), Clone::clone),
             node_to_tree: TableState::capture(
                 &mut tables.node_to_tree,
                 entities.node_to_tree,
                 Clone::clone,
             ),
-            hubs: TableState::capture(&mut tables.hubs, Some(entities.hubs), copy_slice_map),
+            hubs: TableState::capture(&mut tables.hubs, Some(entities.hubs), Clone::clone),
             directions: TableState::capture(
                 &mut tables.directions,
                 Some(entities.directions),
@@ -265,8 +266,8 @@ impl GraphState {
                 &mut arena.cluster_records,
                 &objects.clusters.order,
                 |cluster| ClusterView {
-                    nodes: copy_slice(&cluster.nodes),
-                    abductions: copy_slice(&cluster.abductions),
+                    nodes: cluster.nodes.clone(),
+                    abductions: cluster.abductions.clone(),
                     ..*cluster
                 },
             ),
@@ -274,8 +275,8 @@ impl GraphState {
                 &mut arena.sequence_records,
                 &objects.sequences.order,
                 |sequence| SequenceView {
-                    nodes: copy_slice(&sequence.nodes),
-                    abductions: copy_slice(&sequence.abductions),
+                    nodes: sequence.nodes.clone(),
+                    abductions: sequence.abductions.clone(),
                     ..*sequence
                 },
             ),
@@ -291,7 +292,7 @@ impl GraphState {
             ),
             tree_records: Slots::capture(&mut arena.tree_records, &objects.trees.order, |tree| {
                 TreeView {
-                    children: copy_slice(&tree.children),
+                    children: tree.children.clone(),
                     ..*tree
                 }
             }),

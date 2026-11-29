@@ -32,7 +32,10 @@ pub(in crate::layout_graph::source_views::scoring) fn sized_input(
         arena.node_state[2].nears.insert(0);
     }
     if (3..=8).contains(&case) {
-        let table = HashMap::from([(0, Arc::new(vec![0, 3, 5])), (4, Arc::new(vec![4, 8]))]);
+        let table = HashMap::from([
+            (0, Arc::new(vec![0, 3, 5].into())),
+            (4, Arc::new(vec![4, 8].into())),
+        ]);
         let id = arena.tables.common_uncle_siblings.insert(table);
         arena.view_mut(root).entities.common_uncle_siblings = Some(id);
     }

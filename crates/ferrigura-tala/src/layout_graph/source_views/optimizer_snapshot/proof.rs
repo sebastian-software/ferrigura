@@ -151,13 +151,13 @@ mod tests {
                 graph.cluster_records.push(ClusterView {
                     owner: Some(view),
                     vessel: Some(0),
-                    nodes: vec![1, 2],
+                    nodes: vec![1, 2].into(),
                     ..Default::default()
                 });
                 graph.sequence_records.push(SequenceView {
                     owner: Some(view),
                     vessel: Some(0),
-                    nodes: vec![1, 2],
+                    nodes: vec![1, 2].into(),
                     ..Default::default()
                 });
                 graph.clusters_mut(view).insert(0, ClusterId(0));
@@ -230,7 +230,7 @@ mod tests {
         graph.clusters_mut(view).insert(1, ClusterId(0));
         graph.cluster_records.push(ClusterView {
             vessel: Some(1),
-            nodes: vec![3],
+            nodes: vec![3].into(),
             arrangement: Some(Arrangement::Row),
             padding: 12.0,
             ..ClusterView::default()
@@ -238,7 +238,7 @@ mod tests {
         graph.sequences_mut(view).insert(2, SequenceId(0));
         graph.sequence_records.push(SequenceView {
             vessel: Some(2),
-            nodes: vec![4],
+            nodes: vec![4].into(),
             ..SequenceView::default()
         });
         for slot in [0, 4] {

@@ -65,7 +65,7 @@ fn make_shared_rows(arena: &mut GraphArena) {
     arena.containers_mut(root).insert(Some(2), Vec::new());
     arena.cluster_records.push(ClusterView {
         vessel: Some(3),
-        nodes: Vec::new(),
+        nodes: Default::default(),
         ..ClusterView::default()
     });
     arena
@@ -77,10 +77,10 @@ fn make_shared_rows(arena: &mut GraphArena) {
         .tables
         .trees
         .get_mut(entities.trees)
-        .insert(Some(4), Vec::new());
+        .insert(Some(4), Default::default());
     arena.sequence_records.push(SequenceView {
         vessel: Some(5),
-        nodes: Vec::new(),
+        nodes: Default::default(),
         ..SequenceView::default()
     });
     arena.sequences_mut(root).insert(5, SequenceId(0));
@@ -243,14 +243,14 @@ fn tree_traversal_keeps_attached_edges_and_omits_tree_only_nodes() {
         TreeView {
             node: 4,
             parent: None,
-            children: vec![TreeId(1)],
+            children: vec![TreeId(1)].into(),
             sentinel_edge: Some(0),
             orientation: None,
         },
         TreeView {
             node: 5,
             parent: Some(TreeId(0)),
-            children: Vec::new(),
+            children: Default::default(),
             sentinel_edge: Some(1),
             orientation: None,
         },
@@ -260,7 +260,7 @@ fn tree_traversal_keeps_attached_edges_and_omits_tree_only_nodes() {
         .tables
         .trees
         .get_mut(entities.trees)
-        .insert(Some(0), vec![TreeId(0)]);
+        .insert(Some(0), vec![TreeId(0)].into());
     let node_to_tree = arena
         .tables
         .node_to_tree

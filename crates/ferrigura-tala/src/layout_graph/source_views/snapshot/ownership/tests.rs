@@ -36,7 +36,7 @@ fn runtime_ownership_fixture() -> GraphArena {
 
     arena.cluster_records.push(ClusterView {
         vessel: Some(7),
-        nodes: vec![8],
+        nodes: vec![8].into(),
         container: Some(9),
         abductions: vec![SourceEdgeAbduction {
             edge: 1,
@@ -44,7 +44,8 @@ fn runtime_ownership_fixture() -> GraphArena {
             original_to: Some(14),
             current_from: Some(15),
             current_to: Some(16),
-        }],
+        }]
+        .into(),
         ..ClusterView::default()
     });
     arena.node_state[0].cluster = Some(ClusterId(0));
@@ -53,7 +54,7 @@ fn runtime_ownership_fixture() -> GraphArena {
 
     arena.sequence_records.push(SequenceView {
         vessel: Some(10),
-        nodes: vec![11],
+        nodes: vec![11].into(),
         container: Some(12),
         ..SequenceView::default()
     });
@@ -65,21 +66,21 @@ fn runtime_ownership_fixture() -> GraphArena {
         TreeView {
             node: 18,
             parent: Some(TreeId(1)),
-            children: vec![TreeId(2)],
+            children: vec![TreeId(2)].into(),
             sentinel_edge: Some(2),
             orientation: None,
         },
         TreeView {
             node: 20,
             parent: None,
-            children: Vec::new(),
+            children: Default::default(),
             sentinel_edge: None,
             orientation: None,
         },
         TreeView {
             node: 21,
             parent: None,
-            children: Vec::new(),
+            children: Default::default(),
             sentinel_edge: None,
             orientation: None,
         },
@@ -89,18 +90,18 @@ fn runtime_ownership_fixture() -> GraphArena {
         .tables
         .trees
         .get_mut(entities.trees)
-        .insert(Some(17), vec![TreeId(0)]);
+        .insert(Some(17), vec![TreeId(0)].into());
     let node_to_tree = arena.tables.node_to_tree.insert([(22, TreeId(0))].into());
     arena.view_mut(root).entities.node_to_tree = Some(node_to_tree);
     arena
         .tables
         .hubs
         .get_mut(entities.hubs)
-        .insert(23, vec![24]);
+        .insert(23, vec![24].into());
     let siblings = arena
         .tables
         .common_uncle_siblings
-        .insert([(25, Arc::new(vec![26]))].into());
+        .insert([(25, Arc::new(vec![26].into()))].into());
     arena.view_mut(root).entities.common_uncle_siblings = Some(siblings);
     arena.directions_mut(root).insert(Some(27), Direction::Top);
 

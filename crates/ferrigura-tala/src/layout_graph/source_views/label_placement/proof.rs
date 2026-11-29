@@ -200,7 +200,7 @@ impl SourcePlaceLabelScenario {
                 .push(crate::layout_graph::source_views::ClusterView {
                     vessel: Some(vessel),
                     owner: Some(view),
-                    nodes: members,
+                    nodes: members.into(),
                     ..Default::default()
                 });
             arena.clusters_mut(view).insert(vessel, cluster);

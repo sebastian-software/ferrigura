@@ -50,6 +50,8 @@ impl Scratch for GeometryRecordStack {
 mod charge_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod topology_backing_tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SnapshotError {

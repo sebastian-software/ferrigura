@@ -161,7 +161,7 @@ impl GraphArena {
                 self.reconnect_edge(edge, vessel, Endpoint::To);
             }
         }
-        self.cluster_records[cluster.0].abductions = abductions;
+        self.cluster_records[cluster.0].abductions = abductions.into();
         guard.finish().map_err(WorkError::into_layout_error)
     }
 

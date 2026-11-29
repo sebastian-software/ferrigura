@@ -73,28 +73,29 @@ fn observe(input: &SourceAlignScenario) -> Result<Observation, Error> {
                     })
                 },
             )
-            .collect::<Result<Vec<_>, Error>>()?;
+            .collect::<Result<Vec<_>, Error>>()?
+            .into();
     }
     if let Some([sentinel, root, child, sentinel_edge, child_edge]) = input.tree {
         arena.tree_records.extend([
             TreeView {
                 node: root,
                 parent: None,
-                children: vec![TreeId(1)],
+                children: vec![TreeId(1)].into(),
                 sentinel_edge: Some(sentinel_edge),
                 orientation: None,
             },
             TreeView {
                 node: child,
                 parent: Some(TreeId(0)),
-                children: Vec::new(),
+                children: Default::default(),
                 sentinel_edge: Some(child_edge),
                 orientation: None,
             },
         ]);
         arena
             .trees_mut(view)
-            .insert(Some(sentinel), vec![TreeId(0)]);
+            .insert(Some(sentinel), vec![TreeId(0)].into());
         arena.replace_node_to_tree(view, [(root, TreeId(0)), (child, TreeId(1))].into());
     }
 

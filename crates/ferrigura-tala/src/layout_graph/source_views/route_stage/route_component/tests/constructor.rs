@@ -77,7 +77,7 @@ impl Witness {
         }
         graph.cluster_records.push(ClusterView {
             vessel: Some(vessel),
-            nodes: members,
+            nodes: members.into(),
             owner: Some(view),
             ..ClusterView::default()
         });

@@ -109,7 +109,7 @@ pub fn container_direct_checkpoint(
             arena.tree_records.push(TreeView {
                 node,
                 parent: None,
-                children: Vec::new(),
+                children: Default::default(),
                 sentinel_edge: None,
                 orientation: Some(direction),
             });

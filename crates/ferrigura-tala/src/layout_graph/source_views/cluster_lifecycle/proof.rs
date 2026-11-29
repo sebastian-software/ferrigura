@@ -181,9 +181,9 @@ fn observe(input: CleanupGroupsScenario) -> Result<Observation, Error> {
                 arena.sequence_records.push(SequenceView {
                     vessel,
                     owner,
-                    nodes: group.members,
+                    nodes: group.members.into(),
                     container: group.container,
-                    abductions,
+                    abductions: abductions.into(),
                 });
                 arena.sequences_mut(root).insert(group.vessel, id);
             }
@@ -199,9 +199,9 @@ fn observe(input: CleanupGroupsScenario) -> Result<Observation, Error> {
                 arena.cluster_records.push(ClusterView {
                     vessel,
                     owner,
-                    nodes: group.members,
+                    nodes: group.members.into(),
                     container: group.container,
-                    abductions,
+                    abductions: abductions.into(),
                     arrangement: Some(arrangement),
                     padding: group.padding,
                     ..Default::default()

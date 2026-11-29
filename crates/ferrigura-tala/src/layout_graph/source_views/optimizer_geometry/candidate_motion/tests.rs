@@ -42,13 +42,13 @@ fn source_graph(count: usize) -> GraphArena {
         graph.cluster_records.push(ClusterView {
             vessel: Some(0),
             owner: Some(view),
-            nodes: vec![1, 2],
+            nodes: vec![1, 2].into(),
             ..ClusterView::default()
         });
         graph.sequence_records.push(SequenceView {
             vessel: Some(0),
             owner: Some(view),
-            nodes: vec![1, 2],
+            nodes: vec![1, 2].into(),
             ..SequenceView::default()
         });
         graph.clusters_mut(view).insert(0, ClusterId(0));

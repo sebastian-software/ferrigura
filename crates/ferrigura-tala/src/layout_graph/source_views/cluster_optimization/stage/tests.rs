@@ -144,13 +144,14 @@ fn prepare(name: &str, count: usize, extra: usize) -> GraphArena {
         arena.cluster_records.push(ClusterView {
             owner: Some(root),
             vessel: Some(vessel),
-            nodes: vec![m1, m2],
+            nodes: vec![m1, m2].into(),
             abductions: vec![
                 incoming(base, m1),
                 incoming(base + 1, m2),
                 outgoing(base + 2, m1),
                 outgoing(base + 3, m2),
-            ],
+            ]
+            .into(),
             arrangement: Some(Arrangement::Column),
             desired_arrangement: Some(Arrangement::Column),
             ..ClusterView::default()

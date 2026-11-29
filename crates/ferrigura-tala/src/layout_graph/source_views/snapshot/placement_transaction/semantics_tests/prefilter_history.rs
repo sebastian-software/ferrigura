@@ -211,7 +211,7 @@ pub(in crate::layout_graph::source_views) fn prefilter_graph(rng: &mut GoRand) -
             graph.cluster_records.push(ClusterView {
                 owner: Some(root),
                 vessel: Some(vessel),
-                nodes: members,
+                nodes: members.into(),
                 arrangement: Some(Arrangement::Row),
                 desired_arrangement: Some(Arrangement::Row),
                 padding: 10.0,
@@ -226,7 +226,7 @@ pub(in crate::layout_graph::source_views) fn prefilter_graph(rng: &mut GoRand) -
             graph.sequence_records.push(SequenceView {
                 owner: Some(root),
                 vessel: Some(vessel),
-                nodes: members,
+                nodes: members.into(),
                 ..SequenceView::default()
             });
             graph.sequences_mut(root).insert(vessel, sequence);

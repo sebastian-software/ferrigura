@@ -68,7 +68,7 @@ fn add_sequences_mid_loop_cancellation_restores_remembered_topology() {
     arena.sequence_records.push(SequenceView {
         vessel: Some(vessel),
         owner: Some(root),
-        nodes: vec![0],
+        nodes: vec![0].into(),
         ..SequenceView::default()
     });
     arena.sequences_mut(root).insert(vessel, id);

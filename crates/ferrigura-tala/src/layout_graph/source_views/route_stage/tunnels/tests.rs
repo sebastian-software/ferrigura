@@ -25,7 +25,7 @@ fn source_narrow_sequence_step_retains_a_vertical_tunnel_in_both_orders() {
     }
     arena.node_state[0].sequence = Some(SequenceId(0));
     arena.sequence_records.push(SequenceView {
-        nodes: vec![0, 2],
+        nodes: vec![0, 2].into(),
         ..SequenceView::default()
     });
     let mut guard = SourceRouteGuard::new(Cancellation::None, 100).unwrap();

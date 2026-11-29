@@ -124,7 +124,7 @@ fn observe(scenario: SourceGapScenario) -> Result<GapOutcome, Error> {
         }
         arena.sequence_records.push(SequenceView {
             vessel: Some(vessel),
-            nodes,
+            nodes: nodes.into(),
             owner: Some(view),
             ..SequenceView::default()
         });
@@ -139,7 +139,7 @@ fn observe(scenario: SourceGapScenario) -> Result<GapOutcome, Error> {
         arena.cluster_records.push(ClusterView {
             vessel: Some(source.vessel),
             owner: Some(view),
-            nodes: source.members,
+            nodes: source.members.into(),
             container: source.container,
             arrangement: Some(source.arrangement),
             desired_arrangement: Some(source.desired),

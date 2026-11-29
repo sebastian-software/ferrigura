@@ -142,8 +142,8 @@ fn cluster_slots(arena: &GraphArena) -> Vec<ClusterSlot> {
                 address: std::ptr::from_ref(record),
                 owner: record.owner,
                 vessel: record.vessel,
-                nodes: record.nodes.clone(),
-                abductions: record.abductions.clone(),
+                nodes: record.nodes.to_vec(),
+                abductions: record.abductions.to_vec(),
                 policy: (
                     record.arrangement,
                     record.desired_arrangement,
@@ -189,7 +189,7 @@ pub fn quarter_turn_checkpoint(input: QuarterTurnScenario) -> Result<impl Serial
             owner: cluster.owned.then_some(view),
             vessel: Some(cluster.vessel),
             container: cluster.container,
-            nodes: cluster.members,
+            nodes: cluster.members.into(),
             abductions: cluster
                 .abductions
                 .into_iter()

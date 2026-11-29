@@ -63,7 +63,7 @@ impl GraphArena {
                 }
             }
             if has_connected && !spokes.is_empty() {
-                hubs.insert(node, spokes);
+                hubs.insert(node, spokes.into());
             }
         }
         guard.finish()?;

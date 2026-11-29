@@ -259,7 +259,7 @@ impl GraphArena {
                         .filter_map(|root| self.tree_records[root.0].sentinel_edge),
                 );
             }
-            let mut walk = roots.clone();
+            let mut walk = roots.to_vec();
             while let Some(tree) = walk.pop() {
                 let tree = &self.tree_records[tree.0];
                 if tree.parent.is_some()

@@ -14,7 +14,7 @@ fn complete_source_image_includes_hidden_geometry_cluster_policy_and_herd_fences
     arena.clusters_mut(view).insert(1, ClusterId(0));
     arena.cluster_records.push(ClusterView {
         vessel: Some(1),
-        nodes: vec![4],
+        nodes: vec![4].into(),
         arrangement: Some(Arrangement::Row),
         desired_arrangement: Some(Arrangement::Row),
         ..ClusterView::default()
@@ -22,7 +22,7 @@ fn complete_source_image_includes_hidden_geometry_cluster_policy_and_herd_fences
     arena.sequences_mut(view).insert(3, SequenceId(0));
     arena.sequence_records.push(SequenceView {
         vessel: Some(3),
-        nodes: vec![5],
+        nodes: vec![5].into(),
         ..SequenceView::default()
     });
     arena.node_state[5].herd = Some(HerdId(0));

@@ -111,7 +111,7 @@ fn group_sheep_uses_the_vessel_for_a_cluster_member() {
     children(&mut graph, 6, &[5]);
     graph.cluster_records.push(ClusterView {
         vessel: Some(4),
-        nodes: vec![2, 3],
+        nodes: vec![2, 3].into(),
         ..ClusterView::default()
     });
     graph.node_state[2].cluster = Some(ClusterId(0));
@@ -297,7 +297,7 @@ fn clustered_herd() -> (GraphArena, [SourceEdgeAbduction; 2]) {
     let entities = graph.view(graph.root()).entities;
     graph.cluster_records.push(ClusterView {
         vessel: Some(1),
-        nodes: vec![5],
+        nodes: vec![5].into(),
         arrangement: Some(Arrangement::Column),
         ..ClusterView::default()
     });

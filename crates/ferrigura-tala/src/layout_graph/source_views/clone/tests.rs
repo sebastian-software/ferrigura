@@ -57,14 +57,14 @@ fn clone_rejects_cluster_and_sequence_vessel_key_mismatch() {
         if is_sequence {
             original.sequence_records.push(SequenceView {
                 vessel: Some(1),
-                nodes: vec![2, 3],
+                nodes: vec![2, 3].into(),
                 ..SequenceView::default()
             });
             original.sequences_mut(root).insert(0, SequenceId(0));
         } else {
             original.cluster_records.push(ClusterView {
                 vessel: Some(1),
-                nodes: Vec::new(),
+                nodes: Default::default(),
                 ..ClusterView::default()
             });
             original
@@ -155,7 +155,7 @@ fn clone_rebinds_groups_and_trees_and_keeps_only_active_nodes() {
     let entities = original.view(root).entities;
     original.cluster_records.push(ClusterView {
         vessel: Some(1),
-        nodes: vec![2, 3],
+        nodes: vec![2, 3].into(),
         ..ClusterView::default()
     });
     original
@@ -165,14 +165,14 @@ fn clone_rebinds_groups_and_trees_and_keeps_only_active_nodes() {
         .insert(1, ClusterId(0));
     original.sequence_records.push(SequenceView {
         vessel: Some(4),
-        nodes: vec![5, 6],
+        nodes: vec![5, 6].into(),
         ..SequenceView::default()
     });
     original.sequences_mut(root).insert(4, SequenceId(0));
     original.tree_records.push(TreeView {
         node: 7,
         parent: None,
-        children: Vec::new(),
+        children: Default::default(),
         sentinel_edge: Some(2),
         orientation: Some(crate::layout_graph::Direction::Right),
     });
@@ -180,7 +180,7 @@ fn clone_rebinds_groups_and_trees_and_keeps_only_active_nodes() {
         .tables
         .trees
         .get_mut(entities.trees)
-        .insert(Some(0), vec![TreeId(0)]);
+        .insert(Some(0), vec![TreeId(0)].into());
     original.node_state[2].nears.insert(5);
     original.node_state[5].nears.insert(2);
     original.ordered_graph.edges[0].border_radius = Some("8".to_owned());
@@ -239,7 +239,7 @@ fn clone_preserves_shared_inactive_group_vessel_as_hub_spoke() {
     let entities = original.view(root).entities;
     original.cluster_records.push(ClusterView {
         vessel: Some(3),
-        nodes: vec![0, 1],
+        nodes: vec![0, 1].into(),
         ..ClusterView::default()
     });
     original
@@ -249,7 +249,7 @@ fn clone_preserves_shared_inactive_group_vessel_as_hub_spoke() {
         .insert(3, ClusterId(0));
     original.sequence_records.push(SequenceView {
         vessel: Some(3),
-        nodes: vec![1, 2],
+        nodes: vec![1, 2].into(),
         ..SequenceView::default()
     });
     original.sequences_mut(root).insert(3, SequenceId(0));
@@ -257,7 +257,7 @@ fn clone_preserves_shared_inactive_group_vessel_as_hub_spoke() {
         .tables
         .hubs
         .get_mut(entities.hubs)
-        .insert(0, vec![3]);
+        .insert(0, vec![3].into());
     let cloned = original
         .clone_source_view(root, Some(Cancellation::None))
         .unwrap();
@@ -283,7 +283,7 @@ fn clone_rebinds_the_sequence_owner_and_current_and_original_edge_ends() {
     original.containers_mut(root).insert(None, vec![0, 3]);
     original.sequence_records.push(SequenceView {
         vessel: Some(3),
-        nodes: vec![1, 2],
+        nodes: vec![1, 2].into(),
         container: None,
         owner: Some(root),
         abductions: vec![SourceEdgeAbduction {
@@ -292,7 +292,8 @@ fn clone_rebinds_the_sequence_owner_and_current_and_original_edge_ends() {
             original_to: None,
             current_from: Some(3),
             current_to: Some(0),
-        }],
+        }]
+        .into(),
     });
     original.sequences_mut(root).insert(3, SequenceId(0));
     original.sequence_edge_facts.insert(
@@ -352,7 +353,7 @@ fn clones_cluster_abductions_as_independent_owned_edge_records() {
     original.clusters_mut(root).insert(2, ClusterId(0));
     original.cluster_records.push(ClusterView {
         vessel: Some(2),
-        nodes: vec![1],
+        nodes: vec![1].into(),
         arrangement: None,
         abductions: vec![SourceEdgeAbduction {
             edge: 0,
@@ -360,7 +361,8 @@ fn clones_cluster_abductions_as_independent_owned_edge_records() {
             original_to: None,
             current_from: Some(2),
             current_to: Some(0),
-        }],
+        }]
+        .into(),
         ..ClusterView::default()
     });
 
@@ -382,7 +384,7 @@ fn clones_cluster_abductions_as_independent_owned_edge_records() {
     let child = cloned.new_view();
     cloned.copy_entities_from(child, root);
     let mut scope = cloned.abduct_container_edges(root, None, child);
-    assert_eq!(scope, cloned.cluster_records[0].abductions);
+    assert_eq!(scope, cloned.cluster_records[0].abductions.as_slice());
     assert!(cloned.restore_edge_abductions(root, &mut scope).is_empty());
     assert_eq!(scope[0].original_from, scope[0].current_from);
     assert_ne!(

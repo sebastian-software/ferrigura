@@ -102,7 +102,7 @@ fn add_sequences_guarded(
             remembered
                 .entry(sequence.container)
                 .or_default()
-                .push(sequence.nodes.clone());
+                .push(sequence.nodes.to_vec());
             remembered_ids.insert(sequence.nodes[0], arena.ordered_graph.nodes[vessel].id);
         } else {
             for &node in &sequence.nodes {
@@ -572,10 +572,10 @@ fn build_sequence(
     let abductions = abduct_edges(arena, view, vessel, &steps);
     SequenceView {
         vessel: Some(vessel),
-        nodes: steps,
+        nodes: steps.into(),
         container,
         owner: Some(view),
-        abductions,
+        abductions: abductions.into(),
     }
 }
 

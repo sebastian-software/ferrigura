@@ -181,10 +181,10 @@ pub(crate) fn fixture(input: &TreePreprocessInput) -> Result<GraphArena, Error> 
         }
         arena.sequence_records.push(SequenceView {
             vessel: Some(vessel),
-            nodes,
+            nodes: nodes.into(),
             container: arena.ordered_graph.nodes[vessel].parent,
             owner: Some(view),
-            abductions: Vec::new(),
+            abductions: Default::default(),
         });
         arena.sequences_mut(view).insert(vessel, id);
     }

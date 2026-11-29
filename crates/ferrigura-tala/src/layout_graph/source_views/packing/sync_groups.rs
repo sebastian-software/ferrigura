@@ -59,16 +59,18 @@ impl GraphArena {
             let state = &self.node_state[node];
             let view = state.graph.ok_or(Error::InvalidGraph)?;
             let row = match *phase {
-                0 if state.is_container => self.containers(view).get(&Some(node)),
+                0 if state.is_container => {
+                    self.containers(view).get(&Some(node)).map(Vec::as_slice)
+                }
                 0 => None,
                 1 if state.is_cluster_vessel => {
                     let id = self.clusters(view).get(&node).ok_or(Error::InvalidGraph)?;
-                    Some(&self.cluster_records[id.0].nodes)
+                    Some(self.cluster_records[id.0].nodes.as_slice())
                 }
                 1 => self
                     .sequences(view)
                     .get(&node)
-                    .map(|id| &self.sequence_records[id.0].nodes),
+                    .map(|id| self.sequence_records[id.0].nodes.as_slice()),
                 _ => {
                     visit(self, node, work)?;
                     active.remove(&node);

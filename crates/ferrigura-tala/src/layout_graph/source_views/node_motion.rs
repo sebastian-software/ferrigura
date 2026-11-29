@@ -105,13 +105,13 @@ mod tests {
 
         arena.cluster_records.push(ClusterView {
             vessel: Some(1),
-            nodes: vec![3, 4],
+            nodes: vec![3, 4].into(),
             ..ClusterView::default()
         });
         arena.clusters_mut(owner).insert(1, ClusterId(0));
         arena.sequence_records.push(SequenceView {
             vessel: Some(2),
-            nodes: vec![5],
+            nodes: vec![5].into(),
             owner: Some(owner),
             ..SequenceView::default()
         });

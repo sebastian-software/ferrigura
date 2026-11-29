@@ -345,7 +345,7 @@ fn score_fixture(name: &str) -> (GraphArena, Option<usize>) {
         if sequence {
             arena.sequence_records.push(SequenceView {
                 vessel: Some(1),
-                nodes: vec![4, 5],
+                nodes: vec![4, 5].into(),
                 owner: Some(view),
                 ..SequenceView::default()
             });
@@ -354,7 +354,7 @@ fn score_fixture(name: &str) -> (GraphArena, Option<usize>) {
             arena.node_state[1].is_cluster_vessel = true;
             arena.cluster_records.push(ClusterView {
                 vessel: Some(1),
-                nodes: vec![4, 5],
+                nodes: vec![4, 5].into(),
                 arrangement: Some(Arrangement::Row),
                 padding: 10.,
                 ..ClusterView::default()

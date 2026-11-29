@@ -82,7 +82,7 @@ pub(in crate::layout_graph::source_views::scoring) fn setup(
         graph.cluster_records.push(ClusterView {
             vessel: Some(vessel),
             arrangement,
-            abductions: abductions.to_vec(),
+            abductions: abductions.to_vec().into(),
             ..ClusterView::default()
         });
         graph.clusters_mut(root).insert(vessel, id);

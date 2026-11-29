@@ -118,10 +118,13 @@ fn random_graph(random: &mut GoRand, clusters: bool) -> GraphArena {
         value: -50.0,
         ..Default::default()
     });
-    let siblings = graph
-        .tables
-        .common_uncle_siblings
-        .insert([(count - 4, Arc::new(vec![count - 4, count - 5, count - 6]))].into());
+    let siblings = graph.tables.common_uncle_siblings.insert(
+        [(
+            count - 4,
+            Arc::new(vec![count - 4, count - 5, count - 6].into()),
+        )]
+        .into(),
+    );
     graph.view_mut(root).entities.common_uncle_siblings = Some(siblings);
     graph.compute_cell_size(root);
     if clusters {

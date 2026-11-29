@@ -112,7 +112,7 @@ impl SourceDejitterScenario {
             arena.cluster_records.push(ClusterView {
                 owner: Some(view),
                 vessel: Some(cluster.vessel),
-                nodes: cluster.members.clone(),
+                nodes: cluster.members.clone().into(),
                 arrangement: Some(cluster.arrangement),
                 desired_arrangement: Some(cluster.arrangement),
                 padding: cluster.padding,
@@ -128,7 +128,7 @@ impl SourceDejitterScenario {
             arena.sequence_records.push(SequenceView {
                 owner: Some(view),
                 vessel: Some(*vessel),
-                nodes: steps.clone(),
+                nodes: steps.clone().into(),
                 ..SequenceView::default()
             });
             arena.sequences_mut(view).insert(*vessel, id);
@@ -140,7 +140,7 @@ impl SourceDejitterScenario {
                 arena.tree_records.push(TreeView {
                     node,
                     parent: None,
-                    children: Vec::new(),
+                    children: Default::default(),
                     sentinel_edge: None,
                     orientation: None,
                 });

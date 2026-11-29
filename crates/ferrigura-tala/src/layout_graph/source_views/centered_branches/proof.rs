@@ -147,7 +147,11 @@ impl Drawing {
             }
         }
         let hubs = arena.view(root).entities.hubs;
-        arena.tables.hubs.get_mut(hubs).extend(self.hubs);
+        arena.tables.hubs.get_mut(hubs).extend(
+            self.hubs
+                .into_iter()
+                .map(|(hub, spokes)| (hub, spokes.into())),
+        );
         for (node, text) in arena.ordered_graph.nodes.iter_mut().zip(self.node_text) {
             if let Some((label, text)) = node.label.as_mut().zip(text) {
                 label.text = text;

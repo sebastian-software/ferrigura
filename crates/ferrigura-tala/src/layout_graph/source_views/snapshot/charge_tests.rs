@@ -129,14 +129,15 @@ fn charge_snapshot_fixture(rng: &mut GoRand) -> GraphArena {
             graph.cluster_records.push(ClusterView {
                 owner: Some(root),
                 vessel: Some(vessel),
-                nodes: vec![from],
+                nodes: vec![from].into(),
                 abductions: vec![SourceEdgeAbduction {
                     edge,
                     original_from: Some(from),
                     original_to: Some(to),
                     current_from: Some(from),
                     current_to: Some(to),
-                }],
+                }]
+                .into(),
                 ..ClusterView::default()
             });
             graph.clusters_mut(root).insert(vessel, cluster);
@@ -150,7 +151,7 @@ fn charge_snapshot_fixture(rng: &mut GoRand) -> GraphArena {
         fixture.graph.sequence_records.push(SequenceView {
             owner: Some(root),
             vessel: Some(vessel),
-            nodes: vec![member, second],
+            nodes: vec![member, second].into(),
             ..SequenceView::default()
         });
         fixture
@@ -165,19 +166,22 @@ fn charge_snapshot_fixture(rng: &mut GoRand) -> GraphArena {
             TreeView {
                 node: leaf,
                 parent: Some(TreeId(1)),
-                children: Vec::new(),
+                children: Default::default(),
                 sentinel_edge: Some(sentinel),
                 orientation: None,
             },
             TreeView {
                 node: 0,
                 parent: None,
-                children: vec![TreeId(0)],
+                children: vec![TreeId(0)].into(),
                 sentinel_edge: None,
                 orientation: None,
             },
         ]);
-        fixture.graph.trees_mut(root).insert(None, vec![TreeId(1)]);
+        fixture
+            .graph
+            .trees_mut(root)
+            .insert(None, vec![TreeId(1)].into());
         let index = fixture
             .graph
             .tables
@@ -193,7 +197,7 @@ fn charge_snapshot_fixture(rng: &mut GoRand) -> GraphArena {
             .tables
             .hubs
             .get_mut(entities.hubs)
-            .insert(0, vec![last, extra]);
+            .insert(0, vec![last, extra].into());
     }
     if rng.int31n(2) == 0 {
         let extra = fixture.node(rng);
@@ -201,7 +205,7 @@ fn charge_snapshot_fixture(rng: &mut GoRand) -> GraphArena {
             .graph
             .tables
             .common_uncle_siblings
-            .insert([(1, Arc::new(vec![0, extra]))].into());
+            .insert([(1, Arc::new(vec![0, extra].into()))].into());
         fixture.graph.view_mut(root).entities.common_uncle_siblings = Some(row);
     }
     if rng.int31n(2) == 0 {
