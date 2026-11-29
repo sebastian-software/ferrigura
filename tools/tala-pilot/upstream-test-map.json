@@ -2910,6 +2910,12 @@
   "packing_caption_geometry_test.go#TestPackingIncludesFixedCaptionsOnTilesWithIcons": [
     "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::packing_keeps_fixed_tile_captions_clear_of_icons"
   ],
+  "leaf_caption_rank_test.go#TestTreeNonadjacentLeafAnnotations": [
+    "source_engine::authored_edges::positioned::layout::proof::leaf_captions::terminal_annotations_on_nonadjacent_leaves_keep_disjoint_boxes"
+  ],
+  "leaf_caption_rank_test.go#TestHorizontalPinnedTreeKeepsTerminalCaptionClearance": [
+    "source_engine::authored_edges::positioned::layout::proof::leaf_captions::horizontal_pinned_tree_captions_clear_other_captions_and_nodes"
+  ],
   "pinned_frame_test.go#TestPinnedFrameClearsNeighborWithItsAuthoredHeight": [
     "layout_graph::source_views::root_polish::proof::source_pinned_frame_clears_neighbor_with_its_authored_height"
   ],

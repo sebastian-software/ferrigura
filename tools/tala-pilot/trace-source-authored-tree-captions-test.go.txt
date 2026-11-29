@@ -283,6 +283,18 @@ func emitAuthoredLayoutRow(t *testing.T, seed int64, input treeCaptionPacket, gr
 	fmt.Printf("%s %s\n", prefix, encoded)
 }
 
+func emitAuthoredLeafCaption(t *testing.T, edge, end int, box geo.Box) {
+	t.Helper()
+	raw, err := json.Marshal(treeCaptionPacket{
+		"name": t.Name(), "edge": edge, "end": end,
+		"box": [4]float64{box.TopLeft.X, box.TopLeft.Y, box.Width, box.Height},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_AUTHORED_LEAF_CAPTION %s\n", raw)
+}
+
 func authoredDecorationInput(g *d2graph.Graph) treeCaptionPacket {
 	input := authoredHierarchyInput(g)
 	if g.Root.WidthAttr != nil || g.Root.HeightAttr != nil || g.Root.GridRows != nil || g.Root.GridColumns != nil {
