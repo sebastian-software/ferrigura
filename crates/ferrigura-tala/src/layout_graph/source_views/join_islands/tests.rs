@@ -107,37 +107,19 @@ fn join_rejects_exhausted_shared_work_before_any_geometry_mutation() {
 }
 
 #[derive(Default)]
-struct PlainFixtureGeometry {
+struct ObservedSourceGeometry {
     moved: std::cell::Cell<bool>,
 }
 
-impl IslandJoinGeometry for PlainFixtureGeometry {
+impl IslandJoinGeometry for ObservedSourceGeometry {
     fn bounds(
         &self,
         arena: &GraphArena,
-        _view: ViewId,
+        view: ViewId,
         nodes: &[usize],
         work: &mut WorkGuard<'_>,
     ) -> Result<[Point; 2], Error> {
-        let mut top = Point {
-            x: f64::INFINITY,
-            y: f64::INFINITY,
-        };
-        let mut bottom = Point {
-            x: f64::NEG_INFINITY,
-            y: f64::NEG_INFINITY,
-        };
-        for &node in nodes {
-            work.step().map_err(WorkError::into_layout_error)?;
-            let p = arena.node_state[node].top_left.unwrap();
-            let body = &arena.ordered_graph.nodes[node];
-            top.x = top.x.min(p.x);
-            top.y = top.y.min(p.y);
-            bottom.x = bottom.x.max((p.x + body.width).round());
-            bottom.y = bottom.y.max((p.y + body.height).round());
-        }
-        work.finish().map_err(WorkError::into_layout_error)?;
-        Ok([top, bottom])
+        SourceIslandGeometry.bounds(arena, view, nodes, work)
     }
 
     fn would_overlap(
@@ -145,81 +127,78 @@ impl IslandJoinGeometry for PlainFixtureGeometry {
         arena: &GraphArena,
         view: ViewId,
         node: usize,
-        p: Point,
+        point: Point,
         exempt: &[usize],
         work: &mut WorkGuard<'_>,
     ) -> Result<bool, Error> {
-        let body = &arena.ordered_graph.nodes[node];
-        let mut units = exempt.len();
-        for &other in &arena.view(view).nodes {
-            units += 1;
-            if other == node {
-                continue;
-            }
-            let q = arena.node_state[other].top_left.unwrap();
-            let other_body = &arena.ordered_graph.nodes[other];
-            if p.x > q.x + other_body.width + 500.0
-                || p.x + body.width + 500.0 < q.x
-                || p.y > q.y + other_body.height + 500.0
-                || p.y + body.height + 500.0 < q.y
-                || exempt.contains(&other)
-            {
-                continue;
-            }
-            units += body.incident_edges.len();
-            let connected = body.incident_edges.iter().any(|&edge| {
-                let edge = &arena.ordered_graph.edges[edge];
-                edge.from == other || edge.to == other
-            });
-            let gap = if connected { 60.0 } else { 20.0 };
-            if p.x < q.x + other_body.width + gap
-                && p.x + body.width + gap > q.x
-                && p.y < q.y + other_body.height + gap
-                && p.y + body.height + gap > q.y
-            {
-                charge(work, units)?;
-                return Ok(true);
-            }
-        }
-        charge(work, units)?;
-        work.finish().map_err(WorkError::into_layout_error)?;
-        Ok(false)
+        SourceIslandGeometry.would_overlap(arena, view, node, point, exempt, work)
     }
 
     fn translate(&self, arena: &mut GraphArena, node: usize, delta: Point) -> Result<(), Error> {
-        let owner = arena.node_state[node].graph.unwrap();
-        let members = arena.all_descendants(owner, Some(node), true);
-        for member in std::iter::once(node).chain(members) {
-            arena.node_state[member].top_left = Some(moved_point(arena, member, delta)?);
+        SourceIslandGeometry.translate(arena, node, delta)?;
+        if node == 0 {
+            self.moved.set(true);
         }
-        self.moved.set(true);
         Ok(())
     }
 }
 
+fn position_slots(arena: &GraphArena) -> Vec<*const Option<Point>> {
+    arena
+        .node_state
+        .iter()
+        .map(|node| std::ptr::from_ref(&node.top_left))
+        .collect()
+}
+
 #[test]
-fn source_join_matches_the_pinned_plain_geometry_policy_and_budget() {
-    let geometry = PlainFixtureGeometry::default();
+fn source_join_commits_every_translation_without_moving_the_position_slots() {
     let mut graph = join_atomicity_graph();
     let root = graph.root();
-    let mut guard = shared_work(858);
+    let slots = position_slots(&graph);
+    let before = positions(&graph);
     graph
-        .join_distanced_islands(root, Cancellation::None, Some(&mut guard), &geometry)
+        .join_source_distanced_islands(root, Cancellation::None, None)
         .unwrap();
-    assert_eq!(guard.used(), 858);
-    assert_eq!(
-        positions(&graph),
-        [
-            Some(Point { x: 470.0, y: 0.0 }),
-            Some(Point { x: 540.0, y: 0.0 }),
-            Some(Point { x: 471.0, y: 1.0 }),
-        ]
-    );
+    let after = positions(&graph);
+    assert!(before.iter().zip(&after).all(|(old, new)| old != new));
+    assert_eq!(position_slots(&graph), slots);
+    let child_offset = |positions: &[Option<Point>]| {
+        let parent = positions[0].unwrap();
+        let child = positions[2].unwrap();
+        Point {
+            x: child.x - parent.x,
+            y: child.y - parent.y,
+        }
+    };
+    assert_eq!(child_offset(&before), child_offset(&after));
+}
 
-    let geometry = PlainFixtureGeometry::default();
+#[test]
+fn source_join_matches_the_pinned_plain_geometry_policy_and_budget() {
+    for max_work in [MAX_TRANSACTION_WORK, 858] {
+        let mut graph = join_atomicity_graph();
+        let root = graph.root();
+        let mut guard = shared_work(max_work);
+        graph
+            .join_source_distanced_islands(root, Cancellation::None, Some(&mut guard))
+            .unwrap();
+        assert_eq!(guard.used(), 858);
+        assert_eq!(
+            positions(&graph),
+            [
+                Some(Point { x: 470.0, y: 0.0 }),
+                Some(Point { x: 540.0, y: 0.0 }),
+                Some(Point { x: 471.0, y: 1.0 }),
+            ]
+        );
+    }
+
+    let geometry = ObservedSourceGeometry::default();
     let mut graph = join_atomicity_graph();
     let root = graph.root();
     let before = positions(&graph);
+    let slots = position_slots(&graph);
     let mut limit = shared_work(857);
     assert!(matches!(
         graph.join_distanced_islands(root, Cancellation::None, Some(&mut limit), &geometry),
@@ -227,6 +206,7 @@ fn source_join_matches_the_pinned_plain_geometry_policy_and_budget() {
     ));
     assert!(geometry.moved.get());
     assert_eq!(positions(&graph), before);
+    assert_eq!(position_slots(&graph), slots);
     assert_eq!(limit.used(), 858);
 }
 
@@ -236,10 +216,11 @@ fn source_join_rolls_back_a_child_translation_on_cancel_or_unwind() {
     use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
 
     for panic in [false, true] {
-        let geometry = PlainFixtureGeometry::default();
+        let geometry = ObservedSourceGeometry::default();
         let mut graph = join_atomicity_graph();
         let root = graph.root();
         let before = positions(&graph);
+        let slots = position_slots(&graph);
         let poll = || {
             if !geometry.moved.get() {
                 return None;
@@ -260,12 +241,93 @@ fn source_join_rolls_back_a_child_translation_on_cancel_or_unwind() {
         }
         assert!(geometry.moved.get());
         assert_eq!(positions(&graph), before);
+        assert_eq!(position_slots(&graph), slots);
     }
 }
 
 #[test]
+fn source_join_matches_decorated_bounds_and_positions_from_go() {
+    use crate::layout_graph::Label;
+
+    let mut graph = join_atomicity_graph();
+    let root = graph.root();
+    graph.node_state[0].top_left = Some(Point { x: 0.25, y: -0.5 });
+    graph.node_state[1].top_left = Some(Point {
+        x: 1_000.125,
+        y: 0.0,
+    });
+    graph.ordered_graph.nodes[0].width = 115.0;
+    graph.ordered_graph.nodes[0].height = 120.0;
+    graph.ordered_graph.nodes[1].width = 30.0;
+    graph.ordered_graph.nodes[1].height = 50.0;
+
+    for (slot, text, width, height, label, icon) in [
+        (0, "Outside of frame", 120.0, 15.0, 8, Some(5)),
+        (1, "Outside of node", 54.0, 20.0, 2, None),
+    ] {
+        graph.ordered_graph.nodes[slot].label = Some(Label {
+            text: text.into(),
+            width,
+            height,
+        });
+        graph.set_decoration_positions(slot, Some(label), icon);
+        graph.ordered_graph.nodes[slot]
+            .packing_decoration
+            .label_position_fixed = true;
+        graph.ordered_graph.nodes[slot]
+            .packing_decoration
+            .icon_position_fixed = icon.is_some();
+    }
+    graph.node_state[0].margin = [0.0, 130.0, 0.0, 74.0];
+    graph.node_state[1].margin = [30.0, 0.0, 0.0, 0.0];
+    graph.node_state[1].loop_offsets = Some([34.0, 75.0, 9.0, 8.0]);
+    graph.ordered_graph.edges[0].min_width = 123.0;
+    graph.ordered_graph.edges[0].min_height = 105.0;
+
+    for (nodes, units, [left, top, right, bottom]) in [
+        (&[0][..], 3, [-79.0, -0.5, 246.0, 120.0]),
+        (&[1][..], 3, [966.125, -75.0, 1_048.0, 58.0]),
+        (&[0, 1][..], 10, [-79.0, -75.0, 1_048.0, 120.0]),
+    ] {
+        let mut guard = shared_work(units);
+        assert_eq!(
+            graph
+                .source_bounds_with_work_guard(nodes, &mut guard)
+                .unwrap(),
+            Some([
+                Point { x: left, y: top },
+                Point {
+                    x: right,
+                    y: bottom
+                }
+            ])
+        );
+        assert_eq!(guard.used(), units);
+    }
+
+    let mut guard = shared_work(813);
+    graph
+        .join_source_distanced_islands(root, Cancellation::None, Some(&mut guard))
+        .unwrap();
+    assert_eq!(guard.used(), 813);
+    assert_eq!(
+        positions(&graph),
+        [
+            Some(Point {
+                x: 300.25,
+                y: -40.5
+            }),
+            Some(Point {
+                x: 600.125,
+                y: 40.0
+            }),
+            Some(Point { x: 301.0, y: -39.0 }),
+        ]
+    );
+}
+
+#[test]
 fn source_join_retries_the_open_axis_of_a_fixed_origin_boundary() {
-    let geometry = PlainFixtureGeometry::default();
     let mut graph = arena(3, &[[0, 1], [1, 2]]);
     let root = graph.root();
     graph.view_mut(root).cell_size = 10.0;
@@ -273,7 +335,7 @@ fn source_join_retries_the_open_axis_of_a_fixed_origin_boundary() {
     graph.ordered_graph.nodes[2].fixed_top_left = graph.node_state[2].top_left;
     let mut work = shared_work(659);
     graph
-        .join_distanced_islands(root, Cancellation::None, Some(&mut work), &geometry)
+        .join_source_distanced_islands(root, Cancellation::None, Some(&mut work))
         .unwrap();
     assert_eq!(work.used(), 659);
     assert_eq!(

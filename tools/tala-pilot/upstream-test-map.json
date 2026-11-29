@@ -166,8 +166,20 @@
   "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersFastPathsChargeSharedWork": [
     "layout_graph::source_views::join_islands::tests::join_fast_paths_charge_the_existing_guard_at_both_boundaries"
   ],
+  "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersCancellationRestoresExactGeometry": [
+    "layout_graph::source_views::join_islands::tests::source_join_rolls_back_a_child_translation_on_cancel_or_unwind"
+  ],
+  "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersPanicRestoresExactGeometry": [
+    "layout_graph::source_views::join_islands::tests::source_join_rolls_back_a_child_translation_on_cancel_or_unwind"
+  ],
   "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersRejectsExhaustedSharedWorkBeforeMutation": [
     "layout_graph::source_views::join_islands::tests::join_rejects_exhausted_shared_work_before_any_geometry_mutation"
+  ],
+  "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersSuccessCommitsGeometry": [
+    "layout_graph::source_views::join_islands::tests::source_join_commits_every_translation_without_moving_the_position_slots"
+  ],
+  "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersWorkBoundaryIsAtomicAndExact": [
+    "layout_graph::source_views::join_islands::tests::source_join_matches_the_pinned_plain_geometry_policy_and_budget"
   ],
   "internal/grouping/sequences_correctness_test.go#TestAddSequencesReservesOrdinaryNodeIDs": [
     "layout_graph::source_sequences::stage::tests::add_sequences_reserves_an_ordinary_id_without_drawing_again"

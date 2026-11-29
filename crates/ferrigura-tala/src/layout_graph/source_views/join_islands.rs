@@ -7,6 +7,9 @@ use super::{GraphArena, ViewId, cluster_discovery::descendants, distance_islands
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point};
 
+mod geometry;
+use geometry::SourceIslandGeometry;
+
 const STAGE: &str = "PlaceNodes";
 const MAX_TRANSACTION_WORK: i64 = 1_000_000_000;
 const MAX_JOIN_PASSES: usize = 1000;
@@ -36,6 +39,16 @@ pub(crate) trait IslandJoinGeometry {
 }
 
 impl GraphArena {
+    /// Joins placed islands using the same arena geometry as the source stages.
+    pub(crate) fn join_source_distanced_islands(
+        &mut self,
+        view: ViewId,
+        cancellation: Cancellation<'_>,
+        shared: Option<&mut WorkGuard<'_>>,
+    ) -> Result<(), Error> {
+        self.join_distanced_islands(view, cancellation, shared, &SourceIslandGeometry)
+    }
+
     /// Runs the source island-joining transaction for one already placed scope.
     pub(crate) fn join_distanced_islands(
         &mut self,
