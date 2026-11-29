@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph_test
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func observeSourceCloneParity(name string, projection any) {
+	line, err := json.Marshal(struct {
+		Case     string `json:"case"`
+		Observed any    `json:"observed"`
+	}{name, projection})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_CLONE_PARITY %s\n", line)
+}

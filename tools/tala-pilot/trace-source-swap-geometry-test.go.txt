@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MPL-2.0
+// Observes the pinned source swap candidate and position helpers.
+
+package placement
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotSourceSwapGeometry(t *testing.T) {
+	cases := []struct {
+		name string
+		x, y float64
+	}{
+		{"left", 100, 17.25}, {"right", -100, 17.25}, {"top", -2.75, 100}, {"bottom", -2.75, -100},
+		{"top-left", 100, 100}, {"top-right", -100, 100}, {"bottom-left", 100, -100}, {"bottom-right", -100, -100},
+		{"touching", 14.75, 17.25},
+	}
+	for _, c := range cases {
+		for _, smart := range []bool{false, true} {
+			graph := layoutgraph.NewGraph()
+			var nodes []*layoutgraph.Node
+			bodies := [][4]float64{{-7.25, 13.5, 22, 31}, {c.x, c.y, 13, 19}, {-4, 19.5, 2, 2}, {c.x + 3.5, c.y + 2, 2, 2}}
+			for i, body := range bodies {
+				n := layoutgraph.NewNode(layoutgraph.EntityID(i+1), body[2], body[3])
+				n.TopLeft = geo.NewPoint(body[0], body[1])
+				nodes = append(nodes, n)
+				var parent *layoutgraph.Node
+				if i >= 2 {
+					parent = nodes[i-2]
+				}
+				graph.AddNewNodeToContainer(parent, n)
+			}
+			if smart {
+				smartSwapPositions(nodes[0], nodes[1])
+			} else {
+				swapPositions(nodes[0], nodes[1])
+			}
+			var positions [][2]float64
+			for _, node := range nodes {
+				positions = append(positions, [2]float64{node.TopLeft.X, node.TopLeft.Y})
+			}
+			payload, err := json.Marshal([]any{c.name, c.x, c.y, smart, positions})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Printf("TALA_SOURCE_SWAP_POSITION %s\n", payload)
+		}
+	}
+}
+
+func TestPilotSourceSwapNeighbors(t *testing.T) {
+	random := rand.New(rand.NewSource(11))
+	var out []*layoutgraph.Node
+	digest := uint64(0xcbf29ce484222325)
+	retain := func(x uint64) { digest = (digest ^ x) * 0x100000001b3 }
+	for trial := 0; trial < 3000; trial++ {
+		g := layoutgraph.NewGraph()
+		g.NodeToTree = map[*layoutgraph.Node]*layoutgraph.Tree{}
+		n := 1 + random.Intn(14)
+		siblings := make([]*layoutgraph.Node, n)
+		for i := range siblings {
+			node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), float64(10*(1+random.Intn(3))), float64(10*(1+random.Intn(3))))
+			if random.Intn(8) != 0 {
+				node.TopLeft = geo.NewPoint(float64(10*random.Intn(6)), float64(10*random.Intn(6)))
+			}
+			switch random.Intn(12) {
+			case 0:
+				node.FixedTopLeft = geo.NewPoint(0, 0)
+			case 1:
+				node.Hierarchy = &layoutgraph.Hierarchy{}
+			case 2:
+				g.NodeToTree[node] = &layoutgraph.Tree{}
+			}
+			siblings[i] = node
+		}
+		node := siblings[random.Intn(n)]
+		if random.Intn(10) == 0 {
+			node = layoutgraph.NewNode(99, 10, 10)
+			node.TopLeft = geo.NewPoint(15, 25)
+		}
+		k := 1 + random.Intn(swapNeighbourhood)
+		out = nearestSwapCandidates(g, node, siblings, k, out)
+		retain(uint64(len(out)))
+		for _, node := range out {
+			retain(uint64(node.ID))
+		}
+	}
+	fmt.Printf("TALA_SOURCE_SWAP_NEAREST %016x\n", digest)
+	g := layoutgraph.NewGraph()
+	g.NodeToTree = map[*layoutgraph.Node]*layoutgraph.Tree{}
+	origin := layoutgraph.NewNode(1, 10, 10)
+	origin.TopLeft = geo.NewPoint(0, 0)
+	var siblings []*layoutgraph.Node
+	for i, x := range []float64{math.NaN(), 20, -20, math.Inf(1), 10, 12, 13, -13, 14} {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(i+2), 10, 10)
+		node.TopLeft = geo.NewPoint(x, 0)
+		siblings = append(siblings, node)
+	}
+	for _, k := range []int{0, 1, 4, 6, 99} {
+		out = nearestSwapCandidates(g, origin, siblings, k, out)
+		values := []int64{}
+		for _, node := range out {
+			values = append(values, int64(node.ID))
+		}
+		payload, _ := json.Marshal(values)
+		fmt.Printf("TALA_SOURCE_SWAP_LIMIT %d %s\n", k, payload)
+	}
+}

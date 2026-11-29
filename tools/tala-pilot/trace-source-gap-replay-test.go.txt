@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func emitFerriguraGapReplay(container bool, seed int64, changed bool, work int64, graph *layoutgraph.Graph) {
+	positions := make([][4]uint64, 0, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		positions = append(positions, [4]uint64{
+			math.Float64bits(node.TopLeft.X), math.Float64bits(node.TopLeft.Y),
+			math.Float64bits(node.Width), math.Float64bits(node.Height),
+		})
+	}
+	encoded, err := json.Marshal(positions)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("FERRIGURA_GAP_REPLAY %t %d %t %d %s\n", container, seed, changed, work, encoded)
+}

@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type pilotHandoffPacket map[string]any
+
+type pilotHandoffObservation struct {
+	Name     string             `json:"name"`
+	Replay   pilotHandoffPacket `json:"replay"`
+	Expected pilotHandoffPacket `json:"expected"`
+}
+
+var pilotHandoffActive *pilotHandoffObservation
+
+func pilotHandoffRecord(incumbent, selected seedResult) {
+	if pilotHandoffActive == nil {
+		return
+	}
+	pilotHandoffActive.Replay["incumbent"] = pilotHandoffSnapshot(incumbent.graph)
+	if incumbent.graph != selected.graph {
+		pilotHandoffActive.Expected["accepted"] = true
+		pilotHandoffActive.Expected["score"] = [2]string{pilotHandoffBits(selected.score.penalty), pilotHandoffBits(selected.score.area)}
+		pilotHandoffActive.Expected["layout"] = pilotHandoffDrawing(selected.graph)
+	}
+}
+
+func pilotHandoffBits(f float64) string {
+	return fmt.Sprintf("%016x", math.Float64bits(f))
+}
+
+func pilotHandoffDirection(direction geo.Orientation) any {
+	switch direction {
+	case geo.Right:
+		return "Right"
+	case geo.Left:
+		return "Left"
+	case geo.Top:
+		return "Top"
+	case geo.Bottom:
+		return "Bottom"
+	default:
+		return nil
+	}
+}
+
+func pilotHandoffCharDirection(value string) any {
+	switch value {
+	case "right":
+		return "Right"
+	case "left":
+		return "Left"
+	case "up":
+		return "Top"
+	case "down":
+		return "Bottom"
+	default:
+		return nil
+	}
+}
+
+func pilotHandoffLabel(l *layoutgraph.Label) any {
+	if l == nil {
+		return nil
+	}
+	return pilotHandoffPacket{"text": l.Text, "width": l.Width, "height": l.Height}
+}
+
+func pilotHandoffPosition(l *layoutgraph.Label) any {
+	if l == nil {
+		return nil
+	}
+	return l.Position
+}
+
+func pilotHandoffLabelSize(l *layoutgraph.Label) any {
+	if l == nil {
+		return nil
+	}
+	return [2]float64{l.Width, l.Height}
+}
+
+func pilotHandoffSnapshot(g *layoutgraph.Graph) pilotHandoffPacket {
+	nodes := make(map[*layoutgraph.Node]int)
+	edges := make(map[*layoutgraph.Edge]int)
+	for i, n := range g.Nodes {
+		nodes[n] = i
+	}
+	for i, e := range g.Edges {
+		edges[e] = i
+	}
+	roots := make([]int, 0, len(g.Containers[nil]))
+	for _, n := range g.Containers[nil] {
+		roots = append(roots, nodes[n])
+	}
+	graphNodes, graphEdges := []pilotHandoffPacket{}, []pilotHandoffPacket{}
+	nodeState, edgeState := []pilotHandoffPacket{}, []pilotHandoffPacket{}
+	for _, n := range g.Nodes {
+		var parent any
+		if n.Container != nil {
+			parent = nodes[n.Container]
+		}
+		children, incidence := []int{}, []int{}
+		for _, child := range g.Containers[n] {
+			children = append(children, nodes[child])
+		}
+		for _, e := range n.Edges {
+			incidence = append(incidence, edges[e])
+		}
+		graphNodes = append(graphNodes, pilotHandoffPacket{
+			"id": n.ID, "inputIndex": nodes[n], "absoluteId": fmt.Sprint(n.ID),
+			"parent": parent, "children": children, "incidentEdges": incidence, "direction": pilotHandoffDirection(g.Direction(n)),
+			"shape": "Square", "width": n.Width, "height": n.Height, "label": pilotHandoffLabel(n.Label),
+			"desiredWidth": n.DesiredWidth, "desiredHeight": n.DesiredHeight, "fixedTopLeft": n.FixedTopLeft,
+		})
+		nodeState = append(nodeState, pilotHandoffPacket{
+			"point": n.TopLeft, "position": pilotHandoffPosition(n.Label), "fixedCaption": n.Label != nil && n.Label.PositionFixed(),
+			"font": n.FontSize, "invisible": n.IsInvisible, "unsetShape": n.Shape == nil || n.Shape.GetType() == "",
+		})
+	}
+	for _, e := range g.Edges {
+		graphEdges = append(graphEdges, pilotHandoffPacket{
+			"id": e.ID, "absoluteId": fmt.Sprint(e.ID), "from": nodes[e.From], "to": nodes[e.To], "sourceArrow": e.HasSourceArrow(),
+			"targetArrow": e.HasTargetArrow(), "reversedForLayout": false, "minWidth": 0, "minHeight": 0, "label": pilotHandoffLabel(e.Label), "isCurve": e.IsCurve,
+		})
+		edgeState = append(edgeState, pilotHandoffPacket{
+			"points": e.Points, "invisible": e.IsInvisible, "arrows": [2]string{string(e.SourceArrowhead), string(e.TargetArrowhead)},
+			"endpointLabels": [2]any{pilotHandoffLabelSize(e.SourceArrowheadLabel), pilotHandoffLabelSize(e.TargetArrowheadLabel)},
+		})
+	}
+	raw := pilotHandoffPacket{"nodes": graphNodes, "edges": graphEdges, "roots": roots, "direction": pilotHandoffDirection(g.Direction(nil))}
+	return pilotHandoffPacket{"graph": raw, "nodes": nodeState, "edges": edgeState}
+}
+
+func pilotHandoffAuthored(source *d2graph.Graph, input seedInput) pilotHandoffPacket {
+	rectangle := func(shape string) bool { return shape == "" || shape == d2target.ShapeRectangle }
+	nodes := []pilotHandoffPacket{}
+	edges := []pilotHandoffPacket{}
+	for _, n := range source.Objects {
+		var parent any
+		if n.Parent != source.Root {
+			parent = input.bindings.objectIDs[n.Parent]
+		}
+		var saved any
+		if n.LabelPosition != nil {
+			saved = label.FromString(*n.LabelPosition)
+		}
+		nodes = append(nodes, pilotHandoffPacket{
+			"id": input.bindings.objectIDs[n], "parent": parent, "rectangle": rectangle(n.Shape.Value),
+			"fixedOrigin": n.Left != nil || n.Top != nil, "near": n.NearKey != nil, "explicitCaption": n.Attributes.LabelPosition != nil, "savedCaption": saved,
+			"direction": n.Direction.Value != "", "grid": n.GridColumns != nil || n.GridRows != nil, "language": n.Language != "",
+			"opacity": n.Style.Opacity != nil, "zIndex": n.ZIndex != 0, "explicitDimensions": n.WidthAttr != nil || n.HeightAttr != nil,
+			"icon": n.Icon != nil, "link": n.Link != nil, "tooltip": n.Tooltip != nil, "borderRadius": n.Style.BorderRadius != nil,
+			"doubleBorder": n.Style.DoubleBorder != nil, "strokeWidth": n.Style.StrokeWidth != nil, "shadow": n.Style.Shadow != nil,
+			"threeDee": n.Style.ThreeDee != nil, "multiple": n.Style.Multiple != nil,
+		})
+	}
+	for _, e := range source.Edges {
+		var strokeWidth any
+		if e.Style.StrokeWidth != nil {
+			strokeWidth = e.Style.StrokeWidth.Value
+		}
+		edges = append(edges, pilotHandoffPacket{
+			"arrows": [2]bool{e.SrcArrow, e.DstArrow}, "arrowheads": e.SrcArrowhead != nil || e.DstArrowhead != nil,
+			"caption": e.Label.Value != "", "opacity": e.Style.Opacity != nil, "icon": e.Icon != nil, "link": e.Link != nil,
+			"tooltip": e.Tooltip != nil, "shadow": e.Style.Shadow != nil, "borderRadius": e.Style.BorderRadius != nil,
+			"zIndex": e.ZIndex != 0, "strokeWidth": strokeWidth,
+		})
+	}
+	root := source.Root
+	return pilotHandoffPacket{
+		"whole": source.IsWholeLayout(), "rootRectangle": rectangle(root.Shape.Value), "rootDirection": pilotHandoffCharDirection(root.Direction.Value),
+		"rootExplicitDimensions": root.WidthAttr != nil || root.HeightAttr != nil,
+		"rootGrid":               root.GridColumns != nil || root.GridRows != nil, "nodes": nodes, "edges": edges,
+	}
+}
+
+func pilotHandoffDrawing(g *layoutgraph.Graph) pilotHandoffPacket {
+	nodes := slices.Clone(g.Nodes)
+	edges := slices.Clone(g.Edges)
+	slices.SortFunc(nodes, func(a, b *layoutgraph.Node) int { return int(a.ID - b.ID) })
+	slices.SortFunc(edges, func(a, b *layoutgraph.Edge) int { return int(a.ID - b.ID) })
+	drawnNodes, drawnEdges := [][]any{}, [][]any{}
+	for _, n := range nodes {
+		box := [4]string{pilotHandoffBits(n.TopLeft.X), pilotHandoffBits(n.TopLeft.Y), pilotHandoffBits(n.Width), pilotHandoffBits(n.Height)}
+		drawnNodes = append(drawnNodes, []any{n.ID, box, pilotHandoffPosition(n.Label)})
+	}
+	for _, e := range edges {
+		points := make([][2]string, 0, len(e.Points))
+		for _, p := range e.Points {
+			points = append(points, [2]string{pilotHandoffBits(p.X), pilotHandoffBits(p.Y)})
+		}
+		drawnEdges = append(drawnEdges, []any{e.ID, points})
+	}
+	return pilotHandoffPacket{"nodes": drawnNodes, "edges": drawnEdges}
+}
+
+func pilotHandoffObserve(t *testing.T, name string, source *d2graph.Graph, direct, whole bool) {
+	t.Helper()
+	input, err := newSeedInput(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observation := pilotHandoffObservation{
+		Name:     name,
+		Replay:   pilotHandoffPacket{"authored": pilotHandoffAuthored(source, input), "original": pilotHandoffSnapshot(input.graph), "incumbent": nil, "direct": direct},
+		Expected: pilotHandoffPacket{"supported": supportsHandoffs(source), "direct": nil, "accepted": false, "score": nil, "layout": nil},
+	}
+	if direct {
+		g, err := layoutgraph.Clone(t.Context(), input.graph)
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed, err := hierarchy.PlaceHandoffs(t.Context(), g, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changed {
+			observation.Expected["direct"] = pilotHandoffDrawing(g)
+		}
+	}
+	if whole {
+		pilotHandoffActive = &observation
+		err := Layout(t.Context(), source, nil)
+		pilotHandoffActive = nil
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	pilotHandoffLog(t, observation)
+}
+
+func pilotHandoffLog(t *testing.T, observation pilotHandoffObservation) {
+	t.Helper()
+	receipt, err := json.Marshal(observation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_HANDOFF %s\n", receipt)
+}
+
+func TestPilotSourceHandoff(t *testing.T) {
+	pilotHandoffCapture = pilotHandoffRecord
+	defer func() { pilotHandoffCapture = nil }()
+	for _, direction := range []string{"right", "left"} {
+		for _, reversed := range []bool{false, true} {
+			source := strings.Replace(handoffFixture, "direction: right", "direction: "+direction, 1)
+			if reversed {
+				var lines []string
+				for line := range strings.Lines(source) {
+					from, to, ok := strings.Cut(strings.TrimSpace(line), " -> ")
+					if ok {
+						line = to + " <- " + from + "\n"
+					}
+					lines = append(lines, line)
+				}
+				source = strings.Join(lines, "")
+			}
+			pilotHandoffObserve(t, fmt.Sprintf("%s/reversed=%v", direction, reversed), handoffGraph(t, source), false, true)
+		}
+	}
+	saved := handoffGraph(t, handoffFixture)
+	bottom, top := label.InsideBottomCenter.String(), label.InsideTopCenter.String()
+	saved.Root.Children["events"].LabelPosition = &bottom
+	saved.Root.Children["workers"].LabelPosition = &top
+	data, err := d2graph.SerializeGraph(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := d2graph.NewGraph()
+	if err := d2graph.DeserializeGraph(data, restored); err != nil {
+		t.Fatal(err)
+	}
+	pilotHandoffObserve(t, "saved-panel-titles", restored, false, true)
+	optimal := handoffGraph(t, handoffFixture)
+	input, err := newSeedInput(t.Context(), optimal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	incumbent, err := runLocalSeeds(t.Context(), input, []int64{1}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := map[layoutgraph.EntityID]int{}
+	for i, node := range optimal.Objects {
+		declared[input.bindings.objectIDs[node]] = i
+	}
+	changed, err := hierarchy.PlaceHandoffs(t.Context(), incumbent.graph, declared)
+	if err != nil || !changed {
+		t.Fatalf("could not compose optimal handoff: changed=%t, err=%v", changed, err)
+	}
+	rejection := pilotHandoffObservation{
+		Name:     "already-optimal-routes",
+		Replay:   pilotHandoffPacket{"authored": pilotHandoffAuthored(optimal, input), "original": pilotHandoffSnapshot(input.graph), "direct": false},
+		Expected: pilotHandoffPacket{"supported": supportsHandoffs(optimal), "direct": nil, "accepted": false, "score": nil, "layout": nil},
+	}
+	pilotHandoffActive = &rejection
+	_, err = considerHandoffs(t.Context(), optimal, input, incumbent)
+	pilotHandoffActive = nil
+	if err != nil {
+		t.Fatal(err)
+	}
+	pilotHandoffLog(t, rejection)
+	partial := handoffGraph(t, handoffFixture)
+	partial.IsPartialLayout = true
+	pilotHandoffObserve(t, "partial-layout", partial, false, true)
+	for _, tc := range []struct{ name, extra string }{
+		{"root-hierarchy", "shape: hierarchy"},
+		{"inner-hierarchy", "workers.shape: hierarchy"},
+		{"inner-direction", "events.direction: down"},
+		{"explicit-frame", "events.width: 550"},
+		{"fixed-origin", "workers.top: 110\nworkers.left: 260"},
+		{"caption", "(events.placed -> workers.dispatch)[0]: dispatch"},
+		{"outside-caption", "events.stock.label.near: outside-top-center"},
+		{"authored-title", "events.label.near: bottom-center"},
+		{"decorated-port", "(events.placed -> workers.dispatch)[0].target-arrowhead: count"},
+		{"extra-row", "workers.extra"},
+		{"nested-leaf", "events.refund.nested"},
+	} {
+		pilotHandoffObserve(t, tc.name, handoffGraph(t, handoffFixture+tc.extra+"\n"), false, false)
+	}
+	pilotHandoffObserve(t, "missing-panels", handoffGraph(t, "direction: right\na -> b\na -> b"), false, false)
+	for _, tc := range []struct{ name, extra string }{
+		{"ambiguous", "events.stock -> workers.dispatch"},
+		{"duplicate", "events.stock -> workers.stock"},
+		{"internal", "events.placed -> events.stock"},
+		{"backward", "workers.stock -> events.placed"},
+		{"invisible-endpoint", "events.refund.label: \"\"\nevents.refund.style.fill: transparent\nevents.refund.style.stroke: transparent"},
+	} {
+		pilotHandoffObserve(t, tc.name, handoffGraph(t, handoffFixture+tc.extra+"\n"), true, false)
+	}
+	for _, direction := range []string{"right", "left"} {
+		for _, leaf := range []string{"events.stock", "workers.disputes"} {
+			for _, height := range []int{1, 2} {
+				source := strings.Replace(handoffFixture, "direction: right", "direction: "+direction, 1)
+				source += fmt.Sprintf("%s.label: \"\"\n%s.height: %d\n", leaf, leaf, height)
+				pilotHandoffObserve(t, fmt.Sprintf("port-height/%s/%s/%d", direction, leaf, height), handoffGraph(t, source), true, false)
+			}
+		}
+	}
+	if path := os.Getenv("TALA_PILOT_HANDOFF_MEASURED"); path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var measured graphInput
+		if err := json.Unmarshal(data, &measured); err != nil {
+			t.Fatal(err)
+		}
+		graph, _, _, err := makeGraph(measured)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pilotHandoffObserve(t, "ferrigura-measured-default", graph, false, true)
+	}
+}

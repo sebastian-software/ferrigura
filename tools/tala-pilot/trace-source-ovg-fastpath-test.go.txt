@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func observeOVGFastPathDigest(digest *uint64, words ...uint64) {
+	for _, word := range words {
+		*digest = (*digest ^ word) * 1099511628211
+	}
+}
+
+func observeOVGFastPathResult(name string, operations, digest uint64) {
+	fmt.Printf("TALA_OVG_FASTPATH %s %d %016x\n", name, operations, digest)
+}
+
+func observeOVGBoolean(value bool) uint64 {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+func observeOVGParallelResults(results []uint64) {
+	fmt.Printf("TALA_OVG_FASTPATH parallel %d", len(results))
+	for _, result := range results {
+		fmt.Printf(" %d", result)
+	}
+	fmt.Println()
+}
+
+func observeOVGFastPathRow(name string, trial, attempt int, err error, guard guardPair, ovg *OVG) {
+	counted := guard.counted
+	failed := observeOVGBoolean(err != nil)
+	if name == "boundary" && err != nil {
+		fmt.Printf("TALA_OVG_FASTPATH_ROW %s/%d/%d %d %d\n", name, trial, attempt, failed, counted.work)
+		return
+	}
+	var points []geo.Point
+	switch name {
+	case "connect":
+		for _, edge := range ovgEdgeEndpoints(ovg) {
+			points = append(points, edge[:]...)
+		}
+	case "boundary":
+		points = sortedOVGNodePoints(ovg)
+	default:
+		points = ovgNodePoints(ovg)
+	}
+	var digest uint64 = 14695981039346656037
+	for _, point := range points {
+		observeOVGFastPathDigest(&digest, math.Float64bits(point.X), math.Float64bits(point.Y))
+	}
+	var stage uint64
+	if guard.countedStage != nil {
+		stage = guard.countedStage.used
+	}
+	fmt.Printf("TALA_OVG_FASTPATH_ROW %s/%d/%d %d %d %d %d %d %d %d %d %016x\n",
+		name, trial, attempt, failed, counted.work, counted.nodes, counted.edges,
+		counted.candidates, counted.pending, stage, len(points), digest)
+}

@@ -2,23 +2,48 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The experimental Ferrigura port of D2's TALA engine.
+//! The Ferrigura port of D2's TALA engine.
+
+#![forbid(unsafe_code)]
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
 #[doc(hidden)]
+pub const LICENSE_TEXT: &str = include_str!("../LICENSE");
+#[doc(hidden)]
+pub const GO_LICENSE_TEXT: &str = include_str!("../LICENSE-GO");
+#[doc(hidden)]
+pub const CSS_COLOR_PARSER_LICENSE_TEXT: &str = include_str!("../LICENSE-CSSCOLORPARSER");
+#[doc(hidden)]
+pub const SOURCE_NOTICE: &str = include_str!("../NOTICE.md");
+#[doc(hidden)]
+pub const SOURCE_REVISION: Option<&str> = option_env!("FERRIGURA_TALA_SOURCE_REVISION");
+
+#[doc(hidden)]
 pub mod balance;
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub mod compound;
+#[cfg(test)]
 mod connected;
+mod context;
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub mod flat;
+#[doc(hidden)]
+pub mod geometry;
 mod go_rand;
-mod hierarchy;
+mod go_sort;
+mod graph_bounds;
+#[cfg(test)]
+#[path = "hierarchy/tests.rs"]
+mod hierarchy_tests;
 #[doc(hidden)]
 pub mod initialize;
+mod invariant;
+mod label_geometry;
 #[doc(hidden)]
 pub mod labeling;
 #[doc(hidden)]
@@ -26,18 +51,24 @@ pub mod layout_graph;
 #[doc(hidden)]
 pub mod limits;
 #[doc(hidden)]
+pub mod node_shape;
+#[doc(hidden)]
 pub mod normalize;
 #[doc(hidden)]
 pub mod ovg_seed;
 mod placement;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod placement_axes;
+mod placement_cost;
 mod positioned_routes;
 #[doc(hidden)]
 pub mod quality;
 #[doc(hidden)]
 pub mod route_output;
 mod routing;
-pub use positioned_routes::{PositionedLayout, PositionedRoute, PositionedRouteLabel, route_edges};
+pub use positioned_routes::{PositionedLayout, PositionedRoute, PositionedRouteLabel};
+#[doc(hidden)]
+pub use routing::first_positioned_rectangle_loop;
 #[doc(hidden)]
 pub mod seed_selection;
 pub use seed_selection::{Options, PlanError, default_options};
@@ -45,6 +76,49 @@ pub use seed_selection::{Options, PlanError, default_options};
 pub mod simplify;
 #[doc(hidden)]
 pub mod sizeless;
+#[doc(hidden)]
+pub mod source_engine;
+#[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
+pub use layout_graph::source_views::proof_exports::optimizer_mutation_checkpoints;
+#[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
+pub use layout_graph::source_views::proof_exports::source_graph_json_checkpoints;
+#[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
+pub use layout_graph::source_views::proof_exports::{
+    CenteredBranchScenario, centered_branch_checkpoints,
+};
+#[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
+pub use layout_graph::source_views::proof_exports::{
+    SourceBranchSlotsScenario, source_branch_slots_checkpoints,
+};
+#[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
+pub use layout_graph::source_views::proof_exports::{
+    SourceFlowScenario, SourceSymmetryScenario, source_flow_checkpoints,
+    source_symmetry_checkpoints,
+};
+#[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
+pub use layout_graph::source_views::proof_exports::{
+    SourceScoreSweepInput, source_score_sweep_checkpoint,
+};
+#[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
+pub use layout_graph::source_views::proof_exports::{
+    SourceSizedMatrixInput, SourceSizedPassInput, source_sized_memo_matrix,
+    source_sized_pass_checkpoint,
+};
+#[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
+pub use layout_graph::source_views::proof_exports::{
+    SourceSizelessPassInput, source_sizeless_pass_checkpoint,
+};
+#[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
+pub use layout_graph::source_views::route_stage::source_shortcut_checkpoints;
 #[doc(hidden)]
 pub mod stress_initialize;
 
@@ -121,49 +195,60 @@ pub enum Error {
     InvalidOptions(PlanError),
     WorkLimit,
     Cancelled,
+    /// An internal invariant failed at a public entry point under panic unwinding.
+    InternalInvariant(&'static str),
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnsupportedGraph => formatter.write_str(
-                "this graph is outside the experimental TALA port; select ELK for this diagram",
-            ),
+            Self::UnsupportedGraph => {
+                formatter.write_str("TALA cannot lay out this measured graph")
+            }
             Self::InvalidGraph => formatter.write_str("invalid measured graph for TALA"),
             Self::InvalidOptions(error) => fmt::Display::fmt(error, formatter),
-            Self::WorkLimit => {
-                formatter.write_str("experimental TALA input exceeds its work limit")
-            }
+            Self::WorkLimit => formatter.write_str("TALA input exceeds its work limit"),
             Self::Cancelled => formatter.write_str("TALA layout cancelled"),
+            Self::InternalInvariant(operation) => {
+                write!(
+                    formatter,
+                    "TALA {operation} failed due to an internal invariant"
+                )
+            }
         }
     }
 }
 
 impl std::error::Error for Error {}
 
-// This limit keeps each graph admitted by this experimental stage small. Broader topology
-// will need its own solver work counters rather than increasing these limits alone.
+impl Error {
+    fn from_cancellation(_: context::Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
+
+// Legacy operation probes have an independent, smaller inspection limit.
 const MAX_NODES: usize = 32;
 const MAX_EDGES: usize = 32;
-
-fn valid_direction(direction: Option<&str>) -> bool {
-    matches!(
-        direction,
-        None | Some("" | "TB" | "TD" | "BT" | "LR" | "RL")
-    )
-}
 
 fn valid_dimension(value: f64) -> bool {
     (0.0..=4_096.0).contains(&value)
 }
 
-/// Runs the native layout covered by this build's differential corpus.
+/// Lays out a measured graph with TALA's default seed plan.
 ///
 /// # Errors
-/// Returns an error for invalid measurement, graphs over the pilot work limit, and topology
-/// whose placement or routing has not yet been ported.
+/// Returns an error for invalid or unsupported input or exhausted layout work.
 pub fn layout(graph: &Graph) -> Result<Layout, Error> {
-    layout_measured(graph, &seed_selection::LayoutRun::with_defaults())
+    layout_with_presentation(graph).map(source_engine::SourceLayout::into_geometry)
+}
+
+/// Lays out a measured graph and retains the curve controls used by the renderer.
+#[doc(hidden)]
+pub fn layout_with_presentation(graph: &Graph) -> Result<source_engine::SourceLayout, Error> {
+    recover_source_invariant("layout", || {
+        source_engine::layout_measured(graph, &seed_selection::LayoutRun::with_defaults())
+    })
 }
 
 /// Lays out a measured graph with explicit solver options.
@@ -180,134 +265,55 @@ pub fn layout_with_options(
     options: &Options,
     cancelled: impl Fn() -> bool + Sync,
 ) -> Result<Layout, Error> {
-    if cancelled() {
-        return Err(Error::Cancelled);
-    }
-    let plan = seed_selection::SeedPlan::from_options(graph_seeds, options)
-        .map_err(Error::InvalidOptions)?;
-    let run = seed_selection::LayoutRun {
-        plan,
-        cancelled: &cancelled,
-    };
-    let result = layout_measured(graph, &run);
-    if cancelled() {
-        return Err(Error::Cancelled);
-    }
-    result
-}
-
-fn layout_measured(graph: &Graph, run: &seed_selection::LayoutRun<'_>) -> Result<Layout, Error> {
-    if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
-        return Err(Error::WorkLimit);
-    }
-
-    if !valid_direction(graph.direction.as_deref()) {
-        return Err(Error::InvalidGraph);
-    }
-
-    if graph.nodes.iter().any(|node| {
-        !valid_direction(node.direction.as_deref())
-            || ![node.width, node.height, node.label_width, node.label_height]
-                .into_iter()
-                .all(valid_dimension)
-    }) || graph
-        .edges
-        .iter()
-        .any(|edge| !valid_dimension(edge.label_width) || !valid_dimension(edge.label_height))
-    {
-        return Err(Error::InvalidGraph);
-    }
-    let cancel = || (run.cancelled)().then_some(limits::CancelReason::Cancelled);
-    let translated = layout_graph::LayoutGraph::translate_with_cancellation(
-        graph,
-        limits::Cancellation::Poll(&cancel),
-    )?;
-    let shaped = translated
-        .nodes
-        .iter()
-        .any(|node| node.shape != layout_graph::Shape::Square);
-    if graph
-        .nodes
-        .iter()
-        .any(|node| node.is_group || node.parent_id.is_some())
-    {
-        let layout = if !shaped && let Some(layout) = hierarchy::layout(graph, &translated) {
-            layout
-        } else {
-            compound::production_layout(graph, translated, run)?
-        };
-        check_bounds(&layout.nodes)?;
-        return Ok(layout);
-    }
-
-    if shaped {
-        if let ([node], [edge]) = (graph.nodes.as_slice(), graph.edges.as_slice())
-            && !node.is_group
-            && node.parent_id.is_none()
-        {
-            let mut body = NodeGeometry {
-                id: node.id.clone(),
-                x: 0.0,
-                y: 0.0,
-                width: node.width,
-                height: node.height,
-            };
-            let route =
-                routing::isolated_shaped_loop(translated.nodes[0].shape.into(), &mut body, edge)?;
-            return Ok(Layout {
-                nodes: vec![body],
-                edges: vec![route],
-            });
+    recover_source_invariant("layout", || {
+        if cancelled() {
+            return Err(Error::Cancelled);
         }
-        let layout = flat::production_layout(graph, translated, run)?;
-        check_bounds(&layout.nodes)?;
-        return Ok(layout);
-    }
-
-    if let [node] = graph.nodes.as_slice()
-        && !graph.edges.is_empty()
-    {
-        let mut geometry = NodeGeometry {
-            id: node.id.clone(),
-            x: 0.0,
-            y: 0.0,
-            width: node.width,
-            height: node.height,
+        let plan = seed_selection::SeedPlan::from_options(graph_seeds, options)
+            .map_err(Error::InvalidOptions)?;
+        let run = seed_selection::LayoutRun {
+            plan,
+            cancelled: &cancelled,
         };
-        let edges = match graph.edges.as_slice() {
-            [edge] => vec![routing::isolated_rectangle_loop(&mut geometry, edge)?],
-            edges => routing::isolated_rectangle_loops(&mut geometry, edges, &translated)?,
-        };
-        return Ok(Layout {
-            nodes: vec![geometry],
-            edges,
-        });
-    }
-    if !graph.edges.is_empty() {
-        if let Some(layout) = connected::layout(graph) {
-            return Ok(layout);
+        let result = source_engine::layout_measured(graph, &run)
+            .map(source_engine::SourceLayout::into_geometry);
+        if cancelled() {
+            return Err(Error::Cancelled);
         }
-        let layout = flat::production_layout(graph, translated, run)?;
-        check_bounds(&layout.nodes)?;
-        return Ok(layout);
-    }
-    let nodes = placement::place(graph).ok_or(Error::UnsupportedGraph)?;
-    check_bounds(&nodes)?;
-    Ok(Layout {
-        nodes,
-        edges: Vec::new(),
+        result
     })
 }
 
-fn check_bounds(nodes: &[NodeGeometry]) -> Result<(), Error> {
-    if nodes
-        .iter()
-        .any(|node| node.x + node.width > 30_000.0 || node.y + node.height > 30_000.0)
-    {
-        return Err(Error::WorkLimit);
-    }
-    Ok(())
+/// Reroutes selected connectors in their existing absolute
+/// coordinates. Each selection must borrow an edge from `graph.edges`.
+/// Existing routes and saved captions reserve space while new routes are found.
+///
+/// # Errors
+/// Returns an error for invalid selections, incomplete positioned geometry,
+/// unsupported routing topology, exhausted work, or cancellation. The complete
+/// patch is prepared before any selected edge is updated.
+pub fn route_edges(
+    graph: &Graph,
+    layout: &mut PositionedLayout,
+    requested: &[&Edge],
+    cancellation: limits::Cancellation<'_>,
+) -> Result<(), Error> {
+    recover_source_invariant("edge routing", || {
+        positioned_routes::route_edges(graph, layout, requested, cancellation)
+    })
 }
 
+// Only unwinding builds can recover a panic. This boundary never formats the
+// payload or replaces the application's panic hook.
+fn recover_source_invariant<T>(
+    operation: &'static str,
+    work: impl FnOnce() -> Result<T, Error>,
+) -> Result<T, Error> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .map_err(|_| Error::InternalInvariant(operation))?
+}
+
+#[cfg(all(test, panic = "unwind"))]
+mod invariant_tests;
 #[cfg(test)]
 mod options_tests;

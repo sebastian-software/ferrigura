@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func observeSourceOptimizerScorer(trial, attempt int, node *layoutgraph.Node, score float64) {
+	fmt.Printf("TALA_SOURCE_OPTIMIZER_SCORER %d %d %d %016x\n",
+		trial, attempt, node.IDValue(), math.Float64bits(score))
+}

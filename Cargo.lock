@@ -164,7 +164,9 @@ name = "ferrigura-cli"
 version = "0.10.0"
 dependencies = [
  "ferrigura",
+ "ferrigura-elk",
  "ferrigura-model",
+ "ferrigura-tala",
  "libc",
  "mimalloc",
  "serde_json",
@@ -263,6 +265,7 @@ name = "ferrigura-tala"
 version = "0.10.0"
 dependencies = [
  "allocation-counter",
+ "ryu-js",
  "serde",
  "serde_json",
 ]

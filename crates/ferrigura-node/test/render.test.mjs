@@ -2,7 +2,7 @@
 // Node loads a `.node` file.
 //
 // Run from the repository root: `node --test crates/ferrigura-node/test/render.test.mjs`.
-// Set FERRIGURA_TEST_TALA=1 to exercise the experimental build.
+// Set FERRIGURA_TEST_TALA=1 to exercise the TALA build.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const tala = process.env.FERRIGURA_TEST_TALA === '1';
 const build = ['build', '--locked', '-q', '-p', 'ferrigura-node'];
-if (tala) build.push('--features', 'experimental-tala');
+if (tala) build.push('--features', 'tala');
 execFileSync('cargo', build, { cwd: root, stdio: 'inherit' });
 
 const library =
@@ -40,7 +40,7 @@ void test('TALA selection follows the addon build feature', () => {
   const flow = 'flowchart TB\n A[Worker] -->|retry| A\n';
   const options = { layoutEngine: 'tala' };
   if (!tala) {
-    assert.throws(() => render(flow, undefined, options), /enable the experimental-tala feature/);
+    assert.throws(() => render(flow, undefined, options), /enable the tala Cargo feature/);
     return;
   }
 

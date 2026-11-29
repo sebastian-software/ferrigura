@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: MPL-2.0
+package placementcost
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func observeSourceEdgeLengthMemo(g *layoutgraph.Graph, solved []*layoutgraph.EdgeAbduction, procs int, unmemoized, memoized float64) {
+	helpers := edgeLengthHelpers(len(g.Nodes), len(g.Edges), procs)
+	fmt.Printf("TALA_SOURCE_EDGE_LENGTH_MEMO [%d,%d,%d,%d,%d,%q,%q]\n",
+		len(g.Nodes), len(g.Edges), len(solved), procs, helpers,
+		fmt.Sprintf("%016x", math.Float64bits(unmemoized)), fmt.Sprintf("%016x", math.Float64bits(memoized)))
+}
+
+func observeSourceEdgeLengthShared(mode, trial int, inline, shared float64) {
+	fmt.Printf("TALA_SOURCE_EDGE_LENGTH_SHARED [%d,%d,%q,%q]\n",
+		mode, trial, fmt.Sprintf("%016x", math.Float64bits(inline)), fmt.Sprintf("%016x", math.Float64bits(shared)))
+}

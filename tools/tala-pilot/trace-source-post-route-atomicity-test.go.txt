@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"fmt"
+	"testing"
+)
+
+func observePostRouteAtomicity(t *testing.T, operation, name string, value uint64) {
+	t.Helper()
+	fmt.Printf("TALA_SOURCE_POST_ROUTE_ATOMICITY %s %d %s\n", operation, value, name)
+}

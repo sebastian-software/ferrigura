@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package layoutgraph
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type positionedObserverContext struct {
+	context.Context
+	count, ignore, cancelAt int
+}
+
+func (ctx *positionedObserverContext) Err() error {
+	ctx.count++
+	if ctx.cancelAt > 0 && ctx.count-ctx.ignore >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return ctx.Context.Err()
+}
+
+func TestPilotSourcePositionedPreflight(t *testing.T) {
+	observe := func(name string, count int, active, requested, labels []int, unplaced, tail bool, cancelAt int) {
+		graph := NewGraph()
+		var wanted []*Edge
+		nodes := []map[string]any{}
+		edges := []map[string]any{}
+		for i := range 2 {
+			node := NewNode(EntityID(i+1), 25, 15)
+			if !unplaced || i == 0 {
+				node.TopLeft = geo.NewPoint(float64(20+80*i), 20.75)
+			}
+			graph.AddNewNodeToContainer(nil, node)
+			nodes = append(nodes, map[string]any{
+				"id": i + 1, "parent": nil, "fixed": false, "topLeft": node.TopLeft,
+				"width": node.Width, "height": node.Height, "table": false, "isContainer": false,
+				"forceHierarchy": false, "nears": []int{}, "active": true, "ownsGraph": true,
+			})
+		}
+		for i := range 2 {
+			edge := graph.Connect(graph.Nodes[0], graph.Nodes[1])
+			edge.ID = EntityID(20 + i)
+			edge.Points = make(geo.Route, count)
+			for index := range edge.Points {
+				edge.Points[index] = geo.NewPoint(float64(3*index+i), 20+float64(index%2))
+			}
+			edges = append(edges, map[string]any{
+				"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID, "route": edge.Points,
+				"arrows": [2]string{"none", "none"},
+			})
+		}
+		for _, slot := range labels {
+			graph.Edges[slot].Label = &Label{Width: 15, Height: 10}
+		}
+		all := graph.Edges
+		graph.Edges = make([]*Edge, len(active))
+		for i, slot := range active {
+			graph.Edges[i] = all[slot]
+		}
+		wanted = make([]*Edge, len(requested))
+		for i, slot := range requested {
+			wanted[i] = all[slot]
+		}
+		ctx := &positionedObserverContext{Context: context.Background()}
+		if tail {
+			if err := Validate(ctx, "PlaceLabels", graph); err != nil {
+				t.Fatalf("%s: invalid observer setup: %v", name, err)
+			}
+			ctx.ignore, ctx.count = ctx.count, 0
+		}
+		ctx.cancelAt = cancelAt
+		err := ValidatePositionedGraphSelection(ctx, "PlaceLabels", graph, wanted)
+		status := "ok"
+		if errors.Is(err, context.Canceled) {
+			status = "cancelled"
+		} else if err != nil {
+			status = "invalid"
+		}
+		input := map[string]any{
+			"graph": map[string]any{
+				"nodes": nodes, "edges": edges, "containers": [][2]any{{nil, []int{1, 2}}},
+				"sequences": [][2]any{}, "rootHierarchy": false, "extractOnly": false,
+			},
+			"activeEdges": active, "requested": requested, "labels": labels,
+			"cancelAt": cancelAt, "tailOnly": tail,
+		}
+		packet, err := json.Marshal(map[string]any{
+			"name": name, "input": input,
+			"expected": map[string]any{"status": status, "polls": ctx.count - ctx.ignore},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_POSITIONED_PREFLIGHT %s\n", packet)
+	}
+	for _, tail := range []bool{false, true} {
+		observe(fmt.Sprintf("ordered-valid-%t", tail), 2, []int{1, 0}, []int{0}, []int{0, 1}, false, tail, 0)
+		observe(fmt.Sprintf("repeat-graph-edge-%t", tail), 2, []int{1, 0, 0}, []int{0}, []int{}, false, tail, 0)
+		observe(fmt.Sprintf("repeat-requested-edge-%t", tail), 2, []int{0, 1}, []int{0, 0}, []int{}, false, tail, 0)
+		observe(fmt.Sprintf("labeled-short-route-%t", tail), 1, []int{0, 1}, []int{}, []int{0}, false, tail, 0)
+		observe(fmt.Sprintf("unlabeled-empty-route-%t", tail), 0, []int{0}, []int{1}, []int{}, false, tail, 0)
+		observe(fmt.Sprintf("unplaced-node-%t", tail), 2, []int{0}, []int{1}, []int{}, true, tail, 0)
+		observe(fmt.Sprintf("extra-edge-%t", tail), 66, []int{1}, []int{0}, []int{0, 1}, false, tail, 0)
+	}
+	for _, tail := range []bool{false, true} {
+		for count := 0; count <= 12; count++ {
+			observe(fmt.Sprintf("route-poll-%t-%d", tail, count), 200, []int{1}, []int{0}, []int{0, 1}, false, tail, count)
+		}
+	}
+}

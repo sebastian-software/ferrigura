@@ -16,34 +16,39 @@ use crate::flat::{
 };
 use crate::labeling::{OrdinaryLabels, place_compound, place_new_edges};
 use crate::layout_graph::{
-    Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, Shape,
-    compound_routing_bodies_for_trial, grouped_compound_routing_geometry,
-    tree_preprocess::TreePreprocess,
+    Component, LayoutGraph, RoutingCluster, Shape, pilot::CompoundRoutingOrder,
+    pilot::OrientationTrial, pilot::compound_routing_bodies_for_trial,
+    pilot::grouped_compound_routing_geometry, tree_preprocess::TreePreprocess,
 };
 use crate::limits::Cancellation;
 use crate::ovg_seed::flat_search::{
     BranchTopology, DetourNode, DetourPolicy, FlatSearch, Flavor, HierarchyRouteNode,
-    HierarchyRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteObstacles, RoutingCluster,
-    TextOwner, Weights, fix_cluster_edge_branching, refine_hierarchy_corridors,
-    refine_hierarchy_fan_ports, refine_ordinary_detours_with_policy,
-    reorder_duplicate_routes_with_cancellation, swap_ports,
-};
-use crate::ovg_seed::{
-    CompoundOvg, PortShape, RankedVisibility, compound_linked_visibility,
-    compound_linked_visibility_with_clusters, compound_linked_visibility_with_inventory,
-    rectangular_ranked_clustered_linked_visibility,
-};
-use crate::quality::{
-    Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
-    inspection::inspect_rectangular,
+    HierarchyRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteObstacles, TextOwner, Weights,
+    fix_cluster_edge_branching, refine_hierarchy_corridors, refine_hierarchy_fan_ports,
+    refine_ordinary_detours_with_policy, reorder_duplicate_routes_with_cancellation, swap_ports,
 };
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
 use crate::seed_selection::{LayoutRun, Scored};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
+use crate::{
+    geometry::Box,
+    quality::{
+        Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
+        inspection::inspect_rectangular,
+    },
+};
+use crate::{
+    node_shape::PortShape,
+    ovg_seed::{
+        CompoundOvg, RankedVisibility, compound_linked_visibility,
+        compound_linked_visibility_with_clusters, compound_linked_visibility_with_inventory,
+        rectangular_ranked_clustered_linked_visibility,
+    },
+};
 
 mod crosshatch;
-mod rigid;
+pub(crate) mod rigid;
 pub use rigid::{RigidCapture, RigidRank, rigid_compound_checkpoint};
 
 const MAX_ROUTE_WORK: usize = 3 * 120_000_000;
@@ -94,16 +99,6 @@ pub fn selected_layout_for_seed(graph: &Graph, seed: i64) -> Result<CompoundSeed
 pub fn default_layout(graph: &Graph) -> Result<CompoundSeed, Error> {
     CompoundWorkspace::new(graph, LayoutGraph::translate(graph)?)?
         .select(&LayoutRun::with_defaults())
-}
-
-pub(crate) fn production_layout(
-    graph: &Graph,
-    translated: LayoutGraph,
-    run: &LayoutRun<'_>,
-) -> Result<Layout, Error> {
-    Ok(CompoundWorkspace::new(graph, translated)?
-        .select(run)?
-        .layout)
 }
 
 /// Routes prepared compound bodies with any restored leaf clusters.
@@ -1270,7 +1265,7 @@ fn complete(
         edge.points = path;
     }
     if ranks.is_none() {
-        crate::placement::pack_compounds(graph, &mut layout)?;
+        crate::placement::routed_container::pack_compounds(graph, &mut layout)?;
     } else {
         let mut work = crate::limits::WorkGuard::new(
             crate::limits::Cancellation::None,

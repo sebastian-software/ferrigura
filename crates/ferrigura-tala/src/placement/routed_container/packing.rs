@@ -2,13 +2,15 @@
 // Ported from D2 TALA b463ea5, internal/packing/{binpack,guard}.go.
 
 use crate::flat::body_box;
-use crate::layout_graph::{LayoutGraph, Shape, compound_frame_inside, wrap_compound_frame};
+use crate::geometry::Box;
+use crate::layout_graph::{
+    LayoutGraph, Shape, pilot::compound_frame_inside, pilot::wrap_compound_frame,
+};
 use crate::limits::{Cancellation, MAX_BIN_PACK_WORK_UNITS, WorkError, WorkGuard};
 use crate::placement::repack::{
     FrameScore, PackFrame, PackScope, PackedRoutes, repack_routed_scope,
 };
 use crate::placement::routed_inventory::spend;
-use crate::quality::Box;
 use crate::{EdgeGeometry, Error, Layout, NodeGeometry, Point};
 
 use super::{BoxDecision, Frame, Intersection, Route, choose_box, segment_interval};

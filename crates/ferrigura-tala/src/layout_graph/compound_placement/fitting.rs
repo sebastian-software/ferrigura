@@ -5,10 +5,10 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::labeling::CaptionPosition;
+use crate::label_geometry::CaptionPosition;
+use crate::layout_graph::bounds::{BoundsNode, fixed_bounding_box_values};
+use crate::layout_graph::geometry::LoopExtents;
 use crate::layout_graph::{LayoutGraph, LayoutNode, Shape, geometry::finite_positioned_box};
-use crate::placement::{BoundsNode, fixed_bounding_box_values};
-use crate::routing::LoopExtents;
 use crate::{Error, NodeGeometry, Point, valid_dimension};
 
 const CONTAINER_PADDING: f64 = 60.0;

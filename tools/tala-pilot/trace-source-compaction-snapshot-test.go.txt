@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func emitFerriguraCompactionSnapshot(label string, moving *layoutgraph.Node, costs layoutgraph.RoutingCostState) {
+	fmt.Printf("FERRIGURA_COMPACTION_SNAPSHOT %s %016x %016x %016x %016x %016x\n", label,
+		math.Float64bits(moving.TopLeft.X), math.Float64bits(moving.TopLeft.Y), math.Float64bits(costs.Crossing),
+		math.Float64bits(costs.Turn), math.Float64bits(costs.NonCenterPort))
+}

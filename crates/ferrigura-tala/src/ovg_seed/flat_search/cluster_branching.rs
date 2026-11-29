@@ -4,7 +4,7 @@
 use super::super::grid::charge;
 use super::{Rectangle, euclidean};
 use crate::balance::non_shared_crossing;
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::{Error, NodeGeometry, Point};
 
 const TURN_PENALTY: f64 = 1.4;

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func observePublicSelectedRoutes(g *layoutgraph.Graph, phase string) {
+	if os.Getenv("TALA_OBSERVE_PUBLIC_SELECTED") == "" {
+		return
+	}
+	hierarchy, forced := []layoutgraph.EntityID{}, []layoutgraph.EntityID{}
+	for _, node := range g.Nodes {
+		if node.Hierarchy != nil {
+			hierarchy = append(hierarchy, node.ID)
+		}
+		if node.ForceHierarchy {
+			forced = append(forced, node.ID)
+		}
+	}
+	capacities := make([]int, len(g.Edges))
+	for index, edge := range g.Edges {
+		capacities[index] = cap(edge.Points)
+	}
+	// Marshal before returning so subsequent in-place edits cannot change the input.
+	record := map[string]any{
+		"phase": phase, "fixture": labeling.SourceLabelFixture(g, 0, 0),
+		"rootHierarchy": g.IsRootHierarchy, "hierarchy": hierarchy, "forced": forced,
+		"routeCaps": capacities, "cancelAt": 0,
+	}
+	packet, err := json.Marshal(record)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Fprintf(os.Stderr, "TALA_PUBLIC_SELECTED %s\n", packet)
+}

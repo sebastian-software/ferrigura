@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+)
+
+type stableMotion struct {
+	Node    int        `json:"node"`
+	Delta   [2]float64 `json:"delta"`
+	Refresh bool       `json:"refresh"`
+}
+
+type stableOutcome struct {
+	Geometry [][4]string `json:"geometry"`
+	Result   string      `json:"result"`
+	Units    *int64      `json:"units"`
+}
+
+func runStableWitness(t *testing.T, seed int64, stableFamily bool, budget *bool) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rng := rand.New(rand.NewSource(seed))
+	var g *Graph
+	if seed%2 == 0 {
+		g = randomContainerGraph(rng)
+	} else {
+		g = spreadContainerGraph(rng)
+	}
+	type option struct {
+		stable, containers, ignore bool
+	}
+	o := option{stable: true, containers: true}
+	if !stableFamily {
+		switch seed % 3 {
+		case 0:
+			o = option{ignore: true}
+		case 2:
+			o = option{containers: true}
+		}
+	}
+	if budget != nil {
+		o = option{containers: true, stable: *budget}
+	}
+
+	nodes := map[*Node]bool{}
+	for _, node := range g.Nodes {
+		nodes[node] = true
+	}
+	for _, children := range g.Containers {
+		for _, child := range children {
+			if _, known := nodes[child]; !known {
+				nodes[child] = false
+			}
+		}
+	}
+	ordered := make([]*Node, 0, len(nodes))
+	for node := range nodes {
+		ordered = append(ordered, node)
+	}
+	slices.SortFunc(ordered, func(a, b *Node) int { return int(a.ID - b.ID) })
+	slots := map[*Node]int{}
+	rawNodes := []map[string]any{}
+	containers := [][2]any{}
+	margins := [][2]any{}
+	for i, node := range ordered {
+		slots[node] = i
+		var parent any
+		if node.Container != nil {
+			parent = node.Container.ID
+		}
+		position := [2]float64{node.TopLeft.X, node.TopLeft.Y}
+		rawNodes = append(rawNodes, map[string]any{
+			"id": node.ID, "parent": parent, "fixed": false,
+			"topLeft": position, "width": node.Width, "height": node.Height,
+			"table": false, "isContainer": node.isContainer,
+			"forceHierarchy": false, "nears": []int{}, "active": nodes[node], "ownsGraph": node.Graph != nil,
+		})
+		margins = append(margins, [2]any{i, [4]float64{node.margin.top, node.margin.right, node.margin.bottom, node.margin.left}})
+	}
+	for _, node := range append([]*Node{nil}, ordered...) {
+		if children, ok := g.Containers[node]; ok {
+			members := []EntityID{}
+			for _, child := range children {
+				members = append(members, child.ID)
+			}
+			var id any
+			if node != nil {
+				id = node.ID
+			}
+			containers = append(containers, [2]any{id, members})
+		}
+	}
+	rawEdges := []map[string]any{}
+	padding := [][2]any{}
+	for i, edge := range g.Edges {
+		rawEdges = append(rawEdges, map[string]any{"id": 1000 + i, "from": edge.From.ID, "to": edge.To.ID, "arrows": [2]string{}})
+		padding = append(padding, [2]any{i, [2]int{edge.MinWidth, edge.MinHeight}})
+	}
+
+	steps := []stableMotion{}
+	expected := []stableOutcome{}
+	guard, err := limits.NewWorkGuard(ctx, "SourceStableTransaction", maxTransactionWorkUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	txn, err := g.newTransactionWithOptionsContext(ctx, TransactionOptions{AffectContainers: o.containers, StableStructure: o.stable, IgnoreContainerEscape: o.ignore}, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	count := 30
+	rng = rand.New(rand.NewSource(seed * 104729))
+	if stableFamily {
+		count = 40
+		rng = rand.New(rand.NewSource(seed * 7919))
+	}
+	if budget != nil {
+		rng = rand.New(rand.NewSource(seed*104729 + 1))
+	}
+	for i := 0; i < count; i++ {
+		index := rng.Intn(len(g.Nodes))
+		node := g.Nodes[index]
+		var dx, dy float64
+		if budget != nil {
+			dx, dy = float64(rng.Intn(400)-200), float64(rng.Intn(400)-200)
+		} else if stableFamily {
+			dx, dy = float64(rng.Intn(300)-150), float64(rng.Intn(300)-150)
+			if seed%2 == 1 {
+				dx, dy = float64(rng.Intn(41)-20), float64(rng.Intn(41)-20)
+			}
+			if rng.Intn(4) == 0 {
+				dx, dy = 0, 0
+			}
+		} else {
+			dx, dy = float64(rng.Intn(41)-20), float64(rng.Intn(41)-20)
+			if seed%2 == 0 {
+				dx, dy = float64(rng.Intn(300)-150), float64(rng.Intn(300)-150)
+			}
+		}
+		refresh := budget != nil || rng.Intn(3) == 0
+		steps = append(steps, stableMotion{Node: slots[node], Delta: [2]float64{dx, dy}, Refresh: refresh})
+		guard, err := limits.NewWorkGuard(ctx, "SourceStableTransaction", maxTransactionWorkUnits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		txn.guard = guard
+		txn.AddOp(func() error { node.MoveWithChildren(dx, dy); return nil })
+		err = txn.Commit(ctx)
+		txn.Clear()
+		outcome := stableOutcome{Result: "accepted"}
+		if err == nil {
+			units := guard.Used()
+			outcome.Units = &units
+			if refresh {
+				if err := txn.UpdateState(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				txn.Rollback()
+			}
+		} else if IsCandidateRejection(err) {
+			outcome.Result = "rejected"
+			if budget != nil {
+				units := guard.Used()
+				outcome.Units = &units
+			}
+		} else {
+			t.Fatal(err)
+		}
+		for _, node := range ordered {
+			point := node.TopLeft
+			outcome.Geometry = append(outcome.Geometry, [4]string{
+				fmt.Sprintf("%016x", math.Float64bits(point.X)), fmt.Sprintf("%016x", math.Float64bits(point.Y)),
+				fmt.Sprintf("%016x", math.Float64bits(node.Width)), fmt.Sprintf("%016x", math.Float64bits(node.Height)),
+			})
+		}
+		expected = append(expected, outcome)
+	}
+	hashed, err := json.Marshal(expected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := map[string]any{
+		"graph":   map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+		"margins": margins, "edgePadding": padding, "stableStructure": o.stable,
+		"affectContainers": o.containers, "ignoreContainerEscape": o.ignore, "signal": true, "steps": steps, "countRejected": budget != nil,
+	}
+	name := fmt.Sprintf("stable-family-%t-seed-%d", stableFamily, seed)
+	if budget != nil {
+		name = fmt.Sprintf("ordered-stable-%t-seed-%d", *budget, seed)
+	}
+	data, err := json.Marshal(map[string]any{
+		"name": name, "input": input,
+		"digest": fmt.Sprintf("%x", sha256.Sum256(hashed)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_STABLE_TRANSACTION " + string(data))
+}
+
+func TestPilotSourceStableTransactions(t *testing.T) {
+	for seed := int64(0); seed < 300; seed++ {
+		if seed < 250 {
+			runStableWitness(t, seed, true, nil)
+		}
+		runStableWitness(t, seed, false, nil)
+		if seed < 120 {
+			for _, stable := range []bool{false, true} {
+				runStableWitness(t, seed, false, &stable)
+			}
+		}
+	}
+}

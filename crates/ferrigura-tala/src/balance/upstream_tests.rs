@@ -2,7 +2,7 @@
 // D2 TALA b463ea5, internal/routing/edge_postprocess_test.go.
 
 use super::{ClusterBalance, MAX_REVERSAL_WORK, Range, balance_positioned, balance_routes};
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::{Edge, EdgeGeometry, Graph, Layout, Node, NodeGeometry, Point};
 
 type Coordinates = (f64, f64);

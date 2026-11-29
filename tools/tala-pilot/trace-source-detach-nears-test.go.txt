@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+)
+
+func sourcePlacementNearFixture() ([]*Node, Nodes) {
+	owner := NewGraph()
+	nodes := make(Nodes, 10)
+	for i := range nodes {
+		nodes[i] = NewNode(EntityID(i+1), 10, 10)
+	}
+	for slot, parent := range []int{-1, -1, 0, 0, 0, 1, 0, 1, 0, 1} {
+		var container *Node
+		if parent >= 0 {
+			container = nodes[parent]
+		}
+		owner.AddNewNodeToContainer(container, nodes[slot])
+	}
+	one, another := NewHierarchy(), NewHierarchy()
+	for _, slot := range []int{2, 3, 5, 7, 9} {
+		nodes[slot].Hierarchy = one
+	}
+	nodes[4].Hierarchy = another
+	cluster := &Cluster{Vessel: nodes[6], Nodes: Nodes{nodes[7]}, Graph: owner}
+	nodes[7].Cluster = cluster
+	owner.Clusters[nodes[6]] = cluster
+	sequence := &Sequence{Vessel: nodes[8], Nodes: Nodes{nodes[9]}, Graph: owner}
+	nodes[9].Sequence = sequence
+	owner.Sequences[nodes[8]] = sequence
+	for slot, nears := range map[int][]int{2: {3, 4, 5, 7}, 5: {2}, 7: {3, 5}, 9: {3, 4}} {
+		for _, near := range nears {
+			nodes[slot].Nears[nodes[near]] = struct{}{}
+		}
+	}
+	return nodes, Nodes{nodes[2], nodes[6], nodes[8]}
+}
+
+func sourcePlacementNearRows(nodes []*Node) [][]EntityID {
+	result := make([][]EntityID, 0)
+	for _, node := range nodes {
+		if len(node.Nears) == 0 {
+			continue
+		}
+		row := []EntityID{node.ID}
+		for near := range node.Nears {
+			row = append(row, near.ID)
+		}
+		slices.Sort(row[1:])
+		result = append(result, row)
+	}
+	return result
+}
+
+type sourceDetachContext struct {
+	context.Context
+	checks int
+	stop   int
+}
+
+func (ctx *sourceDetachContext) Err() error {
+	ctx.checks++
+	if ctx.checks == ctx.stop {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPilotSourceDetachPlacementNears(t *testing.T) {
+	for stop := 0; stop <= 3; stop++ {
+		nodes, scope := sourcePlacementNearFixture()
+		before := fmt.Sprint(sourcePlacementNearRows(nodes))
+		ctx := &sourceDetachContext{Context: context.Background(), stop: stop}
+		restore, err := scope.DetachPlacementNears(ctx)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_DETACH_NEARS at=%d polls=%d cancelled=%t rows=%v\n", stop, ctx.checks, err != nil, sourcePlacementNearRows(nodes))
+		if err == nil {
+			restore()
+			restore()
+		}
+		if fmt.Sprint(sourcePlacementNearRows(nodes)) != before {
+			t.Fatal("original directed maps not restored")
+		}
+	}
+}
+
+func TestPilotSourceDetachPlacementNearsSplitting(t *testing.T) {
+	g := NewGraph()
+	a, b, c, d := NewNode(1, 10, 10), NewNode(2, 10, 10), NewNode(3, 10, 10), NewNode(4, 10, 10)
+	for _, node := range []*Node{a, b, c, d} {
+		g.AddNewNodeToContainer(nil, node)
+	}
+	a.Hierarchy = NewHierarchy()
+	a.Hierarchy.ReplaceLevels(map[*Node]int{a: 0, b: 1})
+	b.Hierarchy = a.Hierarchy
+	c.Hierarchy = NewHierarchy()
+	c.Hierarchy.ReplaceLevels(map[*Node]int{c: 0})
+	a.AddNear(b)
+	b.AddNear(c)
+	c.AddNear(d)
+	options := SplitOptions{IncludeNears: true, TraverseTrees: true}
+	ctx := context.Background()
+	before, previous, err := g.SplitSubgraphsTracked(ctx, options, nil)
+	if err != nil || len(before) != 1 {
+		t.Fatalf("before=%d err=%v", len(before), err)
+	}
+	previous.Restore()
+	restore, err := Nodes(g.Nodes).DetachPlacementNears(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	views, owners, err := g.SplitSubgraphsTracked(ctx, options, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	components := make([][]EntityID, 0, len(views))
+	for _, view := range views {
+		row := make([]EntityID, 0, len(view.Nodes))
+		for _, node := range view.Nodes {
+			row = append(row, node.ID)
+		}
+		components = append(components, row)
+	}
+	owners.Restore()
+	restore()
+	fmt.Printf("TALA_SOURCE_DETACH_NEARS_SPLIT components=%v restored=%v\n", components, sourcePlacementNearRows(g.Nodes))
+	if fmt.Sprint(components) != "[[1 2] [3] [4]]" {
+		t.Fatal("unexpected locality partition")
+	}
+}

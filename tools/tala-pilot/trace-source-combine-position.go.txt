@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import "github.com/d2lang/d2/lib/geo"
+
+func SetSourceCombineMargin(n *Node, top, right, bottom, left float64) {
+	n.margin = Spacing{top: top, right: right, bottom: bottom, left: left}
+}
+
+func ObserveSourceCombineUnroundedBounds(g *Graph) (*geo.Point, *geo.Point) {
+	return g.unroundedBounds()
+}

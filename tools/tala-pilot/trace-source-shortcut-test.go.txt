@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+func pilotShortcutScenario(g *layoutgraph.Graph) sourceCrosshatchScenario {
+	input := sourceCrosshatchScenario{
+		Graph: sourceCrosshatchGraph{
+			Nodes: []sourceCrosshatchNode{}, Edges: []sourceCrosshatchEdge{},
+			Master:     sourceCrosshatchView{Nodes: []int{}, Edges: []int{}},
+			Components: []struct{}{}, Obstacles: []struct{}{},
+		},
+		Clusters: []sourceCrosshatchGroup{}, RouteCapacities: []int{},
+		Limit: maxRouteStageWorkUnits, PlaceCaptions: true,
+	}
+	index := make(map[*layoutgraph.Node]int)
+	for slot, n := range g.Nodes {
+		input.Graph.Master.Nodes = append(input.Graph.Master.Nodes, slot)
+		index[n] = slot
+	}
+	for _, n := range g.Nodes {
+		record := sourceCrosshatchNode{
+			ID: int64(n.ID), Size: [2]float64{n.Width, n.Height},
+			Position: n.TopLeft.Copy(), Shape: n.ShapeType(),
+		}
+		if n.Container != nil {
+			record.Parent = new(index[n.Container])
+		}
+		if n.Label != nil {
+			record.Label = &sourceCrosshatchCaption{
+				Size:     [2]float64{n.Label.Width, n.Label.Height},
+				Position: int8(n.Label.Position),
+			}
+		}
+		if n.Icon != nil {
+			record.Icon = new(int8(n.Icon.Position))
+		}
+		input.Graph.Nodes = append(input.Graph.Nodes, record)
+	}
+	for slot, e := range g.Edges {
+		input.Graph.Master.Edges = append(input.Graph.Master.Edges, slot)
+		record := sourceCrosshatchEdge{
+			Endpoints: [2]int{index[e.From], index[e.To]}, Points: []geo.Point{},
+			ReversedForLayout: e.ReversedForLayout,
+		}
+		for _, point := range e.Points {
+			record.Points = append(record.Points, *point)
+		}
+		if e.Label != nil {
+			record.Label = &sourceCrosshatchLabel{
+				Size:   [2]float64{e.Label.Width, e.Label.Height},
+				Anchor: e.Label.Position.String(), Percentage: e.LabelPercentage,
+			}
+		}
+		input.Graph.Edges = append(input.Graph.Edges, record)
+		input.RouteCapacities = append(input.RouteCapacities, cap(e.Points)+2)
+		metadata := sourcePortMetadata{
+			Arrowheads: [2]string{string(e.SourceArrowhead), string(e.TargetArrowhead)},
+			Curved:     e.IsCurve,
+		}
+		if e.SourceArrowheadLabel != nil {
+			metadata.Captions[0] = &e.SourceArrowheadLabel.Text
+		}
+		if e.TargetArrowheadLabel != nil {
+			metadata.Captions[1] = &e.TargetArrowheadLabel.Text
+		}
+		input.EdgePortMetadata = append(input.EdgePortMetadata, metadata)
+	}
+	return input
+}
+
+func TestPilotSourceShortcut(t *testing.T) {
+	observe := func(name string, input sourceCrosshatchScenario, open int) (map[string]any, *sourceCrosshatchContext) {
+		t.Helper()
+		stage := shortcutRoutesWithLimit
+		if name == "public-default" {
+			stage = func(ctx context.Context, graph *layoutgraph.Graph, _ uint64) error {
+				return ShortcutEdgeRoutes(ctx, graph)
+			}
+		}
+		want, runtime := runPilotSourceRouteStage(input, stage)
+		line, err := json.Marshal(map[string]any{
+			"name": name, "input": input, "expected": want, "openInventory": open,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_SHORTCUT %s\n", line)
+		return want, runtime
+	}
+	staircase := func() sourceCrosshatchScenario {
+		g, _ := shortcutTestGraph()
+		return pilotShortcutScenario(g)
+	}
+	twoRoutes := func() sourceCrosshatchScenario {
+		g, _ := shortcutTestGraph()
+		a := g.AddNode(layoutgraph.NewNode(3, 100, 100))
+		b := g.AddNode(layoutgraph.NewNode(4, 100, 100))
+		a.TopLeft, b.TopLeft = geo.NewPoint(0, 1000), geo.NewPoint(500, 800)
+		e := g.Connect(a, b)
+		e.Points = shortcutTestPoints(100, 1050, 200, 1050, 200, 950, 400, 950, 400, 850, 500, 850)
+		return pilotShortcutScenario(g)
+	}
+	first, runtime := observe("public-default", staircase(), 0)
+	if first["status"] != "ok" || first["backingPreserved"].([]bool)[0] || runtime.firstMutation == 0 {
+		t.Fatalf("fixture failed to change: %v", first)
+	}
+	transposed := staircase()
+	for _, node := range transposed.Graph.Nodes {
+		node.Position.X, node.Position.Y = node.Position.Y, node.Position.X
+	}
+	for i := range transposed.Graph.Edges[0].Points {
+		p := &transposed.Graph.Edges[0].Points[i]
+		p.X, p.Y = p.Y, p.X
+	}
+	observe("staircase-transpose", transposed, 0)
+
+	two, both := observe("two-independent-staircases", twoRoutes(), 0)
+	if both.firstMutation == 0 || two["backingPreserved"].([]bool)[1] {
+		t.Fatalf("failed to exercise two modifications: %v", two)
+	}
+	for _, pair := range []struct {
+		name     string
+		newInput func() sourceCrosshatchScenario
+		result   map[string]any
+		context  *sourceCrosshatchContext
+	}{
+		{"one", staircase, first, runtime},
+		{"two", twoRoutes, two, both},
+	} {
+		for poll := 1; poll <= pair.context.polls; poll++ {
+			input := pair.newInput()
+			input.CancelAt = poll
+			observe(fmt.Sprintf("cancel-%s-%d", pair.name, poll), input, 0)
+		}
+		input := pair.newInput()
+		input.PanicAt = pair.context.firstMutation
+		observe("panic-after-mutation-"+pair.name, input, 0)
+		full := pair.result["used"].(uint64)
+		for _, limit := range []uint64{0, 1, 13, 36, 81, 144, 256, full / 2, full - 1, full} {
+			input := pair.newInput()
+			input.Limit = limit
+			observe(fmt.Sprintf("budget-%s-%d", pair.name, limit), input, 0)
+		}
+	}
+	for _, kind := range []string{"node", "wall", "node-label", "icon", "route-label", "labeled", "source-label", "target-label", "external-edge", "curved-other"} {
+		g, e := shortcutTestGraph()
+		switch kind {
+		case "node", "wall", "node-label", "icon":
+			node := g.AddNode(layoutgraph.NewNode(3, 40, 40))
+			node.TopLeft = geo.NewPoint(280, 230)
+			switch kind {
+			case "wall":
+				node.TopLeft.Y = 280
+			case "node-label":
+				node.TopLeft.Y = 280
+				node.Label = &layoutgraph.Label{Text: "caption", Width: 40, Height: 40, Position: label.OutsideTopCenter}
+			case "icon":
+				node.TopLeft.Y = 280
+				node.Icon = &layoutgraph.Icon{Position: label.OutsideTopCenter}
+			}
+		case "labeled":
+			e.Label = &layoutgraph.Label{Text: "keep target", Width: 40, Height: 20, Position: label.InsideMiddleCenter}
+		case "source-label":
+			e.SourceArrowheadLabel = &layoutgraph.Label{Text: "keep source", Width: 20, Height: 10}
+		case "target-label":
+			e.TargetArrowheadLabel = &layoutgraph.Label{Text: "keep target", Width: 20, Height: 10}
+		default:
+			a := g.AddNode(layoutgraph.NewNode(3, 20, 20))
+			b := g.AddNode(layoutgraph.NewNode(4, 20, 20))
+			a.TopLeft, b.TopLeft = geo.NewPoint(250, 295), geo.NewPoint(420, 295)
+			other := g.Connect(a, b)
+			other.Points = shortcutTestPoints(270, 305, 420, 305)
+			switch kind {
+			case "route-label":
+				other.Label = &layoutgraph.Label{Text: "keep route label", Width: 40, Height: 50, Position: label.UnlockedTop}
+				other.LabelPercentage = .5
+			case "curved-other":
+				other.IsCurve = true
+			}
+		}
+		input := pilotShortcutScenario(g)
+		open := 0
+		if kind == "external-edge" {
+			// One hidden incidence owner; Go map order can charge one more
+			// edge before rejecting it.
+			input.Graph.Master.Edges = input.Graph.Master.Edges[:1]
+			input.Graph.Master.Nodes = input.Graph.Master.Nodes[:2]
+			input.Graph.Edges[1].Endpoints = [2]int{0, 1}
+			open = 1
+		}
+		observe(kind, input, open)
+	}
+	envelope := pilotShortcutScenario(shortcutEnvelopeGraph())
+	envelope.Limit = 10_000
+	observe("admitted-256-point-envelope", envelope, 0)
+	oversized := pilotShortcutScenario(shortcutEnvelopeGraph())
+	last := &oversized.Graph.Edges[len(oversized.Graph.Edges)-1]
+	last.Points = append(last.Points, geo.Point{X: -1})
+	observe("skipped-257-point-envelope", oversized, 0)
+	oversized.CancelAt = 2
+	observe("cancel-skipped-envelope", oversized, 0)
+	invalid := staircase()
+	invalid.Graph.Edges[0].Points = invalid.Graph.Edges[0].Points[:1]
+	observe("invalid-one-point-path", invalid, 0)
+}

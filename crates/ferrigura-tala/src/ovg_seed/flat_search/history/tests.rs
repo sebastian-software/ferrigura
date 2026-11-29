@@ -29,8 +29,8 @@ fn edge() -> OrdinaryEdge {
 
 #[test]
 fn nondirected_edges_share_only_one_cluster_siblings_with_matching_appearance() {
-    use crate::layout_graph::leaf_clusters::Arrangement;
-    use crate::ovg_seed::flat_search::cluster_search::RoutingCluster;
+    use crate::layout_graph::Arrangement;
+    use crate::layout_graph::RoutingCluster;
 
     let clusters = ClusterLookup::new(
         9,

@@ -1,0 +1,18 @@
+package placement
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func observeScoreTableRetained(size, round, tables, slots int) {
+	fmt.Printf("FERRIGURA_SCORE_TABLE_BOUNDS %d %d %d %d\n", size, round, tables, slots)
+}
+
+func observeScoreTablePlacement(seed int64, status, geometry string) {
+	result, err := json.Marshal(map[string]any{"seed": seed, "status": status, "geometry": geometry})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("FERRIGURA_SCORE_TABLE_PLACEMENT %s\n", result)
+}

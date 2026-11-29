@@ -10,46 +10,90 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
-use crate::labeling::CaptionPosition;
+pub use crate::geometry::HerdSide;
+use crate::label_geometry::CaptionPosition;
 use crate::limits::MAX_TOPOLOGY_DEPTH;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::{Error, Graph, Node, NodeGeometry, Point};
+use crate::{Error, Graph, Node, Point};
 
-const MAX_NODES: usize = 10_000;
-const MAX_EDGES: usize = 50_000;
+pub(crate) const MAX_NODES: usize = 10_000;
+pub(crate) const MAX_EDGES: usize = 50_000;
 const MAX_MEASUREMENT: f64 = 1_000_000.0;
 const FIRST_SPILL_ID: i64 = 1 << 32;
 const LABEL_PADDING: f64 = 5.0;
 
 mod ancestry;
+mod arrangement;
+pub(crate) mod bounds;
+pub use arrangement::{Arrangement, RoutingCluster};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod body_movement;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod compound_placement;
-pub(crate) use compound_placement::orientation::OrientationTrial;
+mod edge_appearance;
+pub use edge_appearance::Appearance;
 pub(crate) mod geometry;
-pub(crate) use compound_placement::routing::CompoundRoutingOrder;
-pub use compound_placement::{FittedContainer, HerdSide, PlacedBody, PlacedContainer};
+#[doc(hidden)]
+pub mod placement_frames;
+pub(crate) mod route_jitter;
+pub(crate) mod route_port;
+pub(crate) mod scoring_hash;
 pub use geometry::crossings::count_segment_crossings;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod cluster_workspace;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod hierarchy_preprocess;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod leaf_clusters;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod ordinary_placement;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod ordinary_trees;
-pub use ordinary_placement::checkpoint as ordinary_placement_checkpoint;
-pub use ordinary_placement::first_candidates_checkpoint as cluster_sized_candidates_checkpoint;
-pub use ordinary_placement::sized_phase_checkpoint as cluster_sized_phase_checkpoint;
-pub use ordinary_placement::tree_routing_checkpoint as ordinary_tree_routing_checkpoint;
+#[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
+pub mod pilot;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod prescale;
+mod projected_geometry;
+pub use projected_geometry::{
+    SourceEdgeCaption, SourceEdgeGeometry, SourceNodeCaption, SourceNodeGeometry,
+};
 mod reachability;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod scope_order;
+mod scratch;
+mod sequence_geometry;
+pub use sequence_geometry::{SequenceGeometry, StepBody, sequence_advance};
+mod step_paint;
+pub use step_paint::StepPaint;
+// Built in isolation until the source pipeline owns this view.
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "The source pipeline is integrated stage by stage"
+)]
+pub(crate) mod source_views;
 mod topology;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use ancestry::Ownership;
 pub(crate) use reachability::OwnerViews;
-pub(crate) mod tree_preprocess;
-pub use cluster_workspace::Capture as ClusterPlacementCapture;
-pub use ordinary_trees::proof::{
-    CoreCapture as TreeCoreCapture, PlacedCapture as TreePlacementCapture,
-    checkpoint as tree_placement_checkpoint,
+pub(crate) use topology::{
+    AuthoredEdge, AuthoredEdgeError, AuthoredObjectConstraints, AuthoredObjectError,
+    AuthoredObjectUpdate, AuthoredPaintState, AuthoredRouteUpdate, object_lookup_key,
+    paint_alpha_bounds,
 };
+pub use topology::{AuthoredObjectState, AuthoredRouteDestination, AuthoredRouteState};
+#[doc(hidden)]
+pub mod source_clusters;
+#[doc(hidden)]
+pub mod source_hierarchy;
+#[doc(hidden)]
+pub mod source_sequences;
+#[doc(hidden)]
+pub mod source_trees;
+#[cfg(any(test, feature = "oracle-probes"))]
+pub(crate) mod tree_preprocess;
+#[cfg(test)]
 pub(crate) use prescale::port_dimensions;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -87,12 +131,42 @@ pub(crate) enum Shape {
     Table,
 }
 
+impl From<Shape> for crate::node_shape::PortShape {
+    fn from(shape: Shape) -> Self {
+        match shape {
+            Shape::Square => Self::Square,
+            Shape::Diamond => Self::Diamond,
+            Shape::Circle => Self::Circle,
+            Shape::Oval => Self::Oval,
+            Shape::Cylinder => Self::Cylinder,
+            Shape::Hexagon => Self::Hexagon,
+            Shape::Table => Self::Table(0),
+        }
+    }
+}
+
+impl From<crate::node_shape::D2ShapeKind> for Shape {
+    fn from(kind: crate::node_shape::D2ShapeKind) -> Self {
+        use crate::node_shape::D2ShapeKind;
+
+        match kind {
+            D2ShapeKind::Diamond => Self::Diamond,
+            D2ShapeKind::Circle => Self::Circle,
+            D2ShapeKind::Oval => Self::Oval,
+            D2ShapeKind::Cylinder => Self::Cylinder,
+            D2ShapeKind::Hexagon => Self::Hexagon,
+            D2ShapeKind::Table => Self::Table,
+            _ => Self::Square,
+        }
+    }
+}
+
 impl Shape {
     pub(crate) fn parse(node: &Node) -> Result<Self, Error> {
         if node.is_group {
             return Ok(Self::Square);
         }
-        use crate::ovg_seed::D2ShapeKind;
+        use crate::node_shape::D2ShapeKind;
         let canonical = match node.shape.as_str() {
             "" | "rect" | "rectangle" | "square" | "squareRect" | "rounded" | "round-rect"
             | "roundedRect" => "Square",
@@ -203,6 +277,16 @@ pub(crate) struct LayoutEdge {
     pub border_radius: Option<String>,
 }
 
+impl LayoutEdge {
+    pub(crate) fn adjacent(&self, node: usize) -> usize {
+        if node == self.from {
+            self.to
+        } else {
+            self.from
+        }
+    }
+}
+
 /// An owned graph. Nodes use D2 depth-first order and edges keep input order.
 /// Each seed can own a clone of this state.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -213,6 +297,7 @@ pub(crate) struct LayoutGraph {
     pub edges: Vec<LayoutEdge>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 #[derive(Debug, Serialize)]
 pub(crate) struct Component {
     pub nodes: Vec<usize>,
@@ -220,6 +305,7 @@ pub(crate) struct Component {
 }
 
 impl LayoutGraph {
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn order_for_layout(
         &self,
         input: &Graph,
@@ -260,6 +346,7 @@ impl LayoutGraph {
         Ok((nodes, edges))
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn reordered(&self, nodes: &[usize], edges: &[usize]) -> Result<Self, Error> {
         topology::validate_solver_objects(self)?;
         let node_slots = inverse_order(nodes, self.nodes.len())?;
@@ -286,6 +373,7 @@ impl LayoutGraph {
         Ok(result)
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn guarded_descendant_of(
         &self,
         node: usize,
@@ -301,12 +389,14 @@ impl LayoutGraph {
     }
 
     /// Reserves space for measured shapes and the port demand of incident edges.
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn prescale(&mut self) {
         prescale::apply(self);
     }
 
     /// Splits ordinary flat topology using Go's breadth-first incident order
     /// for nodes and the original graph order for edges.
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn flat_components(&self) -> Vec<Component> {
         reachability::split(
             0..self.nodes.len(),
@@ -454,479 +544,7 @@ impl LayoutGraph {
     }
 }
 
-/// Captures the translated graph or its first placement stage for parity replay.
-///
-/// # Errors
-/// Returns the same errors as measured input translation.
-pub fn checkpoint(graph: &Graph, prescale: bool) -> Result<impl Serialize, Error> {
-    let mut graph = LayoutGraph::translate(graph)?;
-    if prescale {
-        graph.prescale();
-    }
-    Ok(graph)
-}
-
-/// Captures hierarchy candidates and projected scopes from measured workspace
-/// topology before any sequence or tree rewrite.
-///
-/// # Errors
-/// Returns the same errors as measured input translation.
-pub fn hierarchy_preprocess_checkpoint(graph: &Graph) -> Result<impl Serialize, Error> {
-    let graph = LayoutGraph::translate(graph)?;
-    Ok(graph.hierarchy_preprocess())
-}
-
-/// Captures active placement order and the detached trees after preprocessing.
-/// # Errors
-/// Returns measured translation, graph invariant or work-limit errors.
-pub fn tree_preprocess_checkpoint(graph: &Graph) -> Result<impl Serialize, Error> {
-    #[derive(Serialize)]
-    struct Checkpoint {
-        tree: tree_preprocess::Capture,
-        hierarchy: hierarchy_preprocess::HierarchyPreprocess,
-    }
-
-    let graph = LayoutGraph::translate(graph)?;
-    let trees = graph.tree_preprocess()?;
-    Ok(Checkpoint {
-        tree: trees.capture(&graph),
-        hierarchy: graph.hierarchy_for(&trees),
-    })
-}
-
-/// Captures the initialized flat cluster workspace in solver order.
-/// # Errors
-/// Returns measured translation, tree preprocessing, or clustering failures.
-pub fn cluster_workspace_checkpoint(
-    graph: &Graph,
-    seed: i64,
-) -> Result<ClusterPlacementCapture, Error> {
-    let mut graph = LayoutGraph::translate(graph)?;
-    graph.prescale();
-    let trees = graph.tree_preprocess()?;
-    let mut random = crate::go_rand::GoRand::new(seed);
-    let workspace =
-        cluster_workspace::ClusterWorkspace::collapse(&graph, &trees, &[], seed, &mut random)?;
-    Ok(workspace.capture(&graph))
-}
-
-/// Replays placed leaf cluster cleanup using the supplied placement stage.
-/// # Errors
-/// Rejects invalid graph identities or inconsistent measured workspaces.
-pub fn cluster_cleanup_checkpoint(
-    graph: &Graph,
-    seed: i64,
-    placed: ClusterPlacementCapture,
-) -> Result<ClusterPlacementCapture, Error> {
-    let mut graph = LayoutGraph::translate(graph)?;
-    graph.prescale();
-    let trees = graph.tree_preprocess()?;
-    let mut random = crate::go_rand::GoRand::new(seed);
-    let mut workspace =
-        cluster_workspace::ClusterWorkspace::collapse(&graph, &trees, &[], seed, &mut random)?;
-    workspace.apply_placement_capture(&graph, placed)?;
-    workspace.expand()?;
-    Ok(workspace.capture(&graph))
-}
-
-/// Captures measured leaf cluster admission and endpoint rebinding.
-/// # Errors
-/// Returns measured translation, tree preprocessing, or work-limit errors.
-pub fn leaf_cluster_checkpoint(graph: &Graph) -> Result<impl Serialize, Error> {
-    let mut graph = LayoutGraph::translate(graph)?;
-    graph.prescale();
-    let trees = graph.tree_preprocess()?;
-    let state = graph.leaf_clusters(&trees, &[])?;
-    Ok(state.capture(&graph))
-}
-
-/// Captures recursive child order and shared-uncle proximity hints for rectangular scopes.
-///
-/// # Errors
-/// Rejects invalid measurements and scopes requiring tree, cluster, or hierarchy placement.
-pub fn compound_placement_checkpoint(graph: &Graph) -> Result<impl Serialize, Error> {
-    let mut graph = LayoutGraph::translate(graph)?;
-    graph.prescale();
-    compound_placement::checkpoint(&graph, None)
-}
-
-/// Replays compound placement through assignment of child proximity hints,
-/// passing the footprint of each already fitted scope into its siblings.
-/// # Errors
-/// Rejects invalid scoped measurements or unsupported compound topology.
-pub fn compound_herd_checkpoint(
-    graph: &Graph,
-    fitted: &[FittedContainer],
-) -> Result<impl Serialize, Error> {
-    let mut graph = LayoutGraph::translate(graph)?;
-    graph.prescale();
-    compound_placement::checkpoint(&graph, Some(fitted))
-}
-
-/// Fits automatic rectangular frames to the combined bodies in each local scope.
-///
-/// # Errors
-/// Rejects unsupported shapes, loop reserves, and invalid scoped bodies.
-pub fn compound_fitting_checkpoint(
-    graph: &Graph,
-    placed: &[PlacedContainer],
-) -> Result<Vec<FittedContainer>, Error> {
-    let mut graph = LayoutGraph::translate(graph)?;
-    graph.prescale();
-    compound_placement::fitting::fit_all(&graph, placed)
-}
-
-/// Solves leaf scopes from measured input through local packing and frame fitting.
-/// # Errors
-/// Rejects topology outside ordinary rectangular compound placement or exhausted work.
-pub fn compound_leaf_layout_checkpoint(
-    graph: &Graph,
-    seed: i64,
-    positioned_frames: &[PlacedBody],
-) -> Result<impl Serialize, Error> {
-    let mut translated = LayoutGraph::translate(graph)?;
-    translated.prescale();
-    compound_placement::leaf::place_all(graph, &translated, seed, positioned_frames)
-}
-
-/// Places rectangular nested scopes from measured input before global refinement.
-///
-/// # Errors
-/// Rejects unsupported shapes, other grouping phases, or exhausted placement work.
-pub fn compound_node_placement_checkpoint(
-    graph: &Graph,
-    seed: i64,
-) -> Result<impl Serialize, Error> {
-    let mut translated = LayoutGraph::translate(graph)?;
-    translated.prescale();
-    Ok(compound_placement::workspace::place_all(
-        graph,
-        &translated,
-        seed,
-        &mut OrientationTrial::default(),
-    )?
-    .scopes)
-}
-
-/// Captures the installed clusters and active bodies after compound placement.
-///
-/// # Errors
-/// Rejects unsupported grouping and invalid or exhausted placement work.
-pub fn grouped_compound_placement_checkpoint(
-    graph: &Graph,
-    seed: i64,
-) -> Result<impl Serialize, Error> {
-    let mut translated = LayoutGraph::translate(graph)?;
-    translated.prescale();
-    let topology = translated.tree_preprocess()?;
-    let (_, grouped) = compound_placement::workspace::place_grouped(
-        &translated,
-        &topology,
-        seed,
-        &mut OrientationTrial::default(),
-    )?;
-    Ok(grouped.capture(&translated))
-}
-
-pub(crate) fn wrap_compound_frame(graph: &LayoutGraph, frame: usize, nodes: &mut [NodeGeometry]) {
-    compound_placement::fitting::wrap(graph, frame, nodes);
-}
-
-pub(crate) fn compound_frame_padding(
-    graph: &LayoutGraph,
-    index: usize,
-    body: &NodeGeometry,
-) -> [f64; 4] {
-    compound_placement::fitting::padding(&graph.nodes[index], [body.width, body.height])
-}
-
-pub(crate) fn compound_frame_inside(
-    graph: &LayoutGraph,
-    index: usize,
-    body: &NodeGeometry,
-) -> crate::Point {
-    let padding = compound_frame_padding(graph, index, body);
-    let [x, y] = compound_placement::fitting::inside_origin(body.x, body.y, padding);
-    crate::Point { x, y }
-}
-
-pub(crate) fn compound_child_fit_shift(
-    graph: &LayoutGraph,
-    frame: usize,
-    nodes: &[NodeGeometry],
-) -> crate::Point {
-    compound_placement::fitting::child_fit_shift(graph, frame, nodes)
-}
-
-/// Records native routing order using canonical node and edge slots.
-///
-/// # Errors
-/// Rejects compound topology that requires an unported grouping stage.
-pub fn compound_routing_order_checkpoint(graph: &Graph) -> Result<impl Serialize, Error> {
-    let mut graph = LayoutGraph::translate(graph)?;
-    graph.prescale();
-    CompoundRoutingOrder::new(&graph)
-}
-
-/// Records the routing inventory of a fully refined grouped compound seed.
-///
-/// # Errors
-/// Rejects unsupported grouping and invalid or exhausted placement work.
-#[doc(hidden)]
-pub fn grouped_compound_routing_order_checkpoint(
-    graph: &Graph,
-    seed: i64,
-) -> Result<impl Serialize, Error> {
-    let mut graph = LayoutGraph::translate(graph)?;
-    graph.prescale();
-    let (mut grouped, _) =
-        refine_grouped_compound(&graph, seed, false, &mut OrientationTrial::default())?;
-    let topology = graph.tree_preprocess()?;
-    CompoundRoutingOrder::restored_grouped(&graph, topology, &mut grouped)
-}
-
-/// Returns positioned rectangular compound bodies at the routing boundary,
-/// in D2 authored traversal order.
-///
-/// # Errors
-/// Rejects unsupported compound grouping or packing, invalid input, or exhausted work.
-pub fn compound_routing_bodies(graph: &Graph, seed: i64) -> Result<Vec<NodeGeometry>, Error> {
-    compound_routing_bodies_for_trial(graph, seed, &mut OrientationTrial::default())
-}
-
-pub(crate) fn compound_routing_bodies_for_trial(
-    graph: &Graph,
-    seed: i64,
-    orientation: &mut OrientationTrial,
-) -> Result<Vec<NodeGeometry>, Error> {
-    Ok(refined_compound(graph, seed, false, orientation)?.0)
-}
-
-/// Records the optional source-orientation attempt up to the routing boundary.
-///
-/// # Errors
-/// Rejects unsupported compound grouping or packing, invalid input, or exhausted work.
-pub fn compound_source_trial_checkpoint(
-    graph: &Graph,
-    seed: i64,
-    turn_horizontal_sources: bool,
-) -> Result<impl Serialize, Error> {
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct SourceTrial {
-        eligible: bool,
-        nodes: Vec<NodeGeometry>,
-    }
-    let mut orientation = OrientationTrial {
-        turn_horizontal_sources,
-        ..OrientationTrial::default()
-    };
-    let nodes = compound_routing_bodies_for_trial(graph, seed, &mut orientation)?;
-    Ok(SourceTrial {
-        eligible: orientation.source_eligible,
-        nodes,
-    })
-}
-
-/// Records the global stages after recursively placing authored scopes.
-///
-/// # Errors
-/// Rejects unsupported compound grouping or packing, invalid input, or exhausted work.
-pub fn compound_refinement_checkpoint(graph: &Graph, seed: i64) -> Result<impl Serialize, Error> {
-    refined_compound(graph, seed, true, &mut OrientationTrial::default())?
-        .1
-        .ok_or(Error::InvalidGraph)
-}
-
-fn refined_compound(
-    graph: &Graph,
-    seed: i64,
-    trace: bool,
-    orientation: &mut OrientationTrial,
-) -> Result<
-    (
-        Vec<NodeGeometry>,
-        Option<crate::sizeless::CompoundSwapCheckpoint>,
-    ),
-    Error,
-> {
-    let mut translated = LayoutGraph::translate(graph)?;
-    translated.prescale();
-    let placed = compound_placement::workspace::place_all(graph, &translated, seed, orientation)?;
-    let root = placed.scopes.last().ok_or(Error::InvalidGraph)?;
-    let bodies: HashMap<_, _> = root.nodes.iter().map(|node| (node.id, node)).collect();
-    let nodes = translated
-        .nodes
-        .iter()
-        .map(|node| {
-            let body = bodies.get(&node.id).ok_or(Error::InvalidGraph)?;
-            Ok(NodeGeometry {
-                id: graph.nodes[node.input_index].id.clone(),
-                x: body.position.x,
-                y: body.position.y,
-                width: body.width,
-                height: body.height,
-            })
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
-    crate::sizeless::refine_compound(
-        graph,
-        &translated,
-        &nodes,
-        crate::sizeless::CompoundProximity {
-            nears: placed.nears,
-            herd_fences: placed.herd_fences,
-        },
-        crate::sizeless::CompoundGroups::default(),
-        trace,
-        orientation,
-    )
-}
-
-/// Records the placed and restored geometry of one grouped compound seed.
-///
-/// # Errors
-/// Rejects unsupported grouping and invalid or exhausted placement work.
-pub fn grouped_compound_refinement_checkpoint(
-    graph: &Graph,
-    seed: i64,
-) -> Result<impl Serialize, Error> {
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Capture {
-        refinement: crate::sizeless::CompoundSwapCheckpoint,
-        cleanup: ClusterPlacementCapture,
-        routing_ready: ClusterPlacementCapture,
-    }
-    let mut translated = LayoutGraph::translate(graph)?;
-    translated.prescale();
-    let (mut grouped, refinement) =
-        refine_grouped_compound(&translated, seed, true, &mut OrientationTrial::default())?;
-    grouped.expand()?;
-    let cleanup = grouped.capture(&translated);
-    pad_grouped_compound(&mut grouped)?;
-    Ok(Capture {
-        refinement: refinement.ok_or(Error::InvalidGraph)?,
-        cleanup,
-        routing_ready: grouped.capture(&translated),
-    })
-}
-
-fn refine_grouped_compound(
-    graph: &LayoutGraph,
-    seed: i64,
-    trace: bool,
-    orientation: &mut OrientationTrial,
-) -> Result<
-    (
-        cluster_workspace::ClusterWorkspace,
-        Option<crate::sizeless::CompoundSwapCheckpoint>,
-    ),
-    Error,
-> {
-    use crate::sizeless::{CompoundGroups, CompoundProximity};
-    use ordinary_placement::{
-        Projection, apply_cluster_refinements, apply_positions, cluster_links, cluster_refinements,
-        positions,
-    };
-
-    let topology = graph.tree_preprocess()?;
-    let (placed, mut grouped) =
-        compound_placement::workspace::place_grouped(graph, &topology, seed, orientation)?;
-    let active = grouped.project_layout(graph)?;
-    let projection = Projection::new(graph, &grouped)?;
-    let bodies = positions(&grouped)?;
-    let vessels: Vec<_> = grouped
-        .nodes
-        .iter()
-        .map(|node| matches!(node, leaf_clusters::Endpoint::Vessel(_)))
-        .collect();
-    let mut geometry = cluster_refinements(&grouped)?;
-    let mut links = cluster_links(&grouped)?;
-    let (bodies, refinement) = crate::sizeless::refine_compound(
-        &projection.graph,
-        &active,
-        &bodies,
-        CompoundProximity {
-            nears: placed.nears,
-            herd_fences: placed.herd_fences,
-        },
-        CompoundGroups {
-            vessels: &vessels,
-            geometry: &mut geometry,
-            links: &mut links,
-        },
-        trace,
-        orientation,
-    )?;
-    apply_positions(&mut grouped, &bodies)?;
-    apply_cluster_refinements(&mut grouped, geometry)?;
-    Ok((grouped, refinement))
-}
-
-pub(crate) struct GroupedRoutingGeometry {
-    pub nodes: Vec<NodeGeometry>,
-    pub clusters: Vec<crate::ovg_seed::flat_search::RoutingCluster>,
-    pub order: CompoundRoutingOrder,
-}
-
-pub(crate) fn grouped_compound_routing_geometry(
-    input: &Graph,
-    translated: &LayoutGraph,
-    seed: i64,
-    orientation: &mut OrientationTrial,
-) -> Result<GroupedRoutingGeometry, Error> {
-    use crate::ovg_seed::flat_search::RoutingCluster;
-
-    let (mut grouped, _) = refine_grouped_compound(translated, seed, false, orientation)?;
-    let topology = translated.tree_preprocess()?;
-    let order = CompoundRoutingOrder::restored_grouped(translated, topology, &mut grouped)?;
-    pad_grouped_compound(&mut grouped)?;
-    let nodes = grouped
-        .authored
-        .iter()
-        .zip(&translated.nodes)
-        .map(|(node, authored)| {
-            let point = node.position.ok_or(Error::InvalidGraph)?;
-            Ok(NodeGeometry {
-                id: input.nodes[authored.input_index].id.clone(),
-                x: point.x,
-                y: point.y,
-                width: node.width,
-                height: node.height,
-            })
-        })
-        .collect::<Result<_, _>>()?;
-    grouped.clusters.sort_by_key(|cluster| cluster.vessel.id);
-    let clusters = grouped
-        .clusters
-        .into_iter()
-        .map(|cluster| RoutingCluster {
-            members: cluster.members,
-            arrangement: cluster.arrangement,
-            desired: cluster.desired_arrangement,
-        })
-        .collect();
-    Ok(GroupedRoutingGeometry {
-        nodes,
-        clusters,
-        order,
-    })
-}
-
-fn pad_grouped_compound(workspace: &mut cluster_workspace::ClusterWorkspace) -> Result<(), Error> {
-    for node in workspace.nodes.clone() {
-        let point = workspace
-            .node_mut(node)
-            .position
-            .as_mut()
-            .ok_or(Error::InvalidGraph)?;
-        point.x += 1_000.0;
-        point.y += 1_000.0;
-    }
-    Ok(())
-}
-
+#[cfg(any(test, feature = "oracle-probes"))]
 fn inverse_order(order: &[usize], size: usize) -> Result<Vec<usize>, Error> {
     if order.len() != size {
         return Err(Error::InvalidGraph);
@@ -967,7 +585,7 @@ fn edge_key(
     target: &[&str],
     source_arrow: bool,
     target_arrow: bool,
-    index: usize,
+    index: impl std::fmt::Display,
 ) -> String {
     let prefix = source
         .iter()

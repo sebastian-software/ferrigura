@@ -1,0 +1,80 @@
+package placement
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotFixedSizelessSearch(t *testing.T) {
+	for _, seed := range []int64{1, 2, 3, 19} {
+		graph := layoutgraph.NewGraph()
+		graph.CellSize = 40
+		for i, point := range [][2]float64{{4, 5}, {0, 0}, {2, 1}, {3, 2}} {
+			node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), 40, 40)
+			graph.AddNewNodeToContainer(nil, node)
+			node.TopLeft = geo.NewPoint(point[0], point[1])
+		}
+		graph.Nodes[0].FixedTopLeft = geo.NewPoint(-70, -49)
+		for _, pair := range [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 0}} {
+			graph.Connect(graph.Nodes[pair[0]], graph.Nodes[pair[1]])
+		}
+		rng := rand.New(rand.NewSource(seed))
+		optim, err := newSizelessOptimizer(t.Context(), graph, rng)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guard, err := limits.NewOptimizationWorkGuard(t.Context(), "fixed-witness", limits.MaxOptimizationWorkUnits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		current := graph.Nodes[1]
+		delete(optim.occupied, *current.TopLeft)
+		median, err := optim.medianPointGuarded(current, 2.0, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		distance, err := optim.findClosestUnoccupiedDistanceGuarded(current, median, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		points, err := optim.placementPointsGuarded(current, median, distance, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cells := make([][2]float64, 0, len(points))
+		for _, point := range points {
+			cells = append(cells, [2]float64{point.X, point.Y})
+		}
+		positions := make([][2]float64, 0, len(graph.Nodes))
+		rng = rand.New(rand.NewSource(seed))
+		optim, err = newSizelessOptimizer(t.Context(), graph, rng)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := optim.optimize(t.Context(), 2); err != nil {
+			t.Fatal(err)
+		}
+		for _, node := range graph.Nodes {
+			positions = append(positions, [2]float64{node.TopLeft.X, node.TopLeft.Y})
+		}
+		row := struct {
+			Seed       int64        `json:"seed"`
+			Median     [2]float64   `json:"median"`
+			Distance   float64      `json:"distance"`
+			Candidates [][2]float64 `json:"candidates"`
+			Positions  [][2]float64 `json:"positions"`
+			Next       string       `json:"next"`
+		}{seed, [2]float64{median.X, median.Y}, distance, cells, positions, fmt.Sprint(rng.Int63())}
+		result, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_FIXED_SIZELESS %s\n", result)
+	}
+}

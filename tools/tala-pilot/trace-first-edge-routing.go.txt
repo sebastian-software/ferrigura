@@ -1,0 +1,73 @@
+// Observe the first EdgeRouting boundary of the real measured seed pipeline.
+
+type firstRouteNode struct {
+	ID       string     `json:"id"`
+	Position *[2]string `json:"position"`
+	Size     [2]string  `json:"size"`
+}
+
+type firstRouteLabel struct {
+	Anchor     string     `json:"anchor"`
+	Percentage string     `json:"percentage"`
+	Center     *[2]string `json:"center"`
+}
+
+type firstRouteEdge struct {
+	ID     string       `json:"id"`
+	From   string       `json:"from"`
+	To     string       `json:"to"`
+	Ports  *[2][2]string `json:"ports"`
+	Points [][2]string  `json:"points"`
+	Curve  bool         `json:"curve"`
+	Label  *firstRouteLabel `json:"label,omitempty"`
+}
+
+func traceFirstEdgeRouting(boundary string, p *pipeline) {
+	graph := p.graph
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	nodeID := func(node *layoutgraph.Node) string { return fmt.Sprint(node.ID) }
+	nodes := make([]firstRouteNode, 0, len(graph.Nodes))
+	edges := make([]firstRouteEdge, 0, len(graph.Edges))
+	includeLabels := boundary == "PlaceLabels" || boundary == "NudgeEdgeChannels" || boundary == "ShortcutEdgeRoutes" || boundary == "Normalize"
+	for _, node := range graph.Nodes {
+		entry := firstRouteNode{ID: nodeID(node), Size: [2]string{bits(node.Width), bits(node.Height)}}
+		if node.TopLeft != nil {
+			entry.Position = new([2]string{bits(node.TopLeft.X), bits(node.TopLeft.Y)})
+		}
+		nodes = append(nodes, entry)
+	}
+	for _, edge := range graph.Edges {
+		points := make([][2]string, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			points = append(points, [2]string{bits(point.X), bits(point.Y)})
+		}
+		entry := firstRouteEdge{
+			ID: fmt.Sprint(edge.ID), From: nodeID(edge.From), To: nodeID(edge.To),
+			Points: points, Curve: edge.IsCurve,
+		}
+		if len(points) != 0 {
+			entry.Ports = new([2][2]string{points[0], points[len(points)-1]})
+		}
+		if includeLabels && edge.Label != nil && edge.Label.Position != 0 {
+			entry.Label = &firstRouteLabel{
+				Anchor: edge.Label.Position.String(), Percentage: bits(edge.LabelPercentage),
+			}
+			if topLeft := edge.LabelTopLeft(edge.Label.Position, edge.Label.Width, edge.Label.Height); topLeft != nil {
+				entry.Label.Center = new([2]string{bits(topLeft.X + edge.Label.Width/2), bits(topLeft.Y + edge.Label.Height/2)})
+			}
+		}
+		edges = append(edges, entry)
+	}
+	costs := graph.RoutingCosts()
+	packet, err := json.Marshal(struct {
+		Boundary           string           `json:"boundary"`
+		Seed               int64            `json:"seed"`
+		Nodes              []firstRouteNode `json:"nodes"`
+		Edges              []firstRouteEdge `json:"edges"`
+		CachedRoutingCosts [3]string        `json:"cachedRoutingCosts"`
+	}{boundary, p.seed, nodes, edges, [3]string{bits(costs.Crossing), bits(costs.Turn), bits(costs.NonCenterPort)}})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Fprintf(os.Stderr, "TALA_FIRST_EDGE_ROUTING %s\n", packet)
+}

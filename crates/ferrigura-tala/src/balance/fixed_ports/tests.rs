@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use crate::layout_graph::Appearance;
 use std::cell::RefCell;
 
 use super::*;
 use crate::ovg_seed::flat_search::{
-    Appearance, OrdinaryEdge, PositionedText, Rectangle, TextOwner, count_text_occlusions,
+    OrdinaryEdge, PositionedText, Rectangle, TextOwner, count_text_occlusions,
 };
 
 const INTERIOR: [[i32; 2]; 8] = [

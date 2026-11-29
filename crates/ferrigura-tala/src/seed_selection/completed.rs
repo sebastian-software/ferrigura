@@ -160,6 +160,13 @@ impl CompletedGraph<'_> {
     /// Rejects cancellation or the first invalid record in solver order.
     pub fn validate(&self, cancelled: &dyn Fn() -> bool) -> Result<(), ValidationError> {
         check_cancelled(cancelled)?;
+        self.validate_geometry(cancelled)
+    }
+
+    pub(crate) fn validate_geometry(
+        &self,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), ValidationError> {
         let mut nodes = HashSet::with_capacity(self.nodes.len());
         for node in self.nodes {
             check_cancelled(cancelled)?;
@@ -192,10 +199,19 @@ impl CompletedGraph<'_> {
     pub fn validate_topology(
         &self,
         expected: &AuthoredTopology<'_>,
-        mut sequence_edges: HashSet<i64>,
+        sequence_edges: HashSet<i64>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<HashSet<i64>, ValidationError> {
         self.validate(cancelled)?;
+        self.validate_expected_topology(expected, sequence_edges, cancelled)
+    }
+
+    pub(crate) fn validate_expected_topology(
+        &self,
+        expected: &AuthoredTopology<'_>,
+        mut sequence_edges: HashSet<i64>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<HashSet<i64>, ValidationError> {
         if expected.node_ids.len() != self.nodes.len() {
             return Err(ValidationError::NodeCount {
                 expected: expected.node_ids.len(),

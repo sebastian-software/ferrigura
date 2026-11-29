@@ -13,40 +13,9 @@ use crate::{Error, NodeGeometry, Point};
 
 use super::{LinkedVisibility, Vertex};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Orientation {
-    TopLeft,
-    Top,
-    TopRight,
-    Left,
-    Overlap,
-    Right,
-    BottomLeft,
-    Bottom,
-    BottomRight,
-}
+pub use crate::geometry::Orientation;
 
 impl Orientation {
-    /// Finds the orientation of the first rectangle relative to the second.
-    #[must_use]
-    pub fn between(source: &NodeGeometry, target: &NodeGeometry) -> Self {
-        let left = source.x + source.width < target.x;
-        let right = target.x + target.width < source.x;
-        let top = source.y + source.height < target.y;
-        let bottom = target.y + target.height < source.y;
-        match (top, bottom, left, right) {
-            (true, _, true, _) => Self::TopLeft,
-            (true, _, _, true) => Self::TopRight,
-            (true, _, _, _) => Self::Top,
-            (_, true, true, _) => Self::BottomLeft,
-            (_, true, _, true) => Self::BottomRight,
-            (_, true, _, _) => Self::Bottom,
-            (_, _, _, true) => Self::Right,
-            (_, _, true, _) => Self::Left,
-            _ => Self::Overlap,
-        }
-    }
-
     #[must_use]
     pub fn diagonal(self) -> Option<Diagonal> {
         match self {
@@ -68,7 +37,7 @@ pub enum Diagonal {
 }
 
 impl Diagonal {
-    pub(super) fn opposite(self) -> Self {
+    pub(crate) fn opposite(self) -> Self {
         match self {
             Self::TopLeft => Self::BottomRight,
             Self::TopRight => Self::BottomLeft,
@@ -175,6 +144,14 @@ pub struct Flight {
 }
 
 impl Flight {
+    pub(crate) fn launch_side(self) -> u8 {
+        self.launch_side
+    }
+
+    pub(crate) fn landing_side(self) -> u8 {
+        self.landing_side
+    }
+
     fn axes(self, point: Point) -> [f64; 2] {
         if self.vertical_launch {
             [point.y, point.x]

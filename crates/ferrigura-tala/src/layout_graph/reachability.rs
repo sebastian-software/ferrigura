@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node}.go.
 
+#[cfg(any(test, feature = "oracle-probes"))]
 use std::collections::{BTreeSet, HashMap, HashSet};
+#[cfg(any(test, feature = "oracle-probes"))]
 use std::convert::Infallible;
+#[cfg(any(test, feature = "oracle-probes"))]
 use std::hash::Hash;
 
 mod owners;
 pub(crate) use owners::OwnerViews;
 
 /// Near relationships are symmetric and visited in stable node-ID order.
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) struct Nears<Node> {
     lists: HashMap<Node, BTreeSet<Node>>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 impl<Node> Nears<Node> {
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn new() -> Self {
         Self {
             lists: HashMap::new(),
@@ -21,8 +27,10 @@ impl<Node> Nears<Node> {
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 impl<Node: Copy + Eq + Hash + Ord> Nears<Node> {
     /// Returns whether this pair introduced a new relationship.
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn add(&mut self, first: Option<Node>, second: Option<Node>) -> bool {
         let (Some(first), Some(second)) = (first, second) else {
             return false;
@@ -37,16 +45,19 @@ impl<Node: Copy + Eq + Hash + Ord> Nears<Node> {
         added
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn neighbors(&self, node: Node) -> impl Iterator<Item = Node> + '_ {
         self.lists.get(&node).into_iter().flatten().copied()
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) struct Subgraph<Node> {
     pub nodes: Vec<Node>,
     pub edges: Vec<usize>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) fn incident_neighbors(
     graph: &super::LayoutGraph,
     node: usize,
@@ -63,6 +74,7 @@ pub(super) fn incident_neighbors(
 
 /// Traverses present neighbors breadth-first in the supplied incident order.
 /// The admission predicate implements scope boundaries and ignored nodes.
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) fn reachable<Node, Neighbors, Failure>(
     start: Node,
     mut neighbors: impl FnMut(Node) -> Neighbors,
@@ -92,6 +104,7 @@ where
 
 /// Splits an already projected scope. Edges are retained in source order, once
 /// per edge record per subgraph. Distinct parallel edges keep their identities.
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) fn split<Node, Neighbors>(
     nodes: impl IntoIterator<Item = Node>,
     edges: impl IntoIterator<Item = (usize, Node, Node)>,
@@ -108,6 +121,7 @@ where
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) fn split_guarded<Node, Neighbors, Failure>(
     nodes: impl IntoIterator<Item = Node>,
     edges: impl IntoIterator<Item = (usize, Node, Node)>,

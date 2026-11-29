@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func emitFerriguraInitialReachability(node *layoutgraph.Node) {
+	if node.TopLeft == nil {
+		fmt.Printf("FERRIGURA_INITIALIZATION_REACHABILITY pending %d\n", node.ID)
+	} else {
+		fmt.Printf("FERRIGURA_INITIALIZATION_REACHABILITY restored %d %016x %016x\n",
+			node.ID, math.Float64bits(node.TopLeft.X), math.Float64bits(node.TopLeft.Y))
+	}
+}

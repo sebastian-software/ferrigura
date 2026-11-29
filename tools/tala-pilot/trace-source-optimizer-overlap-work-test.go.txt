@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import (
+	"fmt"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func emitFerriguraOptimizerOverlap(trial int, node *layoutgraph.Node, limit uint64, overlap bool, err error, work uint64) {
+	kind := 2
+	if err != nil {
+		kind = 0
+	} else if overlap {
+		kind = 1
+	}
+	fmt.Printf("FERRIGURA_OPTIMIZER_OVERLAP %d %d %d %d %d\n", trial, node.ID, limit, kind, work)
+}

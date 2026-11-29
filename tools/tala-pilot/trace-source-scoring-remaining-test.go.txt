@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: MPL-2.0
+package placementcost
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func observeRemainingScore(prefix string, fields ...any) {
+	record, err := json.Marshal(fields)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_SOURCE_SCORING_%s %s\n", prefix, record)
+}
+
+func observeScoringAncestry(trial int, node *layoutgraph.Node, chain, nodes []*layoutgraph.Node, ok bool) {
+	ids := make([]int64, 0, len(chain))
+	for _, current := range chain {
+		ids = append(ids, current.ID)
+	}
+	found := make([]bool, 0, len(nodes)+1)
+	for _, ancestor := range append([]*layoutgraph.Node{nil}, nodes...) {
+		found = append(found, scoringAncestryHas(chain, ok, node, ancestor))
+	}
+	observeRemainingScore("ANCESTRY", trial, node.ID, ids, found)
+}
+
+func observeScoringCancellation(err error, checks int) {
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "EdgeLength") {
+		panic(err)
+	}
+	observeRemainingScore("CANCEL", "EdgeLength", checks, "canceled")
+}
+
+func observeCanceledScoringEntry(name string, err error) {
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "EdgeLength") {
+		panic(err)
+	}
+	observeRemainingScore("CANCELED_ENTRY", name, "EdgeLength", "canceled")
+}

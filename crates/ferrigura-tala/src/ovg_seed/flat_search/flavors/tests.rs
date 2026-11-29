@@ -210,9 +210,10 @@ fn matches_pinned_go_line_fallback_on_a_disconnected_visibility_graph() {
 #[test]
 fn matches_pinned_go_workshop_raw_routes_with_loops_and_nearby_nodes() {
     use crate::ovg_seed::{
-        flat_search::{FixedLoop, Weights, first_positioned_rectangle_loop},
+        flat_search::{FixedLoop, Weights},
         rectangular_linked_visibility_with_nearby,
     };
+    use crate::routing::first_positioned_rectangle_loop;
     use serde_json::Value;
 
     let samples: Vec<Value> = serde_json::from_str(include_str!("workshop-routes.json")).unwrap();

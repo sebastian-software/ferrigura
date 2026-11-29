@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func observeSourcePreflightBound(name string, err error) {
+	record, marshal := json.Marshal([2]string{name, fmt.Sprint(err)})
+	if marshal != nil {
+		panic(marshal)
+	}
+	fmt.Printf("TALA_SOURCE_PREFLIGHT_BOUND %s\n", record)
+}

@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: MPL-2.0
+package placementcost
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func sourceFlowObservation(t *testing.T, name string, pivot *layoutgraph.Node, scratch *edgeScratch, skip string, override bool, abductions ...*layoutgraph.EdgeAbduction) {
+	t.Helper()
+	g := pivot.Graph
+	nodes := []map[string]any{}
+	slots := map[*layoutgraph.Node]int{}
+	for slot, node := range g.Nodes {
+		slots[node] = slot
+		var parent, origin any
+		if node.Container != nil {
+			parent = node.Container.ID
+		}
+		if node.TopLeft != nil {
+			origin = [2]float64{node.TopLeft.X, node.TopLeft.Y}
+		}
+		nodes = append(nodes, map[string]any{
+			"id": node.ID, "parent": parent, "fixed": false, "topLeft": origin, "width": node.Width, "height": node.Height,
+			"table": false, "isContainer": node.IsContainer(), "forceHierarchy": false, "nears": []int{}, "active": true, "ownsGraph": true,
+		})
+	}
+	edges := []map[string]any{}
+	edgeSlots := map[*layoutgraph.Edge]int{}
+	hidden, table := []int{}, []int{}
+	for slot, edge := range g.Edges {
+		edgeSlots[edge] = slot
+		edges = append(edges, map[string]any{"id": 1000 + slot, "from": edge.From.ID, "to": edge.To.ID, "arrows": [2]string{string(edge.SourceArrowhead), string(edge.TargetArrowhead)}})
+		if edge.IsInvisible {
+			hidden = append(hidden, slot)
+		}
+		if edge.HasTableColumn() {
+			table = append(table, slot)
+		}
+	}
+	containers := [][2]any{}
+	for _, n := range append([]*layoutgraph.Node{nil}, g.Nodes...) {
+		if children, ok := g.Containers[n]; ok {
+			var id any
+			if n != nil {
+				id = n.ID
+			}
+			members := []layoutgraph.EntityID{}
+			for _, child := range children {
+				members = append(members, child.ID)
+			}
+			containers = append(containers, [2]any{id, members})
+		}
+	}
+	incident := []int{}
+	for _, edge := range pivot.Edges {
+		incident = append(incident, edgeSlots[edge])
+	}
+	var replacements any
+	if override {
+		neighbors := [][2]int{}
+		for i := range pivot.Edges {
+			neighbors = append(neighbors, [2]int{slots[scratch.nRepl[i]], slots[scratch.aRepl[i]]})
+		}
+		replacements = neighbors
+	}
+	var actualAbductions any
+	if abductions != nil {
+		encoded := [][5]*int{}
+		slot := func(node *layoutgraph.Node) *int {
+			if node == nil {
+				return nil
+			}
+			index := slots[node]
+			return &index
+		}
+		for _, abducted := range abductions {
+			edge := edgeSlots[abducted.Edge]
+			encoded = append(encoded, [5]*int{&edge, slot(abducted.OriginallyFrom), slot(abducted.OriginallyTo), slot(abducted.CurrentFrom), slot(abducted.CurrentTo)})
+		}
+		actualAbductions = encoded
+		poll := newScoringPoll(t.Context())
+		scratch = &edgeScratch{}
+		if _, err := prepareNodeEdgeLength(&poll, pivot, EdgeLengthOptions{IncludeNodeSizes: true, EdgeAbductions: abductions}, scratch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	continuity := flowContinuityCost(pivot, scratch)
+	observed := map[string]any{
+		"name": name,
+		"input": map[string]any{
+			"graph": map[string]any{"nodes": nodes, "edges": edges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+			"pivot": slots[pivot], "cellSize": g.CellSize, "hiddenEdges": hidden, "tableEdges": table, "neighbors": replacements, "incident": incident, "skip": skip, "abductions": actualAbductions,
+		},
+		"expected": map[string]any{"continuity": fmt.Sprintf("%016x", math.Float64bits(continuity)), "turnCost": fmt.Sprintf("%016x", math.Float64bits(g.RoutingCosts().Turn))},
+	}
+	encoded, err := json.Marshal(observed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_FLOW " + string(encoded))
+}
+
+func TestPilotSourceFlow(t *testing.T) {
+	emit := func(name string, n *layoutgraph.Node, scratch *edgeScratch) {
+		sourceFlowObservation(t, name, n, scratch, "", false)
+	}
+	for rotation := range 4 {
+		rotate := func(p geo.Point) geo.Point {
+			for range rotation {
+				p.X, p.Y = -p.Y, p.X
+			}
+			return p
+		}
+		for i, p := range []geo.Point{{X: 0, Y: 160}, {X: 160, Y: 0}, {X: 40, Y: -160}} {
+			n, s := flowFixture([]geo.Point{rotate(geo.Point{X: 0, Y: -160}), rotate(p)}, []bool{true, false})
+			emit(fmt.Sprintf("path-%d-%d", rotation, i), n, s)
+			for _, edge := range n.Edges {
+				edge.From, edge.To = edge.To, edge.From
+				edge.SourceArrowhead, edge.TargetArrowhead = edge.TargetArrowhead, edge.SourceArrowhead
+			}
+			n.Graph.ResetTurnCost()
+			emit(fmt.Sprintf("reverse-path-%d-%d", rotation, i), n, s)
+		}
+	}
+	orders := [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}
+	for orderIndex, order := range orders {
+		for arrows := range 8 {
+			n, s := flowFixture([]geo.Point{{X: 0, Y: -160}, {X: 160, Y: 0}}, []bool{true, false})
+			appendFlowFixtureEdge(n, s, s.aRepl[0], false)
+			edges := append([]*layoutgraph.Edge{}, n.Edges...)
+			adjacent := append([]*layoutgraph.Node{}, s.aRepl...)
+			for i, index := range order {
+				e := edges[index]
+				if arrows&(1<<index) != 0 {
+					e.From, e.To = e.To, e.From
+					e.SourceArrowhead, e.TargetArrowhead = e.TargetArrowhead, e.SourceArrowhead
+				}
+				n.Edges[i], s.aRepl[i] = e, adjacent[index]
+			}
+			emit(fmt.Sprintf("reciprocal-order-%d-%d", orderIndex, arrows), n, s)
+		}
+	}
+	for _, test := range []string{"undirected", "bidirectional", "invisible", "table-port", "sequence", "cluster", "herd", "abducted", "different-container", "container", "unplaced", "coincident", "loop"} {
+		n, s := flowFixture([]geo.Point{{X: 0, Y: -160}, {X: 160, Y: 0}}, []bool{true, false})
+		skip, override := "", false
+		switch test {
+		case "undirected":
+			for _, e := range n.Edges {
+				e.TargetArrowhead = layoutgraph.NoArrowhead
+			}
+		case "bidirectional":
+			for _, e := range n.Edges {
+				e.SourceArrowhead = layoutgraph.TriangleArrowhead
+			}
+		case "invisible":
+			n.Edges[0].IsInvisible = true
+		case "table-port":
+			column := 1
+			n.Edges[0].FromTableColumnIndex = &column
+		case "sequence":
+			skip = "sequence"
+			n.Sequence = &layoutgraph.Sequence{}
+		case "cluster":
+			skip = "cluster"
+			n.Cluster = &layoutgraph.Cluster{}
+		case "herd":
+			skip = "herd"
+			n.HerdAssignment = &layoutgraph.HerdAssignment{}
+		case "abducted":
+			override = true
+			s.nRepl[0] = s.aRepl[0]
+		case "different-container":
+			outside := layoutgraph.NewNode(99, 40, 40)
+			outside.TopLeft = geo.NewPoint(-200, 200)
+			n.Graph.AddNodeUnchecked(outside)
+			s.aRepl[0].Container = outside
+		case "container":
+			s.aRepl[0].Container = n
+			n.SetContainer(true)
+			n.Graph.Containers[n] = []*layoutgraph.Node{s.aRepl[0]}
+		case "unplaced":
+			n.TopLeft = nil
+		case "coincident":
+			s.aRepl[0].TopLeft = n.TopLeft.Copy()
+		case "loop":
+			appendFlowFixtureEdge(n, s, n, false)
+		}
+		sourceFlowObservation(t, "special-"+test, n, s, skip, override)
+	}
+	for _, incoming := range []bool{false, true} {
+		n, s := flowFixture([]geo.Point{{X: 0, Y: 160}, {X: 40, Y: 160}}, []bool{incoming, incoming})
+		emit(fmt.Sprintf("fan-%t-crowded", incoming), n, s)
+		s.aRepl[1].TopLeft = geo.NewPoint(140, -20)
+		n.Graph.ResetTurnCost()
+		emit(fmt.Sprintf("fan-%t-separated", incoming), n, s)
+	}
+	for degree := 1; degree <= 9; degree++ {
+		n, s := flowFixture([]geo.Point{{X: 0, Y: 160}}, []bool{true})
+		for i := 1; i < degree; i++ {
+			appendFlowFixtureEdge(n, s, s.aRepl[0], i%2 == 0)
+		}
+		emit(fmt.Sprintf("single-ray-degree-%d", degree), n, s)
+	}
+	for degree := 3; degree <= 9; degree++ {
+		n, s := flowFixture([]geo.Point{{X: 0, Y: 160}, {X: 96, Y: 128}, {X: -160, Y: 0}}, []bool{false, false, false})
+		for i := 3; i < degree; i++ {
+			appendFlowFixtureEdge(n, s, s.aRepl[0], false)
+		}
+		emit(fmt.Sprintf("one-crowded-pair-degree-%d", degree), n, s)
+	}
+	for mode := 0; mode < 4; mode++ {
+		n, s := flowFixture([]geo.Point{{X: 0, Y: -160}, {X: 160, Y: 0}, {X: 120, Y: 70}}, []bool{true, false, false})
+		e := n.Edges[0]
+		a := &layoutgraph.EdgeAbduction{Edge: e, CurrentFrom: e.From, CurrentTo: e.To}
+		switch mode {
+		case 0:
+			a.OriginallyFrom = s.aRepl[1]
+		case 1:
+			a.OriginallyTo = s.aRepl[2]
+		case 2:
+			a.OriginallyFrom = s.aRepl[2]
+			a.CurrentFrom, a.CurrentTo = a.CurrentTo, a.CurrentFrom
+		case 3:
+			a.OriginallyFrom = s.aRepl[2]
+		}
+		sourceFlowObservation(t, fmt.Sprintf("prepared-abduction-%d", mode), n, s, "", false, a)
+	}
+	random := rand.New(rand.NewSource(317))
+	for sample := 0; sample < 280; sample++ {
+		degree := 2 + random.Intn(8)
+		points := make([]geo.Point, degree)
+		incoming := make([]bool, degree)
+		for i := range points {
+			points[i] = geo.Point{X: (random.Float64() - 0.5) * 1500, Y: (random.Float64() - 0.5) * 1500}
+			incoming[i] = random.Intn(2) == 0
+		}
+		n, s := flowFixture(points, incoming)
+		for _, node := range n.Graph.Nodes {
+			node.Width = 7 + random.Float64()*80
+			node.Height = 7 + random.Float64()*80
+		}
+		if sample%7 == 0 {
+			n.Edges[0].IsInvisible = true
+		}
+		if sample%11 == 0 {
+			col := 0
+			n.Edges[1].ToTableColumnIndex = &col
+		}
+		if sample%17 == 0 {
+			prior := s.aRepl[0]
+			s.aRepl[0] = s.aRepl[1]
+			sourceFlowObservation(t, fmt.Sprintf("fractional-override-%d", sample), n, s, "", true)
+			s.aRepl[0] = prior
+		}
+		emit(fmt.Sprintf("fractional-%d", sample), n, s)
+	}
+}

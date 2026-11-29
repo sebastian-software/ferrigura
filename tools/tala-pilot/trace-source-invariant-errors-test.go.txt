@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package invariant
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+)
+
+func emitFerriguraInvariantError(t *testing.T, name string, err error) {
+	t.Helper()
+	if !errors.Is(err, ErrViolation) {
+		t.Fatalf("unclassified internal invariant: %v", err)
+	}
+	fmt.Printf("FERRIGURA_INVARIANT %s %v\n", name, err)
+}

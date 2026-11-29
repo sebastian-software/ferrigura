@@ -1,0 +1,135 @@
+package packing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type ferriguraPackingMembership struct {
+	Name          string  `json:"name"`
+	Root          int     `json:"root"`
+	Routed        bool    `json:"routed"`
+	Fixed         []int   `json:"fixed"`
+	Crossing      [][]int `json:"crossing"`
+	Movable       [][]int `json:"movable"`
+	Work          int64   `json:"work"`
+	InventoryWork int64   `json:"inventoryWork"`
+	Incident      []int   `json:"incident"`
+	Error         bool    `json:"error"`
+}
+
+var ferriguraPackingName string
+var ferriguraPackingStart = map[*layoutgraph.Node]int64{}
+
+func ferriguraPackingNodeIDs(nodes layoutgraph.Nodes) []int {
+	ids := make([]int, 0, len(nodes))
+	for _, node := range nodes {
+		ids = append(ids, int(node.ID))
+	}
+	return ids
+}
+
+func ferriguraPackingRows(groups []layoutgraph.Nodes) [][]int {
+	rows := make([][]int, 0, len(groups))
+	for _, group := range groups {
+		rows = append(rows, ferriguraPackingNodeIDs(group))
+	}
+	return rows
+}
+
+func ferriguraPackingEmit(receipt ferriguraPackingMembership) {
+	line, err := json.Marshal(receipt)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("FERRIGURA_PACK_MEMBERSHIP %s\n", line)
+}
+
+func ferriguraPackingMembershipTrace(root *layoutgraph.Node, routed bool, fixed layoutgraph.Nodes, crossing, movable []layoutgraph.Nodes, used int64) {
+	id := 0
+	if root != nil {
+		id = int(root.ID)
+	}
+	ferriguraPackingEmit(ferriguraPackingMembership{
+		Name: ferriguraPackingName, Root: id, Routed: routed, Fixed: ferriguraPackingNodeIDs(fixed),
+		Crossing: ferriguraPackingRows(crossing), Movable: ferriguraPackingRows(movable),
+		Work: used - ferriguraPackingStart[root],
+	})
+}
+
+func TestFerriguraSourcePackingMembership(t *testing.T) {
+	for _, name := range []string{"nested", "nested-routed", "fixed", "routed-partial", "incident-duplicate", "incident-missing", "route-single-point"} {
+		t.Run(name, func(t *testing.T) {
+			ferriguraPackingName = name
+			graph := layoutgraph.NewGraph()
+			nodes := make([]*layoutgraph.Node, 9)
+			for idx := range nodes {
+				nodes[idx] = layoutgraph.NewNode(int64(idx+1), 10, 10)
+				nodes[idx].TopLeft = geo.NewPoint(float64(idx*70), float64(idx*10))
+				var parent *layoutgraph.Node
+				if idx >= 3 && idx <= 7 {
+					parent = nodes[0]
+				}
+				if idx == 8 {
+					parent = nodes[3]
+				}
+				graph.AddNewNodeToContainer(parent, nodes[idx])
+			}
+			pairs := [][2]int{{3, 5}, {5, 8}, {4, 1}, {7, 0}}
+			edges := make([]*layoutgraph.Edge, 0, len(pairs))
+			for idx, pair := range pairs {
+				from, to := nodes[pair[0]], nodes[pair[1]]
+				edge := layoutgraph.NewEdge(from, to)
+				edge.ID = int64(idx + 101)
+				graph.AddEdge(edge)
+				from.Edges = append(from.Edges, edge)
+				to.Edges = append(to.Edges, edge)
+				if name == "nested-routed" || name == "routed-partial" && idx == 0 {
+					edge.Points = []*geo.Point{geo.NewPoint(from.TopLeft.X, from.TopLeft.Y), geo.NewPoint(to.TopLeft.X, to.TopLeft.Y)}
+				}
+				if name == "route-single-point" && idx == 0 {
+					edge.Points = []*geo.Point{geo.NewPoint(from.TopLeft.X, from.TopLeft.Y)}
+				}
+				edges = append(edges, edge)
+			}
+			if name == "fixed" {
+				nodes[5].FixedTopLeft = nodes[5].TopLeft.Copy()
+				nodes[2].FixedTopLeft = nodes[2].TopLeft.Copy()
+				nodes[6].Nears[nodes[2]] = struct{}{}
+				nodes[2].Nears[nodes[6]] = struct{}{}
+			}
+			if name == "incident-duplicate" {
+				nodes[3].Edges = append(nodes[3].Edges, edges[0])
+			}
+			if name == "incident-missing" {
+				nodes[7].Edges = nil
+			}
+			for _, id := range []int{0, 1, 4} {
+				var root *layoutgraph.Node
+				if id > 0 {
+					root = nodes[id-1]
+				}
+				guard, err := newWorkGuard(context.Background(), 1_000_000_000)
+				if err != nil {
+					t.Fatal(err)
+				}
+				routed, incident, err := allEdgesHaveCompleteRoutesGuarded(graph, root, guard)
+				ids := make([]int, 0, len(incident))
+				for _, edge := range incident {
+					ids = append(ids, int(edge.ID))
+				}
+				ferriguraPackingEmit(ferriguraPackingMembership{Name: name, Root: id, Routed: routed, Incident: ids, InventoryWork: guard.Used(), Error: err != nil})
+			}
+			if name == "nested" || name == "nested-routed" || name == "fixed" {
+				// The measurement hooks only inspect the live inventory and group decisions.
+				// Later geometry can be rejected by the stock packer on these synthetic inputs.
+				_ = Pack(context.Background(), graph, nil)
+			}
+		})
+	}
+}

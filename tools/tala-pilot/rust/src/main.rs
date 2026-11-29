@@ -10,6 +10,7 @@ use ferrigura_tala::{Graph, Layout};
 use serde::{Deserialize, Serialize};
 
 mod raw_routes;
+mod source_sequences;
 
 #[derive(Deserialize)]
 struct PositionedEdges {
@@ -111,11 +112,540 @@ fn main() -> Result<(), Box<dyn Error>> {
     match command.as_deref() {
         Some("--translate" | "--prescale") => {
             let input_graph = serde_json::from_reader(input)?;
-            let graph = ferrigura_tala::layout_graph::checkpoint(
+            let graph = ferrigura_tala::layout_graph::pilot::checkpoint(
                 &input_graph,
                 command.as_deref() == Some("--prescale"),
             )?;
             serde_json::to_writer(output, &graph)?;
+        }
+        Some("--source-prepare-loops") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::prepare_loop_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-common-uncle-scopes") => {
+            let graph = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::common_uncle_scope_checkpoints(&graph)?,
+            )?;
+        }
+        Some("--source-placement-child-views") => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Input {
+                graph: ferrigura_tala::Graph,
+                cancel_on_scope: Option<String>,
+                #[serde(default)]
+                fixed: std::collections::HashMap<String, ferrigura_tala::Point>,
+            }
+            let input: Input = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::placement_child_views_with_fixed_checkpoints(
+                    &input.graph,
+                    input.cancel_on_scope.as_deref(),
+                    &input.fixed,
+                )?,
+            )?;
+        }
+        Some("--source-stable-transactions") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::stable_transaction_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-ovg-ports") => {
+            let cases: Vec<ferrigura_tala::source_engine::SourceOvgPortsScenario> =
+                serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_ovg_ports_checkpoints(cases)?,
+            )?;
+        }
+        Some("--source-routing-hierarchies") => {
+            let cases: Vec<ferrigura_tala::source_engine::SourceRoutingHierarchyScenario> =
+                serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_routing_hierarchy_checkpoints(cases)?,
+            )?;
+        }
+        Some("--source-route-flavors") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_route_flavor_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-graph-routing") => {
+            let scenarios: Vec<ferrigura_tala::source_engine::SourceGraphRoutingScenario> =
+                serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_graph_routing_checkpoints(scenarios)?,
+            )?;
+        }
+        Some("--source-inspect") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_inspect_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-place-labels") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_place_label_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-label-host") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_label_host_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-positioned-preflight") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_positioned_preflight_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-projection") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_projection_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-coordinate-stage") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_coordinate_stage_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-equidistance") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_equidistance_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-placement-axes") => {
+            let inputs = serde_json::from_reader(input)?;
+            let observed =
+                ferrigura_tala::source_engine::source_placement_axes_checkpoints(inputs)?;
+            serde_json::to_writer(output, &observed)?;
+        }
+        Some("--source-branch-slots") => {
+            let requests = serde_json::from_reader(input)?;
+            let observed = ferrigura_tala::source_branch_slots_checkpoints(requests)?;
+            serde_json::to_writer(output, &observed)?;
+        }
+        Some("--source-centered-branches") => {
+            let requests = serde_json::from_reader(input)?;
+            let observed = ferrigura_tala::centered_branch_checkpoints(requests)?;
+            serde_json::to_writer(output, &observed)?;
+        }
+        Some("--source-graph-json") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_graph_json_checkpoints(inputs),
+            )?;
+        }
+        Some("--source-align-axes") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_align_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-transpose-execution") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::transpose_execution_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-transpose-plan") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::transpose_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-cluster-flip-stage") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::cluster_flip_stage_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-cluster-flip") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::cluster_flip_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-balance-symmetry") => {
+            let scenarios: Vec<ferrigura_tala::source_engine::BalanceSymmetryScenario> =
+                serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::balance_symmetry_checkpoints(scenarios)?,
+            )?;
+        }
+        Some("--source-reset-clusters-relayout") => {
+            use ferrigura_tala::source_engine::source_reset_clusters_relayout_checkpoints;
+            serde_json::to_writer(output, &source_reset_clusters_relayout_checkpoints()?)?;
+        }
+        Some("--source-cleanup-groups") => {
+            let scenarios: Vec<ferrigura_tala::source_engine::CleanupGroupsScenario> =
+                serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::cleanup_groups_checkpoints(scenarios)?,
+            )?;
+        }
+        Some("--source-sequence-defining-edges") => {
+            let scenarios: Vec<ferrigura_tala::source_engine::SequenceDefiningEdgesScenario> =
+                serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::sequence_defining_edges_checkpoints(scenarios)?,
+            )?;
+        }
+        Some("--source-node-symmetry") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_symmetry_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-flow-continuity") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_flow_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-combine-subgraphs") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::combine_subgraph_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-placement-initial") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::initial_scope_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-fit-to-graph") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::fit_graph_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-placement-transaction") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::placement_transaction_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-optimizer-mutation") => {
+            use ferrigura_tala::optimizer_mutation_checkpoints;
+            serde_json::to_writer(output, &optimizer_mutation_checkpoints()?)?;
+        }
+        Some("--source-score-sweep") => {
+            let input = serde_json::from_reader(input)?;
+            let result = ferrigura_tala::source_score_sweep_checkpoint(input)?;
+            serde_json::to_writer(output, &result)?;
+        }
+        Some("--source-sized-memo-matrix") => {
+            let request = serde_json::from_reader(input)?;
+            let state = ferrigura_tala::source_sized_memo_matrix(request)?;
+            serde_json::to_writer(output, &state)?;
+        }
+        Some("--source-quiet-placement") => {
+            let request = serde_json::from_reader(input)?;
+            let state = ferrigura_tala::source_engine::source_quiet_placement(request)?;
+            serde_json::to_writer(output, &state)?;
+        }
+        Some("--source-sized-optimizer") => {
+            let request = serde_json::from_reader(input)?;
+            let state = ferrigura_tala::source_sized_pass_checkpoint(request)?;
+            serde_json::to_writer(output, &state)?;
+        }
+        Some("--source-sizeless-optimizer") => {
+            let request = serde_json::from_reader(input)?;
+            let state = ferrigura_tala::source_sizeless_pass_checkpoint(request)?;
+            serde_json::to_writer(output, &state)?;
+        }
+        Some("--source-optimizer-unoccupied") => {
+            let request = serde_json::from_reader(input)?;
+            let checkpoints = ferrigura_tala::source_engine::source_unoccupied_checkpoints(request)?;
+            serde_json::to_writer(output, &checkpoints)?;
+        }
+        Some("--source-optimizer-geometry") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::optimizer_geometry_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-dejitter") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_dejitter_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-tunnel") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_tunnel_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-straight-fallback") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::source_engine::source_straight_fallback_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-completed-result") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::source_engine::source_completed_result_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-trace-border") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_trace_border_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-swap") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_swap_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-cluster-branching") => {
+            let graphs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_cluster_branching_checkpoints(graphs)?,
+            )?;
+        }
+        Some("--source-balance") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_balance_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-reorder-duplicates") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::source_engine::source_reorder_duplicates_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-shortcut") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_shortcut_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-simplify") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_simplify_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-crosshatch") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_crosshatch_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-gap") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_gap_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-transition-compaction") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::transition_compaction_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-container-orientation") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::quarter_turn_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-container-direct") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::container_direct_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-container-padding") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::container_padding_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-prepare-decorations") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::prepare_decorations_checkpoints(inputs)?,
+            )?;
+        }
+        Some("--source-slingshot") => {
+            let graph = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_slingshot_checkpoints(graph)?,
+            )?;
+        }
+        Some("--source-route-caption") => {
+            let graph = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_route_caption_checkpoints(graph)?,
+            )?;
+        }
+        Some("--source-first-edge-routing") => {
+            let graph = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::first_routing_checkpoint(graph)?,
+            )?;
+        }
+        Some("--source-compound-routes") => {
+            let input = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_compound_routes_checkpoints(input)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-compact-ranks") => {
+            let input = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_compact_rank_checkpoints(input)?,
+            )?;
+        }
+        Some("--source-compact-trial") => {
+            let input = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::compact_seed_checkpoint(input)?,
+            )?;
+        }
+        Some("--source-handoffs") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_handoff_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-tree-captions") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_tree_caption_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-authored-fonts") => {
+            let input = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_authored_font_checkpoints(input)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-authored-paint") => {
+            let input = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_authored_paint_checkpoints(input)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-board-alignment") => {
+            let input = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_board_checkpoints(input)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-authored-layout") => {
+            let input = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_authored_layout_checkpoints(input)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-authored-positioned") => {
+            let input = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::source_engine::source_authored_positioned_checkpoints(input)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-authored-edges") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_authored_edge_checkpoints(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-authored-objects") => {
+            let request = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::source_engine::source_object_adapter_checkpoints(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-step-grouping") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_step_grouping_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-loop-clearance") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::loop_clearance_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-seed-trials") => {
+            let input = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_seed_trials_checkpoint(input)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-compound-candidate") => {
+            let input = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::source_engine::source_compound_candidate_checkpoint(input)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-compound-admission") => {
+            let cases = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_compound_admission_checkpoints(cases)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-routed-compound-candidate") => {
+            let input = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_routed_compound_checkpoints(input)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-pipeline-graph") => {
+            let request = serde_json::from_reader(input)?;
+            let graph = ferrigura_tala::source_engine::run_source_pipeline_graph(request)?;
+            serde_json::to_writer(output, &graph)?;
+        }
+        Some("--source-ordinary-seeds") => {
+            let input = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::ordinary_seed_checkpoint(input)?,
+            )?;
+        }
+        Some("--source-startup") => {
+            let graph = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::startup_checkpoint(graph)?,
+            )?;
+        }
+        Some("--source-stage-order") => {
+            serde_json::to_writer(output, &ferrigura_tala::source_engine::stage_order())?;
+        }
+        Some("--source-prescale") => {
+            let graph = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::prescale_checkpoint(&graph)?,
+            )?;
         }
         Some(mode @ ("--raw-routes" | "--raw-route-flavors")) => {
             let capture = serde_json::from_reader(input)?;
@@ -151,19 +681,124 @@ fn main() -> Result<(), Box<dyn Error>> {
             )?;
             serde_json::to_writer(output, &layout)?;
         }
+        Some("--source-hierarchy-stage-topology") => {
+            let request = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::layout_graph::source_hierarchy::hierarchy_stage_checkpoint(
+                    request,
+                )?,
+            )?;
+        }
+        Some("--source-hierarchy-placement-inner") => {
+            let request = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::layout_graph::source_hierarchy::placement_inner_checkpoint(
+                    request,
+                )?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-hierarchy-placement-graph") => {
+            let request = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::layout_graph::source_hierarchy::placement_graph_checkpoint(
+                    request,
+                )?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-hierarchy-assign") => {
+            let request = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::layout_graph::source_hierarchy::hierarchy_assign_checkpoint(
+                    request,
+                )?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-hierarchy-dag") => {
+            let request = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::layout_graph::source_hierarchy::hierarchy_dag_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-hierarchy-rank") => {
+            let request = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::layout_graph::source_hierarchy::hierarchy_rank_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-hierarchy-recompute") => {
+            use ferrigura_tala::layout_graph::source_hierarchy::source_hierarchy_recompute_checkpoints;
+            serde_json::to_writer(output, &source_hierarchy_recompute_checkpoints()?)?;
+        }
+        Some("--source-hierarchy-owners") => {
+            use ferrigura_tala::layout_graph::source_hierarchy::source_hierarchy_owner_checkpoints;
+            serde_json::to_writer(output, &source_hierarchy_owner_checkpoints()?)?;
+        }
+        Some("--source-fixed-layout") => {
+            use ferrigura_tala::source_engine::source_fixed_layout_checkpoint;
+            serde_json::to_writer(output, &source_fixed_layout_checkpoint()?)?;
+        }
+        Some("--source-fixed-hierarchy") => {
+            use ferrigura_tala::layout_graph::source_hierarchy::source_fixed_hierarchy_checkpoints;
+            serde_json::to_writer(output, &source_fixed_hierarchy_checkpoints()?)?;
+        }
+        Some("--source-hierarchy-build") => {
+            let request = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::layout_graph::source_hierarchy::hierarchy_build_checkpoint(
+                    request,
+                )?;
+            serde_json::to_writer(output, &capture)?;
+        }
+        Some("--source-hierarchy-candidates") => {
+            let request = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::layout_graph::source_hierarchy::hierarchy_candidates_checkpoint(
+                    request,
+                )?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--hierarchy-preprocess") => {
             let graph = serde_json::from_reader(input)?;
-            let stages = ferrigura_tala::layout_graph::hierarchy_preprocess_checkpoint(&graph)?;
+            let stages = ferrigura_tala::layout_graph::pilot::hierarchy_preprocess_checkpoint(&graph)?;
             serde_json::to_writer(output, &stages)?;
+        }
+        Some("--source-sequence-kernels") => source_sequences::run(input, output)?,
+        Some("--source-add-sequences") => {
+            let request = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::layout_graph::source_sequences::add_sequences_checkpoint(request)?,
+            )?;
+        }
+        Some("--source-cluster-discovery") => {
+            let inputs: Vec<_> = serde_json::from_reader(input)?;
+            let captures = inputs
+                .into_iter()
+                .map(ferrigura_tala::layout_graph::source_clusters::cluster_discovery_checkpoint)
+                .collect::<Result<Vec<_>, _>>()?;
+            serde_json::to_writer(output, &captures)?;
+        }
+        Some("--source-preprocess-trees") => {
+            let request = serde_json::from_reader(input)?;
+            let stage =
+                ferrigura_tala::layout_graph::source_trees::tree_preprocess_checkpoint(request)?;
+            serde_json::to_writer(output, &stage)?;
+        }
+        Some("--source-preprocess-tree-transaction") => {
+            let request = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::layout_graph::source_trees::tree_transaction_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
         }
         Some("--tree-preprocess") => {
             let graph = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::tree_preprocess_checkpoint(&graph)?;
+            let stage = ferrigura_tala::layout_graph::pilot::tree_preprocess_checkpoint(&graph)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--compound-placement") => {
             let graph = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::compound_placement_checkpoint(&graph)?;
+            let stage = ferrigura_tala::layout_graph::pilot::compound_placement_checkpoint(&graph)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some(
@@ -183,42 +818,42 @@ fn main() -> Result<(), Box<dyn Error>> {
             match mode {
                 "--grouped-compound-refinement" => serde_json::to_writer(
                     output,
-                    &ferrigura_tala::layout_graph::grouped_compound_refinement_checkpoint(
+                    &ferrigura_tala::layout_graph::pilot::grouped_compound_refinement_checkpoint(
                         &request.graph,
                         request.seed,
                     )?,
                 )?,
                 "--grouped-compound-routing-order" => serde_json::to_writer(
                     output,
-                    &ferrigura_tala::layout_graph::grouped_compound_routing_order_checkpoint(
+                    &ferrigura_tala::layout_graph::pilot::grouped_compound_routing_order_checkpoint(
                         &request.graph,
                         request.seed,
                     )?,
                 )?,
                 "--grouped-compound-placement" => serde_json::to_writer(
                     output,
-                    &ferrigura_tala::layout_graph::grouped_compound_placement_checkpoint(
+                    &ferrigura_tala::layout_graph::pilot::grouped_compound_placement_checkpoint(
                         &request.graph,
                         request.seed,
                     )?,
                 )?,
                 "--compound-refinement" => serde_json::to_writer(
                     output,
-                    &ferrigura_tala::layout_graph::compound_refinement_checkpoint(
+                    &ferrigura_tala::layout_graph::pilot::compound_refinement_checkpoint(
                         &request.graph,
                         request.seed,
                     )?,
                 )?,
                 "--compound-routing-bodies" => serde_json::to_writer(
                     output,
-                    &ferrigura_tala::layout_graph::compound_routing_bodies(
+                    &ferrigura_tala::layout_graph::pilot::compound_routing_bodies(
                         &request.graph,
                         request.seed,
                     )?,
                 )?,
                 _ => serde_json::to_writer(
                     output,
-                    &ferrigura_tala::layout_graph::compound_node_placement_checkpoint(
+                    &ferrigura_tala::layout_graph::pilot::compound_node_placement_checkpoint(
                         &request.graph,
                         request.seed,
                     )?,
@@ -236,7 +871,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let request: SourceTrial = serde_json::from_reader(input)?;
             serde_json::to_writer(
                 output,
-                &ferrigura_tala::layout_graph::compound_source_trial_checkpoint(
+                &ferrigura_tala::layout_graph::pilot::compound_source_trial_checkpoint(
                     &request.graph,
                     request.seed,
                     request.turn_horizontal_sources,
@@ -247,7 +882,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let graph = serde_json::from_reader(input)?;
             serde_json::to_writer(
                 output,
-                &ferrigura_tala::layout_graph::compound_routing_order_checkpoint(&graph)?,
+                &ferrigura_tala::layout_graph::pilot::compound_routing_order_checkpoint(&graph)?,
             )?;
         }
         Some(mode @ ("--compound-dejitter" | "--compound-crosshatch")) => {
@@ -259,7 +894,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 #[serde(default, rename = "clusterNodes")]
                 cluster_nodes: Vec<bool>,
                 #[serde(default)]
-                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+                clusters: Vec<ferrigura_tala::layout_graph::RoutingCluster>,
             }
             let mut request: CompoundRoutes = serde_json::from_reader(input)?;
             if mode == "--compound-crosshatch" {
@@ -293,10 +928,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 graph: Graph,
                 seed: i64,
                 #[serde(default)]
-                frames: Vec<ferrigura_tala::layout_graph::PlacedBody>,
+                frames: Vec<ferrigura_tala::layout_graph::pilot::PlacedBody>,
             }
             let request: ScopeInput = serde_json::from_reader(input)?;
-            let stages = ferrigura_tala::layout_graph::compound_leaf_layout_checkpoint(
+            let stages = ferrigura_tala::layout_graph::pilot::compound_leaf_layout_checkpoint(
                 &request.graph,
                 request.seed,
                 &request.frames,
@@ -307,10 +942,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             #[derive(Deserialize)]
             struct ScopeInput {
                 graph: Graph,
-                placed: Vec<ferrigura_tala::layout_graph::PlacedContainer>,
+                placed: Vec<ferrigura_tala::layout_graph::pilot::PlacedContainer>,
             }
             let request: ScopeInput = serde_json::from_reader(input)?;
-            let stages = ferrigura_tala::layout_graph::compound_fitting_checkpoint(
+            let stages = ferrigura_tala::layout_graph::pilot::compound_fitting_checkpoint(
                 &request.graph,
                 &request.placed,
             )?;
@@ -320,10 +955,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             #[derive(Deserialize)]
             struct ScopeInput {
                 graph: Graph,
-                fitted: Vec<ferrigura_tala::layout_graph::FittedContainer>,
+                fitted: Vec<ferrigura_tala::layout_graph::pilot::FittedContainer>,
             }
             let request: ScopeInput = serde_json::from_reader(input)?;
-            let stages = ferrigura_tala::layout_graph::compound_herd_checkpoint(
+            let stages = ferrigura_tala::layout_graph::pilot::compound_herd_checkpoint(
                 &request.graph,
                 &request.fitted,
             )?;
@@ -331,7 +966,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("--leaf-clusters") => {
             let graph = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::leaf_cluster_checkpoint(&graph)?;
+            let stage = ferrigura_tala::layout_graph::pilot::leaf_cluster_checkpoint(&graph)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--cluster-workspace") => {
@@ -341,7 +976,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 seed: i64,
             }
             let ClusterInput { graph, seed } = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::cluster_workspace_checkpoint(&graph, seed)?;
+            let stage = ferrigura_tala::layout_graph::pilot::cluster_workspace_checkpoint(&graph, seed)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--cluster-cleanup") => {
@@ -349,7 +984,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             struct CleanupInput {
                 graph: Graph,
                 seed: i64,
-                placed: ferrigura_tala::layout_graph::ClusterPlacementCapture,
+                placed: ferrigura_tala::layout_graph::pilot::ClusterPlacementCapture,
             }
             let CleanupInput {
                 graph,
@@ -357,7 +992,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 placed,
             } = serde_json::from_reader(input)?;
             let stage =
-                ferrigura_tala::layout_graph::cluster_cleanup_checkpoint(&graph, seed, placed)?;
+                ferrigura_tala::layout_graph::pilot::cluster_cleanup_checkpoint(&graph, seed, placed)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--ordinary-placement") => {
@@ -367,24 +1002,24 @@ fn main() -> Result<(), Box<dyn Error>> {
                 seed: i64,
             }
             let PlacementInput { graph, seed } = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::ordinary_placement_checkpoint(&graph, seed)?;
+            let stage = ferrigura_tala::layout_graph::pilot::ordinary_placement_checkpoint(&graph, seed)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--ordinary-tree-routing") => {
             let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
             let stage =
-                ferrigura_tala::layout_graph::ordinary_tree_routing_checkpoint(&graph, seed)?;
+                ferrigura_tala::layout_graph::pilot::ordinary_tree_routing_checkpoint(&graph, seed)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--cluster-sized-candidates") => {
             let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
             let stage =
-                ferrigura_tala::layout_graph::cluster_sized_candidates_checkpoint(&graph, seed)?;
+                ferrigura_tala::layout_graph::pilot::cluster_sized_candidates_checkpoint(&graph, seed)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--cluster-sized-phase") => {
             let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::cluster_sized_phase_checkpoint(&graph, seed)?;
+            let stage = ferrigura_tala::layout_graph::pilot::cluster_sized_phase_checkpoint(&graph, seed)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--tree-placement") => {
@@ -392,11 +1027,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             struct TreeInput {
                 graph: Graph,
                 seed: i64,
-                core: ferrigura_tala::layout_graph::TreeCoreCapture,
+                core: ferrigura_tala::layout_graph::pilot::TreeCoreCapture,
             }
             let TreeInput { graph, seed, core } = serde_json::from_reader(input)?;
             let stage =
-                ferrigura_tala::layout_graph::tree_placement_checkpoint(&graph, seed, core)?;
+                ferrigura_tala::layout_graph::pilot::tree_placement_checkpoint(&graph, seed, core)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--initialize") => {
@@ -408,6 +1043,19 @@ fn main() -> Result<(), Box<dyn Error>> {
             let positions =
                 ferrigura_tala::stress_initialize::initialize_by_graph_distance(&graph)?;
             serde_json::to_writer(output, &positions)?;
+        }
+        Some("--source-orthogonal-checkpoints") => {
+            #[derive(Deserialize)]
+            struct Measurement {
+                graph: Graph,
+                seed: i64,
+            }
+            let Measurement { graph, seed } = serde_json::from_reader(input)?;
+            let checkpoints =
+                ferrigura_tala::source_engine::orthogonal_checkpoints_from_measurements(
+                    &graph, seed,
+                )?;
+            serde_json::to_writer(output, &checkpoints)?;
         }
         Some(
             mode @ ("--compound-sizeless-first-pass"
@@ -429,11 +1077,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 #[serde(default)]
                 herds: Vec<Option<ferrigura_tala::layout_graph::HerdSide>>,
                 #[serde(default)]
-                abductions: Vec<ferrigura_tala::sizeless::FrameAbduction>,
+                abductions: Vec<ferrigura_tala::layout_graph::placement_frames::FrameAbduction>,
                 #[serde(default)]
                 frame_ids: Vec<i64>,
                 #[serde(default)]
-                descendants: Vec<ferrigura_tala::sizeless::FrameDescendant>,
+                descendants: Vec<ferrigura_tala::layout_graph::placement_frames::FrameDescendant>,
             }
             let request: PhaseInput = serde_json::from_reader(input)?;
             let stage = &request.placement;
@@ -971,7 +1619,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             struct Input {
                 graph: Graph,
                 nodes: Vec<ferrigura_tala::NodeGeometry>,
-                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+                clusters: Vec<ferrigura_tala::layout_graph::RoutingCluster>,
                 seed: Option<i64>,
             }
             let Input {
@@ -993,7 +1641,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 graph: Graph,
                 layout: Layout,
                 #[serde(default)]
-                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+                clusters: Vec<ferrigura_tala::layout_graph::RoutingCluster>,
             }
             let Input {
                 graph,
@@ -1019,9 +1667,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some(mode @ ("--shortcut-routes" | "--nudge-routes")) => {
             use std::cell::Cell;
 
+            use ferrigura_tala::layout_graph::Appearance;
             use ferrigura_tala::limits::{CancelReason, Cancellation};
             use ferrigura_tala::ovg_seed::flat_search::{
-                Appearance, NudgeRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteInventory,
+                NudgeRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteInventory,
                 ShortcutRoutes, TextOwner, nudge_edge_channels_with_cancellation,
                 shortcut_edge_routes_with_cancellation,
             };
@@ -1160,7 +1809,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 graph: Graph,
                 layout: Layout,
                 #[serde(default)]
-                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+                clusters: Vec<ferrigura_tala::layout_graph::RoutingCluster>,
             }
             let Input {
                 graph,
@@ -1198,7 +1847,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 graph: Graph,
                 layout: Layout,
                 #[serde(default)]
-                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+                clusters: Vec<ferrigura_tala::layout_graph::RoutingCluster>,
                 captions: ferrigura_tala::compound::EdgeCaptionSelection,
             }
             let Input {
@@ -1230,7 +1879,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(concat!(
-                "expected --layout, --layout-configured, --translate, --prescale, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --grouped-compound-placement, --grouped-compound-refinement, --grouped-compound-routing-order, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
+                "expected --layout, --layout-configured, --translate, --prescale, --source-prescale, --source-prepare-decorations, --source-container-padding, --source-container-direct, --source-container-orientation, --source-fit-to-graph, --source-placement-initial, --source-placement-transaction, --source-stable-transactions, --source-combine-subgraphs, --source-flow-continuity, --source-node-symmetry, --source-balance-symmetry, --source-cleanup-groups, --source-sequence-defining-edges, --source-coordinate-stage, --source-graph-routing, --source-ovg-ports, --source-routing-hierarchies, --source-positioned-preflight, --source-label-host, --source-inspect, --source-place-labels, --source-projection, --source-align-axes, --source-equidistance, --source-cluster-flip, --source-cluster-flip-stage, --source-transpose-plan, --source-transpose-execution, --source-prepare-loops, --source-placement-child-views, --source-common-uncle-scopes, --source-startup, --source-balance, --source-first-edge-routing, --source-slingshot, --source-route-caption, --source-stage-order, --source-orthogonal-checkpoints, --source-sequence-kernels, --source-add-sequences, --source-cluster-discovery, --source-preprocess-trees, --source-preprocess-tree-transaction, --source-hierarchy-candidates, --source-hierarchy-dag, --source-hierarchy-rank, --source-hierarchy-build, --source-hierarchy-assign, --source-hierarchy-placement-graph, --source-hierarchy-placement-inner, --source-hierarchy-stage-topology, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --grouped-compound-placement, --grouped-compound-refinement, --grouped-compound-routing-order, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
                 "--compound-sizeless-first-pass, --compound-sizeless-phase, --compound-sized-transition, --compound-sized-first-pass, --compound-sized-phase, --compound-frame-candidates, --compound-frame-costs, --compound-frame-first-pass, --compound-frame-sized-phase, --sizeless-first-pass, --sizeless-phase, --sized-transition, --measured-sized-transition, ",
                 "--first-sized-candidates, --first-sized-edge-costs, --first-sized-move, --first-sized-pass, ",
                 "--measured-first-sized-pass, --measured-sized-phase, ",

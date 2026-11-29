@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package engine
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+func TestPilotSourcePlaceLabelRoutedSeeds(t *testing.T) {
+	end := slices.IndexFunc(defaultPipelineStages[:], func(stage pipelineStage) bool { return stage.name == "PlaceLabels" })
+	if end < 0 || defaultPipelineStages[end-1].name != "BinPack" {
+		t.Fatal("source label stage no longer follows routed BinPack")
+	}
+	for _, name := range []string{"cycle", "routing-hub", "framed-crossings"} {
+		for _, seed := range []int64{1, 2, 3} {
+			g := layoutgraph.NewGraph()
+			add := func(id int, parent *layoutgraph.Node, w, h float64) *layoutgraph.Node {
+				n := layoutgraph.NewNode(layoutgraph.EntityID(id), w, h)
+				n.Label = &layoutgraph.Label{Text: "node", Width: 54, Height: 20}
+				g.AddNewNodeToContainer(parent, n)
+				return n
+			}
+			link := func(a, b *layoutgraph.Node, w float64) {
+				e := g.Connect(a, b)
+				e.ID = layoutgraph.EntityID(100 + len(g.Edges))
+				e.Label = &layoutgraph.Label{Text: "edge label", Width: w, Height: 18, Position: label.Unset}
+			}
+			var parent *layoutgraph.Node
+			if name == "framed-crossings" {
+				parent = add(7, nil, 320, 275)
+			}
+			a := add(13, parent, 121, 75)
+			b := add(11, parent, 95, 76)
+			c := add(1, nil, 100, 82)
+			d := add(15, nil, 115, 78)
+			if name == "routing-hub" {
+				a.SetShape(shape.HEXAGON_TYPE)
+				d.SetShape(shape.CYLINDER_TYPE)
+			}
+			link(a, b, 63)
+			link(b, c, 54)
+			link(c, a, 61)
+			link(a, d, 68)
+			if name == "framed-crossings" {
+				link(b, d, 72)
+				link(d, c, 80)
+			}
+			p := newPipeline(g, seed, false)
+			p.stages = defaultPipelineStages[:end]
+			caseName := fmt.Sprintf("routed-%s-%d", name, seed)
+			if err := p.runAllStages(withTestLogger(t.Context(), t)); err != nil {
+				t.Fatalf("%s: %v", caseName, err)
+			}
+			packet, err := labeling.ObserveSourcePlaceLabels(caseName, g, limits.MaxLabelPlacementWorkUnits, 0, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Printf("TALA_SOURCE_PLACE_LABELS %s\n", packet)
+		}
+	}
+}

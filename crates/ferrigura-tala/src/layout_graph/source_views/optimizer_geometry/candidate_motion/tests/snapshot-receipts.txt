@@ -1,0 +1,9 @@
+callback error work=92 during=efc08825c0e6c688 restored=c6cd8825c0e6c688
+callback panic work=92 during=efc08825c0e6c688 restored=c6cd8825c0e6c688
+capture 0 rows=120 digest=602061b1908cef29
+capture 1 rows=120 digest=07efb08c021d0927
+capture 12 rows=120 digest=5d455720a117869f
+capture 128 rows=120 digest=2b7fa71eeac424cc
+swap 1 rows=240 digest=962d325a6a5efa25
+swap 12 rows=240 digest=5233ade8205d4a75
+swap 128 rows=240 digest=7bbdb8f362965792

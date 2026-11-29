@@ -1,0 +1,174 @@
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type ferriguraPostBody struct {
+	Box       [4]float64 `json:"box"`
+	Parent    int        `json:"parent"`
+	Invisible bool       `json:"invisible"`
+}
+
+type ferriguraPostVertex struct {
+	Point  [2]float64 `json:"point"`
+	Owners [][2]int   `json:"owners"`
+}
+
+func TestFerriguraSourceOvgPostSweep(t *testing.T) {
+	for _, name := range []string{"nested", "invisible-center", "cluster-body", "isolated"} {
+		t.Run(name, func(t *testing.T) {
+			body := func(x, y, w, h float64, parent int) ferriguraPostBody {
+				return ferriguraPostBody{Box: [4]float64{x, y, w, h}, Parent: parent}
+			}
+			rows := []ferriguraPostBody{
+				body(0, 0, 220, 210, -1),
+				body(20, 20, 85, 95, 0),
+				body(45, 45, 20, 20, 1),
+				body(161, 29, 21, 22, 0),
+				body(95, 15, 100, 100, -1),
+				body(100, 95, 20, 20, 4),
+			}
+			vertex := func(x, y float64, owners ...[2]int) ferriguraPostVertex {
+				return ferriguraPostVertex{Point: [2]float64{x, y}, Owners: append([][2]int{}, owners...)}
+			}
+			vertices := []ferriguraPostVertex{
+				vertex(65, 55, [2]int{2, 3}),
+				vertex(70, 55),
+				vertex(90, 55, [2]int{3, 1}),
+				vertex(95, 55),
+				vertex(55, 55, [2]int{2, 1}),
+				vertex(55, 75),
+				vertex(55, 82),
+				vertex(54, 56),
+				vertex(5, 180),
+				vertex(35, 40, [2]int{1, 0}),
+				vertex(100, 105, [2]int{5, 1}),
+			}
+			pairs := [][2]int{{0, 1}, {1, 2}, {2, 3}, {0, 4}, {4, 5}, {5, 6}, {4, 7}, {8, 9}, {3, 10}}
+			inside := []int{2, 3, 5, 0}
+			if name == "invisible-center" {
+				rows[2].Invisible = true
+			}
+			if name == "cluster-body" {
+				rows = append(rows, body(16, 16, 100, 110, 0))
+			}
+			if name == "isolated" {
+				rows = nil
+				vertices = []ferriguraPostVertex{vertex(1, 2), vertex(5, 10), vertex(7, 11)}
+				pairs = [][2]int{{0, 1}}
+				inside = nil
+			}
+
+			graph := layoutgraph.NewGraph()
+			nodes := []*layoutgraph.Node{}
+			for idx, row := range rows {
+				box := row.Box
+				n := layoutgraph.NewNode(int64(idx+1), box[2], box[3])
+				n.TopLeft = geo.NewPoint(box[0], box[1])
+				n.IsInvisible = row.Invisible
+				var parent *layoutgraph.Node
+				if row.Parent >= 0 {
+					parent = nodes[row.Parent]
+				}
+				graph.AddNewNodeToContainer(parent, n)
+				nodes = append(nodes, n)
+			}
+			if name == "cluster-body" {
+				vessel, member := nodes[6], nodes[1]
+				vessel.SetClusterVessel(true)
+				cluster := &layoutgraph.Cluster{Vessel: vessel, Nodes: []*layoutgraph.Node{member}, Graph: graph}
+				member.Cluster = cluster
+				graph.Clusters[vessel] = cluster
+				graph.Containers[nodes[0]] = []*layoutgraph.Node{nodes[3], vessel}
+			}
+			bodies := []*layoutgraph.Node{}
+			for _, slot := range inside {
+				bodies = append(bodies, nodes[slot])
+			}
+			ovg := NewOVG(bodies)
+			for _, v := range vertices {
+				node := ovg.AddNode(NewOVGNode(geo.NewPoint(v.Point[0], v.Point[1])))
+				for _, owner := range v.Owners {
+					dir := []geo.Orientation{geo.Top, geo.Left, geo.Bottom, geo.Right}[owner[1]]
+					node.addPortOwner(nodes[owner[0]], dir, false)
+					ovg.Ports[nodes[owner[0]]] = append(ovg.Ports[nodes[owner[0]]], node)
+				}
+			}
+			for _, e := range pairs {
+				ovg.Connect(ovg.Nodes[e[0]], ovg.Nodes[e[1]])
+			}
+			guard, err := newOVGBuildGuard(context.Background(), defaultOVGBuildLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			steps := []uint64{}
+			if err := ovg.connectPortsToCenter(guard); err != nil {
+				t.Fatal(err)
+			}
+			steps = append(steps, guard.work)
+			all := append([]*OVGNode{}, ovg.Nodes...)
+			if err := ovg.removeIsolatedNodes(guard); err != nil {
+				t.Fatal(err)
+			}
+			steps = append(steps, guard.work)
+			if err := ovg.mapNodesToContainer(graph, guard); err != nil {
+				t.Fatal(err)
+			}
+			steps = append(steps, guard.work)
+			if err := ovg.flagNodesNearPorts(guard); err != nil {
+				t.Fatal(err)
+			}
+			steps = append(steps, guard.work)
+			for i, n := range ovg.Nodes {
+				if err := guard.step(); err != nil {
+					t.Fatal(err)
+				}
+				n.Index = i
+			}
+			steps = append(steps, guard.work)
+			slot := map[*OVGNode]int{}
+			for i, n := range all {
+				slot[n] = i
+			}
+			active := []int{}
+			for _, n := range ovg.Nodes {
+				active = append(active, slot[n])
+			}
+			centers := []int{}
+			for _, n := range nodes {
+				id := -1
+				if center := ovg.Centers[n]; center != nil {
+					id = slot[center]
+				}
+				centers = append(centers, id)
+			}
+			content := []any{}
+			for _, n := range all {
+				near := []int{}
+				for owner := range n.IsNearPort {
+					near = append(near, slices.Index(nodes, owner))
+				}
+				slices.Sort(near)
+				content = append(content, []any{[2]float64{n.X, n.Y}, n.IsNodeCenter, slices.Index(nodes, n.Container), near, n.Index, slot[ovg.OccupiedPoints[*n.Point]]})
+			}
+			edges := []any{}
+			for _, e := range ovg.Edges {
+				edges = append(edges, []any{slot[e.From], slot[e.To], fmt.Sprintf("%016x", math.Float64bits(e.Distance))})
+			}
+			data, err := json.Marshal([]any{name, rows, vertices, pairs, inside, content, active, centers, edges, steps, guard.nodes, guard.edges})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Printf("FERRIGURA_OVG_POST_SWEEP %s\n", data)
+		})
+	}
+}

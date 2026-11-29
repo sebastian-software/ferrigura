@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
+use super::source_trees::{EdgeDirection, edge_direction};
 use super::{LayoutEdge, LayoutGraph, Shape, reachability};
 use crate::Error;
 
@@ -149,14 +150,6 @@ impl TreePreprocess {
             trees,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(super) enum EdgeDirection {
-    Outwards,
-    Inwards,
-    Bidirectional,
-    Undirected,
 }
 
 struct Preprocessing<'a> {
@@ -591,15 +584,6 @@ fn opposite(node: usize, edge: &LayoutEdge) -> usize {
         edge.to
     } else {
         edge.from
-    }
-}
-
-pub(super) fn edge_direction(node: usize, edge: &LayoutEdge) -> EdgeDirection {
-    match (edge.source_arrow, edge.target_arrow) {
-        (true, true) => EdgeDirection::Bidirectional,
-        (false, false) => EdgeDirection::Undirected,
-        _ if edge.to == node => EdgeDirection::Inwards,
-        _ => EdgeDirection::Outwards,
     }
 }
 

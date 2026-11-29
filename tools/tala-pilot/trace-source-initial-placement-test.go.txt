@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type sourceInitialInput struct {
+	Fixture   sourcePaddingInput `json:"fixture"`
+	Active    []int              `json:"active"`
+	Positions []*geo.Point       `json:"positions"`
+	Seed      int64              `json:"seed"`
+}
+
+type sourceInitialOutput struct {
+	Failed     bool         `json:"failed"`
+	ByDistance bool         `json:"byGraphDistance"`
+	CellSize   float64      `json:"cellSize"`
+	Positions  []*geo.Point `json:"positions"`
+	Dimensions [][2]float64 `json:"dimensions"`
+}
+
+func runSourceInitial(ctx context.Context, graph *layoutgraph.Graph, seed int64) (byDistance, failed bool) {
+	defer func() {
+		if recover() != nil {
+			failed = true
+		}
+	}()
+	var err error
+	if seed%2 == 0 {
+		byDistance, err = initializeByGraphDistance(ctx, graph)
+	}
+	if err == nil && !byDistance {
+		err = initializeNodes(ctx, graph)
+	}
+	if err != nil {
+		return false, true
+	}
+	graph.SyncNestedGeometry()
+	return byDistance, false
+}
+
+func TestPilotSourceInitialPlacement(t *testing.T) {
+	tests := []struct {
+		name      string
+		edges     [][2]int
+		fixed     map[int]geo.Point
+		near      [][2]int
+		direction string
+		nested    bool
+	}{
+		{name: "ordinary_cycle", edges: [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 0}}},
+		{name: "one_fixed", edges: [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 0}}, fixed: map[int]geo.Point{2: {X: 135, Y: 211.5}}},
+		{name: "fixed_near_origin", edges: [][2]int{{0, 1}, {1, 2}, {2, 3}}, fixed: map[int]geo.Point{0: {X: 1, Y: 2}}},
+		{name: "multiple_fixed", edges: [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 0}}, fixed: map[int]geo.Point{3: {X: 25.375, Y: 40.5}, 0: {X: 297.25, Y: 17.125}}},
+		{name: "fixed_disconnected", edges: [][2]int{{0, 1}, {2, 3}}, fixed: map[int]geo.Point{3: {X: 12, Y: 32}, 1: {X: 177, Y: 342}}},
+		{name: "fixed_overlap", edges: [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 0}}, fixed: map[int]geo.Point{1: {}, 2: {}}},
+		{name: "fixed_negative", edges: [][2]int{{0, 1}, {1, 2}, {2, 3}}, fixed: map[int]geo.Point{0: {X: -27, Y: -13}}},
+		{name: "fixed_exhausted", edges: [][2]int{{0, 1}, {1, 2}, {2, 3}}, fixed: map[int]geo.Point{0: {X: -100000, Y: -100000}}},
+		{name: "fixed_direction", edges: [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 0}}, fixed: map[int]geo.Point{0: {}}, direction: "Right"},
+		{name: "undirected_proximity", edges: [][2]int{{0, 1}, {2, 3}}, near: [][2]int{{1, 2}, {2, 1}}, fixed: map[int]geo.Point{0: {X: 45, Y: 225}}},
+		{name: "synchronized_children", edges: [][2]int{{0, 2}, {2, 3}}, fixed: map[int]geo.Point{0: {}}, nested: true},
+		{name: "missing_component", edges: [][2]int{{0, 1}}, fixed: map[int]geo.Point{0: {}}},
+	}
+	for _, test := range tests {
+		for _, seed := range []int64{1, 2} {
+			fixture := sourcePaddingFixture([2]float64{120.5, 132.5}, [2]float64{53.5, 39.25}, [2]float64{98, 63.75}, [2]float64{113.25, 78})
+			active := []int{0, 1, 2, 3}
+			if test.nested {
+				fixture.Decorations[0].Shape = "Hexagon"
+				active = []int{0, 2, 3}
+			} else {
+				fixture.Graph.Nodes[0].Children = []int{}
+				fixture.Graph.Nodes[1].Parent = nil
+				fixture.Graph.Roots = []int{0, 1, 2, 3}
+			}
+			if test.direction != "" {
+				fixture.Graph.Direction = &test.direction
+			}
+			for _, edge := range test.edges {
+				fixture.connect(edge[0], edge[1])
+				fixture.Graph.Edges[len(fixture.Graph.Edges)-1].TargetArrow = true
+			}
+			for _, pair := range test.near {
+				fixture.Decorations[pair[0]].Nears = append(fixture.Decorations[pair[0]].Nears, pair[1])
+			}
+			for index, point := range test.fixed {
+				fixture.Graph.Nodes[index].FixedTopLeft = point.Copy()
+			}
+			positions := []*geo.Point{geo.NewPoint(9.25, 4.125), geo.NewPoint(6.75, -5.375), nil, nil}
+			if test.name == "missing_component" {
+				positions[1] = nil
+			}
+			graph, nodes := buildSourcePaddingGraph(fixture)
+			graph.Nodes = nil
+			for _, slot := range active {
+				graph.Nodes = append(graph.Nodes, nodes[slot])
+			}
+			if test.direction == "Right" {
+				graph.Directions[nil] = geo.Right
+			}
+			for index, edge := range fixture.Graph.Edges {
+				if edge.TargetArrow {
+					graph.Edges[index].TargetArrowhead = layoutgraph.TriangleArrowhead
+				}
+			}
+			for index, position := range positions {
+				if position != nil {
+					nodes[index].TopLeft = position.Copy()
+				}
+			}
+			graph.ComputeCellSize()
+			byDistance, failed := runSourceInitial(context.Background(), graph, seed)
+			output := sourceInitialOutput{Failed: failed, ByDistance: byDistance, CellSize: graph.CellSize}
+			for _, node := range nodes {
+				output.Positions = append(output.Positions, node.TopLeft)
+				output.Dimensions = append(output.Dimensions, [2]float64{node.Width, node.Height})
+			}
+			record, err := json.Marshal(struct {
+				Name     string              `json:"name"`
+				Input    sourceInitialInput  `json:"input"`
+				Expected sourceInitialOutput `json:"expected"`
+			}{fmt.Sprintf("%s/%d", test.name, seed), sourceInitialInput{fixture, active, positions, seed}, output})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Printf("TALA_SOURCE_INITIAL_SCOPE %s\n", record)
+		}
+	}
+}

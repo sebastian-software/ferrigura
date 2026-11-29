@@ -4,7 +4,7 @@ use serde_json::Value;
 use crate::{Edge, Graph, Node};
 
 use super::{EdgeDirection, LayoutGraph, Preprocessing, Shape, edge_direction};
-use crate::layout_graph::tree_preprocess_checkpoint;
+use crate::layout_graph::pilot::tree_preprocess_checkpoint;
 
 #[derive(Deserialize)]
 struct Fixture {

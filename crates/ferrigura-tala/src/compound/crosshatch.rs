@@ -6,10 +6,11 @@
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/routing/coordinator.go, Crosshatch.
 
-use crate::layout_graph::LayoutGraph;
+use crate::layout_graph::RoutingCluster;
+use crate::layout_graph::{LayoutGraph, geometry::rectangle_centerline};
 use crate::limits::{Cancellation, WorkError, WorkErrorKind, WorkGuard};
-use crate::ovg_seed::flat_search::{Rectangle, RoutingCluster};
-use crate::{Error, NodeGeometry, Point};
+use crate::ovg_seed::flat_search::Rectangle;
+use crate::{Error, NodeGeometry, Point, geometry::Box};
 
 const MAX_WORK: i64 = 50_000_000;
 
@@ -95,7 +96,13 @@ fn crosshatch(
                 let edge = &graph.edges[slot];
                 guard.step().map_err(layout_error)?;
                 let [from, to] = [edge.from, edge.to];
-                let [start, finish] = route_between(&nodes[from], &nodes[to]);
+                let bounds = |node: usize| Box {
+                    x: nodes[node].x,
+                    y: nodes[node].y,
+                    width: nodes[node].width,
+                    height: nodes[node].height,
+                };
+                let [start, finish] = rectangle_centerline(bounds(from), bounds(to));
                 if clear_route(graph, nodes, [from, to], start, finish, guard)? {
                     guard.finish().map_err(layout_error)?;
                     staged[slot] = vec![start, finish];
@@ -107,44 +114,6 @@ fn crosshatch(
     guard.finish().map_err(layout_error)?;
     paths.clone_from_slice(&staged);
     Ok(())
-}
-
-fn route_between(from: &NodeGeometry, to: &NodeGeometry) -> [Point; 2] {
-    let center = |node: &NodeGeometry| Point {
-        x: node.x + node.width / 2.0,
-        y: node.y + node.height / 2.0,
-    };
-    let [a, b] = [center(from), center(to)];
-    [rectangle_border(from, a, b), rectangle_border(to, b, a)]
-}
-
-fn rectangle_border(body: &NodeGeometry, center: Point, target: Point) -> Point {
-    let dx = target.x - center.x;
-    let dy = target.y - center.y;
-    let mut distance = f64::INFINITY;
-    for (origin, size, axis, delta) in [
-        (body.x, body.width, center.x, dx),
-        (body.y, body.height, center.y, dy),
-    ] {
-        if delta != 0.0 {
-            let wall = if delta > 0.0 { origin + size } else { origin };
-            distance = distance.min((wall - axis) / delta);
-        }
-    }
-    if !distance.is_finite() || distance <= 0.0 {
-        return center;
-    }
-    let project = |delta, coordinate| {
-        if cfg!(target_arch = "aarch64") {
-            distance.mul_add(delta, coordinate)
-        } else {
-            coordinate + distance * delta
-        }
-    };
-    Point {
-        x: project(dx, center.x),
-        y: project(dy, center.y),
-    }
 }
 
 fn clear_route(

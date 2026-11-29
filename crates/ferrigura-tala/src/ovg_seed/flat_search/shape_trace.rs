@@ -10,13 +10,15 @@
 use crate::limits::Cancellation;
 use crate::{Error, Point};
 
-use super::super::ports::{PortShape, cylinder_arc_depth, step_wedge_width};
 use super::flavors::segment_intersection;
 use super::work::{GuardedScan, RouteScan};
 use super::{Rectangle, euclidean};
+use crate::node_shape::{PortShape, cylinder_arc_depth, step_wedge_width};
 
 mod bezier;
+mod d2_shapes;
 mod ellipse;
+pub(crate) use d2_shapes::trace_d2_shape_border;
 
 /// A positioned outline at the route tracing stage.
 #[derive(Clone, Copy, Debug)]
@@ -127,6 +129,10 @@ pub fn trace_shape_border(outline: PositionedOutline, port: Point, adjacent: Poi
         ShapeOutline::Cylinder => Outline::cylinder,
         ShapeOutline::Step => Outline::step,
     };
+    trace_outline(area, port, adjacent, draw)
+}
+
+fn trace_outline(area: Rectangle, port: Point, adjacent: Point, draw: fn(&mut Outline)) -> Point {
     let scale = if port.x == adjacent.x {
         area.height
     } else {
@@ -210,7 +216,7 @@ impl Outline {
 
     fn line_to(&mut self, end: Point) {
         let [from, to] = self.trace;
-        if let Some(point) = segment_intersection(self.cursor, end, from, to) {
+        if let Some(point) = outline_segment_intersection(self.cursor, end, from, to) {
             self.consider(point);
         }
         self.cursor = end;
@@ -300,6 +306,35 @@ impl Outline {
         }
         self.line_to(self.outline_start);
     }
+}
+
+fn outline_segment_intersection(u0: Point, u1: Point, v0: Point, v1: Point) -> Option<Point> {
+    if !cfg!(target_arch = "aarch64") {
+        return segment_intersection(u0, u1, v0, v1);
+    }
+
+    // Go's arm64 compiler fuses the subtracted product in
+    // internal/geomath.SegmentIntersection. At a shared vertex this can
+    // move a segment parameter across the inclusive endpoint check.
+    let udx = u1.x - u0.x;
+    let vdx = v1.x - v0.x;
+    let uvdx = v0.x - u0.x;
+    let udy = u1.y - u0.y;
+    let vdy = v1.y - v0.y;
+    let uvdy = v0.y - u0.y;
+    let denominator = (-udx).mul_add(vdy, udy * vdx);
+    if denominator == 0.0 {
+        return None;
+    }
+    let s = (-uvdx).mul_add(vdy, vdx * uvdy) / denominator;
+    let t = (-uvdx).mul_add(udy, udx * uvdy) / denominator;
+    if !(0.0..=1.0).contains(&s) || !(0.0..=1.0).contains(&t) {
+        return None;
+    }
+    Some(Point {
+        x: u0.x + (s * udx).round(),
+        y: u0.y + (s * udy).round(),
+    })
 }
 
 #[allow(clippy::cast_possible_truncation)]

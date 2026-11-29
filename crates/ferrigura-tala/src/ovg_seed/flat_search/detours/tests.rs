@@ -1,5 +1,5 @@
 use super::*;
-use crate::ovg_seed::flat_search::Appearance;
+use crate::layout_graph::Appearance;
 
 fn point([x, y]: [f64; 2]) -> Point {
     Point { x, y }

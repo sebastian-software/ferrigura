@@ -108,12 +108,10 @@ pub fn layout_time_ns(input: &Flowchart<'_, '_>, tala: bool) -> Result<u128, Ren
     let config = Config::of(input);
     let start = Instant::now();
     if tala {
-        #[cfg(feature = "experimental-tala")]
+        #[cfg(feature = "tala")]
         super::tala::lay_out(&mut measured, &config)?;
-        #[cfg(not(feature = "experimental-tala"))]
-        return Err(RenderError::Layout(
-            "TALA requires experimental-tala".to_owned(),
-        ));
+        #[cfg(not(feature = "tala"))]
+        return Err(RenderError::Layout("TALA requires tala".to_owned()));
     } else {
         pipeline::lay_out_for_render(&mut measured, &config)?;
     }
@@ -140,6 +138,8 @@ struct Edge {
     id: String,
     points: Vec<Position>,
     label: Option<Position>,
+    #[serde(skip)]
+    is_curve: bool,
 }
 
 #[derive(Deserialize)]
@@ -235,7 +235,14 @@ fn apply(
                 edge.id
             )));
         }
+        if geometry.is_curve && !(geometry.points.len() - 1).is_multiple_of(3) {
+            return Err(RenderError::Layout(format!(
+                "invalid cubic controls for TALA edge {:?}",
+                edge.id
+            )));
+        }
         edge.points = geometry.points.into_iter().map(Point::from).collect();
+        edge.cubic_route = geometry.is_curve;
         let curve = if edge.start == edge.end {
             "linear"
         } else {
@@ -252,37 +259,84 @@ fn apply(
     Ok(())
 }
 
-#[cfg(feature = "experimental-tala")]
-pub(super) fn apply_native(
-    measured: &mut Measured,
-    layout: ferrigura_tala::Layout,
-    config: &Config<'_>,
-) -> Result<(), RenderError> {
-    let nodes = layout
-        .nodes
-        .into_iter()
-        .map(|node| Node {
+#[cfg(feature = "tala")]
+impl From<ferrigura_tala::NodeGeometry> for Node {
+    fn from(node: ferrigura_tala::NodeGeometry) -> Self {
+        Self {
             id: node.id,
             x: node.x,
             y: node.y,
             width: node.width,
             height: node.height,
-        })
-        .collect();
-    let position = |point: ferrigura_tala::Point| Position {
-        x: point.x,
-        y: point.y,
-    };
-    let edges = layout
-        .edges
-        .into_iter()
-        .map(|edge| Edge {
+        }
+    }
+}
+
+#[cfg(feature = "tala")]
+impl Edge {
+    fn native(edge: ferrigura_tala::EdgeGeometry, is_curve: bool) -> Self {
+        let position = |point: ferrigura_tala::Point| Position {
+            x: point.x,
+            y: point.y,
+        };
+        Self {
             id: edge.id,
             points: edge.points.into_iter().map(position).collect(),
             label: edge.label.map(position),
-        })
+            is_curve,
+        }
+    }
+}
+
+/// Paints one completed source layout while preserving its explicit curve controls.
+///
+/// # Errors
+/// Returns an error when the layout does not match the measured diagram or cannot be painted.
+#[cfg(feature = "tala")]
+pub fn paint_source_layout(
+    input: &Flowchart<'_, '_>,
+    layout: ferrigura_tala::source_engine::SourceLayout,
+) -> Result<String, RenderError> {
+    let mut measured = super::measure(input)?;
+    let config = Config::of(input);
+    apply_source_native(&mut measured, layout, &config)?;
+    super::paint_measured(input, &measured, &config, None)
+}
+
+#[cfg(feature = "tala")]
+pub(super) fn apply_source_native(
+    measured: &mut Measured,
+    layout: ferrigura_tala::source_engine::SourceLayout,
+    config: &Config<'_>,
+) -> Result<(), RenderError> {
+    let mut candidate = measured.clone();
+    // Source projection only omits validated sequence-defining edges.
+    let retained: std::collections::HashSet<_> = layout
+        .edges
+        .iter()
+        .map(|edge| edge.geometry.id.as_str())
         .collect();
-    apply(measured, Geometry { nodes, edges }, config)
+    candidate
+        .data
+        .edges
+        .retain(|edge| retained.contains(edge.id.as_str()));
+    candidate
+        .edge_labels
+        .retain(|id, _| retained.contains(id.as_str()));
+
+    let nodes = layout
+        .nodes
+        .into_iter()
+        .map(|node| Node::from(node.geometry))
+        .collect();
+    let edges = layout
+        .edges
+        .into_iter()
+        .map(|edge| Edge::native(edge.geometry, edge.is_curve))
+        .collect();
+    apply(&mut candidate, Geometry { nodes, edges }, config)?;
+    *measured = candidate;
+    Ok(())
 }
 
 fn missing(kind: &str, id: &str) -> RenderError {

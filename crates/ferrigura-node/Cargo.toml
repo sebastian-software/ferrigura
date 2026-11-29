@@ -18,7 +18,8 @@ crate-type = ["cdylib"]
 # linker leaves out the rest (docs/decisions/0020-diagram-types-as-plugins.md).
 [features]
 default = ["all"]
-experimental-tala = ["flowchart", "ferrigura/experimental-tala"]
+tala = ["flowchart", "ferrigura/tala"]
+experimental-tala = ["tala"]
 all = [
     "pie",
     "flowchart",
@@ -56,8 +57,12 @@ napi-build = "2"
 # mimalloc is the global allocator only where its C source builds with the target's own C compiler.
 # musl keeps the system allocator: the addon's musl build is cross-compiled with Zig, which is not
 # verified for it. The same list gates the allocator in src/lib.rs.
-[target.'cfg(any(target_os = "macos", all(target_os = "windows", target_env = "msvc")))'.dependencies]
+[target.'cfg(all(target_os = "macos", not(target_arch = "aarch64")))'.dependencies]
 mimalloc = { version = "0.1.52", default-features = false }
+
+[target.'cfg(any(all(target_os = "macos", target_arch = "aarch64"), all(target_os = "windows", target_env = "msvc")))'.dependencies]
+# Keep mimalloc v2 for TALA's shared worker buffers on macOS arm64 and Windows MSVC.
+mimalloc = { version = "0.1.52", default-features = false, features = ["v2"] }
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 # The addon is dlopen'd: initial-exec TLS can exhaust the static TLS block, so use local-dynamic.

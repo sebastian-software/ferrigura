@@ -2,14 +2,14 @@
 // Source: D2 b463ea5, internal/packing/score.go.
 
 use crate::flat::body_box;
-use crate::labeling::CaptionPosition;
+use crate::geometry::Box;
+use crate::label_geometry::CaptionPosition;
 use crate::layout_graph::{LayoutGraph, LayoutNode, Shape, geometry::boxes_overlap};
 use crate::limits::{WorkError, WorkGuard};
-use crate::ovg_seed::PortShape;
-use crate::quality::Box;
+use crate::node_shape::PortShape;
 use crate::{Error, NodeGeometry};
 
-use super::bounds::painted_outside_icon_size;
+use crate::layout_graph::bounds::painted_outside_icon_size;
 
 pub(super) struct DecorationFrame<'a> {
     graph: &'a LayoutGraph,
@@ -244,7 +244,7 @@ fn step(work: &mut WorkGuard<'_>) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::labeling::{CaptionAlignment as Align, CaptionPosition as Position};
+    use crate::label_geometry::{CaptionAlignment as Align, CaptionPosition as Position};
     use crate::layout_graph::Label;
     use crate::limits::{Cancellation, MAX_BIN_PACK_WORK_UNITS};
     use crate::placement::repack::{PackScope, PackedRoutes, repack_routed_scope};

@@ -9,11 +9,9 @@
 use std::collections::HashMap;
 
 use crate::limits::Cancellation;
-use crate::{Error, Point};
+use crate::{Error, Point, go_sort};
 
 use super::OrdinaryEdge;
-
-mod go_sort;
 
 /// Places a labeled route on a free outside lane in its straight bundle.
 /// `edges` and `paths` use the routing orientation and share one closed inventory.

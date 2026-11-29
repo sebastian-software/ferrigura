@@ -1,0 +1,40 @@
+{
+  "input": "{\"nodes\":[{\"id\":3826002220,\"d2id\":\"a\",\"width\":100,\"height\":60,\"topLeft\":null,\"fontSize\":16,\"shapeType\":\"Square\"},{\"id\":3876335077,\"d2id\":\"b\",\"width\":100,\"height\":60,\"topLeft\":null,\"fontSize\":16,\"shapeType\":\"Square\"}],\"edges\":[{\"id\":189761828,\"d2id\":\"(a -\\u003e b)[0]\",\"from\":3826002220,\"to\":3876335077,\"points\":[],\"minWidth\":10,\"minHeight\":10,\"labelPercentage\":0,\"style\":{},\"sourceArrowhead\":\"none\",\"targetArrowhead\":\"triangle\"}],\"CellSize\":0,\"containers\":{\"0\":[3826002220,3876335077]},\"crossingCost\":0,\"turnCost\":0,\"nonCenterPortCost\":0}",
+  "fixedInput": "{\"nodes\":[{\"id\":1,\"width\":40,\"height\":40,\"topLeft\":{\"x\":137,\"y\":241},\"fixedTopLeft\":{\"x\":137,\"y\":241},\"shapeType\":\"\"}],\"edges\":[],\"CellSize\":0,\"containers\":{\"0\":[1]},\"crossingCost\":0,\"turnCost\":0,\"nonCenterPortCost\":0}",
+  "fixedResult": "{\"nodes\":[{\"id\":1,\"width\":40,\"height\":40,\"topLeft\":{\"x\":137,\"y\":241},\"fixedTopLeft\":{\"x\":137,\"y\":241},\"shapeType\":\"\"}],\"edges\":[],\"CellSize\":40,\"containers\":{\"0\":[1]},\"crossingCost\":0,\"turnCost\":0,\"nonCenterPortCost\":0}",
+  "cloneWidths": [
+    100,
+    101
+  ],
+  "completedInputUnchanged": true,
+  "canceledInputUnchanged": true,
+  "canceledRun": true,
+  "canceledApply": true,
+  "area": 18000,
+  "objectIdentitiesKept": true,
+  "edgeIdentitiesKept": true,
+  "objects": [
+    [
+      0,
+      0,
+      100,
+      60
+    ],
+    [
+      200,
+      0,
+      100,
+      60
+    ]
+  ],
+  "route": [
+    [
+      100,
+      30
+    ],
+    [
+      200,
+      30
+    ]
+  ]
+}

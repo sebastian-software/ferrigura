@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package routing
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func observeSourceRouterConstructor(t *testing.T, router *ovgEdgeRouter, original []*Route, probes []geo.Point) {
+	t.Helper()
+	g := router.graph
+	type body struct {
+		ID       int64      `json:"id"`
+		Position *geo.Point `json:"position"`
+		Size     [2]float64 `json:"size"`
+	}
+	all := map[*layoutgraph.Node]bool{}
+	active := make([]int64, 0, len(g.Nodes))
+	for _, node := range g.Nodes {
+		all[node] = true
+		active = append(active, node.ID)
+	}
+	edges := make([][2]int64, 0, len(g.Edges))
+	for _, edge := range g.Edges {
+		all[edge.From], all[edge.To] = true, true
+		edges = append(edges, [2]int64{edge.From.ID, edge.To.ID})
+	}
+	vessel := int64(0)
+	members := []int64{}
+	for key, cluster := range g.Clusters {
+		vessel = key.ID
+		for _, node := range cluster.Nodes {
+			members = append(members, node.ID)
+		}
+	}
+	bodies := make([]body, 0, len(all))
+	for node := range all {
+		bodies = append(bodies, body{ID: node.ID, Position: node.TopLeft, Size: [2]float64{node.Width, node.Height}})
+	}
+	slices.SortFunc(bodies, func(a, b body) int { return int(a.ID - b.ID) })
+	order := make([]int, 0, len(router.edges))
+	for _, edge := range router.edges {
+		order = append(order, slices.Index(g.Edges, edge))
+	}
+	routeStates := func(routes []*Route) []map[string]any {
+		result := make([]map[string]any, 0, len(routes))
+		for _, route := range routes {
+			points := make([]geo.Point, 0, len(route.OVGNodes))
+			for _, node := range route.OVGNodes {
+				points = append(points, *node.Point)
+			}
+			result = append(result, map[string]any{
+				"edge": slices.Index(g.Edges, route.GEdge), "points": points,
+				"ports": [2]geo.Point{route.FromPort, route.ToPort},
+			})
+		}
+		return result
+	}
+	pointRoutes := make([][]int, 0, len(probes))
+	for _, point := range probes {
+		slots := []int{}
+		for _, route := range router.routesAtPoint(point) {
+			slots = append(slots, slices.Index(router.routes, route))
+		}
+		pointRoutes = append(pointRoutes, slots)
+	}
+	raw, err := json.Marshal(map[string]any{
+		"flavor": router.flavor, "bodies": bodies, "edges": edges, "active": active,
+		"cluster":  map[string]any{"vessel": vessel, "members": members},
+		"original": routeStates(original), "routes": routeStates(router.routes), "probes": probes,
+		"pointRoutes": pointRoutes, "order": order, "used": router.work.used,
+		"costs": [3]float64{router.turnCost, router.crossingCost, router.nonCenterPortCost},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_ROUTER_CONSTRUCTOR %s\n", raw)
+}

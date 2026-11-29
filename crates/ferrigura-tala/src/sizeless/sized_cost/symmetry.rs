@@ -5,13 +5,11 @@
 //
 // Ported from pinned D2 TALA: internal/placementcost/symmetry.go.
 
-use super::{Bounds, EdgeCost, ScoringChecks, obstruction::ObstructionBounds};
+use super::{Bounds, EdgeCost, ScoreWork, ScoringChecks, obstruction::ObstructionBounds};
 use crate::{Error, NodeGeometry, Point};
 
 #[cfg(test)]
 mod tests;
-
-use super::super::Work;
 
 const MAX_NEIGHBOR_DISTANCE: f64 = 1200.0;
 const CHECK_INTERVAL: usize = 64;
@@ -21,7 +19,7 @@ impl EdgeCost {
         &self,
         node: usize,
         nodes: &[NodeGeometry],
-        work: &mut Work,
+        work: &mut impl ScoreWork,
     ) -> Result<f64, Error> {
         self.symmetry_with_checks(node, nodes, work, ScoringChecks(None))
     }
@@ -30,7 +28,7 @@ impl EdgeCost {
         &self,
         node: usize,
         nodes: &[NodeGeometry],
-        work: &mut Work,
+        work: &mut impl ScoreWork,
         checks: ScoringChecks<'_>,
     ) -> Result<f64, Error> {
         self.symmetry_for_graph_score(node, nodes, work, checks, true)
@@ -40,7 +38,7 @@ impl EdgeCost {
         &self,
         node: usize,
         nodes: &[NodeGeometry],
-        work: &mut Work,
+        work: &mut impl ScoreWork,
         checks: ScoringChecks<'_>,
         restore_children: bool,
     ) -> Result<f64, Error> {
@@ -58,13 +56,13 @@ impl EdgeCost {
         nodes: &[NodeGeometry],
         check_neighbors: bool,
         scan: PairScan<'_>,
-        work: &mut Work,
+        work: &mut impl ScoreWork,
     ) -> Result<f64, Error> {
         scan.check()?;
         let center = Bounds::from(&nodes[node]);
         let mut neighbors = Vec::new();
         let mut seen = vec![false; nodes.len()];
-        work.add(self.adjacency[node].len())?;
+        work.charge(self.adjacency[node].len())?;
         for (slot, edge) in self.adjacency[node].iter().enumerate() {
             scan.at(slot)?;
             let index = edge.neighbor;
@@ -101,7 +99,7 @@ impl EdgeCost {
         nodes: &[NodeGeometry],
         matched: &mut [bool],
         scan: PairScan<'_>,
-        work: &mut Work,
+        work: &mut impl ScoreWork,
     ) -> Result<f64, Error> {
         let body = |id: usize| {
             let n = &nodes[id];
@@ -116,7 +114,7 @@ impl EdgeCost {
             work,
             |ids, bodies, work| {
                 let rays = SymmetryRays::new(bodies);
-                work.add(nodes.len())?;
+                work.charge(nodes.len())?;
                 rays.obstructed(
                     [&self.obstacle_order, &[]],
                     |id| Ok(Some(Bounds::from(&nodes[id]))),
@@ -127,6 +125,7 @@ impl EdgeCost {
         )
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(in super::super) fn edge_length_term(&self, node: usize, edge: f64, symmetry: f64) -> f64 {
         let count = u32::try_from(self.adjacency[node].len()).expect("validated edge count");
         let credit = symmetry * self.cell_size;
@@ -211,14 +210,14 @@ pub(super) fn filter_close_neighbors<T: Copy>(
     Ok(())
 }
 
-pub(super) fn symmetry_pairs<N: Copy + Eq>(
+pub(super) fn symmetry_pairs<N: Copy + Eq, W: ScoreWork>(
     node: N,
     neighbors: &[N],
     matched: &mut [bool],
     scan: PairScan<'_>,
     body: impl Fn(N) -> SymmetryBody<N>,
-    work: &mut Work,
-    mut obstructed: impl FnMut([N; 3], [SymmetryBody<N>; 3], &mut Work) -> Result<bool, Error>,
+    work: &mut W,
+    mut obstructed: impl FnMut([N; 3], [SymmetryBody<N>; 3], &mut W) -> Result<bool, Error>,
 ) -> Result<f64, Error> {
     scan.check()?;
     if neighbors.len() < 2 {
@@ -237,7 +236,7 @@ pub(super) fn symmetry_pairs<N: Copy + Eq>(
         let mut best_score = 0.0;
         for (other, &second) in neighbors.iter().enumerate().skip(slot + 1) {
             scan.at(other - slot - 1)?;
-            work.add(1)?;
+            work.charge(1)?;
             if matched[other] {
                 continue;
             }

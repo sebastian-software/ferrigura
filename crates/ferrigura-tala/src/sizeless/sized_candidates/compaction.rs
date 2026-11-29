@@ -17,8 +17,8 @@ use super::{MAX_OPTIMIZATION_WORK, PlacementOrder, SizedOptimizer, Work};
 use crate::layout_graph::HerdSide;
 use crate::{Error, Graph, NodeGeometry, Point};
 
-const MAX_SIZED_PHASE_WORK: usize = 48_000;
-const MAX_QUIET_SIZED_PASSES: usize = 20;
+pub(super) const MAX_SIZED_PHASE_WORK: usize = 48_000;
+pub(super) const MAX_QUIET_SIZED_PASSES: usize = 20;
 
 /// Returns the boxes immediately after the first size-aware annealing compaction.
 ///
@@ -64,6 +64,7 @@ pub(crate) fn optimize_sized_with_loop_corners(
     )
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn optimize_sized_with_cluster_candidates(
     graph: &Graph,
     seed: i64,
@@ -160,6 +161,37 @@ pub(super) fn run_sized_optimizer(
     optimizer: &mut SizedOptimizer,
     edges: usize,
     compaction_only: bool,
+    observe: impl FnMut(Step, usize, &[NodeGeometry]),
+) -> Result<(), Error> {
+    run_sized_optimizer_with_checks(
+        optimizer,
+        edges,
+        compaction_only,
+        || Ok(()),
+        |optimizer, maintenance| match maintenance {
+            SizedMaintenance::Compact(axis, factor) => optimizer.compact(axis, factor),
+            SizedMaintenance::Join => optimizer.join_distanced_clusters(),
+            SizedMaintenance::SyncHerdFences => {
+                optimizer.scorer.sync_herd_fences(&optimizer.state.nodes);
+                Ok(())
+            }
+        },
+        observe,
+    )
+}
+
+pub(super) enum SizedMaintenance {
+    Compact(Axis, f64),
+    Join,
+    SyncHerdFences,
+}
+
+pub(super) fn run_sized_optimizer_with_checks(
+    optimizer: &mut SizedOptimizer,
+    edges: usize,
+    compaction_only: bool,
+    mut check: impl FnMut() -> Result<(), Error>,
+    mut maintain: impl FnMut(&mut SizedOptimizer, SizedMaintenance) -> Result<(), Error>,
     mut observe: impl FnMut(Step, usize, &[NodeGeometry]),
 ) -> Result<(), Error> {
     let phase = &optimizer.state.phase;
@@ -176,31 +208,41 @@ pub(super) fn run_sized_optimizer(
             cooling = (0.2 / temperature).powf(1.0 / iteration_number(maximum)?);
         }
     }
-    let idle = edges == 0
-        && (0..optimizer.state.nodes.len()).all(|node| optimizer.scorer.nears(node).is_empty());
+    let idle = optimizer.source_idle.unwrap_or_else(|| {
+        edges == 0
+            && (0..optimizer.state.nodes.len()).all(|node| optimizer.scorer.nears(node).is_empty())
+    });
+    maintain(optimizer, SizedMaintenance::SyncHerdFences)?;
     let mut quiet = 0;
     for i in first..end {
-        if idle {
-            if i == first {
-                optimizer.pass(temperature)?;
-            }
-        } else if optimizer.pass(temperature)? {
-            quiet = 0;
+        check()?;
+        let changed = if !idle || i == first {
+            optimizer.pass_with_fences(temperature, &mut |optimizer| {
+                maintain(optimizer, SizedMaintenance::SyncHerdFences)
+            })?
         } else {
-            quiet += 1;
-            if quiet >= MAX_QUIET_SIZED_PASSES {
-                break;
+            false
+        };
+        if !idle {
+            if changed {
+                quiet = 0;
+            } else {
+                quiet += 1;
+                if quiet >= MAX_QUIET_SIZED_PASSES {
+                    break;
+                }
             }
         }
         observe(Step::Pass, i, &optimizer.state.nodes);
         if i % COMPACTION_ITERATION == 0 {
+            check()?;
             let virtual_iteration = first + (i - first) * (iterations - first) / (end - first);
             let remaining = iteration_number(iterations - virtual_iteration)?;
             let factor =
                 (1.0 + 2.0 * (remaining - 30.0) / (0.5 * iteration_number(iterations)?)).max(1.0);
-            optimizer.compact(axis, factor)?;
-            optimizer.join_distanced_clusters()?;
-            optimizer.scorer.sync_herd_fences(&optimizer.state.nodes);
+            maintain(optimizer, SizedMaintenance::Compact(axis, factor))?;
+            maintain(optimizer, SizedMaintenance::Join)?;
+            maintain(optimizer, SizedMaintenance::SyncHerdFences)?;
             observe(Step::Compaction, i, &optimizer.state.nodes);
             if compaction_only {
                 return Ok(());
@@ -212,10 +254,14 @@ pub(super) fn run_sized_optimizer(
     if compaction_only {
         return Err(Error::UnsupportedGraph);
     }
-    optimizer.join_distanced_clusters()?;
-    optimizer.scorer.sync_herd_fences(&optimizer.state.nodes);
+    check()?;
+    maintain(optimizer, SizedMaintenance::Join)?;
+    maintain(optimizer, SizedMaintenance::SyncHerdFences)?;
     for i in 0..if idle { 0 } else { 10 } {
-        let changed = optimizer.pass(0.0)?;
+        check()?;
+        let changed = optimizer.pass_with_fences(0.0, &mut |optimizer| {
+            maintain(optimizer, SizedMaintenance::SyncHerdFences)
+        })?;
         observe(Step::SettlingPass, i, &optimizer.state.nodes);
         if !changed {
             break;
@@ -224,7 +270,7 @@ pub(super) fn run_sized_optimizer(
     Ok(())
 }
 
-fn iteration_number(iterations: usize) -> Result<f64, Error> {
+pub(super) fn iteration_number(iterations: usize) -> Result<f64, Error> {
     u32::try_from(iterations)
         .map(f64::from)
         .map_err(|_| Error::WorkLimit)

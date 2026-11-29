@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/labeling/placement.go (PlaceNewEdges).
 
+use crate::layout_graph::RoutingCluster;
+
 use crate::compound::{EdgeCaptionSelection, PositionedEdgeCaptions, cluster_membership};
 
 use super::{
     Box, Cancellation, ClusterCaptions, Error, Geometry, LabelWork, LayoutGraph, MAX_WORK,
-    NodeObstacle, Placement, Point, RoutedLabel, RoutingCluster, guarded_shared_obstacles,
-    order_selected, reserved_label_box,
+    NodeObstacle, Placement, Point, RoutedLabel, guarded_shared_obstacles, order_selected,
+    reserved_label_box,
 };
 
 const STAGE: &str = "PlaceNewEdgeLabels";

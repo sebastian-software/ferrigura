@@ -9,7 +9,7 @@
 use super::super::precision_compare;
 use super::super::transition::{overlaps_at, within_overlap_prefilter};
 use super::{MAX_OPTIMIZATION_WORK, SizedOptimizer, Work};
-use crate::routing::LoopExtents;
+use crate::layout_graph::geometry::LoopExtents;
 use crate::{Error, NodeGeometry, Point};
 
 const DISTANCE_CELLS: f64 = 3.0;
@@ -215,19 +215,18 @@ fn median(values: &mut [f64]) -> f64 {
 }
 
 fn distance(first: &NodeGeometry, second: &NodeGeometry) -> f64 {
-    let dx = interval_gap(first.x, first.width, second.x, second.width);
-    let dy = interval_gap(first.y, first.height, second.y, second.height);
-    let center_x = ((first.x + first.width / 2.0) - (second.x + second.width / 2.0)).abs()
-        / (first.width + second.width);
-    let center_y = ((first.y + first.height / 2.0) - (second.y + second.height / 2.0)).abs()
-        / (first.height + second.height);
-    euclidean(dx, dy) + (1.0 / 20.0) * center_x.min(center_y)
-}
-
-fn interval_gap(first: f64, first_length: f64, second: f64, second_length: f64) -> f64 {
-    (second - (first + first_length))
-        .max(first - (second + second_length))
-        .max(0.0)
+    crate::layout_graph::geometry::positioned_box_distance(
+        Point {
+            x: first.x,
+            y: first.y,
+        },
+        [first.width, first.height],
+        Point {
+            x: second.x,
+            y: second.y,
+        },
+        [second.width, second.height],
+    )
 }
 
 fn euclidean(dx: f64, dy: f64) -> f64 {

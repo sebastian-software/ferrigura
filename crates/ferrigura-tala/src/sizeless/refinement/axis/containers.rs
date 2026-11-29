@@ -5,7 +5,8 @@ use std::cell::Cell;
 
 use super::{Bounds, CONNECTED_NODE_GAP};
 use crate::NodeGeometry;
-use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
+use crate::context::{Cancellation, Cancelled};
+use crate::placement_cost::poll::ScoringPoll;
 
 const CENTER_PORT_MULTIPLIER: f64 = 0.04287499999999999;
 
@@ -19,7 +20,7 @@ pub(super) fn container_alignment_cost<E>(
     scope: impl Fn(usize) -> Option<ContainerScope>,
     mut non_center_port_cost: impl FnMut() -> Result<f64, E>,
     cancellation: Cancellation<'_>,
-    map_cancellation: impl Fn(WorkError) -> E,
+    map_cancellation: impl Fn(Cancelled) -> E,
 ) -> Result<f64, E> {
     let poll = ScoringPoll::new(cancellation).map_err(&map_cancellation)?;
     let mut total = 0.0;

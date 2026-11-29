@@ -495,7 +495,7 @@ fn estimated_route_cost<'a>(
         + CROSSING_MULTIPLIER * crossings as f64)
 }
 
-fn cost_by_turns(mut turns: usize) -> f64 {
+pub(crate) fn cost_by_turns(mut turns: usize) -> f64 {
     let mut multiplier = 1.0;
     let mut power = TURN_PENALTY;
     // Go's integer exponent uses repeated squaring. Its power-of-two

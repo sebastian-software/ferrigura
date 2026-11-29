@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"fmt"
+	"math"
+)
+
+func observeEmptyGraphCosts(graph *Graph) {
+	fmt.Printf("TALA_SOURCE_COMBINE_ENTITIES [\"empty graph costs\",\"%016x\",\"%016x\"]\n",
+		math.Float64bits(graph.area()), math.Float64bits(graph.nonCenterPortCostValue()))
+}

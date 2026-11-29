@@ -1,0 +1,486 @@
+package placement
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotQuarterKey struct{}
+
+type pilotQuarterContext struct {
+	context.Context
+	cancelAt, polls int
+	nodes           []*layoutgraph.Node
+	transitions     []map[string]any
+	axisPolls       [][2]int
+	cluster         *layoutgraph.Cluster
+	cancelOnTurn    bool
+	maxClusterWidth float64
+}
+
+func (c *pilotQuarterContext) Err() error {
+	c.polls++
+	if c.cluster != nil && c.cluster.Arrangement == layoutgraph.Row {
+		c.maxClusterWidth = max(c.maxClusterWidth, c.cluster.Vessel.Width)
+		if c.cancelOnTurn {
+			return context.Canceled
+		}
+	}
+	if c.polls == c.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func pilotQuarterOrigins(nodes []*layoutgraph.Node) []any {
+	origins := []any{}
+	for _, node := range nodes {
+		if node.TopLeft == nil {
+			origins = append(origins, nil)
+		} else {
+			origins = append(origins, map[string]float64{"x": node.TopLeft.X, "y": node.TopLeft.Y})
+		}
+	}
+	return origins
+}
+
+func pilotQuarterCompaction(ctx context.Context, graph *layoutgraph.Graph, options compactionOptions) error {
+	record, _ := ctx.Value(pilotQuarterKey{}).(*pilotQuarterContext)
+	if record == nil {
+		return compaction(ctx, graph, options)
+	}
+	before := pilotQuarterOrigins(record.nodes)
+	if graph.CellSize != 1 {
+		panic("expected unit grid in orientation transition")
+	}
+	start := record.polls
+	err := compaction(ctx, graph, options)
+	record.axisPolls = append(record.axisPolls, [2]int{start, record.polls})
+	if err != nil {
+		return err
+	}
+	axis := "vertical"
+	if options.axis.isHorizontal() {
+		axis = "horizontal"
+	}
+	record.transitions = append(record.transitions, map[string]any{
+		"axis": axis, "before": before, "after": pilotQuarterOrigins(record.nodes),
+	})
+	return nil
+}
+
+func TestPilotSourceContainerQuarterTurn(t *testing.T) {
+	type configuration struct {
+		fixture      containerOrientationFixture
+		trial        *OrientationTrial
+		obstacle     bool
+		cancelAt     int
+		limit        int64
+		preflight    *layoutgraph.Graph
+		watchCluster *layoutgraph.Cluster
+		cancelOnTurn bool
+		restore      bool
+		measure      bool
+	}
+	run := func(name string, cfg configuration) (int64, int, [][2]int) {
+		t.Helper()
+		graph, root := cfg.fixture.graph, cfg.fixture.root
+		nodes := []*layoutgraph.Node{}
+		seen := map[*layoutgraph.Node]bool{}
+		include := func(n *layoutgraph.Node) {
+			if n != nil && !seen[n] {
+				nodes = append(nodes, n)
+				seen[n] = true
+			}
+		}
+		for _, n := range graph.Nodes {
+			include(n)
+		}
+		include(root)
+		for owner, children := range graph.Containers {
+			include(owner)
+			for _, n := range children {
+				include(n)
+			}
+		}
+		for _, cluster := range graph.Clusters {
+			include(cluster.Vessel)
+			for _, n := range cluster.Nodes {
+				include(n)
+			}
+		}
+		if cfg.preflight != nil {
+			for _, n := range cfg.preflight.Nodes {
+				include(n)
+			}
+		}
+		slices.SortFunc(nodes, func(a, b *layoutgraph.Node) int { return cmp.Compare(a.ID, b.ID) })
+		slots := map[*layoutgraph.Node]int{}
+		for i, n := range nodes {
+			slots[n] = i
+		}
+		activeEdges := append([]*layoutgraph.Edge(nil), graph.Edges...)
+		edges := append([]*layoutgraph.Edge(nil), activeEdges...)
+		for _, n := range nodes {
+			for _, edge := range n.Edges {
+				if !slices.Contains(edges, edge) {
+					edges = append(edges, edge)
+				}
+			}
+		}
+		if cfg.preflight != nil {
+			for _, edge := range cfg.preflight.Edges {
+				if !slices.Contains(edges, edge) {
+					edges = append(edges, edge)
+				}
+			}
+		}
+		rawEdges := []map[string]any{}
+		for i, e := range edges {
+			e.ID = layoutgraph.EntityID(1000 + i)
+			rawEdges = append(rawEdges, map[string]any{"id": e.ID, "from": e.From.ID, "to": e.To.ID,
+				"arrows": [2]string{string(e.SourceArrowhead), string(e.TargetArrowhead)}})
+		}
+		localEdges := []int{}
+		for i := range activeEdges {
+			localEdges = append(localEdges, i)
+		}
+		rawNodes := []map[string]any{}
+		loops, desired := [][2]any{}, [][2]any{}
+		for i, n := range nodes {
+			var parent, origin any
+			if n.Container != nil {
+				parent = n.Container.ID
+			}
+			if n.TopLeft != nil {
+				origin = [2]float64{n.TopLeft.X, n.TopLeft.Y}
+			}
+			nears := []layoutgraph.EntityID{}
+			for near := range n.Nears {
+				nears = append(nears, near.ID)
+			}
+			slices.Sort(nears)
+			rawNodes = append(rawNodes, map[string]any{"id": n.ID, "parent": parent, "topLeft": origin, "width": n.Width, "height": n.Height,
+				"fixed": n.FixedTopLeft != nil, "active": slices.Contains(graph.Nodes, n), "ownsGraph": n.Graph != nil,
+				"isContainer": n.IsContainer(), "table": n.IsTable(), "forceHierarchy": n.ForceHierarchy, "nears": nears})
+			if len(n.LoopOffsets) > 0 {
+				loops = append(loops, [2]any{i, [4]float64{n.LoopOffsets[geo.Left], n.LoopOffsets[geo.Top], n.LoopOffsets[geo.Right], n.LoopOffsets[geo.Bottom]}})
+			}
+			if n.DesiredWidth != nil || n.DesiredHeight != nil {
+				desired = append(desired, [2]any{i, [2]*float64{n.DesiredWidth, n.DesiredHeight}})
+			}
+		}
+		containers, directions := [][2]any{}, [][2]any{}
+		directionName := map[geo.Orientation]string{geo.Left: "Left", geo.Right: "Right", geo.Top: "Top", geo.Bottom: "Bottom"}
+		clusters := []map[string]any{}
+		clusterState := func() [][3]any {
+			result := [][3]any{}
+			for _, node := range nodes {
+				if c := graph.Clusters[node]; c != nil {
+					result = append(result, [3]any{c.Arrangement, c.DesiredArrangement, c.Padding})
+				}
+			}
+			return result
+		}
+		for _, owner := range append([]*layoutgraph.Node{nil}, nodes...) {
+			if children, ok := graph.Containers[owner]; ok {
+				var id any
+				if owner != nil {
+					id = owner.ID
+				}
+				ids := []layoutgraph.EntityID{}
+				for _, n := range children {
+					ids = append(ids, n.ID)
+				}
+				containers = append(containers, [2]any{id, ids})
+			}
+			if direction, ok := graph.Directions[owner]; ok {
+				var slot any
+				if owner != nil {
+					slot = slots[owner]
+				}
+				directions = append(directions, [2]any{slot, directionName[direction]})
+			}
+			if c := graph.Clusters[owner]; c != nil {
+				members := []int{}
+				for _, n := range c.Nodes {
+					members = append(members, slots[n])
+				}
+				cluster := map[string]any{"vessel": slots[c.Vessel], "members": members, "arrangement": c.Arrangement,
+					"desired": c.DesiredArrangement, "padding": c.Padding}
+				if cfg.measure {
+					slot := func(node *layoutgraph.Node) any {
+						if node == nil {
+							return nil
+						}
+						return slots[node]
+					}
+					abductions := [][2]any{}
+					for _, entry := range c.EdgeAbductions {
+						abductions = append(abductions, [2]any{slices.Index(edges, entry.Edge),
+							[4]any{slot(entry.OriginallyFrom), slot(entry.OriginallyTo), slot(entry.CurrentFrom), slot(entry.CurrentTo)}})
+					}
+					cluster["abductions"] = abductions
+					cluster["container"] = slot(c.Container)
+					cluster["owned"] = c.Graph == graph
+				}
+				clusters = append(clusters, cluster)
+			}
+		}
+		trialState := func() any {
+			if cfg.trial == nil {
+				return nil
+			}
+			return map[string]bool{
+				"turnSources": cfg.trial.TurnSources, "sourceEligible": cfg.trial.SourceEligible,
+				"distinctDirections": cfg.trial.DistinctDirections, "directionEligible": cfg.trial.DirectionEligible,
+			}
+		}
+		oldOrigins := pilotQuarterOrigins(nodes)
+		oldClusters := clusterState()
+		var oldCluster layoutgraph.Cluster
+		var beforeFootprint [2]float64
+		if cfg.measure {
+			oldCluster = *cfg.watchCluster
+			beforeFootprint[0], beforeFootprint[1] = orientationFootprintSize(graph, root)
+		}
+		var initial map[*layoutgraph.Node]containerOrientationNodeState
+		if cfg.restore {
+			initial = captureContainerOrientationNodes(nodes)
+		}
+		input := map[string]any{
+			"graph": map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+			"root":  slots[root], "directions": directions, "localEdges": localEdges, "cell": graph.CellSize, "obstacles": cfg.obstacle,
+			"trial": trialState(), "cancelAt": cfg.cancelAt, "limit": cfg.limit, "clusters": clusters, "loopOffsets": loops, "desiredSizes": desired,
+		}
+		preflight := cfg.preflight
+		if preflight == nil {
+			preflight = graph
+		} else {
+			slots := []int{}
+			for _, e := range preflight.Edges {
+				slots = append(slots, slices.Index(edges, e))
+			}
+			input["preflightEdges"] = slots
+		}
+		if cfg.watchCluster != nil {
+			input["watchCluster"] = slots[cfg.watchCluster.Vessel]
+			input["cancelOnTurn"] = cfg.cancelOnTurn
+		}
+		if cfg.restore {
+			input["verifyRestoration"] = true
+		}
+		if cfg.measure {
+			input["measureFootprint"] = true
+		}
+		record := &pilotQuarterContext{Context: context.Background(), cancelAt: cfg.cancelAt, nodes: nodes, transitions: []map[string]any{},
+			cluster: cfg.watchCluster, cancelOnTurn: cfg.cancelOnTurn}
+		ctx := context.WithValue(record, pilotQuarterKey{}, record)
+		if cfg.trial != nil {
+			ctx = WithOrientationTrial(ctx, cfg.trial)
+		}
+		ctx, err := orientationContext(ctx, preflight)
+		var guard *limits.WorkGuard
+		if err == nil {
+			guard, err = limits.NewWorkGuard(ctx, "PlacementTransactions", cfg.limit)
+		}
+		if err == nil {
+			ctx = layoutgraph.ContextWithTransactionWorkGuard(ctx, guard)
+			obstacles := []geo.Box{}
+			if cfg.obstacle {
+				obstacles = append(obstacles, geo.Box{TopLeft: geo.NewPoint(0, 1000), Width: 100, Height: 100})
+			}
+			err = orientSourceInterior(ctx, graph, root, obstacles)
+		}
+		var failure any
+		if err != nil {
+			if strings.Contains(err.Error(), "canceled") {
+				failure = "cancelled"
+			} else if strings.Contains(err.Error(), "exceeds limit") {
+				failure = "limit"
+			} else {
+				t.Fatal(err)
+			}
+		}
+		input["transitions"] = record.transitions
+		outOrigins := pilotQuarterOrigins(nodes)
+		outClusters := clusterState()
+		sizes := [][2]float64{}
+		for _, n := range nodes {
+			sizes = append(sizes, [2]float64{n.Width, n.Height})
+		}
+		work := int64(0)
+		if guard != nil {
+			work = guard.Used()
+		}
+		expected := map[string]any{
+			"origins": outOrigins, "sizes": sizes, "clusters": outClusters, "cell": graph.CellSize,
+			"turned": !reflect.DeepEqual(oldOrigins, outOrigins) || !reflect.DeepEqual(oldClusters, outClusters),
+			"trial":  trialState(), "transitions": len(record.transitions), "work": work, "polls": record.polls, "failure": failure,
+		}
+		if cfg.watchCluster != nil {
+			expected["maximumClusterWidth"] = record.maxClusterWidth
+		}
+		if cfg.restore {
+			assertContainerOrientationNodesRestored(t, initial)
+			if cfg.measure && (graph.Clusters[cfg.watchCluster.Vessel] != cfg.watchCluster || !reflect.DeepEqual(oldCluster, *cfg.watchCluster)) {
+				t.Fatal("cluster storage or state changed during rollback")
+			}
+			expected["restoredStorage"] = true
+		}
+		if cfg.measure {
+			width, height := orientationFootprintSize(graph, root)
+			expected["footprint"] = [2][2]float64{beforeFootprint, {width, height}}
+		}
+		packet, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_CONTAINER_QUARTER_TURN %s\n", packet)
+		return work, record.polls, record.axisPolls
+	}
+	const full = limits.MaxEngineWorkUnits
+	row := []geo.Point{{X: 0, Y: 0}, {X: 400, Y: 0}, {X: 800, Y: 0}}
+	column := []geo.Point{{X: 0, Y: 0}, {X: 0, Y: 400}, {X: 0, Y: 800}}
+	for _, direction := range []geo.Orientation{geo.Bottom, geo.Top} {
+		for _, reverse := range []bool{false, true} {
+			f := newContainerOrientationFixture(t, direction, row, reverse)
+			run(fmt.Sprintf("vertical-quarter-turn-%v-%t", direction, reverse), configuration{fixture: f, limit: full})
+		}
+	}
+	for _, direction := range []geo.Orientation{geo.Left, geo.Right} {
+		for _, enabled := range []bool{false, true} {
+			f := newContainerOrientationFixture(t, direction, column, false)
+			run(fmt.Sprintf("optional-horizontal-quarter-turn-%v-%t", direction, enabled), configuration{fixture: f, limit: full, trial: &OrientationTrial{TurnSources: enabled}})
+		}
+	}
+	for _, name := range []string{"already-down", "already-up", "no-internal-edges", "surrounding-left", "surrounding-right", "local-direction", "fixed", "loop-envelope", "boundary-near", "ancestor-obstacle", "parallel-boundary", "inbound-boundary", "overflow-footprint"} {
+		positions := row
+		if name == "already-down" || name == "already-up" {
+			positions = column
+		}
+		f := newContainerOrientationFixture(t, geo.Bottom, positions, name == "already-up")
+		switch name {
+
+		case "no-internal-edges":
+			f.graph.ReplaceEdgesUnchecked(nil)
+		case "surrounding-left":
+			f.graph.Directions[nil] = geo.Left
+		case "surrounding-right":
+			f.graph.Directions[nil] = geo.Right
+		case "local-direction":
+			f.graph.Directions[f.root] = geo.Right
+		case "fixed":
+			f.nodes[0].FixedTopLeft = f.nodes[0].TopLeft.Copy()
+		case "loop-envelope":
+			f.nodes[0].LoopOffsets = map[geo.Orientation]float64{geo.Right: 80}
+		case "boundary-near":
+			f.nodes[0].Nears[f.root.Edges[0].To] = struct{}{}
+		case "parallel-boundary":
+			for _, e := range append([]*layoutgraph.Edge(nil), f.root.Edges...) {
+				e.Reconnect(f.root.Edges[0].To, true)
+			}
+		case "inbound-boundary":
+			f.root.Edges[0].SourceArrowhead = "triangle"
+			f.root.Edges[0].TargetArrowhead = ""
+		case "overflow-footprint":
+			w := 31000.0
+			f.root.DesiredWidth = &w
+		}
+		run(name, configuration{fixture: f, limit: full, obstacle: name == "ancestor-obstacle"})
+	}
+
+	for _, width := range []float64{100, 500, 1000} {
+		f, cluster := newClusterContainerOrientationFixture(t, width)
+		cfg := configuration{fixture: f, limit: full}
+		if width >= 500 {
+			cfg.measure = true
+			cfg.watchCluster = cluster
+			cfg.restore = width == 1000
+		}
+		run(fmt.Sprintf("arrangement-and-area-budget-%g", width), cfg)
+	}
+	tall := newContainerOrientationFixture(t, geo.Bottom, []geo.Point{{X: 0, Y: 0}, {X: 160, Y: 0}, {X: 320, Y: 0}}, false)
+	for _, node := range tall.nodes {
+		node.Width = 40
+		node.Height = 350
+	}
+	run("upright-boxes-require-real-axis-expansion", configuration{fixture: tall, limit: full})
+
+	passed := func() containerOrientationFixture { return newContainerOrientationFixture(t, geo.Bottom, row, false) }
+	used, total, axes := run("late-cancellation-and-limit-baseline", configuration{fixture: passed(), limit: full})
+	for _, at := range []int{1, 3, 7, 11, total - 1, total, total + 1} {
+		run(fmt.Sprintf("quarter-turn-cancellation-%d", at), configuration{fixture: passed(), limit: full, cancelAt: at})
+	}
+	for i, polls := range axes {
+		for _, at := range []int{polls[0] + 1, (polls[0] + polls[1]) / 2, polls[1]} {
+			run(fmt.Sprintf("quarter-turn-axis-%d-cancellation-%d", i, at), configuration{fixture: passed(), limit: full, cancelAt: at})
+		}
+	}
+	for _, cap := range []int64{used - 1, used} {
+		run(fmt.Sprintf("quarter-turn-bound-%d", cap), configuration{fixture: passed(), limit: cap})
+	}
+
+	for _, candidate := range []struct {
+		name   string
+		width  float64
+		cancel bool
+	}{
+		{"cancel-turned-cluster", 100, true},
+		{"oversized-turned-cluster", 16000, false},
+		{"container-padding-overflow", 14950, false},
+	} {
+		f, cluster := newClusterContainerOrientationFixture(t, candidate.width)
+		run(candidate.name, configuration{fixture: f, limit: full, watchCluster: cluster, cancelOnTurn: candidate.cancel, restore: true})
+	}
+	near := passed()
+	near.root.Edges[2].Reconnect(near.root.Edges[0].To, true)
+	near.nodes[0].Nears[near.nodes[1]] = struct{}{}
+	near.nodes[1].Nears[near.nodes[0]] = struct{}{}
+	run("two-destinations-and-internal-nears", configuration{fixture: near, limit: full})
+	reversed := passed()
+	for _, edge := range slices.Clone(reversed.root.Edges) {
+		destination := edge.To
+		edge.Reconnect(destination, false)
+		edge.Reconnect(reversed.root, true)
+		edge.SourceArrowhead = "triangle"
+		edge.TargetArrowhead = ""
+	}
+	run("reversed-semantic-boundary-arrows", configuration{fixture: reversed, limit: full})
+	opposing := newContainerOrientationFixture(t, geo.Bottom, []geo.Point{{X: 0, Y: 0}, {X: 0, Y: 400}, {X: 400, Y: 0}, {X: 400, Y: 400}}, false)
+	opposing.graph.ReplaceEdgesUnchecked(nil)
+	for _, endpoints := range [][2]int{{0, 1}, {3, 2}, {0, 2}} {
+		opposing.graph.Connect(opposing.nodes[endpoints[0]], opposing.nodes[endpoints[1]]).TargetArrowhead = "triangle"
+	}
+	run("opposing-vertical-incidence", configuration{fixture: opposing, limit: full, restore: true})
+	parallel := newContainerOrientationFixture(t, geo.Bottom, []geo.Point{{X: 0, Y: 0}, {X: 0, Y: 400}, {X: 400, Y: 0}}, false)
+	parallel.graph.ReplaceEdgesUnchecked(nil)
+	parallel.graph.Connect(parallel.nodes[0], parallel.nodes[1]).TargetArrowhead = "triangle"
+	for range 20 {
+		parallel.graph.Connect(parallel.nodes[0], parallel.nodes[2]).TargetArrowhead = "triangle"
+	}
+	run("parallel-incidence-counts-once", configuration{fixture: parallel, limit: full, restore: true})
+	whole := layoutgraph.NewGraph()
+	sibling := layoutgraph.NewNode(200, 100, 60)
+	sibling.TopLeft = geo.NewPoint(3000, 0)
+	whole.AddNewNodeToContainer(nil, sibling)
+	whole.Connect(sibling, sibling).TargetArrowhead = "triangle"
+	run("sibling-loop", configuration{fixture: passed(), limit: full, preflight: whole, restore: true})
+	whole.ReplaceEdgesUnchecked(nil)
+	run("without-sibling-loop", configuration{fixture: passed(), limit: full, preflight: whole})
+	run("canceled-orientation-preflight", configuration{fixture: passed(), limit: full, cancelAt: 1, restore: true})
+	hidden, cluster := newClusterContainerOrientationFixture(t, 100)
+	member := cluster.Nodes[0]
+	hidden.graph.Connect(member, member).TargetArrowhead = "triangle"
+	run("hidden-member-loop", configuration{fixture: hidden, limit: full, watchCluster: cluster, restore: true})
+}

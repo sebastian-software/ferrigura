@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MPL-2.0
+package placementcost
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+var sourceInlineTrial, sourceInlineProfile, sourceInlineIndex int
+
+func observeSourceInlineScore(node *layoutgraph.Node, score float64, polls int, canceled []int) {
+	if canceled == nil {
+		canceled = []int{}
+	}
+	fields := []any{sourceInlineTrial, sourceInlineProfile, fmt.Sprint(node.ID), sourceInlineIndex,
+		fmt.Sprintf("%016x", math.Float64bits(score)), polls, canceled}
+	record, err := json.Marshal(fields)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_SOURCE_SCORING_INLINE %s\n", record)
+	sourceInlineIndex++
+}

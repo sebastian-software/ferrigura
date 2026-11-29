@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::{Direction, LayoutGraph, TreePreprocess, Work};
-use crate::{Error, Point, quality::Box};
+use crate::{Error, Point, geometry::Box};
 
 const SIBLING_SPACING: f64 = 50.0;
 pub(super) const PARENT_SPACING: f64 = 100.0;

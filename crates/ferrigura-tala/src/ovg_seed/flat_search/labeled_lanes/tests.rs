@@ -1,6 +1,6 @@
-use super::super::Appearance;
 use super::super::shortcut::length;
 use super::*;
+use crate::layout_graph::Appearance;
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedLabel};
 
 fn points(coordinates: &[[f64; 2]]) -> Vec<Point> {

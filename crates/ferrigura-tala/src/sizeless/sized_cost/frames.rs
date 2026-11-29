@@ -3,22 +3,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde::Deserialize;
-
 use super::node_scorer::ScoringChecks;
 use super::{Bounds, IncidentEdge, measured_center};
-use crate::sizeless::{FrameAbduction, RelativeBody};
-use crate::{Error, NodeGeometry, Point, valid_dimension};
+use crate::layout_graph::placement_frames::{FrameAbduction, FrameDescendant, RelativeBody};
+use crate::{Error, NodeGeometry, Point};
 
 mod symmetry;
-
-#[derive(Deserialize)]
-pub struct FrameDescendant {
-    pub owner: usize,
-    pub parent: i64,
-    pub body: RelativeBody,
-    pub neighbors: Vec<i64>,
-}
 
 #[derive(Clone, Copy)]
 pub(super) struct Body {
@@ -164,12 +154,7 @@ impl FrameCosts {
         }
         for child in descendants {
             let body = child.body;
-            if child.owner >= frames.len()
-                || !body.position.x.is_finite()
-                || !body.position.y.is_finite()
-                || !valid_dimension(body.width)
-                || !valid_dimension(body.height)
-            {
+            if child.owner >= frames.len() || !body.has_valid_geometry() {
                 return Err(Error::InvalidGraph);
             }
             frames[child.owner] = true;
@@ -251,6 +236,7 @@ impl FrameCosts {
         })
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn positioned(
         adjacency: &[Vec<IncidentEdge>],
         order: &[usize],
@@ -299,6 +285,7 @@ impl FrameCosts {
         })
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn add_positioned_term_reads(&self, frame: usize, reads: &mut Vec<usize>) {
         for edge in &self.connections[frame] {
             reads.extend([edge.start.frame, edge.end.frame]);
@@ -306,6 +293,7 @@ impl FrameCosts {
         self.add_positioned_symmetry_reads(frame, reads);
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn restored(&self) -> bool {
         self.restored
     }

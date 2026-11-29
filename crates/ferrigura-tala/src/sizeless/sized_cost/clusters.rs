@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/placementcost/{cluster,edge_length}.go.
 
 use super::{Bounds, opposite};
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::{NodeGeometry, Point};
 
 /// One ordinary cluster endpoint restored for placement scoring. The vessel
@@ -18,6 +18,7 @@ pub(crate) struct ClusterLink {
     pub other_external: Option<usize>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::sizeless) struct ClusterScoringGeometry {
     vessel: usize,
@@ -28,6 +29,7 @@ pub(in crate::sizeless) struct ClusterScoringGeometry {
 }
 
 impl ClusterLink {
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn scoring_geometry(self) -> ClusterScoringGeometry {
         ClusterScoringGeometry {
             vessel: self.vessel,

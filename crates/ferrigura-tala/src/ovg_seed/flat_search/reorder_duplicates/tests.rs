@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use crate::limits::CancelReason;
 
-use super::super::Appearance;
 use super::*;
+use crate::layout_graph::Appearance;
 
 fn edge(owners: [usize; 2]) -> OrdinaryEdge {
     OrdinaryEdge {

@@ -1,0 +1,92 @@
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func observeEngineOverlap(t *testing.T, result *layoutgraph.Graph) error {
+	t.Helper()
+	err := checkOverlap(result)
+	emitEngineGraphCheck(t, nil, result, err)
+	return err
+}
+
+func observeEngineContainers(t *testing.T, start, result *layoutgraph.Graph) error {
+	t.Helper()
+	err := checkContainers(start, result)
+	emitEngineGraphCheck(t, start, result, err)
+	return err
+}
+
+func observeEngineContainerSizes(t *testing.T, result *layoutgraph.Graph) error {
+	t.Helper()
+	err := checkContainersSizes(result)
+	emitEngineGraphCheck(t, nil, result, err)
+	return err
+}
+
+func emitEngineGraphCheck(t *testing.T, start, result *layoutgraph.Graph, check error) {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{
+		"test": t.Name(), "start": engineAssertionGraph(start), "result": engineAssertionGraph(result), "accepted": check == nil,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_ENGINE_GRAPH_CHECK %s\n", data)
+}
+
+func engineAssertionGraph(g *layoutgraph.Graph) any {
+	if g == nil {
+		return nil
+	}
+	nodes := make([]map[string]any, 0, len(g.Nodes))
+	shapeTypes := make([][2]any, 0, len(g.Nodes))
+	for _, node := range g.Nodes {
+		var parent any
+		if node.Container != nil {
+			parent = node.Container.ID
+		}
+		nodes = append(nodes, map[string]any{
+			"id": node.ID, "parent": parent, "topLeft": node.TopLeft,
+			"width": node.Width, "height": node.Height, "fixed": false, "table": node.IsTable(),
+			"isContainer": node.IsContainer(), "forceHierarchy": false, "nears": []int{}, "active": true, "ownsGraph": node.Graph != nil,
+		})
+		shapeTypes = append(shapeTypes, [2]any{node.ID, node.ShapeType()})
+	}
+	var owners []*layoutgraph.Node
+	for owner := range g.Containers {
+		owners = append(owners, owner)
+	}
+	sort.Slice(owners, func(i, j int) bool {
+		switch {
+		case owners[i] == nil:
+			return owners[j] != nil
+		case owners[j] == nil:
+			return false
+		default:
+			return owners[i].ID < owners[j].ID
+		}
+	})
+	containers := make([][2]any, 0, len(owners))
+	for _, owner := range owners {
+		var parent any
+		if owner != nil {
+			parent = owner.ID
+		}
+		children := make([]layoutgraph.EntityID, 0, len(g.Containers[owner]))
+		for _, child := range g.Containers[owner] {
+			children = append(children, child.ID)
+		}
+		containers = append(containers, [2]any{parent, children})
+	}
+	return map[string]any{
+		"graph":      map[string]any{"nodes": nodes, "edges": []int{}, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": true},
+		"shapeTypes": shapeTypes,
+	}
+}

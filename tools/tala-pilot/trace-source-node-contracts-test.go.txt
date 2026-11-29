@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func observeSourceNodeContract(name string, value any) {
+	line, err := json.Marshal([]any{name, value})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_NODE_CONTRACT %s\n", line)
+}
+
+func optionalNodeContractID(node *Node) any {
+	if node == nil {
+		return nil
+	}
+	return node.ID
+}

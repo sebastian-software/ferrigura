@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type balanceTraceContext struct {
+	context.Context
+	cancelAt, polls int
+}
+
+func (c *balanceTraceContext) Err() error {
+	c.polls++
+	if c.cancelAt != 0 && c.polls >= c.cancelAt {
+		return context.Canceled
+	}
+	return c.Context.Err()
+}
+
+type balanceTraceFixture struct {
+	name    string
+	boxes   [][4]float64
+	edges   [][2]int
+	columns []int
+}
+
+func captureBalanceTrace(t *testing.T, fixture balanceTraceFixture, limit int64, cancelAt int) {
+	t.Helper()
+	graph := layoutgraph.NewGraph()
+	nodes := []map[string]any{}
+	edges := []map[string]any{}
+	for index, box := range fixture.boxes {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(index+1), box[2], box[3])
+		node.TopLeft = geo.NewPoint(box[0], box[1])
+		graph.AddNodeUnchecked(node)
+		nodes = append(nodes, map[string]any{"id": node.ID, "parent": nil, "fixed": false, "topLeft": *node.TopLeft, "width": box[2], "height": box[3], "isContainer": false, "table": false, "forceHierarchy": false, "active": true, "ownsGraph": true, "nears": []int{}})
+	}
+	for index, endpoints := range fixture.edges {
+		from, to := graph.Nodes[endpoints[0]], graph.Nodes[endpoints[1]]
+		edge := graph.Connect(from, to)
+		edge.ID = layoutgraph.EntityID(index + 1)
+		edges = append(edges, map[string]any{"id": edge.ID, "from": from.ID, "to": to.ID, "arrows": [2]string{}})
+	}
+	for _, index := range fixture.columns {
+		column := 0
+		graph.Edges[index].FromTableColumnIndex = &column
+	}
+	ctx := &balanceTraceContext{Context: context.Background(), cancelAt: cancelAt}
+	guard, err := limits.NewWorkGuard(ctx, "BalanceSymmetryTransactions", limit)
+	if err == nil {
+		err = BalanceSymmetry(layoutgraph.ContextWithTransactionWorkGuard(ctx, guard), graph)
+	}
+	used := int64(0)
+	if guard != nil {
+		used = guard.Used()
+	}
+	status := "ok"
+	switch {
+	case errors.Is(err, context.Canceled):
+		status = "cancelled"
+	case err != nil && strings.Contains(err.Error(), "work exceeds limit"):
+		status = "work limit"
+	case err != nil:
+		t.Fatalf("%s: %v", fixture.name, err)
+	}
+	geometry := [][2]string{}
+	for _, node := range graph.Nodes {
+		geometry = append(geometry, [2]string{fmt.Sprintf("%016x", math.Float64bits(node.TopLeft.X)), fmt.Sprintf("%016x", math.Float64bits(node.TopLeft.Y))})
+	}
+	columns := fixture.columns
+	if columns == nil {
+		columns = []int{}
+	}
+	request := map[string]any{"graph": map[string]any{"nodes": nodes, "edges": edges, "containers": []int{}, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false}, "columns": columns, "cancelAt": cancelAt, "limit": limit}
+	expected := map[string]any{"status": status, "positions": geometry, "work": used, "polls": ctx.polls}
+	packet, err := json.Marshal(map[string]any{"name": fmt.Sprintf("%s/%d/%d", fixture.name, limit, cancelAt), "input": request, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_BALANCE_SYMMETRY %s\n", packet)
+}
+
+func TestPilotSourceBalanceSymmetry(t *testing.T) {
+	row := balanceTraceFixture{"centerline", [][4]float64{{300, 400, 80, 60}, {0, 220, 80, 60}, {250, 200, 80, 100}, {375, 220, 80, 60}}, [][2]int{{0, 1}, {0, 2}, {0, 3}}, nil}
+	column := row
+	column.name = "transposed-centerline"
+	column.boxes = append([][4]float64(nil), row.boxes...)
+	for i, data := range row.boxes {
+		column.boxes[i] = [4]float64{data[1], data[0], data[3], data[2]}
+	}
+	both := balanceTraceFixture{"two-hubs", [][4]float64{{0, 40, 10, 10}, {100, 0, 10, 10}, {100, 100, 10, 10}, {2000, 40, 10, 10}, {2100, 0, 10, 10}, {2100, 100, 10, 10}}, [][2]int{{0, 1}, {0, 2}, {3, 4}, {3, 5}}, nil}
+	skip := both
+	skip.name = "one-hub-with-column-edges"
+	skip.columns = []int{2, 3}
+	opposite := balanceTraceFixture{"opposite-sides", [][4]float64{{0, 0, 40, 40}, {-160, 0, 40, 40}, {160, 0, 40, 40}}, [][2]int{{0, 1}, {0, 2}}, nil}
+	for _, fixture := range []balanceTraceFixture{row, column, both, skip, opposite, {name: "empty"}} {
+		captureBalanceTrace(t, fixture, 1_000_000, 0)
+	}
+	for _, limit := range []int64{0, 1, 32, 64, 75, 93, 128, 192, 256, 400, 512, 768, 1024} {
+		captureBalanceTrace(t, both, limit, 0)
+	}
+	for _, stop := range []int{1, 2, 3, 4, 6, 10, 12, 20, 24, 30, 38, 40, 48, 52, 60, 68, 80, 96} {
+		captureBalanceTrace(t, both, 1_000_000, stop)
+	}
+}

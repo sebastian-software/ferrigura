@@ -1,0 +1,146 @@
+package packing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+func TestFerriguraSourcePackingStage(t *testing.T) {
+	for _, name := range []string{"canvas", "caption-pair", "caption-icon", "oversized", "near", "width-reserved", "width-penalty", "height-reserved", "grid", "grid-unequal", "frame-oval", "frame-circle", "fixed-child", "cluster-vessel", "sequence-vessel", "cluster-rollback"} {
+		t.Run(name, func(t *testing.T) {
+			graph := layoutgraph.NewGraph()
+			var root *layoutgraph.Node
+			grouped := name == "cluster-vessel" || name == "sequence-vessel" || name == "cluster-rollback"
+			if !grouped && name != "canvas" && name != "caption-pair" && name != "caption-icon" && name != "oversized" && name != "near" {
+				root = layoutgraph.NewNode(1, 410, 270)
+				root.TopLeft = geo.NewPoint(11, 15)
+				graph.AddNewNodeToContainer(nil, root)
+			}
+			nodes := layoutgraph.Nodes{}
+			for i, body := range [][4]float64{{2.125, 0.375, 30.25, 20.75}, {45.875, 4.625, 30.25, 20.75}, {104.375, 89.125, 30.25, 20.75}} {
+				node := layoutgraph.NewNode(int64(i+2), body[2], body[3])
+				node.TopLeft = geo.NewPoint(body[0], body[1])
+				graph.AddNewNodeToContainer(root, node)
+				nodes = append(nodes, node)
+			}
+			switch name {
+			case "caption-pair", "caption-icon", "oversized", "near":
+				nodes[0].Label = &layoutgraph.Label{Position: label.OutsideRightMiddle, Width: 54, Height: 14}
+				nodes[1].Label = &layoutgraph.Label{Position: label.OutsideLeftMiddle, Width: 60, Height: 14}
+				nodes[0].Label.FixPosition()
+				if name != "oversized" {
+					nodes[1].Label.FixPosition()
+				}
+			}
+			if name == "caption-icon" || name == "oversized" {
+				nodes[1].InitIcon()
+				nodes[1].Icon.Position = label.OutsideTopCenter
+				nodes[1].Icon.FixPosition()
+			}
+			if name == "near" {
+				nodes[0].Nears[nodes[1]] = struct{}{}
+				nodes[1].Nears[nodes[0]] = struct{}{}
+			}
+			width, height := 300., 250.
+			switch name {
+			case "width-reserved", "width-penalty", "grid", "grid-unequal", "frame-oval", "frame-circle", "fixed-child":
+				root.DesiredWidth = &width
+			}
+			if name == "height-reserved" || name == "grid" || name == "grid-unequal" {
+				root.DesiredHeight = &height
+			}
+			if name == "width-penalty" {
+				width = 160
+			}
+			if name == "grid-unequal" {
+				nodes[1].Width += 0.25
+			}
+			if name == "frame-oval" {
+				root.SetShape("Oval")
+			}
+			if name == "frame-circle" {
+				root.SetShape("Circle")
+				root.Width, root.Height = 410, 410
+			}
+			if name == "fixed-child" {
+				nodes[0].FixedTopLeft = geo.NewPoint(0.5, 0.25)
+			}
+			if grouped {
+				vessel := nodes[0]
+				members := []*layoutgraph.Node{
+					layoutgraph.NewNode(5, 20, 20), layoutgraph.NewNode(6, 20, 20),
+				}
+				// Group members stay reachable in the arena snapshot but the vessel
+				// alone belongs to the visible graph and root container row.
+				for i, member := range members {
+					member.Graph = graph
+					member.TopLeft = geo.NewPoint(vessel.TopLeft.X+30*float64(i), vessel.TopLeft.Y)
+				}
+				if name == "sequence-vessel" {
+					sequence := &layoutgraph.Sequence{Vessel: vessel, Nodes: members, Graph: graph}
+					graph.Sequences[vessel] = sequence
+					for _, member := range members {
+						member.Sequence = sequence
+						member.Width = 80
+					}
+					sequence.SyncGeometry()
+				} else {
+					vessel.SetClusterVessel(true)
+					cluster := &layoutgraph.Cluster{Vessel: vessel, Nodes: members, Graph: graph, Arrangement: layoutgraph.Row, Padding: 10}
+					graph.Clusters[vessel] = cluster
+					for _, member := range members {
+						member.Cluster = cluster
+					}
+					cluster.SyncGeometry()
+				}
+				if name == "cluster-rollback" {
+					nodes[0].TopLeft = geo.NewPoint(0, 0)
+					nodes[1].TopLeft = geo.NewPoint(0, 0)
+					nodes[2].TopLeft = geo.NewPoint(0, 0)
+					graph.Clusters[vessel].SyncGeometry()
+				}
+				nodes = append(nodes, members...)
+			}
+			if root != nil {
+				nodes = append(layoutgraph.Nodes{root}, nodes...)
+			}
+			type geometryState struct{ x, y, width, height float64 }
+			before := make([]geometryState, len(nodes))
+			for i, n := range nodes {
+				before[i] = geometryState{n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height}
+			}
+			for _, limit := range []int64{1_000_000_000, 15, 60, 200, 400} {
+				guard, err := newWorkGuard(context.Background(), limit)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = packAtomic(context.Background(), graph, nil, guard)
+				var geometry [][4]string
+				for _, node := range nodes {
+					geometry = append(geometry, [4]string{
+						fmt.Sprintf("%016x", math.Float64bits(node.TopLeft.X)),
+						fmt.Sprintf("%016x", math.Float64bits(node.TopLeft.Y)),
+						fmt.Sprintf("%016x", math.Float64bits(node.Width)),
+						fmt.Sprintf("%016x", math.Float64bits(node.Height)),
+					})
+				}
+				data, marshalErr := json.Marshal([]any{name, limit, guard.Used(), err != nil, geometry})
+				if marshalErr != nil {
+					t.Fatal(marshalErr)
+				}
+				fmt.Printf("FERRIGURA_PACK_STAGE %s\n", data)
+				for i, n := range nodes {
+					g := before[i]
+					n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height = g.x, g.y, g.width, g.height
+				}
+			}
+		})
+	}
+}

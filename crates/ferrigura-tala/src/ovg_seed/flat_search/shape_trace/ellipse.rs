@@ -5,20 +5,25 @@ use crate::Point;
 
 use super::Rectangle;
 
-pub(super) fn intersections(
-    area: Rectangle,
-    [first, last]: [Point; 2],
-    mut hit: impl FnMut(Point),
-) {
+pub(super) fn intersections(area: Rectangle, trace: [Point; 2], hit: impl FnMut(Point)) {
     let a = area.width / 2.0;
     let b = area.height / 2.0;
-    if a <= 0.0 || b <= 0.0 {
-        return;
-    }
     let center = Point {
         x: area.x + a,
         y: area.y + b,
     };
+    intersections_at(center, [a, b], trace, hit);
+}
+
+pub(super) fn intersections_at(
+    center: Point,
+    [a, b]: [f64; 2],
+    [first, last]: [Point; 2],
+    mut hit: impl FnMut(Point),
+) {
+    if a <= 0.0 || b <= 0.0 {
+        return;
+    }
     let from = Point {
         x: first.x - center.x,
         y: first.y - center.y,

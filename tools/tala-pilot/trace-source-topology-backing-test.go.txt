@@ -1,0 +1,71 @@
+package layoutgraph
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func backingIdentities[T comparable](values []T, known map[T]int) []int {
+	result := make([]int, len(values))
+	for index, value := range values {
+		identity, exists := known[value]
+		if !exists {
+			identity = len(known)
+			known[value] = identity
+		}
+		result[index] = identity
+	}
+	return result
+}
+
+func observeFerriguraTopologyBacking(g *Graph, node *Node, cluster *Cluster, sequence *Sequence, tree *Tree, edge *Edge) {
+	emit := func(name string, length, capacity int, values any) {
+		line, err := json.Marshal([]any{name, length, capacity, values})
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("TALA_SOURCE_TOPOLOGY_BACKING %s\n", line)
+	}
+	nodes := func(name string, row []*Node) {
+		ids := make([]EntityID, 0, cap(row))
+		for _, member := range row[:cap(row)] {
+			ids = append(ids, member.ID)
+		}
+		emit(name, len(row), cap(row), ids)
+	}
+	trees := func(name string, row []*Tree) {
+		ids := make([]EntityID, 0, cap(row))
+		for _, child := range row[:cap(row)] {
+			ids = append(ids, child.Node.ID)
+		}
+		emit(name, len(row), cap(row), ids)
+	}
+	abductions := make(map[*EdgeAbduction]int)
+	moves := func(name string, row []*EdgeAbduction) {
+		backing := row[:cap(row)]
+		identities := backingIdentities(backing, abductions)
+		values := make([]any, 0, len(backing))
+		for index, move := range backing {
+			values = append(values, []any{identities[index], move.Edge.From.ID, move.Edge.To.ID})
+		}
+		emit(name, len(row), cap(row), values)
+	}
+	nodes("cluster nodes", cluster.Nodes)
+	moves("cluster abductions", cluster.EdgeAbductions)
+	nodes("sequence nodes", sequence.Nodes)
+	moves("sequence abductions", sequence.EdgeAbductions)
+	trees("tree children", tree.Children)
+	trees("tree roots", g.Trees[nil])
+	nodes("hubs", g.Hubs[node])
+	nodes("common uncles", g.CommonUncleSiblings[node])
+	points := edge.Points[:cap(edge.Points)]
+	identities := backingIdentities(points, make(map[*geo.Point]int))
+	values := make([]any, 0, len(points))
+	for index, point := range points {
+		values = append(values, []any{identities[index], fmt.Sprintf("%016x", math.Float64bits(point.X)), fmt.Sprintf("%016x", math.Float64bits(point.Y))})
+	}
+	emit("route points", len(edge.Points), cap(edge.Points), values)
+}

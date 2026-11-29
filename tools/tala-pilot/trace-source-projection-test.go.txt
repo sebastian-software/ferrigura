@@ -1,0 +1,384 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"slices"
+	"strconv"
+	"testing"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/testlog"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/log"
+)
+
+type sourceProjectionContext struct {
+	context.Context
+	stop, polls int
+}
+
+func (ctx *sourceProjectionContext) Err() error {
+	ctx.polls++
+	if ctx.stop > 0 && ctx.polls >= ctx.stop {
+		return context.Canceled
+	}
+	return ctx.Context.Err()
+}
+
+func projectionFixture(t *testing.T, count int, reverse bool) (*d2graph.Graph, *layoutgraph.Graph, translation) {
+	t.Helper()
+	graph, first := newD2TransactionGraph(false)
+	first.SrcArrow, first.DstArrow = reverse, !reverse
+	for index := 1; index < count; index++ {
+		next := *first
+		next.Index = index
+		next.Route = []*geo.Point{geo.NewPoint(110, 50+float64(index)*8), geo.NewPoint(250, 50+float64(index)*8)}
+		graph.Edges = append(graph.Edges, &next)
+	}
+	result := layoutgraph.NewGraph()
+	bindings, err := translateGraph(t.Context(), graph, result, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return graph, result, bindings
+}
+
+func projectionAuthored(graph *d2graph.Graph) map[string]any {
+	nodes := []map[string]any{}
+	edges := []map[string]any{}
+	for _, object := range graph.Objects {
+		var parentID any
+		if object.Parent != graph.Root {
+			parentID = object.Parent.AbsID()
+		}
+		nodes = append(nodes, map[string]any{
+			"id": object.AbsID(), "parentId": parentID, "direction": nil,
+			"isGroup": len(object.ChildrenArray) != 0, "shape": "rect",
+			"width": object.Box.Width, "height": object.Box.Height, "label": object.Label.Value,
+			"labelWidth": object.LabelDimensions.Width, "labelHeight": object.LabelDimensions.Height,
+		})
+	}
+	for _, edge := range graph.Edges {
+		edges = append(edges, map[string]any{
+			"id": edge.AbsID(), "source": edge.Src.AbsID(), "target": edge.Dst.AbsID(),
+			"sourceArrow": edge.SrcArrow, "targetArrow": edge.DstArrow, "label": edge.Label.Value,
+			"labelWidth": edge.LabelDimensions.Width, "labelHeight": edge.LabelDimensions.Height,
+		})
+	}
+	return map[string]any{"direction": nil, "nodes": nodes, "edges": edges}
+}
+
+func projectionInput(graph *d2graph.Graph, result *layoutgraph.Graph, binding translation, consumed map[layoutgraph.EntityID]struct{}, normalize bool, stop int) map[string]any {
+	nodeIDs := map[layoutgraph.EntityID]string{}
+	edgeIDs := map[layoutgraph.EntityID]*d2graph.Edge{}
+	for _, object := range graph.Objects {
+		nodeIDs[binding.objectIDs[object]] = object.AbsID()
+	}
+	for _, edge := range graph.Edges {
+		edgeIDs[binding.edgeIDs[edge]] = edge
+	}
+	nodes := []map[string]any{}
+	edges := []map[string]any{}
+	omissions := []string{}
+	for _, node := range result.Nodes {
+		var caption, icon any
+		if node.Label != nil {
+			caption = map[string]any{"position": node.Label.Position, "size": [2]float64{node.Label.Width, node.Label.Height}}
+		}
+		if node.Icon != nil {
+			icon = node.Icon.Position
+		}
+		nodes = append(nodes, map[string]any{
+			"id": nodeIDs[node.ID], "topLeft": node.TopLeft, "size": [2]float64{node.Width, node.Height},
+			"caption": caption, "iconPosition": icon, "fontSize": node.FontSize,
+		})
+	}
+	for _, edge := range result.Edges {
+		var caption, stroke any
+		if edge.Label != nil {
+			caption = map[string]any{
+				"anchor": edge.Label.Position.String(), "percentage": edge.LabelPercentage,
+				"width": edge.Label.Width, "height": edge.Label.Height,
+			}
+		}
+		if authored := edgeIDs[edge.ID]; authored.Style.StrokeWidth != nil {
+			stroke, _ = strconv.Atoi(authored.Style.StrokeWidth.Value)
+		}
+		var endpointLabels [2]any
+		for i, endpoint := range []*layoutgraph.Label{edge.SourceArrowheadLabel, edge.TargetArrowheadLabel} {
+			if endpoint != nil {
+				endpointLabels[i] = [2]float64{endpoint.Width, endpoint.Height}
+			}
+		}
+		edges = append(edges, map[string]any{
+			"id": edgeIDs[edge.ID].AbsID(), "points": append(geo.Route{}, edge.Points...),
+			"isCurve": edge.IsCurve, "caption": caption, "percentage": edge.LabelPercentage,
+			"strokeWidth": stroke, "endpointLabels": endpointLabels,
+		})
+	}
+	for _, edge := range graph.Edges {
+		if _, ok := consumed[binding.edgeIDs[edge]]; ok {
+			omissions = append(omissions, edge.AbsID())
+		}
+	}
+	return map[string]any{
+		"authored": projectionAuthored(graph), "nodes": nodes, "edges": edges,
+		"consumed": omissions, "normalize": normalize, "cancelAt": stop,
+	}
+}
+
+func projectionOutput(patch d2Patch) map[string]any {
+	nodes := []map[string]any{}
+	edges := []map[string]any{}
+	for _, update := range patch.objects {
+		var caption, icon, size any
+		if update.label != nil {
+			caption = map[string]any{
+				"position": label.FromString(*update.label.position),
+				"size":     [2]int{update.label.dimensions.Width, update.label.dimensions.Height},
+			}
+		}
+		if update.icon != nil {
+			icon = label.FromString(*update.icon)
+		}
+		if update.font != nil {
+			size, _ = strconv.Atoi(update.font.value)
+		}
+		object := update.object
+		nodes = append(nodes, map[string]any{
+			"id": object.AbsID(), "x": object.Box.TopLeft.X, "y": object.Box.TopLeft.Y,
+			"width": object.Box.Width, "height": object.Box.Height,
+			"caption": caption, "iconPosition": icon, "fontSize": size,
+		})
+	}
+	for _, update := range patch.edges {
+		edge := update.edge
+		var caption any
+		var center *geo.Point
+		if update.label != nil {
+			width, height := edge.LabelDimensions.Width, edge.LabelDimensions.Height
+			caption = map[string]any{
+				"anchor": *edge.LabelPosition, "percentage": *edge.LabelPercentage, "size": [2]int{width, height},
+			}
+			connection := d2target.BaseConnection()
+			connection.Route = edge.Route
+			connection.LabelPosition, connection.LabelPercentage = *edge.LabelPosition, *edge.LabelPercentage
+			connection.LabelWidth, connection.LabelHeight = width, height
+			if edge.Style.StrokeWidth != nil {
+				connection.StrokeWidth, _ = strconv.Atoi(edge.Style.StrokeWidth.Value)
+			}
+			point := connection.GetLabelTopLeft()
+			center = geo.NewPoint(point.X+float64(width)/2, point.Y+float64(height)/2)
+		}
+		edges = append(edges, map[string]any{
+			"id": edge.AbsID(), "points": edge.Route, "label": center, "caption": caption, "isCurve": edge.IsCurve,
+		})
+	}
+	return map[string]any{"nodes": nodes, "edges": edges}
+}
+
+func observeProjection(t *testing.T, name string, graph *d2graph.Graph, result *layoutgraph.Graph, binding translation, consumed map[layoutgraph.EntityID]struct{}, normalize bool, stop int) {
+	t.Helper()
+	input, err := json.Marshal(projectionInput(graph, result, binding, consumed, normalize, stop))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalize {
+		placement.Normalize(result)
+	}
+	ctx := &sourceProjectionContext{Context: t.Context(), stop: stop}
+	before := snapshotD2Graph(t, graph)
+	patch, err := buildLayoutPatch(ctx, graph, result, binding, consumed)
+	status := "ok"
+	var layout any
+	before.assertUnchanged(t, graph)
+	if err == nil {
+		patch.apply()
+		layout = projectionOutput(patch)
+	} else if errors.Is(err, context.Canceled) {
+		status = "cancelled"
+	} else {
+		status = "invalid"
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name": name, "input": string(input),
+		"expected": map[string]any{"status": status, "polls": ctx.polls, "layout": layout},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_PROJECTION %s\n", packet)
+}
+
+func TestPilotSourceProjection(t *testing.T) {
+	a, b, c := geo.NewPoint(10, 20), geo.NewPoint(10, 40), geo.NewPoint(50, 40)
+	for _, scenario := range []struct {
+		name           string
+		reverse, curve bool
+		route          geo.Route
+	}{
+		{"polyline-normal", false, false, geo.Route{a, a, b, b, c, c}},
+		{"polyline-reversed", true, false, geo.Route{a, a, b, b, c, c}},
+		{"cubic-controls", true, true, geo.Route{a, b, b, c}},
+		{"degenerate-polyline", false, false, geo.Route{a, a}},
+		{"degenerate-curve", false, true, geo.Route{a, a}},
+	} {
+		graph, result, binding := projectionFixture(t, 1, scenario.reverse)
+		result.Edges[0].Points, result.Edges[0].IsCurve = scenario.route, scenario.curve
+		observeProjection(t, scenario.name, graph, result, binding, nil, false, 0)
+	}
+	for _, reverse := range []bool{false, true} {
+		for _, normalize := range []bool{false, true} {
+			for _, position := range []label.Position{label.OutsideTopLeft, label.UnlockedBottom, label.InsideMiddleCenter} {
+				graph, result, binding := projectionFixture(t, 1, reverse)
+				graph.Edges[0].Style.StrokeWidth = &d2graph.Scalar{Value: "5"}
+				edge := result.Edges[0]
+				edge.IsCurve = true
+				edge.Points = geo.Route{geo.NewPoint(210.25, 420.125), geo.NewPoint(215.75, 270.75), geo.NewPoint(215.75, 270.75), geo.NewPoint(456.125, 490.75)}
+				edge.Label = &layoutgraph.Label{Text: "caption", Position: position, Width: 80.75, Height: 20.25}
+				edge.LabelPercentage = 0.25
+				result.Nodes[0].Label = &layoutgraph.Label{Text: "object", Position: label.BorderTopLeft, Width: 37.75, Height: 9.25}
+				result.Nodes[0].FontSize = new(18)
+				result.Nodes[0].Icon = &layoutgraph.Icon{Position: label.OutsideRightMiddle}
+				slices.Reverse(result.Nodes)
+				name := fmt.Sprintf("decorated-%v-%v-%s", reverse, normalize, position)
+				observeProjection(t, name, graph, result, binding, nil, normalize, 0)
+			}
+		}
+	}
+
+	for _, omit := range []bool{false, true} {
+		graph, result, binding := projectionFixture(t, 3, false)
+		consumed := map[layoutgraph.EntityID]struct{}{binding.edgeIDs[graph.Edges[1]]: {}}
+		if omit {
+			result.Edges = slices.Delete(result.Edges, 1, 2)
+		}
+		slices.Reverse(result.Edges)
+		observeProjection(t, fmt.Sprintf("consumed-order-%v", omit), graph, result, binding, consumed, false, 0)
+	}
+	for _, name := range []string{"unplaced-node", "negative-node-size", "oversized-point", "bad-terminal-dimension", "bad-unlabeled-percentage"} {
+		graph, result, binding := projectionFixture(t, 1, false)
+		switch name {
+		case "unplaced-node":
+			result.Nodes[1].TopLeft = nil
+		case "negative-node-size":
+			result.Nodes[1].Width = -10
+		case "oversized-point":
+			result.Edges[0].Points[1].Y = 1_000_000_001
+		case "bad-terminal-dimension":
+			result.Edges[0].SourceArrowheadLabel = &layoutgraph.Label{Width: -1, Height: 1}
+		case "bad-unlabeled-percentage":
+			result.Edges[0].LabelPercentage = 1.01
+		}
+		observeProjection(t, name, graph, result, binding, nil, false, 0)
+	}
+	for stop := 1; stop <= 16; stop++ {
+		graph, result, binding := projectionFixture(t, 1, false)
+		points := make([]*geo.Point, 513)
+		for i := range points {
+			points[i] = geo.NewPoint(float64(2*i), 20+float64(i%2))
+		}
+		result.Edges[0].Points = points
+		observeProjection(t, fmt.Sprintf("long-route-poll-%d", stop), graph, result, binding, nil, false, stop)
+	}
+	for _, reverse := range []bool{false, true} {
+		for _, seed := range []int64{1, 2, 3} {
+			graph, initial, binding := projectionFixture(t, 3, reverse)
+			for index, edge := range initial.Edges {
+				edge.Label = &layoutgraph.Label{
+					Text: fmt.Sprintf("label %d", index), Position: label.UnlockedTop,
+					Width: 45 + 7*float64(index), Height: 12,
+				}
+			}
+			ctx := log.With(t.Context(), testlog.New(t))
+			result, err := engine.Layout(ctx, initial, engine.LayoutOptions{Seed: seed})
+			if err != nil {
+				t.Fatal(err)
+			}
+			observeProjection(t, fmt.Sprintf("completed-go-seed-%v-%d", reverse, seed), graph, result, binding, nil, false, 0)
+		}
+	}
+}
+
+func TestPilotSourcePainterSeeded(t *testing.T) {
+	measuredPath := os.Getenv("TALA_SOURCE_PAINTER_MEASURED")
+	if measuredPath == "" {
+		t.Fatal("Ferrigura measured graph was not supplied")
+	}
+	type measuredLabel struct {
+		Label                   string
+		LabelWidth, LabelHeight float64
+	}
+	var measured struct {
+		Nodes []struct {
+			ID            string
+			Width, Height float64
+			measuredLabel
+		}
+		Edges []struct {
+			Source, Target           string
+			SourceArrow, TargetArrow bool
+			measuredLabel
+		}
+	}
+	raw, err := os.ReadFile(measuredPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &measured); err != nil {
+		t.Fatal(err)
+	}
+	attributes := func(input measuredLabel) d2graph.Attributes {
+		return d2graph.Attributes{
+			Label: d2graph.Scalar{Value: input.Label},
+			LabelDimensions: d2target.TextDimensions{
+				Width: int(math.Ceil(input.LabelWidth)), Height: int(math.Ceil(input.LabelHeight)),
+			},
+		}
+	}
+	for _, seed := range []int64{1, 2, 3} {
+		graph := d2graph.NewGraph()
+		graph.Root.Direction.Value = "right"
+		for _, node := range measured.Nodes {
+			object := &d2graph.Object{
+				Graph: graph, Parent: graph.Root, ID: node.ID, IDVal: node.ID,
+				Box: geo.NewBox(nil, node.Width, node.Height), Children: make(map[string]*d2graph.Object),
+				Attributes: attributes(node.measuredLabel),
+			}
+			object.Shape.Value = d2target.ShapeRectangle
+			object.Style.FontSize = &d2graph.Scalar{Value: "16"}
+			graph.Objects = append(graph.Objects, object)
+			graph.Root.Children[node.ID] = object
+			graph.Root.ChildrenArray = append(graph.Root.ChildrenArray, object)
+		}
+		for _, edge := range measured.Edges {
+			graph.Edges = append(graph.Edges, &d2graph.Edge{
+				Src: graph.Root.Children[edge.Source], Dst: graph.Root.Children[edge.Target],
+				SrcArrow: edge.SourceArrow, DstArrow: edge.TargetArrow, Attributes: attributes(edge.measuredLabel),
+			})
+		}
+		initial := layoutgraph.NewGraph()
+		ctx := log.With(t.Context(), testlog.New(t))
+		bindings, err := translateGraph(ctx, graph, initial, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := engine.Layout(ctx, initial, engine.LayoutOptions{Seed: seed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		observeProjection(t, fmt.Sprintf("measured-go-seed-%d", seed), graph, result, bindings, nil, false, 0)
+	}
+}

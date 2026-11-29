@@ -1,6 +1,7 @@
-use super::super::{Appearance, Rectangle, TextOwner};
+use super::super::{Rectangle, TextOwner};
 use super::geometry::{ParallelLeg, contacts_preserved, parallel_clearance};
 use super::*;
+use crate::layout_graph::Appearance;
 
 const BEFORE: [[f64; 2]; 6] = [
     [100.0, 250.0],

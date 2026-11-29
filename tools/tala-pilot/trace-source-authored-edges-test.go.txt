@@ -1,0 +1,871 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2sequence"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type authoredEdgePacket map[string]any
+
+func TestPilotSourceAuthoredEdges(t *testing.T) {
+	run := func(name string, g *d2graph.Graph, errorCode any, message string) {
+		t.Helper()
+		input := captureAuthoredEdgeInput(g)
+		work := layoutgraph.NewGraph()
+		bindings, err := translateGraph(t.Context(), g, work, true)
+		if errorCode != nil {
+			if err == nil || !strings.Contains(err.Error(), message) {
+				t.Fatalf("%s: %v, expected %q", name, err, message)
+			}
+		} else if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		edgeRows, detached := []authoredEdgePacket{}, []authoredEdgePacket{}
+		incidence := [][]int{}
+		if err == nil {
+			byID := map[layoutgraph.EntityID]int{}
+			for slot, object := range g.Objects {
+				byID[bindings.objectIDs[object]] = slot
+				incidence = append(incidence, []int{})
+			}
+			edgeSlots := map[*layoutgraph.Edge]int{}
+			for slot, edge := range work.Edges {
+				edgeSlots[edge] = slot
+				var labelPlacement any
+				if edge.Label != nil && edge.Label.Position != label.Unset {
+					labelPlacement = [2]any{edge.Label.Position.String(), edge.LabelPercentage}
+				}
+				route := edge.Points
+				if route == nil {
+					route = []*geo.Point{}
+				}
+				edgeRows = append(edgeRows, authoredEdgePacket{
+					"id": fmt.Sprint(edge.ID), "key": *edge.D2ID,
+					"endpoints": [2]int{byID[edge.From.ID], byID[edge.To.ID]},
+					"reversed":  edge.ReversedForLayout, "columns": [2]*int{edge.FromTableColumnIndex, edge.ToTableColumnIndex},
+					"arrowheads": [2]layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
+					"route":      route, "minimum": [2]int{edge.MinWidth, edge.MinHeight}, "label": labelPlacement,
+				})
+				if destination := bindings.edgeDestinations[g.Edges[slot]]; destination != nil {
+					detached = append(detached, authoredEdgePacket{
+						"edgeSlot": slot, "actorSlot": byID[bindings.objectIDs[destination]], "destinationId": g.Edges[slot].Dst.ID,
+					})
+				}
+			}
+			for _, node := range work.Nodes {
+				slot := byID[node.ID]
+				for _, edge := range node.Edges {
+					incidence[slot] = append(incidence[slot], edgeSlots[edge])
+				}
+			}
+		}
+		proof, err := json.Marshal(authoredEdgePacket{
+			"name": name, "input": input, "expected": authoredEdgePacket{
+				"error": errorCode, "edges": edgeRows, "incidence": incidence, "detached": detached,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("SOURCE_AUTHORED_EDGE %s\n", proof)
+	}
+
+	var cases = []struct {
+		name    string
+		code    any
+		message string
+		set     func(*d2graph.Graph)
+	}{
+		{"edge count", "edgeCount", "edge count exceeds", func(g *d2graph.Graph) { g.Edges = make([]*d2graph.Edge, maxInputEdges+1) }},
+		{"repeated edge", "repeatedEdge", "is repeated", func(g *d2graph.Graph) { g.Edges = append(g.Edges, g.Edges[0]) }},
+		{"foreign source", "sourceOutsideTree", "source outside", func(g *d2graph.Graph) { g.Edges[0].Src = &d2graph.Object{ID: "foreign"} }},
+		{"foreign destination", "destinationOutsideTree", "destination outside", func(g *d2graph.Graph) { g.Edges[0].Dst = &d2graph.Object{ID: "foreign"} }},
+		{"route point count", "routePointCount", "route point count exceeds", func(g *d2graph.Graph) { g.Edges[0].Route = make([]*geo.Point, maxInputRoutePoints+1) }},
+		{"nil route point", "nilRoutePoint", "nil route point", func(g *d2graph.Graph) { g.Edges[0].Route[0] = nil }},
+		{"non-finite route point", "routeXRange", "finite supported range", func(g *d2graph.Graph) { g.Edges[0].Route[0].X = math.Inf(1) }},
+		{"negative edge label dimensions", "negativeLabelSize", "label dimensions must be nonnegative", func(g *d2graph.Graph) { g.Edges[0].LabelDimensions.Height = -1 }},
+		{"negative arrowhead label dimensions", "negativeSourceArrowheadLabelSize", "source arrowhead label dimensions must be nonnegative", func(g *d2graph.Graph) {
+			g.Edges[0].SrcArrowhead = &d2graph.Attributes{LabelDimensions: d2target.TextDimensions{Width: -1}}
+		}},
+		{"single route point", "singleRoutePoint", "either zero or at least two", func(g *d2graph.Graph) { g.Edges[0].Route = g.Edges[0].Route[:1] }},
+		{"degenerate route segment", "degenerateRoute", "degenerate route segment", func(g *d2graph.Graph) { g.Edges[0].Route[1] = g.Edges[0].Route[0].Copy() }},
+		{"invalid edge label position", "invalidLabelPosition", "invalid label position", func(g *d2graph.Graph) {
+			g.Edges[0].LabelPosition = new(label.OutsideLeftMiddle.String())
+		}},
+		{"unknown arrowhead", "invalidSourceArrowhead", "unsupported source arrowhead", func(g *d2graph.Graph) {
+			g.Edges[0].SrcArrowhead = &d2graph.Attributes{}
+			g.Edges[0].SrcArrowhead.Shape.Value = "mystery"
+		}},
+		{"invalid arrowhead filled boolean", authoredEdgePacket{"invalidSourceArrowheadStyle": "invalidFilled"}, "invalid filled boolean", func(g *d2graph.Graph) {
+			g.Edges[0].SrcArrowhead = &d2graph.Attributes{}
+			g.Edges[0].SrcArrowhead.Style.Filled = &d2graph.Scalar{Value: "maybe"}
+		}},
+	}
+	for _, fixture := range cases {
+		g, _ := newD2TransactionGraph(false)
+		fixture.set(g)
+		run("TestTranslateGraphBoundsAndValidatesEdges/"+fixture.name, g, fixture.code, fixture.message)
+	}
+
+	g, edge := newD2TransactionGraph(false)
+	edge.SrcTableColumnIndex = new(0)
+	run("TestTranslateGraphBoundsSQLColumnsAndIndices/non-table", g, "sourceColumnOnNonTable", "non-table object")
+	g.Objects[0].Shape.Value = d2target.ShapeSQLTable
+	g.Objects[0].SQLTable = &d2target.SQLTable{Columns: make([]d2target.SQLColumn, 1)}
+	edge.SrcTableColumnIndex = new(1)
+	run("TestTranslateGraphBoundsSQLColumnsAndIndices/out-of-range", g, "sourceColumnRange", "outside table with 1 columns")
+	edge.SrcTableColumnIndex = new(0)
+	run("table-edge/source-column", g, nil, "")
+	edge.SrcArrow, edge.DstArrow = true, false
+	edge.Label.Value = "assigned"
+	edge.LabelDimensions = d2target.TextDimensions{Width: 49, Height: 13}
+	edge.LabelPosition = new(label.UnlockedTop.String())
+	edge.LabelPercentage = new(0.25)
+	edge.SrcArrowhead = &d2graph.Attributes{}
+	edge.SrcArrowhead.Shape.Value = "circle"
+	edge.SrcArrowhead.Style.Filled = &d2graph.Scalar{Value: "True"}
+	edge.SrcArrowhead.Label.Value = "head"
+	edge.SrcArrowhead.LabelDimensions = d2target.TextDimensions{Width: 12, Height: 9}
+	run("table-edge/reversed-positioned-label", g, nil, "")
+
+	g, _ = newD2TransactionGraph(true)
+	run("TestTranslateGraphAcceptsOnlyGeneratedLifelineForm/canonical", g, nil, "")
+	lifeline := g.Edges[len(g.Edges)-1]
+	lifeline.Dst.ID = "other" + lifeline.Dst.ID[len("a"):]
+	run("TestTranslateGraphAcceptsOnlyGeneratedLifelineForm/mismatched", g, "destinationOutsideTree", "destination outside")
+	lifeline.Dst.ID = d2sequence.LifelineEndID("b")
+	run("TestTranslateGraphAcceptsOnlyGeneratedLifelineForm/other-actor", g, "destinationOutsideTree", "destination outside")
+	lifeline.Dst.ID = d2sequence.LifelineEndID("a")
+	lifeline.DstArrow = true
+	run("lifeline/with-arrow", g, "destinationOutsideTree", "destination outside")
+}
+
+func captureAuthoredEdgeInput(g *d2graph.Graph) authoredEdgePacket {
+	nativeNodes, objects, nativeEdges := []authoredEdgePacket{}, []authoredEdgePacket{}, []authoredEdgePacket{}
+	slots := map[*d2graph.Object]int{}
+	for slot, object := range g.Objects {
+		slots[object] = slot
+		nativeNodes = append(nativeNodes, authoredEdgePacket{
+			"id": object.AbsID(), "shape": "rect", "width": object.Width, "height": object.Height,
+			"isGroup": false, "label": "", "labelWidth": 0, "labelHeight": 0,
+		})
+		geometry := authoredEdgePacket{
+			"size": [2]float64{object.Width, object.Height},
+			"textFontSize": object.Text().FontSize, "sqlShape": object.Shape.Value == d2target.ShapeSQLTable,
+		}
+		if object.TopLeft != nil {
+			geometry["topLeft"] = [2]float64{object.TopLeft.X, object.TopLeft.Y}
+		}
+		if object.SQLTable != nil {
+			geometry["sqlColumns"] = len(object.SQLTable.Columns)
+		}
+		objects = append(objects, authoredEdgePacket{"id": object.ID, "geometry": geometry})
+	}
+	records, order := []authoredEdgePacket{}, []any{}
+	out := authoredEdgePacket{"objects": objects, "positioned": true}
+	limit := len(g.Edges)
+	if limit > maxInputEdges {
+		out["missingEdges"] = limit
+		limit = 0
+	}
+	endpoint := func(object *d2graph.Object) any {
+		if object == nil {
+			return nil
+		}
+		if slot, found := slots[object]; found {
+			return authoredEdgePacket{"kind": "object", "slot": slot}
+		}
+		return authoredEdgePacket{
+			"kind": "detached", "id": object.ID, "hasGraph": object.Graph != nil, "hasParent": object.Parent != nil, "hasBox": object.Box != nil,
+		}
+	}
+	handles := map[*d2graph.Edge]int{}
+	for _, edge := range g.Edges[:limit] {
+		if edge == nil {
+			order = append(order, nil)
+			continue
+		}
+		if handle, found := handles[edge]; found {
+			order = append(order, handle)
+			continue
+		}
+		handle := len(records)
+		handles[edge] = handle
+		order = append(order, handle)
+		src, found := slots[edge.Src]
+		if !found {
+			src = 0
+		}
+		dst, found := slots[edge.Dst]
+		if !found {
+			dst = src
+		}
+		nativeEdges = append(nativeEdges, authoredEdgePacket{
+			"id": fmt.Sprint(handle), "source": g.Objects[src].AbsID(), "target": g.Objects[dst].AbsID(),
+			"sourceArrow": edge.SrcArrow, "targetArrow": edge.DstArrow, "label": "", "labelWidth": 0, "labelHeight": 0,
+		})
+		raw := authoredEdgePacket{
+			"from": endpoint(edge.Src), "to": endpoint(edge.Dst), "index": edge.Index, "arrows": [2]bool{edge.SrcArrow, edge.DstArrow},
+			"columns": [2]*int{edge.SrcTableColumnIndex, edge.DstTableColumnIndex}, "label": edge.Label.Value,
+			"labelSize": [2]int{edge.LabelDimensions.Width, edge.LabelDimensions.Height},
+		}
+		if edge.LabelPosition != nil {
+			raw["labelPosition"] = label.FromString(*edge.LabelPosition)
+		}
+		if edge.LabelPercentage != nil {
+			raw["labelPercentage"] = *edge.LabelPercentage
+		}
+		heads := [2]any{}
+		for end, attributes := range [2]*d2graph.Attributes{edge.SrcArrowhead, edge.DstArrowhead} {
+			if attributes == nil {
+				continue
+			}
+			style := authoredEdgePacket{}
+			if attributes.Style.Filled != nil {
+				style["filled"] = attributes.Style.Filled.Value
+			}
+			heads[end] = authoredEdgePacket{
+				"shape": attributes.Shape.Value, "label": attributes.Label.Value,
+				"labelSize": [2]int{attributes.LabelDimensions.Width, attributes.LabelDimensions.Height}, "style": style,
+			}
+		}
+		raw["heads"] = heads
+		points := []any{}
+		if len(edge.Route) > maxInputRoutePoints {
+			out["missingRoute"] = [2]int{handle, len(edge.Route)}
+		} else {
+			for _, point := range edge.Route {
+				if point == nil {
+					points = append(points, nil)
+				} else {
+					points = append(points, [2]string{fmt.Sprintf("%016x", math.Float64bits(point.X)), fmt.Sprintf("%016x", math.Float64bits(point.Y))})
+				}
+			}
+		}
+		raw["route"] = points
+		if edge.IsCurve {
+			raw["isCurve"] = true
+		}
+		records = append(records, raw)
+	}
+	out["graph"] = authoredEdgePacket{"nodes": nativeNodes, "edges": nativeEdges}
+	out["edges"], out["edgeOrder"] = records, order
+	return out
+}
+
+func TestPilotSourceAuthoredPositioned(t *testing.T) {
+	run := func(name string, g *d2graph.Graph, requested ...int) {
+		t.Helper()
+		input := captureAuthoredEdgeInput(g)
+		selected := make([]*d2graph.Edge, 0, len(requested))
+		for _, slot := range requested {
+			selected = append(selected, g.Edges[slot])
+		}
+		type previousEdge struct {
+			destination *d2graph.Object
+			route       []*geo.Point
+		}
+		before := make([]previousEdge, len(g.Edges))
+		for slot, edge := range g.Edges {
+			before[slot] = previousEdge{edge.Dst, slices.Clone(edge.Route)}
+		}
+		if err := RouteEdges(t.Context(), g, selected); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		objects := map[*d2graph.Object]int{}
+		for slot, object := range g.Objects {
+			objects[object] = slot
+		}
+		edges := []authoredEdgePacket{}
+		preserved := []bool{}
+		for slot, edge := range g.Edges {
+			var destination, position any
+			if object, found := objects[edge.Dst]; found {
+				destination = object
+			} else {
+				destination = edge.Dst.ID
+			}
+			if edge.LabelPosition != nil {
+				position = label.FromString(*edge.LabelPosition)
+			}
+			edges = append(edges, authoredEdgePacket{
+				"points": edge.Route, "isCurve": edge.IsCurve,
+				"labelPosition": position, "labelPercentage": edge.LabelPercentage,
+				"destination": destination, "columns": [2]*int{edge.SrcTableColumnIndex, edge.DstTableColumnIndex},
+			})
+			preserved = append(preserved, before[slot].destination == edge.Dst && slices.Equal(before[slot].route, edge.Route))
+		}
+		data, err := json.Marshal(authoredEdgePacket{
+			"name": name, "scenario": authoredEdgePacket{"input": input, "requested": requested},
+			"expected": authoredEdgePacket{"edges": edges, "preserved": preserved},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("SOURCE_AUTHORED_POSITIONED %s\n", data)
+	}
+
+	g, _ := newD2TransactionGraph(true)
+	run("TestRouteEdgesPreservesUnselectedLifelineDestination", g, 0)
+
+	g, _ = newD2TransactionGraph(true)
+	g.Edges[0].Route[0].Y = 32
+	run("lifeline/unselected-while-changing-selected", g, 0)
+
+	g, _ = newD2TransactionGraph(true)
+	run("lifeline/selected-attaches", g, 1)
+
+	g, edge := newD2TransactionGraph(false)
+	for _, object := range g.Objects {
+		object.Shape.Value = d2target.ShapeSQLTable
+		object.SQLTable = &d2target.SQLTable{Columns: make([]d2target.SQLColumn, 3)}
+	}
+	edge.SrcTableColumnIndex, edge.DstTableColumnIndex = new(0), new(2)
+	run("TestRouteEdgesPreservesSelectedSQLTableRowPorts", g, 0)
+
+	g, edge = newD2TransactionGraph(false)
+	for _, object := range g.Objects {
+		object.Shape.Value = d2target.ShapeSQLTable
+		object.SQLTable = &d2target.SQLTable{Columns: make([]d2target.SQLColumn, 3)}
+	}
+	edge.SrcTableColumnIndex, edge.DstTableColumnIndex = new(2), new(0)
+	edge.SrcArrow, edge.DstArrow = true, false
+	run("table/reversed", g, 0)
+
+	g, _ = newD2TransactionGraph(false)
+	delete(g.Root.Children, g.Objects[1].ID)
+	g.Objects[1].ID, g.Objects[1].IDVal = "d1n2koawf4", "d1n2koawf4"
+	g.Root.Children[g.Objects[1].ID] = g.Objects[1]
+	third := &d2graph.Object{
+		Graph: g, Parent: g.Root, ID: "z085rpzlv4", IDVal: "z085rpzlv4",
+		Box: geo.NewBox(geo.NewPoint(500, 20), 100, 60), Children: make(map[string]*d2graph.Object),
+	}
+	g.Root.Children[third.ID] = third
+	g.Root.ChildrenArray = append(g.Root.ChildrenArray, third)
+	g.Objects = append(g.Objects, third)
+	g.Edges = append(g.Edges, &d2graph.Edge{
+		Src: g.Objects[0], Dst: third, DstArrow: true,
+		Route: []*geo.Point{geo.NewPoint(110, 50), geo.NewPoint(500, 50)},
+	})
+	run("TestRouteEdgesAppliesGraphsWithEdgeHashCollisions", g, 0, 1)
+
+}
+
+func TestPilotSourceAuthoredLayout(t *testing.T) {
+	run := func(name string, g *d2graph.Graph) {
+		t.Helper()
+		input := captureAuthoredEdgeInput(g)
+		objects := slices.Clone(g.Objects)
+		handles := slices.Clone(g.Edges)
+		fonts := make([]*d2graph.Scalar, len(objects))
+		for slot, object := range objects {
+			geometry := input["objects"].([]authoredEdgePacket)[slot]["geometry"].(authoredEdgePacket)
+			geometry["layoutFontSize"] = object.HasLayoutFontSize()
+			if object.Style.FontSize != nil {
+				fonts[slot] = object.Style.FontSize
+				geometry["style"] = authoredEdgePacket{"fontSize": object.Style.FontSize.Value}
+			}
+			native := input["graph"].(authoredEdgePacket)["nodes"].([]authoredEdgePacket)[slot]
+			native["label"], native["labelWidth"], native["labelHeight"] = object.Label.Value, object.LabelDimensions.Width, object.LabelDimensions.Height
+			geometry["labelSize"] = [2]int{object.LabelDimensions.Width, object.LabelDimensions.Height}
+		}
+		strokes := make([]*d2graph.Scalar, len(handles))
+		for slot, edge := range handles {
+			strokes[slot] = edge.Style.Stroke
+			if edge.Style.Stroke != nil {
+				input["edges"].([]authoredEdgePacket)[slot]["style"] = authoredEdgePacket{"stroke": edge.Style.Stroke.Value}
+			}
+		}
+		if err := Layout(t.Context(), g, &Options{Seeds: []int64{1}}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		beforeObjects := map[*d2graph.Object]int{}
+		afterObjects := []authoredEdgePacket{}
+		preservedObjects, preservedFonts := []bool{}, []bool{}
+		for slot, object := range g.Objects {
+			beforeObjects[objects[slot]] = slot
+			var labelPosition, iconPosition, font any
+			if object.LabelPosition != nil {
+				labelPosition = label.FromString(*object.LabelPosition)
+			}
+			if object.IconPosition != nil {
+				iconPosition = label.FromString(*object.IconPosition)
+			}
+			if object.Style.FontSize != nil {
+				font = object.Style.FontSize.Value
+			}
+			afterObjects = append(afterObjects, authoredEdgePacket{
+				"topLeft": [2]float64{object.TopLeft.X, object.TopLeft.Y}, "size": [2]float64{object.Width, object.Height},
+				"labelPosition": labelPosition, "labelSize": [2]int{object.LabelDimensions.Width, object.LabelDimensions.Height},
+				"iconPosition": iconPosition, "fontSize": font, "layoutFontSize": object.HasLayoutFontSize(),
+			})
+			preservedObjects = append(preservedObjects, object == objects[slot])
+			preservedFonts = append(preservedFonts, object.Style.FontSize == fonts[slot])
+		}
+		afterEdges := []authoredEdgePacket{}
+		edgeLabelSizes := [][2]int{}
+		actualStrokes := []any{}
+		preservedEdges, preservedStrokes := []bool{}, []bool{}
+		var order []int
+		byHandle := map[*d2graph.Edge]int{}
+		for slot, edge := range handles {
+			byHandle[edge] = slot
+			var destination, position, stroke any
+			if object, found := beforeObjects[edge.Dst]; found {
+				destination = object
+			} else {
+				destination = edge.Dst.ID
+			}
+			if edge.LabelPosition != nil {
+				position = label.FromString(*edge.LabelPosition)
+			}
+			if edge.Style.Stroke != nil {
+				stroke = edge.Style.Stroke.Value
+			}
+			afterEdges = append(afterEdges, authoredEdgePacket{
+				"points": edge.Route, "isCurve": edge.IsCurve,
+				"labelPosition": position, "labelPercentage": edge.LabelPercentage, "destination": destination,
+				"columns": [2]*int{edge.SrcTableColumnIndex, edge.DstTableColumnIndex},
+			})
+			edgeLabelSizes = append(edgeLabelSizes, [2]int{edge.LabelDimensions.Width, edge.LabelDimensions.Height})
+			actualStrokes = append(actualStrokes, stroke)
+			preservedStrokes = append(preservedStrokes, edge.Style.Stroke == strokes[slot])
+			preservedEdges = append(preservedEdges, slices.Contains(g.Edges, edge))
+		}
+		for _, edge := range g.Edges {
+			order = append(order, byHandle[edge])
+		}
+		data, err := json.Marshal(authoredEdgePacket{
+			"name": name, "scenario": authoredEdgePacket{"input": input, "seeds": []int64{1}},
+			"expected": authoredEdgePacket{
+				"objects": afterObjects, "edges": afterEdges, "edgeLabelSizes": edgeLabelSizes, "edgeOrder": order,
+				"preservedObjects": preservedObjects, "preservedEdges": preservedEdges, "preservedFonts": preservedFonts,
+				"strokes": actualStrokes, "preservedStrokes": preservedStrokes,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("SOURCE_AUTHORED_LAYOUT %s\n", data)
+	}
+
+	g, _ := newD2TransactionGraph(true)
+	g.Edges[0].Style.Stroke = &d2graph.Scalar{Value: "blue"}
+	run("TestSuccessfulLayoutPreservesD2Identity", g)
+
+	g, _ = newD2TransactionGraph(false)
+	for index, key := range []string{"costarring", "liquid"} {
+		object := g.Objects[index]
+		delete(g.Root.Children, object.ID)
+		object.ID, object.IDVal = key, key
+		g.Root.Children[key] = object
+	}
+	run("TestLayoutAppliesGraphsWithObjectHashCollisions", g)
+
+	run("TestLayoutPatchPreservesNilEdgeSlice", d2graph.NewGraph())
+
+	g, _ = newD2TransactionGraph(false)
+	g.Objects[0].Label.Value = "Font"
+	g.Objects[0].LabelDimensions = d2target.TextDimensions{Width: 36, Height: 18}
+	g.Objects[0].Style.FontSize = &d2graph.Scalar{Value: "12"}
+	run("font/explicit-and-missing", g)
+}
+
+func captureBoardInput(g *d2graph.Graph) authoredEdgePacket {
+	parent := g.Root.Parent
+	if parent != nil {
+		g.Root.Parent = nil
+		defer func() { g.Root.Parent = parent }()
+	}
+	payload := captureAuthoredEdgeInput(g)
+	slots := make(map[*d2graph.Object]int, len(g.Objects))
+	for i, object := range g.Objects {
+		slots[object] = i
+	}
+	nodes := payload["graph"].(authoredEdgePacket)["nodes"].([]authoredEdgePacket)
+	objects := payload["objects"].([]authoredEdgePacket)
+	for slot, object := range g.Objects {
+		native, raw := nodes[slot], objects[slot]
+		native["isGroup"], native["label"] = object.IsContainer(), object.Label.Value
+		native["labelWidth"], native["labelHeight"] = object.LabelDimensions.Width, object.LabelDimensions.Height
+		if object.Parent != g.Root {
+			native["parentId"] = object.Parent.AbsID()
+		}
+		geometry := raw["geometry"].(authoredEdgePacket)
+		geometry["shape"] = object.Shape.Value
+		geometry["language"] = object.Language
+		geometry["labelSize"] = [2]int{object.LabelDimensions.Width, object.LabelDimensions.Height}
+		if object.LabelPosition != nil {
+			geometry["labelPosition"] = label.FromString(*object.LabelPosition)
+		}
+		if object.IconPosition != nil {
+			geometry["iconPosition"] = label.FromString(*object.IconPosition)
+		}
+		style := authoredEdgePacket{}
+		if object.Style.Opacity != nil {
+			style["opacity"] = object.Style.Opacity.Value
+		}
+		if object.Style.FontColor != nil {
+			style["fontColor"] = object.Style.FontColor.Value
+		}
+		if object.Style.Fill != nil {
+			style["fill"] = object.Style.Fill.Value
+		}
+		if object.Style.Stroke != nil {
+			style["stroke"] = object.Style.Stroke.Value
+		}
+		if object.Style.StrokeWidth != nil {
+			style["strokeWidth"] = object.Style.StrokeWidth.Value
+			style["strokeWidthTweenOffset"] = object.Style.StrokeWidth.TweenOffset
+		}
+		geometry["style"] = style
+	}
+	root := g.Root
+	tree := make([]int, 0, len(g.Objects))
+	var visit func(*d2graph.Object)
+	visit = func(parent *d2graph.Object) {
+		for _, child := range parent.ChildrenArray {
+			tree = append(tree, slots[child])
+			visit(child)
+		}
+	}
+	visit(root)
+	settings := authoredEdgePacket{"treeOrder": tree}
+	if parent != nil {
+		settings["rootParent"] = slots[parent]
+	}
+	payload["board"] = settings
+	return payload
+}
+
+func emitSourceSelectedPeerRing(t *testing.T, input authoredEdgePacket, graph *d2graph.Graph) {
+	t.Helper()
+	boxes := make([][4]float64, 0, len(graph.Objects))
+	for _, object := range graph.Objects {
+		boxes = append(boxes, [4]float64{object.TopLeft.X, object.TopLeft.Y, object.Width, object.Height})
+	}
+	routes := make([][]*geo.Point, 0, len(graph.Edges))
+	for _, edge := range graph.Edges {
+		routes = append(routes, edge.Route)
+	}
+	row, err := json.Marshal(authoredEdgePacket{"name": t.Name(), "input": input, "boxes": boxes, "routes": routes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_AUTHORED_PEER_RING %s\n", row)
+}
+
+func TestPilotSourceBoardAlignment(t *testing.T) {
+	emit := func(name string, input authoredEdgePacket, expected any) {
+		data, err := json.Marshal(authoredEdgePacket{"name": name, "input": input, "expected": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("SOURCE_AUTHORED_BOARD %s\n", data)
+	}
+	emitAnchors := func(name string, old, current *d2graph.Graph) {
+		pairs := make([][2]int, 0)
+		for _, pair := range boardAnchors(old, current) {
+			pairs = append(pairs, [2]int{slices.Index(old.Objects, pair.old), slices.Index(current.Objects, pair.current)})
+		}
+		emit("anchor/"+name, authoredEdgePacket{"mode": "anchors", "previous": captureBoardInput(old), "current": captureBoardInput(current)}, pairs)
+	}
+	old, current := d2graph.NewGraph(), d2graph.NewGraph()
+	source, target := appendD2Object(old.Root, "source"), appendD2Object(current.Root, "target")
+	oldWorker, newWorker := appendD2Object(source, "Worker"), appendD2Object(target, "worker")
+	oldWorker.Label.Value, newWorker.Label.Value = "Process order", "Process order"
+	emitAnchors("unique local leaves", old, current)
+	newWorker.Label.Value = "Different job"
+	emitAnchors("caption changes across scopes", old, current)
+	newWorker.Label.Value = "Process order"
+	appendD2Object(appendD2Object(old.Root, "other"), "worker")
+	emitAnchors("ambiguous local identity", old, current)
+	oldAPI, newAPI := appendD2Object(old.Root, "API"), appendD2Object(current.Root, "api")
+	oldAPI.Label.Value, newAPI.Label.Value = "Endpoint", "Public endpoint"
+	emitAnchors("scoped identity survives caption change", old, current)
+	appendD2Object(source, "db")
+	appendD2Object(target, "db")
+	emitAnchors("scoped identity displaces moved leaf", old, current)
+	newAPI.Style.Opacity = &d2graph.Scalar{Value: "0"}
+	emitAnchors("hidden scoped identity", old, current)
+	newAPI.Style.Opacity = nil
+	newAPI.Shape.Value = "text"
+	newAPI.Style.FontColor = &d2graph.Scalar{Value: "transparent"}
+	emitAnchors("unpainted text", old, current)
+
+	for _, list := range [][]float64{{25, -500, 25}, {0, 1, 2, 3, 1000, 1000}, {-2.5, -2.5, 90.5}, {9, -9}, {-1.5, 1.5}} {
+		anchors := make([]boardAnchor, 0, len(list))
+		for _, offset := range list {
+			n := &d2graph.Object{Box: geo.NewBox(geo.NewPoint(float64(int(offset)), 0), 20+2*(offset-float64(int(offset))), 20)}
+			m := &d2graph.Object{Box: geo.NewBox(geo.NewPoint(0, 0), 20, 20)}
+			anchors = append(anchors, boardAnchor{n, m})
+		}
+		for iteration := 0; iteration < 2; iteration++ {
+			boxes := make([][2][4]float64, 0, len(anchors))
+			for _, anchor := range anchors {
+				box := func(n *d2graph.Object) [4]float64 { return [4]float64{n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height} }
+				boxes = append(boxes, [2][4]float64{box(anchor.old), box(anchor.current)})
+			}
+			x, y := chooseBoardOffset(anchors)
+			emit(fmt.Sprintf("vote/%v/%d", list, iteration), authoredEdgePacket{"mode": "vote", "boxes": boxes}, geo.NewPoint(x, y))
+			slices.Reverse(anchors)
+		}
+	}
+
+	g, e := newD2TransactionGraph(false)
+	g.Objects[0].TopLeft.X, g.Objects[1].TopLeft.X = -2.5, 3.25
+	emitBounds := func(name string, probes []*geo.Point) {
+		var expected any
+		if boardCanAlign(g) {
+			bounds := boardOffsetBounds(g.Objects, g.Edges)
+			allowed := make([]bool, 0, len(probes))
+			for _, probe := range probes {
+				allowed = append(allowed, canShiftBoardObjects(g.Objects, g.Edges, probe.X, probe.Y))
+			}
+			expected = authoredEdgePacket{"axes": [2][2]float64{{bounds.minX, bounds.maxX}, {bounds.minY, bounds.maxY}}, "allowed": allowed}
+		}
+		emit("bounds/"+name, authoredEdgePacket{"mode": "bounds", "current": captureBoardInput(g), "probes": probes}, expected)
+	}
+	emitBounds("fractional origins", []*geo.Point{geo.NewPoint(-4, 0), geo.NewPoint(0.5, 0), geo.NewPoint(-3, 0)})
+	e.Route[0].Y = 30000
+	emitBounds("route maximum", []*geo.Point{geo.NewPoint(0, 1), geo.NewPoint(0, 0)})
+	g.Objects[1].TopLeft.Y = 30000 - g.Objects[1].Height + 1
+	emitBounds("box extent maximum", []*geo.Point{})
+
+	snapshot := func(g *d2graph.Graph, preserved bool, applied bool, cancelledAt any) authoredEdgePacket {
+		boxes := make([][4]float64, 0, len(g.Objects))
+		for _, object := range g.Objects {
+			boxes = append(boxes, [4]float64{object.TopLeft.X, object.TopLeft.Y, object.Width, object.Height})
+		}
+		routes := make([][]*geo.Point, 0, len(g.Edges))
+		for _, edge := range g.Edges {
+			routes = append(routes, edge.Route)
+		}
+		return authoredEdgePacket{"applied": applied, "boxes": boxes, "routes": routes, "routePreserved": preserved, "cancelledAt": cancelledAt}
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*d2graph.Graph)
+	}{
+		{"cyclic root parent", func(g *d2graph.Graph) { g.Root.Parent = g.Objects[0] }},
+		{"repeated node", func(g *d2graph.Graph) { g.Objects[1] = g.Objects[0] }},
+		{"repeated route", func(g *d2graph.Graph) { g.Edges = append(g.Edges, g.Edges[0]) }},
+		{"absent port", func(g *d2graph.Graph) { g.Edges[0].Dst = g.Root }},
+		{"missing point", func(g *d2graph.Graph) { g.Edges[0].Route[1] = nil }},
+		{"missing child", func(g *d2graph.Graph) { g.Root.ChildrenArray = g.Root.ChildrenArray[:1] }},
+	} {
+		previous, _ := newD2TransactionGraph(false)
+		graph, edge := newD2TransactionGraph(false)
+		tc.edit(graph)
+		input := authoredEdgePacket{"mode": "continue", "previous": captureBoardInput(previous), "current": captureBoardInput(graph)}
+		port := edge.Route[0]
+		applied, err := ContinueBoard(t.Context(), previous, graph)
+		if err != nil {
+			t.Fatal(err)
+		}
+		emit("malformed/"+tc.name, input, snapshot(graph, port == edge.Route[0], applied, nil))
+	}
+
+	for _, stopped := range []bool{false, true} {
+		previous, _ := newD2TransactionGraph(false)
+		graph, edge := newD2TransactionGraph(false)
+		for _, object := range graph.Objects {
+			object.TopLeft.X += 80
+		}
+		edge.Move(80, 0)
+		port := edge.Route[0]
+		input := authoredEdgePacket{"mode": "continue", "previous": captureBoardInput(previous), "current": captureBoardInput(graph)}
+		if !stopped {
+			applied, err := ContinueBoard(t.Context(), previous, graph)
+			if err != nil {
+				t.Fatal(err)
+			}
+			emit("continued/ordinary translation", input, snapshot(graph, port == edge.Route[0], applied, nil))
+			continue
+		}
+		input["mode"] = "cancelLocal"
+		base, cancel := context.WithCancel(t.Context())
+		ctx := &cancelAfterContext{Context: base, cancel: cancel, after: 2}
+		applied, err := alignBoard(ctx, previous, graph)
+		cancel()
+		if err != context.Canceled {
+			t.Fatalf("cancelled alignment: %v", err)
+		}
+		emit("cancel/local alignment", input, snapshot(graph, port == edge.Route[0], applied, ctx.checks))
+	}
+
+	previous, _ := newD2TransactionGraph(false)
+	graph, existing := newD2TransactionGraph(false)
+	host := graph.Objects[1]
+	host.TopLeft.Y += 20
+	existing.Route[1].Y += 20
+	leaf := appendD2Object(graph.Root, "c")
+	leaf.Box = geo.NewBox(geo.NewPoint(450, 40), 80, 50)
+	graph.Edges = append(graph.Edges, &d2graph.Edge{
+		Src: host, Dst: leaf, DstArrow: true,
+		Route: []*geo.Point{geo.NewPoint(350, 70), geo.NewPoint(450, 65)},
+	})
+	input := authoredEdgePacket{"mode": "continue", "previous": captureBoardInput(previous), "current": captureBoardInput(graph)}
+	port := existing.Route[0]
+	applied, err := ContinueBoard(t.Context(), previous, graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	emit("continued/added leaf retains prior geometry", input, snapshot(graph, port == existing.Route[0], applied, nil))
+
+}
+
+func emitMovedBoardPanelCase(t *testing.T, previous, current *d2graph.Graph) {
+	t.Helper()
+	panels, wires := movedBoardPanels(previous, current)
+	pairs := make([]any, 0, len(panels))
+	routes := make([][2]int, 0, len(wires))
+	for slot, node := range current.Objects {
+		if members, found := panels[node]; found {
+			matches := make([][2]int, 0, len(members))
+			for _, pair := range members {
+				matches = append(matches, [2]int{slices.Index(previous.Objects, pair.old), slices.Index(current.Objects, pair.current)})
+			}
+			pairs = append(pairs, authoredEdgePacket{"root": slot, "pairs": matches})
+		}
+	}
+	for slot, wire := range current.Edges {
+		if old, found := wires[wire]; found {
+			routes = append(routes, [2]int{slot, slices.Index(previous.Edges, old)})
+		}
+	}
+	row, err := json.Marshal(authoredEdgePacket{
+		"name": t.Name(), "input": authoredEdgePacket{
+			"mode": "movedPanels", "previous": captureBoardInput(previous), "current": captureBoardInput(current),
+		}, "expected": authoredEdgePacket{"panels": pairs, "wires": routes},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("SOURCE_AUTHORED_BOARD %s\n", row)
+}
+
+func TestPilotSourceCSSPaintAlpha(t *testing.T) {
+	values := []string{
+		"N1", "unknown", "", " transparent ", "TRANSPARENT", "red",
+		"#aaff0000", "aaFF0000", "#ABC0", "ABC0", "#ABC8", "#abcf", "#abcde",
+		"rgba(0, 0, 0, .5)", "rgba(0, 0, 0, 0)", "rgb(0 0 0 / 49.7%)",
+		"rgb(0 0 0 / .196078431372549%)", "rgb(0 0 0 / .19%)", "rgb(0 0 0 / .2%)",
+		"rgb(0 0 0 / -0.5)", "rgb(0 0 0 / 150%)", "rgb(none 0 0 / none)",
+		"rgb(0 0 0,.5)", "rgba(0, 0, 0 .5)", "rgb(0 0 0 / 0_0)",
+		"hsl(.5turn 10% 88% / 42%)", "hsla(45, 10%, 80%, .2)",
+		"hwb(1rad 20% 40% / 0%)", "hwba(0, 0%, 100%, .25)", "hsv(280 10% 85% / 80%)",
+		"lab(48% 17% -20% / 0%)", "oklab(48% 17% -20% / .25)",
+		"lch(50% 19% 120deg / 12%)", "oklch(50% 20% 1rad / 75%)",
+		"color(srgb 1 0 0 / .2)", "color(srgb-linear 1 0 0 / .2)", "color(xyz-d50 1 0 0 / 0)",
+		"color(xyz 1 0 0 / .3)", "color(display-p3 1 0 0 / 0)", "rgb(0 oops 0 / 0)",
+		"rgb(from rgba(0,0,0,.25) r g b / alpha)", "hsl(from red h s l / 5%)",
+		"color(from #0000 xyz x y z)", "hsl(from bogus h s l / 0)",
+		"rgb(from rgb(0 0 0 / .8) r g b / calc(alpha/2))",
+		"rgba(from rgb(0 0 0 / .8) r g b / calc((alpha+0.4)/(2*3)))",
+		"rgb(from transparent r g b / calc(.3-.1-.1))",
+		"rgb(from transparent r g b / calc(-(+.2)+.3))",
+		"rgb(from red r g b / calc(1/0))", "rgb(from red r g b / calc(0/0))",
+		"rgb(from red r g b / calc(0.5%))", "rgb(from red r g b / calc(1e-3))",
+		"rgb(from red r g b / calc(.))", "rgb(from red r g b / calc(0.5)!)",
+		"rgb(from red r g b / calc(0.5 0.4))", "rgb(from red r g b / calc(unknown))",
+		"rgb(from red r g b / 2e-1)", "rgb(from red r g b / 2e-1%)",
+		"rgb(from red r g b / 0_0)", "rgb(from red r g b / inf)", "rgb(from red r g b / nan)",
+		"rgb(from red r g b / none)", "rgb(from red r g b / -15%)",
+		"hsl(from red calc(alpha*180) s l / calc(alpha*0.1))",
+		"hsl(from red 50% s l / 0)", "lch(from red l c 50% / 0)",
+		"rgb(from rgba(0,0,0,2) r g b / calc(alpha/4))",
+		"rgb(from rgb(from red r g b / 2) r g b / calc(alpha/4))",
+		"rgb(from hsl(from red h s l / 2) r g b / calc(alpha/4))",
+		"rgb(from color(from red srgb r g b / 2) r g b / calc(alpha/4))",
+		"rgb(from color(from red srgb-linear r g b / 2) r g b / calc(alpha/4))",
+		"rgba(0\v0 0 / 0)", "rgba(0\f0 0 / 0)",
+		"rgb(from red r g b / calc(" + strings.Repeat("(", 64) + "0.25" + strings.Repeat(")", 64) + "))",
+		"rgb(from red r g b / calc(" + strings.Repeat("(", 65) + "0.25" + strings.Repeat(")", 65) + "))",
+		"linear-gradient(transparent, #0000)", "linear-gradient(90deg, rgba(0,0,0,.25) 10%, #abcdef00)",
+		"radial-gradient(circle, #abc0 20%, #abc8 100%)", "radial-gradient(ellipse, red, #abc0)",
+		"linear-gradient(to right, unknown, #abc0)", "linear-gradient(to bottom)",
+		"linear-gradient(transparent 0px, transparent)", "linear-gradient(, transparent)",
+		"linear-gradient(transparent,)", "linear-gradient(transparent", " linear-gradient(transparent, transparent)",
+	}
+	input := make([]*string, 0, len(values)+1)
+	expected := [][2]uint8{}
+	input = append(input, nil)
+	low, high := paintAlphaRange(nil)
+	expected = append(expected, [2]uint8{low, high})
+	for _, value := range values {
+		input = append(input, new(value))
+		low, high := paintAlphaRange(&d2graph.Scalar{Value: value})
+		expected = append(expected, [2]uint8{low, high})
+	}
+	row, err := json.Marshal(authoredEdgePacket{
+		"name":  "TestPilotSourceCSSPaintAlpha",
+		"input": authoredEdgePacket{"mode": "alpha", "values": input}, "expected": expected,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_AUTHORED_PAINT %s\n", row)
+}
+
+func TestPilotSourceBoardCSS(t *testing.T) {
+	scalar := func(s string) *d2graph.Scalar { return &d2graph.Scalar{Value: s} }
+	for _, fixture := range []struct {
+		name, shape, fill, font string
+		width                   *d2graph.Scalar
+	}{
+		{"transparent text", "text", "", "rgb(0 0 0 / 0)", nil},
+		{"opaque text", "text", "", "rgba(0,0,0,.025)", nil},
+		{"clear gradient", "rectangle", "radial-gradient(circle, rgba(0,0,0,0), #0000)", "hsl(0 0% 0% / 0%)", scalar("0")},
+		{"clear gradient with subpixel border", "rectangle", "radial-gradient(circle, rgba(0,0,0,0), #0000)", "hsl(0 0% 0% / 0%)", &d2graph.Scalar{Value: "0", TweenOffset: 0.125}},
+	} {
+		old, current := d2graph.NewGraph(), d2graph.NewGraph()
+		oldApi := appendD2Object(old.Root, "Api")
+		newApi := appendD2Object(current.Root, "Api")
+		oldApi.Label.Value, newApi.Label.Value = "API", "API"
+		oldApi.Shape.Value, newApi.Shape.Value = fixture.shape, fixture.shape
+		oldApi.TopLeft.X, newApi.TopLeft.X = 10, 100
+		newApi.Style.FontColor = scalar(fixture.font)
+		if fixture.fill != "" {
+			newApi.Style.Fill = scalar(fixture.fill)
+		}
+		newApi.Style.StrokeWidth = fixture.width
+		oldScope := appendD2Object(old.Root, "old")
+		newScope := appendD2Object(current.Root, "new")
+		oldWorker := appendD2Object(oldScope, "Worker")
+		newWorker := appendD2Object(newScope, "Worker")
+		oldWorker.TopLeft.X, newWorker.TopLeft.X = 300, 450
+		oldWorker.Label.Value, newWorker.Label.Value = "Worker", "Worker"
+		input := authoredEdgePacket{"mode": "board", "previous": captureBoardInput(old), "current": captureBoardInput(current)}
+		aligned, err := ContinueBoard(t.Context(), old, current)
+		if err != nil {
+			t.Fatal(err)
+		}
+		boxes := make([][4]float64, 0, len(current.Objects))
+		for _, object := range current.Objects {
+			boxes = append(boxes, [4]float64{object.TopLeft.X, object.TopLeft.Y, object.Width, object.Height})
+		}
+		row, err := json.Marshal(authoredEdgePacket{
+			"name": t.Name() + "/" + fixture.name, "input": input,
+			"expected": authoredEdgePacket{"aligned": aligned, "boxes": boxes},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_AUTHORED_PAINT %s\n", row)
+	}
+}

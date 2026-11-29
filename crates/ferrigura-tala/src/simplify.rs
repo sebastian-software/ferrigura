@@ -7,7 +7,8 @@
 
 use std::collections::HashMap;
 
-use crate::{Error, Graph, Layout, NodeGeometry, Point};
+use crate::layout_graph::geometry::segments_intersect as intersects;
+use crate::{Error, Graph, Layout, NodeGeometry, Point, geometry::Box};
 
 const MAX_WORK: usize = 250_000;
 const MAX_ENTITIES: usize = 256;
@@ -115,6 +116,7 @@ pub fn simplify_routes(graph: &Graph, layout: &mut Layout) -> Result<(), Error> 
     simplify_positioned(&topology, &mut layout.edges)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn simplify_translated(
     graph: &crate::layout_graph::LayoutGraph,
     layout: &mut Layout,
@@ -204,7 +206,7 @@ fn simplify_once(
     Ok(None)
 }
 
-fn shortened_turn(a: Point, b: Point, c: Point, d: Point, e: Point) -> Option<Point> {
+pub(crate) fn shortened_turn(a: Point, b: Point, c: Point, d: Point, e: Point) -> Option<Point> {
     let first = delta(a, b);
     let second = delta(b, c);
     let third = delta(c, d);
@@ -241,17 +243,21 @@ fn delta(from: Point, to: Point) -> Point {
     }
 }
 
-fn same_direction(a: Point, b: Point, c: Point, d: Point) -> bool {
+pub(crate) fn same_direction(a: Point, b: Point, c: Point, d: Point) -> bool {
     let first = delta(a, b);
     let second = delta(c, d);
     first.x * second.x + first.y * second.y > 0.0 && first.x * second.y == first.y * second.x
 }
 
 fn contains(node: &NodeGeometry, point: Point) -> bool {
-    node.x - 1.0 <= point.x
-        && point.x <= node.x + node.width + 1.0
-        && node.y - 1.0 <= point.y
-        && point.y <= node.y + node.height + 1.0
+    point_in_box(node_bounds(node), point)
+}
+
+pub(crate) fn point_in_box(body: Box, point: Point) -> bool {
+    body.x - 1.0 <= point.x
+        && point.x <= body.right() + 1.0
+        && body.y - 1.0 <= point.y
+        && point.y <= body.bottom() + 1.0
 }
 
 fn blocked(
@@ -294,9 +300,13 @@ fn blocked(
 }
 
 fn enters_node(node: &NodeGeometry, a: Point, b: Point) -> bool {
+    enters_box(node_bounds(node), a, b)
+}
+
+pub(crate) fn enters_box(body: Box, a: Point, b: Point) -> bool {
     const EPSILON: f64 = 1e-6;
-    let (left, right) = (node.x + EPSILON, node.x + node.width - EPSILON);
-    let (top, bottom) = (node.y + EPSILON, node.y + node.height - EPSILON);
+    let (left, right) = (body.x + EPSILON, body.right() - EPSILON);
+    let (top, bottom) = (body.y + EPSILON, body.bottom() - EPSILON);
     if a.y == b.y {
         top < a.y && a.y < bottom && a.x.min(b.x) < right && a.x.max(b.x) > left
     } else if a.x == b.x {
@@ -306,28 +316,12 @@ fn enters_node(node: &NodeGeometry, a: Point, b: Point) -> bool {
     }
 }
 
-fn orientation(a: Point, b: Point, c: Point) -> f64 {
-    let first = delta(a, b);
-    let second = delta(a, c);
-    first.y * second.x - first.x * second.y
-}
-
-fn intersects(a: Point, b: Point, c: Point, d: Point) -> bool {
-    let sides = [
-        orientation(a, b, c),
-        orientation(a, b, d),
-        orientation(c, d, a),
-        orientation(c, d, b),
-    ];
-    if sides.iter().all(|&side| side == 0.0) {
-        let overlaps =
-            |a: f64, b: f64, c: f64, d: f64| a.min(b) <= c.max(d) && c.min(d) <= a.max(b);
-        overlaps(a.x, b.x, c.x, d.x) && overlaps(a.y, b.y, c.y, d.y)
-    } else {
-        let straddles = |first: f64, second: f64| {
-            first == 0.0 || second == 0.0 || (first < 0.0) != (second < 0.0)
-        };
-        straddles(sides[0], sides[1]) && straddles(sides[2], sides[3])
+fn node_bounds(node: &NodeGeometry) -> Box {
+    Box {
+        x: node.x,
+        y: node.y,
+        width: node.width,
+        height: node.height,
     }
 }
 

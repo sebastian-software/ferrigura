@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func observeInjectedRouteIndex(t *testing.T, name string, graph *layoutgraph.Graph, ovg *OVG) {
+	t.Helper()
+	type coordinates = [2]string
+	type vertex struct {
+		Index int32       `json:"index"`
+		Point coordinates `json:"point"`
+	}
+	type receipt struct {
+		Name     string          `json:"name"`
+		Routes   [][]coordinates `json:"routes"`
+		Vertices []vertex        `json:"vertices"`
+	}
+	bits := func(point *geo.Point) coordinates {
+		return coordinates{fmt.Sprintf("%016x", math.Float64bits(point.X)), fmt.Sprintf("%016x", math.Float64bits(point.Y))}
+	}
+	out := receipt{Name: name, Routes: make([][]coordinates, 0, len(graph.Edges))}
+	for _, edge := range graph.Edges {
+		route := make([]coordinates, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			route = append(route, bits(point))
+		}
+		out.Routes = append(out.Routes, route)
+	}
+	if ovg != nil {
+		out.Vertices = make([]vertex, 0, len(ovg.Nodes))
+		for _, node := range ovg.Nodes {
+			out.Vertices = append(out.Vertices, vertex{int32(node.Index), bits(node.Point)})
+		}
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_INJECTED_ROUTES %s\n", encoded)
+}

@@ -1,0 +1,52 @@
+package d2talalayout
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+)
+
+type mixedPeerEdge struct {
+	ID     int64        `json:"id"`
+	From   int64        `json:"from"`
+	To     int64        `json:"to"`
+	Points [][2]float64 `json:"points"`
+}
+
+type mixedPeer struct {
+	ID    int64           `json:"id"`
+	Edges []mixedPeerEdge `json:"edges"`
+}
+
+func observeMixedPeer(node *layoutgraph.Node) mixedPeer {
+	out := mixedPeer{ID: node.ID}
+	for _, edge := range node.Edges {
+		record := mixedPeerEdge{ID: edge.ID, From: edge.From.ID, To: edge.To.ID}
+		for _, p := range edge.Points {
+			record.Points = append(record.Points, [2]float64{p.X, p.Y})
+		}
+		out.Edges = append(out.Edges, record)
+	}
+	return out
+}
+
+func observeMixedPeerClearance(t *testing.T, guard *limits.WorkGuard, limit int64, before, after *layoutgraph.Node) (bool, error) {
+	t.Helper()
+	result, err := preservesPortClearance(guard, before, after)
+	failure := ""
+	if err != nil {
+		failure = err.Error()
+	}
+	raw, marshalErr := json.Marshal(map[string]any{
+		"before": observeMixedPeer(before), "after": observeMixedPeer(after),
+		"limit": limit, "used": guard.Used(), "result": result, "error": failure,
+	})
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	fmt.Printf("TALA_MIXED_PEER_CLEARANCE %s\n", raw)
+	return result, err
+}

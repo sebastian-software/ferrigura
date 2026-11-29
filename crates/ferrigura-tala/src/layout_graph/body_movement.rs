@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::hash::Hash;
 
 use super::LayoutGraph;
-use crate::routing::LoopExtents;
+use crate::layout_graph::geometry::LoopExtents;
 use crate::{NodeGeometry, Point};
 
 #[derive(Clone, Copy)]

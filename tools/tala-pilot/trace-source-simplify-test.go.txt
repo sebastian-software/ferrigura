@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotSourceSimplify(t *testing.T) {
+	point := func(x, y float64) geo.Point { return geo.Point{X: x, Y: y} }
+	node := func(id int64, x, y, w, h float64) sourceCrosshatchNode {
+		return sourceCrosshatchNode{ID: id, Position: geo.NewPoint(x, y), Size: [2]float64{w, h}}
+	}
+	edge := func(from, to int, points ...geo.Point) sourceCrosshatchEdge {
+		return sourceCrosshatchEdge{Endpoints: [2]int{from, to}, Points: append([]geo.Point{}, points...)}
+	}
+	fixture := func(nodes []sourceCrosshatchNode, edges ...sourceCrosshatchEdge) sourceCrosshatchScenario {
+		master := sourceCrosshatchView{Nodes: []int{}, Edges: []int{}}
+		for i := range nodes {
+			master.Nodes = append(master.Nodes, i)
+		}
+		caps := make([]int, 0, len(edges))
+		for i, edge := range edges {
+			master.Edges = append(master.Edges, i)
+			caps = append(caps, len(edge.Points)+3)
+		}
+		return sourceCrosshatchScenario{
+			Graph:    sourceCrosshatchGraph{Nodes: nodes, Edges: append([]sourceCrosshatchEdge{}, edges...), Master: master, Components: []struct{}{}, Obstacles: []struct{}{}},
+			Clusters: []sourceCrosshatchGroup{}, RouteCapacities: caps, Limit: maxRouteStageWorkUnits,
+		}
+	}
+	write := func(name string, input sourceCrosshatchScenario) (map[string]any, *sourceCrosshatchContext) {
+		t.Helper()
+		expected, ctx := runPilotSourceRouteStage(input, simplifyEdgeRoutesWithLimit)
+		line, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_SIMPLIFY %s\n", line)
+		return expected, ctx
+	}
+	base := func() sourceCrosshatchScenario {
+		return fixture(
+			[]sourceCrosshatchNode{node(1, 1000, 1000, 10, 10), node(2, 2000, 2000, 10, 10)},
+			edge(0, 1, point(0, 0), point(10, 0), point(10, 10), point(20, 10), point(20, 0)),
+		)
+	}
+	basic, poll := write("named-simplification-replaces-original-backing", base())
+	if len(basic["routes"].([][][2]string)[0]) != 3 || basic["capacities"].([]int)[0] != 3 || poll.firstMutation != poll.polls {
+		t.Fatalf("source three-point result did not have compiler-buffered capacity: %+v", basic)
+	}
+	used := basic["used"].(uint64)
+	for _, limit := range []uint64{0, 1, 12, used - 2, used - 1, used, used + 1} {
+		check := base()
+		check.Limit = limit
+		got, observed := write(fmt.Sprintf("post-route-budget-%d", limit), check)
+		if limit == used-1 && (observed.firstMutation == 0 || got["status"] != "limit" || !got["backingPreserved"].([]bool)[0]) {
+			t.Fatal("last work unit did not exercise rollback after the accepted replacement")
+		}
+	}
+	for i := 1; i <= poll.polls; i++ {
+		check := base()
+		check.CancelAt = i
+		write(fmt.Sprintf("post-route-cancel-%d", i), check)
+	}
+	interrupted := base()
+	interrupted.PanicAt = poll.firstMutation
+	write("named-post-route-panic-restores-exact-route", interrupted)
+	late := base()
+	late.CancelAt = poll.firstMutation
+	write("named-post-route-cancellation-restores-exact-route", late)
+	blockedCorner := base()
+	blockedCorner.Graph.Nodes = append(blockedCorner.Graph.Nodes, node(3, 16, -4, 8, 8))
+	blockedCorner.Graph.Master.Nodes = append(blockedCorner.Graph.Master.Nodes, 2)
+	write("named-obstacle-at-proposed-bend", blockedCorner)
+
+	for _, transpose := range []bool{false, true} {
+		for _, obstruction := range []string{"node", "edge", "target-approach", "clear"} {
+			check := fixture(
+				[]sourceCrosshatchNode{node(1, 0, 0, 40, 40), node(2, 240, 50, 40, 40)},
+				edge(0, 1, point(40, 20), point(80, 20), point(80, 120), point(200, 120), point(200, 70), point(240, 70)),
+			)
+			check.RouteCapacities[0] = 6
+			switch obstruction {
+			case "node":
+				check.Graph.Nodes = append(check.Graph.Nodes, node(3, 190, 35, 20, 20))
+				check.Graph.Master.Nodes = append(check.Graph.Master.Nodes, 2)
+			case "edge":
+				check.Graph.Nodes = append(check.Graph.Nodes, node(3, 140, 40, 10, 10), node(4, 210, 40, 10, 10))
+				check.Graph.Master.Nodes = append(check.Graph.Master.Nodes, 2, 3)
+				check.Graph.Edges = append(check.Graph.Edges, edge(2, 3, point(150, 45), point(210, 45)))
+				check.Graph.Master.Edges = append(check.Graph.Master.Edges, 1)
+				check.RouteCapacities = append(check.RouteCapacities, 2)
+			case "target-approach":
+				check.Graph.Nodes[1].Position = geo.NewPoint(180, 30)
+				check.Graph.Edges[0].Points = check.Graph.Edges[0].Points[:5]
+			}
+			if transpose {
+				for i := range check.Graph.Nodes {
+					n := &check.Graph.Nodes[i]
+					n.Position.X, n.Position.Y = n.Position.Y, n.Position.X
+					n.Size = [2]float64{n.Size[1], n.Size[0]}
+				}
+				for i := range check.Graph.Edges {
+					for j := range check.Graph.Edges[i].Points {
+						p := &check.Graph.Edges[i].Points[j]
+						p.X, p.Y = p.Y, p.X
+					}
+				}
+			}
+			want, _ := write(fmt.Sprintf("named-both-legs-%s-%t", obstruction, transpose), check)
+			if want["backingPreserved"].([]bool)[0] == (obstruction == "clear") {
+				t.Fatal("source replacement-leg fixture ceased distinguishing a clear route")
+			}
+		}
+	}
+	for _, isAncestor := range []bool{false, true} {
+		check := base()
+		frame := node(3, -50, -50, 1300, 1300)
+		frame.Shape = "diamond"
+		check.Graph.Nodes = append(check.Graph.Nodes, frame)
+		check.Graph.Master.Nodes = append(check.Graph.Master.Nodes, 2)
+		parent := 2
+		if isAncestor {
+			check.Graph.Nodes[0].Parent = &parent
+		}
+		write(fmt.Sprintf("marked-frame-is-ancestor-%t", isAncestor), check)
+	}
+	loop := base()
+	loop.Graph.Edges[0].Endpoints = [2]int{0, 0}
+	write("loop-uses-same-simplification", loop)
+	unrouted := base()
+	unrouted.Graph.Edges[0].Points = []geo.Point{}
+	write("empty-path-preserves-spare-capacity", unrouted)
+	partial := base()
+	partial.Graph.Edges[0].Points = partial.Graph.Edges[0].Points[:1]
+	write("incomplete-path-invalid", partial)
+	write("empty-stage", fixture([]sourceCrosshatchNode{}))
+
+	revisit := base()
+	revisit.Graph.Edges[0].Points = append(revisit.Graph.Edges[0].Points, point(30, 0), point(30, 20), point(40, 20), point(40, 0))
+	revisit.RouteCapacities[0] = 12
+	twice, _ := write("one-replacement-per-pass-until-unchanged", revisit)
+	if len(twice["routes"].([][][2]string)[0]) != 5 {
+		t.Fatalf("source did not simplify both passes: %+v", twice)
+	}
+
+	for _, length := range []int{5, 6, 7, 8, 9, 10, 11, 16, 19, 34, 66, 131, 259, 700, 1027, 5002, 10004} {
+		check := base()
+		for i := len(check.Graph.Edges[0].Points); i < length; i++ {
+			check.Graph.Edges[0].Points = append(check.Graph.Edges[0].Points, point(20+3*float64(i), 13*float64(i)))
+		}
+		check.RouteCapacities[0] = length + 3
+		write(fmt.Sprintf("sequential-source-append-capacity-%d", length), check)
+	}
+}

@@ -1,0 +1,334 @@
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotDirectContextKey struct{}
+
+type pilotDirectContext struct {
+	context.Context
+	axes            [2]bool
+	apply           bool
+	cancelAt, polls int
+}
+
+func (ctx *pilotDirectContext) Err() error {
+	ctx.polls++
+	if ctx.polls == ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func pilotObserveDirectMirror(ctx context.Context, graph *layoutgraph.Graph, mirrorX, mirrorY bool) error {
+	if observer, _ := ctx.Value(pilotDirectContextKey{}).(*pilotDirectContext); observer != nil && !observer.apply {
+		observer.axes = [2]bool{mirrorX, mirrorY}
+		return nil
+	}
+	return mirrorAxes(ctx, graph, mirrorX, mirrorY)
+}
+
+func TestPilotSourceContainerDirect(t *testing.T) {
+	type body struct {
+		x, y          float64
+		parent        *int
+		fixed, active bool
+	}
+	type link struct {
+		from, to, arrow int
+		invisible       bool
+	}
+	type fixture struct {
+		direction      geo.Orientation
+		container      *int
+		bodies         []body
+		links          []link
+		trial          *OrientationTrial
+		cancelAt       int
+		detached       []int
+		activeEdges    []int
+		apply          bool
+		mirror         *[2]bool
+		loopOffsets    map[int][4]float64
+		treeDirections map[int]geo.Orientation
+		nears          [][2]int
+	}
+	run := func(name string, f fixture) int {
+		t.Helper()
+		graph := layoutgraph.NewGraph()
+		nodes := []*layoutgraph.Node{}
+		active := []*layoutgraph.Node{}
+		rawNodes := []map[string]any{}
+		groups := map[*layoutgraph.Node][]int{}
+		containers := [][2]any{}
+		containerSlots := map[int]bool{}
+		for _, b := range f.bodies {
+			if b.parent != nil {
+				containerSlots[*b.parent] = true
+			}
+		}
+		for index, b := range f.bodies {
+			width, height := 40.0, 30.0
+			if f.mirror != nil && (len(f.bodies) == 1 || len(f.bodies) == 130) {
+				width, height = 10, 10
+			}
+			if f.mirror != nil && b.active && containerSlots[index] {
+				width, height = 400, 200
+			}
+			node := layoutgraph.NewNode(layoutgraph.EntityID(index+1), width, height)
+			node.TopLeft = geo.NewPoint(b.x, b.y)
+			if b.fixed {
+				node.FixedTopLeft = node.TopLeft.Copy()
+			}
+			if containerSlots[index] {
+				node.SetContainer(true)
+			}
+			var parent *layoutgraph.Node
+			var parentID any
+			if b.parent != nil {
+				parent = nodes[*b.parent]
+				parentID = int(parent.ID)
+			}
+			graph.AddNewNodeToContainer(parent, node)
+			groups[parent] = append(groups[parent], int(node.ID))
+			nodes = append(nodes, node)
+			if b.active {
+				active = append(active, node)
+			}
+			rawNodes = append(rawNodes, map[string]any{
+				"id": node.ID, "parent": parentID, "fixed": b.fixed,
+				"topLeft": [2]float64{b.x, b.y}, "width": width, "height": height,
+				"table": false, "isContainer": containerSlots[index], "forceHierarchy": false,
+				"nears": []int{}, "active": b.active, "ownsGraph": true,
+			})
+		}
+		for _, node := range append([]*layoutgraph.Node{nil}, nodes...) {
+			if children, ok := groups[node]; ok {
+				var id any
+				if node != nil {
+					id = node.ID
+				}
+				containers = append(containers, [2]any{id, children})
+			}
+		}
+		rawEdges := []map[string]any{}
+		invisible := []int{}
+		for i, l := range f.links {
+			edge := graph.Connect(nodes[l.from], nodes[l.to])
+			edge.ID = layoutgraph.EntityID(100 + i)
+			if l.arrow&1 != 0 {
+				edge.SourceArrowhead = layoutgraph.TriangleArrowhead
+			}
+			if l.arrow&2 != 0 {
+				edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+			}
+			edge.IsInvisible = l.invisible
+			if l.invisible {
+				invisible = append(invisible, i)
+			}
+			rawEdges = append(rawEdges, map[string]any{
+				"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID,
+				"arrows": [2]string{string(edge.SourceArrowhead), string(edge.TargetArrowhead)},
+			})
+		}
+		graph.Nodes = active
+		if f.activeEdges != nil {
+			edges := []*layoutgraph.Edge{}
+			for _, index := range f.activeEdges {
+				edges = append(edges, graph.Edges[index])
+			}
+			graph.Edges = edges
+		}
+		for _, slot := range f.detached {
+			nodes[slot].Graph = nil
+		}
+		var root *layoutgraph.Node
+		if f.container != nil {
+			root = nodes[*f.container]
+		}
+
+		var direction any
+		if name, explicit := (map[geo.Orientation]string{geo.Left: "Left", geo.Right: "Right", geo.Bottom: "Bottom", geo.Top: "Top"})[f.direction]; explicit {
+			graph.Directions[root] = f.direction
+			direction = name
+		}
+
+		trialRecord := func() any {
+			if f.trial == nil {
+				return nil
+			}
+			return map[string]bool{
+				"turnSources": f.trial.TurnSources, "sourceEligible": f.trial.SourceEligible,
+				"distinctDirections": f.trial.DistinctDirections, "directionEligible": f.trial.DirectionEligible,
+			}
+		}
+		input := map[string]any{
+			"graph":     map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+			"container": f.container, "direction": direction, "trial": trialRecord(), "invisible": invisible,
+			"activeEdges": f.activeEdges, "cancelAt": f.cancelAt,
+		}
+		input["applyGeometry"], input["mirrorAxes"] = f.apply, f.mirror
+		if len(f.loopOffsets) > 0 {
+			rawOffsets := [][2]any{}
+			for i, node := range nodes {
+				if offsets, ok := f.loopOffsets[i]; ok {
+					node.LoopOffsets = map[geo.Orientation]float64{
+						geo.Left: offsets[0], geo.Top: offsets[1], geo.Right: offsets[2], geo.Bottom: offsets[3],
+					}
+					rawOffsets = append(rawOffsets, [2]any{i, offsets})
+				}
+			}
+			input["loopOffsets"] = rawOffsets
+		}
+		treeRecords := []*layoutgraph.Tree{}
+		orientationName := map[geo.Orientation]string{geo.Left: "Left", geo.Right: "Right", geo.Bottom: "Bottom", geo.Top: "Top"}
+		if len(f.treeDirections) > 0 {
+			rawTrees := [][2]any{}
+			graph.NodeToTree = make(map[*layoutgraph.Node]*layoutgraph.Tree)
+			for i, node := range nodes {
+				if direction, ok := f.treeDirections[i]; ok {
+					tree := &layoutgraph.Tree{Node: node, Orientation: direction}
+					graph.NodeToTree[node] = tree
+					treeRecords = append(treeRecords, tree)
+					rawTrees = append(rawTrees, [2]any{i, orientationName[direction]})
+				}
+			}
+			input["treeDirections"] = rawTrees
+		}
+		nears := make([][]int, len(nodes))
+		for i := range nears {
+			nears[i] = []int{}
+		}
+		for _, pair := range f.nears {
+			nodes[pair[0]].Nears[nodes[pair[1]]] = struct{}{}
+			nears[pair[0]] = append(nears[pair[0]], int(nodes[pair[1]].ID))
+		}
+		for i, values := range nears {
+			rawNodes[i]["nears"] = values
+		}
+
+		if f.detached != nil {
+			input["detached"] = f.detached
+		}
+
+		observer := &pilotDirectContext{Context: context.Background(), cancelAt: f.cancelAt, apply: f.apply}
+		ctx := context.WithValue(observer, pilotDirectContextKey{}, observer)
+		if f.trial != nil {
+			ctx = WithOrientationTrial(ctx, f.trial)
+		}
+		var err error
+		disabled := false
+		if f.mirror != nil {
+			err = mirrorAxes(ctx, graph, f.mirror[0], f.mirror[1])
+		} else {
+			ctx, err = orientationContext(ctx, graph)
+			disabled = ctx.Value(containerOrientationDisabled{}) == true
+			if err == nil {
+				err = direct(ctx, graph, graph.Nodes, root, directOptions{})
+			}
+		}
+		var failure any
+		if err != nil {
+			failure = "cancelled"
+		}
+		expected := map[string]any{
+			"mirror": observer.axes, "trial": trialRecord(), "disabled": disabled, "polls": observer.polls, "failure": failure,
+		}
+		if f.apply || f.mirror != nil {
+			origins := []map[string]float64{}
+			for _, n := range nodes {
+				origins = append(origins, map[string]float64{"x": n.TopLeft.X, "y": n.TopLeft.Y})
+			}
+			expected["origins"] = origins
+		}
+		if len(treeRecords) > 0 {
+			orientations := []string{}
+			for _, tree := range treeRecords {
+				orientations = append(orientations, orientationName[tree.Orientation])
+			}
+			expected["treeDirections"] = orientations
+		}
+		packet, jsonErr := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+		if jsonErr != nil {
+			t.Fatal(jsonErr)
+		}
+		fmt.Printf("TALA_SOURCE_CONTAINER_DIRECT %s\n", packet)
+		return observer.polls
+
+	}
+	row := []body{{0, 0, nil, false, true}, {100, 0, nil, false, true}, {200, 120, nil, false, true}}
+	links := []link{{0, 1, 2, false}, {1, 2, 1, false}, {0, 2, 0, false}}
+	for _, direction := range []geo.Orientation{geo.NONE, geo.Left, geo.Right, geo.Top, geo.Bottom} {
+		run(fmt.Sprint("direction-", direction), fixture{bodies: row, links: links, direction: direction})
+	}
+	parallel := []link{{0, 1, 2, false}, {1, 0, 2, false}, {1, 0, 2, false}, {1, 0, 2, false}}
+	for _, tc := range []struct {
+		name      string
+		trial     *OrientationTrial
+		invisible bool
+	}{
+		{"parallel-default", nil, false},
+		{"parallel-reports-distinct-trial", &OrientationTrial{}, false},
+		{"parallel-selects-distinct-trial", &OrientationTrial{DistinctDirections: true}, false},
+		{"invisible-duplicates-still-vote", &OrientationTrial{DistinctDirections: true}, true},
+	} {
+		edges := append([]link(nil), parallel...)
+		if tc.invisible {
+			edges[2].invisible = true
+			edges[3].invisible = true
+		}
+		run(tc.name, fixture{bodies: row, links: edges, direction: geo.Right, trial: tc.trial})
+	}
+	for _, poll := range []int{1, 2, 3, 4, 5, 6} {
+		run(fmt.Sprintf("cancellation-poll-%d", poll), fixture{bodies: row, links: parallel, direction: geo.Right, trial: &OrientationTrial{DistinctDirections: true}, cancelAt: poll})
+	}
+	fixed := append([]body(nil), row...)
+	fixed[1].fixed = true
+	run("fixed-skips-mirroring", fixture{bodies: fixed, links: links, direction: geo.Left})
+	hidden := append(append([]body(nil), row...), body{0, 300, nil, false, false})
+	withLoop := append(append([]link(nil), links...), link{3, 3, 2, false})
+	run("hidden-loop-disables-quarter-turn", fixture{bodies: hidden, links: withLoop, direction: geo.Left})
+	run("detached-sibling-does-not-vote", fixture{bodies: hidden, links: append(links, link{3, 0, 2, false}), direction: geo.Left, detached: []int{3}})
+	slot := 0
+	nested := []body{{0, 0, nil, false, false}, {0, 0, &slot, false, true}, {100, 40, &slot, false, true}}
+	run("component-direction-uses-authored-container", fixture{bodies: nested, links: []link{{1, 2, 2, false}}, container: &slot, direction: geo.Left})
+	run("source-direct-applies-x-mirror", fixture{bodies: row, links: parallel, direction: geo.Right, apply: true})
+	run("source-direct-distinct-keeps-incumbent", fixture{bodies: row, links: parallel, direction: geo.Right, apply: true, trial: &OrientationTrial{DistinctDirections: true}})
+	both := [2]bool{true, true}
+	run("mirrors-loop-offsets-and-explicit-origin", fixture{bodies: row, links: links, mirror: &both, loopOffsets: map[int][4]float64{1: {8, 5, 7, 13}}})
+
+	outside := 3
+	external := append(append([]body(nil), row...), body{1000, 200, nil, false, false}, body{1200, 200, &outside, false, false})
+	run("source-nears-cross-raw-ownership", fixture{bodies: external, links: links, mirror: &both, nears: [][2]int{{0, 4}, {0, 2}}})
+
+	xAxis := [2]bool{true, false}
+	tree := fixture{bodies: []body{{25, 40, nil, false, true}}, mirror: &xAxis, treeDirections: map[int]geo.Orientation{0: geo.Right}}
+	total := run("mirror-turns-tree-heading", tree)
+	for i := 1; i <= total+1; i++ {
+		canceled := tree
+		canceled.cancelAt = i
+		run(fmt.Sprintf("mirror-tree-cancellation-%d", i), canceled)
+	}
+
+	wide := []body{}
+	long := []link{}
+	for i := 0; i < 130; i++ {
+		wide = append(wide, body{20 * float64(i), 0, nil, false, true})
+		if i > 0 {
+			long = append(long, link{i - 1, i, 0, false})
+		}
+	}
+	run("mirror-cancel-during-reachability", fixture{bodies: wide, links: long, mirror: &both, cancelAt: 2})
+
+	wrapped := []body{{0, 0, nil, false, true}, {500, 0, nil, false, true}, {80, 95, &slot, false, false}, {130, 75, &slot, false, false}}
+	run("mirror-repositions-unreached-container-children", fixture{bodies: wrapped, links: []link{{0, 1, 2, false}}, mirror: &both})
+	run("mirror-repositions-reached-container-children", fixture{bodies: wrapped, links: []link{{0, 1, 2, false}, {2, 1, 0, false}}, mirror: &both})
+
+}

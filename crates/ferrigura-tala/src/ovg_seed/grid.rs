@@ -92,6 +92,7 @@ pub struct Grid {
     horizontal: Vec<Line>,
     vertical: Vec<Line>,
     segments: Vec<Segment>,
+    source_polls: bool,
 }
 
 impl Grid {
@@ -110,13 +111,42 @@ impl Grid {
                 Ok(Segment { from, to })
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        let horizontal = index_lines(&segments, Direction::Horizontal, work)?;
-        let vertical = index_lines(&segments, Direction::Vertical, work)?;
+        Self::from_segments(segments, work, false)
+    }
+
+    pub(crate) fn from_source_segments(
+        segments: Vec<Segment>,
+        work: &mut impl RouteScan,
+    ) -> Result<Self, Error> {
+        Self::from_segments(segments, work, true)
+    }
+
+    fn from_segments(
+        segments: Vec<Segment>,
+        work: &mut impl RouteScan,
+        source_polls: bool,
+    ) -> Result<Self, Error> {
+        let horizontal = index_lines(&segments, Direction::Horizontal, work, source_polls)?;
+        let vertical = index_lines(&segments, Direction::Vertical, work, source_polls)?;
         Ok(Self {
             horizontal,
             vertical,
             segments,
+            source_polls,
         })
+    }
+
+    pub(crate) fn build_units(&self) -> usize {
+        [&self.horizontal, &self.vertical]
+            .into_iter()
+            .map(|lines| {
+                sort_units(lines.len())
+                    + lines
+                        .iter()
+                        .map(|line| sort_units(line.intervals.len()) + 2 * line.intervals.len())
+                        .sum::<usize>()
+            })
+            .sum()
     }
 
     fn lines(&self, direction: Direction) -> &[Line] {
@@ -146,6 +176,7 @@ impl Grid {
             [axis, axis],
             [start, end],
             work,
+            self.source_polls,
             |_, interval| {
                 if start < interval.end
                     && interval.start < end
@@ -160,6 +191,7 @@ impl Grid {
             [start, end],
             [axis, axis],
             work,
+            self.source_polls,
             |_, interval| {
                 if !segment.shares_point(self.segments[interval.link]) {
                     mark(interval.link);
@@ -192,6 +224,7 @@ impl Grid {
             [first, last],
             [start, end],
             work,
+            self.source_polls,
             |coordinate, interval| {
                 if (coordinate - axis).abs() <= PATH_NODE_PROXIMITY_FLOOR {
                     mark(interval.link, coordinate == axis);
@@ -205,6 +238,7 @@ fn index_lines(
     segments: &[Segment],
     direction: Direction,
     work: &mut impl RouteScan,
+    source_polls: bool,
 ) -> Result<Vec<Line>, Error> {
     let mut lines: HashMap<u64, Line> = HashMap::new();
     for (link, &segment) in segments.iter().enumerate() {
@@ -231,20 +265,29 @@ fn index_lines(
                 max_end: f64::NEG_INFINITY,
             });
     }
-    charge_sort(work, lines.len())?;
+    reserve_grid_sort(work, lines.len(), source_polls)?;
     let mut lines: Vec<_> = lines.into_values().collect();
     lines.sort_unstable_by(|a, b| a.coordinate.partial_cmp(&b.coordinate).unwrap());
     for line in &mut lines {
         let intervals = &mut line.intervals;
-        charge_sort(work, intervals.len())?;
+        reserve_grid_sort(work, intervals.len(), source_polls)?;
         work.steps(intervals.len())?;
-        intervals.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap());
+        if source_polls {
+            let mut order: Vec<_> = (0..intervals.len()).collect();
+            crate::go_sort::sort(&mut order, |a, b| intervals[a].start < intervals[b].start);
+            *intervals = order.into_iter().map(|index| intervals[index]).collect();
+        } else {
+            intervals.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap());
+        }
         let mut max_end = f64::NEG_INFINITY;
         for interval in intervals {
             step(work)?;
             max_end = max_end.max(interval.end);
             interval.max_end = max_end;
         }
+    }
+    if source_polls {
+        work.check()?;
     }
     Ok(lines)
 }
@@ -254,6 +297,7 @@ fn visit(
     coordinates: [f64; 2],
     span: [f64; 2],
     work: &mut impl RouteScan,
+    source_polls: bool,
     mut visit_match: impl FnMut(f64, Interval),
 ) -> Result<(), Error> {
     let [first, last] = coordinates;
@@ -279,6 +323,9 @@ fn visit(
             }
         }
     }
+    if source_polls {
+        work.check()?;
+    }
     Ok(())
 }
 
@@ -287,14 +334,29 @@ fn bit_length(length: usize) -> usize {
 }
 
 pub(super) fn charge_sort(work: &mut impl RouteScan, count: usize) -> Result<(), Error> {
-    let amount = if count < 2 {
+    count
+        .checked_mul(bit_length(count.saturating_sub(1)))
+        .ok_or(Error::WorkLimit)?;
+    charge(work, sort_units(count))
+}
+
+fn reserve_grid_sort(
+    work: &mut impl RouteScan,
+    count: usize,
+    source_polls: bool,
+) -> Result<(), Error> {
+    if source_polls && count < 2 {
+        return work.step();
+    }
+    charge_sort(work, count)
+}
+
+fn sort_units(count: usize) -> usize {
+    if count < 2 {
         1
     } else {
-        count
-            .checked_mul(bit_length(count - 1))
-            .ok_or(Error::WorkLimit)?
-    };
-    charge(work, amount)
+        count * bit_length(count - 1)
+    }
 }
 
 pub(super) fn charge(work: &mut impl RouteScan, amount: usize) -> Result<(), Error> {

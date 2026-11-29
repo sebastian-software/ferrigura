@@ -1,0 +1,558 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type sourceCrosshatchCaption struct {
+	Size     [2]float64 `json:"size"`
+	Position int8       `json:"position"`
+	Fixed    bool       `json:"fixed"`
+}
+
+type sourceCrosshatchNode struct {
+	Columns    int                      `json:"columns,omitempty"`
+	Fixed      *geo.Point               `json:"fixed,omitempty"`
+	Is3D       bool                     `json:"is3d,omitempty"`
+	IsMultiple bool                     `json:"isMultiple,omitempty"`
+	Label      *sourceCrosshatchCaption `json:"label,omitempty"`
+	Icon       *int8                    `json:"icon,omitempty"`
+	ID         int64                    `json:"id"`
+	Parent     *int                     `json:"parent,omitempty"`
+	Size       [2]float64               `json:"size"`
+	Position   *geo.Point               `json:"position"`
+	Shape      string                   `json:"shape,omitempty"`
+}
+
+type sourceCrosshatchLabel struct {
+	Size       [2]float64 `json:"size"`
+	Anchor     string     `json:"anchor"`
+	Percentage float64    `json:"percentage"`
+}
+
+type sourceCrosshatchEdge struct {
+	Label             *sourceCrosshatchLabel `json:"label,omitempty"`
+	Endpoints         [2]int                 `json:"endpoints"`
+	ReversedForLayout bool                   `json:"reversedForLayout,omitempty"`
+	Points            []geo.Point            `json:"points"`
+}
+
+type sourceCrosshatchView struct {
+	Nodes []int `json:"nodes"`
+	Edges []int `json:"edges"`
+}
+
+type sourceCrosshatchGraph struct {
+	Nodes      []sourceCrosshatchNode `json:"nodes"`
+	Edges      []sourceCrosshatchEdge `json:"edges"`
+	Master     sourceCrosshatchView   `json:"master"`
+	Components []struct{}             `json:"components"`
+	Obstacles  []struct{}             `json:"obstacles"`
+}
+
+type sourceCrosshatchGroup struct {
+	Vessel             int                            `json:"vessel"`
+	Members            []int                          `json:"members"`
+	Edges              []int                          `json:"edges"`
+	Arrangement        layoutgraph.ClusterArrangement `json:"arrangement,omitempty"`
+	DesiredArrangement layoutgraph.ClusterArrangement `json:"desiredArrangement,omitempty"`
+}
+
+type sourceAppearance struct {
+	Opacity     *string `json:"opacity,omitempty"`
+	Stroke      *string `json:"stroke,omitempty"`
+	StrokeWidth *string `json:"strokeWidth,omitempty"`
+	StrokeDash  *string `json:"strokeDash,omitempty"`
+	Animated    *string `json:"animated,omitempty"`
+}
+
+type sourcePortMetadata struct {
+	Arrowheads [2]string        `json:"arrowheads"`
+	Columns    [2]*int          `json:"columns"`
+	Captions   [2]*string       `json:"captions"`
+	Curved     bool             `json:"curved"`
+	Appearance sourceAppearance `json:"appearance"`
+}
+
+type sourceCrosshatchScenario struct {
+	Graph              sourceCrosshatchGraph   `json:"graph"`
+	Clusters           []sourceCrosshatchGroup `json:"clusters"`
+	Sequences          [][2]any                `json:"sequences,omitempty"`
+	RouteCapacities    []int                   `json:"routeCapacities"`
+	Hierarchy          []int                   `json:"hierarchy,omitempty"`
+	TableColumns       []int                   `json:"tableColumns,omitempty"`
+	EdgePortMetadata   []sourcePortMetadata    `json:"edgePortMetadata,omitempty"`
+	SwapAt             *int                    `json:"swapAt,omitempty"`
+	FanAt              *int                    `json:"fanAt,omitempty"`
+	InitialCosts       *[3]float64             `json:"initialCosts,omitempty"`
+	WatchPointIdentity bool                    `json:"-"`
+	PlaceCaptions      bool                    `json:"-"`
+	WatchEdge          int                     `json:"-"`
+	LineAt             *int                    `json:"lineAt,omitempty"`
+	EstimateAt         *int                    `json:"estimateAt,omitempty"`
+	BoundedLine        bool                    `json:"boundedLine,omitempty"`
+	Limit              uint64                  `json:"limit"`
+	CancelAt           int                     `json:"cancelAt"`
+	PanicAt            int                     `json:"panicAt"`
+}
+
+type sourceCrosshatchContext struct {
+	context.Context
+	polls, cancelAt, panicAt, firstMutation int
+	guard                                   *routeWorkGuard
+	watch                                   *layoutgraph.Edge
+	original                                **geo.Point
+	originalPoints                          []geo.Point
+	originalPointPointers                   []*geo.Point
+	changed                                 bool
+	graph                                   *layoutgraph.Graph
+	originalCosts                           layoutgraph.RoutingCostState
+	firstCosts                              int
+	line                                    map[string]any
+	estimate                                *string
+}
+
+func observePilotSourceRouteGuard(ctx context.Context, guard *routeWorkGuard) {
+	if trace, ok := ctx.(*sourceCrosshatchContext); ok {
+		trace.guard = guard
+	}
+}
+
+func (ctx *sourceCrosshatchContext) Err() error {
+	ctx.polls++
+	if ctx.graph != nil && ctx.firstCosts == 0 && ctx.graph.RoutingCosts() != ctx.originalCosts {
+		ctx.firstCosts = ctx.polls
+	}
+	if ctx.watch != nil && ctx.firstMutation == 0 {
+		if sourceCrosshatchBacking(ctx.watch) != ctx.original || len(ctx.watch.Points) != len(ctx.originalPoints) {
+			ctx.firstMutation = ctx.polls
+		} else {
+			for slot, before := range ctx.originalPoints {
+				if point := ctx.watch.Points[slot]; *point != before || ctx.originalPointPointers != nil && point != ctx.originalPointPointers[slot] {
+					ctx.firstMutation = ctx.polls
+					break
+				}
+			}
+		}
+	}
+	if ctx.polls == ctx.panicAt {
+		panic("source route proof interruption")
+	}
+	if ctx.cancelAt != 0 && ctx.polls >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func sourceCrosshatchBacking(edge *layoutgraph.Edge) **geo.Point {
+	if cap(edge.Points) == 0 {
+		return nil
+	}
+	return &edge.Points[:cap(edge.Points)][0]
+}
+
+func runPilotSourceCrosshatch(input sourceCrosshatchScenario) (map[string]any, *sourceCrosshatchContext) {
+	return runPilotSourceRouteStage(input, crosshatchWithWorkLimit)
+}
+
+func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context.Context, *layoutgraph.Graph, uint64) error) (map[string]any, *sourceCrosshatchContext) {
+	graph := layoutgraph.NewGraph()
+	graph.CellSize = 42.5
+	costs := [3]float64{3, 5, 7}
+	if input.InitialCosts != nil {
+		costs = *input.InitialCosts
+	}
+	graph.RestoreRoutingCosts(layoutgraph.RoutingCostState{Crossing: costs[0], Turn: costs[1], NonCenterPort: costs[2]})
+	nodes := make([]*layoutgraph.Node, 0, len(input.Graph.Nodes))
+	for _, record := range input.Graph.Nodes {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(record.ID), record.Size[0], record.Size[1])
+		node.TopLeft = record.Position
+		node.Graph = graph
+		if record.Shape != "" {
+			node.SetShape(record.Shape)
+		}
+		node.SetNumColumns(record.Columns)
+		node.FixedTopLeft = record.Fixed
+		node.Is3D, node.IsMultiple = record.Is3D, record.IsMultiple
+		if record.Label != nil {
+			node.Label = &layoutgraph.Label{Text: "label", Width: record.Label.Size[0], Height: record.Label.Size[1], Position: label.Position(record.Label.Position)}
+			if record.Label.Fixed {
+				node.Label.FixPosition()
+			}
+		}
+		if record.Icon != nil {
+			node.InitIcon()
+			node.Icon.Position = label.Position(*record.Icon)
+		}
+		nodes = append(nodes, node)
+	}
+	active := make(map[int]bool)
+	for _, slot := range input.Graph.Master.Nodes {
+		graph.AddNodeUnchecked(nodes[slot])
+		active[slot] = true
+	}
+	for i, record := range input.Graph.Nodes {
+		if record.Parent != nil {
+			graph.AddNodeToContainer(nodes[*record.Parent], nodes[i])
+		} else if active[i] {
+			graph.AddNodeToContainer(nil, nodes[i])
+		}
+	}
+
+	edges := make([]*layoutgraph.Edge, 0, len(input.Graph.Edges))
+	original := make([]**geo.Point, 0, len(input.Graph.Edges))
+	for i, record := range input.Graph.Edges {
+		edge := graph.Connect(nodes[record.Endpoints[0]], nodes[record.Endpoints[1]])
+		edge.ID = layoutgraph.EntityID(1000 + i)
+		edge.ReversedForLayout = record.ReversedForLayout
+		if record.Label != nil {
+			edge.Label = &layoutgraph.Label{Text: "caption", Width: record.Label.Size[0], Height: record.Label.Size[1]}
+			if input.PlaceCaptions {
+				edge.Label.Position = label.FromString(record.Label.Anchor)
+				edge.LabelPercentage = record.Label.Percentage
+			}
+		}
+		backing := make([]*geo.Point, input.RouteCapacities[i])
+		for index := range backing {
+			if index < len(record.Points) {
+				p := record.Points[index]
+				backing[index] = p.Copy()
+			} else {
+				backing[index] = geo.NewPoint(float64(10_000+index), float64(20_000+index))
+			}
+		}
+		edge.Points = backing[:len(record.Points)]
+		edges = append(edges, edge)
+		original = append(original, sourceCrosshatchBacking(edge))
+	}
+	for slot, metadata := range input.EdgePortMetadata {
+		edge := edges[slot]
+		edge.SourceArrowhead = layoutgraph.Arrowhead(metadata.Arrowheads[0])
+		edge.TargetArrowhead = layoutgraph.Arrowhead(metadata.Arrowheads[1])
+		edge.FromTableColumnIndex, edge.ToTableColumnIndex = metadata.Columns[0], metadata.Columns[1]
+		edge.IsCurve = metadata.Curved
+		scalar := func(value *string) *layoutgraph.StyleScalar {
+			if value == nil {
+				return nil
+			}
+			return &layoutgraph.StyleScalar{Value: *value}
+		}
+		edge.Style.Opacity = scalar(metadata.Appearance.Opacity)
+		edge.Style.Stroke = scalar(metadata.Appearance.Stroke)
+		edge.Style.StrokeWidth = scalar(metadata.Appearance.StrokeWidth)
+		edge.Style.StrokeDash = scalar(metadata.Appearance.StrokeDash)
+		edge.Style.Animated = scalar(metadata.Appearance.Animated)
+		caption := func(text *string) *layoutgraph.Label {
+			if text == nil {
+				return nil
+			}
+			return &layoutgraph.Label{Text: *text, Width: 20, Height: 10}
+		}
+		edge.SourceArrowheadLabel, edge.TargetArrowheadLabel = caption(metadata.Captions[0]), caption(metadata.Captions[1])
+	}
+	for slot, columns := range input.TableColumns {
+		nodes[slot].SetNumColumns(columns)
+	}
+	if len(input.Hierarchy) != 0 {
+		hierarchy := layoutgraph.NewHierarchy()
+		for _, slot := range input.Hierarchy {
+			nodes[slot].Hierarchy = hierarchy
+		}
+	}
+	graph.Edges = make([]*layoutgraph.Edge, 0, len(input.Graph.Master.Edges))
+	for _, slot := range input.Graph.Master.Edges {
+		graph.Edges = append(graph.Edges, edges[slot])
+	}
+	for _, group := range input.Clusters {
+		vessel := nodes[group.Vessel]
+		vessel.SetClusterVessel(true)
+		cluster := &layoutgraph.Cluster{Vessel: vessel, Graph: graph, Arrangement: group.Arrangement, DesiredArrangement: group.DesiredArrangement}
+		for _, member := range group.Members {
+			nodes[member].Cluster = cluster
+			cluster.Nodes = append(cluster.Nodes, nodes[member])
+		}
+		for _, slot := range group.Edges {
+			e := edges[slot]
+			cluster.EdgeAbductions = append(cluster.EdgeAbductions, &layoutgraph.EdgeAbduction{
+				Edge: e, OriginallyFrom: e.From, OriginallyTo: e.To, CurrentFrom: e.From, CurrentTo: e.To,
+			})
+		}
+		graph.Clusters[vessel] = cluster
+	}
+
+	for _, entry := range input.Sequences {
+		sequence := &layoutgraph.Sequence{Graph: graph}
+		if slot, ok := entry[0].(int); ok {
+			sequence.Vessel = nodes[slot]
+			graph.Sequences[sequence.Vessel] = sequence
+		}
+		for _, slot := range entry[1].([]int) {
+			step := nodes[slot]
+			step.Sequence = sequence
+			sequence.Nodes = append(sequence.Nodes, step)
+		}
+	}
+
+	ctx := &sourceCrosshatchContext{Context: context.Background(), cancelAt: input.CancelAt, panicAt: input.PanicAt, graph: graph, originalCosts: graph.RoutingCosts()}
+	if len(edges) != 0 {
+		ctx.watch, ctx.original = edges[input.WatchEdge], original[input.WatchEdge]
+		if input.WatchPointIdentity {
+			ctx.originalPointPointers = append([]*geo.Point{}, ctx.watch.Points...)
+		}
+		for _, point := range ctx.watch.Points {
+			ctx.originalPoints = append(ctx.originalPoints, *point)
+		}
+	}
+	status := "ok"
+	func() {
+		defer func() {
+			if fault := recover(); fault != nil {
+				if fault != "source route proof interruption" {
+					panic(fault)
+				}
+				status = "panic"
+			}
+		}()
+		bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+		run := func() error {
+			if input.LineAt != nil || input.EstimateAt != nil {
+				var work *routeWorkGuard
+				var err error
+				if input.BoundedLine {
+					work, err = newRouteWorkGuard(ctx, "EdgeRouting", input.Limit)
+				} else {
+					work, err = unboundedRouteWork(ctx, "EdgeRouting")
+				}
+				if err != nil {
+					return err
+				}
+				ctx.guard = work
+				if input.EstimateAt != nil {
+					cost, err := estimateRouteCostGuarded(graph.Edges, edges[*input.EstimateAt], work)
+					if err != nil {
+						return err
+					}
+					value := bits(cost)
+					ctx.estimate = &value
+					return nil
+				}
+				from, to, cost, err := routeLineGuarded(graph, edges[*input.LineAt], graph.Edges, nil, work)
+				if layoutgraph.IsCandidateRejection(err) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				ports := [2][2]string{{bits(from.X), bits(from.Y)}, {bits(to.X), bits(to.Y)}}
+				ctx.line = map[string]any{"points": ports, "cost": bits(cost)}
+				return nil
+			}
+			if input.FanAt != nil {
+				guard, err := newRouteWorkGuard(ctx, "fan", input.Limit)
+				if err != nil {
+					return err
+				}
+				ctx.guard = guard
+				hub := nodes[*input.FanAt]
+				ctx.changed, err = orderHierarchyFanPorts(hub, geo.Right, append([]*layoutgraph.Edge{}, hub.Edges...), guard)
+				return err
+			}
+			if input.SwapAt != nil {
+				node := nodes[*input.SwapAt]
+				err := runAtomicRouteStage(ctx, "SwapEdgePorts", graph, node.Edges, input.Limit, func(guard *routeWorkGuard) (err error) {
+					ctx.changed, err = swapEdgePortsGuarded(node, guard)
+					return err
+				})
+				if err != nil {
+					ctx.changed = false
+				}
+				return err
+			}
+			return stage(ctx, graph, input.Limit)
+		}
+		if err := run(); err != nil {
+			switch {
+			case errors.Is(err, context.Canceled):
+				status = "cancelled"
+			case errors.Is(err, errRouteStageWorkLimit), strings.Contains(err.Error(), "capacity exceeds limit"):
+				status = "limit"
+			default:
+				status = "invalid"
+			}
+		}
+	}()
+	used := uint64(0)
+	if ctx.guard != nil {
+		used = ctx.guard.used
+	}
+	routes := make([][][2]string, 0, len(edges))
+	capacities := make([]int, 0, len(edges))
+	backings := make([]bool, 0, len(edges))
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	for i, edge := range edges {
+		path := make([][2]string, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			path = append(path, [2]string{bits(point.X), bits(point.Y)})
+		}
+		routes = append(routes, path)
+		capacities = append(capacities, cap(edge.Points))
+		backings = append(backings, original[i] == sourceCrosshatchBacking(edge))
+	}
+	raw := graph.RoutingCosts()
+	result := map[string]any{
+		"status": status, "polls": ctx.polls, "used": used, "routes": routes, "capacities": capacities, "backingPreserved": backings,
+		"costs": [3]string{bits(raw.Crossing), bits(raw.Turn), bits(raw.NonCenterPort)}, "cell": bits(graph.CellSize),
+	}
+	if input.LineAt != nil {
+		result["line"] = ctx.line
+	}
+	if input.EstimateAt != nil {
+		result["estimate"] = ctx.estimate
+	}
+	if input.SwapAt != nil || input.FanAt != nil {
+		result["changed"] = status == "ok" && ctx.changed
+	}
+	return result, ctx
+}
+
+func TestPilotSourceCrosshatch(t *testing.T) {
+	point := func(x, y float64) geo.Point { return geo.Point{X: x, Y: y} }
+	node := func(id int64, x, y, w, h float64) sourceCrosshatchNode {
+		return sourceCrosshatchNode{ID: id, Position: geo.NewPoint(x, y), Size: [2]float64{w, h}}
+	}
+	edge := func(from, to int, points ...geo.Point) sourceCrosshatchEdge {
+		return sourceCrosshatchEdge{Endpoints: [2]int{from, to}, Points: append([]geo.Point{}, points...)}
+	}
+	fixture := func(nodes []sourceCrosshatchNode, active []int, edges ...sourceCrosshatchEdge) sourceCrosshatchScenario {
+		graph := sourceCrosshatchGraph{Nodes: nodes, Edges: append([]sourceCrosshatchEdge{}, edges...), Master: sourceCrosshatchView{Nodes: active, Edges: []int{}}, Components: []struct{}{}, Obstacles: []struct{}{}}
+		caps := make([]int, 0, len(edges))
+		for i, edge := range edges {
+			graph.Master.Edges = append(graph.Master.Edges, i)
+			caps = append(caps, len(edge.Points))
+		}
+		return sourceCrosshatchScenario{Graph: graph, Clusters: []sourceCrosshatchGroup{}, RouteCapacities: caps, Limit: maxRouteStageWorkUnits}
+	}
+	write := func(name string, input sourceCrosshatchScenario) (map[string]any, *sourceCrosshatchContext) {
+		t.Helper()
+		expected, ctx := runPilotSourceCrosshatch(input)
+		bytes, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_CROSSHATCH %s\n", bytes)
+		return expected, ctx
+	}
+	base := func() sourceCrosshatchScenario {
+		graph := fixture([]sourceCrosshatchNode{node(1, 0, 0, 100, 100), node(2, 0, 200, 100, 100), node(3, 400, 0, 100, 100), node(4, 400, 200, 100, 100), node(5, -50, -50, 250, 400)}, []int{0, 1, 2, 3}, edge(0, 2, point(100, 100), point(400, 50)), edge(1, 3, point(100, 100), point(400, 250)))
+		graph.RouteCapacities = []int{5, 5}
+		graph.Clusters = []sourceCrosshatchGroup{{Vessel: 4, Members: []int{0, 1}, Edges: []int{0, 1}}}
+		return graph
+	}
+	standard, poll := write("paired-source-ports", base())
+	if poll.firstMutation < 2 || standard["backingPreserved"].([]bool)[0] || standard["backingPreserved"].([]bool)[1] {
+		t.Fatal("source Crosshatch witness did not change both route backings")
+	}
+	units := standard["used"].(uint64)
+	for _, limit := range []uint64{0, 1, 15, units - 2, units - 1, units, units + 1} {
+		capped := base()
+		capped.Limit = limit
+		write(fmt.Sprintf("paired-work-%d", limit), capped)
+	}
+	for cancel := 1; cancel <= poll.polls; cancel++ {
+		interrupted := base()
+		interrupted.CancelAt = cancel
+		write(fmt.Sprintf("paired-cancel-%d", cancel), interrupted)
+	}
+	for _, panicAt := range []int{poll.firstMutation, poll.polls} {
+		interrupted := base()
+		interrupted.PanicAt = panicAt
+		write(fmt.Sprintf("paired-panic-%d", panicAt), interrupted)
+	}
+	write("empty-stage", fixture([]sourceCrosshatchNode{}, []int{}))
+	noGroups := base()
+	noGroups.Clusters = []sourceCrosshatchGroup{}
+	write("no-abductions-preserves-route-backing", noGroups)
+	targetPorts := base()
+	targetPorts.Graph.Edges[1] = edge(3, 1, point(400, 250), point(100, 100))
+	write("group-source-and-target-ports", targetPorts)
+	noncanonical := base()
+	noncanonical.Clusters[0].Members = []int{1, 0}
+	noncanonical.Clusters[0].Edges = []int{1, 0}
+	write("abduction-and-member-orders", noncanonical)
+	distinct := base()
+	distinct.Graph.Edges[1].Points[0] = point(100, 101)
+	write("distinct-port-groups", distinct)
+	same := base()
+	same.Graph.Edges[0].Points[0] = point(100, 50)
+	same.Graph.Edges[1].Points[0] = point(100, 50)
+	write("same-value-still-replaces-eligible-backing", same)
+	repeated := base()
+	repeated.Clusters[0].Edges = []int{0, 0}
+	write("repeated-abduction-still-counted", repeated)
+	unrouted := base()
+	unrouted.Graph.Edges[0].Points = []geo.Point{}
+	write("unrouted-edge-with-spare-capacity", unrouted)
+	partial := base()
+	partial.Graph.Edges[0].Points = []geo.Point{point(10, 10)}
+	write("one-point-route-rejected-before-mutation", partial)
+	unplaced := base()
+	unplaced.Graph.Nodes[2].Position = nil
+	write("unplaced-active-node-rejected", unplaced)
+	capacity := base()
+	capacity.RouteCapacities[0] = 1100
+	write("route-capacity-crosses-guard-stride", capacity)
+	for _, cancelAt := range []int{7, 8, 9} {
+		capacity.CancelAt = cancelAt
+		write(fmt.Sprintf("route-capacity-stride-cancellation-%d", cancelAt), capacity)
+	}
+	for _, size := range [][4]float64{{190, 40, 70, 20}, {250, 40, 50, 10}, {200, 50, 100, 20}, {190, -80, 70, 20}} {
+		blocker := base()
+		blocker.Graph.Nodes = append(blocker.Graph.Nodes, node(6, size[0], size[1], size[2], size[3]))
+		blocker.Graph.Master.Nodes = append(blocker.Graph.Master.Nodes, 5)
+		write(fmt.Sprintf("blocker-%g-%g-%g-%g", size[0], size[1], size[2], size[3]), blocker)
+	}
+	framed := base()
+	frame := node(-9, -50, -50, 200, 400)
+	frame.Shape = "diamond"
+	framed.Graph.Nodes = append(framed.Graph.Nodes, frame)
+	framed.Graph.Master.Nodes = append(framed.Graph.Master.Nodes, 5)
+	parent := 5
+	framed.Graph.Nodes[0].Parent = &parent
+	framed.Graph.Nodes[1].Parent = &parent
+	write("shaped-ancestor-is-not-a-blocker", framed)
+	for _, firstID := range []int64{-10, 10} {
+		two := base()
+		two.Graph.Nodes[4].ID = firstID
+		two.Graph.Nodes = append(two.Graph.Nodes, node(-firstID, 400, -50, 250, 400))
+		two.Clusters[0].Edges = []int{0, 1, 2}
+		two.Clusters = append(two.Clusters, sourceCrosshatchGroup{
+			Vessel: 5, Members: []int{2, 3}, Edges: []int{0, 1, 2},
+		})
+		two.Graph.Edges[0].Points[1] = point(400, 100)
+		two.Graph.Edges[1].Points[1] = point(400, 100)
+		two.Graph.Edges = append(two.Graph.Edges, edge(0, 3, point(100, 100), point(400, 300)))
+		two.Graph.Master.Edges = append(two.Graph.Master.Edges, 2)
+		two.RouteCapacities = append(two.RouteCapacities, 5)
+		result, _ := write(fmt.Sprintf("signed-vessel-order-%d", firstID), two)
+		if result["backingPreserved"].([]bool)[2] != (firstID > 0) {
+			t.Fatal("signed vessel order ceased to affect the third route")
+		}
+	}
+	for i := range 18 {
+		fractional := base()
+		fractional.Graph.Nodes[2] = node(3, 356.25+float64(i)*6.75, -123.125+float64(i)*3.25, 67.625, 44.375)
+		fractional.Graph.Nodes[3] = node(4, 556.75+float64(i)*4.25, 212.375-float64(i)*3.625, 75.125, 52.25)
+		write(fmt.Sprintf("fractional-rectangular-ports-%d", i), fractional)
+	}
+}

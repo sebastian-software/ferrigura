@@ -12,19 +12,22 @@
 
 use std::collections::HashMap;
 
-use crate::layout_graph::LayoutGraph;
+use crate::layout_graph::geometry::LoopExtents;
+use crate::node_shape::{PortShape, PortSide};
+#[cfg(test)]
 use crate::normalize::normalize_routed;
-use crate::ovg_seed::{PortShape, PortSide};
-use crate::quality::loop_inspection::{LoopEdge, LoopInspection, LoopNode, inspect_loop_clearance};
-use crate::quality::{PositionedEdge, PositionedGraph, PositionedNode};
-use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
-use crate::{Edge, EdgeGeometry, Error, Graph, NodeGeometry, Point};
+#[cfg(test)]
+use crate::route_output::RoutedEdge;
+use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedLabel};
+use crate::{Edge, Graph, NodeGeometry, Point};
+#[cfg(test)]
+use crate::{EdgeGeometry, Error};
 
 mod shaped_loops;
-pub(crate) use shaped_loops::isolated_shaped_loop;
 
 const SHARED_PORT_LOOP_GAP: f64 = 30.0;
 pub(super) const SIDE_EDGE_SPACING: f64 = 40.0;
+#[cfg(test)]
 const PLACEMENT_PADDING: f64 = 1000.0;
 
 /// Lays out one unpinned rectangle and its only edge, a self-loop.
@@ -33,6 +36,7 @@ const PLACEMENT_PADDING: f64 = 1000.0;
 /// nearest of the rectangle's three snap points on each side is its quarter
 /// port. The result uses the authored traversal and the D2 connection's
 /// final label center after normalization.
+#[cfg(test)]
 pub(crate) fn isolated_rectangle_loop(
     node: &mut NodeGeometry,
     edge: &Edge,
@@ -44,6 +48,7 @@ pub(crate) fn isolated_rectangle_loop(
 }
 
 /// Routes the first loop on a rectangle whose position and size are already resolved.
+#[cfg(test)]
 pub(crate) fn positioned_rectangle_loop(node: &NodeGeometry, edge: &Edge) -> RoutedEdge {
     let points = first_positioned_rectangle_loop(node);
     routed_loop(edge, points, rectangle_loop_label(edge))
@@ -69,6 +74,7 @@ pub(crate) fn rectangle_loop_label(edge: &Edge) -> Option<RoutedLabel> {
 /// label areas, the upstream stable ordering preserves edge order inside
 /// each class. Classes take corners in that order and grow their routes
 /// independently.
+#[cfg(test)]
 pub(crate) fn isolated_unlabeled_loops(
     node: &mut NodeGeometry,
     edges: &[Edge],
@@ -87,130 +93,6 @@ pub(crate) fn isolated_unlabeled_loops(
     routes.into_iter().map(RoutedEdge::into_geometry).collect()
 }
 
-/// Routes and conditionally repairs the selected isolated rectangle's loops.
-pub(crate) fn isolated_rectangle_loops(
-    node: &mut NodeGeometry,
-    authored: &[Edge],
-    graph: &LayoutGraph,
-) -> Result<Vec<EdgeGeometry>, Error> {
-    let planned = |split| {
-        let mut body = node.clone();
-        prepare(&mut body);
-        let mut routes = corner_loops_in_routing_order(
-            &body,
-            authored.iter(),
-            layout_arrowheads,
-            PortShape::Square,
-            split,
-        );
-        if routes.len() != authored.len() {
-            return Err(Error::InvalidGraph);
-        }
-        routes.sort_unstable_by_key(|(index, _)| *index);
-        let mut routes = routes
-            .into_iter()
-            .map(|(index, points)| {
-                let edge = &authored[index];
-                routed_loop(edge, points, rectangle_loop_label(edge))
-            })
-            .collect::<Vec<_>>();
-        normalize_routed(std::slice::from_mut(&mut body), &mut routes)?;
-        Ok((body, routes))
-    };
-    let (body, routes) = planned(false)?;
-    if let Ok(before) = inspect_isolated_loops(&body, graph, &routes)
-        && before.conflicts() > 0
-        && let Ok((candidate_body, candidate_routes)) = planned(true)
-        && let Ok(after) = inspect_isolated_loops(&candidate_body, graph, &candidate_routes)
-        && after.improves(&before)
-        && let Ok(candidate) = candidate_routes
-            .into_iter()
-            .map(RoutedEdge::into_geometry)
-            .collect()
-    {
-        *node = candidate_body;
-        return Ok(candidate);
-    }
-    let complete = routes
-        .into_iter()
-        .map(RoutedEdge::into_geometry)
-        .collect::<Result<_, _>>()?;
-    *node = body;
-    Ok(complete)
-}
-
-fn inspect_isolated_loops(
-    node: &NodeGeometry,
-    graph: &LayoutGraph,
-    routes: &[RoutedEdge],
-) -> Result<LoopInspection, Error> {
-    let body = crate::flat::body_box(node);
-    let bodies = [body];
-    let paths: Vec<_> = routes.iter().map(|route| route.points.clone()).collect();
-    let edge_labels: Vec<_> = graph.edges.iter().map(|edge| edge.label.as_ref()).collect();
-    let fixed: Vec<_> = routes.iter().map(|route| route.label).collect();
-    let captions = crate::labeling::place_shaped_ordinary(
-        &bodies,
-        &[PortShape::Square],
-        &[graph.nodes[0].label.as_ref()],
-        &paths,
-        &edge_labels,
-        &fixed,
-    )?;
-    let positioned = PositionedGraph {
-        nodes: vec![PositionedNode {
-            body,
-            container: None,
-            effective_container: None,
-            ancestry_parent: None,
-            is_container: false,
-            clustered: false,
-            label: captions.node_boxes[0],
-            outside_label: captions.node_label_outside[0],
-            icon: None,
-            outside_icon_reserve: None,
-            fixed_top_left: None,
-            modifier_extension: None,
-            loop_offsets: [0.0; 4],
-        }],
-        edges: paths
-            .into_iter()
-            .zip(captions.edge_boxes)
-            .map(|(points, label)| PositionedEdge {
-                source: 0,
-                target: 0,
-                points,
-                label,
-                label_is_positioned: label.is_some(),
-                source_arrowhead_label: None,
-                target_arrowhead_label: None,
-            })
-            .collect(),
-        detached_ancestry: Vec::new(),
-    };
-    let metadata: Vec<_> = graph
-        .edges
-        .iter()
-        .map(|edge| LoopEdge {
-            id: edge.id,
-            invisible: false,
-            curved: edge.is_curve,
-        })
-        .collect();
-    inspect_loop_clearance(
-        &positioned,
-        &[LoopNode {
-            id: graph.nodes[0].id,
-            rectangular: true,
-            invisible: false,
-            has_loop_offsets: true,
-        }],
-        &metadata,
-        None,
-    )
-    .map_err(|_| Error::InvalidGraph)
-}
-
 fn layout_arrowheads(edge: &Edge) -> [bool; 2] {
     [
         edge.source_arrow && edge.target_arrow,
@@ -218,6 +100,7 @@ fn layout_arrowheads(edge: &Edge) -> [bool; 2] {
     ]
 }
 
+#[cfg(test)]
 fn rectangle_loops_in_routing_order<'a>(
     node: &NodeGeometry,
     edges: impl IntoIterator<Item = &'a Edge>,
@@ -293,6 +176,7 @@ fn corner_loops_in_routing_order<'a>(
     routes
 }
 
+#[cfg(test)]
 fn prepare(node: &mut NodeGeometry) {
     // Prescale counts zero adjacent nodes when all edges are loops, so the
     // minimum side is one SideEdgeSpacing. placeNodes starts this node at 0,0
@@ -435,46 +319,13 @@ fn corner_route(
     [from, from_bend, intersection, to_bend, to]
 }
 
+#[cfg(test)]
 fn routed_loop(edge: &Edge, points: [Point; 5], label: Option<RoutedLabel>) -> RoutedEdge {
     RoutedEdge {
         id: edge.id.clone(),
         points: points.to_vec(),
         label,
         reversed_for_layout: edge.source_arrow && !edge.target_arrow,
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-pub(crate) struct LoopExtents {
-    pub(crate) left: f64,
-    pub(crate) top: f64,
-    pub(crate) right: f64,
-    pub(crate) bottom: f64,
-}
-
-impl LoopExtents {
-    pub(crate) fn clearance(
-        self,
-        other_extents: Self,
-        body: &NodeGeometry,
-        point: Point,
-        other: &NodeGeometry,
-    ) -> f64 {
-        let (self_x, other_x) = if point.x + body.width < other.x {
-            (self.right, other_extents.left)
-        } else if other.x + other.width < point.x {
-            (self.left, other_extents.right)
-        } else {
-            (0.0, 0.0)
-        };
-        let (self_y, other_y) = if point.y + body.height < other.y {
-            (self.bottom, other_extents.top)
-        } else if other.y + other.height < point.y {
-            (self.top, other_extents.bottom)
-        } else {
-            (0.0, 0.0)
-        };
-        self_x.max(self_y) + other_x.max(other_y)
     }
 }
 
@@ -533,6 +384,7 @@ pub(crate) struct AuthoredLoops<'a> {
 }
 
 impl AuthoredLoops<'_> {
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn extents(&self, body: &NodeGeometry) -> LoopExtents {
         self.extents_with_corners(body, false)
     }
@@ -541,6 +393,7 @@ impl AuthoredLoops<'_> {
         loop_extents(body, &self.edges, self.shape, separate)
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn routes(
         &self,
         body: &NodeGeometry,
@@ -557,6 +410,7 @@ impl AuthoredLoops<'_> {
         .map(|(local, points)| (self.edges[local].0, points))
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn can_separate_corners(&self) -> bool {
         self.edges.len() > 1
             && self
@@ -565,6 +419,7 @@ impl AuthoredLoops<'_> {
                 .all(|pair| layout_arrowheads(pair[0].1) == layout_arrowheads(pair[1].1))
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn is_multi(&self) -> bool {
         self.edges.len() > 1
     }

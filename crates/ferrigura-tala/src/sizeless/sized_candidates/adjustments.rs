@@ -6,11 +6,11 @@
 // Ported from pinned D2 TALA: internal/placement/{sized_optimizer,transpose}.go
 // and internal/layoutgraph/transaction.go.
 
-use super::super::refinement::exact_overlap;
 use super::super::sized_cost::Bounds;
-use super::super::transition::overlaps_at;
+use super::super::transition::overlaps_at_with_source;
 use super::super::{precision_compare, rotate_box_around};
 use super::{CandidateSearch, SizedOptimizer, Work};
+use crate::layout_graph::geometry::exact_overlap;
 use crate::{Error, NodeGeometry, Point};
 
 impl SizedOptimizer {
@@ -33,7 +33,10 @@ impl SizedOptimizer {
         for other in order {
             let own = &self.state.nodes[node];
             let theirs = &self.state.nodes[other];
-            if node == other || Bounds::from(own).distance_to(Bounds::from(theirs)) > self.cell {
+            if node == other
+                || !self.source_movable(other)
+                || Bounds::from(own).distance_to(Bounds::from(theirs)) > self.cell
+            {
                 continue;
             }
             if self.overlaps(node, self.position(other), Some(other), work)?
@@ -87,7 +90,9 @@ impl SizedOptimizer {
             index: node,
             cell: self.cell,
             gaps: &self.state.gaps[node],
+            source_spacing: &self.source_spacing,
             minimizing_self: true,
+            fixed_origin: self.fixed_origin,
         };
         search.overlaps(point, exception, work)
     }
@@ -108,6 +113,9 @@ impl SizedOptimizer {
         let Some((pivot, rotating)) = self.transpose_nodes(node, work)? else {
             return Ok(false);
         };
+        if rotating.iter().any(|&index| !self.source_movable(index)) {
+            return Ok(false);
+        }
         let original = self.state.nodes.clone();
         let mut best = None;
         let mut best_score = self.transpose_score(node, work)?;
@@ -231,7 +239,17 @@ impl SizedOptimizer {
                 let spacing = self.state.gaps[node][other];
                 let overlaps = |bodies: &[NodeGeometry]| {
                     let a = &bodies[node];
-                    overlaps_at(a, &bodies[other], Point { x: a.x, y: a.y }, spacing)
+                    let source = self
+                        .source_spacing
+                        .get(node)
+                        .map(|&first| [first, self.source_spacing[other]]);
+                    overlaps_at_with_source(
+                        a,
+                        &bodies[other],
+                        Point { x: a.x, y: a.y },
+                        spacing,
+                        source,
+                    )
                 };
                 if overlaps(&self.state.nodes)
                     && (!overlaps(before)

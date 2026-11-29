@@ -13,7 +13,8 @@ documentation = "https://docs.rs/ferrigura-render"
 keywords = ["ferrigura", "mermaid", "svg", "diagram", "layout"]
 
 [features]
-experimental-tala = ["dep:ferrigura-tala"]
+tala = ["dep:ferrigura-tala"]
+experimental-tala = ["tala"]
 
 [dependencies]
 base64 = "0.23.1"

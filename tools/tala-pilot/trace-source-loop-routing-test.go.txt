@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type ferriguraNativeLoopFixture struct {
+	Shape   string                    `json:"shape"`
+	Origin  *geo.Point                `json:"origin"`
+	Size    [2]float64                `json:"size"`
+	Columns int                       `json:"columns"`
+	Split   bool                      `json:"split"`
+	Center  *geo.Point                `json:"center"`
+	Edges   []ferriguraNativeLoopEdge `json:"edges"`
+}
+
+type ferriguraNativeLoopEdge struct {
+	Neighbor bool        `json:"neighbor"`
+	Arrows   [2]string   `json:"arrows"`
+	Size     *[2]float64 `json:"label"`
+	Columns  [2]*int     `json:"columns"`
+}
+
+func ferriguraLoopBits(point *geo.Point) [2]string {
+	return [2]string{
+		fmt.Sprintf("%016x", math.Float64bits(point.X)),
+		fmt.Sprintf("%016x", math.Float64bits(point.Y)),
+	}
+}
+
+func (fixture ferriguraNativeLoopFixture) observe(t *testing.T, name string) {
+	t.Helper()
+	graph := layoutgraph.NewGraph()
+	host := graph.AddNode(layoutgraph.NewNode(1, fixture.Size[0], fixture.Size[1]))
+	host.TopLeft = fixture.Origin.Copy()
+	host.SetShape(fixture.Shape)
+	host.SetNumColumns(fixture.Columns)
+	host.SeparateLoopCorners = fixture.Split
+	peer := graph.AddNode(layoutgraph.NewNode(2, fixture.Size[0], fixture.Size[1]))
+	peer.TopLeft = geo.NewPoint(1050, 500)
+
+	edges := make([]*layoutgraph.Edge, 0, len(fixture.Edges))
+	for slot, raw := range fixture.Edges {
+		target := host
+		if raw.Neighbor {
+			target = peer
+		}
+		edge := graph.Connect(host, target)
+		edge.ID = layoutgraph.EntityID(1 + slot)
+		edge.SourceArrowhead = layoutgraph.Arrowhead(raw.Arrows[0])
+		edge.TargetArrowhead = layoutgraph.Arrowhead(raw.Arrows[1])
+		edge.FromTableColumnIndex, edge.ToTableColumnIndex = raw.Columns[0], raw.Columns[1]
+		edge.Points = []*geo.Point{geo.NewPoint(float64(slot), -7)}
+		if raw.Size != nil {
+			edge.Label = &layoutgraph.Label{Text: "loop", Width: raw.Size[0], Height: raw.Size[1], Position: label.OutsideBottomRight}
+			if slot%2 == 0 {
+				edge.Label.FixPosition()
+			}
+			edge.LabelPercentage = 0.1875
+		}
+		edges = append(edges, edge)
+	}
+
+	ovg := NewOVG([]*layoutgraph.Node{host})
+	guard := newBackgroundOVGBuildGuardForTest(t)
+	if err := ovg.addPorts(graph, guard); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.Center == nil {
+		if err := ovg.connectPortsToCenter(guard); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		center := NewOVGNode(fixture.Center.Copy())
+		center.IsNodeCenter = true
+		ovg.Centers[host] = center
+		ovg.AddNodeUnchecked(center)
+	}
+	nodeCount, edgeCount := len(ovg.Nodes), len(ovg.Edges)
+	positions := make(map[*OVGNode]int, nodeCount)
+	for slot, node := range ovg.Nodes {
+		positions[node] = slot
+	}
+	routes := make([]any, 0, len(edges))
+	for _, edge := range loops.Route(host) {
+		route := makeLoopRoute(edge, edge.Points, ovg)
+		vertices := make([]any, 0, len(route.OVGNodes))
+		points := make([][2]string, 0, len(route.OVGNodes))
+		for _, node := range route.OVGNodes {
+			var vertex any
+			if slot, active := positions[node]; active {
+				vertex = slot
+			}
+			vertices = append(vertices, vertex)
+			points = append(points, ferriguraLoopBits(node.Point))
+		}
+		routes = append(routes, map[string]any{
+			"edge": int(edge.ID) - 1, "vertices": vertices, "points": points,
+			"ports": [2][2]string{ferriguraLoopBits(&route.FromPort), ferriguraLoopBits(&route.ToPort)},
+		})
+	}
+	if len(ovg.Nodes) != nodeCount || len(ovg.Edges) != edgeCount {
+		t.Fatal("loop routing modified the canonical OVG")
+	}
+	installed := make([][3]any, 0, len(edges))
+	for _, edge := range edges {
+		points := make([][2]string, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			points = append(points, ferriguraLoopBits(point))
+		}
+		var position any
+		if edge.Label != nil {
+			var anchor string
+			switch edge.Label.Position {
+			case label.OutsideTopCenter:
+				anchor = "OUTSIDE_TOP_CENTER"
+			case label.OutsideBottomRight:
+				anchor = "OUTSIDE_BOTTOM_RIGHT"
+			default:
+				t.Fatalf("unexpected label position %v", edge.Label.Position)
+			}
+			position = [3]any{anchor, edge.Label.PositionFixed(), fmt.Sprintf("%016x", math.Float64bits(edge.LabelPercentage))}
+		}
+		installed = append(installed, [3]any{points, cap(edge.Points), position})
+	}
+	center := ovg.Centers[host]
+	expected := map[string]any{
+		"routes": routes, "installed": installed, "center": [2]any{positions[center], ferriguraLoopBits(center.Point)},
+	}
+	receipt, err := json.Marshal(map[string]any{"name": name, "input": fixture, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_LOOP_ROUTING " + string(receipt))
+}
+
+func TestFerriguraSourceLoopRouting(t *testing.T) {
+	mixed := []ferriguraNativeLoopEdge{
+		{Arrows: [2]string{"triangle", ""}, Size: &[2]float64{33.125, 22.75}},
+		{Arrows: [2]string{"", "triangle"}, Size: &[2]float64{7.25, 9.75}},
+		{Arrows: [2]string{"triangle", ""}, Size: &[2]float64{13.5, 11.75}, Neighbor: true},
+		{Arrows: [2]string{"triangle", "triangle"}, Size: &[2]float64{2.25, 19.25}},
+		{Arrows: [2]string{"triangle", ""}, Size: &[2]float64{5.125, 5.0}},
+		{Arrows: [2]string{"", ""}},
+		{Arrows: [2]string{"triangle", ""}, Size: &[2]float64{3.875, 2}},
+		{Arrows: [2]string{"triangle", ""}},
+		{Arrows: [2]string{"triangle", "triangle"}, Size: &[2]float64{5.75, 4.5}},
+	}
+	for _, shape := range []string{
+		"Square", "RealSquare", "Parallelogram", "Document", "Cylinder", "Queue", "Page",
+		"Package", "Step", "Callout", "StoredData", "Person", "C4Person", "Diamond",
+		"Oval", "Circle", "Hexagon", "Cloud", "Table", "Class", "Text", "Code", "Image",
+	} {
+		for _, size := range [][2]float64{{173.75, 118.125}, {1, 1}, {901.5, 403.125}} {
+			for _, split := range []bool{false, true} {
+				fixture := ferriguraNativeLoopFixture{
+					Shape: shape, Origin: geo.NewPoint(-10.125, 77.75),
+					Size: size, Split: split, Edges: mixed,
+				}
+				fixture.observe(t, fmt.Sprintf("%s %v mixed split %v", shape, size, split))
+				same := make([]ferriguraNativeLoopEdge, 0, 11)
+				for i := range 11 {
+					same = append(same, ferriguraNativeLoopEdge{
+						Arrows: [2]string{"diamond", "none"}, Size: &[2]float64{float64(10-i) / 4, 7.125},
+					})
+				}
+				fixture.Edges = same
+				fixture.observe(t, fmt.Sprintf("%s %v equivalent split %v", shape, size, split))
+			}
+		}
+	}
+	zero, one, two, last := 0, 1, 2, 18
+	for _, size := range [][2]float64{{101.5, 200.125}, {1, 1}, {202.25, 78}} {
+		for _, split := range []bool{false, true} {
+			fixture := ferriguraNativeLoopFixture{
+				Shape: "Table", Origin: geo.NewPoint(-10.125, 77.75), Size: size, Split: split, Columns: 19,
+				Edges: []ferriguraNativeLoopEdge{
+					{Arrows: [2]string{"triangle", ""}, Columns: [2]*int{&one, &two}},
+					{Arrows: [2]string{"triangle", ""}, Columns: [2]*int{&zero, &zero}, Size: &[2]float64{11, 17}},
+					{Arrows: [2]string{"triangle", ""}, Columns: [2]*int{&last, &last}},
+					{Arrows: [2]string{"triangle", ""}, Columns: [2]*int{nil, &two}, Size: &[2]float64{7.75, 4}},
+					{Arrows: [2]string{"triangle", ""}, Columns: [2]*int{&two, nil}},
+					{Arrows: [2]string{"triangle", ""}, Size: &[2]float64{9, 13}},
+					{Arrows: [2]string{"triangle", ""}},
+				},
+			}
+			fixture.observe(t, fmt.Sprintf("table row, opposite row, and corner %v split %v", size, split))
+		}
+	}
+
+	wide := ferriguraNativeLoopFixture{
+		Shape: "Square", Origin: geo.NewPoint(0, 0), Size: [2]float64{100, 100},
+		Edges: []ferriguraNativeLoopEdge{},
+	}
+	wide.observe(t, "no edges")
+	for i := range 75 {
+		head := [2]string{"triangle", "none"}
+		if i%3 == 1 {
+			head = [2]string{"none", "triangle"}
+		}
+		wide.Edges = append(wide.Edges, ferriguraNativeLoopEdge{
+			Neighbor: i%7 == 4, Arrows: head, Size: &[2]float64{float64(i % 10), 12.25},
+		})
+	}
+	wide.observe(t, "stable order across 75 incident edges")
+
+	styled := wide
+	styled.Edges = nil
+	for i, arrow := range []string{"triangle", "diamond", "arrow", "circle", "box", "line", "diamond"} {
+		styled.Edges = append(styled.Edges, ferriguraNativeLoopEdge{
+			Arrows: [2]string{arrow, "none"}, Size: &[2]float64{float64(i), 9.0},
+		})
+	}
+	styled.observe(t, "different raw styles use separate then matching-presence corners")
+
+	coincident := ferriguraNativeLoopFixture{
+		Shape: "Square", Origin: geo.NewPoint(0, 0), Size: [2]float64{100, 100},
+		Center: geo.NewPoint(0, 25), Edges: []ferriguraNativeLoopEdge{{Arrows: [2]string{"triangle", ""}}},
+	}
+	coincident.observe(t, "canonical center shares detached loop port coordinate")
+}

@@ -359,3 +359,37 @@ fn replays_go_shape_border_stage(path: &str) {
         assert_eq!(input.limit - remaining, work, "{name} route-kernel work");
     }
 }
+
+#[test]
+fn source_hexagon_tangent_uses_the_reference_architecture_arithmetic() {
+    use crate::node_shape::D2ShapeKind;
+
+    // The trace from regression/node_placement_shift_1, edge 17, just
+    // touches the right vertex as it enters the hexagonal outline.
+    let area = Rectangle {
+        x: 1405.0,
+        y: 2749.0,
+        width: 540.0,
+        height: 362.0,
+    };
+    let port = Point {
+        x: 1945.0,
+        y: 2930.0,
+    };
+    let adjacent = Point {
+        x: 2297.0,
+        y: 2477.0,
+    };
+    let expected = if cfg!(target_arch = "aarch64") {
+        Point {
+            x: 1804.0,
+            y: 3111.0,
+        }
+    } else {
+        port
+    };
+    assert_eq!(
+        trace_d2_shape_border(D2ShapeKind::Hexagon, area, port, adjacent),
+        expected
+    );
+}

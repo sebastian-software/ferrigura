@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotSourceHerdSnapshot(t *testing.T) {
+	g := NewGraph()
+	a, b, opposite, same := NewNode(1, 10, 10), NewNode(2, 10, 10), NewNode(3, 10, 10), NewNode(4, 10, 10)
+	g.AddNewNodeToContainer(nil, a)
+	g.AddNewNodeToContainer(nil, b)
+	shared := NewHerdAssignment()
+	shared.Orientation = geo.Right
+	shared.Val = 13
+	shared.PairOppositeSide(opposite)
+	shared.PairSameSide(same)
+	a.HerdAssignment, b.HerdAssignment = shared, shared
+	expected := int64(36)
+	newState := func() *GraphState {
+		return NewGraphStateSnapshot(GraphStateSnapshotOptions{CaptureTopology: true, CaptureEdgeRoutes: true})
+	}
+	for limit := int64(0); limit <= expected+1; limit++ {
+		full, _ := limits.NewWorkGuard(context.Background(), "herd snapshot", limit)
+		charge, _ := limits.NewWorkGuard(context.Background(), "herd snapshot", limit)
+		state := newState()
+		fullErr := state.UpdateWithWorkGuard(g, full)
+		tracked, probeErr := ChargeTopologySnapshot(g, charge, same)
+		if fmt.Sprint(fullErr) != fmt.Sprint(probeErr) || full.Used() != charge.Used() {
+			t.Fatalf("limit %d full=%v/%d charge=%v/%d", limit, fullErr, full.Used(), probeErr, charge.Used())
+		}
+		if limit < expected {
+			if fullErr == nil || full.Used() != limit+1 {
+				t.Fatalf("limit %d full=%v/%d", limit, fullErr, full.Used())
+			}
+		} else if fullErr != nil || full.Used() != expected || !tracked || !state.TracksNode(opposite) || !state.TracksNode(same) {
+			t.Fatalf("limit %d did not capture both paired node references at %d", limit, expected)
+		}
+	}
+	fmt.Printf("TALA_SOURCE_HERD_SNAPSHOT units=%d checked=%d\n", expected, expected+2)
+	full, _ := limits.NewWorkGuard(context.Background(), "herd snapshot", expected)
+	state := newState()
+	if err := state.UpdateWithWorkGuard(g, full); err != nil {
+		t.Fatal(err)
+	}
+	sameMap := reflect.ValueOf(shared.sameSidePaired).Pointer()
+	oppositeMap := reflect.ValueOf(shared.oppositeSidePaired).Pointer()
+	a.HerdAssignment = NewHerdAssignment()
+	b.HerdAssignment = nil
+	shared.Val = 99
+	shared.Orientation = geo.Bottom
+	delete(shared.sameSidePaired, same)
+	shared.oppositeSidePaired = map[*Node]struct{}{a: {}}
+	same.Width = 42
+	RestoreGraphState(g, state)
+	_, sameFound := shared.sameSidePaired[same]
+	_, oppFound := shared.oppositeSidePaired[opposite]
+	if a.HerdAssignment != shared || b.HerdAssignment != shared || shared.Orientation != geo.Right || shared.Val != 13 ||
+		reflect.ValueOf(shared.sameSidePaired).Pointer() != sameMap || reflect.ValueOf(shared.oppositeSidePaired).Pointer() != oppositeMap ||
+		!sameFound || !oppFound || same.Width != 10 {
+		t.Fatal("restored wrong shared herd assignment or tracked value")
+	}
+	fmt.Println("TALA_SOURCE_HERD_SNAPSHOT_ROLLBACK shared_node_identity=true shared_pair_identity=true")
+}

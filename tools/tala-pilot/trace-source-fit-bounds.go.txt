@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import "github.com/d2lang/d2/lib/geo"
+
+func ObserveSourceFrameFitBounds(frame *Node, contents *Graph) (*geo.Point, *geo.Point) {
+	min, max := Nodes(contents.Nodes).fixedBounds()
+	frame.expandForLabels(min, max)
+	return min, max
+}
+
+func ObserveSourceFrameRegularBounds(contents *Graph) (*geo.Point, *geo.Point) {
+	return Nodes(contents.Nodes).bounds()
+}
+
+func SourceFrameFitSpacing(top, right, bottom, left float64) Spacing {
+	return Spacing{top: top, right: right, bottom: bottom, left: left}
+}

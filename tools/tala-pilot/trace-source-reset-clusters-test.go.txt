@@ -1,0 +1,100 @@
+// Observes the retired slots and aliased containers following ResetClusters.
+package grouping
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func TestPilotSourceResetClusters(t *testing.T) {
+	for _, count := range []int{1, 2, 10, 100} {
+		graph := layoutgraph.NewGraph()
+		nodes := make([]*layoutgraph.Node, 0, count*3+1)
+		for i := 0; i <= count*3; i++ {
+			node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), 10, 10)
+			graph.AddNewNodeToContainer(nil, node)
+			nodes = append(nodes, node)
+		}
+		outside := nodes[count*3]
+		outside.ID = 9999
+		otherCluster := &layoutgraph.Cluster{Graph: graph}
+		survivors := make([]*layoutgraph.Node, 0, count*2)
+		vessels := make([]*layoutgraph.Node, 0, count)
+		for i := 0; i < count; i++ {
+			member, survivor, vessel := nodes[i*3], nodes[i*3+1], nodes[i*3+2]
+			survivors = append(survivors, member, survivor)
+			vessels = append(vessels, vessel)
+			vessel.SetClusterVessel(true)
+			vessel.Container = outside
+			member.AddNear(vessel)
+			outside.AddNear(vessel)
+			survivor.Nears[vessel] = struct{}{}
+			from, to := graph.Connect(vessel, outside), graph.Connect(outside, vessel)
+			from.ID, to.ID = layoutgraph.EntityID(101+2*i), layoutgraph.EntityID(102+2*i)
+			cluster := &layoutgraph.Cluster{Graph: graph, Vessel: vessel, Nodes: []*layoutgraph.Node{member, survivor}, EdgeAbductions: []*layoutgraph.EdgeAbduction{
+				{Edge: from, OriginallyFrom: member, CurrentFrom: vessel, CurrentTo: outside},
+				{Edge: to, OriginallyTo: member, CurrentFrom: outside, CurrentTo: vessel},
+			}}
+			graph.Clusters[vessel] = cluster
+			member.Cluster, survivor.Cluster = cluster, otherCluster
+			graph.Nodes = append(graph.Nodes, vessel)
+		}
+		graph.Containers[outside] = slices.Clone(nodes[:count*3])
+		slices.Reverse(graph.Containers[outside])
+		peer := layoutgraph.NewGraph()
+		peer.CopyEntitiesFrom(graph)
+		nodeSlot, containerSlot := &graph.Nodes[0], &graph.Containers[outside][0]
+		edgeOrder := slices.Clone(graph.Edges)
+		expectedCount := len(survivors) + 1
+		ResetClusters(graph)
+		if !slices.Equal(graph.Nodes, append(slices.Clone(survivors), outside)) ||
+			!slices.Equal(graph.Containers[nil], graph.Nodes) || len(graph.Nodes) != expectedCount ||
+			&graph.Nodes[0] != nodeSlot || !slices.Equal(graph.Edges, edgeOrder) {
+			t.Fatal("reset changed survivor, edge, or slot order")
+		}
+		slices.Reverse(survivors)
+		if !slices.Equal(peer.Containers[outside], survivors) || &peer.Containers[outside][0] != containerSlot ||
+			len(peer.Clusters) != 0 || len(outside.Nears) != 0 {
+			t.Fatal("reset failed to retain the shared container storage")
+		}
+		for i, vessel := range vessels {
+			member, survivor := nodes[i*3], nodes[i*3+1]
+			from, to := graph.Edges[2*i], graph.Edges[2*i+1]
+			if member.Cluster != nil || survivor.Cluster != otherCluster || len(member.Nears) != 0 ||
+				len(survivor.Nears) != 0 || vessel.Graph != nil || vessel.Container != nil ||
+				vessel.IsClusterVessel() || len(vessel.Nears) != 0 ||
+				from.From != member || from.To != outside || to.From != outside || to.To != member ||
+				!slices.Equal(member.Edges, []*layoutgraph.Edge{from, to}) {
+				t.Fatalf("cluster %d retained obsolete member, vessel, or edge state", i)
+			}
+		}
+		fmt.Printf("TALA_SOURCE_CLUSTER_RESET count=%d survivors=%d edges=%d shared=true\n", count, expectedCount, len(graph.Edges))
+	}
+}
+
+func TestPilotSourceResetClustersRelayout(t *testing.T) {
+	for _, count := range []int{1, 2, 10, 100} {
+		graph := newResetClustersRelayoutFixture(t, count)
+		vessels := graph.ClusterOrder()
+		ResetClusters(graph)
+		retired := true
+		for _, vessel := range vessels {
+			retired = retired && vessel.Graph == nil && vessel.Container == nil &&
+				!vessel.IsClusterVessel() && vessel.Nears != nil && len(vessel.Nears) == 0
+		}
+		data, err := graphjson.Marshal(t.Context(), graph)
+		if err != nil {
+			t.Fatal(err)
+		}
+		capture, err := json.Marshal(map[string]any{"count": count, "graph": string(data), "retired": retired})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_CLUSTER_RELAYOUT %s\n", capture)
+	}
+}

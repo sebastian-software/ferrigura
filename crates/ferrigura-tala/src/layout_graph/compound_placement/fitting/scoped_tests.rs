@@ -39,7 +39,7 @@ fn fixed_origin_is_applied_before_checking_each_boundary_caption() {
 
 #[test]
 fn a_fixed_outside_child_caption_contributes_its_own_box() {
-    use crate::labeling::CaptionAlignment::Middle;
+    use crate::label_geometry::CaptionAlignment::Middle;
     let mut graph = fixture(false);
     graph.nodes[0].children.truncate(1);
     graph.nodes[1].label = Some(crate::layout_graph::Label {

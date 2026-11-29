@@ -20,11 +20,15 @@ path = "src/main.rs"
 doc = false
 
 [features]
-experimental-tala = ["ferrigura/experimental-tala"]
+default = ["tala"]
+tala = ["dep:ferrigura-tala", "ferrigura/tala"]
+experimental-tala = ["tala"]
 
 [dependencies]
 ferrigura = { path = "../..", version = "0.10.0" }
+ferrigura-elk = { path = "../ferrigura-elk", version = "0.10.0" }
 ferrigura-model = { path = "../ferrigura-model", version = "0.10.0" }
+ferrigura-tala = { path = "../ferrigura-tala", version = "0.10.0", optional = true }
 serde_json.workspace = true
 sha2 = "0.11.1"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
@@ -36,8 +40,12 @@ libc = "0.2"
 # mimalloc is the global allocator only where its C source builds with the target's own C compiler.
 # musl keeps the system allocator: the addon's musl build is cross-compiled with Zig, which is not
 # verified for it. The same list gates the allocator in src/main.rs.
-[target.'cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu"), all(target_os = "windows", target_env = "msvc")))'.dependencies]
+[target.'cfg(any(all(target_os = "macos", not(target_arch = "aarch64")), all(target_os = "linux", target_env = "gnu")))'.dependencies]
 mimalloc = { version = "0.1.52", default-features = false }
+
+[target.'cfg(any(all(target_os = "macos", target_arch = "aarch64"), all(target_os = "windows", target_env = "msvc")))'.dependencies]
+# Keep mimalloc v2 for TALA's shared worker buffers on macOS arm64 and Windows MSVC.
+mimalloc = { version = "0.1.52", default-features = false, features = ["v2"] }
 
 [package.metadata.docs.rs]
 all-features = true

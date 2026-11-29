@@ -1,0 +1,609 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+	"unsafe"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type selectedRefinementObserver struct {
+	context.Context
+	stop, checks int
+	operations   []string
+}
+
+func (o *selectedRefinementObserver) Err() error {
+	o.checks++
+	if o.stop > 0 && o.checks >= o.stop {
+		return context.Canceled
+	}
+	return o.Context.Err()
+}
+
+func (o *selectedRefinementObserver) SelectedRefinement(id string) {
+	o.operations = append(o.operations, id)
+}
+
+func selectedRefinementFixture(mode string) *layoutgraph.Graph {
+	if mode == "hierarchy-change" {
+		return selectedCorridorFixture("facing-clear")
+	}
+	if kind, direct := strings.CutPrefix(mode, "corridors:"); direct {
+		return selectedCorridorFixture(kind)
+	}
+	if mode == "hierarchy-fan" {
+		return selectedFanFixture("detached")
+	}
+	if kind, direct := strings.CutPrefix(mode, "fan:"); direct {
+		return selectedFanFixture(kind)
+	}
+	if kind, direct := strings.CutPrefix(mode, "detours:"); direct {
+		return selectedDetourFixture(kind)
+	}
+	if mode == "ordinary-label-move" {
+		return selectedOrdinaryLabelFixture("outside")
+	}
+	if kind, direct := strings.CutPrefix(mode, "labels:"); direct {
+		return selectedOrdinaryLabelFixture(kind)
+	}
+	if mode == "ordinary-fan-move" {
+		return selectedOrdinaryFanFixture("fan")
+	}
+	if kind, direct := strings.CutPrefix(mode, "ordinary-fan:"); direct {
+		return selectedOrdinaryFanFixture(kind)
+	}
+	g := layoutgraph.NewGraph()
+	from := g.AddNode(layoutgraph.NewNode(1, 200, 80))
+	to := g.AddNode(layoutgraph.NewNode(2, 200, 80))
+	from.TopLeft, to.TopLeft = geo.NewPoint(0, 0), geo.NewPoint(0, 300)
+	parallel := mode != "hierarchy-only" && mode != "single"
+	const fromY, toY = 80, 300
+	connect := func(source, target *layoutgraph.Node, x float64, width float64) {
+		edge := g.Connect(source, target)
+		edge.ID = layoutgraph.EntityID(10 + len(g.Edges))
+		first, last := float64(fromY), float64(toY)
+		if source == to {
+			first, last = last, first
+		}
+		edge.Points = geo.Route{geo.NewPoint(x, first), geo.NewPoint(x, last)}
+		edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+		if width > 0 {
+			edge.Label = &layoutgraph.Label{Text: "caption", Width: width, Height: 18, Position: label.OutsideTopCenter}
+		}
+	}
+	connect(from, to, 80, 70)
+	if parallel {
+		if mode == "reciprocal" {
+			connect(to, from, 120, 76)
+		} else if mode == "clear" {
+			connect(from, to, 175, 15)
+		} else {
+			connect(from, to, 120, 76)
+		}
+	}
+	switch mode {
+	case "root", "outside", "filled-pair":
+		g.IsRootHierarchy = true
+		if mode == "filled-pair" {
+			for _, e := range g.Edges {
+				e.Style.Fill = &layoutgraph.StyleScalar{Value: "pink"}
+			}
+		}
+	case "forced":
+		from.ForceHierarchy = true
+	case "hierarchy-only":
+		from.Hierarchy = layoutgraph.NewHierarchy()
+		to.Hierarchy = from.Hierarchy
+	}
+	if mode == "outside" {
+		from.Label = &layoutgraph.Label{Text: "caption", Width: 50, Height: 10, Position: label.OutsideTopCenter}
+	}
+	return g
+}
+
+func observeSelectedRefinement(t *testing.T, mode string, stop int) (int, bool) {
+	t.Helper()
+	g := selectedRefinementFixture(mode)
+	hierarchy, forced := []layoutgraph.EntityID{}, []layoutgraph.EntityID{}
+	for _, node := range g.Nodes {
+		if node.Hierarchy != nil {
+			hierarchy = append(hierarchy, node.ID)
+		}
+		if node.ForceHierarchy {
+			forced = append(forced, node.ID)
+		}
+	}
+	input, err := json.Marshal(labeling.SourceLabelFixture(g, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := make([]**geo.Point, len(g.Edges))
+	caps := make([]int, len(g.Edges))
+	for i, e := range g.Edges {
+		original[i] = unsafe.SliceData(e.Points)
+		caps[i] = cap(e.Points)
+	}
+	ctx := &selectedRefinementObserver{Context: context.Background(), stop: stop, operations: []string{}}
+	directStage := ""
+	selection := []layoutgraph.EntityID{}
+	if strings.HasPrefix(mode, "corridors:") {
+		directStage = "HierarchyCorridors"
+		ctx.SelectedRefinement(directStage)
+		err = routing.RefineHierarchyCorridors(ctx, g)
+	} else if strings.HasPrefix(mode, "fan:") {
+		directStage = "HierarchyFanPorts"
+		ctx.SelectedRefinement(directStage)
+		err = routing.RefineHierarchyFanPorts(ctx, g)
+	} else if strings.HasPrefix(mode, "detours:") {
+		directStage = "OrdinaryDetours"
+		ctx.SelectedRefinement(directStage)
+		err = routing.RefineOrdinaryDetours(ctx, g)
+	} else if strings.HasPrefix(mode, "labels:") {
+		directStage = "OrdinaryLabelRoutes"
+		ctx.SelectedRefinement(directStage)
+		err = routing.RefineOrdinaryLabelRoutes(ctx, g)
+	} else if strings.HasPrefix(mode, "ordinary-fan:") {
+		directStage = "OrdinaryFanLanes"
+		ctx.SelectedRefinement(directStage)
+		selected := g.Edges
+		if mode == "ordinary-fan:unselected" {
+			selected = selected[:1]
+		}
+		for _, e := range selected {
+			selection = append(selection, e.ID)
+		}
+		err = routing.RefineOrdinaryFanLanes(ctx, g, selected)
+	} else {
+		err = refineSelectedRoutes(ctx, g)
+	}
+	status := "ok"
+	if errors.Is(err, context.Canceled) {
+		status = "cancelled"
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	backing := make([]bool, len(g.Edges))
+	routes := make([][][2]string, len(g.Edges))
+	capacities := make([]int, len(g.Edges))
+	changed := false
+	for i, e := range g.Edges {
+		backing[i] = unsafe.SliceData(e.Points) == original[i]
+		changed = changed || !backing[i]
+		capacities[i] = cap(e.Points)
+		routes[i] = make([][2]string, len(e.Points))
+		for j, p := range e.Points {
+			routes[i][j] = [2]string{fmt.Sprintf("%016x", math.Float64bits(p.X)), fmt.Sprintf("%016x", math.Float64bits(p.Y))}
+		}
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name": fmt.Sprintf("%s-%d", mode, stop),
+		"input": map[string]any{
+			"fixture": json.RawMessage(input), "hierarchy": hierarchy, "forced": forced,
+			"rootHierarchy": g.IsRootHierarchy, "cancelAt": stop, "routeCaps": caps, "directStage": directStage, "selection": selection,
+		},
+		"expected": map[string]any{
+			"status": status, "polls": ctx.checks, "operations": ctx.operations,
+			"backingPreserved": backing, "routes": routes, "capacities": capacities,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_REFINE_SELECTED %s\n", packet)
+	return ctx.checks, changed
+}
+
+func TestPilotSourceRefineSelectedRoutes(t *testing.T) {
+	for _, mode := range []string{"parallel", "reciprocal", "single", "hierarchy-only", "root", "forced", "outside", "clear", "hierarchy-change", "hierarchy-fan", "ordinary-label-move", "filled-pair", "ordinary-fan-move"} {
+		checks, changed := observeSelectedRefinement(t, mode, 0)
+		if mode == "parallel" || mode == "reciprocal" || mode == "root" || mode == "forced" || mode == "hierarchy-change" || mode == "ordinary-label-move" || mode == "ordinary-fan-move" {
+			if !changed {
+				t.Fatalf("%s recorded no actual route replacement", mode)
+			}
+			if mode != "parallel" && mode != "hierarchy-change" && mode != "ordinary-label-move" && mode != "ordinary-fan-move" {
+				continue
+			}
+			for ordinal := 1; ordinal <= checks; ordinal++ {
+				if _, changed := observeSelectedRefinement(t, mode, ordinal); changed {
+					t.Fatalf("cancellation at %d left a replaced winner header", ordinal)
+				}
+			}
+		}
+	}
+}
+
+func selectedCorridorFixture(kind string) *layoutgraph.Graph {
+	g, h := layoutgraph.NewGraph(), layoutgraph.NewHierarchy()
+	node := func(x, y, width, height float64) *layoutgraph.Node {
+		n := g.AddNode(layoutgraph.NewNode(int64(len(g.Nodes)+1), width, height))
+		n.TopLeft = geo.NewPoint(x, y)
+		n.Hierarchy = h
+		return n
+	}
+	edge := func(from, to *layoutgraph.Node, points ...float64) *layoutgraph.Edge {
+		e := g.Connect(from, to)
+		e.ID = layoutgraph.EntityID(len(g.Edges) + 10)
+		e.Points = make([]*geo.Point, 0, 8)
+		for i := 0; i < len(points); i += 2 {
+			e.Points = append(e.Points, geo.NewPoint(points[i], points[i+1]))
+		}
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		return e
+	}
+	if strings.HasPrefix(kind, "perimeter-") {
+		from := node(0, 239, 104, 64)
+		node(388, 353, 104, 64)
+		to := node(776, 296, 104, 64)
+		e := edge(from, to, 52, 303, 52, 468, 828, 468, 828, 360)
+		if kind == "perimeter-vertical" {
+			for _, n := range g.Nodes {
+				n.TopLeft.X, n.TopLeft.Y = n.TopLeft.Y, n.TopLeft.X
+				n.Width, n.Height = n.Height, n.Width
+			}
+			for _, p := range e.Points {
+				p.X, p.Y = p.Y, p.X
+			}
+		}
+		return g
+	}
+	if strings.HasPrefix(kind, "shared-") {
+		from := node(584, 153, 120, 120)
+		stock := node(795, 0, 115, 66)
+		to := node(999, 76, 114, 66)
+		other := edge(from, stock, 644, 153, 644, 44, 795, 44)
+		other.SourceArrowhead = layoutgraph.NoArrowhead
+		y := 109.
+		if kind == "shared-short" {
+			y = 125
+		}
+		e := edge(from, to, 644, 153, 644, y, 999, y)
+		e.SourceArrowhead = layoutgraph.NoArrowhead
+		switch kind {
+		case "shared-marked":
+			e.SourceArrowhead = layoutgraph.TriangleArrowhead
+		case "shared-other-port":
+			other.Points[0].X, other.Points[1].X = 642, 642
+		case "shared-rounded":
+			node(686, 111, 2, 2)
+		}
+		return g
+	}
+	from, to := node(290, 624, 63, 66), node(260, 780, 62, 66)
+	e := edge(from, to, 313, 690, 313, 735, 286, 735, 286, 780)
+	switch kind {
+	case "facing-obstacle":
+		node(297, 748, 26, 12)
+	case "facing-label":
+		e.Label = &layoutgraph.Label{Text: "keep", Width: 32, Height: 20, Position: label.UnlockedMiddle}
+	case "facing-special":
+		to.SetShape("Diamond")
+	case "facing-marker":
+		edge(node(400, 660, 40, 40), to, 400, 680, 309, 680, 309, 780)
+	}
+	return g
+}
+
+func TestPilotSourceHierarchyCorridors(t *testing.T) {
+	for _, kind := range []string{
+		"perimeter-horizontal", "perimeter-vertical", "facing-clear", "facing-obstacle", "facing-label", "facing-special", "facing-marker",
+		"shared-clear", "shared-marked", "shared-short", "shared-other-port", "shared-rounded",
+	} {
+		mode := "corridors:" + kind
+		checks, changed := observeSelectedRefinement(t, mode, 0)
+		if kind == "facing-clear" {
+			if !changed {
+				t.Fatal("clear facing dogleg did not change")
+			}
+			for ordinal := 1; ordinal <= checks; ordinal++ {
+				if _, moved := observeSelectedRefinement(t, mode, ordinal); moved {
+					t.Fatalf("corridor cancellation %d left a replacement", ordinal)
+				}
+			}
+		}
+	}
+}
+
+func selectedFanFixture(kind string) *layoutgraph.Graph {
+	g, h := layoutgraph.NewGraph(), layoutgraph.NewHierarchy()
+	add := func(id int64, x, y, width, height float64, ranked bool) *layoutgraph.Node {
+		n := g.AddNode(layoutgraph.NewNode(id, width, height))
+		n.TopLeft = geo.NewPoint(x, y)
+		if ranked {
+			n.Hierarchy = h
+		}
+		return n
+	}
+	link := func(from, to *layoutgraph.Node, coords ...float64) *layoutgraph.Edge {
+		e := g.Connect(from, to)
+		e.ID = layoutgraph.EntityID(10 + len(g.Edges))
+		e.Points = make([]*geo.Point, 0, 8)
+		for i := 0; i < len(coords); i += 2 {
+			e.Points = append(e.Points, geo.NewPoint(coords[i], coords[i+1]))
+		}
+		return e
+	}
+	if strings.HasPrefix(kind, "straight") {
+		from := add(1, 0, 0, 160, 80, true)
+		to := add(2, 0, 300, 160, 80, true)
+		peer := add(3, 200, 0, 80, 80, true)
+		e := link(from, to, 80, 80, 80, 300)
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		other := link(peer, to, 240, 80, 240, 200, 80, 200, 80, 300)
+		other.TargetArrowhead = layoutgraph.TriangleArrowhead
+		if kind == "straight-blocked" {
+			add(4, 30, 130, 20, 20, false)
+		}
+		return g
+	}
+	hub := add(1, 0, 100, 40, 80, true)
+	if kind == "capacity" {
+		hub.Height = 24
+		hub.TopLeft.Y = 128
+	}
+	arrivals := []*layoutgraph.Edge{}
+	for i, x := range []float64{85, 140, 200, 260} {
+		n := add(int64(i+2), x-10, 0, 20, 20, true)
+		e := link(n, hub, x, 20, x, 140, 40, 140)
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		arrivals = append(arrivals, e)
+	}
+	key := add(7, 400, 200, 30, 20, false)
+	switch kind {
+	case "obstacle":
+		key.TopLeft = geo.NewPoint(80, 105)
+	case "outside-label":
+		key.TopLeft = geo.NewPoint(100, 75)
+		key.Label = &layoutgraph.Label{Text: "Legend", Position: label.OutsideBottomCenter, Width: 80, Height: 32}
+	case "unrelated-route":
+		remote := add(8, 130, 230, 20, 20, false)
+		link(key, remote, 400, 210, 145, 210, 145, 100, 140, 100, 140, 230)
+	case "rounded-foreign":
+		key.TopLeft = geo.NewPoint(222, 71)
+		remote := add(8, 263, 140, 20, 20, false)
+		link(key, remote, 235, 91, 235, 94, 263, 94, 263, 140)
+	case "edge-label":
+		arrivals[0].Label = &layoutgraph.Label{Text: "keep", Position: label.UnlockedMiddle, Width: 36, Height: 20}
+	case "different-arrow":
+		arrivals[1].TargetArrowhead = layoutgraph.NoArrowhead
+	case "transposed":
+		for _, n := range g.Nodes {
+			n.TopLeft.X, n.TopLeft.Y = n.TopLeft.Y, n.TopLeft.X
+			n.Width, n.Height = n.Height, n.Width
+		}
+		for _, e := range g.Edges {
+			for _, p := range e.Points {
+				p.X, p.Y = p.Y, p.X
+			}
+		}
+	}
+	return g
+}
+
+func TestPilotSourceHierarchyFan(t *testing.T) {
+	for _, mode := range []string{"detached", "obstacle", "outside-label", "unrelated-route", "rounded-foreign", "capacity", "edge-label", "different-arrow", "transposed", "straight", "straight-blocked"} {
+		checks, changed := observeSelectedRefinement(t, "fan:"+mode, 0)
+		if mode == "detached" || mode == "straight" {
+			if !changed {
+				t.Fatalf("%s expected new route backing", mode)
+			}
+			for ordinal := 1; ordinal <= checks; ordinal++ {
+				if _, moved := observeSelectedRefinement(t, "fan:"+mode, ordinal); moved {
+					t.Fatalf("%s cancelled at %d with a partial redraw", mode, ordinal)
+				}
+			}
+		}
+	}
+}
+
+func selectedDetourFixture(kind string) *layoutgraph.Graph {
+	g := layoutgraph.NewGraph()
+	add := func(x, y, width, height float64) *layoutgraph.Node {
+		n := g.AddNode(layoutgraph.NewNode(int64(len(g.Nodes)+1), width, height))
+		n.TopLeft = geo.NewPoint(x, y)
+		return n
+	}
+	edge := func(from, to *layoutgraph.Node, coords ...float64) *layoutgraph.Edge {
+		e := g.Connect(from, to)
+		e.ID = layoutgraph.EntityID(20 + len(g.Edges))
+		e.Points = make([]*geo.Point, 0, 8)
+		for i := 0; i < len(coords); i += 2 {
+			e.Points = append(e.Points, geo.NewPoint(coords[i], coords[i+1]))
+		}
+		return e
+	}
+	if strings.HasPrefix(kind, "boundary-") {
+		var outer *layoutgraph.Node
+		if kind == "boundary-outer" {
+			outer = add(-20, -20, 240, 540)
+		}
+		parent := add(0, 0, 200, 500)
+		if outer != nil {
+			g.AddNodeToContainer(outer, parent)
+		}
+		from, to := add(65, 400, 72, 66), add(65, 65, 72, 66)
+		g.AddNodeToContainer(parent, from)
+		g.AddNodeToContainer(parent, to)
+		if kind == "boundary-blocked" {
+			g.AddNodeToContainer(parent, add(0, 200, 200, 66))
+		}
+		e := edge(from, to, 65, 433, -40, 433, -40, 98, 65, 98)
+		if kind == "boundary-outer" {
+			e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		}
+		return g
+	}
+	from, to := add(0, 0, 30, 60), add(400, 120, 30, 60)
+	prior := edge(from, to, 30, 30, 200, 30, 200, 150, 400, 150)
+	edge(add(80, 60, 20, 20), add(300, 60, 20, 20), 100, 70, 300, 70)
+	if kind != "flat-single" {
+		edge(add(80, 100, 20, 20), add(300, 100, 20, 20), 100, 110, 300, 110)
+	}
+	if kind == "flat-label" {
+		prior.Label = &layoutgraph.Label{Text: "caption", Width: 32, Height: 19, Position: label.UnlockedMiddle}
+	}
+	return g
+}
+
+func TestPilotSourceOrdinaryDetours(t *testing.T) {
+	for _, mode := range []string{"boundary-open", "boundary-blocked", "boundary-outer", "flat-two", "flat-single", "flat-label"} {
+		checks, changed := observeSelectedRefinement(t, "detours:"+mode, 0)
+		if mode == "boundary-open" || mode == "flat-two" {
+			if !changed {
+				t.Fatalf("%s expected new route backing", mode)
+			}
+			for ordinal := 1; ordinal <= checks; ordinal++ {
+				if _, moved := observeSelectedRefinement(t, "detours:"+mode, ordinal); moved {
+					t.Fatalf("%s cancelled at %d with a partial detour", mode, ordinal)
+				}
+			}
+		}
+	}
+}
+
+func selectedOrdinaryLabelFixture(kind string) *layoutgraph.Graph {
+	g := layoutgraph.NewGraph()
+	add := func(x, y, width, height float64) *layoutgraph.Node {
+		n := g.AddNode(layoutgraph.NewNode(int64(len(g.Nodes)+1), width, height))
+		n.TopLeft = geo.NewPoint(x, y)
+		return n
+	}
+	edge := func(from, to *layoutgraph.Node, coords ...float64) *layoutgraph.Edge {
+		e := g.Connect(from, to)
+		e.ID = layoutgraph.EntityID(30 + len(g.Edges))
+		e.Points = make([]*geo.Point, 0, 8)
+		for i := 0; i < len(coords); i += 2 {
+			e.Points = append(e.Points, geo.NewPoint(coords[i], coords[i+1]))
+		}
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		return e
+	}
+	if strings.HasPrefix(kind, "loop") {
+		node := add(0, 0, 40, 40)
+		loop := edge(node, node, 20, 0, 20, -40, 90, -40, 90, 20, 40, 20)
+		loop.Label = &layoutgraph.Label{Text: "loop", Width: 46, Height: 14, Position: label.OutsideTopCenter}
+		if kind == "loop-fill" {
+			loop.Style.Fill = &layoutgraph.StyleScalar{Value: "pink"}
+		}
+		add(41, -81, 37, 28)
+		if kind == "loop-terminal" {
+			loop.SourceArrowheadLabel = &layoutgraph.Label{Text: "start", Width: 58, Height: 12}
+		}
+		if kind == "loop-double" {
+			edge(node, node, 20, 40, 20, 80, 90, 80, 90, 30, 40, 30)
+		}
+		return g
+	}
+	from, to := add(0, 0, 100, 100), add(300, 0, 100, 100)
+	e := edge(from, to, 100, 50, 300, 50)
+	if kind == "terminal" {
+		from.TopLeft = geo.NewPoint(0, 0)
+		to.TopLeft = geo.NewPoint(300, 0)
+		e.Label = nil
+		e.TargetArrowheadLabel = &layoutgraph.Label{Text: "arrival", Width: 62, Height: 16}
+		other := edge(to, from, 300, 52, 100, 52)
+		other.SourceArrowheadLabel = &layoutgraph.Label{Text: "departure", Width: 58, Height: 13}
+		return g
+	}
+	from.Label = &layoutgraph.Label{Text: "outside", Width: 40, Height: 20, Position: label.OutsideRightMiddle}
+	switch kind {
+	case "outside-blocked":
+		add(170, 23, 30, 16)
+	case "outside-marker":
+		e.TargetArrowhead = layoutgraph.Arrowhead("diamond")
+	case "outside-unmarked":
+		e.TargetArrowhead = layoutgraph.NoArrowhead
+	}
+	return g
+}
+
+func TestPilotSourceOrdinaryLabels(t *testing.T) {
+	for _, mode := range []string{"outside", "outside-blocked", "outside-marker", "outside-unmarked", "loop", "loop-terminal", "loop-double", "loop-fill", "terminal"} {
+		checks, changed := observeSelectedRefinement(t, "labels:"+mode, 0)
+		if mode == "outside" {
+			if !changed {
+				t.Fatal("outside caption did not move its straight route")
+			}
+			for ordinal := 1; ordinal <= checks; ordinal++ {
+				observeSelectedRefinement(t, "labels:"+mode, ordinal)
+			}
+		}
+	}
+}
+
+func selectedOrdinaryFanFixture(kind string) *layoutgraph.Graph {
+	g := layoutgraph.NewGraph()
+	add := func(x, y, w, h float64) *layoutgraph.Node {
+		n := g.AddNode(layoutgraph.NewNode(int64(len(g.Nodes)+1), w, h))
+		n.TopLeft = geo.NewPoint(x, y)
+		return n
+	}
+	target := add(0, 180, 160, 50)
+	var src *layoutgraph.Node
+	for i := range 3 {
+		x := 200. + float64(i)*60
+		if kind != "parallel" || i == 0 {
+			src = add(x-30, 0, 60, 50)
+		} else {
+			x = 200
+		}
+		e := g.Connect(src, target)
+		e.ID = layoutgraph.EntityID(40 + len(g.Edges))
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		if kind == "bidirectional" {
+			e.SourceArrowhead = layoutgraph.TriangleArrowhead
+		}
+		e.Points = geo.Route{geo.NewPoint(x, 50), geo.NewPoint(x, 115), geo.NewPoint(80, 115), geo.NewPoint(80, 180)}
+	}
+	switch kind {
+	case "root":
+		g.IsRootHierarchy = true
+	case "forced":
+		target.ForceHierarchy = true
+	case "blocked":
+		add(0, 105, 350, 20)
+	case "parallel":
+		target.Label = &layoutgraph.Label{Text: "outside", Position: label.OutsideTopCenter, Width: 12, Height: 12}
+	case "rotated":
+		for _, n := range g.Nodes {
+			n.TopLeft.X, n.TopLeft.Y = n.TopLeft.Y, n.TopLeft.X
+			n.Width, n.Height = n.Height, n.Width
+		}
+		for _, e := range g.Edges {
+			for _, p := range e.Points {
+				p.X, p.Y = p.Y, p.X
+			}
+		}
+	}
+	return g
+}
+
+func TestPilotSourceOrdinaryFan(t *testing.T) {
+	for _, mode := range []string{"fan", "parallel", "rotated", "bidirectional", "blocked", "unselected", "root", "forced"} {
+		checks, moved := observeSelectedRefinement(t, "ordinary-fan:"+mode, 0)
+		if mode == "fan" || mode == "parallel" || mode == "rotated" {
+			if !moved {
+				t.Fatalf("%s expected a new lane", mode)
+			}
+		}
+		if mode == "fan" {
+			for ordinal := 1; ordinal <= checks; ordinal++ {
+				if _, moved := observeSelectedRefinement(t, "ordinary-fan:"+mode, ordinal); moved {
+					t.Fatalf("cancellation %d left a changed lane", ordinal)
+				}
+			}
+		}
+	}
+}

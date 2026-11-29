@@ -1,0 +1,100 @@
+package packing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+func TestFerriguraSourcePackingScore(t *testing.T) {
+	for _, name := range []string{"canvas", "caption-pair", "caption-icon", "oversized", "near", "width-reserved", "width-penalty", "height-reserved", "grid", "grid-unequal", "frame-oval", "fixed-child"} {
+		t.Run(name, func(t *testing.T) {
+			graph := layoutgraph.NewGraph()
+			var root *layoutgraph.Node
+			if name != "canvas" && name != "caption-pair" && name != "caption-icon" && name != "oversized" && name != "near" {
+				root = layoutgraph.NewNode(1, 410, 270)
+				root.TopLeft = geo.NewPoint(11, 15)
+				graph.AddNewNodeToContainer(nil, root)
+			}
+			nodes := layoutgraph.Nodes{}
+			for i, body := range [][4]float64{{2.125, 0.375, 30.25, 20.75}, {45.875, 4.625, 30.25, 20.75}, {104.375, 89.125, 30.25, 20.75}} {
+				node := layoutgraph.NewNode(int64(i+2), body[2], body[3])
+				node.TopLeft = geo.NewPoint(body[0], body[1])
+				graph.AddNewNodeToContainer(root, node)
+				nodes = append(nodes, node)
+			}
+			switch name {
+			case "caption-pair", "caption-icon", "oversized", "near":
+				nodes[0].Label = &layoutgraph.Label{Position: label.OutsideRightMiddle, Width: 54, Height: 14}
+				nodes[1].Label = &layoutgraph.Label{Position: label.OutsideLeftMiddle, Width: 60, Height: 14}
+				nodes[0].Label.FixPosition()
+				if name != "oversized" {
+					nodes[1].Label.FixPosition()
+				}
+			}
+			if name == "caption-icon" || name == "oversized" {
+				nodes[1].InitIcon()
+				nodes[1].Icon.Position = label.OutsideTopCenter
+				nodes[1].Icon.FixPosition()
+			}
+			if name == "near" {
+				nodes[0].Nears[nodes[1]] = struct{}{}
+				nodes[1].Nears[nodes[0]] = struct{}{}
+			}
+			width, height := 300., 250.
+			switch name {
+			case "width-reserved", "width-penalty", "grid", "grid-unequal", "frame-oval", "fixed-child":
+				root.DesiredWidth = &width
+			}
+			if name == "height-reserved" || name == "grid" || name == "grid-unequal" {
+				root.DesiredHeight = &height
+			}
+			if name == "width-penalty" {
+				width = 160
+			}
+			if name == "grid-unequal" {
+				nodes[1].Width += 0.25
+			}
+			if name == "frame-oval" {
+				root.SetShape("Oval")
+			}
+			if name == "fixed-child" {
+				nodes[0].FixedTopLeft = geo.NewPoint(0.5, 0.25)
+			}
+			for i := 0; i < 3; i++ {
+				guard, err := newWorkGuard(context.Background(), 1_000_000_000)
+				if err != nil {
+					t.Fatal(err)
+				}
+				frame, err := newPackingFrame(root, nodes, true, guard)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if i != 0 {
+					frame, err = frame.forCandidates(nodes[:2], nodes[2:], root, guard)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				if i == 2 {
+					nodes[2].Translate(-70, -85)
+				}
+				score, err := frame.score(nodes, guard)
+				if err != nil {
+					t.Fatal(err)
+				}
+				data, err := json.Marshal([]any{name, i, guard.Used(), score.decorationBodyOverlaps, score.decorationPairs, fmt.Sprintf("%016x", math.Float64bits(score.excessArea)), fmt.Sprintf("%016x", math.Float64bits(score.footprint))})
+				if err != nil {
+					t.Fatal(err)
+				}
+				fmt.Printf("FERRIGURA_PACK_SCORE %s\n", data)
+			}
+		})
+	}
+}

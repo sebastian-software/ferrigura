@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MPL-2.0
+package proximity
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+type sourceNearContext struct {
+	context.Context
+	cancelAt                        int
+	polls                           int
+	first, second                   *layoutgraph.Node
+	firstPublished, secondPublished bool
+}
+
+func (ctx *sourceNearContext) Err() error {
+	ctx.polls++
+	if len(ctx.first.Nears) > 0 {
+		ctx.firstPublished = true
+	}
+	if len(ctx.second.Nears) > 0 {
+		ctx.secondPublished = true
+	}
+	if ctx.polls == ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPilotSourceAssignNearsWork(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		minimum int64
+	}{
+		{"direct", 10},
+		{"wide", 266},
+		{"nested", 29},
+	} {
+		for limit := int64(0); limit <= tc.minimum+1; limit++ {
+			g, root, first, second, abductions := nearAssignmentFixture()
+			switch tc.name {
+			case "wide":
+				for i := range 128 {
+					g.AddNewNodeToContainer(root, layoutgraph.NewNode(int64(5+i), 10, 10))
+				}
+				children := g.Containers[root]
+				children[0], children[128] = children[128], children[0]
+				children[1], children[129] = children[129], children[1]
+			case "nested":
+				external := abductions[0].CurrentTo
+				childA, childB := layoutgraph.NewNode(5, 10, 10), layoutgraph.NewNode(6, 10, 10)
+				g.AddNewNodeToContainer(second, childA)
+				g.AddNewNodeToContainer(second, childB)
+				g.Connect(childA, external)
+				g.Connect(childB, external)
+				abductions = append(abductions[:1],
+					&layoutgraph.EdgeAbduction{OriginallyFrom: childA, CurrentTo: external},
+					&layoutgraph.EdgeAbduction{OriginallyFrom: childB, CurrentTo: external})
+			}
+			err := assignNearsWithWorkLimit(context.Background(), g, root, abductions, limit)
+			_, seen := first.Nears[second]
+			_, reverse := second.Nears[first]
+			if limit < tc.minimum {
+				if err == nil || !strings.Contains(err.Error(), "work exceeds limit") || seen || reverse {
+					t.Fatalf("%s limit %d error=%v near=%t/%t", tc.name, limit, err, seen, reverse)
+				}
+			} else if err != nil || !seen || !reverse {
+				t.Fatalf("%s limit %d error=%v near=%t/%t", tc.name, limit, err, seen, reverse)
+			}
+		}
+		fmt.Printf("TALA_SOURCE_NEARS_WORK scope=%s minimum=%d checked=%d\n", tc.name, tc.minimum, tc.minimum+2)
+	}
+	for at := 0; at <= 5; at++ {
+		g, root, first, second, abductions := nearAssignmentFixture()
+		ctx := &sourceNearContext{Context: context.Background(), cancelAt: at, first: first, second: second}
+		err := AssignNears(ctx, g, root, abductions)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_NEARS_POLL at=%d polls=%d first=%t second=%t final=%d/%d cancelled=%t\n",
+			at, ctx.polls, ctx.firstPublished, ctx.secondPublished, len(first.Nears), len(second.Nears), err != nil)
+	}
+}

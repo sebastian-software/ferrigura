@@ -7,6 +7,8 @@
 // See d2layouts/d2talalayout/internal/routing/{ovg,ovg_fastpath,ovg_node,ovg_resource}.go,
 // internal/nodeshape/{policy,snappoints}.go, and internal/layoutgraph/{geometry_policy,node}.go.
 
+use crate::layout_graph::RoutingCluster;
+
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -26,8 +28,7 @@ mod ports;
 #[doc(hidden)]
 pub mod priority_queue;
 mod ranked;
-pub(crate) use ports::cylinder_arc_depth;
-pub use ports::{
+pub use crate::node_shape::{
     D2ShapeKind, PortShape, PortSide, PositionedD2Shape, ShapePort, positioned_shape_ports,
     positioned_table_column_port,
 };
@@ -36,16 +37,16 @@ pub use ranked::{
     rectangular_ranked_compound_linked_visibility, rectangular_ranked_visibility_seed,
 };
 #[doc(hidden)]
+pub(crate) mod scratch_pool;
 pub mod search;
 #[doc(hidden)]
 pub mod slingshot;
 pub(crate) mod tree_routes;
 mod tunnels;
 
-const MIN_PORT_CLEARANCE: f64 = 20.0;
+pub(crate) const MIN_PORT_CLEARANCE: f64 = 20.0;
 const MIN_ROUTE_NODE_CLEARANCE: f64 = 20.0;
 const SLOTS_PER_RECTANGLE: usize = 12;
-const SIDE_FRACTIONS: [f64; 3] = [0.25, 0.5, 0.75];
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -241,7 +242,7 @@ pub fn rectangular_compound_tunnel_visibility(
 #[derive(Clone, Copy, Default)]
 pub(crate) struct CompoundOvg<'a> {
     pub shapes: Option<&'a [PortShape]>,
-    pub clusters: &'a [flat_search::RoutingCluster],
+    pub clusters: &'a [RoutingCluster],
     pub nearby: usize,
     pub ports: Option<&'a [bool]>,
 }
@@ -332,7 +333,7 @@ pub fn compound_linked_visibility_with_clusters(
     edges: &[[usize; 2]],
     incident: &[Vec<usize>],
     shapes: Option<&[PortShape]>,
-    clusters: &[flat_search::RoutingCluster],
+    clusters: &[RoutingCluster],
 ) -> Result<LinkedVisibility, Error> {
     compound_linked_visibility_with_inventory(
         nodes,
@@ -394,7 +395,7 @@ fn compound_tunnel_incidence(
 
 fn cluster_bounds(
     bounds: &[Bounds],
-    clusters: &[flat_search::RoutingCluster],
+    clusters: &[RoutingCluster],
 ) -> Result<Vec<Option<Bounds>>, Error> {
     if clusters.is_empty() {
         return Ok(Vec::new());
@@ -574,57 +575,6 @@ pub struct LinkedVisibility {
     pub near_port_owners: Vec<Vec<usize>>,
 }
 
-impl LinkedVisibility {
-    /// Adds the frozen port and bend points to the position lookup used by
-    /// standalone routing. Caller-owned geometry is kept outside the OVG.
-    pub(crate) fn retain_positioned_paths<'a>(
-        &mut self,
-        routes: impl IntoIterator<Item = ([usize; 2], &'a [Point])>,
-        work: &mut usize,
-    ) -> Result<Vec<Vec<usize>>, Error> {
-        let mut slots = self
-            .vertices
-            .iter()
-            .enumerate()
-            .map(|(index, vertex)| (point_key(vertex.point), index))
-            .collect::<std::collections::HashMap<_, _>>();
-        let ordered_pair = |a: usize, b: usize| [a.min(b), a.max(b)];
-        let mut links = self
-            .links
-            .iter()
-            .map(|&[a, b]| ordered_pair(a, b))
-            .collect::<HashSet<_>>();
-        let mut retained = Vec::new();
-        for ([from, to], points) in routes {
-            grid::charge(work, points.len().saturating_add(2))?;
-            let source = self.centers_by_node[from];
-            let target = self.centers_by_node[to];
-            let mut vertices = vec![source];
-            for &point in points {
-                let index = *slots.entry(point_key(point)).or_insert_with(|| {
-                    let index = self.vertices.len();
-                    self.vertices.push(Vertex {
-                        point,
-                        owners: Vec::new(),
-                    });
-                    self.near_port_owners.push(Vec::new());
-                    index
-                });
-                vertices.push(index);
-            }
-            vertices.push(target);
-            vertices.dedup();
-            for pair in vertices.windows(2) {
-                if links.insert(ordered_pair(pair[0], pair[1])) {
-                    self.links.push([pair[0], pair[1]]);
-                }
-            }
-            retained.push(vertices);
-        }
-        Ok(retained)
-    }
-}
-
 /// Builds the connected visibility graph used to route ordinary positioned
 /// rectangles, including tunnels, obstacle-aware links, and port proximity.
 ///
@@ -758,7 +708,7 @@ fn append_unowned(vertices: &mut Vec<Vertex>, occupied: &mut HashSet<(u64, u64)>
     }
 }
 
-fn point_key(point: Point) -> (u64, u64) {
+pub(crate) fn point_key(point: Point) -> (u64, u64) {
     (key(point.x), key(point.y))
 }
 

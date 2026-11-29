@@ -1,0 +1,142 @@
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"os"
+	"sort"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type commonUncleTraceKey struct{}
+
+type commonUncleInputScope struct {
+	Container *int64   `json:"container"`
+	Groups    [][2]any `json:"groups"`
+}
+
+func TestPilotSourceExternalUncleAxis(t *testing.T) {
+	graph := layoutgraph.NewGraph()
+	graph.CellSize = 40
+	first := graph.AddNode(layoutgraph.NewNode(1, 40, 40))
+	first.TopLeft = geo.NewPoint(-20, -20)
+	second := graph.AddNode(layoutgraph.NewNode(2, 40, 40))
+	second.TopLeft = geo.NewPoint(-20, 200)
+	unplaced := layoutgraph.NewNode(3, 100, 40)
+	diagonal := layoutgraph.NewNode(4, 100, 40)
+	diagonal.TopLeft = geo.NewPoint(200, 100)
+	aligned := layoutgraph.NewNode(5, 40, 40)
+	aligned.TopLeft = geo.NewPoint(-20, 100)
+	for _, fixture := range []struct {
+		members layoutgraph.Nodes
+		scores  [2]float64
+	}{
+		{layoutgraph.Nodes{first, unplaced}, [2]float64{0, 0}},
+		{layoutgraph.Nodes{first, diagonal}, [2]float64{1, 40}},
+		{layoutgraph.Nodes{first, second, unplaced}, [2]float64{2, 80}},
+		{layoutgraph.Nodes{first, second, aligned}, [2]float64{0, 0}},
+	} {
+		graph.CommonUncleSiblings = map[*layoutgraph.Node]layoutgraph.Nodes{first: fixture.members}
+		for index, sizes := range []bool{false, true} {
+			actual, err := placementcost.NodeEdgeLength(t.Context(), first, placementcost.EdgeLengthOptions{IncludeNodeSizes: sizes})
+			if err != nil || actual != fixture.scores[index] {
+				t.Fatalf("sized %t: score %g, expected %g, error %v", sizes, actual, fixture.scores[index], err)
+			}
+		}
+	}
+}
+
+func traceCommonUncleInput(ctx context.Context, root *layoutgraph.Node, graph *layoutgraph.Graph) {
+	observed, _ := ctx.Value(commonUncleTraceKey{}).(*[]commonUncleInputScope)
+	if observed == nil {
+		return
+	}
+	groups := [][2]any{}
+	for _, node := range graph.Nodes {
+		members, ok := graph.CommonUncleSiblings[node]
+		if !ok {
+			continue
+		}
+		slots := make([]int64, 0, len(members))
+		for _, member := range members {
+			slots = append(slots, int64(member.ID))
+		}
+		groups = append(groups, [2]any{int64(node.ID), slots})
+	}
+	if len(groups) == 0 {
+		return
+	}
+	sort.Slice(groups, func(i, j int) bool {
+		return groups[i][0].(int64) < groups[j][0].(int64)
+	})
+	var container *int64
+	if root != nil {
+		id := int64(root.ID)
+		container = &id
+	}
+	*observed = append(*observed, commonUncleInputScope{container, groups})
+}
+
+func TestPilotSourceCommonUncleScopes(t *testing.T) {
+	input, err := os.ReadFile(os.Getenv("TALA_SOURCE_COMMON_UNCLES_PROBE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Nodes []struct {
+			ID, ParentID  string
+			Width, Height float64
+		}
+		Edges []struct{ Source, Target string }
+	}
+	if err := json.Unmarshal(input, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range cases {
+		graph := layoutgraph.NewGraph()
+		nodes := map[string]*layoutgraph.Node{}
+		var add func(*layoutgraph.Node, string, string)
+		add = func(parent *layoutgraph.Node, parentID, path string) {
+			for _, record := range scenario.Nodes {
+				if record.ParentID != parentID {
+					continue
+				}
+				key := fmt.Sprintf("%sn%x", path, record.ID)
+				hash := fnv.New32a()
+				_, _ = hash.Write([]byte(key))
+				node := layoutgraph.NewNode(layoutgraph.EntityID(hash.Sum32()), record.Width, record.Height)
+				graph.AddNewNodeToContainer(parent, node)
+				nodes[record.ID] = node
+				add(node, record.ID, key+".")
+			}
+		}
+		add(nil, "", "")
+		for i, record := range scenario.Edges {
+			edge := graph.Connect(nodes[record.Source], nodes[record.Target])
+			edge.ID = layoutgraph.EntityID(i + 1)
+			edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+		}
+		observed := []commonUncleInputScope{}
+		ctx := context.WithValue(t.Context(), commonUncleTraceKey{}, &observed)
+		if err := Place(ctx, graph, 1); err != nil {
+			t.Fatal(err)
+		}
+		sort.SliceStable(observed, func(i, j int) bool {
+			if observed[i].Container == nil {
+				return observed[j].Container != nil
+			}
+			return observed[j].Container != nil && *observed[i].Container < *observed[j].Container
+		})
+		encoded, err := json.Marshal(observed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_COMMON_UNCLE_SCOPES %s\n", encoded)
+	}
+}

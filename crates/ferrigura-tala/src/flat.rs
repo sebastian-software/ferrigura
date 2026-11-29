@@ -8,9 +8,9 @@ use serde::Serialize;
 use crate::balance::{
     PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes_with_clusters,
 };
-use crate::layout_graph::{LayoutGraph, OrientationTrial};
+use crate::layout_graph::{Appearance, LayoutGraph, pilot::OrientationTrial};
 use crate::ovg_seed::flat_search::{
-    Appearance, DetourNode, DetourPolicy, FixedLoop, FlatSearch, OrdinaryEdge, PositionedOutline,
+    DetourNode, DetourPolicy, FixedLoop, FlatSearch, OrdinaryEdge, PositionedOutline,
     PositionedText, Rectangle, RouteObstacles, SelectedNodeText, SelectedRouteLabels,
     SelectedRouteText, ShortcutInventory, TextOwner, Weights, can_refine_labeled_lanes,
     nudge_edge_channels_with_obstacles, refine_labeled_lanes, refine_ordinary_detours_with_policy,
@@ -18,19 +18,23 @@ use crate::ovg_seed::flat_search::{
     selected_routes_are_safe_with_bodies, shortcut_edge_routes_with_obstacles, swap_ports,
     trace_shape_borders,
 };
-use crate::ovg_seed::{PortShape, linked_visibility_with_port_shapes};
+use crate::quality::LayoutScore;
 use crate::quality::loop_inspection::{LoopEdge, LoopInspection, LoopNode, inspect_loop_clearance};
-use crate::quality::{Box, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode};
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::routing::loops_by_host;
 use crate::seed_selection::completed::{
     AuthoredEdge, AuthoredTopology, CompletedEdge, CompletedGraph, CompletedNode, Dimensions,
 };
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
-use crate::seed_selection::{LayoutRun, LayoutScore, Scored};
+use crate::seed_selection::{LayoutRun, Scored};
 use crate::sizeless::dejitter::{DejitterTopology, dejitter_with_topology};
 use crate::sizeless::measured::{MeasuredComponent, MeasuredSplit};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
+use crate::{
+    geometry::Box,
+    quality::{EvaluationError, PositionedEdge, PositionedGraph, PositionedNode},
+};
+use crate::{node_shape::PortShape, ovg_seed::linked_visibility_with_port_shapes};
 
 const MAX_ROUTE_WORK: usize = 3 * 120_000_000;
 const MAX_ROUTE_STAGE_WORK: usize = 50_000_000;
@@ -80,14 +84,6 @@ pub fn default_layout(graph: &Graph) -> Result<FlatSeed, Error> {
         LayoutGraph::translate(graph)?,
         &LayoutRun::with_defaults(),
     )
-}
-
-pub(crate) fn production_layout(
-    graph: &Graph,
-    translated: LayoutGraph,
-    run: &LayoutRun<'_>,
-) -> Result<Layout, Error> {
-    select_layout(graph, translated, run).map(|seed| seed.layout)
 }
 
 fn select_layout(
@@ -348,7 +344,7 @@ impl FlatWorkspace {
         let component = self.placement.master();
         let mut routed = self.placement.route(seed, &mut orientation)?;
         reorder_measured_duplicate_routes(component, &mut routed)?;
-        crate::sizeless::repack_flat_routes(
+        crate::placement::repack::repack_flat_routes(
             &component.graph,
             &mut routed,
             &component.obstacle_order,
@@ -1039,7 +1035,7 @@ pub(crate) fn balance_shape_ports(
     texts: &[PositionedText],
     clusters: (
         &[Option<usize>],
-        &[Option<crate::layout_graph::leaf_clusters::Arrangement>],
+        &[Option<crate::layout_graph::Arrangement>],
     ),
 ) -> Result<(), Error> {
     let mut containers = vec![false; obstacles.nodes.len()];

@@ -1,0 +1,121 @@
+// Observes the actual decoration fields on each side of placement.Prepare.
+package placement
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type pilotPrepareDecoration struct {
+	LabelPosition *label.Position `json:"labelPosition"`
+	IconPosition  *label.Position `json:"iconPosition"`
+	LabelFixed    bool            `json:"labelFixed"`
+	IconFixed     bool            `json:"iconFixed"`
+	Margin        [4]float64      `json:"margin"`
+	Padding       [4]float64      `json:"padding"`
+}
+
+type pilotPrepareInput struct {
+	Shape       string                 `json:"shape"`
+	IsContainer bool                   `json:"isContainer"`
+	OnlyChild   bool                   `json:"onlyChild"`
+	Is3D        bool                   `json:"is3d"`
+	IsMultiple  bool                   `json:"isMultiple"`
+	Dimensions  [2]float64             `json:"dimensions"`
+	LabelSize   *[2]float64            `json:"labelSize"`
+	Decorations pilotPrepareDecoration `json:"decorations"`
+}
+
+func pilotPrepareSpacing(n *layoutgraph.Node, property string) [4]float64 {
+	value := reflect.ValueOf(n).Elem().FieldByName(property)
+	return [4]float64{
+		value.FieldByName("left").Float(), value.FieldByName("top").Float(),
+		value.FieldByName("right").Float(), value.FieldByName("bottom").Float(),
+	}
+}
+
+func observePilotPrepare(n *layoutgraph.Node) pilotPrepareDecoration {
+	var result pilotPrepareDecoration
+	if n.Label != nil {
+		result.LabelPosition = new(n.Label.Position)
+		result.LabelFixed = n.Label.PositionFixed()
+	}
+	if n.Icon != nil {
+		result.IconPosition = new(n.Icon.Position)
+		result.IconFixed = n.Icon.PositionFixed()
+	}
+	result.Margin = pilotPrepareSpacing(n, "margin")
+	result.Padding = pilotPrepareSpacing(n, "padding")
+	return result
+}
+
+func TestPilotSourcePrepareDecorations(t *testing.T) {
+	observe := func(name string, input pilotPrepareInput, repeated bool) {
+		t.Helper()
+		graph := layoutgraph.NewGraph()
+		n := layoutgraph.NewNode(1, input.Dimensions[0], input.Dimensions[1])
+		n.SetShape(input.Shape)
+		n.SetContainer(input.IsContainer)
+		n.Is3D, n.IsMultiple = input.Is3D, input.IsMultiple
+		graph.AddNewNodeToContainer(nil, n)
+		if !input.OnlyChild {
+			graph.AddNewNodeToContainer(nil, layoutgraph.NewNode(2, 10, 10))
+		}
+		if p := input.Decorations.LabelPosition; p != nil {
+			n.Label = &layoutgraph.Label{Position: *p, Width: input.LabelSize[0], Height: input.LabelSize[1]}
+			if input.Decorations.LabelFixed {
+				n.Label.FixPosition()
+			}
+		}
+		if p := input.Decorations.IconPosition; p != nil {
+			n.InitIcon()
+			n.Icon.Position = *p
+			if input.Decorations.IconFixed {
+				n.Icon.FixPosition()
+			}
+		}
+		if repeated {
+			Prepare(graph)
+		}
+		input.Decorations = observePilotPrepare(n)
+		Prepare(graph)
+		payload, err := json.Marshal(struct {
+			Name     string                 `json:"name"`
+			Input    pilotPrepareInput      `json:"input"`
+			Expected pilotPrepareDecoration `json:"expected"`
+		}{name, input, observePilotPrepare(n)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_PREPARE_DECORATIONS %s\n", payload)
+	}
+	size := [2]float64{29.125, 17.25}
+	for _, shape := range []string{"Square", "RealSquare", "Parallelogram", "Document", "Cylinder", "Queue", "Page", "Package", "Step", "Callout", "StoredData", "Person", "C4Person", "Diamond", "Oval", "Circle", "Hexagon", "Cloud", "Table", "Class", "Text", "Code", "Image"} {
+		for _, container := range []bool{false, true} {
+			observe(fmt.Sprintf("automatic-%s-container=%t", shape, container), pilotPrepareInput{
+				Shape: shape, IsContainer: container, OnlyChild: true, Dimensions: [2]float64{100, 60}, LabelSize: &size,
+				Decorations: pilotPrepareDecoration{LabelPosition: new(label.Unset), IconPosition: new(label.Unset)},
+			}, false)
+		}
+	}
+	for p := label.OutsideTopLeft; p <= label.UnlockedBottom; p++ {
+		for _, only := range []bool{false, true} {
+			observe(fmt.Sprintf("position-%d-only=%t", p, only), pilotPrepareInput{
+				Shape: "Square", OnlyChild: only, Dimensions: [2]float64{53.25, 26.125}, LabelSize: &size,
+				Decorations: pilotPrepareDecoration{LabelPosition: new(p), IconPosition: new(p)},
+			}, false)
+		}
+	}
+	for _, shape := range []string{"Square", "Hexagon", "Image"} {
+		observe("fixed-and-modified-"+shape, pilotPrepareInput{
+			Shape: shape, OnlyChild: true, Is3D: true, IsMultiple: true, Dimensions: [2]float64{80, 65}, LabelSize: &size,
+			Decorations: pilotPrepareDecoration{LabelPosition: new(label.OutsideRightMiddle), IconPosition: new(label.OutsideTopCenter)},
+		}, true)
+	}
+	observe("multiple-without-decorations", pilotPrepareInput{Shape: "Square", IsMultiple: true}, false)
+}

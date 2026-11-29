@@ -1,0 +1,363 @@
+package grouping
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotSourceClusterDiscovery(t *testing.T) {
+	newNode := func(id int) *layoutgraph.Node {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(id+1), float64(10+id), float64(20+id))
+		node.TopLeft = geo.NewPoint(float64(id*50), float64((id%3)*50))
+		return node
+	}
+	arrowheads := []layoutgraph.Arrowhead{"", layoutgraph.NoArrowhead, layoutgraph.TriangleArrowhead, "diamond"}
+	for seed := int64(0); seed < 100; seed++ {
+		random := rand.New(rand.NewSource(seed))
+		graph := layoutgraph.NewGraph()
+		for slot := range 12 {
+			graph.AddNewNodeToContainer(nil, newNode(slot))
+		}
+		for slot := range 40 {
+			from, to := graph.Nodes[random.Intn(12)], graph.Nodes[random.Intn(12)]
+			edge := graph.Connect(from, to)
+			edge.SourceArrowhead = arrowheads[random.Intn(len(arrowheads))]
+			edge.TargetArrowhead = arrowheads[random.Intn(len(arrowheads))]
+			if from != to && random.Intn(4) == 0 {
+				legacyRemoveIncidentEdge(to, edge)
+			}
+			if random.Intn(9) == 0 {
+				column := slot
+				edge.FromTableColumnIndex = &column
+			}
+		}
+		capturePilotClusterDiscovery(t, fmt.Sprintf("seed-%d", seed), graph, graph.Nodes, nil, false, nil)
+	}
+
+	for _, leaky := range []bool{false, true} {
+		graph := layoutgraph.NewGraph()
+		nodes := []*layoutgraph.Node{newNode(0), newNode(1), newNode(2)}
+		graph.AddNewNodeToContainer(nil, nodes[0])
+		graph.AddNewNodeToContainer(nodes[0], nodes[1])
+		if leaky {
+			graph.AddNewNodeToContainer(nil, nodes[2])
+			graph.Connect(nodes[1], nodes[2])
+		} else {
+			graph.Connect(nodes[0], nodes[1])
+		}
+		capturePilotClusterDiscovery(t, fmt.Sprintf("leaky-%v", leaky), graph, nodes, nil, false, nil)
+	}
+
+	graph := layoutgraph.NewGraph()
+	nodes := []*layoutgraph.Node{newNode(0), newNode(1), newNode(2), newNode(3)}
+	for _, node := range nodes {
+		node.Graph = graph
+	}
+	graph.AddNewNodeToContainer(nil, nodes[0])
+	graph.AddNewNodeToContainer(nil, nodes[1])
+	edge := graph.Connect(nodes[0], nodes[3])
+	legacyAddIncidentEdge(nodes[1], edge)
+	sequence := &layoutgraph.Sequence{
+		Vessel: nodes[3], Nodes: []*layoutgraph.Node{nodes[2]}, Graph: graph,
+		EdgeAbductions: []*layoutgraph.EdgeAbduction{
+			{Edge: edge, CurrentFrom: nodes[0], CurrentTo: nodes[3]},
+			{Edge: edge, OriginallyTo: nodes[2], CurrentFrom: nodes[0], CurrentTo: nodes[3]},
+		},
+	}
+	graph.Sequences[sequence.Vessel] = sequence
+	capturePilotClusterDiscovery(t, "first-sequence-record-even-when-nil", graph, nodes, sequence, false, nil)
+
+	graph = layoutgraph.NewGraph()
+	for slot := range 5 {
+		graph.AddNewNodeToContainer(nil, newNode(slot))
+	}
+	edge = graph.Connect(graph.Nodes[0], graph.Nodes[2])
+	legacyAddIncidentEdge(graph.Nodes[4], edge)
+	graph.Connect(graph.Nodes[2], graph.Nodes[3])
+	graph.Connect(graph.Nodes[1], graph.Nodes[2])
+	capturePilotClusterDiscovery(t, "accepted-cluster-and-asymmetric-observer", graph, slices.Clone(graph.Nodes), nil, true, nil)
+	{
+		// TestClusterOverlap keeps the nearby fourth node outside the root row.
+		seed := int64(1)
+		graph := layoutgraph.NewGraph()
+		for slot, position := range [][2]float64{{0, 100}, {80, 80}, {80, 120}, {85, 125}} {
+			node := layoutgraph.NewNode(layoutgraph.EntityID(slot+1), 5, 5)
+			node.TopLeft = geo.NewPoint(position[0], position[1])
+			graph.AddNode(node)
+		}
+		graph.Containers[nil] = slices.Clone(graph.Nodes[:3])
+		graph.Connect(graph.Nodes[0], graph.Nodes[1])
+		graph.Connect(graph.Nodes[0], graph.Nodes[2])
+		capturePilotClusterDiscovery(t, "stage-nearby-uncontained-node", graph, slices.Clone(graph.Nodes), nil, false, &seed)
+	}
+	for _, seed := range []int64{1, 2, 19} {
+		graph = layoutgraph.NewGraph()
+		center, a, b := newNode(0), newNode(1), newNode(2)
+		a.Width, a.Height, b.Width, b.Height = 40, 40, 40, 40
+		if seed == 19 {
+			center.ID = rand.New(rand.NewSource(seed)).Int63()
+		}
+		for _, n := range []*layoutgraph.Node{center, a, b} {
+			graph.AddNewNodeToContainer(nil, n)
+		}
+		graph.Connect(center, a)
+		graph.Connect(center, b)
+		capturePilotClusterDiscovery(t, fmt.Sprintf("stage-first-accepted-%d", seed), graph, slices.Clone(graph.Nodes), nil, false, &seed)
+	}
+	{
+		seed := int64(1)
+		graph = layoutgraph.NewGraph()
+		frame := newNode(0)
+		graph.AddNewNodeToContainer(nil, frame)
+		for slot := 1; slot <= 3; slot++ {
+			graph.AddNewNodeToContainer(frame, newNode(slot))
+		}
+		graph.Connect(graph.Nodes[1], graph.Nodes[2])
+		graph.Connect(graph.Nodes[1], graph.Nodes[3])
+		capturePilotClusterDiscovery(t, "stage-nested-container-estimates", graph, slices.Clone(graph.Nodes), nil, false, &seed)
+	}
+
+	{
+		seed := int64(2)
+		graph = layoutgraph.NewGraph()
+		center := newNode(0)
+		graph.AddNewNodeToContainer(nil, center)
+		for slot := 1; slot <= 24; slot++ {
+			member := newNode(slot)
+			member.TopLeft = geo.NewPoint(float64((29*slot)%5)*10, float64(slot*50))
+			graph.AddNewNodeToContainer(nil, member)
+			graph.Connect(center, member)
+		}
+		capturePilotClusterDiscovery(t, "stage-position-sort-tied-axis", graph, slices.Clone(graph.Nodes), nil, false, &seed)
+	}
+
+}
+
+func capturePilotClusterDiscovery(t *testing.T, name string, graph *layoutgraph.Graph, nodes []*layoutgraph.Node, sequence *layoutgraph.Sequence, form bool, runSeed *int64) {
+	t.Helper()
+	ids := map[*layoutgraph.Node]int{}
+	for slot, node := range nodes {
+		ids[node] = slot
+	}
+	edgeSlots := map[*layoutgraph.Edge]int{}
+	for slot, edge := range graph.Edges {
+		edgeSlots[edge] = slot
+	}
+	nodeSlot := func(node *layoutgraph.Node) any {
+		if node == nil {
+			return nil
+		}
+		return ids[node]
+	}
+	flatNodes := func(nodes []*layoutgraph.Node) []int {
+		result := make([]int, 0, len(nodes))
+		for _, node := range nodes {
+			result = append(result, ids[node])
+		}
+		return result
+	}
+	flatEdges := func(edges []*layoutgraph.Edge) []int {
+		result := make([]int, 0, len(edges))
+		for _, edge := range edges {
+			result = append(result, edgeSlots[edge])
+		}
+		return result
+	}
+	bodies, links, containers := []any{}, []any{}, []any{}
+	for _, node := range nodes {
+		bodies = append(bodies, map[string]any{
+			"id": fmt.Sprint(node.ID), "dimensions": [2]float64{node.Width, node.Height}, "parent": nodeSlot(node.Container), "position": node.TopLeft, "incident": flatEdges(node.Edges),
+		})
+	}
+	for _, edge := range graph.Edges {
+		links = append(links, map[string]any{
+			"endpoints": [2]int{ids[edge.From], ids[edge.To]}, "arrowheads": [2]string{string(edge.SourceArrowhead), string(edge.TargetArrowhead)},
+			"column": edge.FromTableColumnIndex != nil || edge.ToTableColumnIndex != nil,
+		})
+	}
+	for _, parent := range append([]*layoutgraph.Node{nil}, nodes...) {
+		if children, ok := graph.Containers[parent]; ok {
+			containers = append(containers, [2]any{nodeSlot(parent), flatNodes(children)})
+		}
+	}
+	var seq any
+	if sequence != nil {
+		records := []any{}
+		for _, a := range sequence.EdgeAbductions {
+			records = append(records, map[string]any{
+				"edge": edgeSlots[a.Edge], "original": [2]any{nodeSlot(a.OriginallyFrom), nodeSlot(a.OriginallyTo)},
+				"current": [2]any{nodeSlot(a.CurrentFrom), nodeSlot(a.CurrentTo)},
+			})
+		}
+		seq = map[string]any{"vessel": ids[sequence.Vessel], "nodes": flatNodes(sequence.Nodes), "abductions": records}
+	}
+	input := map[string]any{"nodes": bodies, "edges": links, "containers": containers, "activeNodes": flatNodes(graph.Nodes), "sequence": seq}
+
+	guard, err := limits.NewWorkGuard(t.Context(), "cluster discovery parity", limits.MaxTransactionWorkUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := graph.ContainerRDFSOrder(nil, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := buildClusterDiscoveryIndex(graph, order, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arenaOrder := []*layoutgraph.Node{}
+	seen := map[*layoutgraph.Node]bool{}
+	add := func(node *layoutgraph.Node) {
+		if !seen[node] {
+			seen[node] = true
+			arenaOrder = append(arenaOrder, node)
+		}
+	}
+	for _, root := range order {
+		add(root)
+		for _, child := range graph.Containers[root] {
+			add(child)
+		}
+	}
+	for _, child := range graph.Containers[nil] {
+		add(child)
+	}
+	arrowSet := func(arrows map[layoutgraph.Arrowhead]struct{}) []string {
+		out := []string{}
+		for name := range arrows {
+			out = append(out, string(name))
+		}
+		slices.Sort(out)
+		return out
+	}
+	rows := []any{}
+	matches := [][]bool{}
+	for _, node := range arenaOrder {
+		info := index.infos[node]
+		signature := info.edgeSignature
+		neighbors := []any{}
+		for _, neighbor := range info.neighbors {
+			neighbors = append(neighbors, nodeSlot(neighbor))
+		}
+		rows = append(rows, map[string]any{
+			"node": ids[node], "neighbors": neighbors, "edges": flatEdges(info.edges),
+			"signature":    [5]int{signature.from, signature.to, signature.bidirectional, signature.undirected, signature.directed},
+			"arrowheads":   [2][]string{arrowSet(signature.fromArrowheads), arrowSet(signature.toArrowheads)},
+			"estimate":     [2]float64{info.estimatedWidth, info.estimatedHeight},
+			"noClustering": info.noClustering, "toTableColumn": info.toTableColumn,
+		})
+		row := make([]bool, 0, len(arenaOrder))
+		for _, other := range arenaOrder {
+			row = append(row, signature.matches(index.infos[other].edgeSignature))
+		}
+		matches = append(matches, row)
+	}
+	expected := map[string]any{"containerOrder": flatNodes(order), "orderedNodes": flatNodes(arenaOrder), "rows": rows, "matches": matches, "used": guard.Used()}
+	if form {
+		cluster := &layoutgraph.Cluster{
+			Nodes: []*layoutgraph.Node{nodes[0], nodes[1]}, Graph: graph,
+			Arrangement: layoutgraph.Row, DesiredArrangement: layoutgraph.Row,
+		}
+		input["form"] = map[string]any{"members": []int{0, 1}, "vesselId": 100,
+			"arrangement": "Row", "padding": 0, "fixedSize": false}
+		cluster.Vessel = CreateVessel(cluster, 100)
+		AddCluster(graph, cluster)
+		edges, err := clusterIncidentEdges(cluster, index.infos, index.edgeOrder, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := abductClusterEdges(cluster, edges, guard); err != nil {
+			t.Fatal(err)
+		}
+		if err := index.refreshAfterClusterAbduction(graph, cluster, edges, guard); err != nil {
+			t.Fatal(err)
+		}
+		ids[cluster.Vessel] = len(nodes)
+		nodes = append(nodes, cluster.Vessel)
+		groups, incidence, endpoints, rebound, records := []any{}, [][]int{}, [][2]int{}, [][]any{}, []any{}
+		for _, n := range nodes {
+			var group any
+			if n.Cluster == cluster {
+				group = 0
+			}
+			groups = append(groups, group)
+			incidence = append(incidence, flatEdges(n.Edges))
+		}
+		for _, edge := range graph.Edges {
+			endpoints = append(endpoints, [2]int{ids[edge.From], ids[edge.To]})
+		}
+		for _, n := range arenaOrder {
+			neighbors := []any{}
+			for _, neighbor := range index.infos[n].neighbors {
+				neighbors = append(neighbors, nodeSlot(neighbor))
+			}
+			rebound = append(rebound, neighbors)
+		}
+		for _, a := range cluster.EdgeAbductions {
+			records = append(records, [3]any{edgeSlots[a.Edge],
+				[2]any{nodeSlot(a.OriginallyFrom), nodeSlot(a.OriginallyTo)},
+				[2]any{nodeSlot(a.CurrentFrom), nodeSlot(a.CurrentTo)}})
+		}
+		expected["formation"] = map[string]any{
+			"activeNodes": flatNodes(graph.Nodes), "members": flatNodes(cluster.Nodes), "owners": groups,
+			"incidence": incidence, "edgeEndpoints": endpoints, "abductions": records,
+			"vesselSize": [2]float64{cluster.Vessel.Width, cluster.Vessel.Height}, "vesselPosition": cluster.Vessel.TopLeft,
+			"neighbors": rebound, "used": guard.Used(),
+		}
+	}
+	if runSeed != nil {
+		input["runSeed"] = *runSeed
+		ctx, work, err := layoutgraph.EnsureTransactionWorkGuard(t.Context(), "AddClustersTransactions")
+		if err != nil {
+			t.Fatal(err)
+		}
+		random := rand.New(rand.NewSource(*runSeed))
+		if err := AddClusters(ctx, graph, *runSeed, random); err != nil {
+			t.Fatal(err)
+		}
+		groups := []any{}
+		// Fixtures each form one cluster. All generated node IDs remain exact decimal values.
+		if len(graph.Clusters) != 1 {
+			t.Fatalf("%s: got %d clusters", name, len(graph.Clusters))
+		}
+		for _, vessel := range graph.ClusterOrder() {
+			ids[vessel] = len(nodes)
+			nodes = append(nodes, vessel)
+			c := graph.Clusters[vessel]
+			groups = append(groups, map[string]any{
+				"vessel": ids[vessel], "id": fmt.Sprint(vessel.ID), "members": flatNodes(c.Nodes),
+				"container": nodeSlot(c.Container), "dimensions": [2]float64{vessel.Width, vessel.Height},
+				"position": vessel.TopLeft, "arrangement": c.Arrangement, "desiredArrangement": c.DesiredArrangement,
+				"padding": c.Padding, "fixedSize": c.FixedSize,
+			})
+		}
+		containerRows, incidence, endpoints := []any{}, [][]int{}, [][2]int{}
+		for _, parent := range append([]*layoutgraph.Node{nil}, nodes...) {
+			if children, ok := graph.Containers[parent]; ok {
+				containerRows = append(containerRows, [2]any{nodeSlot(parent), flatNodes(children)})
+			}
+		}
+		for _, node := range nodes {
+			incidence = append(incidence, flatEdges(node.Edges))
+		}
+		for _, edge := range graph.Edges {
+			endpoints = append(endpoints, [2]int{ids[edge.From], ids[edge.To]})
+		}
+		expected["stage"] = map[string]any{
+			"activeNodes": flatNodes(graph.Nodes), "containers": containerRows, "incidence": incidence,
+			"edgeEndpoints": endpoints, "clusters": groups, "nextDraw": fmt.Sprint(random.Int63()), "used": work.Used(),
+		}
+	}
+	body, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_CLUSTER_DISCOVERY %s\n", body)
+}

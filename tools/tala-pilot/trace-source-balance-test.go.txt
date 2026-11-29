@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package routing
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+// The named tests call this before their original source invocation. The
+// observer operates on an independent graph with the same positioned inputs.
+func observeNamedSourceBalance(t *testing.T, graph *layoutgraph.Graph) {
+	t.Helper()
+	observeSourceBalance(t, t.Name(), sourceBalanceInput(graph))
+}
+
+func sourceBalanceInput(graph *layoutgraph.Graph) sourceCrosshatchScenario {
+	input := sourceCrosshatchScenario{
+		Graph: sourceCrosshatchGraph{
+			Nodes: []sourceCrosshatchNode{}, Edges: []sourceCrosshatchEdge{},
+			Master:     sourceCrosshatchView{Nodes: []int{}, Edges: []int{}},
+			Components: []struct{}{}, Obstacles: []struct{}{},
+		},
+		Clusters: []sourceCrosshatchGroup{}, RouteCapacities: []int{}, Limit: maxRouteStageWorkUnits,
+	}
+	nodes := slices.Clone(graph.Nodes)
+	for slot := range nodes {
+		input.Graph.Master.Nodes = append(input.Graph.Master.Nodes, slot)
+	}
+	for vessel := range graph.Clusters {
+		if !slices.Contains(nodes, vessel) {
+			nodes = append(nodes, vessel)
+		}
+	}
+	index := make(map[*layoutgraph.Node]int, len(nodes))
+	for slot, node := range nodes {
+		index[node] = slot
+	}
+	for _, node := range nodes {
+		record := sourceCrosshatchNode{ID: int64(node.ID), Size: [2]float64{node.Width, node.Height}, Shape: node.ShapeType()}
+		if node.TopLeft != nil {
+			record.Position = node.TopLeft.Copy()
+		}
+		if node.Container != nil {
+			record.Parent = new(index[node.Container])
+		}
+		input.Graph.Nodes = append(input.Graph.Nodes, record)
+		input.TableColumns = append(input.TableColumns, node.NumColumns())
+	}
+	for i, edge := range graph.Edges {
+		points := make([]geo.Point, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			points = append(points, *point)
+		}
+		input.Graph.Edges = append(input.Graph.Edges, sourceCrosshatchEdge{
+			Endpoints: [2]int{index[edge.From], index[edge.To]}, ReversedForLayout: edge.ReversedForLayout, Points: points,
+		})
+		input.Graph.Master.Edges = append(input.Graph.Master.Edges, i)
+		input.RouteCapacities = append(input.RouteCapacities, cap(edge.Points))
+		input.EdgePortMetadata = append(input.EdgePortMetadata, sourcePortMetadata{
+			Arrowheads: [2]string{string(edge.SourceArrowhead), string(edge.TargetArrowhead)},
+			Columns:    [2]*int{edge.FromTableColumnIndex, edge.ToTableColumnIndex}, Curved: edge.IsCurve,
+		})
+	}
+	for slot, node := range nodes {
+		if cluster := graph.Clusters[node]; cluster != nil {
+			record := sourceCrosshatchGroup{Vessel: slot, Members: []int{}, Edges: []int{},
+				Arrangement: cluster.Arrangement, DesiredArrangement: cluster.DesiredArrangement}
+			for _, member := range cluster.Nodes {
+				record.Members = append(record.Members, index[member])
+			}
+			input.Clusters = append(input.Clusters, record)
+		}
+	}
+	return input
+}
+
+func observeSourceBalance(t *testing.T, name string, input sourceCrosshatchScenario) (map[string]any, *sourceCrosshatchContext) {
+	t.Helper()
+	expected, runtime := runPilotSourceRouteStage(input, balanceEdgeSegmentsWithLimit)
+	line, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_BALANCE %s\n", line)
+	return expected, runtime
+}
+
+func sourceBalanceBudgetFixture(fixed bool) sourceCrosshatchScenario {
+	graph := layoutgraph.NewGraph()
+	add := func(id int, x, y, w, h float64) *layoutgraph.Node {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(id), w, h)
+		n.TopLeft = geo.NewPoint(x, y)
+		graph.AddNewNodeToContainer(nil, n)
+		return n
+	}
+	a := add(1, 0, 0, 100, 100)
+	b := add(2, 300, 0, 100, 100)
+	e := graph.Connect(a, b)
+	e.Points = geo.Route{geo.NewPoint(100, 50), geo.NewPoint(130, 50), geo.NewPoint(130, 200),
+		geo.NewPoint(220, 200), geo.NewPoint(220, 300), geo.NewPoint(270, 300), geo.NewPoint(270, 50), geo.NewPoint(300, 50)}
+	if fixed {
+		a.SetShape(shape.TABLE_TYPE)
+		b.SetShape(shape.TABLE_TYPE)
+		a.SetNumColumns(1)
+		b.SetNumColumns(1)
+		e.FromTableColumnIndex, e.ToTableColumnIndex = new(0), new(0)
+	}
+	result := sourceBalanceInput(graph)
+	result.RouteCapacities[0] += 4
+	return result
+}
+
+func TestPilotSourceBalance(t *testing.T) {
+	for _, fixed := range []bool{false, true} {
+		before := sourceBalanceBudgetFixture(fixed)
+		expected, observation := observeSourceBalance(t, fmt.Sprintf("guarded-profile-%t", fixed), before)
+		if expected["status"] != "ok" || expected["backingPreserved"].([]bool)[0] || observation.firstMutation == 0 {
+			t.Fatalf("fixture failed to move a live source route: %+v", expected)
+		}
+		for poll := 1; poll <= observation.polls; poll++ {
+			input := sourceBalanceBudgetFixture(fixed)
+			input.CancelAt = poll
+			observeSourceBalance(t, fmt.Sprintf("cancel-%t-%d", fixed, poll), input)
+		}
+		for _, limit := range []uint64{0, 1, 8, 24, 60, 120, 240, 480, expected["used"].(uint64) - 1, expected["used"].(uint64)} {
+			input := sourceBalanceBudgetFixture(fixed)
+			input.Limit = limit
+			observeSourceBalance(t, fmt.Sprintf("budget-%t-%d", fixed, limit), input)
+		}
+		input := sourceBalanceBudgetFixture(fixed)
+		input.PanicAt = observation.firstMutation
+		observeSourceBalance(t, fmt.Sprintf("panic-after-mutation-%t", fixed), input)
+	}
+	// The selected fixed-port path starts with a degenerate approach.
+	// Its trial must roll back only its own pass after ordinary balancing.
+	declined := sourceBalanceBudgetFixture(true)
+	initial := declined.Graph.Edges[0].Points
+	declined.Graph.Edges[0].Points = append([]geo.Point{initial[0]}, initial...)
+	declined.Graph.Edges = append(declined.Graph.Edges, sourceCrosshatchEdge{
+		Endpoints: [2]int{0, 1}, Points: []geo.Point{{X: 100, Y: 70}, {X: 300, Y: 70}},
+	})
+	declined.Graph.Master.Edges = append(declined.Graph.Master.Edges, 1)
+	declined.RouteCapacities = append(declined.RouteCapacities, 5)
+	outcome, _ := observeSourceBalance(t, "fixed-port-trial-restores-post-regular-state", declined)
+	if outcome["status"] != "ok" || !slices.Equal(outcome["backingPreserved"].([]bool), []bool{true, false}) {
+		t.Fatalf("failed to exercise isolated fixed-port rollback: %+v", outcome)
+	}
+
+	incomplete := sourceBalanceBudgetFixture(false)
+	incomplete.Graph.Edges[0].Points = []geo.Point{}
+	observeSourceBalance(t, "empty-route-is-invalid", incomplete)
+	incomplete.Graph.Edges[0].Points = []geo.Point{{X: 12, Y: 12}}
+	observeSourceBalance(t, "one-point-route-is-invalid", incomplete)
+
+	// A unit body can pin either endpoint of an otherwise movable segment.
+	unit := sourceBalanceBudgetFixture(false)
+	unit.Graph.Nodes = append(unit.Graph.Nodes, sourceCrosshatchNode{ID: 9, Position: geo.NewPoint(130, 50), Size: [2]float64{1, 1}})
+	unit.Graph.Master.Nodes = append(unit.Graph.Master.Nodes, 2)
+	observeSourceBalance(t, "unit-box-witness", unit)
+}

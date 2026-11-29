@@ -1,5 +1,6 @@
 import { NATIVE_TARGETS } from 'ferramenta-native/targets';
 import path from 'node:path';
+import { talaSmoke, verifyReleaseNotices } from './scripts/verify-release-notices.mjs';
 const root = import.meta.dirname;
 export default {
   name: 'ferrigura',
@@ -13,6 +14,7 @@ export default {
   workspaceProtocol: true,
   pack: {
     required: ['index.mjs', 'index.d.mts', 'native-runtime.mjs'],
+    // The facade includes both layout engine licenses and the bundled font notices.
     maxUnpackedSize: 200_000,
     // Each platform package, a few megabytes above its addon under the release profile and below
     // the 0.4.0 packages, built without LTO and unstripped (docs/decisions/0016-npm-packages-via-napi.md).
@@ -22,11 +24,12 @@ export default {
     platformMaxUnpackedSize: { default: 16_000_000, 'win32-x64-msvc': 22_000_000 },
   },
   consumer: {
-    smoke: `import { render, Renderer } from '@ferrigura/core'; import manifest from '@ferrigura/core/package.json' with { type: 'json' }; const text = 'graph TD; A-->B'; const renderer = new Renderer(); if (!manifest.version || !render(text).includes('<svg') || !renderer.render(text).includes('<svg') || !renderer.render(text).includes('<svg')) throw new Error('Packed consumer mismatch');`,
+    smoke: talaSmoke,
   },
   release: {
     repository: 'https://github.com/sebastian-software/ferrigura',
     tagPrefix: 'v',
+    verifyPublic: verifyReleaseNotices,
     ci: {
       requiredJobs: ['lint', 'test', 'rust', 'minimum-rust', 'snapshots', 'port-geometry'],
       platformJobs: NATIVE_TARGETS.map(({ id }) => ({

@@ -5,15 +5,15 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use super::dag::WeightedEdge;
 use crate::Error;
+use crate::layout_graph::source_hierarchy::WeightedEdge;
 
 const MAX_WORK: usize = 250_000_000;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Ranking {
-    pub(super) levels: Vec<usize>,
-    pub(super) objective: i64,
+pub(crate) struct Ranking {
+    pub(crate) levels: Vec<usize>,
+    pub(crate) objective: i64,
 }
 
 #[derive(Clone, Copy)]
@@ -47,7 +47,7 @@ struct Problem {
     balance: Vec<i64>,
 }
 
-pub(super) fn rank(ids: &[i64], edges: &[WeightedEdge]) -> Result<Ranking, Error> {
+pub(crate) fn rank(ids: &[i64], edges: &[WeightedEdge]) -> Result<Ranking, Error> {
     let mut work = MAX_WORK;
     let mut identity: Vec<_> = (0..ids.len()).collect();
     identity.sort_unstable_by_key(|&node| ids[node]);

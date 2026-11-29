@@ -1,0 +1,24 @@
+flowchart LR
+  subgraph Events["Published events"]
+    Placed["Order placed"]
+    Stock["Stock changed"]
+    Payment["Card captured"]
+    Refund["Refund issued"]
+    Disputed["Dispute opened"]
+  end
+  subgraph Workers["Subscribers"]
+    Dispatch["Fulfillment"]
+    Availability["Availability"]
+    Ledger["Sales ledger"]
+    Reimbursements["Reimbursements"]
+    Risk["Risk review"]
+  end
+  Placed --> Dispatch
+  Stock --> Availability
+  Payment --> Ledger
+  Refund --> Reimbursements
+  Disputed --> Risk
+  Placed --> Availability
+  Payment --> Dispatch
+  Refund --> Ledger
+  Disputed --> Reimbursements

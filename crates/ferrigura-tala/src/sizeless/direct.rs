@@ -13,8 +13,8 @@ use super::sized_candidates::optimize_sized_with_loop_corners;
 use super::sized_cost::{Bounds, opposite};
 use super::transition::loop_reservations;
 use super::{PlacementOrder, preferred_direction};
-use crate::layout_graph::OrientationTrial;
 use crate::layout_graph::body_movement::mirror_body;
+use crate::layout_graph::pilot::OrientationTrial;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, valid_dimension};
 
 const RIGHT: i32 = 2;

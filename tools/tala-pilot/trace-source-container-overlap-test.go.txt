@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package layoutgraph
+
+import "fmt"
+
+func emitFerriguraContainerOverlap(seed int64, node *Node, bad bool, work int64) {
+	fmt.Printf("FERRIGURA_CONTAINER_OVERLAP %d %d %t %d\n", seed, node.ID, bad, work)
+}

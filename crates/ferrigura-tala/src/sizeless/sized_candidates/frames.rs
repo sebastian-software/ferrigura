@@ -1,36 +1,21 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from D2 TALA b463ea5, internal/placement/{optimization_guard,sized_optimizer}.go.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
+#[cfg(any(test, feature = "oracle-probes"))]
+use crate::geometry::HerdFence;
+use crate::geometry::HerdSide;
 use crate::go_rand::GoRand;
-use crate::layout_graph::HerdSide;
-use crate::sizeless::HerdFence;
-use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
+use crate::layout_graph::placement_frames::{FrameAbduction, FrameDescendant, RelativeBody};
+use crate::{Error, Graph, NodeGeometry, Point};
 
-use super::super::{ClusterLink, FrameDescendant};
+#[cfg(any(test, feature = "oracle-probes"))]
+use super::super::sized_cost::clusters::ClusterLink;
 use super::{
     MAX_OPTIMIZATION_WORK, PlacementOrder, SizedCandidates, SizedEdgeCosts, SizedOptimizer, Work,
+    perturb_sized_coordinate, round_sized_coordinate,
 };
-
-/// A descendant body measured relative to its enclosing placement frame.
-#[derive(Clone, Copy, Deserialize)]
-pub struct RelativeBody {
-    pub id: i64,
-    pub position: Point,
-    pub width: f64,
-    pub height: f64,
-}
-
-/// Authored endpoints temporarily rebound to frame indices for local placement.
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FrameAbduction {
-    pub from: usize,
-    pub to: usize,
-    pub original_from: Option<RelativeBody>,
-    pub original_to: Option<RelativeBody>,
-}
 
 /// Captures the initial sized search of a frame containing rebound connections.
 /// # Errors
@@ -65,7 +50,7 @@ fn optimizer_with_frames(
     Ok(optimizer)
 }
 
-fn set_frame_metadata(
+pub(super) fn set_frame_metadata(
     optimizer: &mut SizedOptimizer,
     frame_ids: &[i64],
     abductions: &[FrameAbduction],
@@ -77,12 +62,7 @@ fn set_frame_metadata(
                 || [edge.original_from, edge.original_to]
                     .into_iter()
                     .flatten()
-                    .any(|body| {
-                        !body.position.x.is_finite()
-                            || !body.position.y.is_finite()
-                            || !valid_dimension(body.width)
-                            || !valid_dimension(body.height)
-                    })
+                    .any(|body| !body.has_valid_geometry())
         })
     {
         return Err(Error::InvalidGraph);
@@ -180,11 +160,13 @@ pub fn optimize_sized_frames(
     Ok(optimizer.state.nodes)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) struct ScopedBodies {
     pub nodes: Vec<NodeGeometry>,
     pub fences: Vec<Option<HerdFence>>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) struct ScopedCosts<'a> {
     pub frames: Option<FrameScoring<'a>>,
     pub common_uncles: Vec<Vec<usize>>,
@@ -192,6 +174,7 @@ pub(crate) struct ScopedCosts<'a> {
     pub scoped_container: bool,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn optimize_scoped_bodies(
     graph: &Graph,
     seed: i64,
@@ -326,22 +309,22 @@ impl FrameMedian {
         cell: f64,
         temperature: f64,
         rng: &mut GoRand,
+        origin: Option<Point>,
     ) -> Point {
         let mut median = center_median(&mut self.neighbors, cell);
-        let mut jitter = |size: f64| {
-            let extent = size / cell;
-            -temperature * extent + rng.float64() * (2.0 * temperature * extent)
-        };
-        median.x += jitter(body.width);
-        median.y += jitter(body.height);
+        let x_floor = origin.map(|point| point.x / cell);
+        let y_floor = origin.map(|point| point.y / cell);
+        median.x = perturb_sized_coordinate(median.x, body.width / cell, temperature, x_floor, rng);
+        median.y =
+            perturb_sized_coordinate(median.y, body.height / cell, temperature, y_floor, rng);
         if !self.minimizing_self() {
             let interior = center_median(&mut self.protruding, cell);
             median.x -= interior.x - body.x / cell;
             median.y -= interior.y - body.y / cell;
         }
         Point {
-            x: (median.x * cell).round(),
-            y: (median.y * cell).round(),
+            x: round_sized_coordinate(median.x, x_floor, cell),
+            y: round_sized_coordinate(median.y, y_floor, cell),
         }
     }
 }

@@ -108,7 +108,7 @@ fn score_existing_label_placements_canceled_before_work() {
     work.add(1_023).unwrap();
     cancelled.set(true);
     assert_eq!(
-        labels::score(&empty(), &mut work),
+        labels::score(&empty(), None, &mut work),
         Err(EvaluationError::Cancelled)
     );
     assert_eq!(work.used, 1_024);

@@ -31,6 +31,9 @@ const generated = [
   'README.md',
   // Written by pnpm
   '**/pnpm-lock.yaml',
+  // Captured from the pinned Go TALA tests. Preserve fixture bytes, including compact wire JSON.
+  'crates/ferrigura-tala/src/**/*.json',
+  'tools/tala-pilot/fixtures/**/*.json',
   // Generated from elkjs output
   'crates/ferrigura-elk/tests/corpus/**',
   // Generated from Chromium captures of Mermaid 12.2.0's cose-bilkent layout

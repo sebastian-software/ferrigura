@@ -18,17 +18,22 @@ use super::sized_cost::{Bounds, EdgeCost, NodeScoreOptions, ScoringChecks};
 use super::transition::{
     Spacing, edge_gaps, end, loop_reservations, overlaps_at, start, within_overlap_prefilter,
 };
-use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_order_ranks};
+use super::{MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_order_ranks};
+use crate::context::Cancellation;
+use crate::geometry::HerdFence;
 use crate::layout_graph::body_movement::{Movement, move_bodies, translate_body};
+use crate::layout_graph::geometry::{LoopExtents, exact_overlap};
 use crate::layout_graph::{
-    Component, Direction, LayoutGraph, OrientationTrial, OwnerViews, Ownership,
-    compound_child_fit_shift, compound_frame_inside,
-    geometry::crossings::graph::graph_edge_crossings, tree_preprocess::TreePreprocess,
-    wrap_compound_frame,
+    Component, Direction, LayoutGraph, OwnerViews, Ownership,
+    pilot::{
+        OrientationTrial, compound_child_fit_shift, compound_frame_inside, wrap_compound_frame,
+    },
+    tree_preprocess::TreePreprocess,
 };
-use crate::limits::{Cancellation, scoring::ScoringPoll};
-use crate::placement::{PackFrame, PackScope, repack_compound_scope};
-use crate::routing::LoopExtents;
+use crate::placement::repack::{
+    PackFrame, PackScope, repack_compound_scope, repack_flat_components,
+};
+use crate::placement_cost::{crossings::graph_edge_crossings, poll::ScoringPoll};
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, Point, valid_dimension};
 
 mod axis;
@@ -121,7 +126,7 @@ pub(crate) fn refine_flat_component_for_trial(
         },
         |_, _| {},
     )?;
-    crate::placement::repack_flat_components(graph, &mut nodes, order.obstacles)?;
+    repack_flat_components(graph, &mut nodes, order.obstacles)?;
     pad(&mut nodes);
     Ok(nodes)
 }
@@ -148,7 +153,7 @@ pub fn refinement_snapshots(
             });
         },
     )?;
-    crate::placement::repack_flat_components(graph, &mut nodes, order.obstacles)?;
+    repack_flat_components(graph, &mut nodes, order.obstacles)?;
     snapshots.push(RefinementSnapshot {
         stage: Stage::BinPack,
         nodes: nodes.clone(),
@@ -240,7 +245,7 @@ pub(crate) fn refine_component(
     }
     observe(Stage::FinalAlignAxes, &pass.nodes);
     if topology.tree_members.is_some() {
-        crate::placement::repack_flat_components(graph, &mut pass.nodes, order.obstacles)?;
+        repack_flat_components(graph, &mut pass.nodes, order.obstacles)?;
         observe(Stage::BinPack, &pass.nodes);
     }
     Ok(pass.nodes)
@@ -1448,7 +1453,7 @@ impl EdgeCost {
         }
         let column_crossing = self
             .table_column_crossing(node, nodes, cancellation)
-            .map_err(crate::limits::WorkError::into_layout_error)?;
+            .map_err(crate::Error::from_cancellation)?;
         let symmetry = self.symmetry_for_graph_score(
             node,
             nodes,
@@ -1470,20 +1475,5 @@ fn compass(direction: Option<Direction>) -> Option<i32> {
 }
 
 pub(super) fn cell_size(nodes: &[NodeGeometry]) -> f64 {
-    let mut shortest = f64::INFINITY;
-    let mut longest = f64::NEG_INFINITY;
-    for n in nodes {
-        shortest = shortest.min(n.width).min(n.height);
-        longest = longest.max(n.width).max(n.height);
-    }
-    let cell = if longest < 3.0 * shortest {
-        longest
-    } else {
-        3.0 * shortest / 2.0
-    };
-    cell.ceil().max(10.0)
-}
-
-pub(super) fn exact_overlap(a: &NodeGeometry, b: &NodeGeometry) -> bool {
-    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    crate::layout_graph::geometry::cell_size(nodes.iter().map(|node| (node.width, node.height)))
 }

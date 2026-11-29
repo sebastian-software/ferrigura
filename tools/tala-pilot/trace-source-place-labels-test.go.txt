@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package labeling
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+func observeLabelStage(t *testing.T, name string, graph *layoutgraph.Graph, limit int64, cancel int, full bool) {
+	t.Helper()
+	packet, err := ObserveSourcePlaceLabels(name, graph, limit, cancel, full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_PLACE_LABELS %s\n", packet)
+}
+
+func pinnedLabelNodeStageFixture(name string, reverse bool) *layoutgraph.Graph {
+	if name == "atomicity" {
+		graph, _ := newLabelPlacementAtomicityGraph()
+		return graph
+	}
+	if name == "empty" {
+		return layoutgraph.NewGraph()
+	}
+	if name == "fixed-order" {
+		g := layoutgraph.NewGraph()
+		lead := layoutgraph.NewNode(1, 80, 80)
+		lead.SetShape(shape.PERSON_TYPE)
+		lead.TopLeft = geo.NewPoint(15, 0)
+		lead.Label = &layoutgraph.Label{Text: "Lead designer", Width: 99, Height: 21}
+		dept := layoutgraph.NewNode(2, 110, 60)
+		dept.TopLeft = geo.NewPoint(0, 115)
+		dept.Label = &layoutgraph.Label{Text: "Engineering", Width: 85, Height: 21, Position: label.OutsideTopCenter}
+		if reverse {
+			g.AddNode(dept)
+			g.AddNode(lead)
+		} else {
+			g.AddNode(lead)
+			g.AddNode(dept)
+		}
+		Initialize(g)
+		return g
+	}
+	g := layoutgraph.NewGraph()
+	add := func(id int, parent *layoutgraph.Node, typ string, x, y, w, h float64) *layoutgraph.Node {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(id), w, h)
+		n.TopLeft = geo.NewPoint(x, y)
+		n.SetShape(typ)
+		g.AddNewNodeToContainer(parent, n)
+		return n
+	}
+	var container *layoutgraph.Node
+	if name == "nested" {
+		container = add(9, nil, shape.SQUARE_TYPE, 0.25, 0.75, 270, 194)
+		container.Label = &layoutgraph.Label{Text: "group", Width: 87, Height: 19}
+	}
+	a := add(5, container, shape.OVAL_TYPE, 20.25, 65.375, 70.375, 64.875)
+	b := add(7, container, shape.CYLINDER_TYPE, 142.75, 95.125, 72.875, 68.375)
+	c := add(4, nil, shape.HEXAGON_TYPE, 275.5, 32.75, 82, 70)
+	a.Label = &layoutgraph.Label{Text: "long label", Width: 97.5, Height: 20.5}
+	a.Icon = &layoutgraph.Icon{Position: label.OutsideLeftMiddle}
+	a.Icon.FixPosition()
+	b.Label = &layoutgraph.Label{Text: "second", Width: 49, Height: 17}
+	b.Icon = &layoutgraph.Icon{}
+	c.Icon = &layoutgraph.Icon{}
+	c.Label = &layoutgraph.Label{Text: "third", Width: 65.125, Height: 15.75}
+	if name == "invisible" {
+		c.IsInvisible = true
+		c.Label.Position = label.OutsideTopCenter
+		c.Label.FixPosition()
+	}
+	connect := func(from, to *layoutgraph.Node, points ...*geo.Point) *layoutgraph.Edge {
+		e := g.Connect(from, to)
+		e.ID = layoutgraph.EntityID(20 + len(g.Edges))
+		e.Points = points
+		return e
+	}
+	e := connect(a, b, geo.NewPoint(80.25, 112.675), geo.NewPoint(112.5, 85.5), geo.NewPoint(147.25, 115))
+	e.Label = &layoutgraph.Label{Text: "link", Width: 40.25, Height: 10.5}
+	second := connect(b, c, geo.NewPoint(201, 116), geo.NewPoint(250, 116), geo.NewPoint(250, 68), geo.NewPoint(277, 68))
+	second.Label = &layoutgraph.Label{Text: "second link", Width: 60.5, Height: 16.5}
+	if name == "terminals" {
+		e.SourceArrowheadLabel = &layoutgraph.Label{Text: "source", Width: 31.5, Height: 12.5}
+		e.TargetArrowheadLabel = &layoutgraph.Label{Text: "target", Width: 33.25, Height: 13.25}
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		e.ReversedForLayout = reverse
+		e.Style.StrokeWidth = &layoutgraph.StyleScalar{Value: "5"}
+		second.Label.Position = label.OutsideBottomCenter
+		second.Label.FixPosition()
+		loop := connect(c, c, geo.NewPoint(286, 75), geo.NewPoint(260, 75), geo.NewPoint(260, 10), geo.NewPoint(321, 10), geo.NewPoint(321, 35))
+		loop.Label = &layoutgraph.Label{Text: "loop", Width: 40, Height: 20, Position: label.OutsideTopCenter}
+	}
+	if reverse {
+		slices.Reverse(g.Nodes)
+		slices.Reverse(g.Edges)
+	}
+	return g
+}
+
+func TestPilotSourcePlaceLabelNodePrefix(t *testing.T) { testPilotSourcePlaceLabels(t, false) }
+
+func TestPilotSourcePlaceLabelFullStage(t *testing.T) { testPilotSourcePlaceLabels(t, true) }
+
+func testPilotSourcePlaceLabels(t *testing.T, full bool) {
+	for _, mode := range []string{"empty", "atomicity", "fixed-order", "nested", "flat", "invisible", "terminals"} {
+		for _, reverse := range []bool{false, true} {
+			observeLabelStage(t, fmt.Sprintf("%s-%v", mode, reverse), pinnedLabelNodeStageFixture(mode, reverse), maxLabelPlacementWorkUnits, 0, full)
+		}
+	}
+	for _, limit := range []int64{0, 1, 8, 64, 100, 160, 181, 350, 650, 1000, 1500, 2500} {
+		observeLabelStage(t, fmt.Sprintf("limit-%d", limit), pinnedLabelNodeStageFixture("atomicity", false), limit, 0, full)
+	}
+	for _, poll := range []int{1, 3, 6, 9, 12, 18, 24, 32, 40, 48, 56, 64, 72, 80, 88, 110} {
+		observeLabelStage(t, fmt.Sprintf("cancel-%d", poll), pinnedLabelNodeStageFixture("atomicity", false), maxLabelPlacementWorkUnits, poll, full)
+	}
+}
+
+func sourceParallelLabelFixture() *layoutgraph.Graph {
+	graph := layoutgraph.NewGraph()
+	a := graph.AddNode(layoutgraph.NewNode(1, 160, 160))
+	b := graph.AddNode(layoutgraph.NewNode(2, 160, 160))
+	a.TopLeft, b.TopLeft = geo.NewPoint(0, 0), geo.NewPoint(0, 319)
+	for i, x := range []float64{40, 80, 120} {
+		edge := graph.Connect(a, b)
+		edge.ID = layoutgraph.EntityID(10 + i)
+		edge.Points = geo.Route{geo.NewPoint(x, 160), geo.NewPoint(x, 319)}
+		edge.Label = &layoutgraph.Label{Text: "four lines", Width: 75, Height: 69, Position: label.Unset}
+	}
+	return graph
+}
+
+func sourceLabelClusterFixture(reverse bool) *layoutgraph.Graph {
+	graph := layoutgraph.NewGraph()
+	member1 := layoutgraph.NewNode(1, 90.5, 68.5)
+	member2 := layoutgraph.NewNode(2, 90.5, 68.5)
+	adjacent := layoutgraph.NewNode(3, 105, 75)
+	member1.TopLeft = geo.NewPoint(5.75, 0.25)
+	member2.TopLeft = geo.NewPoint(10.25, 100.375)
+	adjacent.TopLeft = geo.NewPoint(450, 42)
+	vessel := layoutgraph.NewNode(20, 110, 180)
+	vessel.TopLeft = geo.NewPoint(0, 0)
+	vessel.SetClusterVessel(true)
+	cluster := &layoutgraph.Cluster{Vessel: vessel, Nodes: []*layoutgraph.Node{member2, member1}, Graph: graph}
+	graph.Clusters[vessel] = cluster
+	member1.Cluster, member2.Cluster = cluster, cluster
+	member1.Label = &layoutgraph.Label{Text: "node", Width: 96.5, Height: 12.5, Position: label.OutsideLeftTop}
+	member1.Label.FixPosition()
+	member2.Icon = &layoutgraph.Icon{Position: label.OutsideBottomCenter}
+	member2.Icon.FixPosition()
+	member2.Is3D = true
+	for _, node := range []*layoutgraph.Node{member1, member2, adjacent} {
+		graph.AddNewNodeToContainer(nil, node)
+	}
+	for index, member := range cluster.Nodes {
+		from, to := member, adjacent
+		points := geo.Route{
+			geo.NewPoint(member.TopLeft.X+member.Width, member.TopLeft.Y+20),
+			geo.NewPoint(320, member.TopLeft.Y+20), geo.NewPoint(320, 67), geo.NewPoint(450, 67),
+		}
+		if reverse {
+			from, to = to, from
+			slices.Reverse(points)
+		}
+		edge := graph.Connect(from, to)
+		edge.ID = layoutgraph.EntityID(33 + index)
+		edge.Points = points
+		edge.Label = &layoutgraph.Label{Text: "group edge", Width: 60 + 17*float64(index), Height: 20}
+	}
+	return graph
+}
+
+func TestPilotSourcePlaceLabelRepaired(t *testing.T) {
+	matrix, edges := newLabelPlacementAtomicityGraph()
+	state := captureLabelPlacementTestState(matrix, edges)
+	changed := &labelStageObserver{Context: context.Background(), full: true, changed: func() bool { return state.changed(matrix, edges) }}
+	if err := place(changed, matrix, maxLabelPlacementWorkUnits); err != nil {
+		t.Fatal(err)
+	}
+	if changed.firstChange == 0 {
+		t.Fatal("no cancellation checkpoint followed an actual mutating placement")
+	}
+	observeLabelStage(t, "cancel-after-first-mutated-icon", pinnedLabelNodeStageFixture("atomicity", false), maxLabelPlacementWorkUnits, changed.firstChange, true)
+
+	ctx := &labelStageObserver{Context: context.Background(), full: true}
+	if err := place(ctx, sourceParallelLabelFixture(), maxLabelPlacementWorkUnits); err != nil {
+		t.Fatal(err)
+	}
+	if ctx.collisions == 0 || ctx.used == nil || *ctx.used <= ctx.greedyWork {
+		t.Fatal("parallel fixture did not exercise repair")
+	}
+	observeLabelStage(t, "repair-complete", sourceParallelLabelFixture(), maxLabelPlacementWorkUnits, 0, true)
+	observeLabelStage(t, "repair-exhausted", sourceParallelLabelFixture(), ctx.greedyWork+10, 0, true)
+	observeLabelStage(t, "repair-cancelled", sourceParallelLabelFixture(), maxLabelPlacementWorkUnits, ctx.repairPoll+2, true)
+	for _, reverse := range []bool{false, true} {
+		observeLabelStage(t, fmt.Sprintf("retained-cluster-%t", reverse), sourceLabelClusterFixture(reverse), maxLabelPlacementWorkUnits, 0, true)
+	}
+	hexagon := sourceLabelClusterFixture(false)
+	hexagon.Nodes[0].SetShape(shape.HEXAGON_TYPE)
+	hexagon.Nodes[0].Is3D = true
+	hexagon.Nodes[2].TopLeft.Y = -82
+	observeLabelStage(t, "retained-cluster-hexagon-corner", hexagon, maxLabelPlacementWorkUnits, 0, true)
+}

@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func emitFerriguraSeededGraph(fixture string, seed int64, graph []byte) {
+	fmt.Printf("FERRIGURA_SEEDED_GRAPH %s %d %s\n", fixture, seed, graph)
+}
+
+func emitFerriguraRegressionGraph(t *testing.T, ctx context.Context, fixture string, seed int64, graph *layoutgraph.Graph) {
+	fmt.Printf("FERRIGURA_REGRESSION_GRAPH %s %d %s\n", fixture, seed, ferriguraEngineGraphJSON(t, ctx, graph))
+}
+
+func emitFerriguraFuzzGraph(t *testing.T, ctx context.Context, phase string, seed int64, graph *layoutgraph.Graph) {
+	fmt.Printf("FERRIGURA_FUZZ_GRAPH %s %s %d %s\n", phase, t.Name(), seed, ferriguraEngineGraphJSON(t, ctx, graph))
+}
+
+func ferriguraEngineGraphJSON(t *testing.T, ctx context.Context, graph *layoutgraph.Graph) []byte {
+	t.Helper()
+	serialized, err := graphjson.Serialize(ctx, graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(serialized)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return payload
+}

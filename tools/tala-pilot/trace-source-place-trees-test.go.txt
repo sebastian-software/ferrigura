@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MPL-2.0
+// Observes the pinned trees.Place implementation and its actual work boundary.
+
+package trees
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+func TestPilotSourceWholePlace(t *testing.T) {
+	ctx := withTestLogger(context.Background(), t)
+	for _, name := range []string{"fixed-incoming", "fixed-incoming-unconstrained", "isolated-outward", "attached-cycle", "same-sentinel-both-directions", "decorated-attached-cycle"} {
+		build := func() (*layoutgraph.Graph, []*layoutgraph.Node) {
+			g := layoutgraph.NewGraph()
+			var nodes []*layoutgraph.Node
+			count := 7
+			edges := [][2]int{{0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}, {0, 6}}
+			switch name {
+			case "fixed-incoming", "fixed-incoming-unconstrained":
+				edges = [][2]int{{1, 0}, {2, 0}, {3, 0}, {4, 0}, {5, 0}, {6, 0}}
+				g.Directions[nil] = geo.Bottom
+			case "isolated-outward":
+				g.Directions[nil] = geo.Right
+			case "attached-cycle", "decorated-attached-cycle":
+				count = 9
+				edges = [][2]int{{0, 1}, {1, 2}, {2, 0}, {0, 3}, {3, 4}, {3, 5}, {1, 6}, {6, 7}, {6, 8}}
+				g.Directions[nil] = geo.Top
+			case "same-sentinel-both-directions":
+				edges = [][2]int{{1, 0}, {2, 0}, {3, 0}, {0, 4}, {0, 5}, {0, 6}}
+			}
+			for i := range count {
+				node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), float64(18+3*(i%4)), float64(23+5*(i%3)))
+				node.TopLeft = geo.NewPoint(float64(230*i)+0.25, float64(i%3)*130)
+				if (name == "fixed-incoming" || name == "fixed-incoming-unconstrained") && i == 0 {
+					bound := 100.0
+					if name == "fixed-incoming-unconstrained" {
+						bound = 1000
+					}
+					node.FixedTopLeft = geo.NewPoint(bound, bound)
+				}
+				nodes = append(nodes, node)
+				g.AddNewNodeToContainer(nil, node)
+			}
+			for i, ends := range edges {
+				edge := g.Connect(nodes[ends[0]], nodes[ends[1]])
+				edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+				edge.ID = layoutgraph.EntityID(100 + i)
+				if i%2 == 0 {
+					edge.Label = &layoutgraph.Label{Text: "connector", Width: 31, Height: 13}
+					edge.MinWidth, edge.MinHeight = 41, 23
+				}
+			}
+			if name == "decorated-attached-cycle" {
+				nodes[4].Label = &layoutgraph.Label{Text: "Caption", Width: 49, Height: 19, Position: label.OutsideTopLeft}
+				nodes[4].Label.FixPosition()
+				nodes[4].UpdateSpacing()
+				nodes[5].InitIcon()
+				nodes[5].Icon.Position = label.OutsideRightTop
+				nodes[5].Icon.FixPosition()
+				nodes[5].UpdateSpacing()
+				nodes[1].LoopOffsets = map[geo.Orientation]float64{geo.Right: 20, geo.Top: 25, geo.TopLeft: 25, geo.TopRight: 25, geo.BottomRight: 20, geo.BottomLeft: 0, geo.Bottom: 0, geo.Left: 0}
+			}
+			if err := Preprocess(ctx, g); err != nil {
+				t.Fatalf("%s preprocess %v", name, err)
+			}
+			g.ComputeCellSize()
+			return g, nodes
+		}
+		lower, upper := int64(1), int64(limits.MaxPlaceTreesWorkUnits)
+		g, _ := build()
+		if err := Place(ctx, g, nil); err != nil {
+			t.Fatalf("%s full unpaid placement %v", name, err)
+		}
+		for lower < upper {
+			middle := lower + (upper-lower)/2
+			g, _ := build()
+			if err := placeTreesWithWorkLimit(ctx, g, nil, middle); err != nil {
+				if !strings.Contains(err.Error(), "work exceeds limit") {
+					t.Fatalf("%s %v", name, err)
+				}
+				lower = middle + 1
+			} else {
+				upper = middle
+			}
+		}
+		g, nodes := build()
+		if err := placeTreesWithWorkLimit(ctx, g, nil, lower); err != nil {
+			t.Fatal(err)
+		}
+		nodeOrder, edgeOrder := []int64{}, []int64{}
+		for _, node := range g.Nodes {
+			nodeOrder = append(nodeOrder, int64(node.ID))
+		}
+		for _, edge := range g.Edges {
+			edgeOrder = append(edgeOrder, int64(edge.ID))
+		}
+		rows := [][]any{}
+		for _, n := range nodes {
+			var heading string
+			if tree := g.NodeToTree[n]; tree != nil {
+				heading = tree.Orientation.ToString()
+			}
+			rows = append(rows, []any{n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height, heading})
+		}
+		hints := [][]any{}
+		for _, edge := range g.Edges {
+			if edge.Label != nil {
+				hints = append(hints, []any{int64(edge.ID), int(edge.Label.Position), edge.LabelPercentage})
+			}
+		}
+		val, err := json.Marshal([]any{name, lower, nodeOrder, edgeOrder, rows, hints})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_TREE_WHOLE %s\n", val)
+	}
+}
+
+func TestPilotSourceOriginalPlaceTreeBudget(t *testing.T) {
+	fmt.Printf("TALA_SOURCE_ORIGINAL_PLACE_EXACT %d\n", measurePlaceTreesWork(t, 4))
+}

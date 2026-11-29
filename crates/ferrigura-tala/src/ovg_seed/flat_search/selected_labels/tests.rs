@@ -27,7 +27,7 @@ fn label_repair_cannot_worsen_another_overlap() {
 
 #[test]
 fn moves_a_straight_lane_off_an_outside_node_caption() {
-    use super::super::Appearance;
+    use crate::layout_graph::Appearance;
 
     let nodes = [0.0, 300.0].map(|x| NodeGeometry {
         id: x.to_string(),
@@ -168,7 +168,7 @@ fn box_from([x, y, width, height]: [f64; 4]) -> Rectangle {
 
 #[test]
 fn matches_exact_selected_label_clearance_on_two_pinned_go_cycle_drawings() {
-    use super::super::Appearance;
+    use crate::layout_graph::Appearance;
 
     let cases: Vec<GoCase> = serde_json::from_str(include_str!("outside-labels.json")).unwrap();
     for case in cases {
@@ -245,7 +245,7 @@ fn matches_exact_selected_label_clearance_on_two_pinned_go_cycle_drawings() {
 
 #[test]
 fn selected_route_inspection_rejects_a_new_through_crossing() {
-    use super::super::Appearance;
+    use crate::layout_graph::Appearance;
 
     let nodes = [[0.0, 0.0], [100.0, 0.0], [50.0, 0.0], [50.0, 100.0]].map(|[x, y]| NodeGeometry {
         id: String::new(),

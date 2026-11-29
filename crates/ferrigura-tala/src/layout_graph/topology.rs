@@ -10,6 +10,13 @@ use crate::{Error, Graph};
 const ROOT: usize = 0;
 const GRAPH: usize = 0;
 
+mod authored;
+pub(crate) use authored::{
+    AuthoredEdge, AuthoredEdgeError, AuthoredObjectConstraints, AuthoredObjectError,
+    AuthoredObjectUpdate, AuthoredPaintState, AuthoredRouteUpdate, paint_alpha_bounds,
+};
+pub use authored::{AuthoredObjectState, AuthoredRouteDestination, AuthoredRouteState};
+
 #[cfg(test)]
 mod tests;
 
@@ -79,13 +86,28 @@ impl<'a> Topology<'a> {
 
 /// Reordering takes ownership and endpoint indices from an already translated
 /// graph. Check its independent references before indexing the new slot map.
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) fn validate_solver_objects(graph: &LayoutGraph) -> Result<(), Error> {
-    let mut views = ObjectViews::new(
+    solver_object_views(
+        graph,
         graph
             .nodes
             .iter()
             .map(|node| node.absolute_id.rsplit('.').next().unwrap_or_default()),
-    );
+    )?
+    .validate(|| Ok(()))
+    .map_err(ObjectViewError::into_layout_error)?;
+    Ok(())
+}
+
+fn solver_object_views<'a>(
+    graph: &LayoutGraph,
+    ids: impl IntoIterator<Item = &'a str>,
+) -> Result<ObjectViews<'a>, Error> {
+    let mut views = ObjectViews::new(ids);
+    if views.objects.len() != graph.nodes.len() + 1 {
+        return Err(Error::InvalidGraph);
+    }
     views.objects[ROOT].children = graph.roots.iter().map(|&index| solver_ref(index)).collect();
     views.flat_objects.fill(None);
     for (index, node) in graph.nodes.iter().enumerate() {
@@ -106,10 +128,7 @@ pub(super) fn validate_solver_objects(graph: &LayoutGraph) -> Result<(), Error> 
         }
     }
     views.index_named_children();
-    views
-        .validate(|| Ok(()))
-        .map_err(ObjectViewError::into_layout_error)?;
-    Ok(())
+    Ok(views)
 }
 
 fn solver_ref(index: usize) -> Option<usize> {
@@ -268,7 +287,7 @@ impl<'a> ObjectViews<'a> {
     }
 }
 
-fn object_lookup_key(id: &str) -> Cow<'_, str> {
+pub(crate) fn object_lookup_key(id: &str) -> Cow<'_, str> {
     if id.is_ascii() && !id.bytes().any(|byte| byte.is_ascii_uppercase()) {
         Cow::Borrowed(id)
     } else {

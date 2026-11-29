@@ -1,0 +1,233 @@
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotUnoccupiedSpacing struct {
+	Margin      [4]float64   `json:"margin"`
+	LoopOffsets *[9]*float64 `json:"loopOffsets"`
+}
+
+func pilotUnoccupiedInput(t *testing.T, kind string, g *layoutgraph.Graph, node *layoutgraph.Node) map[string]any {
+	t.Helper()
+	data, err := graphjson.Marshal(context.Background(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spacing := make([]pilotUnoccupiedSpacing, len(g.Nodes))
+	for i, node := range g.Nodes {
+		raw := reflect.ValueOf(node).Elem().FieldByName("margin")
+		spacing[i].Margin = [4]float64{raw.FieldByName("left").Float(), raw.FieldByName("top").Float(), raw.FieldByName("right").Float(), raw.FieldByName("bottom").Float()}
+		if len(node.LoopOffsets) > 0 {
+			var offsets [9]*float64
+			for side, value := range node.LoopOffsets {
+				offsets[side] = &value
+			}
+			spacing[i].LoopOffsets = &offsets
+		}
+	}
+	return map[string]any{"kind": kind, "graph": string(data), "spacing": spacing, "node": int64(node.ID) - 1}
+}
+
+func pilotUnoccupiedEmit(t *testing.T, trial int, input map[string]any, expected any) {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{"trial": trial, "input": input, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_UNOCCUPIED %s\n", data)
+}
+
+func pilotUnoccupiedPoint(point *geo.Point) any {
+	if point == nil {
+		return nil
+	}
+	return map[string]float64{"x": point.X, "y": point.Y}
+}
+
+func pilotUnoccupiedKeys(set *optimizerCheckedSet) (int, string) {
+	if set == nil {
+		return 0, pilotUnoccupiedPointBits(nil)
+	}
+	return set.len(), pilotUnoccupiedPointBits(set.keys)
+}
+
+func pilotUnoccupiedPointBits(points []geo.Point) string {
+	hash := uint64(0xcbf29ce484222325)
+	for _, point := range points {
+		hash = (hash ^ math.Float64bits(point.X)) * 0x100000001b3
+		hash = (hash ^ math.Float64bits(point.Y)) * 0x100000001b3
+	}
+	return fmt.Sprintf("%016x", hash)
+}
+
+func TestPilotSourceClosestUnoccupied(t *testing.T) {
+	ctx := context.Background()
+	random := rand.New(rand.NewSource(23))
+	for trial := 0; trial < 1500; trial++ {
+		cell := float64([]int{5, 10, 20, 30, 7}[random.Intn(5)])
+		g, nodes := randomSpacingGraph(random, 2+random.Intn(18), cell)
+		node := nodes[random.Intn(len(nodes))]
+		if node.TopLeft == nil {
+			node.TopLeft = geo.NewPoint(0, 0)
+		}
+		optim := &sizedOptimizer{g: g, cellSize: cell}
+		if random.Intn(4) == 0 {
+			optim.fixedOrigin = geo.NewPoint(float64(random.Intn(30)*10-200), float64(random.Intn(30)*10-200))
+		}
+		setup, _ := limits.NewOptimizationWorkGuard(ctx, "LocalOptimize", limits.MaxOptimizationWorkUnits)
+		if err := optim.rebuildSpatialIndex(setup); err != nil {
+			t.Fatal(err)
+		}
+		limit := uint64(math.MaxUint64)
+		switch random.Intn(3) {
+		case 0:
+			limit = uint64(random.Intn(3000))
+		case 1:
+			limit = uint64(random.Intn(60000))
+		}
+		guard, _ := limits.NewOptimizationWorkGuard(ctx, "LocalOptimize", limit)
+		var checked *optimizerCheckedSet
+		if random.Intn(2) == 0 {
+			checked = &optimizerCheckedSet{}
+		}
+		input := pilotUnoccupiedInput(t, "nearest", g, node)
+		input["floor"], input["checked"] = pilotUnoccupiedPoint(optim.fixedOrigin), checked != nil
+		if limit != math.MaxUint64 {
+			input["limit"] = limit
+		}
+		var queries, expected []map[string]any
+		for call := 0; call < 2; call++ {
+			p := geo.NewPoint(float64(random.Intn(80)*5-200), float64(random.Intn(80)*5-200))
+			if random.Intn(3) == 0 {
+				p = node.TopLeft.Copy()
+			}
+			minimizeSelf := random.Intn(5) != 0
+			trim := call == 1 && len(node.Edges) > 0 && random.Intn(2) == 0
+			if trim {
+				node.Edges = node.Edges[:len(node.Edges)-1]
+			}
+			queries = append(queries, map[string]any{"point": pilotUnoccupiedPoint(p), "minimizeSelf": minimizeSelf, "trimIncidence": trim})
+			value, err := optim.findClosestUnoccupiedDistanceGuarded(node, p, minimizeSelf, checked, guard)
+			var distance any = value
+			status := "ok"
+			if err != nil {
+				distance = nil
+				switch {
+				case errorsIsResourceLimit(err):
+					status = "budget"
+				case strings.HasPrefix(err.Error(), "could not find closest unoccupied distance"):
+					status = "not-found"
+				default:
+					t.Fatal(err)
+				}
+			}
+			count, bits := pilotUnoccupiedKeys(checked)
+			expected = append(expected, map[string]any{"status": status, "distance": distance, "work": guard.Used(), "checkedLen": count, "checkedBits": bits})
+			if err != nil {
+				break
+			}
+		}
+		input["queries"] = queries
+		pilotUnoccupiedEmit(t, trial, input, expected)
+	}
+}
+
+func TestPilotSourceOptimizerScan(t *testing.T) {
+	random := rand.New(rand.NewSource(5))
+	for trial := 0; trial < 400; trial++ {
+		g, nodes := randomSpacingGraph(random, 2+random.Intn(14), 10)
+		node := nodes[random.Intn(len(nodes))]
+		if node.TopLeft == nil {
+			node.TopLeft = geo.NewPoint(0, 0)
+		}
+		var table optimizerScanTable
+		if !table.build(node) {
+			t.Fatal("build failed")
+		}
+		input := pilotUnoccupiedInput(t, "scan", g, node)
+		var points []any
+		var expected [][2][3]any
+		for i := 0; i < 60; i++ {
+			point := geo.NewPoint(float64(random.Intn(120)*5-300)+float64(random.Intn(3))/2, float64(random.Intn(120)*5-300))
+			points = append(points, pilotUnoccupiedPoint(point))
+			var results [2][3]any
+			for except := uint64(0); except <= 1; except++ {
+				overlaps, work, complete := table.overlaps(point.X, point.Y, except)
+				results[except] = [3]any{overlaps, work, complete}
+			}
+			expected = append(expected, results)
+		}
+		input["points"] = points
+		pilotUnoccupiedEmit(t, trial, input, expected)
+	}
+}
+
+func TestPilotSourceFillPlacementPoints(t *testing.T) {
+	ctx := context.Background()
+	random := rand.New(rand.NewSource(41))
+	for trial := 0; trial < 300; trial++ {
+		cell := float64([]int{3, 5, 10, 20}[random.Intn(4)])
+		g, nodes := randomSpacingGraph(random, 2+random.Intn(6), cell)
+		node := nodes[random.Intn(len(nodes))]
+		if node.TopLeft == nil {
+			node.TopLeft = geo.NewPoint(0, 0)
+		}
+		optim := &sizedOptimizer{g: g, cellSize: cell}
+		if random.Intn(3) == 0 {
+			optim.fixedOrigin = geo.NewPoint(float64(random.Intn(20)*10-100), float64(random.Intn(20)*10-100))
+		}
+		herd := random.Intn(4) == 0
+		if herd {
+			node.HerdAssignment = &layoutgraph.HerdAssignment{}
+		}
+		var scratch placementPointsScratch
+		limit := uint64(math.MaxUint64)
+		if random.Intn(2) == 0 {
+			limit = uint64(random.Intn(30000))
+		}
+		guard, _ := limits.NewOptimizationWorkGuard(ctx, "LocalOptimize", limit)
+		input := pilotUnoccupiedInput(t, "fill", g, node)
+		input["floor"], input["herd"] = pilotUnoccupiedPoint(optim.fixedOrigin), herd
+		if limit != math.MaxUint64 {
+			input["limit"] = limit
+		}
+		var queries, expected []map[string]any
+		for call := 0; call < 3; call++ {
+			median := geo.NewPoint(float64(random.Intn(60)*5-150)+float64(random.Intn(4))/4, float64(random.Intn(60)*5-150))
+			nearest := float64(random.Intn(6))
+			minimizingSelf := random.Intn(4) != 0
+			queries = append(queries, map[string]any{"point": pilotUnoccupiedPoint(median), "nearest": nearest, "minimizeSelf": minimizingSelf})
+			points, err := optim.fillPlacementPointsGuarded(node, median, nearest, minimizingSelf, &scratch, guard)
+			status := "ok"
+			if err != nil {
+				if !errorsIsResourceLimit(err) {
+					t.Fatal(err)
+				}
+				status = "budget"
+			}
+			expected = append(expected, map[string]any{
+				"status": status, "work": guard.Used(), "count": len(points),
+				"pointsBits": pilotUnoccupiedPointBits(points), "retained": scratch.seenCount,
+			})
+			if err != nil {
+				break
+			}
+		}
+		input["queries"] = queries
+		pilotUnoccupiedEmit(t, trial, input, expected)
+	}
+}

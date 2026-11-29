@@ -1,0 +1,92 @@
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"reflect"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type replayBookkeeping struct {
+	Trial  int              `json:"trial"`
+	Graph  string           `json:"graph"`
+	Nodes  []map[string]any `json:"nodes"`
+	Events []map[string]any `json:"events"`
+	base   [3]uint64
+}
+
+func newBookkeepingTrace(t *testing.T, trial int, graph *layoutgraph.Graph, stats scoreMemoStats) *replayBookkeeping {
+	data, err := graphjson.Marshal(context.Background(), graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := &replayBookkeeping{Trial: trial, Graph: string(data), base: [3]uint64{stats.lookups, stats.hits, stats.lowerBounded}}
+	for _, node := range graph.Nodes {
+		raw := reflect.ValueOf(node).Elem().FieldByName("margin")
+		meta := map[string]any{"node": node.ID, "margin": [4]float64{raw.FieldByName("left").Float(), raw.FieldByName("top").Float(), raw.FieldByName("right").Float(), raw.FieldByName("bottom").Float()}}
+		if node.HerdAssignment != nil {
+			meta["herd"] = [2]float64{float64(node.HerdAssignment.Orientation), node.HerdAssignment.Val}
+		}
+		if len(node.LoopOffsets) > 0 {
+			var offsets [9]*float64
+			for side, value := range node.LoopOffsets {
+				offsets[side] = &value
+			}
+			meta["loopOffsets"] = offsets
+		}
+		trace.Nodes = append(trace.Nodes, meta)
+	}
+	return trace
+}
+
+func bookkeepPoint(point geo.Point) [2]string {
+	return [2]string{fmt.Sprintf("%016x", math.Float64bits(point.X)), fmt.Sprintf("%016x", math.Float64bits(point.Y))}
+}
+
+func bookkeepPoints(points []geo.Point) [][2]string {
+	result := make([][2]string, 0, len(points))
+	for _, point := range points {
+		result = append(result, bookkeepPoint(point))
+	}
+	return result
+}
+
+func bookkeepSlots(nodes []*layoutgraph.Node) []layoutgraph.EntityID {
+	ids := make([]layoutgraph.EntityID, 0, len(nodes))
+	for _, node := range nodes {
+		ids = append(ids, node.ID)
+	}
+	return ids
+}
+
+func (trace *replayBookkeeping) event(input map[string]any, graph *layoutgraph.Graph, stats scoreMemoStats, memo *optimizerScoreMemo, err error, work uint64, transaction int64) {
+	state := make([][2]string, 0, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		state = append(state, bookkeepPoint(*node.TopLeft))
+	}
+	herds := make([]string, 0)
+	for _, node := range graph.Nodes {
+		if node.HerdAssignment != nil {
+			herds = append(herds, fmt.Sprintf("%016x", math.Float64bits(node.HerdAssignment.Val)))
+		}
+	}
+	trace.Events = append(trace.Events, map[string]any{"input": input, "expected": map[string]any{
+		"error": err != nil, "state": state, "herds": herds, "work": work, "transaction": transaction,
+		"memo":    [3]uint64{stats.lookups - trace.base[0], stats.hits - trace.base[1], stats.lowerBounded - trace.base[2]},
+		"version": memo.version, "clock": memo.clock,
+	}})
+}
+
+func (trace *replayBookkeeping) emit(t *testing.T) {
+	line, err := json.Marshal(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("FERRIGURA_SCORE_BOOKKEEPING %s\n", line)
+}

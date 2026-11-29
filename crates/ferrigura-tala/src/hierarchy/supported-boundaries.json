@@ -1,0 +1,78 @@
+{
+  "cross-axis-boundary": {
+    "nodes": [
+      {"id": "frame", "x": 0, "y": 0, "width": 272, "height": 161},
+      {"id": "inside", "x": 60, "y": 60, "width": 152, "height": 41},
+      {"id": "outside", "x": 60, "y": 248, "width": 152, "height": 41}
+    ],
+    "edges": [
+      {"id": "link", "points": [{"x": 136, "y": 101}, {"x": 136, "y": 248}], "label": null}
+    ]
+  },
+  "edge-to-outer-frame": {
+    "nodes": [
+      {"id": "sink", "x": 120, "y": 120, "width": 152, "height": 41},
+      {"id": "outer", "x": 0, "y": 0, "width": 392, "height": 342},
+      {"id": "inner", "x": 60, "y": 60, "width": 272, "height": 222},
+      {"id": "source", "x": 120, "y": 181, "width": 152, "height": 41}
+    ],
+    "edges": [
+      {"id": "e", "points": [{"x": 196, "y": 222}, {"x": 196, "y": 342}], "label": null}
+    ]
+  },
+  "forked-group": {
+    "nodes": [
+      {"id": "left", "x": 60, "y": 60, "width": 86, "height": 18},
+      {"id": "right-leaf", "x": 180, "y": 218, "width": 218, "height": 56.4},
+      {"id": "main", "x": 0, "y": 0, "width": 660, "height": 561},
+      {"id": "right-internal", "x": 120, "y": 158, "width": 420, "height": 176},
+      {"id": "left-leaf", "x": 120, "y": 354, "width": 185.5, "height": 87.2},
+      {"id": "right", "x": 60, "y": 98, "width": 540, "height": 403}
+    ],
+    "edges": []
+  },
+  "tall-group-title": {
+    "nodes": [
+      {"id": "outer", "x": 0, "y": 0, "width": 273, "height": 177},
+      {"id": "child", "x": 60, "y": 61, "width": 152.5, "height": 56.4}
+    ],
+    "edges": []
+  },
+  "third-root": {
+    "nodes": [
+      {"id": "first-leaf", "x": 0, "y": 378, "width": 185.5, "height": 56.4},
+      {"id": "first", "x": 0, "y": 212, "width": 301, "height": 146},
+      {"id": "second-leaf", "x": 60, "y": 60, "width": 130.5, "height": 71.8},
+      {"id": "second", "x": 0, "y": 0, "width": 428, "height": 192},
+      {"id": "inner", "x": 60, "y": 272, "width": 181, "height": 26}
+    ],
+    "edges": []
+  },
+  "top-level-child": {
+    "nodes": [
+      {"id": "outer", "x": 0, "y": 0, "width": 34, "height": 14},
+      {"id": "child", "x": 0, "y": 34, "width": 152.5, "height": 56.4}
+    ],
+    "edges": []
+  },
+  "undirected-boundary": {
+    "nodes": [
+      {"id": "frame", "x": 0, "y": 0, "width": 272, "height": 161},
+      {"id": "inside", "x": 60, "y": 60, "width": 152, "height": 41},
+      {"id": "outside", "x": 60, "y": 238, "width": 152, "height": 41}
+    ],
+    "edges": [
+      {"id": "link", "points": [{"x": 136, "y": 101}, {"x": 136, "y": 238}], "label": null}
+    ]
+  },
+  "unequal-boundary": {
+    "nodes": [
+      {"id": "frame", "x": 0, "y": 0, "width": 273, "height": 161},
+      {"id": "inside", "x": 60, "y": 60, "width": 153, "height": 41},
+      {"id": "outside", "x": 60, "y": 248, "width": 152, "height": 41}
+    ],
+    "edges": [
+      {"id": "link", "points": [{"x": 136, "y": 101}, {"x": 136, "y": 248}], "label": null}
+    ]
+  }
+}

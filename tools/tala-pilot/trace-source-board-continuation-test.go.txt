@@ -1,0 +1,285 @@
+package d2talalayout_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"testing"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type continuationPacket map[string]any
+
+func continuationStyle(s d2graph.Style) continuationPacket {
+	out := continuationPacket{}
+	for name, field := range map[string]*d2graph.Scalar{
+		"opacity": s.Opacity, "stroke": s.Stroke, "fill": s.Fill, "fillPattern": s.FillPattern,
+		"strokeWidth": s.StrokeWidth, "strokeDash": s.StrokeDash, "borderRadius": s.BorderRadius,
+		"shadow": s.Shadow, "3d": s.ThreeDee, "multiple": s.Multiple, "font": s.Font,
+		"fontSize": s.FontSize, "fontColor": s.FontColor, "animated": s.Animated, "bold": s.Bold,
+		"italic": s.Italic, "underline": s.Underline, "filled": s.Filled,
+		"doubleBorder": s.DoubleBorder, "textTransform": s.TextTransform,
+	} {
+		if field != nil {
+			out[name] = field.Value
+		}
+	}
+	if s.StrokeWidth != nil && s.StrokeWidth.TweenOffset != 0 {
+		out["strokeWidthTweenOffset"] = s.StrokeWidth.TweenOffset
+	}
+	return out
+}
+
+func continuationLabel(position *string) any {
+	if position != nil {
+		return label.FromString(*position)
+	}
+	return nil
+}
+
+func continuationDirection(raw string) string {
+	return map[string]string{"right": "LR", "left": "RL", "up": "BT", "down": "TB"}[raw]
+}
+
+func continuationInput(g *d2graph.Graph) continuationPacket {
+	nodes := make([]continuationPacket, 0, len(g.Objects))
+	objects := make([]continuationPacket, 0, len(g.Objects))
+	index := map[*d2graph.Object]int{}
+	for slot, n := range g.Objects {
+		index[n] = slot
+		native := continuationPacket{
+			"id": n.AbsID(), "isGroup": n.IsContainer(), "shape": "rect",
+			"direction": continuationDirection(n.Direction.Value),
+			"width":     n.Width, "height": n.Height, "label": n.Label.Value,
+			"labelWidth": n.LabelDimensions.Width, "labelHeight": n.LabelDimensions.Height,
+		}
+		if n.Parent != g.Root {
+			native["parentId"] = n.Parent.AbsID()
+		}
+		nodes = append(nodes, native)
+		geometry := continuationPacket{
+			"size":      [2]float64{n.Width, n.Height},
+			"labelSize": [2]int{n.LabelDimensions.Width, n.LabelDimensions.Height},
+			"shape":     n.Shape.Value, "style": continuationStyle(n.Style),
+			"labelPosition": continuationLabel(n.LabelPosition), "iconPosition": continuationLabel(n.IconPosition),
+			"hasIcon": n.Icon != nil, "hasTooltip": n.Tooltip != nil, "hasLink": n.Link != nil,
+			"layoutFontSize": n.HasLayoutFontSize(), "textFontSize": n.Text().FontSize,
+			"language": n.Language, "zIndex": n.ZIndex, "isGrid": n.IsGridDiagram(),
+		}
+		if n.TopLeft != nil {
+			geometry["topLeft"] = [2]float64{n.TopLeft.X, n.TopLeft.Y}
+		}
+		if n.SQLTable != nil {
+			geometry["sqlColumns"] = len(n.SQLTable.Columns)
+		}
+		object := continuationPacket{"id": n.ID, "geometry": geometry}
+		for name, field := range map[string]*d2graph.Scalar{"left": n.Left, "top": n.Top, "width": n.WidthAttr, "height": n.HeightAttr} {
+			if field != nil {
+				object[name] = field.Value
+			}
+		}
+		if n.NearKey != nil {
+			object["near"] = d2graph.Key(n.NearKey)
+		}
+		objects = append(objects, object)
+	}
+	scaffold := make([]continuationPacket, 0, len(g.Edges))
+	edges := make([]continuationPacket, 0, len(g.Edges))
+	order := make([]int, 0, len(g.Edges))
+	for i, edge := range g.Edges {
+		points := make([][2]float64, 0, len(edge.Route))
+		for _, p := range edge.Route {
+			points = append(points, [2]float64{p.X, p.Y})
+		}
+		heads := [2]any{}
+		for side, head := range [2]*d2graph.Attributes{edge.SrcArrowhead, edge.DstArrowhead} {
+			if head != nil {
+				heads[side] = continuationPacket{
+					"shape": head.Shape.Value, "label": head.Label.Value, "style": continuationStyle(head.Style),
+					"labelSize": [2]int{head.LabelDimensions.Width, head.LabelDimensions.Height},
+				}
+			}
+		}
+		scaffold = append(scaffold, continuationPacket{
+			"id": fmt.Sprint(i), "source": edge.Src.AbsID(), "target": edge.Dst.AbsID(),
+			"sourceArrow": edge.SrcArrow, "targetArrow": edge.DstArrow, "label": edge.Label.Value,
+			"labelWidth": edge.LabelDimensions.Width, "labelHeight": edge.LabelDimensions.Height,
+		})
+		edges = append(edges, continuationPacket{
+			"from":  continuationPacket{"kind": "object", "slot": index[edge.Src]},
+			"to":    continuationPacket{"kind": "object", "slot": index[edge.Dst]},
+			"index": edge.Index, "arrows": [2]bool{edge.SrcArrow, edge.DstArrow},
+			"heads": heads, "columns": [2]*int{edge.SrcTableColumnIndex, edge.DstTableColumnIndex},
+			"label": edge.Label.Value, "labelSize": [2]int{edge.LabelDimensions.Width, edge.LabelDimensions.Height},
+			"labelPosition": continuationLabel(edge.LabelPosition), "labelPercentage": edge.LabelPercentage,
+			"route": points, "isCurve": edge.IsCurve, "style": continuationStyle(edge.Style),
+			"hasIcon": edge.Icon != nil, "hasTooltip": edge.Tooltip != nil, "hasLink": edge.Link != nil,
+			"zIndex": edge.ZIndex,
+		})
+		order = append(order, i)
+	}
+	tree := make([]int, 0, len(g.Objects))
+	var visit func(*d2graph.Object)
+	visit = func(n *d2graph.Object) {
+		for _, child := range n.ChildrenArray {
+			tree = append(tree, index[child])
+			visit(child)
+		}
+	}
+	visit(g.Root)
+	root := g.Root
+	board := continuationPacket{
+		"treeOrder": tree, "direction": root.Direction.Value, "seeds": g.Data["tala-seeds"],
+		"rootFixed": root.Left != nil || root.Top != nil, "rootNear": root.NearKey != nil,
+		"rootSized": root.WidthAttr != nil || root.HeightAttr != nil, "rootGrid": root.IsGridDiagram(),
+		"legend": g.Legend != nil,
+	}
+	if g.Theme != nil {
+		board["containerDots"] = g.Theme.SpecialRules.ContainerDots
+		board["allPaper"] = g.Theme.SpecialRules.AllPaper
+	}
+	return continuationPacket{
+		"graph":   continuationPacket{"nodes": nodes, "edges": scaffold, "direction": continuationDirection(root.Direction.Value)},
+		"objects": objects, "edges": edges, "edgeOrder": order,
+		"rootId": root.ID, "rootShape": root.Shape.Value, "rootLevel": g.RootLevel,
+		"isPartialLayout": g.IsPartialLayout, "board": board,
+	}
+}
+
+func observeBoardContinuation(t *testing.T, adjust d2graph.LayoutContinuation) d2graph.LayoutContinuation {
+	return func(ctx context.Context, previous, current *d2graph.Graph) (bool, error) {
+		input := continuationPacket{"mode": "continue", "previous": continuationInput(previous), "current": continuationInput(current)}
+		old := make([][]*geo.Point, 0, len(current.Edges))
+		for _, edge := range current.Edges {
+			old = append(old, slices.Clone(edge.Route))
+		}
+		applied, err := adjust(ctx, previous, current)
+		boxes := make([][4]float64, 0, len(current.Objects))
+		for _, n := range current.Objects {
+			boxes = append(boxes, [4]float64{n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height})
+		}
+		routes := make([][]*geo.Point, 0, len(current.Edges))
+		preserved := true
+		for slot, e := range current.Edges {
+			routes = append(routes, e.Route)
+			preserved = preserved && slices.Equal(old[slot], e.Route)
+		}
+		row, jsonErr := json.Marshal(continuationPacket{"name": t.Name(), "input": input, "expected": continuationPacket{
+			"applied": applied, "boxes": boxes, "routes": routes, "routePreserved": preserved, "cancelledAt": nil,
+		}})
+		if jsonErr != nil {
+			t.Fatal(jsonErr)
+		}
+		fmt.Printf("SOURCE_AUTHORED_CONTINUATION %s\n", row)
+		return applied, err
+	}
+}
+
+func observeAuthoredPaintLayout(t *testing.T, ctx context.Context, g *d2graph.Graph, seed int64) error {
+	t.Helper()
+	input := continuationInput(g)
+	if g.Theme != nil {
+		input["theme"] = continuationPacket{
+			"allPaper":      g.Theme.SpecialRules.AllPaper,
+			"containerDots": g.Theme.SpecialRules.ContainerDots,
+		}
+	}
+	originalOrder := slices.Clone(g.Edges)
+	if err := d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}}); err != nil {
+		return err
+	}
+
+	boxes := make([][4]float64, 0, len(g.Objects))
+	paint := make([]continuationPacket, 0)
+	positions := make([]any, 0, len(g.Objects))
+	for _, n := range g.Objects {
+		boxes = append(boxes, [4]float64{n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height})
+		positions = append(positions, continuationLabel(n.LabelPosition))
+		if n.Shape.Value != "step" {
+			continue
+		}
+		var pattern, strokeWidth any
+		var offset float64
+		if theme := g.Theme; theme != nil {
+			if theme.SpecialRules.ContainerDots && len(n.ChildrenArray) > 0 {
+				pattern = "dots"
+			} else if !theme.SpecialRules.ContainerDots && theme.SpecialRules.AllPaper {
+				pattern = "paper"
+			}
+		}
+		if scalar := n.Style.FillPattern; scalar != nil {
+			pattern = scalar.Value
+		}
+		if scalar := n.Style.StrokeWidth; scalar != nil {
+			width, err := strconv.Atoi(scalar.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			strokeWidth, offset = width, scalar.TweenOffset
+		}
+		paint = append(paint, continuationPacket{"fillPattern": pattern, "strokeWidth": strokeWidth, "strokeWidthOffset": offset})
+	}
+	order := make([]int, 0, len(g.Edges))
+	routes := make([][]*geo.Point, 0, len(g.Edges))
+	for _, e := range g.Edges {
+		order = append(order, slices.Index(originalOrder, e))
+		routes = append(routes, e.Route)
+	}
+	packet := continuationPacket{
+		"name": t.Name(), "input": continuationPacket{"mode": "layout", "input": input, "seed": seed},
+		"expected": continuationPacket{"boxes": boxes, "labelPositions": positions, "paint": paint, "edgeOrder": order, "routes": routes},
+	}
+	row, err := json.Marshal(packet)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("TALA_AUTHORED_PAINT %s\n", row)
+	return nil
+}
+
+func observeAuthoredFontLayout(t *testing.T, ctx context.Context, g *d2graph.Graph, seed int64) error {
+	t.Helper()
+	input := continuationInput(g)
+	before := make([]*d2graph.Scalar, 0, len(g.Objects))
+	for _, object := range g.Objects {
+		before = append(before, object.Style.FontSize)
+	}
+	err := d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}})
+	if err != nil {
+		return err
+	}
+	fonts := []continuationPacket{}
+	for i, object := range g.Objects {
+		var raw any
+		if object.Style.FontSize != nil {
+			raw = object.Style.FontSize.Value
+		}
+		fonts = append(fonts, continuationPacket{
+			"raw": raw, "automatic": object.HasLayoutFontSize(), "preserved": before[i] == object.Style.FontSize,
+			"box": [4]float64{object.TopLeft.X, object.TopLeft.Y, object.Width, object.Height},
+		})
+	}
+	paths := [][]*geo.Point{}
+	for _, edge := range g.Edges {
+		if edge.Route == nil {
+			paths = append(paths, []*geo.Point{})
+		} else {
+			paths = append(paths, edge.Route)
+		}
+	}
+	data, err := json.Marshal(continuationPacket{
+		"name": t.Name(), "input": input, "seed": seed,
+		"expected": continuationPacket{"fonts": fonts, "routes": paths},
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("TALA_AUTHORED_FONT %s\n", data)
+	return nil
+}

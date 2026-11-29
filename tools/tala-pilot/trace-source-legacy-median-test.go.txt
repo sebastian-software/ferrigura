@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"slices"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+)
+
+type legacyMedianWitness struct {
+	digest uint64
+	rows, limits, missing, nan int
+}
+
+func newLegacyMedianWitness() *legacyMedianWitness {
+	return &legacyMedianWitness{digest: 0xcbf29ce484222325}
+}
+
+func (w *legacyMedianWitness) record(trial int, pool []*layoutgraph.Node, nodes layoutgraph.Nodes, sizes bool, limit, work uint64, x, y float64, err error) {
+	add := func(words ...uint64) {
+		for _, word := range words { w.digest = (w.digest ^ word) * 0x100000001b3 }
+	}
+	var status, included uint64
+	if sizes { included = 1 }
+	if errors.Is(err, limits.ErrOptimizationResourceLimit) {
+		status = 1
+		w.limits++
+	} else if err != nil {
+		if err.Error() != "TALA LocalOptimize cannot compute a median with an unpositioned neighbor" {
+			panic(err)
+		}
+		status = 2
+		w.missing++
+	}
+	if err == nil && (math.IsNaN(x) || math.IsNaN(y)) { w.nan++ }
+	w.rows++
+	add(uint64(trial), uint64(len(pool)), uint64(len(nodes)), included, limit)
+	for _, node := range pool {
+		add(uint64(node.ID), math.Float64bits(node.Width), math.Float64bits(node.Height))
+		if node.TopLeft == nil { add(0) } else { add(1, math.Float64bits(node.TopLeft.X), math.Float64bits(node.TopLeft.Y)) }
+	}
+	for _, node := range nodes { add(uint64(slices.Index(pool, node))) }
+	xBits, yBits := math.Float64bits(x), math.Float64bits(y)
+	add(work, status, xBits, yBits)
+	if os.Getenv("TALA_LEGACY_MEDIAN_RAW") != "" {
+		fmt.Printf("TALA_LEGACY_MEDIAN_RAW %d work=%d status=%d result=%016x/%016x\n", trial, work, status, xBits, yBits)
+	}
+}
+
+func (w *legacyMedianWitness) report(block int) {
+	fmt.Printf("TALA_SOURCE_LEGACY_MEDIAN %d rows=%d limited=%d missing=%d nan=%d digest=%016x\n",
+		block, w.rows, w.limits, w.missing, w.nan, w.digest)
+}

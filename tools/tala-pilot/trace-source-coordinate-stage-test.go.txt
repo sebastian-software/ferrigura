@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+func coordinateStageInput(graph *layoutgraph.Graph, nodes []*layoutgraph.Node, normalize bool) map[string]any {
+	rawNodes := []map[string]any{}
+	rawEdges := []map[string]any{}
+	labels := []any{}
+	nodeSlots := make(map[*layoutgraph.Node]int, len(nodes))
+	for slot, node := range nodes {
+		nodeSlots[node] = slot
+		var parent any
+		if node.Container != nil {
+			parent = node.Container.ID
+		}
+		rawNodes = append(rawNodes, map[string]any{
+			"id": node.ID, "parent": parent, "fixed": node.FixedTopLeft != nil, "topLeft": node.TopLeft,
+			"width": node.Width, "height": node.Height, "table": false,
+			"isContainer": node.IsContainer(), "forceHierarchy": node.ForceHierarchy,
+			"nears": []int{}, "active": true, "ownsGraph": node.Graph == graph,
+		})
+	}
+	for _, edge := range graph.Edges {
+		var caption any
+		if edge.Label != nil {
+			caption = map[string]any{
+				"anchor": edge.Label.Position.String(), "width": edge.Label.Width,
+				"height": edge.Label.Height, "percentage": edge.LabelPercentage,
+			}
+		}
+		labels = append(labels, caption)
+		rawEdges = append(rawEdges, map[string]any{
+			"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID, "route": append(geo.Route{}, edge.Points...),
+			"arrows": [2]layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
+		})
+	}
+	active := []int{}
+	for _, node := range graph.Nodes {
+		active = append(active, nodeSlots[node])
+	}
+	return map[string]any{
+		"graph": map[string]any{
+			"nodes": rawNodes, "edges": rawEdges, "containers": [][2]any{},
+			"sequences": [][2]any{}, "rootHierarchy": graph.IsRootHierarchy, "extractOnly": false,
+		},
+		"cellSize": graph.CellSize, "activeNodes": active,
+		"normalize": normalize, "labels": labels,
+	}
+}
+
+func coordinateBits(value float64) string {
+	if math.IsNaN(value) {
+		return "7ff8000000000000"
+	}
+	return fmt.Sprintf("%016x", math.Float64bits(value))
+}
+
+func coordinateStageState(graph *layoutgraph.Graph, nodes []*layoutgraph.Node, beforeLabels any) map[string]any {
+	bodies := []any{}
+	routes := [][][2]string{}
+	nodeOrder, edgeOrder := []int{}, []int{}
+	for _, node := range nodes {
+		var body any
+		if node.TopLeft != nil {
+			body = [4]string{coordinateBits(node.TopLeft.X), coordinateBits(node.TopLeft.Y), coordinateBits(node.Width), coordinateBits(node.Height)}
+		}
+		bodies = append(bodies, body)
+	}
+	for _, node := range graph.Nodes {
+		nodeOrder = append(nodeOrder, slices.Index(nodes, node))
+	}
+	for i, edge := range graph.Edges {
+		route := [][2]string{}
+		for _, point := range edge.Points {
+			route = append(route, [2]string{coordinateBits(point.X), coordinateBits(point.Y)})
+		}
+		routes = append(routes, route)
+		edgeOrder = append(edgeOrder, i)
+	}
+	return map[string]any{
+		"bodies": bodies, "nodes": nodeOrder, "edges": edgeOrder,
+		"routes": routes, "cellSize": coordinateBits(graph.CellSize), "beforeLabels": beforeLabels,
+	}
+}
+
+func coordinateNode(graph *layoutgraph.Graph, parent *layoutgraph.Node, id, width, height int) *layoutgraph.Node {
+	node := layoutgraph.NewNode(layoutgraph.EntityID(id), float64(width), float64(height))
+	graph.AddNewNodeToContainer(parent, node)
+	return node
+}
+
+func coordinateEdge(graph *layoutgraph.Graph, from, to *layoutgraph.Node) *layoutgraph.Edge {
+	edge := graph.Connect(from, to)
+	edge.ID = layoutgraph.EntityID(len(graph.Edges) + 100)
+	return edge
+}
+
+func coordinateStageTrace(t *testing.T, p *pipeline, nodes []*layoutgraph.Node, name string, normalize bool) {
+	input, err := json.Marshal(coordinateStageInput(p.graph, nodes, normalize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The stage performs no additional context checks after pipeline entry.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var beforeLabels any
+	run := p.rescaleStage
+	if normalize {
+		run = p.normalizeStage
+		labels := []any{}
+		for _, edge := range p.graph.Edges {
+			var position any
+			if edge.Label != nil {
+				point := edge.LabelTopLeft(edge.Label.Position, edge.Label.Width, edge.Label.Height)
+				position = [2]string{coordinateBits(point.X), coordinateBits(point.Y)}
+			}
+			labels = append(labels, position)
+		}
+		beforeLabels = labels
+	}
+	if err := run(ctx); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	capture, err := json.Marshal(map[string]any{
+		"name": name, "input": string(input), "expected": coordinateStageState(p.graph, nodes, beforeLabels),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_COORDINATE %s\n", capture)
+}
+
+func TestPilotSourceCoordinateRescale(t *testing.T) {
+	for _, kind := range []string{"empty", "minimum", "triple", "ordered-ownership"} {
+		g := layoutgraph.NewGraph()
+		g.CellSize = 1
+		if kind == "empty" {
+			coordinateStageTrace(t, newPipeline(g, 7, false), g.Nodes, kind, false)
+			continue
+		}
+		node := coordinateNode(g, nil, 10, 5, 6)
+		node.TopLeft = geo.NewPoint(-0.875, 25.375)
+		nodes := []*layoutgraph.Node{node}
+		if kind == "triple" {
+			node.Width, node.Height = 30.75, 92.25
+		}
+		if kind == "ordered-ownership" {
+			node.FixedTopLeft = geo.NewPoint(-0.875, 25.375)
+			child := coordinateNode(g, node, 9, 100, 50)
+			child.TopLeft = geo.NewPoint(0.5625, 55.125)
+			child.Graph = nil
+			inactive := coordinateNode(g, node, 12, 20000, 1)
+			inactive.TopLeft = geo.NewPoint(-100.75, 49.75)
+			edge := coordinateEdge(g, node, child)
+			edge.Points = geo.Route{geo.NewPoint(100.25, -6.75), geo.NewPoint(150.25, 30.375)}
+			nodes = append(nodes, child, inactive)
+			g.Nodes = []*layoutgraph.Node{child, node, child}
+		}
+		coordinateStageTrace(t, newPipeline(g, 7, false), nodes, kind, false)
+	}
+
+	coordinateSeededStages(t, false)
+}
+
+func coordinateSeededStages(t *testing.T, normalize bool) {
+	stage, previous := "Rescale", "CleanupStuff"
+	if normalize {
+		stage, previous = "Normalize", "ShortcutEdgeRoutes"
+	}
+	prefixEnd := slices.IndexFunc(defaultPipelineStages[:], func(entry pipelineStage) bool { return entry.name == stage })
+	if prefixEnd <= 0 || defaultPipelineStages[prefixEnd-1].name != previous {
+		t.Fatalf("%s no longer follows %s", stage, previous)
+	}
+	for _, kind := range []string{"islands", "cycle", "hierarchy", "fixed-nested"} {
+		for _, seed := range []int64{1, 2, 3} {
+			graph := layoutgraph.NewGraph()
+			var parent *layoutgraph.Node
+			if kind == "fixed-nested" {
+				parent = coordinateNode(graph, nil, 7, 250, 250)
+			}
+			a := coordinateNode(graph, parent, 17, 90, 40)
+			b := coordinateNode(graph, parent, 5, 100, 44)
+			c := coordinateNode(graph, parent, 23, 80, 55)
+			if kind != "islands" {
+				ab, bc := coordinateEdge(graph, a, b), coordinateEdge(graph, b, c)
+				if normalize {
+					ab.Label = &layoutgraph.Label{Text: "a to b", Width: 39, Height: 14, Position: label.UnlockedTop}
+					bc.Label = &layoutgraph.Label{Text: "b to c", Width: 39, Height: 14, Position: label.OutsideBottomRight}
+				}
+				if kind == "cycle" {
+					coordinateEdge(graph, c, a)
+				} else {
+					ab.TargetArrowhead = layoutgraph.TriangleArrowhead
+					bc.TargetArrowhead = layoutgraph.TriangleArrowhead
+				}
+			}
+			if kind == "fixed-nested" {
+				a.FixedTopLeft = geo.NewPoint(24.5, 34.5)
+			}
+			p := newPipeline(graph, seed, false)
+			p.stages = defaultPipelineStages[:prefixEnd]
+			name := fmt.Sprintf("%s/%s/%d", stage, kind, seed)
+			if err := p.runAllStages(withTestLogger(t.Context(), t)); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			coordinateStageTrace(t, p, slices.Clone(graph.Nodes), name, normalize)
+		}
+	}
+}
+
+func TestPilotSourceCoordinateNormalize(t *testing.T) {
+	for _, kind := range []string{"empty", "fractional-nodes", "fractional-path", "fixed", "inactive-fixed", "signed-zero"} {
+		graph := layoutgraph.NewGraph()
+		graph.CellSize = 65
+		if kind == "empty" {
+			coordinateStageTrace(t, newPipeline(graph, 7, false), graph.Nodes, kind, true)
+			continue
+		}
+		first := coordinateNode(graph, nil, 4, 80, 40)
+		second := coordinateNode(graph, nil, 2, 110, 45)
+		first.TopLeft = geo.NewPoint(83.125, 911.375)
+		second.TopLeft = geo.NewPoint(930.125, 152.875)
+		if kind == "signed-zero" {
+			first.TopLeft = geo.NewPoint(0, math.Copysign(0, -1))
+			second.TopLeft = geo.NewPoint(math.Copysign(0, -1), 0)
+		}
+		if kind != "fractional-nodes" && kind != "signed-zero" {
+			edge := coordinateEdge(graph, first, second)
+			edge.Points = geo.Route{geo.NewPoint(-2.75, 180.5), geo.NewPoint(33.5, 50.75), geo.NewPoint(140.875, 99.5)}
+			edge.Label = &layoutgraph.Label{Text: "caption", Width: 436, Height: 12, Position: label.UnlockedMiddle}
+			edge.LabelPercentage = 0.375
+		}
+		nodes := slices.Clone(graph.Nodes)
+		if kind == "fixed" {
+			first.FixedTopLeft = geo.NewPoint(-916.875, -88.625)
+		}
+		if kind == "inactive-fixed" {
+			inactive := coordinateNode(graph, first, 9, 29, 32)
+			inactive.TopLeft = geo.NewPoint(-200, -300)
+			inactive.FixedTopLeft = geo.NewPoint(-1200, -1300)
+			nodes = append(nodes, inactive)
+			graph.Nodes = graph.Nodes[:2]
+		}
+		coordinateStageTrace(t, newPipeline(graph, 7, false), nodes, kind, true)
+	}
+
+	positions := []label.Position{
+		label.InsideMiddleLeft, label.InsideMiddleCenter, label.InsideMiddleRight,
+		label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight,
+		label.OutsideBottomLeft, label.OutsideBottomCenter, label.OutsideBottomRight,
+		label.UnlockedTop, label.UnlockedMiddle, label.UnlockedBottom,
+	}
+	random := rand.New(rand.NewSource(27))
+	for _, position := range positions {
+		for sample := range 6 {
+			graph := layoutgraph.NewGraph()
+			first, second := coordinateNode(graph, nil, 4, 80, 40), coordinateNode(graph, nil, 2, 90, 45)
+			first.TopLeft, second.TopLeft = geo.NewPoint(400, 500), geo.NewPoint(600, 550)
+			edge := coordinateEdge(graph, first, second)
+			edge.Points = geo.Route{
+				geo.NewPoint(-.375, -.625),
+				geo.NewPoint(random.Float64()*400, random.Float64()*100),
+				geo.NewPoint(random.Float64()*300, random.Float64()*150),
+			}
+			if sample == 4 {
+				edge.Points[1] = edge.Points[0].Copy()
+			}
+			fractions := [...]float64{0.17, 0.61, 1.125, -0.25, 0, 0.5}
+			edge.LabelPercentage = fractions[sample]
+			edge.Label = &layoutgraph.Label{
+				Text: "large caption", Position: position,
+				Width: 90 + random.Float64()*400, Height: 28 + random.Float64()*180,
+			}
+			name := fmt.Sprintf("%s/%d", position, sample)
+			coordinateStageTrace(t, newPipeline(graph, 7, false), graph.Nodes, name, true)
+		}
+	}
+	coordinateSeededStages(t, true)
+}

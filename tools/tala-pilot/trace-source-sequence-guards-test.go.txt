@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source observations of D2 b463ea5, internal/grouping/{resource,sequences_correctness}_test.go.
+package grouping
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+type pilotSequencePoll struct {
+	context.Context
+	polls int
+}
+
+func (ctx *pilotSequencePoll) Err() error { ctx.polls++; return ctx.Context.Err() }
+
+func TestPilotSourceSequenceGuards(t *testing.T) {
+	graph := layoutgraph.NewGraph()
+	for index := 0; index < 130; index++ {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(index+1), 10, 10)
+		node.TopLeft = geo.NewPoint(float64(index*20), 0)
+		graph.AddNewNodeToContainer(nil, node)
+	}
+	vessel := layoutgraph.NewNode(1_000, 10, 10)
+	sequence := &layoutgraph.Sequence{Vessel: vessel, Nodes: []*layoutgraph.Node{graph.Nodes[0]}, Graph: graph}
+	graph.Nodes[0].Sequence = sequence
+	graph.Sequences[vessel] = sequence
+	poll := &pilotSequencePoll{Context: &cancelWhenSequencesCleared{Context: context.Background(), graph: graph}}
+	rng := rand.New(rand.NewSource(1))
+	err := AddSequences(poll, graph, rng)
+	requireCanceledAt(t, err, "AddSequences")
+	fmt.Printf("TALA_SOURCE_SEQUENCE_GUARDS mid polls=%d next=%d\n", poll.polls, rng.Int63())
+
+	graph = layoutgraph.NewGraph()
+	first := layoutgraph.NewNode(1, 20, 10)
+	second := layoutgraph.NewNode(2, 20, 10)
+	first.SetShape(shape.STEP_TYPE)
+	second.SetShape(shape.STEP_TYPE)
+	first.TopLeft = geo.NewPoint(0, 0)
+	second.TopLeft = geo.NewPoint(20, 0)
+	graph.AddNewNodeToContainer(nil, first)
+	graph.AddNewNodeToContainer(nil, second)
+	edge := graph.Connect(first, second)
+	tailNode := layoutgraph.NewNode(99, 1, 1)
+	tailEdge := layoutgraph.NewEdge(tailNode, tailNode)
+	graph.Nodes = []*layoutgraph.Node{first, second, tailNode, tailNode, tailNode}[:2]
+	graph.Edges = []*layoutgraph.Edge{edge, tailEdge, tailEdge, tailEdge}[:1]
+	graph.Containers[nil] = []*layoutgraph.Node{first, second, tailNode, tailNode, tailNode}[:2]
+	for _, node := range []*layoutgraph.Node{first, second} {
+		node.Edges = []*layoutgraph.Edge{edge, tailEdge, tailEdge, tailEdge}[:1]
+	}
+	poll = &pilotSequencePoll{Context: &cancelWhenSequenceInstalled{Context: context.Background(), graph: graph}}
+	rng = rand.New(rand.NewSource(1))
+	err = AddSequences(poll, graph, rng)
+	requireCanceledAt(t, err, "AddSequences")
+	fmt.Printf("TALA_SOURCE_SEQUENCE_GUARDS late polls=%d next=%d\n", poll.polls, rng.Int63())
+
+	graph = layoutgraph.NewGraph()
+	for index := 0; index < 130; index++ {
+		container := layoutgraph.NewNode(layoutgraph.EntityID(index+1), 10, 10)
+		container.TopLeft = geo.NewPoint(float64(index*20), 0)
+		container.SetContainer(true)
+		graph.AddNewNodeToContainer(nil, container)
+	}
+	result, _, _ := newStepSequenceGraph()
+	if err := AddSequences(t.Context(), result, rand.New(rand.NewSource(1))); err != nil {
+		t.Fatal(err)
+	}
+	Cleanup(result)
+	poll = &pilotSequencePoll{Context: &cancelWhenStackContains{Context: context.Background(), function: "containerRDFSOrderContext"}}
+	_, err = SequenceDefiningEdges(poll, graph, result)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("sequence defining edges: %v", err)
+	}
+	fmt.Printf("TALA_SOURCE_SEQUENCE_GUARDS defining polls=%d\n", poll.polls)
+}

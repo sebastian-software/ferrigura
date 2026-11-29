@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func observeSortImage(name string, outcome any) {
+	encoded, err := json.Marshal([]any{name, outcome})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_LAYOUTGRAPH_SORT_IMAGE %s\n", encoded)
+}
+
+func observeContainerOrder(trial int, original, sorted []*Node) {
+	slots := make(map[*Node]int, len(original))
+	for i, node := range original {
+		slots[node] = i
+	}
+	order := make([]int, len(sorted))
+	for i, node := range sorted {
+		order[i] = slots[node]
+	}
+	observeSortImage(fmt.Sprintf("container order %d", trial), order)
+}
+
+func observeGeometryImage(seed int64, got, want bool, id EntityID, mutation, active, tracked int) {
+	observeSortImage(fmt.Sprintf("geometry image %d", seed), []any{got, want, id, mutation, active, tracked})
+}

@@ -37,8 +37,61 @@ fn median_point_uses_the_neighbors_measured_centers() {
         50.0,
         0.0,
         &mut GoRand::new(1),
+        None,
     );
     assert_eq!(median, Point { x: 125.0, y: 125.0 });
+}
+
+#[test]
+fn sized_median_respects_source_fixed_origin_before_and_after_jitter() {
+    let nodes = [
+        node(1, 80.0, 120.0, 40.0),
+        node(2, 120.0, 120.0, 40.0),
+        node(3, 40.0, 40.0, 40.0),
+        node(4, 200.0, 200.0, 40.0),
+    ];
+    let origin = Some(Point { x: 71.0, y: 69.0 });
+    let search = CandidateSearch {
+        bodies: &nodes,
+        index: 1,
+        cell: 40.0,
+        gaps: &[Spacing::default(); 4],
+        source_spacing: &[],
+        minimizing_self: true,
+        fixed_origin: origin,
+    };
+    for (seed, expected, next) in [
+        (1, Point { x: 97.0, y: 170.0 }, 6_129_484_611_666_145_821),
+        (2, Point { x: 71.0, y: 69.0 }, 474_893_212_811_123_542),
+        (3, Point { x: 115.0, y: 124.0 }, 8_688_052_675_854_595_469),
+        (19, Point { x: 98.0, y: 174.0 }, 6_065_253_122_432_684_137),
+    ] {
+        let mut rng = GoRand::new(seed);
+        let median = neighbor_median(&nodes[1], &nodes, &mut [0, 2], 40.0, 2.0, &mut rng, origin);
+        assert_eq!(median, expected, "seed {seed}");
+        assert_eq!(rng.int63(), next, "seed {seed}");
+    }
+    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
+    assert!(
+        search
+            .occupied(Point { x: 40.0, y: 280.0 }, &mut work)
+            .unwrap()
+    );
+    let points = search
+        .placement_points(
+            Point { x: 71.0, y: 69.0 },
+            3,
+            &[0, 1, 2, 3],
+            None,
+            &mut work,
+        )
+        .unwrap();
+    assert!(!points.is_empty());
+    assert!(
+        points
+            .iter()
+            .all(|point| point.x >= 71.0 && point.y >= 69.0)
+    );
 }
 
 #[test]
@@ -49,7 +102,9 @@ fn visits_placements_touching_the_offset_point() {
         index: 0,
         cell: 2.0,
         gaps: &[Spacing::default()],
+        source_spacing: &[],
         minimizing_self: true,
+        fixed_origin: None,
     };
     let mut candidates = Vec::new();
     search
@@ -72,7 +127,9 @@ fn cross_search<'a>(nodes: &'a [NodeGeometry], gaps: &'a [Spacing]) -> Candidate
         index: 4,
         cell: 50.0,
         gaps: &gaps[..nodes.len()],
+        source_spacing: &[],
         minimizing_self: true,
+        fixed_origin: None,
     }
 }
 
@@ -87,14 +144,14 @@ fn finds_the_closest_unoccupied_distance_with_connected_spacing() {
     let search = cross_search(&nodes, &gaps);
     for (x, y, distance) in [(0.0, 0.0, 0), (100.0, 100.0, 4), (100.0, 200.0, 3)] {
         assert_eq!(
-            search.nearest_distance(Point { x, y }, &mut work),
+            search.nearest_distance(Point { x, y }, None, &mut work),
             Ok(distance)
         );
     }
     nodes.push(node(6, 100.0, 100.0, 50.0));
     let search = cross_search(&nodes, &gaps);
     assert_eq!(
-        search.nearest_distance(Point { x: 100.0, y: 100.0 }, &mut work),
+        search.nearest_distance(Point { x: 100.0, y: 100.0 }, None, &mut work),
         Ok(4)
     );
 }
@@ -107,14 +164,14 @@ fn finds_the_closest_unoccupied_distance_without_connections() {
     let search = cross_search(&nodes, &gaps);
     for (x, y, distance) in [(0.0, 0.0, 0), (100.0, 100.0, 0), (100.0, 200.0, 1)] {
         assert_eq!(
-            search.nearest_distance(Point { x, y }, &mut work),
+            search.nearest_distance(Point { x, y }, None, &mut work),
             Ok(distance)
         );
     }
     nodes.push(node(6, 100.0, 100.0, 50.0));
     let search = cross_search(&nodes, &gaps);
     assert_eq!(
-        search.nearest_distance(Point { x: 100.0, y: 100.0 }, &mut work),
+        search.nearest_distance(Point { x: 100.0, y: 100.0 }, None, &mut work),
         Ok(3)
     );
 }
@@ -124,7 +181,7 @@ fn sized_placement_candidates_land_on_the_grid() {
     let nodes = cross();
     let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let points = cross_search(&nodes, &[Spacing::default(); 5])
-        .placement_points(Point { x: 100.0, y: 100.0 }, 1, &[], &mut work)
+        .placement_points(Point { x: 100.0, y: 100.0 }, 1, &[], None, &mut work)
         .unwrap();
     assert_eq!(points.len(), 24);
     assert!(
@@ -320,8 +377,8 @@ fn framed_hub_research_preserves_source_costs_through_the_full_sized_phase() {
         nears: Vec<Vec<usize>>,
         herds: Vec<Option<HerdSide>>,
         frame_ids: Vec<i64>,
-        descendants: Vec<crate::sizeless::FrameDescendant>,
-        abductions: Vec<frames::FrameAbduction>,
+        descendants: Vec<crate::layout_graph::placement_frames::FrameDescendant>,
+        abductions: Vec<FrameAbduction>,
         expected: Vec<NodeGeometry>,
     }
 
@@ -347,4 +404,62 @@ fn framed_hub_research_preserves_source_costs_through_the_full_sized_phase() {
     )
     .unwrap();
     assert_eq!(actual, scope.expected);
+}
+
+#[test]
+fn source_long_distance_tail_uses_numeric_peer_order_and_charges_ineligible_peers() {
+    let mut bodies = [
+        node(10, 0.0, 0.0, 50.0),
+        node(33, 650.0, 510.0, 100.0),
+        node(4, 333.0, 680.0, 40.0),
+        node(2, 700.0, 200.0, 50.0),
+    ];
+    bodies[1].height = 40.0;
+    bodies[2].height = 100.0;
+    bodies[3].height = 20.0;
+    let search = CandidateSearch {
+        bodies: &bodies,
+        index: 0,
+        cell: 100.0,
+        gaps: &[Spacing::default(); 4],
+        source_spacing: &[],
+        minimizing_self: false,
+        fixed_origin: None,
+    };
+    let median = Point { x: 100.0, y: 100.0 };
+    let ranks = [2, 3, 1, 0];
+    let mut base_work = Work::new(100);
+    let base = search
+        .placement_points(median, 0, &ranks, Some(&[]), &mut base_work)
+        .unwrap();
+    let mut tail_work = Work::new(100);
+    let actual = search
+        .placement_points(
+            median,
+            0,
+            &ranks,
+            Some(&[(1, [600, 0]), (2, [0, 700]), (3, [10, 0])]),
+            &mut tail_work,
+        )
+        .unwrap();
+    assert!(actual.starts_with(&base));
+    assert_eq!(tail_work.0.used() - base_work.0.used(), 16);
+    assert_eq!(
+        &actual[base.len()..],
+        &[
+            Point {
+                x: 300.0,
+                y: -100.0
+            },
+            Point {
+                x: 300.0,
+                y: 1500.0
+            },
+            Point { x: 0.0, y: 500.0 },
+            Point {
+                x: 1400.0,
+                y: 500.0
+            },
+        ]
+    );
 }

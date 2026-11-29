@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package engine
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func startupID(id layoutgraph.EntityID) string {
+	return strconv.FormatInt(int64(id), 10)
+}
+
+func startupFixture(kind string) *layoutgraph.Graph {
+	graph := layoutgraph.NewGraph()
+	add := func(parent *layoutgraph.Node, id int, width, height float64) *layoutgraph.Node {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(id), width, height)
+		graph.AddNewNodeToContainer(parent, node)
+		return node
+	}
+	link := func(from, to *layoutgraph.Node, directed bool) {
+		edge := graph.Connect(from, to)
+		edge.ID = layoutgraph.EntityID(100 + len(graph.Edges))
+		if directed {
+			edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+		}
+	}
+	switch kind {
+	case "single":
+		add(nil, 1, 95, 53)
+	case "disconnected-nodes":
+		add(nil, 1, 90, 40)
+		add(nil, 2, 110, 48)
+		add(nil, 3, 90, 42)
+	case "ranked-chain":
+		a := add(nil, 1, 90, 40)
+		b := add(nil, 2, 110, 48)
+		c := add(nil, 3, 95, 42)
+		d := add(nil, 4, 100, 70)
+		link(a, b, true)
+		link(b, c, true)
+		link(c, d, true)
+	case "grouped-fan":
+		a := add(nil, 1, 120, 58)
+		b := add(nil, 2, 74, 37)
+		c := add(nil, 3, 87, 41)
+		link(a, b, true)
+		link(a, c, true)
+	case "nested":
+		container := add(nil, 1, 260, 200)
+		container.ForceHierarchy = true
+		a := add(container, 2, 90, 40)
+		b := add(container, 3, 105, 48)
+		c := add(container, 4, 90, 42)
+		d := add(nil, 5, 100, 70)
+		link(a, b, true)
+		link(b, c, true)
+		link(c, d, true)
+	case "nested-ordinary":
+		frame := add(nil, 1, 251, 213)
+		a := add(frame, 2, 90, 40)
+		b := add(frame, 3, 105, 48)
+		c := add(frame, 4, 90, 42)
+		add(nil, 5, 88, 72)
+		link(a, b, false)
+		link(b, c, false)
+		link(c, a, false)
+	case "external-frame-edge":
+		frame := add(nil, 1, 260, 242)
+		a := add(frame, 2, 80, 42)
+		b := add(frame, 3, 103, 48)
+		c := add(frame, 4, 97, 41)
+		outside := add(nil, 5, 100, 74)
+		link(a, b, false)
+		link(b, c, false)
+		link(c, a, false)
+		link(b, outside, false)
+	case "shared-uncle":
+		frame := add(nil, 1, 260, 242)
+		a := add(frame, 2, 81, 42)
+		b := add(frame, 3, 109, 48)
+		c := add(frame, 4, 99, 41)
+		d := add(frame, 5, 103, 46)
+		e := add(frame, 6, 93, 53)
+		f := add(frame, 7, 83, 45)
+		outside := add(nil, 8, 100, 74)
+		link(a, b, false)
+		link(b, c, false)
+		link(c, a, false)
+		link(d, e, false)
+		link(e, f, false)
+		link(f, d, false)
+		link(b, outside, false)
+		link(c, outside, false)
+		link(e, outside, false)
+	case "ordinary-cycle":
+		a := add(nil, 1, 78, 42)
+		b := add(nil, 2, 102, 46)
+		c := add(nil, 3, 99, 42)
+		d := add(nil, 4, 67, 38)
+		link(a, b, false)
+		link(b, c, false)
+		link(c, a, false)
+		link(a, d, false)
+	case "fixed-cycle", "two-fixed-cycle":
+		a := add(nil, 1, 78, 42)
+		b := add(nil, 2, 102, 46)
+		c := add(nil, 3, 99, 42)
+		d := add(nil, 4, 67, 38)
+		a.FixedTopLeft = geo.NewPoint(-31.5, 42.25)
+		if kind == "two-fixed-cycle" {
+			c.FixedTopLeft = geo.NewPoint(310.75, 75.5)
+		}
+		link(a, b, false)
+		link(b, c, false)
+		link(c, d, false)
+		link(d, a, false)
+	case "fixed-frame":
+		frame := add(nil, 1, 260, 240)
+		frame.FixedTopLeft = geo.NewPoint(251.5, 182.25)
+		outside := add(nil, 2, 98, 60)
+		outside.FixedTopLeft = geo.NewPoint(100, 90)
+		a := add(frame, 3, 90, 44)
+		b := add(frame, 4, 96, 41)
+		c := add(frame, 5, 102, 54)
+		link(a, b, false)
+		link(b, c, false)
+		link(c, a, false)
+		link(b, outside, false)
+	}
+	return graph
+}
+
+func startupInput(graph *layoutgraph.Graph) map[string]any {
+	nodes := []map[string]any{}
+	edges := []map[string]any{}
+	containers := [][2]any{}
+	for _, node := range graph.Nodes {
+		var parent any
+		if node.Container != nil {
+			parent = node.Container.ID
+		}
+		nodes = append(nodes, map[string]any{
+			"id": node.ID, "parent": parent, "fixed": node.FixedTopLeft != nil, "fixedPoint": node.FixedTopLeft, "topLeft": nil,
+			"width": node.Width, "height": node.Height, "table": false,
+			"isContainer": node.IsContainer(), "forceHierarchy": node.ForceHierarchy,
+			"nears": []int{}, "active": true, "ownsGraph": true,
+		})
+	}
+	for _, edge := range graph.Edges {
+		edges = append(edges, map[string]any{
+			"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID,
+			"arrows": [2]layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
+		})
+	}
+	for container, children := range graph.Containers {
+		var id any
+		if container != nil {
+			id = container.ID
+		}
+		childIDs := []layoutgraph.EntityID{}
+		for _, child := range children {
+			childIDs = append(childIDs, child.ID)
+		}
+		containers = append(containers, [2]any{id, childIDs})
+	}
+	return map[string]any{
+		"nodes": nodes, "edges": edges, "containers": containers, "sequences": []int{},
+		"rootHierarchy": graph.IsRootHierarchy, "extractOnly": false,
+	}
+}
+
+func startupState(p *pipeline) map[string]any {
+	graph := p.graph
+	nodes := []map[string]any{}
+	edges := [][3]string{}
+	for _, node := range graph.Nodes {
+		var level, position any
+		if node.TopLeft != nil {
+			position = node.TopLeft
+		}
+		if node.Hierarchy != nil {
+			if rank, ok := node.Hierarchy.Levels()[node]; ok {
+				level = rank
+			}
+		}
+		nodes = append(nodes, map[string]any{
+			"id": startupID(node.ID), "width": node.Width, "height": node.Height,
+			"position": position, "level": level,
+		})
+	}
+	for _, edge := range graph.Edges {
+		edges = append(edges, [3]string{startupID(edge.ID), startupID(edge.From.ID), startupID(edge.To.ID)})
+	}
+	row := func(owner *layoutgraph.Node, members []*layoutgraph.Node) [2]any {
+		ids := []string{}
+		for _, member := range members {
+			ids = append(ids, startupID(member.ID))
+		}
+		return [2]any{startupID(owner.ID), ids}
+	}
+	clusters := [][2]any{}
+	for vessel, cluster := range graph.Clusters {
+		clusters = append(clusters, row(vessel, cluster.Nodes))
+	}
+	hubs := [][2]any{}
+	for node, spokes := range graph.Hubs {
+		hubs = append(hubs, row(node, spokes))
+	}
+	byID := func(a, b [2]any) int { return cmp.Compare(a[0].(string), b[0].(string)) }
+	slices.SortFunc(clusters, byID)
+	slices.SortFunc(hubs, byID)
+	return map[string]any{
+		"nodes": nodes, "edges": edges, "clusters": clusters, "hubs": hubs,
+		"nextRandom":          strconv.FormatInt(p.random.Int63(), 10),
+		"nextHierarchyRandom": strconv.FormatInt(p.hierarchyPlacement.Random.Int63(), 10),
+	}
+}
+
+func traceStartup(t *testing.T, fixture string, seed int64, name string, stages int) {
+	graph := startupFixture(fixture)
+	request := map[string]any{"graph": startupInput(graph), "seed": seed, "stages": name}
+	pipeline := newPipeline(graph, seed, false)
+	pipeline.stages = defaultPipelineStages[:stages]
+	if err := pipeline.runAllStages(t.Context()); err != nil {
+		t.Fatalf("%s/%d/%s: %v", fixture, seed, name, err)
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name":  fmt.Sprintf("%s/%d/%s", fixture, seed, name),
+		"input": request, "expected": startupState(pipeline),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_STARTUP %s\n", packet)
+}
+
+func TestPilotSourceStartup(t *testing.T) {
+	for _, fixture := range []string{"ranked-chain", "grouped-fan", "nested", "ordinary-cycle"} {
+		for _, seed := range []int64{1, 2} {
+			for index, name := range []string{"Trees", "Hierarchies", "Clusters", "Hubs"} {
+				traceStartup(t, fixture, seed, name, 4+index)
+			}
+		}
+	}
+	for _, fixture := range []string{"single", "disconnected-nodes", "ranked-chain", "ordinary-cycle", "nested", "nested-ordinary", "external-frame-edge", "shared-uncle", "grouped-fan", "fixed-cycle", "two-fixed-cycle", "fixed-frame"} {
+		for _, seed := range []int64{1, 2} {
+			traceStartup(t, fixture, seed, "Placed", 8)
+			traceStartup(t, fixture, seed, "Swapped", 9)
+			traceStartup(t, fixture, seed, "Transposed", 10)
+			traceStartup(t, fixture, seed, "Aligned", 11)
+			traceStartup(t, fixture, seed, "GapNormalized", 12)
+			traceStartup(t, fixture, seed, "ClustersOptimized", 14)
+			traceStartup(t, fixture, seed, "Balanced", 16)
+			traceStartup(t, fixture, seed, "Equidistant", 17)
+			traceStartup(t, fixture, seed, "Packed", 19)
+			traceStartup(t, fixture, seed, "GroupsRestored", 20)
+			traceStartup(t, fixture, seed, "Rescaled", 21)
+		}
+	}
+}

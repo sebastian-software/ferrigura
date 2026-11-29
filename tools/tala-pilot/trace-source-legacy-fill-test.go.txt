@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"errors"
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type legacyFillWitness struct {
+	digest                uint64
+	calls, limits, points int
+}
+
+func newLegacyFillWitness() *legacyFillWitness {
+	return &legacyFillWitness{digest: 0xcbf29ce484222325}
+}
+
+func (w *legacyFillWitness) add(words ...uint64) {
+	for _, word := range words {
+		w.digest = (w.digest ^ word) * 0x100000001b3
+	}
+}
+
+func (w *legacyFillWitness) point(point *geo.Point) {
+	if point == nil {
+		w.add(0)
+	} else {
+		w.add(1, math.Float64bits(point.X), math.Float64bits(point.Y))
+	}
+}
+
+func legacyFillFlag(value bool) uint64 {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+func (w *legacyFillWitness) start(trial int, optim *sizedOptimizer, node *layoutgraph.Node, limit uint64) {
+	graph := optim.g
+	w.add(uint64(trial), uint64(len(graph.Nodes)), uint64(len(graph.Edges)),
+		math.Float64bits(optim.cellSize), uint64(node.ID), limit)
+	w.point(optim.fixedOrigin)
+	for _, n := range graph.Nodes {
+		w.add(uint64(n.ID), math.Float64bits(n.Width), math.Float64bits(n.Height))
+		w.point(n.TopLeft)
+	}
+	for _, edge := range graph.Edges {
+		w.add(uint64(edge.From.ID), uint64(edge.To.ID), uint64(edge.MinWidth), uint64(edge.MinHeight))
+	}
+	requirements := node.LongDistanceNeighborRequirements
+	w.add(legacyFillFlag(node.HerdAssignment != nil), legacyFillFlag(requirements != nil), uint64(len(requirements)))
+	for _, n := range graph.Nodes {
+		if requirement, ok := requirements[n]; ok {
+			w.add(uint64(n.ID), uint64(requirement.EdgeCount), uint64(requirement.MaxWidth), uint64(requirement.MaxHeight))
+		}
+	}
+}
+
+func (w *legacyFillWitness) record(call int, median *geo.Point, distance float64, minimizeSelf bool, points []geo.Point, scratch *placementPointsScratch, work uint64, err error) {
+	var status uint64
+	if errors.Is(err, limits.ErrOptimizationResourceLimit) {
+		status = 1
+		w.limits++
+	} else if err != nil {
+		panic(err)
+	}
+	w.calls++
+	w.points += len(points)
+	w.add(uint64(call), math.Float64bits(distance), legacyFillFlag(minimizeSelf), work, status, uint64(len(points)))
+	w.point(median)
+	for _, p := range points {
+		w.add(math.Float64bits(p.X), math.Float64bits(p.Y))
+	}
+	w.add(uint64(scratch.seenCount))
+}
+
+func (w *legacyFillWitness) report(trial int) {
+	fmt.Printf("TALA_SOURCE_LEGACY_FILL %d calls=%d limited=%d points=%d digest=%016x\n",
+		trial, w.calls, w.limits, w.points, w.digest)
+}

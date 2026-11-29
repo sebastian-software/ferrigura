@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type eqBody struct {
+	x, y, w, h float64
+	parent     int
+	id         int64
+	fixed      bool
+}
+
+type eqFixture struct {
+	nodes        []eqBody
+	edges, nears [][2]int
+	cell         float64
+	noRows       bool
+}
+
+type eqWorkKey struct{}
+type eqStageWork struct {
+	positions, reach *int64
+	commits          int
+}
+
+func observeSourceEqCommit(ctx context.Context) {
+	if trace, ok := ctx.Value(eqWorkKey{}).(*eqStageWork); ok {
+		trace.commits++
+	}
+}
+
+func observeSourceEqWork(ctx context.Context, stage string, units int64) {
+	if trace, ok := ctx.Value(eqWorkKey{}).(*eqStageWork); ok {
+		if stage == "position" {
+			trace.positions = &units
+		} else {
+			trace.reach = &units
+		}
+	}
+}
+
+type eqPoll struct {
+	context.Context
+	polls, cancel int
+	cancelReach   bool
+}
+
+func (c *eqPoll) Err() error {
+	c.polls++
+	if c.cancel > 0 && c.polls >= c.cancel {
+		return context.Canceled
+	}
+	if c.cancelReach {
+		var stack [48]uintptr
+		count := runtime.Callers(1, stack[:])
+		frames := runtime.CallersFrames(stack[:count])
+		for {
+			frame, more := frames.Next()
+			if strings.Contains(frame.Function, "reachableNodesGuarded") {
+				c.cancel = c.polls
+				return context.Canceled
+			}
+			if !more {
+				break
+			}
+		}
+	}
+	return nil
+}
+
+func eqBits(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+
+func observeSourceEquidistance(
+	t *testing.T, name string, fixture eqFixture, maximum int64, cancel int, signal, cancelReach bool,
+) {
+	t.Helper()
+	g := layoutgraph.NewGraph()
+	g.CellSize = fixture.cell
+	nodes := []*layoutgraph.Node{}
+	for index, b := range fixture.nodes {
+		id := b.id
+		if id == 0 {
+			id = int64(index + 1)
+		}
+		n := layoutgraph.NewNode(layoutgraph.EntityID(id), b.w, b.h)
+		n.TopLeft = geo.NewPoint(b.x, b.y)
+		if b.fixed {
+			n.FixedTopLeft = geo.NewPoint(0, 0)
+		}
+		var parent *layoutgraph.Node
+		if b.parent >= 0 {
+			parent = nodes[b.parent]
+		}
+		if fixture.noRows {
+			g.AddNodeUnchecked(n)
+		} else {
+			g.AddNewNodeToContainer(parent, n)
+		}
+		nodes = append(nodes, n)
+	}
+	rawEdges := []map[string]any{}
+	for slot, pair := range fixture.edges {
+		e := g.Connect(nodes[pair[0]], nodes[pair[1]])
+		e.ID = layoutgraph.EntityID(1000 + slot)
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		rawEdges = append(rawEdges, map[string]any{"id": e.ID, "from": e.From.ID, "to": e.To.ID, "arrows": [2]string{"", string(e.TargetArrowhead)}})
+	}
+	for _, pair := range fixture.nears {
+		nodes[pair[0]].AddNear(nodes[pair[1]])
+	}
+
+	rawNodes := []map[string]any{}
+	containers := [][2]any{}
+	for i, n := range nodes {
+		var parent any
+		if n.Container != nil {
+			parent = n.Container.ID
+		}
+		nears := []layoutgraph.EntityID{}
+		for _, peer := range nodes {
+			if _, is := n.Nears[peer]; is {
+				nears = append(nears, peer.ID)
+			}
+		}
+		rawNodes = append(rawNodes, map[string]any{
+			"id": n.ID, "parent": parent, "topLeft": [2]float64{n.TopLeft.X, n.TopLeft.Y}, "fixed": fixture.nodes[i].fixed,
+			"width": n.Width, "height": n.Height, "table": false, "isContainer": n.IsContainer(),
+			"forceHierarchy": false, "nears": nears, "active": true, "ownsGraph": true,
+		})
+	}
+	for _, n := range append([]*layoutgraph.Node{nil}, nodes...) {
+		if children, ok := g.Containers[n]; ok {
+			var id any
+			if n != nil {
+				id = n.ID
+			}
+			members := []layoutgraph.EntityID{}
+			for _, child := range children {
+				members = append(members, child.ID)
+			}
+			containers = append(containers, [2]any{id, members})
+		}
+	}
+
+	trace := &eqStageWork{}
+	counter := &eqPoll{Context: context.Background(), cancel: cancel, cancelReach: cancelReach}
+	var ctx context.Context = counter
+	if signal {
+		done, release := context.WithCancel(context.Background())
+		defer release()
+		ctx = done
+	}
+	ctx = context.WithValue(ctx, eqWorkKey{}, trace)
+	guard, err := limits.NewWorkGuard(ctx, "SourceEquidistanceWitness", maximum)
+	var used any
+	var changed bool
+	if err == nil {
+		changed, err = Equidistance(layoutgraph.ContextWithTransactionWorkGuard(ctx, guard), g)
+		used = guard.Used()
+	}
+	status := "ok"
+	if err != nil {
+		switch {
+		case errors.Is(err, context.Canceled):
+			status = "cancelled"
+		case strings.Contains(err.Error(), "exceeds limit"):
+			status = "limit"
+		default:
+			status = "invalid"
+		}
+	}
+	if cancelReach && (trace.reach == nil || *trace.reach != 64 || status != "cancelled") {
+		t.Fatalf("source reachability interruption did not reach the first 64-unit poll: %v (%v)", trace, err)
+	}
+	var cancelAt any
+	if counter.cancel > 0 {
+		cancelAt = counter.cancel
+	}
+	body := [][4]string{}
+	outNodes := []int{}
+	for i, n := range nodes {
+		body = append(body, [4]string{eqBits(n.TopLeft.X), eqBits(n.TopLeft.Y), eqBits(n.Width), eqBits(n.Height)})
+		outNodes = append(outNodes, i)
+	}
+	outEdges := []int{}
+	for _, e := range g.Edges {
+		outEdges = append(outEdges, int(e.ID)-1000)
+	}
+	costs := g.RoutingCosts()
+	encoded, err := json.Marshal(map[string]any{
+		"name": name, "commits": trace.commits,
+		"input": map[string]any{
+			"graph":    map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+			"cellSize": fixture.cell, "limit": maximum, "cancelAt": cancelAt, "signal": signal,
+		},
+		"expected": map[string]any{
+			"status": status, "changed": changed, "transactionWork": used, "positionWork": trace.positions, "reachWork": trace.reach,
+			"polls": counter.polls, "bodies": body, "costs": [3]string{eqBits(costs.Turn), eqBits(costs.Crossing), eqBits(costs.NonCenterPort)},
+			"cached": g.EdgeLengthCacheEntries(), "nodes": outNodes, "edges": outEdges,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_EQUIDISTANCE " + string(encoded))
+}
+
+func TestPilotSourceEquidistance(t *testing.T) {
+	node := func(x, y, w, h float64) eqBody { return eqBody{x: x, y: y, w: w, h: h, parent: -1} }
+	centered := eqFixture{nodes: []eqBody{node(0, 0, 40, 40), node(120, 0, 40, 40), node(240, 0, 40, 40)}, edges: [][2]int{{0, 1}, {1, 2}}}
+	offset := eqFixture{cell: 40, nodes: []eqBody{node(0, 0, 40, 40), node(240, 0, 40, 40), node(620, 0, 40, 40)}, edges: [][2]int{{0, 1}, {1, 2}}}
+	vertical := offset
+	vertical.nodes = append([]eqBody{}, offset.nodes...)
+	for i := range vertical.nodes {
+		vertical.nodes[i].x, vertical.nodes[i].y = vertical.nodes[i].y, vertical.nodes[i].x
+	}
+	fractional := eqFixture{
+		cell:  55,
+		nodes: []eqBody{node(-290.125, 0.25, 43, 58), node(-120.5, 10.125, 47.5, 31.5), node(830.55, 9.5, 69.5, 33.75)},
+		edges: [][2]int{{0, 1}, {1, 2}},
+	}
+	withBranch := offset
+	withBranch.nodes = append(append([]eqBody{}, offset.nodes...), node(240, -170, 40, 40), node(240, -350, 40, 40), node(245, -550, 40, 40))
+	withBranch.edges = append(append([][2]int{}, offset.edges...), [2]int{1, 3}, [2]int{3, 4})
+	withBranch.nears = [][2]int{{4, 5}}
+	withFixedBranch := withBranch
+	withFixedBranch.nodes = append([]eqBody{}, withBranch.nodes...)
+	withFixedBranch.nodes[4].fixed = true
+	crossFrame := eqFixture{
+		cell: 40,
+		nodes: []eqBody{
+			node(-600, -100, 250, 230), node(-555, 27, 45, 40),
+			node(-150, -90, 250, 210), node(-101, 29, 40, 40),
+			node(715, -85, 250, 220), node(770, 31, 42, 40),
+		},
+		edges: [][2]int{{1, 3}, {3, 5}},
+	}
+	crossFrame.nodes[1].parent = 0
+	crossFrame.nodes[3].parent = 2
+	crossFrame.nodes[5].parent = 4
+
+	for _, profile := range []struct {
+		name    string
+		fixture eqFixture
+	}{
+		{"centered", centered}, {"offset", offset}, {"vertical", vertical}, {"fractional", fractional},
+		{"connected-near", withBranch}, {"fixed-branch", withFixedBranch}, {"cross-frame", crossFrame},
+	} {
+		observeSourceEquidistance(t, profile.name, profile.fixture, limits.MaxTransactionWorkUnits, 0, false, false)
+		observeSourceEquidistance(t, profile.name+"-signal", profile.fixture, limits.MaxTransactionWorkUnits, 0, true, false)
+	}
+	for _, at := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 30, 45, 55, 75, 100, 125, 150, 200, 250, 350, 450, 550, 750, 950, 1200, 1500, 2100, 3000} {
+		observeSourceEquidistance(t, fmt.Sprintf("branch-cancel-%d", at), withBranch, limits.MaxTransactionWorkUnits, at, false, false)
+	}
+	for _, limit := range []int64{0, 1, 20, 40, 60, 100, 180, 250, 350, 550, 1000, 2000, 5000} {
+		observeSourceEquidistance(t, fmt.Sprintf("cross-frame-cap-%d", limit), crossFrame, limit, 0, false, false)
+	}
+	long := eqFixture{
+		nodes:  []eqBody{node(0, 0, 10, 10), node(-30, 0, 10, 10), node(30, 0, 10, 10), node(0, -30, 10, 10)},
+		edges:  [][2]int{{0, 1}, {0, 2}, {0, 3}},
+		noRows: true,
+	}
+	previous := 3
+	for i := range 130 {
+		b := node(0, float64(-50-i*20), 10, 10)
+		b.id = int64(10 + i)
+		long.nodes = append(long.nodes, b)
+		long.edges = append(long.edges, [2]int{previous, i + 4})
+		previous = i + 4
+	}
+	observeSourceEquidistance(t, "named-mid-reachability-cancellation", long, limits.MaxTransactionWorkUnits, 0, false, true)
+}

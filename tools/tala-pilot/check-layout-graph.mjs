@@ -50,6 +50,7 @@ for (const file of measuredFiles) {
   for (const [command, expected] of [
     ['--translate', translated],
     ['--prescale', prescaled],
+    ['--source-prescale', prescaled],
   ]) {
     const result = execFileSync(resolve(values.rust), [command], { ...options, input });
     assert.deepEqual(JSON.parse(result), expected, `${name}: ${command} differs from Go`);

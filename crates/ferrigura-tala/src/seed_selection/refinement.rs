@@ -86,7 +86,7 @@ fn try_candidate<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seed_selection::LayoutScore;
+    use crate::quality::LayoutScore;
     use std::cell::Cell;
 
     fn candidate<T>(payload: T, penalty: f64, area: f64) -> Scored<T> {

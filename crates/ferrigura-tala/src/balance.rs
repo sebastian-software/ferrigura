@@ -9,12 +9,13 @@
 
 use std::collections::HashSet;
 
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 mod crossings;
 mod fixed_ports;
-pub(crate) use crossings::{collinear_overlap, non_shared_crossing};
+pub(crate) use crossings::{collinear_overlap, non_shared_crossing, non_shared_crossing_by};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use fixed_ports::balance_positioned_routes_with_clusters;
 pub use fixed_ports::{PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes};
 
@@ -255,6 +256,7 @@ pub fn balance_routes(graph: &Graph, layout: &mut Layout) -> Result<(), Error> {
     balance_routes_with_work_limit(graph, layout, MAX_REVERSAL_WORK)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn balance_routes_with_tree_edges(
     graph: &Graph,
     layout: &mut Layout,
@@ -290,6 +292,7 @@ fn balance_routes_with_work_limit(
     )
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn balance_translated(
     graph: &crate::layout_graph::LayoutGraph,
     layout: &mut Layout,
@@ -321,64 +324,6 @@ pub(crate) fn balance_translated(
         },
         MAX_REVERSAL_WORK,
     )
-}
-
-pub(crate) fn balance_selected(
-    nodes: &[NodeGeometry],
-    paths: &mut [Vec<Point>],
-    selected: &[bool],
-    requested: &[usize],
-    work: &mut usize,
-) -> Result<(), Error> {
-    let mut locked = selected
-        .iter()
-        .enumerate()
-        .filter_map(|(index, &moving)| (!moving).then_some(index))
-        .collect::<Vec<_>>();
-    let mut regular = Vec::with_capacity(requested.len());
-    for &index in requested {
-        let points = &paths[index];
-        if points.len() < 2 {
-            return Err(Error::InvalidGraph);
-        }
-        if one_pixel_alignment(points) {
-            locked.push(index);
-        } else {
-            regular.push(index);
-        }
-    }
-    let modes = [
-        vec![RouteMode::Locked; locked.len()],
-        vec![RouteMode::Ordinary; regular.len()],
-    ]
-    .concat();
-    locked.extend(regular);
-    let mut layout = Layout {
-        nodes: nodes.to_vec(),
-        edges: locked
-            .iter()
-            .map(|&index| EdgeGeometry {
-                id: String::new(),
-                points: std::mem::take(&mut paths[index]),
-                label: None,
-            })
-            .collect(),
-    };
-    validate_geometry(&layout)?;
-    run_balance(
-        &layout.nodes,
-        &mut layout.edges,
-        &modes,
-        ClusterBalance::default(),
-        &mut BalanceWork {
-            rail: work,
-            independent_reversal: None,
-        },
-    )?;
-    for (index, edge) in locked.into_iter().zip(layout.edges) {
-        paths[index] = edge.points;
-    }
-    Ok(())
 }
 
 fn cluster_edges(

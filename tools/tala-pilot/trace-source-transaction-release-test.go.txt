@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+)
+
+func observeReleasedClone(g *Graph, geometrySpare, overlapSpare int) {
+	geometry := make([][5]string, 0, len(g.Nodes))
+	for _, node := range g.Nodes {
+		geometry = append(geometry, releasedGeometry(node.ID, node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height))
+	}
+	emitSourceTransactionRelease("clone", geometrySpare, overlapSpare, geometry)
+}
+
+func observeReleasedTransaction(seed int64, round int, work int64, state *GraphState) {
+	active := make([][5]string, 0, len(state.originalNodes))
+	for i, node := range state.originalNodes {
+		body := state.originalGeometry[i].geometry
+		active = append(active, releasedGeometry(node.ID, body.topLeft.value.X, body.topLeft.value.Y, body.width, body.height))
+	}
+	stored := make([][5]string, 0, len(state.slots.entries))
+	for _, entry := range state.slots.entries {
+		body := entry.geometry
+		stored = append(stored, releasedGeometry(entry.node.ID, body.topLeft.value.X, body.topLeft.value.Y, body.width, body.height))
+	}
+	slices.SortFunc(stored, func(a, b [5]string) int { return cmp.Compare(a[0], b[0]) })
+	set := state.existingOverlaps
+	near, exact := set.maps()
+	emitSourceTransactionRelease("transaction", seed, round, work, active, stored,
+		releasedOverlapPairs(near), releasedOverlapPairs(exact), set.nearKeys, set.nearRefs)
+}
+
+func releasedGeometry(id EntityID, x, y, width, height float64) [5]string {
+	entry := [5]string{fmt.Sprint(id)}
+	for i, value := range [4]float64{x, y, width, height} {
+		entry[i+1] = fmt.Sprintf("%016x", math.Float64bits(value))
+	}
+	return entry
+}
+
+func releasedOverlapPairs(pairs map[*Node]map[*Node]struct{}) [][2]EntityID {
+	result := make([][2]EntityID, 0)
+	for from, row := range pairs {
+		for to := range row {
+			if from.ID < to.ID {
+				result = append(result, [2]EntityID{from.ID, to.ID})
+			}
+		}
+	}
+	slices.SortFunc(result, func(a, b [2]EntityID) int {
+		if first := cmp.Compare(a[0], b[0]); first != 0 {
+			return first
+		}
+		return cmp.Compare(a[1], b[1])
+	})
+	return result
+}
+
+func emitSourceTransactionRelease(fields ...any) {
+	line, err := json.Marshal(fields)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_SOURCE_TRANSACTION_RELEASE %s\n", line)
+}

@@ -10,41 +10,85 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+pub(crate) use crate::geometry::placement_precision_compare as precision_compare;
 use crate::go_rand::GoRand;
 use crate::initialize::{
     Cell, Grid, GridDirection, GridDirections, Neighbor, edge_cost, initialize_for_seed,
     near_distance, placement_adjacency, preferred_direction,
 };
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::{Error, Graph};
+#[cfg(any(test, feature = "oracle-probes"))]
+use crate::{Layout, NodeGeometry};
 
 mod compaction;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod dejitter;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod direct;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod measured;
+mod optimizer_median;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod refinement;
+mod scorer_input;
 mod sized_candidates;
 mod sized_cost;
-mod transition;
 
+mod transition;
+pub(crate) use transition::SourceAdjacentGap;
+
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::direct::{direct_flat_component_for_trial, directed_mirror_axes};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::refinement::{
     CompoundGroups, CompoundProximity, CompoundSwapCheckpoint, optimize_local_clusters,
     refine_compound,
 };
+pub use self::sized_candidates::source;
+pub(crate) use self::sized_candidates::{
+    MAX_PLACEMENT_CANDIDATES, checked_offsets::CheckedOffsets,
+};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::sized_candidates::{ScopedCosts, optimize_scoped_bodies};
+#[cfg(test)]
+pub(crate) use self::sized_cost::CommonUncle;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::transition::clear_rotated_scope;
+use crate::Point;
 
-#[derive(Clone, Copy)]
-pub(crate) struct HerdFence {
-    pub side: crate::layout_graph::HerdSide,
-    pub coordinate: f64,
+pub use crate::placement::combine_flat_components;
+
+/// Repack positioned components using the packing module.
+///
+/// # Errors
+/// Returns an error when the input geometry or packing work is invalid.
+#[cfg(any(test, feature = "oracle-probes"))]
+pub fn repack_flat_components(
+    graph: &Graph,
+    bodies: &mut [NodeGeometry],
+    authored_order: &[usize],
+) -> Result<(), Error> {
+    crate::placement::repack::repack_flat_components(graph, bodies, authored_order)
 }
 
-pub use crate::placement::{combine_flat_components, repack_flat_components, repack_flat_routes};
+/// Repack positioned components together with their completed routes.
+///
+/// # Errors
+/// Returns an error when the input routes or packing work is invalid.
+#[cfg(any(test, feature = "oracle-probes"))]
+pub fn repack_flat_routes(
+    graph: &Graph,
+    layout: &mut Layout,
+    authored_order: &[usize],
+) -> Result<(), Error> {
+    crate::placement::repack::repack_flat_routes(graph, layout, authored_order)
+}
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::dejitter::dejitter_compound_routes_in_order;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use self::{
     dejitter::{
         dejitter as dejitter_flat_routes, dejitter_compound_routes,
@@ -57,20 +101,24 @@ pub use self::{
         sized_phase_from_measurements, sized_transition_from_measurements,
     },
     refinement::{RefinementSnapshot, refine_flat_component, refinement_snapshots},
+};
+pub use self::{
     sized_candidates::{
-        FrameAbduction, FrameScoring, RelativeBody, SizedCandidates, SizedStep,
-        first_sized_candidates, first_sized_candidates_with_frames, first_sized_compaction,
-        first_sized_edge_costs, first_sized_frame_edge_costs, first_sized_move, first_sized_pass,
+        FrameScoring, SizedCandidates, SizedStep, first_sized_candidates,
+        first_sized_candidates_with_frames, first_sized_compaction, first_sized_edge_costs,
+        first_sized_frame_edge_costs, first_sized_move, first_sized_pass,
         first_sized_pass_with_proximity, optimize_sized_frames, optimize_sized_phase,
         optimize_sized_with_proximity, sized_phase_snapshots,
     },
-    sized_cost::FrameDescendant,
     transition::{transition_to_sized, transition_with_nears},
 };
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use refinement::Stage as RefinementStage;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use refinement::{
     ClusterMember, ClusterRefinement, RefinementTopology, refine_component,
 };
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use sized_candidates::{
     first_sized_candidates_with_clusters, optimize_sized_with_cluster_candidates,
     sized_phase_snapshots_with_clusters,
@@ -90,7 +138,6 @@ const ITERATIONS_PER_SQRT_NODE: f64 = 90.0;
 const COMPACTION_ITERATION: usize = 9;
 const MAX_OPTIMIZATION_WORK: u64 = crate::limits::MAX_OPTIMIZATION_WORK_UNITS;
 const MAX_SEARCH_DISTANCE: i32 = 100;
-const PRECISION: f64 = 0.0001;
 
 struct Work(crate::limits::OptimizationWorkGuard<'static>);
 
@@ -110,6 +157,12 @@ impl Work {
             self.0.add(count)
         };
         result.map_err(|_| Error::WorkLimit)
+    }
+}
+
+impl sized_cost::ScoreWork for Work {
+    fn charge(&mut self, units: usize) -> Result<(), Error> {
+        self.add(units)
     }
 }
 
@@ -212,14 +265,41 @@ struct GridCost<'a> {
     adjacency: &'a [Vec<Neighbor>],
     nears: &'a [Vec<usize>],
     common_uncles: &'a [Vec<usize>],
+    #[cfg(test)]
+    source_common_uncles: &'a [Vec<CommonUncle>],
+    placement_limits: &'a [GridPlacementLimit],
     measured: &'a [crate::Node],
     directions: GridDirections<'a>,
     penalize_direction: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct GridPlacementLimit {
+    pub fixed: Option<Point>,
+    pub anchor: Option<usize>,
+    pub in_tree: bool,
+}
+
 impl GridCost<'_> {
     fn nears(&self, node: usize) -> &[usize] {
         self.nears.get(node).map_or(&[], Vec::as_slice)
+    }
+
+    fn movable(&self, node: usize) -> bool {
+        self.placement_limits
+            .get(node)
+            .is_none_or(|entry| entry.fixed.is_none() && !entry.in_tree)
+            && (!self.adjacency[node].is_empty() || !self.nears(node).is_empty())
+    }
+
+    fn fixed_origin(&self, node: usize, positions: &[Cell], cell: f64) -> Option<Point> {
+        let anchor = self.placement_limits.get(node)?.anchor?;
+        let fixed = self.placement_limits[anchor].fixed?;
+        let (x, y) = positions[anchor];
+        Some(Point {
+            x: (f64::from(x) - fixed.x) / cell,
+            y: (f64::from(y) - fixed.y) / cell,
+        })
     }
 
     fn score(&self, positions: &[Cell], node: usize, work: &mut Work) -> Result<f64, Error> {
@@ -233,6 +313,8 @@ impl GridCost<'_> {
             links: &self.adjacency[node],
             nears: self.nears(node),
             common_uncles: self.common_uncles.get(node).map(Vec::as_slice),
+            #[cfg(test)]
+            source_common_uncles: self.source_common_uncles.get(node).map(Vec::as_slice),
             measured: self.measured,
             direction: self.directions.at(node),
             penalize_direction: self.penalize_direction,
@@ -245,6 +327,8 @@ struct GridNodeCost<'a> {
     links: &'a [Neighbor],
     nears: &'a [usize],
     common_uncles: Option<&'a [usize]>,
+    #[cfg(test)]
+    source_common_uncles: Option<&'a [CommonUncle]>,
     measured: &'a [crate::Node],
     direction: GridDirection,
     penalize_direction: bool,
@@ -280,24 +364,24 @@ impl GridNodeCost<'_> {
             .reduce(f64::min)
             .unwrap_or(0.0);
         let mut total = edges + gap;
+        let geometry = |index| {
+            let node: &crate::Node = &self.measured[index];
+            let (x, y) = at(index);
+            let origin = crate::Point {
+                x: f64::from(x),
+                y: f64::from(y),
+            };
+            (
+                sized_cost::Bounds::rectangle(origin, node.width, node.height),
+                [node.width, node.height],
+            )
+        };
+        #[cfg(test)]
+        if let Some(siblings) = self.source_common_uncles {
+            return Ok(total + sized_cost::source_uncle_penalty(siblings, 1.0, geometry, work)?);
+        }
         if let Some(siblings) = self.common_uncles {
-            total += sized_cost::uncle_penalty(
-                siblings,
-                1.0,
-                |index| {
-                    let node = &self.measured[index];
-                    let (x, y) = at(index);
-                    let origin = crate::Point {
-                        x: f64::from(x),
-                        y: f64::from(y),
-                    };
-                    (
-                        sized_cost::Bounds::rectangle(origin, node.width, node.height),
-                        [node.width, node.height],
-                    )
-                },
-                work,
-            )?;
+            total += sized_cost::uncle_penalty(siblings, 1.0, geometry, work)?;
         }
         Ok(total)
     }
@@ -312,7 +396,70 @@ fn run_with_nears(
     common_uncles: &[Vec<usize>],
     vessels: &[Option<Arrangement>],
 ) -> Result<PhaseState, Error> {
-    let mut grid = initialize_for_seed(graph, nears, seed, vessels)?;
+    let grid = initialize_for_seed(graph, nears, seed, vessels)?;
+    let adjacency = placement_adjacency(graph)?;
+    let cost = grid_cost(graph, &adjacency, nears, common_uncles, vessels)?;
+    let idle = graph.edges.is_empty() && nears.iter().all(Vec::is_empty);
+    let grid_cell_size = grid.cell_size;
+    run_initialized(
+        grid,
+        GoRand::new(seed),
+        first_pass_only,
+        idle,
+        |positions, action| match action {
+            GridWork::Optimize { temperature, rng } => {
+                optimize_pass(&cost, positions, grid_cell_size, temperature, rng)
+            }
+            GridWork::Compact(axis) => compaction::compact(&cost, positions, axis, ranks),
+        },
+        |_| Ok(()),
+    )
+}
+
+fn grid_cost<'a>(
+    graph: &'a Graph,
+    adjacency: &'a [Vec<Neighbor>],
+    nears: &'a [Vec<usize>],
+    common_uncles: &'a [Vec<usize>],
+    vessels: &'a [Option<Arrangement>],
+) -> Result<GridCost<'a>, Error> {
+    Ok(GridCost {
+        adjacency,
+        nears,
+        common_uncles,
+        #[cfg(test)]
+        source_common_uncles: &[],
+        placement_limits: &[],
+        measured: &graph.nodes,
+        directions: GridDirections {
+            authored: preferred_direction(graph)?,
+            vessels,
+        },
+        penalize_direction: true,
+    })
+}
+
+enum GridIteration<'a> {
+    BeforeWork,
+    FirstPass(&'a Grid, &'a [Cell]),
+}
+
+enum GridWork<'a> {
+    Optimize {
+        temperature: f64,
+        rng: &'a mut GoRand,
+    },
+    Compact(compaction::Axis),
+}
+
+fn run_initialized(
+    mut grid: Grid,
+    mut rng: GoRand,
+    first_pass_only: bool,
+    idle: bool,
+    mut apply: impl FnMut(&mut [Cell], GridWork<'_>) -> Result<(), Error>,
+    mut checkpoint: impl FnMut(GridIteration<'_>) -> Result<(), Error>,
+) -> Result<PhaseState, Error> {
     let size = f64::from(u32::try_from(grid.nodes.len()).map_err(|_| Error::WorkLimit)?).sqrt();
     let mut temperature = 2.0 * size;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -320,32 +467,29 @@ fn run_with_nears(
     let passes = if first_pass_only { 1 } else { iterations / 2 };
     let iteration_count = u32::try_from(iterations).map_err(|_| Error::WorkLimit)?;
     let cooling = (0.2 / temperature).powf(1.0 / f64::from(iteration_count));
-    let mut rng = GoRand::new(seed);
-    let adjacency = placement_adjacency(graph)?;
-    let cost = GridCost {
-        adjacency: &adjacency,
-        nears,
-        common_uncles,
-        measured: &graph.nodes,
-        directions: GridDirections {
-            authored: preferred_direction(graph)?,
-            vessels,
-        },
-        penalize_direction: true,
-    };
     let mut positions = grid
         .nodes
         .iter()
         .map(|node| (node.x, node.y))
         .collect::<Vec<_>>();
     let mut axis = compaction::Axis::Horizontal;
-    let idle = graph.edges.is_empty() && nears.iter().all(Vec::is_empty);
     for pass in 0..passes {
+        checkpoint(GridIteration::BeforeWork)?;
         if !idle {
-            optimize_pass(&cost, &mut positions, temperature, &mut rng)?;
+            apply(
+                &mut positions,
+                GridWork::Optimize {
+                    temperature,
+                    rng: &mut rng,
+                },
+            )?;
+        }
+        if pass == 0 {
+            checkpoint(GridIteration::FirstPass(&grid, &positions))?;
         }
         if !first_pass_only && pass % COMPACTION_ITERATION == 0 {
-            compaction::compact(&cost, &mut positions, axis, ranks)?;
+            checkpoint(GridIteration::BeforeWork)?;
+            apply(&mut positions, GridWork::Compact(axis))?;
             axis = axis.opposite();
         }
         temperature *= cooling;
@@ -366,15 +510,13 @@ fn run_with_nears(
 fn optimize_pass(
     cost: &GridCost<'_>,
     positions: &mut [Cell],
+    cell_size: f64,
     temperature: f64,
     rng: &mut GoRand,
 ) -> Result<(), Error> {
     let mut work = Work::new(MAX_OPTIMIZATION_WORK);
-    let movable: Vec<_> = cost
-        .adjacency
-        .iter()
-        .enumerate()
-        .map(|(node, links)| !links.is_empty() || !cost.nears(node).is_empty())
+    let movable: Vec<_> = (0..positions.len())
+        .map(|node| cost.movable(node))
         .collect();
     let mut order: Vec<_> = movable
         .iter()
@@ -405,9 +547,11 @@ fn optimize_pass(
             .iter()
             .map(|edge| edge.node)
             .chain(nearby.iter().copied());
-        let median = jittered_median(neighbors, positions, temperature, rng, &mut work)?;
-        let distance = nearest_distance(median, &occupied, &mut work)?;
-        let mut candidates = placement_points(median, distance, &occupied, &mut work)?;
+        let origin = cost.fixed_origin(node, positions, cell_size);
+        let median = jittered_median(neighbors, positions, temperature, origin, rng, &mut work)?;
+        let floor = origin.map(|point| (round_cell(point.x), round_cell(point.y)));
+        let distance = nearest_distance(median, floor, &occupied, &mut work)?;
+        let mut candidates = placement_points(median, distance, floor, &occupied, &mut work)?;
         rng.shuffle(&mut candidates, || work.add(1))?;
         positions[node] = preferred_cell(cost, positions, node, &candidates, &mut work)?;
 
@@ -428,17 +572,39 @@ fn jittered_median(
     neighbors: impl Iterator<Item = usize> + Clone,
     positions: &[Cell],
     temperature: f64,
+    origin: Option<Point>,
     rng: &mut GoRand,
     work: &mut Work,
 ) -> Result<Cell, Error> {
     let mut xs: Vec<_> = neighbors.clone().map(|node| positions[node].0).collect();
-    work.add(xs.len())?;
     let mut ys: Vec<_> = neighbors.map(|node| positions[node].1).collect();
-    let median_x = axis_median(&mut xs);
-    let median_y = axis_median(&mut ys);
+    let median = if let ([x], [y]) = (xs.as_slice(), ys.as_slice()) {
+        optimizer_median::optimizer_singleton_median(
+            Some(Point {
+                x: f64::from(*x),
+                y: f64::from(*y),
+            }),
+            None,
+            &mut work.0,
+        )
+        .map_err(optimizer_median::MedianError::into_layout_error)?
+    } else {
+        work.add(xs.len())?;
+        Point {
+            x: axis_median(&mut xs),
+            y: axis_median(&mut ys),
+        }
+    };
+    let mut coordinate = |median: f64, floor: Option<f64>| {
+        let start = floor
+            .filter(|&floor| median < floor)
+            .map_or(median, |floor| floor + temperature);
+        let perturbed = start + (-temperature + rng.float64() * (2.0 * temperature));
+        round_cell(floor.map_or(perturbed, |floor| perturbed.max(floor)))
+    };
     Ok((
-        round_cell(median_x + (-temperature + rng.float64() * (2.0 * temperature))),
-        round_cell(median_y + (-temperature + rng.float64() * (2.0 * temperature))),
+        coordinate(median.x, origin.map(|p| p.x)),
+        coordinate(median.y, origin.map(|p| p.y)),
     ))
 }
 
@@ -463,6 +629,7 @@ fn round_cell(value: f64) -> i32 {
 
 fn nearest_distance(
     median: Cell,
+    floor: Option<Cell>,
     occupied: &HashMap<Cell, usize>,
     work: &mut Work,
 ) -> Result<i32, Error> {
@@ -471,8 +638,8 @@ fn nearest_distance(
         for x in (-distance..=distance).rev() {
             work.add(1)?;
             let y = distance - x.abs();
-            if !occupied.contains_key(&(median.0 + x, median.1 - y))
-                || !occupied.contains_key(&(median.0 + x, median.1 + y))
+            if available_cell((median.0 + x, median.1 - y), floor, occupied)
+                || available_cell((median.0 + x, median.1 + y), floor, occupied)
             {
                 return Ok(distance);
             }
@@ -484,6 +651,7 @@ fn nearest_distance(
 fn placement_points(
     median: Cell,
     nearest: i32,
+    floor: Option<Cell>,
     occupied: &HashMap<Cell, usize>,
     work: &mut Work,
 ) -> Result<Vec<Cell>, Error> {
@@ -495,15 +663,20 @@ fn placement_points(
             work.add(1)?;
             let above = (median.0 + x, median.1 - y);
             let below = (median.0 + x, median.1 + y);
-            if y != 0 && !occupied.contains_key(&above) {
+            if y != 0 && available_cell(above, floor, occupied) {
                 points.push(above);
             }
-            if !occupied.contains_key(&below) {
+            if available_cell(below, floor, occupied) {
                 points.push(below);
             }
         }
     }
     Ok(points)
+}
+
+fn available_cell(cell: Cell, floor: Option<Cell>, occupied: &HashMap<Cell, usize>) -> bool {
+    floor.is_none_or(|floor| cell.0 >= floor.0 && cell.1 >= floor.1)
+        && !occupied.contains_key(&cell)
 }
 
 fn preferred_cell(
@@ -592,16 +765,6 @@ fn rotate_box_around(
         };
     }
     point
-}
-
-fn precision_compare(first: f64, second: f64) -> Ordering {
-    if (first - second).abs() < PRECISION {
-        Ordering::Equal
-    } else if first < second {
-        Ordering::Less
-    } else {
-        Ordering::Greater
-    }
 }
 
 #[cfg(test)]

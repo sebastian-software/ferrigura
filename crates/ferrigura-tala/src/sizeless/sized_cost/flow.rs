@@ -37,7 +37,10 @@ impl EdgeCost {
         }; MAX_INCIDENT];
         let mut ray_count = 0;
         for (slot, &edge) in incident.iter().enumerate() {
-            if !edge.directed || node == edge.neighbor {
+            if !edge.directed
+                || node == edge.neighbor
+                || self.table_ports.connection(edge.index).is_some()
+            {
                 continue;
             }
             let Some((peer, p)) = self.flow_peer(node, slot, edge, nodes) else {

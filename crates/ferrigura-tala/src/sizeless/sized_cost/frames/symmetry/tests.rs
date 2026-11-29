@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/symmetry_frames_test.go.
 
-use super::{FrameCosts, Work};
+use super::FrameCosts;
 use crate::NodeGeometry;
+use crate::sizeless::Work;
 use crate::sizeless::sized_cost::IncidentEdge;
 use crate::sizeless::sized_cost::frames::Abduction;
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from D2 TALA b463ea5, internal/packing/score.go.
 
-use crate::layout_graph::{LayoutGraph, Shape, compound_frame_padding};
+use crate::layout_graph::{LayoutGraph, Shape, pilot::compound_frame_padding};
 use crate::limits::WorkGuard;
 use crate::{Error, NodeGeometry};
 

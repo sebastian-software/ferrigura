@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type sourceGapNode struct {
+	ID       int64      `json:"id"`
+	Parent   *int       `json:"parent,omitempty"`
+	Size     [2]float64 `json:"size"`
+	Position geo.Point  `json:"position"`
+	Fixed    *geo.Point `json:"fixed,omitempty"`
+	Shape    string     `json:"shape,omitempty"`
+}
+
+type sourceGapEdge struct {
+	Endpoints [2]int      `json:"endpoints"`
+	Points    []geo.Point `json:"points"`
+}
+
+type sourceGapView struct {
+	Nodes []int `json:"nodes"`
+	Edges []int `json:"edges"`
+}
+
+type sourceGapGraph struct {
+	Nodes           []sourceGapNode `json:"nodes"`
+	Edges           []sourceGapEdge `json:"edges"`
+	Master          sourceGapView   `json:"master"`
+	Components      []struct{}      `json:"components"`
+	Obstacles       []struct{}      `json:"obstacles"`
+	NoContainerRows bool            `json:"noContainerRows,omitempty"`
+}
+
+type sourceGapProbe struct {
+	Node     int    `json:"node"`
+	Axis     string `json:"axis"`
+	Forwards bool   `json:"forwards"`
+	Recover  bool   `json:"recover"`
+}
+
+type sourceGapCluster struct {
+	Vessel      int                            `json:"vessel"`
+	Members     []int                          `json:"members"`
+	Container   *int                           `json:"container"`
+	Arrangement layoutgraph.ClusterArrangement `json:"arrangement"`
+	Desired     layoutgraph.ClusterArrangement `json:"desired"`
+	Padding     float64                        `json:"padding"`
+}
+
+type sourceGapScenario struct {
+	Graph       sourceGapGraph     `json:"graph"`
+	Cell        float64            `json:"cell"`
+	RawCosts    [3]float64         `json:"rawCosts"`
+	MemoEntries int                `json:"memoEntries"`
+	Cap         int64              `json:"cap"`
+	CancelAt    int                `json:"cancelAt"`
+	PanicAt     int                `json:"panicAt"`
+	Replay      bool               `json:"replay"`
+	Probe       *sourceGapProbe    `json:"probe"`
+	EdgeSizes   [][2]float64       `json:"edgeSizes,omitempty"`
+	Sequences   [][2]any           `json:"sequences,omitempty"`
+	Clusters    []sourceGapCluster `json:"clusters,omitempty"`
+}
+
+type sourceGapContext struct {
+	context.Context
+	polls, cancelAt, panicAt int
+	graph                    *layoutgraph.Graph
+	watch                    *layoutgraph.Node
+	original                 geo.Point
+	entryTurn                float64
+	firstAccepted, finalPoll int
+}
+
+func (ctx *sourceGapContext) Err() error {
+	ctx.polls++
+	if ctx.watch != nil && ctx.firstAccepted == 0 && *ctx.watch.TopLeft != ctx.original &&
+		normalizeGapsStackContains("CloneGeometryContext") && !normalizeGapsStackContains("reduceGapToNeighbors") {
+		ctx.firstAccepted = ctx.polls
+	}
+	if ctx.graph != nil && ctx.finalPoll == 0 && ctx.graph.RoutingCosts().Turn != ctx.entryTurn &&
+		normalizeGapsStackContains("placement.normalizeGaps") {
+		ctx.finalPoll = ctx.polls
+	}
+	if ctx.polls == ctx.panicAt {
+		panic("Go gap cancellation probe")
+	}
+	if ctx.cancelAt != 0 && ctx.polls >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func sourceGapRun(input sourceGapScenario, watchSlot *int) (map[string]any, *sourceGapContext) {
+	graph := layoutgraph.NewGraph()
+	nodes := make([]*layoutgraph.Node, 0, len(input.Graph.Nodes))
+	for _, record := range input.Graph.Nodes {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(record.ID), record.Size[0], record.Size[1])
+		node.TopLeft = record.Position.Copy()
+		node.FixedTopLeft = record.Fixed
+		if record.Shape != "" {
+			node.SetShape(record.Shape)
+		}
+		nodes = append(nodes, node)
+	}
+	for _, slot := range input.Graph.Master.Nodes {
+		graph.AddNodeUnchecked(nodes[slot])
+	}
+	for slot, record := range input.Graph.Nodes {
+		var parent *layoutgraph.Node
+		if record.Parent != nil {
+			parent = nodes[*record.Parent]
+		}
+		if parent != nil || !input.Graph.NoContainerRows {
+			graph.AddNodeToContainer(parent, nodes[slot])
+		}
+		if nodes[slot].Graph == nil {
+			nodes[slot].Graph = graph
+		}
+	}
+	for slot, record := range input.Graph.Edges {
+		edge := graph.Connect(nodes[record.Endpoints[0]], nodes[record.Endpoints[1]])
+		edge.ID = layoutgraph.EntityID(1000 + slot)
+		if slot < len(input.EdgeSizes) {
+			edge.MinWidth, edge.MinHeight = int(input.EdgeSizes[slot][0]), int(input.EdgeSizes[slot][1])
+		}
+		for _, point := range record.Points {
+			edge.Points = append(edge.Points, point.Copy())
+		}
+	}
+	for _, sequence := range input.Sequences {
+		vessel := nodes[sequence[0].(int)]
+		steps := make([]*layoutgraph.Node, 0)
+		for _, slot := range sequence[1].([]int) {
+			steps = append(steps, nodes[slot])
+		}
+		rec := &layoutgraph.Sequence{Graph: graph, Vessel: vessel, Nodes: steps}
+		for _, step := range steps {
+			step.Sequence = rec
+		}
+		graph.Sequences[vessel] = rec
+	}
+	for _, cluster := range input.Clusters {
+		rec := &layoutgraph.Cluster{Graph: graph, Vessel: nodes[cluster.Vessel], Arrangement: cluster.Arrangement, DesiredArrangement: cluster.Desired, Padding: cluster.Padding}
+		if cluster.Container != nil {
+			rec.Container = nodes[*cluster.Container]
+		}
+		for _, slot := range cluster.Members {
+			rec.Nodes = append(rec.Nodes, nodes[slot])
+			nodes[slot].Cluster = rec
+		}
+		rec.Vessel.SetClusterVessel(true)
+		graph.Clusters[rec.Vessel] = rec
+	}
+
+	graph.CellSize = input.Cell
+	graph.RestoreRoutingCosts(layoutgraph.RoutingCostState{Crossing: input.RawCosts[0], Turn: input.RawCosts[1], NonCenterPort: input.RawCosts[2]})
+	for i := range input.MemoEntries {
+		graph.StoreEdgeLengthCost(normalizeGapsCacheSentinel+uint64(i), float64(17+i))
+	}
+
+	poll := &sourceGapContext{Context: context.Background(), cancelAt: input.CancelAt, panicAt: input.PanicAt}
+	if watchSlot != nil {
+		poll.graph, poll.entryTurn = graph, graph.RoutingCosts().Turn
+		if *watchSlot >= 0 {
+			poll.watch = nodes[*watchSlot]
+			poll.original = *poll.watch.TopLeft
+		}
+	}
+	status, changed, used := "ok", false, int64(0)
+	var err error
+	var score any
+	var guard *limits.WorkGuard
+	bits := func(v float64) string { return fmt.Sprintf("%016x", math.Float64bits(v)) }
+	func() {
+		defer func() {
+			if failure := recover(); failure != nil {
+				if failure != "Go gap cancellation probe" {
+					panic(failure)
+				}
+				status = "panic"
+			}
+		}()
+		guard, err = limits.NewWorkGuard(poll, "GapNormalizationTransactions", input.Cap)
+		if err != nil {
+			return
+		}
+		ctx := layoutgraph.ContextWithTransactionWorkGuard(poll, guard)
+		if input.Probe == nil {
+			changed, err = normalizeGaps(ctx, graph, input.Replay)
+			return
+		}
+		probe := input.Probe
+		axis := horizontalAxis
+		if probe.Axis == "vertical" {
+			axis = verticalAxis
+		}
+		direction := backwardDirection
+		if probe.Forwards {
+			direction = forwardDirection
+		}
+		var length float64
+		changed, length, err = reduceGapToNeighbors(ctx, nodes[probe.Node], nil, gapReductionOptions{
+			axis: axis, direction: direction, attemptRecoverSymmetry: probe.Recover,
+		})
+		if err == nil {
+			score = bits(length)
+		}
+	}()
+	if guard != nil {
+		used = guard.Used()
+	}
+	if err != nil {
+		changed = false
+		if errors.Is(err, context.Canceled) {
+			status = "cancelled"
+		} else if strings.Contains(err.Error(), "work exceeds") {
+			status = "limit"
+		} else {
+			status = "invalid"
+		}
+	}
+
+	bounds, inner := make([][4]string, 0, len(nodes)), make([][4]string, 0, len(nodes))
+	for _, node := range nodes {
+		bounds = append(bounds, [4]string{bits(node.TopLeft.X), bits(node.TopLeft.Y), bits(node.Width), bits(node.Height)})
+		inside := node.InnerBox()
+		inner = append(inner, [4]string{bits(inside.TopLeft.X), bits(inside.TopLeft.Y), bits(inside.Width), bits(inside.Height)})
+	}
+	routes := make([][][2]string, 0, len(graph.Edges))
+	for _, edge := range graph.Edges {
+		route := make([][2]string, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			route = append(route, [2]string{bits(point.X), bits(point.Y)})
+		}
+		routes = append(routes, route)
+	}
+	cost := graph.RoutingCosts()
+	var memo any
+	if value, ok := graph.LookupEdgeLengthCost(normalizeGapsCacheSentinel); ok {
+		memo = bits(value)
+	}
+	order := make([]layoutgraph.EntityID, 0, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		order = append(order, node.ID)
+	}
+	return map[string]any{
+		"status": status, "changed": changed, "score": score, "nodes": bounds, "innerBoxes": inner,
+		"routes": routes, "rawCosts": [3]string{bits(cost.Crossing), bits(cost.Turn), bits(cost.NonCenterPort)},
+		"cell": bits(graph.CellSize), "memoEntries": graph.EdgeLengthCacheEntries(), "initialMemo": memo,
+		"order": order, "polls": poll.polls, "used": used,
+	}, poll
+}
+
+func TestPilotSourceGap(t *testing.T) {
+	point := func(x, y float64) geo.Point { return geo.Point{X: x, Y: y} }
+	parent := func(slot int) *int { return &slot }
+	node := func(id int64, x, y, w, h float64) sourceGapNode {
+		return sourceGapNode{ID: id, Position: point(x, y), Size: [2]float64{w, h}}
+	}
+	edge := func(a, b int, route ...geo.Point) sourceGapEdge {
+		return sourceGapEdge{Endpoints: [2]int{a, b}, Points: append([]geo.Point{}, route...)}
+	}
+	fixture := func(nodes []sourceGapNode, edges ...sourceGapEdge) sourceGapScenario {
+		view := sourceGapView{Nodes: []int{}, Edges: []int{}}
+		for i := range nodes {
+			view.Nodes = append(view.Nodes, i)
+		}
+		for i := range edges {
+			view.Edges = append(view.Edges, i)
+		}
+		return sourceGapScenario{
+			Graph:    sourceGapGraph{Nodes: nodes, Edges: append([]sourceGapEdge{}, edges...), Master: view, Components: []struct{}{}, Obstacles: []struct{}{}},
+			RawCosts: [3]float64{3, 5, 7}, MemoEntries: 1, Cap: limits.MaxTransactionWorkUnits, Replay: true,
+		}
+	}
+	write := func(name string, input sourceGapScenario) map[string]any {
+		t.Helper()
+		expected, _ := sourceGapRun(input, nil)
+		bytes, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_GAP %s\n", bytes)
+		return expected
+	}
+
+	basic := fixture([]sourceGapNode{node(1, 0, 0, 10, 10), node(2, 1000, 0, 10, 10)}, edge(0, 1))
+	baseline := write("basic", basic)
+	if !baseline["changed"].(bool) || baseline["nodes"].([][4]string)[1][0] != "4064000000000000" {
+		t.Fatalf("Go basic source witness stopped pulling: %+v", baseline)
+	}
+	polls := baseline["polls"].(int)
+	unitLimit := baseline["used"].(int64)
+	for _, cap := range []int64{0, 1, unitLimit - 1, unitLimit, unitLimit + 1} {
+		bounded := basic
+		bounded.Cap = cap
+		write(fmt.Sprintf("basic-work-%d", cap), bounded)
+	}
+	for _, cancelAt := range []int{1, 2, 5, 10, 20, polls / 2, polls - 1, polls} {
+		cancelled := basic
+		cancelled.CancelAt = cancelAt
+		write(fmt.Sprintf("basic-cancellation-%d", cancelAt), cancelled)
+	}
+	for _, panicAt := range []int{polls / 2, polls - 1, polls} {
+		interrupted := basic
+		interrupted.PanicAt = panicAt
+		write(fmt.Sprintf("basic-panic-%d", panicAt), interrupted)
+	}
+
+	// Track the same post-acceptance and final-poll witnesses as the pinned atomicity suite.
+	atomic := basic
+	atomic.Graph.NoContainerRows = true
+	atomicMoved := 1
+	_, observed := sourceGapRun(atomic, &atomicMoved)
+	if observed.firstAccepted == 0 || observed.finalPoll != observed.polls {
+		t.Fatalf("atomicity observation ended at %d, accepted %d, final %d", observed.polls, observed.firstAccepted, observed.finalPoll)
+	}
+	write("named-atomic-commits", atomic)
+	afterCommit := atomic
+	afterCommit.CancelAt = observed.firstAccepted
+	write("named-atomic-cancels-after-commit", afterCommit)
+	panicAfterCommit := atomic
+	panicAfterCommit.PanicAt = observed.firstAccepted
+	write("named-atomic-panics-after-commit", panicAfterCommit)
+	noScoreFirst := fixture([]sourceGapNode{node(1, 1000, 0, 10, 10), node(2, 0, 0, 10, 10)}, edge(1, 0))
+	noScoreFirst.Graph.NoContainerRows = true
+	noScoreMoved := 0
+	_, noScoreObserved := sourceGapRun(noScoreFirst, &noScoreMoved)
+	if noScoreObserved.firstAccepted == 0 {
+		t.Fatal("first unscored commit did not reach a subsequent accepted move")
+	}
+	noScoreFirst.CancelAt = noScoreObserved.firstAccepted
+	write("named-atomic-cancels-after-no-score-commit", noScoreFirst)
+	noScoreAtFinal := fixture([]sourceGapNode{})
+	noScoreAtFinal.Graph.NoContainerRows = true
+	onlyFinal := -1
+	_, noScoreEnding := sourceGapRun(noScoreAtFinal, &onlyFinal)
+	if noScoreEnding.finalPoll != noScoreEnding.polls {
+		t.Fatal("unscored case did not reach final poll")
+	}
+	noScoreAtFinal.CancelAt = noScoreEnding.finalPoll
+	write("named-atomic-cancels-final-no-score", noScoreAtFinal)
+	withoutExtra := write("named-atomic-cache-once-baseline", atomic)
+	withEntries := atomic
+	withEntries.MemoEntries += 8
+	withExtra := write("named-atomic-cache-once-extra", withEntries)
+	if withExtra["used"].(int64)-withoutExtra["used"].(int64) != 8 {
+		t.Fatal("Go charged the placement-cost snapshot more than once")
+	}
+	withEntries.Cap = withExtra["used"].(int64) - 1
+	write("named-atomic-cache-limit-restores", withEntries)
+	noEdges := fixture([]sourceGapNode{})
+	noEdges.Graph.NoContainerRows = true
+	noEdges.MemoEntries = 0
+	withoutExtra = write("named-atomic-empty-without-memo", noEdges)
+	noEdges.MemoEntries = 8
+	withExtra = write("named-atomic-empty-with-memo", noEdges)
+	if withExtra["used"].(int64) != withoutExtra["used"].(int64) {
+		t.Fatal("Go charged memo entries without a score")
+	}
+
+	narrow := fixture([]sourceGapNode{node(1, 0, 0, 10, 100), node(2, 1000, 0, 10, 10), node(3, 2000, 0, 10, 10)}, edge(0, 1), edge(0, 2), edge(1, 2))
+	witnesses := []struct {
+		name    string
+		fixture sourceGapScenario
+	}{
+		{"basic-reducer", basic}, {"connected-subgraph", narrow},
+		{"isolated-perpendicular", fixture([]sourceGapNode{node(1, 0, 0, 10, 10), node(2, 1000, 0, 10, 10), node(3, 1000, 1000, 10, 10)}, edge(0, 1))},
+		{"routed-obstruction", fixture([]sourceGapNode{node(3, 25.25, -4.5, 68, 42), node(-6, 850.25, 52, 60, 44), node(8, 460, 20, 70, 64), node(2, -660, 0, 125, 66)}, edge(0, 1, point(93.25, 16.5), point(630, 16.5), point(630, 78), point(850.25, 78)), edge(0, 3, point(25.25, 17), point(-600, 17)), edge(1, 3, point(880, 96), point(880, 500), point(-600, 500), point(-600, 66)))},
+	}
+	for _, witness := range witnesses {
+		for _, axis := range []string{"horizontal", "vertical"} {
+			for _, forwards := range []bool{true, false} {
+				for _, recover := range []bool{true, false} {
+					check := witness.fixture
+					for slot := range check.Graph.Nodes {
+						check.Probe = &sourceGapProbe{Node: slot, Axis: axis, Forwards: forwards, Recover: recover}
+						write(fmt.Sprintf("%s-%d-%s-%t-%t", witness.name, slot, axis, forwards, recover), check)
+					}
+				}
+			}
+		}
+		check := witness.fixture
+		check.Replay = false
+		write(witness.name+"-baseline", check)
+		check.Replay = true
+		write(witness.name+"-replay", check)
+	}
+
+	for _, shape := range []string{"square", "rectangle", "circle", "oval", "diamond", "hexagon", "cylinder", "queue", "parallelogram", "stored_data", "step", "page", "package", "document", "callout", "person", "c4-person", "cloud"} {
+		first, second, obstacle := node(5, 180, 300, 80, 50), node(8, 1830, 250, 55, 30), node(-36, 680, 288, 83, 70)
+		first.Parent, obstacle.Parent = parent(2), parent(2)
+		frame := node(3, 70.25, 65.5, 1210.0, 1090.0)
+		frame.Shape = shape
+		check := fixture([]sourceGapNode{first, second, frame, obstacle}, edge(0, 1), edge(2, 1))
+		check.Probe = &sourceGapProbe{Node: 0, Axis: "horizontal", Forwards: true, Recover: true}
+		write("shaped-side-"+shape, check)
+		// Keep real fixed parent geometry while post-route points already exist.
+		check.Graph.Nodes[2].Fixed = check.Graph.Nodes[2].Position.Copy()
+		check.Graph.Edges[0].Points = []geo.Point{point(260, 325), point(1600, 325), point(1600, 265), point(1830, 265)}
+		check.Probe = nil
+		write("fixed-routed-"+shape, check)
+	}
+
+	flat := make([]sourceGapNode, 0)
+	for i := range 8 {
+		flat = append(flat, node(int64(i+1), float64(i)*220, 0, 20, 20))
+	}
+	resident := fixture(flat)
+	for _, replay := range []bool{true, false} {
+		resident.Replay = replay
+		write(fmt.Sprintf("empty-edges-%t", replay), resident)
+	}
+	group := fixture(
+		[]sourceGapNode{node(1, 0, 0, 50, 40), node(2, 1000, 0, 290, 80), node(3, 1000, 0, 80, 30), node(4, 1140, 0, 80, 50), node(5, 1600, 50, 70, 70)}, edge(0, 1), edge(1, 4),
+	)
+	group.Graph.Master.Nodes = []int{0, 1, 4}
+	sequence := group
+	sequence.Sequences = [][2]any{{1, []int{2, 3}}}
+	for _, replay := range []bool{true, false} {
+		sequence.Replay = replay
+		write(fmt.Sprintf("sequence-pointer-identity-%t", replay), sequence)
+	}
+	group.Clusters = []sourceGapCluster{{Vessel: 1, Members: []int{2, 3}, Arrangement: layoutgraph.Row, Desired: layoutgraph.Column, Padding: 60}}
+	for _, replay := range []bool{true, false} {
+		group.Replay = replay
+		write(fmt.Sprintf("cluster-arrangement-%t", replay), group)
+	}
+}

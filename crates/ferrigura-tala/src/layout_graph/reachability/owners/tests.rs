@@ -103,3 +103,75 @@ impl Digest {
         self.0 = (self.0 ^ value).wrapping_mul(0x0100_0000_01b3);
     }
 }
+
+#[test]
+fn source_layout_scratch_aborted_connected_walk_clears_queue() {
+    use super::{CONNECTED_SCRATCH, Cell, ConnectedScratch, ScratchLease};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    drop(CONNECTED_SCRATCH.with(Cell::take));
+    let children = (1..40).collect::<Vec<usize>>();
+    let views = OwnerViews {
+        node_count: 40,
+        containers: &[(None, &[0]), (Some(0), &children)],
+        clusters: &[],
+    };
+    let owner = |node| Ownership::contained((node != 0).then_some(0));
+    let mut checked = 0;
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        views
+            .source_connected_set(
+                1,
+                &[],
+                |_| Vec::<usize>::new(),
+                owner,
+                || {
+                    checked += 1;
+                    assert!(checked < 3, "abort after the owner queued its children");
+                    Ok::<_, Infallible>(())
+                },
+            )
+            .unwrap();
+    }));
+    assert!(result.is_err());
+    assert_eq!(checked, 3);
+    let retained = ScratchLease::<ConnectedScratch<usize>>::new();
+    assert!(retained.queue.capacity() >= 40);
+    assert!(retained.queue.is_empty());
+    assert!(retained.queued.is_empty());
+    assert!(retained.first_owner.is_empty());
+    drop(retained);
+    assert_eq!(
+        views
+            .source_connected_set(1, &[], |_| Vec::<usize>::new(), owner, no_charge)
+            .unwrap()
+            .len(),
+        40
+    );
+    println!("TALA_SOURCE_LAYOUT_SCRATCH aborted connected set queue cleared");
+}
+
+#[test]
+fn source_layout_scratch_bounds_connected_owner_buffers() {
+    use super::{CONNECTED_SCRATCH, Cell, ConnectedScratch, MAX_RETAINED_ENTRIES, ScratchLease};
+
+    let over = MAX_RETAINED_ENTRIES + 1;
+    for index in 0..4 {
+        drop(CONNECTED_SCRATCH.with(Cell::take));
+        let mut large = ScratchLease::<ConnectedScratch<usize>>::new();
+        match index {
+            0 => large.queue.reserve_exact(over),
+            1 => large.excluded.extend(0..over),
+            2 => large
+                .excluded_children
+                .extend((0..over).map(|slot| (slot, true))),
+            3 => large
+                .extra_owners
+                .extend((0..over).map(|slot| (slot, Vec::new()))),
+            _ => unreachable!(),
+        }
+        drop(large);
+        assert!(CONNECTED_SCRATCH.with(Cell::take).is_none());
+        println!("TALA_SOURCE_LAYOUT_SCRATCH bounded connected {index} dropped");
+    }
+}

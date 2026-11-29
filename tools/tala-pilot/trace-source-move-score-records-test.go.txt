@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func observeSourceMoveScoreRecord(ctx context.Context, trial int, optim *sizedOptimizer, node *layoutgraph.Node, moved bool, err error) {
+	status := "stayed"
+	var level uint8
+	var bits []string
+	switch {
+	case err != nil:
+		status = "error"
+	case moved:
+		status = "moved"
+	case optim.current.matches(node):
+		record := optim.current
+		level = record.level
+		bits = append(bits, fmt.Sprintf("%016x", math.Float64bits(record.edgeLength)))
+		if level == optimizerScoredAll {
+			bits = append(bits, fmt.Sprintf("%016x", math.Float64bits(record.columnCrossing)),
+				fmt.Sprintf("%016x", math.Float64bits(record.symmetry)))
+		}
+	}
+	row, encodeErr := json.Marshal([]any{ctx.Done() != nil, trial, status, level, strings.Join(bits, "/")})
+	if encodeErr != nil {
+		panic(encodeErr)
+	}
+	fmt.Printf("TALA_SOURCE_MOVE_SCORE_RECORD %s\n", row)
+}

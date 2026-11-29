@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
+)
+
+func TestPilotSourceRootPolish(t *testing.T) {
+	const near = `Anchor: Here {left: 300; top: 350; width: 90; height: 62}
+Job: Main {near: Anchor}
+t0: Tile 0
+t1: Tile 1`
+	const frame = `Panel: Service {left: 200; top: 0; height: 400
+  A: Intake {width: 90; height: 48}
+  B: Audit {width: 90; height: 48}
+  A -> B
+}
+Store: Partner {left: %d; top: 40; width: 90; height: 48}`
+
+	const anchored = `Panel: "" {shape: %s
+ Worker: Warehouse inventory reconciliation for incoming international consignments {width: 80; height: 60; label.near: %s}
+}`
+	const oval = `Pool: Expansion {shape: oval; label.near: top-center
+ Worker: Worker {width: 120; height: 65}
+}`
+	const centeredIcon = `Pool: Runtime {shape: rectangle; height: %d
+ label.near: outside-top-center; icon: "https://example.org/status.svg"; icon.near: center-center
+ Worker: Worker {width: 120; height: 65}
+}`
+	const fusedSteps = `Payments: {
+ direction: right
+ Intake: Validate incoming payment {shape: step; width: 120; height: 60}
+ Review: Check settlement window {shape: step; width: 120; height: 60}
+ Release: Release payment to merchant {shape: step; width: 120; height: 60}
+ Record: Record transaction state {shape: step; width: 120; height: 60}
+ Archive: Archive customer ledger {shape: step; width: 120; height: 60}
+ Intake -> Review -> Release -> Record -> Archive
+}`
+	const iconNeighbors = `Lead: Settlement owner {shape: person; left: 70; top: 30; width: 80; height: 70; style.font-size: 14}
+Gate: Approval {left: 60; top: 145; width: 105; height: 60; icon: "https://example.org/gate.svg"; icon.near: outside-top-center}`
+
+	cases := []struct {
+		name, source string
+		seed         int64
+	}{
+		{"near-named", near, 3},
+		{"near-without-relationship", strings.Replace(near, " {near: Anchor}", "", 1), 3},
+		{"near-extra-pin", strings.Replace(near, "t0: Tile 0", "t0: Tile 0 {left: 790; top: 150}", 1), 3},
+		{"near-style-veto", strings.Replace(near, "t0: Tile 0", "t0: Tile 0 {style.stroke: red}", 1), 3},
+		{"near-shape-veto", strings.Replace(near, "t0: Tile 0", "t0: Tile 0 {shape: diamond}", 1), 3},
+		{"near-font-size", strings.Replace(near, "t0: Tile 0", "t0: Tile 0 {style.font-size: 14}", 1), 3},
+		{"frame-overlapping", fmt.Sprintf(frame, 500), 1},
+		{"frame-already-clear", fmt.Sprintf(frame, 700), 1},
+		{"frame-insufficient-height", strings.Replace(fmt.Sprintf(frame, 500), "height: 400", "height: 230", 1), 1},
+		{"frame-bidirectional", strings.Replace(fmt.Sprintf(frame, 500), "A -> B", "A <-> B", 1), 1},
+		{"frame-non-default-direction", "direction: right\n" + fmt.Sprintf(frame, 500), 1},
+		{"frame-styled-edge", strings.Replace(fmt.Sprintf(frame, 500), "A -> B", "A -> B: {style.stroke: red}", 1), 1},
+		{"anchored-rect-left", fmt.Sprintf(anchored, "rectangle", "border-top-left"), 1},
+		{"anchored-rect-right", fmt.Sprintf(anchored, "rectangle", "border-top-right"), 1},
+		{"anchored-circle", fmt.Sprintf(anchored, "circle", "border-top-right"), 1},
+		{"anchored-oval", fmt.Sprintf(anchored, "oval", "border-top-left"), 1},
+		{"isolated-oval", oval, 1},
+		{"center-icon-213", fmt.Sprintf(centeredIcon, 213), 1},
+		{"center-icon-320", fmt.Sprintf(centeredIcon, 320), 1},
+		{"fused-steps", fusedSteps, 1},
+		{"icon-caption-in-frame", "Office: Review {\n" + iconNeighbors + "\n}", 1},
+		{"icon-caption-board", iconNeighbors, 1},
+		{"icon-caption-fixed", "Office: Review {\n" + iconNeighbors + "\nLead.label.near: outside-bottom-center\n}", 1},
+		{"icon-caption-visible-edge", "Office: Review {\n" + iconNeighbors + "\nGate -> Archive\n}", 1},
+		{"icon-caption-external", "Office: Review {\n" + iconNeighbors + "\n}\nExtras: {near: top-center}\nOffice.Lead -> Extras", 1},
+	}
+
+	for i, tc := range []struct{ text, placement, paint string }{
+		{"Middle", "label.near: outside-right-center", ""},
+		{"Middle", "icon: status.svg; icon.near: outside-right-center", ""},
+		{"Middle", "label.near: outside-right-center", "; style.opacity: 0.99"},
+		{"  Review", "label.near: outside-right-center", "; style.fill: white"},
+		{"Middle  step", "label.near: outside-right-center", "; style.fill: white"},
+	} {
+		source := fmt.Sprintf("direction: right\nA: First {shape: step; width: 120; height: 65}\nB: %q {shape: step; width: 120; height: 65; %s}\nC: Last {shape: step; width: 120; height: 65%s}\nA -> B -> C", tc.text, tc.placement, tc.paint)
+		cases = append(cases, struct {
+			name, source string
+			seed         int64
+		}{fmt.Sprintf("step-anchored-%d", i), source, 1})
+	}
+	for i, text := range []string{"  Review", "Ready\nGo\nDone", "Queue\nEntry\n2\nCount\nDone", "Review\nrequest", "Review\nand\napprove\nrequest", "  .", "  ᴬ", "    ", "Ready\n\nDone", "Start\nNext\n...\nLater\nEnd"} {
+		source := fmt.Sprintf("direction: right\nA: First {shape: step; width: 120; height: 180}\nB: %q {shape: step; width: 120; height: 180; label.near: outside-right-center}\nC: Last {shape: step; width: 200; height: 180}\nA -> B -> C\n(A -> B)[0].style.stroke-width: 2", text)
+		cases = append(cases, struct {
+			name, source string
+			seed         int64
+		}{fmt.Sprintf("step-center-%d", i), source, 1})
+	}
+	for _, entry := range cases {
+		t.Run(entry.name, func(t *testing.T) {
+			compileRoutingDiagram(t, d2talalayout.RootPolishObserverContext(t.Context(), entry.name), entry.source, entry.seed, nil)
+		})
+	}
+}

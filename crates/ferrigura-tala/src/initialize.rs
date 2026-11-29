@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::stress_initialize::distance_positions;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, valid_dimension};
 
@@ -36,6 +36,7 @@ impl GridDirections<'_> {
 pub(crate) enum GridDirection {
     Authored(i32),
     Vessel(Arrangement),
+    Table,
     Default,
 }
 
@@ -82,6 +83,16 @@ pub(crate) fn initialize_for_seed(
     seed: i64,
     vessels: &[Option<Arrangement>],
 ) -> Result<Grid, Error> {
+    Ok(initialize_source_grid(graph, nears, seed, vessels, &|| false)?.0)
+}
+
+pub(crate) fn initialize_source_grid(
+    graph: &Graph,
+    nears: &[Vec<usize>],
+    seed: i64,
+    vessels: &[Option<Arrangement>],
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<(Grid, bool), Error> {
     if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
         return Err(Error::WorkLimit);
     }
@@ -109,14 +120,15 @@ pub(crate) fn initialize_for_seed(
     };
     let adjacency = placement_adjacency(graph)?;
     let positions = match seed % 2 {
-        0 => distance_positions(&adjacency, graph.edges.len(), &|| false)?,
+        0 => distance_positions(&adjacency, graph.edges.len(), is_cancelled)?,
         _ => None,
     };
+    let by_graph_distance = positions.is_some();
     let positions = match positions {
         Some(positions) => positions,
         None => initialize_ordinary(&adjacency, nears, directions)?,
     };
-    Ok(build_grid(graph, positions))
+    Ok((build_grid(graph, positions), by_graph_distance))
 }
 
 fn initialize_ordinary(
@@ -248,6 +260,39 @@ fn place_node(
     occupied: &HashSet<Cell>,
     direction: GridDirection,
 ) -> Option<Cell> {
+    let median = placed_neighbor_median(neighbors, nears, positions)?;
+    let search_limit = i32::try_from(occupied.len()).ok()?;
+    let radius = (0..=search_limit).find(|&distance| {
+        (-distance..=distance).any(|x| {
+            let y = distance - x.abs();
+            !occupied.contains(&(median.0 + x, median.1 - y))
+                || !occupied.contains(&(median.0 + x, median.1 + y))
+        })
+    })? + 2;
+    InitialCandidates {
+        index,
+        neighbors,
+        nears,
+        positions,
+        occupied,
+        direction,
+    }
+    .choose(
+        [
+            (median.0 - radius)..=(median.0 + radius),
+            (median.1 - radius)..=(median.1 + radius),
+        ],
+        || Ok(()),
+    )
+    .ok()
+    .flatten()
+}
+
+pub(crate) fn placed_neighbor_median(
+    neighbors: &[Neighbor],
+    nears: &[usize],
+    positions: &[Option<Cell>],
+) -> Option<Cell> {
     let mut positioned_neighbors: Vec<_> = neighbors
         .iter()
         .filter_map(|neighbor| positions[neighbor.node])
@@ -257,67 +302,92 @@ fn place_node(
     }
     let mut x_coordinates: Vec<_> = positioned_neighbors.iter().map(|&(x, _)| x).collect();
     let mut y_coordinates: Vec<_> = positioned_neighbors.iter().map(|&(_, y)| y).collect();
-    let median = (
+    Some((
         coordinate_median(&mut x_coordinates)?,
         coordinate_median(&mut y_coordinates)?,
-    );
-    let search_limit = i32::try_from(occupied.len()).ok()?;
-    let radius = (0..=search_limit).find(|&distance| {
-        (-distance..=distance).any(|x| {
-            let y = distance - x.abs();
-            !occupied.contains(&(median.0 + x, median.1 - y))
-                || !occupied.contains(&(median.0 + x, median.1 + y))
-        })
-    })? + 2;
-    let all_deltas = -radius..=radius;
-    let incoming = neighbors
-        .iter()
-        .filter(|neighbor| neighbor.incoming)
-        .count();
-    let outgoing = neighbors
-        .iter()
-        .filter(|neighbor| neighbor.directed && !neighbor.incoming)
-        .count();
-    let steps: Vec<_> = if incoming > outgoing {
-        all_deltas.rev().collect()
-    } else {
-        all_deltas.collect()
-    };
+    ))
+}
 
-    let mut best = None;
-    let mut least_cost = f64::INFINITY;
-    for &x in &steps {
-        for &y in &steps {
-            let candidate = (median.0 + x, median.1 + y);
-            if occupied.contains(&candidate) {
-                continue;
-            }
-            let edge_cost: f64 = neighbors
-                .iter()
-                .filter_map(|&neighbor| {
-                    // A loop has no position in the median, but scoring sees
-                    // its endpoint at the candidate being evaluated.
-                    let position = if neighbor.node == index {
-                        Some(candidate)
-                    } else {
-                        positions[neighbor.node]
-                    }?;
-                    Some(edge_cost(neighbor, candidate, position, direction, true))
-                })
-                .sum();
-            let proximity = nears
-                .iter()
-                .map(|&near| positions[near].map_or(0.0, |point| near_distance(candidate, point)))
-                .reduce(f64::min)
-                .unwrap_or(0.0);
-            let cost = edge_cost + proximity;
-            if cost < least_cost {
-                least_cost = cost;
-                best = Some(candidate);
-            }
+fn is_majority_target(neighbors: &[Neighbor]) -> bool {
+    let mut balance = 0;
+    for neighbor in neighbors {
+        if neighbor.directed {
+            balance += if neighbor.incoming { 1 } else { -1 };
         }
     }
-    best
+    balance > 0
+}
+
+pub(crate) struct InitialCandidates<'a> {
+    pub index: usize,
+    pub neighbors: &'a [Neighbor],
+    pub nears: &'a [usize],
+    pub positions: &'a [Option<Cell>],
+    pub occupied: &'a HashSet<Cell>,
+    pub direction: GridDirection,
+}
+
+impl InitialCandidates<'_> {
+    pub(crate) fn choose(
+        self,
+        [xs, ys]: [std::ops::RangeInclusive<i32>; 2],
+        mut check: impl FnMut() -> Result<(), Error>,
+    ) -> Result<Option<Cell>, Error> {
+        let Self {
+            index,
+            neighbors,
+            nears,
+            positions,
+            occupied,
+            direction,
+        } = self;
+        let majority_target = is_majority_target(neighbors);
+        let steps = |range: std::ops::RangeInclusive<i32>| {
+            if majority_target {
+                range.rev().collect::<Vec<_>>()
+            } else {
+                range.collect::<Vec<_>>()
+            }
+        };
+        let xs = steps(xs);
+        let ys = steps(ys);
+        let mut best = None;
+        let mut least_cost = f64::INFINITY;
+        for x in xs {
+            for &y in &ys {
+                let candidate = (x, y);
+                if occupied.contains(&candidate) {
+                    continue;
+                }
+                check()?;
+                let edge_cost: f64 = neighbors
+                    .iter()
+                    .filter_map(|&neighbor| {
+                        // Scoring sees a loop's endpoint at the candidate being evaluated.
+                        let position = if neighbor.node == index {
+                            Some(candidate)
+                        } else {
+                            positions[neighbor.node]
+                        }?;
+                        Some(edge_cost(neighbor, candidate, position, direction, true))
+                    })
+                    .sum();
+                let proximity = nears
+                    .iter()
+                    .map(|&near| {
+                        positions[near].map_or(0.0, |point| near_distance(candidate, point))
+                    })
+                    .reduce(f64::min)
+                    .unwrap_or(0.0);
+                let cost = edge_cost + proximity;
+                if cost < least_cost {
+                    least_cost = cost;
+                    best = Some(candidate);
+                }
+            }
+        }
+        Ok(best)
+    }
 }
 
 pub(crate) fn near_distance(from: Cell, to: Cell) -> f64 {
@@ -358,12 +428,14 @@ pub(crate) fn edge_cost(
     };
     let (dx, dy) = (target.0 - source.0, target.1 - source.1);
     let axis_distance = f64::from(dx.abs().min(dy.abs())) / 20.0;
-    let direct_distance = f64::from(dx * dx + dy * dy).sqrt();
+    let (dx_float, dy_float) = (f64::from(dx), f64::from(dy));
+    let direct_distance = (dx_float * dx_float + dy_float * dy_float).sqrt();
     if !penalize_direction {
         return direct_distance + axis_distance;
     }
     let (preferred, weight) = match direction {
         GridDirection::Authored(compass) => (compass, 1.5),
+        GridDirection::Table => (2, 0.5),
         // Without an authored axis, a vessel weakly favors flow perpendicular
         // to the arrangement of its members. The fallback only affects arrows.
         GridDirection::Vessel(arrangement) if neighbor.directed => {

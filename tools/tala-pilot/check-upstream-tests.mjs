@@ -4,6 +4,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import {
+  adapterSignatureCases,
+  verifyAdapterSignatures,
+} from './check-rust-adapter-signatures.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -98,25 +102,54 @@ function sourceTest(match, map, pattern) {
   const name = pattern.exec(source)?.[1];
   assert(name, `Missing test name in ${file}:${line}`);
   const id = `${file}#${name}`;
-  const rust = map.get(id);
+  const mapping = map.get(id);
   map.delete(id);
   const benchmark = name.startsWith('Benchmark');
-  if (rust !== undefined) {
+  const rust = Array.isArray(mapping) ? mapping : (mapping?.rust ?? []);
+  let rustCompileFail;
+  let rustArchitecture;
+  if (mapping !== undefined) {
     assert(!benchmark, `Benchmarks are measured separately: ${id}`);
-    assert(Array.isArray(rust) && rust.length > 0, `No Rust tests mapped for ${id}`);
+    if (!Array.isArray(mapping)) {
+      assert(mapping && typeof mapping === 'object', `Invalid mapping for ${id}`);
+      const fields = Object.keys(mapping);
+      assert(
+        fields.length > 0 &&
+          fields.every((field) => ['rust', 'rustCompileFail', 'rustArchitecture'].includes(field)),
+        id
+      );
+      for (const field of fields) {
+        assert(Array.isArray(mapping[field]) && mapping[field].length > 0, id);
+      }
+      rustCompileFail = mapping.rustCompileFail;
+      rustArchitecture = mapping.rustArchitecture;
+      if (rustCompileFail)
+        assert(
+          rustCompileFail.every((test) => adapterSignatureCases.includes(test)),
+          id
+        );
+      if (rustArchitecture) assert(rustArchitecture.every(isRustTestName), id);
+    }
     assert(
-      rust.every((test) => typeof test === 'string' && /^\w+(?:::\w+)*$/.test(test)),
-      id
+      Array.isArray(rust) && (rust.length > 0 || rustCompileFail || rustArchitecture),
+      `No Rust evidence mapped for ${id}`
     );
+    assert(rust.every(isRustTestName), id);
   }
   return {
     package: dirname(file).replaceAll('\\', '/'),
     file,
     line: Number(line),
     name,
-    status: rust ? 'mapped' : benchmark ? 'benchmark' : 'pending',
-    rust: rust ?? [],
+    status: mapping !== undefined ? 'mapped' : benchmark ? 'benchmark' : 'pending',
+    rust,
+    ...(rustCompileFail ? { rustCompileFail } : {}),
+    ...(rustArchitecture ? { rustArchitecture } : {}),
   };
+}
+
+function isRustTestName(test) {
+  return typeof test === 'string' && /^\w+(?:::\w+)*$/.test(test);
 }
 
 function verifyMappedTests(tests) {
@@ -136,13 +169,20 @@ function verifyMappedTests(tests) {
   );
   const packages = new Map();
   const rust = new Set();
+  const rustCompileFail = new Set();
+  const rustArchitecture = new Set();
   for (const test of tests.filter(({ status }) => status === 'mapped')) {
     const names = packages.get(test.package) ?? [];
     names.push(test.name);
     packages.set(test.package, names);
     for (const name of test.rust) rust.add(name);
+    for (const name of test.rustCompileFail ?? []) rustCompileFail.add(name);
+    for (const name of test.rustArchitecture ?? []) rustArchitecture.add(name);
   }
-  assert(rust.size > 0, 'There are no mapped Rust tests to verify.');
+  assert(
+    rust.size > 0 || rustCompileFail.size > 0 || rustArchitecture.size > 0,
+    'There is no mapped Rust evidence to verify.'
+  );
   for (const [directory, names] of packages) {
     const path = directory === '.' ? `./${scope}` : `./${scope}/${directory}`;
     const output = run(
@@ -170,12 +210,23 @@ function verifyMappedTests(tests) {
       );
     }
   }
-  const output = run('cargo', ['test', '--locked', '-p', 'ferrigura-tala', '--lib'], root, {
+  if (rustCompileFail.size > 0) verifyAdapterSignatures(root, [...rustCompileFail]);
+  if (rust.size > 0) verifyRustTests(['-p', 'ferrigura-tala', '--lib'], rust);
+  if (rustArchitecture.size > 0) {
+    verifyRustTests(
+      ['--manifest-path', 'tools/tala-pilot/architecture/Cargo.toml'],
+      rustArchitecture
+    );
+  }
+}
+
+function verifyRustTests(args, names) {
+  const output = run('cargo', ['test', '--locked', ...args], root, {
     ...process.env,
     CARGO_TERM_COLOR: 'never',
   });
   const lines = new Set(output.split(/\r?\n/));
-  for (const name of rust) {
+  for (const name of names) {
     assert(lines.has(`test ${name} ... ok`), `Mapped Rust test did not run successfully: ${name}`);
   }
 }

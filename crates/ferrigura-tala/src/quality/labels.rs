@@ -2,12 +2,19 @@
 // Source: D2 b463ea5, internal/quality/labels.go and
 // internal/labeling/placement.go.
 
-use super::routes::{SharedSegments, box_crosses_line, shared_segment_boxes};
 use super::{
     Box, EvaluationError, LABEL_PADDING, PositionedEdge, PositionedGraph, PositionedNode, Work,
 };
+use crate::label_geometry::shared_segments::{SharedSegments, shared_segment_boxes};
+use crate::layout_graph::geometry::{
+    box_covers as covers, box_overlaps_line, boxes_overlap as overlaps,
+};
 
-pub(super) fn score(graph: &PositionedGraph, work: &mut Work<'_>) -> Result<f64, EvaluationError> {
+pub(super) fn score(
+    graph: &PositionedGraph,
+    source_children: Option<&[Vec<usize>]>,
+    work: &mut Work<'_>,
+) -> Result<f64, EvaluationError> {
     work.step()?;
     let mut placed = Vec::new();
     let mut score = 0.0;
@@ -31,10 +38,17 @@ pub(super) fn score(graph: &PositionedGraph, work: &mut Work<'_>) -> Result<f64,
         }
     }
     let outside = graph.nodes.len();
-    let mut direct_children = vec![Vec::new(); outside + 1];
-    for (index, node) in graph.nodes.iter().enumerate() {
-        direct_children[node.container.unwrap_or(outside)].push(index);
-    }
+    let projected_children;
+    let direct_children = if let Some(children) = source_children {
+        children
+    } else {
+        let mut children = vec![Vec::new(); outside + 1];
+        for (index, node) in graph.nodes.iter().enumerate() {
+            children[node.container.unwrap_or(outside)].push(index);
+        }
+        projected_children = children;
+        &projected_children
+    };
     for (index, node) in graph.nodes.iter().enumerate() {
         work.step()?;
         if let Some(icon) = node.icon {
@@ -166,7 +180,7 @@ fn edge_count(
         if Some(index) != except {
             for points in edge.points.windows(2) {
                 work.step()?;
-                count += u32::from(box_crosses_line(bounds, points[0], points[1], padding));
+                count += u32::from(box_overlaps_line(bounds, points[0], points[1], padding));
             }
         }
     }
@@ -209,15 +223,4 @@ fn node_overlap_area(
         }
     }
     Ok(area)
-}
-
-pub(crate) fn overlaps(first: Box, second: Box, padding: f64) -> bool {
-    crate::layout_graph::geometry::boxes_overlap(first, second, padding)
-}
-
-pub(crate) fn covers(outer: Box, inner: Box) -> bool {
-    inner.x >= outer.x
-        && inner.y >= outer.y
-        && inner.right() <= outer.right()
-        && inner.bottom() <= outer.bottom()
 }

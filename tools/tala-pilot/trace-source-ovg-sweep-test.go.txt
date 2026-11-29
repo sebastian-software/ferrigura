@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type ferriguraSweepAttempt struct {
+	Work  uint64  `json:"work"`
+	Edges uint64  `json:"edges"`
+	Stage *uint64 `json:"stage"`
+	Poll  *uint64 `json:"poll"`
+}
+
+type ferriguraSweepRun struct {
+	Input    ferriguraSweepAttempt
+	Expected any
+}
+
+type ferriguraSweepFixture struct {
+	Name      string                  `json:"name"`
+	Invisible []int                   `json:"invisible"`
+	Graph     any                     `json:"graph"`
+	Inside    []int                   `json:"inside"`
+	Vertices  []any                   `json:"vertices"`
+	Ports     [][2]any                `json:"ports"`
+	Existing  [][2]int                `json:"existing"`
+	Attempts  []ferriguraSweepAttempt `json:"attempts"`
+}
+
+func ferriguraSweepBits(value float64) string {
+	return fmt.Sprintf("%016x", math.Float64bits(value))
+}
+
+func ferriguraSweepFixtureFrom(graph *layoutgraph.Graph, ovg *OVG, name string) ferriguraSweepFixture {
+	nodes := []any{}
+	invisible := []int{}
+	slots := map[*layoutgraph.Node]int{}
+	addNode := func(node *layoutgraph.Node, active bool) {
+		slots[node] = len(nodes)
+		if node.IsInvisible {
+			invisible = append(invisible, len(nodes))
+		}
+		var parent any
+		if node.Container != nil {
+			parent = node.Container.ID
+		}
+		nodes = append(nodes, map[string]any{
+			"id": node.ID, "parent": parent, "topLeft": node.TopLeft, "width": node.Width, "height": node.Height,
+			"fixed": node.FixedTopLeft != nil, "fixedPoint": node.FixedTopLeft, "isContainer": node.IsContainer(),
+			"table": false, "forceHierarchy": false, "active": active, "ownsGraph": active, "nears": []any{},
+		})
+	}
+	for _, node := range graph.Nodes {
+		addNode(node, true)
+	}
+	containers := [][2]any{}
+	for container, row := range graph.Containers {
+		var parent any
+		if container != nil {
+			parent = container.ID
+		}
+		keys := make([]int64, 0, len(row))
+		for _, child := range row {
+			keys = append(keys, child.ID)
+		}
+		containers = append(containers, [2]any{parent, keys})
+	}
+	sequences := [][2]any{}
+	for _, node := range graph.Nodes {
+		if sequence := node.Sequence; sequence != nil && sequence.Vessel != nil {
+			if _, known := slots[sequence.Vessel]; !known {
+				addNode(sequence.Vessel, false)
+				keys := make([]int64, 0, len(sequence.Nodes))
+				for _, member := range sequence.Nodes {
+					keys = append(keys, member.ID)
+				}
+				sequences = append(sequences, [2]any{sequence.Vessel.ID, keys})
+			}
+		}
+	}
+	input := ferriguraSweepFixture{
+		Name: name, Invisible: invisible, Inside: []int{}, Vertices: []any{}, Ports: [][2]any{}, Existing: [][2]int{},
+		Graph: map[string]any{
+			"nodes": nodes, "edges": []any{}, "containers": containers, "sequences": sequences,
+			"rootHierarchy": false, "extractOnly": false,
+		},
+	}
+	for _, node := range ovg.NodesInsideBoundingBox {
+		input.Inside = append(input.Inside, slots[node])
+	}
+	vertexSlots := make(map[*OVGNode]int, len(ovg.Nodes))
+	for i, vertex := range ovg.Nodes {
+		vertexSlots[vertex] = i
+		owners := make([][3]any, 0, len(vertex.portOwnersByNode))
+		for node, metadata := range vertex.portOwnersByNode {
+			var sides uint8
+			for i, orientation := range []geo.Orientation{geo.Top, geo.Left, geo.Bottom, geo.Right} {
+				if metadata.directions.has(orientation) {
+					sides |= 1 << i
+				}
+			}
+			owners = append(owners, [3]any{slots[node], sides, metadata.isCenterPort})
+		}
+		sort.Slice(owners, func(i, j int) bool { return owners[i][0].(int) < owners[j][0].(int) })
+		input.Vertices = append(input.Vertices, map[string]any{
+			"xy":     [2]string{ferriguraSweepBits(vertex.X), ferriguraSweepBits(vertex.Y)},
+			"owners": owners, "center": vertex.IsNodeCenter, "tunnel": vertex.IsTunnel,
+		})
+	}
+	for node, row := range ovg.Ports {
+		keys := make([]int, 0, len(row))
+		for _, vertex := range row {
+			keys = append(keys, vertexSlots[vertex])
+		}
+		input.Ports = append(input.Ports, [2]any{slots[node], keys})
+	}
+	sort.Slice(input.Ports, func(i, j int) bool { return input.Ports[i][0].(int) < input.Ports[j][0].(int) })
+	for _, edge := range ovg.Edges {
+		input.Existing = append(input.Existing, [2]int{vertexSlots[edge.From], vertexSlots[edge.To]})
+	}
+	return input
+}
+
+func ferriguraSweepResult(ovg *OVG, guard *ovgBuildGuard, err error) ferriguraSweepRun {
+	status := "ok"
+	switch {
+	case errors.Is(err, context.Canceled):
+		status = "cancelled"
+	case err != nil && (errors.Is(err, errOVGResourceLimit) || errors.Is(err, errRouteStageWorkLimit)):
+		status = "limit"
+	case err != nil:
+		panic(err)
+	}
+	input := ferriguraSweepAttempt{Work: guard.limits.work, Edges: guard.limits.edges}
+	var stage any
+	if guard.stage != nil {
+		input.Stage = &guard.stage.limit
+		stage = [2]uint64{guard.stage.used, guard.pending}
+	}
+	vertexSlots := make(map[*OVGNode]int, len(ovg.Nodes))
+	for index, node := range ovg.Nodes {
+		vertexSlots[node] = index
+	}
+	edgeSlots := make(map[*OVGEdge]int, len(ovg.Edges))
+	edges := make([][2]any, 0, len(ovg.Edges))
+	for i, edge := range ovg.Edges {
+		edgeSlots[edge] = i
+		edges = append(edges, [2]any{[2]int{vertexSlots[edge.From], vertexSlots[edge.To]}, ferriguraSweepBits(edge.Distance)})
+	}
+	index := func(row []*OVGEdge) []int {
+		slots := make([]int, 0, len(row))
+		for _, edge := range row {
+			if slot, present := edgeSlots[edge]; present {
+				slots = append(slots, slot)
+			}
+		}
+		return slots
+	}
+	axis := func(items map[float64][]*OVGEdge) map[string][]int {
+		keys := make(map[string][]int, len(items))
+		for key, row := range items {
+			if key == 0 {
+				key = 0
+			}
+			keys[ferriguraSweepBits(key)] = index(row)
+		}
+		return keys
+	}
+	adjacency := make([][]int, 0, len(ovg.Nodes))
+	for _, node := range ovg.Nodes {
+		adjacency = append(adjacency, index(node.Edges))
+	}
+	return ferriguraSweepRun{input, map[string]any{
+		"status": status, "edges": edges, "adjacency": adjacency,
+		"horizontal": axis(ovg.HorizontalEdges), "vertical": axis(ovg.VerticalEdges),
+		"work": [4]uint64{guard.candidates, guard.nodes, guard.edges, guard.work}, "stage": stage,
+	}}
+}
+
+func ferriguraSweepEmit(t *testing.T, fixture ferriguraSweepFixture, runs []ferriguraSweepRun) {
+	t.Helper()
+	expected := make([]any, 0, len(runs))
+	fixture.Attempts = make([]ferriguraSweepAttempt, 0, len(runs))
+	for _, run := range runs {
+		fixture.Attempts = append(fixture.Attempts, run.Input)
+		expected = append(expected, run.Expected)
+	}
+	data, err := json.Marshal(map[string]any{"name": fixture.Name, "input": fixture, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_OVG_SWEEP " + string(data))
+}
+
+func ferriguraSweepTrial(trial int) bool {
+	min, _ := strconv.Atoi(os.Getenv("FERRIGURA_OVG_SWEEP_FROM"))
+	limit, err := strconv.Atoi(os.Getenv("FERRIGURA_OVG_SWEEP_TO"))
+	return err == nil && min <= trial && trial < limit
+}
+
+type ferriguraSweepCancelContext struct {
+	context.Context
+	ovg   *OVG
+	polls uint64
+}
+
+func (ctx *ferriguraSweepCancelContext) Err() error {
+	ctx.polls++
+	if len(ctx.ovg.Edges) > 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestFerriguraSourceOvgConnectionSweep(t *testing.T) {
+	for _, fixture := range []struct {
+		name      string
+		points    [][2]float64
+		existing  [][2]int
+		limit     uint64
+		edgeLimit uint64
+		cancel    bool
+	}{
+		{"neighborhood grid and axis ordering", [][2]float64{{35, 25}, {0, 0}, {0, 25}, {35, 0}, {12.25, 25}, {0, -35.75}}, nil, maxOVGWorkUnits, 50, false},
+		{"tunnel diagonal and zero length seeded links", [][2]float64{{0.125, 0.5}, {35.625, 17.75}, {0.125, -45.75}, {90.5, -45.75}}, [][2]int{{0, 1}, {2, 2}}, maxOVGWorkUnits, 50, false},
+		{"new edge limit after seeded links", [][2]float64{{0.125, 0.5}, {35.625, 17.75}, {0.125, -45.75}, {90.5, -45.75}}, [][2]int{{0, 1}, {2, 2}}, maxOVGWorkUnits, 2, false},
+		{"initial edge limit before sweep", [][2]float64{{0, 0}, {10, 0}, {20, 0}}, [][2]int{{0, 1}, {1, 2}}, maxOVGWorkUnits, 1, false},
+		{"work cap during actual assembly", [][2]float64{{0, 0}, {10, 0}, {20, 0}, {0, 20}, {10, 20}, {20, 20}}, nil, 24, 50, false},
+		{"cancellation after first connection", [][2]float64{{0, 0}, {10, 0}, {20, 0}}, nil, maxOVGWorkUnits, 50, true},
+	} {
+		graph := layoutgraph.NewGraph()
+		ovg := NewOVG(nil)
+		for i, point := range fixture.points {
+			vertex := ovg.AddNode(NewOVGNode(geo.NewPoint(point[0], point[1])))
+			if strings.HasPrefix(fixture.name, "tunnel") && i == 1 {
+				vertex.IsTunnel = true
+			}
+		}
+		for _, edge := range fixture.existing {
+			ovg.Connect(ovg.Nodes[edge[0]], ovg.Nodes[edge[1]])
+		}
+		input := ferriguraSweepFixtureFrom(graph, ovg, fixture.name)
+		limits := defaultOVGBuildLimits()
+		limits.work, limits.edges = fixture.limit, fixture.edgeLimit
+		ctx, cancel := context.WithCancel(context.Background())
+		var errContext context.Context = ctx
+		var poll *ferriguraSweepCancelContext
+		if fixture.cancel {
+			poll = &ferriguraSweepCancelContext{Context: context.Background(), ovg: ovg}
+			errContext = poll
+		}
+		guard, err := newOVGBuildGuard(errContext, limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := ferriguraSweepResult(ovg, guard, ovg.connectNodes(graph, guard))
+		if poll != nil {
+			run.Input.Poll = &poll.polls
+		}
+		ferriguraSweepEmit(t, input, []ferriguraSweepRun{run})
+		cancel()
+	}
+}
+
+func ferriguraSweepTrialName(trial int) string {
+	return fmt.Sprintf("upstream counted-versus-stepped trial %d", trial)
+}

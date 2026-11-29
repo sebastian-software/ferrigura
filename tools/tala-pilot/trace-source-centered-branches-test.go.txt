@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/textmeasure"
+)
+
+type centeredWitnessContext struct {
+	context.Context
+	polls, cancelAt int
+}
+
+func (ctx *centeredWitnessContext) Err() error {
+	ctx.polls++
+	if ctx.cancelAt != 0 && ctx.polls >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func centeredWitnessInput(t *testing.T, dsl string) (*d2graph.Graph, seedInput, seedResult) {
+	t.Helper()
+	source, _, err := d2compiler.Compile("centered-branch.d2", strings.NewReader(dsl), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := source.SetDimensions(nil, ruler, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	input, err := newSeedInput(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := runLocalSeeds(t.Context(), input, []int64{1}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := orderEquivalentBranchSlots(t.Context(), source, selected); err != nil {
+		t.Fatal(err)
+	}
+	if supportsRouteRefinements(source) {
+		if err := refineSelectedRoutes(t.Context(), selected.graph); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return source, input, selected
+}
+
+func centeredWitnessBits(p *geo.Point) [2]string {
+	return [2]string{fmt.Sprintf("%016x", math.Float64bits(p.X)), fmt.Sprintf("%016x", math.Float64bits(p.Y))}
+}
+
+func centeredWitnessGeometry(g *layoutgraph.Graph) map[string]any {
+	positions, routes := []any{}, []any{}
+	for _, n := range g.Nodes {
+		positions = append(positions, [2]any{n.ID, centeredWitnessBits(n.TopLeft)})
+	}
+	for _, e := range g.Edges {
+		points := make([][2]string, 0, len(e.Points))
+		for _, p := range e.Points {
+			points = append(points, centeredWitnessBits(p))
+		}
+		routes = append(routes, [2]any{e.ID, points})
+	}
+	return map[string]any{"positions": positions, "routes": routes}
+}
+
+func centeredWitnessDrawing(g *layoutgraph.Graph) map[string]any {
+	nodes, edges := []any{}, []any{}
+	nodeText, edgeText := []*string{}, []*string{}
+	edgeIDs := []layoutgraph.EntityID{}
+	edgeSize := [][2]int{}
+	curves, invisible := []bool{}, []bool{}
+	nodeSlots := map[*layoutgraph.Node]int{}
+	hierarchySlots := map[*layoutgraph.Hierarchy]int{}
+	var ranks = make([]any, len(g.Nodes))
+	var longDistance = make([][][]int64, len(g.Nodes))
+	hubs := [][2]any{}
+	nodeOrder, edgeOrder := []int{}, []int{}
+	for i, n := range g.Nodes {
+		nodeSlots[n] = i
+	}
+	for i, n := range g.Nodes {
+		raw := map[string]any{"id": n.ID, "position": n.TopLeft, "shape": n.ShapeType(), "size": [2]float64{n.Width, n.Height}, "fixed": n.FixedTopLeft, "is3d": n.Is3D, "isMultiple": n.IsMultiple}
+		if n.Container != nil {
+			raw["parent"] = nodeSlots[n.Container]
+		}
+		neighborSlots := []int{}
+		for near := range n.Nears {
+			neighborSlots = append(neighborSlots, nodeSlots[near])
+		}
+		slices.Sort(neighborSlots)
+		raw["nears"] = neighborSlots
+		if h := n.Hierarchy; h != nil {
+			id, exists := hierarchySlots[h]
+			if !exists {
+				id = len(hierarchySlots)
+				hierarchySlots[h] = id
+			}
+			ranks[i] = [2]int{id, n.HierarchyLevel()}
+		}
+		longDistance[i] = [][]int64{}
+		for neighbor, requirement := range n.LongDistanceNeighborRequirements {
+			longDistance[i] = append(longDistance[i], []int64{int64(nodeSlots[neighbor]), int64(requirement.EdgeCount), int64(requirement.MaxWidth), int64(requirement.MaxHeight)})
+		}
+		slices.SortFunc(longDistance[i], func(a, b []int64) int { return int(a[0] - b[0]) })
+		if spokes, ok := g.Hubs[n]; ok {
+			refs := make([]int, 0, len(spokes))
+			for _, spoke := range spokes {
+				refs = append(refs, nodeSlots[spoke])
+			}
+			hubs = append(hubs, [2]any{i, refs})
+		}
+		var text *string
+		if n.Label != nil {
+			raw["label"] = map[string]any{"size": [2]float64{n.Label.Width, n.Label.Height}, "position": n.Label.Position, "fixed": n.Label.PositionFixed()}
+			text = &n.Label.Text
+		}
+		if n.Icon != nil {
+			raw["icon"] = n.Icon.Position
+		}
+		nodes, nodeText, nodeOrder = append(nodes, raw), append(nodeText, text), append(nodeOrder, i)
+	}
+	for i, edge := range g.Edges {
+		points := make([]geo.Point, 0, len(edge.Points))
+		for _, p := range edge.Points {
+			points = append(points, *p)
+		}
+		raw := map[string]any{"endpoints": [2]int{nodeSlots[edge.From], nodeSlots[edge.To]}, "arrowheads": [2]string{string(edge.SourceArrowhead), string(edge.TargetArrowhead)}, "points": points, "reversedForLayout": edge.ReversedForLayout}
+		var text *string
+		if edge.Label != nil {
+			raw["label"] = map[string]any{"size": [2]float64{edge.Label.Width, edge.Label.Height}, "anchor": "INSIDE_MIDDLE_CENTER", "percentage": edge.LabelPercentage}
+			text = &edge.Label.Text
+		}
+		endpointLabels := [2]any{}
+		endpointTexts := [2]*string{}
+		for side, caption := range []*layoutgraph.Label{edge.SourceArrowheadLabel, edge.TargetArrowheadLabel} {
+			if caption != nil {
+				endpointLabels[side] = [2]float64{caption.Width, caption.Height}
+				endpointTexts[side] = &caption.Text
+			}
+		}
+		raw["endpointLabels"], raw["endpointLabelText"] = endpointLabels, endpointTexts
+		edges, edgeText = append(edges, raw), append(edgeText, text)
+		edgeIDs, edgeSize, edgeOrder = append(edgeIDs, edge.ID), append(edgeSize, [2]int{edge.MinWidth, edge.MinHeight}), append(edgeOrder, i)
+		curves, invisible = append(curves, edge.IsCurve), append(invisible, edge.IsInvisible)
+	}
+	direction := map[geo.Orientation]string{geo.Top: "Top", geo.Bottom: "Bottom", geo.Left: "Left", geo.Right: "Right"}
+	var reportedDirection any
+	if chosen, ok := direction[g.Direction(nil)]; ok {
+		reportedDirection = chosen
+	}
+	return map[string]any{
+		"graph":     map[string]any{"nodes": nodes, "edges": edges, "master": map[string]any{"nodes": nodeOrder, "edges": edgeOrder}, "components": []any{}, "obstacles": []any{}},
+		"direction": reportedDirection, "rootHierarchy": g.IsRootHierarchy, "ranks": ranks, "longDistance": longDistance, "hubs": hubs,
+		"nodeText": nodeText, "edgeText": edgeText, "edgeIds": edgeIDs, "edgeSize": edgeSize, "edgeCurves": curves, "edgeInvisible": invisible,
+	}
+}
+
+func centeredWitnessRun(t *testing.T, name string, source *d2graph.Graph, input seedInput, incumbent seedResult, onlyCandidate bool, cancelAt int) (int, bool) {
+	t.Helper()
+	request := map[string]any{
+		"authored": centeredWitnessDrawing(input.graph), "incumbent": centeredWitnessDrawing(incumbent.graph), "onlyCandidate": onlyCandidate, "cancelAt": cancelAt,
+		"eligible": supportsRouteRefinements(source) && source.Root.WidthAttr == nil && source.Root.HeightAttr == nil && source.Root.GridRows == nil && source.Root.GridColumns == nil,
+	}
+	before := centeredWitnessGeometry(incumbent.graph)
+	ctx := &centeredWitnessContext{Context: context.Background(), cancelAt: cancelAt}
+	var err error
+	var score any
+	consumed := []layoutgraph.EntityID{}
+	current := incumbent.graph
+	if onlyCandidate {
+		current, err = hierarchy.CenteredBranchCandidate(ctx, incumbent.graph)
+	} else {
+		var result seedResult
+		result, err = considerCenteredBranches(ctx, source, input, incumbent)
+		current = result.graph
+		if err == nil && current != incumbent.graph {
+			if result.seed != incumbent.seed {
+				t.Fatal("centered trial replaced the seed")
+			}
+			score = centeredWitnessBits(geo.NewPoint(result.score.penalty, result.score.area))
+			for id := range result.sequenceEdges {
+				consumed = append(consumed, id)
+			}
+			slices.Sort(consumed)
+		}
+	}
+	after, _ := json.Marshal(centeredWitnessGeometry(incumbent.graph))
+	frozen, _ := json.Marshal(before)
+	if string(after) != string(frozen) {
+		t.Fatal("centered trial mutated its incumbent")
+	}
+	status := "retained"
+	if errors.Is(err, context.Canceled) {
+		status, current = "cancelled", incumbent.graph
+	} else if err != nil {
+		t.Fatal(err)
+	} else if current != incumbent.graph {
+		status = "accepted"
+	}
+	row := map[string]any{"name": name, "input": request, "expected": map[string]any{"status": status, "polls": ctx.polls, "geometry": centeredWitnessGeometry(current), "score": score, "consumed": consumed}}
+	encoded, err := json.Marshal(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_CENTERED_BRANCHES %s\n", encoded)
+	return ctx.polls, status == "accepted"
+}
+
+func TestPilotSourceCenteredBranches(t *testing.T) {
+	const two = "A -> B -> F\nA -> C -> D -> E -> F"
+	const nested = "submit -> review -> approve\nsubmit -> build\nbuild -> linux -> verify\nbuild -> mac -> verify\nverify -> approve"
+	const serial = "request -> stock -> reserve -> confirm\nrequest -> funds -> authorize -> confirm\nrequest -> fraud -> confirm\nconfirm -> pack -> ship -> done\nconfirm -> invoice -> receipt -> done"
+	const reversed = "approve <- review <- submit\nbuild <- submit\nverify <- linux <- build\nverify <- mac <- build\napprove <- verify"
+	for _, direction := range []string{"down", "up", "left", "right"} {
+		for _, item := range []struct{ name, source string }{{"nested", nested}, {"serial", serial}, {"reversed", reversed}, {"unequal", two}} {
+			name := direction + "/" + item.name
+			s, i, c := centeredWitnessInput(t, "direction: "+direction+"\n"+item.source)
+			centeredWitnessRun(t, name, s, i, c, false, 0)
+			centeredWitnessRun(t, name+"/candidate", s, i, c, true, 0)
+		}
+		crossThin, alongThin := "width: 1; height: 66", "width: 66; height: 1"
+		if direction == "left" || direction == "right" {
+			crossThin, alongThin = alongThin, crossThin
+		}
+		for _, size := range []struct{ name, id, size string }{{"thin-cross", "B", crossThin}, {"thin-fork", "A", alongThin}, {"thin-join", "F", alongThin}} {
+			s, i, c := centeredWitnessInput(t, "direction: "+direction+"\n"+two+"\n"+size.id+": \"\" {"+size.size+"}")
+			centeredWitnessRun(t, direction+"/"+size.name, s, i, c, false, 0)
+		}
+	}
+	for _, gate := range []struct{ name, source string }{
+		{"forced-ranks", "shape: hierarchy\n" + two},
+		{"canvas", "width: 1450\n" + two},
+		{"edge-badge", two + "\n(A -> C)[0].tooltip: documentation"},
+		{"outside-text", two + "\nB.label.near: outside-right-center"},
+		{"edge-caption", strings.Replace(two, "A -> C", "A -> C: build\nC", 1)},
+		{"not-series-parallel", two + "\nB -> D"},
+		{"duplicate", two + "\nA -> C"},
+		{"unhinted", two},
+	} {
+		source := gate.source
+		if gate.name != "unhinted" {
+			source = "direction: down\n" + source
+		}
+		s, i, c := centeredWitnessInput(t, source)
+		centeredWitnessRun(t, gate.name, s, i, c, false, 0)
+		centeredWitnessRun(t, gate.name+"/cancel-1", s, i, c, false, 1)
+	}
+
+	s, i, c := centeredWitnessInput(t, "direction: down\n"+two)
+	short := c
+	clone, err := layoutgraph.Clone(t.Context(), c.graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short.graph = clone
+	for _, edge := range clone.Edges {
+		first := edge.Points[0]
+		edge.Points = []*geo.Point{first, geo.NewPoint(first.X, first.Y+1)}
+	}
+	_, candidate := centeredWitnessRun(t, "short-incumbent/candidate", s, i, short, true, 0)
+	_, accepted := centeredWitnessRun(t, "short-incumbent", s, i, short, false, 0)
+	if !candidate || accepted {
+		t.Fatal("expected a viable geometry proposal to be rejected on route length")
+	}
+	for _, onlyCandidate := range []bool{false, true} {
+		name := fmt.Sprintf("cancel-sweep/candidate-%t", onlyCandidate)
+		n, accepted := centeredWitnessRun(t, name, s, i, c, onlyCandidate, 0)
+		if !accepted {
+			t.Fatal("cancellation witness must normally succeed")
+		}
+		polls := []int{1, 2, 3, 4, 5, 7, 9, 13, 17, 21, 29, n / 3, n / 2, n - 2, n - 1, n, n + 1}
+		slices.Sort(polls)
+		for _, cancelAt := range slices.Compact(polls) {
+			if cancelAt > 0 {
+				centeredWitnessRun(t, fmt.Sprintf("%s/%d", name, cancelAt), s, i, c, onlyCandidate, cancelAt)
+			}
+		}
+	}
+}

@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type sourcePaddingLabel struct {
+	Text   string  `json:"text"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+type sourcePaddingFlags struct {
+	Is3D       bool `json:"is3d"`
+	IsMultiple bool `json:"isMultiple"`
+}
+
+type sourcePaddingNode struct {
+	ID            int                 `json:"id"`
+	InputIndex    int                 `json:"inputIndex"`
+	AbsoluteID    string              `json:"absoluteId"`
+	Parent        *int                `json:"parent"`
+	Children      []int               `json:"children"`
+	Incident      []int               `json:"incidentEdges"`
+	Direction     *string             `json:"direction"`
+	Shape         string              `json:"shape"`
+	Width         float64             `json:"width"`
+	Height        float64             `json:"height"`
+	Label         *sourcePaddingLabel `json:"label"`
+	DesiredWidth  *float64            `json:"desiredWidth,omitempty"`
+	DesiredHeight *float64            `json:"desiredHeight,omitempty"`
+	FixedTopLeft  *geo.Point          `json:"fixedTopLeft,omitempty"`
+	Flags         sourcePaddingFlags  `json:"packingDecoration"`
+}
+
+type sourcePaddingEdge struct {
+	ID                int     `json:"id"`
+	AbsoluteID        string  `json:"absoluteId"`
+	From              int     `json:"from"`
+	To                int     `json:"to"`
+	SourceArrow       bool    `json:"sourceArrow"`
+	TargetArrow       bool    `json:"targetArrow"`
+	ReversedForLayout bool    `json:"reversedForLayout"`
+	MinWidth          float64 `json:"minWidth"`
+	MinHeight         float64 `json:"minHeight"`
+}
+
+type sourcePaddingStyle struct {
+	Shape         string `json:"shape,omitempty"`
+	LabelPosition *int8  `json:"labelPosition,omitempty"`
+	IconPosition  *int8  `json:"iconPosition,omitempty"`
+	IsContainer   *bool  `json:"isContainer,omitempty"`
+	Nears         []int  `json:"nears,omitempty"`
+}
+
+type sourcePaddingGraph struct {
+	Direction *string             `json:"direction"`
+	Roots     []int               `json:"roots"`
+	Nodes     []sourcePaddingNode `json:"nodes"`
+	Edges     []sourcePaddingEdge `json:"edges"`
+}
+
+type sourcePaddingInput struct {
+	Graph       sourcePaddingGraph   `json:"graph"`
+	Decorations []sourcePaddingStyle `json:"decorations"`
+	Queries     []*int               `json:"queries"`
+}
+
+func paddingPtr[T any](value T) *T { return &value }
+
+func sourcePaddingFixture(sizes ...[2]float64) sourcePaddingInput {
+	input := sourcePaddingInput{
+		Graph: sourcePaddingGraph{
+			Roots: []int{}, Nodes: []sourcePaddingNode{}, Edges: []sourcePaddingEdge{},
+		},
+		Decorations: make([]sourcePaddingStyle, len(sizes)),
+		Queries:     []*int{nil},
+	}
+	if len(sizes) > 0 {
+		input.Queries = append(input.Queries, paddingPtr(0))
+	}
+	for i, size := range sizes {
+		node := sourcePaddingNode{
+			ID: i + 1, InputIndex: i, AbsoluteID: fmt.Sprintf("node%d", i), Shape: "Square",
+			Width: size[0], Height: size[1], Children: []int{}, Incident: []int{},
+		}
+		if i == 1 {
+			input.Graph.Nodes[0].Children = append(input.Graph.Nodes[0].Children, i)
+			node.Parent = paddingPtr(0)
+		} else {
+			input.Graph.Roots = append(input.Graph.Roots, i)
+		}
+		input.Graph.Nodes = append(input.Graph.Nodes, node)
+	}
+	return input
+}
+
+func (input *sourcePaddingInput) connect(from, to int) {
+	slot := len(input.Graph.Edges)
+	input.Graph.Edges = append(input.Graph.Edges, sourcePaddingEdge{ID: slot + 1, From: from, To: to})
+	input.Graph.Nodes[from].Incident = append(input.Graph.Nodes[from].Incident, slot)
+	if from != to {
+		input.Graph.Nodes[to].Incident = append(input.Graph.Nodes[to].Incident, slot)
+	}
+}
+
+func (input *sourcePaddingInput) withLabel(node int, width, height float64, position int8) {
+	input.Graph.Nodes[node].Label = &sourcePaddingLabel{Text: "Caption", Width: width, Height: height}
+	input.Decorations[node].LabelPosition = paddingPtr(position)
+}
+
+func buildSourcePaddingGraph(input sourcePaddingInput) (*layoutgraph.Graph, []*layoutgraph.Node) {
+	graph := layoutgraph.NewGraph()
+	nodes := make([]*layoutgraph.Node, len(input.Graph.Nodes))
+	for i, node := range input.Graph.Nodes {
+		style := input.Decorations[i]
+		n := layoutgraph.NewNode(layoutgraph.EntityID(node.ID), node.Width, node.Height)
+		if style.Shape != "" {
+			n.SetShape(style.Shape)
+		}
+		if node.Label != nil {
+			n.Label = &layoutgraph.Label{Text: node.Label.Text, Width: node.Label.Width, Height: node.Label.Height}
+			if style.LabelPosition != nil {
+				n.Label.Position = label.Position(*style.LabelPosition)
+			}
+		}
+		if style.IconPosition != nil {
+			n.Icon = &layoutgraph.Icon{Position: label.Position(*style.IconPosition)}
+		}
+		n.DesiredWidth, n.DesiredHeight, n.FixedTopLeft = node.DesiredWidth, node.DesiredHeight, node.FixedTopLeft
+		n.Is3D, n.IsMultiple = node.Flags.Is3D, node.Flags.IsMultiple
+		nodes[i] = n
+	}
+	for i, node := range input.Graph.Nodes {
+		var parent *layoutgraph.Node
+		if node.Parent != nil {
+			parent = nodes[*node.Parent]
+		}
+		graph.AddNewNodeToContainer(parent, nodes[i])
+		for _, nearby := range input.Decorations[i].Nears {
+			nodes[i].Nears[nodes[nearby]] = struct{}{}
+		}
+	}
+	for slot, style := range input.Decorations {
+		if style.IsContainer != nil {
+			nodes[slot].SetContainer(*style.IsContainer)
+		}
+	}
+	for _, edge := range input.Graph.Edges {
+		graph.Connect(nodes[edge.From], nodes[edge.To])
+	}
+	return graph, nodes
+}
+
+func traceSourcePadding(t *testing.T, name string, input sourcePaddingInput) {
+	graph, nodes := buildSourcePaddingGraph(input)
+	labeling.Initialize(graph)
+	graph.ComputeNodeSpacing()
+	var expected [][2][4]float64
+	for _, query := range input.Queries {
+		var container *layoutgraph.Node
+		if query != nil {
+			container = nodes[*query]
+		}
+		var modes [2][4]float64
+		for i, children := range []bool{false, true} {
+			s := graph.ContainerPadding(container, children)
+			modes[i] = [4]float64{s.Top(), s.Right(), s.Bottom(), s.Left()}
+		}
+		expected = append(expected, modes)
+	}
+	value, err := json.Marshal(struct {
+		Name     string             `json:"name"`
+		Input    sourcePaddingInput `json:"input"`
+		Expected [][2][4]float64    `json:"expected"`
+	}{name, input, expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_CONTAINER_PADDING %s\n", value)
+}
+
+func TestPilotSourceContainerPadding(t *testing.T) {
+	traceSourcePadding(t, "nil", sourcePaddingFixture())
+	traceSourcePadding(t, "ordinary", sourcePaddingFixture([2]float64{200, 180}, [2]float64{62, 43}))
+	for position := int8(0); position <= int8(label.UnlockedBottom); position++ {
+		title := sourcePaddingFixture([2]float64{90.25, 91.75})
+		title.Decorations[0].IsContainer = paddingPtr(true)
+		title.withLabel(0, 199.125, 84.25, position)
+		traceSourcePadding(t, fmt.Sprintf("title-position-%d", position), title)
+
+		ownIcon := sourcePaddingFixture([2]float64{240, 241}, [2]float64{50, 45})
+		ownIcon.Decorations[0].IconPosition = paddingPtr(position)
+		traceSourcePadding(t, fmt.Sprintf("frame-icon-position-%d", position), ownIcon)
+
+		childIcon := sourcePaddingFixture([2]float64{240, 241}, [2]float64{53.5, 28.25})
+		childIcon.Decorations[1].IconPosition = paddingPtr(position)
+		traceSourcePadding(t, fmt.Sprintf("child-icon-position-%d", position), childIcon)
+	}
+	for _, shape := range []string{"Square", "RealSquare", "Parallelogram", "Document", "Cylinder", "Queue", "Page", "Package",
+		"Step", "Callout", "StoredData", "Person", "C4Person", "Diamond", "Oval", "Circle", "Hexagon", "Cloud",
+		"Table", "Class", "Text", "Code", "Image"} {
+		input := sourcePaddingFixture([2]float64{72.125, 60.875}, [2]float64{39.75, 31.75})
+		input.Decorations[0].Shape = shape
+		input.withLabel(0, 119.5, 80.125, 0)
+		input.withLabel(1, 92, 70, int8(label.OutsideRightMiddle))
+		traceSourcePadding(t, "default-title-"+shape, input)
+	}
+	for _, test := range []struct {
+		name, shape   string
+		h             float64
+		sibling       bool
+		childPosition *int8
+		decorated     bool
+		desiredHeight *float64
+	}{
+		{name: "centered-title-isolated", h: 20},
+		{name: "centered-title-sibling", h: 20, sibling: true},
+		{name: "centered-title-exact-gap", h: 88, sibling: true},
+		{name: "centered-title-insufficient-gap", h: 90, sibling: true},
+		{name: "centered-title-authored-room", h: 20, sibling: true, desiredHeight: paddingPtr(300.0)},
+		{name: "centered-title-real-square", shape: "RealSquare", h: 100, sibling: true},
+		{name: "centered-title-circle", shape: "Circle", h: 20},
+		{name: "centered-title-border-child", h: 20, childPosition: paddingPtr(int8(label.BorderTopCenter))},
+		{name: "centered-title-outside-child", h: 20, childPosition: paddingPtr(int8(label.OutsideTopCenter))},
+		{name: "centered-title-modified-child", h: 20, decorated: true},
+	} {
+		sizes := [][2]float64{{250, 250}, {50, test.h}}
+		if test.sibling {
+			sizes = append(sizes, [2]float64{80, 70})
+		}
+		input := sourcePaddingFixture(sizes...)
+		input.Decorations[0].Shape = test.shape
+		input.withLabel(0, 40, 12, int8(label.InsideMiddleCenter))
+		input.Graph.Nodes[0].DesiredHeight = test.desiredHeight
+		if test.childPosition != nil {
+			input.withLabel(1, 33, 26, *test.childPosition)
+		}
+		input.Graph.Nodes[1].Flags.IsMultiple = test.decorated
+		traceSourcePadding(t, test.name, input)
+	}
+	for _, variant := range []string{"plain", "independent-width", "outside-parent-label", "inside-parent-label", "border-child-label",
+		"outside-child-label", "child-too-wide-label", "parent-icon", "child-icon", "fixed-child", "child-group", "real-square-parent",
+		"nonrectangle-child", "edge", "near", "three-dimensional-child", "multiple-child", "image-with-raw-icon"} {
+		input := sourcePaddingFixture([2]float64{240, 200}, [2]float64{64.2, 100.1})
+		input.Graph.Nodes[0].DesiredWidth = paddingPtr(135.8)
+		input.Graph.Nodes[0].DesiredHeight = paddingPtr(101.1)
+		switch variant {
+		case "independent-width":
+			input.Graph.Nodes[0].DesiredHeight = nil
+		case "outside-parent-label":
+			input.withLabel(0, 35, 25, int8(label.OutsideTopCenter))
+		case "inside-parent-label":
+			input.withLabel(0, 35, 25, int8(label.InsideTopCenter))
+		case "border-child-label":
+			input.withLabel(1, 35, 25, int8(label.BorderTopCenter))
+		case "outside-child-label":
+			input.withLabel(1, 35, 25, int8(label.OutsideTopCenter))
+		case "child-too-wide-label":
+			input.withLabel(1, 90, 25, int8(label.InsideMiddleCenter))
+		case "parent-icon":
+			input.Decorations[0].IconPosition = paddingPtr(int8(0))
+		case "child-icon":
+			input.Decorations[1].IconPosition = paddingPtr(int8(0))
+		case "fixed-child":
+			input.Graph.Nodes[1].FixedTopLeft = geo.NewPoint(10, 10)
+		case "child-group":
+			input.Decorations[1].IsContainer = paddingPtr(true)
+		case "real-square-parent":
+			input.Decorations[0].Shape = "RealSquare"
+		case "nonrectangle-child":
+			input.Decorations[1].Shape = "Oval"
+		case "edge":
+			input.connect(0, 1)
+		case "near":
+			input.Decorations[0].Nears = []int{1}
+		case "three-dimensional-child":
+			input.Graph.Nodes[1].Flags.Is3D = true
+		case "multiple-child":
+			input.Graph.Nodes[1].Flags.IsMultiple = true
+		case "image-with-raw-icon":
+			input.Decorations[1].Shape = "Image"
+			input.Decorations[1].IconPosition = paddingPtr(int8(0))
+		}
+		traceSourcePadding(t, "authored-gutters-"+variant, input)
+	}
+	random := rand.New(rand.NewSource(0xACAD))
+	shapes := []string{"Square", "RealSquare", "Circle", "Table", "Image", "Hexagon", "Step"}
+	for i := 0; i < 96; i++ {
+		side := func() float64 { return float64(5+random.Intn(320)) + float64(random.Intn(8))/8 }
+		input := sourcePaddingFixture([2]float64{side(), side()}, [2]float64{side(), side()})
+		// Add a third node alternately as a sibling or a direct child.
+		if i%3 == 0 {
+			extra := sourcePaddingFixture([2]float64{side(), side()}, [2]float64{side(), side()}, [2]float64{side(), side()})
+			if i%2 == 0 {
+				extra.Graph.Nodes[2].Parent = paddingPtr(0)
+				extra.Graph.Nodes[0].Children = append(extra.Graph.Nodes[0].Children, 2)
+				extra.Graph.Roots = []int{0}
+			}
+			input = extra
+		}
+		for node := range input.Graph.Nodes {
+			input.Decorations[node].Shape = shapes[random.Intn(len(shapes))]
+			if random.Intn(3) != 0 {
+				input.withLabel(node, side(), side(), int8(random.Intn(37)))
+			}
+			if random.Intn(3) == 0 {
+				input.Decorations[node].IconPosition = paddingPtr(int8(random.Intn(37)))
+			}
+			input.Graph.Nodes[node].Flags.Is3D = random.Intn(4) == 0
+			input.Graph.Nodes[node].Flags.IsMultiple = random.Intn(4) == 0
+		}
+		traceSourcePadding(t, fmt.Sprintf("seeded-%d", i), input)
+	}
+}

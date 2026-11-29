@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"sort"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotCompletedOVG(t *testing.T) {
+	type body struct {
+		x, y, w, h        float64
+		parent            int
+		active, container bool
+		shape             string
+	}
+	type example struct {
+		name   string
+		bodies []body
+		links  [][2]int
+		cap    uint64
+	}
+	examples := []example{
+		{"horizontal parallel tunnels", []body{{0, 0, 100, 100, -1, true, false, "Rectangle"}, {240, 0, 100, 100, -1, true, false, "Rectangle"}}, [][2]int{{0, 1}, {0, 1}, {1, 0}}, 0},
+		{"vertical tunnels with off-axis body", []body{{50, 0, 100, 100, -1, true, false, "Rectangle"}, {65, 240, 100, 100, -1, true, false, "Rectangle"}, {200, 60, 60, 85, -1, true, false, "Circle"}}, [][2]int{{1, 0}, {0, 1}, {2, 1}}, 0},
+		{"nearby blocking rectangle", []body{{0, 0, 90, 80, -1, true, false, "Rectangle"}, {280, 5, 90, 75, -1, true, false, "Rectangle"}, {130, -20, 80, 120, -1, false, false, "Rectangle"}}, [][2]int{{0, 1}}, 0},
+		{"container escape", []body{{0, 0, 180, 180, -1, true, true, "Rectangle"}, {55, 60, 55, 55, 0, true, false, "Rectangle"}, {220, 110, 95, 95, -1, true, false, "Diamond"}}, [][2]int{{1, 2}}, 0},
+		{"connection cap", []body{{0, 0, 100, 100, -1, true, false, "Rectangle"}, {240, 0, 100, 100, -1, true, false, "Rectangle"}}, [][2]int{{0, 1}}, 560},
+	}
+	snapshots := make([]any, 0, len(examples))
+	for _, e := range examples {
+		g := layoutgraph.NewGraph()
+		var nodes, nearby []*layoutgraph.Node
+		rawNodes, rawEdges, shapes, outside := []any{}, []any{}, []any{}, []int{}
+		for i, b := range e.bodies {
+			n := layoutgraph.NewNode(int64(i), b.w, b.h)
+			n.TopLeft = geo.NewPoint(b.x, b.y)
+			n.SetShape(b.shape)
+			var parent *layoutgraph.Node
+			var parentID any
+			if b.parent >= 0 {
+				parent = nodes[b.parent]
+				parentID = parent.ID
+			}
+			if b.active {
+				g.AddNewNodeToContainer(parent, n)
+			} else {
+				nearby = append(nearby, n)
+				outside = append(outside, i)
+			}
+			nodes = append(nodes, n)
+			rawNodes = append(rawNodes, map[string]any{"id": i, "parent": parentID, "topLeft": *n.TopLeft, "width": b.w, "height": b.h, "fixed": false, "isContainer": b.container, "table": false, "forceHierarchy": false, "active": b.active, "ownsGraph": b.active, "nears": []int{}})
+			shapes = append(shapes, [2]any{i, b.shape})
+		}
+		for i, ends := range e.links {
+			g.Connect(nodes[ends[0]], nodes[ends[1]]).ID = int64(i)
+			rawEdges = append(rawEdges, map[string]any{"id": i, "from": ends[0], "to": ends[1], "arrows": [2]string{}})
+		}
+		containers := []any{}
+		parents := append([]*layoutgraph.Node{nil}, nodes...)
+		for _, parent := range parents {
+			children, exists := g.Containers[parent]
+			if !exists {
+				continue
+			}
+			var parentID any
+			if parent != nil {
+				parentID = parent.ID
+			}
+			childIDs := make([]int64, 0, len(children))
+			for _, child := range children {
+				childIDs = append(childIDs, child.ID)
+			}
+			containers = append(containers, [2]any{parentID, childIDs})
+		}
+		limits := defaultOVGBuildLimits()
+		if e.cap != 0 {
+			limits.work = e.cap
+		}
+		guard, err := newOVGBuildGuard(context.Background(), limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ovg, err := buildOVGFromGraphWithGuard(g, nearby, guard)
+		outcome := "ok"
+		points, edges := []string{}, []string{}
+		point := func(p *geo.Point) string {
+			return fmt.Sprintf("%016x,%016x", math.Float64bits(p.X), math.Float64bits(p.Y))
+		}
+		if err != nil {
+			if e.cap == 0 {
+				t.Fatalf("%s: %v", e.name, err)
+			}
+			outcome = "work-limit"
+		} else {
+			for _, vertex := range ovg.Nodes {
+				points = append(points, point(vertex.Point))
+			}
+			for _, edge := range ovg.Edges {
+				edges = append(edges, fmt.Sprintf("%s>%s:%016x", point(edge.From.Point), point(edge.To.Point), math.Float64bits(edge.Distance)))
+			}
+		}
+		sort.Strings(points)
+		sort.Strings(edges)
+		snapshots = append(snapshots, map[string]any{"name": e.name, "shape": shapes, "nearby": outside, "workLimit": e.cap, "graph": map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers, "sequences": []any{}, "rootHierarchy": false, "extractOnly": false}, "points": points, "edges": edges, "status": outcome, "work": [4]uint64{guard.candidates, guard.nodes, guard.edges, guard.work}})
+	}
+	fmt.Fprint(os.Stdout, "TALA_SOURCE_OVG_BUILD ")
+	if err := json.NewEncoder(os.Stdout).Encode(snapshots); err != nil {
+		t.Fatal(err)
+	}
+}

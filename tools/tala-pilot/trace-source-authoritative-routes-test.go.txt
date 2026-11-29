@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"sync/atomic"
+	"testing"
+	"unsafe"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type authoritativeRouteCaseKey struct{}
+
+var acceptedNodeCaptionHits atomic.Int64
+
+func observeSelectedNodeCaptionHit(ctx context.Context) {
+	if name, _ := ctx.Value(authoritativeRouteCaseKey{}).(string); name == "weighted-node-captions" {
+		acceptedNodeCaptionHits.Add(1)
+	}
+}
+
+type authoritativeBaseline struct {
+	work            [4]uint64
+	vertices, edges int
+}
+
+func observeAuthoritativeBaseline(guard *ovgBuildGuard, ovg *OVG) authoritativeBaseline {
+	return authoritativeBaseline{
+		work:     [4]uint64{guard.candidates, guard.nodes, guard.edges, guard.work},
+		vertices: len(ovg.Nodes), edges: len(ovg.Edges),
+	}
+}
+
+func observeAuthoritativeRoutes(ctx context.Context, baseline authoritativeBaseline, guard *ovgBuildGuard, ovg *OVG, routes []*Route, searchEdges []*layoutgraph.Edge) {
+	name, _ := ctx.Value(authoritativeRouteCaseKey{}).(string)
+	if name == "" {
+		return
+	}
+	point := func(p geo.Point) [2]string {
+		return [2]string{fmt.Sprintf("%016x", math.Float64bits(p.X)), fmt.Sprintf("%016x", math.Float64bits(p.Y))}
+	}
+	vertices, links, existing := []any{}, []any{}, []any{}
+	for _, n := range ovg.Nodes[baseline.vertices:] {
+		vertices = append(vertices, map[string]any{"index": n.Index, "point": point(*n.Point)})
+	}
+	for _, e := range ovg.Edges[baseline.edges:] {
+		links = append(links, map[string]any{"ends": [2]int{e.From.Index, e.To.Index}, "distance": fmt.Sprintf("%016x", math.Float64bits(e.Distance))})
+	}
+	for _, r := range routes {
+		path := []any{}
+		for _, n := range r.OVGNodes {
+			var index any
+			if n.Index >= 0 && n.Index < len(ovg.Nodes) && ovg.Nodes[n.Index] == n {
+				index = n.Index
+			}
+			path = append(path, map[string]any{"index": index, "point": point(*n.Point)})
+		}
+		existing = append(existing, map[string]any{"edge": r.GEdge.ID, "path": path, "ports": [2][2]string{point(r.FromPort), point(r.ToPort)}})
+	}
+	current := [4]uint64{guard.candidates, guard.nodes, guard.edges, guard.work}
+	for i, v := range baseline.work {
+		current[i] -= v
+	}
+	search := []layoutgraph.EntityID{}
+	for _, edge := range searchEdges {
+		search = append(search, edge.ID)
+	}
+	payload, err := json.Marshal(map[string]any{"name": name, "addedVertices": vertices, "addedLinks": links, "existing": existing, "search": search, "work": current})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_SOURCE_AUTHORITATIVE_ROUTES_EXPECTED %s\n", payload)
+}
+
+func observeAdditionalRouteResult(ctx context.Context, graph *layoutgraph.Graph, flavor RouteGenerationFlavor, distance float64) {
+	name, _ := ctx.Value(authoritativeRouteCaseKey{}).(string)
+	if name == "" {
+		return
+	}
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	edges := []any{}
+	for _, edge := range graph.Edges {
+		points := [][2]string{}
+		for _, point := range edge.Points {
+			points = append(points, [2]string{bits(point.X), bits(point.Y)})
+		}
+		edges = append(edges, map[string]any{"id": edge.ID, "points": points, "curve": edge.IsCurve})
+	}
+	payload, err := json.Marshal(map[string]any{"name": name, "flavor": string(flavor), "distance": bits(distance), "edges": edges})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_SOURCE_SELECTED_ADDITIONAL_EXPECTED %s\n", payload)
+}
+
+func observeStandaloneRouteResult(name string, graph *layoutgraph.Graph, selected []*layoutgraph.Edge, work ovgBuildLimits, stageLimit uint64) {
+	before := make(map[*layoutgraph.Edge]**geo.Point)
+	for _, e := range graph.Edges {
+		before[e] = unsafe.SliceData(e.Points)
+	}
+	err := routeEdgesWithBudgets(context.Background(), graph, selected, work, stageLimit)
+	status := "ok"
+	if errors.Is(err, errOVGResourceLimit) {
+		status = "ovg-limit"
+	} else if errors.Is(err, errRouteStageWorkLimit) {
+		status = "stage-limit"
+	} else if err != nil {
+		panic(err)
+	}
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	edges := []any{}
+	for _, edge := range graph.Edges {
+		points := [][2]string{}
+		for _, point := range edge.Points {
+			points = append(points, [2]string{bits(point.X), bits(point.Y)})
+		}
+		var pos any
+		if edge.Label != nil && edge.Label.Position != label.Unset {
+			pos = edge.Label.Position
+		}
+		edges = append(edges, map[string]any{"id": edge.ID, "points": points, "curve": edge.IsCurve, "backingPreserved": before[edge] == unsafe.SliceData(edge.Points), "label": pos, "percentage": bits(edge.LabelPercentage)})
+	}
+	payload, marshalErr := json.Marshal(map[string]any{"name": name, "status": status, "cell": bits(graph.CellSize), "edges": edges})
+	if marshalErr != nil {
+		panic(marshalErr)
+	}
+	fmt.Printf("TALA_SOURCE_STANDALONE_EXPECTED %s\n", payload)
+}
+
+func TestPilotAuthoritativeRoutes(t *testing.T) {
+	type saved struct {
+		from, to        int
+		points          [][2]float64
+		selected, curve bool
+	}
+	const ordinary = false
+	cases := []struct {
+		name   string
+		bodies [][2]float64
+		edges  []saved
+	}{
+		{"saved-sibling", [][2]float64{{0, 0}, {200, 0}, {100, 120}}, []saved{
+			{0, 1, nil, true, ordinary}, {0, 2, [][2]float64{{40, 20}, {70, 20}, {70, 140}, {100, 140}}, false, ordinary},
+		}},
+		{"duplicate-vertices", [][2]float64{{0, 0}, {200, 0}, {100, 120}}, []saved{
+			{0, 1, nil, true, ordinary}, {0, 2, [][2]float64{{20, 20}, {40, 20}, {40, 20}, {74, 20}, {74, 140}, {100, 140}, {120, 140}}, false, ordinary},
+		}},
+		{"authored-curve", [][2]float64{{0, 0}, {200, 0}, {100, 120}}, []saved{
+			{0, 1, nil, true, ordinary}, {0, 2, [][2]float64{{40, 20}, {72.5, 24.5}, {87.0, 106}, {100, 140}}, false, true},
+		}},
+		{"two-ordered-fixed-routes", [][2]float64{{0, 0}, {200, 0}, {0, 120}, {200, 120}}, []saved{
+			{0, 2, [][2]float64{{20, 40}, {20, 69}, {20, 120}}, false, ordinary}, {1, 3, [][2]float64{{220, 40}, {220, 71}, {220, 120}}, false, ordinary}, {0, 1, nil, true, ordinary},
+		}},
+		{"unselected-loop", [][2]float64{{0, 0}, {200, 0}, {100, 120}}, []saved{
+			{0, 1, nil, true, ordinary}, {1, 1, [][2]float64{{220, 40}, {220, 58}, {262, 58}, {262, 20}, {240, 20}}, false, ordinary},
+		}},
+		{"selected-frozen-corner", [][2]float64{{0, 0}, {200, 0}, {100, 120}}, []saved{
+			{0, 1, nil, true, ordinary}, {0, 0, nil, true, ordinary},
+			{0, 0, [][2]float64{{0, 10}, {-61, 10}, {-61, -43}, {10, -43}, {10, 0}}, false, ordinary},
+			{1, 1, nil, true, ordinary},
+		}},
+		{"selected-split-corners", [][2]float64{{0, 0}, {200, 0}, {100, 120}}, []saved{
+			{0, 1, nil, true, ordinary}, {0, 0, nil, true, ordinary}, {0, 0, nil, true, ordinary},
+			{0, 0, [][2]float64{{0, 10}, {-41, 10}, {-41, -23}, {10, -23}, {10, 0}}, false, ordinary},
+		}},
+		{"selected-table-lanes", [][2]float64{{0, 0}, {240, 0}, {100, 190}}, []saved{
+			{0, 1, nil, true, ordinary}, {0, 0, nil, true, ordinary},
+			{0, 0, [][2]float64{{0, 30}, {-110, 30}, {-110, 71}, {0, 71}}, false, ordinary},
+			{0, 0, nil, true, ordinary},
+		}},
+		{"weighted-node-captions", [][2]float64{{0, 0}, {290, 0}, {140, 49}, {263, 145}}, []saved{
+			{0, 1, nil, true, ordinary}, {2, 3, [][2]float64{{180, 69}, {211, 69}, {211, 165}, {263, 165}}, false, ordinary},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := layoutgraph.NewGraph()
+			rawNodes, rawEdges, selectedSlots, curveSlots := []any{}, []any{}, []int{}, []int{}
+			var selected []*layoutgraph.Edge
+			columns := map[int][2]*int{}
+			tableColumns := 0
+			var splitCorners []int
+			captions := []any{}
+			edgeCaptions := []any{}
+			for i, xy := range tc.bodies {
+				size := 40.
+				if i == 0 && tc.name == "selected-table-lanes" {
+					size = 120.
+				}
+				n := layoutgraph.NewNode(int64(i+1), size, size)
+				if i == 0 && tc.name == "selected-table-lanes" {
+					n.SetShape("Table")
+					n.SetNumColumns(3)
+					if n.NumColumns() != 3 {
+						t.Fatal("expected three table rows")
+					}
+					tableColumns = 3
+				}
+				if i == 0 && tc.name == "selected-split-corners" {
+					n.SeparateLoopCorners = true
+					splitCorners = append(splitCorners, i)
+				}
+				n.TopLeft = geo.NewPoint(xy[0], xy[1])
+				if tc.name == "weighted-node-captions" {
+					pos := label.InsideMiddleCenter
+					if i == 2 {
+						pos = label.OutsideTopCenter
+					}
+					if i == 3 {
+						pos = label.OutsideBottomCenter
+					}
+					n.Label = &layoutgraph.Label{Text: "caption", Width: 110, Height: 44, Position: pos}
+					captions = append(captions, map[string]any{"node": i, "position": pos, "width": n.Label.Width, "height": n.Label.Height})
+				}
+				g.AddNode(n)
+				rawNodes = append(rawNodes, map[string]any{"id": n.ID, "topLeft": n.TopLeft, "width": n.Width, "height": n.Height, "nears": []int{}, "active": true, "ownsGraph": true, "fixed": false, "table": false, "isContainer": false, "forceHierarchy": false})
+			}
+			for i, s := range tc.edges {
+				e := g.Connect(g.Nodes[s.from], g.Nodes[s.to])
+				e.ID = int64(i + 1)
+				e.IsCurve = s.curve
+				if tc.name == "weighted-node-captions" {
+					pos := label.Unset
+					if i == 1 {
+						pos = label.OutsideTopCenter
+					}
+					e.Label = &layoutgraph.Label{Text: "edge", Width: 49, Height: 16, Position: pos}
+					edgeCaptions = append(edgeCaptions, map[string]any{"edge": i, "position": pos, "width": 49, "height": 16})
+				}
+				if tableColumns != 0 && s.from == s.to {
+					first, second := 0, i%3
+					e.FromTableColumnIndex, e.ToTableColumnIndex = &first, &second
+					columns[i] = [2]*int{&first, &second}
+				}
+				for _, xy := range s.points {
+					e.Points = append(e.Points, geo.NewPoint(xy[0], xy[1]))
+				}
+				if s.selected {
+					selected = append(selected, e)
+					selectedSlots = append(selectedSlots, i)
+				}
+				if s.curve {
+					curveSlots = append(curveSlots, i)
+				}
+				rawEdges = append(rawEdges, map[string]any{"id": e.ID, "from": e.From.ID, "to": e.To.ID, "arrows": [2]string{}, "route": slices.Clone(e.Points)})
+			}
+			slices.Reverse(selectedSlots)
+			slices.Reverse(selected)
+			input, err := json.Marshal(map[string]any{"name": tc.name, "graph": map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": []any{}, "sequences": []any{}, "rootHierarchy": false, "extractOnly": false}, "selected": selectedSlots, "curves": curveSlots, "tableColumns": tableColumns, "columns": columns, "splitCorners": splitCorners, "captions": captions, "edgeCaptions": edgeCaptions})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Printf("TALA_SOURCE_AUTHORITATIVE_ROUTES_INPUT %s\n", input)
+
+			original, err := layoutgraph.Clone(t.Context(), g)
+			if err != nil {
+				t.Fatal(err)
+			}
+			positions := func(graph *layoutgraph.Graph) []*layoutgraph.Edge {
+				edges := []*layoutgraph.Edge{}
+				for _, slot := range selectedSlots {
+					edges = append(edges, graph.Edges[slot])
+				}
+				return edges
+			}
+			// Seed clone starts ordinary edges without the loaded curve flag.
+			for slot, e := range original.Edges {
+				e.IsCurve = g.Edges[slot].IsCurve
+			}
+			for slot, n := range original.Nodes {
+				n.SeparateLoopCorners = g.Nodes[slot].SeparateLoopCorners
+			}
+			original.CellSize = 123
+			observeStandaloneRouteResult(tc.name, original, positions(original), defaultOVGBuildLimits(), maxRouteStageWorkUnits)
+			if tc.name == "saved-sibling" {
+				preserved, err := layoutgraph.Clone(t.Context(), g)
+				if err != nil {
+					t.Fatal(err)
+				}
+				preserved.CellSize = 123
+				caps := defaultOVGBuildLimits()
+				caps.intersectionCandidates = 1
+				observeStandaloneRouteResult(tc.name+"/ovg-limit", preserved, positions(preserved), caps, maxRouteStageWorkUnits)
+			}
+			_, err = routeAdditionalEdgesWithLimits(context.WithValue(t.Context(), authoritativeRouteCaseKey{}, tc.name), g, selected, defaultOVGBuildLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "weighted-node-captions" && acceptedNodeCaptionHits.Load() == 0 {
+				t.Fatal("the weighted fixture did not exercise a node-caption hit")
+			}
+		})
+	}
+}

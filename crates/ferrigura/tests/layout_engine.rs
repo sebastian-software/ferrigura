@@ -30,7 +30,7 @@ fn explicit_elk_preserves_legacy_output() {
     assert!(error.to_string().contains("ELK is not available"));
 }
 
-#[cfg(not(feature = "experimental-tala"))]
+#[cfg(not(feature = "tala"))]
 #[test]
 fn tala_request_in_a_default_build_has_an_actionable_error() {
     let error = renderer()
@@ -40,14 +40,10 @@ fn tala_request_in_a_default_build_has_an_actionable_error() {
             LayoutEngine::Tala,
         )
         .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("enable the experimental-tala feature")
-    );
+    assert!(error.to_string().contains("enable the tala Cargo feature"));
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 #[test]
 fn tala_uses_native_placement_and_routing_without_falling_back() {
     let renderer = renderer();
@@ -65,21 +61,6 @@ fn tala_uses_native_placement_and_routing_without_falling_back() {
     assert_eq!(root.root_element().tag_name().name(), "svg");
     assert!(root.descendants().any(|node| node.text() == Some("retry")));
 
-    for source in [
-        "flowchart LR\nA --> B\nA --> C",
-        "flowchart LR\nsubgraph System\nA[Worker]\nC[Store]\nend\nA --> B[Queue]",
-    ] {
-        let error = renderer
-            .render_with_engine(source, &options, LayoutEngine::Tala)
-            .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("outside the experimental TALA port"),
-            "{error}"
-        );
-        assert!(renderer.render_with(source, &options).is_ok());
-    }
     for (source, options, expected) in [
         (
             "gantt\n  title Plan",
@@ -102,12 +83,20 @@ fn tala_uses_native_placement_and_routing_without_falling_back() {
     }
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 #[test]
 fn tala_draws_connected_paths_and_bounded_nested_subgraphs() {
     let renderer = renderer();
     let options = RenderOptions::default();
     for (text, labels) in [
+        (
+            "flowchart LR\nAlpha --> Beta\nAlpha --> Gamma",
+            &["Alpha", "Beta", "Gamma"][..],
+        ),
+        (
+            "flowchart LR\nsubgraph System\nA[Worker]\nC[Store]\nend\nA --> B[Queue]",
+            &["System", "Worker", "Store", "Queue"][..],
+        ),
         (
             "flowchart LR\nA[Alpha] -->|ok| B[Beta]",
             &["Alpha", "Beta", "ok"][..],
@@ -147,7 +136,7 @@ fn tala_draws_connected_paths_and_bounded_nested_subgraphs() {
     }
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 #[test]
 fn tala_uses_the_shared_theme_font_and_animation_path() {
     use ferrigura::{Animation, ColorScheme};
@@ -184,20 +173,19 @@ fn tala_uses_the_shared_theme_font_and_animation_path() {
     assert!(animated.contains("prefers-reduced-motion:no-preference"));
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 #[test]
-fn tala_reports_its_work_limit_without_changing_subsequent_renders() {
+fn tala_renders_more_than_thirty_two_edges() {
     let renderer = renderer();
-    let render =
-        |source| renderer.render_with_engine(source, &RenderOptions::default(), LayoutEngine::Tala);
-    let small = "flowchart TB\nA --> A";
-    let reference = render(small).unwrap();
-    let large = format!("flowchart TB\n{}", "A --> A\n".repeat(33));
-    let error = render(&large).unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("TALA input exceeds its work limit")
+    let source = format!("flowchart TB\n{}", "A -->|Retry| A\n".repeat(33));
+    let svg = renderer
+        .render_with_engine(&source, &RenderOptions::default(), LayoutEngine::Tala)
+        .unwrap();
+    let xml = roxmltree::Document::parse(&svg).unwrap();
+    assert_eq!(
+        xml.descendants()
+            .filter(|node| node.is_text() && node.text() == Some("Retry"))
+            .count(),
+        33
     );
-    assert_eq!(render(small).unwrap(), reference);
 }

@@ -1,0 +1,614 @@
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotTransitionContext struct {
+	context.Context
+	cancelAt, polls int
+	nodes           []*layoutgraph.Node
+	scores          []map[string]any
+}
+
+func (c *pilotTransitionContext) Err() error {
+	c.polls++
+	if c.polls == c.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func pilotCompactionLength(ctx context.Context, nodes layoutgraph.Nodes, options placementcost.EdgeLengthOptions) (float64, error) {
+	return pilotObserveCompactionScore(ctx, nodes, "edgeLength", options.IncludeNodeSizes, func() (float64, error) {
+		return placementcost.NodesEdgeLength(ctx, nodes, options)
+	})
+}
+
+func pilotCompactionSymmetry(ctx context.Context, nodes layoutgraph.Nodes, abductions []*layoutgraph.EdgeAbduction) (float64, error) {
+	return pilotObserveCompactionScore(ctx, nodes, "symmetry", true, func() (float64, error) {
+		return placementcost.NodesSymmetry(ctx, nodes, abductions)
+	})
+}
+
+func pilotCompactionNodeLength(ctx context.Context, node *layoutgraph.Node, options placementcost.EdgeLengthOptions) (float64, error) {
+	return pilotObserveCompactionScore(ctx, layoutgraph.Nodes{node}, "nodeEdgeLength", options.IncludeNodeSizes, func() (float64, error) {
+		return placementcost.NodeEdgeLength(ctx, node, options)
+	})
+}
+
+func pilotCompactionColumnCrossing(ctx context.Context, node *layoutgraph.Node, abductions []*layoutgraph.EdgeAbduction) (float64, error) {
+	return pilotObserveCompactionScore(ctx, layoutgraph.Nodes{node}, "columnCrossing", true, func() (float64, error) {
+		return placementcost.ColumnCrossingCost(ctx, node, abductions)
+	})
+}
+
+func pilotCompactionNodeSymmetry(ctx context.Context, node *layoutgraph.Node, abductions []*layoutgraph.EdgeAbduction) (float64, error) {
+	return pilotObserveCompactionScore(ctx, layoutgraph.Nodes{node}, "nodeSymmetry", true, func() (float64, error) {
+		return placementcost.NodeSymmetry(ctx, node, abductions)
+	})
+}
+
+func pilotCompactionCosts(graph *layoutgraph.Graph) [3]float64 {
+	cost := graph.RoutingCosts()
+	return [3]float64{cost.Crossing, cost.Turn, cost.NonCenterPort}
+}
+
+func pilotObserveCompactionScore(ctx context.Context, nodes layoutgraph.Nodes, kind string, sizes bool, run func() (float64, error)) (float64, error) {
+	record, ok := ctx.(*pilotTransitionContext)
+	if !ok {
+		return run()
+	}
+	before := record.polls
+	ids := []layoutgraph.EntityID{}
+	for _, node := range nodes {
+		ids = append(ids, node.ID)
+	}
+	positions := [][2]float64{}
+	for _, node := range record.nodes {
+		positions = append(positions, [2]float64{node.TopLeft.X, node.TopLeft.Y})
+	}
+	value, err := run()
+	costs := pilotCompactionCosts(nodes[0].Graph)
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	reply := map[string]any{"kind": kind, "nodes": ids, "positions": positions, "polls": record.polls - before, "ordinal": before,
+		"failure": err != nil, "costBits": [3]string{bits(costs[0]), bits(costs[1]), bits(costs[2])}, "scoreBits": bits(value)}
+	if kind == "edgeLength" || kind == "nodeEdgeLength" {
+		reply["includeSizes"] = sizes
+	}
+	record.scores = append(record.scores, reply)
+	return value, err
+}
+
+func TestPilotSourceTransitionCompaction(t *testing.T) {
+	type candidateInput struct {
+		Node          int   `json:"node"`
+		Incoming      []int `json:"incoming"`
+		FloorDecrease int   `json:"floorDecrease"`
+	}
+	type scheduleEdit struct {
+		Edit   string  `json:"edit"`
+		Node   int     `json:"node"`
+		Field  int     `json:"field"`
+		Value  float64 `json:"value"`
+		First  int     `json:"first"`
+		Second int     `json:"second"`
+		Width  float64 `json:"width"`
+	}
+	type scheduleStep struct {
+		Axis          string        `json:"axis"`
+		IncludeSizes  bool          `json:"includeSizes"`
+		Factor        float64       `json:"factor"`
+		MoveWorkLimit uint64        `json:"moveWorkLimit"`
+		UseAbductions bool          `json:"useAbductions"`
+		Edit          *scheduleEdit `json:"edit"`
+	}
+	type lesson struct {
+		name          string
+		graph         *layoutgraph.Graph
+		hidden        []*layoutgraph.Node
+		axis          layoutAxis
+		sized         bool
+		factor        float64
+		visibility    bool
+		cancelAt      int
+		candidate     *candidateInput
+		shift         bool
+		inflate       bool
+		abductions    []*layoutgraph.EdgeAbduction
+		regular       bool
+		moveWorkLimit uint64
+		schedule      []scheduleStep
+	}
+	run := func(c lesson) int {
+		t.Helper()
+		graph := c.graph
+		nodes := slices.Clone(graph.Nodes)
+		for _, node := range c.hidden {
+			if !slices.Contains(nodes, node) {
+				nodes = append(nodes, node)
+			}
+		}
+		rawNodes, containers := []map[string]any{}, [][2]any{}
+		loopOffsets, fixedOrigins := [][2]any{}, [][2]any{}
+		for i, n := range nodes {
+			var parent any
+			if n.Container != nil {
+				parent = n.Container.ID
+			}
+			rawNodes = append(rawNodes, map[string]any{
+				"id": n.ID, "parent": parent, "topLeft": [2]float64{n.TopLeft.X, n.TopLeft.Y},
+				"width": n.Width, "height": n.Height, "fixed": n.FixedTopLeft != nil,
+				"active": slices.Contains(graph.Nodes, n), "ownsGraph": n.Graph != nil,
+				"isContainer": n.IsContainer(), "table": n.IsTable(), "forceHierarchy": false, "nears": []int{},
+			})
+			if c.shift && n.FixedTopLeft != nil {
+				fixedOrigins = append(fixedOrigins, [2]any{i, [2]float64{n.FixedTopLeft.X, n.FixedTopLeft.Y}})
+			}
+			if len(n.LoopOffsets) != 0 {
+				loopOffsets = append(loopOffsets, [2]any{i, [4]float64{
+					n.LoopOffsets[geo.Left], n.LoopOffsets[geo.Top], n.LoopOffsets[geo.Right], n.LoopOffsets[geo.Bottom],
+				}})
+			}
+			if children, found := graph.Containers[n]; found {
+				ids := []layoutgraph.EntityID{}
+				for _, child := range children {
+					ids = append(ids, child.ID)
+				}
+				containers = append(containers, [2]any{n.ID, ids})
+			}
+		}
+		if children, found := graph.Containers[nil]; found {
+			ids := []layoutgraph.EntityID{}
+			for _, child := range children {
+				ids = append(ids, child.ID)
+			}
+			containers = append(containers, [2]any{nil, ids})
+		}
+		rawEdges, edgeSizes := []map[string]any{}, [][2]int{}
+		for i, e := range graph.Edges {
+			e.ID = layoutgraph.EntityID(10000 + i)
+			rawEdges = append(rawEdges, map[string]any{
+				"id": e.ID, "from": e.From.ID, "to": e.To.ID,
+				"arrows": [2]string{string(e.SourceArrowhead), string(e.TargetArrowhead)},
+			})
+			edgeSizes = append(edgeSizes, [2]int{e.MinWidth, e.MinHeight})
+		}
+		ctx := &pilotTransitionContext{Context: context.Background(), cancelAt: c.cancelAt, nodes: nodes, scores: []map[string]any{}}
+		axis := "vertical"
+		if c.axis.isHorizontal() {
+			axis = "horizontal"
+		}
+		input := map[string]any{
+			"graph": map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers,
+				"sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+			"axis": axis, "includeSizes": c.sized, "factor": c.factor, "cell": graph.CellSize,
+			"cancelAt": c.cancelAt, "visibilityOnly": c.visibility, "edgeSizes": edgeSizes, "loopOffsets": loopOffsets,
+		}
+		costs := graph.RoutingCosts()
+		pointers := make([]*geo.Point, len(nodes))
+		before := make([]geo.Point, len(nodes))
+		for i, n := range nodes {
+			pointers[i], before[i] = n.TopLeft, *n.TopLeft
+		}
+		pairs := [][2]layoutgraph.EntityID{}
+		moves := []map[string]float64{}
+		var err error
+		var shifted bool
+		scheduled := []bool{}
+		if c.candidate != nil {
+			r := c.candidate
+			input["candidate"] = r
+			to := nodes[r.Node]
+			edges := layoutgraph.Edges{}
+			for _, from := range r.Incoming {
+				edges = append(edges, layoutgraph.NewEdge(nodes[from], to))
+			}
+			var positions []*geo.Point
+			positions, err = candidateMoves(ctx, graph, to, c.factor, c.axis.isHorizontal(), c.sized, r.FloorDecrease, edges)
+			for _, p := range positions {
+				moves = append(moves, map[string]float64{"x": p.X, "y": p.Y})
+			}
+		} else if c.shift {
+			if c.regular {
+				if c.schedule == nil {
+					err = compaction(ctx, graph, compactionOptions{axis: c.axis, includeSizes: c.sized, factor: c.factor,
+						edgeAbductions: c.abductions, moveWorkLimit: c.moveWorkLimit})
+				} else {
+					var stats scoreMemoStats
+					schedule := compactionSchedule{stats: &stats}
+					for _, step := range c.schedule {
+						if edit := step.Edit; edit != nil {
+							switch edit.Edit {
+							case "hiddenSign":
+								nodes[edit.Node].TopLeft.Y = math.Copysign(0, -1)
+							case "routing":
+								state := graph.RoutingCosts()
+								switch edit.Field {
+								case 0:
+									state.Crossing = edit.Value
+								case 1:
+									state.Turn = edit.Value
+								case 2:
+									state.NonCenterPort = edit.Value
+								default:
+									t.Fatal("unknown cost field")
+								}
+								graph.RestoreRoutingCosts(state)
+							case "swap":
+								graph.Nodes[edit.First], graph.Nodes[edit.Second] = graph.Nodes[edit.Second], graph.Nodes[edit.First]
+							case "resize":
+								nodes[edit.Node].Width = edit.Width
+							default:
+								t.Fatalf("unknown source schedule edit %s", edit.Edit)
+							}
+						}
+						axis := horizontalAxis
+						if step.Axis == "vertical" {
+							axis = verticalAxis
+						}
+						var abductions []*layoutgraph.EdgeAbduction
+						if step.UseAbductions {
+							abductions = c.abductions
+						}
+						before := stats.compactionSkips
+						err = schedule.run(ctx, graph, compactionOptions{axis: axis, includeSizes: step.IncludeSizes, factor: step.Factor,
+							edgeAbductions: abductions, moveWorkLimit: step.MoveWorkLimit})
+						if err != nil {
+							break
+						}
+						scheduled = append(scheduled, stats.compactionSkips != before)
+					}
+					schedule.release()
+				}
+				if err == nil {
+					for i, n := range nodes {
+						shifted = shifted || *n.TopLeft != before[i]
+					}
+				}
+			} else {
+				var visibility layoutgraph.Edges
+				visibility, err = visibilityEdges(ctx, graph, c.axis.isHorizontal(), c.sized)
+				if err == nil {
+					if c.inflate {
+						inflateAlongAxis(graph, c.axis.isHorizontal(), c.sized, c.factor, visibility, false)
+					}
+					shifted, err = shiftSubgraphs(ctx, graph, c.axis.isHorizontal(), c.sized, c.factor, c.abductions, visibility)
+				}
+			}
+			shiftInput := map[string]any{"inflate": c.inflate, "scores": ctx.scores, "full": c.regular, "moveWorkLimit": c.moveWorkLimit}
+			if c.schedule != nil {
+				shiftInput["schedule"] = c.schedule
+			}
+			if c.abductions != nil {
+				slot := func(node *layoutgraph.Node) any {
+					if node == nil {
+						return nil
+					}
+					return slices.Index(nodes, node)
+				}
+				records := [][2]any{}
+				for _, a := range c.abductions {
+					records = append(records, [2]any{slices.Index(graph.Edges, a.Edge),
+						[4]any{slot(a.OriginallyFrom), slot(a.OriginallyTo), slot(a.CurrentFrom), slot(a.CurrentTo)}})
+				}
+				shiftInput["edgeAbductions"] = records
+			}
+			input["shift"] = shiftInput
+			input["fixedOrigins"] = fixedOrigins
+		} else if c.visibility {
+			var edges layoutgraph.Edges
+			edges, err = visibilityEdges(ctx, graph, c.axis.isHorizontal(), c.sized)
+			for _, e := range edges {
+				pairs = append(pairs, [2]layoutgraph.EntityID{e.From.ID, e.To.ID})
+			}
+		} else {
+			err = compaction(ctx, graph, compactionOptions{axis: c.axis, includeSizes: c.sized, factor: c.factor, transition: true})
+		}
+		var failure any
+		if err != nil {
+			switch {
+			case strings.Contains(err.Error(), "canceled"):
+				failure = "cancelled"
+			case strings.Contains(err.Error(), "exceeds limit"):
+				failure = "limit"
+			case strings.Contains(err.Error(), "finite positive factor"):
+				failure = "invalid"
+			default:
+				t.Fatal(err)
+			}
+			if (!c.shift || c.regular) && graph.RoutingCosts() != costs {
+				t.Fatal("costs changed during a rolled-back transition")
+			}
+			for i, n := range nodes {
+				if (!c.shift || c.regular) && (n.TopLeft != pointers[i] || *n.TopLeft != before[i]) {
+					t.Fatalf("source failed to restore node %d", n.ID)
+				}
+			}
+		}
+		positions := []map[string]float64{}
+		for _, n := range nodes {
+			positions = append(positions, map[string]float64{"x": n.TopLeft.X, "y": n.TopLeft.Y})
+		}
+		expected := map[string]any{"positions": positions, "visibility": pairs, "polls": ctx.polls, "failure": failure}
+		if c.candidate != nil {
+			expected["candidates"] = moves
+		}
+		if c.shift {
+			expected["shifted"] = shifted
+			expected["costs"] = pilotCompactionCosts(graph)
+		}
+		if c.schedule != nil {
+			expected["scheduled"] = scheduled
+		}
+		packet, err := json.Marshal(map[string]any{"name": c.name, "input": input, "expected": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_TRANSITION_COMPACTION %s\n", packet)
+		return ctx.polls
+	}
+	type body struct {
+		id                  layoutgraph.EntityID
+		x, y, width, height float64
+	}
+	fixture := func(cell float64, layout []body) *layoutgraph.Graph {
+		g := layoutgraph.NewGraph()
+		g.CellSize = cell
+		for _, b := range layout {
+			n := layoutgraph.NewNode(b.id, b.width, b.height)
+			n.TopLeft = geo.NewPoint(b.x, b.y)
+			g.AddNodeUnchecked(n)
+		}
+		return g
+	}
+
+	a := body{1, 5, 5, 5, 5}
+	b := body{2, 6, 5, 5, 5}
+	run(lesson{name: "visibility-overlap", graph: fixture(1, []body{a, b}), axis: horizontalAxis, sized: true, factor: 1, visibility: true})
+	known := []body{{1, 0, 4, 4, 6}, {2, 12, 8, 6, 4}, {3, 25, 5, 9, 5}, {4, 38, 1, 9, 6}}
+	run(lesson{name: "visibility-initialization", graph: fixture(1, known), axis: horizontalAxis, sized: true, factor: 1, visibility: true})
+	line := make([]body, 20)
+	for i := range line {
+		line[i] = body{layoutgraph.EntityID(i + 1), float64(i * 10), 0, 5, 5}
+	}
+	run(lesson{name: "visibility-mid-blocker-scan-cancellation", graph: fixture(1, line), axis: horizontalAxis, sized: true, factor: 1, visibility: true, cancelAt: 2})
+
+	stage := func(name string, cancelAt int) int {
+		g, _, child := compactionMutationGraph()
+		return run(lesson{name: name, graph: g, hidden: []*layoutgraph.Node{child}, axis: horizontalAxis, factor: 10, cancelAt: cancelAt})
+	}
+	total := stage("source-moves-parent-and-hidden-child", 0)
+	for at := 1; at <= total+1; at++ {
+		name := fmt.Sprintf("subtree-transition-poll-%d", at)
+		if at == total {
+			name = "post-inflation-cancellation-restores-subtree"
+		}
+		stage(name, at)
+	}
+	run(lesson{name: "empty-transition", graph: fixture(0, nil), axis: horizontalAxis, sized: true, factor: 1})
+	run(lesson{name: "missing-factor", graph: fixture(1, nil), axis: horizontalAxis, sized: true, factor: 0})
+
+	authoredCandidates := &candidateInput{Node: 1, Incoming: []int{0}}
+	run(lesson{name: "candidate-range-cancels-mid-enumeration", axis: horizontalAxis, factor: 1, cancelAt: 2,
+		graph: fixture(1, []body{{1, 0, 0, 1, 1}, {2, 200, 0, 1, 1}}), candidate: authoredCandidates})
+	run(lesson{name: "candidate-range-checks-cap-before-move-allocation", axis: horizontalAxis, factor: 1,
+		graph: fixture(1, []body{{1, 0, 0, 1, 1}, {2, 30100, 0, 1, 1}}), candidate: authoredCandidates})
+	for _, axis := range []layoutAxis{horizontalAxis, verticalAxis} {
+		for _, sized := range []bool{false, true} {
+			for _, fixed := range []bool{false, true} {
+				g := fixture(30.75, []body{{20, -40.75, 3.5, 35, 39}, {12, 21.25, 360.5, 9, 18},
+					{31, 19.25, -22.5, 45, 23}, {2, 70.125, 400.25, 31, 17}})
+				if fixed {
+					g.Nodes[2].FixedTopLeft = g.Nodes[2].TopLeft.Copy()
+				}
+				// No direct predecessor: the furthest body is off-axis.
+				// Sized mode uses its fractional origin, rounded with fixed.
+				request := &candidateInput{Node: 1, Incoming: []int{}, FloorDecrease: 2}
+				run(lesson{name: fmt.Sprintf("candidate-off-axis-%d-sized-%t-fixed-%t", axis, sized, fixed), axis: axis,
+					graph: g, sized: sized, factor: 1.4, candidate: request})
+			}
+		}
+	}
+	for _, incoming := range [][]int{{0, 1}, {1, 0}} {
+		g := fixture(5, []body{{6, 10, 1, 15, 12}, {72, 0, 1, 25, 11}, {3, 165, 3, 12, 7}})
+		e := g.Connect(g.Nodes[0], g.Nodes[2])
+		e.MinWidth, e.MinHeight = 93, 80
+		run(lesson{name: fmt.Sprintf("candidate-nearest-end-tie-%d-first", incoming[0]), axis: horizontalAxis,
+			graph: g, sized: true, factor: 1, candidate: &candidateInput{Node: 2, Incoming: incoming}})
+	}
+	run(lesson{name: "compaction-candidate-empty-range", axis: horizontalAxis, sized: true, factor: 1,
+		graph: fixture(5, []body{{1, 0, 0, 5, 10}, {2, 30, 2, 9, 10}}), candidate: authoredCandidates})
+
+	fixed := func(axis layoutAxis, sized bool) {
+		g := fixture(7.5, []body{
+			{9, -8.75, -8.75, 4, 3}, {1, 5.25, 5.25, 9, 10},
+			{15, 7.25, 7.25, 2, 2}, {5, 120.25, 120.25, 7, 12},
+		})
+		g.Nodes[1].FixedTopLeft = g.Nodes[1].TopLeft.Copy()
+		run(lesson{name: fmt.Sprintf("fixed-axis-%d-sized-%t", axis, sized), graph: g, axis: axis, sized: sized, factor: 1.25})
+	}
+	for _, axis := range []layoutAxis{horizontalAxis, verticalAxis} {
+		for _, sized := range []bool{false, true} {
+			fixed(axis, sized)
+		}
+	}
+
+	shift := func(name string, sized, fixed, hide bool, cancelAt int) int {
+		bodies := []body{{9, 14, 3, 1, 1}, {2, 0, 0, 1, 1}, {5, 12, 3, 1, 1}, {7, 3, 0, 1, 1}, {4, 20, 3, 1, 1}}
+		cell := 1.0
+		if sized {
+			for index := range bodies {
+				bodies[index].x *= 20
+				bodies[index].y *= 40
+				bodies[index].width = 20
+				bodies[index].height = 30
+			}
+			cell = 20
+		}
+		g := fixture(cell, bodies)
+		g.Connect(g.Nodes[1], g.Nodes[2])
+		g.Connect(g.Nodes[2], g.Nodes[0])
+		g.Connect(g.Nodes[0], g.Nodes[4])
+		g.Connect(g.Nodes[1], g.Nodes[3])
+		if !sized {
+			g.Connect(g.Nodes[3], g.Nodes[2])
+		}
+		if fixed {
+			g.Nodes[3].FixedTopLeft = geo.NewPoint(0, -2)
+		}
+		var hidden []*layoutgraph.Node
+		if hide {
+			n := g.Nodes[2]
+			n.SetContainer(true)
+			child := layoutgraph.NewNode(24, 1, 1)
+			child.TopLeft = geo.NewPoint(n.TopLeft.X+0.25, n.TopLeft.Y+0.5)
+			child.Container, child.Graph = n, g
+			g.Containers[n] = []*layoutgraph.Node{child}
+			hidden = append(hidden, child)
+		}
+		var abductions []*layoutgraph.EdgeAbduction
+		if name == "shift-with-ordered-abduced-score-endpoints" {
+			abductions = []*layoutgraph.EdgeAbduction{{
+				Edge: g.Edges[0], OriginallyFrom: g.Nodes[1], OriginallyTo: hidden[0], CurrentFrom: g.Nodes[1], CurrentTo: g.Nodes[2],
+			}}
+		} else if name == "shift-with-explicitly-empty-abductions" {
+			abductions = []*layoutgraph.EdgeAbduction{}
+		}
+		return run(lesson{name: name, graph: g, hidden: hidden, axis: horizontalAxis,
+			sized: sized, factor: 1, shift: true, cancelAt: cancelAt, abductions: abductions})
+	}
+	shift("source-visibility-components-shift", false, false, false, 0)
+	shift("sized-visibility-group-and-clearance", true, false, false, 0)
+	shift("shift-fixed-origin-and-obstacle", false, true, false, 0)
+	shift("shift-translates-hidden-descendant", true, false, true, 0)
+	shift("shift-with-ordered-abduced-score-endpoints", true, false, true, 0)
+	shift("shift-with-explicitly-empty-abductions", true, false, false, 0)
+	shift("sized-shift-retains-fixed-origin", true, true, false, 0)
+	for _, poll := range []int{2, 4, 8, 15, 22, 38} {
+		shift(fmt.Sprintf("shift-probe-cancellation-%d", poll), false, false, true, poll)
+	}
+
+	frozen := fixture(60, []body{{15, -180, -60, 49, 60}, {19, -180, 60, 52, 46},
+		{21, 540, 180, 57, 57}, {17, -300, 60, 60, 50},
+		{22, 540, 60, 53, 47}, {18, 540, 300, 50, 53},
+		{16, 660, -60, 51, 48}, {20, 660, -180, 52, 60}})
+	frozen.Connect(frozen.Nodes[1], frozen.Nodes[0])
+	frozen.Connect(frozen.Nodes[4], frozen.Nodes[2])
+	frozen.Connect(frozen.Nodes[5], frozen.Nodes[2])
+	run(lesson{name: "source-shift-does-not-move-without-an-improvement", graph: frozen, axis: verticalAxis,
+		sized: true, factor: 2.4015748031496065, shift: true, inflate: true})
+
+	full := func(name string, work uint64, cancelAt int) int {
+		g, _, child := compactionGuardTestGraph()
+		return run(lesson{name: name, graph: g, hidden: []*layoutgraph.Node{child}, axis: horizontalAxis,
+			sized: true, factor: 1, shift: true, regular: true, cancelAt: cancelAt, moveWorkLimit: work})
+	}
+	fullPolls := full("regular-sweep-source-descendant-move", 0, 0)
+	minimum, maximum := uint64(1), uint64(limits.MaxOptimizationWorkUnits)
+	for minimum < maximum {
+		middle := minimum + (maximum-minimum)/2
+		graph, _, _ := compactionGuardTestGraph()
+		err := compaction(context.Background(), graph, compactionOptions{axis: horizontalAxis, includeSizes: true, factor: 1, moveWorkLimit: middle})
+		switch {
+		case err == nil:
+			maximum = middle
+		case strings.Contains(err.Error(), "exceeds limit"):
+			minimum = middle + 1
+		default:
+			t.Fatal(err)
+		}
+	}
+	full("regular-sweep-exact-work-limit", minimum, 0)
+	full("regular-sweep-restores-at-work-minus-one", minimum-1, 0)
+	for _, target := range []int{2, 21, fullPolls / 3, fullPolls - 1, fullPolls} {
+		full(fmt.Sprintf("regular-sweep-cancellation-%d", target), 0, target)
+	}
+	run(lesson{name: "normal-sizeless-axis", graph: fixture(1, []body{{2, 0, 0, 1, 1}, {9, 8, 0, 1, 1}, {11, 2, 6, 1, 1}}),
+		axis: horizontalAxis, factor: 1, shift: true, regular: true})
+	g := fixture(10, []body{{12, 0, 0, 12, 30}, {4, 0, 110, 12, 30}, {7, 95, 220, 12, 30}})
+	g.Connect(g.Nodes[0], g.Nodes[1])
+	g.Connect(g.Nodes[1], g.Nodes[2])
+	g.Nodes[0].FixedTopLeft = geo.NewPoint(15, -10)
+	run(lesson{name: "normal-sized-vertical-fixed-origin", graph: g, axis: verticalAxis,
+		sized: true, factor: 1, shift: true, regular: true})
+
+	sourceSchedule := func(name string, steps []scheduleStep, cancelAt int) int {
+		graph := fixture(10, []body{{7, 0, 0, 9, 3}, {2, 20, 40, 12, 11}})
+		frame := graph.Nodes[0]
+		frame.SetContainer(true)
+		hidden := layoutgraph.NewNode(12, 1, 1)
+		hidden.TopLeft = geo.NewPoint(10, 0)
+		hidden.Container, hidden.Graph = frame, graph
+		graph.Containers[frame] = []*layoutgraph.Node{hidden}
+		return run(lesson{name: name, graph: graph, hidden: []*layoutgraph.Node{hidden}, axis: horizontalAxis, factor: 1,
+			shift: true, regular: true, schedule: steps, cancelAt: cancelAt, abductions: []*layoutgraph.EdgeAbduction{}})
+	}
+	plain := scheduleStep{Axis: "horizontal", Factor: 1}
+	factored, vertical, sized, budget, abduced := plain, plain, plain, plain, plain
+	factored.Factor = 1.5
+	vertical.Axis = "vertical"
+	sized.IncludeSizes = true
+	budget.MoveWorkLimit = 100000
+	abduced.UseAbductions = true
+	edit := func(step scheduleStep, change scheduleEdit) scheduleStep {
+		step.Edit = &change
+		return step
+	}
+	sourceSchedule("regular-compaction-schedule-exact-state-and-four-keys", []scheduleStep{
+		plain, plain, factored, factored, vertical, vertical, sized, sized, budget, plain, plain, abduced, abduced,
+		edit(abduced, scheduleEdit{Edit: "routing", Field: 2, Value: 42}),
+		edit(abduced, scheduleEdit{Edit: "routing", Field: 1, Value: 33}),
+		edit(abduced, scheduleEdit{Edit: "routing", Field: 0, Value: 3}), abduced,
+		edit(abduced, scheduleEdit{Edit: "hiddenSign", Node: 2}), abduced,
+		edit(abduced, scheduleEdit{Edit: "resize", Node: 2, Width: 4}), abduced,
+		edit(abduced, scheduleEdit{Edit: "swap", First: 0, Second: 1}), abduced,
+	}, 0)
+	lastPoll := sourceSchedule("regular-compaction-schedule-known-noop", []scheduleStep{plain, plain}, 0)
+	sourceSchedule("regular-compaction-schedule-cancels-at-skipped-pass", []scheduleStep{plain, plain}, lastPoll)
+
+	// The same active order with different authored bodies tests both axes,
+	// signed origins, positioned blockers, non-unit cells, and asymmetric gaps.
+	rng := rand.New(rand.NewSource(914))
+	for example := range 36 {
+		n := 2 + rng.Intn(12)
+		layout := make([]body, n)
+		for i := range layout {
+			layout[i] = body{layoutgraph.EntityID(2 * (n - i)), float64(rng.Intn(24)-12) * 5.5, float64(rng.Intn(30)-15) * 3.5,
+				float64(2+rng.Intn(80)) / 3, float64(2+rng.Intn(98)) / 7}
+		}
+		g := fixture([]float64{1, 20, 0.875, 2.005}[example%4], layout)
+		if example%4 == 0 {
+			g.Nodes[0].FixedTopLeft = g.Nodes[0].TopLeft.Copy()
+		}
+		if example%5 == 0 {
+			g.Nodes[1].SetShape("sql_table")
+			// loops.SetOffsets stores the four corner maxima alongside the sides.
+			g.Nodes[0].LoopOffsets = map[geo.Orientation]float64{
+				geo.Top: 91, geo.Left: 69, geo.TopLeft: 91, geo.TopRight: 91, geo.BottomLeft: 69,
+			}
+		}
+		for i := 1; i < n; i++ {
+			if i%3 == 0 {
+				continue
+			}
+			e := g.Connect(g.Nodes[rng.Intn(i)], g.Nodes[i])
+			e.MinWidth, e.MinHeight = rng.Intn(110), rng.Intn(140)
+		}
+		run(lesson{name: fmt.Sprintf("axis-and-spacing-matrix-%02d", example), graph: g,
+			axis: []layoutAxis{horizontalAxis, verticalAxis}[example%2], sized: example%3 != 1,
+			factor: []float64{1, 1.1, 2.4015748031496065}[example%3], visibility: example%4 == 1})
+	}
+}

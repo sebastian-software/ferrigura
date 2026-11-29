@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+func observeEdgeState(name string, value any) {
+	encoded, err := json.Marshal([]any{name, value})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_LAYOUTGRAPH_EDGE_STATE %s\n", encoded)
+}
+
+func observeEdgeStyleState(field string, different, same bool) {
+	name := strings.ToLower(field[:1]) + field[1:]
+	if field == "ThreeDee" {
+		name = "3d"
+	}
+	observeEdgeState(name, [2]bool{different, same})
+}

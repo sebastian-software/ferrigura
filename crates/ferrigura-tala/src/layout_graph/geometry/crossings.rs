@@ -2,9 +2,10 @@
 // Source: D2 b463ea5, internal/layoutgraph/segment_crossing.go.
 
 use crate::Point;
-use crate::limits::{Cancellation, WorkError, WorkGuard, scoring::SCORING_POLL_INTERVAL};
+use crate::context::{Cancellation, Cancelled};
+use crate::limits::WorkError;
 
-pub(crate) mod graph;
+const SEGMENT_POLL_INTERVAL: usize = 64;
 
 /// Counts oriented segment crossings, excluding equal starts and equal ends.
 ///
@@ -15,10 +16,26 @@ pub fn count_segment_crossings(
     segments: &[[Point; 2]],
     cancellation: Cancellation<'_>,
 ) -> Result<i64, WorkError> {
-    let guard = WorkGuard::new(cancellation, "EdgeLength", i64::MAX)?;
-    let check = |index: usize| {
-        if index.is_multiple_of(SCORING_POLL_INTERVAL) {
-            return guard.check();
+    count_segment_crossings_context(segments, cancellation).map_err(WorkError::from_cancellation)
+}
+
+pub(crate) fn count_segment_crossings_context(
+    segments: &[[Point; 2]],
+    cancellation: Cancellation<'_>,
+) -> Result<i64, Cancelled> {
+    let check = || {
+        if let Some(reason) = cancellation.reason() {
+            return Err(Cancelled {
+                location: "EdgeLength",
+                reason,
+            });
+        }
+        Ok(())
+    };
+    check()?;
+    let check_at = |index: usize| {
+        if index.is_multiple_of(SEGMENT_POLL_INTERVAL) {
+            check()?;
         }
         Ok(())
     };
@@ -28,10 +45,10 @@ pub fn count_segment_crossings(
         .take(segments.len().saturating_sub(1))
         .enumerate()
     {
-        check(index)?;
+        check_at(index)?;
         let [[left, right], [top, bottom]] = ordered_bounds(start, end);
         for (offset, &[next_start, next_end]) in segments[index + 1..].iter().enumerate() {
-            check(offset)?;
+            check_at(offset)?;
             if outside_axis(next_start.x, next_end.x, left, right)
                 || outside_axis(next_start.y, next_end.y, top, bottom)
                 || start == next_start
@@ -42,7 +59,7 @@ pub fn count_segment_crossings(
             count += i64::from(segments_cross(start, end, next_start, next_end));
         }
     }
-    guard.finish()?;
+    check()?;
     Ok(count)
 }
 

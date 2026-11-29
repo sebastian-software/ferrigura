@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type sourceFitInput struct {
+	Fixture     sourcePaddingInput `json:"fixture"`
+	Frame       int                `json:"frame"`
+	Contents    []int              `json:"contents"`
+	Positions   []*geo.Point       `json:"positions"`
+	LoopOffsets []*[4]float64      `json:"loopOffsets"`
+	Padding     *[4]float64        `json:"padding"`
+	NestedGroup *sourceFitGroup    `json:"nestedGroup,omitempty"`
+}
+
+type sourceFitGroup struct {
+	Kind      string  `json:"kind"`
+	Members   []int   `json:"members"`
+	Padding   float64 `json:"padding"`
+	FixedSize bool    `json:"fixedSize"`
+}
+
+type sourceFitOutput struct {
+	Failed           bool         `json:"failed"`
+	Bounds           *[4]string   `json:"bounds"`
+	RegularBounds    *[4]string   `json:"regularBounds"`
+	Dimensions       [2]string    `json:"dimensions"`
+	FramePosition    *[2]string   `json:"framePosition"`
+	Inside           *[2]string   `json:"inside"`
+	NestedFailed     bool         `json:"nestedFailed"`
+	NestedPositions  []*[2]string `json:"nestedPositions"`
+	NestedDimensions [][2]string  `json:"nestedDimensions"`
+}
+
+func sourceFitFixture(sizes ...[2]float64) sourceFitInput {
+	input := sourceFitInput{
+		Fixture: sourcePaddingFixture(sizes...), Contents: []int{}, Positions: make([]*geo.Point, len(sizes)),
+		LoopOffsets: make([]*[4]float64, len(sizes)),
+	}
+	for i := range sizes {
+		if i > 0 {
+			if i > 1 {
+				input.Fixture.Graph.Nodes[i].Parent = paddingPtr(0)
+				input.Fixture.Graph.Nodes[0].Children = append(input.Fixture.Graph.Nodes[0].Children, i)
+			}
+			input.Contents = append(input.Contents, i)
+		}
+		input.Positions[i] = geo.NewPoint(10.125+float64(i-1)*35, 20.875+float64(i-1)*23)
+	}
+	if len(sizes) > 0 {
+		input.Fixture.Graph.Roots = []int{0}
+	}
+	return input
+}
+
+func sourceFitBits(value float64) string {
+	bits := math.Float64bits(value)
+	if math.IsNaN(value) {
+		bits = 0x7ff8000000000000
+	}
+	return fmt.Sprintf("%016x", bits)
+}
+
+func sourceFitPoint(point *geo.Point) *[2]string {
+	if point == nil {
+		return nil
+	}
+	return &[2]string{sourceFitBits(point.X), sourceFitBits(point.Y)}
+}
+
+func observeSourceFit(frame *layoutgraph.Node, contents *layoutgraph.Graph, padding layoutgraph.Spacing) (result sourceFitOutput) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			result.Failed = true
+			result.Bounds = nil
+		}
+		result.Dimensions = [2]string{sourceFitBits(frame.Width), sourceFitBits(frame.Height)}
+		result.FramePosition = sourceFitPoint(frame.TopLeft)
+	}()
+	if min, max := layoutgraph.ObserveSourceFrameRegularBounds(contents); min != nil && max != nil {
+		result.RegularBounds = &[4]string{sourceFitBits(min.X), sourceFitBits(min.Y), sourceFitBits(max.X), sourceFitBits(max.Y)}
+	}
+	tl, br := layoutgraph.ObserveSourceFrameFitBounds(frame, contents)
+	result.Bounds = &[4]string{sourceFitBits(tl.X), sourceFitBits(tl.Y), sourceFitBits(br.X), sourceFitBits(br.Y)}
+	frame.FitToGraph(contents, padding)
+	if frame.TopLeft != nil {
+		inside := frame.InsidePlacement(br.X-tl.X, br.Y-tl.Y, padding)
+		result.Inside = sourceFitPoint(&inside)
+	}
+	return result
+}
+
+func observeSourceSync(graph *layoutgraph.Graph) (failed bool) {
+	defer func() {
+		failed = recover() != nil
+	}()
+	graph.SyncNestedGeometry()
+	return
+}
+
+func traceSourceFit(t *testing.T, name string, input sourceFitInput) {
+	owner, nodes := buildSourcePaddingGraph(input.Fixture)
+	for slot, node := range nodes {
+		if installed := input.Positions[slot]; installed != nil {
+			node.TopLeft = installed.Copy()
+		}
+	}
+	labeling.Initialize(owner)
+	owner.ComputeNodeSpacing()
+	for slot, node := range nodes {
+		if offsets := input.LoopOffsets[slot]; offsets != nil {
+			node.LoopOffsets = map[geo.Orientation]float64{geo.Left: offsets[0], geo.Top: offsets[1], geo.Right: offsets[2], geo.Bottom: offsets[3]}
+		}
+	}
+	contents := layoutgraph.NewGraph()
+	contents.CopyEntitiesFrom(owner)
+	for _, slot := range input.Contents {
+		contents.Nodes = append(contents.Nodes, nodes[slot])
+	}
+	frame := nodes[input.Frame]
+	padding := owner.ContainerPadding(frame, false)
+	if input.Padding != nil {
+		p := input.Padding
+		padding = layoutgraph.SourceFrameFitSpacing(p[0], p[1], p[2], p[3])
+	}
+	expected := observeSourceFit(frame, contents, padding)
+	contents.Nodes = []*layoutgraph.Node{frame}
+	if group := input.NestedGroup; group != nil {
+		var members []*layoutgraph.Node
+		for _, slot := range group.Members {
+			members = append(members, nodes[slot])
+		}
+		switch group.Kind {
+		case "row", "column":
+			arrangement := layoutgraph.Row
+			if group.Kind == "column" {
+				arrangement = layoutgraph.Column
+			}
+			cluster := &layoutgraph.Cluster{Vessel: frame, Nodes: members, Arrangement: arrangement,
+				Graph: owner, Padding: group.Padding, FixedSize: group.FixedSize}
+			frame.SetClusterVessel(true)
+			contents.Clusters[frame] = cluster
+			for _, node := range members {
+				node.Cluster = cluster
+			}
+		case "sequence":
+			sequence := &layoutgraph.Sequence{Vessel: frame, Nodes: members, Graph: owner}
+			contents.Sequences[frame] = sequence
+			for _, node := range members {
+				node.Sequence = sequence
+			}
+		}
+		expected.NestedDimensions = make([][2]string, len(nodes))
+	}
+	expected.NestedFailed = observeSourceSync(contents)
+	expected.NestedPositions = make([]*[2]string, len(nodes))
+	for slot, node := range nodes {
+		expected.NestedPositions[slot] = sourceFitPoint(node.TopLeft)
+		if expected.NestedDimensions != nil {
+			expected.NestedDimensions[slot] = [2]string{sourceFitBits(node.Width), sourceFitBits(node.Height)}
+		}
+	}
+	data, err := json.Marshal(struct {
+		Name     string          `json:"name"`
+		Input    sourceFitInput  `json:"input"`
+		Expected sourceFitOutput `json:"expected"`
+	}{name, input, expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_FRAME_FIT %s\n", data)
+}
+
+func TestPilotSourceFitToGraph(t *testing.T) {
+	for _, kind := range []string{"row", "column", "sequence"} {
+		for variant := 0; variant < 4; variant++ {
+			input := sourceFitInput{
+				Fixture:  sourcePaddingFixture([2]float64{120.5, 80}, [2]float64{73.625, 39.25}, [2]float64{50.125, 112.5}),
+				Contents: []int{}, Positions: []*geo.Point{geo.NewPoint(-20.5, 15.875), geo.NewPoint(1.5, -2.125), geo.NewPoint(14.5, 29.25)},
+				LoopOffsets: make([]*[4]float64, 3),
+				NestedGroup: &sourceFitGroup{Kind: kind, Members: []int{2, 1}, Padding: 18.375, FixedSize: variant%2 == 0},
+			}
+			input.Fixture.Graph.Nodes[0].Children = []int{}
+			input.Fixture.Graph.Nodes[1].Parent = nil
+			input.Fixture.Graph.Roots = []int{0, 1, 2}
+			if variant == 1 {
+				input.Positions[2] = nil
+			}
+			if variant == 2 {
+				input.Positions[0] = nil
+			}
+			if variant == 3 {
+				input.Fixture.Graph.Nodes = append(input.Fixture.Graph.Nodes, sourcePaddingNode{
+					ID: 4, InputIndex: 3, AbsoluteID: "node3", Parent: paddingPtr(2), Shape: "Square", Width: 25, Height: 19,
+					Children: []int{}, Incident: []int{},
+				})
+				input.Fixture.Graph.Nodes[2].Children = []int{3}
+				input.Positions = append(input.Positions, geo.NewPoint(-1.875, 26.25))
+				input.LoopOffsets = append(input.LoopOffsets, nil)
+				input.Fixture.Decorations = append(input.Fixture.Decorations, sourcePaddingStyle{})
+			}
+			traceSourceFit(t, fmt.Sprintf("nested-%s-%d", kind, variant), input)
+		}
+	}
+
+	shapes := []string{"Square", "RealSquare", "Parallelogram", "Document", "Cylinder", "Queue", "Page", "Package",
+		"Step", "Callout", "StoredData", "Person", "C4Person", "Diamond", "Oval", "Circle", "Hexagon", "Cloud",
+		"Table", "Class", "Text", "Code", "Image"}
+	for _, shape := range shapes {
+		for index, size := range [][2]float64{{0, 0}, {6.25, 4.5}, {8.5, 42.1}, {42.1, 8.5}, {58.75, 57.25},
+			{1440.125, 288.5}, {288.5, 1440.125}, {220, 60}, {42, 60}, {509.5, 503.25}, {23.125, 220.25}} {
+			input := sourceFitFixture([2]float64{120, 80}, size)
+			input.Fixture.Decorations[0].Shape = shape
+			input.Padding = paddingPtr([4]float64{0.0, 7.25, 0.0, 2.5})
+			if index%3 == 0 {
+				input.Padding = nil
+			}
+			if index%3 == 1 {
+				input.Fixture.Graph.Nodes[0].DesiredWidth = paddingPtr(246.875)
+			}
+			if index%3 == 2 {
+				input.Fixture.Graph.Nodes[0].DesiredHeight = paddingPtr(175.125)
+			}
+			if index%4 == 1 {
+				input.Fixture.withLabel(0, 135.25, 30.75, int8(label.InsideTopCenter))
+			}
+			if index%4 == 2 {
+				input.Fixture.withLabel(0, 135.25, 30.75, int8(label.OutsideLeftMiddle))
+			}
+			if index%4 == 3 {
+				input.Fixture.withLabel(0, 135.25, 30.75, int8(label.BorderTopCenter))
+			}
+			traceSourceFit(t, fmt.Sprintf("%s-%d", shape, index), input)
+		}
+		empty := sourceFitFixture([2]float64{120, 80})
+		empty.Fixture.Decorations[0].Shape = shape
+		traceSourceFit(t, shape+"-empty", empty)
+	}
+
+	for _, variant := range []string{
+		"body-edges-round", "fixed-origin", "fixed-origin-first-after-reorder", "fixed-origin-other-container",
+		"fixed-origin-scope-owner", "modifiers-loops", "outside-icon-only-child", "outside-icon-siblings", "image-icon",
+		"outside-label-boundary", "outside-label-interior", "wide-label-expanded", "wide-label-order",
+		"one-wide-auto-with-icon", "two-wide-auto-with-icons", "fixed-outside-child-only",
+		"unplaced-content", "unplaced-excluded-narrow-child", "unplaced-excluded-wide-child",
+		"nil-position-fixed-and-other-placed", "desired-size-suppresses-label-minimum",
+	} {
+		input := sourceFitFixture([2]float64{180.375, 190.25}, [2]float64{52.125, 35.375}, [2]float64{54.25, 36.125})
+		input.Positions[1], input.Positions[2] = geo.NewPoint(10.25, 13.25), geo.NewPoint(71.375, 61.875)
+		switch variant {
+		case "fixed-origin":
+			input.Fixture.Graph.Nodes[1].FixedTopLeft = geo.NewPoint(5.125, 7.375)
+		case "fixed-origin-first-after-reorder":
+			input.Fixture.Graph.Nodes[1].FixedTopLeft = geo.NewPoint(5.125, 7.375)
+			input.Fixture.Graph.Nodes[2].FixedTopLeft = geo.NewPoint(24.5, 10.875)
+			input.Contents = []int{2, 1}
+		case "fixed-origin-other-container":
+			// The fixed node belongs to an inner container; a top-level
+			// peer prevents that deeper origin from controlling the bounds.
+			input.Fixture.Graph.Nodes[1].FixedTopLeft = geo.NewPoint(0, 0)
+			input.Contents = []int{1, 0, 2}
+		case "fixed-origin-scope-owner":
+			input.Fixture.Graph.Nodes[1].FixedTopLeft = geo.NewPoint(5.125, 7.375)
+			input.Contents = []int{1}
+		case "modifiers-loops":
+			input.Fixture.Decorations[1].Shape = "Hexagon"
+			input.Fixture.Graph.Nodes[1].Flags.Is3D = true
+			input.Fixture.Graph.Nodes[2].Flags.IsMultiple = true
+			input.LoopOffsets[1] = paddingPtr([4]float64{7.25, 3.125, 13.0, 21.25})
+			input.LoopOffsets[2] = paddingPtr([4]float64{10.5, 9.875, 2.0, 34.5})
+		case "outside-icon-only-child", "image-icon":
+			input = sourceFitFixture([2]float64{120, 80}, [2]float64{48, 31.5})
+			input.DecorationsForFit(1).IconPosition = paddingPtr(int8(label.OutsideRightMiddle))
+			if variant == "image-icon" {
+				input.DecorationsForFit(1).Shape = "Image"
+			}
+		case "outside-icon-siblings":
+			input.DecorationsForFit(1).IconPosition = paddingPtr(int8(label.OutsideRightMiddle))
+		case "outside-label-boundary":
+			input.Fixture.withLabel(1, 145.25, 72, int8(label.OutsideLeftMiddle))
+		case "outside-label-interior":
+			input.Fixture.withLabel(2, 145.25, 72, int8(label.OutsideLeftMiddle))
+		case "wide-label-expanded", "wide-label-order":
+			input.Fixture.withLabel(1, 145.25, 25.75, int8(label.InsideMiddleCenter))
+			if variant == "wide-label-order" {
+				input.Fixture.withLabel(2, 212.875, 32, int8(label.InsideMiddleCenter))
+				input.Positions[2] = geo.NewPoint(10.25, 61.875)
+			}
+		case "one-wide-auto-with-icon", "two-wide-auto-with-icons":
+			input.Fixture.withLabel(1, 145.25, 20, 0)
+			input.DecorationsForFit(1).IconPosition = paddingPtr(int8(label.InsideTopLeft))
+			input.Fixture.withLabel(2, 169.375, 25, int8(label.OutsideTopLeft))
+			if variant == "two-wide-auto-with-icons" {
+				input.Fixture.withLabel(2, 182.625, 28, 0)
+				input.DecorationsForFit(2).IconPosition = paddingPtr(int8(label.InsideTopRight))
+			}
+		case "fixed-outside-child-only":
+			input.Fixture.withLabel(1, 160.25, 22, int8(label.OutsideTopLeft))
+		case "unplaced-content":
+			input.Positions[1] = nil
+		case "unplaced-excluded-narrow-child", "unplaced-excluded-wide-child":
+			input.Positions[2] = nil
+			input.Contents = []int{1}
+			if variant == "unplaced-excluded-wide-child" {
+				input.Fixture.withLabel(2, 100.25, 20, 0)
+			}
+		case "nil-position-fixed-and-other-placed":
+			input.Positions[2] = nil
+			input.Fixture.Graph.Nodes[1].FixedTopLeft = geo.NewPoint(3, 7)
+		case "desired-size-suppresses-label-minimum":
+			input.Fixture.withLabel(0, 220.75, 220.25, int8(label.InsideMiddleCenter))
+			input.Fixture.Graph.Nodes[0].DesiredWidth = paddingPtr(151.125)
+			input.Fixture.Graph.Nodes[0].DesiredHeight = paddingPtr(163.25)
+		}
+		traceSourceFit(t, variant, input)
+	}
+	// Values adjacent to integer output boundaries expose rounding after the
+	// multiply/add expressions in the pinned shape implementations.
+	for i, sample := range [][3]float64{
+		{252, 294, 478.74651109853824}, {165, 200, 685.1861183015318},
+		{219, 148, 429.52320178525497}, {199, 151, 446.0967334259353},
+		{181, 133, 459.8232820389818}, {139, 201, 706.6592350427898},
+	} {
+		input := sourceFitFixture([2]float64{120, 80}, [2]float64{sample[0], sample[1]})
+		input.DecorationsForFit(0).Shape = "Oval"
+		input.Positions[1] = geo.NewPoint(0, 0)
+		input.Padding = paddingPtr([4]float64{0, sample[2], 0, 0})
+		traceSourceFit(t, fmt.Sprintf("oval-rounding-%d", i), input)
+	}
+	for i, sample := range [][2]float64{
+		{715.625, 646.4166666666666}, {657.75, 657.74}, {447.125, 297.45666666666676},
+		{157, 155.45333333333335}, {157, 134.45333333333335}, {769.125, 782.3100000000001},
+	} {
+		input := sourceFitFixture([2]float64{120, 80}, [2]float64{0, 0})
+		input.DecorationsForFit(0).Shape = "C4Person"
+		input.Positions[1] = geo.NewPoint(0, 0)
+		input.Padding = paddingPtr([4]float64{0, sample[0], sample[1], 0})
+		traceSourceFit(t, fmt.Sprintf("c4-rounding-%d", i), input)
+	}
+	for i := 1; i <= 64; i++ {
+		w, h := float64(47+123*i%300), float64(35+241*i%400)
+		theta := float64(float32(math.Atan2(h, w)))
+		px := (float64(750+i%112)/math.Sqrt2 - w) / math.Cos(theta)
+		py := (float64(620+i%84)/math.Sqrt2 - h) / math.Sin(theta)
+		for step := -2; step <= 2; step++ {
+			input := sourceFitFixture([2]float64{120, 80}, [2]float64{w, h})
+			input.DecorationsForFit(0).Shape = "Oval"
+			input.Positions[1] = geo.NewPoint(0, 0)
+			input.Padding = paddingPtr([4]float64{0, sourceFitNeighbor(px, step), sourceFitNeighbor(py, step), 0})
+			traceSourceFit(t, fmt.Sprintf("oval-directed-rounding-%d-offset%+d", i, step), input)
+		}
+	}
+	random := rand.New(rand.NewSource(0xF17))
+	for index := 0; index < 160; index++ {
+		value := func() float64 { return float64(random.Intn(2500)) / 8 }
+		input := sourceFitFixture([2]float64{value() + 5, value() + 5}, [2]float64{value(), value()}, [2]float64{value(), value()})
+		input.DecorationsForFit(0).Shape = shapes[index%len(shapes)]
+		for slot := range input.Fixture.Graph.Nodes {
+			input.Positions[slot] = geo.NewPoint(value()-100, value()-100)
+			if random.Intn(2) == 0 {
+				input.Fixture.withLabel(slot, value(), value(), int8(random.Intn(37)))
+			}
+			if random.Intn(3) == 0 {
+				input.DecorationsForFit(slot).IconPosition = paddingPtr(int8(random.Intn(37)))
+			}
+			if random.Intn(4) == 0 {
+				input.Fixture.Graph.Nodes[slot].Flags.Is3D = true
+			}
+		}
+		if index%3 == 0 {
+			input.Fixture.Graph.Nodes[2].FixedTopLeft = geo.NewPoint(value(), value())
+		}
+		if index%5 == 0 {
+			input.Padding = paddingPtr([4]float64{value(), value(), value(), value()})
+		}
+		traceSourceFit(t, fmt.Sprintf("seeded-fit-%d", index), input)
+	}
+}
+
+func (i *sourceFitInput) DecorationsForFit(slot int) *sourcePaddingStyle {
+	return &i.Fixture.Decorations[slot]
+}
+
+func sourceFitNeighbor(value float64, steps int) float64 {
+	direction := math.Inf(1)
+	if steps < 0 {
+		direction = math.Inf(-1)
+		steps = -steps
+	}
+	for range steps {
+		value = math.Nextafter(value, direction)
+	}
+	return value
+}

@@ -1,0 +1,164 @@
+package layoutgraph
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func sourceSnapshotFixture(routeCapacity int) (*Graph, []*Node) {
+	g := NewGraph()
+	ns := make([]*Node, 13)
+	for i := range ns {
+		ns[i] = NewNode(EntityID(i+1), 10, 10)
+		ns[i].TopLeft = geo.NewPoint(float64(i*20), 0)
+	}
+	g.AddNewNodeToContainer(nil, ns[0])
+	g.AddNewNodeToContainer(nil, ns[1])
+	g.AddNodeToContainer(ns[0], ns[2])
+	ns[1].Nears = map[*Node]struct{}{ns[3]: {}}
+	edge := g.Connect(ns[0], ns[1])
+	edge.Points = make([]*geo.Point, 2, routeCapacity)
+	edge.Points[0], edge.Points[1] = geo.NewPoint(0, 0), geo.NewPoint(40, 20)
+
+	cluster := &Cluster{Vessel: ns[4], Nodes: []*Node{ns[2]}, Graph: g}
+	g.Clusters[ns[4]] = cluster
+	ns[2].Cluster = cluster
+	sequence := &Sequence{
+		Vessel:    ns[5],
+		Container: ns[0],
+		Nodes:     []*Node{ns[7]},
+		Graph:     g,
+		EdgeAbductions: []*EdgeAbduction{{
+			Edge: NewEdge(ns[7], ns[6]), OriginallyFrom: ns[7], CurrentFrom: ns[7], CurrentTo: ns[6],
+		}},
+	}
+	g.Sequences[ns[5]] = sequence
+	ns[7].Sequence = sequence
+	root := &Tree{Node: ns[8]}
+	child := &Tree{Node: ns[9], SentinelEdge: NewEdge(ns[8], ns[9]), Parent: root}
+	root.Children = []*Tree{child}
+	g.Trees[nil] = []*Tree{root}
+	g.NodeToTree = map[*Node]*Tree{ns[9]: child}
+	g.Hubs[ns[0]] = []*Node{ns[10]}
+	g.CommonUncleSiblings = map[*Node]Nodes{ns[1]: {ns[0], ns[11]}}
+	g.Directions[ns[11]] = geo.Left
+	return g, ns
+}
+
+type sourceSnapshotContext struct {
+	context.Context
+	polls    int
+	cancelAt int
+}
+
+func (ctx *sourceSnapshotContext) Err() error {
+	ctx.polls++
+	if ctx.polls == ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPilotSourceTopologySnapshot(t *testing.T) {
+	for _, capacity := range []int{5, 520} {
+		g, ns := sourceSnapshotFixture(capacity)
+		newState := func() *GraphState {
+			return NewGraphStateSnapshot(GraphStateSnapshotOptions{CaptureTopology: true, CaptureEdgeRoutes: true})
+		}
+		probe := ns[11]
+		full, _ := limits.NewWorkGuard(context.Background(), "snapshot", 1<<40)
+		if err := newState().UpdateWithWorkGuard(g, full); err != nil {
+			t.Fatal(err)
+		}
+		total := full.Used()
+		for limit := int64(0); limit <= total+1; limit++ {
+			capture, _ := limits.NewWorkGuard(context.Background(), "snapshot", limit)
+			charge, _ := limits.NewWorkGuard(context.Background(), "snapshot", limit)
+			state := newState()
+			captureErr := state.UpdateWithWorkGuard(g, capture)
+			tracked, chargeErr := ChargeTopologySnapshot(g, charge, probe)
+			if capture.Used() != charge.Used() || fmt.Sprint(captureErr) != fmt.Sprint(chargeErr) ||
+				(captureErr == nil && (tracked != state.TracksNode(probe) || !tracked || state.TracksNode(ns[12]))) {
+				t.Fatalf("capacity %d limit %d: capture=%v/%d charge=%v/%d/%v", capacity, limit,
+					captureErr, capture.Used(), chargeErr, charge.Used(), tracked)
+			}
+			got := total
+			if limit < total {
+				got = limit + 1
+			}
+			if charge.Used() != got || ((limit < total) != (captureErr != nil)) {
+				t.Fatalf("limit %d: got %d, %v", limit, charge.Used(), captureErr)
+			}
+		}
+		fmt.Printf("TALA_SOURCE_SNAPSHOT capacity=%d units=%d checked=%d\n", capacity, total, total+2)
+		for _, charge := range []bool{false, true} {
+			for at := 2; ; at++ {
+				ctx := &sourceSnapshotContext{Context: context.Background(), cancelAt: at}
+				guard, _ := limits.NewWorkGuard(ctx, "snapshot", total)
+				var err error
+				if charge {
+					_, err = ChargeTopologySnapshot(g, guard, probe)
+				} else {
+					err = newState().UpdateWithWorkGuard(g, guard)
+				}
+				if err == nil {
+					break
+				}
+				if !errors.Is(err, context.Canceled) {
+					t.Fatal(err)
+				}
+				fmt.Printf("TALA_SOURCE_SNAPSHOT_POLL capacity=%d charge=%t poll=%d units=%d\n", capacity, charge, at, guard.Used())
+			}
+		}
+		if capacity != 5 {
+			continue
+		}
+		oldEdge := g.Edges[0]
+		oldPoints := oldEdge.Points
+		oldNodes := g.Nodes
+		oldChildren := g.Containers[ns[0]]
+		oldMap := g.Containers
+		peer := NewGraph()
+		peer.CopyEntitiesFrom(g)
+		state := newState()
+		work, _ := limits.NewWorkGuard(context.Background(), "snapshot", total)
+		if err := state.UpdateWithWorkGuard(g, work); err != nil {
+			t.Fatal(err)
+		}
+		oldEdge.Points[0].X = 1234
+		oldEdge.Points = []*geo.Point{geo.NewPoint(90, 90)}
+		g.Nodes[0] = ns[11]
+		g.Nodes = nil
+		g.Containers[ns[0]][0] = ns[11]
+		g.Containers = make(map[*Node][]*Node)
+		g.Sequences[ns[5]].Nodes[0] = ns[11]
+		ns[7].Width = 66
+		ns[3].Height = 77
+		ns[12].Height = 88
+		g.Trees[nil][0].Children[0].Orientation = geo.Left
+		RestoreGraphState(g, state)
+		if &g.Nodes[0] != &oldNodes[0] || g.Nodes[0] != ns[0] ||
+			&g.Containers[ns[0]][0] != &oldChildren[0] || oldMap[ns[0]][0] != ns[2] ||
+			peer.Containers[ns[0]][0] != ns[2] || &oldEdge.Points[0] != &oldPoints[0] ||
+			oldEdge.Points[0].X != 0 || cap(oldEdge.Points) != 5 ||
+			g.Sequences[ns[5]].Nodes[0] != ns[7] || ns[7].Width != 10 ||
+			ns[3].Height != 10 || ns[12].Height != 88 || g.Trees[nil][0].Children[0].Orientation == geo.Left {
+			t.Fatal("restore changed owned storage, overlooked retained state, or touched an unreachable node")
+		}
+		fmt.Println("TALA_SOURCE_SNAPSHOT_ROLLBACK exact")
+	}
+}
+
+func observeTopologyCharge(index int, total int64, probe EntityID, checks [][]any) {
+	encoded, err := json.Marshal([]any{index, total, probe, checks})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_TOPOLOGY_CHARGE %s\n", encoded)
+}

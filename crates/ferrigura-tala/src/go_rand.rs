@@ -47,6 +47,11 @@ impl GoRand {
         self.uint64() & (INT63_RANGE - 1)
     }
 
+    pub(crate) fn peek_int63(&self) -> u64 {
+        self.state[previous_index(self.feed)].wrapping_add(self.state[previous_index(self.tap)])
+            & (INT63_RANGE - 1)
+    }
+
     pub(crate) fn uint64(&mut self) -> u64 {
         self.tap = previous_index(self.tap);
         self.feed = previous_index(self.feed);

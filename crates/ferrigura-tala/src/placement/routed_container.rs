@@ -5,14 +5,16 @@
 //
 // Ported from pinned D2 TALA: internal/packing/routed_container.go.
 
+use crate::geometry::Box;
 use crate::limits::{WorkError, WorkGuard};
-use crate::quality::Box;
 use crate::{Error, Point};
 
 #[cfg(test)]
 mod tests;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod packing;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use packing::pack_compounds;
 
 #[derive(PartialEq)]
@@ -26,7 +28,7 @@ fn finite_point(point: Point) -> bool {
     point.x.is_finite() && point.y.is_finite()
 }
 
-fn valid_box(bounds: Box) -> bool {
+pub(crate) fn valid_box(bounds: Box) -> bool {
     bounds.valid() && bounds.width > 0.0 && bounds.height > 0.0
 }
 
@@ -116,7 +118,7 @@ fn contains(bounds: Box, point: Point) -> bool {
 
 /// A routed attachment preserves the full endpoint-bearing side, including
 /// its corners. An endpoint at a corner has two sides to preserve.
-fn preserves_endpoint(original: Box, proposed: Box, point: Point) -> bool {
+pub(crate) fn preserves_endpoint(original: Box, proposed: Box, point: Point) -> bool {
     if !valid_box(original) || !valid_box(proposed) || !contains(original, point) {
         return false;
     }
@@ -196,7 +198,7 @@ fn preserves_rounding(
     Ok(true)
 }
 
-fn preserves_route(
+pub(crate) fn preserves_route(
     original: Box,
     proposed: Box,
     points: &[Point],
@@ -228,6 +230,7 @@ fn preserves_route(
     Ok(true)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum BoxDecision {
     UseSideConstraints,
@@ -235,6 +238,7 @@ enum BoxDecision {
     UseProposed,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 #[derive(Clone, Copy)]
 struct Frame {
     node: usize,
@@ -244,6 +248,7 @@ struct Frame {
     supports_rectangular_shrink: bool,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 struct Route<'a> {
     endpoints: [usize; 2],
     points: &'a [Point],
@@ -253,6 +258,7 @@ struct Route<'a> {
 
 /// Decides a proposed wrap after all route inventories have been validated.
 /// Descendant-only attachments use the ordinary packing side constraints.
+#[cfg(any(test, feature = "oracle-probes"))]
 fn choose_box(
     frame: Frame,
     descendants: &[bool],

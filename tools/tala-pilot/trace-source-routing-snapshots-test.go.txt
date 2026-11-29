@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MPL-2.0
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotEngineRoutingSnapshots(t *testing.T) {
+	cases := []struct {
+		name      string
+		positions [][2]float64
+		pairs     [][2]int
+		nan       bool
+	}{
+		{"nan-caption", [][2]float64{{0, 0}, {100, 0}}, [][2]int{{0, 1}}, true},
+		{"loop", [][2]float64{{0, 0}}, [][2]int{{0, 0}}, false},
+		{"disconnected", [][2]float64{{0, 0}, {100, 0}, {0, 250}, {100, 250}}, [][2]int{{0, 1}, {2, 3}}, false},
+	}
+	type observedPoint struct {
+		X float64 `json:"x"`
+		Y float64 `json:"y"`
+	}
+	type edge struct {
+		Endpoints      [2]layoutgraph.EntityID `json:"endpoints"`
+		Points         []observedPoint         `json:"points"`
+		PercentageBits string                  `json:"percentageBits"`
+	}
+	type observed struct {
+		Edges      []edge          `json:"edges"`
+		Visibility json.RawMessage `json:"visibility"`
+	}
+	type receipt struct {
+		Name      string     `json:"name"`
+		Snapshots []observed `json:"snapshots"`
+	}
+	for _, test := range cases {
+		g := layoutgraph.NewGraph()
+		for i, position := range test.positions {
+			node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), 10, 10)
+			node.TopLeft = geo.NewPoint(position[0], position[1])
+			g.AddNewNodeToContainer(nil, node)
+		}
+		for i, pair := range test.pairs {
+			edge := g.Connect(g.Nodes[pair[0]], g.Nodes[pair[1]])
+			edge.ID = layoutgraph.EntityID(i + 101)
+			if test.nan {
+				edge.LabelPercentage = math.NaN()
+			}
+		}
+		p := newPipeline(g, 1, true)
+		if err := p.edgeRoutingStage(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		result := receipt{Name: test.name, Snapshots: make([]observed, 0, len(p.snapshots))}
+		for _, snapshot := range p.snapshots {
+			encoded, err := json.Marshal(snapshot.ovg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row := observed{Edges: make([]edge, 0, len(snapshot.graph.Edges)), Visibility: encoded}
+			for _, connection := range snapshot.graph.Edges {
+				link := edge{
+					Endpoints:      [2]layoutgraph.EntityID{connection.From.ID, connection.To.ID},
+					Points:         make([]observedPoint, 0, len(connection.Points)),
+					PercentageBits: fmt.Sprintf("%016x", math.Float64bits(connection.LabelPercentage)),
+				}
+				for _, point := range connection.Points {
+					link.Points = append(link.Points, observedPoint{point.X, point.Y})
+				}
+				row.Edges = append(row.Edges, link)
+			}
+			result.Snapshots = append(result.Snapshots, row)
+		}
+		encoded, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_ROUTING_SNAPSHOT %s\n", encoded)
+	}
+}

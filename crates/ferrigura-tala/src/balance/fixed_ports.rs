@@ -3,7 +3,7 @@
 // See internal/routing/{postprocess,port_interior_balance,edge_simplify}.go and
 // internal/quality/{inspection,inspection_geometry,crossings}.go.
 
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::ovg_seed::flat_search::{Rectangle, enters_box, enters_inset, same_direction};
 use crate::{EdgeGeometry, Error, NodeGeometry, Point};
 

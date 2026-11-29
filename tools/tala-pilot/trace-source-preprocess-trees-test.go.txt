@@ -1,0 +1,380 @@
+package trees
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+func pilotTreeNodeID(node *layoutgraph.Node) any {
+	if node == nil {
+		return nil
+	}
+	return node.ID
+}
+
+func pilotTreeIDs(nodes []*layoutgraph.Node) []layoutgraph.EntityID {
+	out := make([]layoutgraph.EntityID, 0, len(nodes))
+	for _, node := range nodes {
+		out = append(out, node.ID)
+	}
+	return out
+}
+
+func pilotTreeEdgeIDs(edges []*layoutgraph.Edge) []layoutgraph.EntityID {
+	out := make([]layoutgraph.EntityID, 0, len(edges))
+	for _, edge := range edges {
+		out = append(out, edge.ID)
+	}
+	return out
+}
+
+func pilotTreeContainers(g *layoutgraph.Graph) [][2]any {
+	keys := make([]*layoutgraph.Node, 0, len(g.Containers))
+	for container := range g.Containers {
+		keys = append(keys, container)
+	}
+	slices.SortFunc(keys, func(a, b *layoutgraph.Node) int {
+		if a == b {
+			return 0
+		}
+		if a == nil || (b != nil && a.ID < b.ID) {
+			return -1
+		}
+		return 1
+	})
+	out := make([][2]any, 0, len(keys))
+	for _, container := range keys {
+		out = append(out, [2]any{pilotTreeNodeID(container), pilotTreeIDs(g.Containers[container])})
+	}
+	return out
+}
+
+func pilotTreeInput(g *layoutgraph.Graph, all []*layoutgraph.Node, extractOnly bool) map[string]any {
+	nodes := []map[string]any{}
+	for _, node := range all {
+		nears := make([]layoutgraph.EntityID, 0, len(node.Nears))
+		for near := range node.Nears {
+			nears = append(nears, near.ID)
+		}
+		slices.Sort(nears)
+		var topLeft any
+		if node.TopLeft != nil {
+			topLeft = [2]float64{node.TopLeft.X, node.TopLeft.Y}
+		}
+		nodes = append(nodes, map[string]any{
+			"topLeft": topLeft,
+			"id":      node.ID, "parent": pilotTreeNodeID(node.Container),
+			"fixed": node.FixedTopLeft != nil, "table": node.IsTable(),
+			"isContainer": node.IsContainer(), "forceHierarchy": node.ForceHierarchy,
+			"nears": nears, "active": slices.Contains(g.Nodes, node), "ownsGraph": node.Graph == g,
+		})
+	}
+	edges := []map[string]any{}
+	for i, edge := range g.Edges {
+		edge.ID = layoutgraph.EntityID(i + 100)
+		route := make([][2]float64, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			route = append(route, [2]float64{point.X, point.Y})
+		}
+		edges = append(edges, map[string]any{
+			"route": route,
+			"id":    edge.ID, "from": edge.From.ID, "to": edge.To.ID,
+			"arrows": [2]layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
+		})
+	}
+	sequences := [][2]any{}
+	var vessels []*layoutgraph.Node
+	for vessel := range g.Sequences {
+		vessels = append(vessels, vessel)
+	}
+	layoutgraph.SortNodesByID(vessels)
+	for _, vessel := range vessels {
+		sequences = append(sequences, [2]any{vessel.ID, pilotTreeIDs(g.Sequences[vessel].Nodes)})
+	}
+	return map[string]any{
+		"nodes": nodes, "edges": edges, "containers": pilotTreeContainers(g),
+		"sequences": sequences, "rootHierarchy": g.IsRootHierarchy, "extractOnly": extractOnly,
+	}
+}
+
+func pilotTreeCapture(g *layoutgraph.Graph, all []*layoutgraph.Node, work int64) map[string]any {
+	var sentinels []*layoutgraph.Node
+	for sentinel := range g.Trees {
+		sentinels = append(sentinels, sentinel)
+	}
+	layoutgraph.SortNodesByID(sentinels)
+	forest := [][2]any{}
+	for _, sentinel := range sentinels {
+		records := []map[string]any{}
+		stack := slices.Clone(g.Trees[sentinel])
+		slices.Reverse(stack)
+		for len(stack) != 0 {
+			tree := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			children := make([]layoutgraph.EntityID, 0, len(tree.Children))
+			for _, child := range tree.Children {
+				children = append(children, child.Node.ID)
+			}
+			for _, child := range slices.Backward(tree.Children) {
+				stack = append(stack, child)
+			}
+			record := map[string]any{"node": tree.Node.ID, "parent": nil, "children": children, "edge": nil}
+			if tree.Parent != nil {
+				record["parent"] = tree.Parent.Node.ID
+			}
+			if tree.SentinelEdge != nil {
+				record["edge"] = tree.SentinelEdge.ID
+			}
+			records = append(records, record)
+		}
+		forest = append(forest, [2]any{sentinel.ID, records})
+	}
+	var index []layoutgraph.EntityID
+	if g.NodeToTree != nil {
+		index = make([]layoutgraph.EntityID, 0, len(g.NodeToTree))
+		for node := range g.NodeToTree {
+			index = append(index, node.ID)
+		}
+		slices.Sort(index)
+	}
+	records := []map[string]any{}
+	for _, node := range all {
+		records = append(records, map[string]any{
+			"node": node.ID, "parent": pilotTreeNodeID(node.Container),
+			"ownsGraph": node.Graph == g, "incident": pilotTreeEdgeIDs(node.Edges),
+		})
+	}
+	return map[string]any{
+		"nodes": pilotTreeIDs(g.Nodes), "edges": pilotTreeEdgeIDs(g.Edges), "containers": pilotTreeContainers(g),
+		"forest": forest, "nodeToTree": index, "nodeRecords": records, "work": work,
+	}
+}
+
+func pilotTreeObserve(t *testing.T, name string, g *layoutgraph.Graph, extractOnly bool, detached ...*layoutgraph.Node) {
+	t.Helper()
+	all := append(slices.Clone(g.Nodes), detached...)
+	input := pilotTreeInput(g, all, extractOnly)
+	work, err := newWorkGuard(context.Background(), "PreprocessTrees")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Observe the real source operations with a shared native guard, immediately
+	// after the full Preprocess operation would capture its topology snapshot.
+	roots, err := extractTrees(g, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Trees = roots
+	if !extractOnly {
+		for _, transform := range []func() error{
+			work.Step, work.Check,
+			func() error { return putBackNonBranchingTrees(g, work) },
+			func() error { return buildNodeToTreeGuarded(g, work) },
+			work.Finish,
+		} {
+			if err := transform(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name": name, "input": input, "expected": pilotTreeCapture(g, all, work.Used()),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_PREPROCESS_TREES %s\n", packet)
+}
+
+func TestPilotSourcePreprocessTrees(t *testing.T) {
+	const triangle = layoutgraph.TriangleArrowhead
+	constructors := []struct {
+		name  string
+		graph func() (*layoutgraph.Graph, map[int]*layoutgraph.Node)
+	}{
+		{"directed", createDirectedTreeGraph},
+		{"undirected", createUndirectedTreeGraph},
+		{"mixed", createMixedTreeGraph},
+		{"directed-pair", createDirectedPairGraph},
+		{"line", createLineGraph},
+		{"directed-1", createDirectedGraph1},
+		{"directed-2", createDirectedGraph2},
+		{"directed-3", createDirectedGraph3},
+		{"sql-table", func() (*layoutgraph.Graph, map[int]*layoutgraph.Node) {
+			g, nodes := createDirectedGraph3()
+			g.Nodes[3].SetShape(shape.TABLE_TYPE)
+			return g, nodes
+		}},
+	}
+	for _, tc := range constructors {
+		for _, extract := range []bool{true, false} {
+			g, _ := tc.graph()
+			pilotTreeObserve(t, tc.name, g, extract)
+		}
+	}
+
+	g := layoutgraph.NewGraph()
+	outer := makeNode(-5)
+	g.AddNewNodeToContainer(nil, outer)
+	for _, ancestor := range []*layoutgraph.Node{nil, outer} {
+		inner := makeNode(len(g.Nodes) - 40)
+		g.AddNewNodeToContainer(ancestor, inner)
+		inner.ForceHierarchy = ancestor == nil
+		a, b, c := makeNode(len(g.Nodes)), makeNode(len(g.Nodes)+1), makeNode(len(g.Nodes)+2)
+		for _, node := range []*layoutgraph.Node{a, b, c} {
+			g.AddNewNodeToContainer(inner, node)
+		}
+		g.Connect(a, b).TargetArrowhead = triangle
+		g.Connect(a, c).TargetArrowhead = triangle
+	}
+	g.IsRootHierarchy = true
+	pilotTreeObserve(t, "per-container-hierarchy-and-reverse-dfs", g, false)
+
+	g, nodes := createDirectedGraph3()
+	table := makeNode(50)
+	table.SetShape(shape.TABLE_TYPE)
+	near := makeNode(70)
+	g.AddNewNodeToContainer(nil, table)
+	g.AddNewNodeToContainer(nil, near)
+	for _, node := range []*layoutgraph.Node{makeNode(-17), makeNode(-20)} {
+		g.AddNewNodeToContainer(nil, node)
+		g.Connect(near, node).TargetArrowhead = triangle
+	}
+	table.AddNear(near)
+	nodes[4].FixedTopLeft = geo.NewPoint(3, 9)
+	nodes[4].AddNear(nodes[2])
+	pilotTreeObserve(t, "table-near-component-and-fixed-junction", g, false)
+
+	g, nodes = createDirectedGraph3()
+	stepA, stepB := makeNode(70), makeNode(71)
+	g.Sequences[nodes[4]] = &layoutgraph.Sequence{Vessel: nodes[4], Nodes: []*layoutgraph.Node{stepA, stepB}, Graph: g}
+	stepA.Sequence, stepB.Sequence = g.Sequences[nodes[4]], g.Sequences[nodes[4]]
+	pilotTreeObserve(t, "sequence-sentinel-restores-line-branches", g, false, stepA, stepB)
+
+	g, nodes = createMixedTreeGraph()
+	g.Edges[6].TargetArrowhead = layoutgraph.Arrowhead("diamond")
+	g.Edges[11].TargetArrowhead = layoutgraph.Arrowhead("circle")
+	g.Edges[12].TargetArrowhead = layoutgraph.Arrowhead("box")
+	g.Connect(nodes[5], nodes[5])
+	pilotTreeObserve(t, "raw-arrowhead-and-self-edge", g, false)
+
+	g = layoutgraph.NewGraph()
+	for i := 0; i < 6; i++ {
+		g.AddNewNodeToContainer(nil, makeNode(i))
+	}
+	a, b, c := g.Nodes[1], g.Nodes[2], g.Nodes[3]
+	g.Connect(a, g.Nodes[0]).TargetArrowhead = triangle
+	g.Connect(b, a).SourceArrowhead = "none"
+	g.Connect(c, a)
+	g.Connect(g.Nodes[4], b).SourceArrowhead = triangle
+	g.Connect(g.Nodes[5], c).SourceArrowhead = triangle
+	pilotTreeObserve(t, "empty-and-none-are-distinct", g, false)
+}
+
+type pilotTreePollCount struct {
+	context.Context
+	polls int
+}
+
+func (ctx *pilotTreePollCount) Err() error {
+	ctx.polls++
+	return ctx.Context.Err()
+}
+
+func pilotTreeRun(t *testing.T, ctx context.Context, g *layoutgraph.Graph, limit int64) (outcome string) {
+	t.Helper()
+	defer func() {
+		if recover() != nil {
+			outcome = "panic"
+		}
+	}()
+	var err error
+	if limit != 0 {
+		err = preprocessTreesWithWorkLimit(ctx, g, limit)
+	} else {
+		err = Preprocess(ctx, g)
+	}
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	case strings.Contains(err.Error(), "work exceeds limit"):
+		return "work-limit"
+	default:
+		t.Fatal(err)
+		return ""
+	}
+}
+
+func TestPilotSourcePreprocessTreeTransaction(t *testing.T) {
+	parent := context.Background()
+	for _, name := range []string{"cancel-fringe", "cancel-map", "cancel-reconnect", "panic-fringe", "work-after-fringe", "success"} {
+		lineLength := 8
+		if name == "work-after-fringe" {
+			lineLength = 80
+		}
+		g, leaf := treePreprocessReconnectGraph(lineLength)
+		input := map[string]any{"graph": pilotTreeInput(g, g.Nodes, false)}
+		state := captureTreePreprocessState(g)
+		probe := &pilotTreePollCount{Context: parent}
+		var limit int64
+		switch name {
+		case "cancel-fringe":
+			probe.Context = &cancelAfterFringeRemoval{Context: parent, graph: g, nodeCount: len(g.Nodes)}
+		case "cancel-map":
+			probe.Context = &cancelAfterTreesInstalled{Context: parent, graph: g}
+		case "cancel-reconnect":
+			probe.Context = &cancelAfterTreeReconnect{Context: parent, graph: g, target: leaf}
+		case "panic-fringe":
+			probe.Context = &panicAfterFringeRemoval{Context: parent, graph: g, nodeCount: len(g.Nodes)}
+		case "work-after-fringe":
+			probe.Context = &observeTreeMutation{Context: parent, graph: g, nodeCount: len(g.Nodes)}
+			limit = measureTreeSnapshotWork(t, g) + 900
+		}
+		outcome := pilotTreeRun(t, probe, g, limit)
+		switch name {
+		case "cancel-fringe", "cancel-map", "cancel-reconnect":
+			if outcome != "cancelled" {
+				t.Fatalf("%s = %s", name, outcome)
+			}
+			input["cancelAt"] = probe.polls
+		case "panic-fringe":
+			if outcome != "panic" {
+				t.Fatal(outcome)
+			}
+			input["panicAt"] = probe.polls
+		case "work-after-fringe":
+			if outcome != "work-limit" || !probe.Context.(*observeTreeMutation).observed {
+				t.Fatal("work limit did not exercise rollback after removing a real fringe node")
+			}
+			input["limit"] = limit
+		case "success":
+			if outcome != "ok" {
+				t.Fatal(outcome)
+			}
+		}
+		restored := outcome != "ok"
+		if restored {
+			state.assertRestored(t, g)
+		}
+		packet, err := json.Marshal(map[string]any{
+			"name": name, "input": input, "expected": map[string]any{
+				"outcome": outcome, "polls": probe.polls, "restored": restored,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_PREPROCESS_TREE_TRANSACTION %s\n", packet)
+	}
+}

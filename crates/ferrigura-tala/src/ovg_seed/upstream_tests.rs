@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // D2 TALA b463ea5, internal/routing/ovg_test.go.
 
-use super::flat_search::{Appearance, FlatSearch, Flavor, OrdinaryEdge, Weights};
+use super::flat_search::{FlatSearch, Flavor, OrdinaryEdge, Weights};
 use super::search::SearchScratch;
 use super::*;
+use crate::layout_graph::Appearance;
 
 fn node(id: usize, [x, y, width, height]: [f64; 4]) -> NodeGeometry {
     NodeGeometry {

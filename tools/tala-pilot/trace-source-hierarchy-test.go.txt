@@ -1,0 +1,1591 @@
+package hierarchy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/trees"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+func pilotHierarchyID(node *layoutgraph.Node) any {
+	if node != nil {
+		return node.ID
+	}
+	return nil
+}
+
+func pilotSortedIDSet(nodes map[*layoutgraph.Node]struct{}) []layoutgraph.EntityID {
+	ids := make([]layoutgraph.EntityID, 0, len(nodes))
+	for node := range nodes {
+		ids = append(ids, node.ID)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+func pilotHierarchyChildren(nodes []*layoutgraph.Node) []layoutgraph.EntityID {
+	ids := make([]layoutgraph.EntityID, 0, len(nodes))
+	for _, n := range nodes {
+		ids = append(ids, n.ID)
+	}
+	return ids
+}
+
+func pilotHierarchyNode(g *layoutgraph.Graph, parent *layoutgraph.Node, id int) *layoutgraph.Node {
+	node := layoutgraph.NewNode(layoutgraph.EntityID(id), 100, 100)
+	g.AddNewNodeToContainer(parent, node)
+	return node
+}
+
+func pilotHierarchyGraph(g *layoutgraph.Graph, all []*layoutgraph.Node) map[string]any {
+	nodes := []map[string]any{}
+	edges := []map[string]any{}
+	for _, node := range all {
+		var topLeft any
+		if node.TopLeft != nil {
+			topLeft = [2]float64{node.TopLeft.X, node.TopLeft.Y}
+		}
+		nodes = append(nodes, map[string]any{
+			"topLeft": topLeft,
+			"id":      node.ID, "parent": pilotHierarchyID(node.Container),
+			"fixed": node.FixedTopLeft != nil, "table": node.IsTable(), "width": node.Width, "height": node.Height,
+			"isContainer": node.IsContainer(), "forceHierarchy": node.ForceHierarchy,
+			"nears": pilotSortedIDSet(node.Nears), "active": slices.Contains(g.Nodes, node), "ownsGraph": node.Graph == g,
+		})
+	}
+	for i, edge := range g.Edges {
+		edge.ID = layoutgraph.EntityID(i + 100)
+		edges = append(edges, map[string]any{
+			"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID,
+			"arrows": [2]layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
+		})
+	}
+	containers := [][2]any{}
+	for container, children := range g.Containers {
+		containers = append(containers, [2]any{pilotHierarchyID(container), pilotHierarchyChildren(children)})
+	}
+	sequences := [][2]any{}
+	for vessel, sequence := range g.Sequences {
+		sequences = append(sequences, [2]any{vessel.ID, pilotHierarchyChildren(sequence.Nodes)})
+	}
+	return map[string]any{
+		"nodes": nodes, "edges": edges, "containers": containers, "sequences": sequences,
+		"rootHierarchy": g.IsRootHierarchy, "extractOnly": false,
+	}
+}
+
+func pilotHierarchyLevels(hierarchies []*layoutgraph.Hierarchy) [][][2]int {
+	levels := make([][][2]int, 0, len(hierarchies))
+	for _, h := range hierarchies {
+		members := make([][2]int, 0, len(h.Levels()))
+		for node, level := range h.Levels() {
+			members = append(members, [2]int{int(node.ID), level})
+		}
+		slices.SortFunc(members, func(a, b [2]int) int { return a[0] - b[0] })
+		levels = append(levels, members)
+	}
+	return levels
+}
+
+func pilotHierarchyObserve(t *testing.T, name string, g *layoutgraph.Graph, preprocess bool, hierarchies []*layoutgraph.Hierarchy, detached ...*layoutgraph.Node) {
+	t.Helper()
+	all := append(slices.Clone(g.Nodes), detached...)
+	shapes := [][2]any{}
+	for _, node := range all {
+		if name := node.Shape.GetType(); name != "" {
+			shapes = append(shapes, [2]any{node.ID, name})
+		}
+	}
+	clusters := [][2]any{}
+	for vessel, cluster := range g.Clusters {
+		clusters = append(clusters, [2]any{vessel.ID, pilotHierarchyChildren(cluster.Nodes)})
+	}
+	input := map[string]any{
+		"graph": pilotHierarchyGraph(g, all), "shapes": shapes, "preprocessTrees": preprocess,
+		"clusters": clusters, "memberships": pilotHierarchyLevels(hierarchies),
+	}
+	if preprocess {
+		if err := trees.Preprocess(context.Background(), g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	candidates := pilotSortedIDSet(Candidates(g))
+	RemoveIsolatedMemberships(g)
+	owner := make(map[*layoutgraph.Hierarchy]int)
+	for index, hierarchy := range hierarchies {
+		owner[hierarchy] = index
+	}
+	references := [][2]int{}
+	for _, node := range all {
+		if node.Hierarchy != nil {
+			references = append(references, [2]int{int(node.ID), owner[node.Hierarchy]})
+		}
+	}
+	slices.SortFunc(references, func(a, b [2]int) int { return a[0] - b[0] })
+	packet, err := json.Marshal(map[string]any{
+		"name": name, "input": input, "expected": map[string]any{
+			"candidates": candidates, "remainingMemberships": pilotHierarchyLevels(hierarchies), "memberReferences": references,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_HIERARCHY_CANDIDATES %s\n", packet)
+}
+
+func TestPilotSourceHierarchyCandidates(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	for i, kind := range []string{
+		shape.SQUARE_TYPE, shape.PACKAGE_TYPE, shape.STORED_DATA_TYPE, shape.QUEUE_TYPE, shape.STEP_TYPE,
+		shape.REAL_SQUARE_TYPE, shape.CIRCLE_TYPE, shape.HEXAGON_TYPE, shape.TABLE_TYPE, shape.PAGE_TYPE,
+	} {
+		container := pilotHierarchyNode(g, nil, i+1)
+		container.SetShape(kind)
+		pilotHierarchyNode(g, container, i+11)
+	}
+	pilotHierarchyObserve(t, "horizontal-growth-shape-policy", g, false, nil)
+
+	g = layoutgraph.NewGraph()
+	first, second, third := pilotHierarchyNode(g, nil, -2), pilotHierarchyNode(g, nil, 30), pilotHierarchyNode(g, nil, 50)
+	fixed := pilotHierarchyNode(g, first, 100)
+	fixed.FixedTopLeft = geo.NewPoint(0, 0)
+	child := pilotHierarchyNode(g, second, 101)
+	g.Connect(child, second)
+	nested := pilotHierarchyNode(g, third, 102)
+	nestedChild := pilotHierarchyNode(g, nested, 103)
+	g.Connect(nestedChild, nestedChild)
+	g.Connect(nestedChild, child)
+	pilotHierarchyObserve(t, "fixed-descendant-and-inclusive-ancestry", g, false, nil)
+
+	g = layoutgraph.NewGraph()
+	a, b, c, d := pilotHierarchyNode(g, nil, 1), pilotHierarchyNode(g, nil, 2), pilotHierarchyNode(g, nil, 3), pilotHierarchyNode(g, nil, 4)
+	g.Connect(a, b)
+	g.Connect(a, c)
+	g.Connect(a, d)
+	pilotHierarchyObserve(t, "detached-tree-and-live-sentinel", g, true, nil)
+
+	g = layoutgraph.NewGraph()
+	container := pilotHierarchyNode(g, nil, 12)
+	clusterVessel := pilotHierarchyNode(g, container, 90)
+	clusterVessel.SetClusterVessel(true)
+	member := layoutgraph.NewNode(110, 100, 100)
+	memberChild := pilotHierarchyNode(g, member, 120)
+	cluster := &layoutgraph.Cluster{Vessel: clusterVessel, Nodes: []*layoutgraph.Node{member}, Container: container, Graph: g}
+	member.Cluster, g.Clusters[clusterVessel] = cluster, cluster
+	sequenceVessel := pilotHierarchyNode(g, nil, 30)
+	step := layoutgraph.NewNode(300, 100, 100)
+	sequence := &layoutgraph.Sequence{Vessel: sequenceVessel, Nodes: []*layoutgraph.Node{step}, Graph: g}
+	step.Sequence, g.Sequences[sequenceVessel] = sequence, sequence
+	g.Connect(memberChild, member)
+	pilotHierarchyObserve(t, "cluster-sequence-and-masked-descendant", g, false, nil, member, step)
+
+	g = layoutgraph.NewGraph()
+	frame := pilotHierarchyNode(g, nil, -1)
+	isolated := pilotHierarchyNode(g, frame, 3)
+	withLoop := pilotHierarchyNode(g, frame, 4)
+	outside := pilotHierarchyNode(g, nil, 9)
+	g.Connect(withLoop, withLoop)
+	h := layoutgraph.NewHierarchy()
+	for i, node := range []*layoutgraph.Node{frame, isolated, withLoop, outside} {
+		node.Hierarchy = h
+		h.Levels()[node] = i
+	}
+	pilotHierarchyObserve(t, "derived-membership-cleanup-preserves-frames-and-loops", g, false, []*layoutgraph.Hierarchy{h})
+}
+
+func pilotBuildHierarchy(t *testing.T, name string, g *layoutgraph.Graph, force, skip bool, detached ...*layoutgraph.Node) {
+	t.Helper()
+	all := append(slices.Clone(g.Nodes), detached...)
+	directions := [][2]any{}
+	for owner, direction := range g.Directions {
+		var name any
+		switch direction {
+		case geo.Left:
+			name = "Left"
+		case geo.Right:
+			name = "Right"
+		case geo.Top:
+			name = "Top"
+		case geo.Bottom:
+			name = "Bottom"
+		}
+		directions = append(directions, [2]any{pilotHierarchyID(owner), name})
+	}
+	clusters := [][2]any{}
+	for vessel, cluster := range g.Clusters {
+		clusters = append(clusters, [2]any{vessel.ID, pilotHierarchyChildren(cluster.Nodes)})
+	}
+	scope := map[string]any{"graph": pilotHierarchyGraph(g, all), "directions": directions, "clusters": clusters}
+	d := Discovery{SkipDirectedSplitJoins: skip}
+	h, err := d.build(t.Context(), g, force, Candidates(g), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]any{"levels": nil, "levelCount": nil, "usedDirectedSplitJoin": d.UsedDirectedSplitJoin}
+	if h != nil {
+		expected["levels"] = pilotHierarchyLevels([]*layoutgraph.Hierarchy{h})[0]
+		expected["levelCount"] = h.LevelCount
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name":     name,
+		"input":    map[string]any{"scope": scope, "force": force, "skipDirectedSplitJoins": skip},
+		"expected": expected,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_HIERARCHY_BUILD %s\n", packet)
+}
+
+func TestPilotSourceHierarchyBuild(t *testing.T) {
+	workflow := [][2]int{{0, 1}, {1, 2}, {2, 3}, {2, 4}, {3, 5}, {4, 5}, {5, 6}, {6, 7}, {1, 7}, {3, 7}, {4, 7}}
+	chain := [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}, {6, 7}}
+	for _, tc := range []struct {
+		name   string
+		nodes  int
+		edges  [][2]int
+		mutate func(*layoutgraph.Graph)
+		force  bool
+	}{
+		{name: "branched_workflow", nodes: 8, edges: workflow},
+		{name: "left_arrow_workflow", nodes: 8, edges: workflow, mutate: reverseAuthoredEndpoints},
+		{name: "multiple_entry_workflow", nodes: 9, edges: appendPairs(workflow, [2]int{8, 2})},
+		{name: "multiple_exit_workflow", nodes: 9, edges: appendPairs(workflow, [2]int{5, 8})},
+		{name: "feedback_workflow", nodes: 8, edges: appendPairs(workflow, [2]int{4, 2})},
+		{name: "plain_chain", nodes: 8, edges: chain},
+		{name: "chain_with_parallel_arrows_and_loops", nodes: 8, edges: appendPairs(chain, [2]int{2, 3}, [2]int{0, 0}, [2]int{7, 7})},
+		{name: "forced_chain", nodes: 8, edges: chain, force: true},
+		{name: "fanin", nodes: 3, edges: [][2]int{{0, 2}, {1, 2}}},
+		{name: "fanout", nodes: 3, edges: [][2]int{{0, 1}, {0, 2}}},
+		{name: "left_arrow_fanin", nodes: 3, edges: [][2]int{{0, 2}, {1, 2}}, mutate: reverseAuthoredEndpoints},
+		{name: "fan_with_parallel_arrows_and_loops", nodes: 3, edges: [][2]int{{0, 2}, {1, 2}, {0, 2}, {0, 0}, {2, 2}}},
+		{name: "pair_with_parallel_arrows", nodes: 2, edges: [][2]int{{0, 1}, {0, 1}, {0, 1}}},
+		{name: "two_by_two_is_not_a_fan", nodes: 4, edges: [][2]int{{0, 2}, {0, 3}, {1, 2}, {1, 3}}},
+		{name: "undirected_fan", nodes: 3, edges: [][2]int{{0, 2}, {1, 2}}, mutate: func(g *layoutgraph.Graph) { g.Edges[0].TargetArrowhead = layoutgraph.NoArrowhead }},
+		{name: "bidirectional_fan", nodes: 3, edges: [][2]int{{0, 2}, {1, 2}}, mutate: func(g *layoutgraph.Graph) { g.Edges[0].SourceArrowhead = layoutgraph.TriangleArrowhead }},
+		{name: "one_many_one_retained", nodes: 4, edges: [][2]int{{0, 1}, {0, 2}, {1, 3}, {2, 3}}},
+		{name: "wide_fan_retained", nodes: 10, edges: [][2]int{{0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}, {0, 6}, {0, 7}, {0, 8}, {0, 9}}},
+		{name: "dense_fan_retained", nodes: 3, edges: [][2]int{{0, 2}, {0, 2}, {0, 2}, {1, 2}, {1, 2}}},
+		{name: "forced_weighted_cycle", nodes: 6, edges: [][2]int{{0, 1}, {0, 1}, {1, 2}, {2, 0}, {2, 3}, {5, 4}, {5, 2}, {4, 1}}, mutate: func(g *layoutgraph.Graph) {
+			g.Edges[5].SourceArrowhead = layoutgraph.TriangleArrowhead
+			g.Edges[6].TargetArrowhead = layoutgraph.NoArrowhead
+			g.Connect(g.Nodes[0], g.Nodes[0])
+		}, force: true},
+		{name: "classic_ranked_branch", nodes: 8, edges: [][2]int{{0, 5}, {0, 3}, {4, 3}, {4, 2}, {3, 1}, {2, 1}, {4, 1}, {1, 5}, {6, 7}, {7, 5}}},
+	} {
+		g := flowRuleGraph(tc.nodes, tc.edges)
+		if tc.mutate != nil {
+			tc.mutate(g)
+		}
+		pilotBuildHierarchy(t, tc.name, g, tc.force, false)
+	}
+
+	split := [][2]int{{0, 1}, {0, 2}, {0, 3}, {0, 4}, {1, 5}, {2, 5}, {3, 5}, {4, 5}}
+	for _, tc := range []struct {
+		name             string
+		owner, outerOnly bool
+		height           float64
+		skip             bool
+	}{
+		{"root_direction", false, false, 60, false},
+		{"inner_direction", true, false, 60, false},
+		{"outer_direction_only", true, true, 60, false},
+		{"rank_exceeds_maximum_height", false, false, 8000, false},
+		{"explicit_skip", false, false, 60, true},
+	} {
+		g := flowRuleGraph(6, split)
+		var owner *layoutgraph.Node
+		var detached []*layoutgraph.Node
+		if tc.owner {
+			owner = layoutgraph.NewNode(20, 50, 50)
+			detached = append(detached, owner)
+		}
+		for _, node := range g.Nodes {
+			node.Height = tc.height
+			g.AddNodeToContainer(owner, node)
+		}
+		scope := owner
+		if tc.outerOnly {
+			scope = nil
+		}
+		g.Directions[scope] = geo.Left
+		pilotBuildHierarchy(t, tc.name, g, false, tc.skip, detached...)
+	}
+
+	extent := [][2]int{{0, 1}, {0, 2}, {1, 3}, {2, 3}}
+	for i := 3; i < 80; i++ {
+		extent = append(extent, [2]int{i, i + 1})
+	}
+	for _, tc := range []struct {
+		name          string
+		direction     geo.Orientation
+		width, height float64
+		force         bool
+	}{
+		{"tall_vertical", geo.Bottom, 80, 300, false},
+		{"wide_horizontal", geo.Right, 300, 80, false},
+		{"short_wide_vertical", geo.Bottom, 300, 80, false},
+		{"narrow_tall_horizontal", geo.Right, 80, 300, false},
+		{"authored_hierarchy_retains_control", geo.Bottom, 80, 300, true},
+	} {
+		g := flowRuleGraph(81, extent)
+		g.Directions[nil] = tc.direction
+		for _, node := range g.Nodes {
+			node.Width, node.Height = tc.width, tc.height
+		}
+		pilotBuildHierarchy(t, tc.name, g, tc.force, false)
+	}
+}
+
+func pilotAssignHierarchy(t *testing.T, name string, g *layoutgraph.Graph, preprocess bool, prior []*layoutgraph.Hierarchy, detached ...*layoutgraph.Node) {
+	t.Helper()
+	all := append(slices.Clone(g.Nodes), detached...)
+	ownerID := map[*layoutgraph.Graph]int{g: 0}
+	external := [][]layoutgraph.EntityID{}
+	stale := []layoutgraph.EntityID{}
+	for _, n := range all {
+		if n.Graph != nil && n.Graph != g {
+			if _, exists := ownerID[n.Graph]; !exists {
+				ownerID[n.Graph] = len(ownerID)
+				external = append(external, pilotHierarchyChildren(n.Graph.Nodes))
+			}
+		}
+		if n.Hierarchy == nil {
+			for _, h := range prior {
+				if _, in := h.Levels()[n]; in {
+					stale = append(stale, n.ID)
+					break
+				}
+			}
+		}
+	}
+	directions := [][2]any{}
+	for owner, direction := range g.Directions {
+		var name string
+		switch direction {
+		case geo.Left:
+			name = "Left"
+		case geo.Right:
+			name = "Right"
+		case geo.Top:
+			name = "Top"
+		case geo.Bottom:
+			name = "Bottom"
+		}
+		directions = append(directions, [2]any{pilotHierarchyID(owner), name})
+	}
+	counts := []int{}
+	for _, h := range prior {
+		counts = append(counts, h.LevelCount)
+	}
+	scope := map[string]any{
+		"graph": pilotHierarchyGraph(g, all), "directions": directions, "preprocessTrees": preprocess,
+		"memberships": pilotHierarchyLevels(prior), "membershipLevelCounts": counts,
+		"externalGraphs": external, "withoutMembership": stale,
+	}
+	if preprocess {
+		if err := trees.Preprocess(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	d := Discovery{}
+	if err := d.Assign(t.Context(), g, nil, Candidates(g)); err != nil {
+		t.Fatal(err)
+	}
+
+	slices.SortFunc(all, func(a, b *layoutgraph.Node) int { return int(a.ID - b.ID) })
+	nodeRecords := []map[string]any{}
+	groups := make(map[*layoutgraph.Hierarchy][]layoutgraph.EntityID)
+	for _, node := range all {
+		var owner any
+		if node.Graph != nil {
+			if id, ok := ownerID[node.Graph]; ok {
+				owner = id
+			} else {
+				t.Fatalf("node %d did not restore its original graph", node.ID)
+			}
+		}
+		incident := []layoutgraph.EntityID{}
+		for _, edge := range node.Edges {
+			incident = append(incident, edge.ID)
+		}
+		nodeRecords = append(nodeRecords, map[string]any{"node": node.ID, "graph": owner, "incident": incident})
+		if node.Hierarchy != nil {
+			groups[node.Hierarchy] = append(groups[node.Hierarchy], node.ID)
+		}
+	}
+	ordered := make([]*layoutgraph.Hierarchy, 0, len(groups))
+	for h := range groups {
+		ordered = append(ordered, h)
+	}
+	slices.SortFunc(ordered, func(a, b *layoutgraph.Hierarchy) int { return slices.Compare(groups[a], groups[b]) })
+	memberships := []map[string]any{}
+	for _, h := range ordered {
+		memberships = append(memberships, map[string]any{
+			"members": groups[h], "levels": pilotHierarchyLevels([]*layoutgraph.Hierarchy{h})[0], "levelCount": h.LevelCount,
+		})
+	}
+	edges := [][3]layoutgraph.EntityID{}
+	for _, edge := range g.Edges {
+		edges = append(edges, [3]layoutgraph.EntityID{edge.ID, edge.From.ID, edge.To.ID})
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name": name, "input": map[string]any{"scope": scope},
+		"expected": map[string]any{
+			"nodes": pilotHierarchyChildren(g.Nodes), "edges": edges, "nodeRecords": nodeRecords,
+			"memberships": memberships, "priorLevels": pilotHierarchyLevels(prior),
+			"usedDirectedSplitJoin": d.UsedDirectedSplitJoin,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_HIERARCHY_ASSIGN %s\n", packet)
+}
+
+func TestPilotSourceHierarchyAssign(t *testing.T) {
+	for _, mode := range []string{"stale-reverse", "now-undirected", "detached-trees"} {
+		g, nodes := newHierarchyRecomputeGraph()
+		if err := Assign(t.Context(), g, nil, Candidates(g)); err != nil {
+			t.Fatal(err)
+		}
+		old := nodes[0].Hierarchy
+		if old == nil {
+			t.Fatal("fixture must begin assigned")
+		}
+		switch mode {
+		case "stale-reverse":
+			nodes[len(nodes)-1].Hierarchy = nil
+		case "now-undirected":
+			for _, edge := range g.Edges {
+				edge.TargetArrowhead = layoutgraph.NoArrowhead
+			}
+		}
+		pilotAssignHierarchy(t, mode, g, mode == "detached-trees", []*layoutgraph.Hierarchy{old})
+	}
+
+	g := layoutgraph.NewGraph()
+	g.IsRootHierarchy = true
+	hierarchyComponent(g, 1)
+	hierarchyComponent(g, 10)
+	pilotAssignHierarchy(t, "distinct-disconnected", g, false, nil)
+
+	g = layoutgraph.NewGraph()
+	g.IsRootHierarchy = true
+	container := pilotHierarchyNode(g, nil, 1)
+	peer := pilotHierarchyNode(g, nil, 2)
+	fixed := pilotHierarchyNode(g, container, 3)
+	fixed.FixedTopLeft = geo.NewPoint(130, 130)
+	connectFixedHierarchyTestEdge(g, container, peer)
+	pilotAssignHierarchy(t, "fixed-descendant-veto", g, false, nil)
+
+	g = layoutgraph.NewGraph()
+	local := pilotHierarchyNode(g, nil, 1)
+	outside := layoutgraph.NewGraph()
+	external := pilotHierarchyNode(outside, nil, 2)
+	h := newHierarchyWithLevels(map[*layoutgraph.Node]int{local: 0, external: 0})
+	local.Hierarchy, external.Hierarchy = h, h
+	local.Nears[external] = struct{}{}
+	pilotAssignHierarchy(t, "external-near-retains-membership", g, false, []*layoutgraph.Hierarchy{h}, external)
+
+	g = layoutgraph.NewGraph()
+	g.IsRootHierarchy = true
+	local = pilotHierarchyNode(g, nil, 1)
+	outside = layoutgraph.NewGraph()
+	external = pilotHierarchyNode(outside, nil, 2)
+	g.Connect(local, external)
+	pilotAssignHierarchy(t, "external-edge-restores-owner", g, false, nil, external)
+
+	g = layoutgraph.NewGraph()
+	g.IsRootHierarchy = true
+	container = pilotHierarchyNode(g, nil, 1)
+	left := pilotHierarchyNode(g, container, 2)
+	right := pilotHierarchyNode(g, container, 3)
+	ward := pilotHierarchyNode(g, nil, 4)
+	sink := pilotHierarchyNode(g, nil, 5)
+	g.Connect(left, ward).TargetArrowhead = layoutgraph.TriangleArrowhead
+	g.Connect(right, sink).TargetArrowhead = layoutgraph.TriangleArrowhead
+	g.Connect(ward, sink).TargetArrowhead = layoutgraph.TriangleArrowhead
+	pilotAssignHierarchy(t, "eligible-container-inherits-ranks-and-restores-abductions", g, false, nil)
+
+	g = layoutgraph.NewGraph()
+	container = pilotHierarchyNode(g, nil, 1)
+	container.ForceHierarchy = true
+	left = pilotHierarchyNode(g, container, 2)
+	right = pilotHierarchyNode(g, container, 3)
+	ward = pilotHierarchyNode(g, container, 4)
+	sink = pilotHierarchyNode(g, nil, 5)
+	g.Connect(left, right).SourceArrowhead = layoutgraph.TriangleArrowhead
+	g.Connect(right, ward).TargetArrowhead = layoutgraph.TriangleArrowhead
+	g.Connect(ward, sink).TargetArrowhead = layoutgraph.TriangleArrowhead
+	pilotAssignHierarchy(t, "recursive-ineligible-container-restores-edges", g, false, nil)
+}
+
+func pilotPlacementHierarchy(levels map[*layoutgraph.Node]int) *layoutgraph.Hierarchy {
+	h := layoutgraph.NewHierarchy()
+	for node, level := range levels {
+		h.Levels()[node] = level
+		h.LevelCount = max(h.LevelCount, level+1)
+		node.Hierarchy = h
+	}
+	return h
+}
+
+func pilotRankFields(g *layoutgraph.Graph, scope map[string]any) {
+	shapes, bodies, labels, directions := [][2]any{}, [][2]any{}, [][2]any{}, [][2]any{}
+	for _, n := range g.Nodes {
+		if name := n.Shape.GetType(); name != "" {
+			shapes = append(shapes, [2]any{n.ID, name})
+		}
+		body := map[string]any{"desiredWidth": n.DesiredWidth, "desiredHeight": n.DesiredHeight}
+		if n.Label != nil {
+			body["label"] = pilotPlacementLabel(n.Label)
+			var position any
+			switch n.Label.Position {
+			case label.InsideMiddleCenter:
+				position = map[string][]string{"inside": {"middle", "middle"}}
+			case label.InsideTopCenter:
+				position = map[string][]string{"inside": {"middle", "near"}}
+			case label.InsideMiddleLeft:
+				position = map[string][]string{"inside": {"near", "middle"}}
+			case label.OutsideTopCenter:
+				position = map[string]string{"top": "middle"}
+			case label.OutsideRightMiddle:
+				position = map[string]string{"right": "middle"}
+			}
+			body["decoration"] = map[string]any{"labelPosition": position, "labelPositionFixed": n.Label.PositionFixed()}
+		}
+		if len(n.LoopOffsets) > 0 {
+			body["loopOffsets"] = [4]float64{n.LoopOffsets[geo.Left], n.LoopOffsets[geo.Top], n.LoopOffsets[geo.Right], n.LoopOffsets[geo.Bottom]}
+		}
+		bodies = append(bodies, [2]any{n.ID, body})
+	}
+	for _, edge := range g.Edges {
+		if edge.Label != nil {
+			labels = append(labels, [2]any{edge.ID, pilotPlacementLabel(edge.Label)})
+		}
+	}
+	for owner, direction := range g.Directions {
+		name := map[geo.Orientation]string{geo.Top: "Top", geo.Bottom: "Bottom", geo.Left: "Left", geo.Right: "Right"}[direction]
+		directions = append(directions, [2]any{pilotHierarchyID(owner), name})
+	}
+	scope["shapes"], scope["bodies"], scope["edgeLabels"], scope["directions"] = shapes, bodies, labels, directions
+}
+
+func pilotPlacementLabel(value *layoutgraph.Label) map[string]any {
+	return map[string]any{"text": value.Text, "width": value.Width, "height": value.Height}
+}
+
+func pilotPlacementGraph(t *testing.T, name string, g *layoutgraph.Graph, root []*layoutgraph.Node, seed *int64, removeColumns bool, optimization ...string) {
+	t.Helper()
+	graph := pilotHierarchyGraph(g, g.Nodes)
+	tableColumns := [][2]int{}
+	edgeColumns := [][2]any{}
+	for _, n := range g.Nodes {
+		if n.IsTable() {
+			tableColumns = append(tableColumns, [2]int{int(n.ID), n.NumColumns()})
+		}
+	}
+	for _, edge := range g.Edges {
+		if edge.FromTableColumnIndex != nil || edge.ToTableColumnIndex != nil {
+			edgeColumns = append(edgeColumns, [2]any{edge.ID, [2]*int{edge.FromTableColumnIndex, edge.ToTableColumnIndex}})
+		}
+	}
+	hierarchies := []*layoutgraph.Hierarchy{}
+	for _, n := range g.Nodes {
+		if n.Hierarchy != nil && !slices.Contains(hierarchies, n.Hierarchy) {
+			hierarchies = append(hierarchies, n.Hierarchy)
+		}
+	}
+	scope := map[string]any{
+		"graph": graph, "tableColumns": tableColumns, "edgeColumns": edgeColumns,
+		"memberships": pilotHierarchyLevels(hierarchies),
+	}
+	var rankRows *bool
+	align := false
+	if len(optimization) > 0 {
+		mode := optimization[0]
+		if mode == "rankRows" || mode == "compactRows" || mode == "aligned" || mode == "alignedCompact" {
+			compact := mode == "compactRows" || mode == "alignedCompact"
+			align = mode == "aligned" || mode == "alignedCompact"
+			rankRows = &compact
+			optimization[0] = "sifted"
+			pilotRankFields(g, scope)
+		}
+	}
+	var random *rand.Rand
+	if seed != nil {
+		random = rand.New(rand.NewSource(*seed))
+	}
+	nodes := createPlacementNodes(g, root, random)
+	connectPlacementNodes(g, nodes)
+	byLevel := groupPlacementNodesByLevel(nodes)
+	initializeRanks(byLevel)
+	breakLongConnections(nodes, byLevel)
+	var score []any
+	if len(optimization) > 0 {
+		switch optimization[0] {
+		case "crossings", "sifted":
+			minimizeHierarchyCrossings(byLevel)
+		}
+		switch optimization[0] {
+		case "sifted", "siftOnly":
+			if err := globalSifting(byLevel); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var crossings int64
+		var length float64
+		var scratch crossingScratch
+		for level := 0; level < len(byLevel); level++ {
+			segments := scratch.crossLevelSegments(byLevel[level], false, true)
+			crossings += scratch.countCrossings(segments)
+			length += addLengths(segments)
+		}
+		score = []any{crossings, length}
+	}
+	var rowPositions [][]any
+	if rankRows != nil {
+		all := g.Nodes
+		g.Nodes = root
+		horizontal := IsHorizontal(g.Nodes)
+		if horizontal {
+			transpose(g)
+		}
+		Placement{CompactSpacing: *rankRows}.placeNodesByLevel(g, byLevel, horizontal)
+		if align {
+			for level := 0; level < len(byLevel); level++ {
+				byLevel[level] = removeTableColumnNodes(byLevel[level])
+				computeLevelRanks(byLevel[level])
+			}
+			if err := (Placement{CompactSpacing: *rankRows}).alignHierarchy(t.Context(), byLevel); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if horizontal {
+			transpose(g)
+		}
+		g.Nodes = all
+		ordered := slices.Clone(all)
+		layoutgraph.SortNodesByID(ordered)
+		rowPositions = [][]any{}
+		for _, node := range ordered {
+			if node.TopLeft != nil {
+				rowPositions = append(rowPositions, []any{node.ID, node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height})
+			}
+		}
+	}
+	if removeColumns {
+		for level := 0; level < len(byLevel); level++ {
+			byLevel[level] = removeTableColumnNodes(byLevel[level])
+			computeLevelRanks(byLevel[level])
+		}
+	}
+	levels := []int{}
+	for level := range byLevel {
+		levels = append(levels, level)
+	}
+	slices.Sort(levels)
+	order := []*placementNode{}
+	indices := make(map[*placementNode]int)
+	for _, level := range levels {
+		stack := slices.Clone(byLevel[level])
+		slices.Reverse(stack)
+		for len(stack) > 0 {
+			n := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			indices[n] = len(order)
+			order = append(order, n)
+			for _, child := range slices.Backward(n.children) {
+				stack = append(stack, child)
+			}
+		}
+	}
+	indexList := func(nodes []*placementNode) []int {
+		ids := []int{}
+		for _, n := range nodes {
+			ids = append(ids, indices[n])
+		}
+		return ids
+	}
+	neighbors := func(nodes map[*placementNode]struct{}) []int {
+		ids := []int{}
+		for n := range nodes {
+			if id, member := indices[n]; member {
+				ids = append(ids, id)
+			}
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	rows := [][2]any{}
+	for _, level := range levels {
+		rows = append(rows, [2]any{level, indexList(byLevel[level])})
+	}
+	records := []map[string]any{}
+	for _, pn := range order {
+		var parent any
+		if pn.container != nil {
+			parent = indices[pn.container]
+		}
+		records = append(records, map[string]any{
+			"body": pilotHierarchyID(pn.graphNode), "level": pn.level, "rank": pn.rank,
+			"above": neighbors(pn.aboves), "below": neighbors(pn.belows),
+			"parent": parent, "children": indexList(pn.children),
+			"optimizeChildren": pn.optimizeChildrenCrossings, "isContainer": pn.isContainer,
+			"isDummy": pn.isDummy, "isChain": pn.isChainningConnection,
+		})
+	}
+	var next any
+	if random != nil {
+		next = strconv.FormatInt(random.Int63(), 10)
+	}
+	input := map[string]any{"scope": scope, "roots": pilotHierarchyChildren(root), "seed": seed, "removeTableColumns": removeColumns}
+	expected := map[string]any{"levels": rows, "records": records, "nextRandom": next}
+	if len(optimization) > 0 {
+		input["optimize"] = optimization[0]
+		expected["score"] = score
+	}
+	if rankRows != nil {
+		input["rankRows"] = *rankRows
+		input["align"] = align
+		expected["rankRows"] = rowPositions
+	}
+	packet, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_HIERARCHY_PLACEMENT_GRAPH %s\n", packet)
+}
+
+func TestPilotSourceHierarchyPlacementGraph(t *testing.T) {
+	g := flowRuleGraph(5, [][2]int{{0, 1}, {1, 2}, {0, 3}, {1, 4}, {0, 4}})
+	declareRootContainment(g)
+	if err := Assign(t.Context(), g, nil, Candidates(g)); err != nil {
+		t.Fatal(err)
+	}
+	pilotPlacementGraph(t, "simple-placement-nodes", g, g.Nodes, nil, false)
+
+	g = layoutgraph.NewGraph()
+	a, b := pilotHierarchyNode(g, nil, 1), pilotHierarchyNode(g, nil, 2)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 1})
+	g.Connect(b, a)
+	pilotPlacementGraph(t, "connect-levels-reversed-endpoints", g, g.Nodes, nil, false)
+
+	g = layoutgraph.NewGraph()
+	a, b = pilotHierarchyNode(g, nil, 1), pilotHierarchyNode(g, nil, 2)
+	g.Connect(b, a)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 3})
+	pilotPlacementGraph(t, "break-long-connection", g, g.Nodes, nil, false)
+
+	g = layoutgraph.NewGraph()
+	a = pilotHierarchyNode(g, nil, 1)
+	b = pilotHierarchyNode(g, a, 2)
+	c := pilotHierarchyNode(g, b, 3)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 0, c: 0})
+	pilotPlacementGraph(t, "nested-container-inventory", g, g.Containers[nil], nil, false)
+
+	g = layoutgraph.NewGraph()
+	a = pilotHierarchyNode(g, nil, 1)
+	c = pilotHierarchyNode(g, nil, 3)
+	b = pilotHierarchyNode(g, c, 2)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, c: 1, b: 1})
+	g.Connect(b, a)
+	pilotPlacementGraph(t, "nested-connection", g, g.Containers[nil], nil, false)
+
+	g = layoutgraph.NewGraph()
+	a, b = pilotHierarchyNode(g, nil, 1), pilotHierarchyNode(g, nil, 2)
+	a.SetShape(shape.TABLE_TYPE)
+	a.SetNumColumns(3)
+	b.SetShape(shape.TABLE_TYPE)
+	b.SetNumColumns(2)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 1})
+	pilotPlacementGraph(t, "table-inventory", g, g.Nodes, nil, false)
+	e := g.Connect(b, a)
+	from, to := 0, 0
+	e.FromTableColumnIndex, e.ToTableColumnIndex = &from, &to
+	pilotPlacementGraph(t, "table-column-connections", g, g.Nodes, nil, false)
+	from, to = 1, 2
+	pilotPlacementGraph(t, "remove-table-dummies", g, g.Nodes, nil, true)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 3})
+	pilotPlacementGraph(t, "table-column-chain", g, g.Nodes, nil, false)
+	pilotPlacementGraph(t, "remove-table-column-chain", g, g.Nodes, nil, true)
+
+	g = layoutgraph.NewGraph()
+	a = pilotHierarchyNode(g, nil, 1)
+	b = pilotHierarchyNode(g, a, 2)
+	c = pilotHierarchyNode(g, b, 3)
+	other := pilotHierarchyNode(g, nil, 4)
+	frame := pilotHierarchyNode(g, nil, 5)
+	descendant := pilotHierarchyNode(g, frame, 6)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 0, c: 0, other: 0, frame: 0, descendant: 0})
+	pilotPlacementGraph(t, "depth-first-ranks", g, g.Containers[nil], nil, false)
+
+	g = layoutgraph.NewGraph()
+	a = pilotHierarchyNode(g, nil, 1)
+	b = pilotHierarchyNode(g, a, 2)
+	c = pilotHierarchyNode(g, a, 3)
+	frame = pilotHierarchyNode(g, nil, 4)
+	other = pilotHierarchyNode(g, frame, 5)
+	descendant = pilotHierarchyNode(g, frame, 6)
+	sink := pilotHierarchyNode(g, nil, 7)
+	g.Connect(b, other)
+	g.Connect(c, descendant)
+	g.Connect(c, sink)
+	g.Connect(other, sink)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 0, c: 0, frame: 2, other: 2, descendant: 2, sink: 3})
+	for _, seed := range []int64{0, 1, 3} {
+		pilotPlacementGraph(t, fmt.Sprintf("nested-shuffle-%d", seed), g, g.Containers[nil], &seed, false)
+	}
+}
+
+func TestPilotSourceHierarchyCrossingOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		levels []int
+		links  [][2]int
+		modes  []string
+	}{
+		{"neighbor-swaps", []int{0, 0, 0, 1, 1, 1}, [][2]int{{0, 3}, {0, 4}, {0, 5}, {1, 3}, {2, 3}}, []string{"scoreOnly", "crossings", "sifted"}},
+		{"sifting-equal", []int{0, 0, 1, 1, 1, 2, 2}, [][2]int{{0, 2}, {0, 3}, {0, 4}, {1, 2}, {1, 4}, {2, 6}, {3, 5}, {3, 6}, {4, 5}}, []string{"scoreOnly", "crossings", "sifted"}},
+		{"sifting-reverse", []int{0, 0, 0, 1, 1, 1}, [][2]int{{0, 5}, {1, 4}, {2, 3}}, []string{"scoreOnly", "siftOnly"}},
+	} {
+		g := flowRuleGraph(len(tc.levels), tc.links)
+		h := layoutgraph.NewHierarchy()
+		for index, level := range tc.levels {
+			node := g.Nodes[index]
+			h.Levels()[node] = level
+			node.Hierarchy = h
+		}
+		for _, mode := range tc.modes {
+			pilotPlacementGraph(t, tc.name+"-"+mode, g, g.Nodes, nil, false, mode)
+		}
+	}
+
+	g := layoutgraph.NewGraph()
+	a := pilotHierarchyNode(g, nil, 1)
+	b := pilotHierarchyNode(g, nil, 2)
+	t1 := pilotHierarchyNode(g, a, 3)
+	t2 := pilotHierarchyNode(g, b, 4)
+	otherA := pilotHierarchyNode(g, a, 5)
+	otherB := pilotHierarchyNode(g, b, 6)
+	middle := pilotHierarchyNode(g, nil, 7)
+	for _, node := range []*layoutgraph.Node{t1, t2} {
+		node.SetShape(shape.TABLE_TYPE)
+		node.SetNumColumns(4)
+	}
+	from, to := 1, 3
+	x := g.Connect(t1, t2)
+	x.FromTableColumnIndex, x.ToTableColumnIndex = &from, &to
+	g.Connect(otherA, t2)
+	g.Connect(t1, otherB)
+	g.Connect(a, middle)
+	g.Connect(middle, b)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 2, t1: 0, t2: 2, otherA: 0, otherB: 2, middle: 1})
+	seed := int64(3)
+	for _, mode := range []string{"scoreOnly", "crossings", "sifted"} {
+		pilotPlacementGraph(t, "nested-table-"+mode, g, g.Containers[nil], &seed, false, mode)
+	}
+
+	const row = 24
+	var links [][2]int
+	for rank := 0; rank < row; rank++ {
+		for offset := 0; offset < 5; offset++ {
+			links = append(links, [2]int{(rank*7 + offset) % row, row + rank}, [2]int{row + rank, 2*row + (rank*11+offset)%row})
+		}
+	}
+	g = flowRuleGraph(3*row, links)
+	h := layoutgraph.NewHierarchy()
+	for index, node := range g.Nodes {
+		h.Levels()[node] = index / row
+		node.Hierarchy = h
+	}
+	for _, mode := range []string{"scoreOnly", "crossings", "sifted"} {
+		pilotPlacementGraph(t, "dense-fenwick-"+mode, g, g.Nodes, nil, false, mode)
+	}
+}
+
+var pilotRankScopes *[]map[string]any
+
+func pilotHierarchyScopeEdges(g *layoutgraph.Graph) [][3]layoutgraph.EntityID {
+	result := make([][3]layoutgraph.EntityID, 0, len(g.Edges))
+	for _, edge := range g.Edges {
+		result = append(result, [3]layoutgraph.EntityID{edge.ID, edge.From.ID, edge.To.ID})
+	}
+	return result
+}
+
+func pilotHierarchyScopeNears(g *layoutgraph.Graph) [][2]any {
+	result := [][2]any{}
+	for _, node := range g.Nodes {
+		if len(node.Nears) != 0 {
+			result = append(result, [2]any{node.ID, pilotSortedIDSet(node.Nears)})
+		}
+	}
+	return result
+}
+
+func pilotHierarchyScopeOwners(g, owner *layoutgraph.Graph) []layoutgraph.EntityID {
+	result := []layoutgraph.EntityID{}
+	for _, node := range g.Nodes {
+		if node.Graph == owner {
+			result = append(result, node.ID)
+		}
+	}
+	return result
+}
+
+func pilotObserveRankedScope(g, scope *layoutgraph.Graph) {
+	if pilotRankScopes != nil {
+		*pilotRankScopes = append(*pilotRankScopes, map[string]any{
+			"nodes": pilotHierarchyChildren(scope.Nodes), "edges": pilotHierarchyScopeEdges(scope),
+			"cellSize": scope.CellSize, "sharedOwners": pilotHierarchyScopeOwners(g, scope),
+			"nears": pilotHierarchyScopeNears(g),
+		})
+	}
+}
+
+func TestPilotSourceHierarchyStageTopology(t *testing.T) {
+	check := func(name string, g *layoutgraph.Graph) {
+		t.Helper()
+		input := map[string]any{"scope": map[string]any{"graph": pilotHierarchyGraph(g, g.Nodes)}}
+		scopes := []map[string]any{}
+		pilotRankScopes = &scopes
+		defer func() { pilotRankScopes = nil }()
+		if err := Assign(t.Context(), g, nil, Candidates(g)); err != nil {
+			t.Fatal(err)
+		}
+		if err := Place(t.Context(), g, nil, rand.New(rand.NewSource(3))); err != nil {
+			t.Fatal(err)
+		}
+		RemoveIsolatedMemberships(g)
+		members := []layoutgraph.EntityID{}
+		for _, node := range g.Nodes {
+			if node.Hierarchy != nil {
+				members = append(members, node.ID)
+			}
+		}
+		packet, err := json.Marshal(map[string]any{
+			"name": name, "input": input,
+			"expected": map[string]any{
+				"scopes": scopes, "restoredEdges": pilotHierarchyScopeEdges(g),
+				"restoredNears": pilotHierarchyScopeNears(g), "restoredRootOwners": pilotHierarchyScopeOwners(g, g),
+				"members": members,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_HIERARCHY_STAGE %s\n", packet)
+	}
+	directed := func(g *layoutgraph.Graph, from, to *layoutgraph.Node) {
+		g.Connect(from, to).TargetArrowhead = layoutgraph.TriangleArrowhead
+	}
+
+	g := layoutgraph.NewGraph()
+	g.IsRootHierarchy = true
+	hierarchyComponent(g, 1)
+	hierarchyComponent(g, 10)
+	g.Nodes[0].Nears[g.Nodes[3]] = struct{}{}
+	pilotHierarchyNode(g, nil, 99)
+	check("ordered rank scopes and restored cross-component Near", g)
+
+	g = layoutgraph.NewGraph()
+	g.IsRootHierarchy = true
+	block := pilotHierarchyNode(g, nil, 1)
+	left := pilotHierarchyNode(g, block, 2)
+	right := pilotHierarchyNode(g, block, 3)
+	middle := pilotHierarchyNode(g, nil, 4)
+	end := pilotHierarchyNode(g, nil, 5)
+	isolated := pilotHierarchyNode(g, block, 6)
+	directed(g, left, middle)
+	directed(g, right, end)
+	directed(g, middle, end)
+	isolated.Nears[end] = struct{}{}
+	check("authored edges restored for ranked container and isolate removed", g)
+
+	g = layoutgraph.NewGraph()
+	block = pilotHierarchyNode(g, nil, 1)
+	block.ForceHierarchy = true
+	left = pilotHierarchyNode(g, block, 2)
+	right = pilotHierarchyNode(g, block, 3)
+	middle = pilotHierarchyNode(g, block, 4)
+	end = pilotHierarchyNode(g, nil, 5)
+	directed(g, left, right)
+	directed(g, right, middle)
+	directed(g, middle, end)
+	check("forced nested scope before non-hierarchical root", g)
+}
+
+func TestPilotSourceHierarchyRankRows(t *testing.T) {
+	pilotSourceHierarchyRankRows(t, false)
+}
+
+func TestPilotSourceHierarchyAligned(t *testing.T) {
+	pilotSourceHierarchyRankRows(t, true)
+}
+
+func pilotSourceHierarchyRankRows(t *testing.T, align bool) {
+	defaultMode, compactMode := "rankRows", "compactRows"
+	if align {
+		defaultMode, compactMode = "aligned", "alignedCompact"
+	}
+	name := func(value string) string {
+		if align {
+			return value + "-aligned"
+		}
+		return value
+	}
+
+	seed := int64(1)
+	for _, tc := range []struct {
+		name      string
+		direction geo.Orientation
+		mode      string
+		parallel  bool
+		labeled   bool
+	}{
+		{"fractional-vertical", geo.Bottom, defaultMode, false, true},
+		{"fractional-horizontal", geo.Right, defaultMode, false, true},
+		{"compact-single", geo.Bottom, compactMode, false, false},
+		{"compact-parallel", geo.Bottom, compactMode, true, false},
+	} {
+		g := layoutgraph.NewGraph()
+		g.Directions[nil] = tc.direction
+		a := pilotHierarchyNode(g, nil, 1)
+		b := pilotHierarchyNode(g, nil, 2)
+		c := pilotHierarchyNode(g, nil, 3)
+		a.Width, a.Height = 45.8, 71.25
+		b.Width, b.Height = 63.125, 86.5
+		c.Width, c.Height = 114, 77.5
+		e := g.Connect(a, b)
+		g.Connect(b, c)
+		if tc.parallel {
+			g.Connect(a, b)
+		}
+		if tc.labeled {
+			e.Label = &layoutgraph.Label{Text: "measure", Width: 143.5, Height: 26.75}
+			a.Label = &layoutgraph.Label{Text: "outside", Width: 107, Height: 32, Position: label.OutsideTopCenter}
+			b.LoopOffsets = map[geo.Orientation]float64{geo.Left: 12, geo.Top: 27}
+		}
+		pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 1, c: 2})
+		pilotPlacementGraph(t, name(tc.name), g, g.Nodes, &seed, false, tc.mode)
+	}
+
+	for _, direction := range []geo.Orientation{geo.Bottom, geo.Right} {
+		g := layoutgraph.NewGraph()
+		g.Directions[nil] = direction
+		levels := make(map[*layoutgraph.Node]int)
+		for index, shapeName := range []string{shape.SQUARE_TYPE, shape.PACKAGE_TYPE, shape.STORED_DATA_TYPE, shape.QUEUE_TYPE, shape.STEP_TYPE} {
+			frame := pilotHierarchyNode(g, nil, index+1)
+			frame.SetShape(shapeName)
+			levels[frame] = 0
+			first := pilotHierarchyNode(g, frame, 10+2*index)
+			second := pilotHierarchyNode(g, frame, 11+2*index)
+			first.Width, first.Height = 43.5+float64(index), 66.75
+			second.Width, second.Height = 53.0, 52.5+float64(index)
+			levels[first], levels[second] = 0, 0
+			if index == 0 {
+				frame.Label = &layoutgraph.Label{Text: "Frame label", Width: 79.5, Height: 68.25, Position: label.InsideTopCenter}
+			}
+		}
+		next := pilotHierarchyNode(g, nil, 100)
+		levels[next] = 1
+		for _, node := range g.Containers[nil] {
+			if node != next {
+				g.Connect(node, next)
+			}
+		}
+		pilotPlacementHierarchy(levels)
+		pilotPlacementGraph(t, name(fmt.Sprintf("nested-frames-%v", direction)), g, g.Containers[nil], &seed, false, defaultMode)
+	}
+
+	g := layoutgraph.NewGraph()
+	frame := pilotHierarchyNode(g, nil, 1)
+	child := pilotHierarchyNode(g, frame, 2)
+	peer := pilotHierarchyNode(g, nil, 3)
+	sink := pilotHierarchyNode(g, nil, 4)
+	frame.Label = &layoutgraph.Label{Text: "Centered title", Width: 98, Height: 42, Position: label.InsideMiddleCenter}
+	frame.Label.FixPosition()
+	w, h := 180.0, 380.0
+	frame.DesiredWidth, frame.DesiredHeight = &w, &h
+	g.Connect(frame, sink)
+	g.Connect(peer, sink)
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{frame: 0, child: 0, peer: 0, sink: 1})
+	pilotPlacementGraph(t, name("authored-centered-title"), g, g.Containers[nil], nil, false, defaultMode)
+
+	g = layoutgraph.NewGraph()
+	a, b := pilotHierarchyNode(g, nil, 1), pilotHierarchyNode(g, nil, 2)
+	a.SetShape(shape.TABLE_TYPE)
+	a.SetNumColumns(3)
+	b.SetShape(shape.TABLE_TYPE)
+	b.SetNumColumns(2)
+	e := g.Connect(b, a)
+	from, to := 1, 2
+	e.FromTableColumnIndex, e.ToTableColumnIndex = &from, &to
+	e.Label = &layoutgraph.Label{Text: "Reference", Width: 80, Height: 15}
+	pilotPlacementHierarchy(map[*layoutgraph.Node]int{a: 0, b: 1})
+	pilotPlacementGraph(t, name("tables-horizontal-fallback"), g, g.Nodes, &seed, false, defaultMode)
+}
+
+func TestPilotSourceHierarchyInner(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		direction             geo.Orientation
+		compact, clear, fixed bool
+		limit                 int64
+	}{
+		{"down-with-frame", geo.Bottom, false, false, false, 10000},
+		{"right-with-frame", geo.Right, true, false, false, 10000},
+		{"up-with-frame", geo.Top, false, false, false, 10000},
+		{"left-with-frame", geo.Left, false, false, false, 10000},
+		{"down-clear-loop-envelope", geo.Bottom, true, true, false, 10000},
+		{"up-clear-loop-envelope", geo.Top, true, true, false, 10000},
+		{"left-clear-loop-envelope", geo.Left, true, true, false, 10000},
+		{"fixed-descendant-skips-component", geo.Left, true, true, true, 10000},
+		{"clearance-cap-rolls-back-mirrored-component", geo.Left, true, true, false, 22},
+		{"geometry-cap-exits-before-rng", geo.Right, true, true, false, 1},
+	} {
+		g := layoutgraph.NewGraph()
+		g.Directions[nil] = tc.direction
+		first := pilotHierarchyNode(g, nil, 1)
+		frame := pilotHierarchyNode(g, nil, 2)
+		child := pilotHierarchyNode(g, frame, 3)
+		last := pilotHierarchyNode(g, nil, 4)
+		first.Width, first.Height = 83.5, 60
+		child.Width, child.Height = 45.5, 29.25
+		frame.LoopOffsets = map[geo.Orientation]float64{geo.Left: 450, geo.Top: 220, geo.Right: 375, geo.Bottom: 290}
+		frame.Label = &layoutgraph.Label{Text: "Authored outside title", Width: 143.5, Height: 26.75, Position: label.OutsideTopCenter}
+		g.Connect(first, frame)
+		g.Connect(frame, last)
+		if tc.fixed {
+			child.FixedTopLeft = geo.NewPoint(25, 70)
+		}
+		for _, n := range g.Nodes {
+			n.TopLeft = geo.NewPoint(float64(n.ID)*6, float64(n.ID)*(-8))
+		}
+		pilotPlacementHierarchy(map[*layoutgraph.Node]int{first: 0, frame: 1, child: 1, last: 2})
+
+		all, roots := g.Nodes, g.Containers[nil]
+		scope := map[string]any{
+			"graph":       pilotHierarchyGraph(g, all),
+			"memberships": pilotHierarchyLevels([]*layoutgraph.Hierarchy{first.Hierarchy}),
+		}
+		pilotRankFields(g, scope)
+		const seed = 1
+		input := map[string]any{
+			"scope": scope, "roots": pilotHierarchyChildren(roots),
+			"seed": seed, "compact": tc.compact, "clearLoopRanks": tc.clear, "limit": tc.limit,
+		}
+		random := rand.New(rand.NewSource(seed))
+		work, err := limits.NewWorkGuard(t.Context(), "PlaceHierarchiesTransactions", tc.limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := layoutgraph.ContextWithTransactionWorkGuard(t.Context(), work)
+		g.Nodes = roots
+		p := Placement{Random: random, CompactSpacing: tc.compact, ClearLoopRanks: tc.clear}
+		var failure any
+		if err := p.placeNodesInHierarchy(ctx, g); err != nil {
+			if !strings.Contains(err.Error(), "exceeds limit") {
+				t.Fatal(err)
+			}
+			failure = "limit"
+		}
+		if (tc.limit < 10000) != (failure != nil) {
+			t.Fatalf("%s unexpected work-cap result: %v (work %d)", tc.name, failure, work.Used())
+		}
+		geometry := [][]any{}
+		for _, n := range all {
+			if n.TopLeft != nil {
+				geometry = append(geometry, []any{n.ID, n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height})
+			}
+		}
+		packet, err := json.Marshal(map[string]any{
+			"name": tc.name, "input": input,
+			"expected": map[string]any{
+				"geometry": geometry, "nextRandom": strconv.FormatInt(random.Int63(), 10),
+				"work": work.Used(), "failure": failure,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_HIERARCHY_INNER %s\n", packet)
+	}
+}
+
+var pilotHierarchyDAGStages = [4]string{"MakeSimpleDAG", "FindCycleEdges", "ReverseEdges", "RemoveDuplicateEdges"}
+
+type pilotHierarchyDAGContext struct {
+	context.Context
+	limits          [4]int64
+	guards          [4]*limits.WorkGuard
+	cancelAt, polls int
+}
+
+func (ctx *pilotHierarchyDAGContext) Err() error {
+	ctx.polls++
+	if ctx.polls == ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func pilotHierarchyDAGGuard(ctx context.Context, location string) (*limits.WorkGuard, error) {
+	if scope, ok := ctx.(*pilotHierarchyDAGContext); ok {
+		index := slices.Index(pilotHierarchyDAGStages[:], location)
+		guard, err := limits.NewWorkGuard(ctx, location, scope.limits[index])
+		scope.guards[index] = guard
+		return guard, err
+	}
+	return limits.NewWorkGuard(ctx, location, limits.MaxEngineWorkUnits)
+}
+
+func TestPilotSourceHierarchyDAG(t *testing.T) {
+	defaultLimits := [4]int64{limits.MaxEngineWorkUnits, limits.MaxEngineWorkUnits, limits.MaxEngineWorkUnits, limits.MaxEngineWorkUnits}
+	run := func(name string, graph *layoutgraph.Graph, limits [4]int64, cancelAt int) ([4]int64, int) {
+		t.Helper()
+		ctx := &pilotHierarchyDAGContext{Context: t.Context(), limits: limits, cancelAt: cancelAt}
+		// Poll mode is the done-less context used by the source resource tests.
+		ctx.Context = context.Background()
+		dag, err := makeSimpleDAG(ctx, graph)
+		var failure any
+		edges := [][3]any{}
+		if err == nil {
+			for index, edge := range dag.Edges {
+				if edge.ID != layoutgraph.EntityID(index+1) {
+					t.Fatalf("%s: edge ID=%d at index %d", name, edge.ID, index)
+				}
+				edges = append(edges, [3]any{edge.From.ID, edge.To.ID, edge.HierarchyRankWeight()})
+			}
+		} else {
+			location := ""
+			for _, stage := range pilotHierarchyDAGStages {
+				if strings.Contains(err.Error(), stage) {
+					location = stage
+					break
+				}
+			}
+			kind := ""
+			if strings.Contains(err.Error(), "exceeds limit") {
+				kind = "limit"
+			} else if strings.Contains(err.Error(), "context canceled") {
+				kind = "cancelled"
+			}
+			if location == "" || kind == "" {
+				t.Fatal(err)
+			}
+			failure = [2]string{kind, location}
+		}
+		var work [4]int64
+		for i, guard := range ctx.guards {
+			if guard != nil {
+				work[i] = guard.Used()
+			}
+		}
+		packet, err := json.Marshal(map[string]any{
+			"name":     name,
+			"input":    map[string]any{"scope": map[string]any{"graph": pilotHierarchyGraph(graph, graph.Nodes)}, "limits": limits, "cancelAt": cancelAt},
+			"expected": map[string]any{"edges": edges, "work": work, "polls": ctx.polls, "failure": failure},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_HIERARCHY_DAG %s\n", packet)
+		return work, ctx.polls
+	}
+
+	makeGraph := func(ids ...int) (*layoutgraph.Graph, map[int]*layoutgraph.Node) {
+		g := layoutgraph.NewGraph()
+		nodes := make(map[int]*layoutgraph.Node)
+		for _, id := range ids {
+			nodes[id] = pilotHierarchyNode(g, nil, id)
+		}
+		return g, nodes
+	}
+	addLinks := func(g *layoutgraph.Graph, nodes map[int]*layoutgraph.Node, links [][3]int) {
+		for _, link := range links {
+			e := g.Connect(nodes[link[0]], nodes[link[1]])
+			if link[2]&1 != 0 {
+				e.SourceArrowhead = layoutgraph.TriangleArrowhead
+			}
+			if link[2]&2 != 0 {
+				e.TargetArrowhead = layoutgraph.TriangleArrowhead
+			}
+		}
+	}
+	g, _ := makeGraph()
+	run("empty", g, defaultLimits, 0)
+	g, nodes := makeGraph(20, 1, 13, 6)
+	addLinks(g, nodes, [][3]int{{1, 6, 2}, {13, 6, 1}, {13, 20, 2}, {6, 6, 2}})
+	run("unsorted-canonical-order-and-self-loop", g, defaultLimits, 0)
+	g, nodes = makeGraph(11, 13, 4, -3, 1)
+	addLinks(g, nodes, [][3]int{{-3, 4, 2}, {4, -3, 1}, {11, 4, 0}, {13, 1, 3}, {4, 13, 2}, {-3, 11, 2}})
+	run("parallel-directional-and-neutral-edges", g, defaultLimits, 0)
+	g, nodes = makeGraph(14, 4, 11, 9, 22, 1, 2)
+	addLinks(g, nodes, [][3]int{{11, 14, 2}, {14, 11, 2}, {1, 2, 2}, {2, 1, 2}, {1, 11, 2}, {1, 2, 2}, {2, 11, 0}, {11, 14, 2}, {11, 14, 2}, {22, 4, 0}})
+	bounds, _ := run("weighted-feedback-with-two-strong-components", g, defaultLimits, 0)
+	for i, name := range pilotHierarchyDAGStages {
+		bounded := defaultLimits
+		bounded[i] = bounds[i] - 1
+		run("limit-before-"+name, g, bounded, 0)
+	}
+	run("exact-guard-limits", g, bounds, 0)
+
+	ids := make([]int, 140)
+	for i := range ids {
+		ids[i] = len(ids) - i
+	}
+	g, nodes = makeGraph(ids...)
+	for id := 1; id < len(ids); id++ {
+		addLinks(g, nodes, [][3]int{{id, id + 1, 2}})
+	}
+	addLinks(g, nodes, [][3]int{{3, 2, 2}, {86, 85, 2}, {4, 77, 3}, {130, 5, 0}, {3, 2, 1}, {86, 86, 2}})
+	_, last := run("deep-chain-with-feedback-and-neutral-precedence", g, defaultLimits, 0)
+	for _, poll := range []int{1, 2, 3, 4, 8, 13, 21, last - 1, last, last + 1} {
+		run(fmt.Sprintf("cancellation-poll-%d", poll), g, defaultLimits, poll)
+	}
+}
+
+type pilotHierarchyRankContext struct {
+	context.Context
+	guard           *limits.OptimizationWorkGuard
+	cancelAt, polls int
+}
+
+func (ctx *pilotHierarchyRankContext) Err() error {
+	ctx.polls++
+	if ctx.polls == ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func pilotHierarchyRankGuard(ctx context.Context, limit uint64) (*limits.OptimizationWorkGuard, error) {
+	guard, err := limits.NewOptimizationWorkGuard(ctx, "RankDAG", limit)
+	if scope, ok := ctx.(*pilotHierarchyRankContext); ok {
+		scope.guard = guard
+	}
+	return guard, err
+}
+
+type pilotRankEdge struct {
+	id, from, to int
+	arrows       [2]bool
+	weight       int
+}
+
+func TestPilotSourceHierarchyRank(t *testing.T) {
+	arc := func(id, from, to, weight int) pilotRankEdge {
+		return pilotRankEdge{id, from, to, [2]bool{false, true}, weight}
+	}
+	run := func(name string, ids []int, arcs []pilotRankEdge, incidence [][]int, limit uint64, at int) (uint64, int) {
+		t.Helper()
+		g := layoutgraph.NewGraph()
+		nodes := make([]*layoutgraph.Node, 0, len(ids))
+		for _, id := range ids {
+			nodes = append(nodes, pilotHierarchyNode(g, nil, id))
+		}
+		inputEdges := [][5]any{}
+		for _, arc := range arcs {
+			e := g.Connect(nodes[arc.from], nodes[arc.to])
+			e.ID = layoutgraph.EntityID(arc.id)
+			if arc.arrows[0] {
+				e.SourceArrowhead = layoutgraph.TriangleArrowhead
+			}
+			if arc.arrows[1] {
+				e.TargetArrowhead = layoutgraph.TriangleArrowhead
+			}
+			e.SetHierarchyRankWeight(arc.weight)
+			inputEdges = append(inputEdges, [5]any{arc.id, arc.from, arc.to, arc.arrows, arc.weight})
+		}
+		if incidence != nil {
+			for i, list := range incidence {
+				nodes[i].Edges = nil
+				for _, index := range list {
+					nodes[i].Edges = append(nodes[i].Edges, g.Edges[index])
+				}
+			}
+		}
+		ctx := &pilotHierarchyRankContext{Context: context.Background(), cancelAt: at}
+		rank, err := rankDAGWithLimit(ctx, g, limit)
+		var failure any
+		levels := []int{}
+		objective := int64(0)
+		if err == nil {
+			for _, node := range nodes {
+				levels = append(levels, rank.nodeToLevel[node])
+			}
+			for _, edge := range g.Edges {
+				objective += int64(edge.HierarchyRankWeight()) * int64(rank.nodeToLevel[edge.To]-rank.nodeToLevel[edge.From])
+			}
+		} else if strings.Contains(err.Error(), "resource limit exceeded") {
+			failure = "limit"
+		} else if strings.Contains(err.Error(), "context canceled") {
+			failure = "cancelled"
+		} else {
+			failure = "invalid"
+		}
+		work := uint64(0)
+		if ctx.guard != nil {
+			work = ctx.guard.Used()
+		}
+		if ids == nil {
+			ids = []int{}
+		}
+		packet, err := json.Marshal(map[string]any{
+			"name":     name,
+			"input":    map[string]any{"ids": ids, "edges": inputEdges, "incidence": incidence, "limit": limit, "cancelAt": at},
+			"expected": map[string]any{"levels": levels, "levelCount": rank.levelCount, "objective": objective, "work": work, "polls": ctx.polls, "failure": failure},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_HIERARCHY_RANK %s\n", packet)
+		return work, ctx.polls
+	}
+
+	const full = limits.MaxOptimizationWorkUnits
+	run("empty-rank", nil, nil, nil, full, 0)
+	run("singleton-rank", []int{1}, nil, nil, full, 0)
+	run("weighted-tie-in-stable-edge-id-pivot-order", []int{1, 2, 3, 4, 5, 6, 7}, []pilotRankEdge{
+		arc(91, 0, 1, 1), arc(81, 0, 4, 1), arc(71, 0, 5, 1), arc(61, 0, 6, 1), arc(51, 1, 5, 1),
+		arc(41, 2, 3, 1), arc(31, 2, 5, 1), arc(21, 3, 4, 1), arc(11, 5, 6, 1),
+	}, nil, full, 0)
+	ids := []int{9, 1, 3, 8, -4}
+	exchange := []pilotRankEdge{
+		arc(8, 0, 1, 1), arc(2, 0, 2, 1), arc(5, 1, 3, 1), arc(6, 2, 3, 5), arc(0, 3, 4, 2), arc(7, 1, 4, 10),
+	}
+	used, polls := run("simplex-exchange-with-reordered-ids", ids, exchange, nil, full, 0)
+	run("disconnected-rank", []int{1, 2, 3}, []pilotRankEdge{arc(1, 0, 2, 1)}, nil, full, 0)
+	run("directed-cycle-rejected", []int{1, 2, 3}, []pilotRankEdge{arc(1, 0, 1, 1), arc(2, 1, 2, 1), arc(3, 2, 0, 1)}, nil, full, 0)
+	run("source-arrow-edge-rejected", []int{1, 2}, []pilotRankEdge{{1, 0, 1, [2]bool{true, false}, 1}}, nil, full, 0)
+	run("duplicate-node-id", []int{2, 2}, []pilotRankEdge{arc(1, 0, 1, 1)}, nil, full, 0)
+	run("duplicate-edge-id", []int{1, 2, 3}, []pilotRankEdge{arc(1, 0, 1, 1), arc(1, 1, 2, 1)}, nil, full, 0)
+	run("duplicate-endpoints", []int{1, 2}, []pilotRankEdge{arc(1, 0, 1, 1), arc(2, 0, 1, 2)}, nil, full, 0)
+	run("malformed-source-incidence", []int{1, 2, 3}, []pilotRankEdge{arc(1, 0, 1, 1), arc(2, 1, 2, 1)}, [][]int{{0}, {0, 1}, {0, 1}}, full, 0)
+	run("duplicate-target-incidence", []int{1, 2}, []pilotRankEdge{arc(1, 0, 1, 1)}, [][]int{{0}, {0, 0}}, full, 0)
+	for _, limit := range []uint64{0, 1, 63, used - 1, used} {
+		run(fmt.Sprintf("rank-work-limit-%d", limit), ids, exchange, nil, limit, 0)
+	}
+	for _, poll := range []int{1, 2, 3, 4, polls - 1, polls, polls + 1} {
+		run(fmt.Sprintf("rank-cancellation-poll-%d", poll), ids, exchange, nil, full, poll)
+	}
+
+	run("rank-cancellation-at-last-accepted-unit-of-low-limit", ids, exchange, nil, 64, 2)
+
+	// Additional connected weighted DAGs with stable identities shuffled
+	// independently of topological order and declaration order.
+	for seed := int64(0); seed < 35; seed++ {
+		rng := rand.New(rand.NewSource(seed))
+		count := 5 + rng.Intn(15)
+		ids := rng.Perm(count)
+		edges := []pilotRankEdge{}
+		seen := make(map[[2]int]bool)
+		add := func(from, to int) {
+			pair := [2]int{from, to}
+			if !seen[pair] {
+				seen[pair] = true
+				edges = append(edges, arc(17+3*len(edges), from, to, 1+rng.Intn(7)))
+			}
+		}
+		for to := 1; to < count; to++ {
+			add(rng.Intn(to), to)
+		}
+		for range count {
+			to := 1 + rng.Intn(count-1)
+			add(rng.Intn(to), to)
+		}
+		rng.Shuffle(len(edges), func(i, j int) { edges[i], edges[j] = edges[j], edges[i] })
+		run(fmt.Sprintf("weighted-dag-%d", seed), ids, edges, nil, full, 0)
+	}
+}
+
+func TestPilotSourceHierarchyWorkflowExtent(t *testing.T) {
+	for _, active := range []bool{true, false} {
+		g := layoutgraph.NewGraph()
+		for i := 0; i <= 80; i++ {
+			g.AddNode(layoutgraph.NewNode(layoutgraph.EntityID(i+1), 80, 300))
+		}
+		first := g.Nodes[0]
+		first.SetContainer(true)
+		raw := layoutgraph.NewNode(100, 300, 300)
+		effective := layoutgraph.NewNode(101, 300, 300)
+		vessel := layoutgraph.NewNode(102, 80, 300)
+		first.Container, vessel.Container = raw, effective
+		if active {
+			vessel.Graph = g
+		}
+		cluster := &layoutgraph.Cluster{Vessel: vessel, Nodes: []*layoutgraph.Node{first}, Graph: g}
+		first.Cluster, g.Clusters[vessel] = cluster, cluster
+		g.Directions[raw], g.Directions[effective] = geo.Bottom, geo.Right
+		connect := func(from, to int) {
+			edge := g.Connect(g.Nodes[from], g.Nodes[to])
+			edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+		}
+		connect(0, 1)
+		connect(0, 2)
+		connect(1, 3)
+		connect(2, 3)
+		for i := 3; i < 80; i++ {
+			connect(i, i+1)
+		}
+		h, err := new(Discovery).build(t.Context(), g, false, Candidates(g), nil)
+		if err != nil || (h != nil) != active {
+			t.Fatalf("active vessel %t: decision %t, err %v", active, h != nil, err)
+		}
+		pilotBuildHierarchy(t, fmt.Sprintf("workflow-effective-cluster-direction-%t", active), g, false, false, raw, effective, vessel)
+	}
+}
+
+func TestPilotSourceHierarchyNeutralDirection(t *testing.T) {
+	for _, installed := range []bool{false, true} {
+		g := layoutgraph.NewGraph()
+		for i := 1; i <= 4; i++ {
+			pilotHierarchyNode(g, nil, i)
+		}
+		for _, pair := range [][2]int{{0, 1}, {0, 2}, {1, 3}, {2, 3}} {
+			e := g.Connect(g.Nodes[pair[0]], g.Nodes[pair[1]])
+			e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		}
+		if installed {
+			g.Directions[nil] = geo.NONE
+		}
+		h, err := new(Discovery).build(t.Context(), g, false, Candidates(g), nil)
+		if err != nil || (h != nil) != installed {
+			t.Fatalf("explicit neutral %t: decision %t, err %v", installed, h != nil, err)
+		}
+		pilotBuildHierarchy(t, fmt.Sprintf("workflow-explicit-neutral-direction-%t", installed), g, false, false)
+	}
+}
+
+func TestPilotSourceHierarchyDAGInventory(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	for id := 1; id <= 3; id++ {
+		pilotHierarchyNode(g, nil, id)
+	}
+	for _, target := range []int{2, 1, 1} {
+		g.Connect(g.Nodes[0], g.Nodes[target]).TargetArrowhead = layoutgraph.TriangleArrowhead
+	}
+	dag, err := makeSimpleDAG(t.Context(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dag.Edges) != 2 || len(dag.Nodes[0].Edges) != 2 || dag.Nodes[0].Edges[0].ID != 2 || dag.Nodes[0].Edges[1].ID != 1 || dag.Edges[0].HierarchyRankWeight() != 2 || dag.Edges[1].HierarchyRankWeight() != 1 {
+		t.Fatal("DAG must retain adjacency in authored occurrence order while numbering edges canonically")
+	}
+}

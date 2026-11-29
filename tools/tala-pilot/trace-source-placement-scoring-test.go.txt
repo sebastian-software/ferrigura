@@ -1,0 +1,595 @@
+package placementcost
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"runtime"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type ferriguraSourceScorePoll struct {
+	context.Context
+	checks int
+	stop   int
+}
+
+func (poll *ferriguraSourceScorePoll) Err() error {
+	poll.checks++
+	if poll.stop > 0 && poll.checks >= poll.stop {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPilotSourcePlacementScoreState(t *testing.T) {
+	g := newLargeEdgeLengthGraph()
+	g.Nodes[3].TopLeft = geo.NewPoint(-0.0, math.Inf(1))
+	g.Nodes[4].Width = math.NaN()
+	g.Nodes[5].ID = -7
+	moves := []*layoutgraph.EdgeAbduction{
+		{Edge: g.Edges[0], OriginallyFrom: g.Nodes[1], CurrentTo: g.Nodes[2]},
+		{Edge: g.Edges[1], OriginallyTo: g.Nodes[3], CurrentFrom: g.Nodes[4], CurrentTo: g.Nodes[5], OriginallyFrom: g.Nodes[6]},
+	}
+	for _, costs := range []layoutgraph.RoutingCostState{{}, {Turn: 1.5, NonCenterPort: 0.25, Crossing: 7}} {
+		for flags := 0; flags < 8; flags++ {
+			for _, abductions := range [][]*layoutgraph.EdgeAbduction{nil, moves} {
+				options := EdgeLengthOptions{EdgeAbductions: abductions, IncludeNodeSizes: flags&1 != 0, EnforceMinimumGap: flags&2 != 0, PenalizeDirection: flags&4 != 0}
+				fmt.Printf("TALA_SOURCE_SCORE_STATE %016x\n", placementEdgeLengthState(g, costs, options))
+			}
+		}
+	}
+	g.Nodes[7].TopLeft = nil
+	fmt.Printf("TALA_SOURCE_SCORE_STATE %016x\n", placementEdgeLengthState(g, layoutgraph.RoutingCostState{}, EdgeLengthOptions{}))
+}
+
+func ferriguraSourceScoringGraph(caseIndex int) *layoutgraph.Graph {
+	g := layoutgraph.NewGraph()
+	nodes := make([]*layoutgraph.Node, 8)
+	bodies := [][4]float64{
+		{-38.125, -10.67, 29.33, 20.188}, {173.993, 95.984, 21.925, 58.1},
+		{-2.643, 135.42, 34.21, 17.843}, {154.95, -31.13, 47.364, 54.632},
+		{-26.93, 6.37, 10.7, 18.5}, {169.929, 187.27, 25.63, 18.613},
+		{16.734, 210.512, 10.171, 17.814}, {270.47, 84.168, 11.264, 45.615},
+	}
+	for i, body := range bodies {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), body[2], body[3])
+		node.TopLeft = geo.NewPoint(body[0], body[1])
+		nodes[i] = node
+		if i == 0 || i == 2 {
+			node.SetContainer(true)
+		}
+		var parent *layoutgraph.Node
+		if i == 4 || i == 5 {
+			parent = nodes[0]
+		}
+		if i == 6 || i == 7 {
+			parent = nodes[2]
+		}
+		g.AddNewNodeToContainer(parent, node)
+	}
+	edges := [][2]int{{0, 1}, {2, 3}, {4, 5}, {6, 7}, {1, 5}, {0, 3}, {5, 7}}
+	for _, pair := range edges {
+		g.Connect(nodes[pair[0]], nodes[pair[1]])
+	}
+	g.ComputeCellSize()
+	if caseIndex == 1 {
+		nodes[3].TopLeft = nil
+	}
+	// Graph.Edges is a view's active list. An edge still participates in a node's incidence and max length.
+	if caseIndex == 2 {
+		g.Edges = g.Edges[:2]
+	}
+	if caseIndex == 3 {
+		g.Nodes = g.Nodes[:1]
+		g.Edges = g.Edges[:0]
+	}
+	if caseIndex == 4 {
+		return layoutgraph.NewGraph()
+	}
+	if caseIndex == 5 {
+		nodes[5].TopLeft = geo.NewPoint(6789.321, -4042.382)
+	}
+	if caseIndex == 6 {
+		nodes[0].Edges = []*layoutgraph.Edge{g.Edges[6]}
+		g.Nodes = g.Nodes[:1]
+	}
+	return g
+}
+
+func TestPilotSourcePlacementScoringGeometry(t *testing.T) {
+	for i := 0; i < 7; i++ {
+		g := ferriguraSourceScoringGraph(i)
+		counter := &ferriguraSourceScorePoll{Context: context.Background()}
+		crossings, err := GraphEdgeCrossings(counter, g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for stop := 1; stop <= counter.checks; stop++ {
+			poll := &ferriguraSourceScorePoll{Context: context.Background(), stop: stop}
+			if count, err := GraphEdgeCrossings(poll, g); count != 0 || err == nil || poll.checks != stop {
+				t.Fatalf("fixture %d checkpoint %d: count %d error %v checks %d", i, stop, count, err, poll.checks)
+			}
+		}
+		if got, err := GraphEdgeCrossings(context.Background(), g); err != nil || got != crossings {
+			t.Fatalf("fixture %d retry: crossings %d error %v", i, got, err)
+		}
+		turn, crossing := g.TurnCost(), g.CrossingCost()
+		if len(g.Nodes) > 0 && g.Nodes[0].TopLeft != nil {
+			g.Nodes[0].TopLeft.X -= 12450
+		}
+		fmt.Printf("TALA_SOURCE_SCORE_GEOMETRY [%d,%d,%d,%q,%q,%q,%q]\n", i, crossings, counter.checks,
+			fmt.Sprintf("%016x", math.Float64bits(turn)), fmt.Sprintf("%016x", math.Float64bits(crossing)),
+			fmt.Sprintf("%016x", math.Float64bits(g.TurnCost())), fmt.Sprintf("%016x", math.Float64bits(g.CrossingCost())))
+	}
+}
+
+func ferriguraSourceScoreSetup(caseIndex int) (*layoutgraph.Graph, *layoutgraph.Node, EdgeLengthOptions) {
+	g := layoutgraph.NewGraph()
+	nodes := make([]*layoutgraph.Node, 10)
+	for i := range nodes {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), 10, 10)
+		node.TopLeft = geo.NewPoint(float64(i*30), 0)
+		nodes[i] = node
+		var parent *layoutgraph.Node
+		if i == 2 {
+			parent = nodes[1]
+		}
+		g.AddNewNodeToContainer(parent, node)
+	}
+	nodes[4].ID = 40
+	nodes[5].ID = 5
+	nodes[8].ID = 9
+	nodes[9].ID = 9
+	edges := [][3]int{{0, 2, 0}, {0, 2, 1}, {0, 2, 1}, {2, 0, 1}, {3, 0, 0}, {3, 0, 1}, {0, 3, 1}, {4, 0, 1}, {0, 5, 0}, {0, 5, 1}}
+	if caseIndex == 8 || caseIndex == 9 {
+		for i := 0; i < 200; i++ {
+			if i%5 == 0 {
+				edges = append(edges, [3]int{0, 2 + i%2, i % 2})
+			} else {
+				edges = append(edges, [3]int{2 + i%2, 0, i % 3})
+			}
+		}
+	}
+	for i, pair := range edges {
+		e := g.Connect(nodes[pair[0]], nodes[pair[1]])
+		e.ID = layoutgraph.EntityID(101 + i)
+		if pair[2] > 0 {
+			e.Label = &layoutgraph.Label{Text: "x", Width: 13, Height: 8}
+		}
+		if i%3 == 0 {
+			e.SourceArrowhead = "arrow"
+		}
+		if i%3 != 0 || i%5 == 0 {
+			e.TargetArrowhead = "arrow"
+		}
+	}
+	movements := []*layoutgraph.EdgeAbduction{
+		{Edge: g.Edges[9], OriginallyFrom: nodes[8], OriginallyTo: nodes[2], CurrentFrom: nodes[0], CurrentTo: nodes[2]},
+		{Edge: g.Edges[8], OriginallyTo: nodes[9], CurrentFrom: nodes[2], CurrentTo: nodes[0]},
+		{Edge: g.Edges[6], OriginallyFrom: nodes[7], CurrentFrom: nodes[0], CurrentTo: nodes[3]},
+		{Edge: g.Edges[1], OriginallyFrom: nodes[6], OriginallyTo: nodes[7], CurrentTo: nodes[3]},
+		{Edge: g.Edges[0], OriginallyFrom: nodes[6], OriginallyTo: nodes[9], CurrentFrom: nodes[0], CurrentTo: nodes[2]},
+	}
+	opts := EdgeLengthOptions{IncludeNodeSizes: true, PenalizeDirection: true}
+	node := nodes[0]
+	switch caseIndex {
+	case 0:
+	case 1:
+		opts.EdgeAbductions = movements
+	case 2, 8:
+		g.Clusters[nodes[4]] = &layoutgraph.Cluster{Vessel: nodes[4], Graph: g, EdgeAbductions: movements[:3]}
+		g.Clusters[nodes[5]] = &layoutgraph.Cluster{Vessel: nodes[5], Graph: g, EdgeAbductions: movements[3:]}
+	case 3:
+		opts.IncludeNodeSizes = false
+	case 4:
+		opts.PenalizeDirection = false
+		g.Directions[nil] = geo.Top
+	case 5:
+		nodes[0].SetShape("Table")
+	case 6:
+		nodes[0].SetClusterVessel(true)
+		g.Clusters[nodes[0]] = &layoutgraph.Cluster{Vessel: nodes[0], Graph: g, Arrangement: layoutgraph.Row, EdgeAbductions: movements}
+	case 7:
+		nodes[0].SetClusterVessel(true)
+		g.Clusters[nodes[0]] = &layoutgraph.Cluster{Vessel: nodes[0], Graph: g, Arrangement: layoutgraph.Column}
+		opts.EdgeAbductions = []*layoutgraph.EdgeAbduction{}
+	case 9:
+		opts.IncludeNodeSizes = false
+		opts.EdgeAbductions = movements
+		g.Directions[nil] = geo.Left
+	case 10:
+		node = nodes[2]
+		g.Directions[nodes[1]] = geo.Right
+	case 11:
+		node = nodes[6]
+	}
+	return g, node, opts
+}
+
+func TestPilotSourcePrepareNodeEdgeLength(t *testing.T) {
+	for i := 0; i < 12; i++ {
+		g, node, options := ferriguraSourceScoreSetup(i)
+		slots := map[*layoutgraph.Node]int{}
+		for j, n := range g.Nodes {
+			slots[n] = j
+		}
+		counter := &ferriguraSourceScorePoll{Context: context.Background()}
+		poll := newScoringPoll(counter)
+		scratch := new(edgeScratch)
+		setup, err := prepareNodeEdgeLength(&poll, node, options, scratch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for stop := 1; stop <= counter.checks; stop++ {
+			p := &ferriguraSourceScorePoll{Context: context.Background(), stop: stop}
+			candidate := newScoringPoll(p)
+			if _, err := prepareNodeEdgeLength(&candidate, node, options, new(edgeScratch)); err == nil || p.checks != stop {
+				t.Fatalf("fixture %d checkpoint %d: error %v checks %d", i, stop, err, p.checks)
+			}
+		}
+		result := uint64(0xcbf29ce484222325)
+		write := func(v uint64) { result = (result ^ v) * 0x0100000001b3 }
+		for j, e := range node.Edges {
+			write(uint64(e.ID))
+			write(uint64(slots[node.Adjacent(e)]))
+			write(uint64(slots[scratch.nRepl[j]]))
+			write(uint64(slots[scratch.aRepl[j]]))
+			write(uint64(scratch.labelCounts[j]))
+		}
+		fmt.Printf("TALA_SOURCE_SCORE_PREPARE [%d,%q,%v,%d,%d,%q]\n", i, setup.direction.ToString(), setup.directionFactor, counter.checks, len(node.Edges), fmt.Sprintf("%016x", result))
+	}
+}
+
+func ferriguraSourceSizeless(caseIndex int) (*layoutgraph.Graph, EdgeLengthOptions) {
+	g, _, options := ferriguraSourceScoreSetup(caseIndex)
+	options.IncludeNodeSizes = false
+	g.ComputeCellSize()
+	for i, n := range g.Nodes {
+		n.TopLeft.X = float64(i%7)*17.27 - 14.623
+		n.TopLeft.Y = float64((i*3)%5)*28.34 - 67.812
+		n.Width = float64(i+7) * 2.033
+		n.Height = float64(i%4+3) * 2.607
+	}
+	if caseIndex%2 == 0 {
+		g.Nodes[0].AddNear(g.Nodes[1])
+		g.Nodes[0].AddNear(g.Nodes[2])
+	}
+	if caseIndex >= 3 && caseIndex <= 8 {
+		g.CommonUncleSiblings = map[*layoutgraph.Node]layoutgraph.Nodes{
+			g.Nodes[0]: {g.Nodes[0], g.Nodes[3], g.Nodes[5]},
+			g.Nodes[4]: {g.Nodes[4], g.Nodes[8]},
+		}
+	}
+	if caseIndex == 4 {
+		g.Nodes[1].TopLeft = nil
+		delete(g.Nodes[1].Nears, g.Nodes[0])
+	}
+	if caseIndex == 6 {
+		g.Nodes[8].Cluster = g.Clusters[g.Nodes[0]]
+	}
+	if caseIndex == 7 {
+		g.Nodes[2].Cluster = g.Clusters[g.Nodes[0]]
+	}
+	if caseIndex == 1 {
+		g.Nodes[2].TopLeft.X = g.Nodes[0].TopLeft.X
+		g.Nodes[2].TopLeft.Y = g.Nodes[0].TopLeft.Y
+	}
+	if caseIndex == 8 {
+		g.Directions[nil] = geo.Bottom
+		for i, node := range []*layoutgraph.Node{g.Nodes[0], g.Nodes[3], g.Nodes[5]} {
+			node.TopLeft.X = float64(i) * 180
+			node.TopLeft.Y = 12.25 + float64(i)*0.37
+		}
+	}
+	return g, options
+}
+
+func TestPilotSourceSizelessEdgeLength(t *testing.T) {
+	previous := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(previous)
+	score := func(v float64) string { return fmt.Sprintf("%016x", math.Float64bits(v)) }
+	for i := 0; i < 12; i++ {
+		g, options := ferriguraSourceSizeless(i)
+		ctx := &ferriguraSourceScorePoll{Context: context.Background()}
+		subtotal, err := NodesEdgeLength(ctx, []*layoutgraph.Node{g.Nodes[3], g.Nodes[0], g.Nodes[4], g.Nodes[0]}, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checks := ctx.checks
+		for stop := 1; stop <= checks; stop++ {
+			poll := &ferriguraSourceScorePoll{Context: context.Background(), stop: stop}
+			value, err := NodesEdgeLength(poll, []*layoutgraph.Node{g.Nodes[3], g.Nodes[0], g.Nodes[4], g.Nodes[0]}, options)
+			if err == nil || value != 0 || poll.checks != stop {
+				t.Fatalf("subset fixture %d cancellation %d: %v", i, stop, err)
+			}
+		}
+		ctx.checks = 0
+		originalKey := placementEdgeLengthState(g, g.RoutingCosts(), options)
+		total, err := EdgeLength(ctx, g, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		totalChecks := ctx.checks
+		costState := g.RoutingCosts()
+		if originalKey != 0 {
+			value, exists := g.LookupEdgeLengthCost(originalKey)
+			if !exists || value != total {
+				t.Fatalf("cache key %x missing", originalKey)
+			}
+		}
+		ctx.checks = 0
+		totalAgain, err := EdgeLength(ctx, g, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repeatedChecks := ctx.checks
+		ctx.checks = 0
+		_, err = EdgeLength(ctx, g, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		warmChecks := ctx.checks
+		cancelCommit := &ferriguraSourceScorePoll{Context: context.Background(), stop: totalChecks}
+		fresh, freshOpts := ferriguraSourceSizeless(i)
+		_, err = EdgeLength(cancelCommit, fresh, freshOpts)
+		if err == nil || cancelCommit.checks != totalChecks {
+			t.Fatalf("global fixture %d did not cancel at final checkpoint (%d/%d): %v", i, cancelCommit.checks, totalChecks, err)
+		}
+		if _, stored := fresh.LookupEdgeLengthCost(originalKey); stored {
+			t.Fatalf("global fixture %d published a canceled value", i)
+		}
+		fmt.Printf("TALA_SOURCE_SCORE_SIZELESS [%d,%q,%q,%q,%q,%d,%d,%d,%d]\n", i, score(subtotal), score(total), score(totalAgain), score(costState.Crossing), checks, totalChecks, repeatedChecks, warmChecks)
+	}
+}
+
+func TestPilotSourceColumnCrossings(t *testing.T) {
+	for i := 0; i < 7; i++ {
+		g := layoutgraph.NewGraph()
+		rows := [5][4]float64{{0.25, -5.125, 90.3, 84.3}, {200.25, 22.4, 100, 56}, {200.1, 10, 90, 64}, {5.75, 115.5, 105, 56}, {-260.5, 60.132, 90, 80}}
+		nodes := make([]*layoutgraph.Node, 5)
+		for j, b := range rows {
+			n := layoutgraph.NewNode(layoutgraph.EntityID(j+1), b[2], b[3])
+			n.TopLeft = geo.NewPoint(b[0], b[1])
+			n.SetShape("Table")
+			n.SetNumColumns(3)
+			nodes[j] = n
+			g.AddNewNodeToContainer(nil, n)
+		}
+		if i == 5 {
+			nodes[2].SetShape("Square")
+		}
+		if i == 6 {
+			nodes[2].TopLeft = nil
+		}
+		c := []int{0, 1, 2}
+		for j, edge := range [][2]int{{0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 2}} {
+			e := g.Connect(nodes[edge[0]], nodes[edge[1]])
+			e.FromTableColumnIndex = &c[(j*2)%3]
+			e.ToTableColumnIndex = &c[(2+j)%3]
+			if j == 3 {
+				e.FromTableColumnIndex = nil
+			}
+		}
+		if i == 4 {
+			g.Edges[4].ToTableColumnIndex = nil
+		}
+		movements := []*layoutgraph.EdgeAbduction(nil)
+		if i == 1 || i == 2 || i == 3 {
+			movements = append(movements, &layoutgraph.EdgeAbduction{Edge: g.Edges[0], OriginallyTo: nodes[4]})
+			if i == 2 {
+				movements = append(movements, &layoutgraph.EdgeAbduction{Edge: g.Edges[0], OriginallyFrom: nodes[3]})
+			}
+			if i == 3 {
+				movements = append(movements, &layoutgraph.EdgeAbduction{Edge: g.Edges[1], OriginallyTo: nodes[1]})
+			}
+		}
+		g.ComputeCellSize()
+		counter := &ferriguraSourceScorePoll{Context: context.Background()}
+		score, err := ColumnCrossingCost(counter, nodes[0], movements)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for stop := 1; stop <= counter.checks; stop++ {
+			cancel := &ferriguraSourceScorePoll{Context: context.Background(), stop: stop}
+			value, err := ColumnCrossingCost(cancel, nodes[0], movements)
+			if err == nil || value != 0 || cancel.checks != stop {
+				t.Fatalf("fixture %d stop %d: %v", i, stop, err)
+			}
+		}
+		if i == 0 && !(score > 0) {
+			t.Fatal("no crossing in nonempty control")
+		}
+		byEdge := map[*layoutgraph.Edge]*layoutgraph.EdgeAbduction{}
+		for _, movement := range movements {
+			byEdge[movement.Edge] = movement
+		}
+		digest := uint64(0xcbf29ce484222325)
+		add := func(word uint64) { digest = (digest ^ word) * 0x0100000001b3 }
+		for _, e := range g.Edges {
+			var from, to *layoutgraph.Node
+			if a := byEdge[e]; a != nil {
+				from, to = a.OriginallyFrom, a.OriginallyTo
+			}
+			fromPort, toPort, hasFrom, hasTo, o := e.FacingTablePortValues(from, to)
+			add(uint64(directionCompass(o)))
+			for j, present := range []bool{hasFrom, hasTo} {
+				if present {
+					port := []geo.Point{fromPort, toPort}[j]
+					add(1)
+					add(math.Float64bits(port.X))
+					add(math.Float64bits(port.Y))
+				} else {
+					add(0)
+				}
+			}
+		}
+		fmt.Printf("TALA_SOURCE_SCORE_COLUMNS [%d,%q,%d,%q]\n", i, fmt.Sprintf("%016x", math.Float64bits(score)), counter.checks, fmt.Sprintf("%016x", digest))
+	}
+}
+
+func TestPilotSourceEndpointCaptionByteLength(t *testing.T) {
+	strings := []string{"", "3️⃣", "123", "1234", "é", "éé", "猫", "猫猫", "🦀", "aé", "a猫"}
+	for i, text := range strings {
+		for endpoint := 0; endpoint < 2; endpoint++ {
+			edges := [2]*layoutgraph.Label{}
+			edges[endpoint] = &layoutgraph.Label{Text: text, Width: 23, Height: 7}
+			e := &layoutgraph.Edge{SourceArrowheadLabel: edges[0], TargetArrowheadLabel: edges[1]}
+			fmt.Printf("TALA_SOURCE_SCORE_TERMINAL_TEXT [%d,%d,%q,%t]\n", i, endpoint, text, e.HasLargeArrowheadLabel())
+		}
+	}
+}
+
+func ferriguraSourcePositionedScore(caseIndex int) (*layoutgraph.Graph, EdgeLengthOptions) {
+	if caseIndex < 12 {
+		g, opts := ferriguraSourceSizeless(caseIndex)
+		opts.IncludeNodeSizes = true
+		opts.EnforceMinimumGap = caseIndex%3 == 2
+		g.Nodes[1].SetContainer(true)
+		if caseIndex == 6 {
+			c := g.Clusters[g.Nodes[0]]
+			c.Nodes = []*layoutgraph.Node{g.Nodes[8]}
+			g.Nodes[8].Cluster = c
+		}
+		if caseIndex == 7 {
+			c := g.Clusters[g.Nodes[0]]
+			c.Nodes = []*layoutgraph.Node{g.Nodes[2]}
+		}
+		return g, opts
+	}
+	offsets := [10][2]float64{{185.3, 6.3}, {-181.22, 8.75}, {190, 170}, {-180.2, 167.3}, {-170.9, -156}, {178, -167.1}, {9.3, 163.87}, {-7.43, -201.2}, {183.7, 52.35}, {-6.7, 135.51}}
+	delta := offsets[caseIndex-12]
+	g := layoutgraph.NewGraph()
+	geometry := [7][4]float64{{5.3, -4.25, 73.6, 75.5}, {delta[0], delta[1], 78.73, 59.3}, {40, 52, 31.5, 28.7}, {106, 33.25, 30.4, 39.3}, {-20, 87.2, 39.2, 20.1}, {118, 118, 20, 20}, {92, -37, 50.5, 65.125}}
+	nodes := make([]*layoutgraph.Node, len(geometry))
+	for i, b := range geometry {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), b[2], b[3])
+		node.TopLeft = geo.NewPoint(b[0], b[1])
+		nodes[i] = node
+		var parent *layoutgraph.Node
+		if caseIndex == 17 && (i == 4 || i == 5) {
+			parent = nodes[3]
+		}
+		if caseIndex == 17 && i == 3 {
+			node.SetContainer(true)
+		}
+		if caseIndex == 18 && i < 2 {
+			node.SetContainer(true)
+		}
+		if caseIndex >= 19 && i < 3 {
+			node.SetShape("Table")
+			node.SetNumColumns(3)
+		}
+		g.AddNewNodeToContainer(parent, node)
+	}
+	edge := g.Connect(nodes[0], nodes[1])
+	if caseIndex%2 == 0 {
+		edge.TargetArrowhead = "triangle"
+	} else {
+		edge.SourceArrowhead = "triangle"
+	}
+	if caseIndex == 13 {
+		g.Directions[nil] = geo.Top
+		edge.TargetArrowhead = edge.SourceArrowhead
+	}
+	texts := []string{"猫", "猫猫", "abcd", "abc"}
+	if caseIndex >= 14 && caseIndex <= 17 {
+		edge.TargetArrowheadLabel = &layoutgraph.Label{Text: texts[caseIndex-14], Width: 35, Height: 10}
+	}
+	if caseIndex == 21 {
+		edge.Label = &layoutgraph.Label{Text: "l", Width: 30, Height: 10}
+		g.Connect(nodes[1], nodes[0]).Label = edge.Label
+		g.Connect(nodes[0], nodes[1]).Label = edge.Label
+		g.Connect(nodes[0], nodes[2])
+	}
+	col := [3]int{0, 1, 2}
+	if caseIndex >= 19 {
+		edge.FromTableColumnIndex = &col[0]
+		edge.ToTableColumnIndex = &col[2]
+		if caseIndex == 20 {
+			edge.ToTableColumnIndex = nil
+		}
+		if caseIndex >= 21 {
+			e := g.Connect(nodes[2], nodes[1])
+			e.FromTableColumnIndex = &col[2]
+			e.ToTableColumnIndex = &col[1]
+		}
+	}
+	g.ComputeCellSize()
+	return g, EdgeLengthOptions{IncludeNodeSizes: true, PenalizeDirection: caseIndex%4 != 0, EnforceMinimumGap: caseIndex%3 == 0}
+}
+
+func TestPilotSourcePositionedNodeEdgeLength(t *testing.T) {
+	float := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	for i := 0; i < 22; i++ {
+		graph, _ := ferriguraSourcePositionedScore(i)
+		for slot := range graph.Nodes {
+			g, opts := ferriguraSourcePositionedScore(i)
+			context := &ferriguraSourceScorePoll{Context: context.Background()}
+			value, err := NodeEdgeLength(context, g.Nodes[slot], opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for stop := 1; stop <= context.checks; stop++ {
+				fixture, costOptions := ferriguraSourcePositionedScore(i)
+				guard := &ferriguraSourceScorePoll{Context: context.Context, stop: stop}
+				canceled, err := NodeEdgeLength(guard, fixture.Nodes[slot], costOptions)
+				if err == nil || canceled != 0 || guard.checks != stop {
+					t.Fatalf("fixture %d node %d checkpoint %d: %g %v", i, slot, stop, canceled, err)
+				}
+			}
+			routing := g.RoutingCosts()
+			fmt.Printf("TALA_SOURCE_SCORE_POSITIONED [%d,%d,%q,%q,%q,%d]\n", i, slot, float(value), float(routing.Turn), float(routing.Crossing), context.checks)
+		}
+	}
+}
+
+func TestPilotSourcePositionedEdgeLength(t *testing.T) {
+	previous := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(previous)
+	float := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	for i := 0; i < 22; i++ {
+		graph, options := ferriguraSourcePositionedScore(i)
+		counter := &ferriguraSourceScorePoll{Context: context.Background()}
+		score, err := EdgeLength(counter, graph, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cold := counter.checks
+		costs := graph.RoutingCosts()
+		counter.checks = 0
+		repeat, err := EdgeLength(counter, graph, options)
+		if err != nil || repeat != score {
+			t.Fatalf("fixture %d: repeat %v %v", i, repeat, err)
+		}
+		next := counter.checks
+		counter.checks = 0
+		warm, err := EdgeLength(counter, graph, options)
+		if err != nil || warm != score {
+			t.Fatalf("fixture %d: warm %v %v", i, warm, err)
+		}
+		established := counter.checks
+		for _, stop := range []int{1, cold / 2, cold - 1, cold} {
+			if stop <= 0 {
+				continue
+			}
+			fresh, opts := ferriguraSourcePositionedScore(i)
+			p := &ferriguraSourceScorePoll{Context: context.Background(), stop: stop}
+			value, err := EdgeLength(p, fresh, opts)
+			if err == nil || value != 0 || p.checks != stop {
+				t.Fatalf("fixture %d stop %d: %v %v at %d", i, stop, value, err, p.checks)
+			}
+		}
+		separate, opts := ferriguraSourcePositionedScore(i)
+		ctx, cancel := context.WithCancel(context.Background())
+		signal, err := EdgeLength(ctx, separate, opts)
+		cancel()
+		if err != nil || math.Float64bits(signal) != math.Float64bits(score) {
+			t.Fatalf("fixture %d signal %v %v", i, signal, err)
+		}
+		fmt.Printf("TALA_SOURCE_SCORE_GRAPH [%d,%q,%q,%q,%d,%d,%d]\n", i, float(score), float(costs.Turn), float(costs.Crossing), cold, next, established)
+	}
+}

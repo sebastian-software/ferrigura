@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use super::super::hierarchy_preprocess_checkpoint;
+use super::super::pilot::hierarchy_preprocess_checkpoint;
 use crate::Graph;
 
 #[test]

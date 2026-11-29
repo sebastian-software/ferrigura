@@ -49,7 +49,7 @@ try {
       '-p',
       'ferrigura',
       '--features',
-      'experimental-tala',
+      'tala',
       '--example',
       'tala_pilot',
       '--target-dir',

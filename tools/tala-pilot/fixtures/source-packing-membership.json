@@ -1,0 +1,487 @@
+[
+  {
+    "name": "nested",
+    "root": 0,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 21,
+    "incident": [],
+    "error": false
+  },
+  {
+    "name": "nested",
+    "root": 1,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 30,
+    "incident": [],
+    "error": false
+  },
+  {
+    "name": "nested",
+    "root": 4,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 10,
+    "incident": [],
+    "error": false
+  },
+  {
+    "name": "nested",
+    "root": 4,
+    "routed": false,
+    "fixed": [],
+    "crossing": [
+      [
+        9,
+        6,
+        1,
+        8,
+        5,
+        7,
+        2
+      ]
+    ],
+    "movable": [],
+    "work": 297,
+    "inventoryWork": 0,
+    "incident": null,
+    "error": false
+  },
+  {
+    "name": "nested",
+    "root": 1,
+    "routed": false,
+    "fixed": [],
+    "crossing": [
+      [
+        5,
+        2
+      ]
+    ],
+    "movable": [
+      [
+        4,
+        6,
+        9
+      ],
+      [
+        7
+      ],
+      [
+        8
+      ]
+    ],
+    "work": 465,
+    "inventoryWork": 0,
+    "incident": null,
+    "error": false
+  },
+  {
+    "name": "nested",
+    "root": 0,
+    "routed": false,
+    "fixed": [],
+    "crossing": [],
+    "movable": [
+      [
+        1,
+        8,
+        4,
+        5,
+        6,
+        7,
+        9,
+        2
+      ],
+      [
+        3
+      ]
+    ],
+    "work": 238,
+    "inventoryWork": 0,
+    "incident": null,
+    "error": false
+  },
+  {
+    "name": "nested-routed",
+    "root": 0,
+    "routed": true,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 29,
+    "incident": [],
+    "error": false
+  },
+  {
+    "name": "nested-routed",
+    "root": 1,
+    "routed": true,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 38,
+    "incident": [
+      104
+    ],
+    "error": false
+  },
+  {
+    "name": "nested-routed",
+    "root": 4,
+    "routed": true,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 18,
+    "incident": [
+      101
+    ],
+    "error": false
+  },
+  {
+    "name": "nested-routed",
+    "root": 4,
+    "routed": true,
+    "fixed": [],
+    "crossing": [
+      [
+        9,
+        6,
+        1,
+        8,
+        5,
+        7,
+        2
+      ]
+    ],
+    "movable": [],
+    "work": 297,
+    "inventoryWork": 0,
+    "incident": null,
+    "error": false
+  },
+  {
+    "name": "nested-routed",
+    "root": 1,
+    "routed": true,
+    "fixed": [],
+    "crossing": [
+      [
+        5,
+        2
+      ],
+      [
+        8
+      ]
+    ],
+    "movable": [
+      [
+        4,
+        6,
+        9
+      ],
+      [
+        7
+      ]
+    ],
+    "work": 518,
+    "inventoryWork": 0,
+    "incident": null,
+    "error": false
+  },
+  {
+    "name": "nested-routed",
+    "root": 0,
+    "routed": true,
+    "fixed": [],
+    "crossing": [],
+    "movable": [
+      [
+        1,
+        8,
+        4,
+        5,
+        6,
+        7,
+        9,
+        2
+      ],
+      [
+        3
+      ]
+    ],
+    "work": 238,
+    "inventoryWork": 0,
+    "incident": null,
+    "error": false
+  },
+  {
+    "name": "fixed",
+    "root": 0,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 21,
+    "incident": [],
+    "error": false
+  },
+  {
+    "name": "fixed",
+    "root": 1,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 30,
+    "incident": [],
+    "error": false
+  },
+  {
+    "name": "fixed",
+    "root": 4,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 10,
+    "incident": [],
+    "error": false
+  },
+  {
+    "name": "fixed",
+    "root": 4,
+    "routed": false,
+    "fixed": [],
+    "crossing": [
+      [
+        9,
+        6,
+        1,
+        8,
+        5,
+        7,
+        2
+      ]
+    ],
+    "movable": [],
+    "work": 297,
+    "inventoryWork": 0,
+    "incident": null,
+    "error": false
+  },
+  {
+    "name": "fixed",
+    "root": 1,
+    "routed": false,
+    "fixed": [
+      6,
+      4,
+      9
+    ],
+    "crossing": [
+      [
+        5,
+        2
+      ],
+      [
+        7
+      ]
+    ],
+    "movable": [
+      [
+        8
+      ]
+    ],
+    "work": 476,
+    "inventoryWork": 0,
+    "incident": null,
+    "error": false
+  },
+  {
+    "name": "fixed",
+    "root": 0,
+    "routed": false,
+    "fixed": [
+      3
+    ],
+    "crossing": [
+      [
+        1,
+        8,
+        4,
+        5,
+        6,
+        7,
+        9,
+        2
+      ]
+    ],
+    "movable": [],
+    "work": 620,
+    "inventoryWork": 0,
+    "incident": null,
+    "error": false
+  },
+  {
+    "name": "routed-partial",
+    "root": 0,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 15,
+    "incident": [],
+    "error": true
+  },
+  {
+    "name": "routed-partial",
+    "root": 1,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 25,
+    "incident": [],
+    "error": true
+  },
+  {
+    "name": "routed-partial",
+    "root": 4,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 10,
+    "incident": [],
+    "error": true
+  },
+  {
+    "name": "incident-duplicate",
+    "root": 0,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 17,
+    "incident": [],
+    "error": true
+  },
+  {
+    "name": "incident-duplicate",
+    "root": 1,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 26,
+    "incident": [],
+    "error": true
+  },
+  {
+    "name": "incident-duplicate",
+    "root": 4,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 10,
+    "incident": [],
+    "error": true
+  },
+  {
+    "name": "incident-missing",
+    "root": 0,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 19,
+    "incident": [],
+    "error": true
+  },
+  {
+    "name": "incident-missing",
+    "root": 1,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 29,
+    "incident": [],
+    "error": true
+  },
+  {
+    "name": "incident-missing",
+    "root": 4,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 10,
+    "incident": [],
+    "error": false
+  },
+  {
+    "name": "route-single-point",
+    "root": 0,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 10,
+    "incident": [],
+    "error": true
+  },
+  {
+    "name": "route-single-point",
+    "root": 1,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 20,
+    "incident": [],
+    "error": true
+  },
+  {
+    "name": "route-single-point",
+    "root": 4,
+    "routed": false,
+    "fixed": null,
+    "crossing": null,
+    "movable": null,
+    "work": 0,
+    "inventoryWork": 5,
+    "incident": [],
+    "error": true
+  }
+]

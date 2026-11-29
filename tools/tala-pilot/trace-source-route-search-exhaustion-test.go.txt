@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package routing
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func emitExhaustedRouteSearch(t *testing.T, state map[string]any) {
+	t.Helper()
+	state["name"] = t.Name()
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_ROUTE_SEARCH_EXHAUSTION %s\n", data)
+}
+
+func observeExhaustedRouteIndex(t *testing.T, router *ovgEdgeRouter, nodes []*OVGNode, start uint64, err error) {
+	t.Helper()
+	points := make([]geo.Point, 0, len(nodes))
+	memberships := make([]int, 0, len(nodes))
+	for _, node := range nodes {
+		points = append(points, *node.Point)
+		memberships = append(memberships, len(router.routesAtPoint(*node.Point)))
+	}
+	emitExhaustedRouteSearch(t, map[string]any{
+		"points": points, "pointMemberships": memberships, "indexedRoutes": len(router.routes),
+		"searchUsed": start, "limit": router.work.limit, "used": router.work.used, "error": err.Error(),
+	})
+}
+
+func observeRouteSearchUnpublished(t *testing.T, edge *layoutgraph.Edge, samples []uint64, err error) {
+	t.Helper()
+	emitExhaustedRouteSearch(t, map[string]any{
+		"points": edge.Points, "searchSamples": samples, "error": err.Error(),
+	})
+}

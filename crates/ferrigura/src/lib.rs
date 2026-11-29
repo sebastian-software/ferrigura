@@ -51,7 +51,7 @@ pub enum ColorScheme {
 pub enum LayoutEngine {
     /// ELK Layered for the diagram types that use it.
     Elk,
-    /// The native experimental TALA path for supported flowcharts.
+    /// The native TALA path for supported flowcharts.
     Tala,
 }
 
@@ -212,7 +212,7 @@ impl Renderer {
     /// Renders with the requested engine. This option takes precedence over a diagram's layout
     /// configuration. Use [`Self::render_with`] to keep normal engine selection.
     ///
-    /// TALA requires the `experimental-tala` Cargo feature and accepts supported flowcharts in
+    /// TALA requires the `tala` Cargo feature and accepts supported flowcharts in
     /// Ferrigura's default look. The selected engine is never substituted on failure.
     ///
     /// # Errors
@@ -259,7 +259,7 @@ impl Renderer {
             ));
         }
         let prepared = self.prepare(text, source, options, plugin, max_edges)?;
-        #[cfg(feature = "experimental-tala")]
+        #[cfg(feature = "tala")]
         if engine == Some(LayoutEngine::Tala) {
             return with_flowchart(&prepared, |input| {
                 flowchart::render_with_tala(input, options.animation)
@@ -880,15 +880,13 @@ fn validate_layout_engine(
         {
             "ELK is not available for this diagram type"
         }
-        LayoutEngine::Tala if !cfg!(feature = "experimental-tala") => {
-            "TALA is unavailable in this build; enable the experimental-tala feature"
+        LayoutEngine::Tala if !cfg!(feature = "tala") => {
+            "TALA is unavailable in this build; enable the tala Cargo feature"
         }
         LayoutEngine::Tala if kind != DiagramType::Flowchart => {
-            "experimental TALA is only available for flowcharts"
+            "TALA is only available for flowcharts"
         }
-        LayoutEngine::Tala if options.compat => {
-            "experimental TALA cannot be used with compatibility mode"
-        }
+        LayoutEngine::Tala if options.compat => "TALA cannot be used with compatibility mode",
         _ => return Ok(()),
     };
     Err(RenderError::Options(reason.to_owned()))

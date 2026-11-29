@@ -1,15 +1,18 @@
 use std::collections::HashSet;
 use std::error::Error;
 
+use ferrigura_tala::layout_graph::Appearance;
+use ferrigura_tala::layout_graph::RoutingCluster;
 use ferrigura_tala::ovg_seed::flat_search::{
-    Appearance, FixedLoop, FlatSearch, Flavor, OrdinaryEdge, Rectangle, RouteStrategy,
-    RoutingCluster, Weights, first_positioned_rectangle_loop,
+    FixedLoop, FlatSearch, Flavor, OrdinaryEdge, Rectangle, RouteStrategy, Weights,
 };
 use ferrigura_tala::ovg_seed::{
     RankedVisibility, compound_linked_visibility_with_clusters,
     rectangular_linked_visibility_with_nearby, rectangular_ranked_clustered_linked_visibility,
 };
-use ferrigura_tala::{Edge, EdgeGeometry, Graph, Layout, Node, NodeGeometry, Point};
+use ferrigura_tala::{
+    Edge, EdgeGeometry, Graph, Layout, Node, NodeGeometry, Point, first_positioned_rectangle_loop,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]

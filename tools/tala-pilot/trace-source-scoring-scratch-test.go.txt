@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MPL-2.0
+package placementcost
+
+import "fmt"
+
+func observeScoringPool(name string, retained bool) {
+	disposition := "dropped"
+	if retained {
+		disposition = "retained"
+	}
+	fmt.Printf("TALA_SOURCE_SCORING_POOL %s: %s\n", name, disposition)
+}

@@ -6,9 +6,12 @@ use std::collections::HashSet;
 
 use crate::flat::{FlatSeed, body_box, validate_authored};
 use crate::layout_graph::{LayoutGraph, Shape, leaf_clusters::Endpoint};
-use crate::quality::{Box, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode};
 use crate::route_output::RoutedEdge;
 use crate::{Error, Graph, Layout, NodeGeometry};
+use crate::{
+    geometry::Box,
+    quality::{EvaluationError, PositionedEdge, PositionedGraph, PositionedNode},
+};
 
 use super::{
     Placement, balance_initial_routes, dejitter_initial_routes, fix_cluster_route_branches, place,

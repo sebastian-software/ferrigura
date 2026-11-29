@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MPL-2.0
+package proximity
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"sort"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func sourceHubsNodes(count int) []*layoutgraph.Node {
+	nodes := make([]*layoutgraph.Node, count)
+	for i := range nodes {
+		nodes[i] = layoutgraph.NewNode(layoutgraph.EntityID(i+1), 10, 10)
+		nodes[i].TopLeft = geo.NewPoint(float64(i*20), 0)
+	}
+	return nodes
+}
+
+func sourceHubsShape(g *layoutgraph.Graph) [][2]any {
+	result := make([][2]any, 0, len(g.Hubs))
+	for hub, spokes := range g.Hubs {
+		ids := make([]layoutgraph.EntityID, 0, len(spokes))
+		for _, spoke := range spokes {
+			ids = append(ids, spoke.ID)
+		}
+		result = append(result, [2]any{hub.ID, ids})
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return result[i][0].(layoutgraph.EntityID) < result[j][0].(layoutgraph.EntityID)
+	})
+	return result
+}
+
+func TestPilotSourceHubsOwningContainerAndIncidence(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	nodes := sourceHubsNodes(5)
+	for _, node := range nodes {
+		g.AddNewNodeToContainer(nil, node)
+	}
+	g.Connect(nodes[0], nodes[2])
+	g.Connect(nodes[1], nodes[0])
+	g.Connect(nodes[0], nodes[3])
+	g.Connect(nodes[3], nodes[4])
+	peer := layoutgraph.NewGraph()
+	g.Hubs[nodes[2]] = []*layoutgraph.Node{nodes[1]}
+	peer.CopyEntitiesFrom(g)
+	shared := reflect.ValueOf(g.Hubs).Pointer()
+	if err := AddHubs(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	if reflect.ValueOf(g.Hubs).Pointer() == shared || reflect.ValueOf(peer.Hubs).Pointer() != shared {
+		t.Fatal("AddHubs failed to rebind just its own graph")
+	}
+	fmt.Printf("TALA_SOURCE_HUBS incidence=%v peer=%v\n", sourceHubsShape(g), sourceHubsShape(peer))
+	for _, tc := range []struct {
+		name                            string
+		cluster, sequence               bool
+		clusterVessel, sequenceVessel   int
+		disableCluster, disableSequence bool
+	}{
+		{name: "raw"},
+		{name: "cluster", cluster: true, clusterVessel: 6},
+		{name: "sequence", sequence: true, sequenceVessel: 6},
+		{name: "inactive-cluster", cluster: true, clusterVessel: 7, disableCluster: true, sequence: true, sequenceVessel: 6},
+		{name: "cluster-before-sequence", cluster: true, clusterVessel: 7, sequence: true, sequenceVessel: 6},
+		{name: "inactive-sequence", sequence: true, sequenceVessel: 6, disableSequence: true},
+	} {
+		g := layoutgraph.NewGraph()
+		nodes := sourceHubsNodes(8)
+		for i, node := range nodes {
+			var parent *layoutgraph.Node
+			switch i {
+			case 2, 4, 5, 6:
+				parent = nodes[1]
+			case 3, 7:
+				parent = nodes[0]
+			}
+			g.AddNewNodeToContainer(parent, node)
+		}
+		g.Connect(nodes[2], nodes[3])
+		g.Connect(nodes[2], nodes[4])
+		g.Connect(nodes[4], nodes[5])
+		if tc.cluster {
+			vessel := nodes[tc.clusterVessel]
+			cluster := &layoutgraph.Cluster{Vessel: vessel, Nodes: []*layoutgraph.Node{nodes[3]}, Graph: g}
+			g.Clusters[vessel] = cluster
+			nodes[3].Cluster = cluster
+			if tc.disableCluster {
+				vessel.Graph = nil
+			}
+		}
+		if tc.sequence {
+			vessel := nodes[tc.sequenceVessel]
+			sequence := &layoutgraph.Sequence{Vessel: vessel, Nodes: []*layoutgraph.Node{nodes[3]}, Graph: g}
+			g.Sequences[vessel] = sequence
+			nodes[3].Sequence = sequence
+			if tc.disableSequence {
+				vessel.Graph = nil
+			}
+		}
+		if err := AddHubs(context.Background(), g); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		fmt.Printf("TALA_SOURCE_HUBS %s=%v\n", tc.name, sourceHubsShape(g))
+	}
+}
+
+type sourceHubsPoll struct {
+	context.Context
+	at, polls int
+}
+
+func (ctx *sourceHubsPoll) Err() error {
+	ctx.polls++
+	if ctx.polls == ctx.at {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPilotSourceHubsWorkSchedule(t *testing.T) {
+	nodes := sourceHubsNodes(130)
+	g := layoutgraph.NewGraph()
+	for _, node := range nodes {
+		g.AddNodeUnchecked(node)
+	}
+	g.Hubs[nodes[0]] = []*layoutgraph.Node{nodes[1]}
+	probe := &sourceHubsPoll{Context: context.Background()}
+	if err := layoutgraph.Validate(probe, "AddHubs", g); err != nil {
+		t.Fatal(err)
+	}
+	for extra := 0; extra <= 5; extra++ {
+		ctx := &sourceHubsPoll{Context: context.Background()}
+		if extra != 0 {
+			ctx.at = probe.polls + extra
+		}
+		g.Hubs[nodes[0]] = []*layoutgraph.Node{nodes[1]}
+		shared := reflect.ValueOf(g.Hubs).Pointer()
+		err := AddHubs(ctx, g)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if (err != nil) != (reflect.ValueOf(g.Hubs).Pointer() == shared) {
+			t.Fatal("canceled work changed its map or successful work did not publish")
+		}
+		fmt.Printf("TALA_SOURCE_HUBS_POLL preflight=%d extra=%d polls=%d cancelled=%t\n", probe.polls, extra, ctx.polls, err != nil)
+	}
+}

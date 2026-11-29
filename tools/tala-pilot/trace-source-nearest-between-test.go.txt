@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+type nearestBetweenWitness struct {
+	value uint64
+	rows, ties, hits int
+}
+
+func (w *nearestBetweenWitness) add(words ...uint64) {
+	for _, word := range words {
+		w.value = (w.value ^ word) * 0x100000001b3
+	}
+}
+
+func nearestBetweenNodeID(node *layoutgraph.Node) uint64 {
+	if node == nil {
+		return 0
+	}
+	return uint64(node.ID)
+}
+
+func newNearestBetweenWitness(graph *layoutgraph.Graph) *nearestBetweenWitness {
+	w := &nearestBetweenWitness{value: 0xcbf29ce484222325}
+	w.add(uint64(len(graph.Nodes)))
+	for _, node := range graph.Nodes {
+		w.add(nearestBetweenNodeID(node), nearestBetweenNodeID(node.OwningContainer()),
+			math.Float64bits(node.TopLeft.X), math.Float64bits(node.TopLeft.Y),
+			math.Float64bits(node.Width), math.Float64bits(node.Height))
+	}
+	w.add(uint64(len(graph.Edges)))
+	for _, edge := range graph.Edges {
+		w.add(nearestBetweenNodeID(edge.From), nearestBetweenNodeID(edge.To))
+	}
+	return w
+}
+
+func (w *nearestBetweenWitness) record(ordered layoutgraph.Nodes, behind, ahead, scope *layoutgraph.Node, excluded []*layoutgraph.Node, horizontal, forwards bool, got *layoutgraph.Node) {
+	w.rows++
+	key := func(node *layoutgraph.Node) float64 {
+		if horizontal {
+			if forwards { return node.TopLeft.X }
+			return node.TopLeft.X + node.Width
+		}
+		if forwards { return node.TopLeft.Y }
+		return node.TopLeft.Y + node.Height
+	}
+	ties := 0
+	if got != nil {
+		w.hits++
+		nearest := key(got)
+		for _, node := range ordered {
+			if node != behind && node != ahead && node.OwningContainer() == scope &&
+			   isBetween(node, behind, ahead, horizontal, forwards) && key(node) == nearest {
+				ties++
+			}
+		}
+		if ties > 1 { w.ties++ }
+	}
+	flags := uint64(0)
+	if horizontal { flags |= 1 }
+	if forwards { flags |= 2 }
+	w.add(nearestBetweenNodeID(behind), nearestBetweenNodeID(ahead), nearestBetweenNodeID(scope), flags, uint64(len(excluded)))
+	for _, node := range excluded { w.add(nearestBetweenNodeID(node)) }
+	w.add(uint64(len(ordered)))
+	for _, node := range ordered { w.add(nearestBetweenNodeID(node)) }
+	w.add(nearestBetweenNodeID(got), uint64(ties))
+}
+
+func (w *nearestBetweenWitness) report(seed int64) {
+	fmt.Printf("TALA_SOURCE_NEAREST_BETWEEN %d cases=%d hits=%d ties=%d digest=%016x\n",
+		seed, w.rows, w.hits, w.ties, w.value)
+}

@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"unsafe"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type rootPolishObserverKey struct{}
+
+func RootPolishObserverContext(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, rootPolishObserverKey{}, name)
+}
+
+type rootPolishSnapshot struct {
+	name, operation string
+	payload         json.RawMessage
+	nodePoints      []*geo.Point
+	edgeBacking     []**geo.Point
+}
+
+func beginRootPolishObservation(ctx context.Context, source *d2graph.Graph, result seedResult, operation string) *rootPolishSnapshot {
+	name, _ := ctx.Value(rootPolishObserverKey{}).(string)
+	if name == "" {
+		return nil
+	}
+	g := result.graph
+	toDirection := func(s string) any {
+		switch s {
+		case "up":
+			return "Top"
+		case "down":
+			return "Bottom"
+		case "left":
+			return "Left"
+		case "right":
+			return "Right"
+		}
+		return nil
+	}
+	sourceNodes := []map[string]any{}
+	for _, object := range source.Objects {
+		sourceNodes = append(sourceNodes, map[string]any{
+			"id": result.bindings.objectIDs[object], "near": object.NearKey != nil,
+			"rectangle": object.Shape.Value == "" || object.Shape.Value == d2target.ShapeRectangle,
+			"direction": toDirection(object.Direction.Value), "hasIcon": object.Icon != nil,
+			"partialPin":      (object.Left == nil) != (object.Top == nil),
+			"pinned":          object.Left != nil || object.Top != nil,
+			"iconStyle":       object.IconStyle != (d2graph.Style{}),
+			"nonplainCaption": !plainCaptionSpacing(object.Label.Value),
+			"decorated": object.Tooltip != nil || object.Link != nil || object.ContentAspectRatio != nil ||
+				object.Language != "" || len(object.Classes) != 0 || object.IsGridDiagram() ||
+				object.Style != (d2graph.Style{FontSize: object.Style.FontSize}),
+		})
+	}
+	sourceEdges := []map[string]any{}
+	for _, edge := range source.Edges {
+		sourceEdges = append(sourceEdges, map[string]any{
+			"sourceArrow": edge.SrcArrow, "targetArrow": edge.DstArrow,
+			"hasStyle": edge.Style != (d2graph.Style{}),
+		})
+	}
+	nodes := []map[string]any{}
+	edges := []map[string]any{}
+	capture := &rootPolishSnapshot{name: name, operation: operation}
+	sequences := map[*layoutgraph.Sequence]int{}
+	for _, node := range g.Nodes {
+		capture.nodePoints = append(capture.nodePoints, node.TopLeft)
+		near := []layoutgraph.EntityID{}
+		for other := range node.Nears {
+			near = append(near, other.ID)
+		}
+		var text any
+		if node.Label != nil {
+			text = node.Label.Text
+		}
+		var sequence any
+		if s := node.Sequence; s != nil {
+			value, seen := sequences[s]
+			if !seen {
+				value = len(sequences)
+				sequences[s] = value
+			}
+			sequence = value
+		}
+		nodes = append(nodes, map[string]any{"id": node.ID, "near": near, "fixed": node.FixedTopLeft,
+			"desiredWidth": node.DesiredWidth, "desiredHeight": node.DesiredHeight, "captionText": text, "sequence": sequence})
+	}
+	for _, edge := range g.Edges {
+		capture.edgeBacking = append(capture.edgeBacking, unsafe.SliceData(edge.Points))
+		edges = append(edges, map[string]any{"id": edge.ID, "keepExplicit": edge.KeepExplicit, "capacity": cap(edge.Points)})
+	}
+	input := map[string]any{
+		"operation": operation, "fixture": labeling.SourceLabelFixture(g, 0, 0), "rootHierarchy": g.IsRootHierarchy,
+		"nodes": nodes, "edges": edges,
+		"authored": map[string]any{
+			"nodes": sourceNodes, "edges": sourceEdges, "direction": toDirection(source.Root.Direction.Value),
+			"outerContainerDoubleBorder": source.Theme != nil && source.Theme.SpecialRules.OuterContainerDoubleBorder,
+			"stepConnectionsBlocked":     !plainStepConnections(source),
+		},
+	}
+	payload, err := json.Marshal(input)
+	if err != nil {
+		panic(err)
+	}
+	capture.payload = payload
+	return capture
+}
+
+func finishRootPolishObservation(capture *rootPolishSnapshot, g *layoutgraph.Graph) {
+	if capture == nil {
+		return
+	}
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	nodes := []map[string]any{}
+	edges := []map[string]any{}
+	for i, node := range g.Nodes {
+		var captionPosition, iconPosition, captionBox, iconBox any
+		if node.Label != nil {
+			captionPosition = node.Label.Position
+			if caption := renderedDecorationBoxes(node).caption; caption != nil {
+				captionBox = [4]string{bits(caption.TopLeft.X), bits(caption.TopLeft.Y), bits(caption.Width), bits(caption.Height)}
+			}
+		}
+		if node.Icon != nil {
+			iconPosition = node.Icon.Position
+			if icon := renderedDecorationBoxes(node).icon; icon != nil {
+				iconBox = [4]string{bits(icon.TopLeft.X), bits(icon.TopLeft.Y), bits(icon.Width), bits(icon.Height)}
+			}
+		}
+		nodes = append(nodes, map[string]any{
+			"id": node.ID, "body": [4]string{bits(node.TopLeft.X), bits(node.TopLeft.Y), bits(node.Width), bits(node.Height)},
+			"positionPreserved": node.TopLeft == capture.nodePoints[i],
+			"captionPosition":   captionPosition, "captionBox": captionBox, "iconPosition": iconPosition, "iconBox": iconBox,
+		})
+	}
+	for i, edge := range g.Edges {
+		points := [][2]string{}
+		for _, point := range edge.Points {
+			points = append(points, [2]string{bits(point.X), bits(point.Y)})
+		}
+		edges = append(edges, map[string]any{
+			"id": edge.ID, "points": points, "capacity": cap(edge.Points),
+			"backingPreserved": unsafe.SliceData(edge.Points) == capture.edgeBacking[i],
+		})
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name": capture.name + "/" + capture.operation, "input": capture.payload,
+		"expected": map[string]any{"nodes": nodes, "edges": edges},
+	})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_SOURCE_ROOT_POLISH %s\n", packet)
+}

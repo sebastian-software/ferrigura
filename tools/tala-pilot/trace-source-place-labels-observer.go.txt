@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package labeling
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/nodeshape"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type labelStageObserver struct {
+	context.Context
+	cancelAt, polls int
+	full, routed    bool
+	preflightPolls  int
+	used            *int64
+	greedyWork      int64
+	repairPoll      int
+	collisions      int
+	firstChange     int
+	changed         func() bool
+	obstacles       [][4]string
+}
+
+func (ctx *labelStageObserver) Err() error {
+	ctx.polls++
+	if ctx.firstChange == 0 && ctx.changed != nil && ctx.changed() {
+		ctx.firstChange = ctx.polls
+	}
+	if ctx.cancelAt > 0 && ctx.polls >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return ctx.Context.Err()
+}
+
+func (ctx *labelStageObserver) LabelStagePreflight() { ctx.preflightPolls = ctx.polls }
+
+func (ctx *labelStageObserver) LabelStageGreedy(used int64, collisions int) {
+	ctx.greedyWork, ctx.repairPoll, ctx.collisions = used, ctx.polls, collisions
+}
+
+func (ctx *labelStageObserver) LabelStageWork(used int64) { ctx.used = &used }
+
+func (ctx *labelStageObserver) LabelNodePrefix(nodes []*layoutgraph.Node) bool {
+	if ctx.full {
+		return false
+	}
+	ctx.obstacles = make([][4]string, 0, len(nodes))
+	for _, node := range nodes {
+		ctx.obstacles = append(ctx.obstacles, [4]string{
+			labelStageBits(node.TopLeft.X), labelStageBits(node.TopLeft.Y), labelStageBits(node.Width), labelStageBits(node.Height),
+		})
+	}
+	return true
+}
+
+func labelStageBits(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+
+var labelStageShapes = [...]string{"Square", "RealSquare", "Parallelogram", "Document", "Cylinder", "Queue", "Page", "Package",
+	"Step", "Callout", "StoredData", "Person", "C4Person", "Diamond", "Oval", "Circle", "Hexagon", "Cloud", "Table", "Class", "Text", "Code", "Image"}
+
+func labelStageInventory(graph *layoutgraph.Graph) ([]*layoutgraph.Node, map[*layoutgraph.Node]bool, [][2]any) {
+	nodes := slices.Clone(graph.Nodes)
+	active := make(map[*layoutgraph.Node]bool, len(nodes))
+	for _, node := range nodes {
+		active[node] = true
+	}
+	vessels := make([]*layoutgraph.Node, 0, len(graph.Clusters))
+	for vessel := range graph.Clusters {
+		vessels = append(vessels, vessel)
+	}
+	slices.SortFunc(vessels, func(a, b *layoutgraph.Node) int { return cmp.Compare(a.ID, b.ID) })
+	clusters := [][2]any{}
+	for _, vessel := range vessels {
+		if !active[vessel] {
+			nodes = append(nodes, vessel)
+		}
+		members := []layoutgraph.EntityID{}
+		for _, member := range graph.Clusters[vessel].Nodes {
+			members = append(members, member.ID)
+		}
+		clusters = append(clusters, [2]any{vessel.ID, members})
+	}
+	return nodes, active, clusters
+}
+
+func SourceLabelFixture(graph *layoutgraph.Graph, limit int64, cancel int) map[string]any {
+	nodes := []map[string]any{}
+	decoratedNodes := []map[string]any{}
+	edges := []map[string]any{}
+	decoratedEdges := []map[string]any{}
+	inventory, active, clusters := labelStageInventory(graph)
+	for _, node := range inventory {
+		var parent, caption, icon any
+		if node.Container != nil {
+			parent = node.Container.ID
+		}
+		if node.Label != nil {
+			caption = [3]any{node.Label.Position, [2]float64{node.Label.Width, node.Label.Height}, node.Label.PositionFixed()}
+		}
+		if node.Icon != nil {
+			icon = [2]any{node.Icon.Position, node.Icon.PositionFixed()}
+		}
+		kind := labelStageShapes[0]
+		for tag, name := range labelStageShapes {
+			if node.Shape.GetType() == nodeshape.Kind(tag).String() {
+				kind = name
+				break
+			}
+		}
+		nodes = append(nodes, map[string]any{
+			"id": node.ID, "parent": parent, "fixed": false, "topLeft": node.TopLeft,
+			"width": node.Width, "height": node.Height, "table": node.IsTable(),
+			"isContainer": node.IsContainer(), "forceHierarchy": false, "nears": []int{},
+			"active": active[node], "ownsGraph": node.Graph == graph,
+		})
+		decoratedNodes = append(decoratedNodes, map[string]any{
+			"shape": kind, "invisible": node.IsInvisible, "caption": caption, "icon": icon,
+			"isClusterVessel": graph.Clusters[node] != nil,
+			"modifiers":       [2]bool{node.Is3D, node.IsMultiple},
+			"loopOffsets":     [4]float64{node.LoopOffsets[geo.Left], node.LoopOffsets[geo.Top], node.LoopOffsets[geo.Right], node.LoopOffsets[geo.Bottom]},
+		})
+	}
+	for _, edge := range graph.Edges {
+		var caption, stroke any
+		var terminal [2]any
+		if edge.Label != nil {
+			var anchor any
+			if edge.Label.Position != label.Unset {
+				anchor = edge.Label.Position.String()
+			}
+			caption = map[string]any{
+				"anchor": anchor, "percentage": edge.LabelPercentage,
+				"width": edge.Label.Width, "height": edge.Label.Height,
+			}
+		}
+		for endpoint, decoration := range []*layoutgraph.Label{edge.SourceArrowheadLabel, edge.TargetArrowheadLabel} {
+			if decoration != nil {
+				terminal[endpoint] = [2]float64{decoration.Width, decoration.Height}
+			}
+		}
+		if edge.Style.StrokeWidth != nil {
+			stroke, _ = strconv.Atoi(edge.Style.StrokeWidth.Value)
+		}
+		edges = append(edges, map[string]any{
+			"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID, "route": append(geo.Route{}, edge.Points...),
+			"arrows": [2]layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
+		})
+		decoratedEdges = append(decoratedEdges, map[string]any{
+			"caption": caption, "fixed": edge.Label != nil && edge.Label.PositionFixed(),
+			"reversed": edge.ReversedForLayout, "stroke": stroke, "terminals": terminal,
+			"curve": edge.IsCurve, "invisible": edge.IsInvisible,
+			"columns":      [2]*int{edge.FromTableColumnIndex, edge.ToTableColumnIndex},
+			"labelHasFill": edge.Style.Fill != nil && edge.Style.Fill.Value != "",
+		})
+	}
+	containers := [][2]any{}
+	for frame, children := range graph.Containers {
+		var id any
+		if frame != nil {
+			id = frame.ID
+		}
+		rows := []layoutgraph.EntityID{}
+		for _, child := range children {
+			rows = append(rows, child.ID)
+		}
+		containers = append(containers, [2]any{id, rows})
+	}
+	return map[string]any{
+		"graph": map[string]any{
+			"nodes": nodes, "edges": edges, "containers": containers, "sequences": [][2]any{},
+			"rootHierarchy": false, "extractOnly": false,
+		},
+		"nodes": decoratedNodes, "edges": decoratedEdges, "limit": limit, "cancelAt": cancel, "clusters": clusters,
+	}
+}
+
+func ObserveSourcePlaceLabels(name string, graph *layoutgraph.Graph, limit int64, cancel int, full bool) ([]byte, error) {
+	fixture := SourceLabelFixture(graph, limit, cancel)
+	fixture["full"] = full
+	routed := strings.HasPrefix(name, "routed-")
+	fixture["routed"] = routed
+	input, err := json.Marshal(fixture)
+	if err != nil {
+		return nil, err
+	}
+	ctx := &labelStageObserver{Context: context.Background(), cancelAt: cancel, full: full, routed: routed}
+	workErr := place(ctx, graph, limit)
+	status := "ok"
+	if errors.Is(workErr, context.Canceled) {
+		status = "cancelled"
+	} else if workErr != nil {
+		if strings.Contains(workErr.Error(), "work exceeds limit") {
+			status = "limit"
+		} else {
+			return nil, fmt.Errorf("%s: %w", name, workErr)
+		}
+	}
+	nodes := [][2]any{}
+	edges := []any{}
+	inventory, _, _ := labelStageInventory(graph)
+	for _, node := range inventory {
+		var caption, icon any
+		if node.Label != nil {
+			caption = node.Label.Position
+		}
+		if node.Icon != nil {
+			icon = node.Icon.Position
+		}
+		nodes = append(nodes, [2]any{caption, icon})
+	}
+	for _, edge := range graph.Edges {
+		var caption any
+		if edge.Label != nil {
+			var position any
+			if edge.Label.Position != label.Unset {
+				position = edge.Label.Position.String()
+			}
+			caption = [2]any{position, labelStageBits(edge.LabelPercentage)}
+		}
+		edges = append(edges, caption)
+	}
+	polls := ctx.polls
+	if ctx.routed {
+		polls -= ctx.preflightPolls
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name": name, "input": string(input), "greedyWork": ctx.greedyWork, "collisions": ctx.collisions,
+		"expected": map[string]any{
+			"status": status, "used": ctx.used, "polls": polls,
+			"nodes": nodes, "edges": edges, "obstacles": ctx.obstacles,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return packet, nil
+}

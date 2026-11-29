@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source observations of D2 b463ea5, internal/placement/optimizer_simplex_hardening_test.go.
+package placement
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotMedianContext struct {
+	context.Context
+	cancelAt, polls int
+}
+
+func (ctx *pilotMedianContext) Err() error {
+	ctx.polls++
+	if ctx.cancelAt > 0 && ctx.polls >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return ctx.Context.Err()
+}
+
+func TestPilotSourceOptimizerMedianSingleton(t *testing.T) {
+	for _, tc := range []struct {
+		name                           string
+		sized, missing, nan, precharge bool
+		cell                           float64
+		cancelAt                       int
+	}{
+		{name: "sizeless", cell: 3},
+		{name: "sized", sized: true, cell: 3},
+		{name: "nan", nan: true, cell: 3},
+		{name: "W-1", nan: true, precharge: true, cell: 3},
+		{name: "cancel-before-cell", sized: true, cell: 0, cancelAt: 3},
+		{name: "missing-before-poll", missing: true, cell: 0, cancelAt: 2},
+	} {
+		g := layoutgraph.NewGraph()
+		g.CellSize = tc.cell
+		n := g.AddNode(layoutgraph.NewNode(1, 4, 8))
+		if !tc.missing {
+			x := 1.25
+			if tc.nan {
+				x = math.NaN()
+			}
+			n.TopLeft = geo.NewPoint(x, -2.75)
+		}
+		ctx := &pilotMedianContext{Context: context.Background(), cancelAt: tc.cancelAt}
+		work, err := limits.NewOptimizationWorkGuard(ctx, "test", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.precharge {
+			if err := work.Step(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		x, y, err := optimizerMedian(layoutgraph.Nodes{n}, tc.sized, work)
+		status, bits := "ok", "-"
+		switch {
+		case errors.Is(err, context.Canceled):
+			status = "canceled"
+		case errors.Is(err, limits.ErrOptimizationResourceLimit):
+			status = "limit"
+		case err != nil && err.Error() == "TALA test cannot compute a median with an unpositioned neighbor":
+			status = "missing"
+		case err != nil:
+			t.Fatal(err)
+		default:
+			xbits := fmt.Sprintf("%016x", math.Float64bits(x))
+			if math.IsNaN(x) {
+				xbits = "nan"
+			}
+			bits = fmt.Sprintf("%s/%016x", xbits, math.Float64bits(y))
+		}
+		fmt.Printf("TALA_SOURCE_OPTIMIZER_MEDIAN %s %s %s polls=%d work=%d\n", tc.name, status, bits, ctx.polls, work.Used())
+	}
+}

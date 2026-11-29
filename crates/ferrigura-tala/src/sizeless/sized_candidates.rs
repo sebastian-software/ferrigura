@@ -9,44 +9,52 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::layout_graph::placement_frames::FrameAbduction;
+
 use super::sized_cost::{EdgeCost, ScoreBound};
 use super::transition::{
-    Spacing, Transition, overlaps_at, prepare_transition, within_overlap_prefilter,
+    Spacing, Transition, overlaps_at_with_source, prepare_transition, within_overlap_prefilter,
 };
 use super::{
-    MAX_OPTIMIZATION_WORK, MAX_SEARCH_DISTANCE, PlacementOrder, Work, order_ranks, ordered_nears,
-    placement_adjacency,
+    GridPlacementLimit, MAX_OPTIMIZATION_WORK, MAX_SEARCH_DISTANCE, PlacementOrder, Work,
+    order_ranks, ordered_nears, placement_adjacency,
 };
+use crate::geometry::Box;
 use crate::go_rand::GoRand;
 use crate::layout_graph::HerdSide;
-use crate::limits::{Cancellation, WorkError};
+use crate::limits::Cancellation;
 use crate::{Error, Graph, NodeGeometry, Point};
 
 mod adjustments;
+pub(super) mod checked_offsets;
 mod compaction;
 mod frames;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::frames::{ScopedCosts, optimize_scoped_bodies};
 mod join;
+pub mod source;
 
 pub use compaction::{
     SizedStep, first_sized_compaction, optimize_sized_phase, optimize_sized_with_proximity,
     sized_phase_snapshots,
 };
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use compaction::{
     optimize_sized_with_cluster_candidates, optimize_sized_with_loop_corners,
     sized_phase_snapshots_with_clusters,
 };
 pub use frames::{
-    FrameAbduction, FrameScoring, RelativeBody, first_sized_candidates_with_frames,
-    first_sized_frame_edge_costs, optimize_sized_frames,
+    FrameScoring, first_sized_candidates_with_frames, first_sized_frame_edge_costs,
+    optimize_sized_frames,
 };
 
 #[cfg(test)]
 mod tests;
 
-const MAX_PLACEMENT_CANDIDATES: usize = 1_000_000;
+pub(crate) const MAX_PLACEMENT_CANDIDATES: usize = 1_000_000;
 const MAX_MOVABLE_CELLS: f64 = 100.0;
+const CONTAINER_PADDING: f64 = 60.0;
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 pub struct SizedCandidates {
@@ -175,18 +183,25 @@ pub fn first_sized_pass_with_proximity(
 }
 
 struct SizedOptimizer {
+    source_spacing: Vec<crate::layout_graph::source_views::SourceNodeSpacing>,
+    source_long_distance: Vec<Vec<(usize, [i64; 2])>>,
     state: Transition,
     adjacency: Vec<Vec<super::Neighbor>>,
     scorer: EdgeCost,
     cell: f64,
     abductions: Vec<FrameAbduction>,
     frame_ids: Vec<i64>,
+    checked_offsets: Option<checked_offsets::CheckedOffsets>,
+    placement_limits: Vec<GridPlacementLimit>,
+    fixed_origin: Option<Point>,
+    source_idle: Option<bool>,
+    ancestor_obstacles: Vec<Box>,
 }
 
 fn vessel_arrangements(
     size: usize,
     links: &[Option<super::ClusterLink>],
-) -> Result<Vec<Option<crate::layout_graph::leaf_clusters::Arrangement>>, Error> {
+) -> Result<Vec<Option<crate::layout_graph::Arrangement>>, Error> {
     if links.is_empty() {
         return Ok(Vec::new());
     }
@@ -274,6 +289,13 @@ impl SizedOptimizer {
             cell,
             abductions: Vec::new(),
             frame_ids: Vec::new(),
+            checked_offsets: None,
+            placement_limits: Vec::new(),
+            source_spacing: Vec::new(),
+            source_long_distance: Vec::new(),
+            fixed_origin: None,
+            source_idle: None,
+            ancestor_obstacles: Vec::new(),
         })
     }
 
@@ -288,7 +310,23 @@ impl SizedOptimizer {
         let body = &self.state.nodes[node];
         body.width <= MAX_MOVABLE_CELLS * self.cell
             && body.height <= MAX_MOVABLE_CELLS * self.cell
+            && self.source_movable(node)
             && (!self.adjacency[node].is_empty() || !self.scorer.nears(node).is_empty())
+    }
+
+    fn source_movable(&self, node: usize) -> bool {
+        self.placement_limits
+            .get(node)
+            .is_none_or(|limit| limit.fixed.is_none() && !limit.in_tree)
+    }
+
+    fn origin_of(&self, anchor: usize) -> Option<Point> {
+        let fixed = self.placement_limits.get(anchor)?.fixed?;
+        let position = self.position(anchor);
+        Some(Point {
+            x: position.x - fixed.x,
+            y: position.y - fixed.y,
+        })
     }
 
     fn shuffled_indices(&mut self, work: &mut Work) -> Result<Vec<usize>, Error> {
@@ -305,6 +343,10 @@ impl SizedOptimizer {
         work: &mut Work,
     ) -> Result<SizedCandidates, Error> {
         let body = &self.state.nodes[node];
+        let origin = self
+            .placement_limits
+            .get(node)
+            .and_then(|limit| self.origin_of(limit.anchor?));
         let mut neighbors = self.adjacency[node]
             .iter()
             .map(|edge| edge.node)
@@ -312,10 +354,10 @@ impl SizedOptimizer {
         if neighbors.is_empty() {
             neighbors.extend_from_slice(self.scorer.nears(node));
         }
-        work.add(neighbors.len())?;
         let (median, minimizing_self) = if let Some((neighbors, protruding)) =
             self.scorer.optimization_neighbors(&self.state.nodes, node)
         {
+            work.add(neighbors.len())?;
             let neighbors = median_of_member_boxes(neighbors);
             let minimizing_self = protruding.is_empty();
             // A vessel's candidate aligns its authored endpoints with the
@@ -329,19 +371,71 @@ impl SizedOptimizer {
                     y: center.y / self.cell - body.y / self.cell,
                 }
             };
-            let mut coordinate = |center: f64, extent: f64, adjustment: f64| {
-                let extent = extent / self.cell;
-                let jitter = -temperature * extent
-                    + self.state.phase.rng.float64() * (2.0 * temperature * extent);
-                ((center / self.cell + jitter - adjustment) * self.cell).round()
+            let mut coordinate = |center: f64, extent: f64, adjustment: f64, floor: Option<f64>| {
+                let perturbed = perturb_sized_coordinate(
+                    center / self.cell,
+                    extent / self.cell,
+                    temperature,
+                    floor,
+                    &mut self.state.phase.rng,
+                );
+                round_sized_coordinate(perturbed - adjustment, floor, self.cell)
             };
             let median = Point {
-                x: coordinate(neighbors.x, body.width, adjustment.x),
-                y: coordinate(neighbors.y, body.height, adjustment.y),
+                x: coordinate(
+                    neighbors.x,
+                    body.width,
+                    adjustment.x,
+                    origin.map(|point| point.x / self.cell),
+                ),
+                y: coordinate(
+                    neighbors.y,
+                    body.height,
+                    adjustment.y,
+                    origin.map(|point| point.y / self.cell),
+                ),
             };
             (median, minimizing_self)
         } else if self.abductions.is_empty() {
-            (
+            let median = if let [neighbor] = neighbors.as_slice() {
+                let peer = &self.state.nodes[*neighbor];
+                let center = super::optimizer_median::optimizer_singleton_median(
+                    Some(Point {
+                        x: peer.x,
+                        y: peer.y,
+                    }),
+                    Some(super::optimizer_median::SizedNeighbor {
+                        width: peer.width,
+                        height: peer.height,
+                        cell: self.cell,
+                    }),
+                    &mut work.0,
+                )
+                .map_err(super::optimizer_median::MedianError::into_layout_error)?;
+                let mut coordinate = |center, extent: f64, floor| {
+                    let perturbed = perturb_sized_coordinate(
+                        center,
+                        extent / self.cell,
+                        temperature,
+                        floor,
+                        &mut self.state.phase.rng,
+                    );
+                    round_sized_coordinate(perturbed, floor, self.cell)
+                };
+                Point {
+                    x: coordinate(
+                        center.x,
+                        body.width,
+                        origin.map(|point| point.x / self.cell),
+                    ),
+                    y: coordinate(
+                        center.y,
+                        body.height,
+                        origin.map(|point| point.y / self.cell),
+                    ),
+                }
+            } else {
+                work.add(neighbors.len())?;
                 neighbor_median(
                     body,
                     &self.state.nodes,
@@ -349,12 +443,20 @@ impl SizedOptimizer {
                     self.cell,
                     temperature,
                     &mut self.state.phase.rng,
-                ),
-                true,
-            )
+                    origin,
+                )
+            };
+            (median, true)
         } else {
+            work.add(neighbors.len())?;
             let mut frame = frames::FrameMedian::new(self, node, &neighbors);
-            let median = frame.jittered(body, self.cell, temperature, &mut self.state.phase.rng);
+            let median = frame.jittered(
+                body,
+                self.cell,
+                temperature,
+                &mut self.state.phase.rng,
+                origin,
+            );
             (median, frame.minimizing_self())
         };
         let search = CandidateSearch {
@@ -362,10 +464,18 @@ impl SizedOptimizer {
             index: node,
             cell: self.cell,
             gaps: &self.state.gaps[node],
+            source_spacing: &self.source_spacing,
             minimizing_self,
+            fixed_origin: self.fixed_origin,
         };
-        let distance = search.nearest_distance(median, work)?;
-        let mut points = search.placement_points(median, distance, &self.state.ranks, work)?;
+        let distance = search.nearest_distance(median, self.checked_offsets.as_mut(), work)?;
+        let mut points = search.placement_points(
+            median,
+            distance,
+            &self.state.ranks,
+            self.source_long_distance.get(node).map(Vec::as_slice),
+            work,
+        )?;
         if self.scorer.has_herd(node) {
             if points.len() >= MAX_PLACEMENT_CANDIDATES {
                 return Err(Error::WorkLimit);
@@ -409,7 +519,7 @@ impl SizedOptimizer {
             let columns = self
                 .scorer
                 .table_column_crossing(node, &self.state.nodes, Cancellation::None)
-                .map_err(WorkError::into_layout_error)?;
+                .map_err(crate::Error::from_cancellation)?;
             let symmetry = self.scorer.symmetry(node, &self.state.nodes, work)?;
             (edge + columns) - symmetry * symmetry_cost
         } else {
@@ -422,7 +532,9 @@ impl SizedOptimizer {
                 index: node,
                 cell: self.cell,
                 gaps: &self.state.gaps[node],
+                source_spacing: &self.source_spacing,
                 minimizing_self: true,
+                fixed_origin: self.fixed_origin,
             };
             if point != original && search.occupied(point, work)? {
                 if let Some(trace) = &mut trace {
@@ -445,7 +557,7 @@ impl SizedOptimizer {
             let columns = self
                 .scorer
                 .table_column_crossing(node, trial.bodies, Cancellation::None)
-                .map_err(WorkError::into_layout_error)?;
+                .map_err(crate::Error::from_cancellation)?;
             let symmetry = self.scorer.symmetry(node, trial.bodies, work)?;
             if let Some(trace) = &mut trace {
                 trace.edge_costs.push(Some(edge));
@@ -454,7 +566,21 @@ impl SizedOptimizer {
             if discarded {
                 continue;
             }
-            let score = (edge + columns) - symmetry * symmetry_cost;
+            let mut score = (edge + columns) - symmetry * symmetry_cost;
+            let body = &trial.bodies[node];
+            for obstacle in &self.ancestor_obstacles {
+                work.add(1)?;
+                if obstacle.x == -CONTAINER_PADDING && obstacle.y == -CONTAINER_PADDING {
+                    continue;
+                }
+                if body.x < obstacle.right()
+                    && body.x + body.width > obstacle.x
+                    && body.y < obstacle.bottom()
+                    && body.y + body.height > obstacle.y
+                {
+                    score += 3.0 * self.scorer.observe_turn_cost();
+                }
+            }
             let comparison = super::precision_compare(score, best_score);
             if comparison.is_lt() || comparison.is_eq() && point == original {
                 best_score = score;
@@ -473,7 +599,7 @@ impl SizedOptimizer {
         let columns = self
             .scorer
             .table_column_crossing(node, &self.state.nodes, Cancellation::None)
-            .map_err(WorkError::into_layout_error)?;
+            .map_err(crate::Error::from_cancellation)?;
         Ok((
             edge + columns,
             self.scorer.symmetry(node, &self.state.nodes, work)?,
@@ -498,12 +624,26 @@ impl SizedOptimizer {
     }
 
     fn pass(&mut self, temperature: f64) -> Result<bool, Error> {
+        self.pass_with_fences(temperature, &mut |optimizer| {
+            optimizer.scorer.sync_herd_fences(&optimizer.state.nodes);
+            Ok(())
+        })
+    }
+
+    fn pass_with_fences(
+        &mut self,
+        temperature: f64,
+        sync_fences: &mut impl FnMut(&mut Self) -> Result<(), Error>,
+    ) -> Result<bool, Error> {
         let mut work = Work::new(MAX_OPTIMIZATION_WORK);
         let order = self.shuffled_indices(&mut work)?;
         let mut changed = false;
         for node in order {
             if !self.movable(node) {
                 continue;
+            }
+            if let Some(offsets) = &mut self.checked_offsets {
+                offsets.clear();
             }
             let candidates = self.candidates(node, temperature, &mut work)?;
             let point = self.choose_move(
@@ -516,11 +656,11 @@ impl SizedOptimizer {
             if point != self.position(node) {
                 changed = true;
                 self.move_to(node, point);
-                self.scorer.sync_herd_fences(&self.state.nodes);
+                sync_fences(self)?;
             } else if let Some(other) = self.best_swap(node, &mut work)? {
                 changed = true;
                 self.swap(node, other);
-                self.scorer.sync_herd_fences(&self.state.nodes);
+                sync_fences(self)?;
             } else if self.transpose(node, &mut work)? {
                 changed = true;
             } else if temperature != 0.0 {
@@ -621,8 +761,12 @@ fn neighbor_median(
     cell: f64,
     temperature: f64,
     rng: &mut GoRand,
+    origin: Option<Point>,
 ) -> Point {
-    let median = |indices: &mut [usize], size: f64, projection: fn(&NodeGeometry) -> (f64, f64)| {
+    let median = |indices: &mut [usize],
+                  size: f64,
+                  projection: fn(&NodeGeometry) -> (f64, f64),
+                  floor: Option<f64>| {
         indices.sort_unstable_by(|&a, &b| {
             let (a_start, a_width) = projection(&nodes[a]);
             let (b_start, b_width) = projection(&nodes[b]);
@@ -637,15 +781,42 @@ fn neighbor_median(
             let (start, width) = projection(&nodes[indices[middle - 1]]);
             median = (median + start + width / 2.0) / 2.0;
         }
-        let extent = size / cell;
-        let jitter = -temperature * extent + rng.float64() * (2.0 * temperature * extent);
-        ((median / cell + jitter) * cell).round()
+        let perturbed =
+            perturb_sized_coordinate(median / cell, size / cell, temperature, floor, rng);
+        round_sized_coordinate(perturbed, floor, cell)
     };
     let mut median = median;
     Point {
-        x: median(indices, body.width, |body| (body.x, body.width)),
-        y: median(indices, body.height, |body| (body.y, body.height)),
+        x: median(
+            indices,
+            body.width,
+            |body| (body.x, body.width),
+            origin.map(|point| point.x / cell),
+        ),
+        y: median(
+            indices,
+            body.height,
+            |body| (body.y, body.height),
+            origin.map(|point| point.y / cell),
+        ),
     }
+}
+
+fn perturb_sized_coordinate(
+    median: f64,
+    extent: f64,
+    temperature: f64,
+    floor: Option<f64>,
+    rng: &mut GoRand,
+) -> f64 {
+    let start = floor
+        .filter(|&floor| median < floor)
+        .map_or(median, |floor| floor + temperature * extent);
+    start + (-temperature * extent + rng.float64() * (2.0 * temperature * extent))
+}
+
+fn round_sized_coordinate(median: f64, floor: Option<f64>, cell: f64) -> f64 {
+    (floor.map_or(median, |floor| median.max(floor)) * cell).round()
 }
 
 fn median_of_member_boxes(mut nodes: Vec<NodeGeometry>) -> Point {
@@ -683,18 +854,27 @@ struct CandidateSearch<'a> {
     index: usize,
     cell: f64,
     gaps: &'a [Spacing],
+    source_spacing: &'a [crate::layout_graph::source_views::SourceNodeSpacing],
     minimizing_self: bool,
+    fixed_origin: Option<Point>,
 }
 
 impl CandidateSearch<'_> {
-    fn nearest_distance(&self, median: Point, work: &mut Work) -> Result<i32, Error> {
+    fn nearest_distance(
+        &self,
+        median: Point,
+        mut checked: Option<&mut checked_offsets::CheckedOffsets>,
+        work: &mut Work,
+    ) -> Result<i32, Error> {
         for distance in 0..=MAX_SEARCH_DISTANCE {
             for x in (-distance..=distance).rev() {
                 let y = distance - x.abs();
-                if y != 0 && self.ring_point_unoccupied(median, x, -y, work)? {
+                if y != 0
+                    && self.ring_point_unoccupied(median, x, -y, checked.as_deref_mut(), work)?
+                {
                     return Ok(distance);
                 }
-                if self.ring_point_unoccupied(median, x, y, work)? {
+                if self.ring_point_unoccupied(median, x, y, checked.as_deref_mut(), work)? {
                     return Ok(distance);
                 }
             }
@@ -707,15 +887,25 @@ impl CandidateSearch<'_> {
         median: Point,
         x: i32,
         y: i32,
+        mut checked: Option<&mut checked_offsets::CheckedOffsets>,
         work: &mut Work,
     ) -> Result<bool, Error> {
         self.around(x, y, |offset| {
+            if let Some(offsets) = &mut checked {
+                work.add(1)?;
+                if !offsets.register(offset)? {
+                    return Ok(false);
+                }
+            }
             let point = self.rounded(median, offset);
             self.occupied(point, work).map(|occupied| !occupied)
         })
     }
 
     fn occupied(&self, point: Point, work: &mut Work) -> Result<bool, Error> {
+        if !self.allows(point) {
+            return Ok(true);
+        }
         work.add(self.bodies.len())?;
         if self
             .bodies
@@ -725,6 +915,11 @@ impl CandidateSearch<'_> {
             return Ok(true);
         }
         self.overlaps(point, None, work)
+    }
+
+    fn allows(&self, point: Point) -> bool {
+        self.fixed_origin
+            .is_none_or(|origin| point.x >= origin.x && point.y >= origin.y)
     }
 
     fn overlaps(
@@ -742,7 +937,11 @@ impl CandidateSearch<'_> {
             {
                 continue;
             }
-            if overlaps_at(own, other, point, self.gaps[index]) {
+            let source = self
+                .source_spacing
+                .get(self.index)
+                .map(|&first| [first, self.source_spacing[index]]);
+            if overlaps_at_with_source(own, other, point, self.gaps[index], source) {
                 return Ok(true);
             }
         }
@@ -754,14 +953,18 @@ impl CandidateSearch<'_> {
         median: Point,
         distance: i32,
         entity_ranks: &[usize],
+        source_long_distance: Option<&[(usize, [i64; 2])]>,
         work: &mut Work,
     ) -> Result<Vec<Point>, Error> {
         let radius = distance + 1;
         let mut seen = HashSet::new();
         let mut points = Vec::new();
-        let mut add = |offset| {
+        let mut add = |offset, work: &mut Work| {
             work.add(1)?;
             let point = self.rounded(median, offset);
+            if !self.allows(point) {
+                return Ok(false);
+            }
             let key = (coordinate_bits(point.x), coordinate_bits(point.y));
             if seen.insert(key) {
                 if points.len() == MAX_PLACEMENT_CANDIDATES {
@@ -774,48 +977,74 @@ impl CandidateSearch<'_> {
         for x in (-radius..=radius).rev() {
             for y in 0..=radius - x.abs() {
                 if y != 0 {
-                    self.around(x, -y, &mut add)?;
+                    self.around(x, -y, |offset| add(offset, work))?;
                 }
-                self.around(x, y, &mut add)?;
+                self.around(x, y, |offset| add(offset, work))?;
             }
         }
-        if self.gaps.iter().any(|spacing| {
+        let mut neighbors = Vec::new();
+        if let Some(requirements) = source_long_distance {
+            if !requirements.is_empty() {
+                for &(node, minimum) in requirements {
+                    work.add(1)?;
+                    neighbors.push((node, minimum.map(|extent| extent as f64)));
+                }
+                work.0
+                    .add_sort(i64::try_from(neighbors.len()).map_err(|_| Error::WorkLimit)?)
+                    .map_err(crate::limits::OptimizationError::into_layout_error)?;
+            }
+        } else if self.gaps.iter().any(|spacing| {
             spacing.edge_count >= 3 && spacing.minimum.iter().any(|&size| size > self.cell)
         }) {
-            let own = &self.bodies[self.index];
-            let mut neighbors: Vec<_> = self
-                .gaps
-                .iter()
-                .enumerate()
-                .filter(|(_, spacing)| spacing.minimum.iter().any(|&size| size > self.cell))
-                .collect();
-            neighbors.sort_unstable_by_key(|(index, _)| entity_ranks[*index]);
-            for (index, spacing) in neighbors {
-                let neighbor = &self.bodies[index];
-                let [width, height] = spacing.minimum;
-                let x = neighbor.x - median.x;
-                let y = neighbor.y - median.y;
-                let cell = self.cell;
-                if width > cell {
-                    add(Point {
+            neighbors.extend(self.gaps.iter().enumerate().filter_map(|(index, spacing)| {
+                spacing
+                    .minimum
+                    .iter()
+                    .any(|&size| size > self.cell)
+                    .then_some((index, spacing.minimum))
+            }));
+        }
+        neighbors.sort_unstable_by_key(|(index, _)| entity_ranks[*index]);
+        let own = &self.bodies[self.index];
+        for (index, [width, height]) in neighbors {
+            if source_long_distance.is_some() {
+                work.add(1)?;
+            }
+            let neighbor = &self.bodies[index];
+            let x = neighbor.x - median.x;
+            let y = neighbor.y - median.y;
+            let cell = self.cell;
+            if width > cell {
+                add(
+                    Point {
                         x: ((x - own.width - width) / cell).floor() * cell,
                         y,
-                    })?;
-                    add(Point {
+                    },
+                    work,
+                )?;
+                add(
+                    Point {
                         x: ((x + neighbor.width + width) / cell).ceil() * cell,
                         y,
-                    })?;
-                }
-                if height > cell {
-                    add(Point {
+                    },
+                    work,
+                )?;
+            }
+            if height > cell {
+                add(
+                    Point {
                         x,
                         y: ((y - own.height - height) / cell).floor() * cell,
-                    })?;
-                    add(Point {
+                    },
+                    work,
+                )?;
+                add(
+                    Point {
                         x,
                         y: ((y + neighbor.height + height) / cell).ceil() * cell,
-                    })?;
-                }
+                    },
+                    work,
+                )?;
             }
         }
         Ok(points)

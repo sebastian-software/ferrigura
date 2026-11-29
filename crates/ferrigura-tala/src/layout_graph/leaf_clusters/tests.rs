@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use super::*;
-use crate::layout_graph::leaf_cluster_checkpoint;
+use crate::layout_graph::pilot::leaf_cluster_checkpoint;
 use crate::{Edge, Graph, Node};
 
 #[test]

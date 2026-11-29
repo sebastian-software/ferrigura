@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type pilotRoutingContext struct{}
+
+type pilotRoutingComponent struct {
+	Nodes  []int64 `json:"nodes"`
+	Edges  []int64 `json:"edges"`
+	Nearby []int64 `json:"nearby"`
+	Cell   string  `json:"cell"`
+}
+
+func observePilotRoutingComponent(ctx context.Context, subgraph *layoutgraph.Graph, nearby []*layoutgraph.Node) {
+	observed, ok := ctx.Value(pilotRoutingContext{}).(*[]pilotRoutingComponent)
+	if !ok {
+		return
+	}
+	out := pilotRoutingComponent{
+		Nodes: []int64{}, Edges: []int64{}, Nearby: []int64{},
+		Cell: fmt.Sprintf("%016x", math.Float64bits(subgraph.CellSize)),
+	}
+	for _, node := range subgraph.Nodes {
+		out.Nodes = append(out.Nodes, node.ID)
+	}
+	for _, edge := range subgraph.Edges {
+		out.Edges = append(out.Edges, edge.ID)
+	}
+	for _, node := range nearby {
+		out.Nearby = append(out.Nearby, node.ID)
+	}
+	*observed = append(*observed, out)
+}
+
+func TestPilotSourceGraphRouting(t *testing.T) {
+	points := geo.Route{geo.NewPoint(20, 20), geo.NewPoint(20, 55), geo.NewPoint(420, 55), geo.NewPoint(420, 20)}
+	for _, test := range []struct {
+		name                 string
+		previous, force      bool
+		edges, initialRoutes int
+		secondComponents     bool
+		fixedFirst           bool
+	}{
+		{name: "empty edge set in a fresh request"},
+		{name: "empty edge set preserves previous completion", previous: true},
+		{name: "already completed routes remain authoritative", previous: true, edges: 1, initialRoutes: 1},
+		{name: "forced reroute crosses component discovery", previous: true, force: true, edges: 1, initialRoutes: 1},
+		{name: "partial route state is invalid after completion", previous: true, edges: 2, initialRoutes: 1},
+		{name: "first pass reroutes stale points", edges: 1, initialRoutes: 1},
+		{name: "fixed origins and disconnected components preserve node and obstruction order", edges: 2, secondComponents: true, fixedFirst: true},
+		{name: "empty completed payload can be routed", previous: true, edges: 2, secondComponents: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			graph := layoutgraph.NewGraph()
+			ids := []int64{71, 5, 93, 21, 17, 2, 44}
+			locations := []*geo.Point{
+				geo.NewPoint(0, 0), geo.NewPoint(400, 0), geo.NewPoint(200, 90), geo.NewPoint(800, 10),
+				geo.NewPoint(15, 15), geo.NewPoint(220, -20), geo.NewPoint(200, 550),
+			}
+			nodes := make([]*layoutgraph.Node, 0, len(ids))
+			inputNodes := make([]any, 0, len(ids))
+			for index, id := range ids {
+				width, height := float64(35+index), float64(40-index)
+				node := layoutgraph.NewNode(id, width, height)
+				node.TopLeft = locations[index].Copy()
+				var fixed any
+				if index == 0 && test.fixedFirst {
+					node.FixedTopLeft = locations[index].Copy()
+					fixed = *node.FixedTopLeft
+				}
+				graph.AddNewNodeToContainer(nil, node)
+				nodes = append(nodes, node)
+				inputNodes = append(inputNodes, map[string]any{
+					"id": id, "topLeft": *node.TopLeft, "width": width, "height": height, "fixed": fixed != nil,
+					"fixedPoint": fixed, "active": true, "ownsGraph": true, "isContainer": false,
+					"table": false, "forceHierarchy": false, "nears": []int{},
+				})
+			}
+			inputEdges := []any{}
+			for index := 0; index < test.edges; index++ {
+				from, to := 0, index+1
+				if index == 1 && test.secondComponents {
+					from, to = 5, 3
+				}
+				edge := graph.Connect(nodes[from], nodes[to])
+				edge.ID = int64(20 + index)
+				inputRoute := []geo.Point{}
+				if index < test.initialRoutes {
+					edge.Points = make([]*geo.Point, 0, len(points))
+					for _, point := range points {
+						edge.Points = append(edge.Points, point.Copy())
+						inputRoute = append(inputRoute, *point)
+					}
+				}
+				inputEdges = append(inputEdges, map[string]any{
+					"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID, "arrows": [2]string{}, "route": inputRoute,
+				})
+			}
+			components := []pilotRoutingComponent{}
+			ctx := context.WithValue(context.Background(), pilotRoutingContext{}, &components)
+			complete, err := RouteGraph(ctx, graph, GraphRouteOptions{
+				ForceReroute: test.force, RoutesPreviouslyCompleted: test.previous,
+			})
+			var completed any
+			if err != nil {
+				if test.name != "partial route state is invalid after completion" {
+					t.Fatal(err)
+				}
+			} else {
+				completed = complete
+			}
+			owners := make([]bool, 0, len(nodes))
+			for _, node := range nodes {
+				owners = append(owners, node.Graph == graph)
+			}
+			input := map[string]any{
+				"graph": map[string]any{
+					"nodes": inputNodes, "edges": inputEdges, "containers": [][2]any{{nil, ids}},
+					"sequences": []any{}, "rootHierarchy": false, "extractOnly": false,
+				},
+				"forceReroute": test.force, "previouslyCompleted": test.previous,
+			}
+			data, err := json.Marshal(map[string]any{
+				"name": test.name, "input": input,
+				"expected": map[string]any{"complete": completed, "components": components, "owners": owners},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Println("TALA_SOURCE_GRAPH_ROUTING " + string(data))
+		})
+	}
+}
+
+type routePilotProbe struct {
+	context.Context
+	guard           *routeWorkGuard
+	polls, cancelAt int
+	stop            string
+	observerError   int
+	mutated         bool
+	completions     int
+	current         []int64
+	subgraphs       [][]int64
+}
+
+func observePilotRoutingGuard(ctx context.Context, guard *routeWorkGuard) {
+	if probe, ok := ctx.(*routePilotProbe); ok {
+		probe.guard = guard
+	}
+}
+
+// The deterministic subgraph mutation is used only to isolate RouteGraph's
+// transactional and observer contracts. Ordinary comparator cases run OVG.
+func observePilotGraphRoute(ctx context.Context, component *layoutgraph.Graph, route func() (*OVG, error)) (*OVG, error) {
+	probe, ok := ctx.(*routePilotProbe)
+	if !ok {
+		return route()
+	}
+	probe.current = make([]int64, 0, len(component.Edges))
+	for _, edge := range component.Edges {
+		probe.current = append(probe.current, edge.ID)
+		edge.Points = []*geo.Point{edge.From.TopLeft.Copy(), edge.To.TopLeft.Copy()}
+	}
+	probe.mutated = true
+	return nil, nil
+}
+
+func (probe *routePilotProbe) Err() error {
+	probe.polls++
+	if probe.stop == "routePanic" && probe.mutated {
+		panic("source graph route probe")
+	}
+	if (probe.cancelAt != 0 && probe.polls >= probe.cancelAt) ||
+		(probe.stop == "completion" && probe.completions != 0) ||
+		(probe.stop == "routeCancellation" && probe.mutated) {
+		return context.Canceled
+	}
+	return nil
+}
+
+var pilotObserverFailed = errors.New("source graph routing observer aborted")
+
+func (probe *routePilotProbe) SubgraphRouted(_ *OVG) error {
+	probe.subgraphs = append(probe.subgraphs, probe.current)
+	if len(probe.subgraphs) == probe.observerError {
+		return pilotObserverFailed
+	}
+	return nil
+}
+
+func (probe *routePilotProbe) RoutingCompleted() { probe.completions++ }
+
+type pilotGraphRoutingCase struct {
+	name          string
+	previous      bool
+	force         bool
+	components    int
+	stale         bool
+	partial       bool
+	loopWithNear  bool
+	swapOutside   bool
+	labelKind     *int
+	stop          string
+	limit         uint64
+	cancelAt      int
+	observerError int
+}
+
+func runPilotGraphRoutingProbe(t *testing.T, test pilotGraphRoutingCase) {
+	t.Helper()
+	graph := layoutgraph.NewGraph()
+	graph.CellSize = 17
+	graph.RestoreRoutingCosts(layoutgraph.RoutingCostState{Crossing: 3, Turn: 5, NonCenterPort: 7})
+	var nodes []*layoutgraph.Node
+	rootIds := []int64{}
+	inputNodes := []map[string]any{}
+	inputEdges := []map[string]any{}
+	capacities := []int{}
+	backings := []**geo.Point{}
+	foreignOwner := layoutgraph.NewGraph()
+	makeNode := func(id int64, x, y float64, active bool, owner *layoutgraph.Graph) {
+		n := layoutgraph.NewNode(id, 10, 10)
+		n.TopLeft = geo.NewPoint(x, y)
+		if owner != nil {
+			owner.AddNewNodeToContainer(nil, n)
+		}
+		if active {
+			rootIds = append(rootIds, id)
+		}
+		nodes = append(nodes, n)
+		inputNodes = append(inputNodes, map[string]any{
+			"id": id, "topLeft": *n.TopLeft, "width": 10, "height": 10, "fixed": false, "active": active,
+			"ownsGraph": owner == graph, "isContainer": false, "table": false, "forceHierarchy": false, "nears": []int64{},
+		})
+	}
+	edgeInputs := func(edge *layoutgraph.Edge, route []geo.Point) {
+		edge.ID = int64(20 + len(inputEdges))
+		capacity := len(route) + 3
+		edge.Points = make([]*geo.Point, len(route), capacity)
+		for i := range route {
+			edge.Points[i] = route[i].Copy()
+		}
+		inputEdges = append(inputEdges, map[string]any{
+			"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID, "arrows": [2]string{}, "route": route,
+		})
+		capacities = append(capacities, capacity)
+		backings = append(backings, &edge.Points[:capacity][0])
+	}
+	var foreign any
+	if test.loopWithNear {
+		makeNode(1, 0, 0, true, graph)
+		makeNode(3, 200, 0, false, foreignOwner)
+		nodes[0].Nears[nodes[1]] = struct{}{}
+		inputNodes[0]["nears"] = []int64{3}
+		foreign = 1
+		edgeInputs(graph.Connect(nodes[0], nodes[0]), []geo.Point{})
+	} else {
+		for index := 0; index < test.components; index++ {
+			x, y := float64(index), float64(index)
+			if test.stop != "" || test.observerError != 0 {
+				y *= 300
+			}
+			fromID, toID := int64(2*index+1), int64(2*index+2)
+			makeNode(fromID, x, y, !test.swapOutside, graphFor(!test.swapOutside, graph))
+			outside := strings.HasPrefix(test.name, "outside target")
+			makeNode(toID, 100+x, y, !outside, graphFor(!outside, graph))
+			edge := graph.Connect(nodes[2*index], nodes[2*index+1])
+			route := []geo.Point{}
+			if test.stale && (!test.partial || index == 0) {
+				route = []geo.Point{{X: 10, Y: y + 5}, {X: 100, Y: y + 5}}
+			}
+			if test.labelKind != nil {
+				route = []geo.Point{{X: 10, Y: y + 5}}
+				switch *test.labelKind {
+				case 0:
+					edge.Label = &layoutgraph.Label{Width: 30, Height: 12, Position: label.UnlockedMiddle}
+				case 1:
+					edge.SourceArrowheadLabel = &layoutgraph.Label{Width: 20, Height: 10}
+				case 2:
+					edge.TargetArrowheadLabel = &layoutgraph.Label{Width: 20, Height: 10}
+				}
+			}
+			edgeInputs(edge, route)
+		}
+	}
+	previousOwners := make([]*layoutgraph.Graph, 0, len(nodes))
+	for _, node := range nodes {
+		previousOwners = append(previousOwners, node.Graph)
+	}
+	plans := []pilotRoutingComponent{}
+	probe := &routePilotProbe{
+		Context:  context.WithValue(context.Background(), pilotRoutingContext{}, &plans),
+		cancelAt: test.cancelAt, stop: test.stop, observerError: test.observerError, subgraphs: [][]int64{},
+	}
+	limit := test.limit
+	if limit == 0 {
+		limit = maxEdgeRoutingStageWorkUnits
+	}
+	status := "ok"
+	func() {
+		defer func() {
+			if cause := recover(); cause != nil {
+				if cause != "source graph route probe" {
+					panic(cause)
+				}
+				status = "panic"
+			}
+		}()
+		_, err := RouteGraphWithWorkLimit(probe, graph, GraphRouteOptions{
+			ForceReroute: test.force, RoutesPreviouslyCompleted: test.previous, Observer: probe, CompletionObserver: probe,
+		}, limit)
+		switch {
+		case err == nil:
+		case errors.Is(err, context.Canceled):
+			status = "cancelled"
+		case errors.Is(err, errRouteStageWorkLimit):
+			status = "limit"
+		case errors.Is(err, pilotObserverFailed):
+			status = "observer-error"
+		default:
+			status = "invalid"
+		}
+	}()
+	ownersRestored := []bool{}
+	for i, node := range nodes {
+		ownersRestored = append(ownersRestored, node.Graph == previousOwners[i])
+	}
+	bits := func(v float64) string { return fmt.Sprintf("%016x", math.Float64bits(v)) }
+	routes := [][][2]string{}
+	afterCaps := []int{}
+	preserved := []bool{}
+	for i, edge := range graph.Edges {
+		points := [][2]string{}
+		for _, p := range edge.Points {
+			points = append(points, [2]string{bits(p.X), bits(p.Y)})
+		}
+		routes = append(routes, points)
+		capacity := cap(edge.Points)
+		afterCaps = append(afterCaps, capacity)
+		preserved = append(preserved, capacity > 0 && &edge.Points[:capacity][0] == backings[i])
+	}
+	costs := graph.RoutingCosts()
+	var used any
+	if probe.guard != nil {
+		used = probe.guard.used
+	}
+	expected := map[string]any{
+		"complete": nil, "components": []any{}, "owners": []any{},
+		"probe": map[string]any{
+			"status": status, "used": used, "polls": probe.polls, "completionCalls": probe.completions,
+			"observedComponents": probe.subgraphs, "plans": plans, "ownersRestored": ownersRestored,
+			"routes": routes, "capacities": afterCaps, "backingPreserved": preserved, "cell": bits(graph.CellSize),
+			"costs": [3]string{bits(costs.Crossing), bits(costs.Turn), bits(costs.NonCenterPort)},
+		},
+	}
+	containers := [][2]any{}
+	if len(rootIds) != 0 {
+		containers = append(containers, [2]any{nil, rootIds})
+	}
+	input := map[string]any{
+		"graph": map[string]any{
+			"nodes": inputNodes, "edges": inputEdges, "containers": containers,
+			"sequences": []any{}, "rootHierarchy": false, "extractOnly": false,
+		},
+		"forceReroute": test.force, "previouslyCompleted": test.previous,
+		"probe": map[string]any{
+			"limit": limit, "cancelAt": nullablePositive(test.cancelAt), "stop": nullableString(test.stop),
+			"observerError": nullablePositive(test.observerError), "foreignOwner": foreign,
+			"routeCapacities": capacities, "labelKind": test.labelKind,
+		},
+	}
+	data, err := json.Marshal(map[string]any{"name": test.name, "input": input, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_GRAPH_ROUTING " + string(data))
+}
+
+func graphFor(active bool, graph *layoutgraph.Graph) *layoutgraph.Graph {
+	if active {
+		return graph
+	}
+	return nil
+}
+
+func nullableString(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
+func nullablePositive(value int) any {
+	if value == 0 {
+		return nil
+	}
+	return value
+}
+
+func TestPilotSourceGraphRoutingBoundary(t *testing.T) {
+	tests := []pilotGraphRoutingCase{
+		{name: "empty probe"},
+		{name: "previously complete empty probe", previous: true},
+		{name: "single-component graph polls", components: 1},
+		{name: "fresh stale route is replaced", components: 1, stale: true},
+		{name: "already routed fast path is metered", components: 1, previous: true, stale: true},
+		{name: "completed fast path cancellation after completion observer", components: 1, previous: true, stale: true, stop: "completion"},
+		{name: "partial fast path payload is rejected", components: 2, previous: true, stale: true, partial: true},
+		{name: "forced reroute takes normal observer path", components: 1, previous: true, stale: true, force: true},
+		{name: "first observer error rolls back retried routes", components: 2, observerError: 1},
+		{name: "second observer error rolls back both components", components: 2, observerError: 2},
+		{name: "final completion cancellation restores published subgraphs", components: 2, stop: "completion"},
+		{name: "post-route cancellation restores both component backings", components: 2, stop: "routeCancellation"},
+		{name: "post-route panic restores both component backings", components: 2, stop: "routePanic"},
+		{name: "bounded obstruction scan shares the route guard", components: 5, limit: 100},
+		{name: "near-only guard failure precedes first temporary owner", loopWithNear: true, limit: 14},
+		{name: "near-only guard failure rolls back captured external owner", loopWithNear: true, limit: 30},
+		{name: "near-only success restores external owner", loopWithNear: true},
+	}
+	for _, stale := range []bool{false, true} {
+		tests = append(tests, pilotGraphRoutingCase{name: fmt.Sprintf("outside source %v", stale), components: 1, swapOutside: true, stale: stale})
+		tests = append(tests, pilotGraphRoutingCase{name: fmt.Sprintf("outside target %v", stale), components: 1, stale: stale})
+	}
+	for _, tag := range []int{0, 1, 2} {
+		tests = append(tests, pilotGraphRoutingCase{name: fmt.Sprintf("one-point route with caption %d", tag), components: 1, labelKind: &tag})
+	}
+	for poll := 1; poll <= 19; poll++ {
+		tests = append(tests, pilotGraphRoutingCase{name: fmt.Sprintf("route shell cancellation check %d", poll), components: 1, cancelAt: poll})
+	}
+	for _, test := range tests {
+		runPilotGraphRoutingProbe(t, test)
+	}
+}

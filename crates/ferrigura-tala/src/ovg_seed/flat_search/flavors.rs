@@ -17,7 +17,8 @@ use super::super::RouteScan;
 use super::super::grid::{Grid, charge, charge_sort};
 use super::super::search::{SearchRoute, SearchScratch};
 use super::super::slingshot::{Orientation, step};
-use super::{Appearance, ExistingLine, FlatSearch, OrdinaryEdge, Rectangle, RouteHistory};
+use super::{ExistingLine, FlatSearch, OrdinaryEdge, Rectangle, RouteHistory};
+use crate::layout_graph::Appearance;
 
 const MIN_ROUTE_NODE_CLEARANCE: f64 = 20.0;
 const MIN_ARROWHEAD_CLEARANCE: f64 = 20.0;
@@ -58,15 +59,19 @@ pub struct FixedLoop<'a> {
 
 pub(crate) enum FixedPath<'a> {
     Loop(&'a FixedLoop<'a>),
-    Tree { edge: usize, vertices: &'a [usize] },
-    Retained { edge: usize, vertices: &'a [usize] },
+    #[cfg(any(test, feature = "oracle-probes"))]
+    Tree {
+        edge: usize,
+        vertices: &'a [usize],
+    },
 }
 
 impl FixedPath<'_> {
     fn edge(&self) -> usize {
         match self {
             Self::Loop(fixed) => fixed.edge,
-            Self::Tree { edge, .. } | Self::Retained { edge, .. } => *edge,
+            #[cfg(any(test, feature = "oracle-probes"))]
+            Self::Tree { edge, .. } => *edge,
         }
     }
 }
@@ -493,6 +498,7 @@ impl FlatSearch<'_> {
                     vertices.push(target);
                     (RouteStrategy::Loop, vertices)
                 }
+                #[cfg(any(test, feature = "oracle-probes"))]
                 FixedPath::Tree { vertices, .. } => {
                     if source == target
                         || vertices.len() < 4
@@ -506,19 +512,6 @@ impl FlatSearch<'_> {
                     }
                     charge(work, vertices.len())?;
                     (RouteStrategy::Tree, vertices.to_vec())
-                }
-                FixedPath::Retained { vertices, .. } => {
-                    if vertices.len() < 3
-                        || vertices.first() != Some(&source)
-                        || vertices.last() != Some(&target)
-                        || vertices
-                            .iter()
-                            .any(|&vertex| vertex >= self.graph.vertices.len())
-                    {
-                        return Err(Error::InvalidGraph);
-                    }
-                    charge(work, vertices.len())?;
-                    (RouteStrategy::Weighted, vertices.to_vec())
                 }
             };
             let route = SearchRoute {
@@ -770,24 +763,6 @@ impl FlatSearch<'_> {
             .collect()
     }
 
-    pub(crate) fn materialize_additional_routes(
-        &self,
-        flavor: &FlavorRoutes,
-        fixed_count: usize,
-        paths: &mut [Vec<Point>],
-        work: &mut usize,
-    ) -> Result<(), Error> {
-        if flavor.routes.len() != paths.len() || fixed_count > paths.len() {
-            return Err(Error::InvalidGraph);
-        }
-        for choice in &flavor.routes[fixed_count..] {
-            charge(work, choice.route.vertices.len())?;
-            let points = paths.get_mut(choice.edge).ok_or(Error::InvalidGraph)?;
-            *points = self.materialize(&choice.route, &flavor.detached)?;
-        }
-        Ok(())
-    }
-
     /// Copies only the port and turn points from the raw visibility path.
     ///
     /// # Errors
@@ -880,7 +855,7 @@ fn first_border_intersection(rectangle: Rectangle, from: Point, to: Point) -> Op
 
 // The fallback uses the reference's rounded segment intersections, whose
 // coordinates are measured from the beginning of the center-to-center line.
-pub(super) fn segment_intersection(u0: Point, u1: Point, v0: Point, v1: Point) -> Option<Point> {
+pub(crate) fn segment_intersection(u0: Point, u1: Point, v0: Point, v1: Point) -> Option<Point> {
     let udx = u1.x - u0.x;
     let vdx = v1.x - v0.x;
     let uvdx = v0.x - u0.x;

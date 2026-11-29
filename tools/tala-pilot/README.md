@@ -103,7 +103,7 @@ An unsupported Rust layout fails the check.
 Build the Go bridge as above, then run from the repository root:
 
 ```sh
-cargo build --locked --features experimental-tala --example tala_pilot
+cargo build --locked --features tala --example tala_pilot
 cargo build --locked --manifest-path tools/tala-pilot/rust/Cargo.toml
 node tools/tala-pilot/check-end-to-end.mjs \
   --reference /tmp/ferrigura-tala-reference \
@@ -124,7 +124,12 @@ The source inventory reads the pinned D2 revision and lists each named
 correctness test, fuzz seed test, and example in the TALA engine packages.
 The test map names Rust counterparts for the upstream assertions they
 exercise. The verifier runs both sides and checks that the named tests
-executed and passed. Benchmarks are reported separately.
+executed and passed. Rust requires a graph reference, a cancellation callback
+for configured layouts, and a cancellation value for positioned routing. The
+default layout supplies its own cancellation strategy. For Go's nil graph and
+nil context cases, the verifier compiles valid Rust calls and checks the compiler
+diagnostics for missing and optional arguments. The report lists these proofs
+under `rustCompileFail`. Benchmarks are reported separately.
 
 ```sh
 node tools/tala-pilot/check-upstream-tests.mjs \
@@ -136,6 +141,22 @@ unmapped. The **TALA parity** GitHub Actions workflow runs the unchanged
 Go suite, checks the map with `--require-complete`, and runs the full
 end-to-end comparison with explicit seeds. The workflow is manually dispatched and publishes
 both reports. Its status is independent of the routine repository checks.
+
+### Compare Step grouping with Go
+
+The Step grouping check runs the pinned D2 source cases and compares measured
+paint and transition constraints, Prescale, sequence membership, and completed
+node positions, captions and routes. Use `--write-fixtures` followed by
+`crates/ferrigura-tala/src/source_engine/step_grouping/pinned-cases.json` to
+refresh the Rust layout assertions.
+
+```sh
+node tools/tala-pilot/check-source-step-grouping.mjs \
+  /tmp/ferrigura-tala-d2 tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
+The D2 SVG, paper-pattern export and tween export assertions remain in the
+upstream ledger as renderer cases.
 
 ## Replay placement and routing stages
 
@@ -151,6 +172,28 @@ returns JSON `null` when its input takes the ordinary initialization path.
 Pass `--balance` or `--simplify` a JSON object with `graph` and `layout`
 entries containing the measured graph and an already routed layout. With no
 argument the pilot replays terminal coordinate normalization.
+
+### Source placement child views
+
+The source driver visits nested containers using TALA's authored children and
+placement order. The checkpoint compares node and view identity, temporarily
+rebound edge endpoints, and incidence order up to the proximity phase. It
+also checks restoration after cancellation in a nested container.
+
+```sh
+node tools/tala-pilot/check-source-placement-hierarchy.mjs \
+  /tmp/ferrigura-tala-d2 tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
+### Common-uncle placement inputs
+
+Compare the Rust scope adapter with the ordered sibling groups read by the
+pinned Go orthogonal placer.
+
+```sh
+node tools/tala-pilot/check-source-common-uncle-scopes.mjs \
+  /tmp/ferrigura-tala-d2 tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
 
 ### Adapter translation and prescale
 
@@ -631,7 +674,7 @@ saved capture from the pinned Go implementation's default layout.
 ## Benchmark a release build
 
 ```sh
-cargo build --release --locked -p ferrigura --features experimental-tala --example tala_pilot
+cargo build --release --locked -p ferrigura --features tala --example tala_pilot
 node tools/tala-pilot/benchmark.mjs > /tmp/tala-benchmark.json
 ```
 

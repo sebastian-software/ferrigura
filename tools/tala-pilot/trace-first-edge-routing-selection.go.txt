@@ -1,0 +1,42 @@
+// Keep the chosen route search's score and original ports beside committed paths.
+func traceFirstEdgeSelection(g *layoutgraph.Graph, flavor RouteGenerationFlavor, distance *float64, routes []*Route) {
+	if os.Getenv("TALA_PILOT_FIRST_EDGE_ROUTING") != "1" {
+		return
+	}
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	point := func(value geo.Point) [2]string { return [2]string{bits(value.X), bits(value.Y)} }
+	type selectedPort struct {
+		Edge  string       `json:"edge"`
+		Ports [2][2]string `json:"ports"`
+	}
+	component := struct {
+		Nodes    []string              `json:"nodes"`
+		Edges    []string              `json:"edges"`
+		Flavor   RouteGenerationFlavor `json:"flavor"`
+		Distance *string               `json:"distance"`
+		Ports    []selectedPort        `json:"ports"`
+	}{
+		Nodes: make([]string, 0, len(g.Nodes)), Edges: make([]string, 0, len(g.Edges)),
+		Flavor: flavor, Ports: make([]selectedPort, 0, len(routes)),
+	}
+	if distance != nil {
+		component.Distance = new(bits(*distance))
+	}
+	for _, node := range g.Nodes {
+		component.Nodes = append(component.Nodes, fmt.Sprint(node.ID))
+	}
+	for _, edge := range g.Edges {
+		component.Edges = append(component.Edges, fmt.Sprint(edge.ID))
+	}
+	for _, route := range routes {
+		component.Ports = append(component.Ports, selectedPort{
+			Edge: fmt.Sprint(route.GEdge.ID),
+			Ports: [2][2]string{point(route.FromPort), point(route.ToPort)},
+		})
+	}
+	packet, err := json.Marshal(component)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Fprintf(os.Stderr, "TALA_FIRST_EDGE_SELECTION %s\n", packet)
+}

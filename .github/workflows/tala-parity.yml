@@ -8,17 +8,26 @@ permissions:
 
 jobs:
   parity:
-    name: Parity (${{ matrix.architecture }})
+    name: ${{ matrix.suite == 'upstream' && 'Upstream correctness' || 'Parity' }} (${{ matrix.architecture }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - architecture: x86_64
             runner: ubuntu-latest
+            suite: replay
           - architecture: arm64
             runner: ubuntu-24.04-arm
+            suite: replay
+          - architecture: x86_64
+            runner: ubuntu-latest
+            suite: upstream
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+            suite: upstream
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    # The complete source replay and native correctness checks can exceed 40 minutes on hosted runners.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check out pinned D2
@@ -36,19 +45,33 @@ jobs:
         with:
           node-version-file: tools/port/.node-version
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable branch
+      - name: Require a passing Rust counterpart for every upstream correctness test
+        if: matrix.suite == 'upstream'
+        run: |
+          node tools/tala-pilot/check-upstream-tests.mjs \
+            --d2 .tala-reference --json --verify --require-complete > "$RUNNER_TEMP/tala-tests.json"
+      - name: Upload the upstream correctness report
+        if: ${{ !cancelled() && matrix.suite == 'upstream' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tala-upstream-${{ matrix.architecture }}
+          path: ${{ runner.temp }}/tala-tests.json
       - name: Run the unmodified Go TALA suite
+        if: matrix.suite == 'replay'
         working-directory: .tala-reference
         env:
           GOTOOLCHAIN: local
           GOWORK: 'off'
         run: go test -count=1 -mod=readonly ./d2layouts/d2talalayout/...
       - name: Build the live oracle and native tools
+        if: matrix.suite == 'replay'
         id: binaries
         run: |
           tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-reference"
-          cargo build --locked --features experimental-tala --example tala_pilot
+          cargo build --locked --features tala --example tala_pilot
           cargo build --locked --manifest-path tools/tala-pilot/rust/Cargo.toml
       - name: Compare the ordered adapter graph and prescale with Go
+        if: matrix.suite == 'replay'
         run: |
           node tools/tala-pilot/trace-overlay.mjs .tala-reference "$RUNNER_TEMP/tala-layout-graph" layout-graph
           GOFLAGS="-overlay=$RUNNER_TEMP/tala-layout-graph/overlay.json" \
@@ -69,6 +92,477 @@ jobs:
           node tools/tala-pilot/check-sizeless-placement.mjs \
             "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-sizeless-reference" \
             tools/tala-pilot/rust/target/debug/ferrigura-tala "$RUNNER_TEMP/tala-bodies-reference"
+      - name: Compare source Prepare and frame geometry with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-prepare-decorations.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-prepare-loops.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-container-padding.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-fit-to-graph.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-combine.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-cluster-flip.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare randomized sized optimizer memo epochs with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          CARGO_INCREMENTAL: '0'
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          cargo build --locked --release --manifest-path tools/tala-pilot/rust/Cargo.toml
+          node tools/tala-pilot/check-source-sized-memo-matrix.mjs \
+            .tala-reference tools/tala-pilot/rust/target/release/ferrigura-tala
+          node tools/tala-pilot/check-source-quiet-placement.mjs \
+            .tala-reference tools/tala-pilot/rust/target/release/ferrigura-tala
+          node tools/tala-pilot/check-source-unoccupied.mjs \
+            .tala-reference tools/tala-pilot/rust/target/release/ferrigura-tala
+      - name: Compare source placement scores, swap geometry, and transposition with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-placement-scoring.mjs .tala-reference
+          node tools/tala-pilot/check-source-swap-geometry.mjs .tala-reference
+          node tools/tala-pilot/check-source-swap-stage.mjs .tala-reference
+          node tools/tala-pilot/check-source-balance-symmetry.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-transpose.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-align-axes.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-gap.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-optimize-clusters.mjs .tala-reference
+          node tools/tala-pilot/check-source-equidistance.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare source step discovery and sequence geometry with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-sequence-kernels.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-cleanup-groups.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare source coordinates, route mutations, and result projection with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-coordinate-stages.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-crosshatch.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          for stage in simplify tunnel swap straight-fallback balance cluster-branching trace-border reorder-duplicates shortcut; do
+            node tools/tala-pilot/check-source-crosshatch.mjs --stage "$stage" \
+              --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          done
+          node tools/tala-pilot/check-source-dejitter.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-graph-routing.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-ovg-router-constructor.mjs .tala-reference
+          node tools/tala-pilot/check-source-nested-route-budget.mjs .tala-reference
+          node tools/tala-pilot/check-source-route-search-exhaustion.mjs .tala-reference
+          node tools/tala-pilot/check-source-route-flavors.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-slingshot.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-route-caption.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-ovg-hierarchy.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-ovg-ports.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-projection.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-painter.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala target/debug/examples/tala_pilot
+      - name: Compare source tree caption fallback and channel nudge with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          native_tests=$(cargo test --locked -p ferrigura-tala --lib --no-run --message-format=json \
+            | jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "ferrigura_tala") | .executable')
+          node tools/tala-pilot/check-source-tree-caption-fallback.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-label-invariants.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-nudge-channels.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-refine-selected.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-corridor-rollback.mjs .tala-reference
+          node tools/tala-pilot/check-source-root-polish.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-ovg-resources.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-ovg-scale.mjs .tala-reference
+          node tools/tala-pilot/check-source-ovg-fastpath.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-ovg-index.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-ovg-storage.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-authoritative-routes.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-public-positioned.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-routing-snapshots.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-injected-route-index.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-standalone-table.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-post-route-atomicity.mjs .tala-reference "$native_tests"
+      - name: Compare all original source engine GraphJSON fixtures
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/check-source-pipeline-graph-corpus.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala \
+            "$RUNNER_TEMP/tala-source-engine-graph-corpus.json"
+          node tools/tala-pilot/check-source-benchmark-graphs.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare source graph JSON, clone ownership, and authored binding with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-graph-json.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-engine-graph-assertions.mjs .tala-reference
+          cargo test --locked -p ferrigura-tala engine_graph_assertion_
+          native_tests=$(cargo test --locked -p ferrigura-tala --lib --no-run --message-format=json \
+            | jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "ferrigura_tala") | .executable')
+          node tools/tala-pilot/check-source-clone-parity.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-placement-cost-cache.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-engine-route-telemetry.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-sort-image.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-combine-entities.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-memo-wrap.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-edge-state.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-engine-ovg-goldens.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-route-readiness.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-graph-hints.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-descendant-walk.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-preflight-bounds.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-bin-pack-rollback.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-topology-backing.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-candidate-movement.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-position-snapshots.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-nearest-between.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-topology-limit-text.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-scoring-remaining.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-optimizer-overlap-work.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-legacy-median.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-legacy-fill.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-sized-move.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-sized-swap.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-descendant-move.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-optimizer-unoccupied-scorer.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-compaction-cancellation.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-initial-reachability.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-near-owner.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-move-score-records.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-sizeless-center.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-gap-preflight.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-sized-swap.mjs --with-done .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-scoring-inline.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-edge-length-memo.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-compaction-snapshot.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-compaction-move-rollback.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-compaction-baselines.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-position-dedup.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-scoring-scratch.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-layout-scratch.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-routing-lifetime.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-route-search-index.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-abduction-pool.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-score-table.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-score-bookkeeping.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-transaction-release.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-sized-swap-cancel.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-no-search-move.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-move-scratch.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-routed-container-radius.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-placement-invariants.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-gap-replay.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-reset-projection.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-slice-sort.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-container-overlap.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-pairwise-overlap.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-node-contracts.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-step-grouping.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-objects.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-edges.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-peer-ring.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-positioned.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-sql-ports.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-seed-lifecycle.mjs .tala-reference
+          node tools/tala-pilot/check-source-board-alignment.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-board-leaf.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-board-continuation.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-fonts.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-paint.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-ordinary-routes.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-layout.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-labeled-lanes.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-disconnected-tables.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-fixed-tree-join.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-leaf-captions.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-narrow-step.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-tree-captions.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-canvas-captions.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-compound-decoration.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-hierarchy.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-loops.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-nested-sketch.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-decoration-geometry.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-pinned-hexagons.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-reciprocal-ends.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-reroute-label-geometry.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare source visibility builds and routed packing with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          probe=$(cargo test --locked -p ferrigura-tala --lib --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .target.name == "ferrigura_tala" and .profile.test and .executable).executable')
+          test -x "$probe"
+          for proof in ovg-hierarchy-build ovg-tree ovg-occupied-tree-port ovg-tree-alignment tree-annotations ovg-sweep ovg-post-sweep ovg-build selected-routes loop-routing; do
+            node "tools/tala-pilot/check-source-$proof.mjs" .tala-reference "$probe" >/dev/null
+          done
+          "$probe" source_ovg_storage_matches_pinned_go_post_sweep
+          for proof in membership geometry score stage; do
+            node "tools/tala-pilot/check-source-packing-$proof.mjs" .tala-reference "$probe" >/dev/null
+          done
+          node tools/tala-pilot/check-source-routed-packing.mjs .tala-reference "$probe" >/dev/null
+          node tools/tala-pilot/check-source-engine-packing.mjs .tala-reference "$probe"
+          diff -u tools/tala-pilot/fixtures/source-binpack-ordering.txt \
+            <(node tools/tala-pilot/check-source-binpack-ordering.mjs .tala-reference)
+      - name: Compare the complete native engine pipeline from measured Ferrigura inputs with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-first-edge-routing.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          for stage in straight-fallback cluster-branching shape-border reorder-duplicates label-placement; do
+            node tools/tala-pilot/check-source-first-edge-routing.mjs "--through-$stage" \
+              .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          done
+          for stage in label-placement nudge shortcut normalize; do
+            node tools/tala-pilot/check-source-first-edge-routing.mjs "--through-$stage" \
+              --measure-with target/debug/examples/tala_pilot \
+              .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          done
+      - name: Compare completed source scoring, seed selection, and projected geometry with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-completed-result.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-ordinary-seeds.mjs \
+            .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-compact-ranks.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-ordinary-seeds.mjs --compact \
+            .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare selected placement, routing, and handoff refinements with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-placement-axes.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-placement-axis-named.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-compound-candidate.mjs \
+            .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-compound-routes.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-routed-compound.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-branch-slots.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-loop-scope.mjs --source \
+            .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-handoffs.mjs \
+            .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-tree-captions.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-centered-branches.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-end-to-end.mjs --source-seed-trials --explicit-seeds \
+            --reference "$RUNNER_TEMP/tala-reference" --ferrigura target/debug/examples/tala_pilot \
+            --rust tools/tala-pilot/rust/target/debug/ferrigura-tala \
+            > "$RUNNER_TEMP/tala-source-seed-trials.json"
+      - name: Compare source positioned label placement and repair with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          for proof in positioned-preflight label-host place-labels; do
+            node "tools/tala-pilot/check-source-$proof.mjs" \
+              .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          done
+      - name: Compare source snapshot work limits and cancellation with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-topology-snapshot.mjs .tala-reference
+          native_tests=$(cargo test --locked -p ferrigura-tala --lib --no-run --message-format=json \
+            | jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "ferrigura_tala") | .executable')
+          node tools/tala-pilot/check-source-topology-charge.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-node-motion.mjs .tala-reference
+          node tools/tala-pilot/check-source-overlap.mjs .tala-reference
+          cargo test --locked -p ferrigura-tala layout_graph::source_views::overlap
+          cargo test --locked -p ferrigura-tala layout_graph::source_views::node_motion::tests
+          cargo test --locked -p ferrigura-tala layout_graph::source_views::snapshot::tests
+      - name: Compare source tree preprocessing and rollback with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-preprocess-trees.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-place-trees.mjs .tala-reference
+          cargo test --locked -p ferrigura-tala layout_graph::source_trees::placement::tests
+      - name: Compare source hierarchy discovery and assignment with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-hierarchy.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-fixed-hierarchy.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-hierarchy-owners.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-hierarchy-recompute.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare source cluster reset, near assignment, and herds with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-reset-clusters.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-cluster-discovery.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-assign-nears.mjs .tala-reference
+          node tools/tala-pilot/check-source-herds.mjs .tala-reference
+          cargo test --locked -p ferrigura-tala layout_graph::source_views::cluster_lifecycle::tests
+          cargo test --locked -p ferrigura-tala layout_graph::source_views::nears::tests
+          cargo test --locked -p ferrigura-tala layout_graph::source_views::herds::tests
+      - name: Compare source hub discovery and cancellation with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-hubs.mjs .tala-reference
+          node tools/tala-pilot/check-source-startup.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          cargo test --locked -p ferrigura-tala layout_graph::source_views::hubs::tests
+      - name: Compare the source stage order with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/check-source-stage-order.mjs \
+            "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-bodies-reference" \
+            tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare the source orthogonal placement driver with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-initial-placement.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-sizeless-fixed.mjs .tala-reference
+          cargo test --locked -p ferrigura-tala sizeless_fixed_origin_keeps_the_go_search_window_and_random_stream
+          node tools/tala-pilot/check-source-placement-transaction.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-stable-transactions.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-orthogonal.mjs \
+            "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-sizeless-reference" \
+            tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-flow.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-node-symmetry.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare source child placement views with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-placement-hierarchy.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-place-ownership.mjs .tala-reference
+          cargo test --locked -p ferrigura-tala source_engine::placement_controller::ownership
+          node tools/tala-pilot/check-source-common-uncle-scopes.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-container-direct.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-optimizer-geometry.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          probe=$(cargo test --locked -p ferrigura-tala --lib --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .target.name == "ferrigura_tala" and .profile.test and .executable).executable')
+          test -x "$probe"
+          node tools/tala-pilot/check-source-transaction-resource.mjs .tala-reference "$probe"
+          node tools/tala-pilot/check-source-transaction-semantics.mjs .tala-reference "$probe"
+          node tools/tala-pilot/check-source-overlap-regression.mjs .tala-reference "$probe"
+          node tools/tala-pilot/check-source-sizeless-optimizer.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala "$probe"
+          node tools/tala-pilot/check-source-score-sweep.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-sized-optimizer.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-transition-compaction.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-container-orientation.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare recursive compound placement, graph order, and Dejitter with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |
@@ -292,11 +786,6 @@ jobs:
           node tools/tala-pilot/check-selected-orientation.mjs \
             "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-orientation-reference" \
             tools/tala-pilot/rust/target/debug/ferrigura-tala
-      - name: Require a passing Rust counterpart for every upstream correctness test
-        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
-        run: |
-          node tools/tala-pilot/check-upstream-tests.mjs \
-            --d2 .tala-reference --json --verify --require-complete > "$RUNNER_TEMP/tala-tests.json"
       - name: Compare selected loop clearance and collision identities with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |
@@ -348,5 +837,5 @@ jobs:
         with:
           name: tala-parity-${{ matrix.architecture }}
           path: |
-            ${{ runner.temp }}/tala-tests.json
             ${{ runner.temp }}/tala-flowcharts.json
+            ${{ runner.temp }}/tala-source-seed-trials.json

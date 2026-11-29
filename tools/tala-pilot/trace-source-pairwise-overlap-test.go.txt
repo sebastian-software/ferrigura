@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package layoutgraph
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+)
+
+func emitFerriguraOverlapRows(count int, set *existingOverlapSet) {
+	for _, node := range set.nodes {
+		ids := make([]EntityID, 0, len(set.near[set.indexOf(node)]))
+		for _, other := range set.near[set.indexOf(node)] {
+			ids = append(ids, set.nodes[other].ID)
+		}
+		slices.Sort(ids)
+		encoded, err := json.Marshal(ids)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("FERRIGURA_OVERLAP_ROWS %d %d %s\n", count, node.ID, encoded)
+	}
+}

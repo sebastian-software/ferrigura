@@ -58,9 +58,9 @@ pub(super) fn graph_with_bodies(
 // D2 internal/placement/cluster_optimization_test.go and
 // cluster_optimization_atomicity_test.go share these two measured members.
 fn cluster_flip_fixture(
-    desired: crate::layout_graph::leaf_clusters::Arrangement,
+    desired: crate::layout_graph::Arrangement,
 ) -> (ClusterRefinement, Vec<Option<ClusterLink>>) {
-    use crate::layout_graph::leaf_clusters::Arrangement;
+    use crate::layout_graph::Arrangement;
 
     let members = [0.0, 220.0]
         .into_iter()
@@ -184,7 +184,7 @@ fn compound_alignment_retains_the_first_peer_weight_after_gap_normalization() {
         [1224.0, 1112.0, 82.0, 50.0],
         [1060.0, 1148.0, 82.0, 50.0],
     ];
-    let bodies = crate::layout_graph::compound_routing_bodies(&graph, 3).unwrap();
+    let bodies = crate::layout_graph::pilot::compound_routing_bodies(&graph, 3).unwrap();
     assert_eq!(bodies.len(), expected.len());
     for ((body, input), coordinates) in bodies.iter().zip(&graph.nodes).zip(expected) {
         assert_eq!(body.id, input.id);
@@ -194,7 +194,7 @@ fn compound_alignment_retains_the_first_peer_weight_after_gap_normalization() {
 
 #[test]
 fn flip_clusters_gap_reduce() {
-    use crate::layout_graph::leaf_clusters::Arrangement;
+    use crate::layout_graph::Arrangement;
 
     let (graph, bodies, order) = graph_with_bodies(&CLUSTER_FLIP_POSITIONS, &CLUSTER_FLIP_EDGES);
     let mut stage = Refinement::new(
@@ -233,7 +233,7 @@ fn flip_clusters_gap_reduce() {
 
 #[test]
 fn optimize_clusters_rejected_flip_retains_desired_arrangement() {
-    use crate::layout_graph::leaf_clusters::Arrangement;
+    use crate::layout_graph::Arrangement;
 
     let positions = [
         CLUSTER_FLIP_POSITIONS.as_slice(),

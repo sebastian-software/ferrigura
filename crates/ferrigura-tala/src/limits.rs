@@ -3,8 +3,10 @@
 
 use std::fmt;
 
+use crate::context::Cancelled;
+pub use crate::context::{CancelReason, Cancellation};
+
 mod optimization;
-pub(crate) mod scoring;
 mod sort;
 pub use optimization::{
     MAX_OPTIMIZATION_WORK_UNITS, OptimizationError, OptimizationErrorKind, OptimizationWorkGuard,
@@ -19,38 +21,6 @@ pub const MAX_PLACE_TREES_WORK_UNITS: i64 = 68_000_000;
 pub const MAX_BIN_PACK_WORK_UNITS: i64 = 1_000_000_000;
 pub(crate) const MAX_TOPOLOGY_DEPTH: usize = 256;
 pub(crate) const MAX_POSITIONED_ROUTE_POINTS: usize = 1_000_000;
-
-/// Cancellation can be signalled directly or exposed only by an error poll.
-#[derive(Clone, Copy)]
-pub enum Cancellation<'a> {
-    None,
-    Signal(&'a dyn Fn() -> Option<CancelReason>),
-    Poll(&'a dyn Fn() -> Option<CancelReason>),
-}
-
-impl Cancellation<'_> {
-    fn reason(self) -> Option<CancelReason> {
-        match self {
-            Self::None => None,
-            Self::Signal(error) | Self::Poll(error) => error(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CancelReason {
-    Cancelled,
-    DeadlineExceeded,
-}
-
-impl fmt::Display for CancelReason {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        out.write_str(match self {
-            Self::Cancelled => "context canceled",
-            Self::DeadlineExceeded => "context deadline exceeded",
-        })
-    }
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorkErrorKind {
@@ -98,6 +68,13 @@ impl fmt::Display for WorkError {
 impl std::error::Error for WorkError {}
 
 impl WorkError {
+    pub(crate) fn from_cancellation(cancelled: Cancelled) -> Self {
+        Self {
+            location: cancelled.location,
+            kind: WorkErrorKind::Cancelled(cancelled.reason),
+        }
+    }
+
     pub(crate) fn into_layout_error(self) -> crate::Error {
         use crate::Error;
         match self.kind {
@@ -111,6 +88,7 @@ impl WorkError {
 }
 
 /// Signed work accounting for one complete solver operation.
+#[derive(Clone)]
 pub struct WorkGuard<'a> {
     cancellation: Cancellation<'a>,
     location: &'static str,
@@ -232,6 +210,10 @@ impl<'a> WorkGuard<'a> {
             self.check()?;
         }
         Ok(())
+    }
+
+    pub(crate) const fn cancellation(&self) -> Cancellation<'a> {
+        self.cancellation
     }
 
     /// Checks cancellation without changing the work count.

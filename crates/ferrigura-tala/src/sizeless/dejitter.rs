@@ -1,41 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from pinned D2 TALA: internal/placement/{dejitter,tuning}.go.
 
-use super::compaction::Axis;
 use super::measured::MeasuredComponent;
-use super::refinement::{Compound, cell_size, exact_overlap};
+use super::refinement::{Compound, cell_size};
 use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, loop_reservations, overlaps_at};
 use super::{MAX_OPTIMIZATION_WORK, Work, order_ranks};
-use crate::layout_graph::{Component, CompoundRoutingOrder, LayoutGraph};
+use crate::layout_graph::geometry::{RouteEndpoint, exact_overlap};
+use crate::layout_graph::route_jitter::{ShiftAxis as Axis, flips, jitter, padded_shift};
+use crate::layout_graph::{Component, LayoutGraph, pilot::CompoundRoutingOrder};
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
-
-const JITTER_THRESHOLD: f64 = 80.0;
-const SIGN_FLIP_PADDING: f64 = 5.0;
-
-#[derive(Clone, Copy)]
-struct Endpoint {
-    edge: usize,
-    reverse: bool,
-}
-
-impl Endpoint {
-    fn index(self, length: usize, offset: usize) -> usize {
-        if self.reverse {
-            length - 1 - offset
-        } else {
-            offset
-        }
-    }
-
-    fn point(self, path: &[Point], offset: usize) -> Point {
-        path[self.index(path.len(), offset)]
-    }
-
-    fn nearest(self, path: &[Point]) -> [Point; 2] {
-        [self.point(path, 0), self.point(path, 1)]
-    }
-}
 
 /// Runs the node adjustment between the first and second routing passes.
 /// Geometry is committed together if the complete stage succeeds.
@@ -228,14 +202,14 @@ fn adjust_routes(
         if first >= nodes.len() || last >= nodes.len() {
             return Err(Error::InvalidGraph);
         }
-        adjacent[first].push(Endpoint {
+        adjacent[first].push(RouteEndpoint {
             edge,
             reverse: false,
         });
         // A self-loop is one incident edge. D2 prefers its source port
         // when both endpoints share this node.
         if first != last {
-            adjacent[last].push(Endpoint {
+            adjacent[last].push(RouteEndpoint {
                 edge,
                 reverse: true,
             });
@@ -245,7 +219,7 @@ fn adjust_routes(
         for (node, incident) in ordered_incidence.iter().enumerate() {
             adjacent[node] = incident
                 .iter()
-                .map(|&edge| Endpoint {
+                .map(|&edge| RouteEndpoint {
                     edge,
                     reverse: owners[edge][0] != node,
                 })
@@ -330,7 +304,7 @@ struct Workspace<'a> {
 }
 
 struct Update {
-    endpoint: Endpoint,
+    endpoint: RouteEndpoint,
     port: Point,
     bend: Point,
 }
@@ -339,24 +313,20 @@ impl Workspace<'_> {
     fn propose(
         &mut self,
         node: usize,
-        current: Endpoint,
-        adjacent: &[Endpoint],
+        current: RouteEndpoint,
+        adjacent: &[RouteEndpoint],
         axis: Axis,
         delta: f64,
     ) -> Result<Option<Vec<Update>>, Error> {
-        let padded_delta = if delta < 0.0 {
-            delta - SIGN_FLIP_PADDING
-        } else {
-            delta + SIGN_FLIP_PADDING
-        };
+        let padded_delta = padded_shift(delta);
         let mut updates = Vec::with_capacity(adjacent.len());
         for &endpoint in adjacent {
             self.work.add(1)?;
             let path = &self.paths[endpoint.edge];
             let [port, bend] = endpoint.nearest(path);
-            let tangent = coordinate(axis, port) == coordinate(axis, bend);
+            let tangent = axis.is_tangent(port, bend);
             let diagonal = path.len() == 2 && port.x != bend.x && port.y != bend.y;
-            let shifted_port = shifted(axis, port, delta);
+            let shifted_port = axis.shifted(port, delta);
             if diagonal {
                 updates.push(Update {
                     endpoint,
@@ -369,7 +339,7 @@ impl Workspace<'_> {
                 return Ok(None);
             }
             let shifted_bend = if tangent {
-                shifted(axis, bend, delta)
+                axis.shifted(bend, delta)
             } else {
                 bend
             };
@@ -381,8 +351,8 @@ impl Workspace<'_> {
             };
             if (!tangent || endpoint.edge != current.edge)
                 && flips(
-                    coordinate(axis, before),
-                    coordinate(axis, pivot),
+                    axis.coordinate(before),
+                    axis.coordinate(pivot),
                     padded_delta,
                 )
             {
@@ -525,7 +495,7 @@ impl Workspace<'_> {
         Ok(true)
     }
 
-    fn apply(&mut self, current: Endpoint, updates: Vec<Update>) {
+    fn apply(&mut self, current: RouteEndpoint, updates: Vec<Update>) {
         for Update {
             endpoint,
             port,
@@ -539,56 +509,8 @@ impl Workspace<'_> {
             path[second] = bend;
         }
         let path = &mut self.paths[current.edge];
-        let first_bend = current.index(path.len(), if current.reverse { 2 } else { 1 });
-        path.drain(first_bend..first_bend + 2);
+        current.remove_bends(path);
     }
-}
-
-fn jitter(endpoint: Endpoint, path: &[Point]) -> Option<(Axis, f64)> {
-    if path.len() < 4 {
-        return None;
-    }
-    let [port, first, second, ahead] = [0, 1, 2, 3].map(|i| endpoint.point(path, i));
-    let dx = second.x - first.x;
-    let dy = second.y - first.y;
-    if (dx * dx + dy * dy).sqrt() > JITTER_THRESHOLD {
-        return None;
-    }
-    let axis = if first.y == second.y {
-        Axis::Horizontal
-    } else {
-        Axis::Vertical
-    };
-    let across = axis.opposite();
-    let (start, end, lane) = (
-        coordinate(across, port),
-        coordinate(across, ahead),
-        coordinate(across, first),
-    );
-    if (start > lane && end > lane) || (start < lane && end < lane) {
-        return None;
-    }
-    let delta = coordinate(axis, second) - coordinate(axis, first);
-    (delta != 0.0).then(|| (axis, delta.round()))
-}
-
-fn coordinate(axis: Axis, point: Point) -> f64 {
-    match axis {
-        Axis::Horizontal => point.x,
-        Axis::Vertical => point.y,
-    }
-}
-
-fn shifted(axis: Axis, mut point: Point, delta: f64) -> Point {
-    match axis {
-        Axis::Horizontal => point.x += delta,
-        Axis::Vertical => point.y += delta,
-    }
-    point
-}
-
-fn flips(before: f64, pivot: f64, delta: f64) -> bool {
-    (before < pivot && before + delta > pivot) || (before > pivot && before + delta < pivot)
 }
 
 #[cfg(test)]

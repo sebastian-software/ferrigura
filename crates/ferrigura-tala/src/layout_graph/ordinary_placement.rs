@@ -9,11 +9,11 @@ use serde::Serialize;
 use super::cluster_workspace::{Capture, ClusterWorkspace};
 use super::leaf_clusters::Endpoint;
 use super::ordinary_trees::{TreeAttachment, place_ordinary_trees};
-use super::{Direction, LayoutGraph, Shape};
+use super::{Appearance, Direction, LayoutGraph, RoutingCluster, Shape};
 use crate::go_rand::GoRand;
 use crate::ovg_seed::flat_search::{
-    Appearance, BranchTopology, FixedPath, FlatSearch, MaterializedRoute, OrdinaryEdge,
-    RoutingCluster, Weights, fix_cluster_edge_branching,
+    BranchTopology, FixedPath, FlatSearch, MaterializedRoute, OrdinaryEdge, Weights,
+    fix_cluster_edge_branching,
 };
 use crate::ovg_seed::{LinkedVisibility, rectangular_grouped_visibility, tree_routes};
 use crate::route_output::Anchor;

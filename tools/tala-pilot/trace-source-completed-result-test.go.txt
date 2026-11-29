@@ -1,0 +1,452 @@
+// SPDX-License-Identifier: MPL-2.0
+package d2talalayout
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/grouping"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+type proofSeedNode struct {
+	ID         int64             `json:"id"`
+	Parent     *int              `json:"parent,omitempty"`
+	Size       [2]float64        `json:"size"`
+	Position   *geo.Point        `json:"position"`
+	Fixed      *geo.Point        `json:"fixed,omitempty"`
+	Shape      string            `json:"shape,omitempty"`
+	Is3D       bool              `json:"is3d,omitempty"`
+	IsMultiple bool              `json:"isMultiple,omitempty"`
+	Label      *proofSeedCaption `json:"label,omitempty"`
+	Icon       *int8             `json:"icon,omitempty"`
+}
+
+type proofSeedCaption struct {
+	Size     [2]float64 `json:"size"`
+	Position int8       `json:"position"`
+	Fixed    bool       `json:"fixed"`
+}
+
+type proofSeedEdgeLabel struct {
+	Size       [2]float64 `json:"size"`
+	Anchor     string     `json:"anchor"`
+	Percentage float64    `json:"percentage"`
+}
+
+type proofSeedEdge struct {
+	Endpoints         [2]int              `json:"endpoints"`
+	Points            []geo.Point         `json:"points"`
+	Label             *proofSeedEdgeLabel `json:"label,omitempty"`
+	EndpointLabels    [2]*[2]float64      `json:"endpointLabels"`
+	Arrowheads        *[2]string          `json:"arrowheads,omitempty"`
+	ReversedForLayout bool                `json:"reversedForLayout,omitempty"`
+}
+
+type proofSeedView struct {
+	Nodes []int `json:"nodes"`
+	Edges []int `json:"edges"`
+}
+
+type proofSeedGraph struct {
+	Nodes      []proofSeedNode `json:"nodes"`
+	Edges      []proofSeedEdge `json:"edges"`
+	Master     proofSeedView   `json:"master"`
+	Components []struct{}      `json:"components"`
+	Obstacles  []struct{}      `json:"obstacles"`
+}
+
+type proofSeedContext struct {
+	context.Context
+	polls, cancelAt int
+	used, limit     int64
+}
+
+func (ctx *proofSeedContext) Err() error {
+	ctx.polls++
+	if ctx.cancelAt != 0 && ctx.polls >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func (ctx *proofSeedContext) PilotEvaluationLimit() int64 { return ctx.limit }
+
+func (ctx *proofSeedContext) PilotEvaluationObserve(work int64) { ctx.used = work }
+
+func TestPilotSourceCompletedSeedResult(t *testing.T) {
+	pt := func(x, y float64) geo.Point { return geo.Point{X: x, Y: y} }
+	node := func(id int64, x, y, w, h float64, kind string) proofSeedNode {
+		return proofSeedNode{ID: id, Position: geo.NewPoint(x, y), Size: [2]float64{w, h}, Shape: kind}
+	}
+	edge := func(from, to int, points ...geo.Point) proofSeedEdge {
+		return proofSeedEdge{Endpoints: [2]int{from, to}, Points: append([]geo.Point{}, points...)}
+	}
+	fixture := func(nodes []proofSeedNode, edges ...proofSeedEdge) proofSeedGraph {
+		g := proofSeedGraph{Nodes: nodes, Edges: append([]proofSeedEdge{}, edges...), Master: proofSeedView{Nodes: []int{}, Edges: []int{}}, Components: []struct{}{}, Obstacles: []struct{}{}}
+		for i := range nodes {
+			g.Master.Nodes = append(g.Master.Nodes, i)
+		}
+		for i := range edges {
+			g.Master.Edges = append(g.Master.Edges, i)
+		}
+		return g
+	}
+	base := func() proofSeedGraph {
+		g := fixture(
+			[]proofSeedNode{node(3, 0, 0, 100, 100, shape.SQUARE_TYPE), node(7, 300.25, 0, 100, 100, shape.SQUARE_TYPE)},
+			edge(0, 1, pt(100, 45), pt(300.25, 50)),
+		)
+		g.Edges[0].Label = &proofSeedEdgeLabel{Size: [2]float64{31, 15}, Anchor: "UNLOCKED_TOP", Percentage: 0.43}
+		return g
+	}
+	dense := 0
+	run := func(name string, original, actual proofSeedGraph, mutation string, limit int64, cancelAt int) (string, int, int64) {
+		t.Helper()
+		inputGraph, resultGraph := original.graph(), actual.graph()
+		for _, graph := range []*layoutgraph.Graph{inputGraph, resultGraph} {
+			for i := 0; i < dense; i++ {
+				edge := graph.Connect(graph.Nodes[0], graph.Nodes[1])
+				edge.ID = layoutgraph.EntityID(i + 1)
+				edge.Points = []*geo.Point{geo.NewPoint(0, float64(i)), geo.NewPoint(100, float64(i+1))}
+			}
+		}
+		mutateProofSeed(t, resultGraph, mutation)
+		ctx := &proofSeedContext{Context: context.Background(), limit: limit, cancelAt: cancelAt}
+		result, err := evaluateSeedResult(ctx, seedInput{graph: inputGraph}, resultGraph)
+		status := "ok"
+		var score *[2]string
+		missing := []int64{}
+		switch {
+		case errors.Is(err, context.Canceled):
+			status = "cancelled"
+		case err != nil && strings.Contains(err.Error(), "work exceeds limit"):
+			status = "limit"
+		case err != nil:
+			status = "invalid"
+		default:
+			bits := func(x float64) string { return fmt.Sprintf("%016x", math.Float64bits(x)) }
+			score = &[2]string{bits(result.score.penalty), bits(result.score.area)}
+			for id := range result.sequenceEdges {
+				missing = append(missing, int64(id))
+			}
+			slices.Sort(missing)
+		}
+		record := map[string]any{
+			"name": name, "input": map[string]any{"original": original, "actual": actual, "mutation": mutation, "limit": limit, "cancelAt": cancelAt, "dense": dense},
+			"expected": map[string]any{"status": status, "polls": ctx.polls, "used": ctx.used, "score": score, "consumedSequenceEdges": missing},
+		}
+		// validateTopology iterates a Go map of edge IDs. If exactly one of
+		// two IDs causes rejection, the source checks it first or second.
+		missingMapEntry := status == "invalid" && len(original.Edges) == 2 &&
+			strings.Contains(err.Error(), "result is missing edge ID")
+		if missingMapEntry {
+			seen := map[int]bool{ctx.polls: true}
+			for i := 0; i < 128 && len(seen) < 2; i++ {
+				repeat := &proofSeedContext{Context: context.Background(), limit: limit}
+				_, retryErr := evaluateSeedResult(repeat, seedInput{graph: inputGraph}, resultGraph)
+				if retryErr == nil || !strings.Contains(retryErr.Error(), "result is missing edge ID") {
+					t.Fatalf("%s changed validation error on retry: %v", name, retryErr)
+				}
+				seen[repeat.polls] = true
+			}
+			polls := make([]int, 0, 2)
+			for next := range seen {
+				polls = append(polls, next)
+			}
+			slices.Sort(polls)
+			if len(polls) != 2 || polls[1] != polls[0]+1 {
+				t.Fatalf("%s: expected both source map entry orders, got %v", name, polls)
+			}
+			record["pollsAllowed"] = polls
+		}
+		out, marshalErr := json.Marshal(record)
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		fmt.Printf("TALA_SOURCE_COMPLETED_RESULT %s\n", out)
+		return status, ctx.polls, ctx.used
+	}
+	const max = 50_000_000
+	status, polls, used := run("ordered-seed-and-label", base(), base(), "", max, 0)
+	if status != "ok" || used == 0 {
+		t.Fatalf("valid source attempt: %s (%d)", status, used)
+	}
+	for i := 1; i <= polls; i++ {
+		run(fmt.Sprintf("cancel-at-%d", i), base(), base(), "", max, i)
+	}
+	for _, limit := range []int64{0, 1, 2, 7, used - 1, used, used + 1} {
+		run(fmt.Sprintf("evaluation-budget-%d", limit), base(), base(), "", limit, 0)
+	}
+	for _, mutation := range []string{
+		"node-nan", "width-zero", "missing-position", "route-nan", "route-absent", "route-out-of-range",
+		"label-fraction", "foreign-endpoint", "duplicate-node", "changed-endpoint", "changed-node-id",
+		"changed-edge-id", "changed-shape", "changed-direction", "changed-hierarchy", "changed-parent",
+		"changed-3d", "changed-multiple", "changed-fixed", "changed-desired", "changed-font", "changed-edge-arrow",
+		"changed-edge-style", "changed-edge-label", "changed-explicit", "changed-column", "changed-visibility", "unknown-omission",
+	} {
+		status, _, _ := run(mutation, base(), base(), mutation, max, 0)
+		if status != "invalid" {
+			t.Fatalf("%s accepted: %s", mutation, status)
+		}
+	}
+	run("cancellation-precedes-incomplete-route", base(), base(), "route-absent", max, 1)
+	run("empty-graph", fixture([]proofSeedNode{}), fixture([]proofSeedNode{}), "", max, 0)
+
+	dense = 7100
+	pair := fixture([]proofSeedNode{node(1, 0, 0, 20, 20, ""), node(2, 100, 100, 20, 20, "")})
+	denseStatus, _, denseUsed := run("derived-work-rejects-7100-edges", pair, pair, "", max, 0)
+	if denseStatus != "limit" || denseUsed != max+1 {
+		t.Fatalf("dense evaluation used %d (%s)", denseUsed, denseStatus)
+	}
+	dense = 0
+
+	sequence := func() proofSeedGraph {
+		return fixture([]proofSeedNode{
+			node(1, 0, 0, 40, 30, shape.STEP_TYPE), node(2, 60, 0, 40, 30, shape.STEP_TYPE), node(3, 145, 20, 40, 30, shape.SQUARE_TYPE),
+		}, edge(0, 1, pt(40, 15), pt(60, 15)), edge(1, 2, pt(100, 15), pt(145, 35)))
+	}
+	for _, mutation := range []string{
+		"sequence-omit", "sequence-present", "sequence-wrong-order", "sequence-repeat-member",
+		"sequence-foreign-member", "sequence-changed-explicit", "sequence-missing-ordinary",
+		"sequence-unexpected-edge", "sequence-duplicate-edge", "unknown-omission",
+	} {
+		status, _, _ := run(mutation, sequence(), sequence(), mutation, max, 0)
+		accept := mutation == "sequence-omit" || mutation == "sequence-present"
+		if (status == "ok") != accept {
+			t.Fatalf("%s has unexpected status %s", mutation, status)
+		}
+	}
+	fixed := func() proofSeedGraph {
+		g := fixture([]proofSeedNode{node(3, 40, -20, 140, 90, shape.SQUARE_TYPE)})
+		g.Nodes[0].Fixed = g.Nodes[0].Position.Copy()
+		return g
+	}
+	adjusted := fixed()
+	adjusted.Nodes[0].Size = [2]float64{100, 80}
+	adjusted.Nodes[0].Position = geo.NewPoint(0, 0)
+	run("fixed-metadata-unmodified-body-allowed", fixed(), adjusted, "", max, 0)
+
+	for i := 0; i < 20; i++ {
+		rng := rand.New(rand.NewSource(int64(i + 17)))
+		nodes := []proofSeedNode{
+			node(91, -180, -45, 270, 220, shape.SQUARE_TYPE), node(7, -145, -14, 114, 82, shape.DIAMOND_TYPE),
+			node(11, 10, 107, 61, 53, shape.CYLINDER_TYPE), node(33, 180, 120, 79, 65, shape.HEXAGON_TYPE),
+			node(24, 325, 85, 90, 55, shape.CALLOUT_TYPE),
+		}
+		nodes[1].Parent, nodes[2].Parent = new(0), new(0)
+		nodes[1].Label = &proofSeedCaption{Size: [2]float64{77, 29}, Position: int8(i%12 + 1)}
+		nodes[2].Label = &proofSeedCaption{Size: [2]float64{42, 17}, Position: 26}
+		nodes[3].Is3D = true
+		nodes[4].IsMultiple = i%2 == 0
+		nodes[3].Icon = new(int8(i%21 + 1))
+		nodes[4].Fixed = nodes[4].Position.Copy()
+		edges := []proofSeedEdge{
+			edge(1, 3, pt(-31, 14), pt(115, 14), pt(115, 145), pt(180, 145)),
+			edge(2, 4, pt(71, 130), pt(325, 103)),
+			edge(3, 3, pt(210, 121), pt(210, 78), pt(241, 78), pt(241, 121)),
+			edge(4, 1, pt(325, 126), pt(115, 126), pt(115, 14), pt(-31, 14)),
+		}
+		edges[0].Label = &proofSeedEdgeLabel{Size: [2]float64{40.7, 25.1}, Anchor: "UNLOCKED_TOP", Percentage: rng.Float64()}
+		edges[1].Label = &proofSeedEdgeLabel{Size: [2]float64{41, 26}, Anchor: "UNLOCKED_BOTTOM", Percentage: rng.Float64()}
+		edges[2].Label = &proofSeedEdgeLabel{Size: [2]float64{35, 18}, Anchor: "OUTSIDE_TOP_CENTER", Percentage: .5}
+		edges[3].EndpointLabels = [2]*[2]float64{&[2]float64{11, 9}, &[2]float64{21, 10}}
+		edges[3].ReversedForLayout = i%2 != 0
+		edges[3].Arrowheads = &[2]string{"none", "arrow"}
+		actual := fixture(nodes, edges...)
+		original := fixture(append([]proofSeedNode{}, nodes...), edges...)
+		original.Nodes[1].Label = &proofSeedCaption{Size: [2]float64{20, 5}, Position: 0}
+		original.Nodes[3].Icon = new(int8(0))
+		if i%3 == 0 {
+			slices.Reverse(actual.Master.Nodes)
+			slices.Reverse(actual.Master.Edges)
+		}
+		status, _, used := run(fmt.Sprintf("nested-route-caption-%d", i), original, actual, "", max, 0)
+		if status != "ok" {
+			t.Fatalf("nested label variant %d rejected: %s", i, status)
+		}
+		if i == 0 {
+			for _, limit := range []int64{63, 64, 127, 256, used - 1, used} {
+				run(fmt.Sprintf("nested-budget-%d", limit), original, actual, "", limit, 0)
+			}
+		}
+	}
+}
+
+func (input proofSeedGraph) graph() *layoutgraph.Graph {
+	g := layoutgraph.NewGraph()
+	nodes := make([]*layoutgraph.Node, len(input.Nodes))
+	edges := make([]*layoutgraph.Edge, len(input.Edges))
+	for i, n := range input.Nodes {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(n.ID), n.Size[0], n.Size[1])
+		node.TopLeft = n.Position.Copy()
+		if n.Fixed != nil {
+			node.FixedTopLeft = n.Fixed.Copy()
+		}
+		node.SetShape(n.Shape)
+		node.Is3D, node.IsMultiple = n.Is3D, n.IsMultiple
+		if n.Icon != nil {
+			node.Icon = &layoutgraph.Icon{Position: label.Position(*n.Icon)}
+		}
+		if n.Label != nil {
+			node.Label = &layoutgraph.Label{Text: "label", Width: n.Label.Size[0], Height: n.Label.Size[1], Position: label.Position(n.Label.Position)}
+			if n.Label.Fixed {
+				node.Label.FixPosition()
+			}
+		}
+		nodes[i] = node
+	}
+	for i, n := range input.Nodes {
+		var parent *layoutgraph.Node
+		if n.Parent != nil {
+			parent = nodes[*n.Parent]
+		}
+		g.AddNewNodeToContainer(parent, nodes[i])
+	}
+	for i, e := range input.Edges {
+		edge := g.Connect(nodes[e.Endpoints[0]], nodes[e.Endpoints[1]])
+		edge.ID = layoutgraph.EntityID(i + 1000)
+		for _, p := range e.Points {
+			edge.Points = append(edge.Points, p.Copy())
+		}
+		if e.Label != nil {
+			edge.Label = &layoutgraph.Label{Text: "label", Width: e.Label.Size[0], Height: e.Label.Size[1], Position: label.FromString(e.Label.Anchor)}
+			edge.LabelPercentage = e.Label.Percentage
+		}
+		for end, size := range e.EndpointLabels {
+			if size == nil {
+				continue
+			}
+			caption := &layoutgraph.Label{Width: size[0], Height: size[1]}
+			if end == 0 {
+				edge.SourceArrowheadLabel = caption
+			} else {
+				edge.TargetArrowheadLabel = caption
+			}
+		}
+		if e.Arrowheads != nil {
+			edge.SourceArrowhead, edge.TargetArrowhead = layoutgraph.Arrowhead(e.Arrowheads[0]), layoutgraph.Arrowhead(e.Arrowheads[1])
+		}
+		edge.ReversedForLayout = e.ReversedForLayout
+		edges[i] = edge
+	}
+	for i, slot := range input.Master.Nodes {
+		g.Nodes[i] = nodes[slot]
+	}
+	for i, slot := range input.Master.Edges {
+		g.Edges[i] = edges[slot]
+	}
+	return g
+}
+
+func mutateProofSeed(t *testing.T, graph *layoutgraph.Graph, mutation string) {
+	t.Helper()
+	switch mutation {
+	case "":
+	case "node-nan":
+		graph.Nodes[0].TopLeft.X = math.NaN()
+	case "width-zero":
+		graph.Nodes[0].Width = 0
+	case "missing-position":
+		graph.Nodes[0].TopLeft = nil
+	case "route-nan":
+		graph.Edges[0].Points[0].Y = math.Inf(1)
+	case "route-absent":
+		graph.Edges[0].Points = nil
+	case "route-out-of-range":
+		graph.Edges[0].Points[0].X = 1_000_000_001
+	case "label-fraction":
+		graph.Edges[0].LabelPercentage = math.NaN()
+	case "foreign-endpoint":
+		graph.Edges[0].From = nil
+	case "duplicate-node":
+		graph.Nodes[1].ID = graph.Nodes[0].ID
+	case "changed-endpoint":
+		graph.Edges[0].From = graph.Edges[0].To
+	case "changed-node-id":
+		graph.Nodes[0].ID += 100
+	case "changed-edge-id":
+		graph.Edges[0].ID += 100
+	case "changed-shape":
+		graph.Nodes[0].SetShape(shape.CIRCLE_TYPE)
+	case "changed-direction":
+		graph.Directions[nil] = geo.Left
+	case "changed-hierarchy":
+		graph.IsRootHierarchy = true
+	case "changed-parent":
+		graph.Nodes[0].Container = graph.Nodes[1]
+	case "changed-3d":
+		graph.Nodes[0].Is3D = true
+	case "changed-multiple":
+		graph.Nodes[0].IsMultiple = true
+	case "changed-fixed":
+		graph.Nodes[0].FixedTopLeft = geo.NewPoint(-19, 22)
+	case "changed-desired":
+		graph.Nodes[0].DesiredWidth = new(50.0)
+	case "changed-font":
+		graph.Nodes[0].FontSize = new(13)
+	case "changed-edge-arrow":
+		graph.Edges[0].SourceArrowhead, graph.Edges[0].TargetArrowhead = "diamond", "triangle"
+	case "changed-edge-style":
+		graph.Edges[0].Style.Stroke = &layoutgraph.StyleScalar{Value: "red"}
+	case "changed-edge-label":
+		graph.Edges[0].Label.Width += 2
+	case "changed-explicit":
+		graph.Edges[0].KeepExplicit = true
+	case "changed-column":
+		graph.Edges[0].FromTableColumnIndex = new(0)
+	case "changed-visibility":
+		graph.Edges[0].IsInvisible = true
+	case "unknown-omission":
+		graph.Disconnect(graph.Edges[0])
+	default:
+		if !strings.HasPrefix(mutation, "sequence-") {
+			t.Fatalf("unknown mutation %q", mutation)
+		}
+		first, ordinary := graph.Edges[0], graph.Edges[1]
+		if err := grouping.AddSequences(t.Context(), graph, rand.New(rand.NewSource(1))); err != nil {
+			t.Fatal(err)
+		}
+		grouping.Cleanup(graph)
+		switch mutation {
+		case "sequence-omit":
+		case "sequence-present", "sequence-changed-explicit":
+			edge := graph.Connect(first.From, first.To)
+			edge.ID, edge.Points = first.ID, first.Points
+			edge.KeepExplicit = mutation == "sequence-changed-explicit"
+		case "sequence-wrong-order", "sequence-repeat-member", "sequence-foreign-member":
+			for _, sequence := range graph.Sequences {
+				switch mutation {
+				case "sequence-wrong-order":
+					slices.Reverse(sequence.Nodes)
+				case "sequence-repeat-member":
+					sequence.Nodes[1] = sequence.Nodes[0]
+				case "sequence-foreign-member":
+					foreign := *sequence.Nodes[1]
+					sequence.Nodes[1] = &foreign
+				}
+			}
+		case "sequence-missing-ordinary":
+			graph.Disconnect(ordinary)
+		case "sequence-unexpected-edge", "sequence-duplicate-edge":
+			from, id := ordinary.From, ordinary.ID
+			if mutation == "sequence-unexpected-edge" {
+				from, id = first.From, id+100
+			}
+			edge := graph.Connect(from, ordinary.To)
+			edge.ID, edge.Points = id, ordinary.Points
+		default:
+			t.Fatalf("unknown sequence mutation %q", mutation)
+		}
+	}
+}

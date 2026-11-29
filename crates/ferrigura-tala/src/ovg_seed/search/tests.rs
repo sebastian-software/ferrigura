@@ -276,3 +276,103 @@ fn cancelled_weighted_transition_leaves_scratch_reusable() {
         }))
     );
 }
+
+#[test]
+fn source_best_route_checks_cancellation_before_reconstructing_the_path() {
+    use std::cell::Cell;
+
+    use crate::limits::{CancelReason, Cancellation};
+
+    let source = rectangle(0.0, 0.0);
+    let target = rectangle(100.0, 0.0);
+    let axes = ideal_turn_axes(&source, &target);
+    let turns = TurnPolicy {
+        axes: &axes,
+        cost: 0.0,
+        even_arranged_source_cluster: false,
+    };
+    let graph = graph(&[], &[]);
+    let visibility = VisibilityAdjacency::new(&graph).unwrap();
+    let scratch = SearchScratch::default();
+    let checks = Cell::new(0);
+    let cancelled = || {
+        checks.set(checks.get() + 1);
+        (checks.get() > 1).then_some(CancelReason::Cancelled)
+    };
+    let mut work = RouteSearchWork::new(120_000_000, Cancellation::Poll(&cancelled)).unwrap();
+    assert_eq!(
+        scratch.reconstruct(&visibility, [0, 1], &turns, &mut work),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(checks.get(), 2);
+    assert_eq!(work.used(), 0);
+}
+
+#[test]
+fn route_search_scratch_retains_only_bounded_native_buffers() {
+    let pool = RouteScratchPool::new();
+    for count in [
+        100,
+        MAX_POOLED_ROUTE_SEARCH_NODES,
+        MAX_POOLED_ROUTE_SEARCH_NODES + 1,
+    ] {
+        let mut scratch = SearchScratch::default();
+        let mut work = usize::MAX;
+        scratch.prepare(count, &mut work).unwrap();
+        let retainable = count <= MAX_POOLED_ROUTE_SEARCH_NODES;
+        assert_eq!(scratch.retainable(), retainable);
+        println!("TALA_SOURCE_ROUTING_BOUND {count} {}", scratch.retainable());
+        scratch.release(&pool);
+        assert_eq!(pool.take().arrivals.capacity() != 0, retainable);
+    }
+    let mut scratch = SearchScratch::default();
+    let mut work = usize::MAX;
+    scratch.prepare(10, &mut work).unwrap();
+    for id in 0..=MAX_POOLED_ROUTE_SEARCH_NODES {
+        scratch.queue.push(id, false, id as f64, &mut work).unwrap();
+    }
+    assert!(!scratch.retainable());
+    println!("TALA_SOURCE_ROUTING_BOUND queue {}", scratch.retainable());
+    scratch.release(&pool);
+    assert_eq!(pool.take().queue.storage(), 0);
+}
+
+#[test]
+fn route_search_scratch_release_resets_native_state_and_first_search_charge() {
+    let vertices = graph(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], &[[0, 1], [1, 2]]);
+    let adjacency = VisibilityAdjacency::new(&vertices).unwrap();
+    let turns = TurnPolicy {
+        axes: &[],
+        cost: 10.0,
+        even_arranged_source_cluster: false,
+    };
+    let pool = RouteScratchPool::new();
+    let mut scratch = pool.take();
+    let run = |scratch: &mut SearchScratch| {
+        let mut work = 5000;
+        let route = scratch
+            .find(&adjacency, [0, 2], &turns, &mut work, |_, _| Ok(Some(10.0)))
+            .unwrap();
+        (route, work)
+    };
+    let want = run(&mut scratch);
+    assert!(scratch.arrivals.iter().any(Option::is_some));
+    assert!(scratch.queue.has_live_entries());
+    let capacity = scratch.arrivals.capacity();
+    scratch.release(&pool);
+    let mut next = pool.take();
+    assert_eq!(next.arrivals.capacity(), capacity);
+    assert!(next.arrivals.is_empty());
+    assert!(next.touched.is_empty());
+    assert!(next.queue.is_empty());
+    assert!(!next.queue.has_live_entries());
+    assert_eq!(run(&mut next), want);
+    let id = next.queue.push(0, false, 800.0, &mut 100).unwrap();
+    next.release(&pool);
+    let mut next = pool.take();
+    assert_eq!(
+        next.queue.decrease(id, 0.0, &mut 100),
+        Err(Error::InvalidGraph)
+    );
+    assert_eq!(run(&mut next), want);
+}

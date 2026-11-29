@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/invariant"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func flavorWitnessBits(value float64) string {
+	return fmt.Sprintf("%016x", math.Float64bits(value))
+}
+
+func flavorWitnessDistance(value float64) string {
+	if math.IsNaN(value) {
+		return "nan"
+	}
+	return flavorWitnessBits(value)
+}
+
+func writeFlavorWitness(t *testing.T, name string, input, expected any) {
+	t.Helper()
+	encoded, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_ROUTE_FLAVORS " + string(encoded))
+}
+
+func TestPilotSourceRouteFlavors(t *testing.T) {
+	ordinary := []RouteGenerationFlavor{ShortestToLongest, LongestToShortest, Default}
+	order := func(name string, bodies [][4]float64, endpoints [][2]int, inputOrder, clustered, ranked []int, flavor RouteGenerationFlavor) {
+		t.Helper()
+		graph := layoutgraph.NewGraph()
+		nodes := []*layoutgraph.Node{}
+		geometry := [][4]string{}
+		for i, body := range bodies {
+			node := layoutgraph.NewNode(int64(i+1), body[2], body[3])
+			node.TopLeft = geo.NewPoint(body[0], body[1])
+			graph.AddNewNodeToContainer(nil, node)
+			nodes = append(nodes, node)
+			geometry = append(geometry, [4]string{flavorWitnessBits(body[0]), flavorWitnessBits(body[1]), flavorWitnessBits(body[2]), flavorWitnessBits(body[3])})
+		}
+		hierarchy := layoutgraph.NewHierarchy()
+		for _, i := range ranked {
+			nodes[i].Hierarchy = hierarchy
+		}
+		clusters := map[*layoutgraph.Node]struct{}{}
+		for _, i := range clustered {
+			clusters[nodes[i]] = struct{}{}
+		}
+		edges := []*layoutgraph.Edge{}
+		for i, pair := range endpoints {
+			edge := graph.Connect(nodes[pair[0]], nodes[pair[1]])
+			edge.ID = int64(i)
+			edges = append(edges, edge)
+		}
+		sorted := []*layoutgraph.Edge{}
+		distances := []string{}
+		for _, index := range inputOrder {
+			sorted = append(sorted, edges[index])
+			distances = append(distances, flavorWitnessDistance(edges[index].EuclideanDistance()))
+		}
+		sortEdges(flavor, sorted, clusters)
+		want := []int{}
+		for _, edge := range sorted {
+			want = append(want, int(edge.ID))
+		}
+		flavors := ordinary
+		if len(nodes) > 0 && nodes[0].Hierarchy != nil {
+			flavors = []RouteGenerationFlavor{TopDownLeftRight}
+		}
+		writeFlavorWitness(t, name,
+			map[string]any{"kind": "order", "nodes": geometry, "edges": endpoints, "order": inputOrder,
+				"clustered": append([]int{}, clustered...), "ranked": append([]int{}, ranked...), "flavor": flavor},
+			map[string]any{"flavors": flavors, "order": want, "distances": distances})
+	}
+	order("named-top-down-left-right",
+		[][4]float64{{0, 0, 1, 1}, {100, 0, 1, 1}, {0, 100, 1, 1}, {100, 100, 1, 1}, {100, 200, 1, 1}, {0, 200, 1, 1}},
+		[][2]int{{1, 2}, {0, 3}, {4, 3}, {0, 2}, {1, 3}, {5, 2}}, []int{0, 1, 2, 3, 4, 5}, nil, []int{0, 1, 2, 3, 4, 5}, TopDownLeftRight)
+	order("named-cluster-ties",
+		[][4]float64{{0, 0, 10, 10}, {100, 0, 10, 10}, {200, 0, 10, 10}},
+		[][2]int{{0, 1}, {0, 2}, {1, 2}}, []int{2, 1, 0}, []int{0}, nil, Default)
+	for _, flavor := range ordinary[:2] {
+		order("named-distance-ties-"+string(flavor),
+			[][4]float64{{0, 0, 10, 10}, {100, 0, 10, 10}}, [][2]int{{0, 1}, {0, 1}}, []int{1, 0}, nil, []int{1}, flavor)
+		order("named-nan-ties-"+string(flavor),
+			[][4]float64{{math.NaN(), 0, 10, 10}, {0, 0, 10, 10}, {100, 0, 10, 10}},
+			[][2]int{{0, 2}, {1, 2}}, []int{0, 1}, nil, nil, flavor)
+	}
+	random := rand.New(rand.NewSource(1885))
+	for _, count := range []int{19, 20, 21, 39, 40, 41, 79, 80, 81, 129, 167} {
+		for _, flavor := range []RouteGenerationFlavor{ShortestToLongest, LongestToShortest, Default, TopDownLeftRight} {
+			nodes := make([][4]float64, 16)
+			for i := range nodes {
+				nodes[i] = [4]float64{
+					float64(random.Intn(12000)-6000) / 37,
+					float64(random.Intn(4)) * 35.7,
+					float64(10+random.Intn(4000)) / 23,
+					float64(10+random.Intn(1000)) / 31,
+				}
+			}
+			nodes[6][0], nodes[9][1] = math.NaN(), math.NaN()
+			nodes[4][0], nodes[4][1] = nodes[5][0], nodes[5][1]
+			endpoints := make([][2]int, count)
+			indices := random.Perm(count)
+			for i := range endpoints {
+				endpoints[i] = [2]int{random.Intn(len(nodes)), random.Intn(len(nodes))}
+			}
+			order(fmt.Sprintf("source-symmerge-%d-%s", count, flavor), nodes, endpoints, indices, []int{1, 4, 7, 15}, []int{0, 2}, flavor)
+		}
+	}
+
+	type row struct {
+		Flavor   RouteGenerationFlavor `json:"flavor"`
+		ID       int                   `json:"id"`
+		Distance string                `json:"distance"`
+		Error    string                `json:"error,omitempty"`
+		Effect   string                `json:"effect,omitempty"`
+	}
+	record := func(flavor RouteGenerationFlavor, id int, distance float64, err, effect string) row {
+		return row{Flavor: flavor, ID: id, Distance: flavorWitnessBits(distance), Error: err, Effect: effect}
+	}
+	unsupported := errors.New("fixture unsupported")
+	parseErr := func(raw string) error {
+		switch raw {
+		case "aggregateLimit":
+			return fmt.Errorf("%w: fixtureAggregate", errRouteStageWorkLimit)
+		case "searchLimit":
+			return fmt.Errorf("%w: fixtureSearch", errRouteSearchWorkLimit)
+		case "invalid":
+			return layoutgraph.ErrInvalidCandidate
+		case "unsupported":
+			return unsupported
+		case "cancelled":
+			return context.Canceled
+		default:
+			return nil
+		}
+	}
+	errName := func(err error) any {
+		switch {
+		case err == nil:
+			return nil
+		case errors.Is(err, errRouteStageWorkLimit):
+			return "aggregateLimit"
+		case errors.Is(err, errRouteSearchWorkLimit):
+			return "searchLimit"
+		case errors.Is(err, unsupported):
+			return "unsupported"
+		case errors.Is(err, context.Canceled):
+			return "cancelled"
+		case errors.Is(err, invariant.ErrViolation):
+			return "noResponses"
+		default:
+			return "invalid"
+		}
+	}
+	responses := func(name string, declared []RouteGenerationFlavor, fallback bool, rows ...row) {
+		t.Helper()
+		options := []GenerateRouteResponse{}
+		effects := map[int]string{}
+		for _, input := range rows {
+			var bits uint64
+			if _, err := fmt.Sscanf(input.Distance, "%x", &bits); err != nil {
+				t.Fatal(err)
+			}
+			error := parseErr(input.Error)
+			if fallback && errors.Is(error, errRouteSearchWorkLimit) {
+				continue
+			}
+			route := &Route{GEdge: &layoutgraph.Edge{ID: int64(input.ID)}}
+			options = append(options, GenerateRouteResponse{Flavor: input.Flavor, Distance: math.Float64frombits(bits), Err: error, Routes: []*Route{route}})
+			effects[input.ID] = input.Effect
+		}
+		successful := map[RouteGenerationFlavor]GenerateRouteResponse{}
+		var err error
+		if len(options) > 0 || !fallback {
+			successful, err = successfulRouteFlavorResponses(options)
+		}
+		var winner any
+		visits := []int{}
+		type output struct {
+			flavor   string
+			id       int
+			distance string
+		}
+		selected := []output{}
+		for flavor, entry := range successful {
+			selected = append(selected, output{string(flavor), int(entry.Routes[0].GEdge.ID), flavorWitnessDistance(entry.Distance)})
+		}
+		slices.SortFunc(selected, func(a, b output) int {
+			if a.flavor < b.flavor {
+				return -1
+			}
+			if a.flavor > b.flavor {
+				return 1
+			}
+			return 0
+		})
+		successes := [][3]any{}
+		for _, record := range selected {
+			successes = append(successes, [3]any{record.flavor, record.id, record.distance})
+		}
+		if err == nil {
+			least := math.Inf(1)
+			for _, flavor := range declared {
+				entry, has := successful[flavor]
+				if !has || geo.PrecisionCompare(entry.Distance, least, geo.PRECISION) >= 0 {
+					continue
+				}
+				id := int(entry.Routes[0].GEdge.ID)
+				visits = append(visits, id)
+				switch effects[id] {
+				case "reject":
+					continue
+				case "error":
+					err = layoutgraph.ErrInvalidCandidate
+					winner = nil
+				default:
+					least, winner = entry.Distance, flavor
+				}
+				if err != nil {
+					break
+				}
+			}
+		}
+		writeFlavorWitness(t, name,
+			map[string]any{"kind": "responses", "declared": declared, "responses": append([]row{}, rows...), "optionalTreeFallback": fallback},
+			map[string]any{"error": errName(err), "visits": visits, "winner": winner, "successful": successes})
+	}
+	short, long, plain := ShortestToLongest, LongestToShortest, Default
+	responses("no responses", ordinary, false)
+	responses("named ordinary error allows alternate success", ordinary, false, record(short, 1, 0, "invalid", ""), record(long, 2, 42, "", ""), record(plain, 3, 42, "", ""))
+	responses("named aggregate failure rejects otherwise successful flavors", ordinary, false, record(short, 1, 0, "aggregateLimit", ""), record(long, 2, 42, "", ""), record(plain, 3, 43, "", ""))
+	responses("aggregate limit after successful flavor remains fatal", ordinary, false, record(long, 2, 42, "", ""), record(short, 1, 0, "aggregateLimit", ""))
+	responses("first failure wins in provided worker order", ordinary, false, record(short, 1, 0, "unsupported", ""), record(long, 2, 0, "cancelled", ""), record(plain, 3, 0, "invalid", ""))
+	responses("declared ties ignore response completion order", ordinary, false, record(plain, 3, 42, "", ""), record(long, 2, 42, "", ""), record(short, 1, 42, "", ""))
+	responses("a later successful duplicate replaces an earlier one", ordinary, false, record(short, 1, 0, "", ""), record(short, 2, 43, "", ""), record(plain, 3, 42, "", ""))
+	responses("a later ordinary failed duplicate retains earlier success", ordinary, false, record(short, 1, 41, "", ""), record(short, 2, 0, "invalid", ""), record(plain, 3, 42, "", ""))
+	responses("optional independent search budget can use intact tree", ordinary, true, record(short, 1, 0, "searchLimit", ""), record(long, 2, 0, "searchLimit", ""))
+	responses("optional tree still rejects aggregate budget", ordinary, true, record(short, 1, 0, "searchLimit", ""), record(long, 2, 0, "aggregateLimit", ""))
+	responses("optional tree still rejects an unexpected candidate error", ordinary, true, record(short, 1, 0, "searchLimit", ""), record(long, 2, 0, "unsupported", ""))
+	responses("normal empty outcome has no finite winner", ordinary, false, record(short, 1, math.NaN(), "", ""), record(long, 2, math.Inf(1), "", ""))
+	responses("negative infinity remains an admissible winner", ordinary, false, record(short, 1, math.Inf(1), "", ""), record(long, 2, math.Inf(-1), "", ""), record(plain, 3, 42, "", "error"))
+	responses("caption rejections do not install a new best threshold", ordinary, true, record(short, 1, 10, "", "reject"), record(plain, 3, 30, "", ""), record(long, 2, 20, "", ""))
+	responses("caption failures are ignored for an uncompetitive candidate", ordinary, true, record(short, 1, 10, "", ""), record(long, 2, 11, "", "error"), record(plain, 3, 10-geo.PRECISION/2, "", "error"))
+	responses("competitive caption failure propagates", ordinary, true, record(short, 1, 10, "", ""), record(long, 2, 9, "", "error"), record(plain, 3, 8, "", ""))
+	for i, offset := range []float64{geo.PRECISION, math.Nextafter(geo.PRECISION, 0), math.Nextafter(geo.PRECISION, 1), 0, -geo.PRECISION} {
+		responses(fmt.Sprintf("strict score tolerance %d", i), ordinary, false, record(short, 1, 0, "", ""), record(long, 2, -offset, "", ""), record(plain, 3, 1, "", ""))
+	}
+}

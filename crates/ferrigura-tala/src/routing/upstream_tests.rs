@@ -2,8 +2,9 @@
 // D2 TALA b463ea5, internal/routing/loop_router{,_correctness}_test.go.
 
 use super::*;
+use crate::layout_graph::Appearance;
 use crate::ovg_seed::flat_search::{
-    Appearance, FixedLoop, FlatSearch, Flavor, OrdinaryEdge, RouteStrategy, Weights,
+    FixedLoop, FlatSearch, Flavor, OrdinaryEdge, RouteStrategy, Weights,
 };
 use crate::ovg_seed::rectangular_linked_visibility;
 

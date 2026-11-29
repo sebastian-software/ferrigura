@@ -7,6 +7,12 @@ import { join, resolve } from 'node:path';
 const [sourceRoot, output, mode = 'normalization'] = process.argv.slice(2);
 const modes = {
   normalization: ['internal/engine/pipeline.go', 'pipeline-overlay.go', traceNormalization],
+  'ordinary-seeds': ['layout.go', 'ordinary-seeds-overlay.go', traceOrdinarySeeds],
+  'first-edge-routing': [
+    'internal/engine/pipeline.go',
+    'first-edge-routing-overlay.go',
+    traceFirstEdgeRouting,
+  ],
   'ovg-seed': ['internal/routing/ovg.go', 'ovg-overlay.go', traceOvgSeed],
   'compound-ovg-seed': ['internal/routing/ovg.go', 'compound-ovg-overlay.go', traceCompoundOvgSeed],
   'sizeless-placement': [
@@ -99,6 +105,20 @@ if (mode === 'sizeless-placement' || mode === 'compound-placement') {
   execFileSync('gofmt', ['-w', tracedOptimizer]);
   replace[optimizer] = tracedOptimizer;
 }
+if (mode === 'first-edge-routing') {
+  const coordinator = join(root, 'd2layouts/d2talalayout/internal/routing/coordinator.go');
+  const traced = join(dest, 'first-edge-routing-selection-overlay.go');
+  const helpers = await readFile(
+    new URL('trace-first-edge-routing-selection.go.txt', import.meta.url),
+    'utf8'
+  );
+  await writeFile(
+    traced,
+    traceFirstEdgeSelection(await readFile(coordinator, 'utf8')) + '\n' + helpers
+  );
+  execFileSync('gofmt', ['-w', traced]);
+  replace[coordinator] = traced;
+}
 if (mode === 'tree-routing') {
   const coordinator = join(root, 'd2layouts/d2talalayout/internal/routing/coordinator.go');
   const tracedCoordinator = join(dest, 'tree-routing-coordinator-overlay.go');
@@ -179,6 +199,57 @@ await writeFile(join(dest, 'overlay.json'), JSON.stringify({ Replace: replace })
 function replaceOnce(source, match, replacement) {
   assert.equal(source.split(match).length, 2, `Go trace anchor changed: ${match.trim()}`);
   return source.replace(match, replacement);
+}
+
+function traceOrdinarySeeds(source) {
+  const imports = '\t"context"\n';
+  const attempt =
+    '\t\t\tattempt.err = fmt.Errorf("TALA seed layout failed due to an internal invariant")\n\t\t}\n';
+  const selected = '\tbest, err = considerPlacementAxes(workCtx, input, best)\n';
+  source = replaceOnce(
+    source,
+    imports,
+    imports + '\t"encoding/json"\n\t"math"\n\t"os"\n\t"github.com/d2lang/d2/d2target"\n'
+  );
+  source = replaceOnce(source, attempt, attempt + '\t\ttraceOrdinaryAttempt(attempt)\n');
+  return replaceOnce(
+    source,
+    selected,
+    '\ttraceOrdinaryWinner(workCtx, graph, best)\n\ttraceCompactTrial(workCtx, graph, input, best)\n' +
+      selected
+  );
+}
+
+function traceFirstEdgeRouting(source) {
+  const imports = '\t"context"\n';
+  const anchor = '\t\tif err := stage.run(p, ctx); err != nil {\n\t\t\treturn err\n\t\t}\n';
+  const hook =
+    '\t\ttraceRoute := stageIndex == 21 && stage.name == "EdgeRouting" && os.Getenv("TALA_PILOT_FIRST_EDGE_ROUTING") == "1"\n';
+  return replaceOnce(
+    replaceOnce(source, imports, imports + '\t"math"\n\t"os"\n'),
+    anchor,
+    hook +
+      '\t\tif traceRoute { traceFirstEdgeRouting("before", p) }\n' +
+      anchor +
+      '\t\tif traceRoute { traceFirstEdgeRouting("after", p) }\n' +
+      '\t\tif stage.name == os.Getenv("TALA_PILOT_ROUTING_THROUGH") { traceFirstEdgeRouting(stage.name, p) }\n'
+  );
+}
+
+function traceFirstEdgeSelection(source) {
+  const imports = '\t"context"\n';
+  const finalize = '\t\terr := finalizeSelectedRoutes(ctx, g, bestRoutes, nil, bestWork, true)\n';
+  const fallback = '\tapplyRouteUpdates(fallback)\n';
+  return replaceOnce(
+    replaceOnce(
+      replaceOnce(source, imports, imports + '\t"encoding/json"\n\t"os"\n'),
+      finalize,
+      finalize +
+        '\t\tif err == nil { traceFirstEdgeSelection(g, bestWork.flavor, &leastDistance, bestRoutes) }\n'
+    ),
+    fallback,
+    fallback + '\ttraceFirstEdgeSelection(g, "", nil, treeFallback)\n'
+  );
 }
 
 function tracePackingBounds(source) {
@@ -490,8 +561,17 @@ function traceSizelessPlacement(source) {
       '\t"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"\n' +
       '\t"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"\n'
   );
-  const withFirstPass = replaceOnce(
+  const initialized = '\tsubgraph.SyncNestedGeometry()\n\n\tnumIterations :=';
+  const withInitialized = replaceOnce(
     withImports,
+    initialized,
+    '\tsubgraph.SyncNestedGeometry()\n' +
+      '\tif os.Getenv("TALA_PILOT_TRACE_ORTHOGONAL_SCOPE") == "1" && len(seed) == 1 {\n' +
+      '\t\ttracePilotSizelessPlacement("sourceInitialized", seed, subgraph, map[string]any{"byGraphDistance": initialized, "nextRandom": fmt.Sprint(rand.New(rand.NewSource(seed[0])).Int63())})\n' +
+      '\t}\n\n\tnumIterations :='
+  );
+  const withFirstPass = replaceOnce(
+    withInitialized,
     optimize,
     optimize + '\t\tif i == 0 { tracePilotSizelessPlacement("firstPass", seed, subgraph, nil) }\n'
   );

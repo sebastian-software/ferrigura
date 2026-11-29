@@ -1,29 +1,35 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from D2 TALA b463ea5, internal/labeling/{placement,guard}.go.
 
+#[cfg(any(test, feature = "oracle-probes"))]
+use crate::Error;
+use crate::Point;
+#[cfg(any(test, feature = "oracle-probes"))]
+use crate::geometry::Box;
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::layout_graph::LayoutGraph;
-use crate::ovg_seed::flat_search::RoutingCluster;
-use crate::quality::Box;
+#[cfg(any(test, feature = "oracle-probes"))]
+use crate::layout_graph::RoutingCluster;
 use crate::route_output::Anchor;
-use crate::{Error, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 use super::{LabelWork, PADDING};
 
 #[derive(Clone, Copy)]
-pub(in crate::labeling) enum Endpoint {
+pub(crate) enum Endpoint {
     Source,
     Target,
 }
 
 impl Endpoint {
-    fn opposite(self) -> Self {
+    pub(crate) fn opposite(self) -> Self {
         match self {
             Self::Source => Self::Target,
             Self::Target => Self::Source,
         }
     }
 
-    fn segment(self, points: &[Point]) -> [Point; 2] {
+    pub(crate) fn segment(self, points: &[Point]) -> [Point; 2] {
         match self {
             Self::Source => [points[0], points[1]],
             Self::Target => [points[points.len() - 1], points[points.len() - 2]],
@@ -53,12 +59,13 @@ impl Endpoint {
     }
 }
 
-pub(in crate::labeling) struct ClusterSearch {
+pub(crate) struct ClusterSearch {
     pub endpoint: Endpoint,
     pub preference: Option<Anchor>,
     pub weighted_routes: Vec<usize>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) struct ClusterCaptions<'a> {
     groups: &'a [RoutingCluster],
     membership: &'a [Option<usize>],
@@ -66,7 +73,9 @@ pub(super) struct ClusterCaptions<'a> {
     outside_captions: &'a [Option<Box>],
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 impl<'a> ClusterCaptions<'a> {
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn new(
         groups: &'a [RoutingCluster],
         membership: &'a [Option<usize>],
@@ -81,6 +90,7 @@ impl<'a> ClusterCaptions<'a> {
         }
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn for_route(
         &self,
         graph: &LayoutGraph,
@@ -122,6 +132,7 @@ impl<'a> ClusterCaptions<'a> {
         }))
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     fn preferred_anchor(
         &self,
         members: &[usize],
@@ -157,6 +168,7 @@ impl<'a> ClusterCaptions<'a> {
         })
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     fn bounds(&self, members: &[usize], work: &mut LabelWork<'_>) -> Result<[f64; 4], Error> {
         let mut hull = [
             f64::INFINITY,
@@ -192,6 +204,7 @@ impl<'a> ClusterCaptions<'a> {
         Ok(hull)
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     fn on_boundary(
         &self,
         body: Box,
@@ -216,6 +229,7 @@ impl<'a> ClusterCaptions<'a> {
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn relative_axis(start: f64, end: f64, other_start: f64, other_end: f64) -> i8 {
     if end < other_start {
         -1
@@ -226,6 +240,7 @@ fn relative_axis(start: f64, end: f64, other_start: f64, other_end: f64) -> i8 {
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn path_is_shared(
     graph: &LayoutGraph,
     paths: &[Vec<Point>],
@@ -259,7 +274,7 @@ fn path_is_shared(
     Ok(false)
 }
 
-fn intervals_overlap([a, b]: [Point; 2], [c, d]: [Point; 2]) -> bool {
+pub(crate) fn intervals_overlap([a, b]: [Point; 2], [c, d]: [Point; 2]) -> bool {
     if a.x == b.x && c.x == d.x && a.x == c.x {
         a.y.max(b.y) >= c.y.min(d.y) && c.y.max(d.y) >= a.y.min(b.y)
     } else if a.y == b.y && c.y == d.y && a.y == c.y {

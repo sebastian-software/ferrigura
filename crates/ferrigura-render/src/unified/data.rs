@@ -246,6 +246,9 @@ pub struct Edge {
     /// The curve: the edge's interpolation or the default after `getData`; `rounded` or `linear`
     /// after layout.
     pub curve: Option<String>,
+    /// The route already contains explicit cubic controls from a native layout.
+    #[serde(skip)]
+    pub cubic_route: bool,
 
     /// The label's measured width.
     #[serde(skip)]

@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import (
+	"fmt"
+	"testing"
+)
+
+func emitFerriguraPlacementInvariant(t *testing.T, name string, err error) {
+	t.Helper()
+	if err == nil {
+		fmt.Printf("FERRIGURA_INVARIANT %s accepted\n", name)
+		return
+	}
+	requireBadState(t, err)
+	fmt.Printf("FERRIGURA_INVARIANT %s %v\n", name, err)
+}

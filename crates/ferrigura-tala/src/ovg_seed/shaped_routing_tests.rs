@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::balance::{PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes};
+use crate::layout_graph::Appearance;
 use crate::ovg_seed::flat_search::{
-    Appearance, OrdinaryEdge, PositionedOutline, Rectangle, ShapeOutline, reorder_duplicate_routes,
-    swap_ports, trace_shape_borders,
+    OrdinaryEdge, PositionedOutline, Rectangle, ShapeOutline, reorder_duplicate_routes, swap_ports,
+    trace_shape_borders,
 };
 use crate::{Edge, EdgeGeometry, Graph, Layout, Node};
 
