@@ -140,4 +140,57 @@ mod tests {
             serde_json::from_str(include_str!("fixed-layout.expected.json")).unwrap();
         assert_eq!(actual, expected);
     }
+
+    #[test]
+    fn source_layout_preserves_signed_fixed_singleton_positions() {
+        use crate::Point;
+
+        let plan = SeedPlan::from_options(
+            None,
+            &Options {
+                seeds: Some(vec![1]),
+                max_concurrency: 1,
+            },
+        )
+        .unwrap();
+        for (x, y) in [(137.0, 241.0), (-137.0, -241.0)] {
+            let position = Point { x, y };
+            let measured = Graph {
+                direction: None,
+                nodes: vec![Node {
+                    id: "fixed".to_owned(),
+                    parent_id: None,
+                    direction: None,
+                    is_group: false,
+                    shape: "rectangle".to_owned(),
+                    width: 40.0,
+                    height: 40.0,
+                    label: String::new(),
+                    label_width: 0.0,
+                    label_height: 0.0,
+                }],
+                edges: Vec::new(),
+            };
+            let mut arena =
+                GraphArena::from_layout_graph(LayoutGraph::translate(&measured).unwrap());
+            arena.node_state[0].top_left = Some(position);
+            arena.ordered_graph.nodes[0].fixed_top_left = Some(position);
+            let selected = run_local_seeds(&arena, &plan, || false, |_, _| {}).unwrap();
+            let output = &selected.result.candidate.workspace.arena;
+            let top_left = output.node_state[0].top_left.as_ref().unwrap();
+            let fixed_constraint = output.ordered_graph.nodes[0]
+                .fixed_top_left
+                .as_ref()
+                .unwrap();
+            assert_eq!(*top_left, position);
+            assert_eq!(*fixed_constraint, position);
+            assert!(!std::ptr::eq(top_left, fixed_constraint));
+            assert!(!std::ptr::eq(
+                top_left,
+                arena.node_state[0].top_left.as_ref().unwrap()
+            ));
+            assert_eq!(arena.node_state[0].top_left, Some(position));
+            assert_eq!(arena.ordered_graph.nodes[0].fixed_top_left, Some(position));
+        }
+    }
 }

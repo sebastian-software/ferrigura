@@ -474,6 +474,9 @@
   "internal/engine/pipeline_test.go#TestGraphs": [
     "source_engine::pipeline_graph_proof::tests::source_pipeline_original_loop_goldens"
   ],
+  "internal/engine/singleton_layout_test.go#TestLayoutPreservesFixedSingletonPosition": [
+    "source_engine::ordinary_seed::fixed_layout_proof::tests::source_layout_preserves_signed_fixed_singleton_positions"
+  ],
   "internal/engine/pipeline_instrumentation_test.go#TestDefaultPipelineStagePlanIsSharedAndOverridesAreIsolated": [
     "source_engine::pipeline::tests::default_pipeline_stage_plan_is_shared_and_overrides_are_isolated"
   ],
