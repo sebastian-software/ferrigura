@@ -10,6 +10,17 @@ use crate::{Point, ovg_seed::D2ShapeKind, quality::Box};
 impl D2ShapeKind {
     /// Rounded content box used when positioning node captions and icons.
     pub(crate) fn label_inner_box(self, body: Box) -> Box {
+        let inner = self.unrounded_label_inner_box(body);
+        Box {
+            x: inner.x.round(),
+            y: inner.y.round(),
+            width: inner.width.round(),
+            height: inner.height.round(),
+        }
+    }
+
+    /// Shape geometry used by the renderer after truncating the outer body.
+    pub(crate) fn unrounded_label_inner_box(self, body: Box) -> Box {
         let mut inner = body;
         match self {
             Self::Circle | Self::Oval => {
@@ -99,12 +110,7 @@ impl D2ShapeKind {
             }
             _ => {}
         }
-        Box {
-            x: inner.x.round(),
-            y: inner.y.round(),
-            width: inner.width.round(),
-            height: inner.height.round(),
-        }
+        inner
     }
 
     pub(crate) fn inside_placement(

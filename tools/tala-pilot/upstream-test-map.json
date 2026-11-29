@@ -75,8 +75,20 @@
   "candidate_test.go#TestOptionalSeedCandidatePreservesValidIncumbent": [
     "seed_selection::refinement::tests::optional_seed_candidate_preserves_valid_incumbent"
   ],
+  "compound_decoration_test.go#TestAnchoredCaptionUsesSpaceInsideTheExistingFrame": [
+    "layout_graph::source_views::root_polish::proof::source_anchored_caption_uses_space_inside_the_existing_frame"
+  ],
+  "compound_decoration_test.go#TestIsolatedFrameClearsCenteredIconOnlyWithRoom": [
+    "layout_graph::source_views::root_polish::proof::source_isolated_frame_clears_centered_icon_only_with_room"
+  ],
+  "compound_decoration_test.go#TestIsolatedOvalClearsTitleWithoutGrowing": [
+    "layout_graph::source_views::root_polish::proof::source_isolated_oval_clears_title_without_growing"
+  ],
   "compound_near_test.go#TestPinnedNearClosesOnlyTheRequestedGap": [
     "layout_graph::source_views::root_polish::proof::source_pinned_near_closes_only_the_requested_gap"
+  ],
+  "decoration_clearance_test.go#TestFusedStepCaptionsUseEmptySpaceWithinFrame": [
+    "layout_graph::source_views::root_polish::proof::source_fused_step_captions_use_empty_space_within_frame"
   ],
   "handoffs_test.go#TestHandoffFallbacks": [
     "source_engine::handoffs::tests::source_handoffs_falls_back_for_constrained_or_ambiguous_connections"

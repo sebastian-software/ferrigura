@@ -54,7 +54,10 @@ func beginRootPolishObservation(ctx context.Context, source *d2graph.Graph, resu
 			"id": result.bindings.objectIDs[object], "near": object.NearKey != nil,
 			"rectangle": object.Shape.Value == "" || object.Shape.Value == d2target.ShapeRectangle,
 			"direction": toDirection(object.Direction.Value), "hasIcon": object.Icon != nil,
-			"partialPin": (object.Left == nil) != (object.Top == nil),
+			"partialPin":      (object.Left == nil) != (object.Top == nil),
+			"pinned":          object.Left != nil || object.Top != nil,
+			"iconStyle":       object.IconStyle != (d2graph.Style{}),
+			"nonplainCaption": !plainCaptionSpacing(object.Label.Value),
 			"decorated": object.Tooltip != nil || object.Link != nil || object.ContentAspectRatio != nil ||
 				object.Language != "" || len(object.Classes) != 0 || object.IsGridDiagram() ||
 				object.Style != (d2graph.Style{FontSize: object.Style.FontSize}),
@@ -70,6 +73,7 @@ func beginRootPolishObservation(ctx context.Context, source *d2graph.Graph, resu
 	nodes := []map[string]any{}
 	edges := []map[string]any{}
 	capture := &rootPolishSnapshot{name: name, operation: operation}
+	sequences := map[*layoutgraph.Sequence]int{}
 	for _, node := range g.Nodes {
 		capture.nodePoints = append(capture.nodePoints, node.TopLeft)
 		near := []layoutgraph.EntityID{}
@@ -80,8 +84,17 @@ func beginRootPolishObservation(ctx context.Context, source *d2graph.Graph, resu
 		if node.Label != nil {
 			text = node.Label.Text
 		}
+		var sequence any
+		if s := node.Sequence; s != nil {
+			value, seen := sequences[s]
+			if !seen {
+				value = len(sequences)
+				sequences[s] = value
+			}
+			sequence = value
+		}
 		nodes = append(nodes, map[string]any{"id": node.ID, "near": near, "fixed": node.FixedTopLeft,
-			"desiredWidth": node.DesiredWidth, "desiredHeight": node.DesiredHeight, "captionText": text})
+			"desiredWidth": node.DesiredWidth, "desiredHeight": node.DesiredHeight, "captionText": text, "sequence": sequence})
 	}
 	for _, edge := range g.Edges {
 		capture.edgeBacking = append(capture.edgeBacking, unsafe.SliceData(edge.Points))
@@ -111,9 +124,20 @@ func finishRootPolishObservation(capture *rootPolishSnapshot, g *layoutgraph.Gra
 	nodes := []map[string]any{}
 	edges := []map[string]any{}
 	for i, node := range g.Nodes {
+		var captionPosition, iconPosition, captionBox any
+		if node.Label != nil {
+			captionPosition = node.Label.Position
+			if caption := renderedDecorationBoxes(node).caption; caption != nil {
+				captionBox = [4]string{bits(caption.TopLeft.X), bits(caption.TopLeft.Y), bits(caption.Width), bits(caption.Height)}
+			}
+		}
+		if node.Icon != nil {
+			iconPosition = node.Icon.Position
+		}
 		nodes = append(nodes, map[string]any{
 			"id": node.ID, "body": [4]string{bits(node.TopLeft.X), bits(node.TopLeft.Y), bits(node.Width), bits(node.Height)},
 			"positionPreserved": node.TopLeft == capture.nodePoints[i],
+			"captionPosition":   captionPosition, "captionBox": captionBox, "iconPosition": iconPosition,
 		})
 	}
 	for i, edge := range g.Edges {

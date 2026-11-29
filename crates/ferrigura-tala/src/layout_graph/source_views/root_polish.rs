@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 
-use super::{GraphArena, ViewId, cluster_optimization::source_mul_add, label_geometry::LabelHost};
+use super::{GraphArena, ViewId, cluster_optimization::source_mul_add};
 use crate::{
     Point,
     labeling::PADDING,
@@ -16,6 +16,7 @@ use crate::{
     quality::Box,
 };
 
+mod decoration_clearance;
 #[cfg(test)]
 mod proof;
 
@@ -41,6 +42,12 @@ pub(crate) struct SourcePolishNode {
     pub(crate) has_icon: bool,
     pub(crate) decorated: bool,
     pub(crate) partial_pin: bool,
+    #[serde(default)]
+    pub(crate) pinned: bool,
+    #[serde(default)]
+    pub(crate) icon_style: bool,
+    #[serde(default)]
+    pub(crate) nonplain_caption: bool,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +74,11 @@ impl SourcePolishAuthored {
                     has_icon: graph.icon_position(slot).is_some(),
                     decorated: node.packing_decoration.is_3d || node.packing_decoration.is_multiple,
                     partial_pin: false,
+                    pinned: node.fixed_top_left.is_some(),
+                    icon_style: false,
+                    nonplain_caption: node.label.as_ref().is_some_and(|label| {
+                        !decoration_clearance::plain_caption_spacing(&label.text)
+                    }),
                 })
                 .collect(),
             edges: graph
@@ -380,30 +392,6 @@ impl GraphArena {
         let state = &mut self.node_state[node];
         state.top_left = Some(position);
         state.position_identity = state.position_identity.wrapping_add(1);
-    }
-
-    fn rendered_polish_caption(&self, node: usize) -> Option<Box> {
-        let label = self.ordered_graph.nodes[node].label.as_ref()?;
-        if label.text.is_empty() {
-            return None;
-        }
-        let position = self.label_position(node)?;
-        let body = self.node_box(node).ok().flatten()?;
-        let body = Box {
-            x: body.x.trunc(),
-            y: body.y.trunc(),
-            width: body.width.trunc(),
-            height: body.height.trunc(),
-        };
-        let host = if (22..=33).contains(&position) {
-            LabelHost {
-                outer: body,
-                inner: body,
-            }
-        } else {
-            LabelHost::new(self.source_shape_kind(node), body)
-        };
-        Some(host.caption_box(position, [label.width.trunc(), label.height.trunc()]))
     }
 }
 

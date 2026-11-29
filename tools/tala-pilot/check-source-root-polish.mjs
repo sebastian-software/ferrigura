@@ -21,6 +21,8 @@ try {
   for (const [name, call] of [
     ['near', 'tightenPinnedNear(graph, best)'],
     ['frame', 'clearPinnedFrameNeighbor(graph, best.graph)'],
+    ['isolatedDecoration', 'clearIsolatedFrameDecoration(graph, best.graph)'],
+    ['crowdedCaptions', 'clearCrowdedCaptions(graph, best.graph)'],
   ]) {
     assert.equal(source.split(call).length, 2);
     source = source.replace(call, `
@@ -44,14 +46,14 @@ try {
   const overlay = join(scratch, 'overlay.json');
   await writeFile(overlay, JSON.stringify({ Replace: replacements }));
   const go = spawnSync('go', ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`,
-    '-run', '^Test(PilotSourceRootPolish|PinnedNearClosesOnlyTheRequestedGap|PinnedFrameClearsNeighborWithItsAuthoredHeight)$',
+    '-run', '^Test(PilotSourceRootPolish|PinnedNearClosesOnlyTheRequestedGap|PinnedFrameClearsNeighborWithItsAuthoredHeight|AnchoredCaptionUsesSpaceInsideTheExistingFrame|IsolatedOvalClearsTitleWithoutGrowing|IsolatedFrameClearsCenteredIconOnlyWithRoom|FusedStepCaptionsUseEmptySpaceWithinFrame|FixedIconUsesAvailableSpaceForAutomaticCaption)$',
     '-v', `./${packagePath}`], { ...options, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   if (go.error) throw go.error;
   const marker = 'TALA_SOURCE_ROOT_POLISH ';
   const lines = go.stdout.split('\n');
   assert.equal(go.status, 0, go.stderr + lines.filter((line) => !line.startsWith(marker)).join('\n'));
   const rows = lines.filter((line) => line.startsWith(marker)).map((line) => JSON.parse(line.slice(marker.length)));
-  assert.equal(rows.length, 24);
+  assert.equal(rows.length, 96); // The external near case is not a whole layout.
   if (process.env.TALA_ROOT_POLISH_RECEIPT) {
     await writeFile(process.env.TALA_ROOT_POLISH_RECEIPT, JSON.stringify(rows));
   }
@@ -70,7 +72,25 @@ try {
     const changed = rows.find((row) => row.name === name);
     assert(changed.expected.nodes.some((row) => !row.positionPreserved), name);
   }
-  console.log(`Matched ${outputs.length} stock Go root polish results for pinned tiles and frames.`);
+  const before = (row, node) => row.input.fixture.graph.nodes.find(({ id }) => id === node.id);
+  const changedOrigin = (name) => {
+    const row = rows.find((row) => row.name === name);
+    assert(row.expected.nodes.some((node) => {
+      const { topLeft } = before(row, node);
+      return [topLeft.x, topLeft.y].some((value, axis) => {
+        const bits = Buffer.alloc(8);
+        bits.writeDoubleBE(value);
+        return bits.toString('hex') !== node.body[axis];
+      });
+    }), name);
+  };
+  changedOrigin('anchored-circle/isolatedDecoration');
+  changedOrigin('center-icon-320/isolatedDecoration');
+  for (const name of ['fused-steps/crowdedCaptions', 'icon-caption-in-frame/crowdedCaptions']) {
+    const row = rows.find((row) => row.name === name);
+    assert(row.expected.nodes.some((node, index) => node.captionPosition !== (row.input.fixture.nodes[index].caption?.[0] ?? null)), name);
+  }
+  console.log(`Matched ${outputs.length} stock Go root polish results.`);
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

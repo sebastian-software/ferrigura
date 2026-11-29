@@ -23,6 +23,8 @@ struct Scenario {
 enum Operation {
     Near,
     Frame,
+    IsolatedDecoration,
+    CrowdedCaptions,
 }
 
 #[derive(Deserialize)]
@@ -34,6 +36,7 @@ struct NodeFacts {
     desired_width: Option<f64>,
     desired_height: Option<f64>,
     caption_text: Option<String>,
+    sequence: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -56,6 +59,9 @@ struct NodeObservation {
     id: i64,
     body: [String; 4],
     position_preserved: bool,
+    caption_position: Option<i8>,
+    caption_box: Option<[String; 4]>,
+    icon_position: Option<i8>,
 }
 
 #[derive(Serialize)]
@@ -103,6 +109,7 @@ fn observe(row: Scenario) -> Observation {
         if let Some(text) = node.caption_text {
             body.label.as_mut().unwrap().text = text;
         }
+        arena.node_state[slot].sequence = node.sequence.map(super::super::SequenceId);
         arena.node_state[slot]
             .nears
             .extend(node.near.into_iter().map(|id| nodes[&id]));
@@ -145,6 +152,10 @@ fn observe(row: Scenario) -> Observation {
     match row.operation {
         Operation::Near => arena.tighten_source_pinned_near(view, &row.authored),
         Operation::Frame => arena.clear_source_pinned_frame_neighbor(view, &row.authored),
+        Operation::IsolatedDecoration => {
+            arena.clear_source_isolated_frame_decoration(view, &row.authored)
+        }
+        Operation::CrowdedCaptions => arena.clear_source_crowded_captions(view, &row.authored),
     }
     let bits = |value: f64| format!("{:016x}", value.to_bits());
     let nodes = arena
@@ -158,6 +169,11 @@ fn observe(row: Scenario) -> Observation {
                 id: arena.ordered_graph.nodes[node].id,
                 body: [body.x, body.y, body.width, body.height].map(bits),
                 position_preserved: arena.node_state[node].position_identity == before,
+                caption_position: arena.label_position(node),
+                caption_box: arena
+                    .rendered_polish_caption(node)
+                    .map(|body| [body.x, body.y, body.width, body.height].map(bits)),
+                icon_position: arena.icon_position(node),
             }
         })
         .collect();
@@ -242,5 +258,100 @@ fn source_pinned_frame_clears_neighbor_with_its_authored_height() {
             assert_eq!(start[1], intake[1] + intake[3]);
             assert_eq!(end[1], audit[1]);
         }
+    }
+}
+
+// Inputs immediately before each source polishing operation, from the Go replay.
+fn decoration_named() -> [Scenario; 12] {
+    serde_json::from_str(include_str!("testdata/decoration-named.json")).unwrap()
+}
+
+#[test]
+fn source_anchored_caption_uses_space_inside_the_existing_frame() {
+    let [left, right, circle, oval, ..] = decoration_named();
+    for (scenario, frame_size) in [
+        (left, [664., 180.]),
+        (right, [664., 180.]),
+        (circle, [812., 812.]),
+        (oval, [939., 313.]),
+    ] {
+        let actual = observe(scenario);
+        let frame = values(&actual.nodes[0].body);
+        let child = values(&actual.nodes[1].body);
+        let caption = values(actual.nodes[1].caption_box.as_ref().unwrap());
+        assert_eq!(frame[2..], frame_size);
+        assert_eq!(child[2..], [80., 60.]);
+        assert!(caption[0] >= frame[0] + NODE_GAP);
+        assert!(caption[0] + caption[2] <= frame[0] + frame[2] - NODE_GAP);
+        assert!(actual.nodes[1].position_preserved);
+    }
+}
+
+#[test]
+fn source_isolated_oval_clears_title_without_growing() {
+    let [_, _, _, _, oval, ..] = decoration_named();
+    let actual = observe(oval);
+    let frame = values(&actual.nodes[0].body);
+    let child = values(&actual.nodes[1].body);
+    let title = values(actual.nodes[0].caption_box.as_ref().unwrap());
+    assert_eq!(frame[2..], [319., 173.]);
+    assert!(title[1] + title[3] + PADDING <= child[1]);
+    assert_eq!(child[..2], [100., 72.]);
+}
+
+#[test]
+fn source_isolated_frame_clears_centered_icon_only_with_room() {
+    let [_, _, _, _, _, short, tall, ..] = decoration_named();
+    for (scenario, height, child_top) in [(short, 213., 74.), (tall, 320., 58.)] {
+        let actual = observe(scenario);
+        let frame = values(&actual.nodes[0].body);
+        let child = values(&actual.nodes[1].body);
+        assert_eq!(frame[2..], [268., height]);
+        assert_eq!(child[0], frame[0] + 74.);
+        assert_eq!(child[1], frame[1] + child_top);
+    }
+}
+
+#[test]
+fn source_fused_step_captions_use_empty_space_within_frame() {
+    let [_, _, _, _, _, _, _, fused, ..] = decoration_named();
+    let actual = observe(fused);
+    assert!(actual.edges.is_empty());
+    assert_eq!(actual.nodes.len(), 6);
+    let frame = values(&actual.nodes[0].body);
+    assert_eq!([frame[2] + 2., frame[3] + 2.], [647., 182.]); // Rendered stroke.
+    let mut captions = Vec::new();
+    for node in &actual.nodes[1..] {
+        let [x, y, width, height] = values(node.caption_box.as_ref().unwrap());
+        let caption = Box {
+            x,
+            y,
+            width,
+            height,
+        };
+        assert!(
+            !captions
+                .iter()
+                .any(|&other| boxes_overlap(caption, other, 0.0))
+        );
+        captions.push(caption);
+    }
+    assert_eq!(actual.nodes[1].caption_position, Some(12));
+}
+
+#[test]
+fn source_crowded_caption_respects_fixed_icon_and_layout_scope() {
+    let [_, _, _, _, _, _, _, _, framed, board, fixed, connected] = decoration_named();
+    for (scenario, lead_id, gate_id, caption) in [
+        (framed, 1830192167, 3451666074, 2),
+        (board, 2759136847, 2525837106, 11),
+        (fixed, 1830192167, 3451666074, 11),
+        (connected, 1830192167, 3451666074, 11),
+    ] {
+        let actual = observe(scenario);
+        let node = |id| actual.nodes.iter().find(|node| node.id == id).unwrap();
+        assert_eq!(node(lead_id).caption_position, Some(caption));
+        assert_eq!(node(gate_id).icon_position, Some(2));
+        assert!(actual.nodes.iter().all(|node| node.position_preserved));
     }
 }
