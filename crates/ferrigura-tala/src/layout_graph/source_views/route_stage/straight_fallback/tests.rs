@@ -159,10 +159,11 @@ fn source_straight_fallback_restores_every_original_backing_and_resumes_panic() 
         let costs = arena.view(view).routing_costs;
         let polls = Cell::new(0_usize);
         static SENTINEL: &str = "straight fallback panic probe";
+        let panic_payload = &SENTINEL;
         let poll = || {
             polls.set(polls.get() + 1);
             if polls.get() == fixture.input.panic_at {
-                std::panic::panic_any(&SENTINEL);
+                std::panic::panic_any(panic_payload);
             }
             None
         };
