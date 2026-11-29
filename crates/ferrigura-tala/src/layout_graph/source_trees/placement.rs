@@ -7,7 +7,9 @@ use std::collections::{HashMap, HashSet};
 use super::super::Direction;
 use super::{EdgeDirection, Error, GraphArena, Preprocessing, TreeId, TreeStageError, ViewId};
 use crate::Point;
-use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
+use crate::limits::{
+    Cancellation, MAX_ENGINE_WORK_UNITS, MAX_PLACE_TREES_WORK_UNITS, WorkError, WorkGuard,
+};
 
 mod captions;
 mod layout;
@@ -18,6 +20,43 @@ mod trial;
 const STAGE: &str = "PlaceTrees";
 const PARENT_SPACING: f64 = 100.0;
 const SIBLING_SPACING: f64 = 50.0;
+
+impl GraphArena {
+    /// Reconnects and places the source forest in the active component.
+    pub(crate) fn place_source_trees(
+        &mut self,
+        view: ViewId,
+        container: Option<usize>,
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        self.place_source_trees_with_work_limit(
+            view,
+            container,
+            cancellation,
+            MAX_PLACE_TREES_WORK_UNITS,
+        )
+        .map(|_| ())
+    }
+
+    fn place_source_trees_with_work_limit(
+        &mut self,
+        view: ViewId,
+        container: Option<usize>,
+        cancellation: Cancellation<'_>,
+        limit: i64,
+    ) -> Result<i64, Error> {
+        place_trees_with_work_limit(
+            self,
+            view,
+            container,
+            cancellation,
+            limit,
+            |state, tree, container, existing| {
+                state.place_tree(tree, container, existing, cancellation)
+            },
+        )
+    }
+}
 
 fn direction_name(direction: EdgeDirection) -> &'static str {
     match direction {

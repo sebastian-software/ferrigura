@@ -10,6 +10,8 @@ use crate::layout_graph::source_views::{EdgeLabelState, TreeView};
 use crate::limits::{Cancellation, MAX_PLACE_TREES_WORK_UNITS, WorkGuard};
 use crate::route_output::Anchor;
 
+mod whole;
+
 type Link<'a> = (usize, usize, [&'a str; 2]);
 
 const TRIANGLE: [&str; 2] = ["", "triangle"];

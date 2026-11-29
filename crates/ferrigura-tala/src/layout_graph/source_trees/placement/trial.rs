@@ -4,7 +4,9 @@
 use std::collections::HashSet;
 
 use super::{Direction, EdgeDirection, Error, PARENT_SPACING, Point, Preprocessing, TreeId};
+use crate::layout_graph::source_views::{PlacementCandidate, PlacementTransactionOptions};
 use crate::layout_graph::tree_preprocess::edge_direction;
+use crate::limits::Cancellation;
 
 const DIRECTION_ORDER: [Direction; 4] = [
     Direction::Bottom,
@@ -21,12 +23,56 @@ pub(super) struct TrialPositions {
 }
 
 impl Preprocessing<'_, '_, '_> {
-    pub(super) fn place_tree_with_trials(
+    pub(super) fn place_at_orientation(
+        &mut self,
+        tree: TreeId,
+        orientation: Direction,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, Error> {
+        let trial = self.prepare_trial_positions(tree, orientation)?;
+        let mut best_position = trial.border;
+        let mut best_distance = trial.distance;
+        let view = self.view;
+        let mut transaction = self.arena.begin_placement_transaction(
+            view,
+            PlacementTransactionOptions::default(),
+            self.work,
+        )?;
+        for obstacle in trial.obstacles {
+            self.step()?;
+            let outcome =
+                transaction.commit(self.arena, cancellation, self.work, |arena, work| {
+                    Preprocessing { arena, view, work }.move_tree_to_side(
+                        tree,
+                        orientation,
+                        best_position,
+                        obstacle,
+                    )?;
+                    Ok(PlacementCandidate::Accepted)
+                })?;
+            if outcome == PlacementCandidate::Rejected {
+                continue;
+            }
+            self.check()?;
+            let distance = (obstacle - trial.root).abs();
+            if distance < best_distance {
+                best_position = obstacle;
+                best_distance = distance;
+                transaction.update_state(self.arena, self.work)?;
+            } else {
+                transaction.rollback(self.arena);
+            }
+        }
+        self.check()?;
+        Ok(best_distance)
+    }
+
+    pub(super) fn place_tree(
         &mut self,
         tree: TreeId,
         container: Option<usize>,
         existing: &[Direction],
-        mut try_orientation: impl FnMut(&mut Self, TreeId, Direction) -> Result<f64, Error>,
+        cancellation: Cancellation<'_>,
     ) -> Result<Direction, Error> {
         let sentinel = self.tree(tree).node;
         let isolated = self.is_isolated(sentinel)?;
@@ -51,7 +97,7 @@ impl Preprocessing<'_, '_, '_> {
             for &orientation in order {
                 self.step()?;
                 self.construct_to_orientation(tree, orientation)?;
-                let mut distance = try_orientation(self, tree, orientation)?;
+                let mut distance = self.place_at_orientation(tree, orientation, cancellation)?;
                 let ratio = self.normalized_aspect_ratio()?;
                 if Some(orientation) != preferred {
                     distance += 2.0 * PARENT_SPACING;
@@ -70,7 +116,7 @@ impl Preprocessing<'_, '_, '_> {
 
         self.step()?;
         self.construct_to_orientation(tree, best)?;
-        try_orientation(self, tree, best)?;
+        self.place_at_orientation(tree, best, cancellation)?;
         self.position_tree_edge_labels(tree, isolated)?;
         Ok(best)
     }
