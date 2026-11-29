@@ -137,6 +137,7 @@ pub(super) fn preserves_clearance(
 }
 
 fn squared(x: f64, y: f64) -> f64 {
+    // Go fuses the second product on ARM64.
     if cfg!(target_arch = "aarch64") {
         y.mul_add(y, x * x)
     } else {

@@ -59,8 +59,14 @@ pub(super) fn measure(
 fn center(arena: &GraphArena, node: usize, direction: Direction) -> Result<f64, Error> {
     let node_position = arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
     let body = &arena.ordered_graph.nodes[node];
-    Ok(match direction {
-        Direction::Left | Direction::Right => node_position.x + body.width / 2.0,
-        Direction::Top | Direction::Bottom => node_position.y + body.height / 2.0,
+    let (origin, length) = match direction {
+        Direction::Left | Direction::Right => (node_position.x, body.width),
+        Direction::Top | Direction::Bottom => (node_position.y, body.height),
+    };
+    // Go fuses the multiplication by one half into the origin on ARM64.
+    Ok(if cfg!(target_arch = "aarch64") {
+        length.mul_add(0.5, origin)
+    } else {
+        origin + length / 2.0
     })
 }

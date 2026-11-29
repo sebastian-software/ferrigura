@@ -2059,13 +2059,21 @@
     "layout_graph::ordinary_trees::tests::build_placement_trees_for_isolated_tree",
     "layout_graph::source_trees::placement::tests::arena_builds_and_orders_isolated_placement_trees"
   ],
+  "placement_axes_test.go#TestAuthoredDimensionRelievesOnlyCrowdedParallelPorts": [
+    "source_engine::placement_axes::proof::tests::source_axes_only_expands_the_free_face_of_crowded_parallel_ports"
+  ],
   "placement_axes_test.go#TestHorizontalSourceOrientationConsidersWholeDrawing": [
+    "source_engine::placement_axes::proof::tests::source_axes_turn_horizontal_sources_only_when_the_complete_drawing_fits",
     "compound::tests::horizontal_source_orientation_considers_whole_drawing"
+  ],
+  "placement_axes_test.go#TestPortSizingKeepsDistinctArrivalsAtUnchangedPeer": [
+    "source_engine::placement_axes::proof::tests::source_axes_keeps_distinct_ports_at_an_unchanged_peer"
   ],
   "public_api_external_test.go#TestZeroValueOptionsUseDefaults": [
     "options_tests::zero_options_lay_out_an_empty_graph"
   ],
   "refinement_test.go#TestOptionalSeedRefinementCallerCancellationAlwaysPropagates": [
+    "source_engine::placement_axes::proof::tests::source_axes_trial_errors_and_unwind_preserve_the_incumbent_until_context_cancellation",
     "seed_selection::refinement::tests::optional_seed_refinement_caller_cancellation_always_propagates"
   ],
   "refinement_test.go#TestOptionalSeedRefinementFailurePreservesCompleteSelectedResult": [

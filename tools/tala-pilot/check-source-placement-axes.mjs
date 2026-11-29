@@ -30,12 +30,16 @@ for (const name of ['native-parallel', 'observatory-services', 'service-mesh', '
 const node = (id, width, height) => [id, width, height];
 const parallel = (source, target, count) => Array.from({ length: count }, () => [source, target]);
 for (const direction of ['TD', 'LR']) {
-  fixtures.push({
-    name: `authored-height-${direction}`, seed: 1,
-    graph: measured({ direction, peers: [node('queue', 70, 200), node('worker', 70, 200)],
-      members: [], edges: parallel('queue', 'worker', 4) }),
-    requestedSize: [[null, 200], [null, 200]],
-  });
+  for (const [dimension, width, height, requested] of [
+    ['height', 70, 200, [null, 200]], ['width', 200, 70, [200, null]],
+  ]) {
+    fixtures.push({
+      name: `authored-${dimension}-${direction}`, seed: 1,
+      graph: measured({ direction, peers: [node('queue', width, height), node('worker', width, height)],
+        members: [], edges: parallel('queue', 'worker', 4) }),
+      requestedSize: [requested, requested],
+    });
+  }
 }
 for (const seed of [1, 2, 3]) {
   fixtures.push({
@@ -55,10 +59,12 @@ try {
   const bridge = await read('./reference/main.go');
   const declarations = bridge.slice(bridge.indexOf('type graphInput'), bridge.indexOf('type point'));
   const methods = bridge.slice(bridge.indexOf('func direction('), bridge.indexOf('func pilotOptions('));
-  const rename = (text) => text.replace(/\b(graphInput|nodeInput|edgeInput|textInput|measuredDimensions|makeGraph|direction|shape)\b(?=[^"\n]*(?:"[^"\n]*"[^"\n]*)*$)/gm, (id) =>
-    `axes${id[0].toUpperCase()}${id.slice(1)}`);
+  const testName = (id) => `axes${id[0].toUpperCase()}${id.slice(1)}`;
+  const sharedAdapter = (declarations + methods)
+    .replace(/\b(graphInput|nodeInput|edgeInput|textInput|measuredDimensions|makeGraph)\b/g, testName)
+    .replace(/\b(direction|shape)(?=\()/g, testName);
   const testPath = join(scratch, 'placement_axes_test.go');
-  await writeFile(testPath, (await read('./trace-source-placement-axes-test.go.txt')) + '\n' + rename(declarations + methods));
+  await writeFile(testPath, (await read('./trace-source-placement-axes-test.go.txt')) + '\n' + sharedAdapter);
   const packagePath = join(root, 'd2layouts/d2talalayout');
   const sourcePath = join(packagePath, 'placement_axes.go');
   const tracedPath = join(scratch, 'placement_axes.go');

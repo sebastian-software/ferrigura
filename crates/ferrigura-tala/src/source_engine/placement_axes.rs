@@ -126,6 +126,9 @@ fn refine<T>(
 }
 
 pub(super) fn reserve_port_lengths(arena: &mut GraphArena, lengths: &HashMap<i64, f64>) {
+    if lengths.is_empty() {
+        return;
+    }
     let view = arena.root();
     for index in 0..arena.view(view).nodes.len() {
         let slot = arena.view(view).nodes[index];

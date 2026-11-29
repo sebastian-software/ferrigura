@@ -162,3 +162,6 @@ fn observe(input: SourcePlacementAxesScenario) -> Result<AxesObservation, Error>
         result: drawing(&result.arena, area(&result.arena)?)?,
     })
 }
+
+#[cfg(test)]
+mod tests;
