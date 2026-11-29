@@ -18,6 +18,8 @@ mod proof;
 pub(crate) mod route_search_work;
 mod routing_history;
 pub(crate) mod selected_routes;
+pub(crate) mod route_slingshot;
+pub use route_slingshot::proof::{SourceSlingshotScenario, source_slingshot_checkpoints};
 mod simplify;
 mod sorting;
 mod straight_fallback;

@@ -78,7 +78,7 @@ pub enum Diagonal {
 }
 
 impl Diagonal {
-    pub(super) fn opposite(self) -> Self {
+    pub(crate) fn opposite(self) -> Self {
         match self {
             Self::TopLeft => Self::BottomRight,
             Self::TopRight => Self::BottomLeft,
@@ -185,6 +185,14 @@ pub struct Flight {
 }
 
 impl Flight {
+    pub(crate) fn launch_side(self) -> u8 {
+        self.launch_side
+    }
+
+    pub(crate) fn landing_side(self) -> u8 {
+        self.landing_side
+    }
+
     fn axes(self, point: Point) -> [f64; 2] {
         if self.vertical_launch {
             [point.y, point.x]

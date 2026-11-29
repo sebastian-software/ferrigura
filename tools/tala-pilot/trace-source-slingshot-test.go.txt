@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type sourceSlingshotPoll struct {
+	context.Context
+	stop, count int
+}
+
+func (p *sourceSlingshotPoll) Err() error {
+	p.count++
+	if p.stop != 0 && p.count >= p.stop {
+		return context.Canceled
+	}
+	return p.Context.Err()
+}
+
+func sourceSlingshotFixture(mode, mirror int) (*layoutgraph.Graph, *layoutgraph.Edge) {
+	g := layoutgraph.NewGraph()
+	add := func(id int, x, y, w, h float64) *layoutgraph.Node {
+		if mirror&1 != 0 {
+			x = -x - w
+		}
+		if mirror&2 != 0 {
+			y = -y - h
+		}
+		n := layoutgraph.NewNode(layoutgraph.EntityID(id), w, h)
+		n.TopLeft = geo.NewPoint(x, y)
+		g.AddNode(n)
+		return n
+	}
+	a := add(1, 0, 0, 40, 40)
+	targetY := 100.0
+	if mode == 4 {
+		targetY = 0
+	}
+	b := add(2, 100, targetY, 40, 40)
+	edge := g.Connect(a, b)
+	edge.ID = 11
+	if (mode >= 1 && mode <= 3) || mode == 7 {
+		add(3, 80, 0, 10, 40)
+	}
+	if mode >= 2 && mode <= 3 {
+		add(4, 0, 80, 10, 40)
+	}
+	if mode == 3 {
+		add(5, 0, 20, 1000, 10)
+	}
+	if mode == 6 || mode == 7 {
+		c := add(8, -45, 60, 25, 30)
+		g.Connect(a, c).ID = 22
+		d := add(9, 140, 30, 40, 31)
+		g.Connect(b, d).ID = 23
+	}
+	return g, edge
+}
+
+func observeSourceSlingshot(t *testing.T, name string, mode, mirror int, limit uint64, stop int) {
+	t.Helper()
+	g, edge := sourceSlingshotFixture(mode, mirror)
+	source := make([]map[string]any, 0, len(g.Nodes))
+	edges := make([]map[string]any, 0, len(g.Edges))
+	for _, n := range g.Nodes {
+		source = append(source, map[string]any{
+			"id": n.ID, "topLeft": n.TopLeft, "width": n.Width, "height": n.Height,
+			"nears": []int{}, "active": true, "ownsGraph": true,
+			"fixed": false, "table": false, "isContainer": false, "forceHierarchy": false,
+		})
+	}
+	for _, e := range g.Edges {
+		edges = append(edges, map[string]any{"id": e.ID, "from": e.From.ID, "to": e.To.ID, "arrows": [2]string{"", ""}})
+	}
+	input := map[string]any{
+		"graph": map[string]any{"nodes": source, "edges": edges, "containers": []int{}, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+		"edge":  0, "limit": limit, "cancelAt": stop,
+		"tableColumn": mode == 5,
+	}
+	ovg, err := buildOVGFromGraph(context.Background(), g, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, err := newOVGEdgeRouter(context.Background(), Default, ovg, g, nil, g.Edges)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode == 5 {
+		edge.FromTableColumnIndex = new(0)
+	}
+	start := router.work.used
+	router.work.limit = start + limit
+	// An Err-only synthetic context must embed Background for nil Done.
+	ctx := &sourceSlingshotPoll{Context: context.Background(), stop: stop}
+	path, distance, err := router.slingshot(ctx, edge)
+	status := "ok"
+	if errors.Is(err, context.Canceled) {
+		status = "cancelled"
+	} else if errors.Is(err, errRouteSearchWorkLimit) {
+		status = "limit"
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	bits := func(v float64) string { return fmt.Sprintf("%016x", math.Float64bits(v)) }
+	vertices := make([][2]string, 0, len(path))
+	for _, vertex := range path {
+		vertices = append(vertices, [2]string{bits(vertex.X), bits(vertex.Y)})
+	}
+	var ports any
+	if len(vertices) >= 4 {
+		ports = [2][2]string{vertices[1], vertices[len(vertices)-2]}
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name": name, "input": input, "expected": map[string]any{
+			"status": status, "path": vertices, "ports": ports, "distance": bits(distance),
+			"work": router.work.used - start, "polls": ctx.count,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("FERRIGURA_SLINGSHOT %s\n", packet)
+}
+
+func TestFerriguraSourceSlingshot(t *testing.T) {
+	for mode := range 8 {
+		for mirror := range 4 {
+			observeSourceSlingshot(t, fmt.Sprintf("shape-%d-%d", mode, mirror), mode, mirror, maxRouteSearchWorkUnits, 0)
+		}
+	}
+	for _, mode := range []int{0, 2} {
+		for _, limit := range []uint64{0, 1, 3, 8, 18, 30, 64, 100, 250, 500, 1024, 4096} {
+			observeSourceSlingshot(t, fmt.Sprintf("limit-%d-%d", mode, limit), mode, 0, limit, 0)
+		}
+		for _, poll := range []int{1, 2, 3, 4, 5, 8, 18, 30, 64, 100, 250, 500, 1024, 4096} {
+			observeSourceSlingshot(t, fmt.Sprintf("cancel-%d-%d", mode, poll), mode, 0, maxRouteSearchWorkUnits, poll)
+		}
+	}
+}
