@@ -3,6 +3,7 @@
 package d2talalayout
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -479,4 +480,215 @@ func TestPilotSourceAuthoredLayout(t *testing.T) {
 	g.Objects[0].LabelDimensions = d2target.TextDimensions{Width: 36, Height: 18}
 	g.Objects[0].Style.FontSize = &d2graph.Scalar{Value: "12"}
 	run("font/explicit-and-missing", g)
+}
+
+func captureBoardInput(g *d2graph.Graph) authoredEdgePacket {
+	parent := g.Root.Parent
+	if parent != nil {
+		g.Root.Parent = nil
+		defer func() { g.Root.Parent = parent }()
+	}
+	payload := captureAuthoredEdgeInput(g)
+	slots := make(map[*d2graph.Object]int, len(g.Objects))
+	for i, object := range g.Objects {
+		slots[object] = i
+	}
+	nodes := payload["graph"].(authoredEdgePacket)["nodes"].([]authoredEdgePacket)
+	objects := payload["objects"].([]authoredEdgePacket)
+	for slot, object := range g.Objects {
+		native, raw := nodes[slot], objects[slot]
+		native["isGroup"], native["label"] = object.IsContainer(), object.Label.Value
+		native["labelWidth"], native["labelHeight"] = object.LabelDimensions.Width, object.LabelDimensions.Height
+		if object.Parent != g.Root {
+			native["parentId"] = object.Parent.AbsID()
+		}
+		geometry := raw["geometry"].(authoredEdgePacket)
+		geometry["shape"] = object.Shape.Value
+		geometry["language"] = object.Language
+		geometry["labelSize"] = [2]int{object.LabelDimensions.Width, object.LabelDimensions.Height}
+		style := authoredEdgePacket{}
+		if object.Style.Opacity != nil {
+			style["opacity"] = object.Style.Opacity.Value
+		}
+		if object.Style.FontColor != nil {
+			style["fontColor"] = object.Style.FontColor.Value
+		}
+		geometry["style"] = style
+	}
+	root := g.Root
+	tree := make([]int, 0, len(g.Objects))
+	var visit func(*d2graph.Object)
+	visit = func(parent *d2graph.Object) {
+		for _, child := range parent.ChildrenArray {
+			tree = append(tree, slots[child])
+			visit(child)
+		}
+	}
+	visit(root)
+	settings := authoredEdgePacket{"treeOrder": tree}
+	if parent != nil {
+		settings["rootParent"] = slots[parent]
+	}
+	payload["board"] = settings
+	return payload
+}
+
+func TestPilotSourceBoardAlignment(t *testing.T) {
+	emit := func(name string, input authoredEdgePacket, expected any) {
+		data, err := json.Marshal(authoredEdgePacket{"name": name, "input": input, "expected": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("SOURCE_AUTHORED_BOARD %s\n", data)
+	}
+	emitAnchors := func(name string, old, current *d2graph.Graph) {
+		pairs := make([][2]int, 0)
+		for _, pair := range boardAnchors(old, current) {
+			pairs = append(pairs, [2]int{slices.Index(old.Objects, pair.old), slices.Index(current.Objects, pair.current)})
+		}
+		emit("anchor/"+name, authoredEdgePacket{"mode": "anchors", "previous": captureBoardInput(old), "current": captureBoardInput(current)}, pairs)
+	}
+	old, current := d2graph.NewGraph(), d2graph.NewGraph()
+	source, target := appendD2Object(old.Root, "source"), appendD2Object(current.Root, "target")
+	oldWorker, newWorker := appendD2Object(source, "Worker"), appendD2Object(target, "worker")
+	oldWorker.Label.Value, newWorker.Label.Value = "Process order", "Process order"
+	emitAnchors("unique local leaves", old, current)
+	newWorker.Label.Value = "Different job"
+	emitAnchors("caption changes across scopes", old, current)
+	newWorker.Label.Value = "Process order"
+	appendD2Object(appendD2Object(old.Root, "other"), "worker")
+	emitAnchors("ambiguous local identity", old, current)
+	oldAPI, newAPI := appendD2Object(old.Root, "API"), appendD2Object(current.Root, "api")
+	oldAPI.Label.Value, newAPI.Label.Value = "Endpoint", "Public endpoint"
+	emitAnchors("scoped identity survives caption change", old, current)
+	appendD2Object(source, "db")
+	appendD2Object(target, "db")
+	emitAnchors("scoped identity displaces moved leaf", old, current)
+	newAPI.Style.Opacity = &d2graph.Scalar{Value: "0"}
+	emitAnchors("hidden scoped identity", old, current)
+	newAPI.Style.Opacity = nil
+	newAPI.Shape.Value = "text"
+	newAPI.Style.FontColor = &d2graph.Scalar{Value: "transparent"}
+	emitAnchors("unpainted text", old, current)
+
+	for _, list := range [][]float64{{25, -500, 25}, {0, 1, 2, 3, 1000, 1000}, {-2.5, -2.5, 90.5}, {9, -9}, {-1.5, 1.5}} {
+		anchors := make([]boardAnchor, 0, len(list))
+		for _, offset := range list {
+			n := &d2graph.Object{Box: geo.NewBox(geo.NewPoint(float64(int(offset)), 0), 20+2*(offset-float64(int(offset))), 20)}
+			m := &d2graph.Object{Box: geo.NewBox(geo.NewPoint(0, 0), 20, 20)}
+			anchors = append(anchors, boardAnchor{n, m})
+		}
+		for iteration := 0; iteration < 2; iteration++ {
+			boxes := make([][2][4]float64, 0, len(anchors))
+			for _, anchor := range anchors {
+				box := func(n *d2graph.Object) [4]float64 { return [4]float64{n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height} }
+				boxes = append(boxes, [2][4]float64{box(anchor.old), box(anchor.current)})
+			}
+			x, y := chooseBoardOffset(anchors)
+			emit(fmt.Sprintf("vote/%v/%d", list, iteration), authoredEdgePacket{"mode": "vote", "boxes": boxes}, geo.NewPoint(x, y))
+			slices.Reverse(anchors)
+		}
+	}
+
+	g, e := newD2TransactionGraph(false)
+	g.Objects[0].TopLeft.X, g.Objects[1].TopLeft.X = -2.5, 3.25
+	emitBounds := func(name string, probes []*geo.Point) {
+		var expected any
+		if boardCanAlign(g) {
+			bounds := boardOffsetBounds(g.Objects, g.Edges)
+			allowed := make([]bool, 0, len(probes))
+			for _, probe := range probes {
+				allowed = append(allowed, canShiftBoardObjects(g.Objects, g.Edges, probe.X, probe.Y))
+			}
+			expected = authoredEdgePacket{"axes": [2][2]float64{{bounds.minX, bounds.maxX}, {bounds.minY, bounds.maxY}}, "allowed": allowed}
+		}
+		emit("bounds/"+name, authoredEdgePacket{"mode": "bounds", "current": captureBoardInput(g), "probes": probes}, expected)
+	}
+	emitBounds("fractional origins", []*geo.Point{geo.NewPoint(-4, 0), geo.NewPoint(0.5, 0), geo.NewPoint(-3, 0)})
+	e.Route[0].Y = 30000
+	emitBounds("route maximum", []*geo.Point{geo.NewPoint(0, 1), geo.NewPoint(0, 0)})
+	g.Objects[1].TopLeft.Y = 30000 - g.Objects[1].Height + 1
+	emitBounds("box extent maximum", []*geo.Point{})
+
+	snapshot := func(g *d2graph.Graph, preserved bool, applied bool, cancelledAt any) authoredEdgePacket {
+		boxes := make([][4]float64, 0, len(g.Objects))
+		for _, object := range g.Objects {
+			boxes = append(boxes, [4]float64{object.TopLeft.X, object.TopLeft.Y, object.Width, object.Height})
+		}
+		routes := make([][]*geo.Point, 0, len(g.Edges))
+		for _, edge := range g.Edges {
+			routes = append(routes, edge.Route)
+		}
+		return authoredEdgePacket{"applied": applied, "boxes": boxes, "routes": routes, "routePreserved": preserved, "cancelledAt": cancelledAt}
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*d2graph.Graph)
+	}{
+		{"cyclic root parent", func(g *d2graph.Graph) { g.Root.Parent = g.Objects[0] }},
+		{"repeated node", func(g *d2graph.Graph) { g.Objects[1] = g.Objects[0] }},
+		{"repeated route", func(g *d2graph.Graph) { g.Edges = append(g.Edges, g.Edges[0]) }},
+		{"absent port", func(g *d2graph.Graph) { g.Edges[0].Dst = g.Root }},
+		{"missing point", func(g *d2graph.Graph) { g.Edges[0].Route[1] = nil }},
+		{"missing child", func(g *d2graph.Graph) { g.Root.ChildrenArray = g.Root.ChildrenArray[:1] }},
+	} {
+		previous, _ := newD2TransactionGraph(false)
+		graph, edge := newD2TransactionGraph(false)
+		tc.edit(graph)
+		input := authoredEdgePacket{"mode": "continue", "previous": captureBoardInput(previous), "current": captureBoardInput(graph)}
+		port := edge.Route[0]
+		applied, err := ContinueBoard(t.Context(), previous, graph)
+		if err != nil {
+			t.Fatal(err)
+		}
+		emit("malformed/"+tc.name, input, snapshot(graph, port == edge.Route[0], applied, nil))
+	}
+
+	for _, stopped := range []bool{false, true} {
+		previous, _ := newD2TransactionGraph(false)
+		graph, edge := newD2TransactionGraph(false)
+		for _, object := range graph.Objects {
+			object.TopLeft.X += 80
+		}
+		edge.Move(80, 0)
+		port := edge.Route[0]
+		input := authoredEdgePacket{"mode": "continue", "previous": captureBoardInput(previous), "current": captureBoardInput(graph)}
+		if !stopped {
+			applied, err := ContinueBoard(t.Context(), previous, graph)
+			if err != nil {
+				t.Fatal(err)
+			}
+			emit("continued/ordinary translation", input, snapshot(graph, port == edge.Route[0], applied, nil))
+			continue
+		}
+		input["mode"] = "cancelLocal"
+		base, cancel := context.WithCancel(t.Context())
+		ctx := &cancelAfterContext{Context: base, cancel: cancel, after: 2}
+		applied, err := alignBoard(ctx, previous, graph)
+		cancel()
+		if err != context.Canceled {
+			t.Fatalf("cancelled alignment: %v", err)
+		}
+		emit("cancel/local alignment", input, snapshot(graph, port == edge.Route[0], applied, ctx.checks))
+	}
+
+	previous, _ := newD2TransactionGraph(false)
+	graph, existing := newD2TransactionGraph(false)
+	host := graph.Objects[1]
+	host.TopLeft.Y += 20
+	existing.Route[1].Y += 20
+	leaf := appendD2Object(graph.Root, "c")
+	leaf.Box = geo.NewBox(geo.NewPoint(450, 40), 80, 50)
+	graph.Edges = append(graph.Edges, &d2graph.Edge{
+		Src: host, Dst: leaf, DstArrow: true,
+		Route: []*geo.Point{geo.NewPoint(350, 70), geo.NewPoint(450, 65)},
+	})
+	input := authoredEdgePacket{"mode": "continue", "previous": captureBoardInput(previous), "current": captureBoardInput(graph)}
+	port := existing.Route[0]
+	applied, err := ContinueBoard(t.Context(), previous, graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	emit("continued/added leaf retains prior geometry", input, snapshot(graph, port == existing.Route[0], applied, nil))
+
 }

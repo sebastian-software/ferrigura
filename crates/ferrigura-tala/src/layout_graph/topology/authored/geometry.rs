@@ -44,6 +44,12 @@ pub(crate) struct AuthoredObjectGeometry {
     #[serde(default)]
     sql_shape: bool,
     pub(super) sql_columns: Option<usize>,
+    #[serde(default)]
+    language: String,
+    #[serde(default)]
+    z_index: i64,
+    #[serde(default)]
+    is_grid: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -100,6 +106,62 @@ pub struct AuthoredObjectState {
     pub icon_position: Option<i8>,
     pub font_size: Option<String>,
     pub layout_font_size: bool,
+}
+
+impl AuthoredObjectGeometry {
+    pub(crate) fn board_box(&self) -> Option<[f64; 4]> {
+        let [x, y] = self.top_left?;
+        let [width, height] = self.size?;
+        Some([x, y, width, height])
+    }
+
+    pub(crate) fn set_board_box(&mut self, [x, y, width, height]: [f64; 4]) {
+        self.top_left = Some([x, y]);
+        self.size = Some([width, height]);
+    }
+
+    pub(crate) fn board_has_own_layout(&self) -> bool {
+        self.is_grid || self.shape.as_deref() == Some("sequence_diagram")
+    }
+
+    pub(crate) fn board_shape(&self) -> &str {
+        self.shape.as_deref().unwrap_or_default()
+    }
+
+    pub(crate) fn board_visible(&self, label: &str, has_pattern: bool) -> bool {
+        let plain_text = self.board_shape() == "text" && self.language.is_empty();
+        !self.style.board_hidden()
+            && (self.has_icon
+                || !plain_text && !self.style.board_unpainted(has_pattern)
+                || !label.trim().is_empty() && !paint_is_clear(self.style.font_color.as_deref()))
+    }
+
+    pub(crate) fn board_label_size(&self) -> [i64; 2] {
+        self.label_size
+    }
+
+    pub(crate) fn board_leaf_supported(&self, pattern: bool, label: &str) -> bool {
+        !self.style.board_unpainted(pattern)
+            || !label.trim().is_empty() && !paint_is_clear(self.style.font_color.as_deref())
+    }
+
+    pub(crate) fn board_group_supported(&self, container: bool, [width, height]: [f64; 2]) -> bool {
+        let [label_width, label_height] = self.label_size;
+        matches!(self.board_shape(), "" | "rectangle" | "square")
+            && self.language.is_empty()
+            && self.z_index == 0
+            && !self.style.board_hidden()
+            && self.permits_route_refinement()
+            && label_width as f64 <= width.trunc()
+            && label_height as f64 <= height.trunc()
+            && self.label_position.is_none_or(|position| {
+                if container {
+                    matches!(position, 14 | 20)
+                } else {
+                    position == 17
+                }
+            })
+    }
 }
 
 impl AuthoredObjectGeometry {
@@ -203,7 +265,41 @@ impl AuthoredOpacity {
     }
 }
 
+pub(super) fn paint_is_clear(value: Option<&str>) -> bool {
+    let Some(raw) = value else {
+        return false;
+    };
+    let value = raw.trim();
+    if value.eq_ignore_ascii_case("transparent") {
+        return true;
+    }
+    value.strip_prefix('#').is_some_and(|hex| {
+        hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && (hex.len() == 4 && hex.ends_with('0') || hex.len() == 8 && hex.ends_with("00"))
+    })
+}
+
 impl AuthoredStyle {
+    pub(super) fn board_hidden(&self) -> bool {
+        self.opacity
+            .as_ref()
+            .is_some_and(|opacity| opacity.parsed().is_none_or(|value| value <= 0.0))
+    }
+
+    fn board_unpainted(&self, default_pattern: bool) -> bool {
+        let pattern = self.fill_pattern.as_ref().map_or(default_pattern, |value| {
+            !value.is_empty() && !value.eq_ignore_ascii_case("none")
+        });
+        !pattern
+            && paint_is_clear(self.fill.as_deref())
+            && (paint_is_clear(self.stroke.as_deref())
+                || self
+                    .stroke_width
+                    .as_deref()
+                    .and_then(|width| width.parse::<i64>().ok())
+                    .is_some_and(|width| width <= 0))
+    }
+
     pub(super) fn stroke(&self) -> Option<&String> {
         self.stroke.as_ref()
     }

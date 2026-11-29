@@ -120,6 +120,24 @@
     "layout_graph::topology::tests::adapter_requires_coherent_parent_named_child_and_flat_object_views",
     "layout_graph::topology::tests::solver_reordering_rejects_inconsistent_authored_identity_and_child_views"
   ],
+  "board_alignment_test.go#TestBoardAnchorsPreferScopedIdentity": [
+    "source_engine::authored_edges::positioned::board::proof::tests::scoped_anchor_identity_wins_and_hidden_anchors_are_ignored"
+  ],
+  "board_alignment_test.go#TestBoardOffsetVotingAndRounding": [
+    "source_engine::authored_edges::positioned::board::proof::tests::exact_integer_votes_are_order_independent"
+  ],
+  "board_alignment_test.go#TestBoardAlignmentCoordinateBounds": [
+    "source_engine::authored_edges::positioned::board::proof::tests::board_shift_honors_fractional_exports_and_painted_extents"
+  ],
+  "board_alignment_test.go#TestBoardAlignmentRejectsMalformedGeometry": [
+    "source_engine::authored_edges::positioned::board::proof::tests::malformed_input_keeps_the_authored_board_untouched"
+  ],
+  "board_alignment_test.go#TestBoardAlignmentRestoresGeometryWhenLocalSearchIsCanceled": [
+    "source_engine::authored_edges::positioned::board::proof::tests::cancellation_of_local_search_keeps_the_original_geometry"
+  ],
+  "board_alignment_test.go#TestContinueBoardRejectsNilContext": {
+    "rustCompileFail": ["board_context"]
+  },
   "candidate_test.go#TestOptionalSeedCandidateCancellationPropagates": [
     "seed_selection::refinement::tests::optional_seed_candidate_cancellation_propagates"
   ],

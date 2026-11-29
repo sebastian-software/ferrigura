@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, d2talalayout/board_alignment_test.go.
+
+use std::cell::Cell;
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::limits::CancelReason;
+
+#[derive(Deserialize)]
+#[serde(tag = "mode", rename_all = "camelCase")]
+pub enum SourceBoardScenario {
+    Anchors {
+        previous: AuthoredPositionedGraph,
+        current: AuthoredPositionedGraph,
+    },
+    Vote {
+        boxes: Vec<[[f64; 4]; 2]>,
+    },
+    Bounds {
+        current: AuthoredPositionedGraph,
+        probes: Vec<Point>,
+    },
+    Continue {
+        previous: AuthoredPositionedGraph,
+        current: AuthoredPositionedGraph,
+    },
+    CancelLocal {
+        previous: AuthoredPositionedGraph,
+        current: AuthoredPositionedGraph,
+    },
+}
+
+/// Runs the pinned board alignment boundary observations.
+/// # Errors
+/// Returns invalid proof inputs or a source board continuation error.
+pub fn source_board_checkpoints(input: Vec<SourceBoardScenario>) -> Result<Vec<Value>, Error> {
+    input.into_iter().map(observe).collect()
+}
+
+fn observe(input: SourceBoardScenario) -> Result<Value, Error> {
+    match input {
+        SourceBoardScenario::Anchors { previous, current } => {
+            let previous = Board::read(&previous).ok_or(Error::InvalidGraph)?;
+            let current = Board::read(&current).ok_or(Error::InvalidGraph)?;
+            let pairs: Vec<_> = board_anchors(&previous, &current)
+                .into_iter()
+                .map(|pair| [pair.old, pair.current])
+                .collect();
+            Ok(json!(pairs))
+        }
+        SourceBoardScenario::Vote { boxes } => {
+            let offsets: Vec<_> = boxes
+                .into_iter()
+                .map(|[old, current]| offset(old, current))
+                .collect();
+            let bounds = OffsetBounds {
+                axes: [[-2.0 * MAX_GRAPH_SIZE, 2.0 * MAX_GRAPH_SIZE]; 2],
+            };
+            Ok(json!(bounds.select(&offsets)))
+        }
+        SourceBoardScenario::Bounds { current, probes } => {
+            Ok(Board::read(&current).map_or(Value::Null, |board| {
+                let bounds = OffsetBounds::new(&board);
+                let allowed: Vec<_> = probes
+                    .into_iter()
+                    .map(|probe| bounds.contains(probe))
+                    .collect();
+                json!({"axes": bounds.axes, "allowed": allowed})
+            }))
+        }
+        SourceBoardScenario::Continue {
+            previous,
+            mut current,
+        } => {
+            let original = route_storage(&current);
+            let applied = current.continue_board(&previous, Cancellation::None)?;
+            Ok(board_result(&current, original, applied, None))
+        }
+        SourceBoardScenario::CancelLocal { previous, current } => {
+            let original = route_storage(&current);
+            let polls = Cell::new(0);
+            let cancel = || {
+                polls.set(polls.get() + 1);
+                (polls.get() >= 2).then_some(CancelReason::Cancelled)
+            };
+            let result = align_board(
+                &Board::read(&previous).ok_or(Error::InvalidGraph)?,
+                &Board::read(&current).ok_or(Error::InvalidGraph)?,
+                Cancellation::Poll(&cancel),
+            );
+            let Err(Error::Cancelled) = result else {
+                return Err(Error::InvalidGraph);
+            };
+            Ok(board_result(&current, original, false, Some(polls.get())))
+        }
+    }
+}
+
+fn route_storage(graph: &AuthoredPositionedGraph) -> Vec<(usize, Option<usize>)> {
+    graph
+        .edges
+        .iter()
+        .map(crate::layout_graph::AuthoredEdge::authored_storage_identity)
+        .collect()
+}
+
+fn board_result(
+    graph: &AuthoredPositionedGraph,
+    storage: Vec<(usize, Option<usize>)>,
+    applied: bool,
+    cancelled_at: Option<usize>,
+) -> Value {
+    let boxes: Vec<_> = graph
+        .objects
+        .iter()
+        .map(|object| {
+            object
+                .geometry
+                .as_ref()
+                .and_then(|geometry| geometry.board_box())
+        })
+        .collect();
+    let order = graph
+        .edge_order
+        .clone()
+        .unwrap_or_else(|| (0..graph.edges.len()).map(Some).collect());
+    let routes: Vec<_> = order
+        .into_iter()
+        .map(|handle| {
+            handle
+                .and_then(|slot| graph.edge_route(slot))
+                .map(|route| route.points)
+        })
+        .collect();
+    let route_preserved = route_storage(graph) == storage;
+    json!({ "applied": applied, "boxes": boxes, "routes": routes, "routePreserved": route_preserved, "cancelledAt": cancelled_at })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct GoCase {
+        name: String,
+        input: SourceBoardScenario,
+        expected: Value,
+    }
+
+    fn assert_receipts(prefix: &str, count: usize) {
+        let cases: Vec<GoCase> = serde_json::from_str(include_str!("pinned-cases.json")).unwrap();
+        let cases: Vec<_> = cases
+            .into_iter()
+            .filter(|case| case.name.starts_with(prefix))
+            .collect();
+        assert_eq!(cases.len(), count);
+        for case in cases {
+            assert_eq!(
+                as_numeric_json(observe(case.input).unwrap()),
+                as_numeric_json(case.expected),
+                "{}",
+                case.name
+            );
+        }
+    }
+
+    fn as_numeric_json(value: Value) -> Value {
+        match value {
+            Value::Number(number) => json!(number.as_f64().unwrap()),
+            Value::Array(items) => Value::Array(items.into_iter().map(as_numeric_json).collect()),
+            Value::Object(properties) => Value::Object(
+                properties
+                    .into_iter()
+                    .map(|(key, value)| (key, as_numeric_json(value)))
+                    .collect(),
+            ),
+            value => value,
+        }
+    }
+
+    #[test]
+    fn scoped_anchor_identity_wins_and_hidden_anchors_are_ignored() {
+        assert_receipts("anchor/", 7);
+    }
+
+    #[test]
+    fn exact_integer_votes_are_order_independent() {
+        assert_receipts("vote/", 10);
+    }
+
+    #[test]
+    fn board_shift_honors_fractional_exports_and_painted_extents() {
+        assert_receipts("bounds/", 3);
+    }
+
+    #[test]
+    fn malformed_input_keeps_the_authored_board_untouched() {
+        assert_receipts("malformed/", 6);
+    }
+
+    #[test]
+    fn cancellation_of_local_search_keeps_the_original_geometry() {
+        assert_receipts("cancel/", 1);
+    }
+
+    #[test]
+    fn board_continuation_applies_the_exact_mutable_translation() {
+        assert_receipts("continued/", 2);
+    }
+}

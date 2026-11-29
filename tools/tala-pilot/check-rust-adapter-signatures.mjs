@@ -12,6 +12,15 @@ const graphExpected = /expected `&Graph`, found `Option<_>`/;
 
 // Each rejected call changes only the argument under test from a valid public call.
 const cases = {
+  board_context: {
+    valid: ['current_board.continue_board(previous_board, Cancellation::None)'],
+    invalid: [
+      ['current_board.continue_board(previous_board, None)', 'E0308',
+        /expected `Cancellation<'_>`, found `Option<_>`/],
+      ['current_board.continue_board(previous_board)', 'E0061',
+        /argument #2 of type `[^\n`]*Cancellation<'_>` is missing/],
+    ],
+  },
   layout_context: {
     valid: ['layout_with_options(graph, None, options, || false)'],
     invalid: [
@@ -52,7 +61,8 @@ export const adapterSignatureCases = Object.freeze(Object.keys(cases));
 const preamble = [
   'use ferrigura_tala::{layout, layout_with_options, route_edges, Edge, Graph, Options, PositionedLayout};',
   'use ferrigura_tala::limits::Cancellation;',
-  'pub fn probe(graph: &Graph, positioned: &mut PositionedLayout, requested: &[&Edge], options: &Options) {',
+  'use ferrigura_tala::source_engine::AuthoredPositionedGraph;',
+  'pub fn probe(graph: &Graph, positioned: &mut PositionedLayout, requested: &[&Edge], options: &Options, previous_board: &AuthoredPositionedGraph, current_board: &mut AuthoredPositionedGraph) {',
 ];
 
 export function verifyAdapterSignatures(root, names) {

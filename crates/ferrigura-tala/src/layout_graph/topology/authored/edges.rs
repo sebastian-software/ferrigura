@@ -441,6 +441,47 @@ impl AuthoredEdge {
         }
     }
 
+    pub(crate) fn board_endpoints(&self) -> Option<[usize; 2]> {
+        Some([
+            object_index(self.from.as_ref()?)?,
+            object_index(self.to.as_ref()?)?,
+        ])
+    }
+
+    pub(crate) fn board_arrows(&self) -> [bool; 2] {
+        self.arrows
+    }
+
+    pub(crate) fn board_identity(&self, source: &str, target: &str) -> String {
+        edge_key(
+            &[source],
+            &[target],
+            self.arrows[0],
+            self.arrows[1],
+            self.index,
+        )
+    }
+
+    pub(crate) fn board_leaf_supported(&self) -> bool {
+        self.board_group_supported()
+            && !super::geometry::paint_is_clear(self.style.stroke().map(String::as_str))
+    }
+
+    pub(crate) fn board_group_supported(&self) -> bool {
+        self.permits_route_refinement()
+            && self.label.is_empty()
+            && !self.is_curve
+            && self.heads.iter().all(Option::is_none)
+            && !self.style.board_hidden()
+    }
+
+    pub(crate) fn set_board_route(&mut self, route: Vec<Point>) {
+        self.route = route
+            .into_iter()
+            .map(|point| Some([Coordinate::Number(point.x), Coordinate::Number(point.y)]))
+            .collect();
+    }
+
     pub(crate) fn stroke_scalar(&self) -> Option<&str> {
         self.style.stroke().map(String::as_str)
     }

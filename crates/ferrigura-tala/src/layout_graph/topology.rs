@@ -286,7 +286,7 @@ impl<'a> ObjectViews<'a> {
     }
 }
 
-fn object_lookup_key(id: &str) -> Cow<'_, str> {
+pub(crate) fn object_lookup_key(id: &str) -> Cow<'_, str> {
     if id.is_ascii() && !id.bytes().any(|byte| byte.is_ascii_uppercase()) {
         Cow::Borrowed(id)
     } else {

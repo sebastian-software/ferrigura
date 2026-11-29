@@ -19,6 +19,8 @@ use crate::{
     positioned_routes::{RouteUpdate, source_positioned_route_updates},
 };
 
+mod board;
+pub use board::{SourceBoardScenario, source_board_checkpoints};
 mod layout;
 pub use layout::{AuthoredLayoutScenario, source_authored_layout_checkpoints};
 
@@ -40,6 +42,8 @@ pub struct AuthoredPositionedGraph {
     root_shape: Option<String>,
     #[serde(default)]
     is_partial_layout: bool,
+    #[serde(default)]
+    board: board::BoardSettings,
 }
 
 impl AuthoredPositionedGraph {
