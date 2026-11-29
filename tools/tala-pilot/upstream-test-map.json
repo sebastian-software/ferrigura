@@ -220,6 +220,9 @@
   "internal/hierarchy/compound_test.go#TestCompoundOrderingUsesBoundaryOffsets": [
     "compound::rigid::tests::compound_ordering_uses_boundary_offsets"
   ],
+  "internal/hierarchy/brandes_kopf_test.go#TestWrappedContainersKeepSiblingSeparation": [
+    "layout_graph::source_hierarchy::tests::wrapped_hierarchy_containers_preserve_sibling_separation"
+  ],
   "internal/hierarchy/crossing_test.go#TestAllDescendants": [
     "layout_graph::source_hierarchy::placement::crossing::tests::nested_ordering_omits_fixed_children_only_for_optimization"
   ],
@@ -261,6 +264,9 @@
   ],
   "internal/hierarchy/fixed_hierarchy_correctness_test.go#TestAssignNodeHierarchyRejectsContainerWithFixedDescendant": [
     "layout_graph::source_hierarchy::tests::fixed_descendant_disqualifies_its_container_even_when_forced"
+  ],
+  "internal/hierarchy/fixed_hierarchy_correctness_test.go#TestPlaceHierarchiesDoesNotMoveFixedDescendant": [
+    "layout_graph::source_hierarchy::tests::placing_hierarchies_preserves_a_fixed_descendant"
   ],
   "internal/hierarchy/flow_rules_test.go#TestAutomaticSplitJoinWithDirection": [
     "layout_graph::source_hierarchy::tests::automatic_split_join_uses_only_its_local_direction"

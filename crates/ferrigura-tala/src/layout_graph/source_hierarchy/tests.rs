@@ -480,3 +480,141 @@ fn places_source_levels_with_aligned_centers_and_spacing() {
         assert!(y(pair[1][0]) > y(pair[0][0]));
     }
 }
+
+fn own_fixture_children(
+    arena: &mut crate::layout_graph::source_views::GraphArena,
+    parent: usize,
+    children: &[usize],
+) {
+    let view = arena.root();
+    arena.node_state[parent].is_container = true;
+    arena.ordered_graph.nodes[parent].children = children.to_vec();
+    for &child in children {
+        arena.ordered_graph.nodes[child].parent = Some(parent);
+    }
+    arena
+        .ordered_graph
+        .roots
+        .retain(|slot| !children.contains(slot));
+    let containers = arena.containers_mut(view);
+    containers
+        .get_mut(&None)
+        .unwrap()
+        .retain(|slot| !children.contains(slot));
+    containers.insert(Some(parent), children.to_vec());
+}
+
+#[test]
+fn placing_hierarchies_preserves_a_fixed_descendant() {
+    use super::{PlacementOptions, place_nodes_in_hierarchy, stage};
+    use crate::Point;
+    use crate::go_rand::GoRand;
+    use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkGuard};
+
+    let mut arena = authored_hierarchy_fixture(
+        &[(1, 200., 160.), (2, 50., 40.), (3, 50., 40.)],
+        &[[1, 2]],
+        &[(1, 0), (3, 0), (2, 1)],
+    );
+    let view = arena.root();
+    own_fixture_children(&mut arena, 0, &[2]);
+    let mut random = GoRand::new(1);
+    let before = Point { x: 130., y: 130. };
+    arena.node_state[0].top_left = Some(Point { x: 100., y: 100. });
+    arena.node_state[1].top_left = Some(Point { x: 500., y: 100. });
+    arena.node_state[2].top_left = Some(before);
+    arena.ordered_graph.nodes[2].fixed_top_left = Some(before);
+    let mut work = WorkGuard::new(
+        Cancellation::None,
+        "PlaceHierarchiesTransactions",
+        MAX_ENGINE_WORK_UNITS,
+    )
+    .unwrap();
+    stage::place(
+        &mut arena,
+        view,
+        &mut random,
+        Cancellation::None,
+        &mut work,
+        |arena, component, random, context, work| {
+            place_nodes_in_hierarchy(
+                arena,
+                component,
+                random,
+                context,
+                work,
+                PlacementOptions::default(),
+            )
+        },
+    )
+    .unwrap();
+    assert_eq!(arena.node_state[2].top_left, Some(before));
+}
+
+#[test]
+fn wrapped_hierarchy_containers_preserve_sibling_separation() {
+    use super::placement::inner::place_hierarchy_with_random;
+    use super::{Discovery, PlacementOptions, candidates, stage};
+    use crate::go_rand::GoRand;
+    use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkGuard};
+
+    let mut arena = authored_hierarchy_fixture(
+        &[
+            (1, 100., 60.),
+            (2, 100., 60.),
+            (3, 100., 60.),
+            (4, 100., 60.),
+            (20, 50., 40.),
+            (21, 50., 40.),
+        ],
+        &[[1, 2], [1, 3], [2, 4], [3, 4], [1, 4]],
+        &[],
+    );
+    let view = arena.root();
+    own_fixture_children(&mut arena, 1, &[4]);
+    own_fixture_children(&mut arena, 2, &[5]);
+    arena.view_mut(view).is_root_hierarchy = true;
+    arena.ordered_graph.nodes[1].desired_width = Some(450.);
+    arena.ordered_graph.nodes[2].desired_width = Some(450.);
+    let candidates = candidates(&arena, view);
+    Discovery::default()
+        .assign(&mut arena, view, None, &candidates, Cancellation::None)
+        .unwrap();
+    let mut unused = GoRand::new(1);
+    let mut work = WorkGuard::new(
+        Cancellation::None,
+        "PlaceHierarchiesTransactions",
+        MAX_ENGINE_WORK_UNITS,
+    )
+    .unwrap();
+    stage::place(
+        &mut arena,
+        view,
+        &mut unused,
+        Cancellation::None,
+        &mut work,
+        |arena, component, _, context, work| {
+            place_hierarchy_with_random(
+                arena,
+                component,
+                None,
+                context,
+                work,
+                PlacementOptions::default(),
+            )
+        },
+    )
+    .unwrap();
+    let x = |slot: usize| arena.node_state[slot].top_left.unwrap().x;
+    let width = |slot: usize| arena.ordered_graph.nodes[slot].width;
+    let mut frames = [[1, 4], [2, 5]];
+    frames.sort_by(|[left, _], [right, _]| x(*left).total_cmp(&x(*right)));
+    let [[left, _], [right, _]] = frames;
+    assert_eq!(width(left), 450.);
+    assert_eq!(width(right), 450.);
+    assert!(x(right) - x(left) - width(left) >= 60.);
+    for [parent, child] in frames {
+        assert!(x(child) >= x(parent));
+        assert!(x(child) + width(child) <= x(parent) + width(parent));
+    }
+}

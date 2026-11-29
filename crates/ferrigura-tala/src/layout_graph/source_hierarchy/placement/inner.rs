@@ -25,6 +25,24 @@ pub(crate) fn place_nodes_in_hierarchy(
     transaction_work: &mut WorkGuard<'_>,
     options: PlacementOptions,
 ) -> Result<(), Error> {
+    place_hierarchy_with_random(
+        arena,
+        view,
+        Some(random),
+        cancellation,
+        transaction_work,
+        options,
+    )
+}
+
+pub(in crate::layout_graph::source_hierarchy) fn place_hierarchy_with_random(
+    arena: &mut GraphArena,
+    view: ViewId,
+    random: Option<&mut GoRand>,
+    cancellation: Cancellation<'_>,
+    transaction_work: &mut WorkGuard<'_>,
+    options: PlacementOptions,
+) -> Result<(), Error> {
     let &first = arena.view(view).nodes.first().ok_or(Error::InvalidGraph)?;
     if let Some(id) = arena.node_state[first].hierarchy {
         for &node in arena.hierarchy_records[id.0].levels.keys() {
@@ -40,7 +58,7 @@ pub(crate) fn place_nodes_in_hierarchy(
         .finish()
         .map_err(WorkError::into_layout_error)?;
     arena.geometry_transaction(view, transaction_work, |arena, work| {
-        let mut graph = PlacementGraph::from_component(arena, view, Some(random))?;
+        let mut graph = PlacementGraph::from_component(arena, view, random)?;
         graph.minimize_crossings()?;
         graph.sift(arena)?;
         graph.place_and_align_levels(arena, view, options, cancellation)?;
