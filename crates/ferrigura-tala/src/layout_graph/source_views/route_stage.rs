@@ -17,6 +17,7 @@ mod mutation;
 mod nudge;
 mod ovg;
 mod point_capacity;
+mod positioned_coordinator;
 mod proof;
 mod refine_selected;
 mod reorder_duplicates;

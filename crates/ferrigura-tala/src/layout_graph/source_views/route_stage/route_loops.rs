@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/{loops/loops,routing/loop_router}.go.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{
     GraphArena,
     ovg::{ports::SourceOvg, source_ovg_distance},
     tree_lane::TreeVisibility,
 };
-use crate::go_sort::stable_sort_by;
-use crate::layout_graph::{LayoutEdge, geometry::go_max};
+use crate::go_sort::{sort, stable_sort_by};
+use crate::layout_graph::{
+    LayoutEdge,
+    geometry::{go_max, go_min},
+};
 use crate::ovg_seed::{D2ShapeKind, PortShape, PortSide, positioned_table_column_port};
 use crate::route_output::Anchor;
 use crate::{Error, NodeGeometry, Point};
@@ -35,6 +38,24 @@ impl GraphArena {
         &mut self,
         node: usize,
         ovg: &SourceOvg,
+    ) -> Result<Vec<NativeLoopRoute>, Error> {
+        self.route_source_chosen_loops(node, ovg, None)
+    }
+
+    pub(super) fn route_source_selected_loops(
+        &mut self,
+        node: usize,
+        ovg: &SourceOvg,
+        selected: &HashSet<usize>,
+    ) -> Result<Vec<NativeLoopRoute>, Error> {
+        self.route_source_chosen_loops(node, ovg, Some(selected))
+    }
+
+    fn route_source_chosen_loops(
+        &mut self,
+        node: usize,
+        ovg: &SourceOvg,
+        selected: Option<&HashSet<usize>>,
     ) -> Result<Vec<NativeLoopRoute>, Error> {
         let body = self
             .ordered_graph
@@ -70,28 +91,15 @@ impl GraphArena {
                 .iter()
                 .all(|&edge| arrows(edge) == arrows(ordered[0]));
 
-        let mut row_routes = HashMap::new();
-        let mut depth = LOOP_GAP;
-        let mut next_free = LOOP_GAP;
-        if columns != 0 {
-            for &slot in &ordered {
-                let Some(ends) = self
-                    .edge_columns
-                    .get(&slot)
-                    .filter(|ends| ends.iter().any(Option::is_some))
-                else {
-                    continue;
-                };
-                let width = LOOP_GAP + edges[slot].label.as_ref().map_or(0.0, |label| label.width);
-                let lane = go_max(depth, next_free);
-                row_routes.insert(slot, table_row_route(&body, columns, *ends, lane)?);
-                next_free = lane + width;
-                depth += width;
-            }
-        }
+        let chosen = |&edge: &usize| selected.is_none_or(|selected| selected.contains(&edge));
+        let mut row_routes = if columns == 0 {
+            HashMap::new()
+        } else {
+            self.route_loop_rows(&body, columns, &ordered, selected)?
+        };
 
         let mut corners = None;
-        for (position, &slot) in ordered.iter().enumerate() {
+        for (position, &slot) in ordered.iter().filter(|edge| chosen(edge)).enumerate() {
             let edge = &edges[slot];
             if edge.label.is_some() {
                 self.edge_labels.entry(slot).or_default().anchor = Some(Anchor::OutsideTopCenter);
@@ -99,7 +107,14 @@ impl GraphArena {
             let path = if let Some(points) = row_routes.remove(&slot) {
                 points
             } else {
-                let corners = corners.get_or_insert_with(|| make_loop_ports(&body, kind, columns));
+                if corners.is_none() {
+                    let mut available = make_loop_ports(&body, kind, columns);
+                    if let Some(selected) = selected {
+                        self.reserve_frozen_loop_corners(&mut available, &ordered, selected)?;
+                    }
+                    corners = Some(available);
+                }
+                let corners = corners.as_mut().expect("loop corners initialized");
                 let assignment = arrows(slot);
                 let index = if split {
                     [0, 3, 1, 2][position % CORNERS.len()]
@@ -117,8 +132,119 @@ impl GraphArena {
 
         ordered
             .into_iter()
+            .filter(chosen)
             .map(|slot| make_loop_route(slot, &edges[slot], &self.edge_routes[&slot], ovg))
             .collect()
+    }
+
+    fn route_loop_rows(
+        &self,
+        node: &NodeGeometry,
+        columns: u16,
+        ordered: &[usize],
+        selected: Option<&HashSet<usize>>,
+    ) -> Result<HashMap<usize, Vec<Point>>, Error> {
+        let mut occupied = Vec::new();
+        let lane_width = |edge: usize| {
+            LOOP_GAP
+                + self.ordered_graph.edges[edge]
+                    .label
+                    .as_ref()
+                    .map_or(0.0, |label| label.width)
+        };
+        if let Some(selected) = selected {
+            for &edge in ordered {
+                if selected.contains(&edge) {
+                    continue;
+                }
+                let mut near = f64::INFINITY;
+                let mut far = f64::NEG_INFINITY;
+                for segment in self.port_path(edge).windows(2) {
+                    let [p, q] = [segment[0], segment[1]];
+                    let depth = if p.x == q.x {
+                        go_max(node.x - p.x, p.x - node.x - node.width)
+                    } else if p.y == q.y {
+                        go_max(node.y - p.y, p.y - node.y - node.height)
+                    } else {
+                        0.0
+                    };
+                    if depth > 0.0 {
+                        near = go_min(near, depth);
+                        far = go_max(far, depth);
+                    }
+                }
+                if near <= far {
+                    occupied.push([near, far + lane_width(edge)]);
+                }
+            }
+        }
+        let mut band_order: Vec<_> = (0..occupied.len()).collect();
+        sort(&mut band_order, |a, b| occupied[a][0] < occupied[b][0]);
+        let mut occupied = band_order.into_iter().map(|slot| occupied[slot]).peekable();
+        let mut routes = HashMap::new();
+        let mut depth = LOOP_GAP;
+        let mut next_free = LOOP_GAP;
+        for &edge in ordered {
+            let Some(ends) = self
+                .edge_columns
+                .get(&edge)
+                .filter(|ends| ends.iter().any(Option::is_some))
+            else {
+                continue;
+            };
+            let width = lane_width(edge);
+            if selected.is_none_or(|chosen| chosen.contains(&edge)) {
+                let mut lane = go_max(depth, next_free);
+                while let Some(&[near, far]) = occupied.peek() {
+                    if lane + width <= near {
+                        break;
+                    }
+                    lane = go_max(lane, far);
+                    occupied.next();
+                }
+                routes.insert(edge, table_row_route(node, columns, *ends, lane)?);
+                next_free = lane + width;
+            }
+            depth += width;
+        }
+        Ok(routes)
+    }
+
+    fn reserve_frozen_loop_corners(
+        &self,
+        ports: &mut [LoopPorts<'_>; 4],
+        ordered: &[usize],
+        selected: &HashSet<usize>,
+    ) -> Result<(), Error> {
+        for &edge in ordered {
+            if selected.contains(&edge) || self.port_path(edge).len() < 2 {
+                continue;
+            }
+            let [top_left, bottom_right] = self.source_route_bounds(edge)?;
+            for pair in &mut *ports {
+                let [mut horizontal, mut vertical] = pair.points;
+                let [mut horizontal_side, mut vertical_side] = pair.sides;
+                if matches!(horizontal_side, PortSide::Top | PortSide::Bottom) {
+                    std::mem::swap(&mut horizontal, &mut vertical);
+                    std::mem::swap(&mut horizontal_side, &mut vertical_side);
+                }
+                let dx = if horizontal_side == PortSide::Right {
+                    bottom_right.x - horizontal.x
+                } else {
+                    horizontal.x - top_left.x
+                };
+                let dy = if vertical_side == PortSide::Bottom {
+                    bottom_right.y - vertical.y
+                } else {
+                    vertical.y - top_left.y
+                };
+                if dx > 0.0 && dy > 0.0 {
+                    pair.offsets[0] = go_max(pair.offsets[0], dx);
+                    pair.offsets[1] = go_max(pair.offsets[1], dy);
+                }
+            }
+        }
+        Ok(())
     }
 }
 

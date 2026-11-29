@@ -20,12 +20,12 @@ const observations = await observeSourceTest(checkout, {
       const end = source.indexOf('\n// For Trees,', start);
       assert(start >= 0 && end > start);
       let method = source.slice(start, end);
-      const before = '\n\tfor _, e := range g.Edges {';
+      const before = '\n\tguard := ovg.buildGuard';
       const after = '\n\t// cache these ahead of time';
       assert.equal(method.split(before).length, 2);
       assert.equal(method.split(after).length, 2);
-      method = method.replace(before, '\n\tauthoritativeBefore := observeAuthoritativeBaseline(guard, ovg)\n' + before);
-      method = method.replace(after, '\n\tobserveAuthoritativeRoutes(ctx, authoritativeBefore, guard, ovg, existingRoutes)\n' + after);
+      method = method.replace(before, before + '\n\tauthoritativeBefore := observeAuthoritativeBaseline(guard, ovg)');
+      method = method.replace(after, '\n\tobserveAuthoritativeRoutes(ctx, authoritativeBefore, guard, ovg, existingRoutes, searchEdges)\n' + after);
       return source.slice(0, start) + method + source.slice(end);
     },
   },
@@ -33,7 +33,7 @@ const observations = await observeSourceTest(checkout, {
 const rows = (prefix) => observations.filter((line) => line.startsWith(prefix)).map((line) => JSON.parse(line.slice(prefix.length)));
 const input = rows(inputPrefix);
 const expected = rows(expectedPrefix);
-assert.equal(input.length, 5);
+assert.equal(input.length, 8);
 assert.deepEqual(input.map(({ name }) => name), expected.map(({ name }) => name));
 const directory = mkdtempSync(join(tmpdir(), 'tala-source-authoritative-routes-'));
 try {

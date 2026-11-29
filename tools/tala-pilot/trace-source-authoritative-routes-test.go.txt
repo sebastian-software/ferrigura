@@ -28,7 +28,7 @@ func observeAuthoritativeBaseline(guard *ovgBuildGuard, ovg *OVG) authoritativeB
 	}
 }
 
-func observeAuthoritativeRoutes(ctx context.Context, baseline authoritativeBaseline, guard *ovgBuildGuard, ovg *OVG, routes []*Route) {
+func observeAuthoritativeRoutes(ctx context.Context, baseline authoritativeBaseline, guard *ovgBuildGuard, ovg *OVG, routes []*Route, searchEdges []*layoutgraph.Edge) {
 	name, _ := ctx.Value(authoritativeRouteCaseKey{}).(string)
 	if name == "" {
 		return
@@ -46,7 +46,11 @@ func observeAuthoritativeRoutes(ctx context.Context, baseline authoritativeBasel
 	for _, r := range routes {
 		path := []any{}
 		for _, n := range r.OVGNodes {
-			path = append(path, map[string]any{"index": n.Index, "point": point(*n.Point)})
+			var index any
+			if n.Index >= 0 && n.Index < len(ovg.Nodes) && ovg.Nodes[n.Index] == n {
+				index = n.Index
+			}
+			path = append(path, map[string]any{"index": index, "point": point(*n.Point)})
 		}
 		existing = append(existing, map[string]any{"edge": r.GEdge.ID, "path": path, "ports": [2][2]string{point(r.FromPort), point(r.ToPort)}})
 	}
@@ -54,7 +58,11 @@ func observeAuthoritativeRoutes(ctx context.Context, baseline authoritativeBasel
 	for i, v := range baseline.work {
 		current[i] -= v
 	}
-	payload, err := json.Marshal(map[string]any{"name": name, "addedVertices": vertices, "addedLinks": links, "existing": existing, "work": current})
+	search := []layoutgraph.EntityID{}
+	for _, edge := range searchEdges {
+		search = append(search, edge.ID)
+	}
+	payload, err := json.Marshal(map[string]any{"name": name, "addedVertices": vertices, "addedLinks": links, "existing": existing, "search": search, "work": current})
 	if err != nil {
 		panic(err)
 	}
@@ -88,14 +96,47 @@ func TestPilotAuthoritativeRoutes(t *testing.T) {
 		{"unselected-loop", [][2]float64{{0, 0}, {200, 0}, {100, 120}}, []saved{
 			{0, 1, nil, true, ordinary}, {1, 1, [][2]float64{{220, 40}, {220, 58}, {262, 58}, {262, 20}, {240, 20}}, false, ordinary},
 		}},
+		{"selected-frozen-corner", [][2]float64{{0, 0}, {200, 0}, {100, 120}}, []saved{
+			{0, 1, nil, true, ordinary}, {0, 0, nil, true, ordinary},
+			{0, 0, [][2]float64{{0, 10}, {-61, 10}, {-61, -43}, {10, -43}, {10, 0}}, false, ordinary},
+			{1, 1, nil, true, ordinary},
+		}},
+		{"selected-split-corners", [][2]float64{{0, 0}, {200, 0}, {100, 120}}, []saved{
+			{0, 1, nil, true, ordinary}, {0, 0, nil, true, ordinary}, {0, 0, nil, true, ordinary},
+			{0, 0, [][2]float64{{0, 10}, {-41, 10}, {-41, -23}, {10, -23}, {10, 0}}, false, ordinary},
+		}},
+		{"selected-table-lanes", [][2]float64{{0, 0}, {240, 0}, {100, 190}}, []saved{
+			{0, 1, nil, true, ordinary}, {0, 0, nil, true, ordinary},
+			{0, 0, [][2]float64{{0, 30}, {-110, 30}, {-110, 71}, {0, 71}}, false, ordinary},
+			{0, 0, nil, true, ordinary},
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			g := layoutgraph.NewGraph()
 			rawNodes, rawEdges, selectedSlots, curveSlots := []any{}, []any{}, []int{}, []int{}
 			var selected []*layoutgraph.Edge
+			columns := map[int][2]*int{}
+			tableColumns := 0
+			var splitCorners []int
 			for i, xy := range tc.bodies {
-				n := layoutgraph.NewNode(int64(i+1), 40, 40)
+				size := 40.
+				if i == 0 && tc.name == "selected-table-lanes" {
+					size = 120.
+				}
+				n := layoutgraph.NewNode(int64(i+1), size, size)
+				if i == 0 && tc.name == "selected-table-lanes" {
+					n.SetShape("Table")
+					n.SetNumColumns(3)
+					if n.NumColumns() != 3 {
+						t.Fatal("expected three table rows")
+					}
+					tableColumns = 3
+				}
+				if i == 0 && tc.name == "selected-split-corners" {
+					n.SeparateLoopCorners = true
+					splitCorners = append(splitCorners, i)
+				}
 				n.TopLeft = geo.NewPoint(xy[0], xy[1])
 				g.AddNode(n)
 				rawNodes = append(rawNodes, map[string]any{"id": n.ID, "topLeft": n.TopLeft, "width": n.Width, "height": n.Height, "nears": []int{}, "active": true, "ownsGraph": true, "fixed": false, "table": false, "isContainer": false, "forceHierarchy": false})
@@ -104,6 +145,11 @@ func TestPilotAuthoritativeRoutes(t *testing.T) {
 				e := g.Connect(g.Nodes[s.from], g.Nodes[s.to])
 				e.ID = int64(i + 1)
 				e.IsCurve = s.curve
+				if tableColumns != 0 && s.from == s.to {
+					first, second := 0, i%3
+					e.FromTableColumnIndex, e.ToTableColumnIndex = &first, &second
+					columns[i] = [2]*int{&first, &second}
+				}
 				for _, xy := range s.points {
 					e.Points = append(e.Points, geo.NewPoint(xy[0], xy[1]))
 				}
@@ -116,7 +162,9 @@ func TestPilotAuthoritativeRoutes(t *testing.T) {
 				}
 				rawEdges = append(rawEdges, map[string]any{"id": e.ID, "from": e.From.ID, "to": e.To.ID, "arrows": [2]string{}, "route": slices.Clone(e.Points)})
 			}
-			input, err := json.Marshal(map[string]any{"name": tc.name, "graph": map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": []any{}, "sequences": []any{}, "rootHierarchy": false, "extractOnly": false}, "selected": selectedSlots, "curves": curveSlots})
+			slices.Reverse(selectedSlots)
+			slices.Reverse(selected)
+			input, err := json.Marshal(map[string]any{"name": tc.name, "graph": map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": []any{}, "sequences": []any{}, "rootHierarchy": false, "extractOnly": false}, "selected": selectedSlots, "curves": curveSlots, "tableColumns": tableColumns, "columns": columns, "splitCorners": splitCorners})
 			if err != nil {
 				t.Fatal(err)
 			}
