@@ -5,6 +5,7 @@ use std::cell::Cell;
 
 use super::super::super::{ClusterView, RoutingCosts, SourceEdgeAbduction, tests::arena};
 use super::*;
+use crate::layout_graph::source_views::{CompactionAxis, GapDirection, GapReduction};
 use crate::limits::CancelReason;
 
 const SENTINEL: u64 = 0xc1_a57e;
@@ -201,6 +202,32 @@ fn prepare(name: &str, count: usize, extra: usize) -> GraphArena {
     arena
 }
 
+fn recover_gap(
+    arena: &mut GraphArena,
+    node: usize,
+    arrangement: Option<Arrangement>,
+    context: Cancellation<'_>,
+    work: &mut WorkGuard<'_>,
+) -> Result<(), Error> {
+    let axis = if arrangement == Some(Arrangement::Column) {
+        CompactionAxis::Horizontal
+    } else {
+        CompactionAxis::Vertical
+    };
+    arena
+        .reduce_source_gap(
+            node,
+            GapReduction {
+                axis,
+                direction: GapDirection::Forward,
+                recover_symmetry: true,
+            },
+            context,
+            work,
+        )
+        .map(|_| ())
+}
+
 fn check(name: &str) -> i64 {
     let expected = load_case(name);
     let mut arena = prepare(name, expected.input.count, expected.input.extra);
@@ -217,6 +244,8 @@ fn check(name: &str) -> i64 {
     let identity = point_identity(&arena);
     let checks = Cell::new(0);
     let signal = Cell::new(false);
+    let in_gap = Cell::new(false);
+    let observed_cell = Cell::new(false);
     STOP.set((
         match name {
             "acceptedFlip" | "panicFlip" => StopAt::FirstScoreAfterFlip,
@@ -229,7 +258,7 @@ fn check(name: &str) -> i64 {
     let poll = || {
         let index = checks.get() + 1;
         checks.set(index);
-        if STOP.get().1 {
+        if STOP.get().1 || name == "cell" && in_gap.get() && index >= expected.canceled_at {
             assert_eq!(
                 index, expected.canceled_at,
                 "{name} first observable change"
@@ -252,9 +281,24 @@ fn check(name: &str) -> i64 {
     };
     let mut guard = WorkGuard::new(context, "OptimizeClustersAtomicity", limit).unwrap();
     let result = catch_unwind(AssertUnwindSafe(|| {
-        arena.source_optimize_clusters(root, context, &mut guard, |_, _, _, _, _| {
-            panic!("this source fixture must not call gap recovery")
-        })
+        arena.source_optimize_clusters(
+            root,
+            context,
+            &mut guard,
+            |arena, node, arrangement, context, work| {
+                assert!(
+                    matches!(name, "cell" | "offset"),
+                    "unexpected gap recovery in {name}"
+                );
+                assert!(
+                    !in_gap.replace(true),
+                    "source alignment reentered gap recovery in {name}"
+                );
+                let result = recover_gap(arena, node, arrangement, context, work);
+                observed_cell.set(arena.view(root).cell_size != 0.0);
+                result
+            },
+        )
     }));
     let status = match &result {
         Ok(Ok(changed)) => {
@@ -274,6 +318,16 @@ fn check(name: &str) -> i64 {
         }
     };
     assert_eq!(status, expected.status, "{name}");
+    if matches!(name, "cell" | "offset") {
+        assert!(
+            in_gap.get(),
+            "{name} must reach the actual Go gap-recovery boundary"
+        );
+        assert!(
+            observed_cell.get(),
+            "{name} must compute CellSize inside recovery"
+        );
+    }
     assert_eq!(signal.get(), expected.observed, "{name}");
     assert_eq!(guard.used(), expected.work, "{name} work");
     assert_eq!(checks.get(), expected.polls, "{name} polling");
@@ -478,4 +532,36 @@ fn source_cluster_alignment_moves_match_go_for_both_axes_and_owned_bodies() {
             "profile {profile} horizontal {horizontal} connected {connected}"
         );
     }
+}
+
+#[test]
+fn source_optimize_clusters_cancellation_restores_computed_cell_size() {
+    check("cell");
+}
+
+#[test]
+fn source_optimize_clusters_keeps_the_recovered_gap_after_vessel_alignment() {
+    check("offset");
+}
+
+#[test]
+fn source_flip_clusters_gap_reduce() {
+    let mut arena = prepare("success", 1, 0);
+    let root = arena.root();
+    arena.cluster_records[0].desired_arrangement = Some(Arrangement::Row);
+    let graph = arena.view_mut(root);
+    // The original computes CellSize before inserting the vessel, and does
+    // not warm any graph placement costs.
+    graph.cell_size = 200.0;
+    graph.routing_costs = RoutingCosts::default();
+    graph.edge_length_cache.clear();
+    let mut work =
+        WorkGuard::new(Cancellation::None, "OptimizeClustersTransactions", i64::MAX).unwrap();
+    arena
+        .source_optimize_clusters(root, Cancellation::None, &mut work, recover_gap)
+        .unwrap();
+    let y = |node: usize| arena.node_state[node].top_left.unwrap().y;
+    assert_eq!(y(0), 1000.0);
+    assert_eq!(y(2), y(3));
+    assert!(y(1) < 1750.0);
 }

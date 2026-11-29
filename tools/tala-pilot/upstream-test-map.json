@@ -870,6 +870,9 @@
   "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersCancellationRestoresAcceptedFlip": [
     "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_cancellation_restores_accepted_flip"
   ],
+  "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersCancellationRestoresComputedCellSize": [
+    "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_cancellation_restores_computed_cell_size"
+  ],
   "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersCancellationRestoresPlacementCosts": [
     "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_cancellation_restores_placement_costs"
   ],
@@ -896,7 +899,8 @@
     "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_work_limit_restores_desired_arrangement"
   ],
   "internal/placement/cluster_optimization_test.go#TestFlipClustersGapReduce": [
-    "sizeless::refinement::tests::flip_clusters_gap_reduce"
+    "sizeless::refinement::tests::flip_clusters_gap_reduce",
+    "layout_graph::source_views::cluster_optimization::stage::tests::source_flip_clusters_gap_reduce"
   ],
   "internal/placement/compaction_test.go#TestShiftSubgraphsWontChange": [
     "layout_graph::source_views::compaction::tests::visibility_shift_keeps_source_equal_cost_geometry"
