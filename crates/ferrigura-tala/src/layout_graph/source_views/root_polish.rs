@@ -19,6 +19,7 @@ use crate::{
 mod decoration_clearance;
 #[cfg(test)]
 mod proof;
+mod step_connectors;
 
 const INSIDE_TOP_CENTER: i8 = 14;
 const INSIDE_MIDDLE_CENTER: i8 = 17;
@@ -30,6 +31,8 @@ pub(crate) struct SourcePolishAuthored {
     pub(crate) edges: Vec<SourcePolishEdge>,
     pub(crate) direction: Option<Direction>,
     pub(crate) outer_container_double_border: bool,
+    #[serde(default)]
+    pub(crate) step_connections_blocked: bool,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +96,30 @@ impl SourcePolishAuthored {
                 .collect(),
             direction: graph.ordered_graph.direction,
             outer_container_double_border: false,
+            step_connections_blocked: graph.ordered_graph.edges.iter().enumerate().any(
+                |(slot, edge)| {
+                    edge.source_arrow == edge.target_arrow
+                        || edge
+                            .label
+                            .as_ref()
+                            .is_some_and(|label| !label.text.is_empty())
+                        || graph
+                            .edge_route_metadata
+                            .get(&slot)
+                            .is_some_and(|metadata| {
+                                let appearance = &metadata.appearance;
+                                metadata.endpoint_text.iter().any(Option::is_some)
+                                    || appearance.opacity.is_some()
+                                    || appearance.stroke.is_some()
+                                    || appearance.stroke_dash.is_some()
+                                    || appearance.animated.is_some()
+                                    || appearance
+                                        .stroke_width
+                                        .as_deref()
+                                        .is_some_and(|width| width != "2")
+                            })
+                },
+            ),
         }
     }
 }

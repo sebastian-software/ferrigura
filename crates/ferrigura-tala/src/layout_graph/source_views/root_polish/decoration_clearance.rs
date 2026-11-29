@@ -4,11 +4,11 @@
 use super::*;
 use crate::layout_graph::source_views::{decorations::outside_position, label_geometry::LabelHost};
 
-struct DecorationBoxes {
+pub(super) struct DecorationBoxes {
     node: usize,
-    body: Box,
-    caption: Option<Box>,
-    icon: Option<Box>,
+    pub(super) body: Box,
+    pub(super) caption: Option<Box>,
+    pub(super) icon: Option<Box>,
 }
 
 impl GraphArena {
@@ -282,7 +282,7 @@ impl GraphArena {
         self.rendered_polish_decorations(node)?.caption
     }
 
-    fn rendered_polish_decorations(&self, node: usize) -> Option<DecorationBoxes> {
+    pub(super) fn rendered_polish_decorations(&self, node: usize) -> Option<DecorationBoxes> {
         let raw = self.node_box(node).ok().flatten()?;
         let body = Box {
             x: raw.x.trunc(),
@@ -363,7 +363,7 @@ fn union(a: Box, b: Box) -> Box {
     }
 }
 
-fn box_center(body: Box) -> Point {
+pub(super) fn box_center(body: Box) -> Point {
     Point {
         x: source_mul_add(body.width, 0.5, body.x),
         y: source_mul_add(body.height, 0.5, body.y),

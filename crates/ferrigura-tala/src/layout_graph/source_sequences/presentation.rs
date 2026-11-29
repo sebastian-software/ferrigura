@@ -92,7 +92,7 @@ impl Decoration {
 }
 
 impl StepPresentation {
-    pub(super) fn from_layout(
+    pub(crate) fn from_layout(
         node: &crate::layout_graph::LayoutNode,
         state: &crate::layout_graph::source_views::NodeState,
     ) -> Self {
@@ -148,6 +148,14 @@ impl StepPresentation {
             Decoration::new(owner, position, body, size, size)
         });
         [label, icon]
+    }
+
+    pub(crate) fn side_decoration_boxes(&self, owner: usize, body: Box) -> [Option<Box>; 2] {
+        self.decorations(owner, body).map(|decoration| {
+            decoration
+                .filter(|item| item.side.is_horizontal())
+                .map(|item| item.area)
+        })
     }
 
     fn full_caption(&self, owner: usize, body: Box) -> Option<Decoration> {

@@ -2195,6 +2195,12 @@
   "sibling_order_test.go#TestBranchSlotsPreserveAuthoredPathDirection": [
     "layout_graph::source_views::branch_slots::proof::tests::source_branch_slots_keep_source_arrow_path_direction"
   ],
+  "step_connectors_test.go#TestStepConnectorClearsAnchoredDecoration": [
+    "layout_graph::source_views::root_polish::proof::source_step_connector_clears_anchored_decoration"
+  ],
+  "step_connectors_test.go#TestUncertainStepCaptionCenterline": [
+    "layout_graph::source_views::root_polish::proof::source_uncertain_step_caption_centerline"
+  ],
   "transaction_test.go#TestCanceledLayoutLeavesD2GraphUnchanged": [
     "options_tests::cancelled_layout_keeps_the_original_lifeline_endpoint"
   ],

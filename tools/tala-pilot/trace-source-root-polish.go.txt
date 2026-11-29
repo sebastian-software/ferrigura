@@ -106,6 +106,7 @@ func beginRootPolishObservation(ctx context.Context, source *d2graph.Graph, resu
 		"authored": map[string]any{
 			"nodes": sourceNodes, "edges": sourceEdges, "direction": toDirection(source.Root.Direction.Value),
 			"outerContainerDoubleBorder": source.Theme != nil && source.Theme.SpecialRules.OuterContainerDoubleBorder,
+			"stepConnectionsBlocked":     !plainStepConnections(source),
 		},
 	}
 	payload, err := json.Marshal(input)
@@ -124,7 +125,7 @@ func finishRootPolishObservation(capture *rootPolishSnapshot, g *layoutgraph.Gra
 	nodes := []map[string]any{}
 	edges := []map[string]any{}
 	for i, node := range g.Nodes {
-		var captionPosition, iconPosition, captionBox any
+		var captionPosition, iconPosition, captionBox, iconBox any
 		if node.Label != nil {
 			captionPosition = node.Label.Position
 			if caption := renderedDecorationBoxes(node).caption; caption != nil {
@@ -133,11 +134,14 @@ func finishRootPolishObservation(capture *rootPolishSnapshot, g *layoutgraph.Gra
 		}
 		if node.Icon != nil {
 			iconPosition = node.Icon.Position
+			if icon := renderedDecorationBoxes(node).icon; icon != nil {
+				iconBox = [4]string{bits(icon.TopLeft.X), bits(icon.TopLeft.Y), bits(icon.Width), bits(icon.Height)}
+			}
 		}
 		nodes = append(nodes, map[string]any{
 			"id": node.ID, "body": [4]string{bits(node.TopLeft.X), bits(node.TopLeft.Y), bits(node.Width), bits(node.Height)},
 			"positionPreserved": node.TopLeft == capture.nodePoints[i],
-			"captionPosition":   captionPosition, "captionBox": captionBox, "iconPosition": iconPosition,
+			"captionPosition":   captionPosition, "captionBox": captionBox, "iconPosition": iconPosition, "iconBox": iconBox,
 		})
 	}
 	for i, edge := range g.Edges {

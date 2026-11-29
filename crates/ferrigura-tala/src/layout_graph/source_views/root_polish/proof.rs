@@ -25,6 +25,7 @@ enum Operation {
     Frame,
     IsolatedDecoration,
     CrowdedCaptions,
+    StepConnectors,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +63,7 @@ struct NodeObservation {
     caption_position: Option<i8>,
     caption_box: Option<[String; 4]>,
     icon_position: Option<i8>,
+    icon_box: Option<[String; 4]>,
 }
 
 #[derive(Serialize)]
@@ -156,6 +158,9 @@ fn observe(row: Scenario) -> Observation {
             arena.clear_source_isolated_frame_decoration(view, &row.authored)
         }
         Operation::CrowdedCaptions => arena.clear_source_crowded_captions(view, &row.authored),
+        Operation::StepConnectors => {
+            arena.clear_source_step_connector_decorations(view, &row.authored)
+        }
     }
     let bits = |value: f64| format!("{:016x}", value.to_bits());
     let nodes = arena
@@ -174,6 +179,10 @@ fn observe(row: Scenario) -> Observation {
                     .rendered_polish_caption(node)
                     .map(|body| [body.x, body.y, body.width, body.height].map(bits)),
                 icon_position: arena.icon_position(node),
+                icon_box: arena
+                    .rendered_polish_decorations(node)
+                    .and_then(|item| item.icon)
+                    .map(|body| [body.x, body.y, body.width, body.height].map(bits)),
             }
         })
         .collect();
@@ -353,5 +362,86 @@ fn source_crowded_caption_respects_fixed_icon_and_layout_scope() {
         assert_eq!(node(lead_id).caption_position, Some(caption));
         assert_eq!(node(gate_id).icon_position, Some(2));
         assert!(actual.nodes.iter().all(|node| node.position_preserved));
+    }
+}
+
+fn step_named() -> [Scenario; 15] {
+    serde_json::from_str(include_str!("testdata/step-named.json")).unwrap()
+}
+
+#[test]
+fn source_step_connector_clears_anchored_decoration() {
+    let [caption, icon, opacity, leading, collapsed, ..] = step_named();
+    for case in [caption, icon, opacity, leading, collapsed] {
+        let actual = observe(case);
+        assert_eq!(actual.nodes.len(), 3);
+        assert_eq!(actual.edges.len(), 2);
+        let middle = &actual.nodes[1];
+        let [left_x, left_y, left_width, left_height] = values(&middle.body);
+        let [right_x, ..] = values(&actual.nodes[2].body);
+        let [start, end] = actual.edges[1]
+            .points
+            .iter()
+            .map(values)
+            .collect::<Vec<_>>()[..]
+        else {
+            panic!("expected a straight connector");
+        };
+        assert_eq!(start[1], end[1]);
+        assert_eq!(actual.edges[0].points.len(), 2);
+        assert_eq!(
+            values(&actual.edges[0].points[0])[1],
+            left_y + (left_height / 2.).trunc()
+        );
+        assert!(actual.edges[0].backing_preserved);
+        assert!(!actual.edges[1].backing_preserved);
+        let [x, y, width, height] = values(
+            middle
+                .icon_box
+                .as_ref()
+                .or(middle.caption_box.as_ref())
+                .unwrap(),
+        );
+        let shaft = Box {
+            x: start[0],
+            y: start[1] - 1.0,
+            width: end[0] - start[0],
+            height: 2.0,
+        };
+        assert!(!boxes_overlap(
+            shaft,
+            Box {
+                x,
+                y,
+                width,
+                height
+            },
+            0.0
+        ));
+        let wedge = crate::ovg_seed::step_wedge_width(left_width);
+        assert_eq!(shaft.width, right_x - (left_x + left_width) + wedge);
+        let dy = start[1] - left_y;
+        let offset = wedge * (1.0 - (2.0 * dy / left_height - 1.0).abs());
+        assert!((start[0] - (left_x + left_width - wedge + offset)).abs() <= 1.0);
+        assert!((end[0] - (right_x + offset)).abs() <= 1.0);
+    }
+}
+
+#[test]
+fn source_uncertain_step_caption_centerline() {
+    for (index, input) in step_named().into_iter().skip(5).enumerate() {
+        let actual = observe(input);
+        assert_eq!(actual.edges.len(), 2);
+        let [start, end] = actual.edges[1]
+            .points
+            .iter()
+            .map(values)
+            .collect::<Vec<_>>()[..]
+        else {
+            panic!("expected a straight connector");
+        };
+        let [_, y, _, height] = values(&actual.nodes[1].body);
+        assert_eq!(start[1] != y + height / 2.0, index < 3);
+        assert_eq!(start[1], end[1]);
     }
 }
