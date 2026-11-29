@@ -1755,8 +1755,12 @@
   "internal/routing/route_search_guard_stepn_test.go#TestRouteSearchWorkGuardStepNMatchesSteps": [
     "ovg_seed::search::work::tests::route_search_bulk_steps_match_literal_steps"
   ],
+  "internal/routing/route_search_resource_test.go#TestRouteFinalizationRejectsMalformedSelectedSetAtomically": [
+    "layout_graph::source_views::route_stage::selected_routes::tests::source_finalization_rejects_malformed_selected_sets_atomically"
+  ],
   "internal/routing/route_search_resource_test.go#TestRouteFinalizationWorkLimitIsAtomic": [
-    "ovg_seed::flat_search::assignment::tests::selected_materialization_uses_the_winning_flavor_budget_atomically"
+    "ovg_seed::flat_search::assignment::tests::selected_materialization_uses_the_winning_flavor_budget_atomically",
+    "layout_graph::source_views::route_stage::selected_routes::tests::source_finalization_work_limit_preserves_route_backing_and_points"
   ],
   "internal/routing/route_search_resource_test.go#TestRouteFlavorCountBoundsWholeOperation": [
     "ovg_seed::flat_search::flavors::tests::flavor_count_is_bounded_before_preparation_or_generation"

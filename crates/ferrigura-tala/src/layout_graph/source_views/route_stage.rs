@@ -17,6 +17,7 @@ mod point_capacity;
 mod proof;
 pub(crate) mod route_search_work;
 mod routing_history;
+pub(crate) mod selected_routes;
 mod simplify;
 mod sorting;
 mod straight_fallback;

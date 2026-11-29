@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type ferriguraSelectedEdge struct {
+	Ends        [2]int  `json:"ends"`
+	Columns     [2]*int `json:"columns"`
+	InvalidFrom bool    `json:"invalid_from"`
+}
+
+type ferriguraSelectedRoute struct {
+	Edge   int          `json:"edge"`
+	Points []geo.Point  `json:"points"`
+	Ports  [2]geo.Point `json:"ports"`
+}
+
+type ferriguraSelectedFixture struct {
+	Bodies   [][2]any                  `json:"bodies"`
+	Edges    []ferriguraSelectedEdge   `json:"edges"`
+	Active   []int                     `json:"active_edges"`
+	Routes   []*ferriguraSelectedRoute `json:"routes"`
+	Selected []int                     `json:"selected"`
+	Reorder  bool                      `json:"reorder"`
+	Limit    uint64                    `json:"limit"`
+	Poll     *uint64                   `json:"poll"`
+}
+
+type ferriguraSelectedPoll struct {
+	context.Context
+	count, cancelAt uint64
+}
+
+func (ctx *ferriguraSelectedPoll) Err() error {
+	ctx.count++
+	if ctx.count >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func ferriguraSelectedObserve(t *testing.T, name string, fixture ferriguraSelectedFixture) {
+	t.Helper()
+	graph := layoutgraph.NewGraph()
+	bodies := make([]*layoutgraph.Node, 0, len(fixture.Bodies))
+	for i, geometry := range fixture.Bodies {
+		size := geometry[1].([2]float64)
+		node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), size[0], size[1])
+		if geometry[0] != nil {
+			point := geometry[0].(geo.Point)
+			node.TopLeft = point.Copy()
+		}
+		graph.AddNodeUnchecked(node)
+		bodies = append(bodies, node)
+	}
+	edges := make([]*layoutgraph.Edge, 0, len(fixture.Edges))
+	slots := make(map[*layoutgraph.Edge]int)
+	for i, raw := range fixture.Edges {
+		edge := graph.Connect(bodies[raw.Ends[0]], bodies[raw.Ends[1]])
+		edge.ID = layoutgraph.EntityID(i + 1)
+		edge.Points = []*geo.Point{geo.NewPoint(float64(i), -10), geo.NewPoint(float64(i), -20)}
+		edge.FromTableColumnIndex, edge.ToTableColumnIndex = raw.Columns[0], raw.Columns[1]
+		if raw.InvalidFrom {
+			edge.From = nil
+		}
+		edges = append(edges, edge)
+		slots[edge] = i
+	}
+	graph.Edges = nil
+	for _, slot := range fixture.Active {
+		graph.Edges = append(graph.Edges, edges[slot])
+	}
+	var selected map[*layoutgraph.Edge]struct{}
+	if fixture.Selected != nil {
+		selected = make(map[*layoutgraph.Edge]struct{})
+		for _, slot := range fixture.Selected {
+			selected[edges[slot]] = struct{}{}
+		}
+	}
+	routes := make([]*Route, 0, len(fixture.Routes))
+	for _, raw := range fixture.Routes {
+		if raw == nil {
+			routes = append(routes, nil)
+			continue
+		}
+		route := &Route{GEdge: edges[raw.Edge], FromPort: raw.Ports[0], ToPort: raw.Ports[1]}
+		for _, point := range raw.Points {
+			route.OVGNodes = append(route.OVGNodes, NewOVGNode(point.Copy()))
+		}
+		routes = append(routes, route)
+	}
+	ctx := context.Background()
+	var poll *ferriguraSelectedPoll
+	if fixture.Poll != nil {
+		poll = &ferriguraSelectedPoll{Context: ctx, cancelAt: *fixture.Poll}
+		ctx = poll
+	}
+	work, err := newRouteSearchWorkGuard(ctx, Default, fixture.Limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updates, err := prepareSelectedRoutes(ctx, graph, routes, selected, work, fixture.Reorder)
+	projected := make([][3]any, 0, len(updates))
+	status := "ok"
+	switch {
+	case errors.Is(err, context.Canceled):
+		status = "cancelled"
+	case errors.Is(err, errRouteSearchWorkLimit):
+		status = "workLimit"
+	case err != nil:
+		status = "invalid"
+	default:
+		for _, update := range updates {
+			projected = append(projected, [3]any{slots[update.edge], update.points, cap(update.points)})
+		}
+		applyRouteUpdates(updates)
+	}
+	afterRoutes := make([]*ferriguraSelectedRoute, 0, len(routes))
+	for _, route := range routes {
+		if route == nil {
+			afterRoutes = append(afterRoutes, nil)
+			continue
+		}
+		points := make([]geo.Point, 0, len(route.OVGNodes))
+		for _, point := range route.OVGNodes {
+			points = append(points, *point.Point)
+		}
+		afterRoutes = append(afterRoutes, &ferriguraSelectedRoute{
+			Edge: slots[route.GEdge], Points: points, Ports: [2]geo.Point{route.FromPort, route.ToPort},
+		})
+	}
+	afterGraph := make([][]*geo.Point, 0, len(edges))
+	for _, edge := range edges {
+		afterGraph = append(afterGraph, edge.Points)
+	}
+	var polls uint64
+	if poll != nil {
+		polls = poll.count
+	}
+	expected := map[string]any{
+		"status": status, "projected": projected, "graph": afterGraph,
+		"routes": afterRoutes, "work": work.used, "polls": polls,
+	}
+	receipt, err := json.Marshal(map[string]any{"name": name, "input": fixture, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_SELECTED_ROUTES " + string(receipt))
+}
+
+func ferriguraSelectedBodies(points ...geo.Point) [][2]any {
+	bodies := make([][2]any, 0, len(points))
+	for _, point := range points {
+		bodies = append(bodies, [2]any{point, [2]float64{40, 40}})
+	}
+	return bodies
+}
+
+func ferriguraSelectedPath(edge int, points ...geo.Point) *ferriguraSelectedRoute {
+	return &ferriguraSelectedRoute{Edge: edge, Points: points, Ports: [2]geo.Point{points[1], points[len(points)-2]}}
+}
+
+func TestFerriguraSourceSelectedRoutes(t *testing.T) {
+	p := func(x, y float64) geo.Point { return geo.Point{X: x, Y: y} }
+	base := ferriguraSelectedFixture{
+		Bodies: ferriguraSelectedBodies(p(0, 0), p(100, 0), p(0, 150)),
+		Edges:  []ferriguraSelectedEdge{{Ends: [2]int{0, 1}}, {Ends: [2]int{1, 0}}, {Ends: [2]int{0, 2}}},
+		Active: []int{0, 1, 2}, Limit: maxRouteSearchWorkUnits,
+	}
+	right := ferriguraSelectedPath(0, p(20, 20), p(40, 30.125), p(55, 30.125), p(80, 30.125), p(100, 30.125), p(120, 20))
+	left := ferriguraSelectedPath(1, p(120, 20), p(100, 10.25), p(40, 10.25), p(20, 20))
+	bent := ferriguraSelectedPath(2, p(20, 20), p(25, 40), p(25, 75.375), p(39.125, 75.375), p(39.125, 150), p(20, 170))
+	base.Routes = []*ferriguraSelectedRoute{right, left, bent}
+
+	ferriguraSelectedObserve(t, "copy all paths and bends", base)
+	base.Reorder = true
+	ferriguraSelectedObserve(t, "reverse both paths on horizontal parallel swap", base)
+	for limit := uint64(0); limit < 80; limit++ {
+		bounded := base
+		bounded.Limit = limit
+		ferriguraSelectedObserve(t, fmt.Sprintf("parallel limit %d", limit), bounded)
+	}
+	for _, poll := range []uint64{2, 4, 8, 20, 35, 50, 65} {
+		cancelled := base
+		cancelled.Poll = &poll
+		ferriguraSelectedObserve(t, fmt.Sprintf("Err-only cancellation %d", poll), cancelled)
+	}
+	subset := base
+	subset.Selected = []int{1, 2}
+	ferriguraSelectedObserve(t, "selected result retains original response order", subset)
+	subset.Selected = []int{}
+	ferriguraSelectedObserve(t, "explicit empty selection", subset)
+	ferriguraSelectedObserve(t, "nil selection with supplemental sorted first", func() ferriguraSelectedFixture {
+		s := base
+		s.Active = []int{0, 2}
+		return s
+	}())
+	nonstrict := base
+	nonstrict.Routes = []*ferriguraSelectedRoute{right, right, bent}
+	nonstrict.Reorder = false
+	ferriguraSelectedObserve(t, "nil selection does not require per-edge uniqueness", nonstrict)
+
+	malformed := base
+	malformed.Selected = []int{0}
+	for _, item := range []struct {
+		name   string
+		routes []*ferriguraSelectedRoute
+	}{
+		{"nil route", []*ferriguraSelectedRoute{nil, right}},
+		{"duplicate selected route", []*ferriguraSelectedRoute{right, right}},
+		{"omitted selected route", []*ferriguraSelectedRoute{}},
+		{"too few path nodes", []*ferriguraSelectedRoute{{Edge: 0, Points: []geo.Point{p(1, 2)}}}},
+	} {
+		malformed.Routes = item.routes
+		ferriguraSelectedObserve(t, item.name, malformed)
+	}
+	malformed.Routes = []*ferriguraSelectedRoute{right, left}
+	malformed.Edges = slices.Clone(base.Edges)
+	malformed.Edges[1].InvalidFrom = true
+	ferriguraSelectedObserve(t, "malformed unselected endpoint is ignored", malformed)
+	malformed.Selected = nil
+	ferriguraSelectedObserve(t, "malformed selected endpoint", malformed)
+
+	copied := base
+	copied.Reorder = false
+	copied.Routes = []*ferriguraSelectedRoute{
+		ferriguraSelectedPath(0, p(20, 20), p(120, 20)),
+		ferriguraSelectedPath(1, p(120, 20), p(88.125, 163.5), p(20, 20)),
+		ferriguraSelectedPath(2, p(0, 2), p(5, 9), p(11, 17), p(19, 21), p(19, 28), p(21, 38), p(38, 59)),
+	}
+	ferriguraSelectedObserve(t, "two-node center fallback and three-node foreign point", copied)
+
+	fixed := base
+	fixed.Edges = slices.Clone(base.Edges)
+	column := 0
+	fixed.Edges[1].Columns[1] = &column
+	ferriguraSelectedObserve(t, "SQL column prevents parallel assignment", fixed)
+	shared := base
+	sharedPort := *bent
+	sharedPort.Ports[0] = left.Ports[1]
+	shared.Routes = []*ferriguraSelectedRoute{right, left, &sharedPort}
+	ferriguraSelectedObserve(t, "third route shares a port", shared)
+	diagonal := base
+	diagonal.Bodies = ferriguraSelectedBodies(p(0, 0), p(120, 120), p(0, 150))
+	ferriguraSelectedObserve(t, "diagonal endpoints do not swap", diagonal)
+
+	vertical := base
+	vertical.Bodies = ferriguraSelectedBodies(p(0, 0), p(0, 100), p(150, 0))
+	vertical.Routes = make([]*ferriguraSelectedRoute, 0, len(base.Routes))
+	for _, old := range base.Routes {
+		swap := *old
+		swap.Points = slices.Clone(old.Points)
+		for i := range swap.Points {
+			swap.Points[i].Transpose()
+		}
+		for i := range swap.Ports {
+			swap.Ports[i].Transpose()
+		}
+		vertical.Routes = append(vertical.Routes, &swap)
+	}
+	ferriguraSelectedObserve(t, "vertical parallel swap", vertical)
+
+	tied := ferriguraSelectedFixture{Bodies: ferriguraSelectedBodies(p(0, 0), p(20, 0)), Reorder: true, Limit: maxRouteSearchWorkUnits}
+	for i := range 33 {
+		tied.Edges = append(tied.Edges, ferriguraSelectedEdge{Ends: [2]int{0, 1}})
+		tied.Active = append(tied.Active, i)
+		x := float64(i)
+		y := float64(i * 11 % 5)
+		tied.Routes = append(tied.Routes, ferriguraSelectedPath(i, p(0, 0), p(x, y), p(100+x, y), p(20, 0)))
+	}
+	ferriguraSelectedObserve(t, "large unstable sort with tied lane keys", tied)
+
+	long := base
+	long.Reorder = false
+	long.Routes = []*ferriguraSelectedRoute{ferriguraSelectedPath(0, p(0, 0), p(1, 0), p(1, 1))}
+	for i := 1; i < 620; i++ {
+		n := float64(i)
+		long.Routes[0].Points = append(long.Routes[0].Points, p(n+1, n), p(n+1, n+1))
+	}
+	ferriguraSelectedObserve(t, "long route copies every alternating turn", long)
+}
