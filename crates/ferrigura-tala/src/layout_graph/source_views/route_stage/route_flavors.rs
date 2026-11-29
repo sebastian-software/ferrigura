@@ -10,6 +10,7 @@ use crate::layout_graph::geometry::{go_min, interval_gap, placement_precision_co
 use crate::{Error, Point};
 
 pub(crate) mod proof;
+pub(super) mod workers;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum SourceRouteFlavor {
@@ -46,6 +47,7 @@ pub(crate) enum SourceRouteFlavorError {
     SearchLimit,
     Other(Error),
     NoResponses,
+    WorkerPanic(SourceRouteFlavor),
 }
 
 impl SourceRouteFlavorError {
@@ -54,6 +56,12 @@ impl SourceRouteFlavorError {
             Self::AggregateLimit | Self::SearchLimit => Error::WorkLimit,
             Self::Other(error) => error,
             Self::NoResponses => Error::InvalidGraph,
+            Self::WorkerPanic(flavor) => Error::InternalInvariant(match flavor {
+                SourceRouteFlavor::ShortestToLongest => "edge routing flavor ShortestToLongest",
+                SourceRouteFlavor::LongestToShortest => "edge routing flavor LongestToShortest",
+                SourceRouteFlavor::Default => "edge routing flavor Default",
+                SourceRouteFlavor::TopDownLeftRight => "edge routing flavor TopDownLeftRight",
+            }),
         }
     }
 }

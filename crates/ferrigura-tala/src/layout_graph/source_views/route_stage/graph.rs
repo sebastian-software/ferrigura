@@ -15,7 +15,7 @@ use crate::placement::route_fixed_bounding_box;
 use crate::{Error, Point};
 
 const OVERSHOOT: f64 = 100.0;
-const MAX_ROUTE_SEARCH_FLAVORS: u64 = 3;
+pub(super) const MAX_ROUTE_SEARCH_FLAVORS: u64 = 3;
 const MAX_ROUTE_SEARCH_WORK: u64 = 120_000_000;
 pub(crate) const MAX_EDGE_ROUTING_WORK: u64 =
     MAX_OVG_WORK + MAX_ROUTE_SEARCH_FLAVORS * MAX_ROUTE_SEARCH_WORK + MAX_ROUTE_STAGE_WORK;

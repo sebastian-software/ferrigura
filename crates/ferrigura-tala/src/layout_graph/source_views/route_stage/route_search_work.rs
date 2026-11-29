@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/route_search_guard.go.
 
-use std::sync::Mutex;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
 
 use super::graph::MAX_EDGE_ROUTING_WORK;
-use super::{Error, SourceRouteGuard, SourceRouteWork};
+use super::{CONTEXT_STRIDE, Error, SourceRouteGuard, SourceRouteWork};
 use crate::limits::Cancellation;
-use crate::ovg_seed::{RouteScan, search::RouteSearchWork};
+use crate::ovg_seed::{
+    RouteScan,
+    search::{RouteSearchProgress, RouteSearchWork},
+};
 
 pub(crate) const MAX_ROUTE_SEARCH_WORK: u64 = 120_000_000;
 
@@ -26,12 +33,98 @@ impl<'a, 'stage> SourceRouteSearchBudget<'a, 'stage> {
         }
     }
 
+    pub(super) fn worker_budget<'stop>(
+        &self,
+        outer_cancelled: &'stop AtomicBool,
+    ) -> WorkerBudget<'stop> {
+        let stage = self.stage.lock().expect("route search stage budget");
+        WorkerBudget {
+            outer_cancelled,
+            limit: stage.limit,
+            used: AtomicU64::new(stage.used),
+            limit_refused: AtomicBool::new(stage.limit_refused),
+        }
+    }
+
+    pub(super) fn collect_worker_budget(&self, detached: WorkerBudget<'_>) {
+        let mut stage = self.stage.lock().expect("route search stage budget");
+        stage.used = detached.used.into_inner();
+        stage.limit_refused = detached.limit_refused.into_inner();
+    }
+
     fn charge(&self, units: u64) -> Result<(), Error> {
         self.stage
             .lock()
             .map_err(|_| Error::InvalidGraph)?
             .add(units)
     }
+}
+
+/// The worker round shares only the aggregate allowance and the caller's
+/// cancellation signal. Worker-specific cancellation stays in the local meter.
+pub(super) struct WorkerBudget<'stop> {
+    outer_cancelled: &'stop AtomicBool,
+    limit: u64,
+    used: AtomicU64,
+    limit_refused: AtomicBool,
+}
+
+impl WorkerBudget<'_> {
+    fn charge(&self, units: u64) -> Result<(), Error> {
+        let mut previous = self.used.load(Ordering::Relaxed);
+        loop {
+            if units > self.limit - previous {
+                self.check()?;
+                self.limit_refused.store(true, Ordering::Relaxed);
+                return Err(Error::WorkLimit);
+            }
+            let current = previous + units;
+            match self.used.compare_exchange_weak(
+                previous,
+                current,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Err(observed) => previous = observed,
+                Ok(_) => {
+                    if units == 0 || previous / CONTEXT_STRIDE != current / CONTEXT_STRIDE {
+                        return self.check();
+                    }
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        if self.outer_cancelled.load(Ordering::Acquire) {
+            return Err(Error::Cancelled);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Aggregate<'work, 'aggregate, 'stage> {
+    Origin(&'work SourceRouteSearchBudget<'aggregate, 'stage>),
+    Worker(&'work WorkerBudget<'work>),
+}
+
+impl Aggregate<'_, '_, '_> {
+    fn charge(self, units: u64) -> Result<(), Error> {
+        match self {
+            Self::Origin(budget) => budget.charge(units),
+            Self::Worker(budget) => budget.charge(units),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SearchProgress {
+    local: RouteSearchProgress,
+    defer_aggregate: bool,
+    aggregate_charged: u64,
+    limit_refused: Option<RouteLimit>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,7 +136,7 @@ pub(crate) enum RouteLimit {
 pub(crate) struct SourceRouteSearchWork<'work, 'aggregate, 'stage, 'context> {
     local: RouteSearchWork<'context>,
     cancellation: Cancellation<'context>,
-    aggregate: Option<&'work SourceRouteSearchBudget<'aggregate, 'stage>>,
+    aggregate: Option<Aggregate<'work, 'aggregate, 'stage>>,
     defer_aggregate: bool,
     aggregate_charged: u64,
     limit_refused: Option<RouteLimit>,
@@ -62,15 +155,72 @@ impl<'work, 'aggregate, 'stage, 'context>
         Ok(Self {
             local: RouteSearchWork::new(limit, cancellation)?,
             cancellation,
-            aggregate,
+            aggregate: aggregate.map(Aggregate::Origin),
             defer_aggregate,
             aggregate_charged: 0,
             limit_refused: None,
         })
     }
 
+    pub(super) fn progress(&self) -> SearchProgress {
+        SearchProgress {
+            local: self.local.progress(),
+            defer_aggregate: self.defer_aggregate,
+            aggregate_charged: self.aggregate_charged,
+            limit_refused: self.limit_refused,
+        }
+    }
+
+    pub(super) fn resume_at_origin(
+        progress: SearchProgress,
+        cancellation: Cancellation<'context>,
+        aggregate: Option<&'work SourceRouteSearchBudget<'aggregate, 'stage>>,
+    ) -> Self {
+        Self::resume(progress, cancellation, aggregate.map(Aggregate::Origin))
+    }
+
+    pub(super) fn resume_in_worker(
+        progress: SearchProgress,
+        cancellation: Cancellation<'context>,
+        aggregate: Option<&'work WorkerBudget<'work>>,
+    ) -> Self {
+        Self::resume(progress, cancellation, aggregate.map(Aggregate::Worker))
+    }
+
+    fn resume(
+        progress: SearchProgress,
+        cancellation: Cancellation<'context>,
+        aggregate: Option<Aggregate<'work, 'aggregate, 'stage>>,
+    ) -> Self {
+        Self {
+            local: RouteSearchWork::resume(progress.local, cancellation),
+            cancellation,
+            aggregate,
+            defer_aggregate: progress.defer_aggregate,
+            aggregate_charged: progress.aggregate_charged,
+            limit_refused: progress.limit_refused,
+        }
+    }
+
     pub(crate) fn bind(&mut self) -> Result<(), Error> {
         self.local.bind(self.cancellation)
+    }
+
+    pub(super) fn run_bound<T>(
+        &mut self,
+        operation: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if let Err(error) = self.bind() {
+            let _ = self.finish();
+            return Err(error);
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| operation(self)));
+        let finished = self.finish();
+        match result {
+            Ok(result) => finished.and(result),
+            // In Go the bound worker defers Finish even when generateRoutes panics.
+            Err(payload) => resume_unwind(payload),
+        }
     }
 
     pub(crate) fn used(&self) -> u64 {

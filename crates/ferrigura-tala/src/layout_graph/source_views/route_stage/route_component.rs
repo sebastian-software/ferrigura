@@ -10,9 +10,14 @@ use super::route_flavors::{
     SourceRouteFlavor, SourceRouteFlavorCandidate, SourceRouteFlavorError,
     SourceRouteFlavorResponse, select_source_route_flavor,
     successful_source_route_flavor_responses,
+    workers::{
+        WorkerResponse, WorkerSignals, run_source_route_flavor_workers,
+        run_source_route_flavors_inline,
+    },
 };
 use super::route_search_work::{
-    MAX_ROUTE_SEARCH_WORK, RouteLimit, SourceRouteSearchBudget, SourceRouteSearchWork,
+    MAX_ROUTE_SEARCH_WORK, RouteLimit, SearchProgress, SourceRouteSearchBudget,
+    SourceRouteSearchWork,
 };
 use super::route_slingshot::{SlingshotWork, SourceSlingshot};
 use super::routing_history::{RoutedPath, RoutingHistory};
@@ -181,7 +186,14 @@ impl GraphArena {
             let (ordered, history) = prepare_router(
                 self, view, &ovg, flavor, &existing, &search, &grid, &mut work,
             )?;
-            routers.push((flavor, ordered, history, work));
+            routers.push((
+                flavor,
+                PreparedRouter {
+                    ordered,
+                    history,
+                    progress: work.progress(),
+                },
+            ));
         }
         let router = ComponentRouter {
             view,
@@ -189,23 +201,7 @@ impl GraphArena {
             costs,
             consider_node_labels: true,
         };
-        let mut responses = Vec::with_capacity(routers.len());
-        for (flavor, ordered, history, mut work) in routers {
-            let result = work
-                .bind()
-                .and_then(|()| router.generate_routes(self, ordered, history, &mut work));
-            let result = match work.finish().and(result) {
-                Ok((distance, routes)) => Ok(SourceRouteFlavorCandidate {
-                    distance,
-                    value: (routes, work),
-                }),
-                Err(error) => Err(flavor_error(error, &work)),
-            };
-            responses.push(SourceRouteFlavorResponse { flavor, result });
-        }
-        if cancellation.reason().is_some() {
-            return Err(Error::Cancelled);
-        }
+        let responses = router.run_flavors(self, routers, cancellation, None)?;
         let mut candidates = successful_source_route_flavor_responses(responses)
             .map_err(SourceRouteFlavorError::into_layout_error)?;
         let flavor = select_source_route_flavor(flavors, &mut candidates, |_| Ok(true))
@@ -332,7 +328,14 @@ fn route_component(
             arena, view, ovg, flavor, &ready, &unrouted, &grid, &mut work,
         );
         match router {
-            Ok((ordered, history)) => routers.push((flavor, ordered, history, work)),
+            Ok((ordered, history)) => routers.push((
+                flavor,
+                PreparedRouter {
+                    ordered,
+                    history,
+                    progress: work.progress(),
+                },
+            )),
             Err(error) => {
                 let error = work.finish().err().unwrap_or(error);
                 if fallback_updates.is_some()
@@ -351,27 +354,7 @@ fn route_component(
         costs,
         consider_node_labels: false,
     };
-    let mut responses = Vec::with_capacity(routers.len());
-    for (flavor, ordered, history, mut work) in routers {
-        let result = if let Err(error) = work.bind() {
-            let _ = work.finish();
-            Err(error)
-        } else {
-            let result = router.generate_routes(arena, ordered, history, &mut work);
-            work.finish().and(result)
-        };
-        let result = match result {
-            Ok((distance, routes)) => Ok(SourceRouteFlavorCandidate {
-                distance,
-                value: (routes, work),
-            }),
-            Err(error) => Err(flavor_error(error, &work)),
-        };
-        responses.push(SourceRouteFlavorResponse { flavor, result });
-    }
-    if cancellation.reason().is_some() {
-        return Err(Error::Cancelled);
-    }
+    let mut responses = router.run_flavors(arena, routers, cancellation, Some(&budget))?;
     if fallback_updates.is_some() {
         responses.retain(|response| {
             !matches!(response.result, Err(SourceRouteFlavorError::SearchLimit))
@@ -473,6 +456,100 @@ struct ComponentRouter<'a> {
     ovg: &'a SourceOvg,
     costs: RoutingCosts,
     consider_node_labels: bool,
+}
+
+struct PreparedRouter<'a> {
+    ordered: Vec<usize>,
+    history: RoutingHistory<'a>,
+    progress: SearchProgress,
+}
+
+type FlavorRoutes<'work, 'aggregate, 'stage, 'context> = (
+    Vec<SourceRoute>,
+    SearchWork<'work, 'aggregate, 'stage, 'context>,
+);
+
+impl ComponentRouter<'_> {
+    fn run_flavors<'work, 'aggregate, 'stage, 'context>(
+        &self,
+        arena: &GraphArena,
+        routers: Vec<(SourceRouteFlavor, PreparedRouter<'_>)>,
+        cancellation: Cancellation<'context>,
+        budget: Option<&'work SourceRouteSearchBudget<'aggregate, 'stage>>,
+    ) -> Result<
+        Vec<SourceRouteFlavorResponse<FlavorRoutes<'work, 'aggregate, 'stage, 'context>>>,
+        Error,
+    > {
+        // Err-only callbacks may count or mutate each poll and cannot be shared
+        // across threads. Preserve their local polling, as in the unscheduled
+        // source flavor loop. WebAssembly has no system threads.
+        let responses = if cfg!(target_family = "wasm")
+            || matches!(cancellation, Cancellation::Poll(_))
+        {
+            run_source_route_flavors_inline(routers, cancellation, |prepared| {
+                let work = SearchWork::resume_at_origin(prepared.progress, cancellation, budget);
+                self.run_flavor(arena, prepared, work)
+            })
+        } else {
+            let signals = WorkerSignals::default();
+            let worker_budget =
+                budget.map(|budget| budget.worker_budget(&signals.caller_cancelled));
+            let responses = run_source_route_flavor_workers(
+                routers,
+                cancellation,
+                &signals,
+                |prepared, signals| {
+                    let stopped = || signals.stopped();
+                    let work = SearchWork::resume_in_worker(
+                        prepared.progress,
+                        Cancellation::Signal(&stopped),
+                        worker_budget.as_ref(),
+                    );
+                    self.run_flavor(arena, prepared, work)
+                },
+            );
+            if let (Some(budget), Some(worker_budget)) = (budget, worker_budget) {
+                budget.collect_worker_budget(worker_budget);
+            }
+            responses
+        }
+        .map_err(SourceRouteFlavorError::into_layout_error)?;
+
+        Ok(responses
+            .into_iter()
+            .map(|response| SourceRouteFlavorResponse {
+                flavor: response.flavor,
+                result: response.result.map(|candidate| {
+                    let (routes, progress) = candidate.value;
+                    SourceRouteFlavorCandidate {
+                        distance: candidate.distance,
+                        value: (
+                            routes,
+                            SearchWork::resume_at_origin(progress, cancellation, budget),
+                        ),
+                    }
+                }),
+            })
+            .collect())
+    }
+
+    fn run_flavor(
+        &self,
+        arena: &GraphArena,
+        prepared: PreparedRouter<'_>,
+        mut work: SearchWork<'_, '_, '_, '_>,
+    ) -> WorkerResponse<(Vec<SourceRoute>, SearchProgress)> {
+        let result = work.run_bound(|work| {
+            self.generate_routes(arena, prepared.ordered, prepared.history, work)
+        });
+        match result {
+            Ok((distance, routes)) => Ok(SourceRouteFlavorCandidate {
+                distance,
+                value: (routes, work.progress()),
+            }),
+            Err(error) => Err(flavor_error(error, &work)),
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -1977,6 +1977,12 @@
   "internal/routing/balance_order_test.go#TestBalanceReversalDoesNotTradeCrossingsOrAddSharedRuns": [
     "balance::crossings::tests::balance_reversal_does_not_trade_crossings_or_add_shared_runs"
   ],
+  "internal/routing/cancellation_test.go#TestCollectRouteFlavorResponsesPreservesCancellation": [
+    "layout_graph::source_views::route_stage::route_flavors::workers::tests::source_collect_route_flavor_responses_preserves_cancellation"
+  ],
+  "internal/routing/cancellation_test.go#TestRouteEdgesCancellationWaitsForFlavorWorkers": [
+    "layout_graph::source_views::route_stage::route_component::tests::source_route_edges_cancellation_joins_all_flavor_workers"
+  ],
   "internal/routing/cost_test.go#TestEstimateRouteCostCountsNonSharedCrossingsWithFixedWidthAccumulator": [
     "ovg_seed::flat_search::line::tests::estimates_non_shared_crossings_with_fixed_width_count_and_exact_work"
   ],
@@ -2028,6 +2034,9 @@
   "internal/routing/edge_postprocess_test.go#TestFixClusterEdgeBranchingChoosesLowestCostPoint": [
     "ovg_seed::flat_search::cluster_branching::tests::fix_cluster_edge_branching_chooses_lowest_cost_point",
     "layout_graph::source_views::route_stage::cluster_branching::tests::source_cluster_branching_chooses_lowest_cost_point"
+  ],
+  "internal/routing/edge_routing_stage_resource_test.go#TestConcurrentRouteFlavorsShareRaceSafeAggregateBudget": [
+    "layout_graph::source_views::route_stage::route_flavors::workers::tests::source_concurrent_route_flavors_share_exact_aggregate_budget"
   ],
   "internal/routing/edge_routing_stage_resource_test.go#TestEdgeRoutingSplitChargesEveryTopLevelNodeScan": [
     "layout_graph::source_views::route_stage::graph::proof::tests::source_edge_routing_split_charges_every_top_level_node_scan"
@@ -2387,12 +2396,21 @@
   "internal/routing/route_flavor_worker_test.go#TestAllRouteFlavorFailuresUseDeclaredOrder": [
     "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix"
   ],
+  "internal/routing/route_flavor_worker_test.go#TestAllRouteFlavorPanicsAreFatal": [
+    "layout_graph::source_views::route_stage::route_flavors::workers::tests::source_all_route_flavor_panics_use_first_declared_flavor"
+  ],
   "internal/routing/route_flavor_worker_test.go#TestRouteFlavorAggregateFailureRejectsSuccessfulFallback": [
     "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix",
     "layout_graph::source_views::route_stage::route_flavors::proof::tests::source_route_flavor_aggregate_failure_rejects_successful_fallback"
   ],
   "internal/routing/route_flavor_worker_test.go#TestRouteFlavorOrdinaryFailureAllowsSuccessfulFallback": [
     "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix"
+  ],
+  "internal/routing/route_flavor_worker_test.go#TestRouteFlavorPanicCancelsAndDrainsWorkers": [
+    "layout_graph::source_views::route_stage::route_flavors::workers::tests::source_route_flavor_panic_cancels_and_drains_workers"
+  ],
+  "internal/routing/route_flavor_worker_test.go#TestRouteFlavorPanicIsFatalDespiteSuccess": [
+    "layout_graph::source_views::route_stage::route_flavors::workers::tests::source_route_flavor_panic_is_fatal_despite_success"
   ],
   "internal/routing/route_search_guard_stepn_test.go#TestRouteSearchWorkGuardStepNMatchesSteps": [
     "ovg_seed::search::work::tests::route_search_bulk_steps_match_literal_steps"

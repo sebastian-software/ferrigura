@@ -16,6 +16,7 @@ use super::priority_queue::{EntryId, Popped, PriorityQueue};
 use super::slingshot::{Incident, VisibilityAdjacency};
 
 mod work;
+pub(crate) use work::RouteSearchProgress;
 pub use work::RouteSearchWork;
 
 pub const BASICALLY_INFINITY: f64 = 10_000_000.0;

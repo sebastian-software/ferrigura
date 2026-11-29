@@ -174,3 +174,41 @@ fn source_quick_route_returns_an_ordinary_fallback_for_a_blocked_cardinal_pair()
         (false, None, 49)
     );
 }
+
+#[test]
+fn source_route_edges_cancellation_joins_all_flavor_workers() {
+    use crate::limits::CancelReason;
+
+    let arena = arena(0, &[]);
+    let ovg = SourceOvg::new(Vec::new());
+    let grid = Grid::from_source_segments(Vec::new(), &mut 100_usize).unwrap();
+    let router = ComponentRouter {
+        view: arena.root(),
+        ovg: &ovg,
+        costs: RoutingCosts::default(),
+        consider_node_labels: false,
+    };
+    for _ in 0..50 {
+        let routers = arena
+            .source_route_flavors(arena.root())
+            .iter()
+            .map(|&flavor| {
+                let work =
+                    SearchWork::new(MAX_ROUTE_SEARCH_WORK, Cancellation::None, None).unwrap();
+                (
+                    flavor,
+                    PreparedRouter {
+                        ordered: Vec::new(),
+                        history: RoutingHistory::new(&ovg, &grid),
+                        progress: work.progress(),
+                    },
+                )
+            })
+            .collect();
+        let cancelled = || Some(CancelReason::Cancelled);
+        assert!(matches!(
+            router.run_flavors(&arena, routers, Cancellation::Signal(&cancelled), None),
+            Err(Error::Cancelled),
+        ));
+    }
+}

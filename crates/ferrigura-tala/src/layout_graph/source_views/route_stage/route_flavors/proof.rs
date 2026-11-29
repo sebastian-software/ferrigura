@@ -229,6 +229,7 @@ fn error_name(error: SourceRouteFlavorError) -> &'static str {
         SourceRouteFlavorError::AggregateLimit => "aggregateLimit",
         SourceRouteFlavorError::SearchLimit => "searchLimit",
         SourceRouteFlavorError::NoResponses => "noResponses",
+        SourceRouteFlavorError::WorkerPanic(_) => "workerPanic",
         SourceRouteFlavorError::Other(Error::UnsupportedGraph) => "unsupported",
         SourceRouteFlavorError::Other(Error::Cancelled) => "cancelled",
         SourceRouteFlavorError::Other(_) => "invalid",

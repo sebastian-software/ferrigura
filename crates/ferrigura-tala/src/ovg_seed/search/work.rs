@@ -16,7 +16,34 @@ pub struct RouteSearchWork<'a> {
     next_check: u64,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct RouteSearchProgress {
+    used: u64,
+    limit: u64,
+    next_check: u64,
+}
+
 impl<'a> RouteSearchWork<'a> {
+    pub(crate) const fn progress(&self) -> RouteSearchProgress {
+        RouteSearchProgress {
+            used: self.used,
+            limit: self.limit,
+            next_check: self.next_check,
+        }
+    }
+
+    pub(crate) const fn resume(
+        progress: RouteSearchProgress,
+        cancellation: Cancellation<'a>,
+    ) -> Self {
+        Self {
+            cancellation,
+            used: progress.used,
+            limit: progress.limit,
+            next_check: progress.next_check,
+        }
+    }
+
     /// Starts a new search.
     ///
     /// # Errors
