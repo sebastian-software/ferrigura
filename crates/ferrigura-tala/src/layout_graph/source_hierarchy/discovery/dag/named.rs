@@ -21,7 +21,7 @@ fn make_simple_dag() {
     arena.ordered_graph.edges[3].target_arrow = false;
     let dag = prepare_named(&arena);
     let nodes: Vec<_> = dag
-        .nodes()
+        .source_nodes()
         .map(|node| (node.id, node.absolute_id.as_str(), node.width, node.height))
         .collect();
     assert_eq!(
@@ -60,7 +60,7 @@ fn remove_duplicate_edges() {
     let unique = DagWork::new(Cancellation::None)
         .stage(3, |guard| graph.combine_duplicates(guard))
         .unwrap();
-    let rank = RankGraph::from_dag(vec![1, 2, 3], unique);
+    let rank = RankGraph::from_dag(vec![1, 2, 3], unique, 0..2);
     assert_eq!(rank.edges.len(), 2);
     assert_eq!([rank.edges[0].nodes, rank.edges[1].nodes], [[0, 2], [0, 1]]);
     assert_eq!(rank.edges[1].weight, 2);
@@ -170,4 +170,20 @@ fn find_cycles() {
         .map(|index| graph.edges[index])
         .collect();
     assert_eq!(selected, HashSet::from([[8, 7], [9, 7]]));
+}
+
+#[test]
+fn canonical_edge_numbering_preserves_first_occurrence_incidence() {
+    let arena = authored_hierarchy_fixture(
+        &[(1, 10.0, 10.0), (2, 10.0, 10.0), (3, 10.0, 10.0)],
+        &[[1, 3], [1, 2], [1, 2]],
+        &[],
+    );
+    let dag = prepare_named(&arena).into_rank_graph();
+    let encounter: Vec<_> = dag.incidence[0]
+        .iter()
+        .map(|&edge| dag.edges[edge].id)
+        .collect();
+    assert_eq!(encounter, [2, 1]);
+    assert_eq!([dag.edges[0].weight, dag.edges[1].weight], [2, 1]);
 }

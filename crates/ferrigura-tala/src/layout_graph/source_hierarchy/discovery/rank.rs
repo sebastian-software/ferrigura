@@ -59,23 +59,25 @@ impl RankGraph {
     pub(in crate::layout_graph::source_hierarchy) fn from_dag(
         ids: Vec<i64>,
         dag: Vec<WeightedEdge>,
+        incidence_order: impl IntoIterator<Item = usize>,
     ) -> Self {
         let mut incidence = vec![Vec::new(); ids.len()];
-        let edges = dag
+        let edges: Vec<_> = dag
             .into_iter()
             .enumerate()
-            .map(|(edge, weighted)| {
-                for node in weighted.owners {
-                    incidence[node].push(edge);
-                }
-                RawEdge {
-                    id: (edge + 1) as i64,
-                    nodes: weighted.owners,
-                    arrows: [false, true],
-                    weight: weighted.weight as i64,
-                }
+            .map(|(edge, weighted)| RawEdge {
+                id: (edge + 1) as i64,
+                nodes: weighted.owners,
+                arrows: [false, true],
+                weight: weighted.weight as i64,
             })
             .collect();
+        for index in incidence_order {
+            for node in edges[index].nodes {
+                incidence[node].push(index);
+            }
+        }
+
         Self {
             ids,
             edges,

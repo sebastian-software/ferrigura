@@ -97,18 +97,19 @@ pub(in crate::layout_graph::source_hierarchy) struct PreparedDag<'a> {
     node_slots: &'a [usize],
     source_nodes: &'a [LayoutNode],
     pub(in crate::layout_graph::source_hierarchy) edges: Vec<WeightedEdge>,
+    incidence_order: Vec<usize>,
 }
 
 impl PreparedDag<'_> {
-    pub(in crate::layout_graph::source_hierarchy) fn nodes(
+    pub(in crate::layout_graph::source_hierarchy) fn source_nodes(
         &self,
     ) -> impl Iterator<Item = &LayoutNode> {
         self.node_slots.iter().map(|&node| &self.source_nodes[node])
     }
 
     pub(in crate::layout_graph::source_hierarchy) fn into_rank_graph(self) -> RankGraph {
-        let ids = self.nodes().map(|node| node.id).collect();
-        RankGraph::from_dag(ids, self.edges)
+        let ids = self.source_nodes().map(|node| node.id).collect();
+        RankGraph::from_dag(ids, self.edges, self.incidence_order)
     }
 }
 
@@ -125,10 +126,11 @@ pub(in crate::layout_graph::source_hierarchy) fn prepare<'a>(
         Ok(edges)
     });
     work.used[0] = outer.used();
-    result.map(|edges| PreparedDag {
+    result.map(|(edges, incidence_order)| PreparedDag {
         node_slots: &arena.view(view).nodes,
         source_nodes: &arena.ordered_graph.nodes,
         edges,
+        incidence_order,
     })
 }
 
@@ -137,7 +139,7 @@ fn build(
     view: ViewId,
     work: &mut DagWork<'_>,
     outer: &mut WorkGuard<'_>,
-) -> Result<Vec<WeightedEdge>, DagError> {
+) -> Result<(Vec<WeightedEdge>, Vec<usize>), DagError> {
     let active = arena.view(view);
     let mut dag = Directed::new(active.nodes.len());
     let mut index = HashMap::with_capacity(active.nodes.len());
@@ -184,14 +186,20 @@ fn build(
             dag.connect(pair, 1);
         }
     }
-    let mut edges = work.stage(3, |guard| dag.combine_duplicates(guard))?;
+    let edges = work.stage(3, |guard| dag.combine_duplicates(guard))?;
     charge_sort(outer, edges.len())?;
-    edges.sort_unstable_by_key(|edge| edge.owners.map(|slot| ids[slot]));
-    for _ in &edges {
-        // Go sets the final, stable EntityID to the record's index plus one.
+    let mut order: Vec<_> = edges.into_iter().enumerate().collect();
+    order.sort_unstable_by_key(|(_, edge)| edge.owners.map(|slot| ids[slot]));
+    let mut incidence_order = vec![0; order.len()];
+    let mut canonical = Vec::with_capacity(order.len());
+    for (slot, (occurrence, edge)) in order.into_iter().enumerate() {
+        // The final edge ID follows the sorted slot, but adjacency still
+        // follows the order in which duplicate removal retained each edge.
         outer.step()?;
+        incidence_order[occurrence] = slot;
+        canonical.push(edge);
     }
-    Ok(edges)
+    Ok((canonical, incidence_order))
 }
 
 fn charge_sort(guard: &mut WorkGuard<'_>, len: usize) -> Result<(), DagError> {

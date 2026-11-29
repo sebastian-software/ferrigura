@@ -270,9 +270,10 @@ fn workflow_extent_reads_effective_container_direction() {
     arena.view_mut(view).nodes.truncate(80);
     arena.ordered_graph.nodes[0].parent = Some(80);
     arena.ordered_graph.nodes[82].parent = Some(81);
-    let mut membership = HierarchyView::default();
-    membership.level_count = 80;
-    membership.levels.extend((0..80).map(|slot| (slot, slot)));
+    let membership = HierarchyView {
+        level_count: 80,
+        levels: (0..80).map(|slot| (slot, slot)).collect(),
+    };
     arena.node_state[0].cluster = Some(ClusterId(0));
     arena.cluster_records.push(ClusterView {
         vessel: Some(82),

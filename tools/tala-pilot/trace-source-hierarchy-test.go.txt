@@ -1572,3 +1572,20 @@ func TestPilotSourceHierarchyNeutralDirection(t *testing.T) {
 		pilotBuildHierarchy(t, fmt.Sprintf("workflow-explicit-neutral-direction-%t", installed), g, false, false)
 	}
 }
+
+func TestPilotSourceHierarchyDAGInventory(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	for id := 1; id <= 3; id++ {
+		pilotHierarchyNode(g, nil, id)
+	}
+	for _, target := range []int{2, 1, 1} {
+		g.Connect(g.Nodes[0], g.Nodes[target]).TargetArrowhead = layoutgraph.TriangleArrowhead
+	}
+	dag, err := makeSimpleDAG(t.Context(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dag.Edges) != 2 || len(dag.Nodes[0].Edges) != 2 || dag.Nodes[0].Edges[0].ID != 2 || dag.Nodes[0].Edges[1].ID != 1 || dag.Edges[0].HierarchyRankWeight() != 2 || dag.Edges[1].HierarchyRankWeight() != 1 {
+		t.Fatal("DAG must retain adjacency in authored occurrence order while numbering edges canonically")
+	}
+}

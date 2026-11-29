@@ -411,11 +411,12 @@ mod tests {
     use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS};
 
     fn graph(nodes: usize, edges: &[([usize; 2], usize)]) -> RankGraph {
-        let edges = edges
+        let edges: Vec<_> = edges
             .iter()
             .map(|&(owners, weight)| WeightedEdge { owners, weight })
             .collect();
-        RankGraph::from_dag((1..=nodes as i64).collect(), edges)
+        let order = 0..edges.len();
+        RankGraph::from_dag((1..=nodes as i64).collect(), edges, order)
     }
 
     fn work() -> OptimizationWorkGuard<'static> {
