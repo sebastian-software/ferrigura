@@ -1,5 +1,79 @@
 # Changelog
 
+## [0.11.0](https://github.com/sebastian-software/ferrigura/compare/v0.10.0...v0.11.0) (2026-11-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* every diagram type draws in ferrigura's own look by default, colors included. `RenderOptions.design`, `design: true` and `--design` are removed. `compat: true` keeps Mermaid's geometry and look.
+
+### Features
+
+* add an experimental native TALA flowchart engine ([#317](https://github.com/sebastian-software/ferrigura/issues/317)) ([c86efac](https://github.com/sebastian-software/ferrigura/commit/c86efaca303f508dafcaa22c5582cd19c39ae381))
+* draw every diagram in ferrigura's own look by default ([#302](https://github.com/sebastian-software/ferrigura/issues/302)) ([393b2f5](https://github.com/sebastian-software/ferrigura/commit/393b2f5af69765a199278d74cf4afff8482d552c)), closes [#297](https://github.com/sebastian-software/ferrigura/issues/297) [#298](https://github.com/sebastian-software/ferrigura/issues/298) [#299](https://github.com/sebastian-software/ferrigura/issues/299) [#300](https://github.com/sebastian-software/ferrigura/issues/300) [#301](https://github.com/sebastian-software/ferrigura/issues/301) [#270](https://github.com/sebastian-software/ferrigura/issues/270) [#269](https://github.com/sebastian-software/ferrigura/issues/269) [#271](https://github.com/sebastian-software/ferrigura/issues/271) [#272](https://github.com/sebastian-software/ferrigura/issues/272) [#273](https://github.com/sebastian-software/ferrigura/issues/273) [#274](https://github.com/sebastian-software/ferrigura/issues/274) [#275](https://github.com/sebastian-software/ferrigura/issues/275) [#276](https://github.com/sebastian-software/ferrigura/issues/276) [#277](https://github.com/sebastian-software/ferrigura/issues/277)
+* **tala:** honor native layout seed options ([#380](https://github.com/sebastian-software/ferrigura/issues/380)) ([a020ba4](https://github.com/sebastian-software/ferrigura/commit/a020ba43daa33e8f0cd6757191df22fc0d854ace))
+* **tala:** link compound visibility and boundary tunnels ([#334](https://github.com/sebastian-software/ferrigura/issues/334)) ([0caaccf](https://github.com/sebastian-software/ferrigura/commit/0caaccf1189a1856a39295417daf45e1ad86f5a7))
+* **tala:** match label placement on grouped compound routes ([#359](https://github.com/sebastian-software/ferrigura/issues/359)) ([8083c5d](https://github.com/sebastian-software/ferrigura/commit/8083c5d07279d6f2d6e134925b5d9a1dd2f2c1c2))
+* **tala:** pack compound layouts after routing ([#348](https://github.com/sebastian-software/ferrigura/issues/348)) ([9d186f9](https://github.com/sebastian-software/ferrigura/commit/9d186f96c57562d1856e3cba87c0b83f9d2442c7))
+* **tala:** place selected edge captions ([#364](https://github.com/sebastian-software/ferrigura/issues/364)) ([d684dfe](https://github.com/sebastian-software/ferrigura/commit/d684dfe3ff7a7c2a7b8478ade748017bd5038a3b))
+* **tala:** port bounded connected and nested flowcharts ([#318](https://github.com/sebastian-software/ferrigura/issues/318)) ([163ed34](https://github.com/sebastian-software/ferrigura/commit/163ed34dd6e8b1ce6153336134f172e030ef48e2))
+* **tala:** port graph crossings and placement scoring ([#349](https://github.com/sebastian-software/ferrigura/issues/349)) ([250ba2f](https://github.com/sebastian-software/ferrigura/commit/250ba2fc7561450c9f677ce5e3720bbb4ef83ad6))
+* **tala:** port shaped compound placement and ranked routing ([#350](https://github.com/sebastian-software/ferrigura/issues/350)) ([7be2b22](https://github.com/sebastian-software/ferrigura/commit/7be2b2202c354b7ea49be72076216e6cf1436c81))
+* **tala:** port solver work and cancellation contracts ([380b8c4](https://github.com/sebastian-software/ferrigura/commit/380b8c440058517acb9d8852b6247b4e1f725f5e))
+* **tala:** render compounds with a nested leaf cluster ([#370](https://github.com/sebastian-software/ferrigura/issues/370)) ([082a86d](https://github.com/sebastian-software/ferrigura/commit/082a86dd81f1a34a45143163b266b39c4f8d4f68))
+* **tala:** render connected rectangle compounds with native seed selection ([#336](https://github.com/sebastian-software/ferrigura/issues/336)) ([45baa93](https://github.com/sebastian-software/ferrigura/commit/45baa933efb143392fe0628d695cf0e051f2ef2d))
+* **tala:** render grouped compounds through the native flowchart engine ([#357](https://github.com/sebastian-software/ferrigura/issues/357)) ([ac0f5a6](https://github.com/sebastian-software/ferrigura/commit/ac0f5a6ad9af7fd40a76ebe2d705377267748e78))
+* **tala:** render ordinary cyclic flowcharts with seeded layout ([d97952b](https://github.com/sebastian-software/ferrigura/commit/d97952bcdf4188cc7f7a15899bf9f428171462a6))
+* **tala:** reproduce clustered flowchart placement and routing ([#337](https://github.com/sebastian-software/ferrigura/issues/337)) ([211ff40](https://github.com/sebastian-software/ferrigura/commit/211ff40890f063b6a963f78c9de5a7c854ecc866))
+* **tala:** reproduce graph ancestry and reachability ([#347](https://github.com/sebastian-software/ferrigura/issues/347)) ([a357d80](https://github.com/sebastian-software/ferrigura/commit/a357d80fddb9718b661f4cd3ac0f56b5d69fe84d))
+* **tala:** reproduce route searches within compound frames ([#335](https://github.com/sebastian-software/ferrigura/issues/335)) ([0601758](https://github.com/sebastian-software/ferrigura/commit/06017580480991d5785d6f63bafe3c9e6808f8e6))
+* **tala:** reproduce selected placement orientation trials ([7b3f0bb](https://github.com/sebastian-software/ferrigura/commit/7b3f0bb67359d6cfbf054b4d7b48f3bc1af1d435))
+* **tala:** reroute selected positioned edges atomically ([#384](https://github.com/sebastian-software/ferrigura/issues/384)) ([18cee43](https://github.com/sebastian-software/ferrigura/commit/18cee4347fb1dfc3cc32295ec02ee2653f052347))
+* **tala:** route bounded compound and parallel flowcharts ([#320](https://github.com/sebastian-software/ferrigura/issues/320)) ([b8b5ffb](https://github.com/sebastian-software/ferrigura/commit/b8b5ffbb5b4d241c1381c9b578648b6f994ef368))
+* **tala:** route detached leaf groups and shaped compounds ([#385](https://github.com/sebastian-software/ferrigura/issues/385)) ([547b915](https://github.com/sebastian-software/ferrigura/commit/547b915e8839995d5e6a8f12b8fb67d2299f29db))
+* **tala:** route detached rectangular compounds with nearby bodies ([#375](https://github.com/sebastian-software/ferrigura/issues/375)) ([84dab5e](https://github.com/sebastian-software/ferrigura/commit/84dab5e96c7e799e9d07a833832dd19c4a5a0003))
+* **tala:** route disconnected rectangular components and loops ([dfdb5e1](https://github.com/sebastian-software/ferrigura/commit/dfdb5e1eb5a306f4cc23002c74a8781a3ff9410c))
+* **tala:** route measured shapes and loops natively ([de3415e](https://github.com/sebastian-software/ferrigura/commit/de3415ea880cad3dcabf287f3ac1a00fc0f3e3d9))
+* **tala:** route multiple leaf clusters in each seed order ([#374](https://github.com/sebastian-software/ferrigura/issues/374)) ([bbfa4af](https://github.com/sebastian-software/ferrigura/commit/bbfa4af9cf2a7edb1745ca81019c58b8fef16716))
+* **tala:** ship native TALA layout for flowcharts ([#403](https://github.com/sebastian-software/ferrigura/issues/403)) ([7b037db](https://github.com/sebastian-software/ferrigura/commit/7b037db0da669e6277a491a12446f32853ec11db))
+
+
+### Bug Fixes
+
+* **tala:** guard route obstruction scans during packing ([#373](https://github.com/sebastian-software/ferrigura/issues/373)) ([397cd26](https://github.com/sebastian-software/ferrigura/commit/397cd2688a4dc9d850f368095e13f2024c3b37da))
+* **tala:** guard route shortcuts and channel nudge transactions ([#371](https://github.com/sebastian-software/ferrigura/issues/371)) ([81b5755](https://github.com/sebastian-software/ferrigura/commit/81b5755cc52c2e1bfedc0275ff1c1502ea53725a))
+* **tala:** guard shape border tracing and weighted route search ([#376](https://github.com/sebastian-software/ferrigura/issues/376)) ([9e46e51](https://github.com/sebastian-software/ferrigura/commit/9e46e516fb2e566076d015f416b3916a1ff6ba9e))
+* **tala:** keep rebound frame endpoints out of transpose trials ([#377](https://github.com/sebastian-software/ferrigura/issues/377)) ([2bdb8cd](https://github.com/sebastian-software/ferrigura/commit/2bdb8cd075468e5682ce1b59e283e239816f085a))
+* **tala:** match Go placement scoring, worker order and cache states ([#369](https://github.com/sebastian-software/ferrigura/issues/369)) ([e4290fd](https://github.com/sebastian-software/ferrigura/commit/e4290fd01b0575066bb3eb4c209e6f7ba3c0c9eb))
+* **tala:** match placement symmetry scoring and cancellation ([#351](https://github.com/sebastian-software/ferrigura/issues/351)) ([1afc910](https://github.com/sebastian-software/ferrigura/commit/1afc910e850920015247f491268f74a73b929587))
+* **tala:** measure normalized route length and detour during inspection ([#382](https://github.com/sebastian-software/ferrigura/issues/382)) ([ad3f908](https://github.com/sebastian-software/ferrigura/commit/ad3f908231274cc08c2aba48e0c79f5b1b34d300))
+* **tala:** poll layout request cancellation during translation ([#388](https://github.com/sebastian-software/ferrigura/issues/388)) ([4dda14c](https://github.com/sebastian-software/ferrigura/commit/4dda14ce9d6c87955da42437738aa3039b283b95))
+* **tala:** preserve authored frame constraints during packing ([#352](https://github.com/sebastian-software/ferrigura/issues/352)) ([4ad9fcc](https://github.com/sebastian-software/ferrigura/commit/4ad9fcc3276d064e5db22e55e8eaadc3dffad54d))
+* **tala:** preserve compound swap and score memo semantics ([#358](https://github.com/sebastian-software/ferrigura/issues/358)) ([ce386e6](https://github.com/sebastian-software/ferrigura/commit/ce386e6c57e197f26a942200baa7cdb6177d1973))
+* **tala:** preserve decorated and anchored packing bounds ([#362](https://github.com/sebastian-software/ferrigura/issues/362)) ([74b6314](https://github.com/sebastian-software/ferrigura/commit/74b6314ef5afa274a82e1a780b67209f4ea4c646))
+* **tala:** preserve geometry when moving and fitting frames ([#393](https://github.com/sebastian-software/ferrigura/issues/393)) ([ee437d5](https://github.com/sebastian-software/ferrigura/commit/ee437d55717ce0a8de5d0139ac46ea2c8a5e6284))
+* **tala:** preserve Go tie order in large route lists ([#391](https://github.com/sebastian-software/ferrigura/issues/391)) ([b677031](https://github.com/sebastian-software/ferrigura/commit/b6770311e406dc0b2d26e51c97713824f90fe603))
+* **tala:** preserve graph ownership and validate adapter topology ([#379](https://github.com/sebastian-software/ferrigura/issues/379)) ([f0b766b](https://github.com/sebastian-software/ferrigura/commit/f0b766b86ce778dda3a6d2ecdcf5e40a2a264942))
+* **tala:** preserve label placement on cancellation and work exhaustion ([#361](https://github.com/sebastian-software/ferrigura/issues/361)) ([07138c4](https://github.com/sebastian-software/ferrigura/commit/07138c4ab4c93b6099eba0b8186e7668d0a1980d))
+* **tala:** preserve mixed cluster shape routing through packing ([#389](https://github.com/sebastian-software/ferrigura/issues/389)) ([e234b50](https://github.com/sebastian-software/ferrigura/commit/e234b50b350c1b202712e2b8fc2268c097c3f814))
+* **tala:** preserve nested cluster placement and shared routes ([#368](https://github.com/sebastian-software/ferrigura/issues/368)) ([ef54db5](https://github.com/sebastian-software/ferrigura/commit/ef54db500c86cecbf0961dde941e7f8cdbf26cd4))
+* **tala:** preserve source packing candidate order and anchors ([#356](https://github.com/sebastian-software/ferrigura/issues/356)) ([d7da484](https://github.com/sebastian-software/ferrigura/commit/d7da48443c1fac5d8f58cc888c4cc4dbf8bcaa6b))
+* **tala:** preserve straight-route replacement on cancellation ([#397](https://github.com/sebastian-software/ferrigura/issues/397)) ([8d92be5](https://github.com/sebastian-software/ferrigura/commit/8d92be5376873579fb5755ace1641c52fa317460))
+* **tala:** refine routes after selecting the default candidate ([7fdbf0c](https://github.com/sebastian-software/ferrigura/commit/7fdbf0cc4d1af5ed2c11194763a3421684901253))
+* **tala:** reorder parallel and reversed compound routes ([#366](https://github.com/sebastian-software/ferrigura/issues/366)) ([5107c34](https://github.com/sebastian-software/ferrigura/commit/5107c3460672004505675af086cb451afb08080a))
+* **tala:** repair compatible loops in connected diagrams ([#390](https://github.com/sebastian-software/ferrigura/issues/390)) ([46ed719](https://github.com/sebastian-software/ferrigura/commit/46ed71913ba6cc8f3ee3131704c32940bf2d1ee8))
+* **tala:** replay bounded near assignment in source order ([#381](https://github.com/sebastian-software/ferrigura/issues/381)) ([e596443](https://github.com/sebastian-software/ferrigura/commit/e596443a6648cbbf647062d454358237afdbd724))
+* **tala:** replay seeded placement and framed hub search ([#353](https://github.com/sebastian-software/ferrigura/issues/353)) ([c20a3cb](https://github.com/sebastian-software/ferrigura/commit/c20a3cb4e6f06047b010b94bc8df896e6c15da9d))
+* **tala:** restore nested cluster routing order and vessel direction ([#363](https://github.com/sebastian-software/ferrigura/issues/363)) ([237365c](https://github.com/sebastian-software/ferrigura/commit/237365cd4cf1848ab8258f7acc139da50959f645))
+* **tala:** reuse guarded edge scoring during placement ([#355](https://github.com/sebastian-software/ferrigura/issues/355)) ([a7d1c43](https://github.com/sebastian-software/ferrigura/commit/a7d1c43f9aa866551a40138e5e6b00a1bfd57f97))
+* **tala:** scope routing work and selection by flavor ([#383](https://github.com/sebastian-software/ferrigura/issues/383)) ([b684d80](https://github.com/sebastian-software/ferrigura/commit/b684d80262728fc69cf1c4f7518b323f2d18f7f0))
+* **tala:** score crossings between SQL table column edges ([#378](https://github.com/sebastian-software/ferrigura/issues/378)) ([e3cfe71](https://github.com/sebastian-software/ferrigura/commit/e3cfe71deb13d91c7663d5e7c191cc5b28cdfd86))
+* **tala:** score fixed packing decorations and preserve routed frames ([#367](https://github.com/sebastian-software/ferrigura/issues/367)) ([cad6ff3](https://github.com/sebastian-software/ferrigura/commit/cad6ff340a869ef96c70a63ace7d69764d78329f))
+* **tala:** stop scoring discarded placement candidates early ([#372](https://github.com/sebastian-software/ferrigura/issues/372)) ([80afead](https://github.com/sebastian-software/ferrigura/commit/80afeadfbb70b08fd2d02dac555b7a821d870fa6))
+* **tala:** validate painted routes before shrinking packed frames ([#354](https://github.com/sebastian-software/ferrigura/issues/354)) ([fe9277a](https://github.com/sebastian-software/ferrigura/commit/fe9277afb41f975a8572d677fa92764f3c227953))
+* **tala:** validate routed packing edge ownership ([3ab6171](https://github.com/sebastian-software/ferrigura/commit/3ab6171dda966d0f72404e5a0d314a5fb58055a6))
+* **tala:** validate selected loop repairs by collision pair ([#386](https://github.com/sebastian-software/ferrigura/issues/386)) ([11fe49c](https://github.com/sebastian-software/ferrigura/commit/11fe49cd4b9662dd90ee93e428be0826ea6faf5b))
+
 ## [0.10.0](https://github.com/sebastian-software/ferrigura/compare/v0.9.0...v0.10.0) (2026-11-27)
 
 
