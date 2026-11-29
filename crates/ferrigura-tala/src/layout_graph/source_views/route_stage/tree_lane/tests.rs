@@ -116,9 +116,13 @@ fn graph(row: &[Value]) -> GraphArena {
 
 #[test]
 fn source_ovg_tree_lane_matches_pinned_go() {
-    let receipts: Vec<Vec<Value>> = serde_json::from_str(include_str!(
+    let live = std::env::var_os("TALA_SOURCE_OVG_TREE_OBSERVATIONS")
+        .map(std::fs::read_to_string)
+        .transpose()
+        .unwrap();
+    let receipts: Vec<Vec<Value>> = serde_json::from_str(live.as_deref().unwrap_or(include_str!(
         "../../../../../../../tools/tala-pilot/fixtures/source-ovg-tree.json"
-    ))
+    )))
     .unwrap();
     assert_eq!(receipts.len(), 5);
     for row in receipts {
