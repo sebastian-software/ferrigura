@@ -21,6 +21,8 @@ struct Fixture {
 struct Expected {
     positions: Vec<Option<Point>>,
     visibility: Vec<[i64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    candidates: Option<Vec<Point>>,
     polls: usize,
     failure: Option<String>,
 }
@@ -134,4 +136,29 @@ fn a_panic_after_inflation_restores_the_translated_subtree() {
         before
     );
     assert_eq!(arena.view(view).routing_costs, costs);
+}
+
+#[test]
+fn candidate_generation_checks_cancellation_and_bounds() {
+    let cancelled = named("candidate-range-cancels-mid-enumeration");
+    let observed = run(&cancelled);
+    assert_eq!(observed["failure"], "cancelled");
+    assert_eq!(observed["polls"], 2);
+    assert_eq!(observed["candidates"], serde_json::json!([]));
+    assert_eq!(observed, cancelled.expected.json());
+
+    let over_cap = named("candidate-range-checks-cap-before-move-allocation");
+    let observed = run(&over_cap);
+    assert_eq!(observed["failure"], "limit");
+    assert_eq!(observed["polls"], 1);
+    assert_eq!(observed["candidates"], serde_json::json!([]));
+    assert_eq!(observed, over_cap.expected.json());
+}
+
+#[test]
+fn nearest_end_ties_keep_the_first_visible_anchor() {
+    let first = run(&named("candidate-nearest-end-tie-0-first"));
+    let second = run(&named("candidate-nearest-end-tie-1-first"));
+    assert_eq!(first["candidates"][0]["x"], 120.0);
+    assert_eq!(second["candidates"][0]["x"], 50.0);
 }

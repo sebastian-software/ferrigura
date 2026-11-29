@@ -16,6 +16,7 @@ use crate::{
     quality::Box,
 };
 
+mod candidates;
 mod proof;
 pub use proof::{TransitionCompactionScenario, transition_compaction_checkpoint};
 
@@ -71,9 +72,7 @@ impl GraphArena {
             Ok(Ok(())) => return Ok(()),
             other => other,
         };
-        for snapshot in before {
-            self.node_state[snapshot.node].top_left = snapshot.top_left;
-        }
+        self.restore_compaction_positions(&before);
         self.view_mut(view).routing_costs = costs;
         match outcome {
             Ok(result) => result,
@@ -134,6 +133,49 @@ impl GraphArena {
         factor: f64,
         behind: &[Vec<usize>],
     ) -> Result<(), Error> {
+        let ordered = self.ordered_compaction_nodes(view, geometry)?;
+        let cell = self.view(view).cell_size;
+        let has_fixed = self.compaction_has_fixed(view);
+
+        for node in ordered {
+            let position = self.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
+            let along = geometry.axis.coordinate(position);
+            if let Some(anchor) = self.nearest_compaction_predecessor(geometry, &behind[node])? {
+                let anchor = geometry.along(self.compaction_box(anchor)?);
+                let floor = compaction_floor(
+                    anchor,
+                    geometry.include_sizes,
+                    cell,
+                    factor,
+                    CONNECTED_NODE_GAP,
+                )?;
+                let target = if geometry.include_sizes {
+                    floor * cell
+                } else {
+                    floor
+                };
+                if !target.is_finite() {
+                    return Err(Error::InvalidGraph);
+                }
+                if target > along {
+                    self.move_node_to(node, geometry.axis.with_coordinate(position, target))?;
+                }
+            } else if has_fixed && self.ordered_graph.nodes[node].fixed_top_left.is_none() {
+                let rounded = (along / cell).floor() * cell;
+                if !rounded.is_finite() {
+                    return Err(Error::InvalidGraph);
+                }
+                self.move_node_to(node, geometry.axis.with_coordinate(position, rounded))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn ordered_compaction_nodes(
+        &self,
+        view: ViewId,
+        geometry: AxisGeometry,
+    ) -> Result<Vec<usize>, Error> {
         let mut ordered = self
             .view(view)
             .nodes
@@ -149,38 +191,37 @@ impl GraphArena {
                 .unwrap_or(Ordering::Equal)
                 .then_with(|| a.1.cmp(&b.1))
         });
-        let cell = self.view(view).cell_size;
-        let has_fixed = ordered
-            .iter()
-            .any(|&(slot, _, _)| self.ordered_graph.nodes[slot].fixed_top_left.is_some());
+        Ok(ordered.into_iter().map(|(slot, _, _)| slot).collect())
+    }
 
-        for (node, _, _) in ordered {
-            let mut nearest_end = f64::NEG_INFINITY;
-            let mut nearest = None;
-            for &predecessor in &behind[node] {
-                let anchor = geometry.along(self.compaction_box(predecessor)?);
-                let end = anchor.end();
-                if end > nearest_end {
-                    nearest_end = end;
-                    nearest = Some(anchor);
-                }
-            }
-            let position = self.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
-            let along = geometry.axis.coordinate(position);
-            if let Some(anchor) = nearest {
-                let floor = transition_floor(anchor, geometry.include_sizes, cell, factor)?;
-                if floor > along {
-                    self.move_node_to(node, geometry.axis.with_coordinate(position, floor))?;
-                }
-            } else if has_fixed && self.ordered_graph.nodes[node].fixed_top_left.is_none() {
-                let rounded = (along / cell).floor() * cell;
-                if !rounded.is_finite() {
-                    return Err(Error::InvalidGraph);
-                }
-                self.move_node_to(node, geometry.axis.with_coordinate(position, rounded))?;
+    fn compaction_has_fixed(&self, view: ViewId) -> bool {
+        self.view(view)
+            .nodes
+            .iter()
+            .any(|&node| self.ordered_graph.nodes[node].fixed_top_left.is_some())
+    }
+
+    fn nearest_compaction_predecessor(
+        &self,
+        geometry: AxisGeometry,
+        incoming: &[usize],
+    ) -> Result<Option<usize>, Error> {
+        let mut nearest_end = f64::NEG_INFINITY;
+        let mut nearest = None;
+        for &predecessor in incoming {
+            let end = geometry.along(self.compaction_box(predecessor)?).end();
+            if end > nearest_end {
+                nearest_end = end;
+                nearest = Some(predecessor);
             }
         }
-        Ok(())
+        Ok(nearest)
+    }
+
+    fn restore_compaction_positions(&mut self, before: &[super::SourcePositionSnapshot]) {
+        for snapshot in before {
+            self.node_state[snapshot.node].top_left = snapshot.top_left;
+        }
     }
 
     fn compaction_box(&self, node: usize) -> Result<Box, Error> {
@@ -269,11 +310,12 @@ impl CompactionAxis {
     }
 }
 
-fn transition_floor(
+fn compaction_floor(
     anchor: Range,
     include_sizes: bool,
     cell: f64,
     factor: f64,
+    gap: i64,
 ) -> Result<f64, Error> {
     if !include_sizes {
         return Ok(anchor.start + factor.floor());
@@ -283,18 +325,14 @@ fn transition_floor(
     }
     let mut floor = (source_mul_add(factor, anchor.length, anchor.start) / cell).ceil();
     let end = anchor.end();
-    while source_mul_add(floor, cell, -end) <= CONNECTED_NODE_GAP as f64 {
+    while source_mul_add(floor, cell, -end) <= gap as f64 {
         let next = floor + 1.0;
         if next == floor {
             return Err(Error::WorkLimit);
         }
         floor = next;
     }
-    let along = floor * cell;
-    if !along.is_finite() {
-        return Err(Error::InvalidGraph);
-    }
-    Ok(along)
+    Ok(floor)
 }
 
 fn guard<'a>(
