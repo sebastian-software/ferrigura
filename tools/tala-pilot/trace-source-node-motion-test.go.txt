@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package layoutgraph
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotSourceNestedMotion(t *testing.T) {
+	original := NewGraph()
+	owner := NewGraph()
+	nodes := make([]*Node, 8)
+	for i := range nodes {
+		node := NewNode(EntityID(i+1), 10, 10)
+		node.TopLeft = geo.NewPoint(float64(i)*10.25, float64(i)*6.5)
+		nodes[i] = node
+	}
+	original.Containers[nodes[0]] = []*Node{nodes[7]}
+	owner.AddNewNodeToContainer(nil, nodes[0])
+	owner.AddNewNodeToContainer(nodes[0], nodes[1])
+	owner.AddNewNodeToContainer(nodes[0], nodes[2])
+	owner.AddNewNodeToContainer(nodes[3], nodes[6])
+	nodes[1].SetClusterVessel(true)
+	owner.Clusters[nodes[1]] = &Cluster{Vessel: nodes[1], Nodes: []*Node{nodes[3], nodes[4]}}
+	owner.Sequences[nodes[2]] = &Sequence{Vessel: nodes[2], Nodes: []*Node{nodes[5]}}
+
+	nodes[0].MoveWithChildren(-8.75, 12.5)
+	nodes[0].MoveAbsWithChildren(17.75, -3.25)
+	got := make([][2]float64, 0, len(nodes))
+	for _, node := range nodes {
+		got = append(got, [2]float64{node.TopLeft.X, node.TopLeft.Y})
+	}
+	row, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_NESTED_MOTION %s\n", row)
+}

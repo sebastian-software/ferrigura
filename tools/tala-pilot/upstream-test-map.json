@@ -417,7 +417,8 @@
     "layout_graph::cluster_workspace::cleanup::movement_tests::nested_container_movement_descends_through_both_cluster_vessels"
   ],
   "internal/layoutgraph/node_test.go#TestMoveNodeWithChildrenSupportsFractionalOffsets": [
-    "layout_graph::body_movement::tests::relative_movement_preserves_fractional_offsets_on_parent_and_child"
+    "layout_graph::body_movement::tests::relative_movement_preserves_fractional_offsets_on_parent_and_child",
+    "layout_graph::source_views::node_motion::tests::source_move_preserves_fractional_offsets_for_parent_and_child"
   ],
   "internal/layoutgraph/node_test.go#TestNodeDistance": [
     "layout_graph::geometry::tests::node_distance_is_the_shortest_closed_box_or_point_gap"
