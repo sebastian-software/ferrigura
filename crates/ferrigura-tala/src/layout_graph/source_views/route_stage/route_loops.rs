@@ -13,7 +13,7 @@ use crate::layout_graph::{
     LayoutEdge,
     geometry::{go_max, go_min},
 };
-use crate::ovg_seed::{D2ShapeKind, PortShape, PortSide, positioned_table_column_port};
+use crate::node_shape::{D2ShapeKind, PortShape, PortSide, positioned_table_column_port};
 use crate::route_output::Anchor;
 use crate::{Error, NodeGeometry, Point};
 

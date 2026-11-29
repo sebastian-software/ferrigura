@@ -12,10 +12,8 @@ use crate::{
     layout_graph::{
         source_sequences::StepPresentation, source_views::decorations::outside_position,
     },
-    ovg_seed::{
-        flat_search::{Rectangle, trace_d2_shape_border},
-        step_wedge_width,
-    },
+    node_shape::step_wedge_width,
+    ovg_seed::flat_search::{Rectangle, trace_d2_shape_border},
 };
 
 struct RouteDecoration {

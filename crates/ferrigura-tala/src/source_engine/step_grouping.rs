@@ -13,7 +13,7 @@ use crate::layout_graph::{
     },
 };
 use crate::limits::Cancellation;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::{Error, Point};
 
 #[cfg(test)]

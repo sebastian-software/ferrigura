@@ -56,7 +56,8 @@ fn observe(input: SourceCompletedResultScenario) -> Result<Outcome, Error> {
     for arena in [&mut original, &mut actual] {
         add_dense_edges(arena, input.dense)?;
         for state in &mut arena.node_state {
-            state.is_sequence_step = state.source_shape == Some(crate::ovg_seed::D2ShapeKind::Step);
+            state.is_sequence_step =
+                state.source_shape == Some(crate::node_shape::D2ShapeKind::Step);
         }
     }
     mutate(&mut actual, &input.mutation)?;
@@ -179,7 +180,7 @@ fn mutate(arena: &mut GraphArena, name: &str) -> Result<(), Error> {
         "changed-node-id" => node[0].id += 100,
         "changed-edge-id" => arena.ordered_graph.edges[0].id += 100,
         "changed-shape" => {
-            arena.node_state[0].source_shape = Some(crate::ovg_seed::D2ShapeKind::Circle);
+            arena.node_state[0].source_shape = Some(crate::node_shape::D2ShapeKind::Circle);
             arena.node_state[0].source_shape_is_unset = false;
         }
         "changed-direction" => {

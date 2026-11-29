@@ -7,7 +7,7 @@ use crate::layout_graph::{
     geometry::{boxes_overlap, go_max, go_min},
     leaf_clusters::NODE_GAP,
 };
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::quality::Box;
 
 pub(super) const CONTAINER_PADDING: f64 = 60.0;

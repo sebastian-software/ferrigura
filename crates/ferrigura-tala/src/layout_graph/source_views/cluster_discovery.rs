@@ -155,7 +155,7 @@ impl ClusterDiscovery {
                 .no_clustering = arena.trees(source).contains_key(&Some(node))
                 || state.is_cluster_vessel
                 || arena.sequences(source).contains_key(&node)
-                || arena.source_shape_kind(node) == crate::ovg_seed::D2ShapeKind::Table
+                || arena.source_shape_kind(node) == crate::node_shape::D2ShapeKind::Table
                 || state.hierarchy.is_some()
                 || record.fixed_top_left.is_some()
                 || leaky

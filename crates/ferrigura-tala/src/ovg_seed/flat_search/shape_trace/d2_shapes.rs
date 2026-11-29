@@ -3,7 +3,7 @@
 // package,callout,stored_data,person,c4_person,cloud}.go.
 
 use super::{Outline, Point, Rectangle, cylinder_arc_depth, ellipse, trace_outline};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 pub(crate) fn trace_d2_shape_border(
     kind: D2ShapeKind,

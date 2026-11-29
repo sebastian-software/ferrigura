@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Point;
 use crate::layout_graph::geometry::{go_max, go_min};
-use crate::ovg_seed::{STEP_WEDGE_WIDTH, step_wedge_width};
+use crate::node_shape::{STEP_WEDGE_WIDTH, step_wedge_width};
 
 /// Measured step geometry at the sequence grouping boundary.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]

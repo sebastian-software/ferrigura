@@ -28,11 +28,6 @@ use crate::ovg_seed::flat_search::{
     refine_hierarchy_fan_ports, refine_ordinary_detours_with_policy,
     reorder_duplicate_routes_with_cancellation, swap_ports,
 };
-use crate::ovg_seed::{
-    CompoundOvg, PortShape, RankedVisibility, compound_linked_visibility,
-    compound_linked_visibility_with_clusters, compound_linked_visibility_with_inventory,
-    rectangular_ranked_clustered_linked_visibility,
-};
 use crate::quality::{
     Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
     inspection::inspect_rectangular,
@@ -41,6 +36,14 @@ use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
 use crate::seed_selection::{LayoutRun, Scored};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
+use crate::{
+    node_shape::PortShape,
+    ovg_seed::{
+        CompoundOvg, RankedVisibility, compound_linked_visibility,
+        compound_linked_visibility_with_clusters, compound_linked_visibility_with_inventory,
+        rectangular_ranked_clustered_linked_visibility,
+    },
+};
 
 mod crosshatch;
 pub(crate) mod rigid;

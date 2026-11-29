@@ -5,7 +5,7 @@ use crate::Error;
 use crate::Point;
 use crate::labeling::PADDING;
 use crate::layout_graph::{geometry::boxes_overlap, leaf_clusters::NODE_GAP};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::quality::Box;
 use crate::route_output::{RENDER_STROKE_WIDTH, RoutedLabel};
 

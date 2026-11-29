@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::source_views::{GraphArena, ViewId};
 use super::{LayoutEdge, Shape};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 #[cfg(test)]
 mod atomicity_tests;

@@ -5,7 +5,7 @@ use super::{GraphArena, cluster_optimization::source_mul_add, decorations::outsi
 use crate::Error;
 use crate::labeling::PADDING;
 use crate::layout_graph::geometry::{go_max, go_min};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::quality::Box;
 
 pub(super) mod preferences;

@@ -34,6 +34,8 @@ pub mod layout_graph;
 #[doc(hidden)]
 pub mod limits;
 #[doc(hidden)]
+pub mod node_shape;
+#[doc(hidden)]
 pub mod normalize;
 #[doc(hidden)]
 pub mod ovg_seed;

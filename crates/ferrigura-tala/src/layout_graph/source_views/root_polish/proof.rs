@@ -418,7 +418,7 @@ fn source_step_connector_clears_anchored_decoration() {
             },
             0.0
         ));
-        let wedge = crate::ovg_seed::step_wedge_width(left_width);
+        let wedge = crate::node_shape::step_wedge_width(left_width);
         assert_eq!(shaft.width, right_x - (left_x + left_width) + wedge);
         let dy = start[1] - left_y;
         let offset = wedge * (1.0 - (2.0 * dy / left_height - 1.0).abs());

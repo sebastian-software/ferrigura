@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/nodeshape/policy.go and internal/labeling/model.go.
 
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 const OUT_TOP_LEFT: u32 = 1 << 1;
 const OUT_TOP_CENTER: u32 = 1 << 2;

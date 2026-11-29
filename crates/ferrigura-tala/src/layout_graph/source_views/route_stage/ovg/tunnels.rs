@@ -9,7 +9,7 @@ use super::{
 };
 use crate::layout_graph::geometry::go_min;
 use crate::layout_graph::source_views::{GraphArena, ViewId};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::{Error, Point};
 
 struct TunnelWorkAdapter<'a, 'b, 'c> {

@@ -122,9 +122,23 @@ pub(crate) enum Shape {
     Table,
 }
 
-impl From<crate::ovg_seed::D2ShapeKind> for Shape {
-    fn from(kind: crate::ovg_seed::D2ShapeKind) -> Self {
-        use crate::ovg_seed::D2ShapeKind;
+impl From<Shape> for crate::node_shape::PortShape {
+    fn from(shape: Shape) -> Self {
+        match shape {
+            Shape::Square => Self::Square,
+            Shape::Diamond => Self::Diamond,
+            Shape::Circle => Self::Circle,
+            Shape::Oval => Self::Oval,
+            Shape::Cylinder => Self::Cylinder,
+            Shape::Hexagon => Self::Hexagon,
+            Shape::Table => Self::Table(0),
+        }
+    }
+}
+
+impl From<crate::node_shape::D2ShapeKind> for Shape {
+    fn from(kind: crate::node_shape::D2ShapeKind) -> Self {
+        use crate::node_shape::D2ShapeKind;
 
         match kind {
             D2ShapeKind::Diamond => Self::Diamond,
@@ -143,7 +157,7 @@ impl Shape {
         if node.is_group {
             return Ok(Self::Square);
         }
-        use crate::ovg_seed::D2ShapeKind;
+        use crate::node_shape::D2ShapeKind;
         let canonical = match node.shape.as_str() {
             "" | "rect" | "rectangle" | "square" | "squareRect" | "rounded" | "round-rect"
             | "roundedRect" => "Square",

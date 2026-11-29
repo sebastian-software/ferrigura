@@ -10,7 +10,7 @@ use crate::layout_graph::source_views::{
     },
 };
 use crate::limits::MAX_TOPOLOGY_DEPTH;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 pub(super) fn place_nodes(
     arena: &mut GraphArena,

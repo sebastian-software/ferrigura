@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::layout_graph::AuthoredObjectConstraints;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 fn observe(name: &str, value: Value) {
     println!("TALA_NODE_CONTRACT {}", json!([name, value]));

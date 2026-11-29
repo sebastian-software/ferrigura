@@ -8,7 +8,7 @@ use super::super::{Direction, LayoutEdge};
 use super::is_structural_edge;
 use crate::Error;
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 mod assign;
 pub(super) mod dag;

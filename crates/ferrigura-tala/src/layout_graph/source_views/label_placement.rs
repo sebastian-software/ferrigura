@@ -71,7 +71,7 @@ impl GraphArena {
             work.add(1)?;
             let host = self.source_label_host(node)?;
             if let Some(position) = self.icon_position(node)
-                && self.source_shape_kind(node) != crate::ovg_seed::D2ShapeKind::Image
+                && self.source_shape_kind(node) != crate::node_shape::D2ShapeKind::Image
             {
                 obstacles.push(host.icon_box(position));
             }

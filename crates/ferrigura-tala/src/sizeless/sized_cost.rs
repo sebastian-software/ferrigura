@@ -133,7 +133,7 @@ impl EdgeCost {
                 .max(Bounds::from(&nodes[from]).distance_to(Bounds::from(&nodes[to])));
         }
         let count = u32::try_from(graph.edges.len()).map_err(|_| Error::WorkLimit)?;
-        let mut shapes = vec![crate::ovg_seed::PortShape::Square; nodes.len()];
+        let mut shapes = vec![crate::node_shape::PortShape::Square; nodes.len()];
         for node in &graph.nodes {
             if let Some(index) = indices.get(node.id.as_str())
                 && let Ok(shape) = crate::layout_graph::Shape::parse(node)

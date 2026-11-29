@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::layout_graph::source_views::{route_stage::MAX_ROUTE_STAGE_WORK, tests::arena};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 const SELECTED: usize = 2;
 const PACKAGE: usize = 3;

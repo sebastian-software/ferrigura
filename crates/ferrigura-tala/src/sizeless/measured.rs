@@ -69,7 +69,7 @@ pub fn refined_flat_from_measurements(
 
 pub(crate) struct MeasuredComponent {
     pub graph: Graph,
-    pub port_shapes: Vec<crate::ovg_seed::PortShape>,
+    pub port_shapes: Vec<crate::node_shape::PortShape>,
     pub node_labels: Vec<Option<crate::layout_graph::Label>>,
     pub obstacle_order: Vec<usize>,
     pub node_ids: Vec<i64>,

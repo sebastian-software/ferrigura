@@ -123,7 +123,7 @@ fn source_packing_membership_matches_pinned_go() {
 fn geometry_fixture(name: &str) -> GraphArena {
     use super::super::{ClusterId, ClusterView};
     use crate::layout_graph::Arrangement;
-    use crate::ovg_seed::D2ShapeKind;
+    use crate::node_shape::D2ShapeKind;
     let mut arena = arena(8, &[[1, 3], [1, 4], [1, 5], [2, 4], [3, 7], [2, 6]]);
     let view = arena.root();
     arena.containers_mut(view).insert(None, vec![0, 7]);
@@ -427,7 +427,7 @@ fn source_packing_stage_matches_pinned_go() {
         let limit = expected[1].as_i64().unwrap();
         let (mut arena, _) = score_fixture(name);
         if name == "frame-circle" {
-            arena.node_state[0].source_shape = Some(crate::ovg_seed::D2ShapeKind::Circle);
+            arena.node_state[0].source_shape = Some(crate::node_shape::D2ShapeKind::Circle);
             arena.ordered_graph.nodes[0].height = 410.;
             arena.ordered_graph.nodes[0].desired_width = Some(300.);
         }

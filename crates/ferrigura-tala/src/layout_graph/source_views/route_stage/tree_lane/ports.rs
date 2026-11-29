@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/nodeshape/{policy,shape}.go.
 
 use super::{Direction, Error, GraphArena};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 impl GraphArena {
     pub(super) fn tree_side_ports(

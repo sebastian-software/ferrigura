@@ -59,7 +59,7 @@ pub fn tala_package(module: &ModulePath) -> Option<Package> {
         [] => Some(Adapter),
         ["balance" | "simplify", ..] => Some(Routing),
         ["routing", ..] => Some(Loops),
-        ["ovg_seed", "ports", "kind" | "source", ..] => Some(NodeShape),
+        ["node_shape", ..] => Some(NodeShape),
         ["ovg_seed", ..] => Some(Routing),
         ["labeling", ..] => Some(Labeling),
         ["quality", ..] => Some(Quality),

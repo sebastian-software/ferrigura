@@ -6,11 +6,14 @@ use super::{
     mutation::{PendingRouteStage, RouteMutations},
 };
 use crate::limits::Cancellation;
-use crate::ovg_seed::{
-    D2ShapeKind, RouteScan,
-    flat_search::{ChannelEdge, SourceChannelAxis},
-};
 use crate::{NodeGeometry, Point, quality::EVALUATION_LIMIT};
+use crate::{
+    node_shape::D2ShapeKind,
+    ovg_seed::{
+        RouteScan,
+        flat_search::{ChannelEdge, SourceChannelAxis},
+    },
+};
 
 #[cfg(test)]
 mod proof;

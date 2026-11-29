@@ -6,7 +6,7 @@ use crate::layout_graph::{
     source_trees::source_fixture,
     source_views::{SequenceId, SequenceView},
 };
-use crate::ovg_seed::STEP_WEDGE_WIDTH;
+use crate::node_shape::STEP_WEDGE_WIDTH;
 use serde_json::json;
 
 #[test]

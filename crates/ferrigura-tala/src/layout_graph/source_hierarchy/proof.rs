@@ -13,7 +13,7 @@ use super::Discovery;
 use super::{candidates, remove_isolated_memberships};
 use crate::Error;
 use crate::limits::Cancellation;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

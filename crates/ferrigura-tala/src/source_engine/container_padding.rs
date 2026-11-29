@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::Error;
 use crate::layout_graph::{LayoutGraph, source_views::GraphArena};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 mod fit;
 pub use fit::{FitGraphScenario, fit_graph_checkpoints};

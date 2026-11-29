@@ -5,8 +5,8 @@ use super::{Error, GraphArena, NODE_GAP, ViewId, WorkGuard, finish, step};
 use crate::Point;
 use crate::graph_bounds::{source_packing_body_bounds, source_packing_bounds};
 use crate::layout_graph::geometry::go_min;
-use crate::ovg_seed::{D2ShapeKind, slingshot::Orientation};
 use crate::quality::Box;
+use crate::{node_shape::D2ShapeKind, ovg_seed::slingshot::Orientation};
 
 impl GraphArena {
     pub(super) fn packing_bounds(

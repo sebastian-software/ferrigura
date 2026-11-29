@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/routing/ovg_test.go.
 
 use super::*;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 fn positioned_bodies(
     rows: &[(i64, [f64; 4], Option<usize>, &str)],

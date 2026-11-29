@@ -9,7 +9,7 @@ mod inside;
 use std::f64::consts::SQRT_2;
 
 use crate::layout_graph::geometry::{go_max, go_min};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 const ARC_DEPTH: f64 = 24.0;
 const CALLOUT_TIP_HEIGHT: f64 = 45.0;

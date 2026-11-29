@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::layout_graph::{Label, LayoutGraph, geometry::box_overlaps_line};
-use crate::ovg_seed::{PortShape, cylinder_arc_depth};
+use crate::node_shape::{PortShape, cylinder_arc_depth};
 use crate::{Error, Point};
 
 use super::{Box, LabelWork, PADDING, is_descendant_of, overlaps};

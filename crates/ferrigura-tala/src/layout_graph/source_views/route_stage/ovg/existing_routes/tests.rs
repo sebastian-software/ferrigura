@@ -70,7 +70,7 @@ impl Fixture {
             arena.node_state[node].separate_loop_corners = true;
         }
         if self.table_columns != 0 {
-            arena.node_state[0].source_shape = Some(crate::ovg_seed::D2ShapeKind::Table);
+            arena.node_state[0].source_shape = Some(crate::node_shape::D2ShapeKind::Table);
             arena.node_state[0].table_columns = self.table_columns;
         }
         arena.edge_columns.clone_from(&self.columns);

@@ -5,7 +5,7 @@ use super::{GraphArena, ViewId, decorations::outside_position};
 use crate::Error;
 use crate::layout_graph::geometry::source_hypot;
 use crate::limits::{Cancellation, MAX_TOPOLOGY_DEPTH, WorkError, WorkGuard};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::quality::{
     Box,
     inspection::{Inspection, enters},

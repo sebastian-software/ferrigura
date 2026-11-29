@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node}.go and lib/shape.
 
 use crate::layout_graph::source_views::{GraphArena, ViewId};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::{Error, Point};
 
 const PACKAGE_HEIGHT_SCALE: f64 = 0.2;

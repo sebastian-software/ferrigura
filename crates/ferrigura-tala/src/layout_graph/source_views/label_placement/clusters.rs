@@ -5,7 +5,7 @@ use super::*;
 use crate::labeling::{ClusterEndpoint, ClusterSearch};
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::layout_graph::source_views::{MAX_ICON_SIZE, decorations::outside_position};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::route_output::Anchor;
 
 impl LabelPlacement<'_> {

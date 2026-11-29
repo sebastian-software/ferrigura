@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use super::{GraphArena, ViewId};
 use crate::Error;
 use crate::limits::Cancellation;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::quality::LayoutScore;
 use crate::quality::{
     Box, PositionedEdge, PositionedGraph, PositionedNode, evaluate_source_layout,

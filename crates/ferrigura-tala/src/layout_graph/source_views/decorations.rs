@@ -4,7 +4,7 @@
 use super::GraphArena;
 use crate::labeling::{CaptionAlignment as Alignment, CaptionPosition as Position};
 use crate::layout_graph::Shape;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 pub(crate) const MAX_ICON_SIZE: f64 = 64.0;
 pub(crate) const INSIDE_MIDDLE_CENTER: i8 = 17;

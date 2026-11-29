@@ -12,7 +12,7 @@ use crate::layout_graph::source_views::{
     snapshot::SnapshotError, tests::arena,
 };
 use crate::limits::{CancelReason, Cancellation, MAX_ENGINE_WORK_UNITS, WorkErrorKind};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 type Pair = [usize; 2];
 type Relations = [BTreeSet<Pair>; 2];

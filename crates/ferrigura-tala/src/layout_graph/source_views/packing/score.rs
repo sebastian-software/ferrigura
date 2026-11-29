@@ -8,7 +8,7 @@ use super::{Error, GraphArena, NODE_GAP, ViewId, WorkGuard, finish, step};
 use crate::graph_bounds::painted_outside_icon_size;
 use crate::labeling::CaptionPosition;
 use crate::layout_graph::geometry::{boxes_overlap, go_max};
-use crate::ovg_seed::{D2ShapeKind, PortShape};
+use crate::node_shape::{D2ShapeKind, PortShape};
 use crate::quality::Box;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

@@ -10,10 +10,10 @@
 use crate::limits::Cancellation;
 use crate::{Error, Point};
 
-use super::super::ports::{PortShape, cylinder_arc_depth, step_wedge_width};
 use super::flavors::segment_intersection;
 use super::work::{GuardedScan, RouteScan};
 use super::{Rectangle, euclidean};
+use crate::node_shape::{PortShape, cylinder_arc_depth, step_wedge_width};
 
 mod bezier;
 mod d2_shapes;

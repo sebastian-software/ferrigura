@@ -7,7 +7,7 @@ use super::{GraphArena, SequenceEdgeFacts, ViewId, cluster_optimization::source_
 use crate::Error;
 use crate::layout_graph::{StepPaint, geometry::go_max};
 use crate::limits::Cancellation;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 /// The renderer decodes CSS into this alpha channel before layout. Unknown
 /// solid colors retain the normal opaque default, including theme paint keys.

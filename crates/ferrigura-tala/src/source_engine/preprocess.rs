@@ -9,7 +9,7 @@ use crate::layout_graph::{
     geometry::{go_max, go_min},
     source_views::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE},
 };
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 mod arena;
 #[cfg(test)]

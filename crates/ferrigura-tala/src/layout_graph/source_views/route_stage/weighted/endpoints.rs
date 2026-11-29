@@ -8,7 +8,7 @@ use super::{
     WeightedRouter, point_key,
 };
 use crate::layout_graph::Arrangement;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 pub(super) struct RouteEndpoints {
     pub(super) owners: [usize; 2],

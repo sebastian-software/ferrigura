@@ -1570,16 +1570,16 @@
     "source_engine::preprocess::loops::tests::update_offsets_after_last_loop_is_reconnected"
   ],
   "internal/nodeshape/shape_table_test.go#TestCenterPortIndices": [
-    "ovg_seed::ports::tests::table_with_rows_has_no_center_ports"
+    "node_shape::tests::table_with_rows_has_no_center_ports"
   ],
   "internal/nodeshape/shape_table_test.go#TestCenterPortIndicesWithoutColumns": [
-    "ovg_seed::ports::tests::table_without_rows_has_one_center_port_for_each_side"
+    "node_shape::tests::table_without_rows_has_one_center_port_for_each_side"
   ],
   "internal/nodeshape/shape_table_test.go#TestMirroredPortIndices": [
-    "ovg_seed::ports::tests::table_with_rows_has_no_mirrored_ports"
+    "node_shape::tests::table_with_rows_has_no_mirrored_ports"
   ],
   "internal/nodeshape/shape_table_test.go#TestMirroredPortIndicesWithoutColumns": [
-    "ovg_seed::ports::tests::table_without_rows_mirrors_opposite_center_ports"
+    "node_shape::tests::table_without_rows_mirrors_opposite_center_ports"
   ],
   "internal/nodeshape/shape_table_test.go#TestPortIndices": [
     "ovg_seed::ports::tests::table_port_indices_include_adjacent_sides_in_pinned_order"
@@ -1588,25 +1588,25 @@
     "ovg_seed::ports::tests::table_without_rows_retains_the_pinned_four_side_indices"
   ],
   "internal/nodeshape/shape_table_test.go#TestSnapPointPercentages": [
-    "ovg_seed::ports::tests::table_rows_follow_the_header_and_share_left_right_offsets"
+    "node_shape::tests::table_rows_follow_the_header_and_share_left_right_offsets"
   ],
   "internal/nodeshape/shape_table_test.go#TestSnapPointPercentagesWithoutColumns": [
-    "ovg_seed::ports::tests::table_without_columns_has_two_header_ports"
+    "node_shape::tests::table_without_columns_has_two_header_ports"
   ],
   "internal/nodeshape/shape_test.go#TestNew": [
-    "ovg_seed::ports::kind::tests::constructs_each_d2_kind_without_replacing_its_declared_type_or_box"
+    "node_shape::kind::tests::constructs_each_d2_kind_without_replacing_its_declared_type_or_box"
   ],
   "internal/nodeshape/shape_test.go#TestNewRejectsUnsupportedShape": [
-    "ovg_seed::ports::kind::tests::rejects_an_unrecognized_d2_shape_name"
+    "node_shape::kind::tests::rejects_an_unrecognized_d2_shape_name"
   ],
   "internal/nodeshape/shape_test.go#TestStepPortsFollowWedgeAtThreshold": [
-    "ovg_seed::ports::tests::step_midpoints_follow_the_wedge_at_the_exact_threshold"
+    "node_shape::tests::step_midpoints_follow_the_wedge_at_the_exact_threshold"
   ],
   "internal/nodeshape/shape_test.go#TestTableShapeColumns": [
-    "ovg_seed::ports::kind::tests::table_shape_starts_without_rows_and_accepts_column_metadata"
+    "node_shape::kind::tests::table_shape_starts_without_rows_and_accepts_column_metadata"
   ],
   "internal/nodeshape/shape_test.go#TestUnknownKindString": [
-    "ovg_seed::ports::kind::tests::unknown_shape_ordinal_returns_an_empty_name"
+    "node_shape::kind::tests::unknown_shape_ordinal_returns_an_empty_name"
   ],
   "internal/layoutgraph/eval_order_test.go#TestEvaluationOrderOverlapSetFromMapKeepsEveryPair": [
     "layout_graph::source_views::snapshot::placement_transaction::resource_tests::source_pairwise_overlap_import_preserves_every_directional_relation"

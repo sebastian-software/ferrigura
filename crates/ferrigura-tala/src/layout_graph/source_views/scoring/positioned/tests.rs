@@ -8,7 +8,7 @@ use super::super::sizeless::tests::sized_input;
 use super::*;
 use crate::layout_graph::{Direction, Label};
 use crate::limits::{CancelReason, WorkErrorKind};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 pub(in crate::layout_graph::source_views::scoring) fn positioned_input(
     case: usize,

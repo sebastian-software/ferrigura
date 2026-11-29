@@ -12,7 +12,7 @@ use crate::layout_graph::{
     geometry::{go_max, go_min},
 };
 use crate::limits::{WorkError, WorkGuard};
-use crate::ovg_seed::{PortShape, step_wedge_width};
+use crate::node_shape::{PortShape, step_wedge_width};
 use crate::quality::Box;
 use crate::quality::labels::overlaps;
 

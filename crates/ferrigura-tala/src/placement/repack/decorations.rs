@@ -5,7 +5,7 @@ use crate::flat::body_box;
 use crate::labeling::CaptionPosition;
 use crate::layout_graph::{LayoutGraph, LayoutNode, Shape, geometry::boxes_overlap};
 use crate::limits::{WorkError, WorkGuard};
-use crate::ovg_seed::PortShape;
+use crate::node_shape::PortShape;
 use crate::quality::Box;
 use crate::{Error, NodeGeometry};
 

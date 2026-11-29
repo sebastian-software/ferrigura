@@ -9,7 +9,7 @@ use crate::limits::{
     WorkError,
     scoring::{ScoringPoll, poll_slice},
 };
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 const MAX_LINEAR_LABELED_EDGES: usize = 64;
 

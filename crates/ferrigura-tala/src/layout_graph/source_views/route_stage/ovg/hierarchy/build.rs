@@ -5,7 +5,7 @@ use super::{RoutingHierarchy, SourceOvg, SourceOvgBuild, SourceRouteGuard};
 use crate::Error;
 use crate::layout_graph::Direction;
 use crate::layout_graph::source_views::{GraphArena, ViewId};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 impl GraphArena {
     pub(crate) fn build_source_hierarchy_ovg(

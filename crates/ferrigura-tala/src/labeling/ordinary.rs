@@ -9,7 +9,7 @@ use super::{overlaps, select_with_budget, unlocked};
 use crate::compound::EdgeCaptionLocation;
 use crate::layout_graph::{Label, LayoutGraph};
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS, sort_checked};
-use crate::ovg_seed::PortShape;
+use crate::node_shape::PortShape;
 use crate::ovg_seed::flat_search::RoutingCluster;
 use crate::quality::Box;
 use crate::quality::routes::guarded_shared_obstacles;

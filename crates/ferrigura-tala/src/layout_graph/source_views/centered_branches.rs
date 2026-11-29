@@ -7,7 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use super::{GraphArena, SourceSeedResult, decorations::INSIDE_MIDDLE_CENTER};
 use crate::layout_graph::Direction;
 use crate::limits::Cancellation;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::quality::EVALUATION_LIMIT;
 use crate::{Error, Point};
 

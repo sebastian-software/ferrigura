@@ -3,9 +3,8 @@
 
 use super::{GraphArena, ViewId};
 use crate::{
-    Error, NodeGeometry, Point,
-    layout_graph::source_views::decorations::outside_position,
-    ovg_seed::{D2ShapeKind, flat_search::SourceFanFace},
+    Error, NodeGeometry, Point, layout_graph::source_views::decorations::outside_position,
+    node_shape::D2ShapeKind, ovg_seed::flat_search::SourceFanFace,
 };
 
 use super::super::shortcut::orthogonal;

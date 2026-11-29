@@ -8,7 +8,7 @@ use super::{
     mutation::{PendingRouteStage, RouteMutations},
 };
 use crate::limits::Cancellation;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::{Point, quality::EVALUATION_LIMIT};
 
 mod axis;

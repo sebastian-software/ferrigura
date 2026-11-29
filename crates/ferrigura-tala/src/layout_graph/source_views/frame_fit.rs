@@ -8,7 +8,7 @@ use crate::layout_graph::{
     Shape,
     geometry::{LoopExtents, go_max, go_min},
 };
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::{Error, Point};
 
 impl GraphArena {

@@ -8,8 +8,11 @@ use std::sync::Mutex;
 use super::intersections::FixedOverlapEntry;
 use super::{OvgResource, SourceOvgBuild, SourceRouteGuard};
 use crate::layout_graph::source_views::{GraphArena, ViewId};
-use crate::ovg_seed::{D2ShapeKind, PortOwner, Vertex, point_key};
 use crate::{Error, Point};
+use crate::{
+    node_shape::D2ShapeKind,
+    ovg_seed::{PortOwner, Vertex, point_key},
+};
 
 pub(crate) mod proof;
 mod storage;

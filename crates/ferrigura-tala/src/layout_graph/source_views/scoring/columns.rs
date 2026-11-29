@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use super::{CROSSING_COST_WEIGHT, GraphArena, SourceEdgeAbduction, sizeless::box_orientation};
 use crate::layout_graph::count_segment_crossings;
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
-use crate::ovg_seed::{
+use crate::node_shape::{
     D2ShapeKind, PortShape, PortSide, PositionedD2Shape, positioned_shape_ports,
     positioned_table_column_port,
 };

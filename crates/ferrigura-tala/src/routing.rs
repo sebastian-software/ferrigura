@@ -13,9 +13,9 @@
 use std::collections::HashMap;
 
 use crate::layout_graph::geometry::LoopExtents;
+use crate::node_shape::{PortShape, PortSide};
 #[cfg(test)]
 use crate::normalize::normalize_routed;
-use crate::ovg_seed::{PortShape, PortSide};
 #[cfg(test)]
 use crate::route_output::RoutedEdge;
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedLabel};

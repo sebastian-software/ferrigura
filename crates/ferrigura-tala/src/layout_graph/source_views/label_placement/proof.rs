@@ -12,7 +12,7 @@ use crate::layout_graph::{
     source_views::{EdgeEndpointLabels, EdgeLabelState},
 };
 use crate::limits::{CancelReason, Cancellation};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::route_output::Anchor;
 
 #[derive(Deserialize)]

@@ -7,7 +7,7 @@ use crate::Point;
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 use crate::layout_graph::source_views::route_stage::ovg::OvgBuildLimits;
 use crate::limits::Cancellation;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -2,7 +2,7 @@
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/loops/loops.go and internal/routing/trace.go.
 
-use crate::ovg_seed::{PortSide, positioned_shape_ports};
+use crate::node_shape::{PortSide, positioned_shape_ports};
 
 use super::{NodeGeometry, Point, PortShape, SHARED_PORT_LOOP_GAP};
 

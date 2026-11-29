@@ -8,7 +8,7 @@ use crate::layout_graph::{
     geometry::{LoopExtents, go_max, go_min},
 };
 use crate::limits::{WorkError, WorkGuard};
-use crate::ovg_seed::PortShape;
+use crate::node_shape::PortShape;
 use crate::quality::Box;
 use crate::{Error, Point};
 

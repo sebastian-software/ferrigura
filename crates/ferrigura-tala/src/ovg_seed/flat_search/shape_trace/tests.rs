@@ -362,7 +362,7 @@ fn replays_go_shape_border_stage(path: &str) {
 
 #[test]
 fn source_hexagon_tangent_uses_the_reference_architecture_arithmetic() {
-    use crate::ovg_seed::D2ShapeKind;
+    use crate::node_shape::D2ShapeKind;
 
     // The trace from regression/node_placement_shift_1, edge 17, just
     // touches the right vertex as it enters the hexagonal outline.

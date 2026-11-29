@@ -15,7 +15,7 @@ use crate::layout_graph::source_views::route_stage::{
     ovg::OvgBuildLimits, tree_lane::TreeVisibility,
 };
 use crate::limits::Cancellation;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::{Error, Point};
 
 #[derive(Deserialize)]

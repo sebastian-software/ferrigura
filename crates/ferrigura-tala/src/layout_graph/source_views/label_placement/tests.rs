@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use super::*;
 use crate::layout_graph::{Label, LayoutGraph};
 use crate::limits::CancelReason;
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::{Edge, Graph, Node};
 
 fn node(id: String, width: f64, height: f64) -> Node {

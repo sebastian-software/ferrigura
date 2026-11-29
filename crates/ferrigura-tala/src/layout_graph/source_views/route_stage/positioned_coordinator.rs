@@ -11,10 +11,8 @@ use super::{
 use crate::{
     Error, Point,
     limits::Cancellation,
-    ovg_seed::{
-        D2ShapeKind,
-        flat_search::{Rectangle, trace_d2_shape_border},
-    },
+    node_shape::D2ShapeKind,
+    ovg_seed::flat_search::{Rectangle, trace_d2_shape_border},
 };
 
 #[cfg(test)]

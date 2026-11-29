@@ -4,8 +4,11 @@
 use super::{GraphArena, SourceRouteGuard, ViewId};
 use crate::limits::Cancellation;
 use crate::ovg_seed::flat_search::{Rectangle, segment_intersection, trace_d2_shape_border};
-use crate::ovg_seed::{D2ShapeKind, MIN_PORT_CLEARANCE, source_table_row_ports};
 use crate::{Error, Point};
+use crate::{
+    node_shape::{D2ShapeKind, source_table_row_ports},
+    ovg_seed::MIN_PORT_CLEARANCE,
+};
 
 pub(super) const STAGE: &str = "TraceEdgesToShapeBorder";
 #[cfg(test)]

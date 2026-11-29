@@ -11,8 +11,11 @@ use crate::layout_graph::{
     geometry::{go_max, segment_intersects_box},
     route_jitter::Endpoint,
 };
-use crate::ovg_seed::{D2ShapeKind, point_key, slingshot::Orientation};
 use crate::quality::Box;
+use crate::{
+    node_shape::D2ShapeKind,
+    ovg_seed::{point_key, slingshot::Orientation},
+};
 
 mod labels;
 mod overlap;

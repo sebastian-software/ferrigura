@@ -12,7 +12,7 @@ use crate::layout_graph::{
     source_views::{GraphArena, ViewId},
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::quality::EVALUATION_LIMIT;
 use crate::routing::SIDE_EDGE_SPACING;
 

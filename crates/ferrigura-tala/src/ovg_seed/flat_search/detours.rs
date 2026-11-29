@@ -8,11 +8,11 @@
 
 use crate::{Error, NodeGeometry, Point};
 
-use super::super::SIDE_FRACTIONS;
 use super::super::grid::charge;
 use super::shortcut::geometry::{changed_route_is_clear, segments_meet};
 use super::shortcut::{bends, length, orthogonal};
 use super::{OrdinaryEdge, Rectangle, step};
+use crate::node_shape::SIDE_FRACTIONS;
 
 mod boundary;
 pub use boundary::{DetourNode, DetourPolicy};

@@ -23,15 +23,13 @@ pub use flat_search::work::RouteScan;
 pub mod grid;
 mod links;
 mod ports;
-pub(crate) use ports::{STEP_WEDGE_WIDTH, step_wedge_width};
 #[doc(hidden)]
 pub mod priority_queue;
 mod ranked;
-pub use ports::{
+pub use crate::node_shape::{
     D2ShapeKind, PortShape, PortSide, PositionedD2Shape, ShapePort, positioned_shape_ports,
     positioned_table_column_port,
 };
-pub(crate) use ports::{cylinder_arc_depth, source_table_row_ports};
 pub use ranked::{
     RankedVisibility, rectangular_ranked_clustered_linked_visibility,
     rectangular_ranked_compound_linked_visibility, rectangular_ranked_visibility_seed,
@@ -46,7 +44,6 @@ mod tunnels;
 pub(crate) const MIN_PORT_CLEARANCE: f64 = 20.0;
 const MIN_ROUTE_NODE_CLEARANCE: f64 = 20.0;
 const SLOTS_PER_RECTANGLE: usize = 12;
-const SIDE_FRACTIONS: [f64; 3] = [0.25, 0.5, 0.75];
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

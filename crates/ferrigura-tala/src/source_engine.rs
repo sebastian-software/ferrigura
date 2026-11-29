@@ -22,7 +22,7 @@ use crate::layout_graph::{
     },
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::ovg_seed::D2ShapeKind;
+use crate::node_shape::D2ShapeKind;
 use crate::{Error, Graph, Point};
 
 pub use crate::layout_graph::source_views::{
