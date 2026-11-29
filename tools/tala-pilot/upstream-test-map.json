@@ -349,14 +349,29 @@
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGFindsOptimalRanks": [
     "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_finds_optimal_ranks"
   ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGFindsOptimalRanksForRandomWeightedDAGs": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_finds_optimal_ranks_for_random_weighted_dags"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGFindsOptimalRanksForSmallDAGs": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_finds_optimal_ranks_for_small_dags"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGFindsOptimalRanksForWeightedSmallDAGs": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_finds_optimal_ranks_for_weighted_small_dags"
+  ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGImprovesLongestPathThroughSimplexExchange": [
     "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_improves_longest_path_through_simplex_exchange"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGIsIndependentOfInputSliceOrder": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_is_independent_of_input_slice_order"
   ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGPreservesParallelEdgeRankWeight": [
     "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_preserves_parallel_edge_rank_weight"
   ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGRejectsCycles": [
     "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_rejects_cycles"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankDAGRejectsInvalidExplicitRankWeight": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_rejects_invalid_explicit_weights"
   ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGTieUsesSimplexBasisWithoutSecondaryPostpass": [
     "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_tie_uses_simplex_basis_without_secondary_postpass"
@@ -370,8 +385,26 @@
   "internal/hierarchy/rank_correctness_test.go#TestRankSimplexCertificateRejectsNonoptimalTree": [
     "layout_graph::source_hierarchy::discovery::rank::simplex::tests::rank_simplex_rejects_a_feasible_but_nonoptimal_certificate"
   ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankSimplexCompletesManyExchanges": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_simplex_completes_many_exchanges"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankSimplexHandlesTreeEdgeOppositeRootOrder": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_simplex_handles_a_tree_edge_pointing_toward_the_root"
+  ],
   "internal/hierarchy/rank_correctness_test.go#TestRankSimplexTreeFlowCertificate": [
     "layout_graph::source_hierarchy::discovery::rank::simplex::tests::rank_simplex_independently_certifies_tree_flows"
+  ],
+  "internal/hierarchy/rank_fuzz_test.go#FuzzRankDAG": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_fuzz_seeds_preserve_feasibility_and_order_independence"
+  ],
+  "internal/hierarchy/rank_preparation_test.go#TestCycleBreakingPreservesBridgeBetweenCycles": [
+    "layout_graph::source_hierarchy::discovery::dag::rank_preparation_tests::feedback_preserves_the_bridge_between_cycles"
+  ],
+  "internal/hierarchy/rank_preparation_test.go#TestNeutralEdgesPreserveDirectedPrecedence": [
+    "layout_graph::source_hierarchy::discovery::dag::rank_preparation_tests::neutral_edges_preserve_declared_directed_precedence"
+  ],
+  "internal/hierarchy/rank_preparation_test.go#TestPreparedRanksIndependentOfEdgeOrder": [
+    "layout_graph::source_hierarchy::discovery::dag::rank_preparation_tests::prepared_rank_results_ignore_edge_order"
   ],
   "internal/hierarchy/resource_test.go#TestDAGPreparationAndBrandesKopfMidLoopCancellation": [
     "layout_graph::source_hierarchy::placement::alignment::tests::dag_and_brandes_kopf_poll_during_the_source_node_walk"
@@ -381,6 +414,9 @@
   ],
   "internal/hierarchy/resource_test.go#TestRankDAGCanceledDuringValidation": [
     "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_cancellation_during_validation"
+  ],
+  "internal/hierarchy/resource_test.go#TestRankDAGDoesNotHaveATopologyIndependentIterationCap": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_has_no_topology_independent_iteration_cap"
   ],
   "internal/hierarchy/resource_test.go#TestRankDAGHandlesEmptyAndDisconnectedGraphs": [
     "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_handles_empty_and_disconnected_graphs"

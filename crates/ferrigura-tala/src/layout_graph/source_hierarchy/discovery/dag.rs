@@ -496,3 +496,105 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod rank_preparation_tests {
+    use super::*;
+    use crate::layout_graph::source_hierarchy::discovery::rank::{self, RankGraph};
+    use crate::layout_graph::source_hierarchy::tests::authored_hierarchy_fixture;
+    use crate::limits::MAX_OPTIMIZATION_WORK_UNITS;
+
+    fn fixture(count: usize, pairs: &[[usize; 2]]) -> GraphArena {
+        let bodies: Vec<_> = (1..=count as i64).map(|id| (id, 1.0, 1.0)).collect();
+        let links: Vec<_> = pairs
+            .iter()
+            .map(|pair| pair.map(|slot| (slot + 1) as i64))
+            .collect();
+        authored_hierarchy_fixture(&bodies, &links, &[])
+    }
+
+    fn ranks(arena: &GraphArena) -> Vec<usize> {
+        let view = arena.root();
+        let prepared = prepare(arena, view, &mut DagWork::new(Cancellation::None)).unwrap();
+        let nodes = &arena.view(view).nodes;
+        let ids = nodes
+            .iter()
+            .map(|&node| arena.ordered_graph.nodes[node].id)
+            .collect();
+        let rank = rank::with_limit(
+            &RankGraph::from_dag(ids, prepared),
+            Cancellation::None,
+            MAX_OPTIMIZATION_WORK_UNITS,
+        )
+        .unwrap();
+        let mut authored = vec![0; nodes.len()];
+        for (&node, level) in nodes.iter().zip(rank.levels) {
+            authored[node] = level;
+        }
+        authored
+    }
+
+    #[test]
+    fn feedback_preserves_the_bridge_between_cycles() {
+        let pairs = [[0, 1], [1, 0], [2, 3], [3, 2], [2, 3], [2, 3], [0, 2]];
+        let mut graph = Directed::new(4);
+        for pair in pairs {
+            graph.connect(pair);
+        }
+        let mut work =
+            WorkGuard::new(Cancellation::None, STAGES[1], MAX_ENGINE_WORK_UNITS).unwrap();
+        let feedback = graph.find_cycle_edges(&[1, 2, 3, 4], &mut work).unwrap();
+        assert_eq!(feedback.len(), 2);
+        assert!(!feedback.contains(&6));
+        let levels = ranks(&fixture(4, &pairs));
+        assert!(levels[0] < levels[2]);
+    }
+
+    #[test]
+    fn neutral_edges_preserve_declared_directed_precedence() {
+        for arrows in [false, true] {
+            let mut arena = fixture(4, &[[0, 1], [0, 2], [3, 0], [1, 2], [1, 3]]);
+            for edge in &mut arena.ordered_graph.edges[3..] {
+                edge.source_arrow = arrows;
+                edge.target_arrow = arrows;
+            }
+            let first = ranks(&arena);
+            assert!(first[3] < first[0] && first[0] < first[1] && first[0] < first[2]);
+            for edge in &mut arena.ordered_graph.edges[3..] {
+                std::mem::swap(&mut edge.from, &mut edge.to);
+            }
+            let view = arena.root();
+            arena.view_mut(view).edges.reverse();
+            assert_eq!(first, ranks(&arena));
+        }
+    }
+
+    #[test]
+    fn prepared_rank_results_ignore_edge_order() {
+        let mut arena = fixture(
+            7,
+            &[
+                [0, 1],
+                [0, 4],
+                [0, 5],
+                [0, 6],
+                [1, 5],
+                [2, 3],
+                [2, 5],
+                [3, 4],
+                [5, 6],
+            ],
+        );
+        let first = ranks(&arena);
+        let view = arena.root();
+        let original = arena.view(view).edges.clone();
+        arena.view_mut(view).edges = [4, 2, 7, 6, 1, 3, 0, 5, 8]
+            .map(|index| original[index])
+            .to_vec();
+        arena.view_mut(view).nodes.reverse();
+        for record in &mut arena.ordered_graph.nodes {
+            record.incident_edges.reverse();
+        }
+        assert_eq!(first, ranks(&arena));
+    }
+}
