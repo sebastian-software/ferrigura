@@ -2371,6 +2371,9 @@
   "internal/routing/graph_test.go#TestRouteEdges": [
     "positioned_routes::tests::empty_route_selection_keeps_the_unrouted_graph"
   ],
+  "internal/routing/hierarchy_corridors_test.go#TestHierarchyCorridorCancellationRestoresOriginalPoints": [
+    "layout_graph::source_views::route_stage::refine_selected::hierarchy::rollback_tests::source_hierarchy_corridor_late_cancel_restores_point_values_and_route_backing"
+  ],
   "internal/routing/hierarchy_corridors_test.go#TestHierarchyCorridorKeepsPerimeterClearance": [
     "ovg_seed::flat_search::hierarchy_corridors::tests::keeps_perimeter_clearance_in_both_orientations"
   ],

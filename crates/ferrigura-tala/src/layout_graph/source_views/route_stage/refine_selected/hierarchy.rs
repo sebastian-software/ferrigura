@@ -24,6 +24,8 @@ mod detours;
 mod fan;
 mod ordinary_fan;
 mod ordinary_labels;
+#[cfg(test)]
+mod rollback_tests;
 
 const STAGE: &str = "RefineHierarchyCorridors";
 const SPACING: f64 = 40.0;
@@ -37,6 +39,15 @@ impl GraphArena {
         view: ViewId,
         cancellation: Cancellation<'_>,
     ) -> Result<(), Error> {
+        self.refine_hierarchy_corridors_with(view, cancellation, Self::refine_live_corridors)
+    }
+
+    fn refine_hierarchy_corridors_with<'a>(
+        &mut self,
+        view: ViewId,
+        cancellation: Cancellation<'a>,
+        run: impl FnOnce(&mut Self, ViewId, &mut SourceRouteGuard<'a>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         check_cancel(cancellation)?;
         if self.shortcut_input_too_large(view)
             || !self
@@ -47,24 +58,17 @@ impl GraphArena {
         {
             return check_cancel(cancellation);
         }
-        self.run_optional_selected_route_stage(
-            view,
-            STAGE,
-            cancellation,
-            false,
-            &[],
-            Self::refine_live_corridors,
-        )
+        self.run_optional_selected_route_stage(view, STAGE, cancellation, false, &[], run)
     }
 
-    fn run_optional_selected_route_stage(
+    fn run_optional_selected_route_stage<'a>(
         &mut self,
         view: ViewId,
         stage: &'static str,
-        cancellation: Cancellation<'_>,
+        cancellation: Cancellation<'a>,
         poll_on_limit: bool,
         extra: &[usize],
-        run: impl FnOnce(&mut Self, ViewId, &mut SourceRouteGuard<'_>) -> Result<(), Error>,
+        run: impl FnOnce(&mut Self, ViewId, &mut SourceRouteGuard<'a>) -> Result<(), Error>,
     ) -> Result<(), Error> {
         self.validate_source_view(view, cancellation, stage)
             .map_err(super::super::super::preflight::PreflightError::into_layout_error)?;
@@ -141,6 +145,8 @@ impl GraphArena {
                     continue;
                 }
                 self.edge_routes.insert(edge, points);
+                #[cfg(test)]
+                work.notify_route_write(edge);
                 break;
             }
         }
