@@ -229,6 +229,8 @@ jobs:
             .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-handoffs.mjs \
             .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-tree-captions.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-centered-branches.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-end-to-end.mjs --source-seed-trials --explicit-seeds \

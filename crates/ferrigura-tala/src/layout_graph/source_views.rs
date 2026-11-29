@@ -115,7 +115,6 @@ mod tree_caption_tile;
 pub use balance_symmetry::{BalanceSymmetryScenario, balance_symmetry_checkpoints};
 pub use branch_slots::proof::{SourceBranchSlotsScenario, source_branch_slots_checkpoints};
 pub use centered_branches::proof::{CenteredBranchScenario, centered_branch_checkpoints};
-pub(crate) use completed_result::SourceSeedResult;
 mod reachability;
 mod root_polish;
 pub(crate) mod route_stage;
