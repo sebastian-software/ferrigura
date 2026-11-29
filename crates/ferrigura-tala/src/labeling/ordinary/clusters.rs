@@ -10,20 +10,20 @@ use crate::{Error, Point};
 use super::{LabelWork, PADDING};
 
 #[derive(Clone, Copy)]
-pub(in crate::labeling) enum Endpoint {
+pub(crate) enum Endpoint {
     Source,
     Target,
 }
 
 impl Endpoint {
-    fn opposite(self) -> Self {
+    pub(crate) fn opposite(self) -> Self {
         match self {
             Self::Source => Self::Target,
             Self::Target => Self::Source,
         }
     }
 
-    fn segment(self, points: &[Point]) -> [Point; 2] {
+    pub(crate) fn segment(self, points: &[Point]) -> [Point; 2] {
         match self {
             Self::Source => [points[0], points[1]],
             Self::Target => [points[points.len() - 1], points[points.len() - 2]],
@@ -53,7 +53,7 @@ impl Endpoint {
     }
 }
 
-pub(in crate::labeling) struct ClusterSearch {
+pub(crate) struct ClusterSearch {
     pub endpoint: Endpoint,
     pub preference: Option<Anchor>,
     pub weighted_routes: Vec<usize>,
@@ -259,7 +259,7 @@ fn path_is_shared(
     Ok(false)
 }
 
-fn intervals_overlap([a, b]: [Point; 2], [c, d]: [Point; 2]) -> bool {
+pub(crate) fn intervals_overlap([a, b]: [Point; 2], [c, d]: [Point; 2]) -> bool {
     if a.x == b.x && c.x == d.x && a.x == c.x {
         a.y.max(b.y) >= c.y.min(d.y) && c.y.max(d.y) >= a.y.min(b.y)
     } else if a.y == b.y && c.y == d.y && a.y == c.y {

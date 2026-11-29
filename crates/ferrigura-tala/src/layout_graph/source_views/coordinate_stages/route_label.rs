@@ -71,6 +71,18 @@ impl RoutedLabel {
     }
 }
 
+pub(crate) fn source_label_route_length<E>(
+    route: &[Point],
+    mut step: impl FnMut() -> Result<(), E>,
+) -> Result<f64, E> {
+    let mut length = 0.0;
+    for points in route.windows(2) {
+        step()?;
+        length += leg_length(points[0], points[1]);
+    }
+    Ok(length)
+}
+
 fn leg_length(from: Point, to: Point) -> f64 {
     let x = from.x - to.x;
     let y = from.y - to.y;

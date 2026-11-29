@@ -2,25 +2,18 @@
 // Source: D2 b463ea5, internal/layoutgraph/node.go and lib/label/label.go.
 
 use super::{GraphArena, cluster_optimization::source_mul_add, decorations::outside_position};
+use crate::Error;
 use crate::labeling::PADDING;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::ovg_seed::D2ShapeKind;
 use crate::quality::Box;
-use crate::{Error, Point};
 
 pub(super) mod preferences;
 pub(super) mod proof;
 
 impl GraphArena {
     pub(crate) fn source_label_host(&self, slot: usize) -> Result<LabelHost, Error> {
-        let node = &self.ordered_graph.nodes[slot];
-        let Point { x, y } = self.node_state[slot].top_left.ok_or(Error::InvalidGraph)?;
-        let outer = Box {
-            x,
-            y,
-            width: node.width,
-            height: node.height,
-        };
+        let outer = self.node_box(slot)?.ok_or(Error::InvalidGraph)?;
         Ok(LabelHost::new(self.source_shape_kind(slot), outer))
     }
 }

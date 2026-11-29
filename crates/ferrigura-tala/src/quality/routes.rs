@@ -206,11 +206,11 @@ pub(crate) fn shared_obstacles(paths: &[Vec<Point>]) -> Result<Vec<Box>, Error> 
 }
 
 pub(crate) fn guarded_shared_obstacles(
-    paths: &[Vec<Point>],
+    paths: &[impl AsRef<[Point]>],
     step: impl FnMut() -> Result<(), Error>,
 ) -> Result<Vec<Box>, Error> {
     shared_segment_boxes(
-        paths.iter().map(Vec::as_slice),
+        paths.iter().map(AsRef::as_ref),
         SharedSegments::LabelPlacement,
         step,
     )

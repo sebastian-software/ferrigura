@@ -4,186 +4,19 @@ package labeling
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"math"
 	"slices"
-	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/nodeshape"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 )
 
-type labelStageObserver struct {
-	context.Context
-	cancelAt, polls int
-	used            *int64
-	obstacles       [][4]string
-}
-
-func (ctx *labelStageObserver) Err() error {
-	ctx.polls++
-	if ctx.cancelAt > 0 && ctx.polls >= ctx.cancelAt {
-		return context.Canceled
-	}
-	return ctx.Context.Err()
-}
-
-func (ctx *labelStageObserver) LabelStageWork(used int64) { ctx.used = &used }
-
-func (ctx *labelStageObserver) LabelNodePrefix(nodes []*layoutgraph.Node) bool {
-	ctx.obstacles = make([][4]string, 0, len(nodes))
-	for _, node := range nodes {
-		ctx.obstacles = append(ctx.obstacles, [4]string{
-			labelStageBits(node.TopLeft.X), labelStageBits(node.TopLeft.Y), labelStageBits(node.Width), labelStageBits(node.Height),
-		})
-	}
-	return true
-}
-
-func labelStageBits(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
-
-var labelStageShapes = [...]string{"Square", "RealSquare", "Parallelogram", "Document", "Cylinder", "Queue", "Page", "Package",
-	"Step", "Callout", "StoredData", "Person", "C4Person", "Diamond", "Oval", "Circle", "Hexagon", "Cloud", "Table", "Class", "Text", "Code", "Image"}
-
-func liveLabelStageInput(graph *layoutgraph.Graph, limit int64, cancel int) map[string]any {
-	nodes := []map[string]any{}
-	decoratedNodes := []map[string]any{}
-	edges := []map[string]any{}
-	decoratedEdges := []map[string]any{}
-	for _, node := range graph.Nodes {
-		var parent, caption, icon any
-		if node.Container != nil {
-			parent = node.Container.ID
-		}
-		if node.Label != nil {
-			caption = [3]any{node.Label.Position, [2]float64{node.Label.Width, node.Label.Height}, node.Label.PositionFixed()}
-		}
-		if node.Icon != nil {
-			icon = [2]any{node.Icon.Position, node.Icon.PositionFixed()}
-		}
-		kind := labelStageShapes[0]
-		for tag, name := range labelStageShapes {
-			if node.Shape.GetType() == nodeshape.Kind(tag).String() {
-				kind = name
-				break
-			}
-		}
-		nodes = append(nodes, map[string]any{
-			"id": node.ID, "parent": parent, "fixed": false, "topLeft": node.TopLeft,
-			"width": node.Width, "height": node.Height, "table": node.IsTable(),
-			"isContainer": node.IsContainer(), "forceHierarchy": false, "nears": []int{},
-			"active": true, "ownsGraph": node.Graph == graph,
-		})
-		decoratedNodes = append(decoratedNodes, map[string]any{
-			"shape": kind, "invisible": node.IsInvisible, "caption": caption, "icon": icon,
-		})
-	}
-	for _, edge := range graph.Edges {
-		var caption, stroke any
-		var terminal [2]any
-		if edge.Label != nil {
-			var anchor any
-			if edge.Label.Position != label.Unset {
-				anchor = edge.Label.Position.String()
-			}
-			caption = map[string]any{
-				"anchor": anchor, "percentage": edge.LabelPercentage,
-				"width": edge.Label.Width, "height": edge.Label.Height,
-			}
-		}
-		for endpoint, decoration := range []*layoutgraph.Label{edge.SourceArrowheadLabel, edge.TargetArrowheadLabel} {
-			if decoration != nil {
-				terminal[endpoint] = [2]float64{decoration.Width, decoration.Height}
-			}
-		}
-		if edge.Style.StrokeWidth != nil {
-			stroke, _ = strconv.Atoi(edge.Style.StrokeWidth.Value)
-		}
-		edges = append(edges, map[string]any{
-			"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID, "route": append(geo.Route{}, edge.Points...),
-			"arrows": [2]layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
-		})
-		decoratedEdges = append(decoratedEdges, map[string]any{
-			"caption": caption, "fixed": edge.Label != nil && edge.Label.PositionFixed(),
-			"reversed": edge.ReversedForLayout, "stroke": stroke, "terminals": terminal,
-		})
-	}
-	containers := [][2]any{}
-	for frame, children := range graph.Containers {
-		var id any
-		if frame != nil {
-			id = frame.ID
-		}
-		rows := []layoutgraph.EntityID{}
-		for _, child := range children {
-			rows = append(rows, child.ID)
-		}
-		containers = append(containers, [2]any{id, rows})
-	}
-	return map[string]any{
-		"graph": map[string]any{
-			"nodes": nodes, "edges": edges, "containers": containers, "sequences": [][2]any{},
-			"rootHierarchy": false, "extractOnly": false,
-		},
-		"nodes": decoratedNodes, "edges": decoratedEdges, "limit": limit, "cancelAt": cancel,
-	}
-}
-
-func observeLabelNodeStage(t *testing.T, name string, graph *layoutgraph.Graph, limit int64, cancel int) {
+func observeLabelStage(t *testing.T, name string, graph *layoutgraph.Graph, limit int64, cancel int, full bool) {
 	t.Helper()
-	input, err := json.Marshal(liveLabelStageInput(graph, limit, cancel))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := &labelStageObserver{Context: context.Background(), cancelAt: cancel}
-	workErr := place(ctx, graph, limit)
-	status := "ok"
-	if errors.Is(workErr, context.Canceled) {
-		status = "cancelled"
-	} else if workErr != nil {
-		if strings.Contains(workErr.Error(), "work exceeds limit") {
-			status = "limit"
-		} else {
-			t.Fatalf("%s: %v", name, workErr)
-		}
-	}
-	nodes := [][2]any{}
-	edges := []any{}
-	for _, node := range graph.Nodes {
-		var caption, icon any
-		if node.Label != nil {
-			caption = node.Label.Position
-		}
-		if node.Icon != nil {
-			icon = node.Icon.Position
-		}
-		nodes = append(nodes, [2]any{caption, icon})
-	}
-	for _, edge := range graph.Edges {
-		var caption any
-		if edge.Label != nil {
-			var position any
-			if edge.Label.Position != label.Unset {
-				position = edge.Label.Position.String()
-			}
-			caption = [2]any{position, labelStageBits(edge.LabelPercentage)}
-		}
-		edges = append(edges, caption)
-	}
-	packet, err := json.Marshal(map[string]any{
-		"name": name, "input": string(input),
-		"expected": map[string]any{
-			"status": status, "used": ctx.used, "polls": ctx.polls,
-			"nodes": nodes, "edges": edges, "obstacles": ctx.obstacles,
-		},
-	})
+	packet, err := ObserveSourcePlaceLabels(name, graph, limit, cancel, full)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,16 +106,106 @@ func pinnedLabelNodeStageFixture(name string, reverse bool) *layoutgraph.Graph {
 	return g
 }
 
-func TestPilotSourcePlaceLabelNodePrefix(t *testing.T) {
+func TestPilotSourcePlaceLabelNodePrefix(t *testing.T) { testPilotSourcePlaceLabels(t, false) }
+
+func TestPilotSourcePlaceLabelFullStage(t *testing.T) { testPilotSourcePlaceLabels(t, true) }
+
+func testPilotSourcePlaceLabels(t *testing.T, full bool) {
 	for _, mode := range []string{"empty", "atomicity", "fixed-order", "nested", "flat", "invisible", "terminals"} {
 		for _, reverse := range []bool{false, true} {
-			observeLabelNodeStage(t, fmt.Sprintf("%s-%v", mode, reverse), pinnedLabelNodeStageFixture(mode, reverse), maxLabelPlacementWorkUnits, 0)
+			observeLabelStage(t, fmt.Sprintf("%s-%v", mode, reverse), pinnedLabelNodeStageFixture(mode, reverse), maxLabelPlacementWorkUnits, 0, full)
 		}
 	}
-	for _, limit := range []int64{0, 1, 8, 64, 100, 181, 350, 650, 1000, 1500, 2500} {
-		observeLabelNodeStage(t, fmt.Sprintf("limit-%d", limit), pinnedLabelNodeStageFixture("atomicity", false), limit, 0)
+	for _, limit := range []int64{0, 1, 8, 64, 100, 160, 181, 350, 650, 1000, 1500, 2500} {
+		observeLabelStage(t, fmt.Sprintf("limit-%d", limit), pinnedLabelNodeStageFixture("atomicity", false), limit, 0, full)
 	}
 	for _, poll := range []int{1, 3, 6, 9, 12, 18, 24, 32, 40, 48, 56, 64, 72, 80, 88, 110} {
-		observeLabelNodeStage(t, fmt.Sprintf("cancel-%d", poll), pinnedLabelNodeStageFixture("atomicity", false), maxLabelPlacementWorkUnits, poll)
+		observeLabelStage(t, fmt.Sprintf("cancel-%d", poll), pinnedLabelNodeStageFixture("atomicity", false), maxLabelPlacementWorkUnits, poll, full)
 	}
+}
+
+func sourceParallelLabelFixture() *layoutgraph.Graph {
+	graph := layoutgraph.NewGraph()
+	a := graph.AddNode(layoutgraph.NewNode(1, 160, 160))
+	b := graph.AddNode(layoutgraph.NewNode(2, 160, 160))
+	a.TopLeft, b.TopLeft = geo.NewPoint(0, 0), geo.NewPoint(0, 319)
+	for i, x := range []float64{40, 80, 120} {
+		edge := graph.Connect(a, b)
+		edge.ID = layoutgraph.EntityID(10 + i)
+		edge.Points = geo.Route{geo.NewPoint(x, 160), geo.NewPoint(x, 319)}
+		edge.Label = &layoutgraph.Label{Text: "four lines", Width: 75, Height: 69, Position: label.Unset}
+	}
+	return graph
+}
+
+func sourceLabelClusterFixture(reverse bool) *layoutgraph.Graph {
+	graph := layoutgraph.NewGraph()
+	member1 := layoutgraph.NewNode(1, 90.5, 68.5)
+	member2 := layoutgraph.NewNode(2, 90.5, 68.5)
+	adjacent := layoutgraph.NewNode(3, 105, 75)
+	member1.TopLeft = geo.NewPoint(5.75, 0.25)
+	member2.TopLeft = geo.NewPoint(10.25, 100.375)
+	adjacent.TopLeft = geo.NewPoint(450, 42)
+	vessel := layoutgraph.NewNode(20, 110, 180)
+	vessel.TopLeft = geo.NewPoint(0, 0)
+	vessel.SetClusterVessel(true)
+	cluster := &layoutgraph.Cluster{Vessel: vessel, Nodes: []*layoutgraph.Node{member2, member1}, Graph: graph}
+	graph.Clusters[vessel] = cluster
+	member1.Cluster, member2.Cluster = cluster, cluster
+	member1.Label = &layoutgraph.Label{Text: "node", Width: 96.5, Height: 12.5, Position: label.OutsideLeftTop}
+	member1.Label.FixPosition()
+	member2.Icon = &layoutgraph.Icon{Position: label.OutsideBottomCenter}
+	member2.Icon.FixPosition()
+	member2.Is3D = true
+	for _, node := range []*layoutgraph.Node{member1, member2, adjacent} {
+		graph.AddNewNodeToContainer(nil, node)
+	}
+	for index, member := range cluster.Nodes {
+		from, to := member, adjacent
+		points := geo.Route{
+			geo.NewPoint(member.TopLeft.X+member.Width, member.TopLeft.Y+20),
+			geo.NewPoint(320, member.TopLeft.Y+20), geo.NewPoint(320, 67), geo.NewPoint(450, 67),
+		}
+		if reverse {
+			from, to = to, from
+			slices.Reverse(points)
+		}
+		edge := graph.Connect(from, to)
+		edge.ID = layoutgraph.EntityID(33 + index)
+		edge.Points = points
+		edge.Label = &layoutgraph.Label{Text: "group edge", Width: 60 + 17*float64(index), Height: 20}
+	}
+	return graph
+}
+
+func TestPilotSourcePlaceLabelRepaired(t *testing.T) {
+	matrix, edges := newLabelPlacementAtomicityGraph()
+	state := captureLabelPlacementTestState(matrix, edges)
+	changed := &labelStageObserver{Context: context.Background(), full: true, changed: func() bool { return state.changed(matrix, edges) }}
+	if err := place(changed, matrix, maxLabelPlacementWorkUnits); err != nil {
+		t.Fatal(err)
+	}
+	if changed.firstChange == 0 {
+		t.Fatal("no cancellation checkpoint followed an actual mutating placement")
+	}
+	observeLabelStage(t, "cancel-after-first-mutated-icon", pinnedLabelNodeStageFixture("atomicity", false), maxLabelPlacementWorkUnits, changed.firstChange, true)
+
+	ctx := &labelStageObserver{Context: context.Background(), full: true}
+	if err := place(ctx, sourceParallelLabelFixture(), maxLabelPlacementWorkUnits); err != nil {
+		t.Fatal(err)
+	}
+	if ctx.collisions == 0 || ctx.used == nil || *ctx.used <= ctx.greedyWork {
+		t.Fatal("parallel fixture did not exercise repair")
+	}
+	observeLabelStage(t, "repair-complete", sourceParallelLabelFixture(), maxLabelPlacementWorkUnits, 0, true)
+	observeLabelStage(t, "repair-exhausted", sourceParallelLabelFixture(), ctx.greedyWork+10, 0, true)
+	observeLabelStage(t, "repair-cancelled", sourceParallelLabelFixture(), maxLabelPlacementWorkUnits, ctx.repairPoll+2, true)
+	for _, reverse := range []bool{false, true} {
+		observeLabelStage(t, fmt.Sprintf("retained-cluster-%t", reverse), sourceLabelClusterFixture(reverse), maxLabelPlacementWorkUnits, 0, true)
+	}
+	hexagon := sourceLabelClusterFixture(false)
+	hexagon.Nodes[0].SetShape(shape.HEXAGON_TYPE)
+	hexagon.Nodes[0].Is3D = true
+	hexagon.Nodes[2].TopLeft.Y = -82
+	observeLabelStage(t, "retained-cluster-hexagon-corner", hexagon, maxLabelPlacementWorkUnits, 0, true)
 }

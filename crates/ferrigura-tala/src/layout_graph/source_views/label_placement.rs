@@ -2,7 +2,9 @@
 // Source: D2 b463ea5, internal/labeling/{placement,guard}.go.
 
 use super::{GraphArena, ViewId};
-use crate::labeling::{LabelWork, PADDING};
+use crate::labeling::{LabelWork, MAX_WORK, PADDING};
+use crate::layout_graph::PackingDecoration;
+use crate::limits::Cancellation;
 use crate::quality::{
     Box,
     labels::{covers, overlaps},
@@ -10,11 +12,99 @@ use crate::quality::{
 };
 use crate::{Error, Point};
 
+mod clusters;
+mod edges;
 mod nodes;
 pub(super) mod proof;
 
 const STAGE: &str = "PlaceLabels";
 
+impl GraphArena {
+    /// Places node captions, icons, and the movable edge labels for the positioned source graph.
+    pub(crate) fn source_place_labels(
+        &mut self,
+        view: ViewId,
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        self.source_place_labels_observed(view, cancellation, MAX_WORK, |_| {})
+    }
+
+    fn source_place_labels_observed(
+        &mut self,
+        view: ViewId,
+        cancellation: Cancellation<'_>,
+        limit: i64,
+        mut observe: impl FnMut(LabelBoundary),
+    ) -> Result<(), Error> {
+        self.validate_source_positioned_selection(view, &[], STAGE, cancellation)?;
+        observe(LabelBoundary::Preflight);
+        let mut transaction = LabelJournal::new(self, view);
+        let mut work = LabelWork::for_stage(cancellation, STAGE, limit)?;
+        let result = (|| {
+            let obstacles = nodes::place_nodes(transaction.arena, view, &mut work)?;
+            let edge_labels = LabelPlacement {
+                arena: transaction.arena,
+                view,
+            }
+            .edge_label_plan(obstacles, &mut work)?;
+            transaction.arena.edge_labels.extend(edge_labels);
+            transaction.completed = true;
+            Ok(())
+        })();
+        observe(LabelBoundary::Work(work.used()));
+        result
+    }
+}
+
+enum LabelBoundary {
+    Preflight,
+    Work(i64),
+}
+
+struct LabelJournal<'a> {
+    arena: &'a mut GraphArena,
+    nodes: Vec<(usize, PackingDecoration, Option<i8>, Option<i8>)>,
+    completed: bool,
+}
+
+impl<'a> LabelJournal<'a> {
+    fn new(arena: &'a mut GraphArena, view: ViewId) -> Self {
+        let nodes = arena
+            .view(view)
+            .nodes
+            .iter()
+            .map(|&slot| {
+                let state = &arena.node_state[slot];
+                (
+                    slot,
+                    arena.ordered_graph.nodes[slot].packing_decoration,
+                    state.source_label_position,
+                    state.source_icon_position,
+                )
+            })
+            .collect();
+        Self {
+            arena,
+            nodes,
+            completed: false,
+        }
+    }
+}
+
+impl Drop for LabelJournal<'_> {
+    fn drop(&mut self) {
+        if !self.completed {
+            for &(slot, decoration, caption, icon) in &self.nodes {
+                self.arena.ordered_graph.nodes[slot].packing_decoration = decoration;
+                let state = &mut self.arena.node_state[slot];
+                state.source_label_position = caption;
+                state.source_icon_position = icon;
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct LabelPlacement<'a> {
     arena: &'a GraphArena,
     view: ViewId,
@@ -116,3 +206,6 @@ fn padded(body: Box, amount: f64) -> Box {
         height: body.height + 2.0 * amount,
     }
 }
+
+#[cfg(test)]
+mod tests;

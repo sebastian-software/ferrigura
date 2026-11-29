@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::layout_graph::source_views::source_label_route_length;
 use crate::limits::Cancellation;
 use crate::quality::Box;
 use crate::quality::labels::{covers, overlaps};
@@ -15,10 +16,12 @@ mod guard;
 mod ordinary;
 pub(crate) use guard::{LabelWork, MAX_WORK};
 pub(crate) use ordinary::CaptionAlignment;
-use ordinary::clusters::ClusterSearch;
-pub(crate) use ordinary::place_new_edges;
+pub(crate) use ordinary::clusters::{
+    ClusterSearch, Endpoint as ClusterEndpoint, intervals_overlap as cluster_intervals_overlap,
+};
 pub(crate) use ordinary::{CaptionPosition, initialized_caption, place_shaped_ordinary};
 pub(crate) use ordinary::{OrdinaryLabels, place_compound};
+pub(crate) use ordinary::{best_clear_pair, place_new_edges};
 
 pub(crate) const PADDING: f64 = 5.0;
 const STROKE_WIDTH: f64 = 3.0;
@@ -62,7 +65,7 @@ pub struct LabelScenario {
 #[derive(Clone, Copy)]
 struct Scenario<'a> {
     route: usize,
-    routes: &'a [Vec<Point>],
+    routes: LabelRoutes<'a>,
     hint: Option<Anchor>,
     percentage: f64,
     width: f64,
@@ -79,7 +82,7 @@ impl<'a> From<&'a LabelScenario> for Scenario<'a> {
     fn from(scenario: &'a LabelScenario) -> Self {
         Self {
             route: scenario.route,
-            routes: &scenario.routes,
+            routes: LabelRoutes::Projected(&scenario.routes),
             hint: scenario.hint,
             percentage: scenario.percentage,
             width: scenario.width,
@@ -91,6 +94,86 @@ impl<'a> From<&'a LabelScenario> for Scenario<'a> {
             repair_conflicts: scenario.repair_conflicts,
             cluster: None,
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum LabelRoutes<'a> {
+    Projected(&'a [Vec<Point>]),
+    Source(&'a [&'a [Point]]),
+}
+
+impl<'a> LabelRoutes<'a> {
+    fn get(self, index: usize) -> Option<&'a [Point]> {
+        match self {
+            Self::Projected(routes) => routes.get(index).map(Vec::as_slice),
+            Self::Source(routes) => routes.get(index).copied(),
+        }
+    }
+
+    fn len(self) -> usize {
+        match self {
+            Self::Projected(routes) => routes.len(),
+            Self::Source(routes) => routes.len(),
+        }
+    }
+
+    fn iter(self) -> impl Iterator<Item = &'a [Point]> {
+        (0..self.len()).map(move |index| self.get(index).expect("valid route index"))
+    }
+
+    fn length(self, index: usize, work: &mut LabelWork<'_>) -> Result<f64, Error> {
+        let points = self.get(index).ok_or(Error::InvalidGraph)?;
+        match self {
+            Self::Projected(_) => guarded_route_length(points, || work.add(1)),
+            Self::Source(_) => source_label_route_length(points, || work.add(1)),
+        }
+    }
+
+    fn top_left(self, index: usize, label: RoutedLabel) -> Result<Point, Error> {
+        let points = self.get(index).ok_or(Error::InvalidGraph)?;
+        let value = match self {
+            Self::Projected(_) => label.top_left(points, STROKE_WIDTH),
+            Self::Source(_) => label.source_top_left(points, STROKE_WIDTH),
+        };
+        value.ok_or(Error::InvalidGraph)
+    }
+}
+
+pub(crate) struct SourceEdgeLabelSearch<'a> {
+    pub(crate) route: usize,
+    pub(crate) routes: &'a [&'a [Point]],
+    pub(crate) hint: Option<Anchor>,
+    pub(crate) percentage: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) ancestors: &'a [NodeObstacle],
+    pub(crate) others: &'a [NodeObstacle],
+    pub(crate) labels: &'a [Box],
+    pub(crate) shared: &'a [Box],
+    pub(crate) repair_conflicts: Option<u32>,
+    pub(crate) cluster: Option<&'a ClusterSearch>,
+}
+
+impl SourceEdgeLabelSearch<'_> {
+    pub(crate) fn pick(self, work: &mut LabelWork<'_>) -> Result<LabelSelection, Error> {
+        select_with_budget(
+            Scenario {
+                route: self.route,
+                routes: LabelRoutes::Source(self.routes),
+                hint: self.hint,
+                percentage: self.percentage,
+                width: self.width,
+                height: self.height,
+                ancestors: self.ancestors,
+                others: self.others,
+                labels: self.labels,
+                shared: self.shared,
+                repair_conflicts: self.repair_conflicts,
+                cluster: self.cluster,
+            },
+            work,
+        )
     }
 }
 
@@ -174,8 +257,11 @@ fn select_with_budget(
             let (mut percentage, end) = match search_range {
                 Some(range) => range,
                 None => {
-                    let path = &scenario.routes[scenario.route];
-                    let length = guarded_route_length(path, || search.work.add(1))?;
+                    let path = scenario
+                        .routes
+                        .get(scenario.route)
+                        .ok_or(Error::InvalidGraph)?;
+                    let length = scenario.routes.length(scenario.route, search.work)?;
                     let range = scenario.cluster.map_or((0.0, 1.0), |cluster| {
                         cluster
                             .endpoint
@@ -245,7 +331,7 @@ fn positions(hint: Option<Anchor>, cluster_preference: Option<Anchor>) -> Vec<An
     positions
 }
 
-fn unlocked(anchor: Anchor) -> bool {
+pub(crate) fn unlocked(anchor: Anchor) -> bool {
     matches!(
         anchor,
         Anchor::UnlockedTop | Anchor::UnlockedMiddle | Anchor::UnlockedBottom
@@ -279,7 +365,10 @@ impl Search<'_, '_, '_> {
 
     fn consider(&mut self, anchor: Anchor, percentage: f64) -> Result<(), Error> {
         let scenario = self.scenario;
-        let route = &scenario.routes[scenario.route];
+        let route = scenario
+            .routes
+            .get(scenario.route)
+            .ok_or(Error::InvalidGraph)?;
         self.work.add(1)?;
         for _ in 0..2 {
             self.work.add(route.len())?;
@@ -290,9 +379,7 @@ impl Search<'_, '_, '_> {
             width: scenario.width,
             height: scenario.height,
         };
-        let point = label
-            .top_left(route, STROKE_WIDTH)
-            .ok_or(Error::InvalidGraph)?;
+        let point = scenario.routes.top_left(scenario.route, label)?;
         self.work.finish()?;
         let body = Box {
             x: point.x,
@@ -364,7 +451,11 @@ impl Search<'_, '_, '_> {
                 .enumerate()
                 .filter(|&(index, _)| index != scenario.route || !on_route(anchor))
                 .map(|(_, route)| route)
-                .chain(weighted.iter().map(|&index| &scenario.routes[index]));
+                .chain(
+                    weighted
+                        .iter()
+                        .map(|&index| scenario.routes.get(index).expect("valid weighted route")),
+                );
             for route in routes {
                 self.work.add(1)?;
                 for pair in route.windows(2) {

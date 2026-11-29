@@ -55,6 +55,20 @@ impl<'a> LabelWork<'a> {
         self.guard.finish().map_err(work_error)
     }
 
+    pub(crate) fn repair_scope(&self) -> Self {
+        let mut repair = Self {
+            guard: self.guard.clone(),
+            limit: self.limit,
+        };
+        repair.restrict_repair();
+        repair
+    }
+
+    pub(crate) fn accept_repair(&mut self, work: Self) {
+        self.guard = work.guard;
+        self.guard.set_limit(self.limit);
+    }
+
     /// Limits the optional repair while preserving the initial placement.
     pub(crate) fn restrict_repair(&mut self) {
         self.limit = self

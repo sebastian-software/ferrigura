@@ -8,6 +8,7 @@ use crate::{Error, Point};
 
 pub(crate) mod proof;
 mod route_label;
+pub(crate) use route_label::source_label_route_length;
 
 const PLACEMENT_PADDING: f64 = 1_000.0;
 

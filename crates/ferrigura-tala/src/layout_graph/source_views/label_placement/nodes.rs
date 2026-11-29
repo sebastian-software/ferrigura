@@ -12,23 +12,38 @@ use crate::layout_graph::source_views::{
 use crate::limits::MAX_TOPOLOGY_DEPTH;
 use crate::ovg_seed::D2ShapeKind;
 
-pub(super) struct NodeLabelPlan {
-    pub(super) placed: Vec<Box>,
-    pub(super) updates: Vec<(usize, NodeLabelPositions)>,
-}
+pub(super) fn place_nodes(
+    arena: &mut GraphArena,
+    view: ViewId,
+    work: &mut LabelWork<'_>,
+) -> Result<Vec<Box>, Error> {
+    let (fixed, mut obstacles) = LabelPlacement { arena, view }.initial_obstacles(work)?;
+    for index in 0..arena.view(view).nodes.len() {
+        work.add(1)?;
+        let slot = arena.view(view).nodes[index];
+        let placement = LabelPlacement { arena, view };
+        let mut search = NodeSearch::new(placement, slot, work)?;
+        let tranches = label_position_tranches(search.shape, arena.node_state[slot].is_container);
+        let icon = search.place_icon(placement, &tranches, &mut obstacles, work)?;
+        if let Some((position, _)) = icon {
+            arena.set_decoration_positions(slot, arena.label_position(slot), Some(position));
+        }
 
-#[derive(Default)]
-pub(super) struct NodeLabelPositions {
-    pub(super) caption: Option<i8>,
-    pub(super) icon: Option<i8>,
+        let placement = LabelPlacement { arena, view };
+        if let Some((position, rect)) =
+            search.place_caption(placement, tranches, icon, &obstacles, fixed, work)?
+        {
+            work.add(1)?;
+            obstacles.push(rect);
+            arena.set_decoration_positions(slot, Some(position), arena.icon_position(slot));
+        }
+    }
+    Ok(obstacles)
 }
 
 impl LabelPlacement<'_> {
-    pub(super) fn node_label_plan(&self, work: &mut LabelWork<'_>) -> Result<NodeLabelPlan, Error> {
-        let mut plan = NodeLabelPlan {
-            placed: Vec::new(),
-            updates: Vec::new(),
-        };
+    fn initial_obstacles(&self, work: &mut LabelWork<'_>) -> Result<(usize, Vec<Box>), Error> {
+        let mut placed = Vec::new();
         let graph = self.arena.view(self.view);
         for &slot in &graph.nodes {
             work.add(1)?;
@@ -38,15 +53,15 @@ impl LabelPlacement<'_> {
                 && node.packing_decoration.label_position_fixed
             {
                 let position = self.arena.label_position(slot).ok_or(Error::InvalidGraph)?;
-                plan.placed.push(
+                placed.push(
                     self.arena
                         .source_label_host(slot)?
                         .caption_box(position, [label.width, label.height]),
                 );
             }
         }
-        let fixed = plan.placed.len();
-        self.terminal_obstacles(&mut plan.placed, work)?;
+        let fixed = placed.len();
+        self.terminal_obstacles(&mut placed, work)?;
         for &slot in &graph.edges {
             work.add(1)?;
             let edge = &self.arena.ordered_graph.edges[slot];
@@ -58,21 +73,14 @@ impl LabelPlacement<'_> {
                         .get(&slot)
                         .is_some_and(|label| label.fixed))
             {
-                plan.placed.push(self.reserve_edge_caption(slot, work)?);
+                placed.push(self.reserve_edge_caption(slot, work)?);
             }
         }
-        for &slot in &graph.nodes {
-            work.add(1)?;
-            let state = NodeSearch::new(self, slot, work)?;
-            let positions = state.place(fixed, &mut plan.placed, work)?;
-            plan.updates.push((slot, positions));
-        }
-        Ok(plan)
+        Ok((fixed, placed))
     }
 }
 
-struct NodeSearch<'a, 'graph> {
-    placement: &'a LabelPlacement<'graph>,
+struct NodeSearch {
     slot: usize,
     host: LabelHost,
     shape: D2ShapeKind,
@@ -80,9 +88,9 @@ struct NodeSearch<'a, 'graph> {
     ancestors: Vec<Box>,
 }
 
-impl<'a, 'graph> NodeSearch<'a, 'graph> {
+impl NodeSearch {
     fn new(
-        placement: &'a LabelPlacement<'graph>,
+        placement: LabelPlacement<'_>,
         slot: usize,
         work: &mut LabelWork<'_>,
     ) -> Result<Self, Error> {
@@ -94,7 +102,7 @@ impl<'a, 'graph> NodeSearch<'a, 'graph> {
             for &sibling in members {
                 work.add(1)?;
                 if sibling != slot {
-                    siblings.push(arena.source_label_host(sibling)?.outer);
+                    siblings.push(arena.node_box(sibling)?.ok_or(Error::InvalidGraph)?);
                 }
             }
         }
@@ -103,7 +111,7 @@ impl<'a, 'graph> NodeSearch<'a, 'graph> {
         {
             for &child in children {
                 work.add(1)?;
-                siblings.push(arena.source_label_host(child)?.outer);
+                siblings.push(arena.node_box(child)?.ok_or(Error::InvalidGraph)?);
             }
         }
 
@@ -114,12 +122,11 @@ impl<'a, 'graph> NodeSearch<'a, 'graph> {
                 return Err(Error::WorkLimit);
             }
             work.add(1)?;
-            ancestors.push(arena.source_label_host(ancestor)?.outer);
+            ancestors.push(arena.node_box(ancestor)?.ok_or(Error::InvalidGraph)?);
             current = arena.owning_container(ancestor);
         }
 
         Ok(Self {
-            placement,
             slot,
             host: arena.source_label_host(slot)?,
             shape: arena.source_shape_kind(slot),
@@ -128,79 +135,87 @@ impl<'a, 'graph> NodeSearch<'a, 'graph> {
         })
     }
 
-    fn place(
-        mut self,
-        fixed: usize,
+    fn place_icon(
+        &self,
+        placement: LabelPlacement<'_>,
+        tranches: &[Vec<i8>; 4],
         obstacles: &mut Vec<Box>,
         work: &mut LabelWork<'_>,
-    ) -> Result<NodeLabelPositions, Error> {
-        let arena = self.placement.arena;
+    ) -> Result<Option<(i8, Box)>, Error> {
+        let arena = placement.arena;
+        if self.shape == D2ShapeKind::Image {
+            return Ok(None);
+        }
+        let Some(previous) = arena.icon_position(self.slot) else {
+            return Ok(None);
+        };
         let node = &arena.ordered_graph.nodes[self.slot];
-        let tranches =
-            label_position_tranches(self.shape, arena.node_state[self.slot].is_container);
-        let icon = if self.shape == D2ShapeKind::Image {
-            None
-        } else if let Some(previous) = arena.icon_position(self.slot) {
-            let best = if node.packing_decoration.icon_position_fixed {
-                (previous, self.host.icon_box(previous))
-            } else {
-                self.best_icon(tranches.iter().flatten().copied(), obstacles, work)?
-            };
-            work.add(1)?;
-            obstacles.push(best.1);
-            Some(best)
+        let best = if node.packing_decoration.icon_position_fixed {
+            (previous, self.host.icon_box(previous))
         } else {
-            None
+            self.best_icon(
+                placement,
+                tranches.iter().flatten().copied(),
+                obstacles,
+                work,
+            )?
         };
-        let mut result = NodeLabelPositions {
-            caption: None,
-            icon: icon.map(|entry| entry.0),
-        };
+        work.add(1)?;
+        obstacles.push(best.1);
+        Ok(Some(best))
+    }
+
+    fn place_caption(
+        &mut self,
+        placement: LabelPlacement<'_>,
+        tranches: [Vec<i8>; 4],
+        icon: Option<(i8, Box)>,
+        obstacles: &[Box],
+        fixed: usize,
+        work: &mut LabelWork<'_>,
+    ) -> Result<Option<(i8, Box)>, Error> {
+        let arena = placement.arena;
+        let node = &arena.ordered_graph.nodes[self.slot];
         if node.packing_decoration.label_position_fixed {
-            return Ok(result);
+            return Ok(None);
         }
         let Some(label) = &node.label else {
-            return Ok(result);
+            return Ok(None);
         };
         if let Some((_, rect)) = icon {
             self.siblings.push(rect);
         }
-        let fixed_for_caption =
-            if node.parent.is_some() && arena.has_wide_caption_with_fixed_icon(self.slot) {
-                fixed
-            } else {
-                0
-            };
-        let (position, rect) = self.best_caption(
+        let fixed = if node.parent.is_some() && arena.has_wide_caption_with_fixed_icon(self.slot) {
+            fixed
+        } else {
+            0
+        };
+        self.best_caption(
+            placement,
             tranches,
             icon,
             [label.width, label.height],
-            obstacles,
-            fixed_for_caption,
+            (obstacles, fixed),
             work,
-        )?;
-        work.add(1)?;
-        obstacles.push(rect);
-        result.caption = Some(position);
-        Ok(result)
+        )
+        .map(Some)
     }
 
     fn best_icon(
         &self,
+        placement: LabelPlacement<'_>,
         ordered_positions: impl IntoIterator<Item = i8>,
         placed: &[Box],
         work: &mut LabelWork<'_>,
     ) -> Result<(i8, Box), Error> {
         let mut best = None;
         let mut best_score = usize::MAX;
-        let graph = self.placement.arena.view(self.placement.view);
+        let graph = placement.arena.view(placement.view);
         for position in ordered_positions {
             work.add(1)?;
             let rect = self.host.icon_box(position);
             let nodes = obstacle_hits(rect, &self.siblings, 0.0, false, work)?;
-            let edges = self
-                .placement
-                .route_hits(rect, graph.edges.iter().copied(), 0.0, work)?;
+            let edges = placement.route_hits(rect, graph.edges.iter().copied(), 0.0, work)?;
             let labels = obstacle_hits(rect, placed, 0.0, false, work)?;
             let score = nodes + edges + 2 * labels;
             if score < best_score {
@@ -216,11 +231,11 @@ impl<'a, 'graph> NodeSearch<'a, 'graph> {
 
     fn best_caption(
         &self,
+        placement: LabelPlacement<'_>,
         tranches: [Vec<i8>; 4],
         icon: Option<(i8, Box)>,
         size: [f64; 2],
-        obstacles: &[Box],
-        fixed: usize,
+        (obstacles, fixed): (&[Box], usize),
         work: &mut LabelWork<'_>,
     ) -> Result<(i8, Box), Error> {
         let mut best = icon.map(|(_, bounds)| (0, bounds));
@@ -237,7 +252,7 @@ impl<'a, 'graph> NodeSearch<'a, 'graph> {
                 let Some(rect) = self.caption_candidate(position, size) else {
                     continue;
                 };
-                let score = self.caption_score(rect, obstacles, fixed, work)?;
+                let score = self.caption_score(placement, rect, obstacles, fixed, work)?;
                 if score < best_score {
                     best = Some((position, rect));
                     best_score = score;
@@ -264,7 +279,7 @@ impl<'a, 'graph> NodeSearch<'a, 'graph> {
                     else {
                         continue;
                     };
-                    let score = self.caption_score(enlarged, obstacles, 0, work)?;
+                    let score = self.caption_score(placement, enlarged, obstacles, 0, work)?;
                     if score < minimum {
                         best = Some((position, rect));
                         minimum = score;
@@ -286,6 +301,7 @@ impl<'a, 'graph> NodeSearch<'a, 'graph> {
 
     fn caption_score(
         &self,
+        placement: LabelPlacement<'_>,
         rect: Box,
         obstacles: &[Box],
         fixed: usize,
@@ -293,14 +309,9 @@ impl<'a, 'graph> NodeSearch<'a, 'graph> {
     ) -> Result<usize, Error> {
         let siblings = obstacle_hits(rect, &self.siblings, PADDING, false, work)?;
         let ancestors = obstacle_hits(rect, &self.ancestors, PADDING, true, work)?;
-        let edges = self.placement.route_hits(
+        let edges = placement.route_hits(
             rect,
-            self.placement
-                .arena
-                .view(self.placement.view)
-                .edges
-                .iter()
-                .copied(),
+            placement.arena.view(placement.view).edges.iter().copied(),
             PADDING - 1.0,
             work,
         )?;

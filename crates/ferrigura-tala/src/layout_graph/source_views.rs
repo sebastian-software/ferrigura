@@ -40,6 +40,7 @@ mod coordinate_stages;
 pub use coordinate_stages::proof::{
     SourceCoordinateStageScenario, source_coordinate_stage_checkpoints,
 };
+pub(crate) use coordinate_stages::source_label_route_length;
 mod combine;
 pub use combine::proof::{CombineSubgraphScenario, combine_subgraph_checkpoints};
 mod common_uncles;

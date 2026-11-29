@@ -453,13 +453,16 @@
     "labeling::guard::tests::label_work_guard_rejects_overflow"
   ],
   "internal/labeling/atomicity_test.go#TestPlaceLabelsCancellationDuringOverlapRestoresExactLabelState": [
-    "labeling::ordinary::tests::place_labels_cancellation_during_overlap_is_atomic"
+    "labeling::ordinary::tests::place_labels_cancellation_during_overlap_is_atomic",
+    "layout_graph::source_views::label_placement::tests::source_place_labels_restores_mutated_positions_on_cancel_and_panic"
   ],
   "internal/labeling/atomicity_test.go#TestPlaceLabelsPanicRestoresExactLabelState": [
-    "labeling::ordinary::tests::place_labels_panic_during_overlap_leaves_inputs_unchanged"
+    "labeling::ordinary::tests::place_labels_panic_during_overlap_leaves_inputs_unchanged",
+    "layout_graph::source_views::label_placement::tests::source_place_labels_restores_mutated_positions_on_cancel_and_panic"
   ],
   "internal/labeling/atomicity_test.go#TestPlaceLabelsWorkLimitDuringOverlapRestoresExactLabelState": [
-    "labeling::ordinary::tests::place_labels_work_limit_during_overlap_is_atomic"
+    "labeling::ordinary::tests::place_labels_work_limit_during_overlap_is_atomic",
+    "layout_graph::source_views::label_placement::tests::source_place_labels_restores_all_captions_at_the_overlap_limit"
   ],
   "internal/labeling/atomicity_test.go#TestPlaceNewEdgeLabelsCancellationDuringOverlapRestoresExactLabelState": [
     "labeling::ordinary::selected::tests::selected_label_cancellation_during_overlap_is_atomic"
@@ -472,6 +475,9 @@
   ],
   "internal/labeling/fixed_caption_test.go#TestPlaceNewEdgesAvoidsFixedNodeCaption": [
     "labeling::ordinary::selected::tests::selected_label_avoids_fixed_node_caption"
+  ],
+  "internal/labeling/fixed_caption_test.go#TestFixedCaptionReservesSpaceInEitherDeclarationOrder": [
+    "layout_graph::source_views::label_placement::tests::source_place_labels_reserves_fixed_captions_in_either_declaration_order"
   ],
   "internal/labeling/placement_test.go#TestFindSharedSegments": [
     "labeling::ordinary::tests::shared_route_intervals_match_all_three_pinned_go_overlaps"

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::*;
-use crate::{Graph, Node, layout_graph::LayoutGraph};
+use crate::{Graph, Node, Point, layout_graph::LayoutGraph};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -24,6 +24,12 @@ pub struct SourcePlaceLabelScenario {
     limit: Option<i64>,
     #[serde(default)]
     cancel_at: usize,
+    #[serde(default)]
+    full: bool,
+    #[serde(default)]
+    routed: bool,
+    #[serde(default)]
+    clusters: Vec<(i64, Vec<i64>)>,
 }
 
 #[derive(Deserialize)]
@@ -33,6 +39,12 @@ struct NodeLabels {
     invisible: bool,
     caption: Option<(i8, [f64; 2], bool)>,
     icon: Option<(i8, bool)>,
+    #[serde(default)]
+    is_cluster_vessel: bool,
+    #[serde(default)]
+    loop_offsets: Option<[f64; 4]>,
+    #[serde(default)]
+    modifiers: [bool; 2],
 }
 
 #[derive(Deserialize)]
@@ -100,6 +112,12 @@ fn observe(input: SourcePlaceLabelScenario) -> Result<Observation, Error> {
         let shape = D2ShapeKind::from_type_name(&decorations.shape).ok_or(Error::InvalidGraph)?;
         arena.node_state[slot].source_shape = Some(shape);
         arena.node_state[slot].invisible = decorations.invisible;
+        arena.node_state[slot].is_cluster_vessel = decorations.is_cluster_vessel;
+        arena.node_state[slot].loop_offsets = decorations.loop_offsets;
+        [
+            node.packing_decoration.is_3d,
+            node.packing_decoration.is_multiple,
+        ] = decorations.modifiers;
         arena.set_decoration_positions(
             slot,
             decorations.caption.map(|(position, _, _)| position),
@@ -135,6 +153,34 @@ fn observe(input: SourcePlaceLabelScenario) -> Result<Observation, Error> {
             },
         );
     }
+    for (vessel, members) in input.clusters {
+        let slot = |id| {
+            arena
+                .ordered_graph
+                .nodes
+                .iter()
+                .position(|node| node.id == id)
+                .ok_or(Error::InvalidGraph)
+        };
+        let vessel = slot(vessel)?;
+        let members = members
+            .into_iter()
+            .map(slot)
+            .collect::<Result<Vec<_>, _>>()?;
+        let cluster = crate::layout_graph::source_views::ClusterId(arena.cluster_records.len());
+        for &member in &members {
+            arena.node_state[member].cluster = Some(cluster);
+        }
+        arena
+            .cluster_records
+            .push(crate::layout_graph::source_views::ClusterView {
+                vessel: Some(vessel),
+                owner: Some(view),
+                nodes: members,
+                ..Default::default()
+            });
+        arena.clusters_mut(view).insert(vessel, cluster);
+    }
     let polls = Cell::new(0);
     let check = || {
         let count = polls.get() + 1;
@@ -143,32 +189,37 @@ fn observe(input: SourcePlaceLabelScenario) -> Result<Observation, Error> {
     };
     let cancellation = Cancellation::Poll(&check);
     let mut used = None;
+    let mut preflight_polls = 0;
     let mut obstacles = None;
     let bits = |value: f64| format!("{:016x}", value.to_bits());
-    let stage = (|| {
-        arena.validate_source_positioned_selection(view, &[], STAGE, cancellation)?;
-        let mut work = LabelWork::for_stage(cancellation, STAGE, input.limit.unwrap_or(MAX_WORK))?;
-        let result = LabelPlacement {
-            arena: &arena,
+    let stage = if input.full {
+        arena.source_place_labels_observed(
             view,
-        }
-        .node_label_plan(&mut work);
-        used = Some(work.used());
-        let result = result?;
-        for (slot, update) in result.updates {
-            let caption = update.caption.or_else(|| arena.label_position(slot));
-            let icon = update.icon.or_else(|| arena.icon_position(slot));
-            arena.set_decoration_positions(slot, caption, icon);
-        }
-        obstacles = Some(
-            result
-                .placed
-                .into_iter()
-                .map(|body| [body.x, body.y, body.width, body.height].map(bits))
-                .collect(),
-        );
-        Ok(())
-    })();
+            cancellation,
+            input.limit.unwrap_or(MAX_WORK),
+            |boundary| match boundary {
+                LabelBoundary::Preflight => preflight_polls = polls.get(),
+                LabelBoundary::Work(work) => used = Some(work),
+            },
+        )
+    } else {
+        (|| {
+            arena.validate_source_positioned_selection(view, &[], STAGE, cancellation)?;
+            let mut work =
+                LabelWork::for_stage(cancellation, STAGE, input.limit.unwrap_or(MAX_WORK))?;
+            let mut transaction = LabelJournal::new(&mut arena, view);
+            let result = nodes::place_nodes(transaction.arena, view, &mut work);
+            used = Some(work.used());
+            obstacles = Some(
+                result?
+                    .into_iter()
+                    .map(|body| [body.x, body.y, body.width, body.height].map(bits))
+                    .collect(),
+            );
+            transaction.completed = true;
+            Ok(())
+        })()
+    };
     let status = match stage {
         Ok(()) => "ok",
         Err(Error::Cancelled) => "cancelled",
@@ -178,7 +229,11 @@ fn observe(input: SourcePlaceLabelScenario) -> Result<Observation, Error> {
     Ok(Observation {
         status,
         used,
-        polls: polls.get(),
+        polls: if input.routed {
+            polls.get() - preflight_polls
+        } else {
+            polls.get()
+        },
         obstacles,
         nodes: (0..arena.node_state.len())
             .map(|slot| [arena.label_position(slot), arena.icon_position(slot)])

@@ -111,6 +111,7 @@ impl WorkError {
 }
 
 /// Signed work accounting for one complete solver operation.
+#[derive(Clone)]
 pub struct WorkGuard<'a> {
     cancellation: Cancellation<'a>,
     location: &'static str,

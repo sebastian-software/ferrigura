@@ -426,7 +426,7 @@ impl Placement<'_> {
         select_with_budget(
             Scenario {
                 route,
-                routes: self.paths,
+                routes: super::LabelRoutes::Projected(self.paths),
                 hint: previous.map(|label| label.anchor),
                 percentage: previous.map_or(0.0, |label| label.percentage),
                 width: measured.width,
@@ -561,7 +561,7 @@ impl Placement<'_> {
     }
 }
 
-fn best_clear_pair(
+pub(crate) fn best_clear_pair(
     next: &[LabelCandidate],
     previous: &[LabelCandidate],
     work: &mut LabelWork<'_>,
