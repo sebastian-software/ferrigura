@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"testing"
+	"unsafe"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type selectedRefinementObserver struct {
+	context.Context
+	stop, checks int
+	operations   []string
+}
+
+func (o *selectedRefinementObserver) Err() error {
+	o.checks++
+	if o.stop > 0 && o.checks >= o.stop {
+		return context.Canceled
+	}
+	return o.Context.Err()
+}
+
+func (o *selectedRefinementObserver) SelectedRefinement(id string) {
+	o.operations = append(o.operations, id)
+}
+
+func selectedRefinementFixture(mode string) *layoutgraph.Graph {
+	g := layoutgraph.NewGraph()
+	from := g.AddNode(layoutgraph.NewNode(1, 200, 80))
+	to := g.AddNode(layoutgraph.NewNode(2, 200, 80))
+	from.TopLeft, to.TopLeft = geo.NewPoint(0, 0), geo.NewPoint(0, 300)
+	parallel := mode != "hierarchy-only" && mode != "single"
+	const fromY, toY = 80, 300
+	connect := func(source, target *layoutgraph.Node, x float64, width float64) {
+		edge := g.Connect(source, target)
+		edge.ID = layoutgraph.EntityID(10 + len(g.Edges))
+		first, last := float64(fromY), float64(toY)
+		if source == to {
+			first, last = last, first
+		}
+		edge.Points = geo.Route{geo.NewPoint(x, first), geo.NewPoint(x, last)}
+		edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+		if width > 0 {
+			edge.Label = &layoutgraph.Label{Text: "caption", Width: width, Height: 18, Position: label.OutsideTopCenter}
+		}
+	}
+	connect(from, to, 80, 70)
+	if parallel {
+		if mode == "reciprocal" {
+			connect(to, from, 120, 76)
+		} else if mode == "clear" {
+			connect(from, to, 175, 15)
+		} else {
+			connect(from, to, 120, 76)
+		}
+	}
+	switch mode {
+	case "root", "outside":
+		g.IsRootHierarchy = true
+	case "forced":
+		from.ForceHierarchy = true
+	case "hierarchy-only":
+		from.Hierarchy, to.Hierarchy = layoutgraph.NewHierarchy(), layoutgraph.NewHierarchy()
+		to.Hierarchy = from.Hierarchy
+	}
+	if mode == "outside" {
+		from.Label = &layoutgraph.Label{Text: "caption", Width: 50, Height: 10, Position: label.OutsideTopCenter}
+	}
+	return g
+}
+
+func observeSelectedRefinement(t *testing.T, mode string, stop int) (int, bool) {
+	t.Helper()
+	g := selectedRefinementFixture(mode)
+	hierarchy, forced := []layoutgraph.EntityID{}, []layoutgraph.EntityID{}
+	for _, node := range g.Nodes {
+		if node.Hierarchy != nil {
+			hierarchy = append(hierarchy, node.ID)
+		}
+		if node.ForceHierarchy {
+			forced = append(forced, node.ID)
+		}
+	}
+	input, err := json.Marshal(labeling.SourceLabelFixture(g, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := make([]**geo.Point, len(g.Edges))
+	caps := make([]int, len(g.Edges))
+	for i, e := range g.Edges {
+		original[i] = unsafe.SliceData(e.Points)
+		caps[i] = cap(e.Points)
+	}
+	ctx := &selectedRefinementObserver{Context: context.Background(), stop: stop, operations: []string{}}
+	err = refineSelectedRoutes(ctx, g)
+	status := "ok"
+	if errors.Is(err, context.Canceled) {
+		status = "cancelled"
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	backing := make([]bool, len(g.Edges))
+	routes := make([][][2]string, len(g.Edges))
+	capacities := make([]int, len(g.Edges))
+	changed := false
+	for i, e := range g.Edges {
+		backing[i] = unsafe.SliceData(e.Points) == original[i]
+		changed = changed || !backing[i]
+		capacities[i] = cap(e.Points)
+		routes[i] = make([][2]string, len(e.Points))
+		for j, p := range e.Points {
+			routes[i][j] = [2]string{fmt.Sprintf("%016x", math.Float64bits(p.X)), fmt.Sprintf("%016x", math.Float64bits(p.Y))}
+		}
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name": fmt.Sprintf("%s-%d", mode, stop),
+		"input": map[string]any{
+			"fixture": json.RawMessage(input), "hierarchy": hierarchy, "forced": forced,
+			"rootHierarchy": g.IsRootHierarchy, "cancelAt": stop, "routeCaps": caps,
+		},
+		"expected": map[string]any{
+			"status": status, "polls": ctx.checks, "operations": ctx.operations,
+			"backingPreserved": backing, "routes": routes, "capacities": capacities,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_REFINE_SELECTED %s\n", packet)
+	return ctx.checks, changed
+}
+
+func TestPilotSourceRefineSelectedRoutes(t *testing.T) {
+	for _, mode := range []string{"parallel", "reciprocal", "single", "hierarchy-only", "root", "forced", "outside", "clear"} {
+		checks, changed := observeSelectedRefinement(t, mode, 0)
+		if mode == "parallel" || mode == "reciprocal" || mode == "root" || mode == "forced" {
+			if !changed {
+				t.Fatalf("%s recorded no actual route replacement", mode)
+			}
+			if mode != "parallel" {
+				continue
+			}
+			for ordinal := 1; ordinal <= checks; ordinal++ {
+				if _, changed := observeSelectedRefinement(t, mode, ordinal); changed {
+					t.Fatalf("cancellation at %d left a replaced winner header", ordinal)
+				}
+			}
+		}
+	}
+}

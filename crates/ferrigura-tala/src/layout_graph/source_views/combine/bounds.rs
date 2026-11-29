@@ -152,10 +152,25 @@ impl GraphArena {
         let Some(decorations) = self.edge_endpoint_labels.get(&edge) else {
             return Ok(None);
         };
+        if decorations.size[endpoint].is_none() {
+            return Ok(None);
+        }
+        let points = self.edge_routes.get(&edge).ok_or(Error::InvalidGraph)?;
+        self.source_terminal_caption_box_on(edge, endpoint, points)
+    }
+
+    pub(in crate::layout_graph::source_views) fn source_terminal_caption_box_on(
+        &self,
+        edge: usize,
+        endpoint: usize,
+        points: &[Point],
+    ) -> Result<Option<Box>, Error> {
+        let Some(decorations) = self.edge_endpoint_labels.get(&edge) else {
+            return Ok(None);
+        };
         let Some([width, height]) = decorations.size[endpoint] else {
             return Ok(None);
         };
-        let points = self.edge_routes.get(&edge).ok_or(Error::InvalidGraph)?;
         let (route, arrowheads) = self.authored_edge_route(edge, points);
         let endpoint = if self.ordered_graph.edges[edge].reversed_for_layout {
             1 - endpoint

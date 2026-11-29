@@ -20,7 +20,7 @@ const INPUT_LIMIT: usize = 256;
 const EPSILON: f64 = 1e-6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Face {
+pub(crate) enum Face {
     Top,
     Bottom,
     Left,
@@ -28,7 +28,7 @@ pub(super) enum Face {
 }
 
 impl Face {
-    pub(super) fn identify(node: &NodeGeometry, tip: Point, next: Point) -> Option<Self> {
+    pub(crate) fn identify(node: &NodeGeometry, tip: Point, next: Point) -> Option<Self> {
         if tip.x == next.x && tip.y == node.y && next.y < tip.y {
             Some(Self::Top)
         } else if tip.x == next.x && tip.y == node.y + node.height && next.y > tip.y {
@@ -42,7 +42,7 @@ impl Face {
         }
     }
 
-    pub(super) fn opposite(self) -> Self {
+    pub(crate) fn opposite(self) -> Self {
         match self {
             Self::Top => Self::Bottom,
             Self::Bottom => Self::Top,
