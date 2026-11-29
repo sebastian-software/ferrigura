@@ -99,3 +99,47 @@ func observeSizedSwap(t *testing.T, trial int, fast bool, optim *sizedOptimizer,
 	}
 	fmt.Printf("TALA_SOURCE_SIZED_SWAP %s\n", data)
 }
+
+func observeDescendantMove(t *testing.T, trial int, counted bool, all []*layoutgraph.Node, active layoutgraph.Nodes, selected *layoutgraph.Node, phase string, err error, work uint64, moved, exact bool) {
+	t.Helper()
+	positions := make([]string, 0, len(all))
+	for _, n := range all {
+		positions = append(positions, sizedMovePoint(n.TopLeft))
+	}
+	order := make([]int64, 0, len(active))
+	for _, n := range active {
+		order = append(order, int64(n.ID))
+	}
+	status := "no-carrier"
+	var kind string
+	var node int64
+	if selected != nil {
+		node = int64(selected.ID)
+		status = sizedMoveStatus(err, phase)
+		switch {
+		case selected.IsContainer():
+			kind = "container"
+		case selected.IsClusterVessel():
+			kind = "cluster"
+		default:
+			kind = "sequence"
+		}
+	}
+	row := struct {
+		Trial     int      `json:"trial"`
+		Counted   bool     `json:"counted"`
+		Node      int64    `json:"node"`
+		Kind      string   `json:"kind"`
+		Status    string   `json:"status"`
+		Work      uint64   `json:"work"`
+		Moved     bool     `json:"moved"`
+		Exact     bool     `json:"exact"`
+		Active    []int64  `json:"active"`
+		Positions []string `json:"positions"`
+	}{trial, counted, node, kind, status, work, moved, exact, order, positions}
+	data, encodeErr := json.Marshal(row)
+	if encodeErr != nil {
+		t.Fatal(encodeErr)
+	}
+	fmt.Printf("TALA_SOURCE_DESCENDANT_MOVE %s\n", data)
+}

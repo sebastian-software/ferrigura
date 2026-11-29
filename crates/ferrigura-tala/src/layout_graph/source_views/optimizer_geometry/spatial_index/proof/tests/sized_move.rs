@@ -10,6 +10,7 @@ use crate::{
     quality::Box as Obstacle,
 };
 
+mod descendants;
 mod sized_swap;
 
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
