@@ -65,6 +65,23 @@ const KINDS: [(D2ShapeKind, &str); 23] = {
 };
 
 impl D2ShapeKind {
+    pub(crate) const fn is_rectangular(self) -> bool {
+        matches!(
+            self,
+            Self::Square
+                | Self::RealSquare
+                | Self::Table
+                | Self::Class
+                | Self::Text
+                | Self::Code
+                | Self::Image
+        )
+    }
+
+    pub(crate) const fn aspect_ratio_one(self) -> bool {
+        matches!(self, Self::RealSquare | Self::Circle)
+    }
+
     #[must_use]
     pub fn from_type_name(name: &str) -> Option<Self> {
         if name.is_empty() {

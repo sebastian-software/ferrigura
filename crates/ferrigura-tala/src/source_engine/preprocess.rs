@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::Error;
 use crate::labeling::PADDING;
-use crate::layout_graph::geometry::{go_max, go_min};
+use crate::layout_graph::{
+    geometry::{go_max, go_min},
+    source_views::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE},
+};
 use crate::ovg_seed::D2ShapeKind;
 
 mod arena;
@@ -21,12 +24,10 @@ pub(super) fn apply_to_view(
 }
 
 const INSIDE_TOP_CENTER: i8 = 14;
-const INSIDE_MIDDLE_CENTER: i8 = 17;
 const INSIDE_BOTTOM_CENTER: i8 = 20;
 const OUTSIDE_TOP_CENTER: i8 = 2;
 const OUTSIDE_TOP_RIGHT: i8 = 3;
 const OUTSIDE_BOTTOM_CENTER: i8 = 11;
-const MAX_ICON_SIZE: f64 = 64.0;
 const DEFAULT_ICON_SIZE: f64 = 32.0;
 
 /// Positions use the discriminants from D2's `lib/label`. `None` means the
@@ -113,19 +114,6 @@ impl Decorations {
             19..=21 => Some((&mut self.padding, 3)),
             _ => None,
         }
-    }
-}
-
-fn measured_shape_kind(shape: crate::layout_graph::Shape) -> D2ShapeKind {
-    use crate::layout_graph::Shape;
-    match shape {
-        Shape::Square => D2ShapeKind::Square,
-        Shape::Diamond => D2ShapeKind::Diamond,
-        Shape::Circle => D2ShapeKind::Circle,
-        Shape::Oval => D2ShapeKind::Oval,
-        Shape::Cylinder => D2ShapeKind::Cylinder,
-        Shape::Hexagon => D2ShapeKind::Hexagon,
-        Shape::Table => D2ShapeKind::Table,
     }
 }
 

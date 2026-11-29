@@ -16,6 +16,8 @@ use crate::limits::{Cancellation, WorkGuard};
 use crate::{Error, Graph, Point};
 
 pub mod child_order;
+mod container_padding;
+pub use container_padding::{ContainerPaddingScenario, container_padding_checkpoints};
 mod pipeline;
 pub(crate) mod placement_hierarchy;
 pub use placement_hierarchy::placement_child_views_checkpoints;

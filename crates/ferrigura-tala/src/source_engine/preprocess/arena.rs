@@ -2,10 +2,9 @@
 // Source: D2 b463ea5, internal/labeling/model.go (Initialize) and
 // internal/layoutgraph/{layout,node}.go (ComputeNodeSpacing, UpdateSpacing).
 
-use crate::labeling::{CaptionAlignment as Alignment, CaptionPosition as Position};
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 
-use super::{Decorations, NodeContext, measured_shape_kind};
+use super::{Decorations, NodeContext};
 
 pub(in crate::source_engine) fn apply_to_view(arena: &mut GraphArena, view: ViewId) {
     let count = arena.view(view).nodes.len();
@@ -50,7 +49,7 @@ fn node_context(arena: &GraphArena, slot: usize) -> NodeContext {
             .is_some_and(|siblings| siblings.len() == 1)
     });
     NodeContext {
-        shape: measured_shape_kind(node.shape),
+        shape: arena.source_shape_kind(slot),
         is_container: state.is_container,
         only_child,
         is_3d: node.packing_decoration.is_3d,
@@ -65,11 +64,8 @@ fn read(arena: &GraphArena, slot: usize) -> Decorations {
     let state = &arena.node_state[slot];
     let decoration = node.packing_decoration;
     Decorations {
-        label_position: node
-            .label
-            .as_ref()
-            .map(|_| decoration.label_position.map_or(0, code)),
-        icon_position: decoration.icon_position.map(code),
+        label_position: arena.label_position(slot),
+        icon_position: arena.icon_position(slot),
         label_fixed: decoration.label_position_fixed,
         icon_fixed: decoration.icon_position_fixed,
         margin: state.margin,
@@ -78,41 +74,11 @@ fn read(arena: &GraphArena, slot: usize) -> Decorations {
 }
 
 fn write(arena: &mut GraphArena, slot: usize, decorations: Decorations) {
+    arena.set_decoration_positions(slot, decorations.label_position, decorations.icon_position);
     let node = &mut arena.ordered_graph.nodes[slot];
     let state = &mut arena.node_state[slot];
-    node.packing_decoration.label_position = decorations.label_position.and_then(position);
-    node.packing_decoration.icon_position = decorations.icon_position.and_then(position);
     node.packing_decoration.label_position_fixed = decorations.label_fixed;
     node.packing_decoration.icon_position_fixed = decorations.icon_fixed;
     state.margin = decorations.margin;
     state.padding = decorations.padding;
-}
-
-fn code(position: Position) -> i8 {
-    let ordinal = |align| match align {
-        Alignment::Near => 0,
-        Alignment::Middle => 1,
-        Alignment::Far => 2,
-    };
-    match position {
-        Position::Top(x) => 1 + ordinal(x),
-        Position::Left(y) => 4 + ordinal(y),
-        Position::Right(y) => 7 + ordinal(y),
-        Position::Bottom(x) => 10 + ordinal(x),
-        Position::Inside(x, y) => 13 + ordinal(x) + 3 * ordinal(y),
-    }
-}
-
-fn position(code: i8) -> Option<Position> {
-    let alignments = [Alignment::Near, Alignment::Middle, Alignment::Far];
-    let code = usize::try_from(code.checked_sub(1)?).ok()?;
-    let aligned = alignments[code % 3];
-    Some(match code / 3 {
-        0 => Position::Top(aligned),
-        1 => Position::Left(aligned),
-        2 => Position::Right(aligned),
-        3 => Position::Bottom(aligned),
-        row @ 4..=6 => Position::Inside(aligned, alignments[row - 4]),
-        _ => return None,
-    })
 }

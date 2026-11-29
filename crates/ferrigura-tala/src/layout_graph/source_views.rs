@@ -17,6 +17,9 @@ mod clone;
 pub(super) mod cluster_discovery;
 pub(super) mod cluster_formation;
 mod cluster_lifecycle;
+mod container_padding;
+mod decorations;
+pub(crate) use decorations::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE};
 mod common_uncles;
 pub(crate) use clone::CloneError;
 mod hubs;
@@ -73,6 +76,8 @@ pub(crate) struct NodeState {
     pub(crate) hierarchy: Option<HierarchyId>,
     pub(crate) table_columns: usize,
     pub(crate) source_shape: Option<D2ShapeKind>,
+    pub(crate) source_label_position: Option<i8>,
+    pub(crate) source_icon_position: Option<i8>,
     pub(crate) herd: Option<HerdId>,
     pub(crate) is_cluster_vessel: bool,
     pub(crate) is_container: bool,
