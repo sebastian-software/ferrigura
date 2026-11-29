@@ -3,21 +3,17 @@
 
 use serde::Serialize;
 
-use super::{
-    FrameScoring, SizedOptimizer,
-    compaction::{SizedMaintenance, Step, run_sized_optimizer_with_checks},
-    frames::set_frame_metadata,
-};
+use super::compaction::{MAX_QUIET_SIZED_PASSES, MAX_SIZED_PHASE_WORK, Step, iteration_number};
 use crate::{
-    Error, Graph, NodeGeometry, Point,
+    Error, Graph, NodeGeometry,
     go_rand::GoRand,
     initialize::{Cell as GridCell, Grid, GridNode},
-    layout_graph::{HerdSide, source_views::CompactionAxis},
+    layout_graph::source_views::CompactionAxis,
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
     quality::Box,
     sizeless::{
-        ClusterLink, CommonUncle, GridIteration, GridPlacementLimit, GridWork, HerdFence,
-        PlacementOrder, TablePorts, order_ranks, ordered_nears, run_initialized,
+        COMPACTION_ITERATION, GridIteration, GridWork, PlacementOrder, order_ranks,
+        run_initialized,
         transition::{SourceAdjacentGap, initial_transition_with_incidence},
     },
 };
@@ -26,18 +22,9 @@ use crate::{
 pub(crate) struct OrthogonalScope<'a> {
     pub graph: &'a Graph,
     pub incidence: &'a [Vec<SourceAdjacentGap>],
-    pub source_terminal_captions: &'a [bool],
-    pub source_spacing: &'a [crate::layout_graph::source_views::SourceNodeSpacing],
     pub order: PlacementOrder<'a>,
     pub entity_ids: &'a [i64],
-    pub nears: &'a [Vec<usize>],
-    pub herds: &'a [Option<HerdSide>],
-    pub common_uncles: &'a [Vec<CommonUncle>],
-    pub placement_limits: &'a [GridPlacementLimit],
     pub ancestor_obstacles: &'a [Box],
-    pub clusters: &'a [Option<ClusterLink>],
-    pub frames: Option<FrameScoring<'a>>,
-    pub scoped_container: bool,
     pub separate_loop_corners: bool,
 }
 
@@ -76,13 +63,6 @@ pub enum OrthogonalCheckpoint<'a> {
     SizedPhase(&'a [NodeGeometry]),
 }
 
-#[derive(Default)]
-pub(crate) struct SourceSizedSetup {
-    pub(crate) fixed_origin: Option<Point>,
-    pub(crate) table_ports: Option<TablePorts>,
-    pub(crate) long_distance: Vec<Vec<(usize, [i64; 2])>>,
-}
-
 pub(crate) enum LocalOperation<'a> {
     GridPass {
         positions: &'a mut [GridCell],
@@ -93,11 +73,19 @@ pub(crate) enum LocalOperation<'a> {
     SizedTransition(&'a mut [NodeGeometry]),
     SizedSetup {
         obstacle_count: usize,
-        data: &'a mut SourceSizedSetup,
     },
+    SizedPass {
+        bodies: &'a mut [NodeGeometry],
+        temperature: f64,
+        obstacles: &'a [Box],
+        rng: &'a mut GoRand,
+        changed: &'a mut bool,
+    },
+    BeginSizedExternalChanges,
+    EndSizedExternalChanges,
     SizedCompaction(CompactionAxis, f64, &'a mut [NodeGeometry]),
     JoinSized(&'a mut [NodeGeometry]),
-    SyncHerdFences(&'a [NodeGeometry], &'a mut [Option<HerdFence>]),
+    SyncHerdFences,
 }
 
 /// The local source call sequence, entered after splitting the current level.
@@ -115,10 +103,6 @@ pub(crate) fn place_nodes_orthogonally(
     let check = || guard.check().map_err(WorkError::into_layout_error);
     let graph = scope.graph;
     let ranks = order_ranks(graph.nodes.len(), scope.order.entities)?;
-    let nears = ordered_nears(scope.nears, &ranks)?;
-    if !scope.herds.is_empty() && scope.herds.len() != graph.nodes.len() {
-        return Err(Error::InvalidGraph);
-    }
     let rng = GoRand::new(seed);
     observe(OrthogonalCheckpoint::Initialized(InitializedScope {
         grid: &grid,
@@ -188,83 +172,111 @@ pub(crate) fn place_nodes_orthogonally(
     external(LocalOperation::SizedTransition(&mut state.nodes))?;
     observe(OrthogonalCheckpoint::SizedTransition(&state.nodes));
     check()?;
-    let mut setup = SourceSizedSetup::default();
     external(LocalOperation::SizedSetup {
         obstacle_count: scope.ancestor_obstacles.len(),
-        data: &mut setup,
     })?;
-    let mut optimizer = SizedOptimizer::from_transition(graph, state, scope.order.obstacles)?;
-    optimizer.source_long_distance = setup.long_distance;
-    if let Some(tables) = setup.table_ports {
-        optimizer.scorer.install_source_table_ports(tables);
+    external(LocalOperation::SyncHerdFences)?;
+    let phase = &mut state.phase;
+    let iterations = phase.iterations;
+    let first = iterations / 2 + 1;
+    let mut end = iterations;
+    let mut temperature = phase.temperature;
+    let mut cooling = phase.cooling;
+    let mut axis = phase.next_compaction;
+    if !graph.edges.is_empty() {
+        let maximum = (MAX_SIZED_PHASE_WORK / (2 * graph.edges.len())).max(1);
+        if end - first > maximum {
+            end = first + maximum;
+            cooling = (0.2 / temperature).powf(1.0 / iteration_number(maximum)?);
+        }
     }
-    optimizer.placement_limits = scope.placement_limits.to_vec();
-    optimizer.source_spacing = scope.source_spacing.to_vec();
-    optimizer
-        .scorer
-        .set_source_terminal_captions(scope.source_terminal_captions);
-    optimizer.fixed_origin = setup.fixed_origin;
-    optimizer.source_idle = Some(idle);
-    optimizer.ancestor_obstacles = scope.ancestor_obstacles.to_vec();
-    optimizer.checked_offsets = (graph.nodes.len() > 10).then(Default::default);
-    optimizer
-        .scorer
-        .set_source_common_uncles(scope.common_uncles.to_vec());
-    if !scope.herds.is_empty() || !nears.is_empty() {
-        optimizer
-            .scorer
-            .set_source_proximity(nears, scope.herds.to_vec());
+    let mut quiet = 0;
+    for i in first..end {
+        check()?;
+        let mut changed = false;
+        if !idle || i == first {
+            external(LocalOperation::SizedPass {
+                bodies: &mut state.nodes,
+                temperature,
+                obstacles: scope.ancestor_obstacles,
+                rng: &mut phase.rng,
+                changed: &mut changed,
+            })?;
+        }
+        if !idle && changed {
+            quiet = 0;
+        } else if !idle {
+            quiet += 1;
+            if quiet >= MAX_QUIET_SIZED_PASSES {
+                break;
+            }
+        }
+        observe_sized(&mut observe, Step::Pass, i, &state.nodes);
+        if i % COMPACTION_ITERATION == 0 {
+            external(LocalOperation::BeginSizedExternalChanges)?;
+            let virtual_iteration = first + (i - first) * (iterations - first) / (end - first);
+            let remaining = iteration_number(iterations - virtual_iteration)?;
+            let factor =
+                (1.0 + 2.0 * (remaining - 30.0) / (0.5 * iteration_number(iterations)?)).max(1.0);
+            external(LocalOperation::SizedCompaction(
+                source_axis(axis),
+                factor,
+                &mut state.nodes,
+            ))?;
+            axis = axis.opposite();
+            external(LocalOperation::JoinSized(&mut state.nodes))?;
+            external(LocalOperation::SyncHerdFences)?;
+            external(LocalOperation::EndSizedExternalChanges)?;
+            observe_sized(&mut observe, Step::Compaction, i, &state.nodes);
+        }
+        temperature *= cooling;
     }
-    optimizer.scorer.set_clusters(scope.clusters);
-    optimizer
-        .scorer
-        .set_scoped_container(scope.scoped_container);
-    if let Some(frames) = scope.frames {
-        set_frame_metadata(&mut optimizer, frames.ids, frames.abductions)?;
-        optimizer
-            .scorer
-            .set_frames(frames.ids, frames.descendants, frames.abductions)?;
+    external(LocalOperation::BeginSizedExternalChanges)?;
+    external(LocalOperation::JoinSized(&mut state.nodes))?;
+    external(LocalOperation::SyncHerdFences)?;
+    external(LocalOperation::EndSizedExternalChanges)?;
+    if !idle {
+        for i in 0..10 {
+            let mut changed = false;
+            external(LocalOperation::SizedPass {
+                bodies: &mut state.nodes,
+                temperature: 0.0,
+                obstacles: scope.ancestor_obstacles,
+                rng: &mut phase.rng,
+                changed: &mut changed,
+            })?;
+            observe_sized(&mut observe, Step::SettlingPass, i, &state.nodes);
+            if !changed {
+                break;
+            }
+        }
     }
-
-    run_sized_optimizer_with_checks(
-        &mut optimizer,
-        graph.edges.len(),
-        false,
-        check,
-        |optimizer, operation| {
-            let positions = &mut optimizer.state.nodes;
-            external(match operation {
-                SizedMaintenance::Compact(axis, factor) => {
-                    LocalOperation::SizedCompaction(source_axis(axis), factor, positions)
-                }
-                SizedMaintenance::Join => LocalOperation::JoinSized(positions),
-                SizedMaintenance::SyncHerdFences => LocalOperation::SyncHerdFences(
-                    positions,
-                    optimizer.scorer.source_herd_fences_mut(),
-                ),
-            })
-        },
-        |step, iteration, bodies| {
-            let positions = bodies.iter().map(|body| [body.x, body.y]).collect();
-            observe(match step {
-                Step::Pass => OrthogonalCheckpoint::SizedPass {
-                    iteration,
-                    positions,
-                },
-                Step::Compaction => OrthogonalCheckpoint::SizedCompaction {
-                    iteration,
-                    positions,
-                },
-                Step::SettlingPass => OrthogonalCheckpoint::SettlingPass {
-                    iteration,
-                    positions,
-                },
-            });
-        },
-    )?;
     check()?;
-    observe(OrthogonalCheckpoint::SizedPhase(&optimizer.state.nodes));
-    Ok(optimizer.state.nodes)
+    observe(OrthogonalCheckpoint::SizedPhase(&state.nodes));
+    Ok(state.nodes)
+}
+
+fn observe_sized(
+    observe: &mut impl FnMut(OrthogonalCheckpoint<'_>),
+    step: Step,
+    iteration: usize,
+    bodies: &[NodeGeometry],
+) {
+    let positions = bodies.iter().map(|body| [body.x, body.y]).collect();
+    observe(match step {
+        Step::Pass => OrthogonalCheckpoint::SizedPass {
+            iteration,
+            positions,
+        },
+        Step::Compaction => OrthogonalCheckpoint::SizedCompaction {
+            iteration,
+            positions,
+        },
+        Step::SettlingPass => OrthogonalCheckpoint::SettlingPass {
+            iteration,
+            positions,
+        },
+    });
 }
 
 fn source_axis(axis: crate::sizeless::compaction::Axis) -> CompactionAxis {

@@ -17,8 +17,8 @@ use super::{MAX_OPTIMIZATION_WORK, PlacementOrder, SizedOptimizer, Work};
 use crate::layout_graph::HerdSide;
 use crate::{Error, Graph, NodeGeometry, Point};
 
-const MAX_SIZED_PHASE_WORK: usize = 48_000;
-const MAX_QUIET_SIZED_PASSES: usize = 20;
+pub(super) const MAX_SIZED_PHASE_WORK: usize = 48_000;
+pub(super) const MAX_QUIET_SIZED_PASSES: usize = 20;
 
 /// Returns the boxes immediately after the first size-aware annealing compaction.
 ///
@@ -269,7 +269,7 @@ pub(super) fn run_sized_optimizer_with_checks(
     Ok(())
 }
 
-fn iteration_number(iterations: usize) -> Result<f64, Error> {
+pub(super) fn iteration_number(iterations: usize) -> Result<f64, Error> {
     u32::try_from(iterations)
         .map(f64::from)
         .map_err(|_| Error::WorkLimit)

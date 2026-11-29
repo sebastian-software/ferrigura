@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: pinned D2 TALA b463ea5, internal/placement/node_placement.go.
 
-use std::collections::HashMap;
-
 use serde::Serialize;
 
-mod clusters;
-mod frames;
 mod initialize;
 mod maintenance;
 pub use initialize::{InitialScopeScenario, initial_scope_checkpoints};
@@ -15,18 +11,14 @@ pub(crate) use maintenance::LocalMaintenance;
 use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
 use crate::initialize::Grid;
 use crate::layout_graph::{
-    Direction, HerdSide, LayoutGraph, Shape,
-    leaf_clusters::Arrangement,
+    Direction, LayoutGraph, Shape,
     source_views::{
         CloneError, GraphArena, SourceSizelessOptimizer, SplitError, SplitOptions, ViewId,
     },
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::quality::Box;
-use crate::sizeless::{
-    ClusterLink, CommonUncle, GridPlacementLimit, PlacementOrder, SourceAdjacentGap,
-    source::OrthogonalScope,
-};
+use crate::sizeless::{PlacementOrder, SourceAdjacentGap, source::OrthogonalScope};
 use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 
 /// Local kernel bindings derived from the source arena's current graph view.
@@ -34,20 +26,10 @@ use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 pub(crate) struct PreparedPlacementScope {
     graph: Graph,
     incidence: Vec<Vec<SourceAdjacentGap>>,
-    source_terminal_captions: Vec<bool>,
-    source_spacing: Vec<crate::layout_graph::source_views::SourceNodeSpacing>,
     entity_ids: Vec<i64>,
-    by_slot: Vec<Option<usize>>,
-    frames: Option<frames::FrameGeometry>,
-    clusters: Vec<Option<ClusterLink>>,
-    vessel_arrangements: Vec<Option<Arrangement>>,
     entity_order: Vec<usize>,
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
-    herds: Vec<Option<HerdSide>>,
-    common_uncles: Vec<Vec<CommonUncle>>,
-    placement_limits: Vec<GridPlacementLimit>,
-    scoped_container: bool,
     separate_loop_corners: bool,
 }
 
@@ -153,21 +135,6 @@ impl PreparedPlacementScope {
                 Ok(neighbors)
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        let source_terminal_captions = active
-            .edges
-            .iter()
-            .map(|slot| {
-                arena
-                    .edge_endpoint_labels
-                    .get(slot)
-                    .is_some_and(|label| label.has_large_caption())
-            })
-            .collect();
-        let source_spacing = active
-            .nodes
-            .iter()
-            .map(|&slot| arena.source_node_spacing(slot))
-            .collect();
         let obstacle_order = arena
             .containers(view)
             .get(&container)
@@ -189,63 +156,6 @@ impl PreparedPlacementScope {
                     .collect()
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        let herds = active
-            .nodes
-            .iter()
-            .map(|&slot| {
-                arena
-                    .herd_assignment(slot)
-                    .and_then(|herd| herd.orientation.side())
-            })
-            .collect::<Vec<_>>();
-        let herds = if herds.iter().any(Option::is_some) {
-            herds
-        } else {
-            Vec::new()
-        };
-        let common_uncles = if active
-            .nodes
-            .iter()
-            .any(|&node| arena.common_uncle_siblings(view, node).is_some())
-        {
-            active
-                .nodes
-                .iter()
-                .map(|&node| {
-                    arena
-                        .common_uncle_siblings(view, node)
-                        .unwrap_or_default()
-                        .iter()
-                        .copied()
-                        .map(|slot| match by_slot[slot] {
-                            Some(index) => CommonUncle::Local(index),
-                            None => {
-                                let node = &arena.ordered_graph.nodes[slot];
-                                CommonUncle::Outside {
-                                    origin: arena.node_state[slot].top_left,
-                                    size: [node.width, node.height],
-                                }
-                            }
-                        })
-                        .collect()
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let mut vessel_arrangements: Vec<_> = active
-            .nodes
-            .iter()
-            .map(|slot| {
-                arena
-                    .clusters(view)
-                    .get(slot)
-                    .and_then(|cluster| arena.cluster_records[cluster.0].arrangement)
-            })
-            .collect();
-        if vessel_arrangements.iter().all(Option::is_none) {
-            vessel_arrangements.clear();
-        }
         let direction = arena.direction(view, container).map(|value| {
             match value {
                 Direction::Top => "BT",
@@ -255,44 +165,17 @@ impl PreparedPlacementScope {
             }
             .to_owned()
         });
-        let mut anchors = HashMap::new();
-        for (local, &node) in active.nodes.iter().enumerate() {
-            if arena.ordered_graph.nodes[node].fixed_top_left.is_some() {
-                anchors.entry(arena.owning_container(node)).or_insert(local);
-            }
-        }
-        let trees = arena.node_to_tree(view);
-        let placement_limits = active
-            .nodes
-            .iter()
-            .map(|&node| GridPlacementLimit {
-                fixed: arena.ordered_graph.nodes[node].fixed_top_left,
-                anchor: anchors.get(&arena.owning_container(node)).copied(),
-                in_tree: trees.is_some_and(|trees| trees.contains_key(&node)),
-            })
-            .collect();
-
         Ok(Self {
             incidence,
-            source_terminal_captions,
-            source_spacing,
             graph: Graph {
                 direction,
                 nodes,
                 edges,
             },
             entity_ids,
-            by_slot,
-            frames: None,
-            clusters: Vec::new(),
-            vessel_arrangements,
             entity_order,
             obstacle_order,
             nears,
-            herds,
-            common_uncles,
-            placement_limits,
-            scoped_container: container.is_some(),
             separate_loop_corners: active
                 .nodes
                 .iter()
@@ -304,24 +187,12 @@ impl PreparedPlacementScope {
         OrthogonalScope {
             graph: &self.graph,
             incidence: &self.incidence,
-            source_terminal_captions: &self.source_terminal_captions,
-            source_spacing: &self.source_spacing,
             order: PlacementOrder {
                 obstacles: &self.obstacle_order,
                 entities: &self.entity_order,
             },
             entity_ids: &self.entity_ids,
-            nears: &self.nears,
-            herds: &self.herds,
-            common_uncles: &self.common_uncles,
-            placement_limits: &self.placement_limits,
             ancestor_obstacles,
-            clusters: &self.clusters,
-            frames: self
-                .frames
-                .as_ref()
-                .map(|frames| frames.scoring(&self.entity_ids)),
-            scoped_container: self.scoped_container,
             separate_loop_corners: self.separate_loop_corners,
         }
     }
@@ -631,7 +502,7 @@ mod tests {
         );
         assert_eq!(scope.order.obstacles, [1, 0]);
         assert_eq!(scope.graph.direction.as_deref(), Some("TB"));
-        assert_eq!(scope.nears, [vec![1], vec![]]);
+        assert_eq!(projection.nears, [vec![1], vec![]]);
         assert_eq!(
             scope.entity_ids,
             [

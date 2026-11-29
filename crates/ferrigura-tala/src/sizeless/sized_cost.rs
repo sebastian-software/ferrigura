@@ -74,6 +74,7 @@ pub(super) struct EdgeCost {
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
     common_uncles: Vec<Vec<usize>>,
+    #[cfg(test)]
     source_common_uncles: Vec<Vec<CommonUncle>>,
     herds: Vec<Option<HerdSide>>,
     herd_fences: [f64; 4],
@@ -154,6 +155,7 @@ impl EdgeCost {
             obstacle_order: obstacle_order.to_vec(),
             nears: Vec::new(),
             common_uncles: Vec::new(),
+            #[cfg(test)]
             source_common_uncles: Vec::new(),
             herds: Vec::new(),
             herd_fences: [0.0; 4],
@@ -208,16 +210,21 @@ impl EdgeCost {
         self.common_uncles.get(node).map_or(&[], Vec::as_slice)
     }
 
+    #[cfg(test)]
     pub(super) fn set_source_common_uncles(&mut self, groups: Vec<Vec<CommonUncle>>) {
         self.source_common_uncles = groups;
     }
 
     fn has_common_uncles(&self, node: usize) -> bool {
+        #[cfg(test)]
+        if self
+            .source_common_uncles
+            .get(node)
+            .is_some_and(|group| !group.is_empty())
+        {
+            return true;
+        }
         !self.common_uncles(node).is_empty()
-            || self
-                .source_common_uncles
-                .get(node)
-                .is_some_and(|group| !group.is_empty())
     }
 
     pub(super) fn incident_clusters(
@@ -280,22 +287,6 @@ impl EdgeCost {
             self.herds.clear();
         }
         self.sync_herd_fences(nodes);
-    }
-
-    pub(super) fn set_source_proximity(
-        &mut self,
-        nears: Vec<Vec<usize>>,
-        herds: Vec<Option<HerdSide>>,
-    ) {
-        self.nears = nears;
-        if herds.iter().any(Option::is_some) {
-            self.fixed_herds.resize(herds.len(), None);
-            self.herds = herds;
-        }
-    }
-
-    pub(super) fn source_herd_fences_mut(&mut self) -> &mut [Option<HerdFence>] {
-        &mut self.fixed_herds
     }
 
     pub(super) fn sync_herd_fences(&mut self, nodes: &[NodeGeometry]) {
@@ -426,10 +417,6 @@ impl EdgeCost {
         if let Some(frames) = &mut self.frames {
             frames.restore_connections(node, suppressed.connections);
         }
-    }
-
-    pub(super) fn set_source_terminal_captions(&mut self, large_captions: &[bool]) {
-        self.source_terminal_captions = large_captions.to_vec();
     }
 
     pub(super) fn restore_full_turn_cost(&mut self) {
@@ -882,6 +869,7 @@ impl EdgeCost {
             let body: &NodeGeometry = &positions[index];
             (Bounds::from(body), [body.width, body.height])
         };
+        #[cfg(test)]
         if let Some(group) = self.source_common_uncles.get(node) {
             return source_uncle_penalty(group, scale, geometry, work);
         }
@@ -908,6 +896,7 @@ pub(super) struct Bounds {
     bottom: f64,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy)]
 pub(crate) enum CommonUncle {
     Local(usize),
@@ -1018,6 +1007,7 @@ pub(super) fn uncle_penalty(
     )
 }
 
+#[cfg(test)]
 pub(super) fn source_uncle_penalty(
     siblings: &[CommonUncle],
     scale: f64,

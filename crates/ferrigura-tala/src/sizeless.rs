@@ -39,7 +39,8 @@ pub(crate) use self::sized_candidates::{
     MAX_PLACEMENT_CANDIDATES, checked_offsets::CheckedOffsets,
 };
 pub(crate) use self::sized_candidates::{ScopedCosts, optimize_scoped_bodies};
-pub(crate) use self::sized_cost::{CommonUncle, TablePorts};
+#[cfg(test)]
+pub(crate) use self::sized_cost::CommonUncle;
 pub(crate) use self::transition::clear_rotated_scope;
 use crate::Point;
 
@@ -220,6 +221,7 @@ struct GridCost<'a> {
     adjacency: &'a [Vec<Neighbor>],
     nears: &'a [Vec<usize>],
     common_uncles: &'a [Vec<usize>],
+    #[cfg(test)]
     source_common_uncles: &'a [Vec<CommonUncle>],
     placement_limits: &'a [GridPlacementLimit],
     measured: &'a [crate::Node],
@@ -267,6 +269,7 @@ impl GridCost<'_> {
             links: &self.adjacency[node],
             nears: self.nears(node),
             common_uncles: self.common_uncles.get(node).map(Vec::as_slice),
+            #[cfg(test)]
             source_common_uncles: self.source_common_uncles.get(node).map(Vec::as_slice),
             measured: self.measured,
             direction: self.directions.at(node),
@@ -280,6 +283,7 @@ struct GridNodeCost<'a> {
     links: &'a [Neighbor],
     nears: &'a [usize],
     common_uncles: Option<&'a [usize]>,
+    #[cfg(test)]
     source_common_uncles: Option<&'a [CommonUncle]>,
     measured: &'a [crate::Node],
     direction: GridDirection,
@@ -328,9 +332,11 @@ impl GridNodeCost<'_> {
                 [node.width, node.height],
             )
         };
+        #[cfg(test)]
         if let Some(siblings) = self.source_common_uncles {
-            total += sized_cost::source_uncle_penalty(siblings, 1.0, geometry, work)?;
-        } else if let Some(siblings) = self.common_uncles {
+            return Ok(total + sized_cost::source_uncle_penalty(siblings, 1.0, geometry, work)?);
+        }
+        if let Some(siblings) = self.common_uncles {
             total += sized_cost::uncle_penalty(siblings, 1.0, geometry, work)?;
         }
         Ok(total)
@@ -377,6 +383,7 @@ fn grid_cost<'a>(
         adjacency,
         nears,
         common_uncles,
+        #[cfg(test)]
         source_common_uncles: &[],
         placement_limits: &[],
         measured: &graph.nodes,

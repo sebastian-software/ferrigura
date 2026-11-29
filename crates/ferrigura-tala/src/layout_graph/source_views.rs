@@ -84,6 +84,7 @@ mod optimizer_geometry;
 mod optimizer_image;
 mod optimizer_snapshot;
 mod sized_optimizer;
+pub(crate) use sized_optimizer::{SizedPassOptions, SourceSizedOptimizer};
 pub use sized_optimizer::{SourceSizedPassInput, source_sized_pass_checkpoint};
 mod sizeless_optimizer;
 pub(crate) use optimizer_image::OptimizerGraphImage;

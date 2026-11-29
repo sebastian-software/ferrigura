@@ -60,9 +60,8 @@ pub(super) fn place(
                         let optimizer = SourceSizelessOptimizer::new(arena, view, cancellation)
                             .map_err(|error| error.into_layout_error())?;
                         let idle = optimizer.idle();
-                        let mut prepared =
+                        let prepared =
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
-                        prepared.bind_frames(arena, view, abductions)?;
                         let mut maintenance =
                             LocalMaintenance::new(view, scope.root, abductions, optimizer);
                         let positions = place_nodes_orthogonally(

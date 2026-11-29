@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/node_placement.go.
 
-use std::collections::HashMap;
-
 use super::initialize::point_to_cell;
 use super::{
     align_transition_to_source_grid, install_sized_positions, join_sized_positions,
@@ -10,11 +8,11 @@ use super::{
 };
 use crate::initialize::Cell;
 use crate::layout_graph::source_views::{
-    CompactionAxis, CompactionSchedule, GraphArena, RegularCompaction, SourceEdgeAbduction,
-    SourceSizelessOptimizer, ViewId,
+    CompactionAxis, CompactionSchedule, GraphArena, RegularCompaction, SizedPassOptions,
+    SourceEdgeAbduction, SourceSizedOptimizer, SourceSizelessOptimizer, ViewId,
 };
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS, WorkGuard};
-use crate::sizeless::{HerdFence, TablePorts, source::LocalOperation};
+use crate::sizeless::source::LocalOperation;
 use crate::{Error, Point};
 
 pub(crate) struct LocalMaintenance<'a> {
@@ -23,6 +21,7 @@ pub(crate) struct LocalMaintenance<'a> {
     abductions: &'a [SourceEdgeAbduction],
     compactions: CompactionSchedule,
     optimizer: SourceSizelessOptimizer,
+    sized: Option<SourceSizedOptimizer>,
 }
 
 impl<'a> LocalMaintenance<'a> {
@@ -38,6 +37,7 @@ impl<'a> LocalMaintenance<'a> {
             abductions,
             compactions: CompactionSchedule::new(view),
             optimizer,
+            sized: None,
         }
     }
 
@@ -72,11 +72,8 @@ impl<'a> LocalMaintenance<'a> {
                 arena.view_mut(view).routing_costs.turn = turn_cost / 2.0;
                 read_sized_positions(arena, view, bodies)
             }
-            LocalOperation::SizedSetup {
-                obstacle_count,
-                data,
-            } => {
-                data.fixed_origin = arena
+            LocalOperation::SizedSetup { obstacle_count } => {
+                let fixed_origin = arena
                     .prepare_sized_optimizer(
                         view,
                         self.root,
@@ -85,31 +82,46 @@ impl<'a> LocalMaintenance<'a> {
                         cancellation,
                     )
                     .map_err(|error| error.into_layout_error())?;
-                data.table_ports = TablePorts::from_source(arena, view)?;
-                let slots = &arena.view(view).nodes;
-                if slots
-                    .iter()
-                    .all(|&slot| arena.node_state[slot].long_distance_neighbors.is_empty())
-                {
-                    data.long_distance = vec![Vec::new(); slots.len()];
-                    return Ok(());
-                }
-                let local: HashMap<_, _> = slots.iter().copied().zip(0..).collect();
-                data.long_distance = slots
-                    .iter()
-                    .map(|&node| {
-                        arena.node_state[node]
-                            .long_distance_neighbors
-                            .iter()
-                            .map(|(&peer, requirement)| {
-                                Ok((
-                                    *local.get(&peer).ok_or(Error::InvalidGraph)?,
-                                    [requirement.max_width, requirement.max_height],
-                                ))
-                            })
-                            .collect::<Result<_, Error>>()
-                    })
-                    .collect::<Result<_, Error>>()?;
+                self.sized = Some(SourceSizedOptimizer::new(view, fixed_origin, true));
+                Ok(())
+            }
+            LocalOperation::SizedPass {
+                bodies,
+                temperature,
+                obstacles,
+                rng,
+                changed,
+            } => {
+                *changed = self
+                    .sized
+                    .as_mut()
+                    .ok_or(Error::InvalidGraph)?
+                    .optimize(
+                        arena,
+                        SizedPassOptions {
+                            temperature,
+                            abductions: Some(self.abductions),
+                            obstacles,
+                            cancellation,
+                        },
+                        rng,
+                        transactions,
+                    )
+                    .map_err(|error| error.into_layout_error())?;
+                read_sized_positions(arena, view, bodies)
+            }
+            LocalOperation::BeginSizedExternalChanges => {
+                self.sized
+                    .as_mut()
+                    .ok_or(Error::InvalidGraph)?
+                    .begin_external_changes(arena);
+                Ok(())
+            }
+            LocalOperation::EndSizedExternalChanges => {
+                self.sized
+                    .as_mut()
+                    .ok_or(Error::InvalidGraph)?
+                    .end_external_changes(arena);
                 Ok(())
             }
             LocalOperation::SizedCompaction(axis, factor, bodies) => {
@@ -131,24 +143,7 @@ impl<'a> LocalMaintenance<'a> {
             LocalOperation::JoinSized(bodies) => {
                 join_sized_positions(arena, view, bodies, cancellation, transactions)
             }
-            LocalOperation::SyncHerdFences(bodies, fences) => {
-                // Placement scoring and the compaction sweeps share the
-                // owner graph's fence values at each source refresh.
-                if fences.is_empty() {
-                    return Ok(());
-                }
-                install_sized_positions(arena, view, bodies)?;
-                arena.sync_source_herd_fences(view)?;
-                for (&node, fence) in arena.view(view).nodes.iter().zip(fences) {
-                    *fence = arena.herd_assignment(node).and_then(|assignment| {
-                        Some(HerdFence {
-                            side: assignment.orientation.side()?,
-                            coordinate: assignment.value,
-                        })
-                    });
-                }
-                Ok(())
-            }
+            LocalOperation::SyncHerdFences => arena.sync_source_herd_fences(view),
         }
     }
 
