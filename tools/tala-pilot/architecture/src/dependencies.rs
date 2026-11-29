@@ -194,6 +194,11 @@ impl<'ast> Visit<'ast> for Dependencies<'_, '_> {
         }
     }
 
+    fn visit_visibility(&mut self, _: &'ast syn::Visibility) {
+        // Restricted visibility names an ancestor allowed to see an item.
+        // It does not import or reference that owner's APIs.
+    }
+
     fn visit_path(&mut self, path: &'ast syn::Path) {
         if path.segments.len() > 1 {
             let line = path.span().start().line;
@@ -345,6 +350,31 @@ mod tests {
                 .any(|hit| hit.target.module.segments() == ["ferrigura_model"])
         );
         assert!(!findings.iter().any(|hit| hit.target.name == "Leaf"));
+    }
+
+    #[test]
+    fn restricted_visibility_does_not_reference_its_ancestor_api() {
+        let source = Sources::parse(
+            r#"
+            mod sizeless {
+                fn place() {}
+                mod sized_cost {
+                    mod table_columns {
+                        pub(in crate::sizeless) struct Column;
+                        pub(in crate::sizeless) fn measure(_: Column) {
+                            crate::sizeless::place();
+                        }
+                    }
+                }
+            }
+            "#,
+            &Build::default(),
+        )
+        .unwrap();
+
+        let findings = tala_dependencies(&Resolver::new(&source)).unwrap();
+        assert_eq!(findings.len(), 1, "{findings:#?}");
+        assert_eq!(findings[0].target.name, "place");
     }
 
     #[test]
