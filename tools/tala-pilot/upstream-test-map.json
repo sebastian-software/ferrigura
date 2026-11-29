@@ -920,6 +920,12 @@
   "internal/placement/initialize_nears_test.go#TestInitializeNodesHandlesNearCycle": [
     "initialize::tests::initializes_every_node_of_a_near_only_cycle"
   ],
+  "internal/placement/moves_guard_test.go#TestCompactionMoveGuardExactWorkBoundaryRestoresAcceptedMove": [
+    "layout_graph::source_views::compaction::regular::tests::source_compaction_work_boundary_restores_accepted_moves_and_keeps_memo"
+  ],
+  "internal/placement/moves_guard_test.go#TestCompactionMoveGuardPanicRestoresExactState": [
+    "layout_graph::source_views::compaction::regular::tests::source_compaction_move_panic_restores_geometry_costs_and_memo"
+  ],
   "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerMoveHostileDepthIsIterative": [
     "layout_graph::source_views::optimizer_geometry::tests::guarded_optimizer_move_handles_ten_thousand_nested_nodes_iteratively"
   ],

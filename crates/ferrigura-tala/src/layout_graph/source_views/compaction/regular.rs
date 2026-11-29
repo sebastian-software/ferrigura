@@ -16,6 +16,9 @@ use crate::{
 };
 
 mod schedule;
+
+#[cfg(test)]
+mod tests;
 pub(crate) use schedule::CompactionSchedule;
 
 const PASSES_PER_SWEEP: usize = 20;

@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/placement/moves_guard_test.go.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use super::*;
+use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
+
+const OPTIONS: RegularCompaction<'static> = RegularCompaction {
+    axis: CompactionAxis::Horizontal,
+    include_sizes: true,
+    factor: 1.0,
+    edge_abductions: None,
+    move_work_limit: 0,
+};
+
+fn fixture() -> GraphArena {
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../testdata/transitions.json")).unwrap();
+    let case = cases
+        .iter()
+        .find(|case| case["name"] == "regular-sweep-source-descendant-move")
+        .expect("upstream compaction guard fixture");
+    let graph: TreePreprocessInput =
+        serde_json::from_value(case["input"]["graph"].clone()).unwrap();
+    let mut arena = source_fixture(&graph).unwrap();
+    let view = arena.root();
+    arena.view_mut(view).cell_size = case["input"]["cell"].as_f64().unwrap();
+    arena
+}
+
+fn geometry(arena: &GraphArena) -> Vec<[u64; 4]> {
+    arena
+        .ordered_graph
+        .nodes
+        .iter()
+        .zip(&arena.node_state)
+        .map(|(body, state)| {
+            let point = state.top_left.unwrap();
+            [
+                point.x.to_bits(),
+                point.y.to_bits(),
+                body.width.to_bits(),
+                body.height.to_bits(),
+            ]
+        })
+        .collect()
+}
+
+fn compact(arena: &mut GraphArena, limit: u64) -> Result<(), Error> {
+    let view = arena.root();
+    arena.compact_source_layout_axis(
+        view,
+        RegularCompaction {
+            move_work_limit: limit,
+            ..OPTIONS
+        },
+        Cancellation::None,
+        &mut GraphArena::score_source_compaction,
+    )
+}
+
+fn first_sweep(arena: &mut GraphArena) -> (u64, bool) {
+    let view = arena.root();
+    let cancellation = Cancellation::None;
+    let geometry = AxisGeometry {
+        axis: OPTIONS.axis,
+        include_sizes: true,
+    };
+    let behind = arena
+        .compaction_visibility(view, geometry, cancellation)
+        .unwrap();
+    arena
+        .inflate_compaction_axis(view, geometry, OPTIONS.factor, &behind, false)
+        .unwrap();
+    let options = ShiftOptions {
+        geometry,
+        factor: OPTIONS.factor,
+        behind: &behind,
+        edge_abductions: None,
+        cancellation,
+    };
+    for _ in 0..20 {
+        if !arena
+            .shift_compaction_subgraphs(view, options, &mut GraphArena::score_source_compaction)
+            .unwrap()
+        {
+            break;
+        }
+    }
+    let mut work =
+        OptimizationWorkGuard::new(cancellation, "CompactionMoves", MAX_OPTIMIZATION_WORK_UNITS)
+            .unwrap();
+    let changed = arena
+        .compact_source_nodes(
+            view,
+            &NodeSweep {
+                geometry,
+                factor: OPTIONS.factor,
+                behind: &behind,
+                abductions: None,
+                cancellation,
+            },
+            &mut work,
+            &mut GraphArena::score_source_compaction,
+        )
+        .unwrap();
+    (work.used(), changed)
+}
+
+#[test]
+fn source_compaction_work_boundary_restores_accepted_moves_and_keeps_memo() {
+    const MEMO_KEY: u64 = 0x41;
+    const MEMO_COST: f64 = 123.5;
+    let mut baseline = fixture();
+    let before = geometry(&baseline);
+    compact(&mut baseline, 0).unwrap();
+    let accepted = geometry(&baseline);
+    assert_ne!(before[1], accepted[1]);
+    let root = baseline.root();
+    assert_ne!(baseline.view(root).routing_costs.turn, 0.0);
+
+    let (mut minimum, mut maximum) = (1, MAX_OPTIMIZATION_WORK_UNITS);
+    while minimum < maximum {
+        let middle = (minimum + maximum) / 2;
+        match compact(&mut fixture(), middle) {
+            Ok(()) => maximum = middle,
+            Err(Error::WorkLimit) => minimum = middle + 1,
+            Err(error) => panic!("unexpected source compaction failure at {middle}: {error}"),
+        }
+    }
+    assert_eq!(minimum, 954);
+    let mut exact = fixture();
+    compact(&mut exact, minimum).unwrap();
+    assert_eq!(geometry(&exact), accepted);
+
+    let (first, changed) = first_sweep(&mut fixture());
+    assert!(changed);
+    assert!(minimum - 1 > first);
+
+    let mut limited = fixture();
+    let view = limited.root();
+    let costs = limited.view(view).routing_costs;
+    limited
+        .view_mut(view)
+        .edge_length_cache
+        .insert(MEMO_KEY, MEMO_COST);
+    assert_eq!(compact(&mut limited, minimum - 1), Err(Error::WorkLimit));
+    assert_eq!(geometry(&limited), before);
+    assert_eq!(limited.view(view).routing_costs, costs);
+    let memo = &limited.view(view).edge_length_cache;
+    assert_eq!(memo.len(), 1);
+    assert_eq!(memo.get(&MEMO_KEY), Some(&MEMO_COST));
+}
+
+#[test]
+fn source_compaction_move_panic_restores_geometry_costs_and_memo() {
+    const MEMO_KEY: u64 = 0x42;
+    const MEMO_COST: f64 = 456.25;
+    let mut arena = fixture();
+    let view = arena.root();
+    let before = geometry(&arena);
+    let costs = arena.view(view).routing_costs;
+    arena
+        .view_mut(view)
+        .edge_length_cache
+        .insert(MEMO_KEY, MEMO_COST);
+    let mut observed = false;
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        arena.compact_source_layout_axis(
+            view,
+            OPTIONS,
+            Cancellation::None,
+            &mut |arena, request, cancellation| {
+                if matches!(request.cost, CompactionCost::NodeEdgeLength { .. })
+                    && geometry(arena) != before
+                    && arena.view(view).routing_costs != costs
+                {
+                    observed = true;
+                    panic!("compaction move guard probe");
+                }
+                arena.score_source_compaction(request, cancellation)
+            },
+        )
+    }));
+    assert!(observed);
+    assert_eq!(
+        result.unwrap_err().downcast_ref::<&str>(),
+        Some(&"compaction move guard probe")
+    );
+    assert_eq!(geometry(&arena), before);
+    assert_eq!(arena.view(view).routing_costs, costs);
+    let memo = &arena.view(view).edge_length_cache;
+    assert_eq!(memo.len(), 1);
+    assert_eq!(memo.get(&MEMO_KEY), Some(&MEMO_COST));
+}
