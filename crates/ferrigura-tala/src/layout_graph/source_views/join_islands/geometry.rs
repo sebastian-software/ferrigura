@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{hierarchy_access,node}.go.
 
-use super::{GraphArena, IslandJoinGeometry, SharedJoinPositions, ViewId};
+use super::{GraphArena, IslandJoinGeometry, SharedJoinPositions, ViewId, box_center};
 use crate::{
     Error, Point,
     graph_bounds::bounding_box_values,
@@ -25,6 +25,15 @@ impl<'a> SourceIslandGeometry<'a> {
 }
 
 impl GraphArena {
+    pub(crate) fn source_center_with_work_guard(
+        &self,
+        bodies: &[usize],
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Option<Point>, Error> {
+        self.source_bounds_with_work_guard(bodies, work)
+            .map(|bounds| bounds.map(box_center))
+    }
+
     /// Join's Nodes.BoundingBoxWithWorkGuard accounts for peer label scans
     /// per outside label even when the shared bounding-box kernel reuses extrema.
     pub(crate) fn source_bounds_with_work_guard(
@@ -63,6 +72,18 @@ impl IslandJoinGeometry for SourceIslandGeometry<'_> {
     ) -> Result<[Point; 2], Error> {
         arena
             .source_bounds_with_work_guard(bodies, work)?
+            .ok_or(Error::InvalidGraph)
+    }
+
+    fn center(
+        &self,
+        arena: &GraphArena,
+        _: ViewId,
+        bodies: &[usize],
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Point, Error> {
+        arena
+            .source_center_with_work_guard(bodies, work)?
             .ok_or(Error::InvalidGraph)
     }
 

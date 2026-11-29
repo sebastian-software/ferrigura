@@ -27,6 +27,16 @@ pub(crate) trait IslandJoinGeometry {
         work: &mut WorkGuard<'_>,
     ) -> Result<[Point; 2], Error>;
 
+    fn center(
+        &self,
+        arena: &GraphArena,
+        view: ViewId,
+        bodies: &[usize],
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Point, Error> {
+        self.bounds(arena, view, bodies, work).map(box_center)
+    }
+
     fn would_overlap(
         &self,
         arena: &GraphArena,
@@ -127,11 +137,11 @@ impl GraphArena {
         let target = if fixed.is_empty() {
             let centers = islands
                 .iter()
-                .map(|island| geometry.bounds(self, view, island, work).map(box_center))
+                .map(|island| geometry.center(self, view, island, work))
                 .collect::<Result<Vec<_>, _>>()?;
             join_median(&centers, work)?
         } else {
-            box_center(geometry.bounds(self, view, fixed, work)?)
+            geometry.center(self, view, fixed, work)?
         };
         let mut journal = PositionJournal::new(self, geometry.shared_positions());
         for _ in 0..MAX_JOIN_PASSES {

@@ -700,6 +700,9 @@
   "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersWorkBoundaryIsAtomicAndExact": [
     "layout_graph::source_views::join_islands::tests::source_join_matches_the_pinned_plain_geometry_policy_and_budget"
   ],
+  "internal/grouping/join_atomicity_test.go#TestJoinGuardedAPIsRejectNilWorkGuard": {
+    "rustCompileFail": ["source_join_guarded_inputs"]
+  },
   "internal/grouping/lifecycle_reset_test.go#TestResetClustersMatchesLegacyRelayoutState": [
     "layout_graph::source_views::cluster_lifecycle::relayout::tests::reset_clusters_matches_legacy_relayout_state"
   ],

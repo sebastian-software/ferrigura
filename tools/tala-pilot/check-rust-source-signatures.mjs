@@ -8,6 +8,8 @@ import { join } from 'node:path';
 const contextExpected = /expected `Cancellation<'_>`, found `Option<_>`/;
 const sharedGraphExpected = /expected `&GraphArena`, found `Option<_>`/;
 const exclusiveGraphExpected = /expected `&mut GraphArena`, found `Option<_>`/;
+const workGuardExpected = /expected `&mut WorkGuard<'_>`, found `Option<_>`/;
+const point = 'crate::Point { x: 0.0, y: 0.0 }';
 
 const cases = {
   // These are the two stale backing patterns found by D2's Go source scan.
@@ -25,6 +27,44 @@ const cases = {
       invalid: 'arena.ordered_graph.roots.push({ arena.compute_cell_size(view); 0 })',
       code: 'E0499',
       reason: /cannot borrow .* as mutable more than once at a time/,
+    },
+  ],
+  source_join_guarded_inputs: [
+    {
+      owner: 'lib.rs',
+      valid: 'arena.distance_islands(view, 1.0, work)',
+      invalid: 'arena.distance_islands(view, 1.0, None)',
+      reason: workGuardExpected,
+    },
+    {
+      owner: 'lib.rs',
+      valid: 'arena.source_center_with_work_guard(&[], work)',
+      invalid: 'arena.source_center_with_work_guard(&[], None)',
+      reason: workGuardExpected,
+    },
+    {
+      owner: 'lib.rs',
+      valid: 'arena.source_bounds_with_work_guard(&[], work)',
+      invalid: 'arena.source_bounds_with_work_guard(&[], None)',
+      reason: workGuardExpected,
+    },
+    {
+      owner: 'lib.rs',
+      valid: `arena.would_overlap_with_work_guard(view, 0, ${point}, &[], work)`,
+      invalid: `arena.would_overlap_with_work_guard(view, 0, ${point}, &[], None)`,
+      reason: workGuardExpected,
+    },
+    {
+      owner: 'lib.rs',
+      valid: `arena.would_overlap_with_work_guard(view, 0, ${point}, &[], work)`,
+      invalid: `arena.would_overlap_with_work_guard(view, None, ${point}, &[], work)`,
+      reason: /expected `usize`, found `Option<_>`/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: `arena.would_overlap_with_work_guard(view, 0, ${point}, &[], work)`,
+      invalid: 'arena.would_overlap_with_work_guard(view, 0, None, &[], work)',
+      reason: /expected `Point`, found `Option<_>`/,
     },
   ],
   source_label_context: [
