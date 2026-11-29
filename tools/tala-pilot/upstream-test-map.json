@@ -87,6 +87,15 @@
   "internal/engine/compound_candidate_test.go#TestCompoundCandidateSkipsFixedAndOrdinaryDrawings": [
     "compound::tests::rigid_candidate_skips_fixed_and_ordinary_drawings"
   ],
+  "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageBoundsAggregateSubgraphObstructionWork": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::source_route_graph_rejects_an_exhausted_aggregate_before_obstruction_discovery_finishes"
+  ],
+  "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageRejectsGraphEdgeEndpointOutsideNodesBeforeFastPath": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::source_route_graph_rejects_endpoints_outside_root_before_fast_path"
+  ],
+  "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageRejectsOnePointLabeledRouteBeforeBoundingBox": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::source_route_graph_rejects_one_point_captions_before_bounding_boxes"
+  ],
   "internal/engine/pipeline_correctness_test.go#TestRunAllStagesResetsRouteDerivedStateBeforeFirstStage": [
     "source_engine::route_reset::tests::run_all_stages_resets_route_derived_state_before_first_stage"
   ],
@@ -1483,6 +1492,18 @@
   ],
   "internal/routing/edge_postprocess_test.go#TestFixClusterEdgeBranchingChoosesLowestCostPoint": [
     "ovg_seed::flat_search::cluster_branching::tests::fix_cluster_edge_branching_chooses_lowest_cost_point"
+  ],
+  "internal/routing/edge_routing_stage_resource_test.go#TestEdgeRoutingSplitChargesEveryTopLevelNodeScan": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::source_edge_routing_split_charges_every_top_level_node_scan"
+  ],
+  "internal/routing/edge_routing_stage_resource_test.go#TestEdgeRoutingSplitConsumesStageAggregate": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::source_edge_routing_split_consumes_enclosing_stage_aggregate"
+  ],
+  "internal/routing/edge_routing_stage_resource_test.go#TestRouteStageGraphBoundingBoxChargesLabelRouteScans": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::source_route_stage_bounds_charge_center_and_each_arrowhead_label_scan"
+  ],
+  "internal/routing/edge_routing_stage_resource_test.go#TestRouteStageGraphBoundingBoxMatchesLegacyAndConsumesAggregate": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::source_route_stage_bounds_match_legacy_with_exact_aggregate_charge"
   ],
   "internal/routing/edge_simplify_safety_test.go#TestSimplifyChecksBothReplacementLegs": [
     "layout_graph::source_views::route_stage::simplify::tests::source_simplify_checks_both_replacement_legs_and_signed_port_approaches",
