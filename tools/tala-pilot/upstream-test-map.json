@@ -2354,6 +2354,42 @@
   "step_connectors_test.go#TestUncertainStepCaptionCenterline": [
     "layout_graph::source_views::root_polish::proof::source_uncertain_step_caption_centerline"
   ],
+  "step_grouping_test.go#TestBlankStepTransitionLabelRenders": [
+    "source_engine::step_grouping::tests::blank_step_transition_label_renders"
+  ],
+  "step_grouping_test.go#TestFixedStepCaptionsDoNotFuseOverlappingText": [
+    "source_engine::step_grouping::tests::fixed_step_captions_do_not_fuse_overlapping_text"
+  ],
+  "step_grouping_test.go#TestFusedStepsKeepExplicitPositions": [
+    "source_engine::step_grouping::tests::fused_steps_keep_explicit_positions"
+  ],
+  "step_grouping_test.go#TestFusedStepsRespectAuthoredHeights": [
+    "source_engine::step_grouping::tests::fused_steps_respect_authored_heights"
+  ],
+  "step_grouping_test.go#TestFusedStepsRespectAuthoredWedgeWidths": [
+    "source_engine::step_grouping::tests::fused_steps_respect_authored_wedge_widths"
+  ],
+  "step_grouping_test.go#TestPrescaledStepsRetainOnlyTheirActualConnectors": [
+    "source_engine::step_grouping::tests::prescaled_steps_retain_only_their_actual_connectors"
+  ],
+  "step_grouping_test.go#TestStepFusionChecksPaintedExteriorDecorations": [
+    "source_engine::step_grouping::tests::step_fusion_checks_painted_exterior_decorations"
+  ],
+  "step_grouping_test.go#TestStepGroupingPreservesAuthoredTransitions": [
+    "source_engine::step_grouping::tests::step_grouping_preserves_authored_transitions"
+  ],
+  "step_grouping_test.go#TestStepOrderFollowsDirectedFlow": [
+    "source_engine::step_grouping::tests::step_order_follows_directed_flow"
+  ],
+  "step_grouping_test.go#TestStepReadingDirection": [
+    "source_engine::step_grouping::tests::step_reading_direction"
+  ],
+  "step_grouping_test.go#TestStepWedgePaintIncludesGradientsAndPatterns": [
+    "source_engine::step_grouping::tests::step_wedge_paint_includes_gradients_and_patterns"
+  ],
+  "step_grouping_test.go#TestUnpaintedStepKeepsItsConnectors": [
+    "source_engine::step_grouping::tests::unpainted_step_keeps_its_connectors"
+  ],
   "transaction_test.go#TestCanceledLayoutLeavesD2GraphUnchanged": [
     "options_tests::cancelled_layout_keeps_the_original_lifeline_endpoint"
   ],

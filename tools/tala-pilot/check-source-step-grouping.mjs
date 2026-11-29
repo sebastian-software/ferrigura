@@ -4,11 +4,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 
-const args = process.argv.slice(2);
-const strictCompletion = args.includes('--strict-completion');
-const [d2, native, receipt] = args.filter((arg) => arg !== '--strict-completion').map((path) => resolve(path));
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: { 'write-fixtures': { type: 'string' } },
+});
+const [d2, native, receipt] = positionals.map((path) => resolve(path));
 assert(d2 && native, 'Pass the pinned D2 checkout and native probe.');
 const stage = 'd2layouts/d2talalayout';
 const scratch = await mkdtemp(join(tmpdir(), 'tala-source-step-grouping-'));
@@ -45,6 +47,7 @@ try {
   const log = execFileSync('go', ['test', '-mod=readonly', '-count=1', '-json', '-overlay', overlay,
     `./${stage}`, '-run', `^(${named.join('|')})$`], { ...opts, cwd: d2 });
   const prefix = 'TALA_SOURCE_STEP_GROUPING ';
+  // The observer emits generated IDs and float bits as strings.
   const captured = [];
   let output = '';
   let name;
@@ -68,16 +71,26 @@ try {
     ...opts, input: JSON.stringify(captured.map(({ replay }) => replay)),
   }));
   if (receipt) await writeFile(receipt, JSON.stringify({ captured, actual }));
-  const stages = ['translated', 'prescaled', 'grouped', 'completionError', 'consumed'];
-  if (strictCompletion) stages.push('completion');
+  const stages = ['translated', 'prescaled', 'grouped', 'completionError', 'consumed', 'completion'];
   const differences = captured.flatMap(({ name, expected }, index) => {
     const mismatch = stages.filter((stage) => !isDeepStrictEqual(actual[index][stage], expected[stage]));
     return mismatch.length ? [`${index} ${name}: ${mismatch.join(', ')}`] : [];
   });
-  const proof = [...new Set([...stages, 'completion'])].map((stage) =>
+  const proof = stages.map((stage) =>
     `${stage}=${captured.filter(({ expected }, index) => isDeepStrictEqual(actual[index][stage], expected[stage])).length}/${captured.length}`);
   console.log(proof.join(' '));
   assert.deepEqual(differences, []);
+  if (values['write-fixtures']) {
+    // These cases assert properties of the D2 SVG or animated export.
+    const rendererTests = new Set([
+      'TestNarrowStepWithInteriorIconRenders',
+      'TestThemePaperPreservesOtherwiseTransparentWedge',
+      'TestSubpixelStepOutlineStillShowsTransition',
+    ]);
+    const fixtures = captured.filter(({ name }) => !rendererTests.has(name.split('/')[0]));
+    await writeFile(resolve(values['write-fixtures']),
+      '[\n' + fixtures.map((fixture) => JSON.stringify(fixture)).join(',\n') + '\n]\n');
+  }
 } finally {
   await rm(scratch, { force: true, recursive: true });
 }

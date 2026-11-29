@@ -9,12 +9,15 @@ use crate::layout_graph::{
     source_sequences::StepPaint,
     source_views::{
         AuthoredStepEdge, AuthoredStepNode, EdgeEndpointLabels, EdgeRouteMetadata, GraphArena,
-        StepTheme,
+        SourcePolishAuthored, StepTheme,
     },
 };
 use crate::limits::Cancellation;
 use crate::ovg_seed::{D2ShapeKind, flat_search::Appearance};
 use crate::{Error, Point};
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,7 +60,7 @@ struct Observation {
     grouped: StageGeometry,
     completion: Option<StageGeometry>,
     completion_error: Option<String>,
-    consumed: Vec<i64>,
+    consumed: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -68,7 +71,7 @@ struct Translation {
 
 #[derive(Serialize)]
 struct TranslatedNode {
-    id: i64,
+    id: String,
     invisible: bool,
     paint: Option<StepPaint>,
 }
@@ -76,7 +79,7 @@ struct TranslatedNode {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TranslatedEdge {
-    id: i64,
+    id: String,
     keep_explicit: bool,
     invisible: bool,
     styled: bool,
@@ -87,12 +90,12 @@ struct TranslatedEdge {
 struct StageGeometry {
     nodes: Vec<NodeRow>,
     edges: Vec<EdgeRow>,
-    sequences: Vec<(i64, Vec<i64>)>,
+    sequences: Vec<(String, Vec<String>)>,
 }
 
 #[derive(Serialize)]
 struct NodeRow {
-    id: i64,
+    id: String,
     point: Option<[String; 2]>,
     dimensions: [String; 2],
     caption: Option<i8>,
@@ -102,9 +105,10 @@ struct NodeRow {
 
 #[derive(Serialize)]
 struct EdgeRow {
-    id: i64,
-    endpoints: [i64; 2],
+    id: String,
+    endpoints: [String; 2],
     points: Vec<[String; 2]>,
+    label: Option<String>,
 }
 
 impl SourceStepGroupingScenario {
@@ -181,7 +185,7 @@ fn translation(arena: &GraphArena) -> Translation {
             .map(|&slot| {
                 let properties = &arena.node_state[slot];
                 TranslatedNode {
-                    id: arena.ordered_graph.nodes[slot].id,
+                    id: arena.ordered_graph.nodes[slot].id.to_string(),
                     invisible: properties.invisible,
                     paint: properties.step_paint,
                 }
@@ -194,7 +198,7 @@ fn translation(arena: &GraphArena) -> Translation {
                 let facts = arena.sequence_edge_facts[&slot];
                 let edge = &arena.ordered_graph.edges[slot];
                 TranslatedEdge {
-                    id: edge.id,
+                    id: edge.id.to_string(),
                     keep_explicit: facts.keep_explicit,
                     invisible: facts.invisible,
                     styled: facts.styled,
@@ -216,7 +220,7 @@ fn stage_geometry(arena: &GraphArena) -> StageGeometry {
             let node = &arena.ordered_graph.nodes[slot];
             let state = &arena.node_state[slot];
             NodeRow {
-                id: node.id,
+                id: node.id.to_string(),
                 point: state.top_left.map(point_bits),
                 dimensions: [node.width, node.height].map(bits),
                 caption: arena.label_position(slot),
@@ -239,9 +243,10 @@ fn stage_geometry(arena: &GraphArena) -> StageGeometry {
                 .map(point_bits)
                 .collect();
             EdgeRow {
-                id: edge.id,
-                endpoints: [id(edge.from), id(edge.to)],
+                id: edge.id.to_string(),
+                endpoints: [id(edge.from), id(edge.to)].map(|id| id.to_string()),
                 points,
+                label: edge.label.as_ref().map(|label| label.text.clone()),
             }
         })
         .collect();
@@ -254,7 +259,7 @@ fn stage_geometry(arena: &GraphArena) -> StageGeometry {
                 arena.sequence_records[sequence.0]
                     .nodes
                     .iter()
-                    .map(|&slot| id(slot))
+                    .map(|&slot| id(slot).to_string())
                     .collect(),
             )
         })
@@ -263,7 +268,10 @@ fn stage_geometry(arena: &GraphArena) -> StageGeometry {
     StageGeometry {
         nodes,
         edges,
-        sequences,
+        sequences: sequences
+            .into_iter()
+            .map(|(id, members)| (id.to_string(), members))
+            .collect(),
     }
 }
 
@@ -298,12 +306,17 @@ fn observe(input: SourceStepGroupingScenario) -> Result<Observation, Error> {
         false,
     )?;
     let full = SourceStartup::run_seed(&original, seed, None, Cancellation::None, false).and_then(
-        |workspace| {
+        |mut workspace| {
             let score = workspace
                 .arena
                 .evaluate_source_seed_result(&original, Cancellation::None)?;
+            let authored = SourcePolishAuthored::from_measured(&original);
+            workspace
+                .arena
+                .clear_source_step_connector_decorations(workspace.arena.root(), &authored);
             let mut consumed: Vec<_> = score.consumed_sequence_edges.into_iter().collect();
             consumed.sort_unstable();
+            let consumed = consumed.into_iter().map(|id| id.to_string()).collect();
             Ok((stage_geometry(&workspace.arena), consumed))
         },
     );

@@ -43,6 +43,10 @@ func pilotStepDirection(direction geo.Orientation) any {
 	}
 }
 
+func pilotStepID(id layoutgraph.EntityID) string {
+	return strconv.FormatInt(int64(id), 10)
+}
+
 func pilotStepBits(value float64) string {
 	return fmt.Sprintf("%016x", math.Float64bits(value))
 }
@@ -228,11 +232,11 @@ func pilotStepTranslation(graph *layoutgraph.Graph) pilotStepPacket {
 		if p := node.StepPaint; p != nil {
 			paint = pilotStepPacket{"order": p.Order, "zIndex": p.ZIndex, "opaque": p.Opaque}
 		}
-		nodes = append(nodes, pilotStepPacket{"id": node.ID, "invisible": node.IsInvisible, "paint": paint})
+		nodes = append(nodes, pilotStepPacket{"id": pilotStepID(node.ID), "invisible": node.IsInvisible, "paint": paint})
 	}
 	for _, edge := range graph.Edges {
 		edges = append(edges, pilotStepPacket{
-			"id": edge.ID, "keepExplicit": edge.KeepExplicit, "invisible": edge.IsInvisible,
+			"id": pilotStepID(edge.ID), "keepExplicit": edge.KeepExplicit, "invisible": edge.IsInvisible,
 			"styled":  edge.Style != (layoutgraph.EdgeStyle{}),
 			"minimum": [2]string{pilotStepBits(float64(edge.MinWidth)), pilotStepBits(float64(edge.MinHeight))},
 		})
@@ -251,7 +255,7 @@ func pilotStepGeometry(graph *layoutgraph.Graph) pilotStepPacket {
 			icon = node.Icon.Position
 		}
 		nodes = append(nodes, pilotStepPacket{
-			"id": node.ID, "point": pilotStepPoint(node.TopLeft), "dimensions": [2]string{pilotStepBits(node.Width), pilotStepBits(node.Height)},
+			"id": pilotStepID(node.ID), "point": pilotStepPoint(node.TopLeft), "dimensions": [2]string{pilotStepBits(node.Width), pilotStepBits(node.Height)},
 			"caption": caption, "icon": icon, "font": node.FontSize,
 		})
 	}
@@ -260,8 +264,12 @@ func pilotStepGeometry(graph *layoutgraph.Graph) pilotStepPacket {
 		for _, point := range edge.Points {
 			points = append(points, pilotStepPoint(point))
 		}
+		var label any
+		if edge.Label != nil {
+			label = edge.Label.Text
+		}
 		edges = append(edges, pilotStepPacket{
-			"id": edge.ID, "endpoints": [2]layoutgraph.EntityID{edge.From.ID, edge.To.ID}, "points": points,
+			"id": pilotStepID(edge.ID), "endpoints": [2]string{pilotStepID(edge.From.ID), pilotStepID(edge.To.ID)}, "points": points, "label": label,
 		})
 	}
 	vessels := make([]*layoutgraph.Node, 0, len(graph.Sequences))
@@ -280,11 +288,11 @@ func pilotStepGeometry(graph *layoutgraph.Graph) pilotStepPacket {
 	})
 	sequences := [][]any{}
 	for _, vessel := range vessels {
-		members := []layoutgraph.EntityID{}
+		members := []string{}
 		for _, node := range graph.Sequences[vessel].Nodes {
-			members = append(members, node.ID)
+			members = append(members, pilotStepID(node.ID))
 		}
-		sequences = append(sequences, []any{vessel.ID, members})
+		sequences = append(sequences, []any{pilotStepID(vessel.ID), members})
 	}
 	return pilotStepPacket{"nodes": nodes, "edges": edges, "sequences": sequences}
 }
@@ -323,7 +331,11 @@ func pilotObserveStepCompletion(source *d2graph.Graph, best seedResult) {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	expected["consumed"] = ids
+	encodedIDs := []string{}
+	for _, id := range ids {
+		encodedIDs = append(encodedIDs, pilotStepID(id))
+	}
+	expected["consumed"] = encodedIDs
 	data, err := json.Marshal(observation)
 	if err != nil {
 		panic(err)

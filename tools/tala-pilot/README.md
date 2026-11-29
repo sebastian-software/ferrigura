@@ -137,6 +137,22 @@ Go suite, checks the map with `--require-complete`, and runs the full
 end-to-end comparison with explicit seeds. The workflow is manually dispatched and publishes
 both reports. Its status is independent of the routine repository checks.
 
+### Compare Step grouping with Go
+
+The Step grouping check runs the pinned D2 source cases and compares measured
+paint and transition constraints, Prescale, sequence membership, and completed
+node positions, captions and routes. Use `--write-fixtures` followed by
+`crates/ferrigura-tala/src/source_engine/step_grouping/pinned-cases.json` to
+refresh the Rust layout assertions.
+
+```sh
+node tools/tala-pilot/check-source-step-grouping.mjs \
+  /tmp/ferrigura-tala-d2 tools/tala-pilot/rust/target/debug/ferrigura-tala
+```
+
+The D2 SVG, paper-pattern export and tween export assertions remain in the
+upstream ledger as renderer cases.
+
 ## Replay placement and routing stages
 
 The Rust crate tests replay pinned Go checkpoints for the plain sizeless
