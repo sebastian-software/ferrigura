@@ -315,7 +315,28 @@ mod tests {
                 "{target}: {}",
                 String::from_utf8_lossy(&cfg.stderr)
             );
-            let build = Build::from_rustc_cfg(std::str::from_utf8(&cfg.stdout).unwrap()).unwrap();
+            let cfg = std::str::from_utf8(&cfg.stdout).unwrap();
+            let production = Sources::read(&root, &Build::from_rustc_cfg(cfg).unwrap()).unwrap();
+            let names = ["layout_graph", "source_views", "route_stage"];
+            let runtime_name = [names[0], names[1], names[2], "graph"];
+            let proof_name = [names[0], names[1], names[2], "proof"];
+            assert!(
+                production
+                    .modules
+                    .contains_key(&ModulePath::from_segments(&runtime_name))
+            );
+            assert!(
+                !production
+                    .modules
+                    .contains_key(&ModulePath::from_segments(&proof_name))
+            );
+            let default_report = tala_aliases(&Resolver::new(&production)).unwrap();
+            assert!(
+                default_report.production.is_empty(),
+                "{target}: {default_report:#?}"
+            );
+            let build =
+                Build::from_rustc_cfg(&format!("{cfg}\nfeature=\"oracle-probes\"")).unwrap();
             let mut sources = Sources::read(&root, &build).unwrap();
             let resolver = Resolver::new(&sources);
             let mut unresolved = Vec::new();
@@ -349,9 +370,6 @@ mod tests {
                 report.proof
             );
 
-            let names = ["layout_graph", "source_views", "route_stage"];
-            let runtime_name = [names[0], names[1], names[2], "graph"];
-            let proof_name = [names[0], names[1], names[2], "proof"];
             for module in [runtime_name, proof_name] {
                 sources
                     .modules

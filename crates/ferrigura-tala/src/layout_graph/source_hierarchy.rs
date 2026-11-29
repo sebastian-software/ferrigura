@@ -13,25 +13,37 @@ mod compound;
 pub(crate) use compound::{
     MAX_COMPOUND_BLOCKS, MAX_COMPOUND_INTERFACES, compound_cross_axis_detours,
 };
+#[cfg(any(test, feature = "oracle-probes"))]
 mod dag_proof;
 mod discovery;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod fixed_proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use fixed_proof::source_fixed_hierarchy_checkpoints;
 pub(crate) mod handoffs;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use dag_proof::{HierarchyDagCapture, HierarchyDagInput, hierarchy_dag_checkpoint};
 pub(crate) use discovery::Discovery;
 mod placement;
 pub(crate) use placement::inner::{PlacementOptions, place_nodes_in_hierarchy};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use placement::proof::{
     PlacementGraphCapture, PlacementGraphInput, PlacementInnerCapture, PlacementInnerInput,
     placement_graph_checkpoint, placement_inner_checkpoint,
 };
+#[cfg(any(test, feature = "oracle-probes"))]
 mod owners_proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use owners_proof::source_hierarchy_owner_checkpoints;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod rank_proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use rank_proof::{HierarchyRankCapture, HierarchyRankInput, hierarchy_rank_checkpoint};
+#[cfg(any(test, feature = "oracle-probes"))]
 mod recompute_proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use recompute_proof::source_hierarchy_recompute_checkpoints;
 mod scope;
 mod stage;
@@ -57,6 +69,7 @@ pub(crate) fn preprocess_hierarchies<'a>(
         },
     )
 }
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{
     HierarchyAssignCapture, HierarchyAssignInput, HierarchyBuildCapture, HierarchyBuildInput,
     HierarchyCandidatesCapture, HierarchyCandidatesInput, HierarchyStageCapture,

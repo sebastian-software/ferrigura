@@ -12,9 +12,11 @@ use crate::layout_graph::{
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
 mod mirror;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
 pub(crate) mod quarter_turn;
 pub(crate) use mirror::{direct_component, mirror_axes};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{ContainerDirectScenario, container_direct_checkpoint};
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]

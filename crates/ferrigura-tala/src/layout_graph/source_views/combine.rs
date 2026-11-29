@@ -5,6 +5,7 @@ use crate::geometry::source_mul_add;
 
 mod bounds;
 mod nears;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 mod snapshot;
 #[cfg(test)]

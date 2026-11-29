@@ -13,7 +13,9 @@ use crate::limits::Cancellation;
 use crate::route_output::{MAX_RESULT_COORDINATE, RENDER_STROKE_WIDTH, RoutedLabel};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{SourceProjectionScenario, source_projection_checkpoints};
 
 /// Renderer-facing geometry with the layout-owned D2 presentation fields.

@@ -14,6 +14,7 @@ use crate::{
     ovg_seed::{PortOwner, Vertex, point_key},
 };
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod proof;
 mod storage;
 pub(crate) use storage::{SourceOvgEdge, SourceVertexState};

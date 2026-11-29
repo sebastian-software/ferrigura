@@ -12,6 +12,7 @@ use crate::quality::EVALUATION_LIMIT;
 use crate::{Error, Point};
 
 mod layout;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 use layout::{BranchBlock, BranchLayout, BranchNode, midpoint};
 

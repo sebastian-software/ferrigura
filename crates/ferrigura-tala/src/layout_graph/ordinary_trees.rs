@@ -13,6 +13,7 @@ use crate::route_output::Anchor;
 use crate::{Error, Point};
 use crate::{geometry::Box, layout_graph::geometry::boxes_overlap as overlaps};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,7 @@ const CONNECTED_NODE_GAP: f64 = 60.0;
 pub(crate) struct TreePlacement {
     /// Append in this order when copying the placed subgraph to its owner.
     pub attachments: Vec<TreeAttachment>,
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub trials: Vec<TreeTrial>,
 }
 
@@ -43,6 +45,7 @@ pub(crate) struct TreeAttachment {
     pub percentage: f64,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) struct TreeTrial {
     pub sentinel: usize,
     pub orientation: Direction,
@@ -79,6 +82,8 @@ fn place_ordinary_trees_with_work(
     observe_trials: bool,
     work: &mut Work<'_>,
 ) -> Result<TreePlacement, Error> {
+    #[cfg(not(any(test, feature = "oracle-probes")))]
+    let _ = observe_trials;
     let mut tiles = make_tiles(graph, detached, component, work)?;
     tiles.sort_by_key(|tile| {
         (
@@ -88,6 +93,7 @@ fn place_ordinary_trees_with_work(
     });
     let mut result = TreePlacement {
         attachments: Vec::new(),
+        #[cfg(any(test, feature = "oracle-probes"))]
         trials: Vec::new(),
     };
     if tiles.is_empty() {
@@ -111,11 +117,16 @@ fn place_ordinary_trees_with_work(
             isolated,
             work,
         };
-        let (orientation, bodies) = placement.choose(if observe_trials {
+        #[cfg(any(test, feature = "oracle-probes"))]
+        let observe = if observe_trials {
             Some(&mut result.trials)
         } else {
             None
-        })?;
+        };
+        let (orientation, bodies) = placement.choose(
+            #[cfg(any(test, feature = "oracle-probes"))]
+            observe,
+        )?;
         prior.push(orientation);
         work.spend(tile.nodes.len())?;
         for (index, attachment) in caption_attachments(graph, tile, &bodies, orientation, isolated)?
@@ -339,7 +350,7 @@ struct TrialPlacement<'a, 'cancel> {
 impl TrialPlacement<'_, '_> {
     fn choose(
         &mut self,
-        mut observe: Option<&mut Vec<TreeTrial>>,
+        #[cfg(any(test, feature = "oracle-probes"))] mut observe: Option<&mut Vec<TreeTrial>>,
     ) -> Result<(Direction, Vec<Box>), Error> {
         let mut preferred = Vec::new();
         let forced = self.used.len() == 1;
@@ -358,6 +369,7 @@ impl TrialPlacement<'_, '_> {
         let mut best = None;
         for direction in preferred {
             let (bodies, distance, ratio) = self.trial(direction, !forced)?;
+            #[cfg(any(test, feature = "oracle-probes"))]
             if let Some(observe) = &mut observe {
                 observe.push(TreeTrial {
                     sentinel: self.tile.nodes[0].node,

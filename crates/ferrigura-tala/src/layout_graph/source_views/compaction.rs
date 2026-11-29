@@ -17,11 +17,13 @@ use crate::{
 };
 
 mod candidates;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
 mod regular;
 mod score;
 mod shifts;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{TransitionCompactionScenario, transition_compaction_checkpoint};
 pub(crate) use regular::{CompactionPolicy, CompactionSchedule, RegularCompaction};
 pub(crate) use shifts::{CompactionCost, CompactionScoreRequest, ScoreCompaction};

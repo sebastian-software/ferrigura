@@ -15,11 +15,16 @@ mod forest;
     reason = "PlaceTrees geometry and transaction trials are ported separately"
 )]
 mod placement;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use proof::fixture as source_fixture;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{TreePreprocessCapture, TreePreprocessInput, tree_preprocess_checkpoint};
 mod topology;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod transaction_proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use transaction_proof::{
     TreeTransactionCapture, TreeTransactionInput, tree_transaction_checkpoint,
 };

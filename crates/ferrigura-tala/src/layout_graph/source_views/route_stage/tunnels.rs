@@ -6,6 +6,7 @@ use crate::layout_graph::geometry::{go_max, go_min};
 use crate::node_shape::step_wedge_width;
 use crate::{Error, geometry::Box};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 #[cfg(test)]

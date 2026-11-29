@@ -7,6 +7,7 @@ use crate::Point;
 use crate::layout_graph::geometry::source_hypot;
 use crate::layout_graph::geometry::{go_max, go_min};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 const MAX_INCIDENT: usize = 8;

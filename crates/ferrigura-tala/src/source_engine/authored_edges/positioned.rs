@@ -20,11 +20,13 @@ use crate::{
 };
 
 mod board;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use board::{SourceBoardScenario, source_board_checkpoints};
 mod font;
 pub use font::{SourceAuthoredFontScenario, source_authored_font_checkpoints};
 mod layout;
 mod paint;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use layout::{AuthoredLayoutScenario, source_authored_layout_checkpoints};
 pub use paint::{SourceAuthoredPaintScenario, source_authored_paint_checkpoints};
 

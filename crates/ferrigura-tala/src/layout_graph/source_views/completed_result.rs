@@ -16,6 +16,7 @@ use crate::seed_selection::completed::{
     },
 };
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 mod scoring;
 

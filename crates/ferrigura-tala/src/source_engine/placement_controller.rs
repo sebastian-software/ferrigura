@@ -18,6 +18,7 @@ use crate::limits::{Cancellation, WorkGuard};
 use crate::sizeless::source::place_nodes_orthogonally;
 use crate::{Error, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod quiet_proof;
 
 #[cfg(test)]

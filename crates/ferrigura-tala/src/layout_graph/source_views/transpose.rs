@@ -10,6 +10,7 @@ use super::{
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 use crate::{Error, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 #[derive(Debug)]

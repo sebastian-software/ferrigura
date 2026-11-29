@@ -18,6 +18,7 @@ use crate::routing::SIDE_EDGE_SPACING;
 
 mod directions;
 mod ports;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 pub(super) struct PlacementAxesTrial {

@@ -6,6 +6,7 @@ use crate::layout_graph::geometry::go_min;
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedLabel};
 use crate::{Error, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod proof;
 
 const PLACEMENT_PADDING: f64 = 1_000.0;

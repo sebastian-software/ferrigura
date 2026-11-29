@@ -12,6 +12,7 @@ use crate::layout_graph::route_jitter::{ShiftAxis, flips, jitter, padded_shift};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point, geometry::Box};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 const STAGE: &str = "DejitterTransactions";

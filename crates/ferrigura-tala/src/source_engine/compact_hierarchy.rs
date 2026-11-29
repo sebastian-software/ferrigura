@@ -11,7 +11,9 @@ use crate::limits::Cancellation;
 use crate::quality::EVALUATION_LIMIT;
 use crate::seed_selection::Scored;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{CompactRankScenario, source_compact_rank_checkpoints};
 
 pub(super) fn consider(

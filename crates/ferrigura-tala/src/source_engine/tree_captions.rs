@@ -7,7 +7,9 @@ use crate::Error;
 use crate::layout_graph::source_views::{GraphArena, ViewId, plain_caption_spacing};
 use crate::limits::Cancellation;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{SourceTreeCaptionScenario, source_tree_caption_checkpoint};
 
 #[cfg(test)]

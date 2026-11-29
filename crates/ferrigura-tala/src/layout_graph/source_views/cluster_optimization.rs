@@ -17,6 +17,7 @@ use crate::layout_graph::{
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 mod stage;
 

@@ -11,11 +11,17 @@ use crate::layout_graph::source_hierarchy::{
 use crate::layout_graph::source_views::{CloneError, GraphArena, ViewId};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod admission_proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use admission_proof::{CompoundAdmissionScenario, source_compound_admission_checkpoints};
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{SourceCompoundCandidateScenario, source_compound_candidate_checkpoint};
+#[cfg(any(test, feature = "oracle-probes"))]
 mod routed_proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use routed_proof::{RoutedCompoundScenario, source_routed_compound_checkpoints};
 
 const MAX_COMPOUND_NODES: usize = 128;

@@ -21,8 +21,10 @@ use crate::{Error, Point};
 #[cfg(test)]
 mod matrix;
 mod occupancy;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 use occupancy::Occupancy;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{SourceSizelessPassInput, source_sizeless_pass_checkpoint};
 
 pub(crate) struct SourceSizelessOptimizer {

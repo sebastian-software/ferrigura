@@ -4,8 +4,10 @@
 #[cfg(test)]
 mod bookkeeping;
 mod matrix;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
 pub use matrix::{SourceSizedMatrixInput, source_sized_memo_matrix};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{SourceSizedPassInput, source_sized_pass_checkpoint};
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};

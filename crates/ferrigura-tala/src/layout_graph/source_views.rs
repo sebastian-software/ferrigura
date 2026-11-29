@@ -69,6 +69,7 @@ mod label_geometry;
 mod label_placement;
 mod positioned_preflight;
 mod preflight;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod proof_exports;
 mod snapshot;
 use snapshot::placement_transaction::TransactionStorage;

@@ -16,6 +16,7 @@ use crate::{
 };
 
 #[cfg(test)]
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
 #[cfg(test)]
 mod tests;

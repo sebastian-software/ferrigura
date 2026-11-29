@@ -11,7 +11,9 @@ use crate::limits::Cancellation;
 use crate::quality::LayoutScore;
 use crate::quality::loop_inspection::inspect_source_loop_clearance;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{LoopClearanceScenario, loop_clearance_checkpoint};
 
 pub(super) struct LoopCandidate {
@@ -22,8 +24,16 @@ pub(super) struct LoopCandidate {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Boundary {
-    Incumbent { conflicts: i64 },
-    Attempt { conflicts: i64, improves: bool },
+    Incumbent {
+        #[cfg(any(test, feature = "oracle-probes"))]
+        conflicts: i64,
+    },
+    Attempt {
+        #[cfg(any(test, feature = "oracle-probes"))]
+        conflicts: i64,
+        #[cfg(any(test, feature = "oracle-probes"))]
+        improves: bool,
+    },
 }
 
 pub(super) fn consider_loop_clearance(
@@ -44,6 +54,7 @@ pub(super) fn consider_loop_clearance(
         let attempt = catch_unwind(AssertUnwindSafe(|| {
             let before = inspect_source_loop_clearance(incumbent, root, cancellation)?;
             observe(Boundary::Incumbent {
+                #[cfg(any(test, feature = "oracle-probes"))]
                 conflicts: before.conflicts(),
             });
             if before.conflicts() == 0 {
@@ -54,7 +65,9 @@ pub(super) fn consider_loop_clearance(
             let after = inspect_source_loop_clearance(arena, arena.root(), cancellation)?;
             let improves = after.improves(&before);
             observe(Boundary::Attempt {
+                #[cfg(any(test, feature = "oracle-probes"))]
                 conflicts: after.conflicts(),
+                #[cfg(any(test, feature = "oracle-probes"))]
                 improves,
             });
             if !improves {

@@ -5,12 +5,16 @@ use super::{ClusterId, Endpoint, GraphArena, NodeState, SourceEdgeAbduction, Vie
 use crate::Error;
 use crate::layout_graph::sequence_advance;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod relayout;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{
     CleanupGroupsScenario, SequenceDefiningEdgesScenario, cleanup_groups_checkpoints,
     sequence_defining_edges_checkpoints,
 };
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use relayout::source_reset_clusters_relayout_checkpoints;
 
 impl GraphArena {

@@ -11,6 +11,7 @@ use crate::layout_graph::geometry::{go_max, go_min};
 use crate::node_shape::D2ShapeKind;
 
 pub(super) mod preferences;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 impl GraphArena {

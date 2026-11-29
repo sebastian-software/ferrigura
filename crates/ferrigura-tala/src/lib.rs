@@ -63,36 +63,45 @@ pub mod sizeless;
 #[doc(hidden)]
 pub mod source_engine;
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use layout_graph::source_views::proof_exports::optimizer_mutation_checkpoints;
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use layout_graph::source_views::proof_exports::source_graph_json_checkpoints;
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use layout_graph::source_views::proof_exports::{
     CenteredBranchScenario, centered_branch_checkpoints,
 };
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use layout_graph::source_views::proof_exports::{
     SourceBranchSlotsScenario, source_branch_slots_checkpoints,
 };
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use layout_graph::source_views::proof_exports::{
     SourceFlowScenario, SourceSymmetryScenario, source_flow_checkpoints,
     source_symmetry_checkpoints,
 };
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use layout_graph::source_views::proof_exports::{
     SourceScoreSweepInput, source_score_sweep_checkpoint,
 };
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use layout_graph::source_views::proof_exports::{
     SourceSizedMatrixInput, SourceSizedPassInput, source_sized_memo_matrix,
     source_sized_pass_checkpoint,
 };
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use layout_graph::source_views::proof_exports::{
     SourceSizelessPassInput, source_sizeless_pass_checkpoint,
 };
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use layout_graph::source_views::route_stage::source_shortcut_checkpoints;
 #[doc(hidden)]
 pub mod stress_initialize;

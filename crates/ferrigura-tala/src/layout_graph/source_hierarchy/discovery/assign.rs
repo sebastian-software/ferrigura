@@ -22,6 +22,7 @@ impl From<SnapshotError> for AssignError {
 impl Discovery {
     /// Discovers a hierarchy in every source component that admits it. Node
     /// ownership, abductions and prior rank maps participate in one rollback.
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn assign(
         &mut self,
         arena: &mut GraphArena,

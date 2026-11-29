@@ -18,7 +18,9 @@ use crate::source_engine::{
 };
 use crate::{Error, Options};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{AuthoredLayoutScenario, source_authored_layout_checkpoints};
 
 impl AuthoredPositionedGraph {

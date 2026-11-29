@@ -9,6 +9,7 @@ use super::{Box, GraphArena, PlacementTransaction, WorkGuard, charge, finish};
 use crate::limits::Cancellation;
 use crate::{Error, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 type Geometry = Option<[u64; 4]>;

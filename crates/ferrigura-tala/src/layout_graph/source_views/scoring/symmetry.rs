@@ -10,6 +10,7 @@ use super::{GraphArena, SourceEdgeAbduction, ViewId};
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 
 mod pairs;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 #[cfg(test)]
 mod tests;

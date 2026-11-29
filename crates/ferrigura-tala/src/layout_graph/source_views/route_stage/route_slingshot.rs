@@ -11,6 +11,7 @@ use crate::ovg_seed::slingshot::{Diagonal, Flight, Orientation};
 use crate::{Error, NodeGeometry, Point};
 
 mod l_shape;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 mod s_shape;
 #[cfg(test)]

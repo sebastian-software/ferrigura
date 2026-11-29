@@ -16,7 +16,9 @@ use crate::layout_graph::{
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 use crate::{Error, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{QuarterTurnScenario, quarter_turn_checkpoint};
 
 const MAX_GRAPH_SIZE: f64 = 30_000.0;

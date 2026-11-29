@@ -8,6 +8,7 @@ use crate::Error;
 use crate::layout_graph::{MAX_EDGES, MAX_NODES};
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 impl GraphArena {

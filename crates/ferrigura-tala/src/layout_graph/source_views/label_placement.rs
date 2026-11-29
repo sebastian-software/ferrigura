@@ -19,6 +19,7 @@ use crate::{
 mod clusters;
 mod edges;
 mod nodes;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 const STAGE: &str = "PlaceLabels";

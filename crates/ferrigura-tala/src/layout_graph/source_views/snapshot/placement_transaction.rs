@@ -33,10 +33,13 @@ mod resource_tests;
 mod semantics_tests;
 pub(crate) use commit::{CandidateRejection, PlacementCandidate, PlacementOperationError};
 use memo::ContainerMemo;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use memo::proof::{StableTransactionScenario, stable_transaction_checkpoints};
 #[cfg(test)]
 pub(in crate::layout_graph::source_views) use semantics_tests::prefilter_history::prefilter_graph;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{PlacementTransactionScenario, placement_transaction_checkpoint};
 
 const MAX_OVERLAP_REFERENCES: usize = 4_000_000;

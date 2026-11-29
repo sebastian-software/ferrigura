@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use super::{GraphArena, HierarchyId};
 use crate::{Error, Point, limits::Cancellation, ovg_seed::D2ShapeKind};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 #[derive(Default)]

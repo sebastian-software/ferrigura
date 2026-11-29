@@ -9,6 +9,7 @@ use super::{GraphArena, ViewId};
 use crate::layout_graph::geometry::{go_min, interval_gap, placement_precision_compare};
 use crate::{Error, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod proof;
 pub(super) mod workers;
 

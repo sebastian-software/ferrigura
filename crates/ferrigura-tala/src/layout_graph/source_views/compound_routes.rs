@@ -8,7 +8,9 @@ use crate::limits::{
 };
 use crate::{Error, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{CompoundRoutesScenario, source_compound_routes_checkpoints};
 
 impl GraphArena {

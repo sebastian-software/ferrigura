@@ -17,6 +17,7 @@ mod hierarchy;
 mod named_tests;
 mod pair;
 #[cfg(test)]
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

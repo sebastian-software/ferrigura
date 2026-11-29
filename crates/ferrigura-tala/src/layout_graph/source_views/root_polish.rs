@@ -20,6 +20,7 @@ use crate::{
 
 mod decoration_clearance;
 #[cfg(test)]
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
 mod step_connectors;
 

@@ -9,6 +9,7 @@ use crate::geometry::Box;
 use crate::label_geometry::route::endpoint_label_top_left;
 use crate::layout_graph::geometry::{boxes_overlap, source_box_overlaps_line};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 const LABEL_PADDING: f64 = 5.0;

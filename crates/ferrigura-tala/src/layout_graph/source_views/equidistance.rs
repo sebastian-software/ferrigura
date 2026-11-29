@@ -15,6 +15,7 @@ use crate::layout_graph::geometry::placement_precision_compare;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 use crate::{Error, Point, geometry::Box};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 const STAGE: &str = "Equidistance";

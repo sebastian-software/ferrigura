@@ -8,7 +8,9 @@ use crate::layout_graph::{Arrangement, MAX_NODES};
 use crate::limits::{OptimizationError, OptimizationWorkGuard};
 use crate::{Error, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::optimizer_mutation_checkpoints;
 
 struct NodeMutation {

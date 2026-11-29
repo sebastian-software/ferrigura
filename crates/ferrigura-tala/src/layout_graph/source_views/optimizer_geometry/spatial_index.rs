@@ -5,7 +5,9 @@ use super::*;
 use crate::limits::Cancellation;
 
 mod nearest;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{SourceUnoccupiedCase, source_unoccupied_checkpoints};
 mod scan_table;
 pub(crate) use nearest::NearestPlacement;

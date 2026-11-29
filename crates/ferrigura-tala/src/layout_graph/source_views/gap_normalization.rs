@@ -13,6 +13,7 @@ use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point};
 
 mod geometry;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 mod stage;
 

@@ -11,6 +11,7 @@ const OVG_PADDING: f64 = 20.0;
 const MAX_SEARCH_WORK: f64 = 120_000_000.0;
 
 mod build;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod proof;
 mod ranks;
 

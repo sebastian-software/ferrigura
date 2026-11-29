@@ -21,6 +21,7 @@ pub use super::ordinary_placement::checkpoint as ordinary_placement_checkpoint;
 pub use super::ordinary_placement::first_candidates_checkpoint as cluster_sized_candidates_checkpoint;
 pub use super::ordinary_placement::sized_phase_checkpoint as cluster_sized_phase_checkpoint;
 pub use super::ordinary_placement::tree_routing_checkpoint as ordinary_tree_routing_checkpoint;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use super::ordinary_trees::proof::{
     CoreCapture as TreeCoreCapture, PlacedCapture as TreePlacementCapture,
     checkpoint as tree_placement_checkpoint,

@@ -19,6 +19,7 @@ use crate::layout_graph::scratch::ScratchLease;
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 use std::cmp::Ordering;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod sweep_proof;
 
 /// Reuses static incidence during one move-with-descendants candidate sweep.

@@ -16,6 +16,7 @@ impl CheckedOffsets {
         self.keys.len()
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn points(&self) -> &[Point] {
         &self.keys
     }

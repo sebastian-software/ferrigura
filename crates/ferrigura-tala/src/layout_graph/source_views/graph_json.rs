@@ -10,6 +10,7 @@ mod decode;
 mod encode;
 mod format;
 mod preflight;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 mod wire;
 

@@ -18,10 +18,12 @@ const MAX_BOARD_POINTS: usize = 4096;
 mod groups;
 mod leaf;
 mod offset;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
 mod rect;
 mod reparent;
 use offset::{OffsetBounds, offset};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{SourceBoardScenario, source_board_checkpoints};
 
 #[derive(Default, Deserialize)]

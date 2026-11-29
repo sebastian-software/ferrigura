@@ -20,6 +20,7 @@ const MAX_ROUTE_SEARCH_WORK: u64 = 120_000_000;
 pub(crate) const MAX_EDGE_ROUTING_WORK: u64 =
     MAX_OVG_WORK + MAX_ROUTE_SEARCH_FLAVORS * MAX_ROUTE_SEARCH_WORK + MAX_ROUTE_STAGE_WORK;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod proof;
 mod snapshot;
 pub(crate) use snapshot::{RoutingSnapshot, VisibilitySnapshot};

@@ -20,7 +20,9 @@ use crate::quality::LayoutScore;
 use crate::seed_selection::{AttemptError, LayoutRun, Scored, SeedPlan, Selected, SelectionError};
 use crate::{Error, Graph, Options};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod fixed_layout_proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use fixed_layout_proof::source_fixed_layout_checkpoint;
 
 pub(super) struct SourceSeed {

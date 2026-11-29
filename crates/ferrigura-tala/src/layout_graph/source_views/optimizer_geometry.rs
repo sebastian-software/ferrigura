@@ -19,6 +19,7 @@ use candidate_motion::DescendantScratch;
 pub(super) use candidate_motion::OptimizerCandidateMovement;
 use candidate_motion::OptimizerMoveScratch;
 mod neighbors;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
 pub(super) mod score_memo;
 pub(super) mod sized_median;
@@ -26,7 +27,9 @@ pub(super) mod sized_move;
 pub(super) mod sized_swap;
 mod sizing;
 pub(super) mod spatial_index;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use spatial_index::{SourceUnoccupiedCase, source_unoccupied_checkpoints};
 
 #[cfg(test)]

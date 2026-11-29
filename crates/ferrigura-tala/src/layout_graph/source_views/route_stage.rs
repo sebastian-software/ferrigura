@@ -12,6 +12,7 @@ mod cluster_branching;
 mod cost;
 mod crosshatch;
 pub(crate) mod graph;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use graph::proof::{SourceGraphRoutingScenario, source_graph_routing_checkpoints};
 mod mutation;
 mod nudge;
@@ -21,6 +22,7 @@ mod point_capacity;
 mod positioned_coordinator;
 #[cfg(test)]
 mod post_route_tests;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
 mod refine_selected;
 mod reorder_duplicates;
@@ -30,9 +32,11 @@ pub(crate) mod route_search_work;
 pub(crate) mod route_slingshot;
 mod routing_history;
 pub(crate) mod selected_routes;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use route_slingshot::proof::{SourceSlingshotScenario, source_slingshot_checkpoints};
 pub(crate) mod route_caption_cost;
 pub(crate) mod route_flavors;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use route_caption_cost::proof::{SourceRouteCaptionScenario, source_route_caption_checkpoints};
 mod shortcut;
 mod simplify;
@@ -45,17 +49,21 @@ mod trace_border;
 pub(crate) mod tree_lane;
 pub(crate) mod tunnels;
 pub(crate) mod weighted;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use ovg::hierarchy::proof::{
     SourceRoutingHierarchyScenario, source_routing_hierarchy_checkpoints,
 };
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use ovg::ports::proof::{SourceOvgPortsScenario, source_ovg_ports_checkpoints};
 pub(crate) use point_capacity::{go_grow_route_points, go_single_push_route_capacity};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{
     SourceRouteStageScenario, source_balance_checkpoints, source_cluster_branching_checkpoints,
     source_crosshatch_checkpoints, source_reorder_duplicates_checkpoints,
     source_shortcut_checkpoints, source_simplify_checkpoints, source_straight_fallback_checkpoints,
     source_swap_checkpoints, source_trace_border_checkpoints,
 };
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use tunnels::proof::{SourceTunnelScenario, source_tunnel_checkpoints};
 
 pub(crate) const MAX_ROUTE_STAGE_WORK: u64 = 50_000_000;

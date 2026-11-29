@@ -13,6 +13,7 @@ mod crossing;
 pub(super) mod inner;
 #[cfg(test)]
 mod named;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 mod rows;
 

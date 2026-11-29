@@ -15,7 +15,9 @@ use crate::layout_graph::{Direction, Shape};
 use crate::limits::Cancellation;
 use crate::quality::EVALUATION_LIMIT;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{SourceHandoffScenario, source_handoff_checkpoint};
 
 #[cfg(test)]

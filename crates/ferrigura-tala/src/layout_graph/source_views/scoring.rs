@@ -15,16 +15,19 @@ mod ancestry;
 mod columns;
 mod fanout;
 mod flow;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use flow::proof::{SourceFlowScenario, source_flow_checkpoints};
 mod positioned;
 pub(super) use positioned::PositionedScoreSweep;
 pub(crate) use positioned::source_table_port_distance;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use positioned::sweep_proof::{SourceScoreSweepInput, source_score_sweep_checkpoint};
 mod prepare;
 mod routes;
 mod sizeless;
 mod symmetry;
 pub(crate) use symmetry::SourceSymmetryWorkspace;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use symmetry::proof::{SourceSymmetryScenario, source_symmetry_checkpoints};
 
 const TURN_PENALTY_MULTIPLIER: f64 = 0.125;

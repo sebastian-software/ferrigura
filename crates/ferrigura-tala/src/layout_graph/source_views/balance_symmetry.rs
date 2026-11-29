@@ -13,7 +13,9 @@ use crate::layout_graph::bounds::bounding_box_values;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod proof;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use proof::{BalanceSymmetryScenario, balance_symmetry_checkpoints};
 #[cfg(test)]
 mod tests;

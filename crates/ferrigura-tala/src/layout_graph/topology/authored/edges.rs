@@ -527,16 +527,19 @@ impl AuthoredEdge {
             .collect();
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn stroke_scalar(&self) -> Option<&str> {
         self.style.stroke().map(String::as_str)
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn stroke_identity(&self) -> Option<(*const String, usize)> {
         self.style
             .stroke()
             .map(|stroke| (std::ptr::from_ref(stroke), stroke.as_ptr().addr()))
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn source_label_size(&self) -> [i64; 2] {
         self.label_size
     }

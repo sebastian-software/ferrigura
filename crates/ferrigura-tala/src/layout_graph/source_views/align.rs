@@ -17,6 +17,7 @@ use crate::layout_graph::geometry::{
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point, geometry::Box};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) mod proof;
 
 #[cfg(test)]
