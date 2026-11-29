@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::route_stage::SourceRouteGuard;
 use super::{GraphArena, GraphEntities, GraphView, ViewId};
 use crate::layout_graph::MAX_NODES;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
@@ -19,6 +20,7 @@ pub(crate) struct SplitOptions {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SplitError {
     Work(WorkError),
+    Route(crate::Error),
     NodeOwnershipLimit,
     MissingOwner,
     MissingTreeSentinel,
@@ -29,6 +31,7 @@ impl SplitError {
     pub(crate) fn into_layout_error(self) -> crate::Error {
         match self {
             Self::Work(error) => error.into_layout_error(),
+            Self::Route(error) => error,
             Self::Preflight(error) => error.into_layout_error(),
             Self::NodeOwnershipLimit => crate::Error::WorkLimit,
             Self::MissingOwner | Self::MissingTreeSentinel => crate::Error::InvalidGraph,
@@ -39,6 +42,31 @@ impl SplitError {
 impl From<WorkError> for SplitError {
     fn from(error: WorkError) -> Self {
         Self::Work(error)
+    }
+}
+
+pub(crate) trait SplitWork {
+    fn step(&mut self) -> Result<(), SplitError>;
+    fn finish(&self) -> Result<(), SplitError>;
+}
+
+impl SplitWork for WorkGuard<'_> {
+    fn step(&mut self) -> Result<(), SplitError> {
+        Ok(self.step()?)
+    }
+
+    fn finish(&self) -> Result<(), SplitError> {
+        Ok(self.finish()?)
+    }
+}
+
+impl SplitWork for SourceRouteGuard<'_> {
+    fn step(&mut self) -> Result<(), SplitError> {
+        self.step().map_err(SplitError::Route)
+    }
+
+    fn finish(&self) -> Result<(), SplitError> {
+        self.finish().map_err(SplitError::Route)
     }
 }
 
@@ -138,7 +166,7 @@ impl GraphArena {
         &mut self,
         source: ViewId,
         options: SplitOptions,
-        guard: &mut WorkGuard<'_>,
+        guard: &mut impl SplitWork,
     ) -> Result<(Vec<ViewId>, NodeGraphOwnershipJournal), SplitError> {
         guard.finish()?;
         self.split_with_guard(source, options, guard)
@@ -148,7 +176,7 @@ impl GraphArena {
         &mut self,
         source: ViewId,
         options: SplitOptions,
-        guard: &mut WorkGuard<'_>,
+        guard: &mut impl SplitWork,
     ) -> Result<(Vec<ViewId>, NodeGraphOwnershipJournal), SplitError> {
         let first = self.views.len();
         let staged = Split::new(self, source, guard)?.run(options, guard)?;
@@ -179,7 +207,7 @@ impl<'a> Split<'a> {
     fn new(
         arena: &'a GraphArena,
         source: ViewId,
-        guard: &mut WorkGuard<'_>,
+        guard: &mut impl SplitWork,
     ) -> Result<Self, SplitError> {
         let source_nodes = &arena.view(source).nodes;
         let mut prior = HashMap::with_capacity(source_nodes.len());
@@ -199,7 +227,7 @@ impl<'a> Split<'a> {
     fn run(
         mut self,
         options: SplitOptions,
-        guard: &mut WorkGuard<'_>,
+        guard: &mut impl SplitWork,
     ) -> Result<StagedSplit, SplitError> {
         let source = self.arena.view(self.source);
         if !source.nodes.is_empty() {
@@ -283,7 +311,7 @@ impl<'a> Split<'a> {
         start: usize,
         graph: ViewId,
         options: SplitOptions,
-        guard: &mut WorkGuard<'_>,
+        guard: &mut impl SplitWork,
     ) -> Result<(), SplitError> {
         for node in self.reachable(start, options, &[], guard)? {
             guard.step()?;
@@ -309,7 +337,7 @@ impl<'a> Split<'a> {
         start: usize,
         options: SplitOptions,
         ignore: &[usize],
-        guard: &mut WorkGuard<'_>,
+        guard: &mut impl SplitWork,
     ) -> Result<Vec<usize>, SplitError> {
         let start_view = self.owner(start).map(|id| self.view(id));
         let entities = || {
@@ -397,7 +425,7 @@ impl<'a> Split<'a> {
         node: usize,
         entities: GraphEntities,
         pending: &mut Queue<'_>,
-        guard: &mut WorkGuard<'_>,
+        guard: &mut impl SplitWork,
     ) -> Result<(), SplitError> {
         let trees = self.arena.tables.trees.get(entities.trees);
         if let Some(trees) = trees.get(&Some(node)) {
@@ -430,7 +458,7 @@ impl<'a> Split<'a> {
         node: usize,
         start: usize,
         pending: &mut Queue<'_>,
-        guard: &mut WorkGuard<'_>,
+        guard: &mut impl SplitWork,
     ) -> Result<(), SplitError> {
         let nodes = &self.arena.ordered_graph.nodes;
         let mut nears: Vec<_> = self.arena.node_state[node].nears.iter().copied().collect();
@@ -460,7 +488,7 @@ impl<'a> Split<'a> {
         &self,
         node: usize,
         ancestor: usize,
-        guard: &mut WorkGuard<'_>,
+        guard: &mut impl SplitWork,
     ) -> Result<bool, SplitError> {
         let mut current = Some(node);
         loop {
