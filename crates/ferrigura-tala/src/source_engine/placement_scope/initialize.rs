@@ -3,8 +3,6 @@
 
 use std::collections::HashSet;
 
-use serde::{Deserialize, Serialize};
-
 use super::{GraphArena, PreparedPlacementScope, ViewId};
 use crate::initialize::{
     Cell, Grid, GridDirection, GridDirections, GridNode, InitialCandidates, placed_neighbor_median,
@@ -15,7 +13,6 @@ use crate::limits::{
     Cancellation, MAX_ENGINE_WORK_UNITS, MAX_OPTIMIZATION_WORK_UNITS, OptimizationError,
     OptimizationErrorKind, OptimizationWorkGuard, WorkError, WorkGuard,
 };
-use crate::source_engine::container_padding::ContainerPaddingScenario;
 use crate::stress_initialize::distance_positions;
 use crate::{Error, Point};
 
@@ -302,69 +299,4 @@ pub(super) fn point_to_cell(point: Point) -> Result<Cell, Error> {
     } else {
         Err(Error::InvalidGraph)
     }
-}
-
-/// Authored source arena and the active local graph after view splitting.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InitialScopeScenario {
-    fixture: ContainerPaddingScenario,
-    active: Vec<usize>,
-    positions: Vec<Option<Point>>,
-    seed: i64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct InitialScopeCheckpoint {
-    failed: bool,
-    by_graph_distance: bool,
-    cell_size: f64,
-    positions: Vec<Option<Point>>,
-    dimensions: Vec<[f64; 2]>,
-}
-
-/// Captures the source grid and synchronized hidden geometry.
-/// # Errors
-/// Returns an error for malformed fixture references.
-pub fn initial_scope_checkpoints(
-    input: Vec<InitialScopeScenario>,
-) -> Result<impl Serialize, Error> {
-    input
-        .into_iter()
-        .map(|scenario| {
-            let (mut arena, _) = scenario.fixture.into_measured()?;
-            let count = arena.node_state.len();
-            if scenario.active.iter().any(|&slot| slot >= count)
-                || scenario.positions.len() != count
-            {
-                return Err(Error::InvalidGraph);
-            }
-            let view = arena.root();
-            arena.view_mut(view).nodes = scenario.active;
-            arena.compute_cell_size(view);
-            for (node, top_left) in arena.node_state.iter_mut().zip(scenario.positions) {
-                node.top_left = top_left;
-            }
-            let scope = PreparedPlacementScope::from_view(&arena, view, None, None)?;
-            let result =
-                scope.initialize_arena(&mut arena, view, scenario.seed, Cancellation::None);
-            Ok(InitialScopeCheckpoint {
-                failed: result.is_err(),
-                by_graph_distance: result.is_ok_and(|(_, mode)| mode),
-                cell_size: arena.view(view).cell_size,
-                positions: arena
-                    .node_state
-                    .into_iter()
-                    .map(|state| state.top_left)
-                    .collect(),
-                dimensions: arena
-                    .ordered_graph
-                    .nodes
-                    .into_iter()
-                    .map(|node| [node.width, node.height])
-                    .collect(),
-            })
-        })
-        .collect::<Result<Vec<_>, Error>>()
 }

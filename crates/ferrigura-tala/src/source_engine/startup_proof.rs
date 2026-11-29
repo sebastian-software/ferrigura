@@ -6,6 +6,17 @@ use super::{SourceStartup, pipeline::Stage};
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 use crate::{Error, Point};
 
+mod container_padding;
+mod placement_scope;
+pub use container_padding::{
+    ContainerPaddingScenario, FitGraphScenario, container_padding_checkpoints,
+    fit_graph_checkpoints,
+};
+pub use placement_scope::{
+    InitialScopeScenario, common_uncle_scope_checkpoints, initial_scope_checkpoints,
+    orthogonal_checkpoints_from_measurements,
+};
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartupScenario {

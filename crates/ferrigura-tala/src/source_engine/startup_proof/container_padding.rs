@@ -6,6 +6,7 @@ use serde::Deserialize;
 use crate::Error;
 use crate::layout_graph::{LayoutGraph, source_views::GraphArena};
 use crate::node_shape::D2ShapeKind;
+use crate::source_engine::preprocess;
 
 mod fit;
 pub use fit::{FitGraphScenario, fit_graph_checkpoints};
@@ -46,7 +47,7 @@ impl ContainerPaddingScenario {
     fn run(self) -> Result<Vec<[[f64; 4]; 2]>, Error> {
         let (mut arena, queries) = self.into_measured()?;
         let view = arena.root();
-        super::preprocess::apply_to_view(&mut arena, view)?;
+        preprocess::apply_to_view(&mut arena, view)?;
         Ok(queries
             .into_iter()
             .map(|slot| [false, true].map(|children| arena.container_padding(view, slot, children)))

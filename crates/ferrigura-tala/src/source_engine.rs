@@ -96,17 +96,12 @@ pub(crate) mod container_direct;
 pub use container_direct::quarter_turn::{QuarterTurnScenario, quarter_turn_checkpoint};
 pub use container_direct::{ContainerDirectScenario, container_direct_checkpoint};
 mod compact_hierarchy;
-pub use compact_hierarchy::{CompactRankScenario, source_compact_rank_checkpoints};
-mod container_padding;
 pub use crate::layout_graph::source_views::proof_exports::{
     SourceInspectScenario, SourceLabelHostScenario, SourcePlaceLabelScenario,
     SourcePositionedPreflightScenario, source_inspect_checkpoints, source_label_host_checkpoints,
     source_place_label_checkpoints, source_positioned_preflight_checkpoints,
 };
-pub use container_padding::{
-    ContainerPaddingScenario, FitGraphScenario, container_padding_checkpoints,
-    fit_graph_checkpoints,
-};
+pub use compact_hierarchy::{CompactRankScenario, source_compact_rank_checkpoints};
 mod handoffs;
 pub use handoffs::{SourceHandoffScenario, source_handoff_checkpoint};
 mod loop_clearance;
@@ -144,9 +139,6 @@ pub use placement_hierarchy::{
     placement_child_views_checkpoints, placement_child_views_with_fixed_checkpoints,
 };
 pub(crate) mod placement_scope;
-pub use placement_scope::{
-    InitialScopeScenario, common_uncle_scope_checkpoints, initial_scope_checkpoints,
-};
 mod preprocess;
 pub(crate) use preprocess::apply_to_view as source_preprocess_view;
 pub use preprocess::{DecorationScenario, LoopScenario};
@@ -159,7 +151,11 @@ pub use projection::{SourceLayout, SourceProjectionScenario, source_projection_c
 mod first_routing_proof;
 pub use first_routing_proof::{FirstRoutingScenario, first_routing_checkpoint};
 mod startup_proof;
-pub use startup_proof::{StartupScenario, startup_checkpoint};
+pub use startup_proof::{
+    ContainerPaddingScenario, FitGraphScenario, InitialScopeScenario, StartupScenario,
+    common_uncle_scope_checkpoints, container_padding_checkpoints, fit_graph_checkpoints,
+    initial_scope_checkpoints, orthogonal_checkpoints_from_measurements, startup_checkpoint,
+};
 #[cfg(test)]
 mod incoming_graph_tests;
 mod route_reset;

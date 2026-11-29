@@ -1,24 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: pinned D2 TALA b463ea5, internal/placement/node_placement.go.
 
-use serde::Serialize;
-
 mod initialize;
 mod maintenance;
-pub use initialize::{InitialScopeScenario, initial_scope_checkpoints};
 pub(crate) use maintenance::{LocalMaintenance, OptimizationCounts, OptimizationOptions};
 
-use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
 use crate::geometry::Box;
-use crate::initialize::Grid;
 use crate::layout_graph::{
-    Direction, LayoutGraph, Shape,
-    source_views::{
-        CloneError, GraphArena, SplitError, SplitOptions, ViewId,
-        sizeless_optimizer::SourceSizelessOptimizer,
-    },
+    Direction, Shape,
+    source_views::{GraphArena, ViewId},
 };
-use crate::limits::{Cancellation, WorkError, WorkGuard};
+use crate::limits::{Cancellation, WorkGuard};
 use crate::sizeless::{PlacementOrder, SourceAdjacentGap, source::OrthogonalScope};
 use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 
@@ -199,13 +191,6 @@ impl PreparedPlacementScope {
     }
 }
 
-pub(crate) struct MeasuredLocalComponent {
-    pub(crate) view: ViewId,
-    pub(crate) optimizer: SourceSizelessOptimizer,
-    pub(crate) prepared: PreparedPlacementScope,
-    pub(crate) initialized: (Grid, bool),
-}
-
 pub(crate) fn install_sized_positions(
     arena: &mut GraphArena,
     view: ViewId,
@@ -317,112 +302,6 @@ fn read_sized_positions(
     Ok(())
 }
 
-/// Public diagnostic preparation for root-level placement before the source
-/// pipeline has supplied container-specific processing. Views are split using
-/// the same arena operation as the eventual placement stage.
-pub(crate) fn measured_root_scopes(
-    input: &Graph,
-    seed: i64,
-) -> Result<(GraphArena, Vec<MeasuredLocalComponent>, WorkGuard<'static>), Error> {
-    let authored = GraphArena::from_layout_graph(LayoutGraph::translate(input)?);
-    let arena = authored
-        .clone_source_view(authored.root(), Some(Cancellation::None))
-        .map_err(CloneError::into_layout_error)?;
-    let mut pipeline = super::SourceStartup::new(arena, seed);
-    pipeline.run_through(super::pipeline::Stage::PreprocessTrees)?;
-    let mut arena = pipeline.arena;
-    let root = arena.root();
-    let mut guard = WorkGuard::new(
-        Cancellation::None,
-        "PlaceNodes",
-        super::pipeline::MAX_TRANSACTION_WORK,
-    )
-    .map_err(WorkError::into_layout_error)?;
-    let (views, _) = arena
-        .split_subgraphs_tracked(
-            root,
-            SplitOptions {
-                include_containers: false,
-                include_nears: true,
-                traverse_trees: true,
-            },
-            &mut guard,
-        )
-        .map_err(SplitError::into_layout_error)?;
-    let scopes = views
-        .into_iter()
-        .map(|view| {
-            arena.compute_cell_size(view);
-            arena.set_node_owners(view, view);
-            let scope = PreparedPlacementScope::from_view(&arena, view, None, Some(input))?;
-            let (grid, by_graph_distance) =
-                scope.initialize_arena(&mut arena, view, seed, Cancellation::None)?;
-            let optimizer = SourceSizelessOptimizer::new(&arena, view, Cancellation::None)
-                .map_err(|error| error.into_layout_error())?;
-            let scope = PreparedPlacementScope::from_view(&arena, view, None, Some(input))?;
-            Ok(MeasuredLocalComponent {
-                view,
-                optimizer,
-                prepared: scope,
-                initialized: (grid, by_graph_distance),
-            })
-        })
-        .collect::<Result<_, Error>>()?;
-    Ok((arena, scopes, guard))
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CommonUncleScope {
-    container: Option<i64>,
-    groups: Vec<(i64, Vec<i64>)>,
-}
-
-/// Captures ordered common-uncle groups as supplied to local orthogonal placement.
-///
-/// # Errors
-/// Returns invalid measurements or incompatible source scope ownership.
-pub fn common_uncle_scope_checkpoints(input: &Graph) -> Result<impl Serialize, Error> {
-    let mut arena = GraphArena::from_layout_graph(LayoutGraph::translate(input)?);
-    let root = arena.root();
-    let mut scopes = Vec::new();
-    visit_child_views(
-        &mut arena,
-        root,
-        Cancellation::None,
-        |_, _, _| {},
-        |arena, scope, step| {
-            if let PlacementStep::Local {
-                view,
-                place_orthogonally: true,
-                ..
-            } = step
-            {
-                let id = |slot: usize| arena.ordered_graph.nodes[slot].id;
-                let mut groups: Vec<_> = arena
-                    .view(view)
-                    .nodes
-                    .iter()
-                    .filter_map(|&node| {
-                        let members = arena.common_uncle_siblings(view, node)?;
-                        Some((id(node), members.iter().copied().map(id).collect()))
-                    })
-                    .collect();
-                groups.sort_unstable_by_key(|(node, _)| *node);
-                scopes.push(CommonUncleScope {
-                    container: scope.root.map(id),
-                    groups,
-                });
-            }
-            Ok(())
-        },
-    )
-    .map_err(VisitError::into_layout_error)?;
-    scopes.retain(|scope| !scope.groups.is_empty());
-    scopes.sort_unstable_by_key(|scope| scope.container);
-    Ok(scopes)
-}
-
 fn kernel_shape(shape: Shape) -> &'static str {
     match shape {
         Shape::Square => "rect",
@@ -438,6 +317,7 @@ fn kernel_shape(shape: Shape) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout_graph::LayoutGraph;
 
     #[test]
     fn local_bindings_follow_view_order_but_obstacles_follow_owned_siblings() {

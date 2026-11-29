@@ -1052,7 +1052,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             let Measurement { graph, seed } = serde_json::from_reader(input)?;
             let checkpoints =
-                ferrigura_tala::sizeless::source::orthogonal_checkpoints_from_measurements(
+                ferrigura_tala::source_engine::orthogonal_checkpoints_from_measurements(
                     &graph, seed,
                 )?;
             serde_json::to_writer(output, &checkpoints)?;
