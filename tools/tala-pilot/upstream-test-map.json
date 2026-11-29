@@ -1775,6 +1775,9 @@
   "internal/placement/optimizer_unoccupied_test.go#TestSwapSearchAfterMoveMatchesFresh": [
     "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::sized_move::sized_swap::source_swap_search_after_move_matches_pinned_fresh"
   ],
+  "internal/placement/moves_guard_test.go#TestCompactionMoveCancellationAndPanicRestoreExactState": [
+    "layout_graph::source_views::compaction::regular::tests::original_compaction_move_cancel_and_unwind_restore_all_positions_and_cost_cache"
+  ],
   "internal/placement/moves_guard_test.go#TestMoveNodeToBestPreservesGuardCancellationLocation": [
     "layout_graph::source_views::compaction::regular::tests::cancellation::source_move_keeps_work_guard_cancellation_location"
   ],

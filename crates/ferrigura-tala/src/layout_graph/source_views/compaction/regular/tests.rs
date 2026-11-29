@@ -290,3 +290,132 @@ fn source_compaction_subgraph_snapshot_cancellation_restores_positions_and_costs
 }
 
 mod cancellation;
+
+thread_local! {
+    static CAPTURE_MOVE_START: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static STARTING_MOVE: std::cell::RefCell<Option<Vec<[u64; 4]>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn observe_move_start(arena: &GraphArena) {
+    if CAPTURE_MOVE_START.get() {
+        STARTING_MOVE.with_borrow_mut(|start| {
+            start.get_or_insert_with(|| geometry(arena));
+        });
+    }
+}
+
+struct MoveObservation;
+
+impl MoveObservation {
+    fn new() -> Self {
+        assert!(!CAPTURE_MOVE_START.replace(true));
+        Self
+    }
+}
+
+impl Drop for MoveObservation {
+    fn drop(&mut self) {
+        CAPTURE_MOVE_START.set(false);
+        STARTING_MOVE.with_borrow_mut(|start| *start = None);
+    }
+}
+
+#[test]
+fn original_compaction_move_cancel_and_unwind_restore_all_positions_and_cost_cache() {
+    use crate::limits::{CancelReason, WorkError, WorkErrorKind};
+    use std::cell::Cell;
+
+    const CACHE_KEY: u64 = 0x43;
+    const CACHE_COST: f64 = 789.75;
+    const PANIC: &str = "compaction move mutation probe";
+
+    fn emit(case: &str, boundary: &str, arena: &GraphArena) {
+        for (record, state) in arena.ordered_graph.nodes.iter().zip(&arena.node_state) {
+            let point = state.top_left.unwrap();
+            println!(
+                "FERRIGURA_COMPACTION_MOVE {case} {boundary} {} {:016x} {:016x}",
+                record.id,
+                point.x.to_bits(),
+                point.y.to_bits()
+            );
+        }
+    }
+
+    for case in ["cancellation", "panic"] {
+        let mut arena = fixture();
+        let view = arena.root();
+        let identity = |arena: &GraphArena| {
+            arena
+                .node_state
+                .iter()
+                .map(|state| {
+                    (
+                        state.top_left.as_ref().map(std::ptr::from_ref),
+                        state.position_identity,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = (geometry(&arena), identity(&arena));
+        let costs = arena.view(view).routing_costs;
+        arena
+            .view_mut(view)
+            .edge_length_cache
+            .insert(CACHE_KEY, CACHE_COST);
+        let work = MoveObservation::new();
+        let observed = Cell::new(false);
+        let score_cancelled_at_source = Cell::new(false);
+        let recovered = catch_unwind(AssertUnwindSafe(|| {
+            arena.compact_source_layout_axis(
+                view,
+                OPTIONS,
+                Cancellation::None,
+                &mut |arena: &mut GraphArena,
+                      request: CompactionScoreRequest<'_>,
+                      cancellation: Cancellation<'_>| {
+                    let moved = STARTING_MOVE.with_borrow(|before| {
+                        before
+                            .as_ref()
+                            .is_some_and(|before| *before != geometry(arena))
+                    });
+                    if !moved || !matches!(request.cost, CompactionCost::NodeEdgeLength { .. }) {
+                        return arena.score_source_compaction(request, cancellation);
+                    }
+                    observed.set(true);
+                    emit(case, "trial", arena);
+                    let fail = || {
+                        if case == "panic" {
+                            std::panic::panic_any(PANIC);
+                        }
+                        Some(CancelReason::Cancelled)
+                    };
+                    let result = arena.score_source_compaction(request, Cancellation::Poll(&fail));
+                    score_cancelled_at_source.set(matches!(
+                        result,
+                        Err(GuardedOptimizerError::Scoring(WorkError {
+                            location: "EdgeLength",
+                            kind: WorkErrorKind::Cancelled(CancelReason::Cancelled),
+                        }))
+                    ));
+                    result
+                },
+            )
+        }));
+        assert!(observed.get());
+        if case == "panic" {
+            assert_eq!(recovered.unwrap_err().downcast_ref::<&str>(), Some(&PANIC));
+        } else {
+            assert_eq!(recovered.unwrap(), Err(Error::Cancelled));
+            assert!(score_cancelled_at_source.get());
+        }
+        assert_eq!((geometry(&arena), identity(&arena)), before);
+        assert_eq!(arena.view(view).routing_costs, costs);
+        assert_eq!(arena.view(view).edge_length_cache.len(), 1);
+        assert_eq!(
+            arena.view(view).edge_length_cache.get(&CACHE_KEY),
+            Some(CACHE_COST)
+        );
+        emit(case, "restored", &arena);
+        drop(work);
+    }
+}

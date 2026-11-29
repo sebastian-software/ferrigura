@@ -147,6 +147,8 @@ impl GraphArena {
         work: &mut OptimizationWorkGuard<'_>,
         score: &mut dyn ScoreCompaction,
     ) -> Result<bool, GuardedOptimizerError> {
+        #[cfg(test)]
+        tests::observe_move_start(self);
         work.finish()?;
         let cell = self.view(view).cell_size;
         let sized = sweep.geometry.include_sizes;

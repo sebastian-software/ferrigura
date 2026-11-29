@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func emitFerriguraCompactionMoveRollback(panicCase bool, boundary string, graph *layoutgraph.Graph) {
+	name := "cancellation"
+	if panicCase {
+		name = "panic"
+	}
+	for _, node := range graph.Nodes {
+		fmt.Printf("FERRIGURA_COMPACTION_MOVE %s %s %d %016x %016x\n", name, boundary, node.ID,
+			math.Float64bits(node.TopLeft.X), math.Float64bits(node.TopLeft.Y))
+	}
+}
