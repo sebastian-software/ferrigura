@@ -32,17 +32,23 @@ try {
     .replace(candidate, candidate.replace('return nil', 'sourceClusterFlipCandidate(ctx, c, tryCenter)\n\t\t\treturn nil')));
   await writeFile(overlay, JSON.stringify({ Replace: { [original]: fork, [join(root, path, 'pilot_cluster_flip_test.go')]: trace } }));
   const go = spawnSync('go', [
-    'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', values['stage-oracle'] ? '^TestPilotSourceClusterFlip(Stages)?$' : '^TestPilotSourceClusterFlip$', '-v', `./${path}`,
+    'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceClusterFlip(Stages)?$', '-v', `./${path}`,
   ], { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   if (go.error) throw go.error;
   const observed = go.stdout;
   assert.equal(go.status, 0, `${go.stderr}${observed.split('\n').filter((line) => !line.startsWith('TALA_SOURCE_CLUSTER')).join('\n')}`);
+  const stagePrefix = 'TALA_SOURCE_CLUSTER_FLIP_STAGE ';
+  const stageCases = observed.split('\n').flatMap((line) => (line.startsWith(stagePrefix) ? [JSON.parse(line.slice(stagePrefix.length))] : []));
+  assert.equal(stageCases.length, 440);
   if (values['stage-oracle']) {
-    const prefix = 'TALA_SOURCE_CLUSTER_FLIP_STAGE ';
-    const stageCases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-    assert(stageCases.length > 100);
     await writeFile(resolve(values['stage-oracle']), `${JSON.stringify(stageCases)}\n`);
-    console.log(`${stageCases.length} pinned Go cluster stage receipts.`);
+  }
+  const stage = JSON.parse(execFileSync(resolve(values.rust), ['--source-cluster-flip-stage'], {
+    ...options, input: JSON.stringify(stageCases.map(({ input }) => input)),
+  }));
+  assert.equal(stage.length, stageCases.length);
+  for (const [index, { name, expected }] of stageCases.entries()) {
+    assert.deepEqual(stage[index], expected, name);
   }
   const prefix = 'TALA_SOURCE_CLUSTER_FLIP ';
   const cases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
@@ -56,6 +62,7 @@ try {
   }
   const candidates = cases.reduce((total, { expected }) => total + expected.candidates.length, 0);
   console.log(`${cases.length} source cluster votes and ${candidates} requested flip geometries matched Go.`);
+  console.log(`${stageCases.length} completed source cluster flip outcomes matched Go geometry, work, polls and rollback.`);
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

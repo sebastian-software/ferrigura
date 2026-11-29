@@ -4,12 +4,12 @@
 
 use std::collections::HashSet;
 
-use super::{ClusterId, GraphArena, ViewId};
+use super::{ClusterId, GraphArena, PlacementCandidate, PlacementTransactionOptions, ViewId};
 use crate::layout_graph::{
     geometry::{go_max, go_min, interval_gap},
     leaf_clusters::{Arrangement, NODE_GAP},
 };
-use crate::limits::{WorkError, WorkGuard};
+use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::placement::fixed_bounding_box_values;
 use crate::quality::Box;
 use crate::{Error, Point};
@@ -105,6 +105,34 @@ impl GraphArena {
             owner: record.owner.ok_or(Error::InvalidGraph)?,
             original_size: [body.width, body.height],
         }))
+    }
+
+    /// Runs the local-placement flip-only variant with the shared request guard.
+    pub(crate) fn optimize_cluster_flip(
+        &mut self,
+        cluster: ClusterId,
+        cancellation: Cancellation<'_>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<bool, Error> {
+        let Some(request) = self.prepare_cluster_flip(cluster, work)? else {
+            return Ok(false);
+        };
+        let options = PlacementTransactionOptions {
+            affect_containers: true,
+            ..PlacementTransactionOptions::default()
+        };
+        let mut transaction = self.begin_placement_transaction(request.owner, options, work)?;
+        for center in [true, false] {
+            let outcome = transaction.commit(self, cancellation, work, |arena, _| {
+                arena.apply_cluster_flip(cluster, request.original_size, center)?;
+                Ok(PlacementCandidate::Accepted)
+            })?;
+            if outcome == PlacementCandidate::Accepted {
+                transaction.update_state(self, work)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Applies the source transaction operation's candidate. The caller owns

@@ -2,13 +2,14 @@
 // Live-Go checkpoint for the OptimizeCluster placement vote and flip operation.
 
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 
 use super::super::{
     ClusterId, ClusterView, GraphArena, SourceEdgeAbduction,
     combine::proof::CombineSubgraphScenario,
 };
 use crate::layout_graph::leaf_clusters::Arrangement;
-use crate::limits::{Cancellation, WorkGuard};
+use crate::limits::{CancelReason, Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point};
 
 #[derive(Deserialize)]
@@ -37,6 +38,25 @@ pub struct ClusterFlipScenario {
     fixed_size: bool,
     abductions: Vec<CandidateAbduction>,
     center_trials: Vec<bool>,
+}
+
+/// Positioned cluster and a bound on its inherited placement-transaction guard.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterFlipStageScenario {
+    fixture: ClusterFlipScenario,
+    limit: i64,
+    cancel_at: usize,
+}
+
+#[derive(Serialize)]
+struct StageObservation {
+    status: &'static str,
+    changed: bool,
+    polls: usize,
+    used: i64,
+    #[serde(rename = "final")]
+    final_geometry: CandidateState,
 }
 
 #[derive(Serialize)]
@@ -143,26 +163,7 @@ impl ClusterFlipScenario {
                     .prepare_cluster_flip(cluster, &mut work)?
                     .ok_or(Error::InvalidGraph)?;
                 arena.apply_cluster_flip(cluster, request.original_size, center)?;
-                let state = &arena.cluster_records[cluster.0];
-                let nodes = arena
-                    .ordered_graph
-                    .nodes
-                    .iter()
-                    .zip(&arena.node_state)
-                    .map(|(body, state)| {
-                        let [x, y] = state
-                            .top_left
-                            .map(|Point { x, y }| [Some(bits(x)), Some(bits(y))])
-                            .unwrap_or_default();
-                        [x, y, Some(bits(body.width)), Some(bits(body.height))]
-                    })
-                    .collect();
-                Ok(CandidateState {
-                    arrangement: state.arrangement,
-                    desired: state.desired_arrangement,
-                    padding: bits(state.padding),
-                    nodes,
-                })
+                Ok(CandidateState::capture(&arena, cluster))
             })
             .collect::<Result<_, Error>>()?;
         let owner = requested.map_or(self.owner, |request| request.owner.0);
@@ -172,6 +173,65 @@ impl ClusterFlipScenario {
             desired,
             requests_flip: requested.is_some(),
             candidates,
+        })
+    }
+}
+
+impl CandidateState {
+    fn capture(arena: &GraphArena, cluster: ClusterId) -> Self {
+        let state = &arena.cluster_records[cluster.0];
+        let nodes = arena
+            .ordered_graph
+            .nodes
+            .iter()
+            .zip(&arena.node_state)
+            .map(|(body, state)| {
+                let [x, y] = state
+                    .top_left
+                    .map(|Point { x, y }| [Some(bits(x)), Some(bits(y))])
+                    .unwrap_or_default();
+                [x, y, Some(bits(body.width)), Some(bits(body.height))]
+            })
+            .collect();
+        Self {
+            arrangement: state.arrangement,
+            desired: state.desired_arrangement,
+            padding: bits(state.padding),
+            nodes,
+        }
+    }
+}
+
+impl ClusterFlipStageScenario {
+    fn observe(self) -> Result<StageObservation, Error> {
+        let (mut arena, cluster) = self.fixture.arena()?;
+        let polls = Cell::new(0);
+        let poll = || {
+            let current = polls.get() + 1;
+            polls.set(current);
+            (self.cancel_at > 0 && current >= self.cancel_at).then_some(CancelReason::Cancelled)
+        };
+        let cancellation = Cancellation::Poll(&poll);
+        let (result, used) =
+            match WorkGuard::new(cancellation, "AutolayoutTransactions", self.limit) {
+                Ok(mut work) => {
+                    let result = arena.optimize_cluster_flip(cluster, cancellation, &mut work);
+                    (result, work.used())
+                }
+                Err(error) => (Err(WorkError::into_layout_error(error)), 0),
+            };
+        let (status, changed) = match result {
+            Ok(changed) => ("ok", changed),
+            Err(Error::Cancelled) => ("cancelled", false),
+            Err(Error::WorkLimit) => ("workLimit", false),
+            Err(_) => ("invalid", false),
+        };
+        Ok(StageObservation {
+            status,
+            changed,
+            polls: polls.get(),
+            used,
+            final_geometry: CandidateState::capture(&arena, cluster),
         })
     }
 }
@@ -196,5 +256,17 @@ pub fn cluster_flip_checkpoints(
     scenarios
         .into_iter()
         .map(ClusterFlipScenario::observe)
+        .collect::<Result<Vec<_>, _>>()
+}
+
+/// Captures final geometry and inherited guard accounting of local cluster flips.
+/// # Errors
+/// Returns an error for malformed fixture records.
+pub fn cluster_flip_stage_checkpoints(
+    scenarios: Vec<ClusterFlipStageScenario>,
+) -> Result<impl Serialize, Error> {
+    scenarios
+        .into_iter()
+        .map(ClusterFlipStageScenario::observe)
         .collect::<Result<Vec<_>, _>>()
 }

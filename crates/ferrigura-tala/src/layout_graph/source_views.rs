@@ -18,7 +18,10 @@ pub(super) mod cluster_discovery;
 pub(super) mod cluster_formation;
 mod cluster_lifecycle;
 mod cluster_optimization;
-pub use cluster_optimization::proof::{ClusterFlipScenario, cluster_flip_checkpoints};
+pub use cluster_optimization::proof::{
+    ClusterFlipScenario, ClusterFlipStageScenario, cluster_flip_checkpoints,
+    cluster_flip_stage_checkpoints,
+};
 mod container_padding;
 mod decorations;
 mod frame_fit;

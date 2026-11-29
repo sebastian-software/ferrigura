@@ -348,9 +348,9 @@ func (ctx *clusterFlipStageContext) Err() error {
 	return nil
 }
 
-func traceClusterFlipStage(t *testing.T, name string, fixture optimizeClustersFixture, limit int64, cancelAt int) (clusterFlipStageOutput, bool) {
+func traceClusterFlipStage(t *testing.T, name string, fixture optimizeClustersFixture, limit int64, cancelAt int, views ...*layoutgraph.Graph) (clusterFlipStageOutput, bool) {
 	t.Helper()
-	input, _ := clusterFlipPreparedInput(fixture, nil)
+	input, _ := clusterFlipPreparedInput(fixture, views)
 	initial := observeClusterFlipGeometry(fixture.cluster, fixture.nodes)
 	ctx := &clusterFlipStageContext{Context: context.Background(), cluster: fixture.cluster, initial: initial.Arrangement, cancelAt: cancelAt}
 	guard, err := limits.NewWorkGuard(ctx, "AutolayoutTransactions", limit)
@@ -389,7 +389,7 @@ func traceClusterFlipStage(t *testing.T, name string, fixture optimizeClustersFi
 }
 
 func TestPilotSourceClusterFlipStages(t *testing.T) {
-	for variant := 0; variant < 5; variant++ {
+	for variant := 0; variant < 6; variant++ {
 		fresh := func() optimizeClustersFixture {
 			_, fixtures := newOptimizeClustersFixtures(1)
 			f := fixtures[0]
@@ -422,13 +422,25 @@ func TestPilotSourceClusterFlipStages(t *testing.T) {
 			}
 			return f
 		}
-		full, _ := traceClusterFlipStage(t, fmt.Sprintf("stage-%d-unbounded", variant), fresh(), limits.MaxTransactionWorkUnits, 0)
+		run := func(name string, limit int64, cancelAt int) (clusterFlipStageOutput, bool) {
+			f := fresh()
+			if variant == 5 {
+				local := layoutgraph.NewGraph()
+				local.CopyEntitiesFrom(f.graph)
+				local.AddNodeUnchecked(f.nodes[1])
+				local.AddNodeUnchecked(f.cluster.Vessel)
+				layoutgraph.Nodes(local.Nodes).SetGraphReference(local)
+				return traceClusterFlipStage(t, name, f, limit, cancelAt, local)
+			}
+			return traceClusterFlipStage(t, name, f, limit, cancelAt)
+		}
+		full, _ := run(fmt.Sprintf("stage-%d-unbounded", variant), limits.MaxTransactionWorkUnits, 0)
 		if full.Changed != (variant != 2 && variant != 3) || full.Used <= 0 || full.Polls <= 2 {
 			t.Fatalf("unexpected variant %d result: %+v", variant, full)
 		}
 		sawMidCancel := false
 		for poll := 1; poll <= full.Polls+1; poll++ {
-			out, seen := traceClusterFlipStage(t, fmt.Sprintf("stage-%d-poll-%d", variant, poll), fresh(), limits.MaxTransactionWorkUnits, poll)
+			out, seen := run(fmt.Sprintf("stage-%d-poll-%d", variant, poll), limits.MaxTransactionWorkUnits, poll)
 			sawMidCancel = sawMidCancel || seen && out.Status == "cancelled"
 			if poll <= full.Polls && out.Status != "cancelled" {
 				t.Fatalf("variant %d did not cancel at poll %d", variant, poll)
@@ -438,7 +450,7 @@ func TestPilotSourceClusterFlipStages(t *testing.T) {
 			t.Fatalf("variant %d never cancelled after a candidate mutation", variant)
 		}
 		for _, limit := range []int64{0, 1, full.Used / 2, full.Used - 1, full.Used, full.Used + 1} {
-			traceClusterFlipStage(t, fmt.Sprintf("stage-%d-limit-%d", variant, limit), fresh(), limit, 0)
+			run(fmt.Sprintf("stage-%d-limit-%d", variant, limit), limit, 0)
 		}
 	}
 	for _, poll := range []int{0, 1, 2, 3} {
