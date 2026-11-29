@@ -11,6 +11,14 @@ const exclusiveGraphExpected = /expected `&mut GraphArena`, found `Option<_>`/;
 const workGuardExpected = /expected `&mut WorkGuard<'_>`, found `Option<_>`/;
 const point = 'crate::Point { x: 0.0, y: 0.0 }';
 
+
+const sourceViews = 'crate::layout_graph::source_views';
+const horizontalAxis = `${sourceViews}::CompactionAxis::Horizontal`;
+const forwardGap = `${sourceViews}::GapDirection::Forward`;
+const reduceGap = (axis, direction) => (
+  `arena.reduce_source_gap(0, ${sourceViews}::GapReduction { axis: ${axis}, direction: ${direction}, recover_symmetry: false }, Cancellation::None, work)`
+);
+
 const cases = {
   // These are the two stale backing patterns found by D2's Go source scan.
   source_evaluation_order: [
@@ -27,6 +35,34 @@ const cases = {
       invalid: 'arena.ordered_graph.roots.push({ arena.compute_cell_size(view); 0 })',
       code: 'E0499',
       reason: /cannot borrow .* as mutable more than once at a time/,
+    },
+  ],
+  source_compaction_options: [
+    {
+      owner: 'lib.rs',
+      valid: 'arena.compact_source_transition(view, crate::layout_graph::source_views::CompactionAxis::Horizontal, false, 1.0, Cancellation::None)',
+      invalid: 'arena.compact_source_transition(view, None, false, 1.0, Cancellation::None)',
+      reason: /expected `CompactionAxis`, found `Option<_>`/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: 'arena.compact_source_transition(view, crate::layout_graph::source_views::CompactionAxis::Horizontal, false, 1.0, Cancellation::None)',
+      invalid: 'arena.compact_source_transition(view, crate::layout_graph::source_views::CompactionAxis::Horizontal, false, None, Cancellation::None)',
+      reason: /expected `f64`, found `Option<_>`/,
+    },
+  ],
+  source_gap_options: [
+    {
+      owner: 'lib.rs',
+      valid: reduceGap(horizontalAxis, forwardGap),
+      invalid: reduceGap('None', forwardGap),
+      reason: /expected `CompactionAxis`, found `Option<_>`/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: reduceGap(horizontalAxis, forwardGap),
+      invalid: reduceGap(horizontalAxis, 'None'),
+      reason: /expected `GapDirection`, found `Option<_>`/,
     },
   ],
   source_join_guarded_inputs: [

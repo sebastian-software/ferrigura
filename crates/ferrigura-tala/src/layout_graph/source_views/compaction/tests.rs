@@ -282,3 +282,27 @@ fn visibility_shift_keeps_source_equal_cost_geometry() {
     assert_eq!(actual["shifted"], false);
     assert_eq!(actual, case.expected.json());
 }
+
+#[test]
+fn compaction_rejects_invalid_factors_before_inspecting_the_graph() {
+    use crate::layout_graph::source_views::tests::arena;
+    use crate::limits::Cancellation;
+
+    let mut graph = arena(1, &[]);
+    let root = graph.root();
+    let before = graph.node_state[0].top_left;
+    let never_inspect = || panic!("an invalid factor must fail before the first graph poll");
+    for factor in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            graph.compact_source_transition(
+                root,
+                CompactionAxis::Horizontal,
+                true,
+                factor,
+                Cancellation::Poll(&never_inspect)
+            ),
+            Err(crate::Error::InvalidGraph)
+        );
+        assert_eq!(graph.node_state[0].top_left, before);
+    }
+}
