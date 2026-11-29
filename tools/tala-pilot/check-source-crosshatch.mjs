@@ -72,6 +72,16 @@ try {
   assert.equal(go.status, 0, `${go.stderr}${go.stdout.split('\n').filter((line) => !line.startsWith(prefix)).join('\n')}`);
   const cases = go.stdout.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
   assert(cases.length > 40, `No direct source ${name} comparisons found.`);
+  if (values.stage === 'balance') {
+    const fixture = new URL(
+      '../../crates/ferrigura-tala/src/layout_graph/source_views/route_stage/proof/balance-order.json',
+      import.meta.url,
+    );
+    assert.deepEqual(
+      cases.filter(({ name }) => name.startsWith('TestBalanceEdgeSegmentsPreservesContainerRouteOrder/')),
+      JSON.parse(await readFile(fixture, 'utf8')),
+    );
+  }
   const stringify = (value) => JSON.stringify(value, (_, raw) => Object.is(raw, -0) ? JSON.rawJSON('-0.0') : raw);
   if (values.oracle) await writeFile(resolve(values.oracle), `${stringify(cases)}\n`);
   const rust = execFileSync(resolve(values.rust), [`--source-${values.stage}`], { ...options, input: stringify(cases.map(({ input }) => input)), stdio: ['pipe', 'pipe', 'pipe'] });

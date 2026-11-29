@@ -2266,6 +2266,9 @@
   "internal/quality/scoring_test.go#TestScoreExistingLabelPlacementsCanceledBeforeWork": [
     "quality::tests::score_existing_label_placements_canceled_before_work"
   ],
+  "internal/routing/balance_order_test.go#TestBalanceEdgeSegmentsPreservesContainerRouteOrder": [
+    "layout_graph::source_views::route_stage::proof::balance_order::source_balance_preserves_container_route_order_and_improves_lane"
+  ],
   "internal/routing/balance_order_test.go#TestBalanceEdgeSegmentsStillUncrossesDifferentRanges": [
     "balance::tests::balance_edge_segments_still_uncrosses_different_ranges"
   ],

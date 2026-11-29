@@ -15,6 +15,9 @@ use crate::layout_graph::source_views::{
 use crate::limits::{CancelReason, Cancellation};
 use crate::{Error, Point};
 
+#[cfg(test)]
+mod balance_order;
+
 /// Positioned live graph and route-stage work and cancellation witness.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
