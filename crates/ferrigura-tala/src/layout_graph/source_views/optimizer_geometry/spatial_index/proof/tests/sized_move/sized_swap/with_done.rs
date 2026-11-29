@@ -164,3 +164,5 @@ fn row_graph(rng: &mut GoRand, count: usize, gap: f64) -> GraphArena {
     }
     graph
 }
+
+mod current_records;
