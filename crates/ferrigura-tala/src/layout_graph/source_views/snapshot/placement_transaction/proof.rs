@@ -152,7 +152,7 @@ pub fn placement_transaction_checkpoint(
                         transaction
                             .order
                             .iter()
-                            .all(|&node| transaction.geometry.body(node).is_some())
+                            .all(|&node| transaction.geometry.body(&arena, node).is_some())
                     );
                     debug_assert_eq!(transaction.view, view);
                     for trial in input.trials {

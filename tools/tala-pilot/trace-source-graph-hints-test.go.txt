@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func observeSourceGraphHints(kind string, fields ...any) {
+	row := make([]any, 1, len(fields)+1)
+	row[0] = kind
+	row = append(row, fields...)
+	data, err := json.Marshal(row)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_SOURCE_GRAPH_HINTS %s\n", data)
+}
+
+func observeSourceSnapshotSlotTrial(trial, set int, copied *Node, slots []int) {
+	observed := make([]*int, len(slots))
+	for index, slot := range slots {
+		if slot >= 0 {
+			observed[index] = &slot
+		}
+	}
+	observeSourceGraphHints("snapshot slots", trial, set, copied.ID-1, observed)
+}

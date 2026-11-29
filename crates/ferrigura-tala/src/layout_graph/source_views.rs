@@ -2,7 +2,10 @@
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node,subgraph_access}.go.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicI32, Ordering},
+};
 
 use serde::Deserialize;
 
@@ -192,8 +195,28 @@ pub(crate) struct GraphArena {
     tables: GraphTables,
 }
 
+#[derive(Default)]
+pub(crate) struct SlotHint(AtomicI32);
+
+impl SlotHint {
+    fn get(&self) -> i32 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    fn set(&self, slot: i32) {
+        self.0.store(slot, Ordering::Relaxed);
+    }
+}
+
+impl Clone for SlotHint {
+    fn clone(&self) -> Self {
+        Self(AtomicI32::new(self.get()))
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct NodeState {
+    pub(crate) snapshot_slot: SlotHint,
     pub(crate) graph: Option<ViewId>,
     pub(crate) top_left: Option<Point>,
     pub(crate) position_identity: u64,

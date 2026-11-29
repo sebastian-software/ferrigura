@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use super::rollback::{copy_slice, stage};
+use super::slots::SnapshotSlots;
 use super::{ClusterId, GraphArena, SnapshotError, TreeId, ViewId};
 use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::layout_graph::source_views::{
@@ -22,7 +23,7 @@ pub(in crate::layout_graph::source_views) struct GeometryState {
 }
 
 pub(super) struct GeometryValues {
-    nodes: HashMap<usize, BodyGeometry>,
+    nodes: SnapshotSlots,
     clusters: Vec<ClusterGeometry>,
     trees: Vec<(TreeId, Option<Direction>)>,
     pub(super) has_fixed_top_left: bool,
@@ -303,10 +304,12 @@ impl GeometryValues {
         work.finish()?;
         work.finish()?;
 
-        let nodes = nodes
-            .into_iter()
-            .map(|slot| (slot, BodyGeometry::capture(arena, slot)))
-            .collect();
+        let mut geometry = SnapshotSlots::with_capacity(nodes.len());
+        for node in nodes {
+            if !geometry.recorded_during_capture(arena, node) {
+                geometry.add(arena, node);
+            }
+        }
         let clusters = arena
             .clusters(view)
             .values()
@@ -314,7 +317,7 @@ impl GeometryValues {
             .collect();
 
         Ok(Self {
-            nodes,
+            nodes: geometry,
             clusters,
             trees,
             has_fixed_top_left,
@@ -326,22 +329,21 @@ impl GeometryValues {
         self.nodes.len()
     }
 
-    pub(super) fn body(&self, slot: usize) -> Option<BodyGeometry> {
-        self.nodes.get(&slot).copied()
+    pub(super) fn body(&self, arena: &GraphArena, slot: usize) -> Option<BodyGeometry> {
+        self.nodes.lookup(arena, Some(slot))
     }
 
     pub(super) fn owns_top_left(&self, arena: &GraphArena, node: usize) -> bool {
         arena.node_state[node].position_alias().is_none_or(|alias| {
-            !self
-                .nodes
-                .keys()
-                .any(|&slot| slot != node && arena.node_state[slot].position_alias() == Some(alias))
+            !self.nodes.entries().iter().any(|&(slot, _)| {
+                slot != node && arena.node_state[slot].position_alias() == Some(alias)
+            })
         })
     }
 
     pub(super) fn restore(&self, arena: &mut GraphArena) {
         let mut restored_aliases = HashMap::new();
-        for (&slot, node) in &self.nodes {
+        for &(slot, node) in self.nodes.entries() {
             let state = &mut arena.node_state[slot];
             state.top_left = node.origin;
             state.position_identity = node.position_identity;
@@ -376,7 +378,7 @@ impl GeometryValues {
 }
 
 impl BodyGeometry {
-    fn capture(arena: &GraphArena, slot: usize) -> Self {
+    pub(super) fn capture(arena: &GraphArena, slot: usize) -> Self {
         let node = &arena.ordered_graph.nodes[slot];
         let state = &arena.node_state[slot];
         Self {

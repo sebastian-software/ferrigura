@@ -16,6 +16,7 @@ mod positions;
 pub(crate) use ownership::NodeGraphOwnershipSnapshot;
 pub(crate) use positions::SourcePositionSnapshot;
 mod rollback;
+mod slots;
 
 #[cfg(test)]
 mod charge_tests;

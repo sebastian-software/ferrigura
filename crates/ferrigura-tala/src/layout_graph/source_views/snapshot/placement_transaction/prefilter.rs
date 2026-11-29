@@ -27,7 +27,7 @@ impl PlacementTransaction {
         }
         let mut movers = HashMap::with_capacity(moving.len());
         for (&node, &point) in moving.iter().zip(positions) {
-            if self.geometry.body(node).is_none() || movers.insert(node, point).is_some() {
+            if self.geometry.body(arena, node).is_none() || movers.insert(node, point).is_some() {
                 return false;
             }
         }
@@ -56,7 +56,7 @@ impl PlacementTransaction {
                 width: record.width,
                 height: record.height,
             };
-            let prior = self.geometry.body(node).expect("validated mover");
+            let prior = self.geometry.body(arena, node).expect("validated mover");
             if !candidate.valid()
                 || prior.origin == Some(point)
                     && prior.width == candidate.width

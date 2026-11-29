@@ -290,7 +290,7 @@ impl PlacementTransaction {
             }
             let body = &arena.ordered_graph.nodes[node];
             let current = arena.node_state[node].top_left;
-            dirty.push(self.geometry.body(node).is_none_or(|before| {
+            dirty.push(self.geometry.body(arena, node).is_none_or(|before| {
                 before.origin != current
                     || before.width != body.width
                     || before.height != body.height
@@ -399,7 +399,7 @@ impl PlacementTransaction {
                 || (arena.ordered_graph.nodes[node].fixed_top_left.is_some()
                     && self
                         .geometry
-                        .body(node)
+                        .body(arena, node)
                         .and_then(|body| body.origin)
                         .unwrap_or(Point { x: 0.0, y: 0.0 })
                         != Point {
@@ -458,7 +458,7 @@ impl PlacementTransaction {
                 .get(other_index)
                 .is_some_and(|&indexed| {
                     indexed != node
-                        && self.geometry.body(indexed).is_some()
+                        && self.geometry.body(arena, indexed).is_some()
                         && exceptions.contains(&indexed)
                 });
             if indexed
