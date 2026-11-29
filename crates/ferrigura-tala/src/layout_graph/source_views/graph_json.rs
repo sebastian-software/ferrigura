@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/graphjson/codec.go.
+
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
+};
+
+use super::{GraphArena, ViewId, preflight::PreflightError};
+use crate::limits::{Cancellation, WorkError};
+
+mod decode;
+mod encode;
+mod preflight;
+pub(super) mod proof;
+mod wire;
+
+#[derive(Default)]
+pub(super) struct RecordMetadata {
+    nodes: HashMap<usize, NodeMetadata>,
+    edges: HashMap<usize, EdgeMetadata>,
+    tree_orientations: HashMap<usize, i64>,
+    hierarchy_levels: HashMap<(usize, usize), i64>,
+    cluster_arrangements: HashMap<usize, [String; 2]>,
+    direction_entries: HashMap<ViewId, HashSet<Option<usize>>>,
+}
+
+#[derive(Clone, Default)]
+struct NodeMetadata {
+    explicit_empty_d2_id: bool,
+    raw_font_size: Option<i64>,
+    raw_columns: Option<i64>,
+}
+
+#[derive(Clone, Default)]
+struct EdgeMetadata {
+    explicit_empty_d2_id: bool,
+    style: wire::Style,
+    endpoint_positions: [i8; 2],
+    unsupported_label_position: i8,
+    raw_columns: [Option<i64>; 2],
+    null_route_points: HashSet<usize>,
+}
+
+impl RecordMetadata {
+    pub(super) fn is_null_route_point(&self, edge: usize, point: usize) -> bool {
+        self.edges
+            .get(&edge)
+            .is_some_and(|record| record.null_route_points.contains(&point))
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum GraphJsonError {
+    Invalid(String),
+    Preflight(PreflightError),
+    Work(WorkError),
+    Json(serde_json::Error),
+}
+
+impl GraphJsonError {
+    fn invalid(message: impl Into<String>) -> Self {
+        Self::Invalid(message.into())
+    }
+}
+
+impl From<WorkError> for GraphJsonError {
+    fn from(error: WorkError) -> Self {
+        Self::Work(error)
+    }
+}
+
+impl fmt::Display for GraphJsonError {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(error) => out.write_str(error),
+            Self::Preflight(PreflightError::MissingRecord("edge route point")) => {
+                out.write_str("TALA engine topology contains nil edge route point")
+            }
+            Self::Preflight(error) => write!(out, "{error:?}"),
+            Self::Work(error) => error.fmt(out),
+            Self::Json(error) => {
+                let message = error.to_string();
+                if let Some(field) = message
+                    .strip_prefix("unknown field `")
+                    .and_then(|rest| rest.split('`').next())
+                {
+                    write!(out, "json: unknown field {field:?}")
+                } else {
+                    out.write_str(&message)
+                }
+            }
+        }
+    }
+}
+
+impl std::error::Error for GraphJsonError {}
+
+impl GraphArena {
+    /// Encodes a source view using pinned Go's graph ownership and wire references.
+    pub(crate) fn marshal_source_graph(
+        source: Option<(&Self, ViewId)>,
+        cancellation: Option<Cancellation<'_>>,
+    ) -> Result<Vec<u8>, GraphJsonError> {
+        let graph = encode::serialize(source, cancellation)?;
+        serde_json::to_vec(&graph).map_err(GraphJsonError::Json)
+    }
+}
+
+impl GraphArena {
+    /// Decodes the pinned Go graph wire format, publishing only on success.
+    pub(crate) fn unmarshal_source_graph(
+        data: &[u8],
+        destination: Option<&mut Self>,
+        cancellation: Option<Cancellation<'_>>,
+    ) -> Result<(), GraphJsonError> {
+        use serde::{Deserialize, de::IgnoredAny};
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut parser = serde_json::Deserializer::from_slice(data);
+            let graph =
+                Option::<wire::Graph>::deserialize(&mut parser).map_err(GraphJsonError::Json)?;
+            if parser.end().is_err() {
+                IgnoredAny::deserialize(&mut parser).map_err(GraphJsonError::Json)?;
+                return Err(GraphJsonError::invalid("graph JSON contains trailing data"));
+            }
+            decode::deserialize(graph.as_ref(), destination, cancellation)
+        }))
+        .unwrap_or_else(|_| {
+            Err(GraphJsonError::invalid(
+                "deserialize graph failed due to an internal invariant",
+            ))
+        })
+    }
+}

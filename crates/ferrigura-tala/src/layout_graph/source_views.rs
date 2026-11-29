@@ -36,8 +36,10 @@ mod dejitter;
 pub use dejitter::proof::{SourceDejitterScenario, source_dejitter_checkpoints};
 mod frame_fit;
 mod gap_normalization;
+mod graph_json;
 pub use gap_normalization::proof::{SourceGapScenario, source_gap_checkpoints};
 pub(crate) use gap_normalization::{GapDirection, GapReduction};
+pub use graph_json::proof::source_graph_json_checkpoints;
 mod shape_fit;
 pub(crate) use decorations::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE};
 mod coordinate_stages;
@@ -155,6 +157,7 @@ pub(crate) struct GraphArena {
     pub(crate) edge_route_metadata: HashMap<usize, EdgeRouteMetadata>,
     pub(crate) herd_records: Vec<HerdAssignment>,
     pub(crate) sequence_edge_facts: HashMap<usize, SequenceEdgeFacts>,
+    graph_json_metadata: graph_json::RecordMetadata,
     views: Vec<GraphView>,
     tables: GraphTables,
 }
@@ -434,6 +437,7 @@ impl GraphArena {
             edge_columns: HashMap::new(),
             edge_arrowheads: HashMap::new(),
             edge_route_metadata: HashMap::new(),
+            graph_json_metadata: graph_json::RecordMetadata::default(),
             views: Vec::new(),
             tables: GraphTables::default(),
         };

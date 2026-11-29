@@ -252,6 +252,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             let observed = ferrigura_tala::centered_branch_checkpoints(requests)?;
             serde_json::to_writer(output, &observed)?;
         }
+        Some("--source-graph-json") => {
+            let inputs = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_graph_json_checkpoints(inputs),
+            )?;
+        }
         Some("--source-align-axes") => {
             let inputs = serde_json::from_reader(input)?;
             serde_json::to_writer(

@@ -289,7 +289,10 @@ impl Inventory<'_, '_> {
                             .checked_add(points.capacity())
                             .filter(|&count| count <= MAX_POSITIONED_ROUTE_POINTS)
                             .ok_or(PreflightError::RoutePointLimit)?;
-                        for _ in points {
+                        for point in 0..points.len() {
+                            if arena.graph_json_metadata.is_null_route_point(index, point) {
+                                return Err(PreflightError::MissingRecord("edge route point"));
+                            }
                             self.guard.step()?;
                         }
                     }

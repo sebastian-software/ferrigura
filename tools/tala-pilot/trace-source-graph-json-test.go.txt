@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package graphjson
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+type graphCodecPoll struct {
+	context.Context
+	count, cancelAt int
+}
+
+func (ctx *graphCodecPoll) Err() error {
+	ctx.count++
+	if ctx.cancelAt > 0 && ctx.count >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func codecCheckpoint(t *testing.T, name, input string, cancelAt, encodeCancelAt int) (int, int) {
+	t.Helper()
+	decode := &graphCodecPoll{Context: context.Background(), cancelAt: cancelAt}
+	encode := &graphCodecPoll{Context: context.Background(), cancelAt: encodeCancelAt}
+	var graph layoutgraph.Graph
+	var result any
+	var failure any
+	status := "ok"
+	err := Unmarshal(decode, []byte(input), &graph)
+	if err == nil {
+		var data []byte
+		data, err = Marshal(encode, &graph)
+		if err == nil {
+			result = string(data)
+		}
+	}
+	if errors.Is(err, context.Canceled) {
+		status = "cancelled"
+	} else if err != nil {
+		status = "error"
+		failure = err.Error()
+	}
+	row := map[string]any{
+		"name":     name,
+		"input":    map[string]any{"data": input, "cancelAt": cancelAt, "encodeCancelAt": encodeCancelAt},
+		"expected": map[string]any{"status": status, "polls": decode.count, "encodePolls": encode.count, "result": result, "error": failure},
+	}
+	bytes, err := json.Marshal(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_GRAPH_JSON %s\n", bytes)
+	return decode.count, encode.count
+}
+
+func codecTree(depth int) string {
+	var text strings.Builder
+	text.WriteString(`{"nodes":[{"id":1}],"containers":{"0":[1]},"trees":{"1":[`)
+	for rank := 1; rank <= depth; rank++ {
+		fmt.Fprintf(&text, `{"Node":{"id":%d},"SentinelEdge":{"id":%d,"from":%d,"to":%d},"Orientation":%d,"Children":[`, rank+1, rank, rank, rank+1, rank%10)
+	}
+	text.WriteString(strings.Repeat(`]}`, depth))
+	text.WriteString(`]}}`)
+	return text.String()
+}
+
+func codecLongRoute() string {
+	var text strings.Builder
+	text.WriteString(`{"nodes":[{"id":1},{"id":2}],"edges":[{"id":5,"from":1,"to":2,"points":[`)
+	for i := 0; i < 1024; i++ {
+		if i > 0 {
+			text.WriteByte(',')
+		}
+		fmt.Fprintf(&text, `{"x":%d,"y":%d}`, i*2, i*3)
+	}
+	text.WriteString(`]}],"containers":{"0":[1,2]}}`)
+	return text.String()
+}
+
+func TestPilotSourceGraphJSON(t *testing.T) {
+	const data = `{
+		"nodes": [
+			{"id":2,"d2id":"","width":132,"height":41,"topLeft":{"x":-0,"y":2.75},"fixedTopLeft":{"x":-10.5,"y":1},"desiredWidth":128,"desiredHeight":40,"shapeType":"Table","numColumns":3,"fontSize":16,"is3D":true,"isMultiple":true,"isInvisible":true,"forceHierarchy":true,"nears":[1],"label":{"Text":"A <caption>","Position":"INSIDE_MIDDLE_CENTER","Width":19.25,"Height":13},"icon":{"Position":"BORDER_BOTTOM_RIGHT"},"stepPaint":{"order":2,"zIndex":-1,"opaque":true}},
+			{"id":1,"d2id":"group.\u2028leaf","width":11,"height":22,"shapeType":"Step","stepPaint":{"order":0}},
+			{"id":3,"shapeType":"Imaginary","fontSize":2147483648,"topLeft":null},
+			{"id":4,"shapeType":"Circle","numColumns":4}
+		],
+		"edges": [
+			{"id":-2,"originalId":0,"d2id":"test","from":2,"to":1,"points":[{"x":12.5,"y":2.1},{"x":2.75,"y":-0}],"minWidth":3,"minHeight":5,"labelPercentage":0.7,"label":{"Text":"body","Position":"BORDER_LEFT_MIDDLE","Width":4,"Height":3},"fromTableColumnIndex":2,"toTableColumnIndex":-1,"style":{"opacity":{"value":"0.03"},"stroke":{"value":"teal"},"fill":{"value":"ivory"},"fillPattern":{"value":"dots"},"strokeWidth":{"value":"3"},"strokeDash":{"value":"4"},"borderRadius":{"value":"8"},"shadow":{"value":"false"},"3d":{"value":"false"},"multiple":{"value":"false"},"font":{"value":"NY"},"fontSize":{"value":"10"},"fontColor":{"value":"azure"},"animated":{"value":"false"},"bold":{"value":"true"},"italic":{"value":"false"},"underline":{"value":"false"},"filled":{"value":"false"},"doubleBorder":{"value":"true"},"textTransform":{"value":"lowercase"}},"reversedForLayout":true,"keepExplicit":true,"sourceArrowhead":"diamond","targetArrowhead":"triangle","sourceArrowheadLabel":{"Text":"start","Position":"OUTSIDE_LEFT_TOP","Width":2,"Height":4},"targetArrowheadLabel":{"Text":"end","Position":"UNLOCKED_BOTTOM","Width":5,"Height":6}},
+			{"id":-1,"from":1,"to":2,"points":[],"sourceArrowhead":"none","targetArrowhead":"triangle"},
+			{"id":-3,"originalId":0,"from":4,"to":4,"isInvisible":true,"points":null}
+		],
+		"CellSize":13.75,"crossingCost":42.5,"turnCost":18,"nonCenterPortCost":0.01,
+		"containers":{"0":[3,1,4,2]},"directions":{"0":"down","1":"UNRECOGNIZED"},
+		"hubs":{"1":[2,4]},"hierarchies":[{"Levels":{"2":-1,"1":2}},{"Levels":{"4":8}}]
+	}`
+	const clustered = `{
+		"nodes":[{"id":1},{"id":2},{"id":3},{"id":4},{"id":5},{"id":6},{"id":7},{"id":8},{"id":50}],
+		"edges":[{"id":-2,"originalId":0,"from":50,"to":1},{"id":3,"from":4,"to":5},{"id":4,"from":7,"to":8}],
+		"containers":{"0":[1,2,3,4,5,6,7,8,50]},"clusters":{"50":{"Nodes":[2,3],"Arrangement":"Column","DesiredArrangement":"Row","Padding":11,"FixedSize":true,"EdgeAbductions":[{"Edge":-2,"OriginallyFromNode":2,"OriginallyToNode":1,"CurrentFromNode":50,"CurrentToNode":1}]},"51":{"Nodes":[4,5],"Arrangement":"Unknown","Padding":7}},
+		"clusterVessels":{"50":{"id":50},"51":{"id":51,"shapeType":"Square"}},
+		"sequences":{"52":{"Nodes":[7,8],"EdgeAbductions":[{"Edge":4,"OriginallyFromNode":7,"OriginallyToNode":8,"CurrentFromNode":0,"CurrentToNode":0}]}},
+		"sequenceVessels":{"52":{"id":52,"shapeType":"Square"}},
+		"isRootHierarchy":true
+	}`
+	const shared = `{"nodes":[{"id":1},{"id":2},{"id":3}],"edges":[{"id":-1,"originalId":0,"from":1,"to":2}],"containers":{"0":[1,2,3]},"trees":{"1":[{"Node":{"id":2},"SentinelEdge":{"id":-1,"originalId":0,"from":1,"to":2},"Orientation":4,"Children":[{"Node":{"id":4,"nears":[3]},"SentinelEdge":{"id":-2,"originalId":0,"from":2,"to":4},"Orientation":6}]}]}}`
+	const withEmpty = `{"nodes":null,"edges":null,"containers":null,"trees":null,"hubs":null}`
+	cases := []struct{ name, input string }{
+		{"empty", `{}`}, {"empty-explicit-nulls", withEmpty}, {"metadata-styles-geometry", data},
+		{"active-and-detached-groups", clustered}, {"shared-and-detached-tree-sentinels", shared},
+		{"maximum-tree-depth", codecTree(256)}, {"tree-depth-limit", codecTree(257)},
+		{"long-route", codecLongRoute()},
+		{"nil-route-point", `{"nodes":[{"id":1}],"edges":[{"id":2,"from":1,"to":1,"points":[null]}]}`},
+		{"missing-container", `{"nodes":[{"id":1}],"containers":{"2":[1]}}`},
+		{"missing-hub-spoke", `{"nodes":[{"id":1}],"hubs":{"1":[2]}}`},
+		{"missing-hierarchy-node", `{"hierarchies":[{"Levels":{"9":1}}]}`},
+		{"repeated-hierarchy-node", `{"nodes":[{"id":1}],"hierarchies":[{"Levels":{"1":0}},{"Levels":{"1":1}}]}`},
+		{"invalid-synthetic-positive", `{"nodes":[{"id":1}],"edges":[{"id":1,"originalId":0,"from":1,"to":1}]}`},
+		{"invalid-synthetic-real", `{"nodes":[{"id":1}],"edges":[{"id":-1,"originalId":7,"from":1,"to":1}]}`},
+		{"repeat-node", `{"nodes":[{"id":1},{"id":1}]}`},
+		{"repeat-edge", `{"nodes":[{"id":1}],"edges":[{"id":3,"from":1,"to":1},{"id":3,"from":1,"to":1}]}`},
+		{"reserved-node", `{"nodes":[{}]}`},
+		{"reserved-edge", `{"edges":[{}]}`},
+		{"missing-sequence-step", `{"nodes":[{"id":1},{"id":2}],"sequences":{"2":{"Nodes":[1]}}}`},
+		{"malformed-syntax", `{"nodes":`}, {"unknown-field", `{"obsolete":true}`},
+		{"nested-unknown-field", `{"nodes":[{"id":1,"obsolete":true}]}`},
+		{"trailing-data", `{} {}`}, {"null-root", `null`},
+	}
+	for _, test := range cases {
+		n, m := codecCheckpoint(t, test.name, test.input, 0, 0)
+		if n == 0 {
+			codecCheckpoint(t, test.name+"/cancel-before-parse", test.input, 1, 0)
+		}
+		if test.name == "metadata-styles-geometry" || test.name == "long-route" || test.name == "maximum-tree-depth" || test.name == "shared-and-detached-tree-sentinels" {
+			for _, stop := range []int{1, 2, 5, 10, n / 2, n - 1, n, n + 1} {
+				codecCheckpoint(t, fmt.Sprintf("%s/decode-%d", test.name, stop), test.input, stop, 0)
+			}
+			for _, stop := range []int{1, 2, 5, 10, m / 2, m - 1, m, m + 1} {
+				codecCheckpoint(t, fmt.Sprintf("%s/encode-%d", test.name, stop), test.input, 0, stop)
+			}
+		}
+	}
+}
