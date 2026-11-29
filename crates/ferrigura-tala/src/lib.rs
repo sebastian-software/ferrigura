@@ -26,6 +26,7 @@ mod graph_bounds;
 mod hierarchy_tests;
 #[doc(hidden)]
 pub mod initialize;
+mod invariant;
 #[doc(hidden)]
 pub mod labeling;
 #[doc(hidden)]

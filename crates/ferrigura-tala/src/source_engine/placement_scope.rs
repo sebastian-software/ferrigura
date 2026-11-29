@@ -241,10 +241,8 @@ pub(crate) fn join_sized_positions(
 fn align_transition_to_source_grid(arena: &mut GraphArena, view: ViewId) -> Result<(), Error> {
     shift_to_fixed_origin(arena, view)?;
 
-    let cell = arena.view(view).cell_size;
-    if cell < 1.0 || !cell.is_finite() || cell.fract() != 0.0 {
-        return Err(Error::InvalidGraph);
-    }
+    let cell = super::placement_validation::validate_cell_size(arena, view)
+        .map_err(|_| Error::InvalidGraph)?;
     for index in 0..arena.view(view).nodes.len() {
         let node = arena.view(view).nodes[index];
         let position = arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
@@ -265,7 +263,8 @@ fn align_transition_to_source_grid(arena: &mut GraphArena, view: ViewId) -> Resu
             });
         arena.move_node_to(node, aligned)?;
     }
-    Ok(())
+    super::placement_validation::validate_grid_alignment(arena, view)
+        .map_err(|_| Error::InvalidGraph)
 }
 
 pub(crate) fn finish_sized_positions(

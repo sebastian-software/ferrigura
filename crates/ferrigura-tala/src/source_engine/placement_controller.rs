@@ -10,6 +10,7 @@ use super::placement_scope::{
     LocalMaintenance, OptimizationCounts, OptimizationOptions, PreparedPlacementScope,
     finish_sized_positions,
 };
+use super::placement_validation::validate_placed_nodes;
 use crate::layout_graph::source_views::{GraphArena, SourceSizelessOptimizer, ViewId};
 use crate::limits::{Cancellation, WorkGuard};
 use crate::sizeless::source::place_nodes_orthogonally;
@@ -117,14 +118,8 @@ fn place_with_optimization(
                 }
                 PlacementStep::Direct { view, .. } => {
                     direct(arena, view, scope.root, trial.as_deref_mut(), cancellation)?;
-                    if arena
-                        .view(view)
-                        .nodes
-                        .iter()
-                        .any(|&node| arena.node_state[node].top_left.is_none())
-                    {
-                        return Err(Error::InvalidGraph);
-                    }
+                    validate_placed_nodes(arena, view, scope.root)
+                        .map_err(|_| Error::InvalidGraph)?;
                 }
                 PlacementStep::Pack { components } => {
                     let combined = arena.combine_subgraphs(

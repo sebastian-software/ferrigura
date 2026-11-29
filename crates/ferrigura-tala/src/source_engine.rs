@@ -124,6 +124,7 @@ pub(super) mod placement_axes;
 pub use placement_axes::proof::{SourcePlacementAxesScenario, source_placement_axes_checkpoints};
 mod pipeline_graph_proof;
 mod placement_controller;
+mod placement_validation;
 pub use ordinary_seed::{
     OrdinarySeedScenario, compact_seed_checkpoint, ordinary_seed_checkpoint,
     source_fixed_layout_checkpoint, source_seed_trials_checkpoint,

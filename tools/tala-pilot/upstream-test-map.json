@@ -1601,6 +1601,18 @@
   "internal/layoutgraph/topology_limit_text_test.go#TestTopologyLimitErrorsDoNotNameTheReference": [
     "layout_graph::source_views::preflight::bounds_tests::source_topology_reference_limit_reports_the_operation_without_the_reference"
   ],
+  "internal/invariant/errors_test.go#TestNew": [
+    "invariant::tests::source_invariant_retains_the_supplied_reason_and_class"
+  ],
+  "internal/invariant/errors_test.go#TestErrorf": [
+    "invariant::tests::source_invariant_retains_the_formatted_reason_and_class"
+  ],
+  "internal/placement/layout_invariants_test.go#TestValidatePlacedNodes": [
+    "source_engine::placement_validation::tests::source_placement_validation_identifies_the_unplaced_child"
+  ],
+  "internal/placement/layout_invariants_test.go#TestValidateGridAlignment": [
+    "source_engine::placement_validation::tests::source_placement_validation_reports_grid_spacing_and_allows_fixed_coordinates"
+  ],
   "internal/layoutgraph/transaction_marks_test.go#TestContainerOverlapCheckMatchesGraphCheck": [
     "layout_graph::source_views::snapshot::placement_transaction::containers::overlap_tests::source_container_overlap_checks_match_graph_checks_after_snapshot_replacement"
   ],
