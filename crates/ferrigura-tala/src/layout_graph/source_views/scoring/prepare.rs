@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/edge_length.go.
 
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::thread::LocalKey;
 
-use super::{GraphArena, SourceEdgeAbduction, SourceEdgeLengthOptions};
+use super::{
+    GraphArena, SourceEdgeAbduction, SourceEdgeLengthOptions,
+    routes::ObstructionScratch,
+    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+};
 use crate::layout_graph::{Arrangement, Direction, LayoutEdge};
 use crate::limits::{
     WorkError,
@@ -13,7 +19,7 @@ use crate::node_shape::D2ShapeKind;
 
 const MAX_LINEAR_LABELED_EDGES: usize = 64;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct PreparedNodeScore {
     pub(super) direction: Option<i8>,
     pub(super) factor: f64,
@@ -28,35 +34,86 @@ pub(super) struct PreparedIncident {
     pub(super) labels: usize,
 }
 
+#[derive(Default)]
+pub(super) struct EdgeScratch {
+    pub(super) prepared: PreparedNodeScore,
+    pub(super) obstructions: ObstructionScratch,
+    used: Vec<bool>,
+    inherited: Vec<SourceEdgeAbduction>,
+    vessel_order: Vec<usize>,
+    label_counts: HashMap<[i64; 2], usize>,
+}
+
+thread_local! {
+    static EDGE_SCRATCH: Cell<Option<EdgeScratch>> = const { Cell::new(None) };
+}
+
+impl Scratch for EdgeScratch {
+    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+        &EDGE_SCRATCH
+    }
+
+    fn reset_for_pool(&mut self) -> bool {
+        if [
+            self.prepared.edges.capacity(),
+            self.used.capacity(),
+            self.inherited.capacity(),
+            self.vessel_order.capacity(),
+            self.label_counts.capacity(),
+        ]
+        .into_iter()
+        .any(|capacity| capacity > MAX_RETAINED_ENTRIES)
+            || !self.obstructions.reset_for_pool()
+        {
+            return false;
+        }
+        self.prepared.edges.clear();
+        self.used.clear();
+        self.inherited.clear();
+        self.vessel_order.clear();
+        self.label_counts.clear();
+        true
+    }
+}
+
 impl GraphArena {
     pub(super) fn source_prepare_node_score(
         &self,
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
-    ) -> Result<PreparedNodeScore, WorkError> {
+    ) -> Result<ScratchLease<EdgeScratch>, WorkError> {
+        let mut scratch = ScratchLease::new();
+        let EdgeScratch {
+            prepared,
+            used,
+            inherited,
+            vessel_order,
+            label_counts,
+            ..
+        } = &mut *scratch;
         let view = self.node_state[node]
             .graph
             .expect("source scorer node owns a graph view");
-        let mut inherited = Vec::new();
         let abductions = if let Some(explicit) = options.abductions {
             explicit
         } else {
             let clusters = self.clusters(view);
-            let mut vessels: Vec<_> = clusters.keys().copied().collect();
-            vessels.sort_unstable_by_key(|&vessel| self.ordered_graph.nodes[vessel].id);
-            for (index, vessel) in vessels.into_iter().enumerate() {
+            vessel_order.extend(clusters.keys().copied());
+            vessel_order.sort_unstable_by_key(|&vessel| self.ordered_graph.nodes[vessel].id);
+            for (index, &vessel) in vessel_order.iter().enumerate() {
                 poll.at(index)?;
                 inherited.extend_from_slice(&self.cluster_records[clusters[&vessel].0].abductions);
             }
-            &inherited
+            inherited.as_slice()
         };
-        let mut used = vec![false; abductions.len()];
+        used.resize(abductions.len(), false);
         poll_slice(used.len(), || poll.check())?;
         let incident = &self.ordered_graph.nodes[node].incident_edges;
         poll_slice(incident.len(), || poll.check())?;
         poll_slice(incident.len(), || poll.check())?;
-        let mut edges = Vec::with_capacity(incident.len());
+        let edges = &mut prepared.edges;
+        edges.reserve(incident.len());
         for (index, &slot) in incident.iter().enumerate() {
             poll.at(index)?;
             let edge = &self.ordered_graph.edges[slot];
@@ -67,7 +124,7 @@ impl GraphArena {
             };
             let original = [node, adjacent];
             let replacements = if options.include_node_sizes {
-                resolve_abduction(abductions, &mut used, original, poll)?
+                resolve_abduction(abductions, used, original, poll)?
             } else {
                 original
             };
@@ -93,7 +150,7 @@ impl GraphArena {
             let preferred = if self.source_shape_kind(node) == D2ShapeKind::Table {
                 (2, 0.5)
             } else if options.include_node_sizes {
-                preferred_labeled_direction(self, node, &edges, poll)?.unwrap_or((3, 0.3))
+                preferred_labeled_direction(self, node, edges, poll)?.unwrap_or((3, 0.3))
             } else {
                 (3, 0.3)
             };
@@ -120,15 +177,18 @@ impl GraphArena {
                 labeled += 1;
             }
         }
-        self.source_count_labeled_pairs(&mut edges, labeled);
-        Ok(PreparedNodeScore {
-            direction,
-            factor,
-            edges,
-        })
+        self.source_count_labeled_pairs(edges, labeled, label_counts);
+        prepared.direction = direction;
+        prepared.factor = factor;
+        Ok(scratch)
     }
 
-    fn source_count_labeled_pairs(&self, edges: &mut [PreparedIncident], labeled: usize) {
+    fn source_count_labeled_pairs(
+        &self,
+        edges: &mut [PreparedIncident],
+        labeled: usize,
+        counts: &mut HashMap<[i64; 2], usize>,
+    ) {
         if labeled == 0 {
             return;
         }
@@ -139,7 +199,6 @@ impl GraphArena {
                 .map(|slot| self.ordered_graph.nodes[slot].id)
         };
         if labeled > MAX_LINEAR_LABELED_EDGES {
-            let mut counts = HashMap::<_, usize>::new();
             for edge in edges.iter().filter(|edge| is_labeled(edge)) {
                 *counts.entry(pair(edge)).or_default() += 1;
             }
@@ -238,3 +297,6 @@ fn compass(direction: Direction) -> i8 {
 
 #[cfg(test)]
 pub(super) mod tests;
+
+#[cfg(test)]
+mod scratch_tests;

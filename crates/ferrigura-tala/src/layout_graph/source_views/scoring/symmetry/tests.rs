@@ -186,7 +186,7 @@ fn source_wide_symmetry_matches_linear_membership_and_uncached_recursion() {
                 }
             }
             if cache {
-                assert!(workspace.memo.as_ref().is_some_and(|memo| !memo.is_empty()));
+                assert!(!workspace.buffers.memo.is_empty());
             }
             values
         };
@@ -211,4 +211,37 @@ fn source_wide_symmetry_matches_linear_membership_and_uncached_recursion() {
         );
     }
     assert!(saw_symmetry);
+}
+
+#[test]
+fn source_scoring_pool_bounds_the_complete_symmetry_workspace() {
+    drop(SYMMETRY_SCRATCH.with(Cell::take));
+    let mut large = SourceSymmetryWorkspace::new(false);
+    for _ in 0..5 {
+        let mut frame = Frame::default();
+        frame.clear(MAX_RETAINED_ENTRIES);
+        frame.children.reserve_exact(MAX_RETAINED_ENTRIES);
+        large.buffers.frames.push(frame);
+    }
+    drop(large);
+    assert!(SYMMETRY_SCRATCH.with(Cell::take).is_none());
+    for _ in 0..4 {
+        let next = SourceSymmetryWorkspace::new(false);
+        assert!(next.buffers.frames.is_empty());
+    }
+    println!("TALA_SOURCE_SCORING_POOL oversized symmetry workspace: dropped");
+
+    let mut small = SourceSymmetryWorkspace::new(true);
+    let mut frame = Frame::default();
+    frame.clear(8);
+    let backing = frame.used.as_ptr();
+    small.buffers.frames.push(frame);
+    small.buffers.memo.insert(11, 12.0);
+    drop(small);
+    let retained = SourceSymmetryWorkspace::new(false);
+    assert_eq!(retained.buffers.frames[0].used.as_ptr(), backing);
+    assert!(retained.buffers.frames[0].used.is_empty());
+    assert!(retained.buffers.memo.is_empty());
+    assert!(!retained.memo_neighbors);
+    println!("TALA_SOURCE_SCORING_POOL small symmetry workspace: retained");
 }

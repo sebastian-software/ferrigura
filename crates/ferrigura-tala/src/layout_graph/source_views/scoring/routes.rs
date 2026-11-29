@@ -3,7 +3,9 @@
 
 use std::cmp::Ordering;
 
-use super::{GraphArena, ViewId, ancestry::ScoringAncestry, source_mul_add};
+use super::{
+    GraphArena, ViewId, ancestry::ScoringAncestry, scratch::MAX_RETAINED_ENTRIES, source_mul_add,
+};
 use crate::Point;
 use crate::geometry::Box;
 use crate::layout_graph::geometry::{go_max, go_min, interval_gap, segment_intersects_box};
@@ -162,18 +164,25 @@ impl EdgeRoute {
             best_blocked && alternate_blocked
         };
         match scan {
-            ObstructionScan::Direct(ancestry) => {
+            ObstructionScan::Direct(scratch) => {
                 arena.scan_edge_obstructions(
                     view,
                     replacements,
                     endpoints,
                     poll,
-                    ancestry,
+                    scratch,
                     inspect,
                 )?;
             }
-            ObstructionScan::Sweep(sweep, edge) => {
-                sweep.scan(arena, edge, replacements, endpoints, poll, inspect)?;
+            ObstructionScan::Sweep(scratch, mover_and_edge) => {
+                scratch.scan(
+                    arena,
+                    mover_and_edge,
+                    replacements,
+                    endpoints,
+                    poll,
+                    inspect,
+                )?;
             }
         }
         Ok(if !best_blocked {
@@ -264,8 +273,8 @@ impl AlternativeRoutes {
 }
 
 pub(super) enum ObstructionScan<'a> {
-    Direct(&'a mut [ScoringAncestry; 2]),
-    Sweep(&'a mut ObstructionSweep, usize),
+    Direct(&'a mut ObstructionScratch),
+    Sweep(&'a mut ObstructionScratch, [usize; 2]),
 }
 
 enum SweepObstacle {
@@ -273,54 +282,84 @@ enum SweepObstacle {
     Moving(usize),
 }
 
-pub(super) struct ObstructionSweep {
-    mover: usize,
-    edges: Vec<Option<Vec<SweepObstacle>>>,
+#[derive(Default)]
+pub(super) struct ObstructionScratch {
+    ancestry: [ScoringAncestry; 2],
+    keys: Vec<Option<usize>>,
+    edges: Vec<SweepEntry>,
 }
 
-impl ObstructionSweep {
-    pub(super) fn new(mover: usize) -> Self {
-        Self {
-            mover,
-            edges: Vec::new(),
+#[derive(Default)]
+struct SweepEntry {
+    built: bool,
+    obstacles: Vec<SweepObstacle>,
+}
+
+impl ObstructionScratch {
+    pub(super) fn reset_for_pool(&mut self) -> bool {
+        if self.keys.capacity() > MAX_RETAINED_ENTRIES
+            || self.edges.capacity() > MAX_RETAINED_ENTRIES
+            || self
+                .edges
+                .iter()
+                .map(|edge| edge.obstacles.capacity())
+                .sum::<usize>()
+                > MAX_RETAINED_ENTRIES
+        {
+            return false;
         }
+        self.keys.clear();
+        for chain in &mut self.ancestry {
+            chain.reset_for_pool();
+        }
+        // Keep the initialized backing rows for reuse, including rows that
+        // this evaluation did not need. Every such row counted above.
+        for edge in &mut self.edges {
+            edge.built = false;
+            edge.obstacles.clear();
+        }
+        true
     }
 
     fn scan(
         &mut self,
         arena: &GraphArena,
-        edge: usize,
+        [mover, edge]: [usize; 2],
         replacements: [usize; 2],
         endpoints: [Box; 2],
         poll: &ScoringPoll<'_>,
         mut inspect: impl FnMut(Box) -> bool,
     ) -> Result<(), WorkError> {
         if self.edges.len() <= edge {
-            self.edges.resize_with(edge + 1, || None);
+            self.edges.resize_with(edge + 1, SweepEntry::default);
         }
-        let obstacles = self.edges[edge].get_or_insert_with(|| {
-            let view = arena.node_state[self.mover]
+        let entry = &mut self.edges[edge];
+        if !entry.built {
+            let view = arena.node_state[mover]
                 .graph
                 .expect("source mover has a live view");
-            let source = ObstructionScope::new(arena, replacements);
-            source
-                .keys
-                .iter()
-                .flat_map(|key| source.members(arena, view, key))
-                .copied()
-                .filter(|&slot| source.allows(arena, slot))
-                .filter_map(|slot| {
-                    if arena.is_descendant_of(slot, self.mover) {
-                        Some(SweepObstacle::Moving(slot))
-                    } else {
-                        arena
-                            .node_box(slot)
-                            .expect("source obstacle is a live node")
-                            .map(|area| SweepObstacle::Fixed { slot, area })
-                    }
-                })
-                .collect()
-        });
+            let source = ObstructionScope::new(arena, replacements, &mut self.keys);
+            entry.obstacles.extend(
+                source
+                    .keys
+                    .iter()
+                    .flat_map(|key| source.members(arena, view, key))
+                    .copied()
+                    .filter(|&slot| source.allows(arena, slot))
+                    .filter_map(|slot| {
+                        if arena.is_descendant_of(slot, mover) {
+                            Some(SweepObstacle::Moving(slot))
+                        } else {
+                            arena
+                                .node_box(slot)
+                                .expect("source obstacle is a live node")
+                                .map(|area| SweepObstacle::Fixed { slot, area })
+                        }
+                    }),
+            );
+            entry.built = true;
+        }
+        let obstacles = &entry.obstacles;
         let envelope = obstruction_envelope(endpoints);
         for (index, obstacle) in obstacles.iter().enumerate() {
             poll.at(index)?;
@@ -349,15 +388,15 @@ impl ObstructionSweep {
     }
 }
 
-struct ObstructionScope {
+struct ObstructionScope<'a> {
     endpoints: [usize; 2],
-    keys: Vec<Option<usize>>,
+    keys: &'a [Option<usize>],
     owner: Option<ViewId>,
     vessels: [Option<usize>; 2],
 }
 
-impl ObstructionScope {
-    fn new(arena: &GraphArena, endpoints: [usize; 2]) -> Self {
+impl<'a> ObstructionScope<'a> {
+    fn new(arena: &GraphArena, endpoints: [usize; 2], keys: &'a mut Vec<Option<usize>>) -> Self {
         let [first, second] = endpoints;
         let first_parent = arena.owning_container(first);
         let second_parent = arena.owning_container(second);
@@ -365,7 +404,7 @@ impl ObstructionScope {
             std::iter::successors(first_parent, |&node| arena.owning_container(node)).collect();
         let shared = std::iter::successors(second_parent, |&node| arena.owning_container(node))
             .find(|node| ancestors.contains(node));
-        let mut keys = Vec::new();
+        keys.clear();
         for initial in [first_parent, second_parent] {
             let mut parent = initial;
             loop {
@@ -394,7 +433,7 @@ impl ObstructionScope {
         }
     }
 
-    fn members<'a>(&self, arena: &'a GraphArena, view: ViewId, key: &Option<usize>) -> &'a [usize] {
+    fn members<'g>(&self, arena: &'g GraphArena, view: ViewId, key: &Option<usize>) -> &'g [usize] {
         arena.containers(view).get(key).map_or(&[], Vec::as_slice)
     }
 
@@ -423,11 +462,12 @@ impl GraphArena {
         replacements: [usize; 2],
         endpoints: [Box; 2],
         poll: &ScoringPoll<'_>,
-        ancestry: &mut [ScoringAncestry; 2],
+        scratch: &mut ObstructionScratch,
         mut inspect: impl FnMut(Box) -> bool,
     ) -> Result<(), WorkError> {
         let envelope = obstruction_envelope(endpoints);
-        let source = ObstructionScope::new(self, replacements);
+        let source = ObstructionScope::new(self, replacements, &mut scratch.keys);
+        let ancestry = &mut scratch.ancestry;
         for (chain, node) in ancestry.iter_mut().zip(replacements) {
             chain.capture(self, node);
         }
@@ -525,3 +565,6 @@ pub(super) fn placement_box_distance(first: Box, second: Box) -> f64 {
     let y = (a.y - b.y).abs() / (first.height + second.height);
     box_distance(first, second) + go_min(x, y) / 20.0
 }
+
+#[cfg(test)]
+mod scratch_tests;

@@ -3,12 +3,9 @@
 
 use super::{
     GraphArena, SourceEdgeLengthOptions, ViewId,
-    ancestry::ScoringAncestry,
-    prepare::PreparedNodeScore,
-    routes::{
-        EdgeRoute, ObstructionScan, ObstructionSweep, box_center, box_distance,
-        placement_box_distance,
-    },
+    prepare::EdgeScratch,
+    routes::{EdgeRoute, ObstructionScan, box_center, box_distance, placement_box_distance},
+    scratch::ScratchLease,
     sizeless::{box_orientation, coalesce_direction, direction_delta, opposite},
     source_mul_add,
 };
@@ -27,9 +24,8 @@ pub(super) mod sweep_proof;
 pub(in crate::layout_graph::source_views) struct PositionedScoreSweep<'a> {
     node: usize,
     options: SourceEdgeLengthOptions<'a>,
-    setup: Option<PreparedNodeScore>,
+    setup: Option<ScratchLease<EdgeScratch>>,
     preparation_checks: usize,
-    obstacles: ObstructionSweep,
 }
 
 impl<'a> PositionedScoreSweep<'a> {
@@ -42,7 +38,6 @@ impl<'a> PositionedScoreSweep<'a> {
             options,
             setup: None,
             preparation_checks: 0,
-            obstacles: ObstructionSweep::new(node),
         }
     }
 
@@ -72,9 +67,9 @@ impl<'a> PositionedScoreSweep<'a> {
             self.node,
             self.options,
             &poll,
-            self.setup.as_ref().expect("prepared source score"),
+            self.setup.as_mut().expect("prepared source score"),
             bound,
-            signaled.then_some(&mut self.obstacles),
+            signaled,
         )
     }
 }
@@ -103,8 +98,8 @@ impl GraphArena {
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
     ) -> Result<f64, WorkError> {
-        let setup = self.source_prepare_node_score(node, options, poll)?;
-        self.evaluate_source_positioned_edge_length(node, options, poll, &setup, None, None)
+        let mut setup = self.source_prepare_node_score(node, options, poll)?;
+        self.evaluate_source_positioned_edge_length(node, options, poll, &mut setup, None, false)
     }
 
     fn source_score_has_nonnegative_remainder(&self, node: usize) -> bool {
@@ -141,10 +136,15 @@ impl GraphArena {
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
-        setup: &PreparedNodeScore,
+        scratch: &mut EdgeScratch,
         bound: Option<[f64; 2]>,
-        mut sweep: Option<&mut ObstructionSweep>,
+        sweep: bool,
     ) -> Result<f64, WorkError> {
+        let EdgeScratch {
+            prepared: setup,
+            obstructions,
+            ..
+        } = scratch;
         let above = |score| {
             bound.is_some_and(|[offset, bound]| {
                 precision_compare(score - offset, bound) == Ordering::Greater
@@ -154,7 +154,6 @@ impl GraphArena {
             .graph
             .expect("source node owns a graph");
         let cell_size = self.view(view).cell_size;
-        let mut ancestry = [ScoringAncestry::default(), ScoringAncestry::default()];
         let mut total = 0.0;
         for (index, incidence) in setup.edges.iter().enumerate() {
             poll.at(index)?;
@@ -219,10 +218,11 @@ impl GraphArena {
                     replacements,
                     endpoints,
                     poll,
-                    sweep.as_deref_mut().map_or_else(
-                        || ObstructionScan::Direct(&mut ancestry),
-                        |sweep| ObstructionScan::Sweep(sweep, index),
-                    ),
+                    if sweep {
+                        ObstructionScan::Sweep(obstructions, [node, index])
+                    } else {
+                        ObstructionScan::Direct(obstructions)
+                    },
                 )?;
                 if turns != 0 {
                     distance += self.source_turn_cost(view) * f64::from(turns);

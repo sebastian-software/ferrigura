@@ -2362,6 +2362,13 @@
   "internal/placementcost/poll_test.go#TestScoringResultsDoNotDependOnPollingMode": [
     "sizeless::refinement::session::tests::checked::workers::graph_scoring_parts_are_identical_under_polled_and_signalled_contexts"
   ],
+  "internal/placementcost/pool_bounds_test.go#TestPooledScoringScratchIsBounded": [
+    "layout_graph::source_views::scoring::prepare::scratch_tests::source_scoring_pool_rejects_oversized_preparation_buffers",
+    "layout_graph::source_views::scoring::prepare::scratch_tests::source_scoring_pool_is_used_by_scalar_node_scoring",
+    "layout_graph::source_views::scoring::routes::scratch_tests::source_scoring_pool_counts_all_obstacle_rows_and_keys",
+    "layout_graph::source_views::scoring::routes::scratch_tests::source_scoring_pool_reuses_initialized_rows_from_live_sweeps",
+    "layout_graph::source_views::scoring::symmetry::tests::source_scoring_pool_bounds_the_complete_symmetry_workspace"
+  ],
   "internal/placementcost/state_hash_test.go#TestPlacementEdgeLengthStateMatchesHashFNV": [
     "sizeless::refinement::session::state::tests::graph_score_state_hash_matches_go_fnv_and_unpositioned_sentinel",
     "layout_graph::source_views::scoring::tests::source_view_edge_length_state_matches_the_original_graph_hash_fixture"

@@ -136,9 +136,10 @@ fn source_preparation_matches_ordered_go_endpoints_labels_direction_and_polling(
             None
         };
         let poll = ScoringPoll::deferred(Cancellation::Poll(&measure));
-        let prepared = graph
+        let scratch = graph
             .source_prepare_node_score(node, options, &poll)
             .unwrap();
+        let prepared = &scratch.prepared;
         assert_eq!(
             prepared.direction,
             match direction.as_str() {
@@ -156,7 +157,7 @@ fn source_preparation_matches_ordered_go_endpoints_labels_direction_and_polling(
         assert_eq!(count.get(), checks, "case {case}");
         assert_eq!(prepared.edges.len(), degree, "case {case}");
         let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-        for edge in prepared.edges {
+        for edge in &prepared.edges {
             for word in [
                 u64::try_from(graph.ordered_graph.edges[edge.slot].id).unwrap(),
                 edge.adjacent as u64,
@@ -175,9 +176,9 @@ fn source_preparation_matches_ordered_go_endpoints_labels_direction_and_polling(
                 (count.get() >= stop).then_some(CancelReason::Cancelled)
             };
             let poll = ScoringPoll::deferred(Cancellation::Poll(&cancel));
-            let err = graph
-                .source_prepare_node_score(node, options, &poll)
-                .unwrap_err();
+            let Err(err) = graph.source_prepare_node_score(node, options, &poll) else {
+                panic!("source preparation passed cancellation checkpoint {stop}")
+            };
             assert_eq!(err.kind, WorkErrorKind::Cancelled(CancelReason::Cancelled));
             assert_eq!(count.get(), stop, "case {case}");
         }
@@ -228,7 +229,7 @@ fn source_labeled_pair_count_matches_the_original_map_and_reuses_rows() {
         }
         let n_labeled = expected.values().sum();
         for _ in 0..2 {
-            graph.source_count_labeled_pairs(&mut rows, n_labeled);
+            graph.source_count_labeled_pairs(&mut rows, n_labeled, &mut HashMap::new());
             assert_eq!(rows.len(), count);
             for row in &rows {
                 assert_eq!(

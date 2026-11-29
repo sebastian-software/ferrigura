@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/symmetry.go.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::thread::LocalKey;
 
-use super::{GraphArena, SourceEdgeAbduction, ViewId};
+use super::{
+    GraphArena, SourceEdgeAbduction, ViewId,
+    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+};
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 
 mod pairs;
@@ -13,11 +18,46 @@ mod tests;
 
 const SYMMETRY_SET_THRESHOLD: usize = 32;
 const MAX_NEIGHBOR_DISTANCE: f64 = 1200.0;
+const MAX_SYMMETRY_WORKSPACE_ENTRIES: usize = 4 * MAX_RETAINED_ENTRIES;
 
 pub(crate) struct SourceSymmetryWorkspace {
-    frames: Vec<Frame>,
-    memo: Option<HashMap<usize, f64>>,
+    buffers: ScratchLease<SymmetryBuffers>,
+    memo_neighbors: bool,
     set_threshold: usize,
+}
+
+#[derive(Default)]
+struct SymmetryBuffers {
+    frames: Vec<Frame>,
+    memo: HashMap<usize, f64>,
+}
+
+thread_local! {
+    static SYMMETRY_SCRATCH: Cell<Option<SymmetryBuffers>> = const { Cell::new(None) };
+}
+
+impl Scratch for SymmetryBuffers {
+    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+        &SYMMETRY_SCRATCH
+    }
+
+    fn reset_for_pool(&mut self) -> bool {
+        let entries = self.memo.capacity() + self.frames.iter().map(Frame::capacity).sum::<usize>();
+        if entries > MAX_SYMMETRY_WORKSPACE_ENTRIES
+            || self.frames.capacity() > MAX_SYMMETRY_WORKSPACE_ENTRIES
+        {
+            return false;
+        }
+        for frame in &mut self.frames {
+            frame.reset_for_pool();
+        }
+        if self.memo.capacity() > MAX_RETAINED_ENTRIES {
+            self.memo = HashMap::new();
+        } else {
+            self.memo.clear();
+        }
+        true
+    }
 }
 
 #[derive(Default)]
@@ -30,6 +70,35 @@ struct Frame {
 }
 
 impl Frame {
+    fn capacity(&self) -> usize {
+        self.used.capacity()
+            + self.children.capacity()
+            + self.adjacent.capacity()
+            + self.matched.capacity()
+            + self.set.as_ref().map_or(0, HashSet::capacity)
+    }
+
+    fn reset_for_pool(&mut self) {
+        fn reset<T>(values: &mut Vec<T>) {
+            if values.capacity() > MAX_RETAINED_ENTRIES {
+                *values = Vec::new();
+            } else {
+                values.clear();
+            }
+        }
+        reset(&mut self.used);
+        reset(&mut self.children);
+        reset(&mut self.adjacent);
+        reset(&mut self.matched);
+        if let Some(set) = &mut self.set {
+            if set.capacity() > MAX_RETAINED_ENTRIES {
+                self.set = None;
+            } else {
+                set.clear();
+            }
+        }
+    }
+
     fn clear(&mut self, abduction_count: usize) {
         self.used.clear();
         self.used.resize(abduction_count, false);
@@ -82,8 +151,8 @@ impl SourceSymmetryWorkspace {
     /// graph score. Local calls keep all source poll checkpoints.
     pub(crate) fn new(memo_neighbors: bool) -> Self {
         Self {
-            frames: Vec::new(),
-            memo: memo_neighbors.then(HashMap::new),
+            buffers: ScratchLease::new(),
+            memo_neighbors,
             set_threshold: SYMMETRY_SET_THRESHOLD,
         }
     }
@@ -94,10 +163,10 @@ impl SourceSymmetryWorkspace {
         node: usize,
         check_neighbors: bool,
     ) -> Result<f64, WorkError> {
-        let mut frame = self.frames.pop().unwrap_or_default();
+        let mut frame = self.buffers.frames.pop().unwrap_or_default();
         frame.clear(request.abductions.unwrap_or_default().len());
         let result = request.score(node, check_neighbors, &mut frame, self);
-        self.frames.push(frame);
+        self.buffers.frames.push(frame);
         result
     }
 
@@ -107,14 +176,14 @@ impl SourceSymmetryWorkspace {
         node: usize,
         check_neighbors: bool,
     ) -> Result<f64, WorkError> {
-        let memoized = !check_neighbors && self.memo.is_some();
-        if memoized && let Some(&score) = self.memo.as_ref().and_then(|memo| memo.get(&node)) {
+        let memoized = !check_neighbors && self.memo_neighbors;
+        if memoized && let Some(&score) = self.buffers.memo.get(&node) {
             return Ok(score);
         }
         request.poll.check()?;
         let value = self.evaluate(request, node, check_neighbors)?;
-        if memoized && let Some(memo) = self.memo.as_mut() {
-            memo.insert(node, value);
+        if memoized {
+            self.buffers.memo.insert(node, value);
         }
         Ok(value)
     }

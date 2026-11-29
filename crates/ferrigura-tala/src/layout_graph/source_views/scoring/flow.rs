@@ -177,6 +177,8 @@ mod tests {
                 &ScoringPoll::new(Cancellation::None).unwrap(),
             )
             .unwrap()
+            .prepared
+            .clone()
     }
 
     #[test]

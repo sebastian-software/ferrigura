@@ -12,6 +12,11 @@ pub(super) struct ScoringAncestry {
 }
 
 impl ScoringAncestry {
+    pub(super) fn reset_for_pool(&mut self) {
+        self.chain.clear();
+        self.complete = false;
+    }
+
     pub(super) fn capture(&mut self, arena: &GraphArena, node: usize) {
         self.chain.clear();
         let mut current = Some(node);

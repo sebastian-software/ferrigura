@@ -32,7 +32,8 @@ impl GraphArena {
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
     ) -> Result<f64, WorkError> {
-        let setup = self.source_prepare_node_score(node, options, poll)?;
+        let scratch = self.source_prepare_node_score(node, options, poll)?;
+        let setup = &scratch.prepared;
         let mut total = 0.0;
         let body = &self.ordered_graph.nodes[node];
         let get_origin = |slot: usize| {

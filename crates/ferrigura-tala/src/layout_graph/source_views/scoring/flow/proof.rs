@@ -89,9 +89,10 @@ fn observe(input: &SourceFlowScenario) -> Result<Observation, Error> {
         ..SourceEdgeLengthOptions::POSITIONED
     };
     let poll = ScoringPoll::new(Cancellation::None).map_err(|error| error.into_layout_error())?;
-    let mut prepared: PreparedNodeScore = arena
+    let mut scratch = arena
         .source_prepare_node_score(input.pivot, options, &poll)
         .map_err(|error| error.into_layout_error())?;
+    let prepared = &mut scratch.prepared;
     if let Some(replacements) = &input.neighbors {
         if replacements.len() != prepared.edges.len() {
             return Err(Error::InvalidGraph);
@@ -108,7 +109,7 @@ fn observe(input: &SourceFlowScenario) -> Result<Observation, Error> {
         "" => {}
         _ => return Err(Error::InvalidGraph),
     }
-    Ok(run(&mut arena, input.pivot, &prepared))
+    Ok(run(&mut arena, input.pivot, prepared))
 }
 
 fn run(arena: &mut GraphArena, pivot: usize, prepared: &PreparedNodeScore) -> Observation {
