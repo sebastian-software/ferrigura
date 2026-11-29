@@ -2762,6 +2762,24 @@
   "transaction_test.go#TestSuccessfulLayoutPreservesD2Identity": [
     "source_engine::authored_edges::positioned::layout::proof::tests::authored_layout_preserves_host_identity_and_attaches_the_generated_lifeline"
   ],
+  "transaction_test.go#TestLayoutFailuresLeaveD2GraphUnchanged": [
+    "source_engine::authored_edges::positioned::layout::proof::tests::authored_layout_failures_leave_every_host_record_unchanged"
+  ],
+  "transaction_test.go#TestPatchCommitCancellationPolicy": [
+    "source_engine::authored_edges::positioned::layout::proof::tests::authored_layout_and_route_commit_check_both_context_signals"
+  ],
+  "transaction_test.go#TestPreferContextError": [
+    "source_engine::authored_edges::positioned::tests::authored_route_failures_prefer_the_actual_cancellation_signal"
+  ],
+  "transaction_test.go#TestRouteEdgesAppliesGraphsWithEdgeHashCollisions": [
+    "source_engine::authored_edges::positioned::tests::positioned_authored_routing_preserves_handles_across_fnv_collisions"
+  ],
+  "transaction_test.go#TestRoutePatchNormalizesEmptyEdgeSlice": [
+    "source_engine::authored_edges::positioned::tests::authored_route_patch_normalizes_an_empty_edge_inventory"
+  ],
+  "transaction_test.go#TestRoutePatchUpdatesOnlyRoutedEdges": [
+    "source_engine::authored_edges::positioned::tests::authored_route_patch_updates_only_the_routed_handle_and_keeps_label_dimensions"
+  ],
   "transaction_test.go#TestCanceledLayoutLeavesD2GraphUnchanged": [
     "options_tests::cancelled_layout_keeps_the_original_lifeline_endpoint"
   ],
@@ -2790,6 +2808,7 @@
     "source_engine::projection::tests::source_layout_patch_failure_leaves_both_graphs_unchanged"
   ],
   "transaction_test.go#TestLayoutPatchRemovesOnlyConsumedSequenceEdges": [
+    "source_engine::authored_edges::positioned::layout::proof::tests::authored_layout_commits_only_the_nonconsumed_handles_in_source_order",
     "source_engine::projection::tests::source_layout_patch_removes_only_consumed_sequence_edges"
   ],
   "transaction_test.go#TestRouteEdgesFailureLeavesD2GraphUnchanged": [

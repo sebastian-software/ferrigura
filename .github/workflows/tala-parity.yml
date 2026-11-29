@@ -168,6 +168,7 @@ jobs:
           node tools/tala-pilot/check-source-routing-snapshots.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-injected-route-index.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-standalone-table.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-post-route-atomicity.mjs .tala-reference "$native_tests"
       - name: Compare source graph JSON, step grouping, and authored graph binding with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
