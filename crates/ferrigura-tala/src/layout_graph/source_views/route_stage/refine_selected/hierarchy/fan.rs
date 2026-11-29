@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/hierarchy_fan_clearance.go.
 
+use crate::geometry::source_mul_add;
+
 use super::*;
 use crate::{
-    layout_graph::Appearance,
-    layout_graph::source_views::{
-        cluster_optimization::source_mul_add, route_stage::stable_source_route_sort,
-    },
+    layout_graph::Appearance, layout_graph::source_views::route_stage::stable_source_route_sort,
     ovg_seed::flat_search::SourceFanFace as Face,
 };
 

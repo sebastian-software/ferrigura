@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/sized_optimizer.go.
 
+use crate::geometry::source_mul_add;
+
 use std::cmp::Ordering;
 
 use super::{
@@ -11,9 +13,7 @@ use super::{
 };
 use crate::go_rand::GoRand;
 use crate::layout_graph::geometry::interval_gap;
-use crate::layout_graph::source_views::{
-    SourceEdgeAbduction, cluster_optimization::source_mul_add, scoring::SourceEdgeLengthOptions,
-};
+use crate::layout_graph::source_views::{SourceEdgeAbduction, scoring::SourceEdgeLengthOptions};
 use crate::limits::WorkErrorKind;
 use crate::sizeless::precision_compare;
 

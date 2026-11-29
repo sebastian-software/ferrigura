@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/equidistance.go.
 
+use crate::geometry::source_mul_add;
+
 use std::cmp::Ordering;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
@@ -393,8 +395,7 @@ impl GraphArena {
         let gap = (axis.range(self.equidistance_body(back)?)[1]
             + axis.range(self.equidistance_body(front)?)[0])
             / 2.0;
-        let centered =
-            super::cluster_optimization::source_mul_add(axis.dimension(body), -0.5, gap).round();
+        let centered = source_mul_add(axis.dimension(body), -0.5, gap).round();
         let delta = axis.shift(centered - low);
         Ok(Some(EquidistancePlan {
             pivot: mover,

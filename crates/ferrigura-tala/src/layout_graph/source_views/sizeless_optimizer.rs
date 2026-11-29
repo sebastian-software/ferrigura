@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/sizeless_optimizer.go.
 
+use crate::geometry::source_mul_add;
+
 use std::cmp::Ordering;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::optimizer_geometry::{GuardedOptimizerError, OptimizerCandidateMovement};
 use super::optimizer_snapshot::OptimizerMutationSnapshot;
 use super::scoring::SourceEdgeLengthOptions;
-use super::{GraphArena, ViewId, cluster_optimization::source_mul_add};
+use super::{GraphArena, ViewId};
 use crate::go_rand::GoRand;
 use crate::layout_graph::{MAX_NODES, geometry::go_max};
 use crate::limits::{

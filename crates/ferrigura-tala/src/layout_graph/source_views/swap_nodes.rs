@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/swap.go.
 
+use crate::geometry::source_mul_add;
+
 use super::{
     GraphArena, ViewId,
-    cluster_optimization::source_mul_add,
     overlap::{Facing, Side},
 };
 use crate::{Error, Point, geometry::Box};

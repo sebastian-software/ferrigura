@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/ordinary_fan_lanes.go.
 
+use crate::geometry::source_mul_add;
+
 use std::collections::{HashMap, HashSet};
 
 use super::*;
 use crate::{
-    layout_graph::source_views::{
-        cluster_optimization::source_mul_add,
-        route_stage::{shortcut::shortcut_segments_meet, stable_source_route_sort},
+    layout_graph::source_views::route_stage::{
+        shortcut::shortcut_segments_meet, stable_source_route_sort,
     },
     ovg_seed::flat_search::SourceFanFace as Face,
 };

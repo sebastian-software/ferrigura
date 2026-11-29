@@ -92,3 +92,12 @@ impl Orientation {
         )
     }
 }
+
+// Go's ARM64 compiler fuses these expressions.
+pub(crate) fn source_mul_add(a: f64, b: f64, c: f64) -> f64 {
+    if cfg!(target_arch = "aarch64") {
+        a.mul_add(b, c)
+    } else {
+        a * b + c
+    }
+}

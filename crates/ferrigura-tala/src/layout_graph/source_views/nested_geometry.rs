@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node,cluster,sequence}.go.
 
-use super::{ClusterId, GraphArena, ViewId, cluster_optimization::source_mul_add};
+use crate::geometry::source_mul_add;
+
+use super::{ClusterId, GraphArena, ViewId};
 use crate::layout_graph::{
     Arrangement,
     geometry::go_max,

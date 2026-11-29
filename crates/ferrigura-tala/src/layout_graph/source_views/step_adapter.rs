@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, d2talalayout/adapter.go.
 
+use crate::geometry::source_mul_add;
+
 use serde::Deserialize;
 
-use super::{GraphArena, SequenceEdgeFacts, ViewId, cluster_optimization::source_mul_add};
+use super::{GraphArena, SequenceEdgeFacts, ViewId};
 use crate::Error;
 use crate::layout_graph::{StepPaint, geometry::go_max};
 use crate::limits::Cancellation;

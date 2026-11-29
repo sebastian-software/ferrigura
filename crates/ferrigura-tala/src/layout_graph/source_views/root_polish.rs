@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, d2talalayout/{pinned_near,pinned_frame,decoration_clearance}.go.
 
+use crate::geometry::source_mul_add;
+
 use serde::Deserialize;
 
-use super::{GraphArena, ViewId, cluster_optimization::source_mul_add};
+use super::{GraphArena, ViewId};
 use crate::{
     Point,
     geometry::Box,

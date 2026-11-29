@@ -7,12 +7,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use serde::Deserialize;
 
 use super::{
-    GraphArena, ViewId, cluster_optimization::source_mul_add,
-    optimizer_geometry::GuardedOptimizerError, overlap::CONNECTED_NODE_GAP,
+    GraphArena, ViewId, optimizer_geometry::GuardedOptimizerError, overlap::CONNECTED_NODE_GAP,
 };
 use crate::{
     Error, Point,
-    geometry::Box,
+    geometry::{Box, source_mul_add},
     layout_graph::geometry::{go_max, go_min},
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
 };

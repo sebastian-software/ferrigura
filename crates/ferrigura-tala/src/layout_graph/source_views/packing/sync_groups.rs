@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/packing/guard.go and internal/layoutgraph/{cluster,sequence}.go.
 
+use crate::geometry::source_mul_add;
+
 use std::collections::HashSet;
 
-use super::super::{
-    ClusterId, SequenceId, cluster_optimization::source_mul_add,
-    nested_geometry::cluster_dimensions,
-};
+use super::super::{ClusterId, SequenceId, nested_geometry::cluster_dimensions};
 use super::controller::{offset, translate};
 use super::{Error, GraphArena, ViewId, WorkError, WorkGuard, finish, step};
 use crate::Point;

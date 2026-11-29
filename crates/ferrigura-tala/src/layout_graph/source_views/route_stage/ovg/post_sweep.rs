@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg,ovg_resource}.go.
 
+use crate::geometry::source_mul_add;
+
 use std::collections::{HashSet, VecDeque};
 
 use super::super::{GraphArena, ViewId, tree_lane::TreeVisibility};
 use super::{OvgResource, SourceOvgBuild, SourceRouteGuard, source_ovg_distance};
-use crate::layout_graph::source_views::{
-    cluster_optimization::source_mul_add, scope_order::ContainerWalkEvent,
-};
+use crate::layout_graph::source_views::scope_order::ContainerWalkEvent;
 use crate::{Error, Point};
 
 const NODE_PROXIMITY_THRESHOLD: f64 = 30.0;

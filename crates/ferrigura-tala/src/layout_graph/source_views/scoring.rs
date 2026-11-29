@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/graph.go and internal/layoutgraph/graph.go.
 
-use super::{GraphArena, SourceEdgeAbduction, ViewId, cluster_optimization::source_mul_add};
+use crate::geometry::source_mul_add;
+
+use super::{GraphArena, SourceEdgeAbduction, ViewId};
 use crate::Point;
 use crate::layout_graph::geometry::{
     crossings::graph::graph_edge_crossings, go_max, go_min, interval_gap,

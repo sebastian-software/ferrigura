@@ -6,11 +6,13 @@
 // Ported from pinned D2 TALA: internal/placementcost/{edge_length,geometry,flow_continuity}.go
 // and internal/layoutgraph/{graph,node}.go.
 
+use crate::geometry::source_mul_add;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{FrameAbduction, HerdFence, Work, geometry_order_ranks, preferred_direction};
-use crate::layout_graph::{HerdSide, source_views::source_mul_add};
+use crate::layout_graph::HerdSide;
 use crate::{Error, Graph, NodeGeometry, Point};
 
 pub(crate) mod clusters;

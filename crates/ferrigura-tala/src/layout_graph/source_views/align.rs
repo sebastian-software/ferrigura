@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/{alignment,stages,metrics}.go.
 
+use crate::geometry::source_mul_add;
+
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
@@ -421,7 +423,7 @@ impl GraphArena {
 }
 
 fn center(body: Box) -> Point {
-    let half = super::cluster_optimization::source_mul_add;
+    let half = source_mul_add;
     Point {
         x: half(body.width, 0.5, body.x),
         y: half(body.height, 0.5, body.y),

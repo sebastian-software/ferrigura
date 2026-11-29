@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{tree_routes,coordinator,tuning}.go.
 
+use crate::geometry::source_mul_add;
+
 use super::super::ovg::source_ovg_distance;
 use super::{
     Direction, Error, GraphArena, OvgResource, Point, PortArrowheads, SourceOvgBuild,
     SourceRouteGuard, SourceTreeRoute, TreeId, TreeVisibility, opposite,
 };
 use crate::geometry::Box;
-use crate::layout_graph::source_views::cluster_optimization::source_mul_add;
 
 const TREE_PARENT_SPACING: f64 = 100.0;
 const ALIGNMENT_TOLERANCE: f64 = 10.0;

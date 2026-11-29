@@ -29,7 +29,6 @@ pub use cluster_optimization::proof::{
     ClusterFlipScenario, ClusterFlipStageScenario, cluster_flip_checkpoints,
     cluster_flip_stage_checkpoints,
 };
-pub(crate) use cluster_optimization::source_mul_add;
 mod container_padding;
 mod decorations;
 mod dejitter;

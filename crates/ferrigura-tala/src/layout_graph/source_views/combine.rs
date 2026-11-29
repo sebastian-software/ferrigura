@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/packing/combine.go.
 
+use crate::geometry::source_mul_add;
+
 mod bounds;
 pub(super) mod labels;
 mod nears;
@@ -362,15 +364,6 @@ fn translate(a: Point, b: Point) -> Point {
     Point {
         x: a.x + b.x,
         y: a.y + b.y,
-    }
-}
-
-fn source_mul_add(a: f64, b: f64, c: f64) -> f64 {
-    // Go's ARM64 compiler fuses these candidate-coordinate and score expressions.
-    if cfg!(target_arch = "aarch64") {
-        a.mul_add(b, c)
-    } else {
-        a * b + c
     }
 }
 

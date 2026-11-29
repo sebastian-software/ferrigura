@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/node.go and lib/label/label.go.
 
-use super::{GraphArena, cluster_optimization::source_mul_add, decorations::outside_position};
+use crate::geometry::source_mul_add;
+
+use super::{GraphArena, decorations::outside_position};
 use crate::Error;
 use crate::geometry::Box;
 use crate::label_geometry::PADDING;

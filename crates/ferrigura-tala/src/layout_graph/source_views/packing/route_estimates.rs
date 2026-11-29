@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/packing/binpack.go.
 
+use crate::geometry::source_mul_add;
+
 use std::collections::HashSet;
 
-use super::super::cluster_optimization::source_mul_add;
 use super::{Error, GraphArena, NODE_GAP, ViewId, WorkGuard, finish, step};
 use crate::Point;
 use crate::geometry::{Box, Orientation};

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/optimizer_move.go.
 
+use crate::geometry::source_mul_add;
+
 use std::cmp::Ordering;
 
 use super::{
@@ -11,7 +13,6 @@ use super::{
 use crate::geometry::Box;
 use crate::layout_graph::source_views::{
     SourceEdgeAbduction,
-    cluster_optimization::source_mul_add,
     container_padding::CONTAINER_PADDING,
     scoring::{PositionedScoreSweep, SourceEdgeLengthOptions},
 };

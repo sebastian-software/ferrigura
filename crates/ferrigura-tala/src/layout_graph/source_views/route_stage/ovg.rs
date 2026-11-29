@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg_resource,ovg_fastpath}.go.
 
+use crate::geometry::source_mul_add;
+
 use super::{CONTEXT_STRIDE, SourceRouteGuard};
-use crate::layout_graph::source_views::cluster_optimization::source_mul_add;
 use crate::limits::Cancellation;
 use crate::{Error, Point};
 

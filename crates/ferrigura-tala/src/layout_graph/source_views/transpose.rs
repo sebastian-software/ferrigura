@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/transpose.go.
 
+use crate::geometry::source_mul_add;
+
 use super::{
     GraphArena, PlacementCandidate, PlacementTransactionOptions, SourceEdgeAbduction,
     SourceEdgeLengthOptions, SplitError, SplitOptions, ViewId,
@@ -369,7 +371,7 @@ impl GraphArena {
 }
 
 fn add_half(value: f64, size: f64) -> f64 {
-    super::cluster_optimization::source_mul_add(size, 0.5, value)
+    source_mul_add(size, 0.5, value)
 }
 
 fn sub_half(value: f64, size: f64) -> f64 {

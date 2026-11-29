@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/coordinator.go.
 
+use crate::geometry::source_mul_add;
+
 use super::{
     Error, GraphArena, HashMap, HashSet, SourceOvgBuild, SourceRouteGuard, SourceTreeRoute,
     TreeVisibility, ViewId,
@@ -8,7 +10,6 @@ use super::{
 use crate::Point;
 use crate::geometry::Box;
 use crate::layout_graph::geometry::{go_max, go_min};
-use crate::layout_graph::source_views::cluster_optimization::source_mul_add;
 
 use super::super::{
     route_caption_cost::SourceRouteCaption,

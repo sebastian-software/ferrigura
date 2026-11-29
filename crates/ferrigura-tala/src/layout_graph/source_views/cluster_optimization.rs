@@ -2,6 +2,8 @@
 // Source: D2 b463ea5, internal/placement/{cluster_connections,cluster_optimization}.go
 // and internal/grouping/clusters.go.
 
+use crate::geometry::source_mul_add;
+
 use std::collections::HashSet;
 
 use super::{ClusterId, GraphArena, PlacementCandidate, PlacementTransactionOptions, ViewId};
@@ -268,12 +270,4 @@ fn distance_between_boxes(a: Box, b: Box) -> f64 {
 
 fn center(start: f64, size: f64) -> f64 {
     source_mul_add(size, 0.5, start)
-}
-
-pub(crate) fn source_mul_add(a: f64, b: f64, c: f64) -> f64 {
-    if cfg!(target_arch = "aarch64") {
-        a.mul_add(b, c)
-    } else {
-        a * b + c
-    }
 }

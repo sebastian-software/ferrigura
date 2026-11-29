@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/optimizer_unoccupied_test.go.
 
+use crate::geometry::source_mul_add;
+
 use super::*;
 use crate::{
     go_rand::GoRand,
-    layout_graph::{
-        LayoutEdge, LayoutNode, Shape, source_views::cluster_optimization::source_mul_add,
-    },
+    layout_graph::{LayoutEdge, LayoutNode, Shape},
 };
 
 mod legacy_fill;

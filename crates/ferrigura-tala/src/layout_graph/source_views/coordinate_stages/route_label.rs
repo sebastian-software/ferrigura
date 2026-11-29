@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, lib/{label/label.go,geo/{math,point,route,vector}.go}.
 
+use crate::geometry::source_mul_add;
+
 use crate::Point;
 use crate::route_output::{RoutedLabel, round_label_coordinate};
-
-use super::super::cluster_optimization::source_mul_add;
 
 impl RoutedLabel {
     pub(crate) fn source_top_left(self, route: &[Point], stroke_width: f64) -> Option<Point> {

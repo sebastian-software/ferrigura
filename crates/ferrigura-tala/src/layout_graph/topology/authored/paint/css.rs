@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0 AND MIT
 // CSS alpha follows mazznoer/csscolorparser 0.2.0, parser.go, param.go and utils.go.
 
-use crate::layout_graph::{object_lookup_key, source_views::source_mul_add};
+use crate::geometry::source_mul_add;
+
+use crate::layout_graph::object_lookup_key;
 
 mod calc;
 
