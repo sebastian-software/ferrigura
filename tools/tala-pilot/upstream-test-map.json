@@ -150,6 +150,18 @@
   "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageValidatesEveryExistingRoute": [
     "layout_graph::source_views::route_stage::graph::proof::tests::existing_routes::source_completed_routing_rejects_a_one_point_route"
   ],
+  "internal/engine/pipeline_correctness_test.go#TestFreshLayoutIgnoresStaleEdgeRoutesBeforeBinPack": [
+    "source_engine::incoming_graph_tests::fresh_source_layout_ignores_stale_routes_before_bin_pack"
+  ],
+  "internal/engine/pipeline_correctness_test.go#TestLargeNestedLayoutCanRunTwice": [
+    "source_engine::incoming_graph_tests::source_layout_can_run_twice_without_vessel_identity_collisions"
+  ],
+  "internal/engine/pipeline_correctness_test.go#TestLayoutAllowsEmptyNestedContainer": [
+    "source_engine::incoming_graph_tests::source_layout_preserves_an_empty_container"
+  ],
+  "internal/engine/pipeline_correctness_test.go#TestPreprocessHierarchiesKeepsMembershipConsistent": [
+    "source_engine::incoming_graph_tests::source_hierarchy_membership_is_consistent_after_preprocess_and_clone"
+  ],
   "internal/engine/pipeline_correctness_test.go#TestRunAllStagesResetsRouteDerivedStateBeforeFirstStage": [
     "source_engine::route_reset::tests::run_all_stages_resets_route_derived_state_before_first_stage"
   ],

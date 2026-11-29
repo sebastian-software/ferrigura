@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::go_rand::GoRand;
 use crate::layout_graph::HerdSide;
 use crate::sizeless::HerdFence;
-use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
+use crate::{Error, Graph, NodeGeometry, Point};
 
 use super::super::{ClusterLink, FrameDescendant};
 use super::{
@@ -21,6 +21,19 @@ pub struct RelativeBody {
     pub position: Point,
     pub width: f64,
     pub height: f64,
+}
+
+impl RelativeBody {
+    // The full pipeline bounds the graph extent after placement. A fitted
+    // descendant can already exceed the measurement limit when layout repeats.
+    pub(crate) fn has_valid_geometry(self) -> bool {
+        self.position.x.is_finite()
+            && self.position.y.is_finite()
+            && self.width.is_finite()
+            && self.width >= 0.0
+            && self.height.is_finite()
+            && self.height >= 0.0
+    }
 }
 
 /// Authored endpoints temporarily rebound to frame indices for local placement.
@@ -78,12 +91,7 @@ pub(super) fn set_frame_metadata(
                 || [edge.original_from, edge.original_to]
                     .into_iter()
                     .flatten()
-                    .any(|body| {
-                        !body.position.x.is_finite()
-                            || !body.position.y.is_finite()
-                            || !valid_dimension(body.width)
-                            || !valid_dimension(body.height)
-                    })
+                    .any(|body| !body.has_valid_geometry())
         })
     {
         return Err(Error::InvalidGraph);

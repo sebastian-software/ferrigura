@@ -1,0 +1,30 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "width": 100,
+      "height": 100,
+      "topLeft": null,
+      "shapeType": ""
+    },
+    {
+      "id": 2,
+      "width": 100,
+      "height": 100,
+      "topLeft": null,
+      "shapeType": ""
+    }
+  ],
+  "edges": [],
+  "CellSize": 0,
+  "containers": {
+    "0": [
+      1,
+      2
+    ],
+    "1": []
+  },
+  "crossingCost": 0,
+  "turnCost": 0,
+  "nonCenterPortCost": 0
+}

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use super::node_scorer::ScoringChecks;
 use super::{Bounds, IncidentEdge, measured_center};
 use crate::sizeless::{FrameAbduction, RelativeBody};
-use crate::{Error, NodeGeometry, Point, valid_dimension};
+use crate::{Error, NodeGeometry, Point};
 
 mod symmetry;
 
@@ -164,12 +164,7 @@ impl FrameCosts {
         }
         for child in descendants {
             let body = child.body;
-            if child.owner >= frames.len()
-                || !body.position.x.is_finite()
-                || !body.position.y.is_finite()
-                || !valid_dimension(body.width)
-                || !valid_dimension(body.height)
-            {
+            if child.owner >= frames.len() || !body.has_valid_geometry() {
                 return Err(Error::InvalidGraph);
             }
             frames[child.owner] = true;
