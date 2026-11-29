@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+)
+
+func observeCandidateCapture(count int, movement optimizerCandidateMovement, used uint64) {
+	digest := uint64(0xcbf29ce484222325)
+	for _, position := range movement.positions {
+		digest = (digest ^ uint64(position.node.ID)) * 0x100000001b3
+	}
+	fmt.Printf("TALA_SOURCE_CANDIDATE_MOVEMENT capture %d work=%d descendants=%d slots=%d order=%016x\n",
+		count, used, movement.descendantWork, len(movement.positions), digest)
+}
+
+func candidateMovementDigest(graph *layoutgraph.Graph) uint64 {
+	digest := uint64(0xcbf29ce484222325)
+	for _, node := range graph.Nodes {
+		digest = (digest ^ uint64(node.ID)) * 0x100000001b3
+		digest = (digest ^ math.Float64bits(node.TopLeft.X)) * 0x100000001b3
+		digest = (digest ^ math.Float64bits(node.TopLeft.Y)) * 0x100000001b3
+	}
+	return digest
+}
+
+func observeCandidateSuccess(count, step int, graph *layoutgraph.Graph, used uint64) {
+	fmt.Printf("TALA_SOURCE_CANDIDATE_MOVEMENT success %d/%d work=%d geometry=%016x\n",
+		count, step, used, candidateMovementDigest(graph))
+}
+
+func observeCandidateInterrupted(mode string, at uint64, pre uint64, graph *layoutgraph.Graph, used uint64, err error, polls, remaining int) {
+	status := "ok"
+	switch {
+	case errors.Is(err, limits.ErrOptimizationResourceLimit):
+		status = "limit"
+	case errors.Is(err, context.Canceled):
+		status = "canceled"
+	case err != nil:
+		status = err.Error()
+	}
+	fmt.Printf("TALA_SOURCE_CANDIDATE_MOVEMENT %s %d work=%d status=%s polls=%d remaining=%d pre=%016x post=%016x\n",
+		mode, at, used, status, polls, remaining, pre, candidateMovementDigest(graph))
+}

@@ -1702,6 +1702,15 @@
   "internal/packing/routed_container_test.go#TestRoutedContainerSegmentStaysInsideShrink": [
     "placement::routed_container::tests::segment_stays_inside_shrink"
   ],
+  "internal/placement/candidate_movement_test.go#TestOptimizerCandidateMovementMatchesLegacy": [
+    "layout_graph::source_views::optimizer_geometry::candidate_motion::tests::cached_candidate_movement_matches_legacy_on_all_source_sizes"
+  ],
+  "internal/placement/candidate_movement_test.go#TestOptimizerCandidateMovementPreservesCancellationPolling": [
+    "layout_graph::source_views::optimizer_geometry::candidate_motion::tests::cached_candidate_movement_preserves_every_original_cancel_poll"
+  ],
+  "internal/placement/candidate_movement_test.go#TestOptimizerCandidateMovementPreservesEveryResourceBoundary": [
+    "layout_graph::source_views::optimizer_geometry::candidate_motion::tests::cached_candidate_movement_preserves_every_original_work_limit"
+  ],
   "internal/placement/place_ownership_test.go#TestPlaceCancellationRestoresExactPreexistingOwners": [
     "source_engine::placement_controller::ownership::cancellation_after_placement_owner_rewrite_restores_the_exact_prior_owners"
   ],
