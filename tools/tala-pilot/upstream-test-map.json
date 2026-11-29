@@ -2960,6 +2960,12 @@
   "step_grouping_test.go#TestUnpaintedStepKeepsItsConnectors": [
     "source_engine::step_grouping::tests::unpainted_step_keeps_its_connectors"
   ],
+  "sql_table_ports_test.go#TestPartialSQLLoopReroutingRespectsFrozenLanes": [
+    "source_engine::authored_edges::positioned::sql_port_tests::authored_partial_sql_loop_keeps_frozen_lane_and_stable_selection"
+  ],
+  "sql_table_ports_test.go#TestSQLTableRowPortsWithPlainEndpoint": [
+    "source_engine::authored_edges::positioned::sql_port_tests::authored_sql_table_row_ports_match_plain_endpoints"
+  ],
   "transaction_test.go#TestLayoutAppliesGraphsWithObjectHashCollisions": [
     "source_engine::authored_edges::positioned::layout::proof::tests::authored_layout_commits_the_exact_objects_after_an_fnv_collision"
   ],

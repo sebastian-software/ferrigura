@@ -25,6 +25,8 @@ mod layout;
 pub use layout::{AuthoredLayoutScenario, source_authored_layout_checkpoints};
 
 #[cfg(test)]
+mod sql_port_tests;
+#[cfg(test)]
 mod tests;
 
 /// Authored edge records and positioned objects with typed D2 metadata.
