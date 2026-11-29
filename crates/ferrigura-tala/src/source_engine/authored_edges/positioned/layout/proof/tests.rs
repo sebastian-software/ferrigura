@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 
 use super::*;
+use crate::layout_graph::SourceNodeGeometry;
 use crate::limits::Cancellation;
-use crate::source_engine::SourceNodeGeometry;
 use crate::source_engine::projection::SourceLayoutBindings;
 use crate::{NodeGeometry, Point};
 

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::layout_graph::{Label, source_views::EdgeLabelState};
+use crate::route_output::Anchor;
 use crate::{Edge, Node};
 
 fn measured(edges: usize, reverse: bool) -> Graph {

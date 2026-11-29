@@ -145,10 +145,10 @@ pub(crate) use preprocess::apply_to_view as source_preprocess_view;
 pub use preprocess::{DecorationScenario, LoopScenario};
 mod prescale;
 pub(crate) mod projection;
-pub use projection::{
-    SourceEdgeCaption, SourceEdgeGeometry, SourceLayout, SourceNodeCaption, SourceNodeGeometry,
-    SourceProjectionScenario, source_projection_checkpoints,
+pub use crate::layout_graph::{
+    SourceEdgeCaption, SourceEdgeGeometry, SourceNodeCaption, SourceNodeGeometry,
 };
+pub use projection::{SourceLayout, SourceProjectionScenario, source_projection_checkpoints};
 mod first_routing_proof;
 pub use first_routing_proof::{FirstRoutingScenario, first_routing_checkpoint};
 mod startup_proof;

@@ -253,7 +253,7 @@ impl AuthoredObjectGeometry {
 impl AuthoredObjectGeometry {
     pub(crate) fn prepare_layout_update(
         &self,
-        node: crate::source_engine::SourceNodeGeometry,
+        node: crate::layout_graph::SourceNodeGeometry,
     ) -> AuthoredObjectUpdate {
         let font = node.font_size.map(|size| {
             let value = size.to_string();

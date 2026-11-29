@@ -6,11 +6,11 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::layout_graph::{
-    LayoutGraph,
+    LayoutGraph, SourceEdgeCaption, SourceEdgeGeometry, SourceNodeCaption, SourceNodeGeometry,
     source_views::{GraphArena, ViewId},
 };
 use crate::limits::Cancellation;
-use crate::route_output::{Anchor, MAX_RESULT_COORDINATE, RENDER_STROKE_WIDTH, RoutedLabel};
+use crate::route_output::{MAX_RESULT_COORDINATE, RENDER_STROKE_WIDTH, RoutedLabel};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 mod proof;
@@ -31,39 +31,6 @@ impl SourceLayout {
             edges: self.edges.into_iter().map(|edge| edge.geometry).collect(),
         }
     }
-}
-
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SourceNodeGeometry {
-    #[serde(flatten)]
-    pub geometry: NodeGeometry,
-    pub caption: Option<SourceNodeCaption>,
-    pub icon_position: Option<i8>,
-    pub font_size: Option<i32>,
-}
-
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
-pub struct SourceNodeCaption {
-    /// Ordinal from D2's label.Position.
-    pub position: i8,
-    pub size: [u32; 2],
-}
-
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SourceEdgeGeometry {
-    #[serde(flatten)]
-    pub geometry: EdgeGeometry,
-    pub caption: Option<SourceEdgeCaption>,
-    pub is_curve: bool,
-}
-
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
-pub struct SourceEdgeCaption {
-    pub anchor: Anchor,
-    pub percentage: f64,
-    pub size: [u32; 2],
 }
 
 pub(crate) struct SourceLayoutBindings<'a> {

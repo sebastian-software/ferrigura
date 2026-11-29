@@ -426,7 +426,7 @@ impl AuthoredEdge {
     }
 
     pub(crate) fn prepare_source_layout_update(
-        edge: crate::source_engine::SourceEdgeGeometry,
+        edge: crate::layout_graph::SourceEdgeGeometry,
     ) -> (AuthoredRouteUpdate, Option<[i64; 2]>) {
         let size = edge
             .caption

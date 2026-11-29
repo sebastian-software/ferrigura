@@ -46,6 +46,10 @@ pub use ordinary_placement::first_candidates_checkpoint as cluster_sized_candida
 pub use ordinary_placement::sized_phase_checkpoint as cluster_sized_phase_checkpoint;
 pub use ordinary_placement::tree_routing_checkpoint as ordinary_tree_routing_checkpoint;
 mod prescale;
+mod projected_geometry;
+pub use projected_geometry::{
+    SourceEdgeCaption, SourceEdgeGeometry, SourceNodeCaption, SourceNodeGeometry,
+};
 mod reachability;
 mod scope_order;
 // Built in isolation until the source pipeline owns this view.
