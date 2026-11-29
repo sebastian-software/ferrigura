@@ -12,6 +12,8 @@ use crate::layout_graph::source_views::{
 };
 use crate::route_output::Anchor;
 
+mod existing_routes;
+
 #[derive(Deserialize)]
 struct Case {
     name: String,

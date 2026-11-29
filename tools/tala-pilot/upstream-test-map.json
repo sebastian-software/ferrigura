@@ -138,6 +138,18 @@
   "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageRejectsOnePointLabeledRouteBeforeBoundingBox": [
     "layout_graph::source_views::route_stage::graph::proof::tests::source_route_graph_rejects_one_point_captions_before_bounding_boxes"
   ],
+  "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageRejectsPartiallyRoutedGraph": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::existing_routes::source_completed_routing_rejects_a_partially_routed_graph"
+  ],
+  "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageSkipsOnlyWhenEveryEdgeIsRouted": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::existing_routes::source_completed_routing_preserves_routes_captions_curves_and_costs"
+  ],
+  "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageValidatesCompleteExistingRouteGeometry": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::existing_routes::source_routing_validates_existing_point_geometry_and_capacity"
+  ],
+  "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageValidatesEveryExistingRoute": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::existing_routes::source_completed_routing_rejects_a_one_point_route"
+  ],
   "internal/engine/pipeline_correctness_test.go#TestRunAllStagesResetsRouteDerivedStateBeforeFirstStage": [
     "source_engine::route_reset::tests::run_all_stages_resets_route_derived_state_before_first_stage"
   ],
