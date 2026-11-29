@@ -1586,6 +1586,15 @@
   "internal/placement/moves_guard_test.go#TestCompactionMoveGuardPanicRestoresExactState": [
     "layout_graph::source_views::compaction::regular::tests::source_compaction_move_panic_restores_geometry_costs_and_memo"
   ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerCostSnapshotCancellationChargesExactCacheWork": [
+    "layout_graph::source_views::optimizer_snapshot::proof::tests::optimizer_cost_snapshot_cancellation_charges_exact_cache_work"
+  ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerCostSnapshotChecksCancellationAfterCopy": [
+    "layout_graph::source_views::optimizer_snapshot::proof::tests::optimizer_cost_snapshot_checks_cancellation_after_copy"
+  ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerCostSnapshotWorkLimitBoundary": [
+    "layout_graph::source_views::optimizer_snapshot::proof::tests::optimizer_cost_snapshot_work_limit_boundary"
+  ],
   "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerMedianSingleton": [
     "sizeless::optimizer_median::tests::optimizer_median_singleton"
   ],

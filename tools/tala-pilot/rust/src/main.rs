@@ -362,6 +362,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             let capture = ferrigura_tala::source_engine::placement_transaction_checkpoint(request)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-optimizer-mutation") => {
+            use ferrigura_tala::optimizer_mutation_checkpoints;
+            serde_json::to_writer(output, &optimizer_mutation_checkpoints()?)?;
+        }
         Some("--source-optimizer-geometry") => {
             let request = serde_json::from_reader(input)?;
             let capture = ferrigura_tala::source_engine::optimizer_geometry_checkpoint(request)?;

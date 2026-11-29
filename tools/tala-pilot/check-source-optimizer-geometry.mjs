@@ -62,3 +62,20 @@ assert.deepEqual(median.filter((line) => line.startsWith('TALA_SOURCE_OPTIMIZER_
   'missing-before-poll missing - polls=1 work=1',
 ].map((line) => 'TALA_SOURCE_OPTIMIZER_MEDIAN ' + line));
 console.log('Six singleton median arithmetic, work and cancellation observations match the native cases.');
+
+const mutations = await observeSourceTest(d2, {
+  observer: 'trace-source-optimizer-mutation-test.go.txt',
+  packageName: 'placement',
+  testPattern: '^(TestPilotSourceOptimizerMutation|TestPilotSourceOptimizerMutationClosure|TestOptimizerCostSnapshotCancellationChargesExactCacheWork|TestOptimizerCostSnapshotWorkLimitBoundary|TestOptimizerCostSnapshotChecksCancellationAfterCopy)$',
+});
+const mutationPrefix = 'TALA_SOURCE_OPTIMIZER_MUTATION ';
+const expected = mutations.filter((line) => line.startsWith(mutationPrefix))
+  .map((line) => JSON.parse(line.slice(mutationPrefix.length)));
+const actual = JSON.parse(execFileSync(resolve(rust), ['--source-optimizer-mutation'], {
+  encoding: 'utf8', timeout: 20_000,
+}));
+assert.equal(expected.length, 4);
+assert.deepEqual(actual, expected);
+assert.deepEqual(mutations.filter((line) => line.startsWith('TALA_SOURCE_OPTIMIZER_CLOSURE ')),
+  ['TALA_SOURCE_OPTIMIZER_CLOSURE work=13 restored=true']);
+console.log('Four optimizer snapshot outcomes and the complete hidden-node closure match Go.');

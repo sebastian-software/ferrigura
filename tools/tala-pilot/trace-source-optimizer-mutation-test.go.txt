@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source observations of D2 b463ea5, internal/placement/optimizer_simplex_hardening_test.go.
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotSourceOptimizerMutation(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		entries, limit uint64
+		cancelAt       int
+	}{
+		{"mid-copy", 65, 1000, 2}, {"limit", 3, 2, 0}, {"exact", 3, 3, 0}, {"post-copy", 1, 1000, 2},
+	} {
+		g := layoutgraph.NewGraph()
+		costs := layoutgraph.RoutingCostState{Turn: 20}
+		g.RestoreRoutingCosts(costs)
+		for key := uint64(0); key < tc.entries; key++ {
+			g.StoreEdgeLengthCost(key, float64(key))
+		}
+		ctx := &pilotMutationContext{Context: context.Background(), cancelAt: tc.cancelAt}
+		work, err := limits.NewOptimizationWorkGuard(ctx, "test", tc.limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, err := captureOptimizerMutationState(g, work)
+		status := "ok"
+		switch {
+		case errors.Is(err, context.Canceled):
+			status = "canceled"
+		case errors.Is(err, limits.ErrOptimizationResourceLimit):
+			status = "limit"
+		case err != nil:
+			t.Fatal(err)
+		default:
+			if snap == nil {
+				t.Fatal("missing completed snapshot")
+			}
+			g.StoreEdgeLengthCost(555, 100)
+			g.RestoreRoutingCosts(layoutgraph.RoutingCostState{Turn: -40})
+			snap.restore()
+		}
+		if err != nil && snap != nil {
+			t.Fatal("partially published snapshot")
+		}
+		entries := g.EdgeLengthCacheEntries()
+		preserved := g.RoutingCosts() == costs && uint64(entries) == tc.entries
+		for key := uint64(0); key < tc.entries; key++ {
+			value, ok := g.LookupEdgeLengthCost(key)
+			preserved = preserved && ok && value == float64(key)
+		}
+		data, err := json.Marshal(map[string]any{"name": tc.name, "result": status,
+			"polls": ctx.polls, "used": work.Used(), "cacheEntries": entries, "costPreserved": preserved})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_OPTIMIZER_MUTATION %s\n", data)
+	}
+}
+
+type pilotMutationContext struct {
+	context.Context
+	cancelAt, polls int
+}
+
+func (ctx *pilotMutationContext) Err() error {
+	ctx.polls++
+	if ctx.cancelAt > 0 && ctx.polls >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return ctx.Context.Err()
+}
+
+func TestPilotSourceOptimizerMutationClosure(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	nodes := make([]*layoutgraph.Node, 5)
+	for i := range nodes {
+		nodes[i] = layoutgraph.NewNode(layoutgraph.EntityID(i+1), 10, 10)
+		nodes[i].Graph = g
+		nodes[i].TopLeft = geo.NewPoint(float64(i), float64(i))
+	}
+	g.AddNewNodeToContainer(nil, nodes[0])
+	g.AddNewNodeToContainer(nil, nodes[1])
+	g.AddNodeToContainer(nodes[0], nodes[2])
+	g.Clusters[nodes[1]] = &layoutgraph.Cluster{Vessel: nodes[1], Nodes: []*layoutgraph.Node{nodes[3]},
+		Arrangement: layoutgraph.Row, Padding: 12, Graph: g}
+	g.Sequences[nodes[2]] = &layoutgraph.Sequence{Vessel: nodes[2], Nodes: []*layoutgraph.Node{nodes[4]}, Graph: g}
+	herd := &layoutgraph.HerdAssignment{Val: 24}
+	nodes[0].HerdAssignment = herd
+	nodes[4].HerdAssignment = herd
+	g.StoreEdgeLengthCost(1, 2)
+	g.StoreEdgeLengthCost(2, 3)
+	work, err := limits.NewOptimizationWorkGuard(context.Background(), "test", 13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := captureOptimizerMutationState(g, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ptr := nodes[4].TopLeft
+	nodes[4].TopLeft = nil
+	nodes[4].Height = 17
+	g.Clusters[nodes[1]].Padding = 0
+	desired := g.Clusters[nodes[1]].DesiredArrangement
+	g.Clusters[nodes[1]].DesiredArrangement = layoutgraph.Column
+	herd.Val = 4
+	g.StoreEdgeLengthCost(100, 100)
+	state.restore()
+	if nodes[4].TopLeft != ptr || nodes[4].Height != 10 || g.Clusters[nodes[1]].Padding != 12 ||
+		g.Clusters[nodes[1]].DesiredArrangement != desired || herd.Val != 24 || g.EdgeLengthCacheEntries() != 2 {
+		t.Fatal("only part of the original optimizer state was restored")
+	}
+	fmt.Printf("TALA_SOURCE_OPTIMIZER_CLOSURE work=%d restored=true\n", work.Used())
+}
