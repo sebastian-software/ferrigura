@@ -2056,6 +2056,9 @@
   "internal/placement/optimizer_unoccupied_test.go#TestSizelessOccupiedLogMatchesSnapshot": [
     "layout_graph::source_views::sizeless_optimizer::matrix::sizeless_occupied_log_matches_snapshot"
   ],
+  "internal/placement/optimizer_work_test.go#TestFillPlacementPointsMatchesLegacy": [
+    "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::legacy_fill::source_fill_placement_points_matches_pinned_legacy_order_and_work"
+  ],
   "internal/placement/optimizer_work_test.go#TestOptimizerOccupancyTreatsSignedZeroAsEqual": [
     "layout_graph::source_views::optimizer_geometry::spatial_index::tests::optimizer_occupancy_treats_signed_zero_as_equal"
   ],

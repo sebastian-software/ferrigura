@@ -9,6 +9,8 @@ use crate::{
     },
 };
 
+mod legacy_fill;
+
 #[test]
 fn source_find_closest_unoccupied_matches_legacy() {
     let mut rng = GoRand::new(23);
