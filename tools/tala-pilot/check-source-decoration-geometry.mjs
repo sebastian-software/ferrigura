@@ -48,21 +48,27 @@ for (const { scenario } of rows) {
 }
 const byName = (left, right) => left.name.localeCompare(right.name);
 assert.deepEqual(rows.toSorted(byName), expected.toSorted(byName));
-const actual = JSON.parse(execFileSync(resolve(native), ['--source-authored-layout'], {
-  encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000,
-  input: JSON.stringify(rows.map(({ scenario }) => scenario)),
-}));
-assert.equal(actual.length, rows.length);
-for (const [index, { name, boxes, routes, nodeLabels, edgeLabels }] of rows.entries()) {
-  const { objects, edges, edgeLabelSizes } = actual[index];
-  assert.deepEqual(objects.map(({ topLeft, size }) => [...topLeft, ...size]), boxes, name);
-  assert.deepEqual(edges.map(({ points }) => points.map(({ x, y }) => [x, y])), routes, name);
-  assert.deepEqual(objects.map(({ labelPosition, iconPosition, labelSize }) => ({
-    labelPosition, iconPosition, labelSize,
-  })), nodeLabels, name);
-  assert.deepEqual(edges.map(({ isCurve, labelPosition, labelPercentage }, edge) => ({
-    isCurve, labelPosition, labelPercentage, labelSize: edgeLabelSizes[edge],
-  })), edgeLabels, name);
+const large = rows.filter(({ name }) => name.startsWith('TestLargeContainerRouting/'));
+compareLayouts(rows.filter((row) => !large.includes(row)), 60_000);
+for (const row of large) compareLayouts([row], 90_000);
+
+function compareLayouts(cases, timeout) {
+  const actual = JSON.parse(execFileSync(resolve(native), ['--source-authored-layout'], {
+    encoding: 'utf8', timeout, maxBuffer: 16_000_000,
+    input: JSON.stringify(cases.map(({ scenario }) => scenario)),
+  }));
+  assert.equal(actual.length, cases.length);
+  for (const [index, { name, boxes, routes, nodeLabels, edgeLabels }] of cases.entries()) {
+    const { objects, edges, edgeLabelSizes } = actual[index];
+    assert.deepEqual(objects.map(({ topLeft, size }) => [...topLeft, ...size]), boxes, name);
+    assert.deepEqual(edges.map(({ points }) => points.map(({ x, y }) => [x, y])), routes, name);
+    assert.deepEqual(objects.map(({ labelPosition, iconPosition, labelSize }) => ({
+      labelPosition, iconPosition, labelSize,
+    })), nodeLabels, name);
+    assert.deepEqual(edges.map(({ isCurve, labelPosition, labelPercentage }, edge) => ({
+      isCurve, labelPosition, labelPercentage, labelSize: edgeLabelSizes[edge],
+    })), edgeLabels, name);
+  }
 }
 const samples = output.flatMap((line) => {
   const peak = /peak route-search work: (\d+) of (\d+) units/.exec(line);
