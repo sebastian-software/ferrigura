@@ -101,6 +101,7 @@ fn observe(input: SourceScoreSweepInput) -> Result<Vec<Vec<Row>>, Error> {
             records
                 .into_iter()
                 .map(|record| SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge: arena.view(view).edges[record.edge],
                     original_from: Some(slots[&record.from]),
                     original_to: None,

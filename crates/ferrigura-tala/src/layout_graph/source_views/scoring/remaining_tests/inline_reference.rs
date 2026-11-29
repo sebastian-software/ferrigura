@@ -163,6 +163,7 @@ fn source_node_edge_length_inline_matches_original_runtime_cases() {
                 && random.int31n(2) == 0
             {
                 abductions.push(SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge: slot,
                     original_from: Some(edge.from),
                     original_to: None,

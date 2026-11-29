@@ -92,6 +92,7 @@ impl GraphArena {
                 || (to_child.direct && from_child.descendant == Some(to))
             {
                 abductions.push(SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge,
                     original_from: Some(from),
                     original_to: Some(to),
@@ -104,6 +105,7 @@ impl GraphArena {
                 self.add_edge_to_view(target, edge);
                 if let Some(group) = inherited.take_matching(Some(from), Some(to)) {
                     let mut abduction = SourceEdgeAbduction {
+                        identity: SourceEdgeAbduction::new_identity(),
                         edge,
                         original_from: None,
                         original_to: None,
@@ -142,6 +144,7 @@ impl GraphArena {
                     _ => continue,
                 };
                 abductions.push(SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge,
                     original_from: new_from.map(|_| from),
                     original_to: new_to.map(|_| to),

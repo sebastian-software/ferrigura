@@ -47,6 +47,7 @@ fn fixture(capacity: usize) -> GraphArena {
         nodes: vec![7].into(),
         owner: Some(root),
         abductions: vec![SourceEdgeAbduction {
+            identity: SourceEdgeAbduction::new_identity(),
             edge: 1,
             original_from: Some(7),
             original_to: None,
@@ -386,6 +387,7 @@ fn cluster_abduction_keeps_a_hidden_endpoint_inside_the_snapshot() {
     arena.cluster_records[0]
         .abductions
         .push(SourceEdgeAbduction {
+            identity: SourceEdgeAbduction::new_identity(),
             edge: 0,
             original_from: Some(12),
             original_to: None,

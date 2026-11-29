@@ -128,6 +128,7 @@ fn wide_fixture() -> (GraphArena, Vec<SourceEdgeAbduction>) {
         bodies.push([1550.0 + index as f64 * 60.0, 1550.0, 30.0, 30.0]);
         for external in [0, index + 2] {
             abductions.push(SourceEdgeAbduction {
+                identity: SourceEdgeAbduction::new_identity(),
                 edge: edges.len(),
                 original_from: Some(child),
                 original_to: None,

@@ -222,6 +222,7 @@ fn positioned_sweep_keeps_source_scores_when_moving_a_frame_with_abducted_edges(
     graph.containers_mut(view).insert(Some(0), vec![2, 3]);
     graph.compute_cell_size(view);
     let abductions = [crate::layout_graph::source_views::SourceEdgeAbduction {
+        identity: crate::layout_graph::source_views::SourceEdgeAbduction::new_identity(),
         edge: 0,
         original_from: Some(2),
         original_to: None,

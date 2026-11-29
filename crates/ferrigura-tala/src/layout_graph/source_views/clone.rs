@@ -589,6 +589,7 @@ impl CloneProjection<'_> {
             let mut resolve =
                 |node: Option<usize>| node.map(|node| self.resolve(node, work)).transpose();
             abductions.push(SourceEdgeAbduction {
+                identity: SourceEdgeAbduction::new_identity(),
                 edge,
                 original_from: resolve(record.original_from)?,
                 original_to: resolve(record.original_to)?,

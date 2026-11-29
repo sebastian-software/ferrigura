@@ -9,6 +9,7 @@ use crate::limits::{CancelReason, WorkErrorKind};
 
 fn connect(from: usize, uncle: usize) -> SourceEdgeAbduction {
     SourceEdgeAbduction {
+        identity: SourceEdgeAbduction::new_identity(),
         edge: usize::MAX,
         original_from: Some(from),
         original_to: None,
@@ -122,6 +123,7 @@ fn assign_nears_prioritizes_first_child_owning_either_endpoint() {
         .unwrap()
         .remove(2);
     abductions[0] = SourceEdgeAbduction {
+        identity: SourceEdgeAbduction::new_identity(),
         edge: usize::MAX,
         original_from: Some(1),
         original_to: Some(0),

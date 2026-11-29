@@ -39,6 +39,7 @@ fn runtime_ownership_fixture() -> GraphArena {
         nodes: vec![8].into(),
         container: Some(9),
         abductions: vec![SourceEdgeAbduction {
+            identity: SourceEdgeAbduction::new_identity(),
             edge: 1,
             original_from: Some(13),
             original_to: Some(14),

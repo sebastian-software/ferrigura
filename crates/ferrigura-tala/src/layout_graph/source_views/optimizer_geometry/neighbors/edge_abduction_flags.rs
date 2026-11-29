@@ -66,6 +66,7 @@ mod tests {
     fn source_optimizer_clears_reused_abduction_flags_after_success_and_budget_failure() {
         let graph = arena(4, &[[0, 1], [0, 1]]);
         let abductions = [2, 3].map(|original| SourceEdgeAbduction {
+            identity: SourceEdgeAbduction::new_identity(),
             edge: 0,
             original_from: None,
             original_to: Some(original),

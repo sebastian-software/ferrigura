@@ -280,6 +280,7 @@ impl SourceRouteStageScenario {
                 .map(|&edge| {
                     let record = &arena.ordered_graph.edges[edge];
                     SourceEdgeAbduction {
+                        identity: SourceEdgeAbduction::new_identity(),
                         edge,
                         original_from: Some(record.from),
                         original_to: Some(record.to),

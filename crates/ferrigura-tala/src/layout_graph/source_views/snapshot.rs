@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::hash::Hash;
 use std::thread::LocalKey;
 
-use super::{ClusterId, GraphArena, HierarchyId, SequenceId, TreeId, ViewId};
+use super::{ClusterId, GraphArena, HierarchyId, SequenceId, SourceEdgeAbduction, TreeId, ViewId};
 use crate::layout_graph::{
     MAX_EDGES, MAX_NODES,
     scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
@@ -128,15 +128,26 @@ struct RuntimeObjects {
     clusters: Queue<usize>,
     sequences: Queue<usize>,
     trees: Queue<usize>,
-    abductions: Queue<(AbductionOwner, usize)>,
+    abductions: Queue<SnapshotAbduction>,
     herds: Queue<usize>,
     hierarchies: Queue<usize>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-enum AbductionOwner {
-    Cluster(usize),
-    Sequence(usize),
+#[derive(Clone, Copy)]
+struct SnapshotAbduction(SourceEdgeAbduction);
+
+impl PartialEq for SnapshotAbduction {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.identity == other.0.identity
+    }
+}
+
+impl Eq for SnapshotAbduction {}
+
+impl Hash for SnapshotAbduction {
+    fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
+        self.0.identity.hash(hasher);
+    }
 }
 
 impl GraphArena {
@@ -409,9 +420,9 @@ impl GraphArena {
                 objects.node(cluster.vessel, work)?;
                 objects.node(cluster.container, work)?;
                 objects.node_list(&cluster.nodes, work)?;
-                for index in 0..cluster.abductions.len() {
+                for &abduction in &cluster.abductions {
                     objects.abductions.record(
-                        Some((AbductionOwner::Cluster(slot), index)),
+                        Some(SnapshotAbduction(abduction)),
                         MAX_EDGES,
                         "edge-abduction",
                         work,
@@ -425,9 +436,9 @@ impl GraphArena {
                 objects.node(sequence.vessel, work)?;
                 objects.node(sequence.container, work)?;
                 objects.node_list(&sequence.nodes, work)?;
-                for index in 0..sequence.abductions.len() {
+                for &abduction in &sequence.abductions {
                     objects.abductions.record(
-                        Some((AbductionOwner::Sequence(slot), index)),
+                        Some(SnapshotAbduction(abduction)),
                         MAX_EDGES,
                         "edge-abduction",
                         work,
@@ -444,15 +455,7 @@ impl GraphArena {
                 for &child in &tree.children {
                     objects.tree(Some(child), work)?;
                 }
-            } else if let Some((owner, index)) = objects.abductions.next() {
-                let abduction = match owner {
-                    AbductionOwner::Cluster(cluster) => {
-                        &self.cluster_records[cluster].abductions[index]
-                    }
-                    AbductionOwner::Sequence(sequence) => {
-                        &self.sequence_records[sequence].abductions[index]
-                    }
-                };
+            } else if let Some(SnapshotAbduction(abduction)) = objects.abductions.next() {
                 objects.edge(Some(abduction.edge), work)?;
                 for node in [
                     abduction.original_from,

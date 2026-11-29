@@ -2,25 +2,26 @@
 // Source: D2 b463ea5, internal/placementcost/{edge_length,label_counts_test}.go.
 
 use std::cell::Cell;
+use std::sync::LazyLock;
 
 use super::super::super::{ClusterId, ClusterView, tests::arena};
 use super::*;
 use crate::layout_graph::Label;
 use crate::limits::{CancelReason, Cancellation, WorkErrorKind};
 
-const ABDS: [SourceEdgeAbduction; 5] = [
-    movement(9, [Some(8), Some(2), Some(0), Some(2)]),
-    movement(8, [None, Some(9), Some(2), Some(0)]),
-    movement(6, [Some(7), None, Some(0), Some(3)]),
-    movement(1, [Some(6), Some(7), None, Some(3)]),
-    movement(0, [Some(6), Some(9), Some(0), Some(2)]),
-];
+static ABDS: LazyLock<[SourceEdgeAbduction; 5]> = LazyLock::new(|| {
+    [
+        movement(9, [Some(8), Some(2), Some(0), Some(2)]),
+        movement(8, [None, Some(9), Some(2), Some(0)]),
+        movement(6, [Some(7), None, Some(0), Some(3)]),
+        movement(1, [Some(6), Some(7), None, Some(3)]),
+        movement(0, [Some(6), Some(9), Some(0), Some(2)]),
+    ]
+});
 
-const fn movement(
-    edge: usize,
-    [first, second, from, to]: [Option<usize>; 4],
-) -> SourceEdgeAbduction {
+fn movement(edge: usize, [first, second, from, to]: [Option<usize>; 4]) -> SourceEdgeAbduction {
     SourceEdgeAbduction {
+        identity: SourceEdgeAbduction::new_identity(),
         edge,
         original_from: first,
         original_to: second,
@@ -89,7 +90,7 @@ pub(in crate::layout_graph::source_views::scoring) fn setup(
     };
     match case {
         0 => (),
-        1 => options.abductions = Some(&ABDS),
+        1 => options.abductions = Some(ABDS.as_slice()),
         2 | 8 => {
             cluster(4, None, &ABDS[..3]);
             cluster(5, None, &ABDS[3..]);
@@ -101,7 +102,7 @@ pub(in crate::layout_graph::source_views::scoring) fn setup(
         }
         5 => graph.node_state[0].source_shape = Some(D2ShapeKind::Table),
         6 => {
-            cluster(0, Some(Arrangement::Row), &ABDS);
+            cluster(0, Some(Arrangement::Row), ABDS.as_slice());
             graph.node_state[0].is_cluster_vessel = true;
         }
         7 => {
@@ -111,7 +112,7 @@ pub(in crate::layout_graph::source_views::scoring) fn setup(
         }
         9 => {
             options.include_node_sizes = false;
-            options.abductions = Some(&ABDS);
+            options.abductions = Some(ABDS.as_slice());
             graph.directions_mut(root).insert(None, Direction::Left);
         }
         10 => {

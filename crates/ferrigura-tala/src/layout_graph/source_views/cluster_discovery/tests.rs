@@ -144,6 +144,7 @@ fn discovery_recovers_the_first_sequence_abduction_from_live_incidence() {
     graph.containers_mut(view).insert(None, vec![0, 1]);
     graph.ordered_graph.nodes[1].incident_edges.push(0);
     let first = SourceEdgeAbduction {
+        identity: SourceEdgeAbduction::new_identity(),
         edge: 0,
         original_from: None,
         original_to: None,

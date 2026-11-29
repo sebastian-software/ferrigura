@@ -21,6 +21,7 @@ fn children(arena: &mut GraphArena, parent: usize, children: &[usize]) {
 
 fn abduction(member: usize, cousin: usize, uncle: usize) -> SourceEdgeAbduction {
     SourceEdgeAbduction {
+        identity: SourceEdgeAbduction::new_identity(),
         edge: usize::MAX,
         original_from: Some(member),
         original_to: Some(cousin),

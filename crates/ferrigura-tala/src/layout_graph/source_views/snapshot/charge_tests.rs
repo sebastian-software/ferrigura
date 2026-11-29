@@ -131,6 +131,7 @@ fn charge_snapshot_fixture(rng: &mut GoRand) -> GraphArena {
                 vessel: Some(vessel),
                 nodes: vec![from].into(),
                 abductions: vec![SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge,
                     original_from: Some(from),
                     original_to: Some(to),

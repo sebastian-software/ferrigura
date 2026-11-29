@@ -279,6 +279,7 @@ pub fn cluster_discovery_checkpoint(
                 .abductions
                 .into_iter()
                 .map(|record| SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge: record.edge,
                     original_from: record.original[0],
                     original_to: record.original[1],

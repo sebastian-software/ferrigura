@@ -27,6 +27,7 @@ fn capture<T: Copy>(slice: &TopologySlice<T>) -> (*const T, usize, usize, Vec<T>
 
 fn abduction(edge: usize) -> SourceEdgeAbduction {
     SourceEdgeAbduction {
+        identity: SourceEdgeAbduction::new_identity(),
         edge,
         original_from: None,
         original_to: None,
@@ -126,8 +127,13 @@ fn topology_rollback_restores_initialized_group_tree_hub_and_uncle_backings() {
     let before_cluster_map = cluster_map_key(&arena);
     let cluster_nodes_before = capture(&arena.cluster_records[0].nodes);
     let cluster_abductions_before = capture(&arena.cluster_records[0].abductions);
+    let cluster_ids = abduction_ids(&arena.cluster_records[0].abductions);
     let sequence_nodes_before = capture(&arena.sequence_records[0].nodes);
     let sequence_abductions_before = capture(&arena.sequence_records[0].abductions);
+    let sequence_ids = abduction_ids(&arena.sequence_records[0].abductions);
+    assert_ne!(cluster_ids[0], sequence_ids[0]);
+    assert_eq!(&cluster_ids[1..], &[tail_abduction.identity; 2]);
+    assert_eq!(&sequence_ids[1..], &[tail_abduction.identity; 2]);
     let tree_children_before = capture(&arena.tree_records[0].children);
     let tree_roots_before = capture(&arena.trees(root)[&None]);
     let hubs_before = capture(&arena.hubs(root)[&0]);
@@ -214,7 +220,25 @@ fn topology_rollback_restores_initialized_group_tree_hub_and_uncle_backings() {
     );
     assert_eq!(capture(&arena.trees(root)[&None]), tree_roots_before);
     assert_eq!(capture(&arena.hubs(root)[&0]), hubs_before);
+    assert_eq!(
+        abduction_ids(&arena.cluster_records[0].abductions),
+        cluster_ids
+    );
+    assert_eq!(
+        abduction_ids(&arena.sequence_records[0].abductions),
+        sequence_ids
+    );
     let restored = &arena.tables.common_uncle_siblings.get(common_table)[&0];
     assert!(Arc::ptr_eq(&common, restored));
     assert_eq!(capture(restored), common_before);
+}
+
+fn abduction_ids(
+    slice: &TopologySlice<SourceEdgeAbduction>,
+) -> Vec<super::super::SourceAbductionId> {
+    slice
+        .initialized_backing()
+        .iter()
+        .map(|record| record.identity)
+        .collect()
 }

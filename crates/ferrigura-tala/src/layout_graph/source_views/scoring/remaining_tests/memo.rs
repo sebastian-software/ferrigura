@@ -172,6 +172,7 @@ fn source_edge_length_symmetry_memo_matches_unmemoized_with_and_without_workers(
                 let edge = &graph.ordered_graph.edges[slot];
                 let parent = graph.ordered_graph.nodes[edge.from].parent?;
                 Some(SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge: slot,
                     original_from: Some(edge.from),
                     original_to: None,

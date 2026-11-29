@@ -49,6 +49,7 @@ fn fixture() -> GraphArena {
         nodes: vec![0, 1].into(),
         abductions: (0..2)
             .map(|edge| SourceEdgeAbduction {
+                identity: SourceEdgeAbduction::new_identity(),
                 edge,
                 original_from: Some(edge),
                 current_from: Some(edge),

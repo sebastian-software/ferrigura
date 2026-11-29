@@ -636,6 +636,7 @@ fn abduct_edges(
         match (steps.contains(&from), steps.contains(&to)) {
             (true, false) => {
                 abductions.push(SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge: slot,
                     original_from: Some(from),
                     original_to: None,
@@ -646,6 +647,7 @@ fn abduct_edges(
             }
             (false, true) => {
                 abductions.push(SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge: slot,
                     original_from: None,
                     original_to: Some(to),

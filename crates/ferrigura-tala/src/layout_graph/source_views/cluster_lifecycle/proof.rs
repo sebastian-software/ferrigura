@@ -162,6 +162,7 @@ fn observe(input: CleanupGroupsScenario) -> Result<Observation, Error> {
                     return Err(Error::InvalidGraph);
                 }
                 Ok(SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge: abduction.edge,
                     original_from: abduction.from,
                     original_to: abduction.to,

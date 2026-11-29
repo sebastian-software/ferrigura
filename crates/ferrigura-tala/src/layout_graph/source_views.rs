@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{
     Arc, RwLock,
-    atomic::{AtomicBool, AtomicI32, Ordering},
+    atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
 };
 
 use serde::Deserialize;
@@ -428,14 +428,41 @@ pub(crate) struct SequenceView {
     pub(crate) abductions: TopologySlice<SourceEdgeAbduction>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct SourceAbductionId(u64);
+
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct SourceEdgeAbduction {
+    pub(crate) identity: SourceAbductionId,
     pub(crate) edge: usize,
     pub(crate) original_from: Option<usize>,
     pub(crate) original_to: Option<usize>,
     pub(crate) current_from: Option<usize>,
     pub(crate) current_to: Option<usize>,
 }
+
+impl SourceEdgeAbduction {
+    pub(crate) fn new_identity() -> SourceAbductionId {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        assert_ne!(id, 0, "source abduction identity overflow");
+        SourceAbductionId(id)
+    }
+}
+
+// Positioning compares endpoint payloads across graph clones. Snapshot
+// inventories separately match records by their allocation identity.
+impl PartialEq for SourceEdgeAbduction {
+    fn eq(&self, other: &Self) -> bool {
+        self.edge == other.edge
+            && self.original_from == other.original_from
+            && self.original_to == other.original_to
+            && self.current_from == other.current_from
+            && self.current_to == other.current_to
+    }
+}
+
+impl Eq for SourceEdgeAbduction {}
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

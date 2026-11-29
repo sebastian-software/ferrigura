@@ -140,6 +140,7 @@ impl GraphArena {
             if self.node_state[from].cluster == Some(cluster) {
                 self.charge_cluster_incidence(from, vessel, guard)?;
                 abductions.push(SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge,
                     original_from: Some(from),
                     original_to: None,
@@ -152,6 +153,7 @@ impl GraphArena {
             if self.node_state[to].cluster == Some(cluster) {
                 self.charge_cluster_incidence(to, vessel, guard)?;
                 abductions.push(SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge,
                     original_from: None,
                     original_to: Some(to),

@@ -211,6 +211,7 @@ pub fn add_sequences_checkpoint(input: AddSequencesRequest) -> Result<AddSequenc
                 .abductions
                 .into_iter()
                 .map(|abduction| SourceEdgeAbduction {
+                    identity: SourceEdgeAbduction::new_identity(),
                     edge: abduction.edge,
                     original_from: abduction.original[0],
                     original_to: abduction.original[1],

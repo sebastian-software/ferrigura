@@ -128,6 +128,7 @@ fn prepare(name: &str, count: usize, extra: usize) -> GraphArena {
         let [a, b, m1, m2, vessel] = [first, first + 1, first + 2, first + 3, first + 4];
         let base = i * 4;
         let incoming = |id, member| SourceEdgeAbduction {
+            identity: SourceEdgeAbduction::new_identity(),
             edge: id,
             original_from: None,
             original_to: Some(member),
@@ -135,6 +136,7 @@ fn prepare(name: &str, count: usize, extra: usize) -> GraphArena {
             current_to: Some(vessel),
         };
         let outgoing = |id, member| SourceEdgeAbduction {
+            identity: SourceEdgeAbduction::new_identity(),
             edge: id,
             original_from: Some(member),
             original_to: None,

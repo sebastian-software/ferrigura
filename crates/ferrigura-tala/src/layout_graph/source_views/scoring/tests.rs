@@ -68,6 +68,7 @@ fn source_view_edge_length_state_matches_the_original_graph_hash_fixture() {
     graph.ordered_graph.nodes[5].id = -7;
     let moves = [
         SourceEdgeAbduction {
+            identity: SourceEdgeAbduction::new_identity(),
             edge: 0,
             original_from: Some(1),
             original_to: None,
@@ -75,6 +76,7 @@ fn source_view_edge_length_state_matches_the_original_graph_hash_fixture() {
             current_to: Some(2),
         },
         SourceEdgeAbduction {
+            identity: SourceEdgeAbduction::new_identity(),
             edge: 1,
             original_from: Some(6),
             original_to: Some(3),

@@ -520,6 +520,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
                 })
             };
             links.push(SourceEdgeAbduction {
+                identity: SourceEdgeAbduction::new_identity(),
                 edge,
                 original_from: find(link.originally_from_node, "OriginallyFrom")?,
                 original_to: find(link.originally_to_node, "OriginallyTo")?,

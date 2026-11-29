@@ -196,6 +196,7 @@ pub fn quarter_turn_checkpoint(input: QuarterTurnScenario) -> Result<impl Serial
                 .map(
                     |(edge, [original_from, original_to, current_from, current_to])| {
                         SourceEdgeAbduction {
+                            identity: SourceEdgeAbduction::new_identity(),
                             edge,
                             original_from,
                             original_to,

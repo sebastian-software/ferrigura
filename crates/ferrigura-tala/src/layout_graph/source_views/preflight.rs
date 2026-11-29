@@ -8,7 +8,7 @@ use std::hash::Hash;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::LocalKey;
 
-use super::{GraphArena, SlotHint, SourceEdgeAbduction, ViewId};
+use super::{GraphArena, SlotHint, SourceAbductionId, SourceEdgeAbduction, ViewId};
 use crate::layout_graph::{
     MAX_EDGES, MAX_NODES,
     scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
@@ -309,12 +309,15 @@ impl Inventory<'_, '_> {
         &mut self,
         records: &super::TopologySlice<SourceEdgeAbduction>,
         pending: &mut Vec<SourceEdgeAbduction>,
+        seen: &mut HashSet<SourceAbductionId>,
     ) -> Result<(), PreflightError> {
         self.spare(records.len(), records.capacity())?;
         for record in records {
             self.charge_references(1)?;
             self.guard.step()?;
-            pending.push(*record);
+            if seen.insert(record.identity) {
+                pending.push(*record);
+            }
         }
         Ok(())
     }
@@ -405,6 +408,7 @@ impl Inventory<'_, '_> {
         let arena = self.arena;
         let mut cursor = [0; 7];
         let mut abductions: Vec<SourceEdgeAbduction> = Vec::new();
+        let mut seen_abductions = HashSet::new();
         let mut next_abduction = 0;
         loop {
             let next = cursor.iter().enumerate().find_map(|(kind, &cursor)| {
@@ -484,7 +488,11 @@ impl Inventory<'_, '_> {
                     ))?;
                     self.node(cluster.container)?;
                     self.nodes(&cluster.nodes, cluster.nodes.capacity())?;
-                    self.queue_abductions(&cluster.abductions, &mut abductions)?;
+                    self.queue_abductions(
+                        &cluster.abductions,
+                        &mut abductions,
+                        &mut seen_abductions,
+                    )?;
                 }
                 3 => {
                     let sequence = &arena.sequence_records[index];
@@ -495,7 +503,11 @@ impl Inventory<'_, '_> {
                     ))?;
                     self.node(sequence.container)?;
                     self.nodes(&sequence.nodes, sequence.nodes.capacity())?;
-                    self.queue_abductions(&sequence.abductions, &mut abductions)?;
+                    self.queue_abductions(
+                        &sequence.abductions,
+                        &mut abductions,
+                        &mut seen_abductions,
+                    )?;
                 }
                 TREES => {
                     let tree = &arena.tree_records[index];

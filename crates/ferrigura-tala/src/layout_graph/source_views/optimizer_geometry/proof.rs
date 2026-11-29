@@ -374,6 +374,7 @@ pub fn optimizer_geometry_checkpoint(
                                 .get(slot)
                                 .ok_or(Error::InvalidGraph)?;
                             Ok(super::super::SourceEdgeAbduction {
+                                identity: super::super::SourceEdgeAbduction::new_identity(),
                                 edge: slot,
                                 original_from: from,
                                 original_to: to,
@@ -440,6 +441,7 @@ pub fn optimizer_geometry_checkpoint(
                                 .get(slot)
                                 .ok_or(Error::InvalidGraph)?;
                             Ok(super::super::SourceEdgeAbduction {
+                                identity: super::super::SourceEdgeAbduction::new_identity(),
                                 edge: slot,
                                 original_from: Some(edge.from),
                                 original_to: None,

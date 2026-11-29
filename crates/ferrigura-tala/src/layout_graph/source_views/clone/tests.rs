@@ -287,6 +287,7 @@ fn clone_rebinds_the_sequence_owner_and_current_and_original_edge_ends() {
         container: None,
         owner: Some(root),
         abductions: vec![SourceEdgeAbduction {
+            identity: SourceEdgeAbduction::new_identity(),
             edge: 0,
             original_from: Some(1),
             original_to: None,
@@ -356,6 +357,7 @@ fn clones_cluster_abductions_as_independent_owned_edge_records() {
         nodes: vec![1].into(),
         arrangement: None,
         abductions: vec![SourceEdgeAbduction {
+            identity: SourceEdgeAbduction::new_identity(),
             edge: 0,
             original_from: Some(1),
             original_to: None,

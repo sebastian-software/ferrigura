@@ -254,6 +254,7 @@ fn sized_optimizer_preserves_large_parallel_edge_requirements() {
         (vec![], 256),
         (
             vec![SourceEdgeAbduction {
+                identity: SourceEdgeAbduction::new_identity(),
                 edge: 0,
                 original_from: Some(0),
                 original_to: None,

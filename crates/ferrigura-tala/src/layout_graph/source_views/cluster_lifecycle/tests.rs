@@ -14,6 +14,7 @@ fn cleanup_restores_visible_members_and_keeps_inactive_group_metadata() {
     graph.view_mut(root).nodes = vec![0, 3, 6];
     graph.containers_mut(root).insert(None, vec![0, 3, 6]);
     let abduction = |edge, member, vessel| SourceEdgeAbduction {
+        identity: SourceEdgeAbduction::new_identity(),
         edge,
         original_from: Some(member),
         original_to: None,
@@ -129,6 +130,7 @@ fn reset_retires_vessels_and_keeps_survivor_and_incidence_order() {
                 arrangement: None,
                 abductions: vec![
                     SourceEdgeAbduction {
+                        identity: SourceEdgeAbduction::new_identity(),
                         edge: from,
                         original_from: Some(member),
                         original_to: None,
@@ -136,6 +138,7 @@ fn reset_retires_vessels_and_keeps_survivor_and_incidence_order() {
                         current_to: Some(outside),
                     },
                     SourceEdgeAbduction {
+                        identity: SourceEdgeAbduction::new_identity(),
                         edge: to,
                         original_from: None,
                         original_to: Some(member),

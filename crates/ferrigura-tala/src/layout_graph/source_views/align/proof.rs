@@ -65,6 +65,7 @@ fn observe(input: &SourceAlignScenario) -> Result<Observation, Error> {
             .map(
                 |&[edge, original_from, original_to, current_from, current_to]| {
                     Ok(SourceEdgeAbduction {
+                        identity: SourceEdgeAbduction::new_identity(),
                         edge: edge.ok_or(Error::InvalidGraph)?,
                         original_from,
                         original_to,

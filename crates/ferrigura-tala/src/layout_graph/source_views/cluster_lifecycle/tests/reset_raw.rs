@@ -142,6 +142,7 @@ fn nil_key_cluster(graph: &mut GraphArena, node: usize, to: bool) {
         owner: Some(graph.root()),
         nodes: vec![node].into(),
         abductions: vec![SourceEdgeAbduction {
+            identity: SourceEdgeAbduction::new_identity(),
             edge: 0,
             original_from: (!to).then_some(node),
             original_to: to.then_some(node),

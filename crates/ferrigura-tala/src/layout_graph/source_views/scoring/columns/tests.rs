@@ -92,6 +92,7 @@ fn source_column_cost_and_concrete_ports_match_go() {
         let mut abductions = Vec::new();
         if matches!(case, 1..=3) {
             let movement = |edge, original_from, original_to| SourceEdgeAbduction {
+                identity: SourceEdgeAbduction::new_identity(),
                 edge,
                 original_from,
                 original_to,

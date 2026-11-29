@@ -118,6 +118,7 @@ fn hub(graph: &mut GraphArena, owner: usize, spokes: Vec<usize>) {
 
 fn abduction(edge: usize, first: usize, peer: usize, vessel: usize) -> SourceEdgeAbduction {
     SourceEdgeAbduction {
+        identity: SourceEdgeAbduction::new_identity(),
         edge,
         original_from: Some(first),
         original_to: Some(peer),

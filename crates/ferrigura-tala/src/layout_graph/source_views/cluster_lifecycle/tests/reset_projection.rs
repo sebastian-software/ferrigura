@@ -95,6 +95,7 @@ fn source_reset_clusters_matches_the_present_legacy_objects() {
         nodes: vec![member, mismatched].into(),
         abductions: vec![
             SourceEdgeAbduction {
+                identity: SourceEdgeAbduction::new_identity(),
                 edge: 0,
                 original_from: Some(member),
                 original_to: None,
@@ -102,6 +103,7 @@ fn source_reset_clusters_matches_the_present_legacy_objects() {
                 current_to: None,
             },
             SourceEdgeAbduction {
+                identity: SourceEdgeAbduction::new_identity(),
                 edge: 1,
                 original_from: None,
                 original_to: Some(member),
