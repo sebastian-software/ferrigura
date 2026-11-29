@@ -2814,8 +2814,38 @@
   "transaction_test.go#TestRouteEdgesFailureLeavesD2GraphUnchanged": [
     "positioned_routes::tests::selecting_a_foreign_same_id_edge_preserves_all_authored_and_positioned_state"
   ],
+  "tree_caption_test.go#TestAnnotatedTreeKeepsCaptionOutsideSource": [
+    "source_engine::authored_edges::positioned::layout::proof::tree_captions::annotated_tree_keeps_captions_outside_the_source"
+  ],
+  "tree_caption_test.go#TestIncomingTreeFanRendersWithoutZeroLengthSegments": [
+    "source_engine::authored_edges::positioned::layout::proof::tree_captions::incoming_fan_routes_have_no_zero_length_segments"
+  ],
   "tree_caption_test.go#TestPinnedTreeJoinPlacesSourcesUpstream": [
     "source_engine::authored_edges::positioned::layout::proof::tests::fixed_tree_join_places_all_sources_upstream"
+  ],
+  "tree_caption_test.go#TestTreeBranchEndCaptionsStayDistinct": [
+    "source_engine::authored_edges::positioned::layout::proof::tree_captions::branch_end_captions_stay_distinct"
+  ],
+  "tree_caption_test.go#TestTreeCaptionsClearNeighboringRanksAndBranches": [
+    "source_engine::authored_edges::positioned::layout::proof::tree_captions::outside_captions_clear_neighbor_ranks_and_branches"
+  ],
+  "tree_caption_test.go#TestTreeEndpointCaptionClearsTallerSibling": [
+    "source_engine::authored_edges::positioned::layout::proof::tree_captions::endpoint_caption_clears_the_taller_sibling"
+  ],
+  "tree_caption_test.go#TestTreeFanKeepsRoutesWhenCaptionsOutnumberPorts": [
+    "source_engine::authored_edges::positioned::layout::proof::tree_captions::fan_keeps_routes_when_captions_outnumber_ports"
+  ],
+  "tree_caption_test.go#TestTreePortSearchPreservesClearEndpointCaptions": [
+    "source_engine::authored_edges::positioned::layout::proof::tree_captions::port_search_keeps_clear_endpoint_captions"
+  ],
+  "tree_caption_test.go#TestTreePortSearchPreservesStraightenedBranches": [
+    "source_engine::authored_edges::positioned::layout::proof::tree_captions::port_search_keeps_straightened_branches"
+  ],
+  "tree_caption_test.go#TestTreeSpacingClearsOpposingOutsideIcons": [
+    "source_engine::authored_edges::positioned::layout::proof::tree_captions::opposing_outside_icons_have_clear_space"
+  ],
+  "tree_caption_test.go#TestTreeVerticalBranchSpacingUsesUprightEndpointCaptions": [
+    "source_engine::authored_edges::positioned::layout::proof::tree_captions::vertical_branches_use_upright_endpoint_captions"
   ],
   "tree_caption_test.go#TestTreeFaceSeparatesWideCaptionsWithoutMovingChildren": [
     "source_engine::tree_captions::tests::source_tree_face_separates_wide_captions_without_moving_children"

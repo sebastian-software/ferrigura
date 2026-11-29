@@ -10,6 +10,8 @@ use crate::{Error, Options};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tree_captions;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

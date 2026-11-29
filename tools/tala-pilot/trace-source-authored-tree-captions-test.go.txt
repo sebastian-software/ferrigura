@@ -1,0 +1,137 @@
+package d2talalayout_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type treeCaptionPacket map[string]any
+
+func treeStyle(s d2graph.Style) treeCaptionPacket {
+	out := treeCaptionPacket{}
+	for name, field := range map[string]*d2graph.Scalar{
+		"opacity": s.Opacity, "stroke": s.Stroke, "fill": s.Fill, "fillPattern": s.FillPattern,
+		"strokeWidth": s.StrokeWidth, "strokeDash": s.StrokeDash, "borderRadius": s.BorderRadius,
+		"shadow": s.Shadow, "3d": s.ThreeDee, "multiple": s.Multiple, "font": s.Font,
+		"fontSize": s.FontSize, "fontColor": s.FontColor, "animated": s.Animated, "bold": s.Bold,
+		"italic": s.Italic, "underline": s.Underline, "filled": s.Filled,
+		"doubleBorder": s.DoubleBorder, "textTransform": s.TextTransform,
+	} {
+		if field != nil {
+			out[name] = field.Value
+		}
+	}
+	return out
+}
+
+func treeLabel(position *string) any {
+	if position == nil {
+		return nil
+	}
+	return label.FromString(*position)
+}
+
+func treeCaptionInput(g *d2graph.Graph) treeCaptionPacket {
+	ref := make(map[*d2graph.Object]int, len(g.Objects))
+	nodes := make([]treeCaptionPacket, 0, len(g.Objects))
+	objects := make([]treeCaptionPacket, 0, len(g.Objects))
+	for slot, obj := range g.Objects {
+		ref[obj] = slot
+		nodes = append(nodes, treeCaptionPacket{
+			"id": obj.AbsID(), "shape": "rect", "width": obj.Width, "height": obj.Height,
+			"isGroup": false, "label": obj.Label.Value, "labelWidth": obj.LabelDimensions.Width,
+			"labelHeight": obj.LabelDimensions.Height,
+		})
+		geometry := treeCaptionPacket{
+			"size": [2]float64{obj.Width, obj.Height}, "textFontSize": obj.Text().FontSize,
+			"labelSize": [2]int{obj.LabelDimensions.Width, obj.LabelDimensions.Height},
+			"hasIcon":   obj.Icon != nil, "layoutFontSize": obj.HasLayoutFontSize(),
+			"shape": obj.Shape.Value, "style": treeStyle(obj.Style),
+		}
+		if obj.LabelPosition != nil {
+			geometry["labelPosition"] = label.FromString(*obj.LabelPosition)
+		}
+		if obj.IconPosition != nil {
+			geometry["iconPosition"] = label.FromString(*obj.IconPosition)
+		}
+		if obj.TopLeft != nil {
+			geometry["topLeft"] = [2]float64{obj.TopLeft.X, obj.TopLeft.Y}
+		}
+		raw := treeCaptionPacket{"id": obj.ID, "geometry": geometry}
+		if obj.Left != nil {
+			raw["left"] = obj.Left.Value
+		}
+		if obj.Top != nil {
+			raw["top"] = obj.Top.Value
+		}
+		if obj.WidthAttr != nil {
+			raw["width"] = obj.WidthAttr.Value
+		}
+		if obj.HeightAttr != nil {
+			raw["height"] = obj.HeightAttr.Value
+		}
+		objects = append(objects, raw)
+	}
+	edges := make([]treeCaptionPacket, 0, len(g.Edges))
+	graphEdges := make([]treeCaptionPacket, 0, len(g.Edges))
+	order := make([]int, 0, len(g.Edges))
+	for slot, edge := range g.Edges {
+		order = append(order, slot)
+		graphEdges = append(graphEdges, treeCaptionPacket{
+			"id": fmt.Sprint(slot), "source": edge.Src.AbsID(), "target": edge.Dst.AbsID(),
+			"sourceArrow": edge.SrcArrow, "targetArrow": edge.DstArrow, "label": edge.Label.Value,
+			"labelWidth": edge.LabelDimensions.Width, "labelHeight": edge.LabelDimensions.Height,
+		})
+		heads := [2]any{}
+		for side, head := range [2]*d2graph.Attributes{edge.SrcArrowhead, edge.DstArrowhead} {
+			if head != nil {
+				heads[side] = treeCaptionPacket{"shape": head.Shape.Value, "label": head.Label.Value, "labelSize": [2]int{head.LabelDimensions.Width, head.LabelDimensions.Height}, "style": treeStyle(head.Style)}
+			}
+		}
+		edges = append(edges, treeCaptionPacket{
+			"heads": heads, "style": treeStyle(edge.Style),
+			"labelPosition": treeLabel(edge.LabelPosition), "labelPercentage": edge.LabelPercentage,
+			"from":  treeCaptionPacket{"kind": "object", "slot": ref[edge.Src]},
+			"to":    treeCaptionPacket{"kind": "object", "slot": ref[edge.Dst]},
+			"index": edge.Index, "arrows": [2]bool{edge.SrcArrow, edge.DstArrow},
+			"label": edge.Label.Value, "labelSize": [2]int{edge.LabelDimensions.Width, edge.LabelDimensions.Height},
+		})
+	}
+	return treeCaptionPacket{
+		"graph":   treeCaptionPacket{"direction": g.Root.Direction.Value, "nodes": nodes, "edges": graphEdges},
+		"objects": objects, "edges": edges, "edgeOrder": order, "rootLevel": g.RootLevel,
+		"isPartialLayout": g.IsPartialLayout,
+	}
+}
+
+func emitTreeCaptionLayout(t *testing.T, g *d2graph.Graph, seed int64, input treeCaptionPacket) {
+	t.Helper()
+	boxes := make([][4]float64, 0, len(g.Objects))
+	nodeLabels := make([]treeCaptionPacket, 0, len(g.Objects))
+	edgeLabels := make([]treeCaptionPacket, 0, len(g.Edges))
+	for _, obj := range g.Objects {
+		boxes = append(boxes, [4]float64{obj.TopLeft.X, obj.TopLeft.Y, obj.Width, obj.Height})
+		nodeLabels = append(nodeLabels, treeCaptionPacket{"labelPosition": treeLabel(obj.LabelPosition), "iconPosition": treeLabel(obj.IconPosition), "labelSize": [2]int{obj.LabelDimensions.Width, obj.LabelDimensions.Height}})
+	}
+	routes := make([][][2]float64, 0, len(g.Edges))
+	for _, edge := range g.Edges {
+		points := make([][2]float64, 0, len(edge.Route))
+		for _, point := range edge.Route {
+			points = append(points, [2]float64{point.X, point.Y})
+		}
+		routes = append(routes, points)
+		edgeLabels = append(edgeLabels, treeCaptionPacket{"isCurve": edge.IsCurve, "labelPosition": treeLabel(edge.LabelPosition), "labelPercentage": edge.LabelPercentage, "labelSize": [2]int{edge.LabelDimensions.Width, edge.LabelDimensions.Height}})
+	}
+	row, err := json.Marshal(treeCaptionPacket{
+		"name": t.Name(), "scenario": treeCaptionPacket{"input": input, "seeds": []int64{seed}},
+		"boxes": boxes, "routes": routes, "nodeLabels": nodeLabels, "edgeLabels": edgeLabels,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_AUTHORED_TREE_CAPTION %s\n", row)
+}
