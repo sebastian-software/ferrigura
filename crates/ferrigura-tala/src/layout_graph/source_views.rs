@@ -24,6 +24,7 @@ mod common_uncles;
 mod distance_islands;
 pub(crate) use clone::CloneError;
 mod hubs;
+pub(crate) mod join_islands;
 pub(crate) use hubs::AddHubsError;
 mod herds;
 pub(crate) use herds::{AssignHerdsError, HerdAssignment, HerdId, HerdOrientation};

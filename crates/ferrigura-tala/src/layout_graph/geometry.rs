@@ -73,7 +73,7 @@ pub(crate) fn positioned_box_distance(
     let center_y = (center(first.y, first_size[1]) - center(second.y, second_size[1])).abs()
         / (first_size[1] + second_size[1]);
     bounds_distance(bounds(first, first_size), bounds(second, second_size))
-        + (1.0 / 20.0) * center_x.min(center_y)
+        + (1.0 / 20.0) * go_min(center_x, center_y)
 }
 
 fn interval_gap([start, end]: [f64; 2], [other_start, other_end]: [f64; 2]) -> f64 {

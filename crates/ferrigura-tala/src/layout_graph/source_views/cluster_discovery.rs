@@ -319,7 +319,7 @@ fn has_leaky_edge(
     Ok(false)
 }
 
-fn descendants(
+pub(super) fn descendants(
     arena: &GraphArena,
     source: ViewId,
     root: usize,

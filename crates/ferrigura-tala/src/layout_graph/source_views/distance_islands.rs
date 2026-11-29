@@ -132,7 +132,7 @@ impl GraphArena {
                 .ok_or(Error::InvalidGraph)?,
             [b.width, b.height],
         );
-        Ok(distance > threshold && (distance - threshold).abs() >= PRECISION)
+        Ok(!((distance - threshold).abs() < PRECISION || distance < threshold))
     }
 
     fn merge_island_perimeter(
@@ -188,7 +188,7 @@ impl PerimeterScan {
     }
 }
 
-fn charge(work: &mut WorkGuard<'_>, units: usize) -> Result<(), Error> {
+pub(super) fn charge(work: &mut WorkGuard<'_>, units: usize) -> Result<(), Error> {
     work.add(i64::try_from(units).map_err(|_| Error::WorkLimit)?)
         .map_err(WorkError::into_layout_error)
 }
