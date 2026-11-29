@@ -10,6 +10,9 @@ use super::{
 };
 use crate::{Error, Point};
 
+#[cfg(test)]
+mod overlap_tests;
+
 impl PlacementTransaction {
     pub(super) fn apply_container_checks(
         &self,

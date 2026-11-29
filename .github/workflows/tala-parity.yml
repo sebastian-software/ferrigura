@@ -226,6 +226,7 @@ jobs:
           node tools/tala-pilot/check-source-preflight-bounds.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-bin-pack-rollback.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-candidate-movement.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-container-overlap.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-node-contracts.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-step-grouping.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
