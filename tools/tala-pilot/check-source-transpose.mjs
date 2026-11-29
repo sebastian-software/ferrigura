@@ -1,4 +1,4 @@
-// Observe the source planner before scoring or graph mutation.
+// Observe source Transpose selection, quarter turns, and transaction execution.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -27,7 +27,12 @@ try {
   const beforeScore = 'calcLength := func()';
   assert.equal(source.split(afterAcquire).length, 2);
   assert.equal(source.split(beforeScore).length, 2);
+  const initialScore = 'bestLength, err := calcLength()';
+  const trialScore = 'length, scoreErr := calcLength()';
+  for (const anchor of [initialScore, trialScore]) assert.equal(source.split(anchor).length, 2);
   await writeFile(fork, source
+    .replace(initialScore, 'bestLength, err := observeSourceTransposeScore(ctx, node, calcLength)')
+    .replace(trialScore, 'length, scoreErr := observeSourceTransposeScore(ctx, node, calcLength)')
     .replace(afterAcquire, 'defer func() { observeSourceTransposeReach(ctx, reachabilityGuard.Used()) }()\n\t' + afterAcquire)
     .replace(beforeScore, 'if observeSourceTransposePlan(ctx, transposeNodes, centerNode) { return false, transposePlanObserved }\n\t' + beforeScore));
   await writeFile(overlay, JSON.stringify({ Replace: {
@@ -37,12 +42,12 @@ try {
   const prefix = 'TALA_SOURCE_TRANSPOSE_PLAN ';
   const go = spawnSync('go', [
     'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run',
-    '^Test(PilotSourceTransposePlan|TransposeRejectsDiagonalSecondNeighbor|TransposeMidReachabilityCancellationReturnsErrorWithoutMutation)$',
+    '^Test(PilotSourceTransposePlan|PilotSourceTransposeExecution|TransposeRejectsDiagonalSecondNeighbor|TransposeMidReachabilityCancellationReturnsErrorWithoutMutation)$',
     '-v', `./${placement}`,
   ], { ...options, cwd: upstream, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   if (go.error) throw go.error;
   const lines = go.stdout.split('\n');
-  assert.equal(go.status, 0, go.stderr + lines.filter((line) => !line.startsWith(prefix)).join('\n'));
+  assert.equal(go.status, 0, go.stderr + lines.filter((line) => !line.startsWith('TALA_SOURCE_TRANSPOSE_')).join('\n'));
   const cases = lines.flatMap((line) => line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []);
   assert.equal(cases.length, 56);
   const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-transpose-plan'], {
@@ -53,6 +58,35 @@ try {
     assert.deepEqual(actual[index], expected, name);
   }
   console.log(`${cases.length} source Transpose plans and raw rotations match Go order, work, polls, and exact position bits.`);
+  const executionPrefix = 'TALA_SOURCE_TRANSPOSE_EXECUTION ';
+  const executions = lines.flatMap((line) => line.startsWith(executionPrefix)
+    ? [JSON.parse(line.slice(executionPrefix.length))] : []);
+  assert.equal(executions.length, 65);
+  const actualExecutions = JSON.parse(execFileSync(resolve(values.rust), ['--source-transpose-execution'], {
+    ...options, input: JSON.stringify(executions.map(({ input, execution }) => ({ input, scores: execution.scores }))),
+  }));
+  assert.equal(actualExecutions.length, executions.length);
+  for (const [index, { name, execution, polls, positions }] of executions.entries()) {
+    const { scores, ...stage } = execution;
+    assert.deepEqual(actualExecutions[index], { execution: stage, polls, positions }, name);
+    assert(Array.isArray(scores));
+  }
+  const stageCounts = executions.reduce((totals, { execution }) => {
+    totals[execution.stageStatus] = (totals[execution.stageStatus] ?? 0) + 1;
+    return totals;
+  }, {});
+  assert(stageCounts.cancelled > 0 && stageCounts.limit > 0 && stageCounts.ok > 0);
+  assert(executions.some(({ execution }) => execution.changed));
+  const originalPositions = (input) => input.graph.nodes.map(({ position }) =>
+    position && [position.x, position.y].map((coordinate) => {
+      const bytes = Buffer.alloc(8);
+      bytes.writeDoubleBE(coordinate);
+      return bytes.toString('hex');
+    }));
+  assert(executions.some(({ execution, input, positions }) => execution.stageStatus === 'cancelled'
+    && JSON.stringify(positions) !== JSON.stringify(originalPositions(input))),
+  'The sweep must exercise cancellation after an earlier pivot has committed.');
+  console.log(`${executions.length} source Transpose executions match Go transaction work, polls, rollback, and final ordered geometry under scores observed in Go.`);
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/grouping"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
@@ -47,7 +49,17 @@ type transposeInputRotation struct {
 	Snap   bool `json:"snap"`
 }
 
+type transposeInputCluster struct {
+	Vessel  int   `json:"vessel"`
+	Members []int `json:"members"`
+}
+
 type transposeInput struct {
+	Cluster    *transposeInputCluster  `json:"cluster,omitempty"`
+	Horizontal bool                    `json:"horizontal,omitempty"`
+	Complete   bool                    `json:"complete,omitempty"`
+	All        bool                    `json:"all,omitempty"`
+	Limit      *int64                  `json:"limit,omitempty"`
 	Graph      transposeInputGraph     `json:"graph"`
 	Pivot      int                     `json:"pivot"`
 	CellSize   float64                 `json:"cellSize"`
@@ -70,22 +82,42 @@ type transposeObservation struct {
 
 type sourceTransposeKey struct{}
 
+type transposeScoreEvent struct {
+	Pivot int    `json:"pivot"`
+	Value string `json:"value"`
+	Polls int    `json:"polls"`
+	Error string `json:"error"`
+}
+
+type transposeExecution struct {
+	Cluster     *[3]string            `json:"cluster"`
+	StageWork   *int64                `json:"stageWork"`
+	StageStatus string                `json:"stageStatus"`
+	Changed     *bool                 `json:"changed"`
+	Size        [][2]string           `json:"size"`
+	Cell        string                `json:"cell"`
+	Nodes       []int                 `json:"nodes"`
+	Edges       []int                 `json:"edges"`
+	Scores      []transposeScoreEvent `json:"scores"`
+}
+
 type sourceTransposeObserver struct {
-	result *transposeObservation
-	slots  map[*layoutgraph.Node]int
+	execution *transposeExecution
+	result    *transposeObservation
+	slots     map[*layoutgraph.Node]int
 }
 
 var transposePlanObserved = errors.New("transpose plan observed")
 
 func observeSourceTransposeReach(ctx context.Context, used int64) {
-	if observer, ok := ctx.Value(sourceTransposeKey{}).(*sourceTransposeObserver); ok {
+	if observer, ok := ctx.Value(sourceTransposeKey{}).(*sourceTransposeObserver); ok && observer.execution == nil {
 		observer.result.ReachabilityWork = &used
 	}
 }
 
 func observeSourceTransposePlan(ctx context.Context, nodes []*layoutgraph.Node, center *layoutgraph.Node) bool {
 	observer, ok := ctx.Value(sourceTransposeKey{}).(*sourceTransposeObserver)
-	if !ok {
+	if !ok || observer.execution != nil {
 		return false
 	}
 	slot := observer.slots[center]
@@ -94,6 +126,35 @@ func observeSourceTransposePlan(ctx context.Context, nodes []*layoutgraph.Node, 
 		observer.result.Nodes = append(observer.result.Nodes, observer.slots[node])
 	}
 	return true
+}
+
+func observeSourceTransposeScore(ctx context.Context, pivot *layoutgraph.Node, calculate func() (float64, error)) (float64, error) {
+	observer, ok := ctx.Value(sourceTransposeKey{}).(*sourceTransposeObserver)
+	if !ok || observer.execution == nil {
+		return calculate()
+	}
+	before := observer.result.Polls
+	length, err := calculate()
+	status := ""
+	if err != nil {
+		status = transposeError(err)
+	}
+	observer.execution.Scores = append(observer.execution.Scores, transposeScoreEvent{
+		Pivot: observer.slots[pivot], Value: transposeBits(length), Polls: observer.result.Polls - before, Error: status,
+	})
+	return length, err
+}
+
+func transposeBits(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+
+func transposeError(err error) string {
+	if errors.Is(err, context.Canceled) {
+		return "cancelled"
+	}
+	if strings.Contains(err.Error(), "exceeds limit") {
+		return "limit"
+	}
+	return "invalid"
 }
 
 type transposePoll struct {
@@ -157,6 +218,9 @@ func observeTransposeFixture(t *testing.T, name string, input transposeInput) {
 	t.Helper()
 	g := layoutgraph.NewGraph()
 	g.CellSize = input.CellSize
+	if input.Horizontal {
+		g.Directions[nil] = geo.Right
+	}
 	nodes := make([]*layoutgraph.Node, len(input.Graph.Nodes))
 	slots := make(map[*layoutgraph.Node]int, len(nodes))
 	for i, body := range input.Graph.Nodes {
@@ -173,6 +237,9 @@ func observeTransposeFixture(t *testing.T, name string, input transposeInput) {
 		slots[n] = i
 	}
 	for _, i := range input.Graph.Master.Nodes {
+		if input.Cluster != nil && i == input.Cluster.Vessel {
+			continue
+		}
 		body := input.Graph.Nodes[i]
 		var container *layoutgraph.Node
 		if body.Parent != nil {
@@ -181,8 +248,23 @@ func observeTransposeFixture(t *testing.T, name string, input transposeInput) {
 		}
 		g.AddNewNodeToContainer(container, nodes[i])
 	}
-	for _, edge := range input.Graph.Edges {
-		g.Connect(nodes[edge.Endpoints[0]], nodes[edge.Endpoints[1]])
+	for i, edge := range input.Graph.Edges {
+		e := g.Connect(nodes[edge.Endpoints[0]], nodes[edge.Endpoints[1]])
+		e.ID = layoutgraph.EntityID(1000 + i)
+		e.TargetArrowhead = "triangle"
+	}
+	var cluster *layoutgraph.Cluster
+	if input.Cluster != nil {
+		vessel := nodes[input.Cluster.Vessel]
+		vessel.SetClusterVessel(true)
+		cluster = &layoutgraph.Cluster{
+			Graph: g, Vessel: vessel, Arrangement: layoutgraph.Column, DesiredArrangement: layoutgraph.Column, Padding: 120,
+		}
+		for _, slot := range input.Cluster.Members {
+			cluster.Nodes = append(cluster.Nodes, nodes[slot])
+		}
+		grouping.AddCluster(g, cluster)
+		abductClusterEdgesForOptimizationFixture(cluster)
 	}
 	if input.Hierarchy != nil {
 		nodes[*input.Hierarchy].Hierarchy = &layoutgraph.Hierarchy{}
@@ -210,22 +292,61 @@ func observeTransposeFixture(t *testing.T, name string, input transposeInput) {
 		}
 	}
 	result := transposeObservation{Status: "ok", Nodes: []int{}}
+	var execution *transposeExecution
+	if input.Complete {
+		execution = &transposeExecution{StageStatus: "ok", Scores: []transposeScoreEvent{}, Nodes: []int{}, Edges: []int{}}
+	}
 	if r := input.Rotate; r != nil {
 		rotateAround(nodes[r.Node], g, nodes[r.Anchor], r.Turns, r.Snap)
 	} else {
 		ctx := transposePoll{context.Background(), &result.Polls, input.CancelAt}
-		guard, err := limits.NewWorkGuard(ctx, "SourceTransposeWitness", limits.MaxTransactionWorkUnits)
+		maximum := int64(limits.MaxTransactionWorkUnits)
+		if input.Limit != nil {
+			maximum = *input.Limit
+		}
+		guard, err := limits.NewWorkGuard(ctx, "SourceTransposeWitness", maximum)
 		if err == nil {
 			source := layoutgraph.ContextWithTransactionWorkGuard(ctx, guard)
-			source = context.WithValue(source, sourceTransposeKey{}, &sourceTransposeObserver{&result, slots})
-			_, err = transpose(source, g, nodes[input.Pivot], abductions)
+			source = context.WithValue(source, sourceTransposeKey{}, &sourceTransposeObserver{execution, &result, slots})
+			if input.All {
+				err = TransposeAll(source, g)
+			} else {
+				var changed bool
+				changed, err = transpose(source, g, nodes[input.Pivot], abductions)
+				if execution != nil && err == nil {
+					execution.Changed = &changed
+				}
+			}
 		}
-		switch {
-		case errors.Is(err, context.Canceled):
-			result.Status = "cancelled"
-		case err == nil || errors.Is(err, transposePlanObserved):
-		default:
-			t.Fatal(err)
+		if execution != nil {
+			if guard != nil {
+				used := guard.Used()
+				execution.StageWork = &used
+			}
+			if err != nil {
+				execution.StageStatus = transposeError(err)
+			}
+			execution.Cell = transposeBits(g.CellSize)
+			if cluster != nil {
+				execution.Cluster = &[3]string{string(cluster.Arrangement), string(cluster.DesiredArrangement), transposeBits(cluster.Padding)}
+			}
+			for _, n := range nodes {
+				execution.Size = append(execution.Size, [2]string{transposeBits(n.Width), transposeBits(n.Height)})
+			}
+			for _, n := range g.Nodes {
+				execution.Nodes = append(execution.Nodes, slots[n])
+			}
+			for _, e := range g.Edges {
+				execution.Edges = append(execution.Edges, int(e.ID)-1000)
+			}
+		} else {
+			switch {
+			case errors.Is(err, context.Canceled):
+				result.Status = "cancelled"
+			case err == nil || errors.Is(err, transposePlanObserved):
+			default:
+				t.Fatal(err)
+			}
 		}
 	}
 	for _, n := range nodes {
@@ -237,6 +358,17 @@ func observeTransposeFixture(t *testing.T, name string, input transposeInput) {
 			fmt.Sprintf("%016x", math.Float64bits(n.TopLeft.X)),
 			fmt.Sprintf("%016x", math.Float64bits(n.TopLeft.Y)),
 		})
+	}
+	if execution != nil {
+		data, err := json.Marshal(map[string]any{
+			"name": name, "input": input, "execution": execution,
+			"polls": result.Polls, "positions": result.Positions,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println("TALA_SOURCE_TRANSPOSE_EXECUTION " + string(data))
+		return
 	}
 	data, err := json.Marshal(struct {
 		Name     string               `json:"name"`
@@ -310,5 +442,53 @@ func TestPilotSourceTransposePlan(t *testing.T) {
 				observe(fmt.Sprintf("quarter-turns-%d-cell-%g-snap-%t", turns, cell, snap), input)
 			}
 		}
+	}
+}
+
+func TestPilotSourceTransposeExecution(t *testing.T) {
+	a := [4]float64{0, 0, 10, 10}
+	b := [4]float64{150, 0, 10, 10}
+	c := [4]float64{0, 190, 10, 10}
+	d := [4]float64{0, 380, 10, 10}
+	inputs := map[string]transposeInput{
+		"cluster":       transposeNodes([][2]int{{1, 0}}, [4]float64{0, 0, 80, 80}, [4]float64{240, 0, 80, 70}, [4]float64{240, 190, 80, 70}, [4]float64{240, 0, 80, 260}),
+		"directed":      transposeNodes([][2]int{{1, 0}}, a, c),
+		"chain":         transposeNodes([][2]int{{1, 0}, {0, 2}, {2, 3}}, a, b, c, d),
+		"reverse-chain": transposeNodes([][2]int{{0, 1}, {2, 0}, {3, 2}}, a, b, c, d),
+		"star":          transposeNodes([][2]int{{1, 0}, {0, 2}, {0, 3}}, a, b, c, d),
+		"fixed":         transposeNodes([][2]int{{1, 0}, {0, 2}, {2, 3}}, a, b, c, d),
+		"nested":        transposeNodes([][2]int{{0, 2}, {2, 3}, {3, 4}}, a, [4]float64{100, -110, 250, 220}, [4]float64{165, 0, 15, 15}, c, d),
+	}
+	cluster := inputs["cluster"]
+	cluster.Pivot = 3
+	cluster.Cluster = &transposeInputCluster{Vessel: 3, Members: []int{1, 2}}
+	inputs["cluster"] = cluster
+	directed := inputs["directed"]
+	directed.Horizontal = true
+	inputs["directed"] = directed
+	fixed := inputs["fixed"]
+	fixed.Graph.Nodes[1].Fixed = geo.NewPoint(150, 0)
+	inputs["fixed"] = fixed
+	nested := inputs["nested"]
+	nested.Graph.Nodes[2].Parent = transposeInt(1)
+	inputs["nested"] = nested
+	for _, name := range []string{"directed", "chain", "reverse-chain", "star", "fixed", "nested", "cluster"} {
+		input := inputs[name]
+		input.Complete = true
+		observeTransposeFixture(t, name+"-one", input)
+		input.All = true
+		observeTransposeFixture(t, name+"-all", input)
+	}
+	for _, at := range []int{1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 18, 20, 21, 22, 23, 24, 25, 30, 35, 40, 50, 60, 70, 90, 110, 130, 150, 170, 190, 210, 230, 250, 300, 400} {
+		input := inputs["directed"]
+		input.Complete, input.All = true, true
+		input.CancelAt = transposeInt(at)
+		observeTransposeFixture(t, fmt.Sprintf("stage-cancel-%d", at), input)
+	}
+	for _, limit := range []int64{0, 1, 10, 25, 50, 75, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000} {
+		input := inputs["directed"]
+		input.Complete, input.All = true, true
+		input.Limit = &limit
+		observeTransposeFixture(t, fmt.Sprintf("stage-cap-%d", limit), input)
 	}
 }

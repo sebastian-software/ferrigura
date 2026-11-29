@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/transpose.go.
 
-use super::{GraphArena, SourceEdgeAbduction, SplitError, ViewId};
+use super::{
+    GraphArena, PlacementCandidate, PlacementTransactionOptions, SourceEdgeAbduction, SplitError,
+    ViewId,
+};
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 use crate::{Error, Point};
 
@@ -13,7 +16,102 @@ struct TransposePlan {
     nodes: Vec<usize>,
 }
 
+struct TransposeRequest<'a> {
+    view: ViewId,
+    edge_abductions: Option<&'a [SourceEdgeAbduction]>,
+    cancellation: Cancellation<'a>,
+}
+
 impl GraphArena {
+    fn transpose_all_with_score(
+        &mut self,
+        request: &TransposeRequest<'_>,
+        work: &mut WorkGuard<'_>,
+        mut score: impl FnMut(&mut Self, &TransposeRequest<'_>, usize) -> Result<f64, Error>,
+    ) -> Result<(), Error> {
+        work.finish().map_err(WorkError::into_layout_error)?;
+        self.compute_cell_size(request.view);
+        for node in self.view(request.view).nodes.clone() {
+            self.transpose_with_score(request, node, work, &mut score)?;
+        }
+        Ok(())
+    }
+
+    fn transpose_with_score(
+        &mut self,
+        request: &TransposeRequest<'_>,
+        node: usize,
+        work: &mut WorkGuard<'_>,
+        mut score: impl FnMut(&mut Self, &TransposeRequest<'_>, usize) -> Result<f64, Error>,
+    ) -> Result<bool, Error> {
+        let Some(plan) = self.plan_transpose(
+            request.view,
+            node,
+            request.edge_abductions,
+            request.cancellation,
+            work,
+            |_| {},
+        )?
+        else {
+            return Ok(false);
+        };
+        let mut best = score(self, request, node)?;
+        let mut best_rotations = None;
+        let mut transaction = self.begin_placement_transaction(
+            request.view,
+            PlacementTransactionOptions {
+                affect_containers: true,
+                stable_structure: true,
+                ..Default::default()
+            },
+            work,
+        )?;
+        let rotate = |arena: &mut Self, rotations, work: &mut WorkGuard<'_>| {
+            for &node in &plan.nodes {
+                arena.rotate_around(
+                    request.view,
+                    node,
+                    plan.center,
+                    rotations,
+                    request.edge_abductions.is_some(),
+                )?;
+                if arena.node_state[node].is_cluster_vessel {
+                    let &cluster = arena
+                        .clusters(request.view)
+                        .get(&node)
+                        .ok_or(Error::InvalidGraph)?;
+                    arena.optimize_cluster_flip(cluster, request.cancellation, work)?;
+                }
+            }
+            Ok(PlacementCandidate::Accepted)
+        };
+        for rotations in 1..=3 {
+            let result = transaction.commit(self, request.cancellation, work, |arena, work| {
+                rotate(arena, rotations, work)
+            })?;
+            if result == PlacementCandidate::Accepted {
+                let length = score(self, request, node);
+                transaction.rollback(self);
+                let length = length?;
+                // geo.PrecisionCompare treats only differences strictly below
+                // the threshold as ties, retaining the first accepted turn.
+                if length < best && (best - length) >= 0.0001 {
+                    best = length;
+                    best_rotations = Some(rotations);
+                }
+            }
+        }
+        if let Some(rotations) = best_rotations {
+            let result = transaction.commit(self, request.cancellation, work, |arena, work| {
+                rotate(arena, rotations, work)
+            })?;
+            if result == PlacementCandidate::Rejected {
+                return Err(Error::InvalidGraph);
+            }
+        }
+        Ok(best_rotations.is_some())
+    }
+
     fn plan_transpose(
         &self,
         view: ViewId,
