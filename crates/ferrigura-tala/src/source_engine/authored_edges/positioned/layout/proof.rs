@@ -17,6 +17,8 @@ mod hierarchy_geometry;
 #[cfg(test)]
 mod reroute_labels;
 #[cfg(test)]
+mod seed_lifecycle;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tree_captions;

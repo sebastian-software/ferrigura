@@ -2921,6 +2921,15 @@
   "reroute_label_geometry_test.go#TestTranslateGraphPreservesExistingEdgeLabelGeometry": [
     "source_engine::authored_edges::positioned::layout::proof::reroute_labels::positioned_translation_preserves_existing_label_geometry"
   ],
+  "result_test.go#TestApplySeedResultCancellationLeavesD2GraphUnchanged": [
+    "source_engine::authored_edges::positioned::layout::proof::seed_lifecycle::source_canceled_seed_application_preserves_the_host"
+  ],
+  "result_test.go#TestCloneSeedInputIsIndependent": [
+    "source_engine::authored_edges::positioned::layout::proof::seed_lifecycle::source_cloned_seed_input_owns_its_node_dimensions"
+  ],
+  "result_test.go#TestEvaluateSeedAcceptsUnmodifiedEngineConstraintOutputs": [
+    "source_engine::authored_edges::positioned::layout::proof::seed_lifecycle::source_evaluates_unmodified_fixed_singleton"
+  ],
   "result_test.go#TestEvaluateSeedAllowsLayoutOwnedLabelAndIconPositions": [
     "layout_graph::source_views::completed_result::tests::source_evaluation_accepts_layout_owned_label_and_icon_positions"
   ],
@@ -2944,11 +2953,17 @@
     "layout_graph::source_views::completed_result::tests::source_evaluates_completed_geometry_before_scoring",
     "seed_selection::completed::tests::evaluate_seed_rejects_invalid_completed_graphs"
   ],
+  "result_test.go#TestRunSeedLeavesInputUnchanged": [
+    "source_engine::authored_edges::positioned::layout::proof::seed_lifecycle::source_running_a_seed_leaves_its_input_unchanged"
+  ],
   "result_test.go#TestScoreCompare": [
     "seed_selection::tests::score_compare"
   ],
   "result_test.go#TestSeedMetadataValidationRejectsCanceledContext": [
     "seed_selection::completed::metadata::tests::seed_metadata_validation_rejects_canceled_context"
+  ],
+  "result_test.go#TestSeedResultLifecycle": [
+    "source_engine::authored_edges::positioned::layout::proof::seed_lifecycle::source_seed_result_commits_to_the_original_host_records"
   ],
   "result_test.go#TestValidateLayoutResultMetadataDoesNotValidateOutputConstraints": [
     "layout_graph::source_views::completed_result::tests::source_evaluation_keeps_immutable_geometry_and_style_metadata",

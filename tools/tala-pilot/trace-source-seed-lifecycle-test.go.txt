@@ -1,0 +1,119 @@
+package d2talalayout
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type seedLifecycleObservation struct {
+	Input                   string       `json:"input"`
+	FixedInput              string       `json:"fixedInput"`
+	FixedResult             string       `json:"fixedResult"`
+	CloneWidths             [2]float64   `json:"cloneWidths"`
+	CompletedInputUnchanged bool         `json:"completedInputUnchanged"`
+	CanceledInputUnchanged  bool         `json:"canceledInputUnchanged"`
+	CanceledRun             bool         `json:"canceledRun"`
+	CanceledApply           bool         `json:"canceledApply"`
+	Area                    float64      `json:"area"`
+	ObjectIdentitiesKept    bool         `json:"objectIdentitiesKept"`
+	EdgeIdentitiesKept      bool         `json:"edgeIdentitiesKept"`
+	Objects                 [][4]float64 `json:"objects"`
+	Route                   [][2]float64 `json:"route"`
+}
+
+func TestPilotSourceSeedLifecycle(t *testing.T) {
+	ctx := t.Context()
+	host, edge := newD2TransactionGraph(false)
+	objects := slices.Clone(host.Objects)
+	edges := slices.Clone(host.Edges)
+	input, err := newSeedInput(ctx, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := marshalSeedLifecycleGraph(t, input.graph)
+	observation := seedLifecycleObservation{Input: string(before)}
+
+	cloned, err := layoutgraph.Clone(ctx, input.graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloned.Nodes[0].Width++
+	observation.CloneWidths = [2]float64{input.graph.Nodes[0].Width, cloned.Nodes[0].Width}
+
+	completed, err := runSeed(ctx, input, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observation.CompletedInputUnchanged = bytes.Equal(before, marshalSeedLifecycleGraph(t, input.graph))
+	result, err := evaluateSeedResult(ctx, input, completed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observation.Area = result.score.area
+
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	attempt, err := runSeed(canceled, input, 1)
+	observation.CanceledRun = attempt == nil && errors.Is(err, context.Canceled)
+	observation.CanceledInputUnchanged = bytes.Equal(before, marshalSeedLifecycleGraph(t, input.graph))
+	hostSnapshot := snapshotD2Graph(t, host)
+	observation.CanceledApply = errors.Is(applySeedResult(canceled, host, result), context.Canceled)
+	hostSnapshot.assertUnchanged(t, host)
+
+	if err := applySeedResult(ctx, host, result); err != nil {
+		t.Fatal(err)
+	}
+	observation.ObjectIdentitiesKept = slices.Equal(host.Objects, objects)
+	observation.EdgeIdentitiesKept = slices.Equal(host.Edges, edges)
+	for _, object := range host.Objects {
+		observation.Objects = append(observation.Objects, seedLifecycleObjectBox(object))
+	}
+	for _, point := range edge.Route {
+		observation.Route = append(observation.Route, [2]float64{point.X, point.Y})
+	}
+
+	fixed := layoutgraph.NewGraph()
+	node := layoutgraph.NewNode(1, 40, 40)
+	node.TopLeft = geo.NewPoint(137, 241)
+	node.FixedTopLeft = geo.NewPoint(137, 241)
+	fixed.AddNewNodeToContainer(nil, node)
+	observation.FixedInput = string(marshalSeedLifecycleGraph(t, fixed))
+	fixedInput := seedInput{graph: fixed}
+	fixedResult, err := runSeed(ctx, fixedInput, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := evaluateSeedResult(ctx, fixedInput, fixedResult); err != nil {
+		t.Fatal(err)
+	}
+	observation.FixedResult = string(marshalSeedLifecycleGraph(t, fixedResult))
+
+	data, err := json.Marshal(observation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SEED_LIFECYCLE %s\n", data)
+}
+
+func marshalSeedLifecycleGraph(t *testing.T, graph *layoutgraph.Graph) []byte {
+	t.Helper()
+	data, err := graphjson.Marshal(t.Context(), graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func seedLifecycleObjectBox(object *d2graph.Object) [4]float64 {
+	return [4]float64{object.TopLeft.X, object.TopLeft.Y, object.Width, object.Height}
+}
