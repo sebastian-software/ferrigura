@@ -60,6 +60,7 @@ pub(crate) struct SourceRouteGuard<'a> {
     used: u64,
     limit: u64,
     poll_always: bool,
+    limit_refused: bool,
 }
 
 impl<'a> SourceRouteGuard<'a> {
@@ -69,6 +70,7 @@ impl<'a> SourceRouteGuard<'a> {
             used: 0,
             limit,
             poll_always: false,
+            limit_refused: false,
         };
         guard.finish()?;
         Ok(guard)
@@ -89,6 +91,7 @@ impl<'a> SourceRouteGuard<'a> {
         let previous = self.used;
         if units > self.limit - previous {
             self.finish()?;
+            self.limit_refused = true;
             return Err(Error::WorkLimit);
         }
         self.used += units;
@@ -108,6 +111,10 @@ impl<'a> SourceRouteGuard<'a> {
 
     pub(crate) fn used(&self) -> u64 {
         self.used
+    }
+
+    fn limit_refused(&self) -> bool {
+        self.limit_refused
     }
 
     pub(crate) fn limit(&self) -> u64 {

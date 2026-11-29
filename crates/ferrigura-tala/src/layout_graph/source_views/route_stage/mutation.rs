@@ -122,6 +122,37 @@ impl RouteMutations {
         })
     }
 
+    pub(super) fn channel_inventory_is_closed(
+        &self,
+        arena: &GraphArena,
+        guard: &mut SourceRouteGuard<'_>,
+    ) -> Result<bool, Error> {
+        let mut nodes = HashSet::new();
+        let mut edges = HashSet::new();
+        let graph = arena.view(self.view);
+        for &node in &graph.nodes {
+            guard.step()?;
+            nodes.insert(node);
+        }
+        for &edge in &graph.edges {
+            guard.step()?;
+            edges.insert(edge);
+        }
+        for node in &self.nodes {
+            guard.step()?;
+            if !nodes.contains(&node.slot) {
+                return Ok(false);
+            }
+        }
+        for edge in &self.edges {
+            guard.step()?;
+            if !edges.contains(&edge.slot) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn restore(self, arena: &mut GraphArena) {
         let graph = arena.view_mut(self.view);
         graph.cell_size = self.cell_size;
