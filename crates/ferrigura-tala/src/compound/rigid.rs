@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::layout_graph::{CompoundRoutingOrder, Direction, LayoutGraph, Shape};
+use crate::layout_graph::{Direction, LayoutGraph, Shape, pilot::CompoundRoutingOrder};
 use crate::{Error, Graph, Layout, NodeGeometry, Point};
 
 pub(crate) mod dag;

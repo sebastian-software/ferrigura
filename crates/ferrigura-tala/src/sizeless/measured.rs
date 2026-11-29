@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use crate::layout_graph::{Component, Direction, LayoutGraph, OrientationTrial, Shape};
+use crate::layout_graph::{Component, Direction, LayoutGraph, Shape, pilot::OrientationTrial};
 
 use super::PlacementOrder;
 use crate::{Edge, Error, Graph, Node, NodeGeometry};

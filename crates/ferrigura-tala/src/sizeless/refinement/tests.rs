@@ -184,7 +184,7 @@ fn compound_alignment_retains_the_first_peer_weight_after_gap_normalization() {
         [1224.0, 1112.0, 82.0, 50.0],
         [1060.0, 1148.0, 82.0, 50.0],
     ];
-    let bodies = crate::layout_graph::compound_routing_bodies(&graph, 3).unwrap();
+    let bodies = crate::layout_graph::pilot::compound_routing_bodies(&graph, 3).unwrap();
     assert_eq!(bodies.len(), expected.len());
     for ((body, input), coordinates) in bodies.iter().zip(&graph.nodes).zip(expected) {
         assert_eq!(body.id, input.id);

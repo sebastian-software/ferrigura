@@ -150,7 +150,7 @@ pub fn tala_package(module: &ModulePath) -> Option<Package> {
         ] => Some(Placement),
         ["layout_graph", "route_port", ..] => Some(Routing),
         ["layout_graph", "scoring_hash", ..] => Some(PlacementCost),
-        ["layout_graph", "topology", ..] => Some(Adapter),
+        ["layout_graph", "topology" | "pilot", ..] => Some(Adapter),
         _ => None,
     }
 }

@@ -8,7 +8,7 @@
 use super::super::precision_compare;
 use super::super::transition::oriented_body_gap;
 use super::{Axis, Refinement, Work, cell_size, end, start};
-use crate::layout_graph::compound_frame_padding;
+use crate::layout_graph::pilot::compound_frame_padding;
 use crate::{Error, NodeGeometry, Point};
 
 const LARGE_GAP_THRESHOLD: f64 = 0.5;

@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::Graph;
-use crate::layout_graph::{cluster_cleanup_checkpoint, cluster_workspace_checkpoint};
+use crate::layout_graph::{pilot::cluster_cleanup_checkpoint, pilot::cluster_workspace_checkpoint};
 
 fn publishing() -> Graph {
     let stages: Vec<Value> =

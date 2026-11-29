@@ -136,7 +136,7 @@ fn angular_cost(rays: &[Ray]) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::scoring::SourceEdgeLengthOptions;
+    use super::super::SourceEdgeLengthOptions;
     use super::*;
     use crate::layout_graph::source_views::{
         ClusterId, HerdId, SequenceEdgeFacts, SequenceId, tests::arena,

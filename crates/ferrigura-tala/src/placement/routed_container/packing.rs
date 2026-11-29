@@ -3,7 +3,9 @@
 
 use crate::flat::body_box;
 use crate::geometry::Box;
-use crate::layout_graph::{LayoutGraph, Shape, compound_frame_inside, wrap_compound_frame};
+use crate::layout_graph::{
+    LayoutGraph, Shape, pilot::compound_frame_inside, pilot::wrap_compound_frame,
+};
 use crate::limits::{Cancellation, MAX_BIN_PACK_WORK_UNITS, WorkError, WorkGuard};
 use crate::placement::repack::{
     FrameScore, PackFrame, PackScope, PackedRoutes, repack_routed_scope,

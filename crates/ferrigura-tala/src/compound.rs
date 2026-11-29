@@ -16,9 +16,9 @@ use crate::flat::{
 };
 use crate::labeling::{OrdinaryLabels, place_compound, place_new_edges};
 use crate::layout_graph::{
-    Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, RoutingCluster, Shape,
-    compound_routing_bodies_for_trial, grouped_compound_routing_geometry,
-    tree_preprocess::TreePreprocess,
+    Component, LayoutGraph, RoutingCluster, Shape, pilot::CompoundRoutingOrder,
+    pilot::OrientationTrial, pilot::compound_routing_bodies_for_trial,
+    pilot::grouped_compound_routing_geometry, tree_preprocess::TreePreprocess,
 };
 use crate::limits::Cancellation;
 use crate::ovg_seed::flat_search::{

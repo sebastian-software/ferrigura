@@ -10,8 +10,8 @@ use super::super::{
 };
 use super::session::EdgeLengthSession;
 use super::{Refinement, Work, compass};
-use crate::layout_graph::OrientationTrial;
 use crate::layout_graph::body_movement::mirror_body;
+use crate::layout_graph::pilot::OrientationTrial;
 use crate::{Error, Graph, NodeGeometry, Point};
 
 use super::{ClusterLink, ClusterRefinement, EdgeCost};

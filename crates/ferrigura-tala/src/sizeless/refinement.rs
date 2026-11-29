@@ -22,10 +22,10 @@ use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_ord
 use crate::layout_graph::body_movement::{Movement, move_bodies, translate_body};
 use crate::layout_graph::geometry::LoopExtents;
 use crate::layout_graph::{
-    Component, Direction, LayoutGraph, OrientationTrial, OwnerViews, Ownership,
-    compound_child_fit_shift, compound_frame_inside,
-    geometry::crossings::graph::graph_edge_crossings, tree_preprocess::TreePreprocess,
-    wrap_compound_frame,
+    Component, Direction, LayoutGraph, OwnerViews, Ownership,
+    geometry::crossings::graph::graph_edge_crossings, pilot::OrientationTrial,
+    pilot::compound_child_fit_shift, pilot::compound_frame_inside, pilot::wrap_compound_frame,
+    tree_preprocess::TreePreprocess,
 };
 use crate::limits::{Cancellation, scoring::ScoringPoll};
 use crate::placement::repack::{

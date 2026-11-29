@@ -112,7 +112,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     match command.as_deref() {
         Some("--translate" | "--prescale") => {
             let input_graph = serde_json::from_reader(input)?;
-            let graph = ferrigura_tala::layout_graph::checkpoint(
+            let graph = ferrigura_tala::layout_graph::pilot::checkpoint(
                 &input_graph,
                 command.as_deref() == Some("--prescale"),
             )?;
@@ -760,7 +760,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("--hierarchy-preprocess") => {
             let graph = serde_json::from_reader(input)?;
-            let stages = ferrigura_tala::layout_graph::hierarchy_preprocess_checkpoint(&graph)?;
+            let stages = ferrigura_tala::layout_graph::pilot::hierarchy_preprocess_checkpoint(&graph)?;
             serde_json::to_writer(output, &stages)?;
         }
         Some("--source-sequence-kernels") => source_sequences::run(input, output)?,
@@ -793,12 +793,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("--tree-preprocess") => {
             let graph = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::tree_preprocess_checkpoint(&graph)?;
+            let stage = ferrigura_tala::layout_graph::pilot::tree_preprocess_checkpoint(&graph)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--compound-placement") => {
             let graph = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::compound_placement_checkpoint(&graph)?;
+            let stage = ferrigura_tala::layout_graph::pilot::compound_placement_checkpoint(&graph)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some(
@@ -818,42 +818,42 @@ fn main() -> Result<(), Box<dyn Error>> {
             match mode {
                 "--grouped-compound-refinement" => serde_json::to_writer(
                     output,
-                    &ferrigura_tala::layout_graph::grouped_compound_refinement_checkpoint(
+                    &ferrigura_tala::layout_graph::pilot::grouped_compound_refinement_checkpoint(
                         &request.graph,
                         request.seed,
                     )?,
                 )?,
                 "--grouped-compound-routing-order" => serde_json::to_writer(
                     output,
-                    &ferrigura_tala::layout_graph::grouped_compound_routing_order_checkpoint(
+                    &ferrigura_tala::layout_graph::pilot::grouped_compound_routing_order_checkpoint(
                         &request.graph,
                         request.seed,
                     )?,
                 )?,
                 "--grouped-compound-placement" => serde_json::to_writer(
                     output,
-                    &ferrigura_tala::layout_graph::grouped_compound_placement_checkpoint(
+                    &ferrigura_tala::layout_graph::pilot::grouped_compound_placement_checkpoint(
                         &request.graph,
                         request.seed,
                     )?,
                 )?,
                 "--compound-refinement" => serde_json::to_writer(
                     output,
-                    &ferrigura_tala::layout_graph::compound_refinement_checkpoint(
+                    &ferrigura_tala::layout_graph::pilot::compound_refinement_checkpoint(
                         &request.graph,
                         request.seed,
                     )?,
                 )?,
                 "--compound-routing-bodies" => serde_json::to_writer(
                     output,
-                    &ferrigura_tala::layout_graph::compound_routing_bodies(
+                    &ferrigura_tala::layout_graph::pilot::compound_routing_bodies(
                         &request.graph,
                         request.seed,
                     )?,
                 )?,
                 _ => serde_json::to_writer(
                     output,
-                    &ferrigura_tala::layout_graph::compound_node_placement_checkpoint(
+                    &ferrigura_tala::layout_graph::pilot::compound_node_placement_checkpoint(
                         &request.graph,
                         request.seed,
                     )?,
@@ -871,7 +871,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let request: SourceTrial = serde_json::from_reader(input)?;
             serde_json::to_writer(
                 output,
-                &ferrigura_tala::layout_graph::compound_source_trial_checkpoint(
+                &ferrigura_tala::layout_graph::pilot::compound_source_trial_checkpoint(
                     &request.graph,
                     request.seed,
                     request.turn_horizontal_sources,
@@ -882,7 +882,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let graph = serde_json::from_reader(input)?;
             serde_json::to_writer(
                 output,
-                &ferrigura_tala::layout_graph::compound_routing_order_checkpoint(&graph)?,
+                &ferrigura_tala::layout_graph::pilot::compound_routing_order_checkpoint(&graph)?,
             )?;
         }
         Some(mode @ ("--compound-dejitter" | "--compound-crosshatch")) => {
@@ -928,10 +928,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 graph: Graph,
                 seed: i64,
                 #[serde(default)]
-                frames: Vec<ferrigura_tala::layout_graph::PlacedBody>,
+                frames: Vec<ferrigura_tala::layout_graph::pilot::PlacedBody>,
             }
             let request: ScopeInput = serde_json::from_reader(input)?;
-            let stages = ferrigura_tala::layout_graph::compound_leaf_layout_checkpoint(
+            let stages = ferrigura_tala::layout_graph::pilot::compound_leaf_layout_checkpoint(
                 &request.graph,
                 request.seed,
                 &request.frames,
@@ -942,10 +942,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             #[derive(Deserialize)]
             struct ScopeInput {
                 graph: Graph,
-                placed: Vec<ferrigura_tala::layout_graph::PlacedContainer>,
+                placed: Vec<ferrigura_tala::layout_graph::pilot::PlacedContainer>,
             }
             let request: ScopeInput = serde_json::from_reader(input)?;
-            let stages = ferrigura_tala::layout_graph::compound_fitting_checkpoint(
+            let stages = ferrigura_tala::layout_graph::pilot::compound_fitting_checkpoint(
                 &request.graph,
                 &request.placed,
             )?;
@@ -955,10 +955,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             #[derive(Deserialize)]
             struct ScopeInput {
                 graph: Graph,
-                fitted: Vec<ferrigura_tala::layout_graph::FittedContainer>,
+                fitted: Vec<ferrigura_tala::layout_graph::pilot::FittedContainer>,
             }
             let request: ScopeInput = serde_json::from_reader(input)?;
-            let stages = ferrigura_tala::layout_graph::compound_herd_checkpoint(
+            let stages = ferrigura_tala::layout_graph::pilot::compound_herd_checkpoint(
                 &request.graph,
                 &request.fitted,
             )?;
@@ -966,7 +966,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("--leaf-clusters") => {
             let graph = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::leaf_cluster_checkpoint(&graph)?;
+            let stage = ferrigura_tala::layout_graph::pilot::leaf_cluster_checkpoint(&graph)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--cluster-workspace") => {
@@ -976,7 +976,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 seed: i64,
             }
             let ClusterInput { graph, seed } = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::cluster_workspace_checkpoint(&graph, seed)?;
+            let stage = ferrigura_tala::layout_graph::pilot::cluster_workspace_checkpoint(&graph, seed)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--cluster-cleanup") => {
@@ -984,7 +984,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             struct CleanupInput {
                 graph: Graph,
                 seed: i64,
-                placed: ferrigura_tala::layout_graph::ClusterPlacementCapture,
+                placed: ferrigura_tala::layout_graph::pilot::ClusterPlacementCapture,
             }
             let CleanupInput {
                 graph,
@@ -992,7 +992,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 placed,
             } = serde_json::from_reader(input)?;
             let stage =
-                ferrigura_tala::layout_graph::cluster_cleanup_checkpoint(&graph, seed, placed)?;
+                ferrigura_tala::layout_graph::pilot::cluster_cleanup_checkpoint(&graph, seed, placed)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--ordinary-placement") => {
@@ -1002,24 +1002,24 @@ fn main() -> Result<(), Box<dyn Error>> {
                 seed: i64,
             }
             let PlacementInput { graph, seed } = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::ordinary_placement_checkpoint(&graph, seed)?;
+            let stage = ferrigura_tala::layout_graph::pilot::ordinary_placement_checkpoint(&graph, seed)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--ordinary-tree-routing") => {
             let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
             let stage =
-                ferrigura_tala::layout_graph::ordinary_tree_routing_checkpoint(&graph, seed)?;
+                ferrigura_tala::layout_graph::pilot::ordinary_tree_routing_checkpoint(&graph, seed)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--cluster-sized-candidates") => {
             let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
             let stage =
-                ferrigura_tala::layout_graph::cluster_sized_candidates_checkpoint(&graph, seed)?;
+                ferrigura_tala::layout_graph::pilot::cluster_sized_candidates_checkpoint(&graph, seed)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--cluster-sized-phase") => {
             let PlacementCapture { graph, seed, .. } = serde_json::from_reader(input)?;
-            let stage = ferrigura_tala::layout_graph::cluster_sized_phase_checkpoint(&graph, seed)?;
+            let stage = ferrigura_tala::layout_graph::pilot::cluster_sized_phase_checkpoint(&graph, seed)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--tree-placement") => {
@@ -1027,11 +1027,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             struct TreeInput {
                 graph: Graph,
                 seed: i64,
-                core: ferrigura_tala::layout_graph::TreeCoreCapture,
+                core: ferrigura_tala::layout_graph::pilot::TreeCoreCapture,
             }
             let TreeInput { graph, seed, core } = serde_json::from_reader(input)?;
             let stage =
-                ferrigura_tala::layout_graph::tree_placement_checkpoint(&graph, seed, core)?;
+                ferrigura_tala::layout_graph::pilot::tree_placement_checkpoint(&graph, seed, core)?;
             serde_json::to_writer(output, &stage)?;
         }
         Some("--initialize") => {
