@@ -14,18 +14,26 @@ use crate::layout_graph::source_views::snapshot::GapGeometryImage;
 #[cfg(test)]
 mod tests;
 
-const STAGE: &str = "GapNormalizationTransactions";
-const MAX_TRANSACTION_WORK: i64 = 1_000_000_000;
-
 impl GraphArena {
+    #[cfg(test)]
     pub(crate) fn normalize_source_gaps(
         &mut self,
         view: ViewId,
         cancellation: Cancellation<'_>,
     ) -> Result<bool, Error> {
-        let mut work = WorkGuard::new(cancellation, STAGE, MAX_TRANSACTION_WORK)
+        let mut work = WorkGuard::new(cancellation, "GapNormalizationTransactions", 1_000_000_000)
             .map_err(WorkError::into_layout_error)?;
         self.normalize_source_gaps_with_guard(view, cancellation, &mut work, true)
+    }
+
+    pub(crate) fn normalize_source_gaps_in_request(
+        &mut self,
+        view: ViewId,
+        cancellation: Cancellation<'_>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<bool, Error> {
+        work.finish().map_err(WorkError::into_layout_error)?;
+        self.normalize_source_gaps_with_guard(view, cancellation, work, true)
     }
 
     pub(super) fn normalize_source_gaps_with_guard(

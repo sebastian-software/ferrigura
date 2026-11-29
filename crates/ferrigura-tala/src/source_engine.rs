@@ -202,8 +202,11 @@ impl pipeline::Workspace for SourceStartup {
                 }
             }
             pipeline::Stage::GapNormalization => {
-                self.align_axes_needed =
-                    self.arena.normalize_source_gaps(root, Cancellation::None)?;
+                self.align_axes_needed = self.arena.normalize_source_gaps_in_request(
+                    root,
+                    Cancellation::None,
+                    transactions,
+                )?;
             }
             pipeline::Stage::OptimizeClusters => {
                 self.arena.compute_cell_size(root);
