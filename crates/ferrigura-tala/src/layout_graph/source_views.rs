@@ -31,6 +31,7 @@ pub(crate) use hubs::AddHubsError;
 mod herds;
 pub(crate) use herds::{AssignHerdsError, HerdAssignment, HerdId, HerdOrientation};
 mod nears;
+mod nested_geometry;
 mod node_motion;
 mod overlap;
 pub(crate) use nears::AssignNearsError;

@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/layoutgraph/{graph,node,cluster,sequence}.go.
+
+use super::{GraphArena, ViewId};
+use crate::layout_graph::{
+    geometry::go_max,
+    leaf_clusters::Arrangement,
+    source_sequences::{SequenceGeometry, StepBody},
+};
+use crate::{Error, Point};
+
+impl GraphArena {
+    pub(crate) fn sync_nested_geometry(&mut self, view: ViewId) -> Result<(), Error> {
+        for index in 0..self.view(view).nodes.len() {
+            let node = self.view(view).nodes[index];
+            self.position_container_children(node, true)?;
+            if self.node_state[node].is_cluster_vessel {
+                self.sync_nested_cluster(view, node)?;
+            }
+            if let Some(&sequence) = self.sequences(view).get(&node) {
+                let mut vessel = SequenceGeometry {
+                    top_left: self.node_state[node].top_left,
+                    width: 0.0,
+                    height: 0.0,
+                };
+                let members = &self.sequence_records[sequence.0].nodes;
+                let mut steps = members
+                    .iter()
+                    .map(|&slot| {
+                        let body = &self.ordered_graph.nodes[slot];
+                        StepBody {
+                            top_left: self.node_state[slot].top_left,
+                            width: body.width,
+                            height: body.height,
+                            desired_width: body.desired_width,
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                vessel.sync(&mut steps);
+                self.ordered_graph.nodes[node].width = vessel.width;
+                self.ordered_graph.nodes[node].height = vessel.height;
+                for (&slot, step) in members.iter().zip(steps) {
+                    self.node_state[slot].top_left = step.top_left;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn position_container_children(
+        &mut self,
+        node: usize,
+        with_padding: bool,
+    ) -> Result<(), Error> {
+        if !self.node_state[node].is_container {
+            return Ok(());
+        }
+        let owner = self.node_state[node].graph.ok_or(Error::InvalidGraph)?;
+        let children = self
+            .containers(owner)
+            .get(&Some(node))
+            .map_or(&[][..], Vec::as_slice);
+        if children.is_empty() {
+            return Ok(());
+        }
+        let padding = if with_padding {
+            self.container_padding(owner, Some(node), false)
+        } else {
+            [0.0; 4]
+        };
+        let [min, max] = self.frame_fit_bounds(node, children)?;
+        let body = &self.ordered_graph.nodes[node];
+        let origin = self.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
+        let inside = self.source_shape_kind(node).inside_placement(
+            origin,
+            [body.width, body.height],
+            [max.x - min.x, max.y - min.y],
+            padding,
+        );
+        let delta = Point {
+            x: inside.x - min.x,
+            y: inside.y - min.y,
+        };
+        for index in 0..children.len() {
+            let child = self.containers(owner)[&Some(node)][index];
+            self.move_node_with_children(child, delta)?;
+        }
+        Ok(())
+    }
+
+    fn sync_nested_cluster(&mut self, view: ViewId, vessel: usize) -> Result<(), Error> {
+        let cluster = *self
+            .clusters(view)
+            .get(&vessel)
+            .ok_or(Error::InvalidGraph)?;
+        let record = &self.cluster_records[cluster.0];
+        let padding = record.padding;
+        let count = record.nodes.len();
+        let (width, height) = record.nodes.iter().fold((0.0, 0.0), |(w, h), &node| {
+            let member = &self.ordered_graph.nodes[node];
+            (go_max(w, member.width), go_max(h, member.height))
+        });
+        if !record.fixed_size {
+            for &node in &record.nodes {
+                self.ordered_graph.nodes[node].width = width;
+                self.ordered_graph.nodes[node].height = height;
+            }
+        }
+        if let Some(arrangement) = record.arrangement {
+            let size = f64::from(u32::try_from(count).map_err(|_| Error::WorkLimit)?);
+            let gap = padding * (size - 1.0);
+            let body = &mut self.ordered_graph.nodes[vessel];
+            match arrangement {
+                Arrangement::Row => {
+                    body.width = width * size + gap;
+                    body.height = height;
+                }
+                Arrangement::Column => {
+                    body.width = width;
+                    body.height = height * size + gap;
+                }
+            }
+            if let Some(origin) = self.node_state[vessel].top_left {
+                let (mut position, center) = match arrangement {
+                    Arrangement::Row => (origin.x, origin.y + body.height / 2.0),
+                    Arrangement::Column => (origin.y, origin.x + body.width / 2.0),
+                };
+                for index in 0..count {
+                    let node = self.cluster_records[cluster.0].nodes[index];
+                    let member = &self.ordered_graph.nodes[node];
+                    let (width, height) = (member.width, member.height);
+                    if let Some(previous) = self.node_state[node].top_left {
+                        let delta = match arrangement {
+                            Arrangement::Row => Point {
+                                x: position - previous.x,
+                                y: (center - (previous.y + height / 2.0)).round(),
+                            },
+                            Arrangement::Column => Point {
+                                x: (center - (previous.x + width / 2.0)).round(),
+                                y: position - previous.y,
+                            },
+                        };
+                        self.move_node_with_children(node, delta)?;
+                    } else {
+                        self.node_state[node].top_left = Some(match arrangement {
+                            Arrangement::Row => Point {
+                                x: position,
+                                y: (center - height / 2.0).round(),
+                            },
+                            Arrangement::Column => Point {
+                                x: (center - width / 2.0).round(),
+                                y: position,
+                            },
+                        });
+                        self.position_container_children(node, false)?;
+                    }
+                    position += match arrangement {
+                        Arrangement::Row => width + padding,
+                        Arrangement::Column => height + padding,
+                    };
+                }
+            }
+        }
+        for index in 0..count {
+            let node = self.cluster_records[cluster.0].nodes[index];
+            if self.node_state[node].is_container {
+                let [top, _, _, left] = self.container_padding(view, Some(node), true);
+                if let Some(children) = self.containers(view).get(&Some(node)) {
+                    for index in 0..children.len() {
+                        let child = self.containers(view)[&Some(node)][index];
+                        self.move_node_with_children(child, Point { x: left, y: top })?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}

@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, lib/shape (GetDimensionsToFit and LimitAR).
 
 mod go_math;
+mod inside;
 
 use std::f64::consts::SQRT_2;
 

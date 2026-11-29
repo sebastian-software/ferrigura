@@ -52,7 +52,7 @@ try {
   const cases = observed
     .split('\n')
     .flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-  assert.equal(cases.length, 789);
+  assert.equal(cases.length, 801);
   const actual = JSON.parse(
     execFileSync(resolve(values.rust), ['--source-fit-to-graph'], {
       ...options,
@@ -72,7 +72,7 @@ try {
     outcome('fixed-origin').bounds.slice(0, 2),
     outcome('fixed-origin').regularBounds.slice(0, 2)
   );
-  console.log(`${cases.length} source fit comparisons matched Go, including exact float bits.`);
+  console.log(`${cases.length} source fit, inside placement, and nested synchronization comparisons matched Go at exact float bits.`);
 } finally {
   await rm(temp, { recursive: true, force: true });
 }
