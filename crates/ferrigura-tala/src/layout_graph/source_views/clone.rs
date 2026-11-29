@@ -420,6 +420,7 @@ impl CloneProjection<'_> {
         state.is_cluster_vessel = false;
         state.margin = [0.0; 4];
         state.loop_offsets = None;
+        state.raw_loop_offsets = None;
         state.separate_loop_corners = false;
         state.padding = [0.0; 4];
         self.target.node_state.push(state);

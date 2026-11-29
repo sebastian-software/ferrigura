@@ -28,6 +28,7 @@ fn update_offsets(arena: &mut GraphArena, slot: usize) {
             (edge.from == edge.to).then_some((edge_id, edge))
         })
         .collect();
+    arena.node_state[slot].raw_loop_offsets = None;
     if loops.is_empty() {
         arena.node_state[slot].loop_offsets = None;
         return;

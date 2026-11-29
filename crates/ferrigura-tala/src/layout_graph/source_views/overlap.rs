@@ -234,9 +234,37 @@ impl GraphArena {
     pub(crate) fn source_node_spacing(&self, node: usize) -> SourceNodeSpacing {
         SourceNodeSpacing {
             margin: self.node_state[node].margin,
-            loop_offsets: self.node_state[node].loop_offsets,
+            loop_offsets: self.node_state[node]
+                .loop_offset_values()
+                .and_then(|offsets| {
+                    offsets
+                        .iter()
+                        .any(Option::is_some)
+                        .then(|| offsets.map(Option::unwrap_or_default))
+                }),
             table: self.source_shape_kind(node) == D2ShapeKind::Table,
         }
+    }
+}
+
+impl NodeState {
+    pub(super) fn loop_offset_values(&self) -> Option<[Option<f64>; 9]> {
+        if let Some(offsets) = &self.raw_loop_offsets {
+            return Some(**offsets);
+        }
+        self.loop_offsets.map(|[left, top, right, bottom]| {
+            [
+                Some(go_max(left, top)),
+                Some(go_max(right, top)),
+                Some(go_max(left, bottom)),
+                Some(go_max(right, bottom)),
+                Some(top),
+                Some(right),
+                Some(bottom),
+                Some(left),
+                None,
+            ]
+        })
     }
 }
 
@@ -244,7 +272,7 @@ impl GraphArena {
 #[derive(Clone, Copy)]
 pub(crate) struct SourceNodeSpacing {
     margin: [f64; 4],
-    loop_offsets: Option<[f64; 4]>,
+    loop_offsets: Option<[f64; 9]>,
     table: bool,
 }
 
@@ -403,16 +431,24 @@ fn margin(spacing: [f64; 4], facing: Facing) -> [i64; 2] {
     ]
 }
 
-fn loop_clearance(offsets: Option<[f64; 4]>, facing: Facing) -> i64 {
+fn loop_clearance(offsets: Option<[f64; 9]>, facing: Facing) -> i64 {
     let Some(offsets) = offsets else {
         return 0;
     };
-    let get = |side: Side| offsets[side.offset_index()];
-    go_int(match (facing.horizontal, facing.vertical) {
-        (Some(x), Some(y)) => go_max(get(x), get(y)),
-        (Some(side), None) | (None, Some(side)) => get(side),
-        (None, None) => 0.0,
-    })
+    // Go orientation order: diagonals, cardinal sides, and NONE.
+    let orientation = match (facing.horizontal, facing.vertical) {
+        (Some(Side::Left), Some(Side::Top)) => 0,
+        (Some(Side::Right), Some(Side::Top)) => 1,
+        (Some(Side::Left), Some(Side::Bottom)) => 2,
+        (Some(Side::Right), Some(Side::Bottom)) => 3,
+        (None, Some(Side::Top)) => 4,
+        (Some(Side::Right), None) => 5,
+        (None, Some(Side::Bottom)) => 6,
+        (Some(Side::Left), None) => 7,
+        (None, None) => 8,
+        _ => unreachable!("opposite orientations cannot occupy the same axis"),
+    };
+    go_int(offsets[orientation])
 }
 
 #[allow(clippy::cast_possible_truncation)]

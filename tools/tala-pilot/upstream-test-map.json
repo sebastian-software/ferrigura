@@ -1232,6 +1232,30 @@
   "internal/layoutgraph/spacing_fast_path_test.go#TestIsotropicSpacingMatchesDirectionalPath": [
     "layout_graph::source_views::overlap::tests::isotropic_spacing_matches_the_directional_path_on_raw_boxes"
   ],
+  "internal/layoutgraph/transaction_resource_test.go#TestGraphStateChargesLongDistanceNeighborOnce": [
+    "layout_graph::source_views::snapshot::placement_transaction::resource_tests::source_topology_snapshot_charges_long_distance_neighbor_once"
+  ],
+  "internal/layoutgraph/transaction_resource_test.go#TestTransactionConstructorPreservesCancellationIdentity": [
+    "layout_graph::source_views::snapshot::placement_transaction::resource_tests::source_transaction_constructor_preserves_cancellation"
+  ],
+  "internal/layoutgraph/transaction_resource_test.go#TestTransactionDeduplicatesClusterAndSequenceMembership": [
+    "layout_graph::source_views::snapshot::placement_transaction::resource_tests::source_transaction_deduplicates_cluster_and_sequence_membership"
+  ],
+  "internal/layoutgraph/transaction_resource_test.go#TestTransactionSupportsSparseMaximumNodeCount": [
+    "layout_graph::source_views::snapshot::placement_transaction::resource_tests::source_transaction_supports_sparse_maximum_node_count"
+  ],
+  "internal/layoutgraph/transaction_resource_test.go#TestTransactionSweepMatchesLegacyAllPairs": [
+    "layout_graph::source_views::snapshot::placement_transaction::resource_tests::source_transaction_sweep_matches_all_ordered_pairs"
+  ],
+  "internal/layoutgraph/transaction_resource_test.go#TestTransactionSweepMatchesLegacyWithDuplicateTopLevelReference": [
+    "layout_graph::source_views::snapshot::placement_transaction::resource_tests::source_transaction_sweep_deduplicates_repeated_top_level_reference"
+  ],
+  "internal/layoutgraph/transaction_resource_test.go#TestTransactionSweepReferenceLimitIsAggregate": [
+    "layout_graph::source_views::snapshot::placement_transaction::resource_tests::source_transaction_counts_near_and_exact_references_in_one_limit"
+  ],
+  "internal/layoutgraph/transaction_resource_test.go#TestTransactionUpdateStateLimitRollsBackAcceptedMutation": [
+    "layout_graph::source_views::snapshot::placement_transaction::resource_tests::source_transaction_update_limit_rolls_back_accepted_position_and_identity"
+  ],
   "internal/layoutgraph/transaction_test.go#TestTransactionCommitObservesCanceledContext": [
     "layout_graph::source_views::snapshot::placement_transaction::proof::tests::transaction_observes_cancellation_before_operation"
   ],

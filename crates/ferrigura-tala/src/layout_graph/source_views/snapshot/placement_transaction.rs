@@ -17,6 +17,8 @@ mod contexts;
 pub(crate) use contexts::{PlacementCostRollback, PlacementGeometryContext};
 mod memo;
 mod prefilter;
+#[cfg(test)]
+mod resource_tests;
 pub(crate) use commit::PlacementCandidate;
 use memo::ContainerMemo;
 pub use memo::proof::{StableTransactionScenario, stable_transaction_checkpoints};
@@ -84,7 +86,7 @@ impl GraphArena {
     ) -> Result<PlacementTransaction, Error> {
         finish(work)?;
         let (geometry, routes) = capture_placement(self, view, record_routes, work)?;
-        let existing = ExistingOverlaps::capture(self, view, work)?;
+        let existing = ExistingOverlaps::capture(self, view, work, MAX_OVERLAP_REFERENCES)?;
         finish(work)?;
         Ok(PlacementTransaction {
             view,
@@ -154,7 +156,12 @@ struct ExistingOverlaps {
 }
 
 impl ExistingOverlaps {
-    fn capture(arena: &GraphArena, view: ViewId, work: &mut WorkGuard<'_>) -> Result<Self, Error> {
+    fn capture(
+        arena: &GraphArena,
+        view: ViewId,
+        work: &mut WorkGuard<'_>,
+        reference_limit: usize,
+    ) -> Result<Self, Error> {
         let padding = sweep_padding(arena, view, work)?;
         let mut placed = Vec::new();
         for (position, &node) in arena.view(view).nodes.iter().enumerate() {
@@ -196,10 +203,24 @@ impl ExistingOverlaps {
                     continue;
                 }
                 if boxes_overlap(area, bounds, 0.0) {
-                    result.add_pair(current, other, true, deduplicate, &mut retained)?;
+                    result.add_pair(
+                        current,
+                        other,
+                        true,
+                        deduplicate,
+                        &mut retained,
+                        reference_limit,
+                    )?;
                 }
                 if arena.nodes_overlap(current, other)? || arena.nodes_overlap(other, current)? {
-                    result.add_pair(current, other, false, deduplicate, &mut retained)?;
+                    result.add_pair(
+                        current,
+                        other,
+                        false,
+                        deduplicate,
+                        &mut retained,
+                        reference_limit,
+                    )?;
                 }
             }
             active.truncate(kept);
@@ -216,8 +237,12 @@ impl ExistingOverlaps {
         exact: bool,
         deduplicate: bool,
         retained: &mut usize,
+        reference_limit: usize,
     ) -> Result<(), Error> {
-        if *retained > MAX_OVERLAP_REFERENCES - 2 {
+        if reference_limit
+            .checked_sub(2)
+            .is_none_or(|room| *retained > room)
+        {
             return Err(Error::WorkLimit);
         }
         let first = self.intern(first);
@@ -281,19 +306,8 @@ fn sweep_padding(arena: &GraphArena, view: ViewId, work: &mut WorkGuard<'_>) -> 
                 }
                 margin = go_max(margin, value);
             }
-            if let Some(values) = body.loop_offsets {
-                let [left, top, right, bottom] = values;
-                let octants = [
-                    left,
-                    top,
-                    right,
-                    bottom,
-                    go_max(left, top),
-                    go_max(right, top),
-                    go_max(left, bottom),
-                    go_max(right, bottom),
-                ];
-                for value in octants {
+            if let Some(offsets) = body.loop_offset_values() {
+                for value in offsets.into_iter().flatten() {
                     units += 1;
                     if !value.is_finite() {
                         return Err(Error::InvalidGraph);

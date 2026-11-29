@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+func observeTransactionResourceSweep(name string, work int64, near, exact map[*Node]map[*Node]struct{}) {
+	row := func(overlaps map[*Node]map[*Node]struct{}) string {
+		seen := make(map[[2]EntityID]struct{})
+		for first, others := range overlaps {
+			for second := range others {
+				a, b := first.ID, second.ID
+				seen[[2]EntityID{min(a, b), max(a, b)}] = struct{}{}
+			}
+		}
+		keys := slices.Collect(maps.Keys(seen))
+		slices.SortFunc(keys, func(a, b [2]EntityID) int {
+			if first := cmp.Compare(a[0], b[0]); first != 0 {
+				return first
+			}
+			return cmp.Compare(a[1], b[1])
+		})
+		result := make([]string, len(keys))
+		for index, key := range keys {
+			result[index] = fmt.Sprintf("%d/%d", key[0], key[1])
+		}
+		return strings.Join(result, ",")
+	}
+	fmt.Printf("TALA_TRANSACTION_RESOURCE sweep %s %d [%s] [%s]\n", name, work, row(near), row(exact))
+}
+
+func observeTransactionResource(format string, args ...any) {
+	fmt.Printf("TALA_TRANSACTION_RESOURCE "+format+"\n", args...)
+}

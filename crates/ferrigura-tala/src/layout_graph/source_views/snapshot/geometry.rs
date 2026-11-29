@@ -246,6 +246,11 @@ impl GeometryValues {
         })
     }
 
+    #[cfg(test)]
+    pub(super) fn stored_nodes(&self) -> usize {
+        self.nodes.len()
+    }
+
     pub(super) fn body(&self, slot: usize) -> Option<BodyGeometry> {
         self.nodes.get(&slot).copied()
     }

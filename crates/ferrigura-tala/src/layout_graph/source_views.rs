@@ -184,6 +184,9 @@ pub(crate) struct NodeState {
     pub(crate) top_left: Option<Point>,
     pub(crate) position_identity: u64,
     pub(crate) loop_offsets: Option<[f64; 4]>,
+    // Explicit Go orientation rows may omit diagonals or contain NONE.
+    // Prepare's generated offsets always use four sides and derived diagonals.
+    pub(crate) raw_loop_offsets: Option<Box<[Option<f64>; 9]>>,
     pub(crate) separate_loop_corners: bool,
     pub(crate) font_size: Option<i32>,
     pub(crate) nears: HashSet<usize>,
