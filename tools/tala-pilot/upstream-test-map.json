@@ -2263,6 +2263,18 @@
   "internal/routing/ovg_cancellation_test.go#TestOVGContextConstructorCanceledBeforeWork": [
     "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_context_constructor_cancels_before_work"
   ],
+  "internal/routing/ovg_fastpath_test.go#TestOVGBuildGuardStepNMatchesSteps": [
+    "layout_graph::source_views::route_stage::ovg::tests::fastpath::source_ovg_step_many_matches_literal_steps_and_stage_accounting"
+  ],
+  "internal/routing/ovg_fastpath_test.go#TestOVGNearScanMatchesPointNearGraphNode": [
+    "layout_graph::source_views::route_stage::ovg::tests::fastpath::source_ovg_near_scan_matches_stepped_graph_node_scan"
+  ],
+  "internal/routing/ovg_fastpath_test.go#TestOVGParallelCandidateEvaluationReportsPanics": [
+    "layout_graph::source_views::route_stage::ovg::intersections::fastpath_tests::source_ovg_parallel_candidate_evaluation_reports_panics"
+  ],
+  "internal/routing/ovg_fastpath_test.go#TestOVGSegmentBoxMatchesPassesThrough": [
+    "layout_graph::source_views::route_stage::ovg::tests::fastpath::source_ovg_segment_box_matches_passes_through"
+  ],
   "internal/routing/ovg_resource_test.go#TestOVGBuildLimitsPreserveSuccessfulOutputOrder": [
     "positioned_routes::tests::native_standalone_ovg_limits_preserve_successful_output_order"
   ],

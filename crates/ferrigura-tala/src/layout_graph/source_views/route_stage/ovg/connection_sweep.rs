@@ -5,12 +5,13 @@ use std::collections::HashMap;
 
 use super::{
     OvgResource, SourceOvgBuild, SourceRouteGuard, checked_edge_capacity,
+    fast_geometry::SegmentBox,
     intersections::{descends_counted, fixed_overlaps_for, node_bounds},
     ports::SourceOvg,
     source_ovg_distance,
 };
 use crate::go_sort;
-use crate::layout_graph::geometry::{Bounds, segment_intersects_box};
+use crate::layout_graph::geometry::Bounds;
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::ovg_seed::point_key;
 use crate::{Error, Point};
@@ -29,6 +30,7 @@ struct Line {
 struct Rectangle {
     owner: usize,
     bounds: Bounds,
+    segment_box: SegmentBox,
 }
 
 impl Rectangle {
@@ -87,9 +89,11 @@ impl SourceOvg {
             .copied()
             .filter(|node| !fixed.contains(node))
             .map(|owner| {
+                let bounds = node_bounds(arena, owner)?;
                 Ok(Rectangle {
                     owner,
-                    bounds: node_bounds(arena, owner)?,
+                    bounds,
+                    segment_box: SegmentBox::new(Some(bounds)),
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
@@ -239,7 +243,7 @@ impl SourceOvg {
         if directions == 0 {
             return self.segment_through_allowing_ports(
                 rect.owner,
-                rect.bounds,
+                rect.segment_box,
                 first.point,
                 second.point,
                 0,
@@ -250,7 +254,7 @@ impl SourceOvg {
             if directions & direction != 0 {
                 let (passes, tested) = self.segment_through_allowing_ports(
                     rect.owner,
-                    rect.bounds,
+                    rect.segment_box,
                     first.point,
                     second.point,
                     direction,
@@ -267,7 +271,7 @@ impl SourceOvg {
     pub(super) fn segment_through_allowing_ports(
         &self,
         owner: usize,
-        bounds: Bounds,
+        bounds: SegmentBox,
         from: Point,
         to: Point,
         direction: u8,
@@ -289,10 +293,7 @@ impl SourceOvg {
                 }
             }
         }
-        (
-            segment_intersects_box(Some(from), Some(to), Some(bounds)),
-            steps,
-        )
+        (bounds.passes_through(from, to), steps)
     }
 
     pub(super) fn connect_metered(

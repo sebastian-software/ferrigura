@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import "fmt"
+
+func observeOVGFastPathDigest(digest *uint64, words ...uint64) {
+	for _, word := range words {
+		*digest = (*digest ^ word) * 1099511628211
+	}
+}
+
+func observeOVGFastPathResult(name string, operations, digest uint64) {
+	fmt.Printf("TALA_OVG_FASTPATH %s %d %016x\n", name, operations, digest)
+}
+
+func observeOVGBoolean(value bool) uint64 {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+func observeOVGParallelResults(results []uint64) {
+	fmt.Printf("TALA_OVG_FASTPATH parallel %d", len(results))
+	for _, result := range results {
+		fmt.Printf(" %d", result)
+	}
+	fmt.Println()
+}

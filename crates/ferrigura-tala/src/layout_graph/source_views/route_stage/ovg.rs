@@ -11,6 +11,7 @@ mod build;
 mod connection_sweep;
 mod edge_fill;
 mod existing_routes;
+mod fast_geometry;
 pub(crate) mod hierarchy;
 mod intersections;
 pub(crate) mod ports;
@@ -59,7 +60,7 @@ pub(crate) struct SourceOvgBuild<'a> {
     edges: u64,
     work: u64,
     pending_stage_work: u64,
-    stage_room: u64,
+    stage_room: Option<u64>,
 }
 
 impl<'a> SourceOvgBuild<'a> {
@@ -72,6 +73,21 @@ impl<'a> SourceOvgBuild<'a> {
         limits: OvgBuildLimits,
         stage: &SourceRouteGuard<'_>,
     ) -> Result<Self, Error> {
+        Self::initialize(cancellation, limits, Some(stage.limit() - stage.used()))
+    }
+
+    pub(crate) fn without_stage(
+        cancellation: Cancellation<'a>,
+        limits: OvgBuildLimits,
+    ) -> Result<Self, Error> {
+        Self::initialize(cancellation, limits, None)
+    }
+
+    fn initialize(
+        cancellation: Cancellation<'a>,
+        limits: OvgBuildLimits,
+        stage_room: Option<u64>,
+    ) -> Result<Self, Error> {
         let build = Self {
             cancellation,
             limits,
@@ -80,7 +96,7 @@ impl<'a> SourceOvgBuild<'a> {
             edges: 0,
             work: 0,
             pending_stage_work: 0,
-            stage_room: stage.limit() - stage.used(),
+            stage_room,
         };
         build.check()?;
         Ok(build)
@@ -120,12 +136,15 @@ impl<'a> SourceOvgBuild<'a> {
             && self.work < self.limits.work
             && !(self.work + 1).is_multiple_of(CONTEXT_STRIDE)
         {
-            if self.pending_stage_work == 0 {
-                self.stage_room = stage.limit() - stage.used();
-            }
-            if self.pending_stage_work < self.stage_room {
+            self.sync_stage_room(stage);
+            if self
+                .stage_room
+                .is_none_or(|room| self.pending_stage_work < room)
+            {
                 self.work += 1;
-                self.pending_stage_work += 1;
+                if self.stage_room.is_some() {
+                    self.pending_stage_work += 1;
+                }
                 return Ok(());
             }
         }
@@ -140,16 +159,19 @@ impl<'a> SourceOvgBuild<'a> {
         while count != 0 {
             if matches!(self.cancellation, Cancellation::Signal(_)) && self.work < self.limits.work
             {
-                if self.pending_stage_work == 0 {
-                    self.stage_room = stage.limit() - stage.used();
-                }
+                self.sync_stage_room(stage);
                 let batch = count
                     .min(self.limits.work - self.work)
                     .min(CONTEXT_STRIDE - 1 - self.work % CONTEXT_STRIDE)
-                    .min(self.stage_room - self.pending_stage_work);
+                    .min(
+                        self.stage_room
+                            .map_or(u64::MAX, |room| room - self.pending_stage_work),
+                    );
                 if batch != 0 {
                     self.work += batch;
-                    self.pending_stage_work += batch;
+                    if self.stage_room.is_some() {
+                        self.pending_stage_work += batch;
+                    }
                     count -= batch;
                     continue;
                 }
@@ -199,9 +221,20 @@ impl<'a> SourceOvgBuild<'a> {
         self.charge_stage(stage, amount)
     }
 
+    fn sync_stage_room(&mut self, stage: &SourceRouteGuard<'_>) {
+        if self.pending_stage_work == 0
+            && let Some(room) = self.stage_room.as_mut()
+        {
+            *room = stage.limit() - stage.used();
+        }
+    }
+
     fn charge_stage(&mut self, stage: &mut SourceRouteGuard<'_>, amount: u64) -> Result<(), Error> {
+        let Some(room) = self.stage_room.as_mut() else {
+            return Ok(());
+        };
         let result = stage.add(amount);
-        self.stage_room = stage.limit() - stage.used();
+        *room = stage.limit() - stage.used();
         result
     }
 }

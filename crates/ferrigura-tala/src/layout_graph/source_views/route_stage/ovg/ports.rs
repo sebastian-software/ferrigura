@@ -46,6 +46,13 @@ impl SourceOvg {
         }
     }
 
+    pub(super) fn reserve_point_capacity(&mut self, additions: usize) {
+        self.vertices.reserve(additions);
+        self.states.reserve(additions);
+        self.active.reserve(additions);
+        self.occupied.reserve(additions);
+    }
+
     pub(crate) fn add_ports(
         &mut self,
         arena: &GraphArena,

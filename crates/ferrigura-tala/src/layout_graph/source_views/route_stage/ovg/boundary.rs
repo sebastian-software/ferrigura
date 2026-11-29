@@ -6,7 +6,8 @@ use std::collections::HashSet;
 use super::{
     SourceOvgBuild, SourceRouteGuard,
     connection_sweep::{BOTTOM, LEFT, RIGHT, TOP},
-    edge_fill::{near_counted, tight_bounds},
+    edge_fill::tight_bounds,
+    fast_geometry::{NearScan, SegmentBox},
     intersections::{descends_counted, node_bounds},
     ports::SourceOvg,
 };
@@ -37,7 +38,7 @@ impl SourceOvg {
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
         work.check()?;
-        let active = &arena.view(view).nodes;
+        let near_nodes = NearScan::new(arena, &arena.view(view).nodes);
         for layer in LAYERS {
             work.step(stage)?;
             let offset = PADDING * f64::from(layer);
@@ -57,7 +58,7 @@ impl SourceOvg {
                 } else {
                     continue;
                 };
-                self.add_independent_boundary_point(arena, active, candidate, work, stage)?;
+                self.add_independent_boundary_point(&near_nodes, candidate, work, stage)?;
             }
         }
         Ok(())
@@ -72,14 +73,14 @@ impl SourceOvg {
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
         work.check()?;
-        let active = &arena.view(view).nodes;
+        let near_nodes = NearScan::new(arena, &arena.view(view).nodes);
         for layer in LAYERS {
             work.step(stage)?;
             let offset = PADDING * f64::from(layer);
             let [left, right, top, bottom] =
                 [left - offset, right + offset, top - offset, bottom + offset];
             for [x, y] in [[left, top], [right, top], [right, bottom], [left, bottom]] {
-                self.add_independent_boundary_point(arena, active, Point { x, y }, work, stage)?;
+                self.add_independent_boundary_point(&near_nodes, Point { x, y }, work, stage)?;
             }
         }
         work.check()
@@ -87,13 +88,12 @@ impl SourceOvg {
 
     fn add_independent_boundary_point(
         &mut self,
-        arena: &GraphArena,
-        active: &[usize],
+        near_nodes: &NearScan<'_>,
         point: Point,
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
-        let (near, steps) = near_counted(arena, active, point)?;
+        let (near, steps) = near_nodes.counted(point)?;
         work.step_many(stage, steps)?;
         if !near {
             self.add_point(point, work, stage)?;
@@ -115,9 +115,9 @@ impl SourceOvg {
         let rectangles = self
             .inside
             .iter()
-            .map(|&owner| Ok((owner, node_bounds(arena, owner)?)))
+            .map(|&owner| Ok((owner, SegmentBox::new(Some(node_bounds(arena, owner)?)))))
             .collect::<Result<Vec<_>, Error>>()?;
-        let active = &arena.view(view).nodes;
+        let near_nodes = NearScan::new(arena, &arena.view(view).nodes);
         let owners = self.ordered_port_owners(arena);
         let mut seen = HashSet::new();
         for layer in LAYERS {
@@ -167,7 +167,7 @@ impl SourceOvg {
                                 work.step_many(stage, units + 1)?;
                                 continue;
                             }
-                            let (near, additional) = near_counted(arena, active, candidate)?;
+                            let (near, additional) = near_nodes.counted(candidate)?;
                             work.step_many(stage, units + additional + 1)?;
                             if !near {
                                 self.add_point(candidate, work, stage)?;
@@ -208,7 +208,7 @@ impl SourceOvg {
         from: Point,
         to: Point,
         direction: u8,
-        rectangles: &[(usize, Bounds)],
+        rectangles: &[(usize, SegmentBox)],
     ) -> (bool, u64) {
         let mut steps = 0;
         for &(rectangle, bounds) in rectangles {

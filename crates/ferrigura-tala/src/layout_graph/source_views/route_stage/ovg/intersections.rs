@@ -3,11 +3,15 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{OvgResource, SourceOvgBuild, SourceRouteGuard, ports::SourceOvg};
-use crate::layout_graph::geometry::{Bounds, segment_intersects_box};
+use super::{
+    OvgResource, SourceOvgBuild, SourceRouteGuard, fast_geometry::SegmentBox, ports::SourceOvg,
+};
+use crate::layout_graph::geometry::Bounds;
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::ovg_seed::point_key;
 use crate::{Error, Point};
+
+mod parallel;
 
 const CLEARANCE: f64 = 20.0;
 
@@ -54,9 +58,47 @@ impl SourceOvg {
         let fixed_overlaps = self.fixed_overlaps(arena, view, work, stage)?;
         let index = PortIndex::new(self, arena, active, &fixed_overlaps, work, stage)?;
         let proximity = source_proximity(arena, active, &xs, work, stage)?;
+        let workers = parallel::worker_count(xs.len(), ys.len());
+        self.add_intersection_candidates(arena, &xs, &ys, &index, &proximity, workers, work, stage)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn add_intersection_candidates(
+        &mut self,
+        arena: &GraphArena,
+        xs: &[f64],
+        ys: &[f64],
+        index: &PortIndex,
+        proximity: &[Vec<[f64; 2]>],
+        workers: usize,
+        work: &mut SourceOvgBuild<'_>,
+        stage: &mut SourceRouteGuard<'_>,
+    ) -> Result<(), Error> {
+        let evaluate = |column: usize, row: usize| {
+            let point = Point {
+                x: xs[column],
+                y: ys[row],
+            };
+            index.intersection(arena, point, &proximity[column])
+        };
+        let results = if workers > 1 {
+            parallel::evaluate_candidates(xs.len(), ys.len(), workers, evaluate)
+        } else {
+            None
+        };
+        if let Some(results) = &results {
+            let additions = results.iter().filter(|&&result| result & 1 != 0).count();
+            self.reserve_point_capacity(additions);
+        }
         for (column, &x) in xs.iter().enumerate() {
-            for &y in &ys {
-                let (add, units) = index.intersection(arena, Point { x, y }, &proximity[column]);
+            for (row, &y) in ys.iter().enumerate() {
+                let (add, units) = match &results {
+                    Some(results) => {
+                        let result = results[column * ys.len() + row];
+                        (result & 1 != 0, result >> 1)
+                    }
+                    None => evaluate(column, row),
+                };
                 work.step_many(stage, units)?;
                 if add {
                     self.add_point(Point { x, y }, work, stage)?;
@@ -86,7 +128,7 @@ fn sorted_coordinates(
     Ok(sorted)
 }
 
-fn source_proximity(
+pub(super) fn source_proximity(
     arena: &GraphArena,
     active: &[usize],
     xs: &[f64],
@@ -117,7 +159,7 @@ fn source_proximity(
 struct Axis {
     coordinates: Vec<f64>,
     owners: Vec<usize>,
-    blockers: Vec<(usize, Bounds)>,
+    blockers: Vec<(usize, SegmentBox)>,
 }
 
 pub(super) struct PortIndex {
@@ -214,7 +256,7 @@ impl PortIndex {
                 let bounds = node_bounds(arena, node)?;
                 let [first, second] = bounds[orientation];
                 if first.min(second) <= coordinate && coordinate <= first.max(second) {
-                    axis.blockers.push((node, bounds));
+                    axis.blockers.push((node, SegmentBox::new(Some(bounds))));
                 }
             }
         }
@@ -335,7 +377,7 @@ impl PortIndex {
                     || state.invisible
                     || state.sequence.is_some()
                         && state.sequence == arena.node_state[other].sequence)
-                    && segment_intersects_box(Some(port), Some(point), Some(bounds))
+                    && bounds.passes_through(port, point)
             });
             if !blocked {
                 return true;
@@ -521,4 +563,33 @@ pub(super) fn descends_counted(
         })
         .expect("counting ancestry steps cannot fail");
     (descendant, steps)
+}
+
+#[cfg(test)]
+mod fastpath_tests {
+    use super::*;
+
+    #[test]
+    fn source_ovg_parallel_candidate_evaluation_reports_panics() {
+        let arena = crate::layout_graph::source_views::tests::arena(0, &[]);
+        let index = PortIndex {
+            columns: HashMap::new(),
+            rows: HashMap::new(),
+            owners: Vec::new(),
+        };
+        let xs = [0.0, 5.0];
+        let ys = [0.0, 5.0];
+        let evaluate = |x, y| index.intersection(&arena, Point { x: xs[x], y: ys[y] }, &[]);
+        let raw_near_nodes = [None, Some(None::<Point>)];
+        let failed = parallel::evaluate_candidates(2, 2, 2, |x, y| {
+            if let Some(raw_position) = raw_near_nodes[x] {
+                raw_position.expect("positioned proximity node");
+            }
+            evaluate(x, y)
+        });
+        assert!(failed.is_none());
+        let results = parallel::evaluate_candidates(2, 2, 2, evaluate).unwrap();
+        assert_eq!(results, vec![3 << 1 | 1; 4]);
+        println!("TALA_OVG_FASTPATH parallel 4 7 7 7 7");
+    }
 }

@@ -156,7 +156,7 @@ impl GraphArena {
         cancellation: Cancellation<'_>,
     ) -> Result<RoutedComponent, Error> {
         let mut stage = SourceRouteGuard::new(Cancellation::None, u64::MAX)?;
-        let mut ovg_work = SourceOvgBuild::new(cancellation, limits, &stage)?;
+        let mut ovg_work = SourceOvgBuild::without_stage(cancellation, limits)?;
         let mut ovg = self.build_source_ovg(view, &[], &mut ovg_work, &mut stage)?;
         let (search, mut existing) = self.seed_source_selected_loops(
             selected,

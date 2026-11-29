@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     SourceOvgBuild, SourceRouteGuard,
+    fast_geometry::NearScan,
     hierarchy::RoutingHierarchy,
     intersections::{PortIndex, node_bounds},
     ports::SourceOvg,
@@ -15,7 +16,6 @@ use crate::ovg_seed::slingshot::Orientation;
 use crate::{Error, Point, quality::Box};
 
 const OVERSHOOT: f64 = 100.0;
-const CLEARANCE: f64 = 20.0;
 
 impl SourceOvg {
     pub(crate) fn add_edge_nodes(
@@ -30,6 +30,19 @@ impl SourceOvg {
         let active = &arena.view(view).nodes;
         let overlaps = self.fixed_overlaps(arena, view, work, stage)?;
         let index = PortIndex::new(self, arena, active, &overlaps, work, stage)?;
+        self.add_edge_fill_points(arena, view, ranks, &index, work, stage)
+    }
+
+    pub(super) fn add_edge_fill_points(
+        &mut self,
+        arena: &GraphArena,
+        view: ViewId,
+        ranks: &HashMap<usize, RoutingHierarchy>,
+        index: &PortIndex,
+        work: &mut SourceOvgBuild<'_>,
+        stage: &mut SourceRouteGuard<'_>,
+    ) -> Result<(), Error> {
+        let near_nodes = NearScan::new(arena, &arena.view(view).nodes);
         for &edge in &arena.view(view).edges {
             work.step(stage)?;
             let edge = &arena.ordered_graph.edges[edge];
@@ -46,7 +59,7 @@ impl SourceOvg {
                 .into_iter()
                 .chain(self.halfway(arena, [from, to], work, stage)?);
             for point in points {
-                let (near, units) = near_counted(arena, active, point)?;
+                let (near, units) = near_nodes.counted(point)?;
                 if near {
                     work.step_many(stage, units + 2)?;
                     continue;
@@ -266,25 +279,4 @@ pub(super) fn tight_bounds(
     }
     work.check()?;
     Ok(bounds)
-}
-
-pub(super) fn near_counted(
-    arena: &GraphArena,
-    active: &[usize],
-    point: Point,
-) -> Result<(bool, u64), Error> {
-    for (index, &node) in active.iter().enumerate() {
-        if arena.node_state[node].is_container {
-            continue;
-        }
-        let [[left, right], [top, bottom]] = node_bounds(arena, node)?;
-        if left - CLEARANCE <= point.x
-            && point.x <= right + CLEARANCE
-            && top - CLEARANCE <= point.y
-            && point.y <= bottom + CLEARANCE
-        {
-            return Ok((true, (index + 1) as u64));
-        }
-    }
-    Ok((false, active.len() as u64))
 }
