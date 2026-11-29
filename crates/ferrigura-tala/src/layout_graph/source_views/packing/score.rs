@@ -7,7 +7,7 @@ use super::super::{cluster_optimization::source_mul_add, decorations::outside_po
 use super::{Error, GraphArena, NODE_GAP, ViewId, WorkGuard, finish, step};
 use crate::geometry::Box;
 use crate::graph_bounds::painted_outside_icon_size;
-use crate::labeling::CaptionPosition;
+use crate::label_geometry::CaptionPosition;
 use crate::layout_graph::geometry::{boxes_overlap, go_max};
 use crate::node_shape::{D2ShapeKind, PortShape};
 

@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::Box;
+use crate::label_geometry::PADDING;
 use crate::layout_graph::source_views::source_label_route_length;
 use crate::limits::Cancellation;
 use crate::quality::labels::{covers, overlaps};
@@ -15,15 +16,13 @@ use crate::{Error, Point};
 mod guard;
 mod ordinary;
 pub(crate) use guard::{LabelWork, MAX_WORK};
-pub(crate) use ordinary::CaptionAlignment;
 pub(crate) use ordinary::clusters::{
     ClusterSearch, Endpoint as ClusterEndpoint, intervals_overlap as cluster_intervals_overlap,
 };
-pub(crate) use ordinary::{CaptionPosition, initialized_caption, place_shaped_ordinary};
 pub(crate) use ordinary::{OrdinaryLabels, place_compound};
 pub(crate) use ordinary::{best_clear_pair, place_new_edges};
+pub(crate) use ordinary::{initialized_caption, place_shaped_ordinary};
 
-pub(crate) const PADDING: f64 = 5.0;
 const STROKE_WIDTH: f64 = 3.0;
 const SEARCH_INTERVAL: f64 = 0.025;
 const PREFERRED: [Anchor; 9] = [

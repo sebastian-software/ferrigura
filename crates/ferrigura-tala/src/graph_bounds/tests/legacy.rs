@@ -19,7 +19,7 @@ fn observe_geometry(receipt: &mut Receipt, nodes: &[BoundsNode], indices: &[usiz
     receipt.record(&work, actual);
 }
 
-const FIXTURES: &[crate::labeling::CaptionPosition] = &[
+const FIXTURES: &[crate::label_geometry::CaptionPosition] = &[
     Top(Near),
     Top(Middle),
     Top(Far),

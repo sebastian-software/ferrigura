@@ -8,7 +8,7 @@ use super::*;
 use crate::{
     Point,
     go_rand::fixture_legacy::LegacyRand,
-    labeling::{CaptionAlignment, CaptionPosition},
+    label_geometry::{CaptionAlignment, CaptionPosition},
     layout_graph::Label,
     limits::{Cancellation, MAX_BIN_PACK_WORK_UNITS},
 };

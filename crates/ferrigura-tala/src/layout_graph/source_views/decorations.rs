@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, lib/label/label.go.
 
 use super::GraphArena;
-use crate::labeling::{CaptionAlignment as Alignment, CaptionPosition as Position};
+use crate::label_geometry::{CaptionAlignment as Alignment, CaptionPosition as Position};
 use crate::layout_graph::Shape;
 use crate::node_shape::D2ShapeKind;
 

@@ -3,7 +3,7 @@
 // internal/graphbounds/bounds.go and internal/layoutgraph/node.go.
 
 use crate::geometry::Box;
-use crate::labeling::PADDING;
+use crate::label_geometry::PADDING;
 use crate::layout_graph::{
     LayoutGraph, PackingDecoration, Shape,
     geometry::{LoopExtents, go_max, go_min},

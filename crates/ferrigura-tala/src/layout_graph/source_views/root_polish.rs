@@ -7,7 +7,7 @@ use super::{GraphArena, ViewId, cluster_optimization::source_mul_add};
 use crate::{
     Point,
     geometry::Box,
-    labeling::PADDING,
+    label_geometry::PADDING,
     layout_graph::{
         Direction,
         geometry::{boxes_overlap, go_max, go_min, interval_gap},

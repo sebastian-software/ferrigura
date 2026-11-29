@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::geometry::{StepBody, sequence_advance, step_width};
 use crate::Error;
 use crate::geometry::Box;
-use crate::labeling::CaptionPosition;
+use crate::label_geometry::CaptionPosition;
 use crate::layout_graph::{
     StepPaint,
     geometry::{go_max, go_min},
@@ -195,7 +195,7 @@ impl crate::layout_graph::source_views::GraphArena {
                 let right_facing = right.area.right() - b.width - left.area.x;
                 gap = go_max(
                     gap,
-                    (go_max(left_facing, right_facing) + crate::labeling::PADDING).ceil(),
+                    (go_max(left_facing, right_facing) + crate::label_geometry::PADDING).ceil(),
                 );
             }
         }

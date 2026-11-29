@@ -3,7 +3,7 @@
 
 use super::{GraphArena, MAX_ICON_SIZE, ViewId, decorations::outside_position};
 use crate::geometry::Box;
-use crate::labeling::{CaptionPosition, PADDING as LABEL_PADDING};
+use crate::label_geometry::{CaptionPosition, PADDING as LABEL_PADDING};
 use crate::layout_graph::{
     geometry::{boxes_overlap, go_max, go_min},
     leaf_clusters::NODE_GAP,

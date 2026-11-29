@@ -4,7 +4,7 @@
 use super::{GraphArena, cluster_optimization::source_mul_add, decorations::outside_position};
 use crate::Error;
 use crate::geometry::Box;
-use crate::labeling::PADDING;
+use crate::label_geometry::PADDING;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::node_shape::D2ShapeKind;
 

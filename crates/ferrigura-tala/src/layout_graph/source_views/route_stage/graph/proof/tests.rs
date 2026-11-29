@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::Point;
-use crate::labeling::{CaptionAlignment::Far, CaptionPosition::Bottom};
+use crate::label_geometry::{CaptionAlignment::Far, CaptionPosition::Bottom};
 use crate::layout_graph::Label;
 use crate::layout_graph::source_views::{
     EdgeEndpointLabels, EdgeLabelState, SplitOptions, tests::arena,

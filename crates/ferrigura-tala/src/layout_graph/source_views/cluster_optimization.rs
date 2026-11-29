@@ -228,7 +228,7 @@ impl GraphArena {
             }
         }
         if has_icon {
-            proposed = go_max(proposed, 2.0 * crate::labeling::PADDING + max_caption);
+            proposed = go_max(proposed, 2.0 * crate::label_geometry::PADDING + max_caption);
         }
         if consider_positions && nodes.len() > 1 {
             let mut total = 0.0;

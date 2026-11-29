@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 
 use super::{GraphArena, ViewId};
-use crate::labeling::{LabelWork, MAX_WORK, PADDING};
 use crate::layout_graph::PackingDecoration;
 use crate::limits::Cancellation;
 use crate::{Error, Point};
@@ -14,6 +13,10 @@ use crate::{
         labels::{covers, overlaps},
         routes::box_crosses_line,
     },
+};
+use crate::{
+    label_geometry::PADDING,
+    labeling::{LabelWork, MAX_WORK},
 };
 
 mod clusters;

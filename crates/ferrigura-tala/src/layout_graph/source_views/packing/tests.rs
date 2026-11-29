@@ -235,7 +235,7 @@ fn source_packing_geometry_matches_pinned_go() {
 
 fn score_fixture(name: &str) -> (GraphArena, Option<usize>) {
     use crate::{
-        labeling::{CaptionAlignment::Middle, CaptionPosition},
+        label_geometry::{CaptionAlignment::Middle, CaptionPosition},
         layout_graph::Label,
         ovg_seed::D2ShapeKind,
     };

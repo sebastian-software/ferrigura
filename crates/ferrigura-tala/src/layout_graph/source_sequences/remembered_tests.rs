@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/grouping/{sequences,sequences_correctness}_test.go.
 
 use super::*;
-use crate::labeling::CaptionPosition;
+use crate::label_geometry::CaptionPosition;
 use crate::layout_graph::StepPaint;
 use crate::layout_graph::{Label, source_views::SequenceEdgeFacts};
 use serde_json::json;

@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
-use crate::labeling::CaptionPosition;
+use crate::label_geometry::CaptionPosition;
 use crate::limits::MAX_TOPOLOGY_DEPTH;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Graph, Node, NodeGeometry, Point};

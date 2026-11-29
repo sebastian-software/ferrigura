@@ -20,8 +20,7 @@ pub(super) mod clusters;
 mod node_captions;
 mod selected;
 use clusters::ClusterCaptions;
-pub(crate) use node_captions::Alignment as CaptionAlignment;
-pub(crate) use node_captions::{Position as CaptionPosition, initialized_caption};
+pub(crate) use node_captions::initialized_caption;
 pub(crate) use selected::place_new_edges;
 
 pub(crate) struct OrdinaryLabels {

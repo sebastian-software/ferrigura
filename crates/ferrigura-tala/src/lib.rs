@@ -29,6 +29,7 @@ mod hierarchy_tests;
 #[doc(hidden)]
 pub mod initialize;
 mod invariant;
+mod label_geometry;
 #[doc(hidden)]
 pub mod labeling;
 #[doc(hidden)]

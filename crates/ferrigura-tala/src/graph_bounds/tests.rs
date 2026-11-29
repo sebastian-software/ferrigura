@@ -3,7 +3,7 @@
 // internal/packing/bounds_test.go, against the production bounds kernels.
 
 use crate::go_rand::fixture_legacy::LegacyRand;
-use crate::labeling::{
+use crate::label_geometry::{
     CaptionAlignment::{Far, Middle, Near},
     CaptionPosition::{Bottom, Inside, Left, Right, Top},
 };
@@ -13,7 +13,7 @@ use super::*;
 
 mod legacy;
 
-const POSITIONS: [crate::labeling::CaptionPosition; 13] = [
+const POSITIONS: [crate::label_geometry::CaptionPosition; 13] = [
     Top(Near),
     Top(Middle),
     Top(Far),
@@ -283,7 +283,7 @@ fn placed(x: f64, y: f64, width: f64, height: f64) -> BoundsNode {
 
 fn with_caption(
     node: BoundsNode,
-    position: crate::labeling::CaptionPosition,
+    position: crate::label_geometry::CaptionPosition,
     width: f64,
     height: f64,
 ) -> BoundsNode {

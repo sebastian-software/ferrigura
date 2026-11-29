@@ -7,7 +7,7 @@ use super::{
 use crate::{
     geometry::Box,
     graph_bounds::painted_outside_icon_size,
-    labeling::PADDING,
+    label_geometry::PADDING,
     layout_graph::geometry::{go_max, go_min},
     node_shape::{D2ShapeKind, PortShape},
 };

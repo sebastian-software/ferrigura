@@ -3,7 +3,7 @@
 
 use super::{GraphArena, ViewId, decorations::outside_position};
 use crate::graph_bounds::{BoundsNode, fixed_bounding_box_values};
-use crate::labeling::PADDING as LABEL_PADDING;
+use crate::label_geometry::PADDING as LABEL_PADDING;
 use crate::layout_graph::{
     Shape,
     geometry::{LoopExtents, go_max, go_min},

@@ -7,10 +7,11 @@
 // See internal/labeling/{model,placement,guard}.go,
 // internal/nodeshape/policy.go, and lib/label/label.go.
 
-use serde::{Deserialize, Serialize};
-
+use crate::label_geometry::{
+    CaptionAlignment as Alignment, CaptionPosition as Position, inner_box,
+};
 use crate::layout_graph::{Label, LayoutGraph, geometry::box_overlaps_line};
-use crate::node_shape::{PortShape, cylinder_arc_depth};
+use crate::node_shape::PortShape;
 use crate::{Error, Point};
 
 use super::{Box, LabelWork, PADDING, is_descendant_of, overlaps};
@@ -31,24 +32,6 @@ impl NodeCaption {
         self.position
             .bounds(body, self.shape, self.area.width, self.area.height)
     }
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum Alignment {
-    Near,
-    Middle,
-    Far,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum Position {
-    Inside(Alignment, Alignment),
-    Top(Alignment),
-    Bottom(Alignment),
-    Left(Alignment),
-    Right(Alignment),
 }
 
 use Alignment::{Far, Middle, Near};
@@ -248,81 +231,6 @@ pub(crate) fn initialized_caption(
     positions[0][0].bounds(node, shape, label.width, label.height)
 }
 
-impl Position {
-    pub(crate) const fn transposed(self) -> Self {
-        match self {
-            Inside(horizontal, vertical) => Inside(vertical, horizontal),
-            Top(horizontal) => Left(horizontal),
-            Bottom(horizontal) => Right(horizontal),
-            Left(vertical) => Top(vertical),
-            Right(vertical) => Bottom(vertical),
-        }
-    }
-
-    pub(crate) const fn container_padding_side(self) -> Option<usize> {
-        match self {
-            Inside(_, Near) => Some(1),
-            Inside(_, Far) => Some(3),
-            Inside(Near, Middle) => Some(0),
-            Inside(Far, Middle) => Some(2),
-            _ => None,
-        }
-    }
-
-    pub(crate) const fn is_inside_center(self) -> bool {
-        matches!(self, Inside(Middle, Middle))
-    }
-
-    pub(crate) const fn outside(self) -> bool {
-        !matches!(self, Self::Inside(..))
-    }
-
-    pub(crate) fn bounds(self, node: Box, shape: PortShape, width: f64, height: f64) -> Box {
-        let [x, y] = match self {
-            Self::Inside(x, y) => {
-                let inner = inner_box(node, shape);
-                [
-                    x.coordinate(inner.x, inner.width, width),
-                    y.coordinate(inner.y, inner.height, height),
-                ]
-            }
-            Self::Top(Near) => [node.x - PADDING, node.y - (PADDING + height)],
-            Self::Top(x) => [
-                x.coordinate(node.x, node.width, width),
-                node.y - (PADDING + height),
-            ],
-            Self::Bottom(x) => [
-                x.coordinate(node.x, node.width, width),
-                node.y + (node.height + PADDING),
-            ],
-            Self::Left(y) => [
-                node.x - (PADDING + width),
-                y.coordinate(node.y, node.height, height),
-            ],
-            Self::Right(y) => [
-                node.x + (node.width + PADDING),
-                y.coordinate(node.y, node.height, height),
-            ],
-        };
-        Box {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-}
-
-impl Alignment {
-    fn coordinate(self, start: f64, span: f64, size: f64) -> f64 {
-        match self {
-            Self::Near => start + PADDING,
-            Self::Middle => (start + span / 2.0) - size / 2.0,
-            Self::Far => start + (span - size - PADDING),
-        }
-    }
-}
-
 pub(super) fn place(
     nodes: &[Box],
     labels: &[Option<&Label>],
@@ -459,64 +367,6 @@ impl Obstacles<'_> {
         }
         Ok(score)
     }
-}
-
-fn inner_box(body: Box, shape: PortShape) -> Box {
-    let [x, y, width, height] = match shape {
-        PortShape::Square | PortShape::Table(_) => [body.x, body.y, body.width, body.height],
-        PortShape::Diamond => [
-            body.x + body.width / 4.0,
-            body.y + body.height / 4.0,
-            body.width / 2.0,
-            body.height / 2.0,
-        ],
-        PortShape::Hexagon => [
-            body.x + body.width / 6.0,
-            body.y + body.height / 6.0,
-            body.width / 1.5,
-            body.height / 1.5,
-        ],
-        PortShape::Circle => {
-            let r = body.width / 2.0;
-            let inset = (r - r * std::f64::consts::SQRT_2 / 2.0).ceil();
-            ellipse_content(body, inset, inset)
-        }
-        PortShape::Oval => {
-            let rx = body.width / 2.0;
-            let ry = body.height / 2.0;
-            let theta = f64::from(ry.atan2(rx) as f32);
-            let (sin, cos) = theta.sin_cos();
-            let r = rx * ry / ((rx * sin).powi(2) + (ry * cos).powi(2)).sqrt();
-            ellipse_content(body, (rx - cos * r).ceil(), (ry - sin * r).ceil())
-        }
-        PortShape::Cylinder => {
-            let arc = cylinder_arc_depth(body.height);
-            [
-                body.x,
-                body.y + 2.0 * arc,
-                body.width,
-                body.height - 3.0 * arc,
-            ]
-        }
-        PortShape::Step => [body.x + 35.0, body.y, body.width - 70.0, body.height],
-    };
-    Box {
-        x: x.round(),
-        y: y.round(),
-        width: width.round(),
-        height: height.round(),
-    }
-}
-
-fn ellipse_content(body: Box, dx: f64, dy: f64) -> [f64; 4] {
-    let x = body.x + dx;
-    let y = body.y + dy;
-    [
-        x,
-        y,
-        body.width - 2.0 * (x - body.x),
-        body.height - 2.0 * (y - body.y),
-    ]
 }
 
 fn covers(outer: Box, inner: Box) -> bool {

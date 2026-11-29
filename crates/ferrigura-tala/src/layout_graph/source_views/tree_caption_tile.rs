@@ -4,7 +4,7 @@
 use crate::Error;
 use crate::Point;
 use crate::geometry::Box;
-use crate::labeling::PADDING;
+use crate::label_geometry::PADDING;
 use crate::layout_graph::{geometry::boxes_overlap, leaf_clusters::NODE_GAP};
 use crate::node_shape::D2ShapeKind;
 use crate::route_output::{RENDER_STROKE_WIDTH, RoutedLabel};

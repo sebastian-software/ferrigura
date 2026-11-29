@@ -69,7 +69,7 @@ fn blocks_routes_observes_cancellation_during_the_packed_bounds_scan() {
 
 #[test]
 fn outside_icon_reserve_keeps_sibling_clearance() {
-    use crate::labeling::{CaptionAlignment::Middle, CaptionPosition::Right};
+    use crate::label_geometry::{CaptionAlignment::Middle, CaptionPosition::Right};
 
     for framed in [false, true] {
         let parent = framed.then_some("frame");

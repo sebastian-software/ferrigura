@@ -3,7 +3,7 @@
 
 use crate::flat::body_box;
 use crate::geometry::Box;
-use crate::labeling::CaptionPosition;
+use crate::label_geometry::CaptionPosition;
 use crate::layout_graph::{LayoutGraph, LayoutNode, Shape, geometry::boxes_overlap};
 use crate::limits::{WorkError, WorkGuard};
 use crate::node_shape::PortShape;
@@ -244,7 +244,7 @@ fn step(work: &mut WorkGuard<'_>) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::labeling::{CaptionAlignment as Align, CaptionPosition as Position};
+    use crate::label_geometry::{CaptionAlignment as Align, CaptionPosition as Position};
     use crate::layout_graph::Label;
     use crate::limits::{Cancellation, MAX_BIN_PACK_WORK_UNITS};
     use crate::placement::repack::{PackScope, PackedRoutes, repack_routed_scope};

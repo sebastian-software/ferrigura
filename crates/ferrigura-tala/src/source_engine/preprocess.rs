@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
-use crate::labeling::PADDING;
+use crate::label_geometry::PADDING;
 use crate::layout_graph::{
     geometry::{go_max, go_min},
     source_views::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE},

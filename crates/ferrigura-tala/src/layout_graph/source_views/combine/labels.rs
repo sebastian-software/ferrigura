@@ -3,7 +3,7 @@
 // lib/geo/{math,point,route,vector}.go and lib/label/label.go.
 
 use super::{source_mul_add, subtract};
-use crate::labeling::PADDING;
+use crate::label_geometry::PADDING;
 use crate::layout_graph::geometry::go_max;
 use crate::route_output::{Anchor, round_label_coordinate};
 use crate::{Error, Point};
