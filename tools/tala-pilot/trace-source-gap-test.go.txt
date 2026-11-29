@@ -35,11 +35,12 @@ type sourceGapView struct {
 }
 
 type sourceGapGraph struct {
-	Nodes      []sourceGapNode `json:"nodes"`
-	Edges      []sourceGapEdge `json:"edges"`
-	Master     sourceGapView   `json:"master"`
-	Components []struct{}      `json:"components"`
-	Obstacles  []struct{}      `json:"obstacles"`
+	Nodes           []sourceGapNode `json:"nodes"`
+	Edges           []sourceGapEdge `json:"edges"`
+	Master          sourceGapView   `json:"master"`
+	Components      []struct{}      `json:"components"`
+	Obstacles       []struct{}      `json:"obstacles"`
+	NoContainerRows bool            `json:"noContainerRows,omitempty"`
 }
 
 type sourceGapProbe struct {
@@ -76,10 +77,23 @@ type sourceGapScenario struct {
 type sourceGapContext struct {
 	context.Context
 	polls, cancelAt, panicAt int
+	graph                    *layoutgraph.Graph
+	watch                    *layoutgraph.Node
+	original                 geo.Point
+	entryTurn                float64
+	firstAccepted, finalPoll int
 }
 
 func (ctx *sourceGapContext) Err() error {
 	ctx.polls++
+	if ctx.watch != nil && ctx.firstAccepted == 0 && *ctx.watch.TopLeft != ctx.original &&
+		normalizeGapsStackContains("CloneGeometryContext") && !normalizeGapsStackContains("reduceGapToNeighbors") {
+		ctx.firstAccepted = ctx.polls
+	}
+	if ctx.graph != nil && ctx.finalPoll == 0 && ctx.graph.RoutingCosts().Turn != ctx.entryTurn &&
+		normalizeGapsStackContains("placement.normalizeGaps") {
+		ctx.finalPoll = ctx.polls
+	}
 	if ctx.polls == ctx.panicAt {
 		panic("Go gap cancellation probe")
 	}
@@ -89,7 +103,7 @@ func (ctx *sourceGapContext) Err() error {
 	return nil
 }
 
-func sourceGapRun(input sourceGapScenario) map[string]any {
+func sourceGapRun(input sourceGapScenario, watchSlot *int) (map[string]any, *sourceGapContext) {
 	graph := layoutgraph.NewGraph()
 	nodes := make([]*layoutgraph.Node, 0, len(input.Graph.Nodes))
 	for _, record := range input.Graph.Nodes {
@@ -109,7 +123,9 @@ func sourceGapRun(input sourceGapScenario) map[string]any {
 		if record.Parent != nil {
 			parent = nodes[*record.Parent]
 		}
-		graph.AddNodeToContainer(parent, nodes[slot])
+		if parent != nil || !input.Graph.NoContainerRows {
+			graph.AddNodeToContainer(parent, nodes[slot])
+		}
 		if nodes[slot].Graph == nil {
 			nodes[slot].Graph = graph
 		}
@@ -156,6 +172,13 @@ func sourceGapRun(input sourceGapScenario) map[string]any {
 	}
 
 	poll := &sourceGapContext{Context: context.Background(), cancelAt: input.CancelAt, panicAt: input.PanicAt}
+	if watchSlot != nil {
+		poll.graph, poll.entryTurn = graph, graph.RoutingCosts().Turn
+		if *watchSlot >= 0 {
+			poll.watch = nodes[*watchSlot]
+			poll.original = *poll.watch.TopLeft
+		}
+	}
 	status, changed, used := "ok", false, int64(0)
 	var err error
 	var score any
@@ -238,7 +261,7 @@ func sourceGapRun(input sourceGapScenario) map[string]any {
 		"routes": routes, "rawCosts": [3]string{bits(cost.Crossing), bits(cost.Turn), bits(cost.NonCenterPort)},
 		"cell": bits(graph.CellSize), "memoEntries": graph.EdgeLengthCacheEntries(), "initialMemo": memo,
 		"order": order, "polls": poll.polls, "used": used,
-	}
+	}, poll
 }
 
 func TestPilotSourceGap(t *testing.T) {
@@ -265,7 +288,7 @@ func TestPilotSourceGap(t *testing.T) {
 	}
 	write := func(name string, input sourceGapScenario) map[string]any {
 		t.Helper()
-		expected := sourceGapRun(input)
+		expected, _ := sourceGapRun(input, nil)
 		bytes, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
 		if err != nil {
 			t.Fatal(err)
@@ -295,6 +318,58 @@ func TestPilotSourceGap(t *testing.T) {
 		interrupted := basic
 		interrupted.PanicAt = panicAt
 		write(fmt.Sprintf("basic-panic-%d", panicAt), interrupted)
+	}
+
+	// Track the same post-acceptance and final-poll witnesses as the pinned atomicity suite.
+	atomic := basic
+	atomic.Graph.NoContainerRows = true
+	atomicMoved := 1
+	_, observed := sourceGapRun(atomic, &atomicMoved)
+	if observed.firstAccepted == 0 || observed.finalPoll != observed.polls {
+		t.Fatalf("atomicity observation ended at %d, accepted %d, final %d", observed.polls, observed.firstAccepted, observed.finalPoll)
+	}
+	write("named-atomic-commits", atomic)
+	afterCommit := atomic
+	afterCommit.CancelAt = observed.firstAccepted
+	write("named-atomic-cancels-after-commit", afterCommit)
+	panicAfterCommit := atomic
+	panicAfterCommit.PanicAt = observed.firstAccepted
+	write("named-atomic-panics-after-commit", panicAfterCommit)
+	noScoreFirst := fixture([]sourceGapNode{node(1, 1000, 0, 10, 10), node(2, 0, 0, 10, 10)}, edge(1, 0))
+	noScoreFirst.Graph.NoContainerRows = true
+	noScoreMoved := 0
+	_, noScoreObserved := sourceGapRun(noScoreFirst, &noScoreMoved)
+	if noScoreObserved.firstAccepted == 0 {
+		t.Fatal("first unscored commit did not reach a subsequent accepted move")
+	}
+	noScoreFirst.CancelAt = noScoreObserved.firstAccepted
+	write("named-atomic-cancels-after-no-score-commit", noScoreFirst)
+	noScoreAtFinal := fixture([]sourceGapNode{})
+	noScoreAtFinal.Graph.NoContainerRows = true
+	onlyFinal := -1
+	_, noScoreEnding := sourceGapRun(noScoreAtFinal, &onlyFinal)
+	if noScoreEnding.finalPoll != noScoreEnding.polls {
+		t.Fatal("unscored case did not reach final poll")
+	}
+	noScoreAtFinal.CancelAt = noScoreEnding.finalPoll
+	write("named-atomic-cancels-final-no-score", noScoreAtFinal)
+	withoutExtra := write("named-atomic-cache-once-baseline", atomic)
+	withEntries := atomic
+	withEntries.MemoEntries += 8
+	withExtra := write("named-atomic-cache-once-extra", withEntries)
+	if withExtra["used"].(int64)-withoutExtra["used"].(int64) != 8 {
+		t.Fatal("Go charged the placement-cost snapshot more than once")
+	}
+	withEntries.Cap = withExtra["used"].(int64) - 1
+	write("named-atomic-cache-limit-restores", withEntries)
+	noEdges := fixture([]sourceGapNode{})
+	noEdges.Graph.NoContainerRows = true
+	noEdges.MemoEntries = 0
+	withoutExtra = write("named-atomic-empty-without-memo", noEdges)
+	noEdges.MemoEntries = 8
+	withExtra = write("named-atomic-empty-with-memo", noEdges)
+	if withExtra["used"].(int64) != withoutExtra["used"].(int64) {
+		t.Fatal("Go charged memo entries without a score")
 	}
 
 	narrow := fixture([]sourceGapNode{node(1, 0, 0, 10, 100), node(2, 1000, 0, 10, 10), node(3, 2000, 0, 10, 10)}, edge(0, 1), edge(0, 2), edge(1, 2))

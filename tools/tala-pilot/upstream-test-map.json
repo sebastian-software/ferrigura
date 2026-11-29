@@ -950,6 +950,24 @@
   "internal/placement/font_sizes_test.go#TestTALAFontSizesMatchD2AdapterContract": [
     "source_engine::prescale::tests::tala_font_sizes_match_d2_adapter_contract"
   ],
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsCancellationAfterCommitRestoresStage": [
+    "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_cancellation_after_the_first_accepted_move_restores_stage"
+  ],
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsCancellationAfterNoScoreCommitRestoresStage": [
+    "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_cancellation_after_initial_unscored_commit_restores_stage"
+  ],
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsPanicAfterCommitRestoresStage": [
+    "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_panic_after_the_first_accepted_move_restores_stage_and_resumes"
+  ],
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsFinalPollRestoresNoScoreState": [
+    "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_final_poll_restores_unscored_routing_state"
+  ],
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsSuccessCommitsStage": [
+    "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_success_commits_geometry_without_replacing_the_position"
+  ],
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsChargesPlacementCostSnapshotOnce": [
+    "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_placement_cost_snapshot_charges_once_and_restores_at_the_limit"
+  ],
   "internal/placement/gap_noop_replay_test.go#TestGapNormalizationNoopReplayIsUsed": [
     "layout_graph::source_views::gap_normalization::stage::tests::source_gap_noop_replay_preserves_work_and_uses_the_fixed_point"
   ],

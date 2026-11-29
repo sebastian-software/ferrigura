@@ -7,6 +7,8 @@ use crate::{
     layout_graph::source_views::{gap_normalization::body, tests::arena},
 };
 
+mod atomicity;
+
 const HORIZONTAL_FORWARD: GapReduction = GapReduction {
     axis: CompactionAxis::Horizontal,
     direction: GapDirection::Forward,
