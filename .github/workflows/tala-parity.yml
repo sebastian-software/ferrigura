@@ -161,6 +161,16 @@ jobs:
           node tools/tala-pilot/check-source-routed-packing.mjs .tala-reference "$probe" >/dev/null
           diff -u tools/tala-pilot/fixtures/source-binpack-ordering.txt \
             <(node tools/tala-pilot/check-source-binpack-ordering.mjs .tala-reference)
+      - name: Compare source positioned label placement and repair with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          for proof in positioned-preflight label-host place-labels; do
+            node "tools/tala-pilot/check-source-$proof.mjs" \
+              .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          done
       - name: Compare source snapshot work limits and cancellation with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:

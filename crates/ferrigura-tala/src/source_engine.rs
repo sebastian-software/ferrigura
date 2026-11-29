@@ -290,6 +290,9 @@ impl pipeline::Workspace for SourceStartup {
                 self.arena
                     .swap_source_edge_ports(root, Cancellation::None)?;
             }
+            pipeline::Stage::PlaceLabels => {
+                self.arena.source_place_labels(root, Cancellation::None)?;
+            }
             pipeline::Stage::Normalize => self.arena.source_normalize(root)?,
             _ => return Err(Error::UnsupportedGraph),
         }

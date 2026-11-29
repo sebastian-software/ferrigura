@@ -50,6 +50,7 @@ engine, copyright 2022 Terrastruct Inc., under the Mozilla Public License
 | `src/layout_graph/source_views/{container_padding,frame_fit,shape_fit}.rs` | `d2layouts/d2talalayout/internal/layoutgraph/{graph,node}.go`, `lib/shape` |
 | `src/layout_graph/source_views/gap_normalization*`, `shape_fit/inner.rs` | `d2layouts/d2talalayout/internal/placement/{gapreduction,gap_noop_replay,stages}.go`, `internal/layoutgraph/{geometry_image,node}.go`, `lib/shape` |
 | `src/layout_graph/source_views/packing*` | `d2layouts/d2talalayout/internal/packing`, `internal/layoutgraph/{graph,transaction}.go` |
+| `src/layout_graph/source_views/{label_geometry,label_placement,positioned_preflight}*` | `d2layouts/d2talalayout/internal/{labeling,labelgeom,nodeshape,layoutgraph}`, `lib/{geo,label,shape}` |
 | `src/layout_graph/source_views/coordinate_stages*` | `d2layouts/d2talalayout/internal/engine/pipeline.go`, `internal/placement/stages.go`, `lib/{geo,label}` |
 | `src/source_engine/projection*` | `d2layouts/d2talalayout/{patch,result_validate}.go` |
 | `src/layout_graph/{route_jitter,source_views/dejitter}.rs` | `d2layouts/d2talalayout/internal/placement/{dejitter,tuning}.go` |
