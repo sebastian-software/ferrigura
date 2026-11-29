@@ -44,6 +44,7 @@ mod nears;
 mod nested_geometry;
 mod node_motion;
 mod overlap;
+mod swap_nodes;
 pub(crate) use nears::AssignNearsError;
 mod placement_nears;
 pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};

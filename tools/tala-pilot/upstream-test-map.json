@@ -941,6 +941,9 @@
   "internal/placement/stress_initialize_test.go#TestGraphDistanceInitialization": [
     "stress_initialize::tests::graph_distance_initialization"
   ],
+  "internal/placement/swap_neighbourhood_test.go#TestNearestSwapCandidatesMatchesSort": [
+    "layout_graph::source_views::swap_nodes::tests::source_nearest_swaps_match_the_original_stable_sort"
+  ],
   "internal/placement/transpose_test.go#TestTransposeRejectsDiagonalSecondNeighbor": [
     "sizeless::sized_candidates::tests::transpose_rejects_the_second_neighbor_when_diagonal"
   ],

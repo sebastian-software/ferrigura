@@ -255,7 +255,7 @@ fn origin(area: Box) -> Point {
 }
 
 #[derive(Clone, Copy)]
-enum Side {
+pub(super) enum Side {
     Top,
     Right,
     Bottom,
@@ -283,13 +283,13 @@ impl Side {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Facing {
-    horizontal: Option<Side>,
-    vertical: Option<Side>,
+pub(super) struct Facing {
+    pub(super) horizontal: Option<Side>,
+    pub(super) vertical: Option<Side>,
 }
 
 impl Facing {
-    fn at(point: Point, [width, height]: [f64; 2], other: Box) -> Self {
+    pub(super) fn at(point: Point, [width, height]: [f64; 2], other: Box) -> Self {
         let vertical = if point.y + height < other.y {
             Some(Side::Top)
         } else if other.bottom() < point.y {
