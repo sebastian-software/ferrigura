@@ -1418,6 +1418,9 @@
   "internal/layoutgraph/stale_exception_test.go#TestStaleIndexDoesNotExceptCheckedContainer": [
     "layout_graph::source_views::snapshot::placement_transaction::semantics_tests::source_stale_exception_index_never_exempts_the_checked_container_itself"
   ],
+  "internal/layoutgraph/preflight_hints_test.go#TestValidateEngineGraphHintsMatchMaps": [
+    "layout_graph::source_views::preflight::hint_tests::source_engine_preflight_hints_match_shared_map_validation"
+  ],
   "internal/layoutgraph/snapshot_slots_test.go#TestSnapshotSlotsLookupIgnoresStaleHints": [
     "layout_graph::source_views::snapshot::slots::tests::source_snapshot_slots_ignore_stale_hints_and_value_copies"
   ],

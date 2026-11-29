@@ -4,6 +4,7 @@ package layoutgraph
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 func observeSourceGraphHints(kind string, fields ...any) {
@@ -25,4 +26,34 @@ func observeSourceSnapshotSlotTrial(trial, set int, copied *Node, slots []int) {
 		}
 	}
 	observeSourceGraphHints("snapshot slots", trial, set, copied.ID-1, observed)
+}
+
+// Normalize the equivalent Rust error variants while retaining the source
+// relation and the reason that rejected each shared traversal.
+func sourcePreflightStatus(raw string) string {
+	switch raw {
+	case "<nil>":
+		return "accepted"
+	case "TALA engine topology contains nil graph node":
+		return "nil graph node"
+	case "TALA engine topology contains nil node edge":
+		return "nil node edge"
+	}
+	if strings.HasPrefix(raw, "graph node at index ") && strings.HasSuffix(raw, " is nil") {
+		return "nil graph node"
+	}
+	if strings.HasPrefix(raw, "TALA engine cluster vessel ") && strings.HasSuffix(raw, " has no cluster record") {
+		return "missing cluster"
+	}
+	for _, relation := range []string{"container parent", "effective container parent", "ancestry parent"} {
+		for _, reason := range []string{"cycle", "depth"} {
+			if strings.HasPrefix(raw, "TALA engine "+relation+" "+reason+" ") {
+				if relation == "effective container parent" {
+					relation = "effective parent"
+				}
+				return relation + " " + reason
+			}
+		}
+	}
+	panic(raw)
 }

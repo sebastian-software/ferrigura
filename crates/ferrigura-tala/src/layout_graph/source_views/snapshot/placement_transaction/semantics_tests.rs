@@ -297,7 +297,7 @@ fn source_transaction_restores_reallocated_route_and_tree_orientation() {
     );
 }
 
-mod prefilter_history;
+pub(super) mod prefilter_history;
 
 mod edge_metadata;
 

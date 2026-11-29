@@ -31,7 +31,7 @@ fn on_grid(rng: &mut GoRand) -> Point {
     point(40.0 * draw(rng, 30), 40.0 * draw(rng, 20))
 }
 
-fn prefilter_graph(rng: &mut GoRand) -> GraphArena {
+pub(in crate::layout_graph::source_views) fn prefilter_graph(rng: &mut GoRand) -> GraphArena {
     let count = 4 + rng.int31n(22);
     let mut bodies: Vec<Body> = Vec::with_capacity(count);
     for slot in 0..count {

@@ -11,6 +11,11 @@ use crate::limits::{
     WorkError, WorkGuard,
 };
 
+#[cfg(test)]
+mod hint_tests;
+mod hints;
+pub(super) use hints::PreflightHints;
+
 pub(super) const REFERENCE_LIMIT: usize = 1_000_000;
 const PREFLIGHT_WORK_LIMIT: i64 = 8_000_000;
 
@@ -70,7 +75,8 @@ struct Inventory<'a, 'c> {
     references: usize,
     route_points: usize,
     lists: [Vec<usize>; 7],
-    seen: [HashSet<usize>; 7],
+    slots: [HashMap<usize, usize>; 7],
+    hints: Option<hints::HintLease<'a>>,
 }
 
 const NODES: usize = 0;
@@ -114,15 +120,25 @@ impl Inventory<'_, '_> {
         }
         self.charge_references(1)?;
         self.guard.step()?;
-        if self.seen[list].insert(item) {
-            if list == NODES && self.lists[list].len() == MAX_NODES {
-                return Err(PreflightError::NodeLimit);
-            }
-            if list == 1 && self.lists[list].len() == MAX_EDGES {
-                return Err(PreflightError::EdgeLimit);
-            }
-            self.lists[list].push(item);
+        let queue = &mut self.lists[list];
+        let hints = self.hints.as_ref().and_then(|lease| lease.row(list));
+        if inventory_slot(queue, &self.slots[list], hints, item).is_some() {
+            return Ok(());
         }
+        if list == NODES && queue.len() == MAX_NODES {
+            return Err(PreflightError::NodeLimit);
+        }
+        if list == 1 && queue.len() == MAX_EDGES {
+            return Err(PreflightError::EdgeLimit);
+        }
+        if !self
+            .hints
+            .as_mut()
+            .is_some_and(|lease| lease.record(list, item, queue.len()))
+        {
+            self.slots[list].insert(item, queue.len());
+        }
+        queue.push(item);
         Ok(())
     }
 
@@ -392,12 +408,14 @@ impl GraphArena {
                 self.validate_source_view(view, cancellation, location)?;
             }
         }
-        let mut inventory = self.preflight_inventory(cancellation, location)?;
+        let mut inventory = self.preflight_inventory(cancellation, location, false)?;
         for view in std::iter::once(master).chain(components.iter().copied()) {
             inventory.collect_seeds(view, false)?;
         }
         inventory.collect_references()?;
-        self.validate_source_parents(&inventory.lists[NODES], &mut inventory.guard)?;
+        let nodes = &inventory.lists[NODES];
+        let slot = |node| inventory_slot(nodes, &inventory.slots[NODES], None, node);
+        self.validate_source_parents(nodes, slot, &mut inventory.guard)?;
         inventory.guard.finish()?;
         Ok(())
     }
@@ -406,6 +424,7 @@ impl GraphArena {
         &'a self,
         cancellation: Cancellation<'c>,
         location: &'static str,
+        use_hints: bool,
     ) -> Result<Inventory<'a, 'c>, PreflightError> {
         let mut guard = WorkGuard::new(cancellation, location, MAX_ENGINE_WORK_UNITS)?;
         guard.set_limit(PREFLIGHT_WORK_LIMIT);
@@ -415,25 +434,33 @@ impl GraphArena {
             references: 0,
             route_points: 0,
             lists: std::array::from_fn(|_| Vec::new()),
-            seen: std::array::from_fn(|_| HashSet::new()),
+            slots: std::array::from_fn(|_| HashMap::new()),
+            hints: if use_hints {
+                self.preflight_hints.acquire()
+            } else {
+                None
+            },
         })
     }
 
     fn validate_source_parents(
         &self,
         nodes: &[usize],
+        slot: impl Fn(usize) -> Option<usize>,
         guard: &mut WorkGuard<'_>,
     ) -> Result<(), PreflightError> {
         let raw = |node: usize| self.ordered_graph.nodes[node].parent;
-        check_parents(nodes, raw, "container parent", guard)?;
+        check_parents(nodes, &slot, raw, "container parent", guard)?;
         check_parents(
             nodes,
+            &slot,
             |node| self.owning_container(node),
             "effective container parent",
             guard,
         )?;
         check_parents(
             nodes,
+            slot,
             |node| self.ancestry_parent(node),
             "ancestry parent",
             guard,
@@ -446,11 +473,32 @@ impl GraphArena {
         cancellation: Cancellation<'_>,
         location: &'static str,
     ) -> Result<(), PreflightError> {
-        let mut inventory = self.preflight_inventory(cancellation, location)?;
+        self.validate_source_view_with_inventory(source, cancellation, location, true)
+    }
+
+    pub(super) fn validate_shared_source_view(
+        &self,
+        source: ViewId,
+        cancellation: Cancellation<'_>,
+        location: &'static str,
+    ) -> Result<(), PreflightError> {
+        self.validate_source_view_with_inventory(source, cancellation, location, false)
+    }
+
+    fn validate_source_view_with_inventory(
+        &self,
+        source: ViewId,
+        cancellation: Cancellation<'_>,
+        location: &'static str,
+        use_hints: bool,
+    ) -> Result<(), PreflightError> {
+        let mut inventory = self.preflight_inventory(cancellation, location, use_hints)?;
         inventory.collect(source)?;
         let guard = &mut inventory.guard;
         let nodes = &inventory.lists[NODES];
-        self.validate_source_parents(nodes, guard)?;
+        let hints = inventory.hints.as_ref().and_then(|lease| lease.row(NODES));
+        let slot = |node| inventory_slot(nodes, &inventory.slots[NODES], hints, node);
+        self.validate_source_parents(nodes, slot, guard)?;
 
         let entities = self.view(source).entities;
         let containers = self.tables.containers.get(entities.containers);
@@ -463,6 +511,8 @@ impl GraphArena {
             .chain(nodes.iter().copied().map(Some));
         check_children(
             starts,
+            nodes.len() + 1,
+            |node| node.map_or(Some(nodes.len()), slot),
             |node| {
                 let mut children: Vec<_> = containers
                     .get(&node)
@@ -503,8 +553,11 @@ impl GraphArena {
         )?;
 
         let trees = &inventory.lists[TREES];
+        let tree_slot = |tree| inventory.slots[TREES].get(&tree).copied();
         check_children(
             trees.iter().copied(),
+            trees.len(),
+            tree_slot,
             |tree| {
                 Ok(self.tree_records[tree]
                     .children
@@ -518,6 +571,7 @@ impl GraphArena {
         )?;
         check_parents(
             trees,
+            tree_slot,
             |tree| self.tree_records[tree].parent.map(|id| id.0),
             "tree parent",
             guard,
@@ -616,19 +670,66 @@ impl GraphArena {
     }
 }
 
+fn inventory_slot(
+    queue: &[usize],
+    map: &HashMap<usize, usize>,
+    hints: Option<&[i32]>,
+    item: usize,
+) -> Option<usize> {
+    let Some(hints) = hints else {
+        return map.get(&item).copied();
+    };
+    let slot = usize::try_from(*hints.get(item)?).ok()?;
+    (queue.get(slot) == Some(&item)).then_some(slot)
+}
+
+struct InventoryMarks<Key, Value, Slot> {
+    known: Vec<Option<Value>>,
+    extra: HashMap<Key, Value>,
+    slot: Slot,
+}
+
+impl<Key: Copy + Eq + Hash, Value: Copy, Slot: Fn(Key) -> Option<usize>>
+    InventoryMarks<Key, Value, Slot>
+{
+    fn new(size: usize, slot: Slot) -> Self {
+        Self {
+            known: vec![None; size],
+            extra: HashMap::new(),
+            slot,
+        }
+    }
+
+    fn get(&self, node: Key) -> Option<Value> {
+        match (self.slot)(node) {
+            Some(slot) => self.known[slot],
+            None => self.extra.get(&node).copied(),
+        }
+    }
+
+    fn insert(&mut self, node: Key, value: Value) {
+        if let Some(slot) = (self.slot)(node) {
+            self.known[slot] = Some(value);
+        } else {
+            self.extra.insert(node, value);
+        }
+    }
+}
+
 fn check_parents(
     order: &[usize],
+    slot: impl Fn(usize) -> Option<usize>,
     parent: impl Fn(usize) -> Option<usize>,
     name: &'static str,
     guard: &mut WorkGuard<'_>,
 ) -> Result<(), PreflightError> {
-    let mut depths = HashMap::with_capacity(order.len());
+    let mut depths = InventoryMarks::new(order.len(), slot);
     let mut path = Vec::new();
     for &start in order {
         let mut current = Some(start);
         let mut depth = 0;
         while let Some(node) = current {
-            if let Some(&recorded) = depths.get(&node) {
+            if let Some(recorded) = depths.get(node) {
                 if recorded == 0 {
                     return Err(PreflightError::Cycle(name));
                 }
@@ -653,16 +754,18 @@ fn check_parents(
 
 fn check_children<Node: Copy + Eq + Hash>(
     starts: impl IntoIterator<Item = Node>,
+    inventory_size: usize,
+    slot: impl Fn(Node) -> Option<usize>,
     children: impl Fn(Node) -> Result<Vec<Node>, PreflightError>,
     weight: impl Fn(Node) -> usize,
     name: &'static str,
     guard: &mut WorkGuard<'_>,
 ) -> Result<(), PreflightError> {
     // None marks the active path, including the zero-weight synthetic root.
-    let mut heights = HashMap::<Node, Option<usize>>::new();
+    let mut heights = InventoryMarks::new(inventory_size, slot);
     let mut stack = Vec::new();
     for start in starts {
-        if heights.contains_key(&start) {
+        if heights.get(start).is_some() {
             continue;
         }
         heights.insert(start, None);
@@ -670,9 +773,9 @@ fn check_children<Node: Copy + Eq + Hash>(
         while let Some((node, children_to_visit, maximum)) = stack.last_mut() {
             if let Some(child) = children_to_visit.next() {
                 guard.step()?;
-                match heights.get(&child) {
+                match heights.get(child) {
                     Some(None) => return Err(PreflightError::Cycle(name)),
-                    Some(Some(height)) => *maximum = (*maximum).max(*height),
+                    Some(Some(height)) => *maximum = (*maximum).max(height),
                     None => {
                         heights.insert(child, None);
                         stack.push((child, children(child)?.into_iter(), 0));

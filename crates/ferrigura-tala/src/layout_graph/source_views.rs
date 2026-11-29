@@ -191,6 +191,7 @@ pub(crate) struct GraphArena {
     pub(crate) herd_records: Vec<HerdAssignment>,
     pub(crate) sequence_edge_facts: HashMap<usize, SequenceEdgeFacts>,
     graph_json_metadata: graph_json::RecordMetadata,
+    preflight_hints: preflight::PreflightHints,
     views: Vec<GraphView>,
     tables: GraphTables,
 }
@@ -504,6 +505,7 @@ impl GraphArena {
             edge_arrowheads: HashMap::new(),
             edge_route_metadata: HashMap::new(),
             graph_json_metadata: graph_json::RecordMetadata::default(),
+            preflight_hints: preflight::PreflightHints::default(),
             views: Vec::new(),
             tables: GraphTables::default(),
         };

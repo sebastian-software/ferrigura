@@ -15,8 +15,18 @@ function replace(source, original, replacement) {
 const go = await observeSourceTest(checkout, {
   observer: 'trace-source-graph-hints-test.go.txt',
   packageName: 'layoutgraph',
-  testPattern: '^TestSnapshotSlotsLookupIgnoresStaleHints$',
+  testPattern: '^Test(SnapshotSlotsLookupIgnoresStaleHints|ValidateEngineGraphHintsMatchMaps)$',
   sourceHooks: {
+    'preflight_hints_test.go'(source) {
+      source = replace(source, 'switch r.Intn(8) {',
+        'mutation := r.Intn(8)\n\t\tswitch mutation {');
+      source = replace(source, 'for _, graph := range order {',
+        'observed := make([]string, 0, len(order))\n\t\tfor _, graph := range order {');
+      source = replace(source, 'if hinted != "<nil>" {',
+        'observed = append(observed, sourcePreflightStatus(hinted))\n\t\t\tif hinted != "<nil>" {');
+      return replace(source, '\n\t}\n\tif failures == 0 {',
+        '\n\t\tobserveSourceGraphHints("preflight hints", seed, mutation, order[0] == sub, observed)\n\t}\n\tif failures == 0 {');
+    },
     'snapshot_slots_test.go'(source) {
       source = replace(source, 'for i, slots := range sets {',
         'for i, slots := range sets {\n\t\t\tobserved := make([]int, 0, len(nodes))');
@@ -27,11 +37,14 @@ const go = await observeSourceTest(checkout, {
     },
   },
 });
-const rust = execFileSync(
+const rust = [
+  'source_engine_preflight_hints_match_shared_map_validation',
+  'source_snapshot_slots_ignore_stale_hints_and_value_copies',
+].flatMap((test) => execFileSync(
   resolve(nativeTests),
-  ['source_snapshot_slots_ignore_stale_hints_and_value_copies', '--nocapture', '--test-threads=1'],
-  { encoding: 'utf8', timeout: 60_000, maxBuffer: 1_000_000 },
-).split('\n');
+  [test, '--nocapture', '--test-threads=1'],
+  { encoding: 'utf8', timeout: 60_000, maxBuffer: 2_000_000 },
+).split('\n'));
 
 function observations(lines) {
   const prefix = 'TALA_SOURCE_GRAPH_HINTS ';
@@ -40,6 +53,14 @@ function observations(lines) {
 }
 
 const expected = observations(go);
-assert.equal(expected.length, 600);
-assert.deepEqual(observations(rust), expected);
-console.log('Matched all 600 snapshot slot sets and 38,400 ordered lookups against pinned Go.');
+const actual = observations(rust);
+for (const [kind, count] of [['preflight hints', 3000], ['snapshot slots', 600]]) {
+  const cases = expected.filter((row) => row[0] === kind);
+  const outcomes = actual.filter((row) => row[0] === kind);
+  assert.equal(cases.length, count, kind);
+  assert.equal(outcomes.length, count, kind);
+  for (let index = 0; index < count; index++) {
+    assert.deepEqual(outcomes[index], cases[index], `${kind} row ${index}`);
+  }
+}
+console.log('Matched 12,000 alternating hinted/shared preflights and all 38,400 ordered snapshot lookups against pinned Go.');

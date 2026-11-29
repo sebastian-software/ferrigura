@@ -26,6 +26,8 @@ mod semantics_tests;
 pub(crate) use commit::{CandidateRejection, PlacementCandidate, PlacementOperationError};
 use memo::ContainerMemo;
 pub use memo::proof::{StableTransactionScenario, stable_transaction_checkpoints};
+#[cfg(test)]
+pub(in crate::layout_graph::source_views) use semantics_tests::prefilter_history::prefilter_graph;
 mod proof;
 pub use proof::{PlacementTransactionScenario, placement_transaction_checkpoint};
 

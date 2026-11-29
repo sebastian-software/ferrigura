@@ -110,7 +110,7 @@ impl GraphArena {
             }
             .into());
         };
-        self.validate_source_view(source, cancellation, STAGE)
+        self.validate_shared_source_view(source, cancellation, STAGE)
             .map_err(CloneError::Preflight)?;
         let mut work = WorkGuard::new(cancellation, STAGE, MAX_ENGINE_WORK_UNITS)?;
         self.clone_validated_source_view(source, &mut work)
