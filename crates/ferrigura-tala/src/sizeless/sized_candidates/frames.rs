@@ -3,12 +3,9 @@
 
 use serde::Serialize;
 
+use crate::geometry::{HerdFence, HerdSide};
 use crate::go_rand::GoRand;
-use crate::layout_graph::{
-    HerdSide,
-    placement_frames::{FrameAbduction, FrameDescendant, RelativeBody},
-};
-use crate::sizeless::HerdFence;
+use crate::layout_graph::placement_frames::{FrameAbduction, FrameDescendant, RelativeBody};
 use crate::{Error, Graph, NodeGeometry, Point};
 
 use super::super::ClusterLink;

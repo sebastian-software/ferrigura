@@ -18,8 +18,9 @@ use super::sized_cost::{Bounds, EdgeCost, NodeScoreOptions, ScoringChecks};
 use super::transition::{
     Spacing, edge_gaps, end, loop_reservations, overlaps_at, start, within_overlap_prefilter,
 };
-use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_order_ranks};
+use super::{MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_order_ranks};
 use crate::context::Cancellation;
+use crate::geometry::HerdFence;
 use crate::layout_graph::body_movement::{Movement, move_bodies, translate_body};
 use crate::layout_graph::geometry::LoopExtents;
 use crate::layout_graph::{

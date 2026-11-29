@@ -3,9 +3,9 @@
 
 use super::super::{NodeEdgeLengthScorer, NodeScoreOptions, ScoreBound};
 use super::{Edge, EdgeCost, Graph, NodeGeometry, Point, Work, count_score, fixture};
+use crate::geometry::HerdFence;
 use crate::go_rand::GoRand;
 use crate::layout_graph::{Arrangement, HerdSide};
-use crate::sizeless::HerdFence;
 use crate::sizeless::sized_cost::clusters::ClusterLink;
 
 // Each entry is the ordered node/edge count and cell size obtained independently

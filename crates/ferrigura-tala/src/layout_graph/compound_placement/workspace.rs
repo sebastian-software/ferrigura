@@ -9,13 +9,14 @@ use super::fitting::{fit, position_children};
 use super::leaf::{LocalInputs, ScopedClusters, place_children};
 use super::orientation::{OrientationTrial, orient_source_interior};
 use super::{FittedContainer, Herds, MAX_NEAR_WORK, PlacedBody, ScopePlan, Visit, assign_nears};
+use crate::geometry::HerdFence;
 use crate::go_rand::GoRand;
 use crate::layout_graph::cluster_workspace::ClusterWorkspace;
 use crate::layout_graph::ordinary_placement::{
     Projection, apply_cluster_refinements, cluster_refinements, initial_cluster_links,
 };
 use crate::layout_graph::{LayoutGraph, tree_preprocess::TreePreprocess};
-use crate::sizeless::{ClusterRefinement, HerdFence};
+use crate::sizeless::ClusterRefinement;
 use crate::{Error, Graph};
 
 #[derive(Serialize)]

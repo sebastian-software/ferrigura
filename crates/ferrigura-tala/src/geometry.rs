@@ -156,6 +156,13 @@ pub enum HerdSide {
     Left,
 }
 
+/// A scalar boundary on one side of a herd's placement box.
+#[derive(Clone, Copy)]
+pub(crate) struct HerdFence {
+    pub(crate) side: HerdSide,
+    pub(crate) coordinate: f64,
+}
+
 impl HerdSide {
     pub(crate) const ORDERED: [Self; 4] = [Self::Top, Self::Right, Self::Bottom, Self::Left];
 

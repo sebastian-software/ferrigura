@@ -48,12 +48,6 @@ pub(crate) use self::sized_cost::CommonUncle;
 pub(crate) use self::transition::clear_rotated_scope;
 use crate::Point;
 
-#[derive(Clone, Copy)]
-pub(crate) struct HerdFence {
-    pub side: crate::layout_graph::HerdSide,
-    pub coordinate: f64,
-}
-
 pub use crate::placement::combine_flat_components;
 
 /// Repack positioned components using the packing module.

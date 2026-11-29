@@ -407,8 +407,8 @@ fn run_source_trials(
 
 #[test]
 fn collapsed_cluster_session_reuses_terms_with_live_common_uncle_and_herd_geometry() {
+    use crate::geometry::HerdFence;
     use crate::layout_graph::HerdSide;
-    use crate::sizeless::HerdFence;
 
     let (graph, bodies, order, layout_graph) = collapsed_cluster_graph();
     let topology = TreePreprocess::from_authored(&layout_graph);
