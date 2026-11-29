@@ -252,6 +252,8 @@ jobs:
           node tools/tala-pilot/check-source-scoring-scratch.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-layout-scratch.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-routing-lifetime.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-route-search-index.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-abduction-pool.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-score-table.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-sized-swap-cancel.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-no-search-move.mjs .tala-reference "$native_tests"
