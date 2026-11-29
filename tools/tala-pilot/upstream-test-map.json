@@ -2870,6 +2870,9 @@
   "large_routing_test.go#TestCompactCompoundRoutes": [
     "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::compact_compounds_preserve_shared_endpoint_routes"
   ],
+  "large_routing_test.go#TestLargeContainerRouting": [
+    "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::large_containers_keep_complete_routes_inside_the_search_limit"
+  ],
   "packed_tree_caption_test.go#TestPackedTileClearsTreeEndpointCaptions": [
     "source_engine::tree_captions::tests::source_packed_tile_clears_endpoint_captions_without_altering_routes"
   ],

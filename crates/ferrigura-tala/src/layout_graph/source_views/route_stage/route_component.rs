@@ -36,6 +36,11 @@ use crate::ovg_seed::{
     slingshot::Orientation,
 };
 
+#[cfg(test)]
+mod work_observation;
+#[cfg(test)]
+pub(crate) use work_observation::observe_search_work;
+
 pub(crate) struct RoutedComponent {
     pub(crate) selection: ComponentRouteSelection,
     pub(crate) visibility: SourceOvg,
@@ -521,12 +526,12 @@ impl ComponentRouter<'_> {
                 flavor: response.flavor,
                 result: response.result.map(|candidate| {
                     let (routes, progress) = candidate.value;
+                    let work = SearchWork::resume_at_origin(progress, cancellation, budget);
+                    #[cfg(test)]
+                    work_observation::record(work.used());
                     SourceRouteFlavorCandidate {
                         distance: candidate.distance,
-                        value: (
-                            routes,
-                            SearchWork::resume_at_origin(progress, cancellation, budget),
-                        ),
+                        value: (routes, work),
                     }
                 }),
             })

@@ -13,7 +13,7 @@ const fixture = new URL(
 );
 const expected = JSON.parse(await readFile(fixture, 'utf8'));
 const tests = [...new Set(expected.map(({ name }) => name.split('/')[0]))];
-assert.equal(tests.length, 9);
+assert.equal(tests.length, 10);
 const prefix = 'TALA_AUTHORED_DECORATION ';
 const output = await observeSourceTest(d2, {
   observer: 'trace-source-authored-tree-captions-test.go.txt',
@@ -46,7 +46,8 @@ for (const { scenario } of rows) {
     else delete object.direction;
   }
 }
-assert.deepEqual(rows, expected);
+const byName = (left, right) => left.name.localeCompare(right.name);
+assert.deepEqual(rows.toSorted(byName), expected.toSorted(byName));
 const actual = JSON.parse(execFileSync(resolve(native), ['--source-authored-layout'], {
   encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000,
   input: JSON.stringify(rows.map(({ scenario }) => scenario)),
@@ -63,4 +64,10 @@ for (const [index, { name, boxes, routes, nodeLabels, edgeLabels }] of rows.entr
     isCurve, labelPosition, labelPercentage, labelSize: edgeLabelSizes[edge],
   })), edgeLabels, name);
 }
-console.log(`${rows.length} decorated and centered layouts match Go boxes, routes and labels.`);
+const samples = output.flatMap((line) => {
+  const peak = /peak route-search work: (\d+) of (\d+) units/.exec(line);
+  return peak ? [[Number(peak[1]), Number(peak[2])]] : [];
+});
+assert.equal(samples.length, 3);
+assert(samples.every(([used, limit]) => used > 0 && used < limit));
+console.log(`${rows.length} authored layouts match Go boxes, routes and labels, including the three large-container seeds.`);
