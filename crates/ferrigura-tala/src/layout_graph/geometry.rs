@@ -89,6 +89,17 @@ pub(in crate::layout_graph) fn interval_gap(
     }
 }
 
+pub(in crate::layout_graph) fn placement_precision_compare(a: f64, b: f64) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    if (a - b).abs() < 0.0001 {
+        Ordering::Equal
+    } else if a < b {
+        Ordering::Less
+    } else {
+        Ordering::Greater
+    }
+}
+
 /// Positive for a clockwise turn and negative for a counter-clockwise turn.
 pub(crate) fn orientation(p: Point, q: Point, r: Point) -> f64 {
     let pq_x = q.x - p.x;

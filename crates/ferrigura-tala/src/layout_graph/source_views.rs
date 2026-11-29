@@ -37,7 +37,9 @@ pub(crate) use compaction::{
 };
 pub use compaction::{TransitionCompactionScenario, transition_compaction_checkpoint};
 mod distance_islands;
+mod equidistance;
 pub(crate) use clone::CloneError;
+pub use equidistance::proof::{SourceEquidistanceScenario, source_equidistance_checkpoints};
 mod hubs;
 pub(crate) mod join_islands;
 pub(crate) use hubs::AddHubsError;

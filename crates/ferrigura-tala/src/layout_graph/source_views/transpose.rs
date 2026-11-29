@@ -3,7 +3,7 @@
 
 use super::{
     GraphArena, PlacementCandidate, PlacementTransactionOptions, SourceEdgeAbduction,
-    SourceEdgeLengthOptions, SplitError, ViewId,
+    SourceEdgeLengthOptions, SplitError, SplitOptions, ViewId,
 };
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 use crate::{Error, Point};
@@ -215,8 +215,17 @@ impl GraphArena {
             self.is_descendant_of(adjacent, node) || self.is_descendant_of(node, adjacent)
         };
         let mut reachable = |start, containers, ignore: &[usize]| {
-            self.transpose_reachable(start, containers, ignore, reach)
-                .map_err(SplitError::into_layout_error)
+            self.source_reachable(
+                start,
+                SplitOptions {
+                    include_containers: containers,
+                    include_nears: false,
+                    traverse_trees: true,
+                },
+                ignore,
+                reach,
+            )
+            .map_err(SplitError::into_layout_error)
         };
         let edges = &self.ordered_graph.nodes[node].incident_edges;
         let a = adjacency(edges[0]);
@@ -228,8 +237,8 @@ impl GraphArena {
             if related(b) {
                 return Ok(None);
             }
-            let ancestor_a = self.shared_transpose_ancestor(node, a);
-            let ancestor_b = self.shared_transpose_ancestor(node, b);
+            let ancestor_a = self.source_shared_container(node, a);
+            let ancestor_b = self.source_shared_container(node, b);
             let ignore_a = [Some(node), ancestor_a];
             let ignore_b = [Some(node), ancestor_b];
             let ignore_a = ignore_a.map(|slot| slot.unwrap_or(node));
@@ -251,7 +260,7 @@ impl GraphArena {
             if self.is_diagonal_for_transpose(node, a) {
                 return Ok(None);
             }
-            (a, self.shared_transpose_ancestor(node, a), Vec::new())
+            (a, self.source_shared_container(node, a), Vec::new())
         };
         if scoped {
             nodes.push(node);
@@ -276,25 +285,6 @@ impl GraphArena {
             return Ok(None);
         }
         Ok(Some(TransposePlan { center, nodes }))
-    }
-
-    fn shared_transpose_ancestor(&self, node: usize, other: usize) -> Option<usize> {
-        let mut a = self.owning_container(node);
-        let mut b = self.owning_container(other);
-        let depth =
-            |slot| std::iter::successors(slot, |&parent| self.owning_container(parent)).count();
-        let mut a_depth = depth(a);
-        let mut b_depth = depth(b);
-        while a != b {
-            if a_depth >= b_depth {
-                a = self.owning_container(a?);
-                a_depth -= 1;
-            } else {
-                b = self.owning_container(b?);
-                b_depth -= 1;
-            }
-        }
-        a
     }
 
     fn is_diagonal_for_transpose(&self, node: usize, other: usize) -> bool {

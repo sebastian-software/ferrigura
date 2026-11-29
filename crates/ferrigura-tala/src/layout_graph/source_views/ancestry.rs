@@ -7,6 +7,25 @@ use super::{GraphArena, ViewId};
 use crate::limits::{WorkError, WorkGuard};
 
 impl GraphArena {
+    pub(super) fn source_shared_container(&self, node: usize, other: usize) -> Option<usize> {
+        let mut a = self.owning_container(node);
+        let mut b = self.owning_container(other);
+        let depth =
+            |slot| std::iter::successors(slot, |&parent| self.owning_container(parent)).count();
+        let mut a_depth = depth(a);
+        let mut b_depth = depth(b);
+        while a != b {
+            if a_depth >= b_depth {
+                a = self.owning_container(a?);
+                a_depth -= 1;
+            } else {
+                b = self.owning_container(b?);
+                b_depth -= 1;
+            }
+        }
+        a
+    }
+
     pub(crate) fn nested_postorder(&self, start: usize) -> Vec<usize> {
         let mut result = Vec::new();
         let mut pending = vec![(start, false)];

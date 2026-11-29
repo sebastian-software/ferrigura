@@ -86,10 +86,10 @@ impl GraphArena {
         )
     }
 
-    pub(super) fn transpose_reachable(
+    pub(super) fn source_reachable(
         &self,
         start: usize,
-        include_containers: bool,
+        options: SplitOptions,
         ignore: &[usize],
         work: &mut WorkGuard<'_>,
     ) -> Result<Vec<usize>, SplitError> {
@@ -103,16 +103,7 @@ impl GraphArena {
             owners: HashMap::new(),
             journal: NodeGraphOwnershipJournal(HashMap::new()),
         }
-        .reachable(
-            start,
-            SplitOptions {
-                include_containers,
-                include_nears: false,
-                traverse_trees: true,
-            },
-            ignore,
-            work,
-        )
+        .reachable(start, options, ignore, work)
     }
 
     /// Mirrors the source wrapper which validates first, then creates its own work guard.

@@ -850,6 +850,9 @@
   "internal/placement/atomicity_test.go#TestCompactionPostInflationPanicRestoresExactSubtreePositions": [
     "layout_graph::source_views::compaction::tests::a_panic_after_inflation_restores_the_translated_subtree"
   ],
+  "internal/placement/atomicity_test.go#TestEquidistanceMidReachabilityCancellationIsAtomic": [
+    "layout_graph::source_views::equidistance::tests::source_equidistance_mid_reachability_cancellation_restores_all_positions"
+  ],
   "internal/placement/atomicity_test.go#TestTransposeMidReachabilityCancellationReturnsErrorWithoutMutation": [
     "layout_graph::source_views::transpose::tests::cancellation_inside_reachability_keeps_every_position"
   ],
@@ -861,7 +864,8 @@
     "layout_graph::source_views::balance_symmetry::tests::balance_respects_the_exact_peer_centerline_on_both_axes"
   ],
   "internal/placement/centered_neighbors_test.go#TestEquidistanceDoesNotReportAlreadyCenteredNodeAsMoved": [
-    "sizeless::refinement::tests::equidistance_leaves_already_centered_nodes_in_place"
+    "sizeless::refinement::tests::equidistance_leaves_already_centered_nodes_in_place",
+    "layout_graph::source_views::equidistance::tests::source_equidistance_keeps_an_already_centered_node_in_place"
   ],
   "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersRejectedFlipRetainsDesiredArrangement": [
     "sizeless::refinement::tests::optimize_clusters_rejected_flip_retains_desired_arrangement"

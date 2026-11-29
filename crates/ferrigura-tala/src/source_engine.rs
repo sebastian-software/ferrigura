@@ -19,7 +19,10 @@ use crate::ovg_seed::D2ShapeKind;
 use crate::placement::bounding_box_values;
 use crate::{Error, Graph, Point};
 
-pub use crate::layout_graph::source_views::{SourceAlignScenario, source_align_checkpoints};
+pub use crate::layout_graph::source_views::{
+    SourceAlignScenario, SourceEquidistanceScenario, source_align_checkpoints,
+    source_equidistance_checkpoints,
+};
 
 pub use crate::layout_graph::source_views::{
     BalanceSymmetryScenario, SourceFlowScenario, SourceSymmetryScenario,

@@ -9,7 +9,9 @@ use super::{
     GraphArena, PlacementCandidate, PlacementTransactionOptions, SourceEdgeAbduction,
     SourceEdgeLengthOptions, ViewId,
 };
-use crate::layout_graph::geometry::{interval_gap, segment_intersects_box};
+use crate::layout_graph::geometry::{
+    interval_gap, placement_precision_compare, segment_intersects_box,
+};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point, quality::Box};
 
@@ -18,7 +20,6 @@ pub(super) mod proof;
 const AXIS_ALIGNMENT_TOLERANCE: f64 = 1.0;
 const CONNECTED_NODE_GAP: f64 = 60.0;
 const MAX_GRAPH_SIZE: f64 = 30_000.0;
-const PRECISION: f64 = 0.0001;
 
 struct AlignScore<'a> {
     view: ViewId,
@@ -160,7 +161,7 @@ impl GraphArena {
                     work,
                     txn,
                 )?;
-                let comparison = precision(candidate, best_score);
+                let comparison = placement_precision_compare(candidate, best_score);
                 if comparison == Ordering::Less || table_edge && comparison == Ordering::Equal {
                     best_score = candidate;
                     best = Some((moving, shift));
@@ -178,7 +179,8 @@ impl GraphArena {
             }
         }
         if !columns.is_empty() && changed && self.aligned_columns(&columns)? <= initial_columns {
-            changed = precision(score.measure(self, true)?, initial_length) == Ordering::Less;
+            changed = placement_precision_compare(score.measure(self, true)?, initial_length)
+                == Ordering::Less;
         }
         Ok(changed)
     }
@@ -210,8 +212,8 @@ impl GraphArena {
                 y: 0.0,
             },
         ] {
-            if precision(delta.x, 0.0) == Ordering::Equal
-                && precision(delta.y, 0.0) == Ordering::Equal
+            if placement_precision_compare(delta.x, 0.0) == Ordering::Equal
+                && placement_precision_compare(delta.y, 0.0) == Ordering::Equal
             {
                 continue;
             }
@@ -222,7 +224,7 @@ impl GraphArena {
                 let value = score.measure(self, true);
                 txn.rollback(self);
                 let value = value?;
-                if precision(value, best) != Ordering::Greater {
+                if placement_precision_compare(value, best) != Ordering::Greater {
                     best = value;
                     shift = delta;
                 }
@@ -420,16 +422,6 @@ fn center(body: Box) -> Point {
     Point {
         x: half(body.width, 0.5, body.x),
         y: half(body.height, 0.5, body.y),
-    }
-}
-
-fn precision(a: f64, b: f64) -> Ordering {
-    if (a - b).abs() < PRECISION {
-        Ordering::Equal
-    } else if a < b {
-        Ordering::Less
-    } else {
-        Ordering::Greater
     }
 }
 
