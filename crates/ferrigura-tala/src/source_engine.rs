@@ -262,6 +262,10 @@ impl pipeline::Workspace for SourceStartup {
                     self.arena
                         .source_equidistance(root, Cancellation::None, transactions)?;
             }
+            pipeline::Stage::BinPack => {
+                self.arena
+                    .source_bin_pack_before_routes(root, Cancellation::None)?;
+            }
             pipeline::Stage::CleanupStuff => self.arena.cleanup_source_groups(root)?,
             pipeline::Stage::Rescale => self.arena.source_rescale(root),
             pipeline::Stage::Crosshatch => {

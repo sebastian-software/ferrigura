@@ -15,7 +15,7 @@ const prefix = 'TALA_SOURCE_STARTUP ';
 const captures = observed
   .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
-assert.equal(captures.length, 224);
+assert.equal(captures.length, 296);
 for (const { name, expected, input } of captures) {
   const actual = JSON.parse(execFileSync(resolve(rust), ['--source-startup'], {
     input: JSON.stringify(input),

@@ -260,6 +260,9 @@ func TestPilotSourceStartup(t *testing.T) {
 			traceStartup(t, fixture, seed, "ClustersOptimized", 14)
 			traceStartup(t, fixture, seed, "Balanced", 16)
 			traceStartup(t, fixture, seed, "Equidistant", 17)
+			traceStartup(t, fixture, seed, "Packed", 19)
+			traceStartup(t, fixture, seed, "GroupsRestored", 20)
+			traceStartup(t, fixture, seed, "Rescaled", 21)
 		}
 	}
 }

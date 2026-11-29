@@ -28,6 +28,9 @@ enum StartupStage {
     ClustersOptimized,
     Balanced,
     Equidistant,
+    Packed,
+    GroupsRestored,
+    Rescaled,
 }
 
 #[derive(Serialize)]
@@ -68,6 +71,9 @@ pub fn startup_checkpoint(input: StartupScenario) -> Result<impl Serialize, Erro
         StartupStage::ClustersOptimized => Stage::OptimizeClusters,
         StartupStage::Balanced => Stage::BalanceSymmetry,
         StartupStage::Equidistant => Stage::Equidistance,
+        StartupStage::Packed => Stage::BinPack,
+        StartupStage::GroupsRestored => Stage::CleanupStuff,
+        StartupStage::Rescaled => Stage::Rescale,
     };
     let arena = source_fixture(&input.graph)?;
     let mut startup = SourceStartup::new(arena, input.seed);
