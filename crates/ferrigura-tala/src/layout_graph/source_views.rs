@@ -25,6 +25,8 @@ pub use cluster_optimization::proof::{
 mod container_padding;
 mod decorations;
 mod frame_fit;
+mod gap_normalization;
+pub(crate) use gap_normalization::{GapDirection, GapReduction};
 mod shape_fit;
 pub(crate) use decorations::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE};
 mod combine;

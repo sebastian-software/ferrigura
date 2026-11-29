@@ -23,6 +23,11 @@ impl GraphArena {
     }
 
     pub(super) fn sync_transaction_groups(&mut self, view: ViewId) -> Result<(), Error> {
+        self.sync_source_clusters(view)?;
+        self.sync_source_sequences(view)
+    }
+
+    pub(super) fn sync_source_clusters(&mut self, view: ViewId) -> Result<(), Error> {
         if !self.clusters(view).is_empty() {
             for index in 0..self.view(view).nodes.len() {
                 for node in self.nested_postorder(self.view(view).nodes[index]) {
@@ -33,6 +38,10 @@ impl GraphArena {
                 }
             }
         }
+        Ok(())
+    }
+
+    pub(super) fn sync_source_sequences(&mut self, view: ViewId) -> Result<(), Error> {
         if !self.sequences(view).is_empty() {
             for index in 0..self.view(view).nodes.len() {
                 for node in self.nested_postorder(self.view(view).nodes[index]) {

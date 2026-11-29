@@ -87,7 +87,7 @@ impl D2ShapeKind {
     }
 }
 
-fn arc_depth(extent: f64) -> f64 {
+pub(super) fn arc_depth(extent: f64) -> f64 {
     if extent < 2.0 * ARC_DEPTH {
         extent / 2.0
     } else {
@@ -95,7 +95,7 @@ fn arc_depth(extent: f64) -> f64 {
     }
 }
 
-fn circle_placement(origin: Point, width: f64, pad_x: f64, pad_y: f64) -> Point {
+pub(super) fn circle_placement(origin: Point, width: f64, pad_x: f64, pad_y: f64) -> Point {
     let radius = width / 2.0;
     let half_length = radius * SQRT_2 / 2.0;
     Point {
@@ -104,7 +104,13 @@ fn circle_placement(origin: Point, width: f64, pad_x: f64, pad_y: f64) -> Point 
     }
 }
 
-fn oval_placement(origin: Point, width: f64, height: f64, pad_x: f64, pad_y: f64) -> Point {
+pub(super) fn oval_placement(
+    origin: Point,
+    width: f64,
+    height: f64,
+    pad_x: f64,
+    pad_y: f64,
+) -> Point {
     let rx = width / 2.0;
     let ry = height / 2.0;
     let [sin, cos] = source_oval_direction(ry, rx);
