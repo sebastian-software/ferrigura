@@ -238,12 +238,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("--source-placement-axes") => {
             let inputs = serde_json::from_reader(input)?;
-            let observed = ferrigura_tala::source_engine::source_placement_axes_checkpoints(inputs)?;
+            let observed =
+                ferrigura_tala::source_engine::source_placement_axes_checkpoints(inputs)?;
             serde_json::to_writer(output, &observed)?;
         }
         Some("--source-branch-slots") => {
             let requests = serde_json::from_reader(input)?;
             let observed = ferrigura_tala::source_branch_slots_checkpoints(requests)?;
+            serde_json::to_writer(output, &observed)?;
+        }
+        Some("--source-centered-branches") => {
+            let requests = serde_json::from_reader(input)?;
+            let observed = ferrigura_tala::centered_branch_checkpoints(requests)?;
             serde_json::to_writer(output, &observed)?;
         }
         Some("--source-align-axes") => {
