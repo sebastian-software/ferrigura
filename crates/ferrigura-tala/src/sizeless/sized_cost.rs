@@ -31,7 +31,7 @@ use node_scorer::{
 pub(super) use node_scorer::{NodeScoreOptions, ScoreBound, ScoringChecks};
 use obstruction::ObstructionBounds;
 pub(super) use table_columns::CROSSING_COST_WEIGHT;
-use table_columns::TablePorts;
+pub(crate) use table_columns::TablePorts;
 
 #[cfg(test)]
 mod tests;
@@ -162,13 +162,14 @@ impl EdgeCost {
             frame_abductions: 0,
             clusters: Vec::new(),
             scoped_container: false,
-            table_ports: TablePorts {
-                shapes,
-                ..TablePorts::default()
-            },
+            table_ports: TablePorts::without_source(shapes),
         };
         scorer.refresh_label_counts();
         Ok(scorer)
+    }
+
+    pub(super) fn install_source_table_ports(&mut self, tables: TablePorts) {
+        self.table_ports = tables;
     }
 
     pub(super) fn set_positioned_compound(
@@ -523,6 +524,7 @@ impl EdgeCost {
             (false, Some(direction)) => (direction, 1.5),
             (true, Some(direction)) => (direction, 6.0),
             (_, None) if !options.penalize_direction => (3, 0.3),
+            (_, None) if self.table_ports.source_table(node) => (2, 0.5),
             (include_sizes, None) => self.vessel_flow_preference(node).unwrap_or_else(|| {
                 if include_sizes {
                     self.infer_direction(node)
@@ -632,7 +634,22 @@ impl EdgeCost {
                 let b = adjacent.center();
                 (a, b, Point { x: a.x, y: b.y }, Point { x: b.x, y: a.y })
             });
-            let mut distance = if let Some((_, _, corner, _)) = diagonal {
+            let columns = self.table_ports.connection(edge.index);
+            let between_columns =
+                columns.is_some_and(|columns| columns.columns.iter().all(Option::is_some));
+            let resolved_ids = connected.map(|(_, connection)| connection.endpoint_ids());
+            let table_distance = columns.and_then(|columns| {
+                self.table_ports.distance(
+                    columns,
+                    node,
+                    resolved_ids,
+                    [bounds, adjacent],
+                    self.cell_size,
+                )
+            });
+            let mut distance = if let Some(table_distance) = table_distance {
+                table_distance
+            } else if let Some((_, _, corner, _)) = diagonal {
                 bounds.distance_to(Bounds::point(corner))
                     + adjacent.distance_to(Bounds::point(corner))
                     + self.turn_cost
@@ -709,62 +726,64 @@ impl EdgeCost {
                         (!envelope.excludes(Some(body))).then_some(Ok(body))
                     }))
             };
-            if let Some(cluster) = cluster {
-                let [first, second] = scored.expect("cluster endpoints are available");
-                let [start, end] = clusters::route_segment(first, second, relative);
-                for obstacle in obstacles() {
-                    if obstacle?.blocks(start, end) {
-                        distance += 2.0 * self.turn_cost;
-                        break;
+            if !between_columns {
+                if let Some(cluster) = cluster {
+                    let [first, second] = scored.expect("cluster endpoints are available");
+                    let [start, end] = clusters::route_segment(first, second, relative);
+                    for obstacle in obstacles() {
+                        if obstacle?.blocks(start, end) {
+                            distance += 2.0 * self.turn_cost;
+                            break;
+                        }
                     }
-                }
-                distance = cluster.penalized_distance(
-                    node,
-                    [bounds, adjacent],
-                    relative,
-                    nodes,
-                    self.turn_cost,
-                    distance,
-                );
-            } else if let Some((a, b, corner_a, corner_b)) = diagonal {
-                let mut blocked_a = false;
-                let mut blocked_b = false;
-                for obstacle in obstacles() {
-                    let obstacle = obstacle?;
-                    blocked_a |= obstacle.blocks(a, corner_a) || obstacle.blocks(b, corner_a);
-                    blocked_b |= obstacle.blocks(a, corner_b) || obstacle.blocks(b, corner_b);
-                    if blocked_a && blocked_b {
-                        distance += self.turn_cost;
-                        break;
+                    distance = cluster.penalized_distance(
+                        node,
+                        [bounds, adjacent],
+                        relative,
+                        nodes,
+                        self.turn_cost,
+                        distance,
+                    );
+                } else if let Some((a, b, corner_a, corner_b)) = diagonal {
+                    let mut blocked_a = false;
+                    let mut blocked_b = false;
+                    for obstacle in obstacles() {
+                        let obstacle = obstacle?;
+                        blocked_a |= obstacle.blocks(a, corner_a) || obstacle.blocks(b, corner_a);
+                        blocked_b |= obstacle.blocks(a, corner_b) || obstacle.blocks(b, corner_b);
+                        if blocked_a && blocked_b {
+                            distance += self.turn_cost;
+                            break;
+                        }
                     }
+                } else {
+                    let horizontal = relative.abs() == 2;
+                    let a = if horizontal {
+                        bounds.transposed()
+                    } else {
+                        bounds
+                    };
+                    let b = if horizontal {
+                        adjacent.transposed()
+                    } else {
+                        adjacent
+                    };
+                    let (upper, lower) = if a.top < b.top { (a, b) } else { (b, a) };
+                    let blocked_turns = orthogonal_detour_turns(
+                        upper,
+                        lower,
+                        obstacles().map(|obstacle| {
+                            obstacle.map(|obstacle| {
+                                if horizontal {
+                                    obstacle.transposed()
+                                } else {
+                                    obstacle
+                                }
+                            })
+                        }),
+                    )?;
+                    distance += self.turn_cost * f64::from(blocked_turns);
                 }
-            } else {
-                let horizontal = relative.abs() == 2;
-                let a = if horizontal {
-                    bounds.transposed()
-                } else {
-                    bounds
-                };
-                let b = if horizontal {
-                    adjacent.transposed()
-                } else {
-                    adjacent
-                };
-                let (upper, lower) = if a.top < b.top { (a, b) } else { (b, a) };
-                let blocked_turns = orthogonal_detour_turns(
-                    upper,
-                    lower,
-                    obstacles().map(|obstacle| {
-                        obstacle.map(|obstacle| {
-                            if horizontal {
-                                obstacle.transposed()
-                            } else {
-                                obstacle
-                            }
-                        })
-                    }),
-                )?;
-                distance += self.turn_cost * f64::from(blocked_turns);
             }
             if self
                 .frames

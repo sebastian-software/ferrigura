@@ -396,14 +396,25 @@ fn table_edge_distance(
 ) -> f64 {
     let facing = arena.source_facing_column_ports(edge, endpoints.map(Some));
     let areas = endpoints.map(|node| live_box(arena, node));
-    let Some(direction) = facing.orientation else {
-        let (tl, br) =
-            crate::placement::bounding_box_values(&endpoints, |node| arena.bounds_node(node))
-                .expect("positioned column endpoints have a bounding box");
+    source_table_port_distance(facing.orientation, facing.ports, areas, cell_size, || {
+        crate::placement::bounding_box_values(&endpoints, |node| arena.bounds_node(node))
+            .expect("positioned column endpoints have a bounding box")
+    })
+}
+
+pub(crate) fn source_table_port_distance(
+    orientation: Option<i8>,
+    ports: [Option<Point>; 2],
+    areas: [Box; 2],
+    cell_size: f64,
+    decorated_bounds: impl FnOnce() -> (Point, Point),
+) -> f64 {
+    let Some(direction) = orientation else {
+        let (tl, br) = decorated_bounds();
         return 2.0 * point_distance(tl, br);
     };
     let [first, second] =
-        [0, 1].map(|index| facing.ports[index].unwrap_or_else(|| box_center(areas[index])));
+        [0, 1].map(|index| ports[index].unwrap_or_else(|| box_center(areas[index])));
     let gap = if (first.x - second.x).abs() < 150.0 {
         2.0 * cell_size
     } else {

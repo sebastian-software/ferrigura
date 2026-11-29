@@ -139,3 +139,48 @@ fn authored_partial_sql_loop_keeps_frozen_lane_and_stable_selection() {
     assert_eq!(graph.edge_route(1).unwrap(), retained);
     assert_eq!(graph.edges[1].authored_storage_identity(), backing);
 }
+
+#[test]
+fn authored_sql_row_bindings_survive_layout_and_rerouting() {
+    let rows = cases("TestSQLRowBindingsSurviveRouting/");
+    assert_eq!(rows.len(), 13);
+    let mut current = None;
+    for row in rows {
+        if row.mode == "layout" {
+            current = Some(row.parse_input());
+        }
+        let graph = current.as_mut().expect("default layout precedes rerouting");
+        row.apply(graph);
+        for (slot, raw) in row.scenario["input"]["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let route = graph.edge_route(slot).unwrap();
+            assert!(route.points.len() >= 2);
+            let endpoints = [route.points.first().unwrap(), route.points.last().unwrap()];
+            assert_ne!(endpoints[0], endpoints[1], "{}", row.name);
+            let authored: [Option<i64>; 2] =
+                serde_json::from_value(raw["columns"].clone()).unwrap();
+            assert_eq!(route.columns, authored, "{}", row.name);
+            for side in 0..2 {
+                let Some(column) = authored[side] else {
+                    continue;
+                };
+                let name = ["from", "to"][side];
+                let node = usize::try_from(raw[name]["slot"].as_u64().unwrap()).unwrap();
+                let table = graph.object_layout(node).unwrap();
+                let [x, y] = table.top_left.unwrap();
+                let [width, height] = table.size.unwrap();
+                let rows = row.scenario["input"]["objects"][node]["geometry"]["sqlColumns"]
+                    .as_u64()
+                    .unwrap() as f64;
+                let endpoint = endpoints[side].unwrap();
+                let row_height = height / (rows + 1.0);
+                assert_eq!(endpoint.y, y + (row_height * (column as f64 + 1.5)).round());
+                assert!(endpoint.x == x || endpoint.x == x + width, "{}", row.name);
+            }
+        }
+    }
+}

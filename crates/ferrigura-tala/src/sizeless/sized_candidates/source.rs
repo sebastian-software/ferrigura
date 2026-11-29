@@ -17,7 +17,7 @@ use crate::{
     quality::Box,
     sizeless::{
         ClusterLink, CommonUncle, GridIteration, GridPlacementLimit, HerdFence, PlacementOrder,
-        grid_cost, order_ranks, ordered_nears, run_initialized,
+        TablePorts, grid_cost, order_ranks, ordered_nears, run_initialized,
         transition::{SourceAdjacentGap, initial_transition_with_incidence},
     },
 };
@@ -80,6 +80,7 @@ pub enum OrthogonalCheckpoint<'a> {
 #[derive(Default)]
 pub(crate) struct SourceSizedSetup {
     pub(crate) fixed_origin: Option<Point>,
+    pub(crate) table_ports: Option<TablePorts>,
     pub(crate) long_distance: Vec<Vec<(usize, [i64; 2])>>,
 }
 
@@ -190,6 +191,9 @@ pub(crate) fn place_nodes_orthogonally(
     })?;
     let mut optimizer = SizedOptimizer::from_transition(graph, state, scope.order.obstacles)?;
     optimizer.source_long_distance = setup.long_distance;
+    if let Some(tables) = setup.table_ports {
+        optimizer.scorer.install_source_table_ports(tables);
+    }
     optimizer.placement_limits = scope.placement_limits.to_vec();
     optimizer.source_spacing = scope.source_spacing.to_vec();
     optimizer

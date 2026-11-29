@@ -2978,6 +2978,9 @@
   "sql_table_ports_test.go#TestPartialSQLLoopReroutingRespectsFrozenLanes": [
     "source_engine::authored_edges::positioned::sql_port_tests::authored_partial_sql_loop_keeps_frozen_lane_and_stable_selection"
   ],
+  "sql_table_ports_test.go#TestSQLRowBindingsSurviveRouting": [
+    "source_engine::authored_edges::positioned::sql_port_tests::authored_sql_row_bindings_survive_layout_and_rerouting"
+  ],
   "sql_table_ports_test.go#TestSQLTableRowPortsWithPlainEndpoint": [
     "source_engine::authored_edges::positioned::sql_port_tests::authored_sql_table_row_ports_match_plain_endpoints"
   ],

@@ -13,7 +13,7 @@ use crate::layout_graph::source_views::{
     CompactionAxis, CompactionSchedule, GraphArena, RegularCompaction, SourceEdgeAbduction, ViewId,
 };
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS, WorkGuard};
-use crate::sizeless::{HerdFence, source::LocalOperation};
+use crate::sizeless::{HerdFence, TablePorts, source::LocalOperation};
 use crate::{Error, Point};
 
 pub(crate) struct LocalMaintenance<'a> {
@@ -72,6 +72,7 @@ impl<'a> LocalMaintenance<'a> {
                         cancellation,
                     )
                     .map_err(|error| error.into_layout_error())?;
+                data.table_ports = TablePorts::from_source(arena, view)?;
                 let slots = &arena.view(view).nodes;
                 if slots
                     .iter()

@@ -134,7 +134,9 @@ pub(crate) mod route_stage;
 pub(crate) use root_polish::SourcePolishAuthored;
 mod scope_order;
 mod scoring;
-pub(crate) use scoring::{SourceEdgeLengthOptions, SourceSymmetryWorkspace};
+pub(crate) use scoring::{
+    SourceEdgeLengthOptions, SourceSymmetryWorkspace, source_table_port_distance,
+};
 pub use scoring::{
     SourceFlowScenario, SourceSymmetryScenario, source_flow_checkpoints,
     source_symmetry_checkpoints,

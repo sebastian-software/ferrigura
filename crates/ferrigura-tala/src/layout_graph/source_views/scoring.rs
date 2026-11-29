@@ -13,6 +13,7 @@ mod columns;
 mod flow;
 pub use flow::proof::{SourceFlowScenario, source_flow_checkpoints};
 mod positioned;
+pub(crate) use positioned::source_table_port_distance;
 mod prepare;
 mod routes;
 mod sizeless;

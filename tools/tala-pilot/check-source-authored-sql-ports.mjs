@@ -16,6 +16,7 @@ function insert(source, anchor, added, before = false) {
 
 const tests = [
   'TestSQLTableRowPortsWithPlainEndpoint',
+  'TestSQLRowBindingsSurviveRouting',
   'TestPartialSQLLoopReroutingRespectsFrozenLanes',
 ];
 const go = await observeSourceTest(checkout, {
@@ -34,6 +35,12 @@ const go = await observeSourceTest(checkout, {
 `, true);
       const plainRun = '\t\t\t\t\tif err := operation.run(t.Context(), graph, edge); err != nil {\n\t\t\t\t\t\tt.Fatal(err)\n\t\t\t\t\t}';
       source = insert(source, plainRun, '\n\t\t\t\t\temitSQLObservation(t, graph, "plain", start)');
+      const rowRun = '\t\t\tif err := DefaultLayout(t.Context(), g);';
+      source = insert(source, rowRun, '\t\t\tlayoutStart := startSQLObservation(g, nil, []int64{1, 2, 3})\n', true);
+      source = insert(source, '\t\t\tfor _, operation := range []string{"layout", "reroute"} {', '\t\t\temitSQLObservation(t, g, "layout", layoutStart)\n', true);
+      const rowRoute = '\t\t\t\t\tif err := RouteEdges(t.Context(), g, g.Edges); err != nil {\n\t\t\t\t\t\tt.Fatal(err)\n\t\t\t\t\t}';
+      source = insert(source, rowRoute, '\t\t\t\t\trouteStart := startSQLObservation(g, g.Edges, nil)\n', true);
+      source = insert(source, rowRoute, '\n\t\t\t\t\temitSQLObservation(t, g, "reroute", routeStart)');
       source = insert(source, '\tif err := DefaultLayout(t.Context(), g); err != nil {\n\t\tt.Fatal(err)\n\t}', '\tpartialLayoutStart := startSQLObservation(g, nil, []int64{1, 2, 3})\n', true);
       source = insert(source, '\tselected, frozen := g.Edges[0], g.Edges[1]', '\temitSQLObservation(t, g, "layout", partialLayoutStart)\n\tpartialPass := 0\n', true);
       const partial = '\t\tif err := RouteEdges(t.Context(), g, []*d2graph.Edge{selected}); err != nil {\n\t\t\tt.Fatal(err)\n\t\t}';
@@ -46,7 +53,7 @@ const go = await observeSourceTest(checkout, {
 
 const rows = go.filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
-assert.equal(rows.length, 12);
+assert.equal(rows.length, 25);
 const captures = [];
 for (const row of rows) {
   let actual;
