@@ -160,3 +160,128 @@ fn mid_loop_cancellation_restores_exact_geometry_and_route_storage() {
     );
     assert_eq!(arena.views.len(), view_count);
 }
+
+#[test]
+fn arrowhead_label_top_left_truncates_measured_dimensions() {
+    assert_eq!(
+        super::labels::endpoint_label_top_left(
+            &[point(0.0, 0.0), point(100.0, 0.0)],
+            0,
+            ["triangle", "none"],
+            2.0,
+            [30.9, 12.9],
+        )
+        .unwrap(),
+        point(5.0, -20.0)
+    );
+}
+
+#[test]
+fn arrowhead_labels_match_pinned_renderer_geometry() {
+    let horizontal = [point(0.0, 0.0), point(100.0, 0.0)];
+    let vertical = [point(0.0, 0.0), point(0.0, 100.0)];
+    let bend = [point(0.0, 0.0), point(45.0, 0.0), point(45.0, 70.0)];
+    for (route, endpoint, heads, size, expected) in [
+        (
+            &horizontal[..],
+            0,
+            ["triangle", "none"],
+            [30.9, 12.9],
+            point(5.0, -20.0),
+        ),
+        (
+            &horizontal[..],
+            1,
+            ["none", "diamond"],
+            [40.0, 14.0],
+            point(55.0, -25.0),
+        ),
+        (
+            &vertical[..],
+            1,
+            ["circle", "triangle"],
+            [21.25, 11.75],
+            point(8.0, 84.0),
+        ),
+        (
+            &bend[..],
+            1,
+            ["none", "cf-many-required"],
+            [33.8, 15.2],
+            point(56.0, 50.0),
+        ),
+    ] {
+        assert_eq!(
+            super::labels::endpoint_label_top_left(route, endpoint, heads, 2.0, size).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn edge_box_measures_empty_route_points_and_ordinary_caption() {
+    use crate::layout_graph::{Label, source_views::EdgeLabelState};
+    use crate::route_output::Anchor;
+
+    let mut arena = arena(2, &[[0, 1]]);
+    assert_eq!(
+        arena.source_route_bounds(0).unwrap(),
+        [
+            point(f64::INFINITY, f64::INFINITY),
+            point(f64::NEG_INFINITY, f64::NEG_INFINITY)
+        ]
+    );
+    arena.edge_routes.insert(
+        0,
+        vec![
+            point(1.0, 5.0),
+            point(10.0, 5.0),
+            point(10.0, 50.0),
+            point(1.0, 50.0),
+        ],
+    );
+    assert_eq!(
+        arena.source_route_bounds(0).unwrap(),
+        [point(1.0, 5.0), point(10.0, 50.0)]
+    );
+    arena.ordered_graph.edges[0].label = Some(Label {
+        text: String::new(),
+        width: 100.0,
+        height: 100.0,
+    });
+    arena.edge_labels.insert(
+        0,
+        EdgeLabelState {
+            anchor: Some(Anchor::OutsideBottomRight),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        arena.source_route_bounds(0).unwrap(),
+        [point(-97.0, -7.0), point(10.0, 93.0)]
+    );
+}
+
+#[test]
+fn edge_box_includes_both_renderer_endpoint_labels() {
+    use crate::layout_graph::source_views::EdgeEndpointLabels;
+
+    let mut arena = arena(2, &[[0, 1]]);
+    arena
+        .edge_routes
+        .insert(0, vec![point(0.0, 0.0), point(100.0, 0.0)]);
+    arena
+        .edge_arrowheads
+        .insert(0, ["triangle".into(), "triangle".into()]);
+    arena.edge_endpoint_labels.insert(
+        0,
+        EdgeEndpointLabels {
+            size: [Some([30.0, 12.0]), Some([40.0, 14.0])],
+            stroke_width: None,
+        },
+    );
+    assert_eq!(
+        arena.source_route_bounds(0).unwrap(),
+        [point(0.0, -22.0), point(100.0, 0.0)]
+    );
+}

@@ -5,7 +5,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::rollback::{copy_slice, stage};
 use super::{ClusterId, GraphArena, SnapshotError, TreeId, ViewId};
-use crate::layout_graph::source_views::{Direction, EdgeLabelState, SequenceEdgeFacts};
+use crate::layout_graph::source_views::{
+    Direction, EdgeEndpointLabels, EdgeLabelState, SequenceEdgeFacts,
+};
 use crate::layout_graph::{LayoutEdge, leaf_clusters::Arrangement};
 use crate::limits::WorkGuard;
 use crate::{Error, Point};
@@ -38,6 +40,7 @@ struct EdgeGeometry {
     body: LayoutEdge,
     points: Option<Vec<Point>>,
     label: Option<EdgeLabelState>,
+    endpoint_labels: Option<EdgeEndpointLabels>,
     columns: Option<[Option<usize>; 2]>,
     arrowheads: Option<[String; 2]>,
     sequence_facts: Option<SequenceEdgeFacts>,
@@ -166,6 +169,7 @@ impl GeometryState {
                     .get_mut(&slot)
                     .map(|points| stage(points, copy_slice)),
                 label: arena.edge_labels.get(&slot).copied(),
+                endpoint_labels: arena.edge_endpoint_labels.get(&slot).copied(),
                 columns: arena.edge_columns.get(&slot).copied(),
                 arrowheads: arena.edge_arrowheads.get(&slot).cloned(),
                 sequence_facts: arena.sequence_edge_facts.get(&slot).copied(),
@@ -219,6 +223,11 @@ impl GeometryState {
             arena.ordered_graph.edges[edge.slot] = edge.body;
             restore_edge_field(&mut arena.edge_routes, edge.slot, edge.points);
             restore_edge_field(&mut arena.edge_labels, edge.slot, edge.label);
+            restore_edge_field(
+                &mut arena.edge_endpoint_labels,
+                edge.slot,
+                edge.endpoint_labels,
+            );
             restore_edge_field(&mut arena.edge_columns, edge.slot, edge.columns);
             restore_edge_field(&mut arena.edge_arrowheads, edge.slot, edge.arrowheads);
             restore_edge_field(

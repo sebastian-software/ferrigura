@@ -456,6 +456,9 @@ impl CloneProjection<'_> {
             label.fixed = false;
             self.target.edge_labels.insert(cloned, label);
         }
+        if let Some(&labels) = self.source.edge_endpoint_labels.get(&edge) {
+            self.target.edge_endpoint_labels.insert(cloned, labels);
+        }
         if let Some(&columns) = self.source.edge_columns.get(&edge) {
             self.target.edge_columns.insert(cloned, columns);
         }

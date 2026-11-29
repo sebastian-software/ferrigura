@@ -6,7 +6,7 @@ use std::cell::Cell;
 use serde::{Deserialize, Serialize};
 
 use super::{GraphArena, ViewId};
-use crate::layout_graph::source_views::EdgeLabelState;
+use crate::layout_graph::source_views::{EdgeEndpointLabels, EdgeLabelState};
 use crate::layout_graph::{Label, LayoutEdge, LayoutGraph, LayoutNode, PackingDecoration, Shape};
 use crate::limits::{CancelReason, Cancellation};
 use crate::ovg_seed::D2ShapeKind;
@@ -46,6 +46,12 @@ struct ScenarioEdge {
     endpoints: [usize; 2],
     points: Vec<Point>,
     label: Option<ScenarioEdgeLabel>,
+    arrowheads: Option<[String; 2]>,
+    #[serde(default)]
+    endpoint_labels: [Option<[f64; 2]>; 2],
+    stroke_width: Option<i32>,
+    #[serde(default)]
+    reversed_for_layout: bool,
 }
 
 #[derive(Deserialize)]
@@ -77,7 +83,11 @@ pub struct CombineSubgraphScenario {
     no_container_rows: bool,
     #[serde(default)]
     cancel_at: Option<usize>,
+    #[serde(default)]
+    observe_bounds: bool,
 }
+
+type ObservedBounds = [Option<[String; 4]>; 2];
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,12 +101,20 @@ pub(super) struct CombineObservation {
     polls: usize,
     work: Option<i64>,
     snapshot_work: Option<i64>,
+    component_bounds: Option<Vec<ObservedBounds>>,
+    packed_bounds: Option<ObservedBounds>,
 }
 
 impl CombineSubgraphScenario {
     pub(super) fn run(self) -> Result<CombineObservation, Error> {
         let (mut arena, components) = self.arena()?;
         let master = arena.root();
+        let component_bounds = self.observe_bounds.then(|| {
+            components
+                .iter()
+                .map(|&component| describe_bounds(&arena, component))
+                .collect()
+        });
         let polls = Cell::new(0);
         let poll = || {
             let current = polls.get() + 1;
@@ -117,6 +135,15 @@ impl CombineSubgraphScenario {
                 snapshot_work = snapshot;
             },
         );
+        let packed_bounds = self
+            .observe_bounds
+            .then(|| {
+                result
+                    .as_ref()
+                    .ok()
+                    .map(|&packed| describe_bounds(&arena, packed))
+            })
+            .flatten();
         let (status, nodes, edges) = match result {
             Ok(combined) => (
                 "ok",
@@ -159,6 +186,8 @@ impl CombineSubgraphScenario {
             polls: polls.get(),
             work,
             snapshot_work,
+            component_bounds,
+            packed_bounds,
         })
     }
 
@@ -215,7 +244,7 @@ impl CombineSubgraphScenario {
                 to,
                 source_arrow: false,
                 target_arrow: true,
-                reversed_for_layout: false,
+                reversed_for_layout: edge.reversed_for_layout,
                 min_width: 0.0,
                 min_height: 0.0,
                 label: edge.label.as_ref().map(|label| label_from_size(label.size)),
@@ -254,6 +283,18 @@ impl CombineSubgraphScenario {
         }
         for (slot, edge) in self.edges.iter().enumerate() {
             arena.edge_routes.insert(slot, edge.points.clone());
+            if let Some(arrowheads) = &edge.arrowheads {
+                arena.edge_arrowheads.insert(slot, arrowheads.clone());
+            }
+            if edge.stroke_width.is_some() || edge.endpoint_labels.iter().any(Option::is_some) {
+                arena.edge_endpoint_labels.insert(
+                    slot,
+                    EdgeEndpointLabels {
+                        size: edge.endpoint_labels,
+                        stroke_width: edge.stroke_width,
+                    },
+                );
+            }
             if let Some(label) = &edge.label {
                 arena.edge_labels.insert(
                     slot,
@@ -307,6 +348,19 @@ fn label_from_size([width, height]: [f64; 2]) -> Label {
         width,
         height,
     }
+}
+
+fn describe_bounds(arena: &GraphArena, view: ViewId) -> ObservedBounds {
+    [true, false].map(|round| {
+        arena
+            .source_graph_bounds(view, round)
+            .ok()
+            .map(|[min, max]| {
+                let [x1, y1] = point_bits(min);
+                let [x2, y2] = point_bits(max);
+                [x1, y1, x2, y2]
+            })
+    })
 }
 
 fn point_bits(point: Point) -> [String; 2] {

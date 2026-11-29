@@ -433,6 +433,12 @@
   "internal/hierarchy/sifting_test.go#TestSiftingRetainsShorterOrderAtEqualCrossings": [
     "layout_graph::source_hierarchy::tests::global_sifting_retains_the_shorter_order_at_equal_crossings"
   ],
+  "internal/labelgeom/arrowhead_test.go#TestArrowheadTopLeftMatchesRendererGeometry": [
+    "layout_graph::source_views::combine::tests::arrowhead_labels_match_pinned_renderer_geometry"
+  ],
+  "internal/labelgeom/arrowhead_test.go#TestArrowheadTopLeftPreservesHistoricalTruncation": [
+    "layout_graph::source_views::combine::tests::arrowhead_label_top_left_truncates_measured_dimensions"
+  ],
   "internal/labeling/atomicity_test.go#TestLabelPlacementDescendantAllowsExactMaximumDepth": [
     "labeling::guard::tests::label_ancestry_accepts_exact_maximum_depth"
   ],
@@ -512,6 +518,12 @@
   ],
   "internal/layoutgraph/container_order_test.go#TestTransactionFiniteBoxMatchesPredicates": [
     "layout_graph::geometry::tests::finite_positioned_boxes_match_the_source_subtraction_predicate"
+  ],
+  "internal/layoutgraph/edge_test.go#TestEdgeBoundingBoxIncludesRendererCompatibleArrowheadLabels": [
+    "layout_graph::source_views::combine::tests::edge_box_includes_both_renderer_endpoint_labels"
+  ],
+  "internal/layoutgraph/edge_test.go#TestEdgeGetBoundingBox": [
+    "layout_graph::source_views::combine::tests::edge_box_measures_empty_route_points_and_ordinary_caption"
   ],
   "internal/layoutgraph/graph_test.go#TestCopyEntitiesFrom": [
     "layout_graph::source_views::tests::copies_each_graph_owned_entity_reference"

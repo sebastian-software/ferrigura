@@ -50,7 +50,7 @@ try {
   const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-combine-subgraphs'], {
     ...options, input: JSON.stringify(cases.map(({ input }) => input)),
   }));
-  assert.equal(cases.length, 89);
+  assert.equal(cases.length, 137);
   assert.equal(actual.length, cases.length);
   for (const [index, { name, expected }] of cases.entries()) {
     assert.deepEqual(actual[index], expected, name);

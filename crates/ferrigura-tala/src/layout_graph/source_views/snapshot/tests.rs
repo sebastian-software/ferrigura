@@ -185,6 +185,11 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
         fixed: true,
     };
     arena.edge_labels.insert(0, anchored);
+    let endpoints = crate::layout_graph::source_views::EdgeEndpointLabels {
+        size: [None, Some([25.125, 12.75])],
+        stroke_width: Some(4),
+    };
+    arena.edge_endpoint_labels.insert(0, endpoints);
     arena
         .edge_arrowheads
         .insert(0, ["none".into(), "triangle".into()]);
@@ -199,6 +204,8 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
         arena.edge_routes.insert(1, Vec::new());
         arena.edge_labels.clear();
         arena.edge_labels.insert(1, anchored);
+        arena.edge_endpoint_labels.remove(&0);
+        arena.edge_endpoint_labels.insert(1, endpoints);
         arena.edge_arrowheads.get_mut(&0).unwrap()[1] = "diamond".into();
         arena
             .edge_arrowheads
@@ -244,6 +251,8 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
     assert!(!arena.edge_routes.contains_key(&1));
     assert_eq!(arena.edge_labels.get(&0), Some(&anchored));
     assert!(!arena.edge_labels.contains_key(&1));
+    assert_eq!(arena.edge_endpoint_labels.get(&0), Some(&endpoints));
+    assert!(!arena.edge_endpoint_labels.contains_key(&1));
     assert_eq!(
         arena
             .edge_arrowheads
@@ -508,6 +517,11 @@ fn source_geometry_snapshot_rolls_back_bodies_routes_and_policy_only() {
         let dimensions = arena.ordered_graph.nodes[7].width;
         let origin = arena.node_state[7].top_left;
         arena.edge_columns.insert(0, [Some(2), None]);
+        let labels = crate::layout_graph::source_views::EdgeEndpointLabels {
+            size: [Some([12.0, 20.0]), None],
+            stroke_width: None,
+        };
+        arena.edge_endpoint_labels.insert(0, labels);
         let mut guard = work(1000);
 
         let mutate = || {
@@ -521,6 +535,7 @@ fn source_geometry_snapshot_rolls_back_bodies_routes_and_policy_only() {
                 arena.tree_records[1].orientation = Some(Direction::Left);
                 arena.edge_routes.get_mut(&0).unwrap()[0].x = 3.0;
                 arena.edge_columns.remove(&0);
+                arena.edge_endpoint_labels.remove(&0);
                 arena.ordered_graph.edges[1].target_arrow = true;
                 work.step().unwrap();
                 assert!(!panic, "simulated alignment panic");
@@ -544,6 +559,7 @@ fn source_geometry_snapshot_rolls_back_bodies_routes_and_policy_only() {
         assert_eq!(arena.edge_routes[&0].as_ptr(), route_ref);
         assert_eq!(arena.edge_routes[&0][0].x, 0.0);
         assert_eq!(arena.edge_columns[&0], [Some(2), None]);
+        assert_eq!(arena.edge_endpoint_labels[&0], labels);
         assert_eq!(arena.ordered_graph.edges[1], incident);
         assert!(guard.used() > 1);
     }

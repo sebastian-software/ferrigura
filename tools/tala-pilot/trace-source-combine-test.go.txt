@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -45,9 +46,13 @@ type sourceCombineEdgeLabel struct {
 }
 
 type sourceCombineEdge struct {
-	Endpoints [2]int                  `json:"endpoints"`
-	Points    []*geo.Point            `json:"points"`
-	Label     *sourceCombineEdgeLabel `json:"label,omitempty"`
+	Endpoints         [2]int                  `json:"endpoints"`
+	Points            []*geo.Point            `json:"points"`
+	Label             *sourceCombineEdgeLabel `json:"label,omitempty"`
+	Arrowheads        *[2]string              `json:"arrowheads,omitempty"`
+	EndpointLabels    [2]*[2]float64          `json:"endpointLabels"`
+	StrokeWidth       *int                    `json:"strokeWidth,omitempty"`
+	ReversedForLayout bool                    `json:"reversedForLayout,omitempty"`
 }
 
 type sourceCombineView struct {
@@ -71,18 +76,21 @@ type sourceCombineInput struct {
 	Obstacles       []sourceCombineBox  `json:"obstacles"`
 	NoContainerRows bool                `json:"noContainerRows,omitempty"`
 	CancelAt        int                 `json:"cancelAt,omitempty"`
+	ObserveBounds   bool                `json:"observeBounds,omitempty"`
 }
 
 type sourceCombineReport struct {
-	Status       string        `json:"status"`
-	Nodes        []int         `json:"nodes"`
-	Edges        []int         `json:"edges"`
-	Positions    []*[2]string  `json:"positions"`
-	Routes       [][][2]string `json:"routes"`
-	Owners       []*int        `json:"owners"`
-	Polls        int           `json:"polls"`
-	Work         *int64        `json:"work"`
-	SnapshotWork *int64        `json:"snapshotWork"`
+	Status          string          `json:"status"`
+	Nodes           []int           `json:"nodes"`
+	Edges           []int           `json:"edges"`
+	Positions       []*[2]string    `json:"positions"`
+	Routes          [][][2]string   `json:"routes"`
+	Owners          []*int          `json:"owners"`
+	Polls           int             `json:"polls"`
+	Work            *int64          `json:"work"`
+	SnapshotWork    *int64          `json:"snapshotWork"`
+	ComponentBounds [][2]*[4]string `json:"componentBounds"`
+	PackedBounds    *[2]*[4]string  `json:"packedBounds"`
 }
 
 type sourceCombineContext struct {
@@ -210,6 +218,19 @@ func observeSourceCombine(input sourceCombineInput) (report sourceCombineReport,
 			edge.Label.FixPosition()
 			edge.LabelPercentage = item.Label.Percentage
 		}
+		edge.ReversedForLayout = item.ReversedForLayout
+		if item.Arrowheads != nil {
+			edge.SourceArrowhead, edge.TargetArrowhead = layoutgraph.Arrowhead(item.Arrowheads[0]), layoutgraph.Arrowhead(item.Arrowheads[1])
+		}
+		if item.StrokeWidth != nil {
+			edge.Style.StrokeWidth = &layoutgraph.StyleScalar{Value: strconv.Itoa(*item.StrokeWidth)}
+		}
+		if size := item.EndpointLabels[0]; size != nil {
+			edge.SourceArrowheadLabel = &layoutgraph.Label{Text: "source", Width: size[0], Height: size[1]}
+		}
+		if size := item.EndpointLabels[1]; size != nil {
+			edge.TargetArrowheadLabel = &layoutgraph.Label{Text: "target", Width: size[0], Height: size[1]}
+		}
 		edgeSlots[edge], edges[slot] = slot, edge
 	}
 	bind := func(g *layoutgraph.Graph, scope sourceCombineView) {
@@ -230,6 +251,12 @@ func observeSourceCombine(input sourceCombineInput) (report sourceCombineReport,
 		}
 		bind(g, scope)
 		components[slot], owners[g] = g, slot+1
+	}
+	if input.ObserveBounds {
+		report.ComponentBounds = make([][2]*[4]string, len(components))
+		for i, g := range components {
+			report.ComponentBounds[i] = sourceCombineBounds(g)
+		}
 	}
 	obstacles := make([]geo.Box, len(input.Obstacles))
 	for slot, o := range input.Obstacles {
@@ -261,6 +288,9 @@ func observeSourceCombine(input sourceCombineInput) (report sourceCombineReport,
 		report.Work, report.SnapshotWork = ctx.work, ctx.snapshotWork
 		report.Nodes, report.Edges = []int{}, []int{}
 		if combined != nil {
+			if input.ObserveBounds {
+				report.PackedBounds = sourceCombinePtr(sourceCombineBounds(combined))
+			}
 			owners[combined] = len(components) + 1
 			for _, node := range combined.Nodes {
 				report.Nodes = append(report.Nodes, nodeSlots[node])
@@ -287,6 +317,23 @@ func observeSourceCombine(input sourceCombineInput) (report sourceCombineReport,
 	}()
 	combined, combineErr = CombineSubgraphs(ctx, master, components, obstacles)
 	return report, mutationPoll
+}
+
+func sourceCombineBounds(g *layoutgraph.Graph) [2]*[4]string {
+	capture := func(read func() (*geo.Point, *geo.Point)) (bounds *[4]string) {
+		defer func() {
+			if recover() != nil {
+				bounds = nil
+			}
+		}()
+		min, max := read()
+		if min == nil || max == nil {
+			return nil
+		}
+		a, b := sourceCombinePoint(min), sourceCombinePoint(max)
+		return &[4]string{a[0], a[1], b[0], b[1]}
+	}
+	return [2]*[4]string{capture(g.BoundingBox), capture(func() (*geo.Point, *geo.Point) { return layoutgraph.ObserveSourceCombineUnroundedBounds(g) })}
 }
 
 func emitSourceCombine(t *testing.T, name string, input sourceCombineInput) (sourceCombineReport, int) {
@@ -392,6 +439,46 @@ func TestPilotSourceCombine(t *testing.T) {
 	input = combineInput()
 	input.Components = make([]sourceCombineView, 10_001)
 	emitSourceCombine(t, "component-count-ceiling", input)
+
+	for index := 0; index < 48; index++ {
+		input := combineInput(combineBody(25.125, 28.26, 3.125, 7.625), combineBody(33.2, 16.625, 43.25, 53.5), combineBody(67.25, 90.125, 220.25, 170.75))
+		input.ObserveBounds = true
+		if index%9 == 0 {
+			input.Nodes[0].Fixed = input.Nodes[0].Position
+		}
+		var route []*geo.Point
+		switch index % 6 {
+		case 0:
+			route = []*geo.Point{geo.NewPoint(20.125, 23.75), geo.NewPoint(67.25, 23.75)}
+		case 1:
+			route = []*geo.Point{geo.NewPoint(20.125, 23.75), geo.NewPoint(20.125, 57.375)}
+		case 2:
+			route = []*geo.Point{geo.NewPoint(20.125, 23.75), geo.NewPoint(23.25, 25.25), geo.NewPoint(65.125, 55.625)}
+		case 3:
+			route = []*geo.Point{geo.NewPoint(20.125, 23.75), geo.NewPoint(23.25, 25.25), geo.NewPoint(65.125, 55.625), geo.NewPoint(65.125, 60.625)}
+		case 4:
+			route = []*geo.Point{geo.NewPoint(-11.125, -28.625), geo.NewPoint(22.2, 15.375), geo.NewPoint(111.125, -18.1125)}
+		case 5:
+			route = []*geo.Point{geo.NewPoint(22.125, 15.375), geo.NewPoint(22.125, 15.375), geo.NewPoint(43.375, 37.75)}
+		}
+		names := []string{"none", "triangle", "arrow", "unfilled-triangle", "line", "diamond", "filled-diamond", "cross", "circle", "filled-circle", "box", "filled-box", "cf-one", "cf-many", "cf-one-required", "cf-many-required"}
+		edge := sourceCombineEdge{Endpoints: [2]int{0, 1}, Points: route, ReversedForLayout: index%4 >= 2, Arrowheads: sourceCombinePtr([2]string{names[index%len(names)], names[(index*7+3)%len(names)]})}
+		if index%4 != 0 {
+			edge.EndpointLabels[0] = sourceCombinePtr([2]float64{125.19, 31.63})
+		}
+		if index%4 != 1 {
+			edge.EndpointLabels[1] = sourceCombinePtr([2]float64{94.625, 51.125})
+		}
+		if index%3 != 0 {
+			edge.StrokeWidth = sourceCombinePtr(1 + index%11)
+		}
+		if index%7 == 0 {
+			edge.Label = &sourceCombineEdgeLabel{Size: [2]float64{106.125, 57.5}, Anchor: "UNLOCKED_TOP", Percentage: 0.1275}
+		}
+		input.Edges = []sourceCombineEdge{edge}
+		input.Components = []sourceCombineView{{Nodes: []int{0, 1}, Edges: []int{0}}, combineView(2)}
+		emitSourceCombine(t, fmt.Sprintf("routed-terminal-caption-%d", index), input)
+	}
 
 	rng := rand.New(rand.NewSource(0xC04B))
 	for i := 0; i < 70; i++ {

@@ -10,9 +10,9 @@ use crate::layout_graph::{LayoutEdge, LayoutNode};
 use crate::limits::WorkGuard;
 
 use super::super::{
-    ClusterId, ClusterView, CommonUncleSiblings, ContainerMap, Direction, EdgeLabelState,
-    GraphEntities, HerdAssignment, HierarchyView, NodeState, SequenceEdgeFacts, SequenceMap,
-    SequenceView, Tables, TreeId, TreeView,
+    ClusterId, ClusterView, CommonUncleSiblings, ContainerMap, Direction, EdgeEndpointLabels,
+    EdgeLabelState, GraphEntities, HerdAssignment, HierarchyView, NodeState, SequenceEdgeFacts,
+    SequenceMap, SequenceView, Tables, TreeId, TreeView,
 };
 
 impl GraphArena {
@@ -138,6 +138,7 @@ struct GraphState {
     edges: Slots<LayoutEdge>,
     routes: Vec<(usize, Option<Vec<Point>>)>,
     edge_labels: Vec<(usize, Option<EdgeLabelState>)>,
+    edge_endpoint_labels: Vec<(usize, Option<EdgeEndpointLabels>)>,
     edge_arrowheads: Vec<(usize, Option<[String; 2]>)>,
     sequence_edge_facts: Vec<(usize, Option<SequenceEdgeFacts>)>,
     cluster_records: Slots<ClusterView>,
@@ -228,6 +229,12 @@ impl GraphState {
                 .iter()
                 .map(|&index| (index, arena.edge_labels.get(&index).copied()))
                 .collect(),
+            edge_endpoint_labels: objects
+                .edges
+                .order
+                .iter()
+                .map(|&index| (index, arena.edge_endpoint_labels.get(&index).copied()))
+                .collect(),
             edge_arrowheads: objects
                 .edges
                 .order
@@ -298,6 +305,11 @@ impl GraphState {
 
         restore_sparse(&mut arena.edge_routes, self.edges.len, self.routes);
         restore_sparse(&mut arena.edge_labels, self.edges.len, self.edge_labels);
+        restore_sparse(
+            &mut arena.edge_endpoint_labels,
+            self.edges.len,
+            self.edge_endpoint_labels,
+        );
         restore_sparse(
             &mut arena.edge_arrowheads,
             self.edges.len,

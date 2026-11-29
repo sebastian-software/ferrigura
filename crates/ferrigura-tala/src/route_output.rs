@@ -50,7 +50,7 @@ impl Anchor {
         }
     }
 
-    fn fraction_and_normal(self, percentage: f64) -> (f64, f64) {
+    pub(crate) fn fraction_and_normal(self, percentage: f64) -> (f64, f64) {
         match self {
             Self::InsideMiddleLeft => (0.25, 0.0),
             Self::InsideMiddleCenter => (0.5, 0.0),
@@ -171,7 +171,7 @@ fn segment_length(from: Point, to: Point) -> f64 {
     }
 }
 
-fn round_label_coordinate(value: f64) -> f64 {
+pub(crate) fn round_label_coordinate(value: f64) -> f64 {
     let rounded = (f64::from((value * 10_000.0) as f32) / 10_000.0).round();
     if rounded == 0.0 { 0.0 } else { rounded }
 }

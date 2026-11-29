@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{graph,edge}.go and internal/packing/combine.go.
 
-use super::{GraphArena, ViewId};
+use super::{
+    GraphArena, ViewId,
+    labels::{endpoint_label_top_left, route_label_top_left},
+};
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::placement::{
     bounding_box_values, fixed_bounding_box_values, unrounded_fixed_bounding_box_values,
 };
-use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedLabel};
+use crate::route_output::LAYOUT_STROKE_WIDTH;
 use crate::{Error, Point};
 
 impl GraphArena {
@@ -24,7 +27,8 @@ impl GraphArena {
         let (mut min, mut max) = measure(&graph.nodes, |node| self.bounds_node(node))
             .map_err(|error| error.into_layout_error())?;
         for &edge in &graph.edges {
-            if let Some([start, end]) = self.source_route_bounds(edge) {
+            let [start, end] = self.source_route_bounds(edge)?;
+            if !start.x.is_infinite() {
                 union(&mut min, &mut max, start, end);
             }
         }
@@ -90,8 +94,8 @@ impl GraphArena {
             && self.source_shape_kind(node).is_rectangular()
     }
 
-    fn source_route_bounds(&self, edge: usize) -> Option<[Point; 2]> {
-        let route = self.edge_routes.get(&edge)?.as_slice();
+    pub(super) fn source_route_bounds(&self, edge: usize) -> Result<[Point; 2], Error> {
+        let route = self.edge_routes.get(&edge).map_or(&[][..], Vec::as_slice);
         let mut min = Point {
             x: f64::INFINITY,
             y: f64::INFINITY,
@@ -103,31 +107,57 @@ impl GraphArena {
         for &point in route {
             union(&mut min, &mut max, point, point);
         }
-        if !route.is_empty()
-            && let Some((label, state)) = self.ordered_graph.edges[edge]
-                .label
-                .as_ref()
-                .zip(self.edge_labels.get(&edge))
-            && let Some(anchor) = state.anchor
-            && let Some(top_left) = (RoutedLabel {
-                anchor,
-                percentage: state.percentage,
-                width: label.width,
-                height: label.height,
-            })
-            .top_left(route, LAYOUT_STROKE_WIDTH)
-        {
-            union(
-                &mut min,
-                &mut max,
-                top_left,
-                Point {
-                    x: top_left.x + label.width,
-                    y: top_left.y + label.height,
-                },
-            );
+        if route.is_empty() {
+            return Ok([min, max]);
         }
-        (!min.x.is_infinite()).then(|| [rounded_point(min), rounded_point(max)])
+        let record = &self.ordered_graph.edges[edge];
+        if let Some((label, state)) = record.label.as_ref().zip(self.edge_labels.get(&edge))
+            && let Some(anchor) = state.anchor
+        {
+            let size = [label.width, label.height];
+            let top_left =
+                route_label_top_left(route, anchor, state.percentage, LAYOUT_STROKE_WIDTH, size)?;
+            add_label(&mut min, &mut max, top_left, size);
+        }
+        if let Some(decorations) = self.edge_endpoint_labels.get(&edge)
+            && decorations.size.iter().any(Option::is_some)
+        {
+            let (route, arrowheads) = self.authored_edge_route(edge, route);
+            let stroke = f64::from(decorations.stroke_width.unwrap_or(2));
+            for (endpoint, size) in decorations.size.into_iter().enumerate() {
+                if let Some(size) = size {
+                    let endpoint = if record.reversed_for_layout {
+                        1 - endpoint
+                    } else {
+                        endpoint
+                    };
+                    let top_left =
+                        endpoint_label_top_left(&route, endpoint, arrowheads, stroke, size)?;
+                    add_label(&mut min, &mut max, top_left, size);
+                }
+            }
+        }
+        Ok([rounded_point(min), rounded_point(max)])
+    }
+
+    fn authored_edge_route<'a>(
+        &'a self,
+        edge: usize,
+        route: &'a [Point],
+    ) -> (std::borrow::Cow<'a, [Point]>, [&'a str; 2]) {
+        use std::borrow::Cow;
+        let record = &self.ordered_graph.edges[edge];
+        let name = |present| if present { "triangle" } else { "none" };
+        let mut heads = self.edge_arrowheads.get(&edge).map_or_else(
+            || [name(record.source_arrow), name(record.target_arrow)],
+            |heads| [heads[0].as_str(), heads[1].as_str()],
+        );
+        if record.reversed_for_layout {
+            heads.swap(0, 1);
+            (Cow::Owned(route.iter().rev().copied().collect()), heads)
+        } else {
+            (Cow::Borrowed(route), heads)
+        }
     }
 }
 
@@ -143,4 +173,16 @@ fn union(min: &mut Point, max: &mut Point, start: Point, end: Point) {
     min.y = go_min(min.y, start.y);
     max.x = go_max(max.x, end.x);
     max.y = go_max(max.y, end.y);
+}
+
+fn add_label(min: &mut Point, max: &mut Point, top_left: Point, [width, height]: [f64; 2]) {
+    union(
+        min,
+        max,
+        top_left,
+        Point {
+            x: top_left.x + width,
+            y: top_left.y + height,
+        },
+    );
 }
