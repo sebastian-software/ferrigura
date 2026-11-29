@@ -706,19 +706,20 @@ impl AuthoredObjectGeometry {
             .as_ref()
             .and_then(AuthoredOpacity::parsed)
             == Some(0.0);
-        state.table_columns = self.sql_columns.unwrap_or_default();
         if self.is_sql_table() {
-            state.source_shape = Some(D2ShapeKind::Table);
-            state.source_shape_is_unset = false;
-            record.shape = D2ShapeKind::Table.into();
+            arena.set_source_shape_type(slot, D2ShapeKind::Table.type_name());
         } else if let Some(raw) = &self.shape {
             let normalized = raw.to_lowercase();
-            let kind = D2ShapeKind::from_dsl_name(&normalized);
-            state.source_shape = kind;
-            state.source_shape_is_unset = kind.is_none();
-            state.force_hierarchy = normalized == "hierarchy";
-            state.is_sequence_step = kind == Some(D2ShapeKind::Step);
-            record.shape = kind.unwrap_or(D2ShapeKind::Square).into();
+            if let Some(kind) = D2ShapeKind::from_dsl_name(&normalized) {
+                state.force_hierarchy = normalized == "hierarchy";
+                arena.set_source_shape_type(slot, kind.type_name());
+            }
+        }
+        if let Some(columns) = self.sql_columns {
+            arena.set_source_num_columns(
+                slot,
+                i64::try_from(columns).expect("validated column count"),
+            );
         }
 
         let icon = self

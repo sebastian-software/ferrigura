@@ -163,3 +163,56 @@ fn even_seed_falls_back_to_ordinary_initialization_across_nears() {
         [(4, 4), (1, 1), (0, 0), (-1, 0)]
     );
 }
+
+#[test]
+fn source_node_majority_target_counts_only_directed_incidence() {
+    use super::{is_majority_target, placement_adjacency};
+
+    let mut graph = Graph {
+        direction: None,
+        nodes: (0..5)
+            .map(|node| crate::Node {
+                id: format!("node{node}"),
+                parent_id: None,
+                direction: None,
+                is_group: false,
+                shape: "rect".into(),
+                width: 10.0,
+                height: 10.0,
+                label: String::new(),
+                label_width: 0.0,
+                label_height: 0.0,
+            })
+            .collect(),
+        edges: Vec::new(),
+    };
+    let edge = |from, to, source_arrow, target_arrow| crate::Edge {
+        id: format!("edge{from}{to}"),
+        source: format!("node{from}"),
+        target: format!("node{to}"),
+        source_arrow,
+        target_arrow,
+        label: String::new(),
+        label_width: 0.0,
+        label_height: 0.0,
+    };
+
+    let mut observed = Vec::new();
+    for (new, checked) in [
+        (vec![edge(0, 1, false, true)], [0, 1]),
+        (vec![edge(1, 2, false, false)], [1, 2]),
+        (
+            vec![edge(3, 2, true, true), edge(4, 2, false, true)],
+            [2, 3],
+        ),
+    ] {
+        graph.edges.extend(new);
+        let nodes = placement_adjacency(&graph).unwrap();
+        observed.extend(checked.map(|node| is_majority_target(&nodes[node])));
+    }
+    assert_eq!(observed, [false, true, true, false, true, false]);
+    println!(
+        "TALA_NODE_CONTRACT {}",
+        serde_json::json!(["majority target", observed])
+    );
+}

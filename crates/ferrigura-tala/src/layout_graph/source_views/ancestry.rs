@@ -26,6 +26,30 @@ impl GraphArena {
         a
     }
 
+    pub(crate) fn source_has_leaky_edge(&self, node: usize) -> bool {
+        let state = &self.node_state[node];
+        if !state.is_container {
+            return false;
+        }
+        self.nested_postorder(node)
+            .into_iter()
+            .filter(|&child| child != node)
+            .any(|child| {
+                self.ordered_graph.nodes[child]
+                    .incident_edges
+                    .iter()
+                    .any(|&edge| {
+                        let edge = &self.ordered_graph.edges[edge];
+                        let other = if edge.from == child {
+                            edge.to
+                        } else {
+                            edge.from
+                        };
+                        !self.is_descendant_of(other, node)
+                    })
+            })
+    }
+
     pub(crate) fn nested_postorder(&self, start: usize) -> Vec<usize> {
         let mut result = Vec::new();
         let mut pending = vec![(start, false)];

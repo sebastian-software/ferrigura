@@ -10,7 +10,7 @@ use crate::layout_graph::source_views::{
     SourceEdgeAbduction, TreeId, TreeView,
 };
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkGuard};
-use crate::ovg_seed::{D2ShapeKind, flat_search::Appearance};
+use crate::ovg_seed::flat_search::Appearance;
 use crate::{
     Point,
     layout_graph::{Label, LayoutEdge, LayoutGraph, LayoutNode, Shape, leaf_clusters::Arrangement},
@@ -118,8 +118,6 @@ impl<'w, 'c> Decoder<'w, 'c> {
         }
         let slot = self.arena.ordered_graph.nodes.len();
         let owner = owned.then(|| self.arena.root());
-        let kind = D2ShapeKind::from_type_name(&node.shape_type);
-        let shape = Shape::from(kind.unwrap_or(D2ShapeKind::Square));
         let label = self.label(node.label.as_ref())?;
         let icon = if let Some(icon) = &node.icon {
             self.work.step()?;
@@ -135,7 +133,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
             children: Vec::new(),
             incident_edges: Vec::new(),
             direction: None,
-            shape,
+            shape: Shape::Square,
             width: node.width,
             height: node.height,
             label,
@@ -149,18 +147,11 @@ impl<'w, 'c> Decoder<'w, 'c> {
             },
         });
         let font_size = node.font_size.and_then(|font| i32::try_from(font).ok());
-        let table = kind == Some(D2ShapeKind::Table);
-        let columns = table
-            .then_some(node.num_columns)
-            .and_then(|count| usize::try_from(count).ok());
         self.arena.node_state.push(NodeState {
             graph: owner,
             top_left: node.top_left.map(Into::into),
             font_size,
-            table_columns: columns.unwrap_or_default(),
-            source_shape: kind,
-            is_sequence_step: kind == Some(D2ShapeKind::Step),
-            source_shape_is_unset: node.shape_type.is_empty() || kind.is_none(),
+            source_shape_is_unset: true,
             invisible: node.is_invisible,
             force_hierarchy: node.force_hierarchy,
             step_paint: node.step_paint.map(|paint| {
@@ -180,14 +171,13 @@ impl<'w, 'c> Decoder<'w, 'c> {
         let metadata = NodeMetadata {
             explicit_empty_d2_id: node.d2_id.as_ref().is_some_and(String::is_empty),
             raw_font_size: node.font_size.filter(|_| font_size.is_none()),
-            raw_columns: (table && columns.is_none()).then_some(node.num_columns),
+            ..NodeMetadata::default()
         };
-        if metadata.explicit_empty_d2_id
-            || metadata.raw_font_size.is_some()
-            || metadata.raw_columns.is_some()
-        {
+        if metadata.explicit_empty_d2_id || metadata.raw_font_size.is_some() {
             self.arena.graph_json_metadata.nodes.insert(slot, metadata);
         }
+        self.arena.set_source_shape_type(slot, &node.shape_type);
+        self.arena.set_source_num_columns(slot, node.num_columns);
         self.nodes.insert(node.id, slot);
         Ok(slot)
     }

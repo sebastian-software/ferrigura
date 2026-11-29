@@ -494,9 +494,7 @@ impl CloneProjection<'_> {
 
     fn order(&self, nodes: impl Iterator<Item = Option<usize>>) -> Vec<Option<usize>> {
         let mut nodes: Vec<_> = nodes.collect();
-        nodes.sort_unstable_by_key(|node| {
-            node.map_or(0, |node| self.source.ordered_graph.nodes[node].id)
-        });
+        self.source.sort_source_nodes_by_id(&mut nodes);
         nodes
     }
 

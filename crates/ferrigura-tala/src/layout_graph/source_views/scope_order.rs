@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Source: pinned D2 TALA b463ea5, internal/layoutgraph/graph.go.
+// Source: pinned D2 TALA b463ea5, internal/layoutgraph/{graph,node}.go.
 
 use super::{GraphArena, ViewId};
 
@@ -10,6 +10,14 @@ pub(crate) enum ContainerWalkEvent {
 }
 
 impl GraphArena {
+    pub(super) fn sort_source_nodes_by_id(&self, nodes: &mut [Option<usize>]) {
+        if nodes.len() < 2 {
+            return;
+        }
+        let id = |node: Option<usize>| node.map_or(0, |slot| self.ordered_graph.nodes[slot].id);
+        crate::go_sort::sort(nodes, |a, b| id(a) < id(b));
+    }
+
     /// Lists owned containers in reverse depth-first order, excluding the root.
     /// The upstream guarded and unbounded walkers share this traversal.
     pub(crate) fn container_rdfs_order<E>(

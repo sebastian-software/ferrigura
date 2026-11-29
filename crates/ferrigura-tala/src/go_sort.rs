@@ -6,18 +6,18 @@ mod stable;
 pub(crate) use stable::stable_sort_by;
 
 // Routing bundles and cluster members retain Go's equal-key permutation.
-pub(crate) fn sort(entries: &mut [usize], less: impl Fn(usize, usize) -> bool) {
+pub(crate) fn sort<T: Copy>(entries: &mut [T], less: impl Fn(T, T) -> bool) {
     let end = entries.len();
     let limit = usize::BITS - end.leading_zeros();
     pdqsort(entries, 0, end, limit, &less);
 }
 
-fn pdqsort(
-    entries: &mut [usize],
+fn pdqsort<T: Copy>(
+    entries: &mut [T],
     mut start: usize,
     mut end: usize,
     mut limit: u32,
-    less: &impl Fn(usize, usize) -> bool,
+    less: &impl Fn(T, T) -> bool,
 ) {
     let mut balanced = true;
     let mut partitioned = true;
@@ -70,11 +70,11 @@ fn pdqsort(
     }
 }
 
-fn choose_pivot(
-    entries: &[usize],
+fn choose_pivot<T: Copy>(
+    entries: &[T],
     start: usize,
     end: usize,
-    less: &impl Fn(usize, usize) -> bool,
+    less: &impl Fn(T, T) -> bool,
 ) -> (usize, usize) {
     let length = end - start;
     let mut swaps = 0;
@@ -100,11 +100,11 @@ fn choose_pivot(
     (median(a, b, c), swaps)
 }
 
-fn partial_insertion(
-    entries: &mut [usize],
+fn partial_insertion<T: Copy>(
+    entries: &mut [T],
     start: usize,
     end: usize,
-    less: &impl Fn(usize, usize) -> bool,
+    less: &impl Fn(T, T) -> bool,
 ) -> bool {
     let mut index = start + 1;
     for _ in 0..5 {
@@ -139,12 +139,12 @@ fn partial_insertion(
     false
 }
 
-fn partition(
-    entries: &mut [usize],
+fn partition<T: Copy>(
+    entries: &mut [T],
     start: usize,
     end: usize,
     pivot: usize,
-    less: &impl Fn(usize, usize) -> bool,
+    less: &impl Fn(T, T) -> bool,
 ) -> (usize, bool) {
     entries.swap(start, pivot);
     let mut left = start + 1;
@@ -169,12 +169,12 @@ fn partition(
     (right, untouched)
 }
 
-fn partition_equal(
-    entries: &mut [usize],
+fn partition_equal<T: Copy>(
+    entries: &mut [T],
     start: usize,
     end: usize,
     pivot: usize,
-    less: &impl Fn(usize, usize) -> bool,
+    less: &impl Fn(T, T) -> bool,
 ) -> usize {
     entries.swap(start, pivot);
     let mut left = start + 1;
@@ -195,7 +195,7 @@ fn partition_equal(
     }
 }
 
-fn scatter(entries: &mut [usize]) {
+fn scatter<T: Copy>(entries: &mut [T]) {
     let len = entries.len();
     let mut random = len as u64;
     let mask = (1 << (usize::BITS - len.leading_zeros())) - 1;
@@ -209,8 +209,8 @@ fn scatter(entries: &mut [usize]) {
     }
 }
 
-fn heapsort(entries: &mut [usize], less: &impl Fn(usize, usize) -> bool) {
-    fn sift_down(entries: &mut [usize], mut root: usize, less: &impl Fn(usize, usize) -> bool) {
+fn heapsort<T: Copy>(entries: &mut [T], less: &impl Fn(T, T) -> bool) {
+    fn sift_down<T: Copy>(entries: &mut [T], mut root: usize, less: &impl Fn(T, T) -> bool) {
         while let Some(&left) = entries.get(root * 2 + 1) {
             let mut child = root * 2 + 1;
             if entries

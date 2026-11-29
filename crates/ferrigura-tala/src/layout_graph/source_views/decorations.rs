@@ -10,6 +10,30 @@ pub(crate) const MAX_ICON_SIZE: f64 = 64.0;
 pub(crate) const INSIDE_MIDDLE_CENTER: i8 = 17;
 
 impl GraphArena {
+    /// Replaces the shape bound to a node's existing box when Go recognizes the type.
+    pub(in crate::layout_graph) fn set_source_shape_type(&mut self, node: usize, name: &str) {
+        let Some(kind) = D2ShapeKind::from_type_name(name) else {
+            return;
+        };
+        self.ordered_graph.nodes[node].shape = kind.into();
+        let state = &mut self.node_state[node];
+        state.source_shape = Some(kind);
+        state.source_shape_is_unset = name.is_empty();
+        state.is_sequence_step = kind == D2ShapeKind::Step;
+        state.table_columns = 0;
+        self.graph_json_metadata.set_raw_columns(node, None);
+    }
+
+    /// Row-specific ports are owned by the current table shape.
+    pub(in crate::layout_graph) fn set_source_num_columns(&mut self, node: usize, columns: i64) {
+        if self.source_shape_kind(node) == D2ShapeKind::Table {
+            let count = usize::try_from(columns).ok();
+            self.node_state[node].table_columns = count.unwrap_or_default();
+            self.graph_json_metadata
+                .set_raw_columns(node, count.is_none().then_some(columns));
+        }
+    }
+
     pub(crate) fn source_shape_kind(&self, node: usize) -> D2ShapeKind {
         self.node_state[node].source_shape.unwrap_or_else(|| {
             match self.ordered_graph.nodes[node].shape {

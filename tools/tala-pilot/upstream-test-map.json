@@ -1199,6 +1199,21 @@
   "internal/layoutgraph/node_graph_ownership_test.go#TestSnapshotNodeGraphOwnershipCoversRuntimeTopology": [
     "layout_graph::source_views::snapshot::ownership::tests::captures_exact_owner_for_every_runtime_topology_reference"
   ],
+  "internal/layoutgraph/node_test.go#TestHasLeakyEdge": [
+    "layout_graph::source_views::tests::node_contracts::source_node_leaky_edges_follow_nested_container_membership"
+  ],
+  "internal/layoutgraph/node_test.go#TestIsMajorityTarget": [
+    "initialize::tests::source_node_majority_target_counts_only_directed_incidence"
+  ],
+  "internal/layoutgraph/node_test.go#TestSetNumColumns": [
+    "layout_graph::source_views::tests::node_contracts::source_node_num_columns_are_ignorable_outside_table_shapes"
+  ],
+  "internal/layoutgraph/node_test.go#TestSetShapeUnknownPreservesShape": [
+    "layout_graph::source_views::tests::node_contracts::source_unknown_shape_preserves_the_existing_shape_and_box"
+  ],
+  "internal/layoutgraph/node_test.go#TestSortNodesByIDPreservesShortSlices": [
+    "layout_graph::source_views::tests::node_contracts::source_node_sort_preserves_short_slice_storage_and_nil_order"
+  ],
   "internal/layoutgraph/node_test.go#TestAddNearIsSymmetricAndInitializesZeroValueNearMaps": [
     "layout_graph::reachability::tests::adding_nears_is_symmetric_idempotent_and_initializes_empty_storage"
   ],

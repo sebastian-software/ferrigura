@@ -425,3 +425,5 @@ fn split_wrapper_validates_source_graph_and_work_limits() {
     assert!(work.step().is_ok());
     assert_eq!(work.step().unwrap_err().kind, WorkErrorKind::Limit(2));
 }
+
+mod node_contracts;

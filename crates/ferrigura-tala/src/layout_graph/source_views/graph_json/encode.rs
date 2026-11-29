@@ -699,7 +699,7 @@ impl<'a> Serializer<'a, '_, '_> {
 
     fn tree_order(&self) -> Vec<Option<usize>> {
         let mut keys: Vec<_> = self.arena.trees(self.view).keys().copied().collect();
-        keys.sort_unstable_by_key(|&slot| self.node_id(slot));
+        self.arena.sort_source_nodes_by_id(&mut keys);
         keys
     }
 }

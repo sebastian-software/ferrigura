@@ -91,6 +91,20 @@ impl GraphArena {
 }
 
 impl RecordMetadata {
+    pub(super) fn set_raw_columns(&mut self, node: usize, value: Option<i64>) {
+        if let Some(metadata) = self.nodes.get_mut(&node) {
+            metadata.raw_columns = value;
+        } else if value.is_some() {
+            self.nodes.insert(
+                node,
+                NodeMetadata {
+                    raw_columns: value,
+                    ..NodeMetadata::default()
+                },
+            );
+        }
+    }
+
     pub(super) fn copy_node(&mut self, target: usize, source: &Self, slot: usize) {
         copy_metadata(&mut self.nodes, target, &source.nodes, slot);
     }

@@ -308,6 +308,16 @@ pub(crate) fn placed_neighbor_median(
     ))
 }
 
+fn is_majority_target(neighbors: &[Neighbor]) -> bool {
+    let mut balance = 0;
+    for neighbor in neighbors {
+        if neighbor.directed {
+            balance += if neighbor.incoming { 1 } else { -1 };
+        }
+    }
+    balance > 0
+}
+
 pub(crate) struct InitialCandidates<'a> {
     pub index: usize,
     pub neighbors: &'a [Neighbor],
@@ -331,16 +341,9 @@ impl InitialCandidates<'_> {
             occupied,
             direction,
         } = self;
-        let incoming = neighbors
-            .iter()
-            .filter(|neighbor| neighbor.incoming)
-            .count();
-        let outgoing = neighbors
-            .iter()
-            .filter(|neighbor| neighbor.directed && !neighbor.incoming)
-            .count();
+        let majority_target = is_majority_target(neighbors);
         let steps = |range: std::ops::RangeInclusive<i32>| {
-            if incoming > outgoing {
+            if majority_target {
                 range.rev().collect::<Vec<_>>()
             } else {
                 range.collect::<Vec<_>>()
