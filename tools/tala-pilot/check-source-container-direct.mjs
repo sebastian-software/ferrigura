@@ -32,7 +32,7 @@ try {
   const prefix = 'TALA_SOURCE_CONTAINER_DIRECT ';
   const cases = output.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
   assert.equal(cases.filter(({ input }) => !input.applyGeometry && !input.mirrorAxes).length, 19);
-  assert.equal(cases.filter(({ input }) => input.applyGeometry || input.mirrorAxes).length, 15);
+  assert.equal(cases.filter(({ input }) => input.applyGeometry || input.mirrorAxes).length, 17);
 
   for (const { name, input, expected } of cases) {
     const actual = JSON.parse(execFileSync(resolve(rust), ['--source-container-direct'], {

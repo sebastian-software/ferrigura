@@ -133,12 +133,7 @@ pub fn container_direct_checkpoint(
     };
     let position_children = |arena: &mut crate::layout_graph::source_views::GraphArena,
                              node: usize| {
-        // This unscoped observation covers leaf movements. See the source
-        // engine's Local callback for geometry of live container children.
-        if arena.node_state[node].is_container {
-            return Err(Error::UnsupportedGraph);
-        }
-        Ok(())
+        arena.position_container_children(node, true)
     };
     let result = (|| {
         if let Some(axes) = input.mirror_axes {

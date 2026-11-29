@@ -79,6 +79,9 @@ func TestPilotSourceContainerDirect(t *testing.T) {
 			if f.mirror != nil && (len(f.bodies) == 1 || len(f.bodies) == 130) {
 				width, height = 10, 10
 			}
+			if f.mirror != nil && b.active && containerSlots[index] {
+				width, height = 400, 200
+			}
 			node := layoutgraph.NewNode(layoutgraph.EntityID(index+1), width, height)
 			node.TopLeft = geo.NewPoint(b.x, b.y)
 			if b.fixed {
@@ -323,5 +326,9 @@ func TestPilotSourceContainerDirect(t *testing.T) {
 		}
 	}
 	run("mirror-cancel-during-reachability", fixture{bodies: wide, links: long, mirror: &both, cancelAt: 2})
+
+	wrapped := []body{{0, 0, nil, false, true}, {500, 0, nil, false, true}, {80, 95, &slot, false, false}, {130, 75, &slot, false, false}}
+	run("mirror-repositions-unreached-container-children", fixture{bodies: wrapped, links: []link{{0, 1, 2, false}}, mirror: &both})
+	run("mirror-repositions-reached-container-children", fixture{bodies: wrapped, links: []link{{0, 1, 2, false}, {2, 1, 0, false}}, mirror: &both})
 
 }
