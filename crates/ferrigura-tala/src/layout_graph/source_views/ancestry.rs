@@ -133,6 +133,24 @@ impl GraphArena {
             .any(|current| current == ancestor)
     }
 
+    pub(super) fn is_descendant_with_work(
+        &self,
+        mut node: Option<usize>,
+        ancestor: usize,
+        guard: &mut WorkGuard<'_>,
+    ) -> Result<bool, WorkError> {
+        loop {
+            guard.step()?;
+            let Some(slot) = node else {
+                return Ok(false);
+            };
+            if slot == ancestor {
+                return Ok(true);
+            }
+            node = self.ancestry_parent(slot);
+        }
+    }
+
     pub(super) fn ancestry_parent(&self, node: usize) -> Option<usize> {
         let state = &self.node_state[node];
         self.ordered_graph.nodes[node].parent.or_else(|| {

@@ -141,8 +141,8 @@ impl GraphArena {
                 (from == Some(child), to == Some(child))
             } else {
                 (
-                    self.is_near_descendant(from, child, guard)?,
-                    self.is_near_descendant(to, child, guard)?,
+                    self.is_descendant_with_work(from, child, guard)?,
+                    self.is_descendant_with_work(to, child, guard)?,
                 )
             };
             if owns_from {
@@ -163,24 +163,6 @@ impl GraphArena {
             self.sequence_records[sequence.0].vessel
         } else {
             Some(node)
-        }
-    }
-
-    fn is_near_descendant(
-        &self,
-        mut node: Option<usize>,
-        ancestor: usize,
-        guard: &mut WorkGuard<'_>,
-    ) -> Result<bool, WorkError> {
-        loop {
-            guard.step()?;
-            let Some(slot) = node else {
-                return Ok(false);
-            };
-            if slot == ancestor {
-                return Ok(true);
-            }
-            node = self.ancestry_parent(slot);
         }
     }
 

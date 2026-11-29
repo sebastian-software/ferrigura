@@ -31,14 +31,16 @@ try {
   ], { cwd: d2, encoding: 'utf8', maxBuffer: 24 * 1024 * 1024, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   const prefix = 'TALA_SOURCE_CONTAINER_DIRECT ';
   const cases = output.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-  assert.equal(cases.length, 19);
+  assert.equal(cases.filter(({ input }) => !input.applyGeometry && !input.mirrorAxes).length, 19);
+  assert.equal(cases.filter(({ input }) => input.applyGeometry || input.mirrorAxes).length, 15);
+
   for (const { name, input, expected } of cases) {
     const actual = JSON.parse(execFileSync(resolve(rust), ['--source-container-direct'], {
       input: JSON.stringify(input), encoding: 'utf8', timeout: 20_000,
     }));
     assert.deepEqual(actual, expected, name);
   }
-  console.log(`Matched ${cases.length} container Direct decisions, orientation preflight outcomes, and cancellation polls.`);
+  console.log(`Matched ${cases.length} container Direct decisions, applied mirrors, tree rollback, and cancellation polls.`);
 } finally {
   await rm(work, { recursive: true, force: true });
 }

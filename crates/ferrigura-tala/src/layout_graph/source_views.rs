@@ -43,6 +43,7 @@ mod preflight;
 mod snapshot;
 pub(crate) use snapshot::{NodeGraphOwnershipSnapshot, SnapshotError};
 mod ancestry;
+mod reachability;
 mod scope_order;
 mod split;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};

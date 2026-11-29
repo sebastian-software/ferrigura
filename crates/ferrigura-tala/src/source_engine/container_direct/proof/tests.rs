@@ -104,3 +104,59 @@ fn direct_direction_transforms_match_the_source_cases() {
         );
     }
 }
+
+fn mirrored_cases() -> Vec<Case> {
+    serde_json::from_str(include_str!("../testdata/mirrors.json")).unwrap()
+}
+
+#[test]
+fn source_mirror_geometry_and_atomicity_match_pinned_go() {
+    for case in mirrored_cases() {
+        let result = container_direct_checkpoint(case.input).unwrap();
+        assert_eq!(
+            serde_json::to_value(result).unwrap(),
+            case.expected,
+            "{}",
+            case.name
+        );
+    }
+}
+
+#[test]
+fn mirror_cancellation_during_reachability_precedes_mutation() {
+    let case = mirrored_cases()
+        .into_iter()
+        .find(|case| case.name == "mirror-cancel-during-reachability")
+        .unwrap();
+    let actual = serde_json::to_value(container_direct_checkpoint(case.input).unwrap()).unwrap();
+    let positions = actual["origins"].as_array().unwrap();
+    assert_eq!(actual["failure"], "cancelled");
+    assert_eq!(actual["polls"], 2);
+    assert_eq!(positions.len(), 130);
+    for (index, point) in positions.iter().enumerate() {
+        assert_eq!(point["x"].as_f64(), Some(index as f64 * 20.0));
+        assert_eq!(point["y"].as_f64(), Some(0.0));
+    }
+}
+
+#[test]
+fn mirror_cancellation_after_body_or_tree_mutation_restores_both() {
+    // For this graph Go's reachability and snapshot guards have four polls;
+    // poll 5 checks immediately after body mutation and poll 6 after the tree.
+    for poll in [5, 6] {
+        let name = format!("mirror-tree-cancellation-{poll}");
+        let case = mirrored_cases()
+            .into_iter()
+            .find(|case| case.name == name)
+            .unwrap();
+        let actual =
+            serde_json::to_value(container_direct_checkpoint(case.input).unwrap()).unwrap();
+        assert_eq!(actual["failure"], "cancelled");
+        assert_eq!(actual["polls"], poll);
+        assert_eq!(
+            actual["origins"],
+            serde_json::json!([{ "x":25.0, "y":40.0 }])
+        );
+        assert_eq!(actual["treeDirections"], serde_json::json!(["Right"]));
+    }
+}

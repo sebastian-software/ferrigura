@@ -15,7 +15,7 @@ use crate::limits::MAX_TOPOLOGY_DEPTH;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Graph, Node, NodeGeometry, Point};
 
-const MAX_NODES: usize = 10_000;
+pub(crate) const MAX_NODES: usize = 10_000;
 pub(crate) const MAX_EDGES: usize = 50_000;
 const MAX_MEASUREMENT: f64 = 1_000_000.0;
 const FIRST_SPILL_ID: i64 = 1 << 32;

@@ -836,6 +836,12 @@
   "internal/placement/dejitter_test.go#TestNoDejitter1": [
     "sizeless::dejitter::tests::preserve_jitter_when_both_nodes_have_tangent_edges"
   ],
+  "internal/placement/extracted_kernels_test.go#TestMirrorAxesMutationCancellationRestoresExactState": [
+    "source_engine::container_direct::proof::tests::mirror_cancellation_after_body_or_tree_mutation_restores_both"
+  ],
+  "internal/placement/extracted_kernels_test.go#TestMirrorAxesMidReachabilityCancellationReturnsBeforeMutation": [
+    "source_engine::container_direct::proof::tests::mirror_cancellation_during_reachability_precedes_mutation"
+  ],
   "internal/placement/extracted_kernels_test.go#TestEdgeDirectionCountsUseSemanticArrowEndpoints": [
     "source_engine::container_direct::proof::tests::direct_edge_votes_use_semantic_arrow_endpoints"
   ],
