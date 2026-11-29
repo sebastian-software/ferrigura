@@ -1,4 +1,7 @@
 {
+  "eval_order_source_test.go#TestNoEvaluationOrderHazards": {
+    "rustCompileFail": ["source_evaluation_order"]
+  },
   "adapter_test.go#TestLayoutRejectsNilContext": {
     "rustCompileFail": ["layout_context"]
   },

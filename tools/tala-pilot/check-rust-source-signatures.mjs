@@ -10,6 +10,23 @@ const sharedGraphExpected = /expected `&GraphArena`, found `Option<_>`/;
 const exclusiveGraphExpected = /expected `&mut GraphArena`, found `Option<_>`/;
 
 const cases = {
+  // These are the two stale backing patterns found by D2's Go source scan.
+  source_evaluation_order: [
+    {
+      owner: 'lib.rs',
+      valid: '{ arena.compute_cell_size(view); &arena.ordered_graph.nodes[0] }',
+      invalid: '&arena.ordered_graph.nodes[{ arena.compute_cell_size(view); 0 }]',
+      code: 'E0502',
+      reason: /cannot borrow .* as mutable because it is also borrowed as immutable/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: '{ arena.compute_cell_size(view); arena.ordered_graph.roots.push(0) }',
+      invalid: 'arena.ordered_graph.roots.push({ arena.compute_cell_size(view); 0 })',
+      code: 'E0499',
+      reason: /cannot borrow .* as mutable more than once at a time/,
+    },
+  ],
   source_label_context: [
     {
       owner: 'lib.rs',
@@ -72,7 +89,7 @@ export function verifySourceSignatures(root, names, build) {
       assert.equal(metadata.length, 1, `Expected the actual ${name} dependency metadata.`);
       return ['--extern', `${(rename ?? target).replaceAll('-', '_')}=${metadata[0]}`];
     });
-  function compile(kind) {
+  function compile(kind, selected = probes) {
     const callSites = [];
     for (const owner of owners) {
       const probeName = `signature-${owner}`;
@@ -83,7 +100,7 @@ export function verifySourceSignatures(root, names, build) {
         '#[allow(dead_code, unused_variables)]',
         "fn check(arena: &mut GraphArena, view: ViewId, work: &mut WorkGuard<'_>) {",
       ];
-      for (const probe of probes.filter((probe) => probe.owner === owner)) {
+      for (const probe of selected.filter((probe) => probe.owner === owner)) {
         callSites.push({ path, line: lines.length + 1, ...probe });
         lines.push(`    let _ = ${probe[kind]};`);
       }
@@ -103,19 +120,33 @@ export function verifySourceSignatures(root, names, build) {
 
   const positive = compile('valid');
   assert.equal(positive.status, 0, `Valid calls to the crate-private TALA entries did not compile:\n${positive.stderr}`);
-  const negative = compile('invalid');
-  assert.equal(negative.status, 1, `Expected all internal nil calls to fail by type:\n${negative.stderr}`);
-  const diagnostics = negative.stderr.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
-    .filter(({ level, code, spans }) => level === 'error' && (code || spans.length > 0));
-  assert.equal(diagnostics.length, probes.length, negative.stderr);
-  for (const { path, line, reason, invalid } of negative.callSites) {
-    const matching = diagnostics.filter(({ spans }) => spans.some((span) => (
-      span.is_primary && span.file_name === path && span.line_start === line
-    )));
-    assert.equal(matching.length, 1, `Missing exact type diagnostic for ${invalid}:\n${negative.stderr}`);
-    const [diagnostic] = matching;
-    assert.equal(diagnostic.code?.code, 'E0308', negative.stderr);
-    assert.match([diagnostic.message, ...diagnostic.spans.map(({ label }) => label)].join('\n'), reason, negative.stderr);
+  // A type error prevents rustc from reaching the borrow checker. Keep the
+  // rejection families separate so every original diagnostic is observed.
+  const families = new Map();
+  for (const probe of probes) {
+    const code = probe.code ?? 'E0308';
+    if (!families.has(code)) families.set(code, []);
+    families.get(code).push(probe);
   }
-  return { controls: probes.length, rejections: diagnostics.length };
+  let rejections = 0;
+  for (const [code, family] of families) {
+    const negative = compile('invalid', family);
+    assert.equal(negative.status, 1, `Expected invalid ${code} source probes to be rejected:
+${negative.stderr}`);
+    const diagnostics = negative.stderr.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
+      .filter(({ level, code, spans }) => level === 'error' && (code || spans.length > 0));
+    assert.equal(diagnostics.length, family.length, negative.stderr);
+    for (const { path, line, reason, invalid } of negative.callSites) {
+      const matching = diagnostics.filter(({ spans }) => spans.some((span) => (
+        span.is_primary && span.file_name === path && span.line_start === line
+      )));
+      assert.equal(matching.length, 1, `Missing exact diagnostic for ${invalid}:
+${negative.stderr}`);
+      const [diagnostic] = matching;
+      assert.equal(diagnostic.code?.code, code, negative.stderr);
+      assert.match([diagnostic.message, ...diagnostic.spans.map(({ label }) => label)].join('\n'), reason, negative.stderr);
+    }
+    rejections += diagnostics.length;
+  }
+  return { controls: probes.length, rejections };
 }
