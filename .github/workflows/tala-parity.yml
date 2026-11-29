@@ -117,6 +117,8 @@ jobs:
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-cleanup-groups.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-coordinate-stages.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare source snapshot work limits and cancellation with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:

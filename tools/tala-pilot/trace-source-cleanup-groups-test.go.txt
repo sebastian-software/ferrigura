@@ -2,15 +2,18 @@
 package grouping
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/rand"
 	"slices"
 	"sort"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 type cleanupFixture struct {
@@ -241,4 +244,71 @@ func TestPilotSourceCleanupGroups(t *testing.T) {
 		&layoutgraph.EdgeAbduction{Edge: one, OriginallyFrom: a, OriginallyTo: b})
 	f.group("sequence", steps, 0, []*layoutgraph.Node{s1, s2})
 	f.observe(t, "unplaced vessels preserve member positions and restore both ends of a former loop")
+}
+
+func TestPilotSourceSequenceDefiningEdges(t *testing.T) {
+	for _, test := range []struct {
+		name              string
+		reverse, parallel bool
+	}{
+		{name: "two authored steps justify omitting their consumed transition"},
+		{name: "reordered result record does not justify an omission", reverse: true},
+		{name: "parallel connectors are preserved", parallel: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := func() *cleanupFixture {
+				f := newCleanupFixture()
+				a := f.node(9, nil, nil, 60, 30, true)
+				b := f.node(44, nil, nil, 80, 30, true)
+				a.SetShape(shape.STEP_TYPE)
+				b.SetShape(shape.STEP_TYPE)
+				f.connect(123, a, b)
+				if test.parallel {
+					f.connect(101, a, b)
+				}
+				return f
+			}
+			original, result := fixture(), fixture()
+			const seed int64 = 1
+			if err := AddSequences(context.Background(), result.graph, rand.New(rand.NewSource(seed))); err != nil {
+				t.Fatal(err)
+			}
+			Cleanup(result.graph)
+			if test.reverse {
+				vessels := result.graph.SequenceOrder()
+				if len(vessels) != 1 {
+					t.Fatalf("expected one source sequence, got %d", len(vessels))
+				}
+				slices.Reverse(result.graph.Sequences[vessels[0]].Nodes)
+			}
+			omitted, err := SequenceDefiningEdges(context.Background(), original.graph, result.graph)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids := make([]int64, 0, len(omitted))
+			for id := range omitted {
+				ids = append(ids, id)
+			}
+			slices.Sort(ids)
+			nodes := []any{}
+			for _, node := range original.nodes {
+				nodes = append(nodes, map[string]any{
+					"id": node.ID, "width": node.Width, "height": node.Height, "fixed": false, "active": true,
+					"ownsGraph": true, "isContainer": false, "table": false, "forceHierarchy": false, "nears": []int{},
+				})
+			}
+			input := map[string]any{
+				"graph": map[string]any{
+					"nodes": nodes, "edges": original.edges, "containers": [][2]any{{nil, []int64{9, 44}}},
+					"sequences": []any{}, "rootHierarchy": false, "extractOnly": false,
+				},
+				"step_slots": []int{0, 1}, "seed": seed, "change_result_order": test.reverse,
+			}
+			data, err := json.Marshal(map[string]any{"name": test.name, "input": input, "expected": ids})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Println("TALA_SOURCE_SEQUENCE_DEFINING " + string(data))
+		})
+	}
 }

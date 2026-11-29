@@ -157,6 +157,110 @@ fn presentations(arena: &GraphArena, steps: &[usize]) -> Vec<StepPresentation> {
         .collect()
 }
 
+pub(crate) fn sequence_defining_edges(
+    original: &GraphArena,
+    result: &GraphArena,
+    cancellation: Cancellation<'_>,
+) -> Result<HashSet<i64>, Error> {
+    let view = original.root();
+    let result_view = result.root();
+    original
+        .validate_source_view(view, cancellation, "GetSequenceDefiningEdges")
+        .map_err(|error| error.into_layout_error())?;
+    let mut edges = HashSet::new();
+    if result.sequences(result_view).is_empty() {
+        return if cancellation.reason().is_some() {
+            Err(Error::Cancelled)
+        } else {
+            Ok(edges)
+        };
+    }
+    let mut work = WorkGuard::new(
+        cancellation,
+        "GetSequenceDefiningEdges",
+        MAX_ENGINE_WORK_UNITS,
+    )
+    .map_err(WorkError::into_layout_error)?;
+    let containers = original.container_rdfs_order(view, None, || tick(&mut work))?;
+    let mut active = HashSet::with_capacity(original.view(view).nodes.len());
+    for &node in &original.view(view).nodes {
+        tick(&mut work)?;
+        active.insert(node);
+    }
+    let mut result_nodes = HashMap::with_capacity(result.view(result_view).nodes.len());
+    for &node in &result.view(result_view).nodes {
+        tick(&mut work)?;
+        let measured = result
+            .ordered_graph
+            .nodes
+            .get(node)
+            .ok_or(Error::InvalidGraph)?;
+        if result_nodes.insert(measured.id, node).is_some() {
+            return Err(Error::InvalidGraph);
+        }
+    }
+    let discovery = Discovery {
+        arena: original,
+        active: &active,
+    };
+    let fused = |steps: &[usize], work: &mut WorkGuard<'_>| -> Result<bool, Error> {
+        let actual_node = |slot| {
+            let node: &LayoutNode = &original.ordered_graph.nodes[slot];
+            result_nodes.get(&node.id).copied()
+        };
+        let Some(id) = actual_node(steps[0]).and_then(|node| result.node_state[node].sequence)
+        else {
+            return Ok(false);
+        };
+        let sequence = &result.sequence_records[id.0];
+        if sequence
+            .vessel
+            .and_then(|vessel| result.sequences(result_view).get(&vessel))
+            != Some(&id)
+            || sequence.owner != Some(result_view)
+            || sequence.nodes.len() != steps.len()
+        {
+            return Ok(false);
+        }
+        for (&step, &member) in steps.iter().zip(&sequence.nodes) {
+            tick(work)?;
+            if actual_node(step) != Some(member) || result.node_state[member].sequence != Some(id) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    for container in containers
+        .into_iter()
+        .map(Some)
+        .chain(std::iter::once(None))
+    {
+        tick(&mut work)?;
+        let sequences = identify_sequences(
+            &discovery,
+            children(original, view, container),
+            &mut work,
+            &fused,
+        )?;
+        for sequence in sequences {
+            for pair in sequence.windows(2) {
+                let mut connection = None;
+                for &slot in discovery.incidence(pair[0]) {
+                    tick(&mut work)?;
+                    let edge = &original.ordered_graph.edges[slot];
+                    if [edge.from, edge.to] == pair || [edge.to, edge.from] == pair {
+                        connection = Some(edge.id);
+                        break;
+                    }
+                }
+                edges.insert(connection.ok_or(Error::InvalidGraph)?);
+            }
+        }
+    }
+    work.finish().map_err(WorkError::into_layout_error)?;
+    Ok(edges)
+}
+
 struct Discovery<'a> {
     arena: &'a GraphArena,
     active: &'a HashSet<usize>,

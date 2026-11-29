@@ -20,7 +20,10 @@ use crate::ovg_seed::D2ShapeKind;
 use crate::placement::bounding_box_values;
 use crate::{Error, Graph, Point};
 
-pub use crate::layout_graph::source_views::{CleanupGroupsScenario, cleanup_groups_checkpoints};
+pub use crate::layout_graph::source_views::{
+    CleanupGroupsScenario, SequenceDefiningEdgesScenario, cleanup_groups_checkpoints,
+    sequence_defining_edges_checkpoints,
+};
 
 pub use crate::layout_graph::source_views::{
     SourceAlignScenario, SourceEquidistanceScenario, source_align_checkpoints,
@@ -251,6 +254,9 @@ impl pipeline::Workspace for SourceStartup {
                     self.arena
                         .source_equidistance(root, Cancellation::None, transactions)?;
             }
+            pipeline::Stage::CleanupStuff => self.arena.cleanup_source_groups(root)?,
+            pipeline::Stage::Rescale => self.arena.source_rescale(root),
+            pipeline::Stage::Normalize => self.arena.source_normalize(root)?,
             _ => return Err(Error::UnsupportedGraph),
         }
         Ok(())

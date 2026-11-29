@@ -16,4 +16,4 @@ mod stage;
 pub use presentation::{StepPaint, StepPresentation, compatible_step_geometry};
 
 pub use probe::{AddSequencesCapture, AddSequencesRequest, add_sequences_checkpoint};
-pub(crate) use stage::add_sequences;
+pub(crate) use stage::{add_sequences, sequence_defining_edges};

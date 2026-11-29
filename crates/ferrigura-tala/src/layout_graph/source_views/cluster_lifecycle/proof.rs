@@ -3,17 +3,70 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
+use crate::go_rand::GoRand;
 use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::source_sequences::{add_sequences, sequence_defining_edges};
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 use crate::layout_graph::source_views::{
     ClusterId, ClusterView, HerdAssignment, HerdId, SequenceId, SequenceView, SourceEdgeAbduction,
 };
+use crate::limits::Cancellation;
 
 #[derive(Deserialize)]
 pub struct CleanupGroupsScenario {
     graph: TreePreprocessInput,
     groups: Vec<Group>,
     herds: Vec<usize>,
+}
+
+#[derive(Deserialize)]
+pub struct SequenceDefiningEdgesScenario {
+    graph: TreePreprocessInput,
+    step_slots: Vec<usize>,
+    seed: i64,
+    change_result_order: bool,
+}
+
+/// Runs source sequence discovery and Cleanup before validating omitted transitions.
+/// # Errors
+/// Returns an error for malformed diagnostic graphs and sequence stages.
+pub fn sequence_defining_edges_checkpoints(
+    cases: Vec<SequenceDefiningEdgesScenario>,
+) -> Result<Vec<Vec<i64>>, Error> {
+    cases.into_iter().map(observe_defining_edges).collect()
+}
+
+fn observe_defining_edges(input: SequenceDefiningEdgesScenario) -> Result<Vec<i64>, Error> {
+    let fixture = || {
+        let mut arena = source_fixture(&input.graph)?;
+        for &slot in &input.step_slots {
+            arena
+                .node_state
+                .get_mut(slot)
+                .ok_or(Error::InvalidGraph)?
+                .is_sequence_step = true;
+        }
+        Ok::<_, Error>(arena)
+    };
+    let original = fixture()?;
+    let mut result = fixture()?;
+    let root = result.root();
+    let mut rng = GoRand::new(input.seed);
+    add_sequences(&mut result, root, &mut rng, Cancellation::None)?;
+    result.cleanup_source_groups(root)?;
+    if input.change_result_order {
+        let &sequence = result
+            .sequences(root)
+            .values()
+            .next()
+            .ok_or(Error::InvalidGraph)?;
+        result.sequence_records[sequence.0].nodes.reverse();
+    }
+    let mut edges: Vec<_> = sequence_defining_edges(&original, &result, Cancellation::None)?
+        .into_iter()
+        .collect();
+    edges.sort_unstable();
+    Ok(edges)
 }
 
 #[derive(Deserialize)]
