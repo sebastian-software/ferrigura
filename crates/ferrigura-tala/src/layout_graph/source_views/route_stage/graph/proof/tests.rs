@@ -62,6 +62,59 @@ fn source_route_graph_rejects_one_point_captions_before_bounding_boxes() {
 }
 
 #[test]
+fn source_route_graph_rejects_non_edge_label_positions_before_bounding_boxes() {
+    use crate::layout_graph::source_views::route_stage::graph::GraphRouteObservers;
+
+    let mut source = arena(2, &[[0, 1]]);
+    let root = source.root();
+    source.node_state[1].top_left.as_mut().unwrap().x = 100.0;
+    let points = vec![Point { x: 10.0, y: 5.0 }, Point { x: 100.0, y: 5.0 }];
+    source.edge_routes.insert(0, points.clone());
+    let graph =
+        GraphArena::marshal_source_graph(Some((&source, root)), Some(Cancellation::None)).unwrap();
+    for kind in ["label", "sourceArrowheadLabel", "targetArrowheadLabel"] {
+        let mut graph: Value = serde_json::from_slice(&graph).unwrap();
+        graph["edges"][0][kind] = serde_json::json!({
+            "Position": "OUTSIDE_LEFT_TOP",
+            "Width": 30.0,
+            "Height": 12.0,
+        });
+        let bytes = serde_json::to_vec(&graph).unwrap();
+        GraphArena::unmarshal_source_graph(&bytes, Some(&mut source), Some(Cancellation::None))
+            .unwrap();
+        let before =
+            GraphArena::marshal_source_graph(Some((&source, root)), Some(Cancellation::None))
+                .unwrap();
+        let backing = source.edge_routes[&0].as_ptr();
+        let mut complete = false;
+        assert_eq!(
+            source.route_source_graph_components(
+                root,
+                SourceGraphRoute {
+                    force_reroute: false,
+                    previously_completed: false
+                },
+                Cancellation::None,
+                GraphRouteObservers {
+                    routing_completed: Some(&mut || complete = true),
+                    ..GraphRouteObservers::default()
+                },
+            ),
+            Err(Error::InvalidGraph),
+            "{kind}",
+        );
+        assert!(!complete);
+        assert_eq!(source.edge_routes[&0], points);
+        assert_eq!(source.edge_routes[&0].as_ptr(), backing);
+        assert_eq!(
+            GraphArena::marshal_source_graph(Some((&source, root)), Some(Cancellation::None))
+                .unwrap(),
+            before,
+        );
+    }
+}
+
+#[test]
 fn source_route_graph_rejects_an_exhausted_aggregate_before_obstruction_discovery_finishes() {
     check_named("bounded obstruction scan shares the route guard");
 }

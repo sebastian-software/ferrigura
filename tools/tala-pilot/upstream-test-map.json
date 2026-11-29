@@ -178,6 +178,9 @@
   "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageRejectsGraphEdgeEndpointOutsideNodesBeforeFastPath": [
     "layout_graph::source_views::route_stage::graph::proof::tests::source_route_graph_rejects_endpoints_outside_root_before_fast_path"
   ],
+  "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageRejectsNonEdgeLabelPositionsBeforeBoundingBox": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::source_route_graph_rejects_non_edge_label_positions_before_bounding_boxes"
+  ],
   "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageRejectsOnePointLabeledRouteBeforeBoundingBox": [
     "layout_graph::source_views::route_stage::graph::proof::tests::source_route_graph_rejects_one_point_captions_before_bounding_boxes"
   ],

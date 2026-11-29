@@ -223,8 +223,9 @@ impl GraphArena {
             if points.is_some_and(|points| points.len() == 1) {
                 return Err(Error::InvalidGraph);
             }
-            // Edge and endpoint label positions are represented by typed Rust
-            // anchors. Invalid Go integer positions have no arena equivalent.
+            if self.graph_json_metadata.has_non_edge_label_position(edge) {
+                return Err(Error::InvalidGraph);
+            }
             validate_node(self, edge_body.from, &mut nodes, guard)?;
             validate_node(self, edge_body.to, &mut nodes, guard)?;
             if let Some(points) = points {

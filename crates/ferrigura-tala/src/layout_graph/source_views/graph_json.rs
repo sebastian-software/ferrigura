@@ -85,6 +85,16 @@ impl RecordMetadata {
         );
     }
 
+    pub(super) fn has_non_edge_label_position(&self, edge: usize) -> bool {
+        self.edges.get(&edge).is_some_and(|record| {
+            record.unsupported_label_position != 0
+                || record
+                    .endpoint_positions
+                    .iter()
+                    .any(|&position| position != 0 && wire::edge_anchor(position).is_none())
+        })
+    }
+
     pub(super) fn null_route_points(&self, edge: usize) -> Option<&HashSet<usize>> {
         self.edges
             .get(&edge)
