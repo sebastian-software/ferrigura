@@ -213,3 +213,5 @@ fn reset_retires_vessels_and_keeps_survivor_and_incidence_order() {
 }
 
 mod reset_projection;
+
+mod reset_raw;

@@ -709,6 +709,9 @@
   "internal/grouping/join_atomicity_test.go#TestJoinGuardedAPIsRejectNilWorkGuard": {
     "rustCompileFail": ["source_join_guarded_inputs"]
   },
+  "internal/grouping/lifecycle_reset_test.go#TestResetClustersBulkFilterBranches": [
+    "layout_graph::source_views::cluster_lifecycle::tests::reset_raw::source_reset_clusters_legacy_bulk_filter_branches"
+  ],
   "internal/grouping/lifecycle_reset_test.go#TestResetClustersMatchesLegacyRelayoutState": [
     "layout_graph::source_views::cluster_lifecycle::relayout::tests::reset_clusters_matches_legacy_relayout_state"
   ],
@@ -716,6 +719,9 @@
     "rust": ["layout_graph::source_views::cluster_lifecycle::tests::reset_projection::source_reset_clusters_matches_the_present_legacy_objects"],
     "rustCompileFail": ["source_reset_cluster_presence", "source_container_child_presence"]
   },
+  "internal/grouping/lifecycle_reset_test.go#TestResetClustersSingleEntryEdgeCases": [
+    "layout_graph::source_views::cluster_lifecycle::tests::reset_raw::source_reset_clusters_legacy_single_entry_edge_cases"
+  ],
   "internal/grouping/resource_test.go#TestAddSequencesMidLoopCancellationRestoresRememberedTopology": [
     "layout_graph::source_sequences::stage::tests::guard_tests::add_sequences_mid_loop_cancellation_restores_remembered_topology"
   ],

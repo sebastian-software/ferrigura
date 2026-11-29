@@ -22,12 +22,53 @@ func observeResetPreflight(t *testing.T, name string, graph *layoutgraph.Graph) 
 	fmt.Printf("TALA_SOURCE_RESET_PREFLIGHT %s\n", record)
 }
 
+type resetBacking struct {
+	nodes      []*layoutgraph.Node
+	containers [][]*layoutgraph.Node
+}
+
+func captureResetBacking(graph *layoutgraph.Graph, containers []*layoutgraph.Node) resetBacking {
+	before := resetBacking{nodes: graph.Nodes, containers: make([][]*layoutgraph.Node, len(containers))}
+	for i, container := range containers {
+		before.containers[i] = graph.Containers[container]
+	}
+	return before
+}
+
+func sameResetBacking(before, after []*layoutgraph.Node) bool {
+	if cap(before) != cap(after) {
+		return false
+	}
+	return cap(before) == 0 || &before[:cap(before)][0] == &after[:cap(after)][0]
+}
+
 func observeResetProjection(name string, graph *layoutgraph.Graph, nodes, containers []*layoutgraph.Node) {
-	ids := func(nodes []*layoutgraph.Node) []int64 {
-		out := make([]int64, 0, len(nodes))
+	printResetState("TALA_SOURCE_RESET_PROJECTION ", resetTopology(name, graph, nodes, containers, false))
+}
+
+func observeRawReset(name string, graph *layoutgraph.Graph, nodes, containers []*layoutgraph.Node, before resetBacking) {
+	childrenBacking := make([]bool, len(containers))
+	for i, container := range containers {
+		childrenBacking[i] = sameResetBacking(before.containers[i], graph.Containers[container])
+	}
+	record := resetTopology(name, graph, nodes, containers, true)
+	record = append(record, sameResetBacking(before.nodes, graph.Nodes), childrenBacking)
+	printResetState("TALA_SOURCE_RESET_RAW ", record)
+}
+
+func resetTopology(name string, graph *layoutgraph.Graph, nodes, containers []*layoutgraph.Node, raw bool) []any {
+	id := func(node *layoutgraph.Node) *int64 {
+		if node == nil {
+			return nil
+		}
+		value := int64(node.ID)
+		return &value
+	}
+	ids := func(nodes []*layoutgraph.Node) []*int64 {
+		out := make([]*int64, 0, len(nodes))
 		for _, node := range nodes {
-			if node != nil {
-				out = append(out, int64(node.ID))
+			if node != nil || raw {
+				out = append(out, id(node))
 			}
 		}
 		return out
@@ -38,27 +79,35 @@ func observeResetProjection(name string, graph *layoutgraph.Graph, nodes, contai
 	}
 	states := make([]any, 0, len(nodes))
 	for _, node := range nodes {
-		var parent *int64
-		if node.Container != nil {
-			id := int64(node.Container.ID)
-			parent = &id
-		}
-		nearIDs := make([]int64, 0, len(node.Nears))
+		nearIDs := make([]*int64, 0, len(node.Nears))
 		for near := range node.Nears {
-			if near != nil {
-				nearIDs = append(nearIDs, int64(near.ID))
+			if near != nil || raw {
+				nearIDs = append(nearIDs, id(near))
 			}
 		}
-		sort.Slice(nearIDs, func(i, j int) bool { return nearIDs[i] < nearIDs[j] })
-		states = append(states, []any{node.ID, node.Graph == graph, parent, node.IsClusterVessel(), node.Cluster != nil, nearIDs})
+		sort.Slice(nearIDs, func(i, j int) bool {
+			if nearIDs[i] == nil || nearIDs[j] == nil {
+				return nearIDs[i] == nil && nearIDs[j] != nil
+			}
+			return *nearIDs[i] < *nearIDs[j]
+		})
+		state := []any{node.ID, node.Graph == graph, id(node.Container), node.IsClusterVessel(), node.Cluster != nil, nearIDs}
+		if raw {
+			state = append(state, node.Nears != nil)
+		}
+		states = append(states, state)
 	}
 	ends := make([][2]int64, 0, len(graph.Edges))
 	for _, edge := range graph.Edges {
 		ends = append(ends, [2]int64{int64(edge.From.ID), int64(edge.To.ID)})
 	}
-	record, err := json.Marshal([]any{name, ids(graph.Nodes), rows, states, ends, len(graph.Clusters)})
+	return []any{name, ids(graph.Nodes), rows, states, ends, len(graph.Clusters)}
+}
+
+func printResetState(prefix string, state []any) {
+	record, err := json.Marshal(state)
 	if err != nil {
 		panic(err)
 	}
-	fmt.Printf("TALA_SOURCE_RESET_PROJECTION %s\n", record)
+	fmt.Printf("%s%s\n", prefix, record)
 }

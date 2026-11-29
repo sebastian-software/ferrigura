@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/grouping/lifecycle.go.
 
-use super::{ClusterId, Endpoint, GraphArena, SourceEdgeAbduction, ViewId};
+use super::{ClusterId, Endpoint, GraphArena, NodeState, SourceEdgeAbduction, ViewId};
 use crate::Error;
 use crate::layout_graph::source_sequences::sequence_advance;
 
@@ -109,45 +109,67 @@ impl GraphArena {
     }
 
     pub(crate) fn reset_clusters(&mut self, view: ViewId) {
-        let entities = self.view(view).entities;
-        let clusters = self.tables.clusters.get(entities.clusters);
-        match clusters.len() {
-            0 => return,
+        let table = self.clusters(view);
+        let mut scope = ViewReset(view);
+        match table.len() {
+            0 => {}
             1 => {
-                let (&vessel, &cluster) = clusters.iter().next().expect("single cluster");
-                self.reset_cluster_members(vessel, cluster);
-                self.view_mut(view).nodes.retain(|&node| node != vessel);
-                for children in self.containers_mut(view).values_mut() {
-                    children.retain(|&child| child != vessel);
-                }
-                self.detach_cluster_vessel(vessel);
+                let (&vessel, &cluster) = table.iter().next().expect("single cluster");
+                self.reset_cluster_rows(std::iter::once((vessel, cluster)), &mut scope);
             }
             _ => {
-                let retiring: Vec<_> = clusters.iter().map(|(&vessel, &id)| (vessel, id)).collect();
-                for (vessel, cluster) in retiring {
-                    self.reset_cluster_members(vessel, cluster);
-                    self.detach_cluster_vessel(vessel);
-                }
-                let clusters = self.tables.clusters.get(entities.clusters);
-                // The owner check keeps ordinary survivors off the cluster table.
-                let survives = |slot: &usize| {
-                    self.node_state[*slot].graph.is_some() || !clusters.contains_key(slot)
-                };
-                self.views[view.0].nodes.retain(survives);
-                for children in self
-                    .tables
-                    .containers
-                    .get_mut(entities.containers)
-                    .values_mut()
-                {
-                    children.retain(survives);
-                }
+                let rows: Vec<_> = table.iter().map(|(&vessel, &id)| (vessel, id)).collect();
+                self.reset_cluster_rows(rows.into_iter(), &mut scope);
             }
         }
-        self.tables.clusters.get_mut(entities.clusters).clear();
     }
 
-    fn reset_cluster_members(&mut self, vessel: usize, cluster: ClusterId) {
+    fn reset_cluster_rows(
+        &mut self,
+        rows: impl ExactSizeIterator<Item = impl Into<ClusterResetRow>>,
+        scope: &mut impl ClusterResetScope,
+    ) {
+        let count = rows.len();
+        if count == 0 {
+            return;
+        }
+        let bulk = count > 1;
+        let mut retired = None;
+        for row in rows {
+            let ClusterResetRow { vessel, cluster } = row.into();
+            let Some(cluster) = cluster else {
+                continue;
+            };
+            self.reset_cluster_members(vessel, cluster, scope);
+            let Some(vessel) = vessel else {
+                continue;
+            };
+            let neighbors = std::mem::take(&mut self.node_state[vessel].nears);
+            for near in neighbors {
+                self.node_state[near].nears.remove(&vessel);
+            }
+            if bulk {
+                retired = Some(match retired {
+                    None => RetiredVessels::One(vessel),
+                    Some(_) => RetiredVessels::Multiple,
+                });
+            } else {
+                scope.filter(self, RetiredVessels::One(vessel));
+            }
+            self.detach_cluster_vessel(vessel);
+        }
+        if let Some(retired) = retired {
+            scope.filter(self, retired);
+        }
+        scope.clear_clusters(self);
+    }
+
+    fn reset_cluster_members(
+        &mut self,
+        vessel: Option<usize>,
+        cluster: ClusterId,
+        scope: &mut impl ClusterResetScope,
+    ) {
         for index in 0..self.cluster_records[cluster.0].abductions.len() {
             let abduction = self.cluster_records[cluster.0].abductions[index];
             if let Some(node) = abduction.original_from {
@@ -162,11 +184,11 @@ impl GraphArena {
             if member.cluster == Some(cluster) {
                 member.cluster = None;
             }
-            member.nears.remove(&vessel);
-        }
-        let neighbors = std::mem::take(&mut self.node_state[vessel].nears);
-        for near in neighbors {
-            self.node_state[near].nears.remove(&vessel);
+            if let Some(vessel) = vessel {
+                member.nears.remove(&vessel);
+            } else {
+                scope.remove_nil_near(node);
+            }
         }
     }
 
@@ -174,6 +196,74 @@ impl GraphArena {
         self.ordered_graph.nodes[vessel].parent = None;
         self.node_state[vessel].graph = None;
         self.node_state[vessel].is_cluster_vessel = false;
+    }
+}
+
+// The graph view installs only present keys and records. The reset operation
+// also defines how old raw rows behave before a graph enters guarded layout.
+struct ClusterResetRow {
+    vessel: Option<usize>,
+    cluster: Option<ClusterId>,
+}
+
+impl From<(usize, ClusterId)> for ClusterResetRow {
+    fn from((vessel, cluster): (usize, ClusterId)) -> Self {
+        Self {
+            vessel: Some(vessel),
+            cluster: Some(cluster),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum RetiredVessels {
+    One(usize),
+    Multiple,
+}
+
+impl RetiredVessels {
+    fn removes(self, node: usize, states: &[NodeState], has_record: impl FnOnce() -> bool) -> bool {
+        match self {
+            Self::One(vessel) => vessel == node,
+            // The owner check keeps ordinary survivors off the cluster table.
+            Self::Multiple => states[node].graph.is_none() && has_record(),
+        }
+    }
+}
+
+trait ClusterResetScope {
+    fn filter(&mut self, arena: &mut GraphArena, retired: RetiredVessels);
+    fn clear_clusters(&mut self, arena: &mut GraphArena);
+    fn remove_nil_near(&mut self, node: usize);
+}
+
+struct ViewReset(ViewId);
+
+impl ClusterResetScope for ViewReset {
+    fn filter(&mut self, arena: &mut GraphArena, retired: RetiredVessels) {
+        let view = self.0;
+        let entities = arena.view(view).entities;
+        let clusters = arena.tables.clusters.get(entities.clusters);
+        let states = &arena.node_state;
+        let survives =
+            |&node: &usize| !retired.removes(node, states, || clusters.contains_key(&node));
+        arena.views[view.0].nodes.retain(survives);
+        for children in arena
+            .tables
+            .containers
+            .get_mut(entities.containers)
+            .values_mut()
+        {
+            children.retain(survives);
+        }
+    }
+
+    fn clear_clusters(&mut self, arena: &mut GraphArena) {
+        arena.clusters_mut(self.0).clear();
+    }
+
+    fn remove_nil_near(&mut self, _node: usize) {
+        // Native Near sets contain only existing arena slots.
     }
 }
 

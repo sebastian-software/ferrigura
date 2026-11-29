@@ -28,11 +28,22 @@ const go = await observeSourceTest(checkout, {
         '\t\tif !slices.Equal(graph.Nodes, []*layoutgraph.Node{stale}) || stale.Graph != graph || !stale.IsClusterVessel() {',
         '\t\tobserveResetProjection("no entries", graph, []*layoutgraph.Node{stale}, nil)');
       const scenarios = [
-        'present legacy objects', 'one retired vessel', 'zero retired vessels', 'nil value', 'nil key',
+        ['present legacy objects'],
+        ['one retired vessel', 'ordinary, vessel, stale, root', 'root'],
+        ['zero retired vessels', 'ordinary, member, keep, stale, root', 'root'],
+        ['nil value', 'stale', ''],
+        ['nil key', 'ordinary, member, keep', ''],
       ];
       let next = 0;
-      source = source.replaceAll(/^([\t]+)ResetClusters\(graph\)$/gm, (call, indent) =>
-        `${indent}observeResetPreflight(t, "${scenarios[next++]}", graph)\n${call}`);
+      source = source.replaceAll(/^([\t]+)ResetClusters\(graph\)$/gm, (call, indent) => {
+        const [name, nodes, containers] = scenarios[next++];
+        const preflight = `${indent}observeResetPreflight(t, "${name}", graph)`;
+        if (nodes === undefined) return `${preflight}\n${call}`;
+        const keys = `[]*layoutgraph.Node{${containers}}`;
+        const capture = `${indent}beforeReset := captureResetBacking(graph, ${keys})`;
+        const observe = `${indent}observeRawReset("${name}", graph, []*layoutgraph.Node{${nodes}}, ${keys}, beforeReset)`;
+        return [preflight, capture, call, observe].join('\n');
+      });
       assert.equal(next, scenarios.length);
       return source;
     },
@@ -43,6 +54,8 @@ const native = [
   'source_reset_clusters_matches_the_present_legacy_objects',
   'source_reset_clusters_preserves_order_when_one_vessel_is_retired',
   'source_reset_clusters_without_entries_preserves_a_stale_marker',
+  'source_reset_clusters_legacy_bulk_filter_branches',
+  'source_reset_clusters_legacy_single_entry_edge_cases',
 ].flatMap((test) => execFileSync(
   resolve(nativeTests),
   [test, '--nocapture', '--test-threads=1'],
@@ -64,4 +77,7 @@ assert.deepEqual(observations(go, 'TALA_SOURCE_RESET_PREFLIGHT '), [
   ['nil value', 'TALA engine topology contains nil cluster record'],
   ['nil key', 'TALA engine topology contains nil cluster vessel key'],
 ]);
-console.log('Matched 3 ResetClusters projections and observed all 5 raw fixtures rejected before Go seed execution.');
+const raw = observations(go, 'TALA_SOURCE_RESET_RAW ');
+assert.equal(raw.length, 4);
+assert.deepEqual(observations(native, 'TALA_SOURCE_RESET_RAW '), raw);
+console.log('Matched 3 ResetClusters projections, 4 complete raw cases and 5 Go structural preflight refusals.');
