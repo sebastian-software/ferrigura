@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotSourcePainterCommands(t *testing.T) {
+	for _, fixture := range []struct {
+		name        string
+		targetArrow bool
+		route       geo.Route
+	}{
+		{
+			"repeated-controls", false,
+			geo.Route{geo.NewPoint(100, 45), geo.NewPoint(170.125, 25.75), geo.NewPoint(170.125, 25.75), geo.NewPoint(320, 45)},
+		},
+		{
+			"two-cubics-with-target-marker", true,
+			geo.Route{geo.NewPoint(100, 45), geo.NewPoint(125.375, 25.125), geo.NewPoint(170, 20), geo.NewPoint(200, 65),
+				geo.NewPoint(210, 75), geo.NewPoint(250, 45), geo.NewPoint(320, 45)},
+		},
+		{
+			"repeated-terminal-control", false,
+			geo.Route{geo.NewPoint(100, 45), geo.NewPoint(100, 45), geo.NewPoint(200, 115.625), geo.NewPoint(320, 45)},
+		},
+		{
+			"target-marker-with-zero-tangent", true,
+			geo.Route{geo.NewPoint(100, 45), geo.NewPoint(180, 115.625), geo.NewPoint(320, 45), geo.NewPoint(320, 45)},
+		},
+	} {
+		connection := d2target.BaseConnection()
+		connection.IsCurve = true
+		connection.Route = fixture.route
+		// This observer shares the Ferrigura marker offset when a marker is
+		// painted. The shape and styling of Mermaid markers are unchanged.
+		source, target := geo.NewPoint(0, 0), geo.NewPoint(0, 0)
+		if fixture.targetArrow && !fixture.route[len(fixture.route)-2].Equals(fixture.route[len(fixture.route)-1]) {
+			target.X = -4
+		}
+		commands := []any{}
+		for command := range connection.PathCommands(source, target) {
+			points := []float64{}
+			if command.Kind == 'C' {
+				points = append(points, command.Control1.X, command.Control1.Y, command.Control2.X, command.Control2.Y)
+			}
+			points = append(points, command.End.X, command.End.Y)
+			commands = append(commands, []any{string(command.Kind), points})
+		}
+		packet, err := json.Marshal(map[string]any{
+			"name": fixture.name, "targetArrow": fixture.targetArrow, "route": fixture.route, "commands": commands,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_PAINTER %s\n", packet)
+	}
+}

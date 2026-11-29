@@ -803,6 +803,29 @@ pub fn apply_marker_offsets(points: &[Point], start: &str, end: &str) -> Vec<Poi
     out
 }
 
+/// Writes a native route's explicit Bézier controls without interpolation.
+pub(super) fn cubic_route_path(points: &[Point]) -> Option<String> {
+    let (start, controls) = points.split_first()?;
+    let (cubics, remaining) = controls.as_chunks::<3>();
+    if cubics.is_empty() || !remaining.is_empty() {
+        return None;
+    }
+    let mut path = format!("M{},{}", js_number(start.x), js_number(start.y));
+    for [first, second, end] in cubics {
+        let _ = write!(
+            path,
+            "C{},{} {},{} {},{}",
+            js_number(first.x),
+            js_number(first.y),
+            js_number(second.x),
+            js_number(second.y),
+            js_number(end.x),
+            js_number(end.y),
+        );
+    }
+    Some(path)
+}
+
 /// `generateRoundedPath` in `edges.js` with the given radius: quadratic corners, written with
 /// full-precision number text. Fewer than two points give an empty string.
 #[must_use]
@@ -1456,6 +1479,21 @@ fn arc_length(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn explicit_cubic_routes_preserve_control_points_and_multiplicity() {
+        let points = [
+            Point::new(10.0, 20.0),
+            Point::new(10.5, 40.0),
+            Point::new(10.5, 40.0),
+            Point::new(50.0, 40.25),
+        ];
+        assert_eq!(
+            cubic_route_path(&points).as_deref(),
+            Some("M10,20C10.5,40 10.5,40 50,40.25"),
+        );
+        assert_eq!(cubic_route_path(&points[..3]), None);
+    }
+
     use super::*;
 
     fn p(x: f64, y: f64) -> Point {

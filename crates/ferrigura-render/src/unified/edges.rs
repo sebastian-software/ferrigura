@@ -19,8 +19,8 @@ use super::label::{self, Anchor, LabelLayout, LabelSpec};
 use super::line_jumps::{self, EdgeGeom, JUMP_RADIUS, JumpStyle, LineJumpConfig};
 use super::markers::{self, Kind};
 use super::path::{
-    Curve, PathGeometry, ROUNDED_RADIUS, apply_marker_offsets, curve_path, fix_corners,
-    generate_rounded_path, js_number, line_with_offset, marker_offset2, path_bounds,
+    Curve, PathGeometry, ROUNDED_RADIUS, apply_marker_offsets, cubic_route_path, curve_path,
+    fix_corners, generate_rounded_path, js_number, line_with_offset, marker_offset2, path_bounds,
 };
 use crate::RenderError;
 use crate::svg::escape;
@@ -335,6 +335,19 @@ fn path_data(edge: &Edge, curve_name: &str, radius: f64, design: bool) -> Option
         .filter(|p| !p.y.is_nan())
         .collect();
     let (start, end) = (&edge.arrow_type_start, &edge.arrow_type_end);
+    if edge.cubic_route {
+        let [first, second, ..] = line_data.as_slice() else {
+            return None;
+        };
+        let last = line_data.len() - 1;
+        let start = if first == second { "" } else { start };
+        let end = if line_data[last] == line_data[last - 1] {
+            ""
+        } else {
+            end
+        };
+        return cubic_route_path(&apply_marker_offsets(&line_data, start, end));
+    }
     if curve_name == "rounded" {
         // The default rendering turns every corner on the same radius.
         let line_data = if design {
@@ -521,7 +534,7 @@ pub(crate) fn prepare_paths(
         let indices: Vec<usize> = edges
             .iter()
             .enumerate()
-            .filter(|(_, edge)| edge.points.len() >= 2)
+            .filter(|(_, edge)| !edge.cubic_route && edge.points.len() >= 2)
             .map(|(index, _)| index)
             .collect();
         let geometries: Vec<EdgeGeom> = indices
