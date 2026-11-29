@@ -240,6 +240,8 @@ jobs:
           node tools/tala-pilot/check-source-compaction-cancellation.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-initial-reachability.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-near-owner.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-move-score-records.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-sizeless-center.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-gap-preflight.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-sized-swap.mjs --with-done .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-scoring-inline.mjs .tala-reference "$native_tests"
