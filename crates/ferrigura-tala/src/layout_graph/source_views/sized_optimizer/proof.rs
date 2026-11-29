@@ -296,7 +296,9 @@ mod tests {
                 "panicAtCancel": false,
             }))
             .unwrap();
-            let receipt = super::super::super::source_sizeless_pass_checkpoint(input).unwrap();
+            let receipt =
+                super::super::super::sizeless_optimizer::source_sizeless_pass_checkpoint(input)
+                    .unwrap();
             serde_json::to_value(receipt).unwrap()
         };
         let first = sizeless();

@@ -208,7 +208,7 @@ fn source_view_package(branch: &str) -> Option<Package> {
         "shape_fit" => Some(Geometry),
         "snapshot" => Some(LayoutGraph),
         "branch_slots" | "centered_branches" | "completed_result" | "root_polish"
-        | "step_adapter" | "tree_caption_tile" => Some(Adapter),
+        | "step_adapter" | "tree_caption_tile" | "proof_exports" => Some(Adapter),
         "compound_routes" | "engine_graph_assertions" => Some(Engine),
         "coordinate_stages" => Some(Placement),
         _ => None,

@@ -20,27 +20,16 @@ mod clone;
 pub(super) mod cluster_discovery;
 pub(super) mod cluster_formation;
 mod cluster_lifecycle;
-pub use cluster_lifecycle::{
-    CleanupGroupsScenario, SequenceDefiningEdgesScenario, cleanup_groups_checkpoints,
-    sequence_defining_edges_checkpoints, source_reset_clusters_relayout_checkpoints,
-};
 mod cluster_optimization;
-pub use cluster_optimization::proof::{
-    ClusterFlipScenario, ClusterFlipStageScenario, cluster_flip_checkpoints,
-    cluster_flip_stage_checkpoints,
-};
 mod container_padding;
 mod decorations;
 mod dejitter;
 mod edge_routes;
 mod edge_snapshot;
-pub use dejitter::proof::{SourceDejitterScenario, source_dejitter_checkpoints};
 mod frame_fit;
 mod gap_normalization;
 mod graph_json;
-pub use gap_normalization::proof::{SourceGapScenario, source_gap_checkpoints};
 pub(crate) use gap_normalization::{GapDirection, GapReduction};
-pub use graph_json::proof::source_graph_json_checkpoints;
 mod record_metadata;
 pub(crate) use record_metadata::source_edge_anchor;
 pub(in crate::layout_graph) use record_metadata::{
@@ -48,30 +37,20 @@ pub(in crate::layout_graph) use record_metadata::{
 };
 mod shape_fit;
 pub(crate) use decorations::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE};
-mod coordinate_stages;
-pub use coordinate_stages::proof::{
-    SourceCoordinateStageScenario, source_coordinate_stage_checkpoints,
-};
 mod combine;
-mod compound_routes;
-pub use compound_routes::{CompoundRoutesScenario, source_compound_routes_checkpoints};
 mod completed_result;
-pub use combine::proof::{CombineSubgraphScenario, combine_subgraph_checkpoints};
+mod compound_routes;
+mod coordinate_stages;
 pub(crate) use completed_result::SourceSeedResult;
-pub use completed_result::proof::{
-    SourceCompletedResultScenario, source_completed_result_checkpoints,
-};
 mod common_uncles;
 mod compaction;
 pub(crate) use compaction::{
     CompactionAxis, CompactionCost, CompactionPolicy, CompactionSchedule, CompactionScoreRequest,
     RegularCompaction, ScoreCompaction,
 };
-pub use compaction::{TransitionCompactionScenario, transition_compaction_checkpoint};
 mod distance_islands;
 mod equidistance;
 pub(crate) use clone::CloneError;
-pub use equidistance::proof::{SourceEquidistanceScenario, source_equidistance_checkpoints};
 mod hubs;
 pub(crate) mod join_islands;
 pub(crate) use hubs::AddHubsError;
@@ -85,50 +64,31 @@ mod optimizer_image;
 mod optimizer_snapshot;
 mod sized_optimizer;
 pub(crate) use sized_optimizer::{QuietSearchObservation, SizedPassOptions, SourceSizedOptimizer};
-pub use sized_optimizer::{
-    SourceSizedMatrixInput, SourceSizedPassInput, source_sized_memo_matrix,
-    source_sized_pass_checkpoint,
-};
 mod sizeless_optimizer;
 pub(crate) use optimizer_image::OptimizerGraphImage;
-pub use optimizer_snapshot::optimizer_mutation_checkpoints;
 pub(crate) use sizeless_optimizer::SourceSizelessOptimizer;
-pub use sizeless_optimizer::{SourceSizelessPassInput, source_sizeless_pass_checkpoint};
 mod overlap;
 pub(crate) use overlap::SourceNodeSpacing;
 mod packing;
 mod swap_nodes;
 pub(crate) use nears::AssignNearsError;
-pub use optimizer_geometry::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};
-pub use optimizer_geometry::{SourceUnoccupiedCase, source_unoccupied_checkpoints};
 pub(crate) use swap_nodes::{SWAP_NEIGHBORHOOD, SwapPositions};
 mod placement_nears;
 pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};
 mod inspection;
-pub use inspection::proof::{SourceInspectScenario, source_inspect_checkpoints};
 mod label_geometry;
 mod label_placement;
-pub use label_geometry::proof::{SourceLabelHostScenario, source_label_host_checkpoints};
-pub use label_placement::proof::{SourcePlaceLabelScenario, source_place_label_checkpoints};
 mod positioned_preflight;
-pub use positioned_preflight::proof::{
-    SourcePositionedPreflightScenario, source_positioned_preflight_checkpoints,
-};
 mod preflight;
-pub use scoring::{SourceScoreSweepInput, source_score_sweep_checkpoint};
+pub(crate) mod proof_exports;
 mod snapshot;
 use snapshot::placement_transaction::TransactionStorage;
 pub(crate) use snapshot::placement_transaction::{
     CandidateRejection, PlacementCandidate, PlacementCostRollback, PlacementGeometryContext,
     PlacementOperationError, PlacementTransaction, PlacementTransactionOptions,
 };
-pub use snapshot::placement_transaction::{
-    PlacementTransactionScenario, StableTransactionScenario, placement_transaction_checkpoint,
-    stable_transaction_checkpoints,
-};
 pub(crate) use snapshot::{NodeGraphOwnershipSnapshot, SnapshotError, SourcePositionSnapshot};
 mod align;
-pub use align::proof::{SourceAlignScenario, source_align_checkpoints};
 mod ancestry;
 mod balance_symmetry;
 mod branch_slots;
@@ -137,13 +97,10 @@ pub(crate) use step_adapter::{
     AuthoredStepEdge, AuthoredStepNode, StepOpacity, StepPaintAlpha, StepStrokeWidth, StepTheme,
 };
 mod centered_branches;
-mod tree_caption_tile;
-pub use balance_symmetry::{BalanceSymmetryScenario, balance_symmetry_checkpoints};
-pub use branch_slots::proof::{SourceBranchSlotsScenario, source_branch_slots_checkpoints};
-pub use centered_branches::proof::{CenteredBranchScenario, centered_branch_checkpoints};
 mod reachability;
 mod root_polish;
 pub(crate) mod route_stage;
+mod tree_caption_tile;
 pub(crate) use root_polish::SourcePolishAuthored;
 mod cost_cache;
 mod scope_order;
@@ -153,19 +110,12 @@ mod scoring;
 pub(crate) use scoring::{
     SourceEdgeLengthOptions, SourceSymmetryWorkspace, source_table_port_distance,
 };
-pub use scoring::{
-    SourceFlowScenario, SourceSymmetryScenario, source_flow_checkpoints,
-    source_symmetry_checkpoints,
-};
 mod split;
 mod topology_slice;
 pub(crate) use topology_slice::TopologySlice;
 mod table_ports;
 mod transpose;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
-pub use transpose::proof::{
-    TransposeScenario, transpose_checkpoints, transpose_execution_checkpoints,
-};
 
 #[cfg(test)]
 mod engine_graph_assertions;

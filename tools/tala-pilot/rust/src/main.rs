@@ -326,14 +326,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             let inputs = serde_json::from_reader(input)?;
             serde_json::to_writer(
                 output,
-                &ferrigura_tala::source_engine::source_symmetry_checkpoints(inputs)?,
+                &ferrigura_tala::source_symmetry_checkpoints(inputs)?,
             )?;
         }
         Some("--source-flow-continuity") => {
             let inputs = serde_json::from_reader(input)?;
             serde_json::to_writer(
                 output,
-                &ferrigura_tala::source_engine::source_flow_checkpoints(inputs)?,
+                &ferrigura_tala::source_flow_checkpoints(inputs)?,
             )?;
         }
         Some("--source-combine-subgraphs") => {

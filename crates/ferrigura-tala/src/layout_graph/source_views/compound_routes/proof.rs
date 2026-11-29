@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::GraphArena;
-use crate::layout_graph::{Direction, source_views::CombineSubgraphScenario};
+use crate::layout_graph::{Direction, source_views::combine::proof::CombineSubgraphScenario};
 use crate::limits::{CancelReason, Cancellation};
 use crate::route_output::Anchor;
 use crate::{Error, Point};

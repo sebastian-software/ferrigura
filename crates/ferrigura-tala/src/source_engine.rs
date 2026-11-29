@@ -25,40 +25,45 @@ use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::node_shape::D2ShapeKind;
 use crate::{Error, Graph, Point};
 
-pub use crate::layout_graph::source_views::{
+pub use crate::layout_graph::source_views::proof_exports::{
     CleanupGroupsScenario, SequenceDefiningEdgesScenario, cleanup_groups_checkpoints,
     sequence_defining_edges_checkpoints, source_reset_clusters_relayout_checkpoints,
 };
-pub use crate::layout_graph::source_views::{
+pub use crate::layout_graph::source_views::proof_exports::{
     SourceCompletedResultScenario, source_completed_result_checkpoints,
 };
 
-pub use crate::layout_graph::source_views::{
+pub use crate::layout_graph::source_views::proof_exports::{
     SourceAlignScenario, SourceEquidistanceScenario, source_align_checkpoints,
     source_equidistance_checkpoints,
 };
 
-pub use crate::layout_graph::source_views::{
+pub use crate::layout_graph::source_views::proof_exports::{
     SourceCoordinateStageScenario, source_coordinate_stage_checkpoints,
 };
 
-pub use crate::layout_graph::source_views::{
-    BalanceSymmetryScenario, SourceFlowScenario, SourceSymmetryScenario,
-    balance_symmetry_checkpoints, source_flow_checkpoints, source_symmetry_checkpoints,
+pub use crate::layout_graph::source_views::proof_exports::{
+    BalanceSymmetryScenario, balance_symmetry_checkpoints,
 };
 
-pub use crate::layout_graph::source_views::{
+pub use crate::layout_graph::source_views::proof_exports::{
     CombineSubgraphScenario, OptimizerGeometryScenario, PlacementTransactionScenario,
     StableTransactionScenario, TransitionCompactionScenario, combine_subgraph_checkpoints,
     optimizer_geometry_checkpoint, placement_transaction_checkpoint, source_unoccupied_checkpoints,
     stable_transaction_checkpoints, transition_compaction_checkpoint,
 };
 
-pub use crate::layout_graph::source_views::{
+pub use crate::layout_graph::source_views::proof_exports::{
     ClusterFlipScenario, ClusterFlipStageScenario, TransposeScenario, cluster_flip_checkpoints,
     cluster_flip_stage_checkpoints, transpose_checkpoints, transpose_execution_checkpoints,
 };
 
+pub use crate::layout_graph::source_views::proof_exports::{
+    SourceDejitterScenario, source_dejitter_checkpoints,
+};
+pub use crate::layout_graph::source_views::proof_exports::{
+    SourceGapScenario, source_gap_checkpoints,
+};
 pub use crate::layout_graph::source_views::route_stage::route_flavors::proof::{
     SourceRouteFlavorScenario, source_route_flavor_checkpoints,
 };
@@ -72,8 +77,6 @@ pub use crate::layout_graph::source_views::route_stage::{
     source_slingshot_checkpoints, source_straight_fallback_checkpoints, source_swap_checkpoints,
     source_trace_border_checkpoints, source_tunnel_checkpoints,
 };
-pub use crate::layout_graph::source_views::{SourceDejitterScenario, source_dejitter_checkpoints};
-pub use crate::layout_graph::source_views::{SourceGapScenario, source_gap_checkpoints};
 
 pub use crate::layout_graph::{AuthoredObjectState, AuthoredRouteDestination, AuthoredRouteState};
 mod authored_edges;
@@ -94,7 +97,7 @@ pub use container_direct::{ContainerDirectScenario, container_direct_checkpoint}
 mod compact_hierarchy;
 pub use compact_hierarchy::{CompactRankScenario, source_compact_rank_checkpoints};
 mod container_padding;
-pub use crate::layout_graph::source_views::{
+pub use crate::layout_graph::source_views::proof_exports::{
     SourceInspectScenario, SourceLabelHostScenario, SourcePlaceLabelScenario,
     SourcePositionedPreflightScenario, source_inspect_checkpoints, source_label_host_checkpoints,
     source_place_label_checkpoints, source_positioned_preflight_checkpoints,
@@ -108,7 +111,7 @@ pub use handoffs::{SourceHandoffScenario, source_handoff_checkpoint};
 mod loop_clearance;
 pub use loop_clearance::{LoopClearanceScenario, loop_clearance_checkpoint};
 mod ordinary_seed;
-pub use crate::layout_graph::source_views::{
+pub use crate::layout_graph::source_views::proof_exports::{
     CompoundRoutesScenario, source_compound_routes_checkpoints,
 };
 pub(crate) use ordinary_seed::layout_measured;

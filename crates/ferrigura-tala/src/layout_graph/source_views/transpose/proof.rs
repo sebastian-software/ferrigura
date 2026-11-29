@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{GraphArena, SourceEdgeAbduction, TransposePlan, TransposeRequest, ViewId};
 use crate::layout_graph::source_views::{
-    ClusterId, ClusterView, CombineSubgraphScenario, HierarchyId, TreeId,
+    ClusterId, ClusterView, HierarchyId, TreeId, combine::proof::CombineSubgraphScenario,
 };
 use crate::layout_graph::{Arrangement, Direction};
 use crate::limits::{CancelReason, Cancellation, WorkError, WorkGuard};
