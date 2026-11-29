@@ -27,11 +27,11 @@ try {
     [join(d2, packageName, 'pilot_source_container_orientation_test.go')]: join(tool, 'trace-source-container-orientation-test.go.txt'),
   } }));
   const observed = execFileSync('go', [
-    'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceContainerQuarterTurn$', '-v', `./${packageName}`,
+    'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^(TestPilotSourceContainerQuarterTurn|TestContainerOrientation.*)$', '-v', `./${packageName}`,
   ], { cwd: d2, encoding: 'utf8', maxBuffer: 24 * 1024 * 1024, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   const prefix = 'TALA_SOURCE_CONTAINER_QUARTER_TURN ';
   const cases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-  assert.equal(cases.length, 41);
+  assert.equal(cases.length, 52);
   const expanded = cases.find(({ name }) => name === 'upright-boxes-require-real-axis-expansion');
   assert(expanded.input.transitions.some(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after)));
   for (const { name, input, expected } of cases) {
@@ -46,6 +46,9 @@ try {
   }
   if (capture) {
     await writeFile(capture, `[\n${cases.map((entry) => JSON.stringify(entry)).join(',\n')}\n]\n`);
+  } else {
+    const pinned = new URL('../../crates/ferrigura-tala/src/source_engine/container_direct/quarter_turn/testdata/orientations.json', import.meta.url);
+    assert.deepEqual(cases, JSON.parse(await readFile(pinned, 'utf8')));
   }
   console.log(`Matched ${cases.length} source quarter-turns including native axis compaction.`);
 } finally {

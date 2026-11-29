@@ -33,6 +33,14 @@ pub struct QuarterTurnScenario {
     loop_offsets: Vec<(usize, [f64; 4])>,
     #[serde(default)]
     desired_sizes: Vec<(usize, [Option<f64>; 2])>,
+    #[serde(default)]
+    preflight_edges: Option<Vec<usize>>,
+    #[serde(default)]
+    watch_cluster: Option<usize>,
+    #[serde(default)]
+    cancel_on_turn: bool,
+    #[serde(default)]
+    verify_restoration: bool,
     transitions: Vec<TransitionInput>,
 }
 
@@ -65,6 +73,10 @@ struct Capture {
     work: i64,
     polls: usize,
     failure: Option<Failure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maximum_cluster_width: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restored_storage: Option<bool>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -72,6 +84,26 @@ struct Capture {
 enum Failure {
     Cancelled,
     Limit,
+}
+
+#[derive(PartialEq)]
+struct GeometrySlot {
+    origin: Option<Point>,
+    address: Option<*const Point>,
+    size: [f64; 2],
+}
+
+fn geometry_slots(arena: &GraphArena) -> Vec<GeometrySlot> {
+    arena
+        .node_state
+        .iter()
+        .zip(&arena.ordered_graph.nodes)
+        .map(|(state, body)| GeometrySlot {
+            origin: state.top_left,
+            address: state.top_left.as_ref().map(std::ptr::from_ref),
+            size: [body.width, body.height],
+        })
+        .collect()
 }
 
 /// Checks the source quarter-turn, both native compaction calls, and the
@@ -111,10 +143,14 @@ pub fn quarter_turn_checkpoint(input: QuarterTurnScenario) -> Result<impl Serial
         });
     }
 
+    let original_geometry = input.verify_restoration.then(|| geometry_slots(&arena));
     let polls = Cell::new(0);
+    let maximum_cluster_width = Cell::new(input.watch_cluster.map(|_| 0.0_f64));
     let cancel = || {
         polls.set(polls.get() + 1);
-        (polls.get() == input.cancel_at).then_some(CancelReason::Cancelled)
+        (polls.get() == input.cancel_at
+            || (input.cancel_on_turn && maximum_cluster_width.get().is_some_and(|n| n > 0.0)))
+        .then_some(CancelReason::Cancelled)
     };
     let cancellation = Cancellation::Poll(&cancel);
     let mut transitions = input.transitions.into_iter().peekable();
@@ -122,7 +158,14 @@ pub fn quarter_turn_checkpoint(input: QuarterTurnScenario) -> Result<impl Serial
     let mut trial = input.trial;
     let mut work = 0;
     let run = (|| {
-        let orientation = OrientationContext::preflight(&arena, view, cancellation)?;
+        let orientation = if let Some(edges) = input.preflight_edges {
+            let local = std::mem::replace(&mut arena.view_mut(view).edges, edges);
+            let preflight = OrientationContext::preflight(&arena, view, cancellation);
+            arena.view_mut(view).edges = local;
+            preflight?
+        } else {
+            OrientationContext::preflight(&arena, view, cancellation)?
+        };
         let mut transactions = WorkGuard::new(cancellation, "PlacementTransactions", input.limit)
             .map_err(crate::limits::WorkError::into_layout_error)?;
         let scope = InteriorScope {
@@ -140,6 +183,17 @@ pub fn quarter_turn_checkpoint(input: QuarterTurnScenario) -> Result<impl Serial
             Some(&mut |arena, view, axis, boundary| {
                 if arena.view(view).cell_size != 1.0 {
                     return Err(Error::InvalidGraph);
+                }
+                if let Some(vessel) = input.watch_cluster {
+                    let cluster = arena
+                        .clusters(view)
+                        .get(&vessel)
+                        .ok_or(Error::InvalidGraph)?;
+                    if arena.cluster_records[cluster.0].arrangement == Some(Arrangement::Row) {
+                        let width = arena.ordered_graph.nodes[vessel].width;
+                        maximum_cluster_width
+                            .set(Some(maximum_cluster_width.get().unwrap_or(0.0).max(width)));
+                    }
                 }
                 match boundary {
                     CompactionBoundary::Before => {
@@ -192,6 +246,8 @@ pub fn quarter_turn_checkpoint(input: QuarterTurnScenario) -> Result<impl Serial
         work,
         polls: polls.get(),
         failure,
+        maximum_cluster_width: maximum_cluster_width.get(),
+        restored_storage: original_geometry.map(|before| before == geometry_slots(&arena)),
     })
 }
 

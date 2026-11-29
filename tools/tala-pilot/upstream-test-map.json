@@ -1529,7 +1529,17 @@
   "internal/placement/compaction_test.go#TestVisibilityGraphOverlap": [
     "layout_graph::source_views::compaction::tests::visibility_retains_an_edge_between_overlapping_bodies"
   ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationCanceledPreflightDoesNotMutate": [
+    "source_engine::container_direct::quarter_turn::proof::tests::canceled_orientation_preflight_and_turn_preserve_geometry"
+  ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationCancellationRestoresClusterAndGeometry": [
+    "source_engine::container_direct::quarter_turn::proof::tests::canceled_container_turn_restores_mutated_cluster_and_node_geometry"
+  ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationContainerPaddingCannotPushCandidatePastLimit": [
+    "source_engine::container_direct::quarter_turn::proof::tests::container_turn_rejects_a_cluster_that_only_fits_without_container_padding"
+  ],
   "internal/placement/container_orientation_test.go#TestContainerOrientationCountsSemanticBoundaryArrows": [
+    "source_engine::container_direct::quarter_turn::proof::tests::container_turn_counts_semantic_arrows_on_reversed_boundary_edges",
     "layout_graph::compound_placement::orientation::tests::container_orientation_counts_semantic_boundary_arrows"
   ],
   "internal/placement/container_orientation_test.go#TestContainerOrientationFollowsSurroundingFlow": [
@@ -1537,6 +1547,24 @@
   ],
   "internal/placement/container_orientation_test.go#TestContainerOrientationKeepsUnsupportedOrAlreadyAlignedInterior": [
     "source_engine::container_direct::quarter_turn::proof::tests::container_orientation_leaves_unsupported_or_aligned_interiors_unchanged"
+  ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationOpposingVerticalEdgesDoNotManufactureTransverseFlow": [
+    "source_engine::container_direct::quarter_turn::proof::tests::container_turn_does_not_create_transverse_flow_from_opposing_incidence"
+  ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationOversizeCandidateRetainsValidOriginal": [
+    "source_engine::container_direct::quarter_turn::proof::tests::oversized_container_turn_retains_the_original_cluster_and_node_geometry"
+  ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationParallelInternalEdgesDoNotOutvoteFlow": [
+    "source_engine::container_direct::quarter_turn::proof::tests::container_turn_counts_parallel_internal_incidence_only_once"
+  ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationPreflightSeesLoopOnHiddenGroupMember": [
+    "source_engine::container_direct::quarter_turn::proof::tests::container_orientation_preflight_sees_loops_on_hidden_cluster_members"
+  ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationSiblingLoopDisablesOtherwiseEligibleSource": [
+    "source_engine::container_direct::quarter_turn::proof::tests::container_turn_checks_a_sibling_loop_during_whole_attempt_preflight"
+  ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationTwoDestinationsAndInternalNears": [
+    "source_engine::container_direct::quarter_turn::proof::tests::container_turn_accepts_two_destinations_and_local_nears"
   ],
   "internal/placement/dejitter_atomicity_test.go#TestDejitterCancellationRestoresAcceptedMutation": [
     "layout_graph::source_views::dejitter::proof::tests::source_dejitter_cancellation_restores_an_already_adjusted_route"

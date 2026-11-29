@@ -14,6 +14,21 @@ fn cases() -> Vec<Case> {
     serde_json::from_str(include_str!("../testdata/orientations.json")).unwrap()
 }
 
+fn named_case(name: &str) -> Case {
+    cases().into_iter().find(|case| case.name == name).unwrap()
+}
+
+fn match_named_case(case: Case) -> Capture {
+    let actual = serde_json::to_value(quarter_turn_checkpoint(case.input).unwrap()).unwrap();
+    assert_eq!(
+        actual,
+        serde_json::to_value(&case.expected).unwrap(),
+        "{}",
+        case.name
+    );
+    serde_json::from_value(actual).unwrap()
+}
+
 #[test]
 fn quarter_turn_application_and_rollback_match_go_at_compaction_boundaries() {
     for case in cases() {
@@ -127,4 +142,137 @@ fn quarter_turn_exercises_a_real_compaction_expansion() {
         serde_json::to_value(result).unwrap(),
         serde_json::to_value(case.expected).unwrap()
     );
+}
+
+#[test]
+fn canceled_container_turn_restores_mutated_cluster_and_node_geometry() {
+    let actual = match_named_case(named_case("cancel-turned-cluster"));
+    assert!(matches!(actual.failure, Some(Failure::Cancelled)));
+    assert!(actual.maximum_cluster_width.unwrap() > 0.0);
+    assert_eq!(actual.restored_storage, Some(true));
+    assert_eq!(
+        actual.clusters,
+        [(Some(Arrangement::Column), Some(Arrangement::Column), 20.0)]
+    );
+    assert_eq!(actual.cell, 100.0);
+}
+
+#[test]
+fn oversized_container_turn_retains_the_original_cluster_and_node_geometry() {
+    let actual = match_named_case(named_case("oversized-turned-cluster"));
+    assert!(actual.failure.is_none());
+    assert!(actual.maximum_cluster_width.unwrap() > super::super::MAX_GRAPH_SIZE);
+    assert_eq!(actual.restored_storage, Some(true));
+    assert_eq!(
+        actual.clusters,
+        [(Some(Arrangement::Column), Some(Arrangement::Column), 20.0)]
+    );
+    assert_eq!(actual.cell, 100.0);
+}
+
+#[test]
+fn container_turn_rejects_a_cluster_that_only_fits_without_container_padding() {
+    let actual = match_named_case(named_case("container-padding-overflow"));
+    assert!(actual.failure.is_none());
+    let width = actual.maximum_cluster_width.unwrap();
+    assert_eq!(width, 29_920.0);
+    assert!(width < super::super::MAX_GRAPH_SIZE);
+    assert!(!actual.turned);
+    assert_eq!(actual.restored_storage, Some(true));
+    assert_eq!(
+        actual.clusters,
+        [(Some(Arrangement::Column), Some(Arrangement::Column), 20.0)]
+    );
+}
+
+#[test]
+fn container_turn_accepts_two_destinations_and_local_nears() {
+    let actual = match_named_case(named_case("two-destinations-and-internal-nears"));
+    assert!(actual.turned);
+    let center_y = |slot: usize| actual.origins[slot].unwrap().y + actual.sizes[slot][1] / 2.0;
+    assert!(center_y(1) < center_y(2));
+    assert!(center_y(2) < center_y(3));
+}
+
+#[test]
+fn container_turn_counts_semantic_arrows_on_reversed_boundary_edges() {
+    let actual = match_named_case(named_case("reversed-semantic-boundary-arrows"));
+    assert!(actual.turned);
+    assert!(actual.origins[2].unwrap().y > actual.origins[1].unwrap().y);
+}
+
+#[test]
+fn container_turn_does_not_create_transverse_flow_from_opposing_incidence() {
+    let actual = match_named_case(named_case("opposing-vertical-incidence"));
+    assert!(actual.failure.is_none());
+    assert_eq!(actual.restored_storage, Some(true));
+}
+
+#[test]
+fn container_turn_counts_parallel_internal_incidence_only_once() {
+    let actual = match_named_case(named_case("parallel-incidence-counts-once"));
+    assert!(actual.failure.is_none());
+    assert_eq!(actual.restored_storage, Some(true));
+}
+
+#[test]
+fn container_turn_checks_a_sibling_loop_during_whole_attempt_preflight() {
+    let with_loop = match_named_case(named_case("sibling-loop"));
+    assert_eq!(with_loop.restored_storage, Some(true));
+    let without_loop = match_named_case(named_case("without-sibling-loop"));
+    assert!(without_loop.turned);
+    assert!(without_loop.origins[2].unwrap().y > without_loop.origins[1].unwrap().y);
+}
+
+#[test]
+fn canceled_orientation_preflight_and_turn_preserve_geometry() {
+    let name = "canceled-orientation-preflight";
+    let result = match_named_case(named_case(name));
+    assert!(matches!(result.failure, Some(Failure::Cancelled)));
+    assert_eq!(result.restored_storage, Some(true));
+
+    let case = named_case(name);
+    let mut arena = source_fixture(&case.input.graph).unwrap();
+    let before = geometry_slots(&arena);
+    let mut work = WorkGuard::new(
+        Cancellation::None,
+        "PlacementTransactions",
+        case.input.limit,
+    )
+    .unwrap();
+    let scope = InteriorScope {
+        view: arena.root(),
+        root: case.input.root,
+        has_ancestor_obstacles: false,
+        orientation: OrientationContext { disabled: false },
+    };
+    let cancel = || Some(CancelReason::Cancelled);
+    assert_eq!(
+        orient_source_interior(
+            &mut arena,
+            scope,
+            None,
+            Cancellation::Poll(&cancel),
+            &mut work,
+            None
+        ),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(work.used(), 0);
+    assert!(geometry_slots(&arena) == before);
+}
+
+#[test]
+fn container_orientation_preflight_sees_loops_on_hidden_cluster_members() {
+    let case = named_case("hidden-member-loop");
+    let arena = source_fixture(&case.input.graph).unwrap();
+    assert!(case.input.local_edges.iter().any(|&slot| {
+        let edge = &arena.ordered_graph.edges[slot];
+        edge.from == edge.to && !arena.view(arena.root()).nodes.contains(&edge.from)
+    }));
+    let actual = match_named_case(case);
+    assert!(actual.failure.is_none());
+    assert_eq!(actual.maximum_cluster_width, Some(0.0));
+    assert_eq!(actual.restored_storage, Some(true));
+    assert_eq!(actual.clusters[0].0, Some(Arrangement::Column));
 }
