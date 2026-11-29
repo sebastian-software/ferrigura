@@ -242,7 +242,7 @@ impl ReferenceReceipt {
 
     fn observe(&mut self, row: serde_json::Value) {
         let text = row.to_string();
-        for byte in text.bytes().chain([b'\n']) {
+        for byte in text.bytes().chain(*b"\n") {
             self.fingerprint = (self.fingerprint ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
         }
         if self.trace {
