@@ -127,13 +127,43 @@
     "seed_selection::refinement::tests::optional_seed_candidate_preserves_valid_incumbent"
   ],
   "compound_decoration_test.go#TestAnchoredCaptionUsesSpaceInsideTheExistingFrame": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::anchored_caption_stays_inside_the_frame",
     "layout_graph::source_views::root_polish::proof::source_anchored_caption_uses_space_inside_the_existing_frame"
   ],
   "compound_decoration_test.go#TestIsolatedFrameClearsCenteredIconOnlyWithRoom": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::frame_clears_centered_icon_only_with_room",
     "layout_graph::source_views::root_polish::proof::source_isolated_frame_clears_centered_icon_only_with_room"
   ],
   "compound_decoration_test.go#TestIsolatedOvalClearsTitleWithoutGrowing": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::isolated_oval_clears_title_at_existing_size",
     "layout_graph::source_views::root_polish::proof::source_isolated_oval_clears_title_without_growing"
+  ],
+  "compound_decoration_test.go#TestAuthoredFrameFitsOnePlainTile": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::authored_frame_fits_one_plain_tile"
+  ],
+  "compound_decoration_test.go#TestCenteredTitleUsesRoomInsideNeighboringFrames": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::centered_title_uses_room_beside_other_frames"
+  ],
+  "compound_decoration_test.go#TestCompoundCircleHonorsAuthoredHeight": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::circle_honors_authored_height"
+  ],
+  "compound_decoration_test.go#TestCompoundFitsAuthoredExteriorIcon": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::each_icon_size_fits_exterior_margins"
+  ],
+  "compound_decoration_test.go#TestCompoundKeepsCenteredTitleClearOfChild": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::centered_title_clears_the_child"
+  ],
+  "compound_decoration_test.go#TestCompoundSeparatesFixedExteriorCaptions": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::fixed_exterior_captions_are_separated"
+  ],
+  "compound_decoration_test.go#TestCompoundSquareCentersTitleUsingItsFittedSide": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::square_title_uses_the_fitted_side"
+  ],
+  "compound_decoration_test.go#TestExteriorFrameIconLeavesInnerMarginsAvailable": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::exterior_frame_icon_leaves_inner_margins"
+  ],
+  "compound_decoration_test.go#TestTreeImageUsesItsBodyForIcon": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::tree_image_keeps_its_own_icon_footprint"
   ],
   "compound_near_test.go#TestPinnedNearClosesOnlyTheRequestedGap": [
     "layout_graph::source_views::root_polish::proof::source_pinned_near_closes_only_the_requested_gap"

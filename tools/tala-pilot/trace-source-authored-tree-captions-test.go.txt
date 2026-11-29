@@ -3,6 +3,7 @@ package d2talalayout_test
 import (
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
@@ -108,8 +109,54 @@ func treeCaptionInput(g *d2graph.Graph) treeCaptionPacket {
 	}
 }
 
+// Compound cases preserve the actual placement callback topology, including
+// partial views constructed by D2 before invoking TALA.
+func compoundDecorationInput(g *d2graph.Graph) treeCaptionPacket {
+	input := treeCaptionInput(g)
+	nodes := input["graph"].(treeCaptionPacket)["nodes"].([]treeCaptionPacket)
+	objects := input["objects"].([]treeCaptionPacket)
+	for slot, obj := range g.Objects {
+		node, raw := nodes[slot], objects[slot]
+		node["isGroup"] = obj.IsContainer()
+		if obj.Parent != nil && obj.Parent != g.Root {
+			node["parentId"] = obj.Parent.AbsID()
+		}
+		if obj.Direction.Value != "" {
+			node["direction"] = obj.Direction.Value
+		}
+		if obj.NearKey != nil {
+			raw["near"] = d2graph.Key(obj.NearKey)
+		}
+		geometry := raw["geometry"].(treeCaptionPacket)
+		geometry["hasTooltip"] = obj.Tooltip != nil
+		geometry["hasLink"] = obj.Link != nil
+	}
+	input["rootId"] = g.Root.ID
+	return input
+}
+
+func emitCompoundDecorationLayout(t *testing.T, g *d2graph.Graph, seed int64, input treeCaptionPacket) {
+	t.Helper()
+	row := authoredLayoutGeometry(g)
+	ids := make([]string, 0, len(g.Objects))
+	entityIDs := make([]uint32, 0, len(g.Objects))
+	for _, obj := range g.Objects {
+		id := obj.AbsID()
+		ids = append(ids, id)
+		hash := fnv.New32a()
+		_, _ = hash.Write([]byte(id))
+		entityIDs = append(entityIDs, hash.Sum32())
+	}
+	row["objectIds"], row["entityIds"] = ids, entityIDs
+	emitAuthoredLayoutRow(t, seed, input, "TALA_AUTHORED_COMPOUND_DECORATION", row)
+}
+
 func emitTreeCaptionLayout(t *testing.T, g *d2graph.Graph, seed int64, input treeCaptionPacket) {
 	t.Helper()
+	emitAuthoredLayoutRow(t, seed, input, "TALA_AUTHORED_TREE_CAPTION", authoredLayoutGeometry(g))
+}
+
+func authoredLayoutGeometry(g *d2graph.Graph) treeCaptionPacket {
 	boxes := make([][4]float64, 0, len(g.Objects))
 	nodeLabels := make([]treeCaptionPacket, 0, len(g.Objects))
 	edgeLabels := make([]treeCaptionPacket, 0, len(g.Edges))
@@ -126,12 +173,16 @@ func emitTreeCaptionLayout(t *testing.T, g *d2graph.Graph, seed int64, input tre
 		routes = append(routes, points)
 		edgeLabels = append(edgeLabels, treeCaptionPacket{"isCurve": edge.IsCurve, "labelPosition": treeLabel(edge.LabelPosition), "labelPercentage": edge.LabelPercentage, "labelSize": [2]int{edge.LabelDimensions.Width, edge.LabelDimensions.Height}})
 	}
-	row, err := json.Marshal(treeCaptionPacket{
-		"name": t.Name(), "scenario": treeCaptionPacket{"input": input, "seeds": []int64{seed}},
-		"boxes": boxes, "routes": routes, "nodeLabels": nodeLabels, "edgeLabels": edgeLabels,
-	})
+	return treeCaptionPacket{"boxes": boxes, "routes": routes, "nodeLabels": nodeLabels, "edgeLabels": edgeLabels}
+}
+
+func emitAuthoredLayoutRow(t *testing.T, seed int64, input treeCaptionPacket, prefix string, row treeCaptionPacket) {
+	t.Helper()
+	row["name"] = t.Name()
+	row["scenario"] = treeCaptionPacket{"input": input, "seeds": []int64{seed}}
+	encoded, err := json.Marshal(row)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Printf("TALA_AUTHORED_TREE_CAPTION %s\n", row)
+	fmt.Printf("%s %s\n", prefix, encoded)
 }

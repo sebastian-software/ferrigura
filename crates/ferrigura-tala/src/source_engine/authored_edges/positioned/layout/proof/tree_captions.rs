@@ -3,17 +3,6 @@
 
 use super::*;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TreeLayout {
-    name: String,
-    scenario: AuthoredLayoutScenario,
-    boxes: Vec<[f64; 4]>,
-    routes: Vec<Vec<[f64; 2]>>,
-    node_labels: Vec<NodeLabels>,
-    edge_labels: Vec<EdgeLabels>,
-}
-
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct NodeLabels {
@@ -33,67 +22,104 @@ struct EdgeLabels {
 
 fn assert_layouts(test: &str, count: usize) {
     let snapshot = include_str!("../tree-captions.json");
-    let cases: Vec<TreeLayout> = serde_json::from_str(snapshot).unwrap();
+    let cases: Vec<LayoutReceipt> = serde_json::from_str(snapshot).unwrap();
     let mut matched = 0;
     for case in cases
         .into_iter()
         .filter(|case| case.name.split('/').next() == Some(test))
     {
         matched += 1;
-        let actual = observe(case.scenario).unwrap();
-        let boxes: Vec<_> = actual
-            .objects
-            .iter()
-            .map(|object| {
-                let [x, y] = object.top_left.unwrap();
-                let [width, height] = object.size.unwrap();
-                [x, y, width, height]
-            })
-            .collect();
-        let routes: Vec<Vec<_>> = actual
-            .edges
-            .iter()
-            .map(|edge| {
-                edge.points
-                    .iter()
-                    .map(|point| {
-                        let point = point.unwrap();
-                        [point.x, point.y]
-                    })
-                    .collect()
-            })
-            .collect();
-        let node_labels: Vec<_> = actual
-            .objects
-            .iter()
-            .map(|node| NodeLabels {
-                label_position: node.label_position,
-                icon_position: node.icon_position,
-                label_size: node.label_size,
-            })
-            .collect();
-        let edge_labels: Vec<_> = actual
-            .edges
-            .iter()
-            .zip(&actual.edge_label_sizes)
-            .map(|(edge, &label_size)| EdgeLabels {
-                is_curve: edge.is_curve,
-                label_position: edge.label_position,
-                label_percentage: edge.label_percentage,
-                label_size,
-            })
-            .collect();
+        let geometry = geometry(&observe(case.scenario).unwrap());
         if test == "TestIncomingTreeFanRendersWithoutZeroLengthSegments" {
-            for route in &routes {
+            for route in &geometry.routes {
                 assert!(route.windows(2).all(|points| points[0] != points[1]));
             }
         }
-        assert_eq!(boxes, case.boxes, "{}", case.name);
-        assert_eq!(routes, case.routes, "{}", case.name);
-        assert_eq!(node_labels, case.node_labels, "{}", case.name);
-        assert_eq!(edge_labels, case.edge_labels, "{}", case.name);
+        assert_geometry(&geometry, &case.expected, &case.name);
     }
     assert_eq!(matched, count, "{test}");
+}
+
+fn geometry(actual: &AuthoredLayoutObservation) -> LayoutGeometry {
+    let boxes: Vec<_> = actual
+        .objects
+        .iter()
+        .map(|object| {
+            let [x, y] = object.top_left.unwrap();
+            let [width, height] = object.size.unwrap();
+            [x, y, width, height]
+        })
+        .collect();
+    let routes: Vec<Vec<_>> = actual
+        .edges
+        .iter()
+        .map(|edge| {
+            edge.points
+                .iter()
+                .map(|point| {
+                    let point = point.unwrap();
+                    [point.x, point.y]
+                })
+                .collect()
+        })
+        .collect();
+    let node_labels: Vec<_> = actual
+        .objects
+        .iter()
+        .map(|node| NodeLabels {
+            label_position: node.label_position,
+            icon_position: node.icon_position,
+            label_size: node.label_size,
+        })
+        .collect();
+    let edge_labels: Vec<_> = actual
+        .edges
+        .iter()
+        .zip(&actual.edge_label_sizes)
+        .map(|(edge, &label_size)| EdgeLabels {
+            is_curve: edge.is_curve,
+            label_position: edge.label_position,
+            label_percentage: edge.label_percentage,
+            label_size,
+        })
+        .collect();
+    LayoutGeometry {
+        boxes,
+        routes,
+        node_labels,
+        edge_labels,
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct LayoutReceipt {
+    pub(super) name: String,
+    pub(super) scenario: AuthoredLayoutScenario,
+    #[serde(flatten)]
+    expected: LayoutGeometry,
+}
+
+impl LayoutReceipt {
+    pub(super) fn assert_layout(self) {
+        let actual = geometry(&observe(self.scenario).unwrap());
+        assert_geometry(&actual, &self.expected, &self.name);
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LayoutGeometry {
+    boxes: Vec<[f64; 4]>,
+    routes: Vec<Vec<[f64; 2]>>,
+    node_labels: Vec<NodeLabels>,
+    edge_labels: Vec<EdgeLabels>,
+}
+
+fn assert_geometry(actual: &LayoutGeometry, expected: &LayoutGeometry, name: &str) {
+    assert_eq!(actual.boxes, expected.boxes, "{name}");
+    assert_eq!(actual.routes, expected.routes, "{name}");
+    assert_eq!(actual.node_labels, expected.node_labels, "{name}");
+    assert_eq!(actual.edge_labels, expected.edge_labels, "{name}");
 }
 
 #[test]
