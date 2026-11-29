@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/{sized_optimizer,optimizer_quiet}.go.
 
+#[cfg(test)]
+mod bookkeeping;
 mod matrix;
 mod proof;
 pub use matrix::{SourceSizedMatrixInput, source_sized_memo_matrix};
@@ -32,6 +34,7 @@ pub(crate) struct SizedPassOptions<'a> {
     pub(crate) abductions: Option<&'a [SourceEdgeAbduction]>,
     pub(crate) obstacles: &'a [Box],
     pub(crate) cancellation: Cancellation<'a>,
+    pub(crate) cache_checked_positions: bool,
 }
 
 pub(crate) struct SourceSizedOptimizer {
@@ -197,13 +200,11 @@ impl SourceSizedOptimizer {
             };
             let point = self.median.candidate_point(arena, input, rng, work)?;
             self.spatial.rebuild(arena, self.view, work)?;
-            if count > 10 {
+            if options.cache_checked_positions && count > 10 {
                 self.checked.clear();
             }
             let moved = self.try_placement(arena, input, options, point, rng, work)?;
-            if moved.moved || !moved.exact {
-                self.scores.moved(node);
-            }
+            self.record_move(node, &moved);
             if moved.moved {
                 self.sync_herds(arena, work)?;
                 changed = true;
@@ -259,9 +260,7 @@ impl SourceSizedOptimizer {
                 swap
             };
             if let Some(peer) = swap {
-                self.invalidate();
-                self.swap.commit(arena, [node, peer], work)?;
-                self.sync_herds(arena, work)?;
+                self.commit_swap(arena, [node, peer], work)?;
                 changed = true;
                 continue;
             }
@@ -274,26 +273,7 @@ impl SourceSizedOptimizer {
                 });
             if !known_no_transpose || verify_no_transpose {
                 charge_transpose(arena, self.view, node, options.abductions, work)?;
-                if self.scores.enabled
-                    && self.image_at != Some((self.scores.version, self.scores.clock))
-                {
-                    self.image.capture(arena, self.view);
-                    self.image_at = Some((self.scores.version, self.scores.clock));
-                }
-                let before = transactions.used();
-                let turned = arena.transpose_source_node(
-                    self.view,
-                    node,
-                    options.abductions,
-                    options.cancellation,
-                    transactions,
-                )?;
-                if turned
-                    || !self.scores.enabled
-                    || (transactions.used() != before && !self.image.unchanged(arena, self.view))
-                {
-                    self.invalidate();
-                }
+                let turned = self.transpose_tracked(arena, node, options, transactions)?;
                 work.step()?;
                 let unchanged = stamp.is_some() && stamp == self.stamp(arena);
                 if !turned && unchanged {
@@ -309,29 +289,86 @@ impl SourceSizedOptimizer {
             if options.temperature != 0.0
                 && let Some(spokes) = arena.hubs(self.view).get(&node).cloned()
             {
-                let suppressed = suppress_spokes(arena, node, &spokes, work)?;
-                let original = std::mem::replace(
-                    &mut arena.ordered_graph.nodes[node].incident_edges,
-                    suppressed,
-                );
-                self.scores.suspended = true;
-                let result = catch_unwind(AssertUnwindSafe(|| {
-                    let point = self.median.candidate_point(arena, input, rng, work)?;
-                    self.try_placement(arena, input, options, point, rng, work)
-                }));
-                arena.ordered_graph.nodes[node].incident_edges = original;
-                self.scores.suspended = false;
-                let second = match result {
-                    Ok(result) => result?,
-                    Err(payload) => resume_unwind(payload),
-                };
-                if second.moved || !second.exact {
-                    self.scores.moved(node);
-                }
+                self.research_hub(arena, input, options, &spokes, rng, work)?;
             }
         }
         work.finish()?;
         Ok(changed)
+    }
+
+    fn record_move(&mut self, node: usize, outcome: &SizedMoveOutcome) {
+        if outcome.moved || !outcome.exact {
+            self.scores.moved(node);
+        }
+    }
+
+    fn commit_swap(
+        &mut self,
+        arena: &mut GraphArena,
+        pair: [usize; 2],
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<(), GuardedOptimizerError> {
+        self.invalidate();
+        self.swap.commit(arena, pair, work)?;
+        self.sync_herds(arena, work)
+    }
+
+    fn transpose_tracked(
+        &mut self,
+        arena: &mut GraphArena,
+        node: usize,
+        options: SizedPassOptions<'_>,
+        transactions: &mut WorkGuard<'_>,
+    ) -> Result<bool, GuardedOptimizerError> {
+        if self.scores.enabled && self.image_at != Some((self.scores.version, self.scores.clock)) {
+            self.image.capture(arena, self.view);
+            self.image_at = Some((self.scores.version, self.scores.clock));
+        }
+        let before = transactions.used();
+        let turned = arena.transpose_source_node(
+            self.view,
+            node,
+            options.abductions,
+            options.cancellation,
+            transactions,
+        )?;
+        if turned
+            || !self.scores.enabled
+            || (transactions.used() != before && !self.image.unchanged(arena, self.view))
+        {
+            self.invalidate();
+        }
+        Ok(turned)
+    }
+
+    fn research_hub(
+        &mut self,
+        arena: &mut GraphArena,
+        input: SizedMedianRequest<'_>,
+        options: SizedPassOptions<'_>,
+        spokes: &[usize],
+        rng: &mut GoRand,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<(), GuardedOptimizerError> {
+        let node = input.node;
+        let suppressed = suppress_spokes(arena, node, spokes, work)?;
+        let original = std::mem::replace(
+            &mut arena.ordered_graph.nodes[node].incident_edges,
+            suppressed,
+        );
+        self.scores.suspended = true;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let point = self.median.candidate_point(arena, input, rng, work)?;
+            self.try_placement(arena, input, options, point, rng, work)
+        }));
+        arena.ordered_graph.nodes[node].incident_edges = original;
+        self.scores.suspended = false;
+        let second = match result {
+            Ok(result) => result?,
+            Err(payload) => resume_unwind(payload),
+        };
+        self.record_move(node, &second);
+        Ok(())
     }
 
     fn try_placement(
@@ -353,7 +390,8 @@ impl SourceSizedOptimizer {
                 fixed_origin: self.fixed_origin,
                 minimize_self,
             },
-            (arena.view(self.view).nodes.len() > 10).then_some(&mut self.checked),
+            (options.cache_checked_positions && arena.view(self.view).nodes.len() > 10)
+                .then_some(&mut self.checked),
             work,
         )?;
         let candidates = self.points.generate(

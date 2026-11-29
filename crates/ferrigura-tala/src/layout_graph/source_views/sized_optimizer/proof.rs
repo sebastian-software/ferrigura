@@ -150,6 +150,7 @@ fn pass(
     let mut used = 0;
     let mut transaction_work = 0;
     let options = SizedPassOptions {
+        cache_checked_positions: true,
         temperature: input.temperature,
         abductions: None,
         obstacles: &[],

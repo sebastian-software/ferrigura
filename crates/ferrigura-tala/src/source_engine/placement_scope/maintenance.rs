@@ -148,6 +148,7 @@ impl<'a> LocalMaintenance<'a> {
                     .optimize(
                         arena,
                         SizedPassOptions {
+                            cache_checked_positions: true,
                             temperature,
                             abductions: Some(self.abductions),
                             obstacles,

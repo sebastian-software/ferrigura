@@ -1643,6 +1643,9 @@
   "internal/invariant/errors_test.go#TestErrorf": [
     "invariant::tests::source_invariant_retains_the_formatted_reason_and_class"
   ],
+  "internal/placement/optimizer_search3_test.go#TestScoreMemoBookkeepingRandomOperations": [
+    "layout_graph::source_views::sized_optimizer::bookkeeping::source_score_memo_bookkeeping_replays_original_operations"
+  ],
   "internal/placement/optimizer_score_table_test.go#TestScoreTableCacheBounded": [
     "layout_graph::source_views::optimizer_geometry::score_memo::table_cache::tests::source_score_table_cache_matches_bounded_releases"
   ],

@@ -20,7 +20,7 @@ pub struct SourceSizedMatrixInput {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SourceNode {
+pub(super) struct SourceNode {
     node: i64,
     margin: [f64; 4],
     loop_offsets: Option<[Option<f64>; 9]>,
@@ -77,48 +77,8 @@ pub fn source_sized_memo_matrix(input: SourceSizedMatrixInput) -> Result<impl Se
 }
 
 fn run(input: &SourceSizedMatrixInput, enabled: bool) -> Result<Matrix, Error> {
-    let mut arena = GraphArena::from_layout_graph(LayoutGraph {
-        direction: None,
-        roots: Vec::new(),
-        nodes: Vec::new(),
-        edges: Vec::new(),
-    });
-    GraphArena::unmarshal_source_graph(
-        input.graph.as_bytes(),
-        Some(&mut arena),
-        Some(Cancellation::None),
-    )
-    .map_err(|_| Error::InvalidGraph)?;
+    let (mut arena, slots) = load_source_fixture(&input.graph, &input.nodes)?;
     let view = arena.root();
-    let slots: HashMap<i64, usize> = arena
-        .view(view)
-        .nodes
-        .iter()
-        .map(|&slot| (arena.ordered_graph.nodes[slot].id, slot))
-        .collect();
-    for node in &input.nodes {
-        let state = &mut arena.node_state[slots[&node.node]];
-        state.margin = node.margin;
-        state.loop_offsets = node
-            .loop_offsets
-            .map(|offsets| [7, 4, 5, 6].map(|direction| offsets[direction].unwrap_or_default()));
-        state.raw_loop_offsets = node.loop_offsets.map(std::boxed::Box::new);
-        if let Some((side, value)) = node.herd {
-            let orientation = match side {
-                4 => HerdSide::Top,
-                5 => HerdSide::Right,
-                6 => HerdSide::Bottom,
-                7 => HerdSide::Left,
-                _ => return Err(Error::InvalidGraph),
-            };
-            state.herd = Some(HerdId(arena.herd_records.len()));
-            arena.herd_records.push(HerdAssignment {
-                orientation: HerdOrientation::Side(orientation),
-                value,
-                ..Default::default()
-            });
-        }
-    }
     let origin = arena
         .prepare_sized_optimizer(view, None, &[], 0, Cancellation::None)
         .map_err(GuardedOptimizerError::into_layout_error)?;
@@ -170,6 +130,55 @@ fn run(input: &SourceSizedMatrixInput, enabled: bool) -> Result<Matrix, Error> {
     })
 }
 
+pub(super) fn load_source_fixture(
+    graph: &str,
+    nodes: &[SourceNode],
+) -> Result<(GraphArena, HashMap<i64, usize>), Error> {
+    let mut arena = GraphArena::from_layout_graph(LayoutGraph {
+        direction: None,
+        roots: Vec::new(),
+        nodes: Vec::new(),
+        edges: Vec::new(),
+    });
+    GraphArena::unmarshal_source_graph(
+        graph.as_bytes(),
+        Some(&mut arena),
+        Some(Cancellation::None),
+    )
+    .map_err(|_| Error::InvalidGraph)?;
+    let view = arena.root();
+    let slots: HashMap<i64, usize> = arena
+        .view(view)
+        .nodes
+        .iter()
+        .map(|&slot| (arena.ordered_graph.nodes[slot].id, slot))
+        .collect();
+    for node in nodes {
+        let state = &mut arena.node_state[slots[&node.node]];
+        state.margin = node.margin;
+        state.loop_offsets = node
+            .loop_offsets
+            .map(|offsets| [7, 4, 5, 6].map(|direction| offsets[direction].unwrap_or_default()));
+        state.raw_loop_offsets = node.loop_offsets.map(std::boxed::Box::new);
+        if let Some((side, value)) = node.herd {
+            let orientation = match side {
+                4 => HerdSide::Top,
+                5 => HerdSide::Right,
+                6 => HerdSide::Bottom,
+                7 => HerdSide::Left,
+                _ => return Err(Error::InvalidGraph),
+            };
+            state.herd = Some(HerdId(arena.herd_records.len()));
+            arena.herd_records.push(HerdAssignment {
+                orientation: HerdOrientation::Side(orientation),
+                value,
+                ..Default::default()
+            });
+        }
+    }
+    Ok((arena, slots))
+}
+
 fn observed_pass(
     optimizer: &mut SourceSizedOptimizer,
     arena: &mut GraphArena,
@@ -182,6 +191,7 @@ fn observed_pass(
     let mut work = OptimizationWorkGuard::new(cancellation, "LocalOptimize", item.limit)
         .map_err(crate::limits::OptimizationError::into_layout_error)?;
     let options = SizedPassOptions {
+        cache_checked_positions: true,
         temperature: item.temperature,
         cancellation,
         abductions: None,
