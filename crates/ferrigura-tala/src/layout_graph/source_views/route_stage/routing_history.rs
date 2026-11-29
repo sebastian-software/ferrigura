@@ -37,10 +37,23 @@ impl RoutedPath {
         points: Vec<Point>,
         vertices: Vec<Option<usize>>,
     ) -> Result<Self, Error> {
-        if points.len() < 2 || points.len() != vertices.len() {
+        let [_, second, ..] = points.as_slice() else {
+            return Err(Error::InvalidGraph);
+        };
+        let ports = [*second, points[points.len() - 2]];
+        Self::from_history(edge, points, vertices, ports)
+    }
+
+    /// An imported route can be a point-only reservation with explicit ports.
+    pub(super) fn from_history(
+        edge: usize,
+        points: Vec<Point>,
+        vertices: Vec<Option<usize>>,
+        ports: [Point; 2],
+    ) -> Result<Self, Error> {
+        if points.len() != vertices.len() {
             return Err(Error::InvalidGraph);
         }
-        let ports = [points[1], points[points.len() - 2]];
         Ok(Self {
             edge,
             points,
@@ -103,9 +116,12 @@ impl<'a> RoutingHistory<'a> {
     ) -> Result<(), Error> {
         let edge = &arena.ordered_graph.edges[route.edge];
         let is_loop = edge.from == edge.to;
-        let vertices = &route.vertices;
+        let vertices = route
+            .vertices
+            .get(usize::from(is_loop)..)
+            .ok_or(Error::InvalidGraph)?;
         let mut seen = HashSet::new();
-        for &vertex in &vertices[usize::from(is_loop)..] {
+        for &vertex in vertices {
             work.step()?;
             if vertex.is_some_and(|slot| !seen.insert(slot)) {
                 return Err(Error::InvalidGraph);
@@ -122,6 +138,9 @@ impl<'a> RoutingHistory<'a> {
                     .is_some_and(|metadata| metadata.endpoint_text[side].is_some())
             {
                 work.add(route.points.len())?;
+                if route.points.len() < 2 {
+                    return Err(Error::InvalidGraph);
+                }
                 let points = segment_endpoints(&route.points);
                 if let Some(caption) =
                     arena.source_position_route_caption(route.edge, side, &points)?
@@ -135,13 +154,14 @@ impl<'a> RoutingHistory<'a> {
         let route = &self.routes[index];
         let points = &route.points;
         let vertices = &route.vertices;
+        let interior_segments = 1..points.len().saturating_sub(2);
         for (position, &point) in points.iter().enumerate() {
             work.step()?;
             self.by_point
                 .entry(point_key(point))
                 .or_default()
                 .push(index);
-            if position > 0 && position < points.len() - 2 {
+            if interior_segments.contains(&position) {
                 let segment = Segment {
                     from: point,
                     to: points[position + 1],
@@ -160,11 +180,11 @@ impl<'a> RoutingHistory<'a> {
             .get(&route.edge)
             .is_some_and(|facts| facts.invisible)
         {
-            for pair in points[1..points.len() - 1].windows(2) {
+            for position in interior_segments {
                 work.step()?;
                 let segment = Segment {
-                    from: pair[0],
-                    to: pair[1],
+                    from: points[position],
+                    to: points[position + 1],
                 };
                 self.grid.visit_nearby(segment, work, |link, on_line| {
                     let state = &mut self.links[link];

@@ -2500,6 +2500,9 @@
   "internal/routing/ovg_crossing_index_test.go#TestCrossingIndexMatchesRouteSegments": [
     "ovg_seed::grid::tests::crossing_index_matches_route_segments"
   ],
+  "internal/routing/ovg_edge_router_test.go#TestNewOVGEdgeRouter": [
+    "layout_graph::source_views::route_stage::route_component::tests::constructor::source_router_constructor_preserves_flavor_costs_and_indexed_existing_history"
+  ],
   "internal/routing/ovg_edge_router_test.go#TestAddRoute": [
     "ovg_seed::flat_search::history::tests::add_route_preserves_order_at_points_and_deduplicates_indexed_segments"
   ],

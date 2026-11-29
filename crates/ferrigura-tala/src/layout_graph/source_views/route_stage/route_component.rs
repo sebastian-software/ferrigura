@@ -612,8 +612,12 @@ fn prepare_router<'a>(
     let mut history = RoutingHistory::new(ovg, grid.get().expect("grid built for the component"));
     for route in existing {
         RouteScan::step(work)?;
-        let mut ready = RoutedPath::new(route.edge, route.points.clone(), route.vertices.clone())?;
-        ready.ports = route.ports;
+        let ready = RoutedPath::from_history(
+            route.edge,
+            route.points.clone(),
+            route.vertices.clone(),
+            route.ports,
+        )?;
         history.add(arena, ready, work)?;
     }
     work.check()?;

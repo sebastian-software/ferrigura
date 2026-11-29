@@ -148,6 +148,7 @@ jobs:
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-graph-routing.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-ovg-router-constructor.mjs .tala-reference
           node tools/tala-pilot/check-source-route-flavors.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-slingshot.mjs \
