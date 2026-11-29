@@ -173,6 +173,8 @@ jobs:
         run: |
           node tools/tala-pilot/check-source-initial-placement.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-sizeless-fixed.mjs .tala-reference
+          cargo test --locked -p ferrigura-tala sizeless_fixed_origin_keeps_the_go_search_window_and_random_stream
           node tools/tala-pilot/check-source-placement-transaction.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-stable-transactions.mjs \

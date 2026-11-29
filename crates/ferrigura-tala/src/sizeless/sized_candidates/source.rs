@@ -15,8 +15,8 @@ use crate::{
     layout_graph::{HerdSide, leaf_clusters::Arrangement},
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
     sizeless::{
-        ClusterLink, CommonUncle, GridIteration, PlacementOrder, grid_cost, order_ranks,
-        ordered_nears, run_initialized, transition::initial_transition,
+        ClusterLink, CommonUncle, GridIteration, GridPlacementLimit, PlacementOrder, grid_cost,
+        order_ranks, ordered_nears, run_initialized, transition::initial_transition,
     },
 };
 
@@ -28,6 +28,7 @@ pub(crate) struct OrthogonalScope<'a> {
     pub nears: &'a [Vec<usize>],
     pub herds: &'a [Option<HerdSide>],
     pub common_uncles: &'a [Vec<CommonUncle>],
+    pub placement_limits: &'a [GridPlacementLimit],
     pub clusters: &'a [Option<ClusterLink>],
     pub vessel_arrangements: &'a [Option<Arrangement>],
     pub frames: Option<FrameScoring<'a>>,
@@ -121,7 +122,8 @@ pub(crate) fn place_nodes_orthogonally(
     let adjacency = placement_adjacency(graph)?;
     let mut cost = grid_cost(graph, &adjacency, &nears, &[], scope.vessel_arrangements)?;
     cost.source_common_uncles = scope.common_uncles;
-    let idle = graph.edges.is_empty() && nears.iter().all(Vec::is_empty);
+    cost.placement_limits = scope.placement_limits;
+    let idle = (0..graph.nodes.len()).all(|node| !cost.movable(node));
     let phase = run_initialized(grid, rng, false, &ranks, cost, idle, |iteration| {
         let GridIteration::FirstPass(grid, positions) = iteration else {
             return check();

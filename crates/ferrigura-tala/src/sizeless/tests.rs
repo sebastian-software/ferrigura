@@ -23,22 +23,103 @@ fn occupied(cells: &[Cell]) -> HashMap<Cell, usize> {
 fn finds_closest_unoccupied_distance() {
     let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let mut nodes = occupied(&OCCUPIED);
-    assert_eq!(nearest_distance((2, 2), &nodes, &mut work), Ok(0));
-    assert_eq!(nearest_distance((1, 2), &nodes, &mut work), Ok(1));
+    assert_eq!(nearest_distance((2, 2), None, &nodes, &mut work), Ok(0));
+    assert_eq!(nearest_distance((1, 2), None, &nodes, &mut work), Ok(1));
     nodes.remove(&(0, 0));
     nodes.insert((1, 1), 4);
-    assert_eq!(nearest_distance((1, 1), &nodes, &mut work), Ok(2));
+    assert_eq!(nearest_distance((1, 1), None, &nodes, &mut work), Ok(2));
 }
 
 #[test]
 fn generates_unoccupied_placement_points() {
     let mut work = Work::new(MAX_OPTIMIZATION_WORK);
     let nodes = occupied(&OCCUPIED);
-    let distance = nearest_distance((2, 2), &nodes, &mut work).unwrap();
+    let distance = nearest_distance((2, 2), None, &nodes, &mut work).unwrap();
     assert_eq!(
-        placement_points((2, 2), distance, &nodes, &mut work).unwrap(),
+        placement_points((2, 2), distance, None, &nodes, &mut work).unwrap(),
         [(3, 2), (2, 2), (2, 3)],
     );
+}
+
+#[test]
+fn sizeless_fixed_origin_keeps_the_go_search_window_and_random_stream() {
+    let graph = Graph {
+        direction: None,
+        nodes: (0..4)
+            .map(|node| crate::Node {
+                id: node.to_string(),
+                parent_id: None,
+                direction: None,
+                is_group: false,
+                shape: "rect".into(),
+                width: 40.0,
+                height: 40.0,
+                label: String::new(),
+                label_width: 0.0,
+                label_height: 0.0,
+            })
+            .collect(),
+        edges: [(0, 1), (1, 2), (2, 3), (3, 0)]
+            .into_iter()
+            .enumerate()
+            .map(|(index, (from, to))| crate::Edge {
+                id: index.to_string(),
+                source: from.to_string(),
+                target: to.to_string(),
+                source_arrow: false,
+                target_arrow: false,
+                label: String::new(),
+                label_width: 0.0,
+                label_height: 0.0,
+            })
+            .collect(),
+    };
+    let adjacency = placement_adjacency(&graph).unwrap();
+    let mut cost = grid_cost(&graph, &adjacency, &[], &[], &[]).unwrap();
+    let mut limits = [GridPlacementLimit {
+        fixed: None,
+        anchor: Some(0),
+        in_tree: false,
+    }; 4];
+    limits[0].fixed = Some(Point { x: -70.0, y: -49.0 });
+    cost.placement_limits = &limits;
+    let positions = [(4, 5), (0, 0), (2, 1), (3, 2)];
+    let origin = cost.fixed_origin(1, &positions, 40.0);
+    let bounded = origin.map(|floor| (round_cell(floor.x), round_cell(floor.y)));
+    let occupied = occupied(&[positions[0], positions[2], positions[3]]);
+    #[derive(Deserialize)]
+    struct FixedSearch {
+        seed: i64,
+        median: Cell,
+        distance: i32,
+        candidates: Vec<Cell>,
+        positions: [Cell; 4],
+        next: String,
+    }
+    let cases: Vec<FixedSearch> = serde_json::from_str(include_str!("fixed-search.json")).unwrap();
+    for case in cases {
+        let mut work = Work::new(MAX_OPTIMIZATION_WORK);
+        let median = jittered_median(
+            [0, 2].into_iter(),
+            &positions,
+            2.0,
+            origin,
+            &mut GoRand::new(case.seed),
+            &mut work,
+        )
+        .unwrap();
+        assert_eq!(median, case.median, "seed {}", case.seed);
+        let distance = nearest_distance(median, bounded, &occupied, &mut work).unwrap();
+        assert_eq!(distance, case.distance, "seed {}", case.seed);
+        let candidates = placement_points(median, distance, bounded, &occupied, &mut work).unwrap();
+        assert_eq!(candidates, case.candidates, "seed {}", case.seed);
+
+        let mut positions = positions;
+        let mut random = GoRand::new(case.seed);
+        optimize_pass(&cost, &mut positions, 40.0, 2.0, &mut random).unwrap();
+        assert_eq!(positions, case.positions, "seed {}", case.seed);
+        assert_eq!(random.int63().to_string(), case.next, "seed {}", case.seed);
+    }
 }
 
 #[test]

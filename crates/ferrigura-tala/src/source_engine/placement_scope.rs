@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: pinned D2 TALA b463ea5, internal/placement/node_placement.go.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 
 mod clusters;
@@ -17,7 +19,7 @@ use crate::layout_graph::{
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::sizeless::{
-    ClusterLink, CommonUncle, PlacementOrder,
+    ClusterLink, CommonUncle, GridPlacementLimit, PlacementOrder,
     source::{OrthogonalScope, SizedOperation},
 };
 use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
@@ -36,6 +38,7 @@ pub(crate) struct PreparedPlacementScope {
     nears: Vec<Vec<usize>>,
     herds: Vec<Option<HerdSide>>,
     common_uncles: Vec<Vec<CommonUncle>>,
+    placement_limits: Vec<GridPlacementLimit>,
     scoped_container: bool,
 }
 
@@ -201,6 +204,22 @@ impl PreparedPlacementScope {
             }
             .to_owned()
         });
+        let mut anchors = HashMap::new();
+        for (local, &node) in active.nodes.iter().enumerate() {
+            if arena.ordered_graph.nodes[node].fixed_top_left.is_some() {
+                anchors.entry(arena.owning_container(node)).or_insert(local);
+            }
+        }
+        let trees = arena.node_to_tree(view);
+        let placement_limits = active
+            .nodes
+            .iter()
+            .map(|&node| GridPlacementLimit {
+                fixed: arena.ordered_graph.nodes[node].fixed_top_left,
+                anchor: anchors.get(&arena.owning_container(node)).copied(),
+                in_tree: trees.is_some_and(|trees| trees.contains_key(&node)),
+            })
+            .collect();
 
         Ok(Self {
             graph: Graph {
@@ -218,6 +237,7 @@ impl PreparedPlacementScope {
             nears,
             herds,
             common_uncles,
+            placement_limits,
             scoped_container: container.is_some(),
         })
     }
@@ -233,6 +253,7 @@ impl PreparedPlacementScope {
             nears: &self.nears,
             herds: &self.herds,
             common_uncles: &self.common_uncles,
+            placement_limits: &self.placement_limits,
             clusters: &self.clusters,
             vessel_arrangements: &self.vessel_arrangements,
             frames: self

@@ -36,6 +36,7 @@ pub use self::sized_candidates::source;
 pub(crate) use self::sized_candidates::{ScopedCosts, optimize_scoped_bodies};
 pub(crate) use self::sized_cost::CommonUncle;
 pub(crate) use self::transition::clear_rotated_scope;
+use crate::Point;
 
 #[derive(Clone, Copy)]
 pub(crate) struct HerdFence {
@@ -215,14 +216,39 @@ struct GridCost<'a> {
     nears: &'a [Vec<usize>],
     common_uncles: &'a [Vec<usize>],
     source_common_uncles: &'a [Vec<CommonUncle>],
+    placement_limits: &'a [GridPlacementLimit],
     measured: &'a [crate::Node],
     directions: GridDirections<'a>,
     penalize_direction: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct GridPlacementLimit {
+    pub fixed: Option<Point>,
+    pub anchor: Option<usize>,
+    pub in_tree: bool,
+}
+
 impl GridCost<'_> {
     fn nears(&self, node: usize) -> &[usize] {
         self.nears.get(node).map_or(&[], Vec::as_slice)
+    }
+
+    fn movable(&self, node: usize) -> bool {
+        self.placement_limits
+            .get(node)
+            .is_none_or(|entry| entry.fixed.is_none() && !entry.in_tree)
+            && (!self.adjacency[node].is_empty() || !self.nears(node).is_empty())
+    }
+
+    fn fixed_origin(&self, node: usize, positions: &[Cell], cell: f64) -> Option<Point> {
+        let anchor = self.placement_limits.get(node)?.anchor?;
+        let fixed = self.placement_limits[anchor].fixed?;
+        let (x, y) = positions[anchor];
+        Some(Point {
+            x: (f64::from(x) - fixed.x) / cell,
+            y: (f64::from(y) - fixed.y) / cell,
+        })
     }
 
     fn score(&self, positions: &[Cell], node: usize, work: &mut Work) -> Result<f64, Error> {
@@ -342,6 +368,7 @@ fn grid_cost<'a>(
         nears,
         common_uncles,
         source_common_uncles: &[],
+        placement_limits: &[],
         measured: &graph.nodes,
         directions: GridDirections {
             authored: preferred_direction(graph)?,
@@ -381,7 +408,7 @@ fn run_initialized(
     for pass in 0..passes {
         checkpoint(GridIteration::BeforeWork)?;
         if !idle {
-            optimize_pass(&cost, &mut positions, temperature, &mut rng)?;
+            optimize_pass(&cost, &mut positions, grid.cell_size, temperature, &mut rng)?;
         }
         if pass == 0 {
             checkpoint(GridIteration::FirstPass(&grid, &positions))?;
@@ -409,15 +436,13 @@ fn run_initialized(
 fn optimize_pass(
     cost: &GridCost<'_>,
     positions: &mut [Cell],
+    cell_size: f64,
     temperature: f64,
     rng: &mut GoRand,
 ) -> Result<(), Error> {
     let mut work = Work::new(MAX_OPTIMIZATION_WORK);
-    let movable: Vec<_> = cost
-        .adjacency
-        .iter()
-        .enumerate()
-        .map(|(node, links)| !links.is_empty() || !cost.nears(node).is_empty())
+    let movable: Vec<_> = (0..positions.len())
+        .map(|node| cost.movable(node))
         .collect();
     let mut order: Vec<_> = movable
         .iter()
@@ -448,9 +473,11 @@ fn optimize_pass(
             .iter()
             .map(|edge| edge.node)
             .chain(nearby.iter().copied());
-        let median = jittered_median(neighbors, positions, temperature, rng, &mut work)?;
-        let distance = nearest_distance(median, &occupied, &mut work)?;
-        let mut candidates = placement_points(median, distance, &occupied, &mut work)?;
+        let origin = cost.fixed_origin(node, positions, cell_size);
+        let median = jittered_median(neighbors, positions, temperature, origin, rng, &mut work)?;
+        let floor = origin.map(|point| (round_cell(point.x), round_cell(point.y)));
+        let distance = nearest_distance(median, floor, &occupied, &mut work)?;
+        let mut candidates = placement_points(median, distance, floor, &occupied, &mut work)?;
         rng.shuffle(&mut candidates, || work.add(1))?;
         positions[node] = preferred_cell(cost, positions, node, &candidates, &mut work)?;
 
@@ -471,17 +498,23 @@ fn jittered_median(
     neighbors: impl Iterator<Item = usize> + Clone,
     positions: &[Cell],
     temperature: f64,
+    origin: Option<Point>,
     rng: &mut GoRand,
     work: &mut Work,
 ) -> Result<Cell, Error> {
     let mut xs: Vec<_> = neighbors.clone().map(|node| positions[node].0).collect();
     work.add(xs.len())?;
     let mut ys: Vec<_> = neighbors.map(|node| positions[node].1).collect();
-    let median_x = axis_median(&mut xs);
-    let median_y = axis_median(&mut ys);
+    let mut coordinate = |median: f64, floor: Option<f64>| {
+        let start = floor
+            .filter(|&floor| median < floor)
+            .map_or(median, |floor| floor + temperature);
+        let perturbed = start + (-temperature + rng.float64() * (2.0 * temperature));
+        round_cell(floor.map_or(perturbed, |floor| perturbed.max(floor)))
+    };
     Ok((
-        round_cell(median_x + (-temperature + rng.float64() * (2.0 * temperature))),
-        round_cell(median_y + (-temperature + rng.float64() * (2.0 * temperature))),
+        coordinate(axis_median(&mut xs), origin.map(|p| p.x)),
+        coordinate(axis_median(&mut ys), origin.map(|p| p.y)),
     ))
 }
 
@@ -506,6 +539,7 @@ fn round_cell(value: f64) -> i32 {
 
 fn nearest_distance(
     median: Cell,
+    floor: Option<Cell>,
     occupied: &HashMap<Cell, usize>,
     work: &mut Work,
 ) -> Result<i32, Error> {
@@ -514,8 +548,8 @@ fn nearest_distance(
         for x in (-distance..=distance).rev() {
             work.add(1)?;
             let y = distance - x.abs();
-            if !occupied.contains_key(&(median.0 + x, median.1 - y))
-                || !occupied.contains_key(&(median.0 + x, median.1 + y))
+            if available_cell((median.0 + x, median.1 - y), floor, occupied)
+                || available_cell((median.0 + x, median.1 + y), floor, occupied)
             {
                 return Ok(distance);
             }
@@ -527,6 +561,7 @@ fn nearest_distance(
 fn placement_points(
     median: Cell,
     nearest: i32,
+    floor: Option<Cell>,
     occupied: &HashMap<Cell, usize>,
     work: &mut Work,
 ) -> Result<Vec<Cell>, Error> {
@@ -538,15 +573,20 @@ fn placement_points(
             work.add(1)?;
             let above = (median.0 + x, median.1 - y);
             let below = (median.0 + x, median.1 + y);
-            if y != 0 && !occupied.contains_key(&above) {
+            if y != 0 && available_cell(above, floor, occupied) {
                 points.push(above);
             }
-            if !occupied.contains_key(&below) {
+            if available_cell(below, floor, occupied) {
                 points.push(below);
             }
         }
     }
     Ok(points)
+}
+
+fn available_cell(cell: Cell, floor: Option<Cell>, occupied: &HashMap<Cell, usize>) -> bool {
+    floor.is_none_or(|floor| cell.0 >= floor.0 && cell.1 >= floor.1)
+        && !occupied.contains_key(&cell)
 }
 
 fn preferred_cell(

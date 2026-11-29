@@ -403,6 +403,7 @@ fn whole_node_score_includes_live_flow_only_in_sized_placement() {
             nears: &[],
             common_uncles: &[],
             source_common_uncles: &[],
+            placement_limits: &[],
             measured: &graphs[0].nodes,
             directions: crate::initialize::GridDirections {
                 authored: None,
