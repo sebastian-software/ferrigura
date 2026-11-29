@@ -409,6 +409,9 @@ impl pipeline::Workspace for SourceStartup {
             pipeline::Stage::PlaceLabels => {
                 self.arena.source_place_labels(root, cancellation)?;
             }
+            pipeline::Stage::NudgeEdgeChannels => {
+                self.arena.source_nudge_edge_channels(root, cancellation)?;
+            }
             pipeline::Stage::Normalize => self.arena.source_normalize(root)?,
             _ => return Err(Error::UnsupportedGraph),
         }

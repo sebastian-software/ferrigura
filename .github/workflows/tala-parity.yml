@@ -149,7 +149,7 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-painter.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala target/debug/examples/tala_pilot
-      - name: Compare source tree caption fallback with Go
+      - name: Compare source tree caption fallback and channel nudge with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
           GOTOOLCHAIN: local
@@ -158,6 +158,7 @@ jobs:
           native_tests=$(cargo test --locked -p ferrigura-tala --lib --no-run --message-format=json \
             | jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "ferrigura_tala") | .executable')
           node tools/tala-pilot/check-source-tree-caption-fallback.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-nudge-channels.mjs .tala-reference "$native_tests"
       - name: Compare source visibility builds and routed packing with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
@@ -177,7 +178,7 @@ jobs:
           node tools/tala-pilot/check-source-routed-packing.mjs .tala-reference "$probe" >/dev/null
           diff -u tools/tala-pilot/fixtures/source-binpack-ordering.txt \
             <(node tools/tala-pilot/check-source-binpack-ordering.mjs .tala-reference)
-      - name: Compare native routing and label placement from measured Ferrigura inputs with Go
+      - name: Compare measured native routing, label placement, and channel nudge with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
           GOTOOLCHAIN: local
@@ -189,9 +190,11 @@ jobs:
             node tools/tala-pilot/check-source-first-edge-routing.mjs "--through-$stage" \
               .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           done
-          node tools/tala-pilot/check-source-first-edge-routing.mjs --through-label-placement \
-            --measure-with target/debug/examples/tala_pilot \
-            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          for stage in label-placement nudge; do
+            node tools/tala-pilot/check-source-first-edge-routing.mjs "--through-$stage" \
+              --measure-with target/debug/examples/tala_pilot \
+              .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          done
       - name: Compare source positioned label placement and repair with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
