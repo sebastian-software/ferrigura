@@ -301,7 +301,7 @@ impl SourceGraphRoutingProbe {
                                 let record = &arena.ordered_graph.edges[edge];
                                 let points = [record.from, record.to]
                                     .map(|node| arena.node_state[node].top_left.unwrap());
-                                arena.edge_routes.insert(edge, points.into());
+                                arena.edge_routes.insert(edge, Vec::from(points));
                             }
                             mutated.set(true);
                             Ok(())
@@ -356,7 +356,12 @@ impl SourceGraphRoutingProbe {
                 })
                 .collect(),
             capacities: (0..arena.ordered_graph.edges.len())
-                .map(|edge| arena.edge_routes.get(&edge).map_or(0, Vec::capacity))
+                .map(|edge| {
+                    arena
+                        .edge_routes
+                        .get(&edge)
+                        .map_or(0, |points| points.capacity())
+                })
                 .collect(),
             backing_preserved: route_backings(&arena)
                 .into_iter()

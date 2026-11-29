@@ -138,7 +138,8 @@ fn observe(row: Scenario) -> Observation {
             arena.edge_routes.insert(slot, exact);
         }
     }
-    let backing = |arena: &GraphArena, edge| arena.edge_routes.get(&edge).map(Vec::as_ptr);
+    let backing =
+        |arena: &GraphArena, edge| arena.edge_routes.get(&edge).map(|points| points.as_ptr());
     let old_nodes: Vec<_> = arena
         .view(view)
         .nodes
@@ -200,7 +201,7 @@ fn observe(row: Scenario) -> Observation {
                     .flatten()
                     .map(|point| [point.x, point.y].map(bits))
                     .collect(),
-                capacity: route.map_or(0, Vec::capacity),
+                capacity: route.map_or(0, |points| points.capacity()),
                 backing_preserved: before == backing(&arena, edge),
             }
         })

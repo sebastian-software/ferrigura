@@ -174,7 +174,10 @@ struct LabelPlacement<'a> {
 
 impl LabelPlacement<'_> {
     fn route(&self, slot: usize) -> &[Point] {
-        self.arena.edge_routes.get(&slot).map_or(&[], Vec::as_slice)
+        self.arena
+            .edge_routes
+            .get(&slot)
+            .map_or(&[][..], |points| points.as_slice())
     }
 
     fn terminal_obstacles(

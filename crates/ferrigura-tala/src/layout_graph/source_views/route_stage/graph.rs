@@ -284,7 +284,7 @@ impl GraphArena {
                 .map_err(|error| error.into_layout_error())?;
         for &edge in &view.edges {
             guard.step()?;
-            let len = self.edge_routes.get(&edge).map_or(0, Vec::len) as u64;
+            let len = self.edge_routes.get(&edge).map_or(0, |points| points.len()) as u64;
             guard.add(len)?;
             if len != 0 {
                 if self.ordered_graph.edges[edge].label.is_some()

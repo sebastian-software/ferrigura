@@ -58,7 +58,7 @@ fn routes(arena: &GraphArena) -> Vec<RouteBefore> {
     (0..arena.ordered_graph.edges.len())
         .map(|slot| {
             let route = &arena.edge_routes[&slot];
-            (route.clone(), route.capacity(), route.as_ptr())
+            (route.to_vec(), route.capacity(), route.as_ptr())
         })
         .collect()
 }

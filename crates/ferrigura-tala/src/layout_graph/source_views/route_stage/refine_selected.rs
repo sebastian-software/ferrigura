@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, d2talalayout/selected_routes.go.
 
+use super::super::edge_routes::EdgeRoute;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use super::{GraphArena, ViewId};
@@ -131,12 +132,11 @@ fn check_cancel(cancellation: Cancellation<'_>) -> Result<(), Error> {
         Ok(())
     }
 }
-
 struct OriginalRoute {
     slot: usize,
-    original: Option<Vec<Point>>,
+    original: Option<EdgeRoute>,
     working: Option<*const Point>,
-    replacement: Option<Vec<Point>>,
+    replacement: Option<EdgeRoute>,
     changed: bool,
 }
 
@@ -156,8 +156,7 @@ impl<'a> SelectedRouteHeaders<'a> {
             .map(|slot| {
                 let original = arena.edge_routes.remove(&slot);
                 let working = original.as_ref().map(|points| {
-                    let mut staged = Vec::with_capacity(points.capacity());
-                    staged.extend_from_slice(points);
+                    let staged = points.clone();
                     let backing = staged.as_ptr();
                     arena.edge_routes.insert(slot, staged);
                     backing
@@ -184,8 +183,12 @@ impl<'a> SelectedRouteHeaders<'a> {
         // A later operation can allocate a different path at the address of
         // a working path released by an earlier operation.
         for route in &mut self.routes {
-            route.changed |=
-                route.working != self.arena.edge_routes.get(&route.slot).map(Vec::as_ptr);
+            route.changed |= route.working
+                != self
+                    .arena
+                    .edge_routes
+                    .get(&route.slot)
+                    .map(|points| points.as_ptr());
         }
     }
 

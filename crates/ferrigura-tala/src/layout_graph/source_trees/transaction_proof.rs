@@ -56,7 +56,7 @@ pub fn tree_transaction_checkpoint(
     let route_storage: Vec<_> = arena
         .edge_routes
         .iter()
-        .map(|(&slot, path)| (slot, storage(path)))
+        .map(|(&slot, path)| (slot, (path.as_ptr(), path.capacity())))
         .collect();
     let child_storage: Vec<_> = arena
         .containers(view)
@@ -102,9 +102,13 @@ pub fn tree_transaction_checkpoint(
             .map(|node| node.top_left)
             .eq(geometry)
         && arena.edge_routes == routes
-        && route_storage
-            .iter()
-            .all(|&(slot, expected)| arena.edge_routes.get(&slot).map(storage) == Some(expected))
+        && route_storage.iter().all(|&(slot, expected)| {
+            arena
+                .edge_routes
+                .get(&slot)
+                .map(|path| (path.as_ptr(), path.capacity()))
+                == Some(expected)
+        })
         && child_storage.iter().all(|&(slot, expected)| {
             arena.containers(view).get(&slot).map(storage) == Some(expected)
                 && arena.containers(alias).get(&slot).map(storage) == Some(expected)

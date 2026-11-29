@@ -126,7 +126,10 @@ impl GraphArena {
     ) -> Result<Option<usize>, Error> {
         let edge = &self.ordered_graph.edges[slot];
         let root = compound_root(self, edge.from)?;
-        let points = self.edge_routes.get(&slot).map_or(&[][..], Vec::as_slice);
+        let points = self
+            .edge_routes
+            .get(&slot)
+            .map_or(&[][..], |points| points.as_slice());
         if !self.node_state[root].is_container
             || root != compound_root(self, edge.to)?
             || points.len() < 2

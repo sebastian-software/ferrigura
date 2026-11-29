@@ -109,7 +109,7 @@ impl Drawing {
                         route: arena
                             .edge_routes
                             .get(&slot)
-                            .map_or(&[][..], Vec::as_slice)
+                            .map_or(&[][..], |points| points.as_slice())
                             .iter()
                             .copied()
                             .map(point)

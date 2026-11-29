@@ -97,7 +97,10 @@ impl GraphArena {
     }
 
     pub(crate) fn source_route_bounds(&self, edge: usize) -> Result<[Point; 2], Error> {
-        let route = self.edge_routes.get(&edge).map_or(&[][..], Vec::as_slice);
+        let route = self
+            .edge_routes
+            .get(&edge)
+            .map_or(&[][..], |points| points.as_slice());
         let mut min = Point {
             x: f64::INFINITY,
             y: f64::INFINITY,

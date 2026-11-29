@@ -686,10 +686,10 @@ fn routed_candidate_rejection_restores_the_same_route_storage_before_retry() {
         Point { x: 250., y: 505. },
         Point { x: 500., y: 505. },
     ];
-    let mut route = Vec::with_capacity(initial.len() + 3);
-    route.extend(initial);
+    let route = super::atomicity_tests::exact_route_fixture(initial);
     let backing = route.as_ptr();
     let capacity = route.capacity();
+    let initialized = route.initialized_backing().to_vec();
     arena.edge_routes.insert(0, route);
 
     let mut guard = work(i64::MAX);
@@ -712,21 +712,24 @@ fn routed_candidate_rejection_restores_the_same_route_storage_before_retry() {
         Err(Error::InvalidGraph)
     });
     assert_eq!(first, Err(Error::InvalidGraph));
-    let assert_original = |arena: &GraphArena| {
+    let assert_original = |arena: &GraphArena, stage| {
         let route = &arena.edge_routes[&0];
         assert_eq!(route.as_ptr(), backing);
         assert_eq!(route.capacity(), capacity);
         assert_eq!(route, &initial);
+        assert_eq!(route.initialized_backing(), initialized);
+        super::atomicity_tests::emit_route_backing(stage, route);
     };
-    assert_original(&arena);
+    assert_original(&arena, "after rejection");
 
     let second = transaction.commit(&mut arena, Cancellation::None, &mut guard, |arena, _| {
         assert_eq!(arena.edge_routes[&0], initial);
         assert_eq!(arena.edge_routes[&0].capacity(), capacity);
+        assert_eq!(arena.edge_routes[&0].initialized_backing(), initialized);
         Ok(PlacementCandidate::Accepted)
     });
     assert_eq!(second, Ok(PlacementCandidate::Accepted));
-    assert_original(&arena);
+    assert_original(&arena, "after retry");
 }
 
 #[test]

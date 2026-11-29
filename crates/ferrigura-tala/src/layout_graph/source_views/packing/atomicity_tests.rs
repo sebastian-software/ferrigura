@@ -7,6 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use super::super::tests::arena;
 use super::*;
 use crate::Point;
+use crate::layout_graph::source_views::edge_routes::EdgeRoute;
 use crate::limits::{CancelReason, Cancellation};
 
 thread_local! {
@@ -62,9 +63,9 @@ fn routed_rollback(panic_mode: bool) {
         position(250., 505.),
         position(500., 505.),
     ];
-    let mut route = Vec::with_capacity(before_points.len() + 3);
-    route.extend(before_points);
+    let route = exact_route_fixture(before_points);
     let backing = (route.as_ptr(), route.capacity());
+    let expected_backing = route.initialized_backing().to_vec();
     graph.edge_routes.insert(0, route);
 
     let calls = Cell::new(0);
@@ -110,12 +111,37 @@ fn routed_rollback(panic_mode: bool) {
     let route = &graph.edge_routes[&0];
     assert_eq!((route.as_ptr(), route.capacity()), backing);
     assert_eq!(route, &before_points);
+    assert_eq!(route.initialized_backing(), expected_backing);
+    emit_route_backing(mode, route);
     println!(
         "TALA_SOURCE_BIN_PACK_ROLLBACK {mode} x={} y={} polls={} work={} restored=true",
         live.x,
         live.y,
         calls.get(),
         work.used()
+    );
+}
+
+pub(super) fn exact_route_fixture<const N: usize>(points: [Point; N]) -> EdgeRoute {
+    let mut backing = Vec::with_capacity(N + 3);
+    backing.extend(points);
+    for index in N..N + 3 {
+        backing.push(position(10_000.0 + index as f64, 20_000.0 + index as f64));
+    }
+    EdgeRoute::from_initialized_backing(backing, N)
+}
+
+pub(super) fn emit_route_backing(name: &str, route: &EdgeRoute) {
+    let values = route
+        .initialized_backing()
+        .iter()
+        .map(|point| format!("{:016x}:{:016x}", point.x.to_bits(), point.y.to_bits()))
+        .collect::<Vec<_>>()
+        .join(",");
+    println!(
+        "TALA_SOURCE_BIN_PACK_BACKING {name} {} {} {values}",
+        route.len(),
+        route.capacity()
     );
 }
 

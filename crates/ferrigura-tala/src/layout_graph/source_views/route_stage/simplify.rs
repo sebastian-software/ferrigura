@@ -46,7 +46,10 @@ impl GraphArena {
         edge: usize,
         guard: &mut SourceRouteGuard<'_>,
     ) -> Result<Option<Vec<Point>>, Error> {
-        let points = self.edge_routes.get(&edge).map_or(&[][..], Vec::as_slice);
+        let points = self
+            .edge_routes
+            .get(&edge)
+            .map_or(&[][..], |points| points.as_slice());
         if points.len() < 5 {
             guard.step()?;
             return Ok(None);
@@ -149,7 +152,10 @@ impl GraphArena {
             if other == edge {
                 continue;
             }
-            let points = self.edge_routes.get(&other).map_or(&[][..], Vec::as_slice);
+            let points = self
+                .edge_routes
+                .get(&other)
+                .map_or(&[][..], |points| points.as_slice());
             for pair in points.windows(2) {
                 guard.step()?;
                 if source_segments_intersect(first, second, pair[0], pair[1]) {

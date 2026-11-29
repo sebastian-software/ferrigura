@@ -260,12 +260,12 @@ impl SourceRouteStageScenario {
             roots.retain(|slot| active.contains(slot));
         }
         for (slot, &cap) in self.route_capacities.iter().enumerate() {
-            let mut route = arena.edge_routes.remove(&slot).ok_or(Error::InvalidGraph)?;
+            let route = arena.edge_routes.remove(&slot).ok_or(Error::InvalidGraph)?;
             if route.len() > cap {
                 return Err(Error::InvalidGraph);
             }
             let mut points = Vec::with_capacity(cap);
-            points.append(&mut route);
+            points.extend(route);
             arena.edge_routes.insert(slot, points);
         }
         for group in &self.clusters {

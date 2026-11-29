@@ -87,7 +87,7 @@ impl StageImage {
     fn capture(arena: &GraphArena, stage: &Stage) -> Self {
         let points = &arena.edge_routes[&0];
         Self {
-            points: points.clone(),
+            points: points.to_vec(),
             route_backing: points.as_ptr(),
             route_capacity: points.capacity(),
             cell_size: arena.view(arena.root()).cell_size,

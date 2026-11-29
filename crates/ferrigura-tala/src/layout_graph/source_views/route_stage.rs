@@ -246,7 +246,7 @@ impl GraphArena {
                 return Err(Error::InvalidGraph);
             }
             let points = self.edge_routes.get(&edge);
-            let capacity = points.map_or(0, Vec::capacity);
+            let capacity = points.map_or(0, |points| points.capacity());
             route_capacity = route_capacity
                 .checked_add(capacity)
                 .filter(|&total| total <= MAX_POSITIONED_ROUTE_POINTS)

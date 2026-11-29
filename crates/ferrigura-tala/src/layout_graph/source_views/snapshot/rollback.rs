@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/transaction_snapshot.go.
 
+use super::super::edge_routes::EdgeRoute;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
@@ -137,7 +138,7 @@ struct GraphState {
     node_state: Slots<NodeState>,
     edges: Slots<LayoutEdge>,
     edge_preflight_slots: Slots<SlotHint>,
-    routes: Vec<(usize, Option<Vec<Point>>)>,
+    routes: Vec<(usize, Option<EdgeRoute>)>,
     edge_labels: Vec<(usize, Option<EdgeLabelState>)>,
     edge_endpoint_labels: Vec<(usize, Option<EdgeEndpointLabels>)>,
     edge_arrowheads: Vec<(usize, Option<[String; 2]>)>,
@@ -226,7 +227,7 @@ impl GraphState {
                         arena
                             .edge_routes
                             .get_mut(&index)
-                            .map(|points| stage(points, copy_slice)),
+                            .map(|points| stage(points, Clone::clone)),
                     )
                 })
                 .collect(),

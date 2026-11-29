@@ -198,7 +198,7 @@ fn source_routed_placement_transaction_restores_live_edge_metadata_and_route_bit
             let mut replacement = route.to_vec();
             replacement[0] = point(80.0, 0.0);
             replacement.push(point(40.0, 45.0));
-            *route = replacement;
+            *route = replacement.into();
             Err(Error::InvalidGraph)
         });
         assert_eq!(result, Err(Error::InvalidGraph));

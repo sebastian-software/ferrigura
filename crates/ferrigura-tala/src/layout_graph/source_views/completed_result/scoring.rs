@@ -157,7 +157,7 @@ impl ScoreIndices<'_> {
         Ok(PositionedEdge {
             source: self.active[&edge.from],
             target: self.active[&edge.to],
-            points: self.arena.edge_routes[&slot].clone(),
+            points: self.arena.edge_routes[&slot].to_vec(),
             label,
             label_is_positioned: self
                 .arena

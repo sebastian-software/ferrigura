@@ -4,10 +4,10 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{GraphArena, ViewId, combine_guard, step};
-use crate::layout_graph::source_views::SourcePositionSnapshot;
+use crate::Error;
+use crate::layout_graph::source_views::{SourcePositionSnapshot, edge_routes::EdgeRoute};
 use crate::layout_graph::{MAX_EDGES, MAX_NODES};
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS, WorkGuard};
-use crate::{Error, Point};
 
 pub(super) struct CombineJournal<'a> {
     pub(super) arena: &'a mut GraphArena,
@@ -15,7 +15,7 @@ pub(super) struct CombineJournal<'a> {
     pub(super) has_nears: bool,
     pub(super) complete: bool,
     nodes: Vec<SourcePositionSnapshot>,
-    routes: HashMap<usize, Vec<Point>>,
+    routes: HashMap<usize, EdgeRoute>,
 }
 
 impl<'a> CombineJournal<'a> {

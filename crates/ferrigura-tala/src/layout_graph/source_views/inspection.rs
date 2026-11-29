@@ -319,7 +319,10 @@ impl Inspector<'_> {
     }
 
     fn route(&self, slot: usize) -> &[crate::Point] {
-        self.arena.edge_routes.get(&slot).map_or(&[], Vec::as_slice)
+        self.arena
+            .edge_routes
+            .get(&slot)
+            .map_or(&[][..], |points| points.as_slice())
     }
 
     fn edge_invisible(&self, slot: usize) -> bool {

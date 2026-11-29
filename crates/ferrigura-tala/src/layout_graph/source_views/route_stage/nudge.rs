@@ -80,7 +80,7 @@ impl GraphArena {
         }
         let mut remaining = MAX_CHANNEL_SEGMENTS;
         for &edge in &graph.edges {
-            let points = self.edge_routes.get(&edge).map_or(0, Vec::len);
+            let points = self.edge_routes.get(&edge).map_or(0, |points| points.len());
             let Some(available) = remaining.checked_sub(points) else {
                 return true;
             };
@@ -232,7 +232,10 @@ impl NudgeScope {
     }
 
     fn route<'a>(&self, arena: &'a GraphArena, edge: usize) -> &'a [Point] {
-        arena.edge_routes.get(&edge).map_or(&[], Vec::as_slice)
+        arena
+            .edge_routes
+            .get(&edge)
+            .map_or(&[][..], |points| points.as_slice())
     }
 }
 

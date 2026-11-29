@@ -70,7 +70,7 @@ fn source_routing_shares_aggregate_budget_across_successive_subgraphs() {
         second
             .edge_routes
             .get(&0)
-            .map(Vec::as_slice)
+            .map(|points| points.as_slice())
             .unwrap_or_default(),
         expected.second_route
     );

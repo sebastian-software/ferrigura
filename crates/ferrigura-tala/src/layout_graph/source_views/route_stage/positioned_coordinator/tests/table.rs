@@ -70,7 +70,7 @@ fn table_graph(with_fixed: bool) -> GraphArena {
     if let Some(fixed) = arena.edge_routes.get_mut(&1) {
         let mut original = Vec::with_capacity(fixed.len() + 3);
         original.extend_from_slice(fixed);
-        *fixed = original;
+        *fixed = original.into();
     }
     assert_eq!(arena.source_alignment_column_ports(0), ROW_PORTS.map(Some));
     arena

@@ -121,7 +121,8 @@ fn observe(input: SourceNudgeScenario) -> Result<Observation, Error> {
             .get_mut(hubs_table)
             .insert(node_slot(id)?, spokes);
     }
-    let backing = |arena: &GraphArena, edge| arena.edge_routes.get(&edge).map(Vec::as_ptr);
+    let backing =
+        |arena: &GraphArena, edge| arena.edge_routes.get(&edge).map(|points| points.as_ptr());
     let before_backings: Vec<_> = (0..arena.ordered_graph.edges.len())
         .map(|slot| backing(&arena, slot))
         .collect();
@@ -158,7 +159,12 @@ fn observe(input: SourceNudgeScenario) -> Result<Observation, Error> {
         })
         .collect();
     let capacities = (0..arena.ordered_graph.edges.len())
-        .map(|slot| arena.edge_routes.get(&slot).map_or(0, Vec::capacity))
+        .map(|slot| {
+            arena
+                .edge_routes
+                .get(&slot)
+                .map_or(0, |points| points.capacity())
+        })
         .collect();
     Ok(Observation {
         status,

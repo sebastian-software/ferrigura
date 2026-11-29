@@ -92,7 +92,10 @@ impl GraphArena {
         blocks.extend_from_slice(&text);
         let mut segments = 0;
         for &edge in &graph.edges {
-            let points = self.edge_routes.get(&edge).map_or(&[][..], Vec::as_slice);
+            let points = self
+                .edge_routes
+                .get(&edge)
+                .map_or(&[][..], |points| points.as_slice());
             if points.len() < 2
                 || segments + points.len() - 1 > 128
                 || self.edge_arrowheads.get(&edge).is_some_and(|heads| {
@@ -173,7 +176,10 @@ impl GraphArena {
                 continue;
             }
             let record = &self.ordered_graph.edges[edge];
-            let points = self.edge_routes.get(&edge).map_or(&[][..], Vec::as_slice);
+            let points = self
+                .edge_routes
+                .get(&edge)
+                .map_or(&[][..], |points| points.as_slice());
             let terminal = self
                 .edge_endpoint_labels
                 .get(&edge)

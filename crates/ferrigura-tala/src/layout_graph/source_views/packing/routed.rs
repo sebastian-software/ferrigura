@@ -154,7 +154,10 @@ impl GraphArena {
                 .edges
                 .get(edge)
                 .ok_or(Error::InvalidGraph)?;
-            let route = self.edge_routes.get(&edge).map_or(&[][..], Vec::as_slice);
+            let route = self
+                .edge_routes
+                .get(&edge)
+                .map_or(&[][..], |points| points.as_slice());
             for pair in route.windows(2) {
                 step(work)?;
                 let [first, second] = [pair[0], pair[1]];

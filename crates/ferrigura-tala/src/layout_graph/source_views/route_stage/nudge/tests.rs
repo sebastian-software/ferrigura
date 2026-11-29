@@ -52,7 +52,7 @@ fn channel(kind: D2ShapeKind, target_x: f64, turn_x: f64) -> GraphArena {
     arena
 }
 
-fn route(arena: &GraphArena) -> &Vec<Point> {
+fn route(arena: &GraphArena) -> &crate::layout_graph::source_views::edge_routes::EdgeRoute {
     &arena.edge_routes[&0]
 }
 
@@ -66,7 +66,7 @@ impl RouteState {
     fn capture(arena: &GraphArena) -> Self {
         let points = route(arena);
         Self {
-            points: points.clone(),
+            points: points.to_vec(),
             backing: points.as_ptr(),
             capacity: points.capacity(),
         }

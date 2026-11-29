@@ -1682,6 +1682,15 @@
   "internal/layoutgraph/walk_scratch_test.go#TestDescendantWalkScratchMatchesReference": [
     "layout_graph::source_views::ancestry::tests::source_descendant_walk_matches_the_original_dag_order_and_work"
   ],
+  "internal/packing/atomicity_test.go#TestBinPackCancellationRestoresExactGeometryAndRoute": [
+    "layout_graph::source_views::packing::atomicity_tests::source_bin_pack_post_mutation_cancel_restores_original_nodes_and_routes"
+  ],
+  "internal/packing/atomicity_test.go#TestBinPackPanicRestoresExactGeometryAndRoute": [
+    "layout_graph::source_views::packing::atomicity_tests::source_bin_pack_post_mutation_panic_restores_original_nodes_and_routes"
+  ],
+  "internal/packing/atomicity_test.go#TestBinPackCandidateRejectionRestoresRouteBackingBeforeNextCandidate": [
+    "layout_graph::source_views::packing::tests::routed_candidate_rejection_restores_the_same_route_storage_before_retry"
+  ],
   "internal/packing/correctness_test.go#TestPackRejectsNilEdge": {
     "rustCompileFail": ["source_pack_edge_presence"]
   },

@@ -194,7 +194,10 @@ impl Inventory {
             .edges
             .get(slot)
             .ok_or(Error::InvalidGraph)?;
-        let capacity = arena.edge_routes.get(&slot).map_or(0, Vec::capacity);
+        let capacity = arena
+            .edge_routes
+            .get(&slot)
+            .map_or(0, |points| points.capacity());
         for _ in 0..capacity {
             guard.step()?;
         }

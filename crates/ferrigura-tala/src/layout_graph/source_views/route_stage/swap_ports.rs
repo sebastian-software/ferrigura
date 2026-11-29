@@ -85,7 +85,9 @@ impl GraphArena {
     }
 
     pub(super) fn port_path(&self, edge: usize) -> &[Point] {
-        self.edge_routes.get(&edge).map_or(&[], Vec::as_slice)
+        self.edge_routes
+            .get(&edge)
+            .map_or(&[][..], |points| points.as_slice())
     }
 
     fn port_end(&self, edge: usize, node: usize) -> Endpoint {

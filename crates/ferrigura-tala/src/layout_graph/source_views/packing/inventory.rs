@@ -64,7 +64,10 @@ impl GraphArena {
             if relevant && !seen_edges.insert(slot) {
                 return Err(Error::InvalidGraph);
             }
-            let points = self.edge_routes.get(&slot).map_or(&[][..], Vec::as_slice);
+            let points = self
+                .edge_routes
+                .get(&slot)
+                .map_or(&[][..], |points| points.as_slice());
             match points.len() {
                 0 => continue,
                 1 => return Err(Error::InvalidGraph),

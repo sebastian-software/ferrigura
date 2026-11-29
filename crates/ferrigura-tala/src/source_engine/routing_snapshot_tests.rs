@@ -175,7 +175,7 @@ fn observe(name: &str, mut startup: SourceStartup) {
                         [record.from, record.to].map(|slot| graph.ordered_graph.nodes[slot].id);
                     json!({
                         "endpoints": endpoints,
-                        "points": graph.edge_routes.get(edge).map_or(&[][..], Vec::as_slice),
+                        "points": graph.edge_routes.get(edge).map_or(&[][..], |points| points.as_slice()),
                         "percentageBits": format!("{:016x}", percentage.to_bits()),
                     })
                 })

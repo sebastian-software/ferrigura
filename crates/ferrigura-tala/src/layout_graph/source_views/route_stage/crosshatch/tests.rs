@@ -69,7 +69,7 @@ type Routes = [(Vec<Point>, usize, *const Point); 2];
 fn routes(arena: &GraphArena) -> Routes {
     [0, 1].map(|slot| {
         let points = &arena.edge_routes[&slot];
-        (points.clone(), points.capacity(), points.as_ptr())
+        (points.to_vec(), points.capacity(), points.as_ptr())
     })
 }
 

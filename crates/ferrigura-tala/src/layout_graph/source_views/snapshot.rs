@@ -187,7 +187,9 @@ impl GraphArena {
     }
 
     fn point_capacity(&self, edge: usize) -> usize {
-        self.edge_routes.get(&edge).map_or(0, Vec::capacity)
+        self.edge_routes
+            .get(&edge)
+            .map_or(0, |points| points.capacity())
     }
 
     fn snapshot_geometry_prefix(

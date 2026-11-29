@@ -30,8 +30,12 @@ impl Endpoint {
     }
 
     pub(crate) fn remove_bends(self, path: &mut Vec<Point>) {
-        let first = self.index(path.len(), if self.reverse { 2 } else { 1 });
-        path.drain(first..first + 2);
+        path.drain(self.bend_range(path.len()));
+    }
+
+    pub(crate) fn bend_range(self, path_len: usize) -> std::ops::Range<usize> {
+        let first = self.index(path_len, if self.reverse { 2 } else { 1 });
+        first..first + 2
     }
 }
 

@@ -335,7 +335,7 @@ mod tests {
             Route {
                 backing: path.as_ptr(),
                 capacity: path.capacity(),
-                points: path.clone(),
+                points: path.to_vec(),
             }
         })
     }

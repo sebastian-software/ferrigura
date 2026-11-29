@@ -93,7 +93,11 @@ impl Peer {
             edge.id = record.id;
             arena.edge_routes.insert(
                 slot,
-                record.points.iter().map(|&[x, y]| Point { x, y }).collect(),
+                record
+                    .points
+                    .iter()
+                    .map(|&[x, y]| Point { x, y })
+                    .collect::<Vec<_>>(),
             );
         }
         let (peer, node) = arena

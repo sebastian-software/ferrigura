@@ -6,14 +6,14 @@ use std::collections::HashMap;
 
 use super::{
     EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, GraphArena, SequenceEdgeFacts,
-    record_metadata::EdgeMetadata,
+    edge_routes::EdgeRoute, record_metadata::EdgeMetadata,
 };
 use crate::{Point, layout_graph::LayoutEdge};
 
 pub(super) struct EdgeMutation {
     slot: usize,
     values: EdgeGeometryValues,
-    route: Option<Vec<Point>>,
+    route: Option<EdgeRoute>,
     working_backing: Option<*const Point>,
 }
 
@@ -36,8 +36,7 @@ impl EdgeMutation {
 
     pub(super) fn capture(arena: &mut GraphArena, slot: usize) -> Self {
         let route = arena.edge_routes.get_mut(&slot).map(|points| {
-            let mut working = Vec::with_capacity(points.capacity());
-            working.extend_from_slice(points);
+            let working = points.clone();
             std::mem::replace(points, working)
         });
         Self {
@@ -56,8 +55,7 @@ impl EdgeMutation {
         {
             // An in-place operation retains the source backing when points
             // change or the route shrinks. A replacement stays a replacement.
-            original.clear();
-            original.extend_from_slice(points);
+            original.restore_contents(points);
             *points = original;
         }
     }

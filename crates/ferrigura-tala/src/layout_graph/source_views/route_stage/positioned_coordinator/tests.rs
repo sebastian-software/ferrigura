@@ -34,7 +34,7 @@ impl Image {
         let root = arena.view(arena.root());
         let points = &arena.edge_routes[&0];
         Self {
-            points: points.clone(),
+            points: points.to_vec(),
             original: points.as_ptr(),
             route_capacity: points.capacity(),
             cell: root.cell_size,

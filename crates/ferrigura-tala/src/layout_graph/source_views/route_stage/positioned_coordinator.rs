@@ -96,7 +96,7 @@ impl GraphArena {
                 } else if let Some(path) =
                     arena.evaluate_straight_fallback(view, edge, &edges, work)?
                 {
-                    arena.edge_routes.insert(edge, path.into());
+                    arena.edge_routes.insert(edge, Vec::from(path));
                 }
             }
             let mut locked = Vec::with_capacity(edges.len());

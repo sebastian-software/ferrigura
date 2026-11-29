@@ -294,7 +294,7 @@ impl GraphArena {
         {
             return;
         }
-        let Some([start, end]) = self.edge_routes.get(&edge).map(Vec::as_slice) else {
+        let Some([start, end]) = self.edge_routes.get(&edge).map(|points| points.as_slice()) else {
             return;
         };
         if authored.source_arrow

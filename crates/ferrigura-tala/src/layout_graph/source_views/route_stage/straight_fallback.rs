@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::super::RoutingCosts;
+use super::super::{RoutingCosts, edge_routes::EdgeRoute};
 use super::{
     Error, GraphArena, SourceRouteGuard, SourceRouteWork, ViewId, cost::route_distance,
     straight_line::NON_ORTHOGONAL_FACTOR,
@@ -123,7 +123,7 @@ struct FallbackChanges<'a> {
     arena: &'a mut GraphArena,
     view: ViewId,
     costs_before: RoutingCosts,
-    routes_before: Vec<(usize, Option<Vec<Point>>)>,
+    routes_before: Vec<(usize, Option<EdgeRoute>)>,
     committed: bool,
 }
 
@@ -139,7 +139,7 @@ impl<'a> FallbackChanges<'a> {
     }
 
     fn replace(&mut self, edge: usize, points: [Point; 2]) {
-        let previous = self.arena.edge_routes.insert(edge, points.into());
+        let previous = self.arena.edge_routes.insert(edge, Vec::from(points));
         self.routes_before.push((edge, previous));
     }
 }

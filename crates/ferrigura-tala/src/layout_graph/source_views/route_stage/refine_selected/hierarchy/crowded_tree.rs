@@ -7,6 +7,7 @@ use super::{
     length,
 };
 use crate::balance::collinear_overlap;
+use crate::layout_graph::source_views::edge_routes::EdgeRoute;
 use crate::layout_graph::{
     Direction,
     geometry::{box_covers as covers, go_max, go_min, source_hypot},
@@ -295,7 +296,7 @@ impl GraphArena {
         cancellation: Cancellation<'_>,
     ) -> Result<bool, Error> {
         let route = self.edge_routes.get_mut(&edge).ok_or(Error::InvalidGraph)?;
-        let original = std::mem::replace(route, points);
+        let original = std::mem::replace(route, points.into());
         let mut trial = RouteTrial {
             arena: self,
             edge,
@@ -424,11 +425,10 @@ impl GraphArena {
             })
     }
 }
-
 struct RouteTrial<'a> {
     arena: &'a mut GraphArena,
     edge: usize,
-    original: Option<Vec<Point>>,
+    original: Option<EdgeRoute>,
 }
 
 impl Drop for RouteTrial<'_> {

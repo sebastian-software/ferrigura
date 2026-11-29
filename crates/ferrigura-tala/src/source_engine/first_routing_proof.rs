@@ -231,7 +231,10 @@ fn geometry(arena: &GraphArena, include_labels: bool) -> Geometry {
             .iter()
             .map(|&slot| {
                 let edge = &arena.ordered_graph.edges[slot];
-                let points = arena.edge_routes.get(&slot).map_or(&[][..], Vec::as_slice);
+                let points = arena
+                    .edge_routes
+                    .get(&slot)
+                    .map_or(&[][..], |points| points.as_slice());
                 Edge {
                     id: edge.id.to_string(),
                     from: id(edge.from),

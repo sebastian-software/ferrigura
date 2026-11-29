@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
+use super::super::edge_routes::EdgeRoute;
 use super::rollback::{copy_slice, stage};
 use super::slots::SnapshotSlots;
 use super::{ClusterId, GraphArena, SnapshotError, TreeId, ViewId};
@@ -170,11 +171,10 @@ struct PositionedEdgeValues {
     metadata: EdgeGeometryValues,
     route: Option<SavedRoute>,
 }
-
 struct SavedRoute {
-    values: Vec<Point>,
+    values: EdgeRoute,
     backing: usize,
-    retained: Mutex<Option<Vec<Point>>>,
+    retained: Mutex<Option<EdgeRoute>>,
 }
 
 impl PositionedRouteValues {
@@ -188,7 +188,7 @@ impl PositionedRouteValues {
             if live.as_ptr() as usize != saved.backing {
                 continue;
             }
-            let working = copy_slice(live);
+            let working = live.clone();
             staged.push((slot, working.as_ptr() as usize));
             // Keep the rollback allocation alive even when a trial grows or
             // replaces its route. A preserved geometry context shares it.
@@ -212,7 +212,7 @@ impl PositionedRouteValues {
                     .is_some_and(|original| original.capacity() == live.capacity())
             {
                 let mut original = retained.take().expect("checked retained allocation");
-                restore_route_values(&mut original, live);
+                original.restore_contents(live);
                 *live = original;
             }
         }
@@ -231,22 +231,17 @@ impl PositionedRouteValues {
                 .expect("placement route backing")
                 .take()
             {
-                restore_route_values(&mut original, &saved.values);
+                original.restore_contents(&saved.values);
                 arena.edge_routes.insert(slot, original);
             } else if let Some(live) = arena.edge_routes.get_mut(&slot)
                 && live.capacity() == saved.values.capacity()
             {
-                restore_route_values(live, &saved.values);
+                live.restore_contents(&saved.values);
             } else {
-                arena.edge_routes.insert(slot, copy_slice(&saved.values));
+                arena.edge_routes.insert(slot, saved.values.clone());
             }
         }
     }
-}
-
-fn restore_route_values(live: &mut Vec<Point>, values: &[Point]) {
-    live.clear();
-    live.extend_from_slice(values);
 }
 
 impl GeometryValues {
@@ -261,7 +256,7 @@ impl GeometryValues {
             .into_iter()
             .map(|slot| {
                 let route = arena.edge_routes.get(&slot).map(|points| SavedRoute {
-                    values: copy_slice(points),
+                    values: points.clone(),
                     backing: points.as_ptr() as usize,
                     retained: Mutex::new(None),
                 });

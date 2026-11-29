@@ -161,6 +161,7 @@ fn source_view_package(branch: &str) -> Option<Package> {
         | "cost_cache"
         | "decorations"
         | "distance_islands"
+        | "edge_routes"
         | "edge_snapshot"
         | "frame_fit"
         | "label_geometry"

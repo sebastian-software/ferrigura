@@ -271,7 +271,8 @@ pub(crate) fn source_positioned_projection(
             let mut points = arena
                 .edge_routes
                 .remove(&index)
-                .ok_or(Error::InvalidGraph)?;
+                .ok_or(Error::InvalidGraph)?
+                .into_points();
             let edge = &arena.ordered_graph.edges[index];
             let reversed = edge.reversed_for_layout;
             if reversed {

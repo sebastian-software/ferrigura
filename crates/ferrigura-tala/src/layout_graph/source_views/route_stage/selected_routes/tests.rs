@@ -182,7 +182,7 @@ impl Fixture {
                 Err(error) => return Err(error),
             };
         let graph = (0..self.edges.len())
-            .map(|edge| arena.edge_routes.remove(&edge).unwrap())
+            .map(|edge| arena.edge_routes.remove(&edge).unwrap().into_points())
             .collect();
         Ok(Observation {
             status,

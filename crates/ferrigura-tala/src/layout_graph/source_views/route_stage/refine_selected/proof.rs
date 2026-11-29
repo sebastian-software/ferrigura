@@ -76,7 +76,7 @@ fn observe(scenario: Scenario) -> Observation {
             exact.extend(route);
             arena.edge_routes.insert(slot, exact);
         }
-        before.push(arena.edge_routes.get(&slot).map(Vec::as_ptr));
+        before.push(arena.edge_routes.get(&slot).map(|points| points.as_ptr()));
     }
     let polls = Cell::new(0);
     let check = || {
@@ -147,12 +147,19 @@ fn observe(scenario: Scenario) -> Observation {
         operations,
         routes,
         capacities: (0..arena.ordered_graph.edges.len())
-            .map(|slot| arena.edge_routes.get(&slot).map_or(0, Vec::capacity))
+            .map(|slot| {
+                arena
+                    .edge_routes
+                    .get(&slot)
+                    .map_or(0, |points| points.capacity())
+            })
             .collect(),
         backing_preserved: before
             .into_iter()
             .enumerate()
-            .map(|(slot, prior)| prior == arena.edge_routes.get(&slot).map(Vec::as_ptr))
+            .map(|(slot, prior)| {
+                prior == arena.edge_routes.get(&slot).map(|points| points.as_ptr())
+            })
             .collect(),
     }
 }

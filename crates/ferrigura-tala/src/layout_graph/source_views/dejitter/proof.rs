@@ -94,12 +94,12 @@ impl SourceDejitterScenario {
         };
         graph.edge_length_cache.insert(MEMO_KEY, 11.0);
         for (slot, &capacity) in self.route_capacities.iter().enumerate() {
-            let mut original = arena.edge_routes.remove(&slot).ok_or(Error::InvalidGraph)?;
+            let original = arena.edge_routes.remove(&slot).ok_or(Error::InvalidGraph)?;
             if original.len() > capacity {
                 return Err(Error::InvalidGraph);
             }
             let mut points = Vec::with_capacity(capacity);
-            points.append(&mut original);
+            points.extend(original);
             arena.edge_routes.insert(slot, points);
             arena.ordered_graph.edges[slot].target_arrow = false;
         }

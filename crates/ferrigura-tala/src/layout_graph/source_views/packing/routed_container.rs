@@ -106,7 +106,10 @@ impl GraphArena {
             let Some(edge) = self.ordered_graph.edges.get(slot) else {
                 return Ok(RoutedBox::Original);
             };
-            let route = self.edge_routes.get(&slot).map_or(&[][..], Vec::as_slice);
+            let route = self
+                .edge_routes
+                .get(&slot)
+                .map_or(&[][..], |points| points.as_slice());
             if edge.from == edge.to
                 || route.len() < 2
                 || !incident_set.contains(&slot)
@@ -153,7 +156,10 @@ impl GraphArena {
         for &slot in affected {
             step(work)?;
             let edge = &self.ordered_graph.edges[slot];
-            let route = self.edge_routes.get(&slot).map_or(&[][..], Vec::as_slice);
+            let route = self
+                .edge_routes
+                .get(&slot)
+                .map_or(&[][..], |points| points.as_slice());
             if !preserves_route(
                 original,
                 proposed,

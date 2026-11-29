@@ -45,7 +45,7 @@ fn positioned_graph() -> GraphArena {
     {
         arena
             .edge_routes
-            .insert(slot, coordinates.map(|[x, y]| Point { x, y }).into());
+            .insert(slot, Vec::from(coordinates.map(|[x, y]| Point { x, y })));
     }
     for edge in &mut arena.ordered_graph.edges {
         edge.target_arrow = false;

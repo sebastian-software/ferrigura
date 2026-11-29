@@ -222,6 +222,8 @@ impl GraphArena {
     }
 
     fn balance_points(&self, edge: usize) -> &[Point] {
-        self.edge_routes.get(&edge).map_or(&[], Vec::as_slice)
+        self.edge_routes
+            .get(&edge)
+            .map_or(&[][..], |points| points.as_slice())
     }
 }

@@ -81,7 +81,7 @@ impl GraphArena {
                 if edge.from >= self.node_state.len() || edge.to >= self.node_state.len() {
                     return Err(Error::InvalidGraph);
                 }
-                let count = self.edge_routes.get(&slot).map_or(0, Vec::len);
+                let count = self.edge_routes.get(&slot).map_or(0, |points| points.len());
                 remaining = remaining.checked_sub(count).ok_or(Error::WorkLimit)?;
                 for _ in 0..count {
                     check_context()?;

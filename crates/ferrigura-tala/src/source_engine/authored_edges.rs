@@ -154,7 +154,11 @@ fn observe(mut input: SourceAuthoredEdgeScenario) -> Result<EdgeAdapterResult, E
                 reversed: edge.reversed_for_layout,
                 columns: arena.edge_columns.get(&slot).copied().unwrap_or_default(),
                 arrowheads: arena.edge_arrowheads[&slot].clone(),
-                route: arena.edge_routes.get(&slot).cloned().unwrap_or_default(),
+                route: arena
+                    .edge_routes
+                    .get(&slot)
+                    .map(|points| points.to_vec())
+                    .unwrap_or_default(),
                 minimum: [edge.min_width, edge.min_height],
                 label: placement,
                 label_geometry,

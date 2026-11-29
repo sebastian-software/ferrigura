@@ -32,6 +32,7 @@ pub use cluster_optimization::proof::{
 mod container_padding;
 mod decorations;
 mod dejitter;
+mod edge_routes;
 mod edge_snapshot;
 pub use dejitter::proof::{SourceDejitterScenario, source_dejitter_checkpoints};
 mod frame_fit;
@@ -175,7 +176,7 @@ pub(crate) struct ViewId(usize);
 pub(crate) struct GraphArena {
     pub(crate) ordered_graph: LayoutGraph,
     pub(crate) node_state: Vec<NodeState>,
-    pub(crate) edge_routes: HashMap<usize, Vec<Point>>,
+    pub(crate) edge_routes: edge_routes::EdgeRoutes,
     pub(crate) edge_labels: HashMap<usize, EdgeLabelState>,
     pub(crate) edge_endpoint_labels: HashMap<usize, EdgeEndpointLabels>,
     pub(crate) cluster_records: Vec<ClusterView>,
@@ -495,7 +496,7 @@ impl GraphArena {
                 .map(|_| SlotHint::default())
                 .collect(),
             ordered_graph,
-            edge_routes: HashMap::new(),
+            edge_routes: edge_routes::EdgeRoutes::default(),
             edge_labels: HashMap::new(),
             edge_endpoint_labels: HashMap::new(),
             cluster_records: Vec::new(),

@@ -43,7 +43,9 @@ impl GraphArena {
     }
 
     pub(super) fn selected_route(&self, edge: usize) -> &[Point] {
-        self.edge_routes.get(&edge).map_or(&[], Vec::as_slice)
+        self.edge_routes
+            .get(&edge)
+            .map_or(&[][..], |points| points.as_slice())
     }
 
     pub(super) fn selected_node_geometry(&self, node: usize) -> Result<NodeGeometry, Error> {

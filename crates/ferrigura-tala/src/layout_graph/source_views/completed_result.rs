@@ -137,7 +137,10 @@ impl GraphArena {
                     id: edge.id,
                     source: indices.get(&edge.from).copied(),
                     target: indices.get(&edge.to).copied(),
-                    points: self.edge_routes.get(&slot).map_or(&[], Vec::as_slice),
+                    points: self
+                        .edge_routes
+                        .get(&slot)
+                        .map_or(&[][..], |points| points.as_slice()),
                     label_percentage: self
                         .edge_labels
                         .get(&slot)

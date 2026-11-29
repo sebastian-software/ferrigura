@@ -144,7 +144,9 @@ impl GraphArena {
     }
 
     fn dejitter_path(&self, edge: usize) -> &[Point] {
-        self.edge_routes.get(&edge).map_or(&[], Vec::as_slice)
+        self.edge_routes
+            .get(&edge)
+            .map_or(&[][..], |points| points.as_slice())
     }
 
     fn can_adjust_dejitter_routes(
@@ -280,11 +282,11 @@ impl GraphArena {
                 path[second] = axis.shifted(bend, amount);
             }
         }
-        current.remove_bends(
-            self.edge_routes
-                .get_mut(&current.edge)
-                .ok_or(Error::InvalidGraph)?,
-        );
+        let route = self
+            .edge_routes
+            .get_mut(&current.edge)
+            .ok_or(Error::InvalidGraph)?;
+        route.remove_range(current.bend_range(route.len()));
         Ok(())
     }
 }

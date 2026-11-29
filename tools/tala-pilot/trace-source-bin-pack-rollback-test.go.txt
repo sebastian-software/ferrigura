@@ -4,7 +4,10 @@ package packing
 import (
 	"context"
 	"fmt"
+	"math"
+	"strings"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -26,4 +29,17 @@ func observeSourceRoutedPackProbe(probe *packingMutationProbe) {
 
 func observeSourceUnroutedPackProbe(position *geo.Point) {
 	fmt.Printf("TALA_SOURCE_BIN_PACK_UNROUTED x=%g y=%g restored=true\n", position.X, position.Y)
+}
+
+func observeRestoredRouteBacking(name string, edge *layoutgraph.Edge) {
+	points := edge.Points[:cap(edge.Points)]
+	values := make([]string, len(points))
+	for index, point := range points {
+		if point == nil {
+			values[index] = "nil"
+		} else {
+			values[index] = fmt.Sprintf("%016x:%016x", math.Float64bits(point.X), math.Float64bits(point.Y))
+		}
+	}
+	fmt.Printf("TALA_SOURCE_BIN_PACK_BACKING %s %d %d %s\n", name, len(edge.Points), cap(edge.Points), strings.Join(values, ","))
 }

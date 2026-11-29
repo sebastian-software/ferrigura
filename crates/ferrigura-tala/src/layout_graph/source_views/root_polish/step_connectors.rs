@@ -136,7 +136,8 @@ impl GraphArena {
             else {
                 return;
             };
-            let Some([start, end]) = self.edge_routes.get(&edge).map(Vec::as_slice) else {
+            let Some([start, end]) = self.edge_routes.get(&edge).map(|points| points.as_slice())
+            else {
                 return;
             };
             if from + 1 != to
@@ -185,7 +186,7 @@ fn slide_route(
     anchored: &[RouteDecoration],
     decorations: &[Box],
     neighbors: &[usize],
-    routes: &HashMap<usize, Vec<Point>>,
+    routes: &crate::layout_graph::source_views::edge_routes::EdgeRoutes,
 ) -> Option<[Point; 2]> {
     // D2 exports a 10 × 12 triangle at stroke width 2.
     const STROKE: f64 = 2.0;

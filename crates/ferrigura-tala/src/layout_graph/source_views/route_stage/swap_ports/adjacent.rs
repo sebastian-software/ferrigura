@@ -228,7 +228,7 @@ impl GraphArena {
                     }
                 });
                 if points.iter().all(|&point| !occupied.contains(&key(point))) {
-                    self.edge_routes.insert(edge, points.into());
+                    self.edge_routes.insert(edge, Vec::from(points));
                     return Ok(true);
                 }
                 offset += PROXIMITY;

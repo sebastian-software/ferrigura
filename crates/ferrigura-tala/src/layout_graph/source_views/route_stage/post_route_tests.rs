@@ -371,7 +371,7 @@ impl RouteImage {
             .map(|&edge| {
                 let points = &arena.edge_routes[&edge];
                 Self {
-                    points: points.clone(),
+                    points: points.to_vec(),
                     address: points.as_ptr(),
                     capacity: points.capacity(),
                 }

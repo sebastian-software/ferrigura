@@ -253,7 +253,7 @@ fn observe_standalone(case: &Fixture, limit: bool) -> Value {
         let points=route.into_iter().flatten().map(|point|[bits(point.x),bits(point.y)]).collect::<Vec<_>>();
         let state=arena.edge_labels.get(&edge).copied().unwrap_or_default();
         let code=state.anchor.and_then(|anchor| ANCHORS.iter().find(|&&(_,value)|value==anchor).map(|&(code,_)|code));
-        json!({"id":record.id,"curve":record.is_curve,"points":points,"backingPreserved":route.map(Vec::as_ptr)==before.get(&edge).copied(),"label":code,"percentage":bits(state.percentage)})
+        json!({"id":record.id,"curve":record.is_curve,"points":points,"backingPreserved":route.map(|points| points.as_ptr())==before.get(&edge).copied(),"label":code,"percentage":bits(state.percentage)})
     }).collect::<Vec<_>>();
     let name = if limit {
         format!("{}/ovg-limit", case.name)

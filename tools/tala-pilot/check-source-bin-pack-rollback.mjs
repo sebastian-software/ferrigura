@@ -16,6 +16,29 @@ const source = await observeSourceTest(checkout, {
       const poll = 'func (ctx *packingMutationProbe) Err() error {';
       const mutation = '\t\tctx.observed = true\n\t\tif ctx.panicMode';
       for (const anchor of [fields, poll, mutation]) assert.equal(code.split(anchor).length, 2);
+      const originals = [
+        ['TestBinPackCancellationRestoresExactGeometryAndRoute', 'cancel'],
+        ['TestBinPackPanicRestoresExactGeometryAndRoute', 'panic'],
+        ['TestBinPackCandidateRejectionRestoresRouteBackingBeforeNextCandidate', 'candidate'],
+      ];
+      for (const [test, mode] of originals) {
+        const start = code.indexOf(`func ${test}(`);
+        const end = code.indexOf('\nfunc ', start);
+        assert(start >= 0 && end > start, test);
+        let body = code.slice(start, end);
+        if (mode === 'candidate') {
+          const assertion = 'original.assertRestored(t)';
+          assert.equal(body.split(assertion).length, 3);
+          const [before, between, after] = body.split(assertion);
+          body = before + assertion + '\n\tobserveRestoredRouteBacking("after rejection", edge)'
+            + between + assertion + '\n\tobserveRestoredRouteBacking("after retry", edge)' + after;
+        } else {
+          const assertion = 'route.assertRestored(t)';
+          assert.equal(body.split(assertion).length, 2);
+          body = body.replace(assertion, assertion + `\n\tobserveRestoredRouteBacking("${mode}", edge)`);
+        }
+        code = code.slice(0, start) + body + code.slice(end);
+      }
       return code.replace(fields, fields + '\n\ttraceWork func() int64\n\ttracePolls int')
         .replace(poll, poll + '\n\tctx.tracePolls++')
         .replace(mutation, mutation.replace('\n', '\n\t\tobserveSourceRoutedPackProbe(ctx)\n'));
@@ -33,11 +56,11 @@ const source = await observeSourceTest(checkout, {
   },
 });
 const receipts = (lines) => lines.flatMap((line) => {
-  const match = /TALA_SOURCE_BIN_PACK_(ROLLBACK|UNROUTED).*$/u.exec(line);
+  const match = /TALA_SOURCE_BIN_PACK_(ROLLBACK|UNROUTED|BACKING).*$/u.exec(line);
   return match ? [match[0]] : [];
 }).sort();
 const expected = receipts(source);
-assert.equal(expected.length, 3);
+assert.equal(expected.length, 7);
 const native = spawnSync(resolve(nativeTests), [
   'packing::atomicity_tests::',
   'routed_candidate_rejection_restores_the_same_route_storage_before_retry',
@@ -46,6 +69,4 @@ const native = spawnSync(resolve(nativeTests), [
 assert.equal(native.status, 0, native.error?.message ?? native.stdout + native.stderr);
 assert.match(native.stdout, /test result: ok\. 5 passed;/);
 assert.deepEqual(receipts(native.stdout.split('\n')), expected);
-// Go also checks initialized spare route cells. Rust exposes only initialized
-// route elements within the vector length, its backing pointer, and its capacity.
-console.log('Matched two complete BinPack cases and the observable Rust state for three routed rollback cases.');
+console.log('Matched all five original BinPack cases, including the exact initialized route backing on rollback.');
