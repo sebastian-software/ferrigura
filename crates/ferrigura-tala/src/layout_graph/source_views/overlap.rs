@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node,work_batch}.go.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::thread::LocalKey;
 
 use super::snapshot::placement_transaction::ExistingOverlaps;
 use super::{GraphArena, NodeState, ViewId};
 use crate::{
     Error, Point,
     geometry::Box,
-    layout_graph::geometry::{boxes_overlap, go_max, segment_intersects_box},
+    layout_graph::{
+        geometry::{boxes_overlap, go_max, segment_intersects_box},
+        scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+    },
     limits::{WorkError, WorkGuard},
     ovg_seed::D2ShapeKind,
 };
@@ -18,6 +23,52 @@ pub(super) const CONNECTED_NODE_GAP: i64 = 60;
 const TABLE_NODE_GAP: i64 = 120;
 pub(super) const MAX_SAFE_DELTA: f64 = 500.0;
 const MAX_LINEAR_EXCEPTIONS: usize = 16;
+
+#[derive(Default)]
+struct OverlapExceptions {
+    nodes: HashSet<usize>,
+}
+
+thread_local! {
+    static OVERLAP_EXCEPTIONS: Cell<Option<OverlapExceptions>> = const { Cell::new(None) };
+}
+
+impl Scratch for OverlapExceptions {
+    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+        &OVERLAP_EXCEPTIONS
+    }
+
+    fn reset_for_pool(&mut self) -> bool {
+        if self.nodes.capacity() > MAX_RETAINED_ENTRIES {
+            return false;
+        }
+        self.nodes.clear();
+        true
+    }
+}
+
+enum IndexedExceptions {
+    Pooled(ScratchLease<OverlapExceptions>),
+    Temporary(HashSet<usize>),
+}
+
+impl IndexedExceptions {
+    fn new(exceptions: &[usize]) -> Self {
+        if exceptions.len() > MAX_RETAINED_ENTRIES {
+            return Self::Temporary(exceptions.iter().copied().collect());
+        }
+        let mut scratch = ScratchLease::<OverlapExceptions>::new();
+        scratch.nodes.extend(exceptions.iter().copied());
+        Self::Pooled(scratch)
+    }
+
+    fn contains(&self, node: &usize) -> bool {
+        match self {
+            Self::Pooled(scratch) => scratch.nodes.contains(node),
+            Self::Temporary(nodes) => nodes.contains(node),
+        }
+    }
+}
 
 impl GraphArena {
     /// Tests a proposed position in this view's node order with source clearance.
@@ -82,8 +133,8 @@ impl GraphArena {
             .nodes
             .get(node)
             .ok_or(Error::InvalidGraph)?;
-        let indexed_exceptions = (exceptions.len() > MAX_LINEAR_EXCEPTIONS)
-            .then(|| exceptions.iter().copied().collect::<HashSet<_>>());
+        let indexed_exceptions =
+            (exceptions.len() > MAX_LINEAR_EXCEPTIONS).then(|| IndexedExceptions::new(exceptions));
         let mut units = i64::try_from(exceptions.len()).map_err(|_| Error::InvalidGraph)?;
         let result = self.overlap_scan(
             view,

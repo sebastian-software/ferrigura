@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Source: D2 b463ea5, internal/placementcost/{edge_length,symmetry}.go.
+// Source: D2 b463ea5, internal/typedpool/pool.go.
 
 use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
@@ -12,7 +12,7 @@ pub(super) trait Scratch: Default + 'static {
     fn reset_for_pool(&mut self) -> bool;
 }
 
-/// Owns its storage between polls. Nested or reentrant scoring can lease
+/// Owns its storage between polls. Nested or reentrant operations can lease
 /// independent buffers because the thread-local slot is never borrowed.
 pub(super) struct ScratchLease<T: Scratch>(T);
 

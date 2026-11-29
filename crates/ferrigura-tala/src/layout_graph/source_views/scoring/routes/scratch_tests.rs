@@ -4,9 +4,9 @@
 use std::cell::Cell;
 
 use super::*;
-use crate::layout_graph::source_views::scoring::{
-    prepare::EdgeScratch,
+use crate::layout_graph::{
     scratch::{Scratch, ScratchLease},
+    source_views::scoring::prepare::EdgeScratch,
 };
 
 #[test]

@@ -5,7 +5,6 @@ use super::{
     GraphArena, SourceEdgeLengthOptions, ViewId,
     prepare::EdgeScratch,
     routes::{EdgeRoute, ObstructionScan, box_center, box_distance, placement_box_distance},
-    scratch::ScratchLease,
     sizeless::{box_orientation, coalesce_direction, direction_delta, opposite},
     source_mul_add,
 };
@@ -14,6 +13,7 @@ use crate::geometry::Box;
 use crate::layout_graph::Arrangement;
 use crate::layout_graph::HerdSide;
 use crate::layout_graph::geometry::{go_max, go_min};
+use crate::layout_graph::scratch::ScratchLease;
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 use crate::sizeless::precision_compare;
 use std::cmp::Ordering;

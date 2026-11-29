@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/edge_length.go.
 
+use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::thread::LocalKey;
 
-use super::{
-    GraphArena, SourceEdgeAbduction, SourceEdgeLengthOptions,
-    routes::ObstructionScratch,
-    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
-};
+use super::{GraphArena, SourceEdgeAbduction, SourceEdgeLengthOptions, routes::ObstructionScratch};
 use crate::layout_graph::{Arrangement, Direction, LayoutEdge};
 use crate::limits::{
     WorkError,

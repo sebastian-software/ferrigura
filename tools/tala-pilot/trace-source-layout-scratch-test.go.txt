@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import "fmt"
+
+func observeSourceOverlapRelease(count int, scratch *overlapExceptionScratch) {
+	fmt.Printf("TALA_SOURCE_LAYOUT_SCRATCH overlap release %d %t\n", count, scratch.nodes != nil)
+}

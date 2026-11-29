@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/symmetry.go.
 
+use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::thread::LocalKey;
 
-use super::{
-    GraphArena, SourceEdgeAbduction, ViewId,
-    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
-};
+use super::{GraphArena, SourceEdgeAbduction, ViewId};
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 
 mod pairs;

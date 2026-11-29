@@ -239,3 +239,25 @@ fn scan_charges_only_through_the_first_invalid_edge_and_finishes_only_on_a_miss(
     ));
     assert_eq!((polls.get(), guard.used()), (2, 8));
 }
+
+#[test]
+fn source_overlap_exception_scratch_releases_graph_slots() {
+    for count in [10, MAX_RETAINED_ENTRIES + 1] {
+        drop(OVERLAP_EXCEPTIONS.with(Cell::take));
+        let mut scratch = ScratchLease::<OverlapExceptions>::new();
+        scratch.nodes.extend(0..count);
+        assert_eq!(scratch.nodes.len(), count);
+        drop(scratch);
+        let retained = OVERLAP_EXCEPTIONS.with(Cell::take);
+        assert!(
+            retained
+                .as_ref()
+                .is_none_or(|scratch| scratch.nodes.is_empty())
+        );
+        assert_eq!(retained.is_some(), count <= MAX_RETAINED_ENTRIES);
+        println!(
+            "TALA_SOURCE_LAYOUT_SCRATCH overlap release {count} {}",
+            retained.is_some()
+        );
+    }
+}

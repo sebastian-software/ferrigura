@@ -21,7 +21,6 @@ pub(crate) use positioned::source_table_port_distance;
 pub use positioned::sweep_proof::{SourceScoreSweepInput, source_score_sweep_checkpoint};
 mod prepare;
 mod routes;
-mod scratch;
 mod sizeless;
 pub(super) use sizeless::box_orientation;
 mod symmetry;

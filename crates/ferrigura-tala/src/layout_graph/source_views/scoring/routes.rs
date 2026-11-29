@@ -3,9 +3,9 @@
 
 use std::cmp::Ordering;
 
-use super::{
-    GraphArena, ViewId, ancestry::ScoringAncestry, scratch::MAX_RETAINED_ENTRIES, source_mul_add,
-};
+use crate::layout_graph::scratch::MAX_RETAINED_ENTRIES;
+
+use super::{GraphArena, ViewId, ancestry::ScoringAncestry, source_mul_add};
 use crate::Point;
 use crate::geometry::Box;
 use crate::layout_graph::geometry::{go_max, go_min, interval_gap, segment_intersects_box};
