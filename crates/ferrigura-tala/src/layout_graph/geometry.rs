@@ -76,7 +76,10 @@ pub(crate) fn positioned_box_distance(
         + (1.0 / 20.0) * go_min(center_x, center_y)
 }
 
-fn interval_gap([start, end]: [f64; 2], [other_start, other_end]: [f64; 2]) -> f64 {
+pub(in crate::layout_graph) fn interval_gap(
+    [start, end]: [f64; 2],
+    [other_start, other_end]: [f64; 2],
+) -> f64 {
     if end < other_start {
         other_start - end
     } else if other_end < start {

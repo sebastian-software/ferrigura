@@ -17,6 +17,8 @@ mod clone;
 pub(super) mod cluster_discovery;
 pub(super) mod cluster_formation;
 mod cluster_lifecycle;
+mod cluster_optimization;
+pub use cluster_optimization::proof::{ClusterFlipScenario, cluster_flip_checkpoints};
 mod container_padding;
 mod decorations;
 mod frame_fit;
@@ -218,6 +220,7 @@ pub(crate) struct ClusterId(pub(crate) usize);
 
 #[derive(Default)]
 pub(crate) struct ClusterView {
+    pub(crate) owner: Option<ViewId>,
     pub(crate) vessel: Option<usize>,
     pub(crate) nodes: Vec<usize>,
     pub(crate) abductions: Vec<SourceEdgeAbduction>,

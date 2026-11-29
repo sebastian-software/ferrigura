@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::super::{
-    leaf_clusters::{Arrangement, NODE_GAP},
+    leaf_clusters::Arrangement,
     source_views::{
         ClusterView, GraphArena, SnapshotError, ViewId,
         cluster_discovery::{ClusterDiscovery, adjacent, charge_sort, guarded_ancestor, step},
@@ -86,7 +86,7 @@ fn add_clusters_guarded(
                 }
             }
             charge_kernel(members.len(), work)?;
-            let average = average_size(arena, &members);
+            let average = arena.cluster_average_size(&members);
             let arrangement = if sequence || average[0] < average[1] {
                 Arrangement::Row
             } else if average[0] > average[1] || local.float64() > 0.5 {
@@ -222,7 +222,7 @@ impl Clustering {
                 desired_arrangement: Some(arrangement),
                 container: candidate.container,
                 fixed_size: candidate.fixed_size,
-                padding: cluster_padding(arena, &candidate.nodes, arrangement),
+                padding: arena.cluster_padding_between(&candidate.nodes, arrangement, false)?,
                 ..ClusterView::default()
             },
         )?;
@@ -329,40 +329,6 @@ fn charge_kernel(count: usize, work: &mut WorkGuard<'_>) -> Result<(), Error> {
     }
     charge_sort(count, work)?;
     work.finish().map_err(WorkError::into_layout_error)
-}
-
-fn average_size(arena: &GraphArena, nodes: &[usize]) -> [f64; 2] {
-    let mut totals = [0.0; 2];
-    for &node in nodes {
-        let body = &arena.ordered_graph.nodes[node];
-        totals[0] += body.width;
-        totals[1] += body.height;
-    }
-    let count = f64::from(u32::try_from(nodes.len()).expect("source graph node bound"));
-    totals.map(|total| (total / count).round())
-}
-
-fn cluster_padding(arena: &GraphArena, nodes: &[usize], arrangement: Arrangement) -> f64 {
-    let axis = match arrangement {
-        Arrangement::Row => 0,
-        Arrangement::Column => 1,
-    };
-    let minimum = NODE_GAP.max(average_size(arena, nodes)[axis].ceil() * 0.1);
-    let mut has_icon = false;
-    let mut max_label = 0.0_f64;
-    for &node in nodes {
-        let body = &arena.ordered_graph.nodes[node];
-        has_icon |= arena.icon_position(node).is_some();
-        if let Some(label) = &body.label {
-            max_label = max_label.max([label.width, label.height][axis]);
-        }
-    }
-    if has_icon {
-        minimum.max(10.0 + max_label)
-    } else {
-        minimum
-    }
-    .round()
 }
 
 #[cfg(test)]

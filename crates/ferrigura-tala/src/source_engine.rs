@@ -24,6 +24,8 @@ pub use crate::layout_graph::source_views::{
     placement_transaction_checkpoint,
 };
 
+pub use crate::layout_graph::source_views::{ClusterFlipScenario, cluster_flip_checkpoints};
+
 pub mod child_order;
 pub(crate) mod container_direct;
 pub use container_direct::{ContainerDirectScenario, container_direct_checkpoint};

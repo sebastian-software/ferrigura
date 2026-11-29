@@ -3,7 +3,10 @@
 
 use std::collections::HashSet;
 
-use super::{ClusterId, ClusterView, Endpoint, GraphArena, NodeState, SourceEdgeAbduction, ViewId};
+use super::{
+    ClusterId, ClusterView, Endpoint, GraphArena, NodeState, SourceEdgeAbduction, ViewId,
+    nested_geometry::cluster_dimensions,
+};
 use crate::layout_graph::{LayoutNode, Shape, leaf_clusters::Arrangement};
 use crate::limits::{WorkError, WorkGuard};
 use crate::{Error, Point, go_sort};
@@ -35,18 +38,13 @@ impl GraphArena {
                 record.height = maximum_height;
             }
         }
-        let count = f64::from(u32::try_from(cluster.nodes.len()).map_err(|_| Error::WorkLimit)?);
         let alignment = cluster.arrangement.ok_or(Error::InvalidGraph)?;
-        let (width, height) = match alignment {
-            Arrangement::Row => (
-                maximum_width * count + cluster.padding * (count - 1.0),
-                maximum_height,
-            ),
-            Arrangement::Column => (
-                maximum_width,
-                maximum_height * count + cluster.padding * (count - 1.0),
-            ),
-        };
+        let [width, height] = cluster_dimensions(
+            alignment,
+            [maximum_width, maximum_height],
+            cluster.nodes.len(),
+            cluster.padding,
+        )?;
         let top_left = if minimum_x.is_finite() && minimum_y.is_finite() {
             if cluster
                 .nodes
@@ -117,6 +115,7 @@ impl GraphArena {
         active.retain(|node| !members.contains(node));
         active.push(vessel);
         cluster.vessel = Some(vessel);
+        cluster.owner = Some(view);
         self.cluster_records.push(cluster);
         self.clusters_mut(view).insert(vessel, id);
         Ok(id)

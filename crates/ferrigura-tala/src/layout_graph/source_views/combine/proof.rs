@@ -191,7 +191,9 @@ impl CombineSubgraphScenario {
         })
     }
 
-    fn arena(&self) -> Result<(GraphArena, Vec<ViewId>), Error> {
+    pub(in crate::layout_graph::source_views) fn arena(
+        &self,
+    ) -> Result<(GraphArena, Vec<ViewId>), Error> {
         let mut graph = LayoutGraph {
             direction: None,
             roots: Vec::new(),

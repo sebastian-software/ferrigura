@@ -178,6 +178,7 @@ impl CloneProjection<'_> {
                 self.target.node_state[node].cluster = Some(cluster);
             }
             self.target.cluster_records.push(ClusterView {
+                owner: Some(self.target.root()),
                 vessel: Some(vessel),
                 nodes,
                 abductions: Vec::new(),

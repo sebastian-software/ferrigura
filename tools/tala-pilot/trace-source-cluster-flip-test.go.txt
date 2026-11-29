@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type clusterFlipInputNode struct {
+	ID       int64                    `json:"id"`
+	Parent   *int                     `json:"parent"`
+	Size     [2]float64               `json:"size"`
+	Position *geo.Point               `json:"position"`
+	Shape    string                   `json:"shape"`
+	Label    *clusterFlipInputCaption `json:"label,omitempty"`
+	Icon     *int8                    `json:"icon,omitempty"`
+}
+
+type clusterFlipInputCaption struct {
+	Size     [2]float64 `json:"size"`
+	Position int8       `json:"position"`
+	Fixed    bool       `json:"fixed"`
+}
+
+type clusterFlipInputEdge struct {
+	Endpoints [2]int      `json:"endpoints"`
+	Points    []geo.Point `json:"points"`
+}
+
+type clusterFlipInputView struct {
+	Nodes []int `json:"nodes,omitempty"`
+	Edges []int `json:"edges,omitempty"`
+}
+
+type clusterFlipInputGraph struct {
+	Nodes      []clusterFlipInputNode `json:"nodes"`
+	Edges      []clusterFlipInputEdge `json:"edges"`
+	Master     clusterFlipInputView   `json:"master"`
+	Components []clusterFlipInputView `json:"components"`
+	Obstacles  []struct{}             `json:"obstacles"`
+}
+
+type clusterFlipInputAbduction struct {
+	Edge     int     `json:"edge"`
+	Original [2]*int `json:"original"`
+	Current  [2]*int `json:"current"`
+}
+
+type clusterFlipInput struct {
+	Graph        clusterFlipInputGraph          `json:"graph"`
+	Owner        int                            `json:"owner"`
+	NodeOwners   []*int                         `json:"nodeOwners"`
+	Vessel       int                            `json:"vessel"`
+	Members      []int                          `json:"members"`
+	Container    *int                           `json:"container"`
+	Arrangement  layoutgraph.ClusterArrangement `json:"arrangement"`
+	Desired      layoutgraph.ClusterArrangement `json:"desired"`
+	Padding      float64                        `json:"padding"`
+	FixedSize    bool                           `json:"fixedSize"`
+	Abductions   []clusterFlipInputAbduction    `json:"abductions"`
+	CenterTrials []bool                         `json:"centerTrials"`
+}
+
+type clusterFlipOutputState struct {
+	Arrangement layoutgraph.ClusterArrangement `json:"arrangement"`
+	Desired     layoutgraph.ClusterArrangement `json:"desired"`
+	Padding     string                         `json:"padding"`
+	Nodes       [][4]*string                   `json:"nodes"`
+}
+
+type clusterFlipOutput struct {
+	Owner        int                            `json:"owner"`
+	External     []int                          `json:"external"`
+	Desired      layoutgraph.ClusterArrangement `json:"desired"`
+	RequestsFlip bool                           `json:"requestsFlip"`
+	Candidates   []clusterFlipOutputState       `json:"candidates"`
+}
+
+type clusterFlipObserverKey struct{}
+
+type clusterFlipObserver struct {
+	nodes  []*layoutgraph.Node
+	slots  map[*layoutgraph.Node]int
+	input  *clusterFlipInput
+	result *clusterFlipOutput
+}
+
+func sourceClusterFlipPreference(ctx context.Context, c *layoutgraph.Cluster) {
+	if observer, ok := ctx.Value(clusterFlipObserverKey{}).(*clusterFlipObserver); ok {
+		observer.result.Desired = c.DesiredArrangement
+		observer.result.RequestsFlip = c.Arrangement != c.DesiredArrangement
+		for _, external := range clusterExternalConnectedNodes(c) {
+			observer.result.External = append(observer.result.External, observer.slots[external])
+		}
+	}
+}
+
+func sourceClusterFlipCandidate(ctx context.Context, c *layoutgraph.Cluster, centered bool) {
+	if observer, ok := ctx.Value(clusterFlipObserverKey{}).(*clusterFlipObserver); ok {
+		observer.input.CenterTrials = append(observer.input.CenterTrials, centered)
+		current := clusterFlipOutputState{Arrangement: c.Arrangement, Desired: c.DesiredArrangement, Padding: clusterFlipBits(c.Padding), Nodes: make([][4]*string, len(observer.nodes))}
+		for i, n := range observer.nodes {
+			if n.TopLeft != nil {
+				current.Nodes[i][0], current.Nodes[i][1] = clusterFlipPtr(clusterFlipBits(n.TopLeft.X)), clusterFlipPtr(clusterFlipBits(n.TopLeft.Y))
+			}
+			current.Nodes[i][2], current.Nodes[i][3] = clusterFlipPtr(clusterFlipBits(n.Width)), clusterFlipPtr(clusterFlipBits(n.Height))
+		}
+		observer.result.Candidates = append(observer.result.Candidates, current)
+	}
+}
+
+func clusterFlipBits(f float64) string {
+	if math.IsNaN(f) {
+		return "7ff8000000000000"
+	}
+	return fmt.Sprintf("%016x", math.Float64bits(f))
+}
+
+func clusterFlipPtr[T any](value T) *T { return &value }
+
+func traceClusterFlip(t *testing.T, name string, fixture optimizeClustersFixture, views ...*layoutgraph.Graph) (bool, clusterFlipInput, clusterFlipOutput) {
+	t.Helper()
+	g, c := fixture.graph, fixture.cluster
+	slots := make(map[*layoutgraph.Node]int, len(fixture.nodes))
+	for slot, node := range fixture.nodes {
+		slots[node] = slot
+	}
+	owners := map[*layoutgraph.Graph]int{g: 0}
+	for i, view := range views {
+		owners[view] = i + 1
+	}
+	nodeSlot := func(n *layoutgraph.Node) *int {
+		if n == nil {
+			return nil
+		}
+		return clusterFlipPtr(slots[n])
+	}
+	edgeSlots := map[*layoutgraph.Edge]int{}
+	for slot, e := range g.Edges {
+		edgeSlots[e] = slot
+	}
+	handoff := func(view *layoutgraph.Graph) clusterFlipInputView {
+		out := clusterFlipInputView{}
+		for _, n := range view.Nodes {
+			out.Nodes = append(out.Nodes, slots[n])
+		}
+		for _, e := range view.Edges {
+			out.Edges = append(out.Edges, edgeSlots[e])
+		}
+		return out
+	}
+	input := clusterFlipInput{
+		Graph: clusterFlipInputGraph{Nodes: []clusterFlipInputNode{}, Edges: []clusterFlipInputEdge{}, Master: handoff(g), Components: []clusterFlipInputView{}, Obstacles: []struct{}{}},
+		Owner: owners[c.Graph], NodeOwners: make([]*int, len(fixture.nodes)), Vessel: slots[c.Vessel], Container: nodeSlot(c.Container),
+		Arrangement: c.Arrangement, Desired: c.DesiredArrangement, Padding: c.Padding, FixedSize: c.FixedSize,
+		Abductions: []clusterFlipInputAbduction{}, CenterTrials: []bool{},
+	}
+	for _, view := range views {
+		input.Graph.Components = append(input.Graph.Components, handoff(view))
+	}
+	for i, n := range fixture.nodes {
+		item := clusterFlipInputNode{ID: n.ID, Parent: nodeSlot(n.Container), Size: [2]float64{n.Width, n.Height}, Shape: n.Shape.GetType()}
+		if n.TopLeft != nil {
+			item.Position = n.TopLeft.Copy()
+		}
+		if n.Label != nil {
+			item.Label = &clusterFlipInputCaption{Size: [2]float64{n.Label.Width, n.Label.Height}, Position: int8(n.Label.Position), Fixed: n.Label.PositionFixed()}
+		}
+		if n.Icon != nil {
+			item.Icon = clusterFlipPtr(int8(n.Icon.Position))
+		}
+		input.Graph.Nodes = append(input.Graph.Nodes, item)
+		if n.Graph != nil {
+			input.NodeOwners[i] = clusterFlipPtr(owners[n.Graph])
+		}
+	}
+	for _, n := range c.Nodes {
+		input.Members = append(input.Members, slots[n])
+	}
+	for _, e := range g.Edges {
+		input.Graph.Edges = append(input.Graph.Edges, clusterFlipInputEdge{Endpoints: [2]int{slots[e.From], slots[e.To]}, Points: []geo.Point{}})
+	}
+	for _, ab := range c.EdgeAbductions {
+		input.Abductions = append(input.Abductions, clusterFlipInputAbduction{Edge: edgeSlots[ab.Edge], Original: [2]*int{nodeSlot(ab.OriginallyFrom), nodeSlot(ab.OriginallyTo)}, Current: [2]*int{nodeSlot(ab.CurrentFrom), nodeSlot(ab.CurrentTo)}})
+	}
+	result := clusterFlipOutput{Owner: input.Owner, External: []int{}, Candidates: []clusterFlipOutputState{}}
+	observer := &clusterFlipObserver{nodes: fixture.nodes, slots: slots, input: &input, result: &result}
+	ctx := context.WithValue(context.Background(), clusterFlipObserverKey{}, observer)
+	changed, err := optimizeCluster(ctx, c, true)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	payload, err := json.Marshal(struct {
+		Name     string            `json:"name"`
+		Input    clusterFlipInput  `json:"input"`
+		Expected clusterFlipOutput `json:"expected"`
+	}{name, input, result})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_CLUSTER_FLIP %s\n", payload)
+	return changed, input, result
+}
+
+func TestPilotSourceClusterFlip(t *testing.T) {
+	fresh := func() optimizeClustersFixture { _, fixtures := newOptimizeClustersFixtures(1); return fixtures[0] }
+	add := func(f *optimizeClustersFixture, parent *layoutgraph.Node, id int64, x, y, w, h float64) *layoutgraph.Node {
+		n := layoutgraph.NewNode(id, w, h)
+		n.TopLeft = geo.NewPoint(x, y)
+		f.graph.AddNewNodeToContainer(parent, n)
+		f.nodes = append(f.nodes, n)
+		return n
+	}
+	f := fresh()
+	changed, _, out := traceClusterFlip(t, "accepted-centered", f)
+	if !changed || len(out.Candidates) != 1 {
+		t.Fatal("expected exactly one successful centered request")
+	}
+	f = fresh()
+	add(&f, nil, 100, 900, 1220, 90, 100)
+	changed, _, out = traceClusterFlip(t, "accepted-top-left", f)
+	if !changed || len(out.Candidates) != 2 {
+		t.Fatal("expected successful fallback at top left")
+	}
+	f = fresh()
+	add(&f, nil, 100, 900, 1220, 90, 100)
+	add(&f, nil, 101, 1210, 1220, 200, 100)
+	changed, _, out = traceClusterFlip(t, "both-rejected", f)
+	if changed || len(out.Candidates) != 2 {
+		t.Fatal("expected both requests to be rejected")
+	}
+	f = fresh()
+	f.nodes[0].TopLeft = geo.NewPoint(340, 1320)
+	f.nodes[1].TopLeft = geo.NewPoint(1440, 1320)
+	changed, _, out = traceClusterFlip(t, "unchanged-horizontal-majority", f)
+	if changed || out.RequestsFlip {
+		t.Fatal("horizontal neighbors should retain column layout")
+	}
+	f = fresh()
+	f.nodes[0].TopLeft = geo.NewPoint(2000, 2000)
+	f.nodes[1].TopLeft = geo.NewPoint(1000, 1660)
+	traceClusterFlip(t, "diagonal-and-vertical-tie", f)
+	f = fresh()
+	other := layoutgraph.NewGraph()
+	other.CopyEntitiesFrom(f.graph)
+	other.AddNodeUnchecked(f.nodes[0])
+	local := layoutgraph.NewGraph()
+	local.CopyEntitiesFrom(f.graph)
+	for _, i := range []int{1, 2, 3, 4} {
+		f.nodes[i].Graph = local
+	}
+	traceClusterFlip(t, "local-member-scope-filters-external", f, local, other)
+	f = fresh()
+	f.nodes[0].TopLeft = nil
+	traceClusterFlip(t, "unplaced-external-node", f)
+
+	for caseIndex := 0; caseIndex < 28; caseIndex++ {
+		f := fresh()
+		if caseIndex%4 == 0 {
+			f.cluster.FixedSize = true
+		}
+		f.nodes[2].Width = 135.125 + float64(caseIndex)/13
+		f.nodes[3].Height = 95.25 + float64(caseIndex)/7
+		f.nodes[2].TopLeft.X += float64(caseIndex) / 11
+		f.nodes[3].TopLeft.Y = 1321.125 + float64(caseIndex)/5
+		if caseIndex%3 == 0 {
+			f.nodes[3].Icon = &layoutgraph.Icon{Position: label.InsideTopLeft}
+			f.nodes[2].Label = &layoutgraph.Label{Text: "caption", Position: label.InsideBottomCenter, Width: 63.25 + float64(caseIndex), Height: 15.625}
+		}
+		if caseIndex%7 == 1 {
+			vessel := f.cluster.Vessel
+			frame := add(&f, nil, 120, 800, 1140, 680, 500)
+			if caseIndex%2 == 0 {
+				frame.SetShape("Hexagon")
+			}
+			f.graph.Containers[nil] = removeClusterFlipChild(f.graph.Containers[nil], vessel)
+			f.graph.AddNodeToContainer(frame, vessel)
+			f.cluster.Container = frame
+			add(&f, frame, 121, 1270, 1320, 50.25, 34.75)
+		}
+		traceClusterFlip(t, fmt.Sprintf("fractional-member-geometry-%02d", caseIndex), f)
+	}
+}
+
+func removeClusterFlipChild(nodes []*layoutgraph.Node, target *layoutgraph.Node) []*layoutgraph.Node {
+	out := []*layoutgraph.Node{}
+	for _, n := range nodes {
+		if n != target {
+			out = append(out, n)
+		}
+	}
+	return out
+}
