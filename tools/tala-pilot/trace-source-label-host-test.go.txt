@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package labeling
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/nodeshape"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+func TestPilotSourceLabelHost(t *testing.T) {
+	names := [...]string{"Square", "RealSquare", "Parallelogram", "Document", "Cylinder", "Queue", "Page", "Package",
+		"Step", "Callout", "StoredData", "Person", "C4Person", "Diamond", "Oval", "Circle", "Hexagon", "Cloud", "Table", "Class", "Text", "Code", "Image"}
+	bits := func(x, y, w, h float64) [4]string {
+		return [4]string{fmt.Sprintf("%016x", math.Float64bits(x)), fmt.Sprintf("%016x", math.Float64bits(y)),
+			fmt.Sprintf("%016x", math.Float64bits(w)), fmt.Sprintf("%016x", math.Float64bits(h))}
+	}
+	for key, name := range names {
+		for index, size := range [][2]float64{{28.5, 31.5}, {75.375, 60.875}, {140.575, 94.125}, {350.25, 410.75}, {117.75, 45.25}} {
+			for _, container := range []bool{false, true} {
+				g := layoutgraph.NewGraph()
+				n := layoutgraph.NewNode(1, size[0], size[1])
+				n.TopLeft = geo.NewPoint(8.125+float64(index)*2.8125, -30.375+float64(index)*15.125)
+				n.SetShape(nodeshape.Kind(key).String())
+				g.AddNewNodeToContainer(nil, n)
+				if container {
+					g.AddNewNodeToContainer(n, layoutgraph.NewNode(2, 10, 10))
+				}
+				if n.IsContainer() != container {
+					t.Fatal("host topology differs")
+				}
+				inner := n.InnerBox()
+				width := 26.1275 + float64(index)*4.7625
+				height := 11.3125 + float64(index)*5.8375
+				captions, icons := [][4]string{}, [][4]string{}
+				tiers := []any{}
+				for position := label.Unset; position <= label.UnlockedBottom; position++ {
+					point := n.LabelTopLeft(position, width, height)
+					captions = append(captions, bits(point.X, point.Y, width, height))
+					size := n.IconSize(position)
+					point = n.LabelTopLeft(position, size, size)
+					icons = append(icons, bits(point.X, point.Y, size, size))
+					var found any
+					for tier := nodeshape.Good; tier <= nodeshape.Bad; tier++ {
+						if n.Shape.LabelPositionPreferences(tier).Has(position) {
+							found = tier
+						}
+					}
+					tiers = append(tiers, found)
+				}
+				tranches := [4][]int{}
+				for i, tranche := range labelPositionPreferenceTranches(n) {
+					tranches[i] = []int{}
+					for _, position := range tranche {
+						tranches[i] = append(tranches[i], int(position))
+					}
+				}
+				packet, err := json.Marshal(map[string]any{
+					"name": fmt.Sprintf("%s/%d/%t", name, index, container),
+					"input": map[string]any{
+						"shape": name, "body": map[string]any{"x": n.TopLeft.X, "y": n.TopLeft.Y, "width": n.Width, "height": n.Height},
+						"caption": [2]float64{width, height}, "isContainer": container,
+					},
+					"expected": map[string]any{
+						"inner": bits(inner.TopLeft.X, inner.TopLeft.Y, inner.Width, inner.Height), "captions": captions,
+						"icons": icons, "tranches": tranches, "tiers": tiers,
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				fmt.Printf("TALA_SOURCE_LABEL_HOST %s\n", packet)
+			}
+		}
+	}
+}

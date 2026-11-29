@@ -72,6 +72,8 @@ pub use optimizer_geometry::{OptimizerGeometryScenario, optimizer_geometry_check
 pub(crate) use swap_nodes::{SWAP_NEIGHBORHOOD, SwapPositions};
 mod placement_nears;
 pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};
+mod label_geometry;
+pub use label_geometry::proof::{SourceLabelHostScenario, source_label_host_checkpoints};
 mod positioned_preflight;
 pub use positioned_preflight::proof::{
     SourcePositionedPreflightScenario, source_positioned_preflight_checkpoints,

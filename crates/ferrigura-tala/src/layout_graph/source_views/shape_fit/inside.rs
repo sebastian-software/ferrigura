@@ -5,9 +5,108 @@ use super::{
     ARC_DEPTH, CLOUD_TALL_BOUNDARY, CLOUD_WIDE_BOUNDARY, PERSON_SHOULDER, SQRT_2,
     go_math::source_oval_direction, go_min, shape_mul_add,
 };
-use crate::{Point, ovg_seed::D2ShapeKind};
+use crate::{Point, ovg_seed::D2ShapeKind, quality::Box};
 
 impl D2ShapeKind {
+    /// Rounded content box used when positioning node captions and icons.
+    pub(crate) fn label_inner_box(self, body: Box) -> Box {
+        let mut inner = body;
+        match self {
+            Self::Circle | Self::Oval => {
+                let origin = Point {
+                    x: body.x,
+                    y: body.y,
+                };
+                let offset = if self == Self::Circle {
+                    circle_placement(origin, body.width, 0.0, 0.0)
+                } else {
+                    oval_placement(origin, body.width, body.height, 0.0, 0.0)
+                };
+                inner.width = shape_mul_add(-2.0, offset.x - body.x, body.width);
+                inner.height = shape_mul_add(-2.0, offset.y - body.y, body.height);
+                inner.x = offset.x;
+                inner.y = offset.y;
+            }
+            Self::Cloud => {
+                let ratio = body.width / body.height;
+                let (x, y, width, height) = if ratio > CLOUD_WIDE_BOUNDARY {
+                    (0.085, 0.409, 0.819, 0.548)
+                } else if ratio < CLOUD_TALL_BOUNDARY {
+                    (0.228, 0.179, 0.549, 0.820)
+                } else {
+                    (0.167, 0.335, 0.663, 0.663)
+                };
+                inner.x += (body.width * x).ceil();
+                inner.y += (body.height * y).ceil();
+                inner.width *= width;
+                inner.height *= height;
+            }
+            Self::Diamond => {
+                inner.x = shape_mul_add(body.width, 0.25, body.x);
+                inner.y = shape_mul_add(body.height, 0.25, body.y);
+                inner.width /= 2.0;
+                inner.height /= 2.0;
+            }
+            Self::Hexagon => {
+                inner.x += body.width / 6.0;
+                inner.y += body.height / 6.0;
+                inner.width /= 1.5;
+                inner.height /= 1.5;
+            }
+            Self::Parallelogram | Self::StoredData | Self::Step => {
+                let wedge = match self {
+                    Self::Parallelogram => 26.0,
+                    Self::StoredData => 15.0,
+                    _ => 35.0,
+                };
+                inner.x += wedge;
+                inner.width -= 2.0 * wedge;
+            }
+            Self::Document => inner.height = body.height * 14.0 / 18.925,
+            Self::Cylinder => {
+                let arc = arc_depth(body.height);
+                inner.y = shape_mul_add(2.0, arc, body.y);
+                inner.height = shape_mul_add(-3.0, arc, body.height);
+            }
+            Self::Queue => {
+                let arc = arc_depth(body.width);
+                inner.x += arc;
+                inner.width = shape_mul_add(-3.0, arc, body.width);
+            }
+            Self::Page if body.height < super::PAGE_SHORT_HEIGHT => {
+                inner.width -= super::PAGE_CORNER_WIDTH;
+            }
+            Self::Package => {
+                let top = go_min(55.0, body.height * 0.2);
+                inner.y += top;
+                inner.height -= top;
+            }
+            Self::Callout => inner.height -= go_min(super::CALLOUT_TIP_HEIGHT, body.height / 2.0),
+            Self::Person => {
+                let shoulder = PERSON_SHOULDER * body.width;
+                inner.x += shoulder;
+                inner.width = shape_mul_add(-2.0, shoulder, body.width);
+            }
+            Self::C4Person => {
+                let radius = body.width * 0.22;
+                let top = shape_mul_add(radius, 0.8, radius);
+                let x_padding = body.width * 0.05;
+                let y_padding = body.height * 0.03;
+                inner.x += x_padding;
+                inner.y += top + y_padding;
+                inner.width = shape_mul_add(-2.0, x_padding, body.width);
+                inner.height = shape_mul_add(-2.0, y_padding, body.height - top);
+            }
+            _ => {}
+        }
+        Box {
+            x: inner.x.round(),
+            y: inner.y.round(),
+            width: inner.width.round(),
+            height: inner.height.round(),
+        }
+    }
+
     pub(crate) fn inside_placement(
         self,
         origin: Point,
