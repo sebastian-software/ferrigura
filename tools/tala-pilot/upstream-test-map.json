@@ -2864,6 +2864,12 @@
   "refinement_test.go#TestOptionalSeedRefinementKeepsSelectedPlacementDespiteHigherScore": [
     "seed_selection::refinement::tests::optional_seed_refinement_keeps_selected_placement_despite_higher_score"
   ],
+  "reroute_label_geometry_test.go#TestInvalidEdgeLabelPercentageIsRejectedAtomically": [
+    "source_engine::authored_edges::positioned::layout::proof::reroute_labels::invalid_edge_label_percentages_leave_the_host_graph_unchanged"
+  ],
+  "reroute_label_geometry_test.go#TestLayoutIgnoresValidExistingEdgeLabelGeometry": [
+    "source_engine::authored_edges::positioned::layout::proof::reroute_labels::full_layout_ignores_existing_valid_label_geometry"
+  ],
   "reroute_label_geometry_test.go#TestRouteEdgesAvoidsExistingLabelGeometry": [
     "positioned_routes::tests::selected_routing_reserves_the_original_label_for_forward_and_reversed_edges"
   ],
@@ -2875,6 +2881,12 @@
   ],
   "packed_tree_caption_test.go#TestPackedTileClearsTreeEndpointCaptions": [
     "source_engine::tree_captions::tests::source_packed_tile_clears_endpoint_captions_without_altering_routes"
+  ],
+  "reroute_label_geometry_test.go#TestTranslateGraphKeepsFreshEdgeLabelPlacementUnset": [
+    "source_engine::authored_edges::positioned::layout::proof::reroute_labels::positioned_translation_keeps_fresh_label_placement_unset"
+  ],
+  "reroute_label_geometry_test.go#TestTranslateGraphPreservesExistingEdgeLabelGeometry": [
+    "source_engine::authored_edges::positioned::layout::proof::reroute_labels::positioned_translation_preserves_existing_label_geometry"
   ],
   "result_test.go#TestEvaluateSeedAllowsLayoutOwnedLabelAndIconPositions": [
     "layout_graph::source_views::completed_result::tests::source_evaluation_accepts_layout_owned_label_and_icon_positions"

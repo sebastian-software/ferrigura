@@ -30,6 +30,8 @@ pub struct SourceAuthoredEdgeScenario {
     missing_route: Option<[usize; 2]>,
     #[serde(default)]
     positioned: bool,
+    #[serde(default)]
+    observe_label_geometry: bool,
 }
 
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
@@ -53,6 +55,15 @@ struct EdgeState {
     route: Vec<Point>,
     minimum: [f64; 2],
     label: Option<(Anchor, f64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    label_geometry: Option<LabelGeometry>,
+}
+
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+struct LabelGeometry {
+    placed: bool,
+    percentage: f64,
+    origin: Option<Point>,
 }
 
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
@@ -118,21 +129,38 @@ fn observe(mut input: SourceAuthoredEdgeScenario) -> Result<EdgeAdapterResult, E
         .edges
         .iter()
         .enumerate()
-        .map(|(slot, edge)| EdgeState {
-            id: edge.id.to_string(),
-            key: edge.absolute_id.clone(),
-            endpoints: [author_slot(edge.from), author_slot(edge.to)],
-            reversed: edge.reversed_for_layout,
-            columns: arena.edge_columns.get(&slot).copied().unwrap_or_default(),
-            arrowheads: arena.edge_arrowheads[&slot].clone(),
-            route: arena.edge_routes.get(&slot).cloned().unwrap_or_default(),
-            minimum: [edge.min_width, edge.min_height],
-            label: arena
+        .map(|(slot, edge)| {
+            let placement = arena
                 .edge_labels
                 .get(&slot)
-                .and_then(|label| label.anchor.map(|anchor| (anchor, label.percentage))),
+                .and_then(|label| label.anchor.map(|anchor| (anchor, label.percentage)));
+            let label_geometry = if input.observe_label_geometry {
+                Some(LabelGeometry {
+                    placed: placement.is_some(),
+                    percentage: placement.map_or(0.0, |(_, percentage)| percentage),
+                    origin: if placement.is_some() {
+                        arena.source_route_label_top_left(slot)?
+                    } else {
+                        None
+                    },
+                })
+            } else {
+                None
+            };
+            Ok(EdgeState {
+                id: edge.id.to_string(),
+                key: edge.absolute_id.clone(),
+                endpoints: [author_slot(edge.from), author_slot(edge.to)],
+                reversed: edge.reversed_for_layout,
+                columns: arena.edge_columns.get(&slot).copied().unwrap_or_default(),
+                arrowheads: arena.edge_arrowheads[&slot].clone(),
+                route: arena.edge_routes.get(&slot).cloned().unwrap_or_default(),
+                minimum: [edge.min_width, edge.min_height],
+                label: placement,
+                label_geometry,
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, Error>>()?;
     let mut incidence = vec![Vec::new(); arena.ordered_graph.nodes.len()];
     for node in &arena.ordered_graph.nodes {
         incidence[node.input_index] = node.incident_edges.clone();

@@ -15,6 +15,8 @@ mod decoration_geometry;
 #[cfg(test)]
 mod hierarchy_geometry;
 #[cfg(test)]
+mod reroute_labels;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tree_captions;
