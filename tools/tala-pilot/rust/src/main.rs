@@ -474,6 +474,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &ferrigura_tala::source_engine::compact_seed_checkpoint(input)?,
             )?;
         }
+        Some("--source-loop-clearance") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::loop_clearance_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-ordinary-seeds") => {
             let input = serde_json::from_reader(input)?;
             serde_json::to_writer(

@@ -30,7 +30,7 @@ impl GraphArena {
         )
     }
 
-    fn source_quality_layout(
+    pub(crate) fn source_quality_layout(
         &self,
         view: ViewId,
     ) -> Result<(PositionedGraph, Vec<Vec<usize>>), Error> {

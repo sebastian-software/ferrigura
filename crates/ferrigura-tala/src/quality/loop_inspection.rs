@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/quality/{loop_inspection,inspection_geometry,inspection_labels,crossings}.go.
 
+use crate::Error;
+use crate::layout_graph::source_views::{GraphArena, ViewId};
+use crate::limits::Cancellation;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -156,15 +159,96 @@ pub fn inspect_loop_clearance(
     }
     validate(graph)?;
     let mut work = Work::new(cancelled, EVALUATION_LIMIT)?;
-    measure_wires(graph, nodes, edges, &mut work)?;
+    run_inspection(graph, nodes, edges, issues, &mut work)
+}
+
+pub(crate) fn inspect_source_loop_clearance(
+    arena: &GraphArena,
+    view: ViewId,
+    cancellation: Cancellation<'_>,
+) -> Result<LoopInspection, Error> {
+    let graph = arena.view(view);
+    let cancelled = || cancellation.reason().is_some();
+    let mut edges = Vec::with_capacity(graph.edges.len());
+    for &slot in &graph.edges {
+        if cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let edge = &arena.ordered_graph.edges[slot];
+        let invisible = arena
+            .sequence_edge_facts
+            .get(&slot)
+            .is_some_and(|state| state.invisible);
+        if !invisible && edge.is_curve {
+            return Ok(LoopInspection {
+                incomplete: true,
+                ..LoopInspection::default()
+            });
+        }
+        edges.push(LoopEdge {
+            id: edge.id,
+            invisible,
+            curved: edge.is_curve,
+        });
+    }
+    arena.validate_source_positioned_selection(view, &[], "Inspect", cancellation)?;
+    let stride = if matches!(cancellation, Cancellation::Signal(_)) {
+        1024
+    } else {
+        64
+    };
+    let mut work = Work::new_with_stride(Some(&cancelled), EVALUATION_LIMIT, stride)
+        .map_err(EvaluationError::into_layout_error)?;
+    let (mut positioned, _) = arena.source_quality_layout(view)?;
+    let nodes = graph
+        .nodes
+        .iter()
+        .zip(&mut positioned.nodes)
+        .map(|(&slot, node)| {
+            let state = &arena.node_state[slot];
+            if arena.label_position(slot) == Some(0) {
+                node.label = None;
+            }
+            if arena
+                .icon_position(slot)
+                .is_some_and(|position| (1..=12).contains(&position))
+            {
+                node.outside_icon_reserve = node.icon;
+            }
+            LoopNode {
+                id: arena.ordered_graph.nodes[slot].id,
+                rectangular: arena.source_shape_kind(slot).is_rectangular(),
+                invisible: state.invisible,
+                has_loop_offsets: state.loop_offsets.is_some(),
+            }
+        })
+        .collect::<Vec<_>>();
+    run_inspection(
+        &positioned,
+        &nodes,
+        &edges,
+        LoopInspection::default(),
+        &mut work,
+    )
+    .map_err(EvaluationError::into_layout_error)
+}
+
+fn run_inspection(
+    graph: &PositionedGraph,
+    nodes: &[LoopNode],
+    edges: &[LoopEdge],
+    mut issues: LoopInspection,
+    work: &mut Work<'_>,
+) -> Result<LoopInspection, EvaluationError> {
+    measure_wires(graph, nodes, edges, work)?;
     let visible_edges: Vec<_> = edges
         .iter()
         .enumerate()
         .filter_map(|(index, edge)| (!edge.invisible).then_some(index))
         .collect();
-    measure_crossings(graph, edges, &visible_edges, &mut issues, &mut work)?;
-    measure_geometry(graph, nodes, edges, &mut issues, &mut work)?;
-    measure_labels(graph, nodes, edges, &visible_edges, &mut issues, &mut work)?;
+    measure_crossings(graph, edges, &visible_edges, &mut issues, work)?;
+    measure_geometry(graph, nodes, edges, &mut issues, work)?;
+    measure_labels(graph, nodes, edges, &visible_edges, &mut issues, work)?;
     work.check()?;
     issues.work = work.used;
     Ok(issues)

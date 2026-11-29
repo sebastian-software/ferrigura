@@ -43,6 +43,7 @@ pub(crate) struct PreparedPlacementScope {
     placement_limits: Vec<GridPlacementLimit>,
     fixed_anchor: Option<usize>,
     scoped_container: bool,
+    separate_loop_corners: bool,
 }
 
 impl PreparedPlacementScope {
@@ -243,6 +244,10 @@ impl PreparedPlacementScope {
             placement_limits,
             fixed_anchor: anchors.get(&container).copied(),
             scoped_container: container.is_some(),
+            separate_loop_corners: active
+                .nodes
+                .iter()
+                .any(|&node| arena.node_state[node].separate_loop_corners),
         })
     }
 
@@ -267,7 +272,7 @@ impl PreparedPlacementScope {
                 .as_ref()
                 .map(|frames| frames.scoring(&self.entity_ids)),
             scoped_container: self.scoped_container,
-            separate_loop_corners: false,
+            separate_loop_corners: self.separate_loop_corners,
         }
     }
 }

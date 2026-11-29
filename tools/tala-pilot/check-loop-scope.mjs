@@ -5,8 +5,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
-const [d2, ferrigura, pilot] = process.argv.slice(2).map((path) => resolve(path));
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: { source: { type: 'boolean' } },
+});
+const [d2, ferrigura, pilot] = positionals.map((path) => resolve(path));
 assert(
   d2 && Boolean(ferrigura) === Boolean(pilot),
   'Pass the pinned D2 checkout and optionally both Ferrigura executables.'
@@ -137,7 +142,25 @@ async function checkPublicRepair(d2, ferrigura, pilot, scratch) {
     } else {
       assert(events.includes(`TALA_LOOP_AFTER ${next} ${accepted}`), go.stderr);
     }
-    const actual = JSON.parse(execFileSync(pilot, ['--layout'], { ...options, input }));
+    let actual;
+    if (values.source) {
+      const graph = JSON.parse(input);
+      const ordinary = JSON.parse(execFileSync(pilot, ['--source-ordinary-seeds'], {
+        ...options, input: JSON.stringify({ graph }),
+      }));
+      const receipt = JSON.parse(execFileSync(pilot, ['--source-loop-clearance'], {
+        ...options, input: JSON.stringify({ graph, seed: ordinary.winner.seed }),
+      }));
+      assert.equal(receipt.before, prior, `${name} incumbent conflicts`);
+      assert.equal(receipt.after, next ?? null, `${name} attempted conflicts`);
+      assert.equal(receipt.accepted, accepted ?? false, `${name} trial acceptance`);
+      actual = {
+        nodes: receipt.layout.nodes.map(({ id, x, y, width, height }) => ({ id, x, y, width, height })),
+        edges: receipt.layout.edges.map(({ id, points, label }) => ({ id, points, label })),
+      };
+    } else {
+      actual = JSON.parse(execFileSync(pilot, ['--layout'], { ...options, input }));
+    }
     const expected = JSON.parse(go.stdout);
     assert.deepEqual(
       actual.nodes,
