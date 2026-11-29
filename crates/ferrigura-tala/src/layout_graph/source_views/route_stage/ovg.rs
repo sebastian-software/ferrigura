@@ -10,6 +10,7 @@ mod boundary;
 mod build;
 mod connection_sweep;
 mod edge_fill;
+mod existing_routes;
 pub(crate) mod hierarchy;
 mod intersections;
 pub(crate) mod ports;
