@@ -492,3 +492,77 @@ fn source_topology_snapshot_tracks_shared_herd_pair_nodes_and_restores_the_recor
         ))
     ));
 }
+
+#[test]
+fn source_geometry_snapshot_rolls_back_bodies_routes_and_policy_only() {
+    use crate::Error;
+    use crate::layout_graph::leaf_clusters::Arrangement;
+
+    for panic in [false, true] {
+        let mut arena = fixture(5);
+        let root = arena.root();
+        let node_ref = arena.view(root).nodes.as_ptr();
+        let route_ref = arena.edge_routes[&0].as_ptr();
+        let incident = arena.ordered_graph.edges[1].clone();
+        arena.ordered_graph.nodes[7].incident_edges.push(1);
+        let dimensions = arena.ordered_graph.nodes[7].width;
+        arena.edge_columns.insert(0, [Some(2), None]);
+        let mut guard = work(1000);
+
+        let mutate = || {
+            arena.geometry_transaction(root, &mut guard, |arena, work| {
+                arena.view_mut(root).nodes.reverse();
+                arena.view_mut(root).cell_size = 333.0;
+                arena.node_state[7].top_left = Some(Point { x: 0.0, y: 4.0 });
+                arena.ordered_graph.nodes[7].width = 20.0;
+                arena.cluster_records[0].desired_arrangement = Some(Arrangement::Column);
+                arena.cluster_records[0].padding = 77.0;
+                arena.tree_records[1].orientation = Some(Direction::Left);
+                arena.edge_routes.get_mut(&0).unwrap()[0].x = 3.0;
+                arena.edge_columns.remove(&0);
+                arena.ordered_graph.edges[1].target_arrow = true;
+                work.step().unwrap();
+                assert!(!panic, "simulated alignment panic");
+                Err::<(), _>(Error::WorkLimit)
+            })
+        };
+        let result = catch_unwind(AssertUnwindSafe(mutate));
+        if panic {
+            assert!(result.is_err());
+        } else {
+            assert!(matches!(result, Ok(Err(Error::WorkLimit))));
+        }
+        assert_eq!(arena.view(root).nodes, [0, 1]);
+        assert_eq!(arena.view(root).nodes.as_ptr(), node_ref);
+        assert_eq!(arena.view(root).cell_size, 333.0);
+        assert_eq!(arena.node_state[7].top_left, None);
+        assert_eq!(arena.ordered_graph.nodes[7].width, dimensions);
+        assert_eq!(arena.cluster_records[0].desired_arrangement, None);
+        assert_eq!(arena.cluster_records[0].padding, 0.0);
+        assert_eq!(arena.tree_records[1].orientation, None);
+        assert_eq!(arena.edge_routes[&0].as_ptr(), route_ref);
+        assert_eq!(arena.edge_routes[&0][0].x, 0.0);
+        assert_eq!(arena.edge_columns[&0], [Some(2), None]);
+        assert_eq!(arena.ordered_graph.edges[1], incident);
+        assert!(guard.used() > 1);
+    }
+}
+
+#[test]
+fn source_geometry_snapshot_retains_unmodified_backings_on_commit() {
+    let mut arena = fixture(5);
+    let root = arena.root();
+    let node_ref = arena.view(root).nodes.as_ptr();
+    let route_ref = arena.edge_routes[&0].as_ptr();
+    let point = Point { x: 7.0, y: 13.0 };
+    let mut guard = work(1000);
+    arena
+        .geometry_transaction(root, &mut guard, |arena, _| {
+            arena.node_state[7].top_left = Some(point);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(arena.view(root).nodes.as_ptr(), node_ref);
+    assert_eq!(arena.edge_routes[&0].as_ptr(), route_ref);
+    assert_eq!(arena.node_state[7].top_left, Some(point));
+}

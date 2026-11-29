@@ -361,12 +361,12 @@ impl<T> TableState<T> {
     }
 }
 
-fn stage<T>(value: &mut T, duplicate: impl FnOnce(&T) -> T) -> T {
+pub(super) fn stage<T>(value: &mut T, duplicate: impl FnOnce(&T) -> T) -> T {
     let working = duplicate(value);
     std::mem::replace(value, working)
 }
 
-fn copy_slice<T: Clone>(source: &Vec<T>) -> Vec<T> {
+pub(super) fn copy_slice<T: Clone>(source: &Vec<T>) -> Vec<T> {
     let mut working = Vec::with_capacity(source.capacity());
     working.extend_from_slice(source);
     working

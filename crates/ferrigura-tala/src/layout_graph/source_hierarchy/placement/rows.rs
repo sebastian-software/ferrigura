@@ -13,7 +13,7 @@ pub(super) mod frames;
 const SIBLING_SPACING: f64 = 60.0;
 const CROSSING_SPACING: f64 = 50.0;
 const PARENT_SPACING: f64 = 300.0;
-const MIN_PORT_CLEARANCE: f64 = 20.0;
+pub(super) const MIN_PORT_CLEARANCE: f64 = 20.0;
 const CONNECTED_NODE_GAP: f64 = 60.0;
 
 impl PlacementGraph {

@@ -349,3 +349,23 @@ fn source_hierarchy_alignment_and_wrapped_frames_match_go() {
         );
     }
 }
+
+#[test]
+fn source_hierarchy_inner_transactions_match_go_geometry_work_and_rng() {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        name: String,
+        input: super::PlacementInnerInput,
+        expected: serde_json::Value,
+    }
+    let cases: Vec<Case> = serde_json::from_str(include_str!("testdata/inner.json")).unwrap();
+    for case in cases {
+        let captured = super::placement_inner_checkpoint(case.input).unwrap();
+        assert_eq!(
+            serde_json::to_value(captured).unwrap(),
+            case.expected,
+            "{}",
+            case.name
+        );
+    }
+}

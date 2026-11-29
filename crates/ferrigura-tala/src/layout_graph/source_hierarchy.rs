@@ -10,8 +10,10 @@ use crate::ovg_seed::D2ShapeKind;
 mod discovery;
 pub(crate) use discovery::Discovery;
 mod placement;
+pub(crate) use placement::inner::{PlacementOptions, place_nodes_in_hierarchy};
 pub use placement::proof::{
-    PlacementGraphCapture, PlacementGraphInput, placement_graph_checkpoint,
+    PlacementGraphCapture, PlacementGraphInput, PlacementInnerCapture, PlacementInnerInput,
+    placement_graph_checkpoint, placement_inner_checkpoint,
 };
 mod proof;
 mod stage;

@@ -41,7 +41,7 @@ try {
   );
   const observed = execFileSync(
     'go',
-    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder|StageTopology|RankRows|Aligned)$', '-v', `./${packageName}`],
+    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder|StageTopology|RankRows|Aligned|Inner)$', '-v', `./${packageName}`],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
   );
   const prefix = 'TALA_SOURCE_HIERARCHY_CANDIDATES ';
@@ -92,6 +92,19 @@ try {
     assert.deepEqual(actual, expected, name);
   }
   console.log(`${placements.length} source hierarchy placement inventories and next random states matched Go.`);
+
+  const innerPrefix = 'TALA_SOURCE_HIERARCHY_INNER ';
+  const inner = observed
+    .split('\n')
+    .flatMap((line) => (line.startsWith(innerPrefix) ? [JSON.parse(line.slice(innerPrefix.length))] : []));
+  assert.equal(inner.length, 10);
+  for (const { name, expected, input } of inner) {
+    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-placement-inner'], {
+      ...options, input: JSON.stringify(input),
+    }));
+    assert.deepEqual(actual, expected, name);
+  }
+  console.log(`${inner.length} source hierarchy transactions matched Go geometry, work, and next RNG.`);
 
   const stagePrefix = 'TALA_SOURCE_HIERARCHY_STAGE ';
   const stages = observed

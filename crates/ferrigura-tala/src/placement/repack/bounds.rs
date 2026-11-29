@@ -167,6 +167,11 @@ pub(crate) fn bounding_box_values(
     bounding_box(indices, node_at, &mut UnmeteredBounds)
 }
 
+/// Measures one source node without the surrounding peers' decoration space.
+pub(crate) fn node_bounding_box_values(node: BoundsNode) -> Measure {
+    node_bounds(0, None, &|_| Some(node), &mut None, &mut UnmeteredBounds)
+}
+
 /// Measures fitted geometry with the source's unmetered fixed-bounds path.
 /// Owner lookup considers all supplied bodies, including unfixed ancestors.
 pub(crate) fn fixed_bounding_box_values(

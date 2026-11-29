@@ -8,6 +8,7 @@ use super::{ClusterId, GraphArena, HierarchyId, SequenceId, TreeId, ViewId};
 use crate::layout_graph::{MAX_EDGES, MAX_NODES};
 use crate::limits::{WorkError, WorkGuard};
 
+mod geometry;
 mod rollback;
 
 #[cfg(test)]
@@ -156,7 +157,7 @@ impl GraphArena {
         &self,
         id: ViewId,
         work: &mut WorkGuard<'_>,
-    ) -> Result<(), SnapshotError> {
+    ) -> Result<Vec<usize>, SnapshotError> {
         let view = self
             .views
             .get(id.0)
@@ -197,6 +198,7 @@ impl GraphArena {
         }
 
         let mut seen = HashSet::with_capacity(view.nodes.len());
+        let mut order = Vec::with_capacity(view.nodes.len());
         let mut stack = Vec::new();
         let mut visit = |node: Option<usize>, work: &mut WorkGuard<'_>| {
             stack.extend(node);
@@ -209,6 +211,7 @@ impl GraphArena {
                 }
                 work.step()?;
                 seen.insert(node);
+                order.push(node);
                 if let Some(children) = containers
                     .get(&Some(node))
                     .filter(|children| !children.is_empty())
@@ -239,6 +242,7 @@ impl GraphArena {
                 .get(id.0)
                 .ok_or(SnapshotError::InvalidReference("cluster"))?;
             visit(cluster.vessel, work)?;
+            visit(cluster.container, work)?;
             for &node in &cluster.nodes {
                 visit(Some(node), work)?;
             }
@@ -255,7 +259,7 @@ impl GraphArena {
                 visit(Some(node), work)?;
             }
         }
-        Ok(())
+        Ok(order)
     }
 
     fn collect_snapshot_objects(

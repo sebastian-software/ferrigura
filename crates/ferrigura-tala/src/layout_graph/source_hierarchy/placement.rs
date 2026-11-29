@@ -10,6 +10,7 @@ use crate::go_rand::GoRand;
 
 mod alignment;
 mod crossing;
+pub(super) mod inner;
 pub(super) mod proof;
 mod rows;
 

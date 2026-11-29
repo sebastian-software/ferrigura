@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/hierarchy/{placement,loop_clearance}.go.
+
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+
+use super::{Body, GraphArena, PlacementGraph, ViewId, rows};
+use crate::go_rand::GoRand;
+use crate::layout_graph::Direction;
+use crate::layout_graph::geometry::{go_max, go_min};
+use crate::limits::{Cancellation, WorkError, WorkGuard};
+use crate::placement::node_bounding_box_values;
+use crate::{Error, Point};
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PlacementOptions {
+    pub(crate) compact_spacing: bool,
+    pub(crate) clear_loop_ranks: bool,
+}
+
+pub(crate) fn place_nodes_in_hierarchy(
+    arena: &mut GraphArena,
+    view: ViewId,
+    random: &mut GoRand,
+    cancellation: Cancellation<'_>,
+    transaction_work: &mut WorkGuard<'_>,
+    options: PlacementOptions,
+) -> Result<(), Error> {
+    let &first = arena.view(view).nodes.first().ok_or(Error::InvalidGraph)?;
+    if let Some(id) = arena.node_state[first].hierarchy {
+        for &node in arena.hierarchy_records[id.0].levels.keys() {
+            if cancellation.reason().is_some() {
+                return Err(Error::Cancelled);
+            }
+            if arena.ordered_graph.nodes[node].fixed_top_left.is_some() {
+                return Ok(());
+            }
+        }
+    }
+    transaction_work
+        .finish()
+        .map_err(WorkError::into_layout_error)?;
+    arena.geometry_transaction(view, transaction_work, |arena, work| {
+        let mut graph = PlacementGraph::from_component(arena, view, Some(random))?;
+        graph.minimize_crossings()?;
+        graph.sift(arena)?;
+        graph.place_and_align_levels(arena, view, options, cancellation)?;
+
+        let direction = rows::direction(arena, view);
+        if let Some(direction @ (Direction::Left | Direction::Top)) = direction {
+            mirror_rank_blocks(arena, view, direction)?;
+        }
+        if options.clear_loop_ranks {
+            graph.clear_loop_ranks(arena, view, direction, work)?;
+        }
+        Ok(())
+    })
+}
+
+impl PlacementGraph {
+    fn place_and_align_levels(
+        &mut self,
+        arena: &mut GraphArena,
+        view: ViewId,
+        options: PlacementOptions,
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        let horizontal = rows::is_horizontal(arena, view);
+        if horizontal {
+            rows::transpose(arena, view);
+        }
+        let aligned = catch_unwind(AssertUnwindSafe(|| {
+            self.place_rank_rows(arena, view, horizontal, options.compact_spacing)?;
+            self.remove_table_columns()?;
+            self.initialize_ranks();
+            self.align_hierarchy(arena, view, options.compact_spacing, cancellation)
+        }));
+        if horizontal {
+            rows::transpose(arena, view);
+        }
+        match aligned {
+            Ok(result) => result,
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+
+    fn clear_loop_ranks(
+        &self,
+        arena: &mut GraphArena,
+        view: ViewId,
+        direction: Option<Direction>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<(), Error> {
+        let horizontal = rows::is_horizontal(arena, view);
+        let reverse = direction
+            == Some(if horizontal {
+                Direction::Left
+            } else {
+                Direction::Top
+            });
+        let mut previous_end = f64::NEG_INFINITY;
+        let mut previous_had_loops = false;
+        let mut shift = 0.0;
+        for level in 0..self.levels.len() {
+            let row = self.levels.get(&level).ok_or(Error::InvalidGraph)?;
+            let mut start = f64::INFINITY;
+            let mut end = f64::NEG_INFINITY;
+            let mut has_loops = false;
+            for &slot in row {
+                work.step().map_err(WorkError::into_layout_error)?;
+                let Body::Node(node) = self.items[slot].body else {
+                    continue;
+                };
+                let body =
+                    rows::frames::measure_node(arena, view, node).ok_or(Error::InvalidGraph)?;
+                let (min, max) =
+                    node_bounding_box_values(body).map_err(|error| error.into_layout_error())?;
+                let (lo, hi) = if horizontal {
+                    (min.x, max.x)
+                } else {
+                    (min.y, max.y)
+                };
+                let (lo, hi) = if reverse { (-hi, -lo) } else { (lo, hi) };
+                start = go_min(start, lo);
+                end = go_max(end, hi);
+                has_loops |= arena.node_state[node].loop_offsets.is_some();
+            }
+            if start == f64::INFINITY {
+                continue;
+            }
+            if has_loops || previous_had_loops {
+                shift = go_max(shift, previous_end + rows::MIN_PORT_CLEARANCE - start);
+            }
+            previous_end = end + shift;
+            previous_had_loops = has_loops;
+            if shift == 0.0 {
+                continue;
+            }
+            let delta = if reverse { -shift } else { shift };
+            let (dx, dy) = if horizontal {
+                (delta, 0.0)
+            } else {
+                (0.0, delta)
+            };
+            for &slot in row {
+                work.step().map_err(WorkError::into_layout_error)?;
+                let Body::Node(node) = self.items[slot].body else {
+                    continue;
+                };
+                translate(arena, node, dx, dy)?;
+                if arena.node_state[node].is_container {
+                    let descendants = arena
+                        .all_descendants_with_work(view, Some(node), true, work)
+                        .map_err(WorkError::into_layout_error)?;
+                    for child in descendants {
+                        work.step().map_err(WorkError::into_layout_error)?;
+                        translate(arena, child, dx, dy)?;
+                    }
+                }
+            }
+        }
+        work.finish().map_err(WorkError::into_layout_error)
+    }
+}
+
+fn mirror_rank_blocks(
+    arena: &mut GraphArena,
+    view: ViewId,
+    direction: Direction,
+) -> Result<(), Error> {
+    for index in 0..arena.view(view).nodes.len() {
+        let block = arena.view(view).nodes[index];
+        let state = &mut arena.node_state[block];
+        let before = state.top_left.ok_or(Error::InvalidGraph)?;
+        let [left, top, right, bottom] = state.loop_offsets.unwrap_or_default();
+        let body = &arena.ordered_graph.nodes[block];
+        let after = if direction == Direction::Left {
+            Point {
+                x: -before.x - body.width + left - right,
+                y: before.y,
+            }
+        } else {
+            Point {
+                x: before.x,
+                y: -before.y - body.height + top - bottom,
+            }
+        };
+        state.top_left = Some(after);
+        let (dx, dy) = (after.x - before.x, after.y - before.y);
+        if dx == 0.0 && dy == 0.0 {
+            continue;
+        }
+        let children = arena
+            .containers(view)
+            .get(&Some(block))
+            .cloned()
+            .unwrap_or_default();
+        for child in children {
+            translate(arena, child, dx, dy)?;
+            for descendant in arena.all_descendants(view, Some(child), true) {
+                translate(arena, descendant, dx, dy)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn translate(arena: &mut GraphArena, node: usize, dx: f64, dy: f64) -> Result<(), Error> {
+    let point = arena.node_state[node]
+        .top_left
+        .as_mut()
+        .ok_or(Error::InvalidGraph)?;
+    point.x += dx;
+    point.y += dy;
+    Ok(())
+}

@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use super::{GraphArena, ViewId};
+use crate::limits::{WorkError, WorkGuard};
 
 impl GraphArena {
     /// Returns descendants in the Go graph's container/cluster/sequence
@@ -14,19 +15,48 @@ impl GraphArena {
         root: Option<usize>,
         include_group_members: bool,
     ) -> Vec<usize> {
+        self.descendants(view, root, include_group_members).0
+    }
+
+    pub(crate) fn all_descendants_with_work(
+        &self,
+        view: ViewId,
+        root: Option<usize>,
+        include_group_members: bool,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Vec<usize>, WorkError> {
+        let (nodes, units) = self.descendants(view, root, include_group_members);
+        if units > 0 {
+            work.add(units)?;
+        }
+        work.finish()?;
+        Ok(nodes)
+    }
+
+    fn descendants(
+        &self,
+        view: ViewId,
+        root: Option<usize>,
+        include_group_members: bool,
+    ) -> (Vec<usize>, i64) {
+        let mut units = 0;
         let mut pending = Vec::new();
         let mut seen: HashSet<_> = root.into_iter().collect();
         let mut result = Vec::new();
         self.push_children(view, root, include_group_members, &mut pending);
+        units += pending.len() as i64;
         while let Some((node, emit)) = pending.pop() {
+            units += 1;
             if seen.insert(node) {
                 if emit {
                     result.push(node);
                 }
+                let before = pending.len();
                 self.push_children(view, Some(node), include_group_members, &mut pending);
+                units += (pending.len() - before) as i64;
             }
         }
-        result
+        (result, units)
     }
 
     fn push_children(

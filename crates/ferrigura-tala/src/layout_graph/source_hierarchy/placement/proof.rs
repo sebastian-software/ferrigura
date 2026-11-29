@@ -9,7 +9,9 @@ use super::crossing::CrossingScratch;
 use super::{Body, PlacementGraph, RankSlot};
 use crate::Error;
 use crate::go_rand::GoRand;
+use crate::layout_graph::source_hierarchy::{PlacementOptions, place_nodes_in_hierarchy};
 use crate::layout_graph::source_views::GraphArena;
+use crate::limits::{Cancellation, WorkError, WorkGuard};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +37,66 @@ enum Optimizer {
 }
 
 type RankGeometry = (i64, f64, f64, f64, f64);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacementInnerInput {
+    scope: HierarchyCandidatesInput,
+    roots: Vec<i64>,
+    seed: i64,
+    compact: bool,
+    clear_loop_ranks: bool,
+    limit: i64,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacementInnerCapture {
+    geometry: Vec<RankGeometry>,
+    next_random: String,
+    work: i64,
+    failure: Option<&'static str>,
+}
+
+/// Runs the source inner hierarchy placement transaction with a shared guard.
+/// # Errors
+/// Returns an error for malformed input or unexpected solver failures.
+pub fn placement_inner_checkpoint(
+    input: PlacementInnerInput,
+) -> Result<PlacementInnerCapture, Error> {
+    let mut arena = fixture(input.scope)?;
+    let view = arena.root();
+    arena.view_mut(view).nodes = mapped_roots(&arena, input.roots)?;
+    let mut random = GoRand::new(input.seed);
+    let mut work = WorkGuard::new(
+        Cancellation::None,
+        "PlaceHierarchiesTransactions",
+        input.limit,
+    )
+    .map_err(WorkError::into_layout_error)?;
+    let result = place_nodes_in_hierarchy(
+        &mut arena,
+        view,
+        &mut random,
+        Cancellation::None,
+        &mut work,
+        PlacementOptions {
+            compact_spacing: input.compact,
+            clear_loop_ranks: input.clear_loop_ranks,
+        },
+    );
+    let failure = match result {
+        Ok(()) => None,
+        Err(Error::WorkLimit) => Some("limit"),
+        Err(error) => return Err(error),
+    };
+    Ok(PlacementInnerCapture {
+        geometry: geometry(&arena),
+        next_random: random.int63().to_string(),
+        work: work.used(),
+        failure,
+    })
+}
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,19 +134,7 @@ pub fn placement_graph_checkpoint(
 ) -> Result<PlacementGraphCapture, Error> {
     let mut arena = fixture(input.scope)?;
     let root = arena.root();
-    let roots = input
-        .roots
-        .into_iter()
-        .map(|id| {
-            arena
-                .ordered_graph
-                .nodes
-                .iter()
-                .position(|node| node.id == id)
-                .ok_or(Error::InvalidGraph)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    arena.view_mut(root).nodes = roots;
+    arena.view_mut(root).nodes = mapped_roots(&arena, input.roots)?;
     let mut random = input.seed.map(GoRand::new);
     let mut graph = PlacementGraph::from_component(&arena, root, random.as_mut())?;
     if matches!(
@@ -122,19 +172,7 @@ pub fn placement_graph_checkpoint(
             if horizontal {
                 super::rows::transpose(&mut arena, root);
             }
-            let mut values: Vec<_> = arena
-                .ordered_graph
-                .nodes
-                .iter()
-                .zip(&arena.node_state)
-                .filter_map(|(node, state)| {
-                    state
-                        .top_left
-                        .map(|point| (node.id, point.x, point.y, node.width, node.height))
-                })
-                .collect();
-            values.sort_by_key(|value| value.0);
-            Ok::<_, Error>(values)
+            Ok::<_, Error>(geometry(&arena))
         })
         .transpose()?;
 
@@ -144,6 +182,36 @@ pub fn placement_graph_checkpoint(
     }
     let next_random = random.as_mut().map(|random| random.int63().to_string());
     Ok(capture(&graph, &arena, next_random, score, rank_rows))
+}
+
+fn mapped_roots(arena: &GraphArena, roots: Vec<i64>) -> Result<Vec<usize>, Error> {
+    roots
+        .into_iter()
+        .map(|id| {
+            arena
+                .ordered_graph
+                .nodes
+                .iter()
+                .position(|node| node.id == id)
+                .ok_or(Error::InvalidGraph)
+        })
+        .collect()
+}
+
+fn geometry(arena: &GraphArena) -> Vec<RankGeometry> {
+    let mut values: Vec<_> = arena
+        .ordered_graph
+        .nodes
+        .iter()
+        .zip(&arena.node_state)
+        .filter_map(|(node, state)| {
+            state
+                .top_left
+                .map(|point| (node.id, point.x, point.y, node.width, node.height))
+        })
+        .collect();
+    values.sort_by_key(|value| value.0);
+    values
 }
 
 fn capture(
