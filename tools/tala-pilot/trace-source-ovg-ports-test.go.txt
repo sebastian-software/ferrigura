@@ -59,9 +59,19 @@ func (g *pilotPortGraph) edge(id int64, from, to *layoutgraph.Node) {
 }
 
 func (g *pilotPortGraph) compare(t *testing.T, name string, inside []int, nodeLimit, workLimit uint64) {
+	g.compareIntersections(t, name, inside, nodeLimit, workLimit, nil, []int{})
+}
+
+func (g *pilotPortGraph) compareIntersections(t *testing.T, name string, inside []int, nodeLimit, workLimit uint64, intersectionLimit *uint64, invisible []int) {
 	t.Helper()
 	limits := defaultOVGBuildLimits()
 	limits.nodes, limits.work = nodeLimit, workLimit
+	if intersectionLimit != nil {
+		limits.intersectionCandidates = *intersectionLimit
+	}
+	for _, slot := range invisible {
+		g.nodes[slot].IsInvisible = true
+	}
 	guard, err := newOVGBuildGuard(context.Background(), limits)
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +82,11 @@ func (g *pilotPortGraph) compare(t *testing.T, name string, inside []int, nodeLi
 	}
 	ovg := newBuildOVG(insideNodes, guard)
 	status := "ok"
-	if err := ovg.addPorts(g.graph, guard); err != nil {
+	err = ovg.addPorts(g.graph, guard)
+	if err == nil && intersectionLimit != nil {
+		err = ovg.addNodesIntersections(g.graph, guard)
+	}
+	if err != nil {
 		if !errors.Is(err, errOVGResourceLimit) {
 			t.Fatal(err)
 		}
@@ -128,7 +142,7 @@ func (g *pilotPortGraph) compare(t *testing.T, name string, inside []int, nodeLi
 		containers = append(containers, [2]any{parentID, ids})
 	}
 	graph := map[string]any{"nodes": g.rawNodes, "edges": g.rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false}
-	input := map[string]any{"graph": graph, "inside": inside, "shapes": g.shapes, "node_limit": nodeLimit, "work_limit": workLimit}
+	input := map[string]any{"graph": graph, "inside": inside, "shapes": g.shapes, "node_limit": nodeLimit, "work_limit": workLimit, "intersection_limit": intersectionLimit, "invisible": invisible}
 	expected := map[string]any{"status": status, "points": points, "ports": ports, "work": [4]uint64{guard.candidates, guard.nodes, guard.edges, guard.work}}
 	data, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
 	if err != nil {
@@ -174,5 +188,50 @@ func TestPilotSourceOvgPorts(t *testing.T) {
 		g.node(75, [2]float64{0, 0}, [2]float64{1, 1}, "Square", 0, nil, false, false)
 		g.edge(51, body, body)
 		g.compare(t, test.name, []int{3, 2, 0, 1}, test.nodeLimit, test.workLimit)
+	}
+}
+
+func TestPilotSourceOvgIntersections(t *testing.T) {
+	for _, test := range []struct {
+		name                  string
+		fixed, frame, hidden  bool
+		nodes, work, products uint64
+	}{
+		{name: "ordinary intersections and open segments", nodes: 200000, work: 250000000, products: 1000000},
+		{name: "fixed overlaps remove blockers from indexed axes", fixed: true, nodes: 200000, work: 250000000, products: 1000000},
+		{name: "nested owner and invisible port retain construction order", frame: true, hidden: true, nodes: 200000, work: 250000000, products: 1000000},
+		{name: "full Cartesian reservation fails before index construction", nodes: 200000, work: 250000000, products: 25},
+		{name: "work cap fails before the Cartesian sweep", nodes: 200000, work: 300, products: 1000000},
+		{name: "work cap stops inside the ordered intersection search", nodes: 200000, work: 1600, products: 1000000},
+		{name: "node cap stops during insertion", nodes: 60, work: 250000000, products: 1000000},
+	} {
+		g := newPilotPortGraph()
+		var parent *layoutgraph.Node
+		if test.frame {
+			parent = g.node(55, [2]float64{-350.5, -90}, [2]float64{720, 680.5}, "Package", 0, nil, true, true)
+		}
+		from := g.node(107, [2]float64{-185, -20.5}, [2]float64{68, 85}, "Callout", 0, parent, true, false)
+		to := g.node(14, [2]float64{124.25, 238.5}, [2]float64{99.5, 77}, "Diamond", 0, parent, true, false)
+		overlap := [2]float64{27, 104}
+		if test.fixed {
+			overlap = [2]float64{-160, 5}
+			from.FixedTopLeft = from.TopLeft.Copy()
+			raw := g.rawNodes[0].(map[string]any)
+			raw["fixed"], raw["fixedPoint"] = true, *from.FixedTopLeft
+		}
+		blocker := g.node(79, overlap, [2]float64{77, 40}, "StoredData", 0, nil, true, false)
+		remote := g.node(7, [2]float64{205, -120}, [2]float64{22.125, 88}, "Table", 3, nil, false, false)
+		_ = remote
+		g.edge(27, from, to)
+		g.edge(35, blocker, to)
+		inside := []int{3, 2, 0, 1}
+		if test.frame {
+			inside = []int{4, 3, 0, 2, 1}
+		}
+		invisible := []int{}
+		if test.hidden {
+			invisible = []int{3}
+		}
+		g.compareIntersections(t, test.name, inside, test.nodes, test.work, &test.products, invisible)
 	}
 }

@@ -15,6 +15,10 @@ pub struct SourceOvgPortsScenario {
     shapes: Vec<(usize, String, usize)>,
     node_limit: u64,
     work_limit: u64,
+    #[serde(default)]
+    intersection_limit: Option<u64>,
+    #[serde(default)]
+    invisible: Vec<usize>,
 }
 
 #[derive(Serialize)]
@@ -47,18 +51,30 @@ fn observe(input: SourceOvgPortsScenario) -> Result<Observation, Error> {
         state.source_shape = Some(D2ShapeKind::from_type_name(&kind).ok_or(Error::InvalidGraph)?);
         state.table_columns = columns;
     }
+    for slot in input.invisible {
+        let state = arena.node_state.get_mut(slot).ok_or(Error::InvalidGraph)?;
+        state.invisible = true;
+    }
     let mut ovg = SourceOvg::new(input.inside);
     let mut stage = SourceRouteGuard::new(Cancellation::None, u64::MAX)?;
+    let limits = OvgBuildLimits::default();
     let mut work = SourceOvgBuild::new(
         Cancellation::None,
         OvgBuildLimits {
             nodes: input.node_limit,
             work: input.work_limit,
-            ..Default::default()
+            candidates: input.intersection_limit.unwrap_or(limits.candidates),
+            ..limits
         },
         &stage,
     )?;
-    let status = match ovg.add_ports(&arena, arena.root(), &mut work, &mut stage) {
+    let result = ovg.add_ports(&arena, arena.root(), &mut work, &mut stage);
+    let result = if input.intersection_limit.is_some() {
+        result.and_then(|()| ovg.add_intersections(&arena, arena.root(), &mut work, &mut stage))
+    } else {
+        result
+    };
+    let status = match result {
         Ok(()) => "ok",
         Err(Error::WorkLimit) => "limit",
         Err(error) => return Err(error),

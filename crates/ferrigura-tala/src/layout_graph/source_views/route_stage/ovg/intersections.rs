@@ -1,0 +1,436 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/routing/{ovg,ovg_fastpath,ovg_resource}.go.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{OvgResource, SourceOvgBuild, SourceRouteGuard, ports::SourceOvg};
+use crate::layout_graph::geometry::{Bounds, segment_intersects_box};
+use crate::layout_graph::source_views::{GraphArena, ViewId};
+use crate::ovg_seed::point_key;
+use crate::{Error, Point};
+
+const CLEARANCE: f64 = 20.0;
+
+impl SourceOvg {
+    pub(crate) fn add_intersections(
+        &mut self,
+        arena: &GraphArena,
+        view: ViewId,
+        work: &mut SourceOvgBuild<'_>,
+        stage: &mut SourceRouteGuard<'_>,
+    ) -> Result<(), Error> {
+        work.check()?;
+        let mut x_values = HashMap::new();
+        let mut y_values = HashMap::new();
+        for vertex in &self.vertices {
+            work.step(stage)?;
+            let (x, y) = point_key(vertex.point);
+            x_values.insert(x, vertex.point.x);
+            y_values.insert(y, vertex.point.y);
+        }
+        work.check()?;
+        let candidates = (x_values.len() as u64)
+            .checked_mul(y_values.len() as u64)
+            .ok_or(Error::WorkLimit)?;
+        work.reserve(OvgResource::Candidates, candidates)?;
+        work.reserve_work(stage, candidates)?;
+        let xs = sorted_coordinates(x_values, work, stage)?;
+        let ys = sorted_coordinates(y_values, work, stage)?;
+
+        let active = &arena.view(view).nodes;
+        let fixed_overlaps = source_fixed_overlaps(arena, active, work, stage)?;
+        let index = PortIndex::new(self, arena, active, &fixed_overlaps, work, stage)?;
+        let proximity = source_proximity(arena, active, &xs, work, stage)?;
+        for (column, &x) in xs.iter().enumerate() {
+            for &y in &ys {
+                let (add, units) = index.intersection(arena, Point { x, y }, &proximity[column]);
+                work.step_many(stage, units)?;
+                if add {
+                    self.add_point(Point { x, y }, work, stage)?;
+                }
+            }
+        }
+        work.check()
+    }
+}
+
+fn coordinate_key(value: f64) -> u64 {
+    if value == 0.0 { 0 } else { value.to_bits() }
+}
+
+fn sorted_coordinates(
+    values: HashMap<u64, f64>,
+    work: &mut SourceOvgBuild<'_>,
+    stage: &mut SourceRouteGuard<'_>,
+) -> Result<Vec<f64>, Error> {
+    let mut sorted = Vec::with_capacity(values.len());
+    for value in values.into_values() {
+        work.check()?;
+        sorted.push(value);
+    }
+    work.reserve_sort(stage, sorted.len())?;
+    sorted.sort_by(f64::total_cmp);
+    Ok(sorted)
+}
+
+fn source_proximity(
+    arena: &GraphArena,
+    active: &[usize],
+    xs: &[f64],
+    work: &mut SourceOvgBuild<'_>,
+    stage: &mut SourceRouteGuard<'_>,
+) -> Result<Vec<Vec<[f64; 2]>>, Error> {
+    let mut columns = Vec::with_capacity(xs.len());
+    for &x in xs {
+        work.step(stage)?;
+        let mut near = Vec::new();
+        for &node in active {
+            work.step(stage)?;
+            if arena.node_state[node].is_container {
+                continue;
+            }
+            let [[left, right], [top, bottom]] = node_bounds(arena, node)?;
+            if left - CLEARANCE <= x && x <= right + CLEARANCE {
+                near.push([top - CLEARANCE, bottom + CLEARANCE]);
+            }
+        }
+        columns.push(near);
+    }
+    work.check()?;
+    Ok(columns)
+}
+
+#[derive(Default)]
+struct Axis {
+    coordinates: Vec<f64>,
+    owners: Vec<usize>,
+    blockers: Vec<(usize, Bounds)>,
+}
+
+struct PortIndex {
+    columns: HashMap<u64, Axis>,
+    rows: HashMap<u64, Axis>,
+    owners: Vec<Owner>,
+}
+
+struct Owner {
+    slot: usize,
+    bounds: Bounds,
+    points: Vec<Point>,
+}
+
+impl PortIndex {
+    fn new(
+        ovg: &SourceOvg,
+        arena: &GraphArena,
+        active: &[usize],
+        fixed_overlaps: &HashSet<usize>,
+        work: &mut SourceOvgBuild<'_>,
+        stage: &mut SourceRouteGuard<'_>,
+    ) -> Result<Self, Error> {
+        let mut slots: Vec<_> = ovg.ports.keys().copied().collect();
+        slots.sort_by_key(|&slot| arena.ordered_graph.nodes[slot].id);
+        let mut columns = HashMap::<u64, Axis>::new();
+        let mut rows = HashMap::<u64, Axis>::new();
+        let mut owners = Vec::with_capacity(slots.len());
+        for slot in slots {
+            work.step(stage)?;
+            let mut points = Vec::with_capacity(ovg.ports[&slot].len());
+            let owner = owners.len();
+            for &port in &ovg.ports[&slot] {
+                work.step(stage)?;
+                let point = ovg.vertices[port].point;
+                let (x, y) = point_key(point);
+                let column = columns.entry(x).or_default();
+                column.coordinates.push(point.y);
+                column.owners.push(owner);
+                let row = rows.entry(y).or_default();
+                row.coordinates.push(point.x);
+                row.owners.push(owner);
+                points.push(point);
+            }
+            owners.push(Owner {
+                slot,
+                bounds: node_bounds(arena, slot)?,
+                points,
+            });
+        }
+        Self::sort_axes(&mut rows, work, stage)?;
+        Self::sort_axes(&mut columns, work, stage)?;
+        Self::find_blockers(&mut columns, 0, arena, active, fixed_overlaps, work, stage)?;
+        Self::find_blockers(&mut rows, 1, arena, active, fixed_overlaps, work, stage)?;
+        Ok(Self {
+            columns,
+            rows,
+            owners,
+        })
+    }
+
+    fn sort_axes(
+        axes: &mut HashMap<u64, Axis>,
+        work: &mut SourceOvgBuild<'_>,
+        stage: &mut SourceRouteGuard<'_>,
+    ) -> Result<(), Error> {
+        let mut lengths: Vec<_> = axes.values().map(|axis| axis.coordinates.len()).collect();
+        lengths.sort_unstable();
+        for length in lengths {
+            work.reserve_sort(stage, length)?;
+        }
+        for axis in axes.values_mut() {
+            axis.coordinates.sort_by(f64::total_cmp);
+        }
+        Ok(())
+    }
+
+    fn find_blockers(
+        axes: &mut HashMap<u64, Axis>,
+        orientation: usize,
+        arena: &GraphArena,
+        active: &[usize],
+        fixed_overlaps: &HashSet<usize>,
+        work: &mut SourceOvgBuild<'_>,
+        stage: &mut SourceRouteGuard<'_>,
+    ) -> Result<(), Error> {
+        for (&coordinate, axis) in axes {
+            work.step(stage)?;
+            let coordinate = f64::from_bits(coordinate);
+            for &node in active {
+                work.step(stage)?;
+                if arena.node_state[node].is_container || fixed_overlaps.contains(&node) {
+                    continue;
+                }
+                let bounds = node_bounds(arena, node)?;
+                let [first, second] = bounds[orientation];
+                if first.min(second) <= coordinate && coordinate <= first.max(second) {
+                    axis.blockers.push((node, bounds));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn intersection(
+        &self,
+        arena: &GraphArena,
+        point: Point,
+        near_nodes: &[[f64; 2]],
+    ) -> (bool, u64) {
+        let (x, y) = point_key(point);
+        let column = self.columns.get(&x);
+        let row = self.rows.get(&y);
+        let (near_port, mut units) =
+            coordinate_within(row.map_or(&[], |row| row.coordinates.as_slice()), point.x);
+        if near_port {
+            return (false, units);
+        }
+        let (near_port, more) = coordinate_within(
+            column.map_or(&[], |axis| axis.coordinates.as_slice()),
+            point.y,
+        );
+        units += more;
+        if near_port {
+            return (false, units);
+        }
+        units += 2;
+        for &[top, bottom] in near_nodes {
+            units += 1;
+            if top <= point.y && point.y <= bottom {
+                return (false, units);
+            }
+        }
+        let lists: [&[usize]; 2] = [
+            column.map_or(&[], |axis| axis.owners.as_slice()),
+            row.map_or(&[], |axis| axis.owners.as_slice()),
+        ];
+        let (unobstructed, more) = self.unobstructed(arena, point, lists);
+        (unobstructed, units + more)
+    }
+
+    fn unobstructed(
+        &self,
+        arena: &GraphArena,
+        point: Point,
+        mut aligned: [&[usize]; 2],
+    ) -> (bool, u64) {
+        let initially_aligned = aligned.iter().any(|list| !list.is_empty());
+        let mut touched = 0;
+        let mut units = 0;
+        loop {
+            units += 1;
+            let Some(owner) = aligned
+                .iter()
+                .filter_map(|list| list.first())
+                .copied()
+                .min()
+            else {
+                return (!initially_aligned, units);
+            };
+            for list in &mut aligned {
+                while list.first() == Some(&owner) {
+                    units += 1;
+                    *list = &list[1..];
+                }
+            }
+            let owner = &self.owners[owner];
+            if self.direct_port(arena, owner, point, &mut units) {
+                touched += 1;
+                if touched == 2 {
+                    return (true, units);
+                }
+            }
+        }
+    }
+
+    fn direct_port(
+        &self,
+        arena: &GraphArena,
+        owner: &Owner,
+        point: Point,
+        units: &mut u64,
+    ) -> bool {
+        let state = &arena.node_state[owner.slot];
+        let [[left, right], [top, bottom]] = owner.bounds;
+        for &port in &owner.points {
+            *units += 1;
+            let along_x = port.x == point.x;
+            let along_y = port.y == point.y;
+            if (!along_x && !along_y)
+                || (along_x && (port.x == left || port.x == right))
+                || (along_y && (port.y == top || port.y == bottom))
+            {
+                continue;
+            }
+            let axis = if along_x {
+                &self.columns[&coordinate_key(port.x)]
+            } else {
+                &self.rows[&coordinate_key(port.y)]
+            };
+            let blocked = axis.blockers.iter().any(|&(other, bounds)| {
+                *units += 1;
+                !(other == owner.slot
+                    || state.invisible
+                    || state.sequence.is_some()
+                        && state.sequence == arena.node_state[other].sequence)
+                    && segment_intersects_box(Some(port), Some(point), Some(bounds))
+            });
+            if !blocked {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+fn coordinate_within(values: &[f64], coordinate: f64) -> (bool, u64) {
+    let mut low = 0;
+    let mut high = values.len();
+    let mut work = 0;
+    let threshold = coordinate - CLEARANCE;
+    while low < high {
+        work += 1;
+        let middle = usize::midpoint(low, high);
+        if values[middle] < threshold {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    (
+        low < values.len() && values[low] <= coordinate + CLEARANCE,
+        work,
+    )
+}
+
+fn node_bounds(arena: &GraphArena, slot: usize) -> Result<Bounds, Error> {
+    let point = arena.node_state[slot].top_left.ok_or(Error::InvalidGraph)?;
+    let body = &arena.ordered_graph.nodes[slot];
+    Ok([
+        [point.x, point.x + body.width],
+        [point.y, point.y + body.height],
+    ])
+}
+
+fn source_fixed_overlaps(
+    arena: &GraphArena,
+    active: &[usize],
+    work: &mut SourceOvgBuild<'_>,
+    stage: &mut SourceRouteGuard<'_>,
+) -> Result<HashSet<usize>, Error> {
+    let mut fixed = Vec::new();
+    for &node in active {
+        work.step(stage)?;
+        if has_fixed_ancestor(arena, node, work, stage)? {
+            fixed.push(node);
+        }
+    }
+    let mut overlaps = HashSet::new();
+    for node in fixed {
+        if overlaps.contains(&node) {
+            continue;
+        }
+        let [[left, right], [top, bottom]] = node_bounds(arena, node)?;
+        for &other in active {
+            work.step(stage)?;
+            let below_other = descends(arena, node, other, work, stage)?;
+            let above_other = descends(arena, other, node, work, stage)?;
+            if node == other || below_other || above_other {
+                continue;
+            }
+            let [[next_left, next_right], [next_top, next_bottom]] = node_bounds(arena, other)?;
+            if left < next_right && right > next_left && top < next_bottom && bottom > next_top {
+                overlaps.insert(node);
+                if has_fixed_ancestor(arena, other, work, stage)? {
+                    overlaps.insert(other);
+                }
+                break;
+            }
+        }
+    }
+    Ok(overlaps)
+}
+
+fn has_fixed_ancestor(
+    arena: &GraphArena,
+    node: usize,
+    work: &mut SourceOvgBuild<'_>,
+    stage: &mut SourceRouteGuard<'_>,
+) -> Result<bool, Error> {
+    let mut current = Some(node);
+    while let Some(node) = current {
+        work.step(stage)?;
+        if arena.ordered_graph.nodes[node].fixed_top_left.is_some() {
+            return Ok(true);
+        }
+        current = arena.owning_container(node);
+    }
+    Ok(false)
+}
+
+fn descends(
+    arena: &GraphArena,
+    descendant: usize,
+    ancestor: usize,
+    work: &mut SourceOvgBuild<'_>,
+    stage: &mut SourceRouteGuard<'_>,
+) -> Result<bool, Error> {
+    let mut current = Some(descendant);
+    loop {
+        work.step(stage)?;
+        let Some(node) = current else {
+            return Ok(false);
+        };
+        if node == ancestor {
+            return Ok(true);
+        }
+        let state = &arena.node_state[node];
+        if let Some(parent) = arena.ordered_graph.nodes[node].parent {
+            current = Some(parent);
+        } else if let Some(cluster) = state.cluster {
+            current = arena.cluster_records[cluster.0].vessel;
+        } else if let Some(sequence) = state.sequence {
+            current = arena.sequence_records[sequence.0].vessel;
+        } else {
+            return Ok(false);
+        }
+    }
+}

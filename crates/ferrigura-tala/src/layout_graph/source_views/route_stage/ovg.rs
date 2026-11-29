@@ -6,6 +6,7 @@ use crate::Error;
 use crate::limits::Cancellation;
 
 pub(crate) mod hierarchy;
+mod intersections;
 pub(crate) mod ports;
 #[cfg(test)]
 mod tests;
@@ -121,6 +122,49 @@ impl<'a> SourceOvgBuild<'a> {
             }
         }
         self.reserve_work(stage, 1)
+    }
+
+    pub(crate) fn step_many(
+        &mut self,
+        stage: &mut SourceRouteGuard<'_>,
+        mut count: u64,
+    ) -> Result<(), Error> {
+        while count != 0 {
+            if matches!(self.cancellation, Cancellation::Signal(_)) && self.work < self.limits.work
+            {
+                if self.pending_stage_work == 0 {
+                    self.stage_room = stage.limit() - stage.used();
+                }
+                let batch = count
+                    .min(self.limits.work - self.work)
+                    .min(CONTEXT_STRIDE - 1 - self.work % CONTEXT_STRIDE)
+                    .min(self.stage_room - self.pending_stage_work);
+                if batch != 0 {
+                    self.work += batch;
+                    self.pending_stage_work += batch;
+                    count -= batch;
+                    continue;
+                }
+            }
+            self.step(stage)?;
+            count -= 1;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn reserve_sort(
+        &mut self,
+        stage: &mut SourceRouteGuard<'_>,
+        length: usize,
+    ) -> Result<(), Error> {
+        if length < 2 {
+            return self.check();
+        }
+        let levels = usize::BITS - (length - 1).leading_zeros();
+        let work = (length as u64)
+            .checked_mul(u64::from(levels))
+            .ok_or(Error::WorkLimit)?;
+        self.reserve_work(stage, work)
     }
 
     pub(crate) fn reserve_work(
