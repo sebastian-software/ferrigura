@@ -162,6 +162,14 @@ jobs:
           node tools/tala-pilot/check-source-refine-selected.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-root-polish.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-ovg-resources.mjs .tala-reference "$native_tests"
+      - name: Compare source graph JSON with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-graph-json.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare source visibility builds and routed packing with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
