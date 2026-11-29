@@ -13,10 +13,12 @@ mod graph;
 pub use graph::proof::{SourceGraphRoutingScenario, source_graph_routing_checkpoints};
 mod mutation;
 mod ovg;
+mod point_capacity;
 pub(super) use mutation::EdgeMutation;
 pub use ovg::hierarchy::proof::{
     SourceRoutingHierarchyScenario, source_routing_hierarchy_checkpoints,
 };
+pub(crate) use point_capacity::{go_grow_route_points, go_single_push_route_capacity};
 
 pub(crate) const MAX_ROUTE_STAGE_WORK: u64 = 50_000_000;
 const CONTEXT_STRIDE: u64 = 1024;

@@ -112,6 +112,11 @@ Copyright 2009, 2023 The Go Authors, under [BSD-3-Clause](LICENSE-GO).
 Go 1.27.4 `math/rand`, copyright 2009 The Go Authors, under
 [BSD-3-Clause](LICENSE-GO). [Go source](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/math/rand/).
 
+The scanned pointer-slice capacity arithmetic in
+`src/layout_graph/source_views/route_stage/point_capacity.rs` follows Go 1.27.4
+`src/runtime/{slice,msize}.go` and `src/internal/runtime/gc/{malloc,sizeclasses}.go`.
+See [LICENSE-GO](LICENSE-GO).
+
 The oval sizing math in `src/layout_graph/source_views/shape_fit/go_math.rs`
 adapts Go 1.27.4 `math/{atan,atan2,sin}.go`, copyright 2009 and 2011 The Go
 Authors, under [BSD-3-Clause](LICENSE-GO). The approximations and coefficients
