@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{coordinator,ovg_edge_router,graph_stage}.go.
 
-use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::{cell::OnceCell, sync::Arc};
 
 use super::graph::{GraphRouteObservers, MAX_EDGE_ROUTING_WORK, SourceGraphRoute};
 use super::ovg::{OvgBuildLimits, SourceOvgBuild, ports::SourceOvg};
@@ -20,7 +20,7 @@ use super::route_search_work::{
     SourceRouteSearchWork,
 };
 use super::route_slingshot::{SlingshotWork, SourceSlingshot};
-use super::routing_history::{RoutedPath, RoutingHistory};
+use super::routing_history::{PointClasses, RoutedPath, RoutingHistory};
 use super::selected_routes::{
     SelectedRouteWork, SourceRoute, apply_route_updates, prepare_selected_routes, segment_endpoints,
 };
@@ -557,6 +557,11 @@ impl ComponentRouter<'_> {
     }
 }
 
+struct SharedRouteIndexes {
+    grid: Grid,
+    points: Arc<PointClasses>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn prepare_router<'a>(
     arena: &GraphArena,
@@ -565,7 +570,7 @@ fn prepare_router<'a>(
     flavor: SourceRouteFlavor,
     existing: &[RoutedPath],
     edges: &[usize],
-    grid: &'a OnceCell<Grid>,
+    indexes: &'a OnceCell<SharedRouteIndexes>,
     work: &mut SearchWork<'_, '_, '_, '_>,
 ) -> Result<(Vec<usize>, RoutingHistory<'a>), Error> {
     let mut ordered = edges.to_vec();
@@ -594,8 +599,8 @@ fn prepare_router<'a>(
         }
     }
     arena.sort_source_route_edges(flavor, &mut ordered, &cluster_nodes)?;
-    if let Some(grid) = grid.get() {
-        work.add(grid.build_units())?;
+    if let Some(shared) = indexes.get() {
+        work.add(shared.grid.build_units())?;
         work.check()?;
     } else {
         let segments = ovg
@@ -606,10 +611,12 @@ fn prepare_router<'a>(
                 Segment { from, to }
             })
             .collect();
-        let built = Grid::from_source_segments(segments, work)?;
-        let _ = grid.set(built);
+        let grid = Grid::from_source_segments(segments, work)?;
+        let points = Arc::new(PointClasses::new(ovg));
+        let _ = indexes.set(SharedRouteIndexes { grid, points });
     }
-    let mut history = RoutingHistory::new(ovg, grid.get().expect("grid built for the component"));
+    let shared = indexes.get().expect("indexes built for the component");
+    let mut history = RoutingHistory::with_classes(ovg, &shared.grid, Arc::clone(&shared.points));
     for route in existing {
         RouteScan::step(work)?;
         let ready = RoutedPath::from_history(

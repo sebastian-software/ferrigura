@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg_edge_router,route_directions,route_search_index}.go.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use super::ovg::ports::SourceOvg;
 use super::route_caption_cost::{SourceCaptionCost, SourceCaptionHistory, SourceRouteCaption};
@@ -18,7 +21,10 @@ use crate::ovg_seed::{
     point_key,
 };
 
+mod index;
 mod segments;
+pub(super) use index::PointClasses;
+use index::RouteSearchIndex;
 use segments::RouteSegments;
 
 type PointKey = (u64, u64);
@@ -76,33 +82,31 @@ impl RoutedPath {
     }
 }
 
-#[derive(Default)]
-struct LinkState {
-    nearby: bool,
-    crossed: bool,
-    overlaps: Vec<usize>,
-}
-
 pub(super) struct RoutingHistory<'a> {
     pub(super) routes: Vec<RoutedPath>,
     pub(super) ovg: &'a SourceOvg,
     grid: &'a Grid,
-    by_point: HashMap<PointKey, Vec<usize>>,
-    links: Vec<LinkState>,
+    index: RouteSearchIndex<'a>,
     segments: RouteSegments,
     captions: Vec<SourceRouteCaption>,
 }
 
 impl<'a> RoutingHistory<'a> {
+    #[cfg(test)]
     pub(super) fn new(ovg: &'a SourceOvg, grid: &'a Grid) -> Self {
+        Self::with_classes(ovg, grid, Arc::new(PointClasses::new(ovg)))
+    }
+
+    pub(super) fn with_classes(
+        ovg: &'a SourceOvg,
+        grid: &'a Grid,
+        classes: Arc<PointClasses>,
+    ) -> Self {
         Self {
             routes: Vec::new(),
             ovg,
             grid,
-            by_point: HashMap::new(),
-            links: std::iter::repeat_with(LinkState::default)
-                .take(ovg.edges.len())
-                .collect(),
+            index: RouteSearchIndex::new(ovg, classes),
             segments: RouteSegments::default(),
             captions: Vec::new(),
         }
@@ -157,10 +161,7 @@ impl<'a> RoutingHistory<'a> {
         let interior_segments = 1..points.len().saturating_sub(2);
         for (position, &point) in points.iter().enumerate() {
             work.step()?;
-            self.by_point
-                .entry(point_key(point))
-                .or_default()
-                .push(index);
+            self.index.add_route_at_point(point, index);
             if interior_segments.contains(&position) {
                 let segment = Segment {
                     from: point,
@@ -170,8 +171,9 @@ impl<'a> RoutingHistory<'a> {
                     vertices[i].map_or(VertexIdentity::Detached(index, i), VertexIdentity::Ovg)
                 });
                 if self.segments.add(identities, segment, work)? {
-                    self.grid
-                        .visit_crossed(segment, work, |link| self.links[link].crossed = true)?;
+                    self.grid.visit_crossed(segment, work, |link| {
+                        self.index.mark_crossed(&self.ovg.edges[link], link);
+                    })?;
                 }
             }
         }
@@ -187,10 +189,10 @@ impl<'a> RoutingHistory<'a> {
                     to: points[position + 1],
                 };
                 self.grid.visit_nearby(segment, work, |link, on_line| {
-                    let state = &mut self.links[link];
-                    state.nearby = true;
+                    let edge = &self.ovg.edges[link];
+                    self.index.mark_nearby(edge, link);
                     if on_line {
-                        state.overlaps.push(index);
+                        self.index.add_overlapping_route(edge, link, index);
                     }
                 })?;
             }
@@ -199,25 +201,24 @@ impl<'a> RoutingHistory<'a> {
     }
 
     pub(super) fn routes_at(&self, slot: usize) -> &[usize] {
-        self.routes_for_point(self.ovg.vertices[slot].point)
+        self.index
+            .routes_at_node(&self.ovg.vertices[slot], self.ovg.states[slot].index)
     }
 
     fn routes_for_point(&self, point: Point) -> &[usize] {
-        self.by_point
-            .get(&point_key(point))
-            .map_or(&[], Vec::as_slice)
+        self.index.routes_at_point(point)
     }
 
     pub(super) fn overlapping_routes(&self, link: usize) -> &[usize] {
-        &self.links[link].overlaps
+        self.index.overlapping_routes(&self.ovg.edges[link], link)
     }
 
     pub(super) fn nearby_link(&self, link: usize) -> bool {
-        self.links[link].nearby
+        self.index.is_nearby(&self.ovg.edges[link], link)
     }
 
     pub(super) fn crossed_link(&self, link: usize) -> bool {
-        self.links[link].crossed
+        self.index.is_crossed(&self.ovg.edges[link], link)
     }
 
     pub(super) fn blocks_traversal(
@@ -233,7 +234,7 @@ impl<'a> RoutingHistory<'a> {
             return Ok(false);
         }
         let points = ends.map(|id| self.ovg.vertices[id].point);
-        for &route in &self.links[link].overlaps {
+        for &route in self.index.overlapping_routes(&self.ovg.edges[link], link) {
             work.step()?;
             let route = &mut self.routes[route];
             if directed

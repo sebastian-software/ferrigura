@@ -3180,6 +3180,9 @@
   "internal/routing/route_search_guard_stepn_test.go#TestRouteSearchWorkGuardStepNMatchesSteps": [
     "ovg_seed::search::work::tests::route_search_bulk_steps_match_literal_steps"
   ],
+  "internal/routing/route_search_index_test.go#TestRouteSearchIndexMatchesMaps": [
+    "layout_graph::source_views::route_stage::routing_history::index::tests::source_route_search_index_matches_original_maps"
+  ],
   "internal/routing/route_search_resource_test.go#TestAddRouteWorkLimitStopsAfterRealIndexing": [
     "layout_graph::source_views::route_stage::route_component::tests::search_exhaustion::source_route_history_refuses_exhausted_work_only_after_real_point_indexing"
   ],

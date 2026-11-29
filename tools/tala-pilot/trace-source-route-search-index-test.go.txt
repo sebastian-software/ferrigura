@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotRouteIndexWitness struct {
+	digest uint64
+	routes map[*Route]uint64
+}
+
+func newPilotRouteIndex(ovg *OVG, stray *OVGNode, edges []*OVGEdge) *pilotRouteIndexWitness {
+	w := &pilotRouteIndexWitness{digest: 0xcbf29ce484222325, routes: map[*Route]uint64{}}
+	w.add(uint64(len(ovg.Nodes)), uint64(len(ovg.Edges)), uint64(len(edges)))
+	for _, node := range ovg.Nodes {
+		w.point(*node.Point)
+	}
+	w.point(*stray.Point)
+	for _, edge := range edges {
+		w.add(uint64(edge.From.Index), uint64(edge.To.Index), uint64(edge.index))
+	}
+	return w
+}
+
+func (w *pilotRouteIndexWitness) add(words ...uint64) {
+	for _, word := range words {
+		w.digest = (w.digest ^ word) * 0x100000001b3
+	}
+}
+
+func (w *pilotRouteIndexWitness) point(point geo.Point) {
+	w.add(math.Float64bits(point.X), math.Float64bits(point.Y))
+}
+
+func (w *pilotRouteIndexWitness) flag(flag bool) {
+	if flag {
+		w.add(1)
+	} else {
+		w.add(0)
+	}
+}
+
+func (w *pilotRouteIndexWitness) membership(routes []*Route) {
+	w.add(uint64(len(routes)))
+	for _, route := range routes {
+		w.add(w.routes[route])
+	}
+}
+
+func (w *pilotRouteIndexWitness) report(trial int, router *ovgEdgeRouter) {
+	w.add(uint64(router.crossings.crossedCount()))
+	fmt.Printf("TALA_SOURCE_ROUTE_SEARCH_INDEX %d %016x\n", trial, w.digest)
+}
