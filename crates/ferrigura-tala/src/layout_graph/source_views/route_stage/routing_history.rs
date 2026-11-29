@@ -4,10 +4,14 @@
 use std::collections::{HashMap, HashSet};
 
 use super::ovg::ports::SourceOvg;
+use super::route_caption_cost::{SourceCaptionCost, SourceCaptionHistory, SourceRouteCaption};
 use super::route_search_work::SourceRouteSearchWork;
+use super::route_slingshot::{SlingshotExisting, SlingshotHistory, SourceSlingshot};
+use super::selected_routes::segment_endpoints;
+use super::weighted::{HistoryRoute, WeightedHistory, WeightedRouter};
 use super::{Error, GraphArena};
 use crate::Point;
-use crate::layout_graph::geometry::source_segments_intersect;
+use crate::layout_graph::geometry::{segment_intersects_box, source_segments_intersect};
 use crate::ovg_seed::{
     RouteScan,
     grid::{Direction, Grid, Segment},
@@ -73,6 +77,7 @@ pub(super) struct RoutingHistory<'a> {
     by_point: HashMap<PointKey, Vec<usize>>,
     links: Vec<LinkState>,
     segments: RouteSegments,
+    captions: Vec<SourceRouteCaption>,
 }
 
 impl<'a> RoutingHistory<'a> {
@@ -86,6 +91,7 @@ impl<'a> RoutingHistory<'a> {
                 .take(ovg.edges.len())
                 .collect(),
             segments: RouteSegments::default(),
+            captions: Vec::new(),
         }
     }
 
@@ -105,8 +111,25 @@ impl<'a> RoutingHistory<'a> {
                 return Err(Error::InvalidGraph);
             }
         }
-        // Endpoint captions are positioned before this index is updated. A
-        // failed flavor drops the whole private set of accepted routes.
+        for side in 0..2 {
+            if arena
+                .edge_endpoint_labels
+                .get(&route.edge)
+                .is_some_and(|metadata| metadata.size[side].is_some())
+                || arena
+                    .edge_route_metadata
+                    .get(&route.edge)
+                    .is_some_and(|metadata| metadata.endpoint_text[side].is_some())
+            {
+                work.add(route.points.len())?;
+                let points = segment_endpoints(&route.points);
+                if let Some(caption) =
+                    arena.source_position_route_caption(route.edge, side, &points)?
+                {
+                    self.captions.push(caption);
+                }
+            }
+        }
         let index = self.routes.len();
         self.routes.push(route);
         let route = &self.routes[index];
@@ -334,4 +357,171 @@ fn entire_colinear(route: &[Point], [from, to]: [Point; 2]) -> bool {
         };
         point_axis == axis && low <= value && value <= high
     })
+}
+
+impl WeightedHistory for RoutingHistory<'_> {
+    fn routes_at(&self, slot: usize) -> &[usize] {
+        self.routes_at(slot)
+    }
+
+    fn route(&self, index: usize) -> HistoryRoute<'_> {
+        let row = &self.routes[index];
+        HistoryRoute {
+            edge: row.edge,
+            vertices: &row.vertices,
+            ports: row.ports,
+        }
+    }
+
+    fn overlapping_routes(&self, link: usize) -> &[usize] {
+        self.overlapping_routes(link)
+    }
+    fn nearby_link(&self, link: usize) -> bool {
+        self.nearby_link(link)
+    }
+    fn crossed_link(&self, link: usize) -> bool {
+        self.crossed_link(link)
+    }
+
+    fn blocks_traversal(
+        &mut self,
+        router: &WeightedRouter<'_>,
+        directed: bool,
+        link: usize,
+        ends: [usize; 2],
+        work: &mut SourceRouteSearchWork<'_, '_, '_, '_>,
+    ) -> Result<bool, Error> {
+        self.blocks_traversal(router.arena, directed, link, ends, work)
+    }
+
+    fn positioned_labels_penalty(
+        &self,
+        _router: &WeightedRouter<'_>,
+        link: usize,
+        work: &mut SourceRouteSearchWork<'_, '_, '_, '_>,
+    ) -> Result<f64, Error> {
+        let [from, to] = self.ovg.edges[link]
+            .ends
+            .map(|slot| self.ovg.vertices[slot].point);
+        for caption in &self.captions {
+            work.step()?;
+            let area = caption.area;
+            let bounds = [[area.x, area.right()], [area.y, area.bottom()]];
+            if segment_intersects_box(Some(from), Some(to), Some(bounds)) {
+                return Ok(crate::ovg_seed::search::BASICALLY_INFINITY);
+            }
+        }
+        Ok(0.0)
+    }
+
+    fn arrowhead_penalty(
+        &self,
+        router: &WeightedRouter<'_>,
+        edge: usize,
+        side: usize,
+        points: [Point; 2],
+        non_ancestors: &[usize],
+        work: &mut SourceRouteSearchWork<'_, '_, '_, '_>,
+    ) -> Result<f64, Error> {
+        let Some(caption) = router
+            .arena
+            .source_position_route_caption(edge, side, &points)?
+        else {
+            return Ok(0.0);
+        };
+        SourceCaptionCost {
+            arena: router.arena,
+            nodes: non_ancestors,
+            labels: &self.captions,
+            turn_cost: router.costs.turn,
+        }
+        .score(
+            &caption,
+            self.routes
+                .iter()
+                .map(|route| (route.edge, route.points.as_slice())),
+            work,
+        )
+    }
+}
+
+impl<'w, 'a, 's, 'c> SlingshotHistory<SourceRouteSearchWork<'w, 'a, 's, 'c>>
+    for RoutingHistory<'_>
+{
+    fn len(&self) -> usize {
+        self.routes.len()
+    }
+
+    fn route(&self, index: usize) -> SlingshotExisting<'_> {
+        let route = &self.routes[index];
+        SlingshotExisting {
+            points: &route.points,
+            ports: route.ports,
+        }
+    }
+
+    fn occupied(
+        &mut self,
+        search: &SourceSlingshot<'_>,
+        edge: usize,
+        vertices: [usize; 2],
+        work: &mut SourceRouteSearchWork<'w, 'a, 's, 'c>,
+    ) -> Result<bool, Error> {
+        let points = vertices.map(|slot| self.ovg.vertices[slot].point);
+        let mut overlapping = Vec::new();
+        for route in self.find_overlapping_routes(points, work)? {
+            work.step()?;
+            let row = &mut self.routes[route];
+            overlapping.push(row.edge);
+            if edge_directed(search.arena, edge)
+                && edge_directed(search.arena, row.edge)
+                && opposing_route_segment(row, points, work)?
+            {
+                return Ok(true);
+            }
+        }
+        if overlapping.is_empty() && work.has_signal() {
+            work.check()?;
+            return Ok(false);
+        }
+        let empty = [HashSet::new(), HashSet::new()];
+        let shareable = search
+            .arena
+            .source_edges_can_overlap(edge, &overlapping, &empty, work)?;
+        Ok(!overlapping.is_empty() && !shareable)
+    }
+
+    fn crossed(
+        &mut self,
+        _: &SourceSlingshot<'_>,
+        vertices: [usize; 2],
+        work: &mut SourceRouteSearchWork<'w, 'a, 's, 'c>,
+    ) -> Result<bool, Error> {
+        self.crosses_existing(vertices.map(|slot| self.ovg.vertices[slot].point), work)
+    }
+
+    fn arrowhead_penalty(
+        &mut self,
+        search: &SourceSlingshot<'_>,
+        edge: usize,
+        path: &[usize],
+        work: &mut SourceRouteSearchWork<'w, 'a, 's, 'c>,
+    ) -> Result<f64, Error> {
+        SourceCaptionHistory {
+            arena: search.arena,
+            view: search.view,
+            labels: &self.captions,
+            turn_cost: search.turn_cost,
+        }
+        .slingshot(
+            edge,
+            path[1..path.len() - 1]
+                .iter()
+                .map(|&slot| self.ovg.vertices[slot].point),
+            self.routes
+                .iter()
+                .map(|route| (route.edge, route.points.as_slice())),
+            work,
+        )
+    }
 }

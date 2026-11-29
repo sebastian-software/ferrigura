@@ -148,7 +148,7 @@ pub(crate) fn apply_route_updates(arena: &mut GraphArena, updates: Vec<SourceRou
     }
 }
 
-fn segment_endpoints(path: &[Point]) -> Vec<Point> {
+pub(super) fn segment_endpoints(path: &[Point]) -> Vec<Point> {
     let mut result = Vec::new();
     let mut push = |point| {
         if result.len() == result.capacity() {

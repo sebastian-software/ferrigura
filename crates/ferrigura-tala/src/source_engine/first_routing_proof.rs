@@ -3,7 +3,10 @@
 use serde::{Deserialize, Serialize};
 
 use super::{SourceStartup, pipeline::Stage};
-use crate::layout_graph::{LayoutGraph, source_views::GraphArena};
+use crate::layout_graph::{
+    LayoutGraph,
+    source_views::{GraphArena, ViewId, route_stage::route_component::ComponentRouteSelection},
+};
 use crate::{Error, Graph, Point};
 
 #[derive(Deserialize)]
@@ -18,6 +21,7 @@ struct FirstRoutingReceipt {
     status: &'static str,
     before: Geometry,
     after: Option<Geometry>,
+    selections: Vec<RoutingSelection>,
 }
 
 #[derive(Serialize)]
@@ -45,6 +49,50 @@ struct Edge {
     curve: bool,
 }
 
+#[derive(Serialize)]
+pub(super) struct RoutingSelection {
+    nodes: Vec<String>,
+    edges: Vec<String>,
+    flavor: &'static str,
+    distance: Option<String>,
+    ports: Vec<SelectedPorts>,
+}
+
+#[derive(Serialize)]
+struct SelectedPorts {
+    edge: String,
+    ports: [[String; 2]; 2],
+}
+
+impl RoutingSelection {
+    pub(super) fn capture(
+        arena: &GraphArena,
+        view: ViewId,
+        selection: ComponentRouteSelection,
+    ) -> Self {
+        let view = arena.view(view);
+        let edge_id = |slot: usize| arena.ordered_graph.edges[slot].id.to_string();
+        Self {
+            nodes: view
+                .nodes
+                .iter()
+                .map(|&slot| arena.ordered_graph.nodes[slot].id.to_string())
+                .collect(),
+            edges: view.edges.iter().map(|&slot| edge_id(slot)).collect(),
+            flavor: selection.flavor.as_go_str(),
+            distance: Some(bits(selection.distance)),
+            ports: selection
+                .ports
+                .into_iter()
+                .map(|(edge, ports)| SelectedPorts {
+                    edge: edge_id(edge),
+                    ports: ports.map(point),
+                })
+                .collect(),
+        }
+    }
+}
+
 /// Observes the first routed geometry from Ferrigura's measured input.
 /// The baseline also exposes the exact state at the preceding Rescale boundary.
 ///
@@ -63,6 +111,7 @@ pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Seri
         GraphArena::from_layout_graph(LayoutGraph::translate(&input.graph)?),
         input.seed,
     );
+    routed.routing_selections = Some(Vec::new());
     let (status, after) = match routed.run_through(Stage::EdgeRouting) {
         Ok(()) => ("routed", Some(geometry(&routed.arena))),
         Err(Error::UnsupportedGraph) => ("pendingNativeRouting", None),
@@ -72,6 +121,7 @@ pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Seri
         status,
         before,
         after,
+        selections: routed.routing_selections.unwrap_or_default(),
     })
 }
 

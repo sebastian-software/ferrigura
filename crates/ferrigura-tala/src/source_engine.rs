@@ -129,6 +129,8 @@ struct SourceStartup {
     hierarchy_random: GoRand,
     hierarchy: Discovery,
     align_axes_needed: bool,
+    edge_routing_complete: bool,
+    routing_selections: Option<Vec<first_routing_proof::RoutingSelection>>,
 }
 
 impl SourceStartup {
@@ -140,6 +142,8 @@ impl SourceStartup {
             hierarchy_random: GoRand::new(seed),
             hierarchy: Discovery::default(),
             align_axes_needed: true,
+            edge_routing_complete: false,
+            routing_selections: None,
         }
     }
 
@@ -177,6 +181,10 @@ impl pipeline::Workspace for SourceStartup {
     fn reset_full_layout_route_state(&mut self) {
         let root = self.arena.root();
         route_reset::reset(&mut self.arena, root);
+        self.edge_routing_complete = false;
+        if let Some(rows) = &mut self.routing_selections {
+            rows.clear();
+        }
     }
 
     fn run_stage(
@@ -285,6 +293,31 @@ impl pipeline::Workspace for SourceStartup {
             }
             pipeline::Stage::CleanupStuff => self.arena.cleanup_source_groups(root)?,
             pipeline::Stage::Rescale => self.arena.source_rescale(root),
+            pipeline::Stage::EdgeRouting => {
+                use crate::layout_graph::source_views::route_stage::graph::{
+                    GraphRouteObservers, SourceGraphRoute,
+                };
+                let mut observe = |arena: &GraphArena, component, result| {
+                    if let Some(selections) = &mut self.routing_selections {
+                        selections.push(first_routing_proof::RoutingSelection::capture(
+                            arena, component, result,
+                        ));
+                    }
+                    Ok(())
+                };
+                self.edge_routing_complete = self.arena.route_source_graph_components(
+                    root,
+                    SourceGraphRoute {
+                        previously_completed: self.edge_routing_complete,
+                        force_reroute: false,
+                    },
+                    Cancellation::None,
+                    GraphRouteObservers {
+                        subgraph_routed: Some(&mut observe),
+                        routing_completed: None,
+                    },
+                )?;
+            }
             pipeline::Stage::Crosshatch => {
                 self.arena
                     .crosshatch_source_routes(root, Cancellation::None)?;

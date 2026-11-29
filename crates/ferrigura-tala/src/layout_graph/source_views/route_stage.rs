@@ -15,6 +15,7 @@ mod mutation;
 mod ovg;
 mod point_capacity;
 mod proof;
+pub(crate) mod route_component;
 pub(crate) mod route_search_work;
 pub(crate) mod route_slingshot;
 mod routing_history;

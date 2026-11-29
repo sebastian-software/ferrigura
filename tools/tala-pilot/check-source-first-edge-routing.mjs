@@ -36,6 +36,12 @@ const fixtures = new Map([
   ['observatory', observatory],
 ]);
 const names = values.fixture ?? [...fixtures.keys()];
+for (const name of names) {
+  if (!fixtures.has(name)) {
+    assert.match(name, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use a named measured capture.');
+    fixtures.set(name, await read(name));
+  }
+}
 const scratch = await mkdtemp(join(tmpdir(), 'ferrigura-first-edge-routing-'));
 const results = [];
 try {
