@@ -3,8 +3,12 @@
 
 use super::{
     GraphArena, SourceEdgeLengthOptions, ViewId,
+    ancestry::ScoringAncestry,
     prepare::PreparedNodeScore,
-    routes::{EdgeRoute, ObstructionSweep, box_center, box_distance, placement_box_distance},
+    routes::{
+        EdgeRoute, ObstructionScan, ObstructionSweep, box_center, box_distance,
+        placement_box_distance,
+    },
     sizeless::{box_orientation, coalesce_direction, direction_delta, opposite},
     source_mul_add,
 };
@@ -150,6 +154,7 @@ impl GraphArena {
             .graph
             .expect("source node owns a graph");
         let cell_size = self.view(view).cell_size;
+        let mut ancestry = [ScoringAncestry::default(), ScoringAncestry::default()];
         let mut total = 0.0;
         for (index, incidence) in setup.edges.iter().enumerate() {
             poll.at(index)?;
@@ -214,7 +219,10 @@ impl GraphArena {
                     replacements,
                     endpoints,
                     poll,
-                    sweep.as_deref_mut().map(|sweep| (sweep, index)),
+                    sweep.as_deref_mut().map_or_else(
+                        || ObstructionScan::Direct(&mut ancestry),
+                        |sweep| ObstructionScan::Sweep(sweep, index),
+                    ),
                 )?;
                 if turns != 0 {
                     distance += self.source_turn_cost(view) * f64::from(turns);

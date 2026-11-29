@@ -9,6 +9,7 @@ use crate::layout_graph::geometry::{
 use crate::layout_graph::scoring_hash::StateHash;
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 
+mod ancestry;
 mod columns;
 mod flow;
 pub use flow::proof::{SourceFlowScenario, source_flow_checkpoints};
@@ -406,3 +407,6 @@ impl GraphArena {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod remaining_tests;

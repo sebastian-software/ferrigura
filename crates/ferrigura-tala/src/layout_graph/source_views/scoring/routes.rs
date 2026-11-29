@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/{edge_length,obstruction_bounds}.go.
 
-use super::{GraphArena, ViewId, source_mul_add};
+use super::{GraphArena, ViewId, ancestry::ScoringAncestry, source_mul_add};
 use crate::Point;
 use crate::layout_graph::geometry::{go_max, go_min, interval_gap, segment_intersects_box};
 use crate::limits::{WorkError, scoring::ScoringPoll};
@@ -133,7 +133,7 @@ impl EdgeRoute {
         replacements: [usize; 2],
         endpoints: [Box; 2],
         poll: &ScoringPoll<'_>,
-        sweep: Option<(&mut ObstructionSweep, usize)>,
+        scan: ObstructionScan<'_>,
     ) -> Result<u8, WorkError> {
         let mut diagonal_blocks = [false; 2];
         let mut best_blocked = false;
@@ -159,10 +159,20 @@ impl EdgeRoute {
             }
             best_blocked && alternate_blocked
         };
-        if let Some((sweep, edge)) = sweep {
-            sweep.scan(arena, edge, replacements, endpoints, poll, inspect)?;
-        } else {
-            arena.scan_edge_obstructions(view, replacements, endpoints, poll, inspect)?;
+        match scan {
+            ObstructionScan::Direct(ancestry) => {
+                arena.scan_edge_obstructions(
+                    view,
+                    replacements,
+                    endpoints,
+                    poll,
+                    ancestry,
+                    inspect,
+                )?;
+            }
+            ObstructionScan::Sweep(sweep, edge) => {
+                sweep.scan(arena, edge, replacements, endpoints, poll, inspect)?;
+            }
         }
         Ok(if !best_blocked {
             0
@@ -236,6 +246,11 @@ impl AlternativeRoutes {
         }
         self.blocked.into_iter().all(|blocked| blocked)
     }
+}
+
+pub(super) enum ObstructionScan<'a> {
+    Direct(&'a mut [ScoringAncestry; 2]),
+    Sweep(&'a mut ObstructionSweep, usize),
 }
 
 enum SweepObstacle {
@@ -372,7 +387,11 @@ impl ObstructionScope {
         let [first, second] = self.endpoints;
         !arena.is_descendant_of(first, obstacle)
             && !arena.is_descendant_of(second, obstacle)
-            && arena.node_state[obstacle].graph == self.owner
+            && self.allows_owner(arena, obstacle)
+    }
+
+    fn allows_owner(&self, arena: &GraphArena, obstacle: usize) -> bool {
+        arena.node_state[obstacle].graph == self.owner
             && !(arena.node_state[obstacle].is_cluster_vessel
                 && self.vessels.contains(&Some(obstacle)))
     }
@@ -389,10 +408,14 @@ impl GraphArena {
         replacements: [usize; 2],
         endpoints: [Box; 2],
         poll: &ScoringPoll<'_>,
+        ancestry: &mut [ScoringAncestry; 2],
         mut inspect: impl FnMut(Box) -> bool,
     ) -> Result<(), WorkError> {
         let envelope = obstruction_envelope(endpoints);
         let source = ObstructionScope::new(self, replacements);
+        for (chain, node) in ancestry.iter_mut().zip(replacements) {
+            chain.capture(self, node);
+        }
         for (group, key) in source.keys.iter().enumerate() {
             poll.at(group)?;
             for (index, &obstacle) in source.members(self, view, key).iter().enumerate() {
@@ -404,7 +427,10 @@ impl GraphArena {
                     continue;
                 };
                 if envelope.is_some_and(|limits| excludes(limits, area))
-                    || !source.allows(self, obstacle)
+                    || ancestry
+                        .iter()
+                        .any(|chain| chain.contains(self, Some(obstacle)))
+                    || !source.allows_owner(self, obstacle)
                     || inside_endpoint(self, replacements, obstacle)
                 {
                     continue;

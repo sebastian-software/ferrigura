@@ -2134,6 +2134,9 @@
   "internal/placementcost/edge_length_inline_test.go#TestNodeEdgeLengthSweepScorerPollsLikeNodeEdgeLengthWithoutDone": [
     "layout_graph::source_views::scoring::positioned::tests::reused_positioned_sweep_observes_every_plain_cancellation_boundary_without_a_signal"
   ],
+  "internal/placementcost/edge_length_inline_test.go#TestScoringAncestryMatchesIsDescendantOf": [
+    "layout_graph::source_views::scoring::ancestry::tests::source_scoring_ancestry_matches_native_descendant_lookup"
+  ],
   "internal/placementcost/edge_length_inline_test.go#TestScoreUnlessAboveDecidesLikeScore": [
     "sizeless::sized_cost::node_scorer::tests::bound::bounded_node_score_preserves_discard_decisions_and_kept_scores",
     "sizeless::sized_cost::node_scorer::tests::bound::bounded_node_score_preserves_cold_and_observed_full_evaluations"
@@ -2179,6 +2182,9 @@
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsReleasesScratchAfterPanic": [
     "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_releases_after_prior_context_panic"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestNodeEdgeLengthCanceledDuringEdgeScan": [
+    "layout_graph::source_views::scoring::remaining_tests::source_node_edge_length_cancels_when_the_incidence_scan_begins"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestNodeEdgeLengthCountsAllParallelLabeledEdges": [
     "sizeless::sized_cost::label_counts::tests::node_edge_length_counts_every_parallel_label"
