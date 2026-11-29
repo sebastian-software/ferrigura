@@ -265,7 +265,9 @@ fn seed_checkpoint(
     )?;
     let (selected, compacted) = refine_selection(
         supports_measured_route_refinement(&input.graph),
-        true,
+        LayoutScope::Whole {
+            centered_branches: true,
+        },
         &arena,
         selected,
         trials,
@@ -291,7 +293,9 @@ pub(crate) fn layout_measured(graph: &Graph, run: &LayoutRun<'_>) -> Result<Sour
     let selected = run_local_seeds(&arena, &run.plan, run.cancelled, |_, _| {})?;
     let (selected, _) = refine_selection(
         supports_measured_route_refinement(graph),
-        true,
+        LayoutScope::Whole {
+            centered_branches: true,
+        },
         &arena,
         selected,
         SeedTrials::Placement,
@@ -304,9 +308,14 @@ fn supports_measured_route_refinement(graph: &Graph) -> bool {
     !graph.edges.is_empty() && graph.edges.len() <= 256 && graph.nodes.len() <= 256
 }
 
+pub(super) enum LayoutScope {
+    Partial,
+    Whole { centered_branches: bool },
+}
+
 pub(super) fn refine_selection(
     supports_route_refinements: bool,
-    whole_layout: bool,
+    scope: LayoutScope,
     arena: &GraphArena,
     mut selected: Selected<SourceSeed>,
     trials: SeedTrials,
@@ -348,7 +357,9 @@ pub(super) fn refine_selection(
             selected_arena.refine_source_selected_routes(selected_arena.root(), cancellation)?;
         }
     }
-    if trials == SeedTrials::Placement && whole_layout {
+    if trials == SeedTrials::Placement
+        && let LayoutScope::Whole { centered_branches } = scope
+    {
         let selected_arena = &mut result.candidate.workspace.arena;
         let authored = SourcePolishAuthored::from_measured(arena);
         selected_arena.tighten_source_pinned_near(selected_arena.root(), &authored);
@@ -374,7 +385,7 @@ pub(super) fn refine_selection(
         }
         if let Some((centered, evaluation)) = selected_arena.consider_source_centered_branches(
             arena,
-            supports_route_refinements,
+            supports_route_refinements && centered_branches,
             cancellation,
         )? {
             *selected_arena = centered;

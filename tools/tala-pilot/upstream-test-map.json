@@ -147,6 +147,18 @@
   "candidate_test.go#TestOptionalSeedCandidatePreservesValidIncumbent": [
     "seed_selection::refinement::tests::optional_seed_candidate_preserves_valid_incumbent"
   ],
+  "centered_branches_test.go#TestCenteredBranchSidePortsKeepHalfPixels": [
+    "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::side_ports_keep_half_pixel_centers"
+  ],
+  "centered_branches_test.go#TestCenteredBranchesKeepAuthoredRanksAndLabels": [
+    "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::authored_ranks_and_labels_disable_centering"
+  ],
+  "centered_branches_test.go#TestCenteredBranchesPreservePortsOnThinShapes": [
+    "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::thin_shapes_keep_centered_branch_ports"
+  ],
+  "centered_branches_test.go#TestCenteredWorkflowBranches": [
+    "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::centered_workflow_branches_are_clear"
+  ],
   "compound_decoration_test.go#TestAnchoredCaptionUsesSpaceInsideTheExistingFrame": [
     "source_engine::authored_edges::positioned::layout::proof::compound_decoration::anchored_caption_stays_inside_the_frame",
     "layout_graph::source_views::root_polish::proof::source_anchored_caption_uses_space_inside_the_existing_frame"
@@ -2814,6 +2826,18 @@
     "layout_graph::ordinary_trees::tests::build_placement_trees_for_isolated_tree",
     "layout_graph::source_trees::placement::tests::arena_builds_and_orders_isolated_placement_trees"
   ],
+  "packing_caption_geometry_test.go#TestAutomaticCaptionStaysInFrameWhenFixedCaptionsTouch": [
+    "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::automatic_captions_stay_in_the_frame"
+  ],
+  "packing_caption_geometry_test.go#TestPackedCaptionClearsSiblingIcon": [
+    "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::packed_captions_clear_sibling_icons"
+  ],
+  "packing_caption_geometry_test.go#TestPackedFrameFitsAutomaticCaptionAmongFixedDecorations": [
+    "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::packed_frames_fit_an_automatic_caption_among_fixed_decorations"
+  ],
+  "packing_caption_geometry_test.go#TestPackingIncludesFixedCaptionsOnTilesWithIcons": [
+    "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::packing_keeps_fixed_tile_captions_clear_of_icons"
+  ],
   "pinned_frame_test.go#TestPinnedFrameClearsNeighborWithItsAuthoredHeight": [
     "layout_graph::source_views::root_polish::proof::source_pinned_frame_clears_neighbor_with_its_authored_height"
   ],
@@ -2842,6 +2866,9 @@
   ],
   "reroute_label_geometry_test.go#TestRouteEdgesAvoidsExistingLabelGeometry": [
     "positioned_routes::tests::selected_routing_reserves_the_original_label_for_forward_and_reversed_edges"
+  ],
+  "large_routing_test.go#TestCompactCompoundRoutes": [
+    "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::compact_compounds_preserve_shared_endpoint_routes"
   ],
   "packed_tree_caption_test.go#TestPackedTileClearsTreeEndpointCaptions": [
     "source_engine::tree_captions::tests::source_packed_tile_clears_endpoint_captions_without_altering_routes"

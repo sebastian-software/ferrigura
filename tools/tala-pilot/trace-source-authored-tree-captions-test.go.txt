@@ -282,3 +282,37 @@ func emitAuthoredLayoutRow(t *testing.T, seed int64, input treeCaptionPacket, gr
 	}
 	fmt.Printf("%s %s\n", prefix, encoded)
 }
+
+func authoredDecorationInput(g *d2graph.Graph) treeCaptionPacket {
+	input := authoredHierarchyInput(g)
+	if g.Root.WidthAttr != nil || g.Root.HeightAttr != nil || g.Root.GridRows != nil || g.Root.GridColumns != nil {
+		input["rootCanvas"] = true
+	}
+	objects := input["objects"].([]treeCaptionPacket)
+	for slot, object := range g.Objects {
+		if object.GridRows != nil || object.GridColumns != nil {
+			objects[slot]["hasGrid"] = true
+		}
+	}
+	edges := input["edges"].([]treeCaptionPacket)
+	for slot, edge := range g.Edges {
+		if edge.Icon != nil {
+			edges[slot]["hasIcon"] = true
+		}
+		if edge.Tooltip != nil {
+			edges[slot]["hasTooltip"] = true
+		}
+		if edge.Link != nil {
+			edges[slot]["hasLink"] = true
+		}
+		if edge.ZIndex != 0 {
+			edges[slot]["zIndex"] = edge.ZIndex
+		}
+	}
+	return input
+}
+
+func recordAuthoredDecoration(t *testing.T, graph *d2graph.Graph, seed int64, input treeCaptionPacket) {
+	t.Helper()
+	emitAuthoredLayoutRow(t, seed, input, graph.Data["tala-seeds"], "TALA_AUTHORED_DECORATION", authoredLayoutGeometry(graph))
+}

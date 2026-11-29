@@ -57,7 +57,9 @@ fn run() -> Result<Geometry, Error> {
     let selected = run_local_seeds(&arena, &plan, || false, |_, _| {})?;
     let (selected, _) = refine_selection(
         super::supports_measured_route_refinement(&graph),
-        true,
+        super::LayoutScope::Whole {
+            centered_branches: true,
+        },
         &arena,
         selected,
         SeedTrials::Placement,

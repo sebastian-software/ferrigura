@@ -30,6 +30,8 @@ mod tests;
 pub(crate) struct AuthoredObjectConstraints {
     pub(crate) id: String,
     pub(crate) near: Option<Vec<Option<String>>>,
+    #[serde(default)]
+    pub(crate) has_grid: bool,
     pub(crate) top: Option<String>,
     pub(crate) left: Option<String>,
     pub(crate) width: Option<String>,

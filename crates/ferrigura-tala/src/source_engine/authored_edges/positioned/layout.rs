@@ -13,7 +13,7 @@ use crate::layout_graph::{
 use crate::limits::{CancelReason, Cancellation};
 use crate::seed_selection::SeedPlan;
 use crate::source_engine::{
-    ordinary_seed::{SeedTrials, refine_selection, run_local_seeds},
+    ordinary_seed::{LayoutScope, SeedTrials, refine_selection, run_local_seeds},
     projection::SourceLayoutBindings,
 };
 use crate::{Error, Options};
@@ -82,9 +82,17 @@ impl AuthoredPositionedGraph {
                 .iter()
                 .all(|&handle| self.edges[handle].permits_route_refinement());
         let selected = run_local_seeds(&arena, plan, cancelled, |_, _| {})?;
+        let scope = if self.root_level == 0 && !self.is_partial_layout {
+            LayoutScope::Whole {
+                centered_branches: !self.root_canvas
+                    && self.objects.iter().all(|object| !object.has_grid),
+            }
+        } else {
+            LayoutScope::Partial
+        };
         let (selected, _) = refine_selection(
             refine,
-            self.root_level == 0 && !self.is_partial_layout,
+            scope,
             &arena,
             selected,
             SeedTrials::Placement,

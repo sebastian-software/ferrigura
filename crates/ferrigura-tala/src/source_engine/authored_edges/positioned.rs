@@ -41,6 +41,8 @@ pub struct AuthoredPositionedGraph {
     root_id: Option<String>,
     root_shape: Option<String>,
     #[serde(default)]
+    root_canvas: bool,
+    #[serde(default)]
     is_partial_layout: bool,
     #[serde(default)]
     board: board::BoardSettings,
