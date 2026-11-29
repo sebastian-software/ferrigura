@@ -93,18 +93,12 @@ fn run(case: Scenario) -> Result<Capture, Error> {
         discovery.assign(&mut arena, view, None, &eligible, Cancellation::None)?;
         if matches!(case, Scenario::ForcedPeer) {
             stages.push(capture(&arena));
-            let mut work = WorkGuard::new(
-                Cancellation::None,
-                "PlaceHierarchiesTransactions",
-                TRANSACTION_WORK_LIMIT,
-            )
-            .map_err(WorkError::into_layout_error)?;
             stage::place(
                 &mut arena,
                 view,
                 &mut random,
                 Cancellation::None,
-                &mut work,
+                None,
                 |arena, view, random, cancellation, work| {
                     place_nodes_in_hierarchy(
                         arena,

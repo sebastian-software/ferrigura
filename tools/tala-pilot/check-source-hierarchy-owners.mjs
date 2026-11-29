@@ -20,11 +20,20 @@ assert.equal(execFileSync('git', ['status', '--porcelain', '--untracked-files=al
 const scratch = await mkdtemp(join(tmpdir(), 'tala-source-hierarchy-owners-'));
 try {
   const scope = 'd2layouts/d2talalayout/internal/hierarchy';
-  const tests = ['TestPilotSourceHierarchyOwners', 'TestPlaceHierarchiesRestoresExternalNearOwnerOnSuccess', 'TestPlaceHierarchyComponentRestoresExternalNearOwnerOnError', 'TestPlaceHierarchyComponentRestoresExternalNearOwnerOnPanic'];
+  const tests = ['TestPilotSourceHierarchyOwners', 'TestPlaceHierarchiesRestoresExternalNearOwnerOnSuccess', 'TestPlaceHierarchyComponentRestoresExternalNearOwnerOnError', 'TestPlaceHierarchyComponentRestoresExternalNearOwnerOnPanic',
+    'TestPilotSourceHierarchyCancellationBoundaries',
+    'TestAssignNodeHierarchyLateCancellationRollsBackAllComponents',
+    'TestAssignNodeHierarchyRecomputeRollbackRestoresMembership',
+    'TestPlaceHierarchiesLateCancellationRollsBackGeometryRoutesAndTopology'];
   const probe = join(scratch, 'owners_test.go');
   await copyFile(new URL('trace-source-hierarchy-owners-test.go.txt', import.meta.url), probe);
+  const atomicity = join(scratch, 'atomicity_test.go');
+  await copyFile(new URL('trace-source-hierarchy-atomicity-test.go.txt', import.meta.url), atomicity);
   const overlay = join(scratch, 'overlay.json');
-  await writeFile(overlay, JSON.stringify({ Replace: { [join(root, scope, 'pilot_source_hierarchy_owners_test.go')]: probe } }));
+  await writeFile(overlay, JSON.stringify({ Replace: {
+    [join(root, scope, 'pilot_source_hierarchy_owners_test.go')]: probe,
+    [join(root, scope, 'pilot_source_hierarchy_atomicity_test.go')]: atomicity,
+  } }));
   const output = execFileSync('go', ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', `^(${tests.join('|')})$`, '-v', `./${scope}`], goOptions);
   const prefix = 'TALA_SOURCE_HIERARCHY_OWNERS ';
   const captured = JSON.parse(output.split('\n').find(line => line.startsWith(prefix)).slice(prefix.length));
@@ -33,4 +42,7 @@ try {
   if (oracle) await writeFile(resolve(oracle), JSON.stringify({ captured, actual }));
   assert.deepEqual(actual, captured);
   console.log('All four hierarchy owner transitions and outcomes match stock Go.');
+  const boundaries = 'TALA_SOURCE_HIERARCHY_ATOMICITY ';
+  assert.equal(output.split('\n').find(line => line.startsWith(boundaries))?.slice(boundaries.length), '40,17,40');
+  console.log('Stock Go hierarchy cancellation observes the three native rollback boundary polls (40, 17, 40).');
 } finally { await rm(scratch, { recursive: true, force: true }); }

@@ -42,12 +42,12 @@ struct Proxy {
 }
 
 impl GraphArena {
-    pub(crate) fn place_source_compound(
+    pub(crate) fn place_source_compound<'a>(
         &mut self,
         view: ViewId,
         random: &mut GoRand,
-        cancellation: Cancellation<'_>,
-        work: &mut WorkGuard<'_>,
+        cancellation: Cancellation<'a>,
+        work: &mut WorkGuard<'a>,
     ) -> Result<bool, Error> {
         self.validate_source_view(view, cancellation, "PlaceCompound")
             .map_err(|error| error.into_layout_error())?;
@@ -96,7 +96,7 @@ impl GraphArena {
             proxy_view,
             random,
             cancellation,
-            work,
+            Some(work),
             |arena, view, rng, cancellation, work| {
                 place_nodes_in_hierarchy(
                     arena,

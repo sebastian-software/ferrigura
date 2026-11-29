@@ -88,6 +88,9 @@ impl PlacementGraph {
         }
         let aligned = catch_unwind(AssertUnwindSafe(|| {
             self.place_rank_rows(arena, view, horizontal, options.compact_spacing)?;
+            #[cfg(test)]
+            super::super::atomicity_tests::checkpoint(arena);
+
             self.remove_table_columns()?;
             self.initialize_ranks();
             self.align_hierarchy(arena, view, options.compact_spacing, cancellation)

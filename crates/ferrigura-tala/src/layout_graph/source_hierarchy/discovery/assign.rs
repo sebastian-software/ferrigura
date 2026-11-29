@@ -65,6 +65,9 @@ impl Discovery {
         arena
             .topology_transaction_with_owned_nodes(view, work, |arena, work, owned| {
                 clear_memberships(arena, &owned, work).map_err(AssignError)?;
+                #[cfg(test)]
+                super::super::atomicity_tests::checkpoint(arena);
+
                 self.assign_scope(arena, view, root, candidates, cancellation)
                     .map_err(AssignError)?;
                 work.finish()
@@ -114,6 +117,8 @@ impl Discovery {
                 }
             }
             scope.arena.hierarchy_records.push(hierarchy);
+            #[cfg(test)]
+            super::super::atomicity_tests::checkpoint(scope.arena);
         }
 
         Ok(())

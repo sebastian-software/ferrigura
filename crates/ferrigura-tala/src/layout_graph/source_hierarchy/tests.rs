@@ -535,7 +535,7 @@ fn placing_hierarchies_preserves_a_fixed_descendant() {
         view,
         &mut random,
         Cancellation::None,
-        &mut work,
+        Some(&mut work),
         |arena, component, random, context, work| {
             place_nodes_in_hierarchy(
                 arena,
@@ -592,7 +592,7 @@ fn wrapped_hierarchy_containers_preserve_sibling_separation() {
         view,
         &mut unused,
         Cancellation::None,
-        &mut work,
+        Some(&mut work),
         |arena, component, _, context, work| {
             place_hierarchy_with_random(
                 arena,

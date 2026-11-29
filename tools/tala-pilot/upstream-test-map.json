@@ -506,6 +506,12 @@
   "internal/hierarchy/compound_test.go#TestCompoundPreservesDetailedInteriorsAndOuterDirection": [
     "layout_graph::source_hierarchy::compound::tests::source_compound_preserves_detail_and_outer_direction"
   ],
+  "internal/hierarchy/atomicity_test.go#TestAssignNodeHierarchyLateCancellationRollsBackAllComponents": [
+    "layout_graph::source_hierarchy::atomicity_tests::assign_node_hierarchy_late_cancellation_rolls_back_all_components"
+  ],
+  "internal/hierarchy/atomicity_test.go#TestPlaceHierarchiesLateCancellationRollsBackGeometryRoutesAndTopology": [
+    "layout_graph::source_hierarchy::atomicity_tests::place_hierarchies_late_cancellation_rolls_back_geometry_routes_and_topology"
+  ],
   "internal/hierarchy/atomicity_test.go#TestPlaceHierarchiesRestoresExternalNearOwnerOnSuccess": [
     "layout_graph::source_hierarchy::owners_proof::tests::place_hierarchies_restores_external_near_owner_on_success"
   ],
@@ -544,6 +550,9 @@
   ],
   "internal/hierarchy/discovery_correctness_test.go#TestAssignNodeHierarchyDoesNotClearExternalNearMembership": [
     "layout_graph::source_hierarchy::tests::external_near_retains_its_ownership_and_membership"
+  ],
+  "internal/hierarchy/discovery_correctness_test.go#TestAssignNodeHierarchyRecomputeRollbackRestoresMembership": [
+    "layout_graph::source_hierarchy::atomicity_tests::assign_node_hierarchy_recompute_rollback_restores_membership"
   ],
   "internal/hierarchy/discovery_correctness_test.go#TestAssignNodeHierarchyRecomputesDerivedMembership": [
     "layout_graph::source_hierarchy::tests::assignment_recomputes_derived_membership_and_reverse_map"

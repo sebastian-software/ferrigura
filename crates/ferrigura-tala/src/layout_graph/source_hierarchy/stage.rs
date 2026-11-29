@@ -44,19 +44,19 @@ pub(super) fn preprocess<'a>(
         view,
         random,
         cancellation,
-        transactions,
+        Some(transactions),
         place_component,
     )?;
     remove_isolated_memberships(arena, view);
     Ok(())
 }
 
-pub(super) fn place(
+pub(super) fn place<'a>(
     arena: &mut GraphArena,
     view: ViewId,
     random: &mut GoRand,
-    cancellation: Cancellation<'_>,
-    transactions: &mut WorkGuard<'_>,
+    cancellation: Cancellation<'a>,
+    shared: Option<&mut WorkGuard<'a>>,
     mut place_component: impl FnMut(
         &mut GraphArena,
         ViewId,
@@ -73,7 +73,18 @@ pub(super) fn place(
         .get(&None)
         .is_some_and(|nodes| !nodes.is_empty())
     {
-        transactions.check().map_err(WorkError::into_layout_error)?;
+        let mut owned;
+        let transactions = match shared {
+            Some(work) => {
+                work.check().map_err(WorkError::into_layout_error)?;
+                work
+            }
+            None => {
+                owned = WorkGuard::new(cancellation, "PlaceHierarchiesTransactions", 1_000_000_000)
+                    .map_err(WorkError::into_layout_error)?;
+                &mut owned
+            }
+        };
         arena
             .topology_transaction(view, transactions, |arena, transactions| {
                 let mut nears = arena

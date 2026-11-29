@@ -93,18 +93,12 @@ fn run(scenario: Scenario) -> Result<Capture, Error> {
     let redirected = Cell::new(false);
     let (name, outcome) = match scenario {
         Scenario::Success => {
-            let mut work = WorkGuard::new(
-                Cancellation::None,
-                "PlaceHierarchiesTransactions",
-                TRANSACTION_WORK_LIMIT,
-            )
-            .map_err(WorkError::into_layout_error)?;
             stage::place(
                 &mut arena,
                 view,
                 &mut random,
                 Cancellation::None,
-                &mut work,
+                None,
                 place,
             )?;
             ("external-owner-success", "success")
@@ -171,7 +165,7 @@ fn run(scenario: Scenario) -> Result<Capture, Error> {
     })
 }
 
-fn place(
+pub(super) fn place(
     arena: &mut GraphArena,
     view: ViewId,
     random: &mut GoRand,

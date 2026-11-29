@@ -7,6 +7,8 @@ use super::source_views::{GraphArena, ViewId};
 use super::{LayoutEdge, Shape};
 use crate::ovg_seed::D2ShapeKind;
 
+#[cfg(test)]
+mod atomicity_tests;
 mod compound;
 pub(crate) use compound::{
     MAX_COMPOUND_BLOCKS, MAX_COMPOUND_INTERFACES, compound_cross_axis_detours,
