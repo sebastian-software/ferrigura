@@ -195,6 +195,7 @@ jobs:
             node "tools/tala-pilot/check-source-packing-$proof.mjs" .tala-reference "$probe" >/dev/null
           done
           node tools/tala-pilot/check-source-routed-packing.mjs .tala-reference "$probe" >/dev/null
+          node tools/tala-pilot/check-source-engine-packing.mjs .tala-reference "$probe"
           diff -u tools/tala-pilot/fixtures/source-binpack-ordering.txt \
             <(node tools/tala-pilot/check-source-binpack-ordering.mjs .tala-reference)
       - name: Compare the complete native engine pipeline from measured Ferrigura inputs with Go
