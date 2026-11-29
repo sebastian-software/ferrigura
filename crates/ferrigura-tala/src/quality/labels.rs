@@ -2,10 +2,10 @@
 // Source: D2 b463ea5, internal/quality/labels.go and
 // internal/labeling/placement.go.
 
-use super::routes::{SharedSegments, shared_segment_boxes};
 use super::{
     Box, EvaluationError, LABEL_PADDING, PositionedEdge, PositionedGraph, PositionedNode, Work,
 };
+use crate::label_geometry::shared_segments::{SharedSegments, shared_segment_boxes};
 use crate::layout_graph::geometry::{
     box_covers as covers, box_overlaps_line, boxes_overlap as overlaps,
 };

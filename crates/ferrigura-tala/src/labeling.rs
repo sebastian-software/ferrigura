@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::geometry::Box;
 use crate::label_geometry::PADDING;
 use crate::label_geometry::route::source_label_route_length;
+use crate::label_geometry::shared_segments::{SharedSegments, shared_segment_boxes};
 use crate::layout_graph::geometry::{
     box_covers as covers, box_overlaps_line, boxes_overlap as overlaps,
 };
@@ -294,7 +295,19 @@ fn select_with_budget(
 /// # Errors
 /// Returns an error if the shared-segment search exceeds the work limit.
 pub fn shared_obstacles(paths: &[Vec<Point>]) -> Result<Vec<Box>, Error> {
-    crate::quality::routes::shared_obstacles(paths)
+    let mut work = LabelWork::new(Cancellation::None, MAX_WORK)?;
+    guarded_shared_obstacles(paths, || work.add(1))
+}
+
+pub(crate) fn guarded_shared_obstacles(
+    paths: &[impl AsRef<[Point]>],
+    step: impl FnMut() -> Result<(), Error>,
+) -> Result<Vec<Box>, Error> {
+    shared_segment_boxes(
+        paths.iter().map(AsRef::as_ref),
+        SharedSegments::LabelPlacement,
+        step,
+    )
 }
 
 fn positions(hint: Option<Anchor>, cluster_preference: Option<Anchor>) -> Vec<Anchor> {

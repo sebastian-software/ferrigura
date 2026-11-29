@@ -7,6 +7,7 @@ use crate::geometry::Box;
 use crate::node_shape::{PortShape, cylinder_arc_depth};
 
 pub(crate) mod route;
+pub(crate) mod shared_segments;
 
 pub(crate) const PADDING: f64 = 5.0;
 
