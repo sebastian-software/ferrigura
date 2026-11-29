@@ -346,3 +346,20 @@ fn source_positioned_graph_edge_cost_matches_go_cold_cached_and_signal() {
     }
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }
+
+// D2 b463ea5, internal/layoutgraph/geometry_policy_test.go.
+#[test]
+fn source_placement_cost_weights_retain_the_original_float_bits() {
+    assert_eq!(
+        [
+            TURN_PENALTY_MULTIPLIER.to_bits(),
+            CENTER_PORT_MULTIPLIER.to_bits(),
+            CROSSING_COST_WEIGHT.to_bits(),
+        ],
+        [
+            0x3fc0_0000_0000_0000,
+            0x3fa5_f3b6_45a1_cabf,
+            0x3fbc_4fc1_df33_00de,
+        ]
+    );
+}

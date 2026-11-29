@@ -1233,6 +1233,9 @@
   "internal/layoutgraph/geometry_image_test.go#TestGeometryImageEqualMatchesMapFingerprint": [
     "layout_graph::source_views::snapshot::geometry::image_tests::source_geometry_image_matches_independent_map_fingerprint"
   ],
+  "internal/layoutgraph/geometry_policy_test.go#TestCostWeightBits": [
+    "layout_graph::source_views::scoring::tests::source_placement_cost_weights_retain_the_original_float_bits"
+  ],
   "internal/layoutgraph/graph_test.go#TestCopyEntitiesFrom": [
     "layout_graph::source_views::tests::copies_each_graph_owned_entity_reference"
   ],
