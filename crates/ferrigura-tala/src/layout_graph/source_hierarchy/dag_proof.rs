@@ -46,7 +46,7 @@ pub fn hierarchy_dag_checkpoint(input: HierarchyDagInput) -> Result<HierarchyDag
         Ok(prepared) => {
             let nodes = &arena.view(view).nodes;
             let ids = |node: usize| arena.ordered_graph.nodes[nodes[node]].id;
-            edges.extend(prepared.into_iter().map(|edge| {
+            edges.extend(prepared.edges.into_iter().map(|edge| {
                 let [from, to] = edge.owners.map(ids);
                 (from, to, edge.weight)
             }));

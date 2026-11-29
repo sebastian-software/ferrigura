@@ -4,10 +4,11 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::source_views::{GraphArena, HierarchyView, SourceEdgeAbduction, ViewId};
-use super::super::{Direction, LayoutEdge, Shape};
+use super::super::{Direction, LayoutEdge};
 use super::is_structural_edge;
 use crate::Error;
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS};
+use crate::ovg_seed::D2ShapeKind;
 
 mod assign;
 pub(super) mod dag;
@@ -55,7 +56,7 @@ impl Discovery {
         let mut sinks = 0;
         let mut only_tables = true;
         for &node in nodes {
-            only_tables &= arena.ordered_graph.nodes[node].shape == Shape::Table;
+            only_tables &= arena.source_shape_kind(node) == D2ShapeKind::Table;
             if is_source(arena, node) {
                 sources += 1;
             } else if is_sink(arena, node) {
@@ -137,13 +138,9 @@ impl Discovery {
 impl Component<'_> {
     fn ranks(&self, cancellation: Cancellation<'_>) -> Result<HierarchyView, Error> {
         let nodes = &self.arena.view(self.view).nodes;
-        let ids: Vec<_> = nodes
-            .iter()
-            .map(|&slot| self.arena.ordered_graph.nodes[slot].id)
-            .collect();
-        let dag = dag::prepare(self.arena, self.view, &mut dag::DagWork::new(cancellation))
-            .map_err(dag::DagError::into_layout_error)?;
-        let graph = rank::RankGraph::from_dag(ids, dag);
+        let graph = dag::prepare(self.arena, self.view, &mut dag::DagWork::new(cancellation))
+            .map_err(dag::DagError::into_layout_error)?
+            .into_rank_graph();
         let rank = rank::with_limit(&graph, cancellation, MAX_OPTIMIZATION_WORK_UNITS)
             .map_err(rank::RankError::into_layout_error)?;
         let level_count = rank.level_count;
@@ -161,15 +158,16 @@ impl Component<'_> {
     }
 
     fn minimum_extent_fits(&self, hierarchy: &HierarchyView) -> bool {
-        let horizontal = matches!(
-            self.explicit_direction(),
-            Some(Direction::Left | Direction::Right)
-        ) || self
-            .arena
-            .view(self.view)
-            .nodes
-            .iter()
-            .any(|&node| self.arena.ordered_graph.nodes[node].shape == Shape::Table);
+        let nodes = &self.arena.view(self.view).nodes;
+        let direction = nodes.first().and_then(|&node| {
+            let owner = self.arena.node_state[node].graph.unwrap_or(self.view);
+            let container = self.arena.owning_container(node);
+            self.arena.directions(owner).get(&container).copied()
+        });
+        let horizontal = matches!(direction, Some(Direction::Left | Direction::Right))
+            || nodes
+                .iter()
+                .any(|&node| self.arena.source_shape_kind(node) == D2ShapeKind::Table);
         let mut rank_size = vec![0.0_f64; hierarchy.level_count];
         let mut rank_breadth = vec![0.0; hierarchy.level_count];
         for (&node, &level) in &hierarchy.levels {
@@ -347,3 +345,6 @@ pub(super) fn edge_directions(
     }
     (forward, structural - forward)
 }
+
+#[cfg(test)]
+mod named;

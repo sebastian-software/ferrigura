@@ -222,7 +222,11 @@ func pilotBuildHierarchy(t *testing.T, name string, g *layoutgraph.Graph, force,
 		}
 		directions = append(directions, [2]any{pilotHierarchyID(owner), name})
 	}
-	scope := map[string]any{"graph": pilotHierarchyGraph(g, all), "directions": directions}
+	clusters := [][2]any{}
+	for vessel, cluster := range g.Clusters {
+		clusters = append(clusters, [2]any{vessel.ID, pilotHierarchyChildren(cluster.Nodes)})
+	}
+	scope := map[string]any{"graph": pilotHierarchyGraph(g, all), "directions": directions, "clusters": clusters}
 	d := Discovery{SkipDirectedSplitJoins: skip}
 	h, err := d.build(t.Context(), g, force, Candidates(g), nil)
 	if err != nil {
@@ -1508,5 +1512,42 @@ func TestPilotSourceHierarchyRank(t *testing.T) {
 		}
 		rng.Shuffle(len(edges), func(i, j int) { edges[i], edges[j] = edges[j], edges[i] })
 		run(fmt.Sprintf("weighted-dag-%d", seed), ids, edges, nil, full, 0)
+	}
+}
+
+func TestPilotSourceHierarchyWorkflowExtent(t *testing.T) {
+	for _, active := range []bool{true, false} {
+		g := layoutgraph.NewGraph()
+		for i := 0; i <= 80; i++ {
+			g.AddNode(layoutgraph.NewNode(layoutgraph.EntityID(i+1), 80, 300))
+		}
+		first := g.Nodes[0]
+		first.SetContainer(true)
+		raw := layoutgraph.NewNode(100, 300, 300)
+		effective := layoutgraph.NewNode(101, 300, 300)
+		vessel := layoutgraph.NewNode(102, 80, 300)
+		first.Container, vessel.Container = raw, effective
+		if active {
+			vessel.Graph = g
+		}
+		cluster := &layoutgraph.Cluster{Vessel: vessel, Nodes: []*layoutgraph.Node{first}, Graph: g}
+		first.Cluster, g.Clusters[vessel] = cluster, cluster
+		g.Directions[raw], g.Directions[effective] = geo.Bottom, geo.Right
+		connect := func(from, to int) {
+			edge := g.Connect(g.Nodes[from], g.Nodes[to])
+			edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+		}
+		connect(0, 1)
+		connect(0, 2)
+		connect(1, 3)
+		connect(2, 3)
+		for i := 3; i < 80; i++ {
+			connect(i, i+1)
+		}
+		h, err := new(Discovery).build(t.Context(), g, false, Candidates(g), nil)
+		if err != nil || (h != nil) != active {
+			t.Fatalf("active vessel %t: decision %t, err %v", active, h != nil, err)
+		}
+		pilotBuildHierarchy(t, fmt.Sprintf("workflow-effective-cluster-direction-%t", active), g, false, false, raw, effective, vessel)
 	}
 }

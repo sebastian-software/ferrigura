@@ -36,7 +36,7 @@ fn source_dag_preserves_sources_and_sinks() {
             dag::prepare(&arena, arena.root(), &mut DagWork::new(Cancellation::None)).unwrap();
         let mut incoming = [false; 3];
         let mut outgoing = [false; 3];
-        for edge in edges {
+        for edge in edges.edges {
             let [from, to] = edge.owners;
             outgoing[from] = true;
             incoming[to] = true;

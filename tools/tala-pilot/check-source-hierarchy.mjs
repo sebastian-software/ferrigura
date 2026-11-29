@@ -58,7 +58,7 @@ try {
   );
   const observed = execFileSync(
     'go',
-    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder|StageTopology|RankRows|Aligned|Inner|DAG|Rank)$', '-v', `./${packageName}`],
+    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder|StageTopology|RankRows|Aligned|Inner|DAG|Rank|WorkflowExtent)$', '-v', `./${packageName}`],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
   );
   const prefix = 'TALA_SOURCE_HIERARCHY_CANDIDATES ';
@@ -103,7 +103,7 @@ try {
   const builds = observed
     .split('\n')
     .flatMap((line) => (line.startsWith(buildPrefix) ? [JSON.parse(line.slice(buildPrefix.length))] : []));
-  assert.equal(builds.length, 31);
+  assert.equal(builds.length, 33);
   for (const { name, expected, input } of builds) {
     const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-build'], {
       ...options, input: JSON.stringify(input),

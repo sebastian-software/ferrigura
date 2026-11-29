@@ -98,7 +98,7 @@ fn rank_dag_preserves_parallel_edge_rank_weight() {
         &mut dag::DagWork::new(Cancellation::None),
     )
     .unwrap();
-    let rank_graph = RankGraph::from_dag((1..=5).collect(), prepared);
+    let rank_graph = prepared.into_rank_graph();
     let levels = rank(&rank_graph).levels;
     let authored = edges
         .into_iter()

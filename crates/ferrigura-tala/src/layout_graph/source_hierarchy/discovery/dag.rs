@@ -4,9 +4,10 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
-use super::{GraphArena, ViewId};
+use super::{GraphArena, ViewId, rank::RankGraph};
 use crate::Error;
 use crate::compound::rigid::dag::WeightedEdge;
+use crate::layout_graph::LayoutNode;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
 const STAGES: [&str; 4] = [
@@ -69,6 +70,7 @@ impl DagError {
 
 struct Directed {
     edges: Vec<[usize; 2]>,
+    weights: Vec<usize>,
     incidence: Vec<Vec<usize>>,
 }
 
@@ -76,32 +78,58 @@ impl Directed {
     fn new(nodes: usize) -> Self {
         Self {
             edges: Vec::new(),
+            weights: Vec::new(),
             incidence: vec![Vec::new(); nodes],
         }
     }
 
-    fn connect(&mut self, [from, to]: [usize; 2]) {
+    fn connect(&mut self, [from, to]: [usize; 2], weight: usize) {
         let index = self.edges.len();
         self.edges.push([from, to]);
+        self.weights.push(weight);
         self.incidence[from].push(index);
         self.incidence[to].push(index);
     }
 }
 
+#[derive(Debug)]
+pub(in crate::layout_graph::source_hierarchy) struct PreparedDag<'a> {
+    node_slots: &'a [usize],
+    source_nodes: &'a [LayoutNode],
+    pub(in crate::layout_graph::source_hierarchy) edges: Vec<WeightedEdge>,
+}
+
+impl PreparedDag<'_> {
+    pub(in crate::layout_graph::source_hierarchy) fn nodes(
+        &self,
+    ) -> impl Iterator<Item = &LayoutNode> {
+        self.node_slots.iter().map(|&node| &self.source_nodes[node])
+    }
+
+    pub(in crate::layout_graph::source_hierarchy) fn into_rank_graph(self) -> RankGraph {
+        let ids = self.nodes().map(|node| node.id).collect();
+        RankGraph::from_dag(ids, self.edges)
+    }
+}
+
 /// Constructs the source weighted, canonically numbered DAG from the
 /// localized arena view. Every phase owns its original Go work guard.
-pub(in crate::layout_graph::source_hierarchy) fn prepare(
-    arena: &GraphArena,
+pub(in crate::layout_graph::source_hierarchy) fn prepare<'a>(
+    arena: &'a GraphArena,
     view: ViewId,
     work: &mut DagWork<'_>,
-) -> Result<Vec<WeightedEdge>, DagError> {
+) -> Result<PreparedDag<'a>, DagError> {
     let mut outer = WorkGuard::new(work.cancellation, STAGES[0], work.limits[0])?;
     let result = build(arena, view, work, &mut outer).and_then(|edges| {
         outer.finish()?;
         Ok(edges)
     });
     work.used[0] = outer.used();
-    result
+    result.map(|edges| PreparedDag {
+        node_slots: &arena.view(view).nodes,
+        source_nodes: &arena.ordered_graph.nodes,
+        edges,
+    })
 }
 
 fn build(
@@ -129,8 +157,8 @@ fn build(
         let from = *index.get(&edge.from).ok_or(DagError::Invalid)?;
         let to = *index.get(&edge.to).ok_or(DagError::Invalid)?;
         match (edge.source_arrow, edge.target_arrow) {
-            (true, false) => dag.connect([to, from]),
-            (false, true) => dag.connect([from, to]),
+            (true, false) => dag.connect([to, from], 1),
+            (false, true) => dag.connect([from, to], 1),
             _ => neutral.push([from, to]),
         }
     }
@@ -153,7 +181,7 @@ fn build(
             if rank[pair[0]] > rank[pair[1]] {
                 pair.swap(0, 1);
             }
-            dag.connect(pair);
+            dag.connect(pair, 1);
         }
     }
     let mut edges = work.stage(3, |guard| dag.combine_duplicates(guard))?;
@@ -311,13 +339,13 @@ impl Directed {
     fn combine_duplicates(&self, work: &mut WorkGuard<'_>) -> Result<Vec<WeightedEdge>, DagError> {
         let mut retained: HashMap<[usize; 2], usize> = HashMap::new();
         let mut unique = Vec::<WeightedEdge>::with_capacity(self.edges.len());
-        for &owners in &self.edges {
+        for (&owners, &weight) in self.edges.iter().zip(&self.weights) {
             work.step()?;
             if let Some(&slot) = retained.get(&owners) {
-                unique[slot].weight += 1;
+                unique[slot].weight += weight;
             } else {
                 retained.insert(owners, unique.len());
-                unique.push(WeightedEdge { owners, weight: 1 });
+                unique.push(WeightedEdge { owners, weight });
             }
         }
         Ok(unique)
@@ -475,7 +503,7 @@ mod tests {
                 let from = rng.int31n(count);
                 let to = rng.int31n(count);
                 if from != to {
-                    graph.connect([from, to]);
+                    graph.connect([from, to], 1);
                 }
             }
             let mut expected = None;
@@ -500,7 +528,7 @@ mod tests {
 #[cfg(test)]
 mod rank_preparation_tests {
     use super::*;
-    use crate::layout_graph::source_hierarchy::discovery::rank::{self, RankGraph};
+    use crate::layout_graph::source_hierarchy::discovery::rank;
     use crate::layout_graph::source_hierarchy::tests::authored_hierarchy_fixture;
     use crate::limits::MAX_OPTIMIZATION_WORK_UNITS;
 
@@ -517,12 +545,8 @@ mod rank_preparation_tests {
         let view = arena.root();
         let prepared = prepare(arena, view, &mut DagWork::new(Cancellation::None)).unwrap();
         let nodes = &arena.view(view).nodes;
-        let ids = nodes
-            .iter()
-            .map(|&node| arena.ordered_graph.nodes[node].id)
-            .collect();
         let rank = rank::with_limit(
-            &RankGraph::from_dag(ids, prepared),
+            &prepared.into_rank_graph(),
             Cancellation::None,
             MAX_OPTIMIZATION_WORK_UNITS,
         )
@@ -539,7 +563,7 @@ mod rank_preparation_tests {
         let pairs = [[0, 1], [1, 0], [2, 3], [3, 2], [2, 3], [2, 3], [0, 2]];
         let mut graph = Directed::new(4);
         for pair in pairs {
-            graph.connect(pair);
+            graph.connect(pair, 1);
         }
         let mut work =
             WorkGuard::new(Cancellation::None, STAGES[1], MAX_ENGINE_WORK_UNITS).unwrap();
@@ -598,3 +622,6 @@ mod rank_preparation_tests {
         assert_eq!(first, ranks(&arena));
     }
 }
+
+#[cfg(test)]
+mod named;
