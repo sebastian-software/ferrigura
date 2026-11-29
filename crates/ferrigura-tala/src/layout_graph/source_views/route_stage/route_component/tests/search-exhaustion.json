@@ -1,0 +1,4 @@
+[
+{"error":"TALA route-search work limit exceeded: TALA EdgeRouting flavor Default work exceeds limit 8930","indexedRoutes":1,"limit":8930,"name":"TestAddRouteWorkLimitStopsAfterRealIndexing","pointMemberships":[1,1,0,0,0,0,0,0,0],"points":[{"x":20,"y":20},{"x":20,"y":40},{"x":20,"y":70},{"x":20,"y":110},{"x":20,"y":120},{"x":30,"y":120},{"x":70,"y":120},{"x":100,"y":120},{"x":120,"y":120}],"searchUsed":8919,"used":8930},
+{"error":"TALA route-search work limit exceeded: TALA EdgeRouting flavor ShortestToLongest work exceeds limit 5000","name":"TestRouteSearchLimitPreservesGraphRoutes","points":[{"x":40,"y":20},{"x":70,"y":20},{"x":70,"y":-40},{"x":620,"y":-40},{"x":620,"y":420}],"searchSamples":[4982]}
+]

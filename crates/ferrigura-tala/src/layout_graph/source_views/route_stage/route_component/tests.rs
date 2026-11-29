@@ -7,6 +7,7 @@ use serde_json::json;
 
 mod constructor;
 mod nested_budget;
+mod search_exhaustion;
 mod visibility;
 
 fn annotated_tree() -> GraphArena {

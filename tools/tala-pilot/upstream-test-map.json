@@ -2878,6 +2878,12 @@
   "internal/routing/route_search_guard_stepn_test.go#TestRouteSearchWorkGuardStepNMatchesSteps": [
     "ovg_seed::search::work::tests::route_search_bulk_steps_match_literal_steps"
   ],
+  "internal/routing/route_search_resource_test.go#TestAddRouteWorkLimitStopsAfterRealIndexing": [
+    "layout_graph::source_views::route_stage::route_component::tests::search_exhaustion::source_route_history_refuses_exhausted_work_only_after_real_point_indexing"
+  ],
+  "internal/routing/route_search_resource_test.go#TestRouteSearchLimitPreservesGraphRoutes": [
+    "layout_graph::source_views::route_stage::route_component::tests::search_exhaustion::source_route_search_limit_preserves_published_paths_and_backing"
+  ],
   "internal/routing/route_search_resource_test.go#TestRouteFinalizationRejectsMalformedSelectedSetAtomically": [
     "layout_graph::source_views::route_stage::selected_routes::tests::source_finalization_rejects_malformed_selected_sets_atomically"
   ],
