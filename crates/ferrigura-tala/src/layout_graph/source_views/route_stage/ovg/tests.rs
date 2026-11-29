@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg_resource_test,ovg_resource_stage_test}.go.
 
+mod resources;
 mod sweep;
 
 use super::*;
@@ -13,6 +14,11 @@ fn source_ovg_default_resource_caps_match_pinned_go() {
     assert_eq!(limits.nodes, 200_000);
     assert_eq!(limits.edges, 500_000);
     assert_eq!(limits.work, 250_000_000);
+    let mut stage = SourceRouteGuard::new(Cancellation::None, u64::MAX).unwrap();
+    let mut guard = SourceOvgBuild::new(Cancellation::None, limits, &stage).unwrap();
+    guard.reserve_work(&mut stage, limits.work).unwrap();
+    assert!(matches!(guard.step(&mut stage), Err(Error::WorkLimit)));
+    assert_eq!(guard.usage(), [0, 0, 0, limits.work]);
 }
 
 #[test]

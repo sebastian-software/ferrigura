@@ -1744,6 +1744,33 @@
   "internal/routing/ovg_node_test.go#TestPortDirectionsForObstacleWithoutOwnerAreUnrestricted": [
     "ovg_seed::flat_search::tests::obstacle_without_port_ownership_has_no_direction_restriction"
   ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGContextConstructorCanceledBeforeWork": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_context_constructor_cancels_before_work"
+  ],
+  "internal/routing/ovg_resource_test.go#TestCheckedOVGEdgeCapacityIs386Safe": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_checked_ovg_edge_capacity_is_386_safe"
+  ],
+  "internal/routing/ovg_resource_test.go#TestDefaultOVGBuildLimitsPreserveResourceCaps": [
+    "layout_graph::source_views::route_stage::ovg::tests::source_ovg_default_resource_caps_match_pinned_go"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGFullBuilderCancellationAfterDerivedNodeAllocation": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_builder_cancels_after_derived_node_allocation"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGFullBuilderWorkLimitStopsMidConstruction": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_builder_work_limit_stops_mid_construction"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGIntersectionLimitRejectsBeforeCartesianWork": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_intersection_limit_rejects_before_cartesian_work"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGNodeAndEdgeLimitsBoundActualConstruction": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_caps_actual_node_and_edge_construction"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGRequiredGuardCancellationPrecedesResourceChecks": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_required_cancellation_precedes_resource_checks"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGWorkLimitRejectsBeforeCartesianWork": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_work_limit_rejects_before_cartesian_work"
+  ],
   "internal/routing/ovg_resource_test.go#TestOVGHierarchyWorkLimitStopsAfterRealConstruction": [
     "layout_graph::source_views::route_stage::ovg::hierarchy::build_tests::hierarchy_ovg_work_limit_stops_after_real_construction"
   ],

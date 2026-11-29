@@ -205,6 +205,42 @@ impl<'a> SourceOvgBuild<'a> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EdgeCapacityError {
+    EdgeCount,
+    EdgeCapacityOverflow,
+    AllocationCapacity,
+}
+
+fn checked_edge_capacity(
+    existing: u64,
+    nodes: u64,
+    horizontal_lines: u64,
+    vertical_lines: u64,
+    edge_limit: u64,
+    int_limit: u64,
+) -> Result<usize, EdgeCapacityError> {
+    if existing > edge_limit {
+        return Err(EdgeCapacityError::EdgeCount);
+    }
+    // Every eligible node appears once in both sweeps. Each line excludes
+    // its first node from the upper bound on new links.
+    let overflow = EdgeCapacityError::EdgeCapacityOverflow;
+    let twice_nodes = nodes.checked_mul(2).ok_or(overflow)?;
+    let lines = horizontal_lines
+        .checked_add(vertical_lines)
+        .ok_or(overflow)?;
+    let additional = twice_nodes.checked_sub(lines).ok_or(overflow)?;
+    let capacity = existing
+        .checked_add(additional)
+        .ok_or(overflow)?
+        .min(edge_limit);
+    if capacity > int_limit {
+        return Err(EdgeCapacityError::AllocationCapacity);
+    }
+    usize::try_from(capacity).map_err(|_| EdgeCapacityError::AllocationCapacity)
+}
+
 /// Pinned Go geo.EuclideanDistance, including its one-axis fast paths.
 pub(crate) fn source_ovg_distance(first: Point, second: Point) -> f64 {
     let [dx, dy] = [first.x - second.x, first.y - second.y];

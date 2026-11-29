@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use super::{
-    OvgResource, SourceOvgBuild, SourceRouteGuard,
+    OvgResource, SourceOvgBuild, SourceRouteGuard, checked_edge_capacity,
     intersections::{descends_counted, fixed_overlaps_for, node_bounds},
     ports::SourceOvg,
     source_ovg_distance,
@@ -61,13 +61,17 @@ impl SourceOvg {
             }
         }
         let [horizontal, vertical] = [true, false].map(|axis| group_lines(self, &eligible, axis));
-        let possible_edges = self.edges.len() as u64
-            + (eligible.len() - horizontal.len()) as u64
-            + (eligible.len() - vertical.len()) as u64;
-        let capacity =
-            usize::try_from(possible_edges.min(work.limits.edges)).map_err(|_| Error::WorkLimit)?;
+        let capacity = checked_edge_capacity(
+            self.edges.len() as u64,
+            eligible.len() as u64,
+            horizontal.len() as u64,
+            vertical.len() as u64,
+            work.limits.edges,
+            isize::MAX as u64,
+        )
+        .map_err(|_| Error::WorkLimit)?;
         self.edges
-            .try_reserve_exact(capacity.saturating_sub(self.edges.len()))
+            .try_reserve_exact(capacity - self.edges.len())
             .map_err(|_| Error::WorkLimit)?;
         let fixed = fixed_overlaps_for(
             &mut self.fixed_overlaps,
