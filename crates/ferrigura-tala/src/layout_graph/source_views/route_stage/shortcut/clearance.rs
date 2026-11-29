@@ -17,8 +17,20 @@ impl GraphArena {
         labels: &[Box],
         work: &mut SourceRouteGuard<'_>,
     ) -> Result<bool, Error> {
+        self.shortcut_geometry_safe_with_ports(view, edge, after, labels, true, work)
+    }
+
+    pub(in crate::layout_graph::source_views::route_stage) fn shortcut_geometry_safe_with_ports(
+        &self,
+        view: ViewId,
+        edge: usize,
+        after: &[Point],
+        labels: &[Box],
+        fixed_ports: bool,
+        work: &mut SourceRouteGuard<'_>,
+    ) -> Result<bool, Error> {
         let before = self.shortcut_points(edge);
-        if !self.changed_shortcut_route_is_clear(view, edge, before, after, work)? {
+        if !self.changed_shortcut_route_is_clear(view, edge, before, after, fixed_ports, work)? {
             return Ok(false);
         }
         for (i, leg) in after.windows(2).enumerate() {
@@ -79,6 +91,7 @@ impl GraphArena {
         edge: usize,
         before: &[Point],
         after: &[Point],
+        fixed_ports: bool,
         work: &mut SourceRouteGuard<'_>,
     ) -> Result<bool, Error> {
         let ([first, next, ..], [candidate_first, candidate_next, ..]) = (before, after) else {
@@ -88,10 +101,11 @@ impl GraphArena {
         else {
             unreachable!("both paths have two points");
         };
-        if first != candidate_first
-            || last != candidate_last
-            || !same_direction(*first, *next, *candidate_first, *candidate_next)
-            || !same_direction(*previous, *last, *candidate_previous, *candidate_last)
+        if fixed_ports
+            && (first != candidate_first
+                || last != candidate_last
+                || !same_direction(*first, *next, *candidate_first, *candidate_next)
+                || !same_direction(*previous, *last, *candidate_previous, *candidate_last))
         {
             return Ok(false);
         }

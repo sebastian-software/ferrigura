@@ -64,7 +64,7 @@ impl GraphArena {
         Ok(true)
     }
 
-    fn shortcut_input_too_large(&self, view: ViewId) -> bool {
+    pub(super) fn shortcut_input_too_large(&self, view: ViewId) -> bool {
         let graph = self.view(view);
         if graph.nodes.len() > MAX_INPUT || graph.edges.len() > MAX_INPUT {
             return true;
@@ -216,7 +216,7 @@ impl GraphArena {
     }
 }
 
-fn orthogonal(points: &[Point]) -> bool {
+pub(super) fn orthogonal(points: &[Point]) -> bool {
     points.len() >= 2
         && points
             .iter()
@@ -230,7 +230,7 @@ fn orthogonal(points: &[Point]) -> bool {
         })
 }
 
-fn length(points: &[Point]) -> f64 {
+pub(super) fn length(points: &[Point]) -> f64 {
     points
         .windows(2)
         .map(|pair| segment_length(pair[0], pair[1]))

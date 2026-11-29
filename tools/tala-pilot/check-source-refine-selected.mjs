@@ -46,8 +46,8 @@ try {
   await writeFile(overlay, JSON.stringify({ Replace: replacements }));
   const marker = 'TALA_SOURCE_REFINE_SELECTED ';
   const go = spawnSync('go', ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`,
-    '-run', '^Test(PilotSourceRefineSelectedRoutes|SelectedRouteCancellationAtCommitRestoresWinner)$',
-    '-v', `./${layout}`], { ...options, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
+    '-run', '^Test(PilotSourceRefineSelectedRoutes|PilotSourceHierarchyCorridors|HierarchyCorridor.*|SelectedRouteCancellationAtCommitRestoresWinner)$',
+    '-v', `./${layout}`, `./${layout}/internal/routing`], { ...options, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   if (go.error) throw go.error;
   const lines = go.stdout.split('\n');
   assert.equal(go.status, 0, go.stderr + lines.filter((line) => !line.startsWith(marker)).join('\n'));

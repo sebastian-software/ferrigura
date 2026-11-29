@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"unsafe"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -36,6 +38,12 @@ func (o *selectedRefinementObserver) SelectedRefinement(id string) {
 }
 
 func selectedRefinementFixture(mode string) *layoutgraph.Graph {
+	if mode == "hierarchy-change" {
+		return selectedCorridorFixture("facing-clear")
+	}
+	if kind, direct := strings.CutPrefix(mode, "corridors:"); direct {
+		return selectedCorridorFixture(kind)
+	}
 	g := layoutgraph.NewGraph()
 	from := g.AddNode(layoutgraph.NewNode(1, 200, 80))
 	to := g.AddNode(layoutgraph.NewNode(2, 200, 80))
@@ -71,7 +79,7 @@ func selectedRefinementFixture(mode string) *layoutgraph.Graph {
 	case "forced":
 		from.ForceHierarchy = true
 	case "hierarchy-only":
-		from.Hierarchy, to.Hierarchy = layoutgraph.NewHierarchy(), layoutgraph.NewHierarchy()
+		from.Hierarchy = layoutgraph.NewHierarchy()
 		to.Hierarchy = from.Hierarchy
 	}
 	if mode == "outside" {
@@ -103,7 +111,13 @@ func observeSelectedRefinement(t *testing.T, mode string, stop int) (int, bool) 
 		caps[i] = cap(e.Points)
 	}
 	ctx := &selectedRefinementObserver{Context: context.Background(), stop: stop, operations: []string{}}
-	err = refineSelectedRoutes(ctx, g)
+	directCorridors := strings.HasPrefix(mode, "corridors:")
+	if directCorridors {
+		ctx.SelectedRefinement("HierarchyCorridors")
+		err = routing.RefineHierarchyCorridors(ctx, g)
+	} else {
+		err = refineSelectedRoutes(ctx, g)
+	}
 	status := "ok"
 	if errors.Is(err, context.Canceled) {
 		status = "cancelled"
@@ -127,7 +141,7 @@ func observeSelectedRefinement(t *testing.T, mode string, stop int) (int, bool) 
 		"name": fmt.Sprintf("%s-%d", mode, stop),
 		"input": map[string]any{
 			"fixture": json.RawMessage(input), "hierarchy": hierarchy, "forced": forced,
-			"rootHierarchy": g.IsRootHierarchy, "cancelAt": stop, "routeCaps": caps,
+			"rootHierarchy": g.IsRootHierarchy, "cancelAt": stop, "routeCaps": caps, "directCorridors": directCorridors,
 		},
 		"expected": map[string]any{
 			"status": status, "polls": ctx.checks, "operations": ctx.operations,
@@ -142,18 +156,109 @@ func observeSelectedRefinement(t *testing.T, mode string, stop int) (int, bool) 
 }
 
 func TestPilotSourceRefineSelectedRoutes(t *testing.T) {
-	for _, mode := range []string{"parallel", "reciprocal", "single", "hierarchy-only", "root", "forced", "outside", "clear"} {
+	for _, mode := range []string{"parallel", "reciprocal", "single", "hierarchy-only", "root", "forced", "outside", "clear", "hierarchy-change"} {
 		checks, changed := observeSelectedRefinement(t, mode, 0)
-		if mode == "parallel" || mode == "reciprocal" || mode == "root" || mode == "forced" {
+		if mode == "parallel" || mode == "reciprocal" || mode == "root" || mode == "forced" || mode == "hierarchy-change" {
 			if !changed {
 				t.Fatalf("%s recorded no actual route replacement", mode)
 			}
-			if mode != "parallel" {
+			if mode != "parallel" && mode != "hierarchy-change" {
 				continue
 			}
 			for ordinal := 1; ordinal <= checks; ordinal++ {
 				if _, changed := observeSelectedRefinement(t, mode, ordinal); changed {
 					t.Fatalf("cancellation at %d left a replaced winner header", ordinal)
+				}
+			}
+		}
+	}
+}
+
+func selectedCorridorFixture(kind string) *layoutgraph.Graph {
+	g, h := layoutgraph.NewGraph(), layoutgraph.NewHierarchy()
+	node := func(x, y, width, height float64) *layoutgraph.Node {
+		n := g.AddNode(layoutgraph.NewNode(int64(len(g.Nodes)+1), width, height))
+		n.TopLeft = geo.NewPoint(x, y)
+		n.Hierarchy = h
+		return n
+	}
+	edge := func(from, to *layoutgraph.Node, points ...float64) *layoutgraph.Edge {
+		e := g.Connect(from, to)
+		e.ID = layoutgraph.EntityID(len(g.Edges) + 10)
+		e.Points = make([]*geo.Point, 0, 8)
+		for i := 0; i < len(points); i += 2 {
+			e.Points = append(e.Points, geo.NewPoint(points[i], points[i+1]))
+		}
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		return e
+	}
+	if strings.HasPrefix(kind, "perimeter-") {
+		from := node(0, 239, 104, 64)
+		node(388, 353, 104, 64)
+		to := node(776, 296, 104, 64)
+		e := edge(from, to, 52, 303, 52, 468, 828, 468, 828, 360)
+		if kind == "perimeter-vertical" {
+			for _, n := range g.Nodes {
+				n.TopLeft.X, n.TopLeft.Y = n.TopLeft.Y, n.TopLeft.X
+				n.Width, n.Height = n.Height, n.Width
+			}
+			for _, p := range e.Points {
+				p.X, p.Y = p.Y, p.X
+			}
+		}
+		return g
+	}
+	if strings.HasPrefix(kind, "shared-") {
+		from := node(584, 153, 120, 120)
+		stock := node(795, 0, 115, 66)
+		to := node(999, 76, 114, 66)
+		other := edge(from, stock, 644, 153, 644, 44, 795, 44)
+		other.SourceArrowhead = layoutgraph.NoArrowhead
+		y := 109.
+		if kind == "shared-short" {
+			y = 125
+		}
+		e := edge(from, to, 644, 153, 644, y, 999, y)
+		e.SourceArrowhead = layoutgraph.NoArrowhead
+		switch kind {
+		case "shared-marked":
+			e.SourceArrowhead = layoutgraph.TriangleArrowhead
+		case "shared-other-port":
+			other.Points[0].X, other.Points[1].X = 642, 642
+		case "shared-rounded":
+			node(686, 111, 2, 2)
+		}
+		return g
+	}
+	from, to := node(290, 624, 63, 66), node(260, 780, 62, 66)
+	e := edge(from, to, 313, 690, 313, 735, 286, 735, 286, 780)
+	switch kind {
+	case "facing-obstacle":
+		node(297, 748, 26, 12)
+	case "facing-label":
+		e.Label = &layoutgraph.Label{Text: "keep", Width: 32, Height: 20, Position: label.UnlockedMiddle}
+	case "facing-special":
+		to.SetShape("Diamond")
+	case "facing-marker":
+		edge(node(400, 660, 40, 40), to, 400, 680, 309, 680, 309, 780)
+	}
+	return g
+}
+
+func TestPilotSourceHierarchyCorridors(t *testing.T) {
+	for _, kind := range []string{
+		"perimeter-horizontal", "perimeter-vertical", "facing-clear", "facing-obstacle", "facing-label", "facing-special", "facing-marker",
+		"shared-clear", "shared-marked", "shared-short", "shared-other-port", "shared-rounded",
+	} {
+		mode := "corridors:" + kind
+		checks, changed := observeSelectedRefinement(t, mode, 0)
+		if kind == "facing-clear" {
+			if !changed {
+				t.Fatal("clear facing dogleg did not change")
+			}
+			for ordinal := 1; ordinal <= checks; ordinal++ {
+				if _, moved := observeSelectedRefinement(t, mode, ordinal); moved {
+					t.Fatalf("corridor cancellation %d left a replacement", ordinal)
 				}
 			}
 		}

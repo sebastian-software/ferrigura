@@ -283,7 +283,7 @@ fn best_shortcut(
     Ok(best)
 }
 
-pub(crate) fn orthogonal(points: &[Point]) -> bool {
+pub(super) fn orthogonal(points: &[Point]) -> bool {
     points.len() >= 2
         && points
             .windows(2)

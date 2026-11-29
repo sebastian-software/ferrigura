@@ -21,6 +21,8 @@ struct Scenario {
     root_hierarchy: bool,
     cancel_at: usize,
     route_caps: Vec<usize>,
+    #[serde(default)]
+    direct_corridors: bool,
 }
 
 #[derive(Serialize)]
@@ -81,13 +83,17 @@ fn observe(scenario: Scenario) -> Observation {
             .then_some(CancelReason::Cancelled)
     };
     let mut operations = Vec::new();
-    let result = arena.refine_source_selected_routes_observed(
-        view,
-        Cancellation::Poll(&check),
-        |operation| {
+    let cancellation = Cancellation::Poll(&check);
+    let result = if scenario.direct_corridors {
+        operations.push(format!("{:?}", SelectedRefinement::HierarchyCorridors));
+        arena
+            .refine_source_hierarchy_corridors(view, cancellation)
+            .map(|()| SelectedRefinementOutcome::Complete)
+    } else {
+        arena.refine_source_selected_routes_observed(view, cancellation, |operation| {
             operations.push(format!("{operation:?}"));
-        },
-    );
+        })
+    };
     let status = match result {
         Err(Error::Cancelled) => "cancelled".into(),
         Err(error) => format!("error: {error:?}"),

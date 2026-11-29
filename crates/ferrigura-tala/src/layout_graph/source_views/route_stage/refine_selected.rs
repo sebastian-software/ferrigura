@@ -11,6 +11,9 @@ use crate::{
 };
 
 mod admission;
+mod hierarchy;
+#[cfg(test)]
+mod named_tests;
 mod pair;
 #[cfg(test)]
 mod proof;

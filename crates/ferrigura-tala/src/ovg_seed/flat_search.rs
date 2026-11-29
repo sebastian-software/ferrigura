@@ -28,7 +28,6 @@ pub use detours::{
 };
 pub(crate) use fan_lanes::Face as SourceFanFace;
 pub use fan_lanes::refine_ordinary_fan_lanes;
-pub(crate) use shortcut::orthogonal as source_shortcut_orthogonal;
 mod cluster_branching;
 mod cluster_search;
 mod flavors;

@@ -2137,6 +2137,9 @@
   "seed_selection_test.go#TestSeedSelectionAcrossCompletionOrders": [
     "seed_selection::tests::seed_selection_across_completion_orders"
   ],
+  "selected_routes_test.go#TestSelectedRouteCancellationAtCommitRestoresWinner": [
+    "layout_graph::source_views::route_stage::refine_selected::named_tests::cancellation_at_selected_route_commit_restores_the_hierarchy_winner"
+  ],
   "transaction_test.go#TestCanceledLayoutLeavesD2GraphUnchanged": [
     "options_tests::cancelled_layout_keeps_the_original_lifeline_endpoint"
   ],

@@ -10,6 +10,15 @@ impl GraphArena {
         view: ViewId,
         work: &mut SourceRouteGuard<'_>,
     ) -> Result<Vec<Box>, Error> {
+        self.shortcut_label_boxes_with_paint(view, false, work)
+    }
+
+    pub(in crate::layout_graph::source_views::route_stage) fn shortcut_label_boxes_with_paint(
+        &self,
+        view: ViewId,
+        include_paint: bool,
+        work: &mut SourceRouteGuard<'_>,
+    ) -> Result<Vec<Box>, Error> {
         let graph = self.view(view);
         let mut boxes = Vec::new();
         for &node in &graph.nodes {
@@ -44,10 +53,11 @@ impl GraphArena {
                 let point = self
                     .source_route_label_top_left(edge)?
                     .ok_or(Error::InvalidGraph)?;
+                let padding = if include_paint { 2.0 } else { 0.0 };
                 boxes.push(Box {
-                    x: point.x,
+                    x: point.x - padding,
                     y: point.y,
-                    width: label.width,
+                    width: label.width + 2.0 * padding,
                     height: label.height,
                 });
             }

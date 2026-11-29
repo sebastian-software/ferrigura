@@ -6,13 +6,10 @@ use crate::{
     Error, NodeGeometry, Point,
     layout_graph::source_views::decorations::outside_position,
     limits::Cancellation,
-    ovg_seed::{
-        D2ShapeKind,
-        flat_search::{SourceFanFace, source_shortcut_orthogonal},
-    },
+    ovg_seed::{D2ShapeKind, flat_search::SourceFanFace},
 };
 
-const MAX_SHORTCUT_INPUT: usize = 256;
+use super::super::shortcut::orthogonal;
 
 impl GraphArena {
     pub(super) fn run_selected_refinement_admission(
@@ -32,16 +29,11 @@ impl GraphArena {
                     .sum::<usize>()
                     > points
         };
-        let skip_shortcut =
-            || too_large(MAX_SHORTCUT_INPUT, MAX_SHORTCUT_INPUT, MAX_SHORTCUT_INPUT);
+        let skip_shortcut = || self.shortcut_input_too_large(view);
         let skip = match operation {
             SelectedRefinement::HierarchyCorridors => {
-                check_cancel(cancellation)?;
-                skip_shortcut()
-                    || !graph
-                        .edges
-                        .iter()
-                        .any(|&edge| self.selected_corridor_edge(edge))
+                self.refine_source_hierarchy_corridors(view, cancellation)?;
+                return Ok(true);
             }
             SelectedRefinement::HierarchyFanPorts => {
                 check_cancel(cancellation)?;
@@ -172,7 +164,7 @@ impl GraphArena {
             && self.selected_rectangular_kind(node)
     }
 
-    fn selected_corridor_edge(&self, edge: usize) -> bool {
+    pub(super) fn selected_corridor_edge(&self, edge: usize) -> bool {
         let record = &self.ordered_graph.edges[edge];
         let [from, to] = [record.from, record.to];
         let hierarchy = self.node_state[from].hierarchy;
@@ -287,11 +279,4 @@ struct Arrival {
     face: SourceFanFace,
     track: f64,
     increasing: bool,
-}
-
-fn orthogonal(points: &[Point]) -> bool {
-    points
-        .iter()
-        .all(|point| point.x.is_finite() && point.y.is_finite())
-        && source_shortcut_orthogonal(points)
 }
