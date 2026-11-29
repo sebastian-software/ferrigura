@@ -1884,8 +1884,14 @@
   "internal/placement/optimizer_simplex_hardening_test.go#TestSizelessOptimizerMidMutationCancellationRestoresExactState": [
     "layout_graph::source_views::sizeless_optimizer::proof::tests::sizeless_optimizer_mid_mutation_cancellation_restores_exact_state"
   ],
+  "internal/placement/optimizer_unoccupied_test.go#TestFindClosestUnoccupiedMatchesLegacy": [
+    "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::source_find_closest_unoccupied_matches_legacy"
+  ],
   "internal/placement/optimizer_unoccupied_test.go#TestOptimizerCheckedSetMatchesMap": [
     "sizeless::sized_candidates::checked_offsets::tests::checked_offsets_match_go_map_operations_and_rollback"
+  ],
+  "internal/placement/optimizer_unoccupied_test.go#TestScanTableMatchesOverlapScan": [
+    "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::source_scan_table_matches_overlap_scan"
   ],
   "internal/placement/optimizer_unoccupied_test.go#TestSizelessOccupiedLogMatchesSnapshot": [
     "layout_graph::source_views::sizeless_optimizer::matrix::sizeless_occupied_log_matches_snapshot"

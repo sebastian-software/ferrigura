@@ -39,7 +39,9 @@ impl OptimizerSpatialIndex {
         {
             return Err(Error::WorkLimit.into());
         }
-        if self.counted_for(arena, input.view, input.node) {
+        if self.counted_for(arena, input.view, input.node)
+            && self.scan_table.build(arena, input.view, input.node)
+        {
             let mark = checked.as_ref().map_or(0, |set| set.len());
             let mut counted = OptimizationWorkGuard::uncancellable(work.location(), u64::MAX);
             let original_polls = self.polls;
@@ -66,7 +68,7 @@ impl OptimizerSpatialIndex {
             .ok_or_else(|| Error::UnsupportedGraph.into())
     }
 
-    fn walk_nearest(
+    pub(super) fn walk_nearest(
         &mut self,
         arena: &GraphArena,
         input: NearestPlacement,
@@ -183,8 +185,20 @@ impl Search<'_> {
         {
             return Ok(true);
         }
-        if self.counted && !finite(point) {
-            return Err(Error::InvalidGraph.into());
+        if self.counted {
+            if !finite(point) {
+                return Err(Error::InvalidGraph.into());
+            }
+            work.step()?;
+            if self.index.lookup(point).is_some() {
+                return Ok(true);
+            }
+            let scan = self.index.scan_table.scan(self.arena, point);
+            if !scan.complete {
+                return Err(Error::InvalidGraph.into());
+            }
+            work.add(scan.units + scan.others)?;
+            return Ok(scan.overlaps);
         }
         if self
             .index

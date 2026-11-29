@@ -24,6 +24,7 @@ pub(super) mod sized_swap;
 mod sizing;
 pub(super) mod spatial_index;
 pub use proof::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};
+pub use spatial_index::{SourceUnoccupiedCase, source_unoccupied_checkpoints};
 
 #[cfg(test)]
 mod tests;

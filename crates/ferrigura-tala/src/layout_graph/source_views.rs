@@ -100,6 +100,7 @@ mod packing;
 mod swap_nodes;
 pub(crate) use nears::AssignNearsError;
 pub use optimizer_geometry::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};
+pub use optimizer_geometry::{SourceUnoccupiedCase, source_unoccupied_checkpoints};
 pub(crate) use swap_nodes::{SWAP_NEIGHBORHOOD, SwapPositions};
 mod placement_nears;
 pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};

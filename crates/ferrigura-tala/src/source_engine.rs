@@ -51,7 +51,7 @@ pub use crate::layout_graph::source_views::{
 pub use crate::layout_graph::source_views::{
     CombineSubgraphScenario, OptimizerGeometryScenario, PlacementTransactionScenario,
     StableTransactionScenario, TransitionCompactionScenario, combine_subgraph_checkpoints,
-    optimizer_geometry_checkpoint, placement_transaction_checkpoint,
+    optimizer_geometry_checkpoint, placement_transaction_checkpoint, source_unoccupied_checkpoints,
     stable_transaction_checkpoints, transition_compaction_checkpoint,
 };
 

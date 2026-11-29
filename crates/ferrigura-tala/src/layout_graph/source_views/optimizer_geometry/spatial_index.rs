@@ -5,7 +5,11 @@ use super::*;
 use crate::limits::Cancellation;
 
 mod nearest;
+mod proof;
+pub use proof::{SourceUnoccupiedCase, source_unoccupied_checkpoints};
+mod scan_table;
 pub(crate) use nearest::NearestPlacement;
+use scan_table::ScanTable;
 
 const MIN_INTERVAL_INDEX_NODES: usize = 96;
 const POLL_STRIDE: u32 = 32;
@@ -40,6 +44,7 @@ pub(crate) struct OptimizerSpatialIndex {
     max_right: Vec<f64>,
     candidates: Vec<usize>,
     occupied: Vec<Option<OccupancySlot>>,
+    scan_table: ScanTable,
     signal_poll: bool,
     polls: u32,
 }

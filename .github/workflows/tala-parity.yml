@@ -100,6 +100,8 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/release/ferrigura-tala
           node tools/tala-pilot/check-source-quiet-placement.mjs \
             .tala-reference tools/tala-pilot/rust/target/release/ferrigura-tala
+          node tools/tala-pilot/check-source-unoccupied.mjs \
+            .tala-reference tools/tala-pilot/rust/target/release/ferrigura-tala
       - name: Compare source placement scores, swap geometry, and transposition with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:

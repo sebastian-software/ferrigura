@@ -391,6 +391,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let state = ferrigura_tala::source_sizeless_pass_checkpoint(request)?;
             serde_json::to_writer(output, &state)?;
         }
+        Some("--source-optimizer-unoccupied") => {
+            let request = serde_json::from_reader(input)?;
+            let checkpoints = ferrigura_tala::source_engine::source_unoccupied_checkpoints(request)?;
+            serde_json::to_writer(output, &checkpoints)?;
+        }
         Some("--source-optimizer-geometry") => {
             let request = serde_json::from_reader(input)?;
             let capture = ferrigura_tala::source_engine::optimizer_geometry_checkpoint(request)?;
