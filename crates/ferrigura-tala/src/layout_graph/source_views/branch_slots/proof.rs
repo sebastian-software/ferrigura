@@ -9,7 +9,7 @@ use crate::layout_graph::source_views::{
     EdgeEndpointLabels, EdgeRouteMetadata, HierarchyId, HierarchyView,
     combine::proof::CombineSubgraphScenario,
 };
-use crate::limits::CancelReason;
+use crate::{Point, limits::CancelReason};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,6 +37,13 @@ struct SelectedEdgeMetadata {
     border_radius: Option<String>,
     columns: [Option<usize>; 2],
     arrow_cap: [Option<[f64; 2]>; 2],
+}
+
+struct Prepared {
+    authored: GraphArena,
+    selected: GraphArena,
+    presentation: AuthoredPresentation,
+    owners: HashMap<*const Point, usize>,
 }
 
 #[derive(Serialize)]
@@ -69,7 +76,7 @@ pub fn source_branch_slots_checkpoints(
         .collect::<Result<Vec<_>, _>>()
 }
 
-fn observe(input: SourceBranchSlotsScenario) -> Result<Drawing, Error> {
+fn prepare(input: SourceBranchSlotsScenario) -> Result<Prepared, Error> {
     let (mut authored, _) = input.graph.arena()?;
     let (mut selected, _) = input.graph.arena()?;
     if selected.node_state.len() != input.levels.len()
@@ -113,11 +120,27 @@ fn observe(input: SourceBranchSlotsScenario) -> Result<Drawing, Error> {
             .map(|slot| authored.ordered_graph.edges[slot].id)
             .collect(),
     };
+    Ok(Prepared {
+        authored,
+        selected,
+        presentation,
+        owners,
+    })
+}
+
+fn observe(input: SourceBranchSlotsScenario) -> Result<Drawing, Error> {
+    let cancel_at = input.cancel_at;
+    let Prepared {
+        authored,
+        mut selected,
+        presentation,
+        owners,
+    } = prepare(input)?;
     let count = Cell::new(0);
     let poll = || {
         let step = count.get() + 1;
         count.set(step);
-        (input.cancel_at != 0 && step >= input.cancel_at).then_some(CancelReason::Cancelled)
+        (cancel_at != 0 && step >= cancel_at).then_some(CancelReason::Cancelled)
     };
     let cancellation = Cancellation::Poll(&poll);
     let result = if presentation.nodes.is_empty() && presentation.decorated_edges.is_empty() {
@@ -205,3 +228,6 @@ fn install_hierarchies(arena: &mut GraphArena, levels: Vec<Option<[usize; 2]>>) 
 fn bits(value: f64) -> String {
     format!("{:016x}", value.to_bits())
 }
+
+#[cfg(test)]
+mod tests;

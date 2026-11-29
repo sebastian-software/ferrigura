@@ -55,7 +55,7 @@ func branchWitnessInput(t *testing.T, dsl string) (*d2graph.Graph, seedInput) {
 	return source, input
 }
 
-func branchWitnessMeasured(t *testing.T, dsl string, axis bool, ranks map[string]int, unlimited bool) branchWitness {
+func branchWitnessMeasured(t *testing.T, dsl string, axis bool, ranks map[string]int, withoutLabels bool) branchWitness {
 	t.Helper()
 	source, input := branchWitnessInput(t, dsl)
 	g := input.graph
@@ -77,7 +77,7 @@ func branchWitnessMeasured(t *testing.T, dsl string, axis bool, ranks map[string
 				n.TopLeft = geo.NewPoint(lane, float64(rank)*180)
 			}
 		}
-		if unlimited {
+		if withoutLabels {
 			n.Label = nil
 		} else {
 			n.Label.Position = label.InsideMiddleCenter
@@ -387,6 +387,13 @@ func TestPilotSourceBranchSlots(t *testing.T) {
 		}
 		branchWitnessRoutes(witness.result.graph, false)
 		writeBranchWitness(t, kind, witness, 0)
+	}
+
+	for _, direction := range []string{"down", "left"} {
+		paired := "start -> z\nstart -> a\nstart -> m\nstop -> c\nstop -> b\nstop -> d\n"
+		rank := map[string]int{"start": 0, "stop": 0, "z": 1, "a": 1, "m": 1, "c": 1, "b": 1, "d": 1}
+		witness := branchWitnessMeasured(t, paired, direction == "left", rank, true)
+		writeBranchWitness(t, "disjoint-groups-"+direction, witness, 0)
 	}
 
 	plain, rank := branchWitnessFan(names[:3], false, false, false)

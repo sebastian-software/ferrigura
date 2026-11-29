@@ -75,6 +75,15 @@
   "candidate_test.go#TestOptionalSeedCandidatePreservesValidIncumbent": [
     "seed_selection::refinement::tests::optional_seed_candidate_preserves_valid_incumbent"
   ],
+  "hierarchy_sibling_order_test.go#TestAppendingEquivalentHierarchyBranchesPreservesOrder": [
+    "layout_graph::source_views::branch_slots::proof::tests::source_branch_slots_follow_the_authored_order_on_each_rank_axis"
+  ],
+  "hierarchy_sibling_order_test.go#TestBranchOrderPreservesRoutedGeometry": [
+    "layout_graph::source_views::branch_slots::proof::tests::source_branch_slots_preserve_the_complete_routed_geometry"
+  ],
+  "hierarchy_sibling_order_test.go#TestBranchSlotsKeepAuthoredObjectsAndEdges": [
+    "layout_graph::source_views::branch_slots::proof::tests::source_branch_slots_keep_authored_objects_and_edges_attached_after_swapping"
+  ],
   "internal/engine/compound_interior_routes_test.go#TestCompoundRefinementPreservesSelectedExternalRoutesAndCurves": [
     "layout_graph::source_views::compound_routes::proof::tests::source_compound_refinement_preserves_selected_external_routes_and_curves"
   ],
@@ -2146,6 +2155,9 @@
   ],
   "selected_routes_test.go#TestSelectedRouteCancellationAtCommitRestoresWinner": [
     "layout_graph::source_views::route_stage::refine_selected::named_tests::cancellation_at_selected_route_commit_restores_the_hierarchy_winner"
+  ],
+  "sibling_order_test.go#TestBranchSlotsPreserveAuthoredPathDirection": [
+    "layout_graph::source_views::branch_slots::proof::tests::source_branch_slots_keep_source_arrow_path_direction"
   ],
   "transaction_test.go#TestCanceledLayoutLeavesD2GraphUnchanged": [
     "options_tests::cancelled_layout_keeps_the_original_lifeline_endpoint"
