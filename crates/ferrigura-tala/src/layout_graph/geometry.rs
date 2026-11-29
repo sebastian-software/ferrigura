@@ -155,6 +155,49 @@ pub(crate) fn box_overlaps_line(area: Box, first: Point, second: Point, padding:
     })
 }
 
+/// Intersects the line between two box centers with their rectangular borders.
+pub(crate) fn rectangle_centerline(from: Box, to: Box) -> [Point; 2] {
+    let center = |body: Box| Point {
+        x: body.x + body.width / 2.0,
+        y: body.y + body.height / 2.0,
+    };
+    let [first, second] = [center(from), center(to)];
+    [
+        intersect_border(from, first, second),
+        intersect_border(to, second, first),
+    ]
+}
+
+fn intersect_border(body: Box, center: Point, target: Point) -> Point {
+    let dx = target.x - center.x;
+    let dy = target.y - center.y;
+    let mut distance = f64::INFINITY;
+    for (start, end, origin, delta) in [
+        (body.x, body.right(), center.x, dx),
+        (body.y, body.bottom(), center.y, dy),
+    ] {
+        if delta > 0.0 {
+            distance = go_min(distance, (end - origin) / delta);
+        } else if delta < 0.0 {
+            distance = go_min(distance, (start - origin) / delta);
+        }
+    }
+    if distance == f64::INFINITY || distance <= 0.0 {
+        return center;
+    }
+    let project = |delta, origin| {
+        if cfg!(target_arch = "aarch64") {
+            distance.mul_add(delta, origin)
+        } else {
+            origin + distance * delta
+        }
+    };
+    Point {
+        x: project(dx, center.x),
+        y: project(dy, center.y),
+    }
+}
+
 /// Tests whether a route crosses or overlaps a node box. A single-point
 /// tangency only counts if the point is an endpoint of the route segment.
 pub(crate) fn segment_intersects_box(

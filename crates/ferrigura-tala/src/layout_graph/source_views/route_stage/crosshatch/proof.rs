@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use serde::{Deserialize, Serialize};
+
+use super::{Error, GraphArena, Point, STAGE, SourceRouteGuard};
+use crate::layout_graph::source_views::{
+    ClusterId, ClusterView, RoutingCosts, SourceEdgeAbduction, ViewId,
+    combine::proof::CombineSubgraphScenario,
+};
+use crate::limits::{CancelReason, Cancellation};
+
+/// Positioned live graph and route-stage work and cancellation witness.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceCrosshatchScenario {
+    graph: CombineSubgraphScenario,
+    clusters: Vec<Group>,
+    route_capacities: Vec<usize>,
+    limit: u64,
+    cancel_at: usize,
+    panic_at: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Group {
+    vessel: usize,
+    members: Vec<usize>,
+    edges: Vec<usize>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Outcome {
+    status: &'static str,
+    polls: usize,
+    used: u64,
+    routes: Vec<Vec<[String; 2]>>,
+    capacities: Vec<usize>,
+    backing_preserved: Vec<bool>,
+    costs: [String; 3],
+    cell: String,
+}
+
+/// Runs the source Crosshatch stage on independently positioned fixtures.
+///
+/// # Errors
+/// Returns an error for malformed witness metadata.
+pub fn source_crosshatch_checkpoints(
+    scenarios: Vec<SourceCrosshatchScenario>,
+) -> Result<impl Serialize, Error> {
+    scenarios
+        .into_iter()
+        .map(observe)
+        .collect::<Result<Vec<_>, _>>()
+}
+
+const COSTS: RoutingCosts = RoutingCosts {
+    crossing: 3.0,
+    turn: 5.0,
+    non_center_port: 7.0,
+};
+const CELL: f64 = 42.5;
+
+impl SourceCrosshatchScenario {
+    fn arena(&self) -> Result<(GraphArena, ViewId), Error> {
+        let (mut arena, _) = self.graph.arena()?;
+        let view = arena.root();
+        if self.route_capacities.len() != arena.ordered_graph.edges.len() {
+            return Err(Error::InvalidGraph);
+        }
+        arena.view_mut(view).cell_size = CELL;
+        arena.view_mut(view).routing_costs = COSTS;
+        let active = arena.view(view).nodes.clone();
+        if let Some(roots) = arena.containers_mut(view).get_mut(&None) {
+            roots.retain(|slot| active.contains(slot));
+        }
+        for (slot, &cap) in self.route_capacities.iter().enumerate() {
+            let mut route = arena.edge_routes.remove(&slot).ok_or(Error::InvalidGraph)?;
+            if route.len() > cap {
+                return Err(Error::InvalidGraph);
+            }
+            let mut points = Vec::with_capacity(cap);
+            points.append(&mut route);
+            arena.edge_routes.insert(slot, points);
+        }
+        for group in &self.clusters {
+            let cluster = ClusterId(arena.cluster_records.len());
+            for &member in &group.members {
+                arena.node_state[member].cluster = Some(cluster);
+            }
+            arena.node_state[group.vessel].is_cluster_vessel = true;
+            let abductions = group
+                .edges
+                .iter()
+                .map(|&edge| {
+                    let record = &arena.ordered_graph.edges[edge];
+                    SourceEdgeAbduction {
+                        edge,
+                        original_from: Some(record.from),
+                        original_to: Some(record.to),
+                        current_from: Some(record.from),
+                        current_to: Some(record.to),
+                    }
+                })
+                .collect();
+            arena.cluster_records.push(ClusterView {
+                owner: Some(view),
+                vessel: Some(group.vessel),
+                nodes: group.members.clone(),
+                abductions,
+                ..ClusterView::default()
+            });
+            arena.clusters_mut(view).insert(group.vessel, cluster);
+        }
+        Ok((arena, view))
+    }
+}
+
+fn observe(scenario: SourceCrosshatchScenario) -> Result<Outcome, Error> {
+    let (mut arena, view) = scenario.arena()?;
+    let original = backings(&arena);
+    let polls = Cell::new(0);
+    let poll = || {
+        let count = polls.get() + 1;
+        polls.set(count);
+        assert_ne!(scenario.panic_at, count, "source route proof interruption");
+        (scenario.cancel_at != 0 && count >= scenario.cancel_at).then_some(CancelReason::Cancelled)
+    };
+    let cancellation = Cancellation::Poll(&poll);
+    let mut guard = None;
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        arena
+            .validate_source_view(view, cancellation, STAGE)
+            .map_err(
+                crate::layout_graph::source_views::preflight::PreflightError::into_layout_error,
+            )?;
+        guard = Some(SourceRouteGuard::new(cancellation, scenario.limit)?);
+        let work = guard.as_mut().expect("route guard is available");
+        arena.validate_source_route_geometry(view, &[], work)?;
+        arena.source_route_transaction(view, &[], work, |arena, guard| {
+            arena.crosshatch(view, guard)
+        })
+    }));
+    let status = match result {
+        Ok(Ok(())) => "ok",
+        Ok(Err(Error::Cancelled)) => "cancelled",
+        Ok(Err(Error::WorkLimit)) => "limit",
+        Ok(Err(_)) => "invalid",
+        Err(_) => "panic",
+    };
+    let cost = arena.view(view).routing_costs;
+    let slots = 0..arena.ordered_graph.edges.len();
+    Ok(Outcome {
+        status,
+        polls: polls.get(),
+        used: guard.as_ref().map_or(0, SourceRouteGuard::used),
+        routes: slots
+            .clone()
+            .map(|slot| {
+                arena.edge_routes[&slot]
+                    .iter()
+                    .copied()
+                    .map(|point| [bits(point.x), bits(point.y)])
+                    .collect()
+            })
+            .collect(),
+        capacities: slots
+            .map(|slot| arena.edge_routes[&slot].capacity())
+            .collect(),
+        backing_preserved: original
+            .into_iter()
+            .zip(backings(&arena))
+            .map(|(a, b)| a == b)
+            .collect(),
+        costs: [cost.crossing, cost.turn, cost.non_center_port].map(bits),
+        cell: bits(arena.view(view).cell_size),
+    })
+}
+
+fn backings(arena: &GraphArena) -> Vec<Option<*const Point>> {
+    (0..arena.ordered_graph.edges.len())
+        .map(|slot| {
+            let route = &arena.edge_routes[&slot];
+            (route.capacity() != 0).then_some(route.as_ptr())
+        })
+        .collect()
+}
+
+fn bits(value: f64) -> String {
+    format!("{:016x}", value.to_bits())
+}

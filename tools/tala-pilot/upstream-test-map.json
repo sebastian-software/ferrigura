@@ -1766,9 +1766,11 @@
     "ovg_seed::flat_search::tests::slingshot"
   ],
   "internal/routing/stage_context_atomicity_test.go#TestCrosshatchCancellationAfterRouteMutationRollsBack": [
+    "layout_graph::source_views::route_stage::crosshatch::tests::source_crosshatch_cancellation_after_route_mutation_restores_backing",
     "compound::crosshatch::tests::cancellation_after_the_first_staged_route_keeps_every_original_path"
   ],
   "internal/routing/stage_context_atomicity_test.go#TestCrosshatchWorkLimitIsDeterministicAndAtomic": [
+    "layout_graph::source_views::route_stage::crosshatch::tests::source_crosshatch_exact_work_boundary_is_atomic",
     "compound::crosshatch::tests::crosshatch_work_limit_is_deterministic_and_atomic"
   ],
   "internal/routing/stage_context_atomicity_test.go#TestTraceEdgesCancellationAfterMutationRollsBack": [

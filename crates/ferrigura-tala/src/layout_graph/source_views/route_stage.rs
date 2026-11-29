@@ -7,6 +7,8 @@ use super::{GraphArena, ViewId};
 use crate::Error;
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS};
 
+mod crosshatch;
+pub use crosshatch::proof::{SourceCrosshatchScenario, source_crosshatch_checkpoints};
 mod mutation;
 
 pub(crate) const MAX_ROUTE_STAGE_WORK: u64 = 50_000_000;

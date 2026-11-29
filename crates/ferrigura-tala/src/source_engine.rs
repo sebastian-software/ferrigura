@@ -51,6 +51,9 @@ pub use crate::layout_graph::source_views::{
     cluster_flip_stage_checkpoints, transpose_checkpoints, transpose_execution_checkpoints,
 };
 
+pub use crate::layout_graph::source_views::route_stage::{
+    SourceCrosshatchScenario, source_crosshatch_checkpoints,
+};
 pub use crate::layout_graph::source_views::{SourceGapScenario, source_gap_checkpoints};
 
 pub mod child_order;
