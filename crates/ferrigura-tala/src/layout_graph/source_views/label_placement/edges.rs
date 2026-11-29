@@ -4,10 +4,11 @@
 use std::collections::HashMap;
 
 use super::*;
+use crate::label_geometry::route::source_label_route_length;
 use crate::labeling::{
     LabelCandidate, LabelSelection, NodeObstacle, SourceEdgeLabelSearch, best_clear_pair, unlocked,
 };
-use crate::layout_graph::source_views::{EdgeLabelState, source_label_route_length};
+use crate::layout_graph::source_views::EdgeLabelState;
 use crate::limits::{MAX_TOPOLOGY_DEPTH, sort_checked};
 use crate::quality::routes::guarded_shared_obstacles;
 

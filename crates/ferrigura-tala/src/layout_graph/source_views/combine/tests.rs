@@ -179,7 +179,7 @@ fn mid_loop_cancellation_restores_exact_geometry_and_route_storage() {
 #[test]
 fn arrowhead_label_top_left_truncates_measured_dimensions() {
     assert_eq!(
-        super::labels::endpoint_label_top_left(
+        crate::label_geometry::route::endpoint_label_top_left(
             &[point(0.0, 0.0), point(100.0, 0.0)],
             0,
             ["triangle", "none"],
@@ -227,7 +227,10 @@ fn arrowhead_labels_match_pinned_renderer_geometry() {
         ),
     ] {
         assert_eq!(
-            super::labels::endpoint_label_top_left(route, endpoint, heads, 2.0, size).unwrap(),
+            crate::label_geometry::route::endpoint_label_top_left(
+                route, endpoint, heads, 2.0, size
+            )
+            .unwrap(),
             expected
         );
     }

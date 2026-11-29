@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{graph,edge}.go and internal/packing/combine.go.
 
-use super::{
-    GraphArena, ViewId,
-    labels::{endpoint_label_top_left, route_label_top_left},
-};
+use super::{GraphArena, ViewId};
 use crate::geometry::Box;
+use crate::label_geometry::route::{endpoint_label_top_left, route_label_top_left};
 use crate::layout_graph::bounds::{
     bounding_box_values, fixed_bounding_box_values, unrounded_fixed_bounding_box_values,
 };

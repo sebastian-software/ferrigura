@@ -3,15 +3,16 @@
 
 use crate::geometry::source_mul_add;
 
+use super::RoutedLabel;
 use crate::Point;
-use crate::route_output::{RoutedLabel, round_label_coordinate};
+use crate::label_geometry::{round_label_coordinate, route::source_leg_length};
 
 impl RoutedLabel {
     pub(crate) fn source_top_left(self, route: &[Point], stroke_width: f64) -> Option<Point> {
         let (fraction, normal) = self.anchor.fraction_and_normal(self.percentage);
         let legs = route.windows(2).map(|pair| {
             let [from, to] = [pair[0], pair[1]];
-            (from, to, leg_length(from, to))
+            (from, to, source_leg_length(from, to))
         });
         let total_length = legs.clone().map(|(_, _, length)| length).sum::<f64>();
         let mut remaining = fraction * total_length;
@@ -68,29 +69,5 @@ impl RoutedLabel {
             x: round_label_coordinate(source_mul_add(self.width, -0.5, x)),
             y: round_label_coordinate(source_mul_add(self.height, -0.5, y)),
         }
-    }
-}
-
-pub(crate) fn source_label_route_length<E>(
-    route: &[Point],
-    mut step: impl FnMut() -> Result<(), E>,
-) -> Result<f64, E> {
-    let mut length = 0.0;
-    for points in route.windows(2) {
-        step()?;
-        length += leg_length(points[0], points[1]);
-    }
-    Ok(length)
-}
-
-fn leg_length(from: Point, to: Point) -> f64 {
-    let x = from.x - to.x;
-    let y = from.y - to.y;
-    if from.x == to.x {
-        y.abs()
-    } else if from.y == to.y {
-        x.abs()
-    } else {
-        source_mul_add(y, y, x * x).sqrt()
     }
 }

@@ -4,7 +4,6 @@
 use crate::geometry::source_mul_add;
 
 mod bounds;
-pub(super) mod labels;
 mod nears;
 pub(super) mod proof;
 mod snapshot;

@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::geometry::Box;
 use crate::label_geometry::PADDING;
+use crate::label_geometry::route::source_label_route_length;
 use crate::layout_graph::geometry::{
     box_covers as covers, box_overlaps_line, boxes_overlap as overlaps,
 };
-use crate::layout_graph::source_views::source_label_route_length;
 use crate::limits::Cancellation;
 use crate::route_output::{Anchor, RoutedLabel, guarded_route_length};
 use crate::{Error, Point};

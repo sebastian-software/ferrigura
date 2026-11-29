@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::geometry::Box;
 use crate::node_shape::{PortShape, cylinder_arc_depth};
 
+pub(crate) mod route;
+
 pub(crate) const PADDING: f64 = 5.0;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -160,4 +162,61 @@ fn ellipse_content(body: Box, dx: f64, dy: f64) -> [f64; 4] {
         body.width - 2.0 * (x - body.x),
         body.height - 2.0 * (y - body.y),
     ]
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Anchor {
+    InsideMiddleLeft,
+    InsideMiddleCenter,
+    InsideMiddleRight,
+    OutsideTopLeft,
+    OutsideTopCenter,
+    OutsideTopRight,
+    OutsideBottomLeft,
+    OutsideBottomCenter,
+    OutsideBottomRight,
+    UnlockedTop,
+    UnlockedMiddle,
+    UnlockedBottom,
+}
+
+impl Anchor {
+    pub(crate) fn mirrored(self) -> Self {
+        match self {
+            Self::InsideMiddleLeft => Self::InsideMiddleRight,
+            Self::InsideMiddleRight => Self::InsideMiddleLeft,
+            Self::OutsideTopLeft => Self::OutsideBottomRight,
+            Self::OutsideTopCenter => Self::OutsideBottomCenter,
+            Self::OutsideTopRight => Self::OutsideBottomLeft,
+            Self::OutsideBottomLeft => Self::OutsideTopRight,
+            Self::OutsideBottomCenter => Self::OutsideTopCenter,
+            Self::OutsideBottomRight => Self::OutsideTopLeft,
+            Self::UnlockedTop => Self::UnlockedBottom,
+            Self::UnlockedBottom => Self::UnlockedTop,
+            Self::InsideMiddleCenter | Self::UnlockedMiddle => self,
+        }
+    }
+
+    pub(crate) fn fraction_and_normal(self, percentage: f64) -> (f64, f64) {
+        match self {
+            Self::InsideMiddleLeft => (0.25, 0.0),
+            Self::InsideMiddleCenter => (0.5, 0.0),
+            Self::InsideMiddleRight => (0.75, 0.0),
+            Self::OutsideTopLeft => (0.25, -1.0),
+            Self::OutsideTopCenter => (0.5, -1.0),
+            Self::OutsideTopRight => (0.75, -1.0),
+            Self::OutsideBottomLeft => (0.25, 1.0),
+            Self::OutsideBottomCenter => (0.5, 1.0),
+            Self::OutsideBottomRight => (0.75, 1.0),
+            Self::UnlockedTop => (percentage, -1.0),
+            Self::UnlockedMiddle => (percentage, 0.0),
+            Self::UnlockedBottom => (percentage, 1.0),
+        }
+    }
+}
+
+pub(crate) fn round_label_coordinate(value: f64) -> f64 {
+    let rounded = (f64::from((value * 10_000.0) as f32) / 10_000.0).round();
+    if rounded == 0.0 { 0.0 } else { rounded }
 }

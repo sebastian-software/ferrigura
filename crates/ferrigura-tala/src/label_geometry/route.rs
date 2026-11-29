@@ -2,13 +2,11 @@
 // Source: D2 b463ea5, internal/labelgeom/arrowhead.go, d2target/d2target.go,
 // lib/geo/{math,point,route,vector}.go and lib/label/label.go.
 
-use super::{source_mul_add, subtract};
-use crate::label_geometry::PADDING;
-use crate::layout_graph::geometry::go_max;
-use crate::route_output::{Anchor, round_label_coordinate};
+use super::{Anchor, PADDING, round_label_coordinate};
+use crate::geometry::{go_max, source_mul_add};
 use crate::{Error, Point};
 
-pub(super) fn route_label_top_left(
+pub(crate) fn route_label_top_left(
     points: &[Point],
     anchor: Anchor,
     percentage: f64,
@@ -20,7 +18,7 @@ pub(super) fn route_label_top_left(
     let mut last = None;
     for leg in points.windows(2) {
         let [start, end] = [leg[0], leg[1]];
-        let length = distance(start, end);
+        let length = source_leg_length(start, end);
         last = Some((start, end, length));
         if remaining <= length {
             return Ok(place_label(
@@ -72,7 +70,7 @@ fn place_label(
     }
 }
 
-pub(in crate::layout_graph::source_views) fn endpoint_label_top_left(
+pub(crate) fn endpoint_label_top_left(
     route: &[Point],
     endpoint: usize,
     arrowheads: [&str; 2],
@@ -130,24 +128,40 @@ fn arrowhead_height(name: &str, stroke: f64) -> f64 {
 }
 
 fn route_length(points: &[Point]) -> f64 {
-    points.windows(2).map(|leg| distance(leg[0], leg[1])).sum()
-}
-
-fn distance(start: Point, end: Point) -> f64 {
-    let delta = subtract(start, end);
-    if start.x == end.x {
-        delta.y.abs()
-    } else if start.y == end.y {
-        delta.x.abs()
-    } else {
-        source_mul_add(delta.y, delta.y, delta.x * delta.x).sqrt()
-    }
+    points
+        .windows(2)
+        .map(|leg| source_leg_length(leg[0], leg[1]))
+        .sum()
 }
 
 fn unit_normal(start: Point, end: Point) -> Point {
-    let length = distance(start, end);
+    let length = source_leg_length(start, end);
     Point {
         x: (start.y - end.y) / length,
         y: (end.x - start.x) / length,
+    }
+}
+
+pub(crate) fn source_label_route_length<E>(
+    route: &[Point],
+    mut step: impl FnMut() -> Result<(), E>,
+) -> Result<f64, E> {
+    let mut length = 0.0;
+    for points in route.windows(2) {
+        step()?;
+        length += source_leg_length(points[0], points[1]);
+    }
+    Ok(length)
+}
+
+pub(crate) fn source_leg_length(from: Point, to: Point) -> f64 {
+    let x = from.x - to.x;
+    let y = from.y - to.y;
+    if from.x == to.x {
+        y.abs()
+    } else if from.y == to.y {
+        x.abs()
+    } else {
+        source_mul_add(y, y, x * x).sqrt()
     }
 }

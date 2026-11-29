@@ -51,7 +51,6 @@ mod coordinate_stages;
 pub use coordinate_stages::proof::{
     SourceCoordinateStageScenario, source_coordinate_stage_checkpoints,
 };
-pub(crate) use coordinate_stages::source_label_route_length;
 mod combine;
 mod compound_routes;
 pub use compound_routes::{CompoundRoutesScenario, source_compound_routes_checkpoints};
