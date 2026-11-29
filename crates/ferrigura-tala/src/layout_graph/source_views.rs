@@ -157,6 +157,8 @@ pub use transpose::proof::{
 };
 
 #[cfg(test)]
+mod engine_graph_assertions;
+#[cfg(test)]
 mod tests;
 
 /// Graph identity is separate from node slots and numeric entity IDs.

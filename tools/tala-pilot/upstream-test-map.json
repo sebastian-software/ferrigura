@@ -303,6 +303,15 @@
   "hierarchy_geometry_test.go#TestSingleEdgeRankClearance": [
     "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::single_edge_ranks_preserve_clearance"
   ],
+  "internal/engine/graph_check_test.go#TestCheckContainerSizes": [
+    "layout_graph::source_views::engine_graph_assertions::engine_graph_assertion_checks_container_size_and_shape_allowances"
+  ],
+  "internal/engine/graph_check_test.go#TestCheckContainers": [
+    "layout_graph::source_views::engine_graph_assertions::engine_graph_assertion_checks_container_members_and_enclosure"
+  ],
+  "internal/engine/graph_check_test.go#TestCheckOverlap": [
+    "layout_graph::source_views::engine_graph_assertions::engine_graph_assertion_checks_exact_overlap_and_ancestor_exceptions"
+  ],
   "internal/engine/fixed_hierarchy_correctness_test.go#TestHierarchyStageDoesNotMoveFixedMember": [
     "layout_graph::source_hierarchy::fixed_proof::tests::hierarchy_stage_does_not_move_fixed_member"
   ],
