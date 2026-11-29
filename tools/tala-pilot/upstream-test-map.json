@@ -3177,6 +3177,9 @@
   "seed_selection_test.go#TestSeedSelectionAcrossCompletionOrders": [
     "seed_selection::tests::seed_selection_across_completion_orders"
   ],
+  "selected_routes_test.go#TestBidirectionalPeerRingKeepsCenteredArrivals": [
+    "source_engine::authored_edges::positioned::layout::proof::peer_ring::default_selected_peer_ring_keeps_four_centered_dogleg_arrivals"
+  ],
   "selected_routes_test.go#TestSelectedRouteCancellationAtCommitRestoresWinner": [
     "layout_graph::source_views::route_stage::refine_selected::named_tests::cancellation_at_selected_route_commit_restores_the_hierarchy_winner"
   ],

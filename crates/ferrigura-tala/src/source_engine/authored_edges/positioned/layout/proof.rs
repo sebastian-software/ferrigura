@@ -23,6 +23,8 @@ mod loop_clearance;
 #[cfg(test)]
 mod ordinary_routes;
 #[cfg(test)]
+mod peer_ring;
+#[cfg(test)]
 mod pinned_hexagons;
 #[cfg(test)]
 mod reciprocal_ends;

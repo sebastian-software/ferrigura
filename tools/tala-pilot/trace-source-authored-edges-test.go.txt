@@ -164,8 +164,11 @@ func captureAuthoredEdgeInput(g *d2graph.Graph) authoredEdgePacket {
 			"isGroup": false, "label": "", "labelWidth": 0, "labelHeight": 0,
 		})
 		geometry := authoredEdgePacket{
-			"size": [2]float64{object.Width, object.Height}, "topLeft": [2]float64{object.TopLeft.X, object.TopLeft.Y},
+			"size": [2]float64{object.Width, object.Height},
 			"textFontSize": object.Text().FontSize, "sqlShape": object.Shape.Value == d2target.ShapeSQLTable,
+		}
+		if object.TopLeft != nil {
+			geometry["topLeft"] = [2]float64{object.TopLeft.X, object.TopLeft.Y}
 		}
 		if object.SQLTable != nil {
 			geometry["sqlColumns"] = len(object.SQLTable.Columns)
@@ -547,6 +550,23 @@ func captureBoardInput(g *d2graph.Graph) authoredEdgePacket {
 	}
 	payload["board"] = settings
 	return payload
+}
+
+func emitSourceSelectedPeerRing(t *testing.T, input authoredEdgePacket, graph *d2graph.Graph) {
+	t.Helper()
+	boxes := make([][4]float64, 0, len(graph.Objects))
+	for _, object := range graph.Objects {
+		boxes = append(boxes, [4]float64{object.TopLeft.X, object.TopLeft.Y, object.Width, object.Height})
+	}
+	routes := make([][]*geo.Point, 0, len(graph.Edges))
+	for _, edge := range graph.Edges {
+		routes = append(routes, edge.Route)
+	}
+	row, err := json.Marshal(authoredEdgePacket{"name": t.Name(), "input": input, "boxes": boxes, "routes": routes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_AUTHORED_PEER_RING %s\n", row)
 }
 
 func TestPilotSourceBoardAlignment(t *testing.T) {
