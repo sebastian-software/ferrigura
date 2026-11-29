@@ -347,25 +347,49 @@
     "layout_graph::source_hierarchy::tests::removes_table_column_nodes_after_ordering"
   ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGFindsOptimalRanks": [
-    "compound::rigid::rank::tests::rank_dag_finds_optimal_ranks"
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_finds_optimal_ranks"
   ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGImprovesLongestPathThroughSimplexExchange": [
-    "compound::rigid::rank::tests::rank_dag_improves_longest_path_through_simplex_exchange"
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_improves_longest_path_through_simplex_exchange"
   ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGPreservesParallelEdgeRankWeight": [
-    "compound::rigid::rank::tests::rank_dag_preserves_parallel_edge_rank_weight"
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_preserves_parallel_edge_rank_weight"
   ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGRejectsCycles": [
-    "compound::rigid::rank::tests::rank_dag_rejects_cycles"
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_rejects_cycles"
   ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGTieUsesSimplexBasisWithoutSecondaryPostpass": [
-    "compound::rigid::rank::tests::rank_dag_tie_uses_simplex_basis_without_secondary_postpass"
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_tie_uses_simplex_basis_without_secondary_postpass"
   ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGUsesDeterministicNormalizedOptimum": [
-    "compound::rigid::rank::tests::rank_dag_uses_deterministic_normalized_optimum"
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_uses_deterministic_normalized_optimum"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankSimplexBlandOrderHandlesDegeneratePivot": [
+    "layout_graph::source_hierarchy::discovery::rank::simplex::tests::bland_order_uses_the_first_tied_entering_edge_in_a_degenerate_pivot"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankSimplexCertificateRejectsNonoptimalTree": [
+    "layout_graph::source_hierarchy::discovery::rank::simplex::tests::rank_simplex_rejects_a_feasible_but_nonoptimal_certificate"
+  ],
+  "internal/hierarchy/rank_correctness_test.go#TestRankSimplexTreeFlowCertificate": [
+    "layout_graph::source_hierarchy::discovery::rank::simplex::tests::rank_simplex_independently_certifies_tree_flows"
   ],
   "internal/hierarchy/resource_test.go#TestDAGPreparationAndBrandesKopfMidLoopCancellation": [
     "layout_graph::source_hierarchy::placement::alignment::tests::dag_and_brandes_kopf_poll_during_the_source_node_walk"
+  ],
+  "internal/hierarchy/resource_test.go#TestRankDAGCanceledBeforeValidation": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_cancellation_before_validation"
+  ],
+  "internal/hierarchy/resource_test.go#TestRankDAGCanceledDuringValidation": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_cancellation_during_validation"
+  ],
+  "internal/hierarchy/resource_test.go#TestRankDAGHandlesEmptyAndDisconnectedGraphs": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_handles_empty_and_disconnected_graphs"
+  ],
+  "internal/hierarchy/resource_test.go#TestRankDAGHostileDepthIsIterative": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_handles_hostile_depth_iteratively"
+  ],
+  "internal/hierarchy/resource_test.go#TestRankDAGLowLimitIsNonVacuous": [
+    "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_low_limit_is_nonvacuous"
   ],
   "internal/hierarchy/sifting_test.go#TestSiftingDoesNotIncreaseCrossings": [
     "layout_graph::source_hierarchy::placement::crossing::tests::each_sift_keeps_or_reduces_the_number_of_crossings"

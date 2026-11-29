@@ -38,6 +38,12 @@ try {
     discoveryCode = discoveryCode.replace(guard, `pilotHierarchyDAGGuard(ctx, "${operation}")`);
   }
   await writeFile(observedDiscovery, discoveryCode);
+  const originalRank = join(root, packageName, 'rank.go');
+  const observedRank = join(temp, 'rank.go');
+  const rankCode = await readFile(originalRank, 'utf8');
+  const rankGuard = 'limits.NewOptimizationWorkGuard(ctx, "RankDAG", workLimit)';
+  assert.equal(rankCode.split(rankGuard).length, 2, 'hierarchy rank observer hook');
+  await writeFile(observedRank, rankCode.replace(rankGuard, 'pilotHierarchyRankGuard(ctx, workLimit)'));
   const overlay = join(temp, 'overlay.json');
   await writeFile(
     overlay,
@@ -46,12 +52,13 @@ try {
         [join(root, packageName, 'pilot_source_hierarchy_test.go')]: observer,
         [originalPlacement]: observedPlacement,
         [originalDiscovery]: observedDiscovery,
+        [originalRank]: observedRank,
       },
     })
   );
   const observed = execFileSync(
     'go',
-    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder|StageTopology|RankRows|Aligned|Inner|DAG)$', '-v', `./${packageName}`],
+    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder|StageTopology|RankRows|Aligned|Inner|DAG|Rank)$', '-v', `./${packageName}`],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
   );
   const prefix = 'TALA_SOURCE_HIERARCHY_CANDIDATES ';
@@ -78,6 +85,19 @@ try {
     assert.deepEqual(actual, expected, name);
   }
   console.log(`${dags.length} hierarchy DAG normalizations, work limits, and cancellation points matched Go.`);
+
+  const rankPrefix = 'TALA_SOURCE_HIERARCHY_RANK ';
+  const ranks = observed
+    .split('\n')
+    .flatMap((line) => (line.startsWith(rankPrefix) ? [JSON.parse(line.slice(rankPrefix.length))] : []));
+  assert.equal(ranks.length, 60);
+  for (const { name, expected, input } of ranks) {
+    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-rank'], {
+      ...options, input: JSON.stringify(input),
+    }));
+    assert.deepEqual(actual, expected, name);
+  }
+  console.log(`${ranks.length} hierarchy simplex ranks, objective certificates, work limits and cancellations matched Go.`);
 
   const buildPrefix = 'TALA_SOURCE_HIERARCHY_BUILD ';
   const builds = observed

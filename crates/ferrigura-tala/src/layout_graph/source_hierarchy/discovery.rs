@@ -7,11 +7,11 @@ use super::super::source_views::{GraphArena, HierarchyView, SourceEdgeAbduction,
 use super::super::{Direction, LayoutEdge, Shape};
 use super::is_structural_edge;
 use crate::Error;
-use crate::compound::rigid::rank;
-use crate::limits::Cancellation;
+use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS};
 
 mod assign;
 pub(super) mod dag;
+pub(super) mod rank;
 
 const MIN_LEVELS: usize = 3;
 const MAX_AUTOMATIC_WORKFLOW_NODES: usize = 128;
@@ -142,8 +142,10 @@ impl Component<'_> {
             .collect();
         let dag = dag::prepare(self.arena, self.view, &mut dag::DagWork::new(cancellation))
             .map_err(dag::DagError::into_layout_error)?;
-        let rank = rank::rank(&ids, &dag)?;
-        let level_count = rank.levels.iter().max().map_or(0, |max| max + 1);
+        let graph = rank::RankGraph::from_dag(ids, dag);
+        let rank = rank::with_limit(&graph, cancellation, MAX_OPTIMIZATION_WORK_UNITS)
+            .map_err(rank::RankError::into_layout_error)?;
+        let level_count = rank.level_count;
         let levels = nodes.iter().copied().zip(rank.levels).collect();
         Ok(HierarchyView {
             levels,

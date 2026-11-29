@@ -18,6 +18,8 @@ pub use placement::proof::{
     placement_graph_checkpoint, placement_inner_checkpoint,
 };
 mod proof;
+mod rank_proof;
+pub use rank_proof::{HierarchyRankCapture, HierarchyRankInput, hierarchy_rank_checkpoint};
 mod stage;
 
 pub(crate) fn preprocess_hierarchies<'a>(

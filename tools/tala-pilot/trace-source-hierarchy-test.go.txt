@@ -1356,3 +1356,157 @@ func TestPilotSourceHierarchyDAG(t *testing.T) {
 		run(fmt.Sprintf("cancellation-poll-%d", poll), g, defaultLimits, poll)
 	}
 }
+
+type pilotHierarchyRankContext struct {
+	context.Context
+	guard           *limits.OptimizationWorkGuard
+	cancelAt, polls int
+}
+
+func (ctx *pilotHierarchyRankContext) Err() error {
+	ctx.polls++
+	if ctx.polls == ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func pilotHierarchyRankGuard(ctx context.Context, limit uint64) (*limits.OptimizationWorkGuard, error) {
+	guard, err := limits.NewOptimizationWorkGuard(ctx, "RankDAG", limit)
+	if scope, ok := ctx.(*pilotHierarchyRankContext); ok {
+		scope.guard = guard
+	}
+	return guard, err
+}
+
+type pilotRankEdge struct {
+	id, from, to int
+	arrows       [2]bool
+	weight       int
+}
+
+func TestPilotSourceHierarchyRank(t *testing.T) {
+	arc := func(id, from, to, weight int) pilotRankEdge {
+		return pilotRankEdge{id, from, to, [2]bool{false, true}, weight}
+	}
+	run := func(name string, ids []int, arcs []pilotRankEdge, incidence [][]int, limit uint64, at int) (uint64, int) {
+		t.Helper()
+		g := layoutgraph.NewGraph()
+		nodes := make([]*layoutgraph.Node, 0, len(ids))
+		for _, id := range ids {
+			nodes = append(nodes, pilotHierarchyNode(g, nil, id))
+		}
+		inputEdges := [][5]any{}
+		for _, arc := range arcs {
+			e := g.Connect(nodes[arc.from], nodes[arc.to])
+			e.ID = layoutgraph.EntityID(arc.id)
+			if arc.arrows[0] {
+				e.SourceArrowhead = layoutgraph.TriangleArrowhead
+			}
+			if arc.arrows[1] {
+				e.TargetArrowhead = layoutgraph.TriangleArrowhead
+			}
+			e.SetHierarchyRankWeight(arc.weight)
+			inputEdges = append(inputEdges, [5]any{arc.id, arc.from, arc.to, arc.arrows, arc.weight})
+		}
+		if incidence != nil {
+			for i, list := range incidence {
+				nodes[i].Edges = nil
+				for _, index := range list {
+					nodes[i].Edges = append(nodes[i].Edges, g.Edges[index])
+				}
+			}
+		}
+		ctx := &pilotHierarchyRankContext{Context: context.Background(), cancelAt: at}
+		rank, err := rankDAGWithLimit(ctx, g, limit)
+		var failure any
+		levels := []int{}
+		objective := int64(0)
+		if err == nil {
+			for _, node := range nodes {
+				levels = append(levels, rank.nodeToLevel[node])
+			}
+			for _, edge := range g.Edges {
+				objective += int64(edge.HierarchyRankWeight()) * int64(rank.nodeToLevel[edge.To]-rank.nodeToLevel[edge.From])
+			}
+		} else if strings.Contains(err.Error(), "resource limit exceeded") {
+			failure = "limit"
+		} else if strings.Contains(err.Error(), "context canceled") {
+			failure = "cancelled"
+		} else {
+			failure = "invalid"
+		}
+		work := uint64(0)
+		if ctx.guard != nil {
+			work = ctx.guard.Used()
+		}
+		if ids == nil {
+			ids = []int{}
+		}
+		packet, err := json.Marshal(map[string]any{
+			"name":     name,
+			"input":    map[string]any{"ids": ids, "edges": inputEdges, "incidence": incidence, "limit": limit, "cancelAt": at},
+			"expected": map[string]any{"levels": levels, "levelCount": rank.levelCount, "objective": objective, "work": work, "polls": ctx.polls, "failure": failure},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_HIERARCHY_RANK %s\n", packet)
+		return work, ctx.polls
+	}
+
+	const full = limits.MaxOptimizationWorkUnits
+	run("empty-rank", nil, nil, nil, full, 0)
+	run("singleton-rank", []int{1}, nil, nil, full, 0)
+	run("weighted-tie-in-stable-edge-id-pivot-order", []int{1, 2, 3, 4, 5, 6, 7}, []pilotRankEdge{
+		arc(91, 0, 1, 1), arc(81, 0, 4, 1), arc(71, 0, 5, 1), arc(61, 0, 6, 1), arc(51, 1, 5, 1),
+		arc(41, 2, 3, 1), arc(31, 2, 5, 1), arc(21, 3, 4, 1), arc(11, 5, 6, 1),
+	}, nil, full, 0)
+	ids := []int{9, 1, 3, 8, -4}
+	exchange := []pilotRankEdge{
+		arc(8, 0, 1, 1), arc(2, 0, 2, 1), arc(5, 1, 3, 1), arc(6, 2, 3, 5), arc(0, 3, 4, 2), arc(7, 1, 4, 10),
+	}
+	used, polls := run("simplex-exchange-with-reordered-ids", ids, exchange, nil, full, 0)
+	run("disconnected-rank", []int{1, 2, 3}, []pilotRankEdge{arc(1, 0, 2, 1)}, nil, full, 0)
+	run("directed-cycle-rejected", []int{1, 2, 3}, []pilotRankEdge{arc(1, 0, 1, 1), arc(2, 1, 2, 1), arc(3, 2, 0, 1)}, nil, full, 0)
+	run("source-arrow-edge-rejected", []int{1, 2}, []pilotRankEdge{{1, 0, 1, [2]bool{true, false}, 1}}, nil, full, 0)
+	run("duplicate-node-id", []int{2, 2}, []pilotRankEdge{arc(1, 0, 1, 1)}, nil, full, 0)
+	run("duplicate-edge-id", []int{1, 2, 3}, []pilotRankEdge{arc(1, 0, 1, 1), arc(1, 1, 2, 1)}, nil, full, 0)
+	run("duplicate-endpoints", []int{1, 2}, []pilotRankEdge{arc(1, 0, 1, 1), arc(2, 0, 1, 2)}, nil, full, 0)
+	run("malformed-source-incidence", []int{1, 2, 3}, []pilotRankEdge{arc(1, 0, 1, 1), arc(2, 1, 2, 1)}, [][]int{{0}, {0, 1}, {0, 1}}, full, 0)
+	run("duplicate-target-incidence", []int{1, 2}, []pilotRankEdge{arc(1, 0, 1, 1)}, [][]int{{0}, {0, 0}}, full, 0)
+	for _, limit := range []uint64{0, 1, 63, used - 1, used} {
+		run(fmt.Sprintf("rank-work-limit-%d", limit), ids, exchange, nil, limit, 0)
+	}
+	for _, poll := range []int{1, 2, 3, 4, polls - 1, polls, polls + 1} {
+		run(fmt.Sprintf("rank-cancellation-poll-%d", poll), ids, exchange, nil, full, poll)
+	}
+
+	run("rank-cancellation-at-last-accepted-unit-of-low-limit", ids, exchange, nil, 64, 2)
+
+	// Additional connected weighted DAGs with stable identities shuffled
+	// independently of topological order and declaration order.
+	for seed := int64(0); seed < 35; seed++ {
+		rng := rand.New(rand.NewSource(seed))
+		count := 5 + rng.Intn(15)
+		ids := rng.Perm(count)
+		edges := []pilotRankEdge{}
+		seen := make(map[[2]int]bool)
+		add := func(from, to int) {
+			pair := [2]int{from, to}
+			if !seen[pair] {
+				seen[pair] = true
+				edges = append(edges, arc(17+3*len(edges), from, to, 1+rng.Intn(7)))
+			}
+		}
+		for to := 1; to < count; to++ {
+			add(rng.Intn(to), to)
+		}
+		for range count {
+			to := 1 + rng.Intn(count-1)
+			add(rng.Intn(to), to)
+		}
+		rng.Shuffle(len(edges), func(i, j int) { edges[i], edges[j] = edges[j], edges[i] })
+		run(fmt.Sprintf("weighted-dag-%d", seed), ids, edges, nil, full, 0)
+	}
+}
