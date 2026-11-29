@@ -51,11 +51,29 @@ impl<'a> RouteSearchWork<'a> {
         }
     }
 
+    pub(crate) fn bind(&mut self, cancellation: Cancellation<'a>) -> Result<(), Error> {
+        self.cancellation = cancellation;
+        self.check()?;
+        self.next_check = self.used.wrapping_add(POLL_STRIDE);
+        Ok(())
+    }
+
+    pub(crate) fn has_signal(&self) -> bool {
+        matches!(self.cancellation, Cancellation::Signal(_))
+    }
+
     /// Charges the next unit, polling before advancing.
     ///
     /// # Errors
     /// Returns cancellation or a work limit without consuming a rejected unit.
     pub fn step(&mut self) -> Result<(), Error> {
+        self.step_and_charge(|_| Ok(()))
+    }
+
+    pub(crate) fn step_and_charge(
+        &mut self,
+        charge: impl FnOnce(u64) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         if !matches!(self.cancellation, Cancellation::Signal(_)) || self.used >= self.next_check {
             self.check()?;
             self.next_check = self.used.wrapping_add(POLL_STRIDE);
@@ -65,7 +83,7 @@ impl<'a> RouteSearchWork<'a> {
             return Err(Error::WorkLimit);
         }
         self.used += 1;
-        Ok(())
+        charge(1)
     }
 
     /// Charges a scan as consecutive calls to `step`, including its first
@@ -116,11 +134,20 @@ impl<'a> RouteSearchWork<'a> {
     /// Returns a work limit or cancellation. Cancellation takes precedence
     /// over a rejected charge.
     pub fn add(&mut self, units: u64) -> Result<(), Error> {
+        self.add_and_charge(units, |_| Ok(()))
+    }
+
+    pub(crate) fn add_and_charge(
+        &mut self,
+        units: u64,
+        charge: impl FnOnce(u64) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         if self.used > self.limit || units > self.limit - self.used {
             self.check()?;
             return Err(Error::WorkLimit);
         }
         self.used += units;
+        charge(units)?;
         if !matches!(self.cancellation, Cancellation::Signal(_))
             || units == 0
             || self.used >= self.next_check

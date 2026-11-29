@@ -58,7 +58,7 @@ pub struct TurnPolicy<'a> {
 }
 
 impl TurnPolicy<'_> {
-    pub(super) fn add_to(
+    pub(crate) fn add_to(
         &self,
         distance: f64,
         point: Point,
@@ -106,6 +106,44 @@ pub struct Transition {
     pub link: usize,
     pub previous: Option<usize>,
     pub from_horizontal: bool,
+}
+
+pub(crate) trait SearchVisibility {
+    fn vertex_count(&self) -> usize;
+    fn point(&self, node: usize) -> Point;
+    fn incidents(&self, node: usize) -> impl Iterator<Item = Incident>;
+}
+
+impl SearchVisibility for VisibilityAdjacency<'_> {
+    fn vertex_count(&self) -> usize {
+        self.vertex_count()
+    }
+
+    fn point(&self, node: usize) -> Point {
+        self.vertex(node).point
+    }
+
+    fn incidents(&self, node: usize) -> impl Iterator<Item = Incident> {
+        self.incidents(node).iter().copied()
+    }
+}
+
+pub(crate) trait WeightedPolicy<W> {
+    fn begin_node(&mut self, _node: usize, _work: &mut W) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn before_reconstruct(&mut self, _work: &mut W) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn transition(&mut self, transition: Transition, work: &mut W) -> Result<Option<f64>, Error>;
+}
+
+impl<W, F: FnMut(Transition, &mut W) -> Result<Option<f64>, Error>> WeightedPolicy<W> for F {
+    fn transition(&mut self, transition: Transition, work: &mut W) -> Result<Option<f64>, Error> {
+        self(transition, work)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -197,12 +235,29 @@ impl SearchScratch {
         mut transition_cost: impl FnMut(Transition, &mut W) -> Result<Option<f64>, Error>,
     ) -> Result<Option<SearchRoute>, Error> {
         work.check()?;
-        let [source, target] = endpoints;
         let count = graph.vertex_count();
-        if source >= count || target >= count {
+        if endpoints.iter().any(|&node| node >= count) {
             return Err(Error::InvalidGraph);
         }
         self.prepare(count, work)?;
+        let route = self.walk_prepared(graph, endpoints, turns, work, &mut transition_cost)?;
+        work.check()?;
+        Ok(route)
+    }
+
+    pub(crate) fn walk_prepared<W: RouteScan>(
+        &mut self,
+        graph: &impl SearchVisibility,
+        endpoints: [usize; 2],
+        turns: &TurnPolicy<'_>,
+        work: &mut W,
+        policy: &mut impl WeightedPolicy<W>,
+    ) -> Result<Option<SearchRoute>, Error> {
+        let [source, target] = endpoints;
+        let count = graph.vertex_count();
+        if source >= count || target >= count || self.arrivals.len() != count {
+            return Err(Error::InvalidGraph);
+        }
         self.context(source);
         self.queue.push_guarded(source, false, 0.0, work)?;
         self.queue.push_guarded(source, true, 0.0, work)?;
@@ -216,21 +271,22 @@ impl SearchScratch {
                 ..
             } = popped;
             if node == target {
+                policy.before_reconstruct(work)?;
                 let vertices = self.reconstruct(graph, endpoints, turns, work)?;
-                work.check()?;
                 return Ok(Some(SearchRoute {
                     vertices,
                     cost: priority,
                 }));
             }
             let previous = self.context(node)[usize::from(horizontal)].previous;
-            let current = graph.vertex(node).point;
-            for &Incident { neighbor, link } in graph.incidents(node) {
+            policy.begin_node(node, work)?;
+            let current = graph.point(node);
+            for Incident { neighbor, link } in graph.incidents(node) {
                 work.step()?;
                 if Some(neighbor) == previous {
                     continue;
                 }
-                let next = graph.vertex(neighbor).point;
+                let next = graph.point(neighbor);
                 let direction = usize::from(next.y == current.y);
                 if self.arrivals[neighbor]
                     .is_some_and(|arrivals| priority >= arrivals[direction].distance)
@@ -244,16 +300,15 @@ impl SearchScratch {
                     previous,
                     from_horizontal: horizontal,
                 };
-                if let Some(cost) = transition_cost(transition, work)? {
+                if let Some(cost) = policy.transition(transition, work)? {
                     self.relax(popped, neighbor, direction, priority + cost, work)?;
                 }
             }
         }
-        work.check()?;
         Ok(None)
     }
 
-    fn prepare(&mut self, count: usize, work: &mut impl RouteScan) -> Result<(), Error> {
+    pub(crate) fn prepare(&mut self, count: usize, work: &mut impl RouteScan) -> Result<(), Error> {
         if self.arrivals.len() != count {
             work.add(count.checked_mul(4).ok_or(Error::WorkLimit)?)?;
             self.arrivals.clear();
@@ -311,7 +366,7 @@ impl SearchScratch {
 
     fn reconstruct(
         &self,
-        graph: &VisibilityAdjacency<'_>,
+        graph: &impl SearchVisibility,
         endpoints: [usize; 2],
         turns: &TurnPolicy<'_>,
         work: &mut impl RouteScan,
@@ -338,8 +393,8 @@ impl SearchScratch {
             };
             let mut next = chosen.previous;
             if let Some(before) = previous.filter(|_| next.is_some_and(|next| next != source)) {
-                let point = graph.vertex(node).point;
-                let before = graph.vertex(before).point;
+                let point = graph.point(node);
+                let before = graph.point(before);
                 let would_turn = if use_vertical {
                     before.y == point.y
                 } else {

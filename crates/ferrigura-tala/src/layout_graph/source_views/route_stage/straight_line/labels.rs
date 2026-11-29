@@ -31,7 +31,7 @@ impl GraphArena {
                 .is_some_and(|metadata| metadata.endpoint_text.iter().any(Option::is_some))
     }
 
-    pub(super) fn line_label_nodes(
+    pub(in crate::layout_graph::source_views::route_stage) fn line_label_nodes(
         &self,
         view: ViewId,
         owners: [usize; 2],

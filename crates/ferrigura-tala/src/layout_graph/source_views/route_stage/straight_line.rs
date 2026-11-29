@@ -163,7 +163,7 @@ impl GraphArena {
         Ok(ports)
     }
 
-    fn line_cluster_members(
+    pub(super) fn line_cluster_members(
         &self,
         view: ViewId,
         owners: [usize; 2],

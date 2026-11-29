@@ -185,3 +185,28 @@ impl PostSweepVisibility for SourceOvg {
         self.states[vertex].index = index;
     }
 }
+
+impl crate::ovg_seed::search::SearchVisibility for SourceOvg {
+    fn vertex_count(&self) -> usize {
+        self.active.len()
+    }
+
+    fn point(&self, index: usize) -> Point {
+        self.vertices[self.active[index]].point
+    }
+
+    fn incidents(
+        &self,
+        index: usize,
+    ) -> impl Iterator<Item = crate::ovg_seed::slingshot::Incident> {
+        let from = self.active[index];
+        self.states[from].adjacency.iter().map(move |&link| {
+            let [a, b] = self.edges[link].ends;
+            let neighbor = if a == from { b } else { a };
+            crate::ovg_seed::slingshot::Incident {
+                link,
+                neighbor: self.states[neighbor].index,
+            }
+        })
+    }
+}

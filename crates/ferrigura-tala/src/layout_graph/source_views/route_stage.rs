@@ -15,6 +15,8 @@ mod mutation;
 mod ovg;
 mod point_capacity;
 mod proof;
+pub(crate) mod route_search_work;
+mod routing_history;
 mod simplify;
 mod sorting;
 mod straight_fallback;
@@ -22,6 +24,7 @@ mod straight_line;
 mod swap_ports;
 pub(crate) mod tree_lane;
 pub(crate) mod tunnels;
+pub(crate) mod weighted;
 pub(super) use mutation::EdgeMutation;
 pub use ovg::hierarchy::proof::{
     SourceRoutingHierarchyScenario, source_routing_hierarchy_checkpoints,
