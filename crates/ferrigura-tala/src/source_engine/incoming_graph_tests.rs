@@ -67,7 +67,8 @@ fn source_layout_preserves_an_empty_container() {
 
 #[test]
 fn source_hierarchy_membership_is_consistent_after_preprocess_and_clone() {
-    let source = include_bytes!("incoming_graph_tests/simple_container_hierarchy.json");
+    let source =
+        include_bytes!("../layout_graph/source_hierarchy/testdata/simple-container-input.json");
     let mut workspace = SourceStartup::new(decode(source), SEED);
     workspace.run_through(Stage::PreprocessHierarchies).unwrap();
     let arena = workspace.arena;
