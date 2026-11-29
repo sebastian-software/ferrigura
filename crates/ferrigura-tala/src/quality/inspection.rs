@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from D2 TALA b463ea5, internal/quality/inspection{,_geometry,_labels}.go.
 
-use super::labels::{covers, is_descendant, overlaps};
+use super::labels::is_descendant;
 use super::{Box, EVALUATION_LIMIT, EvaluationError, PositionedEdge, PositionedGraph, Work};
 use crate::Point;
+use crate::layout_graph::geometry::{box_covers as covers, boxes_overlap as overlaps};
 
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Inspection {

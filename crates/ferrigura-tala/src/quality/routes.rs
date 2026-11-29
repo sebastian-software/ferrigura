@@ -4,7 +4,7 @@
 use crate::limits::sort_checked;
 use std::collections::HashMap;
 
-use crate::layout_graph::geometry::{box_overlaps_line, source_orientation as score_orientation};
+use crate::layout_graph::geometry::source_orientation as score_orientation;
 use crate::{Error, Point};
 
 use super::{Box, EvaluationError, LABEL_PADDING, PositionedEdge, Work};
@@ -79,10 +79,6 @@ fn crossing_uses_the_pinned_go_target_rounding_for_fractional_diagonals() {
         classify_crossing(start, end, start, end),
         (cfg!(target_arch = "aarch64"), false)
     );
-}
-
-pub(crate) fn box_crosses_line(bounds: Box, first: Point, second: Point, padding: f64) -> bool {
-    box_overlaps_line(bounds, first, second, padding)
 }
 
 const SHARED_SEGMENT_CLEARANCE: f64 = 2.5 * LABEL_PADDING;

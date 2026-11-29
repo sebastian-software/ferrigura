@@ -9,13 +9,10 @@ use super::{
 use crate::balance::collinear_overlap;
 use crate::layout_graph::{
     Direction,
-    geometry::{go_max, go_min, source_hypot},
+    geometry::{box_covers as covers, go_max, go_min, source_hypot},
 };
 use crate::limits::Cancellation;
-use crate::quality::{
-    labels::covers,
-    loop_inspection::{LoopInspection, inspect_source_loop_clearance},
-};
+use crate::quality::loop_inspection::{LoopInspection, inspect_source_loop_clearance};
 use crate::{
     node_shape::{PortShape, PortSide, positioned_shape_ports},
     ovg_seed::flat_search::SourceFanFace as Face,

@@ -8,13 +8,13 @@ use super::geometry::{StepBody, sequence_advance, step_width};
 use crate::Error;
 use crate::geometry::Box;
 use crate::label_geometry::CaptionPosition;
+use crate::layout_graph::geometry::boxes_overlap as overlaps;
 use crate::layout_graph::{
     StepPaint,
     geometry::{go_max, go_min},
 };
 use crate::limits::{WorkError, WorkGuard};
 use crate::node_shape::{PortShape, step_wedge_width};
-use crate::quality::labels::overlaps;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

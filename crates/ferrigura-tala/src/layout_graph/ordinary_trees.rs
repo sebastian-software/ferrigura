@@ -10,7 +10,7 @@ use super::{Direction, LayoutGraph, Shape};
 use crate::limits::{Cancellation, MAX_PLACE_TREES_WORK_UNITS, WorkError, WorkGuard};
 use crate::route_output::Anchor;
 use crate::{Error, Point};
-use crate::{geometry::Box, quality::labels::overlaps};
+use crate::{geometry::Box, layout_graph::geometry::boxes_overlap as overlaps};
 
 pub(super) mod proof;
 #[cfg(test)]

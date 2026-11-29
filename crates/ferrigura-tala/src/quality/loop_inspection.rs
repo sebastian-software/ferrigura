@@ -9,11 +9,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::inspection::enters;
-use super::labels::{covers, is_descendant, overlaps};
+use super::labels::is_descendant;
 use super::routes::classify_crossing;
 use super::{
     Box, EVALUATION_LIMIT, EvaluationError, PositionedEdge, PositionedGraph, Work, validate,
 };
+use crate::layout_graph::geometry::{box_covers as covers, boxes_overlap as overlaps};
 
 const MAX_COLLISION_PAIRS: usize = 4_096;
 

@@ -14,6 +14,8 @@ use crate::layout_graph::{Label, LayoutGraph, geometry::box_overlaps_line};
 use crate::node_shape::PortShape;
 use crate::{Error, Point};
 
+use crate::layout_graph::geometry::box_covers as covers;
+
 use super::{Box, LabelWork, PADDING, is_descendant_of, overlaps};
 
 #[derive(Clone, Copy)]
@@ -367,13 +369,6 @@ impl Obstacles<'_> {
         }
         Ok(score)
     }
-}
-
-fn covers(outer: Box, inner: Box) -> bool {
-    inner.x >= outer.x
-        && inner.y >= outer.y
-        && inner.right() <= outer.right()
-        && inner.bottom() <= outer.bottom()
 }
 
 fn pad(body: Box, clearance: f64) -> Box {

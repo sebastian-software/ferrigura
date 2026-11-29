@@ -78,6 +78,14 @@ pub(crate) fn boxes_overlap(first: Box, second: Box, padding: f64) -> bool {
     first.y < second.bottom() + padding && second.y < first.bottom() + padding
 }
 
+/// Checks containment including shared box boundaries.
+pub(crate) fn box_covers(outer: Box, inner: Box) -> bool {
+    inner.x >= outer.x
+        && inner.y >= outer.y
+        && inner.right() <= outer.right()
+        && inner.bottom() <= outer.bottom()
+}
+
 /// Shortest Euclidean distance between the closed axis intervals of two boxes.
 pub(crate) fn bounds_distance([x, y]: Bounds, [u, v]: Bounds) -> f64 {
     let x_gap = interval_gap(x, u);

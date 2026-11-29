@@ -6,10 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::geometry::Box;
 use crate::label_geometry::PADDING;
+use crate::layout_graph::geometry::{
+    box_covers as covers, box_overlaps_line, boxes_overlap as overlaps,
+};
 use crate::layout_graph::source_views::source_label_route_length;
 use crate::limits::Cancellation;
-use crate::quality::labels::{covers, overlaps};
-use crate::quality::routes::box_crosses_line;
 use crate::route_output::{Anchor, RoutedLabel, guarded_route_length};
 use crate::{Error, Point};
 
@@ -459,7 +460,7 @@ impl Search<'_, '_, '_> {
                 self.work.add(1)?;
                 for pair in route.windows(2) {
                     self.work.add(1)?;
-                    *count += u32::from(box_crosses_line(body, pair[0], pair[1], padding));
+                    *count += u32::from(box_overlaps_line(body, pair[0], pair[1], padding));
                 }
             }
         }

@@ -4,16 +4,13 @@
 use std::collections::HashSet;
 
 use super::{GraphArena, ViewId};
+use crate::geometry::Box;
 use crate::layout_graph::PackingDecoration;
+use crate::layout_graph::geometry::{
+    box_covers as covers, box_overlaps_line, boxes_overlap as overlaps,
+};
 use crate::limits::Cancellation;
 use crate::{Error, Point};
-use crate::{
-    geometry::Box,
-    quality::{
-        labels::{covers, overlaps},
-        routes::box_crosses_line,
-    },
-};
 use crate::{
     label_geometry::PADDING,
     labeling::{LabelWork, MAX_WORK},
@@ -277,7 +274,7 @@ impl LabelPlacement<'_> {
             work.add(1)?;
             for leg in self.route(slot).windows(2) {
                 work.add(1)?;
-                count += usize::from(box_crosses_line(body, leg[0], leg[1], padding));
+                count += usize::from(box_overlaps_line(body, leg[0], leg[1], padding));
             }
         }
         Ok(count)

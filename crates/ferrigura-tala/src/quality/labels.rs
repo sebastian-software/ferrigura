@@ -2,9 +2,12 @@
 // Source: D2 b463ea5, internal/quality/labels.go and
 // internal/labeling/placement.go.
 
-use super::routes::{SharedSegments, box_crosses_line, shared_segment_boxes};
+use super::routes::{SharedSegments, shared_segment_boxes};
 use super::{
     Box, EvaluationError, LABEL_PADDING, PositionedEdge, PositionedGraph, PositionedNode, Work,
+};
+use crate::layout_graph::geometry::{
+    box_covers as covers, box_overlaps_line, boxes_overlap as overlaps,
 };
 
 pub(super) fn score(
@@ -177,7 +180,7 @@ fn edge_count(
         if Some(index) != except {
             for points in edge.points.windows(2) {
                 work.step()?;
-                count += u32::from(box_crosses_line(bounds, points[0], points[1], padding));
+                count += u32::from(box_overlaps_line(bounds, points[0], points[1], padding));
             }
         }
     }
@@ -220,15 +223,4 @@ fn node_overlap_area(
         }
     }
     Ok(area)
-}
-
-pub(crate) fn overlaps(first: Box, second: Box, padding: f64) -> bool {
-    crate::layout_graph::geometry::boxes_overlap(first, second, padding)
-}
-
-pub(crate) fn covers(outer: Box, inner: Box) -> bool {
-    inner.x >= outer.x
-        && inner.y >= outer.y
-        && inner.right() <= outer.right()
-        && inner.bottom() <= outer.bottom()
 }
