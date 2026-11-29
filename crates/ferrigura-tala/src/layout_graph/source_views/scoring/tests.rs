@@ -267,3 +267,77 @@ fn source_endpoint_captions_follow_go_utf8_byte_threshold_through_cloning() {
             .has_large_caption()
     );
 }
+
+#[test]
+fn source_positioned_graph_edge_cost_matches_go_cold_cached_and_signal() {
+    use super::positioned::tests::positioned_input;
+    type Row = (usize, String, String, String, usize, usize, usize);
+    let oracle: Vec<Row> = serde_json::from_str(if cfg!(target_arch = "aarch64") {
+        include_str!("testdata/graph-arm64.json")
+    } else {
+        include_str!("testdata/graph-amd64.json")
+    })
+    .unwrap();
+    let mut mismatches = Vec::new();
+    for (case, expected, turn, crossing, cold, next, warm) in oracle {
+        let (mut arena, options) = positioned_input(case);
+        let root = arena.root();
+        let key = arena.source_edge_length_state(root, options);
+        let expected = u64::from_str_radix(&expected, 16).unwrap();
+        let calls = Cell::new(0);
+        let track = || {
+            calls.set(calls.get() + 1);
+            None
+        };
+        for (label, checks) in [("cold", cold), ("next", next), ("warm", warm)] {
+            calls.set(0);
+            let actual = arena
+                .source_edge_length(root, options, Cancellation::Poll(&track))
+                .unwrap();
+            if (actual.to_bits(), calls.get()) != (expected, checks) {
+                mismatches.push(format!(
+                    "graph {case} {label}: ({:016x}, {}), expected ({expected:016x}, {checks})",
+                    actual.to_bits(),
+                    calls.get()
+                ));
+            }
+        }
+        let costs = arena.view(root).routing_costs;
+        assert_eq!(format!("{:016x}", costs.turn.to_bits()), turn, "{case}");
+        assert_eq!(
+            format!("{:016x}", costs.crossing.to_bits()),
+            crossing,
+            "{case}"
+        );
+        if key != 0 {
+            assert_eq!(
+                arena.view(root).edge_length_cache[&key].to_bits(),
+                expected,
+                "{case}"
+            );
+        }
+        let (mut arena, options) = positioned_input(case);
+        let value = arena
+            .source_edge_length(root, options, Cancellation::Signal(&|| None))
+            .unwrap();
+        assert_eq!(value.to_bits(), expected, "{case} signal");
+        for stop in [1, cold / 2, cold - 1, cold] {
+            let (mut arena, options) = positioned_input(case);
+            calls.set(0);
+            let cancel = || {
+                calls.set(calls.get() + 1);
+                (calls.get() == stop).then_some(CancelReason::Cancelled)
+            };
+            let error = arena
+                .source_edge_length(root, options, Cancellation::Poll(&cancel))
+                .unwrap_err();
+            assert_eq!(
+                error.kind,
+                WorkErrorKind::Cancelled(CancelReason::Cancelled)
+            );
+            assert_eq!(calls.get(), stop);
+            assert!(arena.view(root).edge_length_cache.is_empty());
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}

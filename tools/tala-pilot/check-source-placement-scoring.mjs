@@ -12,7 +12,7 @@ const oracle = new URL(
 const observed = await observeSourceTest(process.argv[2], {
   observer: 'trace-source-placement-scoring-test.go.txt',
   packageName: 'placementcost',
-  testPattern: '^Test(PilotSourcePlacementScor(eState|ingGeometry)|PilotSourcePrepareNodeEdgeLength|PilotSourceSizelessEdgeLength|PilotSourceColumnCrossings|PilotSourceEndpointCaptionByteLength|PilotSourcePositionedNodeEdgeLength|ColumnCrossingCostCanceledDuringPairScan|CountLabeledEdgePairsMatchesMapCount|PlacementEdgeLengthStateMatchesHashFNV|GraphEdgeCrossings.*)$',
+  testPattern: '^Test(PilotSourcePlacementScor(eState|ingGeometry)|PilotSourcePrepareNodeEdgeLength|PilotSourceSizelessEdgeLength|PilotSourceColumnCrossings|PilotSourceEndpointCaptionByteLength|PilotSourcePositionedNodeEdgeLength|PilotSourcePositionedEdgeLength|ColumnCrossingCostCanceledDuringPairScan|CountLabeledEdgePairsMatchesMapCount|PlacementEdgeLengthStateMatchesHashFNV|GraphEdgeCrossings.*)$',
 });
 const records = (name) => {
   const prefix = `TALA_SOURCE_SCORE_${name} `;
@@ -51,6 +51,13 @@ const positionedFixture = new URL(
   import.meta.url,
 );
 assert.deepEqual(positioned, JSON.parse(await readFile(positionedFixture, 'utf8')));
+const graph = records('GRAPH').map((line) => JSON.parse(line));
+const graphFixture = new URL(
+  `../../crates/ferrigura-tala/src/layout_graph/source_views/scoring/testdata/graph-${arch}.json`,
+  import.meta.url,
+);
+assert.deepEqual(graph, JSON.parse(await readFile(graphFixture, 'utf8')));
+console.log(`Go matched ${graph.length} positioned graph costs, including memo state and cancellation.`);
 console.log(`Go matched ${positioned.length} live positioned node costs and cancellation counts.`);
 console.log(`Go matched ${terminalText.length} terminal caption byte thresholds.`);
 console.log(`Go matched ${columns.length} positioned column-crossing trials.`);

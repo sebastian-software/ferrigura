@@ -87,6 +87,62 @@ impl GraphArena {
         }
     }
 
+    pub(crate) fn source_edge_length(
+        &mut self,
+        view: ViewId,
+        options: SourceEdgeLengthOptions<'_>,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, WorkError> {
+        if !options.include_node_sizes {
+            return self.source_sizeless_edge_length(view, options, cancellation);
+        }
+        let cell_size = self.view(view).cell_size;
+        let mut symmetry =
+            SourceSymmetryWorkspace::new(matches!(cancellation, Cancellation::Signal(_)));
+        self.source_edge_length_with_terms(view, options, cancellation, |arena, node, poll| {
+            let length = arena.source_node_edge_length(node, options, cancellation)?;
+            let columns =
+                arena.source_column_crossing_cost(node, options.abductions, cancellation)?;
+            let symmetry = arena.source_node_symmetry_polled(
+                node,
+                options.abductions,
+                true,
+                poll,
+                &mut symmetry,
+            )?;
+            Ok(arena.source_placement_term(node, length + columns, symmetry, cell_size))
+        })
+    }
+
+    pub(super) fn source_swap_node_cost(
+        &mut self,
+        node: usize,
+        cell_size: f64,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, WorkError> {
+        let options = SourceEdgeLengthOptions::POSITIONED;
+        let value = self.source_node_edge_length(node, options, cancellation)?;
+        let columns = self.source_column_crossing_cost(node, None, cancellation)?;
+        let symmetry = self.source_node_symmetry(node, None, cancellation)?;
+        Ok(self.source_placement_term(node, value + columns, symmetry, cell_size))
+    }
+
+    fn source_placement_term(
+        &self,
+        node: usize,
+        length_and_columns: f64,
+        symmetry: f64,
+        cell_size: f64,
+    ) -> f64 {
+        let incidence = self.ordered_graph.nodes[node].incident_edges.len();
+        let count = u32::try_from(incidence).expect("bounded source incidence");
+        source_mul_add(
+            -(symmetry * cell_size),
+            f64::from(count),
+            length_and_columns,
+        )
+    }
+
     pub(crate) fn source_sizeless_edge_length(
         &mut self,
         view: ViewId,

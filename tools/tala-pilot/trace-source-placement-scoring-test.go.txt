@@ -546,3 +546,50 @@ func TestPilotSourcePositionedNodeEdgeLength(t *testing.T) {
 		}
 	}
 }
+
+func TestPilotSourcePositionedEdgeLength(t *testing.T) {
+	previous := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(previous)
+	float := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	for i := 0; i < 22; i++ {
+		graph, options := ferriguraSourcePositionedScore(i)
+		counter := &ferriguraSourceScorePoll{Context: context.Background()}
+		score, err := EdgeLength(counter, graph, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cold := counter.checks
+		costs := graph.RoutingCosts()
+		counter.checks = 0
+		repeat, err := EdgeLength(counter, graph, options)
+		if err != nil || repeat != score {
+			t.Fatalf("fixture %d: repeat %v %v", i, repeat, err)
+		}
+		next := counter.checks
+		counter.checks = 0
+		warm, err := EdgeLength(counter, graph, options)
+		if err != nil || warm != score {
+			t.Fatalf("fixture %d: warm %v %v", i, warm, err)
+		}
+		established := counter.checks
+		for _, stop := range []int{1, cold / 2, cold - 1, cold} {
+			if stop <= 0 {
+				continue
+			}
+			fresh, opts := ferriguraSourcePositionedScore(i)
+			p := &ferriguraSourceScorePoll{Context: context.Background(), stop: stop}
+			value, err := EdgeLength(p, fresh, opts)
+			if err == nil || value != 0 || p.checks != stop {
+				t.Fatalf("fixture %d stop %d: %v %v at %d", i, stop, value, err, p.checks)
+			}
+		}
+		separate, opts := ferriguraSourcePositionedScore(i)
+		ctx, cancel := context.WithCancel(context.Background())
+		signal, err := EdgeLength(ctx, separate, opts)
+		cancel()
+		if err != nil || math.Float64bits(signal) != math.Float64bits(score) {
+			t.Fatalf("fixture %d signal %v %v", i, signal, err)
+		}
+		fmt.Printf("TALA_SOURCE_SCORE_GRAPH [%d,%q,%q,%q,%d,%d,%d]\n", i, float(score), float(costs.Turn), float(costs.Crossing), cold, next, established)
+	}
+}

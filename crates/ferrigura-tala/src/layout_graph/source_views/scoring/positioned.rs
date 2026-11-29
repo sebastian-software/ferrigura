@@ -424,4 +424,4 @@ fn point_distance(first: Point, second: Point) -> f64 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
