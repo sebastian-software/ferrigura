@@ -422,6 +422,12 @@
   "internal/layoutgraph/node_test.go#TestMoveNodeAbsSuperNested": [
     "layout_graph::cluster_workspace::cleanup::movement_tests::nested_container_movement_descends_through_both_cluster_vessels"
   ],
+  "internal/layoutgraph/node_graph_ownership_test.go#TestSnapshotNodeGraphOwnershipCancellationIsReadOnly": [
+    "layout_graph::source_views::snapshot::ownership::tests::cancellation_during_owner_capture_leaves_every_owner_in_place"
+  ],
+  "internal/layoutgraph/node_graph_ownership_test.go#TestSnapshotNodeGraphOwnershipCoversRuntimeTopology": [
+    "layout_graph::source_views::snapshot::ownership::tests::captures_exact_owner_for_every_runtime_topology_reference"
+  ],
   "internal/layoutgraph/node_test.go#TestMoveNodeWithChildrenSupportsFractionalOffsets": [
     "layout_graph::body_movement::tests::relative_movement_preserves_fractional_offsets_on_parent_and_child",
     "layout_graph::source_views::node_motion::tests::source_move_preserves_fractional_offsets_for_parent_and_child"

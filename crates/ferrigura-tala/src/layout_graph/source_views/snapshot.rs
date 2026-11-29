@@ -9,6 +9,8 @@ use crate::layout_graph::{MAX_EDGES, MAX_NODES};
 use crate::limits::{WorkError, WorkGuard};
 
 mod geometry;
+mod ownership;
+pub(crate) use ownership::NodeGraphOwnershipSnapshot;
 mod rollback;
 
 #[cfg(test)]
@@ -328,6 +330,9 @@ impl GraphArena {
                 objects.node(node.parent, work)?;
                 for &near in &state.nears {
                     objects.node(Some(near), work)?;
+                }
+                for &neighbor in state.long_distance_neighbors.keys() {
+                    objects.node(Some(neighbor), work)?;
                 }
                 for &edge in &node.incident_edges {
                     objects.edge(Some(edge), work)?;

@@ -394,6 +394,7 @@ impl CloneProjection<'_> {
         let mut state = self.source.node_state[source].clone();
         state.graph = (!detached).then_some(self.target.root());
         state.nears.clear();
+        state.long_distance_neighbors.clear();
         state.cluster = None;
         state.sequence = None;
         state.hierarchy = None;

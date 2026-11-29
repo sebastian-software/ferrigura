@@ -33,7 +33,7 @@ mod placement_nears;
 pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};
 mod preflight;
 mod snapshot;
-pub(crate) use snapshot::SnapshotError;
+pub(crate) use snapshot::{NodeGraphOwnershipSnapshot, SnapshotError};
 mod ancestry;
 mod scope_order;
 mod split;
@@ -71,6 +71,7 @@ pub(crate) struct NodeState {
     pub(crate) separate_loop_corners: bool,
     pub(crate) font_size: Option<i32>,
     pub(crate) nears: HashSet<usize>,
+    pub(crate) long_distance_neighbors: HashMap<usize, LongDistanceNeighborRequirements>,
     pub(crate) cluster: Option<ClusterId>,
     pub(crate) sequence: Option<SequenceId>,
     pub(crate) hierarchy: Option<HierarchyId>,
@@ -87,6 +88,13 @@ pub(crate) struct NodeState {
     pub(crate) is_sequence_step: bool,
     pub(crate) invisible: bool,
     pub(crate) step_paint: Option<StepPaint>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct LongDistanceNeighborRequirements {
+    pub(crate) edge_count: usize,
+    pub(crate) max_width: i64,
+    pub(crate) max_height: i64,
 }
 
 #[derive(Default)]

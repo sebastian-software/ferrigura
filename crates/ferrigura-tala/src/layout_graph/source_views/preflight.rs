@@ -242,6 +242,9 @@ impl Inventory<'_, '_> {
                     for &near in &state.nears {
                         self.record(Record::Node(near))?;
                     }
+                    for &neighbor in state.long_distance_neighbors.keys() {
+                        self.record(Record::Node(neighbor))?;
+                    }
                     if let Some(cluster) = state.cluster {
                         self.record(Record::Cluster(cluster.0))?;
                     }

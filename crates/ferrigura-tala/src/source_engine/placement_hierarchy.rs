@@ -13,8 +13,8 @@ use crate::layout_graph::{
     HerdSide, LayoutGraph,
     source_views::{
         AssignHerdsError, AssignNearsError, DetachNearsError, GraphArena,
-        NodeGraphOwnershipJournal, PlacementNearJournal, SourceEdgeAbduction, SplitError,
-        SplitOptions, ViewId,
+        NodeGraphOwnershipJournal, NodeGraphOwnershipSnapshot, PlacementNearJournal, SnapshotError,
+        SourceEdgeAbduction, SplitError, SplitOptions, ViewId,
     },
 };
 use crate::limits::{CancelReason, Cancellation};
@@ -61,6 +61,7 @@ pub(crate) enum VisitError {
     AssignNears(AssignNearsError),
     AssignHerds(AssignHerdsError),
     DetachNears(DetachNearsError),
+    Ownership(SnapshotError),
     Split(SplitError),
     Continuation(Error),
 }
@@ -72,6 +73,7 @@ impl VisitError {
             Self::AssignNears(error) => error.into_layout_error(),
             Self::AssignHerds(error) => error.into_layout_error(),
             Self::DetachNears(error) => error.into_layout_error(),
+            Self::Ownership(error) => error.into_layout_error(),
             Self::Split(error) => error.into_layout_error(),
             Self::Continuation(error) => error,
         }
@@ -95,16 +97,41 @@ pub(crate) fn visit_child_views(
     ) -> Result<(), Error>,
 ) -> Result<(), VisitError> {
     arena.with_common_uncle_siblings(source, |arena| {
-        visit(
+        let snapshot = arena
+            .snapshot_node_graph_ownership(source, cancellation)
+            .map_err(VisitError::Ownership)?;
+        let mut transaction = RootOwnership {
             arena,
+            snapshot: Some(snapshot),
+        };
+        visit(
+            transaction.arena,
             source,
             None,
             &[],
             cancellation,
             &mut observe,
             &mut continue_placement,
-        )
+        )?;
+        transaction.arena.set_node_owners(source, source);
+        transaction.arena.compute_cell_size(source);
+        transaction.arena.view_mut(source).routing_costs.turn = 0.0;
+        transaction.snapshot = None;
+        Ok(())
     })
+}
+
+struct RootOwnership<'a> {
+    arena: &'a mut GraphArena,
+    snapshot: Option<NodeGraphOwnershipSnapshot>,
+}
+
+impl Drop for RootOwnership<'_> {
+    fn drop(&mut self) {
+        if let Some(snapshot) = self.snapshot.take() {
+            snapshot.restore(self.arena);
+        }
+    }
 }
 
 fn visit(
@@ -585,6 +612,7 @@ pub fn placement_child_views_checkpoints(
             | VisitError::AssignNears(AssignNearsError::Work(error))
             | VisitError::AssignHerds(AssignHerdsError::Cancelled(error))
             | VisitError::DetachNears(DetachNearsError::Work(error))
+            | VisitError::Ownership(SnapshotError::Work(error))
             | VisitError::Split(SplitError::Work(error)),
         ) => Some(error.to_string()),
         Err(error) => return Err(error.into_layout_error()),
@@ -624,11 +652,16 @@ mod tests {
             .map(|node| node.incident_edges.clone())
             .collect();
 
+        let rebound = Cell::new(false);
         let error = visit_child_views(
             &mut arena,
             root,
-            Cancellation::Poll(&|| Some(CancelReason::Cancelled)),
-            |_, _, _| {},
+            Cancellation::Poll(&|| rebound.get().then_some(CancelReason::Cancelled)),
+            |_, _, boundary| {
+                if let Boundary::EdgesAbducted(..) = boundary {
+                    rebound.set(true);
+                }
+            },
             |_, _, _| Ok(()),
         )
         .unwrap_err();
