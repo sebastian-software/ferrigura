@@ -521,7 +521,7 @@ fn collapsed_cluster_graph() -> TestFixture {
 
 fn source_cluster_links(edge_count: usize) -> Vec<Option<crate::sizeless::ClusterLink>> {
     use crate::Point;
-    use crate::layout_graph::leaf_clusters::Arrangement;
+    use crate::layout_graph::Arrangement;
     use crate::sizeless::ClusterLink;
     let native_edges = [0, 3, 7, 11];
     let mut links = vec![None; edge_count];

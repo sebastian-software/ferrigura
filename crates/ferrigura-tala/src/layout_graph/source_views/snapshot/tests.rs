@@ -520,7 +520,7 @@ fn source_topology_snapshot_tracks_shared_herd_pair_nodes_and_restores_the_recor
 #[test]
 fn source_geometry_snapshot_rolls_back_bodies_routes_and_policy_only() {
     use crate::Error;
-    use crate::layout_graph::leaf_clusters::Arrangement;
+    use crate::layout_graph::Arrangement;
 
     for panic in [false, true] {
         let mut arena = fixture(5);

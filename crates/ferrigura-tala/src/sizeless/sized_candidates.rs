@@ -197,7 +197,7 @@ struct SizedOptimizer {
 fn vessel_arrangements(
     size: usize,
     links: &[Option<super::ClusterLink>],
-) -> Result<Vec<Option<crate::layout_graph::leaf_clusters::Arrangement>>, Error> {
+) -> Result<Vec<Option<crate::layout_graph::Arrangement>>, Error> {
     if links.is_empty() {
         return Ok(Vec::new());
     }

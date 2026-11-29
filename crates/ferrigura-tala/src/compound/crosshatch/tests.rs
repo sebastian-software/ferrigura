@@ -4,8 +4,8 @@
 use std::cell::Cell;
 
 use super::*;
+use crate::layout_graph::Arrangement;
 use crate::limits::CancelReason;
-use crate::ovg_seed::flat_search::ClusterArrangement;
 use crate::{Edge, Graph, Node};
 
 struct Fixture {
@@ -66,8 +66,8 @@ impl Fixture {
         ];
         let groups = [RoutingCluster {
             members: vec![0, 1],
-            arrangement: ClusterArrangement::Row,
-            desired: ClusterArrangement::Row,
+            arrangement: Arrangement::Row,
+            desired: Arrangement::Row,
         }];
         Self {
             graph,

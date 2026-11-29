@@ -21,7 +21,18 @@ struct Rank {
     below_center: f64,
 }
 
-type Overhangs = HashMap<TreeId, Overhang>;
+#[derive(Default)]
+struct Overhangs(HashMap<TreeId, Overhang>);
+
+impl Overhangs {
+    fn at(&self, tree: TreeId) -> Overhang {
+        self.0.get(&tree).copied().unwrap_or_default()
+    }
+
+    fn insert(&mut self, tree: TreeId, overhang: Overhang) {
+        self.0.insert(tree, overhang);
+    }
+}
 
 impl Preprocessing<'_, '_, '_> {
     pub(super) fn construct_to_orientation(
@@ -61,7 +72,7 @@ impl Preprocessing<'_, '_, '_> {
 
     fn layout_tree(&mut self, tree: TreeId) -> Result<(), Error> {
         let levels = self.levels_by_depth(tree)?;
-        let mut overhangs = Overhangs::new();
+        let mut overhangs = Overhangs::default();
         let mut ranks = Vec::with_capacity(levels.len());
         for level in &levels {
             let mut rank = Rank::default();
@@ -143,7 +154,7 @@ impl Preprocessing<'_, '_, '_> {
                         go_max(0.0, pitch - (prior_width + width) / 2.0 - SIBLING_SPACING);
                 }
             }
-            let overhang = get_overhang(overhangs, member);
+            let overhang = overhangs.at(member);
             next_position += overhang.left;
             let count = self.tree(member).children.len();
             if count == 0 {
@@ -309,7 +320,7 @@ impl Preprocessing<'_, '_, '_> {
         right: bool,
     ) -> Result<f64, Error> {
         let x = self.point(self.tree(tree).node)?.x;
-        let overhang = get_overhang(overhangs, tree);
+        let overhang = overhangs.at(tree);
         Ok(if right {
             x + self.tree_dimensions(tree)[0] + overhang.right
         } else {
@@ -329,8 +340,4 @@ impl Preprocessing<'_, '_, '_> {
         }
         self.check()
     }
-}
-
-fn get_overhang(overhangs: &Overhangs, tree: TreeId) -> Overhang {
-    overhangs.get(&tree).copied().unwrap_or_default()
 }

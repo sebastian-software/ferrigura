@@ -4,8 +4,7 @@
 use super::*;
 use crate::go_rand::GoRand;
 use crate::layout_graph::{
-    Label,
-    leaf_clusters::Arrangement,
+    Arrangement, Label,
     source_views::{ClusterId, ClusterView, SequenceId, SequenceView},
 };
 use std::boxed::Box;

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 use super::{GraphArena, SourceEdgeAbduction, ViewId};
 use crate::Error;
-use crate::layout_graph::{HerdSide, leaf_clusters::Arrangement};
+use crate::layout_graph::{Arrangement, HerdSide};
 use crate::limits::{Cancellation, WorkError, WorkErrorKind};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

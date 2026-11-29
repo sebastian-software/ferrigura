@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use serde::{Deserialize, Serialize};
 
 use super::{GraphArena, SourceRouteGuard, ViewId};
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::layout_graph::source_views::{
     ClusterId, ClusterView, EdgeEndpointLabels, EdgeRouteMetadata, HierarchyId, HierarchyView,
     RoutingCosts, SequenceId, SequenceView, SourceEdgeAbduction,

@@ -7,7 +7,7 @@ use super::{
     BASICALLY_INFINITY, Box, Error, Orientation, Point, RouteScan, RouteWork, WeightedHistory,
     WeightedRouter, point_key,
 };
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::ovg_seed::D2ShapeKind;
 
 pub(super) struct RouteEndpoints {

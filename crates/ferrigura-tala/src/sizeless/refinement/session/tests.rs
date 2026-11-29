@@ -145,7 +145,7 @@ fn moving_or_resizing_nonincident_obstacles_invalidates_live_graph_terms() {
 #[test]
 fn placement_memo_survives_sessions_and_preserves_the_source_graph_key() {
     use crate::Point;
-    use crate::layout_graph::leaf_clusters::Arrangement;
+    use crate::layout_graph::Arrangement;
     use crate::sizeless::sized_cost::clusters::ClusterLink;
 
     let (graph, bodies, order) = graph_with_bodies(

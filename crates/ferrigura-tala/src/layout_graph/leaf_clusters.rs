@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use super::ancestry::{Ownership, guarded_descendant_of};
 use super::tree_preprocess::TreePreprocess;
-use super::{LayoutEdge, LayoutGraph, Shape};
+use super::{Arrangement, LayoutEdge, LayoutGraph, Shape};
 use crate::Error;
 
 const MAX_ESTIMATED_SIZE_RATIO: f64 = 4.0;
@@ -29,22 +29,6 @@ pub(crate) struct LeafCluster {
     pub edges: Vec<usize>,
     pub fixed_size: bool,
     pub skipped_square_trials: usize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, Serialize)]
-pub enum Arrangement {
-    Row,
-    Column,
-}
-
-impl Arrangement {
-    pub(crate) const fn vessel_flow_preference(self) -> (i32, f64) {
-        let compass = match self {
-            Self::Row => 4,
-            Self::Column => 2,
-        };
-        (compass, 0.2)
-    }
 }
 
 #[derive(Debug, PartialEq, Serialize)]

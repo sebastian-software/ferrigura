@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::{ClusterId, GraphArena, HerdAssignment, HerdId, PlacementCostSnapshot, ViewId};
-use crate::layout_graph::{MAX_NODES, leaf_clusters::Arrangement};
+use crate::layout_graph::{Arrangement, MAX_NODES};
 use crate::limits::{OptimizationError, OptimizationWorkGuard};
 use crate::{Error, Point};
 

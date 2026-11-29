@@ -12,8 +12,7 @@ use crate::layout_graph::source_views::route_stage::{
     route_component::RoutedComponent,
 };
 use crate::layout_graph::{
-    LayoutGraph,
-    leaf_clusters::Arrangement,
+    Arrangement, LayoutGraph,
     source_clusters::stage::add_clusters,
     source_hierarchy::{Discovery, preprocess_hierarchies},
     source_sequences::add_sequences,

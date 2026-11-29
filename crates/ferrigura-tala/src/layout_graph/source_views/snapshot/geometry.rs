@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use super::rollback::{copy_slice, stage};
 use super::slots::SnapshotSlots;
 use super::{ClusterId, GraphArena, SnapshotError, TreeId, ViewId};
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::layout_graph::source_views::{
     Direction,
     route_stage::{EdgeGeometryValues, EdgeMutation},

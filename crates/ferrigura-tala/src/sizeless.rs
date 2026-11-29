@@ -15,7 +15,7 @@ use crate::initialize::{
     Cell, Grid, GridDirection, GridDirections, Neighbor, edge_cost, initialize_for_seed,
     near_distance, placement_adjacency, preferred_direction,
 };
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::{Error, Graph};
 
 mod compaction;

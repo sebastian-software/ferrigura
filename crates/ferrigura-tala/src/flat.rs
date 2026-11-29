@@ -1031,7 +1031,7 @@ pub(crate) fn balance_shape_ports(
     texts: &[PositionedText],
     clusters: (
         &[Option<usize>],
-        &[Option<crate::layout_graph::leaf_clusters::Arrangement>],
+        &[Option<crate::layout_graph::Arrangement>],
     ),
 ) -> Result<(), Error> {
     let mut containers = vec![false; obstacles.nodes.len()];

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use super::super::ClusterId;
 use super::{Error, GraphArena, SourceRouteGuard, ViewId};
 use crate::Point;
-use crate::layout_graph::{geometry::segment_intersects_box, leaf_clusters::Arrangement};
+use crate::layout_graph::{Arrangement, geometry::segment_intersects_box};
 use crate::limits::Cancellation;
 
 pub(super) const STAGE: &str = "FixClusterEdgeBranching";

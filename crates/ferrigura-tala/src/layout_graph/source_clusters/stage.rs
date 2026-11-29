@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::super::{
-    leaf_clusters::Arrangement,
+    Arrangement,
     source_views::{
         ClusterView, GraphArena, SnapshotError, ViewId,
         cluster_discovery::{ClusterDiscovery, adjacent, charge_sort, guarded_ancestor, step},

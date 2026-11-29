@@ -22,6 +22,8 @@ const FIRST_SPILL_ID: i64 = 1 << 32;
 const LABEL_PADDING: f64 = 5.0;
 
 mod ancestry;
+mod arrangement;
+pub use arrangement::Arrangement;
 pub(crate) mod body_movement;
 mod compound_placement;
 pub(crate) use compound_placement::orientation::OrientationTrial;

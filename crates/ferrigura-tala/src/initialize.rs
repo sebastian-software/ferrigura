@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::stress_initialize::distance_positions;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, valid_dimension};
 

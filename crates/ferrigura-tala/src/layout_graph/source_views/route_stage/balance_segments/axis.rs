@@ -2,8 +2,8 @@
 // Source: D2 b463ea5, internal/routing/{postprocess,balance_route_guard}.go.
 
 use super::*;
+use crate::layout_graph::Arrangement;
 use crate::layout_graph::geometry::{go_max, go_min};
-use crate::layout_graph::leaf_clusters::Arrangement;
 
 mod bounds;
 

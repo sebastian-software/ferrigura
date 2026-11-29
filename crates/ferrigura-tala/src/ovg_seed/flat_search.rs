@@ -34,7 +34,7 @@ mod flavors;
 mod flight;
 mod frames;
 pub(crate) use cluster_branching::{BranchTopology, fix_cluster_edge_branching};
-pub use cluster_search::{ClusterArrangement, RoutingCluster};
+pub use cluster_search::RoutingCluster;
 use cluster_search::{ClusterLookup, ClusterPolicy};
 pub use flavors::{FixedLoop, Flavor, FlavorRoutes, RouteChoice, RouteStrategy, order_routes};
 pub(crate) use flavors::{FixedPath, segment_intersection};

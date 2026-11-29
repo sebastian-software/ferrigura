@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::{ClusterId, GraphArena, HerdId, HerdOrientation, ViewId};
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 
 #[cfg(test)]
 mod tests;

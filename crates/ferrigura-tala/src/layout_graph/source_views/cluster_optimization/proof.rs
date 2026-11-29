@@ -8,7 +8,7 @@ use super::super::{
     ClusterId, ClusterView, GraphArena, SourceEdgeAbduction,
     combine::proof::CombineSubgraphScenario,
 };
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::limits::{CancelReason, Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point};
 

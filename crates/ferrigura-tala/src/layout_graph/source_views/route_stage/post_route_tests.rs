@@ -9,7 +9,7 @@ use std::{
 use super::*;
 use crate::Point;
 use crate::layout_graph::{
-    leaf_clusters::Arrangement,
+    Arrangement,
     source_views::{ClusterId, ClusterView, RoutingCosts, tests::arena},
 };
 use crate::limits::CancelReason;

@@ -14,7 +14,7 @@ use crate::layout_graph::source_views::{
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkGuard};
 use crate::{
     Point,
-    layout_graph::{Label, LayoutEdge, LayoutGraph, LayoutNode, Shape, leaf_clusters::Arrangement},
+    layout_graph::{Arrangement, Label, LayoutEdge, LayoutGraph, LayoutNode, Shape},
 };
 
 const STAGE: &str = "DeserializeGraph";

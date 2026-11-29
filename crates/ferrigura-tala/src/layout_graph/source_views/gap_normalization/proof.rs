@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use serde::{Deserialize, Serialize};
 
 use super::{CompactionAxis, GapDirection, GapReduction, GraphArena, body};
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::layout_graph::source_views::{
     ClusterId, ClusterView, RoutingCosts, SequenceId, SequenceView,
     combine::proof::CombineSubgraphScenario,

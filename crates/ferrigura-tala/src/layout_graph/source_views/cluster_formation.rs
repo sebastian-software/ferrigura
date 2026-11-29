@@ -7,7 +7,7 @@ use super::{
     ClusterId, ClusterView, Endpoint, GraphArena, NodeState, SourceEdgeAbduction, ViewId,
     nested_geometry::cluster_dimensions,
 };
-use crate::layout_graph::{LayoutNode, Shape, leaf_clusters::Arrangement};
+use crate::layout_graph::{Arrangement, LayoutNode, Shape};
 use crate::limits::{WorkError, WorkGuard};
 use crate::{Error, Point, go_sort};
 

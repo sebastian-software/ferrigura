@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use super::{GraphArena, SourceEdgeAbduction, SourceEdgeLengthOptions};
-use crate::layout_graph::{Direction, LayoutEdge, leaf_clusters::Arrangement};
+use crate::layout_graph::{Arrangement, Direction, LayoutEdge};
 use crate::limits::{
     WorkError,
     scoring::{ScoringPoll, poll_slice},

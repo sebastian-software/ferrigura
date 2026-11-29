@@ -4,7 +4,7 @@
 use super::super::{NodeEdgeLengthScorer, NodeScoreOptions, ScoreBound};
 use super::{Edge, EdgeCost, Graph, NodeGeometry, Point, Work, count_score, fixture};
 use crate::go_rand::GoRand;
-use crate::layout_graph::{HerdSide, leaf_clusters::Arrangement};
+use crate::layout_graph::{Arrangement, HerdSide};
 use crate::sizeless::HerdFence;
 use crate::sizeless::sized_cost::clusters::ClusterLink;
 

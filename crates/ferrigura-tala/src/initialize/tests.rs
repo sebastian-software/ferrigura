@@ -60,7 +60,7 @@ fn implicit_direction_prefers_lower_right_only_for_directed_edges() {
 #[test]
 fn nested_vessel_grid_flow_matches_pinned_direction_costs() {
     use super::{GridDirections, Neighbor, edge_cost};
-    use crate::layout_graph::leaf_clusters::Arrangement::{Column, Row};
+    use crate::layout_graph::Arrangement::{Column, Row};
 
     // Scores from a vessel and an adjacent node inside one frame in the
     // pinned placementcost.NodeEdgeLength, with IncludeNodeSizes false.

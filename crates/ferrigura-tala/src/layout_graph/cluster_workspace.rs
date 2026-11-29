@@ -5,8 +5,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
+use super::Arrangement;
 use super::LayoutGraph;
-use super::leaf_clusters::{Arrangement, Endpoint, LeafCluster};
+use super::leaf_clusters::{Endpoint, LeafCluster};
 use super::tree_preprocess::TreePreprocess;
 use crate::go_rand::GoRand;
 use crate::{Error, Point};

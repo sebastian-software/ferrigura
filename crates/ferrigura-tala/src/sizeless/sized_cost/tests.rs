@@ -101,7 +101,7 @@ fn source_common_uncle_scoring_preserves_external_and_unplaced_siblings() {
 #[test]
 fn nested_vessel_keeps_pinned_direction_preference_in_size_aware_scores() {
     use super::{clusters::ClusterLink, node_scorer::NodeScoreOptions};
-    use crate::layout_graph::leaf_clusters::Arrangement::{Column, Row};
+    use crate::layout_graph::Arrangement::{Column, Row};
 
     let link = ClusterLink {
         member: 5,
@@ -154,7 +154,7 @@ fn nested_vessel_keeps_pinned_direction_preference_in_size_aware_scores() {
 #[test]
 fn flow_uses_raw_container_ownership_of_collapsed_members() {
     use super::clusters::ClusterLink;
-    use crate::layout_graph::leaf_clusters::Arrangement::Column;
+    use crate::layout_graph::Arrangement::Column;
 
     let mut scorer = fixture(3, &[true, false]);
     scorer.adjacency[0][1].index = 1;
@@ -181,7 +181,7 @@ fn flow_uses_raw_container_ownership_of_collapsed_members() {
 #[test]
 fn resolved_cluster_members_do_not_vote_as_direct_parallel_label_peers() {
     use super::{clusters::ClusterLink, node_scorer::NodeScoreOptions};
-    use crate::layout_graph::leaf_clusters::Arrangement::Column;
+    use crate::layout_graph::Arrangement::Column;
 
     let mut scorer = fixture(4, &[false; 3]);
     for (index, edge) in scorer.adjacency[0].iter_mut().enumerate() {

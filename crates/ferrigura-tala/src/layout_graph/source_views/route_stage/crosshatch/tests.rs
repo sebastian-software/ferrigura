@@ -5,7 +5,7 @@ use std::cell::Cell;
 
 use super::*;
 use crate::layout_graph::{
-    leaf_clusters::Arrangement,
+    Arrangement,
     source_views::{ClusterId, ClusterView, SourceEdgeAbduction, tests::arena},
 };
 use crate::limits::CancelReason;

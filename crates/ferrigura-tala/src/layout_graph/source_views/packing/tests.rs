@@ -122,7 +122,7 @@ fn source_packing_membership_matches_pinned_go() {
 
 fn geometry_fixture(name: &str) -> GraphArena {
     use super::super::{ClusterId, ClusterView};
-    use crate::layout_graph::leaf_clusters::Arrangement;
+    use crate::layout_graph::Arrangement;
     use crate::ovg_seed::D2ShapeKind;
     let mut arena = arena(8, &[[1, 3], [1, 4], [1, 5], [2, 4], [3, 7], [2, 6]]);
     let view = arena.root();
@@ -317,7 +317,7 @@ fn score_fixture(name: &str) -> (GraphArena, Option<usize>) {
     }
     if grouped {
         use super::super::{ClusterId, ClusterView, SequenceId, SequenceView};
-        use crate::layout_graph::{leaf_clusters::Arrangement, source_sequences::sequence_advance};
+        use crate::layout_graph::{Arrangement, source_sequences::sequence_advance};
         arena.view_mut(view).nodes.truncate(3);
         let origin = arena.node_state[1].top_left.unwrap();
         let sequence = name == "sequence-vessel";

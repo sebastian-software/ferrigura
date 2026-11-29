@@ -7,8 +7,9 @@ use std::collections::HashSet;
 use super::{ClusterId, GraphArena, PlacementCandidate, PlacementTransactionOptions, ViewId};
 use crate::graph_bounds::fixed_bounding_box_values;
 use crate::layout_graph::{
+    Arrangement,
     geometry::{go_max, go_min, interval_gap},
-    leaf_clusters::{Arrangement, NODE_GAP},
+    leaf_clusters::NODE_GAP,
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::quality::Box;

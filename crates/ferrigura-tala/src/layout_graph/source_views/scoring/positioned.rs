@@ -9,9 +9,9 @@ use super::{
     source_mul_add,
 };
 use crate::Point;
+use crate::layout_graph::Arrangement;
 use crate::layout_graph::HerdSide;
 use crate::layout_graph::geometry::{go_max, go_min};
-use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 use crate::quality::Box;
 use crate::sizeless::precision_compare;

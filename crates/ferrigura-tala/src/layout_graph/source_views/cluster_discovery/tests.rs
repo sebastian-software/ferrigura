@@ -188,7 +188,7 @@ fn discovery_excludes_a_container_only_when_its_descendant_edge_is_leaky() {
 
 #[test]
 fn accepted_cluster_updates_ordered_neighbors_including_asymmetric_observers() {
-    use crate::layout_graph::{leaf_clusters::Arrangement, source_views::ClusterView};
+    use crate::layout_graph::{Arrangement, source_views::ClusterView};
 
     let mut graph = arena(5, &[[0, 2], [2, 3], [1, 2]]);
     let view = graph.root();

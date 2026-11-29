@@ -2,10 +2,8 @@
 // Source: D2 b463ea5, internal/routing/{ovg_edge_router,slingshot}.go.
 
 use super::super::slingshot::Orientation;
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::{Error, NodeGeometry};
-
-pub use crate::layout_graph::leaf_clusters::Arrangement as ClusterArrangement;
 
 #[derive(Clone, serde::Deserialize)]
 pub struct RoutingCluster {

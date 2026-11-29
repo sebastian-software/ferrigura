@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::ContainerPaddingScenario;
 use crate::graph_bounds::bounding_box_values;
 use crate::layout_graph::{
-    leaf_clusters::Arrangement,
+    Arrangement,
     source_views::{ClusterId, ClusterView, GraphArena, SequenceId, SequenceView, ViewId},
 };
 use crate::{Error, Point};

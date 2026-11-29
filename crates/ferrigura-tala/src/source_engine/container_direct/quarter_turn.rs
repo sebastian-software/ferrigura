@@ -7,8 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use super::{OrientationContext, OrientationTrial, directed_endpoints, horizontal};
 use crate::graph_bounds::bounding_box_values;
 use crate::layout_graph::{
-    Direction,
-    leaf_clusters::Arrangement,
+    Arrangement, Direction,
     source_views::{
         CandidateRejection, GraphArena, PlacementCandidate, PlacementOperationError,
         PlacementTransactionOptions, ViewId,

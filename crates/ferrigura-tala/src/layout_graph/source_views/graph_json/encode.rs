@@ -5,8 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{GraphJsonError as Error, wire};
 use crate::layout_graph::{
-    Label,
-    leaf_clusters::Arrangement,
+    Arrangement, Label,
     source_views::{
         GraphArena, SourceEdgeAbduction, SourceStyleScalar, TreeId, ViewId, source_anchor_position,
     },

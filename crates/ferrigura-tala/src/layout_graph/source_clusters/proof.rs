@@ -8,8 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::stage::add_clusters;
 use crate::go_rand::GoRand;
 use crate::layout_graph::{
-    LayoutGraph, MAX_EDGES, MAX_NODES,
-    leaf_clusters::Arrangement,
+    Arrangement, LayoutGraph, MAX_EDGES, MAX_NODES,
     source_views::{
         ClusterView, GraphArena, SequenceId, SequenceView, SourceEdgeAbduction,
         cluster_discovery::ClusterDiscovery,

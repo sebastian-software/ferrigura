@@ -9,7 +9,7 @@ use super::{GraphArena, SourceEdgeAbduction, TransposePlan, TransposeRequest, Vi
 use crate::layout_graph::source_views::{
     ClusterId, ClusterView, CombineSubgraphScenario, HierarchyId, TreeId,
 };
-use crate::layout_graph::{Direction, leaf_clusters::Arrangement};
+use crate::layout_graph::{Arrangement, Direction};
 use crate::limits::{CancelReason, Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point};
 

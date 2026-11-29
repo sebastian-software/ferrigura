@@ -10,7 +10,7 @@ use crate::layout_graph::source_views::{
     EdgeLabelState, HerdId, LongDistanceNeighborRequirements, SourceEdgeStyle, SourceStyleScalar,
     herds::HerdAssignment,
 };
-use crate::layout_graph::{Direction, Label, leaf_clusters::Arrangement};
+use crate::layout_graph::{Arrangement, Direction, Label};
 use crate::route_output::Anchor;
 
 const CONTEXT: Option<Cancellation<'static>> = Some(Cancellation::None);

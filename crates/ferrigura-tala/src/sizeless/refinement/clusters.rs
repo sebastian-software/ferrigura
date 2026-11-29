@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use crate::layout_graph::leaf_clusters::{Arrangement, NODE_GAP};
+use crate::layout_graph::{Arrangement, leaf_clusters::NODE_GAP};
 use crate::{Error, Point};
 
 use super::super::precision_compare;

@@ -8,8 +8,8 @@ use super::{
     CompactionBoundary, InteriorScope, OrientationContext, OrientationTrial, TransitionAxis,
     orient_source_interior,
 };
+use crate::layout_graph::Arrangement;
 use crate::layout_graph::Direction;
-use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 use crate::layout_graph::source_views::{ClusterId, ClusterView, GraphArena};
 use crate::limits::{CancelReason, Cancellation, WorkGuard};

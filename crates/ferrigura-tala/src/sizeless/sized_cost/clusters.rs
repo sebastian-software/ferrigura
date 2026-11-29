@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/placementcost/{cluster,edge_length}.go.
 
 use super::{Bounds, opposite};
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::{NodeGeometry, Point};
 
 /// One ordinary cluster endpoint restored for placement scoring. The vessel

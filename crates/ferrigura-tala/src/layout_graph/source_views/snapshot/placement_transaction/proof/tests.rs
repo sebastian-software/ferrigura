@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::Point;
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::Arrangement;
 use crate::layout_graph::source_views::{ClusterId, ClusterView, GraphArena, tests::arena};
 
 fn graph_at(position: Point) -> GraphArena {

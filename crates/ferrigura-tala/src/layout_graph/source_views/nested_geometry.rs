@@ -3,8 +3,8 @@
 
 use super::{ClusterId, GraphArena, ViewId, cluster_optimization::source_mul_add};
 use crate::layout_graph::{
+    Arrangement,
     geometry::go_max,
-    leaf_clusters::Arrangement,
     source_sequences::{SequenceGeometry, StepBody},
 };
 use crate::{Error, Point};
