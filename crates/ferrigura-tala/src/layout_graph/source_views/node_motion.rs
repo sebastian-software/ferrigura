@@ -33,13 +33,17 @@ impl GraphArena {
         position.y += delta.y;
         let moved = *position;
         if let Some(alias) = alias {
-            for other in &mut self.node_state {
-                if other.position_alias() == Some(alias) {
-                    other.top_left = Some(moved);
-                }
-            }
+            self.publish_shared_position(alias, moved);
         }
         Ok(())
+    }
+
+    pub(super) fn publish_shared_position(&mut self, alias: usize, point: Point) {
+        for state in &mut self.node_state {
+            if state.position_alias() == Some(alias) {
+                state.top_left = Some(point);
+            }
+        }
     }
 
     pub(super) fn move_node_with_children_by(

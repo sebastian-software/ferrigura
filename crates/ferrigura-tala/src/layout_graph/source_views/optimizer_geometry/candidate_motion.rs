@@ -48,6 +48,7 @@ pub(super) struct PositionSnapshot {
     pub(super) node: usize,
     pub(super) origin: Option<Point>,
     pub(super) identity: u64,
+    shared_top_left: Option<(usize, u64)>,
 }
 
 impl PositionSnapshot {
@@ -57,13 +58,24 @@ impl PositionSnapshot {
             node,
             origin: state.top_left,
             identity: state.position_identity,
+            shared_top_left: state.shared_top_left,
         }
+    }
+
+    fn alias(self) -> Option<usize> {
+        self.shared_top_left
+            .filter(|&(_, revision)| self.origin.is_some() && revision == self.identity)
+            .map(|(handle, _)| handle)
     }
 
     fn restore(self, arena: &mut GraphArena) {
         let state = &mut arena.node_state[self.node];
         state.top_left = self.origin;
         state.position_identity = self.identity;
+        state.shared_top_left = self.shared_top_left;
+        if let Some((point, alias)) = self.origin.zip(self.alias()) {
+            arena.publish_shared_position(alias, point);
+        }
     }
 }
 
@@ -238,6 +250,7 @@ impl OptimizerCandidateMovement {
         self.positions.iter().all(|position| {
             let state = &arena.node_state[position.node];
             state.position_identity == position.identity
+                && state.position_alias() == position.alias()
                 && state.top_left.map(bits) == position.origin.map(bits)
         })
     }

@@ -250,3 +250,67 @@ fn source_move_scratch_matches_allocating_helpers() {
     let summary = format!("{rows} {failures} {nil_children} {digest:016x}");
     assert_eq!(summary, include_str!("move-scratch-receipts.txt").trim());
 }
+
+#[test]
+fn source_optimizer_preserves_shared_point_during_translation_and_rollback() {
+    use crate::layout_graph::source_views::tests::arena;
+
+    let mut graph = arena(4, &[]);
+    let view = graph.root();
+    let points = [[2.0, 3.0], [2.0, 3.0], [10.0, 12.0], [9.0, 11.0]];
+    for (slot, (state, [x, y])) in graph.node_state.iter_mut().zip(points).enumerate() {
+        state.top_left = Some(Point { x, y });
+        state.position_identity = slot as u64 + 1;
+        state.shared_top_left = (slot < 2).then_some((0, state.position_identity));
+    }
+    let identities = position_identities(&graph);
+    let emit = |stage, graph: &GraphArena, work: &OptimizationWorkGuard<'_>| {
+        let retained = position_identities(graph)
+            .iter()
+            .zip(&identities)
+            .enumerate()
+            .map(|(slot, (actual, original))| {
+                actual == original
+                    && graph.node_state[slot].position_alias() == (slot < 2).then_some(0)
+            })
+            .collect::<Vec<_>>();
+        assert!(retained.iter().all(|retained| *retained));
+        println!(
+            "TALA_SOURCE_MOVE_POINT_ALIAS {}",
+            serde_json::json!([stage, work.used(), positions(graph), retained])
+        );
+    };
+    let mut work = super::work(u64::MAX);
+    graph
+        .optimizer_move_node_abs(0, Point { x: 6.0, y: 7.0 }, &mut work)
+        .unwrap();
+    assert_eq!(graph.node_state[0].top_left, graph.node_state[1].top_left);
+    emit("translate", &graph, &work);
+
+    let mut work = super::work(u64::MAX);
+    let before = positions(&graph);
+    let result = graph.optimizer_swap_positions([0, 2], &mut work, true, |trial, work| {
+        assert_eq!(trial.node_state[0].top_left, trial.node_state[1].top_left);
+        emit("swap-inside", trial, work);
+        let first = &mut trial.node_state[0];
+        first.top_left = Some(Point { x: 91.0, y: 88.0 });
+        first.position_identity += 1;
+        first.shared_top_left = None;
+        trial.translate_node_position(1, Point { x: 4.0, y: 0.0 })?;
+        Err(Error::UnsupportedGraph.into())
+    });
+    assert_eq!(result, Err(Error::UnsupportedGraph.into()));
+    assert_eq!(positions(&graph), before);
+    emit("swap-rollback", &graph, &work);
+
+    graph.node_state[0].is_container = true;
+    graph.ordered_graph.nodes[3].parent = Some(0);
+    graph.containers_mut(view).insert(Some(0), vec![3]);
+    let mut work = super::work(3);
+    assert_eq!(
+        graph.optimizer_move_node_abs(0, Point { x: 30.0, y: 35.0 }, &mut work),
+        Err(Error::WorkLimit)
+    );
+    assert_eq!(positions(&graph), before);
+    emit("budget-rollback", &graph, &work);
+}

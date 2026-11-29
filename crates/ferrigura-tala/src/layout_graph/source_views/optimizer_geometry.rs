@@ -276,12 +276,8 @@ impl GraphArena {
     }
 
     fn translate_optimizer_node(&mut self, node: usize, delta: Point) {
-        let origin = self.node_state[node]
-            .top_left
-            .as_mut()
+        self.translate_node_position(node, delta)
             .expect("position captured");
-        origin.x += delta.x;
-        origin.y += delta.y;
     }
 
     #[cfg(test)]

@@ -2,6 +2,7 @@
 package placement
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -274,4 +275,63 @@ func moveScratchPositions(nodes []*layoutgraph.Node) []string {
 		positions = append(positions, sizedMovePoint(node.TopLeft))
 	}
 	return positions
+}
+
+func TestFerriguraOptimizerSharedPointRollback(t *testing.T) {
+	graph := layoutgraph.NewGraph()
+	first := layoutgraph.NewNode(1, 20, 20)
+	peer := layoutgraph.NewNode(2, 20, 20)
+	other := layoutgraph.NewNode(3, 20, 20)
+	child := layoutgraph.NewNode(4, 20, 20)
+	nodes := []*layoutgraph.Node{first, peer, other, child}
+	for _, node := range nodes {
+		graph.AddNodeUnchecked(node)
+	}
+	shared := geo.NewPoint(2, 3)
+	otherPoint := geo.NewPoint(10, 12)
+	childPoint := geo.NewPoint(9, 11)
+	first.TopLeft, peer.TopLeft, other.TopLeft, child.TopLeft = shared, shared, otherPoint, childPoint
+	emit := func(stage string, guard *limits.OptimizationWorkGuard) {
+		state := []any{stage, guard.Used(), moveScratchPositions(nodes), []bool{
+			first.TopLeft == shared, peer.TopLeft == shared, other.TopLeft == otherPoint, child.TopLeft == childPoint,
+		}}
+		data, err := json.Marshal(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_MOVE_POINT_ALIAS %s\n", data)
+	}
+	guard := func(limit uint64) *limits.OptimizationWorkGuard {
+		work, err := limits.NewOptimizationWorkGuard(context.Background(), "LocalOptimize", limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return work
+	}
+
+	work := guard(math.MaxUint64)
+	if err := optimizerMoveNodeAbs(first, 6, 7, work); err != nil {
+		t.Fatal(err)
+	}
+	emit("translate", work)
+
+	work = guard(math.MaxUint64)
+	callback := errors.New("callback")
+	err := withOptimizerPositionsSwapped(first, other, work, func() error {
+		emit("swap-inside", work)
+		first.TopLeft = geo.NewPoint(91, 88)
+		peer.Translate(4, 0)
+		return callback
+	})
+	if !errors.Is(err, callback) {
+		t.Fatalf("expected callback error, got %v", err)
+	}
+	emit("swap-rollback", work)
+
+	graph.AddNodeToContainer(first, child)
+	work = guard(3)
+	if err := optimizerMoveNodeAbs(first, 30, 35, work); !errors.Is(err, limits.ErrOptimizationResourceLimit) {
+		t.Fatalf("expected late movement refusal, got %v", err)
+	}
+	emit("budget-rollback", work)
 }
