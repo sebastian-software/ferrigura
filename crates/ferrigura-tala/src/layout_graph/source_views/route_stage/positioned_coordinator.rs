@@ -8,7 +8,17 @@ use super::{
     ovg::{OvgBuildLimits, SourceOvgBuild, ports::SourceOvg},
     routing_history::RoutedPath,
 };
-use crate::{Error, limits::Cancellation, ovg_seed::D2ShapeKind};
+use crate::{
+    Error, Point,
+    limits::Cancellation,
+    ovg_seed::{
+        D2ShapeKind,
+        flat_search::{Rectangle, trace_d2_shape_border},
+    },
+};
+
+#[cfg(test)]
+mod tests;
 
 impl GraphArena {
     pub(crate) fn route_source_positioned_edges_with_limits(
@@ -18,6 +28,25 @@ impl GraphArena {
         limits: OvgBuildLimits,
         work_limit: u64,
         cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        self.route_source_positioned_edges_observed(
+            view,
+            selected,
+            (limits, work_limit),
+            cancellation,
+            |_| (),
+            trace_d2_shape_border,
+        )
+    }
+
+    fn route_source_positioned_edges_observed(
+        &mut self,
+        view: ViewId,
+        selected: &[usize],
+        (limits, work_limit): (OvgBuildLimits, u64),
+        cancellation: Cancellation<'_>,
+        after_search: impl FnOnce(&Self),
+        mut trace_border: impl FnMut(D2ShapeKind, Rectangle, Point, Point) -> Point,
     ) -> Result<(), Error> {
         if cancellation.reason().is_some() {
             return Err(Error::Cancelled);
@@ -58,6 +87,7 @@ impl GraphArena {
                 limits,
                 cancellation,
             )?;
+            after_search(arena);
             work.step()?;
             let edges = arena.view(view).edges.clone();
             for &edge in selected {
@@ -89,7 +119,7 @@ impl GraphArena {
             }
             arena.balance_regular_edges(view, &regular, &locked, work)?;
             for &edge in selected {
-                arena.trace_source_edge_border(edge, work)?;
+                arena.trace_source_edge_border_with(edge, work, &mut trace_border)?;
             }
             arena.reorder_source_duplicate_subset(selected, work)?;
             work.step()?;

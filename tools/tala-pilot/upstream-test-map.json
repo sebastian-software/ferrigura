@@ -2367,6 +2367,30 @@
   "internal/routing/standalone_router_test.go#TestRouteEdgesDoesNotAliasInjectedOVGNodes": [
     "layout_graph::source_views::route_stage::ovg::existing_routes::tests::injected_indices::source_positioned_routing_avoids_the_package_with_injected_vertices"
   ],
+  "internal/routing/standalone_router_test.go#TestRouteEdgesCancellationRestoresTentativeRoute": [
+    "layout_graph::source_views::route_stage::positioned_coordinator::tests::source_positioned_routing_cancellation_restores_the_tentative_route"
+  ],
+  "internal/routing/standalone_router_test.go#TestRouteEdgesCapsSelectionAtGraphInventory": [
+    "layout_graph::source_views::route_stage::positioned_coordinator::tests::source_positioned_routing_checks_selection_length_before_building_inventory"
+  ],
+  "internal/routing/standalone_router_test.go#TestRouteEdgesCapsSelectionBeforePreflightAllocation": [
+    "layout_graph::source_views::route_stage::positioned_coordinator::tests::source_positioned_routing_caps_selection_before_preflight_allocation"
+  ],
+  "internal/routing/standalone_router_test.go#TestRouteEdgesPanicRestoresTentativeRoute": [
+    "layout_graph::source_views::route_stage::positioned_coordinator::tests::source_positioned_routing_panic_restores_the_tentative_route"
+  ],
+  "internal/routing/standalone_router_test.go#TestRouteEdgesRejectsMalformedGraphWithoutPanicking": [
+    "layout_graph::source_views::route_stage::positioned_coordinator::tests::source_positioned_routing_rejects_each_malformed_internal_graph"
+  ],
+  "internal/routing/standalone_router_test.go#TestRouteEdgesRestoresModifierShiftBeforePropagatingShapeTracePanic": [
+    "layout_graph::source_views::route_stage::positioned_coordinator::tests::source_positioned_routing_panic_at_shifted_shape_preserves_original_position_identity"
+  ],
+  "internal/routing/standalone_router_test.go#TestRouteEdgesValidatesGraphAndSelection": [
+    "layout_graph::source_views::route_stage::positioned_coordinator::tests::source_positioned_routing_rejects_absent_graph_and_accepts_empty_selection"
+  ],
+  "internal/routing/standalone_router_test.go#TestRouteEdgesWorkLimitRestoresTentativeRoute": [
+    "layout_graph::source_views::route_stage::positioned_coordinator::tests::source_positioned_routing_work_limit_restores_the_tentative_route"
+  ],
   "internal/routing/standalone_router_test.go#TestRouteEdgesPreservesUnselectedRoutes": [
     "positioned_routes::tests::selected_routing_keeps_every_vertex_on_an_authoritative_bent_route"
   ],

@@ -39,6 +39,15 @@ impl GraphArena {
         edge: usize,
         guard: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
+        self.trace_source_edge_border_with(edge, guard, &mut trace_d2_shape_border)
+    }
+
+    pub(super) fn trace_source_edge_border_with(
+        &mut self,
+        edge: usize,
+        guard: &mut SourceRouteGuard<'_>,
+        perimeter: &mut impl FnMut(D2ShapeKind, Rectangle, Point, Point) -> Point,
+    ) -> Result<(), Error> {
         guard.step()?;
         if self
             .edge_routes
@@ -54,13 +63,13 @@ impl GraphArena {
             self.trace_endpoint(owners[1])?,
         ];
         let points = self.edge_routes.get_mut(&edge).expect("route is present");
-        trace_path(points, ends, owners[0] == owners[1]);
+        trace_path(points, ends, owners[0] == owners[1], perimeter);
         if points.len() == 2
             && points[0] == points[1]
             && self.can_route_touching_pins(owners, &ends, record.is_curve)
             && let Some(mut replacement) = touching_pins(ends)
         {
-            trace_path(&mut replacement, ends, false);
+            trace_path(&mut replacement, ends, false, perimeter);
             self.edge_routes.insert(edge, replacement);
         }
         guard.step()
@@ -183,7 +192,12 @@ impl Endpoint {
     }
 }
 
-fn trace_path(points: &mut [Point], mut ends: [Endpoint; 2], loop_edge: bool) {
+fn trace_path(
+    points: &mut [Point],
+    mut ends: [Endpoint; 2],
+    loop_edge: bool,
+    perimeter: &mut impl FnMut(D2ShapeKind, Rectangle, Point, Point) -> Point,
+) {
     let last = points.len() - 1;
     let next = points[1];
     ends[0].shift_modifier(&mut points[0], next);
@@ -195,9 +209,8 @@ fn trace_path(points: &mut [Point], mut ends: [Endpoint; 2], loop_edge: bool) {
     if loop_edge {
         ends[0].area = ends[1].area;
     }
-    points[0] = trace_d2_shape_border(ends[0].kind, ends[0].area, points[0], points[1]);
-    points[last] =
-        trace_d2_shape_border(ends[1].kind, ends[1].area, points[last], points[last - 1]);
+    points[0] = perimeter(ends[0].kind, ends[0].area, points[0], points[1]);
+    points[last] = perimeter(ends[1].kind, ends[1].area, points[last], points[last - 1]);
 }
 
 fn touching_pins(ends: [Endpoint; 2]) -> Option<Vec<Point>> {
