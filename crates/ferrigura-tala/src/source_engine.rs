@@ -51,6 +51,9 @@ pub use crate::layout_graph::source_views::{
     cluster_flip_stage_checkpoints, transpose_checkpoints, transpose_execution_checkpoints,
 };
 
+pub use crate::layout_graph::source_views::route_stage::route_flavors::proof::{
+    SourceRouteFlavorScenario, source_route_flavor_checkpoints,
+};
 pub use crate::layout_graph::source_views::route_stage::{
     SourceGraphRoutingScenario, SourceOvgPortsScenario, SourceRouteStageScenario,
     SourceRoutingHierarchyScenario, SourceSlingshotScenario, SourceTunnelScenario,

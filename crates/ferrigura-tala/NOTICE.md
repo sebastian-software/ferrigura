@@ -101,6 +101,10 @@ The scaled hypotenuse arithmetic in `src/layout_graph/source_views/scoring/flow.
 follows Go 1.27.4 `math.Hypot`, copyright 2010 The Go Authors, under
 [BSD-3-Clause](LICENSE-GO). [Go source](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/math/hypot.go).
 
+`src/go_sort/stable.rs` adapts Go 1.27.4's
+`src/slices/zsortanyfunc.go`, copyright 2022 The Go Authors, under
+[BSD-3-Clause](LICENSE-GO).
+
 `src/ovg_seed/flat_search/reorder_duplicates/go_sort.rs` adapts Go 1.27.4's
 `sort.Slice` implementation for duplicate-route ordering, copyright 2022 The Go
 Authors, under BSD-3-Clause. [Go sorting source](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/sort/zsortfunc.go) ·

@@ -2,6 +2,9 @@
 // Copyright 2022 The Go Authors. All rights reserved.
 // Adapted from Go 1.27.4 src/sort/{sort,zsortfunc}.go. See LICENSE-GO.
 
+mod stable;
+pub(crate) use stable::stable_sort_by;
+
 // Routing bundles and cluster members retain Go's equal-key permutation.
 pub(crate) fn sort(entries: &mut [usize], less: impl Fn(usize, usize) -> bool) {
     let end = entries.len();

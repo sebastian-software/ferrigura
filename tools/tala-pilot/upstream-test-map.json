@@ -1613,16 +1613,20 @@
     "ovg_seed::flat_search::history::tests::rejects_duplicate_ovg_identity_inside_an_ordinary_route"
   ],
   "internal/routing/ovg_edge_router_test.go#TestSortEdgesPreservesClusterTies": [
-    "ovg_seed::flat_search::flavors::tests::sort_edges_preserves_cluster_ties"
+    "ovg_seed::flat_search::flavors::tests::sort_edges_preserves_cluster_ties",
+    "layout_graph::source_views::route_stage::route_flavors::proof::tests::source_sort_edges_preserves_cluster_ties"
   ],
   "internal/routing/ovg_edge_router_test.go#TestSortEdgesPreservesDistanceTies": [
-    "ovg_seed::flat_search::flavors::tests::sort_edges_preserves_distance_ties"
+    "ovg_seed::flat_search::flavors::tests::sort_edges_preserves_distance_ties",
+    "layout_graph::source_views::route_stage::route_flavors::proof::tests::source_sort_edges_preserves_equal_distance_order"
   ],
   "internal/routing/ovg_edge_router_test.go#TestSortEdgesPreservesNaNDistanceTie": [
-    "ovg_seed::flat_search::flavors::tests::sort_edges_preserves_nan_distance_tie"
+    "ovg_seed::flat_search::flavors::tests::sort_edges_preserves_nan_distance_tie",
+    "layout_graph::source_views::route_stage::route_flavors::proof::tests::source_sort_edges_preserves_unordered_distance_ties"
   ],
   "internal/routing/ovg_edge_router_test.go#TestSortEdgesTopDownLeftRight": [
-    "ovg_seed::flat_search::flavors::tests::sort_edges_top_down_left_right"
+    "ovg_seed::flat_search::flavors::tests::sort_edges_top_down_left_right",
+    "layout_graph::source_views::route_stage::route_flavors::proof::tests::source_sort_edges_top_down_left_right"
   ],
   "internal/routing/ovg_edge_set_index_test.go#TestOVGEdgeSetIndexedCrossingWork": [
     "ovg_seed::flat_search::history::tests::sparse_crossings_charge_the_exact_logical_scan_in_both_directions"
@@ -1747,7 +1751,8 @@
     "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix"
   ],
   "internal/routing/route_flavor_worker_test.go#TestRouteFlavorAggregateFailureRejectsSuccessfulFallback": [
-    "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix"
+    "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix",
+    "layout_graph::source_views::route_stage::route_flavors::proof::tests::source_route_flavor_aggregate_failure_rejects_successful_fallback"
   ],
   "internal/routing/route_flavor_worker_test.go#TestRouteFlavorOrdinaryFailureAllowsSuccessfulFallback": [
     "ovg_seed::flat_search::flavors::tests::flavor_coordinator_matches_pinned_fallback_and_aggregate_matrix"

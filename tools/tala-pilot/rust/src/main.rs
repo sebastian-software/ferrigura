@@ -174,6 +174,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &ferrigura_tala::source_engine::source_routing_hierarchy_checkpoints(cases)?,
             )?;
         }
+        Some("--source-route-flavors") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_route_flavor_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-graph-routing") => {
             let scenarios: Vec<ferrigura_tala::source_engine::SourceGraphRoutingScenario> =
                 serde_json::from_reader(input)?;
