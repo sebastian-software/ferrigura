@@ -6,10 +6,9 @@ use std::collections::HashSet;
 use super::super::cluster_optimization::source_mul_add;
 use super::{Error, GraphArena, NODE_GAP, ViewId, WorkGuard, finish, step};
 use crate::Point;
-use crate::geometry::Box;
+use crate::geometry::{Box, Orientation};
 use crate::layout_graph::bounds::node_bounding_box_values;
 use crate::layout_graph::{Arrangement, geometry::box_overlaps_line};
-use crate::ovg_seed::slingshot::Orientation;
 
 type Segment = [Point; 2];
 
@@ -48,7 +47,7 @@ impl GraphArena {
         let edge = &self.ordered_graph.edges[edge];
         let [from, to] = [self.packing_body(edge.from)?, self.packing_body(edge.to)?];
         let orientation = Orientation::between_boxes(from, to);
-        if orientation.diagonal().is_none()
+        if !orientation.is_diagonal()
             && !self.node_state[edge.from].is_cluster_vessel
             && !self.node_state[edge.to].is_cluster_vessel
         {

@@ -13,53 +13,9 @@ use crate::{Error, NodeGeometry, Point};
 
 use super::{LinkedVisibility, Vertex};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Orientation {
-    TopLeft,
-    Top,
-    TopRight,
-    Left,
-    Overlap,
-    Right,
-    BottomLeft,
-    Bottom,
-    BottomRight,
-}
+pub use crate::geometry::Orientation;
 
 impl Orientation {
-    /// Finds the orientation of the first rectangle relative to the second.
-    #[must_use]
-    pub fn between(source: &NodeGeometry, target: &NodeGeometry) -> Self {
-        let bounds = |node: &NodeGeometry| crate::geometry::Box {
-            x: node.x,
-            y: node.y,
-            width: node.width,
-            height: node.height,
-        };
-        Self::between_boxes(bounds(source), bounds(target))
-    }
-
-    pub(crate) fn between_boxes(
-        source: crate::geometry::Box,
-        target: crate::geometry::Box,
-    ) -> Self {
-        let left = source.right() < target.x;
-        let right = target.right() < source.x;
-        let top = source.bottom() < target.y;
-        let bottom = target.bottom() < source.y;
-        match (top, bottom, left, right) {
-            (true, _, true, _) => Self::TopLeft,
-            (true, _, _, true) => Self::TopRight,
-            (true, _, _, _) => Self::Top,
-            (_, true, true, _) => Self::BottomLeft,
-            (_, true, _, true) => Self::BottomRight,
-            (_, true, _, _) => Self::Bottom,
-            (_, _, _, true) => Self::Right,
-            (_, _, true, _) => Self::Left,
-            _ => Self::Overlap,
-        }
-    }
-
     #[must_use]
     pub fn diagonal(self) -> Option<Diagonal> {
         match self {
