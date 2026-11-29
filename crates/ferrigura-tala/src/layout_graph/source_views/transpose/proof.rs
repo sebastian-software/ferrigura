@@ -30,6 +30,8 @@ pub struct TransposeScenario {
     limit: Option<i64>,
     #[serde(default)]
     horizontal: bool,
+    #[serde(default)]
+    signal: bool,
     cluster: Option<Cluster>,
 }
 
@@ -193,13 +195,7 @@ fn point_bits(point: Point) -> [String; 2] {
     [point.x, point.y].map(|coordinate| format!("{:016x}", coordinate.to_bits()))
 }
 
-#[derive(Deserialize)]
-pub struct TransposeExecutionScenario {
-    input: TransposeScenario,
-    scores: Vec<ScoreEvent>,
-}
-
-#[derive(Deserialize, Serialize)]
+#[derive(Serialize)]
 struct ScoreEvent {
     pivot: usize,
     value: String,
@@ -218,6 +214,7 @@ struct Execution {
     nodes: Vec<usize>,
     edges: Vec<usize>,
     cluster: Option<ClusterState>,
+    scores: Vec<ScoreEvent>,
 }
 
 #[derive(Serialize)]
@@ -231,7 +228,7 @@ struct ExecutionObservation {
 }
 
 pub fn transpose_execution_checkpoints(
-    scenarios: Vec<TransposeExecutionScenario>,
+    scenarios: Vec<TransposeScenario>,
 ) -> Result<serde_json::Value, Error> {
     serde_json::to_value(
         scenarios
@@ -242,8 +239,7 @@ pub fn transpose_execution_checkpoints(
     .map_err(|_| Error::InvalidGraph)
 }
 
-fn observe_execution(scenario: &TransposeExecutionScenario) -> Result<ExecutionObservation, Error> {
-    let input = &scenario.input;
+fn observe_execution(input: &TransposeScenario) -> Result<ExecutionObservation, Error> {
     let (mut arena, view) = input.arena()?;
     let polls = Cell::new(0);
     let poll = || {
@@ -254,33 +250,35 @@ fn observe_execution(scenario: &TransposeExecutionScenario) -> Result<ExecutionO
             .filter(|&at| current >= at)
             .map(|_| CancelReason::Cancelled)
     };
-    let cancellation = Cancellation::Poll(&poll);
+    let cancellation = if input.signal {
+        Cancellation::Signal(&|| None)
+    } else {
+        Cancellation::Poll(&poll)
+    };
     let abductions = input.abductions();
     let request = TransposeRequest {
         view,
         edge_abductions: abductions.as_deref(),
         cancellation,
     };
-    let mut scores = scenario.scores.iter();
-    let mut score = |_: &mut GraphArena, _: &TransposeRequest<'_>, pivot| {
-        let event = scores.next().ok_or(Error::InvalidGraph)?;
-        if event.pivot != pivot {
-            return Err(Error::InvalidGraph);
-        }
-        for _ in 0..event.polls {
-            cancellation.reason();
-        }
-        if event.error.is_empty() {
-            u64::from_str_radix(&event.value, 16)
-                .map(f64::from_bits)
-                .map_err(|_| Error::InvalidGraph)
-        } else if event.error == "cancelled" {
-            Err(Error::Cancelled)
-        } else if event.error == "limit" {
-            Err(Error::WorkLimit)
-        } else {
-            Err(Error::InvalidGraph)
-        }
+    let mut scores = Vec::new();
+    let mut score = |arena: &mut GraphArena, request: &TransposeRequest<'_>, pivot| {
+        let before = polls.get();
+        let result = arena.transpose_score(request, pivot);
+        let value = result.unwrap_or(0.0);
+        scores.push(ScoreEvent {
+            pivot,
+            value: format!("{:016x}", value.to_bits()),
+            polls: polls.get() - before,
+            error: match result {
+                Ok(_) => "",
+                Err(Error::Cancelled) => "cancelled",
+                Err(Error::WorkLimit) => "limit",
+                Err(_) => "invalid",
+            }
+            .into(),
+        });
+        result
     };
     let mut stage_work = None;
     let result = match WorkGuard::new(
@@ -303,9 +301,6 @@ fn observe_execution(scenario: &TransposeExecutionScenario) -> Result<ExecutionO
         }
         Err(error) => Err(error.into_layout_error()),
     };
-    if scores.next().is_some() {
-        return Err(Error::InvalidGraph);
-    }
     let (stage_status, changed) = match result {
         Ok(changed) => ("ok", changed),
         Err(Error::Cancelled) => ("cancelled", None),
@@ -328,6 +323,7 @@ fn observe_execution(scenario: &TransposeExecutionScenario) -> Result<ExecutionO
             cell: format!("{:016x}", arena.view(view).cell_size.to_bits()),
             nodes: arena.view(view).nodes.clone(),
             edges: arena.view(view).edges.clone(),
+            scores,
             cluster: arena.cluster_records.first().map(|cluster| {
                 ClusterState(
                     cluster.arrangement,

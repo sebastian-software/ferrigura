@@ -2,8 +2,8 @@
 // Source: D2 b463ea5, internal/placement/transpose.go.
 
 use super::{
-    GraphArena, PlacementCandidate, PlacementTransactionOptions, SourceEdgeAbduction, SplitError,
-    ViewId,
+    GraphArena, PlacementCandidate, PlacementTransactionOptions, SourceEdgeAbduction,
+    SourceEdgeLengthOptions, SplitError, ViewId,
 };
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 use crate::{Error, Point};
@@ -23,6 +23,53 @@ struct TransposeRequest<'a> {
 }
 
 impl GraphArena {
+    pub(crate) fn transpose_all(
+        &mut self,
+        view: ViewId,
+        cancellation: Cancellation<'_>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<(), Error> {
+        let request = TransposeRequest {
+            view,
+            edge_abductions: None,
+            cancellation,
+        };
+        self.transpose_all_with_score(&request, work, Self::transpose_score)
+    }
+
+    fn transpose_score(
+        &mut self,
+        request: &TransposeRequest<'_>,
+        node: usize,
+    ) -> Result<f64, Error> {
+        let options = SourceEdgeLengthOptions {
+            abductions: request.edge_abductions,
+            ..SourceEdgeLengthOptions::POSITIONED
+        };
+        let cancellation = request.cancellation;
+        if request.edge_abductions.is_none() {
+            return self
+                .source_edge_length(request.view, options, cancellation)
+                .map_err(WorkError::into_layout_error);
+        }
+        let mut sum = self
+            .source_node_edge_length(node, options, cancellation)
+            .map_err(WorkError::into_layout_error)?;
+        let incident = self.ordered_graph.nodes[node].incident_edges.clone();
+        for slot in incident {
+            let edge = &self.ordered_graph.edges[slot];
+            let adjacent = if edge.from == node {
+                edge.to
+            } else {
+                edge.from
+            };
+            sum += self
+                .source_node_edge_length(adjacent, options, cancellation)
+                .map_err(WorkError::into_layout_error)?;
+        }
+        Ok(sum)
+    }
+
     fn transpose_all_with_score(
         &mut self,
         request: &TransposeRequest<'_>,

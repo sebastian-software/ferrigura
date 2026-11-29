@@ -61,15 +61,13 @@ try {
   const executionPrefix = 'TALA_SOURCE_TRANSPOSE_EXECUTION ';
   const executions = lines.flatMap((line) => line.startsWith(executionPrefix)
     ? [JSON.parse(line.slice(executionPrefix.length))] : []);
-  assert.equal(executions.length, 65);
+  assert.equal(executions.length, 76);
   const actualExecutions = JSON.parse(execFileSync(resolve(values.rust), ['--source-transpose-execution'], {
-    ...options, input: JSON.stringify(executions.map(({ input, execution }) => ({ input, scores: execution.scores }))),
+    ...options, input: JSON.stringify(executions.map(({ input }) => input)),
   }));
   assert.equal(actualExecutions.length, executions.length);
   for (const [index, { name, execution, polls, positions }] of executions.entries()) {
-    const { scores, ...stage } = execution;
-    assert.deepEqual(actualExecutions[index], { execution: stage, polls, positions }, name);
-    assert(Array.isArray(scores));
+    assert.deepEqual(actualExecutions[index], { execution, polls, positions }, name);
   }
   const stageCounts = executions.reduce((totals, { execution }) => {
     totals[execution.stageStatus] = (totals[execution.stageStatus] ?? 0) + 1;
@@ -86,7 +84,7 @@ try {
   assert(executions.some(({ execution, input, positions }) => execution.stageStatus === 'cancelled'
     && JSON.stringify(positions) !== JSON.stringify(originalPositions(input))),
   'The sweep must exercise cancellation after an earlier pivot has committed.');
-  console.log(`${executions.length} source Transpose executions match Go transaction work, polls, rollback, and final ordered geometry under scores observed in Go.`);
+  console.log(`${executions.length} source Transpose executions match Go transaction work, polls, rollback, and final ordered geometry with the native positioned scorer.`);
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

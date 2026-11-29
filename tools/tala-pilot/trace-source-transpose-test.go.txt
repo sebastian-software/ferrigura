@@ -55,6 +55,7 @@ type transposeInputCluster struct {
 }
 
 type transposeInput struct {
+	Signal     bool                    `json:"signal,omitempty"`
 	Cluster    *transposeInputCluster  `json:"cluster,omitempty"`
 	Horizontal bool                    `json:"horizontal,omitempty"`
 	Complete   bool                    `json:"complete,omitempty"`
@@ -299,7 +300,12 @@ func observeTransposeFixture(t *testing.T, name string, input transposeInput) {
 	if r := input.Rotate; r != nil {
 		rotateAround(nodes[r.Node], g, nodes[r.Anchor], r.Turns, r.Snap)
 	} else {
-		ctx := transposePoll{context.Background(), &result.Polls, input.CancelAt}
+		var ctx context.Context = transposePoll{context.Background(), &result.Polls, input.CancelAt}
+		if input.Signal {
+			signal, release := context.WithCancel(context.Background())
+			defer release()
+			ctx = signal
+		}
 		maximum := int64(limits.MaxTransactionWorkUnits)
 		if input.Limit != nil {
 			maximum = *input.Limit
@@ -478,6 +484,29 @@ func TestPilotSourceTransposeExecution(t *testing.T) {
 		observeTransposeFixture(t, name+"-one", input)
 		input.All = true
 		observeTransposeFixture(t, name+"-all", input)
+	}
+	for _, name := range []string{"directed", "chain", "nested"} {
+		input := inputs[name]
+		input.Complete = true
+		abductions := [][4]*int{}
+		input.Abductions = &abductions
+		observeTransposeFixture(t, name+"-explicit-empty", input)
+	}
+	withAbduction := inputs["chain"]
+	withAbduction.Complete = true
+	abductions := [][4]*int{{nil, transposeInt(3), transposeInt(2), transposeInt(3)}}
+	withAbduction.Abductions = &abductions
+	observeTransposeFixture(t, "chain-explicit-abduction", withAbduction)
+	for _, name := range []string{"directed", "nested", "cluster"} {
+		input := inputs[name]
+		input.Complete, input.All, input.Signal = true, true, true
+		observeTransposeFixture(t, name+"-signal", input)
+	}
+	for _, cap := range []int64{100, 250, 500, 1000} {
+		input := inputs["cluster"]
+		input.Complete, input.All, input.Signal = true, true, true
+		input.Limit = &cap
+		observeTransposeFixture(t, fmt.Sprintf("cluster-signal-cap-%d", cap), input)
 	}
 	for _, at := range []int{1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 18, 20, 21, 22, 23, 24, 25, 30, 35, 40, 50, 60, 70, 90, 110, 130, 150, 170, 190, 210, 230, 250, 300, 400} {
 		input := inputs["directed"]

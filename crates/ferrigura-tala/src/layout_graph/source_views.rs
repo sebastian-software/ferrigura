@@ -76,8 +76,7 @@ mod split;
 mod transpose;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
 pub use transpose::proof::{
-    TransposeExecutionScenario, TransposeScenario, transpose_checkpoints,
-    transpose_execution_checkpoints,
+    TransposeScenario, transpose_checkpoints, transpose_execution_checkpoints,
 };
 
 #[cfg(test)]
