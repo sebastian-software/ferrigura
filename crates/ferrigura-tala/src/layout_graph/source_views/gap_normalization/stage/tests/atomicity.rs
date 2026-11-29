@@ -177,3 +177,27 @@ fn source_gap_placement_cost_snapshot_charges_once_and_restores_at_the_limit() {
     assert_eq!(work.used(), extra);
     restores(&arena, &image, 9);
 }
+
+#[test]
+fn source_gap_preflight_handles_empty_graphs_and_checks_cancellation_before_graph_access() {
+    let mut graph = positioned(&[], &[]);
+    let root = graph.root();
+    let mut work = WorkGuard::new(Cancellation::None, STAGE, MAX_TRANSACTION_WORK).unwrap();
+    assert_eq!(
+        graph.normalize_source_gaps_in_request(root, Cancellation::None, &mut work),
+        Ok(false)
+    );
+    println!("FERRIGURA_GAP_PREFLIGHT empty false");
+
+    let cancelled = Cell::new(false);
+    let check = || cancelled.get().then_some(CancelReason::Cancelled);
+    let cancellation = Cancellation::Poll(&check);
+    let mut work = WorkGuard::new(cancellation, STAGE, MAX_TRANSACTION_WORK).unwrap();
+    cancelled.set(true);
+    assert_eq!(
+        graph.normalize_source_gaps_in_request(ViewId(usize::MAX), cancellation, &mut work),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(work.used(), 0);
+    println!("FERRIGURA_GAP_PREFLIGHT cancelled true");
+}

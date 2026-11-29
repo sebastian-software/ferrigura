@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import "fmt"
+
+func emitFerriguraGapPreflight(name string, result bool) {
+	fmt.Printf("FERRIGURA_GAP_PREFLIGHT %s %t\n", name, result)
+}

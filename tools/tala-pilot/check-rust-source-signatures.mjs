@@ -59,6 +59,20 @@ const cases = {
       reason: /expected `f64`, found `Option<_>`/,
     },
   ],
+  source_gap_preflight: [
+    {
+      owner: 'lib.rs',
+      valid: 'arena.normalize_source_gaps_in_request(view, Cancellation::None, work)',
+      invalid: 'arena.normalize_source_gaps_in_request(view, None, work)',
+      reason: contextExpected,
+    },
+    {
+      owner: 'lib.rs',
+      valid: 'GraphArena::normalize_source_gaps_in_request(arena, view, Cancellation::None, work)',
+      invalid: 'GraphArena::normalize_source_gaps_in_request(None, view, Cancellation::None, work)',
+      reason: exclusiveGraphExpected,
+    },
+  ],
   source_gap_options: [
     {
       owner: 'lib.rs',
