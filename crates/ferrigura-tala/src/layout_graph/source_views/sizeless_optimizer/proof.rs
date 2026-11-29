@@ -11,7 +11,7 @@ use crate::{Edge, Graph, Node};
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Fixture {
+pub(in crate::layout_graph::source_views) enum Fixture {
     Chain,
     Two,
     Nested,
@@ -167,7 +167,7 @@ fn run(input: SourceSizelessPassInput) -> Result<Receipt, Error> {
     })
 }
 
-fn fixture(shape: Fixture) -> Result<GraphArena, Error> {
+pub(in crate::layout_graph::source_views) fn fixture(shape: Fixture) -> Result<GraphArena, Error> {
     let points = match shape {
         Fixture::Chain => &[[0.0, 0.0], [2.0, 0.0], [4.0, 1.0]][..],
         Fixture::Nested => &[[0.0, 0.0], [2.0, 0.0], [4.0, 1.0], [1.0, 3.0]][..],

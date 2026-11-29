@@ -19,7 +19,7 @@ use crate::{Error, Point};
 #[cfg(test)]
 mod matrix;
 mod occupancy;
-mod proof;
+pub(super) mod proof;
 use occupancy::Occupancy;
 pub use proof::{SourceSizelessPassInput, source_sizeless_pass_checkpoint};
 

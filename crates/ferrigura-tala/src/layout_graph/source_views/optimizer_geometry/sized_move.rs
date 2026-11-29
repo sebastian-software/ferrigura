@@ -38,6 +38,8 @@ pub(crate) struct SizedMoveOutcome {
 #[derive(Default)]
 pub(crate) struct SizedMoveScratch {
     movement: OptimizerCandidateMovement,
+    #[cfg(test)]
+    pub(in crate::layout_graph::source_views) trial_changed: bool,
 }
 
 impl SizedMoveScratch {
@@ -50,6 +52,10 @@ impl SizedMoveScratch {
         cancellation: Cancellation<'_>,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<SizedMoveOutcome, GuardedOptimizerError> {
+        #[cfg(test)]
+        {
+            self.trial_changed = false;
+        }
         let state = arena
             .node_state
             .get(input.node)
@@ -106,6 +112,10 @@ impl SizedMoveScratch {
                 }
                 sweep.flush(position, true, work)?;
                 self.movement.move_abs(sweep.arena, point, work)?;
+                #[cfg(test)]
+                {
+                    self.trial_changed |= sweep.position()? != original;
+                }
                 let edge_length = sweep.edge_length(cancellation, work)?;
                 let at_original = point == original;
                 if least != f64::INFINITY

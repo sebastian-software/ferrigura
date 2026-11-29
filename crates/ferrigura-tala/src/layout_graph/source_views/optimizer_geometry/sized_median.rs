@@ -14,6 +14,7 @@ pub(crate) struct SizedMedianScratch {
     adjacent: Vec<usize>,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct SizedMedianRequest<'a> {
     pub(crate) view: ViewId,
     pub(crate) node: usize,

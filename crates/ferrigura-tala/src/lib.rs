@@ -62,6 +62,8 @@ pub use layout_graph::source_views::{CenteredBranchScenario, centered_branch_che
 #[doc(hidden)]
 pub use layout_graph::source_views::{SourceBranchSlotsScenario, source_branch_slots_checkpoints};
 #[doc(hidden)]
+pub use layout_graph::source_views::{SourceSizedPassInput, source_sized_pass_checkpoint};
+#[doc(hidden)]
 pub use layout_graph::source_views::{SourceSizelessPassInput, source_sizeless_pass_checkpoint};
 #[doc(hidden)]
 pub mod stress_initialize;

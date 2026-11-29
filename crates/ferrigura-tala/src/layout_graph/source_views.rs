@@ -83,6 +83,8 @@ mod node_motion;
 mod optimizer_geometry;
 mod optimizer_image;
 mod optimizer_snapshot;
+mod sized_optimizer;
+pub use sized_optimizer::{SourceSizedPassInput, source_sized_pass_checkpoint};
 mod sizeless_optimizer;
 pub(crate) use optimizer_image::OptimizerGraphImage;
 pub use optimizer_snapshot::optimizer_mutation_checkpoints;

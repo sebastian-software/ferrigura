@@ -1,0 +1,533 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/placement/{sized_optimizer,optimizer_quiet}.go.
+
+mod proof;
+pub use proof::{SourceSizedPassInput, source_sized_pass_checkpoint};
+
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+
+use super::optimizer_geometry::{
+    GuardedOptimizerError,
+    candidates::{SizedCandidateRequest, SizedCandidatesScratch},
+    sized_median::{SizedMedianRequest, SizedMedianScratch},
+    sized_move::{SizedMoveOutcome, SizedMoveRequest, SizedMoveScratch},
+    sized_swap::{SizedSwapRequest, SizedSwapScratch},
+    spatial_index::{NearestPlacement, OptimizerSpatialIndex},
+};
+use super::optimizer_snapshot::OptimizerMutationSnapshot;
+use super::{GraphArena, OptimizerGraphImage, SourceEdgeAbduction, ViewId};
+use crate::go_rand::GoRand;
+use crate::layout_graph::{MAX_EDGES, MAX_NODES};
+use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS, OptimizationWorkGuard, WorkGuard};
+use crate::quality::Box;
+use crate::sizeless::CheckedOffsets;
+use crate::{Error, Point};
+
+#[derive(Clone, Copy)]
+pub(crate) struct SizedPassOptions<'a> {
+    pub(crate) temperature: f64,
+    pub(crate) abductions: Option<&'a [SourceEdgeAbduction]>,
+    pub(crate) obstacles: &'a [Box],
+    pub(crate) cancellation: Cancellation<'a>,
+}
+
+pub(crate) struct SourceSizedOptimizer {
+    view: ViewId,
+    fixed_origin: Option<Point>,
+    snapshot: OptimizerMutationSnapshot,
+    median: SizedMedianScratch,
+    spatial: OptimizerSpatialIndex,
+    points: SizedCandidatesScratch,
+    movement: SizedMoveScratch,
+    swap: SizedSwapScratch,
+    checked: CheckedOffsets,
+    order: Vec<usize>,
+    skipped_swap_order: Vec<usize>,
+    memo_enabled: bool,
+    version: u64,
+    clock: u64,
+    quiet: Vec<QuietNode>,
+    image: OptimizerGraphImage,
+    image_at: Option<(u64, u64)>,
+    herd_values: Vec<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    version: u64,
+    clock: u64,
+    turn: u64,
+    crossing: u64,
+}
+
+#[derive(Clone, Default)]
+struct QuietNode {
+    node: Option<usize>,
+    no_swap: Option<Stamp>,
+    no_transpose: Option<Stamp>,
+}
+
+impl SourceSizedOptimizer {
+    pub(crate) fn new(view: ViewId, fixed_origin: Option<Point>, memo_enabled: bool) -> Self {
+        Self {
+            view,
+            fixed_origin,
+            snapshot: OptimizerMutationSnapshot::default(),
+            median: SizedMedianScratch::default(),
+            spatial: OptimizerSpatialIndex::default(),
+            points: SizedCandidatesScratch::default(),
+            movement: SizedMoveScratch::default(),
+            swap: SizedSwapScratch::default(),
+            checked: CheckedOffsets::default(),
+            order: Vec::new(),
+            skipped_swap_order: Vec::new(),
+            memo_enabled,
+            version: u64::from(memo_enabled),
+            clock: 0,
+            quiet: Vec::new(),
+            image: OptimizerGraphImage::default(),
+            image_at: None,
+            herd_values: Vec::new(),
+        }
+    }
+
+    pub(crate) fn optimize(
+        &mut self,
+        arena: &mut GraphArena,
+        options: SizedPassOptions<'_>,
+        rng: &mut GoRand,
+        transactions: &mut WorkGuard<'_>,
+    ) -> Result<bool, GuardedOptimizerError> {
+        transactions.finish()?;
+        let mut work = OptimizationWorkGuard::new(
+            options.cancellation,
+            "LocalOptimize",
+            MAX_OPTIMIZATION_WORK_UNITS,
+        )?;
+        self.optimize_transaction(arena, options, rng, transactions, &mut work)
+    }
+
+    fn optimize_transaction(
+        &mut self,
+        arena: &mut GraphArena,
+        options: SizedPassOptions<'_>,
+        rng: &mut GoRand,
+        transactions: &mut WorkGuard<'_>,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<bool, GuardedOptimizerError> {
+        let mut started = false;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            self.snapshot.capture(arena, self.view, work)?;
+            started = true;
+            self.spatial.start_pass(options.cancellation);
+            let changed = self.optimize_guarded(arena, options, rng, transactions, work)?;
+            work.finish()?;
+            Ok(changed)
+        }));
+        if started && !matches!(result, Ok(Ok(_))) {
+            self.snapshot.restore(arena);
+            self.invalidate();
+        }
+        self.snapshot.release();
+        match result {
+            Ok(result) => result,
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+
+    fn optimize_guarded(
+        &mut self,
+        arena: &mut GraphArena,
+        options: SizedPassOptions<'_>,
+        rng: &mut GoRand,
+        transactions: &mut WorkGuard<'_>,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<bool, GuardedOptimizerError> {
+        let count = arena.view(self.view).nodes.len();
+        if count > MAX_NODES {
+            return Err(Error::WorkLimit.into());
+        }
+        self.order.clear();
+        for index in 0..count {
+            work.step()?;
+            self.order.push(index);
+        }
+        rng.shuffle(&mut self.order, || work.step())?;
+        let mut changed = false;
+        for offset in 0..count {
+            work.step()?;
+            let graph_index = self.order[offset];
+            let node = arena.view(self.view).nodes[graph_index];
+            if !can_optimize(arena, self.view, node, work)? {
+                continue;
+            }
+            self.median
+                .factor_children(node, options.abductions.unwrap_or(&[]), work)?;
+            let input = SizedMedianRequest {
+                view: self.view,
+                node,
+                abductions: options.abductions.unwrap_or(&[]),
+                temperature: options.temperature,
+            };
+            let point = self.median.candidate_point(arena, input, rng, work)?;
+            self.spatial.rebuild(arena, self.view, work)?;
+            if count > 10 {
+                self.checked.clear();
+            }
+            let moved = self.try_placement(arena, input, options, point, rng, work)?;
+            if moved.moved || !moved.exact {
+                self.clock = self.clock.wrapping_add(1);
+            }
+            if moved.moved {
+                self.sync_herds(arena, work)?;
+                changed = true;
+                continue;
+            }
+            let stamp = self.stamp(arena);
+            if stamp.is_some() {
+                if self.quiet.len() != count {
+                    self.quiet.clear();
+                    self.quiet.resize(count, QuietNode::default());
+                }
+                if self.quiet[graph_index].node != Some(node) {
+                    self.quiet[graph_index] = QuietNode {
+                        node: Some(node),
+                        ..Default::default()
+                    };
+                }
+            }
+            let swap = if stamp.is_some() && self.quiet[graph_index].no_swap == stamp {
+                self.skipped_swap_order.resize(count, 0);
+                rng.shuffle(&mut self.skipped_swap_order, || work.step())?;
+                None
+            } else {
+                let swap = self.swap.best_candidate(
+                    arena,
+                    &mut self.spatial,
+                    SizedSwapRequest {
+                        view: self.view,
+                        node,
+                        abductions: options.abductions,
+                        current: moved.current_score,
+                    },
+                    rng,
+                    options.cancellation,
+                    work,
+                )?;
+                if swap.is_none() && stamp.is_some() && stamp == self.stamp(arena) {
+                    self.quiet[graph_index].no_swap = stamp;
+                }
+                swap
+            };
+            if let Some(peer) = swap {
+                self.invalidate();
+                arena.optimizer_swap_positions([node, peer], work, false, |_, _| Ok(()))?;
+                self.sync_herds(arena, work)?;
+                changed = true;
+                continue;
+            }
+            if !(stamp.is_some() && self.quiet[graph_index].no_transpose == stamp) {
+                charge_transpose(arena, self.view, node, options.abductions, work)?;
+                if self.memo_enabled && self.image_at != Some((self.version, self.clock)) {
+                    self.image.capture(arena, self.view);
+                    self.image_at = Some((self.version, self.clock));
+                }
+                let before = transactions.used();
+                let turned = arena.transpose_source_node(
+                    self.view,
+                    node,
+                    options.abductions,
+                    options.cancellation,
+                    transactions,
+                )?;
+                if turned
+                    || !self.memo_enabled
+                    || (transactions.used() != before && !self.image.unchanged(arena, self.view))
+                {
+                    self.invalidate();
+                }
+                work.step()?;
+                if turned {
+                    changed = true;
+                    continue;
+                }
+                if stamp.is_some() && stamp == self.stamp(arena) {
+                    self.quiet[graph_index].no_transpose = stamp;
+                }
+            }
+            if options.temperature != 0.0
+                && let Some(spokes) = arena.hubs(self.view).get(&node).cloned()
+            {
+                let suppressed = suppress_spokes(arena, node, &spokes, work)?;
+                let original = std::mem::replace(
+                    &mut arena.ordered_graph.nodes[node].incident_edges,
+                    suppressed,
+                );
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    let point = self.median.candidate_point(arena, input, rng, work)?;
+                    self.try_placement(arena, input, options, point, rng, work)
+                }));
+                arena.ordered_graph.nodes[node].incident_edges = original;
+                let second = match result {
+                    Ok(result) => result?,
+                    Err(payload) => resume_unwind(payload),
+                };
+                if second.moved || !second.exact {
+                    self.clock = self.clock.wrapping_add(1);
+                }
+            }
+        }
+        work.finish()?;
+        Ok(changed)
+    }
+
+    fn try_placement(
+        &mut self,
+        arena: &mut GraphArena,
+        input: SizedMedianRequest<'_>,
+        options: SizedPassOptions<'_>,
+        point: Point,
+        rng: &mut GoRand,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<SizedMoveOutcome, GuardedOptimizerError> {
+        let minimize_self = self.median.protruding.is_empty();
+        let nearest = self.spatial.closest_unoccupied(
+            arena,
+            NearestPlacement {
+                view: self.view,
+                node: input.node,
+                median: point,
+                fixed_origin: self.fixed_origin,
+                minimize_self,
+            },
+            (arena.view(self.view).nodes.len() > 10).then_some(&mut self.checked),
+            work,
+        )?;
+        let candidates = self.points.generate(
+            arena,
+            SizedCandidateRequest {
+                view: self.view,
+                node: input.node,
+                median: point,
+                fixed_origin: self.fixed_origin,
+                nearest,
+                minimize_self,
+            },
+            work,
+        )?;
+        rng.shuffle(candidates, || work.step())?;
+        self.movement.move_best(
+            arena,
+            &mut self.spatial,
+            SizedMoveRequest {
+                view: self.view,
+                node: input.node,
+                abductions: options.abductions,
+                obstacles: options.obstacles,
+                fixed_origin: self.fixed_origin,
+                must_improve: options.temperature == 0.0,
+            },
+            candidates,
+            options.cancellation,
+            work,
+        )
+    }
+
+    fn stamp(&self, arena: &GraphArena) -> Option<Stamp> {
+        self.memo_enabled.then(|| {
+            let costs = arena.view(self.view).routing_costs;
+            Stamp {
+                version: self.version,
+                clock: self.clock,
+                turn: costs.turn.to_bits(),
+                crossing: costs.crossing.to_bits(),
+            }
+        })
+    }
+
+    fn invalidate(&mut self) {
+        self.version = self.version.wrapping_add(1);
+        self.image_at = None;
+    }
+
+    pub(crate) fn begin_external_changes(&mut self, arena: &GraphArena) {
+        if self.memo_enabled {
+            self.image.capture(arena, self.view);
+            self.image_at = Some((self.version, self.clock));
+        }
+    }
+
+    pub(crate) fn end_external_changes(&mut self, arena: &GraphArena) {
+        if self.memo_enabled
+            && (self.image_at != Some((self.version, self.clock))
+                || !self.image.unchanged(arena, self.view))
+        {
+            self.invalidate();
+        }
+    }
+
+    fn sync_herds(
+        &mut self,
+        arena: &mut GraphArena,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<(), GuardedOptimizerError> {
+        let nodes = arena.view(self.view).nodes.len() as u64;
+        work.add_product(nodes, nodes + 1)?;
+        work.add(arena.view(self.view).edges.len() as u64)?;
+        self.herd_values.clear();
+        let values = |arena: &GraphArena| {
+            arena
+                .view(self.view)
+                .nodes
+                .iter()
+                .filter_map(|&node| arena.herd_assignment(node).map(|herd| herd.value.to_bits()))
+                .collect::<Vec<_>>()
+        };
+        if self.memo_enabled {
+            self.herd_values = values(arena);
+        }
+        arena.sync_source_herd_fences(self.view)?;
+        if self.memo_enabled && self.herd_values != values(arena) {
+            self.invalidate();
+        }
+        work.finish()?;
+        Ok(())
+    }
+}
+
+fn can_optimize(
+    arena: &GraphArena,
+    view: ViewId,
+    node: usize,
+    work: &mut OptimizationWorkGuard<'_>,
+) -> Result<bool, GuardedOptimizerError> {
+    let body = arena
+        .ordered_graph
+        .nodes
+        .get(node)
+        .ok_or(Error::InvalidGraph)?;
+    let state = arena.node_state.get(node).ok_or(Error::InvalidGraph)?;
+    if state.top_left.is_none() {
+        return Err(Error::InvalidGraph.into());
+    }
+    let max = 100.0 * arena.view(view).cell_size;
+    if body.fixed_top_left.is_some() || body.width > max || body.height > max {
+        return Ok(false);
+    }
+    if body.incident_edges.is_empty() {
+        let mut attached = false;
+        for &near in &state.nears {
+            work.step()?;
+            if arena.optimizer_is_descendant_of(Some(near), body.parent, work)? {
+                attached = true;
+                break;
+            }
+        }
+        if !attached {
+            return Ok(false);
+        }
+    }
+    Ok(!arena
+        .node_to_tree(view)
+        .is_some_and(|trees| trees.contains_key(&node)))
+}
+
+fn charge_transpose(
+    arena: &GraphArena,
+    view: ViewId,
+    node: usize,
+    abductions: Option<&[SourceEdgeAbduction]>,
+    work: &mut OptimizationWorkGuard<'_>,
+) -> Result<(), GuardedOptimizerError> {
+    let graph = arena.view(view);
+    let abducted = abductions.unwrap_or(&[]);
+    if arena.node_state[node].graph.is_none() {
+        return Err(Error::InvalidGraph.into());
+    }
+    if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES || abducted.len() > MAX_EDGES
+    {
+        return Err(Error::WorkLimit.into());
+    }
+    for _ in abducted {
+        work.step()?;
+    }
+    let body = &arena.ordered_graph.nodes[node];
+    if arena.node_state[node].hierarchy.is_some()
+        || body.fixed_top_left.is_some()
+        || !(1..=2).contains(&body.incident_edges.len())
+        || arena
+            .node_to_tree(view)
+            .is_some_and(|trees| trees.contains_key(&node))
+        || arena.trees(view).contains_key(&Some(node))
+    {
+        work.step()?;
+        return Ok(());
+    }
+    let nodes = 1 + graph.nodes.len() as u64;
+    let edges = 1 + graph.edges.len() as u64;
+    let abduction_count = 1 + abducted.len() as u64;
+    for _ in 0..6 {
+        work.add(nodes + edges + abduction_count)?;
+    }
+    for _ in 0..5 {
+        if abductions.is_none() {
+            work.add_product(nodes, edges)?;
+            work.add_product(edges, edges)?;
+        } else {
+            work.add_product(
+                1 + body.incident_edges.len() as u64,
+                nodes + abduction_count,
+            )?;
+        }
+    }
+    for _ in 0..4 {
+        work.add_product(nodes, nodes)?;
+    }
+    Ok(())
+}
+
+fn suppress_spokes(
+    arena: &GraphArena,
+    node: usize,
+    spokes: &[usize],
+    work: &mut OptimizationWorkGuard<'_>,
+) -> Result<Vec<usize>, GuardedOptimizerError> {
+    let incidence = &arena.ordered_graph.nodes[node].incident_edges;
+    if spokes.len() > MAX_NODES || incidence.len() > MAX_EDGES {
+        return Err(Error::WorkLimit.into());
+    }
+    let mut removed = vec![false; incidence.len()];
+    for &spoke in spokes {
+        work.step()?;
+        for (&slot, removed) in incidence.iter().zip(&mut removed) {
+            work.step()?;
+            if *removed {
+                continue;
+            }
+            let edge = arena
+                .ordered_graph
+                .edges
+                .get(slot)
+                .ok_or(Error::InvalidGraph)?;
+            let peer = if edge.from == node {
+                edge.to
+            } else if edge.to == node {
+                edge.from
+            } else {
+                return Err(Error::InvalidGraph.into());
+            };
+            if peer == spoke {
+                *removed = true;
+                break;
+            }
+        }
+    }
+    let mut filtered = Vec::with_capacity(incidence.len());
+    for (&edge, removed) in incidence.iter().zip(removed) {
+        work.step()?;
+        if !removed {
+            filtered.push(edge);
+        }
+    }
+    Ok(filtered)
+}

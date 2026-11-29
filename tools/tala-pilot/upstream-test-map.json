@@ -1689,6 +1689,15 @@
   "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerSetupHonorsCanceledContext": [
     "layout_graph::source_views::optimizer_geometry::tests::optimizer_setup_honors_cancelled_context_at_both_source_locations"
   ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerSuccessfulRunsRemainDeterministic": [
+    "layout_graph::source_views::sized_optimizer::proof::tests::successful_source_optimizers_repeat_the_same_positions"
+  ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestSizedOptimizerLowLimitRestoresExactState": [
+    "layout_graph::source_views::sized_optimizer::proof::tests::sized_optimizer_low_limit_restores_exact_state"
+  ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestSizedOptimizerMidMutationPanicRestoresExactState": [
+    "layout_graph::source_views::sized_optimizer::proof::tests::sized_optimizer_mid_mutation_panic_restores_exact_state"
+  ],
   "internal/placement/optimizer_simplex_hardening_test.go#TestSizelessOptimizerLowLimitRestoresExactState": [
     "layout_graph::source_views::sizeless_optimizer::proof::tests::sizeless_optimizer_low_limit_restores_exact_state"
   ],

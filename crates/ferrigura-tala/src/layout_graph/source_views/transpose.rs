@@ -37,6 +37,22 @@ impl GraphArena {
         self.transpose_all_with_score(&request, work, Self::transpose_score)
     }
 
+    pub(super) fn transpose_source_node(
+        &mut self,
+        view: ViewId,
+        node: usize,
+        edge_abductions: Option<&[SourceEdgeAbduction]>,
+        cancellation: Cancellation<'_>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<bool, Error> {
+        let request = TransposeRequest {
+            view,
+            edge_abductions,
+            cancellation,
+        };
+        self.transpose_with_score(&request, node, work, Self::transpose_score)
+    }
+
     fn transpose_score(
         &mut self,
         request: &TransposeRequest<'_>,
