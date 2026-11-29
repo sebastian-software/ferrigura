@@ -421,11 +421,18 @@ impl AuthoredObjectGeometry {
     pub(super) fn install(&self, arena: &mut GraphArena, slot: usize, positioned: bool, font: i32) {
         let record = &mut arena.ordered_graph.nodes[slot];
         [record.width, record.height] = self.size.expect("object geometry was validated");
-        if let Some(label) = &mut record.label {
+        // D2's HasLabel excludes body text from separate caption layout.
+        if matches!(
+            self.shape.as_deref(),
+            Some("text" | "class" | "sql_table" | "code")
+        ) {
+            record.label = None;
+        } else if let Some(label) = &mut record.label {
             [label.width, label.height] = self.label_size.map(|value| {
                 f64::from(i32::try_from(value).expect("text dimensions were validated"))
             });
         }
+        let label = record.label.as_ref().and(self.label_position);
         record.packing_decoration.is_3d = self.style.three_dee.as_deref() == Some("true");
         record.packing_decoration.is_multiple = self.style.multiple.as_deref() == Some("true");
 
@@ -457,7 +464,6 @@ impl AuthoredObjectGeometry {
             record.shape = kind.unwrap_or(D2ShapeKind::Square).into();
         }
 
-        let label = self.label_position;
         let icon = self
             .has_icon
             .then_some(self.icon_position.unwrap_or_default());
