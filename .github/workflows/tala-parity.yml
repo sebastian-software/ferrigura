@@ -160,6 +160,7 @@ jobs:
           node tools/tala-pilot/check-source-tree-caption-fallback.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-nudge-channels.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-refine-selected.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-root-polish.mjs .tala-reference "$native_tests"
       - name: Compare source visibility builds and routed packing with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:

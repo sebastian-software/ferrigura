@@ -11,7 +11,10 @@ use super::{
     SourceLayout, SourceStartup, compact_hierarchy, loop_clearance, placement_axes,
     projection::SourceLayoutBindings,
 };
-use crate::layout_graph::{LayoutGraph, source_views::GraphArena};
+use crate::layout_graph::{
+    LayoutGraph,
+    source_views::{GraphArena, SourcePolishAuthored},
+};
 use crate::limits::{CancelReason, Cancellation};
 use crate::seed_selection::{
     AttemptError, LayoutRun, LayoutScore, Scored, SeedPlan, Selected, SelectionError,
@@ -327,6 +330,9 @@ fn refine_selection(
         if supports_route_refinements {
             selected_arena.refine_source_selected_routes(selected_arena.root(), cancellation)?;
         }
+        let authored = SourcePolishAuthored::from_measured(arena);
+        selected_arena.tighten_source_pinned_near(selected_arena.root(), &authored);
+        selected_arena.clear_source_pinned_frame_neighbor(selected_arena.root(), &authored);
         let authored = super::handoffs::HandoffSource::measured(arena);
         if let Some(handoff) =
             super::handoffs::consider_handoffs(arena, selected_arena, &authored, cancellation)?
