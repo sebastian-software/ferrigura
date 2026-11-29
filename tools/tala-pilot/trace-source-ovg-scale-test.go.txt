@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package routing
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"slices"
+)
+
+func observeSourceOVGScale(input int, ovg *OVG, guard *ovgBuildGuard) {
+	pointHash, edgeHash := uint64(14695981039346656037), uint64(14695981039346656037)
+	add := func(hash *uint64, value uint64) { *hash = (*hash ^ value) * 1099511628211 }
+	// Match the fingerprint ordering used by OVG.MarshalJSON.
+	compare := func(a, b *OVGNode) int {
+		if byX := cmp.Compare(a.X, b.X); byX != 0 {
+			return byX
+		}
+		return cmp.Compare(a.Y, b.Y)
+	}
+	nodes := slices.Clone(ovg.Nodes)
+	slices.SortFunc(nodes, compare)
+	slots := make(map[*OVGNode]uint64, len(nodes))
+	for index, node := range nodes {
+		slots[node] = uint64(index)
+		add(&pointHash, math.Float64bits(node.X))
+		add(&pointHash, math.Float64bits(node.Y))
+	}
+	edges := slices.Clone(ovg.Edges)
+	slices.SortFunc(edges, func(a, b *OVGEdge) int {
+		if byFrom := compare(a.From, b.From); byFrom != 0 {
+			return byFrom
+		}
+		return compare(a.To, b.To)
+	})
+	for _, edge := range edges {
+		add(&edgeHash, slots[edge.From])
+		add(&edgeHash, slots[edge.To])
+		add(&edgeHash, math.Float64bits(edge.Distance))
+	}
+	fmt.Printf("TALA_SOURCE_OVG_SCALE %d %d %d %d %d %d %d %016x %016x\n",
+		input, len(ovg.Nodes), len(ovg.Edges),
+		guard.candidates, guard.nodes, guard.edges, guard.work, pointHash, edgeHash)
+}

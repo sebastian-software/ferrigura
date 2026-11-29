@@ -2554,6 +2554,9 @@
   "internal/routing/ovg_aligned_owners_test.go#TestOVGAlignedOwnerWorkIsBounded": [
     "layout_graph::source_views::route_stage::ovg::intersections::aligned_owner_tests::source_ovg_aligned_owner_scan_charges_and_interrupts_inside_duplicate_rows"
   ],
+  "internal/routing/ovg_construction_scaling_test.go#TestOVGConstructionScalingFingerprint": [
+    "layout_graph::source_views::route_stage::ovg::tests::scaling::source_ovg_scaling_preserves_ordered_vertices_links_and_resource_charges"
+  ],
   "internal/routing/ovg_edge_router_test.go#TestNewOVGEdgeRouter": [
     "layout_graph::source_views::route_stage::route_component::tests::constructor::source_router_constructor_preserves_flavor_costs_and_indexed_existing_history"
   ],
