@@ -16,6 +16,8 @@ use crate::limits::{
 use crate::sizeless::precision_compare;
 use crate::{Error, Point};
 
+#[cfg(test)]
+mod matrix;
 mod occupancy;
 mod proof;
 use occupancy::Occupancy;
@@ -31,6 +33,8 @@ pub(crate) struct SourceSizelessOptimizer {
     points: Vec<Point>,
     #[cfg(test)]
     trial_changed: bool,
+    #[cfg(test)]
+    force_copy_occupancy: bool,
 }
 
 impl SourceSizelessOptimizer {
@@ -60,6 +64,8 @@ impl SourceSizelessOptimizer {
             points: Vec::new(),
             #[cfg(test)]
             trial_changed: false,
+            #[cfg(test)]
+            force_copy_occupancy: false,
         })
     }
 
@@ -106,6 +112,8 @@ impl SourceSizelessOptimizer {
                     .nodes
                     .iter()
                     .all(|&node| arena.node_state[node].top_left.is_some_and(finite));
+            #[cfg(test)]
+            let finite_positions = finite_positions && !self.force_copy_occupancy;
             self.occupied.begin(finite_positions, work)?;
             started = true;
             self.optimize_guarded(arena, temperature, rng, cancellation, work)?;

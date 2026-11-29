@@ -90,6 +90,19 @@ impl Occupancy {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn sorted_cells(&self) -> Vec<(i32, i32, usize)> {
+        let mut cells = self
+            .entries
+            .matching
+            .iter()
+            .map(|(&[x, y], &slot)| (f64::from_bits(x) as i32, f64::from_bits(y) as i32, slot))
+            .collect::<Vec<_>>();
+        assert!(self.entries.unmatched.is_empty());
+        cells.sort_unstable();
+        cells
+    }
+
     pub(super) fn begin(
         &mut self,
         finite: bool,

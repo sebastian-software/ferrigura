@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -179,5 +181,46 @@ func TestPilotSourceSizelessOptimizerPass(t *testing.T) {
 			t.Fatal(err)
 		}
 		fmt.Printf("TALA_SOURCE_SIZELESS_PASS %s\n", packet)
+	}
+}
+
+func TestPilotSourceSizelessOccupancyMatrix(t *testing.T) {
+	for seed := int64(9000); seed < 9150; seed++ {
+		scenario := rand.New(rand.NewSource(seed))
+		g, nodes := randomOptimizerGraph(scenario, 2+scenario.Intn(10))
+		for _, node := range nodes {
+			node.TopLeft = geo.NewPoint(float64(scenario.Intn(12)), float64(scenario.Intn(12)))
+		}
+		optimizer, err := newSizelessOptimizer(context.Background(), g, rand.New(rand.NewSource(seed)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for pass := 0; pass < 6; pass++ {
+			limit := uint64(math.MaxUint64)
+			if scenario.Intn(3) == 0 {
+				limit = uint64(scenario.Intn(3000))
+			}
+			var work uint64
+			ctx := context.WithValue(context.Background(), pilotSizelessWorkKey{}, &work)
+			err := optimizer.optimizeWithLimit(ctx, 1.5, limit)
+			positions := make([][2]float64, 0, len(nodes))
+			for _, node := range nodes {
+				positions = append(positions, [2]float64{node.TopLeft.X, node.TopLeft.Y})
+			}
+			occupancy := make([][3]int, 0, len(optimizer.occupied))
+			for cell, node := range optimizer.occupied {
+				occupancy = append(occupancy, [3]int{int(cell.X), int(cell.Y), int(node.ID) - 1})
+			}
+			slices.SortFunc(occupancy, func(a, b [3]int) int {
+				return slices.Compare(a[:], b[:])
+			})
+			row, marshalErr := json.Marshal([]any{seed, pass, map[string]any{
+				"work": work, "error": err != nil, "positions": positions, "occupancy": occupancy,
+			}})
+			if marshalErr != nil {
+				t.Fatal(marshalErr)
+			}
+			fmt.Printf("TALA_SOURCE_SIZELESS_OCCUPANCY %s\n", row)
+		}
 	}
 }

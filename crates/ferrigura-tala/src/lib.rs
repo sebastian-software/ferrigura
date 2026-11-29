@@ -54,8 +54,6 @@ pub mod source_engine;
 #[doc(hidden)]
 pub use layout_graph::source_views::optimizer_mutation_checkpoints;
 #[doc(hidden)]
-pub use layout_graph::source_views::{SourceSizelessPassInput, source_sizeless_pass_checkpoint};
-#[doc(hidden)]
 pub use layout_graph::source_views::route_stage::source_shortcut_checkpoints;
 #[doc(hidden)]
 pub use layout_graph::source_views::source_graph_json_checkpoints;
@@ -63,6 +61,8 @@ pub use layout_graph::source_views::source_graph_json_checkpoints;
 pub use layout_graph::source_views::{CenteredBranchScenario, centered_branch_checkpoints};
 #[doc(hidden)]
 pub use layout_graph::source_views::{SourceBranchSlotsScenario, source_branch_slots_checkpoints};
+#[doc(hidden)]
+pub use layout_graph::source_views::{SourceSizelessPassInput, source_sizeless_pass_checkpoint};
 #[doc(hidden)]
 pub mod stress_initialize;
 
