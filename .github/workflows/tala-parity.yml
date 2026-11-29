@@ -164,6 +164,7 @@ jobs:
           node tools/tala-pilot/check-source-ovg-resources.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-authoritative-routes.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-public-positioned.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-routing-snapshots.mjs .tala-reference "$native_tests"
       - name: Compare source graph JSON, step grouping, and authored graph binding with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
