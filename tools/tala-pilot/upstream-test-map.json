@@ -2850,6 +2850,12 @@
     "layout_graph::ordinary_trees::tests::build_placement_trees_for_isolated_tree",
     "layout_graph::source_trees::placement::tests::arena_builds_and_orders_isolated_placement_trees"
   ],
+  "loop_clearance_test.go#TestHierarchyLoopsClearNeighboringRanks": [
+    "source_engine::authored_edges::positioned::layout::proof::loop_clearance::hierarchy_loops_preserve_routes_and_labels_clear_of_adjacent_ranks"
+  ],
+  "loop_clearance_test.go#TestSelfLoopArrowheadLabelsUseSeparatePorts": [
+    "source_engine::authored_edges::positioned::layout::proof::loop_clearance::self_loop_terminal_captions_keep_distinct_ports_and_disjoint_boxes"
+  ],
   "packing_caption_geometry_test.go#TestAutomaticCaptionStaysInFrameWhenFixedCaptionsTouch": [
     "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::automatic_captions_stay_in_the_frame"
   ],

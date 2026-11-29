@@ -101,8 +101,13 @@ pub(super) struct LayoutReceipt {
 
 impl LayoutReceipt {
     pub(super) fn assert_layout(self) {
-        let actual = geometry(&observe(self.scenario).unwrap());
-        assert_geometry(&actual, &self.expected, &self.name);
+        let _ = self.into_matching_layout();
+    }
+
+    pub(super) fn into_matching_layout(self) -> AuthoredLayoutObservation {
+        let layout = observe(self.scenario).unwrap();
+        assert_geometry(&geometry(&layout), &self.expected, &self.name);
+        layout
     }
 }
 

@@ -316,3 +316,16 @@ func recordAuthoredDecoration(t *testing.T, graph *d2graph.Graph, seed int64, in
 	t.Helper()
 	emitAuthoredLayoutRow(t, seed, input, graph.Data["tala-seeds"], "TALA_AUTHORED_DECORATION", authoredLayoutGeometry(graph))
 }
+
+func emitLoopRenderLabels(t *testing.T, labels [2]geo.Box, targets [2]geo.Point) {
+	t.Helper()
+	var boxes [2][4]float64
+	for i, box := range labels {
+		boxes[i] = [4]float64{box.TopLeft.X, box.TopLeft.Y, box.Width, box.Height}
+	}
+	raw, err := json.Marshal(treeCaptionPacket{"name": t.Name(), "boxes": boxes, "targets": targets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_AUTHORED_LOOP_TERMINALS %s\n", raw)
+}

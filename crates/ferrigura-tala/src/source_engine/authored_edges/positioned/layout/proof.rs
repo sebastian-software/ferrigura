@@ -15,6 +15,8 @@ mod decoration_geometry;
 #[cfg(test)]
 mod hierarchy_geometry;
 #[cfg(test)]
+mod loop_clearance;
+#[cfg(test)]
 mod reroute_labels;
 #[cfg(test)]
 mod seed_lifecycle;
