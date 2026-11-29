@@ -460,6 +460,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &ferrigura_tala::source_engine::first_routing_checkpoint(graph)?,
             )?;
         }
+        Some("--source-ordinary-seeds") => {
+            let input = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::ordinary_seed_checkpoint(input)?,
+            )?;
+        }
         Some("--source-startup") => {
             let graph = serde_json::from_reader(input)?;
             serde_json::to_writer(

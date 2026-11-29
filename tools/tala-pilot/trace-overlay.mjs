@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 const [sourceRoot, output, mode = 'normalization'] = process.argv.slice(2);
 const modes = {
   normalization: ['internal/engine/pipeline.go', 'pipeline-overlay.go', traceNormalization],
+  'ordinary-seeds': ['layout.go', 'ordinary-seeds-overlay.go', traceOrdinarySeeds],
   'first-edge-routing': [
     'internal/engine/pipeline.go', 'first-edge-routing-overlay.go', traceFirstEdgeRouting,
   ],
@@ -190,6 +191,15 @@ await writeFile(join(dest, 'overlay.json'), JSON.stringify({ Replace: replace })
 function replaceOnce(source, match, replacement) {
   assert.equal(source.split(match).length, 2, `Go trace anchor changed: ${match.trim()}`);
   return source.replace(match, replacement);
+}
+
+function traceOrdinarySeeds(source) {
+  const imports = '\t"context"\n';
+  const attempt = '\t\t\tattempt.err = fmt.Errorf("TALA seed layout failed due to an internal invariant")\n\t\t}\n';
+  const selected = '\tbest, err = considerPlacementAxes(workCtx, input, best)\n';
+  source = replaceOnce(source, imports, imports + '\t"encoding/json"\n\t"math"\n\t"os"\n\t"github.com/d2lang/d2/d2target"\n');
+  source = replaceOnce(source, attempt, attempt + '\t\ttraceOrdinaryAttempt(attempt)\n');
+  return replaceOnce(source, selected, '\ttraceOrdinaryWinner(workCtx, graph, best)\n' + selected);
 }
 
 function traceFirstEdgeRouting(source) {

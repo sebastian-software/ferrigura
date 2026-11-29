@@ -86,8 +86,10 @@ pub use container_padding::{
     ContainerPaddingScenario, FitGraphScenario, container_padding_checkpoints,
     fit_graph_checkpoints,
 };
+mod ordinary_seed;
 mod pipeline;
 mod placement_controller;
+pub use ordinary_seed::{OrdinarySeedScenario, ordinary_seed_checkpoint};
 pub(crate) mod placement_hierarchy;
 mod swap;
 pub use placement_hierarchy::{
