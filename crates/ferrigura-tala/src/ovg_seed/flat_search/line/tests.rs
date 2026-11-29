@@ -1,7 +1,8 @@
 mod atomicity;
 
 use super::*;
-use crate::ovg_seed::flat_search::{Appearance, Weights};
+use crate::layout_graph::Appearance;
+use crate::ovg_seed::flat_search::Weights;
 use crate::ovg_seed::rectangular_linked_visibility;
 
 fn node(x: f64, y: f64, width: f64, height: f64) -> NodeGeometry {

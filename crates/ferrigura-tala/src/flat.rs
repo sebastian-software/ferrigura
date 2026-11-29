@@ -8,9 +8,9 @@ use serde::Serialize;
 use crate::balance::{
     PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes_with_clusters,
 };
-use crate::layout_graph::{LayoutGraph, OrientationTrial};
+use crate::layout_graph::{Appearance, LayoutGraph, OrientationTrial};
 use crate::ovg_seed::flat_search::{
-    Appearance, DetourNode, DetourPolicy, FixedLoop, FlatSearch, OrdinaryEdge, PositionedOutline,
+    DetourNode, DetourPolicy, FixedLoop, FlatSearch, OrdinaryEdge, PositionedOutline,
     PositionedText, Rectangle, RouteObstacles, SelectedNodeText, SelectedRouteLabels,
     SelectedRouteText, ShortcutInventory, TextOwner, Weights, can_refine_labeled_lanes,
     nudge_edge_channels_with_obstacles, refine_labeled_lanes, refine_ordinary_detours_with_policy,

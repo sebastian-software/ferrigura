@@ -142,7 +142,7 @@ impl GraphArena {
         first: usize,
         second: usize,
     ) -> bool {
-        use crate::ovg_seed::flat_search::Appearance;
+        use crate::layout_graph::Appearance;
         let fallback = Appearance::default();
         let appearance = |edge| {
             self.edge_route_metadata

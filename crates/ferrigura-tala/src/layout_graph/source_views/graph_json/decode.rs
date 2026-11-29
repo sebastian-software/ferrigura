@@ -5,13 +5,13 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use super::super::record_metadata::{EdgeMetadata, NodeMetadata};
 use super::{GraphJsonError as Error, preflight, wire};
+use crate::layout_graph::Appearance;
 use crate::layout_graph::source_views::{
     ClusterId, ClusterView, EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, GraphArena,
     HierarchyId, HierarchyView, NodeState, RoutingCosts, SequenceId, SequenceView,
     SourceEdgeAbduction, SourceEdgeStyle, SourceStyleScalar, TreeId, TreeView, source_edge_anchor,
 };
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkGuard};
-use crate::ovg_seed::flat_search::Appearance;
 use crate::{
     Point,
     layout_graph::{Label, LayoutEdge, LayoutGraph, LayoutNode, Shape, leaf_clusters::Arrangement},

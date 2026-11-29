@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::layout_graph::Appearance;
 use crate::{Error, Point};
 
 use super::super::grid::{Direction, Grid, Segment, charge};
@@ -21,16 +22,6 @@ use super::work::RouteScan;
 
 type PointKey = (u64, u64);
 type LineKey = (Direction, u64);
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Appearance {
-    pub opacity: Option<String>,
-    pub stroke: Option<String>,
-    pub stroke_width: Option<String>,
-    pub stroke_dash: Option<String>,
-    pub animated: Option<String>,
-}
 
 /// An ordinary edge after the reference has oriented its routing endpoints.
 #[derive(Clone, Debug)]

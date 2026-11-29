@@ -17,7 +17,8 @@ use super::super::RouteScan;
 use super::super::grid::{Grid, charge, charge_sort};
 use super::super::search::{SearchRoute, SearchScratch};
 use super::super::slingshot::{Orientation, step};
-use super::{Appearance, ExistingLine, FlatSearch, OrdinaryEdge, Rectangle, RouteHistory};
+use super::{ExistingLine, FlatSearch, OrdinaryEdge, Rectangle, RouteHistory};
+use crate::layout_graph::Appearance;
 
 const MIN_ROUTE_NODE_CLEARANCE: f64 = 20.0;
 const MIN_ARROWHEAD_CLEARANCE: f64 = 20.0;

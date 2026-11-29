@@ -188,7 +188,7 @@ fn install_edge_metadata(arena: &mut GraphArena, edge: usize, metadata: Selected
     arena.edge_route_metadata.insert(
         edge,
         EdgeRouteMetadata {
-            appearance: crate::ovg_seed::flat_search::Appearance {
+            appearance: crate::layout_graph::Appearance {
                 stroke_width: metadata.stroke_width,
                 ..Default::default()
             },

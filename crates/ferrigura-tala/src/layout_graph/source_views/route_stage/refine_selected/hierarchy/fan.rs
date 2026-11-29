@@ -3,10 +3,11 @@
 
 use super::*;
 use crate::{
+    layout_graph::Appearance,
     layout_graph::source_views::{
         cluster_optimization::source_mul_add, route_stage::stable_source_route_sort,
     },
-    ovg_seed::flat_search::{Appearance, SourceFanFace as Face},
+    ovg_seed::flat_search::SourceFanFace as Face,
 };
 
 const STAGE: &str = "RefineHierarchyFanPorts";

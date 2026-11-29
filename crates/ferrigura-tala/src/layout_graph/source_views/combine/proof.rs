@@ -54,7 +54,7 @@ struct ScenarioEdge {
     endpoint_label_text: [Option<String>; 2],
     stroke_width: Option<i32>,
     #[serde(default)]
-    appearance: Option<crate::ovg_seed::flat_search::Appearance>,
+    appearance: Option<crate::layout_graph::Appearance>,
     #[serde(default)]
     reversed_for_layout: bool,
 }

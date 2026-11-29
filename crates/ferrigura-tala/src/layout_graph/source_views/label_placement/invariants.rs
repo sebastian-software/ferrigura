@@ -4,12 +4,12 @@
 use serde::Deserialize;
 
 use super::GraphArena;
+use crate::layout_graph::Appearance;
 use crate::layout_graph::{
     LayoutGraph,
     source_views::{EdgeEndpointLabels, EdgeRouteMetadata, preflight::PreflightError},
 };
 use crate::limits::Cancellation;
-use crate::ovg_seed::flat_search::Appearance;
 use crate::{Edge, Error, Graph, Node, Point};
 
 #[derive(Deserialize)]

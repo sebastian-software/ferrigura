@@ -1,5 +1,5 @@
 use super::*;
-use crate::ovg_seed::flat_search::Appearance;
+use crate::layout_graph::Appearance;
 
 const PINNED_CHANNEL_CENTER: f64 = 199.999_999_403_953_55;
 

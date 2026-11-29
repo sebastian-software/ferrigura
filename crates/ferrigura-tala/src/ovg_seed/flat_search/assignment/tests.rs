@@ -1,6 +1,7 @@
 use super::*;
 use crate::NodeGeometry;
-use crate::ovg_seed::flat_search::{Appearance, Flavor, RouteChoice, RouteStrategy, Weights};
+use crate::layout_graph::Appearance;
+use crate::ovg_seed::flat_search::{Flavor, RouteChoice, RouteStrategy, Weights};
 use crate::ovg_seed::{rectangular_linked_visibility, search::SearchRoute};
 
 fn point(x: f64, y: f64) -> Point {
@@ -106,7 +107,8 @@ fn matches_pinned_go_selected_parallel_routes_with_opposite_directions() {
 #[test]
 fn selected_materialization_uses_the_winning_flavor_budget_atomically() {
     use crate::NodeGeometry;
-    use crate::ovg_seed::flat_search::{Appearance, Weights};
+    use crate::layout_graph::Appearance;
+    use crate::ovg_seed::flat_search::Weights;
     use crate::ovg_seed::rectangular_linked_visibility;
 
     let nodes = [0.0, 250.0].map(|x| NodeGeometry {

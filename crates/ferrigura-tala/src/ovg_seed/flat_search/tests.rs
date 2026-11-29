@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout_graph::Appearance;
 
 #[derive(serde::Deserialize)]
 struct Positioned {

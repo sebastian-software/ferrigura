@@ -1,5 +1,5 @@
-use super::super::Appearance;
 use super::*;
+use crate::layout_graph::Appearance;
 
 fn node(x: f64, y: f64, width: f64, height: f64) -> NodeGeometry {
     NodeGeometry {

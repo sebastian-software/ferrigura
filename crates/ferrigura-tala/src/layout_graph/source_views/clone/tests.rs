@@ -397,8 +397,8 @@ fn clones_cluster_abductions_as_independent_owned_edge_records() {
 
 #[test]
 fn clone_preserves_raw_route_appearance_and_endpoint_caption_text() {
+    use crate::layout_graph::Appearance;
     use crate::layout_graph::source_views::{EdgeEndpointLabels, EdgeRouteMetadata};
-    use crate::ovg_seed::flat_search::Appearance;
 
     let mut original = arena(2, &[[0, 1]]);
     let root = original.root();

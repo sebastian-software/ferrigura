@@ -195,7 +195,7 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
         .edge_arrowheads
         .insert(0, ["none".into(), "triangle".into()]);
     let metadata = crate::layout_graph::source_views::EdgeRouteMetadata {
-        appearance: crate::ovg_seed::flat_search::Appearance {
+        appearance: crate::layout_graph::Appearance {
             stroke_width: Some("004".into()),
             ..Default::default()
         },

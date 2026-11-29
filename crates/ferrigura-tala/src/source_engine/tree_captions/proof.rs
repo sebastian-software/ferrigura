@@ -8,6 +8,7 @@ use super::{
     Authored, TreeCaptionSource, competing_captions, refine_competing_captions,
     refine_competing_captions_observed,
 };
+use crate::layout_graph::Appearance;
 use crate::layout_graph::{
     Direction, LayoutGraph,
     source_views::{
@@ -16,7 +17,7 @@ use crate::layout_graph::{
     },
 };
 use crate::limits::Cancellation;
-use crate::ovg_seed::{D2ShapeKind, flat_search::Appearance};
+use crate::ovg_seed::D2ShapeKind;
 use crate::route_output::Anchor;
 use crate::{Error, Graph, Point};
 

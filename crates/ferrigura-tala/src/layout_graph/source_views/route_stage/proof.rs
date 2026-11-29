@@ -74,7 +74,7 @@ struct PortMetadata {
     #[serde(default)]
     curved: bool,
     #[serde(default)]
-    appearance: crate::ovg_seed::flat_search::Appearance,
+    appearance: crate::layout_graph::Appearance,
 }
 
 #[derive(Serialize)]

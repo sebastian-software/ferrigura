@@ -75,7 +75,7 @@ fn observe(input: SourceRouteCaptionScenario) -> Result<Observation, Error> {
     arena.edge_route_metadata.insert(
         input.edge,
         EdgeRouteMetadata {
-            appearance: crate::ovg_seed::flat_search::Appearance {
+            appearance: crate::layout_graph::Appearance {
                 stroke_width: input.stroke,
                 ..Default::default()
             },

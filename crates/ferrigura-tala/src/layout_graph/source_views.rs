@@ -12,11 +12,7 @@ use serde::Deserialize;
 use super::leaf_clusters::Arrangement;
 use super::source_sequences::StepPaint;
 use super::{Direction, LayoutEdge, LayoutGraph};
-use crate::{
-    Point,
-    ovg_seed::{D2ShapeKind, flat_search::Appearance},
-    route_output::Anchor,
-};
+use crate::{Point, layout_graph::Appearance, ovg_seed::D2ShapeKind, route_output::Anchor};
 
 mod abduction;
 pub(super) use abduction::Endpoint;

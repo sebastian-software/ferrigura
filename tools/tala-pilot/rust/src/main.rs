@@ -1667,9 +1667,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some(mode @ ("--shortcut-routes" | "--nudge-routes")) => {
             use std::cell::Cell;
 
+            use ferrigura_tala::layout_graph::Appearance;
             use ferrigura_tala::limits::{CancelReason, Cancellation};
             use ferrigura_tala::ovg_seed::flat_search::{
-                Appearance, NudgeRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteInventory,
+                NudgeRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteInventory,
                 ShortcutRoutes, TextOwner, nudge_edge_channels_with_cancellation,
                 shortcut_edge_routes_with_cancellation,
             };

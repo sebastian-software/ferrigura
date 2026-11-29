@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{SourceStartup, pipeline::Stage, stages_through};
+use crate::layout_graph::Appearance;
 use crate::layout_graph::{
     LayoutGraph,
     source_sequences::StepPaint,
@@ -13,7 +14,7 @@ use crate::layout_graph::{
     },
 };
 use crate::limits::Cancellation;
-use crate::ovg_seed::{D2ShapeKind, flat_search::Appearance};
+use crate::ovg_seed::D2ShapeKind;
 use crate::{Error, Point};
 
 #[cfg(test)]

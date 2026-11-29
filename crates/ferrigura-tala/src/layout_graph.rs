@@ -25,6 +25,8 @@ mod ancestry;
 pub(crate) mod body_movement;
 mod compound_placement;
 pub(crate) use compound_placement::orientation::OrientationTrial;
+mod edge_appearance;
+pub use edge_appearance::Appearance;
 pub(crate) mod geometry;
 pub(crate) mod route_jitter;
 pub(crate) mod route_port;

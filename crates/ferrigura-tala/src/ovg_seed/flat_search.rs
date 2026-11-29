@@ -71,7 +71,7 @@ pub use shape_trace::{
 };
 mod shortcut;
 pub(super) mod work;
-pub use history::{Appearance, OrdinaryEdge, RouteHistory};
+pub use history::{OrdinaryEdge, RouteHistory};
 use history::{Passage, UsedPorts};
 pub use line::{ExistingLine, StraightRoute};
 pub use port_swap::{swap_ports, swap_ports_on_same_side};

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Deserializer, de};
 
 use super::{AuthoredObjectError as E, MAX_COORDINATE, paint};
-use crate::ovg_seed::flat_search::Appearance;
+use crate::layout_graph::Appearance;
 use crate::{
     Point,
     layout_graph::{

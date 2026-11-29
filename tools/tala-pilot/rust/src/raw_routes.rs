@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 use std::error::Error;
 
+use ferrigura_tala::layout_graph::Appearance;
 use ferrigura_tala::ovg_seed::flat_search::{
-    Appearance, FixedLoop, FlatSearch, Flavor, OrdinaryEdge, Rectangle, RouteStrategy,
-    RoutingCluster, Weights, first_positioned_rectangle_loop,
+    FixedLoop, FlatSearch, Flavor, OrdinaryEdge, Rectangle, RouteStrategy, RoutingCluster, Weights,
+    first_positioned_rectangle_loop,
 };
 use ferrigura_tala::ovg_seed::{
     RankedVisibility, compound_linked_visibility_with_clusters,
