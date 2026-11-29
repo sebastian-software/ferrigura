@@ -23,7 +23,7 @@ pub(super) mod cluster_formation;
 mod cluster_lifecycle;
 pub use cluster_lifecycle::{
     CleanupGroupsScenario, SequenceDefiningEdgesScenario, cleanup_groups_checkpoints,
-    sequence_defining_edges_checkpoints,
+    sequence_defining_edges_checkpoints, source_reset_clusters_relayout_checkpoints,
 };
 mod cluster_optimization;
 pub use cluster_optimization::proof::{

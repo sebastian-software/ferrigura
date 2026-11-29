@@ -302,6 +302,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &ferrigura_tala::source_engine::balance_symmetry_checkpoints(scenarios)?,
             )?;
         }
+        Some("--source-reset-clusters-relayout") => {
+            use ferrigura_tala::source_engine::source_reset_clusters_relayout_checkpoints;
+            serde_json::to_writer(output, &source_reset_clusters_relayout_checkpoints()?)?;
+        }
         Some("--source-cleanup-groups") => {
             let scenarios: Vec<ferrigura_tala::source_engine::CleanupGroupsScenario> =
                 serde_json::from_reader(input)?;

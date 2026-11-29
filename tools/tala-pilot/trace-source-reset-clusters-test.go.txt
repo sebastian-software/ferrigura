@@ -2,10 +2,12 @@
 package grouping
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 )
 
@@ -72,5 +74,27 @@ func TestPilotSourceResetClusters(t *testing.T) {
 			}
 		}
 		fmt.Printf("TALA_SOURCE_CLUSTER_RESET count=%d survivors=%d edges=%d shared=true\n", count, expectedCount, len(graph.Edges))
+	}
+}
+
+func TestPilotSourceResetClustersRelayout(t *testing.T) {
+	for _, count := range []int{1, 2, 10, 100} {
+		graph := newResetClustersRelayoutFixture(t, count)
+		vessels := graph.ClusterOrder()
+		ResetClusters(graph)
+		retired := true
+		for _, vessel := range vessels {
+			retired = retired && vessel.Graph == nil && vessel.Container == nil &&
+				!vessel.IsClusterVessel() && vessel.Nears != nil && len(vessel.Nears) == 0
+		}
+		data, err := graphjson.Marshal(t.Context(), graph)
+		if err != nil {
+			t.Fatal(err)
+		}
+		capture, err := json.Marshal(map[string]any{"count": count, "graph": string(data), "retired": retired})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_CLUSTER_RELAYOUT %s\n", capture)
 	}
 }

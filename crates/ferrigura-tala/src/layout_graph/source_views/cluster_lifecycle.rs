@@ -6,10 +6,12 @@ use crate::Error;
 use crate::layout_graph::source_sequences::sequence_advance;
 
 mod proof;
+mod relayout;
 pub use proof::{
     CleanupGroupsScenario, SequenceDefiningEdgesScenario, cleanup_groups_checkpoints,
     sequence_defining_edges_checkpoints,
 };
+pub use relayout::source_reset_clusters_relayout_checkpoints;
 
 impl GraphArena {
     pub(crate) fn cleanup_source_groups(&mut self, view: ViewId) -> Result<(), Error> {

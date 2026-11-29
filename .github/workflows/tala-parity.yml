@@ -313,7 +313,8 @@ jobs:
           GOTOOLCHAIN: local
           GOWORK: 'off'
         run: |
-          node tools/tala-pilot/check-source-reset-clusters.mjs .tala-reference
+          node tools/tala-pilot/check-source-reset-clusters.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-cluster-discovery.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-assign-nears.mjs .tala-reference
