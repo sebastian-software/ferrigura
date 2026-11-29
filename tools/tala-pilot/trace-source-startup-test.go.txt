@@ -255,6 +255,7 @@ func TestPilotSourceStartup(t *testing.T) {
 			traceStartup(t, fixture, seed, "Placed", 8)
 			traceStartup(t, fixture, seed, "Swapped", 9)
 			traceStartup(t, fixture, seed, "Transposed", 10)
+			traceStartup(t, fixture, seed, "Aligned", 11)
 		}
 	}
 }

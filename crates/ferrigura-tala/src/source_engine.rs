@@ -88,6 +88,7 @@ struct SourceStartup {
     random: GoRand,
     hierarchy_random: GoRand,
     hierarchy: Discovery,
+    align_axes_needed: bool,
 }
 
 impl SourceStartup {
@@ -98,6 +99,7 @@ impl SourceStartup {
             random: GoRand::new(seed),
             hierarchy_random: GoRand::new(seed),
             hierarchy: Discovery::default(),
+            align_axes_needed: true,
         }
     }
 
@@ -186,6 +188,12 @@ impl pipeline::Workspace for SourceStartup {
             pipeline::Stage::Transpose => {
                 self.arena
                     .transpose_all(root, Cancellation::None, transactions)?;
+            }
+            pipeline::Stage::AlignAxes => {
+                if std::mem::take(&mut self.align_axes_needed) {
+                    self.arena
+                        .source_align(root, Cancellation::None, transactions)?;
+                }
             }
             _ => return Err(Error::UnsupportedGraph),
         }
