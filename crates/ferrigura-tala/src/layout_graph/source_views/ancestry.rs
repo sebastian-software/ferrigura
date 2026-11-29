@@ -7,6 +7,39 @@ use super::{GraphArena, ViewId};
 use crate::limits::{WorkError, WorkGuard};
 
 impl GraphArena {
+    pub(crate) fn nested_postorder(&self, start: usize) -> Vec<usize> {
+        let mut result = Vec::new();
+        let mut pending = vec![(start, false)];
+        while let Some((node, added)) = pending.pop() {
+            if added {
+                result.push(node);
+                continue;
+            }
+            pending.push((node, true));
+            let state = &self.node_state[node];
+            if let Some(view) = state.graph {
+                let members = if state.is_cluster_vessel {
+                    self.clusters(view)
+                        .get(&node)
+                        .map(|id| &self.cluster_records[id.0].nodes)
+                } else {
+                    self.sequences(view)
+                        .get(&node)
+                        .map(|id| &self.sequence_records[id.0].nodes)
+                };
+                if let Some(members) = members {
+                    pending.extend(members.iter().rev().map(|&child| (child, false)));
+                }
+                if state.is_container
+                    && let Some(children) = self.containers(view).get(&Some(node))
+                {
+                    pending.extend(children.iter().rev().map(|&child| (child, false)));
+                }
+            }
+        }
+        result
+    }
+
     /// Returns descendants in the Go graph's container/cluster/sequence
     /// preorder. A skipped vessel member can still own visible descendants.
     pub(crate) fn all_descendants(
@@ -63,7 +96,7 @@ impl GraphArena {
         Ok(result)
     }
 
-    fn descendants(
+    pub(super) fn descendants(
         &self,
         view: ViewId,
         root: Option<usize>,

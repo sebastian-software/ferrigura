@@ -41,6 +41,10 @@ mod placement_nears;
 pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};
 mod preflight;
 mod snapshot;
+pub(crate) use snapshot::placement_transaction::{PlacementCandidate, PlacementTransactionOptions};
+pub use snapshot::placement_transaction::{
+    PlacementTransactionScenario, placement_transaction_checkpoint,
+};
 pub(crate) use snapshot::{NodeGraphOwnershipSnapshot, SnapshotError, SourcePositionSnapshot};
 mod ancestry;
 mod reachability;

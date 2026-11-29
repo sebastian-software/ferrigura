@@ -15,17 +15,22 @@ use crate::{Error, Point};
 struct GeometryState {
     view: ViewId,
     active_nodes: Vec<usize>,
-    nodes: Vec<NodeGeometry>,
-    clusters: Vec<ClusterGeometry>,
+    values: GeometryValues,
     edges: Vec<EdgeGeometry>,
-    trees: Vec<(TreeId, Option<Direction>)>,
 }
 
-struct NodeGeometry {
-    slot: usize,
-    origin: Option<Point>,
-    width: f64,
-    height: f64,
+pub(super) struct GeometryValues {
+    nodes: HashMap<usize, BodyGeometry>,
+    clusters: Vec<ClusterGeometry>,
+    trees: Vec<(TreeId, Option<Direction>)>,
+    pub(super) has_fixed_top_left: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct BodyGeometry {
+    pub(super) origin: Option<Point>,
+    pub(super) width: f64,
+    pub(super) height: f64,
 }
 
 struct ClusterGeometry {
@@ -119,46 +124,7 @@ impl GeometryState {
                 work.step()?;
             }
         }
-        let mut trees = Vec::new();
-        if let Some(index) = arena.node_to_tree(view) {
-            trees.reserve(index.len());
-            for &id in index.values() {
-                work.step()?;
-                let tree = arena
-                    .tree_records
-                    .get(id.0)
-                    .ok_or(SnapshotError::InvalidReference("node-tree"))?;
-                trees.push((id, tree.orientation));
-            }
-        }
-        work.finish()?;
-        work.finish()?;
-
-        let nodes = nodes
-            .into_iter()
-            .map(|slot| {
-                let body = &arena.ordered_graph.nodes[slot];
-                NodeGeometry {
-                    slot,
-                    origin: arena.node_state[slot].top_left,
-                    width: body.width,
-                    height: body.height,
-                }
-            })
-            .collect();
-        let clusters = arena
-            .clusters(view)
-            .values()
-            .map(|&id| {
-                let cluster = &arena.cluster_records[id.0];
-                ClusterGeometry {
-                    id,
-                    arrangement: cluster.arrangement,
-                    desired_arrangement: cluster.desired_arrangement,
-                    padding: cluster.padding,
-                }
-            })
-            .collect();
+        let values = GeometryValues::capture(arena, view, nodes, work)?;
         let edges = edges
             .into_iter()
             .map(|slot| EdgeGeometry {
@@ -178,10 +144,8 @@ impl GeometryState {
         Ok(Self {
             view,
             active_nodes: stage(&mut arena.view_mut(view).nodes, copy_slice),
-            nodes,
-            clusters,
+            values,
             edges,
-            trees,
         })
     }
 
@@ -207,18 +171,7 @@ impl GeometryState {
 
     fn restore(self, arena: &mut GraphArena) {
         arena.view_mut(self.view).nodes = self.active_nodes;
-        for node in self.nodes {
-            arena.node_state[node.slot].top_left = node.origin;
-            let body = &mut arena.ordered_graph.nodes[node.slot];
-            body.width = node.width;
-            body.height = node.height;
-        }
-        for cluster in self.clusters {
-            let record = &mut arena.cluster_records[cluster.id.0];
-            record.arrangement = cluster.arrangement;
-            record.desired_arrangement = cluster.desired_arrangement;
-            record.padding = cluster.padding;
-        }
+        self.values.restore(arena);
         for edge in self.edges {
             arena.ordered_graph.edges[edge.slot] = edge.body;
             restore_edge_field(&mut arena.edge_routes, edge.slot, edge.points);
@@ -236,7 +189,97 @@ impl GeometryState {
                 edge.sequence_facts,
             );
         }
-        for (id, orientation) in self.trees {
+    }
+}
+
+impl GeometryValues {
+    pub(super) fn without_routes(
+        arena: &GraphArena,
+        view: ViewId,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Self, SnapshotError> {
+        let nodes = arena.snapshot_geometry_prefix(view, work)?;
+        Self::capture(arena, view, nodes, work)
+    }
+
+    fn capture(
+        arena: &GraphArena,
+        view: ViewId,
+        nodes: Vec<usize>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Self, SnapshotError> {
+        let has_fixed_top_left = nodes
+            .iter()
+            .any(|&slot| arena.ordered_graph.nodes[slot].fixed_top_left.is_some());
+        let mut trees = Vec::new();
+        if let Some(index) = arena.node_to_tree(view) {
+            trees.reserve(index.len());
+            for &id in index.values() {
+                work.step()?;
+                let tree = arena
+                    .tree_records
+                    .get(id.0)
+                    .ok_or(SnapshotError::InvalidReference("node-tree"))?;
+                trees.push((id, tree.orientation));
+            }
+        }
+        work.finish()?;
+        work.finish()?;
+
+        let nodes = nodes
+            .into_iter()
+            .map(|slot| {
+                let body = &arena.ordered_graph.nodes[slot];
+                (
+                    slot,
+                    BodyGeometry {
+                        origin: arena.node_state[slot].top_left,
+                        width: body.width,
+                        height: body.height,
+                    },
+                )
+            })
+            .collect();
+        let clusters = arena
+            .clusters(view)
+            .values()
+            .map(|&id| {
+                let cluster = &arena.cluster_records[id.0];
+                ClusterGeometry {
+                    id,
+                    arrangement: cluster.arrangement,
+                    desired_arrangement: cluster.desired_arrangement,
+                    padding: cluster.padding,
+                }
+            })
+            .collect();
+
+        Ok(Self {
+            nodes,
+            clusters,
+            trees,
+            has_fixed_top_left,
+        })
+    }
+
+    pub(super) fn body(&self, slot: usize) -> Option<BodyGeometry> {
+        self.nodes.get(&slot).copied()
+    }
+
+    pub(super) fn restore(&self, arena: &mut GraphArena) {
+        for (&slot, node) in &self.nodes {
+            arena.node_state[slot].top_left = node.origin;
+            let body = &mut arena.ordered_graph.nodes[slot];
+            body.width = node.width;
+            body.height = node.height;
+        }
+        for cluster in &self.clusters {
+            let record = &mut arena.cluster_records[cluster.id.0];
+            record.arrangement = cluster.arrangement;
+            record.desired_arrangement = cluster.desired_arrangement;
+            record.padding = cluster.padding;
+        }
+        for &(id, orientation) in &self.trees {
             arena.tree_records[id.0].orientation = orientation;
         }
     }

@@ -10,6 +10,7 @@ use crate::limits::{WorkError, WorkGuard};
 
 mod geometry;
 mod ownership;
+pub(crate) mod placement_transaction;
 mod positions;
 pub(crate) use ownership::NodeGraphOwnershipSnapshot;
 pub(crate) use positions::SourcePositionSnapshot;

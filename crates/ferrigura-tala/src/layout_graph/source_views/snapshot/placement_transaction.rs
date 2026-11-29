@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/layoutgraph/{transaction,existing_overlaps}.go.
+
+use std::collections::{HashMap, HashSet};
+
+use super::geometry::GeometryValues;
+use crate::Error;
+use crate::layout_graph::geometry::{boxes_overlap, finite_positioned_box, go_max};
+use crate::layout_graph::source_views::{GraphArena, ViewId};
+use crate::limits::{WorkError, WorkGuard};
+use crate::quality::Box;
+
+mod commit;
+pub(crate) use commit::PlacementCandidate;
+mod proof;
+pub use proof::{PlacementTransactionScenario, placement_transaction_checkpoint};
+
+const MAX_OVERLAP_REFERENCES: usize = 4_000_000;
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PlacementTransactionOptions {
+    pub(crate) ignore_container_escape: bool,
+}
+
+pub(crate) struct PlacementTransaction {
+    view: ViewId,
+    order: Vec<usize>,
+    geometry: GeometryValues,
+    existing: ExistingOverlaps,
+    options: PlacementTransactionOptions,
+}
+
+impl GraphArena {
+    /// Starts the source no-route placement transaction using an already
+    /// acquired, caller-owned work guard.
+    pub(crate) fn begin_placement_transaction(
+        &self,
+        view: ViewId,
+        options: PlacementTransactionOptions,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<PlacementTransaction, Error> {
+        // The request guard retrieval and constructor each finish once.
+        finish(work)?;
+        finish(work)?;
+        let geometry = GeometryValues::without_routes(self, view, work)
+            .map_err(super::SnapshotError::into_layout_error)?;
+        let existing = ExistingOverlaps::capture(self, view, work)?;
+        finish(work)?;
+        Ok(PlacementTransaction {
+            view,
+            order: self.view(view).nodes.clone(),
+            geometry,
+            existing,
+            options,
+        })
+    }
+}
+
+impl PlacementTransaction {
+    /// Replaces the rollback coordinates after an accepted trial. Its
+    /// overlap exemptions remain anchored to transaction construction.
+    pub(crate) fn update_state(
+        &mut self,
+        arena: &mut GraphArena,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<(), Error> {
+        match GeometryValues::without_routes(arena, self.view, work) {
+            Ok(geometry) => {
+                self.order.clone_from(&arena.view(self.view).nodes);
+                self.geometry = geometry;
+                Ok(())
+            }
+            Err(error) => {
+                self.rollback(arena);
+                Err(error.into_layout_error())
+            }
+        }
+    }
+
+    pub(crate) fn rollback(&self, arena: &mut GraphArena) {
+        self.geometry.restore(arena);
+        arena.view_mut(self.view).nodes.clone_from(&self.order);
+    }
+}
+
+#[derive(Default)]
+struct ExistingOverlaps {
+    nodes: Vec<usize>,
+    index: HashMap<usize, usize>,
+    near: Vec<Vec<usize>>,
+    exact: Vec<Vec<usize>>,
+}
+
+impl ExistingOverlaps {
+    fn capture(arena: &GraphArena, view: ViewId, work: &mut WorkGuard<'_>) -> Result<Self, Error> {
+        let padding = sweep_padding(arena, view, work)?;
+        let mut placed = Vec::new();
+        for (position, &node) in arena.view(view).nodes.iter().enumerate() {
+            step(work)?;
+            if let Some(area) = arena.node_box(node)?.filter(|_| finite(arena, node)) {
+                placed.push((node, position, area));
+            }
+        }
+        step(work)?;
+        let mut visited = HashSet::with_capacity(placed.len());
+        let deduplicate = placed.iter().any(|&(node, _, _)| !visited.insert(node));
+        placed.sort_by(|&(a, i, first), &(b, j, second)| {
+            first
+                .x
+                .partial_cmp(&second.x)
+                .expect("finite positioned boxes")
+                .then_with(|| {
+                    arena.ordered_graph.nodes[a]
+                        .id
+                        .cmp(&arena.ordered_graph.nodes[b].id)
+                })
+                .then_with(|| i.cmp(&j))
+        });
+        let mut result = Self::default();
+        let mut retained = 0;
+        let mut active = Vec::new();
+        for (current, _, area) in placed {
+            step(work)?;
+            let mut kept = 0;
+            for cursor in 0..active.len() {
+                step(work)?;
+                let (other, bounds): (usize, Box) = active[cursor];
+                if other == current || bounds.right() + padding <= area.x {
+                    continue;
+                }
+                active[kept] = (other, bounds);
+                kept += 1;
+                if bounds.y >= area.bottom() + padding || area.y >= bounds.bottom() + padding {
+                    continue;
+                }
+                if boxes_overlap(area, bounds, 0.0) {
+                    result.add_pair(current, other, true, deduplicate, &mut retained)?;
+                }
+                if arena.nodes_overlap(current, other)? || arena.nodes_overlap(other, current)? {
+                    result.add_pair(current, other, false, deduplicate, &mut retained)?;
+                }
+            }
+            active.truncate(kept);
+            active.push((current, area));
+        }
+        finish(work)?;
+        Ok(result)
+    }
+
+    fn add_pair(
+        &mut self,
+        first: usize,
+        second: usize,
+        exact: bool,
+        deduplicate: bool,
+        retained: &mut usize,
+    ) -> Result<(), Error> {
+        if *retained > MAX_OVERLAP_REFERENCES - 2 {
+            return Err(Error::WorkLimit);
+        }
+        let first = self.intern(first);
+        let second = self.intern(second);
+        let rows = if exact {
+            &mut self.exact
+        } else {
+            &mut self.near
+        };
+        if !deduplicate || !rows[first].contains(&second) {
+            rows[first].push(second);
+            rows[second].push(first);
+        }
+        *retained += 2;
+        Ok(())
+    }
+
+    fn intern(&mut self, node: usize) -> usize {
+        *self.index.entry(node).or_insert_with(|| {
+            let position = self.nodes.len();
+            self.nodes.push(node);
+            self.near.push(Vec::new());
+            self.exact.push(Vec::new());
+            position
+        })
+    }
+
+    fn contains(&self, first: usize, second: usize, exact: bool) -> bool {
+        let Some((&first, &second)) = self.index.get(&first).zip(self.index.get(&second)) else {
+            return false;
+        };
+        let rows = if exact { &self.exact } else { &self.near };
+        rows[first].contains(&second)
+    }
+}
+
+fn sweep_padding(arena: &GraphArena, view: ViewId, work: &mut WorkGuard<'_>) -> Result<f64, Error> {
+    let mut margin = 0.0;
+    let mut loops = 0.0;
+    let mut edge_padding = 120.0;
+    let mut edges = HashSet::new();
+    let mut units = 0;
+    let result = (|| {
+        for &node in &arena.view(view).nodes {
+            units += 1;
+            let body = &arena.node_state[node];
+            if body.top_left.is_some() && !finite(arena, node) {
+                if body.is_container
+                    && arena
+                        .containers(view)
+                        .get(&Some(node))
+                        .is_none_or(Vec::is_empty)
+                {
+                    continue;
+                }
+                return Err(Error::InvalidGraph);
+            }
+            for value in body.margin {
+                if !value.is_finite() {
+                    return Err(Error::InvalidGraph);
+                }
+                margin = go_max(margin, value);
+            }
+            if let Some(values) = body.loop_offsets {
+                let [left, top, right, bottom] = values;
+                let octants = [
+                    left,
+                    top,
+                    right,
+                    bottom,
+                    go_max(left, top),
+                    go_max(right, top),
+                    go_max(left, bottom),
+                    go_max(right, bottom),
+                ];
+                for value in octants {
+                    units += 1;
+                    if !value.is_finite() {
+                        return Err(Error::InvalidGraph);
+                    }
+                    loops = go_max(loops, value);
+                }
+            }
+            for &edge in &arena.ordered_graph.nodes[node].incident_edges {
+                units += 1;
+                let body = arena
+                    .ordered_graph
+                    .edges
+                    .get(edge)
+                    .ok_or(Error::InvalidGraph)?;
+                edge_padding = go_max(edge_padding, go_max(body.min_width, body.min_height));
+                edges.insert(edge);
+            }
+        }
+        for &edge in &arena.view(view).edges {
+            units += 1;
+            let body = arena
+                .ordered_graph
+                .edges
+                .get(edge)
+                .ok_or(Error::InvalidGraph)?;
+            edge_padding = go_max(edge_padding, go_max(body.min_width, body.min_height));
+            edges.insert(edge);
+        }
+        units += edges.len() as i64;
+        Ok(())
+    })();
+    charge(work, units)?;
+    result?;
+    let padding = go_max(edge_padding, go_max(2.0 * margin, 20.0 + 2.0 * loops));
+    if !padding.is_finite() {
+        return Err(Error::InvalidGraph);
+    }
+    finish(work)?;
+    Ok(padding)
+}
+
+fn finite(arena: &GraphArena, node: usize) -> bool {
+    let body = &arena.ordered_graph.nodes[node];
+    finite_positioned_box(arena.node_state[node].top_left, body.width, body.height)
+}
+
+fn charge(work: &mut WorkGuard<'_>, units: i64) -> Result<(), Error> {
+    if units == 0 {
+        return Ok(());
+    }
+    work.add(units).map_err(WorkError::into_layout_error)
+}
+
+fn step(work: &mut WorkGuard<'_>) -> Result<(), Error> {
+    work.step().map_err(WorkError::into_layout_error)
+}
+
+fn finish(work: &WorkGuard<'_>) -> Result<(), Error> {
+    work.finish().map_err(WorkError::into_layout_error)
+}

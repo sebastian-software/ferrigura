@@ -641,6 +641,18 @@
   "internal/layoutgraph/sequence_test.go#TestSequenceAdvance": [
     "layout_graph::source_sequences::geometry::tests::sequence_advance_uses_clamped_step_wedge"
   ],
+  "internal/layoutgraph/transaction_test.go#TestTransactionCommitObservesCanceledContext": [
+    "layout_graph::source_views::snapshot::placement_transaction::proof::tests::transaction_observes_cancellation_before_operation"
+  ],
+  "internal/layoutgraph/transaction_test.go#TestTransactionCommitRollsBackBeforeRepanicking": [
+    "layout_graph::source_views::snapshot::placement_transaction::proof::tests::transaction_rolls_back_before_resuming_a_panic"
+  ],
+  "internal/layoutgraph/transaction_test.go#TestTransactionRollbackRestoresClusterPolicy": [
+    "layout_graph::source_views::snapshot::placement_transaction::proof::tests::transaction_restores_the_captured_cluster_policy"
+  ],
+  "internal/layoutgraph/transaction_test.go#TestTransactionUpdateStateAdvancesRollbackPoint": [
+    "layout_graph::source_views::snapshot::placement_transaction::proof::tests::transaction_advances_the_rollback_point"
+  ],
   "internal/layoutgraph/walk_scratch_test.go#TestFixedBoundsValuesMatchesFixedBounds": [
     "placement::repack::bounds::tests::fixed_box_value_path_matches_legacy_and_all_pinned_scope_samples"
   ],

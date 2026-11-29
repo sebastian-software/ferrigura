@@ -1,0 +1,300 @@
+package layoutgraph
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotPlacementTxnContext struct {
+	context.Context
+	at, polls int
+}
+
+func (ctx *pilotPlacementTxnContext) Err() error {
+	ctx.polls++
+	if ctx.polls == ctx.at {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPilotSourcePlacementTransaction(t *testing.T) {
+	type body struct {
+		id            int
+		parent        *int
+		origin        *geo.Point
+		width, height float64
+		fixed, active bool
+	}
+	type link struct {
+		from, to      int
+		width, height int
+	}
+	type trial struct {
+		slot                    int
+		point                   geo.Point
+		refresh, revert, reject bool
+	}
+
+	type fixture struct {
+		nodes        []body
+		edges        []link
+		margins      map[int][4]float64
+		loops        map[int][4]float64
+		ignoreEscape bool
+		trials       []trial
+		limit        int64
+		cancelAt     int
+	}
+	run := func(name string, f fixture) (int64, int) {
+		t.Helper()
+		graph := NewGraph()
+		nodes := []*Node{}
+		active := []*Node{}
+		rawNodes := []map[string]any{}
+		children := map[*Node][]int{}
+		containers := [][2]any{}
+		isContainer := map[int]bool{}
+		for _, b := range f.nodes {
+			if b.parent != nil {
+				isContainer[*b.parent] = true
+			}
+		}
+		var margins, loops, edgePadding = [][2]any{}, [][2]any{}, [][2]any{}
+		for i, b := range f.nodes {
+			n := NewNode(EntityID(b.id), b.width, b.height)
+			if b.origin != nil {
+				n.TopLeft = b.origin.Copy()
+			}
+			if b.fixed {
+				n.FixedTopLeft = geo.NewPoint(0, 0)
+			}
+			if isContainer[i] {
+				n.SetContainer(true)
+			}
+			var parent *Node
+			var parentID any
+			if b.parent != nil {
+				parent = nodes[*b.parent]
+				parentID = parent.ID
+			}
+			graph.AddNewNodeToContainer(parent, n)
+			nodes = append(nodes, n)
+			children[parent] = append(children[parent], int(n.ID))
+			if b.active {
+				active = append(active, n)
+			}
+			if fields, ok := f.margins[i]; ok {
+				n.margin = Spacing{top: fields[0], right: fields[1], bottom: fields[2], left: fields[3]}
+				margins = append(margins, [2]any{i, fields})
+			}
+			if fields, ok := f.loops[i]; ok {
+				left, top, right, bottom := fields[0], fields[1], fields[2], fields[3]
+				n.LoopOffsets = map[geo.Orientation]float64{
+					geo.Left: left, geo.Top: top, geo.Right: right, geo.Bottom: bottom,
+					geo.TopLeft: max(left, top), geo.TopRight: max(right, top), geo.BottomLeft: max(left, bottom), geo.BottomRight: max(right, bottom),
+				}
+				loops = append(loops, [2]any{i, fields})
+			}
+			var origin any
+			if b.origin != nil {
+				origin = [2]float64{b.origin.X, b.origin.Y}
+			}
+			rawNodes = append(rawNodes, map[string]any{
+				"id": n.ID, "parent": parentID, "topLeft": origin, "width": b.width, "height": b.height,
+				"fixed": b.fixed, "active": b.active, "ownsGraph": true, "isContainer": isContainer[i],
+				"table": false, "forceHierarchy": false, "nears": []int{},
+			})
+		}
+		for _, n := range append([]*Node{nil}, nodes...) {
+			if members, ok := children[n]; ok {
+				var id any
+				if n != nil {
+					id = n.ID
+				}
+				containers = append(containers, [2]any{id, members})
+			}
+		}
+		rawEdges := []map[string]any{}
+		for i, pair := range f.edges {
+			e := graph.Connect(nodes[pair.from], nodes[pair.to])
+			e.ID = EntityID(1000 + i)
+			e.MinWidth, e.MinHeight = pair.width, pair.height
+			rawEdges = append(rawEdges, map[string]any{"id": e.ID, "from": e.From.ID, "to": e.To.ID, "arrows": [2]string{"", ""}})
+			edgePadding = append(edgePadding, [2]any{i, [2]int{pair.width, pair.height}})
+		}
+		graph.Nodes = active
+		scope := &pilotPlacementTxnContext{Context: context.Background(), at: f.cancelAt}
+
+		guard, err := limits.NewWorkGuard(scope, "PlacementTransactions", f.limit)
+		var txn *Transaction
+		var failure any
+		var ctx context.Context
+		if err == nil {
+			ctx = ContextWithTransactionWorkGuard(scope, guard)
+			txn, err = graph.NewRequestTransaction(ctx, TransactionOptions{IgnoreContainerEscape: f.ignoreEscape})
+		}
+		kind := func(err error) string {
+			switch {
+			case strings.Contains(err.Error(), "canceled"):
+				return "cancelled"
+			case strings.Contains(err.Error(), "exceeds limit"):
+				return "limit"
+			default:
+				return "invalid"
+			}
+		}
+
+		var fixed any
+		near, exact := [][2]EntityID{}, [][2]EntityID{}
+		if err != nil {
+			failure = kind(err)
+		} else {
+			fixed = txn.PriorGraphState.hasFixedTopLeft
+			part := func(rows [][]int32) [][2]EntityID {
+				overlaps := txn.PriorGraphState.existingOverlaps
+				pairs := [][2]EntityID{}
+				for i, row := range rows {
+					for _, j := range row {
+						if i < int(j) {
+							a, b := overlaps.nodes[i].ID, overlaps.nodes[j].ID
+							pairs = append(pairs, [2]EntityID{min(a, b), max(a, b)})
+						}
+					}
+				}
+				slices.SortFunc(pairs, func(a, b [2]EntityID) int { return slices.Compare(a[:], b[:]) })
+				return pairs
+			}
+			near = part(txn.PriorGraphState.existingOverlaps.near)
+			exact = part(txn.PriorGraphState.existingOverlaps.exact)
+		}
+
+		input := map[string]any{
+			"graph": map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+			"limit": f.limit, "cancelAt": f.cancelAt, "ignoreContainerEscape": f.ignoreEscape, "margins": margins, "loopOffsets": loops, "edgePadding": edgePadding,
+		}
+		expected := map[string]any{"near": near, "exact": exact, "failure": failure, "fixed": fixed}
+		if len(f.trials) > 0 {
+			payload := []map[string]any{}
+			states := []map[string]any{}
+			for _, change := range f.trials {
+				payload = append(payload, map[string]any{"node": change.slot, "to": map[string]float64{"x": change.point.X, "y": change.point.Y}, "refresh": change.refresh, "revert": change.revert, "reject": change.reject})
+				if txn == nil {
+					continue
+				}
+				txn.AddOp(func() error {
+					nodes[change.slot].MoveAbsWithChildren(change.point.X, change.point.Y)
+					if change.reject {
+						return ErrNonImprovingCandidate
+					}
+					return nil
+				})
+				result := "accepted"
+				if err := txn.Commit(ctx); err != nil {
+					if IsCandidateRejection(err) {
+						result = "rejected"
+					} else {
+						result = kind(err)
+					}
+				} else if change.refresh {
+					if err := txn.UpdateState(); err != nil {
+						result = kind(err)
+					}
+				} else if change.revert {
+					txn.Rollback()
+				}
+				txn.Clear()
+				origins := []any{}
+				for _, n := range nodes {
+					if n.TopLeft == nil {
+						origins = append(origins, nil)
+					} else {
+						origins = append(origins, map[string]float64{"x": n.TopLeft.X, "y": n.TopLeft.Y})
+					}
+				}
+				states = append(states, map[string]any{"outcome": result, "work": guard.Used(), "polls": scope.polls, "origins": origins})
+				if result != "accepted" && result != "rejected" {
+					txn = nil
+				}
+			}
+			input["trials"] = payload
+			if len(states) > 0 {
+				expected["trials"] = states
+			}
+		}
+		units := int64(0)
+		if guard != nil {
+			units = guard.Used()
+		}
+		expected["work"], expected["polls"] = units, scope.polls
+		packet, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_PLACEMENT_TRANSACTION %s\n", packet)
+		return units, scope.polls
+	}
+	const enough = 61_440_000
+	nodes := []body{{9, nil, geo.NewPoint(0, 0), 60, 50, false, true}, {3, nil, geo.NewPoint(49, 0), 50, 50, false, true}, {7, nil, geo.NewPoint(118, 0), 40, 50, false, true}, {1, nil, geo.NewPoint(869, -20), 80, 80, false, true}}
+	run("empty-no-route", fixture{limit: enough})
+	run("ordered-near-and-exact-pairs", fixture{nodes: nodes, limit: enough})
+	withGaps := fixture{nodes: nodes, edges: []link{{0, 2, 180, 60}}, margins: map[int][4]float64{3: {0, 0, 0, 800}}, loops: map[int][4]float64{0: {0, 0, 200, 0}}, ignoreEscape: true, limit: enough}
+	total, last := run("edge-margins-and-octant-loop-padding", withGaps)
+	for _, cap := range []int64{0, 2, total - 1, total} {
+		check := withGaps
+		check.limit = cap
+		run(fmt.Sprintf("budget-%d", cap), check)
+	}
+	for at := 1; at <= last+1; at++ {
+		check := withGaps
+		check.cancelAt = at
+		run(fmt.Sprintf("setup-poll-%d", at), check)
+	}
+	parent := 0
+	hidden := []body{{1, nil, geo.NewPoint(0, 0), 400, 240, false, true}, {2, &parent, geo.NewPoint(110, 100), 40, 50, true, false}, {3, nil, nil, 40, 50, false, true}}
+	run("fixed-hidden-child-and-unplaced-body", fixture{nodes: hidden, limit: enough})
+	move := func(node int, x, y float64, refresh, revert, reject bool) trial {
+		return trial{node, *geo.NewPoint(x, y), refresh, revert, reject}
+	}
+	clear := []body{
+		{1, nil, geo.NewPoint(0, 0), 40, 40, false, true}, {2, nil, geo.NewPoint(180, 0), 40, 40, false, true},
+		{3, nil, geo.NewPoint(360, 0), 40, 40, false, true}, {4, nil, geo.NewPoint(540, 0), 40, 40, false, true},
+	}
+	ops := []trial{move(0, 10, 0, true, false, false), move(1, 30, 0, false, false, false), move(2, 480, 0, false, true, false), move(2, 350, 0, false, false, true)}
+	run("reusable-acceptance-overlap-rejection-and-manual-rollback", fixture{nodes: clear, trials: ops, limit: enough})
+	nearStart := []body{{1, nil, geo.NewPoint(0, 0), 60, 50, false, true}, {2, nil, geo.NewPoint(67, 0), 50, 50, false, true}}
+	run("existing-clearance-exemptions-outlive-rollback-refresh", fixture{nodes: nearStart, limit: enough, trials: []trial{
+		move(1, 45, 0, false, false, false), move(1, 90, 0, true, false, false), move(1, 67, 0, false, false, false),
+	}})
+	scopeNodes := []body{{1, nil, geo.NewPoint(0, 0), 400, 240, false, true}, {2, &parent, geo.NewPoint(110, 100), 40, 50, false, true}}
+	for _, ignore := range []bool{false, true} {
+		run(fmt.Sprintf("container-escape-ignore-%v", ignore), fixture{nodes: scopeNodes, trials: []trial{move(1, 420, 100, false, false, false)}, limit: enough, ignoreEscape: ignore})
+	}
+	fixed := append([]body(nil), scopeNodes...)
+	fixed[1].fixed = true
+	run("fixed-body-movement-is-rejected", fixture{nodes: fixed, trials: []trial{move(1, 135, 100, false, false, false)}, limit: enough})
+	many := append(append([]body(nil), clear...), body{5, nil, geo.NewPoint(900, 0), 40, 40, false, true}, body{6, nil, geo.NewPoint(1080, 0), 40, 40, false, true})
+	run("sparse-dirty-overlap-scan", fixture{nodes: many, trials: []trial{move(4, 840, 0, false, false, false)}, limit: enough})
+	run("unchanged-dirty-rows", fixture{nodes: many, trials: []trial{move(4, 900, 0, false, false, false)}, limit: enough})
+	late := fixture{nodes: clear, trials: []trial{move(2, 370, 20, true, false, false)}, limit: enough}
+	used, totalPolls := run("full-commit-and-refresh", late)
+	for _, cap := range []int64{used - 1, used} {
+		check := late
+		check.limit = cap
+		run(fmt.Sprintf("commit-work-%d", cap), check)
+	}
+	for at := last + 2; at <= totalPolls+1; at++ {
+		check := late
+		check.cancelAt = at
+		run(fmt.Sprintf("commit-poll-%d", at), check)
+	}
+
+}

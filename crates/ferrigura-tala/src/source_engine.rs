@@ -20,7 +20,8 @@ use crate::placement::bounding_box_values;
 use crate::{Error, Graph, Point};
 
 pub use crate::layout_graph::source_views::{
-    CombineSubgraphScenario, combine_subgraph_checkpoints,
+    CombineSubgraphScenario, PlacementTransactionScenario, combine_subgraph_checkpoints,
+    placement_transaction_checkpoint,
 };
 
 pub mod child_order;

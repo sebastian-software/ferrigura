@@ -52,7 +52,7 @@ pub(super) fn mirror_axes(
         for index in 0..arena.view(view).nodes.len() {
             let node = arena.view(view).nodes[index];
             if !mirrored.contains(&node) {
-                for node in mirror_postorder(arena, node) {
+                for node in arena.nested_postorder(node) {
                     work.step().map_err(WorkError::into_layout_error)?;
                     if mirrored.contains(&node) {
                         continue;
@@ -102,41 +102,6 @@ fn mirror(arena: &mut GraphArena, node: usize, [x, y]: [bool; 2]) -> Result<(), 
         point.y = -point.y - body.height + top - bottom;
     }
     Ok(())
-}
-
-fn mirror_postorder(arena: &GraphArena, start: usize) -> Vec<usize> {
-    let mut result = Vec::new();
-    let mut pending = vec![(start, false)];
-    while let Some((node, added)) = pending.pop() {
-        if added {
-            result.push(node);
-            continue;
-        }
-        pending.push((node, true));
-        let state = &arena.node_state[node];
-        if let Some(view) = state.graph {
-            let members = if state.is_cluster_vessel {
-                arena
-                    .clusters(view)
-                    .get(&node)
-                    .map(|id| &arena.cluster_records[id.0].nodes)
-            } else {
-                arena
-                    .sequences(view)
-                    .get(&node)
-                    .map(|id| &arena.sequence_records[id.0].nodes)
-            };
-            if let Some(members) = members {
-                pending.extend(members.iter().rev().map(|&child| (child, false)));
-            }
-            if state.is_container
-                && let Some(children) = arena.containers(view).get(&Some(node))
-            {
-                pending.extend(children.iter().rev().map(|&child| (child, false)));
-            }
-        }
-    }
-    result
 }
 
 struct Positions {
