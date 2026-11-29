@@ -8,6 +8,9 @@
   "adapter_test.go#TestTranslateGraphRejectsIndependentTopAndLeftConstraints": [
     "source_engine::authored_objects::tests::authored_locked_position_requires_both_coordinates"
   ],
+  "adapter_test.go#TestTranslateGraphRejectsInvalidObjectGeometry": [
+    "source_engine::authored_objects::tests::authored_geometry_rejects_invalid_source_shapes_and_styles"
+  ],
   "adapter_test.go#TestTranslateGraphRejectsInvalidIntegerAttributes": [
     "source_engine::authored_objects::tests::authored_integer_attributes_reject_invalid_integers_and_out_of_range_dimensions"
   ],

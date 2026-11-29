@@ -21,6 +21,8 @@ pub struct SourceObjectAdapterScenario {
     graph: Graph,
     objects: Vec<AuthoredObjectConstraints>,
     seed: Option<i64>,
+    #[serde(default)]
+    positioned: bool,
 }
 
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
@@ -36,6 +38,18 @@ struct ObjectState {
     near: Vec<usize>,
     fixed: Option<Point>,
     desired: [Option<f64>; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    geometry: Option<ObjectGeometry>,
+}
+
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ObjectGeometry {
+    r#box: [f64; 2],
+    top_left: Option<Point>,
+    font_size: Option<i32>,
+    columns: usize,
+    invisible: bool,
 }
 
 /// Replays non-geometric authored object constraints against ordered arena slots.
@@ -53,7 +67,8 @@ pub fn source_object_adapter_checkpoints(
 fn observe(input: SourceObjectAdapterScenario) -> Result<ObjectAdapterResult, Error> {
     let graph = LayoutGraph::translate(&input.graph)?;
     let mut arena = GraphArena::from_layout_graph(graph);
-    let result = arena.apply_source_object_constraints(&input.objects, Cancellation::None);
+    let result =
+        arena.apply_source_object_constraints(&input.objects, input.positioned, Cancellation::None);
     if let Err(error) = result {
         return Ok(ObjectAdapterResult {
             error: Some(error),
@@ -79,6 +94,16 @@ fn observe(input: SourceObjectAdapterScenario) -> Result<ObjectAdapterResult, Er
                 near,
                 fixed: node.fixed_top_left,
                 desired: [node.desired_width, node.desired_height],
+                geometry: input.objects[node.input_index].geometry.as_ref().map(|_| {
+                    let state = &arena.node_state[slot];
+                    ObjectGeometry {
+                        r#box: [node.width, node.height],
+                        top_left: state.top_left,
+                        font_size: state.font_size,
+                        columns: state.table_columns,
+                        invisible: state.invisible,
+                    }
+                }),
             }
         })
         .collect();

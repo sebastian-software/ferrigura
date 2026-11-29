@@ -10,6 +10,9 @@ use crate::{
     limits::{Cancellation, MAX_TOPOLOGY_DEPTH},
 };
 
+mod geometry;
+use geometry::AuthoredObjectGeometry;
+
 const MAX_COORDINATE: i32 = 1_000_000_000;
 
 #[cfg(test)]
@@ -26,6 +29,7 @@ pub(crate) struct AuthoredObjectConstraints {
     pub(crate) left: Option<String>,
     pub(crate) width: Option<String>,
     pub(crate) height: Option<String>,
+    pub(crate) geometry: Option<AuthoredObjectGeometry>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -48,6 +52,33 @@ pub(crate) enum AuthoredObjectError {
     IntegerLeftRange,
     IntegerWidthRange,
     IntegerHeightRange,
+    MissingBox,
+    MissingPosition,
+    WidthRange,
+    HeightRange,
+    TopLeftXRange,
+    TopLeftYRange,
+    BottomRightXRange,
+    BottomRightYRange,
+    NegativeLabelSize,
+    LabelSizeRange,
+    InvalidOpacity,
+    InvalidStrokeWidth,
+    InvalidFontSize,
+    InvalidAnimated,
+    InvalidBold,
+    InvalidDoubleBorder,
+    InvalidFilled,
+    InvalidItalic,
+    InvalidMultiple,
+    InvalidShadow,
+    InvalidThreeDee,
+    InvalidUnderline,
+    InvalidLabelPosition,
+    InvalidIconPosition,
+    EffectiveFontSizeRange,
+    SqlPayloadOnNonTable,
+    SqlColumnCount,
 }
 
 struct Constraints {
@@ -61,6 +92,7 @@ impl GraphArena {
     pub(crate) fn apply_source_object_constraints(
         &mut self,
         authored: &[AuthoredObjectConstraints],
+        positioned: bool,
         cancellation: Cancellation<'_>,
     ) -> Result<(), AuthoredObjectError> {
         check(cancellation)?;
@@ -89,9 +121,24 @@ impl GraphArena {
                 _ => AuthoredObjectError::InvalidTopology,
             })?;
         let mut constraints = Vec::with_capacity(authored.len());
+        let mut columns = 0;
         for slot in order {
             check(cancellation)?;
-            constraints.push((slot - 1, parse_constraints(fields[slot - 1])?));
+            let object = fields[slot - 1];
+            if let Some(geometry) = &object.geometry {
+                geometry.validate_before_constraints(positioned)?;
+            }
+            let parsed = parse_constraints(object)?;
+            let geometry = object
+                .geometry
+                .as_ref()
+                .map(|geometry| {
+                    geometry
+                        .validate_after_constraints(&mut columns)
+                        .map(|font| (geometry, font))
+                })
+                .transpose()?;
+            constraints.push((slot - 1, parsed, geometry));
         }
         let mut nears = Vec::new();
         for slot in inputs.flat_objects.iter().copied().flatten() {
@@ -105,7 +152,10 @@ impl GraphArena {
             }
         }
 
-        for (slot, result) in constraints {
+        for (slot, result, geometry) in constraints {
+            if let Some((geometry, font)) = geometry {
+                geometry.install(self, slot, positioned, font);
+            }
             let object = &mut self.ordered_graph.nodes[slot];
             object.fixed_top_left = result.fixed;
             [object.desired_width, object.desired_height] = result.desired;

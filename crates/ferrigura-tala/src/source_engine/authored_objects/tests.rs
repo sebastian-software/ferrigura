@@ -50,3 +50,14 @@ fn authored_locked_position_requires_both_coordinates() {
 fn source_layout_preserves_a_fixed_singleton_position() {
     assert_go_cases("TestLayoutPreservesFixedSingletonPosition", 1);
 }
+
+#[test]
+fn authored_geometry_rejects_invalid_source_shapes_and_styles() {
+    assert_go_cases("TestTranslateGraphRejectsInvalidObjectGeometry", 8);
+    assert_go_cases("geometry", 2);
+}
+
+#[test]
+fn authored_sql_payload_validates_aggregate_columns_and_loads_positioned_shapes() {
+    assert_go_cases("table", 4);
+}

@@ -14,6 +14,7 @@ const tests = [
   'TestTranslateGraphRejectsInvalidIntegerAttributes',
   'TestTranslateGraphRejectsIndependentTopAndLeftConstraints',
   'TestLayoutPreservesFixedSingletonPosition',
+  'TestTranslateGraphRejectsInvalidObjectGeometry',
 ];
 const output = await observeSourceTest(d2, {
   observer: 'trace-source-authored-objects-test.go.txt',
@@ -21,7 +22,7 @@ const output = await observeSourceTest(d2, {
 });
 const rows = output.filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
-assert.equal(rows.length, 12);
+assert.equal(rows.length, 26);
 const actual = JSON.parse(execFileSync(resolve(native), ['--source-authored-objects'], {
   encoding: 'utf8', timeout: 60_000, input: JSON.stringify(rows.map(({ input }) => input)),
 }));
@@ -31,4 +32,4 @@ for (const [index, { name, expected }] of rows.entries()) {
 if (fixture) {
   await writeFile(resolve(fixture), '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
 }
-console.log(`${rows.length} authored near and locked-position comparisons match Go.`);
+console.log(`${rows.length} authored object geometry and constraint comparisons match Go.`);

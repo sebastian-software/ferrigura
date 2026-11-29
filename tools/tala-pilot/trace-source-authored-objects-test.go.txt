@@ -5,25 +5,34 @@ package d2talalayout
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 type sourceAuthoredObjectPacket map[string]any
 
 func TestPilotSourceAuthoredObjects(t *testing.T) {
+	var captureGeometry, positioned bool
 	run := func(name string, g *d2graph.Graph, errorCode string, message string, seed *int64) {
 		t.Helper()
 		nodes, objects, edges := []sourceAuthoredObjectPacket{}, []sourceAuthoredObjectPacket{}, []sourceAuthoredObjectPacket{}
 		for _, object := range g.Objects {
+			width, height := 10., 10.
+			if object.Box != nil && object.Width > 0 && object.Width < 1e6 && object.Height > 0 && object.Height < 1e6 {
+				width, height = object.Width, object.Height
+			}
 			row := sourceAuthoredObjectPacket{
-				"id": object.AbsID(), "shape": "rect", "isGroup": len(object.ChildrenArray) != 0, "width": object.Width, "height": object.Height,
+				"id": object.AbsID(), "shape": "rect", "isGroup": len(object.ChildrenArray) != 0, "width": width, "height": height,
 				"label": "", "labelWidth": 0, "labelHeight": 0,
 			}
 			if object.Parent != g.Root {
@@ -39,6 +48,9 @@ func TestPilotSourceAuthoredObjects(t *testing.T) {
 			if object.NearKey != nil {
 				source["near"] = d2graph.Key(object.NearKey)
 			}
+			if captureGeometry {
+				source["geometry"] = sourceAuthoredObjectGeometry(object)
+			}
 			objects = append(objects, source)
 		}
 		for _, edge := range g.Edges {
@@ -51,8 +63,11 @@ func TestPilotSourceAuthoredObjects(t *testing.T) {
 			"graph":   sourceAuthoredObjectPacket{"nodes": nodes, "edges": edges},
 			"objects": objects, "seed": seed,
 		}
+		if positioned {
+			input["positioned"] = true
+		}
 		graph := layoutgraph.NewGraph()
-		bindings, err := translateGraph(t.Context(), g, graph, false)
+		bindings, err := translateGraph(t.Context(), g, graph, positioned)
 		var failure any
 		states, positions := []sourceAuthoredObjectPacket{}, []*geo.Point{}
 		if errorCode != "" {
@@ -78,9 +93,16 @@ func TestPilotSourceAuthoredObjects(t *testing.T) {
 					near = append(near, slots[other.ID])
 				}
 				slices.Sort(near)
-				states = append(states, sourceAuthoredObjectPacket{
+				state := sourceAuthoredObjectPacket{
 					"near": near, "fixed": node.FixedTopLeft, "desired": [2]*float64{node.DesiredWidth, node.DesiredHeight},
-				})
+				}
+				if captureGeometry {
+					state["geometry"] = sourceAuthoredObjectPacket{
+						"box": [2]float64{node.Width, node.Height}, "topLeft": node.TopLeft,
+						"fontSize": node.FontSize, "columns": node.NumColumns(), "invisible": node.IsInvisible,
+					}
+				}
+				states = append(states, state)
 			}
 			if seed != nil {
 				if err := Layout(t.Context(), g, &Options{Seeds: []int64{*seed}, MaxConcurrency: 1}); err != nil {
@@ -150,4 +172,92 @@ func TestPilotSourceAuthoredObjects(t *testing.T) {
 	object.Top = &d2graph.Scalar{Value: "241"}
 	object.Left = &d2graph.Scalar{Value: "137"}
 	run("TestLayoutPreservesFixedSingletonPosition", singleton, "", "", new(int64(1)))
+
+	captureGeometry = true
+	for _, fixture := range []struct {
+		name, code, message string
+		set                 func(*d2graph.Object)
+	}{
+		{"missing box", "missingBox", "has no box", func(o *d2graph.Object) { o.Box = nil }},
+		{"zero width", "widthRange", "width is outside", func(o *d2graph.Object) { o.Width = 0 }},
+		{"non-finite height", "heightRange", "height is outside", func(o *d2graph.Object) { o.Height = math.Inf(1) }},
+		{"non-finite position", "topLeftXRange", "top-left x is outside", func(o *d2graph.Object) { o.TopLeft.X = math.NaN() }},
+		{"negative label dimensions", "negativeLabelSize", "label dimensions must be nonnegative", func(o *d2graph.Object) { o.LabelDimensions.Width = -1 }},
+		{"invalid opacity", "invalidOpacity", "invalid opacity", func(o *d2graph.Object) { o.Style.Opacity = &d2graph.Scalar{Value: "opaque"} }},
+		{"invalid font size", "invalidFontSize", "invalid font-size", func(o *d2graph.Object) { o.Style.FontSize = &d2graph.Scalar{Value: "huge"} }},
+		{"invalid label position", "invalidLabelPosition", "invalid label position", func(o *d2graph.Object) { o.LabelPosition = new(label.Unset.String()) }},
+		{"bottom-right overflow", "bottomRightXRange", "bottom-right x is outside", func(o *d2graph.Object) { o.TopLeft.X = 999999999; o.Width = 20 }},
+		{"invalid icon position", "invalidIconPosition", "invalid icon position", func(o *d2graph.Object) { o.IconPosition = new(label.UnlockedBottom.String()) }},
+	} {
+		g, _ := newD2TransactionGraph(false)
+		fixture.set(g.Objects[0])
+		testName := "TestTranslateGraphRejectsInvalidObjectGeometry/"
+		if fixture.name == "bottom-right overflow" || fixture.name == "invalid icon position" {
+			testName = "geometry/"
+		}
+		run(testName+fixture.name, g, fixture.code, fixture.message, nil)
+	}
+	g, _ := newD2TransactionGraph(false)
+	g.Objects[0].SQLTable = &d2target.SQLTable{Columns: make([]d2target.SQLColumn, 1)}
+	run("table/non-table-payload", g, "sqlPayloadOnNonTable", "is not an SQL table", nil)
+	g.Objects[0].Shape.Value = d2target.ShapeSQLTable
+	g.Objects[0].SQLTable.Columns = make([]d2target.SQLColumn, maxInputNodes+1)
+	run("table/aggregate-columns", g, "sqlColumnCount", "SQL table column count exceeds", nil)
+	g.Objects[0].SQLTable.Columns = make([]d2target.SQLColumn, 3)
+	g.Objects[1].Style.FontSize = &d2graph.Scalar{Value: "20"}
+	g.Objects[1].Style.Opacity = &d2graph.Scalar{Value: "0"}
+	run("table/unpositioned", g, "", "", nil)
+	positioned = true
+	run("table/positioned", g, "", "", nil)
+}
+
+func sourceAuthoredObjectGeometry(o *d2graph.Object) sourceAuthoredObjectPacket {
+	bits := func(v float64) string { return fmt.Sprintf("%016x", math.Float64bits(v)) }
+	out := sourceAuthoredObjectPacket{
+		"labelSize": [2]int{o.LabelDimensions.Width, o.LabelDimensions.Height},
+		"hasIcon":   o.Icon != nil, "layoutFontSize": o.HasLayoutFontSize(),
+		"hasClass": o.Class != nil, "sqlShape": o.Shape.Value == d2target.ShapeSQLTable,
+	}
+	if o.Box != nil {
+		out["size"] = [2]string{bits(o.Width), bits(o.Height)}
+		if o.TopLeft != nil {
+			out["topLeft"] = [2]string{bits(o.TopLeft.X), bits(o.TopLeft.Y)}
+		}
+	}
+	if o.LabelPosition != nil {
+		out["labelPosition"] = label.FromString(*o.LabelPosition)
+	}
+	if o.IconPosition != nil {
+		out["iconPosition"] = label.FromString(*o.IconPosition)
+	}
+	if o.SQLTable != nil {
+		out["sqlColumns"] = len(o.SQLTable.Columns)
+	}
+	style := sourceAuthoredObjectPacket{}
+	for name, attribute := range map[string]*d2graph.Scalar{
+		"strokeWidth": o.Style.StrokeWidth, "fontSize": o.Style.FontSize, "animated": o.Style.Animated,
+		"bold": o.Style.Bold, "doubleBorder": o.Style.DoubleBorder, "filled": o.Style.Filled, "italic": o.Style.Italic,
+		"multiple": o.Style.Multiple, "shadow": o.Style.Shadow, "threeDee": o.Style.ThreeDee, "underline": o.Style.Underline,
+	} {
+		if attribute != nil {
+			style[name] = attribute.Value
+		}
+	}
+	if o.Style.Opacity != nil {
+		value, err := strconv.ParseFloat(o.Style.Opacity.Value, 64)
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+			style["opacity"] = sourceAuthoredObjectPacket{"kind": "invalid"}
+		} else {
+			style["opacity"] = sourceAuthoredObjectPacket{"kind": "parsed", "value": value}
+		}
+	}
+	out["style"] = style
+	if o.Style.FontSize == nil {
+		out["textFontSize"] = o.Text().FontSize
+	} else if _, err := strconv.Atoi(o.Style.FontSize.Value); err == nil {
+		out["textFontSize"] = o.Text().FontSize
+	} else {
+		out["textFontSize"] = 0
+	}
+	return out
 }
