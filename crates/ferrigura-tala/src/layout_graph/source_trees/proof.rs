@@ -27,6 +27,7 @@ struct NodeInput {
     id: i64,
     parent: Option<i64>,
     fixed: bool,
+    fixed_point: Option<Point>,
     top_left: Option<Point>,
     width: Option<f64>,
     height: Option<f64>,
@@ -105,7 +106,9 @@ pub(crate) fn fixture(input: &TreePreprocessInput) -> Result<GraphArena, Error> 
             label: None,
             desired_width: None,
             desired_height: None,
-            fixed_top_left: node.fixed.then_some(Point { x: 0.0, y: 0.0 }),
+            fixed_top_left: node
+                .fixed
+                .then(|| node.fixed_point.unwrap_or(Point { x: 0.0, y: 0.0 })),
             packing_decoration: Default::default(),
         });
     }

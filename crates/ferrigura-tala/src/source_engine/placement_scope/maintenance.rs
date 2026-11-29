@@ -8,10 +8,9 @@ use super::{
 };
 use crate::initialize::Cell;
 use crate::layout_graph::source_views::{
-    CompactionAxis, CompactionCost, CompactionSchedule, CompactionScoreRequest, GraphArena,
-    RegularCompaction, SourceEdgeAbduction, SourceEdgeLengthOptions, ViewId,
+    CompactionAxis, CompactionSchedule, GraphArena, RegularCompaction, SourceEdgeAbduction, ViewId,
 };
-use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS, WorkError, WorkGuard};
+use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS, WorkGuard};
 use crate::sizeless::source::LocalOperation;
 use crate::{Error, Point};
 
@@ -65,7 +64,7 @@ impl<'a> LocalMaintenance<'a> {
                         move_work_limit: MAX_OPTIMIZATION_WORK_UNITS,
                     },
                     cancellation,
-                    &mut score_compaction,
+                    &mut GraphArena::score_source_compaction,
                 )?;
                 read_sized_positions(arena, view, bodies)
             }
@@ -106,46 +105,11 @@ impl<'a> LocalMaintenance<'a> {
                 move_work_limit: MAX_OPTIMIZATION_WORK_UNITS,
             },
             cancellation,
-            &mut score_compaction,
+            &mut GraphArena::score_source_compaction,
         )?;
         for (&node, position) in arena.view(self.view).nodes.iter().zip(positions) {
             *position = point_to_cell(arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?)?;
         }
         Ok(())
     }
-}
-
-fn score_compaction(
-    arena: &mut GraphArena,
-    request: CompactionScoreRequest<'_>,
-    cancellation: Cancellation<'_>,
-) -> Result<f64, Error> {
-    let node = || match request.nodes {
-        [node] => Ok(*node),
-        _ => Err(Error::InvalidGraph),
-    };
-    let abductions = request.edge_abductions;
-    let options = |include_node_sizes| SourceEdgeLengthOptions {
-        abductions,
-        include_node_sizes,
-        ..SourceEdgeLengthOptions::POSITIONED
-    };
-    match request.cost {
-        CompactionCost::EdgeLength { include_sizes } => {
-            arena.source_nodes_edge_length(request.nodes, options(include_sizes), cancellation)
-        }
-        CompactionCost::NodeEdgeLength { include_sizes } => {
-            arena.source_node_edge_length(node()?, options(include_sizes), cancellation)
-        }
-        CompactionCost::Symmetry => {
-            arena.source_nodes_symmetry(request.nodes, abductions, cancellation)
-        }
-        CompactionCost::NodeSymmetry => {
-            arena.source_node_symmetry(node()?, abductions, cancellation)
-        }
-        CompactionCost::ColumnCrossing => {
-            arena.source_column_crossing_cost(node()?, abductions, cancellation)
-        }
-    }
-    .map_err(WorkError::into_layout_error)
 }

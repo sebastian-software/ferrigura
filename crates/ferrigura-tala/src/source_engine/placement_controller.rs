@@ -46,14 +46,6 @@ pub(super) fn place(
                     place_orthogonally,
                 } => {
                     if place_orthogonally {
-                        if arena
-                            .view(view)
-                            .nodes
-                            .iter()
-                            .any(|&node| arena.ordered_graph.nodes[node].fixed_top_left.is_some())
-                        {
-                            return Err(Error::UnsupportedGraph);
-                        }
                         let prepared =
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
                         let initialized =

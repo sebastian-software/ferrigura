@@ -26,7 +26,7 @@ impl GraphArena {
         Ok(total)
     }
 
-    pub(crate) fn source_sizeless_node_edge_length(
+    pub(super) fn source_sizeless_node_edge_length(
         &self,
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
