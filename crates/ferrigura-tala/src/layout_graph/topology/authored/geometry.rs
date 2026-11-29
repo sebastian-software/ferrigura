@@ -9,7 +9,7 @@ use crate::{
     Point,
     layout_graph::{
         MAX_NODES,
-        source_views::{GraphArena, SourceEdgeStyle, SourceStyleScalar},
+        source_views::{GraphArena, SourceEdgeStyle, SourceStyleScalar, StepOpacity},
     },
     ovg_seed::D2ShapeKind,
 };
@@ -77,20 +77,22 @@ pub(super) struct AuthoredStyle {
 enum AuthoredOpacity {
     Scalar(String),
     Number(f64),
+    Normalized(StepOpacity),
 }
 
 impl AuthoredOpacity {
-    fn value(&self) -> String {
+    fn value(&self) -> Option<String> {
         match self {
-            Self::Scalar(value) => value.clone(),
-            Self::Number(value) => value.to_string(),
+            Self::Scalar(value) => Some(value.clone()),
+            _ => self.parsed().map(|value| value.to_string()),
         }
     }
 
     fn parsed(&self) -> Option<f64> {
         match self {
             Self::Scalar(value) => value.parse().ok(),
-            Self::Number(value) => Some(*value),
+            Self::Number(value) | Self::Normalized(StepOpacity::Parsed(value)) => Some(*value),
+            Self::Normalized(StepOpacity::Invalid) => None,
         }
     }
 }
@@ -109,9 +111,11 @@ impl AuthoredStyle {
         let scalar =
             |field: &Option<String>| field.clone().map(|value| SourceStyleScalar { value });
         SourceEdgeStyle {
-            opacity: self.opacity.as_ref().map(|value| SourceStyleScalar {
-                value: value.value(),
-            }),
+            opacity: self
+                .opacity
+                .as_ref()
+                .and_then(AuthoredOpacity::value)
+                .map(|value| SourceStyleScalar { value }),
             stroke: scalar(&self.stroke),
             fill: scalar(&self.fill),
             fill_pattern: scalar(&self.fill_pattern),
@@ -140,7 +144,7 @@ impl AuthoredStyle {
 
     pub(super) fn route_appearance(&self) -> Appearance {
         Appearance {
-            opacity: self.opacity.as_ref().map(AuthoredOpacity::value),
+            opacity: self.opacity.as_ref().and_then(AuthoredOpacity::value),
             stroke: self.stroke.clone(),
             stroke_width: self.stroke_width.clone(),
             stroke_dash: self.stroke_dash.clone(),
