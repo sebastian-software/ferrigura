@@ -867,8 +867,33 @@
     "sizeless::refinement::tests::equidistance_leaves_already_centered_nodes_in_place",
     "layout_graph::source_views::equidistance::tests::source_equidistance_keeps_an_already_centered_node_in_place"
   ],
+  "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersCancellationRestoresAcceptedFlip": [
+    "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_cancellation_restores_accepted_flip"
+  ],
+  "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersCancellationRestoresPlacementCosts": [
+    "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_cancellation_restores_placement_costs"
+  ],
+  "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersChargesPlacementCostSnapshotOnce": [
+    "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_charges_placement_cost_snapshot_once"
+  ],
+  "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersEmptyGraphPreservesContextPreflight": [
+    "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_empty_graph_observes_context_preflight"
+  ],
+  "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersLaterClusterFailureRestoresEarlierCluster": [
+    "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_restores_earlier_cluster_after_later_cancellation"
+  ],
+  "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersPanicRestoresAcceptedFlip": [
+    "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_panic_restores_accepted_flip"
+  ],
   "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersRejectedFlipRetainsDesiredArrangement": [
-    "sizeless::refinement::tests::optimize_clusters_rejected_flip_retains_desired_arrangement"
+    "sizeless::refinement::tests::optimize_clusters_rejected_flip_retains_desired_arrangement",
+    "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_rejected_flip_retains_desired_arrangement"
+  ],
+  "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersSuccessCommitsStage": [
+    "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_success_commits_stage"
+  ],
+  "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersWorkLimitRestoresDesiredArrangement": [
+    "layout_graph::source_views::cluster_optimization::stage::tests::source_optimize_clusters_work_limit_restores_desired_arrangement"
   ],
   "internal/placement/cluster_optimization_test.go#TestFlipClustersGapReduce": [
     "sizeless::refinement::tests::flip_clusters_gap_reduce"

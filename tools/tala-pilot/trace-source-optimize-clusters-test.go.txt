@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: MPL-2.0
+// Observes pinned Go's full scored cluster optimization and stage rollback.
+
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type ferriguraClusterWatch struct {
+	context.Context
+	graph      *layoutgraph.Graph
+	fixtures   []optimizeClustersFixture
+	mode       string
+	repeat     int
+	observed   bool
+	panicToken *struct{}
+}
+
+func (p *ferriguraClusterWatch) Err() error {
+	p.repeat++
+	triggered := false
+	switch p.mode {
+	case "acceptedFlip", "panicFlip":
+		if p.fixtures[0].cluster.Arrangement == layoutgraph.Row {
+			watch := cancelWhenStackContains{Context: p.Context, function: "placementcost.EdgeLength"}
+			triggered = watch.Err() != nil
+		}
+	case "later":
+		triggered = p.fixtures[0].cluster.Arrangement == layoutgraph.Row && p.fixtures[1].cluster.DesiredArrangement == layoutgraph.Row
+	case "cache":
+		triggered = p.graph.EdgeLengthCacheEntries() > 1
+	case "cell":
+		triggered = p.graph.CellSize != 0
+	}
+	if triggered {
+		p.observed = true
+		if p.mode == "panicFlip" {
+			panic(p.panicToken)
+		}
+		return context.Canceled
+	}
+	return p.Context.Err()
+}
+
+type ferriguraOptimizeInput struct {
+	Name  string
+	Count int
+	Extra int
+	Limit int64
+}
+
+type ferriguraOptimizeReceipt struct {
+	Input           ferriguraOptimizeInput
+	CanceledAt      int
+	Observed        bool
+	Changed         bool
+	Status          string
+	Work            int64
+	Polls           int
+	Cell            float64
+	Costs           [3]string
+	CacheEntries    int
+	Sentinel        float64
+	Geometry        [][4]float64
+	Clusters        [][3]string
+	PreservedPoints bool
+}
+
+func TestPilotSourceOptimizeClusters(t *testing.T) {
+	previous := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(previous)
+	inputs := []ferriguraOptimizeInput{
+		{Name: "success", Count: 1},
+		{Name: "two", Count: 2},
+		{Name: "twoExtraCache", Count: 2, Extra: 8},
+		{Name: "reject", Count: 1},
+		{Name: "budget", Count: 1, Limit: 1},
+		{Name: "acceptedFlip", Count: 1},
+		{Name: "panicFlip", Count: 1},
+		{Name: "later", Count: 2},
+		{Name: "cache", Count: 1},
+		{Name: "cell", Count: 1},
+		{Name: "offset", Count: 1},
+		{Name: "empty"},
+	}
+	float := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	for _, input := range inputs {
+		g, fixtures := newOptimizeClustersFixtures(input.Count)
+		if input.Name == "empty" {
+			g = layoutgraph.NewGraph()
+		}
+		if input.Name == "cell" || input.Name == "offset" {
+			for _, n := range fixtures[0].nodes[:2] {
+				n.TopLeft.X += 200
+			}
+			g.CellSize = 0
+		}
+		var ordered []*layoutgraph.Node
+		for _, f := range fixtures {
+			ordered = append(ordered, f.nodes...)
+		}
+		if input.Name == "reject" {
+			left := layoutgraph.NewNode(100, 90, 100)
+			left.TopLeft = geo.NewPoint(900, 1220)
+			right := layoutgraph.NewNode(101, 200, 100)
+			right.TopLeft = geo.NewPoint(1210, 1220)
+			g.AddNewNodeToContainer(nil, left)
+			g.AddNewNodeToContainer(nil, right)
+			ordered = append(ordered, left, right)
+		}
+		for i := 0; i < input.Extra; i++ {
+			g.StoreEdgeLengthCost(optimizeClustersCacheSentinel+1+uint64(i), float64(i))
+		}
+		saved := make([]*geo.Point, len(ordered))
+		for i, n := range ordered {
+			saved[i] = n.TopLeft
+		}
+		probe := &ferriguraClusterWatch{Context: context.Background(), graph: g, fixtures: fixtures, mode: input.Name, panicToken: &struct{}{}}
+		guard, err := limits.NewWorkGuard(probe, "OptimizeClustersAtomicity", limits.MaxTransactionWorkUnits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if input.Limit > 0 {
+			guard.SetLimit(input.Limit)
+		}
+		ctx := layoutgraph.ContextWithTransactionWorkGuard(probe, guard)
+		receipt := ferriguraOptimizeReceipt{Input: input, PreservedPoints: true, Status: "ok"}
+		func() {
+			defer func() {
+				if value := recover(); value != nil {
+					if value != probe.panicToken {
+						panic(value)
+					}
+					receipt.Status = "panic"
+				}
+			}()
+			changed, err := OptimizeClusters(ctx, g)
+			receipt.Changed = changed
+			if err != nil {
+				switch {
+				case errors.Is(err, context.Canceled):
+					receipt.Status = "cancelled"
+				case strings.Contains(err.Error(), "work exceeds limit"):
+					receipt.Status = "budget"
+				default:
+					t.Fatal(err)
+				}
+			}
+		}()
+		receipt.Work = guard.Used()
+		receipt.Polls = probe.repeat
+		receipt.Observed = probe.observed
+		if probe.observed {
+			receipt.CanceledAt = probe.repeat
+		}
+		for i, n := range ordered {
+			receipt.PreservedPoints = receipt.PreservedPoints && n.TopLeft == saved[i]
+			receipt.Geometry = append(receipt.Geometry, [4]float64{n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height})
+		}
+		for _, f := range fixtures {
+			receipt.Clusters = append(receipt.Clusters, [3]string{string(f.cluster.Arrangement), string(f.cluster.DesiredArrangement), float(f.cluster.Padding)})
+		}
+		receipt.Cell = g.CellSize
+		costs := g.RoutingCosts()
+		receipt.Costs = [3]string{float(costs.Turn), float(costs.NonCenterPort), float(costs.Crossing)}
+		receipt.CacheEntries = g.EdgeLengthCacheEntries()
+		receipt.Sentinel, _ = g.LookupEdgeLengthCost(optimizeClustersCacheSentinel)
+		bytes, err := json.Marshal(receipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_OPTIMIZE_CLUSTERS %s\n", bytes)
+	}
+}

@@ -15,6 +15,7 @@ use crate::quality::Box;
 use crate::{Error, Point};
 
 pub(super) mod proof;
+mod stage;
 
 #[derive(Clone, Copy)]
 pub(crate) struct ClusterFlip {
