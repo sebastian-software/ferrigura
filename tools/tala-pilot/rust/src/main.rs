@@ -465,6 +465,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &ferrigura_tala::source_engine::first_routing_checkpoint(graph)?,
             )?;
         }
+        Some("--source-compound-routes") => {
+            let input = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_compound_routes_checkpoints(input)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-compact-ranks") => {
             let input = serde_json::from_reader(input)?;
             serde_json::to_writer(

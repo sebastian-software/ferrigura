@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: MPL-2.0
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"reflect"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+func TestPilotSourceCompoundRoutes(t *testing.T) {
+	for _, name := range []string{"ordinary", "selected-curve", "enclosed-curve", "unassigned-ids", "incomplete", "detached", "subpixel-escape", "escaped-label", "fixed-decorations", "canceled"} {
+		f := newCompoundInteriorFixture()
+		e := f.interior[0]
+		switch name {
+		case "enclosed-curve", "unassigned-ids":
+			nested := f.interior[2]
+			nested.Points = []*geo.Point{geo.NewPoint(1180, 190), geo.NewPoint(1220, 190), geo.NewPoint(1220, 430), geo.NewPoint(1180, 430)}
+			nested.IsCurve = true
+			if name == "unassigned-ids" {
+				for _, edge := range f.graph.Edges {
+					edge.ID = 0
+				}
+			}
+		case "incomplete":
+			e.Points = e.Points[:1]
+		case "detached":
+			e.Points[0] = e.From.Center()
+		case "subpixel-escape":
+			e.Label = nil
+			y := f.block.TopLeft.Y - 0.1
+			e.Points = []*geo.Point{e.Points[0], geo.NewPoint(750, y), geo.NewPoint(850, y), e.Points[len(e.Points)-1]}
+		case "escaped-label":
+			e.Points = []*geo.Point{e.Points[0], geo.NewPoint(700, 230), geo.NewPoint(700, 8), geo.NewPoint(850, 8), e.Points[len(e.Points)-1]}
+			e.Label = &layoutgraph.Label{Text: "outside", Position: label.UnlockedTop, Width: 32, Height: 16}
+			e.LabelPercentage = 457. / 659.
+		case "fixed-decorations":
+			hub := compoundNodeByID(t, f.graph, 4)
+			hub.Label = &layoutgraph.Label{Text: "controller", Position: label.OutsideLeftMiddle, Width: 50, Height: 12}
+			n := compoundNodeByID(t, f.graph, 8)
+			n.Label = &layoutgraph.Label{Text: "fixed", Position: label.InsideTopCenter, Width: 25, Height: 12}
+			n.Label.FixPosition()
+			n.Icon = &layoutgraph.Icon{Position: label.InsideBottomRight}
+			n.Icon.FixPosition()
+		}
+		selected, err := CompoundCandidate(t.Context(), f.graph)
+		if err != nil || selected == f.graph {
+			t.Fatalf("%s: source produced no trial: %v", name, err)
+		}
+		if name == "selected-curve" {
+			edge := compoundEdgeByID(t, selected, f.external[0].ID)
+			start, end := edge.Points[0], edge.Points[len(edge.Points)-1]
+			edge.Points = []*geo.Point{start.Copy(), geo.NewPoint(start.X+(end.X-start.X)/3, start.Y), geo.NewPoint(start.X+2*(end.X-start.X)/3, end.Y), end.Copy()}
+			edge.IsCurve = true
+		}
+		beforeGeometry, selectedGeometry := compoundRouteDrawing(f.graph), compoundRouteDrawing(selected)
+		input := map[string]any{"before": compoundRouteInput(f.graph), "selected": compoundRouteInput(selected), "cancelled": name == "canceled"}
+		ctx, cancel := context.WithCancel(t.Context())
+		if name == "canceled" {
+			cancel()
+		}
+		result, err := PreserveCompoundRoutes(ctx, f.graph, selected)
+		cancel()
+		status := "ok"
+		if errors.Is(err, context.Canceled) && name == "canceled" {
+			status = "cancelled"
+		} else if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		intact := reflect.DeepEqual(beforeGeometry, compoundRouteDrawing(f.graph)) && reflect.DeepEqual(selectedGeometry, compoundRouteDrawing(selected))
+		row := map[string]any{"name": name, "input": input, "expected": map[string]any{"status": status, "intact": intact, "result": compoundRouteDrawing(result)}}
+		data, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_COMPOUND_ROUTES %s\n", data)
+	}
+}
+
+func compoundRouteInput(g *layoutgraph.Graph) any {
+	indices := make(map[*layoutgraph.Node]int)
+	nodes, edges := make([]map[string]any, 0, len(g.Nodes)), make([]map[string]any, 0, len(g.Edges))
+	nodeSlots, edgeSlots := make([]int, len(g.Nodes)), make([]int, len(g.Edges))
+	for i, node := range g.Nodes {
+		indices[node] = i
+		nodeSlots[i] = i
+	}
+	for _, node := range g.Nodes {
+		record := map[string]any{"id": node.ID, "size": [2]float64{node.Width, node.Height}, "position": node.TopLeft, "shape": node.ShapeType()}
+		if node.Container != nil {
+			record["parent"] = indices[node.Container]
+		}
+		if node.Label != nil {
+			record["label"] = map[string]any{"size": [2]float64{node.Label.Width, node.Label.Height}, "position": node.Label.Position, "fixed": node.Label.PositionFixed()}
+		}
+		if node.Icon != nil {
+			record["icon"] = node.Icon.Position
+		}
+		nodes = append(nodes, record)
+	}
+	fixed, curves := make([]bool, len(g.Edges)), make([]bool, len(g.Edges))
+	for i, e := range g.Edges {
+		edgeSlots[i], curves[i] = i, e.IsCurve
+		record := map[string]any{"endpoints": [2]int{indices[e.From], indices[e.To]}, "points": e.Points, "arrowheads": [2]string{string(e.SourceArrowhead), string(e.TargetArrowhead)}}
+		if e.Label != nil {
+			fixed[i] = e.Label.PositionFixed()
+			record["label"] = map[string]any{"size": [2]float64{e.Label.Width, e.Label.Height}, "anchor": e.Label.Position.String(), "percentage": e.LabelPercentage}
+		}
+		var sizes [2]*[2]float64
+		var texts [2]*string
+		for index, caption := range []*layoutgraph.Label{e.SourceArrowheadLabel, e.TargetArrowheadLabel} {
+			if caption != nil {
+				sizes[index] = new([2]float64{caption.Width, caption.Height})
+				texts[index] = new(caption.Text)
+			}
+		}
+		record["endpointLabels"], record["endpointLabelText"] = sizes, texts
+		edges = append(edges, record)
+	}
+	directions := make([][2]any, 0, len(g.Directions))
+	for node, direction := range g.Directions {
+		if direction.ToString() == "" {
+			continue
+		}
+		var slot any
+		if node != nil {
+			slot = indices[node]
+		}
+		directions = append(directions, [2]any{slot, direction.ToString()})
+	}
+	return map[string]any{
+		"graph":     map[string]any{"nodes": nodes, "edges": edges, "master": map[string]any{"nodes": nodeSlots, "edges": edgeSlots}, "components": []any{}, "obstacles": []any{}},
+		"edgeFixed": fixed, "curves": curves, "unsetIds": len(g.Edges) > 0 && g.Edges[0].ID == 0, "directions": directions,
+	}
+}
+
+func compoundRouteDrawing(g *layoutgraph.Graph) any {
+	if g == nil {
+		return nil
+	}
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	pt := func(point *geo.Point) any {
+		if point == nil {
+			return nil
+		}
+		return [2]string{bits(point.X), bits(point.Y)}
+	}
+	nodes, edges := make([]map[string]any, 0, len(g.Nodes)), make([]map[string]any, 0, len(g.Edges))
+	for _, node := range g.Nodes {
+		var caption, icon any
+		var fixed [2]bool
+		if node.Label != nil {
+			caption = node.Label.Position
+			fixed[0] = node.Label.PositionFixed()
+		}
+		if node.Icon != nil {
+			icon = node.Icon.Position
+			fixed[1] = node.Icon.PositionFixed()
+		}
+		nodes = append(nodes, map[string]any{"position": pt(node.TopLeft), "size": [2]string{bits(node.Width), bits(node.Height)}, "caption": caption, "icon": icon, "fixed": fixed})
+	}
+	for _, e := range g.Edges {
+		var label any
+		fixed := false
+		if e.Label != nil {
+			label = e.Label.Position.String()
+			fixed = e.Label.PositionFixed()
+		}
+		path := make([]any, 0, len(e.Points))
+		for _, point := range e.Points {
+			path = append(path, pt(point))
+		}
+		edges = append(edges, map[string]any{"route": path, "curve": e.IsCurve, "label": label, "percentage": bits(e.LabelPercentage), "fixed": fixed})
+	}
+	return map[string]any{"nodes": nodes, "edges": edges}
+}

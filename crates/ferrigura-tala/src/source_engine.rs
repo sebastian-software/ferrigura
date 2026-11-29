@@ -91,6 +91,9 @@ pub use container_padding::{
 mod loop_clearance;
 pub use loop_clearance::{LoopClearanceScenario, loop_clearance_checkpoint};
 mod ordinary_seed;
+pub use crate::layout_graph::source_views::{
+    CompoundRoutesScenario, source_compound_routes_checkpoints,
+};
 mod pipeline;
 pub(super) mod placement_axes;
 pub use placement_axes::proof::{SourcePlacementAxesScenario, source_placement_axes_checkpoints};

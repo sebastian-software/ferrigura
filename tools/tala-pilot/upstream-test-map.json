@@ -75,6 +75,9 @@
   "candidate_test.go#TestOptionalSeedCandidatePreservesValidIncumbent": [
     "seed_selection::refinement::tests::optional_seed_candidate_preserves_valid_incumbent"
   ],
+  "internal/engine/compound_interior_routes_test.go#TestCompoundRefinementPreservesSelectedExternalRoutesAndCurves": [
+    "layout_graph::source_views::compound_routes::proof::tests::source_compound_refinement_preserves_selected_external_routes_and_curves"
+  ],
   "internal/engine/compound_admission_test.go#TestCompoundAdmissionDirectionReversalAndRigidTranslation": [
     "compound::rigid::tests::compound_admission_direction_reversal_and_rigid_translation"
   ],
