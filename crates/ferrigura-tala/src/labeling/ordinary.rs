@@ -1,27 +1,47 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/labeling/{placement,edge_placement,guard}.go.
 
+#[cfg(any(test, feature = "oracle-probes"))]
 use std::collections::HashMap;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 use super::guard::is_descendant_of;
-use super::{LabelCandidate, LabelSelection, LabelWork, MAX_WORK, NodeObstacle, PADDING, Scenario};
-use super::{overlaps, select_with_budget, unlocked};
+#[cfg(any(test, feature = "oracle-probes"))]
+use super::{LabelCandidate, LabelSelection, MAX_WORK, NodeObstacle, Scenario};
+#[cfg(any(test, feature = "oracle-probes"))]
+use super::{LabelWork, PADDING};
+#[cfg(any(test, feature = "oracle-probes"))]
+use super::{best_clear_pair, overlaps, select_with_budget, unlocked};
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::compound::EdgeCaptionLocation;
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::geometry::Box;
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::labeling::guarded_shared_obstacles;
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::layout_graph::{Label, LayoutGraph, RoutingCluster};
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS, sort_checked};
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::node_shape::PortShape;
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedLabel, guarded_route_length};
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::{Error, Point};
 
 pub(super) mod clusters;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod node_captions;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod selected;
+#[cfg(any(test, feature = "oracle-probes"))]
 use clusters::ClusterCaptions;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use node_captions::initialized_caption;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use selected::place_new_edges;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) struct OrdinaryLabels {
     /// Caption boxes in the positioned node coordinate frame, in node order.
     pub node_boxes: Vec<Option<Box>>,
@@ -34,6 +54,7 @@ pub(crate) struct OrdinaryLabels {
     pub edge_boxes: Vec<Option<Box>>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 impl OrdinaryLabels {
     /// Recomputes each retained caption at the normalized body. The
     /// reference rounds each inside content box in its current frame.
@@ -72,6 +93,7 @@ fn place_ordinary(
     )
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn place_shaped_ordinary(
     nodes: &[Box],
     shapes: &[PortShape],
@@ -95,6 +117,7 @@ pub(crate) fn place_shaped_ordinary(
     )
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn place_compound(
     graph: &LayoutGraph,
     nodes: &[Box],
@@ -131,12 +154,14 @@ pub(crate) fn place_compound(
     )
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 #[derive(Clone, Copy)]
 struct Topology<'a> {
     graph: &'a LayoutGraph,
     clusters: &'a [RoutingCluster],
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 #[derive(Clone, Copy)]
 struct Geometry<'a> {
     nodes: &'a [Box],
@@ -144,6 +169,7 @@ struct Geometry<'a> {
     shapes: Option<&'a [PortShape]>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 impl Geometry<'_> {
     fn validate(self, work: &mut LabelWork<'_>) -> Result<(), Error> {
         let mut remaining_points = MAX_POSITIONED_ROUTE_POINTS;
@@ -175,6 +201,7 @@ impl Geometry<'_> {
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn place(
     geometry: Geometry<'_>,
     node_labels: &[Option<&Label>],
@@ -282,6 +309,7 @@ fn place(
     Ok(result)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn reserved_label_box(
     label: RoutedLabel,
     path: &[Point],
@@ -303,10 +331,12 @@ fn reserved_label_box(
     rect.valid().then_some(rect).ok_or(Error::InvalidGraph)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn valid_size(width: f64, height: f64) -> bool {
     width.is_finite() && height.is_finite() && width >= 0.0 && height >= 0.0
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn placement_order(
     paths: &[Vec<Point>],
     labels: &[Option<&Label>],
@@ -321,6 +351,7 @@ fn placement_order(
     order_selected(paths, selected, work)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn order_selected(
     paths: &[Vec<Point>],
     selected: impl IntoIterator<Item = usize>,
@@ -350,6 +381,7 @@ fn order_selected(
     Ok(order.into_iter().map(|item| item.0).collect())
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 struct Placement<'a> {
     paths: &'a [Vec<Point>],
     edge_labels: &'a [Option<&'a Label>],
@@ -363,6 +395,7 @@ struct Placement<'a> {
     candidates: Vec<LabelCandidate>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 impl Placement<'_> {
     fn obstacles_for(
         &self,
@@ -557,29 +590,6 @@ impl Placement<'_> {
         self.candidates[index] = candidate;
         self.obstacles[fixed + index] = candidate.body;
     }
-}
-
-pub(crate) fn best_clear_pair(
-    next: &[LabelCandidate],
-    previous: &[LabelCandidate],
-    work: &mut LabelWork<'_>,
-) -> Result<Option<(LabelCandidate, LabelCandidate)>, Error> {
-    let mut best = None;
-    let mut score = f64::INFINITY;
-    for &old in previous {
-        for &new in next {
-            work.add(1)?;
-            if overlaps(old.body, new.body, 0.0) {
-                continue;
-            }
-            let combined = old.score + new.score + f64::from(overlaps(old.body, new.body, PADDING));
-            if combined < score {
-                score = combined;
-                best = Some((new, old));
-            }
-        }
-    }
-    Ok(best)
 }
 
 #[cfg(test)]

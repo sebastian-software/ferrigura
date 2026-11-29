@@ -384,6 +384,7 @@ pub(crate) struct AuthoredLoops<'a> {
 }
 
 impl AuthoredLoops<'_> {
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn extents(&self, body: &NodeGeometry) -> LoopExtents {
         self.extents_with_corners(body, false)
     }
@@ -392,6 +393,7 @@ impl AuthoredLoops<'_> {
         loop_extents(body, &self.edges, self.shape, separate)
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn routes(
         &self,
         body: &NodeGeometry,
@@ -408,6 +410,7 @@ impl AuthoredLoops<'_> {
         .map(|(local, points)| (self.edges[local].0, points))
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn can_separate_corners(&self) -> bool {
         self.edges.len() > 1
             && self
@@ -416,6 +419,7 @@ impl AuthoredLoops<'_> {
                 .all(|pair| layout_arrowheads(pair[0].1) == layout_arrowheads(pair[1].1))
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn is_multi(&self) -> bool {
         self.edges.len() > 1
     }

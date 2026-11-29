@@ -134,6 +134,7 @@ impl<'a, Node: Copy + Eq + Hash> OwnerViews<'a, Node> {
 
     /// Returns the same membership using the source's owner index on larger
     /// nested graphs. Callers that depend on traversal order use `connected`.
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn connected_set<Failure, Neighbors>(
         self,
         start: Node,

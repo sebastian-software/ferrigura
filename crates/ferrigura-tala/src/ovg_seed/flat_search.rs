@@ -27,19 +27,25 @@ pub use detours::{
 };
 pub(crate) use fan_lanes::Face as SourceFanFace;
 pub use fan_lanes::refine_ordinary_fan_lanes;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod cluster_branching;
 mod cluster_search;
 mod flavors;
 mod flight;
 mod frames;
 use crate::layout_graph::RoutingCluster;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use cluster_branching::{BranchTopology, fix_cluster_edge_branching};
 use cluster_search::{ClusterLookup, ClusterPolicy};
+#[cfg(any(test, feature = "oracle-probes"))]
+pub(crate) use flavors::FixedPath;
+pub(crate) use flavors::segment_intersection;
 pub use flavors::{FixedLoop, Flavor, FlavorRoutes, RouteChoice, RouteStrategy, order_routes};
-pub(crate) use flavors::{FixedPath, segment_intersection};
 use frames::{FrameRouting, RouteFrames};
+#[cfg(any(test, feature = "oracle-probes"))]
 mod hierarchy_corridors;
 mod history;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use hierarchy_corridors::{
     HierarchyRouteNode, HierarchyRoutes, refine_hierarchy_corridors, refine_hierarchy_fan_ports,
 };
@@ -48,19 +54,25 @@ pub use labeled_lanes::{can_refine_labeled_lanes, refine_labeled_lanes};
 mod line;
 pub(crate) use line::cost_by_turns;
 mod nudge_channels;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use nudge_channels::nudge_edge_channels_with_obstacles;
-pub(crate) use nudge_channels::safety::{RouteObstacles, enters_box, enters_inset, same_direction};
+#[cfg(any(test, feature = "oracle-probes"))]
+pub(crate) use nudge_channels::safety::RouteObstacles;
+pub(crate) use nudge_channels::safety::{enters_box, enters_inset, same_direction};
 pub(crate) use nudge_channels::source::{ChannelEdge, SourceChannelAxis};
 pub use nudge_channels::{
     NudgeRoutes, PositionedText, TextOwner, count_text_occlusions, nudge_edge_channels,
     nudge_edge_channels_with_cancellation,
 };
 mod port_swap;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod reorder_duplicates;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use reorder_duplicates::{
     reorder_duplicate_routes, reorder_duplicate_routes_with_cancellation,
 };
 mod selected_labels;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use selected_labels::selected_routes_are_safe_with_bodies;
 mod shape_trace;
 pub(crate) use shape_trace::trace_d2_shape_border;
@@ -78,6 +90,7 @@ pub use selected_labels::{
     SelectedNodeText, SelectedRouteLabels, SelectedRouteText, refine_ordinary_label_routes,
     selected_routes_are_safe,
 };
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use shortcut::shortcut_edge_routes_with_obstacles;
 pub use shortcut::{
     ShortcutInventory, ShortcutRoutes, shortcut_edge_routes, shortcut_edge_routes_with_cancellation,

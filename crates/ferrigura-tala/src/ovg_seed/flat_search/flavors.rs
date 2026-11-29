@@ -59,13 +59,18 @@ pub struct FixedLoop<'a> {
 
 pub(crate) enum FixedPath<'a> {
     Loop(&'a FixedLoop<'a>),
-    Tree { edge: usize, vertices: &'a [usize] },
+    #[cfg(any(test, feature = "oracle-probes"))]
+    Tree {
+        edge: usize,
+        vertices: &'a [usize],
+    },
 }
 
 impl FixedPath<'_> {
     fn edge(&self) -> usize {
         match self {
             Self::Loop(fixed) => fixed.edge,
+            #[cfg(any(test, feature = "oracle-probes"))]
             Self::Tree { edge, .. } => *edge,
         }
     }
@@ -493,6 +498,7 @@ impl FlatSearch<'_> {
                     vertices.push(target);
                     (RouteStrategy::Loop, vertices)
                 }
+                #[cfg(any(test, feature = "oracle-probes"))]
                 FixedPath::Tree { vertices, .. } => {
                     if source == target
                         || vertices.len() < 4

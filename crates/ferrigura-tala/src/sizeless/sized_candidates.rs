@@ -29,6 +29,7 @@ mod adjustments;
 pub(super) mod checked_offsets;
 mod compaction;
 mod frames;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::frames::{ScopedCosts, optimize_scoped_bodies};
 mod join;
 pub mod source;
@@ -38,6 +39,7 @@ pub use compaction::{
     sized_phase_snapshots,
 };
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use compaction::{
     optimize_sized_with_cluster_candidates, optimize_sized_with_loop_corners,
     sized_phase_snapshots_with_clusters,

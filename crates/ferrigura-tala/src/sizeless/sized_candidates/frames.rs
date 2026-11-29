@@ -3,12 +3,15 @@
 
 use serde::Serialize;
 
-use crate::geometry::{HerdFence, HerdSide};
+#[cfg(any(test, feature = "oracle-probes"))]
+use crate::geometry::HerdFence;
+use crate::geometry::HerdSide;
 use crate::go_rand::GoRand;
 use crate::layout_graph::placement_frames::{FrameAbduction, FrameDescendant, RelativeBody};
 use crate::{Error, Graph, NodeGeometry, Point};
 
-use super::super::ClusterLink;
+#[cfg(any(test, feature = "oracle-probes"))]
+use super::super::sized_cost::clusters::ClusterLink;
 use super::{
     MAX_OPTIMIZATION_WORK, PlacementOrder, SizedCandidates, SizedEdgeCosts, SizedOptimizer, Work,
     perturb_sized_coordinate, round_sized_coordinate,
@@ -157,11 +160,13 @@ pub fn optimize_sized_frames(
     Ok(optimizer.state.nodes)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) struct ScopedBodies {
     pub nodes: Vec<NodeGeometry>,
     pub fences: Vec<Option<HerdFence>>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) struct ScopedCosts<'a> {
     pub frames: Option<FrameScoring<'a>>,
     pub common_uncles: Vec<Vec<usize>>,
@@ -169,6 +174,7 @@ pub(crate) struct ScopedCosts<'a> {
     pub scoped_container: bool,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn optimize_scoped_bodies(
     graph: &Graph,
     seed: i64,

@@ -15,6 +15,7 @@ use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 mod crossings;
 mod fixed_ports;
 pub(crate) use crossings::{collinear_overlap, non_shared_crossing, non_shared_crossing_by};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use fixed_ports::balance_positioned_routes_with_clusters;
 pub use fixed_ports::{PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes};
 
@@ -255,6 +256,7 @@ pub fn balance_routes(graph: &Graph, layout: &mut Layout) -> Result<(), Error> {
     balance_routes_with_work_limit(graph, layout, MAX_REVERSAL_WORK)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn balance_routes_with_tree_edges(
     graph: &Graph,
     layout: &mut Layout,
@@ -290,6 +292,7 @@ fn balance_routes_with_work_limit(
     )
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn balance_translated(
     graph: &crate::layout_graph::LayoutGraph,
     layout: &mut Layout,

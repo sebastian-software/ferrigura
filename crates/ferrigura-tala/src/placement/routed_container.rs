@@ -12,7 +12,9 @@ use crate::{Error, Point};
 #[cfg(test)]
 mod tests;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 mod packing;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use packing::pack_compounds;
 
 #[derive(PartialEq)]
@@ -228,6 +230,7 @@ pub(crate) fn preserves_route(
     Ok(true)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum BoxDecision {
     UseSideConstraints,
@@ -235,6 +238,7 @@ enum BoxDecision {
     UseProposed,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 #[derive(Clone, Copy)]
 struct Frame {
     node: usize,
@@ -244,6 +248,7 @@ struct Frame {
     supports_rectangular_shrink: bool,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 struct Route<'a> {
     endpoints: [usize; 2],
     points: &'a [Point],
@@ -253,6 +258,7 @@ struct Route<'a> {
 
 /// Decides a proposed wrap after all route inventories have been validated.
 /// Descendant-only attachments use the ordinary packing side constraints.
+#[cfg(any(test, feature = "oracle-probes"))]
 fn choose_box(
     frame: Frame,
     descendants: &[bool],

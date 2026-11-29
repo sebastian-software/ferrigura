@@ -12,13 +12,16 @@ use crate::layout_graph::geometry::LoopExtents;
 use crate::routing::loops_by_host;
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod repack;
 pub(crate) mod routed_container;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod routed_inventory;
 
 const COMPONENT_GAP: f64 = 20.0;
 #[cfg(test)]
 const PLACEMENT_PADDING: f64 = 1000.0;
+#[cfg(any(test, feature = "oracle-probes"))]
 const TEMPORARY_OFFSET: f64 = 100_000.0;
 
 // The reference's area sort preserves equal-area source order in the

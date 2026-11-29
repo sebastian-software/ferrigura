@@ -62,6 +62,7 @@ impl HierarchyRoutes<'_> {
 }
 
 mod fan;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use fan::refine_hierarchy_fan_ports;
 
 pub(crate) fn refine_hierarchy_corridors(

@@ -2,8 +2,11 @@
 // Source: D2 b463ea5, internal/labeling/guard.go.
 
 use crate::Error;
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::layout_graph::LayoutGraph;
-use crate::limits::{Cancellation, MAX_TOPOLOGY_DEPTH, WorkError, WorkErrorKind, WorkGuard};
+#[cfg(any(test, feature = "oracle-probes"))]
+use crate::limits::MAX_TOPOLOGY_DEPTH;
+use crate::limits::{Cancellation, WorkError, WorkErrorKind, WorkGuard};
 
 pub(crate) const MAX_WORK: i64 = 50_000_000;
 
@@ -86,6 +89,7 @@ fn work_error(error: WorkError) -> Error {
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) fn is_descendant_of(
     graph: &LayoutGraph,
     descendant: usize,

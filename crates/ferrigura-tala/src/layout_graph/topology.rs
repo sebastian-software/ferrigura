@@ -86,6 +86,7 @@ impl<'a> Topology<'a> {
 
 /// Reordering takes ownership and endpoint indices from an already translated
 /// graph. Check its independent references before indexing the new slot map.
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) fn validate_solver_objects(graph: &LayoutGraph) -> Result<(), Error> {
     solver_object_views(
         graph,

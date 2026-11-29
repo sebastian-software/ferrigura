@@ -26,7 +26,9 @@ mod ancestry;
 mod arrangement;
 pub(crate) mod bounds;
 pub use arrangement::{Arrangement, RoutingCluster};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod body_movement;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod compound_placement;
 mod edge_appearance;
 pub use edge_appearance::Appearance;
@@ -36,19 +38,27 @@ pub(crate) mod route_jitter;
 pub(crate) mod route_port;
 pub(crate) mod scoring_hash;
 pub use geometry::crossings::count_segment_crossings;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod cluster_workspace;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod hierarchy_preprocess;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod leaf_clusters;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod ordinary_placement;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod ordinary_trees;
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub mod pilot;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod prescale;
 mod projected_geometry;
 pub use projected_geometry::{
     SourceEdgeCaption, SourceEdgeGeometry, SourceNodeCaption, SourceNodeGeometry,
 };
 mod reachability;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod scope_order;
 mod scratch;
 mod sequence_geometry;
@@ -63,6 +73,7 @@ pub use step_paint::StepPaint;
 )]
 pub(crate) mod source_views;
 mod topology;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use ancestry::Ownership;
 pub(crate) use reachability::OwnerViews;
 pub(crate) use topology::{
@@ -79,6 +90,7 @@ pub mod source_hierarchy;
 pub mod source_sequences;
 #[doc(hidden)]
 pub mod source_trees;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod tree_preprocess;
 #[cfg(test)]
 pub(crate) use prescale::port_dimensions;
@@ -284,6 +296,7 @@ pub(crate) struct LayoutGraph {
     pub edges: Vec<LayoutEdge>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 #[derive(Debug, Serialize)]
 pub(crate) struct Component {
     pub nodes: Vec<usize>,
@@ -291,6 +304,7 @@ pub(crate) struct Component {
 }
 
 impl LayoutGraph {
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn order_for_layout(
         &self,
         input: &Graph,
@@ -331,6 +345,7 @@ impl LayoutGraph {
         Ok((nodes, edges))
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn reordered(&self, nodes: &[usize], edges: &[usize]) -> Result<Self, Error> {
         topology::validate_solver_objects(self)?;
         let node_slots = inverse_order(nodes, self.nodes.len())?;
@@ -357,6 +372,7 @@ impl LayoutGraph {
         Ok(result)
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn guarded_descendant_of(
         &self,
         node: usize,
@@ -372,12 +388,14 @@ impl LayoutGraph {
     }
 
     /// Reserves space for measured shapes and the port demand of incident edges.
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn prescale(&mut self) {
         prescale::apply(self);
     }
 
     /// Splits ordinary flat topology using Go's breadth-first incident order
     /// for nodes and the original graph order for edges.
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn flat_components(&self) -> Vec<Component> {
         reachability::split(
             0..self.nodes.len(),
@@ -525,6 +543,7 @@ impl LayoutGraph {
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn inverse_order(order: &[usize], size: usize) -> Result<Vec<usize>, Error> {
     if order.len() != size {
         return Err(Error::InvalidGraph);

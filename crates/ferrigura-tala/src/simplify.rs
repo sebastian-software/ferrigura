@@ -116,6 +116,7 @@ pub fn simplify_routes(graph: &Graph, layout: &mut Layout) -> Result<(), Error> 
     simplify_positioned(&topology, &mut layout.edges)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn simplify_translated(
     graph: &crate::layout_graph::LayoutGraph,
     layout: &mut Layout,

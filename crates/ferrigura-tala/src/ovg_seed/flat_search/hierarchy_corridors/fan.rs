@@ -17,8 +17,10 @@ use super::{
     unmarked,
 };
 
+#[cfg(any(test, feature = "oracle-probes"))]
 const POINT_LIMIT: usize = 1024;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn refine_hierarchy_fan_ports(
     input: HierarchyRoutes<'_>,
     paths: &mut [Vec<Point>],
@@ -31,6 +33,7 @@ pub(crate) fn refine_hierarchy_fan_ports(
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn refine(
     input: HierarchyRoutes<'_>,
     paths: &mut [Vec<Point>],
@@ -77,6 +80,7 @@ fn refine(
     Ok(())
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn closed_incidence(input: HierarchyRoutes<'_>, work: &mut usize) -> Result<bool, Error> {
     let edges = input.obstacles.edges;
     let mut seen = vec![[false; 2]; edges.len()];
@@ -92,11 +96,13 @@ fn closed_incidence(input: HierarchyRoutes<'_>, work: &mut usize) -> Result<bool
     Ok(seen.iter().all(|endpoints| *endpoints == [true; 2]))
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 struct Fan<'a> {
     input: HierarchyRoutes<'a>,
     paint: PaintObstacles<'a>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 struct Lane {
     edge: usize,
     end_slot: usize,
@@ -108,6 +114,7 @@ struct Lane {
 }
 
 impl Fan<'_> {
+    #[cfg(any(test, feature = "oracle-probes"))]
     fn refine_face(
         &self,
         owner: usize,
@@ -211,6 +218,7 @@ impl Fan<'_> {
         Ok(())
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     fn fan_strip_clear(
         &self,
         paths: &[Vec<Point>],
@@ -277,6 +285,7 @@ impl Fan<'_> {
         )
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     fn slide_straight_lane(
         &self,
         index: usize,
@@ -364,10 +373,12 @@ impl Fan<'_> {
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn endpoint(edge: &OrdinaryEdge, node: usize) -> usize {
     usize::from(edge.owners[1] == node)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn approach(path: &[Point], endpoint: usize) -> [Point; 2] {
     if endpoint == 0 {
         [path[0], path[1]]
@@ -376,6 +387,7 @@ fn approach(path: &[Point], endpoint: usize) -> [Point; 2] {
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn strip(face: Face, tangent: [f64; 2], normal: [f64; 2]) -> Rectangle {
     let lo = face.point(tangent[0], normal[0]);
     let hi = face.point(tangent[1], normal[1]);

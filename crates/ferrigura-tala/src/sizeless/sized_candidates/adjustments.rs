@@ -6,11 +6,11 @@
 // Ported from pinned D2 TALA: internal/placement/{sized_optimizer,transpose}.go
 // and internal/layoutgraph/transaction.go.
 
-use super::super::refinement::exact_overlap;
 use super::super::sized_cost::Bounds;
 use super::super::transition::overlaps_at_with_source;
 use super::super::{precision_compare, rotate_box_around};
 use super::{CandidateSearch, SizedOptimizer, Work};
+use crate::layout_graph::geometry::exact_overlap;
 use crate::{Error, NodeGeometry, Point};
 
 impl SizedOptimizer {

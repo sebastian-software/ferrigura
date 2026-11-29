@@ -2,11 +2,11 @@
 // Ported from pinned D2 TALA: internal/placement/{dejitter,tuning}.go.
 
 use super::measured::MeasuredComponent;
-use super::refinement::{Compound, cell_size, exact_overlap};
+use super::refinement::{Compound, cell_size};
 use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, loop_reservations, overlaps_at};
 use super::{MAX_OPTIMIZATION_WORK, Work, order_ranks};
-use crate::layout_graph::geometry::RouteEndpoint;
+use crate::layout_graph::geometry::{RouteEndpoint, exact_overlap};
 use crate::layout_graph::route_jitter::{ShiftAxis as Axis, flips, jitter, padded_shift};
 use crate::layout_graph::{Component, LayoutGraph, pilot::CompoundRoutingOrder};
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};

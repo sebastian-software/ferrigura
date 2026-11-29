@@ -31,6 +31,7 @@ use node_scorer::{
 };
 pub(super) use node_scorer::{NodeScoreOptions, ScoreBound, ScoringChecks};
 use obstruction::ObstructionBounds;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) use table_columns::CROSSING_COST_WEIGHT;
 
 #[cfg(test)]
@@ -75,6 +76,7 @@ pub(super) struct EdgeCost {
     cell_size: f64,
     turn_cost: f64,
     turn_cost_used: AtomicBool,
+    #[cfg(any(test, feature = "oracle-probes"))]
     max_edge_length: f64,
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
@@ -149,6 +151,7 @@ impl EdgeCost {
             cell_size,
             turn_cost,
             turn_cost_used: AtomicBool::new(false),
+            #[cfg(any(test, feature = "oracle-probes"))]
             max_edge_length: maximum_length,
             obstacle_order: obstacle_order.to_vec(),
             nears: Vec::new(),
@@ -168,6 +171,7 @@ impl EdgeCost {
         Ok(scorer)
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn set_positioned_compound(
         &mut self,
         ids: &[i64],
@@ -187,6 +191,7 @@ impl EdgeCost {
         Ok(())
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn set_global_proximity(
         &mut self,
         nears: Vec<Vec<usize>>,
@@ -221,6 +226,7 @@ impl EdgeCost {
         !self.common_uncles(node).is_empty()
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn incident_clusters(
         &self,
         node: usize,
@@ -230,6 +236,7 @@ impl EdgeCost {
             .filter_map(|edge| self.clusters.get(edge.index).copied().flatten())
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn cluster_geometry(&self) -> Vec<Option<clusters::ClusterScoringGeometry>> {
         self.clusters
             .iter()
@@ -310,6 +317,7 @@ impl EdgeCost {
         self.herds.get(node).is_some_and(Option::is_some)
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn set_scoped_container(&mut self, enclosed: bool) {
         self.scoped_container = enclosed;
     }
@@ -341,6 +349,7 @@ impl EdgeCost {
         }
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn order_incidence(&mut self, order: &[Vec<usize>]) -> Result<(), Error> {
         if order.len() != self.adjacency.len() {
             return Err(Error::InvalidGraph);
@@ -358,6 +367,7 @@ impl EdgeCost {
         Ok(())
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn neighbors(&self, node: usize) -> impl Iterator<Item = usize> + '_ {
         self.adjacency[node].iter().map(|edge| edge.neighbor)
     }
@@ -413,6 +423,7 @@ impl EdgeCost {
         }
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn restore_full_turn_cost(&mut self) {
         self.turn_cost *= 2.0;
     }
@@ -436,18 +447,22 @@ impl EdgeCost {
         }
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn max_edge_length(&self) -> f64 {
         self.max_edge_length
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn scoring_cell_size(&self) -> f64 {
         self.cell_size
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn has_positioned_scoring_topology(&self) -> bool {
         self.frames.as_ref().is_none_or(FrameCosts::restored)
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn add_positioned_frame_reads(&self, node: usize, reads: &mut Vec<usize>) {
         if let Some(frames) = &self.frames {
             frames.add_positioned_term_reads(node, reads);

@@ -22,7 +22,7 @@ use super::{MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_order_ranks};
 use crate::context::Cancellation;
 use crate::geometry::HerdFence;
 use crate::layout_graph::body_movement::{Movement, move_bodies, translate_body};
-use crate::layout_graph::geometry::LoopExtents;
+use crate::layout_graph::geometry::{LoopExtents, exact_overlap};
 use crate::layout_graph::{
     Component, Direction, LayoutGraph, OwnerViews, Ownership,
     pilot::{
@@ -1476,8 +1476,4 @@ fn compass(direction: Option<Direction>) -> Option<i32> {
 
 pub(super) fn cell_size(nodes: &[NodeGeometry]) -> f64 {
     crate::layout_graph::geometry::cell_size(nodes.iter().map(|node| (node.width, node.height)))
-}
-
-pub(super) fn exact_overlap(a: &NodeGeometry, b: &NodeGeometry) -> bool {
-    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }

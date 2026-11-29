@@ -18,6 +18,7 @@ pub(crate) struct Ownership<Node> {
 }
 
 impl<Node: Copy> Ownership<Node> {
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) const fn contained(container: Option<Node>) -> Self {
         Self {
             container,

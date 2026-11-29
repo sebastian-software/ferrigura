@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from D2 TALA b463ea5, internal/labeling/{placement,guard}.go.
 
+#[cfg(any(test, feature = "oracle-probes"))]
+use crate::Error;
+use crate::Point;
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::geometry::Box;
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::layout_graph::LayoutGraph;
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::layout_graph::RoutingCluster;
 use crate::route_output::Anchor;
-use crate::{Error, Point};
 
+#[cfg(any(test, feature = "oracle-probes"))]
 use super::{LabelWork, PADDING};
 
 #[derive(Clone, Copy)]
@@ -59,6 +65,7 @@ pub(crate) struct ClusterSearch {
     pub weighted_routes: Vec<usize>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) struct ClusterCaptions<'a> {
     groups: &'a [RoutingCluster],
     membership: &'a [Option<usize>],
@@ -66,7 +73,9 @@ pub(super) struct ClusterCaptions<'a> {
     outside_captions: &'a [Option<Box>],
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 impl<'a> ClusterCaptions<'a> {
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn new(
         groups: &'a [RoutingCluster],
         membership: &'a [Option<usize>],
@@ -81,6 +90,7 @@ impl<'a> ClusterCaptions<'a> {
         }
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn for_route(
         &self,
         graph: &LayoutGraph,
@@ -122,6 +132,7 @@ impl<'a> ClusterCaptions<'a> {
         }))
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     fn preferred_anchor(
         &self,
         members: &[usize],
@@ -157,6 +168,7 @@ impl<'a> ClusterCaptions<'a> {
         })
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     fn bounds(&self, members: &[usize], work: &mut LabelWork<'_>) -> Result<[f64; 4], Error> {
         let mut hull = [
             f64::INFINITY,
@@ -192,6 +204,7 @@ impl<'a> ClusterCaptions<'a> {
         Ok(hull)
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     fn on_boundary(
         &self,
         body: Box,
@@ -216,6 +229,7 @@ impl<'a> ClusterCaptions<'a> {
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn relative_axis(start: f64, end: f64, other_start: f64, other_end: f64) -> i8 {
     if end < other_start {
         -1
@@ -226,6 +240,7 @@ fn relative_axis(start: f64, end: f64, other_start: f64, other_end: f64) -> i8 {
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn path_is_shared(
     graph: &LayoutGraph,
     paths: &[Vec<Point>],

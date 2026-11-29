@@ -10,6 +10,7 @@ use std::thread;
 
 use serde_json::Value;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::Error;
 pub use crate::quality::LayoutScore;
 
@@ -62,6 +63,7 @@ impl LayoutRun<'static> {
 }
 
 impl LayoutRun<'_> {
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn coordinate<T: Send>(
         &self,
         run: impl Fn(i64) -> Result<Scored<T>, Error> + Sync,

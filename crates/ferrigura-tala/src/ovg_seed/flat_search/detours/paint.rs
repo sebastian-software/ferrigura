@@ -84,6 +84,7 @@ impl<'a> PaintObstacles<'a> {
         self.corridor(paths, candidate, points, ignored, None, work)
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(in crate::ovg_seed::flat_search) fn hierarchy_corridor_is_clear(
         &self,
         paths: &[Vec<Point>],
@@ -102,6 +103,7 @@ impl<'a> PaintObstacles<'a> {
         )
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(in crate::ovg_seed::flat_search) fn hierarchy_strip_is_clear(
         &self,
         paths: &[Vec<Point>],

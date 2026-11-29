@@ -5,7 +5,9 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::{LinkedVisibility, PortOwner, Vertex, VisibilitySeed, point_key};
+#[cfg(any(test, feature = "oracle-probes"))]
+use super::LinkedVisibility;
+use super::{PortOwner, Vertex, VisibilitySeed, point_key};
 use crate::layout_graph::Direction;
 use crate::{Error, NodeGeometry, Point};
 
@@ -239,6 +241,7 @@ fn midpoints(
 
 /// Follows the nearest visible axis-adjacent vertex along each leg of the
 /// source route. An obstructed or foreign-port path goes to ordinary search.
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn trace_fixed(
     graph: &LinkedVisibility,
     plans: &[Path],
@@ -279,6 +282,7 @@ pub(crate) fn trace_fixed(
         .collect()
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn walk_leg(
     graph: &LinkedVisibility,
     adjacent: &[Vec<usize>],

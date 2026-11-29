@@ -64,6 +64,7 @@ pub(crate) fn optimize_sized_with_loop_corners(
     )
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn optimize_sized_with_cluster_candidates(
     graph: &Graph,
     seed: i64,

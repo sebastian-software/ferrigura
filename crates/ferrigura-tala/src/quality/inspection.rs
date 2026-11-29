@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from D2 TALA b463ea5, internal/quality/inspection{,_geometry,_labels}.go.
 
+use super::Box;
+#[cfg(any(test, feature = "oracle-probes"))]
 use super::labels::is_descendant;
-use super::{Box, EVALUATION_LIMIT, EvaluationError, PositionedEdge, PositionedGraph, Work};
+#[cfg(any(test, feature = "oracle-probes"))]
+use super::{EVALUATION_LIMIT, EvaluationError, PositionedEdge, PositionedGraph, Work};
 use crate::Point;
+#[cfg(any(test, feature = "oracle-probes"))]
 use crate::layout_graph::geometry::{box_covers as covers, boxes_overlap as overlaps};
 
 #[derive(Debug, Default, PartialEq)]
@@ -27,10 +31,12 @@ impl Inspection {
     }
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn inspect_rectangular(graph: &PositionedGraph) -> Result<Inspection, EvaluationError> {
     inspect(graph, None)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) fn inspect(
     graph: &PositionedGraph,
     cancelled: Option<&dyn Fn() -> bool>,
@@ -50,6 +56,7 @@ pub(super) fn inspect(
     Ok(metrics)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn measure_routes(
     graph: &PositionedGraph,
     metrics: &mut Inspection,
@@ -84,6 +91,7 @@ fn measure_routes(
     Ok(())
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn route_segment_length(dx: f64, dy: f64) -> f64 {
     let (large, small) = (dx.abs().max(dy.abs()), dx.abs().min(dy.abs()));
     if large == 0.0 || large.is_infinite() {
@@ -94,6 +102,7 @@ fn route_segment_length(dx: f64, dy: f64) -> f64 {
     large * (1.0 + ratio * ratio).sqrt()
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn measure_geometry(
     graph: &PositionedGraph,
     metrics: &mut Inspection,
@@ -135,11 +144,13 @@ fn measure_geometry(
     Ok(())
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 enum LabelOwner {
     Node(usize),
     Edge(usize),
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn measure_labels(
     graph: &PositionedGraph,
     metrics: &mut Inspection,
@@ -218,6 +229,7 @@ fn measure_labels(
     Ok(())
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 fn endpoint_ancestor(
     graph: &PositionedGraph,
     edge: &PositionedEdge,

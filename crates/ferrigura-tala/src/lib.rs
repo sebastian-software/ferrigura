@@ -13,11 +13,13 @@ use serde::{Deserialize, Serialize};
 #[doc(hidden)]
 pub mod balance;
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub mod compound;
 #[cfg(test)]
 mod connected;
 mod context;
 #[doc(hidden)]
+#[cfg(any(test, feature = "oracle-probes"))]
 pub mod flat;
 #[doc(hidden)]
 pub mod geometry;
@@ -44,6 +46,7 @@ pub mod normalize;
 #[doc(hidden)]
 pub mod ovg_seed;
 mod placement;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod placement_axes;
 mod placement_cost;
 mod positioned_routes;

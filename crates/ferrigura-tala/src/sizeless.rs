@@ -17,13 +17,19 @@ use crate::initialize::{
     near_distance, placement_adjacency, preferred_direction,
 };
 use crate::layout_graph::Arrangement;
-use crate::{Error, Graph, Layout, NodeGeometry};
+use crate::{Error, Graph};
+#[cfg(any(test, feature = "oracle-probes"))]
+use crate::{Layout, NodeGeometry};
 
 mod compaction;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod dejitter;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod direct;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) mod measured;
 mod optimizer_median;
+#[cfg(any(test, feature = "oracle-probes"))]
 mod refinement;
 mod scorer_input;
 mod sized_candidates;
@@ -33,7 +39,9 @@ pub use crate::layout_graph::placement_frames::{FrameAbduction, FrameDescendant,
 mod transition;
 pub(crate) use transition::SourceAdjacentGap;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::direct::{direct_flat_component_for_trial, directed_mirror_axes};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::refinement::{
     CompoundGroups, CompoundProximity, CompoundSwapCheckpoint, optimize_local_clusters,
     refine_compound,
@@ -42,9 +50,11 @@ pub use self::sized_candidates::source;
 pub(crate) use self::sized_candidates::{
     MAX_PLACEMENT_CANDIDATES, checked_offsets::CheckedOffsets,
 };
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::sized_candidates::{ScopedCosts, optimize_scoped_bodies};
 #[cfg(test)]
 pub(crate) use self::sized_cost::CommonUncle;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::transition::clear_rotated_scope;
 use crate::Point;
 
@@ -54,6 +64,7 @@ pub use crate::placement::combine_flat_components;
 ///
 /// # Errors
 /// Returns an error when the input geometry or packing work is invalid.
+#[cfg(any(test, feature = "oracle-probes"))]
 pub fn repack_flat_components(
     graph: &Graph,
     bodies: &mut [NodeGeometry],
@@ -66,6 +77,7 @@ pub fn repack_flat_components(
 ///
 /// # Errors
 /// Returns an error when the input routes or packing work is invalid.
+#[cfg(any(test, feature = "oracle-probes"))]
 pub fn repack_flat_routes(
     graph: &Graph,
     layout: &mut Layout,
@@ -74,8 +86,10 @@ pub fn repack_flat_routes(
     crate::placement::repack::repack_flat_routes(graph, layout, authored_order)
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::dejitter::dejitter_compound_routes_in_order;
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub use self::{
     dejitter::{
         dejitter as dejitter_flat_routes, dejitter_compound_routes,
@@ -88,6 +102,8 @@ pub use self::{
         sized_phase_from_measurements, sized_transition_from_measurements,
     },
     refinement::{RefinementSnapshot, refine_flat_component, refinement_snapshots},
+};
+pub use self::{
     sized_candidates::{
         FrameScoring, SizedCandidates, SizedStep, first_sized_candidates,
         first_sized_candidates_with_frames, first_sized_compaction, first_sized_edge_costs,
@@ -97,10 +113,13 @@ pub use self::{
     },
     transition::{transition_to_sized, transition_with_nears},
 };
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use refinement::Stage as RefinementStage;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use refinement::{
     ClusterMember, ClusterRefinement, RefinementTopology, refine_component,
 };
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use sized_candidates::{
     first_sized_candidates_with_clusters, optimize_sized_with_cluster_candidates,
     sized_phase_snapshots_with_clusters,

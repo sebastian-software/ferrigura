@@ -69,6 +69,7 @@ impl FrameCosts {
     /// Geometry the positioned symmetry term can read before obstacle scans.
     /// Unmatched neighbors are allowed one local recursion. Protruding
     /// descendants keep the caller's recursion mode.
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(in crate::sizeless::sized_cost) fn add_positioned_symmetry_reads(
         &self,
         frame: usize,
@@ -78,6 +79,7 @@ impl FrameCosts {
         self.collect_positioned_symmetry_reads(self.frame_ids[frame], true, &mut visited, reads);
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     fn collect_positioned_symmetry_reads(
         &self,
         node: i64,

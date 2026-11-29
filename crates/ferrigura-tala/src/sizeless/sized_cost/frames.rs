@@ -236,6 +236,7 @@ impl FrameCosts {
         })
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn positioned(
         adjacency: &[Vec<IncidentEdge>],
         order: &[usize],
@@ -284,6 +285,7 @@ impl FrameCosts {
         })
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn add_positioned_term_reads(&self, frame: usize, reads: &mut Vec<usize>) {
         for edge in &self.connections[frame] {
             reads.extend([edge.start.frame, edge.end.frame]);
@@ -291,6 +293,7 @@ impl FrameCosts {
         self.add_positioned_symmetry_reads(frame, reads);
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn restored(&self) -> bool {
         self.restored
     }

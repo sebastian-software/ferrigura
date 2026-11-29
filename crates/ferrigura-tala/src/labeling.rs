@@ -21,9 +21,35 @@ pub(crate) use guard::{LabelWork, MAX_WORK};
 pub(crate) use ordinary::clusters::{
     ClusterSearch, Endpoint as ClusterEndpoint, intervals_overlap as cluster_intervals_overlap,
 };
+#[cfg(any(test, feature = "oracle-probes"))]
+pub(crate) use ordinary::place_new_edges;
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use ordinary::{OrdinaryLabels, place_compound};
-pub(crate) use ordinary::{best_clear_pair, place_new_edges};
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use ordinary::{initialized_caption, place_shaped_ordinary};
+
+pub(crate) fn best_clear_pair(
+    next: &[LabelCandidate],
+    previous: &[LabelCandidate],
+    work: &mut LabelWork<'_>,
+) -> Result<Option<(LabelCandidate, LabelCandidate)>, Error> {
+    let mut best = None;
+    let mut score = f64::INFINITY;
+    for &old in previous {
+        for &new in next {
+            work.add(1)?;
+            if overlaps(old.body, new.body, 0.0) {
+                continue;
+            }
+            let combined = old.score + new.score + f64::from(overlaps(old.body, new.body, PADDING));
+            if combined < score {
+                score = combined;
+                best = Some((new, old));
+            }
+        }
+    }
+    Ok(best)
+}
 
 const STROKE_WIDTH: f64 = 3.0;
 const SEARCH_INTERVAL: f64 = 0.025;

@@ -18,6 +18,7 @@ pub(crate) struct ClusterLink {
     pub other_external: Option<usize>,
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::sizeless) struct ClusterScoringGeometry {
     vessel: usize,
@@ -28,6 +29,7 @@ pub(in crate::sizeless) struct ClusterScoringGeometry {
 }
 
 impl ClusterLink {
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(super) fn scoring_geometry(self) -> ClusterScoringGeometry {
         ClusterScoringGeometry {
             vessel: self.vessel,

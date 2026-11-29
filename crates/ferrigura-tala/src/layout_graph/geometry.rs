@@ -109,6 +109,11 @@ pub(crate) fn finite_positioned_box(top_left: Option<Point>, width: f64, height:
     })
 }
 
+/// Tests direct intersection between the open interiors of node bodies.
+pub(crate) fn exact_overlap(a: &NodeGeometry, b: &NodeGeometry) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
 /// Tests open box interiors after allowing the specified strict clearance.
 pub(crate) fn boxes_overlap(first: Box, second: Box, padding: f64) -> bool {
     if first.x >= second.right() + padding || second.x >= first.right() + padding {

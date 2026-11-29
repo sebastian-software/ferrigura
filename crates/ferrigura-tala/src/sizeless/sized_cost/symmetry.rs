@@ -125,6 +125,7 @@ impl EdgeCost {
         )
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(in super::super) fn edge_length_term(&self, node: usize, edge: f64, symmetry: f64) -> f64 {
         let count = u32::try_from(self.adjacency[node].len()).expect("validated edge count");
         let credit = symmetry * self.cell_size;

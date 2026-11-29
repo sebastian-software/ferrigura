@@ -203,6 +203,7 @@ pub(super) fn loop_reservations(
         .collect()
 }
 
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) fn edge_gaps(
     graph: &Graph,
     loop_reserves: &[LoopExtents],
@@ -265,12 +266,15 @@ fn edge_gaps_with_incidence(
 
 /// Inflates a rotated, already sized leaf scope on the source engine's
 /// unit grid. The trial keeps the original transaction's overlap exemptions.
+#[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) fn clear_rotated_scope(
     graph: &Graph,
     before: &[NodeGeometry],
     trial: &mut [NodeGeometry],
     entities: &[usize],
 ) -> Result<bool, Error> {
+    use crate::layout_graph::geometry::exact_overlap;
+
     let ranks = order_ranks(trial.len(), entities)?;
     let gaps = edge_gaps(graph, &loop_reservations(graph, before, false))?;
     for axis in [Axis::Horizontal, Axis::Vertical] {
@@ -303,8 +307,7 @@ pub(crate) fn clear_rotated_scope(
                 )
             };
             if near(first, second) && !near(&before[a], &before[b])
-                || super::refinement::exact_overlap(first, second)
-                    && !super::refinement::exact_overlap(&before[a], &before[b])
+                || exact_overlap(first, second) && !exact_overlap(&before[a], &before[b])
             {
                 return Ok(false);
             }
