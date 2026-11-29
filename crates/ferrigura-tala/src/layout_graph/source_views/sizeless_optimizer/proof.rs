@@ -250,6 +250,53 @@ pub(in crate::layout_graph::source_views) fn fixture(shape: Fixture) -> Result<G
 mod tests {
     use super::*;
 
+    #[test]
+    fn source_optimize_moves_only_the_unfixed_center_and_is_idempotent() {
+        use crate::layout_graph::source_views::tests::arena;
+
+        let mut graph = arena(5, &[[0, 4], [1, 4], [2, 4], [3, 4]]);
+        let view = graph.root();
+        graph.containers_mut(view).clear();
+        for (node, [x, y]) in [[1.0, 0.0], [0.0, 1.0], [1.0, 2.0], [2.0, 1.0], [0.0, 0.0]]
+            .into_iter()
+            .enumerate()
+        {
+            let point = Point { x, y };
+            graph.node_state[node].top_left = Some(point);
+            graph.ordered_graph.nodes[node].fixed_top_left = (node < 4).then_some(point);
+        }
+        for edge in &mut graph.ordered_graph.edges {
+            edge.target_arrow = false;
+        }
+        graph.compute_cell_size(view);
+        let cancellation = Cancellation::None;
+        let mut rng = GoRand::new(1);
+        let mut optimizer = SourceSizelessOptimizer::new(&graph, view, cancellation).unwrap();
+        for pass in 1..=2 {
+            optimizer
+                .optimize(&mut graph, 0.0, &mut rng, cancellation)
+                .unwrap();
+            let positions = graph
+                .node_state
+                .iter()
+                .map(|record| record.top_left.unwrap())
+                .map(|point| [point.x, point.y])
+                .collect::<Vec<_>>();
+            assert_eq!(
+                positions,
+                [[1.0, 0.0], [0.0, 1.0], [1.0, 2.0], [2.0, 1.0], [1.0, 1.0]]
+            );
+            for (&node, [x, y]) in graph.view(view).nodes.iter().zip(positions) {
+                println!(
+                    "FERRIGURA_SIZELESS_CENTER {pass} {} {:016x} {:016x}",
+                    graph.ordered_graph.nodes[node].id,
+                    x.to_bits(),
+                    y.to_bits()
+                );
+            }
+        }
+    }
+
     fn verify_chain_rollback(receipt: &Receipt) {
         assert_eq!(receipt.points, [[0.0, 0.0], [2.0, 0.0], [4.0, 1.0]]);
         assert_eq!(receipt.backing, [true; 3]);

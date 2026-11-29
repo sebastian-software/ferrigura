@@ -1778,6 +1778,9 @@
   "internal/placement/moves_guard_test.go#TestMoveNodeToBestPreservesGuardCancellationLocation": [
     "layout_graph::source_views::compaction::regular::tests::cancellation::source_move_keeps_work_guard_cancellation_location"
   ],
+  "internal/placement/sizeless_optimizer_test.go#TestOptimize": [
+    "layout_graph::source_views::sizeless_optimizer::proof::tests::source_optimize_moves_only_the_unfixed_center_and_is_idempotent"
+  ],
   "internal/placement/optimizer_work_test.go#TestOptimizerDoesOverlapMatchesStepped": [
     "layout_graph::source_views::optimizer_geometry::tests::overlap_work::source_optimizer_overlap_matches_stepped_at_every_original_limit"
   ],

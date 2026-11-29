@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func emitFerriguraSizelessCenter(pass int, nodes ...*layoutgraph.Node) {
+	for _, node := range nodes {
+		fmt.Printf("FERRIGURA_SIZELESS_CENTER %d %d %016x %016x\n", pass, node.ID,
+			math.Float64bits(node.TopLeft.X), math.Float64bits(node.TopLeft.Y))
+	}
+}
