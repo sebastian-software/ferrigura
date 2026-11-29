@@ -2358,6 +2358,12 @@
     "layout_graph::source_views::route_stage::trace_border::tests::source_trace_cancellation_after_mutation_restores_original_route",
     "ovg_seed::flat_search::shape_trace::tests::traced_circle_routes_remain_unchanged_when_publication_is_cancelled"
   ],
+  "internal/routing/standalone_router_test.go#TestRouteAdditionalEdgesIndexesInjectedRouteNodes": [
+    "layout_graph::source_views::route_stage::ovg::existing_routes::tests::injected_indices::source_additional_routing_indexes_each_injected_visibility_vertex"
+  ],
+  "internal/routing/standalone_router_test.go#TestRouteEdgesDoesNotAliasInjectedOVGNodes": [
+    "layout_graph::source_views::route_stage::ovg::existing_routes::tests::injected_indices::source_positioned_routing_avoids_the_package_with_injected_vertices"
+  ],
   "internal/routing/standalone_router_test.go#TestRouteEdgesPreservesUnselectedRoutes": [
     "positioned_routes::tests::selected_routing_keeps_every_vertex_on_an_authoritative_bent_route"
   ],

@@ -191,7 +191,8 @@ fn observe_routes(case: &Fixture) -> Value {
             OvgBuildLimits::default(),
             Cancellation::None,
         )
-        .unwrap_or_else(|error| panic!("{}: {error}", case.name));
+        .unwrap_or_else(|error| panic!("{}: {error}", case.name))
+        .selection;
     let bits = |number: f64| format!("{:016x}", number.to_bits());
     let edges = arena
         .view(view)
@@ -312,3 +313,5 @@ fn source_selected_table_loops_reserve_existing_lanes_and_keep_caller_order() {
     let case: Case = serde_json::from_str(include_str!("pinned-table-loops.json")).unwrap();
     assert_eq!(observe(&case.input), case.expected);
 }
+
+mod injected_indices;

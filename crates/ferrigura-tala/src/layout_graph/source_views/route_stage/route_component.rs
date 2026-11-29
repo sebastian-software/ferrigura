@@ -149,7 +149,7 @@ impl GraphArena {
         selected_set: &HashSet<usize>,
         limits: OvgBuildLimits,
         cancellation: Cancellation<'_>,
-    ) -> Result<ComponentRouteSelection, Error> {
+    ) -> Result<RoutedComponent, Error> {
         let mut stage = SourceRouteGuard::new(Cancellation::None, u64::MAX)?;
         let mut ovg_work = SourceOvgBuild::new(cancellation, limits, &stage)?;
         let mut ovg = self.build_source_ovg(view, &[], &mut ovg_work, &mut stage)?;
@@ -224,7 +224,10 @@ impl GraphArena {
             false,
         )?;
         apply_route_updates(self, updates);
-        Ok(route_selection(Some((flavor, winner.distance)), routes))
+        Ok(RoutedComponent {
+            selection: route_selection(Some((flavor, winner.distance)), routes),
+            visibility: ovg,
+        })
     }
 }
 
