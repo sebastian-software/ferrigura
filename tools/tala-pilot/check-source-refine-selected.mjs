@@ -46,13 +46,13 @@ try {
   await writeFile(overlay, JSON.stringify({ Replace: replacements }));
   const marker = 'TALA_SOURCE_REFINE_SELECTED ';
   const go = spawnSync('go', ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`,
-    '-run', '^Test(PilotSourceRefineSelectedRoutes|PilotSourceHierarchyCorridors|HierarchyCorridor.*|SelectedRouteCancellationAtCommitRestoresWinner)$',
+    '-run', '^Test(PilotSourceRefineSelectedRoutes|PilotSourceHierarchyCorridors|PilotSourceHierarchyFan|RefineHierarchyFanPortsGuardsTheLocalStrip|HierarchyCorridor.*|SelectedRouteCancellationAtCommitRestoresWinner)$',
     '-v', `./${layout}`, `./${layout}/internal/routing`], { ...options, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   if (go.error) throw go.error;
   const lines = go.stdout.split('\n');
   assert.equal(go.status, 0, go.stderr + lines.filter((line) => !line.startsWith(marker)).join('\n'));
   const cases = lines.filter((line) => line.startsWith(marker)).map((line) => JSON.parse(line.slice(marker.length)));
-  assert(cases.length >= 20, 'Expected successful route edits and their cancellation checkpoints.');
+  assert.equal(cases.length, 142);
   const inputs = join(scratch, 'inputs.json');
   await writeFile(inputs, JSON.stringify(cases.map(({ input }) => input)));
   const probe = spawnSync(resolve(native), ['source_refine_selected_matches_pinned_go', '--nocapture'], {

@@ -75,3 +75,160 @@ fn cancellation_at_selected_route_commit_restores_the_hierarchy_winner() {
     assert_eq!(arena.edge_routes[&0].as_ptr(), original_backing);
     assert_eq!(arena.edge_routes[&0].capacity(), original_capacity);
 }
+
+fn ranked_fan(kind: &str) -> GraphArena {
+    let mut bodies = vec![[0.0, 100.0, 40.0, 80.0]];
+    let leaves = [85.0, 140.0, 200.0, 260.0];
+    bodies.extend(leaves.map(|x| [x - 10.0, 0.0, 20.0, 20.0]));
+    let mut edges = leaves
+        .into_iter()
+        .enumerate()
+        .map(|(index, x)| {
+            fan_test_edge(
+                index,
+                index + 2,
+                1,
+                &[[x, 20.0], [x, 140.0], [40.0, 140.0]],
+                true,
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut obstacle = [400.0, 200.0, 30.0, 20.0];
+    let mut remote = None;
+    match kind {
+        "capacity" => bodies[0] = [0.0, 128.0, 40.0, 24.0],
+        "obstacle" => obstacle = [80.0, 105.0, 30.0, 20.0],
+        "outside-label" => obstacle = [100.0, 75.0, 30.0, 20.0],
+        "unrelated-route" => {
+            remote = Some([130.0, 230.0, 20.0, 20.0]);
+            edges.push(fan_test_edge(
+                4,
+                6,
+                7,
+                &[
+                    [400.0, 210.0],
+                    [145.0, 210.0],
+                    [145.0, 100.0],
+                    [140.0, 100.0],
+                    [140.0, 230.0],
+                ],
+                false,
+            ));
+        }
+        "rounded-foreign" => {
+            obstacle = [222.0, 71.0, 30.0, 20.0];
+            remote = Some([263.0, 140.0, 20.0, 20.0]);
+            edges.push(fan_test_edge(
+                4,
+                6,
+                7,
+                &[[235.0, 91.0], [235.0, 94.0], [263.0, 94.0], [263.0, 140.0]],
+                false,
+            ));
+        }
+        _ => {}
+    }
+    bodies.push(obstacle);
+    bodies.extend(remote);
+    let nodes = bodies
+        .into_iter()
+        .enumerate()
+        .map(|(slot, [x, y, width, height])| {
+            json!({
+                "id": slot + 1, "topLeft": {"x": x,"y": y}, "width": width, "height": height,
+                "fixed": false, "table": false, "isContainer": false, "forceHierarchy": false,
+                "active": true, "ownsGraph": true, "nears": []
+            })
+        })
+        .collect::<Vec<_>>();
+    let members = (1..=nodes.len()).collect::<Vec<_>>();
+    let input = serde_json::from_value(json!({
+        "nodes": nodes, "edges": edges, "containers": [[null, members]], "sequences": [],
+        "rootHierarchy": false, "extractOnly": false
+    }))
+    .unwrap();
+    let mut arena = source_fixture(&input).unwrap();
+    arena.hierarchy_records.push(HierarchyView::default());
+    for node in &mut arena.node_state[..5] {
+        node.hierarchy = Some(HierarchyId(0));
+    }
+    if kind == "outside-label" {
+        arena.ordered_graph.nodes[5].label = Some(crate::layout_graph::Label {
+            text: "Legend".into(),
+            width: 80.0,
+            height: 32.0,
+        });
+        arena.set_decoration_positions(5, Some(11), None);
+    }
+    if kind == "edge-label" {
+        arena.ordered_graph.edges[0].label = Some(crate::layout_graph::Label {
+            text: "keep".into(),
+            width: 36.0,
+            height: 20.0,
+        });
+        arena.edge_labels.insert(
+            0,
+            crate::layout_graph::source_views::EdgeLabelState {
+                anchor: Some(crate::route_output::Anchor::UnlockedMiddle),
+                ..Default::default()
+            },
+        );
+    }
+    arena
+}
+
+fn fan_test_edge(
+    slot: usize,
+    from: usize,
+    to: usize,
+    points: &[[f64; 2]],
+    marked: bool,
+) -> serde_json::Value {
+    let route: Vec<_> = points.iter().map(|&[x, y]| Point { x, y }).collect();
+    json!({
+        "id": 10+slot, "from": from, "to": to, "route": route,
+        "arrows": ["none", if marked { "triangle" } else { "none" }]
+    })
+}
+
+#[test]
+fn hierarchy_fan_redistributes_arrivals_only_when_the_local_strip_is_clear() {
+    for kind in [
+        "detached",
+        "obstacle",
+        "outside-label",
+        "unrelated-route",
+        "rounded-foreign",
+        "capacity",
+        "edge-label",
+    ] {
+        let mut arena = ranked_fan(kind);
+        let original = [0, 1, 2, 3].map(|edge| {
+            let route = &arena.edge_routes[&edge];
+            (route.as_ptr(), route.clone())
+        });
+        arena
+            .refine_source_hierarchy_fan(arena.root(), Cancellation::None)
+            .unwrap();
+        let mut positions = Vec::new();
+        for (edge, (backing, before)) in original.iter().enumerate() {
+            assert_eq!(before[2].y, 140.0, "{kind}");
+            let after = &arena.edge_routes[&edge];
+            assert_eq!(after[0], before[0], "{kind}");
+            if !positions.contains(&after[2].y) {
+                positions.push(after[2].y);
+            }
+            if kind == "detached" {
+                assert_ne!(after.as_ptr(), *backing, "{kind}");
+            } else {
+                assert_eq!(after.as_ptr(), *backing, "{kind}");
+                assert_eq!(after, before, "{kind}");
+            }
+        }
+        assert_eq!(
+            positions.len(),
+            if kind == "detached" { 4 } else { 1 },
+            "{kind}"
+        );
+    }
+}

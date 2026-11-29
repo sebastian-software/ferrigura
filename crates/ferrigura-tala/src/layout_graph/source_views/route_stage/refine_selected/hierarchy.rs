@@ -19,6 +19,8 @@ use super::super::{
     shortcut::{length, orthogonal},
 };
 
+mod fan;
+
 const STAGE: &str = "RefineHierarchyCorridors";
 const SPACING: f64 = 40.0;
 const EPSILON: f64 = 1e-6;

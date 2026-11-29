@@ -22,7 +22,7 @@ struct Scenario {
     cancel_at: usize,
     route_caps: Vec<usize>,
     #[serde(default)]
-    direct_corridors: bool,
+    direct_stage: String,
 }
 
 #[derive(Serialize)]
@@ -84,15 +84,24 @@ fn observe(scenario: Scenario) -> Observation {
     };
     let mut operations = Vec::new();
     let cancellation = Cancellation::Poll(&check);
-    let result = if scenario.direct_corridors {
-        operations.push(format!("{:?}", SelectedRefinement::HierarchyCorridors));
-        arena
-            .refine_source_hierarchy_corridors(view, cancellation)
-            .map(|()| SelectedRefinementOutcome::Complete)
-    } else {
-        arena.refine_source_selected_routes_observed(view, cancellation, |operation| {
-            operations.push(format!("{operation:?}"));
-        })
+    let mut direct = |operation: SelectedRefinement| {
+        operations.push(format!("{operation:?}"));
+    };
+    let result = match scenario.direct_stage.as_str() {
+        "HierarchyCorridors" => {
+            direct(SelectedRefinement::HierarchyCorridors);
+            arena
+                .refine_source_hierarchy_corridors(view, cancellation)
+                .map(|()| SelectedRefinementOutcome::Complete)
+        }
+        "HierarchyFanPorts" => {
+            direct(SelectedRefinement::HierarchyFanPorts);
+            arena
+                .refine_source_hierarchy_fan(view, cancellation)
+                .map(|()| SelectedRefinementOutcome::Complete)
+        }
+        "" => arena.refine_source_selected_routes_observed(view, cancellation, direct),
+        name => panic!("unknown selected route operation {name}"),
     };
     let status = match result {
         Err(Error::Cancelled) => "cancelled".into(),

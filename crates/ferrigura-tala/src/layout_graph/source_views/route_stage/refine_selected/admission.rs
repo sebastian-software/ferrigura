@@ -19,16 +19,6 @@ impl GraphArena {
         cancellation: Cancellation<'_>,
     ) -> Result<bool, Error> {
         let graph = self.view(view);
-        let too_large = |nodes, edges, points| {
-            graph.nodes.len() > nodes
-                || graph.edges.len() > edges
-                || graph
-                    .edges
-                    .iter()
-                    .map(|&slot| self.selected_route(slot).len())
-                    .sum::<usize>()
-                    > points
-        };
         let skip_shortcut = || self.shortcut_input_too_large(view);
         let skip = match operation {
             SelectedRefinement::HierarchyCorridors => {
@@ -36,25 +26,7 @@ impl GraphArena {
                 return Ok(true);
             }
             SelectedRefinement::HierarchyFanPorts => {
-                check_cancel(cancellation)?;
-                if too_large(256, 256, 1024) {
-                    return Ok(true);
-                }
-                if graph.nodes.iter().any(|&node| {
-                    self.node_state[node].hierarchy.is_some()
-                        && self.ordered_graph.nodes[node].incident_edges.len() >= 2
-                }) {
-                    return Ok(false);
-                }
-                // The source creates the stage work guard and snapshot even
-                // if no vertex owns a fan eligible for a candidate.
-                self.run_source_route_stage(
-                    view,
-                    &[],
-                    "RefineHierarchyFanPorts",
-                    cancellation,
-                    |_, _| Ok(()),
-                )?;
+                self.refine_source_hierarchy_fan(view, cancellation)?;
                 return Ok(true);
             }
             SelectedRefinement::OrdinaryLabelRoutes => {
@@ -166,17 +138,22 @@ impl GraphArena {
 
     pub(super) fn selected_corridor_edge(&self, edge: usize) -> bool {
         let record = &self.ordered_graph.edges[edge];
-        let [from, to] = [record.from, record.to];
-        let hierarchy = self.node_state[from].hierarchy;
         matches!(self.selected_route(edge).len(), 3 | 4)
+            && self.free_hierarchy_edge(edge)
             && !record.is_curve
-            && from != to
+            && self.ordered_graph.nodes[record.from].parent
+                == self.ordered_graph.nodes[record.to].parent
+    }
+
+    pub(super) fn free_hierarchy_edge(&self, edge: usize) -> bool {
+        let record = &self.ordered_graph.edges[edge];
+        let hierarchy = self.node_state[record.from].hierarchy;
+        record.from != record.to
             && !self.selected_edge_invisible(edge)
             && !self.selected_edge_has_column(edge)
             && self.selected_edge_unlabeled(edge)
             && hierarchy.is_some()
-            && hierarchy == self.node_state[to].hierarchy
-            && self.ordered_graph.nodes[from].parent == self.ordered_graph.nodes[to].parent
+            && hierarchy == self.node_state[record.to].hierarchy
     }
 
     fn selected_detour_edge(&self, edge: usize) -> bool {
