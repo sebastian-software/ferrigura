@@ -30,6 +30,7 @@ pub(crate) fn preprocess_hierarchies<'a>(
     cancellation: crate::limits::Cancellation<'a>,
     work: &mut crate::limits::WorkGuard<'a>,
 ) -> Result<(), crate::Error> {
+    let placement = discovery.placement;
     stage::preprocess(
         arena,
         view,
@@ -38,14 +39,7 @@ pub(crate) fn preprocess_hierarchies<'a>(
         cancellation,
         work,
         |arena, view, random, cancellation, work| {
-            place_nodes_in_hierarchy(
-                arena,
-                view,
-                random,
-                cancellation,
-                work,
-                PlacementOptions::default(),
-            )
+            place_nodes_in_hierarchy(arena, view, random, cancellation, work, placement)
         },
     )
 }

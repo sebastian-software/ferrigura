@@ -172,6 +172,19 @@ impl SourceStartup {
         cancellation: Cancellation<'_>,
         observe_routing: bool,
     ) -> Result<Self, Error> {
+        Self::run_seed_with_setup(input, seed, stages, cancellation, observe_routing, |_| {
+            Ok(())
+        })
+    }
+
+    fn run_seed_with_setup(
+        input: &GraphArena,
+        seed: i64,
+        stages: Option<&[pipeline::Stage]>,
+        cancellation: Cancellation<'_>,
+        observe_routing: bool,
+        setup: impl Fn(&mut Self) -> Result<(), Error>,
+    ) -> Result<Self, Error> {
         let mut transactions = transaction_work(cancellation)?;
         let mut skip_directed_split_joins = false;
         loop {
@@ -190,12 +203,15 @@ impl SourceStartup {
             workspace.hierarchy.skip_directed_split_joins = skip_directed_split_joins;
             workspace.orientation = Some(container_direct::OrientationTrial::default());
             workspace.routing_selections = observe_routing.then(Vec::new);
+            setup(&mut workspace)?;
             match pipeline::run_stages(&mut workspace, stages, &mut transactions, None) {
                 Ok(()) => return Ok(workspace),
                 Err(pipeline::Failure::Dimensions {
                     retry_split_join: true,
                     ..
-                }) if !skip_directed_split_joins => {
+                }) if !skip_directed_split_joins
+                    && !workspace.hierarchy.placement.compact_spacing =>
+                {
                     skip_directed_split_joins = true;
                 }
                 Err(failure) => return Err(stage_error(failure)),

@@ -23,6 +23,7 @@ const MIN_PORT_CLEARANCE: f64 = 20.0;
 
 #[derive(Default)]
 pub(crate) struct Discovery {
+    pub(crate) placement: super::PlacementOptions,
     pub(crate) skip_directed_split_joins: bool,
     pub(crate) used_directed_split_join: bool,
 }
