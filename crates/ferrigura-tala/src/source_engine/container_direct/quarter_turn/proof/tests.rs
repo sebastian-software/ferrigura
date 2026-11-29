@@ -276,3 +276,44 @@ fn container_orientation_preflight_sees_loops_on_hidden_cluster_members() {
     assert_eq!(actual.restored_storage, Some(true));
     assert_eq!(actual.clusters[0].0, Some(Arrangement::Column));
 }
+
+#[test]
+fn container_orientation_area_budget_restores_the_rejected_cluster() {
+    let actual = match_named_case(named_case("arrangement-and-area-budget-1000"));
+    assert!(actual.failure.is_none());
+    assert!(!actual.turned);
+    assert_eq!(actual.maximum_cluster_width, Some(2020.0));
+    assert_eq!(actual.restored_storage, Some(true));
+    assert_eq!(actual.cell, 100.0);
+    assert_eq!(
+        actual.clusters,
+        [(Some(Arrangement::Column), Some(Arrangement::Column), 20.0)]
+    );
+    let [before, after] = actual.footprint.unwrap();
+    assert_eq!(after, before);
+}
+
+#[test]
+fn container_orientation_area_budget_accepts_the_smaller_cluster() {
+    let case = named_case("arrangement-and-area-budget-500");
+    let original = source_fixture(&case.input.graph).unwrap();
+    let root = case.input.root.unwrap();
+    let body = &original.ordered_graph.nodes[root];
+    let members = case.input.clusters[0].members.clone();
+    let actual = match_named_case(case);
+    assert!(actual.failure.is_none());
+    assert!(actual.turned);
+    assert_eq!(actual.cell, 100.0);
+    assert_eq!(actual.sizes[root], [body.width, body.height]);
+    assert_eq!(
+        actual.clusters,
+        [(Some(Arrangement::Row), Some(Arrangement::Row), 20.0)]
+    );
+    let [[before_width, before_height], [after_width, after_height]] = actual.footprint.unwrap();
+    let before_area = before_width * before_height;
+    let after_area = after_width * after_height;
+    assert!(after_area > before_area && after_area <= 2.0 * before_area);
+    for member in members {
+        assert_eq!(actual.sizes[member], [500.0, 40.0]);
+    }
+}

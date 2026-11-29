@@ -6,12 +6,12 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     CompactionBoundary, InteriorScope, OrientationContext, OrientationTrial, TransitionAxis,
-    orient_source_interior,
+    footprint, orient_source_interior,
 };
 use crate::layout_graph::Arrangement;
 use crate::layout_graph::Direction;
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
-use crate::layout_graph::source_views::{ClusterId, ClusterView, GraphArena};
+use crate::layout_graph::source_views::{ClusterId, ClusterView, GraphArena, SourceEdgeAbduction};
 use crate::limits::{CancelReason, Cancellation, WorkGuard};
 use crate::{Error, Point};
 
@@ -41,6 +41,8 @@ pub struct QuarterTurnScenario {
     cancel_on_turn: bool,
     #[serde(default)]
     verify_restoration: bool,
+    #[serde(default)]
+    measure_footprint: bool,
     transitions: Vec<TransitionInput>,
 }
 
@@ -51,6 +53,12 @@ struct ClusterInput {
     arrangement: Arrangement,
     desired: Arrangement,
     padding: f64,
+    #[serde(default)]
+    abductions: Vec<(usize, [Option<usize>; 4])>,
+    #[serde(default)]
+    container: Option<usize>,
+    #[serde(default)]
+    owned: bool,
 }
 
 #[derive(Deserialize)]
@@ -77,6 +85,8 @@ struct Capture {
     maximum_cluster_width: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     restored_storage: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    footprint: Option<[[f64; 2]; 2]>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -90,6 +100,7 @@ enum Failure {
 struct GeometrySlot {
     origin: Option<Point>,
     address: Option<*const Point>,
+    position_identity: u64,
     size: [f64; 2],
 }
 
@@ -101,9 +112,50 @@ fn geometry_slots(arena: &GraphArena) -> Vec<GeometrySlot> {
         .map(|(state, body)| GeometrySlot {
             origin: state.top_left,
             address: state.top_left.as_ref().map(std::ptr::from_ref),
+            position_identity: state.position_identity,
             size: [body.width, body.height],
         })
         .collect()
+}
+
+#[derive(PartialEq)]
+struct ClusterSlot {
+    id: ClusterId,
+    address: *const ClusterView,
+    owner: Option<crate::layout_graph::source_views::ViewId>,
+    vessel: Option<usize>,
+    nodes: Vec<usize>,
+    abductions: Vec<SourceEdgeAbduction>,
+    policy: (Option<Arrangement>, Option<Arrangement>, f64),
+    container: Option<usize>,
+    fixed_size: bool,
+}
+
+fn cluster_slots(arena: &GraphArena) -> Vec<ClusterSlot> {
+    let mut slots = arena
+        .clusters(arena.root())
+        .values()
+        .map(|&id| {
+            let record = &arena.cluster_records[id.0];
+            ClusterSlot {
+                id,
+                address: std::ptr::from_ref(record),
+                owner: record.owner,
+                vessel: record.vessel,
+                nodes: record.nodes.clone(),
+                abductions: record.abductions.clone(),
+                policy: (
+                    record.arrangement,
+                    record.desired_arrangement,
+                    record.padding,
+                ),
+                container: record.container,
+                fixed_size: record.fixed_size,
+            }
+        })
+        .collect::<Vec<_>>();
+    slots.sort_by_key(|slot| slot.id.0);
+    slots
 }
 
 /// Checks the source quarter-turn, both native compaction calls, and the
@@ -134,8 +186,25 @@ pub fn quarter_turn_checkpoint(input: QuarterTurnScenario) -> Result<impl Serial
         }
         arena.clusters_mut(view).insert(cluster.vessel, id);
         arena.cluster_records.push(ClusterView {
+            owner: cluster.owned.then_some(view),
             vessel: Some(cluster.vessel),
+            container: cluster.container,
             nodes: cluster.members,
+            abductions: cluster
+                .abductions
+                .into_iter()
+                .map(
+                    |(edge, [original_from, original_to, current_from, current_to])| {
+                        SourceEdgeAbduction {
+                            edge,
+                            original_from,
+                            original_to,
+                            current_from,
+                            current_to,
+                        }
+                    },
+                )
+                .collect(),
             arrangement: Some(cluster.arrangement),
             desired_arrangement: Some(cluster.desired),
             padding: cluster.padding,
@@ -143,7 +212,15 @@ pub fn quarter_turn_checkpoint(input: QuarterTurnScenario) -> Result<impl Serial
         });
     }
 
-    let original_geometry = input.verify_restoration.then(|| geometry_slots(&arena));
+    let original_geometry = input
+        .verify_restoration
+        .then(|| (geometry_slots(&arena), cluster_slots(&arena)));
+    let measure =
+        |arena: &GraphArena| footprint(arena, view, input.root.ok_or(Error::InvalidGraph)?);
+    let initial_footprint = input
+        .measure_footprint
+        .then(|| measure(&arena))
+        .transpose()?;
     let polls = Cell::new(0);
     let maximum_cluster_width = Cell::new(input.watch_cluster.map(|_| 0.0_f64));
     let cancel = || {
@@ -247,7 +324,11 @@ pub fn quarter_turn_checkpoint(input: QuarterTurnScenario) -> Result<impl Serial
         polls: polls.get(),
         failure,
         maximum_cluster_width: maximum_cluster_width.get(),
-        restored_storage: original_geometry.map(|before| before == geometry_slots(&arena)),
+        restored_storage: original_geometry
+            .map(|before| before == (geometry_slots(&arena), cluster_slots(&arena))),
+        footprint: initial_footprint
+            .map(|before| Ok([before, measure(&arena)?]))
+            .transpose()?,
     })
 }
 

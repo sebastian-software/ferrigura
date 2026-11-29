@@ -1805,6 +1805,12 @@
   "internal/placement/compaction_test.go#TestVisibilityGraphOverlap": [
     "layout_graph::source_views::compaction::tests::visibility_retains_an_edge_between_overlapping_bodies"
   ],
+  "internal/placement/container_orientation_area_budget_test.go#TestContainerOrientationAreaBudgetAcceptsSmallerCluster": [
+    "source_engine::container_direct::quarter_turn::proof::tests::container_orientation_area_budget_accepts_the_smaller_cluster"
+  ],
+  "internal/placement/container_orientation_area_budget_test.go#TestContainerOrientationAreaBudgetRestoresCluster": [
+    "source_engine::container_direct::quarter_turn::proof::tests::container_orientation_area_budget_restores_the_rejected_cluster"
+  ],
   "internal/placement/container_orientation_test.go#TestContainerOrientationCanceledPreflightDoesNotMutate": [
     "source_engine::container_direct::quarter_turn::proof::tests::canceled_orientation_preflight_and_turn_preserve_geometry"
   ],

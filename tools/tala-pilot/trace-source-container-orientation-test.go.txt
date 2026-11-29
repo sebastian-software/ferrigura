@@ -90,6 +90,7 @@ func TestPilotSourceContainerQuarterTurn(t *testing.T) {
 		watchCluster *layoutgraph.Cluster
 		cancelOnTurn bool
 		restore      bool
+		measure      bool
 	}
 	run := func(name string, cfg configuration) (int64, int, [][2]int) {
 		t.Helper()
@@ -215,8 +216,25 @@ func TestPilotSourceContainerQuarterTurn(t *testing.T) {
 				for _, n := range c.Nodes {
 					members = append(members, slots[n])
 				}
-				clusters = append(clusters, map[string]any{"vessel": slots[c.Vessel], "members": members, "arrangement": c.Arrangement,
-					"desired": c.DesiredArrangement, "padding": c.Padding})
+				cluster := map[string]any{"vessel": slots[c.Vessel], "members": members, "arrangement": c.Arrangement,
+					"desired": c.DesiredArrangement, "padding": c.Padding}
+				if cfg.measure {
+					slot := func(node *layoutgraph.Node) any {
+						if node == nil {
+							return nil
+						}
+						return slots[node]
+					}
+					abductions := [][2]any{}
+					for _, entry := range c.EdgeAbductions {
+						abductions = append(abductions, [2]any{slices.Index(edges, entry.Edge),
+							[4]any{slot(entry.OriginallyFrom), slot(entry.OriginallyTo), slot(entry.CurrentFrom), slot(entry.CurrentTo)}})
+					}
+					cluster["abductions"] = abductions
+					cluster["container"] = slot(c.Container)
+					cluster["owned"] = c.Graph == graph
+				}
+				clusters = append(clusters, cluster)
 			}
 		}
 		trialState := func() any {
@@ -230,6 +248,12 @@ func TestPilotSourceContainerQuarterTurn(t *testing.T) {
 		}
 		oldOrigins := pilotQuarterOrigins(nodes)
 		oldClusters := clusterState()
+		var oldCluster layoutgraph.Cluster
+		var beforeFootprint [2]float64
+		if cfg.measure {
+			oldCluster = *cfg.watchCluster
+			beforeFootprint[0], beforeFootprint[1] = orientationFootprintSize(graph, root)
+		}
 		var initial map[*layoutgraph.Node]containerOrientationNodeState
 		if cfg.restore {
 			initial = captureContainerOrientationNodes(nodes)
@@ -255,6 +279,9 @@ func TestPilotSourceContainerQuarterTurn(t *testing.T) {
 		}
 		if cfg.restore {
 			input["verifyRestoration"] = true
+		}
+		if cfg.measure {
+			input["measureFootprint"] = true
 		}
 		record := &pilotQuarterContext{Context: context.Background(), cancelAt: cfg.cancelAt, nodes: nodes, transitions: []map[string]any{},
 			cluster: cfg.watchCluster, cancelOnTurn: cfg.cancelOnTurn}
@@ -306,7 +333,14 @@ func TestPilotSourceContainerQuarterTurn(t *testing.T) {
 		}
 		if cfg.restore {
 			assertContainerOrientationNodesRestored(t, initial)
+			if cfg.measure && (graph.Clusters[cfg.watchCluster.Vessel] != cfg.watchCluster || !reflect.DeepEqual(oldCluster, *cfg.watchCluster)) {
+				t.Fatal("cluster storage or state changed during rollback")
+			}
 			expected["restoredStorage"] = true
+		}
+		if cfg.measure {
+			width, height := orientationFootprintSize(graph, root)
+			expected["footprint"] = [2][2]float64{beforeFootprint, {width, height}}
 		}
 		packet, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
 		if err != nil {
@@ -367,8 +401,14 @@ func TestPilotSourceContainerQuarterTurn(t *testing.T) {
 	}
 
 	for _, width := range []float64{100, 500, 1000} {
-		f, _ := newClusterContainerOrientationFixture(t, width)
-		run(fmt.Sprintf("arrangement-and-area-budget-%g", width), configuration{fixture: f, limit: full})
+		f, cluster := newClusterContainerOrientationFixture(t, width)
+		cfg := configuration{fixture: f, limit: full}
+		if width >= 500 {
+			cfg.measure = true
+			cfg.watchCluster = cluster
+			cfg.restore = width == 1000
+		}
+		run(fmt.Sprintf("arrangement-and-area-budget-%g", width), cfg)
 	}
 	tall := newContainerOrientationFixture(t, geo.Bottom, []geo.Point{{X: 0, Y: 0}, {X: 160, Y: 0}, {X: 320, Y: 0}}, false)
 	for _, node := range tall.nodes {
