@@ -1,9 +1,100 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
+use crate::Point;
+use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::layout_graph::source_views::{
-    ClusterId, ClusterView, SourceEdgeAbduction, tests::arena,
+    ClusterId, ClusterView, HerdId, SequenceId, SequenceView, SourceEdgeAbduction, tests::arena,
 };
+
+#[test]
+fn cleanup_restores_visible_members_and_keeps_inactive_group_metadata() {
+    let mut graph = arena(7, &[[0, 6], [3, 6]]);
+    let root = graph.root();
+    graph.view_mut(root).nodes = vec![0, 3, 6];
+    graph.containers_mut(root).insert(None, vec![0, 3, 6]);
+    let abduction = |edge, member, vessel| SourceEdgeAbduction {
+        edge,
+        original_from: Some(member),
+        original_to: None,
+        current_from: Some(vessel),
+        current_to: None,
+    };
+    graph.cluster_records.push(ClusterView {
+        owner: Some(root),
+        vessel: Some(0),
+        nodes: vec![1, 2],
+        abductions: vec![abduction(0, 1, 0)],
+        arrangement: Some(Arrangement::Row),
+        padding: 16.0,
+        ..Default::default()
+    });
+    graph.sequence_records.push(SequenceView {
+        owner: Some(root),
+        vessel: Some(3),
+        nodes: vec![4, 5],
+        abductions: vec![abduction(1, 5, 3)],
+        ..Default::default()
+    });
+    graph.clusters_mut(root).insert(0, ClusterId(0));
+    graph.sequences_mut(root).insert(3, SequenceId(0));
+    graph.node_state[0].is_cluster_vessel = true;
+    graph.node_state[0].top_left = Some(Point { x: 10.0, y: 20.0 });
+    graph.ordered_graph.nodes[0].height = 30.0;
+    graph.node_state[3].top_left = Some(Point { x: 500.0, y: 80.0 });
+    graph.ordered_graph.nodes[4].width = 80.0;
+    graph.node_state[6].nears.extend([0, 3]);
+    for vessel in [0, 3] {
+        graph.node_state[vessel].nears.insert(6);
+    }
+    for node in [1, 2, 4, 5, 6] {
+        graph.node_state[node].herd = Some(HerdId(0));
+    }
+
+    graph.cleanup_source_groups(root).unwrap();
+    assert_eq!(graph.view(root).nodes, [6, 1, 2, 4, 5]);
+    assert_eq!(graph.containers(root)[&None], [6, 1, 2, 4, 5]);
+    assert_eq!(
+        graph
+            .ordered_graph
+            .edges
+            .iter()
+            .map(|edge| edge.from)
+            .collect::<Vec<_>>(),
+        [1, 5]
+    );
+    assert_eq!(graph.node_state[6].nears, [1, 2, 4, 5].into());
+    for node in [1, 2, 4, 5] {
+        assert_eq!(graph.node_state[node].nears, [6].into());
+        assert_eq!(graph.node_state[node].graph, Some(root));
+        assert_eq!(graph.node_state[node].herd, None);
+    }
+    assert_eq!(graph.node_state[6].herd, None);
+    assert_eq!(
+        graph.node_state[1].top_left,
+        Some(Point { x: 10.0, y: 30.0 })
+    );
+    assert_eq!(
+        graph.node_state[2].top_left,
+        Some(Point { x: 36.0, y: 30.0 })
+    );
+    assert_eq!(
+        graph.node_state[4].top_left,
+        Some(Point { x: 500.0, y: 80.0 })
+    );
+    assert_eq!(
+        graph.node_state[5].top_left,
+        Some(Point {
+            x: 500.0 + sequence_advance(80.0),
+            y: 80.0
+        })
+    );
+    assert_eq!(graph.node_state[0].graph, None);
+    assert_eq!(graph.node_state[3].graph, None);
+    assert!(graph.node_state[0].is_cluster_vessel);
+    assert_eq!(graph.clusters(root)[&0], ClusterId(0));
+    assert_eq!(graph.sequences(root)[&3], SequenceId(0));
+}
 
 #[test]
 fn reset_retires_vessels_and_keeps_survivor_and_incidence_order() {
