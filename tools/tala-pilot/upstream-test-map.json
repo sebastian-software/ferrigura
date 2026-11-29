@@ -2161,6 +2161,9 @@
   "internal/placement/optimizer_work_test.go#TestOptimizerOccupancyTreatsSignedZeroAsEqual": [
     "layout_graph::source_views::optimizer_geometry::spatial_index::tests::optimizer_occupancy_treats_signed_zero_as_equal"
   ],
+  "internal/placement/pool_bounds_test.go#TestPooledEdgeAbductionBoolsAreBounded": [
+    "layout_graph::source_views::optimizer_geometry::neighbors::edge_abduction_flags::tests::source_edge_abduction_flags_refuse_oversized_retention"
+  ],
   "internal/placement/resource_test.go#TestCompactionCandidateGenerationCancellationAndBound": [
     "layout_graph::source_views::compaction::tests::candidate_generation_checks_cancellation_and_bounds"
   ],

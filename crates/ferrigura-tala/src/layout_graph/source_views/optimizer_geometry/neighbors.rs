@@ -5,6 +5,9 @@ use super::*;
 use crate::layout_graph::MAX_EDGES;
 use crate::layout_graph::source_views::{SourceEdgeAbduction, TreeId, preflight::REFERENCE_LIMIT};
 
+mod edge_abduction_flags;
+use edge_abduction_flags::EdgeAbductionFlags;
+
 impl GraphArena {
     pub(crate) fn optimizer_sizeless_median(
         &self,
@@ -112,7 +115,7 @@ impl GraphArena {
         if body.incident_edges.len() > MAX_EDGES || abductions.len() > MAX_EDGES {
             return Err(Error::WorkLimit.into());
         }
-        let mut used = vec![false; abductions.len()];
+        let mut used = EdgeAbductionFlags::borrow(abductions.len());
         for &edge in &body.incident_edges {
             work.step()?;
             let peer = self.optimizer_adjacent_endpoint(node, edge)?;
@@ -120,7 +123,7 @@ impl GraphArena {
                 continue;
             }
             let mut restored = peer;
-            for (abduction, used) in abductions.iter().zip(&mut used) {
+            for (abduction, used) in abductions.iter().zip(&mut used.0) {
                 work.step()?;
                 if *used {
                     continue;

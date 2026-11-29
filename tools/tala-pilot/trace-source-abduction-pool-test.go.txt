@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func pilotAbductionPoolRequest(length int) {
+	fmt.Printf("TALA_SOURCE_ABDUCTION_POOL request %d\n", length)
+}
+
+func pilotAbductionPoolRetained(retained bool) {
+	fmt.Printf("TALA_SOURCE_ABDUCTION_POOL retained-oversized %t\n", retained)
+}
+
+func TestPilotSourceAbductionPoolAdjacency(t *testing.T) {
+	graph := layoutgraph.NewGraph()
+	var nodes []*layoutgraph.Node
+	for i := 0; i < 4; i++ {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), 10, 10)
+		node.TopLeft = geo.NewPoint(float64(20*i), 0)
+		graph.AddNodeUnchecked(node)
+		nodes = append(nodes, node)
+	}
+	graph.Connect(nodes[0], nodes[1])
+	graph.Connect(nodes[0], nodes[1])
+	abductions := []*layoutgraph.EdgeAbduction{
+		{CurrentFrom: nodes[0], CurrentTo: nodes[1], OriginallyTo: nodes[2]},
+		{CurrentFrom: nodes[0], CurrentTo: nodes[1], OriginallyTo: nodes[3]},
+	}
+	for _, maximum := range []uint64{5, 4, 5} {
+		guard, err := limits.NewOptimizationWorkGuard(context.Background(), "LocalOptimize", maximum)
+		if err != nil {
+			t.Fatal(err)
+		}
+		adjacent, err := optimizerAdjacents(nodes[0], abductions, guard)
+		if errors.Is(err, limits.ErrOptimizationResourceLimit) {
+			fmt.Printf("TALA_SOURCE_ABDUCTION_POOL adjacent %d budget\n", guard.Used())
+			continue
+		}
+		if err != nil || len(adjacent) != 2 {
+			t.Fatalf("adjacency: %v %v", adjacent, err)
+		}
+		fmt.Printf("TALA_SOURCE_ABDUCTION_POOL adjacent %d ok %d %d\n", guard.Used(), adjacent[0].ID, adjacent[1].ID)
+	}
+}
