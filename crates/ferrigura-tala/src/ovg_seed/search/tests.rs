@@ -276,3 +276,34 @@ fn cancelled_weighted_transition_leaves_scratch_reusable() {
         }))
     );
 }
+
+#[test]
+fn source_best_route_checks_cancellation_before_reconstructing_the_path() {
+    use std::cell::Cell;
+
+    use crate::limits::{CancelReason, Cancellation};
+
+    let source = rectangle(0.0, 0.0);
+    let target = rectangle(100.0, 0.0);
+    let axes = ideal_turn_axes(&source, &target);
+    let turns = TurnPolicy {
+        axes: &axes,
+        cost: 0.0,
+        even_arranged_source_cluster: false,
+    };
+    let graph = graph(&[], &[]);
+    let visibility = VisibilityAdjacency::new(&graph).unwrap();
+    let scratch = SearchScratch::default();
+    let checks = Cell::new(0);
+    let cancelled = || {
+        checks.set(checks.get() + 1);
+        (checks.get() > 1).then_some(CancelReason::Cancelled)
+    };
+    let mut work = RouteSearchWork::new(120_000_000, Cancellation::Poll(&cancelled)).unwrap();
+    assert_eq!(
+        scratch.reconstruct(&visibility, [0, 1], &turns, &mut work),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(checks.get(), 2);
+    assert_eq!(work.used(), 0);
+}

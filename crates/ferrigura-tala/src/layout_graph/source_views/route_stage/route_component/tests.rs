@@ -6,6 +6,7 @@ use crate::layout_graph::source_views::{EdgeEndpointLabels, tests::arena};
 use serde_json::json;
 
 mod constructor;
+mod nested_budget;
 mod visibility;
 
 fn annotated_tree() -> GraphArena {

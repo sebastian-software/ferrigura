@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package routing
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func observeNestedRouteBudget(t *testing.T, a, b *layoutgraph.Graph, firstUsed, firstOvg uint64, aggregate *routeWorkGuard, ovg *ovgBuildGuard, secondErr error) {
+	t.Helper()
+	points := func(g *layoutgraph.Graph) []geo.Point {
+		route := make([]geo.Point, 0, len(g.Edges[0].Points))
+		for _, point := range g.Edges[0].Points {
+			route = append(route, *point)
+		}
+		return route
+	}
+	raw, err := json.Marshal(map[string]any{
+		"firstRoute": points(a), "secondRoute": points(b),
+		"firstUsed": firstUsed, "firstOvg": firstOvg,
+		"limit": aggregate.limit, "secondUsed": aggregate.used, "secondOvg": ovg.work,
+		"error": secondErr.Error(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_NESTED_ROUTE_BUDGET %s\n", raw)
+}
+
+func observeBestRouteCancellation(ctx *cancelAfterErrChecks, router *ovgEdgeRouter, err error) {
+	fmt.Printf("TALA_SOURCE_BEST_ROUTE_CANCEL polls=%d used=%d %s\n", ctx.bestRouteChecks, router.work.used, err)
+}

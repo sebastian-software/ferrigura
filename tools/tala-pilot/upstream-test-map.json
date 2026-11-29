@@ -2314,6 +2314,9 @@
   "internal/routing/balance_order_test.go#TestBalanceReversalDoesNotTradeCrossingsOrAddSharedRuns": [
     "balance::crossings::tests::balance_reversal_does_not_trade_crossings_or_add_shared_runs"
   ],
+  "internal/routing/cancellation_test.go#TestBestRoutePreservesCancellation": [
+    "ovg_seed::search::tests::source_best_route_checks_cancellation_before_reconstructing_the_path"
+  ],
   "internal/routing/cancellation_test.go#TestCollectRouteFlavorResponsesPreservesCancellation": [
     "layout_graph::source_views::route_stage::route_flavors::workers::tests::source_collect_route_flavor_responses_preserves_cancellation"
   ],
@@ -2371,6 +2374,9 @@
   "internal/routing/edge_postprocess_test.go#TestFixClusterEdgeBranchingChoosesLowestCostPoint": [
     "ovg_seed::flat_search::cluster_branching::tests::fix_cluster_edge_branching_chooses_lowest_cost_point",
     "layout_graph::source_views::route_stage::cluster_branching::tests::source_cluster_branching_chooses_lowest_cost_point"
+  ],
+  "internal/routing/edge_routing_stage_resource_test.go#TestEdgeRoutingNestedWorkBudgetIsSharedAcrossSubgraphs": [
+    "layout_graph::source_views::route_stage::route_component::tests::nested_budget::source_routing_shares_aggregate_budget_across_successive_subgraphs"
   ],
   "internal/routing/edge_routing_stage_resource_test.go#TestConcurrentRouteFlavorsShareRaceSafeAggregateBudget": [
     "layout_graph::source_views::route_stage::route_flavors::workers::tests::source_concurrent_route_flavors_share_exact_aggregate_budget"
