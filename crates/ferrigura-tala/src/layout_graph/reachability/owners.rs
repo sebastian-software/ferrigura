@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{connected_set,node}.go.
 
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
@@ -21,41 +22,53 @@ pub(crate) struct OwnerViews<'a, Node> {
 
 impl<'a, Node: Copy + Eq + Hash> OwnerViews<'a, Node> {
     /// Preserves the breadth-first order needed for movement tie breaking.
-    pub(crate) fn connected<Failure>(
+    pub(crate) fn connected<Failure, Neighbors>(
         self,
         start: Node,
         excluded: &[Node],
-        neighbors: impl FnMut(Node) -> &'a [Node],
+        neighbors: impl FnMut(Node) -> Neighbors,
         ownership: impl FnMut(Node) -> Ownership<Node>,
         step: impl FnMut() -> Result<(), Failure>,
-    ) -> Result<Vec<Node>, Failure> {
+    ) -> Result<Vec<Node>, Failure>
+    where
+        Neighbors: IntoIterator,
+        Neighbors::Item: Borrow<Node>,
+    {
         self.traverse(start, excluded, neighbors, ownership, step, false)
     }
 
     /// Returns the same membership using the source's owner index on larger
     /// nested graphs. Callers that depend on traversal order use `connected`.
-    pub(crate) fn connected_set<Failure>(
+    pub(crate) fn connected_set<Failure, Neighbors>(
         self,
         start: Node,
         excluded: &[Node],
-        neighbors: impl FnMut(Node) -> &'a [Node],
+        neighbors: impl FnMut(Node) -> Neighbors,
         ownership: impl FnMut(Node) -> Ownership<Node>,
         step: impl FnMut() -> Result<(), Failure>,
-    ) -> Result<Vec<Node>, Failure> {
+    ) -> Result<Vec<Node>, Failure>
+    where
+        Neighbors: IntoIterator,
+        Neighbors::Item: Borrow<Node>,
+    {
         let indexed =
             self.node_count >= 32 && (!self.clusters.is_empty() || self.containers.len() > 1);
         self.traverse(start, excluded, neighbors, ownership, step, indexed)
     }
 
-    fn traverse<Failure>(
+    fn traverse<Failure, Neighbors>(
         self,
         start: Node,
         exclude: &[Node],
-        mut neighbors: impl FnMut(Node) -> &'a [Node],
+        mut neighbors: impl FnMut(Node) -> Neighbors,
         mut ownership: impl FnMut(Node) -> Ownership<Node>,
         mut step: impl FnMut() -> Result<(), Failure>,
         indexed: bool,
-    ) -> Result<Vec<Node>, Failure> {
+    ) -> Result<Vec<Node>, Failure>
+    where
+        Neighbors: IntoIterator,
+        Neighbors::Item: Borrow<Node>,
+    {
         let excluded = exclude.iter().copied().collect::<HashSet<_>>();
         let allowed_children =
             |children: &[Node]| !children.iter().any(|child| excluded.contains(child));
@@ -110,8 +123,8 @@ impl<'a, Node: Copy + Eq + Hash> OwnerViews<'a, Node> {
                 }
             };
             neighbors(node)
-                .iter()
-                .copied()
+                .into_iter()
+                .map(|peer| *peer.borrow())
                 .filter(|peer| !excluded.contains(peer))
                 .chain(cluster_members(node))
                 .for_each(&mut enqueue);

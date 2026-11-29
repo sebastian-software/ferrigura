@@ -514,10 +514,12 @@
     "layout_graph::source_views::clone::tests::clone_rejects_missing_context"
   ],
   "internal/layoutgraph/connected_set_test.go#TestConnectedNodeSetPreservesOverlappingOwnerViews": [
-    "layout_graph::reachability::owners::tests::indexed_connected_nodes_preserve_overlapping_container_and_cluster_views"
+    "layout_graph::reachability::owners::tests::indexed_connected_nodes_preserve_overlapping_container_and_cluster_views",
+    "layout_graph::source_views::reachability::connected_tests::arena_connected_set_keeps_overlapping_runtime_owner_rows"
   ],
   "internal/layoutgraph/connected_set_test.go#TestConnectedNodeSetTraversalParity": [
-    "layout_graph::reachability::owners::tests::indexed_connected_nodes_match_ordered_traversal_with_excluded_members"
+    "layout_graph::reachability::owners::tests::indexed_connected_nodes_match_ordered_traversal_with_excluded_members",
+    "layout_graph::source_views::reachability::connected_tests::arena_connected_set_matches_walk_under_source_exclusions"
   ],
   "internal/layoutgraph/container_memo_test.go#TestCommitFastPathsMatchDoneLessContext": [
     "layout_graph::source_views::snapshot::placement_transaction::memo::tests::stable_signal_and_done_less_transactions_match"

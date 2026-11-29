@@ -2,12 +2,104 @@
 // Source: D2 b463ea5, internal/layoutgraph/node.go.
 
 use std::collections::HashSet;
+use std::convert::Infallible;
 
-use super::GraphArena;
+use super::{GraphArena, ViewId};
 use crate::Error;
+use crate::layout_graph::OwnerViews;
+use crate::layout_graph::ancestry::{Ownership, Vessel};
 use crate::limits::{WorkError, WorkGuard};
 
 impl GraphArena {
+    pub(crate) fn source_connected_nodes(
+        &self,
+        view: ViewId,
+        start: usize,
+        exclude: &[usize],
+    ) -> Vec<usize> {
+        self.source_connected_nodes_mode(view, start, exclude, false)
+    }
+
+    pub(crate) fn source_connected_node_set(
+        &self,
+        view: ViewId,
+        start: usize,
+        exclude: &[usize],
+    ) -> Vec<usize> {
+        self.source_connected_nodes_mode(view, start, exclude, true)
+    }
+
+    fn source_connected_nodes_mode(
+        &self,
+        view: ViewId,
+        start: usize,
+        exclude: &[usize],
+        indexed: bool,
+    ) -> Vec<usize> {
+        let containers = self
+            .containers(view)
+            .iter()
+            .map(|(&owner, children)| (owner, children.as_slice()))
+            .collect::<Vec<_>>();
+        let clusters = self
+            .clusters(view)
+            .iter()
+            .map(|(&vessel, &id)| {
+                let members = self.cluster_records[id.0]
+                    .nodes
+                    .iter()
+                    .copied()
+                    .filter(|&member| self.node_state[member].is_container)
+                    .collect::<Vec<_>>();
+                (vessel, members)
+            })
+            .collect::<Vec<_>>();
+        let cluster_rows = clusters
+            .iter()
+            .map(|(vessel, members)| (*vessel, members.as_slice()))
+            .collect::<Vec<_>>();
+        let source = OwnerViews {
+            node_count: self.view(view).nodes.len(),
+            containers: &containers,
+            clusters: &cluster_rows,
+        };
+        let neighbors = |node: usize| {
+            self.ordered_graph.nodes[node]
+                .incident_edges
+                .iter()
+                .map(move |&edge| {
+                    let edge = &self.ordered_graph.edges[edge];
+                    if edge.from == node {
+                        edge.to
+                    } else {
+                        edge.from
+                    }
+                })
+        };
+        let ownership = |node: usize| {
+            let state = &self.node_state[node];
+            Ownership {
+                container: self.ordered_graph.nodes[node].parent,
+                cluster: state.cluster.map(|id| Vessel {
+                    node: self.cluster_records[id.0].vessel,
+                }),
+                sequence: state.sequence.map(|id| Vessel {
+                    node: self.sequence_records[id.0].vessel,
+                }),
+            }
+        };
+        let unchanged = || Ok::<_, Infallible>(());
+        let result = if indexed {
+            source.connected_set(start, exclude, neighbors, ownership, unchanged)
+        } else {
+            source.connected(start, exclude, neighbors, ownership, unchanged)
+        };
+        match result {
+            Ok(nodes) => nodes,
+            Err(never) => match never {},
+        }
+    }
+
     /// The reachability mode used by MirrorAxes includes containers and
     /// ordered Nears and traverses the graph's ordinary edges directly.
     pub(crate) fn reachable_for_mirror(
@@ -114,5 +206,90 @@ impl GraphArena {
                     .and_then(|id| self.sequence_records[id.0].vessel)
                     .filter(active)
             })
+    }
+}
+
+#[cfg(test)]
+mod connected_tests {
+    use super::super::{ClusterId, ClusterView, tests::arena};
+    use super::*;
+    use crate::go_rand::GoRand;
+
+    fn fixture(children: usize, aliases: usize) -> GraphArena {
+        let edges = (2..=children)
+            .map(|slot| [slot - 1, slot])
+            .collect::<Vec<_>>();
+        let mut arena = arena(children + 1 + aliases, &edges);
+        let view = arena.root();
+        let slots = (1..=children).collect::<Vec<_>>();
+        arena.node_state[0].is_container = true;
+        arena.containers_mut(view).insert(Some(0), slots.clone());
+        arena
+            .containers_mut(view)
+            .get_mut(&None)
+            .unwrap()
+            .retain(|slot| *slot == 0 || *slot > children);
+        for slot in slots {
+            arena.ordered_graph.nodes[slot].parent = Some(0);
+            // This source fixture uses AddEdge(NewEdge), which appends to the
+            // graph's edge list without changing per-node incidence.
+            arena.ordered_graph.nodes[slot].incident_edges.clear();
+        }
+        arena
+    }
+
+    fn compare(arena: &GraphArena, start: usize, excluded: &[usize]) {
+        let view = arena.root();
+        let mut indexed = arena.source_connected_node_set(view, start, excluded);
+        let mut ordered = arena.source_connected_nodes(view, start, excluded);
+        indexed.sort_unstable();
+        ordered.sort_unstable();
+        assert_eq!(indexed, ordered, "start {start}, excluded {excluded:?}");
+    }
+
+    #[test]
+    fn arena_connected_set_matches_walk_under_source_exclusions() {
+        for children in [4, 12, 128] {
+            let arena = fixture(children, 0);
+            for excluded in [&[][..], &[0], &[1], &[children], &[2, 3]] {
+                compare(&arena, 1, excluded);
+            }
+            assert_eq!(
+                arena.source_connected_nodes(arena.root(), 1, &[]).len(),
+                children + 1
+            );
+            assert_eq!(
+                arena.source_connected_nodes(arena.root(), 1, &[children]),
+                [1]
+            );
+        }
+    }
+
+    #[test]
+    fn arena_connected_set_keeps_overlapping_runtime_owner_rows() {
+        let mut random = GoRand::new(1);
+        for _ in 0..30 {
+            let mut arena = fixture(40, 2);
+            let view = arena.root();
+            let (container, vessel) = (41, 42);
+            arena.node_state[container].is_container = true;
+            arena.node_state[vessel].is_cluster_vessel = true;
+            arena.containers_mut(view).insert(
+                Some(container),
+                (0..20).map(|_| 1 + random.int31n(40)).collect(),
+            );
+            arena.cluster_records.push(ClusterView {
+                owner: Some(view),
+                vessel: Some(vessel),
+                nodes: vec![container],
+                ..Default::default()
+            });
+            arena.clusters_mut(view).insert(vessel, ClusterId(0));
+            for start in 0..43 {
+                for excluded in [&[][..], &[11], &[container], &[vessel], &[40]] {
+                    compare(&arena, start, excluded);
+                }
+            }
+        }
     }
 }
