@@ -199,3 +199,6 @@ fn point_bits(point: Point) -> [String; 2] {
 fn bits(value: f64) -> String {
     format!("{:016x}", value.to_bits())
 }
+
+#[cfg(test)]
+mod tests;
