@@ -178,7 +178,7 @@ impl GraphArena {
         totals.map(|total| (total / count).round())
     }
 
-    pub(in crate::layout_graph) fn cluster_padding_between(
+    pub(crate) fn cluster_padding_between(
         &self,
         nodes: &[usize],
         arrangement: Arrangement,

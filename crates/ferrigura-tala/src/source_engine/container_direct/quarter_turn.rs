@@ -7,9 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use super::{OrientationContext, OrientationTrial, directed_endpoints, horizontal};
 use crate::layout_graph::{
     Direction,
-    geometry::bounds_distance,
     leaf_clusters::Arrangement,
-    source_clusters::stage::cluster_padding,
     source_views::{GraphArena, PlacementCandidate, PlacementTransactionOptions, ViewId},
 };
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
@@ -232,7 +230,7 @@ impl Turn {
                 } else {
                     Arrangement::Row
                 };
-                let padding = positioned_padding(arena, &record.nodes, arrangement)?;
+                let padding = arena.cluster_padding_between(&record.nodes, arrangement, true)?;
                 let record = &mut arena.cluster_records[cluster.0];
                 record.arrangement = Some(arrangement);
                 record.desired_arrangement = Some(arrangement);
@@ -298,33 +296,6 @@ impl Turn {
         }
         work.finish().map_err(WorkError::into_layout_error)?;
         Ok(PlacementCandidate::Accepted)
-    }
-}
-
-fn positioned_padding(
-    arena: &GraphArena,
-    nodes: &[usize],
-    arrangement: Arrangement,
-) -> Result<f64, Error> {
-    let given = cluster_padding(arena, nodes, arrangement);
-    let mut total = 0.0;
-    for pair in nodes.windows(2) {
-        let bounds = |node: usize| {
-            let origin = arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
-            let body = &arena.ordered_graph.nodes[node];
-            Ok([
-                [origin.x, origin.x + body.width],
-                [origin.y, origin.y + body.height],
-            ])
-        };
-        total += bounds_distance(bounds(pair[0])?, bounds(pair[1])?);
-    }
-    let denominator = nodes.len() as f64 - 1.0;
-    let measured = total / denominator;
-    if measured > 0.0 {
-        Ok(measured.min(given).round())
-    } else {
-        Ok(given)
     }
 }
 
