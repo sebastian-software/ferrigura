@@ -159,6 +159,7 @@ jobs:
           native_tests=$(cargo test --locked -p ferrigura-tala --lib --no-run --message-format=json \
             | jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "ferrigura_tala") | .executable')
           node tools/tala-pilot/check-source-tree-caption-fallback.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-label-invariants.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-nudge-channels.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-refine-selected.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-root-polish.mjs .tala-reference "$native_tests"

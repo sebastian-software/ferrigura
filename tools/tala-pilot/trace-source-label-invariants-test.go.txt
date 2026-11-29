@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package labeling
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type labelInvariantRow map[string]any
+
+func traceLabelInvariant(t *testing.T, row labelInvariantRow) {
+	t.Helper()
+	row["name"] = t.Name()
+	data, err := json.Marshal(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_LABEL_INVARIANT %s\n", data)
+}
+
+func tracePositionArrowheadLabel(t *testing.T, edge *layoutgraph.Edge, target bool, route geo.Route) *PositionedArrowheadLabel {
+	t.Helper()
+	label := PositionArrowheadLabel(edge, target, route)
+	var expected, input any
+	if edge != nil {
+		input = labelInvariantRow{
+			"reversed": edge.ReversedForLayout, "route": edge.Points,
+			"heads": [2]layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
+			"stroke": edge.Style.StrokeWidth,
+			"labels": [2]*layoutgraph.Label{edge.SourceArrowheadLabel, edge.TargetArrowheadLabel},
+		}
+	}
+	if label != nil {
+		expected = labelInvariantRow{
+			"ownsEdge": edge == label.Edge, "target": label.IsTarget, "text": label.Text,
+			"box": [4]float64{label.TopLeft.X, label.TopLeft.Y, label.Width, label.Height},
+		}
+	}
+	traceLabelInvariant(t, labelInvariantRow{
+		"mode": "arrowhead", "edge": input, "target": target, "path": route, "expected": expected,
+	})
+	return label
+}
+
+func traceLabelTopologyCheck(t *testing.T, graph *layoutgraph.Graph, err error) {
+	t.Helper()
+	hidden := graph.Containers[nil]
+	traceLabelInvariant(t, labelInvariantRow{
+		"mode": "topology", "nodes": len(graph.Nodes), "hiddenLength": len(hidden),
+		"hiddenCapacity": cap(hidden), "rejected": err != nil && strings.Contains(err.Error(), "topology references"),
+	})
+}

@@ -1010,6 +1010,15 @@
   "internal/labelgeom/arrowhead_test.go#TestArrowheadTopLeftPreservesHistoricalTruncation": [
     "layout_graph::source_views::combine::tests::arrowhead_label_top_left_truncates_measured_dimensions"
   ],
+  "internal/labeling/arrowhead_test.go#TestPositionArrowheadLabelOwnsRenderedRecord": [
+    "layout_graph::source_views::label_placement::invariants::source_arrowhead_captions_own_their_edge_end_text_and_area"
+  ],
+  "internal/labeling/arrowhead_test.go#TestReversedArrowheadLabelMatchesAuthoredRoute": [
+    "layout_graph::source_views::label_placement::invariants::source_reversed_arrowhead_captions_match_short_authored_routes"
+  ],
+  "internal/labeling/atomicity_test.go#TestLabelPlacementRunsFullTopologyPreflightBeforeScratchAllocation": [
+    "layout_graph::source_views::label_placement::invariants::source_label_placement_rejects_hidden_capacity_before_allocating_scratch"
+  ],
   "internal/labeling/atomicity_test.go#TestLabelPlacementDescendantAllowsExactMaximumDepth": [
     "labeling::guard::tests::label_ancestry_accepts_exact_maximum_depth"
   ],

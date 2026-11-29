@@ -305,4 +305,6 @@ fn padded(body: Box, amount: f64) -> Box {
 }
 
 #[cfg(test)]
+mod invariants;
+#[cfg(test)]
 mod tests;
