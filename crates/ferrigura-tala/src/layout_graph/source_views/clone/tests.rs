@@ -394,3 +394,47 @@ fn clones_cluster_abductions_as_independent_owned_edge_records() {
         Some(1)
     );
 }
+
+#[test]
+fn clone_preserves_raw_route_appearance_and_endpoint_caption_text() {
+    use crate::layout_graph::source_views::{EdgeEndpointLabels, EdgeRouteMetadata};
+    use crate::ovg_seed::flat_search::Appearance;
+
+    let mut original = arena(2, &[[0, 1]]);
+    let root = original.root();
+    let metadata = EdgeRouteMetadata {
+        appearance: Appearance {
+            opacity: Some("0.50".into()),
+            stroke: Some("#000".into()),
+            stroke_width: Some("04".into()),
+            stroke_dash: Some("0".into()),
+            animated: Some("false".into()),
+        },
+        endpoint_text: [Some("".into()), Some("caption".into())],
+    };
+    original.edge_route_metadata.insert(0, metadata.clone());
+    original.edge_endpoint_labels.insert(
+        0,
+        EdgeEndpointLabels::from_authored(
+            [None, Some([10.0, 8.0])],
+            Some(9),
+            [None, Some("caption")],
+        ),
+    );
+
+    let mut cloned = original
+        .clone_source_view(root, Some(Cancellation::None))
+        .unwrap();
+    assert_eq!(cloned.edge_route_metadata[&0], metadata);
+    assert_eq!(cloned.source_edge_stroke_width(0), Some(4));
+    cloned
+        .edge_route_metadata
+        .get_mut(&0)
+        .unwrap()
+        .appearance
+        .stroke_width = Some("4.5".into());
+    assert_eq!(cloned.source_edge_stroke_width(0), None);
+    assert_eq!(original.edge_route_metadata[&0], metadata);
+    cloned.edge_route_metadata.remove(&0);
+    assert_eq!(cloned.source_edge_stroke_width(0), Some(9));
+}

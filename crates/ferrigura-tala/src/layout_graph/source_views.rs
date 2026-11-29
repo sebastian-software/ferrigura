@@ -9,7 +9,11 @@ use serde::Deserialize;
 use super::leaf_clusters::Arrangement;
 use super::source_sequences::StepPaint;
 use super::{Direction, LayoutGraph};
-use crate::{Point, ovg_seed::D2ShapeKind, route_output::Anchor};
+use crate::{
+    Point,
+    ovg_seed::{D2ShapeKind, flat_search::Appearance},
+    route_output::Anchor,
+};
 
 mod abduction;
 pub(super) use abduction::Endpoint;
@@ -132,6 +136,7 @@ pub(crate) struct GraphArena {
     pub(crate) hierarchy_records: Vec<HierarchyView>,
     pub(crate) edge_columns: HashMap<usize, [Option<usize>; 2]>,
     pub(crate) edge_arrowheads: HashMap<usize, [String; 2]>,
+    pub(crate) edge_route_metadata: HashMap<usize, EdgeRouteMetadata>,
     pub(crate) herd_records: Vec<HerdAssignment>,
     pub(crate) sequence_edge_facts: HashMap<usize, SequenceEdgeFacts>,
     views: Vec<GraphView>,
@@ -197,6 +202,13 @@ pub(crate) struct EdgeEndpointLabels {
     pub(crate) size: [Option<[f64; 2]>; 2],
     pub(crate) text_bytes: [usize; 2],
     pub(crate) stroke_width: Option<i32>,
+}
+
+/// Raw optional edge style values and endpoint text needed by routing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct EdgeRouteMetadata {
+    pub(crate) appearance: Appearance,
+    pub(crate) endpoint_text: [Option<String>; 2],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -363,6 +375,20 @@ pub(crate) struct HierarchyView {
 }
 
 impl GraphArena {
+    pub(crate) fn source_edge_stroke_width(&self, edge: usize) -> Option<i64> {
+        if let Some(authored) = self
+            .edge_route_metadata
+            .get(&edge)
+            .and_then(|metadata| metadata.appearance.stroke_width.as_deref())
+        {
+            return authored.parse().ok();
+        }
+        self.edge_endpoint_labels
+            .get(&edge)
+            .and_then(|captions| captions.stroke_width)
+            .map(i64::from)
+    }
+
     /// Takes the canonical adapter records without re-indexing authored
     /// nodes or edges. Generated entities can occupy additional arena slots.
     pub(crate) fn from_layout_graph(ordered_graph: LayoutGraph) -> Self {
@@ -388,6 +414,7 @@ impl GraphArena {
             sequence_edge_facts: HashMap::new(),
             edge_columns: HashMap::new(),
             edge_arrowheads: HashMap::new(),
+            edge_route_metadata: HashMap::new(),
             views: Vec::new(),
             tables: GraphTables::default(),
         };

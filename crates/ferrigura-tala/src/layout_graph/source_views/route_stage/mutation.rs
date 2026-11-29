@@ -8,7 +8,9 @@ use crate::{
     Point,
     layout_graph::{
         LayoutEdge,
-        source_views::{EdgeEndpointLabels, EdgeLabelState, RoutingCosts, SequenceEdgeFacts},
+        source_views::{
+            EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, RoutingCosts, SequenceEdgeFacts,
+        },
     },
 };
 
@@ -36,6 +38,7 @@ pub(in crate::layout_graph::source_views) struct EdgeMutation {
     endpoint_labels: Option<EdgeEndpointLabels>,
     columns: Option<[Option<usize>; 2]>,
     arrowheads: Option<[String; 2]>,
+    metadata: Option<EdgeRouteMetadata>,
     sequence_facts: Option<SequenceEdgeFacts>,
 }
 
@@ -160,6 +163,7 @@ impl EdgeMutation {
             endpoint_labels: arena.edge_endpoint_labels.get(&slot).copied(),
             columns: arena.edge_columns.get(&slot).copied(),
             arrowheads: arena.edge_arrowheads.get(&slot).cloned(),
+            metadata: arena.edge_route_metadata.get(&slot).cloned(),
             sequence_facts: arena.sequence_edge_facts.get(&slot).copied(),
         }
     }
@@ -186,6 +190,7 @@ impl EdgeMutation {
         restore(&mut arena.edge_endpoint_labels, slot, self.endpoint_labels);
         restore(&mut arena.edge_columns, slot, self.columns);
         restore(&mut arena.edge_arrowheads, slot, self.arrowheads);
+        restore(&mut arena.edge_route_metadata, slot, self.metadata);
         restore(&mut arena.sequence_edge_facts, slot, self.sequence_facts);
     }
 }

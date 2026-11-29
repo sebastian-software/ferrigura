@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{GraphArena, SourceRouteGuard, ViewId};
 use crate::layout_graph::source_views::{
-    ClusterId, ClusterView, EdgeEndpointLabels, HierarchyId, HierarchyView, RoutingCosts,
-    SequenceId, SequenceView, SourceEdgeAbduction, combine::proof::CombineSubgraphScenario,
+    ClusterId, ClusterView, EdgeEndpointLabels, EdgeRouteMetadata, HierarchyId, HierarchyView,
+    RoutingCosts, SequenceId, SequenceView, SourceEdgeAbduction,
+    combine::proof::CombineSubgraphScenario,
 };
 use crate::limits::{CancelReason, Cancellation};
 use crate::{Error, Point};
@@ -54,6 +55,8 @@ struct PortMetadata {
     captions: [Option<String>; 2],
     #[serde(default)]
     curved: bool,
+    #[serde(default)]
+    appearance: crate::ovg_seed::flat_search::Appearance,
 }
 
 #[derive(Serialize)]
@@ -210,6 +213,13 @@ impl SourceRouteStageScenario {
                 .edge_arrowheads
                 .insert(edge, metadata.arrowheads.clone());
             arena.edge_columns.insert(edge, metadata.columns);
+            arena.edge_route_metadata.insert(
+                edge,
+                EdgeRouteMetadata {
+                    appearance: metadata.appearance.clone(),
+                    endpoint_text: metadata.captions.clone(),
+                },
+            );
             arena.ordered_graph.edges[edge].is_curve = metadata.curved;
             let captions = metadata.captions.each_ref().map(Option::as_deref);
             let sizes = captions.map(|caption| caption.map(|_| [20.0, 10.0]));

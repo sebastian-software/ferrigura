@@ -22,7 +22,8 @@ use super::work::RouteScan;
 type PointKey = (u64, u64);
 type LineKey = (Direction, u64);
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Appearance {
     pub opacity: Option<String>,
     pub stroke: Option<String>,

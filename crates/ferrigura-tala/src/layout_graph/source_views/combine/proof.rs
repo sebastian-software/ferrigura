@@ -53,6 +53,8 @@ struct ScenarioEdge {
     endpoint_label_text: [Option<String>; 2],
     stroke_width: Option<i32>,
     #[serde(default)]
+    appearance: Option<crate::ovg_seed::flat_search::Appearance>,
+    #[serde(default)]
     reversed_for_layout: bool,
 }
 
@@ -289,6 +291,15 @@ impl CombineSubgraphScenario {
             arena.edge_routes.insert(slot, edge.points.clone());
             if let Some(arrowheads) = &edge.arrowheads {
                 arena.edge_arrowheads.insert(slot, arrowheads.clone());
+            }
+            if edge.appearance.is_some() || edge.endpoint_label_text.iter().any(Option::is_some) {
+                arena.edge_route_metadata.insert(
+                    slot,
+                    crate::layout_graph::source_views::EdgeRouteMetadata {
+                        appearance: edge.appearance.clone().unwrap_or_default(),
+                        endpoint_text: edge.endpoint_label_text.clone(),
+                    },
+                );
             }
             if edge.stroke_width.is_some()
                 || edge.endpoint_labels.iter().any(Option::is_some)

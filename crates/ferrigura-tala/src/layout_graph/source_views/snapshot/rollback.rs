@@ -11,8 +11,8 @@ use crate::limits::WorkGuard;
 
 use super::super::{
     ClusterId, ClusterView, CommonUncleSiblings, ContainerMap, Direction, EdgeEndpointLabels,
-    EdgeLabelState, GraphEntities, HerdAssignment, HierarchyView, NodeState, SequenceEdgeFacts,
-    SequenceMap, SequenceView, Tables, TreeId, TreeView,
+    EdgeLabelState, EdgeRouteMetadata, GraphEntities, HerdAssignment, HierarchyView, NodeState,
+    SequenceEdgeFacts, SequenceMap, SequenceView, Tables, TreeId, TreeView,
 };
 
 impl GraphArena {
@@ -140,6 +140,7 @@ struct GraphState {
     edge_labels: Vec<(usize, Option<EdgeLabelState>)>,
     edge_endpoint_labels: Vec<(usize, Option<EdgeEndpointLabels>)>,
     edge_arrowheads: Vec<(usize, Option<[String; 2]>)>,
+    edge_route_metadata: Vec<(usize, Option<EdgeRouteMetadata>)>,
     sequence_edge_facts: Vec<(usize, Option<SequenceEdgeFacts>)>,
     cluster_records: Slots<ClusterView>,
     sequence_records: Slots<SequenceView>,
@@ -241,6 +242,12 @@ impl GraphState {
                 .iter()
                 .map(|&index| (index, arena.edge_arrowheads.get(&index).cloned()))
                 .collect(),
+            edge_route_metadata: objects
+                .edges
+                .order
+                .iter()
+                .map(|&index| (index, arena.edge_route_metadata.get(&index).cloned()))
+                .collect(),
             sequence_edge_facts: objects
                 .edges
                 .order
@@ -314,6 +321,11 @@ impl GraphState {
             &mut arena.edge_arrowheads,
             self.edges.len,
             self.edge_arrowheads,
+        );
+        restore_sparse(
+            &mut arena.edge_route_metadata,
+            self.edges.len,
+            self.edge_route_metadata,
         );
         restore_sparse(
             &mut arena.sequence_edge_facts,

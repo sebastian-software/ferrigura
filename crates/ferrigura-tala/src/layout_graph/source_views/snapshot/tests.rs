@@ -194,6 +194,14 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
     arena
         .edge_arrowheads
         .insert(0, ["none".into(), "triangle".into()]);
+    let metadata = crate::layout_graph::source_views::EdgeRouteMetadata {
+        appearance: crate::ovg_seed::flat_search::Appearance {
+            stroke_width: Some("004".into()),
+            ..Default::default()
+        },
+        endpoint_text: [None, Some("a measured label".into())],
+    };
+    arena.edge_route_metadata.insert(0, metadata.clone());
     let mut guard = work(147);
 
     let result = arena.topology_transaction(root, &mut guard, |arena, guard| {
@@ -211,6 +219,8 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
         arena
             .edge_arrowheads
             .insert(1, ["triangle".into(), "triangle".into()]);
+        arena.edge_route_metadata.remove(&0);
+        arena.edge_route_metadata.insert(1, metadata.clone());
         arena.view_mut(root).nodes[0] = 11;
         arena.view_mut(root).nodes = Vec::new();
         arena.view_mut(root).edges = Vec::new();
@@ -264,6 +274,9 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
         ["none", "triangle"]
     );
     assert!(!arena.edge_arrowheads.contains_key(&1));
+    assert_eq!(arena.edge_route_metadata.get(&0), Some(&metadata));
+    assert!(!arena.edge_route_metadata.contains_key(&1));
+
     assert_eq!(arena.sequences(root)[&5], SequenceId(0));
     assert_eq!(arena.sequence_records[0].nodes, [7]);
     assert_eq!(

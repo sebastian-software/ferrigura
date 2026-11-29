@@ -124,7 +124,7 @@ impl GraphArena {
             && decorations.size.iter().any(Option::is_some)
         {
             let (route, arrowheads) = self.authored_edge_route(edge, route);
-            let stroke = f64::from(decorations.stroke_width.unwrap_or(2));
+            let stroke = self.source_edge_stroke_width(edge).unwrap_or(2) as f64;
             for (endpoint, size) in decorations.size.into_iter().enumerate() {
                 if let Some(size) = size {
                     let endpoint = if record.reversed_for_layout {

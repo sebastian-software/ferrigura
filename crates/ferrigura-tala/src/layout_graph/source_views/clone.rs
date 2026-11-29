@@ -468,6 +468,11 @@ impl CloneProjection<'_> {
                 .edge_arrowheads
                 .insert(cloned, arrowheads.clone());
         }
+        if let Some(metadata) = self.source.edge_route_metadata.get(&edge) {
+            self.target
+                .edge_route_metadata
+                .insert(cloned, metadata.clone());
+        }
         if let Some(points) = self.source.edge_routes.get(&edge) {
             let mut route = Vec::new();
             for &point in points {
