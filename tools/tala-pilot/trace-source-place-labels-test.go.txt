@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package labeling
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/nodeshape"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+type labelStageObserver struct {
+	context.Context
+	cancelAt, polls int
+	used            *int64
+	obstacles       [][4]string
+}
+
+func (ctx *labelStageObserver) Err() error {
+	ctx.polls++
+	if ctx.cancelAt > 0 && ctx.polls >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return ctx.Context.Err()
+}
+
+func (ctx *labelStageObserver) LabelStageWork(used int64) { ctx.used = &used }
+
+func (ctx *labelStageObserver) LabelNodePrefix(nodes []*layoutgraph.Node) bool {
+	ctx.obstacles = make([][4]string, 0, len(nodes))
+	for _, node := range nodes {
+		ctx.obstacles = append(ctx.obstacles, [4]string{
+			labelStageBits(node.TopLeft.X), labelStageBits(node.TopLeft.Y), labelStageBits(node.Width), labelStageBits(node.Height),
+		})
+	}
+	return true
+}
+
+func labelStageBits(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+
+var labelStageShapes = [...]string{"Square", "RealSquare", "Parallelogram", "Document", "Cylinder", "Queue", "Page", "Package",
+	"Step", "Callout", "StoredData", "Person", "C4Person", "Diamond", "Oval", "Circle", "Hexagon", "Cloud", "Table", "Class", "Text", "Code", "Image"}
+
+func liveLabelStageInput(graph *layoutgraph.Graph, limit int64, cancel int) map[string]any {
+	nodes := []map[string]any{}
+	decoratedNodes := []map[string]any{}
+	edges := []map[string]any{}
+	decoratedEdges := []map[string]any{}
+	for _, node := range graph.Nodes {
+		var parent, caption, icon any
+		if node.Container != nil {
+			parent = node.Container.ID
+		}
+		if node.Label != nil {
+			caption = [3]any{node.Label.Position, [2]float64{node.Label.Width, node.Label.Height}, node.Label.PositionFixed()}
+		}
+		if node.Icon != nil {
+			icon = [2]any{node.Icon.Position, node.Icon.PositionFixed()}
+		}
+		kind := labelStageShapes[0]
+		for tag, name := range labelStageShapes {
+			if node.Shape.GetType() == nodeshape.Kind(tag).String() {
+				kind = name
+				break
+			}
+		}
+		nodes = append(nodes, map[string]any{
+			"id": node.ID, "parent": parent, "fixed": false, "topLeft": node.TopLeft,
+			"width": node.Width, "height": node.Height, "table": node.IsTable(),
+			"isContainer": node.IsContainer(), "forceHierarchy": false, "nears": []int{},
+			"active": true, "ownsGraph": node.Graph == graph,
+		})
+		decoratedNodes = append(decoratedNodes, map[string]any{
+			"shape": kind, "invisible": node.IsInvisible, "caption": caption, "icon": icon,
+		})
+	}
+	for _, edge := range graph.Edges {
+		var caption, stroke any
+		var terminal [2]any
+		if edge.Label != nil {
+			var anchor any
+			if edge.Label.Position != label.Unset {
+				anchor = edge.Label.Position.String()
+			}
+			caption = map[string]any{
+				"anchor": anchor, "percentage": edge.LabelPercentage,
+				"width": edge.Label.Width, "height": edge.Label.Height,
+			}
+		}
+		for endpoint, decoration := range []*layoutgraph.Label{edge.SourceArrowheadLabel, edge.TargetArrowheadLabel} {
+			if decoration != nil {
+				terminal[endpoint] = [2]float64{decoration.Width, decoration.Height}
+			}
+		}
+		if edge.Style.StrokeWidth != nil {
+			stroke, _ = strconv.Atoi(edge.Style.StrokeWidth.Value)
+		}
+		edges = append(edges, map[string]any{
+			"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID, "route": append(geo.Route{}, edge.Points...),
+			"arrows": [2]layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
+		})
+		decoratedEdges = append(decoratedEdges, map[string]any{
+			"caption": caption, "fixed": edge.Label != nil && edge.Label.PositionFixed(),
+			"reversed": edge.ReversedForLayout, "stroke": stroke, "terminals": terminal,
+		})
+	}
+	containers := [][2]any{}
+	for frame, children := range graph.Containers {
+		var id any
+		if frame != nil {
+			id = frame.ID
+		}
+		rows := []layoutgraph.EntityID{}
+		for _, child := range children {
+			rows = append(rows, child.ID)
+		}
+		containers = append(containers, [2]any{id, rows})
+	}
+	return map[string]any{
+		"graph": map[string]any{
+			"nodes": nodes, "edges": edges, "containers": containers, "sequences": [][2]any{},
+			"rootHierarchy": false, "extractOnly": false,
+		},
+		"nodes": decoratedNodes, "edges": decoratedEdges, "limit": limit, "cancelAt": cancel,
+	}
+}
+
+func observeLabelNodeStage(t *testing.T, name string, graph *layoutgraph.Graph, limit int64, cancel int) {
+	t.Helper()
+	input, err := json.Marshal(liveLabelStageInput(graph, limit, cancel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := &labelStageObserver{Context: context.Background(), cancelAt: cancel}
+	workErr := place(ctx, graph, limit)
+	status := "ok"
+	if errors.Is(workErr, context.Canceled) {
+		status = "cancelled"
+	} else if workErr != nil {
+		if strings.Contains(workErr.Error(), "work exceeds limit") {
+			status = "limit"
+		} else {
+			t.Fatalf("%s: %v", name, workErr)
+		}
+	}
+	nodes := [][2]any{}
+	edges := []any{}
+	for _, node := range graph.Nodes {
+		var caption, icon any
+		if node.Label != nil {
+			caption = node.Label.Position
+		}
+		if node.Icon != nil {
+			icon = node.Icon.Position
+		}
+		nodes = append(nodes, [2]any{caption, icon})
+	}
+	for _, edge := range graph.Edges {
+		var caption any
+		if edge.Label != nil {
+			var position any
+			if edge.Label.Position != label.Unset {
+				position = edge.Label.Position.String()
+			}
+			caption = [2]any{position, labelStageBits(edge.LabelPercentage)}
+		}
+		edges = append(edges, caption)
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name": name, "input": string(input),
+		"expected": map[string]any{
+			"status": status, "used": ctx.used, "polls": ctx.polls,
+			"nodes": nodes, "edges": edges, "obstacles": ctx.obstacles,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_PLACE_LABELS %s\n", packet)
+}
+
+func pinnedLabelNodeStageFixture(name string, reverse bool) *layoutgraph.Graph {
+	if name == "atomicity" {
+		graph, _ := newLabelPlacementAtomicityGraph()
+		return graph
+	}
+	if name == "empty" {
+		return layoutgraph.NewGraph()
+	}
+	if name == "fixed-order" {
+		g := layoutgraph.NewGraph()
+		lead := layoutgraph.NewNode(1, 80, 80)
+		lead.SetShape(shape.PERSON_TYPE)
+		lead.TopLeft = geo.NewPoint(15, 0)
+		lead.Label = &layoutgraph.Label{Text: "Lead designer", Width: 99, Height: 21}
+		dept := layoutgraph.NewNode(2, 110, 60)
+		dept.TopLeft = geo.NewPoint(0, 115)
+		dept.Label = &layoutgraph.Label{Text: "Engineering", Width: 85, Height: 21, Position: label.OutsideTopCenter}
+		if reverse {
+			g.AddNode(dept)
+			g.AddNode(lead)
+		} else {
+			g.AddNode(lead)
+			g.AddNode(dept)
+		}
+		Initialize(g)
+		return g
+	}
+	g := layoutgraph.NewGraph()
+	add := func(id int, parent *layoutgraph.Node, typ string, x, y, w, h float64) *layoutgraph.Node {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(id), w, h)
+		n.TopLeft = geo.NewPoint(x, y)
+		n.SetShape(typ)
+		g.AddNewNodeToContainer(parent, n)
+		return n
+	}
+	var container *layoutgraph.Node
+	if name == "nested" {
+		container = add(9, nil, shape.SQUARE_TYPE, 0.25, 0.75, 270, 194)
+		container.Label = &layoutgraph.Label{Text: "group", Width: 87, Height: 19}
+	}
+	a := add(5, container, shape.OVAL_TYPE, 20.25, 65.375, 70.375, 64.875)
+	b := add(7, container, shape.CYLINDER_TYPE, 142.75, 95.125, 72.875, 68.375)
+	c := add(4, nil, shape.HEXAGON_TYPE, 275.5, 32.75, 82, 70)
+	a.Label = &layoutgraph.Label{Text: "long label", Width: 97.5, Height: 20.5}
+	a.Icon = &layoutgraph.Icon{Position: label.OutsideLeftMiddle}
+	a.Icon.FixPosition()
+	b.Label = &layoutgraph.Label{Text: "second", Width: 49, Height: 17}
+	b.Icon = &layoutgraph.Icon{}
+	c.Icon = &layoutgraph.Icon{}
+	c.Label = &layoutgraph.Label{Text: "third", Width: 65.125, Height: 15.75}
+	if name == "invisible" {
+		c.IsInvisible = true
+		c.Label.Position = label.OutsideTopCenter
+		c.Label.FixPosition()
+	}
+	connect := func(from, to *layoutgraph.Node, points ...*geo.Point) *layoutgraph.Edge {
+		e := g.Connect(from, to)
+		e.ID = layoutgraph.EntityID(20 + len(g.Edges))
+		e.Points = points
+		return e
+	}
+	e := connect(a, b, geo.NewPoint(80.25, 112.675), geo.NewPoint(112.5, 85.5), geo.NewPoint(147.25, 115))
+	e.Label = &layoutgraph.Label{Text: "link", Width: 40.25, Height: 10.5}
+	second := connect(b, c, geo.NewPoint(201, 116), geo.NewPoint(250, 116), geo.NewPoint(250, 68), geo.NewPoint(277, 68))
+	second.Label = &layoutgraph.Label{Text: "second link", Width: 60.5, Height: 16.5}
+	if name == "terminals" {
+		e.SourceArrowheadLabel = &layoutgraph.Label{Text: "source", Width: 31.5, Height: 12.5}
+		e.TargetArrowheadLabel = &layoutgraph.Label{Text: "target", Width: 33.25, Height: 13.25}
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		e.ReversedForLayout = reverse
+		e.Style.StrokeWidth = &layoutgraph.StyleScalar{Value: "5"}
+		second.Label.Position = label.OutsideBottomCenter
+		second.Label.FixPosition()
+		loop := connect(c, c, geo.NewPoint(286, 75), geo.NewPoint(260, 75), geo.NewPoint(260, 10), geo.NewPoint(321, 10), geo.NewPoint(321, 35))
+		loop.Label = &layoutgraph.Label{Text: "loop", Width: 40, Height: 20, Position: label.OutsideTopCenter}
+	}
+	if reverse {
+		slices.Reverse(g.Nodes)
+		slices.Reverse(g.Edges)
+	}
+	return g
+}
+
+func TestPilotSourcePlaceLabelNodePrefix(t *testing.T) {
+	for _, mode := range []string{"empty", "atomicity", "fixed-order", "nested", "flat", "invisible", "terminals"} {
+		for _, reverse := range []bool{false, true} {
+			observeLabelNodeStage(t, fmt.Sprintf("%s-%v", mode, reverse), pinnedLabelNodeStageFixture(mode, reverse), maxLabelPlacementWorkUnits, 0)
+		}
+	}
+	for _, limit := range []int64{0, 1, 8, 64, 100, 181, 350, 650, 1000, 1500, 2500} {
+		observeLabelNodeStage(t, fmt.Sprintf("limit-%d", limit), pinnedLabelNodeStageFixture("atomicity", false), limit, 0)
+	}
+	for _, poll := range []int{1, 3, 6, 9, 12, 18, 24, 32, 40, 48, 56, 64, 72, 80, 88, 110} {
+		observeLabelNodeStage(t, fmt.Sprintf("cancel-%d", poll), pinnedLabelNodeStageFixture("atomicity", false), maxLabelPlacementWorkUnits, poll)
+	}
+}

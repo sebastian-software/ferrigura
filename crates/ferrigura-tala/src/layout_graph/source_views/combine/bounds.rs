@@ -9,6 +9,7 @@ use crate::layout_graph::geometry::{go_max, go_min};
 use crate::placement::{
     bounding_box_values, fixed_bounding_box_values, unrounded_fixed_bounding_box_values,
 };
+use crate::quality::Box;
 use crate::route_output::LAYOUT_STROKE_WIDTH;
 use crate::{Error, Point};
 
@@ -138,6 +139,35 @@ impl GraphArena {
             }
         }
         Ok([rounded_point(min), rounded_point(max)])
+    }
+
+    pub(in crate::layout_graph::source_views) fn source_terminal_caption_box(
+        &self,
+        edge: usize,
+        endpoint: usize,
+    ) -> Result<Option<Box>, Error> {
+        let Some(decorations) = self.edge_endpoint_labels.get(&edge) else {
+            return Ok(None);
+        };
+        let Some([width, height]) = decorations.size[endpoint] else {
+            return Ok(None);
+        };
+        let points = self.edge_routes.get(&edge).ok_or(Error::InvalidGraph)?;
+        let (route, arrowheads) = self.authored_edge_route(edge, points);
+        let endpoint = if self.ordered_graph.edges[edge].reversed_for_layout {
+            1 - endpoint
+        } else {
+            endpoint
+        };
+        let stroke = f64::from(decorations.stroke_width.unwrap_or(2));
+        let top_left =
+            endpoint_label_top_left(&route, endpoint, arrowheads, stroke, [width, height])?;
+        Ok(Some(Box {
+            x: top_left.x,
+            y: top_left.y,
+            width,
+            height,
+        }))
     }
 
     fn authored_edge_route<'a>(

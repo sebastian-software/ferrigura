@@ -5,9 +5,9 @@ use crate::Error;
 use crate::layout_graph::LayoutGraph;
 use crate::limits::{Cancellation, MAX_TOPOLOGY_DEPTH, WorkError, WorkErrorKind, WorkGuard};
 
-pub(super) const MAX_WORK: i64 = 50_000_000;
+pub(crate) const MAX_WORK: i64 = 50_000_000;
 
-pub(super) struct LabelWork<'a> {
+pub(crate) struct LabelWork<'a> {
     guard: WorkGuard<'a>,
     limit: i64,
 }
@@ -17,7 +17,7 @@ impl<'a> LabelWork<'a> {
         Self::for_stage(cancellation, "PlaceLabels", limit)
     }
 
-    pub(super) fn for_stage(
+    pub(crate) fn for_stage(
         cancellation: Cancellation<'a>,
         stage: &'static str,
         limit: i64,
@@ -31,7 +31,7 @@ impl<'a> LabelWork<'a> {
         Ok(Self { guard, limit })
     }
 
-    pub(super) fn add(&mut self, units: usize) -> Result<(), Error> {
+    pub(crate) fn add(&mut self, units: usize) -> Result<(), Error> {
         let Ok(units) = i64::try_from(units) else {
             self.finish()?;
             return Err(Error::WorkLimit);
@@ -47,16 +47,16 @@ impl<'a> LabelWork<'a> {
         self.guard.add(units).map_err(work_error)
     }
 
-    pub(super) fn used(&self) -> i64 {
+    pub(crate) fn used(&self) -> i64 {
         self.guard.used()
     }
 
-    pub(super) fn finish(&self) -> Result<(), Error> {
+    pub(crate) fn finish(&self) -> Result<(), Error> {
         self.guard.finish().map_err(work_error)
     }
 
     /// Limits the optional repair while preserving the initial placement.
-    pub(super) fn restrict_repair(&mut self) {
+    pub(crate) fn restrict_repair(&mut self) {
         self.limit = self
             .limit
             .min(self.guard.used().saturating_add(MAX_WORK / 100));

@@ -160,7 +160,7 @@ impl GraphArena {
                 == 1
     }
 
-    fn has_wide_caption_with_fixed_icon(&self, slot: usize) -> bool {
+    pub(super) fn has_wide_caption_with_fixed_icon(&self, slot: usize) -> bool {
         let node = &self.ordered_graph.nodes[slot];
         self.icon_position(slot).is_some()
             && self.source_shape_kind(slot) != D2ShapeKind::Image
