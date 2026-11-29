@@ -452,8 +452,6 @@ fn capture_stage(arena: &mut GraphArena, seed: i64) -> Result<StageCapture, Erro
     let mut random = GoRand::new(seed);
     let mut work = WorkGuard::new(Cancellation::None, "AddClustersTransactions", 1_000_000_000)
         .map_err(WorkError::into_layout_error)?;
-    // The source probe constructs undecorated rectangles with default
-    // container padding. Production callers supply their measured geometry.
     add_clusters(
         arena,
         view,
@@ -461,7 +459,6 @@ fn capture_stage(arena: &mut GraphArena, seed: i64) -> Result<StageCapture, Erro
         &mut random,
         Cancellation::None,
         &mut work,
-        |_, _, _| [60.0; 4],
     )?;
     let mut containers: Vec<_> = arena
         .containers(view)

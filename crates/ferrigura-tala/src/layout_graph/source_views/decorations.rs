@@ -13,6 +13,7 @@ impl GraphArena {
     pub(crate) fn source_shape_kind(&self, node: usize) -> D2ShapeKind {
         self.node_state[node].source_shape.unwrap_or_else(|| {
             match self.ordered_graph.nodes[node].shape {
+                Shape::Square if self.node_state[node].is_sequence_step => D2ShapeKind::Step,
                 Shape::Square => D2ShapeKind::Square,
                 Shape::Diamond => D2ShapeKind::Diamond,
                 Shape::Circle => D2ShapeKind::Circle,

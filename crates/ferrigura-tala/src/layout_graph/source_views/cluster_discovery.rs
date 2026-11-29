@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{GraphArena, SequenceId, ViewId};
 use crate::Error;
-use crate::layout_graph::{LayoutEdge, MAX_NODES, Shape};
+use crate::layout_graph::{LayoutEdge, MAX_NODES};
 use crate::limits::{WorkError, WorkGuard};
 
 #[derive(Debug, Default)]
@@ -155,7 +155,7 @@ impl ClusterDiscovery {
                 .no_clustering = arena.trees(source).contains_key(&Some(node))
                 || state.is_cluster_vessel
                 || arena.sequences(source).contains_key(&node)
-                || record.shape == Shape::Table
+                || arena.source_shape_kind(node) == crate::ovg_seed::D2ShapeKind::Table
                 || state.hierarchy.is_some()
                 || record.fixed_top_left.is_some()
                 || leaky

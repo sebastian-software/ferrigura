@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 
 use super::super::{
-    Shape,
     leaf_clusters::{Arrangement, NODE_GAP},
     source_views::{
         ClusterView, GraphArena, SnapshotError, ViewId,
@@ -28,7 +27,6 @@ impl From<SnapshotError> for StageError {
 }
 
 /// Executes AddClusters with the source engine's shared request guard.
-/// The caller supplies the current top/right/bottom/left container padding.
 pub(crate) fn add_clusters(
     arena: &mut GraphArena,
     view: ViewId,
@@ -36,7 +34,6 @@ pub(crate) fn add_clusters(
     random: &mut GoRand,
     cancellation: Cancellation<'_>,
     work: &mut WorkGuard<'_>,
-    padding: impl Fn(&GraphArena, ViewId, usize) -> [f64; 4],
 ) -> Result<(), Error> {
     arena
         .validate_source_view(view, cancellation, "AddClusters")
@@ -44,7 +41,7 @@ pub(crate) fn add_clusters(
     let order = arena.container_rdfs_order(view, None, || step(work))?;
     arena
         .topology_transaction(view, work, |arena, work| {
-            add_clusters_guarded(arena, view, seed, random, &order, work, &padding)
+            add_clusters_guarded(arena, view, seed, random, &order, work)
                 .map_err(StageError::Mutation)
         })
         .map_err(|error| match error {
@@ -60,7 +57,6 @@ fn add_clusters_guarded(
     random: &mut GoRand,
     order: &[usize],
     work: &mut WorkGuard<'_>,
-    padding: &impl Fn(&GraphArena, ViewId, usize) -> [f64; 4],
 ) -> Result<(), Error> {
     arena.clusters_mut(view).clear();
     let mut stage = Clustering {
@@ -84,7 +80,7 @@ fn add_clusters_guarded(
             let mut fixed_size = false;
             for &member in &members {
                 step(work)?;
-                if arena.ordered_graph.nodes[member].shape == Shape::Circle {
+                if arena.source_shape_kind(member).aspect_ratio_one() {
                     fixed_size = true;
                     break;
                 }
@@ -113,7 +109,8 @@ fn add_clusters_guarded(
             }
         }
         if let Some(container) = container {
-            stage.refresh_estimate(arena, container, padding(arena, view, container), work)?;
+            let padding = arena.container_padding(view, Some(container), true);
+            stage.refresh_estimate(arena, container, padding, work)?;
         }
     }
     work.finish().map_err(WorkError::into_layout_error)
@@ -151,10 +148,7 @@ impl Clustering {
         let mut sequence = false;
         for &sibling in children {
             step(work)?;
-            if sibling == node
-                || arena.ordered_graph.nodes[sibling].shape != arena.ordered_graph.nodes[node].shape
-                || arena.node_state[sibling].is_sequence_step
-                    != arena.node_state[node].is_sequence_step
+            if sibling == node || arena.source_shape_kind(sibling) != arena.source_shape_kind(node)
             {
                 continue;
             }
@@ -358,7 +352,7 @@ fn cluster_padding(arena: &GraphArena, nodes: &[usize], arrangement: Arrangement
     let mut max_label = 0.0_f64;
     for &node in nodes {
         let body = &arena.ordered_graph.nodes[node];
-        has_icon |= body.packing_decoration.icon_position.is_some();
+        has_icon |= arena.icon_position(node).is_some();
         if let Some(label) = &body.label {
             max_label = max_label.max([label.width, label.height][axis]);
         }
@@ -435,7 +429,6 @@ mod tests {
             &mut GoRand::new(external_seed),
             Cancellation::None,
             &mut work,
-            |_, _, _| [60.0; 4],
         )
         .unwrap();
     }
@@ -497,7 +490,6 @@ mod tests {
             &mut random,
             Cancellation::None,
             &mut work,
-            |_, _, _| [60.0; 4],
         )
         .unwrap();
         let mut reference = GoRand::new(19);
@@ -532,7 +524,6 @@ mod tests {
                 &mut random,
                 Cancellation::Signal(&|| Some(CancelReason::Cancelled)),
                 &mut work,
-                |_, _, _| [60.0; 4],
             ),
             Err(Error::Cancelled)
         ));
@@ -580,7 +571,6 @@ mod tests {
             random,
             Cancellation::None,
             &mut work,
-            |_, _, _| [60.0; 4],
         )
     }
 
