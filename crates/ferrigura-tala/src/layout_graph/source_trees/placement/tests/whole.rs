@@ -85,7 +85,7 @@ fn prepared_case(name: &str) -> GraphArena {
 #[test]
 fn source_tree_placement_matches_stock_go_geometry_orientation_and_work() {
     type Row = (f64, f64, f64, f64, Option<Direction>);
-    type LabelReceipt = (i64, u8, u64);
+    type LabelReceipt = (i64, u8, String);
     type Case = (String, i64, Vec<i64>, Vec<i64>, Vec<Row>, Vec<LabelReceipt>);
     let cases: Vec<Case> = serde_json::from_str(include_str!("../../testdata/place.json")).unwrap();
     assert_eq!(cases.len(), 6);
@@ -137,13 +137,21 @@ fn source_tree_placement_matches_stock_go_geometry_orientation_and_work() {
                         Some(Anchor::UnlockedBottom) => 36,
                         unexpected => panic!("{name} unexpected anchor {unexpected:?}"),
                     };
-                    Some((edge.id, code, label.percentage.to_bits()))
+                    Some((edge.id, code, label.percentage.to_bits().to_string()))
                 })
                 .collect();
             assert_eq!(actual_nodes, expected_nodes, "{name} node order");
             assert_eq!(actual_edges, expected_edges, "{name} edge order");
+            let bit_rows = |rows: &[Row]| {
+                rows.iter()
+                    .map(|&(x, y, width, height, side)| {
+                        ([x, y, width, height].map(f64::to_bits), side)
+                    })
+                    .collect::<Vec<_>>()
+            };
             assert_eq!(
-                actual_rows, expected_rows,
+                bit_rows(&actual_rows),
+                bit_rows(&expected_rows),
                 "{name} geometry and tree orientation"
             );
             assert_eq!(actual_labels, expected_labels, "{name} connector captions");
