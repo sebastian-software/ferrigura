@@ -76,6 +76,7 @@ pub(crate) fn place_nodes_orthogonally(
     (grid, by_graph_distance): (Grid, bool),
     seed: i64,
     cancellation: Cancellation<'_>,
+    mut join: impl FnMut(&mut [NodeGeometry]) -> Result<(), Error>,
     mut observe: impl FnMut(OrthogonalCheckpoint<'_>),
 ) -> Result<Vec<NodeGeometry>, Error> {
     let guard = WorkGuard::new(cancellation, "PlaceNodes", MAX_ENGINE_WORK_UNITS)
@@ -163,6 +164,7 @@ pub(crate) fn place_nodes_orthogonally(
         graph.edges.len(),
         false,
         check,
+        |optimizer| join(&mut optimizer.state.nodes),
         |step, iteration, bodies| {
             let positions = bodies.iter().map(|body| [body.x, body.y]).collect();
             observe(match step {
@@ -194,15 +196,28 @@ pub fn orthogonal_checkpoints_from_measurements(
     input: &Graph,
     seed: i64,
 ) -> Result<Vec<serde_json::Value>, Error> {
-    let scopes = crate::source_engine::placement_scope::measured_root_scopes(input, seed)?;
+    use crate::source_engine::placement_scope::{
+        install_sized_positions, join_sized_positions, measured_root_scopes,
+    };
+
+    let (mut arena, scopes, mut transactions) = measured_root_scopes(input, seed)?;
     let mut checkpoints = Vec::new();
     let mut serialization = Ok(());
-    for (scope, grid, by_graph_distance) in scopes {
-        place_nodes_orthogonally(
-            scope.orthogonal(),
-            (grid, by_graph_distance),
+    for component in scopes {
+        let nodes = place_nodes_orthogonally(
+            component.prepared.orthogonal(),
+            component.initialized,
             seed,
             Cancellation::None,
+            |bodies| {
+                join_sized_positions(
+                    &mut arena,
+                    component.view,
+                    bodies,
+                    Cancellation::None,
+                    &mut transactions,
+                )
+            },
             |event| {
                 serialization = serialization.and_then(|()| {
                     checkpoints.push(serde_json::to_value(event).map_err(|_| Error::InvalidGraph)?);
@@ -210,6 +225,7 @@ pub fn orthogonal_checkpoints_from_measurements(
                 });
             },
         )?;
+        install_sized_positions(&mut arena, component.view, &nodes)?;
     }
     serialization?;
     Ok(checkpoints)
@@ -236,19 +252,28 @@ mod tests {
             .find(|fixture| fixture.name == "Cyclic observatory services")
             .unwrap();
         for boundary in [0, 1, 2, 3, 4] {
-            let mut scopes =
+            let (mut arena, mut scopes, mut transactions) =
                 crate::source_engine::placement_scope::measured_root_scopes(&fixture.graph, 1)
                     .unwrap();
             assert_eq!(scopes.len(), 1);
-            let (scope, grid, by_graph_distance) = scopes.pop().unwrap();
+            let component = scopes.pop().unwrap();
             let cancel = Cell::new(false);
             let poll = || cancel.get().then_some(CancelReason::Cancelled);
             let mut steps = 0;
             let result = place_nodes_orthogonally(
-                scope.orthogonal(),
-                (grid, by_graph_distance),
+                component.prepared.orthogonal(),
+                component.initialized,
                 1,
                 Cancellation::Poll(&poll),
+                |bodies| {
+                    crate::source_engine::placement_scope::join_sized_positions(
+                        &mut arena,
+                        component.view,
+                        bodies,
+                        Cancellation::Poll(&poll),
+                        &mut transactions,
+                    )
+                },
                 |_| {
                     steps += 1;
                     if steps == boundary {

@@ -14,7 +14,7 @@ use crate::layout_graph::{
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::sizeless::{PlacementOrder, source::OrthogonalScope};
-use crate::{Edge, Error, Graph, Node};
+use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 
 /// Local kernel bindings derived from the source arena's current graph view.
 /// The view owns traversal order; the enclosing container owns sibling order.
@@ -205,13 +205,57 @@ impl PreparedPlacementScope {
     }
 }
 
+pub(crate) struct MeasuredLocalComponent {
+    pub(crate) view: ViewId,
+    pub(crate) prepared: PreparedPlacementScope,
+    pub(crate) initialized: (Grid, bool),
+}
+
+pub(crate) fn install_sized_positions(
+    arena: &mut GraphArena,
+    view: ViewId,
+    bodies: &[NodeGeometry],
+) -> Result<(), Error> {
+    if arena.view(view).nodes.len() != bodies.len() {
+        return Err(Error::InvalidGraph);
+    }
+    for (index, body) in bodies.iter().enumerate() {
+        let slot = arena.view(view).nodes[index];
+        arena.move_node_to(
+            slot,
+            Point {
+                x: body.x,
+                y: body.y,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn join_sized_positions(
+    arena: &mut GraphArena,
+    view: ViewId,
+    bodies: &mut [NodeGeometry],
+    cancellation: Cancellation<'_>,
+    transactions: &mut WorkGuard<'_>,
+) -> Result<(), Error> {
+    install_sized_positions(arena, view, bodies)?;
+    arena.join_source_distanced_islands(view, cancellation, Some(transactions))?;
+    for (&slot, body) in arena.view(view).nodes.iter().zip(bodies) {
+        let position = arena.node_state[slot].top_left.ok_or(Error::InvalidGraph)?;
+        body.x = position.x;
+        body.y = position.y;
+    }
+    Ok(())
+}
+
 /// Public diagnostic preparation for root-level placement before the source
 /// pipeline has supplied container-specific processing. Views are split using
 /// the same arena operation as the eventual placement stage.
 pub(crate) fn measured_root_scopes(
     input: &Graph,
     seed: i64,
-) -> Result<Vec<(PreparedPlacementScope, Grid, bool)>, Error> {
+) -> Result<(GraphArena, Vec<MeasuredLocalComponent>, WorkGuard<'static>), Error> {
     let authored = GraphArena::from_layout_graph(LayoutGraph::translate(input)?);
     let arena = authored
         .clone_source_view(authored.root(), Some(Cancellation::None))
@@ -226,7 +270,7 @@ pub(crate) fn measured_root_scopes(
         super::pipeline::MAX_TRANSACTION_WORK,
     )
     .map_err(WorkError::into_layout_error)?;
-    let (views, ownership) = arena
+    let (views, _) = arena
         .split_subgraphs_tracked(
             root,
             SplitOptions {
@@ -246,11 +290,14 @@ pub(crate) fn measured_root_scopes(
             let (grid, by_graph_distance) =
                 scope.initialize_arena(&mut arena, view, seed, Cancellation::None)?;
             let scope = PreparedPlacementScope::from_view(&arena, view, None, Some(input))?;
-            Ok((scope, grid, by_graph_distance))
+            Ok(MeasuredLocalComponent {
+                view,
+                prepared: scope,
+                initialized: (grid, by_graph_distance),
+            })
         })
-        .collect();
-    ownership.restore(&mut arena);
-    scopes
+        .collect::<Result<_, Error>>()?;
+    Ok((arena, scopes, guard))
 }
 
 #[derive(Serialize)]

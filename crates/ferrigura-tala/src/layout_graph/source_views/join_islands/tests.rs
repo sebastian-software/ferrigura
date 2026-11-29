@@ -211,6 +211,55 @@ fn source_join_matches_the_pinned_plain_geometry_policy_and_budget() {
 }
 
 #[test]
+fn sized_source_handoff_replays_join_into_optimizer_and_hidden_children() {
+    use crate::NodeGeometry;
+    use crate::source_engine::placement_scope::join_sized_positions;
+
+    let mut arena = join_atomicity_graph();
+    let root = arena.root();
+    let mut candidates = [0, 1].map(|slot| {
+        let body = &arena.ordered_graph.nodes[slot];
+        let origin = arena.node_state[slot].top_left.unwrap();
+        NodeGeometry {
+            id: body.id.to_string(),
+            x: origin.x,
+            y: origin.y,
+            width: body.width,
+            height: body.height,
+        }
+    });
+    arena
+        .move_node_to(
+            0,
+            Point {
+                x: -100.0,
+                y: -10.0,
+            },
+        )
+        .unwrap();
+    arena.move_node_to(1, Point { x: 1500.0, y: 0.0 }).unwrap();
+    let mut work = shared_work(858);
+    join_sized_positions(
+        &mut arena,
+        root,
+        &mut candidates,
+        Cancellation::None,
+        &mut work,
+    )
+    .unwrap();
+
+    assert_eq!(work.used(), 858);
+    assert_eq!(
+        candidates.map(|body| [body.x, body.y]),
+        [[470.0, 0.0], [540.0, 0.0]]
+    );
+    assert_eq!(
+        arena.node_state[2].top_left,
+        Some(Point { x: 471.0, y: 1.0 })
+    );
+}
+
+#[test]
 fn source_join_rolls_back_a_child_translation_on_cancel_or_unwind() {
     use crate::limits::CancelReason;
     use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};

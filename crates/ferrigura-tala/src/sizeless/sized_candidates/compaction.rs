@@ -162,7 +162,14 @@ pub(super) fn run_sized_optimizer(
     compaction_only: bool,
     observe: impl FnMut(Step, usize, &[NodeGeometry]),
 ) -> Result<(), Error> {
-    run_sized_optimizer_with_checks(optimizer, edges, compaction_only, || Ok(()), observe)
+    run_sized_optimizer_with_checks(
+        optimizer,
+        edges,
+        compaction_only,
+        || Ok(()),
+        SizedOptimizer::join_distanced_clusters,
+        observe,
+    )
 }
 
 pub(super) fn run_sized_optimizer_with_checks(
@@ -170,6 +177,7 @@ pub(super) fn run_sized_optimizer_with_checks(
     edges: usize,
     compaction_only: bool,
     mut check: impl FnMut() -> Result<(), Error>,
+    mut join: impl FnMut(&mut SizedOptimizer) -> Result<(), Error>,
     mut observe: impl FnMut(Step, usize, &[NodeGeometry]),
 ) -> Result<(), Error> {
     let phase = &optimizer.state.phase;
@@ -211,7 +219,7 @@ pub(super) fn run_sized_optimizer_with_checks(
             let factor =
                 (1.0 + 2.0 * (remaining - 30.0) / (0.5 * iteration_number(iterations)?)).max(1.0);
             optimizer.compact(axis, factor)?;
-            optimizer.join_distanced_clusters()?;
+            join(optimizer)?;
             optimizer.scorer.sync_herd_fences(&optimizer.state.nodes);
             observe(Step::Compaction, i, &optimizer.state.nodes);
             if compaction_only {
@@ -225,7 +233,7 @@ pub(super) fn run_sized_optimizer_with_checks(
         return Err(Error::UnsupportedGraph);
     }
     check()?;
-    optimizer.join_distanced_clusters()?;
+    join(optimizer)?;
     optimizer.scorer.sync_herd_fences(&optimizer.state.nodes);
     for i in 0..if idle { 0 } else { 10 } {
         check()?;
