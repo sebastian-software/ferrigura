@@ -152,6 +152,7 @@ jobs:
           probe=$(cargo test --locked -p ferrigura-tala --lib --no-run --message-format=json \
             | jq -r 'select(.reason == "compiler-artifact" and .target.name == "ferrigura_tala" and .profile.test and .executable).executable')
           test -x "$probe"
+          node tools/tala-pilot/check-source-ovg-tree.mjs .tala-reference "$probe"
           for proof in membership geometry score stage; do
             node "tools/tala-pilot/check-source-packing-$proof.mjs" .tala-reference "$probe" >/dev/null
           done
