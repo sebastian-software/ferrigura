@@ -9,9 +9,13 @@ use super::{SourcePipelineGraph, run_source_pipeline_graph};
 const SEED: i64 = 123;
 
 fn layout(input: &str) -> Value {
+    layout_with_seed(input, SEED)
+}
+
+fn layout_with_seed(input: &str, seed: i64) -> Value {
     let request = SourcePipelineGraph {
         graph: serde_json::from_str(input).unwrap(),
-        seed: SEED,
+        seed,
         stage_count: None,
     };
     let output = run_source_pipeline_graph(request).unwrap();
@@ -95,5 +99,40 @@ fn source_pipeline_original_loop_goldens() {
     for (name, input, expected) in cases {
         let expected = serde_json::from_str(expected).unwrap();
         assert_matches_graph(&layout(input), &expected, name);
+    }
+}
+
+#[test]
+fn source_pipeline_original_graphs_match_across_seeds() {
+    #[derive(serde::Deserialize)]
+    struct SeededGraph {
+        fixture: String,
+        seed: i64,
+        graph: Value,
+    }
+
+    let expected: Vec<SeededGraph> =
+        serde_json::from_str(include_str!("fixtures/seeded.go.json")).unwrap();
+    assert_eq!(expected.len(), 12);
+    for SeededGraph {
+        fixture,
+        seed,
+        graph,
+    } in expected
+    {
+        let input = match fixture.as_str() {
+            "clusters" => include_str!("fixtures/clusters.input.json"),
+            "hierarchy_subgraphs" => include_str!("fixtures/hierarchy_subgraphs.input.json"),
+            "simple_container_hierarchy" => {
+                include_str!("fixtures/simple_container_hierarchy.input.json")
+            }
+            "tree-n-seq" => include_str!("fixtures/tree-n-seq.input.json"),
+            _ => panic!("unknown seeded fixture {fixture}"),
+        };
+        assert_matches_graph(
+            &layout_with_seed(input, seed),
+            &graph,
+            &format!("{fixture}/{seed}"),
+        );
     }
 }

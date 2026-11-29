@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package engine
+
+import "fmt"
+
+func emitFerriguraSeededGraph(fixture string, seed int64, graph []byte) {
+	fmt.Printf("FERRIGURA_SEEDED_GRAPH %s %d %s\n", fixture, seed, graph)
+}
