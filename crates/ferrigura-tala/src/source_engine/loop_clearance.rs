@@ -15,7 +15,7 @@ mod proof;
 pub use proof::{LoopClearanceScenario, loop_clearance_checkpoint};
 
 pub(super) struct LoopCandidate {
-    pub(super) arena: GraphArena,
+    pub(super) workspace: SourceStartup,
     pub(super) score: LayoutScore,
     pub(super) consumed_sequence_edges: HashSet<i64>,
 }
@@ -30,7 +30,7 @@ pub(super) fn consider_loop_clearance(
     original: &GraphArena,
     incumbent: &GraphArena,
     cancellation: Cancellation<'_>,
-    rerun: impl FnOnce() -> Result<GraphArena, Error>,
+    rerun: impl FnOnce() -> Result<SourceStartup, Error>,
     mut observe: impl FnMut(Boundary),
 ) -> Result<Option<LoopCandidate>, Error> {
     let root = incumbent.root();
@@ -49,8 +49,9 @@ pub(super) fn consider_loop_clearance(
             if before.conflicts() == 0 {
                 return Ok(None);
             }
-            let arena = rerun()?;
-            let after = inspect_source_loop_clearance(&arena, arena.root(), cancellation)?;
+            let workspace = rerun()?;
+            let arena = &workspace.arena;
+            let after = inspect_source_loop_clearance(arena, arena.root(), cancellation)?;
             let improves = after.improves(&before);
             observe(Boundary::Attempt {
                 conflicts: after.conflicts(),
@@ -61,7 +62,7 @@ pub(super) fn consider_loop_clearance(
             }
             let result = arena.evaluate_source_seed_result(original, cancellation)?;
             Ok(Some(LoopCandidate {
-                arena,
+                workspace,
                 score: result.score,
                 consumed_sequence_edges: result.consumed_sequence_edges,
             }))
@@ -94,6 +95,7 @@ impl SourceStartup {
                 self.arena.node_state[edge.from].separate_loop_corners = true;
             }
         }
+        self.orientation = None;
         self.hierarchy.placement.compact_spacing = compact_spacing;
         self.hierarchy.placement.clear_loop_ranks = true;
         Ok(())

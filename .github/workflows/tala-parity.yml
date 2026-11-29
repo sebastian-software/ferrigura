@@ -209,6 +209,20 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-ordinary-seeds.mjs --compact \
             .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare selected axes and loop clearance with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          node tools/tala-pilot/check-source-placement-axes.mjs \
+            --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-loop-scope.mjs --source \
+            .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-end-to-end.mjs --source-seed-trials \
+            --reference "$RUNNER_TEMP/tala-reference" --ferrigura target/debug/examples/tala_pilot \
+            --rust tools/tala-pilot/rust/target/debug/ferrigura-tala \
+            > "$RUNNER_TEMP/tala-source-seed-trials.json"
       - name: Compare source positioned label placement and repair with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:

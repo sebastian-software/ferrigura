@@ -7,7 +7,10 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{SourceStartup, projection::SourceLayoutBindings};
+use super::{
+    SourceStartup, compact_hierarchy, loop_clearance, placement_axes,
+    projection::SourceLayoutBindings,
+};
 use crate::layout_graph::{LayoutGraph, source_views::GraphArena};
 use crate::limits::Cancellation;
 use crate::seed_selection::{
@@ -63,6 +66,81 @@ pub(super) fn run_local_seeds(
             })
             .unwrap_or(Error::InvalidGraph),
     })
+}
+
+/// Applies the proposal that changes directions or reserves additional port length.
+fn consider_axes(
+    original: &GraphArena,
+    incumbent: &Scored<SourceSeed>,
+    cancellation: Cancellation<'_>,
+) -> Result<Option<Scored<SourceSeed>>, Error> {
+    let selected = placement_axes::consider(
+        &incumbent.candidate.workspace,
+        incumbent.score.area,
+        cancellation,
+        |axes| {
+            let workspace = SourceStartup::run_seed_with_axes(
+                original,
+                axes.seed,
+                None,
+                cancellation,
+                false,
+                Some(&axes),
+            )?;
+            let evaluation = workspace
+                .arena
+                .evaluate_source_seed_result(original, cancellation)?;
+            let area = evaluation.score.area;
+            Ok((workspace, evaluation, area))
+        },
+    )?;
+    Ok(selected.map(|(workspace, evaluation)| Scored {
+        score: evaluation.score,
+        candidate: SourceSeed {
+            workspace,
+            consumed_sequence_edges: evaluation.consumed_sequence_edges,
+        },
+    }))
+}
+
+fn consider_loop_clearance(
+    original: &GraphArena,
+    seed: i64,
+    incumbent: &Scored<SourceSeed>,
+    cancellation: Cancellation<'_>,
+) -> Result<Option<Scored<SourceSeed>>, Error> {
+    let incumbent = &incumbent.candidate.workspace;
+    let compact_spacing = incumbent.hierarchy.placement.compact_spacing;
+    let candidate = loop_clearance::consider_loop_clearance(
+        original,
+        &incumbent.arena,
+        cancellation,
+        || {
+            SourceStartup::run_seed_with_setup(
+                original,
+                seed,
+                None,
+                cancellation,
+                false,
+                |workspace| workspace.enable_loop_clearance(compact_spacing, cancellation),
+            )
+        },
+        |_| {},
+    )?;
+    Ok(candidate.map(|candidate| Scored {
+        score: candidate.score,
+        candidate: SourceSeed {
+            workspace: candidate.workspace,
+            consumed_sequence_edges: candidate.consumed_sequence_edges,
+        },
+    }))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum SeedTrials {
+    None,
+    CompactHierarchy,
+    Placement,
 }
 
 #[derive(Deserialize)]
@@ -121,19 +199,26 @@ struct OrdinarySeedReceipt {
 /// # Errors
 /// Returns an error for invalid options or when no seed produces a valid layout.
 pub fn ordinary_seed_checkpoint(input: OrdinarySeedScenario) -> Result<impl Serialize, Error> {
-    seed_checkpoint(input, false)
+    seed_checkpoint(input, SeedTrials::None)
 }
 
 /// Observes the same native seed selection followed by the optional compact hierarchy trial.
 /// # Errors
 /// Returns an error for invalid options or when no seed produces a valid layout.
 pub fn compact_seed_checkpoint(input: OrdinarySeedScenario) -> Result<impl Serialize, Error> {
-    seed_checkpoint(input, true)
+    seed_checkpoint(input, SeedTrials::CompactHierarchy)
+}
+
+/// Projects the selected source layout after axes, compact spacing and loop clearance trials.
+/// # Errors
+/// Returns an error for malformed input, cancellation, or failure of every seed.
+pub fn source_seed_trials_checkpoint(input: OrdinarySeedScenario) -> Result<impl Serialize, Error> {
+    seed_checkpoint(input, SeedTrials::Placement)
 }
 
 fn seed_checkpoint(
     input: OrdinarySeedScenario,
-    compact: bool,
+    trials: SeedTrials,
 ) -> Result<OrdinarySeedReceipt, Error> {
     let plan = SeedPlan::from_options(
         input.graph_seeds.as_ref(),
@@ -172,18 +257,31 @@ fn seed_checkpoint(
             receipt.direction_eligible = orientation.direction_eligible;
         },
     )?;
+    let mut incumbent = selected.result;
+    if trials == SeedTrials::Placement
+        && let Some(axes) = consider_axes(&arena, &incumbent, Cancellation::None)?
+    {
+        incumbent = axes;
+    }
+    let compact = trials != SeedTrials::None;
     let trial = if compact {
-        super::compact_hierarchy::consider(
-            &arena,
-            selected.seed,
-            &selected.result,
-            Cancellation::None,
-        )?
+        compact_hierarchy::consider(&arena, selected.seed, &incumbent, Cancellation::None)?
     } else {
         None
     };
     let compacted = compact.then_some(trial.is_some());
-    let result = trial.unwrap_or(selected.result);
+    let mut result = trial.unwrap_or(incumbent);
+    // The measured flowchart adapter carries no D2-only route style overrides.
+    let supports_route_refinements = !input.graph.edges.is_empty()
+        && input.graph.edges.len() <= 256
+        && input.graph.nodes.len() <= 256;
+    if trials == SeedTrials::Placement
+        && supports_route_refinements
+        && let Some(clearance) =
+            consider_loop_clearance(&arena, selected.seed, &result, Cancellation::None)?
+    {
+        result = clearance;
+    }
     let candidate = result.candidate;
     let layout = bindings.project(
         &candidate.workspace.arena,

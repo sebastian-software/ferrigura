@@ -58,15 +58,14 @@ pub fn loop_clearance_checkpoint(input: LoopClearanceScenario) -> Result<impl Se
         &incumbent,
         cancellation,
         || {
-            let workspace = SourceStartup::run_seed_with_setup(
+            SourceStartup::run_seed_with_setup(
                 &original,
                 input.seed,
                 None,
                 cancellation,
                 false,
                 |workspace| workspace.enable_loop_clearance(input.compact_spacing, cancellation),
-            )?;
-            Ok(workspace.arena)
+            )
         },
         |phase| match phase {
             Boundary::Incumbent { conflicts } => before = Some(conflicts),
@@ -78,7 +77,11 @@ pub fn loop_clearance_checkpoint(input: LoopClearanceScenario) -> Result<impl Se
     )?;
     let accepted = trial.is_some();
     let (arena, score, omissions) = if let Some(trial) = trial {
-        (trial.arena, trial.score, trial.consumed_sequence_edges)
+        (
+            trial.workspace.arena,
+            trial.score,
+            trial.consumed_sequence_edges,
+        )
     } else {
         (incumbent, ordinary.score, ordinary.consumed_sequence_edges)
     };

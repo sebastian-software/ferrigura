@@ -14,12 +14,14 @@ const { values } = parseArgs({
     rust: { type: 'string' },
     case: { type: 'string', multiple: true },
     'explicit-seeds': { type: 'boolean' },
+    'source-seed-trials': { type: 'boolean' },
   },
 });
 assert(
   values.reference && values.ferrigura && values.rust,
   'Pass --reference, --ferrigura and --rust.'
 );
+const sourceTrials = values['source-seed-trials'] ?? false;
 const reference = resolve(values.reference);
 const ferrigura = resolve(values.ferrigura);
 const rust = resolve(values.rust);
@@ -62,8 +64,10 @@ try {
       continue;
     }
     let actual;
+    let sourceLayout;
     try {
-      actual = geometry(JSON.parse(run(rust, ['--layout'], measured)));
+      sourceLayout = sourceTrials ? readSourceLayout(measured) : null;
+      actual = geometry(sourceLayout ?? JSON.parse(run(rust, ['--layout'], measured)));
     } catch (error) {
       results.push({ name, status: 'rust-error', detail: diagnostic(error) });
       continue;
@@ -73,7 +77,7 @@ try {
       results.push({ name, status: 'geometry-mismatch', ...difference });
       continue;
     }
-    if (['nested-clusters', 'disconnected-compounds'].includes(dirname(name))) {
+    if (!sourceTrials && ['nested-clusters', 'disconnected-compounds'].includes(dirname(name))) {
       const seededDifference = compareCompoundSeeds(measured);
       if (seededDifference) {
         results.push({ name, ...seededDifference });
@@ -90,7 +94,9 @@ try {
       continue;
     }
     try {
-      const actualSvg = run(ferrigura, ['tala', source]);
+      const actualSvg = sourceTrials
+        ? await paintSourceLayout(source, sourceLayout)
+        : run(ferrigura, ['tala', source]);
       results.push({ name, status: actualSvg === expectedSvg ? 'pass' : 'svg-mismatch' });
     } catch (error) {
       results.push({ name, status: 'rust-render-error', detail: diagnostic(error) });
@@ -103,6 +109,7 @@ try {
 const passed = results.filter(({ status }) => status === 'pass').length;
 const seeded = seedResults.filter(({ status }) => status === 'pass').length;
 const report = { reference: 'D2 default layout', passed, total: results.length, results };
+if (sourceTrials) report.implementation = 'source seed trials';
 if (values['explicit-seeds']) {
   report.explicitSeeds = { passed: seeded, total: seedResults.length, results: seedResults };
 }
@@ -123,7 +130,9 @@ async function compareConfiguredSeed(source, measured, seed) {
   try {
     const graph = JSON.parse(measured);
     const request = JSON.stringify({ graph, seeds: [seed], maxConcurrency: 1 });
-    rustCapture = run(rust, ['--layout-configured'], request);
+    rustCapture = sourceTrials
+      ? JSON.stringify(readSourceLayout(measured, seed))
+      : run(rust, ['--layout-configured'], request);
     actual = geometry(JSON.parse(rustCapture));
   } catch (error) {
     return { status: 'rust-seed-error', detail: diagnostic(error) };
@@ -137,11 +146,23 @@ async function compareConfiguredSeed(source, measured, seed) {
   await writeFile(rustPath, rustCapture);
   try {
     const expectedSvg = run(ferrigura, ['paint', source, goPath]);
-    const actualSvg = run(ferrigura, ['paint', source, rustPath]);
+    const actualSvg = run(ferrigura, [sourceTrials ? 'paint-source' : 'paint', source, rustPath]);
     return { status: actualSvg === expectedSvg ? 'pass' : 'seed-svg-mismatch' };
   } catch (error) {
     return { status: 'seed-paint-error', detail: diagnostic(error) };
   }
+}
+
+function readSourceLayout(measured, seed) {
+  const graph = JSON.parse(measured);
+  const input = seed === undefined ? { graph } : { graph, seeds: [seed], maxConcurrency: 1 };
+  return JSON.parse(run(rust, ['--source-seed-trials'], JSON.stringify(input))).layout;
+}
+
+async function paintSourceLayout(source, layout) {
+  const path = join(temp, 'source-trial.json');
+  await writeFile(path, JSON.stringify(layout));
+  return run(ferrigura, ['paint-source', source, path]);
 }
 
 function compareCompoundSeeds(measured) {
