@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { observeSourceTest } from './source-go-observation.mjs';
 
@@ -57,11 +58,26 @@ function atEnd(source, insertion) {
   return source.slice(0, closing) + '\n' + insertion + source.slice(closing);
 }
 
+const rawLines = ['TestLineGroupingMatchesMaps', 'TestReserveNodesKeepsLookups'];
 const go = await observeSourceTest(checkout, {
   observer: 'trace-source-ovg-storage-test.go.txt',
   packageName: 'routing',
-  testPattern: `^(${Object.keys(hooks).join('|')})$`,
+  testPattern: `^(${[...Object.keys(hooks), ...rawLines].join('|')})$`,
   sourceHooks: {
+    'ovg_lines_test.go'(source) {
+      const split = source.indexOf('func TestReserveNodesKeepsLookups(');
+      assert(split > 0);
+      const group = after(source.slice(0, split), 'random := rand.New(rand.NewSource(23))',
+        '\tdigest := uint64(14695981039346656037)');
+      const grouped = after(group, 'gotH, gotV := counted.groupLines(eligible)',
+        '\t\thashSourceOVGLines(&digest, eligible, gotH, gotV)');
+      const reserve = after(source.slice(split), 'random := rand.New(rand.NewSource(31))',
+        '\tdigest := uint64(14695981039346656037)');
+      const reserved = replace(reserve, 'ovg.reserveNodes(1 + random.Intn(50))',
+        'additions := 1 + random.Intn(50)\n\t\tovg.reserveNodes(additions)\n\t\thashSourceOVGReserve(&digest, ovg, probes, additions)');
+      return atEnd(grouped, '\tobserveSourceOVGStorageDigest("lines", 500, digest)') +
+        atEnd(reserved, '\tobserveSourceOVGStorageDigest("reserve", 200, digest)');
+    },
     'ovg_test.go'(source) {
       for (const [name, hook] of Object.entries(hooks)) {
         const start = source.indexOf(`func ${name}(`);
@@ -76,7 +92,7 @@ const go = await observeSourceTest(checkout, {
 });
 const rust = execFileSync(
   resolve(nativeTests),
-  ['ovg::tests::storage', 'route_component::tests::visibility', '--nocapture', '--test-threads=1'],
+  ['ovg::tests::storage', 'route_component::tests::visibility', 'raw_ovg_lines_match_source_maps', '--nocapture', '--test-threads=1'],
   { encoding: 'utf8', timeout: 60_000 },
 ).split('\n');
 
@@ -84,6 +100,7 @@ const prefix = 'TALA_OVG_STORAGE ';
 const observations = (lines) => lines.filter((line) => line.includes(prefix))
   .map((line) => line.slice(line.indexOf(prefix) + prefix.length)).sort();
 const expected = observations(go);
-assert.equal(expected.length, Object.keys(hooks).length);
+assert.equal(expected.length, Object.keys(hooks).length + rawLines.length);
+if (process.env.TALA_OVG_STORAGE_RECEIPT) writeFileSync(process.env.TALA_OVG_STORAGE_RECEIPT, JSON.stringify(expected));
 assert.deepEqual(observations(rust), expected);
 console.log(`Matched ${expected.length} pinned Go visibility storage, bounds, and routing cases.`);

@@ -2579,6 +2579,12 @@
   "internal/routing/port_order_test.go#TestPortIndexDoesNotDependOnMapOrder": [
     "layout_graph::source_views::route_stage::ovg::intersections::port_order_tests::source_ovg_port_index_orders_owners_and_axis_work_across_fresh_maps"
   ],
+  "internal/routing/ovg_lines_test.go#TestLineGroupingMatchesMaps": [
+    "layout_graph::source_views::route_stage::ovg::connection_sweep::raw_line_tests::raw_ovg_lines_match_source_maps_for_signed_zero_and_nan"
+  ],
+  "internal/routing/ovg_lines_test.go#TestReserveNodesKeepsLookups": [
+    "layout_graph::source_views::route_stage::ovg::connection_sweep::raw_line_tests::raw_ovg_lines_match_source_maps_after_vertex_reservation"
+  ],
   "internal/routing/ovg_node_test.go#TestAdjacent": [
     "ovg_seed::upstream_tests::visibility_link_resolves_the_other_endpoint_from_either_node"
   ],

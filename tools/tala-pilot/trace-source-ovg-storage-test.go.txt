@@ -62,3 +62,53 @@ func observeOVGStorageRoute(name string, route []*OVGNode, cost float64) {
 	}
 	fmt.Printf("TALA_OVG_STORAGE %s %016x %s\n", name, math.Float64bits(cost), strings.Join(points, ";"))
 }
+
+func sourceOVGStorageHash(digest *uint64, value uint64) {
+	*digest = (*digest ^ value) * 1099511628211
+}
+
+func sourceOVGStorageFloat(value float64) uint64 {
+	if math.IsNaN(value) {
+		return 0x7ff8000000000000
+	}
+	return math.Float64bits(value)
+}
+
+func hashSourceOVGLines(digest *uint64, eligible []*OVGNode, horizontal, vertical *ovgLineGroups) {
+	slots := make(map[*OVGNode]int, len(eligible))
+	for slot, node := range eligible {
+		slots[node] = slot
+	}
+	sourceOVGStorageHash(digest, uint64(len(eligible)))
+	for _, groups := range []*ovgLineGroups{horizontal, vertical} {
+		sourceOVGStorageHash(digest, uint64(len(groups.positions)))
+		for line, position := range groups.positions {
+			sourceOVGStorageHash(digest, sourceOVGStorageFloat(position))
+			nodes := groups.line(line)
+			sourceOVGStorageHash(digest, uint64(len(nodes)))
+			for _, node := range nodes {
+				sourceOVGStorageHash(digest, uint64(slots[node]))
+			}
+		}
+	}
+}
+
+func hashSourceOVGReserve(digest *uint64, ovg *OVG, probes []geo.Point, additions int) {
+	slots := make(map[*OVGNode]int, len(ovg.Nodes))
+	sourceOVGStorageHash(digest, uint64(len(ovg.Nodes)))
+	for slot, node := range ovg.Nodes {
+		slots[node] = slot + 1
+		sourceOVGStorageHash(digest, sourceOVGStorageFloat(node.X))
+		sourceOVGStorageHash(digest, sourceOVGStorageFloat(node.Y))
+	}
+	sourceOVGStorageHash(digest, uint64(additions))
+	for _, probe := range probes {
+		sourceOVGStorageHash(digest, sourceOVGStorageFloat(probe.X))
+		sourceOVGStorageHash(digest, sourceOVGStorageFloat(probe.Y))
+		sourceOVGStorageHash(digest, uint64(slots[ovg.OccupiedPoints[probe]]))
+	}
+}
+
+func observeSourceOVGStorageDigest(name string, count int, digest uint64) {
+	fmt.Printf("TALA_OVG_STORAGE %s %d %016x\n", name, count, digest)
+}

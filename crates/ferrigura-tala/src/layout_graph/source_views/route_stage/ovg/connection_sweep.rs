@@ -16,6 +16,9 @@ use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::ovg_seed::point_key;
 use crate::{Error, Point};
 
+#[cfg(test)]
+mod raw_line_tests;
+
 pub(super) const TOP: u8 = 1;
 pub(super) const LEFT: u8 = 2;
 pub(super) const BOTTOM: u8 = 4;
