@@ -3,6 +3,8 @@
 
 use crate::layout_graph::{object_lookup_key, source_views::source_mul_add};
 
+mod calc;
+
 const MAX_NESTING: u8 = 32;
 
 pub(super) fn alpha(raw: &str) -> Option<u8> {
@@ -80,7 +82,7 @@ fn absolute(function: &str, mut input: Arguments<'_>) -> Option<f64> {
     if !input.take_separator(b",/") && !separated {
         return None;
     }
-    let alpha = fraction(input.value()?)?;
+    let alpha = fraction(input.value()?)?.clamp(0.0, 1.0);
     input.0.is_empty().then_some(alpha)
 }
 
@@ -101,8 +103,10 @@ fn relative(
     if !input.space() {
         return None;
     }
+    let mut clamp_alpha = !matches!(function, "rgb" | "rgba");
     if function == "color" {
         let space = input.value()?;
+        clamp_alpha = space != "srgb";
         channels = match space {
             "srgb" | "srgb-linear" => channels,
             "xyz-d50" | "xyz-d65" | "xyz" => ["x", "y", "z"],
@@ -113,29 +117,26 @@ fn relative(
 
     let components = input.components(false)?;
     for (axis, component) in components.into_iter().enumerate() {
-        if channels.contains(&component) || component == "alpha" {
+        if channels.contains(&component) {
             continue;
         }
-        if angle_channel(function, axis) && component.ends_with('%') {
+        let (_, percentage) = calc::component(component, origin)?;
+        if angle_channel(function, axis) && percentage {
             return None;
         }
-        // Relative components use the parser's scalar grammar.
-        fraction(component)?;
     }
     input.space();
-    if input.0.is_empty() {
-        return Some(origin);
+    let mut result = origin;
+    if !input.0.is_empty() {
+        if !input.take_separator(b"/") {
+            return None;
+        }
+        (result, _) = calc::component(input.value()?, origin)?;
+        input.space();
     }
-    if !input.take_separator(b"/") {
-        return None;
+    if clamp_alpha {
+        result = result.clamp(0.0, 1.0);
     }
-    let raw = input.value()?;
-    let result = if raw == "alpha" {
-        origin
-    } else {
-        fraction(raw)?
-    };
-    input.space();
     input.0.is_empty().then_some(result)
 }
 
@@ -195,7 +196,9 @@ struct Arguments<'a>(&'a str);
 
 impl<'a> Arguments<'a> {
     fn space(&mut self) -> bool {
-        let remaining = self.0.trim_start_matches(|c: char| c.is_ascii_whitespace());
+        let remaining = self
+            .0
+            .trim_start_matches(|c: char| c.is_ascii() && calc::is_space(c as u8));
         let consumed = self.0.len() != remaining.len();
         self.0 = remaining;
         consumed
@@ -242,9 +245,7 @@ impl<'a> Arguments<'a> {
             match byte {
                 b'(' => depth += 1,
                 b')' => depth = depth.saturating_sub(1),
-                byte if depth == 0
-                    && (byte.is_ascii_whitespace() || matches!(byte, b',' | b'/')) =>
-                {
+                byte if depth == 0 && (calc::is_space(byte) || matches!(byte, b',' | b'/')) => {
                     end = index;
                     break;
                 }

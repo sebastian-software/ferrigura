@@ -173,7 +173,7 @@ mod tests {
     fn authored_paints_match_the_source_alpha_bounds() {
         let cases = compare("TestPilotSourceCSSPaintAlpha");
         assert_eq!(cases.len(), 1);
-        assert!(cases[0].as_array().unwrap().len() > 40);
+        assert_eq!(cases[0].as_array().unwrap().len(), 87);
     }
 
     #[test]
