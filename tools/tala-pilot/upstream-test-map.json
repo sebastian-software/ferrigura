@@ -423,6 +423,9 @@
   "internal/engine/ovg_routing_integration_test.go#TestBuildOVGFromGraph": [
     "source_engine::pipeline_graph_proof::tests::ovg::source_pipeline_original_ovg_snapshots_match_all_goldens"
   ],
+  "internal/engine/pipeline_correctness_test.go#TestAllEdgesHaveCompleteRoutes": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::readiness::source_route_readiness_checks_original_empty_complete_partial_and_null_cases"
+  ],
   "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageCopiesRequestedSnapshotWithoutWireEncoding": [
     "source_engine::routing_snapshot_tests::source_routing_snapshot_copies_live_graph_without_wire_encoding"
   ],
@@ -1630,6 +1633,9 @@
   ],
   "internal/packing/correctness_test.go#TestPackRejectsDescendantEdgeInventoryMismatch": [
     "placement::routed_inventory::tests::rejects_mismatched_descendant_route_inventory"
+  ],
+  "internal/packing/correctness_test.go#TestPackRejectsMalformedRoute": [
+    "layout_graph::source_views::route_stage::graph::proof::tests::readiness::source_pack_rejects_original_single_and_null_routes_atomically"
   ],
   "internal/packing/correctness_test.go#TestPackRejectsPartiallyRoutedGraph": [
     "placement::routed_inventory::tests::rejects_partial_routes_without_moving_the_container"

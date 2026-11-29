@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MPL-2.0
+package engine
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type sourceRouteReadinessObserver struct{ called bool }
+
+func (observer *sourceRouteReadinessObserver) RoutingCompleted() { observer.called = true }
+
+func observeOriginalRouteReadiness(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"empty", "complete", "partial", "null"} {
+		graph := layoutgraph.NewGraph()
+		from := layoutgraph.NewNode(1, 10, 10)
+		to := layoutgraph.NewNode(2, 10, 10)
+		from.TopLeft = geo.NewPoint(0, 0)
+		to.TopLeft = geo.NewPoint(100, 0)
+		graph.AddNewNodeToContainer(nil, from)
+		graph.AddNewNodeToContainer(nil, to)
+		if name != "empty" {
+			graph.Connect(from, to).Points = geo.Route{geo.NewPoint(10, 5), geo.NewPoint(20, 5)}
+		}
+		if name == "partial" {
+			graph.Connect(from, to)
+		} else if name == "null" {
+			graph.Connect(from, to).Points = geo.Route{nil, geo.NewPoint(20, 5)}
+		}
+		observer := &sourceRouteReadinessObserver{}
+		complete, err := routing.RouteGraph(t.Context(), graph, routing.GraphRouteOptions{
+			RoutesPreviouslyCompleted: true,
+			CompletionObserver:        observer,
+		})
+		if !complete || observer.called != allEdgesHaveCompleteRoutes(graph.Edges) {
+			t.Fatalf("case %s: status %v, observer %v, error %v", name, complete, observer.called, err)
+		}
+		fmt.Printf("TALA_SOURCE_ROUTE_READINESS %s ready=%t error=%t\n", name, observer.called, err != nil)
+	}
+}

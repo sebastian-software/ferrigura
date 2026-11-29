@@ -70,8 +70,12 @@ impl GraphArena {
                 1 => return Err(Error::InvalidGraph),
                 _ => {}
             }
-            for _ in points {
+            let nulls = self.graph_json_metadata.null_route_points(slot);
+            for point in 0..points.len() {
                 step(work)?;
+                if nulls.is_some_and(|nulls| nulls.contains(&point)) {
+                    return Err(Error::InvalidGraph);
+                }
             }
             routed += 1;
             if root.is_some_and(|root| endpoints.contains(&root)) {
