@@ -10,7 +10,7 @@ use super::{ClusterId, GraphArena, SnapshotError, TreeId, ViewId};
 use crate::layout_graph::Arrangement;
 use crate::layout_graph::source_views::{
     Direction,
-    route_stage::{EdgeGeometryValues, EdgeMutation},
+    edge_snapshot::{EdgeGeometryValues, EdgeMutation},
 };
 use crate::limits::WorkGuard;
 use crate::{Error, Point};

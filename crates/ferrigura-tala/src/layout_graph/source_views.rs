@@ -32,6 +32,7 @@ pub use cluster_optimization::proof::{
 mod container_padding;
 mod decorations;
 mod dejitter;
+mod edge_snapshot;
 pub use dejitter::proof::{SourceDejitterScenario, source_dejitter_checkpoints};
 mod frame_fit;
 mod gap_normalization;
