@@ -730,6 +730,15 @@
   "internal/limits/work_test.go#TestWorkGuardRejectsInvalidOrExceededZeroLimit": [
     "limits::tests::work_guard_rejects_negative_and_exceeded_zero_limits"
   ],
+  "internal/loops/loops_test.go#TestEdgesInOrderPreservesEqualLabelOrder": [
+    "layout_graph::source_views::route_stage::route_loops::tests::source_loop_order_preserves_equal_label_order"
+  ],
+  "internal/loops/loops_test.go#TestEdgesInOrderPreservesNaNLabelTie": [
+    "layout_graph::source_views::route_stage::route_loops::tests::source_loop_order_preserves_nan_label_tie"
+  ],
+  "internal/loops/loops_test.go#TestEdgesInOrderPreservesOneSidedArrowOrder": [
+    "layout_graph::source_views::route_stage::route_loops::tests::source_loop_order_preserves_one_sided_arrow_order"
+  ],
   "internal/loops/loops_test.go#TestUpdateOffsetsAfterLastLoopIsReconnected": [
     "source_engine::preprocess::loops::tests::update_offsets_after_last_loop_is_reconnected"
   ],
@@ -1535,19 +1544,24 @@
     "ovg_seed::flat_search::hierarchy_corridors::fan::tests::guards_the_fan_strip_against_nodes_captions_routes_corners_and_capacity"
   ],
   "internal/routing/loop_router_correctness_test.go#TestRouteLoopsSupportsAllFourArrowCategories": [
-    "routing::upstream_tests::routes_all_four_raw_arrowhead_categories_on_distinct_corners"
+    "routing::upstream_tests::routes_all_four_raw_arrowhead_categories_on_distinct_corners",
+    "layout_graph::source_views::route_stage::route_loops::tests::source_loop_supports_four_one_sided_and_symmetric_arrow_categories"
   ],
   "internal/routing/loop_router_test.go#TestNoLoops": [
-    "routing::upstream_tests::an_ordinary_connector_is_not_a_self_loop"
+    "routing::upstream_tests::an_ordinary_connector_is_not_a_self_loop",
+    "layout_graph::source_views::route_stage::route_loops::tests::source_loop_ignores_an_ordinary_incident_edge"
   ],
   "internal/routing/loop_router_test.go#TestRouteLoop": [
-    "routing::upstream_tests::rectangular_loop_has_seven_visibility_vertices_and_quarter_ports"
+    "routing::upstream_tests::rectangular_loop_has_seven_visibility_vertices_and_quarter_ports",
+    "layout_graph::source_views::route_stage::route_loops::tests::source_loop_uses_detached_ports_between_two_identical_center_slots"
   ],
   "internal/routing/loop_router_test.go#TestRouteLoopsSortedByArea": [
-    "routing::upstream_tests::nest_larger_labeled_loops_after_smaller_loops_in_the_same_arrowhead_class"
+    "routing::upstream_tests::nest_larger_labeled_loops_after_smaller_loops_in_the_same_arrowhead_class",
+    "layout_graph::source_views::route_stage::route_loops::tests::source_loop_nests_larger_labels_after_smaller_routes"
   ],
   "internal/routing/loop_router_test.go#TestRouteLoopsWithDifferentArrowheads": [
-    "routing::upstream_tests::rectangle_loop_arrowhead_categories_get_the_reference_port_pairs"
+    "routing::upstream_tests::rectangle_loop_arrowhead_categories_get_the_reference_port_pairs",
+    "layout_graph::source_views::route_stage::route_loops::tests::source_loop_pairs_follow_arrow_categories"
   ],
   "internal/routing/nudge_channels_test.go#TestChannelAdmissionBoundary": [
     "ovg_seed::flat_search::nudge_channels::tests::channel_input_admission_exactly_matches_the_go_size_boundary"
