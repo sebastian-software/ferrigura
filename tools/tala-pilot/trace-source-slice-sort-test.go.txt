@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func emitFerriguraSliceSort(trial int, order []int) {
+	encoded, err := json.Marshal(order)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("FERRIGURA_SLICE_SORT %d %s\n", trial, encoded)
+}

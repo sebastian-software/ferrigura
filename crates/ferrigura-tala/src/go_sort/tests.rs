@@ -47,3 +47,33 @@ fn route_sort_matches_go_equal_coordinate_permutations() {
     println!("TALA route sort {digest:016x}");
     assert_eq!(digest, 0x4f17_b250_643f_2dcb);
 }
+
+#[test]
+fn source_slice_sort_preserves_every_tie_nan_and_signed_zero_permutation() {
+    let mut rng = crate::go_rand::GoRand::new(5);
+    for trial in 0..2000 {
+        let count = rng.int31n(80);
+        let mut items = (0..count)
+            .map(|id| {
+                let key = match rng.int31n(10) {
+                    0 => f64::NAN,
+                    1 => -0.0,
+                    _ => f64::from(u32::try_from(rng.int31n(12)).unwrap()),
+                };
+                (key, id)
+            })
+            .collect::<Vec<_>>();
+        super::sort(&mut items, |(a, left), (b, right)| {
+            if trial % 2 != 0 && a == b {
+                left < right
+            } else {
+                a < b
+            }
+        });
+        let order = items.iter().map(|(_, id)| id).collect::<Vec<_>>();
+        println!(
+            "FERRIGURA_SLICE_SORT {trial} {}",
+            serde_json::to_string(&order).unwrap()
+        );
+    }
+}

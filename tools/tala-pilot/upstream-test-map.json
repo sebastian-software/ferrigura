@@ -1717,6 +1717,9 @@
   "internal/placement/candidate_movement_test.go#TestOptimizerCandidateMovementPreservesEveryResourceBoundary": [
     "layout_graph::source_views::optimizer_geometry::candidate_motion::tests::cached_candidate_movement_preserves_every_original_work_limit"
   ],
+  "internal/placement/sort_exact_test.go#TestSortSliceExactMatchesSortSlice": [
+    "go_sort::tests::source_slice_sort_preserves_every_tie_nan_and_signed_zero_permutation"
+  ],
   "internal/placement/place_ownership_test.go#TestPlaceCancellationRestoresExactPreexistingOwners": [
     "source_engine::placement_controller::ownership::cancellation_after_placement_owner_rewrite_restores_the_exact_prior_owners"
   ],
