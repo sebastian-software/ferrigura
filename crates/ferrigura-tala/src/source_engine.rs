@@ -134,6 +134,8 @@ pub use startup_proof::{StartupScenario, startup_checkpoint};
 mod route_reset;
 mod tree_captions;
 pub use tree_captions::{SourceTreeCaptionScenario, source_tree_caption_checkpoint};
+mod step_grouping;
+pub use step_grouping::{SourceStepGroupingScenario, source_step_grouping_checkpoint};
 
 /// Observes the measured graph immediately after the first Go pipeline stage.
 ///

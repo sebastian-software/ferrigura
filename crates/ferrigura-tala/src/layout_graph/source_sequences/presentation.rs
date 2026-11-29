@@ -168,6 +168,48 @@ impl StepPresentation {
     }
 }
 
+impl crate::layout_graph::source_views::GraphArena {
+    /// Reserves both possible facing overhangs between fixed horizontal
+    /// decorations on the explicitly connected steps.
+    pub(crate) fn source_step_decoration_gap(&self, from: usize, to: usize) -> f64 {
+        let decorations = |node: usize| {
+            let raw = &self.ordered_graph.nodes[node];
+            let step = StepPresentation::from_layout(raw, &self.node_state[node]);
+            let body = Box {
+                x: 0.0,
+                y: 0.0,
+                width: raw.width,
+                height: raw.height,
+            };
+            step.decorations(node, body)
+        };
+        let a = &self.ordered_graph.nodes[from];
+        let b = &self.ordered_graph.nodes[to];
+        let from = decorations(from);
+        let to = decorations(to);
+        let mut gap = 0.0;
+        for left in from
+            .into_iter()
+            .flatten()
+            .filter(|decoration| !decoration.side.is_horizontal())
+        {
+            for right in to
+                .into_iter()
+                .flatten()
+                .filter(|decoration| decoration.side == left.side)
+            {
+                let left_facing = left.area.right() - a.width - right.area.x;
+                let right_facing = right.area.right() - b.width - left.area.x;
+                gap = go_max(
+                    gap,
+                    (go_max(left_facing, right_facing) + crate::labeling::PADDING).ceil(),
+                );
+            }
+        }
+        gap
+    }
+}
+
 fn outside_icon_size(body: Box) -> f64 {
     // The D2 exporter converts the shorter dimension to an integer first.
     let min = go_min(body.width, body.height).trunc();

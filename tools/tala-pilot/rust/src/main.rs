@@ -512,6 +512,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let capture = ferrigura_tala::source_engine::source_tree_caption_checkpoint(request)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-step-grouping") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_step_grouping_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-loop-clearance") => {
             let request = serde_json::from_reader(input)?;
             let capture = ferrigura_tala::source_engine::loop_clearance_checkpoint(request)?;

@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"slices"
+	"strconv"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/grouping"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
+	"github.com/d2lang/d2/lib/color"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotStepPacket map[string]any
+
+var pilotStepGraphs = map[*d2graph.Graph]pilotStepPacket{}
+
+func init() {
+	pilotStepTranslationRecorder = pilotObserveStepTranslation
+	pilotStepCompletionRecorder = pilotObserveStepCompletion
+}
+
+func pilotStepDirection(direction geo.Orientation) any {
+	switch direction {
+	case geo.Top:
+		return "Top"
+	case geo.Bottom:
+		return "Bottom"
+	case geo.Left:
+		return "Left"
+	case geo.Right:
+		return "Right"
+	default:
+		return nil
+	}
+}
+
+func pilotStepBits(value float64) string {
+	return fmt.Sprintf("%016x", math.Float64bits(value))
+}
+
+func pilotStepPoint(point *geo.Point) any {
+	if point == nil {
+		return nil
+	}
+	return [2]string{pilotStepBits(point.X), pilotStepBits(point.Y)}
+}
+
+func pilotStepValue(scalar *d2graph.Scalar) any {
+	if scalar == nil {
+		return nil
+	}
+	return scalar.Value
+}
+
+func pilotStepOpacity(scalar *d2graph.Scalar) any {
+	if scalar == nil {
+		return nil
+	}
+	v, err := strconv.ParseFloat(scalar.Value, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return pilotStepPacket{"kind": "invalid"}
+	}
+	return pilotStepPacket{"kind": "parsed", "value": v}
+}
+
+func pilotStepStrokeWidth(scalar *d2graph.Scalar) any {
+	if scalar == nil {
+		return nil
+	}
+	w, err := strconv.Atoi(scalar.Value)
+	if err != nil {
+		return nil
+	}
+	return pilotStepPacket{"integer": w, "tweenOffset": scalar.TweenOffset}
+}
+
+func pilotStepPaint(scalar *d2graph.Scalar) any {
+	if scalar == nil {
+		return pilotStepPacket{"kind": "opaqueDefault"}
+	}
+	if color.IsGradient(scalar.Value) {
+		gradient, err := color.ParseGradient(scalar.Value)
+		if err != nil {
+			return pilotStepPacket{"kind": "invalidGradient"}
+		}
+		values := []int{}
+		for _, stop := range gradient.ColorStops {
+			alpha := 255
+			if c, ok := color.ParseRGBA(stop.Color); ok {
+				alpha = int(c.A)
+			}
+			values = append(values, alpha)
+		}
+		return pilotStepPacket{"kind": "gradient", "value": values}
+	}
+	if c, ok := color.ParseRGBA(scalar.Value); ok {
+		return pilotStepPacket{"kind": "solid", "value": c.A}
+	}
+	return pilotStepPacket{"kind": "opaqueDefault"}
+}
+
+func pilotStepLabel(l *layoutgraph.Label) any {
+	if l == nil {
+		return nil
+	}
+	return pilotStepPacket{"text": l.Text, "width": l.Width, "height": l.Height}
+}
+
+type pilotStepAuthor struct {
+	object *d2graph.Object
+	order  int
+}
+
+func pilotStepInput(source *d2graph.Graph, graph *layoutgraph.Graph, bindings translation) pilotStepPacket {
+	nodes := map[*layoutgraph.Node]int{}
+	edges := map[*layoutgraph.Edge]int{}
+	authors := map[layoutgraph.EntityID]pilotStepAuthor{}
+	for i, node := range graph.Nodes {
+		nodes[node] = i
+	}
+	for i, edge := range graph.Edges {
+		edges[edge] = i
+	}
+	for i, object := range source.Objects {
+		authors[bindings.objectIDs[object]] = pilotStepAuthor{object, i + 1}
+	}
+	roots := []int{}
+	for _, node := range graph.Containers[nil] {
+		roots = append(roots, nodes[node])
+	}
+	nodeRows, edgeRows := []pilotStepPacket{}, []pilotStepPacket{}
+	placements, connectors := []pilotStepPacket{}, []pilotStepPacket{}
+	for _, node := range graph.Nodes {
+		author := authors[node.ID]
+		object := author.object
+		if object == nil {
+			panic("missing authored step binding")
+		}
+		children, incidence := []int{}, []int{}
+		for _, child := range graph.Containers[node] {
+			children = append(children, nodes[child])
+		}
+		for _, edge := range node.Edges {
+			incidence = append(incidence, edges[edge])
+		}
+		var parent, caption, icon any
+		if node.Container != nil {
+			parent = nodes[node.Container]
+		}
+		if node.Label != nil {
+			caption = node.Label.Position
+		}
+		if node.Icon != nil {
+			icon = node.Icon.Position
+		}
+		nodeRows = append(nodeRows, pilotStepPacket{
+			"id": node.ID, "inputIndex": nodes[node], "absoluteId": object.AbsID(), "parent": parent,
+			"children": children, "incidentEdges": incidence, "direction": pilotStepDirection(graph.Direction(node)),
+			"shape": "Square", "width": node.Width, "height": node.Height, "label": pilotStepLabel(node.Label),
+			"desiredWidth": node.DesiredWidth, "desiredHeight": node.DesiredHeight, "fixedTopLeft": node.FixedTopLeft,
+			"packingDecoration": pilotStepPacket{"is3d": node.Is3D, "isMultiple": node.IsMultiple},
+		})
+		raw := pilotStepPacket{
+			"step": node.IsSequenceStep(), "order": author.order, "zIndex": object.ZIndex, "hasIcon": object.Icon != nil,
+			"opacity": pilotStepOpacity(object.Style.Opacity), "fill": pilotStepPaint(object.Style.Fill),
+			"stroke": pilotStepPaint(object.Style.Stroke), "strokeWidth": pilotStepStrokeWidth(object.Style.StrokeWidth),
+			"fillPattern": pilotStepValue(object.Style.FillPattern),
+		}
+		placements = append(placements, pilotStepPacket{
+			"authored": raw, "shape": node.ShapeType(), "caption": caption, "icon": icon, "font": node.FontSize,
+			"forceHierarchy": node.ForceHierarchy,
+		})
+	}
+	for index, edge := range graph.Edges {
+		object := source.Edges[index]
+		ends, texts := [2]any{}, [2]any{}
+		for i, l := range [2]*layoutgraph.Label{edge.SourceArrowheadLabel, edge.TargetArrowheadLabel} {
+			if l != nil {
+				ends[i], texts[i] = [2]float64{l.Width, l.Height}, l.Text
+			}
+		}
+		baseWidth, baseHeight, _ := edge.LabelMinDimensions(object.LabelDimensions.Width, object.LabelDimensions.Height)
+		edgeRows = append(edgeRows, pilotStepPacket{
+			"id": edge.ID, "absoluteId": object.AbsID(), "from": nodes[edge.From], "to": nodes[edge.To],
+			"sourceArrow": edge.HasSourceArrow(), "targetArrow": edge.HasTargetArrow(), "reversedForLayout": edge.ReversedForLayout,
+			"minWidth": baseWidth, "minHeight": baseHeight, "label": pilotStepLabel(edge.Label),
+			"isCurve": edge.IsCurve, "borderRadius": pilotStepValue(object.Style.BorderRadius),
+		})
+		raw := pilotStepPacket{
+			"tooltip": object.Tooltip != nil, "link": object.Link != nil, "icon": object.Icon != nil,
+			"classes": len(object.Classes) != 0, "arrowheadAttributes": [2]bool{object.SrcArrowhead != nil, object.DstArrowhead != nil},
+			"zIndex": object.ZIndex, "styled": edge.Style != (layoutgraph.EdgeStyle{}),
+			"opacity": pilotStepOpacity(object.Style.Opacity), "stroke": pilotStepValue(object.Style.Stroke),
+		}
+		appearance := pilotStepPacket{
+			"opacity": pilotStepValue(object.Style.Opacity), "stroke": pilotStepValue(object.Style.Stroke),
+			"strokeWidth": pilotStepValue(object.Style.StrokeWidth), "strokeDash": pilotStepValue(object.Style.StrokeDash),
+			"animated": pilotStepValue(object.Style.Animated),
+		}
+		connectors = append(connectors, pilotStepPacket{
+			"authored": raw, "arrows": [2]string{string(edge.SourceArrowhead), string(edge.TargetArrowhead)},
+			"appearances": appearance, "captionHasFill": edge.Style.Fill != nil && edge.Style.Fill.Value != "",
+			"endpointSize": ends, "endpointText": texts, "columns": [2]*int{edge.FromTableColumnIndex, edge.ToTableColumnIndex},
+		})
+	}
+	theme := pilotStepPacket{}
+	if source.Theme != nil {
+		theme["containerDots"] = source.Theme.SpecialRules.ContainerDots
+		theme["allPaper"] = source.Theme.SpecialRules.AllPaper
+	}
+	topology := pilotStepPacket{"direction": pilotStepDirection(graph.Direction(nil)), "nodes": nodeRows, "edges": edgeRows, "roots": roots}
+	return pilotStepPacket{"graph": topology, "placements": placements, "connectors": connectors, "theme": theme, "seed": 1}
+}
+
+func pilotStepTranslation(graph *layoutgraph.Graph) pilotStepPacket {
+	nodes, edges := []pilotStepPacket{}, []pilotStepPacket{}
+	for _, node := range graph.Nodes {
+		var paint any
+		if p := node.StepPaint; p != nil {
+			paint = pilotStepPacket{"order": p.Order, "zIndex": p.ZIndex, "opaque": p.Opaque}
+		}
+		nodes = append(nodes, pilotStepPacket{"id": node.ID, "invisible": node.IsInvisible, "paint": paint})
+	}
+	for _, edge := range graph.Edges {
+		edges = append(edges, pilotStepPacket{
+			"id": edge.ID, "keepExplicit": edge.KeepExplicit, "invisible": edge.IsInvisible,
+			"styled":  edge.Style != (layoutgraph.EdgeStyle{}),
+			"minimum": [2]string{pilotStepBits(float64(edge.MinWidth)), pilotStepBits(float64(edge.MinHeight))},
+		})
+	}
+	return pilotStepPacket{"nodes": nodes, "edges": edges}
+}
+
+func pilotStepGeometry(graph *layoutgraph.Graph) pilotStepPacket {
+	nodes, edges := []pilotStepPacket{}, []pilotStepPacket{}
+	for _, node := range graph.Nodes {
+		var caption, icon any
+		if node.Label != nil {
+			caption = node.Label.Position
+		}
+		if node.Icon != nil {
+			icon = node.Icon.Position
+		}
+		nodes = append(nodes, pilotStepPacket{
+			"id": node.ID, "point": pilotStepPoint(node.TopLeft), "dimensions": [2]string{pilotStepBits(node.Width), pilotStepBits(node.Height)},
+			"caption": caption, "icon": icon, "font": node.FontSize,
+		})
+	}
+	for _, edge := range graph.Edges {
+		points := []any{}
+		for _, point := range edge.Points {
+			points = append(points, pilotStepPoint(point))
+		}
+		edges = append(edges, pilotStepPacket{
+			"id": edge.ID, "endpoints": [2]layoutgraph.EntityID{edge.From.ID, edge.To.ID}, "points": points,
+		})
+	}
+	vessels := make([]*layoutgraph.Node, 0, len(graph.Sequences))
+	for vessel := range graph.Sequences {
+		vessels = append(vessels, vessel)
+	}
+	slices.SortFunc(vessels, func(a, b *layoutgraph.Node) int {
+		switch {
+		case a.ID < b.ID:
+			return -1
+		case a.ID > b.ID:
+			return 1
+		default:
+			return 0
+		}
+	})
+	sequences := [][]any{}
+	for _, vessel := range vessels {
+		members := []layoutgraph.EntityID{}
+		for _, node := range graph.Sequences[vessel].Nodes {
+			members = append(members, node.ID)
+		}
+		sequences = append(sequences, []any{vessel.ID, members})
+	}
+	return pilotStepPacket{"nodes": nodes, "edges": edges, "sequences": sequences}
+}
+
+func pilotObserveStepTranslation(source *d2graph.Graph, graph *layoutgraph.Graph, bindings translation) {
+	if !slices.ContainsFunc(graph.Nodes, (*layoutgraph.Node).IsSequenceStep) {
+		return
+	}
+	ctx := context.Background()
+	input := pilotStepInput(source, graph, bindings)
+	expected := pilotStepPacket{"translated": pilotStepTranslation(graph)}
+	working, err := layoutgraph.Clone(ctx, graph)
+	if err != nil {
+		panic(err)
+	}
+	placement.Prescale(working)
+	expected["prescaled"] = pilotStepGeometry(working)
+	if err := grouping.AddSequences(ctx, working, rand.New(rand.NewSource(1))); err != nil {
+		panic(err)
+	}
+	expected["grouped"] = pilotStepGeometry(working)
+	pilotStepGraphs[source] = pilotStepPacket{"replay": input, "expected": expected}
+}
+
+func pilotObserveStepCompletion(source *d2graph.Graph, best seedResult) {
+	observation := pilotStepGraphs[source]
+	if observation == nil {
+		return
+	}
+	delete(pilotStepGraphs, source)
+	expected := observation["expected"].(pilotStepPacket)
+	expected["completion"] = pilotStepGeometry(best.graph)
+	expected["completionError"] = nil
+	ids := make([]layoutgraph.EntityID, 0, len(best.sequenceEdges))
+	for id := range best.sequenceEdges {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	expected["consumed"] = ids
+	data, err := json.Marshal(observation)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_SOURCE_STEP_GROUPING %s\n", data)
+}

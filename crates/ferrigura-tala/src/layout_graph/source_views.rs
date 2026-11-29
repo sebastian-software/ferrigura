@@ -112,6 +112,10 @@ pub use align::proof::{SourceAlignScenario, source_align_checkpoints};
 mod ancestry;
 mod balance_symmetry;
 mod branch_slots;
+mod step_adapter;
+pub(crate) use step_adapter::{
+    AuthoredStepEdge, AuthoredStepNode, StepOpacity, StepPaintAlpha, StepStrokeWidth, StepTheme,
+};
 mod centered_branches;
 mod tree_caption_tile;
 pub use balance_symmetry::{BalanceSymmetryScenario, balance_symmetry_checkpoints};
