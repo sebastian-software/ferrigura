@@ -110,10 +110,11 @@ impl SizedMoveScratch {
                 .incident_edges
                 .len() as f64;
         if input.must_improve {
+            sweep.charge_scoring(work)?;
             let known = memo
                 .as_mut()
                 .map_or_else(CandidateScore::default, |memo| memo.lookup(original));
-            let baseline = sweep.edge_length(known, None, cancellation, work)?;
+            let baseline = sweep.edge_length(known, None, cancellation)?;
             let extra = sweep.score_geometry(known, cancellation)?;
             if let Some(memo) = &mut memo {
                 memo.store(original, full_score(baseline, extra));
@@ -140,6 +141,7 @@ impl SizedMoveScratch {
                 {
                     self.trial_changed |= sweep.position()? != original;
                 }
+                sweep.charge_scoring(work)?;
                 let at_original = point == original;
                 let need_full =
                     leaf && at_original && current.is_none_or(|value| value.full.is_none());
@@ -148,7 +150,7 @@ impl SizedMoveScratch {
                 let known = memo
                     .as_mut()
                     .map_or_else(CandidateScore::default, |memo| memo.lookup(location));
-                let edge_length = sweep.edge_length(known, bound, cancellation, work)?;
+                let edge_length = sweep.edge_length(known, bound, cancellation)?;
                 let discarded = above_score(edge_length, [symmetry_cost, least]);
                 if let Some(memo) = &mut memo {
                     let level = if discarded && !need_full {
@@ -322,21 +324,26 @@ impl Sweep<'_, '_> {
         Ok(())
     }
 
+    fn charge_scoring(
+        &self,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<(), GuardedOptimizerError> {
+        Ok(self.arena.charge_optimizer_scoring(
+            self.input.node,
+            self.input
+                .abductions
+                .map_or(0, <[SourceEdgeAbduction]>::len),
+            true,
+            work,
+        )?)
+    }
+
     fn edge_length(
         &mut self,
         known: CandidateScore,
         bound: Option<[f64; 2]>,
         cancellation: Cancellation<'_>,
-        work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<f64, GuardedOptimizerError> {
-        let node = self.input.node;
-        let abductions = self.input.abductions;
-        self.arena.charge_optimizer_scoring(
-            node,
-            abductions.map_or(0, <[SourceEdgeAbduction]>::len),
-            true,
-            work,
-        )?;
         if known.level >= ScoreLevel::EdgeLength
             || (known.level == ScoreLevel::LowerBound
                 && bound.is_some_and(|bound| above_score(known.length, bound)))
