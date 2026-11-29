@@ -120,7 +120,7 @@ pub use placement_axes::proof::{SourcePlacementAxesScenario, source_placement_ax
 mod placement_controller;
 pub use ordinary_seed::{
     OrdinarySeedScenario, compact_seed_checkpoint, ordinary_seed_checkpoint,
-    source_seed_trials_checkpoint,
+    source_fixed_layout_checkpoint, source_seed_trials_checkpoint,
 };
 pub(crate) mod placement_hierarchy;
 mod swap;

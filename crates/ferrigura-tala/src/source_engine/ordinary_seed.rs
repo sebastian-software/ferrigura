@@ -21,6 +21,9 @@ use crate::seed_selection::{
 };
 use crate::{Error, Graph, Options};
 
+mod fixed_layout_proof;
+pub use fixed_layout_proof::source_fixed_layout_checkpoint;
+
 pub(super) struct SourceSeed {
     pub(super) workspace: SourceStartup,
     pub(super) consumed_sequence_edges: HashSet<i64>,

@@ -141,6 +141,9 @@
   "decoration_clearance_test.go#TestFusedStepCaptionsUseEmptySpaceWithinFrame": [
     "layout_graph::source_views::root_polish::proof::source_fused_step_captions_use_empty_space_within_frame"
   ],
+  "fixed_hierarchy_test.go#TestLayoutKeepsForcedHierarchyWithUnrelatedFixedNode": [
+    "source_engine::ordinary_seed::fixed_layout_proof::tests::layout_keeps_forced_hierarchy_with_unrelated_fixed_node"
+  ],
   "handoffs_test.go#TestHandoffFallbacks": [
     "source_engine::handoffs::tests::source_handoffs_falls_back_for_constrained_or_ambiguous_connections"
   ],

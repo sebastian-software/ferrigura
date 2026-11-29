@@ -37,7 +37,19 @@ try {
   const actual = JSON.parse(execFileSync(resolve(rust), ['--source-fixed-hierarchy'], { ...options, input: '' }));
   const byName = rows => Object.fromEntries(rows.map(row => [row.name, row.stages]));
   assert.equal(captured.length, 3);
-  if (oracle) await writeFile(resolve(oracle), JSON.stringify({ captured, actual }));
   assert.deepEqual(byName(actual), byName(captured));
   console.log('All seven fixed-hierarchy snapshots match stock Go positions, rank ownership and adjacency.');
+
+  const topLevel = 'd2layouts/d2talalayout';
+  const probe = join(scratch, 'fixed_layout_test.go');
+  await copyFile(new URL('trace-source-fixed-layout-test.go.txt', import.meta.url), probe);
+  const overlay = join(scratch, 'fixed_layout.json');
+  await writeFile(overlay, JSON.stringify({ Replace: { [join(root, topLevel, 'pilot_fixed_layout_test.go')]: probe } }));
+  const full = execFileSync('go', ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^(TestPilotFixedLayout|TestLayoutKeepsForcedHierarchyWithUnrelatedFixedNode)$', '-v', `./${topLevel}`], goOptions);
+  const prefix = 'TALA_FIXED_LAYOUT ';
+  const goLayout = JSON.parse(full.split('\n').find(line => line.startsWith(prefix)).slice(prefix.length));
+  const rustLayout = JSON.parse(execFileSync(resolve(rust), ['--source-fixed-layout'], { ...options, input: '' }));
+  if (oracle) await writeFile(resolve(oracle), JSON.stringify({ captured, actual, goLayout, rustLayout }));
+  assert.deepEqual(rustLayout, goLayout);
+  console.log('The selected fixed hierarchy matches all nine stock Go node boxes and seven routes.');
 } finally { await rm(scratch, { recursive: true, force: true }); }
