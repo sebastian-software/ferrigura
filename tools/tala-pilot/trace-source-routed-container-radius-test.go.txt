@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package packing
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2target"
+)
+
+func emitFerriguraRoutedContainerRadius() {
+	fmt.Printf("FERRIGURA_ROUTED_CONTAINER_RADIUS %016x\n", math.Float64bits(float64(d2target.BaseConnection().BorderRadius)))
+}

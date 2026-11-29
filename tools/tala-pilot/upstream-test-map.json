@@ -1724,6 +1724,9 @@
   "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxRejectsSelfLoops": [
     "placement::routed_container::tests::rejects_a_loop_owned_by_the_frame"
   ],
+  "internal/packing/routed_container_test.go#TestRoutedContainerDefaultEdgeBorderRadiusMatchesRenderer": [
+    "placement::routed_container::tests::routed_container_uses_the_original_renderer_default_border_radius"
+  ],
   "internal/packing/routed_container_test.go#TestRoutedContainerSegmentStaysInsideShrink": [
     "placement::routed_container::tests::segment_stays_inside_shrink"
   ],

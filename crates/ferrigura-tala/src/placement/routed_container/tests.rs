@@ -305,3 +305,15 @@ fn rejects_a_translation_for_a_fixed_frame() {
         BoxDecision::KeepOriginal
     );
 }
+
+#[test]
+fn routed_container_uses_the_original_renderer_default_border_radius() {
+    let inherited = border_radius(None).unwrap();
+    assert_eq!(inherited, 10.0);
+    assert_eq!(border_radius(Some("10")), Some(inherited));
+    assert_eq!(border_radius(Some("0")), Some(0.0));
+    println!(
+        "FERRIGURA_ROUTED_CONTAINER_RADIUS {:016x}",
+        inherited.to_bits()
+    );
+}
