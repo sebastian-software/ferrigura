@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package layoutgraph
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+func emitFerriguraDescendantWalk(seed int64, start *Node, nodes []*Node, work int64) {
+	var startID EntityID
+	if start != nil {
+		startID = start.ID
+	}
+	ids := make([]string, 0, len(nodes))
+	for _, node := range nodes {
+		ids = append(ids, strconv.FormatInt(int64(node.ID), 10))
+	}
+	fmt.Printf("FERRIGURA_DESCENDANT_WALK %d %d %d:%s\n", seed, startID, work, strings.Join(ids, ","))
+}

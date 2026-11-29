@@ -240,3 +240,6 @@ impl GraphArena {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;
