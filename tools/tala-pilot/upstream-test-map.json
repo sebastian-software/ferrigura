@@ -1763,6 +1763,9 @@
   "internal/placement/gap_noop_replay_test.go#TestGapNormalizationNoopReplayMatchesBaseline": [
     "layout_graph::source_views::gap_normalization::stage::tests::source_replay::source_gap_replay_matches_the_original_baseline_geometries_and_work"
   ],
+  "internal/placement/optimizer_unoccupied_test.go#TestSwapSearchAfterMoveMatchesFresh": [
+    "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::sized_move::sized_swap::source_swap_search_after_move_matches_pinned_fresh"
+  ],
   "internal/placement/optimizer_work_test.go#TestOptimizerDoesOverlapMatchesStepped": [
     "layout_graph::source_views::optimizer_geometry::tests::overlap_work::source_optimizer_overlap_matches_stepped_at_every_original_limit"
   ],

@@ -74,3 +74,28 @@ func observeSizedMove(t *testing.T, trial int, counted bool, optim *sizedOptimiz
 	}
 	fmt.Printf("TALA_SOURCE_SIZED_MOVE %s\n", data)
 }
+func observeSizedSwap(t *testing.T, trial int, fast bool, optim *sizedOptimizer, moved bool, moveStatus string, moveWork uint64, swapStatus string, candidate *layoutgraph.Node, reused bool, work uint64) {
+	t.Helper()
+	positions := make([]string, 0, len(optim.g.Nodes))
+	for _, n := range optim.g.Nodes {
+		positions = append(positions, sizedMovePoint(n.TopLeft))
+	}
+	row := struct {
+		Trial      int      `json:"trial"`
+		Fast       bool     `json:"fast"`
+		Moved      bool     `json:"moved"`
+		MoveStatus string   `json:"moveStatus"`
+		MoveWork   uint64   `json:"moveWork"`
+		SwapStatus string   `json:"swapStatus"`
+		Candidate  int64    `json:"candidate"`
+		Reused     bool     `json:"reused"`
+		Work       uint64   `json:"work"`
+		NextRandom string   `json:"nextRandom"`
+		Positions  []string `json:"positions"`
+	}{trial, fast, moved, moveStatus, moveWork, swapStatus, int64(candidate.IDValue()), reused, work, fmt.Sprint(optim.randGenerator.Int63()), positions}
+	data, err := json.Marshal(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_SIZED_SWAP %s\n", data)
+}

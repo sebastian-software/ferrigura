@@ -10,6 +10,8 @@ use crate::{
     quality::Box as Obstacle,
 };
 
+mod sized_swap;
+
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MoveReceipt {
@@ -109,16 +111,7 @@ struct MoveFixture {
 impl MoveFixture {
     fn new(trial: usize) -> Self {
         let mut rng = GoRand::new((1000 + trial) as i64);
-        let cell = [5.0, 10.0, 20.0][rng.int31n(3)];
-        let len = 2 + rng.int31n(14);
-        let mut graph = spacing_graph(&mut rng, len, cell);
-        for state in &mut graph.node_state {
-            state
-                .top_left
-                .get_or_insert_with(|| random_point(&mut rng, 50, 10.0, -150.0));
-        }
-        let node = rng.int31n(len);
-        let original = graph.node_state[node].top_left.unwrap();
+        let (graph, node, original, cell) = positioned_fixture(&mut rng, 14);
         let floor = (rng.int31n(4) == 0).then(|| random_point(&mut rng, 30, 10.0, -200.0));
         let mut obstacles = Vec::new();
         if rng.int31n(3) == 0 {
@@ -171,11 +164,7 @@ impl MoveFixture {
     }
 
     fn run(mut self, trial: usize, counted: bool) -> MoveReceipt {
-        let view = self.graph.root();
-        let mut index = OptimizerSpatialIndex::default();
-        index
-            .rebuild(&self.graph, view, &mut work(MAX_OPTIMIZATION_WORK_UNITS))
-            .unwrap();
+        let mut index = self.index();
         let mut work = work(self.limit);
         let before = positions(&self.graph);
         let search = self
@@ -187,28 +176,9 @@ impl MoveFixture {
             Some(Err(ref error)) => (status_of(error, true), 0),
         };
         let search_work = work.used();
-        let mut movement = SizedMoveScratch::default();
-        movement.force_stepped = !counted;
         let (status, moved, exact, score) = match search {
             Some(Err(_)) => (search_status, false, false, None),
-            Some(Ok(_)) | None => match movement
-                .move_best(
-                    &mut self.graph,
-                    &mut index,
-                    SizedMoveRequest {
-                        view,
-                        node: self.node,
-                        abductions: None,
-                        obstacles: &self.obstacles,
-                        fixed_origin: self.floor,
-                        must_improve: self.must_improve,
-                    },
-                    &self.candidates,
-                    Cancellation::None.into(),
-                    &mut work,
-                )
-                .map_err(GuardedOptimizerError::into_layout_error)
-            {
+            Some(Ok(_)) | None => match self.move_best(&mut index, counted, &mut work) {
                 Ok(SizedMoveOutcome {
                     moved,
                     exact,
@@ -239,6 +209,46 @@ impl MoveFixture {
         }
     }
 
+    fn index(&self) -> OptimizerSpatialIndex {
+        let mut index = OptimizerSpatialIndex::default();
+        index
+            .rebuild(
+                &self.graph,
+                self.graph.root(),
+                &mut work(MAX_OPTIMIZATION_WORK_UNITS),
+            )
+            .unwrap();
+        index
+    }
+
+    fn move_best(
+        &mut self,
+        index: &mut OptimizerSpatialIndex,
+        counted: bool,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<SizedMoveOutcome, Error> {
+        let mut movement = SizedMoveScratch::default();
+        movement.force_stepped = !counted;
+        let view = self.graph.root();
+        movement
+            .move_best(
+                &mut self.graph,
+                index,
+                SizedMoveRequest {
+                    view,
+                    node: self.node,
+                    abductions: None,
+                    obstacles: &self.obstacles,
+                    fixed_origin: self.floor,
+                    must_improve: self.must_improve,
+                },
+                &self.candidates,
+                Cancellation::None.into(),
+                work,
+            )
+            .map_err(GuardedOptimizerError::into_layout_error)
+    }
+
     fn search(
         &self,
         index: &mut OptimizerSpatialIndex,
@@ -266,6 +276,20 @@ impl MoveFixture {
                 .ok_or(Error::UnsupportedGraph)
         }
     }
+}
+
+fn positioned_fixture(rng: &mut GoRand, maximum: usize) -> (GraphArena, usize, Point, f64) {
+    let cell = [5.0, 10.0, 20.0][rng.int31n(3)];
+    let len = 2 + rng.int31n(maximum);
+    let mut graph = spacing_graph(rng, len, cell);
+    for state in &mut graph.node_state {
+        state
+            .top_left
+            .get_or_insert_with(|| random_point(rng, 50, 10.0, -150.0));
+    }
+    let node = rng.int31n(len);
+    let original = graph.node_state[node].top_left.unwrap();
+    (graph, node, original, cell)
 }
 
 fn status_of(error: &Error, search: bool) -> &'static str {
