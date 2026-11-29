@@ -1114,8 +1114,26 @@
   "internal/layoutgraph/clone_internal_test.go#TestCloneRejectsGroupingVesselKeyMismatch": [
     "layout_graph::source_views::clone::tests::clone_rejects_cluster_and_sequence_vessel_key_mismatch"
   ],
+  "internal/layoutgraph/clone_parity_test.go#TestCloneAcceptsInactiveGroupingVesselHubSpokes": [
+    "layout_graph::source_views::clone::tests::parity::source_clone_accepts_exact_inactive_vessel_hub_spokes"
+  ],
+  "internal/layoutgraph/clone_parity_test.go#TestCloneKeepsInactiveVesselsDetached": [
+    "layout_graph::source_views::clone::tests::parity::source_clone_keeps_inactive_grouping_vessels_detached"
+  ],
+  "internal/layoutgraph/clone_parity_test.go#TestCloneMatchesGraphJSONProjection": [
+    "layout_graph::source_views::clone::tests::parity::source_clone_matches_graph_json_projection"
+  ],
   "internal/layoutgraph/clone_parity_test.go#TestCloneObservesCancellationDuringCopy": [
     "layout_graph::source_views::clone::tests::clone_observes_cancellation_inside_the_bounded_copy"
+  ],
+  "internal/layoutgraph/clone_parity_test.go#TestCloneOwnsIndependentGraphState": [
+    "layout_graph::source_views::clone::tests::parity::source_clone_owns_independent_projected_graph_state"
+  ],
+  "internal/layoutgraph/clone_parity_test.go#TestCloneRejectsContainerChildAndHubSpokeAliases": [
+    "layout_graph::source_views::clone::tests::parity::source_clone_rejects_container_children_and_hub_spokes_with_aliases"
+  ],
+  "internal/layoutgraph/clone_parity_test.go#TestCloneRejectsDistinctAuxiliaryRecordsWithReusedIDs": [
+    "layout_graph::source_views::clone::tests::parity::source_clone_rejects_distinct_auxiliary_records_and_ownership_aliases"
   ],
   "internal/layoutgraph/clone_parity_test.go#TestCloneRejectsNilContext": [
     "layout_graph::source_views::clone::tests::clone_rejects_missing_context"

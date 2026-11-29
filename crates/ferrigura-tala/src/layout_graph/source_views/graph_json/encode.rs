@@ -289,7 +289,14 @@ impl<'a> Serializer<'a, '_, '_> {
             let children = containers.get(&container).map_or(&[][..], Vec::as_slice);
             output.containers.insert(
                 self.node_id(container),
-                self.write_members(children, "container")?,
+                self.write_members(children, |this, node| {
+                    let owner =
+                        container.map_or_else(|| "nil".into(), |slot| this.debug_node_id(slot));
+                    (
+                        this.debug_node_id(node),
+                        format!("a child of {owner} in g.Containers"),
+                    )
+                })?,
             );
         }
         Ok(())
@@ -313,7 +320,12 @@ impl<'a> Serializer<'a, '_, '_> {
             output.clusters.insert(
                 id,
                 wire::Cluster {
-                    nodes: self.write_members(&cluster.nodes, "cluster")?,
+                    nodes: self.write_members(&cluster.nodes, |this, node| {
+                        (
+                            this.debug_node_id(node),
+                            format!("in cluster {} in g.Clusters", this.debug_node_id(vessel)),
+                        )
+                    })?,
                     arrangement: arrangement(cluster.arrangement, 0),
                     desired_arrangement: arrangement(cluster.desired_arrangement, 1),
                     container: self.node_id(cluster.container),
@@ -331,7 +343,12 @@ impl<'a> Serializer<'a, '_, '_> {
             output.sequences.insert(
                 id,
                 wire::Sequence {
-                    nodes: self.write_members(&sequence.nodes, "sequence")?,
+                    nodes: self.write_members(&sequence.nodes, |this, node| {
+                        (
+                            this.node_id(Some(node)).to_string(),
+                            format!("in sequence {id} in g.Sequences"),
+                        )
+                    })?,
                     container: self.node_id(sequence.container),
                     edge_abductions: self.abductions(&sequence.abductions)?,
                 },
@@ -341,17 +358,30 @@ impl<'a> Serializer<'a, '_, '_> {
         Ok(())
     }
 
-    fn write_members(&mut self, members: &[usize], kind: &str) -> Result<Vec<wire::Id>, Error> {
+    fn debug_node_id(&self, slot: usize) -> String {
+        let node = &self.arena.ordered_graph.nodes[slot];
+        if !node.absolute_id.is_empty() {
+            node.absolute_id.clone()
+        } else {
+            node.id.to_string()
+        }
+    }
+
+    fn write_members(
+        &mut self,
+        members: &[usize],
+        describe: impl Fn(&Self, usize) -> (String, String),
+    ) -> Result<Vec<wire::Id>, Error> {
         let mut refs = Vec::with_capacity(members.len());
         for &node in members {
             self.work.step()?;
-            let id = self.node_id(Some(node));
             if !self.serialized_nodes.contains(&node) {
+                let (node, relation) = describe(self, node);
                 return Err(Error::invalid(format!(
-                    "error while serializing: node {id} is missing from g.Nodes but is referenced by {kind}"
+                    "error while serializing: node {node} is missing from g.Nodes but is {relation}"
                 )));
             }
-            refs.push(id);
+            refs.push(self.node_id(Some(node)));
         }
         Ok(refs)
     }
@@ -362,7 +392,12 @@ impl<'a> Serializer<'a, '_, '_> {
             self.work.step()?;
             output.hubs.insert(
                 self.node_id(Some(hub)),
-                self.write_members(&hubs[&hub], "hub")?,
+                self.write_members(&hubs[&hub], |this, node| {
+                    (
+                        this.debug_node_id(node),
+                        format!("a spoke of {} in g.Hubs", this.debug_node_id(hub)),
+                    )
+                })?,
             );
         }
         Ok(())
@@ -411,6 +446,7 @@ impl<'a> Serializer<'a, '_, '_> {
                 Error::invalid("cannot serialize a tree with a nil sentinel edge")
             })?;
             let sentinel_edge = self.edge(sentinel_edge)?;
+            // NewTree preserves Go's zero-value TopLeft until an orientation is assigned.
             let orientation = tree.orientation.map_or_else(
                 || {
                     self.arena
@@ -418,7 +454,7 @@ impl<'a> Serializer<'a, '_, '_> {
                         .tree_orientations
                         .get(&current.id.0)
                         .copied()
-                        .unwrap_or(8)
+                        .unwrap_or(0)
                 },
                 wire::orientation_num,
             );

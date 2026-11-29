@@ -439,3 +439,5 @@ fn clone_preserves_raw_route_appearance_and_endpoint_caption_text() {
     cloned.edge_route_metadata.remove(&0);
     assert_eq!(cloned.source_edge_stroke_width(0), Some(9));
 }
+
+mod parity;

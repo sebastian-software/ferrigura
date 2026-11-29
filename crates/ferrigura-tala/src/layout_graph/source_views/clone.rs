@@ -18,22 +18,71 @@ pub(crate) enum CloneError {
     Work(WorkError),
     ReservedNode,
     DuplicateNode(i64),
+    AuxiliaryNodeId(&'static str, i64),
     MissingNode(i64),
     DuplicateEdgeRecord(i64),
     DuplicateEdgeId(i64),
     VesselKey(&'static str),
+    SelfContainingGroup(&'static str, i64),
     SequenceSteps,
     GroupAbduction(i64),
     ContainerRows,
     ContainerChild,
     HubSpoke,
     TreeSentinel,
-    TreeNode(i64),
+    TreeSentinelId(i64),
+    TreeNodeRepeatsAuxiliary(i64),
+    DuplicateTreeOwner(i64),
 }
 
 impl From<WorkError> for CloneError {
     fn from(error: WorkError) -> Self {
         Self::Work(error)
+    }
+}
+
+impl std::fmt::Display for CloneError {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Work(error) => error.fmt(out),
+            Self::AuxiliaryNodeId(relation, id) => {
+                write!(
+                    out,
+                    "cannot clone {relation}: distinct node record reuses ID {id}"
+                )
+            }
+            Self::SelfContainingGroup(kind, id) => {
+                write!(
+                    out,
+                    "cannot clone {kind} {id} because it cannot contain itself"
+                )
+            }
+            Self::TreeSentinelId(id) => {
+                write!(
+                    out,
+                    "cannot clone tree sentinel edge: distinct edge record reuses ID {id}"
+                )
+            }
+            Self::TreeNodeRepeatsAuxiliary(id) => {
+                write!(
+                    out,
+                    "cannot clone tree node {id} because it repeats a non-top-level node record"
+                )
+            }
+            Self::DuplicateTreeOwner(id) => {
+                write!(
+                    out,
+                    "cannot clone tree node {id} with more than one tree owner"
+                )
+            }
+            Self::ContainerChild => {
+                out.write_str("cannot clone container child: exact node record is not available")
+            }
+            Self::HubSpoke => out.write_str(
+                "cannot clone hub spoke: exact node record is not included in the graph",
+            ),
+            error => write!(out, "{error:?}"),
+        }
     }
 }
 
@@ -170,7 +219,14 @@ impl CloneProjection<'_> {
             if record.vessel != Some(vessel) {
                 return Err(CloneError::VesselKey("cluster"));
             }
-            let vessel = self.auxiliary_node(vessel, true)?;
+            let id = self.source.ordered_graph.nodes[vessel].id;
+            if record
+                .container
+                .is_some_and(|parent| self.source.ordered_graph.nodes[parent].id == id)
+            {
+                return Err(CloneError::SelfContainingGroup("cluster", id));
+            }
+            let vessel = self.auxiliary_node(vessel, true, "cluster vessel")?;
             self.target.node_state[vessel].is_cluster_vessel = true;
             let nodes = self.resolve_members(&record.nodes, work)?;
             let cluster = ClusterId(self.target.cluster_records.len());
@@ -209,16 +265,17 @@ impl CloneProjection<'_> {
             if record.vessel != Some(vessel) {
                 return Err(CloneError::VesselKey("sequence"));
             }
-            if record.container.is_some_and(|parent| {
-                self.source.ordered_graph.nodes[parent].id
-                    == self.source.ordered_graph.nodes[vessel].id
-            }) {
-                return Err(CloneError::VesselKey("sequence container"));
+            let id = self.source.ordered_graph.nodes[vessel].id;
+            if record
+                .container
+                .is_some_and(|parent| self.source.ordered_graph.nodes[parent].id == id)
+            {
+                return Err(CloneError::SelfContainingGroup("sequence", id));
             }
             if record.nodes.len() < 2 {
                 return Err(CloneError::SequenceSteps);
             }
-            let vessel = self.auxiliary_node(vessel, true)?;
+            let vessel = self.auxiliary_node(vessel, true, "sequence vessel")?;
             let container = record
                 .container
                 .map(|node| self.resolve(node, work))
@@ -381,13 +438,18 @@ impl CloneProjection<'_> {
         if self.nodes.contains_key(&id) {
             return Err(CloneError::DuplicateNode(id));
         }
-        self.auxiliary_node(node, false)?;
+        self.auxiliary_node(node, false, "node")?;
         self.top_level.push(node);
         self.top_level_ids.insert(id);
         Ok(())
     }
 
-    fn auxiliary_node(&mut self, source: usize, detached: bool) -> Result<usize, CloneError> {
+    fn auxiliary_node(
+        &mut self,
+        source: usize,
+        detached: bool,
+        relation: &'static str,
+    ) -> Result<usize, CloneError> {
         let mut record = self.source.ordered_graph.nodes[source].clone();
         if record.id == 0 {
             return Err(CloneError::ReservedNode);
@@ -396,7 +458,7 @@ impl CloneProjection<'_> {
             return if original == source {
                 Ok(cloned)
             } else {
-                Err(CloneError::DuplicateNode(record.id))
+                Err(CloneError::AuxiliaryNodeId(relation, record.id))
             };
         }
         let cloned = self.target.ordered_graph.nodes.len();
@@ -621,17 +683,26 @@ impl CloneProjection<'_> {
         let record = &self.source.tree_records[source.0];
         let sentinel = record.sentinel_edge.ok_or(CloneError::TreeSentinel)?;
         let id = self.source.ordered_graph.nodes[record.node].id;
-        if !owned.insert(id) || self.is_exact(record.node) && !self.top_level_ids.contains(&id) {
-            return Err(CloneError::TreeNode(id));
+        if !owned.insert(id) {
+            return Err(CloneError::DuplicateTreeOwner(id));
         }
         let previously_present = self.is_exact(record.node);
-        let node = self.auxiliary_node(record.node, false)?;
+        if previously_present && !self.top_level_ids.contains(&id) {
+            return Err(CloneError::TreeNodeRepeatsAuxiliary(id));
+        }
+        let node = self.auxiliary_node(record.node, false, "tree node")?;
         if !previously_present {
             self.detached_trees.push(record.node);
         }
         let sentinel = match self.edges.get(&sentinel) {
             Some(&edge) => edge,
-            None => self.copy_edge(sentinel, work)?,
+            None => {
+                let id = self.source.ordered_graph.edges[sentinel].id;
+                if id != 0 && self.edge_slots_by_id.contains_key(&id) {
+                    return Err(CloneError::TreeSentinelId(id));
+                }
+                self.copy_edge(sentinel, work)?
+            }
         };
         let tree = TreeId(self.target.tree_records.len());
         self.target.tree_records.push(TreeView {
