@@ -215,6 +215,10 @@ fn source_positioned_routing_caps_selection_before_preflight_allocation() {
 fn source_positioned_routing_checks_selection_length_before_building_inventory() {
     let mut arena = positioned_pair();
     let root = arena.root();
+    // Both sides must start with the same reusable preflight buffers.
+    arena
+        .validate_source_view(root, Cancellation::None, "RouteEdges")
+        .unwrap();
     let budget = allocation_counter::measure(|| {
         assert!(
             arena
