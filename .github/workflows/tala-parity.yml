@@ -435,6 +435,7 @@ jobs:
             | jq -r 'select(.reason == "compiler-artifact" and .target.name == "ferrigura_tala" and .profile.test and .executable).executable')
           test -x "$probe"
           node tools/tala-pilot/check-source-transaction-resource.mjs .tala-reference "$probe"
+          node tools/tala-pilot/check-source-transaction-semantics.mjs .tala-reference "$probe"
           node tools/tala-pilot/check-source-sizeless-optimizer.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala "$probe"
           node tools/tala-pilot/check-source-score-sweep.mjs \
