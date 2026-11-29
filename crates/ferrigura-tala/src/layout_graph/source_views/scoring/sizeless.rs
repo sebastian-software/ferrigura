@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/placementcost/{edge_length,geometry,axis}.go.
 
 use super::super::overlap::{Facing, Side};
-use super::{GraphArena, SourceEdgeLengthOptions, source_mul_add};
+use super::{GraphArena, SourceEdgeLengthOptions, routes::box_distance, source_mul_add};
 use crate::Point;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
@@ -114,13 +114,19 @@ impl GraphArena {
 
         let state = &self.node_state[node];
         if !state.nears.is_empty() {
-            let origin = get_origin(node);
+            let point_box = |point: Point| Box {
+                x: point.x,
+                y: point.y,
+                width: 0.0,
+                height: 0.0,
+            };
+            let origin = point_box(get_origin(node));
             let mut nearest = f64::INFINITY;
             for (index, &near) in state.nears.iter().enumerate() {
                 poll.at(index)?;
                 let distance = self.node_state[near]
                     .top_left
-                    .map_or(0.0, |point| point_distance(origin, point));
+                    .map_or(0.0, |point| box_distance(origin, point_box(point)));
                 nearest = go_min(nearest, distance);
             }
             total += nearest;

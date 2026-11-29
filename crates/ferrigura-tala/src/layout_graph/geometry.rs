@@ -370,18 +370,29 @@ pub(crate) fn segment_intersects_box(
 
 // Rust's min/max ignore a single NaN. Go propagates it unless the selected
 // infinity dominates the comparison. Its zero ties preserve the ordered signs.
-// Go's non-ARM64 math extrema canonicalize a NaN with payload bit 0 set.
-const GO_EXTREMUM_NAN: f64 = if cfg!(target_arch = "aarch64") {
-    f64::NAN
-} else {
-    f64::from_bits(0x7ff8_0000_0000_0001)
-};
+const GO_MATH_NAN: f64 = f64::from_bits(0x7ff8_0000_0000_0001);
+
+fn go_extremum_nan(first: f64, second: f64) -> f64 {
+    if cfg!(target_arch = "aarch64") {
+        // Go's FMIN/FMAX receives the second argument as its first operand.
+        // Signaling NaNs take precedence and are quieted, retaining their bits.
+        const QUIET: u64 = 1 << 51;
+        let operands = [second, first];
+        let value = operands
+            .into_iter()
+            .find(|value| value.is_nan() && value.to_bits() & QUIET == 0)
+            .unwrap_or_else(|| if second.is_nan() { second } else { first });
+        f64::from_bits(value.to_bits() | QUIET)
+    } else {
+        GO_MATH_NAN
+    }
+}
 
 pub(crate) fn go_min(a: f64, b: f64) -> f64 {
     if a == f64::NEG_INFINITY || b == f64::NEG_INFINITY {
         f64::NEG_INFINITY
     } else if a.is_nan() || b.is_nan() {
-        GO_EXTREMUM_NAN
+        go_extremum_nan(a, b)
     } else if a == 0.0 && b == 0.0 {
         f64::from_bits(a.to_bits() | b.to_bits())
     } else {
@@ -393,7 +404,7 @@ pub(crate) fn go_max(a: f64, b: f64) -> f64 {
     if a == f64::INFINITY || b == f64::INFINITY {
         f64::INFINITY
     } else if a.is_nan() || b.is_nan() {
-        GO_EXTREMUM_NAN
+        go_extremum_nan(a, b)
     } else if a == 0.0 && b == 0.0 {
         f64::from_bits(a.to_bits() & b.to_bits())
     } else {
@@ -411,7 +422,7 @@ pub(crate) fn source_hypot(x: f64, y: f64) -> f64 {
         return f64::INFINITY;
     }
     if x.is_nan() || y.is_nan() {
-        return f64::NAN;
+        return GO_MATH_NAN;
     }
     let (major, minor) = if x < y { (y, x) } else { (x, y) };
     if major == 0.0 {

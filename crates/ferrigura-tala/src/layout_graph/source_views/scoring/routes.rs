@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/{edge_length,obstruction_bounds}.go.
 
+use std::cmp::Ordering;
+
 use super::{GraphArena, ViewId, ancestry::ScoringAncestry, source_mul_add};
 use crate::Point;
 use crate::layout_graph::geometry::{go_max, go_min, interval_gap, segment_intersects_box};
@@ -112,7 +114,7 @@ impl EdgeRoute {
             }
         };
         let alternatives = (!diagonal && !grouped)
-            .then(|| AlternativeRoutes::new(a, b, centers, horizontal))
+            .then(|| AlternativeRoutes::new([a, b], centers, direction))
             .flatten();
         Self {
             straight,
@@ -187,7 +189,15 @@ impl EdgeRoute {
 }
 
 impl AlternativeRoutes {
-    fn new(a: Box, b: Box, [ac, bc]: [Point; 2], horizontal: bool) -> Option<Self> {
+    fn new(mut endpoints: [Box; 2], mut centers: [Point; 2], direction: i8) -> Option<Self> {
+        let horizontal = direction.abs() == 2;
+        // The source handles Bottom and Right with the corresponding opposite
+        // branch after swapping both endpoints.
+        if matches!(direction, 2 | 4) {
+            endpoints.swap(0, 1);
+            centers.swap(0, 1);
+        }
+        let [ac, bc] = centers;
         let bounds = |area: Box| {
             if horizontal {
                 [area.y, area.bottom()]
@@ -195,46 +205,51 @@ impl AlternativeRoutes {
                 [area.x, area.right()]
             }
         };
-        let [start_a, end_a] = bounds(a);
-        let [start_b, end_b] = bounds(b);
-        let starts_close = (start_a - start_b).abs() <= SIDE_EDGE_SPACING;
-        let ends_close = (end_a - end_b).abs() <= SIDE_EDGE_SPACING;
-        if starts_close && ends_close {
+        let [[start_a, end_a], [start_b, end_b]] = endpoints.map(bounds);
+        let start_delta = (start_a - start_b).abs();
+        let end_delta = (end_a - end_b).abs();
+        if !(start_delta > SIDE_EDGE_SPACING || end_delta > SIDE_EDGE_SPACING) {
             return None;
         }
         let low = go_min(start_a, start_b);
         let high = go_max(end_a, end_b);
-        let other_coordinate = |point: Point| if horizontal { point.x } else { point.y };
-        let at = |across, along| {
+        let at = |across, center: Point| {
             if horizontal {
                 Point {
-                    x: along,
+                    x: center.x,
                     y: across,
                 }
             } else {
                 Point {
                     x: across,
-                    y: along,
+                    y: center.y,
                 }
             }
         };
-        let path = |coordinate, center| {
-            let [vertical_line_start, vertical_line_end] =
-                [ac, bc].map(|point| at(coordinate, other_coordinate(point)));
-            [
-                [vertical_line_start, vertical_line_end],
-                [at(coordinate, other_coordinate(center)), center],
-            ]
+        let path = |side, order, inward_at_b| {
+            let a = at(side, ac);
+            let b = at(side, bc);
+            match order {
+                Some(Ordering::Less) => {
+                    let end = if inward_at_b { [b, bc] } else { [bc, b] };
+                    Some([[a, b], end])
+                }
+                Some(Ordering::Greater) => Some([[ac, a], [b, a]]),
+                _ => None,
+            }
         };
         let smaller_lane = source_mul_add((go_max(start_a, start_b) - low).abs(), 0.5, low);
         let larger_lane = source_mul_add(-(go_min(end_a, end_b) - high).abs(), 0.5, high);
+        let starts_close = start_delta <= SIDE_EDGE_SPACING;
         Some(Self {
             paths: [
-                (start_a != start_b)
-                    .then(|| path(smaller_lane, if start_a < start_b { bc } else { ac })),
-                (end_a != end_b).then(|| path(larger_lane, if end_a > end_b { bc } else { ac })),
+                path(smaller_lane, start_a.partial_cmp(&start_b), !horizontal),
+                path(larger_lane, end_b.partial_cmp(&end_a), false),
             ],
-            blocked: [starts_close, !starts_close && ends_close],
+            blocked: [
+                starts_close,
+                !starts_close && end_delta <= SIDE_EDGE_SPACING,
+            ],
         })
     }
 

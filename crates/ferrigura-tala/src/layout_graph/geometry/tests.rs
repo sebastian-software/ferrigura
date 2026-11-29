@@ -309,4 +309,18 @@ fn go_extrema_return_the_source_nan_payload_and_preserve_the_infinity_exceptions
     assert_eq!(go_max(1.0, f64::NAN).to_bits(), bits);
     assert_eq!(go_min(f64::NAN, f64::NEG_INFINITY), f64::NEG_INFINITY);
     assert_eq!(go_max(f64::INFINITY, f64::NAN), f64::INFINITY);
+    let marked = f64::from_bits(0x7ff8_0000_0000_0001);
+    let signaling = f64::from_bits(0x7ff0_0000_0000_0002);
+    let quiet = if cfg!(target_arch = "aarch64") {
+        0x7ff8_0000_0000_0002
+    } else {
+        0x7ff8_0000_0000_0001
+    };
+    for extremum in [go_min, go_max] {
+        assert_eq!(extremum(marked, f64::NAN).to_bits(), bits);
+        assert_eq!(extremum(f64::NAN, marked).to_bits(), marked.to_bits());
+        assert_eq!(extremum(signaling, marked).to_bits(), quiet);
+        assert_eq!(extremum(marked, signaling).to_bits(), quiet);
+    }
+    assert_eq!(source_hypot(1.0, f64::NAN).to_bits(), marked.to_bits());
 }

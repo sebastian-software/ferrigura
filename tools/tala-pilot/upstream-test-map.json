@@ -2155,6 +2155,9 @@
   "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedWorkerPanicIsSanitized": [
     "sizeless::refinement::session::tests::checked::workers::shared_worker_panics_preserve_only_the_source_invariant_marker"
   ],
+  "internal/placementcost/edge_length_inline_test.go#TestEvaluateNodeEdgeLengthMatchesReference": [
+    "layout_graph::source_views::scoring::remaining_tests::inline_reference::source_node_edge_length_inline_matches_original_runtime_cases"
+  ],
   "internal/placementcost/edge_length_inline_test.go#TestNodeEdgeLengthSweepScorerMatchesNodeEdgeLength": [
     "layout_graph::source_views::scoring::positioned::tests::positioned_sweep_keeps_source_scores_when_moving_a_frame_with_abducted_edges"
   ],
