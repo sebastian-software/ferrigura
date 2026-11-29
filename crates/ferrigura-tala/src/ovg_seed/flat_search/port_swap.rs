@@ -9,7 +9,9 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use crate::layout_graph::route_port::{PortSide as Side, is_l_shaped, is_s_shaped, s_to_l_bend};
+use crate::layout_graph::route_port::{
+    PortSide as Side, is_l_shaped, is_s_shaped, is_u_shaped, s_to_l_bend,
+};
 use crate::{Error, NodeGeometry, Point};
 
 use super::super::Bounds;
@@ -415,8 +417,6 @@ impl PortSwap<'_> {
         }
     }
 }
-
-pub(super) use crate::layout_graph::route_port::is_u_shaped;
 
 /// Applies both reference port swapping passes to rectangular routes.
 ///

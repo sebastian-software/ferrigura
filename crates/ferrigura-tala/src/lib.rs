@@ -46,6 +46,8 @@ pub mod route_output;
 mod routing;
 pub use positioned_routes::{PositionedLayout, PositionedRoute, PositionedRouteLabel};
 #[doc(hidden)]
+pub use routing::first_positioned_rectangle_loop;
+#[doc(hidden)]
 pub mod seed_selection;
 pub use seed_selection::{Options, PlanError, default_options};
 #[doc(hidden)]

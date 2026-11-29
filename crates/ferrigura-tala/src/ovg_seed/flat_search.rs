@@ -10,7 +10,6 @@
 use std::collections::HashSet;
 
 use crate::layout_graph::geometry;
-pub use crate::routing::first_positioned_rectangle_loop;
 use crate::{Error, NodeGeometry, Point};
 
 use super::search::{

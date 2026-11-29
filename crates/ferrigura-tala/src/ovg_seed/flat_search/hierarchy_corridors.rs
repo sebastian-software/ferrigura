@@ -10,10 +10,10 @@ use crate::{Error, NodeGeometry, Point};
 
 use super::detours::paint::{MARKER_PITCH, PaintObstacles};
 use super::nudge_channels::safety::{RouteObstacles, same_direction};
-use super::port_swap::is_u_shaped;
 use super::shortcut::geometry::candidate_safe;
 use super::shortcut::{EPSILON, INPUT_LIMIT, SPACING, length, orthogonal};
 use super::{PositionedText, Rectangle, step};
+use crate::layout_graph::route_port::is_u_shaped;
 
 #[derive(Clone, Copy)]
 pub(crate) struct HierarchyRouteNode {
