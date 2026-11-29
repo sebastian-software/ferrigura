@@ -257,7 +257,7 @@ pub fn quarter_turn_checkpoint(input: QuarterTurnScenario) -> Result<impl Serial
             trial.as_mut(),
             cancellation,
             &mut transactions,
-            Some(&mut |arena, view, axis, boundary| {
+            Some(&mut |arena: &GraphArena, view, axis, boundary| {
                 if arena.view(view).cell_size != 1.0 {
                     return Err(Error::InvalidGraph);
                 }

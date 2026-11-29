@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::{Error, GraphArena, ViewId, WorkError, WorkGuard, finish, step};
 use crate::ovg_seed::D2ShapeKind;
-use crate::placement::{packing_preserves_endpoint, packing_preserves_route, valid_packing_box};
+use crate::placement::routed_container::{preserves_endpoint, preserves_route, valid_box};
 use crate::quality::Box;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,8 +89,8 @@ impl GraphArena {
             )
             || body.packing_decoration.is_3d
             || body.packing_decoration.is_multiple
-            || !valid_packing_box(original)
-            || !valid_packing_box(proposed)
+            || !valid_box(original)
+            || !valid_box(proposed)
             || proposed.x < original.x
             || proposed.y < original.y
             || proposed.right() > original.right()
@@ -122,7 +122,7 @@ impl GraphArena {
                 return Ok(RoutedBox::Original);
             };
             step(work)?;
-            if !packing_preserves_endpoint(original, proposed, endpoint) {
+            if !preserves_endpoint(original, proposed, endpoint) {
                 return Ok(RoutedBox::Original);
             }
             if self.source_packing_descends_from(adjacent, Some(root), work)? {
@@ -154,7 +154,7 @@ impl GraphArena {
             step(work)?;
             let edge = &self.ordered_graph.edges[slot];
             let route = self.edge_routes.get(&slot).map_or(&[][..], Vec::as_slice);
-            if !packing_preserves_route(
+            if !preserves_route(
                 original,
                 proposed,
                 route,

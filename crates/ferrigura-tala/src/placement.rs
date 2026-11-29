@@ -12,16 +12,9 @@ use crate::layout_graph::geometry::LoopExtents;
 use crate::routing::loops_by_host;
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
-mod repack;
-mod routed_container;
-pub(crate) use routed_container::{
-    pack_compounds, preserves_endpoint as packing_preserves_endpoint,
-    preserves_route as packing_preserves_route, valid_box as valid_packing_box,
-};
+pub(crate) mod repack;
+pub(crate) mod routed_container;
 pub(crate) mod routed_inventory;
-
-pub(crate) use repack::{PackFrame, PackScope, repack_compound_scope};
-pub use repack::{repack_flat_components, repack_flat_routes};
 
 const COMPONENT_GAP: f64 = 20.0;
 #[cfg(test)]

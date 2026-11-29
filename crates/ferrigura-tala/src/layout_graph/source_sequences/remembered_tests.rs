@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::labeling::CaptionPosition;
-use crate::layout_graph::source_sequences::StepPaint;
+use crate::layout_graph::StepPaint;
 use crate::layout_graph::{Label, source_views::SequenceEdgeFacts};
 use serde_json::json;
 

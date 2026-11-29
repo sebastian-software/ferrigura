@@ -52,6 +52,8 @@ pub use projected_geometry::{
 };
 mod reachability;
 mod scope_order;
+mod step_paint;
+pub use step_paint::StepPaint;
 // Built in isolation until the source pipeline owns this view.
 #[allow(
     dead_code,

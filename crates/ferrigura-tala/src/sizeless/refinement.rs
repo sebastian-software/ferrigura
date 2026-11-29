@@ -28,7 +28,9 @@ use crate::layout_graph::{
     wrap_compound_frame,
 };
 use crate::limits::{Cancellation, scoring::ScoringPoll};
-use crate::placement::{PackFrame, PackScope, repack_compound_scope};
+use crate::placement::repack::{
+    PackFrame, PackScope, repack_compound_scope, repack_flat_components,
+};
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, Point, valid_dimension};
 
 mod axis;
@@ -121,7 +123,7 @@ pub(crate) fn refine_flat_component_for_trial(
         },
         |_, _| {},
     )?;
-    crate::placement::repack_flat_components(graph, &mut nodes, order.obstacles)?;
+    repack_flat_components(graph, &mut nodes, order.obstacles)?;
     pad(&mut nodes);
     Ok(nodes)
 }
@@ -148,7 +150,7 @@ pub fn refinement_snapshots(
             });
         },
     )?;
-    crate::placement::repack_flat_components(graph, &mut nodes, order.obstacles)?;
+    repack_flat_components(graph, &mut nodes, order.obstacles)?;
     snapshots.push(RefinementSnapshot {
         stage: Stage::BinPack,
         nodes: nodes.clone(),
@@ -240,7 +242,7 @@ pub(crate) fn refine_component(
     }
     observe(Stage::FinalAlignAxes, &pass.nodes);
     if topology.tree_members.is_some() {
-        crate::placement::repack_flat_components(graph, &mut pass.nodes, order.obstacles)?;
+        repack_flat_components(graph, &mut pass.nodes, order.obstacles)?;
         observe(Stage::BinPack, &pass.nodes);
     }
     Ok(pass.nodes)

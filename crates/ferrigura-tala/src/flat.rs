@@ -341,7 +341,7 @@ impl FlatWorkspace {
         let component = self.placement.master();
         let mut routed = self.placement.route(seed, &mut orientation)?;
         reorder_measured_duplicate_routes(component, &mut routed)?;
-        crate::sizeless::repack_flat_routes(
+        crate::placement::repack::repack_flat_routes(
             &component.graph,
             &mut routed,
             &component.obstacle_order,

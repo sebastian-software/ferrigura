@@ -6,8 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::{SourceStartup, pipeline::Stage, stages_through};
 use crate::layout_graph::Appearance;
 use crate::layout_graph::{
-    LayoutGraph,
-    source_sequences::StepPaint,
+    LayoutGraph, StepPaint,
     source_views::{
         AuthoredStepEdge, AuthoredStepNode, EdgeEndpointLabels, EdgeRouteMetadata, GraphArena,
         SourcePolishAuthored, StepTheme,

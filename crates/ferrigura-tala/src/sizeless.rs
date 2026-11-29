@@ -16,7 +16,7 @@ use crate::initialize::{
     near_distance, placement_adjacency, preferred_direction,
 };
 use crate::layout_graph::Arrangement;
-use crate::{Error, Graph};
+use crate::{Error, Graph, Layout, NodeGeometry};
 
 mod compaction;
 pub(crate) mod dejitter;
@@ -50,7 +50,31 @@ pub(crate) struct HerdFence {
     pub coordinate: f64,
 }
 
-pub use crate::placement::{combine_flat_components, repack_flat_components, repack_flat_routes};
+pub use crate::placement::combine_flat_components;
+
+/// Repack positioned components using the packing module.
+///
+/// # Errors
+/// Returns an error when the input geometry or packing work is invalid.
+pub fn repack_flat_components(
+    graph: &Graph,
+    bodies: &mut [NodeGeometry],
+    authored_order: &[usize],
+) -> Result<(), Error> {
+    crate::placement::repack::repack_flat_components(graph, bodies, authored_order)
+}
+
+/// Repack positioned components together with their completed routes.
+///
+/// # Errors
+/// Returns an error when the input routes or packing work is invalid.
+pub fn repack_flat_routes(
+    graph: &Graph,
+    layout: &mut Layout,
+    authored_order: &[usize],
+) -> Result<(), Error> {
+    crate::placement::repack::repack_flat_routes(graph, layout, authored_order)
+}
 
 pub(crate) use self::dejitter::dejitter_compound_routes_in_order;
 

@@ -7,21 +7,14 @@ use serde::{Deserialize, Serialize};
 use super::geometry::{StepBody, sequence_advance, step_width};
 use crate::Error;
 use crate::labeling::CaptionPosition;
-use crate::layout_graph::geometry::{go_max, go_min};
+use crate::layout_graph::{
+    StepPaint,
+    geometry::{go_max, go_min},
+};
 use crate::limits::{WorkError, WorkGuard};
 use crate::ovg_seed::{PortShape, step_wedge_width};
 use crate::quality::Box;
 use crate::quality::labels::overlaps;
-
-/// One step's export order, layering and fill opacity.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StepPaint {
-    pub order: i64,
-    #[serde(default)]
-    pub z_index: i64,
-    pub opaque: bool,
-}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

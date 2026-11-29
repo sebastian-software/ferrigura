@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use super::{GraphArena, SequenceEdgeFacts, ViewId, cluster_optimization::source_mul_add};
 use crate::Error;
-use crate::layout_graph::{geometry::go_max, source_sequences::StepPaint};
+use crate::layout_graph::{StepPaint, geometry::go_max};
 use crate::limits::Cancellation;
 use crate::ovg_seed::D2ShapeKind;
 

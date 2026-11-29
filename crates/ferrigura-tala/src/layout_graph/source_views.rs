@@ -10,7 +10,7 @@ use std::sync::{
 use serde::Deserialize;
 
 use super::Arrangement;
-use super::source_sequences::StepPaint;
+use super::StepPaint;
 use super::{Direction, LayoutEdge, LayoutGraph};
 use crate::{Point, layout_graph::Appearance, ovg_seed::D2ShapeKind, route_output::Anchor};
 

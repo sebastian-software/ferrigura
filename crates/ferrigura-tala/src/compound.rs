@@ -1260,7 +1260,7 @@ fn complete(
         edge.points = path;
     }
     if ranks.is_none() {
-        crate::placement::pack_compounds(graph, &mut layout)?;
+        crate::placement::routed_container::pack_compounds(graph, &mut layout)?;
     } else {
         let mut work = crate::limits::WorkGuard::new(
             crate::limits::Cancellation::None,

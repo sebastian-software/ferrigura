@@ -5,8 +5,9 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{StepPaint, add_sequences};
+use super::add_sequences;
 use crate::go_rand::GoRand;
+use crate::layout_graph::StepPaint;
 use crate::layout_graph::source_views::{
     ClusterId, ClusterView, GraphArena, SequenceEdgeFacts, SequenceId, SequenceView,
     SourceEdgeAbduction, ViewId,

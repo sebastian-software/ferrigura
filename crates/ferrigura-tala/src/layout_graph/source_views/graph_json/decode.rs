@@ -155,12 +155,10 @@ impl<'w, 'c> Decoder<'w, 'c> {
             source_shape_is_unset: true,
             invisible: node.is_invisible,
             force_hierarchy: node.force_hierarchy,
-            step_paint: node.step_paint.map(|paint| {
-                crate::layout_graph::source_sequences::StepPaint {
-                    order: paint.order,
-                    z_index: paint.z_index,
-                    opaque: paint.opaque,
-                }
+            step_paint: node.step_paint.map(|paint| crate::layout_graph::StepPaint {
+                order: paint.order,
+                z_index: paint.z_index,
+                opaque: paint.opaque,
             }),
             ..Default::default()
         });
