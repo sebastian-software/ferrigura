@@ -77,7 +77,7 @@ impl GraphArena {
                     && (record.from == other_record.from || record.to == other_record.to)
                     && arrows == other_arrows
                     && !self.source_has_route_captions(other)
-                    && self.line_styles_match(edge, other)
+                    && self.source_edge_styles_equivalent(edge, other)
             })
     }
 
@@ -90,7 +90,8 @@ impl GraphArena {
     ) -> bool {
         if self.source_has_route_captions(edge)
             || other_edges.iter().any(|&other| {
-                self.source_has_route_captions(other) || !self.line_styles_match(edge, other)
+                self.source_has_route_captions(other)
+                    || !self.source_edge_styles_equivalent(edge, other)
             })
         {
             return false;
@@ -136,7 +137,11 @@ impl GraphArena {
         [false, true].map(|reverse| self.port_arrowhead(Endpoint { edge, reverse }))
     }
 
-    fn line_styles_match(&self, first: usize, second: usize) -> bool {
+    pub(in crate::layout_graph::source_views) fn source_edge_styles_equivalent(
+        &self,
+        first: usize,
+        second: usize,
+    ) -> bool {
         use crate::ovg_seed::flat_search::Appearance;
         let fallback = Appearance::default();
         let appearance = |edge| {

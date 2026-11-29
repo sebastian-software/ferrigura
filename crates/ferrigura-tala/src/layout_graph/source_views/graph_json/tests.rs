@@ -353,3 +353,81 @@ fn serialized_style_equality_compares_values() {
     right.stroke.as_mut().unwrap().value = "red".into();
     assert_ne!(left, right);
 }
+
+#[test]
+fn source_edge_routing_styles_classify_every_owned_scalar() {
+    let value = || {
+        Some(wire::Scalar {
+            value: "field".into(),
+        })
+    };
+    // Keep the classification exhaustive when the owned wire schema changes.
+    let all_fields = wire::Style {
+        opacity: value(),
+        stroke: value(),
+        fill: value(),
+        fill_pattern: value(),
+        stroke_width: value(),
+        stroke_dash: value(),
+        border_radius: value(),
+        shadow: value(),
+        three_dee: value(),
+        multiple: value(),
+        font: value(),
+        font_size: value(),
+        font_color: value(),
+        animated: value(),
+        bold: value(),
+        italic: value(),
+        underline: value(),
+        filled: value(),
+        double_border: value(),
+        text_transform: value(),
+    };
+    let fields = serde_json::to_value(all_fields).unwrap();
+    assert_eq!(fields.as_object().unwrap().len(), STYLE_FIELDS.len());
+    for field in STYLE_FIELDS {
+        let left = serde_json::json!({field: {"value": "left"}});
+        let mut input = parse(BASIC);
+        input.edges[0].style = serde_json::from_value(left.clone()).unwrap();
+        input.edges[1].style =
+            serde_json::from_value(serde_json::json!({field: {"value": "right"}})).unwrap();
+        let different = deserialize(&input).source_edge_styles_equivalent(0, 1);
+        let affects_routing = matches!(
+            field,
+            "opacity" | "stroke" | "strokeWidth" | "strokeDash" | "animated"
+        );
+        assert_eq!(different, !affects_routing, "{field}");
+
+        input.edges[1].style = serde_json::from_value(left).unwrap();
+        let same = deserialize(&input).source_edge_styles_equivalent(0, 1);
+        assert!(same, "{field}");
+        println!(
+            "TALA_LAYOUTGRAPH_EDGE_STATE {}",
+            serde_json::json!([field, [different, same]])
+        );
+    }
+}
+
+#[test]
+fn source_node_and_edge_ids_have_architecture_independent_width() {
+    let mut input = parse(BASIC);
+    let node_id = (1_i64 << 40) + 1;
+    let edge_id = -(1_i64 << 40) + 1;
+    input.nodes[0].id = node_id;
+    input.containers.get_mut(&0).unwrap()[0] = node_id;
+    input.edges[0].from = node_id;
+    input.edges[0].id = edge_id;
+    input.edges[0].original_id = None;
+
+    let arena = cloned(&deserialize(&input));
+    let node = &arena.ordered_graph.nodes[0];
+    let edge = &arena.ordered_graph.edges[0];
+    assert_eq!((node.id, edge.id), (node_id, edge_id));
+    let widths = [size_of_val(&node.id), size_of_val(&edge.id)];
+    assert_eq!(widths, [8, 8]);
+    println!(
+        "TALA_LAYOUTGRAPH_EDGE_STATE {}",
+        serde_json::json!(["entity ID width", widths])
+    );
+}

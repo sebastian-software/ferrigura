@@ -16,6 +16,9 @@ use crate::layout_graph::source_views::{
 use crate::layout_graph::{Direction, LayoutNode, Shape};
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
+#[cfg(test)]
+mod edge_contract;
+
 enum SequenceStageError {
     Snapshot(SnapshotError),
     Mutation(Error),

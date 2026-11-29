@@ -12,6 +12,8 @@ use crate::layout_graph::{
 use crate::ovg_seed::D2ShapeKind;
 
 mod arena;
+#[cfg(test)]
+mod decoration_contract;
 mod loops;
 pub use loops::LoopScenario;
 
@@ -56,15 +58,23 @@ pub(crate) struct NodeContext {
 }
 
 impl Decorations {
+    fn fix_label_position(&mut self) {
+        self.label_fixed = true;
+    }
+
+    fn fix_icon_position(&mut self) {
+        self.icon_fixed = true;
+    }
+
     pub(crate) fn initialize(&mut self, node: &NodeContext) {
         if self.icon_position.is_some_and(|position| position != 0) {
-            self.icon_fixed = true;
+            self.fix_icon_position();
         }
         if let Some(position) = self.label_position.as_mut() {
             if *position == 0 {
                 *position = default_label_position(node.shape, node.is_container);
             } else {
-                self.label_fixed = true;
+                self.fix_label_position();
             }
         }
     }

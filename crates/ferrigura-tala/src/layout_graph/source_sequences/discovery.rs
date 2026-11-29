@@ -70,7 +70,7 @@ impl StepTransition {
         }
     }
 
-    fn points_to(self, node: usize) -> bool {
+    pub(super) fn points_to(self, node: usize) -> bool {
         self.from == node && self.source_arrow || self.to == node && self.target_arrow
     }
 }

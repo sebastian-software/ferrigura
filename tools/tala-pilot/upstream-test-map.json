@@ -1233,6 +1233,12 @@
   "internal/layoutgraph/edge_test.go#TestEdgeGetBoundingBox": [
     "layout_graph::source_views::combine::tests::edge_box_measures_empty_route_points_and_ordinary_caption"
   ],
+  "internal/layoutgraph/edge_test.go#TestEquivalentStylesClassifiesEveryOwnedStyleField": [
+    "layout_graph::source_views::graph_json::tests::source_edge_routing_styles_classify_every_owned_scalar"
+  ],
+  "internal/layoutgraph/edge_test.go#TestIsTargetedToSourceArrowEndpoint": [
+    "layout_graph::source_sequences::stage::edge_contract::source_edge_targets_only_the_source_arrow_endpoint"
+  ],
   "internal/layoutgraph/existing_overlaps_test.go#TestExistingOverlapRegressionCheckMatchesLegacyLoop": [
     "layout_graph::source_views::snapshot::placement_transaction::commit::overlap_regression_tests::source_existing_overlaps_batched_scan_matches_stepped_verdict_and_work"
   ],
@@ -1390,6 +1396,12 @@
   ],
   "internal/layoutgraph/stale_exception_test.go#TestStaleIndexDoesNotExceptCheckedContainer": [
     "layout_graph::source_views::snapshot::placement_transaction::semantics_tests::source_stale_exception_index_never_exempts_the_checked_container_itself"
+  ],
+  "internal/layoutgraph/state_test.go#TestEntityIDHasArchitectureIndependentWidth": [
+    "layout_graph::source_views::graph_json::tests::source_node_and_edge_ids_have_architecture_independent_width"
+  ],
+  "internal/layoutgraph/state_test.go#TestFixedLabelAndIconPositions": [
+    "source_engine::preprocess::decoration_contract::source_label_and_icon_positions_start_unfixed_and_can_be_fixed"
   ],
   "internal/layoutgraph/transaction_clear_test.go#TestTransactionClearDuringCommitKeepsRunningOperations": [
     "layout_graph::source_views::snapshot::placement_transaction::operations::tests::source_transaction_clear_during_commit_keeps_running_the_captured_list"
