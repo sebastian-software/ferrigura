@@ -1500,7 +1500,8 @@
     "balance::upstream_tests::evenly_distributes_only_when_an_integral_step_is_positive"
   ],
   "internal/routing/edge_postprocess_test.go#TestFixClusterEdgeBranchingChoosesLowestCostPoint": [
-    "ovg_seed::flat_search::cluster_branching::tests::fix_cluster_edge_branching_chooses_lowest_cost_point"
+    "ovg_seed::flat_search::cluster_branching::tests::fix_cluster_edge_branching_chooses_lowest_cost_point",
+    "layout_graph::source_views::route_stage::cluster_branching::tests::source_cluster_branching_chooses_lowest_cost_point"
   ],
   "internal/routing/edge_routing_stage_resource_test.go#TestEdgeRoutingSplitChargesEveryTopLevelNodeScan": [
     "layout_graph::source_views::route_stage::graph::proof::tests::source_edge_routing_split_charges_every_top_level_node_scan"

@@ -7,6 +7,7 @@ use super::{GraphArena, ViewId};
 use crate::Error;
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS};
 
+mod cluster_branching;
 mod cost;
 mod crosshatch;
 pub(crate) mod graph;
@@ -40,8 +41,8 @@ pub use ovg::hierarchy::proof::{
 pub use ovg::ports::proof::{SourceOvgPortsScenario, source_ovg_ports_checkpoints};
 pub(crate) use point_capacity::{go_grow_route_points, go_single_push_route_capacity};
 pub use proof::{
-    SourceRouteStageScenario, source_crosshatch_checkpoints, source_simplify_checkpoints,
-    source_straight_fallback_checkpoints, source_swap_checkpoints,
+    SourceRouteStageScenario, source_cluster_branching_checkpoints, source_crosshatch_checkpoints,
+    source_simplify_checkpoints, source_straight_fallback_checkpoints, source_swap_checkpoints,
 };
 pub use tunnels::proof::{SourceTunnelScenario, source_tunnel_checkpoints};
 

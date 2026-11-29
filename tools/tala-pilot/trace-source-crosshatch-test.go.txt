@@ -42,9 +42,11 @@ type sourceCrosshatchGraph struct {
 }
 
 type sourceCrosshatchGroup struct {
-	Vessel  int   `json:"vessel"`
-	Members []int `json:"members"`
-	Edges   []int `json:"edges"`
+	Vessel             int                            `json:"vessel"`
+	Members            []int                          `json:"members"`
+	Edges              []int                          `json:"edges"`
+	Arrangement        layoutgraph.ClusterArrangement `json:"arrangement,omitempty"`
+	DesiredArrangement layoutgraph.ClusterArrangement `json:"desiredArrangement,omitempty"`
 }
 
 type sourceAppearance struct {
@@ -228,7 +230,7 @@ func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context
 	for _, group := range input.Clusters {
 		vessel := nodes[group.Vessel]
 		vessel.SetClusterVessel(true)
-		cluster := &layoutgraph.Cluster{Vessel: vessel, Graph: graph}
+		cluster := &layoutgraph.Cluster{Vessel: vessel, Graph: graph, Arrangement: group.Arrangement, DesiredArrangement: group.DesiredArrangement}
 		for _, member := range group.Members {
 			nodes[member].Cluster = cluster
 			cluster.Nodes = append(cluster.Nodes, nodes[member])

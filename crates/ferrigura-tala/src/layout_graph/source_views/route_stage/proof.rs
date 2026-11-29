@@ -6,6 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use serde::{Deserialize, Serialize};
 
 use super::{GraphArena, SourceRouteGuard, ViewId};
+use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::layout_graph::source_views::{
     ClusterId, ClusterView, EdgeEndpointLabels, EdgeRouteMetadata, HierarchyId, HierarchyView,
     RoutingCosts, SequenceId, SequenceView, SourceEdgeAbduction,
@@ -50,6 +51,10 @@ struct Group {
     vessel: usize,
     members: Vec<usize>,
     edges: Vec<usize>,
+    #[serde(default)]
+    arrangement: Option<Arrangement>,
+    #[serde(default)]
+    desired_arrangement: Option<Arrangement>,
 }
 
 #[derive(Deserialize)]
@@ -100,6 +105,19 @@ pub fn source_crosshatch_checkpoints(
     scenarios: Vec<SourceRouteStageScenario>,
 ) -> Result<impl Serialize, Error> {
     stage_checkpoints(scenarios, super::crosshatch::STAGE, GraphArena::crosshatch)
+}
+
+/// Runs the source cluster branching stage on positioned route fixtures.
+/// # Errors
+/// Returns an error for malformed witness metadata.
+pub fn source_cluster_branching_checkpoints(
+    scenarios: Vec<SourceRouteStageScenario>,
+) -> Result<impl Serialize, Error> {
+    stage_checkpoints(
+        scenarios,
+        super::cluster_branching::STAGE,
+        GraphArena::fix_live_cluster_branches,
+    )
 }
 
 /// Runs the source SimplifyEdgeRoutes stage on positioned route fixtures.
@@ -217,6 +235,8 @@ impl SourceRouteStageScenario {
                 vessel: Some(group.vessel),
                 nodes: group.members.clone(),
                 abductions,
+                arrangement: group.arrangement,
+                desired_arrangement: group.desired_arrangement,
                 ..ClusterView::default()
             });
             arena.clusters_mut(view).insert(group.vessel, cluster);
