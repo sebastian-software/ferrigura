@@ -26,7 +26,7 @@ fn finite_point(point: Point) -> bool {
     point.x.is_finite() && point.y.is_finite()
 }
 
-fn valid_box(bounds: Box) -> bool {
+pub(crate) fn valid_box(bounds: Box) -> bool {
     bounds.valid() && bounds.width > 0.0 && bounds.height > 0.0
 }
 
@@ -116,7 +116,7 @@ fn contains(bounds: Box, point: Point) -> bool {
 
 /// A routed attachment preserves the full endpoint-bearing side, including
 /// its corners. An endpoint at a corner has two sides to preserve.
-fn preserves_endpoint(original: Box, proposed: Box, point: Point) -> bool {
+pub(crate) fn preserves_endpoint(original: Box, proposed: Box, point: Point) -> bool {
     if !valid_box(original) || !valid_box(proposed) || !contains(original, point) {
         return false;
     }
@@ -196,7 +196,7 @@ fn preserves_rounding(
     Ok(true)
 }
 
-fn preserves_route(
+pub(crate) fn preserves_route(
     original: Box,
     proposed: Box,
     points: &[Point],

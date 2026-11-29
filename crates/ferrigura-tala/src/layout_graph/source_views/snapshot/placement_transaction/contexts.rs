@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::{
     ExistingOverlaps, GeometryValues, GraphArena, PlacementTransaction,
-    PlacementTransactionOptions, ViewId, WorkGuard, finish, step,
+    PlacementTransactionOptions, PositionedRouteValues, ViewId, WorkGuard, finish, step,
 };
 use crate::Error;
 use crate::layout_graph::source_views::{RoutingCosts, preflight::REFERENCE_LIMIT};
@@ -16,6 +16,7 @@ pub(crate) struct PlacementGeometryContext {
     view: ViewId,
     order: Arc<Vec<usize>>,
     geometry: Arc<GeometryValues>,
+    routes: Option<Arc<PositionedRouteValues>>,
     existing: Arc<ExistingOverlaps>,
     options: PlacementTransactionOptions,
 }
@@ -26,6 +27,7 @@ impl PlacementTransaction {
             view: self.view,
             order: Arc::clone(&self.order),
             geometry: Arc::clone(&self.geometry),
+            routes: self.routes.clone(),
             existing: Arc::clone(&self.existing),
             options: self.options,
         }
@@ -46,6 +48,7 @@ impl PlacementGeometryContext {
             view: self.view,
             order: Arc::clone(&self.order),
             geometry: Arc::clone(&self.geometry),
+            routes: self.routes.clone(),
             existing: Arc::clone(&self.existing),
             options: self.options,
             memo: (self.options.affect_containers && self.options.stable_structure)
@@ -55,6 +58,9 @@ impl PlacementGeometryContext {
 
     pub(crate) fn restore(&self, arena: &mut GraphArena) {
         self.geometry.restore(arena);
+        if let Some(routes) = &self.routes {
+            routes.restore(arena);
+        }
         arena.view_mut(self.view).nodes.clone_from(&self.order);
     }
 }

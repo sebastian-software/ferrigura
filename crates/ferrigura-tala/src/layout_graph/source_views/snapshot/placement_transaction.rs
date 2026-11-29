@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::geometry::GeometryValues;
+use super::geometry::{GeometryValues, PositionedRouteValues};
 use crate::Error;
 use crate::layout_graph::geometry::{boxes_overlap, finite_positioned_box, go_max};
 use crate::layout_graph::source_views::{GraphArena, ViewId};
@@ -36,6 +36,7 @@ pub(crate) struct PlacementTransaction {
     view: ViewId,
     order: Arc<Vec<usize>>,
     geometry: Arc<GeometryValues>,
+    routes: Option<Arc<PositionedRouteValues>>,
     existing: Arc<ExistingOverlaps>,
     options: PlacementTransactionOptions,
     memo: Option<ContainerMemo>,
@@ -50,9 +51,19 @@ impl GraphArena {
         options: PlacementTransactionOptions,
         work: &mut WorkGuard<'_>,
     ) -> Result<PlacementTransaction, Error> {
+        self.begin_placement_transaction_with_routes(view, options, false, work)
+    }
+
+    pub(crate) fn begin_placement_transaction_with_routes(
+        &self,
+        view: ViewId,
+        options: PlacementTransactionOptions,
+        record_routes: bool,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<PlacementTransaction, Error> {
         // The request guard retrieval checks cancellation before construction.
         finish(work)?;
-        self.begin_placement_transaction_with_guard(view, options, work)
+        self.begin_placement_transaction_with_geometry(view, options, record_routes, work)
     }
 
     pub(crate) fn begin_placement_transaction_with_guard(
@@ -61,21 +72,46 @@ impl GraphArena {
         options: PlacementTransactionOptions,
         work: &mut WorkGuard<'_>,
     ) -> Result<PlacementTransaction, Error> {
+        self.begin_placement_transaction_with_geometry(view, options, false, work)
+    }
+
+    fn begin_placement_transaction_with_geometry(
+        &self,
+        view: ViewId,
+        options: PlacementTransactionOptions,
+        record_routes: bool,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<PlacementTransaction, Error> {
         finish(work)?;
-        let geometry = GeometryValues::without_routes(self, view, work)
-            .map_err(super::SnapshotError::into_layout_error)?;
+        let (geometry, routes) = capture_placement(self, view, record_routes, work)?;
         let existing = ExistingOverlaps::capture(self, view, work)?;
         finish(work)?;
         Ok(PlacementTransaction {
             view,
             order: Arc::new(self.view(view).nodes.clone()),
             geometry: Arc::new(geometry),
+            routes,
             existing: Arc::new(existing),
             options,
             memo: (options.affect_containers && options.stable_structure)
                 .then(ContainerMemo::default),
         })
     }
+}
+
+fn capture_placement(
+    arena: &GraphArena,
+    view: ViewId,
+    record_routes: bool,
+    work: &mut WorkGuard<'_>,
+) -> Result<(GeometryValues, Option<Arc<PositionedRouteValues>>), Error> {
+    if record_routes {
+        GeometryValues::with_routes(arena, view, work)
+            .map(|(geometry, routes)| (geometry, Some(Arc::new(routes))))
+    } else {
+        GeometryValues::without_routes(arena, view, work).map(|geometry| (geometry, None))
+    }
+    .map_err(super::SnapshotError::into_layout_error)
 }
 
 impl PlacementTransaction {
@@ -86,21 +122,25 @@ impl PlacementTransaction {
         arena: &mut GraphArena,
         work: &mut WorkGuard<'_>,
     ) -> Result<(), Error> {
-        match GeometryValues::without_routes(arena, self.view, work) {
-            Ok(geometry) => {
+        match capture_placement(arena, self.view, self.routes.is_some(), work) {
+            Ok((geometry, routes)) => {
+                self.routes = routes;
                 Arc::make_mut(&mut self.order).clone_from(&arena.view(self.view).nodes);
                 self.geometry = Arc::new(geometry);
                 Ok(())
             }
             Err(error) => {
                 self.rollback(arena);
-                Err(error.into_layout_error())
+                Err(error)
             }
         }
     }
 
     pub(crate) fn rollback(&self, arena: &mut GraphArena) {
         self.geometry.restore(arena);
+        if let Some(routes) = &self.routes {
+            routes.restore(arena);
+        }
         arena.view_mut(self.view).nodes.clone_from(&self.order);
     }
 }

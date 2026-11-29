@@ -11,7 +11,10 @@ use crate::{Error, Graph, Node, NodeGeometry, Point, valid_dimension};
 
 mod repack;
 mod routed_container;
-pub(crate) use routed_container::pack_compounds;
+pub(crate) use routed_container::{
+    pack_compounds, preserves_endpoint as packing_preserves_endpoint,
+    preserves_route as packing_preserves_route, valid_box as valid_packing_box,
+};
 pub(crate) mod routed_inventory;
 
 pub(crate) use repack::bounds::{

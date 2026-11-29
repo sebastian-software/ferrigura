@@ -5,6 +5,8 @@ use std::collections::HashSet;
 
 use super::super::decorations::outside_position;
 use super::controller::{Positions, offset, translate};
+use super::routed::MovableSides;
+use super::routed_container::RoutedBox;
 use super::{Error, GraphArena, ViewId, WorkError, WorkGuard, finish, step};
 use crate::Point;
 use crate::layout_graph::geometry::{go_max, go_min};
@@ -17,8 +19,9 @@ impl GraphArena {
         root: usize,
         children: &[usize],
         positions: &mut Positions,
+        routed: Option<(&[usize], MovableSides)>,
         work: &mut WorkGuard<'_>,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let descendants = self
             .all_descendants_with_work(view, Some(root), true, work)
             .map_err(WorkError::into_layout_error)?;
@@ -28,6 +31,15 @@ impl GraphArena {
         }
         let original = self.packing_body(root)?;
         self.packing_wrap_children(view, root, children, work)?;
+        if let Some((incident, sides)) = routed {
+            match self.packing_routed_container_decision(view, root, original, incident, work)? {
+                RoutedBox::SideConstraints => {
+                    self.apply_packing_side_constraints(root, original, sides)?
+                }
+                RoutedBox::Original => self.restore_packing_frame(root, original),
+                RoutedBox::Proposed => {}
+            }
+        }
         let innermost = self
             .source_shape_kind(root)
             .rounded_inner_box(self.packing_body(root)?);
@@ -42,13 +54,48 @@ impl GraphArena {
         let bad = self.source_packing_frame_bad_state(view, root, work)?;
         if !children_fit || bad {
             positions.restore(self, work)?;
-            self.node_state[root].top_left = Some(Point {
-                x: original.x,
-                y: original.y,
-            });
-            let node = &mut self.ordered_graph.nodes[root];
+            self.restore_packing_frame(root, original);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn restore_packing_frame(&mut self, root: usize, original: Box) {
+        self.node_state[root].top_left = Some(Point {
+            x: original.x,
+            y: original.y,
+        });
+        let node = &mut self.ordered_graph.nodes[root];
+        [node.width, node.height] = [original.width, original.height];
+    }
+
+    fn apply_packing_side_constraints(
+        &mut self,
+        root: usize,
+        original: Box,
+        movable: MovableSides,
+    ) -> Result<(), Error> {
+        let position = self.node_state[root]
+            .top_left
+            .as_mut()
+            .ok_or(Error::InvalidGraph)?;
+        if !movable.left {
+            position.x = original.x;
+        }
+        if !movable.top {
+            position.y = original.y;
+        }
+        let preserve_aspect = self.source_shape_kind(root).aspect_ratio_one();
+        let node = &mut self.ordered_graph.nodes[root];
+        if !movable.right {
             node.width = original.width;
+        }
+        if !movable.bottom {
             node.height = original.height;
+        }
+        if preserve_aspect {
+            let size = go_max(node.width, node.height);
+            [node.width, node.height] = [size; 2];
         }
         Ok(())
     }

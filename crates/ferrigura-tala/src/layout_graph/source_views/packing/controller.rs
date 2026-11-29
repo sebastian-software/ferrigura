@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::{PlacementCandidate, PlacementTransactionOptions};
 use super::candidates::point_in_packed_hierarchy;
+use super::routed::{MovableSides, OriginalRoutes};
 use super::score::{PackingFrame, PackingScore};
 use super::{Error, GraphArena, NODE_GAP, ViewId, WorkGuard, finish, step};
 use crate::Point;
@@ -29,6 +30,35 @@ impl GraphArena {
         self.source_bin_pack_no_routes_atomic(view, cancellation, &mut work)
     }
 
+    /// Executes the second BinPack pipeline stage with the live route inventory.
+    pub(crate) fn source_bin_pack_after_routing(
+        &mut self,
+        view: ViewId,
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        let mut work = WorkGuard::new(cancellation, STAGE, MAX_BIN_PACK_WORK_UNITS)
+            .map_err(WorkError::into_layout_error)?;
+        self.source_bin_pack_routed_atomic(view, None, cancellation, &mut work)
+    }
+
+    pub(super) fn source_bin_pack_routed_atomic(
+        &mut self,
+        view: ViewId,
+        root: Option<usize>,
+        cancellation: Cancellation<'_>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<(), Error> {
+        self.geometry_transaction(view, work, |arena, work| {
+            let stage = Packing {
+                view,
+                cancellation,
+                allow_routes: true,
+            };
+            stage.pack_guarded(arena, root, work)?;
+            finish(work)
+        })
+    }
+
     pub(super) fn source_bin_pack_no_routes_atomic(
         &mut self,
         view: ViewId,
@@ -36,7 +66,11 @@ impl GraphArena {
         work: &mut WorkGuard<'_>,
     ) -> Result<(), Error> {
         self.geometry_transaction(view, work, |arena, work| {
-            let stage = Packing { view, cancellation };
+            let stage = Packing {
+                view,
+                cancellation,
+                allow_routes: false,
+            };
             stage.pack_guarded(arena, None, work)?;
             finish(work)
         })
@@ -46,6 +80,7 @@ impl GraphArena {
 struct Packing<'a> {
     view: ViewId,
     cancellation: Cancellation<'a>,
+    allow_routes: bool,
 }
 
 impl Packing<'_> {
@@ -57,7 +92,8 @@ impl Packing<'_> {
     ) -> Result<(), Error> {
         step(work)?;
         let inventory = arena.source_packing_inventory(self.view, root, work)?;
-        if inventory.routes_placed {
+        let routed = inventory.routes_placed;
+        if routed && !self.allow_routes {
             return Err(Error::InvalidGraph);
         }
         let children = arena
@@ -71,7 +107,7 @@ impl Packing<'_> {
                 self.pack_guarded(arena, Some(child), work)?;
             }
         }
-        let components = arena.source_packing_components(self.view, root, false, work)?;
+        let components = arena.source_packing_components(self.view, root, routed, work)?;
         if components.movable.is_empty() {
             return step(work);
         }
@@ -85,18 +121,25 @@ impl Packing<'_> {
         let frame = PackingFrame::new(arena, self.view, root, &children, work)?;
         let original_score = frame.score(arena, &children, work)?;
         let mut saved = Positions::default();
+        let mut saved_routes = OriginalRoutes::default();
         for group in moving {
             step(work)?;
             for &node in group {
                 step(work)?;
                 saved.record(arena, node)?;
                 translate(arena, node, TEMPORARY_OFFSET)?;
+                if routed {
+                    saved_routes.record(arena, node, work)?;
+                }
             }
         }
         if packed.is_empty() {
             let first = &moving[0];
             let [origin, _] = arena.packing_bounds(first, false, work)?;
             translate_rows(arena, first, offset(root_origin, origin), work)?;
+            if routed {
+                arena.append_rigid_route_motion(first, &saved, work)?;
+            }
             packed.push(first.clone());
             moving = &moving[1..];
         }
@@ -104,16 +147,26 @@ impl Packing<'_> {
 
         let mut placed_children = Vec::new();
         let mut placed_segments = Vec::new();
-        for group in &packed {
-            step(work)?;
-            for &node in group {
+        let sides = if routed {
+            let mut edges = PackingEdges::default();
+            for group in &packed {
                 step(work)?;
-                if arena.ordered_graph.nodes[node].parent == root {
-                    placed_children.push(node);
-                }
+                self.collect_routed_edges(arena, root, group, &mut edges, work)?;
             }
-            self.append_estimates(arena, root, group, moving, &mut placed_segments, work)?;
-        }
+            self.append_routed_segments(arena, &edges.ordered, &mut placed_segments, work)?;
+            for group in &packed {
+                step(work)?;
+                retain_raw_children(arena, root, group, &mut placed_children, work)?;
+            }
+            arena.packing_movable_route_sides(root, work)?
+        } else {
+            for group in &packed {
+                step(work)?;
+                retain_raw_children(arena, root, group, &mut placed_children, work)?;
+                self.append_estimates(arena, root, group, moving, &mut placed_segments, work)?;
+            }
+            MovableSides::default()
+        };
 
         let mut occupied = HashSet::new();
         let mut failed = false;
@@ -135,7 +188,7 @@ impl Packing<'_> {
                     packed_group,
                     root,
                     consider_within,
-                    false,
+                    routed,
                     work,
                 )? {
                     step(work)?;
@@ -150,18 +203,23 @@ impl Packing<'_> {
             let [fixed_min, fixed_max] = arena.packing_bounds(group, true, work)?;
             let [height, width] = [fixed_max.y - fixed_min.y, fixed_max.x - fixed_min.x];
             let [left, top] = [min.x - width - NODE_GAP, min.y - height - NODE_GAP];
-            candidates.points.extend([
-                Point { x: min.x, y: top },
-                Point { x: left, y: min.y },
-                Point { x: left, y: top },
-            ]);
+            if sides.top {
+                candidates.points.push(Point { x: min.x, y: top });
+            }
+            if sides.left {
+                candidates.points.push(Point { x: left, y: min.y });
+            }
+            if sides.top && sides.left {
+                candidates.points.push(Point { x: left, y: top });
+            }
 
-            let mut transaction = arena.begin_placement_transaction(
+            let mut transaction = arena.begin_placement_transaction_with_routes(
                 self.view,
                 PlacementTransactionOptions {
                     ignore_container_escape: true,
                     ..PlacementTransactionOptions::default()
                 },
+                routed,
                 work,
             )?;
             let [origin, _] = arena.packing_bounds(group, false, work)?;
@@ -186,6 +244,7 @@ impl Packing<'_> {
                 segments: &placed_segments,
                 gaps,
                 boxes: &boxes,
+                routed,
             };
             let ordered =
                 self.preorder_trials(arena, &transaction, &trial, &candidates.points, work)?;
@@ -229,6 +288,9 @@ impl Packing<'_> {
 
             let committed = transaction.commit(arena, self.cancellation, work, |arena, work| {
                 translate_rows(arena, group, offset(best, origin), work)?;
+                if routed {
+                    arena.append_rigid_route_motion(group, &saved, work)?;
+                }
                 Ok(PlacementCandidate::Accepted)
             });
             match committed {
@@ -246,23 +308,87 @@ impl Packing<'_> {
             }
             packed.push(group.clone());
             moving = remaining;
-            self.append_estimates(arena, root, group, remaining, &mut placed_segments, work)?;
+            if routed {
+                arena.packing_smallest_deltas(remaining, work)?;
+                let mut edges = PackingEdges::default();
+                self.collect_routed_edges(arena, root, group, &mut edges, work)?;
+                self.append_routed_segments(arena, &edges.ordered, &mut placed_segments, work)?;
+            } else {
+                self.append_estimates(arena, root, group, remaining, &mut placed_segments, work)?;
+            }
         }
 
         step(work)?;
-        if failed
-            || original_score
-                .compare(frame.score(arena, &children, work)?)
-                .is_lt()
-        {
+        let after = if failed {
+            PackingScore::WORST
+        } else {
+            frame.score(arena, &children, work)?
+        };
+        let worsened = original_score.compare(after).is_lt();
+        if !failed && routed && root.is_some() && !worsened {
+            failed =
+                saved_routes.packed_leaves_block_fixed_routes(arena, self.view, &saved, work)?;
+        }
+        if failed || worsened {
             saved.restore(arena, work)?;
             arena.sync_rejected_packing_groups(self.view, work)?;
+            failed = true;
         } else if let Some(root) = root
             && arena.node_state[root].cluster.is_none()
         {
-            arena.packing_finalize_frame(self.view, root, &children, &mut saved, work)?;
+            let routed_frame = routed.then_some((&inventory.incident_routes[..], sides));
+            failed = arena.packing_finalize_frame(
+                self.view,
+                root,
+                &children,
+                &mut saved,
+                routed_frame,
+                work,
+            )?;
+        }
+        if failed {
+            saved_routes.restore(arena, work)?;
         }
         finish(work)
+    }
+
+    fn collect_routed_edges(
+        &self,
+        arena: &GraphArena,
+        root: Option<usize>,
+        nodes: &[usize],
+        edges: &mut PackingEdges,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<(), Error> {
+        for &node in nodes {
+            step(work)?;
+            if root == Some(node) || !arena.source_packing_descends_from(node, root, work)? {
+                continue;
+            }
+            for &slot in &arena.ordered_graph.nodes[node].incident_edges {
+                step(work)?;
+                if edges.seen.insert(slot) {
+                    edges.ordered.push(slot);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn append_routed_segments(
+        &self,
+        arena: &GraphArena,
+        edges: &[usize],
+        target: &mut Vec<[Point; 2]>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<(), Error> {
+        let horizontal = arena.packing_routed_segments(edges, true, work)?;
+        let vertical = arena.packing_routed_segments(edges, false, work)?;
+        for segment in horizontal.into_iter().chain(vertical) {
+            step(work)?;
+            target.push(segment);
+        }
+        Ok(())
     }
 
     fn append_estimates(
@@ -377,12 +503,14 @@ impl Packing<'_> {
                     return Ok(None);
                 }
             }
-            for &node in trial.group {
-                let [min, max] = arena.packing_body_bounds(node, work)?;
-                let start_inside = point_in_packed_hierarchy(trial.boxes, min, work)?;
-                let end_inside = point_in_packed_hierarchy(trial.boxes, max, work)?;
-                if start_inside || end_inside {
-                    return Ok(None);
+            if !trial.routed {
+                for &node in trial.group {
+                    let [min, max] = arena.packing_body_bounds(node, work)?;
+                    let start_inside = point_in_packed_hierarchy(trial.boxes, min, work)?;
+                    let end_inside = point_in_packed_hierarchy(trial.boxes, max, work)?;
+                    if start_inside || end_inside {
+                        return Ok(None);
+                    }
                 }
             }
             if arena.packing_blocks_routes(
@@ -405,6 +533,28 @@ impl Packing<'_> {
     }
 }
 
+fn retain_raw_children(
+    arena: &GraphArena,
+    root: Option<usize>,
+    group: &[usize],
+    out: &mut Vec<usize>,
+    work: &mut WorkGuard<'_>,
+) -> Result<(), Error> {
+    for &node in group {
+        step(work)?;
+        if arena.ordered_graph.nodes[node].parent == root {
+            out.push(node);
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct PackingEdges {
+    seen: HashSet<usize>,
+    ordered: Vec<usize>,
+}
+
 struct Trial<'a> {
     group: &'a [usize],
     origin: Point,
@@ -415,6 +565,7 @@ struct Trial<'a> {
     segments: &'a [[Point; 2]],
     gaps: [f64; 2],
     boxes: &'a [[Point; 2]],
+    routed: bool,
 }
 
 struct CandidatePoints {
@@ -443,8 +594,8 @@ fn point_key(point: Point) -> [u64; 2] {
 
 #[derive(Default)]
 pub(super) struct Positions {
-    points: HashMap<usize, Point>,
-    order: Vec<usize>,
+    pub(super) points: HashMap<usize, Point>,
+    pub(super) order: Vec<usize>,
 }
 
 impl Positions {

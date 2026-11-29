@@ -10,6 +10,8 @@ mod controller;
 mod inventory;
 mod partition;
 mod route_estimates;
+mod routed;
+mod routed_container;
 mod score;
 mod sync_groups;
 mod wrap;

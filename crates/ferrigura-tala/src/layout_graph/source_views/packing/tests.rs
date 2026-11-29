@@ -535,3 +535,134 @@ fn source_packing_score_orders_collision_and_frame_costs() {
     assert!(clear.compare(collision).is_lt());
     assert!(within_frame.compare(clear).is_lt());
 }
+
+#[test]
+fn source_routed_packing_matches_pinned_go() {
+    let rows: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../../../tools/tala-pilot/fixtures/source-routed-packing.json"
+    ))
+    .unwrap();
+    assert_eq!(rows.len(), 55);
+    let mut differences = Vec::new();
+    let bits = |coordinate: f64| format!("{:016x}", coordinate.to_bits());
+    for expected in rows {
+        let name = expected[0].as_str().unwrap();
+        let root = usize::try_from(expected[1].as_i64().unwrap()).ok();
+        let bodies = expected[2].as_array().unwrap();
+        let edges = expected[3].as_array().unwrap();
+        let ends = edges
+            .iter()
+            .map(|edge| {
+                std::array::from_fn(|i| {
+                    usize::try_from(edge["endpoints"][i].as_u64().unwrap()).unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut arena = arena(bodies.len(), &ends);
+        let view = arena.root();
+        arena.containers_mut(view).clear();
+        for (slot, record) in bodies.iter().enumerate() {
+            let [x, y, width, height] =
+                std::array::from_fn(|i| record["body"][i].as_f64().unwrap());
+            let parent = usize::try_from(record["parent"].as_i64().unwrap()).ok();
+            let body = &mut arena.ordered_graph.nodes[slot];
+            [body.width, body.height] = [width, height];
+            body.parent = parent;
+            body.desired_width = record["desiredWidth"].as_f64();
+            body.fixed_top_left = record["fixed"].as_array().map(|f| Point {
+                x: f[0].as_f64().unwrap(),
+                y: f[1].as_f64().unwrap(),
+            });
+            arena.node_state[slot].top_left = Some(Point { x, y });
+            arena
+                .containers_mut(view)
+                .entry(parent)
+                .or_default()
+                .push(slot);
+            if let Some(parent) = parent {
+                arena.node_state[parent].is_container = true;
+            }
+        }
+        for (slot, record) in edges.iter().enumerate() {
+            arena.ordered_graph.edges[slot].is_curve = record["curve"].as_bool().unwrap();
+            let capacity = usize::try_from(record["capacity"].as_u64().unwrap()).unwrap();
+            let mut points = Vec::with_capacity(capacity);
+            if let Some(route) = record["route"].as_array() {
+                points.extend(route.iter().map(|p| Point {
+                    x: p[0].as_f64().unwrap(),
+                    y: p[1].as_f64().unwrap(),
+                }));
+            }
+            arena.edge_routes.insert(slot, points);
+        }
+        let backing = (0..edges.len())
+            .map(|edge| arena.edge_routes[&edge].as_ptr())
+            .collect::<Vec<_>>();
+        let limit = expected[4].as_i64().unwrap();
+        let mut guard = work(limit);
+        let result =
+            arena.source_bin_pack_routed_atomic(view, root, Cancellation::None, &mut guard);
+        for (edge, original) in backing.into_iter().enumerate() {
+            assert_eq!(
+                arena.edge_routes[&edge].as_ptr(),
+                original,
+                "{name}, work limit {limit}, edge {edge}"
+            );
+        }
+        let geometry = arena
+            .view(view)
+            .nodes
+            .iter()
+            .map(|&slot| {
+                let point = arena.node_state[slot].top_left.unwrap();
+                let node = &arena.ordered_graph.nodes[slot];
+                [point.x, point.y, node.width, node.height].map(bits)
+            })
+            .collect::<Vec<_>>();
+        let routes = (0..edges.len())
+            .map(|edge| {
+                arena.edge_routes[&edge]
+                    .iter()
+                    .map(|p| [p.x, p.y].map(bits))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        let actual = json!([
+            name,
+            expected[1],
+            expected[2],
+            expected[3],
+            limit,
+            guard.used(),
+            result.is_err(),
+            geometry,
+            routes
+        ]);
+        if std::env::var_os("TALA_SOURCE_PACKING_TRACE").is_some() {
+            println!("FERRIGURA_ROUTED_PACK {actual}");
+        }
+        if expected != actual {
+            differences.push(json!([
+                name,
+                limit,
+                [expected[5], actual[5]],
+                [expected[6], actual[6]],
+                if expected[7] == actual[7] {
+                    Value::Null
+                } else {
+                    json!([expected[7], actual[7]])
+                },
+                if expected[8] == actual[8] {
+                    Value::Null
+                } else {
+                    json!([expected[8], actual[8]])
+                }
+            ]));
+        }
+    }
+    assert!(
+        differences.is_empty(),
+        "\n{}",
+        serde_json::to_string_pretty(&differences).unwrap()
+    );
+}

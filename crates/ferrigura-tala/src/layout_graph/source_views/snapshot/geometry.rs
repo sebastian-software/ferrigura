@@ -84,34 +84,7 @@ impl GeometryState {
         work: &mut WorkGuard<'_>,
     ) -> Result<Self, SnapshotError> {
         let nodes = arena.snapshot_geometry_prefix(view, work)?;
-        let mut edges = HashSet::with_capacity(arena.view(view).edges.len());
-        for &edge in &arena.view(view).edges {
-            work.step()?;
-            if arena.ordered_graph.edges.get(edge).is_none() {
-                return Err(SnapshotError::InvalidReference("geometry edge"));
-            }
-            edges.insert(edge);
-        }
-        for &node in &nodes {
-            work.step()?;
-            let body = arena
-                .ordered_graph
-                .nodes
-                .get(node)
-                .ok_or(SnapshotError::InvalidReference("geometry node"))?;
-            for &edge in &body.incident_edges {
-                work.step()?;
-                edges.insert(edge);
-            }
-        }
-        for &edge in &edges {
-            if arena.ordered_graph.edges.get(edge).is_none() {
-                return Err(SnapshotError::InvalidReference("geometry edge"));
-            }
-            for _ in 0..=arena.point_capacity(edge) {
-                work.step()?;
-            }
-        }
+        let edges = route_snapshot_slots(arena, view, &nodes, work)?;
         let values = GeometryValues::capture(arena, view, nodes, work)?;
         let edges = edges
             .into_iter()
@@ -144,6 +117,65 @@ impl GeometryState {
     }
 }
 
+fn route_snapshot_slots(
+    arena: &GraphArena,
+    view: ViewId,
+    nodes: &[usize],
+    work: &mut WorkGuard<'_>,
+) -> Result<HashSet<usize>, SnapshotError> {
+    let mut edges = HashSet::with_capacity(arena.view(view).edges.len());
+    for &edge in &arena.view(view).edges {
+        work.step()?;
+        if arena.ordered_graph.edges.get(edge).is_none() {
+            return Err(SnapshotError::InvalidReference("geometry edge"));
+        }
+        edges.insert(edge);
+    }
+    for &node in nodes {
+        work.step()?;
+        let body = arena
+            .ordered_graph
+            .nodes
+            .get(node)
+            .ok_or(SnapshotError::InvalidReference("geometry node"))?;
+        for &edge in &body.incident_edges {
+            work.step()?;
+            edges.insert(edge);
+        }
+    }
+    for &edge in &edges {
+        if arena.ordered_graph.edges.get(edge).is_none() {
+            return Err(SnapshotError::InvalidReference("geometry edge"));
+        }
+        for _ in 0..=arena.point_capacity(edge) {
+            work.step()?;
+        }
+    }
+    Ok(edges)
+}
+
+pub(super) struct PositionedRouteValues {
+    rows: HashMap<usize, Option<Vec<Point>>>,
+}
+
+impl PositionedRouteValues {
+    pub(super) fn restore(&self, arena: &mut GraphArena) {
+        for (&slot, saved) in &self.rows {
+            match (saved, arena.edge_routes.get_mut(&slot)) {
+                (Some(saved), Some(points)) if points.len() == saved.len() => {
+                    points.copy_from_slice(saved);
+                }
+                (Some(saved), _) => {
+                    arena.edge_routes.insert(slot, copy_slice(saved));
+                }
+                (None, _) => {
+                    arena.edge_routes.remove(&slot);
+                }
+            }
+        }
+    }
+}
+
 impl GeometryValues {
     pub(super) fn without_routes(
         arena: &GraphArena,
@@ -152,6 +184,21 @@ impl GeometryValues {
     ) -> Result<Self, SnapshotError> {
         let nodes = arena.snapshot_geometry_prefix(view, work)?;
         Self::capture(arena, view, nodes, work)
+    }
+
+    pub(super) fn with_routes(
+        arena: &GraphArena,
+        view: ViewId,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<(Self, PositionedRouteValues), SnapshotError> {
+        let nodes = arena.snapshot_geometry_prefix(view, work)?;
+        let edges = route_snapshot_slots(arena, view, &nodes, work)?;
+        let rows = edges
+            .into_iter()
+            .map(|slot| (slot, arena.edge_routes.get(&slot).map(copy_slice)))
+            .collect();
+        let geometry = Self::capture(arena, view, nodes, work)?;
+        Ok((geometry, PositionedRouteValues { rows }))
     }
 
     fn capture(
