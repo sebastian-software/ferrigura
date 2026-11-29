@@ -366,6 +366,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             use ferrigura_tala::optimizer_mutation_checkpoints;
             serde_json::to_writer(output, &optimizer_mutation_checkpoints()?)?;
         }
+        Some("--source-score-sweep") => {
+            let input = serde_json::from_reader(input)?;
+            let result = ferrigura_tala::source_score_sweep_checkpoint(input)?;
+            serde_json::to_writer(output, &result)?;
+        }
         Some("--source-sized-optimizer") => {
             let request = serde_json::from_reader(input)?;
             let state = ferrigura_tala::source_sized_pass_checkpoint(request)?;

@@ -189,3 +189,119 @@ fn source_positioned_node_terms_match_go_geometry_scores_and_polling() {
     }
     assert!(errors.is_empty(), "{}\n{}", errors.len(), errors.join("\n"));
 }
+
+#[test]
+fn positioned_sweep_keeps_source_scores_when_moving_a_frame_with_abducted_edges() {
+    let mut graph = arena(6, &[[0, 1], [2, 4], [1, 5]]);
+    for (node, [x, y, width, height]) in [
+        [0.0, 0.0, 250.0, 220.0],
+        [450.0, 150.0, 60.0, 50.0],
+        [40.0, 80.0, 60.0, 40.0],
+        [130.0, 95.0, 50.0, 55.0],
+        [315.0, 135.0, 50.0, 30.0],
+        [450.0, 350.0, 100.0, 40.0],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let body = &mut graph.ordered_graph.nodes[node];
+        body.width = width;
+        body.height = height;
+        graph.node_state[node].top_left = Some(Point { x, y });
+    }
+    let view = graph.root();
+    graph.node_state[0].is_container = true;
+    for slot in [2, 3] {
+        graph.ordered_graph.nodes[slot].parent = Some(0);
+    }
+    graph
+        .containers_mut(view)
+        .get_mut(&None)
+        .unwrap()
+        .retain(|&slot| !matches!(slot, 2 | 3));
+    graph.containers_mut(view).insert(Some(0), vec![2, 3]);
+    graph.compute_cell_size(view);
+    let abductions = [crate::layout_graph::source_views::SourceEdgeAbduction {
+        edge: 0,
+        original_from: Some(2),
+        original_to: None,
+        current_from: Some(0),
+        current_to: Some(1),
+    }];
+    let active = || None;
+    let cancellation = Cancellation::Signal(&active);
+    for records in [None, Some(abductions.as_slice())] {
+        let options = SourceEdgeLengthOptions {
+            abductions: records,
+            ..SourceEdgeLengthOptions::POSITIONED
+        };
+        let mut sweep = PositionedScoreSweep::new(0, options);
+        let mut scores = Vec::new();
+        for [x, y] in [
+            [0.0, 0.0],
+            [-60.0, 20.0],
+            [80.0, 90.0],
+            [10.0, -180.0],
+            [0.0, 0.0],
+        ] {
+            graph.move_node_to(0, Point { x, y }).unwrap();
+            let swept = sweep.score(&mut graph, cancellation, None).unwrap();
+            assert_eq!(
+                swept.to_bits(),
+                graph
+                    .source_node_edge_length(0, options, cancellation)
+                    .unwrap()
+                    .to_bits(),
+            );
+            scores.push(swept);
+        }
+        assert!(scores.windows(2).any(|pair| pair[0] != pair[1]));
+        assert_eq!(scores.first(), scores.last());
+    }
+}
+
+#[test]
+fn reused_positioned_sweep_observes_every_plain_cancellation_boundary_without_a_signal() {
+    let (mut graph, options) = positioned_input(17);
+    let node = 0;
+    let mut sweep = PositionedScoreSweep::new(node, options);
+    for offset in [0.0, 20.0, 40.0] {
+        graph
+            .move_node_to(
+                node,
+                Point {
+                    x: offset,
+                    y: -4.25,
+                },
+            )
+            .unwrap();
+        let polls = Cell::new(0);
+        let count = || {
+            polls.set(polls.get() + 1);
+            None
+        };
+        let cancellation = Cancellation::Poll(&count);
+        let value = sweep.score(&mut graph, cancellation, None).unwrap();
+        let sweep_polls = polls.replace(0);
+        let plain = graph
+            .source_node_edge_length(node, options, cancellation)
+            .unwrap();
+        assert_eq!(sweep_polls, polls.get());
+        assert_eq!(value.to_bits(), plain.to_bits());
+        for stop in 1..=sweep_polls {
+            polls.set(0);
+            let cancel = || {
+                polls.set(polls.get() + 1);
+                (polls.get() == stop).then_some(CancelReason::Cancelled)
+            };
+            let cancellation = Cancellation::Poll(&cancel);
+            let swept = sweep.score(&mut graph, cancellation, None).unwrap_err();
+            assert_eq!(polls.replace(0), stop);
+            let plain = graph
+                .source_node_edge_length(node, options, cancellation)
+                .unwrap_err();
+            assert_eq!(swept, plain);
+            assert_eq!(polls.get(), stop);
+        }
+    }
+}

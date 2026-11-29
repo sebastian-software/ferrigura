@@ -55,6 +55,10 @@ impl<'a> ScoringPoll<'a> {
         self.sample()
     }
 
+    pub(crate) fn checkpoints(&self) -> usize {
+        self.checkpoints.get()
+    }
+
     fn step(&self) -> usize {
         let point = self.checkpoints.get().wrapping_add(1);
         self.checkpoints.set(point);

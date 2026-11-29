@@ -1876,6 +1876,12 @@
   "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedWorkerPanicIsSanitized": [
     "sizeless::refinement::session::tests::checked::workers::shared_worker_panics_preserve_only_the_source_invariant_marker"
   ],
+  "internal/placementcost/edge_length_inline_test.go#TestNodeEdgeLengthSweepScorerMatchesNodeEdgeLength": [
+    "layout_graph::source_views::scoring::positioned::tests::positioned_sweep_keeps_source_scores_when_moving_a_frame_with_abducted_edges"
+  ],
+  "internal/placementcost/edge_length_inline_test.go#TestNodeEdgeLengthSweepScorerPollsLikeNodeEdgeLengthWithoutDone": [
+    "layout_graph::source_views::scoring::positioned::tests::reused_positioned_sweep_observes_every_plain_cancellation_boundary_without_a_signal"
+  ],
   "internal/placementcost/edge_length_inline_test.go#TestScoreUnlessAboveDecidesLikeScore": [
     "sizeless::sized_cost::node_scorer::tests::bound::bounded_node_score_preserves_discard_decisions_and_kept_scores",
     "sizeless::sized_cost::node_scorer::tests::bound::bounded_node_score_preserves_cold_and_observed_full_evaluations"

@@ -3,7 +3,8 @@
 
 use super::{
     GraphArena, SourceEdgeLengthOptions, ViewId,
-    routes::{EdgeRoute, box_center, box_distance, placement_box_distance},
+    prepare::PreparedNodeScore,
+    routes::{EdgeRoute, ObstructionSweep, box_center, box_distance, placement_box_distance},
     sizeless::{box_orientation, coalesce_direction, direction_delta, opposite},
     source_mul_add,
 };
@@ -15,6 +16,64 @@ use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 use crate::quality::Box;
 use crate::sizeless::precision_compare;
 use std::cmp::Ordering;
+
+pub(super) mod sweep_proof;
+
+/// Reuses static incidence during one move-with-descendants candidate sweep.
+pub(in crate::layout_graph::source_views) struct PositionedScoreSweep<'a> {
+    node: usize,
+    options: SourceEdgeLengthOptions<'a>,
+    setup: Option<PreparedNodeScore>,
+    preparation_checks: usize,
+    obstacles: ObstructionSweep,
+}
+
+impl<'a> PositionedScoreSweep<'a> {
+    pub(in crate::layout_graph::source_views) fn new(
+        node: usize,
+        options: SourceEdgeLengthOptions<'a>,
+    ) -> Self {
+        Self {
+            node,
+            options,
+            setup: None,
+            preparation_checks: 0,
+            obstacles: ObstructionSweep::new(node),
+        }
+    }
+
+    pub(in crate::layout_graph::source_views) fn score(
+        &mut self,
+        arena: &mut GraphArena,
+        cancellation: Cancellation<'_>,
+        bound: Option<[f64; 2]>,
+    ) -> Result<f64, WorkError> {
+        let signaled = matches!(cancellation, Cancellation::Signal(_));
+        let bound = bound.filter(|&[_, ceiling]| {
+            signaled
+                && ceiling != f64::INFINITY
+                && arena.source_score_has_nonnegative_remainder(self.node)
+        });
+        let poll = ScoringPoll::new(cancellation)?;
+        if self.setup.is_none() {
+            let before = poll.checkpoints();
+            self.setup = Some(arena.source_prepare_node_score(self.node, self.options, &poll)?);
+            self.preparation_checks = poll.checkpoints().wrapping_sub(before);
+        } else if !signaled {
+            for _ in 0..self.preparation_checks {
+                poll.check()?;
+            }
+        }
+        arena.evaluate_source_positioned_edge_length(
+            self.node,
+            self.options,
+            &poll,
+            self.setup.as_ref().expect("prepared source score"),
+            bound,
+            signaled.then_some(&mut self.obstacles),
+        )
+    }
+}
 
 impl GraphArena {
     pub(super) fn source_positioned_nodes_edge_length(
@@ -40,26 +99,8 @@ impl GraphArena {
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
     ) -> Result<f64, WorkError> {
-        self.evaluate_source_positioned_edge_length(node, options, poll, None)
-    }
-
-    pub(crate) fn source_node_edge_length_unless_above(
-        &mut self,
-        node: usize,
-        options: SourceEdgeLengthOptions<'_>,
-        cancellation: Cancellation<'_>,
-        offset: f64,
-        bound: f64,
-    ) -> Result<f64, WorkError> {
-        if !options.include_node_sizes
-            || bound == f64::INFINITY
-            || !matches!(cancellation, Cancellation::Signal(_))
-            || !self.source_score_has_nonnegative_remainder(node)
-        {
-            return self.source_node_edge_length(node, options, cancellation);
-        }
-        let poll = ScoringPoll::new(cancellation)?;
-        self.evaluate_source_positioned_edge_length(node, options, &poll, Some([offset, bound]))
+        let setup = self.source_prepare_node_score(node, options, poll)?;
+        self.evaluate_source_positioned_edge_length(node, options, poll, &setup, None, None)
     }
 
     fn source_score_has_nonnegative_remainder(&self, node: usize) -> bool {
@@ -96,14 +137,15 @@ impl GraphArena {
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
+        setup: &PreparedNodeScore,
         bound: Option<[f64; 2]>,
+        mut sweep: Option<&mut ObstructionSweep>,
     ) -> Result<f64, WorkError> {
         let above = |score| {
             bound.is_some_and(|[offset, bound]| {
                 precision_compare(score - offset, bound) == Ordering::Greater
             })
         };
-        let setup = self.source_prepare_node_score(node, options, poll)?;
         let view = self.node_state[node]
             .graph
             .expect("source node owns a graph");
@@ -166,7 +208,14 @@ impl GraphArena {
                 distance += self.source_turn_cost(view);
             }
             if !between_columns {
-                let turns = route.obstruction_turns(self, view, replacements, endpoints, poll)?;
+                let turns = route.obstruction_turns(
+                    self,
+                    view,
+                    replacements,
+                    endpoints,
+                    poll,
+                    sweep.as_deref_mut().map(|sweep| (sweep, index)),
+                )?;
                 if turns != 0 {
                     distance += self.source_turn_cost(view) * f64::from(turns);
                 }
@@ -295,7 +344,7 @@ impl GraphArena {
             );
         }
         poll.check()?;
-        total += self.source_flow_continuity(node, &setup);
+        total += self.source_flow_continuity(node, setup);
         Ok(total)
     }
 

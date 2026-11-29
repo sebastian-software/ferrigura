@@ -1,0 +1,172 @@
+package placementcost
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"math"
+	"math/rand"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotSweep struct {
+	Node       layoutgraph.EntityID `json:"node"`
+	Abductions []map[string]any     `json:"abductions"`
+	Targets    [][2]float64         `json:"targets"`
+}
+
+type pilotSweepScore struct {
+	Score string `json:"score"`
+	Polls int    `json:"polls"`
+}
+
+func TestPilotSourceSweepScorer(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	random := rand.New(rand.NewSource(5))
+	for trial := 0; trial < 40; trial++ {
+		g := newRandomScoringGraph(t, random, trial%2 == 1)
+		var abductions []*layoutgraph.EdgeAbduction
+		var records []map[string]any
+		for i, edge := range g.Edges {
+			if edge.From.Container != nil && random.Intn(2) == 0 {
+				abductions = append(abductions, &layoutgraph.EdgeAbduction{
+					Edge: edge, OriginallyFrom: edge.From, CurrentFrom: edge.From.Container, CurrentTo: edge.To,
+				})
+				records = append(records, map[string]any{
+					"edge": i, "from": edge.From.ID, "currentFrom": edge.From.Container.ID, "currentTo": edge.To.ID,
+				})
+			}
+		}
+		graph, err := pilotSerializeSweep(g)
+		if err != nil {
+			t.Fatalf("trial %d: %v", trial, err)
+		}
+		var sweeps []pilotSweep
+		var scores [][]pilotSweepScore
+		for index, options := range []EdgeLengthOptions{
+			{IncludeNodeSizes: true, PenalizeDirection: true},
+			{EdgeAbductions: abductions, IncludeNodeSizes: true, PenalizeDirection: true},
+		} {
+			for _, node := range g.Nodes {
+				if node.TopLeft == nil {
+					continue
+				}
+				startX, startY := node.TopLeft.X, node.TopLeft.Y
+				sweep := pilotSweep{Node: node.ID}
+				if index == 1 {
+					sweep.Abductions = records
+				}
+				scorer := NewNodeEdgeLengthSweepScorer(node, options)
+				var rows []pilotSweepScore
+				for step := 0; step < 12; step++ {
+					if step > 0 {
+						node.MoveAbsWithChildren(startX+float64(20*(random.Intn(40)-20)), startY+float64(20*(random.Intn(40)-20)))
+					}
+					sweep.Targets = append(sweep.Targets, [2]float64{node.TopLeft.X, node.TopLeft.Y})
+					value, err := scorer.Score(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					rows = append(rows, pilotSweepScore{Score: fmt.Sprintf("%016x", math.Float64bits(value))})
+				}
+				scorer.Close()
+				node.MoveAbsWithChildren(startX, startY)
+				sweeps = append(sweeps, sweep)
+				scores = append(scores, rows)
+			}
+		}
+		pilotEmitSweep(t, g, trial, string(graph), true, sweeps, scores)
+	}
+
+	pollGraph := newRandomScoringGraph(t, rand.New(rand.NewSource(9)), false)
+	graph, err := pilotSerializeSweep(pollGraph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sweeps []pilotSweep
+	var scores [][]pilotSweepScore
+	options := EdgeLengthOptions{IncludeNodeSizes: true, PenalizeDirection: true}
+	for _, node := range pollGraph.Nodes {
+		scorer := NewNodeEdgeLengthSweepScorer(node, options)
+		sweep := pilotSweep{Node: node.ID}
+		var rows []pilotSweepScore
+		for step := 0; step < 3; step++ {
+			node.MoveWithChildren(20, 0)
+			sweep.Targets = append(sweep.Targets, [2]float64{node.TopLeft.X, node.TopLeft.Y})
+			poll := &cancelAfterErrChecks{Context: context.Background(), remaining: 1 << 30}
+			value, err := scorer.Score(poll)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows = append(rows, pilotSweepScore{Score: fmt.Sprintf("%016x", math.Float64bits(value)), Polls: 1<<30 - poll.remaining})
+		}
+		scorer.Close()
+		sweeps = append(sweeps, sweep)
+		scores = append(scores, rows)
+	}
+	pilotEmitSweep(t, pollGraph, 40, string(graph), false, sweeps, scores)
+}
+
+func pilotEmitSweep(t *testing.T, g *layoutgraph.Graph, trial int, graph string, signal bool, sweeps []pilotSweep, scores [][]pilotSweepScore) {
+	t.Helper()
+	herds := make([][2]any, 0)
+	seen := make(map[*layoutgraph.Node]bool)
+	addHerd := func(node *layoutgraph.Node) {
+		if seen[node] || node.HerdAssignment == nil {
+			return
+		}
+		seen[node] = true
+		if node.HerdAssignment.Orientation != geo.Left {
+			t.Fatalf("unexpected herd orientation %v", node.HerdAssignment.Orientation)
+		}
+		herds = append(herds, [2]any{node.ID, node.HerdAssignment.Val})
+	}
+	for _, node := range g.Nodes {
+		addHerd(node)
+	}
+	for _, children := range g.Containers {
+		for _, child := range children {
+			addHerd(child)
+		}
+	}
+	uncles := make([][2]any, 0)
+	for node, siblings := range g.CommonUncleSiblings {
+		ids := make([]layoutgraph.EntityID, 0, len(siblings))
+		for _, sibling := range siblings {
+			ids = append(ids, sibling.ID)
+		}
+		uncles = append(uncles, [2]any{node.ID, ids})
+	}
+	packet, err := json.Marshal(map[string]any{
+		"trial": trial, "input": map[string]any{
+			"graph": graph, "signal": signal, "herds": herds, "uncles": uncles, "sweeps": sweeps,
+		},
+		"expected": scores,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_SWEEP %s\n", packet)
+}
+
+func pilotSerializeSweep(g *layoutgraph.Graph) ([]byte, error) {
+	// The calculation accepts empty frames without a child-slice entry.
+	// Register the empty entries only while taking the codec observation.
+	original := g.Containers
+	g.Containers = maps.Clone(original)
+	defer func() { g.Containers = original }()
+	for _, node := range g.Nodes {
+		if node.IsContainer() {
+			if _, ok := g.Containers[node]; !ok {
+				g.Containers[node] = nil
+			}
+		}
+	}
+	return graphjson.Marshal(context.Background(), g)
+}

@@ -133,11 +133,12 @@ impl EdgeRoute {
         replacements: [usize; 2],
         endpoints: [Box; 2],
         poll: &ScoringPoll<'_>,
+        sweep: Option<(&mut ObstructionSweep, usize)>,
     ) -> Result<u8, WorkError> {
         let mut diagonal_blocks = [false; 2];
         let mut best_blocked = false;
         let mut alternate_blocked = self.alternatives.is_none();
-        arena.scan_edge_obstructions(view, replacements, endpoints, poll, |obstacle| {
+        let inspect = |obstacle| {
             if !best_blocked {
                 best_blocked = if let Some(diagonals) = self.diagonals {
                     for (blocked, path) in diagonal_blocks.iter_mut().zip(diagonals) {
@@ -157,7 +158,12 @@ impl EdgeRoute {
                     .is_some_and(|paths| paths.blocked_by(obstacle));
             }
             best_blocked && alternate_blocked
-        })?;
+        };
+        if let Some((sweep, edge)) = sweep {
+            sweep.scan(arena, edge, replacements, endpoints, poll, inspect)?;
+        } else {
+            arena.scan_edge_obstructions(view, replacements, endpoints, poll, inspect)?;
+        }
         Ok(if !best_blocked {
             0
         } else if self.grouped {
@@ -232,20 +238,102 @@ impl AlternativeRoutes {
     }
 }
 
-impl GraphArena {
-    fn scan_edge_obstructions(
-        &self,
-        view: ViewId,
-        [first, second]: [usize; 2],
+enum SweepObstacle {
+    Fixed { slot: usize, area: Box },
+    Moving(usize),
+}
+
+pub(super) struct ObstructionSweep {
+    mover: usize,
+    edges: Vec<Option<Vec<SweepObstacle>>>,
+}
+
+impl ObstructionSweep {
+    pub(super) fn new(mover: usize) -> Self {
+        Self {
+            mover,
+            edges: Vec::new(),
+        }
+    }
+
+    fn scan(
+        &mut self,
+        arena: &GraphArena,
+        edge: usize,
+        replacements: [usize; 2],
         endpoints: [Box; 2],
         poll: &ScoringPoll<'_>,
         mut inspect: impl FnMut(Box) -> bool,
     ) -> Result<(), WorkError> {
-        let first_parent = self.owning_container(first);
-        let second_parent = self.owning_container(second);
+        if self.edges.len() <= edge {
+            self.edges.resize_with(edge + 1, || None);
+        }
+        let obstacles = self.edges[edge].get_or_insert_with(|| {
+            let view = arena.node_state[self.mover]
+                .graph
+                .expect("source mover has a live view");
+            let source = ObstructionScope::new(arena, replacements);
+            source
+                .keys
+                .iter()
+                .flat_map(|key| source.members(arena, view, key))
+                .copied()
+                .filter(|&slot| source.allows(arena, slot))
+                .filter_map(|slot| {
+                    if arena.is_descendant_of(slot, self.mover) {
+                        Some(SweepObstacle::Moving(slot))
+                    } else {
+                        arena
+                            .node_box(slot)
+                            .expect("source obstacle is a live node")
+                            .map(|area| SweepObstacle::Fixed { slot, area })
+                    }
+                })
+                .collect()
+        });
+        let envelope = obstruction_envelope(endpoints);
+        for (index, obstacle) in obstacles.iter().enumerate() {
+            poll.at(index)?;
+            let (slot, area) = match *obstacle {
+                SweepObstacle::Fixed { slot, area } => (slot, Some(area)),
+                SweepObstacle::Moving(slot) => (
+                    slot,
+                    arena
+                        .node_box(slot)
+                        .expect("source moving obstacle is a live node"),
+                ),
+            };
+            let Some(area) = area else {
+                continue;
+            };
+            if envelope.is_some_and(|limits| excludes(limits, area))
+                || inside_endpoint(arena, replacements, slot)
+            {
+                continue;
+            }
+            if inspect(area) {
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+}
+
+struct ObstructionScope {
+    endpoints: [usize; 2],
+    keys: Vec<Option<usize>>,
+    owner: Option<ViewId>,
+    vessels: [Option<usize>; 2],
+}
+
+impl ObstructionScope {
+    fn new(arena: &GraphArena, endpoints: [usize; 2]) -> Self {
+        let [first, second] = endpoints;
+        let first_parent = arena.owning_container(first);
+        let second_parent = arena.owning_container(second);
         let ancestors: Vec<_> =
-            std::iter::successors(first_parent, |&node| self.owning_container(node)).collect();
-        let shared = std::iter::successors(second_parent, |&node| self.owning_container(node))
+            std::iter::successors(first_parent, |&node| arena.owning_container(node)).collect();
+        let shared = std::iter::successors(second_parent, |&node| arena.owning_container(node))
             .find(|node| ancestors.contains(node));
         let mut keys = Vec::new();
         for initial in [first_parent, second_parent] {
@@ -258,26 +346,56 @@ impl GraphArena {
                 let Some(slot) = parent else {
                     break;
                 };
-                parent = self.owning_container(slot);
+                parent = arena.owning_container(slot);
                 if parent == shared {
                     break;
                 }
             }
         }
+        Self {
+            endpoints,
+            keys,
+            owner: arena.node_state[first].graph,
+            vessels: endpoints.map(|endpoint| {
+                arena.node_state[endpoint]
+                    .cluster
+                    .and_then(|cluster| arena.cluster_records[cluster.0].vessel)
+            }),
+        }
+    }
+
+    fn members<'a>(&self, arena: &'a GraphArena, view: ViewId, key: &Option<usize>) -> &'a [usize] {
+        arena.containers(view).get(key).map_or(&[], Vec::as_slice)
+    }
+
+    fn allows(&self, arena: &GraphArena, obstacle: usize) -> bool {
+        let [first, second] = self.endpoints;
+        !arena.is_descendant_of(first, obstacle)
+            && !arena.is_descendant_of(second, obstacle)
+            && arena.node_state[obstacle].graph == self.owner
+            && !(arena.node_state[obstacle].is_cluster_vessel
+                && self.vessels.contains(&Some(obstacle)))
+    }
+}
+
+fn inside_endpoint(arena: &GraphArena, [first, second]: [usize; 2], obstacle: usize) -> bool {
+    arena.is_descendant_of(obstacle, first) || arena.is_descendant_of(obstacle, second)
+}
+
+impl GraphArena {
+    fn scan_edge_obstructions(
+        &self,
+        view: ViewId,
+        replacements: [usize; 2],
+        endpoints: [Box; 2],
+        poll: &ScoringPoll<'_>,
+        mut inspect: impl FnMut(Box) -> bool,
+    ) -> Result<(), WorkError> {
         let envelope = obstruction_envelope(endpoints);
-        let owner = self.node_state[first].graph;
-        let vessels = [first, second].map(|endpoint| {
-            self.node_state[endpoint]
-                .cluster
-                .and_then(|cluster| self.cluster_records[cluster.0].vessel)
-        });
-        for (group, key) in keys.into_iter().enumerate() {
+        let source = ObstructionScope::new(self, replacements);
+        for (group, key) in source.keys.iter().enumerate() {
             poll.at(group)?;
-            let children = self
-                .containers(view)
-                .get(&key)
-                .map_or(&[][..], Vec::as_slice);
-            for (index, &obstacle) in children.iter().enumerate() {
+            for (index, &obstacle) in source.members(self, view, key).iter().enumerate() {
                 poll.at(index)?;
                 let Some(area) = self
                     .node_box(obstacle)
@@ -286,13 +404,8 @@ impl GraphArena {
                     continue;
                 };
                 if envelope.is_some_and(|limits| excludes(limits, area))
-                    || self.is_descendant_of(first, obstacle)
-                    || self.is_descendant_of(second, obstacle)
-                    || self.node_state[obstacle].graph != owner
-                    || self.node_state[obstacle].is_cluster_vessel
-                        && vessels.contains(&Some(obstacle))
-                    || self.is_descendant_of(obstacle, first)
-                    || self.is_descendant_of(obstacle, second)
+                    || !source.allows(self, obstacle)
+                    || inside_endpoint(self, replacements, obstacle)
                 {
                     continue;
                 }

@@ -431,6 +431,8 @@ jobs:
           node tools/tala-pilot/check-source-transaction-resource.mjs .tala-reference "$probe"
           node tools/tala-pilot/check-source-sizeless-optimizer.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala "$probe"
+          node tools/tala-pilot/check-source-score-sweep.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-sized-optimizer.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-transition-compaction.mjs \

@@ -9,8 +9,10 @@ use super::{
     *,
 };
 use crate::layout_graph::source_views::{
-    SourceEdgeAbduction, cluster_optimization::source_mul_add,
-    container_padding::CONTAINER_PADDING, scoring::SourceEdgeLengthOptions,
+    SourceEdgeAbduction,
+    cluster_optimization::source_mul_add,
+    container_padding::CONTAINER_PADDING,
+    scoring::{PositionedScoreSweep, SourceEdgeLengthOptions},
 };
 use crate::limits::{Cancellation, WorkErrorKind};
 use crate::quality::Box;
@@ -91,6 +93,13 @@ impl SizedMoveScratch {
             original,
             points,
             counted,
+            scorer: PositionedScoreSweep::new(
+                input.node,
+                SourceEdgeLengthOptions {
+                    abductions: input.abductions,
+                    ..SourceEdgeLengthOptions::POSITIONED
+                },
+            ),
             pending: 0,
             segment: 0,
         };
@@ -227,6 +236,7 @@ struct Sweep<'a, 'b> {
     original: Point,
     points: &'b [Point],
     counted: bool,
+    scorer: PositionedScoreSweep<'b>,
     pending: u64,
     segment: usize,
 }
@@ -333,22 +343,7 @@ impl Sweep<'_, '_> {
         {
             return Ok(known.length);
         }
-        let options = SourceEdgeLengthOptions {
-            abductions,
-            ..SourceEdgeLengthOptions::POSITIONED
-        };
-        if let Some([offset, bound]) = bound {
-            return Ok(self.arena.source_node_edge_length_unless_above(
-                node,
-                options,
-                cancellation,
-                offset,
-                bound,
-            )?);
-        }
-        Ok(self
-            .arena
-            .source_node_edge_length(node, options, cancellation)?)
+        Ok(self.scorer.score(self.arena, cancellation, bound)?)
     }
 
     fn score_geometry(

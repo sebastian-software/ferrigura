@@ -111,6 +111,7 @@ pub use positioned_preflight::proof::{
     SourcePositionedPreflightScenario, source_positioned_preflight_checkpoints,
 };
 mod preflight;
+pub use scoring::{SourceScoreSweepInput, source_score_sweep_checkpoint};
 mod snapshot;
 pub(crate) use snapshot::placement_transaction::{
     PlacementCandidate, PlacementCostRollback, PlacementGeometryContext, PlacementTransaction,
