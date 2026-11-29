@@ -36,8 +36,12 @@ libc = "0.2"
 # mimalloc is the global allocator only where its C source builds with the target's own C compiler.
 # musl keeps the system allocator: the addon's musl build is cross-compiled with Zig, which is not
 # verified for it. The same list gates the allocator in src/main.rs.
-[target.'cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu"), all(target_os = "windows", target_env = "msvc")))'.dependencies]
+[target.'cfg(any(all(target_os = "macos", not(target_arch = "aarch64")), all(target_os = "linux", target_env = "gnu"), all(target_os = "windows", target_env = "msvc")))'.dependencies]
 mimalloc = { version = "0.1.52", default-features = false }
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+# The bundled v3 crashes when a TALA routing worker reallocates a shared-heap buffer on arm64 macOS.
+mimalloc = { version = "0.1.52", default-features = false, features = ["v2"] }
 
 [package.metadata.docs.rs]
 all-features = true

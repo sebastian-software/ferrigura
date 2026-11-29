@@ -115,6 +115,24 @@ fn tala_selection_renders_a_supported_flowchart_and_rejects_compat() {
     assert!(stdout(&svg).contains("Output"));
 }
 
+#[cfg(feature = "experimental-tala")]
+#[test]
+fn optimized_tala_cli_can_route_a_labeled_self_loop() {
+    let config = scratch("tala-self-loop.json", r#"{"htmlLabels":false}"#);
+    let source = "flowchart TB\n  Queue[Retry queue] -->|retry job| Queue\n";
+    let svg = run(
+        &[
+            "--config",
+            config.to_str().unwrap(),
+            "--layout-engine",
+            "tala",
+        ],
+        source,
+    );
+    assert!(svg.status.success(), "{}: {}", svg.status, stderr(&svg));
+    assert!(stdout(&svg).contains("retry job"));
+}
+
 #[test]
 fn argument_errors_are_captured_when_stdin_closes_early() {
     // Larger than a pipe buffer: the rejected command cannot consume this before exiting.
