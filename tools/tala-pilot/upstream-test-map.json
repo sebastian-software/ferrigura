@@ -2263,8 +2263,20 @@
   "internal/routing/ovg_cancellation_test.go#TestOVGContextConstructorCanceledBeforeWork": [
     "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_context_constructor_cancels_before_work"
   ],
+  "internal/routing/ovg_fastpath_test.go#TestOVGBoundaryConnectionsCountedMatchesStepped": [
+    "layout_graph::source_views::route_stage::ovg::tests::fastpath::counting::source_ovg_boundary_connections_counted_matches_stepped"
+  ],
   "internal/routing/ovg_fastpath_test.go#TestOVGBuildGuardStepNMatchesSteps": [
     "layout_graph::source_views::route_stage::ovg::tests::fastpath::source_ovg_step_many_matches_literal_steps_and_stage_accounting"
+  ],
+  "internal/routing/ovg_fastpath_test.go#TestOVGConnectNodesCountedMatchesStepped": [
+    "layout_graph::source_views::route_stage::ovg::tests::fastpath::counting::source_ovg_connect_nodes_counted_matches_stepped"
+  ],
+  "internal/routing/ovg_fastpath_test.go#TestOVGEdgesNodesCountedMatchesStepped": [
+    "layout_graph::source_views::route_stage::ovg::tests::fastpath::counting::source_ovg_edge_fill_points_counted_matches_stepped"
+  ],
+  "internal/routing/ovg_fastpath_test.go#TestOVGIntersectionCandidatesCountedMatchesStepped": [
+    "layout_graph::source_views::route_stage::ovg::tests::fastpath::counting::source_ovg_intersection_candidates_counted_matches_stepped"
   ],
   "internal/routing/ovg_fastpath_test.go#TestOVGNearScanMatchesPointNearGraphNode": [
     "layout_graph::source_views::route_stage::ovg::tests::fastpath::source_ovg_near_scan_matches_stepped_graph_node_scan"

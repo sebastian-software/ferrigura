@@ -7,23 +7,54 @@ import { observeSourceTest } from './source-go-observation.mjs';
 const [checkout, nativeTests] = process.argv.slice(2);
 assert(checkout && nativeTests, 'Pass the pinned D2 checkout and the Rust test executable.');
 const prefix = 'TALA_OVG_FASTPATH ';
+const rowPrefix = 'TALA_OVG_FASTPATH_ROW ';
 
 function addToOriginal(source, name, before, addition) {
+  return replaceInOriginal(source, name, before, addition + before);
+}
+
+function replaceInOriginal(source, name, before, after) {
   const at = source.indexOf(`func ${name}(`);
   assert(at >= 0, name);
   const next = source.indexOf('\nfunc ', at + 1);
   const end = next >= 0 ? next : source.length;
   const body = source.slice(at, end);
   assert.equal(body.split(before).length, 2, name);
-  return source.slice(0, at) + body.replace(before, addition + before) + source.slice(end);
+  return source.slice(0, at) + body.replace(before, after) + source.slice(end);
+}
+
+function observeCountingRows(source) {
+  for (const [name, key, repetitions] of [
+    ['TestOVGIntersectionCandidatesCountedMatchesStepped', 'intersection', 4],
+    ['TestOVGBoundaryConnectionsCountedMatchesStepped', 'boundary', 3],
+  ]) {
+    source = replaceInOriginal(source, name, `for range ${repetitions} {`, `for attempt := range ${repetitions} {`);
+    source = addToOriginal(source, name, '\t\tfull.compare(', `\t\tobserveOVGFastPathRow("${key}", trial, 0, countedErr, full, countedOVG)
+`);
+    // The observer runs with both implementations and the original checks.
+    const anchor = key === 'intersection'
+      ? '\t\t\tpair.compare(t, "limited"'
+      : '\t\t\tif (steppedErr == nil) != (countedErr == nil)';
+    source = addToOriginal(source, name, anchor, `\t\t\tobserveOVGFastPathRow("${key}", trial, attempt+1, countedErr, pair, limitedCounted)
+`);
+  }
+  for (const [name, key, compare] of [
+    ['TestOVGConnectNodesCountedMatchesStepped', 'connect', 'connectNodes'],
+    ['TestOVGEdgesNodesCountedMatchesStepped', 'edge_fill', 'addEdgesNodes'],
+  ]) {
+    source = addToOriginal(source, name, `\t\t\tpair.compare(t, "${compare}"`, `\t\t\tobserveOVGFastPathRow("${key}", trial, attempt, countedErr, pair, counted)
+`);
+  }
+  return source;
 }
 
 const go = await observeSourceTest(checkout, {
   observer: 'trace-source-ovg-fastpath-test.go.txt',
   packageName: 'routing',
-  testPattern: '^(TestOVGBuildGuardStepNMatchesSteps|TestOVGNearScanMatchesPointNearGraphNode|TestOVGParallelCandidateEvaluationReportsPanics|TestOVGSegmentBoxMatchesPassesThrough)$',
+  testPattern: '^(TestOVGBuildGuardStepNMatchesSteps|TestOVGNearScanMatchesPointNearGraphNode|TestOVGParallelCandidateEvaluationReportsPanics|TestOVGSegmentBoxMatchesPassesThrough|TestOVGIntersectionCandidatesCountedMatchesStepped|TestOVGBoundaryConnectionsCountedMatchesStepped|TestOVGConnectNodesCountedMatchesStepped|TestOVGEdgesNodesCountedMatchesStepped)$',
   sourceHooks: {
     'ovg_fastpath_test.go'(source) {
+      source = observeCountingRows(source);
       source = addToOriginal(source, 'TestOVGNearScanMatchesPointNearGraphNode', '\trandom :=', `\tvar digest uint64 = 14695981039346656037
 \tvar observed uint64
 \tdefer func() { observeOVGFastPathResult("near_scan", observed, digest) }()
@@ -52,10 +83,36 @@ const go = await observeSourceTest(checkout, {
     },
   },
 });
-const rust = execFileSync(resolve(nativeTests), ['source_ovg_', '--nocapture'], {
-  encoding: 'utf8',
+const rust = execFileSync(resolve(nativeTests), ['source_ovg_', '--nocapture', '--test-threads=1'], {
+  encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, timeout: 60_000,
 }).split('\n');
-const expected = go.filter((line) => line.startsWith(prefix)).sort();
+const traceLines = (lines, prefix) => lines.flatMap((line) => {
+  const start = line.indexOf(prefix);
+  return start === -1 ? [] : [line.slice(start)];
+});
+const expected = traceLines(go, prefix).sort();
 assert.equal(expected.length, 4);
-assert.deepEqual(rust.filter((line) => line.startsWith(prefix)).sort(), expected);
-console.log(`Matched pinned Go OVG fast-path checkpoints. ${expected.join('; ')}`);
+assert.deepEqual(traceLines(rust, prefix).sort(), expected);
+function mapRows(records) {
+  const rows = traceLines(records, rowPrefix);
+  const byKey = new Map(rows.map((line) => {
+    const row = line.slice(rowPrefix.length);
+    return [row.slice(0, row.indexOf(' ')), row];
+  }));
+  assert.equal(byKey.size, rows.length, 'Duplicate OVG case observation.');
+  return byKey;
+}
+const expectedRows = mapRows(go);
+const actualRows = mapRows(rust);
+if (process.env.TALA_FASTPATH_ROW_REPORT) {
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(process.env.TALA_FASTPATH_ROW_REPORT, JSON.stringify({
+    expected: [...expectedRows.values()], actual: [...actualRows.values()],
+  }));
+}
+assert.equal(expectedRows.size, 2676);
+assert.equal(actualRows.size, expectedRows.size);
+for (const [key, expected] of expectedRows) {
+  assert.equal(actualRows.get(key), expected, key);
+}
+console.log(`Matched ${expectedRows.size} pinned Go OVG counted sweeps. ${expected.join('; ')}`);

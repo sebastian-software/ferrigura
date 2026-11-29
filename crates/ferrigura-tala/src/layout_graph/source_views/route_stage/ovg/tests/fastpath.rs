@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/ovg_fastpath_test.go.
 
+mod counting;
+
 use super::*;
 
 const DIGEST_SEED: u64 = 14695981039346656037;

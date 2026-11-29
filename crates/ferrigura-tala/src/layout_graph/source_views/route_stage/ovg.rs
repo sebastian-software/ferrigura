@@ -61,6 +61,8 @@ pub(crate) struct SourceOvgBuild<'a> {
     work: u64,
     pending_stage_work: u64,
     stage_room: Option<u64>,
+    #[cfg(test)]
+    literal_steps: bool,
 }
 
 impl<'a> SourceOvgBuild<'a> {
@@ -97,6 +99,8 @@ impl<'a> SourceOvgBuild<'a> {
             work: 0,
             pending_stage_work: 0,
             stage_room,
+            #[cfg(test)]
+            literal_steps: false,
         };
         build.check()?;
         Ok(build)
@@ -156,6 +160,10 @@ impl<'a> SourceOvgBuild<'a> {
         stage: &mut SourceRouteGuard<'_>,
         mut count: u64,
     ) -> Result<(), Error> {
+        #[cfg(test)]
+        if self.literal_steps {
+            return (0..count).try_for_each(|_| self.step(stage));
+        }
         while count != 0 {
             if matches!(self.cancellation, Cancellation::Signal(_)) && self.work < self.limits.work
             {
