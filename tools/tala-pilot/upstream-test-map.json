@@ -1649,6 +1649,9 @@
   "internal/routing/ovg_test.go#TestOVGJSONRoundTripPreservesFractionalCoordinates": [
     "ovg_seed::upstream_tests::visibility_json_preserves_distinct_fractional_coordinates_in_one_integer_bucket"
   ],
+  "internal/routing/ovg_test.go#TestConnect": [
+    "layout_graph::source_views::route_stage::ovg::tests::sweep::source_ovg_connect_indexes_each_link_in_its_both_endpoint_rows"
+  ],
   "internal/routing/ovg_test.go#TestHierarchyMirrorTransformsSharedPortsOnce": [
     "layout_graph::source_views::route_stage::ovg::hierarchy::build_tests::hierarchy_ovg_mirror_transforms_shared_ports_once"
   ],

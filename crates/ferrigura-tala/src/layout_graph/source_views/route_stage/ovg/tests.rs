@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg_resource_test,ovg_resource_stage_test}.go.
 
+mod sweep;
+
 use super::*;
 use crate::go_rand::GoRand;
 
