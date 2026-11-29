@@ -21,6 +21,8 @@ enum StartupStage {
     Clusters,
     Hubs,
     Placed,
+    Swapped,
+    Transposed,
 }
 
 #[derive(Serialize)]
@@ -44,7 +46,7 @@ struct Checkpoint {
     next_hierarchy_random: String,
 }
 
-/// Observes the source-ordered pipeline through a pre-placement stage.
+/// Observes the source-ordered pipeline through a placement stage.
 /// # Errors
 /// Returns invalid input, cancellation, or a stage failure.
 pub fn startup_checkpoint(input: StartupScenario) -> Result<impl Serialize, Error> {
@@ -54,6 +56,8 @@ pub fn startup_checkpoint(input: StartupScenario) -> Result<impl Serialize, Erro
         StartupStage::Clusters => Stage::PreprocessClusters,
         StartupStage::Hubs => Stage::PreprocessHubs,
         StartupStage::Placed => Stage::NodePlacement,
+        StartupStage::Swapped => Stage::SwapStuff,
+        StartupStage::Transposed => Stage::Transpose,
     };
     let arena = source_fixture(&input.graph)?;
     let mut startup = SourceStartup::new(arena, input.seed);

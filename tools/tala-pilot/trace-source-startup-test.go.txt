@@ -253,6 +253,8 @@ func TestPilotSourceStartup(t *testing.T) {
 	for _, fixture := range []string{"single", "disconnected-nodes", "ranked-chain", "ordinary-cycle", "nested", "nested-ordinary", "external-frame-edge", "shared-uncle", "grouped-fan", "fixed-cycle", "two-fixed-cycle", "fixed-frame"} {
 		for _, seed := range []int64{1, 2} {
 			traceStartup(t, fixture, seed, "Placed", 8)
+			traceStartup(t, fixture, seed, "Swapped", 9)
+			traceStartup(t, fixture, seed, "Transposed", 10)
 		}
 	}
 }

@@ -176,6 +176,14 @@ impl pipeline::Workspace for SourceStartup {
                 Cancellation::None,
                 transactions,
             )?,
+            pipeline::Stage::SwapStuff => {
+                self.arena
+                    .source_swap_stuff(root, None, Cancellation::None, transactions)?;
+            }
+            pipeline::Stage::Transpose => {
+                self.arena
+                    .transpose_all(root, Cancellation::None, transactions)?;
+            }
             _ => return Err(Error::UnsupportedGraph),
         }
         Ok(())
