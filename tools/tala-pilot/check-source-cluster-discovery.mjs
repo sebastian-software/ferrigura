@@ -24,12 +24,12 @@ try {
   }));
   const reference = execFileSync('go', [
     'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run',
-    '^TestPilotSourceClusterDiscovery$', '-v', `./${pkg}`,
+    '^(TestPilotSourceClusterDiscovery|TestClusterOverlap)$', '-v', `./${pkg}`,
   ], { ...options, cwd: source, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   const prefix = 'TALA_SOURCE_CLUSTER_DISCOVERY ';
   const expected = reference.split('\n').filter((line) => line.startsWith(prefix))
     .map((line) => JSON.parse(line.slice(prefix.length)));
-  assert.equal(expected.length, 109);
+  assert.equal(expected.length, 110);
   const results = JSON.parse(execFileSync(rust, ['--source-cluster-discovery'], {
     ...options, input: JSON.stringify(expected.map(({ input }) => input)),
   }));
@@ -37,7 +37,7 @@ try {
   for (const [index, { name, expected: capture }] of expected.entries()) {
     assert.deepEqual(results[index], capture, name);
   }
-  console.log(`Matched ${results.length} live source cluster indexes and guarded work totals, including accepted formation and five AddClusters runs.`);
+  console.log(`Matched ${results.length} live source cluster indexes and guarded work totals, including accepted formation and six AddClusters runs.`);
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

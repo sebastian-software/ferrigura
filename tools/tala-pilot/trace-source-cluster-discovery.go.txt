@@ -83,6 +83,20 @@ func TestPilotSourceClusterDiscovery(t *testing.T) {
 	graph.Connect(graph.Nodes[2], graph.Nodes[3])
 	graph.Connect(graph.Nodes[1], graph.Nodes[2])
 	capturePilotClusterDiscovery(t, "accepted-cluster-and-asymmetric-observer", graph, slices.Clone(graph.Nodes), nil, true, nil)
+	{
+		// TestClusterOverlap keeps the nearby fourth node outside the root row.
+		seed := int64(1)
+		graph := layoutgraph.NewGraph()
+		for slot, position := range [][2]float64{{0, 100}, {80, 80}, {80, 120}, {85, 125}} {
+			node := layoutgraph.NewNode(layoutgraph.EntityID(slot+1), 5, 5)
+			node.TopLeft = geo.NewPoint(position[0], position[1])
+			graph.AddNode(node)
+		}
+		graph.Containers[nil] = slices.Clone(graph.Nodes[:3])
+		graph.Connect(graph.Nodes[0], graph.Nodes[1])
+		graph.Connect(graph.Nodes[0], graph.Nodes[2])
+		capturePilotClusterDiscovery(t, "stage-nearby-uncontained-node", graph, slices.Clone(graph.Nodes), nil, false, &seed)
+	}
 	for _, seed := range []int64{1, 2, 19} {
 		graph = layoutgraph.NewGraph()
 		center, a, b := newNode(0), newNode(1), newNode(2)

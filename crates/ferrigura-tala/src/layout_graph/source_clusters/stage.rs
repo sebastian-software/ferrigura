@@ -414,6 +414,29 @@ mod tests {
     }
 
     #[test]
+    fn cluster_forms_next_to_an_uncontained_neighbor() {
+        let positions = [[0.0, 100.0], [80.0, 80.0], [80.0, 120.0], [85.0, 125.0]];
+        let mut arena = fixture(&positions, &[[0, 1], [0, 2]]);
+        let root = arena.root();
+        arena
+            .containers_mut(root)
+            .get_mut(&None)
+            .unwrap()
+            .truncate(3);
+        run(&mut arena, 1);
+
+        assert_eq!(arena.clusters(root).len(), 1);
+        let cluster = *arena.clusters(root).values().next().unwrap();
+        assert_eq!(arena.cluster_records[cluster.0].nodes, [1, 2]);
+        assert!(arena.view(root).nodes.contains(&3));
+        assert_eq!(arena.node_state[3].cluster, None);
+        assert_eq!(
+            arena.node_state[3].top_left,
+            Some(Point { x: 85.0, y: 125.0 })
+        );
+    }
+
+    #[test]
     fn guarded_add_clusters_reserves_an_ordinary_id() {
         let mut graph = graph();
         let reserved = i64::try_from(GoRand::new(19).int63()).unwrap();

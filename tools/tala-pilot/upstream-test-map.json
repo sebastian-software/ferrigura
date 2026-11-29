@@ -433,6 +433,9 @@
     "layout_graph::leaf_clusters::tests::add_clusters_hierarchy",
     "layout_graph::source_clusters::stage::tests::guarded_add_clusters_excludes_assigned_hierarchy_nodes"
   ],
+  "internal/grouping/clusters_test.go#TestClusterOverlap": [
+    "layout_graph::source_clusters::stage::tests::cluster_forms_next_to_an_uncontained_neighbor"
+  ],
   "internal/grouping/clusters_test.go#TestClustersDFSOrder": [
     "layout_graph::cluster_workspace::tests::cluster_vessels_follow_reverse_depth_first_container_order"
   ],
