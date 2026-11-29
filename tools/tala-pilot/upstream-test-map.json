@@ -324,6 +324,9 @@
   "hierarchy_geometry_test.go#TestSingleEdgeRankClearance": [
     "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::single_edge_ranks_preserve_clearance"
   ],
+  "internal/engine/package_boundaries_test.go#TestInternalPackageDependencies": {
+    "rustArchitecture": ["package_dependencies_match_the_go_architecture"]
+  },
   "internal/engine/package_boundaries_test.go#TestAlgorithmPackagesDoNotAliasOwnershipAPIs": {
     "rustArchitecture": ["tala::tests::algorithm_packages_do_not_alias_ownership_apis"]
   },

@@ -34,6 +34,7 @@ impl RouteEndpoint {
         [self.point(path, 0), self.point(path, 1)]
     }
 
+    #[cfg(any(test, feature = "oracle-probes"))]
     pub(crate) fn remove_bends(self, path: &mut Vec<Point>) {
         path.drain(self.bend_range(path.len()));
     }
