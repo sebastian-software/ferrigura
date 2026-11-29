@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package layoutgraph
+
+import "fmt"
+
+func emitFerriguraMemoWrap(preset, index int, node *Node, m *containerMemo) {
+	geometry := geometryOf(node)
+	fmt.Printf("FERRIGURA_MEMO_WRAP %d %d %d %d %d %016x %016x %016x %016x\n",
+		preset, index, node.ID, len(m.entries), m.hits.wrap,
+		geometry.x, geometry.y, geometry.w, geometry.h,
+	)
+}

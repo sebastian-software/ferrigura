@@ -398,6 +398,86 @@ mod tests {
     }
 
     #[test]
+    fn source_container_memo_wrap_retains_entries_when_storage_grows() {
+        for preset in [0, 1, 3] {
+            let mut arena = arena(15, &[]);
+            let root = arena.root();
+            let frames = [0, 3, 6, 9, 12];
+            arena.containers_mut(root).insert(None, frames.to_vec());
+            for (column, frame) in frames.into_iter().enumerate() {
+                let x = f64::from(u32::try_from(column * 1000).unwrap());
+                arena.node_state[frame].top_left = Some(Point { x, y: 0.0 });
+                arena.node_state[frame].is_container = true;
+                let children = vec![frame + 1, frame + 2];
+                arena
+                    .containers_mut(root)
+                    .insert(Some(frame), children.clone());
+                arena.ordered_graph.nodes[frame]
+                    .children
+                    .clone_from(&children);
+                for (index, child) in children.into_iter().enumerate() {
+                    let offset = f64::from(u32::try_from(60 * index + 20).unwrap());
+                    arena.node_state[child].top_left = Some(Point {
+                        x: x + offset,
+                        y: 40.0,
+                    });
+                    let body = &mut arena.ordered_graph.nodes[child];
+                    body.width = 40.0;
+                    body.height = 30.0;
+                    body.parent = Some(frame);
+                }
+            }
+
+            let mut memo = ContainerMemo {
+                wraps: HashMap::with_capacity(preset),
+                ..ContainerMemo::default()
+            };
+            for index in 0..preset {
+                memo.wraps.insert(
+                    1000 + index,
+                    Wrap {
+                        input: Vec::new(),
+                        output: [0; 4],
+                    },
+                );
+            }
+            let initial_capacity = memo.wraps.capacity();
+            for (index, frame) in frames.into_iter().enumerate() {
+                let prior = geometry(&arena, frame).unwrap();
+                arena.wrap_container_children(frame).unwrap();
+                let expected = geometry(&arena, frame).unwrap();
+                let [x, y, width, height] = prior.map(f64::from_bits);
+                let restore = |arena: &mut GraphArena| {
+                    arena.node_state[frame].top_left = Some(Point { x, y });
+                    arena.ordered_graph.nodes[frame].width = width;
+                    arena.ordered_graph.nodes[frame].height = height;
+                };
+                restore(&mut arena);
+
+                memo.wrap(&mut arena, frame).unwrap();
+                assert_eq!(geometry(&arena, frame), Some(expected));
+                let entry = &memo.wraps[&frame];
+                assert_eq!(entry.input.len(), 3);
+                assert_eq!(entry.input[0], (frame, Some(prior)));
+                assert_eq!(memo.wraps.len(), preset + index + 1);
+                let had_hits = memo.hits[3];
+                restore(&mut arena);
+                memo.wrap(&mut arena, frame).unwrap();
+                assert_eq!(memo.hits[3], had_hits + 1);
+                assert_eq!(geometry(&arena, frame), Some(expected));
+                let [x, y, w, h] = expected;
+                println!(
+                    "FERRIGURA_MEMO_WRAP {preset} {index} {} {} {} {x:016x} {y:016x} {w:016x} {h:016x}",
+                    arena.ordered_graph.nodes[frame].id,
+                    memo.wraps.len(),
+                    memo.hits[3],
+                );
+            }
+            assert!(memo.wraps.capacity() > initial_capacity);
+        }
+    }
+
+    #[test]
     fn stable_container_transactions_match_legacy_geometry_and_work() {
         compare_profiles(
             (true, Cancellation::Signal(&|| None)),

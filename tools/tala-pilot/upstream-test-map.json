@@ -1239,6 +1239,9 @@
   "internal/layoutgraph/edge_test.go#TestIsTargetedToSourceArrowEndpoint": [
     "layout_graph::source_sequences::stage::edge_contract::source_edge_targets_only_the_source_arrow_endpoint"
   ],
+  "internal/layoutgraph/eval_order_test.go#TestEvaluationOrderContainerMemoWrapAddsEntries": [
+    "layout_graph::source_views::snapshot::placement_transaction::memo::tests::source_container_memo_wrap_retains_entries_when_storage_grows"
+  ],
   "internal/layoutgraph/existing_overlaps_test.go#TestExistingOverlapRegressionCheckMatchesLegacyLoop": [
     "layout_graph::source_views::snapshot::placement_transaction::commit::overlap_regression_tests::source_existing_overlaps_batched_scan_matches_stepped_verdict_and_work"
   ],
