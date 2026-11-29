@@ -257,7 +257,7 @@ impl GraphArena {
 
     fn restore_compaction_positions(&mut self, before: &[super::SourcePositionSnapshot]) {
         for snapshot in before {
-            self.node_state[snapshot.node].top_left = snapshot.top_left;
+            snapshot.restore(self);
         }
     }
 

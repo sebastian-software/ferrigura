@@ -105,7 +105,7 @@ impl GraphArena {
         }));
         if !matches!(result, Ok(Ok(_))) {
             for snapshot in snapshots {
-                self.node_state[snapshot.node].top_left = snapshot.top_left;
+                snapshot.restore(self);
             }
         }
         observe_work(position_units, Some(reachable.used()));

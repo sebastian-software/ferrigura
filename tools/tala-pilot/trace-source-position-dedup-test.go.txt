@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+)
+
+func emitFerriguraPositionDedup(trial int, snapshots []nodePositionSnapshot) {
+	rows := make([][4]uint64, 0, len(snapshots))
+	for _, saved := range snapshots {
+		row := [4]uint64{uint64(saved.node.ID)}
+		if saved.topLeft.pointer != nil {
+			row[1] = 1
+			row[2] = math.Float64bits(saved.topLeft.value.X)
+			row[3] = math.Float64bits(saved.topLeft.value.Y)
+		}
+		rows = append(rows, row)
+	}
+	encoded, err := json.Marshal(rows)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("FERRIGURA_POSITION_DEDUP %d %s\n", trial, encoded)
+}

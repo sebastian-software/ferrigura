@@ -1793,6 +1793,9 @@
   "internal/placement/optimizer_work_test.go#TestOptimizerDoesOverlapMatchesStepped": [
     "layout_graph::source_views::optimizer_geometry::tests::overlap_work::source_optimizer_overlap_matches_stepped_at_every_original_limit"
   ],
+  "internal/placement/sort_exact_test.go#TestSnapshotNodePositionsDedup": [
+    "layout_graph::source_views::snapshot::positions::tests::source_position_snapshots_skip_missing_seeds_keep_first_order_and_restore_identity"
+  ],
   "internal/placement/sort_exact_test.go#TestSortSliceExactMatchesSortSlice": [
     "go_sort::tests::source_slice_sort_preserves_every_tie_nan_and_signed_zero_permutation"
   ],

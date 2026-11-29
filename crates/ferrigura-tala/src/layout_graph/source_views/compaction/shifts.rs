@@ -340,13 +340,13 @@ impl GraphArena {
         members: &[usize],
         snapshot: &[SourcePositionSnapshot],
     ) -> bool {
-        let saved: HashSet<_> = snapshot.iter().map(|snapshot| snapshot.node).collect();
+        let holds = SourcePositionSnapshot::holds(snapshot);
         members.iter().all(|&member| {
-            saved.contains(&member)
+            holds(member)
                 && self.node_state[member].graph.is_some_and(|view| {
                     self.all_descendants(view, Some(member), true)
                         .iter()
-                        .all(|descendant| saved.contains(descendant))
+                        .all(|&descendant| holds(descendant))
                 })
         })
     }

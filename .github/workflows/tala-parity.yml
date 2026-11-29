@@ -248,6 +248,7 @@ jobs:
           node tools/tala-pilot/check-source-compaction-snapshot.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-compaction-move-rollback.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-compaction-baselines.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-position-dedup.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-scoring-scratch.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-no-search-move.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-routed-container-radius.mjs .tala-reference "$native_tests"
