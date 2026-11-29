@@ -155,7 +155,7 @@ impl GraphArena {
         Ok(false)
     }
 
-    fn node_box(&self, node: usize) -> Result<Option<Box>, Error> {
+    pub(super) fn node_box(&self, node: usize) -> Result<Option<Box>, Error> {
         let record = self
             .ordered_graph
             .nodes
@@ -169,7 +169,7 @@ impl GraphArena {
         }))
     }
 
-    fn node_gap_counted(
+    pub(super) fn node_gap_counted(
         &self,
         node: usize,
         other: usize,

@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+func SetSourceCombineMargin(n *Node, top, right, bottom, left float64) {
+	n.margin = Spacing{top: top, right: right, bottom: bottom, left: left}
+}

@@ -124,17 +124,7 @@ impl GraphArena {
             .containers(owner)
             .get(&Some(frame))
             .map_or(&[][..], Vec::as_slice);
-        let frame_node = &self.ordered_graph.nodes[frame];
-        let wide_automatic = self.source_shape_kind(frame).is_rectangular()
-            && frame_node.fixed_top_left.is_none()
-            && frame_node.desired_width.is_none()
-            && frame_node.desired_height.is_none()
-            && children
-                .iter()
-                .filter(|&&slot| self.has_wide_caption_with_fixed_icon(slot))
-                .take(2)
-                .count()
-                == 1;
+        let wide_automatic = self.needs_automatic_caption_room(frame, children);
 
         for &slot in children {
             let child = &self.ordered_graph.nodes[slot];
@@ -154,6 +144,20 @@ impl GraphArena {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn needs_automatic_caption_room(&self, frame: usize, children: &[usize]) -> bool {
+        let frame_node = &self.ordered_graph.nodes[frame];
+        self.source_shape_kind(frame).is_rectangular()
+            && frame_node.fixed_top_left.is_none()
+            && frame_node.desired_width.is_none()
+            && frame_node.desired_height.is_none()
+            && children
+                .iter()
+                .filter(|&&slot| self.has_wide_caption_with_fixed_icon(slot))
+                .take(2)
+                .count()
+                == 1
     }
 
     fn has_wide_caption_with_fixed_icon(&self, slot: usize) -> bool {

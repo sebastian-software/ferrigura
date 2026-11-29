@@ -1,0 +1,431 @@
+// SPDX-License-Identifier: MPL-2.0
+package packing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type sourceCombineCaption struct {
+	Size     [2]float64 `json:"size"`
+	Position int8       `json:"position"`
+	Fixed    bool       `json:"fixed"`
+}
+
+type sourceCombineNode struct {
+	ID          *int64                `json:"id,omitempty"`
+	Parent      *int                  `json:"parent,omitempty"`
+	Size        [2]float64            `json:"size"`
+	Position    *geo.Point            `json:"position"`
+	Fixed       *geo.Point            `json:"fixed,omitempty"`
+	Shape       string                `json:"shape,omitempty"`
+	Nears       []int                 `json:"nears,omitempty"`
+	Label       *sourceCombineCaption `json:"label,omitempty"`
+	Icon        *int8                 `json:"icon,omitempty"`
+	LoopOffsets *[4]float64           `json:"loopOffsets,omitempty"`
+	Margin      [4]float64            `json:"margin"`
+	Is3D        bool                  `json:"is3d,omitempty"`
+	IsMultiple  bool                  `json:"isMultiple,omitempty"`
+}
+
+type sourceCombineEdgeLabel struct {
+	Size       [2]float64 `json:"size"`
+	Anchor     string     `json:"anchor"`
+	Percentage float64    `json:"percentage"`
+}
+
+type sourceCombineEdge struct {
+	Endpoints [2]int                  `json:"endpoints"`
+	Points    []*geo.Point            `json:"points"`
+	Label     *sourceCombineEdgeLabel `json:"label,omitempty"`
+}
+
+type sourceCombineView struct {
+	Nodes       []int `json:"nodes,omitempty"`
+	Edges       []int `json:"edges,omitempty"`
+	Independent bool  `json:"independent,omitempty"`
+}
+
+type sourceCombineBox struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+type sourceCombineInput struct {
+	Nodes           []sourceCombineNode `json:"nodes"`
+	Edges           []sourceCombineEdge `json:"edges"`
+	Master          sourceCombineView   `json:"master"`
+	Components      []sourceCombineView `json:"components"`
+	Obstacles       []sourceCombineBox  `json:"obstacles"`
+	NoContainerRows bool                `json:"noContainerRows,omitempty"`
+	CancelAt        int                 `json:"cancelAt,omitempty"`
+}
+
+type sourceCombineReport struct {
+	Status       string        `json:"status"`
+	Nodes        []int         `json:"nodes"`
+	Edges        []int         `json:"edges"`
+	Positions    []*[2]string  `json:"positions"`
+	Routes       [][][2]string `json:"routes"`
+	Owners       []*int        `json:"owners"`
+	Polls        int           `json:"polls"`
+	Work         *int64        `json:"work"`
+	SnapshotWork *int64        `json:"snapshotWork"`
+}
+
+type sourceCombineContext struct {
+	context.Context
+	polls, cancelAt, firstMutation int
+	work, snapshotWork             *int64
+	node                           *layoutgraph.Node
+	position                       geo.Point
+}
+
+func (ctx *sourceCombineContext) Err() error {
+	ctx.polls++
+	if ctx.node != nil && *ctx.node.TopLeft != ctx.position && ctx.firstMutation == 0 {
+		ctx.firstMutation = ctx.polls
+	}
+	if ctx.cancelAt > 0 && ctx.polls >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func recordSourceCombineWork(ctx context.Context, used int64, snapshot bool) {
+	if probe, ok := ctx.(*sourceCombineContext); ok {
+		if snapshot {
+			probe.snapshotWork = &used
+		} else {
+			probe.work = &used
+		}
+	}
+}
+
+func sourceCombinePtr[T any](value T) *T { return &value }
+
+func combineBody(width, height, x, y float64) sourceCombineNode {
+	return sourceCombineNode{Size: [2]float64{width, height}, Position: geo.NewPoint(x, y)}
+}
+
+func combineInput(nodes ...sourceCombineNode) sourceCombineInput {
+	out := sourceCombineInput{Nodes: nodes, Edges: []sourceCombineEdge{}, Components: []sourceCombineView{}, Obstacles: []sourceCombineBox{}}
+	if nodes == nil {
+		out.Nodes = []sourceCombineNode{}
+	}
+	return out
+}
+
+func combineView(nodes ...int) sourceCombineView { return sourceCombineView{Nodes: nodes} }
+
+func sourceCombinePoint(point *geo.Point) *[2]string {
+	if point == nil {
+		return nil
+	}
+	bits := func(f float64) string {
+		if math.IsNaN(f) {
+			return "7ff8000000000000"
+		}
+		return fmt.Sprintf("%016x", math.Float64bits(f))
+	}
+	return &[2]string{bits(point.X), bits(point.Y)}
+}
+
+func observeSourceCombine(input sourceCombineInput) (report sourceCombineReport, mutationPoll int) {
+	master := layoutgraph.NewGraph()
+	nodes := make([]*layoutgraph.Node, len(input.Nodes))
+	edges := make([]*layoutgraph.Edge, len(input.Edges))
+	nodeSlots := make(map[*layoutgraph.Node]int, len(nodes))
+	edgeSlots := make(map[*layoutgraph.Edge]int, len(edges))
+	owners := map[*layoutgraph.Graph]int{master: 0}
+	for slot, item := range input.Nodes {
+		id := int64(slot + 1)
+		if item.ID != nil {
+			id = *item.ID
+		}
+		n := layoutgraph.NewNode(id, item.Size[0], item.Size[1])
+		if item.Position != nil {
+			n.TopLeft = item.Position.Copy()
+		}
+		if item.Fixed != nil {
+			n.FixedTopLeft = item.Fixed.Copy()
+		}
+		if item.Shape != "" {
+			n.SetShape(item.Shape)
+		}
+		if item.Label != nil {
+			n.Label = &layoutgraph.Label{Text: "caption", Width: item.Label.Size[0], Height: item.Label.Size[1], Position: label.Position(item.Label.Position)}
+			if item.Label.Fixed {
+				n.Label.FixPosition()
+			}
+		}
+		if item.Icon != nil {
+			n.Icon = &layoutgraph.Icon{Position: label.Position(*item.Icon)}
+			n.Icon.FixPosition()
+		}
+		n.Is3D, n.IsMultiple = item.Is3D, item.IsMultiple
+		if off := item.LoopOffsets; off != nil {
+			n.LoopOffsets = map[geo.Orientation]float64{geo.Left: off[0], geo.Top: off[1], geo.Right: off[2], geo.Bottom: off[3]}
+		}
+		m := item.Margin
+		layoutgraph.SetSourceCombineMargin(n, m[0], m[1], m[2], m[3])
+		nodeSlots[n], nodes[slot] = slot, n
+		n.Graph = master
+	}
+	for slot, item := range input.Nodes {
+		if item.Parent != nil {
+			master.AddNodeToContainer(nodes[*item.Parent], nodes[slot])
+		} else if !input.NoContainerRows {
+			master.AddNodeToContainer(nil, nodes[slot])
+		}
+		for _, near := range item.Nears {
+			var target *layoutgraph.Node
+			if near < len(nodes) {
+				target = nodes[near]
+			}
+			nodes[slot].Nears[target] = struct{}{}
+		}
+	}
+	for slot, item := range input.Edges {
+		edge := master.Connect(nodes[item.Endpoints[0]], nodes[item.Endpoints[1]])
+		edge.ID = int64(1000 + slot)
+		edge.Points = make([]*geo.Point, len(item.Points))
+		for i, point := range item.Points {
+			edge.Points[i] = point.Copy()
+		}
+		if item.Label != nil {
+			edge.Label = &layoutgraph.Label{Text: "caption", Position: label.FromString(item.Label.Anchor), Width: item.Label.Size[0], Height: item.Label.Size[1]}
+			edge.Label.FixPosition()
+			edge.LabelPercentage = item.Label.Percentage
+		}
+		edgeSlots[edge], edges[slot] = slot, edge
+	}
+	bind := func(g *layoutgraph.Graph, scope sourceCombineView) {
+		g.Nodes, g.Edges = nil, nil
+		for _, node := range scope.Nodes {
+			g.AddNodeUnchecked(nodes[node])
+		}
+		for _, edge := range scope.Edges {
+			g.Edges = append(g.Edges, edges[edge])
+		}
+	}
+	bind(master, input.Master)
+	components := make([]*layoutgraph.Graph, len(input.Components))
+	for slot, scope := range input.Components {
+		g := layoutgraph.NewGraph()
+		if !scope.Independent {
+			g.CopyEntitiesFrom(master)
+		}
+		bind(g, scope)
+		components[slot], owners[g] = g, slot+1
+	}
+	obstacles := make([]geo.Box, len(input.Obstacles))
+	for slot, o := range input.Obstacles {
+		obstacles[slot] = geo.Box{TopLeft: geo.NewPoint(o.X, o.Y), Width: o.Width, Height: o.Height}
+	}
+	ctx := &sourceCombineContext{Context: context.Background(), cancelAt: input.CancelAt}
+	if len(nodes) > 0 && nodes[0].TopLeft != nil {
+		ctx.node, ctx.position = nodes[0], *nodes[0].TopLeft
+	}
+	var combined *layoutgraph.Graph
+	var combineErr error
+	defer func() {
+		if recover() != nil {
+			report.Status = "invalid"
+		}
+		if report.Status == "" {
+			switch {
+			case combineErr == nil:
+				report.Status = "ok"
+			case errors.Is(combineErr, context.Canceled):
+				report.Status = "cancelled"
+			case strings.Contains(combineErr.Error(), "limit"):
+				report.Status = "limit"
+			default:
+				report.Status = "invalid"
+			}
+		}
+		report.Polls = ctx.polls
+		report.Work, report.SnapshotWork = ctx.work, ctx.snapshotWork
+		report.Nodes, report.Edges = []int{}, []int{}
+		if combined != nil {
+			owners[combined] = len(components) + 1
+			for _, node := range combined.Nodes {
+				report.Nodes = append(report.Nodes, nodeSlots[node])
+			}
+			for _, edge := range combined.Edges {
+				report.Edges = append(report.Edges, edgeSlots[edge])
+			}
+		}
+		report.Positions, report.Owners = make([]*[2]string, len(nodes)), make([]*int, len(nodes))
+		for i, node := range nodes {
+			report.Positions[i] = sourceCombinePoint(node.TopLeft)
+			if node.Graph != nil {
+				report.Owners[i] = sourceCombinePtr(owners[node.Graph])
+			}
+		}
+		report.Routes = make([][][2]string, len(edges))
+		for i, edge := range edges {
+			report.Routes[i] = make([][2]string, len(edge.Points))
+			for j, point := range edge.Points {
+				report.Routes[i][j] = *sourceCombinePoint(point)
+			}
+		}
+		mutationPoll = ctx.firstMutation
+	}()
+	combined, combineErr = CombineSubgraphs(ctx, master, components, obstacles)
+	return report, mutationPoll
+}
+
+func emitSourceCombine(t *testing.T, name string, input sourceCombineInput) (sourceCombineReport, int) {
+	t.Helper()
+	expected, mutation := observeSourceCombine(input)
+	data, err := json.Marshal(struct {
+		Name     string              `json:"name"`
+		Input    sourceCombineInput  `json:"input"`
+		Expected sourceCombineReport `json:"expected"`
+	}{name, input, expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_COMBINE %s\n", data)
+	return expected, mutation
+}
+
+func TestPilotSourceCombine(t *testing.T) {
+	emitSourceCombine(t, "no-components", combineInput(combineBody(52, 20, 100, -10)))
+	input := combineInput(combineBody(100, 40, 92.25, 101.625))
+	input.Components = []sourceCombineView{combineView(0)}
+	emitSourceCombine(t, "translated-single", input)
+	input = combineInput(combineBody(10, 10, -11.25, 21.625), combineBody(12.5, 13.25, -20.5, 75.375), combineBody(8, 12, 7, 20))
+	input.Components = []sourceCombineView{combineView(0), combineView(1), combineView(2), combineView()}
+	emitSourceCombine(t, "empty-and-small", input)
+
+	fixedNear := func() sourceCombineInput {
+		input := combineInput(combineBody(40, 40, 200, 200), combineBody(40, 40, 260, 200), combineBody(40, 40, 200, 260), combineBody(40, 40, 0, 0))
+		input.NoContainerRows = true
+		input.Components = []sourceCombineView{{Nodes: []int{0, 1, 2}, Independent: true}, {Nodes: []int{3}, Independent: true}}
+		for i := 0; i < 3; i++ {
+			input.Nodes[i].Fixed = input.Nodes[i].Position
+		}
+		input.Nodes[0].Nears = []int{3}
+		input.Nodes[3].Nears = []int{0}
+		input.Obstacles = []sourceCombineBox{{200, 140, 40, 40}}
+		return input
+	}
+	input = fixedNear()
+	result, _ := emitSourceCombine(t, "fixed-near-ancestor-obstacle", input)
+	if *result.Positions[3] != *sourceCombinePoint(geo.NewPoint(140, 200)) {
+		t.Fatal("fixed-near fixture must choose the west side")
+	}
+	input.Obstacles = []sourceCombineBox{{-60, -60, 300, 400}}
+	emitSourceCombine(t, "ignored-ancestor-sentinel", input)
+
+	input = combineInput(combineBody(80, 80, 20.5, 21.25), combineBody(25.5, 40, 40, 55), combineBody(90, 72, 225, 250), combineBody(14, 28, 237, 276), combineBody(12, 20, 245, 288))
+	input.Nodes[1].Parent = sourceCombinePtr(0)
+	input.Nodes[3].Parent, input.Nodes[4].Parent = sourceCombinePtr(2), sourceCombinePtr(2)
+	input.Nodes[1].Nears, input.Nodes[3].Nears = []int{3, 4}, []int{1}
+	input.Nodes[4].Nears = []int{1}
+	input.Nodes[4].Shape = "Table"
+	input.Nodes[1].Margin = [4]float64{12, 27, 36, 19}
+	input.Nodes[3].LoopOffsets = sourceCombinePtr([4]float64{3.75, 12.625, 6, 1.5})
+	input.Master = sourceCombineView{Nodes: []int{0, 1, 2, 3, 4}, Edges: []int{0}}
+	input.Components = []sourceCombineView{combineView(0), {Nodes: []int{2}, Edges: []int{0}}}
+	input.Edges = []sourceCombineEdge{{Endpoints: [2]int{3, 4}, Points: []*geo.Point{geo.NewPoint(240.125, 289.25), geo.NewPoint(230.0125, 290.125), geo.NewPoint(237.5, 326.25)}, Label: &sourceCombineEdgeLabel{Size: [2]float64{60, 17}, Anchor: "UNLOCKED_TOP", Percentage: 0.375}}}
+	emitSourceCombine(t, "nested-near-outer-frames", input)
+
+	input = combineInput(combineBody(100, 80, 0, 0), combineBody(45, 40, 50.125, 28.75), combineBody(40.5, 53.25, 65.5, 55.25), combineBody(40.375, 37.5, 52.125, 32.75))
+	for _, child := range []int{1, 2, 3} {
+		input.Nodes[child].Parent = sourceCombinePtr(0)
+	}
+	input.Nodes[1].Label = &sourceCombineCaption{Size: [2]float64{123.5, 20.5}, Position: int8(label.InsideMiddleCenter)}
+	input.Nodes[1].Icon = sourceCombinePtr(int8(label.InsideTopLeft))
+	input.Nodes[2].Label = &sourceCombineCaption{Size: [2]float64{156, 18}, Position: int8(label.OutsideTopCenter), Fixed: true}
+	input.Nodes[3].Label = &sourceCombineCaption{Size: [2]float64{18, 89}, Position: int8(label.OutsideLeftMiddle), Fixed: true}
+	input.Nodes[3].Icon = sourceCombinePtr(int8(label.OutsideBottomCenter))
+	input.Components = []sourceCombineView{combineView(1), combineView(2), combineView(3)}
+	emitSourceCombine(t, "compact-caption-corners", input)
+
+	input = combineInput(combineBody(40.125, 90.125, 300.125, -19), combineBody(20.5, 35.25, 600.25, 12), combineBody(110.25, 60.25, 150.125, 225.125))
+	input.Edges = []sourceCombineEdge{{Endpoints: [2]int{0, 1}, Points: []*geo.Point{geo.NewPoint(310.125, -5.125), geo.NewPoint(123.75, -60.25), geo.NewPoint(610.5, 40.125)}, Label: &sourceCombineEdgeLabel{Size: [2]float64{85.125, 95.125}, Anchor: "OUTSIDE_TOP_CENTER", Percentage: 0.5}}}
+	input.Components = []sourceCombineView{{Nodes: []int{0, 1}, Edges: []int{0, 0}}, {Nodes: []int{2}, Edges: []int{0}}}
+	emitSourceCombine(t, "routes-translate-before-deduplication", input)
+
+	input = combineInput(combineBody(1, 1, 0, 0), combineBody(1, 1, 0, 0))
+	input.NoContainerRows = true
+	input.Nodes[1].Nears = []int{65535}
+	input.Components = []sourceCombineView{combineView(0), combineView(1)}
+	emitSourceCombine(t, "shared-maps-invalid-near", input)
+
+	input = combineInput(combineBody(1000, 1000, 100, 100))
+	input.NoContainerRows = true
+	input.Edges = []sourceCombineEdge{{Endpoints: [2]int{0, 0}, Points: []*geo.Point{geo.NewPoint(100, 100), geo.NewPoint(150, 175)}}}
+	for i := 1; i <= 80; i++ {
+		input.Nodes = append(input.Nodes, combineBody(1, 1, 0, 0))
+	}
+	first, second := sourceCombineView{Nodes: []int{0}, Edges: []int{0}, Independent: true}, sourceCombineView{Independent: true}
+	for i := 1; i <= 80; i++ {
+		second.Nodes = append(second.Nodes, i)
+	}
+	input.Components = []sourceCombineView{first, second}
+	full, firstMutation := emitSourceCombine(t, "mid-loop-baseline", input)
+	if firstMutation == 0 {
+		t.Fatal("mid-loop input did not move before finishing")
+	}
+	for _, poll := range []int{1, 3, firstMutation - 1, firstMutation, firstMutation + 1, full.Polls - 1, full.Polls, full.Polls + 1} {
+		input.CancelAt = poll
+		emitSourceCombine(t, fmt.Sprintf("cancel-on-poll-%d", poll), input)
+	}
+
+	input = combineInput()
+	input.Components = make([]sourceCombineView, 10_001)
+	emitSourceCombine(t, "component-count-ceiling", input)
+
+	rng := rand.New(rand.NewSource(0xC04B))
+	for i := 0; i < 70; i++ {
+		input := combineInput()
+		count := 3 + rng.Intn(9)
+		if i%13 == 0 {
+			count = 26
+		}
+		for slot := 0; slot < count; slot++ {
+			v := func() float64 {
+				divisor := 8.
+				if i%9 == 4 {
+					divisor = 37
+				}
+				return float64(rng.Intn(801)-400) / divisor
+			}
+			width, height := 40+float64(slot%4), 40+float64((slot+1)%4)
+			if i%13 != 0 {
+				width, height = v()+51, v()+51
+			}
+			input.Nodes = append(input.Nodes, combineBody(width, height, v(), v()))
+			input.Components = append(input.Components, combineView(slot))
+		}
+		if i%3 == 0 {
+			input.Nodes[0].Fixed = input.Nodes[0].Position
+		}
+		if i%4 == 0 {
+			for offset := 2; offset < count; offset += 2 {
+				input.Nodes[offset].Nears = []int{0, offset - 1}
+			}
+		}
+		if i%8 == 0 {
+			input.Obstacles = append(input.Obstacles, sourceCombineBox{0, 0, 40, 60}, sourceCombineBox{-30, -20, 70, 70})
+		}
+		emitSourceCombine(t, fmt.Sprintf("seeded-pack-%d", i), input)
+	}
+}

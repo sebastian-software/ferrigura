@@ -22,6 +22,8 @@ mod decorations;
 mod frame_fit;
 mod shape_fit;
 pub(crate) use decorations::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE};
+mod combine;
+pub use combine::proof::{CombineSubgraphScenario, combine_subgraph_checkpoints};
 mod common_uncles;
 mod distance_islands;
 pub(crate) use clone::CloneError;
@@ -130,7 +132,7 @@ pub(crate) struct RoutingCosts {
 
 /// Go's map identities are shared independently. Replacing one map of a
 /// view does not detach any of its other maps or rewrite a previously copied view.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 struct GraphEntities {
     containers: usize,
     clusters: usize,

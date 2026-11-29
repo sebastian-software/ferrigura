@@ -128,6 +128,15 @@ pub(super) fn bounding_box(
     node_at: impl Fn(usize) -> Option<BoundsNode>,
     work: &mut impl BoundsWork,
 ) -> Measure {
+    bounding_box_with_rounding(indices, node_at, work, true)
+}
+
+fn bounding_box_with_rounding(
+    indices: &[usize],
+    node_at: impl Fn(usize) -> Option<BoundsNode>,
+    work: &mut impl BoundsWork,
+    round_dimensions: bool,
+) -> Measure {
     if indices.is_empty() {
         work.finish()?;
         return Ok((NEGATIVE_INFINITY, POSITIVE_INFINITY));
@@ -136,7 +145,14 @@ pub(super) fn bounding_box(
     let mut max = NEGATIVE_INFINITY;
     let mut extrema = None;
     for &index in indices {
-        let (start, end) = node_bounds(index, Some(indices), &node_at, &mut extrema, work)?;
+        let (start, end) = node_bounds_with_rounding(
+            index,
+            Some(indices),
+            &node_at,
+            &mut extrema,
+            work,
+            round_dimensions,
+        )?;
         min.x = go_min(min.x, start.x);
         min.y = go_min(min.y, start.y);
         max.x = go_max(max.x, end.x);
@@ -178,8 +194,24 @@ pub(crate) fn fixed_bounding_box_values(
     indices: &[usize],
     node_at: impl Fn(usize) -> Option<BoundsNode>,
 ) -> Measure {
+    fixed_bounds_with_rounding(indices, node_at, true)
+}
+
+pub(crate) fn unrounded_fixed_bounding_box_values(
+    indices: &[usize],
+    node_at: impl Fn(usize) -> Option<BoundsNode>,
+) -> Measure {
+    fixed_bounds_with_rounding(indices, node_at, false)
+}
+
+fn fixed_bounds_with_rounding(
+    indices: &[usize],
+    node_at: impl Fn(usize) -> Option<BoundsNode>,
+    round_dimensions: bool,
+) -> Measure {
     let mut work = UnmeteredBounds;
-    let (mut min, max) = bounding_box(indices, &node_at, &mut work)?;
+    let (mut min, max) =
+        bounding_box_with_rounding(indices, &node_at, &mut work, round_dimensions)?;
     if indices
         .iter()
         .any(|&index| node_at(index).is_some_and(|node| node.fixed_origin.is_some()))
@@ -209,6 +241,17 @@ fn node_bounds(
     extrema: &mut Option<Corners>,
     work: &mut impl BoundsWork,
 ) -> Measure {
+    node_bounds_with_rounding(index, peers, node_at, extrema, work, true)
+}
+
+fn node_bounds_with_rounding(
+    index: usize,
+    peers: Option<&[usize]>,
+    node_at: &impl Fn(usize) -> Option<BoundsNode>,
+    extrema: &mut Option<Corners>,
+    work: &mut impl BoundsWork,
+    round_dimensions: bool,
+) -> Measure {
     work.step()?;
     let node = node_at(index).ok_or(BoundsError::Unplaced)?;
     let position = node.top_left.ok_or(BoundsError::Unplaced)?;
@@ -221,9 +264,16 @@ fn node_bounds(
     let right = body.x + body.width;
     let bottom = body.y + body.height;
     let mut min = position;
-    let mut max = Point {
-        x: right.round(),
-        y: bottom.round(),
+    let mut max = if round_dimensions {
+        Point {
+            x: right.round(),
+            y: bottom.round(),
+        }
+    } else {
+        Point {
+            x: right,
+            y: bottom,
+        }
     };
     if node.decoration.is_3d {
         // The upstream hexagon adjustment divides the integer constant.

@@ -19,6 +19,10 @@ use crate::ovg_seed::D2ShapeKind;
 use crate::placement::bounding_box_values;
 use crate::{Error, Graph, Point};
 
+pub use crate::layout_graph::source_views::{
+    CombineSubgraphScenario, combine_subgraph_checkpoints,
+};
+
 pub mod child_order;
 pub(crate) mod container_direct;
 pub use container_direct::{ContainerDirectScenario, container_direct_checkpoint};

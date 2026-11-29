@@ -764,6 +764,15 @@
   "internal/packing/correctness_test.go#TestPackRejectsRoutedContainerWhenRootIncidenceIsMissing": [
     "placement::routed_inventory::tests::rejects_missing_routed_container_incidence"
   ],
+  "internal/packing/combine_test.go#TestCombineNearRespectsFixedAndAncestorObstacles": [
+    "layout_graph::source_views::combine::tests::combine_near_respects_fixed_and_ancestor_obstacles"
+  ],
+  "internal/packing/combine_test.go#TestCombineSubgraphsMidLoopCancellationRestoresExactGeometry": [
+    "layout_graph::source_views::combine::tests::mid_loop_cancellation_restores_exact_geometry_and_route_storage"
+  ],
+  "internal/packing/combine_test.go#TestCombineSubgraphsValidatesNodeOwnedTopologyAcrossSharedNilMaps": [
+    "layout_graph::source_views::combine::tests::validates_node_owned_topology_across_shared_empty_maps"
+  ],
   "internal/packing/guard_test.go#TestBinPackScoreGuardedMatchesLegacyPolicy": [
     "placement::repack::frame_score::tests::guarded_frame_score_keeps_the_legacy_scalar_policy"
   ],

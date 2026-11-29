@@ -160,15 +160,31 @@ impl Inventory<'_, '_> {
         Ok(())
     }
 
-    fn collect(&mut self, source: ViewId) -> Result<(), PreflightError> {
-        let arena = self.arena;
-        let view = arena.view(source);
-        let entities = view.entities;
-        self.nodes(&view.nodes)?;
-        self.spare(&view.edges)?;
+    fn collect_seeds(
+        &mut self,
+        source: ViewId,
+        check_capacity: bool,
+    ) -> Result<(), PreflightError> {
+        let view = self.arena.view(source);
+        if check_capacity {
+            self.spare(&view.nodes)?;
+        }
+        for &node in &view.nodes {
+            self.record(Record::Node(node))?;
+        }
+        if check_capacity {
+            self.spare(&view.edges)?;
+        }
         for &edge in &view.edges {
             self.record(Record::Edge(edge))?;
         }
+        Ok(())
+    }
+
+    fn collect(&mut self, source: ViewId) -> Result<(), PreflightError> {
+        self.collect_seeds(source, true)?;
+        let arena = self.arena;
+        let entities = arena.view(source).entities;
         for (&container, children) in arena.tables.containers.get(entities.containers) {
             self.node(container)?;
             self.nodes(children)?;
@@ -205,6 +221,11 @@ impl Inventory<'_, '_> {
             }
         }
 
+        self.collect_references()
+    }
+
+    fn collect_references(&mut self) -> Result<(), PreflightError> {
+        let arena = self.arena;
         let mut cursor = [0; 7];
         let mut abductions: Vec<SourceEdgeAbduction> = Vec::new();
         let mut next_abduction = 0;
@@ -330,37 +351,63 @@ impl Inventory<'_, '_> {
 }
 
 impl GraphArena {
-    pub(crate) fn validate_source_view(
+    pub(super) fn validate_combination_views(
         &self,
-        source: ViewId,
+        master: ViewId,
+        components: &[ViewId],
         cancellation: Cancellation<'_>,
         location: &'static str,
     ) -> Result<(), PreflightError> {
+        let Some(master_view) = self.views.get(master.0) else {
+            return Err(PreflightError::MissingRecord("master graph"));
+        };
+        self.validate_source_view(master, cancellation, location)?;
+        if components.len() > MAX_NODES {
+            return Err(PreflightError::NodeLimit);
+        }
+        let mut seen = HashSet::from([master_view.entities]);
+        for &view in components {
+            let source = self
+                .views
+                .get(view.0)
+                .ok_or(PreflightError::MissingRecord("subgraph"))?;
+            if seen.insert(source.entities) {
+                self.validate_source_view(view, cancellation, location)?;
+            }
+        }
+        let mut inventory = self.preflight_inventory(cancellation, location)?;
+        for view in std::iter::once(master).chain(components.iter().copied()) {
+            inventory.collect_seeds(view, false)?;
+        }
+        inventory.collect_references()?;
+        self.validate_source_parents(&inventory.lists[NODES], &mut inventory.guard)?;
+        inventory.guard.finish()?;
+        Ok(())
+    }
+
+    fn preflight_inventory<'a, 'c>(
+        &'a self,
+        cancellation: Cancellation<'c>,
+        location: &'static str,
+    ) -> Result<Inventory<'a, 'c>, PreflightError> {
         let mut guard = WorkGuard::new(cancellation, location, MAX_ENGINE_WORK_UNITS)?;
         guard.set_limit(PREFLIGHT_WORK_LIMIT);
-        let mut inventory = Inventory {
+        Ok(Inventory {
             arena: self,
             guard,
             references: 0,
             route_points: 0,
             lists: std::array::from_fn(|_| Vec::new()),
             seen: std::array::from_fn(|_| HashSet::new()),
-        };
-        inventory.collect(source)?;
-        let guard = &mut inventory.guard;
-        let nodes = &inventory.lists[NODES];
+        })
+    }
+
+    fn validate_source_parents(
+        &self,
+        nodes: &[usize],
+        guard: &mut WorkGuard<'_>,
+    ) -> Result<(), PreflightError> {
         let raw = |node: usize| self.ordered_graph.nodes[node].parent;
-        let members = |node: usize| {
-            let state = &self.node_state[node];
-            (
-                state
-                    .cluster
-                    .and_then(|cluster| self.cluster_records[cluster.0].vessel),
-                state
-                    .sequence
-                    .and_then(|sequence| self.sequence_records[sequence.0].vessel),
-            )
-        };
         check_parents(nodes, raw, "container parent", guard)?;
         check_parents(
             nodes,
@@ -370,13 +417,23 @@ impl GraphArena {
         )?;
         check_parents(
             nodes,
-            |node| {
-                let (cluster, sequence) = members(node);
-                raw(node).or(cluster).or(sequence)
-            },
+            |node| self.ancestry_parent(node),
             "ancestry parent",
             guard,
-        )?;
+        )
+    }
+
+    pub(crate) fn validate_source_view(
+        &self,
+        source: ViewId,
+        cancellation: Cancellation<'_>,
+        location: &'static str,
+    ) -> Result<(), PreflightError> {
+        let mut inventory = self.preflight_inventory(cancellation, location)?;
+        inventory.collect(source)?;
+        let guard = &mut inventory.guard;
+        let nodes = &inventory.lists[NODES];
+        self.validate_source_parents(nodes, guard)?;
 
         let entities = self.view(source).entities;
         let containers = self.tables.containers.get(entities.containers);
