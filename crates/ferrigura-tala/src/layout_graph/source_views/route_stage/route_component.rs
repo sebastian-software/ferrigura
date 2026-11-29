@@ -62,11 +62,28 @@ impl GraphArena {
         cancellation: Cancellation<'_>,
         observers: GraphRouteObservers<'_, ComponentRouteSelection>,
     ) -> Result<bool, Error> {
-        self.route_source_graph_with_observers(
+        self.route_source_graph_components_with_limit(
             view,
             options,
             cancellation,
             MAX_EDGE_ROUTING_WORK,
+            observers,
+        )
+    }
+
+    pub(in crate::layout_graph::source_views) fn route_source_graph_components_with_limit(
+        &mut self,
+        view: ViewId,
+        options: SourceGraphRoute,
+        cancellation: Cancellation<'_>,
+        work_limit: u64,
+        observers: GraphRouteObservers<'_, ComponentRouteSelection>,
+    ) -> Result<bool, Error> {
+        self.route_source_graph_with_observers(
+            view,
+            options,
+            cancellation,
+            work_limit,
             |aggregate| {
                 let mut ovg_work =
                     SourceOvgBuild::new(cancellation, OvgBuildLimits::default(), aggregate)?;

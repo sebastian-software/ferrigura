@@ -310,6 +310,8 @@ impl SourceGraphRoutingProbe {
                 super::GraphRouteObservers {
                     routing_completed: Some(&mut complete),
                     subgraph_routed: Some(&mut observe_component),
+                    #[cfg(test)]
+                    split_owner_changed: None,
                 },
             )
         }));

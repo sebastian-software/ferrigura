@@ -186,8 +186,20 @@
   "internal/engine/cancellation_test.go#TestOptimizationStagesCanceledBeforeWork": [
     "source_engine::incoming_graph_tests::source_optimization_stages_reject_cancellation_before_work"
   ],
+  "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageAggregateLimitRestoresNearOnlyExternalOwner": [
+    "layout_graph::source_views::route_stage::graph::stage_state::tests::source_route_stage_aggregate_limits_restore_near_only_external_owner"
+  ],
   "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageBoundsAggregateSubgraphObstructionWork": [
     "layout_graph::source_views::route_stage::graph::proof::tests::source_route_graph_rejects_an_exhausted_aggregate_before_obstruction_discovery_finishes"
+  ],
+  "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageCancellationAfterRouteMutationRestoresExactState": [
+    "layout_graph::source_views::route_stage::graph::stage_state::tests::source_route_stage_cancellation_after_mutation_restores_exact_state"
+  ],
+  "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageLateCancellationRestoresCompletionFlag": [
+    "layout_graph::source_views::route_stage::graph::stage_state::tests::source_route_stage_late_cancellation_restores_completion_flag"
+  ],
+  "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStagePanicAfterRouteMutationRestoresExactState": [
+    "layout_graph::source_views::route_stage::graph::stage_state::tests::source_route_stage_panic_after_mutation_restores_exact_state"
   ],
   "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageRejectsGraphEdgeEndpointOutsideNodesBeforeFastPath": [
     "layout_graph::source_views::route_stage::graph::proof::tests::source_route_graph_rejects_endpoints_outside_root_before_fast_path"

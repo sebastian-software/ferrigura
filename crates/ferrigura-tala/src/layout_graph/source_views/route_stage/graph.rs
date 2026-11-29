@@ -21,6 +21,8 @@ pub(crate) const MAX_EDGE_ROUTING_WORK: u64 =
     MAX_OVG_WORK + MAX_ROUTE_SEARCH_FLAVORS * MAX_ROUTE_SEARCH_WORK + MAX_ROUTE_STAGE_WORK;
 
 pub(crate) mod proof;
+mod stage_state;
+pub(crate) use stage_state::RouteStageState;
 
 #[derive(Clone, Copy)]
 pub(crate) struct SourceGraphRoute {
@@ -34,6 +36,8 @@ type SubgraphObserver<'a, Routed> =
 pub(crate) struct GraphRouteObservers<'a, Routed> {
     pub(crate) subgraph_routed: Option<SubgraphObserver<'a, Routed>>,
     pub(crate) routing_completed: Option<&'a mut dyn FnMut()>,
+    #[cfg(test)]
+    pub(crate) split_owner_changed: Option<&'a mut dyn FnMut(&GraphArena)>,
 }
 
 impl<Routed> Default for GraphRouteObservers<'_, Routed> {
@@ -41,6 +45,8 @@ impl<Routed> Default for GraphRouteObservers<'_, Routed> {
         Self {
             subgraph_routed: None,
             routing_completed: None,
+            #[cfg(test)]
+            split_owner_changed: None,
         }
     }
 }
@@ -178,6 +184,10 @@ impl GraphArena {
             )
             .map_err(SplitError::into_layout_error)?;
         let result = catch_unwind(AssertUnwindSafe(|| {
+            #[cfg(test)]
+            if let Some(observe) = &mut observers.split_owner_changed {
+                observe(self);
+            }
             guard.add(components.len() as u64)?;
             for &component in &components {
                 guard.step()?;
