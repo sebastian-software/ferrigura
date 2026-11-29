@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -41,6 +42,24 @@ func pilotCompactionSymmetry(ctx context.Context, nodes layoutgraph.Nodes, abduc
 	})
 }
 
+func pilotCompactionNodeLength(ctx context.Context, node *layoutgraph.Node, options placementcost.EdgeLengthOptions) (float64, error) {
+	return pilotObserveCompactionScore(ctx, layoutgraph.Nodes{node}, "nodeEdgeLength", options.IncludeNodeSizes, func() (float64, error) {
+		return placementcost.NodeEdgeLength(ctx, node, options)
+	})
+}
+
+func pilotCompactionColumnCrossing(ctx context.Context, node *layoutgraph.Node, abductions []*layoutgraph.EdgeAbduction) (float64, error) {
+	return pilotObserveCompactionScore(ctx, layoutgraph.Nodes{node}, "columnCrossing", true, func() (float64, error) {
+		return placementcost.ColumnCrossingCost(ctx, node, abductions)
+	})
+}
+
+func pilotCompactionNodeSymmetry(ctx context.Context, node *layoutgraph.Node, abductions []*layoutgraph.EdgeAbduction) (float64, error) {
+	return pilotObserveCompactionScore(ctx, layoutgraph.Nodes{node}, "nodeSymmetry", true, func() (float64, error) {
+		return placementcost.NodeSymmetry(ctx, node, abductions)
+	})
+}
+
 func pilotCompactionCosts(graph *layoutgraph.Graph) [3]float64 {
 	cost := graph.RoutingCosts()
 	return [3]float64{cost.Crossing, cost.Turn, cost.NonCenterPort}
@@ -61,9 +80,9 @@ func pilotObserveCompactionScore(ctx context.Context, nodes layoutgraph.Nodes, k
 		positions = append(positions, [2]float64{node.TopLeft.X, node.TopLeft.Y})
 	}
 	value, err := run()
-	reply := map[string]any{"kind": kind, "nodes": ids, "positions": positions, "polls": record.polls - before,
+	reply := map[string]any{"kind": kind, "nodes": ids, "positions": positions, "polls": record.polls - before, "ordinal": before,
 		"failure": err != nil, "costs": pilotCompactionCosts(nodes[0].Graph), "value": value}
-	if kind == "edgeLength" {
+	if kind == "edgeLength" || kind == "nodeEdgeLength" {
 		reply["includeSizes"] = sizes
 	}
 	record.scores = append(record.scores, reply)
@@ -77,23 +96,30 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 		FloorDecrease int   `json:"floorDecrease"`
 	}
 	type lesson struct {
-		name       string
-		graph      *layoutgraph.Graph
-		hidden     []*layoutgraph.Node
-		axis       layoutAxis
-		sized      bool
-		factor     float64
-		visibility bool
-		cancelAt   int
-		candidate  *candidateInput
-		shift      bool
-		inflate    bool
-		abductions []*layoutgraph.EdgeAbduction
+		name          string
+		graph         *layoutgraph.Graph
+		hidden        []*layoutgraph.Node
+		axis          layoutAxis
+		sized         bool
+		factor        float64
+		visibility    bool
+		cancelAt      int
+		candidate     *candidateInput
+		shift         bool
+		inflate       bool
+		abductions    []*layoutgraph.EdgeAbduction
+		regular       bool
+		moveWorkLimit uint64
 	}
 	run := func(c lesson) int {
 		t.Helper()
 		graph := c.graph
-		nodes := append(slices.Clone(graph.Nodes), c.hidden...)
+		nodes := slices.Clone(graph.Nodes)
+		for _, node := range c.hidden {
+			if !slices.Contains(nodes, node) {
+				nodes = append(nodes, node)
+			}
+		}
 		rawNodes, containers := []map[string]any{}, [][2]any{}
 		loopOffsets, fixedOrigins := [][2]any{}, [][2]any{}
 		for i, n := range nodes {
@@ -122,6 +148,13 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 				}
 				containers = append(containers, [2]any{n.ID, ids})
 			}
+		}
+		if children, found := graph.Containers[nil]; found {
+			ids := []layoutgraph.EntityID{}
+			for _, child := range children {
+				ids = append(ids, child.ID)
+			}
+			containers = append(containers, [2]any{nil, ids})
 		}
 		rawEdges, edgeSizes := []map[string]any{}, [][2]int{}
 		for i, e := range graph.Edges {
@@ -167,15 +200,25 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 				moves = append(moves, map[string]float64{"x": p.X, "y": p.Y})
 			}
 		} else if c.shift {
-			var visibility layoutgraph.Edges
-			visibility, err = visibilityEdges(ctx, graph, c.axis.isHorizontal(), c.sized)
-			if err == nil {
-				if c.inflate {
-					inflateAlongAxis(graph, c.axis.isHorizontal(), c.sized, c.factor, visibility, false)
+			if c.regular {
+				err = compaction(ctx, graph, compactionOptions{axis: c.axis, includeSizes: c.sized, factor: c.factor,
+					edgeAbductions: c.abductions, moveWorkLimit: c.moveWorkLimit})
+				if err == nil {
+					for i, n := range nodes {
+						shifted = shifted || *n.TopLeft != before[i]
+					}
 				}
-				shifted, err = shiftSubgraphs(ctx, graph, c.axis.isHorizontal(), c.sized, c.factor, c.abductions, visibility)
+			} else {
+				var visibility layoutgraph.Edges
+				visibility, err = visibilityEdges(ctx, graph, c.axis.isHorizontal(), c.sized)
+				if err == nil {
+					if c.inflate {
+						inflateAlongAxis(graph, c.axis.isHorizontal(), c.sized, c.factor, visibility, false)
+					}
+					shifted, err = shiftSubgraphs(ctx, graph, c.axis.isHorizontal(), c.sized, c.factor, c.abductions, visibility)
+				}
 			}
-			shiftInput := map[string]any{"inflate": c.inflate, "scores": ctx.scores}
+			shiftInput := map[string]any{"inflate": c.inflate, "scores": ctx.scores, "full": c.regular, "moveWorkLimit": c.moveWorkLimit}
 			if c.abductions != nil {
 				slot := func(node *layoutgraph.Node) any {
 					if node == nil {
@@ -213,11 +256,11 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 			default:
 				t.Fatal(err)
 			}
-			if !c.shift && graph.RoutingCosts() != costs {
+			if (!c.shift || c.regular) && graph.RoutingCosts() != costs {
 				t.Fatal("costs changed during a rolled-back transition")
 			}
 			for i, n := range nodes {
-				if !c.shift && (n.TopLeft != pointers[i] || *n.TopLeft != before[i]) {
+				if (!c.shift || c.regular) && (n.TopLeft != pointers[i] || *n.TopLeft != before[i]) {
 					t.Fatalf("source failed to restore node %d", n.ID)
 				}
 			}
@@ -391,6 +434,40 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 	frozen.Connect(frozen.Nodes[5], frozen.Nodes[2])
 	run(lesson{name: "source-shift-does-not-move-without-an-improvement", graph: frozen, axis: verticalAxis,
 		sized: true, factor: 2.4015748031496065, shift: true, inflate: true})
+
+	full := func(name string, work uint64, cancelAt int) int {
+		g, _, child := compactionGuardTestGraph()
+		return run(lesson{name: name, graph: g, hidden: []*layoutgraph.Node{child}, axis: horizontalAxis,
+			sized: true, factor: 1, shift: true, regular: true, cancelAt: cancelAt, moveWorkLimit: work})
+	}
+	fullPolls := full("regular-sweep-source-descendant-move", 0, 0)
+	minimum, maximum := uint64(1), uint64(limits.MaxOptimizationWorkUnits)
+	for minimum < maximum {
+		middle := minimum + (maximum-minimum)/2
+		graph, _, _ := compactionGuardTestGraph()
+		err := compaction(context.Background(), graph, compactionOptions{axis: horizontalAxis, includeSizes: true, factor: 1, moveWorkLimit: middle})
+		switch {
+		case err == nil:
+			maximum = middle
+		case strings.Contains(err.Error(), "exceeds limit"):
+			minimum = middle + 1
+		default:
+			t.Fatal(err)
+		}
+	}
+	full("regular-sweep-exact-work-limit", minimum, 0)
+	full("regular-sweep-restores-at-work-minus-one", minimum-1, 0)
+	for _, target := range []int{2, 21, fullPolls / 3, fullPolls - 1, fullPolls} {
+		full(fmt.Sprintf("regular-sweep-cancellation-%d", target), 0, target)
+	}
+	run(lesson{name: "normal-sizeless-axis", graph: fixture(1, []body{{2, 0, 0, 1, 1}, {9, 8, 0, 1, 1}, {11, 2, 6, 1, 1}}),
+		axis: horizontalAxis, factor: 1, shift: true, regular: true})
+	g := fixture(10, []body{{12, 0, 0, 12, 30}, {4, 0, 110, 12, 30}, {7, 95, 220, 12, 30}})
+	g.Connect(g.Nodes[0], g.Nodes[1])
+	g.Connect(g.Nodes[1], g.Nodes[2])
+	g.Nodes[0].FixedTopLeft = geo.NewPoint(15, -10)
+	run(lesson{name: "normal-sized-vertical-fixed-origin", graph: g, axis: verticalAxis,
+		sized: true, factor: 1, shift: true, regular: true})
 
 	// The same active order with different authored bodies tests both axes,
 	// signed origins, positioned blockers, non-unit cells, and asymmetric gaps.

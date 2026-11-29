@@ -5,9 +5,8 @@ use std::cell::Cell;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AxisGeometry, CompactionAxis, GraphArena, ViewId,
-    candidates::CandidateMoves,
-    shifts::{CompactionCost, ShiftOptions},
+    AxisGeometry, CompactionAxis, CompactionCost, CompactionScoreRequest, GraphArena,
+    RegularCompaction, ScoreCompaction, ViewId, candidates::CandidateMoves, shifts::ShiftOptions,
 };
 use crate::layout_graph::source_views::{RoutingCosts, SourceEdgeAbduction};
 use crate::{
@@ -48,6 +47,10 @@ struct CandidateInput {
 #[serde(rename_all = "camelCase")]
 struct ShiftInput {
     inflate: bool,
+    #[serde(default)]
+    full: bool,
+    #[serde(default)]
+    move_work_limit: u64,
     scores: Vec<ObservedScore>,
     edge_abductions: Option<Vec<(usize, [Option<usize>; 4])>>,
 }
@@ -62,6 +65,7 @@ struct ObservedScore {
     failure: bool,
     costs: [f64; 3],
     value: f64,
+    ordinal: usize,
 }
 
 #[derive(Serialize)]
@@ -135,6 +139,7 @@ pub fn transition_compaction_checkpoint(
             geometry,
             input.factor,
             cancellation,
+            &polls,
             shift,
         );
         costs = Some(routing_costs(&arena, view));
@@ -188,6 +193,7 @@ fn observe_shift(
     geometry: AxisGeometry,
     factor: f64,
     cancellation: Cancellation<'_>,
+    polls: &Cell<usize>,
     input: ShiftInput,
 ) -> Result<bool, Error> {
     let mut scores = input.scores.into_iter();
@@ -207,60 +213,112 @@ fn observe_shift(
             )
             .collect::<Vec<_>>()
     });
-    let result = (|| {
-        let visible = arena.compaction_visibility(view, geometry, cancellation)?;
-        if input.inflate {
-            arena.inflate_compaction_axis(view, geometry, factor, &visible, false)?;
-        }
-        arena.shift_compaction_subgraphs(
-            view,
-            ShiftOptions {
-                geometry,
-                factor,
-                behind: &visible,
-                edge_abductions: edge_abductions.as_deref(),
+    let result = {
+        let replay: &mut ScoreCompaction<'_> = &mut |arena, request, cancellation| {
+            let source = scores.next().ok_or(Error::UnsupportedGraph)?;
+            if source.ordinal != polls.get() {
+                return Err(Error::UnsupportedGraph);
+            }
+            verify_observed_score(
+                arena,
+                view,
+                request,
                 cancellation,
-            },
-            &mut |arena, request, cancellation| {
-                let source = scores.next().ok_or(Error::UnsupportedGraph)?;
-                if source.cost != request.cost
-                    || request.view != view
-                    || request.edge_abductions != edge_abductions.as_deref()
-                    || !request
-                        .nodes
-                        .iter()
-                        .map(|&node| arena.ordered_graph.nodes[node].id)
-                        .eq(source.nodes)
-                    || !arena
+                source,
+                edge_abductions.as_deref(),
+            )
+        };
+        if input.full {
+            let before: Vec<_> = arena
+                .node_state
+                .iter()
+                .map(|state| state.top_left)
+                .collect();
+            arena
+                .compact_source_layout_axis(
+                    view,
+                    RegularCompaction {
+                        axis: geometry.axis,
+                        include_sizes: geometry.include_sizes,
+                        factor,
+                        edge_abductions: edge_abductions.as_deref(),
+                        move_work_limit: input.move_work_limit,
+                    },
+                    cancellation,
+                    replay,
+                )
+                .map(|()| {
+                    !arena
                         .node_state
                         .iter()
-                        .map(|node| node.top_left)
-                        .eq(source.positions)
-                {
-                    return Err(Error::UnsupportedGraph);
+                        .map(|state| state.top_left)
+                        .eq(before)
+                })
+        } else {
+            (|| {
+                let visible = arena.compaction_visibility(view, geometry, cancellation)?;
+                if input.inflate {
+                    arena.inflate_compaction_axis(view, geometry, factor, &visible, false)?;
                 }
-                let cancelled = (0..source.polls).any(|_| cancellation.reason().is_some());
-                if cancelled != source.failure {
-                    return Err(Error::UnsupportedGraph);
-                }
-                let [crossing, turn, non_center_port] = source.costs;
-                arena.view_mut(view).routing_costs = RoutingCosts {
-                    crossing,
-                    turn,
-                    non_center_port,
-                };
-                if cancelled {
-                    Err(Error::Cancelled)
-                } else {
-                    Ok(source.value)
-                }
-            },
-        )
-    })();
+                arena.shift_compaction_subgraphs(
+                    view,
+                    ShiftOptions {
+                        geometry,
+                        factor,
+                        behind: &visible,
+                        edge_abductions: edge_abductions.as_deref(),
+                        cancellation,
+                    },
+                    replay,
+                )
+            })()
+        }
+    };
     if scores.next().is_some() {
         return Err(Error::UnsupportedGraph);
     }
     result
+}
+
+fn verify_observed_score(
+    arena: &mut GraphArena,
+    view: ViewId,
+    request: CompactionScoreRequest<'_>,
+    cancellation: Cancellation<'_>,
+    source: ObservedScore,
+    abductions: Option<&[SourceEdgeAbduction]>,
+) -> Result<f64, Error> {
+    if source.cost != request.cost
+        || request.view != view
+        || request.edge_abductions != abductions
+        || !request
+            .nodes
+            .iter()
+            .map(|&node| arena.ordered_graph.nodes[node].id)
+            .eq(source.nodes.iter().copied())
+        || !arena
+            .node_state
+            .iter()
+            .map(|state| state.top_left)
+            .eq(source.positions.iter().copied())
+    {
+        return Err(Error::UnsupportedGraph);
+    }
+    let cancelled = (0..source.polls).any(|_| cancellation.reason().is_some());
+    if cancelled != source.failure {
+        return Err(Error::UnsupportedGraph);
+    }
+    let [crossing, turn, non_center_port] = source.costs;
+    arena.view_mut(view).routing_costs = RoutingCosts {
+        crossing,
+        turn,
+        non_center_port,
+    };
+    if cancelled {
+        Err(Error::Cancelled)
+    } else {
+        Ok(source.value)
+    }
 }
 
 fn routing_costs(arena: &GraphArena, view: ViewId) -> [f64; 3] {

@@ -22,6 +22,12 @@ pub(crate) enum CompactionCost {
         include_sizes: bool,
     },
     Symmetry,
+    /// Single-node length with minimum gap disabled and direction enabled.
+    NodeEdgeLength {
+        include_sizes: bool,
+    },
+    ColumnCrossing,
+    NodeSymmetry,
 }
 
 #[derive(Clone, Copy)]

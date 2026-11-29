@@ -29,9 +29,23 @@ try {
     + shift.replaceAll('placementcost.NodesEdgeLength(', 'pilotCompactionLength(')
       .replace('placementcost.NodesSymmetry(', 'pilotCompactionSymmetry(')
     + original.slice(end));
+  const movesPath = join(d2, packageName, 'moves.go');
+  let moves = await readFile(movesPath, 'utf8');
+  for (const [original, observer] of [
+    ['NodeEdgeLength', 'pilotCompactionNodeLength'],
+    ['ColumnCrossingCost', 'pilotCompactionColumnCrossing'],
+    ['NodeSymmetry', 'pilotCompactionNodeSymmetry'],
+  ]) {
+    const needle = `placementcost.${original}(`;
+    assert.equal(moves.split(needle).length, 2, `source movement score hook ${original}`);
+    moves = moves.replace(needle, `${observer}(`);
+  }
+  const observedMoves = join(work, 'moves.go');
+  await writeFile(observedMoves, moves);
   const overlay = join(work, 'overlay.json');
   await writeFile(overlay, JSON.stringify({ Replace: {
     [compilation]: observedCompaction,
+    [movesPath]: observedMoves,
     [join(d2, packageName, 'pilot_source_transition_compaction_test.go')]:
       join(tool, 'trace-source-transition-compaction-test.go.txt'),
   } }));
@@ -41,7 +55,7 @@ try {
   ], { cwd: d2, encoding: 'utf8', maxBuffer: 24 * 1024 * 1024, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   const prefix = 'TALA_SOURCE_TRANSITION_COMPACTION ';
   const cases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-  assert.equal(cases.length, 87, 'source emitted every compaction case');
+  assert.equal(cases.length, 97, 'source emitted every compaction case');
   for (const { name, input, expected } of cases) {
     try {
       const actual = JSON.parse(execFileSync(resolve(rust), ['--source-transition-compaction'], {

@@ -209,3 +209,33 @@ fn cancelled_group_scoring_reverts_a_speculative_translation() {
     assert_eq!(actual["positions"][1]["x"], 0.0);
     assert_eq!(actual, case.expected.json());
 }
+
+#[test]
+fn regular_compaction_restores_settled_geometry_at_the_exact_work_boundary() {
+    let exact = named("regular-sweep-exact-work-limit");
+    let limited = named("regular-sweep-restores-at-work-minus-one");
+    assert_eq!(exact.input["shift"]["moveWorkLimit"], 954);
+    assert_eq!(limited.input["shift"]["moveWorkLimit"], 953);
+
+    let accepted = run(&exact);
+    let reverted = run(&limited);
+    assert_eq!(accepted["positions"][1]["x"], 105.0);
+    assert_eq!(reverted["positions"][1]["x"], 10.0);
+    assert_ne!(accepted["costs"][1], 0.0);
+    assert_eq!(reverted["costs"][1], 0.0);
+    assert_eq!(reverted["failure"], "limit");
+    assert_eq!(accepted, exact.expected.json());
+    assert_eq!(reverted, limited.expected.json());
+}
+
+#[test]
+fn cancellation_at_the_final_regular_compaction_poll_restores_the_axis() {
+    let case = named("regular-sweep-cancellation-695");
+    let actual = run(&case);
+    assert_eq!(actual["polls"], 695);
+    assert_eq!(actual["failure"], "cancelled");
+    assert_eq!(actual["positions"][2]["x"], 200.0);
+    assert_eq!(actual["positions"][3]["x"], 400.0);
+    assert_eq!(actual["costs"][1], 0.0);
+    assert_eq!(actual, case.expected.json());
+}

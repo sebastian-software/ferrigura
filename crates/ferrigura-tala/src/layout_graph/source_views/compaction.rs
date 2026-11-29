@@ -18,8 +18,12 @@ use crate::{
 
 mod candidates;
 mod proof;
+mod regular;
 mod shifts;
+
 pub use proof::{TransitionCompactionScenario, transition_compaction_checkpoint};
+pub(crate) use regular::RegularCompaction;
+pub(crate) use shifts::{CompactionCost, CompactionScoreRequest, ScoreCompaction};
 
 #[cfg(test)]
 mod tests;
@@ -37,6 +41,13 @@ struct AxisGeometry {
     include_sizes: bool,
 }
 
+#[derive(Clone, Copy)]
+struct AxisPass {
+    geometry: AxisGeometry,
+    factor: f64,
+    transition: bool,
+}
+
 impl GraphArena {
     /// Applies the early-return transition of Go Compaction to a live view.
     /// Its visibility graph is captured before any node moves, while each
@@ -49,7 +60,25 @@ impl GraphArena {
         factor: f64,
         cancellation: Cancellation<'_>,
     ) -> Result<(), Error> {
-        if !factor.is_finite() || factor <= 0.0 {
+        let pass = AxisPass {
+            geometry: AxisGeometry {
+                axis,
+                include_sizes,
+            },
+            factor,
+            transition: true,
+        };
+        self.compaction_with(view, pass, cancellation, |_, _| Ok(()))
+    }
+
+    fn compaction_with(
+        &mut self,
+        view: ViewId,
+        pass: AxisPass,
+        cancellation: Cancellation<'_>,
+        after_inflation: impl FnOnce(&mut Self, &[Vec<usize>]) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        if !pass.factor.is_finite() || pass.factor <= 0.0 {
             return Err(Error::InvalidGraph);
         }
         self.validate_source_view(view, cancellation, "Compaction")
@@ -57,17 +86,19 @@ impl GraphArena {
         let costs = self.view(view).routing_costs;
         let mut work = guard(cancellation, "Compaction")?;
         let before = self.snapshot_source_positions(&self.view(view).nodes, &mut work)?;
-        let geometry = AxisGeometry {
-            axis,
-            include_sizes,
-        };
         let outcome = catch_unwind(AssertUnwindSafe(|| {
-            let visibility = self.compaction_visibility(view, geometry, cancellation)?;
-            self.inflate_compaction_axis(view, geometry, factor, &visibility, true)?;
+            let visibility = self.compaction_visibility(view, pass.geometry, cancellation)?;
+            self.inflate_compaction_axis(
+                view,
+                pass.geometry,
+                pass.factor,
+                &visibility,
+                pass.transition,
+            )?;
             if cancellation.reason().is_some() {
                 return Err(Error::Cancelled);
             }
-            Ok(())
+            after_inflation(self, &visibility)
         }));
         let outcome = match outcome {
             Ok(Ok(())) => return Ok(()),
