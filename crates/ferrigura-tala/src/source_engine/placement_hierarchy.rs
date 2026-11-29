@@ -18,7 +18,8 @@ use crate::layout_graph::{
     },
 };
 use crate::limits::{CancelReason, Cancellation};
-use crate::{Error, Graph};
+use crate::quality::Box;
+use crate::{Error, Graph, Point};
 
 pub(crate) enum Boundary<'a> {
     SingleNode,
@@ -34,10 +35,11 @@ pub(crate) enum Boundary<'a> {
 
 /// The graph view for one recursive call and its immediate children.
 #[derive(Clone, Copy)]
-pub(crate) struct PlacementScope {
+pub(crate) struct PlacementScope<'a> {
     pub(crate) source: ViewId,
     pub(crate) root: Option<usize>,
     pub(crate) children: ViewId,
+    pub(crate) ancestor_obstacles: &'a [Box],
 }
 
 pub(crate) enum PlacementStep<'a> {
@@ -92,7 +94,7 @@ pub(crate) fn visit_child_views(
     mut observe: impl FnMut(&GraphArena, Option<usize>, Boundary<'_>),
     mut continue_placement: impl FnMut(
         &mut GraphArena,
-        PlacementScope,
+        PlacementScope<'_>,
         PlacementStep<'_>,
     ) -> Result<(), Error>,
 ) -> Result<(), VisitError> {
@@ -107,8 +109,11 @@ pub(crate) fn visit_child_views(
         visit(
             transaction.arena,
             source,
-            None,
-            &[],
+            ScopeInput {
+                root: None,
+                parent_abductions: &[],
+                ancestor_obstacles: &mut [],
+            },
             cancellation,
             &mut observe,
             &mut continue_placement,
@@ -134,19 +139,29 @@ impl Drop for RootOwnership<'_> {
     }
 }
 
+struct ScopeInput<'a> {
+    root: Option<usize>,
+    parent_abductions: &'a [SourceEdgeAbduction],
+    ancestor_obstacles: &'a mut [Box],
+}
+
 fn visit(
     arena: &mut GraphArena,
     source: ViewId,
-    root: Option<usize>,
-    parent_abductions: &[SourceEdgeAbduction],
+    input: ScopeInput<'_>,
     cancellation: Cancellation<'_>,
     observe: &mut impl FnMut(&GraphArena, Option<usize>, Boundary<'_>),
     continue_placement: &mut impl FnMut(
         &mut GraphArena,
-        PlacementScope,
+        PlacementScope<'_>,
         PlacementStep<'_>,
     ) -> Result<(), Error>,
 ) -> Result<(), VisitError> {
+    let ScopeInput {
+        root,
+        parent_abductions,
+        ancestor_obstacles,
+    } = input;
     match arena.view(source).nodes.len() {
         0 => return Ok(()),
         1 => {
@@ -171,6 +186,22 @@ fn visit(
         observe(arena, root, Boundary::ChildView(children_graph));
         return Ok(());
     }
+
+    let mut fixed_obstacles: Vec<_> = children
+        .iter()
+        .filter_map(|&slot| {
+            let node = &arena.ordered_graph.nodes[slot];
+            let point = node.fixed_top_left?;
+            Some(Box {
+                x: point.x,
+                y: point.y,
+                width: node.width,
+                height: node.height,
+            })
+        })
+        .collect();
+    let fixed_root = root.and_then(|slot| arena.ordered_graph.nodes[slot].fixed_top_left);
+    let ancestors = AncestorObstacles::new(ancestor_obstacles, fixed_root);
 
     let mut transaction = ChildViewTransaction {
         arena,
@@ -211,8 +242,11 @@ fn visit(
             visit(
                 arena,
                 source,
-                Some(child),
-                &transaction.abductions,
+                ScopeInput {
+                    root: Some(child),
+                    parent_abductions: &transaction.abductions,
+                    ancestor_obstacles: &mut fixed_obstacles,
+                },
                 cancellation,
                 observe,
                 continue_placement,
@@ -227,8 +261,11 @@ fn visit(
                     visit(
                         arena,
                         source,
-                        Some(member),
-                        &transaction.abductions,
+                        ScopeInput {
+                            root: Some(member),
+                            parent_abductions: &transaction.abductions,
+                            ancestor_obstacles: &mut fixed_obstacles,
+                        },
                         cancellation,
                         observe,
                         continue_placement,
@@ -272,6 +309,7 @@ fn visit(
         source,
         root,
         children: children_graph,
+        ancestor_obstacles: ancestors.bounds,
     };
     for &view in &components {
         arena.compute_cell_size(view);
@@ -314,6 +352,48 @@ fn visit(
     transaction.restore_graph();
     transaction.split = None;
     Ok(())
+}
+
+struct AncestorObstacles<'a> {
+    bounds: &'a mut [Box],
+    translation: Option<Point>,
+}
+
+impl<'a> AncestorObstacles<'a> {
+    fn new(bounds: &'a mut [Box], fixed_root: Option<Point>) -> Self {
+        const CONTAINER_PADDING: f64 = 60.0;
+        let translation = if bounds.len() > 1 {
+            fixed_root
+                .map(|root| Point {
+                    x: -root.x - CONTAINER_PADDING,
+                    y: -root.y - CONTAINER_PADDING,
+                })
+                .filter(|delta| *delta != Point { x: 0.0, y: 0.0 })
+        } else {
+            None
+        };
+        if let Some(delta) = translation {
+            for obstacle in &mut *bounds {
+                obstacle.x += delta.x;
+                obstacle.y += delta.y;
+            }
+        }
+        Self {
+            bounds,
+            translation,
+        }
+    }
+}
+
+impl Drop for AncestorObstacles<'_> {
+    fn drop(&mut self) {
+        if let Some(delta) = self.translation {
+            for obstacle in &mut *self.bounds {
+                obstacle.x -= delta.x;
+                obstacle.y -= delta.y;
+            }
+        }
+    }
 }
 
 struct ChildViewTransaction<'a> {
@@ -370,6 +450,7 @@ struct HierarchyCheckpoint {
     components: Vec<usize>,
     cell_size: Option<f64>,
     place_orthogonally: Option<bool>,
+    ancestor_obstacles: Vec<Box>,
 }
 
 #[derive(Serialize)]
@@ -395,7 +476,21 @@ pub fn placement_child_views_checkpoints(
     input: &Graph,
     cancel_on_scope: Option<&str>,
 ) -> Result<impl Serialize, Error> {
-    let translated = LayoutGraph::translate(input)?;
+    placement_child_views_with_fixed_checkpoints(input, cancel_on_scope, &HashMap::new())
+}
+
+/// Observes authored fixed positions in the same recursive source views.
+/// # Errors
+/// Returns invalid measurements or an unknown cancellation scope.
+pub fn placement_child_views_with_fixed_checkpoints(
+    input: &Graph,
+    cancel_on_scope: Option<&str>,
+    fixed: &HashMap<String, Point>,
+) -> Result<impl Serialize + use<>, Error> {
+    let mut translated = LayoutGraph::translate(input)?;
+    for node in &mut translated.nodes {
+        node.fixed_top_left = fixed.get(&input.nodes[node.input_index].id).copied();
+    }
     let cancel_scope = cancel_on_scope
         .map(|id| {
             translated
@@ -421,7 +516,8 @@ pub fn placement_child_views_checkpoints(
                   order: &[usize],
                   abductions: &[SourceEdgeAbduction],
                   components: &[ViewId],
-                  place_orthogonally| {
+                  place_orthogonally,
+                  ancestors: &[Box]| {
         for view in view.into_iter().chain(components.iter().copied()) {
             let next = views.len();
             views.entry(view).or_insert(next);
@@ -513,6 +609,7 @@ pub fn placement_child_views_checkpoints(
                 })
                 .map(|view| arena.view(view).cell_size),
             place_orthogonally,
+            ancestor_obstacles: ancestors.to_vec(),
             abductions: abductions
                 .iter()
                 .map(|a| AbductionCheckpoint {
@@ -558,7 +655,16 @@ pub fn placement_child_views_checkpoints(
                 }
             };
             record.borrow_mut()(
-                arena, root, scope, phase, view, order, abductions, components, None,
+                arena,
+                root,
+                scope,
+                phase,
+                view,
+                order,
+                abductions,
+                components,
+                None,
+                &[],
             );
         },
         |arena, scope, phase| {
@@ -577,6 +683,7 @@ pub fn placement_child_views_checkpoints(
                     abductions,
                     &[],
                     Some(place_orthogonally),
+                    scope.ancestor_obstacles,
                 ),
                 PlacementStep::Direct { view, abductions } => record.borrow_mut()(
                     arena,
@@ -588,6 +695,7 @@ pub fn placement_child_views_checkpoints(
                     abductions,
                     &[],
                     None,
+                    &[],
                 ),
                 PlacementStep::Pack { components } => record.borrow_mut()(
                     arena,
@@ -599,12 +707,24 @@ pub fn placement_child_views_checkpoints(
                     &[],
                     components,
                     None,
+                    scope.ancestor_obstacles,
                 ),
             }
             Ok(())
         },
     );
-    record.into_inner()(&arena, root, None, "returned", None, &[], &[], &[], None);
+    record.into_inner()(
+        &arena,
+        root,
+        None,
+        "returned",
+        None,
+        &[],
+        &[],
+        &[],
+        None,
+        &[],
+    );
     let error = match result {
         Ok(()) => None,
         Err(

@@ -24,7 +24,9 @@ mod container_padding;
 pub use container_padding::{ContainerPaddingScenario, container_padding_checkpoints};
 mod pipeline;
 pub(crate) mod placement_hierarchy;
-pub use placement_hierarchy::placement_child_views_checkpoints;
+pub use placement_hierarchy::{
+    placement_child_views_checkpoints, placement_child_views_with_fixed_checkpoints,
+};
 pub(crate) mod placement_scope;
 pub use placement_scope::common_uncle_scope_checkpoints;
 mod preprocess;

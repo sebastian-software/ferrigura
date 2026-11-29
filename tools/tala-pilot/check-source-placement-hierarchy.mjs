@@ -83,7 +83,19 @@ const inputs = [
     ],
     null,
   ],
-].map(([nodes, pairs, cancelOnScope]) => ({
+  [
+    [group('Left'), node('Leaf', 'Left'), group('Right'), node('Peer', 'Right')],
+    [],
+    null,
+    { Left: { x: 125, y: 10 } },
+  ],
+  [
+    [group('Left'), node('Leaf', 'Left'), group('Right'), node('Peer', 'Right')],
+    [],
+    null,
+    { Left: { x: 125.25, y: 10 }, Right: { x: 400.5, y: 140 } },
+  ],
+].map(([nodes, pairs, cancelOnScope, fixed]) => ({
   graph: {
     nodes,
     edges: pairs.map(([source, target], index) => ({
@@ -98,6 +110,7 @@ const inputs = [
     })),
   },
   cancelOnScope,
+  fixed,
 }));
 
 const scratch = mkdtempSync(join(tmpdir(), 'tala-placement-hierarchy-'));
@@ -149,7 +162,7 @@ try {
   );
   hook(
     '\t\tif subgraph.Nodes[0].Hierarchy == nil {\n',
-    '\t\ttraceSourcePlacement(ctx, g, root, "beforeLocal", subgraph, nil, edgeAbductions)\n'
+    '\t\ttraceSourcePlacementWithObstacles(ctx, g, root, "beforeLocal", subgraph, edgeAbductions, ancestorObstacles)\n'
   );
   hook(
     '\t\tdirectErr := direct(ctx, subgraph, subgraph.Nodes, root, directOptions{})\n',
@@ -157,7 +170,7 @@ try {
   );
   hook(
     '\tcombined, err := packing.CombineSubgraphs(ctx, g, subgraphs, ancestorObstacles)\n',
-    '\ttraceSourcePlacement(ctx, g, root, "beforePack", childrenGraph, nil, nil, subgraphs...)\n'
+    '\ttraceSourcePlacementWithObstacles(ctx, g, root, "beforePack", childrenGraph, nil, ancestorObstacles, subgraphs...)\n'
   );
   const overlay = join(scratch, 'overlay.json');
   const inputFile = join(scratch, 'inputs.json');
@@ -222,7 +235,7 @@ try {
   assert.deepEqual(nearRows[0], nearRows[1].toReversed());
   const herdRows = traces[7].checkpoints.find(({ herdRows }) => herdRows.length > 0)?.herdRows;
   assert.deepEqual(herdRows?.map((row) => row.slice(1)), [['top', 0, 0], ['top', 0, 0]]);
-  const mixed = traces.at(-1).checkpoints;
+  const mixed = traces[8].checkpoints;
   const localSplit = mixed.find(({ phase, root, components }) =>
     phase === 'split' && root !== null && components.length === 2
   );
@@ -231,6 +244,19 @@ try {
   assert.deepEqual(locals.map(({ cellSize, nodes }) => [cellSize, nodes.length]), [[30, 2], [10, 1]]);
   const pack = mixed.find(({ phase, root }) => phase === 'beforePack' && root === localSplit.root);
   assert.equal(pack.nearRows.length, 2);
+  const singletonObstacle = traces[9].checkpoints.find(({ ancestorObstacles }) =>
+    ancestorObstacles.length === 1
+  );
+  assert.deepEqual(singletonObstacle?.ancestorObstacles[0], {
+    x: 125,
+    y: 10,
+    width: 100,
+    height: 60,
+  });
+  const translated = traces[10].checkpoints
+    .map(({ ancestorObstacles }) => ancestorObstacles)
+    .filter((obstacles) => obstacles.length === 2);
+  assert.ok(translated.some((obstacles) => obstacles.some(({ x, y }) => x === -60 && y === -60)));
   const checkpoints = traces.reduce((total, trace) => total + trace.checkpoints.length, 0);
   console.log(
     `Matched ${checkpoints} source hierarchy, edge abduction, proximity, local splits, ownership, and packing-handoff checkpoints.`

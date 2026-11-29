@@ -138,13 +138,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             struct Input {
                 graph: ferrigura_tala::Graph,
                 cancel_on_scope: Option<String>,
+                #[serde(default)]
+                fixed: std::collections::HashMap<String, ferrigura_tala::Point>,
             }
             let input: Input = serde_json::from_reader(input)?;
             serde_json::to_writer(
                 output,
-                &ferrigura_tala::source_engine::placement_child_views_checkpoints(
+                &ferrigura_tala::source_engine::placement_child_views_with_fixed_checkpoints(
                     &input.graph,
                     input.cancel_on_scope.as_deref(),
+                    &input.fixed,
                 )?,
             )?;
         }
