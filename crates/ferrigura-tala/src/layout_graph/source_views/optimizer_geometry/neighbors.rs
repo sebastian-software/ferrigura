@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::layout_graph::MAX_EDGES;
-use crate::layout_graph::source_views::{TreeId, preflight::REFERENCE_LIMIT};
+use crate::layout_graph::source_views::{SourceEdgeAbduction, TreeId, preflight::REFERENCE_LIMIT};
 
 impl GraphArena {
     pub(crate) fn optimizer_sizeless_median(
@@ -12,63 +12,127 @@ impl GraphArena {
         adjacent: &mut Vec<usize>,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<Point, GuardedOptimizerError> {
-        self.optimizer_sizeless_adjacents(node, adjacent, work)?;
-        if adjacent.is_empty() {
+        self.optimizer_adjacents(node, &[], adjacent, work)?;
+        self.optimizer_median(adjacent, false, work)
+    }
+
+    pub(super) fn optimizer_median(
+        &self,
+        adjacent: &[usize],
+        include_sizes: bool,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<Point, GuardedOptimizerError> {
+        let Some(&first) = adjacent.first() else {
             return Err(Error::InvalidGraph.into());
-        }
+        };
         if adjacent.len() > REFERENCE_LIMIT {
             return Err(Error::WorkLimit.into());
         }
         let size = i64::try_from(adjacent.len()).map_err(|_| Error::WorkLimit)?;
         let mut x_coordinates = Vec::with_capacity(adjacent.len());
         let mut y_coordinates = Vec::with_capacity(adjacent.len());
-        for &node in adjacent.iter() {
+        for &node in adjacent {
             work.step()?;
-            let point = self.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
-            let id = self.ordered_graph.nodes[node].id;
-            x_coordinates.push((point.x, id));
-            y_coordinates.push((point.y, id));
+            let state = self.node_state.get(node).ok_or(Error::InvalidGraph)?;
+            let point = state.top_left.ok_or(Error::InvalidGraph)?;
+            let body = &self.ordered_graph.nodes[node];
+            x_coordinates.push(AxisCoordinate::new(
+                point.x,
+                body.width,
+                body.id,
+                include_sizes,
+            ));
+            y_coordinates.push(AxisCoordinate::new(
+                point.y,
+                body.height,
+                body.id,
+                include_sizes,
+            ));
         }
-        let mut median = |coordinates: &mut [(f64, i64)]| {
+        let mut median = |coordinates: &mut [AxisCoordinate]| {
             work.add_sort(size)?;
-            coordinates.sort_unstable_by(|(a, aid), (b, bid)| {
-                a.partial_cmp(b)
+            coordinates.sort_unstable_by(|a, b| {
+                a.center()
+                    .partial_cmp(&b.center())
                     .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| aid.cmp(bid))
+                    .then_with(|| a.id.cmp(&b.id))
             });
             let middle = coordinates.len() / 2;
-            let value = coordinates[middle].0 + 0.5;
-            Ok::<_, GuardedOptimizerError>(if coordinates.len().is_multiple_of(2) {
-                (value + coordinates[middle - 1].0) / 2.0
+            let value = if include_sizes {
+                coordinates[middle].center()
             } else {
-                value
-            })
+                coordinates[middle].origin + 0.5
+            };
+            if coordinates.len().is_multiple_of(2) {
+                let lower = coordinates[middle - 1];
+                let sum = value + lower.origin;
+                let sum = if include_sizes {
+                    sum + lower.half_extent
+                } else {
+                    sum
+                };
+                Ok::<_, GuardedOptimizerError>(sum / 2.0)
+            } else {
+                Ok(value)
+            }
         };
-        Ok(Point {
+        let mut point = Point {
             x: median(&mut x_coordinates)?,
             y: median(&mut y_coordinates)?,
-        })
+        };
+        if include_sizes {
+            let owner = self.node_state[first].graph.ok_or(Error::InvalidGraph)?;
+            let cell = self.view(owner).cell_size;
+            if !cell.is_finite() || cell <= 0.0 {
+                return Err(Error::InvalidGraph.into());
+            }
+            point.x /= cell;
+            point.y /= cell;
+        }
+        Ok(point)
     }
 
-    fn optimizer_sizeless_adjacents(
+    pub(super) fn optimizer_adjacents(
         &self,
         node: usize,
+        abductions: &[SourceEdgeAbduction],
         adjacent: &mut Vec<usize>,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<(), GuardedOptimizerError> {
         adjacent.clear();
         let view = self.node_state[node].graph.ok_or(Error::InvalidGraph)?;
         let body = &self.ordered_graph.nodes[node];
-        if body.incident_edges.len() > MAX_EDGES {
+        if body.incident_edges.len() > MAX_EDGES || abductions.len() > MAX_EDGES {
             return Err(Error::WorkLimit.into());
         }
-        // The sizeless caller supplies no edge abductions to optimizerAdjacents.
+        let mut used = vec![false; abductions.len()];
         for &edge in &body.incident_edges {
             work.step()?;
             let peer = self.optimizer_adjacent_endpoint(node, edge)?;
-            if self.node_state[peer].top_left.is_some() {
-                adjacent.push(peer);
+            if self.node_state[peer].top_left.is_none() {
+                continue;
             }
+            let mut restored = peer;
+            for (abduction, used) in abductions.iter().zip(&mut used) {
+                work.step()?;
+                if *used {
+                    continue;
+                }
+                let original_to =
+                    abduction.current_from == Some(node) && abduction.current_to == Some(peer);
+                let original_from =
+                    abduction.current_from == Some(peer) && abduction.current_to == Some(node);
+                let original = original_to
+                    .then_some(abduction.original_to)
+                    .flatten()
+                    .or_else(|| original_from.then_some(abduction.original_from).flatten());
+                if let Some(original) = original {
+                    *used = true;
+                    restored = original;
+                    break;
+                }
+            }
+            adjacent.push(restored);
         }
         if !adjacent.is_empty() {
             return Ok(());
@@ -229,5 +293,26 @@ impl GraphArena {
             }
         }
         Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct AxisCoordinate {
+    origin: f64,
+    half_extent: f64,
+    id: i64,
+}
+
+impl AxisCoordinate {
+    fn new(origin: f64, extent: f64, id: i64, include_sizes: bool) -> Self {
+        Self {
+            origin,
+            half_extent: if include_sizes { extent / 2.0 } else { 0.0 },
+            id,
+        }
+    }
+
+    fn center(self) -> f64 {
+        self.origin + self.half_extent
     }
 }

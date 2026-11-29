@@ -16,7 +16,9 @@ mod candidate_motion;
 pub(super) use candidate_motion::OptimizerCandidateMovement;
 mod neighbors;
 mod proof;
+pub(super) mod sized_median;
 mod sizing;
+pub(super) mod spatial_index;
 pub use proof::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};
 
 #[cfg(test)]
@@ -98,7 +100,10 @@ impl GraphArena {
         if current == target {
             return Ok(true);
         }
-        if self.optimizer_occupied(owner, target, work)? {
+        if self
+            .optimizer_first_occupied(owner, target, work)?
+            .is_some()
+        {
             return Ok(false);
         }
         if !include_sizes {
@@ -107,12 +112,12 @@ impl GraphArena {
         Ok(!self.optimizer_does_overlap(node, target, &[], work)?)
     }
 
-    fn optimizer_occupied(
+    pub(super) fn optimizer_first_occupied(
         &self,
         view: ViewId,
         target: Point,
         work: &mut OptimizationWorkGuard<'_>,
-    ) -> Result<bool, Error> {
+    ) -> Result<Option<usize>, Error> {
         let nodes = &self.view(view).nodes;
         if nodes.len() > MAX_NODES {
             return Err(Error::WorkLimit);
@@ -126,10 +131,10 @@ impl GraphArena {
                 .top_left
                 == Some(target)
             {
-                return Ok(true);
+                return Ok(Some(node));
             }
         }
-        Ok(false)
+        Ok(None)
     }
 
     pub(crate) fn optimizer_does_overlap(

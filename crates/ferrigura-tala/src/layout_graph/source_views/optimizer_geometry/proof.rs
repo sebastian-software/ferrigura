@@ -31,6 +31,27 @@ pub struct OptimizerGeometryScenario {
     rename_all_fields = "camelCase"
 )]
 enum Query {
+    BuildSpatial,
+    IndexedOccupation {
+        point: Point,
+    },
+    IndexedOverlap {
+        node: usize,
+        point: Point,
+        #[serde(default)]
+        exclude: Vec<usize>,
+    },
+    IndexedCanMove {
+        node: usize,
+        point: Point,
+    },
+    SizedMedian {
+        node: usize,
+        seed: i64,
+        temperature: f64,
+        #[serde(default)]
+        replacements: Vec<(usize, [Option<usize>; 2])>,
+    },
     CanMove {
         node: usize,
         point: Point,
@@ -68,6 +89,13 @@ enum Query {
 enum ResultValue {
     Boolean(bool),
     Admission(Vec<bool>),
+    Occupation(Option<usize>),
+    SizedMedian {
+        position: Point,
+        children: Vec<usize>,
+        #[serde(rename = "nextRandom")]
+        next_random: String,
+    },
     SizedSetup {
         origin: Option<Point>,
         requirements: Vec<Vec<(usize, usize, i64, i64)>>,
@@ -111,12 +139,82 @@ pub fn optimizer_geometry_checkpoint(
     let cancellation = Cancellation::Poll(&reason);
     let mut used = 0;
     let mut values = Vec::new();
+    let mut spatial = super::spatial_index::OptimizerSpatialIndex::default();
+    spatial.start_pass(cancellation);
     let result = (|| {
         let mut work =
             OptimizationWorkGuard::new(cancellation, "OptimizerGeometryProbe", input.limit)
                 .map_err(OptimizationError::into_layout_error)?;
         for query in input.queries {
             let answer = match query {
+                Query::BuildSpatial => spatial
+                    .rebuild(&arena, view, &mut work)
+                    .map(|()| ResultValue::None)
+                    .map_err(super::GuardedOptimizerError::into_layout_error),
+                Query::IndexedOccupation { point } => spatial
+                    .is_occupied(&arena, view, point, &mut work)
+                    .map(ResultValue::Occupation)
+                    .map_err(super::GuardedOptimizerError::into_layout_error),
+                Query::IndexedOverlap {
+                    node,
+                    point,
+                    exclude,
+                } => spatial
+                    .does_overlap(&arena, node, point, &exclude, &mut work)
+                    .map(ResultValue::Boolean)
+                    .map_err(super::GuardedOptimizerError::into_layout_error),
+                Query::IndexedCanMove { node, point } => spatial
+                    .can_move(&arena, view, node, point, &mut work)
+                    .map(ResultValue::Boolean)
+                    .map_err(super::GuardedOptimizerError::into_layout_error),
+
+                Query::SizedMedian {
+                    node,
+                    seed,
+                    temperature,
+                    replacements,
+                } => {
+                    let mut random = crate::go_rand::GoRand::new(seed);
+                    let abductions = replacements
+                        .into_iter()
+                        .map(|(slot, [from, to])| {
+                            let edge = arena
+                                .ordered_graph
+                                .edges
+                                .get(slot)
+                                .ok_or(Error::InvalidGraph)?;
+                            Ok(super::super::SourceEdgeAbduction {
+                                edge: slot,
+                                original_from: from,
+                                original_to: to,
+                                current_from: Some(edge.from),
+                                current_to: Some(edge.to),
+                            })
+                        })
+                        .collect::<Result<Vec<_>, Error>>()?;
+                    let mut scratch = super::sized_median::SizedMedianScratch::default();
+                    (|| {
+                        scratch.factor_children(node, &abductions, &mut work)?;
+                        let position = scratch.candidate_point(
+                            &arena,
+                            super::sized_median::SizedMedianRequest {
+                                view,
+                                node,
+                                abductions: &abductions,
+                                temperature,
+                            },
+                            &mut random,
+                            &mut work,
+                        )?;
+                        Ok(ResultValue::SizedMedian {
+                            position,
+                            children: scratch.protruding,
+                            next_random: random.int63().to_string(),
+                        })
+                    })()
+                    .map_err(super::GuardedOptimizerError::into_layout_error)
+                }
+
                 Query::CanMove {
                     node,
                     point,

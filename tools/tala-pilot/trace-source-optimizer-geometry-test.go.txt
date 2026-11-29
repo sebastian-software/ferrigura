@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -36,6 +37,10 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 		Container    *int       `json:"container"`
 		Abductions   int        `json:"abductions"`
 		Abduct       []int      `json:"abduct,omitempty"`
+		Seed         int64      `json:"seed,omitempty"`
+		Temperature  float64    `json:"temperature"`
+		Replacements [][2]any   `json:"replacements,omitempty"`
+		Exclude      []int      `json:"exclude,omitempty"`
 	}
 	type configuration struct {
 		name     string
@@ -88,11 +93,57 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 		ctx := &pilotGeometryContext{Context: context.Background(), cancelAt: c.cancelAt}
 		work, err := limits.NewOptimizationWorkGuard(ctx, "OptimizerGeometryProbe", c.limit)
 		values := []any{}
+		spatial := &sizedOptimizer{g: g, cellSize: g.CellSize}
 		if err == nil {
 			for _, q := range c.queries {
 				node := g.Nodes[q.Node]
 				var value any
 				switch q.Operation {
+				case "buildSpatial":
+					err = spatial.rebuildSpatialIndex(work)
+				case "indexedOccupation":
+					var occupant *layoutgraph.Node
+					occupant, _, err = spatial.indexedIsOccupied(geo.NewPoint(q.Point[0], q.Point[1]), work)
+					if occupant != nil {
+						value = slices.Index(g.Nodes, occupant)
+					}
+				case "indexedOverlap":
+					var excluded []*layoutgraph.Node
+					for _, slot := range q.Exclude {
+						excluded = append(excluded, g.Nodes[slot])
+					}
+					value, err = spatial.indexedDoesOverlap(node, geo.NewPoint(q.Point[0], q.Point[1]), excluded, work)
+				case "indexedCanMove":
+					value, err = spatial.indexedCanMove(node, geo.NewPoint(q.Point[0], q.Point[1]), work)
+				case "sizedMedian":
+					abductions := make([]*layoutgraph.EdgeAbduction, 0, len(q.Replacements))
+					for _, item := range q.Replacements {
+						edge := g.Edges[item[0].(int)]
+						original := item[1].([2]*int)
+						value := &layoutgraph.EdgeAbduction{Edge: edge, CurrentFrom: edge.From, CurrentTo: edge.To}
+						if original[0] != nil {
+							value.OriginallyFrom = g.Nodes[*original[0]]
+						}
+						if original[1] != nil {
+							value.OriginallyTo = g.Nodes[*original[1]]
+						}
+						abductions = append(abductions, value)
+					}
+					random := rand.New(rand.NewSource(q.Seed))
+					optimizer := &sizedOptimizer{g: g, cellSize: g.CellSize, randGenerator: random, edgeAbductions: abductions}
+					var children layoutgraph.Nodes
+					children, err = optimizer.protrudingChildrenGuarded(node, work)
+					if err == nil {
+						var point *geo.Point
+						point, err = optimizer.medianPointGuarded(node, q.Temperature, children, work)
+						if err == nil {
+							memberSlots := make([]int, 0, len(children))
+							for _, child := range children {
+								memberSlots = append(memberSlots, slices.Index(g.Nodes, child))
+							}
+							value = map[string]any{"position": map[string]float64{"x": point.X, "y": point.Y}, "children": memberSlots, "nextRandom": strconv.FormatInt(random.Int63(), 10)}
+						}
+					}
 				case "canMove":
 					value, err = optimizerCanMove(node, geo.NewPoint(q.Point[0], q.Point[1]), q.IncludeSizes, work)
 				case "fixedOrigin":
@@ -327,6 +378,67 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 	}
 	run(configuration{name: "sized-setup-excludes-remembered-abduction", graph: parallel(), limit: full,
 		queries: []query{{Operation: "setupSized", Abduct: []int{0}}}})
+
+	medianFixture := func() *layoutgraph.Graph {
+		g := newGraph([2]float64{0, 0}, [2]float64{130, 80}, [2]float64{14, 96}, [2]float64{160, 15})
+		g.CellSize = 40
+		g.Nodes[0].Width, g.Nodes[0].Height = 77, 45
+		g.Nodes[2].Width, g.Nodes[2].Height = 33, 19
+		g.Nodes[3].Width, g.Nodes[3].Height = 65, 27
+		g.Connect(g.Nodes[0], g.Nodes[1])
+		g.Connect(g.Nodes[1], g.Nodes[0])
+		g.Connect(g.Nodes[0], g.Nodes[1])
+		g.Connect(g.Nodes[3], g.Nodes[1])
+		return g
+	}
+	run(configuration{name: "sized-median-raw-even-and-unperturbed", graph: medianFixture(), limit: full,
+		queries: []query{{Operation: "sizedMedian", Node: 0, Seed: 1}, {Operation: "sizedMedian", Node: 1, Seed: 2, Temperature: 1.75}}})
+	fromChild, toChild := 2, 3
+	for _, cancelAt := range []int{0, 1, 2} {
+		g := medianFixture()
+		g.Nodes[1].FixedTopLeft = geo.NewPoint(-75, 20)
+		run(configuration{name: fmt.Sprintf("sized-median-protruding-replacements-poll-%d", cancelAt), graph: g, limit: full, cancelAt: cancelAt,
+			queries: []query{{Operation: "sizedMedian", Node: 0, Seed: 7, Temperature: 1.25,
+				Replacements: [][2]any{{0, [2]*int{&fromChild, &toChild}}, {1, [2]*int{&toChild, &fromChild}}}}}})
+	}
+	for _, limit := range []uint64{3, 8, 15} {
+		run(configuration{name: fmt.Sprintf("sized-median-abduction-work-%d", limit), graph: medianFixture(), limit: limit,
+			queries: []query{{Operation: "sizedMedian", Node: 0, Seed: 7, Temperature: 1.25,
+				Replacements: [][2]any{{0, [2]*int{nil, &toChild}}, {1, [2]*int{&toChild, nil}}}}}})
+	}
+
+	small := newGraph([2]float64{0, 0}, [2]float64{0, 0}, [2]float64{1600, 1200})
+	run(configuration{name: "spatial-small-scanned-overlap", graph: small, limit: full,
+		queries: []query{{Operation: "indexedOccupation"}, {Operation: "buildSpatial"},
+			{Operation: "indexedOccupation"}, {Operation: "indexedOverlap", Node: 2},
+			{Operation: "indexedOverlap", Node: 2, Exclude: []int{1, 0}}, {Operation: "indexedCanMove", Node: 2, Point: [2]float64{1600, 1200}},
+			{Operation: "indexedCanMove", Node: 2}, {Operation: "indexedCanMove", Node: 2, Point: [2]float64{500, 450}}}})
+	large := func() *layoutgraph.Graph {
+		positions := make([][2]float64, 100)
+		for i := range positions {
+			positions[i] = [2]float64{float64(i%10) * 250, float64(i/10) * 220}
+		}
+		g := newGraph(positions...)
+		g.Connect(g.Nodes[1], g.Nodes[5])
+		g.Connect(g.Nodes[1], g.Nodes[7])
+		return g
+	}
+	for _, trial := range []struct {
+		name   string
+		limit  uint64
+		cancel int
+	}{
+		{"success", full, 0}, {"copy-budget", 99, 0}, {"sort-budget", 799, 0}, {"query-budget", 808, 0},
+		{"node-cancel", full, 2}, {"sort-cancel", full, 3}, {"finish-cancel", full, 4}, {"occupancy-cancel", full, 5},
+	} {
+		run(configuration{name: "spatial-indexed-" + trial.name, graph: large(), limit: trial.limit, cancelAt: trial.cancel,
+			queries: []query{{Operation: "buildSpatial"}, {Operation: "indexedOccupation", Point: [2]float64{500, 220}},
+				{Operation: "indexedOverlap", Node: 1, Point: [2]float64{500, 220}},
+				{Operation: "indexedOverlap", Node: 1, Point: [2]float64{500, 220}, Exclude: []int{12}},
+				{Operation: "indexedOverlap", Node: 1, Point: [2]float64{9000, 7200}},
+				{Operation: "indexedCanMove", Node: 5, Point: [2]float64{1000, 155}},
+				{Operation: "indexedCanMove", Node: 5, Point: [2]float64{500, 220}}}})
+	}
 
 }
 
