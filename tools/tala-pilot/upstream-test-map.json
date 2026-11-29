@@ -177,6 +177,90 @@
   "internal/graphbounds/bounds_test.go#TestOutsideLabelFarEdgeIncludedInBounds": [
     "placement::repack::bounds::tests::outside_label_far_edge_is_included_in_bounds"
   ],
+  "internal/graphjson/codec_test.go#TestDeserializeAcceptsMaximumIterativeTreeDepth": [
+    "layout_graph::source_views::graph_json::tests::validation::deserialize_accepts_maximum_iterative_tree_depth"
+  ],
+  "internal/graphjson/codec_test.go#TestDeserializeAllowsOneTopLevelRecordAndOneTreeOwner": [
+    "layout_graph::source_views::graph_json::tests::deserialize_allows_one_top_level_record_and_one_tree_owner"
+  ],
+  "internal/graphjson/codec_test.go#TestDeserializeChecksCancellationDuringReconstruction": [
+    "layout_graph::source_views::graph_json::tests::validation::deserialize_checks_cancellation_during_reconstruction"
+  ],
+  "internal/graphjson/codec_test.go#TestDeserializePreflightBoundsRecordsBeforeReconstruction": [
+    "layout_graph::source_views::graph_json::tests::validation::deserialize_preflight_bounds_records_before_reconstruction"
+  ],
+  "internal/graphjson/codec_test.go#TestDeserializePreservesDestinationMutex": [
+    "layout_graph::source_views::graph_json::tests::validation::deserialize_preserves_destination_mutex"
+  ],
+  "internal/graphjson/codec_test.go#TestDeserializePreservesNilInputPrecedence": [
+    "layout_graph::source_views::graph_json::tests::validation::deserialize_preserves_nil_input_precedence"
+  ],
+  "internal/graphjson/codec_test.go#TestDeserializeReadsSyntheticUnsetEdgeID": [
+    "layout_graph::source_views::graph_json::tests::deserialize_reads_synthetic_unset_edge_id"
+  ],
+  "internal/graphjson/codec_test.go#TestDeserializeRejectsDuplicateIDsAndMissingHierarchyNodes": [
+    "layout_graph::source_views::graph_json::tests::validation::deserialize_rejects_duplicate_ids_and_missing_hierarchy_nodes"
+  ],
+  "internal/graphjson/codec_test.go#TestDeserializeRouteCancellationIsAtomic": [
+    "layout_graph::source_views::graph_json::tests::validation::deserialize_route_cancellation_is_atomic"
+  ],
+  "internal/graphjson/codec_test.go#TestGraphCopyAllowsUnsetEdgeIDs": [
+    "layout_graph::source_views::graph_json::tests::graph_copy_allows_unset_edge_ids"
+  ],
+  "internal/graphjson/codec_test.go#TestGraphCopyPreservesUnsetEdgeClusterAbductionReference": [
+    "layout_graph::source_views::graph_json::tests::graph_copy_preserves_unset_edge_cluster_abduction_reference"
+  ],
+  "internal/graphjson/codec_test.go#TestGraphCopyPreservesUnsetEdgeSequenceAbductionReference": [
+    "layout_graph::source_views::graph_json::tests::graph_copy_preserves_unset_edge_sequence_abduction_reference"
+  ],
+  "internal/graphjson/codec_test.go#TestGraphCopyPreservesUnsetTreeSentinelReference": [
+    "layout_graph::source_views::graph_json::tests::graph_copy_preserves_unset_tree_sentinel_reference"
+  ],
+  "internal/graphjson/codec_test.go#TestGraphJSONOmitsLongDistanceNeighborRequirements": [
+    "layout_graph::source_views::graph_json::tests::graph_json_omits_long_distance_neighbor_requirements"
+  ],
+  "internal/graphjson/codec_test.go#TestGraphJSONPreservesArrowheadLabelEndpoints": [
+    "layout_graph::source_views::graph_json::tests::graph_json_preserves_arrowhead_label_endpoints"
+  ],
+  "internal/graphjson/codec_test.go#TestSerializeCancelsDuringBoundedWalks": [
+    "layout_graph::source_views::graph_json::tests::validation::serialize_cancels_during_bounded_walks"
+  ],
+  "internal/graphjson/codec_test.go#TestSerializeClonesStyleState": [
+    "layout_graph::source_views::graph_json::tests::serialize_clones_style_state"
+  ],
+  "internal/graphjson/codec_test.go#TestSerializeEmitsSharedHierarchyOnce": [
+    "layout_graph::source_views::graph_json::tests::serialize_emits_shared_hierarchy_once"
+  ],
+  "internal/graphjson/codec_test.go#TestSerializeRejectsHostileTreeTopologyBeforeEncoding": [
+    "layout_graph::source_views::graph_json::tests::validation::serialize_rejects_hostile_tree_topology_before_encoding"
+  ],
+  "internal/graphjson/codec_test.go#TestSerializeRejectsNilGraph": [
+    "layout_graph::source_views::graph_json::tests::validation::serialize_rejects_nil_graph"
+  ],
+  "internal/graphjson/codec_test.go#TestSerializeRejectsNonForestTreeOwnershipBeforeEncoding": [
+    "layout_graph::source_views::graph_json::tests::validation::serialize_rejects_non_forest_tree_ownership_before_encoding"
+  ],
+  "internal/graphjson/codec_test.go#TestSerializedStyleEqualityComparesValues": [
+    "layout_graph::source_views::graph_json::tests::serialized_style_equality_compares_values"
+  ],
+  "internal/graphjson/codec_test.go#TestStepPaintIsOwnedAcrossCodecAndClone": [
+    "layout_graph::source_views::graph_json::tests::step_paint_is_owned_across_codec_and_clone"
+  ],
+  "internal/graphjson/codec_test.go#TestStyleConversionCoversEverySerializedField": [
+    "layout_graph::source_views::graph_json::tests::style_conversion_covers_every_serialized_field"
+  ],
+  "internal/graphjson/codec_test.go#TestUnmarshalPreservesExactPanicSanitizer": [
+    "layout_graph::source_views::graph_json::tests::validation::unmarshal_preserves_exact_panic_sanitizer"
+  ],
+  "internal/graphjson/codec_test.go#TestUnmarshalRejectsUnknownFieldsAndTrailingData": [
+    "layout_graph::source_views::graph_json::tests::validation::unmarshal_rejects_unknown_fields_and_trailing_data"
+  ],
+  "internal/graphjson/codec_test.go#TestUnmarshalReportsJSONErrorBeforeCancellation": [
+    "layout_graph::source_views::graph_json::tests::validation::unmarshal_reports_json_error_before_cancellation"
+  ],
+  "internal/graphjson/representation_test.go#TestSerializedStyleJSONSchemaMatchesRuntimeStyle": [
+    "layout_graph::source_views::graph_json::tests::serialized_style_json_schema_matches_runtime_style"
+  ],
   "internal/grouping/cluster_discovery_parity_test.go#TestClusterDiscoveryIndexMatchesLegacyEdgeScan": [
     "layout_graph::source_views::cluster_discovery::tests::discovery_matches_the_legacy_scan_for_asymmetric_incidence_and_arrowheads"
   ],
