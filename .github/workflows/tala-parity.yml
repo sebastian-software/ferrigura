@@ -216,6 +216,7 @@ jobs:
           node tools/tala-pilot/check-source-placement-cost-cache.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-engine-route-telemetry.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-sort-image.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-combine-entities.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-node-contracts.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-step-grouping.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
