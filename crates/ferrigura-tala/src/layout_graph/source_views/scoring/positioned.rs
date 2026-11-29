@@ -13,6 +13,8 @@ use crate::layout_graph::geometry::{go_max, go_min};
 use crate::layout_graph::leaf_clusters::Arrangement;
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 use crate::quality::Box;
+use crate::sizeless::precision_compare;
+use std::cmp::Ordering;
 
 impl GraphArena {
     pub(super) fn source_positioned_nodes_edge_length(
@@ -38,6 +40,69 @@ impl GraphArena {
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
     ) -> Result<f64, WorkError> {
+        self.evaluate_source_positioned_edge_length(node, options, poll, None)
+    }
+
+    pub(crate) fn source_node_edge_length_unless_above(
+        &mut self,
+        node: usize,
+        options: SourceEdgeLengthOptions<'_>,
+        cancellation: Cancellation<'_>,
+        offset: f64,
+        bound: f64,
+    ) -> Result<f64, WorkError> {
+        if !options.include_node_sizes
+            || bound == f64::INFINITY
+            || !matches!(cancellation, Cancellation::Signal(_))
+            || !self.source_score_has_nonnegative_remainder(node)
+        {
+            return self.source_node_edge_length(node, options, cancellation);
+        }
+        let poll = ScoringPoll::new(cancellation)?;
+        self.evaluate_source_positioned_edge_length(node, options, &poll, Some([offset, bound]))
+    }
+
+    fn source_score_has_nonnegative_remainder(&self, node: usize) -> bool {
+        let Some(view) = self.node_state[node].graph else {
+            return false;
+        };
+        let graph = self.view(view);
+        let costs = graph.routing_costs;
+        if !matches!(
+            graph.cell_size.partial_cmp(&0.0),
+            Some(Ordering::Greater | Ordering::Equal)
+        ) || costs.turn.partial_cmp(&0.0) != Some(Ordering::Greater)
+            || !matches!(
+                costs.crossing.partial_cmp(&0.0),
+                Some(Ordering::Greater | Ordering::Equal)
+            )
+            || self.common_uncle_siblings(view, node).is_some()
+        {
+            return false;
+        }
+        costs.crossing != 0.0
+            || self.ordered_graph.nodes[node]
+                .incident_edges
+                .iter()
+                .all(|edge| {
+                    self.edge_columns
+                        .get(edge)
+                        .is_none_or(|cols| cols.iter().any(Option::is_none))
+                })
+    }
+
+    fn evaluate_source_positioned_edge_length(
+        &mut self,
+        node: usize,
+        options: SourceEdgeLengthOptions<'_>,
+        poll: &ScoringPoll<'_>,
+        bound: Option<[f64; 2]>,
+    ) -> Result<f64, WorkError> {
+        let above = |score| {
+            bound.is_some_and(|[offset, bound]| {
+                precision_compare(score - offset, bound) == Ordering::Greater
+            })
+        };
         let setup = self.source_prepare_node_score(node, options, poll)?;
         let view = self.node_state[node]
             .graph
@@ -94,6 +159,9 @@ impl GraphArena {
                 placement_box_distance(endpoints[0], endpoints[1])
             };
 
+            if above(total + distance) {
+                return Ok(total + distance);
+            }
             if misaligned_containers(self, node, incidence.adjacent) {
                 distance += self.source_turn_cost(view);
             }
@@ -182,6 +250,9 @@ impl GraphArena {
                 distance = source_mul_add(f64::from(count), self.source_turn_cost(view), distance);
             }
             total += distance;
+            if above(total) {
+                return Ok(total);
+            }
         }
 
         let state = &self.node_state[node];

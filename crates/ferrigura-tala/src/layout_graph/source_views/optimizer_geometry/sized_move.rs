@@ -3,7 +3,11 @@
 
 use std::cmp::Ordering;
 
-use super::{spatial_index::OptimizerSpatialIndex, *};
+use super::{
+    score_memo::{CandidateMemo, CandidateScore, ScoreLevel, SizedScoring},
+    spatial_index::OptimizerSpatialIndex,
+    *,
+};
 use crate::layout_graph::source_views::{
     SourceEdgeAbduction, cluster_optimization::source_mul_add,
     container_padding::CONTAINER_PADDING, scoring::SourceEdgeLengthOptions,
@@ -49,7 +53,7 @@ impl SizedMoveScratch {
         index: &mut OptimizerSpatialIndex,
         input: SizedMoveRequest<'_>,
         points: &[Point],
-        cancellation: Cancellation<'_>,
+        scoring: SizedScoring<'_, '_>,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<SizedMoveOutcome, GuardedOptimizerError> {
         #[cfg(test)]
@@ -75,6 +79,11 @@ impl SizedMoveScratch {
             });
         }
         let leaf = counted && !moves_descendants;
+        let cancellation = scoring.cancellation;
+        let mut memo = scoring
+            .memo
+            .filter(|_| leaf)
+            .and_then(|memo| CandidateMemo::new(memo, arena, input.node, cancellation));
         let mut sweep = Sweep {
             arena,
             index,
@@ -92,8 +101,14 @@ impl SizedMoveScratch {
                 .incident_edges
                 .len() as f64;
         if input.must_improve {
-            let baseline = sweep.edge_length(cancellation, work)?;
-            let extra = sweep.score_geometry(cancellation)?;
+            let known = memo
+                .as_mut()
+                .map_or_else(CandidateScore::default, |memo| memo.lookup(original));
+            let baseline = sweep.edge_length(known, None, cancellation, work)?;
+            let extra = sweep.score_geometry(known, cancellation)?;
+            if let Some(memo) = &mut memo {
+                memo.store(original, full_score(baseline, extra));
+            }
             if leaf {
                 current = Some(CurrentSizedScore {
                     location: original,
@@ -116,24 +131,48 @@ impl SizedMoveScratch {
                 {
                     self.trial_changed |= sweep.position()? != original;
                 }
-                let edge_length = sweep.edge_length(cancellation, work)?;
                 let at_original = point == original;
-                if least != f64::INFINITY
-                    && precision_compare(edge_length - symmetry_cost, least) == Ordering::Greater
-                {
+                let need_full =
+                    leaf && at_original && current.is_none_or(|value| value.full.is_none());
+                let bound = (!need_full).then_some([symmetry_cost, least]);
+                let location = sweep.position()?;
+                let known = memo
+                    .as_mut()
+                    .map_or_else(CandidateScore::default, |memo| memo.lookup(location));
+                let edge_length = sweep.edge_length(known, bound, cancellation, work)?;
+                let discarded = above_score(edge_length, [symmetry_cost, least]);
+                if let Some(memo) = &mut memo {
+                    let level = if discarded && !need_full {
+                        ScoreLevel::LowerBound
+                    } else {
+                        ScoreLevel::EdgeLength
+                    };
+                    memo.store(
+                        location,
+                        CandidateScore {
+                            level,
+                            length: edge_length,
+                            extra: [0.0; 2],
+                        },
+                    );
+                }
+                if discarded {
                     if leaf && at_original && current.is_none() {
                         current = Some(CurrentSizedScore {
-                            location: sweep.position()?,
+                            location,
                             edge_length,
                             full: None,
                         });
                     }
                     continue;
                 }
-                let extra = sweep.score_geometry(cancellation)?;
+                let extra = sweep.score_geometry(known, cancellation)?;
+                if let Some(memo) = &mut memo {
+                    memo.store(location, full_score(edge_length, extra));
+                }
                 if leaf && at_original && current.is_none_or(|value| value.full.is_none()) {
                     current = Some(CurrentSizedScore {
-                        location: sweep.position()?,
+                        location,
                         edge_length,
                         full: Some(extra),
                     });
@@ -275,6 +314,8 @@ impl Sweep<'_, '_> {
 
     fn edge_length(
         &mut self,
+        known: CandidateScore,
+        bound: Option<[f64; 2]>,
         cancellation: Cancellation<'_>,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<f64, GuardedOptimizerError> {
@@ -286,20 +327,38 @@ impl Sweep<'_, '_> {
             true,
             work,
         )?;
-        Ok(self.arena.source_node_edge_length(
-            node,
-            SourceEdgeLengthOptions {
-                abductions,
-                ..SourceEdgeLengthOptions::POSITIONED
-            },
-            cancellation,
-        )?)
+        if known.level >= ScoreLevel::EdgeLength
+            || (known.level == ScoreLevel::LowerBound
+                && bound.is_some_and(|bound| above_score(known.length, bound)))
+        {
+            return Ok(known.length);
+        }
+        let options = SourceEdgeLengthOptions {
+            abductions,
+            ..SourceEdgeLengthOptions::POSITIONED
+        };
+        if let Some([offset, bound]) = bound {
+            return Ok(self.arena.source_node_edge_length_unless_above(
+                node,
+                options,
+                cancellation,
+                offset,
+                bound,
+            )?);
+        }
+        Ok(self
+            .arena
+            .source_node_edge_length(node, options, cancellation)?)
     }
 
     fn score_geometry(
         &mut self,
+        known: CandidateScore,
         cancellation: Cancellation<'_>,
     ) -> Result<[f64; 2], GuardedOptimizerError> {
+        if known.level == ScoreLevel::All {
+            return Ok(known.extra);
+        }
         let node = self.input.node;
         let abductions = self.input.abductions;
         let columns = self
@@ -333,6 +392,18 @@ impl Sweep<'_, '_> {
             }
         }
         Ok(score)
+    }
+}
+
+fn above_score(score: f64, [offset, bound]: [f64; 2]) -> bool {
+    bound != f64::INFINITY && precision_compare(score - offset, bound) == Ordering::Greater
+}
+
+fn full_score(length: f64, extra: [f64; 2]) -> CandidateScore {
+    CandidateScore {
+        level: ScoreLevel::All,
+        length,
+        extra,
     }
 }
 
@@ -388,7 +459,7 @@ mod tests {
                     &mut index,
                     input,
                     &[Point { x: 0.0, y: 0.0 }, Point { x: 100.0, y: 100.0 }],
-                    Cancellation::None,
+                    Cancellation::None.into(),
                     &mut work
                 )
                 .unwrap()
@@ -405,7 +476,7 @@ mod tests {
                         Point { x: 400.0, y: 200.0 },
                         Point { x: 350.0, y: 200.0 }
                     ],
-                    Cancellation::None,
+                    Cancellation::None.into(),
                     &mut work
                 )
                 .unwrap()

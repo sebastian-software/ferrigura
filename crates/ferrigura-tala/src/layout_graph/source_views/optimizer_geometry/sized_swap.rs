@@ -3,13 +3,18 @@
 
 use std::cmp::Ordering;
 
-use super::{sized_move::CurrentSizedScore, spatial_index::OptimizerSpatialIndex, *};
+use super::{
+    score_memo::{CandidateMemo, CandidateScore, ScoreLevel, SizedScoring},
+    sized_move::CurrentSizedScore,
+    spatial_index::OptimizerSpatialIndex,
+    *,
+};
 use crate::go_rand::GoRand;
 use crate::layout_graph::geometry::interval_gap;
 use crate::layout_graph::source_views::{
     SourceEdgeAbduction, cluster_optimization::source_mul_add, scoring::SourceEdgeLengthOptions,
 };
-use crate::limits::{Cancellation, WorkErrorKind};
+use crate::limits::WorkErrorKind;
 use crate::sizeless::precision_compare;
 
 #[derive(Clone, Copy)]
@@ -32,7 +37,7 @@ impl SizedSwapScratch {
         index: &mut OptimizerSpatialIndex,
         input: SizedSwapRequest<'_>,
         rng: &mut GoRand,
-        cancellation: Cancellation<'_>,
+        scoring: SizedScoring<'_, '_>,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<Option<usize>, GuardedOptimizerError> {
         let SizedSwapRequest {
@@ -41,6 +46,8 @@ impl SizedSwapScratch {
             abductions,
             current,
         } = input;
+        let cancellation = scoring.cancellation;
+        let mut memo = scoring.memo;
         let origin = arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
         let current = current.filter(|cache| {
             cache.location.x.to_bits() == origin.x.to_bits()
@@ -51,7 +58,15 @@ impl SizedSwapScratch {
         let cell = arena.view(view).cell_size;
         let score =
             |arena: &mut GraphArena, node, current, work: &mut OptimizationWorkGuard<'_>| {
-                swap_score(arena, node, abductions, current, cancellation, cell, work)
+                swap_score(
+                    arena,
+                    node,
+                    abductions,
+                    current,
+                    cancellation.into(),
+                    cell,
+                    work,
+                )
             };
         let original_cost = score(arena, node, current, work)?;
         self.order.clear();
@@ -77,7 +92,18 @@ impl SizedSwapScratch {
             if first || second {
                 continue;
             }
-            let peer_cost = score(arena, peer, None, work)?;
+            let peer_cost = swap_score(
+                arena,
+                peer,
+                abductions,
+                None,
+                SizedScoring {
+                    cancellation,
+                    memo: memo.as_deref_mut(),
+                },
+                cell,
+                work,
+            )?;
             let mut swapped = None;
             arena.optimizer_swap_positions([node, peer], work, true, |arena, work| {
                 let first_point = arena.node_state[peer].top_left.ok_or(Error::InvalidGraph)?;
@@ -134,7 +160,7 @@ fn swap_score(
     node: usize,
     abductions: Option<&[SourceEdgeAbduction]>,
     current: Option<CurrentSizedScore>,
-    cancellation: Cancellation<'_>,
+    scoring: SizedScoring<'_, '_>,
     cell: f64,
     work: &mut OptimizationWorkGuard<'_>,
 ) -> Result<f64, GuardedOptimizerError> {
@@ -144,8 +170,19 @@ fn swap_score(
         true,
         work,
     )?;
+    let cancellation = scoring.cancellation;
+    let point = arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
+    let mut memo = scoring
+        .memo
+        .filter(|_| arena.optimizer_leaf(node))
+        .and_then(|memo| CandidateMemo::new(memo, arena, node, cancellation));
+    let known = memo
+        .as_mut()
+        .map_or_else(CandidateScore::default, |memo| memo.lookup(point));
     let length = if let Some(score) = current {
         score.edge_length
+    } else if known.level >= ScoreLevel::EdgeLength {
+        known.length
     } else {
         arena.source_node_edge_length(
             node,
@@ -156,13 +193,26 @@ fn swap_score(
             cancellation,
         )?
     };
-    let [columns, symmetry] = if let Some(full) = current.and_then(|score| score.full) {
+    let extra = if let Some(full) = current.and_then(|score| score.full) {
         full
+    } else if known.level == ScoreLevel::All {
+        known.extra
     } else {
         [
             arena.source_column_crossing_cost(node, abductions, cancellation)?,
             arena.source_node_symmetry(node, abductions, cancellation)?,
         ]
     };
+    if let Some(memo) = &mut memo {
+        memo.store(
+            point,
+            CandidateScore {
+                level: ScoreLevel::All,
+                length,
+                extra,
+            },
+        );
+    }
+    let [columns, symmetry] = extra;
     Ok(arena.source_placement_term(node, length + columns, symmetry, cell))
 }

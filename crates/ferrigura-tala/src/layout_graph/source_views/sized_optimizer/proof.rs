@@ -18,8 +18,12 @@ pub struct SourceSizedPassInput {
     cancel_at: usize,
     panic_at_cancel: bool,
     memo: bool,
+    #[serde(default)]
+    signal: bool,
     warm: bool,
     passes: usize,
+    #[serde(default)]
+    failure_pass: Option<usize>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -43,6 +47,7 @@ struct PassReceipt {
 struct Receipt {
     passes: Vec<PassReceipt>,
     next_random: String,
+    memo_activity: [u64; 3],
 }
 
 /// Observe the actual native source sized pass using an isolated layout graph.
@@ -87,14 +92,22 @@ fn run(input: SourceSizedPassInput) -> Result<Receipt, Error> {
         .prepare_sized_optimizer(view, None, &[], 0, Cancellation::None)
         .map_err(GuardedOptimizerError::into_layout_error)?;
     let mut optimizer = SourceSizedOptimizer::new(view, origin, input.memo);
+    optimizer.scores.observation = Some(Default::default());
     let mut rng = GoRand::new(input.seed);
     let mut passes = Vec::with_capacity(input.passes);
-    for _ in 0..input.passes {
-        passes.push(pass(&mut arena, &mut optimizer, &mut rng, &input)?);
+    for index in 0..input.passes {
+        let limit = if input.failure_pass == Some(index) {
+            700
+        } else {
+            input.limit
+        };
+        passes.push(pass(&mut arena, &mut optimizer, &mut rng, &input, limit)?);
     }
+    let activity = optimizer.scores.observation.unwrap_or_default();
     Ok(Receipt {
         passes,
         next_random: rng.int63().to_string(),
+        memo_activity: [activity.lookups, activity.hits, activity.lower_bounds],
     })
 }
 
@@ -103,6 +116,7 @@ fn pass(
     optimizer: &mut SourceSizedOptimizer,
     rng: &mut GoRand,
     input: &SourceSizedPassInput,
+    limit: u64,
 ) -> Result<PassReceipt, Error> {
     let view = arena.root();
     let before: Vec<_> = arena
@@ -128,7 +142,11 @@ fn pass(
         assert!(!input.panic_at_cancel, "pilot sized trial");
         Some(CancelReason::Cancelled)
     };
-    let cancellation = Cancellation::Poll(&poll);
+    let cancellation = if input.signal {
+        Cancellation::Signal(&poll)
+    } else {
+        Cancellation::Poll(&poll)
+    };
     let mut used = 0;
     let mut transaction_work = 0;
     let options = SizedPassOptions {
@@ -139,7 +157,7 @@ fn pass(
     };
     let result = catch_unwind(AssertUnwindSafe(|| {
         let mut tx = WorkGuard::new(cancellation, "LocalOptimizeTransactions", 1_000_000_000)?;
-        let mut work = OptimizationWorkGuard::new(cancellation, "LocalOptimize", input.limit)?;
+        let mut work = OptimizationWorkGuard::new(cancellation, "LocalOptimize", limit)?;
         let result = catch_unwind(AssertUnwindSafe(|| {
             optimizer.optimize_transaction(arena, options, rng, &mut tx, &mut work)
         }));
@@ -193,7 +211,7 @@ fn pass(
         result,
         work: used,
         transaction_work,
-        polls: polls.get(),
+        polls: if input.signal { 0 } else { polls.get() },
         changed,
         points,
         backing,
@@ -220,8 +238,10 @@ mod tests {
             cancel_at: 0,
             panic_at_cancel: false,
             memo: false,
+            signal: false,
             warm: false,
             passes: 1,
+            failure_pass: None,
         }
     }
 
@@ -281,5 +301,53 @@ mod tests {
         let first = sizeless();
         assert_eq!(first["result"], "ok");
         assert_eq!(first["points"], sizeless()["points"]);
+    }
+
+    #[test]
+    fn signaled_sized_passes_reuse_both_full_and_lower_bound_scores() {
+        let enabled = run(SourceSizedPassInput {
+            memo: true,
+            signal: true,
+            passes: 8,
+            warm: true,
+            ..chain()
+        })
+        .unwrap();
+        let disabled = run(SourceSizedPassInput {
+            signal: true,
+            passes: 8,
+            warm: true,
+            ..chain()
+        })
+        .unwrap();
+        assert!(enabled.memo_activity[1] > 0);
+        assert!(enabled.memo_activity[2] > 0);
+        assert_eq!(disabled.memo_activity, [0; 3]);
+        for (cached, plain) in enabled.passes.iter().zip(disabled.passes) {
+            assert_eq!(cached.points, plain.points);
+            assert_eq!(cached.result, plain.result);
+            assert_eq!(cached.changed, plain.changed);
+        }
+        assert_eq!(enabled.next_random, disabled.next_random);
+    }
+    #[test]
+    fn a_guard_refusal_invalidates_reused_scores_before_the_next_pass() {
+        let receipt = run(SourceSizedPassInput {
+            memo: true,
+            signal: true,
+            passes: 8,
+            warm: true,
+            failure_pass: Some(3),
+            ..chain()
+        })
+        .unwrap();
+        let before = &receipt.passes[2];
+        let failed = &receipt.passes[3];
+        assert_eq!(failed.result, "limit");
+        assert_eq!(failed.points, before.points);
+        assert_eq!(failed.backing, [true; 3]);
+        assert!(failed.cache_preserved);
+        assert_eq!(receipt.passes[4].result, "ok");
+        assert!(receipt.memo_activity[1] > 0);
     }
 }

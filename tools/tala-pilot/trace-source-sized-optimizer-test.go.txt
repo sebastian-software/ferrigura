@@ -96,8 +96,9 @@ func TestPilotSourceSizedOptimizerPass(t *testing.T) {
 		temperature                float64
 		limit                      uint64
 		cancelAt, passes           int
+		failAt                     int
 		whenMutated, panicAtCancel bool
-		memo, warm                 bool
+		memo, warm, signal         bool
 	}
 	full := limits.MaxOptimizationWorkUnits
 	cases := []trial{
@@ -111,6 +112,9 @@ func TestPilotSourceSizedOptimizerPass(t *testing.T) {
 		{name: "fixed-success", shape: "fixed", seed: 3, temperature: 1.75, limit: full, passes: 1},
 		{name: "near-success", shape: "near", seed: 3, temperature: 1.75, limit: full, passes: 1},
 		{name: "chain-quiet", shape: "chain", seed: 1, limit: full, passes: 8, memo: true},
+		{name: "chain-score-memo", shape: "chain", seed: 1, limit: full, passes: 8, memo: true, warm: true, signal: true},
+		{name: "chain-without-score-memo", shape: "chain", seed: 1, limit: full, passes: 8, warm: true, signal: true},
+		{name: "chain-score-memo-refusal", shape: "chain", seed: 1, limit: full, passes: 8, memo: true, warm: true, signal: true, failAt: 3},
 	}
 	for _, c := range cases {
 		g, all := pilotSizedFixture(c.shape)
@@ -128,8 +132,15 @@ func TestPilotSourceSizedOptimizerPass(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var activity scoreMemoStats
 		if c.memo {
-			optimizer.enableScoreMemo(context.Background())
+			optimizer.enableScoreMemo(context.WithValue(context.Background(), scoreMemoContextKey{}, &activity))
+		}
+		parent := context.Background()
+		if c.signal {
+			signaled, cancel := context.WithCancel(parent)
+			defer cancel()
+			parent = signaled
 		}
 		results := make([]map[string]any, 0, c.passes)
 		cancelAt := c.cancelAt
@@ -141,13 +152,17 @@ func TestPilotSourceSizedOptimizerPass(t *testing.T) {
 			rawCosts, cacheEntries := g.RoutingCosts(), g.EdgeLengthCacheEntries()
 			var used [2]uint64
 			ctx := &pilotSizedPassContext{
-				Context: context.WithValue(context.Background(), pilotSizedWorkKey{}, &used),
+				Context: context.WithValue(parent, pilotSizedWorkKey{}, &used),
 				before:  positions, cancelAt: c.cancelAt, whenMutated: c.whenMutated, panicAtCancel: c.panicAtCancel,
 			}
 			var panicked, changed bool
 			func() {
 				defer func() { panicked = recover() != nil }()
-				changed, err = optimizer.optimizeWithLimit(ctx, c.temperature, c.limit)
+				limit := c.limit
+				if c.failAt > 0 && i == c.failAt {
+					limit = 700
+				}
+				changed, err = optimizer.optimizeWithLimit(ctx, c.temperature, limit)
 			}()
 			if c.whenMutated && ctx.mutationPoll == 0 {
 				t.Fatalf("%s did not observe live mutation", c.name)
@@ -177,16 +192,27 @@ func TestPilotSourceSizedOptimizerPass(t *testing.T) {
 				backing = append(backing, node.TopLeft == positions[node].pointer)
 			}
 			value, present := g.LookupEdgeLengthCost(key)
+			polls := ctx.polls
+			if c.signal {
+				polls = 0 // a live Done channel answers the inner checks directly
+			}
 			results = append(results, map[string]any{
-				"result": result, "work": used[0], "transactionWork": used[1], "polls": ctx.polls, "changed": changed,
+				"result": result, "work": used[0], "transactionWork": used[1], "polls": polls, "changed": changed,
 				"points": points, "backing": backing, "cachePreserved": present && value == wantCost,
 			})
+		}
+		var failurePass any
+		if c.failAt > 0 {
+			failurePass = c.failAt
 		}
 		packet, err := json.Marshal(map[string]any{
 			"name": c.name,
 			"input": map[string]any{"shape": c.shape, "seed": c.seed, "temperature": c.temperature, "limit": c.limit,
-				"cancelAt": cancelAt, "panicAtCancel": c.panicAtCancel, "memo": c.memo, "warm": c.warm, "passes": c.passes},
-			"expected": map[string]any{"passes": results, "nextRandom": strconv.FormatInt(random.Int63(), 10)},
+				"cancelAt": cancelAt, "panicAtCancel": c.panicAtCancel, "memo": c.memo, "signal": c.signal, "warm": c.warm, "passes": c.passes, "failurePass": failurePass},
+			"expected": map[string]any{
+				"passes": results, "nextRandom": strconv.FormatInt(random.Int63(), 10),
+				"memoActivity": [3]uint64{activity.lookups, activity.hits, activity.lowerBounded},
+			},
 		})
 		if err != nil {
 			t.Fatal(err)

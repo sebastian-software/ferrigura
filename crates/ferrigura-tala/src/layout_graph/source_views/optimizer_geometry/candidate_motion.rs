@@ -179,7 +179,7 @@ impl GraphArena {
         ])
     }
 
-    fn optimizer_leaf(&self, node: usize) -> bool {
+    pub(super) fn optimizer_leaf(&self, node: usize) -> bool {
         let state = &self.node_state[node];
         state.graph.is_some_and(|view| {
             !state.is_container

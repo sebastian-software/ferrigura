@@ -9,6 +9,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use super::optimizer_geometry::{
     GuardedOptimizerError,
     candidates::{SizedCandidateRequest, SizedCandidatesScratch},
+    score_memo::{SizedScoreMemo, SizedScoring},
     sized_median::{SizedMedianRequest, SizedMedianScratch},
     sized_move::{SizedMoveOutcome, SizedMoveRequest, SizedMoveScratch},
     sized_swap::{SizedSwapRequest, SizedSwapScratch},
@@ -43,9 +44,7 @@ pub(crate) struct SourceSizedOptimizer {
     checked: CheckedOffsets,
     order: Vec<usize>,
     skipped_swap_order: Vec<usize>,
-    memo_enabled: bool,
-    version: u64,
-    clock: u64,
+    scores: SizedScoreMemo,
     quiet: Vec<QuietNode>,
     image: OptimizerGraphImage,
     image_at: Option<(u64, u64)>,
@@ -81,9 +80,7 @@ impl SourceSizedOptimizer {
             checked: CheckedOffsets::default(),
             order: Vec::new(),
             skipped_swap_order: Vec::new(),
-            memo_enabled,
-            version: u64::from(memo_enabled),
-            clock: 0,
+            scores: SizedScoreMemo::new(memo_enabled),
             quiet: Vec::new(),
             image: OptimizerGraphImage::default(),
             image_at: None,
@@ -176,7 +173,7 @@ impl SourceSizedOptimizer {
             }
             let moved = self.try_placement(arena, input, options, point, rng, work)?;
             if moved.moved || !moved.exact {
-                self.clock = self.clock.wrapping_add(1);
+                self.scores.moved(node);
             }
             if moved.moved {
                 self.sync_herds(arena, work)?;
@@ -211,7 +208,10 @@ impl SourceSizedOptimizer {
                         current: moved.current_score,
                     },
                     rng,
-                    options.cancellation,
+                    SizedScoring {
+                        cancellation: options.cancellation,
+                        memo: Some(&mut self.scores),
+                    },
                     work,
                 )?;
                 if swap.is_none() && stamp.is_some() && stamp == self.stamp(arena) {
@@ -228,9 +228,11 @@ impl SourceSizedOptimizer {
             }
             if !(stamp.is_some() && self.quiet[graph_index].no_transpose == stamp) {
                 charge_transpose(arena, self.view, node, options.abductions, work)?;
-                if self.memo_enabled && self.image_at != Some((self.version, self.clock)) {
+                if self.scores.enabled
+                    && self.image_at != Some((self.scores.version, self.scores.clock))
+                {
                     self.image.capture(arena, self.view);
-                    self.image_at = Some((self.version, self.clock));
+                    self.image_at = Some((self.scores.version, self.scores.clock));
                 }
                 let before = transactions.used();
                 let turned = arena.transpose_source_node(
@@ -241,7 +243,7 @@ impl SourceSizedOptimizer {
                     transactions,
                 )?;
                 if turned
-                    || !self.memo_enabled
+                    || !self.scores.enabled
                     || (transactions.used() != before && !self.image.unchanged(arena, self.view))
                 {
                     self.invalidate();
@@ -263,17 +265,19 @@ impl SourceSizedOptimizer {
                     &mut arena.ordered_graph.nodes[node].incident_edges,
                     suppressed,
                 );
+                self.scores.suspended = true;
                 let result = catch_unwind(AssertUnwindSafe(|| {
                     let point = self.median.candidate_point(arena, input, rng, work)?;
                     self.try_placement(arena, input, options, point, rng, work)
                 }));
                 arena.ordered_graph.nodes[node].incident_edges = original;
+                self.scores.suspended = false;
                 let second = match result {
                     Ok(result) => result?,
                     Err(payload) => resume_unwind(payload),
                 };
                 if second.moved || !second.exact {
-                    self.clock = self.clock.wrapping_add(1);
+                    self.scores.moved(node);
                 }
             }
         }
@@ -328,17 +332,20 @@ impl SourceSizedOptimizer {
                 must_improve: options.temperature == 0.0,
             },
             candidates,
-            options.cancellation,
+            SizedScoring {
+                cancellation: options.cancellation,
+                memo: Some(&mut self.scores),
+            },
             work,
         )
     }
 
     fn stamp(&self, arena: &GraphArena) -> Option<Stamp> {
-        self.memo_enabled.then(|| {
+        (self.scores.enabled && !self.scores.suspended).then(|| {
             let costs = arena.view(self.view).routing_costs;
             Stamp {
-                version: self.version,
-                clock: self.clock,
+                version: self.scores.version,
+                clock: self.scores.clock,
                 turn: costs.turn.to_bits(),
                 crossing: costs.crossing.to_bits(),
             }
@@ -346,20 +353,20 @@ impl SourceSizedOptimizer {
     }
 
     fn invalidate(&mut self) {
-        self.version = self.version.wrapping_add(1);
+        self.scores.invalidate();
         self.image_at = None;
     }
 
     pub(crate) fn begin_external_changes(&mut self, arena: &GraphArena) {
-        if self.memo_enabled {
+        if self.scores.enabled {
             self.image.capture(arena, self.view);
-            self.image_at = Some((self.version, self.clock));
+            self.image_at = Some((self.scores.version, self.scores.clock));
         }
     }
 
     pub(crate) fn end_external_changes(&mut self, arena: &GraphArena) {
-        if self.memo_enabled
-            && (self.image_at != Some((self.version, self.clock))
+        if self.scores.enabled
+            && (self.image_at != Some((self.scores.version, self.scores.clock))
                 || !self.image.unchanged(arena, self.view))
         {
             self.invalidate();
@@ -383,11 +390,11 @@ impl SourceSizedOptimizer {
                 .filter_map(|&node| arena.herd_assignment(node).map(|herd| herd.value.to_bits()))
                 .collect::<Vec<_>>()
         };
-        if self.memo_enabled {
+        if self.scores.enabled {
             self.herd_values = values(arena);
         }
         arena.sync_source_herd_fences(self.view)?;
-        if self.memo_enabled && self.herd_values != values(arena) {
+        if self.scores.enabled && self.herd_values != values(arena) {
             self.invalidate();
         }
         work.finish()?;

@@ -224,7 +224,7 @@ pub fn optimizer_geometry_checkpoint(
                             current: if with_current { current.take() } else { None },
                         },
                         &mut random,
-                        cancellation,
+                        cancellation.into(),
                         &mut work,
                     )
                     .map(|candidate| ResultValue::SizedSwap {
@@ -263,7 +263,7 @@ pub fn optimizer_geometry_checkpoint(
                                 must_improve: improve,
                             },
                             &points,
-                            cancellation,
+                            cancellation.into(),
                             &mut work,
                         )
                         .map(|outcome| {

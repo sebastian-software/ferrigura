@@ -17,6 +17,7 @@ pub(super) mod candidates;
 pub(super) use candidate_motion::OptimizerCandidateMovement;
 mod neighbors;
 mod proof;
+pub(super) mod score_memo;
 pub(super) mod sized_median;
 pub(super) mod sized_move;
 pub(super) mod sized_swap;
