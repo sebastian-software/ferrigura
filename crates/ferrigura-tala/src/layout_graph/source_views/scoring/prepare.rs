@@ -12,7 +12,6 @@ use crate::limits::{
     WorkError,
     scoring::{ScoringPoll, poll_slice},
 };
-use crate::node_shape::D2ShapeKind;
 
 const MAX_LINEAR_LABELED_EDGES: usize = 64;
 
@@ -144,7 +143,7 @@ impl GraphArena {
                 if options.include_node_sizes { 6.0 } else { 1.5 },
             )
         } else {
-            let preferred = if self.source_shape_kind(node) == D2ShapeKind::Table {
+            let preferred = if self.source_is_table(node) {
                 (2, 0.5)
             } else if options.include_node_sizes {
                 preferred_labeled_direction(self, node, edges, poll)?.unwrap_or((3, 0.3))

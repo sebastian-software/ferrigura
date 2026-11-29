@@ -538,5 +538,32 @@ fn go_int(value: f64) -> i64 {
     value as i64
 }
 
+pub(super) fn box_orientation(first: Option<Box>, second: Option<Box>) -> Option<i8> {
+    let (first, second) = (first?, second?);
+    let facing = Facing::at(
+        Point {
+            x: first.x,
+            y: first.y,
+        },
+        [first.width, first.height],
+        second,
+    );
+    facing_compass(facing)
+}
+
+pub(super) fn facing_compass(facing: Facing) -> Option<i8> {
+    let horizontal = match facing.horizontal {
+        Some(Side::Left) => -1,
+        Some(Side::Right) => 1,
+        _ => 0,
+    };
+    match facing.vertical {
+        Some(Side::Top) => Some(horizontal),
+        Some(Side::Bottom) => Some(if horizontal == -1 { -3 } else { 4 - horizontal }),
+        _ if horizontal != 0 => Some(horizontal * 2),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests;

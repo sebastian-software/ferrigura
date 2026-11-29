@@ -8,6 +8,7 @@ use super::super::super::{ClusterId, ClusterView, tests::arena};
 use super::*;
 use crate::layout_graph::Label;
 use crate::limits::{CancelReason, Cancellation, WorkErrorKind};
+use crate::node_shape::D2ShapeKind;
 
 static ABDS: LazyLock<[SourceEdgeAbduction; 5]> = LazyLock::new(|| {
     [

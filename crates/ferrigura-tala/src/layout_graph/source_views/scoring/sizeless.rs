@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/{edge_length,geometry,axis}.go.
 
-use super::super::overlap::{Facing, Side};
+use super::super::overlap::{Facing, box_orientation, facing_compass};
 use super::{GraphArena, SourceEdgeLengthOptions, routes::box_distance, source_mul_add};
 use crate::Point;
 use crate::geometry::Box;
@@ -237,22 +237,6 @@ impl GraphArena {
     }
 }
 
-pub(in crate::layout_graph::source_views) fn box_orientation(
-    first: Option<Box>,
-    second: Option<Box>,
-) -> Option<i8> {
-    let (first, second) = (first?, second?);
-    let facing = Facing::at(
-        Point {
-            x: first.x,
-            y: first.y,
-        },
-        [first.width, first.height],
-        second,
-    );
-    facing_compass(facing)
-}
-
 fn point_orientation(first: Point, second: Point) -> Option<i8> {
     facing_compass(Facing::at(
         first,
@@ -264,20 +248,6 @@ fn point_orientation(first: Point, second: Point) -> Option<i8> {
             height: 0.0,
         },
     ))
-}
-
-fn facing_compass(facing: Facing) -> Option<i8> {
-    let horizontal = match facing.horizontal {
-        Some(Side::Left) => -1,
-        Some(Side::Right) => 1,
-        _ => 0,
-    };
-    match facing.vertical {
-        Some(Side::Top) => Some(horizontal),
-        Some(Side::Bottom) => Some(if horizontal == -1 { -3 } else { 4 - horizontal }),
-        _ if horizontal != 0 => Some(horizontal * 2),
-        _ => None,
-    }
 }
 
 pub(super) fn coalesce_direction(compass: Option<i8>, preferred: Option<i8>) -> Option<i8> {

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/{edge_length,geometry}.go.
 
+use super::super::overlap::box_orientation;
 use super::{
     GraphArena, SourceEdgeLengthOptions, ViewId,
     prepare::EdgeScratch,
     routes::{EdgeRoute, ObstructionScan, box_center, box_distance, placement_box_distance},
-    sizeless::{box_orientation, coalesce_direction, direction_delta, opposite},
+    sizeless::{coalesce_direction, direction_delta, opposite},
     source_mul_add,
 };
 use crate::Point;

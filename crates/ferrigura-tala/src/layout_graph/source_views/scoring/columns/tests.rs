@@ -4,7 +4,9 @@ use std::cell::Cell;
 
 use super::super::super::tests::arena;
 use super::*;
+use crate::Point;
 use crate::limits::{CancelReason, WorkErrorKind};
+use crate::node_shape::D2ShapeKind;
 
 #[test]
 fn source_column_crossing_cancels_at_original_inner_scan_checkpoint() {

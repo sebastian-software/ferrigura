@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
-use super::scoring::box_orientation;
+use super::overlap::box_orientation;
 use super::{
     GraphArena, PlacementCandidate, PlacementTransaction, PlacementTransactionOptions, ViewId,
 };

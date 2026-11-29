@@ -160,6 +160,7 @@ pub use scoring::{
 mod split;
 mod topology_slice;
 pub(crate) use topology_slice::TopologySlice;
+mod table_ports;
 mod transpose;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
 pub use transpose::proof::{
