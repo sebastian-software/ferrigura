@@ -1729,6 +1729,9 @@
   "internal/placement/gap_noop_replay_test.go#TestGapNormalizationNoopReplayMatchesBaseline": [
     "layout_graph::source_views::gap_normalization::stage::tests::source_replay::source_gap_replay_matches_the_original_baseline_geometries_and_work"
   ],
+  "internal/placement/optimizer_work_test.go#TestOptimizerDoesOverlapMatchesStepped": [
+    "layout_graph::source_views::optimizer_geometry::tests::overlap_work::source_optimizer_overlap_matches_stepped_at_every_original_limit"
+  ],
   "internal/placement/sort_exact_test.go#TestSortSliceExactMatchesSortSlice": [
     "go_sort::tests::source_slice_sort_preserves_every_tie_nan_and_signed_zero_permutation"
   ],

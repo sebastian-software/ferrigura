@@ -3,6 +3,8 @@
 use super::{super::tests::arena, *};
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS};
 
+mod overlap_work;
+
 #[test]
 fn source_move_feasibility_distinguishes_occupied_sized_and_padded_positions() {
     let mut arena = arena(2, &[]);
