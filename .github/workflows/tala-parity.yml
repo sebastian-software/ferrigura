@@ -209,7 +209,7 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-ordinary-seeds.mjs --compact \
             .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
-      - name: Compare selected axes and loop clearance with Go
+      - name: Compare selected axes, rigid compounds, and loop clearance with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
           GOTOOLCHAIN: local
@@ -217,6 +217,10 @@ jobs:
         run: |
           node tools/tala-pilot/check-source-placement-axes.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-compound-candidate.mjs \
+            .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-compound-routes.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-loop-scope.mjs --source \
             .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-end-to-end.mjs --source-seed-trials \
@@ -613,3 +617,4 @@ jobs:
           path: |
             ${{ runner.temp }}/tala-tests.json
             ${{ runner.temp }}/tala-flowcharts.json
+            ${{ runner.temp }}/tala-source-seed-trials.json

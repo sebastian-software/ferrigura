@@ -263,8 +263,15 @@ fn seed_checkpoint(
     {
         incumbent = axes;
     }
+    let rigid = if trials == SeedTrials::Placement {
+        super::compound_selection::consider(&arena, &incumbent, Cancellation::None)?
+    } else {
+        None
+    };
+    let compound_selected = rigid.is_some();
+    let incumbent = rigid.unwrap_or(incumbent);
     let compact = trials != SeedTrials::None;
-    let trial = if compact {
+    let trial = if compact && !compound_selected {
         compact_hierarchy::consider(&arena, selected.seed, &incumbent, Cancellation::None)?
     } else {
         None
@@ -276,6 +283,7 @@ fn seed_checkpoint(
         && input.graph.edges.len() <= 256
         && input.graph.nodes.len() <= 256;
     if trials == SeedTrials::Placement
+        && !compound_selected
         && supports_route_refinements
         && let Some(clearance) =
             consider_loop_clearance(&arena, selected.seed, &result, Cancellation::None)?

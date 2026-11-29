@@ -95,6 +95,7 @@ pub use crate::layout_graph::source_views::{
     CompoundRoutesScenario, source_compound_routes_checkpoints,
 };
 mod compound_candidate;
+mod compound_selection;
 pub use compound_candidate::{
     SourceCompoundCandidateScenario, source_compound_candidate_checkpoint,
 };
