@@ -290,7 +290,7 @@ fn workflow_extent_reads_effective_container_direction() {
         view,
         edges: &[],
     };
-    assert_eq!(graph.explicit_direction(), Some(Direction::Bottom));
+    assert!(graph.explicit_direction_is_defined());
     assert!(graph.minimum_extent_fits(&membership));
     arena.node_state[82].graph = None;
     let graph = Component {
@@ -299,4 +299,24 @@ fn workflow_extent_reads_effective_container_direction() {
         edges: &[],
     };
     assert!(!graph.minimum_extent_fits(&membership));
+}
+
+#[test]
+fn explicit_neutral_workflow_direction_remains_defined_across_views() {
+    let mut arena = graph(4, &[[0, 1], [0, 2], [1, 3], [2, 3]]);
+    let root = arena.root();
+    let scope = arena.new_view();
+    arena.copy_entities_from(scope, root);
+    arena.view_mut(scope).nodes = arena.view(root).nodes.clone();
+    arena.view_mut(scope).edges = arena.view(root).edges.clone();
+    let admit = candidates(&arena, scope);
+    let build = |arena: &GraphArena| {
+        Discovery::default()
+            .build(arena, scope, false, &admit, &[], Cancellation::None)
+            .unwrap()
+    };
+    assert!(build(&arena).is_none());
+    arena.record_unset_source_direction(root, None);
+    assert!(arena.source_direction_is_defined(scope, None));
+    assert!(build(&arena).is_some());
 }

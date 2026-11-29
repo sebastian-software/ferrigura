@@ -699,12 +699,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
             if let Some(direction) = wire::direction(name) {
                 self.arena.directions_mut(root).insert(slot, direction);
             } else {
-                self.arena
-                    .graph_json_metadata
-                    .direction_entries
-                    .entry(root)
-                    .or_default()
-                    .insert(slot);
+                self.arena.record_unset_source_direction(root, slot);
             }
         }
         Ok(())

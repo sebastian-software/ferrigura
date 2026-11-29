@@ -224,6 +224,9 @@ impl Inventory<'_, '_> {
         for &node in arena.tables.directions.get(entities.directions).keys() {
             self.node(node)?;
         }
+        for node in arena.unset_source_directions(source) {
+            self.node(node)?;
+        }
         if let Some(table) = entities.common_uncle_siblings {
             for (&node, siblings) in arena.tables.common_uncle_siblings.get(table) {
                 self.record(Record::Node(node))?;

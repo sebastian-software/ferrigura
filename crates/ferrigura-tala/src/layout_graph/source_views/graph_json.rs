@@ -23,7 +23,7 @@ pub(super) struct RecordMetadata {
     tree_orientations: HashMap<usize, i64>,
     hierarchy_levels: HashMap<(usize, usize), i64>,
     cluster_arrangements: HashMap<usize, [String; 2]>,
-    direction_entries: HashMap<ViewId, HashSet<Option<usize>>>,
+    direction_entries: HashMap<usize, HashSet<Option<usize>>>,
 }
 
 #[derive(Clone, Default)]
@@ -82,21 +82,6 @@ impl RecordMetadata {
             &source.hierarchy_levels,
             slot,
         );
-    }
-
-    pub(super) fn unset_directions(
-        &self,
-        view: ViewId,
-    ) -> impl Iterator<Item = Option<usize>> + '_ {
-        self.direction_entries
-            .get(&view)
-            .into_iter()
-            .flatten()
-            .copied()
-    }
-
-    pub(super) fn set_unset_direction(&mut self, view: ViewId, node: Option<usize>) {
-        self.direction_entries.entry(view).or_default().insert(node);
     }
 
     pub(super) fn null_route_points(&self, edge: usize) -> Option<&HashSet<usize>> {
@@ -179,6 +164,41 @@ impl fmt::Display for GraphJsonError {
 }
 
 impl std::error::Error for GraphJsonError {}
+
+impl GraphArena {
+    /// The Go direction table distinguishes a missing key from an explicit
+    /// neutral direction. A shared source view sees the same key set.
+    pub(crate) fn source_direction_is_defined(&self, view: ViewId, node: Option<usize>) -> bool {
+        self.directions(view).contains_key(&node)
+            || self
+                .graph_json_metadata
+                .direction_entries
+                .get(&self.view(view).entities.directions)
+                .is_some_and(|entries| entries.contains(&node))
+    }
+
+    pub(crate) fn record_unset_source_direction(&mut self, view: ViewId, node: Option<usize>) {
+        let table = self.view(view).entities.directions;
+        self.graph_json_metadata
+            .direction_entries
+            .entry(table)
+            .or_default()
+            .insert(node);
+    }
+
+    pub(super) fn unset_source_directions(
+        &self,
+        view: ViewId,
+    ) -> impl Iterator<Item = Option<usize>> + '_ {
+        self.graph_json_metadata
+            .direction_entries
+            .get(&self.view(view).entities.directions)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(move |node| !self.directions(view).contains_key(node))
+    }
+}
 
 impl GraphArena {
     /// Encodes a source view using pinned Go's graph ownership and wire references.

@@ -237,19 +237,9 @@ impl<'a> Serializer<'a, '_, '_> {
         self.write_hubs(&mut output)?;
         self.write_forest(&mut output)?;
         self.write_hierarchies(&mut output)?;
-        if let Some(entries) = self
-            .arena
-            .graph_json_metadata
-            .direction_entries
-            .get(&self.view)
-        {
-            for &slot in entries {
-                if self.arena.directions(self.view).contains_key(&slot) {
-                    continue;
-                }
-                self.work.step()?;
-                output.directions.insert(self.node_id(slot), String::new());
-            }
+        for slot in self.arena.unset_source_directions(self.view) {
+            self.work.step()?;
+            output.directions.insert(self.node_id(slot), String::new());
         }
         for (&slot, &direction) in self.arena.directions(self.view) {
             self.work.step()?;

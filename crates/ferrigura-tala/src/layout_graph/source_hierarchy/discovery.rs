@@ -127,7 +127,7 @@ impl Discovery {
         }
 
         let retained = !self.skip_directed_split_joins
-            && graph.explicit_direction().is_some()
+            && graph.explicit_direction_is_defined()
             && workflow
             && graph.minimum_extent_fits(hierarchy);
         self.used_directed_split_join |= retained;
@@ -151,10 +151,17 @@ impl Component<'_> {
         })
     }
 
-    fn explicit_direction(&self) -> Option<Direction> {
-        let first = self.arena.view(self.view).nodes.first()?;
-        let owner = self.arena.ordered_graph.nodes[*first].parent;
-        self.arena.directions(self.view).get(&owner).copied()
+    fn explicit_direction_is_defined(&self) -> bool {
+        self.arena
+            .view(self.view)
+            .nodes
+            .first()
+            .is_some_and(|&first| {
+                self.arena.source_direction_is_defined(
+                    self.view,
+                    self.arena.ordered_graph.nodes[first].parent,
+                )
+            })
     }
 
     fn minimum_extent_fits(&self, hierarchy: &HierarchyView) -> bool {

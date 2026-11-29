@@ -312,14 +312,10 @@ impl CloneProjection<'_> {
                 .get_mut(target.directions)
                 .insert(container, direction);
         }
-        for container in self.source.graph_json_metadata.unset_directions(self.view) {
-            if self.source.directions(self.view).contains_key(&container) {
-                continue;
-            }
+        for container in self.source.unset_source_directions(self.view) {
             let container = container.map(|node| self.resolve(node, work)).transpose()?;
             self.target
-                .graph_json_metadata
-                .set_unset_direction(self.target.root(), container);
+                .record_unset_source_direction(self.target.root(), container);
         }
         for &node in &self.top_level {
             work.step()?;

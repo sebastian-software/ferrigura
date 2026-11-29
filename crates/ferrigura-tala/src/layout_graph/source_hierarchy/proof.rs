@@ -26,7 +26,7 @@ pub struct HierarchyCandidatesInput {
     #[serde(default)]
     clusters: Vec<(i64, Vec<i64>)>,
     #[serde(default)]
-    directions: Vec<(Option<i64>, Direction)>,
+    directions: Vec<(Option<i64>, Option<Direction>)>,
     #[serde(default)]
     memberships: Vec<Vec<(i64, usize)>>,
     #[serde(default)]
@@ -186,7 +186,11 @@ pub(super) fn fixture(input: HierarchyCandidatesInput) -> Result<GraphArena, Err
         let slot = container
             .map(|id| slots.get(&id).copied().ok_or(Error::InvalidGraph))
             .transpose()?;
-        arena.directions_mut(view).insert(slot, direction);
+        if let Some(direction) = direction {
+            arena.directions_mut(view).insert(slot, direction);
+        } else {
+            arena.record_unset_source_direction(view, slot);
+        }
     }
     if input.preprocess_trees {
         preprocess_trees(&mut arena, view, Cancellation::None)?;
