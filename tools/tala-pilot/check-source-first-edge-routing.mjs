@@ -13,12 +13,22 @@ const { positionals: [checkout, native], values } = parseArgs({
     'allow-pending-native-routing': { type: 'boolean' },
     'through-straight-fallback': { type: 'boolean' },
     'through-cluster-branching': { type: 'boolean' },
+    'through-shape-border': { type: 'boolean' },
+    'through-reorder-duplicates': { type: 'boolean' },
+    'through-label-placement': { type: 'boolean' },
     fixture: { type: 'string', multiple: true },
   },
 });
 assert(checkout && native, 'Pass the pinned D2 checkout and the native probe.');
-const through = values['through-cluster-branching'] ? 'FixClusterEdgeBranching'
-  : values['through-straight-fallback'] ? 'StraightEdgesFallback' : null;
+const boundaries = [
+  ['through-straight-fallback', 'StraightEdgesFallback'],
+  ['through-cluster-branching', 'FixClusterEdgeBranching'],
+  ['through-shape-border', 'TraceEdgesToShapeBorder'],
+  ['through-reorder-duplicates', 'ReorderDuplicates'],
+  ['through-label-placement', 'PlaceLabels'],
+].filter(([option]) => values[option]);
+assert(boundaries.length <= 1, 'Choose one final routing boundary.');
+const through = boundaries[0]?.[1] ?? null;
 const finalBoundary = through ?? 'after';
 const root = resolve(checkout);
 const options = { cwd: root, encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000 };

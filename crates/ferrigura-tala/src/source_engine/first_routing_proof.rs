@@ -7,6 +7,7 @@ use crate::layout_graph::{
     LayoutGraph,
     source_views::{GraphArena, ViewId, route_stage::route_component::ComponentRouteSelection},
 };
+use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedLabel};
 use crate::{Error, Graph, Point};
 
 #[derive(Deserialize)]
@@ -22,6 +23,9 @@ pub struct FirstRoutingScenario {
 enum RoutingProofStage {
     StraightEdgesFallback,
     FixClusterEdgeBranching,
+    TraceEdgesToShapeBorder,
+    ReorderDuplicates,
+    PlaceLabels,
 }
 
 #[derive(Serialize)]
@@ -56,6 +60,15 @@ struct Edge {
     ports: Option<[[String; 2]; 2]>,
     points: Vec<[String; 2]>,
     curve: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<EdgeLabel>,
+}
+
+#[derive(Serialize)]
+struct EdgeLabel {
+    anchor: Anchor,
+    percentage: String,
+    center: Option<[String; 2]>,
 }
 
 #[derive(Serialize)]
@@ -114,7 +127,7 @@ pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Seri
         input.seed,
     );
     placed.run_through(Stage::Rescale)?;
-    let before = geometry(&placed.arena);
+    let before = geometry(&placed.arena, false);
 
     let mut routed = SourceStartup::new(
         GraphArena::from_layout_graph(LayoutGraph::translate(&input.graph)?),
@@ -125,9 +138,15 @@ pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Seri
         None => Stage::EdgeRouting,
         Some(RoutingProofStage::StraightEdgesFallback) => Stage::StraightEdgesFallback,
         Some(RoutingProofStage::FixClusterEdgeBranching) => Stage::FixClusterEdgeBranching,
+        Some(RoutingProofStage::TraceEdgesToShapeBorder) => Stage::TraceEdgesToShapeBorder,
+        Some(RoutingProofStage::ReorderDuplicates) => Stage::ReorderDuplicates,
+        Some(RoutingProofStage::PlaceLabels) => Stage::PlaceLabels,
     };
     let (status, after) = match routed.run_through(boundary) {
-        Ok(()) => ("routed", Some(geometry(&routed.arena))),
+        Ok(()) => (
+            "routed",
+            Some(geometry(&routed.arena, boundary == Stage::PlaceLabels)),
+        ),
         Err(Error::UnsupportedGraph) => ("pendingNativeRouting", None),
         Err(other) => return Err(other),
     };
@@ -139,7 +158,7 @@ pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Seri
     })
 }
 
-fn geometry(arena: &GraphArena) -> Geometry {
+fn geometry(arena: &GraphArena, include_labels: bool) -> Geometry {
     let view = arena.view(arena.root());
     let id = |slot: usize| arena.ordered_graph.nodes[slot].id.to_string();
     let costs = view.routing_costs;
@@ -172,11 +191,41 @@ fn geometry(arena: &GraphArena) -> Geometry {
                         .map(|(&from, &to)| [point(from), point(to)]),
                     points: points.iter().copied().map(point).collect(),
                     curve: edge.is_curve,
+                    label: if include_labels {
+                        edge_label(arena, slot, points)
+                    } else {
+                        None
+                    },
                 }
             })
             .collect(),
         cached_routing_costs: [costs.crossing, costs.turn, costs.non_center_port].map(bits),
     }
+}
+
+fn edge_label(arena: &GraphArena, slot: usize, points: &[Point]) -> Option<EdgeLabel> {
+    let measured = arena.ordered_graph.edges[slot].label.as_ref()?;
+    let state = arena.edge_labels.get(&slot)?;
+    let anchor = state.anchor?;
+    let label = RoutedLabel {
+        anchor,
+        percentage: state.percentage,
+        width: measured.width,
+        height: measured.height,
+    };
+    let center = label
+        .source_top_left(points, LAYOUT_STROKE_WIDTH)
+        .map(|top_left| {
+            point(Point {
+                x: top_left.x + label.width / 2.0,
+                y: top_left.y + label.height / 2.0,
+            })
+        });
+    Some(EdgeLabel {
+        anchor,
+        percentage: bits(state.percentage),
+        center,
+    })
 }
 
 fn bits(value: f64) -> String {
