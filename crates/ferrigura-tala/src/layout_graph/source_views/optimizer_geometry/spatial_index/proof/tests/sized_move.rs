@@ -211,13 +211,17 @@ impl MoveFixture {
     }
 
     fn index(&self) -> OptimizerSpatialIndex {
+        self.index_with_cancellation(Cancellation::None)
+    }
+
+    fn index_with_cancellation(&self, cancellation: Cancellation<'_>) -> OptimizerSpatialIndex {
         let mut index = OptimizerSpatialIndex::default();
+        index.start_pass(cancellation);
+        let mut work =
+            OptimizationWorkGuard::new(cancellation, "LocalOptimize", MAX_OPTIMIZATION_WORK_UNITS)
+                .unwrap();
         index
-            .rebuild(
-                &self.graph,
-                self.graph.root(),
-                &mut work(MAX_OPTIMIZATION_WORK_UNITS),
-            )
+            .rebuild(&self.graph, self.graph.root(), &mut work)
             .unwrap();
         index
     }
@@ -226,6 +230,16 @@ impl MoveFixture {
         &mut self,
         index: &mut OptimizerSpatialIndex,
         counted: bool,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<SizedMoveOutcome, Error> {
+        self.move_best_with_cancellation(index, counted, Cancellation::None, work)
+    }
+
+    fn move_best_with_cancellation(
+        &mut self,
+        index: &mut OptimizerSpatialIndex,
+        counted: bool,
+        cancellation: Cancellation<'_>,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<SizedMoveOutcome, Error> {
         let mut movement = SizedMoveScratch::default();
@@ -244,7 +258,7 @@ impl MoveFixture {
                     must_improve: self.must_improve,
                 },
                 &self.candidates,
-                Cancellation::None.into(),
+                cancellation.into(),
                 work,
             )
             .map_err(GuardedOptimizerError::into_layout_error)

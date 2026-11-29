@@ -6,6 +6,8 @@ use crate::layout_graph::source_views::optimizer_geometry::sized_swap::{
     SizedSwapRequest, SizedSwapScratch,
 };
 
+mod with_done;
+
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SwapReceipt {
@@ -87,12 +89,39 @@ fn source_swap_search_after_move_matches_pinned_fresh() {
 
 fn run_swap_fixture(trial: usize, fast: bool) -> SwapReceipt {
     let seed = (5000 + trial) as i64;
-    let mut fixture = swap_move_fixture(seed);
+    run_swap(
+        trial,
+        fast,
+        seed,
+        swap_move_fixture(seed),
+        Cancellation::None,
+    )
+}
+
+fn run_swap(
+    trial: usize,
+    fast: bool,
+    seed: i64,
+    mut fixture: MoveFixture,
+    cancellation: Cancellation<'_>,
+) -> SwapReceipt {
     let view = fixture.graph.root();
-    let mut index = fixture.index();
-    let mut work = work(fixture.limit);
+    let mut index = fixture.index_with_cancellation(cancellation);
+    let mut work =
+        OptimizationWorkGuard::new(cancellation, "LocalOptimize", fixture.limit).unwrap();
     let before = positions(&fixture.graph);
-    let motion = fixture.move_best(&mut index, fast, &mut work);
+    let search = if fixture.after_search {
+        fixture.search(&mut index, fast, &mut work)
+    } else {
+        Ok(0)
+    };
+    let motion = search
+        .map_err(|error| status_of(&error, true))
+        .and_then(|_| {
+            fixture
+                .move_best_with_cancellation(&mut index, fast, cancellation, &mut work)
+                .map_err(|error| status_of(&error, false))
+        });
     let move_work = work.used();
     let mut swap_status = "skipped";
     let mut candidate = 0;
@@ -100,7 +129,7 @@ fn run_swap_fixture(trial: usize, fast: bool) -> SwapReceipt {
     let mut rng = GoRand::new(seed);
     let mut moved = false;
     let move_status = match motion {
-        Err(error) => status_of(&error, false),
+        Err(status) => status,
         Ok(outcome) => {
             moved = outcome.moved;
             if !moved {
@@ -120,7 +149,7 @@ fn run_swap_fixture(trial: usize, fast: bool) -> SwapReceipt {
                             current: if reused { current } else { None },
                         },
                         &mut rng,
-                        Cancellation::None.into(),
+                        cancellation.into(),
                         &mut work,
                     )
                     .map_err(GuardedOptimizerError::into_layout_error);

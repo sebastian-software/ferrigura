@@ -2018,6 +2018,9 @@
   "internal/placement/optimizer_quiet_test.go#TestQuietSkipsMatchFullSearch": [
     "source_engine::placement_controller::quiet_proof::tests::source_quiet_skips_match_full_search"
   ],
+  "internal/placement/optimizer_search3_test.go#TestCountedMoveAndSwapMatchSteppedWithDone": [
+    "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::sized_move::sized_swap::with_done::source_counted_move_and_swap_with_signal_match_pinned_stepped"
+  ],
   "internal/placement/optimizer_search3_test.go#TestCountedMoveWithDescendantsMatchesStepped": [
     "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::sized_move::descendants::source_counted_descendant_move_matches_pinned_stepped"
   ],
