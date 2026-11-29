@@ -72,6 +72,8 @@ pub use crate::layout_graph::source_views::route_stage::{
 pub use crate::layout_graph::source_views::{SourceDejitterScenario, source_dejitter_checkpoints};
 pub use crate::layout_graph::source_views::{SourceGapScenario, source_gap_checkpoints};
 
+mod authored_edges;
+pub use authored_edges::{SourceAuthoredEdgeScenario, source_authored_edge_checkpoints};
 mod authored_objects;
 pub use authored_objects::{SourceObjectAdapterScenario, source_object_adapter_checkpoints};
 pub mod child_order;

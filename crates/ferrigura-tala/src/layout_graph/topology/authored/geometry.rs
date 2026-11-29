@@ -4,6 +4,7 @@
 use serde::{Deserialize, Deserializer, de};
 
 use super::{AuthoredObjectError as E, MAX_COORDINATE};
+use crate::ovg_seed::flat_search::Appearance;
 use crate::{
     Point,
     layout_graph::{
@@ -37,7 +38,7 @@ pub(crate) struct AuthoredObjectGeometry {
     has_class: bool,
     #[serde(default)]
     sql_shape: bool,
-    sql_columns: Option<usize>,
+    pub(super) sql_columns: Option<usize>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -58,6 +59,26 @@ pub(super) struct AuthoredStyle {
 }
 
 impl AuthoredStyle {
+    pub(super) fn route_appearance(&self) -> Appearance {
+        Appearance {
+            stroke_width: self.stroke_width.clone(),
+            animated: self.animated.clone(),
+            ..Appearance::default()
+        }
+    }
+
+    pub(super) fn filled(&self) -> Option<bool> {
+        self.filled
+            .as_deref()
+            .map(|value| matches!(value, "1" | "t" | "T" | "TRUE" | "true" | "True"))
+    }
+
+    pub(super) fn stroke_width(&self) -> Option<i32> {
+        self.stroke_width
+            .as_ref()
+            .and_then(|value| value.parse().ok())
+    }
+
     pub(super) fn validate(&self) -> Result<(), E> {
         if let Some(opacity) = self.opacity
             && !matches!(opacity, StepOpacity::Parsed(v) if (0.0..=1.0).contains(&v))
@@ -213,23 +234,29 @@ pub(super) fn validate_text_dimensions(dimensions: [i64; 2]) -> Result<(), E> {
 }
 
 /// Observation JSON can carry exact special values as IEEE-754 bit strings.
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(untagged)]
-enum Coordinate {
+pub(super) enum Coordinate {
     Number(f64),
-    Bits(String),
+    Bits(#[serde(deserialize_with = "bits_value")] f64),
+}
+
+impl Coordinate {
+    pub(super) fn value(&self) -> f64 {
+        match self {
+            Self::Number(value) | Self::Bits(value) => *value,
+        }
+    }
+}
+
+fn bits_value<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    let bits = String::deserialize(deserializer)?;
+    u64::from_str_radix(&bits, 16)
+        .map(f64::from_bits)
+        .map_err(de::Error::custom)
 }
 
 fn optional_pair<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<[f64; 2]>, D::Error> {
-    Option::<[Coordinate; 2]>::deserialize(deserializer)?
-        .map(|[x, y]| {
-            let number = |coordinate| match coordinate {
-                Coordinate::Number(value) => Ok(value),
-                Coordinate::Bits(bits) => u64::from_str_radix(&bits, 16)
-                    .map(f64::from_bits)
-                    .map_err(de::Error::custom),
-            };
-            Ok([number(x)?, number(y)?])
-        })
-        .transpose()
+    Ok(Option::<[Coordinate; 2]>::deserialize(deserializer)?
+        .map(|coordinates| coordinates.each_ref().map(Coordinate::value)))
 }

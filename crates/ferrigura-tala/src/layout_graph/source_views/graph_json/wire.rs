@@ -484,7 +484,7 @@ pub(super) fn position_code(name: &str) -> i8 {
         .unwrap_or_default() as i8
 }
 
-pub(super) fn edge_anchor(code: i8) -> Option<Anchor> {
+pub(in crate::layout_graph) fn edge_anchor(code: i8) -> Option<Anchor> {
     match code {
         1 => Some(Anchor::OutsideTopLeft),
         2 => Some(Anchor::OutsideTopCenter),

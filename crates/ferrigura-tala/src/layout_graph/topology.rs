@@ -11,7 +11,9 @@ const ROOT: usize = 0;
 const GRAPH: usize = 0;
 
 mod authored;
-pub(crate) use authored::{AuthoredObjectConstraints, AuthoredObjectError};
+pub(crate) use authored::{
+    AuthoredEdge, AuthoredEdgeError, AuthoredObjectConstraints, AuthoredObjectError,
+};
 
 #[cfg(test)]
 mod tests;

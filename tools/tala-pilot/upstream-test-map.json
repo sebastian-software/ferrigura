@@ -1,4 +1,14 @@
 {
+  "adapter_test.go#TestTranslateGraphAcceptsOnlyGeneratedLifelineForm": [
+    "source_engine::authored_edges::tests::source_edges_accept_only_the_actually_generated_lifeline_endpoint"
+  ],
+  "adapter_test.go#TestTranslateGraphBoundsAndValidatesEdges": [
+    "source_engine::authored_edges::tests::source_edges_bound_route_storage_and_validate_raw_endpoints_and_metadata"
+  ],
+  "adapter_test.go#TestTranslateGraphBoundsSQLColumnsAndIndices": [
+    "source_engine::authored_objects::tests::authored_sql_payload_validates_aggregate_columns_and_loads_positioned_shapes",
+    "source_engine::authored_edges::tests::source_edges_validate_signed_table_columns_and_preserve_reversed_ports"
+  ],
   "adapter_test.go#TestFindD2ObjectRejectsNilMappedChild": [
     "layout_graph::topology::authored::tests::authored_near_lookup_rejects_a_nil_mapped_child"
   ],

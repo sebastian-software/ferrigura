@@ -54,7 +54,9 @@ pub(crate) mod source_views;
 mod topology;
 pub(crate) use ancestry::Ownership;
 pub(crate) use reachability::OwnerViews;
-pub(crate) use topology::{AuthoredObjectConstraints, AuthoredObjectError};
+pub(crate) use topology::{
+    AuthoredEdge, AuthoredEdgeError, AuthoredObjectConstraints, AuthoredObjectError,
+};
 #[doc(hidden)]
 pub mod source_clusters;
 #[doc(hidden)]
@@ -987,7 +989,7 @@ fn edge_key(
     target: &[&str],
     source_arrow: bool,
     target_arrow: bool,
-    index: usize,
+    index: impl std::fmt::Display,
 ) -> String {
     let prefix = source
         .iter()

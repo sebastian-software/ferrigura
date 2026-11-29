@@ -1,0 +1,600 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, d2talalayout/{adapter,adapter_validate}.go.
+
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+
+use super::{
+    AuthoredObjectConstraints, AuthoredObjectError, MAX_COORDINATE,
+    geometry::{AuthoredStyle, Coordinate, valid_coordinate, validate_text_dimensions},
+};
+use crate::{
+    Error, Point,
+    layout_graph::{
+        Label, MAX_EDGES, allocate_ids, edge_key, fnv32,
+        source_views::{
+            EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, GraphArena, source_edge_anchor,
+        },
+    },
+    limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS},
+    route_output::Anchor,
+};
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AuthoredEdge {
+    from: Option<EdgeEndpoint>,
+    to: Option<EdgeEndpoint>,
+    #[serde(default)]
+    index: i64,
+    #[serde(default)]
+    arrows: [bool; 2],
+    #[serde(default)]
+    heads: [Option<Arrowhead>; 2],
+    #[serde(default)]
+    columns: [Option<i64>; 2],
+    #[serde(default)]
+    label: String,
+    #[serde(default)]
+    label_size: [i64; 2],
+    label_position: Option<i8>,
+    label_percentage: Option<Coordinate>,
+    #[serde(default)]
+    style: AuthoredStyle,
+    #[serde(default)]
+    route: Vec<Option<[Coordinate; 2]>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum EdgeEndpoint {
+    Object {
+        slot: usize,
+    },
+    Detached {
+        id: String,
+        #[serde(default)]
+        has_graph: bool,
+        #[serde(default)]
+        has_parent: bool,
+        #[serde(default)]
+        has_box: bool,
+    },
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Arrowhead {
+    shape: String,
+    label: String,
+    label_size: [i64; 2],
+    style: AuthoredStyle,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum AuthoredEdgeError {
+    Cancelled,
+    EdgeCount,
+    RepeatedEdge,
+    NilEdge,
+    NilEndpoint,
+    NegativeLabelSize,
+    LabelSizeRange,
+    InvalidStyle(AuthoredObjectError),
+    InvalidLabelPosition,
+    InvalidLabelPercentage,
+    InvalidSourceArrowhead,
+    InvalidDestinationArrowhead,
+    InvalidSourceArrowheadStyle(AuthoredObjectError),
+    InvalidDestinationArrowheadStyle(AuthoredObjectError),
+    NegativeSourceArrowheadLabelSize,
+    NegativeDestinationArrowheadLabelSize,
+    SourceArrowheadLabelSizeRange,
+    DestinationArrowheadLabelSizeRange,
+    SourceOutsideTree,
+    DestinationOutsideTree,
+    SourceColumnOnNonTable,
+    DestinationColumnOnNonTable,
+    SourceColumnRange,
+    DestinationColumnRange,
+    RoutePointCount,
+    SingleRoutePoint,
+    NilRoutePoint,
+    RouteXRange,
+    RouteYRange,
+    DegenerateRoute,
+    MinimumSizeRange,
+    InvalidTopology,
+}
+
+#[derive(Serialize)]
+pub(crate) struct AuthoredLifeline {
+    pub(crate) edge_slot: usize,
+    pub(crate) actor_slot: usize,
+    pub(crate) destination_id: String,
+}
+
+struct BoundEdge<'a> {
+    input: &'a AuthoredEdge,
+    endpoints: [usize; 2],
+    columns: [Option<usize>; 2],
+    route: Vec<Point>,
+    lifeline: Option<&'a str>,
+    key: String,
+    minimum: [f64; 2],
+}
+
+impl GraphArena {
+    /// Bind D2 edge references in authored order. A generated lifeline is a
+    /// self-loop internally, with the original destination retained for export.
+    pub(crate) fn bind_source_authored_edges(
+        &mut self,
+        objects: &[AuthoredObjectConstraints],
+        edges: &[AuthoredEdge],
+        order: &[Option<usize>],
+        positioned: bool,
+        cancellation: Cancellation<'_>,
+    ) -> Result<Vec<AuthoredLifeline>, AuthoredEdgeError> {
+        use AuthoredEdgeError as E;
+
+        if order.len() > MAX_EDGES {
+            return Err(E::EdgeCount);
+        }
+        let mut slots = vec![None; objects.len()];
+        for (slot, node) in self.ordered_graph.nodes.iter().enumerate() {
+            let object = slots.get_mut(node.input_index).ok_or(E::InvalidTopology)?;
+            if object.replace(slot).is_some() {
+                return Err(E::InvalidTopology);
+            }
+        }
+        let slots = slots
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .ok_or(E::InvalidTopology)?;
+
+        let mut seen = HashSet::with_capacity(order.len());
+        let mut bound = Vec::with_capacity(order.len());
+        let mut route_points = 0;
+        for edge in order {
+            check(cancellation)?;
+            let handle = edge.ok_or(E::NilEdge)?;
+            let edge = edges.get(handle).ok_or(E::NilEdge)?;
+            if !seen.insert(handle) {
+                return Err(E::RepeatedEdge);
+            }
+            bound.push(edge.prepare(self, objects, &slots, &mut route_points, cancellation)?);
+        }
+        let ids = allocate_ids(bound.iter().map(|edge| edge.key.as_bytes()), || {
+            check(cancellation).map_err(|_| Error::Cancelled)
+        })
+        .map_err(|error| {
+            if matches!(error, Error::Cancelled) {
+                E::Cancelled
+            } else {
+                E::InvalidTopology
+            }
+        })?;
+        for edge in &mut bound {
+            check(cancellation)?;
+            edge.minimum = edge.input.minimum_size()?;
+        }
+        if bound.len() != self.ordered_graph.edges.len() {
+            return Err(E::InvalidTopology);
+        }
+
+        let mut lifelines = Vec::new();
+        self.edge_routes.clear();
+        self.edge_labels.clear();
+        self.edge_columns.clear();
+        self.edge_endpoint_labels.clear();
+        self.edge_arrowheads.clear();
+        self.edge_route_metadata.clear();
+        for node in &mut self.ordered_graph.nodes {
+            node.incident_edges.clear();
+        }
+        for (slot, (edge, id)) in bound.into_iter().zip(ids).enumerate() {
+            if let Some(lifeline) = edge.install(self, slot, id, positioned) {
+                lifelines.push(lifeline);
+            }
+        }
+        Ok(lifelines)
+    }
+}
+
+impl BoundEdge<'_> {
+    fn install(
+        self,
+        arena: &mut GraphArena,
+        slot: usize,
+        id: i64,
+        positioned: bool,
+    ) -> Option<AuthoredLifeline> {
+        let BoundEdge {
+            input,
+            endpoints: [from, to],
+            columns,
+            route,
+            lifeline,
+            key,
+            minimum,
+        } = self;
+        let record = &mut arena.ordered_graph.edges[slot];
+        record.absolute_id = key;
+        record.id = id;
+        record.from = from;
+        record.to = to;
+        record.reversed_for_layout = input.reversed();
+        [record.min_width, record.min_height] = minimum;
+        record.label = (!input.label.is_empty()).then(|| Label {
+            text: input.label.clone(),
+            width: text_size(input.label_size[0]),
+            height: text_size(input.label_size[1]),
+        });
+        let mut arrows = std::array::from_fn(|end| {
+            arrowhead(input.arrows[end], input.heads[end].as_ref()).to_owned()
+        });
+        let mut heads = input.heads.each_ref().map(Option::as_ref);
+        if input.reversed() {
+            arrows.reverse();
+            heads.reverse();
+        }
+        record.source_arrow = arrows[0] != "none";
+        record.target_arrow = arrows[1] != "none";
+        arena.edge_arrowheads.insert(slot, arrows);
+
+        let labels = heads.map(|head| head.filter(|head| !head.label.is_empty()));
+        let endpoint = EdgeEndpointLabels::from_authored(
+            labels.map(|label| label.map(|label| label.label_size.map(text_size))),
+            input.style.stroke_width(),
+            labels.map(|label| label.map(|label| label.label.as_str())),
+        );
+        if endpoint.size.iter().any(Option::is_some) || endpoint.stroke_width.is_some() {
+            arena.edge_endpoint_labels.insert(slot, endpoint);
+        }
+        arena.edge_route_metadata.insert(
+            slot,
+            EdgeRouteMetadata {
+                endpoint_text: labels.map(|label| label.map(|label| label.label.clone())),
+                appearance: input.style.route_appearance(),
+                ..EdgeRouteMetadata::default()
+            },
+        );
+        if columns.iter().any(Option::is_some) {
+            arena.edge_columns.insert(slot, columns);
+        }
+        if positioned {
+            if !route.is_empty() {
+                arena.edge_routes.insert(slot, route);
+            }
+            if let Some(label) = input.label_placement() {
+                arena.edge_labels.insert(slot, label);
+            }
+        }
+        arena.ordered_graph.nodes[from].incident_edges.push(slot);
+        if from != to {
+            arena.ordered_graph.nodes[to].incident_edges.push(slot);
+        }
+        lifeline.map(|destination_id| AuthoredLifeline {
+            edge_slot: slot,
+            actor_slot: from,
+            destination_id: destination_id.to_owned(),
+        })
+    }
+}
+
+impl AuthoredEdge {
+    fn prepare<'a>(
+        &'a self,
+        arena: &GraphArena,
+        objects: &[AuthoredObjectConstraints],
+        slots: &[usize],
+        route_points: &mut usize,
+        cancellation: Cancellation<'_>,
+    ) -> Result<BoundEdge<'a>, AuthoredEdgeError> {
+        use AuthoredEdgeError as E;
+        let from = self.from.as_ref().ok_or(E::NilEndpoint)?;
+        let to = self.to.as_ref().ok_or(E::NilEndpoint)?;
+        self.validate_decorations()?;
+
+        let from = object_index(from)
+            .filter(|&slot| slot < slots.len())
+            .ok_or(E::SourceOutsideTree)?;
+        let (to, lifeline) = match object_index(to).filter(|&slot| slot < slots.len()) {
+            Some(slot) => (slot, None),
+            None => (
+                from,
+                self.lifeline(&objects[from].id)
+                    .ok_or(E::DestinationOutsideTree)
+                    .map(Some)?,
+            ),
+        };
+        let from_column = validate_column(
+            Some(&objects[from]),
+            self.columns[0],
+            E::SourceColumnOnNonTable,
+            E::SourceColumnRange,
+        )?;
+        let to_column = validate_column(
+            lifeline.is_none().then_some(&objects[to]),
+            self.columns[1],
+            E::DestinationColumnOnNonTable,
+            E::DestinationColumnRange,
+        )?;
+        let route = self.validate_route(route_points, cancellation)?;
+        let [from, to] = [slots[from], slots[to]];
+        let path = |slot: usize| {
+            let mut ids: Vec<_> =
+                std::iter::successors(Some(slot), |&slot| arena.ordered_graph.nodes[slot].parent)
+                    .map(|slot| {
+                        objects[arena.ordered_graph.nodes[slot].input_index]
+                            .id
+                            .as_str()
+                    })
+                    .collect();
+            ids.reverse();
+            ids
+        };
+        let key = edge_key(
+            &path(from),
+            &path(to),
+            self.arrows[0],
+            self.arrows[1],
+            self.index,
+        );
+        let mut binding = BoundEdge {
+            input: self,
+            endpoints: [from, to],
+            columns: [from_column, to_column],
+            route,
+            lifeline,
+            key,
+            minimum: [0.0; 2],
+        };
+        if self.reversed() {
+            binding.endpoints.reverse();
+            binding.columns.reverse();
+            binding.route.reverse();
+        }
+        Ok(binding)
+    }
+
+    pub(crate) fn repeat_missing_route_points(&mut self, count: usize) {
+        self.route
+            .resize_with(count.min(MAX_POSITIONED_ROUTE_POINTS + 1), || None);
+    }
+
+    fn validate_decorations(&self) -> Result<(), AuthoredEdgeError> {
+        use AuthoredEdgeError as E;
+
+        validate_text_dimensions(self.label_size).map_err(|error| {
+            if error == AuthoredObjectError::NegativeLabelSize {
+                E::NegativeLabelSize
+            } else {
+                E::LabelSizeRange
+            }
+        })?;
+        self.style.validate().map_err(E::InvalidStyle)?;
+        if self
+            .label_position
+            .is_some_and(|position| source_edge_anchor(position).is_none())
+        {
+            return Err(E::InvalidLabelPosition);
+        }
+        if self
+            .label_percentage
+            .as_ref()
+            .is_some_and(|value| !(0.0..=1.0).contains(&value.value()))
+        {
+            return Err(E::InvalidLabelPercentage);
+        }
+        for (end, head) in self.heads.iter().enumerate() {
+            let Some(head) = head else {
+                continue;
+            };
+            let source = end == 0;
+            if !matches!(
+                head.shape.as_str(),
+                "" | "none"
+                    | "arrow"
+                    | "triangle"
+                    | "diamond"
+                    | "circle"
+                    | "box"
+                    | "cross"
+                    | "cf-one"
+                    | "cf-many"
+                    | "cf-one-required"
+                    | "cf-many-required"
+            ) {
+                return Err(if source {
+                    E::InvalidSourceArrowhead
+                } else {
+                    E::InvalidDestinationArrowhead
+                });
+            }
+            head.style.validate().map_err(if source {
+                E::InvalidSourceArrowheadStyle
+            } else {
+                E::InvalidDestinationArrowheadStyle
+            })?;
+            validate_text_dimensions(head.label_size).map_err(|error| match (source, error) {
+                (true, AuthoredObjectError::NegativeLabelSize) => {
+                    E::NegativeSourceArrowheadLabelSize
+                }
+                (false, AuthoredObjectError::NegativeLabelSize) => {
+                    E::NegativeDestinationArrowheadLabelSize
+                }
+                (true, _) => E::SourceArrowheadLabelSizeRange,
+                (false, _) => E::DestinationArrowheadLabelSizeRange,
+            })?;
+        }
+        Ok(())
+    }
+
+    fn validate_route(
+        &self,
+        points: &mut usize,
+        cancellation: Cancellation<'_>,
+    ) -> Result<Vec<Point>, AuthoredEdgeError> {
+        use AuthoredEdgeError as E;
+
+        if self.route.len() > MAX_POSITIONED_ROUTE_POINTS - *points {
+            return Err(E::RoutePointCount);
+        }
+        if self.route.len() == 1 {
+            return Err(E::SingleRoutePoint);
+        }
+        *points += self.route.len();
+        let mut route = Vec::with_capacity(self.route.len());
+        for (index, values) in self.route.iter().enumerate() {
+            if index.is_multiple_of(256) {
+                check(cancellation)?;
+            }
+            let [x, y] = values
+                .as_ref()
+                .ok_or(E::NilRoutePoint)?
+                .each_ref()
+                .map(Coordinate::value);
+            if !valid_coordinate(x) {
+                return Err(E::RouteXRange);
+            }
+            if !valid_coordinate(y) {
+                return Err(E::RouteYRange);
+            }
+            let point = Point { x, y };
+            if route.last() == Some(&point) {
+                return Err(E::DegenerateRoute);
+            }
+            route.push(point);
+        }
+        Ok(route)
+    }
+
+    fn minimum_size(&self) -> Result<[f64; 2], AuthoredEdgeError> {
+        let padding = self
+            .heads
+            .iter()
+            .flatten()
+            .filter(|head| !head.label.is_empty())
+            .map(|head| head.label_size[0].max(head.label_size[1]) + 5)
+            .sum::<i64>();
+        let minimum = self.label_size.map(|size| size + padding + 10);
+        if minimum
+            .into_iter()
+            .any(|size| size > i64::from(MAX_COORDINATE))
+        {
+            return Err(AuthoredEdgeError::MinimumSizeRange);
+        }
+        Ok(minimum.map(text_size))
+    }
+
+    fn reversed(&self) -> bool {
+        self.arrows[0] && !self.arrows[1]
+    }
+
+    fn lifeline(&self, actor: &str) -> Option<&str> {
+        let Some(EdgeEndpoint::Detached {
+            id,
+            has_graph: false,
+            has_parent: false,
+            has_box: false,
+        }) = &self.to
+        else {
+            return None;
+        };
+        if self.arrows != [false; 2] || self.heads.iter().any(Option::is_some) {
+            return None;
+        }
+        let prefix = format!("{actor}-lifeline-end");
+        (id.as_str() == format!("{prefix}-{}", fnv32(prefix.as_bytes()))).then_some(id)
+    }
+
+    fn label_placement(&self) -> Option<EdgeLabelState> {
+        if self.label.is_empty() {
+            return None;
+        }
+        let mut anchor = source_edge_anchor(self.label_position?)?;
+        let mut percentage = self
+            .label_percentage
+            .as_ref()
+            .map_or(0.0, Coordinate::value);
+        if self.reversed() {
+            anchor = anchor.mirrored();
+            if self.label_percentage.is_some()
+                || matches!(
+                    anchor,
+                    Anchor::UnlockedTop | Anchor::UnlockedMiddle | Anchor::UnlockedBottom
+                )
+            {
+                percentage = 1.0 - percentage;
+            }
+        }
+        Some(EdgeLabelState {
+            anchor: Some(anchor),
+            percentage,
+            fixed: false,
+        })
+    }
+}
+
+fn validate_column(
+    object: Option<&AuthoredObjectConstraints>,
+    column: Option<i64>,
+    non_table: AuthoredEdgeError,
+    range: AuthoredEdgeError,
+) -> Result<Option<usize>, AuthoredEdgeError> {
+    column
+        .map(|column| {
+            let count = object
+                .and_then(|object| object.geometry.as_ref())
+                .and_then(|geometry| geometry.sql_columns)
+                .ok_or(non_table)?;
+            let column = usize::try_from(column).map_err(|_| range)?;
+            if column >= count {
+                return Err(range);
+            }
+            Ok(column)
+        })
+        .transpose()
+}
+
+fn object_index(endpoint: &EdgeEndpoint) -> Option<usize> {
+    match endpoint {
+        EdgeEndpoint::Object { slot } => Some(*slot),
+        EdgeEndpoint::Detached { .. } => None,
+    }
+}
+
+fn arrowhead(enabled: bool, head: Option<&Arrowhead>) -> &str {
+    if !enabled {
+        return "none";
+    }
+    let Some(head) = head else {
+        return "triangle";
+    };
+    match (head.shape.as_str(), head.style.filled()) {
+        ("diamond", Some(true)) => "filled-diamond",
+        ("circle", Some(true)) => "filled-circle",
+        ("box", Some(true)) => "filled-box",
+        ("" | "triangle", Some(false)) => "unfilled-triangle",
+        ("", _) => "triangle",
+        (shape, _) => shape,
+    }
+}
+
+fn text_size(size: i64) -> f64 {
+    f64::from(i32::try_from(size).expect("label dimensions were validated"))
+}
+
+fn check(cancellation: Cancellation<'_>) -> Result<(), AuthoredEdgeError> {
+    if cancellation.reason().is_some() {
+        return Err(AuthoredEdgeError::Cancelled);
+    }
+    Ok(())
+}

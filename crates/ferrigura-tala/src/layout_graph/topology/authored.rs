@@ -10,6 +10,8 @@ use crate::{
     limits::{Cancellation, MAX_TOPOLOGY_DEPTH},
 };
 
+mod edges;
+pub(crate) use edges::{AuthoredEdge, AuthoredEdgeError};
 mod geometry;
 use geometry::AuthoredObjectGeometry;
 

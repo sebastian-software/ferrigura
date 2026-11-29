@@ -15,6 +15,7 @@ mod format;
 mod preflight;
 pub(super) mod proof;
 mod wire;
+pub(in crate::layout_graph) use wire::edge_anchor as source_edge_anchor;
 
 #[derive(Default)]
 pub(super) struct RecordMetadata {
