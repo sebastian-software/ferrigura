@@ -474,3 +474,64 @@ fn source_packing_stage_matches_pinned_go() {
         serde_json::to_string_pretty(&differences).unwrap()
     );
 }
+
+#[test]
+fn source_bin_pack_score_guarded_matches_legacy_policy() {
+    use super::score::{PackingFrame, PackingScore};
+
+    let mut arena = arena(3, &[]);
+    let view = arena.root();
+    for (slot, [x, y, width, height]) in
+        [[0., 0., 80., 20.], [90., 40., 20., 30.], [0., 0., 1., 1.]]
+            .into_iter()
+            .enumerate()
+    {
+        let node = &mut arena.ordered_graph.nodes[slot];
+        node.width = width;
+        node.height = height;
+        arena.node_state[slot].top_left = Some(Point { x, y });
+    }
+    // The pinned fixture supplies requested frame dimensions on a detached root.
+    arena.node_state[2].graph = None;
+    for (root, [width, height], shortfall) in [
+        (None, [None, None], 0.0_f64),
+        (Some(2), [Some(300.), None], 190.0),
+        (Some(2), [None, Some(250.)], 180.0),
+    ] {
+        arena.ordered_graph.nodes[2].desired_width = width;
+        arena.ordered_graph.nodes[2].desired_height = height;
+        let mut guard = work(i64::MAX);
+        let frame = PackingFrame::new(&arena, view, root, &[0, 1], &mut guard).unwrap();
+        let actual = frame.score(&arena, &[0, 1], &mut guard).unwrap();
+        let expected = 110. * 70. + (110.0_f64 - 70.).powi(2) * 0.5 + shortfall.powi(2) * 0.5;
+        assert_eq!(
+            actual,
+            PackingScore {
+                footprint: expected,
+                ..PackingScore::default()
+            }
+        );
+    }
+}
+
+#[test]
+fn source_packing_score_orders_collision_and_frame_costs() {
+    use super::score::PackingScore;
+
+    let collision = PackingScore {
+        decoration_body_overlaps: 1,
+        footprint: 10.,
+        ..PackingScore::default()
+    };
+    let clear = PackingScore {
+        excess_area: 1e19,
+        footprint: 1e20,
+        ..PackingScore::default()
+    };
+    let within_frame = PackingScore {
+        footprint: 1e25,
+        ..PackingScore::default()
+    };
+    assert!(clear.compare(collision).is_lt());
+    assert!(within_frame.compare(clear).is_lt());
+}

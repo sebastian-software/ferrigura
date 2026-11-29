@@ -812,10 +812,12 @@
     "placement::routed_inventory::tests::rejects_missing_routed_container_incidence"
   ],
   "internal/packing/guard_test.go#TestBinPackScoreGuardedMatchesLegacyPolicy": [
-    "placement::repack::frame_score::tests::guarded_frame_score_keeps_the_legacy_scalar_policy"
+    "placement::repack::frame_score::tests::guarded_frame_score_keeps_the_legacy_scalar_policy",
+    "layout_graph::source_views::packing::tests::source_bin_pack_score_guarded_matches_legacy_policy"
   ],
   "internal/packing/guard_test.go#TestPackingScoreOrdersCollisionAndFrameCosts": [
-    "placement::repack::frame_score::tests::packing_score_orders_collision_and_frame_costs"
+    "placement::repack::frame_score::tests::packing_score_orders_collision_and_frame_costs",
+    "layout_graph::source_views::packing::tests::source_packing_score_orders_collision_and_frame_costs"
   ],
   "internal/packing/route_blocker_cancellation_test.go#TestBlocksRoutesMidLoopCancellation": [
     "placement::repack::tests::blocks_routes_observes_cancellation_during_the_packed_bounds_scan"
