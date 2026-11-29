@@ -6,7 +6,7 @@ use crate::layout_graph::source_views::optimizer_geometry::sized_swap::{
     SizedSwapRequest, SizedSwapScratch,
 };
 
-mod with_done;
+pub(super) mod with_done;
 
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -247,6 +247,15 @@ struct NodeRecord {
 }
 
 fn nested_graph(rng: &mut GoRand) -> (GraphArena, ViewId) {
+    let (graph, view, _) = nested_graph_input(rng, false, false);
+    (graph, view)
+}
+
+pub(super) fn nested_graph_input(
+    rng: &mut GoRand,
+    unplaced: bool,
+    nil_child: bool,
+) -> (GraphArena, ViewId, Option<usize>) {
     let mut nodes = Vec::new();
     let mut roots = Vec::new();
     let mut i = 0;
@@ -293,6 +302,10 @@ fn nested_graph(rng: &mut GoRand) -> (GraphArena, ViewId) {
         (vessel, members)
     });
 
+    let unplaced = unplaced.then(|| rng.int31n(nodes.len()));
+    let nil_parent = nil_child
+        .then(|| rng.int31n(nodes.len()))
+        .filter(|&slot| nodes.iter().any(|row| row.parent == Some(slot)));
     let mut graph = arena(nodes.len(), &[]);
     let full = graph.root();
     let view = graph.new_view();
@@ -301,7 +314,7 @@ fn nested_graph(rng: &mut GoRand) -> (GraphArena, ViewId) {
         let body = &mut graph.ordered_graph.nodes[slot];
         body.parent = record.parent;
         [body.width, body.height] = record.dimensions;
-        graph.node_state[slot].top_left = Some(record.position);
+        graph.node_state[slot].top_left = (unplaced != Some(slot)).then_some(record.position);
         graph.node_state[slot].graph = Some(view);
         if let Some(parent) = record.parent {
             graph
@@ -344,7 +357,7 @@ fn nested_graph(rng: &mut GoRand) -> (GraphArena, ViewId) {
     graph.copy_entities_from(view, full);
     graph.view_mut(view).nodes = roots;
     graph.view_mut(view).cell_size = 10.0;
-    (graph, view)
+    (graph, view, nil_parent)
 }
 
 fn add_node(nodes: &mut Vec<NodeRecord>, parent: Option<usize>, rng: &mut GoRand) -> usize {

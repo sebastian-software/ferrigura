@@ -47,7 +47,7 @@ fn source_counted_move_and_swap_with_signal_match_pinned_stepped() {
     );
 }
 
-fn fixture(seed: i64) -> MoveFixture {
+pub(in super::super) fn fixture(seed: i64) -> MoveFixture {
     let mut rng = GoRand::new(seed);
     let mut cell = [5.0, 10.0, 20.0][rng.int31n(3)];
     let (mut graph, count) = if rng.int31n(3) == 0 {

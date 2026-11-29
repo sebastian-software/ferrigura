@@ -11,6 +11,7 @@ use crate::{
 };
 
 mod descendants;
+mod no_search;
 mod sized_swap;
 
 #[derive(Debug, PartialEq, Deserialize, Serialize)]

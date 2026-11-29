@@ -143,3 +143,51 @@ func observeDescendantMove(t *testing.T, trial int, counted bool, all []*layoutg
 	}
 	fmt.Printf("TALA_SOURCE_DESCENDANT_MOVE %s\n", data)
 }
+
+func observeNoSearchMove(t *testing.T, trial int, stepped, done bool, optim *sizedOptimizer, node *layoutgraph.Node, all []*layoutgraph.Node, carrier, moved bool, work uint64, err error, recovered any) {
+	t.Helper()
+	var nilChild int64
+	for _, n := range all {
+		for _, child := range optim.g.Containers[n] {
+			if child == nil {
+				nilChild = int64(n.ID)
+			}
+		}
+	}
+	status := "ok"
+	switch {
+	case recovered != nil:
+		status = fmt.Sprintf("panic: %v", recovered)
+	case err != nil && strings.Contains(err.Error(), "nil descendant"):
+		status = "nil-descendant"
+	case err != nil && strings.Contains(err.Error(), "unpositioned descendant"):
+		status = "unpositioned-descendant"
+	case err != nil && strings.Contains(err.Error(), "unpositioned node"):
+		status = "unpositioned-node"
+	default:
+		status = sizedMoveStatus(err, "move")
+	}
+	positions := make([]string, 0, len(all))
+	for _, n := range all {
+		positions = append(positions, sizedMovePoint(n.TopLeft))
+	}
+	row := struct {
+		Trial      int      `json:"trial"`
+		Stepped    bool     `json:"stepped"`
+		Done       bool     `json:"done"`
+		Node       int64    `json:"node"`
+		Carrier    bool     `json:"carrier"`
+		NilChild   int64    `json:"nilChild"`
+		Status     string   `json:"status"`
+		Work       uint64   `json:"work"`
+		Moved      bool     `json:"moved"`
+		Exact      bool     `json:"exact"`
+		ScoreLevel uint8    `json:"scoreLevel"`
+		Positions  []string `json:"positions"`
+	}{trial, stepped, done, int64(node.ID), carrier, nilChild, status, work, moved, optim.moveExact, optim.current.level, positions}
+	data, encodeErr := json.Marshal(row)
+	if encodeErr != nil {
+		t.Fatal(encodeErr)
+	}
+	fmt.Printf("TALA_SOURCE_NO_SEARCH_MOVE %s\n", data)
+}
