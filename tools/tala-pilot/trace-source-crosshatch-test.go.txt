@@ -91,6 +91,10 @@ func sourceCrosshatchBacking(edge *layoutgraph.Edge) **geo.Point {
 }
 
 func runPilotSourceCrosshatch(input sourceCrosshatchScenario) (map[string]any, *sourceCrosshatchContext) {
+	return runPilotSourceRouteStage(input, crosshatchWithWorkLimit)
+}
+
+func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context.Context, *layoutgraph.Graph, uint64) error) (map[string]any, *sourceCrosshatchContext) {
 	graph := layoutgraph.NewGraph()
 	graph.CellSize = 42.5
 	graph.RestoreRoutingCosts(layoutgraph.RoutingCostState{Crossing: 3, Turn: 5, NonCenterPort: 7})
@@ -170,7 +174,7 @@ func runPilotSourceCrosshatch(input sourceCrosshatchScenario) (map[string]any, *
 				status = "panic"
 			}
 		}()
-		if err := crosshatchWithWorkLimit(ctx, graph, input.Limit); err != nil {
+		if err := stage(ctx, graph, input.Limit); err != nil {
 			switch {
 			case errors.Is(err, context.Canceled):
 				status = "cancelled"

@@ -1479,9 +1479,11 @@
     "ovg_seed::flat_search::cluster_branching::tests::fix_cluster_edge_branching_chooses_lowest_cost_point"
   ],
   "internal/routing/edge_simplify_safety_test.go#TestSimplifyChecksBothReplacementLegs": [
+    "layout_graph::source_views::route_stage::simplify::tests::source_simplify_checks_both_replacement_legs_and_signed_port_approaches",
     "simplify::tests::both_replacement_legs_and_the_target_approach_follow_the_reference"
   ],
   "internal/routing/edge_simplify_safety_test.go#TestSimplifyChecksObstacleContainingNewBend": [
+    "layout_graph::source_views::route_stage::simplify::tests::source_simplify_checks_the_obstacle_containing_the_new_bend",
     "simplify::tests::rejects_an_obstacle_that_contains_the_new_bend"
   ],
   "internal/routing/graph_test.go#TestHasSharpAngleToBorder": [
@@ -1790,6 +1792,12 @@
   ],
   "internal/routing/slingshot_test.go#TestSlingshot": [
     "ovg_seed::flat_search::tests::slingshot"
+  ],
+  "internal/routing/post_route_atomicity_test.go#TestPostRouteStagePanicRestoresExactRoute": [
+    "layout_graph::source_views::route_stage::simplify::tests::source_simplify_panic_restores_route_and_preserves_panic_payload"
+  ],
+  "internal/routing/post_route_atomicity_test.go#TestPostRouteWorkLimitAfterMutationRestoresExactRoute": [
+    "layout_graph::source_views::route_stage::simplify::tests::source_simplify_exhaustion_rolls_back_after_replacement"
   ],
   "internal/routing/stage_context_atomicity_test.go#TestCrosshatchCancellationAfterRouteMutationRollsBack": [
     "layout_graph::source_views::route_stage::crosshatch::tests::source_crosshatch_cancellation_after_route_mutation_restores_backing",

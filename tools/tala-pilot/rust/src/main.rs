@@ -312,6 +312,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let capture = ferrigura_tala::source_engine::source_dejitter_checkpoints(requests)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-simplify") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_simplify_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-crosshatch") => {
             let requests = serde_json::from_reader(input)?;
             let capture = ferrigura_tala::source_engine::source_crosshatch_checkpoints(requests)?;

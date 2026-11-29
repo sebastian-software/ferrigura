@@ -110,6 +110,30 @@ pub(crate) fn orientation(p: Point, q: Point, r: Point) -> f64 {
 }
 
 pub(crate) fn segments_intersect(a: Point, b: Point, c: Point, d: Point) -> bool {
+    intersections(a, b, c, d, orientation)
+}
+
+pub(crate) fn source_segments_intersect(a: Point, b: Point, c: Point, d: Point) -> bool {
+    intersections(a, b, c, d, source_orientation)
+}
+
+/// Go fuses the subtraction with the second product on ARM64.
+pub(crate) fn source_orientation(p: Point, q: Point, r: Point) -> f64 {
+    if cfg!(target_arch = "aarch64") {
+        let clockwise = (q.y - p.y) * (r.x - p.x);
+        (-(q.x - p.x)).mul_add(r.y - p.y, clockwise)
+    } else {
+        orientation(p, q, r)
+    }
+}
+
+fn intersections(
+    a: Point,
+    b: Point,
+    c: Point,
+    d: Point,
+    orientation: impl Fn(Point, Point, Point) -> f64,
+) -> bool {
     let [abc, abd, cda, cdb] = [
         orientation(a, b, c),
         orientation(a, b, d),

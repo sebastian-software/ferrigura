@@ -5,17 +5,18 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Error, GraphArena, Point, STAGE, SourceRouteGuard};
+use super::{GraphArena, SourceRouteGuard, ViewId};
 use crate::layout_graph::source_views::{
-    ClusterId, ClusterView, RoutingCosts, SourceEdgeAbduction, ViewId,
+    ClusterId, ClusterView, RoutingCosts, SourceEdgeAbduction,
     combine::proof::CombineSubgraphScenario,
 };
 use crate::limits::{CancelReason, Cancellation};
+use crate::{Error, Point};
 
 /// Positioned live graph and route-stage work and cancellation witness.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SourceCrosshatchScenario {
+pub struct SourceRouteStageScenario {
     graph: CombineSubgraphScenario,
     clusters: Vec<Group>,
     route_capacities: Vec<usize>,
@@ -50,12 +51,36 @@ struct Outcome {
 /// # Errors
 /// Returns an error for malformed witness metadata.
 pub fn source_crosshatch_checkpoints(
-    scenarios: Vec<SourceCrosshatchScenario>,
+    scenarios: Vec<SourceRouteStageScenario>,
 ) -> Result<impl Serialize, Error> {
+    stage_checkpoints(scenarios, super::crosshatch::STAGE, GraphArena::crosshatch)
+}
+
+/// Runs the source SimplifyEdgeRoutes stage on positioned route fixtures.
+///
+/// # Errors
+/// Returns an error for malformed witness metadata.
+pub fn source_simplify_checkpoints(
+    scenarios: Vec<SourceRouteStageScenario>,
+) -> Result<impl Serialize, Error> {
+    stage_checkpoints(
+        scenarios,
+        super::simplify::STAGE,
+        GraphArena::simplify_live_routes,
+    )
+}
+
+type Stage = fn(&mut GraphArena, ViewId, &mut SourceRouteGuard<'_>) -> Result<(), Error>;
+
+fn stage_checkpoints(
+    scenarios: Vec<SourceRouteStageScenario>,
+    location: &'static str,
+    stage: Stage,
+) -> Result<Vec<Outcome>, Error> {
     scenarios
         .into_iter()
-        .map(observe)
-        .collect::<Result<Vec<_>, _>>()
+        .map(|scenario| observe(scenario, location, stage))
+        .collect()
 }
 
 const COSTS: RoutingCosts = RoutingCosts {
@@ -65,8 +90,8 @@ const COSTS: RoutingCosts = RoutingCosts {
 };
 const CELL: f64 = 42.5;
 
-impl SourceCrosshatchScenario {
-    fn arena(&self) -> Result<(GraphArena, ViewId), Error> {
+impl SourceRouteStageScenario {
+    pub(super) fn arena(&self) -> Result<(GraphArena, ViewId), Error> {
         let (mut arena, _) = self.graph.arena()?;
         let view = arena.root();
         if self.route_capacities.len() != arena.ordered_graph.edges.len() {
@@ -120,7 +145,11 @@ impl SourceCrosshatchScenario {
     }
 }
 
-fn observe(scenario: SourceCrosshatchScenario) -> Result<Outcome, Error> {
+fn observe(
+    scenario: SourceRouteStageScenario,
+    location: &'static str,
+    stage: Stage,
+) -> Result<Outcome, Error> {
     let (mut arena, view) = scenario.arena()?;
     let original = backings(&arena);
     let polls = Cell::new(0);
@@ -134,16 +163,14 @@ fn observe(scenario: SourceCrosshatchScenario) -> Result<Outcome, Error> {
     let mut guard = None;
     let result = catch_unwind(AssertUnwindSafe(|| {
         arena
-            .validate_source_view(view, cancellation, STAGE)
+            .validate_source_view(view, cancellation, location)
             .map_err(
                 crate::layout_graph::source_views::preflight::PreflightError::into_layout_error,
             )?;
         guard = Some(SourceRouteGuard::new(cancellation, scenario.limit)?);
         let work = guard.as_mut().expect("route guard is available");
         arena.validate_source_route_geometry(view, &[], work)?;
-        arena.source_route_transaction(view, &[], work, |arena, guard| {
-            arena.crosshatch(view, guard)
-        })
+        arena.source_route_transaction(view, &[], work, |arena, guard| stage(arena, view, guard))
     }));
     let status = match result {
         Ok(Ok(())) => "ok",

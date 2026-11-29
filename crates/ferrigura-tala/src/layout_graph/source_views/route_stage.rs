@@ -8,18 +8,22 @@ use crate::Error;
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS};
 
 mod crosshatch;
-pub use crosshatch::proof::{SourceCrosshatchScenario, source_crosshatch_checkpoints};
 mod graph;
 pub use graph::proof::{SourceGraphRoutingScenario, source_graph_routing_checkpoints};
 mod mutation;
 mod ovg;
 mod point_capacity;
+mod proof;
+mod simplify;
 pub(super) use mutation::EdgeMutation;
 pub use ovg::hierarchy::proof::{
     SourceRoutingHierarchyScenario, source_routing_hierarchy_checkpoints,
 };
 pub use ovg::ports::proof::{SourceOvgPortsScenario, source_ovg_ports_checkpoints};
 pub(crate) use point_capacity::{go_grow_route_points, go_single_push_route_capacity};
+pub use proof::{
+    SourceRouteStageScenario, source_crosshatch_checkpoints, source_simplify_checkpoints,
+};
 
 pub(crate) const MAX_ROUTE_STAGE_WORK: u64 = 50_000_000;
 const CONTEXT_STRIDE: u64 = 1024;

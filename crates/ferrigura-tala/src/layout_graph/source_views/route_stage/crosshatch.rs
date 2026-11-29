@@ -9,12 +9,10 @@ use crate::layout_graph::geometry::rectangle_centerline;
 use crate::limits::Cancellation;
 use crate::{Error, Point};
 
-pub(super) mod proof;
-
 #[cfg(test)]
 mod tests;
 
-const STAGE: &str = "Crosshatch";
+pub(super) const STAGE: &str = "Crosshatch";
 
 impl GraphArena {
     pub(crate) fn crosshatch_source_routes(
@@ -27,7 +25,11 @@ impl GraphArena {
         })
     }
 
-    fn crosshatch(&mut self, view: ViewId, guard: &mut SourceRouteGuard<'_>) -> Result<(), Error> {
+    pub(super) fn crosshatch(
+        &mut self,
+        view: ViewId,
+        guard: &mut SourceRouteGuard<'_>,
+    ) -> Result<(), Error> {
         let mut vessels = Vec::with_capacity(self.clusters(view).len());
         for &vessel in self.clusters(view).keys() {
             guard.step()?;

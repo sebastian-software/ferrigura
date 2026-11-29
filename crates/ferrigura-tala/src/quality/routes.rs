@@ -4,7 +4,7 @@
 use crate::limits::sort_checked;
 use std::collections::HashMap;
 
-use crate::layout_graph::geometry::{box_overlaps_line, orientation};
+use crate::layout_graph::geometry::{box_overlaps_line, source_orientation as score_orientation};
 use crate::{Error, Point};
 
 use super::{Box, EvaluationError, LABEL_PADDING, PositionedEdge, Work};
@@ -58,19 +58,6 @@ pub(super) fn classify_crossing(a: Point, b: Point, c: Point, d: Point) -> (bool
     let shared =
         a.x == b.x && (a.x == c.x || a.x == d.x) || a.y == b.y && (a.y == c.y || a.y == d.y);
     (!shared, false)
-}
-
-fn score_orientation(p: Point, q: Point, r: Point) -> f64 {
-    if cfg!(target_arch = "aarch64") {
-        // Go on arm64 fuses the orientation subtraction with its second product.
-        // Preserve that rounding for fractional connector coordinates.
-        let pq_x = q.x - p.x;
-        let pr_y = r.y - p.y;
-        let clockwise = (q.y - p.y) * (r.x - p.x);
-        (-pq_x).mul_add(pr_y, clockwise)
-    } else {
-        orientation(p, q, r)
-    }
 }
 
 fn equal_signs(a: f64, b: f64) -> bool {
