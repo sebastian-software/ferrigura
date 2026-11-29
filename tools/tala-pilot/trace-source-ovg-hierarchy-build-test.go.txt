@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type ferriguraRankFixture struct {
+	g          *layoutgraph.Graph
+	hierarchy  *layoutgraph.Hierarchy
+	nodes      []*layoutgraph.Node
+	rawNodes   []map[string]any
+	rawEdges   []any
+	shapes     []any
+	loops      []any
+	levels     map[string]int
+	directions []any
+}
+
+func ferriguraRankGraph(direction geo.Orientation) *ferriguraRankFixture {
+	g := layoutgraph.NewGraph()
+	directions := []any{}
+	if direction != geo.NONE {
+		g.Directions[nil] = direction
+		directions = append(directions, [2]any{nil, direction.ToString()})
+	}
+	return &ferriguraRankFixture{
+		g: g, hierarchy: layoutgraph.NewHierarchy(), levels: make(map[string]int),
+		rawEdges: []any{}, shapes: []any{}, loops: []any{}, directions: directions,
+	}
+}
+
+func (g *ferriguraRankFixture) node(id int64, x, y, w, h float64, parent *layoutgraph.Node, level int, shape string, cols int, addToContainers bool) *layoutgraph.Node {
+	node := layoutgraph.NewNode(id, w, h)
+	node.TopLeft = geo.NewPoint(x, y)
+	node.SetShape(shape)
+	node.SetNumColumns(cols)
+	slot := len(g.nodes)
+	if addToContainers {
+		g.g.AddNewNodeToContainer(parent, node)
+	} else {
+		g.g.AddNode(node)
+	}
+	var parentID any
+	if parent != nil {
+		parentID = parent.ID
+		for index, candidate := range g.nodes {
+			if candidate == parent {
+				g.rawNodes[index]["isContainer"] = true
+			}
+		}
+	}
+	if level >= 0 {
+		g.hierarchy.Levels()[node] = level
+		node.Hierarchy = g.hierarchy
+		g.levels[strconv.Itoa(slot)] = level
+	}
+	g.nodes = append(g.nodes, node)
+	g.shapes = append(g.shapes, [3]any{slot, shape, cols})
+	g.rawNodes = append(g.rawNodes, map[string]any{
+		"id": id, "parent": parentID, "topLeft": *node.TopLeft, "width": w, "height": h,
+		"fixed": false, "isContainer": false, "table": shape == "Table", "forceHierarchy": false,
+		"active": true, "ownsGraph": true, "nears": []int{},
+	})
+	return node
+}
+
+func (g *ferriguraRankFixture) addEdge(from, to *layoutgraph.Node) {
+	edge := g.g.Connect(from, to)
+	edge.ID = int64(len(g.rawEdges) + 100)
+	g.rawEdges = append(g.rawEdges, map[string]any{"id": edge.ID, "from": from.ID, "to": to.ID, "arrows": [2]string{}})
+}
+
+func (g *ferriguraRankFixture) setLoopOffsets(slot int, offsets [4]float64) {
+	g.loops = append(g.loops, [2]any{slot, offsets})
+	g.nodes[slot].LoopOffsets = map[geo.Orientation]float64{
+		geo.Left: offsets[0], geo.Top: offsets[1], geo.Right: offsets[2], geo.Bottom: offsets[3],
+	}
+}
+
+func ferriguraRankBits(x, y float64) [2]string {
+	return [2]string{fmt.Sprintf("%016x", math.Float64bits(x)), fmt.Sprintf("%016x", math.Float64bits(y))}
+}
+
+func (g *ferriguraRankFixture) capture(t *testing.T, name string, limit *uint64) uint64 {
+	t.Helper()
+	limits := defaultOVGBuildLimits()
+	if limit != nil {
+		limits.work = *limit
+	}
+	guard, err := newOVGBuildGuard(context.Background(), limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ovg, err := newOVGForHierarchy(g.g, g.hierarchy, guard)
+	trace := map[string]any{"status": "ok"}
+	if errors.Is(err, errOVGResourceLimit) {
+		trace["status"] = "limit"
+	} else if err != nil {
+		t.Fatal(err)
+	} else {
+		points := make([]any, 0, len(ovg.Nodes))
+		index := make(map[*OVGNode]int, len(ovg.Nodes))
+		for i, point := range ovg.Nodes {
+			if ovg.OccupiedPoints[*point.Point] != point {
+				t.Fatalf("%s: occupied point %v is stale", name, point.Point)
+			}
+			index[point] = i
+			owners := make([][3]any, 0, len(point.portOwnersByNode))
+			for owner, metadata := range point.portOwnersByNode {
+				var sides uint8
+				for i, orientation := range []geo.Orientation{geo.Top, geo.Left, geo.Bottom, geo.Right} {
+					if metadata.directions.has(orientation) {
+						sides |= 1 << i
+					}
+				}
+				owners = append(owners, [3]any{owner.ID, sides, metadata.isCenterPort})
+			}
+			sort.Slice(owners, func(i, j int) bool { return owners[i][0].(int64) < owners[j][0].(int64) })
+			points = append(points, [2]any{ferriguraRankBits(point.X, point.Y), owners})
+		}
+		ports := make([][2]any, 0, len(ovg.Ports))
+		for body, row := range ovg.Ports {
+			slots := make([]int, 0, len(row))
+			for _, port := range row {
+				slots = append(slots, index[port])
+			}
+			ports = append(ports, [2]any{body.ID, slots})
+		}
+		sort.Slice(ports, func(i, j int) bool { return ports[i][0].(int64) < ports[j][0].(int64) })
+		trace["points"], trace["ports"] = points, ports
+	}
+
+	restored := make([][2][2]string, 0, len(g.nodes))
+	for _, body := range g.nodes {
+		restored = append(restored, [2][2]string{ferriguraRankBits(body.TopLeft.X, body.TopLeft.Y), ferriguraRankBits(body.Width, body.Height)})
+	}
+	containers := [][2]any{}
+	for parent, children := range g.g.Containers {
+		var parentID any
+		if parent != nil {
+			parentID = parent.ID
+		}
+		ids := make([]int64, 0, len(children))
+		for _, child := range children {
+			ids = append(ids, child.ID)
+		}
+		containers = append(containers, [2]any{parentID, ids})
+	}
+	graph := map[string]any{"nodes": g.rawNodes, "edges": g.rawEdges, "containers": containers, "sequences": []any{}, "rootHierarchy": false, "extractOnly": false}
+	input := map[string]any{"graph": graph, "levels": g.levels, "directions": g.directions, "shapes": g.shapes, "loops": g.loops, "limit": limit}
+	expected := map[string]any{"trace": trace, "restored": restored, "work": [4]uint64{guard.candidates, guard.nodes, guard.edges, guard.work}}
+	data, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_OVG_HIERARCHY_BUILD " + string(data))
+	return guard.work
+}
+
+func TestFerriguraSourceOvgHierarchyBuild(t *testing.T) {
+	for _, direction := range []geo.Orientation{geo.NONE, geo.Top, geo.Bottom, geo.Left, geo.Right} {
+		for _, rankTable := range []bool{false, true} {
+			g := ferriguraRankGraph(direction)
+			x, y := 0., 238.
+			if direction.IsHorizontal() || rankTable {
+				x, y = y, x
+			}
+			startX, startY, boxX, boxY := 0., 0., x, y
+			if direction == geo.Left || direction == geo.Top {
+				startX, boxX = boxX, startX
+				startY, boxY = boxY, startY
+			}
+			outerShape := "Square"
+			if rankTable {
+				outerShape = "Table"
+			}
+			start := g.node(2, startX, startY, 56.5, 40.5, nil, 2, outerShape, 3, true)
+			frame := g.node(3, boxX, boxY, 57.25, 46.75, nil, 7, "Square", 0, true)
+			child := g.node(-7, boxX+10.125, boxY+10.25, 22.5, 15.75, frame, 7, "Table", 1, true)
+			peer := g.node(11, boxX+100.25, boxY+110.5, 31.5, 15.75, nil, 7, "Diamond", 0, true)
+			foreign := g.node(21, 75.25, 64.625, 21.75, 35.25, nil, -1, "Square", 0, true)
+			g.addEdge(start, child)
+			g.addEdge(start, peer)
+			g.addEdge(child, foreign)
+			g.addEdge(peer, peer)
+			g.setLoopOffsets(0, [4]float64{3.5, 2.25, 1.125, 0.625})
+			g.setLoopOffsets(3, [4]float64{0.5, 1.125, 3.875, 4.5})
+			g.capture(t, fmt.Sprintf("%d ranked table %v", direction, rankTable), nil)
+		}
+	}
+
+	for _, direction := range []geo.Orientation{geo.Top, geo.Left} {
+		g := ferriguraRankGraph(direction)
+		g.node(1, 0, 0, 100, 100, nil, 0, "Square", 0, false)
+		g.node(2, 100, 0, 100, 100, nil, 0, "Square", 0, false)
+		name := direction.ToString() + " shared ports"
+		baseline := g.capture(t, name, nil)
+		limit := baseline / 2
+		g.capture(t, name+" limited", &limit)
+	}
+	g := ferriguraRankGraph(geo.Bottom)
+	top := g.node(1, 0, 0, 80, 60, nil, 0, "Square", 0, false)
+	bottom := g.node(2, 0, 160, 80, 60, nil, 1, "Square", 0, false)
+	g.addEdge(top, bottom)
+	baseline := g.capture(t, "work baseline", nil)
+	limit := baseline / 2
+	g.capture(t, "work half", &limit)
+}

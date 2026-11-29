@@ -1630,6 +1630,12 @@
   "internal/routing/ovg_node_test.go#TestPortDirectionsForObstacleWithoutOwnerAreUnrestricted": [
     "ovg_seed::flat_search::tests::obstacle_without_port_ownership_has_no_direction_restriction"
   ],
+  "internal/routing/ovg_resource_test.go#TestOVGHierarchyWorkLimitStopsAfterRealConstruction": [
+    "layout_graph::source_views::route_stage::ovg::hierarchy::build_tests::hierarchy_ovg_work_limit_stops_after_real_construction"
+  ],
+  "internal/routing/ovg_scopes_test.go#TestHierarchyLanesUseOuterRankDirection": [
+    "layout_graph::source_views::route_stage::ovg::hierarchy::build_tests::hierarchy_ovg_lanes_use_outer_rank_direction"
+  ],
   "internal/routing/ovg_test.go#TestAddNode": [
     "ovg_seed::upstream_tests::visibility_port_insertion_reuses_the_first_exact_coordinate"
   ],
@@ -1642,6 +1648,9 @@
   ],
   "internal/routing/ovg_test.go#TestOVGJSONRoundTripPreservesFractionalCoordinates": [
     "ovg_seed::upstream_tests::visibility_json_preserves_distinct_fractional_coordinates_in_one_integer_bucket"
+  ],
+  "internal/routing/ovg_test.go#TestHierarchyMirrorTransformsSharedPortsOnce": [
+    "layout_graph::source_views::route_stage::ovg::hierarchy::build_tests::hierarchy_ovg_mirror_transforms_shared_ports_once"
   ],
   "internal/routing/ovg_test.go#TestRemoveIsolatedNodes": [
     "layout_graph::source_views::route_stage::ovg::post_sweep::tests::source_ovg_remove_isolated_nodes_keeps_connected_vertices_in_order",

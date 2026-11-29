@@ -3,14 +3,16 @@
 
 use std::collections::{HashMap, hash_map::Entry};
 
-use super::{SourceOvgBuild, SourceRouteGuard};
+use super::{SourceOvgBuild, SourceRouteGuard, ports::SourceOvg};
 use crate::Error;
 use crate::layout_graph::source_views::{GraphArena, HierarchyId, ViewId};
 
 const OVG_PADDING: f64 = 20.0;
 const MAX_SEARCH_WORK: f64 = 120_000_000.0;
 
+mod build;
 pub(crate) mod proof;
+mod ranks;
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub(crate) enum RoutingHierarchy {
@@ -144,3 +146,6 @@ impl GraphArena {
         Ok(2.0 * points * heap_levels * edge_count as f64 <= MAX_SEARCH_WORK)
     }
 }
+
+#[cfg(test)]
+mod build_tests;

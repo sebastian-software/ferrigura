@@ -102,7 +102,7 @@ impl SourceOvg {
         Ok(points)
     }
 
-    fn ports_by_side(
+    pub(super) fn ports_by_side(
         &self,
         node: usize,
         side: u8,
