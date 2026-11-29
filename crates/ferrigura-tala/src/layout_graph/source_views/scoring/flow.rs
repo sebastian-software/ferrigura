@@ -4,6 +4,7 @@
 use super::prepare::{PreparedIncident, PreparedNodeScore};
 use super::{GraphArena, source_mul_add};
 use crate::Point;
+use crate::layout_graph::geometry::source_hypot;
 use crate::layout_graph::geometry::{go_max, go_min};
 
 pub(super) mod proof;
@@ -59,7 +60,7 @@ impl GraphArena {
             }
             let x = center.x - anchor.x;
             let y = center.y - anchor.y;
-            let length = ray_length(x, y);
+            let length = source_hypot(x, y);
             if length != 0.0 {
                 rays[count] = Ray {
                     adjacent: peer,
@@ -135,22 +136,6 @@ fn angular_cost(rays: &[Ray]) -> f64 {
         cost += branch_sum / f64::from(branches);
     }
     cost
-}
-
-fn ray_length(x: f64, y: f64) -> f64 {
-    let (x, y) = (x.abs(), y.abs());
-    if x.is_infinite() || y.is_infinite() {
-        return f64::INFINITY;
-    }
-    if x.is_nan() || y.is_nan() {
-        return f64::NAN;
-    }
-    let (major, minor) = if x < y { (y, x) } else { (x, y) };
-    if major == 0.0 {
-        return 0.0;
-    }
-    let ratio = minor / major;
-    major * source_mul_add(ratio, ratio, 1.0).sqrt()
 }
 
 #[cfg(test)]

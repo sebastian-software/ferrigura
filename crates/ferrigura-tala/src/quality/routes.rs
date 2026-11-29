@@ -41,7 +41,7 @@ pub(super) fn crossings(
     Ok((scored, interior))
 }
 
-pub(super) fn classify_crossing(a: Point, b: Point, c: Point, d: Point) -> (bool, bool) {
+pub(crate) fn classify_crossing(a: Point, b: Point, c: Point, d: Point) -> (bool, bool) {
     let abc = score_orientation(a, b, c);
     let abd = score_orientation(a, b, d);
     if equal_signs(abc, abd) {

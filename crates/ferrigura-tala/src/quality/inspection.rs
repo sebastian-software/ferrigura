@@ -227,7 +227,7 @@ fn endpoint_ancestor(
         || is_descendant(graph, edge.target, node, work)?)
 }
 
-pub(super) fn enters(bounds: Box, a: Point, b: Point) -> bool {
+pub(crate) fn enters(bounds: Box, a: Point, b: Point) -> bool {
     if bounds.width <= 0.0 || bounds.height <= 0.0 || a == b {
         return false;
     }

@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package quality
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+type sourceInspectPoll struct {
+	context.Context
+	stop, polls int
+}
+
+func (p *sourceInspectPoll) Err() error {
+	p.polls++
+	if p.stop > 0 && p.polls >= p.stop {
+		return context.Canceled
+	}
+	return p.Context.Err()
+}
+
+func sourceInspectFixture(mode string) *layoutgraph.Graph {
+	g := layoutgraph.NewGraph()
+	if mode == "empty" {
+		return g
+	}
+	a := g.AddNode(layoutgraph.NewNode(1, 20, 20))
+	a.TopLeft = geo.NewPoint(0, 0)
+	b := g.AddNode(layoutgraph.NewNode(2, 20, 20))
+	b.TopLeft = geo.NewPoint(100, 0)
+	wall := g.AddNode(layoutgraph.NewNode(3, 20, 20))
+	wall.TopLeft = geo.NewPoint(50, 30)
+	for index := range 2 {
+		e := g.Connect(a, b)
+		e.ID = layoutgraph.EntityID(index + 4)
+		e.Points = geo.Route{geo.NewPoint(10, 20), geo.NewPoint(10, 40), geo.NewPoint(110, 40), geo.NewPoint(110, 20)}
+		e.Label = &layoutgraph.Label{Text: "relationship", Position: label.UnlockedMiddle, Width: 40, Height: 10}
+		e.LabelPercentage = 0.5
+	}
+	switch mode {
+	case "decorated":
+		wall.SetShape(shape.HEXAGON_TYPE)
+		wall.Is3D = true
+		wall.Icon = &layoutgraph.Icon{Position: label.OutsideBottomCenter}
+		a.Label = &layoutgraph.Label{Text: "A", Position: label.OutsideRightMiddle, Width: 38.5, Height: 18.25}
+		g.Edges[0].SourceArrowheadLabel = &layoutgraph.Label{Text: "from", Width: 22.5, Height: 12.25}
+		g.Edges[0].TargetArrowheadLabel = &layoutgraph.Label{Text: "to", Width: 18.75, Height: 12.25}
+		g.Edges[0].SourceArrowhead = layoutgraph.TriangleArrowhead
+		g.Edges[0].ReversedForLayout = true
+		g.Edges[0].Style.StrokeWidth = &layoutgraph.StyleScalar{Value: "5"}
+		g.Edges[1].Points = geo.Route{geo.NewPoint(16.375, 15.125), geo.NewPoint(65.375, 56.5), geo.NewPoint(106.875, 9.75)}
+	case "curve":
+		g.Edges[0].Points = geo.Route{geo.NewPoint(10, 12), geo.NewPoint(25.125, 4), geo.NewPoint(34.75, 45.25), geo.NewPoint(106, 12)}
+		g.Edges[0].IsCurve = true
+	case "invisible":
+		wall.IsInvisible = true
+		a.Width, a.Height = 80, 7
+		g.Edges[1].IsInvisible = true
+	case "container":
+		frame := layoutgraph.NewNode(6, 170, 120)
+		frame.TopLeft = geo.NewPoint(-16, -20)
+		g.AddNode(frame)
+		for _, child := range []*layoutgraph.Node{a, b, wall} {
+			g.AddNodeToContainer(frame, child)
+		}
+		frame.Label = &layoutgraph.Label{Text: "frame", Position: label.InsideTopCenter, Width: 37.5, Height: 13.25}
+		b.Icon = &layoutgraph.Icon{Position: label.OutsideBottomCenter}
+	case "unrouted":
+		g.Edges[0].Points, g.Edges[1].Points = nil, nil
+	case "short":
+		g.Edges[0].Points = g.Edges[0].Points[:1]
+	case "unplaced":
+		wall.TopLeft = nil
+	}
+	return g
+}
+
+func observeSourceInspect(t *testing.T, name string, graph *layoutgraph.Graph, limit int64, stop int) {
+	t.Helper()
+	fixture := labeling.SourceLabelFixture(graph, limit, stop)
+	ctx := &sourceInspectPoll{Context: context.Background(), stop: stop}
+	metrics, used, err := inspectWithLimit(ctx, graph, limit)
+	status := "ok"
+	var counts, floats any
+	if err == nil {
+		counts = [4]int64{metrics.NodeOverlaps, metrics.RouteObstructions, metrics.TextOcclusions, metrics.InteriorCrossings}
+		bits := func(val float64) string { return fmt.Sprintf("%016x", math.Float64bits(val)) }
+		floats = [3]string{bits(metrics.Crossings), bits(metrics.Detour), bits(metrics.RouteLength)}
+	} else if errors.Is(err, context.Canceled) {
+		status = "cancelled"
+	} else if strings.Contains(err.Error(), "work exceeds limit") {
+		status = "limit"
+	} else {
+		status = "invalid"
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name": name, "input": map[string]any{"fixture": fixture, "limit": limit, "cancelAt": stop},
+		"expected": map[string]any{"status": status, "counts": counts, "metrics": floats, "used": used, "polls": ctx.polls},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_INSPECT %s\n", packet)
+}
+
+func TestPilotSourceInspect(t *testing.T) {
+	for _, mode := range []string{"empty", "repair", "decorated", "curve", "invisible", "container", "unrouted", "short", "unplaced"} {
+		observeSourceInspect(t, mode, sourceInspectFixture(mode), maxEvaluationWorkUnits, 0)
+	}
+	for _, limit := range []int64{0, 1, 4, 9, 16, 25, 40, 63, 64, 65, 80, 95, 127, 128, 129, 180, 255, 256, 257, 320, 400, 700, 1500} {
+		observeSourceInspect(t, fmt.Sprintf("limit-%d", limit), sourceInspectFixture("decorated"), limit, 0)
+	}
+	for poll := 1; poll <= 32; poll++ {
+		observeSourceInspect(t, fmt.Sprintf("cancel-%d", poll), sourceInspectFixture("decorated"), maxEvaluationWorkUnits, poll)
+	}
+}

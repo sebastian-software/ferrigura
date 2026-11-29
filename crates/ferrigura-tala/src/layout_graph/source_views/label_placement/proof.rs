@@ -55,6 +55,12 @@ struct EdgeLabels {
     reversed: bool,
     stroke: Option<i32>,
     terminals: [Option<[f64; 2]>; 2],
+    #[serde(default)]
+    invisible: bool,
+    #[serde(default)]
+    curve: bool,
+    #[serde(default)]
+    columns: [Option<usize>; 2],
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -90,113 +96,130 @@ pub fn source_place_label_checkpoints(
     serde_json::to_value(results).map_err(|_| Error::InvalidGraph)
 }
 
-fn observe(input: SourcePlaceLabelScenario) -> Result<Observation, Error> {
-    let mut arena = source_fixture(&input.graph)?;
-    let view = arena.root();
-    if input.nodes.len() != arena.ordered_graph.nodes.len()
-        || input.edges.len() != arena.ordered_graph.edges.len()
-    {
-        return Err(Error::InvalidGraph);
-    }
-    for (slot, decorations) in input.nodes.into_iter().enumerate() {
-        let node = &mut arena.ordered_graph.nodes[slot];
-        node.label = decorations.caption.map(|(_, [width, height], _)| Label {
-            text: "node".to_owned(),
-            width,
-            height,
-        });
-        node.packing_decoration.label_position_fixed =
-            decorations.caption.is_some_and(|(_, _, fixed)| fixed);
-        node.packing_decoration.icon_position_fixed =
-            decorations.icon.is_some_and(|(_, fixed)| fixed);
-        let shape = D2ShapeKind::from_type_name(&decorations.shape).ok_or(Error::InvalidGraph)?;
-        arena.node_state[slot].source_shape = Some(shape);
-        arena.node_state[slot].invisible = decorations.invisible;
-        arena.node_state[slot].is_cluster_vessel = decorations.is_cluster_vessel;
-        arena.node_state[slot].loop_offsets = decorations.loop_offsets;
-        [
-            node.packing_decoration.is_3d,
-            node.packing_decoration.is_multiple,
-        ] = decorations.modifiers;
-        arena.set_decoration_positions(
-            slot,
-            decorations.caption.map(|(position, _, _)| position),
-            decorations.icon.map(|(position, _)| position),
-        );
-    }
-    for (slot, decorations) in input.edges.into_iter().enumerate() {
-        let edge = &mut arena.ordered_graph.edges[slot];
-        edge.reversed_for_layout = decorations.reversed;
-        if let Some(label) = decorations.caption {
-            edge.label = Some(Label {
-                text: "edge".to_owned(),
-                width: label.width,
-                height: label.height,
-            });
+impl SourcePlaceLabelScenario {
+    pub(in crate::layout_graph::source_views) fn arena(self) -> Result<GraphArena, Error> {
+        let mut arena = source_fixture(&self.graph)?;
+        let view = arena.root();
+        if self.nodes.len() != arena.ordered_graph.nodes.len()
+            || self.edges.len() != arena.ordered_graph.edges.len()
+        {
+            return Err(Error::InvalidGraph);
         }
-        if let Some(label) = decorations.caption {
-            arena.edge_labels.insert(
+        for (slot, decorations) in self.nodes.into_iter().enumerate() {
+            let node = &mut arena.ordered_graph.nodes[slot];
+            node.label = decorations.caption.map(|(_, [width, height], _)| Label {
+                text: "node".to_owned(),
+                width,
+                height,
+            });
+            node.packing_decoration.label_position_fixed =
+                decorations.caption.is_some_and(|(_, _, fixed)| fixed);
+            node.packing_decoration.icon_position_fixed =
+                decorations.icon.is_some_and(|(_, fixed)| fixed);
+            let shape =
+                D2ShapeKind::from_type_name(&decorations.shape).ok_or(Error::InvalidGraph)?;
+            arena.node_state[slot].source_shape = Some(shape);
+            arena.node_state[slot].invisible = decorations.invisible;
+            arena.node_state[slot].is_cluster_vessel = decorations.is_cluster_vessel;
+            arena.node_state[slot].loop_offsets = decorations.loop_offsets;
+            [
+                node.packing_decoration.is_3d,
+                node.packing_decoration.is_multiple,
+            ] = decorations.modifiers;
+            arena.set_decoration_positions(
                 slot,
-                EdgeLabelState {
-                    anchor: label.anchor,
-                    percentage: label.percentage,
-                    fixed: decorations.fixed,
+                decorations.caption.map(|(position, _, _)| position),
+                decorations.icon.map(|(position, _)| position),
+            );
+        }
+        for (slot, decorations) in self.edges.into_iter().enumerate() {
+            let edge = &mut arena.ordered_graph.edges[slot];
+            edge.reversed_for_layout = decorations.reversed;
+            edge.is_curve = decorations.curve;
+            if decorations.invisible {
+                arena.sequence_edge_facts.entry(slot).or_default().invisible = true;
+            }
+            if decorations.columns.iter().any(Option::is_some) {
+                arena.edge_columns.insert(slot, decorations.columns);
+            }
+            if let Some(label) = decorations.caption {
+                edge.label = Some(Label {
+                    text: "edge".to_owned(),
+                    width: label.width,
+                    height: label.height,
+                });
+            }
+            if let Some(label) = decorations.caption {
+                arena.edge_labels.insert(
+                    slot,
+                    EdgeLabelState {
+                        anchor: label.anchor,
+                        percentage: label.percentage,
+                        fixed: decorations.fixed,
+                    },
+                );
+            }
+            arena.edge_endpoint_labels.insert(
+                slot,
+                EdgeEndpointLabels {
+                    size: decorations.terminals,
+                    text_bytes: [0; 2],
+                    stroke_width: decorations.stroke,
                 },
             );
         }
-        arena.edge_endpoint_labels.insert(
-            slot,
-            EdgeEndpointLabels {
-                size: decorations.terminals,
-                text_bytes: [0; 2],
-                stroke_width: decorations.stroke,
-            },
-        );
-    }
-    for (vessel, members) in input.clusters {
-        let slot = |id| {
+        for (vessel, members) in self.clusters {
+            let slot = |id| {
+                arena
+                    .ordered_graph
+                    .nodes
+                    .iter()
+                    .position(|node| node.id == id)
+                    .ok_or(Error::InvalidGraph)
+            };
+            let vessel = slot(vessel)?;
+            let members = members
+                .into_iter()
+                .map(slot)
+                .collect::<Result<Vec<_>, _>>()?;
+            let cluster = crate::layout_graph::source_views::ClusterId(arena.cluster_records.len());
+            for &member in &members {
+                arena.node_state[member].cluster = Some(cluster);
+            }
             arena
-                .ordered_graph
-                .nodes
-                .iter()
-                .position(|node| node.id == id)
-                .ok_or(Error::InvalidGraph)
-        };
-        let vessel = slot(vessel)?;
-        let members = members
-            .into_iter()
-            .map(slot)
-            .collect::<Result<Vec<_>, _>>()?;
-        let cluster = crate::layout_graph::source_views::ClusterId(arena.cluster_records.len());
-        for &member in &members {
-            arena.node_state[member].cluster = Some(cluster);
+                .cluster_records
+                .push(crate::layout_graph::source_views::ClusterView {
+                    vessel: Some(vessel),
+                    owner: Some(view),
+                    nodes: members,
+                    ..Default::default()
+                });
+            arena.clusters_mut(view).insert(vessel, cluster);
         }
-        arena
-            .cluster_records
-            .push(crate::layout_graph::source_views::ClusterView {
-                vessel: Some(vessel),
-                owner: Some(view),
-                nodes: members,
-                ..Default::default()
-            });
-        arena.clusters_mut(view).insert(vessel, cluster);
+        Ok(arena)
     }
+}
+
+fn observe(input: SourcePlaceLabelScenario) -> Result<Observation, Error> {
+    let (cancel_at, full, limit, routed) = (input.cancel_at, input.full, input.limit, input.routed);
+    let mut arena = input.arena()?;
+    let view = arena.root();
     let polls = Cell::new(0);
     let check = || {
         let count = polls.get() + 1;
         polls.set(count);
-        (input.cancel_at > 0 && count >= input.cancel_at).then_some(CancelReason::Cancelled)
+        (cancel_at > 0 && count >= cancel_at).then_some(CancelReason::Cancelled)
     };
     let cancellation = Cancellation::Poll(&check);
     let mut used = None;
     let mut preflight_polls = 0;
     let mut obstacles = None;
     let bits = |value: f64| format!("{:016x}", value.to_bits());
-    let stage = if input.full {
+    let stage = if full {
         arena.source_place_labels_observed(
             view,
             cancellation,
-            input.limit.unwrap_or(MAX_WORK),
+            limit.unwrap_or(MAX_WORK),
             |boundary| match boundary {
                 LabelBoundary::Preflight => preflight_polls = polls.get(),
                 LabelBoundary::Work(work) => used = Some(work),
@@ -205,8 +228,7 @@ fn observe(input: SourcePlaceLabelScenario) -> Result<Observation, Error> {
     } else {
         (|| {
             arena.validate_source_positioned_selection(view, &[], STAGE, cancellation)?;
-            let mut work =
-                LabelWork::for_stage(cancellation, STAGE, input.limit.unwrap_or(MAX_WORK))?;
+            let mut work = LabelWork::for_stage(cancellation, STAGE, limit.unwrap_or(MAX_WORK))?;
             let mut transaction = LabelJournal::new(&mut arena, view);
             let result = nodes::place_nodes(transaction.arena, view, &mut work);
             used = Some(work.used());
@@ -229,7 +251,7 @@ fn observe(input: SourcePlaceLabelScenario) -> Result<Observation, Error> {
     Ok(Observation {
         status,
         used,
-        polls: if input.routed {
+        polls: if routed {
             polls.get() - preflight_polls
         } else {
             polls.get()

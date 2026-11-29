@@ -95,7 +95,7 @@ func labelStageInventory(graph *layoutgraph.Graph) ([]*layoutgraph.Node, map[*la
 	return nodes, active, clusters
 }
 
-func liveLabelStageInput(graph *layoutgraph.Graph, limit int64, cancel int) map[string]any {
+func SourceLabelFixture(graph *layoutgraph.Graph, limit int64, cancel int) map[string]any {
 	nodes := []map[string]any{}
 	decoratedNodes := []map[string]any{}
 	edges := []map[string]any{}
@@ -160,6 +160,8 @@ func liveLabelStageInput(graph *layoutgraph.Graph, limit int64, cancel int) map[
 		decoratedEdges = append(decoratedEdges, map[string]any{
 			"caption": caption, "fixed": edge.Label != nil && edge.Label.PositionFixed(),
 			"reversed": edge.ReversedForLayout, "stroke": stroke, "terminals": terminal,
+			"curve": edge.IsCurve, "invisible": edge.IsInvisible,
+			"columns": [2]*int{edge.FromTableColumnIndex, edge.ToTableColumnIndex},
 		})
 	}
 	containers := [][2]any{}
@@ -184,7 +186,7 @@ func liveLabelStageInput(graph *layoutgraph.Graph, limit int64, cancel int) map[
 }
 
 func ObserveSourcePlaceLabels(name string, graph *layoutgraph.Graph, limit int64, cancel int, full bool) ([]byte, error) {
-	fixture := liveLabelStageInput(graph, limit, cancel)
+	fixture := SourceLabelFixture(graph, limit, cancel)
 	fixture["full"] = full
 	routed := strings.HasPrefix(name, "routed-")
 	fixture["routed"] = routed

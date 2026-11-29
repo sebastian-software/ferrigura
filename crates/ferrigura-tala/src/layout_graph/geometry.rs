@@ -336,3 +336,25 @@ pub(crate) fn go_max(a: f64, b: f64) -> f64 {
 
 #[cfg(test)]
 mod tests;
+
+// Go math.Hypot uses a scaled norm and fuses the sum on arm64.
+pub(crate) fn source_hypot(x: f64, y: f64) -> f64 {
+    let (x, y) = (x.abs(), y.abs());
+    if x.is_infinite() || y.is_infinite() {
+        return f64::INFINITY;
+    }
+    if x.is_nan() || y.is_nan() {
+        return f64::NAN;
+    }
+    let (major, minor) = if x < y { (y, x) } else { (x, y) };
+    if major == 0.0 {
+        return 0.0;
+    }
+    let ratio = minor / major;
+    let squared = if cfg!(target_arch = "aarch64") {
+        ratio.mul_add(ratio, 1.0)
+    } else {
+        1.0 + ratio * ratio
+    };
+    major * squared.sqrt()
+}
