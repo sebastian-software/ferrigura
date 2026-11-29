@@ -168,7 +168,7 @@ jobs:
           node tools/tala-pilot/check-source-routed-packing.mjs .tala-reference "$probe" >/dev/null
           diff -u tools/tala-pilot/fixtures/source-binpack-ordering.txt \
             <(node tools/tala-pilot/check-source-binpack-ordering.mjs .tala-reference)
-      - name: Compare native routing through straight fallback from measured Ferrigura inputs with Go
+      - name: Compare native routing through cluster branching from measured Ferrigura inputs with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
           GOTOOLCHAIN: local
@@ -177,6 +177,8 @@ jobs:
           node tools/tala-pilot/check-source-first-edge-routing.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-first-edge-routing.mjs --through-straight-fallback \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-first-edge-routing.mjs --through-cluster-branching \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare source positioned label placement and repair with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}

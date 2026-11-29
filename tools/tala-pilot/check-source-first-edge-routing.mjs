@@ -12,12 +12,14 @@ const { positionals: [checkout, native], values } = parseArgs({
   options: {
     'allow-pending-native-routing': { type: 'boolean' },
     'through-straight-fallback': { type: 'boolean' },
+    'through-cluster-branching': { type: 'boolean' },
     fixture: { type: 'string', multiple: true },
   },
 });
 assert(checkout && native, 'Pass the pinned D2 checkout and the native probe.');
-const throughStraightFallback = values['through-straight-fallback'] ?? false;
-const finalBoundary = throughStraightFallback ? 'straightFallback' : 'after';
+const through = values['through-cluster-branching'] ? 'FixClusterEdgeBranching'
+  : values['through-straight-fallback'] ? 'StraightEdgesFallback' : null;
+const finalBoundary = through ?? 'after';
 const root = resolve(checkout);
 const options = { cwd: root, encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000 };
 assert.equal(execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], options), '',
@@ -66,7 +68,7 @@ try {
       try {
         const expected = observeReference(reference, input, seed);
         const actual = JSON.parse(execFileSync(resolve(native), ['--source-first-edge-routing'], {
-          ...options, input: JSON.stringify({ graph: input, seed, throughStraightFallback }),
+          ...options, input: JSON.stringify({ graph: input, seed, through }),
         }));
         assert.deepEqual(actual.before, expected.before, `${name}/${seed}: Rescale geometry`);
         if (actual.status === 'pendingNativeRouting') {
@@ -94,7 +96,7 @@ for (const { name, seed, status, detail } of results) {
 }
 const exact = results.filter(({ status }) => status === 'routed').length;
 const pending = results.filter(({ status }) => status === 'pending-native-routing').length;
-const phase = throughStraightFallback ? 'routes through StraightEdgesFallback' : 'first routes';
+const phase = through ? `routes through ${through}` : 'first routes';
 console.log(`${exact}/${results.length} exact ${phase}, ${pending} exact Rescale with native routing pending.`);
 if (exact + (values['allow-pending-native-routing'] ? pending : 0) !== results.length) {
   process.exitCode = 1;
@@ -110,7 +112,7 @@ function observeReference(binary, graph, seed) {
     env: {
       ...process.env,
       TALA_PILOT_FIRST_EDGE_ROUTING: '1',
-      TALA_PILOT_STRAIGHT_FALLBACK: throughStraightFallback ? '1' : '0',
+      TALA_PILOT_ROUTING_THROUGH: through ?? '',
     },
   });
   assert.ifError(open.error);
@@ -127,8 +129,8 @@ function observeReference(binary, graph, seed) {
       selections.push(JSON.parse(line.slice(selectionPrefix.length)));
     }
   }
-  assert.deepEqual(state.map(({ boundary }) => boundary), throughStraightFallback
-    ? ['before', 'after', 'straightFallback'] : ['before', 'after']);
+  assert.deepEqual(state.map(({ boundary }) => boundary), through
+    ? ['before', 'after', through] : ['before', 'after']);
   assert(selections.length > 0, 'No real connected subgraph was routed by the Go seed.');
   for (const edge of state[1].geometry.edges) {
     assert(edge.ports && edge.points.length >= 2, `Go's first EdgeRouting left edge ${edge.id} unrouted.`);

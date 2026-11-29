@@ -15,7 +15,13 @@ pub struct FirstRoutingScenario {
     graph: Graph,
     seed: i64,
     #[serde(default)]
-    through_straight_fallback: bool,
+    through: Option<RoutingProofStage>,
+}
+
+#[derive(Deserialize)]
+enum RoutingProofStage {
+    StraightEdgesFallback,
+    FixClusterEdgeBranching,
 }
 
 #[derive(Serialize)]
@@ -115,10 +121,10 @@ pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Seri
         input.seed,
     );
     routed.routing_selections = Some(Vec::new());
-    let boundary = if input.through_straight_fallback {
-        Stage::StraightEdgesFallback
-    } else {
-        Stage::EdgeRouting
+    let boundary = match input.through {
+        None => Stage::EdgeRouting,
+        Some(RoutingProofStage::StraightEdgesFallback) => Stage::StraightEdgesFallback,
+        Some(RoutingProofStage::FixClusterEdgeBranching) => Stage::FixClusterEdgeBranching,
     };
     let (status, after) = match routed.run_through(boundary) {
         Ok(()) => ("routed", Some(geometry(&routed.arena))),

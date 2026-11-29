@@ -201,7 +201,7 @@ function traceFirstEdgeRouting(source) {
     anchor,
     hook + '\t\tif traceRoute { traceFirstEdgeRouting("before", p) }\n' +
       anchor + '\t\tif traceRoute { traceFirstEdgeRouting("after", p) }\n' +
-      '\t\tif stage.name == "StraightEdgesFallback" && os.Getenv("TALA_PILOT_STRAIGHT_FALLBACK") == "1" { traceFirstEdgeRouting("straightFallback", p) }\n',
+      '\t\tif stage.name == os.Getenv("TALA_PILOT_ROUTING_THROUGH") { traceFirstEdgeRouting(stage.name, p) }\n',
   );
 }
 
