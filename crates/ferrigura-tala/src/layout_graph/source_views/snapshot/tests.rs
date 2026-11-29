@@ -187,6 +187,7 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
     arena.edge_labels.insert(0, anchored);
     let endpoints = crate::layout_graph::source_views::EdgeEndpointLabels {
         size: [None, Some([25.125, 12.75])],
+        text_bytes: [0, 17],
         stroke_width: Some(4),
     };
     arena.edge_endpoint_labels.insert(0, endpoints);
@@ -519,6 +520,7 @@ fn source_geometry_snapshot_rolls_back_bodies_routes_and_policy_only() {
         arena.edge_columns.insert(0, [Some(2), None]);
         let labels = crate::layout_graph::source_views::EdgeEndpointLabels {
             size: [Some([12.0, 20.0]), None],
+            text_bytes: [0, 17],
             stroke_width: None,
         };
         arena.edge_endpoint_labels.insert(0, labels);

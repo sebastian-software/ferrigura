@@ -277,6 +277,7 @@ fn edge_box_includes_both_renderer_endpoint_labels() {
         0,
         EdgeEndpointLabels {
             size: [Some([30.0, 12.0]), Some([40.0, 14.0])],
+            text_bytes: [0; 2],
             stroke_width: None,
         },
     );

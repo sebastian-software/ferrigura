@@ -239,3 +239,31 @@ fn positioned_options_match_the_source_swap_and_transpose_defaults() {
     assert_eq!(SourceEdgeLengthOptions::POSITIONED.flags(), 5);
     assert!(SourceEdgeLengthOptions::POSITIONED.abductions.is_none());
 }
+
+#[test]
+fn source_endpoint_captions_follow_go_utf8_byte_threshold_through_cloning() {
+    use super::super::EdgeEndpointLabels;
+    type Row = (usize, usize, String, bool);
+    let rows: Vec<Row> = serde_json::from_str(include_str!("testdata/terminal-text.json")).unwrap();
+    for (case, endpoint, text, expected) in rows {
+        let mut graph = arena(2, &[[0, 1]]);
+        let root = graph.root();
+        let mut texts = [None; 2];
+        texts[endpoint] = Some(text.as_str());
+        let labels = EdgeEndpointLabels::from_authored([Some([23.0, 7.0]); 2], None, texts);
+        graph.edge_endpoint_labels.insert(0, labels);
+        assert_eq!(labels.has_large_caption(), expected, "{case}:{endpoint}");
+        let cloned = graph
+            .clone_source_view(root, Some(Cancellation::None))
+            .unwrap();
+        assert_eq!(
+            cloned.edge_endpoint_labels[&0].has_large_caption(),
+            expected,
+            "{case}:{endpoint}"
+        );
+    }
+    assert!(
+        !EdgeEndpointLabels::from_authored([Some([150.0, 75.0]); 2], None, [None; 2])
+            .has_large_caption()
+    );
+}

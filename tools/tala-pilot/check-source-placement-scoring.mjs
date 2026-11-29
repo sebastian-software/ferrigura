@@ -12,7 +12,7 @@ const oracle = new URL(
 const observed = await observeSourceTest(process.argv[2], {
   observer: 'trace-source-placement-scoring-test.go.txt',
   packageName: 'placementcost',
-  testPattern: '^Test(PilotSourcePlacementScor(eState|ingGeometry)|PilotSourcePrepareNodeEdgeLength|PilotSourceSizelessEdgeLength|PilotSourceColumnCrossings|ColumnCrossingCostCanceledDuringPairScan|CountLabeledEdgePairsMatchesMapCount|PlacementEdgeLengthStateMatchesHashFNV|GraphEdgeCrossings.*)$',
+  testPattern: '^Test(PilotSourcePlacementScor(eState|ingGeometry)|PilotSourcePrepareNodeEdgeLength|PilotSourceSizelessEdgeLength|PilotSourceColumnCrossings|PilotSourceEndpointCaptionByteLength|ColumnCrossingCostCanceledDuringPairScan|CountLabeledEdgePairsMatchesMapCount|PlacementEdgeLengthStateMatchesHashFNV|GraphEdgeCrossings.*)$',
 });
 const records = (name) => {
   const prefix = `TALA_SOURCE_SCORE_${name} `;
@@ -39,6 +39,13 @@ const columnsFixture = new URL(
   import.meta.url,
 );
 assert.deepEqual(columns, JSON.parse(await readFile(columnsFixture, 'utf8')));
+const terminalText = records('TERMINAL_TEXT').map((line) => JSON.parse(line));
+const terminalFixture = new URL(
+  '../../crates/ferrigura-tala/src/layout_graph/source_views/scoring/testdata/terminal-text.json',
+  import.meta.url,
+);
+assert.deepEqual(terminalText, JSON.parse(await readFile(terminalFixture, 'utf8')));
+console.log(`Go matched ${terminalText.length} terminal caption byte thresholds.`);
 console.log(`Go matched ${columns.length} positioned column-crossing trials.`);
 console.log(`Go matched ${sizeless.length} sizeless graph/subset scores and cache sequences.`);
 console.log(`Go matched ${preparation.length} exact scoring preparation trials.`);

@@ -430,3 +430,15 @@ func TestPilotSourceColumnCrossings(t *testing.T) {
 		fmt.Printf("TALA_SOURCE_SCORE_COLUMNS [%d,%q,%d,%q]\n", i, fmt.Sprintf("%016x", math.Float64bits(score)), counter.checks, fmt.Sprintf("%016x", digest))
 	}
 }
+
+func TestPilotSourceEndpointCaptionByteLength(t *testing.T) {
+	strings := []string{"", "3️⃣", "123", "1234", "é", "éé", "猫", "猫猫", "🦀", "aé", "a猫"}
+	for i, text := range strings {
+		for endpoint := 0; endpoint < 2; endpoint++ {
+			edges := [2]*layoutgraph.Label{}
+			edges[endpoint] = &layoutgraph.Label{Text: text, Width: 23, Height: 7}
+			e := &layoutgraph.Edge{SourceArrowheadLabel: edges[0], TargetArrowheadLabel: edges[1]}
+			fmt.Printf("TALA_SOURCE_SCORE_TERMINAL_TEXT [%d,%d,%q,%t]\n", i, endpoint, text, e.HasLargeArrowheadLabel())
+		}
+	}
+}

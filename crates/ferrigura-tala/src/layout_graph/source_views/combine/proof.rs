@@ -49,6 +49,8 @@ struct ScenarioEdge {
     arrowheads: Option<[String; 2]>,
     #[serde(default)]
     endpoint_labels: [Option<[f64; 2]>; 2],
+    #[serde(default)]
+    endpoint_label_text: [Option<String>; 2],
     stroke_width: Option<i32>,
     #[serde(default)]
     reversed_for_layout: bool,
@@ -288,13 +290,19 @@ impl CombineSubgraphScenario {
             if let Some(arrowheads) = &edge.arrowheads {
                 arena.edge_arrowheads.insert(slot, arrowheads.clone());
             }
-            if edge.stroke_width.is_some() || edge.endpoint_labels.iter().any(Option::is_some) {
+            if edge.stroke_width.is_some()
+                || edge.endpoint_labels.iter().any(Option::is_some)
+                || edge.endpoint_label_text.iter().any(Option::is_some)
+            {
                 arena.edge_endpoint_labels.insert(
                     slot,
-                    EdgeEndpointLabels {
-                        size: edge.endpoint_labels,
-                        stroke_width: edge.stroke_width,
-                    },
+                    EdgeEndpointLabels::from_authored(
+                        edge.endpoint_labels,
+                        edge.stroke_width,
+                        edge.endpoint_label_text
+                            .each_ref()
+                            .map(|text| text.as_deref()),
+                    ),
                 );
             }
             if let Some(label) = &edge.label {

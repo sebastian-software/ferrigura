@@ -152,6 +152,7 @@ pub(crate) struct EdgeLabelState {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct EdgeEndpointLabels {
     pub(crate) size: [Option<[f64; 2]>; 2],
+    pub(crate) text_bytes: [usize; 2],
     pub(crate) stroke_width: Option<i32>,
 }
 
@@ -160,6 +161,24 @@ pub(crate) struct RoutingCosts {
     pub(crate) crossing: f64,
     pub(crate) turn: f64,
     pub(crate) non_center_port: f64,
+}
+
+impl EdgeEndpointLabels {
+    pub(crate) fn from_authored(
+        size: [Option<[f64; 2]>; 2],
+        stroke_width: Option<i32>,
+        text: [Option<&str>; 2],
+    ) -> Self {
+        Self {
+            size,
+            text_bytes: text.map(|text| text.map_or(0, str::len)),
+            stroke_width,
+        }
+    }
+
+    pub(crate) fn has_large_caption(self) -> bool {
+        self.text_bytes.into_iter().any(|length| length > 3)
+    }
 }
 
 /// Go's map identities are shared independently. Replacing one map of a

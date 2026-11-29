@@ -690,6 +690,7 @@ fn construction_case(name: &str) -> GraphArena {
             edge,
             EdgeEndpointLabels {
                 size,
+                text_bytes: [0; 2],
                 stroke_width: None,
             },
         );
