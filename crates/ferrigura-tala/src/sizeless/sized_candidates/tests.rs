@@ -37,8 +37,54 @@ fn median_point_uses_the_neighbors_measured_centers() {
         50.0,
         0.0,
         &mut GoRand::new(1),
+        None,
     );
     assert_eq!(median, Point { x: 125.0, y: 125.0 });
+}
+
+#[test]
+fn sized_median_respects_source_fixed_origin_before_and_after_jitter() {
+    let nodes = [
+        node(1, 80.0, 120.0, 40.0),
+        node(2, 120.0, 120.0, 40.0),
+        node(3, 40.0, 40.0, 40.0),
+        node(4, 200.0, 200.0, 40.0),
+    ];
+    let origin = Some(Point { x: 71.0, y: 69.0 });
+    let search = CandidateSearch {
+        bodies: &nodes,
+        index: 1,
+        cell: 40.0,
+        gaps: &[Spacing::default(); 4],
+        minimizing_self: true,
+        fixed_origin: origin,
+    };
+    for (seed, expected, next) in [
+        (1, Point { x: 97.0, y: 170.0 }, 6_129_484_611_666_145_821),
+        (2, Point { x: 71.0, y: 69.0 }, 474_893_212_811_123_542),
+        (3, Point { x: 115.0, y: 124.0 }, 8_688_052_675_854_595_469),
+        (19, Point { x: 98.0, y: 174.0 }, 6_065_253_122_432_684_137),
+    ] {
+        let mut rng = GoRand::new(seed);
+        let median = neighbor_median(&nodes[1], &nodes, &mut [0, 2], 40.0, 2.0, &mut rng, origin);
+        assert_eq!(median, expected, "seed {seed}");
+        assert_eq!(rng.int63(), next, "seed {seed}");
+    }
+    let mut work = Work::new(MAX_OPTIMIZATION_WORK);
+    assert!(
+        search
+            .occupied(Point { x: 40.0, y: 280.0 }, &mut work)
+            .unwrap()
+    );
+    let points = search
+        .placement_points(Point { x: 71.0, y: 69.0 }, 3, &[0, 1, 2, 3], &mut work)
+        .unwrap();
+    assert!(!points.is_empty());
+    assert!(
+        points
+            .iter()
+            .all(|point| point.x >= 71.0 && point.y >= 69.0)
+    );
 }
 
 #[test]
@@ -50,6 +96,7 @@ fn visits_placements_touching_the_offset_point() {
         cell: 2.0,
         gaps: &[Spacing::default()],
         minimizing_self: true,
+        fixed_origin: None,
     };
     let mut candidates = Vec::new();
     search
@@ -73,6 +120,7 @@ fn cross_search<'a>(nodes: &'a [NodeGeometry], gaps: &'a [Spacing]) -> Candidate
         cell: 50.0,
         gaps: &gaps[..nodes.len()],
         minimizing_self: true,
+        fixed_origin: None,
     }
 }
 

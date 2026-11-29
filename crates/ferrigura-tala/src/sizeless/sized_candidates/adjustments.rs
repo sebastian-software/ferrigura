@@ -33,7 +33,10 @@ impl SizedOptimizer {
         for other in order {
             let own = &self.state.nodes[node];
             let theirs = &self.state.nodes[other];
-            if node == other || Bounds::from(own).distance_to(Bounds::from(theirs)) > self.cell {
+            if node == other
+                || !self.source_movable(other)
+                || Bounds::from(own).distance_to(Bounds::from(theirs)) > self.cell
+            {
                 continue;
             }
             if self.overlaps(node, self.position(other), Some(other), work)?
@@ -88,6 +91,7 @@ impl SizedOptimizer {
             cell: self.cell,
             gaps: &self.state.gaps[node],
             minimizing_self: true,
+            fixed_origin: self.fixed_origin,
         };
         search.overlaps(point, exception, work)
     }
@@ -108,6 +112,9 @@ impl SizedOptimizer {
         let Some((pivot, rotating)) = self.transpose_nodes(node, work)? else {
             return Ok(false);
         };
+        if rotating.iter().any(|&index| !self.source_movable(index)) {
+            return Ok(false);
+        }
         let original = self.state.nodes.clone();
         let mut best = None;
         let mut best_score = self.transpose_score(node, work)?;

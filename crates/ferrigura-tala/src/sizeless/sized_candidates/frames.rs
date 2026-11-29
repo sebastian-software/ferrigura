@@ -11,6 +11,7 @@ use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 use super::super::{ClusterLink, FrameDescendant};
 use super::{
     MAX_OPTIMIZATION_WORK, PlacementOrder, SizedCandidates, SizedEdgeCosts, SizedOptimizer, Work,
+    perturb_sized_coordinate, round_sized_coordinate,
 };
 
 /// A descendant body measured relative to its enclosing placement frame.
@@ -326,22 +327,22 @@ impl FrameMedian {
         cell: f64,
         temperature: f64,
         rng: &mut GoRand,
+        origin: Option<Point>,
     ) -> Point {
         let mut median = center_median(&mut self.neighbors, cell);
-        let mut jitter = |size: f64| {
-            let extent = size / cell;
-            -temperature * extent + rng.float64() * (2.0 * temperature * extent)
-        };
-        median.x += jitter(body.width);
-        median.y += jitter(body.height);
+        let x_floor = origin.map(|point| point.x / cell);
+        let y_floor = origin.map(|point| point.y / cell);
+        median.x = perturb_sized_coordinate(median.x, body.width / cell, temperature, x_floor, rng);
+        median.y =
+            perturb_sized_coordinate(median.y, body.height / cell, temperature, y_floor, rng);
         if !self.minimizing_self() {
             let interior = center_median(&mut self.protruding, cell);
             median.x -= interior.x - body.x / cell;
             median.y -= interior.y - body.y / cell;
         }
         Point {
-            x: (median.x * cell).round(),
-            y: (median.y * cell).round(),
+            x: round_sized_coordinate(median.x, x_floor, cell),
+            y: round_sized_coordinate(median.y, y_floor, cell),
         }
     }
 }

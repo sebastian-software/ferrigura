@@ -194,8 +194,10 @@ pub(super) fn run_sized_optimizer_with_checks(
             cooling = (0.2 / temperature).powf(1.0 / iteration_number(maximum)?);
         }
     }
-    let idle = edges == 0
-        && (0..optimizer.state.nodes.len()).all(|node| optimizer.scorer.nears(node).is_empty());
+    let idle = optimizer.source_idle.unwrap_or_else(|| {
+        edges == 0
+            && (0..optimizer.state.nodes.len()).all(|node| optimizer.scorer.nears(node).is_empty())
+    });
     let mut quiet = 0;
     for i in first..end {
         check()?;

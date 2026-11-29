@@ -29,6 +29,7 @@ pub(crate) struct OrthogonalScope<'a> {
     pub herds: &'a [Option<HerdSide>],
     pub common_uncles: &'a [Vec<CommonUncle>],
     pub placement_limits: &'a [GridPlacementLimit],
+    pub fixed_anchor: Option<usize>,
     pub clusters: &'a [Option<ClusterLink>],
     pub vessel_arrangements: &'a [Option<Arrangement>],
     pub frames: Option<FrameScoring<'a>>,
@@ -152,6 +153,11 @@ pub(crate) fn place_nodes_orthogonally(
     observe(OrthogonalCheckpoint::SizedTransition(&state.nodes));
     check()?;
     let mut optimizer = SizedOptimizer::from_transition(graph, state, scope.order.obstacles)?;
+    optimizer.placement_limits = scope.placement_limits.to_vec();
+    optimizer.fixed_origin = scope
+        .fixed_anchor
+        .and_then(|anchor| optimizer.origin_of(anchor));
+    optimizer.source_idle = Some(idle);
     optimizer.checked_offsets = (graph.nodes.len() > 10).then(Default::default);
     optimizer
         .scorer
