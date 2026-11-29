@@ -127,7 +127,7 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-crosshatch.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
-          for stage in simplify tunnel swap straight-fallback balance cluster-branching trace-border reorder-duplicates; do
+          for stage in simplify tunnel swap straight-fallback balance cluster-branching trace-border reorder-duplicates shortcut; do
             node tools/tala-pilot/check-source-crosshatch.mjs --stage "$stage" \
               --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
           done
@@ -178,7 +178,7 @@ jobs:
           node tools/tala-pilot/check-source-routed-packing.mjs .tala-reference "$probe" >/dev/null
           diff -u tools/tala-pilot/fixtures/source-binpack-ordering.txt \
             <(node tools/tala-pilot/check-source-binpack-ordering.mjs .tala-reference)
-      - name: Compare measured native routing, label placement, and channel nudge with Go
+      - name: Compare the complete native engine pipeline from measured Ferrigura inputs with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
           GOTOOLCHAIN: local
@@ -190,7 +190,7 @@ jobs:
             node tools/tala-pilot/check-source-first-edge-routing.mjs "--through-$stage" \
               .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           done
-          for stage in label-placement nudge; do
+          for stage in label-placement nudge shortcut normalize; do
             node tools/tala-pilot/check-source-first-edge-routing.mjs "--through-$stage" \
               --measure-with target/debug/examples/tala_pilot \
               .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala

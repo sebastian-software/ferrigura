@@ -420,8 +420,10 @@ impl pipeline::Workspace for SourceStartup {
             pipeline::Stage::NudgeEdgeChannels => {
                 self.arena.source_nudge_edge_channels(root, cancellation)?;
             }
+            pipeline::Stage::ShortcutEdgeRoutes => {
+                self.arena.shortcut_source_edge_routes(root, cancellation)?;
+            }
             pipeline::Stage::Normalize => self.arena.source_normalize(root)?,
-            _ => return Err(Error::UnsupportedGraph),
         }
         Ok(())
     }
