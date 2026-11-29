@@ -465,3 +465,6 @@ impl GapGeometryImage {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod image_tests;

@@ -1212,6 +1212,9 @@
   "internal/layoutgraph/container_memo_test.go#TestStableStructureCommitsMatchLegacy": [
     "layout_graph::source_views::snapshot::placement_transaction::memo::tests::stable_container_transactions_match_legacy_geometry_and_work"
   ],
+  "internal/layoutgraph/container_order_test.go#TestContainerOrderMatchesSortSlice": [
+    "layout_graph::source_views::snapshot::placement_transaction::containers::tests::source_container_wrapping_order_matches_pinned_sort_slice"
+  ],
   "internal/layoutgraph/container_order_test.go#TestIsDescendantOfMatchesRecursion": [
     "layout_graph::ancestry::tests::iterative_ancestry_matches_legacy_recursion"
   ],
@@ -1226,6 +1229,9 @@
   ],
   "internal/layoutgraph/existing_overlaps_test.go#TestExistingOverlapRegressionCheckMatchesLegacyLoop": [
     "layout_graph::source_views::snapshot::placement_transaction::commit::overlap_regression_tests::source_existing_overlaps_batched_scan_matches_stepped_verdict_and_work"
+  ],
+  "internal/layoutgraph/geometry_image_test.go#TestGeometryImageEqualMatchesMapFingerprint": [
+    "layout_graph::source_views::snapshot::geometry::image_tests::source_geometry_image_matches_independent_map_fingerprint"
   ],
   "internal/layoutgraph/graph_test.go#TestCopyEntitiesFrom": [
     "layout_graph::source_views::tests::copies_each_graph_owned_entity_reference"

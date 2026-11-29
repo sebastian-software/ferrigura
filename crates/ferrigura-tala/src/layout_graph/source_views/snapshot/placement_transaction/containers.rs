@@ -65,18 +65,7 @@ impl PlacementTransaction {
             .filter_map(|&node| arena.node_state[node].top_left.map(|_| node))
             .collect();
         charge(work, containers.len() as i64)?;
-        let key = |slot: usize| {
-            let record = &arena.ordered_graph.nodes[slot];
-            (record.width * record.height, record.id)
-        };
-        positioned.sort_unstable_by(|&a, &b| {
-            let (area_a, id_a) = key(a);
-            let (area_b, id_b) = key(b);
-            area_a
-                .partial_cmp(&area_b)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| id_a.cmp(&id_b))
-        });
+        sort_containers_for_wrapping(arena, &mut positioned);
         for container in positioned {
             poll.err()?;
             if let Some(memo) = memo.as_deref_mut() {
@@ -179,6 +168,20 @@ impl PlacementTransaction {
     }
 }
 
+fn sort_containers_for_wrapping(arena: &GraphArena, slots: &mut [usize]) {
+    crate::go_sort::sort(slots, |first, second| {
+        let a = &arena.ordered_graph.nodes[first];
+        let b = &arena.ordered_graph.nodes[second];
+        let a_area = a.width * a.height;
+        let b_area = b.width * b.height;
+        if a_area == b_area {
+            a.id < b.id
+        } else {
+            a_area < b_area
+        }
+    });
+}
+
 fn container_check_order(arena: &GraphArena, view: ViewId) -> Vec<Option<usize>> {
     let mut keys = arena.containers(view).keys().copied().collect::<Vec<_>>();
     keys.sort_unstable_by(|a, b| match (a, b) {
@@ -278,6 +281,34 @@ impl FixedOrigins {
 mod tests {
     use super::*;
     use crate::layout_graph::source_views::tests::arena;
+
+    #[test]
+    fn source_container_wrapping_order_matches_pinned_sort_slice() {
+        let mut rng = crate::go_rand::GoRand::new(3);
+        let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+        for trial in 0..3000 {
+            let count = rng.int31n(60);
+            let mut graph = arena(count, &[]);
+            for node in &mut graph.ordered_graph.nodes {
+                let width = f64::from(u32::try_from(1 + rng.int31n(6)).unwrap());
+                node.width = if rng.int31n(15) == 0 { f64::NAN } else { width };
+                node.id = i64::try_from(rng.int31n(count + 1)).unwrap();
+                node.height = f64::from(u32::try_from(1 + rng.int31n(3)).unwrap());
+            }
+            let mut slots: Vec<_> = (0..count).collect();
+            sort_containers_for_wrapping(&graph, &mut slots);
+            for &slot in &slots {
+                digest = (digest ^ u64::try_from(slot + 1).unwrap()).wrapping_mul(0x100_0000_01b3);
+            }
+            digest = digest.wrapping_mul(0x100_0000_01b3);
+            println!(
+                "TALA_LAYOUTGRAPH_SORT_IMAGE {}",
+                serde_json::json!([format!("container order {trial}"), slots])
+            );
+        }
+        // Regenerate with the pinned upstream comparator in check-source-sort-image.mjs.
+        assert_eq!(digest, 0x320e_9439_2c53_45ef);
+    }
 
     #[test]
     fn stepped_container_checks_sort_keys_by_id_then_source_geometry() {
