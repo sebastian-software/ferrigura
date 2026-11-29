@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::sync_channel;
 use std::thread;
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Error;
