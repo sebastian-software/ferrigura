@@ -56,7 +56,8 @@ fn run() -> Result<Geometry, Error> {
     .map_err(Error::InvalidOptions)?;
     let selected = run_local_seeds(&arena, &plan, || false, |_, _| {})?;
     let (selected, _) = refine_selection(
-        &graph,
+        super::supports_measured_route_refinement(&graph),
+        true,
         &arena,
         selected,
         SeedTrials::Placement,

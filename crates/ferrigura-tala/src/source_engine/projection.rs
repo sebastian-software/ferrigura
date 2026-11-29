@@ -76,6 +76,7 @@ pub(crate) struct SourceLayoutBindings<'a> {
 struct EdgeBinding {
     id: i64,
     endpoints: [i64; 2],
+    reverse: bool,
 }
 
 impl<'a> SourceLayoutBindings<'a> {
@@ -96,6 +97,7 @@ impl<'a> SourceLayoutBindings<'a> {
             .map(|edge| EdgeBinding {
                 id: edge.id,
                 endpoints: [translated.nodes[edge.from].id, translated.nodes[edge.to].id],
+                reverse: edge.reversed_for_layout,
             })
             .collect();
         Ok(Self {
@@ -113,6 +115,36 @@ impl<'a> SourceLayoutBindings<'a> {
         consumed_sequence_edges: &HashSet<i64>,
         cancellation: Cancellation<'_>,
     ) -> Result<SourceLayout, Error> {
+        self.project_layout(arena, view, consumed_sequence_edges, true, cancellation)
+    }
+
+    /// Builds an authored layout patch. Unreferenced positioned nodes and
+    /// unreferenced result edge IDs may survive earlier graph transformations.
+    pub(crate) fn project_authored_patch(
+        &self,
+        arena: &GraphArena,
+        view: ViewId,
+        consumed_sequence_edges: &HashSet<i64>,
+        cancellation: Cancellation<'_>,
+    ) -> Result<(SourceLayout, Vec<bool>), Error> {
+        let layout =
+            self.project_layout(arena, view, consumed_sequence_edges, false, cancellation)?;
+        let retained = self
+            .edges
+            .iter()
+            .map(|edge| !consumed_sequence_edges.contains(&edge.id))
+            .collect();
+        Ok((layout, retained))
+    }
+
+    fn project_layout(
+        &self,
+        arena: &GraphArena,
+        view: ViewId,
+        consumed_sequence_edges: &HashSet<i64>,
+        strict: bool,
+        cancellation: Cancellation<'_>,
+    ) -> Result<SourceLayout, Error> {
         let graph = arena.view(view);
         let mut result_nodes = HashMap::with_capacity(graph.nodes.len());
         for &slot in &graph.nodes {
@@ -124,7 +156,7 @@ impl<'a> SourceLayoutBindings<'a> {
                 return Err(Error::InvalidGraph);
             }
         }
-        if result_nodes.len() != self.node_ids.len() {
+        if strict && result_nodes.len() != self.node_ids.len() {
             return Err(Error::InvalidGraph);
         }
         let mut nodes = Vec::with_capacity(self.node_ids.len());
@@ -157,12 +189,19 @@ impl<'a> SourceLayoutBindings<'a> {
                 arena.ordered_graph.nodes[edge.from].id,
                 arena.ordered_graph.nodes[edge.to].id,
             ];
-            if endpoints != binding.endpoints {
+            if strict && endpoints != binding.endpoints {
                 return Err(Error::InvalidGraph);
             }
-            edges.push(project_edge(arena, slot, authored, cancellation)?);
+            edges.push(project_edge(
+                arena,
+                slot,
+                &authored.id,
+                binding.reverse,
+                strict,
+                cancellation,
+            )?);
         }
-        if !result_edges.is_empty() {
+        if strict && !result_edges.is_empty() {
             return Err(Error::InvalidGraph);
         }
 
@@ -218,7 +257,9 @@ fn project_node(
 fn project_edge(
     arena: &GraphArena,
     slot: usize,
-    authored: &crate::Edge,
+    id: &str,
+    reverse: bool,
+    project_renderer_center: bool,
     cancellation: Cancellation<'_>,
 ) -> Result<SourceEdgeGeometry, Error> {
     let edge = &arena.ordered_graph.edges[slot];
@@ -248,7 +289,6 @@ fn project_edge(
         caption_size(width, height)?;
     }
 
-    let reverse = authored.source_arrow && !authored.target_arrow;
     let caption = edge
         .label
         .as_ref()
@@ -286,6 +326,7 @@ fn project_edge(
 
     let label = caption
         .as_ref()
+        .filter(|_| project_renderer_center)
         .map(|caption| {
             let [width, height] = caption.size.map(f64::from);
             let stroke = endpoint_labels
@@ -309,7 +350,7 @@ fn project_edge(
 
     Ok(SourceEdgeGeometry {
         geometry: EdgeGeometry {
-            id: authored.id.clone(),
+            id: id.to_owned(),
             points,
             label,
         },

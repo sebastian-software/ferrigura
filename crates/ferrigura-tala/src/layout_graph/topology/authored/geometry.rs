@@ -61,7 +61,7 @@ pub(super) struct AuthoredStyle {
     three_dee: Option<String>,
     multiple: Option<String>,
     font: Option<String>,
-    font_size: Option<String>,
+    font_size: Option<Box<AuthoredFontScalar>>,
     font_color: Option<String>,
     animated: Option<String>,
     bold: Option<String>,
@@ -70,6 +70,112 @@ pub(super) struct AuthoredStyle {
     filled: Option<String>,
     double_border: Option<String>,
     text_transform: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(transparent)]
+struct AuthoredFontScalar(String);
+
+pub(crate) struct AuthoredObjectUpdate {
+    top_left: [f64; 2],
+    size: [f64; 2],
+    label: Option<(i8, [i64; 2])>,
+    icon_position: Option<i8>,
+    font: Option<(i64, AuthoredFontUpdate)>,
+}
+
+enum AuthoredFontUpdate {
+    InPlace(String),
+    Replacement(Box<AuthoredFontScalar>),
+}
+
+/// Current authored D2 geometry after the layout transaction.
+#[derive(Debug, PartialEq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthoredObjectState {
+    pub top_left: Option<[f64; 2]>,
+    pub size: Option<[f64; 2]>,
+    pub label_position: Option<i8>,
+    pub label_size: [i64; 2],
+    pub icon_position: Option<i8>,
+    pub font_size: Option<String>,
+    pub layout_font_size: bool,
+}
+
+impl AuthoredObjectGeometry {
+    pub(crate) fn prepare_layout_update(
+        &self,
+        node: crate::source_engine::SourceNodeGeometry,
+    ) -> AuthoredObjectUpdate {
+        let font = node.font_size.map(|size| {
+            let value = size.to_string();
+            let update = match &self.style.font_size {
+                Some(existing) if !self.layout_font_size || existing.0 == value => {
+                    AuthoredFontUpdate::InPlace(value)
+                }
+                _ => AuthoredFontUpdate::Replacement(Box::new(AuthoredFontScalar(value))),
+            };
+            let mut size = i64::from(size);
+            if self.has_class || self.sql_columns.is_some() {
+                size += HEADER_FONT_ADD;
+            }
+            (size, update)
+        });
+        AuthoredObjectUpdate {
+            top_left: [node.geometry.x, node.geometry.y],
+            size: [node.geometry.width, node.geometry.height],
+            label: node
+                .caption
+                .map(|label| (label.position, label.size.map(i64::from))),
+            icon_position: node.icon_position,
+            font,
+        }
+    }
+
+    pub(crate) fn apply_layout_update(&mut self, update: AuthoredObjectUpdate) {
+        self.top_left = Some(update.top_left);
+        self.size = Some(update.size);
+        if let Some((position, size)) = update.label {
+            self.label_position = Some(position);
+            self.label_size = size;
+        }
+        if let Some(position) = update.icon_position {
+            self.icon_position = Some(position);
+        }
+        if let Some((size, update)) = update.font {
+            match update {
+                AuthoredFontUpdate::InPlace(value) => {
+                    self.style
+                        .font_size
+                        .as_mut()
+                        .expect("font scalar is unchanged before commit")
+                        .0 = value;
+                }
+                AuthoredFontUpdate::Replacement(value) => self.style.font_size = Some(value),
+            }
+            self.text_font_size = size;
+            self.layout_font_size = true;
+        }
+    }
+
+    pub(crate) fn authored_layout_state(&self) -> AuthoredObjectState {
+        AuthoredObjectState {
+            top_left: self.top_left,
+            size: self.size,
+            label_position: self.label_position,
+            label_size: self.label_size,
+            icon_position: self.icon_position,
+            font_size: self.style.font_size.as_ref().map(|value| value.0.clone()),
+            layout_font_size: self.layout_font_size,
+        }
+    }
+
+    pub(crate) fn font_scalar_identity(&self) -> Option<*const ()> {
+        self.style
+            .font_size
+            .as_deref()
+            .map(|value| std::ptr::from_ref(value).cast())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -98,6 +204,10 @@ impl AuthoredOpacity {
 }
 
 impl AuthoredStyle {
+    pub(super) fn stroke(&self) -> Option<&String> {
+        self.stroke.as_ref()
+    }
+
     pub(super) fn permits_edge_refinement(&self) -> bool {
         self.shadow.is_none()
             && self.border_radius.is_none()
@@ -126,7 +236,9 @@ impl AuthoredStyle {
             three_dee: scalar(&self.three_dee),
             multiple: scalar(&self.multiple),
             font: scalar(&self.font),
-            font_size: scalar(&self.font_size),
+            font_size: self.font_size.as_ref().map(|value| SourceStyleScalar {
+                value: value.0.clone(),
+            }),
             font_color: scalar(&self.font_color),
             animated: scalar(&self.animated),
             bold: scalar(&self.bold),
@@ -184,7 +296,11 @@ impl AuthoredStyle {
         }
         for (raw, min, error) in [
             (self.stroke_width.as_deref(), 0, E::InvalidStrokeWidth),
-            (self.font_size.as_deref(), 1, E::InvalidFontSize),
+            (
+                self.font_size.as_ref().map(|value| value.0.as_str()),
+                1,
+                E::InvalidFontSize,
+            ),
         ] {
             if raw.is_some_and(|raw| {
                 raw.parse::<i64>().map_or(true, |value| {

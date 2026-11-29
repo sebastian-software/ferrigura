@@ -143,7 +143,7 @@ fn consider_loop_clearance(
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum SeedTrials {
+pub(super) enum SeedTrials {
     None,
     CompactHierarchy,
     Placement,
@@ -263,8 +263,14 @@ fn seed_checkpoint(
             receipt.direction_eligible = orientation.direction_eligible;
         },
     )?;
-    let (selected, compacted) =
-        refine_selection(&input.graph, &arena, selected, trials, Cancellation::None)?;
+    let (selected, compacted) = refine_selection(
+        supports_measured_route_refinement(&input.graph),
+        true,
+        &arena,
+        selected,
+        trials,
+        Cancellation::None,
+    )?;
     Ok(OrdinarySeedReceipt {
         attempts: attempts.into_inner().expect("seed receipt lock"),
         winner: WinnerReceipt {
@@ -283,13 +289,24 @@ pub(crate) fn layout_measured(graph: &Graph, run: &LayoutRun<'_>) -> Result<Sour
     let bindings = SourceLayoutBindings::new(graph, &translated)?;
     let arena = GraphArena::from_layout_graph(translated);
     let selected = run_local_seeds(&arena, &run.plan, run.cancelled, |_, _| {})?;
-    let (selected, _) =
-        refine_selection(graph, &arena, selected, SeedTrials::Placement, cancellation)?;
+    let (selected, _) = refine_selection(
+        supports_measured_route_refinement(graph),
+        true,
+        &arena,
+        selected,
+        SeedTrials::Placement,
+        cancellation,
+    )?;
     project_selection(&bindings, &selected.result.candidate, cancellation)
 }
 
-fn refine_selection(
-    graph: &Graph,
+fn supports_measured_route_refinement(graph: &Graph) -> bool {
+    !graph.edges.is_empty() && graph.edges.len() <= 256 && graph.nodes.len() <= 256
+}
+
+pub(super) fn refine_selection(
+    supports_route_refinements: bool,
+    whole_layout: bool,
     arena: &GraphArena,
     mut selected: Selected<SourceSeed>,
     trials: SeedTrials,
@@ -316,9 +333,6 @@ fn refine_selection(
     };
     let compacted = compact.then_some(trial.is_some());
     let mut result = trial.unwrap_or(incumbent);
-    // The measured flowchart adapter carries no D2-only route style overrides.
-    let supports_route_refinements =
-        !graph.edges.is_empty() && graph.edges.len() <= 256 && graph.nodes.len() <= 256;
     if trials == SeedTrials::Placement
         && !compound_selected
         && supports_route_refinements
@@ -333,6 +347,9 @@ fn refine_selection(
         if supports_route_refinements {
             selected_arena.refine_source_selected_routes(selected_arena.root(), cancellation)?;
         }
+    }
+    if trials == SeedTrials::Placement && whole_layout {
+        let selected_arena = &mut result.candidate.workspace.arena;
         let authored = SourcePolishAuthored::from_measured(arena);
         selected_arena.tighten_source_pinned_near(selected_arena.root(), &authored);
         selected_arena.clear_source_pinned_frame_neighbor(selected_arena.root(), &authored);

@@ -56,8 +56,9 @@ pub(crate) use ancestry::Ownership;
 pub(crate) use reachability::OwnerViews;
 pub(crate) use topology::{
     AuthoredEdge, AuthoredEdgeError, AuthoredObjectConstraints, AuthoredObjectError,
+    AuthoredObjectUpdate, AuthoredRouteUpdate,
 };
-pub use topology::{AuthoredRouteDestination, AuthoredRouteState};
+pub use topology::{AuthoredObjectState, AuthoredRouteDestination, AuthoredRouteState};
 #[doc(hidden)]
 pub mod source_clusters;
 #[doc(hidden)]

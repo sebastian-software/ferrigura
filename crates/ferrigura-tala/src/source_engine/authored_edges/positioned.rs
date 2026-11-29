@@ -19,6 +19,9 @@ use crate::{
     positioned_routes::source_positioned_route_updates,
 };
 
+mod layout;
+pub use layout::{AuthoredLayoutScenario, source_authored_layout_checkpoints};
+
 #[cfg(test)]
 mod tests;
 
@@ -31,6 +34,10 @@ pub struct AuthoredPositionedGraph {
     objects: Vec<AuthoredObjectConstraints>,
     edges: Vec<AuthoredEdge>,
     edge_order: Option<Vec<Option<usize>>>,
+    #[serde(default)]
+    root_level: i64,
+    #[serde(default)]
+    is_partial_layout: bool,
 }
 
 impl AuthoredPositionedGraph {
@@ -54,7 +61,10 @@ impl AuthoredPositionedGraph {
     }
 
     fn route(&mut self, requested: &[usize], cancellation: Cancellation<'_>) -> Result<(), Error> {
-        let count = self.edge_order.as_ref().map_or(self.edges.len(), Vec::len);
+        let count = self
+            .edge_order
+            .as_ref()
+            .map_or(self.graph.edges.len(), Vec::len);
         if count > MAX_EDGES || requested.len() > MAX_EDGES {
             return Err(Error::WorkLimit);
         }
@@ -62,7 +72,7 @@ impl AuthoredPositionedGraph {
         let order = if let Some(order) = self.edge_order.as_deref() {
             order
         } else {
-            default_order = (0..self.edges.len()).map(Some).collect::<Vec<_>>();
+            default_order = (0..self.graph.edges.len()).map(Some).collect::<Vec<_>>();
             &default_order
         };
         let selected = requested_slots(order, requested)?;

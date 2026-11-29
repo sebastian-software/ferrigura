@@ -6,15 +6,17 @@ use serde::{Deserialize, Serialize};
 use super::{ObjectViews, ROOT, object_lookup_key, solver_object_views};
 use crate::{
     Error, Point,
-    layout_graph::source_views::GraphArena,
+    layout_graph::{allocate_ids, source_views::GraphArena},
     limits::{Cancellation, MAX_TOPOLOGY_DEPTH},
 };
 
 mod edges;
-pub(crate) use edges::{AuthoredEdge, AuthoredEdgeError};
+pub(crate) use edges::{AuthoredEdge, AuthoredEdgeError, AuthoredRouteUpdate};
 pub use edges::{AuthoredRouteDestination, AuthoredRouteState};
 mod geometry;
 use geometry::AuthoredObjectGeometry;
+pub use geometry::AuthoredObjectState;
+pub(crate) use geometry::AuthoredObjectUpdate;
 
 const MAX_COORDINATE: i32 = 1_000_000_000;
 
@@ -98,6 +100,46 @@ struct Constraints {
 }
 
 impl GraphArena {
+    pub(crate) fn bind_source_authored_node_ids(
+        &mut self,
+        authored: &[AuthoredObjectConstraints],
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        let keys = self
+            .ordered_graph
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(slot, _)| {
+                if cancellation.reason().is_some() {
+                    return Err(Error::Cancelled);
+                }
+                let mut parts = Vec::new();
+                for ancestor in std::iter::successors(Some(slot), |&ancestor| {
+                    self.ordered_graph.nodes[ancestor].parent
+                }) {
+                    parts.push(
+                        authored
+                            .get(self.ordered_graph.nodes[ancestor].input_index)
+                            .ok_or(Error::InvalidGraph)?
+                            .id
+                            .as_str(),
+                    );
+                }
+                parts.reverse();
+                Ok(parts.join("."))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let ids = allocate_ids(keys.iter().map(String::as_bytes), || {
+            check(cancellation).map_err(|_| Error::Cancelled)
+        })?;
+        for ((node, id), key) in self.ordered_graph.nodes.iter_mut().zip(ids).zip(keys) {
+            node.id = id;
+            node.absolute_id = key;
+        }
+        Ok(())
+    }
+
     /// Resolve near membership through the authored child map and install
     /// constraints in their stable arena slots before the first seed clone.
     pub(crate) fn apply_source_object_constraints(

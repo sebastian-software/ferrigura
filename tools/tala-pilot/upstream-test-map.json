@@ -2735,6 +2735,21 @@
   "step_grouping_test.go#TestUnpaintedStepKeepsItsConnectors": [
     "source_engine::step_grouping::tests::unpainted_step_keeps_its_connectors"
   ],
+  "transaction_test.go#TestLayoutAppliesGraphsWithObjectHashCollisions": [
+    "source_engine::authored_edges::positioned::layout::proof::tests::authored_layout_commits_the_exact_objects_after_an_fnv_collision"
+  ],
+  "transaction_test.go#TestLayoutPatchPreservesNilEdgeSlice": [
+    "source_engine::authored_edges::positioned::layout::proof::tests::authored_empty_layout_commits_a_nil_edge_inventory"
+  ],
+  "transaction_test.go#TestLayoutPatchRejectsUnpositionedExtraNode": [
+    "source_engine::authored_edges::positioned::layout::proof::tests::authored_layout_patch_rejects_an_unpositioned_extra_node"
+  ],
+  "transaction_test.go#TestObjectPatchPreservesFontSizeScalar": [
+    "source_engine::authored_edges::positioned::layout::proof::tests::authored_object_layout_patch_keeps_an_existing_font_scalar"
+  ],
+  "transaction_test.go#TestSuccessfulLayoutPreservesD2Identity": [
+    "source_engine::authored_edges::positioned::layout::proof::tests::authored_layout_preserves_host_identity_and_attaches_the_generated_lifeline"
+  ],
   "transaction_test.go#TestCanceledLayoutLeavesD2GraphUnchanged": [
     "options_tests::cancelled_layout_keeps_the_original_lifeline_endpoint"
   ],

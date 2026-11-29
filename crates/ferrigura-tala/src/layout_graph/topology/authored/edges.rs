@@ -70,6 +70,30 @@ pub(crate) struct AuthoredRouteUpdate {
     destination: Option<EdgeEndpoint>,
 }
 
+impl AuthoredRouteUpdate {
+    fn new(
+        points: Vec<Point>,
+        is_curve: bool,
+        label: Option<crate::PositionedRouteLabel>,
+        attached_destination: Option<usize>,
+    ) -> Self {
+        Self {
+            points: points
+                .into_iter()
+                .map(|point| Some([Coordinate::Number(point.x), Coordinate::Number(point.y)]))
+                .collect(),
+            is_curve,
+            label: label.map(|label| {
+                (
+                    source_anchor_position(label.anchor),
+                    label.percentage.map(Coordinate::Number),
+                )
+            }),
+            destination: attached_destination.map(|slot| EdgeEndpoint::Object { slot }),
+        }
+    }
+}
+
 /// Current geometry in authored endpoint order.
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -368,21 +392,12 @@ impl AuthoredEdge {
         update: RouteUpdate,
         attached_destination: Option<usize>,
     ) -> AuthoredRouteUpdate {
-        AuthoredRouteUpdate {
-            points: update
-                .points
-                .into_iter()
-                .map(|point| Some([Coordinate::Number(point.x), Coordinate::Number(point.y)]))
-                .collect(),
-            is_curve: update.is_curve,
-            label: update.label.map(|label| {
-                (
-                    source_anchor_position(label.anchor),
-                    label.percentage.map(Coordinate::Number),
-                )
-            }),
-            destination: attached_destination.map(|slot| EdgeEndpoint::Object { slot }),
-        }
+        AuthoredRouteUpdate::new(
+            update.points,
+            update.is_curve,
+            update.label,
+            attached_destination,
+        )
     }
 
     pub(crate) fn apply_source_route_update(&mut self, update: AuthoredRouteUpdate) {
@@ -395,6 +410,53 @@ impl AuthoredEdge {
         if let Some(destination) = update.destination {
             self.to = Some(destination);
         }
+    }
+
+    pub(crate) fn prepare_source_layout_update(
+        edge: crate::source_engine::SourceEdgeGeometry,
+    ) -> (AuthoredRouteUpdate, Option<[i64; 2]>) {
+        let size = edge
+            .caption
+            .as_ref()
+            .map(|caption| caption.size.map(i64::from));
+        let update = AuthoredRouteUpdate::new(
+            edge.geometry.points,
+            edge.is_curve,
+            edge.caption.map(|caption| crate::PositionedRouteLabel {
+                anchor: caption.anchor,
+                percentage: Some(caption.percentage),
+            }),
+            None,
+        );
+        (update, size)
+    }
+
+    pub(crate) fn apply_source_layout_update(
+        &mut self,
+        (route, size): (AuthoredRouteUpdate, Option<[i64; 2]>),
+    ) {
+        self.apply_source_route_update(route);
+        if let Some(size) = size {
+            self.label_size = size;
+        }
+    }
+
+    pub(crate) fn stroke_scalar(&self) -> Option<&str> {
+        self.style.stroke().map(String::as_str)
+    }
+
+    pub(crate) fn stroke_identity(&self) -> Option<(*const String, usize)> {
+        self.style
+            .stroke()
+            .map(|stroke| (std::ptr::from_ref(stroke), stroke.as_ptr().addr()))
+    }
+
+    pub(crate) fn source_label_size(&self) -> [i64; 2] {
+        self.label_size
+    }
+
+    pub(crate) fn attach_source_destination(&mut self, slot: usize) {
+        self.to = Some(EdgeEndpoint::Object { slot });
     }
 
     pub(crate) fn source_route_state(&self) -> AuthoredRouteState {

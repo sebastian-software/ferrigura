@@ -342,3 +342,123 @@ func TestPilotSourceAuthoredPositioned(t *testing.T) {
 	edge.SrcArrow, edge.DstArrow = true, false
 	run("table/reversed", g, 0)
 }
+
+func TestPilotSourceAuthoredLayout(t *testing.T) {
+	run := func(name string, g *d2graph.Graph) {
+		t.Helper()
+		input := captureAuthoredEdgeInput(g)
+		objects := slices.Clone(g.Objects)
+		handles := slices.Clone(g.Edges)
+		fonts := make([]*d2graph.Scalar, len(objects))
+		for slot, object := range objects {
+			geometry := input["objects"].([]authoredEdgePacket)[slot]["geometry"].(authoredEdgePacket)
+			geometry["layoutFontSize"] = object.HasLayoutFontSize()
+			if object.Style.FontSize != nil {
+				fonts[slot] = object.Style.FontSize
+				geometry["style"] = authoredEdgePacket{"fontSize": object.Style.FontSize.Value}
+			}
+			native := input["graph"].(authoredEdgePacket)["nodes"].([]authoredEdgePacket)[slot]
+			native["label"], native["labelWidth"], native["labelHeight"] = object.Label.Value, object.LabelDimensions.Width, object.LabelDimensions.Height
+			geometry["labelSize"] = [2]int{object.LabelDimensions.Width, object.LabelDimensions.Height}
+		}
+		strokes := make([]*d2graph.Scalar, len(handles))
+		for slot, edge := range handles {
+			strokes[slot] = edge.Style.Stroke
+			if edge.Style.Stroke != nil {
+				input["edges"].([]authoredEdgePacket)[slot]["style"] = authoredEdgePacket{"stroke": edge.Style.Stroke.Value}
+			}
+		}
+		if err := Layout(t.Context(), g, &Options{Seeds: []int64{1}}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		beforeObjects := map[*d2graph.Object]int{}
+		afterObjects := []authoredEdgePacket{}
+		preservedObjects, preservedFonts := []bool{}, []bool{}
+		for slot, object := range g.Objects {
+			beforeObjects[objects[slot]] = slot
+			var labelPosition, iconPosition, font any
+			if object.LabelPosition != nil {
+				labelPosition = label.FromString(*object.LabelPosition)
+			}
+			if object.IconPosition != nil {
+				iconPosition = label.FromString(*object.IconPosition)
+			}
+			if object.Style.FontSize != nil {
+				font = object.Style.FontSize.Value
+			}
+			afterObjects = append(afterObjects, authoredEdgePacket{
+				"topLeft": [2]float64{object.TopLeft.X, object.TopLeft.Y}, "size": [2]float64{object.Width, object.Height},
+				"labelPosition": labelPosition, "labelSize": [2]int{object.LabelDimensions.Width, object.LabelDimensions.Height},
+				"iconPosition": iconPosition, "fontSize": font, "layoutFontSize": object.HasLayoutFontSize(),
+			})
+			preservedObjects = append(preservedObjects, object == objects[slot])
+			preservedFonts = append(preservedFonts, object.Style.FontSize == fonts[slot])
+		}
+		afterEdges := []authoredEdgePacket{}
+		edgeLabelSizes := [][2]int{}
+		actualStrokes := []any{}
+		preservedEdges, preservedStrokes := []bool{}, []bool{}
+		var order []int
+		byHandle := map[*d2graph.Edge]int{}
+		for slot, edge := range handles {
+			byHandle[edge] = slot
+			var destination, position, stroke any
+			if object, found := beforeObjects[edge.Dst]; found {
+				destination = object
+			} else {
+				destination = edge.Dst.ID
+			}
+			if edge.LabelPosition != nil {
+				position = label.FromString(*edge.LabelPosition)
+			}
+			if edge.Style.Stroke != nil {
+				stroke = edge.Style.Stroke.Value
+			}
+			afterEdges = append(afterEdges, authoredEdgePacket{
+				"points": edge.Route, "isCurve": edge.IsCurve,
+				"labelPosition": position, "labelPercentage": edge.LabelPercentage, "destination": destination,
+				"columns": [2]*int{edge.SrcTableColumnIndex, edge.DstTableColumnIndex},
+			})
+			edgeLabelSizes = append(edgeLabelSizes, [2]int{edge.LabelDimensions.Width, edge.LabelDimensions.Height})
+			actualStrokes = append(actualStrokes, stroke)
+			preservedStrokes = append(preservedStrokes, edge.Style.Stroke == strokes[slot])
+			preservedEdges = append(preservedEdges, slices.Contains(g.Edges, edge))
+		}
+		for _, edge := range g.Edges {
+			order = append(order, byHandle[edge])
+		}
+		data, err := json.Marshal(authoredEdgePacket{
+			"name": name, "scenario": authoredEdgePacket{"input": input, "seeds": []int64{1}},
+			"expected": authoredEdgePacket{
+				"objects": afterObjects, "edges": afterEdges, "edgeLabelSizes": edgeLabelSizes, "edgeOrder": order,
+				"preservedObjects": preservedObjects, "preservedEdges": preservedEdges, "preservedFonts": preservedFonts,
+				"strokes": actualStrokes, "preservedStrokes": preservedStrokes,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("SOURCE_AUTHORED_LAYOUT %s\n", data)
+	}
+
+	g, _ := newD2TransactionGraph(true)
+	g.Edges[0].Style.Stroke = &d2graph.Scalar{Value: "blue"}
+	run("TestSuccessfulLayoutPreservesD2Identity", g)
+
+	g, _ = newD2TransactionGraph(false)
+	for index, key := range []string{"costarring", "liquid"} {
+		object := g.Objects[index]
+		delete(g.Root.Children, object.ID)
+		object.ID, object.IDVal = key, key
+		g.Root.Children[key] = object
+	}
+	run("TestLayoutAppliesGraphsWithObjectHashCollisions", g)
+
+	run("TestLayoutPatchPreservesNilEdgeSlice", d2graph.NewGraph())
+
+	g, _ = newD2TransactionGraph(false)
+	g.Objects[0].Label.Value = "Font"
+	g.Objects[0].LabelDimensions = d2target.TextDimensions{Width: 36, Height: 18}
+	g.Objects[0].Style.FontSize = &d2graph.Scalar{Value: "12"}
+	run("font/explicit-and-missing", g)
+}
