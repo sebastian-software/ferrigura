@@ -828,6 +828,9 @@
   "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxDefersDescendantOnlyRouteToSideConstraints": [
     "placement::routed_container::tests::defers_descendant_only_routes_to_the_ordinary_side_constraints"
   ],
+  "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxFailsClosedForUnsafeShapes": [
+    "layout_graph::source_views::packing::tests::source_routed_container_retains_the_original_box_for_unsupported_shrink_shapes"
+  ],
   "internal/packing/routed_container_test.go#TestBinPackCanUseRoutedContainerBoxForDescendantRouteBodies": [
     "placement::routed_container::tests::clipping_preserves_rounded_descendant_route_bodies"
   ],

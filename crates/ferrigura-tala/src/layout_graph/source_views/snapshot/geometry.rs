@@ -162,8 +162,11 @@ impl PositionedRouteValues {
     pub(super) fn restore(&self, arena: &mut GraphArena) {
         for (&slot, saved) in &self.rows {
             match (saved, arena.edge_routes.get_mut(&slot)) {
-                (Some(saved), Some(points)) if points.len() == saved.len() => {
-                    points.copy_from_slice(saved);
+                (Some(saved), Some(points)) if points.capacity() == saved.capacity() => {
+                    // A speculative append within spare capacity keeps the original
+                    // route backing. Restore both its logical length and values.
+                    points.clear();
+                    points.extend_from_slice(saved);
                 }
                 (Some(saved), _) => {
                     arena.edge_routes.insert(slot, copy_slice(saved));

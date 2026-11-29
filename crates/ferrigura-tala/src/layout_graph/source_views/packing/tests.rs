@@ -666,3 +666,112 @@ fn source_routed_packing_matches_pinned_go() {
         serde_json::to_string_pretty(&differences).unwrap()
     );
 }
+
+#[test]
+fn routed_candidate_rejection_restores_the_same_route_storage_before_retry() {
+    use super::super::{PlacementCandidate, PlacementTransactionOptions};
+
+    let mut arena = arena(3, &[[0, 1]]);
+    let view = arena.root();
+    let initial = [
+        Point { x: 10., y: 5. },
+        Point { x: 250., y: 5. },
+        Point { x: 250., y: 505. },
+        Point { x: 500., y: 505. },
+    ];
+    let mut route = Vec::with_capacity(initial.len() + 3);
+    route.extend(initial);
+    let backing = route.as_ptr();
+    let capacity = route.capacity();
+    arena.edge_routes.insert(0, route);
+
+    let mut guard = work(i64::MAX);
+    let mut transaction = arena
+        .begin_placement_transaction_with_routes(
+            view,
+            PlacementTransactionOptions {
+                ignore_container_escape: true,
+                ..PlacementTransactionOptions::default()
+            },
+            true,
+            &mut guard,
+        )
+        .unwrap();
+    let first = transaction.commit(&mut arena, Cancellation::None, &mut guard, |arena, _| {
+        let points = arena.edge_routes.get_mut(&0).unwrap();
+        points[0].x = 999.;
+        points[0] = Point { x: 777., y: 888. };
+        points.push(Point { x: 500., y: 500. });
+        Err(Error::InvalidGraph)
+    });
+    assert_eq!(first, Err(Error::InvalidGraph));
+    let assert_original = |arena: &GraphArena| {
+        let route = &arena.edge_routes[&0];
+        assert_eq!(route.as_ptr(), backing);
+        assert_eq!(route.capacity(), capacity);
+        assert_eq!(route, &initial);
+    };
+    assert_original(&arena);
+
+    let second = transaction.commit(&mut arena, Cancellation::None, &mut guard, |arena, _| {
+        assert_original(arena);
+        Ok(PlacementCandidate::Accepted)
+    });
+    assert_eq!(second, Ok(PlacementCandidate::Accepted));
+    assert_original(&arena);
+}
+
+#[test]
+fn source_routed_container_retains_the_original_box_for_unsupported_shrink_shapes() {
+    use super::routed_container::RoutedBox;
+    use crate::{ovg_seed::D2ShapeKind, quality::Box};
+
+    let original = Box {
+        x: 0.,
+        y: 0.,
+        width: 300.,
+        height: 300.,
+    };
+    for (shape, is_3d, is_multiple) in [
+        (D2ShapeKind::Oval, false, false),
+        (D2ShapeKind::Square, true, false),
+        (D2ShapeKind::Square, false, true),
+        (D2ShapeKind::Image, false, false),
+    ] {
+        let mut arena = arena(3, &[[0, 2]]);
+        let view = arena.root();
+        arena.containers_mut(view).insert(None, vec![0, 2]);
+        arena.containers_mut(view).insert(Some(0), vec![1]);
+        for (slot, [x, y, width, height]) in [
+            [0., 0., 300., 180.],
+            [100., 100., 20., 20.],
+            [90., -100., 20., 20.],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let node = &mut arena.ordered_graph.nodes[slot];
+            [node.width, node.height] = [width, height];
+            arena.node_state[slot].top_left = Some(Point { x, y });
+        }
+        arena.ordered_graph.nodes[1].parent = Some(0);
+        arena.node_state[0].source_shape = Some(shape);
+        arena.node_state[0].is_container = true;
+        let frame = &mut arena.ordered_graph.nodes[0].packing_decoration;
+        frame.is_3d = is_3d;
+        frame.is_multiple = is_multiple;
+        arena.edge_routes.insert(
+            0,
+            vec![Point { x: 100., y: 0. }, Point { x: 100., y: -80. }],
+        );
+        let mut guard = work(1_000_000);
+        let decision = arena
+            .packing_routed_container_decision(view, 0, original, &[0], &mut guard)
+            .unwrap();
+        assert_eq!(
+            decision,
+            RoutedBox::Original,
+            "{shape:?}, {is_3d}, {is_multiple}"
+        );
+    }
+}
