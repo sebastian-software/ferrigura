@@ -15,6 +15,12 @@ pub(crate) use compound::{
 };
 #[cfg(any(test, feature = "oracle-probes"))]
 mod dag_proof;
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct WeightedEdge {
+    pub(crate) owners: [usize; 2],
+    pub(crate) weight: usize,
+}
+
 mod discovery;
 #[cfg(any(test, feature = "oracle-probes"))]
 mod fixed_proof;

@@ -12,7 +12,7 @@ use crate::{Error, Graph, Layout, NodeGeometry, Point};
 pub(crate) mod dag;
 mod placement;
 pub(crate) mod rank;
-use dag::WeightedEdge;
+use crate::layout_graph::source_hierarchy::WeightedEdge;
 
 const MAX_BLOCKS: usize = 64;
 const MAX_INTERFACES: usize = 256;

@@ -5,7 +5,8 @@ use std::collections::HashMap;
 
 use super::cluster_workspace::ClusterWorkspace;
 use super::leaf_clusters::Endpoint;
-use super::tree_preprocess::{EdgeDirection, TreePreprocess, edge_direction};
+use super::source_trees::{EdgeDirection, edge_direction};
+use super::tree_preprocess::TreePreprocess;
 use super::{Direction, LayoutGraph, Shape};
 use crate::layout_graph::geometry::NODE_GAP;
 use crate::limits::{Cancellation, MAX_PLACE_TREES_WORK_UNITS, WorkError, WorkGuard};

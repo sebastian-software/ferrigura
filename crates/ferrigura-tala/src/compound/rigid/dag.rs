@@ -4,16 +4,9 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
-use serde::Serialize;
-
 use super::Interface;
 use crate::Error;
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct WeightedEdge {
-    pub(crate) owners: [usize; 2],
-    pub(crate) weight: usize,
-}
+use crate::layout_graph::source_hierarchy::WeightedEdge;
 
 pub(super) fn prepare(ids: &[i64], interfaces: &[Interface]) -> Result<Vec<WeightedEdge>, Error> {
     prepare_edges(

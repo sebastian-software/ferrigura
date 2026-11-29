@@ -5,7 +5,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
 
 use crate::Error;
-use crate::compound::rigid::dag::WeightedEdge;
+use crate::layout_graph::source_hierarchy::WeightedEdge;
 use crate::layout_graph::{MAX_EDGES, MAX_NODES};
 use crate::limits::{
     Cancellation, OptimizationError, OptimizationErrorKind, OptimizationWorkGuard,

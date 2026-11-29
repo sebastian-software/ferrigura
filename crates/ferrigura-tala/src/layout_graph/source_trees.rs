@@ -3,10 +3,27 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::LayoutEdge;
 use super::source_views::{GraphArena, SnapshotError, TreeId, TreeView, ViewId};
-use super::tree_preprocess::{EdgeDirection, edge_direction};
 use crate::Error;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) enum EdgeDirection {
+    Outwards,
+    Inwards,
+    Bidirectional,
+    Undirected,
+}
+
+pub(super) fn edge_direction(node: usize, edge: &LayoutEdge) -> EdgeDirection {
+    match (edge.source_arrow, edge.target_arrow) {
+        (true, true) => EdgeDirection::Bidirectional,
+        (false, false) => EdgeDirection::Undirected,
+        _ if edge.to == node => EdgeDirection::Inwards,
+        _ => EdgeDirection::Outwards,
+    }
+}
 
 mod extraction;
 mod forest;

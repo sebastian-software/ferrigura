@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 
 use super::{Direction, EdgeDirection, Error, PARENT_SPACING, Point, Preprocessing, TreeId};
+use crate::layout_graph::source_trees::edge_direction;
 use crate::layout_graph::source_views::{PlacementCandidate, PlacementTransactionOptions};
-use crate::layout_graph::tree_preprocess::edge_direction;
 use crate::limits::Cancellation;
 
 const DIRECTION_ORDER: [Direction; 4] = [

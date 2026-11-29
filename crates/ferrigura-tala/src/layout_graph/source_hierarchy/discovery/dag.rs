@@ -6,8 +6,8 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use super::{GraphArena, ViewId, rank::RankGraph};
 use crate::Error;
-use crate::compound::rigid::dag::WeightedEdge;
 use crate::layout_graph::LayoutNode;
+use crate::layout_graph::source_hierarchy::WeightedEdge;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
 const STAGES: [&str; 4] = [

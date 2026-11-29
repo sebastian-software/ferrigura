@@ -406,7 +406,7 @@ fn shift(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compound::rigid::dag::WeightedEdge;
+    use crate::layout_graph::source_hierarchy::WeightedEdge;
     use crate::layout_graph::source_hierarchy::discovery::rank::RankGraph;
     use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS};
 

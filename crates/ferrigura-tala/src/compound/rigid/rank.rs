@@ -5,8 +5,8 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use super::dag::WeightedEdge;
 use crate::Error;
+use crate::layout_graph::source_hierarchy::WeightedEdge;
 
 const MAX_WORK: usize = 250_000_000;
 
