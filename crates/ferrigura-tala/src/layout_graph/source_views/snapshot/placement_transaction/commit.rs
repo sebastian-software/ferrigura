@@ -517,6 +517,44 @@ impl ExistingOverlaps {
         poll: &mut ContextPoll<'_>,
         batch: &mut Batch<'_, '_>,
     ) -> Result<bool, Error> {
+        if !poll.is_signal() {
+            return self.regressed_stepped(arena, dirty, poll, batch);
+        }
+
+        let mut regression = false;
+        let mut units = self.near.iter().filter(|row| !row.is_empty()).count();
+        for (i, row) in self.near.iter().enumerate() {
+            if row.is_empty() || dirty.is_some_and(|dirty| !dirty.contains(&self.nodes[i])) {
+                continue;
+            }
+            let exact: HashSet<_> = self.exact[i].iter().copied().collect();
+            for &j in row {
+                // The reverse pair is counted here only when its endpoint
+                // is unchanged and therefore omitted from the dirty scan.
+                units +=
+                    1 + usize::from(dirty.is_some_and(|dirty| !dirty.contains(&self.nodes[j])));
+                if !exact.contains(&j) && self.exact_pair_overlaps(arena, i, j)? {
+                    regression = true;
+                }
+            }
+        }
+        if regression {
+            return self.regressed_stepped(arena, dirty, poll, batch);
+        }
+        batch.units += units as i64;
+        if let Err(error) = poll.skip(units) {
+            return batch.flush_result(Err(error));
+        }
+        Ok(false)
+    }
+
+    fn regressed_stepped(
+        &self,
+        arena: &GraphArena,
+        dirty: Option<&HashSet<usize>>,
+        poll: &mut ContextPoll<'_>,
+        batch: &mut Batch<'_, '_>,
+    ) -> Result<bool, Error> {
         for (i, row) in self.near.iter().enumerate() {
             if row.is_empty() {
                 continue;
@@ -536,15 +574,19 @@ impl ExistingOverlaps {
                 if let Err(error) = poll.err() {
                     return batch.flush_result(Err(error));
                 }
-                if !exact.contains(&j)
-                    && let Some((a, b)) = arena.node_box(first)?.zip(arena.node_box(second)?)
-                    && boxes_overlap(a, b, 0.0)
-                {
+                if !exact.contains(&j) && self.exact_pair_overlaps(arena, i, j)? {
                     return batch.flush_result(Ok(true));
                 }
             }
         }
         Ok(false)
+    }
+
+    fn exact_pair_overlaps(&self, arena: &GraphArena, i: usize, j: usize) -> Result<bool, Error> {
+        Ok(arena
+            .node_box(self.nodes[i])?
+            .zip(arena.node_box(self.nodes[j])?)
+            .is_some_and(|(a, b)| boxes_overlap(a, b, 0.0)))
     }
 }
 
@@ -778,3 +820,6 @@ impl<'a, 'w> Batch<'a, 'w> {
         result
     }
 }
+
+#[cfg(test)]
+mod overlap_regression_tests;

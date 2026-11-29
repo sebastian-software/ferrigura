@@ -1135,6 +1135,9 @@
   "internal/layoutgraph/budget_order_test.go#TestContainerCheckOrder": [
     "layout_graph::source_views::snapshot::placement_transaction::containers::tests::stepped_container_checks_sort_keys_by_id_then_source_geometry"
   ],
+  "internal/layoutgraph/budget_order_test.go#TestExistingOverlapRegressionStepsDoNotDependOnMapOrder": [
+    "layout_graph::source_views::snapshot::placement_transaction::commit::overlap_regression_tests::source_existing_overlap_regression_uses_deterministic_commit_work"
+  ],
   "internal/layoutgraph/clone_internal_test.go#TestClonePreservesCostsAndResetsDerivedState": [
     "layout_graph::source_views::clone::tests::clone_preserves_routing_costs_and_resets_derived_state"
   ],
@@ -1193,6 +1196,9 @@
   ],
   "internal/layoutgraph/edge_test.go#TestEdgeGetBoundingBox": [
     "layout_graph::source_views::combine::tests::edge_box_measures_empty_route_points_and_ordinary_caption"
+  ],
+  "internal/layoutgraph/existing_overlaps_test.go#TestExistingOverlapRegressionCheckMatchesLegacyLoop": [
+    "layout_graph::source_views::snapshot::placement_transaction::commit::overlap_regression_tests::source_existing_overlaps_batched_scan_matches_stepped_verdict_and_work"
   ],
   "internal/layoutgraph/graph_test.go#TestCopyEntitiesFrom": [
     "layout_graph::source_views::tests::copies_each_graph_owned_entity_reference"
