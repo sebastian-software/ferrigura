@@ -866,6 +866,9 @@
   "internal/placement/cluster_optimization_test.go#TestFlipClustersGapReduce": [
     "sizeless::refinement::tests::flip_clusters_gap_reduce"
   ],
+  "internal/placement/compaction_test.go#TestShiftSubgraphsWontChange": [
+    "layout_graph::source_views::compaction::tests::visibility_shift_keeps_source_equal_cost_geometry"
+  ],
   "internal/placement/compaction_test.go#TestVisibilityGraphInitialization": [
     "layout_graph::source_views::compaction::tests::visibility_initialization_retains_each_unblocked_pair"
   ],

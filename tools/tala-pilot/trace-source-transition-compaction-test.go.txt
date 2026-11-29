@@ -81,8 +81,10 @@ func pilotObserveCompactionScore(ctx context.Context, nodes layoutgraph.Nodes, k
 		positions = append(positions, [2]float64{node.TopLeft.X, node.TopLeft.Y})
 	}
 	value, err := run()
+	costs := pilotCompactionCosts(nodes[0].Graph)
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
 	reply := map[string]any{"kind": kind, "nodes": ids, "positions": positions, "polls": record.polls - before, "ordinal": before,
-		"failure": err != nil, "costs": pilotCompactionCosts(nodes[0].Graph), "value": value}
+		"failure": err != nil, "costBits": [3]string{bits(costs[0]), bits(costs[1]), bits(costs[2])}, "scoreBits": bits(value)}
 	if kind == "edgeLength" || kind == "nodeEdgeLength" {
 		reply["includeSizes"] = sizes
 	}

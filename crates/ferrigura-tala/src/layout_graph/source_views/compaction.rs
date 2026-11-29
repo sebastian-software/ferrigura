@@ -19,6 +19,7 @@ use crate::{
 mod candidates;
 mod proof;
 mod regular;
+mod score;
 mod shifts;
 
 pub use proof::{TransitionCompactionScenario, transition_compaction_checkpoint};

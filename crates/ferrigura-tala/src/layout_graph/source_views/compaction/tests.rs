@@ -274,3 +274,11 @@ fn known_unchanged_compaction_checks_cancellation_at_the_skipped_boundary() {
     assert_eq!(failure["failure"], "cancelled");
     assert_eq!(failure, cancelled.expected.json());
 }
+
+#[test]
+fn visibility_shift_keeps_source_equal_cost_geometry() {
+    let case = named("source-shift-does-not-move-without-an-improvement");
+    let actual = run(&case);
+    assert_eq!(actual["shifted"], false);
+    assert_eq!(actual, case.expected.json());
+}

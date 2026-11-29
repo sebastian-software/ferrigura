@@ -78,6 +78,7 @@ enum ScheduleEdit {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ObservedScore {
     #[serde(flatten)]
     cost: CompactionCost,
@@ -85,8 +86,8 @@ struct ObservedScore {
     positions: Vec<Option<Point>>,
     polls: usize,
     failure: bool,
-    costs: [f64; 3],
-    value: f64,
+    cost_bits: [String; 3],
+    score_bits: String,
     ordinal: usize,
 }
 
@@ -210,9 +211,8 @@ pub fn transition_compaction_checkpoint(
     })
 }
 
-// The movement kernel owns all geometry in this proof. The adapter consumes
-// only the two scalar score results from Go, independently checking each
-// requested group and its complete positioned input at the cost boundary.
+// Every recorded request checks the complete native geometry, native scalar
+// result and raw cost state against the pinned Go operation.
 fn observe_shift(
     arena: &mut GraphArena,
     view: ViewId,
@@ -252,6 +252,7 @@ fn observe_shift(
                 request,
                 cancellation,
                 source,
+                polls,
                 expected_abductions.get(),
             )
         };
@@ -354,6 +355,7 @@ fn verify_observed_score(
     request: CompactionScoreRequest<'_>,
     cancellation: Cancellation<'_>,
     source: ObservedScore,
+    polls: &Cell<usize>,
     abductions: Option<&[SourceEdgeAbduction]>,
 ) -> Result<f64, Error> {
     if source.cost != request.cost
@@ -372,21 +374,38 @@ fn verify_observed_score(
     {
         return Err(Error::UnsupportedGraph);
     }
-    let cancelled = (0..source.polls).any(|_| cancellation.reason().is_some());
-    if cancelled != source.failure {
+    let actual = arena.score_source_compaction(request, cancellation);
+    let count = polls.get() - source.ordinal;
+    let expected_bits = read_bits(&source.score_bits)?;
+    let expected_costs = source
+        .cost_bits
+        .each_ref()
+        .map(|encoded| read_bits(encoded));
+    let actual_costs = routing_costs(arena, view).map(f64::to_bits);
+    let matched = match actual {
+        Ok(score) => !source.failure && score.to_bits() == expected_bits,
+        Err(Error::Cancelled) => source.failure,
+        Err(_) => false,
+    };
+    if !matched || count != source.polls || actual_costs.into_iter().map(Ok).ne(expected_costs) {
+        eprintln!(
+            "score {:?} from {:?}: expected bits {:016x}, actual {:?}; polls expected {}, got {}; costs expected {:?}, got {:?}",
+            request.cost,
+            source.nodes,
+            expected_bits,
+            actual,
+            source.polls,
+            count,
+            expected_costs,
+            actual_costs
+        );
         return Err(Error::UnsupportedGraph);
     }
-    let [crossing, turn, non_center_port] = source.costs;
-    arena.view_mut(view).routing_costs = RoutingCosts {
-        crossing,
-        turn,
-        non_center_port,
-    };
-    if cancelled {
-        Err(Error::Cancelled)
-    } else {
-        Ok(source.value)
-    }
+    actual
+}
+
+fn read_bits(encoded: &str) -> Result<u64, Error> {
+    u64::from_str_radix(encoded, 16).map_err(|_| Error::InvalidGraph)
 }
 
 fn routing_costs(arena: &GraphArena, view: ViewId) -> [f64; 3] {
