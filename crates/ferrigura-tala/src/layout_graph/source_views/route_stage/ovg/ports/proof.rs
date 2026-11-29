@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use super::{D2ShapeKind, SourceOvg, SourceOvgBuild, SourceRouteGuard};
-use crate::Error;
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 use crate::layout_graph::source_views::route_stage::ovg::OvgBuildLimits;
 use crate::limits::Cancellation;
+use crate::{Error, Point};
 
 #[derive(Deserialize)]
 pub struct SourceOvgPortsScenario {
@@ -23,6 +23,15 @@ pub struct SourceOvgPortsScenario {
     invisible: Vec<usize>,
     #[serde(default)]
     edge_fill: bool,
+    #[serde(default)]
+    boundary: bool,
+    merge: Option<MergeInventory>,
+}
+
+#[derive(Deserialize)]
+struct MergeInventory {
+    inside: Vec<usize>,
+    points: Vec<Point>,
 }
 
 #[derive(Serialize)]
@@ -72,19 +81,35 @@ fn observe(input: SourceOvgPortsScenario) -> Result<Observation, Error> {
         },
         &stage,
     )?;
-    let result = ovg.add_ports(&arena, arena.root(), &mut work, &mut stage);
-    let result = if input.intersection_limit.is_some() {
-        result.and_then(|()| ovg.add_intersections(&arena, arena.root(), &mut work, &mut stage))
-    } else {
-        result
-    };
-    let result = if input.edge_fill {
-        result.and_then(|()| {
-            ovg.add_edge_nodes(&arena, arena.root(), &HashMap::new(), &mut work, &mut stage)
-        })
-    } else {
-        result
-    };
+    let root = arena.root();
+    let result = (|| {
+        ovg.add_ports(&arena, root, &mut work, &mut stage)?;
+        let mut merged = None;
+        if let Some(merge) = input.merge {
+            let mut other = SourceOvg::new(merge.inside);
+            other.add_ports(&arena, root, &mut work, &mut stage)?;
+            for point in merge.points {
+                other.add_point(point, &mut work, &mut stage)?;
+            }
+            ovg.merge_ports(&arena, &other, &mut work, &mut stage)?;
+            merged = Some(other);
+        }
+        if input.intersection_limit.is_some() {
+            ovg.add_intersections(&arena, root, &mut work, &mut stage)?;
+        }
+        if let Some(other) = merged {
+            ovg.merge_non_ports(&other, &mut work, &mut stage)?;
+        }
+        if input.edge_fill {
+            ovg.add_edge_nodes(&arena, root, &HashMap::new(), &mut work, &mut stage)?;
+        }
+        if input.boundary {
+            let corners = ovg.bounds(&arena, &mut work, &mut stage)?;
+            ovg.add_boundary_layers(&arena, root, corners, &mut work, &mut stage)?;
+            ovg.add_corners(&arena, root, corners, &mut work, &mut stage)?;
+        }
+        Ok(())
+    })();
     let status = match result {
         Ok(()) => "ok",
         Err(Error::WorkLimit) => "limit",

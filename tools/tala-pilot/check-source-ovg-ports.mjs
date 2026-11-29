@@ -9,13 +9,13 @@ assert(checkout && rust, 'Pass the pinned D2 checkout and the native probe.');
 const observed = await observeSourceTest(checkout, {
   observer: 'trace-source-ovg-ports-test.go.txt',
   packageName: 'routing',
-  testPattern: '^TestPilotSourceOvg(Ports|Intersections)$',
+  testPattern: '^TestPilotSourceOvg(Ports|Intersections|Merge)$',
 });
 const prefix = 'TALA_SOURCE_OVG_PORTS ';
 const cases = observed
   .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
-assert.equal(cases.length, 105);
+assert.equal(cases.length, 111);
 const actual = JSON.parse(execFileSync(resolve(rust), ['--source-ovg-ports'], {
   input: JSON.stringify(cases.map(({ input }) => input)),
   encoding: 'utf8',
@@ -25,4 +25,4 @@ assert.equal(actual.length, cases.length);
 for (const [index, { name, expected }] of cases.entries()) {
   assert.deepEqual(actual[index], expected, name);
 }
-console.log('Matched 95 source OVG port fixtures and 7 intersection sweeps and 3 edge-fill sweeps, including exact work.');
+console.log('Matched 95 source OVG port fixtures and 16 visibility sweeps, including exact work.');

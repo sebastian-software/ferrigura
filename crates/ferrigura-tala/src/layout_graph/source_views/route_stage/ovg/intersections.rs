@@ -128,8 +128,7 @@ impl PortIndex {
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<Self, Error> {
-        let mut slots: Vec<_> = ovg.ports.keys().copied().collect();
-        slots.sort_by_key(|&slot| arena.ordered_graph.nodes[slot].id);
+        let slots = ovg.ordered_port_owners(arena);
         let mut columns = HashMap::<u64, Axis>::new();
         let mut rows = HashMap::<u64, Axis>::new();
         let mut owners = Vec::with_capacity(slots.len());

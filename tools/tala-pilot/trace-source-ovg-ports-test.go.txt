@@ -20,6 +20,12 @@ type pilotPortGraph struct {
 	rawNodes []any
 	rawEdges []any
 	shapes   []any
+	merge    *pilotOvgMerge
+}
+
+type pilotOvgMerge struct {
+	Inside []int        `json:"inside"`
+	Points []*geo.Point `json:"points"`
 }
 
 func newPilotPortGraph() *pilotPortGraph {
@@ -59,10 +65,10 @@ func (g *pilotPortGraph) edge(id int64, from, to *layoutgraph.Node) {
 }
 
 func (g *pilotPortGraph) compare(t *testing.T, name string, inside []int, nodeLimit, workLimit uint64) {
-	g.compareIntersections(t, name, inside, nodeLimit, workLimit, nil, []int{}, false)
+	g.compareIntersections(t, name, inside, nodeLimit, workLimit, nil, []int{}, false, false)
 }
 
-func (g *pilotPortGraph) compareIntersections(t *testing.T, name string, inside []int, nodeLimit, workLimit uint64, intersectionLimit *uint64, invisible []int, edgeFill bool) {
+func (g *pilotPortGraph) compareIntersections(t *testing.T, name string, inside []int, nodeLimit, workLimit uint64, intersectionLimit *uint64, invisible []int, edgeFill, boundary bool) {
 	t.Helper()
 	limits := defaultOVGBuildLimits()
 	limits.nodes, limits.work = nodeLimit, workLimit
@@ -83,11 +89,44 @@ func (g *pilotPortGraph) compareIntersections(t *testing.T, name string, inside 
 	ovg := newBuildOVG(insideNodes, guard)
 	status := "ok"
 	err = ovg.addPorts(g.graph, guard)
+	var other *OVG
+	if err == nil && g.merge != nil {
+		var otherNodes []*layoutgraph.Node
+		for _, slot := range g.merge.Inside {
+			otherNodes = append(otherNodes, g.nodes[slot])
+		}
+		other = newBuildOVG(otherNodes, guard)
+		err = other.addPorts(g.graph, guard)
+		if err == nil {
+			for _, point := range g.merge.Points {
+				_, err = guard.addPoint(other, point)
+				if err != nil {
+					break
+				}
+			}
+		}
+		if err == nil {
+			err = ovg.mergePorts(other, guard)
+		}
+	}
 	if err == nil && intersectionLimit != nil {
 		err = ovg.addNodesIntersections(g.graph, guard)
 	}
+	if err == nil && other != nil {
+		err = ovg.mergeNonPorts(other, guard)
+	}
 	if err == nil && edgeFill {
 		err = ovg.addEdgesNodes(g.graph, nil, guard)
+	}
+	if err == nil && boundary {
+		var topLeft, bottomRight *geo.Point
+		topLeft, bottomRight, err = guard.tightBoundingBox(layoutgraph.Nodes(ovg.NodesInsideBoundingBox))
+		if err == nil {
+			err = ovg.addNewBoundaryLayers(g.graph, topLeft, bottomRight, guard)
+		}
+		if err == nil {
+			err = ovg.addCornerNodes(g.graph, topLeft, bottomRight, guard)
+		}
 	}
 	if err != nil {
 		if !errors.Is(err, errOVGResourceLimit) {
@@ -145,7 +184,7 @@ func (g *pilotPortGraph) compareIntersections(t *testing.T, name string, inside 
 		containers = append(containers, [2]any{parentID, ids})
 	}
 	graph := map[string]any{"nodes": g.rawNodes, "edges": g.rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false}
-	input := map[string]any{"graph": graph, "inside": inside, "shapes": g.shapes, "node_limit": nodeLimit, "work_limit": workLimit, "intersection_limit": intersectionLimit, "invisible": invisible, "edge_fill": edgeFill}
+	input := map[string]any{"graph": graph, "inside": inside, "shapes": g.shapes, "node_limit": nodeLimit, "work_limit": workLimit, "intersection_limit": intersectionLimit, "invisible": invisible, "edge_fill": edgeFill, "boundary": boundary, "merge": g.merge}
 	expected := map[string]any{"status": status, "points": points, "ports": ports, "work": [4]uint64{guard.candidates, guard.nodes, guard.edges, guard.work}}
 	data, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
 	if err != nil {
@@ -235,9 +274,34 @@ func TestPilotSourceOvgIntersections(t *testing.T) {
 		if test.hidden {
 			invisible = []int{3}
 		}
-		g.compareIntersections(t, test.name, inside, test.nodes, test.work, &test.products, invisible, false)
+		g.compareIntersections(t, test.name, inside, test.nodes, test.work, &test.products, invisible, false, false)
 		if test.work == 250000000 && test.products == 1000000 && test.nodes == 200000 {
-			g.compareIntersections(t, test.name+" with perimeter and halfway points", inside, test.nodes, test.work, &test.products, invisible, true)
+			g.compareIntersections(t, test.name+" with perimeter and halfway points", inside, test.nodes, test.work, &test.products, invisible, true, false)
+			g.compareIntersections(t, test.name+" with outward layers and corners", inside, test.nodes, test.work, &test.products, invisible, true, true)
 		}
+	}
+}
+
+func TestPilotSourceOvgMerge(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		products *uint64
+		limit    uint64
+	}{
+		{name: "merge orders port roles and appends non-ports", limit: 250000000},
+		{name: "ordinary sweep follows port merge before ranked non-ports", products: new(uint64), limit: 250000000},
+		{name: "merge work limit stops in sorted body order", limit: 145},
+	} {
+		if test.products != nil {
+			*test.products = 1000000
+		}
+		g := newPilotPortGraph()
+		left := g.node(71, [2]float64{0, 0}, [2]float64{80, 80}, "Square", 0, nil, true, false)
+		right := g.node(19, [2]float64{80, 0}, [2]float64{80, 80}, "Square", 0, nil, true, false)
+		far := g.node(5, [2]float64{270, 160}, [2]float64{54, 72}, "Oval", 0, nil, true, false)
+		g.edge(10, left, right)
+		g.edge(11, right, far)
+		g.merge = &pilotOvgMerge{Inside: []int{2, 1}, Points: []*geo.Point{geo.NewPoint(175, 55), geo.NewPoint(80, 40)}}
+		g.compareIntersections(t, test.name, []int{0, 1}, 200000, test.limit, test.products, []int{}, false, false)
 	}
 }

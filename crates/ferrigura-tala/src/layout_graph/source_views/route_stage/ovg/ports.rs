@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg,ovg_node,ovg_resource}.go.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use super::intersections::FixedOverlapEntry;
@@ -128,6 +129,88 @@ impl SourceOvg {
         Ok(index)
     }
 
+    pub(crate) fn ordered_port_owners(&self, arena: &GraphArena) -> Vec<usize> {
+        let mut owners: Vec<_> = self.ports.keys().copied().collect();
+        owners.sort_by(|&first, &second| {
+            let a = &arena.ordered_graph.nodes[first];
+            let b = &arena.ordered_graph.nodes[second];
+            let geometry = |slot: usize| {
+                arena.node_state[slot]
+                    .top_left
+                    .unwrap_or(Point { x: 0.0, y: 0.0 })
+            };
+            let first_point = geometry(first);
+            let second_point = geometry(second);
+            a.id.cmp(&b.id)
+                .then_with(|| go_float_order(first_point.x, second_point.x))
+                .then_with(|| go_float_order(first_point.y, second_point.y))
+                .then_with(|| go_float_order(a.width, b.width))
+                .then_with(|| go_float_order(a.height, b.height))
+        });
+        owners
+    }
+
+    pub(crate) fn merge_ports(
+        &mut self,
+        arena: &GraphArena,
+        other: &Self,
+        work: &mut SourceOvgBuild<'_>,
+        stage: &mut SourceRouteGuard<'_>,
+    ) -> Result<(), Error> {
+        work.check()?;
+        // The source shares a port pointer with the child OVG if its point
+        // was vacant. Only an independent canonical point needs a role merge.
+        let mut shared = vec![false; other.vertices.len()];
+        for owner in other.ordered_port_owners(arena) {
+            let ports = &other.ports[&owner];
+            work.reserve_work(stage, ports.len() as u64 + 1)?;
+            let mut canonical = Vec::with_capacity(ports.len());
+            for &slot in ports {
+                let vertex = &other.vertices[slot];
+                let old_len = self.vertices.len();
+                let index = self.add_point(vertex.point, work, stage)?;
+                if index == old_len {
+                    shared[slot] = true;
+                    self.vertices[index].owners = vertex.owners.iter().map(copy_owner).collect();
+                } else if !shared[slot] {
+                    for owner in &vertex.owners {
+                        work.step(stage)?;
+                        let vertices = &mut self.vertices[index].owners;
+                        if let Some(existing) =
+                            vertices.iter_mut().find(|entry| entry.node == owner.node)
+                        {
+                            existing.sides |= owner.sides;
+                            existing.center |= owner.center;
+                        } else {
+                            vertices.push(copy_owner(owner));
+                        }
+                    }
+                }
+                canonical.push(index);
+            }
+            self.ports.insert(owner, canonical);
+        }
+        work.reserve_work(stage, other.inside.len() as u64)?;
+        self.inside.extend_from_slice(&other.inside);
+        work.check()
+    }
+
+    pub(crate) fn merge_non_ports(
+        &mut self,
+        other: &Self,
+        work: &mut SourceOvgBuild<'_>,
+        stage: &mut SourceRouteGuard<'_>,
+    ) -> Result<(), Error> {
+        work.check()?;
+        for vertex in &other.vertices {
+            work.step(stage)?;
+            if vertex.owners.is_empty() {
+                self.add_point(vertex.point, work, stage)?;
+            }
+        }
+        work.check()
+    }
+
     fn add_owner(vertex: &mut Vertex, node: usize, direction: u8) {
         if let Some(owner) = vertex.owners.iter_mut().find(|owner| owner.node == node) {
             owner.sides |= direction;
@@ -139,4 +222,18 @@ impl SourceOvg {
             });
         }
     }
+}
+
+fn copy_owner(owner: &PortOwner) -> PortOwner {
+    PortOwner {
+        node: owner.node,
+        sides: owner.sides,
+        center: owner.center,
+    }
+}
+
+fn go_float_order(first: f64, second: f64) -> Ordering {
+    first
+        .partial_cmp(&second)
+        .unwrap_or_else(|| second.is_nan().cmp(&first.is_nan()))
 }

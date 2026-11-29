@@ -6,6 +6,7 @@ use crate::layout_graph::source_views::cluster_optimization::source_mul_add;
 use crate::limits::Cancellation;
 use crate::{Error, Point};
 
+mod boundary;
 mod edge_fill;
 pub(crate) mod hierarchy;
 mod intersections;
