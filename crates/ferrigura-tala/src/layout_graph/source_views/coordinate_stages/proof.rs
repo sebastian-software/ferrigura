@@ -3,7 +3,11 @@
 use serde::{Deserialize, Serialize};
 
 use super::*;
-use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
+use crate::layout_graph::{
+    Label,
+    source_trees::{TreePreprocessInput, source_fixture},
+    source_views::EdgeLabelState,
+};
 use crate::{Error, Point};
 
 #[derive(Deserialize)]
@@ -12,6 +16,10 @@ pub struct SourceCoordinateStageScenario {
     graph: TreePreprocessInput,
     cell_size: f64,
     active_nodes: Option<Vec<usize>>,
+    #[serde(default)]
+    normalize: bool,
+    #[serde(default)]
+    labels: Vec<Option<RoutedLabel>>,
 }
 
 #[derive(Serialize)]
@@ -22,6 +30,7 @@ struct Observation {
     routes: Vec<Vec<[String; 2]>>,
     nodes: Vec<usize>,
     edges: Vec<usize>,
+    before_labels: Option<Vec<Option<[String; 2]>>>,
 }
 
 pub fn source_coordinate_stage_checkpoints(
@@ -46,9 +55,49 @@ fn observe(input: SourceCoordinateStageScenario) -> Result<Observation, Error> {
         }
         arena.view_mut(view).nodes = nodes;
     }
-    arena.source_rescale(view);
-
-    let bits = |value: f64| format!("{:016x}", value.to_bits());
+    for (slot, label) in input.labels.into_iter().enumerate() {
+        if let Some(label) = label {
+            let edge = arena
+                .ordered_graph
+                .edges
+                .get_mut(slot)
+                .ok_or(Error::InvalidGraph)?;
+            edge.label = Some(Label {
+                text: "caption".to_owned(),
+                width: label.width,
+                height: label.height,
+            });
+            arena.edge_labels.insert(
+                slot,
+                EdgeLabelState {
+                    anchor: Some(label.anchor),
+                    percentage: label.percentage,
+                    fixed: false,
+                },
+            );
+        }
+    }
+    let bits = |value: f64| {
+        let canonical = if value.is_nan() { f64::NAN } else { value };
+        format!("{:016x}", canonical.to_bits())
+    };
+    let before_labels = if input.normalize {
+        let labels = arena
+            .view(view)
+            .edges
+            .iter()
+            .map(|&edge| {
+                Ok(arena
+                    .source_route_label_top_left(edge)?
+                    .map(|point| [point.x, point.y].map(bits)))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        arena.source_normalize(view)?;
+        Some(labels)
+    } else {
+        arena.source_rescale(view);
+        None
+    };
     let graph = arena.view(view);
     Ok(Observation {
         cell_size: bits(graph.cell_size),
@@ -80,5 +129,6 @@ fn observe(input: SourceCoordinateStageScenario) -> Result<Observation, Error> {
             .collect(),
         nodes: graph.nodes.clone(),
         edges: graph.edges.clone(),
+        before_labels,
     })
 }
