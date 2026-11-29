@@ -13,6 +13,9 @@ use super::{OptimizationCounts, OptimizationOptions, place_with_optimization};
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+pub(crate) use tests::score_table_cache_placement_receipt;
+
 use super::super::{
     SourceStartup,
     pipeline::{Stage, Workspace},

@@ -130,6 +130,8 @@ pub use ordinary_seed::{
     source_fixed_layout_checkpoint, source_seed_trials_checkpoint,
 };
 pub use pipeline_graph_proof::{SourcePipelineGraph, run_source_pipeline_graph};
+#[cfg(test)]
+pub(crate) use placement_controller::quiet_proof::score_table_cache_placement_receipt;
 #[doc(hidden)]
 pub use placement_controller::quiet_proof::{QuietPlacementInput, source_quiet_placement};
 pub(crate) mod placement_hierarchy;

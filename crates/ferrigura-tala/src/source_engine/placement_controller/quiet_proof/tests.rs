@@ -80,6 +80,16 @@ fn source_known_no_op_compactions_match_full_schedule() {
     assert!(skipped > 0);
 }
 
+pub(crate) fn score_table_cache_placement_receipt(seed: i64) -> Value {
+    let result = replay(QuietPlacementInput {
+        seed,
+        graph: random_place_graph(seed),
+        mode: QuietSkip,
+    })
+    .unwrap();
+    json!({"seed": seed, "status": result.status, "geometry": result.geometry})
+}
+
 fn place(seed: i64, graph: &str, mode: super::QuietPlacementMode) -> QuietPlacementResult {
     let result = replay(QuietPlacementInput {
         seed,

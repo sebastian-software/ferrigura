@@ -1636,6 +1636,12 @@
   "internal/invariant/errors_test.go#TestErrorf": [
     "invariant::tests::source_invariant_retains_the_formatted_reason_and_class"
   ],
+  "internal/placement/optimizer_score_table_test.go#TestScoreTableCacheBounded": [
+    "layout_graph::source_views::optimizer_geometry::score_memo::table_cache::tests::source_score_table_cache_matches_bounded_releases"
+  ],
+  "internal/placement/optimizer_score_table_test.go#TestScoreTableCacheAfterPlacementsAndConcurrentUse": [
+    "layout_graph::source_views::optimizer_geometry::score_memo::table_cache::tests::source_score_table_cache_is_bounded_after_concurrent_original_placements"
+  ],
   "internal/placement/axis_test.go#TestInvalidAxisAndDirectionRemainInvalidWhenReversed": {
     "rustCompileFail": ["source_axis_reversal"]
   },

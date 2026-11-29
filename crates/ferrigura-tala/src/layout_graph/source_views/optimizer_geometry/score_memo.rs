@@ -6,6 +6,10 @@ use crate::layout_graph::source_views::{SourceEdgeAbduction, scoring::SourceEdge
 use crate::limits::Cancellation;
 use crate::sizeless::precision_compare;
 
+mod table_cache;
+
+use table_cache::SCORE_TABLES;
+
 const MIN_SLOTS: usize = 64;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -24,7 +28,7 @@ pub(super) struct CandidateScore {
     pub(super) extra: [f64; 2],
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Key {
     node: usize,
     id: i64,
@@ -42,7 +46,7 @@ impl Key {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Slot {
     key: Key,
     version: u64,
@@ -193,7 +197,7 @@ impl SizedScoreMemo {
 
     fn store(&mut self, key: Key, costs: [u64; 2], score: CandidateScore) {
         if self.slots.is_empty() {
-            self.slots.resize(MIN_SLOTS, Slot::default());
+            self.slots = SCORE_TABLES.get(MIN_SLOTS);
         }
         let index = self.index(key);
         let slot = self.slots[index];
@@ -224,9 +228,15 @@ impl SizedScoreMemo {
             .filter(|slot| slot.version == self.version && self.live(**slot))
             .count();
         let required = if 4 * live > size { 2 * size } else { size };
-        let mut replacement = std::mem::take(&mut self.spare);
-        replacement.resize(required, Slot::default());
-        replacement.fill(Slot::default());
+        let spare = std::mem::take(&mut self.spare);
+        let replacement = if spare.len() == required {
+            let mut spare = spare;
+            spare.fill(Slot::default());
+            spare
+        } else {
+            SCORE_TABLES.put(spare);
+            SCORE_TABLES.get(required)
+        };
         let previous = std::mem::replace(&mut self.slots, replacement);
         self.used = live;
         for &slot in &previous {
@@ -236,6 +246,13 @@ impl SizedScoreMemo {
             }
         }
         self.spare = previous;
+    }
+}
+
+impl Drop for SizedScoreMemo {
+    fn drop(&mut self) {
+        SCORE_TABLES.put(std::mem::take(&mut self.slots));
+        SCORE_TABLES.put(std::mem::take(&mut self.spare));
     }
 }
 
