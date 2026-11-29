@@ -2,13 +2,15 @@
 // Source: D2 b463ea5, internal/routing/{ovg_resource,ovg_fastpath}.go.
 
 use super::{CONTEXT_STRIDE, SourceRouteGuard};
-use crate::Error;
+use crate::layout_graph::source_views::cluster_optimization::source_mul_add;
 use crate::limits::Cancellation;
+use crate::{Error, Point};
 
 mod edge_fill;
 pub(crate) mod hierarchy;
 mod intersections;
 pub(crate) mod ports;
+pub(crate) mod post_sweep;
 #[cfg(test)]
 mod tests;
 
@@ -196,5 +198,17 @@ impl<'a> SourceOvgBuild<'a> {
         let result = stage.add(amount);
         self.stage_room = stage.limit() - stage.used();
         result
+    }
+}
+
+/// Pinned Go geo.EuclideanDistance, including its one-axis fast paths.
+pub(crate) fn source_ovg_distance(first: Point, second: Point) -> f64 {
+    let [dx, dy] = [first.x - second.x, first.y - second.y];
+    if dx == 0.0 {
+        dy.abs()
+    } else if dy == 0.0 {
+        dx.abs()
+    } else {
+        source_mul_add(dy, dy, dx * dx).sqrt()
     }
 }

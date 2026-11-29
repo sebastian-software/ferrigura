@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{tree_routes,coordinator,tuning}.go.
 
+use super::super::ovg::source_ovg_distance;
 use super::{
     Direction, Error, GraphArena, OvgResource, Point, PortArrowheads, SourceOvgBuild,
     SourceRouteGuard, SourceTreeRoute, TreeId, TreeVisibility, opposite,
@@ -88,7 +89,7 @@ impl GraphArena {
                     .get(&vertex)
                     .is_none_or(|existing| existing.contains(arrow))
                 {
-                    let distance = euclidean_distance(visibility.point(vertex), child_point);
+                    let distance = source_ovg_distance(visibility.point(vertex), child_point);
                     if distance < best {
                         parent_port = vertex;
                         best = distance;
@@ -321,16 +322,5 @@ fn directional_coordinate(from: Point, to: Point, direction: Direction) -> Optio
         Direction::Top if from.x == to.x && from.y < to.y => Some(to.y),
         Direction::Bottom if from.x == to.x && from.y > to.y => Some(-to.y),
         _ => None,
-    }
-}
-
-fn euclidean_distance(first: Point, second: Point) -> f64 {
-    let [dx, dy] = [first.x - second.x, first.y - second.y];
-    if dx == 0. {
-        dy.abs()
-    } else if dy == 0. {
-        dx.abs()
-    } else {
-        source_mul_add(dy, dy, dx * dx).sqrt()
     }
 }

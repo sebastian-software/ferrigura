@@ -1644,6 +1644,7 @@
     "ovg_seed::upstream_tests::visibility_json_preserves_distinct_fractional_coordinates_in_one_integer_bucket"
   ],
   "internal/routing/ovg_test.go#TestRemoveIsolatedNodes": [
+    "layout_graph::source_views::route_stage::ovg::post_sweep::tests::source_ovg_remove_isolated_nodes_keeps_connected_vertices_in_order",
     "ovg_seed::links::tests::removes_isolated_visibility_vertices_without_reordering_the_connected_pair"
   ],
   "internal/routing/ovg_test.go#TestSerialize": [
