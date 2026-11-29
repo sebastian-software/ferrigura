@@ -377,3 +377,47 @@ fn four_pass_median_is_centered_and_reflection_invariant() {
         assert_eq!(values, before);
     }
 }
+
+#[test]
+fn dag_and_brandes_kopf_poll_during_the_source_node_walk() {
+    use std::cell::Cell;
+
+    use crate::layout_graph::source_hierarchy::discovery::dag::{self, DagError, DagWork};
+    use crate::limits::{CancelReason, WorkErrorKind};
+
+    let bodies: Vec<_> = (1..=130).map(|id| (id, 10.0, 10.0)).collect();
+    let membership: Vec<_> = (1..=130).map(|id| (id, 0)).collect();
+    let mut arena = authored_hierarchy_fixture(&bodies, &[], &membership);
+    for (slot, node) in arena.node_state.iter_mut().enumerate() {
+        node.top_left = Some(crate::Point {
+            x: slot as f64 * 20.0,
+            y: 0.0,
+        });
+    }
+    let view = arena.root();
+    let polls = Cell::new(0);
+    let cancel_at_second = || {
+        polls.set(polls.get() + 1);
+        (polls.get() == 2).then_some(CancelReason::Cancelled)
+    };
+    let cancellation = Cancellation::Poll(&cancel_at_second);
+    let mut work = DagWork::new(cancellation);
+    let failed = dag::prepare(&arena, view, &mut work).unwrap_err();
+    assert!(
+        matches!(failed, DagError::Work(error) if error.kind == WorkErrorKind::Cancelled(CancelReason::Cancelled) && error.location == "MakeSimpleDAG")
+    );
+    assert_eq!(work.used, [64, 0, 0, 0]);
+
+    polls.set(0);
+    let mut graph = PlacementGraph::from_component(&arena, view, None).unwrap();
+    let failed = Alignment::create(
+        &mut graph,
+        &arena,
+        view,
+        ORIENTATIONS[0],
+        false,
+        cancellation,
+    );
+    assert!(matches!(failed, Err(Error::Cancelled)));
+    assert_eq!(polls.get(), 2);
+}

@@ -253,6 +253,9 @@
   "internal/hierarchy/crossing_test.go#TestSortLevelNodesByAdjacencyPositionPreservesTies": [
     "layout_graph::source_hierarchy::placement::crossing::tests::equal_adjacent_averages_keep_sibling_order"
   ],
+  "internal/hierarchy/cycle_order_test.go#TestFindCycleEdgesUnitsDoNotDependOnMapOrder": [
+    "layout_graph::source_hierarchy::discovery::dag::tests::cycle_feedback_work_is_independent_of_map_order"
+  ],
   "internal/hierarchy/discovery_correctness_test.go#TestAssignNodeHierarchyClearsMembershipOfExtractedTreeNodes": [
     "layout_graph::source_hierarchy::tests::recomputation_clears_membership_of_detached_trees"
   ],
@@ -269,7 +272,7 @@
     "layout_graph::source_hierarchy::tests::external_edge_restores_original_graph_owner"
   ],
   "internal/hierarchy/discovery_correctness_test.go#TestMakeSimpleDAGPreservesSourcesAndSinks": [
-    "compound::rigid::dag::tests::make_simple_dag_preserves_sources_and_sinks"
+    "layout_graph::source_hierarchy::dag_proof::tests::source_dag_preserves_sources_and_sinks"
   ],
   "internal/hierarchy/discovery_test.go#TestBuildHierarchy": [
     "layout_graph::source_hierarchy::tests::build_hierarchy_matches_source_levels"
@@ -348,6 +351,9 @@
   ],
   "internal/hierarchy/rank_correctness_test.go#TestRankDAGUsesDeterministicNormalizedOptimum": [
     "compound::rigid::rank::tests::rank_dag_uses_deterministic_normalized_optimum"
+  ],
+  "internal/hierarchy/resource_test.go#TestDAGPreparationAndBrandesKopfMidLoopCancellation": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::dag_and_brandes_kopf_poll_during_the_source_node_walk"
   ],
   "internal/hierarchy/sifting_test.go#TestSiftingDoesNotIncreaseCrossings": [
     "layout_graph::source_hierarchy::placement::crossing::tests::each_sift_keeps_or_reduces_the_number_of_crossings"

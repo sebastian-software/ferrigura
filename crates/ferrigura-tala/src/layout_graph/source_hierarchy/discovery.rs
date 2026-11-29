@@ -7,10 +7,11 @@ use super::super::source_views::{GraphArena, HierarchyView, SourceEdgeAbduction,
 use super::super::{Direction, LayoutEdge, Shape};
 use super::is_structural_edge;
 use crate::Error;
-use crate::compound::rigid::{dag, rank};
-use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
+use crate::compound::rigid::rank;
+use crate::limits::Cancellation;
 
 mod assign;
+pub(super) mod dag;
 
 const MIN_LEVELS: usize = 3;
 const MAX_AUTOMATIC_WORKFLOW_NODES: usize = 128;
@@ -64,15 +65,12 @@ impl Discovery {
             return Ok(None);
         }
 
-        let guard = WorkGuard::new(cancellation, "MakeSimpleDAG", MAX_ENGINE_WORK_UNITS)
-            .map_err(WorkError::into_layout_error)?;
         let component = Component {
             arena,
             view,
             edges: edge_abductions,
         };
-        let hierarchy = component.ranks()?;
-        guard.finish().map_err(WorkError::into_layout_error)?;
+        let hierarchy = component.ranks(cancellation)?;
         if force || self.is_valid(&component, &hierarchy, sources, sinks) {
             Ok(Some(hierarchy))
         } else {
@@ -136,23 +134,14 @@ impl Discovery {
 }
 
 impl Component<'_> {
-    fn ranks(&self) -> Result<HierarchyView, Error> {
+    fn ranks(&self, cancellation: Cancellation<'_>) -> Result<HierarchyView, Error> {
         let nodes = &self.arena.view(self.view).nodes;
         let ids: Vec<_> = nodes
             .iter()
             .map(|&slot| self.arena.ordered_graph.nodes[slot].id)
             .collect();
-        let slots: HashMap<_, _> = nodes.iter().copied().zip(0..).collect();
-        let mut links = Vec::new();
-        for &edge in &self.arena.view(self.view).edges {
-            let edge = &self.arena.ordered_graph.edges[edge];
-            if is_structural_edge(edge) {
-                let from = *slots.get(&edge.from).ok_or(Error::InvalidGraph)?;
-                let to = *slots.get(&edge.to).ok_or(Error::InvalidGraph)?;
-                links.push(([from, to], [edge.source_arrow, edge.target_arrow]));
-            }
-        }
-        let dag = dag::prepare_edges(&ids, links)?;
+        let dag = dag::prepare(self.arena, self.view, &mut dag::DagWork::new(cancellation))
+            .map_err(dag::DagError::into_layout_error)?;
         let rank = rank::rank(&ids, &dag)?;
         let level_count = rank.levels.iter().max().map_or(0, |max| max + 1);
         let levels = nodes.iter().copied().zip(rank.levels).collect();

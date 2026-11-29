@@ -29,6 +29,15 @@ try {
     observedPlacement,
     placementCode.replace(hook, `\t\tpilotObserveRankedScope(g, subgraph)\n${hook}`)
   );
+  const originalDiscovery = join(root, packageName, 'discovery.go');
+  const observedDiscovery = join(temp, 'discovery.go');
+  let discoveryCode = await readFile(originalDiscovery, 'utf8');
+  for (const operation of ['MakeSimpleDAG', 'FindCycleEdges', 'ReverseEdges', 'RemoveDuplicateEdges']) {
+    const guard = `limits.NewWorkGuard(ctx, "${operation}", limits.MaxEngineWorkUnits)`;
+    assert.equal(discoveryCode.split(guard).length, 2, `hierarchy DAG ${operation} observer hook`);
+    discoveryCode = discoveryCode.replace(guard, `pilotHierarchyDAGGuard(ctx, "${operation}")`);
+  }
+  await writeFile(observedDiscovery, discoveryCode);
   const overlay = join(temp, 'overlay.json');
   await writeFile(
     overlay,
@@ -36,12 +45,13 @@ try {
       Replace: {
         [join(root, packageName, 'pilot_source_hierarchy_test.go')]: observer,
         [originalPlacement]: observedPlacement,
+        [originalDiscovery]: observedDiscovery,
       },
     })
   );
   const observed = execFileSync(
     'go',
-    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder|StageTopology|RankRows|Aligned|Inner)$', '-v', `./${packageName}`],
+    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder|StageTopology|RankRows|Aligned|Inner|DAG)$', '-v', `./${packageName}`],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
   );
   const prefix = 'TALA_SOURCE_HIERARCHY_CANDIDATES ';
@@ -56,6 +66,19 @@ try {
     assert.deepEqual(actual, expected, name);
   }
   console.log(`${cases.length} source hierarchy eligibility and membership cleanup comparisons matched Go.`);
+  const dagPrefix = 'TALA_SOURCE_HIERARCHY_DAG ';
+  const dags = observed
+    .split('\n')
+    .flatMap((line) => (line.startsWith(dagPrefix) ? [JSON.parse(line.slice(dagPrefix.length))] : []));
+  assert.equal(dags.length, 20);
+  for (const { name, expected, input } of dags) {
+    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-dag'], {
+      ...options, input: JSON.stringify(input),
+    }));
+    assert.deepEqual(actual, expected, name);
+  }
+  console.log(`${dags.length} hierarchy DAG normalizations, work limits, and cancellation points matched Go.`);
+
   const buildPrefix = 'TALA_SOURCE_HIERARCHY_BUILD ';
   const builds = observed
     .split('\n')

@@ -1223,3 +1223,136 @@ func TestPilotSourceHierarchyInner(t *testing.T) {
 		fmt.Printf("TALA_SOURCE_HIERARCHY_INNER %s\n", packet)
 	}
 }
+
+var pilotHierarchyDAGStages = [4]string{"MakeSimpleDAG", "FindCycleEdges", "ReverseEdges", "RemoveDuplicateEdges"}
+
+type pilotHierarchyDAGContext struct {
+	context.Context
+	limits          [4]int64
+	guards          [4]*limits.WorkGuard
+	cancelAt, polls int
+}
+
+func (ctx *pilotHierarchyDAGContext) Err() error {
+	ctx.polls++
+	if ctx.polls == ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func pilotHierarchyDAGGuard(ctx context.Context, location string) (*limits.WorkGuard, error) {
+	if scope, ok := ctx.(*pilotHierarchyDAGContext); ok {
+		index := slices.Index(pilotHierarchyDAGStages[:], location)
+		guard, err := limits.NewWorkGuard(ctx, location, scope.limits[index])
+		scope.guards[index] = guard
+		return guard, err
+	}
+	return limits.NewWorkGuard(ctx, location, limits.MaxEngineWorkUnits)
+}
+
+func TestPilotSourceHierarchyDAG(t *testing.T) {
+	defaultLimits := [4]int64{limits.MaxEngineWorkUnits, limits.MaxEngineWorkUnits, limits.MaxEngineWorkUnits, limits.MaxEngineWorkUnits}
+	run := func(name string, graph *layoutgraph.Graph, limits [4]int64, cancelAt int) ([4]int64, int) {
+		t.Helper()
+		ctx := &pilotHierarchyDAGContext{Context: t.Context(), limits: limits, cancelAt: cancelAt}
+		// Poll mode is the done-less context used by the source resource tests.
+		ctx.Context = context.Background()
+		dag, err := makeSimpleDAG(ctx, graph)
+		var failure any
+		edges := [][3]any{}
+		if err == nil {
+			for index, edge := range dag.Edges {
+				if edge.ID != layoutgraph.EntityID(index+1) {
+					t.Fatalf("%s: edge ID=%d at index %d", name, edge.ID, index)
+				}
+				edges = append(edges, [3]any{edge.From.ID, edge.To.ID, edge.HierarchyRankWeight()})
+			}
+		} else {
+			location := ""
+			for _, stage := range pilotHierarchyDAGStages {
+				if strings.Contains(err.Error(), stage) {
+					location = stage
+					break
+				}
+			}
+			kind := ""
+			if strings.Contains(err.Error(), "exceeds limit") {
+				kind = "limit"
+			} else if strings.Contains(err.Error(), "context canceled") {
+				kind = "cancelled"
+			}
+			if location == "" || kind == "" {
+				t.Fatal(err)
+			}
+			failure = [2]string{kind, location}
+		}
+		var work [4]int64
+		for i, guard := range ctx.guards {
+			if guard != nil {
+				work[i] = guard.Used()
+			}
+		}
+		packet, err := json.Marshal(map[string]any{
+			"name":     name,
+			"input":    map[string]any{"scope": map[string]any{"graph": pilotHierarchyGraph(graph, graph.Nodes)}, "limits": limits, "cancelAt": cancelAt},
+			"expected": map[string]any{"edges": edges, "work": work, "polls": ctx.polls, "failure": failure},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_HIERARCHY_DAG %s\n", packet)
+		return work, ctx.polls
+	}
+
+	makeGraph := func(ids ...int) (*layoutgraph.Graph, map[int]*layoutgraph.Node) {
+		g := layoutgraph.NewGraph()
+		nodes := make(map[int]*layoutgraph.Node)
+		for _, id := range ids {
+			nodes[id] = pilotHierarchyNode(g, nil, id)
+		}
+		return g, nodes
+	}
+	addLinks := func(g *layoutgraph.Graph, nodes map[int]*layoutgraph.Node, links [][3]int) {
+		for _, link := range links {
+			e := g.Connect(nodes[link[0]], nodes[link[1]])
+			if link[2]&1 != 0 {
+				e.SourceArrowhead = layoutgraph.TriangleArrowhead
+			}
+			if link[2]&2 != 0 {
+				e.TargetArrowhead = layoutgraph.TriangleArrowhead
+			}
+		}
+	}
+	g, _ := makeGraph()
+	run("empty", g, defaultLimits, 0)
+	g, nodes := makeGraph(20, 1, 13, 6)
+	addLinks(g, nodes, [][3]int{{1, 6, 2}, {13, 6, 1}, {13, 20, 2}, {6, 6, 2}})
+	run("unsorted-canonical-order-and-self-loop", g, defaultLimits, 0)
+	g, nodes = makeGraph(11, 13, 4, -3, 1)
+	addLinks(g, nodes, [][3]int{{-3, 4, 2}, {4, -3, 1}, {11, 4, 0}, {13, 1, 3}, {4, 13, 2}, {-3, 11, 2}})
+	run("parallel-directional-and-neutral-edges", g, defaultLimits, 0)
+	g, nodes = makeGraph(14, 4, 11, 9, 22, 1, 2)
+	addLinks(g, nodes, [][3]int{{11, 14, 2}, {14, 11, 2}, {1, 2, 2}, {2, 1, 2}, {1, 11, 2}, {1, 2, 2}, {2, 11, 0}, {11, 14, 2}, {11, 14, 2}, {22, 4, 0}})
+	bounds, _ := run("weighted-feedback-with-two-strong-components", g, defaultLimits, 0)
+	for i, name := range pilotHierarchyDAGStages {
+		bounded := defaultLimits
+		bounded[i] = bounds[i] - 1
+		run("limit-before-"+name, g, bounded, 0)
+	}
+	run("exact-guard-limits", g, bounds, 0)
+
+	ids := make([]int, 140)
+	for i := range ids {
+		ids[i] = len(ids) - i
+	}
+	g, nodes = makeGraph(ids...)
+	for id := 1; id < len(ids); id++ {
+		addLinks(g, nodes, [][3]int{{id, id + 1, 2}})
+	}
+	addLinks(g, nodes, [][3]int{{3, 2, 2}, {86, 85, 2}, {4, 77, 3}, {130, 5, 0}, {3, 2, 1}, {86, 86, 2}})
+	_, last := run("deep-chain-with-feedback-and-neutral-precedence", g, defaultLimits, 0)
+	for _, poll := range []int{1, 2, 3, 4, 8, 13, 21, last - 1, last, last + 1} {
+		run(fmt.Sprintf("cancellation-poll-%d", poll), g, defaultLimits, poll)
+	}
+}

@@ -7,7 +7,9 @@ use super::source_views::{GraphArena, ViewId};
 use super::{LayoutEdge, Shape};
 use crate::ovg_seed::D2ShapeKind;
 
+mod dag_proof;
 mod discovery;
+pub use dag_proof::{HierarchyDagCapture, HierarchyDagInput, hierarchy_dag_checkpoint};
 pub(crate) use discovery::Discovery;
 mod placement;
 pub(crate) use placement::inner::{PlacementOptions, place_nodes_in_hierarchy};
