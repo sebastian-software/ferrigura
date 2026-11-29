@@ -2,7 +2,8 @@
 // Source: D2 b463ea5, internal/placementcost/{label_counts,edge_length_runtime,symmetry}_test.go.
 
 use super::{EndpointId, IncidentEdge, LabeledPairs};
-use crate::sizeless::sized_cost::{EdgeCost, FrameDescendant, Work};
+use crate::sizeless::Work;
+use crate::sizeless::sized_cost::{EdgeCost, FrameDescendant};
 use crate::sizeless::{FrameAbduction, RelativeBody};
 use crate::{Edge, Graph, Node, NodeGeometry, Point};
 

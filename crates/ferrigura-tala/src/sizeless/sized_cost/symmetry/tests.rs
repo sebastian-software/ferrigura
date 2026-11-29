@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/symmetry_test.go.
 
+use crate::sizeless::Work;
 use std::cell::Cell;
 
-use super::{EdgeCost, PairScan, SymmetryBody, Work, symmetry_pairs};
+use super::{EdgeCost, PairScan, SymmetryBody, symmetry_pairs};
 use crate::layout_graph::LayoutGraph;
 use crate::sizeless::measured::MeasuredComponent;
 use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};

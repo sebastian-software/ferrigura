@@ -11,7 +11,7 @@ use crate::geometry::source_mul_add;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{HerdFence, Work};
+use super::HerdFence;
 use crate::layout_graph::HerdSide;
 use crate::{Error, NodeGeometry, Point};
 
@@ -37,6 +37,11 @@ pub(super) use table_columns::CROSSING_COST_WEIGHT;
 
 #[cfg(test)]
 mod tests;
+
+/// The placement caller owns the limit and chooses how to charge a scorer walk.
+pub(super) trait ScoreWork {
+    fn charge(&mut self, units: usize) -> Result<(), Error>;
+}
 
 const CONNECTED_NODE_GAP: f64 = 60.0;
 const TURN_PENALTY_MULTIPLIER: f64 = 0.125;
@@ -455,7 +460,7 @@ impl EdgeCost {
         &self,
         node: usize,
         nodes: &[NodeGeometry],
-        work: &mut Work,
+        work: &mut impl ScoreWork,
     ) -> Result<f64, Error> {
         self.score_with_direction(node, nodes, work, true)
     }
@@ -464,7 +469,7 @@ impl EdgeCost {
         &self,
         node: usize,
         nodes: &[NodeGeometry],
-        work: &mut Work,
+        work: &mut impl ScoreWork,
         penalize_direction: bool,
     ) -> Result<f64, Error> {
         self.score_with_checks(
@@ -480,7 +485,7 @@ impl EdgeCost {
         &self,
         node: usize,
         nodes: &[NodeGeometry],
-        work: &mut Work,
+        work: &mut impl ScoreWork,
         options: NodeScoreOptions,
         checks: ScoringChecks<'_>,
     ) -> Result<f64, Error> {
@@ -560,7 +565,7 @@ impl EdgeCost {
         &self,
         node: usize,
         nodes: &[NodeGeometry],
-        work: &mut Work,
+        work: &mut impl ScoreWork,
         state: ScoringState<'_, '_>,
     ) -> Result<f64, Error> {
         let ScoringState {
@@ -572,7 +577,7 @@ impl EdgeCost {
         } = state;
         let incident = &self.adjacency[node];
         let nears = self.nears(node);
-        work.add(incident.len().saturating_mul(nodes.len() + incident.len()))?;
+        work.charge(incident.len().saturating_mul(nodes.len() + incident.len()))?;
         let node_bounds = Bounds::from(&nodes[node]);
         let DirectionSetup {
             direction,
@@ -624,7 +629,7 @@ impl EdgeCost {
             };
             let partial = total + distance;
             if bound.is_some_and(|bound| bound.discards(partial)) {
-                work.add(nears.len())?;
+                work.charge(nears.len())?;
                 return Ok(partial);
             }
             let mut envelope = ObstructionBounds::new(Some(bounds))
@@ -804,11 +809,11 @@ impl EdgeCost {
             }
             total += distance;
             if bound.is_some_and(|bound| bound.discards(total)) {
-                work.add(nears.len())?;
+                work.charge(nears.len())?;
                 return Ok(total);
             }
         }
-        work.add(nears.len())?;
+        work.charge(nears.len())?;
         let mut near_distance = f64::INFINITY;
         for (index, &near) in nears.iter().enumerate() {
             checks.at(index)?;
@@ -841,7 +846,7 @@ impl EdgeCost {
         node: usize,
         positions: &[NodeGeometry],
         scale: f64,
-        work: &mut Work,
+        work: &mut impl ScoreWork,
     ) -> Result<f64, Error> {
         let geometry = |index| {
             let body: &NodeGeometry = &positions[index];
@@ -975,7 +980,7 @@ pub(super) fn uncle_penalty(
     siblings: &[usize],
     scale: f64,
     geometry: impl Fn(usize) -> (Bounds, [f64; 2]),
-    work: &mut Work,
+    work: &mut impl ScoreWork,
 ) -> Result<f64, Error> {
     score_uncle_penalty(
         siblings.len(),
@@ -990,7 +995,7 @@ pub(super) fn source_uncle_penalty(
     siblings: &[CommonUncle],
     scale: f64,
     geometry: impl Fn(usize) -> (Bounds, [f64; 2]),
-    work: &mut Work,
+    work: &mut impl ScoreWork,
 ) -> Result<f64, Error> {
     score_uncle_penalty(
         siblings.len(),
@@ -1015,12 +1020,12 @@ fn score_uncle_penalty(
     count: usize,
     scale: f64,
     score: impl FnOnce() -> f64,
-    work: &mut Work,
+    work: &mut impl ScoreWork,
 ) -> Result<f64, Error> {
     if count < 2 {
         return Ok(0.0);
     }
-    work.add(count)?;
+    work.charge(count)?;
     let count = u32::try_from(count - 1).map_err(|_| Error::WorkLimit)?;
     Ok(scale * (1.0 - score()) * f64::from(count))
 }

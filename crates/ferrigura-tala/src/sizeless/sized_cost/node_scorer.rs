@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use super::frames::Body;
-use super::{Bounds, DIRECTION_DELTA_FACTOR, EdgeCost, IncidentEdge, Work, opposite};
+use super::{Bounds, DIRECTION_DELTA_FACTOR, EdgeCost, IncidentEdge, ScoreWork, opposite};
 use crate::placement_cost::poll::{SCORING_POLL_INTERVAL, poll_slice};
 use crate::{Error, NodeGeometry, Point};
 
@@ -186,7 +186,7 @@ impl<'a> NodeEdgeLengthScorer<'a> {
     pub(in crate::sizeless) fn score(
         &mut self,
         positions: &[NodeGeometry],
-        work: &mut Work,
+        work: &mut impl ScoreWork,
         check: Option<&dyn Fn() -> Result<(), Error>>,
     ) -> Result<f64, Error> {
         self.evaluate(positions, work, ScoringChecks(check), None)
@@ -195,7 +195,7 @@ impl<'a> NodeEdgeLengthScorer<'a> {
     pub(in crate::sizeless) fn score_unless_above(
         &mut self,
         positions: &[NodeGeometry],
-        work: &mut Work,
+        work: &mut impl ScoreWork,
         check: Option<&dyn Fn() -> Result<(), Error>>,
         bound: ScoreBound,
     ) -> Result<f64, Error> {
@@ -211,7 +211,7 @@ impl<'a> NodeEdgeLengthScorer<'a> {
     fn evaluate(
         &mut self,
         positions: &[NodeGeometry],
-        work: &mut Work,
+        work: &mut impl ScoreWork,
         checks: ScoringChecks<'_>,
         bound: Option<ScoreBound>,
     ) -> Result<f64, Error> {
@@ -312,13 +312,13 @@ impl Source<'_> {
     fn evaluate_unsized(
         self,
         positions: &[NodeGeometry],
-        work: &mut Work,
+        work: &mut impl ScoreWork,
         setup: DirectionSetup,
         checks: ScoringChecks<'_>,
     ) -> Result<f64, Error> {
         let incident = &self.graph.adjacency[self.node];
         let nears = self.graph.nears(self.node);
-        work.add(incident.len() + nears.len())?;
+        work.charge(incident.len() + nears.len())?;
         let origin = |node| {
             let body: &NodeGeometry = &positions[node];
             Point {

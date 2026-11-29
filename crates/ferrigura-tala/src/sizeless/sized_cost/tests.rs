@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from pinned D2 TALA: internal/placementcost/flow_continuity_test.go.
 
-use super::{CommonUncle, EdgeCost, IncidentEdge, Work};
+use super::{CommonUncle, EdgeCost, IncidentEdge};
 use crate::initialize::{Cell, Neighbor, placement_adjacency};
 use crate::sizeless::GridCost;
+use crate::sizeless::Work;
 use crate::{Edge, Graph, Node, NodeGeometry, Point};
 
 fn bodies(points: &[Point]) -> Vec<NodeGeometry> {

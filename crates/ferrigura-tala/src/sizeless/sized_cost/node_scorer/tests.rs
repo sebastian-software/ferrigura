@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/edge_length_scorer_test.go.
 
+use crate::sizeless::Work;
 use std::cell::Cell;
 
-use super::{EdgeCost, NodeEdgeLengthScorer, NodeScoreOptions, SweepObstacle, Work};
+use super::{EdgeCost, NodeEdgeLengthScorer, NodeScoreOptions, SweepObstacle};
 use crate::sizeless::{FrameAbduction, FrameDescendant, RelativeBody};
 use crate::{Edge, Error, Graph, NodeGeometry, Point};
 

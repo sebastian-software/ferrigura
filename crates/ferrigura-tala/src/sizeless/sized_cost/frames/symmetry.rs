@@ -3,8 +3,8 @@
 
 use std::collections::HashSet;
 
+use super::super::ScoreWork;
 use super::FrameCosts;
-use crate::sizeless::Work;
 use crate::sizeless::sized_cost::symmetry::{
     PairScan, SymmetryBody, SymmetryRays, filter_close_neighbors, symmetry_pairs,
 };
@@ -119,7 +119,7 @@ impl FrameCosts {
         positions: &[NodeGeometry],
         mut scan: PairScan<'_>,
         restore_children: bool,
-        work: &mut Work,
+        work: &mut impl ScoreWork,
     ) -> Result<f64, Error> {
         scan.restored_children = restore_children;
         self.symmetry_at(
@@ -139,7 +139,7 @@ impl FrameCosts {
         scan: PairScan<'_>,
         check_neighbors: bool,
         set_threshold: usize,
-        work: &mut Work,
+        work: &mut impl ScoreWork,
     ) -> Result<f64, Error> {
         scan.check()?;
         let topology = &self.topology;
@@ -166,7 +166,7 @@ impl FrameCosts {
         } else if is_container {
             for (index, (used, edge)) in used.iter_mut().zip(&self.abductions).enumerate() {
                 scan.at(index)?;
-                work.add(1)?;
+                work.charge(1)?;
                 for side in [0, 1] {
                     if edge.current[side] == node
                         && let Some(neighbor) = edge.original[side]
@@ -191,7 +191,7 @@ impl FrameCosts {
             if is_container {
                 for (index, (used, edge)) in used.iter_mut().zip(&self.abductions).enumerate() {
                     scan.at(index)?;
-                    work.add(1)?;
+                    work.charge(1)?;
                     if edge.current == [node, adjacent] && edge.original[0].is_some() {
                         connected_to_child = true;
                         break;
@@ -210,7 +210,7 @@ impl FrameCosts {
             }
             for (index, (used, edge)) in used.iter_mut().zip(&self.abductions).enumerate() {
                 scan.at(index)?;
-                work.add(1)?;
+                work.charge(1)?;
                 if *used {
                     continue;
                 }
@@ -229,7 +229,7 @@ impl FrameCosts {
         }
         for (slot, edge) in self.abductions.iter().enumerate() {
             scan.at(slot)?;
-            work.add(1)?;
+            work.charge(1)?;
             let mut peer = None;
             if edge.original[0] == Some(node) {
                 peer = Some(edge.original[1].unwrap_or(edge.current[1]));
@@ -284,7 +284,7 @@ impl FrameCosts {
                 rays.obstructed(
                     [own, other],
                     |obstacle| {
-                        work.add(1)?;
+                        work.charge(1)?;
                         Ok(Some(topology.nodes[&obstacle].1.bounds(positions)))
                     },
                     |obstacle| {

@@ -148,6 +148,12 @@ impl Work {
     }
 }
 
+impl sized_cost::ScoreWork for Work {
+    fn charge(&mut self, units: usize) -> Result<(), Error> {
+        self.add(units)
+    }
+}
+
 /// Executes the seed-dependent first sizeless placement pass for an already
 /// preprocessed flat placement component. The output precedes compaction.
 ///
