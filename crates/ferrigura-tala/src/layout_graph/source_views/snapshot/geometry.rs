@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,transaction_snapshot}.go.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 
 use super::rollback::{copy_slice, stage};
 use super::{ClusterId, GraphArena, SnapshotError, TreeId, ViewId};
@@ -155,28 +156,80 @@ fn route_snapshot_slots(
 }
 
 pub(super) struct PositionedRouteValues {
-    rows: HashMap<usize, Option<Vec<Point>>>,
+    rows: HashMap<usize, Option<SavedRoute>>,
+}
+
+struct SavedRoute {
+    values: Vec<Point>,
+    backing: usize,
+    retained: Mutex<Option<Vec<Point>>>,
 }
 
 impl PositionedRouteValues {
-    pub(super) fn restore(&self, arena: &mut GraphArena) {
+    pub(super) fn stage(&self, arena: &mut GraphArena) -> Vec<(usize, usize)> {
+        let mut staged = Vec::new();
         for (&slot, saved) in &self.rows {
-            match (saved, arena.edge_routes.get_mut(&slot)) {
-                (Some(saved), Some(points)) if points.capacity() == saved.capacity() => {
-                    // A speculative append within spare capacity keeps the original
-                    // route backing. Restore both its logical length and values.
-                    points.clear();
-                    points.extend_from_slice(saved);
-                }
-                (Some(saved), _) => {
-                    arena.edge_routes.insert(slot, copy_slice(saved));
-                }
-                (None, _) => {
-                    arena.edge_routes.remove(&slot);
-                }
+            let Some((saved, live)) = saved.as_ref().zip(arena.edge_routes.get_mut(&slot)) else {
+                continue;
+            };
+            if live.as_ptr() as usize != saved.backing {
+                continue;
+            }
+            let working = copy_slice(live);
+            staged.push((slot, working.as_ptr() as usize));
+            // Keep the rollback allocation alive even when a trial grows or
+            // replaces its route. A preserved geometry context shares it.
+            *saved.retained.lock().expect("placement route backing") =
+                Some(std::mem::replace(live, working));
+        }
+        staged
+    }
+
+    pub(super) fn commit(&self, arena: &mut GraphArena, staged: Vec<(usize, usize)>) {
+        for (slot, working) in staged {
+            let saved = self.rows[&slot].as_ref().expect("staged placement route");
+            let mut retained = saved.retained.lock().expect("placement route backing");
+            if let Some(live) = arena.edge_routes.get_mut(&slot)
+                && live.as_ptr() as usize == working
+                && retained
+                    .as_ref()
+                    .is_some_and(|original| original.capacity() == live.capacity())
+            {
+                let mut original = retained.take().expect("checked retained allocation");
+                restore_route_values(&mut original, live);
+                *live = original;
             }
         }
     }
+
+    pub(super) fn restore(&self, arena: &mut GraphArena) {
+        for (&slot, saved) in &self.rows {
+            let Some(saved) = saved else {
+                arena.edge_routes.remove(&slot);
+                continue;
+            };
+            if let Some(mut original) = saved
+                .retained
+                .lock()
+                .expect("placement route backing")
+                .take()
+            {
+                restore_route_values(&mut original, &saved.values);
+                arena.edge_routes.insert(slot, original);
+            } else if let Some(live) = arena.edge_routes.get_mut(&slot)
+                && live.capacity() == saved.values.capacity()
+            {
+                restore_route_values(live, &saved.values);
+            } else {
+                arena.edge_routes.insert(slot, copy_slice(&saved.values));
+            }
+        }
+    }
+}
+
+fn restore_route_values(live: &mut Vec<Point>, values: &[Point]) {
+    live.clear();
+    live.extend_from_slice(values);
 }
 
 impl GeometryValues {
@@ -198,7 +251,14 @@ impl GeometryValues {
         let edges = route_snapshot_slots(arena, view, &nodes, work)?;
         let rows = edges
             .into_iter()
-            .map(|slot| (slot, arena.edge_routes.get(&slot).map(copy_slice)))
+            .map(|slot| {
+                let saved = arena.edge_routes.get(&slot).map(|points| SavedRoute {
+                    values: copy_slice(points),
+                    backing: points.as_ptr() as usize,
+                    retained: Mutex::new(None),
+                });
+                (slot, saved)
+            })
             .collect();
         let geometry = Self::capture(arena, view, nodes, work)?;
         Ok((geometry, PositionedRouteValues { rows }))

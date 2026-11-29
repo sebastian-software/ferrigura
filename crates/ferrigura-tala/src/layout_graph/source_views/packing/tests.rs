@@ -713,7 +713,8 @@ fn routed_candidate_rejection_restores_the_same_route_storage_before_retry() {
     assert_original(&arena);
 
     let second = transaction.commit(&mut arena, Cancellation::None, &mut guard, |arena, _| {
-        assert_original(arena);
+        assert_eq!(arena.edge_routes[&0], initial);
+        assert_eq!(arena.edge_routes[&0].capacity(), capacity);
         Ok(PlacementCandidate::Accepted)
     });
     assert_eq!(second, Ok(PlacementCandidate::Accepted));

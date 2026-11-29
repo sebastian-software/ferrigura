@@ -17,6 +17,9 @@ const transaction = {
   TestTransactionCommitRollsBackWhenContextCanceledByOperation(source) {
     return atEnd(source, 'observeTransactionSemantics("cancellation", []any{secondCalled, n.TopLeft.X, txn.guard.Used()})');
   },
+  TestTransactionRollbackRestoresEdgeGeometryAndTreeOrientation(source) {
+    return atEnd(source, 'observeTransactionSemantics("route and orientation", []any{edge.Points, originalFirstElement == &edge.Points[0] && &originalRoute[0] == &edge.Points[0], originalFirstPoint == edge.Points[0], tree.Orientation == geo.Right, txn.guard.Used()})');
+  },
   TestTransactionRollbackRestoresTopLeftPointerIdentity(source) {
     return atEnd(source, 'observeTransactionSemantics("position identity", []any{withPosition.TopLeft, originalTopLeft == withPosition.TopLeft, withoutPosition.TopLeft, txn.guard.Used()})');
   },

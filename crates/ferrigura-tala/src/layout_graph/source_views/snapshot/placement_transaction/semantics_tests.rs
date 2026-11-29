@@ -229,3 +229,70 @@ fn source_placement_prefilter_and_commit_reuse_the_same_stale_exception_index() 
         json!([predicted, ids, graph.node_state[2].top_left, guard.used()]),
     );
 }
+
+#[test]
+fn source_transaction_restores_reallocated_route_and_tree_orientation() {
+    use crate::layout_graph::{
+        Direction,
+        source_views::{TreeId, TreeView},
+    };
+
+    let mut graph = arena(2, &[[0, 1]]);
+    let root = graph.root();
+    graph.node_state[0].top_left = Some(point(0.0, 0.0));
+    graph.node_state[1].top_left = Some(point(20.0, 0.0));
+    let originals = [point(10.0, 5.0), point(20.0, 5.0)];
+    graph.edge_routes.insert(0, originals.to_vec());
+    let original_backing = graph.edge_routes[&0].as_ptr();
+    let original_first = &graph.edge_routes[&0][0] as *const Point;
+    assert_eq!(graph.edge_routes[&0].capacity(), originals.len());
+    let tree = TreeId(0);
+    graph.tree_records.push(TreeView {
+        node: 0,
+        parent: None,
+        children: Vec::new(),
+        sentinel_edge: None,
+        orientation: Some(Direction::Right),
+    });
+    graph.trees_mut(root).insert(Some(0), vec![tree]);
+    graph.view_mut(root).entities.node_to_tree =
+        Some(graph.tables.node_to_tree.insert([(0, tree)].into()));
+
+    let mut guard =
+        WorkGuard::new(Cancellation::None, "Transaction", MAX_ENGINE_WORK_UNITS).unwrap();
+    let mut transaction = graph
+        .begin_placement_transaction_with_routes(
+            root,
+            PlacementTransactionOptions::default(),
+            true,
+            &mut guard,
+        )
+        .unwrap();
+    let result = transaction.commit(&mut graph, Cancellation::None, &mut guard, |graph, _| {
+        let points = graph.edge_routes.get_mut(&0).unwrap();
+        points[0].x = 999.0;
+        points[0] = point(777.0, 888.0);
+        points.push(point(500.0, 500.0));
+        assert!(points.capacity() > originals.len());
+        graph.tree_records[tree.0].orientation = Some(Direction::Left);
+        Err(Error::InvalidGraph)
+    });
+    assert_eq!(result, Err(Error::InvalidGraph));
+    let restored = &graph.edge_routes[&0];
+    let same_route = restored.as_ptr() == original_backing;
+    let same_first = std::ptr::eq(&restored[0], original_first);
+    let orientation = graph.tree_records[tree.0].orientation;
+    assert_eq!(restored, &originals);
+    assert!(same_route && same_first);
+    assert_eq!(orientation, Some(Direction::Right));
+    record(
+        "route and orientation",
+        json!([
+            restored,
+            same_route,
+            same_first,
+            orientation == Some(Direction::Right),
+            guard.used()
+        ]),
+    );
+}

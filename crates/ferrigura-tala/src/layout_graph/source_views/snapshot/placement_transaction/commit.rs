@@ -161,9 +161,15 @@ impl PlacementTransaction {
             total: 0,
         };
         poll.check()?;
+        let mut staged_routes = None;
         for operation in operations {
             step(work)?;
             poll.check()?;
+            if staged_routes.is_none()
+                && let Some(routes) = &self.routes
+            {
+                staged_routes = Some(routes.stage(arena));
+            }
             operation(arena, work)?;
             poll.check()?;
             if self.options.affect_containers
@@ -218,6 +224,9 @@ impl PlacementTransaction {
         batch.flush()?;
         poll.check()?;
         finish(work)?;
+        if let Some((routes, staged)) = self.routes.as_ref().zip(staged_routes) {
+            routes.commit(arena, staged);
+        }
         Ok(())
     }
 

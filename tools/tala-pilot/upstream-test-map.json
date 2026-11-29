@@ -1343,6 +1343,9 @@
   "internal/layoutgraph/transaction_test.go#TestTransactionRollbackRestoresClusterPolicy": [
     "layout_graph::source_views::snapshot::placement_transaction::proof::tests::transaction_restores_the_captured_cluster_policy"
   ],
+  "internal/layoutgraph/transaction_test.go#TestTransactionRollbackRestoresEdgeGeometryAndTreeOrientation": [
+    "layout_graph::source_views::snapshot::placement_transaction::semantics_tests::source_transaction_restores_reallocated_route_and_tree_orientation"
+  ],
   "internal/layoutgraph/transaction_test.go#TestTransactionRollbackRestoresTopLeftPointerIdentity": [
     "layout_graph::source_views::snapshot::placement_transaction::semantics_tests::source_transaction_restores_original_position_identity_and_absence"
   ],
