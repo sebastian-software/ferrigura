@@ -151,3 +151,46 @@ fn authored_layout_patch_rejects_an_unpositioned_extra_node() {
             .is_ok()
     );
 }
+
+#[test]
+fn fixed_tree_join_places_all_sources_upstream() {
+    #[derive(Deserialize)]
+    struct TreeJoin {
+        name: String,
+        scenario: AuthoredLayoutScenario,
+        boxes: Vec<[f64; 4]>,
+        routes: Vec<Vec<[f64; 2]>>,
+    }
+
+    let cases: Vec<TreeJoin> =
+        serde_json::from_str(include_str!("../fixed-tree-joins.json")).unwrap();
+    assert_eq!(cases.len(), 4);
+    for case in cases {
+        let observation = observe(case.scenario).unwrap();
+        let boxes: Vec<_> = observation
+            .objects
+            .iter()
+            .map(|object| {
+                let [x, y] = object.top_left.unwrap();
+                let [width, height] = object.size.unwrap();
+                [x, y, width, height]
+            })
+            .collect();
+        let routes: Vec<Vec<_>> = observation
+            .edges
+            .iter()
+            .map(|edge| {
+                edge.points
+                    .iter()
+                    .map(|point| {
+                        let point = point.unwrap();
+                        [point.x, point.y]
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(boxes[0][..2], [400.0, 400.0], "{}", case.name);
+        assert_eq!(boxes, case.boxes, "{}", case.name);
+        assert_eq!(routes, case.routes, "{}", case.name);
+    }
+}

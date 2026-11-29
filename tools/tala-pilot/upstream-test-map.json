@@ -2783,6 +2783,9 @@
   "transaction_test.go#TestRouteEdgesFailureLeavesD2GraphUnchanged": [
     "positioned_routes::tests::selecting_a_foreign_same_id_edge_preserves_all_authored_and_positioned_state"
   ],
+  "tree_caption_test.go#TestPinnedTreeJoinPlacesSourcesUpstream": [
+    "source_engine::authored_edges::positioned::layout::proof::tests::fixed_tree_join_places_all_sources_upstream"
+  ],
   "tree_caption_test.go#TestTreeFaceSeparatesWideCaptionsWithoutMovingChildren": [
     "source_engine::tree_captions::tests::source_tree_face_separates_wide_captions_without_moving_children"
   ]
