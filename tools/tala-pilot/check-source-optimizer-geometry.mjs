@@ -5,6 +5,7 @@ import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { observeSourceTest } from './source-go-observation.mjs';
 
 const [checkout, rust] = process.argv.slice(2);
 assert(checkout && rust, 'Pass the pinned D2 checkout and native probe.');
@@ -41,3 +42,23 @@ try {
 } finally {
   await rm(work, { recursive: true, force: true });
 }
+
+const median = await observeSourceTest(d2, {
+  observer: 'trace-source-optimizer-median-test.go.txt',
+  packageName: 'placement',
+  testPattern: '^(TestPilotSourceOptimizerMedianSingleton|TestOptimizerMedianSingleton|TestOptimizerMedianSingletonRetainsErrorOrder)$',
+});
+function bits(value) {
+  const bytes = Buffer.alloc(8);
+  bytes.writeDoubleBE(value);
+  return bytes.toString('hex');
+}
+assert.deepEqual(median.filter((line) => line.startsWith('TALA_SOURCE_OPTIMIZER_MEDIAN ')), [
+  `sizeless ok ${bits(1.75)}/${bits(-2.25)} polls=3 work=1`,
+  `sized ok ${bits(3.25 / 3)}/${bits(1.25 / 3)} polls=3 work=1`,
+  `nan ok nan/${bits(-2.25)} polls=3 work=1`,
+  'W-1 limit - polls=1 work=1',
+  'cancel-before-cell canceled - polls=3 work=1',
+  'missing-before-poll missing - polls=1 work=1',
+].map((line) => 'TALA_SOURCE_OPTIMIZER_MEDIAN ' + line));
+console.log('Six singleton median arithmetic, work and cancellation observations match the native cases.');

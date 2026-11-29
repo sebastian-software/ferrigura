@@ -1547,6 +1547,12 @@
   "internal/placement/moves_guard_test.go#TestCompactionMoveGuardPanicRestoresExactState": [
     "layout_graph::source_views::compaction::regular::tests::source_compaction_move_panic_restores_geometry_costs_and_memo"
   ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerMedianSingleton": [
+    "sizeless::optimizer_median::tests::optimizer_median_singleton"
+  ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerMedianSingletonRetainsErrorOrder": [
+    "sizeless::optimizer_median::tests::optimizer_median_singleton_retains_error_order"
+  ],
   "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerMoveHostileDepthIsIterative": [
     "layout_graph::source_views::optimizer_geometry::tests::guarded_optimizer_move_handles_ten_thousand_nested_nodes_iteratively"
   ],

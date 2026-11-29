@@ -348,10 +348,10 @@ impl SizedOptimizer {
         if neighbors.is_empty() {
             neighbors.extend_from_slice(self.scorer.nears(node));
         }
-        work.add(neighbors.len())?;
         let (median, minimizing_self) = if let Some((neighbors, protruding)) =
             self.scorer.optimization_neighbors(&self.state.nodes, node)
         {
+            work.add(neighbors.len())?;
             let neighbors = median_of_member_boxes(neighbors);
             let minimizing_self = protruding.is_empty();
             // A vessel's candidate aligns its authored endpoints with the
@@ -391,7 +391,45 @@ impl SizedOptimizer {
             };
             (median, minimizing_self)
         } else if self.abductions.is_empty() {
-            (
+            let median = if let [neighbor] = neighbors.as_slice() {
+                let peer = &self.state.nodes[*neighbor];
+                let center = super::optimizer_median::optimizer_singleton_median(
+                    Some(Point {
+                        x: peer.x,
+                        y: peer.y,
+                    }),
+                    Some(super::optimizer_median::SizedNeighbor {
+                        width: peer.width,
+                        height: peer.height,
+                        cell: self.cell,
+                    }),
+                    &mut work.0,
+                )
+                .map_err(super::optimizer_median::MedianError::into_layout_error)?;
+                let mut coordinate = |center, extent: f64, floor| {
+                    let perturbed = perturb_sized_coordinate(
+                        center,
+                        extent / self.cell,
+                        temperature,
+                        floor,
+                        &mut self.state.phase.rng,
+                    );
+                    round_sized_coordinate(perturbed, floor, self.cell)
+                };
+                Point {
+                    x: coordinate(
+                        center.x,
+                        body.width,
+                        origin.map(|point| point.x / self.cell),
+                    ),
+                    y: coordinate(
+                        center.y,
+                        body.height,
+                        origin.map(|point| point.y / self.cell),
+                    ),
+                }
+            } else {
+                work.add(neighbors.len())?;
                 neighbor_median(
                     body,
                     &self.state.nodes,
@@ -400,10 +438,11 @@ impl SizedOptimizer {
                     temperature,
                     &mut self.state.phase.rng,
                     origin,
-                ),
-                true,
-            )
+                )
+            };
+            (median, true)
         } else {
+            work.add(neighbors.len())?;
             let mut frame = frames::FrameMedian::new(self, node, &neighbors);
             let median = frame.jittered(
                 body,

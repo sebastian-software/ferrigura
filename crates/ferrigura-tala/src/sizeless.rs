@@ -22,6 +22,7 @@ mod compaction;
 pub(crate) mod dejitter;
 mod direct;
 pub(crate) mod measured;
+mod optimizer_median;
 mod refinement;
 mod sized_candidates;
 mod sized_cost;
@@ -504,8 +505,24 @@ fn jittered_median(
     work: &mut Work,
 ) -> Result<Cell, Error> {
     let mut xs: Vec<_> = neighbors.clone().map(|node| positions[node].0).collect();
-    work.add(xs.len())?;
     let mut ys: Vec<_> = neighbors.map(|node| positions[node].1).collect();
+    let median = if let ([x], [y]) = (xs.as_slice(), ys.as_slice()) {
+        optimizer_median::optimizer_singleton_median(
+            Some(Point {
+                x: f64::from(*x),
+                y: f64::from(*y),
+            }),
+            None,
+            &mut work.0,
+        )
+        .map_err(optimizer_median::MedianError::into_layout_error)?
+    } else {
+        work.add(xs.len())?;
+        Point {
+            x: axis_median(&mut xs),
+            y: axis_median(&mut ys),
+        }
+    };
     let mut coordinate = |median: f64, floor: Option<f64>| {
         let start = floor
             .filter(|&floor| median < floor)
@@ -514,8 +531,8 @@ fn jittered_median(
         round_cell(floor.map_or(perturbed, |floor| perturbed.max(floor)))
     };
     Ok((
-        coordinate(axis_median(&mut xs), origin.map(|p| p.x)),
-        coordinate(axis_median(&mut ys), origin.map(|p| p.y)),
+        coordinate(median.x, origin.map(|p| p.x)),
+        coordinate(median.y, origin.map(|p| p.y)),
     ))
 }
 
