@@ -14,7 +14,7 @@ const overlay = join(scratch, 'overlay.json');
 const opts = { encoding: 'utf8', maxBuffer: 20_000_000, timeout: 85_000 };
 const reference = (path) => fileURLToPath(new URL(path, import.meta.url));
 try {
-  const raw = execFileSync(measure, ['measure', reference('corpus/handoff-paired-panels.mmd')], opts);
+  const raw = execFileSync(measure, ['measure', reference('fixtures/handoff-paired-panels.mmd')], opts);
   await writeFile(input, raw);
   const pinned = /^pin=([a-f0-9]{40})$/m.exec(await readFile(reference('reference/build.sh'), 'utf8'))?.[1];
   assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: d2, ...opts }).trim(), pinned);

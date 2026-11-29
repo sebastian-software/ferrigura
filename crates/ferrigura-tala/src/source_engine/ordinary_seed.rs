@@ -327,6 +327,14 @@ fn refine_selection(
         if supports_route_refinements {
             selected_arena.refine_source_selected_routes(selected_arena.root(), cancellation)?;
         }
+        let authored = super::handoffs::HandoffSource::measured(arena);
+        if let Some(handoff) =
+            super::handoffs::consider_handoffs(arena, selected_arena, &authored, cancellation)?
+        {
+            *selected_arena = handoff.arena;
+            result.candidate.consumed_sequence_edges = handoff.result.consumed_sequence_edges;
+            result.score = handoff.result.score;
+        }
     }
     selected.result = result;
     Ok((selected, compacted))
