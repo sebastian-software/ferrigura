@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: MPL-2.0
+package grouping
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func observeResetProjection(name string, graph *layoutgraph.Graph, nodes, containers []*layoutgraph.Node) {
+	ids := func(nodes []*layoutgraph.Node) []int64 {
+		out := make([]int64, 0, len(nodes))
+		for _, node := range nodes {
+			if node != nil {
+				out = append(out, int64(node.ID))
+			}
+		}
+		return out
+	}
+	rows := make([]any, 0, len(containers))
+	for _, container := range containers {
+		rows = append(rows, []any{container.ID, ids(graph.Containers[container])})
+	}
+	states := make([]any, 0, len(nodes))
+	for _, node := range nodes {
+		var parent *int64
+		if node.Container != nil {
+			id := int64(node.Container.ID)
+			parent = &id
+		}
+		nearIDs := make([]int64, 0, len(node.Nears))
+		for near := range node.Nears {
+			if near != nil {
+				nearIDs = append(nearIDs, int64(near.ID))
+			}
+		}
+		sort.Slice(nearIDs, func(i, j int) bool { return nearIDs[i] < nearIDs[j] })
+		states = append(states, []any{node.ID, node.Graph == graph, parent, node.IsClusterVessel(), node.Cluster != nil, nearIDs})
+	}
+	ends := make([][2]int64, 0, len(graph.Edges))
+	for _, edge := range graph.Edges {
+		ends = append(ends, [2]int64{int64(edge.From.ID), int64(edge.To.ID)})
+	}
+	record, err := json.Marshal([]any{name, ids(graph.Nodes), rows, states, ends, len(graph.Clusters)})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_SOURCE_RESET_PROJECTION %s\n", record)
+}
