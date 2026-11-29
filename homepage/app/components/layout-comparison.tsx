@@ -135,7 +135,7 @@ export function HomepageLayouts() {
     <MonoSection
       id="layout-engines"
       title="Two ways to lay out a flowchart."
-      standfirst="ELK Layered is Ferrigura’s default. Select TALA for flowcharts in the CLI, the npm package, or the Rust API."
+      standfirst="ELK Layered is Ferrigura’s default. Ferrigura 0.11 adds TALA for flowcharts in the CLI, the npm package, and the Rust API."
     >
       <p>
         TALA uses fewer turns and fits these nested services into a narrower drawing. ELK uses

@@ -6,8 +6,8 @@ Choose TALA when a group-heavy or cyclic diagram needs to fit a narrow column. I
 
 ## Select TALA
 
-The CLI and npm distribution include TALA. Rust library consumers enable the
-`tala` Cargo feature. TALA lays out Mermaid flowcharts with nested subgraphs,
+The CLI and npm distribution include TALA in Ferrigura 0.11 and later. Rust
+library consumers enable the `tala` Cargo feature. TALA lays out Mermaid flowcharts with nested subgraphs,
 labeled edges, parallel connections, cycles, and self-loops. The measured
 adapter supports rectangular and rounded nodes, diamonds, circles, stadiums,
 cylinders, and hexagons. [TALA crate reference](../crates/ferrigura-tala/README.md)
