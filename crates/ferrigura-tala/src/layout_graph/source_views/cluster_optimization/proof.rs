@@ -25,6 +25,8 @@ struct CandidateAbduction {
 pub struct ClusterFlipScenario {
     graph: CombineSubgraphScenario,
     owner: usize,
+    #[serde(default)]
+    cell_size: f64,
     node_owners: Vec<Option<usize>>,
     vessel: usize,
     members: Vec<usize>,
@@ -61,6 +63,7 @@ impl ClusterFlipScenario {
         let (mut arena, views) = self.graph.arena()?;
         let all_views = [arena.root()].into_iter().chain(views).collect::<Vec<_>>();
         let owner = *all_views.get(self.owner).ok_or(Error::InvalidGraph)?;
+        arena.view_mut(owner).cell_size = self.cell_size;
         if self.node_owners.len() != arena.node_state.len() {
             return Err(Error::InvalidGraph);
         }

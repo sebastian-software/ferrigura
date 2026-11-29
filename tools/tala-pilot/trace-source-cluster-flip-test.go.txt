@@ -4,11 +4,14 @@ package placement
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -56,6 +59,7 @@ type clusterFlipInputAbduction struct {
 type clusterFlipInput struct {
 	Graph        clusterFlipInputGraph          `json:"graph"`
 	Owner        int                            `json:"owner"`
+	CellSize     float64                        `json:"cellSize"`
 	NodeOwners   []*int                         `json:"nodeOwners"`
 	Vessel       int                            `json:"vessel"`
 	Members      []int                          `json:"members"`
@@ -105,15 +109,19 @@ func sourceClusterFlipPreference(ctx context.Context, c *layoutgraph.Cluster) {
 func sourceClusterFlipCandidate(ctx context.Context, c *layoutgraph.Cluster, centered bool) {
 	if observer, ok := ctx.Value(clusterFlipObserverKey{}).(*clusterFlipObserver); ok {
 		observer.input.CenterTrials = append(observer.input.CenterTrials, centered)
-		current := clusterFlipOutputState{Arrangement: c.Arrangement, Desired: c.DesiredArrangement, Padding: clusterFlipBits(c.Padding), Nodes: make([][4]*string, len(observer.nodes))}
-		for i, n := range observer.nodes {
-			if n.TopLeft != nil {
-				current.Nodes[i][0], current.Nodes[i][1] = clusterFlipPtr(clusterFlipBits(n.TopLeft.X)), clusterFlipPtr(clusterFlipBits(n.TopLeft.Y))
-			}
-			current.Nodes[i][2], current.Nodes[i][3] = clusterFlipPtr(clusterFlipBits(n.Width)), clusterFlipPtr(clusterFlipBits(n.Height))
-		}
-		observer.result.Candidates = append(observer.result.Candidates, current)
+		observer.result.Candidates = append(observer.result.Candidates, observeClusterFlipGeometry(c, observer.nodes))
 	}
+}
+
+func observeClusterFlipGeometry(c *layoutgraph.Cluster, nodes []*layoutgraph.Node) clusterFlipOutputState {
+	current := clusterFlipOutputState{Arrangement: c.Arrangement, Desired: c.DesiredArrangement, Padding: clusterFlipBits(c.Padding), Nodes: make([][4]*string, len(nodes))}
+	for i, n := range nodes {
+		if n.TopLeft != nil {
+			current.Nodes[i][0], current.Nodes[i][1] = clusterFlipPtr(clusterFlipBits(n.TopLeft.X)), clusterFlipPtr(clusterFlipBits(n.TopLeft.Y))
+		}
+		current.Nodes[i][2], current.Nodes[i][3] = clusterFlipPtr(clusterFlipBits(n.Width)), clusterFlipPtr(clusterFlipBits(n.Height))
+	}
+	return current
 }
 
 func clusterFlipBits(f float64) string {
@@ -127,6 +135,19 @@ func clusterFlipPtr[T any](value T) *T { return &value }
 
 func traceClusterFlip(t *testing.T, name string, fixture optimizeClustersFixture, views ...*layoutgraph.Graph) (bool, clusterFlipInput, clusterFlipOutput) {
 	t.Helper()
+	input, slots := clusterFlipPreparedInput(fixture, views)
+	result := clusterFlipOutput{Owner: input.Owner, External: []int{}, Candidates: []clusterFlipOutputState{}}
+	observer := &clusterFlipObserver{nodes: fixture.nodes, slots: slots, input: &input, result: &result}
+	ctx := context.WithValue(context.Background(), clusterFlipObserverKey{}, observer)
+	changed, err := optimizeCluster(ctx, fixture.cluster, true)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	emitClusterFlip(t, "TALA_SOURCE_CLUSTER_FLIP", name, input, result)
+	return changed, input, result
+}
+
+func clusterFlipPreparedInput(fixture optimizeClustersFixture, views []*layoutgraph.Graph) (clusterFlipInput, map[*layoutgraph.Node]int) {
 	g, c := fixture.graph, fixture.cluster
 	slots := make(map[*layoutgraph.Node]int, len(fixture.nodes))
 	for slot, node := range fixture.nodes {
@@ -158,7 +179,7 @@ func traceClusterFlip(t *testing.T, name string, fixture optimizeClustersFixture
 	}
 	input := clusterFlipInput{
 		Graph: clusterFlipInputGraph{Nodes: []clusterFlipInputNode{}, Edges: []clusterFlipInputEdge{}, Master: handoff(g), Components: []clusterFlipInputView{}, Obstacles: []struct{}{}},
-		Owner: owners[c.Graph], NodeOwners: make([]*int, len(fixture.nodes)), Vessel: slots[c.Vessel], Container: nodeSlot(c.Container),
+		Owner: owners[c.Graph], CellSize: c.Graph.CellSize, NodeOwners: make([]*int, len(fixture.nodes)), Vessel: slots[c.Vessel], Container: nodeSlot(c.Container),
 		Arrangement: c.Arrangement, Desired: c.DesiredArrangement, Padding: c.Padding, FixedSize: c.FixedSize,
 		Abductions: []clusterFlipInputAbduction{}, CenterTrials: []bool{},
 	}
@@ -190,23 +211,20 @@ func traceClusterFlip(t *testing.T, name string, fixture optimizeClustersFixture
 	for _, ab := range c.EdgeAbductions {
 		input.Abductions = append(input.Abductions, clusterFlipInputAbduction{Edge: edgeSlots[ab.Edge], Original: [2]*int{nodeSlot(ab.OriginallyFrom), nodeSlot(ab.OriginallyTo)}, Current: [2]*int{nodeSlot(ab.CurrentFrom), nodeSlot(ab.CurrentTo)}})
 	}
-	result := clusterFlipOutput{Owner: input.Owner, External: []int{}, Candidates: []clusterFlipOutputState{}}
-	observer := &clusterFlipObserver{nodes: fixture.nodes, slots: slots, input: &input, result: &result}
-	ctx := context.WithValue(context.Background(), clusterFlipObserverKey{}, observer)
-	changed, err := optimizeCluster(ctx, c, true)
-	if err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
+	return input, slots
+}
+
+func emitClusterFlip[I, O any](t *testing.T, prefix, name string, input I, output O) {
+	t.Helper()
 	payload, err := json.Marshal(struct {
-		Name     string            `json:"name"`
-		Input    clusterFlipInput  `json:"input"`
-		Expected clusterFlipOutput `json:"expected"`
-	}{name, input, result})
+		Name     string `json:"name"`
+		Input    I      `json:"input"`
+		Expected O      `json:"expected"`
+	}{name, input, output})
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Printf("TALA_SOURCE_CLUSTER_FLIP %s\n", payload)
-	return changed, input, result
+	fmt.Printf("%s %s\n", prefix, payload)
 }
 
 func TestPilotSourceClusterFlip(t *testing.T) {
@@ -297,4 +315,140 @@ func removeClusterFlipChild(nodes []*layoutgraph.Node, target *layoutgraph.Node)
 		}
 	}
 	return out
+}
+
+type clusterFlipStageInput struct {
+	Fixture  clusterFlipInput `json:"fixture"`
+	Limit    int64            `json:"limit"`
+	CancelAt int              `json:"cancelAt"`
+}
+
+type clusterFlipStageOutput struct {
+	Status  string                 `json:"status"`
+	Changed bool                   `json:"changed"`
+	Polls   int                    `json:"polls"`
+	Used    int64                  `json:"used"`
+	Final   clusterFlipOutputState `json:"final"`
+}
+
+type clusterFlipStageContext struct {
+	context.Context
+	cluster               *layoutgraph.Cluster
+	initial               layoutgraph.ClusterArrangement
+	polls, cancelAt       int
+	sawPublishedCandidate bool
+}
+
+func (ctx *clusterFlipStageContext) Err() error {
+	ctx.polls++
+	ctx.sawPublishedCandidate = ctx.sawPublishedCandidate || ctx.cluster.Arrangement != ctx.initial
+	if ctx.cancelAt > 0 && ctx.polls >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func traceClusterFlipStage(t *testing.T, name string, fixture optimizeClustersFixture, limit int64, cancelAt int) (clusterFlipStageOutput, bool) {
+	t.Helper()
+	input, _ := clusterFlipPreparedInput(fixture, nil)
+	initial := observeClusterFlipGeometry(fixture.cluster, fixture.nodes)
+	ctx := &clusterFlipStageContext{Context: context.Background(), cluster: fixture.cluster, initial: initial.Arrangement, cancelAt: cancelAt}
+	guard, err := limits.NewWorkGuard(ctx, "AutolayoutTransactions", limit)
+	changed := false
+	if err == nil {
+		changed, err = optimizeCluster(layoutgraph.ContextWithTransactionWorkGuard(ctx, guard), fixture.cluster, true)
+	}
+	output := clusterFlipStageOutput{Status: "ok", Changed: changed, Polls: ctx.polls, Final: observeClusterFlipGeometry(fixture.cluster, fixture.nodes)}
+	if guard != nil {
+		output.Used = guard.Used()
+	}
+	switch {
+	case err == nil:
+	case errors.Is(err, context.Canceled):
+		output.Status = "cancelled"
+	case strings.Contains(err.Error(), "work exceeds limit"):
+		output.Status = "workLimit"
+	default:
+		t.Fatalf("%s unexpected source error: %v", name, err)
+	}
+	if output.Status != "ok" {
+		if output.Changed || output.Final.Arrangement != initial.Arrangement || output.Final.Padding != initial.Padding {
+			t.Fatalf("%s changed cluster policy after failure", name)
+		}
+		for i, row := range output.Final.Nodes {
+			for j, cell := range row {
+				before := initial.Nodes[i][j]
+				if (cell == nil) != (before == nil) || cell != nil && *cell != *before {
+					t.Fatalf("%s did not restore node %d field %d", name, i, j)
+				}
+			}
+		}
+	}
+	emitClusterFlip(t, "TALA_SOURCE_CLUSTER_FLIP_STAGE", name, clusterFlipStageInput{input, limit, cancelAt}, output)
+	return output, ctx.sawPublishedCandidate
+}
+
+func TestPilotSourceClusterFlipStages(t *testing.T) {
+	for variant := 0; variant < 5; variant++ {
+		fresh := func() optimizeClustersFixture {
+			_, fixtures := newOptimizeClustersFixtures(1)
+			f := fixtures[0]
+			add := func(parent *layoutgraph.Node, id int64, x, y, width, height float64) *layoutgraph.Node {
+				n := layoutgraph.NewNode(id, width, height)
+				n.TopLeft = geo.NewPoint(x, y)
+				f.graph.AddNewNodeToContainer(parent, n)
+				f.nodes = append(f.nodes, n)
+				return n
+			}
+			if variant == 1 || variant == 2 {
+				add(nil, 100, 900, 1220, 90, 100)
+			}
+			if variant == 2 {
+				add(nil, 101, 1210, 1220, 200, 100)
+			}
+			if variant == 3 || variant == 4 {
+				if variant == 4 {
+					f.nodes[0].TopLeft = geo.NewPoint(1000, 450)
+					f.nodes[1].TopLeft = geo.NewPoint(1000, 2450)
+				}
+				vessel := f.cluster.Vessel
+				frame := add(nil, 120, 800, 1140, 680, 500)
+				f.graph.Containers[nil] = removeClusterFlipChild(f.graph.Containers[nil], vessel)
+				f.graph.AddNodeToContainer(frame, vessel)
+				f.cluster.Container = frame
+				if variant == 3 {
+					add(frame, 121, 1270, 1320, 50.25, 34.75)
+				}
+			}
+			return f
+		}
+		full, _ := traceClusterFlipStage(t, fmt.Sprintf("stage-%d-unbounded", variant), fresh(), limits.MaxTransactionWorkUnits, 0)
+		if full.Changed != (variant != 2 && variant != 3) || full.Used <= 0 || full.Polls <= 2 {
+			t.Fatalf("unexpected variant %d result: %+v", variant, full)
+		}
+		sawMidCancel := false
+		for poll := 1; poll <= full.Polls+1; poll++ {
+			out, seen := traceClusterFlipStage(t, fmt.Sprintf("stage-%d-poll-%d", variant, poll), fresh(), limits.MaxTransactionWorkUnits, poll)
+			sawMidCancel = sawMidCancel || seen && out.Status == "cancelled"
+			if poll <= full.Polls && out.Status != "cancelled" {
+				t.Fatalf("variant %d did not cancel at poll %d", variant, poll)
+			}
+		}
+		if !sawMidCancel {
+			t.Fatalf("variant %d never cancelled after a candidate mutation", variant)
+		}
+		for _, limit := range []int64{0, 1, full.Used / 2, full.Used - 1, full.Used, full.Used + 1} {
+			traceClusterFlipStage(t, fmt.Sprintf("stage-%d-limit-%d", variant, limit), fresh(), limit, 0)
+		}
+	}
+	for _, poll := range []int{0, 1, 2, 3} {
+		_, fixtures := newOptimizeClustersFixtures(1)
+		f := fixtures[0]
+		f.nodes[0].TopLeft = geo.NewPoint(340, 1320)
+		f.nodes[1].TopLeft = geo.NewPoint(1440, 1320)
+		out, seen := traceClusterFlipStage(t, fmt.Sprintf("unchanged-stage-poll-%d", poll), f, limits.MaxTransactionWorkUnits, poll)
+		if out.Used != 0 || out.Changed || seen {
+			t.Fatal("unchanged cluster should use no geometry budget")
+		}
+	}
 }

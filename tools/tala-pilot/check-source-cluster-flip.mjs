@@ -1,12 +1,12 @@
 // Compare requested cluster geometry against the pinned Go optimization.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const { values } = parseArgs({ options: { d2: { type: 'string' }, rust: { type: 'string' } } });
+const { values } = parseArgs({ options: { d2: { type: 'string' }, rust: { type: 'string' }, 'stage-oracle': { type: 'string' } } });
 assert(values.d2 && values.rust, 'Pass --d2 and --rust.');
 const root = resolve(values.d2);
 const reference = await readFile(new URL('reference/build.sh', import.meta.url), 'utf8');
@@ -31,9 +31,19 @@ try {
     .replace(vote, `${vote}\n\tsourceClusterFlipPreference(ctx, c)`)
     .replace(candidate, candidate.replace('return nil', 'sourceClusterFlipCandidate(ctx, c, tryCenter)\n\t\t\treturn nil')));
   await writeFile(overlay, JSON.stringify({ Replace: { [original]: fork, [join(root, path, 'pilot_cluster_flip_test.go')]: trace } }));
-  const observed = execFileSync('go', [
-    'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceClusterFlip$', '-v', `./${path}`,
+  const go = spawnSync('go', [
+    'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', values['stage-oracle'] ? '^TestPilotSourceClusterFlip(Stages)?$' : '^TestPilotSourceClusterFlip$', '-v', `./${path}`,
   ], { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
+  if (go.error) throw go.error;
+  const observed = go.stdout;
+  assert.equal(go.status, 0, `${go.stderr}${observed.split('\n').filter((line) => !line.startsWith('TALA_SOURCE_CLUSTER')).join('\n')}`);
+  if (values['stage-oracle']) {
+    const prefix = 'TALA_SOURCE_CLUSTER_FLIP_STAGE ';
+    const stageCases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
+    assert(stageCases.length > 100);
+    await writeFile(resolve(values['stage-oracle']), `${JSON.stringify(stageCases)}\n`);
+    console.log(`${stageCases.length} pinned Go cluster stage receipts.`);
+  }
   const prefix = 'TALA_SOURCE_CLUSTER_FLIP ';
   const cases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
   const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-cluster-flip'], {
