@@ -8,25 +8,21 @@ use serde::Serialize;
 mod clusters;
 mod frames;
 mod initialize;
+mod maintenance;
 pub use initialize::{InitialScopeScenario, initial_scope_checkpoints};
+pub(crate) use maintenance::LocalMaintenance;
 
 use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
-use crate::initialize::{Cell, Grid};
+use crate::initialize::Grid;
 use crate::layout_graph::{
     Direction, HerdSide, LayoutGraph, Shape,
     leaf_clusters::Arrangement,
-    source_views::{
-        CloneError, CompactionAxis, CompactionCost, CompactionScoreRequest, GraphArena,
-        RegularCompaction, SourceEdgeLengthOptions, SplitError, SplitOptions, ViewId,
-    },
+    source_views::{CloneError, GraphArena, SplitError, SplitOptions, ViewId},
 };
-use crate::limits::{
-    Cancellation, MAX_OPTIMIZATION_WORK_UNITS, WorkError, WorkGuard, scoring::ScoringPoll,
-};
+use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::quality::Box;
 use crate::sizeless::{
-    ClusterLink, CommonUncle, GridPlacementLimit, PlacementOrder,
-    source::{LocalOperation, OrthogonalScope},
+    ClusterLink, CommonUncle, GridPlacementLimit, PlacementOrder, source::OrthogonalScope,
 };
 use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 
@@ -313,94 +309,6 @@ pub(crate) fn join_sized_positions(
     install_sized_positions(arena, view, bodies)?;
     arena.join_source_distanced_islands(view, cancellation, Some(transactions))?;
     read_sized_positions(arena, view, bodies)
-}
-
-pub(crate) fn apply_local_operation(
-    arena: &mut GraphArena,
-    view: ViewId,
-    operation: LocalOperation<'_>,
-    cancellation: Cancellation<'_>,
-    transactions: &mut WorkGuard<'_>,
-) -> Result<(), Error> {
-    match operation {
-        LocalOperation::GridCompaction(axis, positions) => {
-            compact_grid_positions(arena, view, axis, positions, cancellation)
-        }
-        LocalOperation::SizedTransition(bodies) => {
-            install_sized_positions(arena, view, bodies)?;
-            for axis in [CompactionAxis::Horizontal, CompactionAxis::Vertical] {
-                arena.compact_source_transition(view, axis, true, 3.0, cancellation)?;
-            }
-            align_transition_to_source_grid(arena, view)?;
-            read_sized_positions(arena, view, bodies)
-        }
-        LocalOperation::JoinSized(bodies) => {
-            join_sized_positions(arena, view, bodies, cancellation, transactions)
-        }
-    }
-}
-
-fn compact_grid_positions(
-    arena: &mut GraphArena,
-    view: ViewId,
-    axis: CompactionAxis,
-    positions: &mut [Cell],
-    cancellation: Cancellation<'_>,
-) -> Result<(), Error> {
-    if arena.view(view).nodes.len() != positions.len() {
-        return Err(Error::InvalidGraph);
-    }
-    for (index, &(x, y)) in positions.iter().enumerate() {
-        let node = arena.view(view).nodes[index];
-        arena.move_node_to(
-            node,
-            Point {
-                x: f64::from(x),
-                y: f64::from(y),
-            },
-        )?;
-    }
-    arena.compact_source_layout_axis(
-        view,
-        RegularCompaction {
-            axis,
-            include_sizes: false,
-            factor: 3.0,
-            edge_abductions: None,
-            move_work_limit: MAX_OPTIMIZATION_WORK_UNITS,
-        },
-        cancellation,
-        &mut score_grid_compaction,
-    )?;
-    for (&node, position) in arena.view(view).nodes.iter().zip(positions) {
-        *position =
-            initialize::point_to_cell(arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?)?;
-    }
-    Ok(())
-}
-
-fn score_grid_compaction(
-    arena: &mut GraphArena,
-    request: CompactionScoreRequest<'_>,
-    cancellation: Cancellation<'_>,
-) -> Result<f64, Error> {
-    let options = SourceEdgeLengthOptions::SIZELESS;
-    match request.cost {
-        CompactionCost::EdgeLength {
-            include_sizes: false,
-        } => arena.source_sizeless_nodes_edge_length(request.nodes, options, cancellation),
-        CompactionCost::NodeEdgeLength {
-            include_sizes: false,
-        } => {
-            let [node] = request.nodes else {
-                return Err(Error::InvalidGraph);
-            };
-            let poll = ScoringPoll::new(cancellation).map_err(WorkError::into_layout_error)?;
-            arena.source_sizeless_node_edge_length(*node, options, &poll)
-        }
-        _ => return Err(Error::InvalidGraph),
-    }
-    .map_err(WorkError::into_layout_error)
 }
 
 fn align_transition_to_source_grid(arena: &mut GraphArena, view: ViewId) -> Result<(), Error> {

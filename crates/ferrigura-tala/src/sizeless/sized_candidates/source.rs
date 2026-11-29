@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::{
     FrameScoring, SizedOptimizer,
-    compaction::{Step, run_sized_optimizer_with_checks},
+    compaction::{SizedMaintenance, Step, run_sized_optimizer_with_checks},
     frames::set_frame_metadata,
 };
 use crate::{
@@ -77,6 +77,7 @@ pub enum OrthogonalCheckpoint<'a> {
 pub(crate) enum LocalOperation<'a> {
     GridCompaction(CompactionAxis, &'a mut [GridCell]),
     SizedTransition(&'a mut [NodeGeometry]),
+    SizedCompaction(CompactionAxis, f64, &'a mut [NodeGeometry]),
     JoinSized(&'a mut [NodeGeometry]),
 }
 
@@ -133,13 +134,7 @@ pub(crate) fn place_nodes_orthogonally(
         false,
         cost,
         idle,
-        |_, positions, axis| {
-            let axis = match axis {
-                crate::sizeless::compaction::Axis::Horizontal => CompactionAxis::Horizontal,
-                crate::sizeless::compaction::Axis::Vertical => CompactionAxis::Vertical,
-            };
-            external(LocalOperation::GridCompaction(axis, positions))
-        },
+        |_, positions, axis| external(LocalOperation::GridCompaction(source_axis(axis), positions)),
         |iteration| {
             let GridIteration::FirstPass(grid, positions) = iteration else {
                 return check();
@@ -200,7 +195,15 @@ pub(crate) fn place_nodes_orthogonally(
         graph.edges.len(),
         false,
         check,
-        |optimizer| external(LocalOperation::JoinSized(&mut optimizer.state.nodes)),
+        |optimizer, operation| {
+            let positions = &mut optimizer.state.nodes;
+            external(match operation {
+                SizedMaintenance::Compact(axis, factor) => {
+                    LocalOperation::SizedCompaction(source_axis(axis), factor, positions)
+                }
+                SizedMaintenance::Join => LocalOperation::JoinSized(positions),
+            })
+        },
         |step, iteration, bodies| {
             let positions = bodies.iter().map(|body| [body.x, body.y]).collect();
             observe(match step {
@@ -224,6 +227,13 @@ pub(crate) fn place_nodes_orthogonally(
     Ok(optimizer.state.nodes)
 }
 
+fn source_axis(axis: crate::sizeless::compaction::Axis) -> CompactionAxis {
+    match axis {
+        crate::sizeless::compaction::Axis::Horizontal => CompactionAxis::Horizontal,
+        crate::sizeless::compaction::Axis::Vertical => CompactionAxis::Vertical,
+    }
+}
+
 /// Captures local source phase boundaries using real Ferrigura measurements.
 ///
 /// # Errors
@@ -233,26 +243,21 @@ pub fn orthogonal_checkpoints_from_measurements(
     seed: i64,
 ) -> Result<Vec<serde_json::Value>, Error> {
     use crate::source_engine::placement_scope::{
-        apply_local_operation, install_sized_positions, measured_root_scopes,
+        LocalMaintenance, install_sized_positions, measured_root_scopes,
     };
 
     let (mut arena, scopes, mut transactions) = measured_root_scopes(input, seed)?;
     let mut checkpoints = Vec::new();
     let mut serialization = Ok(());
     for component in scopes {
+        let mut maintenance = LocalMaintenance::new(component.view, &[]);
         let nodes = place_nodes_orthogonally(
             component.prepared.orthogonal(&[]),
             component.initialized,
             seed,
             Cancellation::None,
             |operation| {
-                apply_local_operation(
-                    &mut arena,
-                    component.view,
-                    operation,
-                    Cancellation::None,
-                    &mut transactions,
-                )
+                maintenance.apply(&mut arena, operation, Cancellation::None, &mut transactions)
             },
             |event| {
                 serialization = serialization.and_then(|()| {
@@ -296,15 +301,16 @@ mod tests {
             let cancel = Cell::new(false);
             let poll = || cancel.get().then_some(CancelReason::Cancelled);
             let mut steps = 0;
+            let mut maintenance =
+                crate::source_engine::placement_scope::LocalMaintenance::new(component.view, &[]);
             let result = place_nodes_orthogonally(
                 component.prepared.orthogonal(&[]),
                 component.initialized,
                 1,
                 Cancellation::Poll(&poll),
                 |operation| {
-                    crate::source_engine::placement_scope::apply_local_operation(
+                    maintenance.apply(
                         &mut arena,
-                        component.view,
                         operation,
                         Cancellation::Poll(&poll),
                         &mut transactions,

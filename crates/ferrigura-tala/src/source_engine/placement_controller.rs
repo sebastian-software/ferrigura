@@ -6,9 +6,7 @@ use super::container_direct::{
     quarter_turn::{InteriorScope, orient_source_interior},
 };
 use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
-use super::placement_scope::{
-    PreparedPlacementScope, apply_local_operation, finish_sized_positions,
-};
+use super::placement_scope::{LocalMaintenance, PreparedPlacementScope, finish_sized_positions};
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::limits::{Cancellation, WorkGuard};
 use crate::sizeless::source::place_nodes_orthogonally;
@@ -63,14 +61,13 @@ pub(super) fn place(
                         let mut prepared =
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
                         prepared.bind_frames(arena, view, abductions)?;
+                        let mut maintenance = LocalMaintenance::new(view, abductions);
                         let positions = place_nodes_orthogonally(
                             prepared.orthogonal(scope.ancestor_obstacles),
                             initialized,
                             seed,
                             cancellation,
-                            |operation| {
-                                apply_local_operation(arena, view, operation, cancellation, work)
-                            },
+                            |operation| maintenance.apply(arena, operation, cancellation, work),
                             |_| {},
                         )?;
                         finish_sized_positions(arena, view, &positions)?;

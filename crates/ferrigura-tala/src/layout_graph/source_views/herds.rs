@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 use super::{GraphArena, SourceEdgeAbduction, ViewId};
+use crate::Error;
 use crate::layout_graph::{HerdSide, leaf_clusters::Arrangement};
 use crate::limits::{Cancellation, WorkError, WorkErrorKind};
 
@@ -27,6 +28,37 @@ impl HerdOrientation {
             Self::Side(side) => Some(side),
             _ => None,
         }
+    }
+}
+
+impl GraphArena {
+    /// Source SyncHerdFences sets one coordinate against the rounded graph box.
+    pub(crate) fn sync_source_herd_fences(&mut self, view: ViewId) -> Result<(), Error> {
+        if !self.view(view).nodes.iter().any(|&node| {
+            self.node_state[node].herd.is_some()
+                && self.ordered_graph.nodes[node].fixed_top_left.is_none()
+        }) {
+            return Ok(());
+        }
+        let [minimum, maximum] = self.source_graph_bounds(view, true)?;
+        for index in 0..self.view(view).nodes.len() {
+            let node = self.view(view).nodes[index];
+            if self.ordered_graph.nodes[node].fixed_top_left.is_some() {
+                continue;
+            }
+            let Some(assignment) = self.node_state[node].herd else {
+                continue;
+            };
+            let record = &mut self.herd_records[assignment.0];
+            record.value = match record.orientation.side() {
+                Some(HerdSide::Top) => minimum.y,
+                Some(HerdSide::Right) => maximum.x,
+                Some(HerdSide::Bottom) => maximum.y,
+                Some(HerdSide::Left) => minimum.x,
+                None => continue,
+            };
+        }
+        Ok(())
     }
 }
 
