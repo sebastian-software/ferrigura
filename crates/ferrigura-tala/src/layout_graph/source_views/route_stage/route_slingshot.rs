@@ -13,6 +13,8 @@ use crate::{Error, NodeGeometry, Point};
 mod l_shape;
 pub(super) mod proof;
 mod s_shape;
+#[cfg(test)]
+mod tests;
 
 pub(crate) struct SourceSlingshot<'a> {
     pub(crate) arena: &'a GraphArena,
@@ -66,7 +68,7 @@ pub(crate) trait SlingshotHistory<W: SlingshotWork> {
     ) -> Result<f64, Error>;
 }
 
-impl SourceSlingshot<'_> {
+impl<'a> SourceSlingshot<'a> {
     pub(crate) fn search<W: SlingshotWork, H: SlingshotHistory<W>>(
         &self,
         edge: usize,
@@ -100,13 +102,32 @@ impl SourceSlingshot<'_> {
 
         let [from, to] = endpoints.map(|slot| &self.arena.ordered_graph.nodes[slot]);
         work.add(from.incident_edges.len() + to.incident_edges.len())?;
+        let mut search = self.flight_search(edge, [source, target], diagonal, history)?;
+        let mut route = search.find_l_shaped_route(work)?;
+        if route.distance != f64::INFINITY {
+            route.distance += self.turn_cost;
+            return Ok(route);
+        }
+        search.find_s_shaped_route(work)
+    }
+
+    fn flight_search<'r, H>(
+        &'r self,
+        edge: usize,
+        nodes: [NodeGeometry; 2],
+        diagonal: Diagonal,
+        history: &'r mut H,
+    ) -> Result<FlightSearch<'r, 'a, H>, Error> {
+        let body = &self.arena.ordered_graph.edges[edge];
+        let endpoints = [body.from, body.to];
+        let [from, to] = endpoints.map(|node| &self.arena.ordered_graph.nodes[node]);
         let (vertical, strong) = diagonal.prefer_launching_vertically(
             from.id,
             to.id,
-            self.neighbor_orientations(endpoints, &source)?,
-            self.neighbor_orientations([body.to, body.from], &target)?,
+            self.neighbor_orientations(endpoints, &nodes[0])?,
+            self.neighbor_orientations([body.to, body.from], &nodes[1])?,
         );
-        let search = &mut FlightSearch {
+        Ok(FlightSearch {
             geometry: self,
             history,
             edge,
@@ -115,19 +136,13 @@ impl SourceSlingshot<'_> {
                 self.ovg.center(body.from).ok_or(Error::InvalidGraph)?,
                 self.ovg.center(body.to).ok_or(Error::InvalidGraph)?,
             ],
-            nodes: [source, target],
+            nodes,
             diagonal,
             vertical,
             strong,
             occupied: HashMap::new(),
             crossed: HashMap::new(),
-        };
-        let mut route = search.find_l_shaped_route(work)?;
-        if route.distance != f64::INFINITY {
-            route.distance += self.turn_cost;
-            return Ok(route);
-        }
-        search.find_s_shaped_route(work)
+        })
     }
 
     fn geometry(&self, slot: usize) -> Result<NodeGeometry, Error> {

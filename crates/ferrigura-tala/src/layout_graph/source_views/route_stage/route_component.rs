@@ -597,41 +597,14 @@ impl ComponentRouter<'_> {
             Ok(_) => {}
         }
         work.bind()?;
-        work.bind()?;
-        work.check()?;
         let node_label_count = if self.consider_node_labels {
             state.prepare_source_node_labels(arena, self.view, self.ovg, edge, work)?
         } else {
             0
         };
-        let record = &arena.ordered_graph.edges[edge];
-        let owners = [record.from, record.to];
-        let columns = arena.edge_columns.get(&edge).copied().unwrap_or_default();
-        let [first, second] = owners.map(|node| {
-            arena
-                .node_box(node)
-                .and_then(|body| body.ok_or(Error::InvalidGraph))
-        });
-        let [first, second] = [first?, second?];
-        let orientation = Orientation::between_boxes(first, second);
-        if columns == [None, None]
-            && orientation != Orientation::Overlap
-            && orientation.diagonal().is_none()
-        {
-            let distance = match orientation {
-                Orientation::Left => second.x - first.right(),
-                Orientation::Right => first.x - second.right(),
-                Orientation::Top => second.y - first.bottom(),
-                Orientation::Bottom => first.y - second.bottom(),
-                _ => 0.0,
-            };
-            if distance > 20.0 && distance < 42.0 {
-                match self.route_line(arena, edge, history, work, true) {
-                    Ok(Some(route)) => return Ok(route),
-                    Err(Error::Cancelled) => return Err(Error::Cancelled),
-                    _ => {}
-                }
-            }
+        let columns = arena.route_columns(edge);
+        if let Some(route) = self.quick_route(arena, edge, history, work)? {
+            return Ok(route);
         }
         let weighted = WeightedRouter {
             arena,
@@ -651,6 +624,40 @@ impl ComponentRouter<'_> {
         }
         self.route_line(arena, edge, history, work, false)?
             .ok_or(Error::InvalidGraph)
+    }
+
+    fn quick_route(
+        &self,
+        arena: &mut GraphArena,
+        edge: usize,
+        history: &RoutingHistory<'_>,
+        work: &mut SearchWork<'_, '_, '_, '_>,
+    ) -> Result<Option<(RoutedPath, f64)>, Error> {
+        work.bind()?;
+        work.check()?;
+        if arena.route_columns(edge).iter().any(Option::is_some) {
+            return Ok(None);
+        }
+        let owners = &arena.ordered_graph.edges[edge];
+        let first = arena.node_box(owners.from)?.ok_or(Error::InvalidGraph)?;
+        let second = arena.node_box(owners.to)?.ok_or(Error::InvalidGraph)?;
+        let distance = match Orientation::between_boxes(first, second) {
+            Orientation::Left => second.x - first.right(),
+            Orientation::Right => first.x - second.right(),
+            Orientation::Top => second.y - first.bottom(),
+            Orientation::Bottom => first.y - second.bottom(),
+            _ => return Ok(None),
+        };
+        const MIN_ARROWHEAD_CLEARANCE: f64 = 20.0;
+        const MIN_ROUTE_NODE_CLEARANCE: f64 = 20.0;
+        if distance <= MIN_ARROWHEAD_CLEARANCE || distance >= 2.0 * (MIN_ROUTE_NODE_CLEARANCE + 1.0)
+        {
+            return Ok(None);
+        }
+        match self.route_line(arena, edge, history, work, true) {
+            result @ Ok(_) | result @ Err(Error::Cancelled) => result,
+            _ => Ok(None),
+        }
     }
 
     fn route_line(

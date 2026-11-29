@@ -96,3 +96,81 @@ fn source_annotated_tree_keeps_ready_routes_when_alternates_exhaust() {
     assert_eq!(result.err(), Some(Error::WorkLimit));
     assert!(arena.edge_routes.is_empty());
 }
+
+fn quick_route_fixture(target: Point, blocker: bool, cancel: bool) -> (bool, Option<Error>, u64) {
+    use crate::layout_graph::source_views::route_stage::graph::MAX_EDGE_ROUTING_WORK;
+    use crate::limits::CancelReason;
+    use std::cell::Cell;
+
+    let mut arena = arena(if blocker { 3 } else { 2 }, &[[0, 1]]);
+    arena.node_state[1].top_left = Some(target);
+    for body in arena.ordered_graph.nodes.iter_mut().take(2) {
+        (body.width, body.height) = (40.0, 40.0);
+    }
+    if blocker {
+        arena.node_state[2].top_left = Some(Point { x: 45.0, y: -20.0 });
+        let body = &mut arena.ordered_graph.nodes[2];
+        (body.width, body.height) = (20.0, 80.0);
+    }
+    arena.ordered_graph.edges[0].target_arrow = false;
+    let view = arena.root();
+    let mut stage = SourceRouteGuard::new(Cancellation::None, MAX_EDGE_ROUTING_WORK).unwrap();
+    let mut build =
+        SourceOvgBuild::new(Cancellation::None, OvgBuildLimits::default(), &stage).unwrap();
+    let ovg = arena
+        .build_source_ovg(view, &[], &mut build, &mut stage)
+        .unwrap();
+    let grid = OnceCell::new();
+    let mut setup = SearchWork::new(MAX_ROUTE_SEARCH_WORK, Cancellation::None, None).unwrap();
+    let (_, history) = prepare_router(
+        &arena,
+        view,
+        &ovg,
+        SourceRouteFlavor::Default,
+        &[],
+        &[0],
+        &grid,
+        &mut setup,
+    )
+    .unwrap();
+    let router = ComponentRouter {
+        view,
+        ovg: &ovg,
+        costs: RoutingCosts::default(),
+        consider_node_labels: false,
+    };
+    let [from, to] = [0, 1].map(|node| arena.node_box(node).unwrap().unwrap());
+    let orientation = Orientation::between_boxes(from, to);
+    if blocker {
+        let distance = to.x - from.right();
+        assert!(orientation.diagonal().is_none() && distance > 20.0 && distance < 42.0);
+    }
+    let turn_off = Cell::new(false);
+    let stop = || turn_off.get().then_some(CancelReason::Cancelled);
+    let mut work = SearchWork::new(MAX_ROUTE_SEARCH_WORK, Cancellation::Poll(&stop), None).unwrap();
+    turn_off.set(cancel);
+    let result = router.quick_route(&mut arena, 0, &history, &mut work);
+    let used = work.used();
+    match result {
+        Ok(route) => (route.is_some(), None, used),
+        Err(error) => (false, Some(error), used),
+    }
+}
+
+#[test]
+fn source_quick_route_reports_ordinary_miss_and_context_cancellation() {
+    let target = Point { x: 100.0, y: 100.0 };
+    assert_eq!(quick_route_fixture(target, false, false), (false, None, 0));
+    assert_eq!(
+        quick_route_fixture(target, false, true),
+        (false, Some(Error::Cancelled), 0)
+    );
+}
+
+#[test]
+fn source_quick_route_returns_an_ordinary_fallback_for_a_blocked_cardinal_pair() {
+    assert_eq!(
+        quick_route_fixture(Point { x: 70.0, y: 0.0 }, true, false),
+        (false, None, 49)
+    );
+}

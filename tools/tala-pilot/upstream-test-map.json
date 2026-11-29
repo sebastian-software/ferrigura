@@ -2282,6 +2282,21 @@
     "ovg_seed::flat_search::line::tests::route_line_ignores_non_overlapping_edges_when_checking_shared_routes",
     "layout_graph::source_views::route_stage::straight_fallback::tests::source_route_line_ignores_non_overlapping_unrelated_edges"
   ],
+  "internal/routing/routing_cancellation_test.go#TestQuickRouteMissAndCancellation": [
+    "layout_graph::source_views::route_stage::route_component::tests::source_quick_route_reports_ordinary_miss_and_context_cancellation"
+  ],
+  "internal/routing/routing_cancellation_test.go#TestQuickRoutePreservesOrdinaryFallback": [
+    "layout_graph::source_views::route_stage::route_component::tests::source_quick_route_returns_an_ordinary_fallback_for_a_blocked_cardinal_pair"
+  ],
+  "internal/routing/routing_cancellation_test.go#TestSlingshotCanceledDuringLEnumeration": [
+    "layout_graph::source_views::route_stage::route_slingshot::tests::source_slingshot_cancels_before_l_flight_returns_a_route"
+  ],
+  "internal/routing/routing_cancellation_test.go#TestSlingshotCanceledDuringSEnumeration": [
+    "layout_graph::source_views::route_stage::route_slingshot::tests::source_slingshot_cancels_before_s_flight_returns_a_route"
+  ],
+  "internal/routing/routing_cancellation_test.go#TestStraightEdgeFallbackPropagatesUnexpectedErrors": [
+    "layout_graph::source_views::route_stage::straight_fallback::tests::source_straight_fallback_propagates_a_non_candidate_failure"
+  ],
   "internal/routing/routing_cancellation_test.go#TestRouteLineReturnsPorts": [
     "ovg_seed::flat_search::line::tests::route_line_returns_ports"
   ],

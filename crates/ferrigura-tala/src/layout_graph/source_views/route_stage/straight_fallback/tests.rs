@@ -221,3 +221,41 @@ fn source_straight_fallback_keeps_source_candidate_and_obstacle_rules() {
         compare(case(name));
     }
 }
+
+#[test]
+fn source_straight_fallback_propagates_a_non_candidate_failure() {
+    struct FailingWork(Cell<usize>);
+    impl SourceRouteWork for FailingWork {
+        fn add(&mut self, _units: u64) -> Result<(), Error> {
+            self.check()
+        }
+
+        fn check(&self) -> Result<(), Error> {
+            let remaining = self.0.get();
+            if remaining == 0 {
+                return Err(Error::UnsupportedGraph);
+            }
+            self.0.set(remaining - 1);
+            Ok(())
+        }
+    }
+
+    let mut arena = crate::layout_graph::source_views::tests::arena(2, &[[0, 1]]);
+    let root = arena.root();
+    arena.node_state[1].top_left = Some(Point { x: 200.0, y: 0.0 });
+    for body in &mut arena.ordered_graph.nodes {
+        (body.width, body.height) = (40.0, 40.0);
+    }
+    arena.edge_routes.insert(
+        0,
+        vec![Point { x: 40.0, y: 20.0 }, Point { x: 200.0, y: 20.0 }],
+    );
+    let before = routes(&arena);
+    let mut work = FailingWork(Cell::new(1));
+    work.check().unwrap();
+    assert_eq!(
+        arena.evaluate_straight_fallback(root, 0, &[0], &mut work),
+        Err(Error::UnsupportedGraph),
+    );
+    assert_routes(&arena, &before);
+}
