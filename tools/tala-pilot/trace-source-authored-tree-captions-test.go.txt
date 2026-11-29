@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"slices"
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
 
@@ -160,6 +162,68 @@ func emitCompoundDecorationLayout(t *testing.T, g *d2graph.Graph, seed int64, in
 	}
 	row["objectIds"], row["entityIds"] = ids, entityIDs
 	emitAuthoredLayoutRow(t, seed, input, nil, "TALA_AUTHORED_COMPOUND_DECORATION", row)
+}
+
+type compoundRouteBefore struct {
+	destination *d2graph.Object
+	route       []*geo.Point
+}
+
+func captureCompoundDecorationRouteInput(g *d2graph.Graph, selected []*d2graph.Edge) (treeCaptionPacket, []compoundRouteBefore) {
+	input := compoundDecorationInput(g)
+	for slot, edge := range g.Edges {
+		raw := input["edges"].([]treeCaptionPacket)[slot]
+		points := make([]any, 0, len(edge.Route))
+		for _, point := range edge.Route {
+			if point == nil {
+				points = append(points, nil)
+			} else {
+				points = append(points, [2]float64{point.X, point.Y})
+			}
+		}
+		raw["route"], raw["isCurve"] = points, edge.IsCurve
+		raw["columns"] = [2]*int{edge.SrcTableColumnIndex, edge.DstTableColumnIndex}
+	}
+	order := make(map[*d2graph.Edge]int, len(g.Edges))
+	oldRoutes := make([]compoundRouteBefore, 0, len(g.Edges))
+	for slot, edge := range g.Edges {
+		order[edge] = slot
+		oldRoutes = append(oldRoutes, compoundRouteBefore{edge.Dst, slices.Clone(edge.Route)})
+	}
+	handles := make([]int, 0, len(selected))
+	for _, edge := range selected {
+		handles = append(handles, order[edge])
+	}
+	return treeCaptionPacket{"input": input, "requested": handles}, oldRoutes
+}
+
+func emitCompoundDecorationRoutes(t *testing.T, g *d2graph.Graph, scenario treeCaptionPacket, before []compoundRouteBefore) {
+	t.Helper()
+	objects := make(map[*d2graph.Object]int, len(g.Objects))
+	for slot, obj := range g.Objects {
+		objects[obj] = slot
+	}
+	edges := make([]treeCaptionPacket, 0, len(g.Edges))
+	preserved := make([]bool, 0, len(g.Edges))
+	for slot, edge := range g.Edges {
+		destination := any(edge.Dst.ID)
+		if object, found := objects[edge.Dst]; found {
+			destination = object
+		}
+		edges = append(edges, treeCaptionPacket{
+			"points": edge.Route, "isCurve": edge.IsCurve,
+			"labelPosition": treeLabel(edge.LabelPosition), "labelPercentage": edge.LabelPercentage,
+			"destination": destination, "columns": [2]*int{edge.SrcTableColumnIndex, edge.DstTableColumnIndex},
+		})
+		preserved = append(preserved, before[slot].destination == edge.Dst && slices.Equal(before[slot].route, edge.Route))
+	}
+	encoded, err := json.Marshal(treeCaptionPacket{
+		"name": t.Name(), "scenario": scenario, "expected": treeCaptionPacket{"edges": edges, "preserved": preserved},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_AUTHORED_COMPOUND_ROUTING %s\n", encoded)
 }
 
 func emitTreeCaptionLayout(t *testing.T, g *d2graph.Graph, seed int64, input treeCaptionPacket) {

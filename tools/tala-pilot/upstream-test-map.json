@@ -165,6 +165,9 @@
   "compound_decoration_test.go#TestTreeImageUsesItsBodyForIcon": [
     "source_engine::authored_edges::positioned::layout::proof::compound_decoration::tree_image_keeps_its_own_icon_footprint"
   ],
+  "compound_decoration_test.go#TestFramePreservesTilePositionWhenNestedLayoutHidesAnEdge": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::partial_layouts_preserve_tile_position_and_reroute_the_hidden_edge"
+  ],
   "compound_near_test.go#TestPinnedNearClosesOnlyTheRequestedGap": [
     "layout_graph::source_views::root_polish::proof::source_pinned_near_closes_only_the_requested_gap"
   ],

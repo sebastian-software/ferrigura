@@ -96,6 +96,11 @@ impl AuthoredPositionedGraph {
         arena
             .apply_source_object_constraints(&self.objects, true, cancellation)
             .map_err(object_error)?;
+        arena.bind_source_authored_node_ids(
+            &self.objects,
+            self.root_id.as_deref(),
+            cancellation,
+        )?;
         let detached = arena
             .bind_source_authored_edges(&self.objects, &self.edges, order, true, cancellation)
             .map_err(edge_error)?;

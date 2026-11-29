@@ -3,6 +3,7 @@
 
 use super::tree_captions::LayoutReceipt;
 use crate::limits::Cancellation;
+use crate::source_engine::authored_edges::positioned;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -104,12 +105,28 @@ compound_layout_test!(
     2
 );
 compound_layout_test!(
-    partial_layouts_keep_the_nested_tile_offset,
-    "TestFramePreservesTilePositionWhenNestedLayoutHidesAnEdge",
-    4
-);
-compound_layout_test!(
     tree_image_keeps_its_own_icon_footprint,
     "TestTreeImageUsesItsBodyForIcon",
     3
 );
+
+#[derive(Deserialize)]
+struct CompoundRoutes {
+    name: String,
+    scenario: positioned::AuthoredPositionedScenario,
+    expected: positioned::RouteObservation,
+}
+
+#[test]
+fn partial_layouts_preserve_tile_position_and_reroute_the_hidden_edge() {
+    const NAME: &str = "TestFramePreservesTilePositionWhenNestedLayoutHidesAnEdge";
+    assert_layouts(NAME, 4);
+
+    let cases: Vec<CompoundRoutes> =
+        serde_json::from_str(include_str!("../compound-routes.json")).unwrap();
+    assert_eq!(cases.len(), 2);
+    for case in cases {
+        assert_eq!(case.name, NAME);
+        assert_eq!(positioned::observe(case.scenario).unwrap(), case.expected);
+    }
+}
