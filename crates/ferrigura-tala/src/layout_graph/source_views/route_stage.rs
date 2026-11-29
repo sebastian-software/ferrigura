@@ -16,6 +16,7 @@ pub use graph::proof::{SourceGraphRoutingScenario, source_graph_routing_checkpoi
 mod mutation;
 mod nudge;
 mod ovg;
+pub(crate) use ovg::OvgBuildLimits;
 mod point_capacity;
 mod positioned_coordinator;
 mod proof;

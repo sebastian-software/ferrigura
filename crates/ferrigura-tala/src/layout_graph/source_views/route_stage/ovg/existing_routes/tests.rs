@@ -232,7 +232,13 @@ fn observe_standalone(case: &Fixture, limit: bool) -> Value {
             Cancellation::None,
         )
     } else {
-        arena.route_source_positioned_edges(view, &case.selected, Cancellation::None)
+        arena.route_source_positioned_edges_with_limits(
+            view,
+            &case.selected,
+            OvgBuildLimits::default(),
+            super::super::super::MAX_ROUTE_STAGE_WORK,
+            Cancellation::None,
+        )
     };
     let status = match result {
         Ok(()) => "ok",

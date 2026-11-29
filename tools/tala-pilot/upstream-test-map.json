@@ -1915,6 +1915,9 @@
   "internal/routing/ovg_cancellation_test.go#TestOVGContextConstructorCanceledBeforeWork": [
     "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_context_constructor_cancels_before_work"
   ],
+  "internal/routing/ovg_resource_test.go#TestOVGBuildLimitsPreserveSuccessfulOutputOrder": [
+    "positioned_routes::tests::native_standalone_ovg_limits_preserve_successful_output_order"
+  ],
   "internal/routing/ovg_resource_test.go#TestCheckedOVGEdgeCapacityIs386Safe": [
     "layout_graph::source_views::route_stage::ovg::tests::resources::source_checked_ovg_edge_capacity_is_386_safe"
   ],
@@ -1944,6 +1947,9 @@
   ],
   "internal/routing/ovg_resource_test.go#TestOVGHierarchyWorkLimitStopsAfterRealConstruction": [
     "layout_graph::source_views::route_stage::ovg::hierarchy::build_tests::hierarchy_ovg_work_limit_stops_after_real_construction"
+  ],
+  "internal/routing/ovg_resource_test.go#TestRouteEdgesResourceFailurePreservesSelectedRoute": [
+    "positioned_routes::tests::native_standalone_ovg_resource_failure_preserves_selected_route"
   ],
   "internal/routing/ovg_scopes_test.go#TestHierarchyLanesUseOuterRankDirection": [
     "layout_graph::source_views::route_stage::ovg::hierarchy::build_tests::hierarchy_ovg_lanes_use_outer_rank_direction"

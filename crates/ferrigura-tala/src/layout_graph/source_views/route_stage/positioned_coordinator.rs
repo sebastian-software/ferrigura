@@ -4,29 +4,14 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{
-    GraphArena, MAX_ROUTE_STAGE_WORK, SourceRouteGuard, ViewId,
+    GraphArena, SourceRouteGuard, ViewId,
     ovg::{OvgBuildLimits, SourceOvgBuild, ports::SourceOvg},
     routing_history::RoutedPath,
 };
 use crate::{Error, limits::Cancellation, ovg_seed::D2ShapeKind};
 
 impl GraphArena {
-    pub(crate) fn route_source_positioned_edges(
-        &mut self,
-        view: ViewId,
-        selected: &[usize],
-        cancellation: Cancellation<'_>,
-    ) -> Result<(), Error> {
-        self.route_source_positioned_edges_with_limits(
-            view,
-            selected,
-            OvgBuildLimits::default(),
-            MAX_ROUTE_STAGE_WORK,
-            cancellation,
-        )
-    }
-
-    pub(super) fn route_source_positioned_edges_with_limits(
+    pub(crate) fn route_source_positioned_edges_with_limits(
         &mut self,
         view: ViewId,
         selected: &[usize],

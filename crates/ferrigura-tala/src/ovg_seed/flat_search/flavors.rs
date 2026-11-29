@@ -59,14 +59,13 @@ pub struct FixedLoop<'a> {
 pub(crate) enum FixedPath<'a> {
     Loop(&'a FixedLoop<'a>),
     Tree { edge: usize, vertices: &'a [usize] },
-    Retained { edge: usize, vertices: &'a [usize] },
 }
 
 impl FixedPath<'_> {
     fn edge(&self) -> usize {
         match self {
             Self::Loop(fixed) => fixed.edge,
-            Self::Tree { edge, .. } | Self::Retained { edge, .. } => *edge,
+            Self::Tree { edge, .. } => *edge,
         }
     }
 }
@@ -507,19 +506,6 @@ impl FlatSearch<'_> {
                     charge(work, vertices.len())?;
                     (RouteStrategy::Tree, vertices.to_vec())
                 }
-                FixedPath::Retained { vertices, .. } => {
-                    if vertices.len() < 3
-                        || vertices.first() != Some(&source)
-                        || vertices.last() != Some(&target)
-                        || vertices
-                            .iter()
-                            .any(|&vertex| vertex >= self.graph.vertices.len())
-                    {
-                        return Err(Error::InvalidGraph);
-                    }
-                    charge(work, vertices.len())?;
-                    (RouteStrategy::Weighted, vertices.to_vec())
-                }
             };
             let route = SearchRoute {
                 vertices,
@@ -768,24 +754,6 @@ impl FlatSearch<'_> {
             .into_iter()
             .map(|points| points.ok_or(Error::InvalidGraph))
             .collect()
-    }
-
-    pub(crate) fn materialize_additional_routes(
-        &self,
-        flavor: &FlavorRoutes,
-        fixed_count: usize,
-        paths: &mut [Vec<Point>],
-        work: &mut usize,
-    ) -> Result<(), Error> {
-        if flavor.routes.len() != paths.len() || fixed_count > paths.len() {
-            return Err(Error::InvalidGraph);
-        }
-        for choice in &flavor.routes[fixed_count..] {
-            charge(work, choice.route.vertices.len())?;
-            let points = paths.get_mut(choice.edge).ok_or(Error::InvalidGraph)?;
-            *points = self.materialize(&choice.route, &flavor.detached)?;
-        }
-        Ok(())
     }
 
     /// Copies only the port and turn points from the raw visibility path.

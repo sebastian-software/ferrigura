@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::Node;
-use crate::route_output::LAYOUT_STROKE_WIDTH;
+use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedLabel};
 
 #[test]
 fn selected_routing_bounds_and_validates_requested_edges_before_translation() {
@@ -74,6 +74,7 @@ fn rerouting_a_selected_edge_preserves_the_other_curve_and_saved_caption_in_plac
         [Point { x: 110.0, y: 50.0 }, Point { x: 250.0, y: 50.0 }]
     );
     assert!(!layout.edges[1].is_curve);
+    observe_public_positioned("retained-curve", &layout);
 }
 
 #[test]
@@ -126,8 +127,38 @@ fn selected_routing_reserves_the_original_label_for_forward_and_reversed_edges()
                     || new_box[0].y >= original_box[1].y,
                 "reverse={reverse}, percentage={percentage}, old={original_box:?}, new={new_box:?}",
             );
+            observe_public_positioned(
+                &format!("reverse={reverse}/percentage={percentage}"),
+                &layout,
+            );
         }
     }
+}
+
+fn observe_public_positioned(name: &str, layout: &PositionedLayout) {
+    if std::env::var_os("TALA_SOURCE_PUBLIC_POSITIONED").is_none() {
+        return;
+    }
+    let bits = |value: f64| format!("{:016x}", value.to_bits());
+    let routes: Vec<_> = layout
+        .edges
+        .iter()
+        .map(|route| {
+            let points: Vec<_> = route
+                .points
+                .iter()
+                .map(|point| [bits(point.x), bits(point.y)])
+                .collect();
+            serde_json::json!({
+                "points": points,
+                "curve": route.is_curve,
+                "anchor": route.label.map(|label| label.anchor),
+                "percentage": route.label.and_then(|label| label.percentage).map(bits),
+            })
+        })
+        .collect();
+    let receipt = serde_json::json!({ "name": name, "routes": routes });
+    println!("TALA_SOURCE_PUBLIC_POSITIONED {receipt}");
 }
 
 #[test]
@@ -396,4 +427,97 @@ fn edge(id: &str, reverse: bool, label: &str) -> Edge {
         label_width: if label.is_empty() { 0.0 } else { 100.0 },
         label_height: if label.is_empty() { 0.0 } else { 20.0 },
     }
+}
+
+fn ovg_resource_fixture() -> (Graph, PositionedLayout) {
+    let (mut graph, mut layout) = fixture();
+    graph.nodes = [rectangle("a", 40.0, 40.0), rectangle("b", 40.0, 40.0)].into();
+    [layout.nodes[0].x, layout.nodes[0].y] = [0.0, 0.0];
+    [layout.nodes[1].x, layout.nodes[1].y] = [200.0, 100.0];
+    for node in &mut layout.nodes {
+        [node.width, node.height] = [40.0, 40.0];
+    }
+    graph.edges[0].target_arrow = false;
+    layout.edges[0].points.clear();
+    (graph, layout)
+}
+
+#[test]
+fn native_standalone_ovg_limits_preserve_successful_output_order() {
+    let (graph, mut reference) = ovg_resource_fixture();
+    let mut relaxed = reference.clone();
+    let requested = [&graph.edges[0]];
+    route_edges(&graph, &mut reference, &requested, Cancellation::None).unwrap();
+    route_edges_with_limits(
+        &graph,
+        &mut relaxed,
+        &requested,
+        OvgBuildLimits {
+            candidates: u64::MAX,
+            nodes: u64::MAX,
+            edges: u64::MAX,
+            work: u64::MAX,
+        },
+        MAX_ROUTE_STAGE_WORK,
+        Cancellation::None,
+    )
+    .unwrap();
+    assert!(reference.edges[0].points.len() >= 2);
+    assert_eq!(reference.edges[0].points, relaxed.edges[0].points);
+    assert_eq!(reference.edges[0].label, relaxed.edges[0].label);
+}
+
+#[test]
+fn native_standalone_ovg_resource_failure_preserves_selected_route() {
+    let (graph, mut layout) = ovg_resource_fixture();
+    layout.edges[0].points = vec![
+        Point { x: 40.0, y: 20.0 },
+        Point { x: 80.0, y: 20.0 },
+        Point { x: 80.0, y: 100.0 },
+        Point { x: 200.0, y: 100.0 },
+    ];
+    layout.edges[0].label = Some(PositionedRouteLabel {
+        anchor: Anchor::UnlockedMiddle,
+        percentage: Some(0.375),
+    });
+    let requested = [&graph.edges[0]];
+    let limits = OvgBuildLimits {
+        candidates: 1,
+        ..OvgBuildLimits::default()
+    };
+    let before = layout.clone();
+    let points = layout.edges[0].points.as_ptr();
+    assert_eq!(
+        route_edges_with_limits(
+            &graph,
+            &mut layout,
+            &requested,
+            limits,
+            MAX_ROUTE_STAGE_WORK,
+            Cancellation::None,
+        ),
+        Err(Error::WorkLimit)
+    );
+    assert_eq!(layout, before);
+    assert_eq!(layout.edges[0].points.as_ptr(), points);
+
+    let guard = WorkGuard::new(Cancellation::None, "RouteEdges", i64::MAX).unwrap();
+    let mut prepared = Prepared::new(&graph, &layout, &[0], &guard).unwrap();
+    let view = prepared.arena.root();
+    prepared.arena.view_mut(view).cell_size = 123.0;
+    let original = prepared.arena.edge_routes[&0].as_ptr();
+    assert_eq!(
+        prepared.arena.route_source_positioned_edges_with_limits(
+            view,
+            &[0],
+            limits,
+            MAX_ROUTE_STAGE_WORK,
+            Cancellation::None,
+        ),
+        Err(Error::WorkLimit)
+    );
+    assert_eq!(prepared.arena.edge_routes[&0].as_ptr(), original);
+    assert_eq!(prepared.arena.edge_routes[&0], before.edges[0].points);
+    assert_eq!(prepared.arena.edge_labels[&0].percentage, 0.375);
+    assert_eq!(prepared.arena.view(view).cell_size, 123.0);
 }

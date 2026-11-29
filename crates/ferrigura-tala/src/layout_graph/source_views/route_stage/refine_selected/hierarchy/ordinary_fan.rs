@@ -18,7 +18,7 @@ mod tests;
 const STAGE: &str = "RefineOrdinaryFanLanes";
 
 impl GraphArena {
-    pub(in crate::layout_graph::source_views::route_stage::refine_selected) fn refine_source_ordinary_fan(
+    pub(crate) fn refine_source_ordinary_fan(
         &mut self,
         view: ViewId,
         selected: &[usize],
