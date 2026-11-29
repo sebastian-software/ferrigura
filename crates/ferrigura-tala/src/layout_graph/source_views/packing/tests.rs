@@ -232,3 +232,245 @@ fn source_packing_geometry_matches_pinned_go() {
         assert_eq!(actual, expected);
     }
 }
+
+fn score_fixture(name: &str) -> (GraphArena, Option<usize>) {
+    use crate::{
+        labeling::{CaptionAlignment::Middle, CaptionPosition},
+        layout_graph::Label,
+        ovg_seed::D2ShapeKind,
+    };
+    let grouped = matches!(
+        name,
+        "cluster-vessel" | "sequence-vessel" | "cluster-rollback"
+    );
+    let mut arena = arena(if grouped { 6 } else { 4 }, &[]);
+    let view = arena.root();
+    let root = (!matches!(
+        name,
+        "canvas" | "caption-pair" | "caption-icon" | "oversized" | "near"
+    ) && !grouped)
+        .then_some(0);
+    if root.is_some() {
+        arena.node_state[0].is_container = true;
+        arena.containers_mut(view).insert(None, vec![0]);
+    } else {
+        arena.view_mut(view).nodes.remove(0);
+    }
+    arena.containers_mut(view).insert(root, vec![1, 2, 3]);
+    for (slot, [x, y, width, height]) in [
+        [11., 15., 410., 270.],
+        [2.125, 0.375, 30.25, 20.75],
+        [45.875, 4.625, 30.25, 20.75],
+        [104.375, 89.125, 30.25, 20.75],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let node = &mut arena.ordered_graph.nodes[slot];
+        node.parent = (slot > 0).then_some(root).flatten();
+        node.width = width;
+        node.height = height;
+        arena.node_state[slot].top_left = Some(Point { x, y });
+    }
+    if root.is_none() && name != "canvas" && !grouped {
+        for (slot, width, position) in [
+            (1, 54., CaptionPosition::Right(Middle)),
+            (2, 60., CaptionPosition::Left(Middle)),
+        ] {
+            let node = &mut arena.ordered_graph.nodes[slot];
+            node.label = Some(Label {
+                text: String::new(),
+                width,
+                height: 14.,
+            });
+            node.packing_decoration.label_position = Some(position);
+            node.packing_decoration.label_position_fixed = slot == 1 || name != "oversized";
+        }
+    }
+    if matches!(name, "caption-icon" | "oversized") {
+        let decoration = &mut arena.ordered_graph.nodes[2].packing_decoration;
+        decoration.icon_position = Some(CaptionPosition::Top(Middle));
+        decoration.icon_position_fixed = true;
+    }
+    if name == "near" {
+        arena.node_state[1].nears.insert(2);
+        arena.node_state[2].nears.insert(1);
+    }
+    if matches!(
+        name,
+        "width-reserved" | "width-penalty" | "grid" | "grid-unequal" | "frame-oval" | "fixed-child"
+    ) {
+        arena.ordered_graph.nodes[0].desired_width =
+            Some(if name == "width-penalty" { 160. } else { 300. });
+    }
+    if matches!(name, "height-reserved" | "grid" | "grid-unequal") {
+        arena.ordered_graph.nodes[0].desired_height = Some(250.);
+    }
+    if name == "grid-unequal" {
+        arena.ordered_graph.nodes[2].width += 0.25;
+    }
+    if name == "frame-oval" {
+        arena.node_state[0].source_shape = Some(D2ShapeKind::Oval);
+    }
+    if name == "fixed-child" {
+        arena.ordered_graph.nodes[1].fixed_top_left = Some(Point { x: 0.5, y: 0.25 });
+    }
+    if grouped {
+        use super::super::{ClusterId, ClusterView, SequenceId, SequenceView};
+        use crate::layout_graph::{leaf_clusters::Arrangement, source_sequences::sequence_advance};
+        arena.view_mut(view).nodes.truncate(3);
+        let origin = arena.node_state[1].top_left.unwrap();
+        let sequence = name == "sequence-vessel";
+        let [first, second] = if sequence {
+            [80., sequence_advance(80.)]
+        } else {
+            [20., 30.]
+        };
+        for (index, slot) in [4, 5].into_iter().enumerate() {
+            let body = &mut arena.ordered_graph.nodes[slot];
+            body.width = first;
+            body.height = 20.;
+            arena.node_state[slot].top_left = Some(Point {
+                x: origin.x + f64::from(u32::try_from(index).unwrap()) * second,
+                y: origin.y,
+            });
+            if sequence {
+                arena.node_state[slot].sequence = Some(SequenceId(0));
+            } else {
+                arena.node_state[slot].cluster = Some(ClusterId(0));
+            }
+        }
+        arena.ordered_graph.nodes[1].width = first + second;
+        arena.ordered_graph.nodes[1].height = 20.;
+        if sequence {
+            arena.sequence_records.push(SequenceView {
+                vessel: Some(1),
+                nodes: vec![4, 5],
+                owner: Some(view),
+                ..SequenceView::default()
+            });
+            arena.sequences_mut(view).insert(1, SequenceId(0));
+        } else {
+            arena.node_state[1].is_cluster_vessel = true;
+            arena.cluster_records.push(ClusterView {
+                vessel: Some(1),
+                nodes: vec![4, 5],
+                arrangement: Some(Arrangement::Row),
+                padding: 10.,
+                ..ClusterView::default()
+            });
+            arena.clusters_mut(view).insert(1, ClusterId(0));
+            if name == "cluster-rollback" {
+                for slot in [1, 2, 3] {
+                    arena.node_state[slot].top_left = Some(Point { x: 0., y: 0. });
+                }
+                arena.sync_cluster_geometry(ClusterId(0)).unwrap();
+            }
+        }
+    }
+    (arena, root)
+}
+
+#[test]
+fn source_packing_score_matches_pinned_go() {
+    use super::score::PackingFrame;
+    let observations: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../../../tools/tala-pilot/fixtures/source-packing-score.json"
+    ))
+    .unwrap();
+    assert_eq!(observations.len(), 36);
+    for expected in observations {
+        let name = expected[0].as_str().unwrap();
+        let mode = expected[1].as_u64().unwrap();
+        let (mut arena, root) = score_fixture(name);
+        let children = [1, 2, 3];
+        let mut guard = work(i64::MAX);
+        let mut frame =
+            PackingFrame::new(&arena, arena.root(), root, &children, &mut guard).unwrap();
+        if mode != 0 {
+            frame = frame
+                .for_candidates(&arena, &children[..2], &children[2..], root, &mut guard)
+                .unwrap();
+        }
+        if mode == 2 {
+            let point = arena.node_state[3].top_left.as_mut().unwrap();
+            point.x -= 70.;
+            point.y -= 85.;
+        }
+        let score = frame.score(&arena, &children, &mut guard).unwrap();
+        let actual = json!([
+            name,
+            mode,
+            guard.used(),
+            score.decoration_body_overlaps,
+            score.decoration_pairs,
+            format!("{:016x}", score.excess_area.to_bits()),
+            format!("{:016x}", score.footprint.to_bits())
+        ]);
+        if std::env::var_os("TALA_SOURCE_PACKING_TRACE").is_some() {
+            println!("FERRIGURA_PACK_SCORE {actual}");
+        }
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn source_packing_stage_matches_pinned_go() {
+    let observations: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../../../tools/tala-pilot/fixtures/source-packing-stage.json"
+    ))
+    .unwrap();
+    assert_eq!(observations.len(), 80);
+    let mut differences = Vec::new();
+    for expected in observations {
+        let name = expected[0].as_str().unwrap();
+        let limit = expected[1].as_i64().unwrap();
+        let (mut arena, _) = score_fixture(name);
+        if name == "frame-circle" {
+            arena.node_state[0].source_shape = Some(crate::ovg_seed::D2ShapeKind::Circle);
+            arena.ordered_graph.nodes[0].height = 410.;
+            arena.ordered_graph.nodes[0].desired_width = Some(300.);
+        }
+        let view = arena.root();
+        let mut guard = work(limit);
+        let result = arena.source_bin_pack_no_routes_atomic(view, Cancellation::None, &mut guard);
+        let mut observed = arena.view(view).nodes.clone();
+        if matches!(
+            name,
+            "cluster-vessel" | "sequence-vessel" | "cluster-rollback"
+        ) {
+            observed.extend([4, 5]);
+        }
+        let geometry = observed
+            .iter()
+            .map(|&slot| {
+                let point = arena.node_state[slot].top_left.unwrap();
+                let node = &arena.ordered_graph.nodes[slot];
+                [point.x, point.y, node.width, node.height]
+                    .map(|value| format!("{:016x}", value.to_bits()))
+            })
+            .collect::<Vec<_>>();
+        let actual = json!([name, limit, guard.used(), result.is_err(), geometry]);
+        if std::env::var_os("TALA_SOURCE_PACKING_TRACE").is_some() {
+            println!("FERRIGURA_PACK_STAGE {actual}");
+        }
+        if expected != actual {
+            differences.push(json!([
+                name,
+                limit,
+                [expected[2], actual[2]],
+                [expected[3], actual[3]],
+                if expected[4] == actual[4] {
+                    Value::Null
+                } else {
+                    json!([expected[4], actual[4]])
+                }
+            ]));
+        }
+    }
+    assert!(
+        differences.is_empty(),
+        "\n{}",
+        serde_json::to_string_pretty(&differences).unwrap()
+    );
+}

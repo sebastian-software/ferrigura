@@ -6,9 +6,13 @@ use crate::Error;
 use crate::limits::{WorkError, WorkGuard};
 
 mod candidates;
+mod controller;
 mod inventory;
 mod partition;
 mod route_estimates;
+mod score;
+mod sync_groups;
+mod wrap;
 
 #[cfg(test)]
 mod tests;

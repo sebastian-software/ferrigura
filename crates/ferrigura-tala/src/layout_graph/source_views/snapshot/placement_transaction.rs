@@ -16,6 +16,7 @@ mod containers;
 mod contexts;
 pub(crate) use contexts::{PlacementCostRollback, PlacementGeometryContext};
 mod memo;
+mod prefilter;
 pub(crate) use commit::PlacementCandidate;
 use memo::ContainerMemo;
 pub use memo::proof::{StableTransactionScenario, stable_transaction_checkpoints};
