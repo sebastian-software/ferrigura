@@ -8,7 +8,7 @@ mod discovery;
 mod geometry;
 
 pub use discovery::{StepGraph, StepNode, StepTransition, identify_sequences};
-pub use geometry::{SequenceGeometry, StepBody, build_sequence_geometry, sequence_advance};
+pub use geometry::build_sequence_geometry;
 
 mod presentation;
 mod probe;

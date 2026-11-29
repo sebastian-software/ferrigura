@@ -3,6 +3,7 @@
 
 use super::{GraphArena, ViewId};
 use crate::Error;
+use crate::layout_graph::geometry::NODE_GAP;
 use crate::limits::{WorkError, WorkGuard};
 
 mod candidates;
@@ -22,8 +23,6 @@ mod atomicity_tests;
 mod ordering_test;
 #[cfg(test)]
 mod tests;
-
-const NODE_GAP: f64 = 20.0;
 
 fn step(work: &mut WorkGuard<'_>) -> Result<(), Error> {
     work.step().map_err(WorkError::into_layout_error)

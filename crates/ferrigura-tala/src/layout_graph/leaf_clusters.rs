@@ -9,10 +9,10 @@ use super::ancestry::{Ownership, guarded_descendant_of};
 use super::tree_preprocess::TreePreprocess;
 use super::{Arrangement, LayoutEdge, LayoutGraph, Shape};
 use crate::Error;
+use crate::layout_graph::geometry::NODE_GAP;
 
 const MAX_ESTIMATED_SIZE_RATIO: f64 = 4.0;
 const MAX_WORK: usize = 1_000_000_000;
-pub(crate) const NODE_GAP: f64 = 20.0;
 
 /// Temporary placement endpoints retain canonical authored node and edge slots.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]

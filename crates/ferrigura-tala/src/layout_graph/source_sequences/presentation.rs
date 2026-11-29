@@ -4,11 +4,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::geometry::{StepBody, sequence_advance, step_width};
+use super::geometry::step_width;
 use crate::Error;
 use crate::geometry::Box;
 use crate::label_geometry::CaptionPosition;
 use crate::layout_graph::geometry::boxes_overlap as overlaps;
+use crate::layout_graph::{StepBody, sequence_advance};
 use crate::layout_graph::{
     StepPaint,
     geometry::{go_max, go_min},

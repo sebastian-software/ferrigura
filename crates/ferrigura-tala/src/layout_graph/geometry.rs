@@ -5,6 +5,9 @@ use crate::geometry::GO_MATH_NAN;
 pub(crate) use crate::geometry::{go_max, go_min, placement_precision_compare};
 use crate::{NodeGeometry, Point, geometry::Box};
 
+// Source: internal/layoutgraph/geometry_policy.go.
+pub(crate) const NODE_GAP: f64 = 20.0;
+
 pub(crate) mod crossings;
 
 pub(crate) type Bounds = [[f64; 2]; 2];

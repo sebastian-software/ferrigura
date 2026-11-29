@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, hash_map::Entry};
 
-use super::{GraphArena, ViewId, cluster_discovery::adjacent};
+use super::{GraphArena, ViewId};
 use crate::Error;
 use crate::layout_graph::geometry::positioned_box_distance;
 use crate::limits::{WorkError, WorkGuard};
@@ -26,7 +26,7 @@ impl GraphArena {
             let nears = &self.node_state[node].nears;
             charge(work, 1 + record.incident_edges.len() + nears.len())?;
             for &edge in &record.incident_edges {
-                let peer = adjacent(&self.ordered_graph.edges[edge], node);
+                let peer = self.ordered_graph.edges[edge].adjacent(node);
                 if self.distance_exceeds(node, peer, threshold)? {
                     seeds.extend([node, peer]);
                 }
@@ -118,7 +118,7 @@ impl GraphArena {
         }
         let root = &self.tree_records[tree.0];
         let edge = root.sentinel_edge.ok_or(Error::InvalidGraph)?;
-        Ok(adjacent(&self.ordered_graph.edges[edge], root.node))
+        Ok(self.ordered_graph.edges[edge].adjacent(root.node))
     }
 
     fn distance_exceeds(&self, first: usize, second: usize, threshold: f64) -> Result<bool, Error> {

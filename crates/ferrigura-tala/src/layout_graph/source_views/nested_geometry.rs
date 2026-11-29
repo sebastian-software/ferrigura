@@ -7,7 +7,7 @@ use super::{ClusterId, GraphArena, ViewId};
 use crate::layout_graph::{
     Arrangement,
     geometry::go_max,
-    source_sequences::{SequenceGeometry, StepBody},
+    sequence_geometry::{SequenceGeometry, StepBody},
 };
 use crate::{Error, Point};
 

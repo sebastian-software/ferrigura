@@ -4,10 +4,8 @@
 use super::{GraphArena, MAX_ICON_SIZE, ViewId, decorations::outside_position};
 use crate::geometry::Box;
 use crate::label_geometry::{CaptionPosition, PADDING as LABEL_PADDING};
-use crate::layout_graph::{
-    geometry::{boxes_overlap, go_max, go_min},
-    leaf_clusters::NODE_GAP,
-};
+use crate::layout_graph::geometry::NODE_GAP;
+use crate::layout_graph::geometry::{boxes_overlap, go_max, go_min};
 use crate::node_shape::D2ShapeKind;
 
 pub(super) const CONTAINER_PADDING: f64 = 60.0;

@@ -7,6 +7,7 @@ use super::cluster_workspace::ClusterWorkspace;
 use super::leaf_clusters::Endpoint;
 use super::tree_preprocess::{EdgeDirection, TreePreprocess, edge_direction};
 use super::{Direction, LayoutGraph, Shape};
+use crate::layout_graph::geometry::NODE_GAP;
 use crate::limits::{Cancellation, MAX_PLACE_TREES_WORK_UNITS, WorkError, WorkGuard};
 use crate::route_output::Anchor;
 use crate::{Error, Point};
@@ -25,7 +26,6 @@ const DIRECTIONS: [Direction; 4] = [
     Direction::Left,
     Direction::Right,
 ];
-const NODE_GAP: f64 = 20.0;
 const CONNECTED_NODE_GAP: f64 = 60.0;
 
 pub(crate) struct TreePlacement {

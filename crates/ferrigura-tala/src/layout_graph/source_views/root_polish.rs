@@ -12,8 +12,8 @@ use crate::{
     label_geometry::PADDING,
     layout_graph::{
         Direction,
+        geometry::NODE_GAP,
         geometry::{boxes_overlap, go_max, go_min, interval_gap},
-        leaf_clusters::NODE_GAP,
     },
     ovg_seed::D2ShapeKind,
 };

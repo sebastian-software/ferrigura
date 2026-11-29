@@ -7,7 +7,7 @@ use super::super::{
     Arrangement,
     source_views::{
         ClusterView, GraphArena, SnapshotError, ViewId,
-        cluster_discovery::{ClusterDiscovery, adjacent, charge_sort, guarded_ancestor, step},
+        cluster_discovery::{ClusterDiscovery, charge_sort, guarded_ancestor, step},
     },
 };
 use crate::Error;
@@ -136,7 +136,7 @@ impl Clustering {
         }
         for &edge in &arena.ordered_graph.nodes[node].incident_edges {
             step(work)?;
-            let connected = adjacent(&arena.ordered_graph.edges[edge], node);
+            let connected = arena.ordered_graph.edges[edge].adjacent(node);
             if arena.node_state[connected].is_cluster_vessel {
                 return Ok(None);
             }
@@ -197,7 +197,7 @@ impl Clustering {
             step(work)?;
             for &edge in &arena.ordered_graph.nodes[node].incident_edges {
                 step(work)?;
-                let parent = adjacent(&arena.ordered_graph.edges[edge], node);
+                let parent = arena.ordered_graph.edges[edge].adjacent(node);
                 if guarded_ancestor(arena, node, parent, work)? {
                     return Ok(false);
                 }

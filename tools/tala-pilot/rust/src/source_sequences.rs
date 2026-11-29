@@ -2,9 +2,10 @@ use std::error::Error;
 use std::io::{Read, Write};
 
 use ferrigura_tala::layout_graph::source_sequences::{
-    SequenceGeometry, StepBody, StepGraph, StepNode, StepPresentation, StepTransition,
+    StepGraph, StepNode, StepPresentation, StepTransition,
     build_sequence_geometry, compatible_step_geometry, identify_sequences,
 };
+use ferrigura_tala::layout_graph::{SequenceGeometry, StepBody};
 use ferrigura_tala::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkGuard};
 use serde::{Deserialize, Serialize};
 

@@ -3,7 +3,7 @@
 
 use super::MAX_GRAPH_SIZE;
 use crate::Point;
-use crate::layout_graph::leaf_clusters::NODE_GAP;
+use crate::layout_graph::geometry::NODE_GAP;
 use crate::ovg_seed::MIN_PORT_CLEARANCE;
 
 const BRANCH_GAP: f64 = 42.0;

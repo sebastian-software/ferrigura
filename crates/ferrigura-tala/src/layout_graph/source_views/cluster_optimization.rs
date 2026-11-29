@@ -11,8 +11,8 @@ use crate::geometry::Box;
 use crate::layout_graph::bounds::fixed_bounding_box_values;
 use crate::layout_graph::{
     Arrangement,
+    geometry::NODE_GAP,
     geometry::{go_max, go_min, interval_gap},
-    leaf_clusters::NODE_GAP,
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point};

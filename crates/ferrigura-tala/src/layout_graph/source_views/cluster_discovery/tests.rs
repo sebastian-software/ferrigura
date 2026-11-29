@@ -226,7 +226,7 @@ fn accepted_cluster_updates_ordered_neighbors_including_asymmetric_observers() {
     let scan = |node: usize| {
         let mut neighbors = Vec::new();
         for &edge in &graph.ordered_graph.nodes[node].incident_edges {
-            let slot = adjacent(&graph.ordered_graph.edges[edge], node);
+            let slot = graph.ordered_graph.edges[edge].adjacent(node);
             if !neighbors.contains(&Some(slot)) {
                 neighbors.push(Some(slot));
             }

@@ -55,6 +55,8 @@ pub use projected_geometry::{
 mod reachability;
 mod scope_order;
 mod scratch;
+mod sequence_geometry;
+pub use sequence_geometry::{SequenceGeometry, StepBody, sequence_advance};
 mod step_paint;
 pub use step_paint::StepPaint;
 // Built in isolation until the source pipeline owns this view.
@@ -269,6 +271,16 @@ pub(crate) struct LayoutEdge {
     pub is_curve: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border_radius: Option<String>,
+}
+
+impl LayoutEdge {
+    pub(crate) fn adjacent(&self, node: usize) -> usize {
+        if node == self.from {
+            self.to
+        } else {
+            self.from
+        }
+    }
 }
 
 /// An owned graph. Nodes use D2 depth-first order and edges keep input order.

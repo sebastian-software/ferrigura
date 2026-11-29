@@ -317,7 +317,7 @@ fn score_fixture(name: &str) -> (GraphArena, Option<usize>) {
     }
     if grouped {
         use super::super::{ClusterId, ClusterView, SequenceId, SequenceView};
-        use crate::layout_graph::{Arrangement, source_sequences::sequence_advance};
+        use crate::layout_graph::{Arrangement, sequence_advance};
         arena.view_mut(view).nodes.truncate(3);
         let origin = arena.node_state[1].top_left.unwrap();
         let sequence = name == "sequence-vessel";

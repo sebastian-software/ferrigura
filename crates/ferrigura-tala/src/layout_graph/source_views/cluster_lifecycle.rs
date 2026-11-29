@@ -3,7 +3,7 @@
 
 use super::{ClusterId, Endpoint, GraphArena, NodeState, SourceEdgeAbduction, ViewId};
 use crate::Error;
-use crate::layout_graph::source_sequences::sequence_advance;
+use crate::layout_graph::sequence_advance;
 
 mod proof;
 mod relayout;

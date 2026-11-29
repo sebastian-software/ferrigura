@@ -9,7 +9,7 @@ use super::super::{ClusterId, SequenceId, nested_geometry::cluster_dimensions};
 use super::controller::{offset, translate};
 use super::{Error, GraphArena, ViewId, WorkError, WorkGuard, finish, step};
 use crate::Point;
-use crate::layout_graph::{Arrangement, geometry::go_max, source_sequences::sequence_advance};
+use crate::layout_graph::{Arrangement, geometry::go_max, sequence_advance};
 
 impl GraphArena {
     pub(super) fn sync_rejected_packing_groups(

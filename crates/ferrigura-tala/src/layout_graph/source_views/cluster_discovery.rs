@@ -230,7 +230,7 @@ impl ClusterDiscovery {
         let mut neighbor_set = HashSet::with_capacity(incident.len());
         for &edge in incident {
             step(guard)?;
-            let slot = adjacent(&arena.ordered_graph.edges[edge], node);
+            let slot = arena.ordered_graph.edges[edge].adjacent(node);
             let neighbor = if let Some(&sequence) = arena.sequences(source).get(&slot) {
                 self.sequence_original(arena, sequence, edge, guard)?
             } else {
@@ -307,7 +307,7 @@ fn has_leaky_edge(
             step(guard)?;
             if !guarded_ancestor(
                 arena,
-                adjacent(&arena.ordered_graph.edges[edge], child),
+                arena.ordered_graph.edges[edge].adjacent(child),
                 node,
                 guard,
             )? {
@@ -412,14 +412,6 @@ pub(in crate::layout_graph) fn guarded_ancestor(
             return Ok(false);
         };
         descendant = parent;
-    }
-}
-
-pub(in crate::layout_graph) fn adjacent(edge: &LayoutEdge, node: usize) -> usize {
-    if node == edge.from {
-        edge.to
-    } else {
-        edge.from
     }
 }
 
