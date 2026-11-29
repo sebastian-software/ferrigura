@@ -105,8 +105,8 @@ function Origin() {
         <MonoColophon>
           {tool.proof} Mermaid was created by Knut Sveidqvist and is maintained by the Mermaid
           contributors. Ferrigura retains their license and copyright notice. Its core is
-          MIT-licensed. The ELK port is under EPL-2.0, and the experimental TALA port is under
-          MPL-2.0. Ferrigura is one of the Ferramenta engines, made by {WORKSHOP.name} in{' '}
+          MIT-licensed. The ELK port is under EPL-2.0, and the TALA port of D2’s layout engine is
+          under MPL-2.0. Ferrigura is one of the Ferramenta engines, made by {WORKSHOP.name} in{' '}
           {WORKSHOP.place}.
         </MonoColophon>
       </div>

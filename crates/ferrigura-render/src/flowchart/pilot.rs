@@ -108,12 +108,10 @@ pub fn layout_time_ns(input: &Flowchart<'_, '_>, tala: bool) -> Result<u128, Ren
     let config = Config::of(input);
     let start = Instant::now();
     if tala {
-        #[cfg(feature = "experimental-tala")]
+        #[cfg(feature = "tala")]
         super::tala::lay_out(&mut measured, &config)?;
-        #[cfg(not(feature = "experimental-tala"))]
-        return Err(RenderError::Layout(
-            "TALA requires experimental-tala".to_owned(),
-        ));
+        #[cfg(not(feature = "tala"))]
+        return Err(RenderError::Layout("TALA requires tala".to_owned()));
     } else {
         pipeline::lay_out_for_render(&mut measured, &config)?;
     }
@@ -261,7 +259,7 @@ fn apply(
     Ok(())
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 impl From<ferrigura_tala::NodeGeometry> for Node {
     fn from(node: ferrigura_tala::NodeGeometry) -> Self {
         Self {
@@ -274,7 +272,7 @@ impl From<ferrigura_tala::NodeGeometry> for Node {
     }
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 impl Edge {
     fn native(edge: ferrigura_tala::EdgeGeometry, is_curve: bool) -> Self {
         let position = |point: ferrigura_tala::Point| Position {
@@ -294,7 +292,7 @@ impl Edge {
 ///
 /// # Errors
 /// Returns an error when the layout does not match the measured diagram or cannot be painted.
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 pub fn paint_source_layout(
     input: &Flowchart<'_, '_>,
     layout: ferrigura_tala::source_engine::SourceLayout,
@@ -305,7 +303,7 @@ pub fn paint_source_layout(
     super::paint_measured(input, &measured, &config, None)
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 pub(super) fn apply_source_native(
     measured: &mut Measured,
     layout: ferrigura_tala::source_engine::SourceLayout,

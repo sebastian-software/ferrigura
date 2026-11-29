@@ -1,9 +1,10 @@
 // Measure optimized Ferrigura and the pinned reference in isolated subprocesses.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { availableParallelism, cpus, release, totalmem } from 'node:os';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -13,6 +14,7 @@ const { values } = parseArgs({
     reference: { type: 'string' },
     warmup: { type: 'string', default: '10' },
     samples: { type: 'string', default: '50' },
+    fixture: { type: 'string', multiple: true },
   },
 });
 const warmup = Number(values.warmup);
@@ -26,7 +28,16 @@ const pin = await readFile(new URL('reference/build.sh', import.meta.url), 'utf8
 const revision = /^pin=([a-f0-9]{40})$/m.exec(pin)?.[1];
 assert(revision, 'The TALA bridge has no pinned revision.');
 const fixtureDirectory = new URL('fixtures/', import.meta.url);
-const fixtures = (await readdir(fixtureDirectory)).filter((name) => name.endsWith('.mmd')).sort();
+const availableFixtures = (await readdir(fixtureDirectory, { recursive: true }))
+  .filter((name) => name.endsWith('.mmd'))
+  .map((name) => name.split(sep).join('/'))
+  .sort();
+const fixtures = values.fixture ?? availableFixtures;
+assert.equal(new Set(fixtures).size, fixtures.length, 'Each benchmark fixture must be unique.');
+for (const fixture of fixtures) {
+  assert(availableFixtures.includes(fixture), 'Unknown benchmark fixture: ' + fixture);
+}
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 const report = {
   capturedAt: new Date().toISOString(),
@@ -43,7 +54,10 @@ const report = {
     version: /^version = "([^"]+)"/m.exec(await readFile(new URL('Cargo.toml', repo), 'utf8'))?.[1],
     rustc: readCommand('rustc', ['-V']),
     profile: 'release',
-    feature: 'experimental-tala',
+    feature: 'tala',
+    binarySha256: digest(await readFile(ferrigura)),
+    seedPlan: { seeds: [1, 2, 3], maxConcurrency: 4 },
+    config: { htmlLabels: false },
   },
   goReference: reference
     ? {
@@ -58,10 +72,14 @@ const report = {
 };
 
 for (const fixture of fixtures) {
-  const source = fileURLToPath(new URL(fixture, fixtureDirectory));
-  const measured = reference && execFileSync(ferrigura, ['measure', source], { encoding: 'utf8' });
+  const source = resolve(fileURLToPath(fixtureDirectory), ...fixture.split('/'));
+  const measured = execFileSync(ferrigura, ['measure', source], { encoding: 'utf8' });
+  const { nodes, edges } = JSON.parse(measured);
+  const groups = nodes.filter(({ isGroup }) => isGroup).length;
   report.results.push({
     fixture,
+    sourceSha256: digest(await readFile(source)),
+    graph: { nodes: nodes.length - groups, groups, edges: edges.length },
     elkLayout: measure(ferrigura, ['benchmark', source, 'elk', 'layout', warmup, samples]),
     elkRender: measure(ferrigura, ['benchmark', source, 'elk', 'render', warmup, samples]),
     talaLayout: measure(ferrigura, ['benchmark', source, 'tala', 'layout', warmup, samples]),
@@ -81,9 +99,13 @@ function measure(command, args, input) {
   const raw = timeOptions
     ? spawnSync('/usr/bin/time', [...timeOptions, command, ...args.map(String)], options)
     : spawnSync(command, args.map(String), options);
+  if (raw.error?.code === 'ETIMEDOUT') return { error: 'measurement exceeded 60 seconds' };
   if (raw.error) throw raw.error;
-  if (raw.status !== 0)
-    return { error: raw.stderr.trim().split('\n').find(Boolean) ?? `exit status ${raw.status}` };
+  if (raw.status !== 0) {
+    const diagnostics = raw.stderr.trim().split('\n').filter(Boolean);
+    const error = diagnostics.find((line) => /^(Error:|time:)/.test(line)) ?? diagnostics[0];
+    return { error: error ?? `exit status ${raw.status}` };
+  }
   const time = raw.stderr;
   const residentBytes =
     process.platform === 'darwin'

@@ -47,7 +47,7 @@ jobs:
         id: binaries
         run: |
           tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-reference"
-          cargo build --locked --features experimental-tala --example tala_pilot
+          cargo build --locked --features tala --example tala_pilot
           cargo build --locked --manifest-path tools/tala-pilot/rust/Cargo.toml
       - name: Compare the ordered adapter graph and prescale with Go
         run: |

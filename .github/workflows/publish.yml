@@ -104,6 +104,28 @@ jobs:
           # after the first publish. The organization's CARGO_REGISTRY_TOKEN would do as `token`
           # only if its account were an owner of the crates.
 
+  verify-tala-crates:
+    name: verify published TALA and CLI crates
+    needs: [release-please, publish-crates]
+    if: ${{ !cancelled() && needs.publish-crates.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable branch
+      - name: Install the release from crates.io
+        if: hashFiles('tools/release/verify-tala-crates.sh') != ''
+        env:
+          RELEASE_TAG: ${{ inputs.tag || needs.release-please.outputs.tag_name }}
+        run: tools/release/verify-tala-crates.sh "$RELEASE_TAG"
+
   npm-release-source:
     permissions:
       contents: read
@@ -196,6 +218,7 @@ jobs:
           command: pnpm build
         env:
           FERRIGURA_RUST_TARGET: ${{ matrix.target }}
+          FERRIGURA_PACKAGE_TALA: ${{ hashFiles('node/scripts/verify-release-notices.mjs') != '' && '1' || '0' }}
 
   publish-npm:
     timeout-minutes: 60
@@ -220,10 +243,17 @@ jobs:
           node-version: '26.13.1'
           registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm native:check
+      - name: Prepare notices for the release source
+        if: hashFiles('node/scripts/verify-release-notices.mjs') != ''
+        env:
+          FERRIGURA_PACKAGE_TALA: '1'
+        run: |
+          node scripts/write-notices.mjs
+          echo "FERRIGURA_PACKAGE_TALA=1" >> "$GITHUB_ENV"
       - name: Pack, test, publish and verify the native npm release
         uses: ./node/node_modules/ferramenta-native/actions/release-native
         with:
           source-sha: ${{ needs.npm-release-source.outputs.sha }}
           tag: ${{ needs.npm-release-source.outputs.tag }}
-          prepare-command: pnpm native:check
           publish: 'true'

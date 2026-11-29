@@ -2,13 +2,24 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The experimental Ferrigura port of D2's TALA engine.
+//! The Ferrigura port of D2's TALA engine.
 
 #![forbid(unsafe_code)]
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+
+#[doc(hidden)]
+pub const LICENSE_TEXT: &str = include_str!("../LICENSE");
+#[doc(hidden)]
+pub const GO_LICENSE_TEXT: &str = include_str!("../LICENSE-GO");
+#[doc(hidden)]
+pub const CSS_COLOR_PARSER_LICENSE_TEXT: &str = include_str!("../LICENSE-CSSCOLORPARSER");
+#[doc(hidden)]
+pub const SOURCE_NOTICE: &str = include_str!("../NOTICE.md");
+#[doc(hidden)]
+pub const SOURCE_REVISION: Option<&str> = option_env!("FERRIGURA_TALA_SOURCE_REVISION");
 
 #[doc(hidden)]
 pub mod balance;
@@ -191,14 +202,12 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnsupportedGraph => formatter.write_str(
-                "this graph is outside the experimental TALA port; select ELK for this diagram",
-            ),
+            Self::UnsupportedGraph => {
+                formatter.write_str("TALA cannot lay out this measured graph")
+            }
             Self::InvalidGraph => formatter.write_str("invalid measured graph for TALA"),
             Self::InvalidOptions(error) => fmt::Display::fmt(error, formatter),
-            Self::WorkLimit => {
-                formatter.write_str("experimental TALA input exceeds its work limit")
-            }
+            Self::WorkLimit => formatter.write_str("TALA input exceeds its work limit"),
             Self::Cancelled => formatter.write_str("TALA layout cancelled"),
             Self::InternalInvariant(operation) => {
                 write!(

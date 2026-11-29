@@ -129,18 +129,18 @@ export function LayoutExample({ id }: { id: string }) {
 }
 
 export function HomepageLayouts() {
-  const sample = comparison.examples.find(({ id }) => id === 'native-parallel');
-  if (!sample) throw new Error('No native parallel-edge comparison');
+  const sample = comparison.examples.find(({ id }) => id === 'library-architecture');
+  if (!sample) throw new Error('No library architecture comparison');
   return (
     <MonoSection
       id="layout-engines"
       title="Two ways to lay out a flowchart."
-      standfirst="ELK Layered is Ferrigura’s default. A custom build can select the experimental Rust port of TALA for supported flowcharts."
+      standfirst="ELK Layered is Ferrigura’s default. Select TALA for flowcharts in the CLI, the npm package, or the Rust API."
     >
       <p>
-        TALA makes room for the two captions and shortens the routes. ELK keeps the original box
-        heights. In the full comparison, TALA draws nested services with fewer bends in a narrower
-        space, and ELK draws shorter connections for the directional workflow.
+        TALA uses fewer turns and fits these nested services into a narrower drawing. ELK uses
+        shorter routes and keeps the drawing shallower. The full comparison also shows a directional
+        workflow where ELK uses fewer turns and less space.
       </p>
       <LayoutPair sample={sample} />
       <p>

@@ -103,7 +103,7 @@ An unsupported Rust layout fails the check.
 Build the Go bridge as above, then run from the repository root:
 
 ```sh
-cargo build --locked --features experimental-tala --example tala_pilot
+cargo build --locked --features tala --example tala_pilot
 cargo build --locked --manifest-path tools/tala-pilot/rust/Cargo.toml
 node tools/tala-pilot/check-end-to-end.mjs \
   --reference /tmp/ferrigura-tala-reference \
@@ -674,7 +674,7 @@ saved capture from the pinned Go implementation's default layout.
 ## Benchmark a release build
 
 ```sh
-cargo build --release --locked -p ferrigura --features experimental-tala --example tala_pilot
+cargo build --release --locked -p ferrigura --features tala --example tala_pilot
 node tools/tala-pilot/benchmark.mjs > /tmp/tala-benchmark.json
 ```
 

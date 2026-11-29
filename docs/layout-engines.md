@@ -2,30 +2,34 @@
 
 A layout engine places a flowchart’s nodes and routes its connections. Ferrigura’s standard builds use ELK Layered for flowcharts, class diagrams, state diagrams and entity relationship diagrams. The other types keep their own layouts.
 
-Start with ELK for directed workflows, graphs outside the experimental subset, and diagrams that need Mermaid’s geometry in `compat` mode. The [ELK and TALA comparison](https://ferrigura.dev/comparisons/elk-and-tala/) shows the same text with both geometries. In the nested services example TALA takes fewer turns and uses less width, while ELK makes a shallower drawing. ELK uses shorter routes in the directional example. TALA fits the cyclic network into a narrow reading column and uses fewer turns. On the denser service mesh, TALA cuts route length and bends, and ELK has fewer crossings.
+Choose TALA when a group-heavy or cyclic diagram needs to fit a narrow column. In Library Architecture, TALA uses fewer turns and less width. ELK keeps the drawing shallower and its routes shorter. In the publishing workflow, ELK also uses fewer turns. In the denser Service Mesh, TALA shortens the routes, and ELK has fewer crossings. Compare the drawings and their measurements side by side. [ELK and TALA comparison](https://ferrigura.dev/comparisons/elk-and-tala/)
 
-## Experimental TALA
+## Select TALA
 
-Enable the `experimental-tala` Cargo feature in a custom build. The standard npm distribution and default source builds omit it. The Rust port accepts a subset of rectangular flowcharts:
+The CLI and npm distribution include TALA. Rust library consumers enable the
+`tala` Cargo feature. TALA lays out Mermaid flowcharts with nested subgraphs,
+labeled edges, parallel connections, cycles, and self-loops. The measured
+adapter supports rectangular and rounded nodes, diamonds, circles, stadiums,
+cylinders, and hexagons. [TALA crate reference](../crates/ferrigura-tala/README.md)
 
-- Up to twelve disconnected rectangles, or an isolated rectangle with one labeled or up to thirty-two unlabeled self-loops.
-- Short straight paths and bounded parallel edges. For example, a pair of horizontal edges can carry captions with the same measured height.
-- Simple nested containers, and an unlabeled, one-way connection across a single container boundary.
-- Connected rectangular compounds with nested groups, labeled edges, and cycles, as exercised by Library Architecture and Service Mesh.
+Select the engine on each render. The selected engine takes precedence over
+the Mermaid layout setting in the document. Ferrigura applies its built-in
+design automatically, using the same fonts, theme, and SVG renderer with
+either engine. Use ELK or the diagram's default engine when `compat` requests
+Mermaid's look and geometry.
 
-The ordinary layout path also handles rectangular cycles and disconnected components with labeled routes and self-loops.
-
-The [TALA crate README](../crates/ferrigura-tala/README.md) lists the exact shape, size, direction, and topology limits. The comparison shows eight examples rendered by the Rust engine and verified against the pinned Go implementation.
-
-Engine selection belongs to the render call and takes precedence over the Mermaid layout setting in the document. Ferrigura’s default look is available with TALA. Mermaid compatibility mode and unsupported graph shapes or connections return an error when TALA is selected. Ferrigura leaves the engine choice to the caller when a render fails.
+A TALA request returns a render error for another diagram type, an
+unsupported measured shape, `compat` mode, unavailable features, or
+exhausted layout work. The CLI and Node.js release builds also report an
+internal TALA invariant failure as a render error. The caller can retry
+with a different engine.
 
 ## Rust
 
-Use a checkout that contains the experimental crate and enable the Cargo feature:
+Add the library with the Cargo feature enabled.
 
-```toml
-[dependencies]
-ferrigura = { path = "../ferrigura", features = ["experimental-tala"] }
+```sh
+cargo add ferrigura --features tala
 ```
 
 ```rust
@@ -42,28 +46,39 @@ let svg = renderer.render_with_engine(
 
 ## Command line
 
-From the repository root, build the feature and select the engine when rendering:
+Install the CLI and select the engine when rendering.
 
 ```sh
+cargo install --locked ferrigura-cli
 printf 'flowchart TB\n  Queue[Retry queue] -->|retry job| Queue\n' |
-  cargo run -q -p ferrigura-cli --features experimental-tala -- --layout-engine tala
+  ferrigura --layout-engine tala
 ```
+
+Use `cargo install --locked --no-default-features ferrigura-cli` for a CLI build
+that omits TALA.
 
 ## Node.js
 
-Build a custom [Node.js addon](../crates/ferrigura-node/README.md) with `cargo build -p ferrigura-node --features experimental-tala`. The example loads the macOS artifact directly. Use the `.so` on Linux or the `.dll` on Windows.
+Install the published facade with optional dependencies enabled, then import
+`render`.
+
+```sh
+npm install @ferrigura/core
+```
 
 ```js
-const addon = { exports: {} };
-process.dlopen(addon, 'target/debug/libferrigura_node.dylib');
-const svg = addon.exports.render(
-  'flowchart TB\n  Queue[Retry queue] -->|retry job| Queue',
-  undefined,
-  { layoutEngine: 'tala' }
-);
+import { render } from '@ferrigura/core';
+
+const svg = render('flowchart TB\n  Queue[Retry queue] -->|retry job| Queue', undefined, {
+  layoutEngine: 'tala',
+});
 console.log(svg);
 ```
 
 ## Licenses
 
-Ferrigura’s core is MIT-licensed. Its ELK Layered port uses Eclipse Public License 2.0. Its experimental Rust port of D2’s TALA from Terrastruct uses Mozilla Public License 2.0. Distributions that include the TALA port need to identify the covered Rust source at the corresponding revision and include its licensing notice. [ELK source notice](../crates/ferrigura-elk/NOTICE.md) · [TALA source notice and upstream pin](../crates/ferrigura-tala/NOTICE.md)
+Ferrigura’s core is MIT-licensed. ELK Layered uses Eclipse Public License 2.0.
+The Rust port of D2’s TALA from Terrastruct uses Mozilla Public License 2.0.
+`ferrigura --licenses` and the npm packages’ `NOTICE.md` include the separate
+notices and link to the TALA source revision used by the release.
+[ELK source notice](../crates/ferrigura-elk/NOTICE.md) · [TALA source notice and upstream pin](../crates/ferrigura-tala/NOTICE.md)

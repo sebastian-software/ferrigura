@@ -1,211 +1,1411 @@
 {
-  "capturedAt": "2026-11-28T16:16:57.875Z",
+  "capturedAt": "2026-11-29T06:13:56.409Z",
   "platform": "darwin",
   "architecture": "arm64",
   "system": "27.2.0",
   "cpu": "Apple M1 Ultra",
   "logicalCpus": 20,
   "memoryBytes": 68719476736,
-  "warmup": 10,
-  "samples": 50,
+  "warmup": 5,
+  "samples": 15,
   "ferrigura": {
-    "baseline": "158b269fe2b3bf8511fa7d51b6a8d78ad52239b5",
+    "baseline": "e2ea26423d2527eac69fe26890545904a355fb55",
     "version": "0.10.0",
     "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
     "profile": "release",
-    "feature": "experimental-tala"
+    "feature": "tala",
+    "binarySha256": "c2626ec067acf1780ec14b5aa16c1b961709488f5dcb501948cd2ee4adfe5e03",
+    "seedPlan": {
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "maxConcurrency": 4
+    },
+    "config": {
+      "htmlLabels": false
+    }
   },
   "goReference": null,
   "results": [
     {
-      "fixture": "library-architecture.mmd",
+      "fixture": "centered-workflow.mmd",
+      "sourceSha256": "7fcafaa3e00803dc02f719385fef02b3379fd98a85afa69ffdfdb838a609d79a",
+      "graph": {
+        "nodes": 7,
+        "groups": 0,
+        "edges": 8
+      },
       "elkLayout": {
-        "medianNs": 398166.5,
-        "p95Ns": 403500,
-        "residentBytes": 8716288
+        "medianNs": 141125,
+        "p95Ns": 152917,
+        "residentBytes": 8355840
       },
       "elkRender": {
-        "medianNs": 737479,
-        "p95Ns": 851125,
+        "medianNs": 342000,
+        "p95Ns": 353833,
+        "residentBytes": 9437184
+      },
+      "talaLayout": {
+        "medianNs": 4849875,
+        "p95Ns": 5140333,
+        "residentBytes": 14991360
+      },
+      "talaRender": {
+        "medianNs": 4972500,
+        "p95Ns": 5359750,
+        "residentBytes": 15958016
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "compound-abducted-transpose.mmd",
+      "sourceSha256": "04c0c49d7094eec0be11a2cd9390647be92acec3fd3a08c6c847e141ea4d31e7",
+      "graph": {
+        "nodes": 8,
+        "groups": 3,
+        "edges": 7
+      },
+      "elkLayout": {
+        "medianNs": 265208,
+        "p95Ns": 270875,
+        "residentBytes": 8617984
+      },
+      "elkRender": {
+        "medianNs": 544583,
+        "p95Ns": 736833,
+        "residentBytes": 9682944
+      },
+      "talaLayout": {
+        "medianNs": 20482000,
+        "p95Ns": 22642209,
+        "residentBytes": 12091392
+      },
+      "talaRender": {
+        "medianNs": 20719792,
+        "p95Ns": 22867208,
+        "residentBytes": 13549568
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "compound-cluster-labels.mmd",
+      "sourceSha256": "641e843d4afcfcda74cd07d2a10b47f9f2fbe856725ff049a277fa98bc78a3f5",
+      "graph": {
+        "nodes": 6,
+        "groups": 1,
+        "edges": 12
+      },
+      "elkLayout": {
+        "medianNs": 279417,
+        "p95Ns": 307458,
+        "residentBytes": 8667136
+      },
+      "elkRender": {
+        "medianNs": 623792,
+        "p95Ns": 650209,
+        "residentBytes": 9666560
+      },
+      "talaLayout": {
+        "medianNs": 20386708,
+        "p95Ns": 22850750,
+        "residentBytes": 13008896
+      },
+      "talaRender": {
+        "medianNs": 20918459,
+        "p95Ns": 22513750,
+        "residentBytes": 14139392
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "compound-duplicate-lanes.mmd",
+      "sourceSha256": "4ce4fa5c4762bcd907613da79ee8a4ffac68c9740f11f8b552af430ae2c528eb",
+      "graph": {
+        "nodes": 5,
+        "groups": 1,
+        "edges": 8
+      },
+      "elkLayout": {
+        "medianNs": 189250,
+        "p95Ns": 201375,
+        "residentBytes": 8552448
+      },
+      "elkRender": {
+        "medianNs": 393125,
+        "p95Ns": 409125,
+        "residentBytes": 9469952
+      },
+      "talaLayout": {
+        "medianNs": 35461542,
+        "p95Ns": 36614334,
+        "residentBytes": 11730944
+      },
+      "talaRender": {
+        "medianNs": 35094709,
+        "p95Ns": 37731792,
+        "residentBytes": 12910592
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "compound-grouped-010.mmd",
+      "sourceSha256": "f90b23ce03e16c2172ca44987a2f074364bd1a12c6a0dd310a1bae95dd003b6e",
+      "graph": {
+        "nodes": 10,
+        "groups": 1,
+        "edges": 22
+      },
+      "elkLayout": {
+        "medianNs": 581750,
+        "p95Ns": 601542,
+        "residentBytes": 8847360
+      },
+      "elkRender": {
+        "medianNs": 1134166,
+        "p95Ns": 1150375,
+        "residentBytes": 9764864
+      },
+      "talaLayout": {
+        "medianNs": 58938750,
+        "p95Ns": 60339750,
+        "residentBytes": 14221312
+      },
+      "talaRender": {
+        "medianNs": 58732709,
+        "p95Ns": 63172833,
+        "residentBytes": 15859712
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "compound-grouped-059-dense-labels.mmd",
+      "sourceSha256": "0f857869fecf9369412f165670ac23e061885f29dd1ab5b02a23e113c28cb05f",
+      "graph": {
+        "nodes": 9,
+        "groups": 1,
+        "edges": 19
+      },
+      "elkLayout": {
+        "medianNs": 454125,
+        "p95Ns": 474583,
+        "residentBytes": 8863744
+      },
+      "elkRender": {
+        "medianNs": 949125,
+        "p95Ns": 962708,
         "residentBytes": 9830400
       },
       "talaLayout": {
-        "medianNs": 14710167,
-        "p95Ns": 18355875,
-        "residentBytes": 10862592
+        "medianNs": 71099792,
+        "p95Ns": 72192083,
+        "residentBytes": 12730368
       },
       "talaRender": {
-        "medianNs": 13497687,
-        "p95Ns": 17615125,
-        "residentBytes": 11599872
+        "medianNs": 71356166,
+        "p95Ns": 72023291,
+        "residentBytes": 13205504
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "compound-grouped-059.mmd",
+      "sourceSha256": "87bb8d4a57ceb32d564dc968029d410eeb31196737dabd983a0e86a70232460c",
+      "graph": {
+        "nodes": 9,
+        "groups": 1,
+        "edges": 19
+      },
+      "elkLayout": {
+        "medianNs": 285125,
+        "p95Ns": 304000,
+        "residentBytes": 8749056
+      },
+      "elkRender": {
+        "medianNs": 659250,
+        "p95Ns": 669791,
+        "residentBytes": 9519104
+      },
+      "talaLayout": {
+        "medianNs": 71708833,
+        "p95Ns": 73941791,
+        "residentBytes": 13271040
+      },
+      "talaRender": {
+        "medianNs": 72273250,
+        "p95Ns": 76108958,
+        "residentBytes": 14696448
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "compound-grouped-112.mmd",
+      "sourceSha256": "b4adb3f98acda07ae3e61cda8cf833578b0cd78411090c2a1bff35e339955f54",
+      "graph": {
+        "nodes": 6,
+        "groups": 1,
+        "edges": 12
+      },
+      "elkLayout": {
+        "medianNs": 201959,
+        "p95Ns": 215125,
+        "residentBytes": 8585216
+      },
+      "elkRender": {
+        "medianNs": 465208,
+        "p95Ns": 487333,
+        "residentBytes": 9388032
+      },
+      "talaLayout": {
+        "medianNs": 18947542,
+        "p95Ns": 20395458,
+        "residentBytes": 13189120
+      },
+      "talaRender": {
+        "medianNs": 19810917,
+        "p95Ns": 20661583,
+        "residentBytes": 14008320
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "compound-grouped-114-dense-labels.mmd",
+      "sourceSha256": "662c01eeedc8e9755a69b0fc26109d2a2df9659307488d413060c9e8423515ac",
+      "graph": {
+        "nodes": 7,
+        "groups": 1,
+        "edges": 15
+      },
+      "elkLayout": {
+        "medianNs": 461500,
+        "p95Ns": 476959,
+        "residentBytes": 8781824
+      },
+      "elkRender": {
+        "medianNs": 957125,
+        "p95Ns": 976250,
+        "residentBytes": 9764864
+      },
+      "talaLayout": {
+        "medianNs": 23698417,
+        "p95Ns": 24507625,
+        "residentBytes": 12713984
+      },
+      "talaRender": {
+        "medianNs": 24263042,
+        "p95Ns": 25456625,
+        "residentBytes": 14286848
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "compound-grouped-114.mmd",
+      "sourceSha256": "181db499004d757122f1fd3c4398767b461399d643683c5b4fbac6d0e2ef57c3",
+      "graph": {
+        "nodes": 7,
+        "groups": 1,
+        "edges": 15
+      },
+      "elkLayout": {
+        "medianNs": 290417,
+        "p95Ns": 302500,
+        "residentBytes": 8601600
+      },
+      "elkRender": {
+        "medianNs": 687291,
+        "p95Ns": 702708,
+        "residentBytes": 9551872
+      },
+      "talaLayout": {
+        "medianNs": 22542458,
+        "p95Ns": 24231416,
+        "residentBytes": 13484032
+      },
+      "talaRender": {
+        "medianNs": 24655666,
+        "p95Ns": 26244834,
+        "residentBytes": 16760832
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "connected-loop-clearance-accept.mmd",
+      "sourceSha256": "2a3a690cee8e10dc08b303314b59da7b2f454851329c869d2fd9e3b2411ec364",
+      "graph": {
+        "nodes": 3,
+        "groups": 0,
+        "edges": 9
+      },
+      "elkLayout": {
+        "medianNs": 95208,
+        "p95Ns": 105875,
+        "residentBytes": 8306688
+      },
+      "elkRender": {
+        "medianNs": 375125,
+        "p95Ns": 387500,
+        "residentBytes": 9404416
+      },
+      "talaLayout": {
+        "medianNs": 6968291,
+        "p95Ns": 7191416,
+        "residentBytes": 10895360
+      },
+      "talaRender": {
+        "medianNs": 7508084,
+        "p95Ns": 7694500,
+        "residentBytes": 12025856
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "connected-loop-clearance-clean.mmd",
+      "sourceSha256": "09d87c7566beaf160f8d96c4e0be0a8b15637d9ef957b093ebea1789bff6549b",
+      "graph": {
+        "nodes": 3,
+        "groups": 0,
+        "edges": 5
+      },
+      "elkLayout": {
+        "medianNs": 75083,
+        "p95Ns": 90458,
+        "residentBytes": 8257536
+      },
+      "elkRender": {
+        "medianNs": 229791,
+        "p95Ns": 243125,
+        "residentBytes": 9338880
+      },
+      "talaLayout": {
+        "medianNs": 5894625,
+        "p95Ns": 6404875,
+        "residentBytes": 10731520
+      },
+      "talaRender": {
+        "medianNs": 5886333,
+        "p95Ns": 6050791,
+        "residentBytes": 11649024
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "connected-loop-clearance-mixed-arrows.mmd",
+      "sourceSha256": "9369ef1db43ee67aa6d2b053eba0850608b7a1255807f25df5ff063265541908",
+      "graph": {
+        "nodes": 3,
+        "groups": 0,
+        "edges": 8
+      },
+      "elkLayout": {
+        "medianNs": 95334,
+        "p95Ns": 109625,
+        "residentBytes": 8404992
+      },
+      "elkRender": {
+        "medianNs": 334958,
+        "p95Ns": 345166,
+        "residentBytes": 9437184
+      },
+      "talaLayout": {
+        "medianNs": 6610000,
+        "p95Ns": 7002584,
+        "residentBytes": 10977280
+      },
+      "talaRender": {
+        "medianNs": 6806791,
+        "p95Ns": 7499375,
+        "residentBytes": 12238848
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "connected-loop-clearance-reject.mmd",
+      "sourceSha256": "1085f62792a2aafbbe86ba3093e6c3599f7a5e34ee9f8382663b21ccbbb15d5b",
+      "graph": {
+        "nodes": 3,
+        "groups": 0,
+        "edges": 6
+      },
+      "elkLayout": {
+        "medianNs": 79250,
+        "p95Ns": 98417,
+        "residentBytes": 8323072
+      },
+      "elkRender": {
+        "medianNs": 265625,
+        "p95Ns": 285958,
+        "residentBytes": 9420800
+      },
+      "talaLayout": {
+        "medianNs": 9868916,
+        "p95Ns": 10107917,
+        "residentBytes": 10387456
+      },
+      "talaRender": {
+        "medianNs": 10088292,
+        "p95Ns": 10798625,
+        "residentBytes": 11649024
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "connected-loop-clearance-wide-reserve.mmd",
+      "sourceSha256": "abf7fd09e040bb3890692d3692bc8714b76105539da82ab94c3b1ea98ed10af7",
+      "graph": {
+        "nodes": 3,
+        "groups": 0,
+        "edges": 8
+      },
+      "elkLayout": {
+        "medianNs": 87625,
+        "p95Ns": 101791,
+        "residentBytes": 8355840
+      },
+      "elkRender": {
+        "medianNs": 335000,
+        "p95Ns": 351250,
+        "residentBytes": 9420800
+      },
+      "talaLayout": {
+        "medianNs": 13999208,
+        "p95Ns": 14629583,
+        "residentBytes": 10616832
+      },
+      "talaRender": {
+        "medianNs": 14410500,
+        "p95Ns": 15717875,
+        "residentBytes": 11796480
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "disconnected-compounds/detached-circular-leaves.mmd",
+      "sourceSha256": "3cfe6c63b7fda5aabe578d52331bbc7291125ff4d20056e87b9bfe564c11bcdd",
+      "graph": {
+        "nodes": 8,
+        "groups": 2,
+        "edges": 9
+      },
+      "elkLayout": {
+        "medianNs": 260167,
+        "p95Ns": 381334,
+        "residentBytes": 8863744
+      },
+      "elkRender": {
+        "medianNs": 724542,
+        "p95Ns": 761125,
+        "residentBytes": 9928704
+      },
+      "talaLayout": {
+        "medianNs": 16071875,
+        "p95Ns": 17167375,
+        "residentBytes": 12517376
+      },
+      "talaRender": {
+        "medianNs": 16863792,
+        "p95Ns": 17450333,
+        "residentBytes": 13598720
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "disconnected-compounds/detached-cycles.mmd",
+      "sourceSha256": "1c82ba7b6a752ead024e9fbde88ad4103d968c1fea77c089a29ee38c2fdc9906",
+      "graph": {
+        "nodes": 7,
+        "groups": 2,
+        "edges": 6
+      },
+      "elkLayout": {
+        "medianNs": 163042,
+        "p95Ns": 188250,
+        "residentBytes": 8404992
+      },
+      "elkRender": {
+        "medianNs": 347792,
+        "p95Ns": 374750,
+        "residentBytes": 9388032
+      },
+      "talaLayout": {
+        "medianNs": 15450666,
+        "p95Ns": 17096416,
+        "residentBytes": 11206656
+      },
+      "talaRender": {
+        "medianNs": 16185333,
+        "p95Ns": 16838083,
+        "residentBytes": 11829248
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "disconnected-compounds/detached-labeled-cycles.mmd",
+      "sourceSha256": "0aed3ace489ec17ce32fd046c6e76d68f1c49b637fef1f323f4f761529a867d1",
+      "graph": {
+        "nodes": 7,
+        "groups": 2,
+        "edges": 6
+      },
+      "elkLayout": {
+        "medianNs": 215166,
+        "p95Ns": 231250,
+        "residentBytes": 8552448
+      },
+      "elkRender": {
+        "medianNs": 484500,
+        "p95Ns": 495042,
+        "residentBytes": 9519104
+      },
+      "talaLayout": {
+        "medianNs": 13859584,
+        "p95Ns": 15837083,
+        "residentBytes": 11632640
+      },
+      "talaRender": {
+        "medianNs": 14157750,
+        "p95Ns": 16381375,
+        "residentBytes": 12517376
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "disconnected-compounds/detached-leaf-and-ordinary.mmd",
+      "sourceSha256": "e67e94f61a8cec5601c7757fbbee79b323d9411b9e719e82f24ae77086ca9663",
+      "graph": {
+        "nodes": 8,
+        "groups": 2,
+        "edges": 9
+      },
+      "elkLayout": {
+        "medianNs": 215875,
+        "p95Ns": 228083,
+        "residentBytes": 8585216
+      },
+      "elkRender": {
+        "medianNs": 491042,
+        "p95Ns": 509625,
+        "residentBytes": 9469952
+      },
+      "talaLayout": {
+        "medianNs": 17252042,
+        "p95Ns": 19739125,
+        "residentBytes": 12238848
+      },
+      "talaRender": {
+        "medianNs": 17458333,
+        "p95Ns": 18259542,
+        "residentBytes": 12845056
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "disconnected-compounds/detached-leaf-groups.mmd",
+      "sourceSha256": "8566d53c1967432b54558262ec152941598ea5193f34dbcc0ad30704fbfba0eb",
+      "graph": {
+        "nodes": 13,
+        "groups": 3,
+        "edges": 18
+      },
+      "elkLayout": {
+        "medianNs": 368500,
+        "p95Ns": 378458,
+        "residentBytes": 8716288
+      },
+      "elkRender": {
+        "medianNs": 863584,
+        "p95Ns": 891458,
+        "residentBytes": 9732096
+      },
+      "talaLayout": {
+        "medianNs": 28692709,
+        "p95Ns": 31040083,
+        "residentBytes": 13664256
+      },
+      "talaRender": {
+        "medianNs": 30539083,
+        "p95Ns": 34810375,
+        "residentBytes": 15515648
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "disconnected-compounds/detached-shape-ports.mmd",
+      "sourceSha256": "6cc1ed8146f24e31714d365aec65ae04d5d53c93a5683d521874316f55bcd7c7",
+      "graph": {
+        "nodes": 7,
+        "groups": 2,
+        "edges": 6
+      },
+      "elkLayout": {
+        "medianNs": 199875,
+        "p95Ns": 370583,
+        "residentBytes": 9043968
+      },
+      "elkRender": {
+        "medianNs": 581291,
+        "p95Ns": 770375,
+        "residentBytes": 10403840
+      },
+      "talaLayout": {
+        "medianNs": 15229125,
+        "p95Ns": 16306417,
+        "residentBytes": 11534336
+      },
+      "talaRender": {
+        "medianNs": 14322250,
+        "p95Ns": 16310750,
+        "residentBytes": 12779520
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "disconnected-compounds/detached-shaped-captions.mmd",
+      "sourceSha256": "9420f54f28727743fb8b5c8f2c9d291505828c84e92f94f467aa1a77c5603dd7",
+      "graph": {
+        "nodes": 7,
+        "groups": 2,
+        "edges": 6
+      },
+      "elkLayout": {
+        "medianNs": 232042,
+        "p95Ns": 257917,
+        "residentBytes": 8912896
+      },
+      "elkRender": {
+        "medianNs": 619625,
+        "p95Ns": 635292,
+        "residentBytes": 9977856
+      },
+      "talaLayout": {
+        "medianNs": 15922042,
+        "p95Ns": 17588708,
+        "residentBytes": 11550720
+      },
+      "talaRender": {
+        "medianNs": 16357625,
+        "p95Ns": 19643000,
+        "residentBytes": 12500992
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "disconnected-compounds/detached-shaped-neighbor.mmd",
+      "sourceSha256": "e74f296bd3ac9c4e4d3e98010cad25ce0419a8bd3d21a2d2b4c1ef0993b98b3a",
+      "graph": {
+        "nodes": 10,
+        "groups": 2,
+        "edges": 18
+      },
+      "elkLayout": {
+        "medianNs": 377458,
+        "p95Ns": 393584,
+        "residentBytes": 8683520
+      },
+      "elkRender": {
+        "medianNs": 916792,
+        "p95Ns": 948291,
+        "residentBytes": 9715712
+      },
+      "talaLayout": {
+        "medianNs": 47471958,
+        "p95Ns": 48381500,
+        "residentBytes": 15794176
+      },
+      "talaRender": {
+        "medianNs": 47249250,
+        "p95Ns": 48388375,
+        "residentBytes": 16269312
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "handoff-paired-panels.mmd",
+      "sourceSha256": "ca12140a056150a119c32bcfa35d2d41e59fa21fe6030257f104daae71afece6",
+      "graph": {
+        "nodes": 10,
+        "groups": 2,
+        "edges": 9
+      },
+      "elkLayout": {
+        "medianNs": 443125,
+        "p95Ns": 454750,
+        "residentBytes": 8732672
+      },
+      "elkRender": {
+        "medianNs": 873625,
+        "p95Ns": 893084,
+        "residentBytes": 9715712
+      },
+      "talaLayout": {
+        "medianNs": 29686584,
+        "p95Ns": 31584541,
+        "residentBytes": 14073856
+      },
+      "talaRender": {
+        "medianNs": 30573417,
+        "p95Ns": 35027583,
+        "residentBytes": 15761408
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "library-architecture.mmd",
+      "sourceSha256": "7256c03592cdbda82bb443c7c18df4d809d41d2e713e32f8ba7eb0cf11fac039",
+      "graph": {
+        "nodes": 6,
+        "groups": 4,
+        "edges": 7
+      },
+      "elkLayout": {
+        "medianNs": 411875,
+        "p95Ns": 430542,
+        "residentBytes": 8634368
+      },
+      "elkRender": {
+        "medianNs": 750000,
+        "p95Ns": 773792,
+        "residentBytes": 9699328
+      },
+      "talaLayout": {
+        "medianNs": 16154541,
+        "p95Ns": 17811125,
+        "residentBytes": 12435456
+      },
+      "talaRender": {
+        "medianNs": 13898167,
+        "p95Ns": 15686750,
+        "residentBytes": 14434304
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "loop-clearance-accept.mmd",
+      "sourceSha256": "8fe6405046daf108cfc9fbc594613294a20020a665cc493a6b131f4ef90afd76",
+      "graph": {
+        "nodes": 1,
+        "groups": 0,
+        "edges": 2
+      },
+      "elkLayout": {
+        "medianNs": 30333,
+        "p95Ns": 37708,
+        "residentBytes": 8175616
+      },
+      "elkRender": {
+        "medianNs": 126375,
+        "p95Ns": 143417,
+        "residentBytes": 9240576
+      },
+      "talaLayout": {
+        "medianNs": 635250,
+        "p95Ns": 763209,
+        "residentBytes": 9519104
+      },
+      "talaRender": {
+        "medianNs": 697667,
+        "p95Ns": 898000,
+        "residentBytes": 10780672
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "loop-clearance-reject.mmd",
+      "sourceSha256": "17c481989de678f0d8991f1c4a3f6c037c27d242b2f772ca8810df991ce4512c",
+      "graph": {
+        "nodes": 1,
+        "groups": 0,
+        "edges": 3
+      },
+      "elkLayout": {
+        "medianNs": 34875,
+        "p95Ns": 45208,
+        "residentBytes": 8159232
+      },
+      "elkRender": {
+        "medianNs": 153666,
+        "p95Ns": 167542,
+        "residentBytes": 9224192
+      },
+      "talaLayout": {
+        "medianNs": 657750,
+        "p95Ns": 775125,
+        "residentBytes": 9879552
+      },
+      "talaRender": {
+        "medianNs": 803709,
+        "p95Ns": 897250,
+        "residentBytes": 10911744
       },
       "goLayout": null
     },
     {
       "fixture": "native-boundary.mmd",
+      "sourceSha256": "280b8ceb9ed2f1c07f0c23ff2b3763f5e44a2d89cf14e006238761596af92fc9",
+      "graph": {
+        "nodes": 2,
+        "groups": 1,
+        "edges": 1
+      },
       "elkLayout": {
-        "medianNs": 65729,
-        "p95Ns": 68166,
-        "residentBytes": 8306688
+        "medianNs": 67583,
+        "p95Ns": 79875,
+        "residentBytes": 8208384
       },
       "elkRender": {
-        "medianNs": 127875,
-        "p95Ns": 132375,
-        "residentBytes": 9240576
+        "medianNs": 130167,
+        "p95Ns": 146667,
+        "residentBytes": 9256960
       },
       "talaLayout": {
-        "medianNs": 3042,
-        "p95Ns": 3459,
-        "residentBytes": 6750208
+        "medianNs": 2886875,
+        "p95Ns": 3524666,
+        "residentBytes": 10715136
       },
       "talaRender": {
-        "medianNs": 57042,
-        "p95Ns": 61041,
-        "residentBytes": 7962624
+        "medianNs": 3621583,
+        "p95Ns": 3721042,
+        "residentBytes": 11386880
       },
       "goLayout": null
     },
     {
       "fixture": "native-loop.mmd",
+      "sourceSha256": "bece3c0fa8f5c6c70f9d4f74be06fd5256b504b34bb0704fb9cafe187e2d65d8",
+      "graph": {
+        "nodes": 1,
+        "groups": 0,
+        "edges": 1
+      },
       "elkLayout": {
-        "medianNs": 24229.5,
-        "p95Ns": 27250,
-        "residentBytes": 7995392
+        "medianNs": 27042,
+        "p95Ns": 42709,
+        "residentBytes": 7979008
       },
       "elkRender": {
-        "medianNs": 82938,
-        "p95Ns": 86416,
-        "residentBytes": 9043968
+        "medianNs": 86916,
+        "p95Ns": 96916,
+        "residentBytes": 9125888
       },
       "talaLayout": {
-        "medianNs": 1958,
-        "p95Ns": 2250,
-        "residentBytes": 6684672
+        "medianNs": 390209,
+        "p95Ns": 457500,
+        "residentBytes": 9666560
       },
       "talaRender": {
-        "medianNs": 49708.5,
-        "p95Ns": 53292,
-        "residentBytes": 7979008
+        "medianNs": 425625,
+        "p95Ns": 583292,
+        "residentBytes": 10567680
       },
       "goLayout": null
     },
     {
       "fixture": "native-parallel.mmd",
+      "sourceSha256": "1da7ac7d31e8fe9d6508bc1245770cb01d93eabef8e9babc853285c30e7f0762",
+      "graph": {
+        "nodes": 2,
+        "groups": 0,
+        "edges": 2
+      },
       "elkLayout": {
-        "medianNs": 51500,
-        "p95Ns": 53375,
+        "medianNs": 53083,
+        "p95Ns": 66750,
         "residentBytes": 8208384
       },
       "elkRender": {
-        "medianNs": 124354,
-        "p95Ns": 127250,
-        "residentBytes": 9224192
+        "medianNs": 125750,
+        "p95Ns": 150417,
+        "residentBytes": 9240576
       },
       "talaLayout": {
-        "medianNs": 4750,
-        "p95Ns": 6250,
-        "residentBytes": 6701056
+        "medianNs": 2289875,
+        "p95Ns": 2507292,
+        "residentBytes": 10485760
       },
       "talaRender": {
-        "medianNs": 72854,
-        "p95Ns": 76125,
-        "residentBytes": 7913472
+        "medianNs": 2421750,
+        "p95Ns": 2579875,
+        "residentBytes": 11649024
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "nested-clusters/with-clustered-straight-candidate.mmd",
+      "sourceSha256": "95d1bdb74c07a4866af53712f565d4b8bae685f8dfe8112aa499816cc087479c",
+      "graph": {
+        "nodes": 4,
+        "groups": 1,
+        "edges": 5
+      },
+      "elkLayout": {
+        "medianNs": 124916,
+        "p95Ns": 141500,
+        "residentBytes": 8404992
+      },
+      "elkRender": {
+        "medianNs": 303125,
+        "p95Ns": 321125,
+        "residentBytes": 9388032
+      },
+      "talaLayout": {
+        "medianNs": 5106333,
+        "p95Ns": 6039208,
+        "residentBytes": 10485760
+      },
+      "talaRender": {
+        "medianNs": 5525000,
+        "p95Ns": 6228708,
+        "residentBytes": 11665408
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "nested-clusters/with-inner-frame.mmd",
+      "sourceSha256": "10607ac1fcfb0bea8a6b54fe28f3180b5fc108c76dbbbf236e86b80da565d118",
+      "graph": {
+        "nodes": 10,
+        "groups": 2,
+        "edges": 22
+      },
+      "elkLayout": {
+        "medianNs": 621958,
+        "p95Ns": 635333,
+        "residentBytes": 8863744
+      },
+      "elkRender": {
+        "medianNs": 1205834,
+        "p95Ns": 1288792,
+        "residentBytes": 9830400
+      },
+      "talaLayout": {
+        "medianNs": 55817000,
+        "p95Ns": 58500083,
+        "residentBytes": 16072704
+      },
+      "talaRender": {
+        "medianNs": 55549667,
+        "p95Ns": 56290583,
+        "residentBytes": 16285696
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "nested-clusters/with-labeled-inner-frame.mmd",
+      "sourceSha256": "83d21ce1b11f7ec1c7ca70a6f72ddc26ea0f80a63e189931f0266549eb4bb803",
+      "graph": {
+        "nodes": 8,
+        "groups": 2,
+        "edges": 15
+      },
+      "elkLayout": {
+        "medianNs": 383000,
+        "p95Ns": 395958,
+        "residentBytes": 8634368
+      },
+      "elkRender": {
+        "medianNs": 802125,
+        "p95Ns": 825833,
+        "residentBytes": 9748480
+      },
+      "talaLayout": {
+        "medianNs": 42481167,
+        "p95Ns": 43697125,
+        "residentBytes": 14598144
+      },
+      "talaRender": {
+        "medianNs": 41227417,
+        "p95Ns": 43339167,
+        "residentBytes": 15335424
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "nested-clusters/with-outer-cycle.mmd",
+      "sourceSha256": "0c8493f39dff305eb516fd0d56ce43503dbbb07ca62571fd09d97b5b2f72b1c6",
+      "graph": {
+        "nodes": 6,
+        "groups": 1,
+        "edges": 8
+      },
+      "elkLayout": {
+        "medianNs": 172083,
+        "p95Ns": 185042,
+        "residentBytes": 8470528
+      },
+      "elkRender": {
+        "medianNs": 384416,
+        "p95Ns": 397125,
+        "residentBytes": 9404416
+      },
+      "talaLayout": {
+        "medianNs": 18049250,
+        "p95Ns": 18869083,
+        "residentBytes": 12517376
+      },
+      "talaRender": {
+        "medianNs": 18234875,
+        "p95Ns": 18608583,
+        "residentBytes": 12779520
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "nested-clusters/with-ranked-outer-reroute.mmd",
+      "sourceSha256": "c4c22f706d2a6d75ea1ff2ba4c9889991544e424e5e3aa149b73abb48ba88a4e",
+      "graph": {
+        "nodes": 6,
+        "groups": 1,
+        "edges": 9
+      },
+      "elkLayout": {
+        "medianNs": 164250,
+        "p95Ns": 184167,
+        "residentBytes": 8437760
+      },
+      "elkRender": {
+        "medianNs": 389375,
+        "p95Ns": 396958,
+        "residentBytes": 9469952
+      },
+      "talaLayout": {
+        "medianNs": 22890833,
+        "p95Ns": 24068458,
+        "residentBytes": 12697600
+      },
+      "talaRender": {
+        "medianNs": 22138375,
+        "p95Ns": 22464375,
+        "residentBytes": 12959744
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "nested-clusters/with-rigid-two-nested-clusters.mmd",
+      "sourceSha256": "31fb4e19dfe5fe7da8e33e186b7dd4ab1c745d14eec098cf81eb3b0f6a2651a9",
+      "graph": {
+        "nodes": 9,
+        "groups": 2,
+        "edges": 15
+      },
+      "elkLayout": {
+        "medianNs": 275542,
+        "p95Ns": 284916,
+        "residentBytes": 8699904
+      },
+      "elkRender": {
+        "medianNs": 630125,
+        "p95Ns": 641292,
+        "residentBytes": 9568256
+      },
+      "talaLayout": {
+        "medianNs": 52903792,
+        "p95Ns": 54230667,
+        "residentBytes": 13615104
+      },
+      "talaRender": {
+        "medianNs": 54576916,
+        "p95Ns": 55243500,
+        "residentBytes": 15351808
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "nested-clusters/with-separated-cluster-lanes.mmd",
+      "sourceSha256": "7a9a4eeb87b5f47cb1483f6c244dd77733b7250d66d2d194cb746bf0c82c4206",
+      "graph": {
+        "nodes": 9,
+        "groups": 2,
+        "edges": 18
+      },
+      "elkLayout": {
+        "medianNs": 369167,
+        "p95Ns": 381500,
+        "residentBytes": 8667136
+      },
+      "elkRender": {
+        "medianNs": 844208,
+        "p95Ns": 853375,
+        "residentBytes": 9666560
+      },
+      "talaLayout": {
+        "medianNs": 54482667,
+        "p95Ns": 55171334,
+        "residentBytes": 16187392
+      },
+      "talaRender": {
+        "medianNs": 55256458,
+        "p95Ns": 57194333,
+        "residentBytes": 18382848
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "nested-clusters/with-three-nested-clusters.mmd",
+      "sourceSha256": "21515ec12b28d0d3e145950cea8d3bf113a5ee6168cf5f1a021da4e64e36fb7a",
+      "graph": {
+        "nodes": 12,
+        "groups": 3,
+        "edges": 21
+      },
+      "elkLayout": {
+        "medianNs": 409709,
+        "p95Ns": 431750,
+        "residentBytes": 8716288
+      },
+      "elkRender": {
+        "medianNs": 938000,
+        "p95Ns": 947750,
+        "residentBytes": 9699328
+      },
+      "talaLayout": {
+        "medianNs": 42794875,
+        "p95Ns": 44730834,
+        "residentBytes": 16891904
+      },
+      "talaRender": {
+        "medianNs": 43943709,
+        "p95Ns": 47524416,
+        "residentBytes": 18579456
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "nested-clusters/with-two-nested-clusters.mmd",
+      "sourceSha256": "e9da493e738d7e33528853abf79189cdf377aa996482d2cb9bd3d0a61f32f6d6",
+      "graph": {
+        "nodes": 9,
+        "groups": 2,
+        "edges": 15
+      },
+      "elkLayout": {
+        "medianNs": 280042,
+        "p95Ns": 291250,
+        "residentBytes": 8650752
+      },
+      "elkRender": {
+        "medianNs": 653584,
+        "p95Ns": 670125,
+        "residentBytes": 9666560
+      },
+      "talaLayout": {
+        "medianNs": 61626167,
+        "p95Ns": 64837542,
+        "residentBytes": 17416192
+      },
+      "talaRender": {
+        "medianNs": 61568792,
+        "p95Ns": 64731875,
+        "residentBytes": 16596992
       },
       "goLayout": null
     },
     {
       "fixture": "observatory-services.mmd",
+      "sourceSha256": "1bc92692930499139b793f1d65236983720da9985d6b17e12ef2d579d7ec7031",
+      "graph": {
+        "nodes": 7,
+        "groups": 0,
+        "edges": 9
+      },
       "elkLayout": {
-        "medianNs": 335917,
-        "p95Ns": 342375,
-        "residentBytes": 8634368
+        "medianNs": 335958,
+        "p95Ns": 573000,
+        "residentBytes": 8749056
       },
       "elkRender": {
-        "medianNs": 675708,
-        "p95Ns": 808083,
-        "residentBytes": 9748480
+        "medianNs": 654542,
+        "p95Ns": 804416,
+        "residentBytes": 9715712
       },
       "talaLayout": {
-        "medianNs": 27405875,
-        "p95Ns": 28467000,
-        "residentBytes": 11419648
+        "medianNs": 26509500,
+        "p95Ns": 28646917,
+        "residentBytes": 11763712
       },
       "talaRender": {
-        "medianNs": 24589729,
-        "p95Ns": 24695875,
-        "residentBytes": 11878400
+        "medianNs": 26701666,
+        "p95Ns": 27920875,
+        "residentBytes": 12550144
       },
       "goLayout": null
     },
     {
       "fixture": "publishing-flow.mmd",
+      "sourceSha256": "72eacce21676c436c3ec9a57b530cbb0aac1abc38ef3af9aac6303ea7c116b2b",
+      "graph": {
+        "nodes": 9,
+        "groups": 0,
+        "edges": 9
+      },
       "elkLayout": {
-        "medianNs": 127333.5,
-        "p95Ns": 133375,
-        "residentBytes": 8617984
+        "medianNs": 129667,
+        "p95Ns": 137792,
+        "residentBytes": 8536064
       },
       "elkRender": {
-        "medianNs": 368624.5,
-        "p95Ns": 378916,
-        "residentBytes": 9633792
+        "medianNs": 379334,
+        "p95Ns": 395542,
+        "residentBytes": 9601024
       },
       "talaLayout": {
-        "medianNs": 10312687.5,
-        "p95Ns": 10347458,
-        "residentBytes": 9650176
+        "medianNs": 14269459,
+        "p95Ns": 14410666,
+        "residentBytes": 11583488
       },
       "talaRender": {
-        "medianNs": 10602708.5,
-        "p95Ns": 10911875,
-        "residentBytes": 11157504
+        "medianNs": 14582791,
+        "p95Ns": 14644708,
+        "residentBytes": 12861440
       },
       "goLayout": null
     },
     {
       "fixture": "service-mesh.mmd",
+      "sourceSha256": "137e09064d4730e7db3ea060e303bc3e319bdff81693b812b9df2ffe7dfdaf14",
+      "graph": {
+        "nodes": 20,
+        "groups": 4,
+        "edges": 32
+      },
       "elkLayout": {
-        "medianNs": 1862083.5,
-        "p95Ns": 1880375,
-        "residentBytes": 9453568
+        "medianNs": 1872875,
+        "p95Ns": 1903541,
+        "residentBytes": 9535488
       },
       "elkRender": {
-        "medianNs": 2943521,
-        "p95Ns": 3070041,
-        "residentBytes": 10567680
+        "medianNs": 2942209,
+        "p95Ns": 2984708,
+        "residentBytes": 10534912
       },
       "talaLayout": {
-        "medianNs": 220566354,
-        "p95Ns": 223964500,
-        "residentBytes": 14352384
+        "medianNs": 130849542,
+        "p95Ns": 136435583,
+        "residentBytes": 19152896
       },
       "talaRender": {
-        "medianNs": 223030333,
-        "p95Ns": 230644958,
-        "residentBytes": 17711104
+        "medianNs": 133378166,
+        "p95Ns": 137791208,
+        "residentBytes": 22790144
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "shaped-boundary.mmd",
+      "sourceSha256": "a61b79145c6dff11069552f6a9fcac5d29e8ce7d291de551e1bacb9d00893a7d",
+      "graph": {
+        "nodes": 5,
+        "groups": 1,
+        "edges": 6
+      },
+      "elkLayout": {
+        "medianNs": 188500,
+        "p95Ns": 198875,
+        "residentBytes": 8814592
+      },
+      "elkRender": {
+        "medianNs": 519500,
+        "p95Ns": 532625,
+        "residentBytes": 9879552
+      },
+      "talaLayout": {
+        "medianNs": 17073667,
+        "p95Ns": 18587875,
+        "residentBytes": 11714560
+      },
+      "talaRender": {
+        "medianNs": 16174708,
+        "p95Ns": 17884458,
+        "residentBytes": 12156928
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "shaped-inventory.mmd",
+      "sourceSha256": "49ebb1caf647b23f5818336bff37fffa934104f085969a460b15e42658e0574c",
+      "graph": {
+        "nodes": 6,
+        "groups": 4,
+        "edges": 7
+      },
+      "elkLayout": {
+        "medianNs": 425958,
+        "p95Ns": 439458,
+        "residentBytes": 8945664
+      },
+      "elkRender": {
+        "medianNs": 910917,
+        "p95Ns": 928417,
+        "residentBytes": 10076160
+      },
+      "talaLayout": {
+        "medianNs": 17361125,
+        "p95Ns": 19780375,
+        "residentBytes": 12173312
+      },
+      "talaRender": {
+        "medianNs": 19131209,
+        "p95Ns": 31973834,
+        "residentBytes": 14663680
+      },
+      "goLayout": null
+    },
+    {
+      "fixture": "shaped-workflow.mmd",
+      "sourceSha256": "a04b5f7c3a7f0534906b5347cd6d1d4a00fa4f95b938ccdc9b2f8ae2245ecccf",
+      "graph": {
+        "nodes": 6,
+        "groups": 2,
+        "edges": 8
+      },
+      "elkLayout": {
+        "medianNs": 288583,
+        "p95Ns": 298875,
+        "residentBytes": 8568832
+      },
+      "elkRender": {
+        "medianNs": 550917,
+        "p95Ns": 570833,
+        "residentBytes": 9617408
+      },
+      "talaLayout": {
+        "medianNs": 15714708,
+        "p95Ns": 17078791,
+        "residentBytes": 11386880
+      },
+      "talaRender": {
+        "medianNs": 15782500,
+        "p95Ns": 17238208,
+        "residentBytes": 12025856
       },
       "goLayout": null
     },
     {
       "fixture": "workshop-edges.mmd",
+      "sourceSha256": "212216b319ec9f896bf09621a3520df74351480ae0e2831777a6645e5ab1678e",
+      "graph": {
+        "nodes": 5,
+        "groups": 0,
+        "edges": 4
+      },
       "elkLayout": {
-        "medianNs": 91833.5,
-        "p95Ns": 147833,
-        "residentBytes": 8355840
+        "medianNs": 82209,
+        "p95Ns": 99583,
+        "residentBytes": 8404992
       },
       "elkRender": {
-        "medianNs": 249146,
-        "p95Ns": 264208,
-        "residentBytes": 9453568
+        "medianNs": 247334,
+        "p95Ns": 257583,
+        "residentBytes": 9404416
       },
       "talaLayout": {
-        "medianNs": 5104375,
-        "p95Ns": 5949083,
-        "residentBytes": 9437184
+        "medianNs": 5190541,
+        "p95Ns": 5226375,
+        "residentBytes": 10993664
       },
       "talaRender": {
-        "medianNs": 5829375,
-        "p95Ns": 6649416,
-        "residentBytes": 10682368
+        "medianNs": 5438417,
+        "p95Ns": 5505083,
+        "residentBytes": 12156928
       },
       "goLayout": null
     }

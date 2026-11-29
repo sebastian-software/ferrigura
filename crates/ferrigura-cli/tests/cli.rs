@@ -9,6 +9,28 @@ use std::process::{Command, Output, Stdio};
 const PIE: &str = "pie title Pets\n  \"Dogs\" : 386\n  \"Cats\" : 85\n";
 
 #[test]
+fn reports_notices_for_the_layout_engines_in_this_build() {
+    let output = run(&["--licenses"], "");
+    assert!(output.status.success(), "{}", stderr(&output));
+    let notice = stdout(&output);
+    assert!(notice.contains("ELK Layered (EPL-2.0)"));
+    assert!(notice.contains(ferrigura_elk::LICENSE_TEXT));
+    assert_eq!(notice.contains("TALA (MPL-2.0)"), cfg!(feature = "tala"));
+    #[cfg(feature = "tala")]
+    {
+        if let Some(revision) = ferrigura_tala::SOURCE_REVISION {
+            assert!(notice.contains(&format!("/tree/{revision}/crates/ferrigura-tala")));
+        } else {
+            assert!(notice.contains("TALA Rust source repository:"));
+        }
+        assert!(notice.contains(ferrigura_tala::SOURCE_NOTICE));
+        assert!(notice.contains(ferrigura_tala::LICENSE_TEXT));
+        assert!(notice.contains(ferrigura_tala::GO_LICENSE_TEXT));
+        assert!(notice.contains(ferrigura_tala::CSS_COLOR_PARSER_LICENSE_TEXT));
+    }
+}
+
+#[test]
 fn animation_is_optional_and_has_validated_speed_and_order() {
     let text = "flowchart LR\n A --> B\n B --> C\n";
     let animated = run(&["--id", "drawing", "--animate"], text);
@@ -88,16 +110,16 @@ fn explicit_layout_engine_selection_keeps_the_existing_elk_output() {
     assert!(stderr(&unsupported).contains("TALA"));
 }
 
-#[cfg(not(feature = "experimental-tala"))]
+#[cfg(not(feature = "tala"))]
 #[test]
 fn tala_selection_requires_a_tala_enabled_build() {
     let output = run(&["--layout-engine", "tala"], "flowchart LR\n A[Input]\n");
     assert_eq!(output.status.code(), Some(1));
     assert!(stdout(&output).is_empty());
-    assert!(stderr(&output).contains("experimental-tala"));
+    assert!(stderr(&output).contains("tala"));
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 #[test]
 fn tala_selection_renders_a_supported_flowchart_and_rejects_compat() {
     let flow = "flowchart LR\n A[Input]\n";
@@ -115,7 +137,7 @@ fn tala_selection_renders_a_supported_flowchart_and_rejects_compat() {
     assert!(stdout(&svg).contains("Output"));
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 #[test]
 fn optimized_tala_cli_can_route_a_labeled_self_loop() {
     let config = scratch("tala-self-loop.json", r#"{"htmlLabels":false}"#);

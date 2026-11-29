@@ -11,6 +11,11 @@
 
 use std::collections::HashMap;
 
+#[doc(hidden)]
+pub const LICENSE_TEXT: &str = include_str!("../LICENSE");
+#[doc(hidden)]
+pub const SOURCE_NOTICE: &str = include_str!("../NOTICE.md");
+
 pub mod common;
 pub mod core;
 pub mod error;

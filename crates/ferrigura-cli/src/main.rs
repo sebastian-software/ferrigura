@@ -63,7 +63,7 @@ Options:
       --scheme <SCHEME>   The colours: `light`, `dark`, or `auto` to follow the viewer's
                           colour scheme. By default the configured theme decides.
       --layout-engine <ENGINE>
-                          `elk` or experimental `tala` (requires a TALA-enabled build)
+                          `elk` or `tala` (requires a TALA-enabled build)
       --compat            Draw Mermaid's geometry and look instead of ferrigura's own
       --animate           Draw a supported diagram once, one line at a time, with embedded CSS
       --animation-speed <N>
@@ -75,6 +75,7 @@ Options:
                           (file inputs only)
   -h, --help              Print this help
   -V, --version           Print the version
+      --licenses           Print the layout engine license texts and source notices
 ";
 
 /// What the command line asks for.
@@ -82,6 +83,7 @@ Options:
 enum Command {
     Help,
     Version,
+    Licenses,
     FontFetch(Vec<String>),
     Render(Box<Job>),
 }
@@ -140,6 +142,10 @@ fn main() -> ExitCode {
             println!("ferrigura {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
+        Ok(Command::Licenses) => {
+            print_layout_licenses();
+            ExitCode::SUCCESS
+        }
         Ok(Command::FontFetch(args)) => match font_catalog::fetch(args.into_iter()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(message) => {
@@ -161,7 +167,32 @@ fn main() -> ExitCode {
     }
 }
 
-/// Reads the command line. Help and version end the parse at the option that asks for them.
+fn print_layout_licenses() {
+    println!("ELK Layered (EPL-2.0)\n");
+    println!("{}", ferrigura_elk::SOURCE_NOTICE);
+    println!("{}", ferrigura_elk::LICENSE_TEXT);
+    #[cfg(feature = "tala")]
+    {
+        println!("TALA (MPL-2.0)\n");
+        if let Some(revision) = ferrigura_tala::SOURCE_REVISION {
+            println!(
+                "Corresponding Rust source: https://github.com/sebastian-software/ferrigura/tree/{revision}/crates/ferrigura-tala\n"
+            );
+        } else {
+            println!(
+                "TALA Rust source repository: https://github.com/sebastian-software/ferrigura\n"
+            );
+        }
+        println!("{}", ferrigura_tala::SOURCE_NOTICE);
+        println!("{}", ferrigura_tala::LICENSE_TEXT);
+        println!("Go-compatible random source (BSD-3-Clause)\n");
+        println!("{}", ferrigura_tala::GO_LICENSE_TEXT);
+        println!("CSS color parser (MIT)\n");
+        println!("{}", ferrigura_tala::CSS_COLOR_PARSER_LICENSE_TEXT);
+    }
+}
+
+/// Reads the command line. Information options end the parse where they occur.
 fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String> {
     let mut job = Job::default();
     let values: Vec<String> = args.into_iter().collect();
@@ -175,6 +206,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
         match argument.as_str() {
             "-h" | "--help" => return Ok(Command::Help),
             "-V" | "--version" => return Ok(Command::Version),
+            "--licenses" => return Ok(Command::Licenses),
             "-c" | "--config" => job.config = Some(value(&mut args, &argument)?.into()),
             "--font-lock" => job.font_lock = Some(value(&mut args, &argument)?.into()),
             "--font" | "--font-face" => {

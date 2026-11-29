@@ -1,4 +1,4 @@
-//! Adapts Ferrigura's measured flowchart data to the experimental TALA engine.
+//! Adapts Ferrigura's measured flowchart data to the TALA engine.
 
 use ferrigura_model::flowchart::FlowchartDiagram;
 
@@ -8,7 +8,7 @@ use crate::context::Context;
 use crate::unified::pipeline::Measured;
 use crate::unified::{Config, Section};
 
-/// Draws a flowchart with the experimental TALA engine and the normal painter.
+/// Draws a flowchart with the TALA engine and the normal painter.
 ///
 /// # Errors
 /// Returns a layout error for unsupported or invalid geometry and the usual render errors.

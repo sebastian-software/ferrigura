@@ -1,7 +1,7 @@
-# 0026 Select experimental TALA explicitly
+# 0026 Select TALA explicitly
 
 **Scope.** The engine selection used by Ferrigura and the distribution
-boundary of the experimental TALA port.
+boundary of the TALA port.
 
 ## Decision
 
@@ -10,31 +10,24 @@ Request the engine on the render call in Rust with
 CLI with `--layout-engine`. Without this request, the diagram keeps the
 engine it normally uses. The request takes precedence over the Mermaid
 document's layout setting. An explicit `elk` is available for the diagram
-types that use ELK. An explicit `tala` uses the experimental path for
-supported flowcharts in Ferrigura's default look.
+types that use ELK. An explicit `tala` lays out flowcharts in Ferrigura's
+default look.
 
-`compat` keeps the Mermaid-reference geometry and cannot be combined with
-TALA. A request for an engine that cannot draw the graph returns an error.
+`compat` keeps the Mermaid-reference geometry. A TALA request with `compat`,
+an unavailable engine, or an unsupported input returns a render error.
 
-The Cargo feature `experimental-tala` is off by default. It links the
-separately licensed `ferrigura-tala` crate for native-only layout. The
-experimental subset covers flat disconnected rectangles, isolated rectangular
-self-loops, bounded straight paths and parallel edges, bounded container
-packing, and individual routes within a container or across one boundary.
-The ordinary seeded path also handles rectangular components with cycles and
-labeled routes, including disconnected components with self-loops. More general compound graphs return an
-unsupported-graph error. The [crate README](../../crates/ferrigura-tala/README.md)
-records the current size and topology limits.
+The Rust library exposes a `tala` Cargo feature. It links the separately
+licensed `ferrigura-tala` crate. The CLI includes TALA in its default features,
+and the official npm package includes a TALA-enabled addon. The
+`experimental-tala` Cargo feature is an alias for `tala`.
 
 ## Consequences
 
 - The Rust option uses a separate method. Existing `RenderOptions` struct
   literals and entry points remain valid.
-- The default CLI and npm binaries keep their existing dependency and
-  notice sets. The TALA source package includes its MPL-2.0 notice.
-  Anyone distributing a feature-enabled binary provides the matching
-  covered Rust source and notice. Decision 0004 describes the release workflow
-  for the new crate and its transition to Trusted Publishing.
+- The CLI reports the notices and the source revision with `--licenses`.
+  npm distributes the same notices alongside the facade and each native
+  platform package. Decision 0004 describes the release workflow.
 - The Go reference runs in the development harness. Runtime dispatch,
   layout and SVG rendering all run in Rust.
 

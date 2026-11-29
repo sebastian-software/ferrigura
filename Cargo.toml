@@ -95,7 +95,8 @@ name = "well_formed"
 path = "crates/ferrigura/tests/well_formed.rs"
 
 [features]
-experimental-tala = ["ferrigura-render/experimental-tala"]
+tala = ["ferrigura-render/tala"]
+experimental-tala = ["tala"]
 
 [dependencies]
 ferrigura-text = { path = "crates/ferrigura-text", version = "0.10.0" }
@@ -158,8 +159,8 @@ lto = "fat"
 codegen-units = 1
 opt-level = "s"
 strip = "symbols"
-# A panic in the CLI aborts, so the binary carries no unwinding tables. The addon unwinds, see below.
-panic = "abort"
+# The CLI must unwind for TALA to report internal invariant failures as render errors.
+panic = "unwind"
 
 [profile.release.package.ferrigura-cose]
 opt-level = 3

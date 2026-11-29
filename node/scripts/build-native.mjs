@@ -15,7 +15,7 @@ runBuild({
   profile: 'release-node',
   outputDir,
   target,
-  features: packageTala ? 'experimental-tala' : undefined,
+  features: packageTala ? 'tala' : undefined,
 });
 await writeNotices({ talaSource });
 await stageAddon(config, { outputDir, target });

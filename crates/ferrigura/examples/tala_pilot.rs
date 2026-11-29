@@ -43,7 +43,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             })?;
             output.write_all(svg.as_bytes())?;
         }
-        #[cfg(feature = "experimental-tala")]
+        #[cfg(feature = "tala")]
         ("paint-source", [file]) => {
             let capture = serde_json::from_reader(std::fs::File::open(file)?)?;
             let svg = with_flowchart_probe(&source, &config, &options, |context| {

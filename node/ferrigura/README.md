@@ -34,13 +34,12 @@ class diagrams, state diagrams, or entity relationship diagrams. Without an
 explicit selection, Ferrigura uses the diagram’s usual layout. An explicit
 selection takes precedence over the document’s Mermaid layout setting.
 
-The official npm packages use the default build profile. Requesting
-`layoutEngine: 'tala'` requires a custom native addon compiled with Cargo’s
-`experimental-tala` feature. It supports a bounded subset of flowcharts in
+Pass `{ layoutEngine: 'tala' }` to choose TALA for supported flowcharts in
 Ferrigura’s default look. A request with `compat: true`, an unavailable
-engine, or an unsupported input throws a render error. See the
-[layout-engine guide](https://ferrigura.dev/guide/layout-engines/) for the
-custom addon example and license details.
+engine, or an unsupported input throws a render error. The package’s
+`NOTICE.md` identifies the TALA source for that release and includes the
+separate ELK and TALA notices. See the
+[layout-engine guide](https://ferrigura.dev/guide/layout-engines/) for examples.
 
 ## Custom fonts
 

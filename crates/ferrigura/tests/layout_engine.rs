@@ -30,7 +30,7 @@ fn explicit_elk_preserves_legacy_output() {
     assert!(error.to_string().contains("ELK is not available"));
 }
 
-#[cfg(not(feature = "experimental-tala"))]
+#[cfg(not(feature = "tala"))]
 #[test]
 fn tala_request_in_a_default_build_has_an_actionable_error() {
     let error = renderer()
@@ -40,14 +40,10 @@ fn tala_request_in_a_default_build_has_an_actionable_error() {
             LayoutEngine::Tala,
         )
         .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("enable the experimental-tala feature")
-    );
+    assert!(error.to_string().contains("enable the tala Cargo feature"));
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 #[test]
 fn tala_uses_native_placement_and_routing_without_falling_back() {
     let renderer = renderer();
@@ -87,7 +83,7 @@ fn tala_uses_native_placement_and_routing_without_falling_back() {
     }
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 #[test]
 fn tala_draws_connected_paths_and_bounded_nested_subgraphs() {
     let renderer = renderer();
@@ -140,7 +136,7 @@ fn tala_draws_connected_paths_and_bounded_nested_subgraphs() {
     }
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 #[test]
 fn tala_uses_the_shared_theme_font_and_animation_path() {
     use ferrigura::{Animation, ColorScheme};
@@ -177,7 +173,7 @@ fn tala_uses_the_shared_theme_font_and_animation_path() {
     assert!(animated.contains("prefers-reduced-motion:no-preference"));
 }
 
-#[cfg(feature = "experimental-tala")]
+#[cfg(feature = "tala")]
 #[test]
 fn tala_renders_more_than_thirty_two_edges() {
     let renderer = renderer();
