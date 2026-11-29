@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 
 use super::{
-    Endpoint, Error, GraphArena, PROXIMITY, Point, PortGroups, PortSide, SourceRouteGuard, ViewId,
-    compatible, key,
+    Error, GraphArena, PROXIMITY, Point, PortGroups, PortSide, RouteEndpoint, SourceRouteGuard,
+    ViewId, compatible, key,
 };
 use crate::layout_graph::{
     geometry::source_segment_intersection,
@@ -70,7 +70,7 @@ impl PortGroups {
 impl GraphArena {
     fn insert_port_intersection(
         &mut self,
-        end: Endpoint,
+        end: RouteEndpoint,
         intersection: Point,
         work: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {

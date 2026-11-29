@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/fan_ports.go.
 
-use super::{Endpoint, Error, GraphArena, Point, PortSide, SourceRouteGuard, stable_sort};
+use super::{Error, GraphArena, Point, PortSide, RouteEndpoint, SourceRouteGuard, stable_sort};
 
 impl GraphArena {
     pub(super) fn order_source_fan_ports(
         &mut self,
         node: usize,
         side: PortSide,
-        ends: &mut [Endpoint],
+        ends: &mut [RouteEndpoint],
         work: &mut SourceRouteGuard<'_>,
     ) -> Result<bool, Error> {
         let state = &self.node_state[node];

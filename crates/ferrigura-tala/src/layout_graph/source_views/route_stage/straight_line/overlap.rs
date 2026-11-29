@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Endpoint, Error, GraphArena, LineSelector, SourceRouteWork};
+use super::{Error, GraphArena, LineSelector, RouteEndpoint, SourceRouteWork};
 use crate::{Point, layout_graph::geometry::source_segments_intersect};
 
 impl LineSelector<'_> {
@@ -134,7 +134,7 @@ impl GraphArena {
     }
 
     pub(crate) fn source_line_arrowheads(&self, edge: usize) -> [&str; 2] {
-        [false, true].map(|reverse| self.port_arrowhead(Endpoint { edge, reverse }))
+        [false, true].map(|reverse| self.port_arrowhead(RouteEndpoint { edge, reverse }))
     }
 
     pub(in crate::layout_graph::source_views) fn source_edge_styles_equivalent(

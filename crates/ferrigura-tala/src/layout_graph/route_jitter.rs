@@ -1,43 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/{dejitter,tuning}.go and lib/geo/math.go.
 
+use super::geometry::RouteEndpoint;
 use crate::Point;
 
 const JITTER_THRESHOLD: f64 = 80.0;
 const SIGN_FLIP_PADDING: f64 = 5.0;
-
-#[derive(Clone, Copy)]
-pub(crate) struct Endpoint {
-    pub(crate) edge: usize,
-    pub(crate) reverse: bool,
-}
-
-impl Endpoint {
-    pub(crate) fn index(self, length: usize, offset: usize) -> usize {
-        if self.reverse {
-            length - 1 - offset
-        } else {
-            offset
-        }
-    }
-
-    pub(crate) fn point(self, path: &[Point], offset: usize) -> Point {
-        path[self.index(path.len(), offset)]
-    }
-
-    pub(crate) fn nearest(self, path: &[Point]) -> [Point; 2] {
-        [self.point(path, 0), self.point(path, 1)]
-    }
-
-    pub(crate) fn remove_bends(self, path: &mut Vec<Point>) {
-        path.drain(self.bend_range(path.len()));
-    }
-
-    pub(crate) fn bend_range(self, path_len: usize) -> std::ops::Range<usize> {
-        let first = self.index(path_len, if self.reverse { 2 } else { 1 });
-        first..first + 2
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(crate) enum ShiftAxis {
@@ -77,7 +45,7 @@ impl ShiftAxis {
     }
 }
 
-pub(crate) fn jitter(endpoint: Endpoint, path: &[Point]) -> Option<(ShiftAxis, f64)> {
+pub(crate) fn jitter(endpoint: RouteEndpoint, path: &[Point]) -> Option<(ShiftAxis, f64)> {
     if path.len() < 4 {
         return None;
     }

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use super::{GraphArena, SourceRouteGuard, ViewId, sorting::stable_sort};
 use crate::layout_graph::{
-    geometry::segment_intersects_box, route_jitter::Endpoint, route_port::PortSide,
+    geometry::RouteEndpoint, geometry::segment_intersects_box, route_port::PortSide,
 };
 use crate::limits::Cancellation;
 use crate::{Error, Point};
@@ -90,19 +90,19 @@ impl GraphArena {
             .map_or(&[][..], |points| points.as_slice())
     }
 
-    fn port_end(&self, edge: usize, node: usize) -> Endpoint {
-        Endpoint {
+    fn port_end(&self, edge: usize, node: usize) -> RouteEndpoint {
+        RouteEndpoint {
             edge,
             reverse: self.ordered_graph.edges[edge].from != node,
         }
     }
 
-    fn port_points(&self, endpoint: Endpoint) -> [Point; 3] {
+    fn port_points(&self, endpoint: RouteEndpoint) -> [Point; 3] {
         let points = self.port_path(endpoint.edge);
         [0, 1, 2].map(|index| endpoint.point(points, index))
     }
 
-    pub(super) fn port_arrowhead(&self, endpoint: Endpoint) -> &str {
+    pub(super) fn port_arrowhead(&self, endpoint: RouteEndpoint) -> &str {
         let direction = usize::from(endpoint.reverse);
         if let Some(heads) = self.edge_arrowheads.get(&endpoint.edge) {
             return &heads[direction];
@@ -119,7 +119,7 @@ impl GraphArena {
         self.edge_columns.get(&edge).copied().unwrap_or_default()
     }
 
-    fn set_port_pair(&mut self, endpoint: Endpoint, [first, second]: [Point; 2]) {
+    fn set_port_pair(&mut self, endpoint: RouteEndpoint, [first, second]: [Point; 2]) {
         let route = self
             .edge_routes
             .get_mut(&endpoint.edge)
@@ -169,7 +169,7 @@ impl GraphArena {
 
 #[derive(Default)]
 struct PortGroups {
-    sides: [Vec<Endpoint>; 4],
+    sides: [Vec<RouteEndpoint>; 4],
     uses: HashMap<[u64; 2], usize>,
 }
 
@@ -278,8 +278,8 @@ impl PortGroups {
 fn compatible(
     used: &HashMap<[u64; 2], usize>,
     arena: &GraphArena,
-    first: Endpoint,
-    second: Endpoint,
+    first: RouteEndpoint,
+    second: RouteEndpoint,
     a: Point,
     b: Point,
 ) -> bool {

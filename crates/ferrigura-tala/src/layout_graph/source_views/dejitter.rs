@@ -7,7 +7,8 @@ use super::{
     GraphArena, PlacementCandidate, PlacementTransactionOptions, ViewId,
     snapshot::{GeometryState, SnapshotError},
 };
-use crate::layout_graph::route_jitter::{Endpoint, ShiftAxis, flips, jitter, padded_shift};
+use crate::layout_graph::geometry::RouteEndpoint;
+use crate::layout_graph::route_jitter::{ShiftAxis, flips, jitter, padded_shift};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point, geometry::Box};
 
@@ -67,7 +68,7 @@ impl GraphArena {
                     let record = &self.ordered_graph.edges[edge];
                     let reverse = record.from != node;
                     let other = if reverse { record.from } else { record.to };
-                    let endpoint = Endpoint { edge, reverse };
+                    let endpoint = RouteEndpoint { edge, reverse };
                     let Some((axis, amount)) = jitter(endpoint, self.dejitter_path(edge)) else {
                         continue;
                     };
@@ -153,7 +154,7 @@ impl GraphArena {
         &self,
         view: ViewId,
         node: usize,
-        current: Endpoint,
+        current: RouteEndpoint,
         axis: ShiftAxis,
         amount: f64,
         incident: &[usize],
@@ -178,7 +179,7 @@ impl GraphArena {
             if path.len() < 2 {
                 return Err(Error::InvalidGraph);
             }
-            let endpoint = Endpoint {
+            let endpoint = RouteEndpoint {
                 edge,
                 reverse: self.ordered_graph.edges[edge].from != node,
             };
@@ -263,13 +264,13 @@ impl GraphArena {
     fn apply_dejitter_routes(
         &mut self,
         node: usize,
-        current: Endpoint,
+        current: RouteEndpoint,
         axis: ShiftAxis,
         amount: f64,
         incident: &[usize],
     ) -> Result<(), Error> {
         for &edge in incident {
-            let endpoint = Endpoint {
+            let endpoint = RouteEndpoint {
                 edge,
                 reverse: self.ordered_graph.edges[edge].from != node,
             };

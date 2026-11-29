@@ -9,8 +9,8 @@ use super::{Error, GraphArena, SourceRouteWork, ViewId, cost::estimate_route_cos
 use crate::Point;
 use crate::geometry::Box;
 use crate::layout_graph::{
+    geometry::RouteEndpoint,
     geometry::{go_max, segment_intersects_box},
-    route_jitter::Endpoint,
 };
 use crate::{
     node_shape::D2ShapeKind,
@@ -386,7 +386,7 @@ impl LineSelector<'_> {
                 return Ok(None);
             }
         }
-        let arrow = self.arena.port_arrowhead(Endpoint {
+        let arrow = self.arena.port_arrowhead(RouteEndpoint {
             edge: self.edge,
             reverse: end == 1,
         });
@@ -398,7 +398,7 @@ impl LineSelector<'_> {
             } else {
                 record.to == owner
             };
-            if self.arena.port_arrowhead(Endpoint {
+            if self.arena.port_arrowhead(RouteEndpoint {
                 edge: other,
                 reverse,
             }) != arrow

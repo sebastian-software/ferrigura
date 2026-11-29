@@ -10,6 +10,40 @@ pub(crate) const NODE_GAP: f64 = 20.0;
 
 pub(crate) mod crossings;
 
+/// An edge route indexed from the endpoint being inspected.
+#[derive(Clone, Copy)]
+pub(crate) struct RouteEndpoint {
+    pub(crate) edge: usize,
+    pub(crate) reverse: bool,
+}
+
+impl RouteEndpoint {
+    pub(crate) fn index(self, length: usize, offset: usize) -> usize {
+        if self.reverse {
+            length - 1 - offset
+        } else {
+            offset
+        }
+    }
+
+    pub(crate) fn point(self, path: &[Point], offset: usize) -> Point {
+        path[self.index(path.len(), offset)]
+    }
+
+    pub(crate) fn nearest(self, path: &[Point]) -> [Point; 2] {
+        [self.point(path, 0), self.point(path, 1)]
+    }
+
+    pub(crate) fn remove_bends(self, path: &mut Vec<Point>) {
+        path.drain(self.bend_range(path.len()));
+    }
+
+    pub(crate) fn bend_range(self, path_len: usize) -> std::ops::Range<usize> {
+        let first = self.index(path_len, if self.reverse { 2 } else { 1 });
+        first..first + 2
+    }
+}
+
 pub(crate) type Bounds = [[f64; 2]; 2];
 
 #[derive(Clone, Copy, Default)]

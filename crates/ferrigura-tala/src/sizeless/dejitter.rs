@@ -6,7 +6,8 @@ use super::refinement::{Compound, cell_size, exact_overlap};
 use super::sized_cost::{Bounds, EdgeCost};
 use super::transition::{Spacing, edge_gaps, loop_reservations, overlaps_at};
 use super::{MAX_OPTIMIZATION_WORK, Work, order_ranks};
-use crate::layout_graph::route_jitter::{Endpoint, ShiftAxis as Axis, flips, jitter, padded_shift};
+use crate::layout_graph::geometry::RouteEndpoint;
+use crate::layout_graph::route_jitter::{ShiftAxis as Axis, flips, jitter, padded_shift};
 use crate::layout_graph::{Component, LayoutGraph, pilot::CompoundRoutingOrder};
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
@@ -201,14 +202,14 @@ fn adjust_routes(
         if first >= nodes.len() || last >= nodes.len() {
             return Err(Error::InvalidGraph);
         }
-        adjacent[first].push(Endpoint {
+        adjacent[first].push(RouteEndpoint {
             edge,
             reverse: false,
         });
         // A self-loop is one incident edge. D2 prefers its source port
         // when both endpoints share this node.
         if first != last {
-            adjacent[last].push(Endpoint {
+            adjacent[last].push(RouteEndpoint {
                 edge,
                 reverse: true,
             });
@@ -218,7 +219,7 @@ fn adjust_routes(
         for (node, incident) in ordered_incidence.iter().enumerate() {
             adjacent[node] = incident
                 .iter()
-                .map(|&edge| Endpoint {
+                .map(|&edge| RouteEndpoint {
                     edge,
                     reverse: owners[edge][0] != node,
                 })
@@ -303,7 +304,7 @@ struct Workspace<'a> {
 }
 
 struct Update {
-    endpoint: Endpoint,
+    endpoint: RouteEndpoint,
     port: Point,
     bend: Point,
 }
@@ -312,8 +313,8 @@ impl Workspace<'_> {
     fn propose(
         &mut self,
         node: usize,
-        current: Endpoint,
-        adjacent: &[Endpoint],
+        current: RouteEndpoint,
+        adjacent: &[RouteEndpoint],
         axis: Axis,
         delta: f64,
     ) -> Result<Option<Vec<Update>>, Error> {
@@ -494,7 +495,7 @@ impl Workspace<'_> {
         Ok(true)
     }
 
-    fn apply(&mut self, current: Endpoint, updates: Vec<Update>) {
+    fn apply(&mut self, current: RouteEndpoint, updates: Vec<Update>) {
         for Update {
             endpoint,
             port,
