@@ -31,6 +31,11 @@ use crate::ovg_seed::{
     slingshot::Orientation,
 };
 
+pub(crate) struct RoutedComponent {
+    pub(crate) selection: ComponentRouteSelection,
+    pub(crate) visibility: SourceOvg,
+}
+
 pub(crate) struct ComponentRouteSelection {
     pub(crate) flavor: Option<SourceRouteFlavor>,
     pub(crate) distance: Option<f64>,
@@ -60,7 +65,7 @@ impl GraphArena {
         view: ViewId,
         options: SourceGraphRoute,
         cancellation: Cancellation<'_>,
-        observers: GraphRouteObservers<'_, ComponentRouteSelection>,
+        observers: GraphRouteObservers<'_, RoutedComponent>,
     ) -> Result<bool, Error> {
         self.route_source_graph_components_with_limit(
             view,
@@ -77,7 +82,7 @@ impl GraphArena {
         options: SourceGraphRoute,
         cancellation: Cancellation<'_>,
         work_limit: u64,
-        observers: GraphRouteObservers<'_, ComponentRouteSelection>,
+        observers: GraphRouteObservers<'_, RoutedComponent>,
     ) -> Result<bool, Error> {
         self.route_source_graph_with_observers(
             view,
@@ -113,20 +118,24 @@ impl GraphArena {
         cancellation: Cancellation<'_>,
         ovg_work: &mut SourceOvgBuild<'_>,
         aggregate: &mut SourceRouteGuard<'_>,
-    ) -> Result<ComponentRouteSelection, Error> {
-        let ovg = self.build_source_ovg(view, nearby, ovg_work, aggregate)?;
-        route_component(
+    ) -> Result<RoutedComponent, Error> {
+        let visibility = self.build_source_ovg(view, nearby, ovg_work, aggregate)?;
+        let selection = route_component(
             self,
             ComponentRouting {
                 view,
                 nearby,
-                ovg,
+                ovg: &visibility,
                 search_limit: MAX_ROUTE_SEARCH_WORK,
             },
             cancellation,
             ovg_work,
             aggregate,
-        )
+        )?;
+        Ok(RoutedComponent {
+            selection,
+            visibility,
+        })
     }
 }
 
@@ -222,7 +231,7 @@ impl GraphArena {
 struct ComponentRouting<'a> {
     view: ViewId,
     nearby: &'a [usize],
-    ovg: SourceOvg,
+    ovg: &'a SourceOvg,
     search_limit: u64,
 }
 
@@ -238,7 +247,7 @@ fn route_component(
     ovg_work: &mut SourceOvgBuild<'_>,
     aggregate: &mut SourceRouteGuard<'_>,
 ) -> Result<ComponentRouteSelection, Error> {
-    let tree_routes = arena.source_tree_routes(view, &ovg)?;
+    let tree_routes = arena.source_tree_routes(view, ovg)?;
     let routes_by_node: HashMap<_, _> = tree_routes
         .iter()
         .map(|route| (route.node, route))
@@ -253,12 +262,12 @@ fn route_component(
         {
             if let Some(route) = routes_by_node.get(&node) {
                 routed.insert(route.edge);
-                let mut path = RoutedPath::from_ovg(&ovg, route.edge, route.vertices.clone())?;
+                let mut path = RoutedPath::from_ovg(ovg, route.edge, route.vertices.clone())?;
                 path.ports = [route.from_port, route.to_port];
                 ready.push(path);
             }
         } else {
-            for route in arena.route_source_loops(node, &ovg)? {
+            for route in arena.route_source_loops(node, ovg)? {
                 routed.insert(route.edge);
                 let mut path = RoutedPath::new(route.edge, route.points, route.vertices)?;
                 path.ports = route.ports;
@@ -268,7 +277,7 @@ fn route_component(
     }
     let annotations = arena.source_tree_annotation_candidates(
         view,
-        &ovg,
+        ovg,
         &tree_routes,
         ready.len(),
         ovg_work,
@@ -317,7 +326,7 @@ fn route_component(
             )?);
         }
         let router = prepare_router(
-            arena, view, &ovg, flavor, &ready, &unrouted, &grid, &mut work,
+            arena, view, ovg, flavor, &ready, &unrouted, &grid, &mut work,
         );
         match router {
             Ok((ordered, history)) => routers.push((flavor, ordered, history, work)),
@@ -335,7 +344,7 @@ fn route_component(
 
     let router = ComponentRouter {
         view,
-        ovg: &ovg,
+        ovg,
         costs,
         consider_node_labels: false,
     };

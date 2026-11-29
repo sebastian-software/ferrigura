@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize};
 use super::{SourceStartup, pipeline::Stage, stages_through};
 use crate::layout_graph::{
     LayoutGraph,
-    source_views::{GraphArena, ViewId, route_stage::route_component::ComponentRouteSelection},
+    source_views::{
+        GraphArena, ViewId,
+        route_stage::{graph::VisibilitySnapshot, route_component::ComponentRouteSelection},
+    },
 };
 use crate::limits::Cancellation;
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedLabel};
@@ -18,6 +21,8 @@ pub struct FirstRoutingScenario {
     seed: i64,
     #[serde(default)]
     through: Option<RoutingProofStage>,
+    #[serde(default)]
+    snapshots: bool,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +44,14 @@ struct FirstRoutingReceipt {
     before: Geometry,
     after: Option<Geometry>,
     selections: Vec<RoutingSelection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    snapshots: Option<Vec<Snapshot>>,
+}
+
+#[derive(Serialize)]
+struct Snapshot {
+    visibility: VisibilitySnapshot,
+    graph: Geometry,
 }
 
 #[derive(Serialize)]
@@ -121,6 +134,8 @@ impl RoutingSelection {
 
 /// Observes the first routed geometry from Ferrigura's measured input.
 /// The baseline also exposes the exact state at the preceding Rescale boundary.
+/// An opt-in snapshot records the whole graph and the completed subgraph's
+/// visibility geometry at the routing callback.
 ///
 /// # Errors
 /// Returns an error if translation or the native pipeline fails before Rescale,
@@ -154,19 +169,35 @@ pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Seri
             | Stage::ShortcutEdgeRoutes
             | Stage::Normalize
     );
-    let (status, after, selections) = match SourceStartup::run_seed(
+    let (status, after, selections, snapshots) = match SourceStartup::run_seed_with_setup(
         &initial,
         input.seed,
         Some(stages_through(boundary)?),
         Cancellation::None,
         true,
+        |stage| {
+            stage.store_routing_snapshots = input.snapshots;
+            Ok(())
+        },
     ) {
-        Ok(routed) => (
-            "routed",
-            Some(geometry(&routed.arena, include_labels)),
-            routed.routing_selections.unwrap_or_default(),
-        ),
-        Err(Error::UnsupportedGraph) => ("pendingNativeRouting", None, Vec::new()),
+        Ok(mut routed) => {
+            let snapshots = routed.routing_stage.take_snapshots().map(|snapshots| {
+                snapshots
+                    .into_iter()
+                    .map(|snapshot| Snapshot {
+                        visibility: snapshot.visibility,
+                        graph: geometry(&snapshot.graph, include_labels),
+                    })
+                    .collect()
+            });
+            (
+                "routed",
+                Some(geometry(&routed.arena, include_labels)),
+                routed.routing_selections.unwrap_or_default(),
+                input.snapshots.then_some(snapshots.unwrap_or_default()),
+            )
+        }
+        Err(Error::UnsupportedGraph) => ("pendingNativeRouting", None, Vec::new(), None),
         Err(other) => return Err(other),
     };
     Ok(FirstRoutingReceipt {
@@ -174,6 +205,7 @@ pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Seri
         before,
         after,
         selections,
+        snapshots,
     })
 }
 

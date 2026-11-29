@@ -6,7 +6,10 @@ use serde::Serialize;
 
 use crate::go_rand::GoRand;
 
-use crate::layout_graph::source_views::route_stage::graph::RouteStageState;
+use crate::layout_graph::source_views::route_stage::{
+    graph::{RouteStageState, RoutingSnapshot},
+    route_component::RoutedComponent,
+};
 use crate::layout_graph::{
     LayoutGraph,
     leaf_clusters::Arrangement,
@@ -143,6 +146,8 @@ pub use startup_proof::{StartupScenario, startup_checkpoint};
 #[cfg(test)]
 mod incoming_graph_tests;
 mod route_reset;
+#[cfg(test)]
+mod routing_snapshot_tests;
 mod tree_captions;
 pub use tree_captions::{SourceTreeCaptionScenario, source_tree_caption_checkpoint};
 mod step_grouping;
@@ -173,7 +178,8 @@ struct SourceStartup {
     hierarchy: Discovery,
     orientation: Option<container_direct::OrientationTrial>,
     align_axes_needed: bool,
-    routing_stage: RouteStageState<first_routing_proof::RoutingSelection>,
+    routing_stage: RouteStageState<RoutingSnapshot>,
+    store_routing_snapshots: bool,
     force_reroute: bool,
     routing_selections: Option<Vec<first_routing_proof::RoutingSelection>>,
 }
@@ -189,6 +195,7 @@ impl SourceStartup {
             orientation: None,
             align_axes_needed: true,
             routing_stage: RouteStageState::default(),
+            store_routing_snapshots: false,
             force_reroute: false,
             routing_selections: None,
         }
@@ -446,11 +453,30 @@ impl pipeline::Workspace for SourceStartup {
             pipeline::Stage::EdgeRouting => {
                 use crate::layout_graph::source_views::route_stage::graph::SourceGraphRoute;
 
-                let capture = self.routing_selections.is_some().then_some(
-                    |arena: &GraphArena, component, result| {
-                        Ok(first_routing_proof::RoutingSelection::capture(
-                            arena, component, result,
-                        ))
+                let store_snapshots = self.store_routing_snapshots;
+                let observe_selection = self.routing_selections.is_some();
+                let mut selected_components = Vec::new();
+                let capture = (store_snapshots || observe_selection).then_some(
+                    |arena: &GraphArena, component, result: RoutedComponent| {
+                        if observe_selection {
+                            selected_components.push(
+                                first_routing_proof::RoutingSelection::capture(
+                                    arena,
+                                    component,
+                                    result.selection,
+                                ),
+                            );
+                        }
+                        store_snapshots
+                            .then(|| {
+                                RoutingSnapshot::capture(
+                                    arena,
+                                    root,
+                                    &result.visibility,
+                                    cancellation,
+                                )
+                            })
+                            .transpose()
                     },
                 );
                 let options = SourceGraphRoute {
@@ -461,11 +487,8 @@ impl pipeline::Workspace for SourceStartup {
                     self.arena
                         .route_source_graph_components(root, options, cancellation, observers)
                 })?;
-                if let (Some(history), Some(snapshots)) = (
-                    &mut self.routing_selections,
-                    self.routing_stage.take_snapshots(),
-                ) {
-                    history.extend(snapshots);
+                if let Some(history) = &mut self.routing_selections {
+                    history.extend(selected_components);
                 }
             }
             pipeline::Stage::Crosshatch => {

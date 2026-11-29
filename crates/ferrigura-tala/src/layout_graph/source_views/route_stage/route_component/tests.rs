@@ -57,7 +57,7 @@ fn route(
             ComponentRouting {
                 view,
                 nearby: &[],
-                ovg,
+                ovg: &ovg,
                 search_limit,
             },
             Cancellation::None,

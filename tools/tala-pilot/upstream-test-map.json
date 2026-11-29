@@ -219,8 +219,17 @@
   "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageRejectsOnePointLabeledRouteBeforeBoundingBox": [
     "layout_graph::source_views::route_stage::graph::proof::tests::source_route_graph_rejects_one_point_captions_before_bounding_boxes"
   ],
+  "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageCopiesRequestedSnapshotWithoutWireEncoding": [
+    "source_engine::routing_snapshot_tests::source_routing_snapshot_copies_live_graph_without_wire_encoding"
+  ],
   "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageRejectsPartiallyRoutedGraph": [
     "layout_graph::source_views::route_stage::graph::proof::tests::existing_routes::source_completed_routing_rejects_a_partially_routed_graph"
+  ],
+  "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageReportsCancellationBeforeSnapshot": [
+    "source_engine::routing_snapshot_tests::source_routing_reports_cancellation_before_snapshot_capture"
+  ],
+  "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageRestoresSnapshotsAfterPostCallbackCancellation": [
+    "layout_graph::source_views::route_stage::graph::stage_state::tests::source_route_stage_restores_snapshots_after_post_callback_cancellation"
   ],
   "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageSkipsOnlyWhenEveryEdgeIsRouted": [
     "layout_graph::source_views::route_stage::graph::proof::tests::existing_routes::source_completed_routing_preserves_routes_captions_curves_and_costs"
@@ -249,8 +258,17 @@
   "internal/engine/pipeline_correctness_test.go#TestRunAllStagesStopsAfterCancellation": [
     "source_engine::pipeline::tests::run_all_stages_stops_after_cancellation"
   ],
+  "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageWithoutSnapshotsClearsStaleSnapshotsAfterFirstSubgraph": [
+    "source_engine::routing_snapshot_tests::source_routing_without_snapshot_capture_clears_stale_snapshots_on_first_subgraph"
+  ],
+  "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageWithoutSubgraphCallbackRetainsSnapshots": [
+    "source_engine::routing_snapshot_tests::source_routing_without_subgraph_callback_keeps_the_snapshot_header"
+  ],
   "internal/engine/pipeline_instrumentation_test.go#TestDefaultPipelineStagePlanIsSharedAndOverridesAreIsolated": [
     "source_engine::pipeline::tests::default_pipeline_stage_plan_is_shared_and_overrides_are_isolated"
+  ],
+  "internal/engine/pipeline_instrumentation_test.go#TestPipelineRouteSnapshotObserverIsOptIn": [
+    "layout_graph::source_views::route_stage::graph::stage_state::tests::source_route_snapshot_observer_is_opt_in_and_disabled_is_allocation_free"
   ],
   "internal/engine/pipeline_instrumentation_test.go#TestPipelineStageTimingIsOptInAndPostCancellation": [
     "source_engine::pipeline::tests::pipeline_stage_timing_is_opt_in_and_post_cancellation"

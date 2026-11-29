@@ -21,6 +21,8 @@ pub(crate) const MAX_EDGE_ROUTING_WORK: u64 =
     MAX_OVG_WORK + MAX_ROUTE_SEARCH_FLAVORS * MAX_ROUTE_SEARCH_WORK + MAX_ROUTE_STAGE_WORK;
 
 pub(crate) mod proof;
+mod snapshot;
+pub(crate) use snapshot::{RoutingSnapshot, VisibilitySnapshot};
 mod stage_state;
 pub(crate) use stage_state::RouteStageState;
 

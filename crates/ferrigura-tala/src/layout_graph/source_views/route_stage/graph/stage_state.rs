@@ -34,9 +34,16 @@ impl<Snapshot> RouteStageState<Snapshot> {
         self.snapshots.get_mut().take()
     }
 
+    #[cfg(test)]
+    pub(crate) fn snapshots(&self) -> std::cell::Ref<'_, Option<Vec<Snapshot>>> {
+        self.snapshots.borrow()
+    }
+
     pub(crate) fn run<Routed>(
         &self,
-        mut capture: Option<impl FnMut(&GraphArena, ViewId, Routed) -> Result<Snapshot, Error>>,
+        mut capture: Option<
+            impl FnMut(&GraphArena, ViewId, Routed) -> Result<Option<Snapshot>, Error>,
+        >,
         route: impl FnOnce(GraphRouteObservers<'_, Routed>) -> Result<bool, Error>,
     ) -> Result<(), Error> {
         let mut rollback = ObservationRollback {
@@ -51,8 +58,9 @@ impl<Snapshot> RouteStageState<Snapshot> {
             if rollback.snapshots.is_none() {
                 rollback.snapshots = Some(self.snapshots.take());
             }
-            if let Some(capture) = &mut capture {
-                let snapshot = capture(arena, view, result)?;
+            if let Some(capture) = &mut capture
+                && let Some(snapshot) = capture(arena, view, result)?
+            {
                 self.snapshots
                     .borrow_mut()
                     .get_or_insert_default()

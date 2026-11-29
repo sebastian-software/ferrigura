@@ -8,13 +8,13 @@ use super::super::{MAX_EDGE_ROUTING_WORK, SourceGraphRoute};
 use super::*;
 use crate::Point;
 use crate::layout_graph::source_views::{
-    route_stage::route_component::ComponentRouteSelection, tests::arena,
+    route_stage::route_component::RoutedComponent, tests::arena,
 };
 use crate::limits::{CancelReason, Cancellation};
 
 type Stage = RouteStageState<Arc<usize>>;
 type SnapshotCapture =
-    fn(&GraphArena, ViewId, ComponentRouteSelection) -> Result<Arc<usize>, Error>;
+    fn(&GraphArena, ViewId, RoutedComponent) -> Result<Option<Arc<usize>>, Error>;
 
 fn mutation_graph() -> GraphArena {
     let mut graph = arena(2, &[[0, 1]]);
@@ -239,4 +239,74 @@ fn source_route_stage_aggregate_limits_restore_near_only_external_owner() {
     assert_eq!(arena.views.len(), views);
     assert!(stage.completed());
     assert!(arena.edge_routes[&0].len() >= 2);
+}
+
+#[test]
+fn source_route_stage_restores_snapshots_after_post_callback_cancellation() {
+    let mut arena = mutation_graph();
+    let stage = stored_snapshot();
+    let before = StageImage::capture(&arena, &stage);
+    let observed = Cell::new(false);
+    let cancel = || {
+        if stage.snapshots().is_none() {
+            observed.set(true);
+            return Some(CancelReason::Cancelled);
+        }
+        None
+    };
+    assert_eq!(
+        route_stage(
+            &mut arena,
+            &stage,
+            MAX_EDGE_ROUTING_WORK,
+            Cancellation::Poll(&cancel),
+            |_| {},
+            |_| {}
+        ),
+        Err(Error::Cancelled),
+    );
+    assert!(observed.get());
+    assert_eq!(StageImage::capture(&arena, &stage), before);
+}
+
+#[test]
+fn source_route_snapshot_observer_is_opt_in_and_disabled_is_allocation_free() {
+    let stage = Stage::default();
+    let measurement = allocation_counter::measure(|| {
+        for _ in 0..1000 {
+            stage
+                .run(None::<SnapshotCapture>, |observers| {
+                    assert!(observers.subgraph_routed.is_some());
+                    Ok(false)
+                })
+                .unwrap();
+        }
+    });
+    assert_eq!(measurement.count_total, 0);
+    assert!(stage.snapshots().is_none());
+
+    let mut arena = mutation_graph();
+    let root = arena.root();
+    let captured = Cell::new(false);
+    stage
+        .run(
+            Some(|_: &GraphArena, _: ViewId, _: RoutedComponent| {
+                captured.set(true);
+                Ok(Some(Arc::new(5)))
+            }),
+            |observers| {
+                arena.route_source_graph_components(
+                    root,
+                    SourceGraphRoute {
+                        force_reroute: false,
+                        previously_completed: false,
+                    },
+                    Cancellation::None,
+                    observers,
+                )
+            },
+        )
+        .unwrap();
+    assert!(captured.get());
+    assert_eq!(stage.snapshots().as_ref().unwrap().len(), 1);
 }
