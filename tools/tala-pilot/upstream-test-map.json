@@ -2940,6 +2940,12 @@
   "internal/trees/atomicity_test.go#TestPlaceTreesCalibratedBudgetBoundsMeasuredStress": [
     "layout_graph::ordinary_trees::tests::place_trees_calibrated_budget_bounds_measured_stress"
   ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesCancellationInsideLabelKernelRestoresExactWholeCall": [
+    "layout_graph::source_trees::placement::tests::atomicity::cancellation_in_the_tree_caption_kernel_restores_the_whole_call"
+  ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesCancellationInsideLayoutKernelRestoresExactWholeCall": [
+    "layout_graph::source_trees::placement::tests::atomicity::cancellations_in_the_tree_layout_kernel_restore_the_whole_call"
+  ],
   "internal/trees/atomicity_test.go#TestPlaceTreesErrorAfterPartialReconnectRestoresExactTopology": [
     "layout_graph::source_trees::placement::tests::whole::source_tree_placement_restores_earlier_reconnections_when_a_late_edge_is_missing"
   ],
@@ -2948,6 +2954,9 @@
   ],
   "internal/trees/atomicity_test.go#TestPlaceTreesOneUnitOverLimitFailsAtomically": [
     "layout_graph::source_trees::placement::tests::whole::source_tree_placement_rejects_one_unit_below_the_original_exact_budget"
+  ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesPanicInsideLayoutKernelRestoresExactWholeCall": [
+    "layout_graph::source_trees::placement::tests::atomicity::panics_in_the_tree_layout_kernel_restore_the_whole_call"
   ],
   "internal/trees/atomicity_test.go#TestPlaceTreesRepresentativeHostileLimitFailureIsAtomic": [
     "layout_graph::source_trees::placement::tests::whole::source_tree_placement_hostile_budget_restores_all_earlier_trees"

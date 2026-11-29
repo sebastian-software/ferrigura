@@ -145,6 +145,8 @@ impl Preprocessing<'_, '_, '_> {
             let label = self.arena.edge_labels.entry(edge_slot).or_default();
             label.anchor = Some(anchor);
             label.percentage = percentage;
+            #[cfg(test)]
+            super::tests::observe_label_mutation(edge_slot, percentage);
         }
         self.check()
     }

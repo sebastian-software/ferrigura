@@ -105,6 +105,8 @@ impl Preprocessing<'_, '_, '_> {
                     y: top + center_offset,
                 };
                 self.move_tree_node_to(node, target)?;
+                #[cfg(test)]
+                super::tests::observe_layout_mutation(self, member);
             }
             bottom = top + rank.height + (rank.below_center - rank.height / 2.0).ceil();
         }

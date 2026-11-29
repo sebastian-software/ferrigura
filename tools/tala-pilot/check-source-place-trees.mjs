@@ -6,7 +6,7 @@ import { observeSourceTest } from './source-go-observation.mjs';
 const lines = await observeSourceTest(process.argv[2], {
   observer: 'trace-source-place-trees-test.go.txt',
   packageName: 'trees',
-  testPattern: '^Test(PilotSourceWholePlace|PilotSourceOriginalPlaceTreeBudget|PlaceTreesAggregateWorkLimitRollsBackEarlierPlacement|PlaceTreesErrorAfterPartialReconnectRestoresExactTopology|PlaceTreesOneUnitOverLimitFailsAtomically|PlaceTreesRepresentativeHostileLimitFailureIsAtomic)$',
+  testPattern: '^Test(PilotSourceWholePlace|PilotSourceOriginalPlaceTreeBudget|PlaceTreesAggregateWorkLimitRollsBackEarlierPlacement|PlaceTreesCancellationInside(Label|Layout)KernelRestoresExactWholeCall|PlaceTreesErrorAfterPartialReconnectRestoresExactTopology|PlaceTreesOneUnitOverLimitFailsAtomically|PlaceTreesPanicInsideLayoutKernelRestoresExactWholeCall|PlaceTreesRepresentativeHostileLimitFailureIsAtomic)$',
 });
 const fixture = new URL(
   '../../crates/ferrigura-tala/src/layout_graph/source_trees/testdata/place.json',

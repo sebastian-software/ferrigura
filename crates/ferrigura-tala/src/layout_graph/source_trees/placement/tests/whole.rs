@@ -305,7 +305,7 @@ fn source_mixed_tree_layout_recreates_the_original_positions_and_directions() {
     );
 }
 
-fn original_branching_fixture(tree_count: usize) -> GraphArena {
+pub(super) fn original_branching_fixture(tree_count: usize) -> GraphArena {
     let count = 3 + tree_count * 3;
     let links: Vec<_> = [(0, 1), (1, 2), (2, 0)]
         .into_iter()
@@ -352,11 +352,11 @@ fn source_tree_stage_accepts_the_original_four_branch_exact_budget() {
     assert_eq!(used, exact_work);
 }
 
-fn tree_snapshot(arena: &GraphArena) -> Vec<u8> {
+pub(super) fn tree_snapshot(arena: &GraphArena) -> Vec<u8> {
     GraphArena::marshal_source_graph(Some((arena, arena.root())), Some(Cancellation::None)).unwrap()
 }
 
-fn route_storage(arena: &GraphArena) -> Vec<Option<(*const Point, usize)>> {
+pub(super) fn route_storage(arena: &GraphArena) -> Vec<Option<(*const Point, usize)>> {
     (0..arena.ordered_graph.edges.len())
         .map(|edge| {
             arena

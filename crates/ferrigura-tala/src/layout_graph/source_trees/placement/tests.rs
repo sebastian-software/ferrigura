@@ -10,7 +10,10 @@ use crate::layout_graph::source_views::{EdgeLabelState, TreeView};
 use crate::limits::{Cancellation, MAX_PLACE_TREES_WORK_UNITS, WorkGuard};
 use crate::route_output::Anchor;
 
+mod atomicity;
 mod whole;
+
+pub(super) use atomicity::{observe_label_mutation, observe_layout_mutation};
 
 type Link<'a> = (usize, usize, [&'a str; 2]);
 
