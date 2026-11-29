@@ -66,7 +66,7 @@ fn run() -> Result<Checkpoints, Error> {
     let view = arena.root();
     let mut random = GoRand::new(1);
     add_sequences(&mut arena, view, &mut random, Cancellation::None)?;
-    source_preprocess_view(&mut arena, view);
+    source_preprocess_view(&mut arena, view)?;
     preprocess_trees(&mut arena, view, Cancellation::None)?;
     let mut discovery = Discovery::default();
     let mut assign = |arena: &mut GraphArena| {

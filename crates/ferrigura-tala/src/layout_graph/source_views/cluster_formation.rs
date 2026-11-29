@@ -93,6 +93,7 @@ impl GraphArena {
             graph: Some(view),
             top_left,
             is_cluster_vessel: true,
+            source_shape_is_unset: true,
             ..NodeState::default()
         });
 

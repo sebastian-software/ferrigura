@@ -563,6 +563,7 @@ fn build_sequence(
     });
     arena.node_state.push(NodeState {
         top_left: body.top_left,
+        source_shape_is_unset: true,
         ..NodeState::default()
     });
     let abductions = abduct_edges(arena, view, vessel, &steps);

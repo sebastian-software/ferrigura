@@ -18,9 +18,10 @@ pub use loops::LoopScenario;
 pub(crate) fn apply_to_view(
     state: &mut crate::layout_graph::source_views::GraphArena,
     view: crate::layout_graph::source_views::ViewId,
-) {
-    loops::apply_to_view(state, view);
+) -> Result<(), crate::Error> {
+    loops::apply_to_view(state, view)?;
     arena::apply_to_view(state, view);
+    Ok(())
 }
 
 const INSIDE_TOP_CENTER: i8 = 14;

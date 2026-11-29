@@ -117,7 +117,7 @@ impl FitGraphScenario {
         for (state, position) in arena.node_state.iter_mut().zip(self.positions) {
             state.top_left = position;
         }
-        super::super::preprocess::apply_to_view(&mut arena, source);
+        super::super::preprocess::apply_to_view(&mut arena, source)?;
         for (state, loop_offsets) in arena.node_state.iter_mut().zip(self.loop_offsets) {
             state.loop_offsets = loop_offsets;
         }

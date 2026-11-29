@@ -277,6 +277,9 @@ fn visit(
                 observe,
                 continue_placement,
             )?;
+            arena
+                .refresh_source_loop_offsets(child)
+                .map_err(VisitError::Continuation)?;
             arena.copy_containers_from(children_graph, source);
         }
         if arena.node_state[child].is_cluster_vessel {

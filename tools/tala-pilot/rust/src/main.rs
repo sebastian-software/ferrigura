@@ -603,6 +603,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let capture = ferrigura_tala::source_engine::source_routed_compound_checkpoints(input)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-pipeline-graph") => {
+            let request = serde_json::from_reader(input)?;
+            let graph = ferrigura_tala::source_engine::run_source_pipeline_graph(request)?;
+            serde_json::to_writer(output, &graph)?;
+        }
         Some("--source-ordinary-seeds") => {
             let input = serde_json::from_reader(input)?;
             serde_json::to_writer(

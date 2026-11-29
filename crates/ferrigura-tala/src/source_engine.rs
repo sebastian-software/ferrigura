@@ -122,11 +122,13 @@ pub use compound_candidate::{
 mod pipeline;
 pub(super) mod placement_axes;
 pub use placement_axes::proof::{SourcePlacementAxesScenario, source_placement_axes_checkpoints};
+mod pipeline_graph_proof;
 mod placement_controller;
 pub use ordinary_seed::{
     OrdinarySeedScenario, compact_seed_checkpoint, ordinary_seed_checkpoint,
     source_fixed_layout_checkpoint, source_seed_trials_checkpoint,
 };
+pub use pipeline_graph_proof::{SourcePipelineGraph, run_source_pipeline_graph};
 pub(crate) mod placement_hierarchy;
 mod swap;
 pub use placement_hierarchy::{
@@ -359,7 +361,7 @@ impl pipeline::Workspace for SourceStartup {
             pipeline::Stage::PreprocessSequences => {
                 add_sequences(&mut self.arena, root, &mut self.random, cancellation)?;
             }
-            pipeline::Stage::Preprocess => preprocess::apply_to_view(&mut self.arena, root),
+            pipeline::Stage::Preprocess => preprocess::apply_to_view(&mut self.arena, root)?,
             pipeline::Stage::PreprocessTrees => {
                 preprocess_trees(&mut self.arena, root, cancellation)?;
             }

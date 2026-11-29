@@ -46,7 +46,7 @@ impl ContainerPaddingScenario {
     fn run(self) -> Result<Vec<[[f64; 4]; 2]>, Error> {
         let (mut arena, queries) = self.into_measured()?;
         let view = arena.root();
-        super::preprocess::apply_to_view(&mut arena, view);
+        super::preprocess::apply_to_view(&mut arena, view)?;
         Ok(queries
             .into_iter()
             .map(|slot| [false, true].map(|children| arena.container_padding(view, slot, children)))

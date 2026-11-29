@@ -456,6 +456,15 @@
   "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageWithoutSubgraphCallbackRetainsSnapshots": [
     "source_engine::routing_snapshot_tests::source_routing_without_subgraph_callback_keeps_the_snapshot_header"
   ],
+  "internal/engine/pipeline_test.go#TestDeterministicNodeOrder": [
+    "source_engine::pipeline_graph_proof::tests::source_pipeline_original_node_order"
+  ],
+  "internal/engine/pipeline_test.go#TestDeterministicTreePlacement": [
+    "source_engine::pipeline_graph_proof::tests::source_pipeline_original_tree_placement"
+  ],
+  "internal/engine/pipeline_test.go#TestGraphs": [
+    "source_engine::pipeline_graph_proof::tests::source_pipeline_original_loop_goldens"
+  ],
   "internal/engine/pipeline_instrumentation_test.go#TestDefaultPipelineStagePlanIsSharedAndOverridesAreIsolated": [
     "source_engine::pipeline::tests::default_pipeline_stage_plan_is_shared_and_overrides_are_isolated"
   ],

@@ -57,6 +57,70 @@ impl GraphArena {
         ovg: &SourceOvg,
         selected: Option<&HashSet<usize>>,
     ) -> Result<Vec<NativeLoopRoute>, Error> {
+        let top_left = self.node_state.get(node).and_then(|state| state.top_left);
+        self.route_source_loop_paths(node, top_left, selected)?
+            .into_iter()
+            .map(|slot| {
+                let edge = &self.ordered_graph.edges[slot];
+                make_loop_route(slot, edge, &self.edge_routes[&slot], ovg)
+            })
+            .collect()
+    }
+
+    pub(crate) fn refresh_source_loop_offsets(&mut self, node: usize) -> Result<(), Error> {
+        let state = self.node_state.get_mut(node).ok_or(Error::InvalidGraph)?;
+        state.raw_loop_offsets = None;
+        state.loop_offsets = None;
+        if !self.ordered_graph.nodes[node]
+            .incident_edges
+            .iter()
+            .any(|&edge| {
+                let edge = &self.ordered_graph.edges[edge];
+                edge.from == edge.to
+            })
+        {
+            return Ok(());
+        }
+
+        let top_left = state.top_left.unwrap_or(Point { x: 0.0, y: 0.0 });
+        let paths = self.route_source_loop_paths(node, Some(top_left), None)?;
+        let body = &self.ordered_graph.nodes[node];
+        let [extension_x, extension_y] = self.source_shape_kind(node).source_modifier_extent(
+            body.packing_decoration.is_3d,
+            body.packing_decoration.is_multiple,
+        );
+        let initial = [
+            top_left.x,
+            top_left.y - extension_y,
+            (top_left.x + body.width).round() + extension_x,
+            (top_left.y + body.height).round(),
+        ];
+        let measured = paths.iter().try_fold(initial, |mut bounds, &edge| {
+            let [minimum, maximum] = self.source_route_bounds(edge)?;
+            bounds[0] = go_min(bounds[0], minimum.x);
+            bounds[1] = go_min(bounds[1], minimum.y);
+            bounds[2] = go_max(bounds[2], maximum.x);
+            bounds[3] = go_max(bounds[3], maximum.y);
+            Ok(bounds)
+        });
+        for edge in paths {
+            // The routes were measured in this node's current coordinate space.
+            // Placement will move it, so routing must compute fresh points.
+            self.edge_routes.remove(&edge);
+        }
+        let bounds = measured?;
+        self.node_state[node].loop_offsets = Some(std::array::from_fn(|side| {
+            (bounds[side] - initial[side]).abs().round()
+        }));
+        Ok(())
+    }
+
+    fn route_source_loop_paths(
+        &mut self,
+        node: usize,
+        top_left: Option<Point>,
+        selected: Option<&HashSet<usize>>,
+    ) -> Result<Vec<usize>, Error> {
         let body = self
             .ordered_graph
             .nodes
@@ -71,7 +135,7 @@ impl GraphArena {
         }
 
         let state = &self.node_state[node];
-        let Point { x, y } = state.top_left.ok_or(Error::InvalidGraph)?;
+        let Point { x, y } = top_left.ok_or(Error::InvalidGraph)?;
         let body = NodeGeometry {
             id: String::new(),
             x,
@@ -130,11 +194,7 @@ impl GraphArena {
             self.edge_routes.insert(slot, path);
         }
 
-        ordered
-            .into_iter()
-            .filter(chosen)
-            .map(|slot| make_loop_route(slot, &edges[slot], &self.edge_routes[&slot], ovg))
-            .collect()
+        Ok(ordered.into_iter().filter(chosen).collect())
     }
 
     fn route_loop_rows(

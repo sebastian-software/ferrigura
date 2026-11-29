@@ -184,6 +184,12 @@ jobs:
           node tools/tala-pilot/check-source-injected-route-index.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-standalone-table.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-post-route-atomicity.mjs .tala-reference "$native_tests"
+      - name: Compare all original source engine GraphJSON fixtures
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: |
+          node tools/tala-pilot/check-source-pipeline-graph-corpus.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala \
+            "$RUNNER_TEMP/tala-source-engine-graph-corpus.json"
       - name: Compare source graph JSON, clone ownership, and authored binding with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
