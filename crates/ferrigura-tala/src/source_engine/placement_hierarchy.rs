@@ -43,6 +43,10 @@ pub(crate) struct PlacementScope<'a> {
 }
 
 pub(crate) enum PlacementStep<'a> {
+    Begin,
+    Single {
+        node: usize,
+    },
     Local {
         view: ViewId,
         abductions: &'a [SourceEdgeAbduction],
@@ -106,6 +110,17 @@ pub(crate) fn visit_child_views(
             arena,
             snapshot: Some(snapshot),
         };
+        continue_placement(
+            transaction.arena,
+            PlacementScope {
+                source,
+                root: None,
+                children: source,
+                ancestor_obstacles: &[],
+            },
+            PlacementStep::Begin,
+        )
+        .map_err(VisitError::Continuation)?;
         visit(
             transaction.arena,
             source,
@@ -166,7 +181,18 @@ fn visit(
         0 => return Ok(()),
         1 => {
             observe(arena, root, Boundary::SingleNode);
-            return Ok(());
+            let node = arena.view(source).nodes[0];
+            return continue_placement(
+                arena,
+                PlacementScope {
+                    source,
+                    root,
+                    children: source,
+                    ancestor_obstacles,
+                },
+                PlacementStep::Single { node },
+            )
+            .map_err(VisitError::Continuation);
         }
         _ => {}
     }
@@ -669,6 +695,7 @@ pub fn placement_child_views_with_fixed_checkpoints(
         },
         |arena, scope, phase| {
             match phase {
+                PlacementStep::Begin | PlacementStep::Single { .. } => {}
                 PlacementStep::Local {
                     view,
                     abductions,
@@ -859,6 +886,7 @@ mod tests {
                 assert_eq!(scope.root, None);
                 assert_eq!(arena.view(scope.children).nodes, [0, 1, 2]);
                 match phase {
+                    PlacementStep::Begin | PlacementStep::Single { .. } => {}
                     PlacementStep::Local {
                         view,
                         abductions,
@@ -929,6 +957,7 @@ mod tests {
                     |_, _, _| {},
                     |arena, _, phase| {
                         let failing = match phase {
+                            PlacementStep::Begin | PlacementStep::Single { .. } => false,
                             PlacementStep::Local { view, .. } => {
                                 let is_extra = arena.view(view).nodes == [2, 3];
                                 if is_extra {

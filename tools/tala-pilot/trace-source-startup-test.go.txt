@@ -32,6 +32,12 @@ func startupFixture(kind string) *layoutgraph.Graph {
 		}
 	}
 	switch kind {
+	case "single":
+		add(nil, 1, 95, 53)
+	case "disconnected-nodes":
+		add(nil, 1, 90, 40)
+		add(nil, 2, 110, 48)
+		add(nil, 3, 90, 42)
 	case "ranked-chain":
 		a := add(nil, 1, 90, 40)
 		b := add(nil, 2, 110, 48)
@@ -155,26 +161,35 @@ func startupState(p *pipeline) map[string]any {
 	}
 }
 
+func traceStartup(t *testing.T, fixture string, seed int64, name string, stages int) {
+	graph := startupFixture(fixture)
+	request := map[string]any{"graph": startupInput(graph), "seed": seed, "stages": name}
+	pipeline := newPipeline(graph, seed, false)
+	pipeline.stages = defaultPipelineStages[:stages]
+	if err := pipeline.runAllStages(t.Context()); err != nil {
+		t.Fatalf("%s/%d/%s: %v", fixture, seed, name, err)
+	}
+	packet, err := json.Marshal(map[string]any{
+		"name":  fmt.Sprintf("%s/%d/%s", fixture, seed, name),
+		"input": request, "expected": startupState(pipeline),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_STARTUP %s\n", packet)
+}
+
 func TestPilotSourceStartup(t *testing.T) {
 	for _, fixture := range []string{"ranked-chain", "grouped-fan", "nested", "ordinary-cycle"} {
 		for _, seed := range []int64{1, 2} {
 			for index, name := range []string{"Trees", "Hierarchies", "Clusters", "Hubs"} {
-				graph := startupFixture(fixture)
-				request := map[string]any{"graph": startupInput(graph), "seed": seed, "stages": name}
-				pipeline := newPipeline(graph, seed, false)
-				pipeline.stages = defaultPipelineStages[:4+index]
-				if err := pipeline.runAllStages(t.Context()); err != nil {
-					t.Fatalf("%s/%d/%s: %v", fixture, seed, name, err)
-				}
-				packet, err := json.Marshal(map[string]any{
-					"name":  fmt.Sprintf("%s/%d/%s", fixture, seed, name),
-					"input": request, "expected": startupState(pipeline),
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				fmt.Printf("TALA_SOURCE_STARTUP %s\n", packet)
+				traceStartup(t, fixture, seed, name, 4+index)
 			}
+		}
+	}
+	for _, fixture := range []string{"single", "disconnected-nodes", "ranked-chain", "ordinary-cycle"} {
+		for _, seed := range []int64{1, 2} {
+			traceStartup(t, fixture, seed, "Placed", 8)
 		}
 	}
 }

@@ -22,7 +22,7 @@ use crate::{Error, Point};
 impl PreparedPlacementScope {
     /// Installs the local unit-grid positions, then synchronizes hidden geometry
     /// in the same arena before either optimizer starts.
-    pub(super) fn initialize_arena(
+    pub(crate) fn initialize_arena(
         &self,
         arena: &mut GraphArena,
         view: ViewId,

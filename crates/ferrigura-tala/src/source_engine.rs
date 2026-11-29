@@ -36,6 +36,7 @@ pub use container_padding::{
     fit_graph_checkpoints,
 };
 mod pipeline;
+mod placement_controller;
 pub(crate) mod placement_hierarchy;
 pub use placement_hierarchy::{
     placement_child_views_checkpoints, placement_child_views_with_fixed_checkpoints,
@@ -158,6 +159,13 @@ impl pipeline::Workspace for SourceStartup {
                 .arena
                 .add_hubs(root, Cancellation::None)
                 .map_err(AddHubsError::into_layout_error)?,
+            pipeline::Stage::NodePlacement => placement_controller::place(
+                &mut self.arena,
+                root,
+                self.seed,
+                Cancellation::None,
+                transactions,
+            )?,
             _ => return Err(Error::UnsupportedGraph),
         }
         Ok(())

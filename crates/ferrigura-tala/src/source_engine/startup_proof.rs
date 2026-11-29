@@ -20,6 +20,7 @@ enum StartupStage {
     Hierarchies,
     Clusters,
     Hubs,
+    Placed,
 }
 
 #[derive(Serialize)]
@@ -52,6 +53,7 @@ pub fn startup_checkpoint(input: StartupScenario) -> Result<impl Serialize, Erro
         StartupStage::Hierarchies => Stage::PreprocessHierarchies,
         StartupStage::Clusters => Stage::PreprocessClusters,
         StartupStage::Hubs => Stage::PreprocessHubs,
+        StartupStage::Placed => Stage::NodePlacement,
     };
     let arena = source_fixture(&input.graph)?;
     let mut startup = SourceStartup::new(arena, input.seed);
