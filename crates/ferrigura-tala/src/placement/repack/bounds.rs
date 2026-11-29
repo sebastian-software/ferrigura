@@ -69,7 +69,7 @@ impl BoundsNode {
     }
 }
 
-pub(super) fn painted_outside_icon_size(width: f64, height: f64) -> f64 {
+pub(crate) fn painted_outside_icon_size(width: f64, height: f64) -> f64 {
     let side = go_min(width, height);
     go_min(go_min(side, go_max(32.0, 0.5 * side)), 64.0).ceil()
 }

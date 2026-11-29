@@ -10,9 +10,13 @@ use crate::Point;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
 mod captions;
+mod layout;
 mod motion;
+mod spacing;
 
 const STAGE: &str = "PlaceTrees";
+const PARENT_SPACING: f64 = 100.0;
+const SIBLING_SPACING: f64 = 50.0;
 
 fn direction_name(direction: EdgeDirection) -> &'static str {
     match direction {

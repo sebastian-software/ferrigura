@@ -634,3 +634,138 @@ fn source_tree_checks_bottom_spacing_and_restores_axes_on_caption_error() {
     ));
     assert_eq!(bodies(stage.arena), before);
 }
+
+fn construction_case(name: &str) -> GraphArena {
+    use crate::layout_graph::source_views::EdgeEndpointLabels;
+
+    if name == "uneven-contours" {
+        return uneven_contour_case();
+    }
+    let mut arena = motion_case();
+    let view = arena.root();
+    if name == "bare" {
+        return arena;
+    }
+    if name == "decorated" {
+        for (slot, size, position, icon) in [
+            (0, Some([60.0, 13.0]), Some(11), None),
+            (1, None, None, Some(5)),
+            (2, Some([75.0, 40.0]), Some(7), None),
+            (3, Some([25.0, 20.0]), Some(3), Some(12)),
+        ] {
+            arena.ordered_graph.nodes[slot].label = size.map(|[width, height]| Label {
+                text: String::from("caption"),
+                width,
+                height,
+            });
+            arena.set_decoration_positions(slot, position, icon);
+        }
+        return arena;
+    }
+
+    arena.tree_records[1].children.clear();
+    for node in &mut arena.ordered_graph.nodes[1..3] {
+        node.width = 39.0;
+        node.height = 28.0;
+    }
+    arena.ordered_graph.edges[0].source_arrow = true;
+    arena.ordered_graph.edges[0].target_arrow = false;
+    arena.ordered_graph.edges[0].reversed_for_layout = true;
+    arena
+        .edge_arrowheads
+        .insert(0, ["triangle".into(), String::new()]);
+    for (edge, (min, size)) in [
+        (137.0, [Some([122.0, 18.0]), None]),
+        (134.0, [None, Some([119.0, 18.0])]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        arena.ordered_graph.edges[edge].label = None;
+        arena.ordered_graph.edges[edge].min_width = min;
+        arena.ordered_graph.edges[edge].min_height = min;
+        arena.edge_endpoint_labels.insert(
+            edge,
+            EdgeEndpointLabels {
+                size,
+                stroke_width: None,
+            },
+        );
+    }
+    if name == "explicit-stroke" || name == "horizontal-flow" {
+        arena.edge_endpoint_labels.get_mut(&0).unwrap().stroke_width = Some(2);
+    }
+    if name == "horizontal-flow" {
+        arena.directions_mut(view).insert(None, Direction::Right);
+    }
+    if name == "override-and-nil-authored" {
+        arena.ordered_graph.edges[0].min_height = 181.0;
+        arena.ordered_graph.edges[1].absolute_id.clear();
+    }
+    arena
+}
+
+fn uneven_contour_case() -> GraphArena {
+    let parents = [0, 0, 1, 1, 1, 2, 2, 3, 3, 3, 4];
+    let links: Vec<_> = parents
+        .iter()
+        .enumerate()
+        .map(|(edge, &parent)| (parent, edge + 1, UNDIRECTED))
+        .collect();
+    let mut arena = authored_fixture(12, &links);
+    let tree: Vec<_> = std::iter::once(None)
+        .chain(
+            parents
+                .into_iter()
+                .enumerate()
+                .map(|(edge, parent)| Some((parent, edge))),
+        )
+        .collect();
+    install_tree(&mut arena, &tree);
+    let bodies = std::array::from_fn::<_, 12, _>(|index| {
+        let index = u32::try_from(index).unwrap();
+        [
+            f64::from(31 * index) + 0.25,
+            f64::from(index % 3) * 3.25,
+            f64::from(10 + 5 * (index % 5)),
+            f64::from(14 + 3 * (index % 4)),
+        ]
+    });
+    put_bodies(&mut arena, &bodies);
+    for (slot, width, height, position) in [(10, 166.0, 40.0, 7), (8, 74.0, 25.0, 11)] {
+        arena.ordered_graph.nodes[slot].label = Some(Label {
+            text: String::from("caption"),
+            width,
+            height,
+        });
+        arena.set_decoration_positions(slot, Some(position), None);
+    }
+    arena.set_decoration_positions(7, None, Some(3));
+    arena
+}
+
+#[test]
+fn source_tree_constructs_each_rank_and_contour_at_the_pinned_work_boundary() {
+    type Scenario = (String, Direction, i64, Vec<[f64; 4]>);
+    let scenarios: Vec<Scenario> =
+        serde_json::from_str(include_str!("../testdata/construction.json")).unwrap();
+    assert_eq!(scenarios.len(), 28);
+    for (name, direction, expected_work, expected_bodies) in scenarios {
+        let mut arena = construction_case(&name);
+        let view = arena.root();
+        let mut guard = work();
+        guard.set_limit(expected_work);
+        let mut stage = Preprocessing {
+            arena: &mut arena,
+            view,
+            work: &mut guard,
+        };
+        stage
+            .construct_to_orientation(TreeId(0), direction)
+            .unwrap_or_else(|error| {
+                panic!("{name} {direction:?}: {error} (used {})", stage.work.used());
+            });
+        assert_eq!(bodies(stage.arena), expected_bodies, "{name} {direction:?}");
+        assert_eq!(stage.work.used(), expected_work, "{name} {direction:?}");
+    }
+}

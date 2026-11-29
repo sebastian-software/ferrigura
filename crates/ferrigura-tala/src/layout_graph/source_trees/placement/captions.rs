@@ -4,10 +4,8 @@
 use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
-use super::{Direction, Error, Preprocessing, TreeId};
+use super::{Direction, Error, PARENT_SPACING, Preprocessing, TreeId};
 use crate::route_output::Anchor;
-
-const TREE_PARENT_SPACING: f64 = 100.0;
 
 impl Preprocessing<'_, '_, '_> {
     pub(super) fn position_tree_edge_labels(
@@ -124,7 +122,7 @@ impl Preprocessing<'_, '_, '_> {
                     - (parent_point.x + parent_box.width / 2.0);
                 let dy = child_point.y - (parent_point.y + parent_box.height);
                 let total_length = dx.abs() + dy;
-                let child_segment_length = dy - TREE_PARENT_SPACING / 2.0;
+                let child_segment_length = dy - PARENT_SPACING / 2.0;
                 let reverse = edge.from == child.node;
                 let distance = if reverse {
                     child_segment_length / 2.0
