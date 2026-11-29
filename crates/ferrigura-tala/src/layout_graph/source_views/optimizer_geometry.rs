@@ -19,6 +19,7 @@ mod neighbors;
 mod proof;
 pub(super) mod sized_median;
 pub(super) mod sized_move;
+pub(super) mod sized_swap;
 mod sizing;
 pub(super) mod spatial_index;
 pub use proof::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};

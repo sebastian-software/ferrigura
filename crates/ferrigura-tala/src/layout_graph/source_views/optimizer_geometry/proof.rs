@@ -31,6 +31,11 @@ pub struct OptimizerGeometryScenario {
     rename_all_fields = "camelCase"
 )]
 enum Query {
+    SizedSwap {
+        node: usize,
+        seed: i64,
+        with_current: bool,
+    },
     SizedMove {
         node: usize,
         #[serde(default)]
@@ -115,6 +120,11 @@ enum Query {
 enum ResultValue {
     Boolean(bool),
     Admission(Vec<bool>),
+    SizedSwap {
+        candidate: Option<usize>,
+        #[serde(rename = "nextRandom")]
+        next_random: String,
+    },
     SizedMove {
         moved: bool,
         exact: bool,
@@ -190,12 +200,40 @@ pub fn optimizer_geometry_checkpoint(
     let mut checked_offsets = crate::sizeless::CheckedOffsets::default();
     let mut candidate_scratch = super::candidates::SizedCandidatesScratch::default();
     let mut movement = super::sized_move::SizedMoveScratch::default();
+    let mut swap = super::sized_swap::SizedSwapScratch::default();
+    let mut current = None;
     let result = (|| {
         let mut work =
             OptimizationWorkGuard::new(cancellation, "OptimizerGeometryProbe", input.limit)
                 .map_err(OptimizationError::into_layout_error)?;
         for query in input.queries {
             let answer = match query {
+                Query::SizedSwap {
+                    node,
+                    seed,
+                    with_current,
+                } => {
+                    let mut random = crate::go_rand::GoRand::new(seed);
+                    swap.best_candidate(
+                        &mut arena,
+                        &mut spatial,
+                        super::sized_swap::SizedSwapRequest {
+                            view,
+                            node,
+                            abductions: None,
+                            current: if with_current { current.take() } else { None },
+                        },
+                        &mut random,
+                        cancellation,
+                        &mut work,
+                    )
+                    .map(|candidate| ResultValue::SizedSwap {
+                        candidate,
+                        next_random: random.int63().to_string(),
+                    })
+                    .map_err(super::GuardedOptimizerError::into_layout_error)
+                }
+
                 Query::SizedMove {
                     node,
                     floor,
@@ -228,14 +266,17 @@ pub fn optimizer_geometry_checkpoint(
                             cancellation,
                             &mut work,
                         )
-                        .map(|outcome| ResultValue::SizedMove {
-                            moved: outcome.moved,
-                            exact: outcome.exact,
-                            retained: outcome.current_score.map(|score| RetainedMoveScore {
-                                location: score.location,
-                                edge_length: score.edge_length,
-                                full: score.full,
-                            }),
+                        .map(|outcome| {
+                            current = outcome.current_score;
+                            ResultValue::SizedMove {
+                                moved: outcome.moved,
+                                exact: outcome.exact,
+                                retained: outcome.current_score.map(|score| RetainedMoveScore {
+                                    location: score.location,
+                                    edge_length: score.edge_length,
+                                    full: score.full,
+                                }),
+                            }
                         })
                         .map_err(super::GuardedOptimizerError::into_layout_error)
                 }

@@ -132,7 +132,7 @@ impl GraphArena {
         Ok(self.source_placement_term(node, value + columns, symmetry, cell_size))
     }
 
-    fn source_placement_term(
+    pub(in crate::layout_graph::source_views) fn source_placement_term(
         &self,
         node: usize,
         length_and_columns: f64,
