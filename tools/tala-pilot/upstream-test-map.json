@@ -1659,6 +1659,9 @@
   "internal/trees/atomicity_test.go#TestPlaceTreesCalibratedBudgetBoundsMeasuredStress": [
     "layout_graph::ordinary_trees::tests::place_trees_calibrated_budget_bounds_measured_stress"
   ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesExactWorkLimitSucceeds": [
+    "layout_graph::source_trees::placement::tests::whole::source_tree_stage_accepts_the_original_four_branch_exact_budget"
+  ],
   "internal/trees/cancellation_test.go#TestPlaceAtOrientationCanceledBeforeWork": [
     "layout_graph::ordinary_trees::tests::orientation_trial_checks_cancellation_before_work"
   ],
@@ -1717,7 +1720,8 @@
     "layout_graph::source_trees::tests::extract_trees_undirected"
   ],
   "internal/trees/domain_test.go#TestPlaceTreesMixed": [
-    "layout_graph::ordinary_trees::tests::place_trees_mixed"
+    "layout_graph::ordinary_trees::tests::place_trees_mixed",
+    "layout_graph::source_trees::placement::tests::whole::source_mixed_tree_layout_recreates_the_original_positions_and_directions"
   ],
   "internal/trees/domain_test.go#TestRootsByTreeDirection": [
     "layout_graph::ordinary_trees::tests::roots_by_tree_direction_uses_descendant_arrows"

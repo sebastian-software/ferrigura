@@ -177,3 +177,162 @@ fn source_tree_placement_matches_stock_go_geometry_orientation_and_work() {
         assert_eq!(arena.edge_labels, before_labels);
     }
 }
+
+#[test]
+fn source_mixed_tree_layout_recreates_the_original_positions_and_directions() {
+    const BOTH: [&str; 2] = ["triangle", "triangle"];
+    let input = [
+        (0, 1, BOTH),
+        (1, 2, BOTH),
+        (2, 3, BOTH),
+        (0, 4, BOTH),
+        (4, 5, BOTH),
+        (5, 4, BOTH),
+        (6, 4, TRIANGLE),
+        (4, 7, TRIANGLE),
+        (5, 9, UNDIRECTED),
+        (9, 10, UNDIRECTED),
+        (7, 8, TRIANGLE),
+        (11, 6, TRIANGLE),
+        (12, 6, TRIANGLE),
+        (7, 13, TRIANGLE),
+        (10, 14, UNDIRECTED),
+        (10, 15, UNDIRECTED),
+    ];
+    let mut arena = authored_fixture(16, &input);
+    let view = arena.root();
+    let points = [
+        [300.0, 0.0],
+        [500.0, 0.0],
+        [700.0, 0.0],
+        [900.0, 0.0],
+        [300.0, 200.0],
+        [800.0, 200.0],
+        [200.0, 400.0],
+        [400.0, 400.0],
+        [600.0, 400.0],
+        [800.0, 400.0],
+        [1000.0, 400.0],
+        [0.0, 600.0],
+        [200.0, 600.0],
+        [400.0, 600.0],
+        [900.0, 600.0],
+        [1100.0, 600.0],
+    ];
+    for (slot, (node, [x, y])) in arena.ordered_graph.nodes.iter_mut().zip(points).enumerate() {
+        node.id = i64::try_from(slot).unwrap();
+        node.width = 100.0;
+        node.height = 100.0;
+        arena.node_state[slot].top_left = Some(Point { x, y });
+    }
+    for edge in &mut arena.ordered_graph.edges {
+        edge.id = 0;
+    }
+    assert_eq!(arena.view(view).nodes.len(), 16);
+    assert_eq!(arena.view(view).edges.len(), 16);
+    let mut work = work();
+    let mut stage = Preprocessing {
+        arena: &mut arena,
+        view,
+        work: &mut work,
+    };
+    let trees = stage.extract_trees().unwrap();
+    arena.replace_trees(view, trees);
+    arena
+        .place_source_trees(view, None, Cancellation::None)
+        .unwrap();
+
+    let bodies = bodies(&arena);
+    let relative = |node: usize, other: usize| {
+        let [x, y, width, height] = bodies[node];
+        let [ox, oy, ow, oh] = bodies[other];
+        match (x + width < ox, ox + ow < x, y + height < oy, oy + oh < y) {
+            (true, false, false, false) => Some(Direction::Left),
+            (false, true, false, false) => Some(Direction::Right),
+            (false, false, true, false) => Some(Direction::Top),
+            (false, false, false, true) => Some(Direction::Bottom),
+            _ => None,
+        }
+    };
+    for (node, other, expected) in [
+        (4, 5, Direction::Left),
+        (4, 0, Direction::Top),
+        (0, 1, Direction::Top),
+        (1, 2, Direction::Top),
+        (2, 3, Direction::Top),
+        (4, 6, Direction::Bottom),
+        (6, 12, Direction::Bottom),
+        (6, 11, Direction::Bottom),
+        (4, 7, Direction::Right),
+        (7, 8, Direction::Right),
+        (7, 13, Direction::Right),
+        (5, 9, Direction::Left),
+        (9, 10, Direction::Left),
+        (10, 14, Direction::Left),
+        (10, 15, Direction::Left),
+    ] {
+        assert_eq!(relative(node, other), Some(expected), "{node} to {other}");
+    }
+    let positions: Vec<_> = bodies.into_iter().map(|[x, y, _, _]| [x, y]).collect();
+    assert_eq!(
+        positions,
+        [
+            [300.0, 400.0],
+            [300.0, 600.0],
+            [300.0, 800.0],
+            [300.0, 1000.0],
+            [300.0, 200.0],
+            [800.0, 200.0],
+            [300.0, 0.0],
+            [100.0, 200.0],
+            [-100.0, 275.0],
+            [1000.0, 200.0],
+            [1200.0, 200.0],
+            [375.0, -200.0],
+            [225.0, -200.0],
+            [-100.0, 125.0],
+            [1400.0, 125.0],
+            [1400.0, 275.0],
+        ]
+    );
+}
+
+#[test]
+fn source_tree_stage_accepts_the_original_four_branch_exact_budget() {
+    let links: Vec<_> = [(0, 1), (1, 2), (2, 0)]
+        .into_iter()
+        .chain(
+            (3..15)
+                .step_by(3)
+                .flat_map(|root| [(0, root), (root, root + 1), (root, root + 2)]),
+        )
+        .map(|(from, to)| (from, to, UNDIRECTED))
+        .collect();
+    let mut arena = authored_fixture(15, &links);
+    let view = arena.root();
+    for (slot, node) in arena.ordered_graph.nodes.iter_mut().enumerate() {
+        let id = if slot < 3 { slot + 1 } else { 1_000 + slot - 3 };
+        node.id = i64::try_from(id).unwrap();
+        arena.node_state[slot].top_left = Some(Point {
+            x: f64::from(u32::try_from(id * 20).unwrap()),
+            y: 0.0,
+        });
+    }
+    for (slot, edge) in arena.ordered_graph.edges.iter_mut().enumerate() {
+        edge.id = 0;
+        let mut route = Vec::with_capacity(4);
+        route.extend([
+            arena.node_state[edge.from].top_left.unwrap(),
+            arena.node_state[edge.to].top_left.unwrap(),
+        ]);
+        arena.edge_routes.insert(slot, route);
+    }
+    preprocess_trees(&mut arena, view, Cancellation::None).unwrap();
+    assert_eq!(arena.view(view).nodes, [0, 1, 2]);
+    assert_eq!(arena.trees(view)[&Some(0)].len(), 4);
+    let exact_work = 16_407;
+    let used = arena
+        .place_source_trees_with_work_limit(view, None, Cancellation::None, exact_work)
+        .unwrap();
+    assert_eq!(used, exact_work);
+}
