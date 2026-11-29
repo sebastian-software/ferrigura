@@ -114,7 +114,7 @@ impl GraphArena {
         })
     }
 
-    pub(super) fn source_swap_node_cost(
+    pub(crate) fn source_swap_node_cost(
         &mut self,
         node: usize,
         cell_size: f64,

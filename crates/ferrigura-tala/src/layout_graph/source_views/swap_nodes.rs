@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{Error, Point, quality::Box};
 
-const SWAP_NEIGHBORHOOD: usize = 6;
+pub(crate) const SWAP_NEIGHBORHOOD: usize = 6;
 
 #[derive(Clone, Copy)]
 struct Neighbor {
@@ -88,7 +88,7 @@ impl GraphArena {
         Ok(())
     }
 
-    fn skip_swap_node(&self, view: ViewId, node: usize) -> bool {
+    pub(crate) fn skip_swap_node(&self, view: ViewId, node: usize) -> bool {
         self.node_state[node].hierarchy.is_some()
             || self.ordered_graph.nodes[node].fixed_top_left.is_some()
             || self
@@ -155,5 +155,7 @@ fn center(body: Box) -> Point {
     }
 }
 
+#[cfg(test)]
+mod ordered_tests;
 #[cfg(test)]
 mod tests;

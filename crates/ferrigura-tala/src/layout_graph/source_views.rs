@@ -53,11 +53,14 @@ mod overlap;
 mod swap_nodes;
 pub(crate) use nears::AssignNearsError;
 pub use optimizer_geometry::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};
+pub(crate) use swap_nodes::{SWAP_NEIGHBORHOOD, SwapPositions};
 mod placement_nears;
 pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};
 mod preflight;
 mod snapshot;
-pub(crate) use snapshot::placement_transaction::{PlacementCandidate, PlacementTransactionOptions};
+pub(crate) use snapshot::placement_transaction::{
+    PlacementCandidate, PlacementTransaction, PlacementTransactionOptions,
+};
 pub use snapshot::placement_transaction::{
     PlacementTransactionScenario, StableTransactionScenario, placement_transaction_checkpoint,
     stable_transaction_checkpoints,

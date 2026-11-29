@@ -27,7 +27,7 @@ pub(crate) fn direct_component(
     mirror_axes(arena, view, axes, cancellation, position_children)
 }
 
-pub(super) fn mirror_axes(
+pub(crate) fn mirror_axes(
     arena: &mut GraphArena,
     view: ViewId,
     axes: [bool; 2],

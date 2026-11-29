@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MPL-2.0
+// Observes source placement transactions and stage state against pinned Go.
+
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"runtime"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type ferriguraSwapCase struct {
+	Name      string       `json:"name"`
+	Bodies    [][4]float64 `json:"bodies"`
+	Parents   []int        `json:"parents"`
+	Edges     [][2]int     `json:"edges"`
+	Fixed     []int        `json:"fixed"`
+	Direction string       `json:"direction"`
+}
+
+type ferriguraSwapResult struct {
+	Input    ferriguraSwapCase `json:"input"`
+	OnePass  bool              `json:"onePass"`
+	Stop     int               `json:"stop"`
+	Changed  bool              `json:"changed"`
+	Canceled bool              `json:"canceled"`
+	Polls    int               `json:"polls"`
+	Work     int64             `json:"work"`
+	Cell     float64           `json:"cell"`
+	Turn     string            `json:"turn"`
+	Crossing string            `json:"crossing"`
+	Geometry [][4]float64      `json:"geometry"`
+}
+
+type ferriguraSwapPoll struct {
+	context.Context
+	checks int
+	stop   int
+}
+
+func (p *ferriguraSwapPoll) Err() error {
+	p.checks++
+	if p.stop > 0 && p.checks >= p.stop {
+		return context.Canceled
+	}
+	return nil
+}
+
+func ferriguraSwapGraph(input ferriguraSwapCase) *layoutgraph.Graph {
+	g := layoutgraph.NewGraph()
+	nodes := make([]*layoutgraph.Node, len(input.Bodies))
+	for i, body := range input.Bodies {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(i+1), body[2], body[3])
+		n.TopLeft = geo.NewPoint(body[0], body[1])
+		nodes[i] = n
+		var parent *layoutgraph.Node
+		if len(input.Parents) > 0 && input.Parents[i] >= 0 {
+			parent = nodes[input.Parents[i]]
+			parent.SetContainer(true)
+		}
+		g.AddNewNodeToContainer(parent, n)
+	}
+	for i, pair := range input.Edges {
+		edge := g.Connect(nodes[pair[0]], nodes[pair[1]])
+		edge.ID = layoutgraph.EntityID(101 + i)
+		edge.TargetArrowhead = "triangle"
+		if i%5 == 3 {
+			edge.Label = &layoutgraph.Label{Text: "caption", Width: 34, Height: 13}
+		}
+	}
+	for _, slot := range input.Fixed {
+		nodes[slot].FixedTopLeft = nodes[slot].TopLeft.Copy()
+	}
+	if input.Direction == "right" {
+		g.Directions[nil] = geo.Right
+	}
+	if input.Direction == "bottom" {
+		g.Directions[nil] = geo.Bottom
+	}
+	return g
+}
+
+func TestPilotSourceSwapStage(t *testing.T) {
+	previous := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(previous)
+	inputs := []ferriguraSwapCase{
+		{Name: "mirror-only", Bodies: [][4]float64{{210, 5.25, 65, 41}, {20, 11.5, 44, 32}},
+			Edges: [][2]int{{0, 1}}, Direction: "right"},
+		{Name: "crossing-star", Bodies: [][4]float64{{0, 0, 40, 40}, {140, 0, 40, 40}, {0, 150, 40, 40}, {140, 150, 40, 40}, {290, 1, 47, 33}, {290, 149, 57, 38}},
+			Edges: [][2]int{{0, 3}, {1, 2}, {3, 4}, {3, 5}, {2, 4}, {0, 1}, {1, 5}}, Direction: "right"},
+		{Name: "fractional-lattice", Bodies: [][4]float64{{0.25, 0.5, 50, 50}, {155.125, 151.25, 49, 39}, {310.15, 0.23, 40, 40}, {0.25, 152, 31, 33}, {155, 0, 48, 34}, {309.8, 151.33, 42, 36}, {460, 149.55, 45, 32}, {461, 0.75, 47, 40}},
+			Edges: [][2]int{{0, 1}, {0, 5}, {1, 2}, {1, 4}, {2, 3}, {3, 6}, {4, 5}, {4, 7}, {5, 2}, {6, 0}, {6, 3}, {1, 7}}, Direction: "right"},
+		{Name: "fixed-cap", Bodies: [][4]float64{{0, 0, 50, 50}, {160, 160, 40, 40}, {320, 0, 40, 40}, {0, 160, 40, 40}, {160, 0, 40, 40}, {320, 160, 40, 40}, {480, 0, 40, 40}, {480, 160, 40, 40}},
+			Edges: [][2]int{{0, 1}, {0, 5}, {1, 2}, {1, 4}, {2, 3}, {3, 6}, {4, 5}, {4, 7}, {5, 2}, {6, 0}, {6, 3}, {1, 7}}, Direction: "bottom", Fixed: []int{3, 6}},
+		{Name: "framed-leaky", Bodies: [][4]float64{{0, 0, 260, 260}, {37, 39, 53, 45}, {143, 165, 56, 46}, {420, 0, 240, 240}, {445, 40, 40, 40}, {553, 148, 38, 42}, {130, 480, 45, 47}},
+			Parents: []int{-1, 0, 0, -1, 3, 3, -1}, Edges: [][2]int{{1, 6}, {2, 1}, {4, 2}, {5, 6}, {4, 5}, {6, 4}, {6, 3}}, Direction: "bottom"},
+		{Name: "many-candidates", Bodies: [][4]float64{{0, 0, 45, 45}, {150, 0, 42, 43}, {300, 0, 42, 43}, {450, 0, 42, 43}, {0, 155, 40, 39}, {150, 155, 44, 46}, {300, 155, 41, 40}, {450, 155, 42, 43}, {0, 310, 45, 42}, {150, 310, 43, 44}},
+			Edges: [][2]int{{0, 8}, {0, 9}, {1, 4}, {1, 2}, {2, 7}, {3, 5}, {4, 3}, {4, 6}, {5, 0}, {5, 9}, {6, 7}, {6, 1}, {7, 8}, {8, 3}, {9, 2}}, Direction: "bottom"},
+	}
+	observedSwaps := 0
+	float := func(v float64) string { return fmt.Sprintf("%016x", math.Float64bits(v)) }
+	for _, input := range inputs {
+		for _, onePass := range []bool{true, false} {
+			for _, stop := range []int{0, 2, 67, 240, 500} {
+				g := ferriguraSwapGraph(input)
+				counter := &ferriguraSwapPoll{Context: context.Background(), stop: stop}
+				ctx, work, err := layoutgraph.EnsureTransactionWorkGuard(counter, "observed")
+				if err != nil {
+					t.Fatal(err)
+				}
+				var changed bool
+				if onePass {
+					g.ComputeCellSize()
+					changed, err = swapOptimize(ctx, g.Nodes, g)
+					if changed {
+						observedSwaps++
+					}
+				} else {
+					err = Swap(ctx, g)
+				}
+				result := ferriguraSwapResult{Input: input, OnePass: onePass, Stop: stop, Changed: changed, Canceled: errors.Is(err, context.Canceled), Polls: counter.checks, Work: work.Used(), Cell: g.CellSize, Turn: float(g.RoutingCosts().Turn), Crossing: float(g.RoutingCosts().Crossing)}
+				if err != nil && !result.Canceled {
+					t.Fatalf("%s: %v", input.Name, err)
+				}
+				if stop == 0 && err != nil {
+					t.Fatalf("%s: outer case unexpectedly canceled", input.Name)
+				}
+				for _, n := range g.Nodes {
+					result.Geometry = append(result.Geometry, [4]float64{n.TopLeft.X, n.TopLeft.Y, n.Width, n.Height})
+				}
+				row, err := json.Marshal(result)
+				if err != nil {
+					t.Fatal(err)
+				}
+				fmt.Printf("TALA_SOURCE_SWAP_STAGE %s\n", row)
+			}
+		}
+	}
+	if observedSwaps == 0 {
+		t.Fatal("stock swap never accepted a change")
+	}
+}

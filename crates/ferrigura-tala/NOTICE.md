@@ -34,8 +34,9 @@ engine, copyright 2022 Terrastruct Inc., under the Mozilla Public License
 | `src/layout_graph/source_views/transpose.rs` | `d2layouts/d2talalayout/internal/placement/transpose.go` |
 | `src/layout_graph/source_views/compaction*` | `d2layouts/d2talalayout/internal/placement/{compaction,compaction_schedule,moves}.go` |
 | `src/layout_graph/source_views/{optimizer_geometry,optimizer_image}.rs` | `d2layouts/d2talalayout/internal/placement/{optimization_guard,optimizer_score_memo}.go` |
+| `src/layout_graph/source_views/swap_nodes*`, `src/source_engine/swap.rs` | `d2layouts/d2talalayout/internal/placement/{direct,stages,swap,swap_neighbourhood_test}.go` |
 | `src/layout_graph/source_views/snapshot/placement_transaction/memo.rs` | `d2layouts/d2talalayout/internal/layoutgraph/container_memo.go` |
-| `src/layout_graph/source_views/scoring{.rs,/columns.rs,/positioned.rs,/prepare.rs,/routes.rs,/sizeless.rs}` | `d2layouts/d2talalayout/internal/placementcost/{axis,edge_length,geometry,graph,obstruction_bounds,symmetry}.go`, `internal/layoutgraph/{edge,graph}.go` |
+| `src/layout_graph/source_views/scoring{.rs,/columns.rs,/positioned.rs,/prepare.rs,/routes.rs,/sizeless.rs}`, `src/layout_graph/scoring_hash.rs` | `d2layouts/d2talalayout/internal/placementcost/{axis,edge_length,edge_length_fanout,geometry,graph,obstruction_bounds,symmetry}.go`, `internal/layoutgraph/{edge,graph}.go` |
 | `src/layout_graph/source_views/scoring/flow.rs` | `d2layouts/d2talalayout/internal/placementcost/flow_continuity.go` |
 | `src/layout_graph/source_views/scoring/symmetry{.rs,/pairs.rs}` | `d2layouts/d2talalayout/internal/placementcost/{symmetry,obstruction_bounds}.go` |
 | `src/source_engine/{placement_controller.rs,placement_scope.rs,placement_scope/maintenance.rs}` | `d2layouts/d2talalayout/internal/placement/{node_placement,stages}.go` |

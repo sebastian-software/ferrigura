@@ -14,7 +14,7 @@ use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 mod mirror;
 mod proof;
 pub(crate) mod quarter_turn;
-pub(crate) use mirror::direct_component;
+pub(crate) use mirror::{direct_component, mirror_axes};
 pub use proof::{ContainerDirectScenario, container_direct_checkpoint};
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
