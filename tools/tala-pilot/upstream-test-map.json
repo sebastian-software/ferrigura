@@ -458,6 +458,51 @@
   "internal/hierarchy/discovery_test.go#TestBuildHierarchy": [
     "layout_graph::source_hierarchy::tests::build_hierarchy_matches_source_levels"
   ],
+  "internal/hierarchy/discovery_test.go#Test1N1Hierarchies": [
+    "layout_graph::source_hierarchy::discovery::named::complete_and_incomplete_single_split_join_hierarchies"
+  ],
+  "internal/hierarchy/discovery_test.go#TestAssignNodeHierarchyInsideContainers": [
+    "layout_graph::source_hierarchy::discovery::named::assign_node_hierarchy_inside_containers"
+  ],
+  "internal/hierarchy/discovery_test.go#TestAssignNodeHierarchyWithContainers": [
+    "layout_graph::source_hierarchy::discovery::named::assign_node_hierarchy_with_containers"
+  ],
+  "internal/hierarchy/discovery_test.go#TestAssignNodeHierarchyWithContainersAndInternalEdges": [
+    "layout_graph::source_hierarchy::discovery::named::assign_node_hierarchy_with_containers_and_internal_edges"
+  ],
+  "internal/hierarchy/discovery_test.go#TestAssignNodeHierarchyWithContainersAndNoEdgesToDescendants": [
+    "layout_graph::source_hierarchy::discovery::named::assign_node_hierarchy_with_containers_and_no_edges_to_descendants"
+  ],
+  "internal/hierarchy/discovery_test.go#TestBuildPropagatesRankErrors": [
+    "layout_graph::source_hierarchy::discovery::named::build_propagates_rank_errors"
+  ],
+  "internal/hierarchy/discovery_test.go#TestCountHierarchyEdgeDirections": [
+    "layout_graph::source_hierarchy::discovery::named::count_hierarchy_edge_directions"
+  ],
+  "internal/hierarchy/discovery_test.go#TestFindCycles": [
+    "layout_graph::source_hierarchy::discovery::dag::named::find_cycles"
+  ],
+  "internal/hierarchy/discovery_test.go#TestIgnoreAbductionsForNodeDensityInHierarchies": [
+    "layout_graph::source_hierarchy::discovery::named::ignore_abductions_for_node_density_in_hierarchies"
+  ],
+  "internal/hierarchy/discovery_test.go#TestIsValidHierarchy": [
+    "layout_graph::source_hierarchy::discovery::named::is_valid_hierarchy"
+  ],
+  "internal/hierarchy/discovery_test.go#TestMakeSimpleDAG": [
+    "layout_graph::source_hierarchy::discovery::dag::named::make_simple_dag"
+  ],
+  "internal/hierarchy/discovery_test.go#TestMakeSimpleDAGNeutralExpansionKeepsUnitRankWeight": [
+    "layout_graph::source_hierarchy::discovery::dag::named::make_simple_dag_neutral_expansion_keeps_unit_rank_weight"
+  ],
+  "internal/hierarchy/discovery_test.go#TestMakeSimpleDAGPreservesOneRankWeightPerAuthoredEdge": [
+    "layout_graph::source_hierarchy::discovery::dag::named::make_simple_dag_preserves_one_rank_weight_per_authored_edge"
+  ],
+  "internal/hierarchy/discovery_test.go#TestRemoveDuplicateEdges": [
+    "layout_graph::source_hierarchy::discovery::dag::named::remove_duplicate_edges"
+  ],
+  "internal/hierarchy/discovery_test.go#TestRemoveDuplicateEdgesCancellationPreservesGraphAndWeights": [
+    "layout_graph::source_hierarchy::discovery::dag::named::remove_duplicate_edges_cancellation_preserves_graph_and_weights"
+  ],
   "internal/hierarchy/fixed_hierarchy_correctness_test.go#TestAssignNodeHierarchyRejectsContainerWithFixedDescendant": [
     "layout_graph::source_hierarchy::tests::fixed_descendant_disqualifies_its_container_even_when_forced"
   ],
