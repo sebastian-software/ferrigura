@@ -95,6 +95,7 @@ jobs:
         run: |
           node tools/tala-pilot/check-source-placement-scoring.mjs .tala-reference
           node tools/tala-pilot/check-source-swap-geometry.mjs .tala-reference
+          node tools/tala-pilot/check-source-swap-stage.mjs .tala-reference
           node tools/tala-pilot/check-source-transpose.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare source step discovery and sequence geometry with Go
