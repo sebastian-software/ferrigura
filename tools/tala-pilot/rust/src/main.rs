@@ -608,6 +608,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 ferrigura_tala::source_engine::source_compound_candidate_checkpoint(input)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-compound-admission") => {
+            let cases = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_compound_admission_checkpoints(cases)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-routed-compound-candidate") => {
             let input = serde_json::from_reader(input)?;
             let capture = ferrigura_tala::source_engine::source_routed_compound_checkpoints(input)?;

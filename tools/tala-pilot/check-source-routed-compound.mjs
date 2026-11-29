@@ -10,7 +10,7 @@ const prefix = 'TALA_SOURCE_ROUTED_COMPOUND ';
 const lines = await observeSourceTest(d2, {
   observer: 'trace-source-compound-routes-test.go.txt',
   packageName: 'engine',
-  testPattern: '^(TestPilotSourceRoutedCompoundCandidate|TestCompoundCandidate.*)$',
+  testPattern: '^(TestPilotSourceRoutedCompoundCandidate|TestPilotSourceCompoundAdmission|TestCompoundCandidate.*|TestCompoundAdmission.*)$',
 });
 const rows = lines.filter((line) => line.startsWith(prefix)).map((line) => JSON.parse(line.slice(prefix.length)));
 assert.equal(rows.length, 14);
@@ -29,3 +29,20 @@ if (capture) {
   assert.deepEqual(rows, JSON.parse(await readFile(pinned, 'utf8')));
 }
 console.log(`${rows.length} complete routed compound candidates and cancellations match Go.`);
+
+const admissionPrefix = 'TALA_SOURCE_COMPOUND_ADMISSION ';
+const admissions = lines
+  .filter((line) => line.startsWith(admissionPrefix))
+  .map((line) => JSON.parse(line.slice(admissionPrefix.length)));
+assert.equal(admissions.length, 3);
+const tested = JSON.parse(execFileSync(resolve(native), ['--source-compound-admission'], {
+  input: JSON.stringify(admissions.map(({ input }) => input)), encoding: 'utf8',
+  timeout: 90_000, maxBuffer: 16_000_000,
+}));
+assert.equal(tested.length, admissions.length);
+for (const [index, { name, expected }] of admissions.entries()) {
+  assert.deepEqual(tested[index], expected, name);
+}
+const admissionFixture = new URL('../../crates/ferrigura-tala/src/source_engine/compound_candidate/pinned-admission.json', import.meta.url);
+assert.deepEqual(admissions, JSON.parse(await readFile(admissionFixture, 'utf8')));
+console.log('Compound lane admission, wider-placement rejection, and cancellation match Go.');

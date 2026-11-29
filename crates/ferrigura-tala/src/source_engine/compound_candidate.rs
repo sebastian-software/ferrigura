@@ -11,6 +11,8 @@ use crate::layout_graph::source_hierarchy::{
 use crate::layout_graph::source_views::{CloneError, GraphArena, ViewId};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 
+mod admission_proof;
+pub use admission_proof::{CompoundAdmissionScenario, source_compound_admission_checkpoints};
 mod proof;
 pub use proof::{SourceCompoundCandidateScenario, source_compound_candidate_checkpoint};
 mod routed_proof;

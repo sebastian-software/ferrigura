@@ -41,7 +41,7 @@ impl CancelPoint {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WireSnapshot {
+pub(super) struct WireSnapshot {
     graph: String,
     curves: Vec<bool>,
     node_fixed: Vec<[bool; 2]>,
@@ -49,7 +49,7 @@ struct WireSnapshot {
 }
 
 impl WireSnapshot {
-    fn read(arena: &GraphArena) -> Result<Self, Error> {
+    pub(super) fn read(arena: &GraphArena) -> Result<Self, Error> {
         let root = arena.root();
         let bytes = GraphArena::marshal_source_graph(Some((arena, root)), Some(Cancellation::None))
             .map_err(|_| Error::InvalidGraph)?;
@@ -82,7 +82,7 @@ impl WireSnapshot {
         })
     }
 
-    fn decode(self) -> Result<GraphArena, Error> {
+    pub(super) fn decode(self) -> Result<GraphArena, Error> {
         let mut arena = GraphArena::from_layout_graph(LayoutGraph {
             direction: None,
             roots: Vec::new(),

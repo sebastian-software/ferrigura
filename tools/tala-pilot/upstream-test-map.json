@@ -357,8 +357,17 @@
   "internal/engine/compound_admission_test.go#TestCompoundAdmissionDirectionReversalAndRigidTranslation": [
     "compound::rigid::tests::compound_admission_direction_reversal_and_rigid_translation"
   ],
+  "internal/engine/compound_admission_test.go#TestCompoundAdmissionRejectsWiderLanesWithoutMutatingIncumbent": [
+    "source_engine::compound_candidate::admission_proof::tests::compound_admission_rejects_wider_lanes_without_mutating_incumbent"
+  ],
   "internal/engine/compound_admission_test.go#TestCompoundAdmissionTouchingAndDegenerateSpans": [
     "compound::rigid::tests::compound_admission_touching_and_degenerate_spans"
+  ],
+  "internal/engine/compound_admission_test.go#TestCompoundAdmissionUsesWholeBlocksAndIgnoresInternalEdges": [
+    "source_engine::compound_candidate::admission_proof::tests::compound_admission_uses_whole_blocks_and_ignores_internal_edges"
+  ],
+  "internal/engine/compound_candidate_test.go#TestCompoundCandidateCancellationPreservesInput": [
+    "source_engine::compound_candidate::admission_proof::tests::compound_candidate_cancellation_preserves_input"
   ],
   "internal/engine/compound_candidate_test.go#TestCompoundCandidateReroutesAnIsolatedSelectedDrawing": [
     "compound::tests::rigid_candidate_reroutes_an_isolated_selected_drawing"

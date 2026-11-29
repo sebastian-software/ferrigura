@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/rand"
 	"reflect"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -269,4 +271,108 @@ func compoundRouteDrawing(g *layoutgraph.Graph) any {
 		edges = append(edges, map[string]any{"route": path, "curve": e.IsCurve, "label": label, "percentage": bits(e.LabelPercentage), "fixed": fixed})
 	}
 	return map[string]any{"nodes": nodes, "edges": edges}
+}
+
+func TestPilotSourceCompoundAdmission(t *testing.T) {
+	g, roots := compoundAdmissionBlocks()
+	nested := layoutgraph.NewNode(8, 30, 30)
+	nested.TopLeft = geo.NewPoint(0, 0)
+	g.AddNewNodeToContainer(roots[0], nested)
+	from := layoutgraph.NewNode(4, 10, 10)
+	from.TopLeft = geo.NewPoint(5, 10)
+	g.AddNewNodeToContainer(nested, from)
+	to := layoutgraph.NewNode(5, 10, 10)
+	to.TopLeft = geo.NewPoint(125, 180)
+	g.AddNewNodeToContainer(roots[1], to)
+	var states []*pilotCompoundWire
+	var detours []int
+	intact := true
+	record := func() {
+		before := pilotCaptureCompoundWire(t, g)
+		states = append(states, before)
+		detours = append(detours, compoundCrossAxisDetours(g))
+		intact = intact && reflect.DeepEqual(before, pilotCaptureCompoundWire(t, g))
+	}
+	g.Connect(from, to)
+	record()
+	inner := layoutgraph.NewNode(6, 10, 10)
+	inner.TopLeft = geo.NewPoint(80, 55)
+	g.AddNewNodeToContainer(roots[0], inner)
+	g.Connect(from, inner)
+	g.Connect(inner, inner)
+	record()
+	g.Connect(to, roots[2])
+	g.Connect(to, roots[2])
+	record()
+	pilotCompoundAdmissionPacket(t, "whole-blocks",
+		map[string]any{"case": "whole-blocks", "states": states},
+		map[string]any{"detours": detours, "inputIntact": intact})
+
+	g = pilotWiderCompoundLanes()
+	before := pilotCaptureCompoundWire(t, g)
+	proposal, err := layoutgraph.Clone(t.Context(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, err := hierarchy.PlaceCompound(t.Context(), proposal, rand.New(rand.NewSource(0)))
+	if err != nil || !changed {
+		t.Fatalf("expected a real wider placement proposal, changed=%v err=%v", changed, err)
+	}
+	laneCounts := [2]int{compoundCrossAxisDetours(g), compoundCrossAxisDetours(proposal)}
+	selected, err := CompoundCandidate(t.Context(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pilotCompoundAdmissionPacket(t, "wider-lanes",
+		map[string]any{"case": "wider-lanes", "input": before},
+		map[string]any{"placed": pilotCaptureCompoundWire(t, proposal), "detours": laneCounts,
+			"selectedIncumbent": selected == g, "inputIntact": reflect.DeepEqual(before, pilotCaptureCompoundWire(t, g)), "cancelled": false})
+
+	g, _, _ = selectedCompoundTestGraph()
+	before = pilotCaptureCompoundWire(t, g)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	selected, err = CompoundCandidate(ctx, g)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	pilotCompoundAdmissionPacket(t, "cancelled-candidate",
+		map[string]any{"case": "cancelled-candidate", "input": before},
+		map[string]any{"placed": nil, "detours": nil, "selectedIncumbent": selected == g,
+			"inputIntact": reflect.DeepEqual(before, pilotCaptureCompoundWire(t, g)), "cancelled": true})
+}
+
+func pilotWiderCompoundLanes() *layoutgraph.Graph {
+	g := layoutgraph.NewGraph()
+	g.Directions[nil] = geo.Bottom
+	var roots []*layoutgraph.Node
+	for i := 0; i < 5; i++ {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), 120, 150)
+		node.TopLeft = geo.NewPoint(0, float64(i)*300)
+		g.AddNewNodeToContainer(nil, node)
+		roots = append(roots, node)
+	}
+	first, second := layoutgraph.NewNode(6, 40, 30), layoutgraph.NewNode(7, 40, 30)
+	first.TopLeft, second.TopLeft = geo.NewPoint(40, 20), geo.NewPoint(40, 80)
+	g.AddNewNodeToContainer(roots[0], first)
+	g.AddNewNodeToContainer(roots[0], second)
+	g.Connect(first, second)
+	for _, branch := range roots[1:4] {
+		g.Connect(second, branch)
+		g.Connect(branch, roots[4])
+	}
+	for _, edge := range g.Edges {
+		edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+		edge.Points = []*geo.Point{edge.From.Center(), edge.To.Center()}
+	}
+	return g
+}
+
+func pilotCompoundAdmissionPacket(t *testing.T, name string, input, expected any) {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_COMPOUND_ADMISSION %s\n", data)
 }
