@@ -190,7 +190,7 @@ impl PlacementGraph {
         }
     }
 
-    fn measure(&self, arena: &GraphArena, view: ViewId, slot: RankSlot) -> Option<BoundsNode> {
+    fn measure(&self, arena: &GraphArena, _view: ViewId, slot: RankSlot) -> Option<BoundsNode> {
         let body = match self.items[slot].body {
             Body::Node(node) => arena.bounds_node(node)?,
             Body::TableColumn => return None,

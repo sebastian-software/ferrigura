@@ -99,6 +99,8 @@ jobs:
         run: |
           node tools/tala-pilot/check-source-topology-snapshot.mjs .tala-reference
           node tools/tala-pilot/check-source-node-motion.mjs .tala-reference
+          node tools/tala-pilot/check-source-overlap.mjs .tala-reference
+          cargo test --locked -p ferrigura-tala layout_graph::source_views::overlap
           cargo test --locked -p ferrigura-tala layout_graph::source_views::node_motion::tests
           cargo test --locked -p ferrigura-tala layout_graph::source_views::snapshot::tests
       - name: Compare source tree preprocessing and rollback with Go

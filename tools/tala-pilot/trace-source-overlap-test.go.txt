@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package layoutgraph
+
+import (
+	"context"
+	"fmt"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+	"testing"
+)
+
+func TestPilotSourcePositionedOverlap(t *testing.T) {
+	graph := NewGraph()
+	nodes := []*Node{NewNode(1, 10, 10), NewNode(2, 240, 240), NewNode(3, 40, 30), NewNode(4, 10, 10), NewNode(5, 10, 10), NewNode(6, 10, 10)}
+	nodes[2].SetShape("Table")
+	for i, position := range []*geo.Point{{X: 0, Y: 0}, {X: -10, Y: -10}, {X: 180, Y: 0}, nil, {X: 0, Y: 780}, {X: -500, Y: 0}} {
+		nodes[i].TopLeft = position
+		graph.AddNodeUnchecked(nodes[i])
+	}
+	graph.AddNodeToContainer(nodes[1], nodes[0])
+	for i, margins := range [][4]float64{{31, 81, 43, 73}, {66, 39, 62, 69}} {
+		for side, position := range []label.Position{label.OutsideTopCenter, label.OutsideRightMiddle, label.OutsideBottomCenter, label.OutsideLeftMiddle} {
+			node := nodes[i*2]
+			node.Label = &Label{Text: "outside", Width: margins[side] - 10, Height: margins[side] - 10, Position: position}
+			node.Label.FixPosition()
+			node.UpdateSpacing()
+		}
+	}
+	for i, values := range [][4]float64{{29, 53, 17, 11}, {28, 17, 0, 6}} {
+		l, t, r, b := values[0], values[1], values[2], values[3]
+		nodes[i*2].LoopOffsets = map[geo.Orientation]float64{geo.Left: l, geo.Top: t, geo.Right: r, geo.Bottom: b, geo.TopLeft: max(t, l), geo.TopRight: max(t, r), geo.BottomLeft: max(b, l), geo.BottomRight: max(b, r)}
+	}
+	a := graph.Connect(nodes[0], nodes[2])
+	a.SourceArrowhead = TriangleArrowhead
+	a.SourceArrowheadLabel = &Label{Text: "note", Width: 10, Height: 3}
+	aw, ah, _ := a.LabelMinDimensions(110, 5)
+	a.MinWidth, a.MinHeight = int(aw), int(ah)
+	b := graph.Connect(nodes[0], nodes[2])
+	bw, bh, _ := b.LabelMinDimensions(86, 90)
+	b.MinWidth, b.MinHeight = int(bw), int(bh)
+	c := graph.Connect(nodes[4], nodes[0])
+	c.MinWidth, c.MinHeight = 30, 800
+	d := graph.Connect(nodes[0], nodes[0])
+	graph.Edges = []*Edge{a, d}
+	if a.MinWidth != 135 || a.MinHeight != 30 || b.MinWidth != 96 || b.MinHeight != 100 || nodes[2].shapeType != tableType {
+		t.Fatalf("invalid prepared shape or edge minima %v %v %v %v %v", a.MinWidth, a.MinHeight, b.MinWidth, b.MinHeight, nodes[2].shapeType)
+	}
+	for _, tc := range []struct {
+		x, y         float64
+		except, pair bool
+		w, h         float64
+	}{
+		{0, 0, false, false, 10, 10}, {0, 0, true, false, 10, 10}, {21, 0, true, false, 10, 10}, {21, 0, true, true, 10, 10}, {20, 0, true, false, 10, 10}, {0, 0, true, false, 31, 10}, {165, -109, true, false, 10, 10}, {220, 30, true, false, 10, 10},
+	} {
+		var exceptions []*Node
+		var pairwise *existingOverlapSet
+		if tc.except {
+			exceptions = []*Node{nodes[1]}
+		}
+		if tc.pair {
+			pairwise = existingOverlapSetFromMap(map[*Node]map[*Node]struct{}{nodes[0]: {nodes[2]: {}}})
+		}
+		p := geo.NewPoint(tc.x, tc.y)
+		gap, adj, err := nodes[0].deltaToCounted(nodes[2], p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guard, _ := limits.NewWorkGuard(context.Background(), "overlap", 1000)
+		hit, err := graph.doesOverlapWithDimensionsContext(nodes[0], p, tc.w, tc.h, exceptions, pairwise, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_OVERLAP x=%g y=%g except=%t pair=%t w=%g h=%g gap=%d adj=%d hit=%t units=%d\n", tc.x, tc.y, tc.except, tc.pair, tc.w, tc.h, gap, adj, hit, guard.Used())
+	}
+	fmt.Println("TALA_SOURCE_OVERLAP packing-pair", nodes[0].DoesOverlap(nodes[4]))
+}
