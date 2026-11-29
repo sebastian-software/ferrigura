@@ -7,7 +7,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use serde::Deserialize;
 
 use super::{
-    GraphArena, ViewId, cluster_optimization::source_mul_add, overlap::CONNECTED_NODE_GAP,
+    GraphArena, ViewId, cluster_optimization::source_mul_add,
+    optimizer_geometry::GuardedOptimizerError, overlap::CONNECTED_NODE_GAP,
 };
 use crate::{
     Error, Point,

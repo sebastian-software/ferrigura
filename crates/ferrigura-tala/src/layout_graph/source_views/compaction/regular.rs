@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 
 use super::{
-    AxisGeometry, AxisPass, CompactionAxis, GraphArena, ViewId,
+    AxisGeometry, AxisPass, CompactionAxis, GraphArena, GuardedOptimizerError, ViewId,
     candidates::CandidateMoves,
     shifts::{CompactionCost, CompactionScoreRequest, ScoreCompaction, ShiftOptions},
     source_mul_add,
@@ -12,7 +12,10 @@ use super::{
 use crate::{
     Error, Point,
     layout_graph::source_views::SourceEdgeAbduction,
-    limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS, OptimizationError, OptimizationWorkGuard},
+    limits::{
+        Cancellation, MAX_OPTIMIZATION_WORK_UNITS, OptimizationError, OptimizationWorkGuard,
+        WorkError, WorkErrorKind,
+    },
 };
 
 mod schedule;
@@ -128,8 +131,9 @@ impl GraphArena {
                 },
             )?;
             candidates.push(self.node_state[node].top_left.ok_or(Error::InvalidGraph)?);
-            changed |=
-                self.move_source_compaction_node(view, node, &candidates, sweep, work, score)?;
+            changed |= self
+                .move_source_compaction_node(view, node, &candidates, sweep, work, score)
+                .map_err(GuardedOptimizerError::into_layout_error)?;
         }
         Ok(changed)
     }
@@ -142,9 +146,8 @@ impl GraphArena {
         sweep: &NodeSweep<'_, '_>,
         work: &mut OptimizationWorkGuard<'_>,
         score: &mut dyn ScoreCompaction,
-    ) -> Result<bool, Error> {
-        work.finish()
-            .map_err(OptimizationError::into_layout_error)?;
+    ) -> Result<bool, GuardedOptimizerError> {
+        work.finish()?;
         let cell = self.view(view).cell_size;
         let sized = sweep.geometry.include_sizes;
         let symmetry_cost = cell * self.ordered_graph.nodes[node].incident_edges.len() as f64;
@@ -158,7 +161,7 @@ impl GraphArena {
 
         let mut previous: Option<CandidateScores> = None;
         for &point in candidates {
-            work.step().map_err(OptimizationError::into_layout_error)?;
+            work.step()?;
             if fixed.is_some_and(|origin| point.x < origin.x || point.y < origin.y)
                 || (point != current && !self.optimizer_can_move(node, point, sized, work)?)
             {
@@ -195,15 +198,18 @@ impl GraphArena {
             }
         }
 
-        if sweep.cancellation.reason().is_some() {
-            return Err(Error::Cancelled);
+        if let Some(reason) = sweep.cancellation.reason() {
+            return Err(WorkError {
+                location: "EdgeLength",
+                kind: WorkErrorKind::Cancelled(reason),
+            }
+            .into());
         }
         if best.0 == f64::INFINITY {
-            return Err(Error::InvalidGraph);
+            return Err(Error::InvalidGraph.into());
         }
         self.optimizer_move_node_abs(node, best.1, work)?;
-        work.finish()
-            .map_err(OptimizationError::into_layout_error)?;
+        work.finish()?;
         Ok(self.node_state[node].top_left != Some(current))
     }
 }
@@ -216,7 +222,7 @@ impl CandidateScores {
         node: usize,
         sweep: &NodeSweep<'_, '_>,
         score: &mut dyn ScoreCompaction,
-    ) -> Result<f64, Error> {
+    ) -> Result<f64, GuardedOptimizerError> {
         if let Some(value) = self.edge_length {
             return Ok(value);
         }
@@ -240,7 +246,7 @@ impl CandidateScores {
         node: usize,
         sweep: &NodeSweep<'_, '_>,
         score: &mut dyn ScoreCompaction,
-    ) -> Result<[f64; 2], Error> {
+    ) -> Result<[f64; 2], GuardedOptimizerError> {
         if let Some(values) = self.sized_terms {
             return Ok(values);
         }
@@ -261,7 +267,7 @@ impl NodeSweep<'_, '_> {
         node: usize,
         cost: CompactionCost,
         score: &mut dyn ScoreCompaction,
-    ) -> Result<f64, Error> {
+    ) -> Result<f64, GuardedOptimizerError> {
         score.score(
             arena,
             CompactionScoreRequest {

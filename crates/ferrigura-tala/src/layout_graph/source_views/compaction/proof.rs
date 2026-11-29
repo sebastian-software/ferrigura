@@ -6,14 +6,14 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AxisGeometry, CompactionAxis, CompactionCost, CompactionSchedule, CompactionScoreRequest,
-    GraphArena, RegularCompaction, ScoreCompaction, ViewId, candidates::CandidateMoves,
-    shifts::ShiftOptions,
+    GraphArena, GuardedOptimizerError, RegularCompaction, ScoreCompaction, ViewId,
+    candidates::CandidateMoves, shifts::ShiftOptions,
 };
 use crate::layout_graph::source_views::{RoutingCosts, SourceEdgeAbduction};
 use crate::{
     Error, Point,
     layout_graph::source_trees::{TreePreprocessInput, source_fixture},
-    limits::{CancelReason, Cancellation},
+    limits::{CancelReason, Cancellation, WorkError, WorkErrorKind},
 };
 
 #[derive(Deserialize)]
@@ -247,7 +247,7 @@ fn observe_shift(
                   cancellation: Cancellation<'_>| {
                 let source = scores.next().ok_or(Error::UnsupportedGraph)?;
                 if source.ordinal != polls.get() {
-                    return Err(Error::UnsupportedGraph);
+                    return Err(Error::UnsupportedGraph.into());
                 }
                 verify_observed_score(
                     arena,
@@ -360,7 +360,7 @@ fn verify_observed_score(
     source: ObservedScore,
     polls: &Cell<usize>,
     abductions: Option<&[SourceEdgeAbduction]>,
-) -> Result<f64, Error> {
+) -> Result<f64, GuardedOptimizerError> {
     if source.cost != request.cost
         || request.view != view
         || request.edge_abductions != abductions
@@ -375,7 +375,7 @@ fn verify_observed_score(
             .map(|state| state.top_left)
             .eq(source.positions.iter().copied())
     {
-        return Err(Error::UnsupportedGraph);
+        return Err(Error::UnsupportedGraph.into());
     }
     let actual = arena.score_source_compaction(request, cancellation);
     let count = polls.get() - source.ordinal;
@@ -387,7 +387,10 @@ fn verify_observed_score(
     let actual_costs = routing_costs(arena, view).map(f64::to_bits);
     let matched = match actual {
         Ok(score) => !source.failure && score.to_bits() == expected_bits,
-        Err(Error::Cancelled) => source.failure,
+        Err(GuardedOptimizerError::Scoring(WorkError {
+            kind: WorkErrorKind::Cancelled(_),
+            ..
+        })) => source.failure,
         Err(_) => false,
     };
     if !matched || count != source.polls || actual_costs.into_iter().map(Ok).ne(expected_costs) {
@@ -402,7 +405,7 @@ fn verify_observed_score(
             expected_costs,
             actual_costs
         );
-        return Err(Error::UnsupportedGraph);
+        return Err(Error::UnsupportedGraph.into());
     }
     actual
 }

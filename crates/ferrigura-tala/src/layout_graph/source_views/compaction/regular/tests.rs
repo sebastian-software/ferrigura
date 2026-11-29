@@ -288,3 +288,5 @@ fn source_compaction_subgraph_snapshot_cancellation_restores_positions_and_costs
     assert_eq!(graph.view(root).routing_costs, costs);
     emit("restored", graph.node_state[1].top_left.unwrap(), costs);
 }
+
+mod cancellation;

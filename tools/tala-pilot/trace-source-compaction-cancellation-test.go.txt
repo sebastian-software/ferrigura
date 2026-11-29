@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+)
+
+func observeSourceCompactionCancellation(name string, graph *layoutgraph.Graph, ctx *cancelAfterErrChecks, guard *limits.OptimizationWorkGuard, err error) {
+	geometry := make([][4]string, len(graph.Nodes))
+	for i, node := range graph.Nodes {
+		for j, value := range [4]float64{node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height} {
+			geometry[i][j] = fmt.Sprintf("%016x", math.Float64bits(value))
+		}
+	}
+	record, marshalErr := json.Marshal([]any{name, fmt.Sprint(err), ctx.sourceBoundaryChecks, guard.Used(), geometry})
+	if marshalErr != nil {
+		panic(marshalErr)
+	}
+	fmt.Printf("TALA_SOURCE_COMPACTION_CANCEL %s\n", record)
+}

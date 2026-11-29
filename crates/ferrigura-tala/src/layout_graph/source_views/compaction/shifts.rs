@@ -3,7 +3,10 @@
 
 use std::collections::HashSet;
 
-use super::{AxisGeometry, GraphArena, ViewId, candidates::CandidateMoves, guard, source_mul_add};
+use super::{
+    AxisGeometry, GraphArena, GuardedOptimizerError, ViewId, candidates::CandidateMoves, guard,
+    source_mul_add,
+};
 use crate::{
     Error, Point,
     layout_graph::source_views::{SourceEdgeAbduction, SourcePositionSnapshot},
@@ -45,19 +48,23 @@ pub(crate) trait ScoreCompaction {
         arena: &mut GraphArena,
         request: CompactionScoreRequest<'_>,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, Error>;
+    ) -> Result<f64, GuardedOptimizerError>;
 }
 
 impl<F> ScoreCompaction for F
 where
-    F: FnMut(&mut GraphArena, CompactionScoreRequest<'_>, Cancellation<'_>) -> Result<f64, Error>,
+    F: FnMut(
+        &mut GraphArena,
+        CompactionScoreRequest<'_>,
+        Cancellation<'_>,
+    ) -> Result<f64, GuardedOptimizerError>,
 {
     fn score(
         &mut self,
         arena: &mut GraphArena,
         request: CompactionScoreRequest<'_>,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, Error> {
+    ) -> Result<f64, GuardedOptimizerError> {
         self(arena, request, cancellation)
     }
 }
@@ -186,7 +193,9 @@ impl GraphArena {
                 include_sizes: geom.include_sizes,
             },
         };
-        let base_edge_distance = score.score(self, request, options.cancellation)?;
+        let base_edge_distance = score
+            .score(self, request, options.cancellation)
+            .map_err(GuardedOptimizerError::into_layout_error)?;
 
         let mut work = guard(options.cancellation, "Compaction")?;
         let snapshot = self.snapshot_source_positions(group.members, &mut work)?;
@@ -216,11 +225,15 @@ impl GraphArena {
                     request.cost = CompactionCost::EdgeLength {
                         include_sizes: geom.include_sizes,
                     };
-                    distance = score.score(self, request, options.cancellation)?;
+                    distance = score
+                        .score(self, request, options.cancellation)
+                        .map_err(GuardedOptimizerError::into_layout_error)?;
                 }
                 if geom.include_sizes {
                     request.cost = CompactionCost::Symmetry;
-                    let symmetry = score.score(self, request, options.cancellation)?;
+                    let symmetry = score
+                        .score(self, request, options.cancellation)
+                        .map_err(GuardedOptimizerError::into_layout_error)?;
                     distance = source_mul_add(-symmetry, symmetry_cost, distance);
                 }
                 Ok(distance)

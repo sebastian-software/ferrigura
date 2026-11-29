@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/{compaction,moves}.go.
 
-use super::{CompactionCost, CompactionScoreRequest, GraphArena};
-use crate::{
-    Error,
-    layout_graph::source_views::SourceEdgeLengthOptions,
-    limits::{Cancellation, WorkError},
-};
+use super::{CompactionCost, CompactionScoreRequest, GraphArena, GuardedOptimizerError};
+use crate::{Error, layout_graph::source_views::SourceEdgeLengthOptions, limits::Cancellation};
 
 impl GraphArena {
     pub(crate) fn score_source_compaction(
         &mut self,
         request: CompactionScoreRequest<'_>,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, Error> {
+    ) -> Result<f64, GuardedOptimizerError> {
         let options = |include_node_sizes| SourceEdgeLengthOptions {
             abductions: request.edge_abductions,
             include_node_sizes,
@@ -39,7 +35,7 @@ impl GraphArena {
                 self.source_node_symmetry(request.node()?, request.edge_abductions, cancellation)
             }
         }
-        .map_err(WorkError::into_layout_error)
+        .map_err(GuardedOptimizerError::from)
     }
 }
 
