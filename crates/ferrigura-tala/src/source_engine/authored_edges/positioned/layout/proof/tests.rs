@@ -194,3 +194,171 @@ fn fixed_tree_join_places_all_sources_upstream() {
         assert_eq!(routes, case.routes, "{}", case.name);
     }
 }
+
+#[test]
+fn authored_layout_failures_leave_every_host_record_unchanged() {
+    use crate::seed_selection::PlanError;
+    let mut input = load("TestSuccessfulLayoutPreservesD2Identity")
+        .scenario
+        .input;
+    let objects: Vec<_> = (0..input.objects.len())
+        .map(|slot| input.object_layout(slot))
+        .collect();
+    let edges: Vec<_> = input
+        .edges
+        .iter()
+        .map(AuthoredEdge::source_route_state)
+        .collect();
+    let storage: Vec<_> = input
+        .edges
+        .iter()
+        .map(AuthoredEdge::authored_storage_identity)
+        .collect();
+    let old_order = input.edge_order.clone();
+    assert_eq!(
+        input.layout(Some(&serde_json::json!([])), &Options::default(), || false),
+        Err(Error::InvalidOptions(PlanError::EmptySeeds))
+    );
+    // An empty (failed) evaluated seed cannot construct a native LayoutUpdate.
+    assert_eq!(
+        input.apply_layout_attempt(Err(Error::InvalidGraph), Cancellation::None),
+        Err(Error::InvalidGraph)
+    );
+    for (slot, object) in objects.into_iter().enumerate() {
+        assert_eq!(input.object_layout(slot), object);
+    }
+    for ((edge, original), identity) in input.edges.iter().zip(edges).zip(storage) {
+        assert_eq!(edge.source_route_state(), original);
+        assert_eq!(edge.authored_storage_identity(), identity);
+    }
+    assert_eq!(input.edge_order, old_order);
+}
+
+#[test]
+fn authored_layout_and_route_commit_check_both_context_signals() {
+    use crate::limits::CancelReason;
+    use crate::seed_selection::SeedPlan;
+    use crate::source_engine::authored_edges::positioned::RoutePatch;
+
+    let scenario = load("TestSuccessfulLayoutPreservesD2Identity").scenario;
+    let plan = SeedPlan::new(None, Some(&[1]), 1).unwrap();
+    let mut input = scenario.input;
+    let original = input.object_layout(0).unwrap();
+    for reason in [CancelReason::Cancelled, CancelReason::DeadlineExceeded] {
+        let cancelled = || Some(reason);
+        let cancellation = Cancellation::Poll(&cancelled);
+        let update = input
+            .layout_update(&plan, || false, Cancellation::None)
+            .unwrap();
+        assert_eq!(
+            update.commit(&mut input, cancellation),
+            Err(Error::Cancelled)
+        );
+        assert_eq!(input.object_layout(0).unwrap(), original);
+
+        let point = Point { x: 900.0, y: 700.0 };
+        let route_before = input.edge_route(0).unwrap();
+        let route = RoutePatch::prepare(
+            vec![0, 1],
+            vec![crate::positioned_routes::RouteUpdate {
+                slot: 0,
+                points: vec![point, Point { x: 940.0, y: 700.0 }],
+                label: None,
+                is_curve: false,
+            }],
+            &std::collections::HashMap::new(),
+            Cancellation::None,
+        )
+        .unwrap();
+        assert_eq!(
+            route.commit(&mut input, cancellation),
+            Err(Error::Cancelled)
+        );
+        assert_eq!(input.edge_route(0).unwrap(), route_before);
+    }
+    let update = input
+        .layout_update(&plan, || false, Cancellation::None)
+        .unwrap();
+    update.commit(&mut input, Cancellation::None).unwrap();
+    assert_ne!(input.object_layout(0).unwrap(), original);
+}
+
+#[test]
+fn authored_layout_commits_only_the_nonconsumed_handles_in_source_order() {
+    use serde_json::{Value, json};
+    let cases: Vec<Value> = serde_json::from_str(include_str!("../pinned-cases.json")).unwrap();
+    let mut input = cases
+        .into_iter()
+        .find(|case| case["name"] == "TestLayoutAppliesGraphsWithObjectHashCollisions")
+        .unwrap()["scenario"]["input"]
+        .take();
+    for handle in 1..=2 {
+        let mut edge = input["edges"][0].clone();
+        edge["index"] = json!(handle);
+        let y = 50 + 10 * handle;
+        edge["route"] = json!([[110, y], [250, y]]);
+        input["edges"].as_array_mut().unwrap().push(edge);
+        let mut scaffold = input["graph"]["edges"][0].clone();
+        scaffold["id"] = json!(handle.to_string());
+        input["graph"]["edges"]
+            .as_array_mut()
+            .unwrap()
+            .push(scaffold);
+        input["edgeOrder"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(handle));
+    }
+    let mut input: AuthoredPositionedGraph = serde_json::from_value(input).unwrap();
+    let original: Vec<_> = input.edges.iter().map(std::ptr::from_ref).collect();
+    let consumed_storage = input.edges[1].authored_storage_identity();
+    let (mut arena, edges) = input.bind_layout(Cancellation::None).unwrap();
+    let bindings = SourceLayoutBindings::new(&input.graph, &arena.ordered_graph).unwrap();
+    let root = arena.root();
+    let consumed = HashSet::from([arena.ordered_graph.edges[1].id]);
+    arena.view_mut(root).edges.retain(|&edge| edge != 1);
+    for (index, node) in arena.node_state.iter_mut().enumerate() {
+        let x = [10.0, 250.0][index];
+        node.top_left = Some(Point { x, y: 20.0 });
+    }
+    arena.edge_routes.insert(
+        0,
+        vec![Point { x: 110.0, y: 50.0 }, Point { x: 250.0, y: 50.0 }],
+    );
+    arena.edge_routes.insert(
+        2,
+        vec![Point { x: 110.0, y: 70.0 }, Point { x: 250.0, y: 70.0 }],
+    );
+    let patch = input
+        .prepare_layout_patch(&bindings, &arena, &consumed, edges, Cancellation::None)
+        .unwrap();
+    patch.commit(&mut input, Cancellation::None).unwrap();
+
+    assert_eq!(
+        input.edge_order.as_deref(),
+        Some([Some(0), Some(2)].as_slice())
+    );
+    assert_eq!(
+        input
+            .graph
+            .edges
+            .iter()
+            .map(|edge| edge.id.as_str())
+            .collect::<Vec<_>>(),
+        ["0", "2"]
+    );
+    assert_eq!(
+        input
+            .edges
+            .iter()
+            .map(std::ptr::from_ref)
+            .collect::<Vec<_>>(),
+        original
+    );
+    assert_eq!(input.edges[1].authored_storage_identity(), consumed_storage);
+    assert_eq!(
+        input.route_selected(&[1], Cancellation::None),
+        Err(Error::InvalidGraph)
+    );
+    input.route_selected(&[0, 2], Cancellation::None).unwrap();
+}

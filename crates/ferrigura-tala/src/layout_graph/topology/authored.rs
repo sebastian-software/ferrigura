@@ -103,6 +103,7 @@ impl GraphArena {
     pub(crate) fn bind_source_authored_node_ids(
         &mut self,
         authored: &[AuthoredObjectConstraints],
+        root: Option<&str>,
         cancellation: Cancellation<'_>,
     ) -> Result<(), Error> {
         let keys = self
@@ -114,17 +115,25 @@ impl GraphArena {
                 if cancellation.reason().is_some() {
                     return Err(Error::Cancelled);
                 }
-                let mut parts = Vec::new();
-                for ancestor in std::iter::successors(Some(slot), |&ancestor| {
-                    self.ordered_graph.nodes[ancestor].parent
-                }) {
-                    parts.push(
-                        authored
-                            .get(self.ordered_graph.nodes[ancestor].input_index)
-                            .ok_or(Error::InvalidGraph)?
-                            .id
-                            .as_str(),
-                    );
+                let object_id = |slot: usize| {
+                    authored
+                        .get(self.ordered_graph.nodes[slot].input_index)
+                        .map(|object| object.id.as_str())
+                        .ok_or(Error::InvalidGraph)
+                };
+                let mut parts = vec![object_id(slot)?];
+                let mut cursor = self.ordered_graph.nodes[slot].parent;
+                loop {
+                    let Some(ancestor) = cursor else {
+                        parts.extend(root.filter(|root| !root.is_empty()));
+                        break;
+                    };
+                    let id = object_id(ancestor)?;
+                    if id.is_empty() {
+                        break;
+                    }
+                    parts.push(id);
+                    cursor = self.ordered_graph.nodes[ancestor].parent;
                 }
                 parts.reverse();
                 Ok(parts.join("."))

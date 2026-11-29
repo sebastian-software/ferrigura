@@ -255,6 +255,15 @@ pub(crate) fn source_positioned_route_updates(
     if refine {
         arena.refine_source_ordinary_fan(view, requested, cancellation)?;
     }
+    source_positioned_projection(&mut arena, requested, output_slots, guard)
+}
+
+pub(crate) fn source_positioned_projection(
+    arena: &mut GraphArena,
+    requested: &[usize],
+    output_slots: &[usize],
+    guard: &WorkGuard<'_>,
+) -> Result<Vec<RouteUpdate>, Error> {
     requested
         .iter()
         .map(|&index| {

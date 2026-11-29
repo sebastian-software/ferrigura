@@ -9,14 +9,14 @@ use crate::{
     Error, Graph,
     layout_graph::{
         AuthoredEdge, AuthoredEdgeError, AuthoredObjectConstraints, AuthoredObjectError,
-        AuthoredRouteState, LayoutGraph, MAX_EDGES,
+        AuthoredRouteState, AuthoredRouteUpdate, LayoutGraph, MAX_EDGES,
         source_views::{
             GraphArena,
             route_stage::{MAX_ROUTE_STAGE_WORK, OvgBuildLimits},
         },
     },
     limits::{Cancellation, WorkError, WorkGuard},
-    positioned_routes::source_positioned_route_updates,
+    positioned_routes::{RouteUpdate, source_positioned_route_updates},
 };
 
 mod layout;
@@ -36,6 +36,7 @@ pub struct AuthoredPositionedGraph {
     edge_order: Option<Vec<Option<usize>>>,
     #[serde(default)]
     root_level: i64,
+    root_id: Option<String>,
     #[serde(default)]
     is_partial_layout: bool,
 }
@@ -57,7 +58,10 @@ impl AuthoredPositionedGraph {
         requested: &[usize],
         cancellation: Cancellation<'_>,
     ) -> Result<(), Error> {
-        crate::recover_source_invariant("edge routing", || self.route(requested, cancellation))
+        crate::recover_source_invariant("edge routing", || {
+            check(cancellation)?;
+            self.route(requested, cancellation)
+        })
     }
 
     fn route(&mut self, requested: &[usize], cancellation: Cancellation<'_>) -> Result<(), Error> {
@@ -113,38 +117,92 @@ impl AuthoredPositionedGraph {
             && output_slots
                 .iter()
                 .all(|&slot| self.edges[slot].permits_route_refinement());
-        let mut patches = source_positioned_route_updates(
+        let updates = source_positioned_route_updates(
             arena,
             &selected,
             &output_slots,
             refine,
             (OvgBuildLimits::default(), MAX_ROUTE_STAGE_WORK),
             &guard,
-        )?;
-        let mut source_order = vec![0; self.edges.len()];
-        for (slot, &handle) in output_slots.iter().enumerate() {
-            source_order[handle] = slot;
+        )
+        .map_err(|error| prefer_context_error(cancellation, error))?;
+        let patch = RoutePatch::prepare(output_slots, updates, &destinations, cancellation)
+            .map_err(|error| prefer_context_error(cancellation, error))?;
+        patch.commit(self, cancellation)
+    }
+}
+
+struct RoutePatch {
+    order: Option<Vec<Option<usize>>>,
+    updates: Vec<(usize, AuthoredRouteUpdate)>,
+}
+
+impl RoutePatch {
+    fn prepare(
+        handles: Vec<usize>,
+        updates: Vec<RouteUpdate>,
+        destinations: &HashMap<usize, usize>,
+        cancellation: Cancellation<'_>,
+    ) -> Result<Self, Error> {
+        let mut by_handle = HashMap::with_capacity(updates.len());
+        for update in updates {
+            check(cancellation)?;
+            if by_handle.insert(update.slot, update).is_some() {
+                return Err(Error::InvalidGraph);
+            }
         }
-        patches.sort_unstable_by_key(|update| source_order[update.slot]);
-        let patches: Vec<_> = patches
-            .into_iter()
-            .map(|update| {
-                let handle = update.slot;
-                (
+        let mut ordered = Vec::with_capacity(by_handle.len());
+        for &handle in &handles {
+            check(cancellation)?;
+            if let Some(update) = by_handle.remove(&handle) {
+                ordered.push((
                     handle,
                     AuthoredEdge::prepare_source_route_update(
                         update,
                         destinations.get(&handle).copied(),
                     ),
-                )
-            })
-            .collect();
-        guard.finish().map_err(WorkError::into_layout_error)?;
-        for (slot, update) in patches {
-            self.edges[slot].apply_source_route_update(update);
+                ));
+            }
         }
-        Ok(())
+        if !by_handle.is_empty() {
+            return Err(Error::InvalidGraph);
+        }
+        let order = (!handles.is_empty()).then(|| handles.into_iter().map(Some).collect());
+        Ok(Self {
+            order,
+            updates: ordered,
+        })
     }
+
+    fn commit(
+        self,
+        input: &mut AuthoredPositionedGraph,
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        commit_patch(cancellation, || {
+            for (slot, update) in self.updates {
+                input.edges[slot].apply_source_route_update(update);
+            }
+            input.edge_order = self.order;
+        })
+    }
+}
+
+fn commit_patch(cancellation: Cancellation<'_>, apply: impl FnOnce()) -> Result<(), Error> {
+    check(cancellation)?;
+    apply();
+    Ok(())
+}
+
+fn check(cancellation: Cancellation<'_>) -> Result<(), Error> {
+    if cancellation.reason().is_some() {
+        return Err(Error::Cancelled);
+    }
+    Ok(())
+}
+
+fn prefer_context_error(cancellation: Cancellation<'_>, error: Error) -> Error {
+    check(cancellation).err().unwrap_or(error)
 }
 
 fn requested_slots(order: &[Option<usize>], requested: &[usize]) -> Result<Vec<usize>, Error> {

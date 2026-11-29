@@ -12,6 +12,7 @@ const tests = [
   'TestLayoutAppliesGraphsWithObjectHashCollisions',
   'TestObjectPatchPreservesFontSizeScalar',
   'TestLayoutPatchPreservesNilEdgeSlice',
+  'TestLayoutFailuresLeaveD2GraphUnchanged',
   'TestLayoutPatchRejectsUnpositionedExtraNode',
 ];
 const output = await observeSourceTest(d2, {

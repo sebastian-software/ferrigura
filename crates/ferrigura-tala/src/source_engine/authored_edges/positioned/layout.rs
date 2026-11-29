@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::{AuthoredPositionedGraph, edge_error, object_error};
+use super::{AuthoredPositionedGraph, check, commit_patch, edge_error, object_error};
 use crate::layout_graph::{
     AuthoredEdge, AuthoredObjectConstraints, AuthoredObjectState, AuthoredObjectUpdate,
     AuthoredRouteUpdate, LayoutGraph, MAX_EDGES, source_views::GraphArena,
@@ -49,9 +49,17 @@ impl AuthoredPositionedGraph {
             let plan =
                 SeedPlan::from_options(graph_seeds, options).map_err(Error::InvalidOptions)?;
             let update = self.layout_update(&plan, &cancelled, cancellation);
-            check(cancellation)?;
-            update?.commit(self, cancellation)
+            self.apply_layout_attempt(update, cancellation)
         })
+    }
+
+    fn apply_layout_attempt(
+        &mut self,
+        update: Result<LayoutUpdate, Error>,
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        check(cancellation)?;
+        update?.commit(self, cancellation)
     }
 
     fn layout_update(
@@ -106,12 +114,19 @@ impl AuthoredPositionedGraph {
         if order.len() > MAX_EDGES {
             return Err(Error::WorkLimit);
         }
+        if self.objects.iter().any(|object| object.geometry.is_none()) {
+            return Err(Error::InvalidGraph);
+        }
         let graph = LayoutGraph::translate_with_cancellation(&self.graph, cancellation)?;
         let mut arena = GraphArena::from_layout_graph(graph);
         arena
             .apply_source_object_constraints(&self.objects, false, cancellation)
             .map_err(object_error)?;
-        arena.bind_source_authored_node_ids(&self.objects, cancellation)?;
+        arena.bind_source_authored_node_ids(
+            &self.objects,
+            self.root_id.as_deref(),
+            cancellation,
+        )?;
         let detached = arena
             .bind_source_authored_edges(&self.objects, &self.edges, order, false, cancellation)
             .map_err(edge_error)?;
@@ -199,34 +214,27 @@ impl LayoutUpdate {
         graph: &mut AuthoredPositionedGraph,
         cancellation: Cancellation<'_>,
     ) -> Result<(), Error> {
-        check(cancellation)?;
-        for (object, update) in graph.objects.iter_mut().zip(self.objects) {
-            object
-                .geometry
-                .as_mut()
-                .expect("object was validated before commit")
-                .apply_layout_update(update);
-        }
-        for (handle, update, size) in self.edges {
-            graph.edges[handle].apply_source_layout_update((update, size));
-        }
-        for (handle, slot) in self.destinations {
-            graph.edges[handle].attach_source_destination(slot);
-        }
-        let mut retain = self.retain.into_iter();
-        graph.graph.edges.retain(|_| {
-            retain
-                .next()
-                .expect("edge ordering was validated before commit")
-        });
-        graph.edge_order = self.order;
-        Ok(())
+        commit_patch(cancellation, || {
+            for (object, update) in graph.objects.iter_mut().zip(self.objects) {
+                object
+                    .geometry
+                    .as_mut()
+                    .expect("object was validated before commit")
+                    .apply_layout_update(update);
+            }
+            for (handle, update, size) in self.edges {
+                graph.edges[handle].apply_source_layout_update((update, size));
+            }
+            for (handle, slot) in self.destinations {
+                graph.edges[handle].attach_source_destination(slot);
+            }
+            let mut retain = self.retain.into_iter();
+            graph.graph.edges.retain(|_| {
+                retain
+                    .next()
+                    .expect("edge ordering was validated before commit")
+            });
+            graph.edge_order = self.order;
+        })
     }
-}
-
-fn check(cancellation: Cancellation<'_>) -> Result<(), Error> {
-    if cancellation.reason().is_some() {
-        return Err(Error::Cancelled);
-    }
-    Ok(())
 }
