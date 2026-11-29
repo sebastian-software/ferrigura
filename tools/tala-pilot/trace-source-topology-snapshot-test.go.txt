@@ -2,6 +2,7 @@ package layoutgraph
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -152,4 +153,12 @@ func TestPilotSourceTopologySnapshot(t *testing.T) {
 		}
 		fmt.Println("TALA_SOURCE_SNAPSHOT_ROLLBACK exact")
 	}
+}
+
+func observeTopologyCharge(index int, total int64, probe EntityID, checks [][]any) {
+	encoded, err := json.Marshal([]any{index, total, probe, checks})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_TOPOLOGY_CHARGE %s\n", encoded)
 }

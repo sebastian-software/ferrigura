@@ -1150,6 +1150,9 @@
   "internal/layoutgraph/budget_order_test.go#TestExistingOverlapRegressionStepsDoNotDependOnMapOrder": [
     "layout_graph::source_views::snapshot::placement_transaction::commit::overlap_regression_tests::source_existing_overlap_regression_uses_deterministic_commit_work"
   ],
+  "internal/layoutgraph/charge_snapshot_test.go#TestChargeTopologySnapshotMatchesCapture": [
+    "layout_graph::source_views::snapshot::charge_tests::source_topology_charge_matches_captured_snapshot_at_every_original_work_limit"
+  ],
   "internal/layoutgraph/clone_internal_test.go#TestClonePreservesCostsAndResetsDerivedState": [
     "layout_graph::source_views::clone::tests::clone_preserves_routing_costs_and_resets_derived_state"
   ],

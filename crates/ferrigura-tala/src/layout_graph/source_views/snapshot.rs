@@ -18,6 +18,8 @@ pub(crate) use positions::SourcePositionSnapshot;
 mod rollback;
 
 #[cfg(test)]
+mod charge_tests;
+#[cfg(test)]
 mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
