@@ -13,6 +13,7 @@ mod captions;
 mod layout;
 mod motion;
 mod spacing;
+mod trial;
 
 const STAGE: &str = "PlaceTrees";
 const PARENT_SPACING: f64 = 100.0;

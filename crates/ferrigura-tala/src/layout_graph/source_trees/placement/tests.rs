@@ -769,3 +769,117 @@ fn source_tree_constructs_each_rank_and_contour_at_the_pinned_work_boundary() {
         assert_eq!(stage.work.used(), expected_work, "{name} {direction:?}");
     }
 }
+
+fn trial_case(fixed: bool) -> GraphArena {
+    use crate::layout_graph::source_views::NodeState;
+
+    let mut arena = motion_case();
+    let view = arena.root();
+    for [x, y, width, height] in [
+        [180.0, 280.0, 33.0, 41.0],
+        [20.0, 225.0, 16.0, 55.0],
+        [-200.0, -300.0, 27.0, 40.0],
+        [-20.0, -180.0, 15.0, 40.0],
+    ] {
+        let slot = arena.ordered_graph.nodes.len();
+        let mut node = arena.ordered_graph.nodes[0].clone();
+        node.id = i64::try_from(slot + 1).unwrap();
+        node.input_index = slot;
+        node.absolute_id = node.id.to_string();
+        node.incident_edges.clear();
+        node.width = width;
+        node.height = height;
+        arena.ordered_graph.nodes.push(node);
+        arena.node_state.push(NodeState {
+            graph: Some(view),
+            top_left: Some(Point { x, y }),
+            ..NodeState::default()
+        });
+        arena.view_mut(view).nodes.push(slot);
+        arena
+            .containers_mut(view)
+            .get_mut(&None)
+            .unwrap()
+            .push(slot);
+    }
+    if fixed {
+        arena.ordered_graph.nodes[5].fixed_top_left = Some(Point { x: 150.0, y: 260.0 });
+    }
+    let mut route = arena.ordered_graph.edges[0].clone();
+    route.id = 200;
+    route.label = None;
+    route.from = 5;
+    route.to = 6;
+    arena.ordered_graph.edges.push(route);
+    arena.ordered_graph.nodes[5].incident_edges.push(3);
+    arena.ordered_graph.nodes[6].incident_edges.push(3);
+    arena.view_mut(view).edges.push(3);
+    arena.edge_routes.insert(
+        3,
+        vec![
+            Point { x: 180.0, y: 280.0 },
+            Point { x: 540.0, y: 290.0 },
+            Point { x: 20.0, y: 225.0 },
+        ],
+    );
+    arena
+}
+
+#[test]
+fn source_tree_trial_border_and_aspect_match_before_the_first_transaction() {
+    type Scenario = (
+        bool,
+        Direction,
+        i64,
+        f64,
+        f64,
+        Option<f64>,
+        Vec<f64>,
+        Vec<[f64; 4]>,
+        i64,
+        u64,
+    );
+    let cases: Vec<Scenario> =
+        serde_json::from_str(include_str!("../testdata/trial_positions.json")).unwrap();
+    assert_eq!(cases.len(), 8);
+    for (
+        fixed,
+        orientation,
+        work_before,
+        root,
+        border,
+        distance,
+        obstacles,
+        rows,
+        ratio_work,
+        bits,
+    ) in cases
+    {
+        let mut arena = trial_case(fixed);
+        let view = arena.root();
+        let mut guard = work();
+        let mut stage = Preprocessing {
+            arena: &mut arena,
+            view,
+            work: &mut guard,
+        };
+        let tree = TreeId(0);
+        stage.construct_to_orientation(tree, orientation).unwrap();
+        let start = stage.work.used();
+        let trial = stage.prepare_trial_positions(tree, orientation).unwrap();
+        assert_eq!(
+            (trial.root, trial.border, trial.distance),
+            (root, border, distance.unwrap_or(f64::INFINITY))
+        );
+        assert_eq!(trial.obstacles, obstacles);
+        assert_eq!(stage.work.used() - start, work_before);
+        assert_eq!(bodies(stage.arena), rows, "fixed={fixed}, {orientation:?}");
+        let before_ratio = stage.work.used();
+        assert_eq!(
+            stage.normalized_aspect_ratio().unwrap().to_bits(),
+            bits,
+            "fixed={fixed}, {orientation:?}"
+        );
+        assert_eq!(stage.work.used() - before_ratio, ratio_work);
+    }
+}
