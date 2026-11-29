@@ -196,6 +196,8 @@ jobs:
           node tools/tala-pilot/check-source-pipeline-graph-corpus.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala \
             "$RUNNER_TEMP/tala-source-engine-graph-corpus.json"
+          node tools/tala-pilot/check-source-benchmark-graphs.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare source graph JSON, clone ownership, and authored binding with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:

@@ -136,3 +136,41 @@ fn source_pipeline_original_graphs_match_across_seeds() {
         );
     }
 }
+
+#[test]
+fn source_pipeline_original_benchmark_graphs_decode() {
+    #[derive(serde::Deserialize)]
+    struct BenchmarkFixture {
+        file: String,
+        nodes: usize,
+        edges: usize,
+        graph: Box<serde_json::value::RawValue>,
+    }
+
+    let fixtures: Vec<BenchmarkFixture> =
+        serde_json::from_str(include_str!("fixtures/benchmark-go.json")).unwrap();
+    assert_eq!(fixtures.len(), 19);
+    for fixture in fixtures {
+        // An empty stage plan exercises only the original GraphJSON boundary.
+        let request = SourcePipelineGraph {
+            graph: fixture.graph,
+            seed: SEED,
+            stage_count: Some(0),
+        };
+        let output = run_source_pipeline_graph(request)
+            .unwrap_or_else(|error| panic!("{}: {error}", fixture.file));
+        let graph: Value = serde_json::from_str(output.get()).unwrap();
+        assert_eq!(
+            graph["nodes"].as_array().unwrap().len(),
+            fixture.nodes,
+            "{}",
+            fixture.file
+        );
+        assert_eq!(
+            graph["edges"].as_array().unwrap().len(),
+            fixture.edges,
+            "{}",
+            fixture.file
+        );
+    }
+}

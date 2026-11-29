@@ -456,6 +456,9 @@
   "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageWithoutSubgraphCallbackRetainsSnapshots": [
     "source_engine::routing_snapshot_tests::source_routing_without_subgraph_callback_keeps_the_snapshot_header"
   ],
+  "internal/engine/autolayout_benchmark_test.go#TestBenchmarkFixturesParse": [
+    "source_engine::pipeline_graph_proof::tests::source_pipeline_original_benchmark_graphs_decode"
+  ],
   "internal/engine/layout_seed_regression_test.go#TestLayoutOutputAcrossSeeds": [
     "source_engine::pipeline_graph_proof::tests::source_pipeline_original_graphs_match_across_seeds"
   ],
