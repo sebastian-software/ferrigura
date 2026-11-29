@@ -41,11 +41,11 @@ impl AlignScore<'_> {
         };
         let mut result = arena
             .source_edge_length(self.view, options, self.cancellation)
-            .map_err(WorkError::into_layout_error)?;
+            .map_err(crate::Error::from_cancellation)?;
         if include_containers {
             result += arena
                 .source_container_alignment_cost(self.view, self.cancellation)
-                .map_err(WorkError::into_layout_error)?;
+                .map_err(crate::Error::from_cancellation)?;
         }
         Ok(result)
     }
@@ -458,7 +458,7 @@ mod tests {
         };
         let observed = arena.source_container_alignment_cost(view, Cancellation::Poll(&cancel));
         assert!(matches!(observed, Err(error)
-            if error.kind == WorkErrorKind::Cancelled(CancelReason::Cancelled)));
+            if error.reason == CancelReason::Cancelled));
         assert_eq!(polls.get(), 3);
         assert_eq!(arena.view(view).routing_costs().non_center_port, 0.0);
     }

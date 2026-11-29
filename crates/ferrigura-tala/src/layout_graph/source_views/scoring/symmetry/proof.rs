@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{Evaluation, GraphArena, SourceEdgeAbduction, SourceSymmetryWorkspace};
 use crate::Error;
+use crate::context::{CancelReason, Cancellation, Cancelled};
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
-use crate::limits::{CancelReason, Cancellation, WorkError, scoring::ScoringPoll};
+use crate::placement_cost::poll::ScoringPoll;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,18 +117,17 @@ fn evaluate(arena: &GraphArena, query: &Query) -> Result<Observation, Error> {
         }
         _ => return Err(Error::InvalidGraph),
     };
-    observed(result, polls.get())
+    Ok(observed(result, polls.get()))
 }
 
-fn observed(result: Result<f64, WorkError>, polls: usize) -> Result<Observation, Error> {
+fn observed(result: Result<f64, Cancelled>, polls: usize) -> Observation {
     let (value, status) = match result {
         Ok(value) => (value, "ok"),
-        Err(error) if error.into_layout_error() == Error::Cancelled => (0.0, "cancelled"),
-        Err(error) => return Err(error.into_layout_error()),
+        Err(_) => (0.0, "cancelled"),
     };
-    Ok(Observation {
+    Observation {
         value: format!("{:016x}", value.to_bits()),
         polls,
         status,
-    })
+    }
 }

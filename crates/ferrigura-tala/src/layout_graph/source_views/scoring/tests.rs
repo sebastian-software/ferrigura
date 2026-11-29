@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use crate::limits::{CancelReason, WorkErrorKind};
+use crate::context::CancelReason;
 
 use super::super::tests::arena;
 use super::*;
@@ -201,7 +201,7 @@ fn source_view_crossings_and_cached_routing_costs_match_pinned_go() {
                     }),
                 )
                 .unwrap_err();
-            assert_eq!(err.kind, WorkErrorKind::Cancelled(CancelReason::Cancelled));
+            assert_eq!(err.reason, CancelReason::Cancelled);
             assert_eq!(calls.get(), stop);
         }
         assert_eq!(
@@ -338,10 +338,7 @@ fn source_positioned_graph_edge_cost_matches_go_cold_cached_and_signal() {
             let error = arena
                 .source_edge_length(root, options, Cancellation::Poll(&cancel))
                 .unwrap_err();
-            assert_eq!(
-                error.kind,
-                WorkErrorKind::Cancelled(CancelReason::Cancelled)
-            );
+            assert_eq!(error.reason, CancelReason::Cancelled);
             assert_eq!(calls.get(), stop);
             assert!(arena.view(root).edge_length_cache.is_empty());
         }

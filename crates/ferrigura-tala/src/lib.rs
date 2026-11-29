@@ -16,6 +16,7 @@ pub mod balance;
 pub mod compound;
 #[cfg(test)]
 mod connected;
+mod context;
 #[doc(hidden)]
 pub mod flat;
 #[doc(hidden)]
@@ -44,6 +45,7 @@ pub mod normalize;
 pub mod ovg_seed;
 mod placement;
 mod placement_axes;
+mod placement_cost;
 mod positioned_routes;
 #[doc(hidden)]
 pub mod quality;
@@ -206,6 +208,12 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+impl Error {
+    fn from_cancellation(_: context::Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
 
 // Legacy operation probes have an independent, smaller inspection limit.
 const MAX_NODES: usize = 32;

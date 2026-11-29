@@ -63,7 +63,7 @@ impl GraphArena {
                 }
                 let previous_symmetry = self
                     .source_node_symmetry(node, None, cancellation)
-                    .map_err(WorkError::into_layout_error)?;
+                    .map_err(crate::Error::from_cancellation)?;
                 let incident = self.ordered_graph.nodes[node].incident_edges.clone();
                 for &edge in &incident {
                     let record = &self.ordered_graph.edges[edge];
@@ -96,7 +96,7 @@ impl GraphArena {
                         let hits = arena.dejitter_crossings(view, node)?;
                         let symmetry = arena
                             .source_node_symmetry(node, None, cancellation)
-                            .map_err(WorkError::into_layout_error)?;
+                            .map_err(crate::Error::from_cancellation)?;
                         Ok(
                             if hits > prior_hits
                                 || arena.dejitter_spill(node)?

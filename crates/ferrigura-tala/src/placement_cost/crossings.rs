@@ -4,9 +4,10 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use super::segments_cross;
+use super::poll::ScoringPoll;
 use crate::Point;
-use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
+use crate::context::{Cancellation, Cancelled};
+use crate::layout_graph::geometry::crossings::segments_cross;
 
 const MAX_RETAINED_ENTRIES: usize = 4096;
 
@@ -27,7 +28,7 @@ pub(crate) fn graph_edge_crossings(
     edges: impl IntoIterator<Item = Option<[usize; 2]>>,
     positioned: impl Fn(usize) -> Option<(usize, Point)>,
     cancellation: Cancellation<'_>,
-) -> Result<i64, WorkError> {
+) -> Result<i64, Cancelled> {
     CROSSING_SCRATCH.with(|scratch| match scratch.try_borrow_mut() {
         Ok(mut scratch) => scratch.count(edges, positioned, cancellation),
         Err(_) => GraphCrossingScratch::default().count(edges, positioned, cancellation),
@@ -49,7 +50,7 @@ impl GraphCrossingScratch {
         edges: impl IntoIterator<Item = Option<[usize; 2]>>,
         positioned: impl Fn(usize) -> Option<(usize, Point)>,
         cancellation: Cancellation<'_>,
-    ) -> Result<i64, WorkError> {
+    ) -> Result<i64, Cancelled> {
         let poll = ScoringPoll::new(cancellation)?;
         let lease = ScratchLease(self);
         for (index, endpoints) in edges.into_iter().enumerate() {
@@ -117,7 +118,7 @@ impl Drop for ScratchLease<'_> {
     }
 }
 
-fn count_group(group: &[PositionedEdge], poll: &ScoringPoll<'_>) -> Result<i64, WorkError> {
+fn count_group(group: &[PositionedEdge], poll: &ScoringPoll<'_>) -> Result<i64, Cancelled> {
     let mut count = 0;
     for (index, first) in group.iter().take(group.len().saturating_sub(1)).enumerate() {
         poll.at(index)?;

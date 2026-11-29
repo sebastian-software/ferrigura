@@ -7,7 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::thread::LocalKey;
 
 use super::{GraphArena, SourceEdgeAbduction, ViewId};
-use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
+use crate::context::{Cancellation, Cancelled};
+use crate::placement_cost::poll::ScoringPoll;
 
 mod pairs;
 #[cfg(any(test, feature = "oracle-probes"))]
@@ -161,7 +162,7 @@ impl SourceSymmetryWorkspace {
         request: &Evaluation<'_, '_>,
         node: usize,
         check_neighbors: bool,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let mut frame = self.buffers.frames.pop().unwrap_or_default();
         frame.clear(request.abductions.unwrap_or_default().len());
         let result = request.score(node, check_neighbors, &mut frame, self);
@@ -174,7 +175,7 @@ impl SourceSymmetryWorkspace {
         request: &Evaluation<'_, '_>,
         node: usize,
         check_neighbors: bool,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let memoized = !check_neighbors && self.memo_neighbors;
         if memoized && let Some(&score) = self.buffers.memo.get(&node) {
             return Ok(score);
@@ -200,7 +201,7 @@ impl GraphArena {
         node: usize,
         abductions: Option<&[SourceEdgeAbduction]>,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let poll = ScoringPoll::new(cancellation)?;
         SourceSymmetryWorkspace::new(false).evaluate(
             &Evaluation {
@@ -220,7 +221,7 @@ impl GraphArena {
         check_neighbors: bool,
         poll: &ScoringPoll<'_>,
         workspace: &mut SourceSymmetryWorkspace,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         workspace.evaluate_polled(
             &Evaluation {
                 arena: self,
@@ -237,7 +238,7 @@ impl GraphArena {
         nodes: &[usize],
         abductions: Option<&[SourceEdgeAbduction]>,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let poll = ScoringPoll::new(cancellation)?;
         let mut workspace = SourceSymmetryWorkspace::new(false);
         let mut sum = 0.0;
@@ -258,7 +259,7 @@ impl Evaluation<'_, '_> {
         check_neighbors: bool,
         frame: &mut Frame,
         workspace: &mut SourceSymmetryWorkspace,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let view = self.view(node);
         let mut score = 0.0;
         let is_container = self.arena.node_state[node].is_container;
@@ -337,7 +338,7 @@ impl Evaluation<'_, '_> {
         view: ViewId,
         frame: &mut Frame,
         threshold: usize,
-    ) -> Result<(), WorkError> {
+    ) -> Result<(), Cancelled> {
         if let Some(abductions) = self.abductions {
             for (index, edge) in abductions.iter().enumerate() {
                 self.poll.at(index)?;
@@ -386,7 +387,7 @@ impl Evaluation<'_, '_> {
         node: usize,
         adjacent: usize,
         used: &mut [bool],
-    ) -> Result<bool, WorkError> {
+    ) -> Result<bool, Cancelled> {
         for (index, edge) in self.abductions.unwrap_or_default().iter().enumerate() {
             self.poll.at(index)?;
             if edge.current_from == Some(node)
@@ -411,7 +412,7 @@ impl Evaluation<'_, '_> {
         adjacent: usize,
         view: ViewId,
         used: &mut [bool],
-    ) -> Result<usize, WorkError> {
+    ) -> Result<usize, Cancelled> {
         for (index, edge) in self.abductions.unwrap_or_default().iter().enumerate() {
             self.poll.at(index)?;
             if used[index]

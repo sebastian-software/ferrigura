@@ -3,8 +3,8 @@
 
 use super::super::source_mul_add;
 use super::{Evaluation, ViewId};
+use crate::context::Cancelled;
 use crate::layout_graph::geometry::{Bounds, interval_gap, segment_intersects_box};
-use crate::limits::WorkError;
 use crate::{Point, geometry::Box};
 
 impl Evaluation<'_, '_> {
@@ -14,7 +14,7 @@ impl Evaluation<'_, '_> {
         view: ViewId,
         neighbors: &[usize],
         matched: &mut [bool],
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         self.poll.check()?;
         if neighbors.len() < 2 {
             return Ok(0.0);
@@ -91,7 +91,7 @@ impl Evaluation<'_, '_> {
         nodes: [usize; 3],
         bodies: [Box; 3],
         rows: [&[usize]; 2],
-    ) -> Result<bool, WorkError> {
+    ) -> Result<bool, Cancelled> {
         let view = self.view(nodes[0]);
         let envelope = Envelope::new(bodies);
         let mut points = None;

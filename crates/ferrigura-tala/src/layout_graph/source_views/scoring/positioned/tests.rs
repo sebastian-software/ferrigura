@@ -6,8 +6,8 @@ use std::cell::Cell;
 use super::super::super::{EdgeEndpointLabels, tests::arena};
 use super::super::sizeless::tests::sized_input;
 use super::*;
+use crate::context::CancelReason;
 use crate::layout_graph::{Direction, Label};
-use crate::limits::{CancelReason, WorkErrorKind};
 use crate::node_shape::D2ShapeKind;
 
 pub(in crate::layout_graph::source_views::scoring) fn positioned_input(
@@ -181,10 +181,7 @@ fn source_positioned_node_terms_match_go_geometry_scores_and_polling() {
             };
             let err = graph.source_node_edge_length(node, options, Cancellation::Poll(&cancel));
             assert_eq!(checks.get(), stop, "case {case}/{node} checkpoint {stop}");
-            assert_eq!(
-                err.unwrap_err().kind,
-                WorkErrorKind::Cancelled(CancelReason::Cancelled)
-            );
+            assert_eq!(err.unwrap_err().reason, CancelReason::Cancelled);
         }
     }
     assert!(errors.is_empty(), "{}\n{}", errors.len(), errors.join("\n"));

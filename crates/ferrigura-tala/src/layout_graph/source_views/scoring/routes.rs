@@ -7,9 +7,10 @@ use crate::layout_graph::scratch::MAX_RETAINED_ENTRIES;
 
 use super::{GraphArena, ViewId, ancestry::ScoringAncestry, source_mul_add};
 use crate::Point;
+use crate::context::Cancelled;
 use crate::geometry::Box;
 use crate::layout_graph::geometry::{go_max, go_min, interval_gap, segment_intersects_box};
-use crate::limits::{WorkError, scoring::ScoringPoll};
+use crate::placement_cost::poll::ScoringPoll;
 
 const SIDE_EDGE_SPACING: f64 = 40.0;
 
@@ -138,7 +139,7 @@ impl EdgeRoute {
         endpoints: [Box; 2],
         poll: &ScoringPoll<'_>,
         scan: ObstructionScan<'_>,
-    ) -> Result<u8, WorkError> {
+    ) -> Result<u8, Cancelled> {
         let mut diagonal_blocks = [false; 2];
         let mut best_blocked = false;
         let mut alternate_blocked = self.alternatives.is_none();
@@ -329,7 +330,7 @@ impl ObstructionScratch {
         endpoints: [Box; 2],
         poll: &ScoringPoll<'_>,
         mut inspect: impl FnMut(Box) -> bool,
-    ) -> Result<(), WorkError> {
+    ) -> Result<(), Cancelled> {
         if self.edges.len() <= edge {
             self.edges.resize_with(edge + 1, SweepEntry::default);
         }
@@ -464,7 +465,7 @@ impl GraphArena {
         poll: &ScoringPoll<'_>,
         scratch: &mut ObstructionScratch,
         mut inspect: impl FnMut(Box) -> bool,
-    ) -> Result<(), WorkError> {
+    ) -> Result<(), Cancelled> {
         let envelope = obstruction_envelope(endpoints);
         let source = ObstructionScope::new(self, replacements, &mut scratch.keys);
         let ancestry = &mut scratch.ancestry;

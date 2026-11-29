@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use super::{SCORING_POLL_INTERVAL, ScoringPoll, poll_slice};
-use crate::limits::{CancelReason, Cancellation, WorkError, WorkErrorKind};
+use crate::context::{CancelReason, Cancellation, Cancelled};
 
 #[test]
 fn score_poll_observes_every_entry_loop_check_and_slice_point_without_signal() {
@@ -33,9 +33,9 @@ fn score_poll_samples_a_late_signal_within_one_stride_and_on_entry() {
         poll.check().unwrap();
     }
     cancelled.set(true);
-    let expected = WorkError {
+    let expected = Cancelled {
         location: "EdgeLength",
-        kind: WorkErrorKind::Cancelled(CancelReason::Cancelled),
+        reason: CancelReason::Cancelled,
     };
     let observed = (1..=SCORING_POLL_INTERVAL).find_map(|_| poll.check().err());
     assert_eq!(observed, Some(expected));

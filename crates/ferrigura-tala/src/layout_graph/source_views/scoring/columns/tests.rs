@@ -5,7 +5,7 @@ use std::cell::Cell;
 use super::super::super::tests::arena;
 use super::*;
 use crate::Point;
-use crate::limits::{CancelReason, WorkErrorKind};
+use crate::context::CancelReason;
 use crate::node_shape::D2ShapeKind;
 
 #[test]
@@ -39,10 +39,7 @@ fn source_column_crossing_cancels_at_original_inner_scan_checkpoint() {
     let error = graph
         .source_column_crossing_cost(0, None, Cancellation::Poll(&cancel))
         .unwrap_err();
-    assert_eq!(
-        error.kind,
-        WorkErrorKind::Cancelled(CancelReason::Cancelled)
-    );
+    assert_eq!(error.reason, CancelReason::Cancelled);
     assert_eq!(error.location, "EdgeLength");
     assert_eq!(checks.get(), 8);
     assert_eq!(
@@ -134,10 +131,7 @@ fn source_column_cost_and_concrete_ports_match_go() {
             let error = graph
                 .source_column_crossing_cost(0, moves, Cancellation::Poll(&cancel))
                 .unwrap_err();
-            assert_eq!(
-                error.kind,
-                WorkErrorKind::Cancelled(CancelReason::Cancelled)
-            );
+            assert_eq!(error.reason, CancelReason::Cancelled);
             assert_eq!(checks.get(), stop);
         }
 

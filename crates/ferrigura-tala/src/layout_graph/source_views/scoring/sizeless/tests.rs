@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use super::super::prepare::tests::setup;
 use super::*;
+use crate::context::CancelReason;
 use crate::layout_graph::Direction;
-use crate::limits::{CancelReason, WorkErrorKind};
 
 pub(in crate::layout_graph::source_views::scoring) fn sized_input(
     case: usize,
@@ -123,10 +123,7 @@ fn source_sizeless_scores_match_pinned_scores_cache_and_cancellation() {
                     Cancellation::Poll(&cancel),
                 )
                 .unwrap_err();
-            assert_eq!(
-                error.kind,
-                WorkErrorKind::Cancelled(CancelReason::Cancelled)
-            );
+            assert_eq!(error.reason, CancelReason::Cancelled);
             assert_eq!(count.get(), stop);
         }
 
@@ -175,10 +172,7 @@ fn source_sizeless_scores_match_pinned_scores_cache_and_cancellation() {
         let error = arena
             .source_sizeless_edge_length(root, options, Cancellation::Poll(&cancel))
             .unwrap_err();
-        assert_eq!(
-            error.kind,
-            WorkErrorKind::Cancelled(CancelReason::Cancelled)
-        );
+        assert_eq!(error.reason, CancelReason::Cancelled);
         assert_eq!(count.get(), initial_checks);
         assert!(arena.view(root).edge_length_cache.is_empty());
         assert_eq!(score(arena.view(root).routing_costs().crossing), crossing);

@@ -19,18 +19,20 @@ use super::transition::{
     Spacing, edge_gaps, end, loop_reservations, overlaps_at, start, within_overlap_prefilter,
 };
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_order_ranks};
+use crate::context::Cancellation;
 use crate::layout_graph::body_movement::{Movement, move_bodies, translate_body};
 use crate::layout_graph::geometry::LoopExtents;
 use crate::layout_graph::{
     Component, Direction, LayoutGraph, OwnerViews, Ownership,
-    geometry::crossings::graph::graph_edge_crossings, pilot::OrientationTrial,
-    pilot::compound_child_fit_shift, pilot::compound_frame_inside, pilot::wrap_compound_frame,
+    pilot::{
+        OrientationTrial, compound_child_fit_shift, compound_frame_inside, wrap_compound_frame,
+    },
     tree_preprocess::TreePreprocess,
 };
-use crate::limits::{Cancellation, scoring::ScoringPoll};
 use crate::placement::repack::{
     PackFrame, PackScope, repack_compound_scope, repack_flat_components,
 };
+use crate::placement_cost::{crossings::graph_edge_crossings, poll::ScoringPoll};
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, Point, valid_dimension};
 
 mod axis;
@@ -1450,7 +1452,7 @@ impl EdgeCost {
         }
         let column_crossing = self
             .table_column_crossing(node, nodes, cancellation)
-            .map_err(crate::limits::WorkError::into_layout_error)?;
+            .map_err(crate::Error::from_cancellation)?;
         let symmetry = self.symmetry_for_graph_score(
             node,
             nodes,

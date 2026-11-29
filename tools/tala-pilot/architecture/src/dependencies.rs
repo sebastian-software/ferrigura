@@ -80,13 +80,18 @@ fn forbidden(from: Package, target: Target) -> bool {
     if target == Own(PlacementCost) {
         return from != Placement;
     }
+    if from == Context {
+        // Equivalent of Go's standard context package. This Rust leaf has
+        // no dependency on graph operators or work budgets.
+        return target != Target::Language;
+    }
     if from == PlacementCost {
         return !matches!(
             target,
             Target::Language
                 | Target::Sort
                 | Target::TypedPool
-                | Own(LayoutGraph | Geometry | Invariant)
+                | Own(Context | LayoutGraph | Geometry | Invariant)
         );
     }
     if matches!(from, NodeShape | LabelGeom) {
@@ -312,6 +317,23 @@ mod tests {
         assert!(!forbidden(Package::PlacementCost, Target::Language));
         assert!(!forbidden(Package::PlacementCost, Target::Sort));
         assert!(!forbidden(Package::PlacementCost, Target::TypedPool));
+        assert!(!forbidden(
+            Package::PlacementCost,
+            Target::Package(Package::Context)
+        ));
+        assert!(forbidden(
+            Package::PlacementCost,
+            Target::Package(Package::Utility)
+        ));
+        assert!(forbidden(
+            Package::Context,
+            Target::Package(Package::Utility)
+        ));
+        assert!(forbidden(
+            Package::Context,
+            Target::Package(Package::LayoutGraph)
+        ));
+        assert!(!forbidden(Package::Context, Target::Language));
     }
 
     #[test]

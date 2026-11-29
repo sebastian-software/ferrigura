@@ -3,7 +3,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
 use std::sync::Arc;
 
 use super::*;
-use crate::limits::{CancelReason, WorkErrorKind};
+use crate::context::CancelReason;
 
 const fn point(x: f64, y: f64) -> Point {
     Point { x, y }
@@ -43,13 +43,10 @@ fn cancel_on_poll(calls: &Cell<usize>, cancel_at: usize) -> impl Fn() -> Option<
     }
 }
 
-fn assert_cancelled(result: Result<i64, WorkError>) {
+fn assert_cancelled(result: Result<i64, Cancelled>) {
     assert_eq!(result.unwrap_or(0), 0);
     let error = result.unwrap_err();
-    assert_eq!(
-        error.kind,
-        WorkErrorKind::Cancelled(CancelReason::Cancelled)
-    );
+    assert_eq!(error.reason, CancelReason::Cancelled);
     assert_eq!(error.to_string(), "EdgeLength: context canceled");
 }
 

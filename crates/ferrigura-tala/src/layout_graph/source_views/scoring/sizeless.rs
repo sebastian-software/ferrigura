@@ -4,9 +4,10 @@
 use super::super::overlap::{Facing, box_orientation, facing_compass};
 use super::{GraphArena, SourceEdgeLengthOptions, routes::box_distance, source_mul_add};
 use crate::Point;
+use crate::context::{Cancellation, Cancelled};
 use crate::geometry::Box;
 use crate::layout_graph::geometry::{go_max, go_min};
-use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
+use crate::placement_cost::poll::ScoringPoll;
 
 impl GraphArena {
     pub(crate) fn source_sizeless_nodes_edge_length(
@@ -14,7 +15,7 @@ impl GraphArena {
         nodes: &[usize],
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         debug_assert!(!options.include_node_sizes);
         let poll = ScoringPoll::new(cancellation)?;
         let mut total = 0.0;
@@ -31,7 +32,7 @@ impl GraphArena {
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let scratch = self.source_prepare_node_score(node, options, poll)?;
         let setup = &scratch.prepared;
         let mut total = 0.0;

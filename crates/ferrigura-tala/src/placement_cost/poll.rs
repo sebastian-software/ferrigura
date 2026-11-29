@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use super::{Cancellation, WorkError, WorkErrorKind};
+use crate::context::{Cancellation, Cancelled};
 
 pub(crate) const SCORING_POLL_INTERVAL: usize = 64;
 pub(crate) const EDGE_LENGTH_CHUNK_NODES: usize = 8;
@@ -37,7 +37,7 @@ pub(crate) struct ScoringPoll<'a> {
 }
 
 impl<'a> ScoringPoll<'a> {
-    pub(crate) fn new(cancellation: Cancellation<'a>) -> Result<Self, WorkError> {
+    pub(crate) fn new(cancellation: Cancellation<'a>) -> Result<Self, Cancelled> {
         let poll = Self::deferred(cancellation);
         poll.entry()?;
         Ok(poll)
@@ -51,7 +51,7 @@ impl<'a> ScoringPoll<'a> {
         }
     }
 
-    pub(crate) fn entry(&self) -> Result<(), WorkError> {
+    pub(crate) fn entry(&self) -> Result<(), Cancelled> {
         let point = self.step();
         if let Some(sampled_at) = &self.sampled_at {
             sampled_at.set(point);
@@ -59,14 +59,14 @@ impl<'a> ScoringPoll<'a> {
         self.sample()
     }
 
-    pub(crate) fn at(&self, iteration: usize) -> Result<(), WorkError> {
+    pub(crate) fn at(&self, iteration: usize) -> Result<(), Cancelled> {
         if iteration.is_multiple_of(SCORING_POLL_INTERVAL) {
             return self.check();
         }
         Ok(())
     }
 
-    pub(crate) fn check(&self) -> Result<(), WorkError> {
+    pub(crate) fn check(&self) -> Result<(), Cancelled> {
         let point = self.step();
         if let Some(sampled_at) = &self.sampled_at {
             if point.wrapping_sub(sampled_at.get()) < SCORING_POLL_INTERVAL {
@@ -87,11 +87,11 @@ impl<'a> ScoringPoll<'a> {
         point
     }
 
-    fn sample(&self) -> Result<(), WorkError> {
+    fn sample(&self) -> Result<(), Cancelled> {
         self.cancellation.reason().map_or(Ok(()), |reason| {
-            Err(WorkError {
+            Err(Cancelled {
                 location: "EdgeLength",
-                kind: WorkErrorKind::Cancelled(reason),
+                reason,
             })
         })
     }

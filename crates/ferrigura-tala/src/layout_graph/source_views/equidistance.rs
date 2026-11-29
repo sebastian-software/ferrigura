@@ -183,7 +183,7 @@ impl GraphArena {
         }
         let original = self
             .source_edge_length(view, SourceEdgeLengthOptions::POSITIONED, cancellation)
-            .map_err(WorkError::into_layout_error)?;
+            .map_err(crate::Error::from_cancellation)?;
         let mut transaction = self.begin_placement_transaction(
             view,
             PlacementTransactionOptions {
@@ -268,7 +268,7 @@ impl GraphArena {
         }
         let length = self
             .source_edge_length(view, SourceEdgeLengthOptions::POSITIONED, cancellation)
-            .map_err(WorkError::into_layout_error);
+            .map_err(crate::Error::from_cancellation);
         transaction.rollback(self);
         let length = length?;
         Ok(

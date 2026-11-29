@@ -4,13 +4,13 @@
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::{
-    Cancellation, GraphArena, ScoringPoll, SourceEdgeLengthOptions, SourceSymmetryWorkspace,
-    ViewId, WorkError,
+    Cancellation, Cancelled, GraphArena, ScoringPoll, SourceEdgeLengthOptions,
+    SourceSymmetryWorkspace, ViewId,
 };
 
 #[cfg(not(target_family = "wasm"))]
-use crate::limits::scoring::edge_length_helper_count;
-use crate::limits::scoring::{EDGE_LENGTH_WORKER_PANIC, edge_length_worker_count};
+use crate::placement_cost::poll::edge_length_helper_count;
+use crate::placement_cost::poll::{EDGE_LENGTH_WORKER_PANIC, edge_length_worker_count};
 
 pub(super) fn available_processors() -> usize {
     #[cfg(not(target_family = "wasm"))]
@@ -58,7 +58,7 @@ impl<'a> NodeTerms<'a> {
         processors: usize,
         cancellation: Cancellation<'_>,
         poll: &ScoringPoll<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         #[cfg(not(target_family = "wasm"))]
         let helpers = edge_length_helper_count(self.nodes.len(), self.edge_count, processors);
         #[cfg(not(target_family = "wasm"))]
@@ -87,7 +87,7 @@ impl<'a> NodeTerms<'a> {
         cancellation: Cancellation<'_>,
         poll: &ScoringPoll<'_>,
         symmetry: &mut SourceSymmetryWorkspace,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let mut value = self
             .arena
             .source_node_edge_length(node, self.options, cancellation)?;

@@ -4,8 +4,8 @@
 use std::cell::Cell;
 
 use super::EdgeCost;
+use crate::context::{CancelReason, Cancellation, Cancelled};
 use crate::layout_graph::source_views::table_ports::{ColumnAbduction, ColumnConnection};
-use crate::limits::{CancelReason, Cancellation, WorkError, WorkErrorKind};
 use crate::node_shape::PortShape;
 use crate::{Edge, Graph, Node, NodeGeometry, Point};
 
@@ -24,9 +24,9 @@ fn table_column_cost_cancels_during_the_crossing_pair_scan() {
     };
     assert_eq!(
         scorer.table_column_crossing(0, &geometry, Cancellation::Poll(&cancel)),
-        Err(WorkError {
+        Err(Cancelled {
             location: "EdgeLength",
-            kind: WorkErrorKind::Cancelled(CancelReason::Cancelled),
+            reason: CancelReason::Cancelled,
         })
     );
     assert_eq!(polls.get(), 8);

@@ -11,7 +11,8 @@ use super::{
     cell_size, graph_with_bodies, large_edge_length_graph,
 };
 use crate::Error;
-use crate::limits::{CancelReason, scoring::ScoringPoll};
+use crate::context::CancelReason;
+use crate::placement_cost::poll::ScoringPoll;
 use crate::sizeless::refinement::GraphScoreOptions;
 use crate::sizeless::refinement::session::workers::{WORKER_INVARIANT_FAILURE, helper_count};
 use crate::sizeless::sized_cost::ScoringChecks;

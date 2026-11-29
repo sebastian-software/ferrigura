@@ -81,7 +81,7 @@ fn run(input: SourceSizedPassInput) -> Result<Receipt, Error> {
                 crate::layout_graph::source_views::scoring::SourceEdgeLengthOptions::POSITIONED,
                 Cancellation::None,
             )
-            .map_err(crate::limits::WorkError::into_layout_error)?;
+            .map_err(crate::Error::from_cancellation)?;
     }
     let (cache_key, cache_value) = cache_entry(input.warm);
     arena

@@ -5,11 +5,12 @@ use serde::{Deserialize, Serialize};
 use super::super::prepare::PreparedNodeScore;
 use super::super::{GraphArena, SourceEdgeLengthOptions};
 use crate::Error;
+use crate::context::Cancellation;
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 use crate::layout_graph::source_views::{
     ClusterId, HerdId, SequenceEdgeFacts, SequenceId, SourceEdgeAbduction,
 };
-use crate::limits::{Cancellation, scoring::ScoringPoll};
+use crate::placement_cost::poll::ScoringPoll;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -89,10 +90,10 @@ fn observe(input: &SourceFlowScenario) -> Result<Observation, Error> {
         penalize_direction: false,
         ..SourceEdgeLengthOptions::POSITIONED
     };
-    let poll = ScoringPoll::new(Cancellation::None).map_err(|error| error.into_layout_error())?;
+    let poll = ScoringPoll::new(Cancellation::None).map_err(crate::Error::from_cancellation)?;
     let mut scratch = arena
         .source_prepare_node_score(input.pivot, options, &poll)
-        .map_err(|error| error.into_layout_error())?;
+        .map_err(crate::Error::from_cancellation)?;
     let prepared = &mut scratch.prepared;
     if let Some(replacements) = &input.neighbors {
         if replacements.len() != prepared.edges.len() {

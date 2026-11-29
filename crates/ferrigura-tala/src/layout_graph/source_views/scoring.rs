@@ -5,11 +5,10 @@ use crate::geometry::source_mul_add;
 
 use super::{GraphArena, SourceEdgeAbduction, ViewId};
 use crate::Point;
-use crate::layout_graph::geometry::{
-    crossings::graph::graph_edge_crossings, go_max, go_min, interval_gap,
-};
+use crate::context::{Cancellation, Cancelled};
+use crate::layout_graph::geometry::{go_max, go_min, interval_gap};
 use crate::layout_graph::scoring_hash::StateHash;
-use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
+use crate::placement_cost::{crossings::graph_edge_crossings, poll::ScoringPoll};
 
 mod ancestry;
 mod columns;
@@ -70,7 +69,7 @@ impl GraphArena {
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let poll = ScoringPoll::new(cancellation)?;
         self.source_node_edge_length_polled(node, options, &poll)
     }
@@ -80,7 +79,7 @@ impl GraphArena {
         nodes: &[usize],
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         if !options.include_node_sizes {
             return self.source_sizeless_nodes_edge_length(nodes, options, cancellation);
         }
@@ -92,7 +91,7 @@ impl GraphArena {
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         if options.include_node_sizes {
             self.source_positioned_node_edge_length(node, options, poll)
         } else {
@@ -105,7 +104,7 @@ impl GraphArena {
         view: ViewId,
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         self.source_edge_length_with_processors(
             view,
             options,
@@ -120,7 +119,7 @@ impl GraphArena {
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
         processors: usize,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let poll = ScoringPoll::new(cancellation)?;
         let key = self.source_edge_length_state(view, options);
         if key != 0
@@ -145,7 +144,7 @@ impl GraphArena {
         node: usize,
         cell_size: f64,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let options = SourceEdgeLengthOptions::POSITIONED;
         let value = self.source_node_edge_length(node, options, cancellation)?;
         let columns = self.source_column_crossing_cost(node, None, cancellation)?;
@@ -174,7 +173,7 @@ impl GraphArena {
         view: ViewId,
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         debug_assert!(!options.include_node_sizes);
         self.source_edge_length(view, options, cancellation)
     }
@@ -183,7 +182,7 @@ impl GraphArena {
         &self,
         view: ViewId,
         cancellation: Cancellation<'_>,
-    ) -> Result<i64, WorkError> {
+    ) -> Result<i64, Cancelled> {
         graph_edge_crossings(
             self.view(view).edges.iter().map(|&slot| {
                 let edge = &self.ordered_graph.edges[slot];
@@ -291,7 +290,7 @@ impl GraphArena {
         &self,
         view: ViewId,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let poll = ScoringPoll::new(cancellation)?;
         let count = self.view(view).nodes.len();
         let mut total = 0.0;

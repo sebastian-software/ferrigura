@@ -5,8 +5,8 @@ use std::cell::Cell;
 
 use super::*;
 use crate::Point;
+use crate::context::CancelReason;
 use crate::layout_graph::source_views::tests::arena;
-use crate::limits::{CancelReason, WorkErrorKind};
 
 fn set_body(arena: &mut GraphArena, slot: usize, [x, y, width, height]: [f64; 4]) {
     arena.node_state[slot].top_left = Some(Point { x, y });
@@ -87,7 +87,7 @@ fn native_pair_scan_observes_cancellation_before_any_pair_is_published() {
     let mut matched = vec![false; 130];
     assert!(
         matches!(request.pair_score(0,view,&neighbors,&mut matched),Err(error)
-        if error.kind == WorkErrorKind::Cancelled(CancelReason::Cancelled))
+        if error.reason == CancelReason::Cancelled)
     );
     assert_eq!(polls.get(), 3);
     assert!(matched.iter().all(|matched| !matched));

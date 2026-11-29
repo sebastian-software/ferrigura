@@ -290,7 +290,7 @@ impl Reduction<'_, '_> {
                 },
                 self.cancellation,
             )
-            .map_err(WorkError::into_layout_error)
+            .map_err(crate::Error::from_cancellation)
     }
 
     #[expect(

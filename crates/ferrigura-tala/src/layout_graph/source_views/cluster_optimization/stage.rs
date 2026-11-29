@@ -189,7 +189,7 @@ impl GraphArena {
         tests::observe_before_edge_length(self, cluster);
         let mut best = self
             .source_edge_length(owner, SourceEdgeLengthOptions::POSITIONED, cancellation)
-            .map_err(WorkError::into_layout_error)?;
+            .map_err(crate::Error::from_cancellation)?;
         #[cfg(test)]
         tests::observe_after_edge_length(self, owner);
         let mut alignment = None;
@@ -203,7 +203,7 @@ impl GraphArena {
             if trial == PlacementCandidate::Accepted {
                 let length = self
                     .source_edge_length(owner, SourceEdgeLengthOptions::POSITIONED, cancellation)
-                    .map_err(WorkError::into_layout_error);
+                    .map_err(crate::Error::from_cancellation);
                 transaction.rollback(self);
                 let length = length?;
                 if (length - best).abs() >= 0.0001 && length < best {

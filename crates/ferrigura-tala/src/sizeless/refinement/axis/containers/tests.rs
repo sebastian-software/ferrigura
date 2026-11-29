@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use super::{ContainerScope, container_alignment_cost};
 use crate::NodeGeometry;
-use crate::limits::{CancelReason, Cancellation, WorkError, WorkErrorKind};
+use crate::context::{CancelReason, Cancellation, Cancelled};
 
 #[test]
 fn container_alignment_cancellation_at_pair_entry_publishes_no_score() {
@@ -38,9 +38,9 @@ fn container_alignment_cancellation_at_pair_entry_publishes_no_score() {
     );
     assert_eq!(
         result,
-        Err(WorkError {
+        Err(Cancelled {
             location: "EdgeLength",
-            kind: WorkErrorKind::Cancelled(CancelReason::Cancelled),
+            reason: CancelReason::Cancelled,
         })
     );
     assert_eq!(checks.get(), 3);

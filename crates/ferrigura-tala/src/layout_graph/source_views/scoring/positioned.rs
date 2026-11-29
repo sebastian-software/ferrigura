@@ -10,13 +10,14 @@ use super::{
     source_mul_add,
 };
 use crate::Point;
+use crate::context::{Cancellation, Cancelled};
 use crate::geometry::Box;
 use crate::geometry::placement_precision_compare as precision_compare;
 use crate::layout_graph::Arrangement;
 use crate::layout_graph::HerdSide;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::layout_graph::scratch::ScratchLease;
-use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
+use crate::placement_cost::poll::ScoringPoll;
 use std::cmp::Ordering;
 
 #[cfg(any(test, feature = "oracle-probes"))]
@@ -48,7 +49,7 @@ impl<'a> PositionedScoreSweep<'a> {
         arena: &mut GraphArena,
         cancellation: Cancellation<'_>,
         bound: Option<[f64; 2]>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let signaled = matches!(cancellation, Cancellation::Signal(_));
         let bound = bound.filter(|&[_, ceiling]| {
             signaled
@@ -82,7 +83,7 @@ impl GraphArena {
         nodes: &[usize],
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         debug_assert!(options.include_node_sizes);
         let poll = ScoringPoll::new(cancellation)?;
         let mut total = 0.0;
@@ -99,7 +100,7 @@ impl GraphArena {
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let mut setup = self.source_prepare_node_score(node, options, poll)?;
         self.evaluate_source_positioned_edge_length(node, options, poll, &mut setup, None, false)
     }
@@ -141,7 +142,7 @@ impl GraphArena {
         scratch: &mut EdgeScratch,
         bound: Option<[f64; 2]>,
         sweep: bool,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let EdgeScratch {
             prepared: setup,
             obstructions,
@@ -444,7 +445,7 @@ impl GraphArena {
         direction: i8,
         poll: &ScoringPoll<'_>,
         distance: &mut f64,
-    ) -> Result<(), WorkError> {
+    ) -> Result<(), Cancelled> {
         let edge = &self.ordered_graph.edges[edge_slot];
         let columns = self.edge_columns[&edge_slot];
         let column = columns[usize::from(edge.from == node)].expect("both endpoints have columns");

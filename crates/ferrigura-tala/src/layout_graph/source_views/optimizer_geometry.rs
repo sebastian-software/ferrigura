@@ -69,6 +69,12 @@ impl From<OptimizationError> for GuardedOptimizerError {
     }
 }
 
+impl From<crate::context::Cancelled> for GuardedOptimizerError {
+    fn from(cancelled: crate::context::Cancelled) -> Self {
+        Self::from(WorkError::from_cancellation(cancelled))
+    }
+}
+
 impl From<WorkError> for GuardedOptimizerError {
     fn from(error: WorkError) -> Self {
         Self::Scoring(error)

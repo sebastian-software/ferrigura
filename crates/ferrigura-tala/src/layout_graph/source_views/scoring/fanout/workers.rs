@@ -8,14 +8,13 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::thread;
 use std::time::Duration;
 
-use crate::limits::{CancelReason, WorkErrorKind, scoring::EDGE_LENGTH_CHUNK_NODES as CHUNK_NODES};
+use crate::context::{CancelReason, Cancelled};
+use crate::placement_cost::poll::EDGE_LENGTH_CHUNK_NODES as CHUNK_NODES;
 
-use super::{
-    Cancellation, NodeTerms, ScoringPoll, WorkError, symmetry_workspace, worker_invariant_failure,
-};
+use super::{Cancellation, NodeTerms, ScoringPoll, symmetry_workspace, worker_invariant_failure};
 
 enum ChunkResult {
-    Scored(Result<[f64; CHUNK_NODES], WorkError>),
+    Scored(Result<[f64; CHUNK_NODES], Cancelled>),
     Panicked,
 }
 
@@ -30,7 +29,7 @@ impl NodeTerms<'_> {
         &self,
         helpers: usize,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let batch = Batch {
             terms: self,
             results: (0..self.nodes.len().div_ceil(CHUNK_NODES))
@@ -81,9 +80,9 @@ impl NodeTerms<'_> {
         });
         let total = batch.total()?;
         if let Some(reason) = signal.get().copied() {
-            return Err(WorkError {
+            return Err(Cancelled {
                 location: "EdgeLength",
-                kind: WorkErrorKind::Cancelled(reason),
+                reason,
             });
         }
         Ok(total)
@@ -130,7 +129,7 @@ impl Batch<'_> {
         }
     }
 
-    fn total(self) -> Result<f64, WorkError> {
+    fn total(self) -> Result<f64, Cancelled> {
         if self
             .results
             .iter()

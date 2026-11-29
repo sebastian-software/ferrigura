@@ -5,11 +5,11 @@ use std::{cell::Cell, collections::HashMap, sync::Arc};
 use serde::{Deserialize, Serialize};
 
 use super::{GraphArena, PositionedScoreSweep, SourceEdgeLengthOptions};
+use crate::context::{CancelReason, Cancellation, Cancelled};
 use crate::layout_graph::{
     HerdSide, LayoutGraph,
     source_views::{HerdAssignment, HerdId, HerdOrientation, SourceEdgeAbduction},
 };
-use crate::limits::{CancelReason, Cancellation, WorkError};
 use crate::{Error, Point};
 
 #[derive(Deserialize)]
@@ -132,11 +132,11 @@ fn observe(input: SourceScoreSweepInput) -> Result<Vec<Vec<Row>>, Error> {
             };
             let value = scorer
                 .score(&mut arena, cancellation, None)
-                .map_err(WorkError::into_layout_error)?;
+                .map_err(crate::Error::from_cancellation)?;
             let sweep_polls = polls.replace(0);
             let plain = arena
                 .source_node_edge_length(node, options, cancellation)
-                .map_err(WorkError::into_layout_error)?;
+                .map_err(crate::Error::from_cancellation)?;
             assert_eq!(
                 value.to_bits(),
                 plain.to_bits(),

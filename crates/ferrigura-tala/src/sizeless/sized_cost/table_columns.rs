@@ -5,8 +5,9 @@ use std::collections::HashMap;
 
 use super::EdgeCost;
 use crate::NodeGeometry;
-use crate::layout_graph::count_segment_crossings;
-use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
+use crate::context::{Cancellation, Cancelled};
+use crate::layout_graph::geometry::crossings::count_segment_crossings_context;
+use crate::placement_cost::poll::ScoringPoll;
 
 #[cfg(test)]
 mod tests;
@@ -20,7 +21,7 @@ impl EdgeCost {
         node: usize,
         positions: &[NodeGeometry],
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let poll = ScoringPoll::new(cancellation)?;
         let tables = &self.table_ports;
         if !tables.is_table(node) {
@@ -44,7 +45,7 @@ impl EdgeCost {
                 segments.push(segment);
             }
         }
-        let count = count_segment_crossings(&segments, cancellation)?;
+        let count = count_segment_crossings_context(&segments, cancellation)?;
         // The count is bounded by the number of pairs of prepared graph edges.
         #[allow(clippy::cast_precision_loss)]
         Ok(CROSSING_COST_WEIGHT * count as f64 * self.cell_size)

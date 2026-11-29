@@ -3,9 +3,9 @@
 
 use std::cell::Cell;
 
-use super::{Cancellation, SourceEdgeLengthOptions, WorkError};
+use super::{Cancellation, Cancelled, SourceEdgeLengthOptions};
+use crate::context::CancelReason;
 use crate::layout_graph::source_views::tests::arena;
-use crate::limits::{CancelReason, WorkErrorKind};
 
 #[test]
 fn source_node_edge_length_cancels_when_the_incidence_scan_begins() {
@@ -23,9 +23,9 @@ fn source_node_edge_length_cancels_when_the_incidence_scan_begins() {
         calls.set(calls_before + 1);
         (calls_before >= 3).then_some(CancelReason::Cancelled)
     };
-    let expected = WorkError {
+    let expected = Cancelled {
         location: "EdgeLength",
-        kind: WorkErrorKind::Cancelled(CancelReason::Cancelled),
+        reason: CancelReason::Cancelled,
     };
     let got = arena
         .source_node_edge_length(0, options, Cancellation::Poll(&cancel))
@@ -115,11 +115,7 @@ fn source_scoring_entry_points_reject_preexisting_signal_cancellation() {
     for (name, outcome) in outcomes {
         let error = outcome.unwrap_err();
         assert_eq!(error.location, "EdgeLength", "{name}");
-        assert_eq!(
-            error.kind,
-            WorkErrorKind::Cancelled(CancelReason::Cancelled),
-            "{name}"
-        );
+        assert_eq!(error.reason, CancelReason::Cancelled, "{name}");
         println!(
             "TALA_SOURCE_SCORING_CANCELED_ENTRY {}",
             serde_json::json!([name, error.location, "canceled"])

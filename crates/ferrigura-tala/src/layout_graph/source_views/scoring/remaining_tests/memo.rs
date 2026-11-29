@@ -5,7 +5,7 @@ use super::super::{GraphArena, SourceEdgeAbduction};
 use super::{Cancellation, SourceEdgeLengthOptions, arena};
 use crate::Point;
 use crate::layout_graph::Label;
-use crate::limits::scoring::edge_length_helper_count;
+use crate::placement_cost::poll::edge_length_helper_count;
 
 #[derive(Clone, Copy)]
 struct Body {
@@ -274,7 +274,7 @@ fn source_edge_length_worker_signal_is_sampled_on_its_origin_only() {
     use std::cell::Cell;
     use std::thread;
 
-    use crate::limits::{CancelReason, WorkErrorKind};
+    use crate::context::CancelReason;
 
     let graph = large_edge_length_fixture();
     let root = graph.root();
@@ -289,10 +289,7 @@ fn source_edge_length_worker_signal_is_sampled_on_its_origin_only() {
     let rejected = graph
         .source_edge_length_with_processors(root, options, Cancellation::Signal(&signal), 8)
         .unwrap_err();
-    assert_eq!(
-        rejected.kind,
-        WorkErrorKind::Cancelled(CancelReason::DeadlineExceeded)
-    );
+    assert_eq!(rejected.reason, CancelReason::DeadlineExceeded);
     assert!(graph.view(root).edge_length_cache.is_empty());
     let recovered = graph
         .source_edge_length_with_processors(root, options, Cancellation::None, 8)

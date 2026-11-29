@@ -7,11 +7,9 @@ use std::collections::HashMap;
 use std::thread::LocalKey;
 
 use super::{GraphArena, SourceEdgeAbduction, SourceEdgeLengthOptions, routes::ObstructionScratch};
+use crate::context::Cancelled;
 use crate::layout_graph::{Arrangement, Direction, LayoutEdge};
-use crate::limits::{
-    WorkError,
-    scoring::{ScoringPoll, poll_slice},
-};
+use crate::placement_cost::poll::{ScoringPoll, poll_slice};
 
 const MAX_LINEAR_LABELED_EDGES: usize = 64;
 
@@ -78,7 +76,7 @@ impl GraphArena {
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
-    ) -> Result<ScratchLease<EdgeScratch>, WorkError> {
+    ) -> Result<ScratchLease<EdgeScratch>, Cancelled> {
         let mut scratch = ScratchLease::new();
         let EdgeScratch {
             prepared,
@@ -220,7 +218,7 @@ fn resolve_abduction(
     used: &mut [bool],
     [node, adjacent]: [usize; 2],
     poll: &ScoringPoll<'_>,
-) -> Result<[usize; 2], WorkError> {
+) -> Result<[usize; 2], Cancelled> {
     for (index, record) in abductions.iter().enumerate() {
         poll.at(index)?;
         if used[index] {
@@ -249,7 +247,7 @@ fn preferred_labeled_direction(
     node: usize,
     edges: &[PreparedIncident],
     poll: &ScoringPoll<'_>,
-) -> Result<Option<(i8, f64)>, WorkError> {
+) -> Result<Option<(i8, f64)>, Cancelled> {
     let mut counts = HashMap::<_, (usize, usize)>::new();
     let mut last = None;
     for (index, incident) in edges.iter().enumerate() {

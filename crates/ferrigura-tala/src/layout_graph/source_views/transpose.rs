@@ -69,11 +69,11 @@ impl GraphArena {
         if request.edge_abductions.is_none() {
             return self
                 .source_edge_length(request.view, options, cancellation)
-                .map_err(WorkError::into_layout_error);
+                .map_err(crate::Error::from_cancellation);
         }
         let mut sum = self
             .source_node_edge_length(node, options, cancellation)
-            .map_err(WorkError::into_layout_error)?;
+            .map_err(crate::Error::from_cancellation)?;
         let incident = self.ordered_graph.nodes[node].incident_edges.clone();
         for slot in incident {
             let edge = &self.ordered_graph.edges[slot];
@@ -84,7 +84,7 @@ impl GraphArena {
             };
             sum += self
                 .source_node_edge_length(adjacent, options, cancellation)
-                .map_err(WorkError::into_layout_error)?;
+                .map_err(crate::Error::from_cancellation)?;
         }
         Ok(sum)
     }

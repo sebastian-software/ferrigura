@@ -6,8 +6,8 @@ use std::sync::LazyLock;
 
 use super::super::super::{ClusterId, ClusterView, tests::arena};
 use super::*;
+use crate::context::{CancelReason, Cancellation};
 use crate::layout_graph::Label;
-use crate::limits::{CancelReason, Cancellation, WorkErrorKind};
 use crate::node_shape::D2ShapeKind;
 
 static ABDS: LazyLock<[SourceEdgeAbduction; 5]> = LazyLock::new(|| {
@@ -181,7 +181,7 @@ fn source_preparation_matches_ordered_go_endpoints_labels_direction_and_polling(
             let Err(err) = graph.source_prepare_node_score(node, options, &poll) else {
                 panic!("source preparation passed cancellation checkpoint {stop}")
             };
-            assert_eq!(err.kind, WorkErrorKind::Cancelled(CancelReason::Cancelled));
+            assert_eq!(err.reason, CancelReason::Cancelled);
             assert_eq!(count.get(), stop, "case {case}");
         }
     }

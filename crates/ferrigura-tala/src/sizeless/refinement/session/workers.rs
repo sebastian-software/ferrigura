@@ -8,10 +8,10 @@ use std::thread;
 use super::super::Work;
 use crate::Error;
 
-use crate::limits::scoring::{
+use crate::placement_cost::poll::{
     EDGE_LENGTH_CHUNK_NODES as NODES_PER_CHUNK, edge_length_worker_count as worker_count,
 };
-pub(in crate::sizeless::refinement) use crate::limits::scoring::{
+pub(in crate::sizeless::refinement) use crate::placement_cost::poll::{
     EDGE_LENGTH_WORKER_PANIC as WORKER_INVARIANT_FAILURE, edge_length_helper_count as helper_count,
 };
 

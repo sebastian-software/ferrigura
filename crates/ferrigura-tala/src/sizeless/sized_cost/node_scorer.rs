@@ -5,7 +5,7 @@ use std::cell::Cell;
 
 use super::frames::Body;
 use super::{Bounds, DIRECTION_DELTA_FACTOR, EdgeCost, IncidentEdge, Work, opposite};
-use crate::limits::scoring::{SCORING_POLL_INTERVAL, poll_slice};
+use crate::placement_cost::poll::{SCORING_POLL_INTERVAL, poll_slice};
 use crate::{Error, NodeGeometry, Point};
 
 #[cfg(test)]

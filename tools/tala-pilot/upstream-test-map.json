@@ -2342,22 +2342,22 @@
     "sizeless::refinement::session::tests::checked::workers::eligible_inline_worker_panics_preserve_only_the_source_invariant_marker"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsCanceledDuringGroupingReleasesScratch": [
-    "layout_graph::geometry::crossings::graph::tests::cancelling_graph_crossing_grouping_releases_scratch_for_the_next_graph"
+    "placement_cost::crossings::tests::cancelling_graph_crossing_grouping_releases_scratch_for_the_next_graph"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsCanceledDuringPairScan": [
-    "layout_graph::geometry::crossings::graph::tests::graph_crossing_poll_cancels_during_the_pair_scan"
+    "placement_cost::crossings::tests::graph_crossing_poll_cancels_during_the_pair_scan"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsConcurrentScratch": [
-    "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_is_independent_across_concurrent_evaluations"
+    "placement_cost::crossings::tests::graph_crossing_scratch_is_independent_across_concurrent_evaluations"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsEmptyGraphChecksFinalCancellation": [
-    "layout_graph::geometry::crossings::graph::tests::empty_graph_crossing_count_checks_final_cancellation"
+    "placement_cost::crossings::tests::empty_graph_crossing_count_checks_final_cancellation"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsGroupsByContainerLevelAndReusesScratch": [
-    "layout_graph::geometry::crossings::graph::tests::graph_crossings_group_by_level_and_release_reused_scratch"
+    "placement_cost::crossings::tests::graph_crossings_group_by_level_and_release_reused_scratch"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsReleasesScratchAfterPanic": [
-    "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_releases_after_prior_context_panic"
+    "placement_cost::crossings::tests::graph_crossing_scratch_releases_after_prior_context_panic"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestNodeEdgeLengthCanceledDuringEdgeScan": [
     "layout_graph::source_views::scoring::remaining_tests::source_node_edge_length_cancels_when_the_incidence_scan_begins"
@@ -2441,10 +2441,10 @@
     "layout_graph::source_views::scoring::remaining_tests::source_scoring_entry_points_reject_preexisting_signal_cancellation"
   ],
   "internal/placementcost/poll_test.go#TestScoringPollCallsErrAtEveryPointWithoutDone": [
-    "limits::scoring::tests::score_poll_observes_every_entry_loop_check_and_slice_point_without_signal"
+    "placement_cost::poll::tests::score_poll_observes_every_entry_loop_check_and_slice_point_without_signal"
   ],
   "internal/placementcost/poll_test.go#TestScoringPollSamplesDoneWithinInterval": [
-    "limits::scoring::tests::score_poll_samples_a_late_signal_within_one_stride_and_on_entry"
+    "placement_cost::poll::tests::score_poll_samples_a_late_signal_within_one_stride_and_on_entry"
   ],
   "internal/placementcost/poll_test.go#TestScoringResultsDoNotDependOnPollingMode": [
     "sizeless::refinement::session::tests::checked::workers::graph_scoring_parts_are_identical_under_polled_and_signalled_contexts"

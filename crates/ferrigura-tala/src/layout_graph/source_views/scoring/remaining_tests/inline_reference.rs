@@ -10,7 +10,8 @@ use crate::go_rand::GoRand;
 use crate::layout_graph::source_clusters::stage::add_clusters;
 use crate::layout_graph::source_views::{HerdAssignment, HerdId, HerdOrientation};
 use crate::layout_graph::{HerdSide, Label};
-use crate::limits::{MAX_ENGINE_WORK_UNITS, WorkGuard, scoring::ScoringPoll};
+use crate::limits::{MAX_ENGINE_WORK_UNITS, WorkGuard};
+use crate::placement_cost::poll::ScoringPoll;
 
 struct PositionedBody {
     width: f64,
@@ -304,10 +305,7 @@ fn compare(
         let error = graph
             .source_node_edge_length_polled(node, options, &poll)
             .unwrap_err();
-        assert_eq!(
-            error.kind,
-            WorkErrorKind::Cancelled(CancelReason::Cancelled)
-        );
+        assert_eq!(error.reason, CancelReason::Cancelled);
         assert_eq!(calls.get(), boundary + 1);
         cancelled.push(calls.get());
     }

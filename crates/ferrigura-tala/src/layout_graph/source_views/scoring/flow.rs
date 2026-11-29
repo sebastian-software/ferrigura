@@ -139,10 +139,11 @@ fn angular_cost(rays: &[Ray]) -> f64 {
 mod tests {
     use super::super::SourceEdgeLengthOptions;
     use super::*;
+    use crate::context::Cancellation;
     use crate::layout_graph::source_views::{
         ClusterId, HerdId, SequenceEdgeFacts, SequenceId, tests::arena,
     };
-    use crate::limits::{Cancellation, scoring::ScoringPoll};
+    use crate::placement_cost::poll::ScoringPoll;
 
     fn fixture(points: &[[f64; 2]], rays: &[[usize; 2]]) -> GraphArena {
         let mut arena = arena(points.len() + 1, rays);

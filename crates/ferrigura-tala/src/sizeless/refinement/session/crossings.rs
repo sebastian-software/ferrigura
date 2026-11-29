@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use super::{Geometry, Refinement, ScoredState, Work};
-use crate::layout_graph::geometry::crossings::graph::positioned_edges_cross;
+use crate::placement_cost::crossings::positioned_edges_cross;
 use crate::{Error, Point};
 
 pub(super) struct IncrementalCrossings {

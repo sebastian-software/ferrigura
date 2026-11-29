@@ -4,8 +4,9 @@
 use std::collections::HashMap;
 
 use super::{CROSSING_COST_WEIGHT, GraphArena, SourceEdgeAbduction};
-use crate::layout_graph::count_segment_crossings;
-use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
+use crate::context::{Cancellation, Cancelled};
+use crate::layout_graph::geometry::crossings::count_segment_crossings_context;
+use crate::placement_cost::poll::ScoringPoll;
 
 impl GraphArena {
     pub(crate) fn source_column_crossing_cost(
@@ -13,7 +14,7 @@ impl GraphArena {
         node: usize,
         abductions: Option<&[SourceEdgeAbduction]>,
         cancellation: Cancellation<'_>,
-    ) -> Result<f64, WorkError> {
+    ) -> Result<f64, Cancelled> {
         let poll = ScoringPoll::new(cancellation)?;
         if !self.source_is_table(node) {
             return Ok(0.0);
@@ -38,7 +39,7 @@ impl GraphArena {
                 segments.push([from, to]);
             }
         }
-        let count = count_segment_crossings(&segments, cancellation)?;
+        let count = count_segment_crossings_context(&segments, cancellation)?;
         let view = self.node_state[node]
             .graph
             .expect("source table belongs to a view");

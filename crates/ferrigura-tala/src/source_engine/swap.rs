@@ -40,7 +40,7 @@ impl GraphArena {
         let options = SourceEdgeLengthOptions::POSITIONED;
         let previous = self
             .source_edge_length(view, options, cancellation)
-            .map_err(WorkError::into_layout_error)?;
+            .map_err(crate::Error::from_cancellation)?;
         let mut transaction = self.begin_placement_transaction(
             view,
             PlacementTransactionOptions {
@@ -67,7 +67,7 @@ impl GraphArena {
             }
             Err(error) => {
                 transaction.rollback(self);
-                Err(error.into_layout_error())
+                Err(crate::Error::from_cancellation(error))
             }
         }
     }
@@ -104,13 +104,13 @@ impl GraphArena {
             let baseline = SwapScore {
                 global: self
                     .source_edge_length(view, options, cancellation)
-                    .map_err(WorkError::into_layout_error)?,
+                    .map_err(crate::Error::from_cancellation)?,
                 local: self
                     .source_swap_node_cost(node, cell_size, cancellation)
-                    .map_err(WorkError::into_layout_error)?,
+                    .map_err(crate::Error::from_cancellation)?,
                 crossings: self
                     .source_graph_edge_crossings(view, cancellation)
-                    .map_err(WorkError::into_layout_error)?,
+                    .map_err(crate::Error::from_cancellation)?,
             };
             let siblings = self
                 .containers(view)
@@ -182,13 +182,13 @@ impl GraphArena {
                 // The local value precedes the global trial evaluation in Go.
                 let local = self
                     .source_swap_node_cost(node, self.view(view).cell_size, cancellation)
-                    .map_err(WorkError::into_layout_error)?;
+                    .map_err(crate::Error::from_cancellation)?;
                 let global = self
                     .source_edge_length(view, options, cancellation)
-                    .map_err(WorkError::into_layout_error)?;
+                    .map_err(crate::Error::from_cancellation)?;
                 let crossings = self
                     .source_graph_edge_crossings(view, cancellation)
-                    .map_err(WorkError::into_layout_error)?;
+                    .map_err(crate::Error::from_cancellation)?;
                 Ok(SwapScore {
                     local,
                     global,
