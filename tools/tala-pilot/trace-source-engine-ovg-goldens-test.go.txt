@@ -1,0 +1,26 @@
+// Reuses the original OVG test's JSON encoder and golden without writing .got files.
+package engine
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
+	"github.com/d2lang/util-go/xjson"
+)
+
+func observeOriginalOVGSnapshot(base string, ovg *routing.OVG) error {
+	expected, err := os.ReadFile(base + ".exp.json")
+	if err != nil {
+		return err
+	}
+	actual := append(xjson.Marshal(ovg), '\n')
+	if !bytes.Equal(actual, expected) {
+		return fmt.Errorf("source visibility differs from pinned %s.exp.json", base)
+	}
+	fmt.Printf("TALA_SOURCE_ENGINE_OVG %s/%s\n",
+		filepath.Base(filepath.Dir(base)), filepath.Base(base))
+	return nil
+}

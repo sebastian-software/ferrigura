@@ -1,0 +1,12 @@
+[
+{"name":"all_shapes","visibility":[{"nodes":3968,"edges":7426,"pointBits":"bb3b9ed6095b0f25","edgeBits":"5005d3d5b75349c5"}]},
+{"name":"basic_tree","visibility":[{"nodes":673,"edges":1168,"pointBits":"935a22a2f8c4a0ed","edgeBits":"50f3951dfe617025"}]},
+{"name":"cluster_edge_balance","visibility":[{"nodes":351,"edges":593,"pointBits":"e7bc4e935e299a9d","edgeBits":"1e6df2ff96ed3cf5"}]},
+{"name":"clusters","visibility":[{"nodes":1160,"edges":2043,"pointBits":"4edb24170c429865","edgeBits":"95fc5b76f1fa9a15"}]},
+{"name":"dense","visibility":[{"nodes":1449,"edges":2580,"pointBits":"0f3bf7ac78a64c2d","edgeBits":"8540c6c7f232a965"}]},
+{"name":"hierarchy_4_levels_1_source","visibility":[{"nodes":2965,"edges":5583,"pointBits":"4630750d26dfa20d","edgeBits":"5f23aac96e933855"}]},
+{"name":"hierarchy_subgraphs","visibility":[{"nodes":1288,"edges":2272,"pointBits":"59f6c35c78a12c65","edgeBits":"847bf9003ff42925"}]},
+{"name":"large_hierarchy","visibility":[{"nodes":4403,"edges":8213,"pointBits":"d9d7b718743b34bd","edgeBits":"35291490e741fe35"}]},
+{"name":"larger_tree","visibility":[{"nodes":1328,"edges":2360,"pointBits":"2893dfdde1b422a5","edgeBits":"0bc75baf76b2f4a5"}]},
+{"name":"sql_tables","visibility":[{"nodes":146,"edges":224,"pointBits":"f04a87ae120a2275","edgeBits":"b02ba9a2d8c1a925"}]}
+]

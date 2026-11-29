@@ -411,6 +411,9 @@
   "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageRejectsOnePointLabeledRouteBeforeBoundingBox": [
     "layout_graph::source_views::route_stage::graph::proof::tests::source_route_graph_rejects_one_point_captions_before_bounding_boxes"
   ],
+  "internal/engine/ovg_routing_integration_test.go#TestBuildOVGFromGraph": [
+    "source_engine::pipeline_graph_proof::tests::ovg::source_pipeline_original_ovg_snapshots_match_all_goldens"
+  ],
   "internal/engine/pipeline_correctness_test.go#TestEdgeRoutingStageCopiesRequestedSnapshotWithoutWireEncoding": [
     "source_engine::routing_snapshot_tests::source_routing_snapshot_copies_live_graph_without_wire_encoding"
   ],

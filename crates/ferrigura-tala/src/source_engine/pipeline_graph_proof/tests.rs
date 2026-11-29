@@ -6,6 +6,9 @@ use serde_json::Value;
 
 use super::{SourcePipelineGraph, run_source_pipeline_graph};
 
+#[path = "tests/ovg.rs"]
+mod ovg;
+
 const SEED: i64 = 123;
 
 fn layout(input: &str) -> Value {
