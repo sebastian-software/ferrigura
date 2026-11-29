@@ -23,6 +23,15 @@ pub(crate) struct SizedCandidatesScratch {
     seen: HashSet<[u32; 2]>,
     retained: usize,
     points: Vec<Point>,
+    rows: Vec<PlacementRow>,
+}
+
+#[derive(Clone, Copy)]
+struct PlacementRow {
+    offset: f64,
+    rounded: f64,
+    key: u32,
+    below_floor: bool,
 }
 
 impl SizedCandidatesScratch {
@@ -43,6 +52,51 @@ impl SizedCandidatesScratch {
         if cell <= 0.0 || !cell.is_finite() {
             return Err(Error::InvalidGraph.into());
         }
+        self.clear_retained(work)?;
+        self.reset(arena, input, cell);
+        let mut counted = OptimizationWorkGuard::uncancellable(work.location(), u64::MAX);
+        let result = self.generate_points(arena, input, cell, &mut counted, true);
+        if result.is_ok()
+            && let Some(units) = counted.used().checked_add(self.points.len() as u64)
+        {
+            match work.add(units) {
+                Ok(()) => return Ok(&mut self.points),
+                Err(error) if budget_error(error) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        self.reset(arena, input, cell);
+        self.generate_points(arena, input, cell, work, false)?;
+        work.add(self.points.len() as u64)?;
+        Ok(&mut self.points)
+    }
+
+    pub(super) fn retained_count(&self) -> usize {
+        self.retained
+    }
+
+    #[cfg(test)]
+    pub(super) fn generate_stepped(
+        &mut self,
+        arena: &GraphArena,
+        input: SizedCandidateRequest,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<&[Point], GuardedOptimizerError> {
+        let cell = arena.view(input.view).cell_size;
+        for _ in 0..self.retained {
+            work.step()?;
+            self.retained -= 1;
+        }
+        self.reset(arena, input, cell);
+        self.generate_points(arena, input, cell, work, false)?;
+        work.add(self.points.len() as u64)?;
+        Ok(&self.points)
+    }
+
+    fn clear_retained(
+        &mut self,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<(), GuardedOptimizerError> {
         if self.retained != 0
             && let Err(error) = work.add(self.retained as u64)
         {
@@ -54,22 +108,7 @@ impl SizedCandidatesScratch {
                 self.retained -= 1;
             }
         }
-        self.reset(arena, input, cell);
-        let mut counted = OptimizationWorkGuard::uncancellable(work.location(), u64::MAX);
-        let result = self.generate_points(arena, input, cell, &mut counted);
-        if result.is_ok()
-            && let Some(units) = counted.used().checked_add(self.points.len() as u64)
-        {
-            match work.add(units) {
-                Ok(()) => return Ok(&mut self.points),
-                Err(error) if budget_error(error) => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        self.reset(arena, input, cell);
-        self.generate_points(arena, input, cell, work)?;
-        work.add(self.points.len() as u64)?;
-        Ok(&mut self.points)
+        Ok(())
     }
 
     fn reset(&mut self, arena: &GraphArena, input: SizedCandidateRequest, cell: f64) {
@@ -106,6 +145,7 @@ impl SizedCandidatesScratch {
         input: SizedCandidateRequest,
         cell: f64,
         work: &mut OptimizationWorkGuard<'_>,
+        counted: bool,
     ) -> Result<(), GuardedOptimizerError> {
         let distance = input.nearest + 1;
         for x in (-distance..=distance).rev() {
@@ -122,6 +162,7 @@ impl SizedCandidatesScratch {
                         },
                         cell,
                         work,
+                        counted,
                     )?;
                 }
                 self.around(
@@ -133,6 +174,7 @@ impl SizedCandidatesScratch {
                     },
                     cell,
                     work,
+                    counted,
                 )?;
             }
         }
@@ -146,6 +188,7 @@ impl SizedCandidatesScratch {
         offset: Point,
         cell: f64,
         work: &mut OptimizationWorkGuard<'_>,
+        counted: bool,
     ) -> Result<(), GuardedOptimizerError> {
         let body = &arena.ordered_graph.nodes[input.node];
         let owner = arena.node_state[input.node]
@@ -160,6 +203,9 @@ impl SizedCandidatesScratch {
         if !input.minimize_self {
             return Ok(());
         }
+        if counted {
+            return self.count_around(input, offset, [body.width, body.height], [cell, step], work);
+        }
         let mut x = offset.x - body.width;
         while x <= offset.x {
             let mut y = offset.y - body.height;
@@ -170,6 +216,48 @@ impl SizedCandidatesScratch {
                 y += step;
             }
             x += step;
+        }
+        Ok(())
+    }
+
+    // Each column visits the same Y offsets. Compute their rounding and keys
+    // once while keeping the stepped walk's column-major order and charges.
+    fn count_around(
+        &mut self,
+        input: SizedCandidateRequest,
+        offset: Point,
+        [width, height]: [f64; 2],
+        [cell, step]: [f64; 2],
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<(), GuardedOptimizerError> {
+        self.rows.clear();
+        let mut current_y = offset.y - height;
+        while current_y <= offset.y {
+            let rounded = rounded_coordinate(input.median.y + current_y, cell);
+            self.rows.push(PlacementRow {
+                offset: current_y,
+                rounded,
+                key: (rounded / cell) as i64 as u32,
+                below_floor: input.fixed_origin.is_some_and(|floor| rounded < floor.y),
+            });
+            current_y += step;
+        }
+        let mut current_x = offset.x - width;
+        while current_x <= offset.x {
+            let x = rounded_coordinate(input.median.x + current_x, cell);
+            let key_x = (x / cell) as i64 as u32;
+            let below_floor = input.fixed_origin.is_some_and(|floor| x < floor.x);
+            for index in 0..self.rows.len() {
+                let row = self.rows[index];
+                if current_x == offset.x && row.offset == offset.y {
+                    continue;
+                }
+                work.step()?;
+                if !below_floor && !row.below_floor {
+                    self.remember(Point { x, y: row.rounded }, [key_x, row.key])?;
+                }
+            }
+            current_x += step;
         }
         Ok(())
     }
@@ -264,10 +352,9 @@ impl SizedCandidatesScratch {
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<(), GuardedOptimizerError> {
         work.step()?;
-        let round = |coordinate: f64| (coordinate / cell).round() * cell;
         let point = Point {
-            x: round(input.median.x + offset.x),
-            y: round(input.median.y + offset.y),
+            x: rounded_coordinate(input.median.x + offset.x, cell),
+            y: rounded_coordinate(input.median.y + offset.y, cell),
         };
         if input
             .fixed_origin
@@ -279,6 +366,10 @@ impl SizedCandidatesScratch {
             (point.x / cell) as i64 as u32,
             (point.y / cell) as i64 as u32,
         ];
+        self.remember(point, key)
+    }
+
+    fn remember(&mut self, point: Point, key: [u32; 2]) -> Result<(), GuardedOptimizerError> {
         let within = self.window.location(key);
         let visited = within.map_or_else(
             || self.seen.contains(&key),
@@ -329,6 +420,10 @@ impl CellWindow {
         let bit = (dy * self.size[0] + dx) as usize;
         Some((bit / 64, 1 << (bit % 64)))
     }
+}
+
+fn rounded_coordinate(coordinate: f64, cell: f64) -> f64 {
+    (coordinate / cell).round() * cell
 }
 
 fn budget_error(error: OptimizationError) -> bool {

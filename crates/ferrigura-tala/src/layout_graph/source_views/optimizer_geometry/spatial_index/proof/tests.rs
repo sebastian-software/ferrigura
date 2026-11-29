@@ -176,6 +176,85 @@ fn source_scan_table_matches_overlap_scan() {
     assert!(overlaps > 0 && clear > 0);
 }
 
+#[test]
+fn source_fill_placement_points_large_nodes_matches_legacy() {
+    let mut rng = GoRand::new(41);
+    let mut budget = 0;
+    let mut successes = 0;
+    for trial in 0..300 {
+        let cell = [3.0, 5.0, 10.0, 20.0][rng.int31n(4)];
+        let size = 2 + rng.int31n(6);
+        let mut graph = spacing_graph(&mut rng, size, cell);
+        let node = rng.int31n(size);
+        graph.node_state[node]
+            .top_left
+            .get_or_insert(Point { x: 0.0, y: 0.0 });
+        let fixed_origin = (rng.int31n(3) == 0).then(|| random_point(&mut rng, 20, 10.0, -100.0));
+        if rng.int31n(4) == 0 {
+            mark_herd(&mut graph, node);
+        }
+        let mut counted = SizedCandidatesScratch::default();
+        let mut stepped = SizedCandidatesScratch::default();
+        let limit = if rng.int31n(2) == 0 {
+            rng.int31n(30_000) as u64
+        } else {
+            u64::MAX
+        };
+        let mut counted_guard = work(limit);
+        let mut stepped_guard = work(limit);
+        for call in 0..3 {
+            let median = Point {
+                x: rng.int31n(60) as f64 * 5.0 - 150.0 + rng.int31n(4) as f64 / 4.0,
+                y: rng.int31n(60) as f64 * 5.0 - 150.0,
+            };
+            let request = SizedCandidateRequest {
+                view: graph.root(),
+                node,
+                median,
+                fixed_origin,
+                nearest: rng.int31n(6) as i32,
+                minimize_self: rng.int31n(4) != 0,
+            };
+            let actual = counted
+                .generate(&graph, request, &mut counted_guard)
+                .map(|points| &*points);
+            let before = stepped.generate_stepped(&graph, request, &mut stepped_guard);
+            assert_eq!(
+                counted_guard.used(),
+                stepped_guard.used(),
+                "trial {trial}, call {call}"
+            );
+            match (actual, before) {
+                (Ok(actual), Ok(before)) => {
+                    assert_eq!(actual.len(), before.len(), "trial {trial}, call {call}");
+                    for (actual, before) in actual.iter().zip(before) {
+                        assert_eq!(
+                            [actual.x.to_bits(), actual.y.to_bits()],
+                            [before.x.to_bits(), before.y.to_bits()],
+                            "trial {trial}, call {call}"
+                        );
+                    }
+                    assert_eq!(
+                        counted.retained_count(),
+                        stepped.retained_count(),
+                        "trial {trial}, call {call}"
+                    );
+                    successes += 1;
+                }
+                (Err(actual), Err(before)) => {
+                    assert_eq!(actual, before, "trial {trial}, call {call}");
+                    budget += 1;
+                    break;
+                }
+                (actual, before) => {
+                    panic!("trial {trial}, call {call}: {actual:?} versus {before:?}")
+                }
+            }
+        }
+    }
+    assert!(successes > 0 && budget > 0);
+}
+
 fn spacing_graph(rng: &mut GoRand, size: usize, cell: f64) -> GraphArena {
     let mut nodes = Vec::new();
     let mut positions = Vec::new();

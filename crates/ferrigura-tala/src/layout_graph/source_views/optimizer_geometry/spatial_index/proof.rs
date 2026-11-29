@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::super::candidates::{SizedCandidateRequest, SizedCandidatesScratch};
 use super::*;
 use crate::{layout_graph::LayoutGraph, limits::Cancellation, sizeless::CheckedOffsets};
 
@@ -35,6 +36,12 @@ enum Operation {
     Scan {
         points: Vec<Point>,
     },
+    Fill {
+        floor: Option<Point>,
+        limit: Option<u64>,
+        herd: bool,
+        queries: Vec<FillCall>,
+    },
 }
 
 #[derive(Clone, Deserialize)]
@@ -43,6 +50,24 @@ struct NearestCall {
     point: Point,
     minimize_self: bool,
     trim_incidence: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FillCall {
+    point: Point,
+    nearest: i32,
+    minimize_self: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FillResult {
+    status: &'static str,
+    work: u64,
+    count: usize,
+    points_bits: String,
+    retained: usize,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -60,6 +85,7 @@ struct SearchResult {
 enum Outcome {
     Nearest(Vec<SearchResult>),
     Scan(Vec<[(bool, u64, bool); 2]>),
+    Fill(Vec<FillResult>),
 }
 
 /// Replays source search and scan receipts on the same positioned graph.
@@ -104,6 +130,23 @@ fn replay(input: SourceUnoccupiedCase) -> Result<Outcome, Error> {
             &queries,
         )
         .map(Outcome::Nearest),
+        Operation::Fill {
+            floor,
+            limit,
+            herd,
+            queries,
+        } => {
+            if herd {
+                mark_herd(&mut arena, node);
+            }
+            Ok(Outcome::Fill(run_fill(
+                &arena,
+                node,
+                floor,
+                limit.unwrap_or(u64::MAX),
+                &queries,
+            )))
+        }
         Operation::Scan { points } => {
             let mut table = ScanTable::default();
             if !table.build(&arena, arena.root(), node) {
@@ -167,7 +210,7 @@ fn run_search(
             distance,
             work: work.used(),
             checked_len: offsets.len(),
-            checked_bits: checked_bits(offsets.points()),
+            checked_bits: point_bits_digest(offsets.points()),
         });
         if status != "ok" {
             break;
@@ -176,7 +219,58 @@ fn run_search(
     Ok(results)
 }
 
-fn checked_bits(offsets: &[Point]) -> String {
+fn run_fill(
+    arena: &GraphArena,
+    node: usize,
+    floor: Option<Point>,
+    limit: u64,
+    queries: &[FillCall],
+) -> Vec<FillResult> {
+    let view = arena.root();
+    let mut work = OptimizationWorkGuard::uncancellable("LocalOptimize", limit);
+    let mut scratch = SizedCandidatesScratch::default();
+    let mut results = Vec::new();
+    for query in queries {
+        let result = scratch.generate(
+            arena,
+            SizedCandidateRequest {
+                view,
+                node,
+                median: query.point,
+                fixed_origin: floor,
+                nearest: query.nearest,
+                minimize_self: query.minimize_self,
+            },
+            &mut work,
+        );
+        let (status, points): (_, &[Point]) =
+            match result.map_err(GuardedOptimizerError::into_layout_error) {
+                Ok(points) => ("ok", points),
+                Err(Error::WorkLimit) => ("budget", &[]),
+                Err(Error::Cancelled) => ("cancelled", &[]),
+                Err(_) => ("invalid", &[]),
+            };
+        results.push(FillResult {
+            status,
+            work: work.used(),
+            count: points.len(),
+            points_bits: point_bits_digest(points),
+            retained: scratch.retained_count(),
+        });
+        if status != "ok" {
+            break;
+        }
+    }
+    results
+}
+
+fn mark_herd(arena: &mut GraphArena, node: usize) {
+    let id = super::super::super::HerdId(arena.herd_records.len());
+    arena.herd_records.push(Default::default());
+    arena.node_state[node].herd = Some(id);
+}
+
+fn point_bits_digest(offsets: &[Point]) -> String {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for point in offsets {
         for bits in [point.x.to_bits(), point.y.to_bits()] {
