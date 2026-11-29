@@ -12,8 +12,22 @@ const go = await observeSourceTest(checkout, {
   observer: 'trace-source-ovg-index-test.go.txt',
   packageName: 'routing',
   testPattern:
-    '^(TestFerriguraObserveOVGIndex.*|TestOVGPortDirectionFilter.*|TestOVGProximityIndexDoesNotChargeEliminatedComparisons|TestOVGPortIndexDoesNotChargeEliminatedComparisons|TestOVGIndexConstructionConsumesBudgetsAndCancels|TestPortIndexDoesNotDependOnMapOrder|TestMergePortsDoesNotDependOnMapOrder)$',
+    '^(TestFerriguraObserveOVGIndex.*|TestOVGPortDirectionFilter.*|TestOVGProximityIndexDoesNotChargeEliminatedComparisons|TestOVGPortIndexDoesNotChargeEliminatedComparisons|TestOVGIndexConstructionConsumesBudgetsAndCancels|TestPortIndexDoesNotDependOnMapOrder|TestMergePortsDoesNotDependOnMapOrder|TestOVGAlignedOwnersMatchesOrderedScan|TestOVGAlignedOwnerWorkIsBounded)$',
   sourceHooks: {
+    'ovg_aligned_owners_test.go': (source) => {
+      const loop = '\tfor x := -6; x <= 6; x++ {';
+      const visit = 'aligned := index.alignedOwners(float64(x), float64(y))';
+      const comparison = '\t\t\tif !slices.Equal(got, want) {';
+      const end = '\n}\n\nfunc TestOVGAlignedOwnerWorkIsBounded';
+      const limited = '_, _, err = aligned.next(guard)';
+      for (const anchor of [loop, visit, comparison, end, limited]) assert.equal(source.split(anchor).length, 2);
+      return source.replace(loop, '\tbuild := guard.work\n\tdigest := uint64(14695981039346656037)\n' + loop)
+        .replace(visit, 'before := guard.work\n\t\t\t' + visit)
+        .replace(comparison, '\t\t\tobserveSourceAlignedOwners(&digest, got, guard.work-before)\n' + comparison)
+        .replace(end, '\n\tfmt.Printf("TALA_OVG_ALIGNED_OWNERS queries %d %016x\\n", build, digest)' + end)
+        .replace(limited, limited + '\n\t\t\tobserveSourceAlignedLimit(kind, guard, aligned)')
+        .replace('import (', 'import (\n\t"fmt"');
+    },
     'port_order_test.go': (source) => {
       const index = 'wantOwners, wantErr, wantWork = index.owners, limitErr.Error(), guard.work';
       const merge = 'want = points';
@@ -27,7 +41,7 @@ const go = await observeSourceTest(checkout, {
 });
 const rust = execFileSync(
   resolve(nativeTests),
-  ['source_ovg_port_direction_filter', 'source_ovg_sparse_', 'source_ovg_index_construction', '--nocapture', '--test-threads=1'],
+  ['source_ovg_port_direction_filter', 'source_ovg_sparse_', 'source_ovg_index_construction', 'source_ovg_aligned_owner', '--nocapture', '--test-threads=1'],
   { encoding: 'utf8', timeout: 60_000 },
 ).split('\n');
 
@@ -63,3 +77,14 @@ if (capture) {
   assert.deepEqual(portOrder, JSON.parse(await readFile(fixture, 'utf8')));
 }
 console.log('Matched 20 pinned port owner and merge orders, work ceilings, and ordered visibility points.');
+
+const alignedPrefix = 'TALA_OVG_ALIGNED_OWNERS ';
+const aligned = (lines) => lines.filter((line) => line.includes(alignedPrefix))
+  .map((line) => line.slice(line.indexOf(alignedPrefix) + alignedPrefix.length)).sort();
+const alignedExpected = aligned(go);
+if (process.env.TALA_OVG_ALIGNED_RECEIPT) {
+  await writeFile(resolve(process.env.TALA_OVG_ALIGNED_RECEIPT), JSON.stringify(alignedExpected));
+}
+assert.equal(alignedExpected.length, 4);
+assert.deepEqual(aligned(rust), alignedExpected);
+console.log('Matched 169 source aligned-owner queries plus local, aggregate, and cancellation boundaries.');

@@ -2539,6 +2539,12 @@
   "internal/routing/ovg_crossing_index_test.go#TestCrossingIndexMatchesRouteSegments": [
     "ovg_seed::grid::tests::crossing_index_matches_route_segments"
   ],
+  "internal/routing/ovg_aligned_owners_test.go#TestOVGAlignedOwnersMatchesOrderedScan": [
+    "layout_graph::source_views::route_stage::ovg::intersections::aligned_owner_tests::source_ovg_aligned_owner_queries_match_ordered_port_scan_and_source_work"
+  ],
+  "internal/routing/ovg_aligned_owners_test.go#TestOVGAlignedOwnerWorkIsBounded": [
+    "layout_graph::source_views::route_stage::ovg::intersections::aligned_owner_tests::source_ovg_aligned_owner_scan_charges_and_interrupts_inside_duplicate_rows"
+  ],
   "internal/routing/ovg_edge_router_test.go#TestNewOVGEdgeRouter": [
     "layout_graph::source_views::route_stage::route_component::tests::constructor::source_router_constructor_preserves_flavor_costs_and_indexed_existing_history"
   ],

@@ -13,6 +13,8 @@ use crate::ovg_seed::point_key;
 use crate::{Error, Point};
 
 #[cfg(test)]
+mod aligned_owner_tests;
+#[cfg(test)]
 mod index_tests;
 mod parallel;
 #[cfg(test)]
@@ -175,8 +177,34 @@ pub(super) struct PortIndex {
 
 struct Owner {
     slot: usize,
-    bounds: Bounds,
+    bounds: Option<Bounds>,
     points: Vec<Point>,
+}
+
+struct AlignedOwners<'a>([&'a [usize]; 2]);
+
+impl<'a> AlignedOwners<'a> {
+    fn from_axes(axes: [Option<&'a Axis>; 2]) -> Self {
+        Self(axes.map(|axis| axis.map_or(&[][..], |axis| axis.owners.as_slice())))
+    }
+
+    fn next<E>(&mut self, mut step: impl FnMut() -> Result<(), E>) -> Result<Option<usize>, E> {
+        step()?;
+        let Some(owner) = self.0.iter().filter_map(|list| list.first()).copied().min() else {
+            return Ok(None);
+        };
+        for list in &mut self.0 {
+            while list.first() == Some(&owner) {
+                step()?;
+                *list = &list[1..];
+            }
+        }
+        Ok(Some(owner))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.iter().all(|list| list.is_empty())
+    }
 }
 
 impl PortIndex {
@@ -208,9 +236,16 @@ impl PortIndex {
                 row.owners.push(owner);
                 points.push(point);
             }
+            // The raw index can use owner IDs and port coordinates before
+            // there is a scene. A scene-backed index also needs the bounds.
+            let bounds = if blockers.is_none() && arena.node_state[slot].top_left.is_none() {
+                None
+            } else {
+                Some(node_bounds(arena, slot)?)
+            };
             owners.push(Owner {
                 slot,
-                bounds: node_bounds(arena, slot)?,
+                bounds,
                 points,
             });
         }
@@ -309,26 +344,20 @@ impl PortIndex {
         aligned: [Option<&Axis>; 2],
         needed: usize,
     ) -> (bool, u64) {
-        let mut aligned = aligned.map(|axis| axis.map_or(&[][..], |axis| axis.owners.as_slice()));
-        let initially_aligned = aligned.iter().any(|list| !list.is_empty());
+        let mut aligned = AlignedOwners::from_axes(aligned);
+        let initially_aligned = !aligned.is_empty();
         let mut touched = 0;
         let mut units = 0;
         loop {
-            units += 1;
-            let Some(owner) = aligned
-                .iter()
-                .filter_map(|list| list.first())
-                .copied()
-                .min()
-            else {
+            let owner = aligned
+                .next(|| {
+                    units += 1;
+                    Ok::<(), std::convert::Infallible>(())
+                })
+                .unwrap();
+            let Some(owner) = owner else {
                 return (!initially_aligned, units);
             };
-            for list in &mut aligned {
-                while list.first() == Some(&owner) {
-                    units += 1;
-                    *list = &list[1..];
-                }
-            }
             let owner = &self.owners[owner];
             if self.direct_port(arena, owner, point, &mut units) {
                 touched += 1;
@@ -352,7 +381,9 @@ impl PortIndex {
         units: &mut u64,
     ) -> bool {
         let state = &arena.node_state[owner.slot];
-        let [[left, right], [top, bottom]] = owner.bounds;
+        let Some([[left, right], [top, bottom]]) = owner.bounds else {
+            return false;
+        };
         for &port in &owner.points {
             *units += 1;
             let along_x = port.x == point.x;

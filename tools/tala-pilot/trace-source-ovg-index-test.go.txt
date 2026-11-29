@@ -222,3 +222,20 @@ func observeSourcePortMergeOrder(t *testing.T, seed int64, points []geo.Point, g
 	}
 	fmt.Printf("TALA_SOURCE_PORT_MERGE_ORDER %s\n", raw)
 }
+
+func observeSourceAlignedOwners(digest *uint64, owners []int, used uint64) {
+	*digest = (*digest ^ uint64(len(owners))) * 1099511628211
+	for _, owner := range owners {
+		*digest = (*digest ^ uint64(owner)) * 1099511628211
+	}
+	*digest = (*digest ^ used) * 1099511628211
+}
+
+func observeSourceAlignedLimit(kind string, guard *ovgBuildGuard, owners ovgAlignedOwners) {
+	var aggregate uint64
+	if guard.stage != nil {
+		aggregate = guard.stage.used
+	}
+	fmt.Printf("TALA_OVG_ALIGNED_OWNERS %s %d %d %d %d\n",
+		kind, guard.work, aggregate, len(owners.byX), len(owners.byY))
+}
