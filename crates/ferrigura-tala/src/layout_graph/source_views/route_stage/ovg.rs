@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/routing/{ovg_resource,ovg_fastpath}.go.
+
+use super::{CONTEXT_STRIDE, SourceRouteGuard};
+use crate::Error;
+use crate::limits::Cancellation;
+
+pub(crate) mod hierarchy;
+#[cfg(test)]
+mod tests;
+
+pub(crate) const MAX_OVG_WORK: u64 = 250_000_000;
+const MAX_INTERSECTION_CANDIDATES: u64 = 1_000_000;
+const MAX_OVG_NODES: u64 = 200_000;
+const MAX_OVG_EDGES: u64 = 500_000;
+
+#[derive(Clone, Copy)]
+pub(crate) struct OvgBuildLimits {
+    pub(crate) candidates: u64,
+    pub(crate) nodes: u64,
+    pub(crate) edges: u64,
+    pub(crate) work: u64,
+}
+
+impl Default for OvgBuildLimits {
+    fn default() -> Self {
+        Self {
+            candidates: MAX_INTERSECTION_CANDIDATES,
+            nodes: MAX_OVG_NODES,
+            edges: MAX_OVG_EDGES,
+            work: MAX_OVG_WORK,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum OvgResource {
+    Candidates,
+    Nodes,
+    Edges,
+}
+
+/// One set of OVG resource counters shared across the stage's components.
+pub(crate) struct SourceOvgBuild<'a> {
+    cancellation: Cancellation<'a>,
+    limits: OvgBuildLimits,
+    candidates: u64,
+    nodes: u64,
+    edges: u64,
+    work: u64,
+    pending_stage_work: u64,
+    stage_room: u64,
+}
+
+impl<'a> SourceOvgBuild<'a> {
+    pub(crate) fn new(
+        cancellation: Cancellation<'a>,
+        limits: OvgBuildLimits,
+        stage: &SourceRouteGuard<'_>,
+    ) -> Result<Self, Error> {
+        let build = Self {
+            cancellation,
+            limits,
+            candidates: 0,
+            nodes: 0,
+            edges: 0,
+            work: 0,
+            pending_stage_work: 0,
+            stage_room: stage.limit() - stage.used(),
+        };
+        build.check()?;
+        Ok(build)
+    }
+
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        if self.cancellation.reason().is_some() {
+            return Err(Error::Cancelled);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn flush(&mut self, stage: &mut SourceRouteGuard<'_>) -> Result<(), Error> {
+        if self.pending_stage_work == 0 {
+            return Ok(());
+        }
+        let amount = std::mem::take(&mut self.pending_stage_work);
+        self.charge_stage(stage, amount)
+    }
+
+    pub(crate) fn reserve(&mut self, resource: OvgResource, amount: u64) -> Result<(), Error> {
+        self.check()?;
+        let (current, limit) = match resource {
+            OvgResource::Candidates => (&mut self.candidates, self.limits.candidates),
+            OvgResource::Nodes => (&mut self.nodes, self.limits.nodes),
+            OvgResource::Edges => (&mut self.edges, self.limits.edges),
+        };
+        *current = current
+            .checked_add(amount)
+            .filter(|&next| next <= limit)
+            .ok_or(Error::WorkLimit)?;
+        Ok(())
+    }
+
+    pub(crate) fn step(&mut self, stage: &mut SourceRouteGuard<'_>) -> Result<(), Error> {
+        if matches!(self.cancellation, Cancellation::Signal(_))
+            && self.work < self.limits.work
+            && !(self.work + 1).is_multiple_of(CONTEXT_STRIDE)
+        {
+            if self.pending_stage_work == 0 {
+                self.stage_room = stage.limit() - stage.used();
+            }
+            if self.pending_stage_work < self.stage_room {
+                self.work += 1;
+                self.pending_stage_work += 1;
+                return Ok(());
+            }
+        }
+        self.reserve_work(stage, 1)
+    }
+
+    pub(crate) fn reserve_work(
+        &mut self,
+        stage: &mut SourceRouteGuard<'_>,
+        amount: u64,
+    ) -> Result<(), Error> {
+        self.flush(stage)?;
+        let Some(next) = self
+            .work
+            .checked_add(amount)
+            .filter(|&work| work <= self.limits.work)
+        else {
+            self.check()?;
+            return Err(Error::WorkLimit);
+        };
+        if !matches!(self.cancellation, Cancellation::Signal(_))
+            || amount == 0
+            || self.work / CONTEXT_STRIDE != next / CONTEXT_STRIDE
+        {
+            self.check()?;
+        }
+        self.work = next;
+        self.charge_stage(stage, amount)
+    }
+
+    fn charge_stage(&mut self, stage: &mut SourceRouteGuard<'_>, amount: u64) -> Result<(), Error> {
+        let result = stage.add(amount);
+        self.stage_room = stage.limit() - stage.used();
+        result
+    }
+}

@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
+use super::ovg::MAX_OVG_WORK;
 use super::{GraphArena, MAX_ROUTE_STAGE_WORK, SourceRouteGuard, ViewId};
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::layout_graph::source_views::{
@@ -14,7 +15,6 @@ use crate::placement::route_fixed_bounding_box;
 use crate::{Error, Point};
 
 const OVERSHOOT: f64 = 100.0;
-const MAX_OVG_WORK: u64 = 250_000_000;
 const MAX_ROUTE_SEARCH_FLAVORS: u64 = 3;
 const MAX_ROUTE_SEARCH_WORK: u64 = 120_000_000;
 const MAX_EDGE_ROUTING_WORK: u64 =
