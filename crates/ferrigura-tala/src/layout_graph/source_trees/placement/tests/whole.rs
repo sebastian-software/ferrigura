@@ -421,3 +421,34 @@ fn source_tree_placement_aggregate_budget_rolls_back_an_earlier_placed_tree() {
 fn source_tree_placement_hostile_budget_restores_all_earlier_trees() {
     verify_branch_budget_rollback(32, 1_000_000);
 }
+
+#[test]
+fn source_tree_placement_restores_earlier_reconnections_when_a_late_edge_is_missing() {
+    let mut arena = original_branching_fixture(12);
+    let view = arena.root();
+    let late_root = *arena.trees(view)[&Some(0)].last().unwrap();
+    let children = &arena.tree_records[late_root.0].children;
+    assert!(children.len() >= 2);
+    let child = *children.last().unwrap();
+    let before = tree_snapshot(&arena);
+    let sentinel = arena.tree_records[child.0].sentinel_edge.take().unwrap();
+    let storage = route_storage(&arena);
+    let mut reconnected = false;
+    let outcome = place_trees_with_work_limit(
+        &mut arena,
+        view,
+        None,
+        Cancellation::None,
+        MAX_PLACE_TREES_WORK_UNITS,
+        |state, tree, container, previous| {
+            reconnected |= state.arena.view(view).nodes.contains(&4);
+            state.place_tree(tree, container, previous, Cancellation::None)
+        },
+    );
+    assert_eq!(outcome, Err(Error::InvalidGraph));
+    assert!(reconnected);
+    assert!(arena.tree_records[child.0].sentinel_edge.is_none());
+    arena.tree_records[child.0].sentinel_edge = Some(sentinel);
+    assert_eq!(tree_snapshot(&arena), before);
+    assert_eq!(route_storage(&arena), storage);
+}
