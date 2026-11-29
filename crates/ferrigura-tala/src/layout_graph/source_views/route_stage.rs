@@ -18,6 +18,7 @@ pub(super) use mutation::EdgeMutation;
 pub use ovg::hierarchy::proof::{
     SourceRoutingHierarchyScenario, source_routing_hierarchy_checkpoints,
 };
+pub use ovg::ports::proof::{SourceOvgPortsScenario, source_ovg_ports_checkpoints};
 pub(crate) use point_capacity::{go_grow_route_points, go_single_push_route_capacity};
 
 pub(crate) const MAX_ROUTE_STAGE_WORK: u64 = 50_000_000;

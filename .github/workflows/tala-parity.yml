@@ -133,6 +133,8 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-ovg-hierarchy.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-ovg-ports.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-projection.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-painter.mjs \

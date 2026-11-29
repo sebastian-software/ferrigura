@@ -14,6 +14,7 @@ use super::SIDE_FRACTIONS;
 
 mod kind;
 pub use kind::{D2ShapeKind, PositionedD2Shape};
+mod source;
 
 /// The routing port policy of a supported positioned node type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,30 +222,33 @@ pub fn positioned_table_column_port(
     })
 }
 
-enum Group {
-    Fixed { points: [[f64; 2]; 3], len: usize },
+pub(crate) enum Group {
+    Fixed { points: [[f64; 2]; 4], len: usize },
     TableRows { x: f64, columns: u16 },
 }
 
 impl Group {
     fn all(points: [[f64; 2]; 3]) -> Self {
-        Self::Fixed {
-            points: points.map(relative_point),
-            len: 3,
-        }
+        Self::fixed(points)
     }
 
     fn single(point: [f64; 2]) -> Self {
+        Self::fixed([point])
+    }
+
+    fn fixed<const N: usize>(points: [[f64; 2]; N]) -> Self {
+        let mut slots = [[0.0; 2]; 4];
+        slots[..N].copy_from_slice(&points.map(relative_point));
         Self::Fixed {
-            points: [relative_point(point); 3],
-            len: 1,
+            points: slots,
+            len: N,
         }
     }
 
-    fn values(self) -> impl Iterator<Item = [f64; 2]> {
+    pub(crate) fn values(self) -> impl Iterator<Item = [f64; 2]> {
         let (points, len, rows) = match self {
             Self::Fixed { points, len } => (points, len, None),
-            Self::TableRows { x, columns } => ([[0.0; 2]; 3], 0, Some((x, columns))),
+            Self::TableRows { x, columns } => ([[0.0; 2]; 4], 0, Some((x, columns))),
         };
         let row_ports = rows.into_iter().flat_map(|(x, columns)| {
             let height = 1.0 / (f64::from(columns) + 1.0);
@@ -262,7 +266,19 @@ impl Group {
 fn relative_point(position: [f64; 2]) -> [f64; 2] {
     // D2 stores port percentages at three decimal places before multiplying
     // by measured node dimensions and applying the final pixel rounding.
-    position.map(|value| (value * 1000.0).trunc() / 1000.0)
+    position.map(|value| {
+        let scaled = value * 1000.0;
+        // The amd64 Go conversion returns the integer minimum for NaN or
+        // out-of-range input. arm64 uses the saturating instructions.
+        let truncated = if cfg!(target_arch = "x86_64")
+            && !(i64::MIN as f64..-(i64::MIN as f64)).contains(&scaled)
+        {
+            i64::MIN
+        } else {
+            scaled as i64
+        };
+        truncated as f64 / 1000.0
+    })
 }
 
 fn relative_ports(shape: PortShape, width: f64, height: f64) -> [Group; 4] {

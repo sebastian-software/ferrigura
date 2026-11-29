@@ -759,7 +759,7 @@ fn append_unowned(vertices: &mut Vec<Vertex>, occupied: &mut HashSet<(u64, u64)>
     }
 }
 
-fn point_key(point: Point) -> (u64, u64) {
+pub(crate) fn point_key(point: Point) -> (u64, u64) {
     (key(point.x), key(point.y))
 }
 

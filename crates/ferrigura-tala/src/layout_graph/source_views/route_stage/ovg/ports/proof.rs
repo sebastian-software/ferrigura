@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use serde::{Deserialize, Serialize};
+
+use super::{D2ShapeKind, SourceOvg, SourceOvgBuild, SourceRouteGuard};
+use crate::Error;
+use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
+use crate::layout_graph::source_views::route_stage::ovg::OvgBuildLimits;
+use crate::limits::Cancellation;
+
+#[derive(Deserialize)]
+pub struct SourceOvgPortsScenario {
+    graph: TreePreprocessInput,
+    inside: Vec<usize>,
+    shapes: Vec<(usize, String, usize)>,
+    node_limit: u64,
+    work_limit: u64,
+}
+
+#[derive(Serialize)]
+struct VertexRecord([String; 2], Vec<(i64, u8, bool)>);
+
+#[derive(Serialize)]
+struct Observation {
+    status: &'static str,
+    points: Vec<VertexRecord>,
+    ports: Vec<(i64, Vec<usize>)>,
+    work: [u64; 4],
+}
+
+/// Observes metered source OVG shape ports and canonical vertex ownership.
+/// # Errors
+/// Returns an error for malformed diagnostic inputs.
+pub fn source_ovg_ports_checkpoints(
+    cases: Vec<SourceOvgPortsScenario>,
+) -> Result<impl Serialize, Error> {
+    cases
+        .into_iter()
+        .map(observe)
+        .collect::<Result<Vec<_>, _>>()
+}
+
+fn observe(input: SourceOvgPortsScenario) -> Result<Observation, Error> {
+    let mut arena = source_fixture(&input.graph)?;
+    for (slot, kind, columns) in input.shapes {
+        let state = arena.node_state.get_mut(slot).ok_or(Error::InvalidGraph)?;
+        state.source_shape = Some(D2ShapeKind::from_type_name(&kind).ok_or(Error::InvalidGraph)?);
+        state.table_columns = columns;
+    }
+    let mut ovg = SourceOvg::new(input.inside);
+    let mut stage = SourceRouteGuard::new(Cancellation::None, u64::MAX)?;
+    let mut work = SourceOvgBuild::new(
+        Cancellation::None,
+        OvgBuildLimits {
+            nodes: input.node_limit,
+            work: input.work_limit,
+            ..Default::default()
+        },
+        &stage,
+    )?;
+    let status = match ovg.add_ports(&arena, arena.root(), &mut work, &mut stage) {
+        Ok(()) => "ok",
+        Err(Error::WorkLimit) => "limit",
+        Err(error) => return Err(error),
+    };
+    let id = |slot| {
+        arena
+            .ordered_graph
+            .nodes
+            .get(slot)
+            .map(|node: &crate::layout_graph::LayoutNode| node.id)
+            .ok_or(Error::InvalidGraph)
+    };
+    let mut ports = ovg
+        .ports
+        .into_iter()
+        .map(|(node, ports)| Ok((id(node)?, ports)))
+        .collect::<Result<Vec<_>, Error>>()?;
+    ports.sort_unstable_by_key(|record| record.0);
+    let points = ovg
+        .vertices
+        .into_iter()
+        .map(|vertex| {
+            let mut owners = vertex
+                .owners
+                .into_iter()
+                .map(|owner| Ok((id(owner.node)?, owner.sides, owner.center)))
+                .collect::<Result<Vec<_>, Error>>()?;
+            owners.sort_unstable_by_key(|owner| owner.0);
+            Ok(VertexRecord(
+                [vertex.point.x, vertex.point.y].map(|v| format!("{:016x}", v.to_bits())),
+                owners,
+            ))
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok(Observation {
+        status,
+        points,
+        ports,
+        work: work.usage(),
+    })
+}

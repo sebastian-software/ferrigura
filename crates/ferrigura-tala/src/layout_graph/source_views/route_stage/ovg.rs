@@ -6,6 +6,7 @@ use crate::Error;
 use crate::limits::Cancellation;
 
 pub(crate) mod hierarchy;
+pub(crate) mod ports;
 #[cfg(test)]
 mod tests;
 
@@ -53,6 +54,10 @@ pub(crate) struct SourceOvgBuild<'a> {
 }
 
 impl<'a> SourceOvgBuild<'a> {
+    pub(crate) fn usage(&self) -> [u64; 4] {
+        [self.candidates, self.nodes, self.edges, self.work]
+    }
+
     pub(crate) fn new(
         cancellation: Cancellation<'a>,
         limits: OvgBuildLimits,

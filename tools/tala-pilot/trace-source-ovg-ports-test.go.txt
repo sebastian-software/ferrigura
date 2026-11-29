@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"sort"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotPortGraph struct {
+	graph    *layoutgraph.Graph
+	nodes    []*layoutgraph.Node
+	rawNodes []any
+	rawEdges []any
+	shapes   []any
+}
+
+func newPilotPortGraph() *pilotPortGraph {
+	return &pilotPortGraph{
+		graph: layoutgraph.NewGraph(), rawNodes: []any{}, rawEdges: []any{}, shapes: []any{},
+	}
+}
+
+func (g *pilotPortGraph) node(id int64, point, size [2]float64, shape string, columns int, parent *layoutgraph.Node, active, container bool) *layoutgraph.Node {
+	node := layoutgraph.NewNode(id, size[0], size[1])
+	node.TopLeft = geo.NewPoint(point[0], point[1])
+	node.SetShape(shape)
+	node.SetNumColumns(columns)
+	var parentID any
+	if parent != nil {
+		parentID = parent.ID
+	}
+	if active {
+		g.graph.AddNewNodeToContainer(parent, node)
+	}
+	g.shapes = append(g.shapes, [3]any{len(g.nodes), shape, columns})
+	g.nodes = append(g.nodes, node)
+	g.rawNodes = append(g.rawNodes, map[string]any{
+		"id": id, "parent": parentID, "topLeft": *node.TopLeft, "width": size[0], "height": size[1],
+		"fixed": false, "isContainer": container, "table": shape == "Table", "forceHierarchy": false,
+		"active": active, "ownsGraph": active, "nears": []int{},
+	})
+	return node
+}
+
+func (g *pilotPortGraph) edge(id int64, from, to *layoutgraph.Node) {
+	edge := g.graph.Connect(from, to)
+	edge.ID = id
+	g.rawEdges = append(g.rawEdges, map[string]any{
+		"id": id, "from": from.ID, "to": to.ID, "arrows": [2]string{},
+	})
+}
+
+func (g *pilotPortGraph) compare(t *testing.T, name string, inside []int, nodeLimit, workLimit uint64) {
+	t.Helper()
+	limits := defaultOVGBuildLimits()
+	limits.nodes, limits.work = nodeLimit, workLimit
+	guard, err := newOVGBuildGuard(context.Background(), limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insideNodes := make([]*layoutgraph.Node, 0, len(inside))
+	for _, slot := range inside {
+		insideNodes = append(insideNodes, g.nodes[slot])
+	}
+	ovg := newBuildOVG(insideNodes, guard)
+	status := "ok"
+	if err := ovg.addPorts(g.graph, guard); err != nil {
+		if !errors.Is(err, errOVGResourceLimit) {
+			t.Fatal(err)
+		}
+		status = "limit"
+	}
+
+	points := make([]any, 0, len(ovg.Nodes))
+	index := make(map[*OVGNode]int, len(ovg.Nodes))
+	for i, point := range ovg.Nodes {
+		index[point] = i
+		owners := [][3]any{}
+		var ordered []*layoutgraph.Node
+		for owner := range point.portOwnersByNode {
+			ordered = append(ordered, owner)
+		}
+		sort.Slice(ordered, func(i, j int) bool { return ordered[i].ID < ordered[j].ID })
+		for _, owner := range ordered {
+			metadata := point.portOwnersByNode[owner]
+			var sides uint8
+			for i, orientation := range []geo.Orientation{geo.Top, geo.Left, geo.Bottom, geo.Right} {
+				if metadata.directions.has(orientation) {
+					sides |= 1 << i
+				}
+			}
+			owners = append(owners, [3]any{owner.ID, sides, metadata.isCenterPort})
+		}
+		xy := [2]string{fmt.Sprintf("%016x", math.Float64bits(point.X)), fmt.Sprintf("%016x", math.Float64bits(point.Y))}
+		points = append(points, [2]any{xy, owners})
+	}
+	ports := make([][2]any, 0, len(ovg.Ports))
+	var portBodies []*layoutgraph.Node
+	for body := range ovg.Ports {
+		portBodies = append(portBodies, body)
+	}
+	sort.Slice(portBodies, func(i, j int) bool { return portBodies[i].ID < portBodies[j].ID })
+	for _, body := range portBodies {
+		slots := make([]int, 0, len(ovg.Ports[body]))
+		for _, port := range ovg.Ports[body] {
+			slots = append(slots, index[port])
+		}
+		ports = append(ports, [2]any{body.ID, slots})
+	}
+	containers := [][2]any{}
+	for parent, children := range g.graph.Containers {
+		var parentID any
+		if parent != nil {
+			parentID = parent.ID
+		}
+		ids := make([]int64, 0, len(children))
+		for _, child := range children {
+			ids = append(ids, child.ID)
+		}
+		containers = append(containers, [2]any{parentID, ids})
+	}
+	graph := map[string]any{"nodes": g.rawNodes, "edges": g.rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false}
+	input := map[string]any{"graph": graph, "inside": inside, "shapes": g.shapes, "node_limit": nodeLimit, "work_limit": workLimit}
+	expected := map[string]any{"status": status, "points": points, "ports": ports, "work": [4]uint64{guard.candidates, guard.nodes, guard.edges, guard.work}}
+	data, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_OVG_PORTS " + string(data))
+}
+
+func TestPilotSourceOvgPorts(t *testing.T) {
+	for _, shape := range []string{
+		"Square", "RealSquare", "Parallelogram", "Document", "Cylinder", "Queue", "Page", "Package", "Step", "Callout",
+		"StoredData", "Person", "C4Person", "Diamond", "Oval", "Circle", "Hexagon", "Cloud", "Table", "Class", "Text", "Code", "Image",
+	} {
+		for _, model := range []struct {
+			name    string
+			size    [2]float64
+			columns int
+		}{
+			{"fractional", [2]float64{173.75, 118.125}, 0},
+			{"tiny", [2]float64{1, 1}, 19},
+			{"degenerate", [2]float64{0, 0}, 0},
+			{"wide", [2]float64{5551.8125, 773.375}, 3},
+		} {
+			g := newPilotPortGraph()
+			body := g.node(13, [2]float64{-10.125, 0.375}, model.size, shape, model.columns, nil, true, false)
+			g.edge(42, body, body)
+			g.compare(t, shape+" "+model.name, []int{0}, 200000, 250000000)
+		}
+	}
+	for _, test := range []struct {
+		name      string
+		nodeLimit uint64
+		workLimit uint64
+	}{
+		{"all ports share coordinates by first insertion", 200000, 250000000},
+		{"new point limit preserves already inserted vertices", 2, 250000000},
+		{"work limit stops before the next insertion", 200000, 39},
+	} {
+		g := newPilotPortGraph()
+		group := g.node(42, [2]float64{100, 0}, [2]float64{30, 30}, "Square", 0, nil, true, true)
+		g.node(16, [2]float64{100, 0}, [2]float64{1, 1}, "Square", 0, group, true, false)
+		body := g.node(24, [2]float64{-1, 0}, [2]float64{1, 1}, "Diamond", 0, nil, true, false)
+		g.node(75, [2]float64{0, 0}, [2]float64{1, 1}, "Square", 0, nil, false, false)
+		g.edge(51, body, body)
+		g.compare(t, test.name, []int{3, 2, 0, 1}, test.nodeLimit, test.workLimit)
+	}
+}
