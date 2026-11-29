@@ -21,6 +21,8 @@ mod leaf_captions;
 #[cfg(test)]
 mod loop_clearance;
 #[cfg(test)]
+mod ordinary_routes;
+#[cfg(test)]
 mod pinned_hexagons;
 #[cfg(test)]
 mod reroute_labels;

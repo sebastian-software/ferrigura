@@ -3022,6 +3022,18 @@
   "loop_clearance_test.go#TestSelfLoopArrowheadLabelsUseSeparatePorts": [
     "source_engine::authored_edges::positioned::layout::proof::loop_clearance::self_loop_terminal_captions_keep_distinct_ports_and_disjoint_boxes"
   ],
+  "ordinary_detours_test.go#TestOrdinaryRoutesAvoidUnnecessaryContainerWallCrossings": [
+    "source_engine::authored_edges::positioned::layout::proof::ordinary_routes::ordinary_routes_cross_container_walls_only_where_needed"
+  ],
+  "ordinary_detours_test.go#TestOrdinaryMeshDetourRemovesTwoCrossings": [
+    "source_engine::authored_edges::positioned::layout::proof::ordinary_routes::ordinary_mesh_detour_keeps_one_proper_crossing_and_bounded_length"
+  ],
+  "ordinary_label_clearance_test.go#TestOrdinaryTerminalClearsOutsideLabel": [
+    "source_engine::authored_edges::positioned::layout::proof::ordinary_routes::ordinary_terminal_shaft_and_arrow_clear_an_outside_node_caption"
+  ],
+  "ordinary_label_clearance_test.go#TestOrdinaryIncidentLabelClearance": [
+    "source_engine::authored_edges::positioned::layout::proof::ordinary_routes::ordinary_incident_wires_and_terminal_captions_remain_separate"
+  ],
   "packing_caption_geometry_test.go#TestAutomaticCaptionStaysInFrameWhenFixedCaptionsTouch": [
     "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::automatic_captions_stay_in_the_frame"
   ],
