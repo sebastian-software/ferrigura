@@ -3147,6 +3147,9 @@
   "reroute_label_geometry_test.go#TestRouteEdgesAvoidsExistingLabelGeometry": [
     "positioned_routes::tests::selected_routing_reserves_the_original_label_for_forward_and_reversed_edges"
   ],
+  "large_nested_routing_test.go#TestLargeNestedSketchRouting": [
+    "source_engine::authored_edges::positioned::layout::proof::nested_sketch::nested_sketch_routes_all_230_edges_within_the_source_search_budget"
+  ],
   "large_routing_test.go#TestCompactCompoundRoutes": [
     "source_engine::authored_edges::positioned::layout::proof::decoration_geometry::compact_compounds_preserve_shared_endpoint_routes"
   ],
