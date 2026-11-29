@@ -171,7 +171,9 @@ fn source_compaction_move_panic_restores_geometry_costs_and_memo() {
             view,
             OPTIONS,
             Cancellation::None,
-            &mut |arena, request, cancellation| {
+            &mut |arena: &mut GraphArena,
+                  request: CompactionScoreRequest<'_>,
+                  cancellation: Cancellation<'_>| {
                 if matches!(request.cost, CompactionCost::NodeEdgeLength { .. })
                     && geometry(arena) != before
                     && arena.view(view).routing_costs != costs

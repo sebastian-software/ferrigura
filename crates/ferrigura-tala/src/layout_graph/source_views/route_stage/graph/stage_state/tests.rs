@@ -47,7 +47,7 @@ fn route_stage(
         let route_observer = observers.subgraph_routed.take().unwrap();
         let mut subgraph_routed = |arena: &GraphArena, view, selected| {
             show_route(arena);
-            route_observer(arena, view, selected)
+            route_observer.routed(arena, view, selected)
         };
         let mut routing_completed = || {
             if let Some(observer) = &mut observers.routing_completed {

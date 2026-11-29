@@ -39,8 +39,28 @@ pub(crate) struct CompactionScoreRequest<'a> {
     pub(crate) cost: CompactionCost,
 }
 
-pub(crate) type ScoreCompaction<'a> = dyn FnMut(&mut GraphArena, CompactionScoreRequest<'_>, Cancellation<'_>) -> Result<f64, Error>
-    + 'a;
+pub(crate) trait ScoreCompaction {
+    fn score(
+        &mut self,
+        arena: &mut GraphArena,
+        request: CompactionScoreRequest<'_>,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, Error>;
+}
+
+impl<F> ScoreCompaction for F
+where
+    F: FnMut(&mut GraphArena, CompactionScoreRequest<'_>, Cancellation<'_>) -> Result<f64, Error>,
+{
+    fn score(
+        &mut self,
+        arena: &mut GraphArena,
+        request: CompactionScoreRequest<'_>,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, Error> {
+        self(arena, request, cancellation)
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct ShiftOptions<'a, 'c> {
@@ -64,7 +84,7 @@ impl GraphArena {
         &mut self,
         view: ViewId,
         options: ShiftOptions<'_, '_>,
-        score: &mut ScoreCompaction<'_>,
+        score: &mut dyn ScoreCompaction,
     ) -> Result<bool, Error> {
         let geometry = options.geometry;
         let order = self.ordered_compaction_nodes(view, geometry)?;
@@ -122,7 +142,7 @@ impl GraphArena {
         group: &ShiftGroup<'_>,
         furthest: usize,
         options: ShiftOptions<'_, '_>,
-        score: &mut ScoreCompaction<'_>,
+        score: &mut dyn ScoreCompaction,
     ) -> Result<bool, Error> {
         let geom = options.geometry;
         let original = self.node_state[group.root]
@@ -166,7 +186,7 @@ impl GraphArena {
                 include_sizes: geom.include_sizes,
             },
         };
-        let base_edge_distance = score(self, request, options.cancellation)?;
+        let base_edge_distance = score.score(self, request, options.cancellation)?;
 
         let mut work = guard(options.cancellation, "Compaction")?;
         let snapshot = self.snapshot_source_positions(group.members, &mut work)?;
@@ -196,11 +216,11 @@ impl GraphArena {
                     request.cost = CompactionCost::EdgeLength {
                         include_sizes: geom.include_sizes,
                     };
-                    distance = score(self, request, options.cancellation)?;
+                    distance = score.score(self, request, options.cancellation)?;
                 }
                 if geom.include_sizes {
                     request.cost = CompactionCost::Symmetry;
-                    let symmetry = score(self, request, options.cancellation)?;
+                    let symmetry = score.score(self, request, options.cancellation)?;
                     distance = source_mul_add(-symmetry, symmetry_cost, distance);
                 }
                 Ok(distance)

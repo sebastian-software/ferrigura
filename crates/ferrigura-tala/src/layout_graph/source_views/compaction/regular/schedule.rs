@@ -63,7 +63,7 @@ impl CompactionSchedule {
         arena: &mut GraphArena,
         options: RegularCompaction<'_>,
         cancellation: Cancellation<'_>,
-        score: &mut ScoreCompaction<'_>,
+        score: &mut dyn ScoreCompaction,
     ) -> Result<bool, Error> {
         if self.policy == CompactionPolicy::Always {
             arena.compact_source_layout_axis(self.view, options, cancellation, score)?;

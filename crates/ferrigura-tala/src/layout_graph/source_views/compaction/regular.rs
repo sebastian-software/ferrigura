@@ -54,7 +54,7 @@ impl GraphArena {
         view: ViewId,
         options: RegularCompaction<'_>,
         cancellation: Cancellation<'_>,
-        score: &mut ScoreCompaction<'_>,
+        score: &mut dyn ScoreCompaction,
     ) -> Result<(), Error> {
         let geometry = AxisGeometry {
             axis: options.axis,
@@ -108,7 +108,7 @@ impl GraphArena {
         view: ViewId,
         sweep: &NodeSweep<'_, '_>,
         work: &mut OptimizationWorkGuard<'_>,
-        score: &mut ScoreCompaction<'_>,
+        score: &mut dyn ScoreCompaction,
     ) -> Result<bool, Error> {
         let ordered = self.ordered_compaction_nodes(view, sweep.geometry)?;
         let mut changed = false;
@@ -141,7 +141,7 @@ impl GraphArena {
         candidates: &[Point],
         sweep: &NodeSweep<'_, '_>,
         work: &mut OptimizationWorkGuard<'_>,
-        score: &mut ScoreCompaction<'_>,
+        score: &mut dyn ScoreCompaction,
     ) -> Result<bool, Error> {
         work.finish()
             .map_err(OptimizationError::into_layout_error)?;
@@ -215,7 +215,7 @@ impl CandidateScores {
         view: ViewId,
         node: usize,
         sweep: &NodeSweep<'_, '_>,
-        score: &mut ScoreCompaction<'_>,
+        score: &mut dyn ScoreCompaction,
     ) -> Result<f64, Error> {
         if let Some(value) = self.edge_length {
             return Ok(value);
@@ -239,7 +239,7 @@ impl CandidateScores {
         view: ViewId,
         node: usize,
         sweep: &NodeSweep<'_, '_>,
-        score: &mut ScoreCompaction<'_>,
+        score: &mut dyn ScoreCompaction,
     ) -> Result<[f64; 2], Error> {
         if let Some(values) = self.sized_terms {
             return Ok(values);
@@ -260,9 +260,9 @@ impl NodeSweep<'_, '_> {
         view: ViewId,
         node: usize,
         cost: CompactionCost,
-        score: &mut ScoreCompaction<'_>,
+        score: &mut dyn ScoreCompaction,
     ) -> Result<f64, Error> {
-        score(
+        score.score(
             arena,
             CompactionScoreRequest {
                 view,

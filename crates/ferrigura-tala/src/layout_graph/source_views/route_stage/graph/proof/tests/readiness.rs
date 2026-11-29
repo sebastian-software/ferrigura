@@ -78,7 +78,7 @@ fn source_route_readiness_checks_original_empty_complete_partial_and_null_cases(
                 Cancellation::None,
                 GraphRouteObservers {
                     routing_completed: Some(&mut || completions += 1),
-                    subgraph_routed: Some(&mut |_, _, _| panic!(
+                    subgraph_routed: Some(&mut |_: &GraphArena, _, _| panic!(
                         "readiness must run before route search"
                     )),
                     ..GraphRouteObservers::default()

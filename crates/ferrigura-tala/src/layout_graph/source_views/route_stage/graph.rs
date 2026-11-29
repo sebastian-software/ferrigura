@@ -32,11 +32,21 @@ pub(crate) struct SourceGraphRoute {
     pub(crate) previously_completed: bool,
 }
 
-type SubgraphObserver<'a, Routed> =
-    &'a mut dyn FnMut(&GraphArena, ViewId, Routed) -> Result<(), Error>;
+pub(crate) trait SubgraphObserver<Routed> {
+    fn routed(&mut self, arena: &GraphArena, view: ViewId, routes: Routed) -> Result<(), Error>;
+}
+
+impl<Routed, F> SubgraphObserver<Routed> for F
+where
+    F: FnMut(&GraphArena, ViewId, Routed) -> Result<(), Error>,
+{
+    fn routed(&mut self, arena: &GraphArena, view: ViewId, routes: Routed) -> Result<(), Error> {
+        self(arena, view, routes)
+    }
+}
 
 pub(crate) struct GraphRouteObservers<'a, Routed> {
-    pub(crate) subgraph_routed: Option<SubgraphObserver<'a, Routed>>,
+    pub(crate) subgraph_routed: Option<&'a mut dyn SubgraphObserver<Routed>>,
     pub(crate) routing_completed: Option<&'a mut dyn FnMut()>,
     #[cfg(test)]
     pub(crate) split_owner_changed: Option<&'a mut dyn FnMut(&GraphArena)>,
@@ -238,7 +248,7 @@ impl GraphArena {
                 let output = route(self, component, &nearby, guard)?;
                 guard.step()?;
                 if let Some(observer) = &mut observers.subgraph_routed {
-                    observer(self, component, output)?;
+                    observer.routed(self, component, output)?;
                 }
             }
             self.restore_source_route_nodes(root, &components, &ownership, guard)?;

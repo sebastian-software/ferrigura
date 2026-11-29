@@ -241,21 +241,24 @@ fn observe_shift(
     });
     let expected_abductions = Cell::new(edge_abductions.as_deref());
     let result = {
-        let replay: &mut ScoreCompaction<'_> = &mut |arena, request, cancellation| {
-            let source = scores.next().ok_or(Error::UnsupportedGraph)?;
-            if source.ordinal != polls.get() {
-                return Err(Error::UnsupportedGraph);
-            }
-            verify_observed_score(
-                arena,
-                view,
-                request,
-                cancellation,
-                source,
-                polls,
-                expected_abductions.get(),
-            )
-        };
+        let replay: &mut dyn ScoreCompaction =
+            &mut |arena: &mut GraphArena,
+                  request: CompactionScoreRequest<'_>,
+                  cancellation: Cancellation<'_>| {
+                let source = scores.next().ok_or(Error::UnsupportedGraph)?;
+                if source.ordinal != polls.get() {
+                    return Err(Error::UnsupportedGraph);
+                }
+                verify_observed_score(
+                    arena,
+                    view,
+                    request,
+                    cancellation,
+                    source,
+                    polls,
+                    expected_abductions.get(),
+                )
+            };
         if let Some(steps) = input.schedule {
             let journal = scheduled.insert(Vec::new());
             let before: Vec<_> = arena
