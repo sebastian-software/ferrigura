@@ -14,6 +14,11 @@ use crate::placement::route_fixed_bounding_box;
 use crate::{Error, Point};
 
 const OVERSHOOT: f64 = 100.0;
+const MAX_OVG_WORK: u64 = 250_000_000;
+const MAX_ROUTE_SEARCH_FLAVORS: u64 = 3;
+const MAX_ROUTE_SEARCH_WORK: u64 = 120_000_000;
+const MAX_EDGE_ROUTING_WORK: u64 =
+    MAX_OVG_WORK + MAX_ROUTE_SEARCH_FLAVORS * MAX_ROUTE_SEARCH_WORK + MAX_ROUTE_STAGE_WORK;
 
 pub(crate) mod proof;
 
@@ -34,7 +39,7 @@ impl GraphArena {
     where
         Router: FnMut(&mut Self, ViewId, &[usize], &mut SourceRouteGuard<'_>) -> Result<(), Error>,
     {
-        let mut guard = SourceRouteGuard::new(cancellation, MAX_ROUTE_STAGE_WORK)?;
+        let mut guard = SourceRouteGuard::new(cancellation, MAX_EDGE_ROUTING_WORK)?;
         self.validate_source_view(view, cancellation, "EdgeRouting")
             .map_err(PreflightError::into_layout_error)?;
         self.validate_source_route_geometry(view, &[], &mut guard)?;
