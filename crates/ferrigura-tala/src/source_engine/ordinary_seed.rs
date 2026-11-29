@@ -341,6 +341,15 @@ fn refine_selection(
             result.candidate.consumed_sequence_edges = handoff.result.consumed_sequence_edges;
             result.score = handoff.result.score;
         }
+        if let Some((centered, evaluation)) = selected_arena.consider_source_centered_branches(
+            arena,
+            supports_route_refinements,
+            cancellation,
+        )? {
+            *selected_arena = centered;
+            result.candidate.consumed_sequence_edges = evaluation.consumed_sequence_edges;
+            result.score = evaluation.score;
+        }
     }
     selected.result = result;
     Ok((selected, compacted))
