@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::go_rand::GoRand;
 
+use crate::layout_graph::source_views::route_stage::graph::RouteStageState;
 use crate::layout_graph::{
     LayoutGraph,
     leaf_clusters::Arrangement,
@@ -168,7 +169,7 @@ struct SourceStartup {
     hierarchy: Discovery,
     orientation: Option<container_direct::OrientationTrial>,
     align_axes_needed: bool,
-    edge_routing_complete: bool,
+    routing_stage: RouteStageState<first_routing_proof::RoutingSelection>,
     force_reroute: bool,
     routing_selections: Option<Vec<first_routing_proof::RoutingSelection>>,
 }
@@ -183,7 +184,7 @@ impl SourceStartup {
             hierarchy: Discovery::default(),
             orientation: None,
             align_axes_needed: true,
-            edge_routing_complete: false,
+            routing_stage: RouteStageState::default(),
             force_reroute: false,
             routing_selections: None,
         }
@@ -322,7 +323,7 @@ impl pipeline::Workspace for SourceStartup {
     fn reset_full_layout_route_state(&mut self) {
         let root = self.arena.root();
         route_reset::reset(&mut self.arena, root);
-        self.edge_routing_complete = false;
+        self.routing_stage.reset();
         self.force_reroute = false;
         if let Some(rows) = &mut self.routing_selections {
             rows.clear();
@@ -439,29 +440,29 @@ impl pipeline::Workspace for SourceStartup {
             pipeline::Stage::CleanupStuff => self.arena.cleanup_source_groups(root)?,
             pipeline::Stage::Rescale => self.arena.source_rescale(root),
             pipeline::Stage::EdgeRouting => {
-                use crate::layout_graph::source_views::route_stage::graph::{
-                    GraphRouteObservers, SourceGraphRoute,
-                };
-                let mut observe = |arena: &GraphArena, component, result| {
-                    if let Some(selections) = &mut self.routing_selections {
-                        selections.push(first_routing_proof::RoutingSelection::capture(
+                use crate::layout_graph::source_views::route_stage::graph::SourceGraphRoute;
+
+                let capture = self.routing_selections.is_some().then_some(
+                    |arena: &GraphArena, component, result| {
+                        Ok(first_routing_proof::RoutingSelection::capture(
                             arena, component, result,
-                        ));
-                    }
-                    Ok(())
+                        ))
+                    },
+                );
+                let options = SourceGraphRoute {
+                    previously_completed: self.routing_stage.completed(),
+                    force_reroute: self.force_reroute,
                 };
-                self.edge_routing_complete = self.arena.route_source_graph_components(
-                    root,
-                    SourceGraphRoute {
-                        previously_completed: self.edge_routing_complete,
-                        force_reroute: self.force_reroute,
-                    },
-                    cancellation,
-                    GraphRouteObservers {
-                        subgraph_routed: Some(&mut observe),
-                        routing_completed: None,
-                    },
-                )?;
+                self.routing_stage.run(capture, |observers| {
+                    self.arena
+                        .route_source_graph_components(root, options, cancellation, observers)
+                })?;
+                if let (Some(history), Some(snapshots)) = (
+                    &mut self.routing_selections,
+                    self.routing_stage.take_snapshots(),
+                ) {
+                    history.extend(snapshots);
+                }
             }
             pipeline::Stage::Crosshatch => {
                 self.arena.crosshatch_source_routes(root, cancellation)?;
