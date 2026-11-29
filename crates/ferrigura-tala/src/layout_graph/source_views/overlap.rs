@@ -248,6 +248,13 @@ impl GraphArena {
 }
 
 impl NodeState {
+    pub(super) fn cardinal_loop_offsets(&self) -> [f64; 4] {
+        self.raw_loop_offsets.as_ref().map_or_else(
+            || self.loop_offsets.unwrap_or_default(),
+            |offsets| [7, 4, 5, 6].map(|side| offsets[side].unwrap_or_default()),
+        )
+    }
+
     pub(super) fn loop_offset_values(&self) -> Option<[Option<f64>; 9]> {
         if let Some(offsets) = &self.raw_loop_offsets {
             return Some(**offsets);

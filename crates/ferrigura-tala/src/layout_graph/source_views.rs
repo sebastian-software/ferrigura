@@ -188,6 +188,8 @@ pub(crate) struct NodeState {
     pub(crate) graph: Option<ViewId>,
     pub(crate) top_left: Option<Point>,
     pub(crate) position_identity: u64,
+    // Shared source point and the local revision at which it was bound.
+    pub(crate) shared_top_left: Option<(usize, u64)>,
     pub(crate) loop_offsets: Option<[f64; 4]>,
     // Explicit Go orientation rows may omit diagonals or contain NONE.
     // Prepare's generated offsets always use four sides and derived diagonals.
@@ -214,6 +216,14 @@ pub(crate) struct NodeState {
     pub(crate) is_sequence_step: bool,
     pub(crate) invisible: bool,
     pub(crate) step_paint: Option<StepPaint>,
+}
+
+impl NodeState {
+    pub(super) fn position_alias(&self) -> Option<usize> {
+        self.shared_top_left
+            .filter(|&(_, revision)| self.top_left.is_some() && revision == self.position_identity)
+            .map(|(handle, _)| handle)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]

@@ -77,7 +77,7 @@ impl GraphArena {
     pub(crate) fn bounds_node(&self, slot: usize) -> Option<BoundsNode> {
         let node = self.ordered_graph.nodes.get(slot)?;
         let state = &self.node_state[slot];
-        let [left, top, right, bottom] = state.loop_offsets.unwrap_or_default();
+        let [left, top, right, bottom] = state.cardinal_loop_offsets();
         let mut bounds = BoundsNode::from_layout(
             &self.ordered_graph,
             slot,

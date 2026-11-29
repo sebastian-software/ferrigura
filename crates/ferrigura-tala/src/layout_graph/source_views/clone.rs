@@ -471,6 +471,7 @@ impl CloneProjection<'_> {
         record.packing_decoration.icon_position_fixed = false;
         self.target.ordered_graph.nodes.push(record);
         let mut state = self.source.node_state[source].clone();
+        state.shared_top_left = None;
         state.graph = (!detached).then_some(self.target.root());
         state.nears.clear();
         state.long_distance_neighbors.clear();

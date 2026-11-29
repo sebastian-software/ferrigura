@@ -25,6 +25,15 @@ const transaction = {
   },
 };
 const prefilter = {
+  TestPlacementRejectedImpliesCommitRejects(source) {
+    source = substitute(source, 'for step := 0; step < 12; step++ {',
+      'before := [3]int{trials, rejections, predictions}\n\t\tfor step := 0; step < 12; step++ {');
+    source = substitute(source, 'if err != nil {\n\t\t\tcontinue\n\t\t}',
+      'if err != nil {\n\t\t\tobserveTransactionHistory(seed, [3]int{})\n\t\t\tcontinue\n\t\t}');
+    source = substitute(source, '\n\t}\n\tt.Logf(',
+      '\n\t\tobserveTransactionHistory(seed, [3]int{trials-before[0], rejections-before[1], predictions-before[2]})\n\t}\n\tt.Logf(');
+    return atEnd(source, 'observeTransactionSemantics("histories", [3]int{trials, rejections, predictions})');
+  },
   TestPlacementRejectedSkipsAncestors(source) {
     source = substitute(source, 'if txn.PlacementRejected([]*Node{p1}, []geo.Point{{X: 520, Y: 520}}) {',
       'predicted := txn.PlacementRejected([]*Node{p1}, []geo.Point{{X: 520, Y: 520}})\n\tif predicted {');
@@ -72,7 +81,7 @@ const go = await observeSourceTest(checkout, {
 const rust = execFileSync(
   resolve(nativeTests),
   ['placement_transaction::semantics_tests', '--nocapture', '--test-threads=1'],
-  { encoding: 'utf8', timeout: 60_000 },
+  { encoding: 'utf8', timeout: 60_000, maxBuffer: 4_000_000 },
 ).split('\n');
 
 function observations(lines) {
@@ -89,7 +98,7 @@ function observations(lines) {
 }
 const expected = observations(go);
 const actual = observations(rust);
-assert.equal(expected.size, testNames.length);
+assert.equal(expected.size, 3007);
 assert.equal(actual.size, expected.size);
 for (const [name, outcome] of expected) {
   assert.deepEqual(actual.get(name), outcome, name);

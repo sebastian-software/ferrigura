@@ -13,13 +13,33 @@ impl GraphArena {
         delta: Point,
     ) -> Result<(), Error> {
         self.move_node_with_children_by(node, delta, |arena, slot, delta| {
-            let position = arena.node_state[slot]
-                .top_left
-                .as_mut()
+            arena
+                .translate_node_position(slot, delta)
                 .expect("checked position");
-            position.x += delta.x;
-            position.y += delta.y;
         })
+    }
+
+    /// The source translates the live point, including any other node that
+    /// shares that point. Ordinary graph nodes each own their point.
+    pub(super) fn translate_node_position(
+        &mut self,
+        node: usize,
+        delta: Point,
+    ) -> Result<(), Error> {
+        let state = &mut self.node_state[node];
+        let alias = state.position_alias();
+        let position = state.top_left.as_mut().ok_or(Error::InvalidGraph)?;
+        position.x += delta.x;
+        position.y += delta.y;
+        let moved = *position;
+        if let Some(alias) = alias {
+            for other in &mut self.node_state {
+                if other.position_alias() == Some(alias) {
+                    other.top_left = Some(moved);
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn move_node_with_children_by(

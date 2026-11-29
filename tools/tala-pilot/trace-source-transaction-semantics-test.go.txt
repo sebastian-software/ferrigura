@@ -13,3 +13,7 @@ func observeTransactionSemantics(name string, outcome any) {
 	}
 	fmt.Printf("TALA_TX_SEMANTICS %s\n", data)
 }
+
+func observeTransactionHistory(seed int64, counts [3]int) {
+	observeTransactionSemantics(fmt.Sprintf("history %d", seed), counts)
+}

@@ -406,10 +406,10 @@ impl Packing<'_> {
         if !self.order_candidates
             || !arena.clusters(self.view).is_empty()
             || !arena.sequences(self.view).is_empty()
-            || trial
-                .group
-                .iter()
-                .any(|&node| arena.node_state[node].top_left.is_none())
+            || trial.group.iter().any(|&node| {
+                let state = &arena.node_state[node];
+                state.top_left.is_none() || state.position_alias().is_some()
+            })
         {
             return Ok(None);
         }
@@ -609,13 +609,7 @@ pub(super) fn offset(to: Point, from: Point) -> Point {
 }
 
 pub(super) fn translate(arena: &mut GraphArena, node: usize, delta: Point) -> Result<(), Error> {
-    let point = arena.node_state[node]
-        .top_left
-        .as_mut()
-        .ok_or(Error::InvalidGraph)?;
-    point.x += delta.x;
-    point.y += delta.y;
-    Ok(())
+    arena.translate_node_position(node, delta)
 }
 
 fn translate_rows(

@@ -1304,6 +1304,9 @@
   "internal/layoutgraph/transaction_prefilter_test.go#TestPlacementRejectedFollowsStaleExceptionIndex": [
     "layout_graph::source_views::snapshot::placement_transaction::semantics_tests::source_placement_prefilter_and_commit_reuse_the_same_stale_exception_index"
   ],
+  "internal/layoutgraph/transaction_prefilter_test.go#TestPlacementRejectedImpliesCommitRejects": [
+    "layout_graph::source_views::snapshot::placement_transaction::semantics_tests::prefilter_history::source_placement_prefilter_proves_rejection_across_random_histories"
+  ],
   "internal/layoutgraph/transaction_prefilter_test.go#TestPlacementRejectedSkipsAncestors": [
     "layout_graph::source_views::snapshot::placement_transaction::semantics_tests::source_placement_prefilter_skips_the_owning_ancestor"
   ],

@@ -95,7 +95,10 @@ impl PlacementTransaction {
                 let Ok(gap) = arena.node_gap_counted(node, other, point, &mut 0) else {
                     return false;
                 };
-                if boxes_overlap(candidate, area, gap as f64) {
+                if boxes_overlap(candidate, area, gap as f64)
+                    && self.geometry.owns_top_left(arena, node)
+                    && self.geometry.owns_top_left(arena, other)
+                {
                     return true;
                 }
             }

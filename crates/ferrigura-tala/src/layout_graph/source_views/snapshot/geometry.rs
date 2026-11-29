@@ -29,6 +29,7 @@ pub(super) struct GeometryValues {
 pub(super) struct BodyGeometry {
     pub(super) origin: Option<Point>,
     position_identity: u64,
+    shared_top_left: Option<(usize, u64)>,
     pub(super) width: f64,
     pub(super) height: f64,
 }
@@ -315,13 +316,38 @@ impl GeometryValues {
         self.nodes.get(&slot).copied()
     }
 
+    pub(super) fn owns_top_left(&self, arena: &GraphArena, node: usize) -> bool {
+        arena.node_state[node].position_alias().is_none_or(|alias| {
+            !self
+                .nodes
+                .keys()
+                .any(|&slot| slot != node && arena.node_state[slot].position_alias() == Some(alias))
+        })
+    }
+
     pub(super) fn restore(&self, arena: &mut GraphArena) {
+        let mut restored_aliases = HashMap::new();
         for (&slot, node) in &self.nodes {
-            arena.node_state[slot].top_left = node.origin;
-            arena.node_state[slot].position_identity = node.position_identity;
+            let state = &mut arena.node_state[slot];
+            state.top_left = node.origin;
+            state.position_identity = node.position_identity;
+            state.shared_top_left = node.shared_top_left;
+            if let Some(alias) = state.position_alias() {
+                restored_aliases.insert(alias, state.top_left);
+            }
             let body = &mut arena.ordered_graph.nodes[slot];
             body.width = node.width;
             body.height = node.height;
+        }
+        if !restored_aliases.is_empty() {
+            for state in &mut arena.node_state {
+                if let Some(restored) = state
+                    .position_alias()
+                    .and_then(|alias| restored_aliases.get(&alias))
+                {
+                    state.top_left = *restored;
+                }
+            }
         }
         for cluster in &self.clusters {
             let record = &mut arena.cluster_records[cluster.id.0];
@@ -342,6 +368,7 @@ impl BodyGeometry {
         Self {
             origin: state.top_left,
             position_identity: state.position_identity,
+            shared_top_left: state.shared_top_left,
             width: node.width,
             height: node.height,
         }
@@ -352,7 +379,9 @@ impl PartialEq for BodyGeometry {
     fn eq(&self, other: &Self) -> bool {
         let origin = |point: Point| [point.x.to_bits(), point.y.to_bits()];
         self.origin.map(origin) == other.origin.map(origin)
-            && (self.origin.is_none() || self.position_identity == other.position_identity)
+            && (self.origin.is_none()
+                || self.position_identity == other.position_identity
+                    && self.shared_top_left == other.shared_top_left)
             && self.width.to_bits() == other.width.to_bits()
             && self.height.to_bits() == other.height.to_bits()
     }

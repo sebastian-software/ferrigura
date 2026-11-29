@@ -235,13 +235,13 @@ impl GraphArena {
             required,
             padding,
         );
-        let position = self.node_state[node]
-            .top_left
-            .as_mut()
-            .expect("position is present");
-        position.x += min.x - inside.x;
-        position.y += min.y - inside.y;
-        Ok(())
+        self.translate_node_position(
+            node,
+            Point {
+                x: min.x - inside.x,
+                y: min.y - inside.y,
+            },
+        )
     }
 }
 
