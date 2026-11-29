@@ -199,7 +199,7 @@ function traceOrdinarySeeds(source) {
   const selected = '\tbest, err = considerPlacementAxes(workCtx, input, best)\n';
   source = replaceOnce(source, imports, imports + '\t"encoding/json"\n\t"math"\n\t"os"\n\t"github.com/d2lang/d2/d2target"\n');
   source = replaceOnce(source, attempt, attempt + '\t\ttraceOrdinaryAttempt(attempt)\n');
-  return replaceOnce(source, selected, '\ttraceOrdinaryWinner(workCtx, graph, best)\n' + selected);
+  return replaceOnce(source, selected, '\ttraceOrdinaryWinner(workCtx, graph, best)\n\ttraceCompactTrial(workCtx, graph, input, best)\n' + selected);
 }
 
 function traceFirstEdgeRouting(source) {

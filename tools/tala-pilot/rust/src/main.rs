@@ -460,6 +460,20 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &ferrigura_tala::source_engine::first_routing_checkpoint(graph)?,
             )?;
         }
+        Some("--source-compact-ranks") => {
+            let input = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_compact_rank_checkpoints(input)?,
+            )?;
+        }
+        Some("--source-compact-trial") => {
+            let input = serde_json::from_reader(input)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::compact_seed_checkpoint(input)?,
+            )?;
+        }
         Some("--source-ordinary-seeds") => {
             let input = serde_json::from_reader(input)?;
             serde_json::to_writer(

@@ -76,6 +76,8 @@ pub mod child_order;
 pub(crate) mod container_direct;
 pub use container_direct::quarter_turn::{QuarterTurnScenario, quarter_turn_checkpoint};
 pub use container_direct::{ContainerDirectScenario, container_direct_checkpoint};
+mod compact_hierarchy;
+pub use compact_hierarchy::{CompactRankScenario, source_compact_rank_checkpoints};
 mod container_padding;
 pub use crate::layout_graph::source_views::{
     SourceInspectScenario, SourceLabelHostScenario, SourcePlaceLabelScenario,
@@ -89,7 +91,7 @@ pub use container_padding::{
 mod ordinary_seed;
 mod pipeline;
 mod placement_controller;
-pub use ordinary_seed::{OrdinarySeedScenario, ordinary_seed_checkpoint};
+pub use ordinary_seed::{OrdinarySeedScenario, compact_seed_checkpoint, ordinary_seed_checkpoint};
 pub(crate) mod placement_hierarchy;
 mod swap;
 pub use placement_hierarchy::{

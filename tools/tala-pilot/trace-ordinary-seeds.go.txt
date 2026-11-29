@@ -38,6 +38,22 @@ func traceOrdinaryWinner(ctx context.Context, authored *d2graph.Graph, winner se
 	if os.Getenv("TALA_PILOT_ORDINARY_SEEDS") != "1" {
 		return
 	}
+	traceProjectedWinner(ctx, authored, winner, "WINNER")
+}
+
+func traceCompactTrial(ctx context.Context, authored *d2graph.Graph, input seedInput, ordinary seedResult) {
+	if os.Getenv("TALA_PILOT_COMPACT_TRIAL") != "1" {
+		return
+	}
+	winner, err := considerCompactHierarchy(ctx, input, ordinary)
+	if err != nil {
+		panic(err)
+	}
+	traceOrdinaryReceipt("COMPACTED", winner.graph != ordinary.graph)
+	traceProjectedWinner(ctx, authored, winner, "COMPACT_WINNER")
+}
+
+func traceProjectedWinner(ctx context.Context, authored *d2graph.Graph, winner seedResult, kind string) {
 	patch, err := buildLayoutPatch(ctx, authored, winner.graph, winner.bindings, winner.sequenceEdges)
 	if err != nil {
 		panic(err)
@@ -69,7 +85,7 @@ func traceOrdinaryWinner(ctx context.Context, authored *d2graph.Graph, winner se
 		}
 		edges = append(edges, geometry)
 	}
-	traceOrdinaryReceipt("WINNER", struct {
+	traceOrdinaryReceipt(kind, struct {
 		Seed  int64                  `json:"seed"`
 		Score *ordinarySeedScore     `json:"score"`
 		Boxes [][4]string            `json:"boxes"`

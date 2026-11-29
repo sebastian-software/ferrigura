@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 
 const { positionals: [checkout, measure, native], values } = parseArgs({
   allowPositionals: true,
-  options: { fixture: { type: 'string', multiple: true } },
+  options: { fixture: { type: 'string', multiple: true }, compact: { type: 'boolean' } },
 });
 assert(checkout && measure && native, 'Pass the pinned D2 checkout, Ferrigura measure tool and native probe.');
 const fixtures = fileURLToPath(new URL('fixtures/', import.meta.url));
@@ -18,6 +18,8 @@ const cases = values.fixture ?? available;
 assert(cases.length > 0, 'No flowchart fixtures');
 assert.equal(new Set(cases).size, cases.length, 'Select each fixture once.');
 for (const name of cases) assert(available.includes(name), `Unknown flowchart fixture ${name}.`);
+const compact = values.compact ?? false;
+const operation = compact ? '--source-compact-trial' : '--source-ordinary-seeds';
 const options = { encoding: 'utf8', maxBuffer: 16_000_000, timeout: 60_000 };
 const scratch = await mkdtemp(join(tmpdir(), 'ferrigura-ordinary-seeds-'));
 const mismatches = [];
@@ -35,12 +37,13 @@ try {
       const measured = execFileSync(resolve(measure), ['measure', join(fixtures, name)], options);
       const graph = JSON.parse(measured);
       const expected = observeReference(reference, measured);
-      const actual = JSON.parse(execFileSync(resolve(native), ['--source-ordinary-seeds'], {
+      const actual = JSON.parse(execFileSync(resolve(native), [operation], {
         ...options, input: JSON.stringify({ graph }),
       }));
       assert.deepEqual(actual.attempts, expected.attempts, 'ordinary scores and orientation eligibility');
       const { boxes, edges, ...winner } = expected.winner;
-      assert.deepEqual(actual.winner, winner, 'ordinary winner');
+      assert.deepEqual(actual.winner, winner, 'selected winner');
+      if (compact) assert.equal(actual.compacted, expected.compacted, 'compact hierarchy trial acceptance');
       assert.deepEqual(actual.layout.nodes.map(({ id }) => id), graph.nodes.map(({ id }) => id), 'authored node order');
       assert.deepEqual(actual.layout.nodes.map(({ x, y, width, height }) => [x, y, width, height].map(bits)), boxes,
         'projected node boxes');
@@ -56,12 +59,15 @@ try {
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }
-console.log(`${cases.length - mismatches.length}/${cases.length} exact ordinary seed selections and projected layouts.`);
+const phase = compact ? "compact hierarchy trial selections" : "ordinary seed selections";
+console.log(`${cases.length - mismatches.length}/${cases.length} exact ${phase} and projected layouts.`);
 if (mismatches.length > 0) process.exitCode = 1;
 
 function observeReference(binary, measured) {
   const run = spawnSync(binary, ['--default'], {
-    ...options, input: measured, env: { ...process.env, TALA_PILOT_ORDINARY_SEEDS: '1' },
+    ...options, input: measured, env: {
+      ...process.env, TALA_PILOT_ORDINARY_SEEDS: '1', TALA_PILOT_COMPACT_TRIAL: compact ? '1' : '0',
+    },
   });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stderr);
@@ -71,10 +77,12 @@ function observeReference(binary, measured) {
       .map((line) => JSON.parse(line.slice(prefix.length)));
   };
   const attempts = records('ATTEMPT').sort((a, b) => a.index - b.index);
-  const winners = records('WINNER');
+  const winners = records(compact ? 'COMPACT_WINNER' : 'WINNER');
+  const compacted = records('COMPACTED');
+  assert.equal(compacted.length, Number(compact), 'Go compact hierarchy trial receipt');
   assert.deepEqual(attempts.map(({ seed }) => seed), [1, 2, 3], 'Go ordinary seed attempts');
   assert.equal(winners.length, 1, 'Go must select one ordinary winner');
-  return { attempts, winner: winners[0] };
+  return { attempts, winner: winners[0], compacted: compacted[0] };
 }
 
 function bits(value) {

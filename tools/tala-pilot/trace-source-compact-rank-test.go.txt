@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MPL-2.0
+package d2talalayout
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+type compactWitnessNode struct {
+	Hierarchy *int `json:"hierarchy"`
+	Level     *int `json:"level"`
+	Invisible bool `json:"invisible"`
+}
+
+type compactWitnessEdge struct {
+	From    int  `json:"from"`
+	To      int  `json:"to"`
+	Labeled bool `json:"labeled"`
+}
+
+type compactWitnessPoll struct {
+	context.Context
+	limit, polls int
+}
+
+func (p *compactWitnessPoll) Err() error {
+	p.polls++
+	if p.limit != 0 && p.polls >= p.limit {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPilotSourceCompactRankAdmission(t *testing.T) {
+	type scenario struct {
+		name  string
+		nodes []compactWitnessNode
+		edges []compactWitnessEdge
+	}
+	member := func(group, level int) compactWitnessNode { return compactWitnessNode{Hierarchy: &group, Level: &level} }
+	hidden := member(1, 0)
+	hidden.Invisible = true
+	group := 1
+	two := []compactWitnessNode{member(1, 0), member(1, 1)}
+	cases := []scenario{
+		{"empty", nil, nil},
+		{"ordinary", []compactWitnessNode{{}, {}}, []compactWitnessEdge{{0, 1, false}}},
+		{"shared-level", []compactWitnessNode{member(1, 0), member(1, 0)}, nil},
+		{"missing-level-is-zero", []compactWitnessNode{member(1, 0), {Hierarchy: &group}}, nil},
+		{"different-hierarchies", []compactWitnessNode{member(1, 0), member(2, 0)}, []compactWitnessEdge{{0, 1, false}}},
+		{"long-edge", []compactWitnessNode{member(1, 0), member(1, 3)}, []compactWitnessEdge{{0, 1, true}}},
+		{"long-edge-reverse", []compactWitnessNode{member(1, 0), member(1, 3)}, []compactWitnessEdge{{1, 0, true}}},
+		{"same-level-hidden", []compactWitnessNode{member(1, 0), hidden}, []compactWitnessEdge{{0, 1, false}}},
+		{"unlabeled-gap", two, []compactWitnessEdge{{0, 1, false}}},
+		{"unlabeled-reverse", two, []compactWitnessEdge{{1, 0, false}}},
+		{"labeled-gap", two, []compactWitnessEdge{{0, 1, true}}},
+		{"multiple-lanes", two, []compactWitnessEdge{{0, 1, false}, {1, 0, false}}},
+		{"one-clear-boundary", []compactWitnessNode{member(1, 0), member(1, 1), member(1, 2)}, []compactWitnessEdge{{0, 1, true}, {2, 1, false}}},
+		{"hidden-boundary", []compactWitnessNode{member(1, 1), hidden}, []compactWitnessEdge{{1, 0, false}}},
+		{"no-visible-ranked-nodes", []compactWitnessNode{hidden, {}}, []compactWitnessEdge{{0, 1, false}}},
+	}
+	for _, c := range cases {
+		for limit := 0; limit <= len(c.nodes)+len(c.edges)+1; limit++ {
+			graph := layoutgraph.NewGraph()
+			groups := make(map[int]*layoutgraph.Hierarchy)
+			for index, record := range c.nodes {
+				node := graph.AddNode(layoutgraph.NewNode(layoutgraph.EntityID(index+1), 40, 30))
+				node.IsInvisible = record.Invisible
+				if record.Hierarchy != nil {
+					id := *record.Hierarchy
+					if groups[id] == nil {
+						groups[id] = layoutgraph.NewHierarchy()
+					}
+					node.Hierarchy = groups[id]
+					if record.Level != nil {
+						node.Hierarchy.Levels()[node] = *record.Level
+					}
+				}
+			}
+			for _, record := range c.edges {
+				edge := graph.Connect(graph.Nodes[record.From], graph.Nodes[record.To])
+				if record.Labeled {
+					edge.Label = &layoutgraph.Label{Text: "caption"}
+				}
+			}
+			ctx := &compactWitnessPoll{Context: context.Background(), limit: limit}
+			admitted := hasCompactableRanks(ctx, graph)
+			row := map[string]any{
+				"name":     fmt.Sprintf("%s/%d", c.name, limit),
+				"input":    map[string]any{"nodes": append([]compactWitnessNode{}, c.nodes...), "edges": append([]compactWitnessEdge{}, c.edges...), "cancelAt": limit},
+				"expected": map[string]any{"admitted": admitted, "polls": ctx.polls},
+			}
+			data, err := json.Marshal(row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Printf("TALA_SOURCE_COMPACT_RANK %s\n", data)
+		}
+	}
+}
