@@ -77,7 +77,8 @@ fn source_reset_clusters_matches_the_present_legacy_objects() {
     children.insert(Some(outer), outer_children);
     children.insert(Some(nested), vec![vessel_a, ordinary]);
     children.insert(Some(empty), Vec::with_capacity(4));
-    let empty_allocation = children[&Some(empty)].as_ptr();
+    let child_storage = [outer, nested, empty].map(|slot| children[&Some(slot)].as_ptr());
+    let node_storage = graph.view(view).nodes.as_ptr();
     for node in [vessel_a, vessel_b, stale] {
         graph.node_state[node].is_cluster_vessel = true;
     }
@@ -129,7 +130,11 @@ fn source_reset_clusters_matches_the_present_legacy_objects() {
     let children = graph.containers(view);
     assert_eq!(children[&Some(outer)], [ordinary, stale, survivor]);
     assert_eq!(children[&Some(nested)], [ordinary]);
-    assert_eq!(children[&Some(empty)].as_ptr(), empty_allocation);
+    assert_eq!(graph.view(view).nodes.as_ptr(), node_storage);
+    assert_eq!(
+        [outer, nested, empty].map(|slot| children[&Some(slot)].as_ptr()),
+        child_storage
+    );
     assert!(children[&Some(empty)].is_empty());
     assert!(graph.clusters(view).is_empty());
     assert_eq!(graph.node_state[member].cluster, None);
@@ -168,9 +173,14 @@ fn source_reset_clusters_preserves_order_when_one_vessel_is_retired() {
         .containers_mut(view)
         .insert(Some(outer), vec![vessel, ordinary, stale, vessel]);
 
+    let node_storage = graph.view(view).nodes.as_ptr();
+    let child_storage = graph.containers(view)[&Some(outer)].as_ptr();
+
     graph.reset_clusters(view);
 
     assert_eq!(graph.view(view).nodes, [ordinary, stale]);
+    assert_eq!(graph.view(view).nodes.as_ptr(), node_storage);
+    assert_eq!(graph.containers(view)[&Some(outer)].as_ptr(), child_storage);
     assert_eq!(graph.containers(view)[&Some(outer)], [ordinary, stale]);
     assert_eq!(graph.node_state[stale].graph, Some(view));
     assert_eq!(graph.node_state[vessel].graph, None);
@@ -178,4 +188,26 @@ fn source_reset_clusters_preserves_order_when_one_vessel_is_retired() {
     assert!(!graph.node_state[vessel].is_cluster_vessel);
     assert!(graph.clusters(view).is_empty());
     observe(&graph, "one retired vessel", &[outer]);
+}
+
+// A nil-valued Go map entry leaves its key untouched. The corresponding
+// Rust graph contains the same marked node with no cluster table entry.
+#[test]
+fn source_reset_clusters_without_entries_preserves_a_stale_marker() {
+    let mut graph = arena(1, &[]);
+    let view = graph.root();
+    let stale = 0;
+    graph.node_state[stale].is_cluster_vessel = true;
+    let node_storage = graph.view(view).nodes.as_ptr();
+    let child_storage = graph.containers(view)[&None].as_ptr();
+
+    graph.reset_clusters(view);
+
+    assert_eq!(graph.view(view).nodes, [stale]);
+    assert_eq!(graph.view(view).nodes.as_ptr(), node_storage);
+    assert_eq!(graph.containers(view)[&None].as_ptr(), child_storage);
+    assert_eq!(graph.node_state[stale].graph, Some(view));
+    assert!(graph.node_state[stale].is_cluster_vessel);
+    assert!(graph.clusters(view).is_empty());
+    observe(&graph, "no entries", &[]);
 }
