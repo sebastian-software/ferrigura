@@ -14,7 +14,10 @@ use crate::{
 mod admission;
 mod candidate_motion;
 pub(super) mod candidates;
+#[cfg(test)]
+use candidate_motion::DescendantScratch;
 pub(super) use candidate_motion::OptimizerCandidateMovement;
+use candidate_motion::OptimizerMoveScratch;
 mod neighbors;
 mod proof;
 pub(super) mod score_memo;
@@ -251,53 +254,7 @@ impl GraphArena {
         target: Point,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<(), Error> {
-        let state = self.node_state.get(node).ok_or(Error::InvalidGraph)?;
-        let current = state.top_left.ok_or(Error::InvalidGraph)?;
-        if current == target {
-            return work.step().map_err(OptimizationError::into_layout_error);
-        }
-        let view = state.graph.ok_or(Error::InvalidGraph)?;
-        let delta = Point {
-            x: target.x - current.x,
-            y: target.y - current.y,
-        };
-        if !state.is_container
-            && !state.is_cluster_vessel
-            && !self.sequences(view).contains_key(&node)
-        {
-            self.translate_optimizer_node(node, delta);
-            return Ok(());
-        }
-
-        let descendants = self.optimizer_descendants(node, work)?;
-        let mut snapshots = Vec::with_capacity(1 + descendants.len());
-        snapshots.push((node, current));
-        for &child in &descendants {
-            work.step().map_err(OptimizationError::into_layout_error)?;
-            let before = self.node_state[child].top_left.ok_or(Error::InvalidGraph)?;
-            snapshots.push((child, before));
-        }
-
-        let mutation = catch_unwind(AssertUnwindSafe(|| {
-            self.translate_optimizer_node(node, delta);
-            for child in descendants {
-                work.step().map_err(OptimizationError::into_layout_error)?;
-                self.translate_optimizer_node(child, delta);
-            }
-            Ok(())
-        }));
-        match mutation {
-            Ok(Ok(())) => Ok(()),
-            interrupted => {
-                for (slot, before) in snapshots {
-                    self.node_state[slot].top_left = Some(before);
-                }
-                match interrupted {
-                    Ok(result) => result,
-                    Err(payload) => resume_unwind(payload),
-                }
-            }
-        }
+        OptimizerMoveScratch::default().move_abs(self, node, target, work)
     }
 
     fn translate_optimizer_node(&mut self, node: usize, delta: Point) {
@@ -309,48 +266,15 @@ impl GraphArena {
         origin.y += delta.y;
     }
 
+    #[cfg(test)]
     pub(in crate::layout_graph::source_views) fn optimizer_descendants(
         &self,
         node: usize,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<Vec<usize>, Error> {
-        let view = self.node_state[node].graph.ok_or(Error::InvalidGraph)?;
-        let mut seen = HashSet::from([node]);
-        let mut stack = Vec::new();
-        let enqueue = |node: usize,
-                       stack: &mut Vec<usize>,
-                       seen: &mut HashSet<usize>,
-                       work: &mut OptimizationWorkGuard<'_>| {
-            for children in self.optimizer_child_lists(view, node) {
-                if children.len() > MAX_NODES {
-                    return Err(Error::WorkLimit);
-                }
-                for &child in children.iter().rev() {
-                    work.step().map_err(OptimizationError::into_layout_error)?;
-                    if child >= self.node_state.len() {
-                        return Err(Error::InvalidGraph);
-                    }
-                    if seen.contains(&child) {
-                        continue;
-                    }
-                    if seen.len() >= MAX_NODES {
-                        return Err(Error::WorkLimit);
-                    }
-                    seen.insert(child);
-                    stack.push(child);
-                }
-            }
-            Ok(())
-        };
-        enqueue(node, &mut stack, &mut seen, work)?;
-        let mut descendants = Vec::new();
-        while !stack.is_empty() {
-            work.step().map_err(OptimizationError::into_layout_error)?;
-            let next = stack.pop().expect("checked descendant stack");
-            descendants.push(next);
-            enqueue(next, &mut stack, &mut seen, work)?;
-        }
-        Ok(descendants)
+        let mut scratch = DescendantScratch::default();
+        scratch.collect(self, node, work)?;
+        Ok(scratch.into_descendants())
     }
 
     fn optimizer_child_lists(&self, view: ViewId, node: usize) -> [&[usize]; 3] {

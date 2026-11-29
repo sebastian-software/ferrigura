@@ -78,13 +78,9 @@ impl SizedMoveScratch {
             counted &= !self.force_stepped;
         }
         if counted && moves_descendants {
-            let mut unchecked = OptimizationWorkGuard::uncancellable("descendant scan", u64::MAX);
-            let other = arena.optimizer_descendants(input.node, &mut unchecked);
-            counted = other.is_ok_and(|descendants| {
-                descendants
-                    .iter()
-                    .all(|node| !arena.view(input.view).nodes.contains(node))
-            });
+            counted = self
+                .movement
+                .descendants_outside(arena, input.view, input.node);
         }
         let leaf = counted && !moves_descendants;
         let cancellation = scoring.cancellation;

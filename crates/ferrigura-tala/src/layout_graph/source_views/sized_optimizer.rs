@@ -260,7 +260,7 @@ impl SourceSizedOptimizer {
             };
             if let Some(peer) = swap {
                 self.invalidate();
-                arena.optimizer_swap_positions([node, peer], work, false, |_, _| Ok(()))?;
+                self.swap.commit(arena, [node, peer], work)?;
                 self.sync_herds(arena, work)?;
                 changed = true;
                 continue;

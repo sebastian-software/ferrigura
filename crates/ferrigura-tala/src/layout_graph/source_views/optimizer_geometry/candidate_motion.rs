@@ -28,8 +28,73 @@ impl PositionSnapshot {
 }
 
 #[derive(Default)]
+pub(super) struct DescendantScratch {
+    seen: HashSet<usize>,
+    pending: Vec<usize>,
+    descendants: Vec<usize>,
+}
+
+impl DescendantScratch {
+    pub(super) fn collect(
+        &mut self,
+        arena: &GraphArena,
+        node: usize,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<&[usize], Error> {
+        let view = arena.node_state[node].graph.ok_or(Error::InvalidGraph)?;
+        self.seen.clear();
+        self.pending.clear();
+        self.descendants.clear();
+        self.seen.insert(node);
+        self.push_children(arena, view, node, work)?;
+        while !self.pending.is_empty() {
+            work.step().map_err(OptimizationError::into_layout_error)?;
+            let next = self.pending.pop().expect("checked descendant stack");
+            self.descendants.push(next);
+            self.push_children(arena, view, next, work)?;
+        }
+        Ok(&self.descendants)
+    }
+
+    fn push_children(
+        &mut self,
+        arena: &GraphArena,
+        view: ViewId,
+        node: usize,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<(), Error> {
+        for children in arena.optimizer_child_lists(view, node) {
+            if children.len() > MAX_NODES {
+                return Err(Error::WorkLimit);
+            }
+            for &child in children.iter().rev() {
+                work.step().map_err(OptimizationError::into_layout_error)?;
+                if child >= arena.node_state.len() {
+                    return Err(Error::InvalidGraph);
+                }
+                if self.seen.contains(&child) {
+                    continue;
+                }
+                if self.seen.len() >= MAX_NODES {
+                    return Err(Error::WorkLimit);
+                }
+                self.seen.insert(child);
+                self.pending.push(child);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn into_descendants(self) -> Vec<usize> {
+        self.descendants
+    }
+}
+
+#[derive(Default)]
 pub(in crate::layout_graph::source_views) struct OptimizerCandidateMovement {
     positions: Vec<PositionSnapshot>,
+    descendants: DescendantScratch,
     descendant_work: u64,
 }
 
@@ -43,16 +108,33 @@ impl OptimizerCandidateMovement {
         self.positions.clear();
         let before = work.used();
         let descendants = if arena.optimizer_leaf(slot) {
-            Vec::new()
+            &[][..]
         } else {
-            arena.optimizer_descendants(slot, work)?
+            self.descendants.collect(arena, slot, work)?
         };
         self.descendant_work = work.used() - before;
-        for node in std::iter::once(slot).chain(descendants) {
+        for node in std::iter::once(slot).chain(descendants.iter().copied()) {
             work.step()?;
             self.positions.push(PositionSnapshot::capture(arena, node));
         }
         Ok(())
+    }
+
+    pub(super) fn descendants_outside(
+        &mut self,
+        arena: &GraphArena,
+        view: ViewId,
+        slot: usize,
+    ) -> bool {
+        let mut unchecked = OptimizationWorkGuard::uncancellable("descendant scan", u64::MAX);
+        self.descendants
+            .collect(arena, slot, &mut unchecked)
+            .is_ok()
+            && arena
+                .view(view)
+                .nodes
+                .iter()
+                .all(|node| *node == slot || !self.descendants.seen.contains(node))
     }
 
     pub(in crate::layout_graph::source_views) fn move_abs(
@@ -104,6 +186,145 @@ impl OptimizerCandidateMovement {
     }
 }
 
+#[derive(Default)]
+pub(in crate::layout_graph::source_views) struct OptimizerMoveScratch {
+    descendants: DescendantScratch,
+    capture_seen: HashSet<usize>,
+    moved: Vec<PositionSnapshot>,
+    swapped: Vec<PositionSnapshot>,
+}
+
+impl OptimizerMoveScratch {
+    pub(super) fn move_abs(
+        &mut self,
+        arena: &mut GraphArena,
+        node: usize,
+        target: Point,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<(), Error> {
+        let state = arena.node_state.get(node).ok_or(Error::InvalidGraph)?;
+        let current = state.top_left.ok_or(Error::InvalidGraph)?;
+        if current == target {
+            return work.step().map_err(OptimizationError::into_layout_error);
+        }
+        let view = state.graph.ok_or(Error::InvalidGraph)?;
+        let delta = Point {
+            x: target.x - current.x,
+            y: target.y - current.y,
+        };
+        if !state.is_container
+            && !state.is_cluster_vessel
+            && !arena.sequences(view).contains_key(&node)
+        {
+            arena.translate_optimizer_node(node, delta);
+            return Ok(());
+        }
+
+        let descendants = self.descendants.collect(arena, node, work)?;
+        self.moved.clear();
+        self.moved.push(PositionSnapshot::capture(arena, node));
+        for &child in descendants {
+            work.step().map_err(OptimizationError::into_layout_error)?;
+            if arena.node_state[child].top_left.is_none() {
+                return Err(Error::InvalidGraph);
+            }
+            self.moved.push(PositionSnapshot::capture(arena, child));
+        }
+
+        let mutation = catch_unwind(AssertUnwindSafe(|| {
+            arena.translate_optimizer_node(node, delta);
+            for &child in descendants {
+                work.step().map_err(OptimizationError::into_layout_error)?;
+                arena.translate_optimizer_node(child, delta);
+            }
+            Ok(())
+        }));
+        if !matches!(mutation, Ok(Ok(()))) {
+            for &position in &self.moved {
+                position.restore(arena);
+            }
+        }
+        match mutation {
+            Ok(result) => result,
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+
+    fn capture_swap(
+        &mut self,
+        arena: &GraphArena,
+        pair: [usize; 2],
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<(), GuardedOptimizerError> {
+        self.swapped.clear();
+        if pair.iter().all(|&node| arena.optimizer_leaf(node)) {
+            for node in [Some(pair[0]), (pair[1] != pair[0]).then_some(pair[1])]
+                .into_iter()
+                .flatten()
+            {
+                work.step()?;
+                self.swapped.push(PositionSnapshot::capture(arena, node));
+            }
+        } else {
+            self.capture_seen.clear();
+            for node in pair {
+                let descendants = self.descendants.collect(arena, node, work)?;
+                for slot in std::iter::once(node).chain(descendants.iter().copied()) {
+                    if self.capture_seen.contains(&slot) {
+                        continue;
+                    }
+                    if self.capture_seen.len() >= MAX_NODES {
+                        return Err(Error::WorkLimit.into());
+                    }
+                    work.step()?;
+                    self.capture_seen.insert(slot);
+                    self.swapped.push(PositionSnapshot::capture(arena, slot));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn swap(
+        &mut self,
+        arena: &mut GraphArena,
+        pair: [usize; 2],
+        work: &mut OptimizationWorkGuard<'_>,
+        speculative: bool,
+        then: impl FnOnce(
+            &mut GraphArena,
+            &mut OptimizationWorkGuard<'_>,
+        ) -> Result<(), GuardedOptimizerError>,
+    ) -> Result<(), GuardedOptimizerError> {
+        let before = work.used();
+        if !speculative {
+            arena.optimizer_swap_origins(pair)?;
+        }
+        self.capture_swap(arena, pair, work)?;
+        let capture_work = work.used() - before;
+        let trial = catch_unwind(AssertUnwindSafe(|| {
+            let [first, second] = arena.optimizer_swap_origins(pair)?;
+            if speculative {
+                for _ in 0..capture_work {
+                    work.step()?;
+                }
+            }
+            self.move_abs(arena, pair[0], second, work)?;
+            self.move_abs(arena, pair[1], first, work)?;
+            then(arena, work)
+        }));
+        if speculative || !matches!(trial, Ok(Ok(()))) {
+            for &position in &self.swapped {
+                position.restore(arena);
+            }
+        }
+        match trial {
+            Ok(result) => result,
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+}
+
 impl GraphArena {
     pub(in crate::layout_graph::source_views) fn optimizer_swap_positions(
         &mut self,
@@ -115,57 +336,7 @@ impl GraphArena {
             &mut OptimizationWorkGuard<'_>,
         ) -> Result<(), GuardedOptimizerError>,
     ) -> Result<(), GuardedOptimizerError> {
-        let before = work.used();
-        if !speculative {
-            self.optimizer_swap_origins(pair)?;
-        }
-        let mut positions = Vec::with_capacity(2);
-        if pair.iter().all(|&node| self.optimizer_leaf(node)) {
-            for node in [Some(pair[0]), (pair[1] != pair[0]).then_some(pair[1])]
-                .into_iter()
-                .flatten()
-            {
-                work.step()?;
-                positions.push(PositionSnapshot::capture(self, node));
-            }
-        } else {
-            let mut seen = HashSet::new();
-            for node in pair {
-                let descendants = self.optimizer_descendants(node, work)?;
-                for slot in std::iter::once(node).chain(descendants) {
-                    if seen.contains(&slot) {
-                        continue;
-                    }
-                    if seen.len() >= MAX_NODES {
-                        return Err(Error::WorkLimit.into());
-                    }
-                    work.step()?;
-                    seen.insert(slot);
-                    positions.push(PositionSnapshot::capture(self, slot));
-                }
-            }
-        }
-        let capture_work = work.used() - before;
-        let trial = catch_unwind(AssertUnwindSafe(|| {
-            let [first, second] = self.optimizer_swap_origins(pair)?;
-            if speculative {
-                for _ in 0..capture_work {
-                    work.step()?;
-                }
-            }
-            self.optimizer_move_node_abs(pair[0], second, work)?;
-            self.optimizer_move_node_abs(pair[1], first, work)?;
-            then(self, work)
-        }));
-        if speculative || !matches!(trial, Ok(Ok(()))) {
-            for position in positions {
-                position.restore(self);
-            }
-        }
-        match trial {
-            Ok(result) => result,
-            Err(payload) => resume_unwind(payload),
-        }
+        OptimizerMoveScratch::default().swap(self, pair, work, speculative, then)
     }
 
     fn optimizer_swap_origins(&self, pair: [usize; 2]) -> Result<[Point; 2], Error> {

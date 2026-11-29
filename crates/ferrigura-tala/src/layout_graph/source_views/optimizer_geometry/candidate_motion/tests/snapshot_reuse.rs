@@ -191,6 +191,7 @@ fn reference_swap(
 #[test]
 fn optimizer_speculative_swap_matches_original_double_snapshot() {
     let mut observed = Vec::new();
+    let mut scratch = OptimizerMoveScratch::default();
     for count in [1, 12, 128] {
         let mut graph = source_graph(count);
         let original = position_state(&graph);
@@ -207,8 +208,8 @@ fn optimizer_speculative_swap_matches_original_double_snapshot() {
                 let mut actual = Vec::new();
                 let mut reference = Vec::new();
                 let pair = [0, count];
-                let actual_result = graph
-                    .optimizer_swap_positions(pair, &mut actual_work, true, |trial, _| {
+                let actual_result = scratch
+                    .swap(&mut graph, pair, &mut actual_work, true, |trial, _| {
                         actual = reference_positions(trial, &[0], &mut unlimited()).unwrap();
                         Ok(())
                     })

@@ -352,3 +352,33 @@ fn cached_candidate_movement_preserves_every_original_cancel_poll() {
         .collect();
     compare_receipts(&["poll"], observed);
 }
+
+#[test]
+fn movement_buffers_survive_repeated_queries_and_restore_on_callback_failure() {
+    let mut scratch = OptimizerMoveScratch::default();
+    let mut graph = source_graph(32);
+    let original = position_state(&graph);
+    let pair = [0, 31];
+    let mut addresses = None;
+    for call in 0..3 {
+        let mut guard = unlimited();
+        let trial = scratch.swap(&mut graph, pair, &mut guard, true, |arena, _| {
+            assert_ne!(position_state(arena), original);
+            if call == 1 {
+                return Err(Error::InvalidGraph.into());
+            }
+            Ok(())
+        });
+        assert_eq!(trial.is_err(), call == 1);
+        assert_eq!(position_state(&graph), original);
+        let current = (
+            scratch.swapped.as_ptr(),
+            scratch.moved.as_ptr(),
+            scratch.descendants.pending.as_ptr(),
+            scratch.descendants.descendants.as_ptr(),
+        );
+        if let Some(previous) = addresses.replace(current) {
+            assert_eq!(current, previous);
+        }
+    }
+}

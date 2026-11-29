@@ -28,9 +28,19 @@ pub(crate) struct SizedSwapRequest<'a> {
 #[derive(Default)]
 pub(crate) struct SizedSwapScratch {
     order: Vec<usize>,
+    motion: OptimizerMoveScratch,
 }
 
 impl SizedSwapScratch {
+    pub(crate) fn commit(
+        &mut self,
+        arena: &mut GraphArena,
+        pair: [usize; 2],
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<(), GuardedOptimizerError> {
+        self.motion.swap(arena, pair, work, false, |_, _| Ok(()))
+    }
+
     pub(crate) fn best_candidate(
         &mut self,
         arena: &mut GraphArena,
@@ -105,21 +115,23 @@ impl SizedSwapScratch {
                 work,
             )?;
             let mut swapped = None;
-            arena.optimizer_swap_positions([node, peer], work, true, |arena, work| {
-                let first_point = arena.node_state[peer].top_left.ok_or(Error::InvalidGraph)?;
-                let second_point = arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
-                let first = arena.optimizer_does_overlap(peer, first_point, &[], work)?;
-                let second = arena.optimizer_does_overlap(node, second_point, &[], work)?;
-                if first || second {
-                    return Ok(());
-                }
-                let first = score(arena, node, None, work)?;
-                if precision_compare(first, original_cost) == Ordering::Less {
-                    let second = score(arena, peer, None, work)?;
-                    swapped = Some(first + second);
-                }
-                Ok(())
-            })?;
+            self.motion
+                .swap(arena, [node, peer], work, true, |arena, work| {
+                    let first_point = arena.node_state[peer].top_left.ok_or(Error::InvalidGraph)?;
+                    let second_point =
+                        arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
+                    let first = arena.optimizer_does_overlap(peer, first_point, &[], work)?;
+                    let second = arena.optimizer_does_overlap(node, second_point, &[], work)?;
+                    if first || second {
+                        return Ok(());
+                    }
+                    let first = score(arena, node, None, work)?;
+                    if precision_compare(first, original_cost) == Ordering::Less {
+                        let second = score(arena, peer, None, work)?;
+                        swapped = Some(first + second);
+                    }
+                    Ok(())
+                })?;
             if let Some(swapped) = swapped
                 && precision_compare(swapped, original_cost + peer_cost) == Ordering::Less
                 && precision_compare(swapped, least) == Ordering::Less
