@@ -80,6 +80,7 @@ fn sizeless_fixed_origin_keeps_the_go_search_window_and_random_stream() {
         fixed: None,
         anchor: Some(0),
         in_tree: false,
+        sizeless_admitted: None,
     }; 4];
     limits[0].fixed = Some(Point { x: -70.0, y: -49.0 });
     cost.placement_limits = &limits;

@@ -2,8 +2,51 @@
 // Source: D2 b463ea5, internal/placement/{optimization_guard,sizeless_optimizer}.go.
 
 use super::*;
+use crate::layout_graph::MAX_EDGES;
+use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS};
 
 impl GraphArena {
+    pub(crate) fn prepare_sizeless_optimizer(
+        &self,
+        view: ViewId,
+        cancellation: Cancellation<'_>,
+    ) -> Result<Vec<bool>, Error> {
+        let graph = self.view(view);
+        if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
+            return Err(Error::WorkLimit);
+        }
+        let mut work = OptimizationWorkGuard::new(
+            cancellation,
+            "sizelessOptimizer.setup",
+            MAX_OPTIMIZATION_WORK_UNITS,
+        )
+        .map_err(OptimizationError::into_layout_error)?;
+        for &slot in &graph.nodes {
+            work.step().map_err(OptimizationError::into_layout_error)?;
+            let node = self
+                .ordered_graph
+                .nodes
+                .get(slot)
+                .ok_or(Error::InvalidGraph)?;
+            let state = self.node_state.get(slot).ok_or(Error::InvalidGraph)?;
+            let owner = state.graph.ok_or(Error::InvalidGraph)?;
+            if node.incident_edges.len() > MAX_EDGES || state.nears.len() > MAX_NODES {
+                return Err(Error::WorkLimit);
+            }
+            if self.view(owner).cell_size != graph.cell_size {
+                return Err(Error::InvalidGraph);
+            }
+        }
+        let mut admitted = Vec::with_capacity(graph.nodes.len());
+        for &slot in &graph.nodes {
+            work.step().map_err(OptimizationError::into_layout_error)?;
+            admitted.push(self.optimizer_can_optimize_sizeless(view, slot, &mut work)?);
+        }
+        work.finish()
+            .map_err(OptimizationError::into_layout_error)?;
+        Ok(admitted)
+    }
+
     pub(crate) fn optimizer_is_descendant_of(
         &self,
         mut current: Option<usize>,

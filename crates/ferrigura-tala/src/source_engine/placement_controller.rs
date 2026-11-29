@@ -57,8 +57,10 @@ pub(super) fn place(
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
                         let initialized =
                             prepared.initialize_arena(arena, view, seed, cancellation)?;
+                        let admitted = arena.prepare_sizeless_optimizer(view, cancellation)?;
                         let mut prepared =
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
+                        prepared.bind_sizeless_admission(admitted)?;
                         prepared.bind_frames(arena, view, abductions)?;
                         let mut maintenance = LocalMaintenance::new(view, abductions);
                         let positions = place_nodes_orthogonally(

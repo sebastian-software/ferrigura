@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"slices"
 	"strings"
 	"testing"
@@ -58,7 +59,7 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 			}
 			slices.Sort(nears)
 			rawNodes = append(rawNodes, map[string]any{"id": n.ID, "parent": parent, "topLeft": [2]float64{n.TopLeft.X, n.TopLeft.Y},
-				"width": n.Width, "height": n.Height, "active": true, "ownsGraph": true, "fixed": n.FixedTopLeft != nil,
+				"width": n.Width, "height": n.Height, "active": true, "ownsGraph": n.Graph != nil, "fixed": n.FixedTopLeft != nil,
 				"table": false, "isContainer": n.IsContainer(), "forceHierarchy": false, "nears": nears})
 			if n.FixedTopLeft != nil {
 				fixed = append(fixed, [2]any{i, [2]float64{n.FixedTopLeft.X, n.FixedTopLeft.Y}})
@@ -109,6 +110,16 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 						ancestor = g.Nodes[*q.Container]
 					}
 					value, err = optimizerIsDescendantOf(node, ancestor, work)
+				case "setupSizeless":
+					var optimizer *sizelessOptimizer
+					optimizer, err = newSizelessOptimizer(ctx, g, rand.New(rand.NewSource(1)))
+					if err == nil {
+						admission := make([]bool, len(g.Nodes))
+						for i, n := range g.Nodes {
+							admission[i] = slices.Contains(optimizer.nodes, n)
+						}
+						value = admission
+					}
 				case "canOptimize":
 					value, err = canOptimizeNodeGuarded(node, g, work)
 				case "move":
@@ -127,6 +138,8 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 			switch {
 			case strings.Contains(err.Error(), "canceled"):
 				failure = "cancelled"
+			case strings.Contains(err.Error(), "found a node without a graph"):
+				failure = "invalid"
 			case strings.Contains(err.Error(), "exceeds limit"):
 				failure = "limit"
 			default:
@@ -254,6 +267,17 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 	withEdge.Nodes[0].FixedTopLeft = geo.NewPoint(0, 0)
 	run(configuration{name: "can-optimize-fixed-incident-and-isolated", graph: withEdge, limit: full,
 		queries: []query{{Operation: "canOptimize", Node: 0}, {Operation: "canOptimize", Node: 1}, {Operation: "canOptimize", Node: 2}}})
+	for _, cancelAt := range []int{0, 2, 3, 4, 5} {
+		g := newGraph(make([][2]float64, 65)...)
+		g.Connect(g.Nodes[63], g.Nodes[62])
+		g.Nodes[1].Nears[g.Nodes[0]] = struct{}{}
+		run(configuration{name: fmt.Sprintf("sizeless-setup-poll-%d", cancelAt), graph: g, limit: full, cancelAt: cancelAt,
+			queries: []query{{Operation: "setupSizeless"}}})
+	}
+	noOwner := newGraph([2]float64{})
+	noOwner.Nodes[0].Graph = nil
+	run(configuration{name: "sizeless-setup-rejects-node-without-owner", graph: noOwner, limit: full,
+		queries: []query{{Operation: "setupSizeless"}}})
 
 }
 

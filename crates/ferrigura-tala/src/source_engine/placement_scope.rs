@@ -268,6 +268,7 @@ impl PreparedPlacementScope {
                 fixed: arena.ordered_graph.nodes[node].fixed_top_left,
                 anchor: anchors.get(&arena.owning_container(node)).copied(),
                 in_tree: trees.is_some_and(|trees| trees.contains_key(&node)),
+                sizeless_admitted: None,
             })
             .collect();
 
@@ -298,6 +299,16 @@ impl PreparedPlacementScope {
                 .iter()
                 .any(|&node| arena.node_state[node].separate_loop_corners),
         })
+    }
+
+    pub(crate) fn bind_sizeless_admission(&mut self, admitted: Vec<bool>) -> Result<(), Error> {
+        if admitted.len() != self.placement_limits.len() {
+            return Err(Error::InvalidGraph);
+        }
+        for (limit, can_optimize) in self.placement_limits.iter_mut().zip(admitted) {
+            limit.sizeless_admitted = Some(can_optimize);
+        }
+        Ok(())
     }
 
     pub(crate) fn orthogonal<'a>(&'a self, ancestor_obstacles: &'a [Box]) -> OrthogonalScope<'a> {
@@ -487,7 +498,9 @@ pub(crate) fn measured_root_scopes(
             let scope = PreparedPlacementScope::from_view(&arena, view, None, Some(input))?;
             let (grid, by_graph_distance) =
                 scope.initialize_arena(&mut arena, view, seed, Cancellation::None)?;
-            let scope = PreparedPlacementScope::from_view(&arena, view, None, Some(input))?;
+            let admitted = arena.prepare_sizeless_optimizer(view, Cancellation::None)?;
+            let mut scope = PreparedPlacementScope::from_view(&arena, view, None, Some(input))?;
+            scope.bind_sizeless_admission(admitted)?;
             Ok(MeasuredLocalComponent {
                 view,
                 prepared: scope,

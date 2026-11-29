@@ -229,6 +229,7 @@ pub(crate) struct GridPlacementLimit {
     pub fixed: Option<Point>,
     pub anchor: Option<usize>,
     pub in_tree: bool,
+    pub sizeless_admitted: Option<bool>,
 }
 
 impl GridCost<'_> {
@@ -237,6 +238,13 @@ impl GridCost<'_> {
     }
 
     fn movable(&self, node: usize) -> bool {
+        if let Some(admitted) = self
+            .placement_limits
+            .get(node)
+            .and_then(|limit| limit.sizeless_admitted)
+        {
+            return admitted;
+        }
         self.placement_limits
             .get(node)
             .is_none_or(|entry| entry.fixed.is_none() && !entry.in_tree)

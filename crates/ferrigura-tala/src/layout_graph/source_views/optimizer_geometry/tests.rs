@@ -188,3 +188,39 @@ fn source_sizeless_admission_rejects_isolated_fixed_and_tree_nodes() {
     graph.node_state[4].nears.insert(0);
     assert_eq!(check(&graph, 4), (Ok(true), 3));
 }
+
+#[test]
+fn source_sizeless_setup_polls_validation_admission_and_finish() {
+    use crate::limits::CancelReason;
+    use std::cell::Cell;
+
+    let mut graph = arena(65, &[[63, 62]]);
+    graph.node_state[1].nears.insert(0);
+    let view = graph.root();
+    for cancel_at in [0, 1, 2, 3, 4] {
+        let polls = Cell::new(0);
+        let poll = || {
+            polls.set(polls.get() + 1);
+            (polls.get() == cancel_at).then_some(CancelReason::Cancelled)
+        };
+        let result = graph.prepare_sizeless_optimizer(view, Cancellation::Poll(&poll));
+        if cancel_at == 0 {
+            let admitted: Vec<_> = result
+                .unwrap()
+                .into_iter()
+                .enumerate()
+                .filter_map(|(slot, admit)| admit.then_some(slot))
+                .collect();
+            assert_eq!(admitted, [1, 62, 63]);
+            assert_eq!(polls.get(), 4);
+        } else {
+            assert_eq!(result, Err(Error::Cancelled));
+            assert_eq!(polls.get(), cancel_at);
+        }
+    }
+    graph.node_state[0].graph = None;
+    assert_eq!(
+        graph.prepare_sizeless_optimizer(view, Cancellation::None),
+        Err(Error::InvalidGraph)
+    );
+}

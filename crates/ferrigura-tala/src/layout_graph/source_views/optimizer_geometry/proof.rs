@@ -45,6 +45,7 @@ enum Query {
         node: usize,
         container: Option<usize>,
     },
+    SetupSizeless,
     CanOptimize {
         node: usize,
     },
@@ -58,6 +59,7 @@ enum Query {
 #[serde(untagged)]
 enum ResultValue {
     Boolean(bool),
+    Admission(Vec<bool>),
     Origin(Point),
     None,
 }
@@ -117,6 +119,9 @@ pub fn optimizer_geometry_checkpoint(
                 Query::IsDescendant { node, container } => arena
                     .optimizer_is_descendant_of(Some(node), container, &mut work)
                     .map(ResultValue::Boolean),
+                Query::SetupSizeless => arena
+                    .prepare_sizeless_optimizer(view, cancellation)
+                    .map(ResultValue::Admission),
                 Query::CanOptimize { node } => arena
                     .optimizer_can_optimize_sizeless(view, node, &mut work)
                     .map(ResultValue::Boolean),
