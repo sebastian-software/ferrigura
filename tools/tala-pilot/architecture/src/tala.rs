@@ -9,6 +9,7 @@ use crate::{AliasViolation, Definition, ModulePath, Owner, Resolver};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Package {
     LayoutGraph,
+    LayoutTxn,
     Grouping,
     Proximity,
     Trees,
@@ -16,6 +17,7 @@ pub enum Package {
     Packing,
     Placement,
     Labeling,
+    LabelGeom,
     Loops,
     Routing,
     Quality,
@@ -60,6 +62,7 @@ pub fn tala_package(module: &ModulePath) -> Option<Package> {
         ["balance" | "simplify", ..] => Some(Routing),
         ["routing", ..] => Some(Loops),
         ["node_shape", ..] => Some(NodeShape),
+        ["label_geometry", "route", ..] => Some(LabelGeom),
         ["geometry" | "label_geometry", ..] => Some(Geometry),
         ["ovg_seed", ..] => Some(Routing),
         ["labeling", ..] => Some(Labeling),

@@ -135,7 +135,7 @@ pub(crate) struct Import {
 }
 
 impl Import {
-    fn of(item: &syn::ItemUse, module: &ModulePath) -> Vec<Self> {
+    pub(crate) fn of(item: &syn::ItemUse, module: &ModulePath) -> Vec<Self> {
         use syn::spanned::Spanned;
 
         fn flatten(
