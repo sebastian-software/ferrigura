@@ -5,13 +5,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS, MAX_TOPOLOGY_DEPTH};
-use crate::seed_selection::LayoutScore;
 use crate::{Error, Point};
 
 pub(crate) mod inspection;
 pub(crate) mod labels;
 pub mod loop_inspection;
 pub(crate) mod routes;
+mod score;
+pub use score::LayoutScore;
 
 pub(crate) const EVALUATION_LIMIT: u64 = 50_000_000;
 const MAX_NODES: usize = 10_000;

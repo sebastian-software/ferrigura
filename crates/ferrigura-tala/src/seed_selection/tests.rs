@@ -11,7 +11,7 @@ const fn score(penalty: f64, area: f64) -> LayoutScore {
 
 #[test]
 fn score_compare() {
-    use Ordering::{Equal, Greater, Less};
+    use std::cmp::Ordering::{Equal, Greater, Less};
     for (left, right, expected) in [
         (score(1., 100.), score(2., 1.), Less),
         (score(2., 1.), score(1., 100.), Greater),

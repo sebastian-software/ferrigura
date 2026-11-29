@@ -8,7 +8,8 @@ use crate::layout_graph::{
     source_views::{EdgeEndpointLabels, GraphArena, SequenceEdgeFacts},
 };
 use crate::limits::Cancellation;
-use crate::seed_selection::{LayoutScore, SeedPlan};
+use crate::quality::LayoutScore;
+use crate::seed_selection::SeedPlan;
 use crate::source_engine::ordinary_seed::run_local_seeds;
 use crate::{Error, Graph, Options, Point};
 

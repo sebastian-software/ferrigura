@@ -19,6 +19,7 @@ use crate::ovg_seed::flat_search::{
     trace_shape_borders,
 };
 use crate::ovg_seed::{PortShape, linked_visibility_with_port_shapes};
+use crate::quality::LayoutScore;
 use crate::quality::loop_inspection::{LoopEdge, LoopInspection, LoopNode, inspect_loop_clearance};
 use crate::quality::{Box, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode};
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
@@ -27,7 +28,7 @@ use crate::seed_selection::completed::{
     AuthoredEdge, AuthoredTopology, CompletedEdge, CompletedGraph, CompletedNode, Dimensions,
 };
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
-use crate::seed_selection::{LayoutRun, LayoutScore, Scored};
+use crate::seed_selection::{LayoutRun, Scored};
 use crate::sizeless::dejitter::{DejitterTopology, dejitter_with_topology};
 use crate::sizeless::measured::{MeasuredComponent, MeasuredSplit};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};

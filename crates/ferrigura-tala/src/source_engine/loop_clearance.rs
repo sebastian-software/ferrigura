@@ -8,8 +8,8 @@ use super::SourceStartup;
 use crate::Error;
 use crate::layout_graph::source_views::GraphArena;
 use crate::limits::Cancellation;
+use crate::quality::LayoutScore;
 use crate::quality::loop_inspection::inspect_source_loop_clearance;
-use crate::seed_selection::LayoutScore;
 
 mod proof;
 pub use proof::{LoopClearanceScenario, loop_clearance_checkpoint};

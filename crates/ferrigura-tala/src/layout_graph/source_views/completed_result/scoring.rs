@@ -7,10 +7,10 @@ use super::{GraphArena, ViewId};
 use crate::Error;
 use crate::limits::Cancellation;
 use crate::ovg_seed::D2ShapeKind;
+use crate::quality::LayoutScore;
 use crate::quality::{
     Box, PositionedEdge, PositionedGraph, PositionedNode, evaluate_source_layout,
 };
-use crate::seed_selection::LayoutScore;
 
 impl GraphArena {
     pub(super) fn score_source_result(

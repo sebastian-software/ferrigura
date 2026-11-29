@@ -16,9 +16,8 @@ use crate::layout_graph::{
     source_views::{GraphArena, SourcePolishAuthored},
 };
 use crate::limits::{CancelReason, Cancellation};
-use crate::seed_selection::{
-    AttemptError, LayoutRun, LayoutScore, Scored, SeedPlan, Selected, SelectionError,
-};
+use crate::quality::LayoutScore;
+use crate::seed_selection::{AttemptError, LayoutRun, Scored, SeedPlan, Selected, SelectionError};
 use crate::{Error, Graph, Options};
 
 mod fixed_layout_proof;

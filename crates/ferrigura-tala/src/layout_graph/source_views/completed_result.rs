@@ -7,15 +7,12 @@ use super::{GraphArena, ViewId};
 use crate::Error;
 use crate::layout_graph::{Label, source_sequences::sequence_defining_edges};
 use crate::limits::Cancellation;
-use crate::quality::EVALUATION_LIMIT;
-use crate::seed_selection::{
-    LayoutScore,
-    completed::{
-        AuthoredEdge, AuthoredTopology, CompletedEdge, CompletedGraph, CompletedNode, Dimensions,
-        ValidationError,
-        metadata::{
-            self, EdgeMetadata, EdgeStyle, GraphMetadata, LabelMetadata, NodeMetadata, StepPaint,
-        },
+use crate::quality::{EVALUATION_LIMIT, LayoutScore};
+use crate::seed_selection::completed::{
+    AuthoredEdge, AuthoredTopology, CompletedEdge, CompletedGraph, CompletedNode, Dimensions,
+    ValidationError,
+    metadata::{
+        self, EdgeMetadata, EdgeStyle, GraphMetadata, LabelMetadata, NodeMetadata, StepPaint,
     },
 };
 

@@ -10,7 +10,7 @@ use crate::layout_graph::source_views::{
     combine::proof::CombineSubgraphScenario,
 };
 use crate::limits::CancelReason;
-use crate::seed_selection::LayoutScore;
+use crate::quality::LayoutScore;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
