@@ -772,6 +772,9 @@
   "internal/packing/bounds_test.go#TestPackValueBoundsMatchGraphbounds": [
     "placement::repack::bounds::tests::pack_value_bounds_match_graphbounds"
   ],
+  "internal/packing/candidate_order_test.go#TestPackCandidateOrderingMatchesPlainLoop": [
+    "layout_graph::source_views::packing::ordering_test::source_pack_candidate_ordering_matches_plain_loop"
+  ],
   "internal/packing/combine_test.go#TestCombineNearRespectsFixedAndAncestorObstacles": [
     "layout_graph::source_views::combine::tests::combine_near_respects_fixed_and_ancestor_obstacles"
   ],

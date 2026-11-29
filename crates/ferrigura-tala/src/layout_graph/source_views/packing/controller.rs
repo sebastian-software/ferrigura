@@ -48,11 +48,23 @@ impl GraphArena {
         cancellation: Cancellation<'_>,
         work: &mut WorkGuard<'_>,
     ) -> Result<(), Error> {
+        self.source_bin_pack_routed_atomic_with_order(view, root, cancellation, true, work)
+    }
+
+    pub(super) fn source_bin_pack_routed_atomic_with_order(
+        &mut self,
+        view: ViewId,
+        root: Option<usize>,
+        cancellation: Cancellation<'_>,
+        order_candidates: bool,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<(), Error> {
         self.geometry_transaction(view, work, |arena, work| {
             let stage = Packing {
                 view,
                 cancellation,
                 allow_routes: true,
+                order_candidates,
             };
             stage.pack_guarded(arena, root, work)?;
             finish(work)
@@ -70,6 +82,7 @@ impl GraphArena {
                 view,
                 cancellation,
                 allow_routes: false,
+                order_candidates: true,
             };
             stage.pack_guarded(arena, None, work)?;
             finish(work)
@@ -81,6 +94,7 @@ struct Packing<'a> {
     view: ViewId,
     cancellation: Cancellation<'a>,
     allow_routes: bool,
+    order_candidates: bool,
 }
 
 impl Packing<'_> {
@@ -423,7 +437,8 @@ impl Packing<'_> {
         candidates: &[Point],
         work: &mut WorkGuard<'_>,
     ) -> Result<Option<Vec<(usize, PackingScore)>>, Error> {
-        if !arena.clusters(self.view).is_empty()
+        if !self.order_candidates
+            || !arena.clusters(self.view).is_empty()
             || !arena.sequences(self.view).is_empty()
             || trial
                 .group

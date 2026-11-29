@@ -1,0 +1,27 @@
+package packing
+
+import (
+	"context"
+	"fmt"
+	"hash/fnv"
+	"testing"
+)
+
+func ferriguraOrderingHash(value string) uint64 {
+	hash := fnv.New64a()
+	_, _ = hash.Write([]byte(value))
+	return hash.Sum64()
+}
+
+func TestFerriguraSourceBinPackOrdering(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for seed := int64(1); seed <= 1500; seed++ {
+		graph, nodes, root := orderingGraph(seed)
+		before := orderingFingerprint(graph, nodes)
+		err := Pack(ctx, graph, root)
+		after := orderingFingerprint(graph, nodes)
+		fmt.Printf("FERRIGURA_PACK_ORDERING %04d %016x %016x %t\n",
+			seed, ferriguraOrderingHash(before), ferriguraOrderingHash(after), err != nil)
+	}
+}
