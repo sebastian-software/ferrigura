@@ -37,9 +37,9 @@ impl SourceOvg {
             work.step(stage)?;
             let offset = PADDING * f64::from(layer);
             // Go ranges over the slice length at the start of each layer.
-            for index in 0..self.vertices.len() {
+            for index in 0..self.active.len() {
                 work.step(stage)?;
-                let Point { x, y } = self.vertices[index].point;
+                let Point { x, y } = self.vertices[self.active[index]].point;
                 // At a corner the later horizontal condition wins.
                 let candidate = if x == right {
                     Point { x: x + offset, y }

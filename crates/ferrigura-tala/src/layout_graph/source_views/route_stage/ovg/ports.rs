@@ -11,12 +11,20 @@ use crate::ovg_seed::{D2ShapeKind, PortOwner, Vertex, point_key};
 use crate::{Error, Point};
 
 pub(crate) mod proof;
+mod storage;
+pub(crate) use storage::{SourceOvgEdge, SourceVertexState};
 
 /// Ordered, coordinate-interned vertices of one visibility graph.
 pub(crate) struct SourceOvg {
     pub(crate) inside: Vec<usize>,
     pub(crate) vertices: Vec<Vertex>,
     pub(crate) ports: HashMap<usize, Vec<usize>>,
+    pub(crate) active: Vec<usize>,
+    pub(crate) centers: HashMap<usize, usize>,
+    pub(crate) states: Vec<SourceVertexState>,
+    pub(crate) edges: Vec<SourceOvgEdge>,
+    pub(crate) vertical: HashMap<u64, Vec<usize>>,
+    pub(crate) horizontal: HashMap<u64, Vec<usize>>,
     pub(super) fixed_overlaps: Vec<FixedOverlapEntry>,
     occupied: HashMap<(u64, u64), usize>,
 }
@@ -27,6 +35,12 @@ impl SourceOvg {
             inside,
             vertices: Vec::new(),
             ports: HashMap::new(),
+            active: Vec::new(),
+            centers: HashMap::new(),
+            states: Vec::new(),
+            edges: Vec::new(),
+            vertical: HashMap::new(),
+            horizontal: HashMap::new(),
             fixed_overlaps: Vec::new(),
             occupied: HashMap::new(),
         }
@@ -118,14 +132,8 @@ impl SourceOvg {
             return Ok(index);
         }
         work.reserve(OvgResource::Nodes, 1)?;
-        let index = self.vertices.len();
-        self.vertices.push(Vertex {
-            point,
-            owners: Vec::new(),
-        });
-        if indexable {
-            self.occupied.insert(key, index);
-        }
+        let index = self.store_vertex(point, false);
+        self.activate(index);
         Ok(index)
     }
 
@@ -202,8 +210,9 @@ impl SourceOvg {
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
         work.check()?;
-        for vertex in &other.vertices {
+        for &slot in &other.active {
             work.step(stage)?;
+            let vertex = &other.vertices[slot];
             if vertex.owners.is_empty() {
                 self.add_point(vertex.point, work, stage)?;
             }

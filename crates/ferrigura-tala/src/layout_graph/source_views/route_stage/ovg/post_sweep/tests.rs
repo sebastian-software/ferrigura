@@ -263,6 +263,102 @@ fn observed(visibility: &Visibility) -> Vec<Value> {
 }
 
 #[test]
+fn source_ovg_storage_matches_pinned_go_post_sweep() {
+    use super::super::ports::SourceOvg;
+    use crate::ovg_seed::PortOwner;
+
+    let receipts: Vec<Vec<Value>> = serde_json::from_str(include_str!(
+        "../../../../../../../../tools/tala-pilot/fixtures/source-ovg-post-sweep.json"
+    ))
+    .unwrap();
+    let maybe_index =
+        |slot: Option<usize>| slot.map_or(-1, |index| isize::try_from(index).unwrap());
+    for input in receipts {
+        let name = input[0].as_str().unwrap();
+        let (arena, start) = fixture(&input);
+        let vertices: Vec<VertexInput> = serde_json::from_value(input[2].clone()).unwrap();
+        let mut ovg = SourceOvg::new(start.inside);
+        for vertex in vertices {
+            let [x, y] = vertex.point;
+            let slot = ovg.insert_vertex(Point { x, y });
+            for [owner, sides] in vertex.owners {
+                ovg.vertices[slot].owners.push(PortOwner {
+                    node: owner,
+                    sides: u8::try_from(sides).unwrap(),
+                    center: false,
+                });
+                ovg.ports.entry(owner).or_default().push(slot);
+            }
+        }
+        for (from, to, distance) in start.edges {
+            ovg.connect_charged(from, to, distance);
+        }
+        let mut stage = SourceRouteGuard::new(Cancellation::None, 500_000_000).unwrap();
+        let mut work = SourceOvgBuild::new(
+            Cancellation::None,
+            OvgBuildLimits {
+                nodes: input[10].as_u64().unwrap(),
+                edges: input[11].as_u64().unwrap(),
+                ..OvgBuildLimits::default()
+            },
+            &stage,
+        )
+        .unwrap();
+        arena
+            .finalize_source_ovg(arena.root(), &mut ovg, &mut work, &mut stage)
+            .unwrap();
+        assert_eq!(json!(stage.used()), input[9][4], "{name}: complete work");
+        let vertices: Vec<_> = ovg
+            .states
+            .iter()
+            .enumerate()
+            .map(|(slot, state)| {
+                let point = ovg.point(slot);
+                let mut near: Vec<_> = state.near.iter().copied().collect();
+                near.sort_unstable();
+                json!([
+                    [point.x, point.y],
+                    state.center,
+                    maybe_index(state.container),
+                    near,
+                    state.index,
+                    ovg.vertex_at(point).unwrap()
+                ])
+            })
+            .collect();
+        let edges: Vec<_> = ovg
+            .edges
+            .iter()
+            .map(|edge| {
+                json!([
+                    edge.ends[0],
+                    edge.ends[1],
+                    format!("{:016x}", edge.distance.to_bits())
+                ])
+            })
+            .collect();
+        let centers: Vec<_> = (0..arena.node_state.len())
+            .map(|node| maybe_index(ovg.center(node)))
+            .collect();
+        for (actual, expected) in [
+            json!(vertices),
+            json!(ovg.active),
+            json!(centers),
+            json!(edges),
+        ]
+        .iter()
+        .zip(&input[5..9])
+        {
+            assert_eq!(
+                normalize_numbers(actual),
+                normalize_numbers(expected),
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
 fn source_ovg_post_sweep_matches_pinned_go() {
     let live = std::env::var_os("TALA_SOURCE_OVG_POST_SWEEP_OBSERVATIONS")
         .map(std::fs::read_to_string)

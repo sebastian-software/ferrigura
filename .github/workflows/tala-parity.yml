@@ -152,9 +152,10 @@ jobs:
           probe=$(cargo test --locked -p ferrigura-tala --lib --no-run --message-format=json \
             | jq -r 'select(.reason == "compiler-artifact" and .target.name == "ferrigura_tala" and .profile.test and .executable).executable')
           test -x "$probe"
-          for proof in ovg-tree ovg-occupied-tree-port ovg-tree-alignment tree-annotations; do
+          for proof in ovg-tree ovg-occupied-tree-port ovg-tree-alignment tree-annotations ovg-post-sweep; do
             node "tools/tala-pilot/check-source-$proof.mjs" .tala-reference "$probe" >/dev/null
           done
+          "$probe" source_ovg_storage_matches_pinned_go_post_sweep
           for proof in membership geometry score stage; do
             node "tools/tala-pilot/check-source-packing-$proof.mjs" .tala-reference "$probe" >/dev/null
           done

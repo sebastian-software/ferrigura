@@ -22,12 +22,25 @@ impl SourceOvg {
         work.check()?;
         let mut x_values = HashMap::new();
         let mut y_values = HashMap::new();
-        for vertex in &self.vertices {
+        for &slot in &self.active {
             work.step(stage)?;
+            let vertex = &self.vertices[slot];
             let (x, y) = point_key(vertex.point);
             x_values.insert(x, vertex.point.x);
             y_values.insert(y, vertex.point.y);
         }
+        self.add_rank_intersections(arena, view, x_values, y_values, work, stage)
+    }
+
+    pub(crate) fn add_rank_intersections(
+        &mut self,
+        arena: &GraphArena,
+        view: ViewId,
+        x_values: HashMap<u64, f64>,
+        y_values: HashMap<u64, f64>,
+        work: &mut SourceOvgBuild<'_>,
+        stage: &mut SourceRouteGuard<'_>,
+    ) -> Result<(), Error> {
         work.check()?;
         let candidates = (x_values.len() as u64)
             .checked_mul(y_values.len() as u64)
