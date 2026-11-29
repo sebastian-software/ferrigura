@@ -264,3 +264,5 @@ fn source_positioned_routing_rejects_absent_graph_and_accepts_empty_selection() 
     assert_eq!(route(&mut arena, &[]), Ok(()));
     assert_eq!(Image::capture(&arena), old);
 }
+
+mod table;

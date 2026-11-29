@@ -2439,6 +2439,15 @@
   "internal/routing/standalone_router_test.go#TestRouteEdgesRejectsUnroutedFixedEdges": [
     "positioned_routes::tests::selected_routing_requires_complete_routes_for_every_unselected_edge"
   ],
+  "internal/routing/standalone_table_ports_test.go#TestRouteEdgesCancellationRestoresTentativeTableRoute": [
+    "layout_graph::source_views::route_stage::positioned_coordinator::tests::table::source_standalone_table_cancellation_restores_the_tentative_route"
+  ],
+  "internal/routing/standalone_table_ports_test.go#TestRouteEdgesKeepsSelectedTableEdgeOnRowPorts": [
+    "layout_graph::source_views::route_stage::positioned_coordinator::tests::table::source_standalone_table_routes_keep_row_ports_without_changing_a_fixed_route"
+  ],
+  "internal/routing/standalone_table_ports_test.go#TestRouteEdgesTableWorkLimitIsExactAndAtomic": [
+    "layout_graph::source_views::route_stage::positioned_coordinator::tests::table::source_standalone_table_routing_meets_the_exact_budget_and_rolls_back_one_unit_short"
+  ],
   "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackCommitsSuccessfulReplacement": [
     "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically",
     "layout_graph::source_views::route_stage::straight_fallback::tests::source_straight_fallback_commits_route_and_initialized_routing_cost"
