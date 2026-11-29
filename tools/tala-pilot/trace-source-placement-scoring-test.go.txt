@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"runtime"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -240,5 +241,107 @@ func TestPilotSourcePrepareNodeEdgeLength(t *testing.T) {
 			write(uint64(scratch.labelCounts[j]))
 		}
 		fmt.Printf("TALA_SOURCE_SCORE_PREPARE [%d,%q,%v,%d,%d,%q]\n", i, setup.direction.ToString(), setup.directionFactor, counter.checks, len(node.Edges), fmt.Sprintf("%016x", result))
+	}
+}
+
+func ferriguraSourceSizeless(caseIndex int) (*layoutgraph.Graph, EdgeLengthOptions) {
+	g, _, options := ferriguraSourceScoreSetup(caseIndex)
+	options.IncludeNodeSizes = false
+	g.ComputeCellSize()
+	for i, n := range g.Nodes {
+		n.TopLeft.X = float64(i%7)*17.27 - 14.623
+		n.TopLeft.Y = float64((i*3)%5)*28.34 - 67.812
+		n.Width = float64(i+7) * 2.033
+		n.Height = float64(i%4+3) * 2.607
+	}
+	if caseIndex%2 == 0 {
+		g.Nodes[0].AddNear(g.Nodes[1])
+		g.Nodes[0].AddNear(g.Nodes[2])
+	}
+	if caseIndex >= 3 && caseIndex <= 8 {
+		g.CommonUncleSiblings = map[*layoutgraph.Node]layoutgraph.Nodes{
+			g.Nodes[0]: {g.Nodes[0], g.Nodes[3], g.Nodes[5]},
+			g.Nodes[4]: {g.Nodes[4], g.Nodes[8]},
+		}
+	}
+	if caseIndex == 4 {
+		g.Nodes[1].TopLeft = nil
+		delete(g.Nodes[1].Nears, g.Nodes[0])
+	}
+	if caseIndex == 6 {
+		g.Nodes[8].Cluster = g.Clusters[g.Nodes[0]]
+	}
+	if caseIndex == 7 {
+		g.Nodes[2].Cluster = g.Clusters[g.Nodes[0]]
+	}
+	if caseIndex == 1 {
+		g.Nodes[2].TopLeft.X = g.Nodes[0].TopLeft.X
+		g.Nodes[2].TopLeft.Y = g.Nodes[0].TopLeft.Y
+	}
+	if caseIndex == 8 {
+		g.Directions[nil] = geo.Bottom
+		for i, node := range []*layoutgraph.Node{g.Nodes[0], g.Nodes[3], g.Nodes[5]} {
+			node.TopLeft.X = float64(i) * 180
+			node.TopLeft.Y = 12.25 + float64(i)*0.37
+		}
+	}
+	return g, options
+}
+
+func TestPilotSourceSizelessEdgeLength(t *testing.T) {
+	previous := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(previous)
+	score := func(v float64) string { return fmt.Sprintf("%016x", math.Float64bits(v)) }
+	for i := 0; i < 12; i++ {
+		g, options := ferriguraSourceSizeless(i)
+		ctx := &ferriguraSourceScorePoll{Context: context.Background()}
+		subtotal, err := NodesEdgeLength(ctx, []*layoutgraph.Node{g.Nodes[3], g.Nodes[0], g.Nodes[4], g.Nodes[0]}, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checks := ctx.checks
+		for stop := 1; stop <= checks; stop++ {
+			poll := &ferriguraSourceScorePoll{Context: context.Background(), stop: stop}
+			value, err := NodesEdgeLength(poll, []*layoutgraph.Node{g.Nodes[3], g.Nodes[0], g.Nodes[4], g.Nodes[0]}, options)
+			if err == nil || value != 0 || poll.checks != stop {
+				t.Fatalf("subset fixture %d cancellation %d: %v", i, stop, err)
+			}
+		}
+		ctx.checks = 0
+		originalKey := placementEdgeLengthState(g, g.RoutingCosts(), options)
+		total, err := EdgeLength(ctx, g, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		totalChecks := ctx.checks
+		costState := g.RoutingCosts()
+		if originalKey != 0 {
+			value, exists := g.LookupEdgeLengthCost(originalKey)
+			if !exists || value != total {
+				t.Fatalf("cache key %x missing", originalKey)
+			}
+		}
+		ctx.checks = 0
+		totalAgain, err := EdgeLength(ctx, g, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repeatedChecks := ctx.checks
+		ctx.checks = 0
+		_, err = EdgeLength(ctx, g, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		warmChecks := ctx.checks
+		cancelCommit := &ferriguraSourceScorePoll{Context: context.Background(), stop: totalChecks}
+		fresh, freshOpts := ferriguraSourceSizeless(i)
+		_, err = EdgeLength(cancelCommit, fresh, freshOpts)
+		if err == nil || cancelCommit.checks != totalChecks {
+			t.Fatalf("global fixture %d did not cancel at final checkpoint (%d/%d): %v", i, cancelCommit.checks, totalChecks, err)
+		}
+		if _, stored := fresh.LookupEdgeLengthCost(originalKey); stored {
+			t.Fatalf("global fixture %d published a canceled value", i)
+		}
+		fmt.Printf("TALA_SOURCE_SCORE_SIZELESS [%d,%q,%q,%q,%q,%d,%d,%d,%d]\n", i, score(subtotal), score(total), score(totalAgain), score(costState.Crossing), checks, totalChecks, repeatedChecks, warmChecks)
 	}
 }

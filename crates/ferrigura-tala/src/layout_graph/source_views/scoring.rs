@@ -5,9 +5,10 @@ use super::{GraphArena, SourceEdgeAbduction, ViewId, cluster_optimization::sourc
 use crate::Point;
 use crate::layout_graph::geometry::{crossings::graph::graph_edge_crossings, go_max, interval_gap};
 use crate::layout_graph::scoring_hash::StateHash;
-use crate::limits::{Cancellation, WorkError};
+use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 
 mod prepare;
+mod sizeless;
 
 const TURN_PENALTY_MULTIPLIER: f64 = 0.125;
 const CROSSING_COST_WEIGHT: f64 = 0.110_592;
@@ -21,6 +22,13 @@ pub(crate) struct SourceEdgeLengthOptions<'a> {
 }
 
 impl SourceEdgeLengthOptions<'_> {
+    pub(crate) const SIZELESS: Self = Self {
+        abductions: None,
+        include_node_sizes: false,
+        enforce_minimum_gap: false,
+        penalize_direction: true,
+    };
+
     pub(crate) const POSITIONED: Self = Self {
         abductions: None,
         include_node_sizes: true,
@@ -36,6 +44,51 @@ impl SourceEdgeLengthOptions<'_> {
 }
 
 impl GraphArena {
+    pub(crate) fn source_sizeless_edge_length(
+        &mut self,
+        view: ViewId,
+        options: SourceEdgeLengthOptions<'_>,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, WorkError> {
+        debug_assert!(!options.include_node_sizes);
+        self.source_edge_length_with_terms(view, options, cancellation, |arena, node, _| {
+            let poll = ScoringPoll::new(cancellation)?;
+            arena.source_sizeless_node_edge_length(node, options, &poll)
+        })
+    }
+
+    fn source_edge_length_with_terms(
+        &mut self,
+        view: ViewId,
+        options: SourceEdgeLengthOptions<'_>,
+        cancellation: Cancellation<'_>,
+        mut term: impl FnMut(&mut Self, usize, &ScoringPoll<'_>) -> Result<f64, WorkError>,
+    ) -> Result<f64, WorkError> {
+        let poll = ScoringPoll::new(cancellation)?;
+        let key = self.source_edge_length_state(view, options);
+        if key != 0
+            && let Some(&value) = self.view(view).edge_length_cache.get(&key)
+        {
+            return Ok(value);
+        }
+
+        let mut total = 0.0;
+        for index in 0..self.view(view).nodes.len() {
+            let node = self.view(view).nodes[index];
+            let value = term(self, node, &poll)?;
+            poll.check()?;
+            total += value;
+        }
+        let crossings = self.source_graph_edge_crossings(view, cancellation)?;
+        #[allow(clippy::cast_precision_loss)]
+        let total = source_mul_add(self.source_crossing_cost(view), crossings as f64, total);
+        poll.check()?;
+        if key != 0 {
+            self.view_mut(view).edge_length_cache.insert(key, total);
+        }
+        Ok(total)
+    }
+
     pub(crate) fn source_graph_edge_crossings(
         &self,
         view: ViewId,

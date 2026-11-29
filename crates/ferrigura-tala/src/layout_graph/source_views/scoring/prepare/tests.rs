@@ -29,7 +29,9 @@ const fn movement(
     }
 }
 
-fn setup(case: usize) -> (GraphArena, usize, SourceEdgeLengthOptions<'static>) {
+pub(in crate::layout_graph::source_views::scoring) fn setup(
+    case: usize,
+) -> (GraphArena, usize, SourceEdgeLengthOptions<'static>) {
     let mut pairs = vec![
         [0, 2, 0],
         [0, 2, 1],

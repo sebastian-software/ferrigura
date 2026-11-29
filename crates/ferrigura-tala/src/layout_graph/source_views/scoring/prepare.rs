@@ -237,4 +237,4 @@ fn compass(direction: Direction) -> i8 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
