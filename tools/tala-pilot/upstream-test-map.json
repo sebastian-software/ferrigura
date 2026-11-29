@@ -572,11 +572,17 @@
   "internal/hierarchy/discovery_correctness_test.go#TestAssignNodeHierarchyRecomputeRollbackRestoresMembership": [
     "layout_graph::source_hierarchy::atomicity_tests::assign_node_hierarchy_recompute_rollback_restores_membership"
   ],
+  "internal/hierarchy/discovery_correctness_test.go#TestAssignNodeHierarchyRecomputesContainerMembership": [
+    "layout_graph::source_hierarchy::recompute_proof::tests::assign_node_hierarchy_recomputes_container_membership"
+  ],
   "internal/hierarchy/discovery_correctness_test.go#TestAssignNodeHierarchyRecomputesDerivedMembership": [
     "layout_graph::source_hierarchy::tests::assignment_recomputes_derived_membership_and_reverse_map"
   ],
   "internal/hierarchy/discovery_correctness_test.go#TestAssignNodeHierarchyRestoresExternalEdgeOwner": [
     "layout_graph::source_hierarchy::tests::external_edge_restores_original_graph_owner"
+  ],
+  "internal/hierarchy/discovery_correctness_test.go#TestHierarchyRespectsSourceArrowDirection": [
+    "layout_graph::source_hierarchy::recompute_proof::tests::hierarchy_respects_source_arrow_direction"
   ],
   "internal/hierarchy/discovery_correctness_test.go#TestMakeSimpleDAGPreservesSourcesAndSinks": [
     "layout_graph::source_hierarchy::dag_proof::tests::source_dag_preserves_sources_and_sinks"

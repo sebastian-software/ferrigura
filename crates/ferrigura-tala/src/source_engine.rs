@@ -132,6 +132,7 @@ pub use placement_scope::{
     InitialScopeScenario, common_uncle_scope_checkpoints, initial_scope_checkpoints,
 };
 mod preprocess;
+pub(crate) use preprocess::apply_to_view as source_preprocess_view;
 pub use preprocess::{DecorationScenario, LoopScenario};
 mod prescale;
 pub(crate) mod projection;

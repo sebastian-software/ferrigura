@@ -31,6 +31,8 @@ pub use owners_proof::source_hierarchy_owner_checkpoints;
 mod proof;
 mod rank_proof;
 pub use rank_proof::{HierarchyRankCapture, HierarchyRankInput, hierarchy_rank_checkpoint};
+mod recompute_proof;
+pub use recompute_proof::source_hierarchy_recompute_checkpoints;
 mod scope;
 mod stage;
 

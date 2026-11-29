@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source observations of D2 b463ea5, internal/hierarchy/discovery_correctness_test.go.
+package hierarchy
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"os"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/grouping"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/trees"
+)
+
+type pilotRecomputeMember struct {
+	ID        layoutgraph.EntityID `json:"id"`
+	Container bool                 `json:"container"`
+	Ranks     [][2]int64           `json:"ranks"`
+}
+
+type pilotSourceArrow struct {
+	Counts [2]int                    `json:"counts"`
+	Edges  [][2]layoutgraph.EntityID `json:"edges"`
+}
+
+func pilotRecomputeMembers(g *layoutgraph.Graph) []pilotRecomputeMember {
+	members := make([]pilotRecomputeMember, 0, len(g.Nodes))
+	for _, n := range g.Nodes {
+		row := pilotRecomputeMember{ID: n.ID, Container: n.IsContainer()}
+		if n.Hierarchy != nil {
+			row.Ranks = make([][2]int64, 0, len(n.Hierarchy.Levels()))
+			for member, rank := range n.Hierarchy.Levels() {
+				row.Ranks = append(row.Ranks, [2]int64{int64(member.ID), int64(rank)})
+			}
+			slices.SortFunc(row.Ranks, func(a, b [2]int64) int {
+				if a[0] < b[0] {
+					return -1
+				}
+				if a[0] > b[0] {
+					return 1
+				}
+				return int(a[1] - b[1])
+			})
+		}
+		members = append(members, row)
+	}
+	return members
+}
+
+func TestPilotSourceHierarchyRecompute(t *testing.T) {
+	data, err := os.ReadFile("../testdata/layout/simple_container_hierarchy/graph.input.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var serialized graphjson.SerializedGraph
+	if err := json.Unmarshal(data, &serialized); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	g := layoutgraph.NewGraph()
+	if err := graphjson.Deserialize(ctx, &serialized, g); err != nil {
+		t.Fatal(err)
+	}
+	if err := grouping.AddSequences(ctx, g, rand.New(rand.NewSource(1))); err != nil {
+		t.Fatal(err)
+	}
+	loops.ComputeOffsets(g)
+	labeling.Initialize(g)
+	g.ComputeNodeSpacing()
+	if err := trees.Preprocess(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	assign := func() {
+		if err := Assign(ctx, g, nil, Candidates(g)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assign()
+	first := pilotRecomputeMembers(g)
+	containers := make(map[*layoutgraph.Node]*layoutgraph.Hierarchy)
+	for _, n := range g.Nodes {
+		if n.IsContainer() && n.Hierarchy != nil {
+			containers[n] = n.Hierarchy
+		}
+	}
+	assign()
+	second := pilotRecomputeMembers(g)
+	retained, replaced := []layoutgraph.EntityID{}, []layoutgraph.EntityID{}
+	for _, n := range g.Nodes {
+		if prior, ok := containers[n]; ok && n.Hierarchy != nil {
+			retained = append(retained, n.ID)
+			if n.Hierarchy != prior {
+				replaced = append(replaced, n.ID)
+			}
+		}
+	}
+
+	sourceGraph := layoutgraph.NewGraph()
+	a := sourceGraph.AddNode(layoutgraph.NewNode(1, 10, 10))
+	b := sourceGraph.AddNode(layoutgraph.NewNode(2, 10, 10))
+	edge := sourceGraph.Connect(a, b)
+	edge.SourceArrowhead = layoutgraph.TriangleArrowhead
+	edge.TargetArrowhead = layoutgraph.NoArrowhead
+	hierarchy := newHierarchyWithLevels(map[*layoutgraph.Node]int{b: 0, a: 1})
+	forward, other := countEdgeDirection(hierarchy, sourceGraph)
+	dag := mustMakeSimpleDAG(t, ctx, sourceGraph)
+	arrow := pilotSourceArrow{Counts: [2]int{forward, other}}
+	for _, e := range dag.Edges {
+		arrow.Edges = append(arrow.Edges, [2]layoutgraph.EntityID{e.From.ID, e.To.ID})
+	}
+	result, err := json.Marshal(map[string]any{
+		"members":              [2][]pilotRecomputeMember{first, second},
+		"retainedContainerIds": retained,
+		"replacedContainerIds": replaced,
+		"sourceArrow":          arrow,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_HIERARCHY_RECOMPUTE %s\n", result)
+}

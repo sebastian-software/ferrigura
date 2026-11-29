@@ -15,7 +15,7 @@ mod arena;
 mod loops;
 pub use loops::LoopScenario;
 
-pub(super) fn apply_to_view(
+pub(crate) fn apply_to_view(
     state: &mut crate::layout_graph::source_views::GraphArena,
     view: crate::layout_graph::source_views::ViewId,
 ) {
