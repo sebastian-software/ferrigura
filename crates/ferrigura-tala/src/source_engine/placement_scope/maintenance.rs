@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/node_placement.go.
 
+use std::collections::HashMap;
+
 use super::initialize::point_to_cell;
 use super::{
     align_transition_to_source_grid, install_sized_positions, join_sized_positions,
@@ -16,14 +18,20 @@ use crate::{Error, Point};
 
 pub(crate) struct LocalMaintenance<'a> {
     view: ViewId,
+    root: Option<usize>,
     abductions: &'a [SourceEdgeAbduction],
     compactions: CompactionSchedule,
 }
 
 impl<'a> LocalMaintenance<'a> {
-    pub(crate) fn new(view: ViewId, abductions: &'a [SourceEdgeAbduction]) -> Self {
+    pub(crate) fn new(
+        view: ViewId,
+        root: Option<usize>,
+        abductions: &'a [SourceEdgeAbduction],
+    ) -> Self {
         Self {
             view,
+            root,
             abductions,
             compactions: CompactionSchedule::new(view),
         }
@@ -50,6 +58,43 @@ impl<'a> LocalMaintenance<'a> {
                 let turn_cost = arena.source_turn_cost(view);
                 arena.view_mut(view).routing_costs.turn = turn_cost / 2.0;
                 read_sized_positions(arena, view, bodies)
+            }
+            LocalOperation::SizedSetup {
+                obstacle_count,
+                data,
+            } => {
+                data.fixed_origin = arena.prepare_sized_optimizer(
+                    view,
+                    self.root,
+                    self.abductions,
+                    obstacle_count,
+                    cancellation,
+                )?;
+                let slots = &arena.view(view).nodes;
+                if slots
+                    .iter()
+                    .all(|&slot| arena.node_state[slot].long_distance_neighbors.is_empty())
+                {
+                    data.long_distance = vec![Vec::new(); slots.len()];
+                    return Ok(());
+                }
+                let local: HashMap<_, _> = slots.iter().copied().zip(0..).collect();
+                data.long_distance = slots
+                    .iter()
+                    .map(|&node| {
+                        arena.node_state[node]
+                            .long_distance_neighbors
+                            .iter()
+                            .map(|(&peer, requirement)| {
+                                Ok((
+                                    *local.get(&peer).ok_or(Error::InvalidGraph)?,
+                                    [requirement.max_width, requirement.max_height],
+                                ))
+                            })
+                            .collect::<Result<_, Error>>()
+                    })
+                    .collect::<Result<_, Error>>()?;
+                Ok(())
             }
             LocalOperation::SizedCompaction(axis, factor, bodies) => {
                 install_sized_positions(arena, view, bodies)?;

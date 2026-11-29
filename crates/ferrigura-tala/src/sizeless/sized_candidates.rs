@@ -180,6 +180,7 @@ pub fn first_sized_pass_with_proximity(
 
 struct SizedOptimizer {
     source_spacing: Vec<crate::layout_graph::source_views::SourceNodeSpacing>,
+    source_long_distance: Vec<Vec<(usize, [i64; 2])>>,
     state: Transition,
     adjacency: Vec<Vec<super::Neighbor>>,
     scorer: EdgeCost,
@@ -287,6 +288,7 @@ impl SizedOptimizer {
             checked_offsets: None,
             placement_limits: Vec::new(),
             source_spacing: Vec::new(),
+            source_long_distance: Vec::new(),
             fixed_origin: None,
             source_idle: None,
             ancestor_obstacles: Vec::new(),
@@ -463,7 +465,13 @@ impl SizedOptimizer {
             fixed_origin: self.fixed_origin,
         };
         let distance = search.nearest_distance(median, self.checked_offsets.as_mut(), work)?;
-        let mut points = search.placement_points(median, distance, &self.state.ranks, work)?;
+        let mut points = search.placement_points(
+            median,
+            distance,
+            &self.state.ranks,
+            self.source_long_distance.get(node).map(Vec::as_slice),
+            work,
+        )?;
         if self.scorer.has_herd(node) {
             if points.len() >= MAX_PLACEMENT_CANDIDATES {
                 return Err(Error::WorkLimit);
@@ -941,12 +949,13 @@ impl CandidateSearch<'_> {
         median: Point,
         distance: i32,
         entity_ranks: &[usize],
+        source_long_distance: Option<&[(usize, [i64; 2])]>,
         work: &mut Work,
     ) -> Result<Vec<Point>, Error> {
         let radius = distance + 1;
         let mut seen = HashSet::new();
         let mut points = Vec::new();
-        let mut add = |offset| {
+        let mut add = |offset, work: &mut Work| {
             work.add(1)?;
             let point = self.rounded(median, offset);
             if !self.allows(point) {
@@ -964,48 +973,74 @@ impl CandidateSearch<'_> {
         for x in (-radius..=radius).rev() {
             for y in 0..=radius - x.abs() {
                 if y != 0 {
-                    self.around(x, -y, &mut add)?;
+                    self.around(x, -y, |offset| add(offset, work))?;
                 }
-                self.around(x, y, &mut add)?;
+                self.around(x, y, |offset| add(offset, work))?;
             }
         }
-        if self.gaps.iter().any(|spacing| {
+        let mut neighbors = Vec::new();
+        if let Some(requirements) = source_long_distance {
+            if !requirements.is_empty() {
+                for &(node, minimum) in requirements {
+                    work.add(1)?;
+                    neighbors.push((node, minimum.map(|extent| extent as f64)));
+                }
+                work.0
+                    .add_sort(i64::try_from(neighbors.len()).map_err(|_| Error::WorkLimit)?)
+                    .map_err(crate::limits::OptimizationError::into_layout_error)?;
+            }
+        } else if self.gaps.iter().any(|spacing| {
             spacing.edge_count >= 3 && spacing.minimum.iter().any(|&size| size > self.cell)
         }) {
-            let own = &self.bodies[self.index];
-            let mut neighbors: Vec<_> = self
-                .gaps
-                .iter()
-                .enumerate()
-                .filter(|(_, spacing)| spacing.minimum.iter().any(|&size| size > self.cell))
-                .collect();
-            neighbors.sort_unstable_by_key(|(index, _)| entity_ranks[*index]);
-            for (index, spacing) in neighbors {
-                let neighbor = &self.bodies[index];
-                let [width, height] = spacing.minimum;
-                let x = neighbor.x - median.x;
-                let y = neighbor.y - median.y;
-                let cell = self.cell;
-                if width > cell {
-                    add(Point {
+            neighbors.extend(self.gaps.iter().enumerate().filter_map(|(index, spacing)| {
+                spacing
+                    .minimum
+                    .iter()
+                    .any(|&size| size > self.cell)
+                    .then_some((index, spacing.minimum))
+            }));
+        }
+        neighbors.sort_unstable_by_key(|(index, _)| entity_ranks[*index]);
+        let own = &self.bodies[self.index];
+        for (index, [width, height]) in neighbors {
+            if source_long_distance.is_some() {
+                work.add(1)?;
+            }
+            let neighbor = &self.bodies[index];
+            let x = neighbor.x - median.x;
+            let y = neighbor.y - median.y;
+            let cell = self.cell;
+            if width > cell {
+                add(
+                    Point {
                         x: ((x - own.width - width) / cell).floor() * cell,
                         y,
-                    })?;
-                    add(Point {
+                    },
+                    work,
+                )?;
+                add(
+                    Point {
                         x: ((x + neighbor.width + width) / cell).ceil() * cell,
                         y,
-                    })?;
-                }
-                if height > cell {
-                    add(Point {
+                    },
+                    work,
+                )?;
+            }
+            if height > cell {
+                add(
+                    Point {
                         x,
                         y: ((y - own.height - height) / cell).floor() * cell,
-                    })?;
-                    add(Point {
+                    },
+                    work,
+                )?;
+                add(
+                    Point {
                         x,
                         y: ((y + neighbor.height + height) / cell).ceil() * cell,
-                    })?;
-                }
+                    },
+                    work,
+                )?;
             }
         }
         Ok(points)

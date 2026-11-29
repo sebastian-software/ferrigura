@@ -13,6 +13,7 @@ use crate::{
 
 mod admission;
 mod proof;
+mod sizing;
 pub use proof::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};
 
 #[cfg(test)]

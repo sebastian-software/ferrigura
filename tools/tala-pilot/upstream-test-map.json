@@ -1640,6 +1640,9 @@
   "internal/placement/sized_optimizer_test.go#TestSizedOptimizerGetPlacementPoints": [
     "sizeless::sized_candidates::tests::sized_placement_candidates_land_on_the_grid"
   ],
+  "internal/placement/sized_optimizer_test.go#TestSizedOptimizerDoesNotTruncateLargeParallelEdgeRequirements": [
+    "layout_graph::source_views::optimizer_geometry::tests::sized_optimizer_preserves_large_parallel_edge_requirements"
+  ],
   "internal/placement/sizeless_optimizer_test.go#TestCanOptimizeNode": [
     "layout_graph::source_views::optimizer_geometry::tests::source_sizeless_admission_rejects_isolated_fixed_and_tree_nodes"
   ],

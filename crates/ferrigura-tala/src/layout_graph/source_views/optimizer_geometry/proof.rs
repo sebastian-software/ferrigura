@@ -18,6 +18,9 @@ pub struct OptimizerGeometryScenario {
     cancel_at: usize,
     #[serde(default)]
     fixed: Vec<(usize, Point)>,
+    #[serde(default)]
+    minimums: Vec<[f64; 2]>,
+    cell_size: Option<f64>,
     queries: Vec<Query>,
 }
 
@@ -46,6 +49,11 @@ enum Query {
         container: Option<usize>,
     },
     SetupSizeless,
+    SetupSized {
+        container: Option<usize>,
+        #[serde(default)]
+        abduct: Vec<usize>,
+    },
     CanOptimize {
         node: usize,
     },
@@ -60,6 +68,10 @@ enum Query {
 enum ResultValue {
     Boolean(bool),
     Admission(Vec<bool>),
+    SizedSetup {
+        origin: Option<Point>,
+        requirements: Vec<Vec<(usize, usize, i64, i64)>>,
+    },
     Origin(Point),
     None,
 }
@@ -85,6 +97,12 @@ pub fn optimizer_geometry_checkpoint(
         arena.ordered_graph.nodes[slot].fixed_top_left = Some(point);
     }
     let view = arena.root();
+    if let Some(cell_size) = input.cell_size {
+        arena.view_mut(view).cell_size = cell_size;
+    }
+    for (edge, minimum) in arena.ordered_graph.edges.iter_mut().zip(input.minimums) {
+        [edge.min_width, edge.min_height] = minimum;
+    }
     let polls = Cell::new(0);
     let reason = || {
         polls.set(polls.get() + 1);
@@ -122,6 +140,49 @@ pub fn optimizer_geometry_checkpoint(
                 Query::SetupSizeless => arena
                     .prepare_sizeless_optimizer(view, cancellation)
                     .map(ResultValue::Admission),
+                Query::SetupSized { container, abduct } => {
+                    let abductions = abduct
+                        .into_iter()
+                        .map(|slot| {
+                            let edge = arena
+                                .ordered_graph
+                                .edges
+                                .get(slot)
+                                .ok_or(Error::InvalidGraph)?;
+                            Ok(super::super::SourceEdgeAbduction {
+                                edge: slot,
+                                original_from: Some(edge.from),
+                                original_to: None,
+                                current_from: Some(edge.from),
+                                current_to: Some(edge.to),
+                            })
+                        })
+                        .collect::<Result<Vec<_>, Error>>()?;
+                    arena
+                        .prepare_sized_optimizer(view, container, &abductions, 0, cancellation)
+                        .map(|origin| {
+                            let requirements = arena
+                                .view(view)
+                                .nodes
+                                .iter()
+                                .map(|&slot| {
+                                    let mut rows = arena.node_state[slot]
+                                        .long_distance_neighbors
+                                        .iter()
+                                        .map(|(&peer, item)| {
+                                            (peer, item.edge_count, item.max_width, item.max_height)
+                                        })
+                                        .collect::<Vec<_>>();
+                                    rows.sort_unstable_by_key(|row| row.0);
+                                    rows
+                                })
+                                .collect();
+                            ResultValue::SizedSetup {
+                                origin,
+                                requirements,
+                            }
+                        })
+                }
                 Query::CanOptimize { node } => arena
                     .optimizer_can_optimize_sizeless(view, node, &mut work)
                     .map(ResultValue::Boolean),

@@ -224,3 +224,51 @@ fn source_sizeless_setup_polls_validation_admission_and_finish() {
         Err(Error::InvalidGraph)
     );
 }
+
+#[test]
+fn sized_optimizer_preserves_large_parallel_edge_requirements() {
+    use crate::layout_graph::source_views::SourceEdgeAbduction;
+
+    let mut graph = arena(2, &[[0, 1]; 256]);
+    let view = graph.root();
+    graph.view_mut(view).cell_size = 100.0;
+    graph.ordered_graph.nodes[0].width = 50.0;
+    graph.ordered_graph.nodes[0].height = 50.0;
+    graph.ordered_graph.nodes[1].width = 50.0;
+    graph.ordered_graph.nodes[1].height = 50.0;
+    graph.node_state[0].top_left = Some(Point { x: 0.0, y: 0.0 });
+    graph.node_state[1].top_left = Some(Point { x: 100.0, y: 0.0 });
+    for edge in &mut graph.ordered_graph.edges {
+        edge.min_width = 5000.0;
+        edge.min_height = 6000.0;
+    }
+    for (abductions, expected) in [
+        (vec![], 256),
+        (
+            vec![SourceEdgeAbduction {
+                edge: 0,
+                original_from: Some(0),
+                original_to: None,
+                current_from: Some(0),
+                current_to: Some(1),
+            }],
+            255,
+        ),
+    ] {
+        assert_eq!(
+            graph.prepare_sized_optimizer(view, None, &abductions, 0, Cancellation::None),
+            Ok(None)
+        );
+        for (node, peer) in [(0, 1), (1, 0)] {
+            let requirement = graph.node_state[node].long_distance_neighbors[&peer];
+            assert_eq!(
+                (
+                    requirement.edge_count,
+                    requirement.max_width,
+                    requirement.max_height
+                ),
+                (expected, 5000, 6000)
+            );
+        }
+    }
+}

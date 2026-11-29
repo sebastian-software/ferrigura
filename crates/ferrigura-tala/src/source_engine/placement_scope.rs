@@ -45,7 +45,6 @@ pub(crate) struct PreparedPlacementScope {
     herds: Vec<Option<HerdSide>>,
     common_uncles: Vec<Vec<CommonUncle>>,
     placement_limits: Vec<GridPlacementLimit>,
-    fixed_anchor: Option<usize>,
     scoped_container: bool,
     separate_loop_corners: bool,
 }
@@ -292,7 +291,6 @@ impl PreparedPlacementScope {
             herds,
             common_uncles,
             placement_limits,
-            fixed_anchor: anchors.get(&container).copied(),
             scoped_container: container.is_some(),
             separate_loop_corners: active
                 .nodes
@@ -326,7 +324,6 @@ impl PreparedPlacementScope {
             herds: &self.herds,
             common_uncles: &self.common_uncles,
             placement_limits: &self.placement_limits,
-            fixed_anchor: self.fixed_anchor,
             ancestor_obstacles,
             clusters: &self.clusters,
             vessel_arrangements: &self.vessel_arrangements,

@@ -62,7 +62,7 @@ pub(super) fn place(
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
                         prepared.bind_sizeless_admission(admitted)?;
                         prepared.bind_frames(arena, view, abductions)?;
-                        let mut maintenance = LocalMaintenance::new(view, abductions);
+                        let mut maintenance = LocalMaintenance::new(view, scope.root, abductions);
                         let positions = place_nodes_orthogonally(
                             prepared.orthogonal(scope.ancestor_obstacles),
                             initialized,

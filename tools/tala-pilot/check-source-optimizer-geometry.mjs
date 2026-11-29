@@ -23,11 +23,11 @@ try {
   } }));
   const observed = execFileSync('go', [
     'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`,
-    '-run', '^(TestPilotSourceOptimizerGeometry|TestPilotSourceOptimizerRawAncestry|TestOptimizerAncestryHostileDepthIsIterative|TestCanOptimizeNode)$', '-v', `./${packageName}`,
+    '-run', '^(TestPilotSourceOptimizerGeometry|TestPilotSourceOptimizerRawAncestry|TestOptimizerAncestryHostileDepthIsIterative|TestCanOptimizeNode|TestPilotSourceOptimizerLongDistanceTail|TestSizedOptimizerDoesNotTruncateLargeParallelEdgeRequirements)$', '-v', `./${packageName}`,
   ], { cwd: d2, encoding: 'utf8', maxBuffer: 24 * 1024 * 1024, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   const prefix = 'TALA_SOURCE_OPTIMIZER_GEOMETRY ';
   const cases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-  assert.equal(cases.length, 62);
+  assert.equal(cases.length, 70);
   for (const { name, input, expected } of cases) {
     try {
       const actual = JSON.parse(execFileSync(resolve(rust), ['--source-optimizer-geometry'], {
@@ -38,6 +38,8 @@ try {
       throw new Error(name, { cause: error });
     }
   }
+  assert.deepEqual(observed.split('\n').filter((line) => line.startsWith('TALA_SOURCE_OPTIMIZER_LONG_TAIL ')),
+    ['TALA_SOURCE_OPTIMIZER_LONG_TAIL work=16 points=[[300,-100],[300,1500],[0,500],[1400,500]]']);
   console.log(`Matched ${cases.length} source optimizer geometry and work receipts.`);
 } finally {
   await rm(work, { recursive: true, force: true });

@@ -9,7 +9,7 @@ use super::{
     frames::set_frame_metadata,
 };
 use crate::{
-    Error, Graph, NodeGeometry,
+    Error, Graph, NodeGeometry, Point,
     go_rand::GoRand,
     initialize::{Cell as GridCell, Grid, GridNode, placement_adjacency},
     layout_graph::{HerdSide, leaf_clusters::Arrangement, source_views::CompactionAxis},
@@ -34,7 +34,6 @@ pub(crate) struct OrthogonalScope<'a> {
     pub herds: &'a [Option<HerdSide>],
     pub common_uncles: &'a [Vec<CommonUncle>],
     pub placement_limits: &'a [GridPlacementLimit],
-    pub fixed_anchor: Option<usize>,
     pub ancestor_obstacles: &'a [Box],
     pub clusters: &'a [Option<ClusterLink>],
     pub vessel_arrangements: &'a [Option<Arrangement>],
@@ -78,9 +77,19 @@ pub enum OrthogonalCheckpoint<'a> {
     SizedPhase(&'a [NodeGeometry]),
 }
 
+#[derive(Default)]
+pub(crate) struct SourceSizedSetup {
+    pub(crate) fixed_origin: Option<Point>,
+    pub(crate) long_distance: Vec<Vec<(usize, [i64; 2])>>,
+}
+
 pub(crate) enum LocalOperation<'a> {
     GridCompaction(CompactionAxis, &'a mut [GridCell]),
     SizedTransition(&'a mut [NodeGeometry]),
+    SizedSetup {
+        obstacle_count: usize,
+        data: &'a mut SourceSizedSetup,
+    },
     SizedCompaction(CompactionAxis, f64, &'a mut [NodeGeometry]),
     JoinSized(&'a mut [NodeGeometry]),
     SyncHerdFences(&'a [NodeGeometry], &'a mut [Option<HerdFence>]),
@@ -174,15 +183,19 @@ pub(crate) fn place_nodes_orthogonally(
     external(LocalOperation::SizedTransition(&mut state.nodes))?;
     observe(OrthogonalCheckpoint::SizedTransition(&state.nodes));
     check()?;
+    let mut setup = SourceSizedSetup::default();
+    external(LocalOperation::SizedSetup {
+        obstacle_count: scope.ancestor_obstacles.len(),
+        data: &mut setup,
+    })?;
     let mut optimizer = SizedOptimizer::from_transition(graph, state, scope.order.obstacles)?;
+    optimizer.source_long_distance = setup.long_distance;
     optimizer.placement_limits = scope.placement_limits.to_vec();
     optimizer.source_spacing = scope.source_spacing.to_vec();
     optimizer
         .scorer
         .set_source_terminal_captions(scope.source_terminal_captions);
-    optimizer.fixed_origin = scope
-        .fixed_anchor
-        .and_then(|anchor| optimizer.origin_of(anchor));
+    optimizer.fixed_origin = setup.fixed_origin;
     optimizer.source_idle = Some(idle);
     optimizer.ancestor_obstacles = scope.ancestor_obstacles.to_vec();
     optimizer.checked_offsets = (graph.nodes.len() > 10).then(Default::default);
@@ -269,7 +282,7 @@ pub fn orthogonal_checkpoints_from_measurements(
     let mut checkpoints = Vec::new();
     let mut serialization = Ok(());
     for component in scopes {
-        let mut maintenance = LocalMaintenance::new(component.view, &[]);
+        let mut maintenance = LocalMaintenance::new(component.view, None, &[]);
         let nodes = place_nodes_orthogonally(
             component.prepared.orthogonal(&[]),
             component.initialized,
@@ -320,8 +333,11 @@ mod tests {
             let cancel = Cell::new(false);
             let poll = || cancel.get().then_some(CancelReason::Cancelled);
             let mut steps = 0;
-            let mut maintenance =
-                crate::source_engine::placement_scope::LocalMaintenance::new(component.view, &[]);
+            let mut maintenance = crate::source_engine::placement_scope::LocalMaintenance::new(
+                component.view,
+                None,
+                &[],
+            );
             let result = place_nodes_orthogonally(
                 component.prepared.orthogonal(&[]),
                 component.initialized,

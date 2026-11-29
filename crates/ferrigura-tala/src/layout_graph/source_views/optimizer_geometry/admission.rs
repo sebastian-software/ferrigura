@@ -21,6 +21,23 @@ impl GraphArena {
             MAX_OPTIMIZATION_WORK_UNITS,
         )
         .map_err(OptimizationError::into_layout_error)?;
+        self.validate_optimizer_nodes(view, &mut work)?;
+        let mut admitted = Vec::with_capacity(graph.nodes.len());
+        for &slot in &graph.nodes {
+            work.step().map_err(OptimizationError::into_layout_error)?;
+            admitted.push(self.optimizer_can_optimize_sizeless(view, slot, &mut work)?);
+        }
+        work.finish()
+            .map_err(OptimizationError::into_layout_error)?;
+        Ok(admitted)
+    }
+
+    pub(super) fn validate_optimizer_nodes(
+        &self,
+        view: ViewId,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<(), Error> {
+        let graph = self.view(view);
         for &slot in &graph.nodes {
             work.step().map_err(OptimizationError::into_layout_error)?;
             let node = self
@@ -37,14 +54,7 @@ impl GraphArena {
                 return Err(Error::InvalidGraph);
             }
         }
-        let mut admitted = Vec::with_capacity(graph.nodes.len());
-        for &slot in &graph.nodes {
-            work.step().map_err(OptimizationError::into_layout_error)?;
-            admitted.push(self.optimizer_can_optimize_sizeless(view, slot, &mut work)?);
-        }
-        work.finish()
-            .map_err(OptimizationError::into_layout_error)?;
-        Ok(admitted)
+        Ok(())
     }
 
     pub(crate) fn optimizer_is_descendant_of(

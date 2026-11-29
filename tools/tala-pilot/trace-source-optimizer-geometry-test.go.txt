@@ -35,6 +35,7 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 		IncludeSizes bool       `json:"includeSizes"`
 		Container    *int       `json:"container"`
 		Abductions   int        `json:"abductions"`
+		Abduct       []int      `json:"abduct,omitempty"`
 	}
 	type configuration struct {
 		name     string
@@ -48,6 +49,7 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 		g := c.graph
 		rawNodes, edges := []map[string]any{}, []map[string]any{}
 		containers, fixed := [][2]any{}, [][2]any{}
+		minimums := [][2]int{}
 		for i, n := range g.Nodes {
 			var parent any
 			if n.Container != nil {
@@ -80,6 +82,7 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 		}
 		for i, e := range g.Edges {
 			e.ID = layoutgraph.EntityID(100000 + i)
+			minimums = append(minimums, [2]int{e.MinWidth, e.MinHeight})
 			edges = append(edges, map[string]any{"id": e.ID, "from": e.From.ID, "to": e.To.ID, "arrows": [2]string{"", ""}})
 		}
 		ctx := &pilotGeometryContext{Context: context.Background(), cancelAt: c.cancelAt}
@@ -120,6 +123,35 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 						}
 						value = admission
 					}
+				case "setupSized":
+					var root *layoutgraph.Node
+					if q.Container != nil {
+						root = g.Nodes[*q.Container]
+					}
+					var abductions []*layoutgraph.EdgeAbduction
+					for _, slot := range q.Abduct {
+						edge := g.Edges[slot]
+						abductions = append(abductions, &layoutgraph.EdgeAbduction{
+							Edge: edge, OriginallyFrom: edge.From, CurrentFrom: edge.From, CurrentTo: edge.To,
+						})
+					}
+					var optimizer *sizedOptimizer
+					optimizer, err = newSizedOptimizer(ctx, g, root, abductions, rand.New(rand.NewSource(1)), nil)
+					if err == nil {
+						rows := make([][][4]int, len(g.Nodes))
+						for i, node := range g.Nodes {
+							rows[i] = [][4]int{}
+							for peer, requirement := range node.LongDistanceNeighborRequirements {
+								rows[i] = append(rows[i], [4]int{slices.Index(g.Nodes, peer), requirement.EdgeCount, requirement.MaxWidth, requirement.MaxHeight})
+							}
+							slices.SortFunc(rows[i], func(a, b [4]int) int { return a[0] - b[0] })
+						}
+						var origin any
+						if optimizer.fixedOrigin != nil {
+							origin = map[string]float64{"x": optimizer.fixedOrigin.X, "y": optimizer.fixedOrigin.Y}
+						}
+						value = map[string]any{"origin": origin, "requirements": rows}
+					}
 				case "canOptimize":
 					value, err = canOptimizeNodeGuarded(node, g, work)
 				case "move":
@@ -156,7 +188,7 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 		}
 		packet, err := json.Marshal(map[string]any{"name": c.name, "input": map[string]any{
 			"graph": map[string]any{"nodes": rawNodes, "edges": edges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
-			"fixed": fixed, "limit": c.limit, "cancelAt": c.cancelAt, "queries": c.queries},
+			"fixed": fixed, "cellSize": g.CellSize, "minimums": minimums, "limit": c.limit, "cancelAt": c.cancelAt, "queries": c.queries},
 			"expected": map[string]any{"work": used, "polls": ctx.polls, "failure": failure, "positions": positions, "values": values}})
 		if err != nil {
 			t.Fatal(err)
@@ -279,6 +311,23 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 	run(configuration{name: "sizeless-setup-rejects-node-without-owner", graph: noOwner, limit: full,
 		queries: []query{{Operation: "setupSizeless"}}})
 
+	parallel := func() *layoutgraph.Graph {
+		g := newGraph([2]float64{36, 44}, [2]float64{100, 0})
+		g.CellSize = 100
+		g.Nodes[0].FixedTopLeft = geo.NewPoint(14, 10)
+		for range 256 {
+			edge := g.Connect(g.Nodes[0], g.Nodes[1])
+			edge.MinWidth, edge.MinHeight = 5000, 6000
+		}
+		return g
+	}
+	for _, cancelAt := range []int{0, 2, 3, 4, 5, 10, 11} {
+		run(configuration{name: fmt.Sprintf("sized-setup-parallel-poll-%d", cancelAt), graph: parallel(), limit: full, cancelAt: cancelAt,
+			queries: []query{{Operation: "setupSized"}}})
+	}
+	run(configuration{name: "sized-setup-excludes-remembered-abduction", graph: parallel(), limit: full,
+		queries: []query{{Operation: "setupSized", Abduct: []int{0}}}})
+
 }
 
 func TestPilotSourceOptimizerRawAncestry(t *testing.T) {
@@ -310,4 +359,33 @@ func TestPilotSourceOptimizerRawAncestry(t *testing.T) {
 	check(sequence, true, 2, false)
 	sequence.Container = node
 	check(nil, false, 3, true)
+}
+
+func TestPilotSourceOptimizerLongDistanceTail(t *testing.T) {
+	node := layoutgraph.NewNode(10, 50, 50)
+	a := layoutgraph.NewNode(33, 100, 40)
+	b := layoutgraph.NewNode(4, 40, 100)
+	c := layoutgraph.NewNode(2, 50, 20)
+	a.TopLeft, b.TopLeft, c.TopLeft = geo.NewPoint(650, 510), geo.NewPoint(333, 680), geo.NewPoint(700, 200)
+	node.LongDistanceNeighborRequirements = map[*layoutgraph.Node]layoutgraph.LongDistanceNeighborRequirements{
+		a: {EdgeCount: 3, MaxWidth: 600}, b: {EdgeCount: 1, MaxHeight: 700}, c: {EdgeCount: 1, MaxWidth: 10},
+	}
+	optimizer := &sizedOptimizer{cellSize: 100}
+	scratch := placementPointsScratch{seen: make(map[uint64]struct{})}
+	work, err := limits.NewOptimizationWorkGuard(context.Background(), "test", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := optimizer.generatePlacementTail(node, geo.NewPoint(100, 100), &scratch, &placementCharge{guard: work}); err != nil {
+		t.Fatal(err)
+	}
+	points := [][2]float64{}
+	for _, point := range scratch.points {
+		points = append(points, [2]float64{point.X, point.Y})
+	}
+	packet, err := json.Marshal(points)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_OPTIMIZER_LONG_TAIL work=%d points=%s\n", work.Used(), packet)
 }
