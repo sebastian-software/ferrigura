@@ -68,6 +68,7 @@ pub use ordinary_trees::proof::{
     CoreCapture as TreeCoreCapture, PlacedCapture as TreePlacementCapture,
     checkpoint as tree_placement_checkpoint,
 };
+#[cfg(test)]
 pub(crate) use prescale::port_dimensions;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]

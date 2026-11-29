@@ -61,7 +61,7 @@ pub(super) fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<()
             })
             .collect(),
     };
-    let layout =
-        ferrigura_tala::layout(&graph).map_err(|error| RenderError::Layout(error.to_string()))?;
-    super::pilot::apply_native(measured, layout, config)
+    let layout = ferrigura_tala::layout_with_presentation(&graph)
+        .map_err(|error| RenderError::Layout(error.to_string()))?;
+    super::pilot::apply_source_native(measured, layout, config)
 }

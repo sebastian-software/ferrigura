@@ -12,12 +12,15 @@ use serde::{Deserialize, Serialize};
 pub mod balance;
 #[doc(hidden)]
 pub mod compound;
+#[cfg(test)]
 mod connected;
 #[doc(hidden)]
 pub mod flat;
 mod go_rand;
 mod go_sort;
-mod hierarchy;
+#[cfg(test)]
+#[path = "hierarchy/tests.rs"]
+mod hierarchy_tests;
 #[doc(hidden)]
 pub mod initialize;
 #[doc(hidden)]
@@ -148,29 +151,26 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-// This limit keeps each graph admitted by this experimental stage small. Broader topology
-// will need its own solver work counters rather than increasing these limits alone.
+// Legacy operation probes have an independent, smaller inspection limit.
 const MAX_NODES: usize = 32;
 const MAX_EDGES: usize = 32;
-
-fn valid_direction(direction: Option<&str>) -> bool {
-    matches!(
-        direction,
-        None | Some("" | "TB" | "TD" | "BT" | "LR" | "RL")
-    )
-}
 
 fn valid_dimension(value: f64) -> bool {
     (0.0..=4_096.0).contains(&value)
 }
 
-/// Runs the native layout covered by this build's differential corpus.
+/// Lays out a measured graph with TALA's default seed plan.
 ///
 /// # Errors
-/// Returns an error for invalid measurement, graphs over the pilot work limit, and topology
-/// whose placement or routing has not yet been ported.
+/// Returns an error for invalid or unsupported input or exhausted layout work.
 pub fn layout(graph: &Graph) -> Result<Layout, Error> {
-    layout_measured(graph, &seed_selection::LayoutRun::with_defaults())
+    layout_with_presentation(graph).map(source_engine::SourceLayout::into_geometry)
+}
+
+/// Lays out a measured graph and retains the curve controls used by the renderer.
+#[doc(hidden)]
+pub fn layout_with_presentation(graph: &Graph) -> Result<source_engine::SourceLayout, Error> {
+    source_engine::layout_measured(graph, &seed_selection::LayoutRun::with_defaults())
 }
 
 /// Lays out a measured graph with explicit solver options.
@@ -196,124 +196,12 @@ pub fn layout_with_options(
         plan,
         cancelled: &cancelled,
     };
-    let result = layout_measured(graph, &run);
+    let result =
+        source_engine::layout_measured(graph, &run).map(source_engine::SourceLayout::into_geometry);
     if cancelled() {
         return Err(Error::Cancelled);
     }
     result
-}
-
-fn layout_measured(graph: &Graph, run: &seed_selection::LayoutRun<'_>) -> Result<Layout, Error> {
-    if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
-        return Err(Error::WorkLimit);
-    }
-
-    if !valid_direction(graph.direction.as_deref()) {
-        return Err(Error::InvalidGraph);
-    }
-
-    if graph.nodes.iter().any(|node| {
-        !valid_direction(node.direction.as_deref())
-            || ![node.width, node.height, node.label_width, node.label_height]
-                .into_iter()
-                .all(valid_dimension)
-    }) || graph
-        .edges
-        .iter()
-        .any(|edge| !valid_dimension(edge.label_width) || !valid_dimension(edge.label_height))
-    {
-        return Err(Error::InvalidGraph);
-    }
-    let cancel = || (run.cancelled)().then_some(limits::CancelReason::Cancelled);
-    let translated = layout_graph::LayoutGraph::translate_with_cancellation(
-        graph,
-        limits::Cancellation::Poll(&cancel),
-    )?;
-    let shaped = translated
-        .nodes
-        .iter()
-        .any(|node| node.shape != layout_graph::Shape::Square);
-    if graph
-        .nodes
-        .iter()
-        .any(|node| node.is_group || node.parent_id.is_some())
-    {
-        let layout = if !shaped && let Some(layout) = hierarchy::layout(graph, &translated) {
-            layout
-        } else {
-            compound::production_layout(graph, translated, run)?
-        };
-        check_bounds(&layout.nodes)?;
-        return Ok(layout);
-    }
-
-    if shaped {
-        if let ([node], [edge]) = (graph.nodes.as_slice(), graph.edges.as_slice())
-            && !node.is_group
-            && node.parent_id.is_none()
-        {
-            let mut body = NodeGeometry {
-                id: node.id.clone(),
-                x: 0.0,
-                y: 0.0,
-                width: node.width,
-                height: node.height,
-            };
-            let route =
-                routing::isolated_shaped_loop(translated.nodes[0].shape.into(), &mut body, edge)?;
-            return Ok(Layout {
-                nodes: vec![body],
-                edges: vec![route],
-            });
-        }
-        let layout = flat::production_layout(graph, translated, run)?;
-        check_bounds(&layout.nodes)?;
-        return Ok(layout);
-    }
-
-    if let [node] = graph.nodes.as_slice()
-        && !graph.edges.is_empty()
-    {
-        let mut geometry = NodeGeometry {
-            id: node.id.clone(),
-            x: 0.0,
-            y: 0.0,
-            width: node.width,
-            height: node.height,
-        };
-        let edges = match graph.edges.as_slice() {
-            [edge] => vec![routing::isolated_rectangle_loop(&mut geometry, edge)?],
-            edges => routing::isolated_rectangle_loops(&mut geometry, edges, &translated)?,
-        };
-        return Ok(Layout {
-            nodes: vec![geometry],
-            edges,
-        });
-    }
-    if !graph.edges.is_empty() {
-        if let Some(layout) = connected::layout(graph) {
-            return Ok(layout);
-        }
-        let layout = flat::production_layout(graph, translated, run)?;
-        check_bounds(&layout.nodes)?;
-        return Ok(layout);
-    }
-    let nodes = placement::place(graph).ok_or(Error::UnsupportedGraph)?;
-    check_bounds(&nodes)?;
-    Ok(Layout {
-        nodes,
-        edges: Vec::new(),
-    })
-}
-
-fn check_bounds(nodes: &[NodeGeometry]) -> Result<(), Error> {
-    if nodes
-        .iter()
-        .any(|node| node.x + node.width > 30_000.0 || node.y + node.height > 30_000.0)
-    {
-        return Err(Error::WorkLimit);
-    }
-    Ok(())
 }
 
 #[cfg(test)]

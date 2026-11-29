@@ -262,21 +262,6 @@ fn apply(
 }
 
 #[cfg(feature = "experimental-tala")]
-pub(super) fn apply_native(
-    measured: &mut Measured,
-    layout: ferrigura_tala::Layout,
-    config: &Config<'_>,
-) -> Result<(), RenderError> {
-    let nodes = layout.nodes.into_iter().map(Node::from).collect();
-    let edges = layout
-        .edges
-        .into_iter()
-        .map(|edge| Edge::native(edge, false))
-        .collect();
-    apply(measured, Geometry { nodes, edges }, config)
-}
-
-#[cfg(feature = "experimental-tala")]
 impl From<ferrigura_tala::NodeGeometry> for Node {
     fn from(node: ferrigura_tala::NodeGeometry) -> Self {
         Self {

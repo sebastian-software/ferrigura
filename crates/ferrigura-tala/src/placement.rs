@@ -6,8 +6,10 @@
 
 use std::collections::HashSet;
 
+#[cfg(test)]
+use crate::Node;
 use crate::routing::{LoopExtents, loops_by_host};
-use crate::{Error, Graph, Node, NodeGeometry, Point, valid_dimension};
+use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
 mod repack;
 mod routed_container;
@@ -26,12 +28,14 @@ pub(crate) use repack::{PackFrame, PackScope, repack_compound_scope};
 pub use repack::{repack_flat_components, repack_flat_routes};
 
 const COMPONENT_GAP: f64 = 20.0;
+#[cfg(test)]
 const PLACEMENT_PADDING: f64 = 1000.0;
 const TEMPORARY_OFFSET: f64 = 100_000.0;
 
 // The reference's area sort preserves equal-area source order in the
 // small-slice insertion path. This also bounds the greedy packing work.
 const MAX_COMPONENTS: usize = 12;
+#[cfg(test)]
 const MAX_TILE_SIDE: f64 = 2000.0;
 
 const ORIGIN: Point = Point { x: 0.0, y: 0.0 };
@@ -44,10 +48,12 @@ struct Tile {
 }
 
 impl Tile {
+    #[cfg(test)]
     fn with_position(self, top_left: Point) -> Self {
         Self { top_left, ..self }
     }
 
+    #[cfg(test)]
     fn rounded_corner(self) -> Point {
         Point {
             x: (self.top_left.x + self.width).round(),
@@ -66,6 +72,7 @@ impl Tile {
 }
 
 /// Places independent rectangular components in source order at the output boundary.
+#[cfg(test)]
 pub(crate) fn place(graph: &Graph) -> Option<Vec<NodeGeometry>> {
     if !graph.edges.is_empty()
         || graph.nodes.len() > MAX_COMPONENTS
@@ -103,16 +110,7 @@ pub(crate) fn place(graph: &Graph) -> Option<Vec<NodeGeometry>> {
     )
 }
 
-/// Computes the origins of two fitted frames in source order.
-pub(crate) fn pack_frame_pair(first: &NodeGeometry, second: &NodeGeometry) -> Option<[Point; 2]> {
-    let mut tiles = [first, second].map(|node| Tile {
-        top_left: ORIGIN,
-        width: node.width,
-        height: node.height,
-    });
-    pack_tiles(&mut tiles).then(|| tiles.map(|tile| tile.top_left))
-}
-
+#[cfg(test)]
 fn pack_tiles(tiles: &mut [Tile]) -> bool {
     if tiles.len() > 1 {
         combine_components(tiles);
@@ -139,6 +137,7 @@ fn pack_tiles(tiles: &mut [Tile]) -> bool {
     })
 }
 
+#[cfg(test)]
 fn is_plain_tile(node: &Node) -> bool {
     !node.is_group
         && node.parent_id.is_none()
@@ -182,6 +181,7 @@ fn footprint(width: f64, height: f64) -> f64 {
     width * height + (difference * difference) * 0.5
 }
 
+#[cfg(test)]
 fn bounds(tiles: &[Tile]) -> (Point, Point) {
     let mut top_left = Point {
         x: f64::INFINITY,
@@ -240,6 +240,7 @@ fn component_corner(
 
 // CombineSubgraphs sorts by unrounded area, and its candidate corners use
 // the rounded extent evaluated before translation.
+#[cfg(test)]
 fn combine_components(tiles: &mut [Tile]) {
     let mut order: Vec<_> = (0..tiles.len()).collect();
     order.sort_by(|&a, &b| {
@@ -436,6 +437,7 @@ fn placement_collides(
     })
 }
 
+#[cfg(test)]
 fn include_tile_candidates(candidates: &mut Vec<Point>, occupied: &[Point], tile: Tile) {
     let Point { x, y } = tile.top_left;
     let right = x + tile.width;
@@ -464,6 +466,7 @@ fn include_tile_candidates(candidates: &mut Vec<Point>, occupied: &[Point], tile
     }
 }
 
+#[cfg(test)]
 fn packing_score(tiles: &[Tile]) -> f64 {
     let (top_left, bottom_right) = bounds(tiles);
     footprint(bottom_right.x - top_left.x, bottom_right.y - top_left.y)
@@ -471,6 +474,7 @@ fn packing_score(tiles: &[Tile]) -> f64 {
 
 // BinPack starts at the first source component. It tentatively repacks in
 // source order and keeps the original when the footprint gets worse.
+#[cfg(test)]
 fn repack(tiles: &mut [Tile]) {
     let root = tiles[0].top_left;
     let mut placed = Vec::with_capacity(tiles.len());

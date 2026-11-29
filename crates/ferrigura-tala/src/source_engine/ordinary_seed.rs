@@ -8,13 +8,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    SourceStartup, compact_hierarchy, loop_clearance, placement_axes,
+    SourceLayout, SourceStartup, compact_hierarchy, loop_clearance, placement_axes,
     projection::SourceLayoutBindings,
 };
 use crate::layout_graph::{LayoutGraph, source_views::GraphArena};
-use crate::limits::Cancellation;
+use crate::limits::{CancelReason, Cancellation};
 use crate::seed_selection::{
-    AttemptError, LayoutScore, Scored, SeedPlan, Selected, SelectionError,
+    AttemptError, LayoutRun, LayoutScore, Scored, SeedPlan, Selected, SelectionError,
 };
 use crate::{Error, Graph, Options};
 
@@ -188,7 +188,7 @@ struct WinnerReceipt {
 struct OrdinarySeedReceipt {
     attempts: Vec<AttemptReceipt>,
     winner: WinnerReceipt,
-    layout: super::SourceLayout,
+    layout: SourceLayout,
     #[serde(skip_serializing_if = "Option::is_none")]
     compacted: Option<bool>,
 }
@@ -257,14 +257,46 @@ fn seed_checkpoint(
             receipt.direction_eligible = orientation.direction_eligible;
         },
     )?;
+    let (selected, compacted) =
+        refine_selection(&input.graph, &arena, selected, trials, Cancellation::None)?;
+    Ok(OrdinarySeedReceipt {
+        attempts: attempts.into_inner().expect("seed receipt lock"),
+        winner: WinnerReceipt {
+            seed: selected.seed,
+            score: selected.result.score.into(),
+        },
+        layout: project_selection(&bindings, &selected.result.candidate, Cancellation::None)?,
+        compacted,
+    })
+}
+
+pub(crate) fn layout_measured(graph: &Graph, run: &LayoutRun<'_>) -> Result<SourceLayout, Error> {
+    let poll = || (run.cancelled)().then_some(CancelReason::Cancelled);
+    let cancellation = Cancellation::Signal(&poll);
+    let translated = LayoutGraph::translate_with_cancellation(graph, cancellation)?;
+    let bindings = SourceLayoutBindings::new(graph, &translated)?;
+    let arena = GraphArena::from_layout_graph(translated);
+    let selected = run_local_seeds(&arena, &run.plan, run.cancelled, |_, _| {})?;
+    let (selected, _) =
+        refine_selection(graph, &arena, selected, SeedTrials::Placement, cancellation)?;
+    project_selection(&bindings, &selected.result.candidate, cancellation)
+}
+
+fn refine_selection(
+    graph: &Graph,
+    arena: &GraphArena,
+    mut selected: Selected<SourceSeed>,
+    trials: SeedTrials,
+    cancellation: Cancellation<'_>,
+) -> Result<(Selected<SourceSeed>, Option<bool>), Error> {
     let mut incumbent = selected.result;
     if trials == SeedTrials::Placement
-        && let Some(axes) = consider_axes(&arena, &incumbent, Cancellation::None)?
+        && let Some(axes) = consider_axes(arena, &incumbent, cancellation)?
     {
         incumbent = axes;
     }
     let rigid = if trials == SeedTrials::Placement {
-        super::compound_selection::consider(&arena, &incumbent, Cancellation::None)?
+        super::compound_selection::consider(arena, &incumbent, cancellation)?
     } else {
         None
     };
@@ -272,46 +304,43 @@ fn seed_checkpoint(
     let incumbent = rigid.unwrap_or(incumbent);
     let compact = trials != SeedTrials::None;
     let trial = if compact && !compound_selected {
-        compact_hierarchy::consider(&arena, selected.seed, &incumbent, Cancellation::None)?
+        compact_hierarchy::consider(arena, selected.seed, &incumbent, cancellation)?
     } else {
         None
     };
     let compacted = compact.then_some(trial.is_some());
     let mut result = trial.unwrap_or(incumbent);
     // The measured flowchart adapter carries no D2-only route style overrides.
-    let supports_route_refinements = !input.graph.edges.is_empty()
-        && input.graph.edges.len() <= 256
-        && input.graph.nodes.len() <= 256;
+    let supports_route_refinements =
+        !graph.edges.is_empty() && graph.edges.len() <= 256 && graph.nodes.len() <= 256;
     if trials == SeedTrials::Placement
         && !compound_selected
         && supports_route_refinements
         && let Some(clearance) =
-            consider_loop_clearance(&arena, selected.seed, &result, Cancellation::None)?
+            consider_loop_clearance(arena, selected.seed, &result, cancellation)?
     {
         result = clearance;
     }
     if trials == SeedTrials::Placement {
         let selected_arena = &mut result.candidate.workspace.arena;
-        selected_arena.order_source_branch_slots(&arena, Cancellation::None)?;
+        selected_arena.order_source_branch_slots(arena, cancellation)?;
         if supports_route_refinements {
-            selected_arena
-                .refine_source_selected_routes(selected_arena.root(), Cancellation::None)?;
+            selected_arena.refine_source_selected_routes(selected_arena.root(), cancellation)?;
         }
     }
-    let candidate = result.candidate;
-    let layout = bindings.project(
+    selected.result = result;
+    Ok((selected, compacted))
+}
+
+fn project_selection(
+    bindings: &SourceLayoutBindings<'_>,
+    candidate: &SourceSeed,
+    cancellation: Cancellation<'_>,
+) -> Result<SourceLayout, Error> {
+    bindings.project(
         &candidate.workspace.arena,
         candidate.workspace.arena.root(),
         &candidate.consumed_sequence_edges,
-        Cancellation::None,
-    )?;
-    Ok(OrdinarySeedReceipt {
-        attempts: attempts.into_inner().expect("seed receipt lock"),
-        winner: WinnerReceipt {
-            seed: selected.seed,
-            score: result.score.into(),
-        },
-        layout,
-        compacted,
-    })
+        cancellation,
+    )
 }

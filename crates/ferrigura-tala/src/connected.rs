@@ -39,15 +39,6 @@ pub(crate) fn layout(graph: &Graph) -> Option<Layout> {
     layout_path(graph.direction.as_deref(), &nodes, &graph.edges)
 }
 
-// The surrounding groups have already been verified by the hierarchy adapter.
-pub(crate) fn layout_pair(
-    direction: Option<&str>,
-    nodes: [&Node; 2],
-    edge: &Edge,
-) -> Option<Layout> {
-    layout_path(direction, &nodes, std::slice::from_ref(edge))
-}
-
 fn layout_path(direction_hint: Option<&str>, nodes: &[&Node], edges: &[Edge]) -> Option<Layout> {
     if !(2..=MAX_STRAIGHT_CHAIN).contains(&nodes.len()) || edges.len() + 1 != nodes.len() {
         return None;

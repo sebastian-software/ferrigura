@@ -94,6 +94,7 @@ mod ordinary_seed;
 pub use crate::layout_graph::source_views::{
     CompoundRoutesScenario, source_compound_routes_checkpoints,
 };
+pub(crate) use ordinary_seed::layout_measured;
 mod compound_candidate;
 mod compound_selection;
 pub use compound_candidate::{

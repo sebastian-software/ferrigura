@@ -82,14 +82,6 @@ pub fn default_layout(graph: &Graph) -> Result<FlatSeed, Error> {
     )
 }
 
-pub(crate) fn production_layout(
-    graph: &Graph,
-    translated: LayoutGraph,
-    run: &LayoutRun<'_>,
-) -> Result<Layout, Error> {
-    select_layout(graph, translated, run).map(|seed| seed.layout)
-}
-
 fn select_layout(
     graph: &Graph,
     translated: LayoutGraph,

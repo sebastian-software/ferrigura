@@ -2,46 +2,9 @@
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/loops/loops.go and internal/routing/trace.go.
 
-use crate::ovg_seed::flat_search::{PositionedOutline, Rectangle, trace_shape_border};
 use crate::ovg_seed::{PortSide, positioned_shape_ports};
 
-use super::{
-    Edge, EdgeGeometry, Error, NodeGeometry, Point, PortShape, SHARED_PORT_LOOP_GAP,
-    normalize_routed, prepare, rectangle_loop_label, routed_loop,
-};
-
-pub(crate) fn isolated_shaped_loop(
-    shape: PortShape,
-    node: &mut NodeGeometry,
-    edge: &Edge,
-) -> Result<EdgeGeometry, Error> {
-    if edge.source != node.id || edge.target != node.id {
-        return Err(Error::InvalidGraph);
-    }
-    if shape == PortShape::Circle {
-        let side = node.width.max(node.height);
-        node.width = side;
-        node.height = side;
-    }
-    prepare(node);
-    let mut points = first_positioned_shape_loop(node, shape);
-    let outline = PositionedOutline {
-        shape: shape.into(),
-        area: Rectangle::from(&*node),
-    };
-    points[0] = trace_shape_border(outline, points[0], points[1]);
-    points[4] = trace_shape_border(outline, points[4], points[3]);
-    let mut route = routed_loop(edge, points, rectangle_loop_label(edge));
-    normalize_routed(std::slice::from_mut(node), std::slice::from_mut(&mut route))?;
-    route.into_geometry()
-}
-
-pub(crate) fn first_positioned_shape_loop(node: &NodeGeometry, shape: PortShape) -> [Point; 5] {
-    if shape == PortShape::Square {
-        return super::first_positioned_rectangle_loop(node);
-    }
-    corner_shape_loop(node, shape, [PortSide::Left, PortSide::Top], [0.0, 0.0])
-}
+use super::{NodeGeometry, Point, PortShape, SHARED_PORT_LOOP_GAP};
 
 pub(super) fn corner_shape_loop(
     node: &NodeGeometry,

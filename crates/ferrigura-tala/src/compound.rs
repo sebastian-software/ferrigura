@@ -96,16 +96,6 @@ pub fn default_layout(graph: &Graph) -> Result<CompoundSeed, Error> {
         .select(&LayoutRun::with_defaults())
 }
 
-pub(crate) fn production_layout(
-    graph: &Graph,
-    translated: LayoutGraph,
-    run: &LayoutRun<'_>,
-) -> Result<Layout, Error> {
-    Ok(CompoundWorkspace::new(graph, translated)?
-        .select(run)?
-        .layout)
-}
-
 /// Routes prepared compound bodies with any restored leaf clusters.
 /// Cluster member slots use the depth-first authored layout graph order.
 /// # Errors
