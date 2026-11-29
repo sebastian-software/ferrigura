@@ -5,8 +5,9 @@ use std::cell::Cell;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AxisGeometry, CompactionAxis, CompactionCost, CompactionScoreRequest, GraphArena,
-    RegularCompaction, ScoreCompaction, ViewId, candidates::CandidateMoves, shifts::ShiftOptions,
+    AxisGeometry, CompactionAxis, CompactionCost, CompactionSchedule, CompactionScoreRequest,
+    GraphArena, RegularCompaction, ScoreCompaction, ViewId, candidates::CandidateMoves,
+    shifts::ShiftOptions,
 };
 use crate::layout_graph::source_views::{RoutingCosts, SourceEdgeAbduction};
 use crate::{
@@ -51,8 +52,29 @@ struct ShiftInput {
     full: bool,
     #[serde(default)]
     move_work_limit: u64,
+    schedule: Option<Vec<ScheduleStep>>,
     scores: Vec<ObservedScore>,
     edge_abductions: Option<Vec<(usize, [Option<usize>; 4])>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ScheduleStep {
+    axis: CompactionAxis,
+    include_sizes: bool,
+    factor: f64,
+    move_work_limit: u64,
+    use_abductions: bool,
+    edit: Option<ScheduleEdit>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "edit", rename_all = "camelCase")]
+enum ScheduleEdit {
+    HiddenSign { node: usize },
+    Routing { field: usize, value: f64 },
+    Swap { first: usize, second: usize },
+    Resize { node: usize, width: f64 },
 }
 
 #[derive(Deserialize)]
@@ -78,6 +100,8 @@ struct Capture {
     shifted: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     costs: Option<[f64; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scheduled: Option<Vec<bool>>,
     polls: usize,
     failure: Option<&'static str>,
 }
@@ -111,6 +135,7 @@ pub fn transition_compaction_checkpoint(
     let mut visibility = Vec::new();
     let mut candidates = None;
     let mut shifted = None;
+    let mut scheduled = None;
     let mut costs = None;
     let geometry = AxisGeometry {
         axis: input.axis,
@@ -138,9 +163,9 @@ pub fn transition_compaction_checkpoint(
             view,
             geometry,
             input.factor,
-            cancellation,
-            &polls,
+            (cancellation, &polls),
             shift,
+            &mut scheduled,
         );
         costs = Some(routing_costs(&arena, view));
         run.map(|moved| shifted = Some(moved))
@@ -173,6 +198,7 @@ pub fn transition_compaction_checkpoint(
         candidates,
         shifted,
         costs,
+        scheduled,
         polls: polls.get(),
         failure: match run {
             Ok(()) => None,
@@ -192,9 +218,9 @@ fn observe_shift(
     view: ViewId,
     geometry: AxisGeometry,
     factor: f64,
-    cancellation: Cancellation<'_>,
-    polls: &Cell<usize>,
+    (cancellation, polls): (Cancellation<'_>, &Cell<usize>),
     input: ShiftInput,
+    scheduled: &mut Option<Vec<bool>>,
 ) -> Result<bool, Error> {
     let mut scores = input.scores.into_iter();
     let edge_abductions = input.edge_abductions.map(|records| {
@@ -213,6 +239,7 @@ fn observe_shift(
             )
             .collect::<Vec<_>>()
     });
+    let expected_abductions = Cell::new(edge_abductions.as_deref());
     let result = {
         let replay: &mut ScoreCompaction<'_> = &mut |arena, request, cancellation| {
             let source = scores.next().ok_or(Error::UnsupportedGraph)?;
@@ -225,10 +252,51 @@ fn observe_shift(
                 request,
                 cancellation,
                 source,
-                edge_abductions.as_deref(),
+                expected_abductions.get(),
             )
         };
-        if input.full {
+        if let Some(steps) = input.schedule {
+            let journal = scheduled.insert(Vec::new());
+            let before: Vec<_> = arena
+                .node_state
+                .iter()
+                .map(|state| state.top_left)
+                .collect();
+            let mut schedule = CompactionSchedule::new(view);
+            let results: Result<(), Error> = (|| {
+                for step in steps {
+                    if let Some(edit) = step.edit {
+                        edit.apply(arena, view)?;
+                    }
+                    let abductions = if step.use_abductions {
+                        edge_abductions.as_deref()
+                    } else {
+                        None
+                    };
+                    expected_abductions.set(abductions);
+                    journal.push(schedule.run(
+                        arena,
+                        RegularCompaction {
+                            axis: step.axis,
+                            include_sizes: step.include_sizes,
+                            factor: step.factor,
+                            edge_abductions: abductions,
+                            move_work_limit: step.move_work_limit,
+                        },
+                        cancellation,
+                        replay,
+                    )?);
+                }
+                Ok(())
+            })();
+            results.map(|()| {
+                !arena
+                    .node_state
+                    .iter()
+                    .map(|state| state.top_left)
+                    .eq(before)
+            })
+        } else if input.full {
             let before: Vec<_> = arena
                 .node_state
                 .iter()
@@ -328,4 +396,30 @@ fn routing_costs(arena: &GraphArena, view: ViewId) -> [f64; 3] {
         non_center_port,
     } = arena.view(view).routing_costs;
     [crossing, turn, non_center_port]
+}
+
+impl ScheduleEdit {
+    fn apply(self, arena: &mut GraphArena, view: ViewId) -> Result<(), Error> {
+        match self {
+            Self::HiddenSign { node } => {
+                let point = arena.node_state[node]
+                    .top_left
+                    .as_mut()
+                    .ok_or(Error::InvalidGraph)?;
+                point.y = -0.0;
+            }
+            Self::Routing { field, value } => {
+                let costs = &mut arena.view_mut(view).routing_costs;
+                match field {
+                    0 => costs.crossing = value,
+                    1 => costs.turn = value,
+                    2 => costs.non_center_port = value,
+                    _ => return Err(Error::InvalidGraph),
+                }
+            }
+            Self::Swap { first, second } => arena.view_mut(view).nodes.swap(first, second),
+            Self::Resize { node, width } => arena.ordered_graph.nodes[node].width = width,
+        }
+        Ok(())
+    }
 }

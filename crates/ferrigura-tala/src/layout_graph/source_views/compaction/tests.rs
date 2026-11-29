@@ -27,6 +27,8 @@ struct Expected {
     shifted: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     costs: Option<[f64; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scheduled: Option<Vec<bool>>,
     polls: usize,
     failure: Option<String>,
 }
@@ -238,4 +240,37 @@ fn cancellation_at_the_final_regular_compaction_poll_restores_the_axis() {
     assert_eq!(actual["positions"][3]["x"], 400.0);
     assert_eq!(actual["costs"][1], 0.0);
     assert_eq!(actual, case.expected.json());
+}
+
+#[test]
+fn compaction_schedule_uses_four_source_keys_and_exact_hidden_state() {
+    let case = named("regular-compaction-schedule-exact-state-and-four-keys");
+    let actual = run(&case);
+    assert_eq!(actual, case.expected.json());
+    let skipped = actual["scheduled"].as_array().unwrap();
+    assert_eq!(skipped.len(), 23);
+    assert_eq!(skipped[0], false);
+    assert_eq!(skipped[1], true);
+    assert_eq!(skipped[9], false, "first key was evicted");
+    assert_eq!(
+        skipped[13], true,
+        "non-center cost is outside the state image"
+    );
+    assert_eq!(
+        skipped[17], false,
+        "signed zero on the hidden child invalidates the image"
+    );
+}
+
+#[test]
+fn known_unchanged_compaction_checks_cancellation_at_the_skipped_boundary() {
+    let case = named("regular-compaction-schedule-known-noop");
+    let actual = run(&case);
+    let cancelled = named("regular-compaction-schedule-cancels-at-skipped-pass");
+    let failure = run(&cancelled);
+    assert_eq!(actual["scheduled"], serde_json::json!([false, true]));
+    assert_eq!(failure["scheduled"], serde_json::json!([false]));
+    assert_eq!(actual["polls"], failure["polls"]);
+    assert_eq!(failure["failure"], "cancelled");
+    assert_eq!(failure, cancelled.expected.json());
 }

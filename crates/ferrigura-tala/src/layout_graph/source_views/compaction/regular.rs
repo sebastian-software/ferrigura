@@ -15,6 +15,9 @@ use crate::{
     limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS, OptimizationError, OptimizationWorkGuard},
 };
 
+mod schedule;
+pub(crate) use schedule::CompactionSchedule;
+
 const PASSES_PER_SWEEP: usize = 20;
 
 #[derive(Clone, Copy)]

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand"
 	"slices"
 	"strings"
@@ -95,6 +96,23 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 		Incoming      []int `json:"incoming"`
 		FloorDecrease int   `json:"floorDecrease"`
 	}
+	type scheduleEdit struct {
+		Edit   string  `json:"edit"`
+		Node   int     `json:"node"`
+		Field  int     `json:"field"`
+		Value  float64 `json:"value"`
+		First  int     `json:"first"`
+		Second int     `json:"second"`
+		Width  float64 `json:"width"`
+	}
+	type scheduleStep struct {
+		Axis          string        `json:"axis"`
+		IncludeSizes  bool          `json:"includeSizes"`
+		Factor        float64       `json:"factor"`
+		MoveWorkLimit uint64        `json:"moveWorkLimit"`
+		UseAbductions bool          `json:"useAbductions"`
+		Edit          *scheduleEdit `json:"edit"`
+	}
 	type lesson struct {
 		name          string
 		graph         *layoutgraph.Graph
@@ -110,6 +128,7 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 		abductions    []*layoutgraph.EdgeAbduction
 		regular       bool
 		moveWorkLimit uint64
+		schedule      []scheduleStep
 	}
 	run := func(c lesson) int {
 		t.Helper()
@@ -186,6 +205,7 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 		moves := []map[string]float64{}
 		var err error
 		var shifted bool
+		scheduled := []bool{}
 		if c.candidate != nil {
 			r := c.candidate
 			input["candidate"] = r
@@ -201,8 +221,56 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 			}
 		} else if c.shift {
 			if c.regular {
-				err = compaction(ctx, graph, compactionOptions{axis: c.axis, includeSizes: c.sized, factor: c.factor,
-					edgeAbductions: c.abductions, moveWorkLimit: c.moveWorkLimit})
+				if c.schedule == nil {
+					err = compaction(ctx, graph, compactionOptions{axis: c.axis, includeSizes: c.sized, factor: c.factor,
+						edgeAbductions: c.abductions, moveWorkLimit: c.moveWorkLimit})
+				} else {
+					var stats scoreMemoStats
+					schedule := compactionSchedule{stats: &stats}
+					for _, step := range c.schedule {
+						if edit := step.Edit; edit != nil {
+							switch edit.Edit {
+							case "hiddenSign":
+								nodes[edit.Node].TopLeft.Y = math.Copysign(0, -1)
+							case "routing":
+								state := graph.RoutingCosts()
+								switch edit.Field {
+								case 0:
+									state.Crossing = edit.Value
+								case 1:
+									state.Turn = edit.Value
+								case 2:
+									state.NonCenterPort = edit.Value
+								default:
+									t.Fatal("unknown cost field")
+								}
+								graph.RestoreRoutingCosts(state)
+							case "swap":
+								graph.Nodes[edit.First], graph.Nodes[edit.Second] = graph.Nodes[edit.Second], graph.Nodes[edit.First]
+							case "resize":
+								nodes[edit.Node].Width = edit.Width
+							default:
+								t.Fatalf("unknown source schedule edit %s", edit.Edit)
+							}
+						}
+						axis := horizontalAxis
+						if step.Axis == "vertical" {
+							axis = verticalAxis
+						}
+						var abductions []*layoutgraph.EdgeAbduction
+						if step.UseAbductions {
+							abductions = c.abductions
+						}
+						before := stats.compactionSkips
+						err = schedule.run(ctx, graph, compactionOptions{axis: axis, includeSizes: step.IncludeSizes, factor: step.Factor,
+							edgeAbductions: abductions, moveWorkLimit: step.MoveWorkLimit})
+						if err != nil {
+							break
+						}
+						scheduled = append(scheduled, stats.compactionSkips != before)
+					}
+					schedule.release()
+				}
 				if err == nil {
 					for i, n := range nodes {
 						shifted = shifted || *n.TopLeft != before[i]
@@ -219,6 +287,9 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 				}
 			}
 			shiftInput := map[string]any{"inflate": c.inflate, "scores": ctx.scores, "full": c.regular, "moveWorkLimit": c.moveWorkLimit}
+			if c.schedule != nil {
+				shiftInput["schedule"] = c.schedule
+			}
 			if c.abductions != nil {
 				slot := func(node *layoutgraph.Node) any {
 					if node == nil {
@@ -276,6 +347,9 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 		if c.shift {
 			expected["shifted"] = shifted
 			expected["costs"] = pilotCompactionCosts(graph)
+		}
+		if c.schedule != nil {
+			expected["scheduled"] = scheduled
 		}
 		packet, err := json.Marshal(map[string]any{"name": c.name, "input": input, "expected": expected})
 		if err != nil {
@@ -468,6 +542,40 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 	g.Nodes[0].FixedTopLeft = geo.NewPoint(15, -10)
 	run(lesson{name: "normal-sized-vertical-fixed-origin", graph: g, axis: verticalAxis,
 		sized: true, factor: 1, shift: true, regular: true})
+
+	sourceSchedule := func(name string, steps []scheduleStep, cancelAt int) int {
+		graph := fixture(10, []body{{7, 0, 0, 9, 3}, {2, 20, 40, 12, 11}})
+		frame := graph.Nodes[0]
+		frame.SetContainer(true)
+		hidden := layoutgraph.NewNode(12, 1, 1)
+		hidden.TopLeft = geo.NewPoint(10, 0)
+		hidden.Container, hidden.Graph = frame, graph
+		graph.Containers[frame] = []*layoutgraph.Node{hidden}
+		return run(lesson{name: name, graph: graph, hidden: []*layoutgraph.Node{hidden}, axis: horizontalAxis, factor: 1,
+			shift: true, regular: true, schedule: steps, cancelAt: cancelAt, abductions: []*layoutgraph.EdgeAbduction{}})
+	}
+	plain := scheduleStep{Axis: "horizontal", Factor: 1}
+	factored, vertical, sized, budget, abduced := plain, plain, plain, plain, plain
+	factored.Factor = 1.5
+	vertical.Axis = "vertical"
+	sized.IncludeSizes = true
+	budget.MoveWorkLimit = 100000
+	abduced.UseAbductions = true
+	edit := func(step scheduleStep, change scheduleEdit) scheduleStep {
+		step.Edit = &change
+		return step
+	}
+	sourceSchedule("regular-compaction-schedule-exact-state-and-four-keys", []scheduleStep{
+		plain, plain, factored, factored, vertical, vertical, sized, sized, budget, plain, plain, abduced, abduced,
+		edit(abduced, scheduleEdit{Edit: "routing", Field: 2, Value: 42}),
+		edit(abduced, scheduleEdit{Edit: "routing", Field: 1, Value: 33}),
+		edit(abduced, scheduleEdit{Edit: "routing", Field: 0, Value: 3}), abduced,
+		edit(abduced, scheduleEdit{Edit: "hiddenSign", Node: 2}), abduced,
+		edit(abduced, scheduleEdit{Edit: "resize", Node: 2, Width: 4}), abduced,
+		edit(abduced, scheduleEdit{Edit: "swap", First: 0, Second: 1}), abduced,
+	}, 0)
+	lastPoll := sourceSchedule("regular-compaction-schedule-known-noop", []scheduleStep{plain, plain}, 0)
+	sourceSchedule("regular-compaction-schedule-cancels-at-skipped-pass", []scheduleStep{plain, plain}, lastPoll)
 
 	// The same active order with different authored bodies tests both axes,
 	// signed origins, positioned blockers, non-unit cells, and asymmetric gaps.

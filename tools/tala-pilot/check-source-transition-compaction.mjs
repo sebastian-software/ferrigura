@@ -55,7 +55,7 @@ try {
   ], { cwd: d2, encoding: 'utf8', maxBuffer: 24 * 1024 * 1024, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   const prefix = 'TALA_SOURCE_TRANSITION_COMPACTION ';
   const cases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-  assert.equal(cases.length, 97, 'source emitted every compaction case');
+  assert.equal(cases.length, 100, 'source emitted every compaction case');
   for (const { name, input, expected } of cases) {
     try {
       const actual = JSON.parse(execFileSync(resolve(rust), ['--source-transition-compaction'], {

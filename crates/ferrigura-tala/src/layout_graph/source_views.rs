@@ -32,7 +32,8 @@ pub use combine::proof::{CombineSubgraphScenario, combine_subgraph_checkpoints};
 mod common_uncles;
 mod compaction;
 pub(crate) use compaction::{
-    CompactionAxis, CompactionCost, CompactionScoreRequest, RegularCompaction, ScoreCompaction,
+    CompactionAxis, CompactionCost, CompactionSchedule, CompactionScoreRequest, RegularCompaction,
+    ScoreCompaction,
 };
 pub use compaction::{TransitionCompactionScenario, transition_compaction_checkpoint};
 mod distance_islands;
@@ -46,6 +47,8 @@ mod nears;
 mod nested_geometry;
 mod node_motion;
 mod optimizer_geometry;
+mod optimizer_image;
+pub(crate) use optimizer_image::OptimizerGraphImage;
 mod overlap;
 mod swap_nodes;
 pub(crate) use nears::AssignNearsError;
