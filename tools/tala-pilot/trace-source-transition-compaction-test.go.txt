@@ -1,0 +1,227 @@
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotTransitionContext struct {
+	context.Context
+	cancelAt, polls int
+}
+
+func (c *pilotTransitionContext) Err() error {
+	c.polls++
+	if c.polls == c.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPilotSourceTransitionCompaction(t *testing.T) {
+	type lesson struct {
+		name       string
+		graph      *layoutgraph.Graph
+		hidden     []*layoutgraph.Node
+		axis       layoutAxis
+		sized      bool
+		factor     float64
+		visibility bool
+		cancelAt   int
+	}
+	run := func(c lesson) int {
+		t.Helper()
+		graph := c.graph
+		nodes := append(slices.Clone(graph.Nodes), c.hidden...)
+		rawNodes, containers := []map[string]any{}, [][2]any{}
+		loopOffsets := [][2]any{}
+		for i, n := range nodes {
+			var parent any
+			if n.Container != nil {
+				parent = n.Container.ID
+			}
+			rawNodes = append(rawNodes, map[string]any{
+				"id": n.ID, "parent": parent, "topLeft": [2]float64{n.TopLeft.X, n.TopLeft.Y},
+				"width": n.Width, "height": n.Height, "fixed": n.FixedTopLeft != nil,
+				"active": slices.Contains(graph.Nodes, n), "ownsGraph": n.Graph != nil,
+				"isContainer": n.IsContainer(), "table": n.IsTable(), "forceHierarchy": false, "nears": []int{},
+			})
+			if len(n.LoopOffsets) != 0 {
+				loopOffsets = append(loopOffsets, [2]any{i, [4]float64{
+					n.LoopOffsets[geo.Left], n.LoopOffsets[geo.Top], n.LoopOffsets[geo.Right], n.LoopOffsets[geo.Bottom],
+				}})
+			}
+			if children, found := graph.Containers[n]; found {
+				ids := []layoutgraph.EntityID{}
+				for _, child := range children {
+					ids = append(ids, child.ID)
+				}
+				containers = append(containers, [2]any{n.ID, ids})
+			}
+		}
+		rawEdges, edgeSizes := []map[string]any{}, [][2]int{}
+		for i, e := range graph.Edges {
+			e.ID = layoutgraph.EntityID(10000 + i)
+			rawEdges = append(rawEdges, map[string]any{
+				"id": e.ID, "from": e.From.ID, "to": e.To.ID,
+				"arrows": [2]string{string(e.SourceArrowhead), string(e.TargetArrowhead)},
+			})
+			edgeSizes = append(edgeSizes, [2]int{e.MinWidth, e.MinHeight})
+		}
+		ctx := &pilotTransitionContext{Context: context.Background(), cancelAt: c.cancelAt}
+		axis := "vertical"
+		if c.axis.isHorizontal() {
+			axis = "horizontal"
+		}
+		input := map[string]any{
+			"graph": map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers,
+				"sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+			"axis": axis, "includeSizes": c.sized, "factor": c.factor, "cell": graph.CellSize,
+			"cancelAt": c.cancelAt, "visibilityOnly": c.visibility, "edgeSizes": edgeSizes, "loopOffsets": loopOffsets,
+		}
+		costs := graph.RoutingCosts()
+		pointers := make([]*geo.Point, len(nodes))
+		before := make([]geo.Point, len(nodes))
+		for i, n := range nodes {
+			pointers[i], before[i] = n.TopLeft, *n.TopLeft
+		}
+		pairs := [][2]layoutgraph.EntityID{}
+		var err error
+		if c.visibility {
+			var edges layoutgraph.Edges
+			edges, err = visibilityEdges(ctx, graph, c.axis.isHorizontal(), c.sized)
+			for _, e := range edges {
+				pairs = append(pairs, [2]layoutgraph.EntityID{e.From.ID, e.To.ID})
+			}
+		} else {
+			err = compaction(ctx, graph, compactionOptions{axis: c.axis, includeSizes: c.sized, factor: c.factor, transition: true})
+		}
+		var failure any
+		if err != nil {
+			switch {
+			case strings.Contains(err.Error(), "canceled"):
+				failure = "cancelled"
+			case strings.Contains(err.Error(), "exceeds limit"):
+				failure = "limit"
+			case strings.Contains(err.Error(), "finite positive factor"):
+				failure = "invalid"
+			default:
+				t.Fatal(err)
+			}
+			if graph.RoutingCosts() != costs {
+				t.Fatal("costs changed during a rolled-back transition")
+			}
+			for i, n := range nodes {
+				if n.TopLeft != pointers[i] || *n.TopLeft != before[i] {
+					t.Fatalf("source failed to restore node %d", n.ID)
+				}
+			}
+		}
+		positions := []map[string]float64{}
+		for _, n := range nodes {
+			positions = append(positions, map[string]float64{"x": n.TopLeft.X, "y": n.TopLeft.Y})
+		}
+		packet, err := json.Marshal(map[string]any{"name": c.name, "input": input,
+			"expected": map[string]any{"positions": positions, "visibility": pairs, "polls": ctx.polls, "failure": failure}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_TRANSITION_COMPACTION %s\n", packet)
+		return ctx.polls
+	}
+	type body struct {
+		id                  layoutgraph.EntityID
+		x, y, width, height float64
+	}
+	fixture := func(cell float64, layout []body) *layoutgraph.Graph {
+		g := layoutgraph.NewGraph()
+		g.CellSize = cell
+		for _, b := range layout {
+			n := layoutgraph.NewNode(b.id, b.width, b.height)
+			n.TopLeft = geo.NewPoint(b.x, b.y)
+			g.AddNodeUnchecked(n)
+		}
+		return g
+	}
+
+	a := body{1, 5, 5, 5, 5}
+	b := body{2, 6, 5, 5, 5}
+	run(lesson{name: "visibility-overlap", graph: fixture(1, []body{a, b}), axis: horizontalAxis, sized: true, factor: 1, visibility: true})
+	known := []body{{1, 0, 4, 4, 6}, {2, 12, 8, 6, 4}, {3, 25, 5, 9, 5}, {4, 38, 1, 9, 6}}
+	run(lesson{name: "visibility-initialization", graph: fixture(1, known), axis: horizontalAxis, sized: true, factor: 1, visibility: true})
+	line := make([]body, 20)
+	for i := range line {
+		line[i] = body{layoutgraph.EntityID(i + 1), float64(i * 10), 0, 5, 5}
+	}
+	run(lesson{name: "visibility-mid-blocker-scan-cancellation", graph: fixture(1, line), axis: horizontalAxis, sized: true, factor: 1, visibility: true, cancelAt: 2})
+
+	stage := func(name string, cancelAt int) int {
+		g, _, child := compactionMutationGraph()
+		return run(lesson{name: name, graph: g, hidden: []*layoutgraph.Node{child}, axis: horizontalAxis, factor: 10, cancelAt: cancelAt})
+	}
+	total := stage("source-moves-parent-and-hidden-child", 0)
+	for at := 1; at <= total+1; at++ {
+		name := fmt.Sprintf("subtree-transition-poll-%d", at)
+		if at == total {
+			name = "post-inflation-cancellation-restores-subtree"
+		}
+		stage(name, at)
+	}
+	run(lesson{name: "empty-transition", graph: fixture(0, nil), axis: horizontalAxis, sized: true, factor: 1})
+	run(lesson{name: "missing-factor", graph: fixture(1, nil), axis: horizontalAxis, sized: true, factor: 0})
+
+	fixed := func(axis layoutAxis, sized bool) {
+		g := fixture(7.5, []body{
+			{9, -8.75, -8.75, 4, 3}, {1, 5.25, 5.25, 9, 10},
+			{15, 7.25, 7.25, 2, 2}, {5, 120.25, 120.25, 7, 12},
+		})
+		g.Nodes[1].FixedTopLeft = g.Nodes[1].TopLeft.Copy()
+		run(lesson{name: fmt.Sprintf("fixed-axis-%d-sized-%t", axis, sized), graph: g, axis: axis, sized: sized, factor: 1.25})
+	}
+	for _, axis := range []layoutAxis{horizontalAxis, verticalAxis} {
+		for _, sized := range []bool{false, true} {
+			fixed(axis, sized)
+		}
+	}
+
+	// The same active order with different authored bodies tests both axes,
+	// signed origins, positioned blockers, non-unit cells, and asymmetric gaps.
+	rng := rand.New(rand.NewSource(914))
+	for example := range 36 {
+		n := 2 + rng.Intn(12)
+		layout := make([]body, n)
+		for i := range layout {
+			layout[i] = body{layoutgraph.EntityID(2 * (n - i)), float64(rng.Intn(24)-12) * 5.5, float64(rng.Intn(30)-15) * 3.5,
+				float64(2+rng.Intn(80)) / 3, float64(2+rng.Intn(98)) / 7}
+		}
+		g := fixture([]float64{1, 20, 0.875, 2.005}[example%4], layout)
+		if example%4 == 0 {
+			g.Nodes[0].FixedTopLeft = g.Nodes[0].TopLeft.Copy()
+		}
+		if example%5 == 0 {
+			g.Nodes[1].SetShape("sql_table")
+			// loops.SetOffsets stores the four corner maxima alongside the sides.
+			g.Nodes[0].LoopOffsets = map[geo.Orientation]float64{
+				geo.Top: 91, geo.Left: 69, geo.TopLeft: 91, geo.TopRight: 91, geo.BottomLeft: 69,
+			}
+		}
+		for i := 1; i < n; i++ {
+			if i%3 == 0 {
+				continue
+			}
+			e := g.Connect(g.Nodes[rng.Intn(i)], g.Nodes[i])
+			e.MinWidth, e.MinHeight = rng.Intn(110), rng.Intn(140)
+		}
+		run(lesson{name: fmt.Sprintf("axis-and-spacing-matrix-%02d", example), graph: g,
+			axis: []layoutAxis{horizontalAxis, verticalAxis}[example%2], sized: example%3 != 1,
+			factor: []float64{1, 1.1, 2.4015748031496065}[example%3], visibility: example%4 == 1})
+	}
+}

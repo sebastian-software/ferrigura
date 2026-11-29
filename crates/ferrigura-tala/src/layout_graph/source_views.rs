@@ -30,6 +30,8 @@ pub(crate) use decorations::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE};
 mod combine;
 pub use combine::proof::{CombineSubgraphScenario, combine_subgraph_checkpoints};
 mod common_uncles;
+mod compaction;
+pub use compaction::{TransitionCompactionScenario, transition_compaction_checkpoint};
 mod distance_islands;
 pub(crate) use clone::CloneError;
 mod hubs;

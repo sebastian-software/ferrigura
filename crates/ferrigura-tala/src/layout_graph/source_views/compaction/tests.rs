@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use serde::Deserialize;
+
+use super::{CompactionAxis, TransitionCompactionScenario, transition_compaction_checkpoint};
+use crate::Point;
+use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
+use crate::limits::{CancelReason, Cancellation};
+
+#[derive(Deserialize)]
+struct Fixture {
+    name: String,
+    input: serde_json::Value,
+    expected: Expected,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+struct Expected {
+    positions: Vec<Option<Point>>,
+    visibility: Vec<[i64; 2]>,
+    polls: usize,
+    failure: Option<String>,
+}
+
+impl Expected {
+    fn json(&self) -> serde_json::Value {
+        serde_json::to_value(self).unwrap()
+    }
+}
+
+fn fixtures() -> Vec<Fixture> {
+    serde_json::from_str(include_str!("testdata/transitions.json")).unwrap()
+}
+
+fn named(name: &str) -> Fixture {
+    fixtures()
+        .into_iter()
+        .find(|case| case.name == name)
+        .unwrap()
+}
+
+fn run(case: &Fixture) -> serde_json::Value {
+    let input = serde_json::from_value::<TransitionCompactionScenario>(case.input.clone()).unwrap();
+    serde_json::to_value(transition_compaction_checkpoint(input).unwrap()).unwrap()
+}
+
+#[test]
+fn transition_matches_pinned_go_for_both_axes_and_every_rollback_poll() {
+    for case in fixtures() {
+        assert_eq!(run(&case), case.expected.json(), "{}", case.name);
+    }
+}
+
+#[test]
+fn visibility_retains_an_edge_between_overlapping_bodies() {
+    let case = named("visibility-overlap");
+    let actual = run(&case);
+    assert_eq!(actual["visibility"], serde_json::json!([[1, 2]]));
+    assert_eq!(actual, case.expected.json());
+}
+
+#[test]
+fn visibility_initialization_retains_each_unblocked_pair() {
+    let case = named("visibility-initialization");
+    let actual = run(&case);
+    assert_eq!(
+        actual["visibility"],
+        serde_json::json!([[1, 2], [1, 3], [1, 4], [2, 3], [3, 4]])
+    );
+    assert_eq!(actual, case.expected.json());
+}
+
+#[test]
+fn visibility_cancels_during_a_blocker_walk() {
+    let case = named("visibility-mid-blocker-scan-cancellation");
+    let actual = run(&case);
+    assert_eq!(actual["failure"], "cancelled");
+    assert_eq!(actual["polls"], 2);
+    assert_eq!(actual["visibility"], serde_json::json!([]));
+    assert_eq!(actual, case.expected.json());
+}
+
+#[test]
+fn cancellation_after_inflation_restores_the_translated_subtree() {
+    let baseline = named("source-moves-parent-and-hidden-child");
+    let cancelled = named("post-inflation-cancellation-restores-subtree");
+    let moved = run(&baseline);
+    let reverted = run(&cancelled);
+    assert_eq!(moved["positions"][1]["x"], 10.0);
+    assert_eq!(moved["positions"][2]["x"], 11.0);
+    assert_eq!(reverted["failure"], "cancelled");
+    assert_eq!(reverted["positions"][1]["x"], 1.0);
+    assert_eq!(reverted["positions"][2]["x"], 2.0);
+    assert_eq!(moved["polls"], reverted["polls"]);
+    assert_eq!(reverted, cancelled.expected.json());
+}
+
+#[test]
+fn a_panic_after_inflation_restores_the_translated_subtree() {
+    let case = named("source-moves-parent-and-hidden-child");
+    let graph: TreePreprocessInput = serde_json::from_value(case.input["graph"].clone()).unwrap();
+    let mut arena = source_fixture(&graph).unwrap();
+    let view = arena.root();
+    arena.view_mut(view).cell_size = 1.0;
+    let expected_poll = case.expected.polls;
+    let before: Vec<_> = arena.node_state.iter().map(|node| node.top_left).collect();
+    let costs = arena.view(view).routing_costs;
+    let polls = Cell::new(0);
+    let reason = || -> Option<CancelReason> {
+        polls.set(polls.get() + 1);
+        assert_ne!(polls.get(), expected_poll, "post-inflation panic");
+        None
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        arena.compact_source_transition(
+            view,
+            CompactionAxis::Horizontal,
+            false,
+            10.0,
+            Cancellation::Poll(&reason),
+        )
+    }));
+    assert!(result.is_err());
+    assert_eq!(polls.get(), expected_poll);
+    assert_eq!(
+        arena
+            .node_state
+            .iter()
+            .map(|node| node.top_left)
+            .collect::<Vec<_>>(),
+        before
+    );
+    assert_eq!(arena.view(view).routing_costs, costs);
+}

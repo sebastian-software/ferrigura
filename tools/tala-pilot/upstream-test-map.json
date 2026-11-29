@@ -830,6 +830,12 @@
   "internal/packing/routed_container_test.go#TestRoutedContainerSegmentStaysInsideShrink": [
     "placement::routed_container::tests::segment_stays_inside_shrink"
   ],
+  "internal/placement/atomicity_test.go#TestCompactionPostInflationCancellationRestoresExactSubtreePositions": [
+    "layout_graph::source_views::compaction::tests::cancellation_after_inflation_restores_the_translated_subtree"
+  ],
+  "internal/placement/atomicity_test.go#TestCompactionPostInflationPanicRestoresExactSubtreePositions": [
+    "layout_graph::source_views::compaction::tests::a_panic_after_inflation_restores_the_translated_subtree"
+  ],
   "internal/placement/centered_neighbors_test.go#TestBalanceSymmetryUsesExactPeerCenterline": [
     "sizeless::refinement::tests::symmetry_uses_the_exact_peer_centerline"
   ],
@@ -844,6 +850,12 @@
   ],
   "internal/placement/cluster_optimization_test.go#TestFlipClustersGapReduce": [
     "sizeless::refinement::tests::flip_clusters_gap_reduce"
+  ],
+  "internal/placement/compaction_test.go#TestVisibilityGraphInitialization": [
+    "layout_graph::source_views::compaction::tests::visibility_initialization_retains_each_unblocked_pair"
+  ],
+  "internal/placement/compaction_test.go#TestVisibilityGraphOverlap": [
+    "layout_graph::source_views::compaction::tests::visibility_retains_an_edge_between_overlapping_bodies"
   ],
   "internal/placement/container_orientation_test.go#TestContainerOrientationCountsSemanticBoundaryArrows": [
     "layout_graph::compound_placement::orientation::tests::container_orientation_counts_semantic_boundary_arrows"
@@ -889,6 +901,9 @@
   ],
   "internal/placement/optimizer_unoccupied_test.go#TestOptimizerCheckedSetMatchesMap": [
     "sizeless::sized_candidates::checked_offsets::tests::checked_offsets_match_go_map_operations_and_rollback"
+  ],
+  "internal/placement/resource_test.go#TestVisibilityGraphMidBlockerScanCancellation": [
+    "layout_graph::source_views::compaction::tests::visibility_cancels_during_a_blocker_walk"
   ],
   "internal/placement/sized_optimizer_test.go#TestBestSwapCandidate": [
     "sizeless::sized_candidates::tests::best_swap_candidate_respects_adjacent_spacing"

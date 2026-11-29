@@ -13,7 +13,7 @@ use crate::{
 };
 
 const NODE_GAP: i64 = 20;
-const CONNECTED_NODE_GAP: i64 = 60;
+pub(super) const CONNECTED_NODE_GAP: i64 = 60;
 const TABLE_NODE_GAP: i64 = 120;
 const MAX_SAFE_DELTA: f64 = 500.0;
 const MAX_LINEAR_EXCEPTIONS: usize = 16;
