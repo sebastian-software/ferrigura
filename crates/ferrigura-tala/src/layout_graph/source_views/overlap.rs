@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/layoutgraph/{graph,node,work_batch}.go.
+
+use std::collections::HashSet;
+
+use super::{GraphArena, NodeState, ViewId};
+use crate::{
+    Error, Point,
+    layout_graph::geometry::{boxes_overlap, go_max},
+    limits::{WorkError, WorkGuard},
+    ovg_seed::D2ShapeKind,
+    quality::Box,
+};
+
+const NODE_GAP: i64 = 20;
+const CONNECTED_NODE_GAP: i64 = 60;
+const TABLE_NODE_GAP: i64 = 120;
+const MAX_SAFE_DELTA: f64 = 500.0;
+const MAX_LINEAR_EXCEPTIONS: usize = 16;
+
+impl GraphArena {
+    /// Tests a proposed position in this view's node order with source clearance.
+    pub(crate) fn would_overlap_with_work_guard(
+        &self,
+        view: ViewId,
+        node: usize,
+        point: Point,
+        exceptions: &[usize],
+        work: &mut WorkGuard<'_>,
+    ) -> Result<bool, Error> {
+        let record = self
+            .ordered_graph
+            .nodes
+            .get(node)
+            .ok_or(Error::InvalidGraph)?;
+        self.overlaps_with_dimensions(
+            view,
+            node,
+            Box {
+                x: point.x,
+                y: point.y,
+                width: record.width,
+                height: record.height,
+            },
+            exceptions,
+            None,
+            work,
+        )
+    }
+
+    /// Proposed bounds can differ from the node's actual size. The gap still
+    /// uses the actual node size, as does Go's orientationAtPoint.
+    /// Callers supply the pairwise exception row for this node.
+    pub(crate) fn overlaps_with_dimensions(
+        &self,
+        view: ViewId,
+        node: usize,
+        candidate: Box,
+        exceptions: &[usize],
+        pairwise_exceptions: Option<&HashSet<usize>>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<bool, Error> {
+        self.ordered_graph
+            .nodes
+            .get(node)
+            .ok_or(Error::InvalidGraph)?;
+        let indexed_exceptions = (exceptions.len() > MAX_LINEAR_EXCEPTIONS)
+            .then(|| exceptions.iter().copied().collect::<HashSet<_>>());
+        let mut units = i64::try_from(exceptions.len()).map_err(|_| Error::InvalidGraph)?;
+        let result = self.overlap_scan(
+            view,
+            node,
+            candidate,
+            |other| {
+                pairwise_exceptions.is_some_and(|set| set.contains(&other))
+                    || indexed_exceptions
+                        .as_ref()
+                        .map_or_else(|| exceptions.contains(&other), |set| set.contains(&other))
+            },
+            &mut units,
+        );
+        // One concrete Go WorkGuard flushes all work before returning any scan
+        // result, including an invariant error, and only finishes on a miss.
+        if units != 0 {
+            work.add(units).map_err(WorkError::into_layout_error)?;
+        }
+        if !result? {
+            work.finish().map_err(WorkError::into_layout_error)?;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// Pairwise spacing used by CombineGraphs after moving the source node.
+    pub(crate) fn nodes_overlap(&self, node: usize, other: usize) -> Result<bool, Error> {
+        let candidate = self.node_box(node)?.ok_or(Error::InvalidGraph)?;
+        self.node_overlaps_at(node, other, origin(candidate))
+    }
+
+    pub(crate) fn node_overlaps_at(
+        &self,
+        node: usize,
+        other: usize,
+        point: Point,
+    ) -> Result<bool, Error> {
+        let record = self
+            .ordered_graph
+            .nodes
+            .get(node)
+            .ok_or(Error::InvalidGraph)?;
+        let candidate = Box {
+            x: point.x,
+            y: point.y,
+            width: record.width,
+            height: record.height,
+        };
+        let other_box = self.node_box(other)?.ok_or(Error::InvalidGraph)?;
+        let gap = self.node_gap_counted(node, other, point, &mut 0)?;
+        Ok(boxes_overlap(candidate, other_box, gap as f64))
+    }
+
+    fn overlap_scan(
+        &self,
+        view: ViewId,
+        node: usize,
+        candidate: Box,
+        exempt: impl Fn(usize) -> bool,
+        units: &mut i64,
+    ) -> Result<bool, Error> {
+        for &other in &self.view(view).nodes {
+            *units += 1;
+            if node == other {
+                continue;
+            }
+            let Some(other_box) = self.node_box(other)? else {
+                continue;
+            };
+            if candidate.x > other_box.right() + MAX_SAFE_DELTA
+                || candidate.right() + MAX_SAFE_DELTA < other_box.x
+                || candidate.y > other_box.bottom() + MAX_SAFE_DELTA
+                || candidate.bottom() + MAX_SAFE_DELTA < other_box.y
+                || exempt(other)
+            {
+                continue;
+            }
+            let gap = self.node_gap_counted(node, other, origin(candidate), units)? as f64;
+            if candidate.x < other_box.right() + gap
+                && candidate.right() + gap > other_box.x
+                && candidate.y < other_box.bottom() + gap
+                && candidate.bottom() + gap > other_box.y
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn node_box(&self, node: usize) -> Result<Option<Box>, Error> {
+        let record = self
+            .ordered_graph
+            .nodes
+            .get(node)
+            .ok_or(Error::InvalidGraph)?;
+        Ok(self.node_state[node].top_left.map(|point| Box {
+            x: point.x,
+            y: point.y,
+            width: record.width,
+            height: record.height,
+        }))
+    }
+
+    fn node_gap_counted(
+        &self,
+        node: usize,
+        other: usize,
+        point: Point,
+        units: &mut i64,
+    ) -> Result<i64, Error> {
+        let record = &self.ordered_graph.nodes[node];
+        let mut connected = false;
+        let mut edge_gaps = [i64::MIN; 2];
+        for &slot in &record.incident_edges {
+            *units += 1;
+            let edge = self
+                .ordered_graph
+                .edges
+                .get(slot)
+                .ok_or(Error::InvalidGraph)?;
+            let nodes = self.ordered_graph.nodes.len();
+            if edge.from >= nodes || edge.to >= nodes {
+                return Err(Error::InvalidGraph);
+            }
+            let adjacent = if edge.from == node {
+                edge.to
+            } else {
+                edge.from
+            };
+            if adjacent == other {
+                connected = true;
+                edge_gaps[0] = edge_gaps[0].max(go_int(edge.min_width));
+                edge_gaps[1] = edge_gaps[1].max(go_int(edge.min_height));
+            }
+        }
+
+        let gap = if connected {
+            CONNECTED_NODE_GAP
+        } else {
+            NODE_GAP
+        };
+        let table = self.source_shape_kind(node) == D2ShapeKind::Table
+            || self.source_shape_kind(other) == D2ShapeKind::Table;
+        let horizontal = (if table { TABLE_NODE_GAP } else { gap }).max(edge_gaps[0]);
+        let vertical = gap.max(edge_gaps[1]);
+        let first = &self.node_state[node];
+        let second = &self.node_state[other];
+        if horizontal == vertical
+            && first.loop_offsets.is_none()
+            && second.loop_offsets.is_none()
+            && first.margin == [0.0; 4]
+            && second.margin == [0.0; 4]
+        {
+            return Ok(horizontal);
+        }
+
+        let facing = self
+            .node_box(other)?
+            .map_or(Facing::default(), |other_box| {
+                Facing::at(point, [record.width, record.height], other_box)
+            });
+        let opposite = facing.opposite();
+        let loop_gap = NODE_GAP
+            .wrapping_add(loop_clearance(first, opposite))
+            .wrapping_add(loop_clearance(second, facing));
+        let first_margin = margin(first, opposite);
+        let second_margin = margin(second, facing);
+        let horizontal = horizontal
+            .max(loop_gap)
+            .max(first_margin[0].wrapping_add(second_margin[0]));
+        let vertical = vertical
+            .max(loop_gap)
+            .max(first_margin[1].wrapping_add(second_margin[1]));
+        Ok(match (facing.horizontal, facing.vertical) {
+            (None, Some(_)) => vertical,
+            (Some(_), None) => horizontal,
+            _ => horizontal.min(vertical),
+        })
+    }
+}
+
+fn origin(area: Box) -> Point {
+    Point {
+        x: area.x,
+        y: area.y,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Side {
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+impl Side {
+    const fn opposite(self) -> Self {
+        match self {
+            Self::Top => Self::Bottom,
+            Self::Right => Self::Left,
+            Self::Bottom => Self::Top,
+            Self::Left => Self::Right,
+        }
+    }
+
+    const fn offset_index(self) -> usize {
+        match self {
+            Self::Left => 0,
+            Self::Top => 1,
+            Self::Right => 2,
+            Self::Bottom => 3,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Facing {
+    horizontal: Option<Side>,
+    vertical: Option<Side>,
+}
+
+impl Facing {
+    fn at(point: Point, [width, height]: [f64; 2], other: Box) -> Self {
+        let vertical = if point.y + height < other.y {
+            Some(Side::Top)
+        } else if other.bottom() < point.y {
+            Some(Side::Bottom)
+        } else {
+            None
+        };
+        let left = point.x + width < other.x;
+        let right = other.right() < point.x;
+        // In the vertical case Go tests left first, including on raw boxes
+        // whose sizes make both comparisons true.
+        let horizontal = if left && (vertical.is_some() || !right) {
+            Some(Side::Left)
+        } else if right {
+            Some(Side::Right)
+        } else {
+            None
+        };
+        Self {
+            horizontal,
+            vertical,
+        }
+    }
+
+    fn opposite(self) -> Self {
+        Self {
+            horizontal: self.horizontal.map(Side::opposite),
+            vertical: self.vertical.map(Side::opposite),
+        }
+    }
+}
+
+fn margin(state: &NodeState, facing: Facing) -> [i64; 2] {
+    let get = |side: Side| go_int(state.margin[side as usize]);
+    [
+        facing.horizontal.map_or(0, get),
+        facing.vertical.map_or(0, get),
+    ]
+}
+
+fn loop_clearance(state: &NodeState, facing: Facing) -> i64 {
+    let Some(offsets) = state.loop_offsets else {
+        return 0;
+    };
+    let get = |side: Side| offsets[side.offset_index()];
+    go_int(match (facing.horizontal, facing.vertical) {
+        (Some(x), Some(y)) => go_max(get(x), get(y)),
+        (Some(side), None) | (None, Some(side)) => get(side),
+        (None, None) => 0.0,
+    })
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn go_int(value: f64) -> i64 {
+    // The source uses int for clearances. The raw x86-64 conversion also
+    // returns MinInt for non-finite input or positive overflow.
+    #[cfg(target_arch = "x86_64")]
+    if !value.is_finite() || value >= 9_223_372_036_854_775_808.0 {
+        return i64::MIN;
+    }
+    value as i64
+}
+
+#[cfg(test)]
+mod tests;

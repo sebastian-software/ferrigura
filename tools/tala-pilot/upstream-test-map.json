@@ -473,6 +473,12 @@
   "internal/layoutgraph/node_test.go#TestBoxesOverlapWithPadding": [
     "layout_graph::geometry::tests::box_overlap_uses_open_boundaries_and_symmetric_padding"
   ],
+  "internal/layoutgraph/overlap_scratch_test.go#TestOverlapExceptionScratchDoesNotLeakAcrossCalls": [
+    "layout_graph::source_views::overlap::tests::repeated_overlap_exceptions_begin_empty_after_success_and_failed_charge"
+  ],
+  "internal/layoutgraph/spacing_fast_path_test.go#TestIsotropicSpacingMatchesDirectionalPath": [
+    "layout_graph::source_views::overlap::tests::isotropic_spacing_matches_the_directional_path_on_raw_boxes"
+  ],
   "internal/layoutgraph/node_test.go#TestIntersects": [
     "layout_graph::geometry::tests::segment_intersection_is_symmetric_for_closed_endpoints_and_collinear_spans"
   ],

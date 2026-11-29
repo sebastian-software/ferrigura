@@ -30,6 +30,7 @@ mod herds;
 pub(crate) use herds::{AssignHerdsError, HerdAssignment, HerdId, HerdOrientation};
 mod nears;
 mod node_motion;
+mod overlap;
 pub(crate) use nears::AssignNearsError;
 mod placement_nears;
 pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};
