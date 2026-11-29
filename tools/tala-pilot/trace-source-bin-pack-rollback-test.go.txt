@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: MPL-2.0
+package packing
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func rememberSourceBinPackGuard(ctx context.Context, work *limits.WorkGuard) {
+	if probe, ok := ctx.(*packingMutationProbe); ok {
+		probe.traceWork = work.Used
+	}
+}
+
+func observeSourceRoutedPackProbe(probe *packingMutationProbe) {
+	mode := "cancel"
+	if probe.panicMode {
+		mode = "panic"
+	}
+	fmt.Printf("TALA_SOURCE_BIN_PACK_ROLLBACK %s x=%g y=%g polls=%d work=%d restored=true\n",
+		mode, probe.node.TopLeft.X, probe.node.TopLeft.Y, probe.tracePolls, probe.traceWork())
+}
+
+func observeSourceUnroutedPackProbe(position *geo.Point) {
+	fmt.Printf("TALA_SOURCE_BIN_PACK_UNROUTED x=%g y=%g restored=true\n", position.X, position.Y)
+}

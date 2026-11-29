@@ -17,6 +17,8 @@ mod sync_groups;
 mod wrap;
 
 #[cfg(test)]
+mod atomicity_tests;
+#[cfg(test)]
 mod ordering_test;
 #[cfg(test)]
 mod tests;

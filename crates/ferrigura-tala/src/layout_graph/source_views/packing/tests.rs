@@ -671,6 +671,14 @@ fn routed_candidate_rejection_restores_the_same_route_storage_before_retry() {
     use super::super::{PlacementCandidate, PlacementTransactionOptions};
 
     let mut arena = arena(3, &[[0, 1]]);
+    for (node, coordinate) in arena.node_state.iter_mut().zip([0., 500., 1000.]) {
+        node.top_left = Some(Point {
+            x: coordinate,
+            y: coordinate,
+        });
+    }
+    arena.view_mut(arena.root()).cell_size = 0.;
+    arena.ordered_graph.edges[0].target_arrow = false;
     let view = arena.root();
     let initial = [
         Point { x: 10., y: 5. },

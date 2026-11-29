@@ -609,7 +609,10 @@ pub(super) fn offset(to: Point, from: Point) -> Point {
 }
 
 pub(super) fn translate(arena: &mut GraphArena, node: usize, delta: Point) -> Result<(), Error> {
-    arena.translate_node_position(node, delta)
+    arena.translate_node_position(node, delta)?;
+    #[cfg(test)]
+    super::atomicity_tests::position_translated(node, arena.node_state[node].top_left);
+    Ok(())
 }
 
 fn translate_rows(

@@ -1619,6 +1619,12 @@
   "internal/packing/combine_test.go#TestCombineSubgraphsValidatesNodeOwnedTopologyAcrossSharedNilMaps": [
     "layout_graph::source_views::combine::tests::validates_node_owned_topology_across_shared_empty_maps"
   ],
+  "internal/packing/cancellation_test.go#TestBinPackCanceled": [
+    "layout_graph::source_views::packing::atomicity_tests::source_bin_pack_already_cancelled_stops_before_empty_pack"
+  ],
+  "internal/packing/cancellation_test.go#TestBinPackCancellationRestoresState": [
+    "layout_graph::source_views::packing::atomicity_tests::source_bin_pack_restores_original_positions_after_unrouted_translation"
+  ],
   "internal/packing/correctness_test.go#TestPackCompactsRoutedRectangularContainerWhenEndpointStaysOnOriginalSide": [
     "placement::routed_container::packing::tests::compacts_an_authored_width_without_moving_the_attached_side"
   ],
