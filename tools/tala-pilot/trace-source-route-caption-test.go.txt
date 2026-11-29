@@ -234,3 +234,14 @@ func observeSourceCaptionAncestorFilter(nodes layoutgraph.Nodes, accepted, limit
 	}
 	fmt.Printf("TALA_SOURCE_CAPTION_ANCESTORS nodes=%v full=%d limited=%d\n", ids, accepted.used, limited.used)
 }
+
+func observeSourceLabelBoxHit(t *testing.T, round, slot int, hits []int32) {
+	t.Helper()
+	row, err := json.Marshal(map[string]any{
+		"round": round, "slot": slot, "hits": append([]int32{}, hits...),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_LABEL_BOX_HITS %s\n", row)
+}

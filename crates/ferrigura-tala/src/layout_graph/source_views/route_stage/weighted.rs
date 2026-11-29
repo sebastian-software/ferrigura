@@ -301,7 +301,7 @@ impl<H: WeightedHistory> WeightedPolicy<RouteWork<'_, '_, '_, '_>> for EdgePolic
         if self.node_label_count != 0 {
             RouteScan::steps(work, self.node_label_count)?;
             if let Some(labels) = &mut self.node_labels {
-                for &node in labels.hits(transition.link, [start, end]) {
+                for &node in labels.hits(Some(transition.link), [start, end]) {
                     if node != owner && node != destination {
                         distance += costs.turn;
                     }

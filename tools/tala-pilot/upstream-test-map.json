@@ -2560,6 +2560,9 @@
   "internal/routing/ovg_construction_scaling_test.go#TestOVGConstructionScalingFingerprint": [
     "layout_graph::source_views::route_stage::ovg::tests::scaling::source_ovg_scaling_preserves_ordered_vertices_links_and_resource_charges"
   ],
+  "internal/routing/ovg_crossing_index_shared_test.go#TestRouteLabelBoxesHitsMatchScan": [
+    "layout_graph::source_views::route_stage::weighted::node_labels::tests::source_route_label_box_hits_match_scan_for_indexed_and_detached_links"
+  ],
   "internal/routing/ovg_edge_router_test.go#TestNewOVGEdgeRouter": [
     "layout_graph::source_views::route_stage::route_component::tests::constructor::source_router_constructor_preserves_flavor_costs_and_indexed_existing_history"
   ],
