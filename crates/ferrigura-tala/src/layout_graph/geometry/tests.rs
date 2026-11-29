@@ -297,3 +297,16 @@ fn finite_positioned_boxes_match_the_source_subtraction_predicate() {
     }
     assert!(!finite_positioned_box(None, 1.0, 1.0));
 }
+
+#[test]
+fn go_extrema_return_the_source_nan_payload_and_preserve_the_infinity_exceptions() {
+    let bits = if cfg!(target_arch = "aarch64") {
+        0x7ff8_0000_0000_0000
+    } else {
+        0x7ff8_0000_0000_0001
+    };
+    assert_eq!(go_min(f64::NAN, 1.0).to_bits(), bits);
+    assert_eq!(go_max(1.0, f64::NAN).to_bits(), bits);
+    assert_eq!(go_min(f64::NAN, f64::NEG_INFINITY), f64::NEG_INFINITY);
+    assert_eq!(go_max(f64::INFINITY, f64::NAN), f64::INFINITY);
+}
