@@ -1717,6 +1717,9 @@
   "internal/placement/candidate_movement_test.go#TestOptimizerCandidateMovementPreservesEveryResourceBoundary": [
     "layout_graph::source_views::optimizer_geometry::candidate_motion::tests::cached_candidate_movement_preserves_every_original_work_limit"
   ],
+  "internal/placement/gap_noop_replay_test.go#TestGapNormalizationNoopReplayMatchesBaseline": [
+    "layout_graph::source_views::gap_normalization::stage::tests::source_replay::source_gap_replay_matches_the_original_baseline_geometries_and_work"
+  ],
   "internal/placement/sort_exact_test.go#TestSortSliceExactMatchesSortSlice": [
     "go_sort::tests::source_slice_sort_preserves_every_tie_nan_and_signed_zero_permutation"
   ],

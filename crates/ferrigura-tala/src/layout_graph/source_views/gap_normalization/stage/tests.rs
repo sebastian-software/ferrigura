@@ -8,6 +8,7 @@ use crate::{
 };
 
 mod atomicity;
+mod source_replay;
 
 const HORIZONTAL_FORWARD: GapReduction = GapReduction {
     axis: CompactionAxis::Horizontal,
