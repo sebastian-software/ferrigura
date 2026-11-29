@@ -6,7 +6,6 @@ use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::layout_graph::{LayoutNode, Shape};
 use crate::ovg_seed::D2ShapeKind;
 use crate::placement::BoundsNode;
-use crate::routing::LoopExtents;
 use crate::{Error, Point};
 
 const CONTAINER_PADDING: f64 = 60.0;
@@ -273,32 +272,10 @@ pub(in crate::layout_graph::source_hierarchy::placement) fn fitted_dimensions(
 
 pub(in crate::layout_graph::source_hierarchy::placement) fn measure_node(
     arena: &GraphArena,
-    view: ViewId,
+    _view: ViewId,
     slot: usize,
 ) -> Option<BoundsNode> {
-    let node = arena.ordered_graph.nodes.get(slot)?;
-    let state = &arena.node_state[slot];
-    let [left, top, right, bottom] = state.loop_offsets.unwrap_or_default();
-    let loops = LoopExtents {
-        left,
-        top,
-        right,
-        bottom,
-    };
-    let mut bounds = BoundsNode::from_layout(
-        &arena.ordered_graph,
-        slot,
-        state.top_left,
-        [node.width, node.height],
-        loops,
-    )?;
-    bounds.owner = arena.owning_container(slot);
-    bounds.only_child = bounds.decoration.icon_position_fixed
-        && arena
-            .containers(view)
-            .get(&bounds.owner)
-            .is_some_and(|nodes| nodes.len() == 1);
-    Some(bounds)
+    arena.bounds_node(slot)
 }
 
 fn is_inside_label(node: &LayoutNode) -> bool {

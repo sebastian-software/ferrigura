@@ -5,11 +5,40 @@ use super::GraphArena;
 use crate::labeling::{CaptionAlignment as Alignment, CaptionPosition as Position};
 use crate::layout_graph::Shape;
 use crate::ovg_seed::D2ShapeKind;
+use crate::placement::BoundsNode;
+use crate::routing::LoopExtents;
 
 pub(crate) const MAX_ICON_SIZE: f64 = 64.0;
 pub(crate) const INSIDE_MIDDLE_CENTER: i8 = 17;
 
 impl GraphArena {
+    pub(crate) fn bounds_node(&self, slot: usize) -> Option<BoundsNode> {
+        let node = self.ordered_graph.nodes.get(slot)?;
+        let state = &self.node_state[slot];
+        let [left, top, right, bottom] = state.loop_offsets.unwrap_or_default();
+        let loops = LoopExtents {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let mut bounds = BoundsNode::from_layout(
+            &self.ordered_graph,
+            slot,
+            state.top_left,
+            [node.width, node.height],
+            loops,
+        )?;
+        bounds.owner = self.owning_container(slot);
+        bounds.only_child = bounds.decoration.icon_position_fixed
+            && state.graph.is_some_and(|owner| {
+                self.containers(owner)
+                    .get(&bounds.owner)
+                    .is_some_and(|nodes| nodes.len() == 1)
+            });
+        Some(bounds)
+    }
+
     pub(crate) fn source_shape_kind(&self, node: usize) -> D2ShapeKind {
         self.node_state[node].source_shape.unwrap_or_else(|| {
             match self.ordered_graph.nodes[node].shape {

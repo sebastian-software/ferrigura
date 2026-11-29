@@ -136,6 +136,8 @@ jobs:
           GOWORK: 'off'
         run: |
           node tools/tala-pilot/check-source-hubs.mjs .tala-reference
+          node tools/tala-pilot/check-source-startup.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           cargo test --locked -p ferrigura-tala layout_graph::source_views::hubs::tests
       - name: Compare the source stage order with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}

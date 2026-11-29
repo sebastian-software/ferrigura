@@ -7,12 +7,16 @@ use serde::Serialize;
 use crate::go_rand::GoRand;
 
 use crate::layout_graph::{
-    LayoutGraph, Shape,
+    LayoutGraph,
+    source_clusters::stage::add_clusters,
+    source_hierarchy::{Discovery, preprocess_hierarchies},
     source_sequences::add_sequences,
     source_trees::preprocess_trees,
-    source_views::{GraphArena, ViewId},
+    source_views::{AddHubsError, GraphArena, ViewId},
 };
 use crate::limits::{Cancellation, WorkGuard};
+use crate::ovg_seed::D2ShapeKind;
+use crate::placement::bounding_box_values;
 use crate::{Error, Graph, Point};
 
 pub mod child_order;
@@ -26,6 +30,8 @@ pub use placement_scope::common_uncle_scope_checkpoints;
 mod preprocess;
 pub use preprocess::{DecorationScenario, LoopScenario};
 mod prescale;
+mod startup_proof;
+pub use startup_proof::{StartupScenario, startup_checkpoint};
 mod route_reset;
 
 /// Observes the measured graph immediately after the first Go pipeline stage.
@@ -47,14 +53,20 @@ pub fn stage_order() -> impl Serialize {
 /// Freshly translated Mermaid measurements contain no clusters, positions, or routes.
 struct SourceStartup {
     arena: GraphArena,
+    seed: i64,
     random: GoRand,
+    hierarchy_random: GoRand,
+    hierarchy: Discovery,
 }
 
 impl SourceStartup {
     fn new(arena: GraphArena, seed: i64) -> Self {
         Self {
             arena,
+            seed,
             random: GoRand::new(seed),
+            hierarchy_random: GoRand::new(seed),
+            hierarchy: Discovery::default(),
         }
     }
 
@@ -97,7 +109,7 @@ impl pipeline::Workspace for SourceStartup {
     fn run_stage(
         &mut self,
         stage: pipeline::Stage,
-        _transactions: &mut WorkGuard<'_>,
+        transactions: &mut WorkGuard<'_>,
     ) -> Result<(), Error> {
         let root = self.arena.root();
         match stage {
@@ -109,29 +121,61 @@ impl pipeline::Workspace for SourceStartup {
             pipeline::Stage::PreprocessTrees => {
                 preprocess_trees(&mut self.arena, root, Cancellation::None)?;
             }
+            pipeline::Stage::PreprocessHierarchies => preprocess_hierarchies(
+                &mut self.arena,
+                root,
+                &mut self.hierarchy,
+                &mut self.hierarchy_random,
+                Cancellation::None,
+                transactions,
+            )?,
+            pipeline::Stage::PreprocessClusters => add_clusters(
+                &mut self.arena,
+                root,
+                self.seed,
+                &mut self.random,
+                Cancellation::None,
+                transactions,
+            )?,
+            pipeline::Stage::PreprocessHubs => self
+                .arena
+                .add_hubs(root, Cancellation::None)
+                .map_err(AddHubsError::into_layout_error)?,
             _ => return Err(Error::UnsupportedGraph),
         }
         Ok(())
     }
 
     fn bounding_box(&self) -> Option<[Point; 2]> {
-        None
+        let view = self.arena.root();
+        let nodes = &self.arena.view(view).nodes;
+        if nodes.is_empty()
+            || nodes
+                .iter()
+                .any(|&node| self.arena.node_state[node].top_left.is_none())
+        {
+            return None;
+        }
+        bounding_box_values(nodes, |slot| self.arena.bounds_node(slot))
+            .ok()
+            .map(|(top_left, bottom_right)| [top_left, bottom_right])
     }
 
     fn used_directed_split_join(&self) -> bool {
-        false
+        self.hierarchy.used_directed_split_join
     }
 }
 
 fn apply_prescale(arena: &mut GraphArena, view: ViewId) {
     for index in 0..arena.view(view).nodes.len() {
         let slot = arena.view(view).nodes[index];
+        let shape = arena.source_shape_kind(slot);
         let node = &mut arena.ordered_graph.nodes[slot];
         let body = prescale::Node {
             width: &mut node.width,
             height: &mut node.height,
-            aspect_ratio_one: node.shape == Shape::Circle,
-            table_or_class: node.shape == Shape::Table,
+            aspect_ratio_one: shape.aspect_ratio_one(),
+            table_or_class: matches!(shape, D2ShapeKind::Table | D2ShapeKind::Class),
             has_fixed_geometry: node.fixed_top_left.is_some()
                 || node.desired_width.is_some()
                 || node.desired_height.is_some(),

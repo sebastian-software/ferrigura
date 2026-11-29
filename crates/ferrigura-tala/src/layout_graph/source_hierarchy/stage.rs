@@ -25,7 +25,7 @@ pub(super) fn preprocess<'a>(
     random: &mut GoRand,
     cancellation: Cancellation<'a>,
     transactions: &mut WorkGuard<'a>,
-    mut place_component: impl FnMut(
+    place_component: impl FnMut(
         &mut GraphArena,
         ViewId,
         &mut GoRand,
@@ -42,6 +42,32 @@ pub(super) fn preprocess<'a>(
         cancellation,
         Some(transactions),
     )?;
+    place(
+        arena,
+        view,
+        random,
+        cancellation,
+        transactions,
+        place_component,
+    )?;
+    remove_isolated_memberships(arena, view);
+    Ok(())
+}
+
+pub(super) fn place(
+    arena: &mut GraphArena,
+    view: ViewId,
+    random: &mut GoRand,
+    cancellation: Cancellation<'_>,
+    transactions: &mut WorkGuard<'_>,
+    mut place_component: impl FnMut(
+        &mut GraphArena,
+        ViewId,
+        &mut GoRand,
+        Cancellation<'_>,
+        &mut WorkGuard<'_>,
+    ) -> Result<(), Error>,
+) -> Result<(), Error> {
     arena
         .validate_source_view(view, cancellation, "PlaceHierarchies")
         .map_err(|error| error.into_layout_error())?;
@@ -69,7 +95,6 @@ pub(super) fn preprocess<'a>(
             })
             .map_err(|error: PlaceError| error.0)?;
     }
-    remove_isolated_memberships(arena, view);
     Ok(())
 }
 

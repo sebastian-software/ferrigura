@@ -17,6 +17,34 @@ pub use placement::proof::{
 };
 mod proof;
 mod stage;
+
+pub(crate) fn preprocess_hierarchies<'a>(
+    arena: &mut GraphArena,
+    view: ViewId,
+    discovery: &mut Discovery,
+    random: &mut crate::go_rand::GoRand,
+    cancellation: crate::limits::Cancellation<'a>,
+    work: &mut crate::limits::WorkGuard<'a>,
+) -> Result<(), crate::Error> {
+    stage::preprocess(
+        arena,
+        view,
+        discovery,
+        random,
+        cancellation,
+        work,
+        |arena, view, random, cancellation, work| {
+            place_nodes_in_hierarchy(
+                arena,
+                view,
+                random,
+                cancellation,
+                work,
+                PlacementOptions::default(),
+            )
+        },
+    )
+}
 pub use proof::{
     HierarchyAssignCapture, HierarchyAssignInput, HierarchyBuildCapture, HierarchyBuildInput,
     HierarchyCandidatesCapture, HierarchyCandidatesInput, HierarchyStageCapture,
