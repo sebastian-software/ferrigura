@@ -4,7 +4,9 @@
 use std::collections::{HashMap, HashSet};
 
 use super::commit::{Batch, ContextPoll, ancestors, may_interact};
-use super::{Box, GraphArena, PlacementTransaction, ViewId, WorkGuard, charge, finish, step};
+use super::{
+    Box, ContainerMemo, GraphArena, PlacementTransaction, ViewId, WorkGuard, charge, finish, step,
+};
 use crate::{Error, Point};
 
 impl PlacementTransaction {
@@ -13,8 +15,16 @@ impl PlacementTransaction {
         arena: &mut GraphArena,
         poll: &mut ContextPoll<'_>,
         work: &mut WorkGuard<'_>,
+        mut memo: Option<&mut ContainerMemo>,
     ) -> Result<bool, Error> {
-        self.wrap_containers(arena, poll, work)?;
+        self.wrap_containers(arena, poll, work, memo.as_deref_mut())?;
+        if let Some(memo) = memo
+            && poll.is_signal()
+            && !self.geometry.has_fixed_top_left
+            && memo.check(self, arena, poll, work)?
+        {
+            return Ok(false);
+        }
         let mut keys: Vec<_> = arena.containers(self.view).keys().copied().collect();
         keys.sort_unstable_by_key(|node| node.map(|node| arena.ordered_graph.nodes[node].id));
         let mut fixed = FixedOrigins::default();
@@ -47,6 +57,7 @@ impl PlacementTransaction {
         arena: &mut GraphArena,
         poll: &mut ContextPoll<'_>,
         work: &mut WorkGuard<'_>,
+        mut memo: Option<&mut ContainerMemo>,
     ) -> Result<(), Error> {
         let containers = arena.containers(self.view);
         let mut positioned: Vec<_> = containers
@@ -69,7 +80,11 @@ impl PlacementTransaction {
         });
         for container in positioned {
             poll.err()?;
-            arena.wrap_container_children(container)?;
+            if let Some(memo) = memo.as_deref_mut() {
+                memo.wrap(arena, container)?;
+            } else {
+                arena.wrap_container_children(container)?;
+            }
             step(work)?;
         }
         finish(work)
@@ -82,35 +97,8 @@ impl PlacementTransaction {
         area: Box,
         work: &mut WorkGuard<'_>,
     ) -> Result<bool, Error> {
-        let state = &arena.node_state[node];
-        let mut exceptions = HashSet::new();
-        let mut listed = 0;
-        if state.is_container
-            || state.is_cluster_vessel
-            || arena.sequences(self.view).contains_key(&node)
-        {
-            let (descendants, units) = arena.descendants(self.view, Some(node), true);
-            charge(work, units)?;
-            finish(work)?;
-            listed += descendants.len();
-            exceptions.extend(descendants);
-        }
-        if arena.ordered_graph.nodes[node].parent.is_some() || state.sequence.is_some() {
-            let parents = ancestors(arena, node, work)?;
-            listed += parents.len();
-            exceptions.extend(parents);
-        }
-        let near: HashSet<_> = self
-            .existing
-            .index
-            .get(&node)
-            .into_iter()
-            .flat_map(|&index| {
-                self.existing.near[index]
-                    .iter()
-                    .map(|&slot| self.existing.nodes[slot])
-            })
-            .collect();
+        let (mut exceptions, listed) = self.container_exceptions(arena, node, work)?;
+        self.extend_existing_near(node, &mut exceptions);
         let mut batch = Batch::new(work);
         batch.units += listed as i64;
         let nodes = &arena.view(self.view).nodes;
@@ -118,11 +106,7 @@ impl PlacementTransaction {
             let Some(bounds) = arena.node_box(other)? else {
                 continue;
             };
-            if other == node
-                || !may_interact(area, bounds)
-                || near.contains(&other)
-                || exceptions.contains(&other)
-            {
+            if other == node || !may_interact(area, bounds) || exceptions.contains(&other) {
                 continue;
             }
             let mut units = 0;
@@ -157,10 +141,47 @@ impl PlacementTransaction {
         finish(batch.work)?;
         Ok(false)
     }
+
+    pub(super) fn extend_existing_near(&self, node: usize, exceptions: &mut HashSet<usize>) {
+        if let Some(&row) = self.existing.index.get(&node) {
+            exceptions.extend(
+                self.existing.near[row]
+                    .iter()
+                    .map(|&slot| self.existing.nodes[slot]),
+            );
+        }
+    }
+
+    pub(super) fn container_exceptions(
+        &self,
+        arena: &GraphArena,
+        node: usize,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<(HashSet<usize>, usize), Error> {
+        let state = &arena.node_state[node];
+        let mut exceptions = HashSet::new();
+        let mut listed = 0;
+        if state.is_container
+            || state.is_cluster_vessel
+            || arena.sequences(self.view).contains_key(&node)
+        {
+            let (descendants, units) = arena.descendants(self.view, Some(node), true);
+            charge(work, units)?;
+            finish(work)?;
+            listed += descendants.len();
+            exceptions.extend(descendants);
+        }
+        if arena.ordered_graph.nodes[node].parent.is_some() || state.sequence.is_some() {
+            let parents = ancestors(arena, node, work)?;
+            listed += parents.len();
+            exceptions.extend(parents);
+        }
+        Ok((exceptions, listed))
+    }
 }
 
 impl GraphArena {
-    fn wrap_container_children(&mut self, node: usize) -> Result<(), Error> {
+    pub(super) fn wrap_container_children(&mut self, node: usize) -> Result<(), Error> {
         if !self.node_state[node].is_container {
             return Ok(());
         }
@@ -194,12 +215,12 @@ impl GraphArena {
 }
 
 #[derive(Default)]
-struct FixedOrigins {
+pub(super) struct FixedOrigins {
     scopes: HashMap<ViewId, HashMap<Option<usize>, Point>>,
 }
 
 impl FixedOrigins {
-    fn get(&mut self, arena: &GraphArena, node: usize) -> Option<Point> {
+    pub(super) fn get(&mut self, arena: &GraphArena, node: usize) -> Option<Point> {
         let owner = arena.node_state[node].graph?;
         let scope = self.scopes.entry(owner).or_insert_with(|| {
             let mut values = HashMap::new();

@@ -52,7 +52,8 @@ mod preflight;
 mod snapshot;
 pub(crate) use snapshot::placement_transaction::{PlacementCandidate, PlacementTransactionOptions};
 pub use snapshot::placement_transaction::{
-    PlacementTransactionScenario, placement_transaction_checkpoint,
+    PlacementTransactionScenario, StableTransactionScenario, placement_transaction_checkpoint,
+    stable_transaction_checkpoints,
 };
 pub(crate) use snapshot::{NodeGraphOwnershipSnapshot, SnapshotError, SourcePositionSnapshot};
 mod ancestry;

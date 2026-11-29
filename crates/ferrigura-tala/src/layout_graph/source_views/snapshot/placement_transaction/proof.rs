@@ -122,6 +122,7 @@ pub fn placement_transaction_checkpoint(
             let options = PlacementTransactionOptions {
                 ignore_container_escape: input.ignore_container_escape,
                 affect_containers: input.affect_containers,
+                ..PlacementTransactionOptions::default()
             };
             match arena.begin_placement_transaction(view, options, &mut work) {
                 Ok(mut transaction) => {

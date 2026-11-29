@@ -513,6 +513,12 @@
   "internal/layoutgraph/connected_set_test.go#TestConnectedNodeSetTraversalParity": [
     "layout_graph::reachability::owners::tests::indexed_connected_nodes_match_ordered_traversal_with_excluded_members"
   ],
+  "internal/layoutgraph/container_memo_test.go#TestStableStructureCommitsMatchLegacy": [
+    "layout_graph::source_views::snapshot::placement_transaction::memo::tests::stable_container_transactions_match_legacy_geometry_and_work"
+  ],
+  "internal/layoutgraph/container_memo_test.go#TestCommitFastPathsMatchDoneLessContext": [
+    "layout_graph::source_views::snapshot::placement_transaction::memo::tests::stable_signal_and_done_less_transactions_match"
+  ],
   "internal/layoutgraph/container_order_test.go#TestIsDescendantOfMatchesRecursion": [
     "layout_graph::ancestry::tests::iterative_ancestry_matches_legacy_recursion"
   ],

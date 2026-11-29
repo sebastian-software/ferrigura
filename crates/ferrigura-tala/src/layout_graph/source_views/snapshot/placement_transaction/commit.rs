@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::{
-    Box, ExistingOverlaps, GraphArena, MAX_OVERLAP_REFERENCES, PlacementTransaction, ViewId,
-    WorkGuard, boxes_overlap, charge, finish, finite, step,
+    Box, ContainerMemo, ExistingOverlaps, GraphArena, MAX_OVERLAP_REFERENCES, PlacementTransaction,
+    ViewId, WorkGuard, boxes_overlap, charge, finish, finite, step,
 };
 use crate::limits::Cancellation;
 use crate::{Error, Point};
@@ -30,9 +30,11 @@ impl PlacementTransaction {
         work: &mut WorkGuard<'_>,
         operation: impl FnOnce(&mut GraphArena, &mut WorkGuard<'_>) -> Result<PlacementCandidate, Error>,
     ) -> Result<PlacementCandidate, Error> {
+        let mut memo = self.memo.take();
         let observed = catch_unwind(AssertUnwindSafe(|| {
-            self.try_candidate(arena, cancellation, work, operation)
+            self.try_candidate(arena, cancellation, work, memo.as_mut(), operation)
         }));
+        self.memo = memo;
         match observed {
             Ok(Ok(PlacementCandidate::Accepted)) => Ok(PlacementCandidate::Accepted),
             Ok(result) => {
@@ -51,6 +53,7 @@ impl PlacementTransaction {
         arena: &mut GraphArena,
         cancellation: Cancellation<'_>,
         work: &mut WorkGuard<'_>,
+        memo: Option<&mut ContainerMemo>,
         operation: impl FnOnce(&mut GraphArena, &mut WorkGuard<'_>) -> Result<PlacementCandidate, Error>,
     ) -> Result<PlacementCandidate, Error> {
         finish(work)?;
@@ -65,7 +68,9 @@ impl PlacementTransaction {
             return Ok(PlacementCandidate::Rejected);
         }
         poll.check()?;
-        if self.options.affect_containers && self.apply_container_checks(arena, &mut poll, work)? {
+        if self.options.affect_containers
+            && self.apply_container_checks(arena, &mut poll, work, memo)?
+        {
             return Ok(PlacementCandidate::Rejected);
         }
         arena.sync_transaction_groups(self.view)?;
@@ -554,8 +559,24 @@ impl ContextPoll<'_> {
         }
     }
 
+    pub(super) fn is_signal(&self) -> bool {
+        matches!(self.cancellation, Cancellation::Signal(_))
+    }
+
+    pub(super) fn skip(&mut self, count: usize) -> Result<(), Error> {
+        if count == 0 {
+            return Ok(());
+        }
+        let previous = self.total;
+        self.total = self.total.wrapping_add(count as u32);
+        if count >= POLL_STRIDE as usize || previous / POLL_STRIDE != self.total / POLL_STRIDE {
+            self.check()?;
+        }
+        Ok(())
+    }
+
     pub(super) fn err(&mut self) -> Result<(), Error> {
-        if matches!(self.cancellation, Cancellation::Signal(_)) {
+        if self.is_signal() {
             self.total = self.total.wrapping_add(1);
             if !self.total.is_multiple_of(POLL_STRIDE) {
                 return Ok(());

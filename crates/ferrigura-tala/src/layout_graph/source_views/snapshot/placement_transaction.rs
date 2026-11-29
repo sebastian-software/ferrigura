@@ -12,7 +12,10 @@ use crate::quality::Box;
 
 mod commit;
 mod containers;
+mod memo;
 pub(crate) use commit::PlacementCandidate;
+use memo::ContainerMemo;
+pub use memo::proof::{StableTransactionScenario, stable_transaction_checkpoints};
 mod proof;
 pub use proof::{PlacementTransactionScenario, placement_transaction_checkpoint};
 
@@ -22,6 +25,7 @@ const MAX_OVERLAP_REFERENCES: usize = 4_000_000;
 pub(crate) struct PlacementTransactionOptions {
     pub(crate) ignore_container_escape: bool,
     pub(crate) affect_containers: bool,
+    pub(crate) stable_structure: bool,
 }
 
 pub(crate) struct PlacementTransaction {
@@ -30,6 +34,7 @@ pub(crate) struct PlacementTransaction {
     geometry: GeometryValues,
     existing: ExistingOverlaps,
     options: PlacementTransactionOptions,
+    memo: Option<ContainerMemo>,
 }
 
 impl GraphArena {
@@ -54,6 +59,8 @@ impl GraphArena {
             geometry,
             existing,
             options,
+            memo: (options.affect_containers && options.stable_structure)
+                .then(ContainerMemo::default),
         })
     }
 }
