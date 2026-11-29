@@ -44,7 +44,7 @@ fn run() -> Result<Geometry, Error> {
         })
         .collect();
     arena
-        .apply_source_object_constraints(&objects, Cancellation::None)
+        .apply_source_object_constraints(&objects, false, Cancellation::None)
         .map_err(|_| Error::InvalidGraph)?;
     let plan = SeedPlan::from_options(
         None,
