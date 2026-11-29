@@ -377,9 +377,16 @@ mod tests {
     use crate::{Edge, Graph, Node, Point, layout_graph::LayoutGraph};
 
     fn graph() -> GraphArena {
+        fixture(
+            &[[0.0, 100.0], [80.0, 80.0], [80.0, 120.0]],
+            &[[0, 1], [0, 2]],
+        )
+    }
+
+    fn fixture(positions: &[[f64; 2]], edges: &[[usize; 2]]) -> GraphArena {
         let input = Graph {
             direction: None,
-            nodes: (0..3)
+            nodes: (0..positions.len())
                 .map(|slot| Node {
                     id: slot.to_string(),
                     parent_id: None,
@@ -393,11 +400,13 @@ mod tests {
                     label_height: 0.0,
                 })
                 .collect(),
-            edges: (1..3)
-                .map(|slot: usize| Edge {
+            edges: edges
+                .iter()
+                .enumerate()
+                .map(|(slot, [source, target])| Edge {
                     id: slot.to_string(),
-                    source: "0".into(),
-                    target: slot.to_string(),
+                    source: source.to_string(),
+                    target: target.to_string(),
                     source_arrow: false,
                     target_arrow: false,
                     label: String::new(),
@@ -407,15 +416,10 @@ mod tests {
                 .collect(),
         };
         let mut arena = GraphArena::from_layout_graph(LayoutGraph::translate(&input).unwrap());
-        for (node, id) in arena.ordered_graph.nodes.iter_mut().zip([1, 2, 3]) {
-            node.id = id;
+        for (slot, node) in arena.ordered_graph.nodes.iter_mut().enumerate() {
+            node.id = i64::try_from(slot + 1).unwrap();
         }
-        for (node, [x, y]) in
-            arena
-                .node_state
-                .iter_mut()
-                .zip([[0.0, 100.0], [80.0, 80.0], [80.0, 120.0]])
-        {
+        for (node, &[x, y]) in arena.node_state.iter_mut().zip(positions) {
             node.top_left = Some(Point { x, y });
         }
         arena
@@ -477,5 +481,188 @@ mod tests {
         }
         run(&mut graph, 1);
         assert!(graph.clusters(graph.root()).is_empty());
+    }
+
+    #[test]
+    fn guarded_add_clusters_keeps_the_external_rng_after_one_vessel_draw() {
+        let mut arena = graph();
+        let root = arena.root();
+        let mut random = GoRand::new(19);
+        let mut work =
+            WorkGuard::new(Cancellation::None, "AddClustersTransactions", 1_000_000_000).unwrap();
+        add_clusters(
+            &mut arena,
+            root,
+            1,
+            &mut random,
+            Cancellation::None,
+            &mut work,
+            |_, _, _| [60.0; 4],
+        )
+        .unwrap();
+        let mut reference = GoRand::new(19);
+        reference.int63();
+        assert_eq!(random.int63(), reference.int63());
+    }
+
+    #[test]
+    fn cancelled_preflight_retains_the_existing_cluster_identity() {
+        use crate::{layout_graph::source_views::ClusterId, limits::CancelReason};
+
+        let mut arena = graph();
+        let root = arena.root();
+        arena.view_mut(root).nodes.clear();
+        arena.view_mut(root).edges.clear();
+        arena.containers_mut(root).clear();
+        arena.cluster_records.push(ClusterView {
+            vessel: Some(0),
+            ..ClusterView::default()
+        });
+        arena.clusters_mut(root).insert(0, ClusterId(0));
+        let record = std::ptr::from_ref(&arena.cluster_records[0]);
+        let mut work =
+            WorkGuard::new(Cancellation::None, "AddClustersTransactions", 1_000_000_000).unwrap();
+        let mut random = GoRand::new(1);
+        let next_before = random.peek_int63();
+        assert!(matches!(
+            add_clusters(
+                &mut arena,
+                root,
+                1,
+                &mut random,
+                Cancellation::Signal(&|| Some(CancelReason::Cancelled)),
+                &mut work,
+                |_, _, _| [60.0; 4],
+            ),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(arena.clusters(root).get(&0), Some(&ClusterId(0)));
+        assert_eq!(std::ptr::from_ref(&arena.cluster_records[0]), record);
+        assert_eq!(work.used(), 0);
+        assert_eq!(random.peek_int63(), next_before);
+    }
+
+    fn late_failure_graph() -> GraphArena {
+        let mut graph = fixture(
+            &[
+                [0.0, 100.0],
+                [80.0, 80.0],
+                [80.0, 120.0],
+                [1000.0, 100.0],
+                [1000.0, 100.0],
+                [1000.0, 100.0],
+            ],
+            &[[0, 1], [0, 2], [3, 4], [3, 5]],
+        );
+        let view = graph.root();
+        let active = graph.view_mut(view);
+        reserve_slack(&mut active.nodes, 3);
+        reserve_slack(&mut active.edges, 3);
+        reserve_slack(graph.containers_mut(view).get_mut(&None).unwrap(), 3);
+        for node in &mut graph.ordered_graph.nodes {
+            reserve_slack(&mut node.incident_edges, 2);
+        }
+        graph
+    }
+
+    fn reserve_slack<T>(list: &mut Vec<T>, slack: usize) {
+        *list = std::mem::take(list).into_boxed_slice().into_vec();
+        list.reserve_exact(slack);
+    }
+
+    fn run_budget(graph: &mut GraphArena, budget: i64, random: &mut GoRand) -> Result<(), Error> {
+        let mut work =
+            WorkGuard::new(Cancellation::None, "AddClustersTransactions", budget).unwrap();
+        add_clusters(
+            graph,
+            graph.root(),
+            1,
+            random,
+            Cancellation::None,
+            &mut work,
+            |_, _, _| [60.0; 4],
+        )
+    }
+
+    fn slice_state(list: &Vec<usize>) -> (Vec<usize>, usize, *const usize) {
+        (list.clone(), list.capacity(), list.as_ptr())
+    }
+
+    #[test]
+    fn aggregate_cluster_budget_failure_restores_the_installed_stage() {
+        let succeeds =
+            |budget| run_budget(&mut late_failure_graph(), budget, &mut GoRand::new(1)).is_ok();
+        let mut high = 1;
+        while !succeeds(high) {
+            high *= 2;
+            assert!(high <= 1_000_000_000, "bounded source transaction");
+        }
+        let mut low = high / 2;
+        while low + 1 < high {
+            let middle = low + (high - low) / 2;
+            if succeeds(middle) {
+                high = middle;
+            } else {
+                low = middle;
+            }
+        }
+
+        assert_eq!(high, 244, "pinned Go aggregate work boundary");
+
+        let mut graph = late_failure_graph();
+        let root = graph.root();
+        let view = graph.view(root);
+        let nodes = slice_state(&view.nodes);
+        let edges = slice_state(&view.edges);
+        let children = slice_state(&graph.containers(root)[&None]);
+        let container_table = std::ptr::from_ref(graph.containers(root));
+        let cluster_table = std::ptr::from_ref(graph.clusters(root));
+        let graph_before = serde_json::to_value(&graph.ordered_graph).unwrap();
+        let incidence = |graph: &GraphArena| {
+            graph
+                .ordered_graph
+                .nodes
+                .iter()
+                .map(|node| slice_state(&node.incident_edges))
+                .collect::<Vec<_>>()
+        };
+        let geometry = |graph: &GraphArena| {
+            graph
+                .node_state
+                .iter()
+                .map(|node| {
+                    (
+                        node.graph,
+                        node.top_left,
+                        node.cluster,
+                        node.is_cluster_vessel,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let incident_before = incidence(&graph);
+        let geometry_before = geometry(&graph);
+
+        let mut random = GoRand::new(1);
+        let initial_rng = random.peek_int63();
+        assert!(matches!(
+            run_budget(&mut graph, high - 1, &mut random),
+            Err(Error::WorkLimit)
+        ));
+        assert_ne!(random.peek_int63(), initial_rng);
+        assert_eq!(random.peek_int63(), 6_129_484_611_666_145_821);
+        assert_eq!(slice_state(&graph.view(root).nodes), nodes);
+        assert_eq!(slice_state(&graph.view(root).edges), edges);
+        assert_eq!(slice_state(&graph.containers(root)[&None]), children);
+        assert_eq!(std::ptr::from_ref(graph.containers(root)), container_table);
+        assert_eq!(std::ptr::from_ref(graph.clusters(root)), cluster_table);
+        assert!(graph.clusters(root).is_empty());
+        assert!(graph.cluster_records.is_empty());
+        assert_eq!(incidence(&graph), incident_before);
+        assert_eq!(geometry(&graph), geometry_before);
+        assert_eq!(
+            serde_json::to_value(&graph.ordered_graph).unwrap(),
+            graph_before
+        );
     }
 }
