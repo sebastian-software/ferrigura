@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Source: D2 b463ea5, internal/placement/place_ownership_test.go.
+// Source: D2 b463ea5, internal/placement/{place_ownership,cancellation}_test.go.
 
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
@@ -216,4 +216,74 @@ fn successful_placement_commits_the_final_graph_owner_for_all_members() {
         assert_eq!(fixture.arena.node_state[node].graph, Some(fixture.root));
     }
     assert_eq!(fixture.arena.common_uncle_table_handle(fixture.root), None);
+}
+
+#[test]
+fn post_split_near_only_owner_is_restored_on_cancellation_and_unwind() {
+    use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
+
+    for label in ["error", "panic"] {
+        let source: TreePreprocessInput = serde_json::from_value(serde_json::json!({
+            "nodes": [
+                {"id": 1, "topLeft": [0, 0], "width": 10, "height": 10, "fixed": false,
+                    "table": false, "isContainer": false, "forceHierarchy": false,
+                    "nears": [3], "active": true, "ownsGraph": true},
+                {"id": 2, "topLeft": [40, 0], "width": 10, "height": 10, "fixed": false,
+                    "table": false, "isContainer": false, "forceHierarchy": false,
+                    "nears": [], "active": true, "ownsGraph": true},
+                {"id": 3, "topLeft": [100, 0], "width": 10, "height": 10, "fixed": false,
+                    "table": false, "isContainer": false, "forceHierarchy": false,
+                    "nears": [], "active": false, "ownsGraph": true},
+            ],
+            "edges": [], "containers": [[null, [1, 2]]], "sequences": [],
+            "rootHierarchy": false, "extractOnly": false
+        }))
+        .unwrap();
+        let mut arena = source_fixture(&source).unwrap();
+        let root = arena.root();
+        let external = 2;
+        let owner = arena.new_view();
+        arena.view_mut(owner).nodes.push(external);
+        arena.containers_mut(owner).insert(None, vec![external]);
+        arena.node_state[external].graph = Some(owner);
+        assert!(!arena.view(root).nodes.contains(&external));
+        assert!(arena.node_state[0].nears.contains(&external));
+
+        WATCH.set(Some((external, owner)));
+        let _watch = ResetWatch;
+        let checks = Cell::new(0);
+        let marker = Arc::new("post-split placement panic");
+        let cancel = || {
+            if !REWRITTEN.get() {
+                return None;
+            }
+            checks.set(checks.get() + 1);
+            if checks.get() == 1 {
+                return None;
+            }
+            if label == "panic" {
+                panic_any(Arc::clone(&marker));
+            }
+            Some(CancelReason::Cancelled)
+        };
+        let cancellation = Cancellation::Poll(&cancel);
+        let mut work =
+            WorkGuard::new(cancellation, "PlacementTransactions", MAX_TRANSACTION_WORK).unwrap();
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            place(&mut arena, root, 1, None, cancellation, &mut work)
+        }));
+        if label == "panic" {
+            assert!(Arc::ptr_eq(
+                outcome.unwrap_err().downcast_ref::<Arc<&str>>().unwrap(),
+                &marker
+            ));
+        } else {
+            assert_eq!(outcome.unwrap(), Err(Error::Cancelled));
+        }
+        assert!(REWRITTEN.get());
+        assert_eq!(checks.get(), 2);
+        assert_eq!(arena.node_state[external].graph, Some(owner));
+        assert_eq!(arena.view(owner).nodes, [external]);
+        println!("FERRIGURA_NEAR_OWNER {label} {} true", checks.get());
+    }
 }

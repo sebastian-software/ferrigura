@@ -1751,6 +1751,9 @@
   "internal/placement/candidate_movement_test.go#TestOptimizerCandidateMovementPreservesEveryResourceBoundary": [
     "layout_graph::source_views::optimizer_geometry::candidate_motion::tests::cached_candidate_movement_preserves_every_original_work_limit"
   ],
+  "internal/placement/cancellation_test.go#TestPlaceNodesPostSplitFailureRestoresNearOnlyExternalOwner": [
+    "source_engine::placement_controller::ownership::post_split_near_only_owner_is_restored_on_cancellation_and_unwind"
+  ],
   "internal/placement/cancellation_test.go#TestOptimizationHelpersCanceledBeforeWork": [
     "layout_graph::source_views::align::cancellation_tests::source_direct_and_alignment_move_cancel_before_work_or_graph_access"
   ],

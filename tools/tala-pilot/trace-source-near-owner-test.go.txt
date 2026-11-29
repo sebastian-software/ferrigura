@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import (
+	"fmt"
+	"strings"
+)
+
+func emitFerriguraNearOwner(name string, checks int, original bool) {
+	name = name[strings.LastIndexByte(name, '/')+1:]
+	fmt.Printf("FERRIGURA_NEAR_OWNER %s %d %t\n", name, checks, original)
+}
