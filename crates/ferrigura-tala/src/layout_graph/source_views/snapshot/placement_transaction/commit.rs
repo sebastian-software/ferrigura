@@ -543,7 +543,7 @@ impl ContextPoll<'_> {
     fn err(&mut self) -> Result<(), Error> {
         if matches!(self.cancellation, Cancellation::Signal(_)) {
             self.total = self.total.wrapping_add(1);
-            if self.total % POLL_STRIDE != 0 {
+            if !self.total.is_multiple_of(POLL_STRIDE) {
                 return Ok(());
             }
         }
