@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/engine/pipeline.go and internal/hierarchy/placement.go.
 
-use super::super::source_views::{
-    DetachNearsError, GraphArena, NodeGraphOwnershipJournal, SnapshotError, SourceEdgeAbduction,
-    SplitError, SplitOptions, ViewId,
-};
-use super::{Discovery, candidates, remove_isolated_memberships};
+use super::super::source_views::{DetachNearsError, GraphArena, SnapshotError, ViewId};
+use super::{Discovery, candidates, remove_isolated_memberships, scope::ComponentScope};
 use crate::Error;
 use crate::go_rand::GoRand;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
@@ -98,29 +95,14 @@ pub(super) fn place(
     Ok(())
 }
 
-fn place_scope(
+pub(super) fn place_scope(
     arena: &mut GraphArena,
     source: ViewId,
     root: Option<usize>,
     cancellation: Cancellation<'_>,
     place_component: &mut impl FnMut(&mut GraphArena, ViewId) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let child_view = arena.new_view();
-    arena.copy_entities_from(child_view, source);
-    let children = arena
-        .containers(source)
-        .get(&root)
-        .cloned()
-        .unwrap_or_default();
-    arena.view_mut(child_view).nodes = children.clone();
-    arena.reset_active_node_owners(child_view);
-    let abductions = arena.abduct_container_edges(source, root, child_view);
-    let mut scope = Scope {
-        arena,
-        source,
-        abductions,
-        owners: None,
-    };
+    let (mut scope, children) = ComponentScope::open(arena, source, root);
 
     for child in children {
         let state = &scope.arena.node_state[child];
@@ -134,20 +116,7 @@ fn place_scope(
             )?;
         }
     }
-    let (components, owners) = scope
-        .arena
-        .split_subgraphs_with_new_guard(
-            child_view,
-            SplitOptions {
-                include_nears: true,
-                ..SplitOptions::default()
-            },
-            cancellation,
-        )
-        .map_err(SplitError::into_layout_error)?;
-    scope.owners = Some(owners);
-
-    for component in components {
+    for component in scope.split(true, cancellation)? {
         let first = scope.arena.view(component).nodes[0];
         if scope.arena.node_state[first].hierarchy.is_none() {
             continue;
@@ -161,24 +130,6 @@ fn place_scope(
     }
 
     Ok(())
-}
-
-struct Scope<'a> {
-    arena: &'a mut GraphArena,
-    source: ViewId,
-    abductions: Vec<SourceEdgeAbduction>,
-    owners: Option<NodeGraphOwnershipJournal>,
-}
-
-impl Drop for Scope<'_> {
-    fn drop(&mut self) {
-        self.arena
-            .restore_edge_abductions(self.source, &mut self.abductions);
-        if let Some(owners) = self.owners.take() {
-            owners.restore(self.arena);
-        }
-        self.arena.set_node_owners(self.source, self.source);
-    }
 }
 
 #[cfg(test)]

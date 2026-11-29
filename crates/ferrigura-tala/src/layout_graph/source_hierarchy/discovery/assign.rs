@@ -3,11 +3,10 @@
 
 use std::collections::HashSet;
 
+use super::super::scope::ComponentScope;
 use super::Discovery;
 use crate::Error;
-use crate::layout_graph::source_views::{
-    GraphArena, HierarchyId, SnapshotError, SplitError, SplitOptions, ViewId,
-};
+use crate::layout_graph::source_views::{GraphArena, HierarchyId, SnapshotError, ViewId};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 
 const TRANSACTION_WORK_LIMIT: i64 = 1_000_000_000;
@@ -85,53 +84,38 @@ impl Discovery {
         let force = root.map_or(arena.view(source).is_root_hierarchy, |node| {
             arena.node_state[node].force_hierarchy
         });
-        let children = arena
-            .containers(source)
-            .get(&root)
-            .cloned()
-            .unwrap_or_default();
-        let scoped = arena.new_view();
-        arena.copy_entities_from(scoped, source);
-        arena.view_mut(scoped).nodes = children.clone();
-        arena.reset_active_node_owners(scoped);
-        let mut abductions = arena.abduct_container_edges(source, root, scoped);
+        let (mut scope, children) = ComponentScope::open(arena, source, root);
         for child in children {
-            if arena.node_state[child].is_container && !candidates.contains(&child) {
-                self.assign_scope(arena, source, Some(child), candidates, cancellation)?;
+            if scope.arena.node_state[child].is_container && !candidates.contains(&child) {
+                self.assign_scope(scope.arena, source, Some(child), candidates, cancellation)?;
             }
         }
 
-        let (components, graph_references) = arena
-            .split_subgraphs_with_new_guard(scoped, SplitOptions::default(), cancellation)
-            .map_err(SplitError::into_layout_error)?;
-        for component in components {
+        for component in scope.split(false, cancellation)? {
             let Some(mut hierarchy) = self.build(
-                arena,
+                scope.arena,
                 component,
                 force,
                 candidates,
-                &abductions,
+                &scope.abductions,
                 cancellation,
             )?
             else {
                 continue;
             };
-            let id = HierarchyId(arena.hierarchy_records.len());
-            for index in 0..arena.view(component).nodes.len() {
-                let node = arena.view(component).nodes[index];
-                arena.node_state[node].hierarchy = Some(id);
+            let id = HierarchyId(scope.arena.hierarchy_records.len());
+            for index in 0..scope.arena.view(component).nodes.len() {
+                let node = scope.arena.view(component).nodes[index];
+                scope.arena.node_state[node].hierarchy = Some(id);
                 let level = hierarchy.levels.get(&node).copied().unwrap_or(0);
-                for descendant in arena.all_descendants(source, Some(node), false) {
+                for descendant in scope.arena.all_descendants(source, Some(node), false) {
                     hierarchy.levels.insert(descendant, level);
-                    arena.node_state[descendant].hierarchy = Some(id);
+                    scope.arena.node_state[descendant].hierarchy = Some(id);
                 }
             }
-            arena.hierarchy_records.push(hierarchy);
+            scope.arena.hierarchy_records.push(hierarchy);
         }
 
-        arena.restore_edge_abductions(source, &mut abductions);
-        graph_references.restore(arena);
-        arena.reset_active_node_owners(source);
         Ok(())
     }
 }

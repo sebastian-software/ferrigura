@@ -24,9 +24,12 @@ pub use placement::proof::{
     PlacementGraphCapture, PlacementGraphInput, PlacementInnerCapture, PlacementInnerInput,
     placement_graph_checkpoint, placement_inner_checkpoint,
 };
+mod owners_proof;
+pub use owners_proof::source_hierarchy_owner_checkpoints;
 mod proof;
 mod rank_proof;
 pub use rank_proof::{HierarchyRankCapture, HierarchyRankInput, hierarchy_rank_checkpoint};
+mod scope;
 mod stage;
 
 pub(crate) fn preprocess_hierarchies<'a>(

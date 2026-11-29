@@ -646,6 +646,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 ferrigura_tala::layout_graph::source_hierarchy::hierarchy_rank_checkpoint(request)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-hierarchy-owners") => {
+            use ferrigura_tala::layout_graph::source_hierarchy::source_hierarchy_owner_checkpoints;
+            serde_json::to_writer(output, &source_hierarchy_owner_checkpoints()?)?;
+        }
         Some("--source-fixed-hierarchy") => {
             use ferrigura_tala::layout_graph::source_hierarchy::source_fixed_hierarchy_checkpoints;
             serde_json::to_writer(output, &source_fixed_hierarchy_checkpoints()?)?;
