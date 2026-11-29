@@ -1744,6 +1744,33 @@
   "internal/routing/ovg_node_test.go#TestPortDirectionsForObstacleWithoutOwnerAreUnrestricted": [
     "ovg_seed::flat_search::tests::obstacle_without_port_ownership_has_no_direction_restriction"
   ],
+  "internal/routing/ovg_cancellation_test.go#TestHierarchyCancellationRestoresMirroredNodes": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_cancellation_restores_mirrored_hierarchy"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGBoundarySweepCanceledAfterFirstAddition": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_boundary_cancels_after_first_vertex"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGConnectSweepCanceledAfterFirstConnection": [
+    "layout_graph::source_views::route_stage::ovg::tests::sweep::source_ovg_connection_sweep_cancels_after_first_link"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGContainerMappingCanceledAfterFirstNode": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_container_cancels_after_first_assignment"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGIntersectionsCanceledDuringCartesianProduct": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_intersections_cancel_after_first_cartesian_vertex"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGNearPortSearchCanceledDuringBFS": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_near_port_cancels_after_first_flag"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestOVGTunnelSweepCanceledAfterFirstConnection": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_tunnels_cancel_after_first_link"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestRouteEdgesPropagatesOVGConstructionCancellation": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_route_component_propagates_ovg_construction_cancellation"
+  ],
+  "internal/routing/ovg_cancellation_test.go#TestTunnelRangesCanceledDuringNodeSweep": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_tunnel_range_cancels_in_node_sweep"
+  ],
   "internal/routing/ovg_cancellation_test.go#TestOVGContextConstructorCanceledBeforeWork": [
     "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_context_constructor_cancels_before_work"
   ],
@@ -1767,6 +1794,9 @@
   ],
   "internal/routing/ovg_resource_test.go#TestOVGRequiredGuardCancellationPrecedesResourceChecks": [
     "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_required_cancellation_precedes_resource_checks"
+  ],
+  "internal/routing/ovg_resource_test.go#TestOVGTunnelWorkLimitStopsAfterDerivedNodeAllocation": [
+    "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_tunnel_limit_stops_after_derived_allocation"
   ],
   "internal/routing/ovg_resource_test.go#TestOVGWorkLimitRejectsBeforeCartesianWork": [
     "layout_graph::source_views::route_stage::ovg::tests::resources::source_ovg_work_limit_rejects_before_cartesian_work"

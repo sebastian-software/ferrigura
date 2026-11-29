@@ -75,16 +75,9 @@ impl GraphArena {
                           component,
                           nearby: &[usize],
                           aggregate: &mut SourceRouteGuard<'_>| {
-                        let ovg =
-                            arena.build_source_ovg(component, nearby, &mut ovg_work, aggregate)?;
-                        route_component(
-                            arena,
-                            ComponentRouting {
-                                view: component,
-                                nearby,
-                                ovg,
-                                search_limit: MAX_ROUTE_SEARCH_WORK,
-                            },
+                        arena.route_source_component(
+                            component,
+                            nearby,
                             cancellation,
                             &mut ovg_work,
                             aggregate,
@@ -93,6 +86,29 @@ impl GraphArena {
                 )
             },
             observers,
+        )
+    }
+
+    pub(super) fn route_source_component(
+        &mut self,
+        view: ViewId,
+        nearby: &[usize],
+        cancellation: Cancellation<'_>,
+        ovg_work: &mut SourceOvgBuild<'_>,
+        aggregate: &mut SourceRouteGuard<'_>,
+    ) -> Result<ComponentRouteSelection, Error> {
+        let ovg = self.build_source_ovg(view, nearby, ovg_work, aggregate)?;
+        route_component(
+            self,
+            ComponentRouting {
+                view,
+                nearby,
+                ovg,
+                search_limit: MAX_ROUTE_SEARCH_WORK,
+            },
+            cancellation,
+            ovg_work,
+            aggregate,
         )
     }
 }

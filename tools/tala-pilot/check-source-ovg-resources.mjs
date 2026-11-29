@@ -12,11 +12,11 @@ const prefix = 'TALA_SOURCE_OVG_RESOURCES ';
 const records = (await observeSourceTest(checkout, {
   observer: 'trace-source-ovg-resources-test.go.txt',
   packageName: 'routing',
-  testPattern: '^(TestPilotOVGResourceOperations|TestDefaultOVGBuildLimitsPreserveResourceCaps|TestOVGIntersectionLimitRejectsBeforeCartesianWork|TestOVGRequiredGuardCancellationPrecedesResourceChecks|TestOVGWorkLimitRejectsBeforeCartesianWork|TestOVGNodeAndEdgeLimitsBoundActualConstruction|TestOVGContextConstructorCanceledBeforeWork|TestOVGFullBuilder(WorkLimitStopsMidConstruction|CancellationAfterDerivedNodeAllocation)|TestCheckedOVGEdgeCapacityIs386Safe)$',
+  testPattern: '^(TestPilotOVGResourceOperations|TestDefaultOVGBuildLimitsPreserveResourceCaps|TestOVGIntersectionLimitRejectsBeforeCartesianWork|TestOVGRequiredGuardCancellationPrecedesResourceChecks|TestOVGWorkLimitRejectsBeforeCartesianWork|TestOVGNodeAndEdgeLimitsBoundActualConstruction|TestOVGContextConstructorCanceledBeforeWork|TestOVGFullBuilder(WorkLimitStopsMidConstruction|CancellationAfterDerivedNodeAllocation)|TestCheckedOVGEdgeCapacityIs386Safe|TestOVGIntersectionsCanceledDuringCartesianProduct|TestOVGBoundarySweepCanceledAfterFirstAddition|TestOVGTunnelSweepCanceledAfterFirstConnection|TestTunnelRangesCanceledDuringNodeSweep|TestOVGConnectSweepCanceledAfterFirstConnection|TestOVGContainerMappingCanceledAfterFirstNode|TestOVGNearPortSearchCanceledDuringBFS|TestHierarchyCancellationRestoresMirroredNodes|TestOVGTunnelWorkLimitStopsAfterDerivedNodeAllocation|TestRouteEdgesPropagatesOVGConstructionCancellation)$',
 })).filter((line) => line.startsWith(prefix));
 assert.equal(records.length, 1);
 const cases = JSON.parse(records[0].slice(prefix.length));
-assert.equal(cases.length, 13);
+assert.equal(cases.length, 22);
 const directory = mkdtempSync(join(tmpdir(), 'tala-source-ovg-resources-'));
 try {
   const input = join(directory, 'cases.json');

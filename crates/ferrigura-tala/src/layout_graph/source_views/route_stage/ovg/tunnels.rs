@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::super::tunnels::{TUNNEL_SPACING, TunnelWork};
+use super::super::tunnels::{TUNNEL_SPACING, TunnelRanges, TunnelWork};
 use super::{
     OvgResource, SourceOvgBuild, SourceRouteGuard, intersections::node_bounds, ports::SourceOvg,
 };
@@ -27,9 +27,27 @@ impl TunnelWork for TunnelWorkAdapter<'_, '_, '_> {
     }
 }
 
-struct Tunnel {
+pub(super) struct Tunnel {
     owners: [usize; 2],
     points: [Point; 2],
+}
+
+impl GraphArena {
+    pub(super) fn source_ovg_tunnel_ranges(
+        &self,
+        view: ViewId,
+        endpoints: [usize; 2],
+        work: &mut SourceOvgBuild<'_>,
+        stage: &mut SourceRouteGuard<'_>,
+    ) -> Result<Option<TunnelRanges>, Error> {
+        work.check()?;
+        self.source_tunnel_ranges(
+            view,
+            endpoints,
+            true,
+            &mut TunnelWorkAdapter { work, stage },
+        )
+    }
 }
 
 impl SourceOvg {
@@ -65,7 +83,7 @@ impl SourceOvg {
     }
 }
 
-fn build_tunnels(
+pub(super) fn build_tunnels(
     arena: &GraphArena,
     view: ViewId,
     work: &mut SourceOvgBuild<'_>,
@@ -122,14 +140,7 @@ fn build_tunnels_between(
     if first_below_second || second_below_first {
         return Ok(());
     }
-    work.check()?;
-    let Some(ranges) = arena.source_tunnel_ranges(
-        view,
-        [first, second],
-        true,
-        &mut TunnelWorkAdapter { work, stage },
-    )?
-    else {
+    let Some(ranges) = arena.source_ovg_tunnel_ranges(view, [first, second], work, stage)? else {
         return Ok(());
     };
     let mut remaining_edges: f64 = 0.0;

@@ -116,6 +116,123 @@ func TestPilotOVGResourceOperations(t *testing.T) {
 	built, err = buildOVGFromGraphWithGuard(graph, nil, cancelGuard)
 	observe("full-cancel", err, cancelGuard, built, polls)
 
+	dynamic := func(trigger func() bool) (*cancelWhenOVGChanges, *int) {
+		count := 0
+		return &cancelWhenOVGChanges{Context: context.Background(), shouldCancel: func() bool { count++; return trigger() }}, &count
+	}
+	background := func() *ovgBuildGuard {
+		guard, err := newOVGBuildGuard(context.Background(), defaultOVGBuildLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return guard
+	}
+	run := func(name string, stop func() bool, ovg *OVG, act func(*ovgBuildGuard) error) {
+		ctx, count := dynamic(stop)
+		guard, err := newOVGBuildGuard(ctx, defaultOVGBuildLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = act(guard)
+		observe(name, err, guard, ovg, *count)
+	}
+	intersections := NewOVG(graph.Nodes)
+	if err := intersections.addPorts(graph, background()); err != nil {
+		t.Fatal(err)
+	}
+	initial := len(intersections.Nodes)
+	run("cancel-intersections", func() bool { return len(intersections.Nodes) > initial }, intersections, func(guard *ovgBuildGuard) error {
+		return intersections.addNodesIntersections(graph, guard)
+	})
+	boundaries := NewOVG(nil)
+	boundaries.AddNode(NewOVGNode(geo.NewPoint(0, 0)))
+	boundaries.AddNode(NewOVGNode(geo.NewPoint(100, 100)))
+	run("cancel-boundary", func() bool { return len(boundaries.Nodes) > 2 }, boundaries, func(guard *ovgBuildGuard) error {
+		return boundaries.addNewBoundaryLayers(layoutgraph.NewGraph(), geo.NewPoint(0, 0), geo.NewPoint(100, 100), guard)
+	})
+	tunnelGraph := newOVGCancellationGraph(300, 0)
+	tunnelOvg := NewOVG(tunnelGraph.Nodes)
+	if err := tunnelOvg.addPorts(tunnelGraph, background()); err != nil {
+		t.Fatal(err)
+	}
+	run("cancel-tunnel", func() bool { return len(tunnelOvg.Edges) > 0 }, tunnelOvg, func(guard *ovgBuildGuard) error {
+		return tunnelOvg.addTunnels(tunnelGraph, guard)
+	})
+	for i := 0; i < 3; i++ {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(3+i), 20, 20)
+		node.TopLeft = geo.NewPoint(100+float64(i*30), 200)
+		tunnelGraph.AddNode(node)
+	}
+	rangeChecks := 0
+	run("cancel-tunnel-range", func() bool { rangeChecks++; return rangeChecks > 4 }, nil, func(guard *ovgBuildGuard) error {
+		_, _, err := tunnelRangesBetween(tunnelGraph, tunnelGraph.Nodes[0], tunnelGraph.Nodes[1], true, guard)
+		return err
+	})
+	containerGraph := layoutgraph.NewGraph()
+	container := layoutgraph.NewNode(1, 200, 200)
+	container.TopLeft = geo.NewPoint(0, 0)
+	child := layoutgraph.NewNode(2, 20, 20)
+	child.TopLeft = geo.NewPoint(10, 10)
+	containerGraph.AddNewNodeToContainer(nil, container)
+	containerGraph.AddNewNodeToContainer(container, child)
+	containerOvg := NewOVG(nil)
+	first := containerOvg.AddNode(NewOVGNode(geo.NewPoint(50, 50)))
+	second := containerOvg.AddNode(NewOVGNode(geo.NewPoint(100, 100)))
+	run("cancel-container", func() bool { return first.Container != nil }, containerOvg, func(guard *ovgBuildGuard) error {
+		return containerOvg.mapNodesToContainer(containerGraph, guard)
+	})
+	if first.Container != container || second.Container != nil {
+		t.Fatal("container mutation boundary was not observed")
+	}
+	nearOvg := NewOVG(nil)
+	owner := layoutgraph.NewNode(1, 20, 20)
+	owner.TopLeft = geo.NewPoint(0, 0)
+	port := nearOvg.AddNode(NewOVGNode(geo.NewPoint(20, 10)))
+	adjacent := nearOvg.AddNode(NewOVGNode(geo.NewPoint(25, 10)))
+	port.addPortOwner(owner, geo.Right, true)
+	nearOvg.Ports[owner] = []*OVGNode{port}
+	nearOvg.Connect(port, adjacent)
+	run("cancel-near", func() bool { _, seen := adjacent.IsNearPort[owner]; return seen }, nearOvg, func(guard *ovgBuildGuard) error {
+		return nearOvg.flagNodesNearPorts(guard)
+	})
+	if _, seen := adjacent.IsNearPort[owner]; !seen {
+		t.Fatal("near-port mutation boundary was not observed")
+	}
+	hierarchyGraph := layoutgraph.NewGraph()
+	left := hierarchyGraph.AddNode(layoutgraph.NewNode(1, 100, 100))
+	right := hierarchyGraph.AddNode(layoutgraph.NewNode(2, 100, 100))
+	left.TopLeft = geo.NewPoint(0, 0)
+	right.TopLeft = geo.NewPoint(100, 0)
+	hierarchyGraph.Directions[nil] = geo.Left
+	hierarchy := newHierarchyWithLevels(map[*layoutgraph.Node]int{left: 0, right: 0})
+	left.Hierarchy, right.Hierarchy = hierarchy, hierarchy
+	a, b := left.TopLeft.Copy(), right.TopLeft.Copy()
+	run("cancel-hierarchy", func() bool { return !left.TopLeft.Equals(a) || !right.TopLeft.Equals(b) }, nil, func(guard *ovgBuildGuard) error {
+		ovg, err := newOVGForHierarchy(hierarchyGraph, hierarchy, guard)
+		if ovg != nil {
+			t.Fatal("partially mirrored hierarchy escaped")
+		}
+		return err
+	})
+	if !left.TopLeft.Equals(a) || !right.TopLeft.Equals(b) {
+		t.Fatal("hierarchy rollback was not observed")
+	}
+	tunnelGraph = newOVGTunnelResourceGraph()
+	baseline = background()
+	tunnels, err := buildTunnels(tunnelGraph, baseline)
+	if len(tunnels) == 0 {
+		t.Fatal("no derived baseline tunnels")
+	}
+	observe("derived-tunnel", err, baseline, nil, 0)
+	limit = defaultOVGBuildLimits()
+	limit.work = baseline.work - 1
+	limited, err = newOVGBuildGuard(context.Background(), limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = buildTunnels(tunnelGraph, limited)
+	observe("derived-tunnel-work", err, limited, nil, 0)
+
 	for i, tc := range [][6]uint64{
 		{0, 6, 2, 3, 100, math.MaxInt32},
 		{0, 2_000_000_000, 1, 1, math.MaxUint64, math.MaxInt32},

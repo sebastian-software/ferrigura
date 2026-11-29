@@ -84,7 +84,7 @@ impl GraphArena {
         work.check()
     }
 
-    fn map_source_vertices_to_containers(
+    pub(super) fn map_source_vertices_to_containers(
         &self,
         view: ViewId,
         visibility: &mut impl PostSweepVisibility,
@@ -145,7 +145,7 @@ fn remove_source_isolated_vertices(
     work.check()
 }
 
-fn flag_source_vertices_near_ports(
+pub(super) fn flag_source_vertices_near_ports(
     visibility: &mut impl PostSweepVisibility,
     work: &mut SourceOvgBuild<'_>,
     stage: &mut SourceRouteGuard<'_>,
