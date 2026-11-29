@@ -89,6 +89,7 @@ impl GraphArena {
                     }
                     LabeledLanes => routes.arena.refine_source_labeled_lanes(view)?,
                 }
+                routes.record_replacements();
             }
             if !routes.changed() {
                 return Ok::<_, Error>(false);
@@ -135,7 +136,8 @@ struct OriginalRoute {
     slot: usize,
     original: Option<Vec<Point>>,
     working: Option<*const Point>,
-    replacement: Option<Option<Vec<Point>>>,
+    replacement: Option<Vec<Point>>,
+    changed: bool,
 }
 
 struct SelectedRouteHeaders<'a> {
@@ -165,6 +167,7 @@ impl<'a> SelectedRouteHeaders<'a> {
                     original,
                     working,
                     replacement: None,
+                    changed: false,
                 }
             })
             .collect();
@@ -177,10 +180,17 @@ impl<'a> SelectedRouteHeaders<'a> {
         }
     }
 
+    fn record_replacements(&mut self) {
+        // A later operation can allocate a different path at the address of
+        // a working path released by an earlier operation.
+        for route in &mut self.routes {
+            route.changed |=
+                route.working != self.arena.edge_routes.get(&route.slot).map(Vec::as_ptr);
+        }
+    }
+
     fn changed(&self) -> bool {
-        self.routes
-            .iter()
-            .any(|route| route.working != self.arena.edge_routes.get(&route.slot).map(Vec::as_ptr))
+        self.routes.iter().any(|route| route.changed)
     }
 
     fn expose_original(&mut self) {
@@ -189,8 +199,8 @@ impl<'a> SelectedRouteHeaders<'a> {
         }
         for route in &mut self.routes {
             let staged = self.arena.edge_routes.remove(&route.slot);
-            if route.working != staged.as_ref().map(Vec::as_ptr) {
-                route.replacement = Some(staged);
+            if route.changed {
+                route.replacement = staged;
             }
             if let Some(original) = route.original.take() {
                 self.arena.edge_routes.insert(route.slot, original);
@@ -202,13 +212,11 @@ impl<'a> SelectedRouteHeaders<'a> {
     fn install_replacements(&mut self) {
         self.expose_original();
         for route in &mut self.routes {
-            if let Some(replacement) = route.replacement.take() {
+            if route.changed {
                 route.original = self.arena.edge_routes.remove(&route.slot);
-                if let Some(replacement) = replacement {
+                if let Some(replacement) = route.replacement.take() {
                     self.arena.edge_routes.insert(route.slot, replacement);
                 }
-                // Keep the original header even when it is absent.
-                route.replacement = Some(None);
             }
         }
         self.installed = true;
@@ -225,7 +233,7 @@ impl Drop for SelectedRouteHeaders<'_> {
             return;
         }
         for route in &mut self.routes {
-            if route.replacement.is_some() {
+            if route.changed {
                 self.arena.edge_routes.remove(&route.slot);
                 if let Some(original) = route.original.take() {
                     self.arena.edge_routes.insert(route.slot, original);

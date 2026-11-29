@@ -232,3 +232,24 @@ fn hierarchy_fan_redistributes_arrivals_only_when_the_local_strip_is_clear() {
         );
     }
 }
+
+#[test]
+fn selected_route_replacement_survives_reuse_of_its_working_address() {
+    let mut arena = facing_dogleg();
+    let view = arena.root();
+    let mut journal = SelectedRouteHeaders::capture(&mut arena, view);
+    let intermediate = journal.arena.edge_routes[&0][..2].to_vec();
+    let mut reused = journal.arena.edge_routes.insert(0, intermediate).unwrap();
+    journal.record_replacements();
+    reused[1].x += 1.0;
+    let final_route = reused.clone();
+    let final_backing = reused.as_ptr();
+    journal.arena.edge_routes.insert(0, reused);
+    journal.record_replacements();
+    assert!(journal.changed());
+    journal.install_replacements();
+    journal.committed = true;
+    drop(journal);
+    assert_eq!(arena.edge_routes[&0], final_route);
+    assert_eq!(arena.edge_routes[&0].as_ptr(), final_backing);
+}
