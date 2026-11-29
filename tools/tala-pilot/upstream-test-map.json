@@ -207,6 +207,18 @@
   "handoffs_test.go#TestHandoffsPlaceMatchedPortsAtCenter": [
     "source_engine::handoffs::tests::source_handoffs_places_matched_ports_at_center"
   ],
+  "hierarchy_interior_crossing_test.go#TestCompactHierarchyKeepsSharedRouteDeparture": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::compact_hierarchy_preserves_shared_route_departure"
+  ],
+  "hierarchy_near_test.go#TestHierarchyNearFollowsRequestedRank": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::near_annotations_follow_the_requested_hierarchy_rank"
+  ],
+  "hierarchy_scope_test.go#TestDirectedSplitJoinExtentFallback": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::directed_split_join_tries_fallback_or_reports_forced_extent"
+  ],
+  "hierarchy_scope_test.go#TestHierarchyScopePreservesDirectedRanks": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::hierarchy_scopes_preserve_directed_ranks"
+  ],
   "hierarchy_sibling_order_test.go#TestAppendingEquivalentHierarchyBranchesPreservesOrder": [
     "layout_graph::source_views::branch_slots::proof::tests::source_branch_slots_follow_the_authored_order_on_each_rank_axis"
   ],
@@ -215,6 +227,15 @@
   ],
   "hierarchy_sibling_order_test.go#TestBranchSlotsKeepAuthoredObjectsAndEdges": [
     "layout_graph::source_views::branch_slots::proof::tests::source_branch_slots_keep_authored_objects_and_edges_attached_after_swapping"
+  ],
+  "hierarchy_edge_label_collision_test.go#TestHierarchySeparatesMultilineEdgeLabels": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::multiline_hierarchy_edge_labels_stay_separate"
+  ],
+  "hierarchy_fan_clearance_test.go#TestHierarchyFanDistinctArrivalsAndCapacity": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::hierarchy_fan_preserves_distinct_arrivals_within_capacity"
+  ],
+  "hierarchy_fan_clearance_test.go#TestMoveStraightLaneToClearDuplicateReceiverPort": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::straight_lane_moves_to_free_the_receiver_port"
   ],
   "hierarchy_geometry_test.go#TestCompactHierarchyBranchSpacing": [
     "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::compact_hierarchy_preserves_branch_spacing_and_alignment"

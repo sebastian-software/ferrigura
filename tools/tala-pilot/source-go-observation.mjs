@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 
 export async function observeSourceTest(
   checkout,
-  { observer, packageName, testPattern, sourceHooks = {} }
+  { observer, observerPackage, packageName, testPattern, sourceHooks = {} }
 ) {
   assert(checkout, 'Pass the pinned D2 checkout.');
   const root = resolve(checkout);
@@ -24,7 +24,15 @@ export async function observeSourceTest(
     const target = packageName
       ? `d2layouts/d2talalayout/internal/${packageName}`
       : 'd2layouts/d2talalayout';
-    await copyFile(new URL(observer, import.meta.url), test);
+    const observerUrl = new URL(observer, import.meta.url);
+    if (observerPackage) {
+      const original = await readFile(observerUrl, 'utf8');
+      assert.match(observerPackage, /^[a-zA-Z_]\w*$/);
+      assert.match(original, /^package [a-zA-Z_]\w*$/m);
+      await writeFile(test, original.replace(/^package [a-zA-Z_]\w*$/m, `package ${observerPackage}`));
+    } else {
+      await copyFile(observerUrl, test);
+    }
     const replacements = { [join(root, target, 'ferrigura_observer_test.go')]: test };
     for (const [name, hook] of Object.entries(sourceHooks)) {
       const original = join(root, target, name);

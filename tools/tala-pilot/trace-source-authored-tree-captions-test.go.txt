@@ -143,6 +143,23 @@ func authoredHierarchyInput(g *d2graph.Graph) treeCaptionPacket {
 	return input
 }
 
+func emitInternalHierarchyLayout(t *testing.T, g *d2graph.Graph, seeds []int64, input treeCaptionPacket, layoutErr error) {
+	t.Helper()
+	var row treeCaptionPacket
+	if layoutErr == nil {
+		row = authoredLayoutGeometry(g)
+	} else {
+		row = treeCaptionPacket{"layoutError": layoutErr.Error()}
+	}
+	row["name"] = t.Name()
+	row["scenario"] = treeCaptionPacket{"input": input, "seeds": seeds}
+	encoded, err := json.Marshal(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_AUTHORED_HIERARCHY %s\n", encoded)
+}
+
 func emitAuthoredHierarchyLayout(t *testing.T, g *d2graph.Graph, seed int64, input treeCaptionPacket) {
 	t.Helper()
 	emitAuthoredLayoutRow(t, seed, input, g.Data["tala-seeds"], "TALA_AUTHORED_HIERARCHY", authoredLayoutGeometry(g))
