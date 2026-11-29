@@ -13,6 +13,8 @@ pub(crate) use compound::{
 };
 mod dag_proof;
 mod discovery;
+mod fixed_proof;
+pub use fixed_proof::source_fixed_hierarchy_checkpoints;
 pub(crate) mod handoffs;
 pub use dag_proof::{HierarchyDagCapture, HierarchyDagInput, hierarchy_dag_checkpoint};
 pub(crate) use discovery::Discovery;

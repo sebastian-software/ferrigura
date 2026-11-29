@@ -150,6 +150,9 @@
   "hierarchy_sibling_order_test.go#TestBranchSlotsKeepAuthoredObjectsAndEdges": [
     "layout_graph::source_views::branch_slots::proof::tests::source_branch_slots_keep_authored_objects_and_edges_attached_after_swapping"
   ],
+  "internal/engine/fixed_hierarchy_correctness_test.go#TestHierarchyStageDoesNotMoveFixedMember": [
+    "layout_graph::source_hierarchy::fixed_proof::tests::hierarchy_stage_does_not_move_fixed_member"
+  ],
   "internal/engine/compound_interior_routes_test.go#TestCompoundRefinementPreservesSelectedExternalRoutesAndCurves": [
     "layout_graph::source_views::compound_routes::proof::tests::source_compound_refinement_preserves_selected_external_routes_and_curves"
   ],
@@ -583,6 +586,12 @@
   ],
   "internal/hierarchy/discovery_test.go#TestRemoveDuplicateEdgesCancellationPreservesGraphAndWeights": [
     "layout_graph::source_hierarchy::discovery::dag::named::remove_duplicate_edges_cancellation_preserves_graph_and_weights"
+  ],
+  "internal/hierarchy/fixed_hierarchy_correctness_test.go#TestAssignNodeHierarchyKeepsUnrelatedAutomaticComponent": [
+    "layout_graph::source_hierarchy::fixed_proof::tests::assign_node_hierarchy_keeps_unrelated_automatic_component"
+  ],
+  "internal/hierarchy/fixed_hierarchy_correctness_test.go#TestAssignNodeHierarchyKeepsUnrelatedForcedComponent": [
+    "layout_graph::source_hierarchy::fixed_proof::tests::assign_node_hierarchy_keeps_unrelated_forced_component"
   ],
   "internal/hierarchy/fixed_hierarchy_correctness_test.go#TestAssignNodeHierarchyRejectsContainerWithFixedDescendant": [
     "layout_graph::source_hierarchy::tests::fixed_descendant_disqualifies_its_container_even_when_forced"
