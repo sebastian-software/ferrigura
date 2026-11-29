@@ -45,6 +45,30 @@ const cases = {
       reason: /expected `usize`, found `Option<_>`/,
     },
   ],
+  // The original rejects invalid discriminants and nil edge records at runtime.
+  // Both states are excluded from the corresponding safe Rust operations.
+  source_axis_reversal: [
+    {
+      owner: 'lib.rs',
+      valid: `${horizontalAxis}.opposite()`,
+      invalid: `${sourceViews}::CompactionAxis::opposite(0_u8)`,
+      reason: /expected `CompactionAxis`, found `u8`/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: `${forwardGap}.opposite()`,
+      invalid: `${sourceViews}::GapDirection::opposite(0_u8)`,
+      reason: /expected `GapDirection`, found `u8`/,
+    },
+  ],
+  source_pack_edge_presence: [
+    {
+      owner: 'lib.rs',
+      valid: 'arena.ordered_graph.edges.push(arena.ordered_graph.edges[0].clone())',
+      invalid: 'arena.ordered_graph.edges.push(None)',
+      reason: /expected `LayoutEdge`, found `Option<_>`/,
+    },
+  ],
   source_compaction_options: [
     {
       owner: 'lib.rs',

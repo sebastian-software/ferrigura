@@ -14,11 +14,7 @@ impl GapReduction {
 
     pub(super) fn opposite(self) -> Self {
         Self {
-            direction: if self.forward() {
-                GapDirection::Backward
-            } else {
-                GapDirection::Forward
-            },
+            direction: self.direction.opposite(),
             recover_symmetry: false,
             ..self
         }

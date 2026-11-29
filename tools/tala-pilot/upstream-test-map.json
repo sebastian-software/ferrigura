@@ -1623,6 +1623,9 @@
   "internal/invariant/errors_test.go#TestErrorf": [
     "invariant::tests::source_invariant_retains_the_formatted_reason_and_class"
   ],
+  "internal/placement/axis_test.go#TestInvalidAxisAndDirectionRemainInvalidWhenReversed": {
+    "rustCompileFail": ["source_axis_reversal"]
+  },
   "internal/placement/auxiliary_score_cancellation_test.go#TestMoveNodeToBestAuxiliaryScoreCancellationLocation": [
     "layout_graph::source_views::compaction::regular::tests::cancellation::source_move_keeps_column_and_symmetry_cancellation_locations"
   ],
@@ -1638,6 +1641,9 @@
   "internal/layoutgraph/walk_scratch_test.go#TestDescendantWalkScratchMatchesReference": [
     "layout_graph::source_views::ancestry::tests::source_descendant_walk_matches_the_original_dag_order_and_work"
   ],
+  "internal/packing/correctness_test.go#TestPackRejectsNilEdge": {
+    "rustCompileFail": ["source_pack_edge_presence"]
+  },
   "internal/packing/atomicity_test.go#TestBinPackCancellationInsideCandidateDiscoveryRestoresExactState": [
     "placement::routed_container::packing::tests::cancellation_inside_candidate_discovery_keeps_the_routed_layout"
   ],

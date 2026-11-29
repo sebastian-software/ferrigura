@@ -25,6 +25,15 @@ pub(crate) enum GapDirection {
     Backward,
 }
 
+impl GapDirection {
+    pub(crate) const fn opposite(self) -> Self {
+        match self {
+            Self::Forward => Self::Backward,
+            Self::Backward => Self::Forward,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct GapReduction {
     pub(crate) axis: CompactionAxis,

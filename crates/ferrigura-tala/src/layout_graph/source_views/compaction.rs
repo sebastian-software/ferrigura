@@ -324,7 +324,7 @@ impl AxisGeometry {
 }
 
 impl CompactionAxis {
-    const fn opposite(self) -> Self {
+    pub(crate) const fn opposite(self) -> Self {
         match self {
             Self::Horizontal => Self::Vertical,
             Self::Vertical => Self::Horizontal,
