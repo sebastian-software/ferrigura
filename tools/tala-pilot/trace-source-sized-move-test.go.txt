@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func sizedMoveStatus(err error, phase string) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, limits.ErrOptimizationResourceLimit):
+		return phase + "-budget"
+	case strings.HasPrefix(err.Error(), "could not find closest unoccupied distance"):
+		return phase + "-unoccupied"
+	case err.Error() == "sizedOptimizer: could not find any placement":
+		return phase + "-no-placement"
+	default:
+		panic(err)
+	}
+}
+
+func sizedMovePoint(p *geo.Point) string {
+	if p == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%016x/%016x", math.Float64bits(p.X), math.Float64bits(p.Y))
+}
+
+func observeSizedMove(t *testing.T, trial int, counted bool, optim *sizedOptimizer, node *layoutgraph.Node, searchWork, used uint64, searchDistance int, searchStatus string, moved bool, phase string, err error) {
+	t.Helper()
+	status := sizedMoveStatus(err, phase)
+	currentLevel := uint8(0)
+	var score []string
+	// The caller proceeds to swap scoring only after a successful move.
+	if err == nil && optim.current.matches(node) {
+		current := optim.current
+		currentLevel = current.level
+		score = append(score, fmt.Sprintf("%016x", math.Float64bits(current.edgeLength)))
+		if currentLevel == optimizerScoredAll {
+			score = append(score, fmt.Sprintf("%016x", math.Float64bits(current.columnCrossing)), fmt.Sprintf("%016x", math.Float64bits(current.symmetry)))
+		}
+	}
+	positions := make([]string, 0, len(optim.g.Nodes))
+	for _, n := range optim.g.Nodes {
+		positions = append(positions, sizedMovePoint(n.TopLeft))
+	}
+	row := struct {
+		Trial          int      `json:"trial"`
+		Counted        bool     `json:"counted"`
+		SearchStatus   string   `json:"searchStatus"`
+		SearchDistance int      `json:"searchDistance"`
+		SearchWork     uint64   `json:"searchWork"`
+		Status         string   `json:"status"`
+		Work           uint64   `json:"work"`
+		Moved          bool     `json:"moved"`
+		Exact          bool     `json:"exact"`
+		ScoreLevel     uint8    `json:"scoreLevel"`
+		ScoreBits      string   `json:"scoreBits"`
+		Positions      []string `json:"positions"`
+	}{trial, counted, searchStatus, searchDistance, searchWork, status, used, moved, optim.moveExact, currentLevel, strings.Join(score, "/"), positions}
+	data, encodeErr := json.Marshal(row)
+	if encodeErr != nil {
+		t.Fatal(encodeErr)
+	}
+	fmt.Printf("TALA_SOURCE_SIZED_MOVE %s\n", data)
+}

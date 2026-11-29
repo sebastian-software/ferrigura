@@ -10,6 +10,7 @@ use crate::{
 };
 
 mod legacy_fill;
+mod sized_move;
 
 #[test]
 fn source_find_closest_unoccupied_matches_legacy() {

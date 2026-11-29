@@ -2044,6 +2044,9 @@
   "internal/placement/optimizer_simplex_hardening_test.go#TestSizelessOptimizerMidMutationCancellationRestoresExactState": [
     "layout_graph::source_views::sizeless_optimizer::proof::tests::sizeless_optimizer_mid_mutation_cancellation_restores_exact_state"
   ],
+  "internal/placement/optimizer_unoccupied_test.go#TestMoveNodeToBestMatchesStepped": [
+    "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::sized_move::source_move_node_to_best_matches_pinned_stepped"
+  ],
   "internal/placement/optimizer_unoccupied_test.go#TestOptimizerMedianMatchesLegacy": [
     "layout_graph::source_views::optimizer_geometry::neighbors::median_tests::source_optimizer_median_matches_pinned_legacy_bits_and_work"
   ],

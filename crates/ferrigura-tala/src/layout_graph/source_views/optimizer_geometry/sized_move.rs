@@ -45,6 +45,8 @@ pub(crate) struct SizedMoveOutcome {
 pub(crate) struct SizedMoveScratch {
     movement: OptimizerCandidateMovement,
     #[cfg(test)]
+    pub(super) force_stepped: bool,
+    #[cfg(test)]
     pub(in crate::layout_graph::source_views) trial_changed: bool,
 }
 
@@ -71,6 +73,10 @@ impl SizedMoveScratch {
             || state.is_cluster_vessel
             || arena.sequences(input.view).contains_key(&input.node);
         let mut counted = index.counted_for(arena, input.view, input.node);
+        #[cfg(test)]
+        {
+            counted &= !self.force_stepped;
+        }
         if counted && moves_descendants {
             let mut unchecked = OptimizationWorkGuard::uncancellable("descendant scan", u64::MAX);
             let other = arena.optimizer_descendants(input.node, &mut unchecked);
