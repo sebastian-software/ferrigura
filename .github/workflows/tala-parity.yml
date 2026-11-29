@@ -131,6 +131,8 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-projection.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-painter.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala target/debug/examples/tala_pilot
       - name: Compare source packing inventory, candidates, scores, and rollback with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
