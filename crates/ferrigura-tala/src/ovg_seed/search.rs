@@ -13,6 +13,7 @@ use crate::{Error, NodeGeometry, Point};
 
 use super::flat_search::work::RouteScan;
 use super::priority_queue::{EntryId, Popped, PriorityQueue};
+use super::scratch_pool::{MAX_POOLED_ROUTE_SEARCH_NODES, RouteScratchPool};
 use super::slingshot::{Incident, VisibilityAdjacency};
 
 mod work;
@@ -178,7 +179,48 @@ pub struct SearchScratch {
     queue: PriorityQueue,
 }
 
+static ROUTE_SEARCH_SCRATCH: RouteScratchPool<SearchScratch> = RouteScratchPool::new();
+
+/// The weighted router owns its search buffers until its flavor finishes.
+#[derive(Default)]
+pub(crate) struct RouterSearchScratch(Option<SearchScratch>);
+
+impl RouterSearchScratch {
+    pub(crate) fn get(&mut self) -> &mut SearchScratch {
+        self.0.get_or_insert_with(|| ROUTE_SEARCH_SCRATCH.take())
+    }
+}
+
+impl Drop for RouterSearchScratch {
+    fn drop(&mut self) {
+        if let Some(scratch) = self.0.take() {
+            scratch.release(&ROUTE_SEARCH_SCRATCH);
+        }
+    }
+}
+
 impl SearchScratch {
+    fn retainable(&self) -> bool {
+        [
+            self.arrivals.capacity(),
+            self.touched.capacity(),
+            self.queue.storage(),
+        ]
+        .into_iter()
+        .all(|capacity| capacity <= MAX_POOLED_ROUTE_SEARCH_NODES)
+    }
+
+    fn release(mut self, pool: &RouteScratchPool<Self>) {
+        if self.retainable() {
+            // A different flavor starts without prepared state and pays its
+            // first-search work even if it has the same visibility size.
+            self.arrivals.clear();
+            self.touched.clear();
+            self.queue.reset();
+            pool.put(self);
+        }
+    }
+
     /// Visits the two states of every reachable visibility vertex in the
     /// reference queue order. The transition callback supplies the reference
     /// cost or rejects a move under the current route and endpoint policy.

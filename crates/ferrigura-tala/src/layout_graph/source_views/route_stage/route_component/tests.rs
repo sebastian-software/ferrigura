@@ -8,6 +8,7 @@ use serde_json::json;
 mod candidate_budget;
 mod constructor;
 mod nested_budget;
+mod routing_lifetime;
 mod search_exhaustion;
 mod visibility;
 

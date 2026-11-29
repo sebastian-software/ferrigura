@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+)
+
+type pilotReleasedRoute struct {
+	Points [][2]string `json:"points"`
+	Cost   string      `json:"cost"`
+}
+
+func pilotReleasedSearchRoute(points []*OVGNode, cost float64) pilotReleasedRoute {
+	route := pilotReleasedRoute{
+		Points: make([][2]string, 0, len(points)),
+		Cost:   fmt.Sprintf("%016x", math.Float64bits(cost)),
+	}
+	for _, point := range points {
+		route.Points = append(route.Points, [2]string{
+			fmt.Sprintf("%016x", math.Float64bits(point.X)),
+			fmt.Sprintf("%016x", math.Float64bits(point.Y)),
+		})
+	}
+	return route
+}
+
+func pilotReleasedSearchGraph(t *testing.T, trial int, router *ovgEdgeRouter, scratch *routeSearchScratch, routes []pilotReleasedRoute) {
+	t.Helper()
+	row, err := json.Marshal(struct {
+		Trial  int                  `json:"trial"`
+		Carved bool                 `json:"carved"`
+		Routes []pilotReleasedRoute `json:"routes"`
+	}{trial, scratch != nil, routes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if router.scratch != nil || router.nodeContext != nil || router.touchedNodes != nil {
+		t.Fatal("released router still owns scratch")
+	}
+	fmt.Printf("TALA_SOURCE_ROUTING_LIFETIME %s\n", row)
+}
+
+func pilotScratchRetention(label string, retainable bool) {
+	fmt.Printf("TALA_SOURCE_ROUTING_BOUND %s %t\n", label, retainable)
+}
+
+func pilotScratchNodeRetention(nodes int, retainable bool) {
+	pilotScratchRetention(fmt.Sprint(nodes), retainable)
+}

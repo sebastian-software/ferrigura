@@ -45,6 +45,15 @@ impl PriorityQueue {
         self.entries.clear();
     }
 
+    pub(super) fn storage(&self) -> usize {
+        self.items.capacity().max(self.entries.capacity())
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_live_entries(&self) -> bool {
+        !self.entries.is_empty()
+    }
+
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()

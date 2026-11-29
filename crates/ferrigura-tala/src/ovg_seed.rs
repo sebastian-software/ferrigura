@@ -35,6 +35,7 @@ pub use ranked::{
     rectangular_ranked_compound_linked_visibility, rectangular_ranked_visibility_seed,
 };
 #[doc(hidden)]
+pub(crate) mod scratch_pool;
 pub mod search;
 #[doc(hidden)]
 pub mod slingshot;

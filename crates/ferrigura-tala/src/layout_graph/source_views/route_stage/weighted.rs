@@ -9,7 +9,7 @@ use super::{Error, GraphArena, SourceRouteWork, ViewId};
 use crate::geometry::Box;
 use crate::layout_graph::source_views::RoutingCosts;
 use crate::ovg_seed::search::{
-    BASICALLY_INFINITY, SearchRoute, SearchScratch, Transition, TurnPolicy, WeightedPolicy,
+    BASICALLY_INFINITY, RouterSearchScratch, SearchRoute, Transition, TurnPolicy, WeightedPolicy,
     ideal_turn_axes,
 };
 use crate::ovg_seed::{PortOwner, RouteScan, point_key, slingshot::Orientation};
@@ -73,7 +73,7 @@ pub(crate) struct WeightedRouter<'a> {
 
 #[derive(Default)]
 pub(crate) struct WeightedState {
-    scratch: SearchScratch,
+    scratch: RouterSearchScratch,
     fixed_overlaps: Option<HashSet<usize>>,
     node_labels: Option<NodeLabelBoxes>,
 }
@@ -105,7 +105,8 @@ impl WeightedRouter<'_> {
         {
             return Err(Error::InvalidGraph);
         }
-        state.scratch.prepare(self.ovg.active.len(), work)?;
+        let scratch = state.scratch.get();
+        scratch.prepare(self.ovg.active.len(), work)?;
         let ends = RouteEndpoints::new(self, edge, owners, centers, columns, history, work)?;
         if state.fixed_overlaps.is_none() {
             state.fixed_overlaps = Some(fixed_overlaps(self, work)?);
@@ -130,10 +131,7 @@ impl WeightedRouter<'_> {
             node_label_count,
             node_labels: state.node_labels.as_mut(),
         };
-        let mut result =
-            state
-                .scratch
-                .walk_prepared(self.ovg, [from, to], &turns, work, &mut policy)?;
+        let mut result = scratch.walk_prepared(self.ovg, [from, to], &turns, work, &mut policy)?;
         if let Some(result) = &mut result {
             for vertex in &mut result.vertices {
                 *vertex = self.ovg.active[*vertex];

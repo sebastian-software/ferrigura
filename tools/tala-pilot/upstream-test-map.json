@@ -3169,6 +3169,10 @@
   "internal/routing/route_search_resource_test.go#TestRouteSearchRejectsBeforeEdgeSliceAllocation": [
     "ovg_seed::flat_search::flavors::tests::route_search_rejects_an_unaffordable_edge_inventory_before_allocation"
   ],
+  "internal/routing/route_search_scratch_test.go#TestRouteSearchScratchCleanAfterRelease": [
+    "layout_graph::source_views::route_stage::route_component::tests::routing_lifetime::source_weighted_scratch_release_matches_go",
+    "ovg_seed::search::tests::route_search_scratch_release_resets_native_state_and_first_search_charge"
+  ],
   "internal/routing/route_search_scratch_test.go#TestRouteSearchScratchReuseKeepsRoutes": [
     "ovg_seed::search::tests::reusing_weighted_search_scratch_preserves_routes_across_graph_sizes"
   ],
