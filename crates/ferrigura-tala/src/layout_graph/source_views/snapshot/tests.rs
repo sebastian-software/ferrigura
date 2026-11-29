@@ -506,6 +506,7 @@ fn source_geometry_snapshot_rolls_back_bodies_routes_and_policy_only() {
         let incident = arena.ordered_graph.edges[1].clone();
         arena.ordered_graph.nodes[7].incident_edges.push(1);
         let dimensions = arena.ordered_graph.nodes[7].width;
+        let origin = arena.node_state[7].top_left;
         arena.edge_columns.insert(0, [Some(2), None]);
         let mut guard = work(1000);
 
@@ -535,7 +536,7 @@ fn source_geometry_snapshot_rolls_back_bodies_routes_and_policy_only() {
         assert_eq!(arena.view(root).nodes, [0, 1]);
         assert_eq!(arena.view(root).nodes.as_ptr(), node_ref);
         assert_eq!(arena.view(root).cell_size, 333.0);
-        assert_eq!(arena.node_state[7].top_left, None);
+        assert_eq!(arena.node_state[7].top_left, origin);
         assert_eq!(arena.ordered_graph.nodes[7].width, dimensions);
         assert_eq!(arena.cluster_records[0].desired_arrangement, None);
         assert_eq!(arena.cluster_records[0].padding, 0.0);

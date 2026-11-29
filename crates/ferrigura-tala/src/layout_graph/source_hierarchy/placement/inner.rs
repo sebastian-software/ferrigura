@@ -213,3 +213,53 @@ fn translate(arena: &mut GraphArena, node: usize, dx: f64, dy: f64) -> Result<()
     point.y += dy;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout_graph::source_hierarchy::tests::authored_hierarchy_fixture;
+
+    #[test]
+    fn loop_rank_clearance_moves_following_blocks_together() {
+        let mut arena = authored_hierarchy_fixture(
+            &[
+                (1, 60.0, 60.0),
+                (2, 60.0, 60.0),
+                (3, 10.0, 10.0),
+                (4, 60.0, 60.0),
+            ],
+            &[],
+            &[(1, 0), (2, 1), (3, 1), (4, 2)],
+        );
+        let view = arena.root();
+        arena.node_state[1].is_container = true;
+        arena.ordered_graph.nodes[2].parent = Some(1);
+        arena.containers_mut(view).insert(Some(1), vec![2]);
+        for (node, (x, y)) in [(0.0, 0.0), (0.0, 70.0), (15.0, 85.0), (0.0, 190.0)]
+            .into_iter()
+            .enumerate()
+        {
+            arena.node_state[node].top_left = Some(Point { x, y });
+        }
+        arena.node_state[1].loop_offsets = Some([0.0, 55.0, 0.0, 0.0]);
+        let mut graph = PlacementGraph::default();
+        for (level, node) in [0, 1, 3].into_iter().enumerate() {
+            let slot = graph.insert(Body::Node(node), level);
+            graph.levels.insert(level, vec![slot]);
+        }
+
+        let mut work = WorkGuard::new(Cancellation::None, "test loop clearance", 1000).unwrap();
+        graph
+            .clear_loop_ranks(&mut arena, view, Some(Direction::Bottom), &mut work)
+            .unwrap();
+        let y = |node: usize| arena.node_state[node].top_left.unwrap().y;
+        assert_eq!(y(1) - 55.0, 60.0 + rows::MIN_PORT_CLEARANCE);
+        assert_eq!(y(2) - y(1), 15.0);
+        assert_eq!(y(3) - y(1), 120.0);
+        let mut work = WorkGuard::new(Cancellation::None, "test loop clearance", 1).unwrap();
+        assert_eq!(
+            graph.clear_loop_ranks(&mut arena, view, Some(Direction::Bottom), &mut work),
+            Err(Error::WorkLimit)
+        );
+    }
+}

@@ -369,3 +369,114 @@ fn source_hierarchy_inner_transactions_match_go_geometry_work_and_rng() {
         );
     }
 }
+
+pub(super) fn authored_hierarchy_fixture(
+    bodies: &[(i64, f64, f64)],
+    links: &[[i64; 2]],
+    hierarchy: &[(i64, usize)],
+) -> crate::layout_graph::source_views::GraphArena {
+    use serde_json::{Value, json};
+
+    let nodes: Vec<Value> = bodies
+        .iter()
+        .map(|&(id, width, height)| {
+            json!({
+                "id": id, "width": width, "height": height, "fixed": false,
+                "active": true, "ownsGraph": true, "nears": [], "table": false,
+                "forceHierarchy": false, "isContainer": false
+            })
+        })
+        .collect();
+    let roots: Vec<_> = bodies.iter().map(|body| body.0).collect();
+    let edges: Vec<_> = links
+        .iter()
+        .enumerate()
+        .map(|(i, &[from, to])| {
+            json!({
+                "id": 100 + i, "from": from, "to": to, "arrows": ["", "triangle"]
+            })
+        })
+        .collect();
+    super::proof::fixture(
+        serde_json::from_value(json!({
+            "graph": {
+                "nodes": nodes, "edges": edges, "containers": [[null, roots]],
+                "sequences": [], "rootHierarchy": false, "extractOnly": false
+            },
+            "memberships": if hierarchy.is_empty() { Vec::new() } else { vec![hierarchy] }
+        }))
+        .unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn places_source_levels_with_aligned_centers_and_spacing() {
+    use super::{Discovery, PlacementOptions, candidates, place_nodes_in_hierarchy};
+    use crate::go_rand::GoRand;
+    use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkGuard};
+
+    let mut arena = authored_hierarchy_fixture(
+        &[
+            (1, 89.0, 100.0),
+            (2, 43.0, 87.0),
+            (3, 91.0, 67.0),
+            (4, 101.0, 101.0),
+            (5, 54.0, 43.0),
+        ],
+        &[[1, 2], [2, 3], [1, 4], [2, 5]],
+        &[],
+    );
+    let view = arena.root();
+    arena.compute_cell_size(view);
+    let candidates = candidates(&arena, view);
+    Discovery::default()
+        .assign(&mut arena, view, None, &candidates, Cancellation::None)
+        .unwrap();
+    let hierarchy = arena.node_state[0].hierarchy.unwrap();
+    let levels = &arena.hierarchy_records[hierarchy.0].levels;
+    assert_eq!(
+        levels
+            .iter()
+            .map(|(&node, &level)| (node, level))
+            .collect::<std::collections::BTreeMap<_, _>>(),
+        [(0, 0), (1, 1), (2, 2), (3, 1), (4, 2)].into()
+    );
+    let mut random = GoRand::new(0);
+    let mut work = WorkGuard::new(
+        Cancellation::None,
+        "PlaceHierarchiesTransactions",
+        MAX_ENGINE_WORK_UNITS,
+    )
+    .unwrap();
+    place_nodes_in_hierarchy(
+        &mut arena,
+        view,
+        &mut random,
+        Cancellation::None,
+        &mut work,
+        PlacementOptions::default(),
+    )
+    .unwrap();
+
+    const PARENT_SPACING: f64 = 300.0;
+    let y = |node: usize| arena.node_state[node].top_left.unwrap().y;
+    let height = |node: usize| arena.ordered_graph.nodes[node].height;
+    let center = |node| y(node) + height(node) / 2.0;
+    let rows = [&[0][..], &[1, 3], &[2, 4]];
+    for row in rows {
+        for pair in row.windows(2) {
+            assert_eq!(center(pair[0]), center(pair[1]));
+        }
+    }
+    for pair in rows.windows(2) {
+        let bottom = pair[0]
+            .iter()
+            .map(|&node| (y(node) + height(node)).round())
+            .fold(f64::NEG_INFINITY, f64::max);
+        for &node in pair[1] {
+            assert!(y(node) - bottom <= PARENT_SPACING);
+        }
+        assert!(y(pair[1][0]) > y(pair[0][0]));
+    }
+}
