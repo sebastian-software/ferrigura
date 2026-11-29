@@ -18,6 +18,7 @@ pub(super) use candidate_motion::OptimizerCandidateMovement;
 mod neighbors;
 mod proof;
 pub(super) mod sized_median;
+pub(super) mod sized_move;
 mod sizing;
 pub(super) mod spatial_index;
 pub use proof::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};
@@ -305,7 +306,7 @@ impl GraphArena {
         origin.y += delta.y;
     }
 
-    fn optimizer_descendants(
+    pub(in crate::layout_graph::source_views) fn optimizer_descendants(
         &self,
         node: usize,
         work: &mut OptimizationWorkGuard<'_>,

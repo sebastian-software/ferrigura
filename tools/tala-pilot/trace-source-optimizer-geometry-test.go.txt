@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand"
 	"slices"
 	"strconv"
@@ -30,22 +31,25 @@ func (c *pilotGeometryContext) Err() error {
 
 func TestPilotSourceOptimizerGeometry(t *testing.T) {
 	type query struct {
-		Operation    string      `json:"operation"`
-		Node         int         `json:"node"`
-		Point        [2]float64  `json:"point"`
-		IncludeSizes bool        `json:"includeSizes"`
-		Container    *int        `json:"container"`
-		Abductions   int         `json:"abductions"`
-		Abduct       []int       `json:"abduct,omitempty"`
-		Seed         int64       `json:"seed,omitempty"`
-		Temperature  float64     `json:"temperature"`
-		Replacements [][2]any    `json:"replacements,omitempty"`
-		Exclude      []int       `json:"exclude,omitempty"`
-		Floor        *[2]float64 `json:"floor,omitempty"`
-		MinimizeSelf bool        `json:"minimizeSelf"`
-		Checked      bool        `json:"checked"`
-		Distance     int         `json:"distance"`
-		Herd         bool        `json:"herd"`
+		Operation    string       `json:"operation"`
+		Node         int          `json:"node"`
+		Point        [2]float64   `json:"point"`
+		IncludeSizes bool         `json:"includeSizes"`
+		Container    *int         `json:"container"`
+		Abductions   int          `json:"abductions"`
+		Abduct       []int        `json:"abduct,omitempty"`
+		Seed         int64        `json:"seed,omitempty"`
+		Temperature  float64      `json:"temperature"`
+		Replacements [][2]any     `json:"replacements,omitempty"`
+		Exclude      []int        `json:"exclude,omitempty"`
+		Floor        *[2]float64  `json:"floor,omitempty"`
+		MinimizeSelf bool         `json:"minimizeSelf"`
+		Checked      bool         `json:"checked"`
+		Distance     int          `json:"distance"`
+		Herd         bool         `json:"herd"`
+		Positions    [][2]float64 `json:"points,omitempty"`
+		Obstacles    [][4]float64 `json:"obstacles,omitempty"`
+		Improve      bool         `json:"improve"`
 	}
 	type configuration struct {
 		name     string
@@ -122,6 +126,33 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 					value, err = spatial.indexedDoesOverlap(node, geo.NewPoint(q.Point[0], q.Point[1]), excluded, work)
 				case "indexedCanMove":
 					value, err = spatial.indexedCanMove(node, geo.NewPoint(q.Point[0], q.Point[1]), work)
+				case "sizedMove":
+					spatial.fixedOrigin = nil
+					if q.Floor != nil {
+						spatial.fixedOrigin = geo.NewPoint(q.Floor[0], q.Floor[1])
+					}
+					points := make([]geo.Point, 0, len(q.Positions))
+					for _, point := range q.Positions {
+						points = append(points, geo.Point{X: point[0], Y: point[1]})
+					}
+					spatial.obstacles = spatial.obstacles[:0]
+					for _, rect := range q.Obstacles {
+						spatial.obstacles = append(spatial.obstacles, geo.Box{TopLeft: geo.NewPoint(rect[0], rect[1]), Width: rect[2], Height: rect[3]})
+					}
+					var moved bool
+					moved, err = spatial.moveNodeToBestGuarded(ctx, node, points, q.Improve, work)
+					if err == nil {
+						var retained any
+						if spatial.current.level != optimizerScoredNothing {
+							var full any
+							if spatial.current.level == optimizerScoredAll {
+								full = [2]float64{spatial.current.columnCrossing, spatial.current.symmetry}
+							}
+							retained = map[string]any{"location": map[string]float64{"x": math.Float64frombits(spatial.current.x), "y": math.Float64frombits(spatial.current.y)},
+								"edgeLength": spatial.current.edgeLength, "full": full}
+						}
+						value = map[string]any{"moved": moved, "exact": spatial.moveExact, "retained": retained}
+					}
 				case "sizedPoints":
 					if q.Herd {
 						node.HerdAssignment = &layoutgraph.HerdAssignment{}
@@ -261,7 +292,7 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 				failure = "cancelled"
 			case strings.Contains(err.Error(), "found a node without a graph"):
 				failure = "invalid"
-			case strings.Contains(err.Error(), "could not find closest unoccupied distance"):
+			case strings.Contains(err.Error(), "could not find closest unoccupied distance") || strings.Contains(err.Error(), "could not find any placement"):
 				failure = "unsupported"
 			case strings.Contains(err.Error(), "exceeds limit"):
 				failure = "limit"
@@ -550,6 +581,36 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 	halfCell.CellSize = 12.5
 	run(configuration{name: "sized-candidate-positive-fractional-cell", graph: halfCell, limit: full,
 		queries: []query{{Operation: "sizedPoints", Node: 0, Point: [2]float64{24, 63}, Distance: 1, MinimizeSelf: true}}})
+
+	sweep := func() *layoutgraph.Graph {
+		g := newGraph([2]float64{0, 0}, [2]float64{200, 0}, [2]float64{400, 100})
+		g.CellSize = 100
+		for _, node := range g.Nodes {
+			node.Width, node.Height = 50, 50
+		}
+		g.Connect(g.Nodes[0], g.Nodes[1])
+		g.Connect(g.Nodes[1], g.Nodes[2])
+		return g
+	}
+	for _, trial := range []struct {
+		name    string
+		limit   uint64
+		cancel  int
+		improve bool
+	}{
+		{"moved", full, 0, false}, {"must-improve", full, 0, true}, {"candidate-budget", 35, 0, true}, {"score-cancel", full, 9, false}, {"perform-work", full, 25, false},
+	} {
+		run(configuration{name: "source-sized-sweep-" + trial.name, graph: sweep(), limit: trial.limit, cancelAt: trial.cancel,
+			queries: []query{{Operation: "buildSpatial"}, {Operation: "sizedMove", Node: 0, Improve: trial.improve,
+				Positions: [][2]float64{{200, 0}, {300, 100}, {200, 130}, {0, 0}, {-100, 0}, {500, 100}},
+				Floor:     &[2]float64{-150, -150}, Obstacles: [][4]float64{{-60, -60, 10000, 10000}, {300, 100, 68, 60}}}}})
+	}
+	g := sweep()
+	run(configuration{name: "source-sized-sweep-retains-original-cost", graph: g, limit: full,
+		queries: []query{{Operation: "buildSpatial"}, {Operation: "sizedMove", Node: 0, Improve: true, Positions: [][2]float64{{0, 0}, {-100, 0}}}}})
+	g = sweep()
+	run(configuration{name: "source-sized-sweep-legacy-no-move", graph: g, limit: full,
+		queries: []query{{Operation: "sizedMove", Node: 0, Improve: false, Positions: [][2]float64{{200, 0}}}}})
 
 }
 

@@ -25,7 +25,7 @@ impl OptimizerSpatialIndex {
             .node_state
             .get(input.node)
             .ok_or(Error::InvalidGraph)?;
-        let owner = state.graph.ok_or(Error::InvalidGraph)?;
+        state.graph.ok_or(Error::InvalidGraph)?;
         if state.top_left.is_none() {
             return Err(Error::InvalidGraph.into());
         }
@@ -39,17 +39,7 @@ impl OptimizerSpatialIndex {
         {
             return Err(Error::WorkLimit.into());
         }
-        if self.view == Some(input.view)
-            && owner == input.view
-            && self.node_count == arena.view(input.view).nodes.len()
-            && self.occupancy_usable
-            && !self.spatial_usable
-            && arena
-                .view(input.view)
-                .nodes
-                .iter()
-                .all(|&node| node < arena.node_state.len())
-        {
+        if self.counted_for(arena, input.view, input.node) {
             let mark = checked.as_ref().map_or(0, |set| set.len());
             let mut counted = OptimizationWorkGuard::uncancellable(work.location(), u64::MAX);
             let original_polls = self.polls;

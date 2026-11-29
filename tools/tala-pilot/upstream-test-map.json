@@ -1679,6 +1679,9 @@
   "internal/placement/sized_optimizer_test.go#TestSizedOptimizerGetPlacementPoints": [
     "sizeless::sized_candidates::tests::sized_placement_candidates_land_on_the_grid"
   ],
+  "internal/placement/sized_optimizer_test.go#TestMoveNodeToBest": [
+    "layout_graph::source_views::optimizer_geometry::sized_move::tests::source_sized_sweep_moves_to_the_best_unoccupied_candidate"
+  ],
   "internal/placement/sized_optimizer_test.go#TestSizedOptimizerDoesNotTruncateLargeParallelEdgeRequirements": [
     "layout_graph::source_views::optimizer_geometry::tests::sized_optimizer_preserves_large_parallel_edge_requirements"
   ],

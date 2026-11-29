@@ -50,6 +50,37 @@ impl OptimizerSpatialIndex {
         self.polls = 0;
     }
 
+    pub(super) fn counted_for(&self, arena: &GraphArena, view: ViewId, node: usize) -> bool {
+        self.view == Some(view)
+            && arena.node_state[node].graph == Some(view)
+            && self.node_count == arena.view(view).nodes.len()
+            && self.occupancy_usable
+            && !self.spatial_usable
+            && arena
+                .view(view)
+                .nodes
+                .iter()
+                .all(|&node| node < arena.node_state.len())
+    }
+
+    pub(super) fn count_movement_check(
+        &mut self,
+        arena: &GraphArena,
+        view: ViewId,
+        node: usize,
+        point: Point,
+        location: &'static str,
+    ) -> Option<(bool, u64)> {
+        if !finite(point) {
+            return None;
+        }
+        let mut counted = OptimizationWorkGuard::uncancellable(location, u64::MAX);
+        let old_polls = self.polls;
+        let outcome = self.can_move(arena, view, node, point, &mut counted);
+        self.polls = old_polls;
+        outcome.ok().map(|allowed| (allowed, counted.used()))
+    }
+
     pub(crate) fn rebuild(
         &mut self,
         arena: &GraphArena,

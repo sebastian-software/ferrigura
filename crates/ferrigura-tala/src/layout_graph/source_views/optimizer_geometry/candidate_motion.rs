@@ -88,6 +88,15 @@ impl OptimizerCandidateMovement {
         Ok(())
     }
 
+    pub(super) fn exact(&self, arena: &GraphArena) -> bool {
+        let bits = |point: Point| [point.x.to_bits(), point.y.to_bits()];
+        self.positions.iter().all(|position| {
+            let state = &arena.node_state[position.node];
+            state.position_identity == position.identity
+                && state.top_left.map(bits) == position.origin.map(bits)
+        })
+    }
+
     pub(in crate::layout_graph::source_views) fn restore(&self, arena: &mut GraphArena) {
         for &position in &self.positions {
             position.restore(arena);

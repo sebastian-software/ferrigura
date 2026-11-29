@@ -31,6 +31,15 @@ pub struct OptimizerGeometryScenario {
     rename_all_fields = "camelCase"
 )]
 enum Query {
+    SizedMove {
+        node: usize,
+        #[serde(default)]
+        floor: Option<Point>,
+        points: Vec<Point>,
+        #[serde(default)]
+        obstacles: Vec<[f64; 4]>,
+        improve: bool,
+    },
     SizedPoints {
         node: usize,
         point: Point,
@@ -106,6 +115,11 @@ enum Query {
 enum ResultValue {
     Boolean(bool),
     Admission(Vec<bool>),
+    SizedMove {
+        moved: bool,
+        exact: bool,
+        retained: Option<RetainedMoveScore>,
+    },
     Points(Vec<[f64; 2]>),
     Nearest {
         distance: i32,
@@ -124,6 +138,14 @@ enum ResultValue {
     },
     Origin(Point),
     None,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RetainedMoveScore {
+    location: Point,
+    edge_length: f64,
+    full: Option<[f64; 2]>,
 }
 
 #[derive(Serialize)]
@@ -167,12 +189,57 @@ pub fn optimizer_geometry_checkpoint(
     spatial.start_pass(cancellation);
     let mut checked_offsets = crate::sizeless::CheckedOffsets::default();
     let mut candidate_scratch = super::candidates::SizedCandidatesScratch::default();
+    let mut movement = super::sized_move::SizedMoveScratch::default();
     let result = (|| {
         let mut work =
             OptimizationWorkGuard::new(cancellation, "OptimizerGeometryProbe", input.limit)
                 .map_err(OptimizationError::into_layout_error)?;
         for query in input.queries {
             let answer = match query {
+                Query::SizedMove {
+                    node,
+                    floor,
+                    points,
+                    obstacles,
+                    improve,
+                } => {
+                    let obstacles: Vec<_> = obstacles
+                        .into_iter()
+                        .map(|[x, y, width, height]| crate::quality::Box {
+                            x,
+                            y,
+                            width,
+                            height,
+                        })
+                        .collect();
+                    movement
+                        .move_best(
+                            &mut arena,
+                            &mut spatial,
+                            super::sized_move::SizedMoveRequest {
+                                view,
+                                node,
+                                abductions: None,
+                                obstacles: &obstacles,
+                                fixed_origin: floor,
+                                must_improve: improve,
+                            },
+                            &points,
+                            cancellation,
+                            &mut work,
+                        )
+                        .map(|outcome| ResultValue::SizedMove {
+                            moved: outcome.moved,
+                            exact: outcome.exact,
+                            retained: outcome.current_score.map(|score| RetainedMoveScore {
+                                location: score.location,
+                                edge_length: score.edge_length,
+                                full: score.full,
+                            }),
+                        })
+                        .map_err(super::GuardedOptimizerError::into_layout_error)
+                }
+
                 Query::SizedPoints {
                     node,
                     point,

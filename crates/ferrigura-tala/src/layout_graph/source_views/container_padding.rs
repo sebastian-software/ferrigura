@@ -10,7 +10,7 @@ use crate::layout_graph::{
 use crate::ovg_seed::D2ShapeKind;
 use crate::quality::Box;
 
-const CONTAINER_PADDING: f64 = 60.0;
+pub(super) const CONTAINER_PADDING: f64 = 60.0;
 const ICON_PADDING: f64 = MAX_ICON_SIZE + 2.0 * LABEL_PADDING;
 
 const LEFT: usize = 0;

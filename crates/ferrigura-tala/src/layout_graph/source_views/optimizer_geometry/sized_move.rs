@@ -1,0 +1,409 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/placement/optimizer_move.go.
+
+use std::cmp::Ordering;
+
+use super::{spatial_index::OptimizerSpatialIndex, *};
+use crate::layout_graph::source_views::{
+    SourceEdgeAbduction, cluster_optimization::source_mul_add,
+    container_padding::CONTAINER_PADDING, scoring::SourceEdgeLengthOptions,
+};
+use crate::limits::{Cancellation, WorkErrorKind};
+use crate::quality::Box;
+use crate::sizeless::precision_compare;
+
+#[derive(Clone, Copy)]
+pub(crate) struct SizedMoveRequest<'a> {
+    pub(crate) view: ViewId,
+    pub(crate) node: usize,
+    pub(crate) abductions: Option<&'a [SourceEdgeAbduction]>,
+    pub(crate) obstacles: &'a [Box],
+    pub(crate) fixed_origin: Option<Point>,
+    pub(crate) must_improve: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct CurrentSizedScore {
+    pub(crate) location: Point,
+    pub(crate) edge_length: f64,
+    pub(crate) full: Option<[f64; 2]>,
+}
+
+pub(crate) struct SizedMoveOutcome {
+    pub(crate) moved: bool,
+    pub(crate) exact: bool,
+    pub(crate) current_score: Option<CurrentSizedScore>,
+}
+
+#[derive(Default)]
+pub(crate) struct SizedMoveScratch {
+    movement: OptimizerCandidateMovement,
+}
+
+impl SizedMoveScratch {
+    pub(crate) fn move_best(
+        &mut self,
+        arena: &mut GraphArena,
+        index: &mut OptimizerSpatialIndex,
+        input: SizedMoveRequest<'_>,
+        points: &[Point],
+        cancellation: Cancellation<'_>,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<SizedMoveOutcome, GuardedOptimizerError> {
+        let state = arena
+            .node_state
+            .get(input.node)
+            .ok_or(Error::InvalidGraph)?;
+        let original = state.top_left.ok_or(Error::InvalidGraph)?;
+        let moves_descendants = state.is_container
+            || state.is_cluster_vessel
+            || arena.sequences(input.view).contains_key(&input.node);
+        let mut counted = index.counted_for(arena, input.view, input.node);
+        if counted && moves_descendants {
+            let mut unchecked = OptimizationWorkGuard::uncancellable("descendant scan", u64::MAX);
+            let other = arena.optimizer_descendants(input.node, &mut unchecked);
+            counted = other.is_ok_and(|descendants| {
+                descendants
+                    .iter()
+                    .all(|node| !arena.view(input.view).nodes.contains(node))
+            });
+        }
+        let leaf = counted && !moves_descendants;
+        let mut sweep = Sweep {
+            arena,
+            index,
+            input,
+            original,
+            points,
+            counted,
+            pending: 0,
+            segment: 0,
+        };
+        let mut current = None;
+        let mut least = f64::INFINITY;
+        let symmetry_cost = sweep.arena.view(input.view).cell_size
+            * sweep.arena.ordered_graph.nodes[input.node]
+                .incident_edges
+                .len() as f64;
+        if input.must_improve {
+            let baseline = sweep.edge_length(cancellation, work)?;
+            let extra = sweep.score_geometry(cancellation)?;
+            if leaf {
+                current = Some(CurrentSizedScore {
+                    location: original,
+                    edge_length: baseline,
+                    full: Some(extra),
+                });
+            }
+            least = total_score(baseline, extra, symmetry_cost);
+        }
+        self.movement.capture(sweep.arena, input.node, work)?;
+        let action = catch_unwind(AssertUnwindSafe(|| {
+            let mut best = original;
+            for (position, &point) in points.iter().enumerate() {
+                if !sweep.can_place(position, work)? {
+                    continue;
+                }
+                sweep.flush(position, true, work)?;
+                self.movement.move_abs(sweep.arena, point, work)?;
+                let edge_length = sweep.edge_length(cancellation, work)?;
+                let at_original = point == original;
+                if least != f64::INFINITY
+                    && precision_compare(edge_length - symmetry_cost, least) == Ordering::Greater
+                {
+                    if leaf && at_original && current.is_none() {
+                        current = Some(CurrentSizedScore {
+                            location: sweep.position()?,
+                            edge_length,
+                            full: None,
+                        });
+                    }
+                    continue;
+                }
+                let extra = sweep.score_geometry(cancellation)?;
+                if leaf && at_original && current.is_none_or(|value| value.full.is_none()) {
+                    current = Some(CurrentSizedScore {
+                        location: sweep.position()?,
+                        edge_length,
+                        full: Some(extra),
+                    });
+                }
+                let score = total_score(edge_length, extra, symmetry_cost);
+                let score = sweep.with_obstacles(score, work)?;
+                match precision_compare(score, least) {
+                    Ordering::Less => {
+                        least = score;
+                        best = point;
+                    }
+                    Ordering::Equal if at_original => {
+                        least = score;
+                        best = point;
+                    }
+                    _ => {}
+                }
+            }
+            sweep.flush(points.len().saturating_sub(1), true, work)?;
+            if let Some(reason) = cancellation.reason() {
+                return Err(WorkError {
+                    location: "EdgeLength",
+                    kind: WorkErrorKind::Cancelled(reason),
+                }
+                .into());
+            }
+            if least == f64::INFINITY {
+                return Err(Error::UnsupportedGraph.into());
+            }
+            self.movement.move_abs(sweep.arena, best, work)?;
+            let moved = sweep.position()? != original;
+            Ok(SizedMoveOutcome {
+                moved,
+                exact: self.movement.exact(sweep.arena),
+                current_score: if moved { None } else { current },
+            })
+        }));
+        if !matches!(action, Ok(Ok(_))) {
+            self.movement.restore(sweep.arena);
+        }
+        match action {
+            Ok(result) => result,
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+}
+
+struct Sweep<'a, 'b> {
+    arena: &'a mut GraphArena,
+    index: &'a mut OptimizerSpatialIndex,
+    input: SizedMoveRequest<'b>,
+    original: Point,
+    points: &'b [Point],
+    counted: bool,
+    pending: u64,
+    segment: usize,
+}
+
+impl Sweep<'_, '_> {
+    fn position(&self) -> Result<Point, Error> {
+        self.arena.node_state[self.input.node]
+            .top_left
+            .ok_or(Error::InvalidGraph)
+    }
+
+    fn can_place(
+        &mut self,
+        index: usize,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<bool, GuardedOptimizerError> {
+        let point = self.points[index];
+        if self.counted {
+            self.pending += 1;
+        } else {
+            work.step()?;
+        }
+        if self.below_floor(point) {
+            return Ok(false);
+        }
+        if point == self.original {
+            return Ok(true);
+        }
+        if self.counted {
+            if let Some((allowed, units)) = self.index.count_movement_check(
+                self.arena,
+                self.input.view,
+                self.input.node,
+                point,
+                work.location(),
+            ) {
+                self.pending += units;
+                return Ok(allowed);
+            }
+            self.flush(index, false, work)?;
+        }
+        self.index
+            .can_move(self.arena, self.input.view, self.input.node, point, work)
+    }
+
+    fn below_floor(&self, point: Point) -> bool {
+        self.input
+            .fixed_origin
+            .is_some_and(|floor| point.x < floor.x || point.y < floor.y)
+    }
+
+    fn flush(
+        &mut self,
+        end: usize,
+        last_checked: bool,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<(), GuardedOptimizerError> {
+        let units = std::mem::take(&mut self.pending);
+        if units == 0 {
+            return Ok(());
+        }
+        let start = std::mem::replace(&mut self.segment, end + 1);
+        match work.add(units) {
+            Ok(()) => return Ok(()),
+            Err(error)
+                if matches!(
+                    error.kind,
+                    OptimizationErrorKind::Limit(_) | OptimizationErrorKind::ArithmeticOverflow
+                ) => {}
+            Err(error) => return Err(error.into()),
+        }
+        for index in start..=end {
+            work.step()?;
+            if index == end && !last_checked {
+                break;
+            }
+            let point = self.points[index];
+            if point != self.original && !self.below_floor(point) {
+                self.index
+                    .can_move(self.arena, self.input.view, self.input.node, point, work)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn edge_length(
+        &mut self,
+        cancellation: Cancellation<'_>,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<f64, GuardedOptimizerError> {
+        let node = self.input.node;
+        let abductions = self.input.abductions;
+        self.arena.charge_optimizer_scoring(
+            node,
+            abductions.map_or(0, <[SourceEdgeAbduction]>::len),
+            true,
+            work,
+        )?;
+        Ok(self.arena.source_node_edge_length(
+            node,
+            SourceEdgeLengthOptions {
+                abductions,
+                ..SourceEdgeLengthOptions::POSITIONED
+            },
+            cancellation,
+        )?)
+    }
+
+    fn score_geometry(
+        &mut self,
+        cancellation: Cancellation<'_>,
+    ) -> Result<[f64; 2], GuardedOptimizerError> {
+        let node = self.input.node;
+        let abductions = self.input.abductions;
+        let columns = self
+            .arena
+            .source_column_crossing_cost(node, abductions, cancellation)?;
+        let symmetry = self
+            .arena
+            .source_node_symmetry(node, abductions, cancellation)?;
+        Ok([columns, symmetry])
+    }
+
+    fn with_obstacles(
+        &mut self,
+        mut score: f64,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<f64, GuardedOptimizerError> {
+        let Some(rect) = self.arena.node_box(self.input.node)? else {
+            return Err(Error::InvalidGraph.into());
+        };
+        for &obstacle in self.input.obstacles {
+            work.step()?;
+            if obstacle.x == -CONTAINER_PADDING && obstacle.y == -CONTAINER_PADDING {
+                continue;
+            }
+            if rect.x < obstacle.right()
+                && rect.right() > obstacle.x
+                && rect.y < obstacle.bottom()
+                && rect.bottom() > obstacle.y
+            {
+                score += 3.0 * self.arena.source_turn_cost(self.input.view);
+            }
+        }
+        Ok(score)
+    }
+}
+
+fn total_score(edge_length: f64, [columns, symmetry]: [f64; 2], symmetry_cost: f64) -> f64 {
+    source_mul_add(-symmetry, symmetry_cost, edge_length + columns)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout_graph::source_views::tests::arena;
+    use crate::limits::MAX_OPTIMIZATION_WORK_UNITS;
+
+    #[test]
+    fn source_sized_sweep_moves_to_the_best_unoccupied_candidate() {
+        let mut graph = arena(5, &[[0, 4], [1, 4], [2, 4], [3, 4]]);
+        for (slot, [x, y]) in [
+            [100.0, 0.0],
+            [0.0, 100.0],
+            [200.0, 100.0],
+            [100.0, 200.0],
+            [0.0, 0.0],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            graph.ordered_graph.nodes[slot].width = 50.0;
+            graph.ordered_graph.nodes[slot].height = 50.0;
+            graph.node_state[slot].top_left = Some(Point { x, y });
+        }
+        let view = graph.root();
+        graph.compute_cell_size(view);
+        let mut scratch = SizedMoveScratch::default();
+        let mut index = OptimizerSpatialIndex::default();
+        let input = SizedMoveRequest {
+            view,
+            node: 4,
+            abductions: None,
+            obstacles: &[],
+            fixed_origin: None,
+            must_improve: false,
+        };
+        let mut work = OptimizationWorkGuard::new(
+            Cancellation::None,
+            "LocalOptimize",
+            MAX_OPTIMIZATION_WORK_UNITS,
+        )
+        .unwrap();
+        assert!(
+            !scratch
+                .move_best(
+                    &mut graph,
+                    &mut index,
+                    input,
+                    &[Point { x: 0.0, y: 0.0 }, Point { x: 100.0, y: 100.0 }],
+                    Cancellation::None,
+                    &mut work
+                )
+                .unwrap()
+                .moved
+        );
+        assert!(
+            scratch
+                .move_best(
+                    &mut graph,
+                    &mut index,
+                    input,
+                    &[
+                        Point { x: 300.0, y: 200.0 },
+                        Point { x: 400.0, y: 200.0 },
+                        Point { x: 350.0, y: 200.0 }
+                    ],
+                    Cancellation::None,
+                    &mut work
+                )
+                .unwrap()
+                .moved
+        );
+        assert_eq!(
+            graph.node_state[4].top_left,
+            Some(Point { x: 350.0, y: 200.0 })
+        );
+    }
+}
