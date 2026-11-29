@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/trees"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type ferriguraCaptionPath struct {
+	Edge int          `json:"edge"`
+	Path [][2]float64 `json:"path"`
+}
+
+type ferriguraTreeCaptionFixture struct {
+	Bodies     [][4]float64           `json:"bodies"`
+	Edges      [][2]int               `json:"edges"`
+	Captions   [][2]*[2]float64       `json:"captions"`
+	Reversed   []int                  `json:"reversed"`
+	Containers []int                  `json:"containers"`
+	BodyLabels []int                  `json:"body_labels"`
+	Parents    [][2]int               `json:"parents"`
+	Counts     [][2]int               `json:"counts"`
+	Active     []int                  `json:"active"`
+	Nearby     []int                  `json:"nearby"`
+	Ready      []ferriguraCaptionPath `json:"ready"`
+	Selected   []ferriguraCaptionPath `json:"selected"`
+	Limit      uint64                 `json:"limit"`
+}
+
+func ferriguraCaptionPrint(t *testing.T, prefix string, value any) {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(prefix + string(encoded))
+}
+
+func (fixture ferriguraTreeCaptionFixture) observe(t *testing.T, name string) bool {
+	t.Helper()
+	graph := layoutgraph.NewGraph()
+	var bodies []*layoutgraph.Node
+	for slot, body := range fixture.Bodies {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(slot+1), body[2], body[3])
+		node.TopLeft = geo.NewPoint(body[0], body[1])
+		graph.AddNodeUnchecked(node)
+		bodies = append(bodies, node)
+	}
+	for _, parent := range fixture.Containers {
+		// The guard uses the source's container flag even if the body is in nearby.
+		graph.AddNodeToContainer(bodies[parent], bodies[len(bodies)-1])
+	}
+	edges := make([]*layoutgraph.Edge, 0, len(fixture.Edges))
+	for slot, ends := range fixture.Edges {
+		edge := graph.Connect(bodies[ends[0]], bodies[ends[1]])
+		edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+		edge.ReversedForLayout = slices.Contains(fixture.Reversed, slot)
+		if slices.Contains(fixture.BodyLabels, slot) {
+			edge.Label = &layoutgraph.Label{Width: 15, Height: 8, Text: "edge"}
+		}
+		labels := [2]**layoutgraph.Label{&edge.SourceArrowheadLabel, &edge.TargetArrowheadLabel}
+		for end, size := range fixture.Captions[slot] {
+			if size != nil {
+				*labels[end] = &layoutgraph.Label{Width: size[0], Height: size[1], Text: "Caption"}
+			}
+		}
+		edges = append(edges, edge)
+	}
+	parents := make(map[*layoutgraph.Edge]*layoutgraph.Node)
+	for _, pair := range fixture.Parents {
+		parents[edges[pair[0]]] = bodies[pair[1]]
+	}
+	counts := make(map[*layoutgraph.Node]int)
+	for _, pair := range fixture.Counts {
+		counts[bodies[pair[0]]] = pair[1]
+	}
+	makeRoutes := func(paths []ferriguraCaptionPath) []*Route {
+		routes := make([]*Route, 0, len(paths))
+		for _, path := range paths {
+			route := &Route{GEdge: edges[path.Edge]}
+			for _, point := range path.Path {
+				route.OVGNodes = append(route.OVGNodes, NewOVGNode(geo.NewPoint(point[0], point[1])))
+			}
+			routes = append(routes, route)
+		}
+		return routes
+	}
+	makeNodes := func(slots []int) []*layoutgraph.Node {
+		var nodes []*layoutgraph.Node
+		for _, slot := range slots {
+			nodes = append(nodes, bodies[slot])
+		}
+		return nodes
+	}
+	ready, selected := makeRoutes(fixture.Ready), makeRoutes(fixture.Selected)
+	nodes, nearby := makeNodes(fixture.Active), makeNodes(fixture.Nearby)
+	ctx := context.Background()
+	observe := func(action func(*routeSearchWorkGuard) (bool, error)) [3]any {
+		work, err := newRouteSearchWorkGuard(ctx, Default, fixture.Limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, err := action(work)
+		status := "ok"
+		if errors.Is(err, errRouteSearchWorkLimit) {
+			status = "limit"
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return [3]any{status, value, work.used}
+	}
+	clear := observe(func(work *routeSearchWorkGuard) (bool, error) {
+		return treeCaptionsClearNodes(ctx, selected, parents, counts, nodes, nearby, work)
+	})
+	hide := observe(func(work *routeSearchWorkGuard) (bool, error) {
+		return obscuresOpposingTreeCaptions(ctx, ready, selected, parents, counts, nodes, nearby, work)
+	})
+	ferriguraCaptionPrint(t, "TALA_SOURCE_TREE_CAPTION ", map[string]any{
+		"name": name, "input": fixture, "expected": [2][3]any{clear, hide},
+	})
+	return hide[1].(bool)
+}
+
+func TestFerriguraSourceTreeCaptionFallback(t *testing.T) {
+	base := ferriguraTreeCaptionFixture{
+		Bodies:     [][4]float64{{0, 0, 100, 100}, {250, 270, 40, 40}, {-150, 275, 40, 40}, {250, 430, 40, 40}, {35, 113, 30, 35}, {500, 500, 10, 10}},
+		Edges:      [][2]int{{0, 1}, {0, 2}, {0, 3}},
+		Reversed:   []int{1},
+		Containers: []int{}, BodyLabels: []int{},
+		Parents: [][2]int{{0, 0}, {1, 0}}, Counts: [][2]int{{0, 2}},
+		Active: []int{0, 1, 2, 3}, Nearby: []int{},
+		Limit: maxRouteSearchWorkUnits,
+		Ready: []ferriguraCaptionPath{
+			{0, [][2]float64{{50, 50}, {50, 100}, {50, 210}, {270, 210}, {270, 270}, {270, 290}}},
+			{1, [][2]float64{{50, 50}, {50, 100}, {50, 240}, {-130, 240}, {-130, 275}, {-130, 295}}},
+			{2, [][2]float64{{50, 50}, {50, 100}, {50, 250}, {270, 250}, {270, 430}, {270, 450}}},
+		},
+	}
+	var witness *ferriguraTreeCaptionFixture
+	for _, width := range []float64{32, 42, 60, 100} {
+		for _, x := range []float64{25, 30, 40} {
+			for _, y := range []float64{104, 115, 131, 150} {
+				for _, swap := range []bool{false, true} {
+					fixture := base
+					fixture.Captions = [][2]*[2]float64{{&[2]float64{width, 16}, nil}, {&[2]float64{width, 16}, nil}, {}}
+					right, left := 270., -130.
+					if swap {
+						right, left = left, right
+					}
+					fixture.Selected = []ferriguraCaptionPath{
+						{0, [][2]float64{{50, 50}, {x, 100}, {x, y}, {right, y}, {right, y + 20}}},
+						{1, [][2]float64{{50, 50}, {100 - x, 100}, {100 - x, y}, {left, y}, {left, y + 20}}},
+						base.Ready[2],
+					}
+					name := fmt.Sprintf("opposing width=%g x=%g y=%g swap=%v", width, x, y, swap)
+					if fixture.observe(t, name) && witness == nil {
+						witness = &fixture
+					}
+				}
+			}
+		}
+	}
+	if witness == nil {
+		t.Fatal("no clear shared trunk rejected an opposing caption trial")
+	}
+	for limit := uint64(0); limit < 36; limit++ {
+		fixture := *witness
+		fixture.Limit = limit
+		fixture.observe(t, fmt.Sprintf("caption budget %d", limit))
+	}
+	for _, scenario := range []string{"nearby body obstructs", "nearby container is ignored", "active body obstructs", "body label veto", "no reverse veto", "uncontested bypass", "far endpoint veto", "self ports on same side", "selected detour has too many bends"} {
+		fixture := *witness
+		switch scenario {
+		case "nearby body obstructs":
+			fixture.Nearby = []int{4}
+		case "nearby container is ignored":
+			fixture.Nearby, fixture.Containers = []int{4}, []int{4}
+		case "active body obstructs":
+			fixture.Active = []int{0, 1, 2, 3, 4}
+		case "body label veto":
+			fixture.BodyLabels = []int{0}
+		case "no reverse veto":
+			fixture.Reversed = []int{}
+		case "uncontested bypass":
+			fixture.Counts = [][2]int{{0, 1}}
+		case "far endpoint veto":
+			fixture.Captions = slices.Clone(fixture.Captions)
+			fixture.Captions[0][1] = &[2]float64{15, 8}
+		case "self ports on same side":
+			fixture.Selected = slices.Clone(fixture.Selected)
+			fixture.Selected[0].Path = slices.Clone(fixture.Selected[0].Path)
+			fixture.Selected[0].Path[1][0], fixture.Selected[0].Path[2][0] = 75, 75
+		case "selected detour has too many bends":
+			fixture.Selected = slices.Clone(fixture.Selected)
+			fixture.Selected[0] = fixture.Ready[0]
+		}
+		fixture.observe(t, scenario)
+	}
+}
+
+func TestFerriguraSourceAnnotatedTreeBudget(t *testing.T) {
+	ctx := withTestLogger(context.Background(), t)
+	g := layoutgraph.NewGraph()
+	hub := g.AddNode(layoutgraph.NewNode(1, 100, 100))
+	hub.TopLeft = geo.NewPoint(180, 0)
+	for i := range 3 {
+		leaf := g.AddNode(layoutgraph.NewNode(layoutgraph.EntityID(i+2), 80, 60))
+		leaf.TopLeft = geo.NewPoint(float64(i*180), 200)
+		e := g.Connect(hub, leaf)
+		e.ID = layoutgraph.EntityID(101 + i)
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		e.SourceArrowheadLabel = &layoutgraph.Label{Text: "Status", Width: 42, Height: 16}
+	}
+	for _, node := range g.Nodes {
+		g.AddNodeToContainer(nil, node)
+	}
+	if err := trees.Preprocess(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	if err := trees.Place(ctx, g, nil); err != nil {
+		t.Fatal(err)
+	}
+	stage, err := newRouteWorkGuard(ctx, "EdgeRouting", maxEdgeRoutingStageWorkUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := routeEdgesWithSearchWorkLimit(contextWithRouteAggregateWork(ctx, stage), g, nil, 5000); err != nil {
+		t.Fatal(err)
+	}
+	placements := make([]*geo.Point, 4)
+	for _, node := range g.Nodes {
+		placements[node.ID-1] = node.TopLeft
+	}
+	points := make([][]*geo.Point, 3)
+	for _, e := range g.Edges {
+		points[e.ID-101] = e.Points
+	}
+	ferriguraCaptionPrint(t, "TALA_SOURCE_ANNOTATED_TREE ", map[string]any{
+		"used": stage.used, "placements": placements, "points": points,
+	})
+}

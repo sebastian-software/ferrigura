@@ -1920,6 +1920,9 @@
     "ovg_seed::flat_search::port_swap::tests::swap_edge_ports",
     "layout_graph::source_views::route_stage::swap_ports::tests::source_swap_edge_ports"
   ],
+  "internal/routing/tree_routing_test.go#TestAnnotatedTreeKeepsReadyRoutesWhenAlternateSearchExhausts": [
+    "layout_graph::source_views::route_stage::route_component::tests::source_annotated_tree_keeps_ready_routes_when_alternates_exhaust"
+  ],
   "internal/routing/tree_routing_test.go#TestTreePathAlignment": [
     "layout_graph::source_views::route_stage::tree_lane::tests::source_ovg_tree_path_alignment_matches_pinned_go"
   ],

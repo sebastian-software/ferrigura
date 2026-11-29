@@ -173,9 +173,7 @@ impl GraphArena {
         vertices.push(target);
         let side = usize::from(path.child_is_source);
         let parent_annotation = self
-            .edge_endpoint_labels
-            .get(&path.edge)
-            .is_some_and(|headings| headings.size[side].is_some())
+            .tree_caption_present(path.edge, side)
             .then_some(path.parent);
         Ok(Some(SourceTreeRoute {
             node,

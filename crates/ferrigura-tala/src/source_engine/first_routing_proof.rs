@@ -88,8 +88,8 @@ impl RoutingSelection {
                 .map(|&slot| arena.ordered_graph.nodes[slot].id.to_string())
                 .collect(),
             edges: view.edges.iter().map(|&slot| edge_id(slot)).collect(),
-            flavor: selection.flavor.as_go_str(),
-            distance: Some(bits(selection.distance)),
+            flavor: selection.flavor.map_or("", |flavor| flavor.as_go_str()),
+            distance: selection.distance.map(bits),
             ports: selection
                 .ports
                 .into_iter()

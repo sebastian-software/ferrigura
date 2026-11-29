@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{coordinator,ovg_edge_router,graph_stage}.go.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use super::graph::{GraphRouteObservers, MAX_EDGE_ROUTING_WORK, SourceGraphRoute};
@@ -31,8 +32,8 @@ use crate::ovg_seed::{
 };
 
 pub(crate) struct ComponentRouteSelection {
-    pub(crate) flavor: SourceRouteFlavor,
-    pub(crate) distance: f64,
+    pub(crate) flavor: Option<SourceRouteFlavor>,
+    pub(crate) distance: Option<f64>,
     pub(crate) ports: Vec<(usize, [Point; 2])>,
 }
 
@@ -78,8 +79,12 @@ impl GraphArena {
                             arena.build_source_ovg(component, nearby, &mut ovg_work, aggregate)?;
                         route_component(
                             arena,
-                            component,
-                            ovg,
+                            ComponentRouting {
+                                view: component,
+                                nearby,
+                                ovg,
+                                search_limit: MAX_ROUTE_SEARCH_WORK,
+                            },
                             cancellation,
                             &mut ovg_work,
                             aggregate,
@@ -92,10 +97,21 @@ impl GraphArena {
     }
 }
 
+struct ComponentRouting<'a> {
+    view: ViewId,
+    nearby: &'a [usize],
+    ovg: SourceOvg,
+    search_limit: u64,
+}
+
 fn route_component(
     arena: &mut GraphArena,
-    view: ViewId,
-    ovg: SourceOvg,
+    ComponentRouting {
+        view,
+        nearby,
+        ovg,
+        search_limit,
+    }: ComponentRouting<'_>,
     cancellation: Cancellation<'_>,
     ovg_work: &mut SourceOvgBuild<'_>,
     aggregate: &mut SourceRouteGuard<'_>,
@@ -128,7 +144,7 @@ fn route_component(
             }
         }
     }
-    let reopen = arena.source_tree_annotation_candidates(
+    let annotations = arena.source_tree_annotation_candidates(
         view,
         &ovg,
         &tree_routes,
@@ -137,8 +153,20 @@ fn route_component(
         aggregate,
     )?;
     ovg_work.flush(aggregate)?;
-    if !reopen.is_empty() {
-        return Err(Error::UnsupportedGraph);
+    let mut fallback = None;
+    if !annotations.reopened.is_empty() {
+        fallback = Some(
+            ready
+                .iter()
+                .map(|route| SourceRoute {
+                    edge: route.edge,
+                    points: route.points.clone(),
+                    ports: route.ports,
+                })
+                .collect::<Vec<_>>(),
+        );
+        routed.retain(|edge| !annotations.reopened.contains(edge));
+        ready.retain(|route| !annotations.reopened.contains(&route.edge));
     }
     let unrouted: Vec<_> = arena
         .view(view)
@@ -154,15 +182,50 @@ fn route_component(
     };
     let flavors = arena.source_route_flavors(view);
     let budget = SourceRouteSearchBudget::new(aggregate);
-    let mut grid = None;
-    let mut responses = Vec::with_capacity(flavors.len());
-    for &flavor in flavors {
-        let mut work = SearchWork::new(MAX_ROUTE_SEARCH_WORK, cancellation, Some(&budget))?;
-        let result = generate_routes(
-            arena, view, &ovg, costs, flavor, &ready, &unrouted, &mut grid, &mut work,
+    let grid = OnceCell::new();
+    let mut fallback_updates = None;
+    let mut routers = Vec::with_capacity(flavors.len());
+    for (index, &flavor) in flavors.iter().enumerate() {
+        let mut work = SearchWork::new(search_limit, cancellation, Some(&budget))?;
+        if index == 0
+            && let Some(fallback) = &mut fallback
+        {
+            fallback_updates = Some(prepare_selected_routes(
+                arena, view, fallback, None, &mut work, false,
+            )?);
+        }
+        let router = prepare_router(
+            arena, view, &ovg, flavor, &ready, &unrouted, &grid, &mut work,
         );
-        let finished = work.finish();
-        let result = match finished.and(result) {
+        match router {
+            Ok((ordered, history)) => routers.push((flavor, ordered, history, work)),
+            Err(error) => {
+                let error = work.finish().err().unwrap_or(error);
+                if fallback_updates.is_some()
+                    && flavor_error(error, &work) == SourceRouteFlavorError::SearchLimit
+                {
+                    continue;
+                }
+                return Err(error);
+            }
+        }
+    }
+
+    let router = ComponentRouter {
+        view,
+        ovg: &ovg,
+        costs,
+    };
+    let mut responses = Vec::with_capacity(routers.len());
+    for (flavor, ordered, history, mut work) in routers {
+        let result = if let Err(error) = work.bind() {
+            let _ = work.finish();
+            Err(error)
+        } else {
+            let result = router.generate_routes(arena, ordered, history, &mut work);
+            work.finish().and(result)
+        };
+        let result = match result {
             Ok((distance, routes)) => Ok(SourceRouteFlavorCandidate {
                 distance,
                 value: (routes, work),
@@ -171,26 +234,95 @@ fn route_component(
         };
         responses.push(SourceRouteFlavorResponse { flavor, result });
     }
-    let mut candidates = successful_source_route_flavor_responses(responses)
-        .map_err(SourceRouteFlavorError::into_layout_error)?;
-    let flavor = select_source_route_flavor(flavors, &mut candidates, |_| Ok(true))
-        .map_err(SourceRouteFlavorError::into_layout_error)?
-        .ok_or(Error::InvalidGraph)?;
-    let selected = candidates
-        .remove(&flavor)
-        .expect("selected successful flavor");
-    let (mut routes, mut work) = selected.value;
-    let updates = prepare_selected_routes(arena, view, &mut routes, None, &mut work, true)?;
-    apply_route_updates(arena, updates);
-    let ports = routes
-        .into_iter()
-        .map(|route| (route.edge, route.ports))
-        .collect();
-    Ok(ComponentRouteSelection {
-        flavor,
-        distance: selected.distance,
-        ports,
+    if cancellation.reason().is_some() {
+        return Err(Error::Cancelled);
+    }
+    if fallback_updates.is_some() {
+        responses.retain(|response| {
+            !matches!(response.result, Err(SourceRouteFlavorError::SearchLimit))
+        });
+    }
+
+    let mut candidates = if responses.is_empty() && fallback_updates.is_some() {
+        HashMap::new()
+    } else {
+        successful_source_route_flavor_responses(responses)
+            .map_err(SourceRouteFlavorError::into_layout_error)?
+    };
+    let caption_nodes = [&arena.view(view).nodes[..], nearby];
+    let flavor = select_source_route_flavor(flavors, &mut candidates, |(routes, work)| {
+        if fallback_updates.is_none() {
+            return Ok(true);
+        }
+        let clear = annotations.clear_nodes(arena, routes, caption_nodes, work);
+        work.finish().map_err(|error| flavor_error(error, work))?;
+        match clear {
+            Ok(clear) => Ok(clear),
+            Err(error) if flavor_error(error, work) == SourceRouteFlavorError::SearchLimit => {
+                Ok(false)
+            }
+            Err(error) => Err(flavor_error(error, work)),
+        }
     })
+    .map_err(SourceRouteFlavorError::into_layout_error)?;
+    if let Some(flavor) = flavor {
+        let selected = candidates
+            .remove(&flavor)
+            .expect("selected successful flavor");
+        let (mut routes, mut work) = selected.value;
+        let hide = if let Some(fallback) = &fallback {
+            let hides =
+                annotations.obscures_opposing(arena, fallback, &routes, caption_nodes, &mut work);
+            // The Go branch calls Finish only when exactly two parent annotations exist.
+            if annotations.has_opposing_pair() {
+                work.finish()?;
+            }
+            match hides {
+                Ok(hides) => hides,
+                Err(error) if flavor_error(error, &work) == SourceRouteFlavorError::SearchLimit => {
+                    true
+                }
+                Err(error) => return Err(error),
+            }
+        } else {
+            false
+        };
+        if !hide {
+            match prepare_selected_routes(arena, view, &mut routes, None, &mut work, true) {
+                Ok(updates) => {
+                    apply_route_updates(arena, updates);
+                    return Ok(route_selection(Some((flavor, selected.distance)), routes));
+                }
+                Err(error)
+                    if fallback_updates.is_some()
+                        && flavor_error(error, &work) == SourceRouteFlavorError::SearchLimit => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    let updates = fallback_updates.ok_or(Error::InvalidGraph)?;
+    if cancellation.reason().is_some() {
+        return Err(Error::Cancelled);
+    }
+    apply_route_updates(arena, updates);
+    Ok(route_selection(
+        None,
+        fallback.expect("materialized fallback"),
+    ))
+}
+
+fn route_selection(
+    winner: Option<(SourceRouteFlavor, f64)>,
+    routes: Vec<SourceRoute>,
+) -> ComponentRouteSelection {
+    ComponentRouteSelection {
+        flavor: winner.map(|(flavor, _)| flavor),
+        distance: winner.map(|(_, distance)| distance),
+        ports: routes
+            .into_iter()
+            .map(|route| (route.edge, route.ports))
+            .collect(),
+    }
 }
 
 fn flavor_error(error: Error, work: &SearchWork<'_, '_, '_, '_>) -> SourceRouteFlavorError {
@@ -208,17 +340,16 @@ struct ComponentRouter<'a> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn generate_routes(
-    arena: &mut GraphArena,
+fn prepare_router<'a>(
+    arena: &GraphArena,
     view: ViewId,
-    ovg: &SourceOvg,
-    costs: RoutingCosts,
+    ovg: &'a SourceOvg,
     flavor: SourceRouteFlavor,
     existing: &[RoutedPath],
     edges: &[usize],
-    grid: &mut Option<Grid>,
+    grid: &'a OnceCell<Grid>,
     work: &mut SearchWork<'_, '_, '_, '_>,
-) -> Result<(f64, Vec<SourceRoute>), Error> {
+) -> Result<(Vec<usize>, RoutingHistory<'a>), Error> {
     let mut ordered = edges.to_vec();
     work.add(ordered.len())?;
     let mut cluster_nodes = HashSet::new();
@@ -245,7 +376,7 @@ fn generate_routes(
         }
     }
     arena.sort_source_route_edges(flavor, &mut ordered, &cluster_nodes)?;
-    if let Some(grid) = grid.as_ref() {
+    if let Some(grid) = grid.get() {
         work.add(grid.build_units())?;
         work.check()?;
     } else {
@@ -257,39 +388,48 @@ fn generate_routes(
                 Segment { from, to }
             })
             .collect();
-        *grid = Some(Grid::from_source_segments(segments, work)?);
+        let built = Grid::from_source_segments(segments, work)?;
+        let _ = grid.set(built);
     }
-    let mut history =
-        RoutingHistory::new(ovg, grid.as_ref().expect("grid built for the component"));
+    let mut history = RoutingHistory::new(ovg, grid.get().expect("grid built for the component"));
     for route in existing {
         RouteScan::step(work)?;
-        let ready = RoutedPath::new(route.edge, route.points.clone(), route.vertices.clone())?;
+        let mut ready = RoutedPath::new(route.edge, route.points.clone(), route.vertices.clone())?;
+        ready.ports = route.ports;
         history.add(arena, ready, work)?;
     }
     work.check()?;
-    work.bind()?;
-    let mut distance = 0.0;
-    let mut state = WeightedState::default();
-    let router = ComponentRouter { view, ovg, costs };
-    for edge in ordered {
-        RouteScan::step(work)?;
-        let (route, cost) = router.generate_edge(arena, edge, &mut state, &mut history, work)?;
-        distance += cost;
-        history.add(arena, route, work)?;
-    }
-    let routes = history
-        .routes
-        .into_iter()
-        .map(|route| SourceRoute {
-            edge: route.edge,
-            points: route.points,
-            ports: route.ports,
-        })
-        .collect();
-    Ok((distance, routes))
+    Ok((ordered, history))
 }
 
 impl ComponentRouter<'_> {
+    fn generate_routes(
+        &self,
+        arena: &mut GraphArena,
+        ordered: Vec<usize>,
+        mut history: RoutingHistory<'_>,
+        work: &mut SearchWork<'_, '_, '_, '_>,
+    ) -> Result<(f64, Vec<SourceRoute>), Error> {
+        let mut distance = 0.0;
+        let mut state = WeightedState::default();
+        for edge in ordered {
+            RouteScan::step(work)?;
+            let (route, cost) = self.generate_edge(arena, edge, &mut state, &mut history, work)?;
+            distance += cost;
+            history.add(arena, route, work)?;
+        }
+        let routes = history
+            .routes
+            .into_iter()
+            .map(|route| SourceRoute {
+                edge: route.edge,
+                points: route.points,
+                ports: route.ports,
+            })
+            .collect();
+        Ok((distance, routes))
+    }
+
     fn generate_edge(
         &self,
         arena: &mut GraphArena,
@@ -437,3 +577,6 @@ fn hard_failure(error: Error, work: &SearchWork<'_, '_, '_, '_>) -> bool {
     error == Error::Cancelled
         || error == Error::WorkLimit && work.limit_refused() == Some(RouteLimit::Aggregate)
 }
+
+#[cfg(test)]
+mod tests;

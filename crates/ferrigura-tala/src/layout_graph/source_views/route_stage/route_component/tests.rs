@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use super::*;
+use crate::layout_graph::source_trees::preprocess_trees;
+use crate::layout_graph::source_views::{EdgeEndpointLabels, tests::arena};
+use serde_json::json;
+
+fn annotated_tree() -> GraphArena {
+    let mut arena = arena(4, &[[0, 1], [0, 2], [0, 3]]);
+    let bodies = [
+        [180.0, 0.0, 100.0, 100.0],
+        [0.0, 200.0, 80.0, 60.0],
+        [180.0, 200.0, 80.0, 60.0],
+        [360.0, 200.0, 80.0, 60.0],
+    ];
+    let view = arena.root();
+    for (slot, [x, y, width, height]) in bodies.into_iter().enumerate() {
+        arena.node_state[slot].top_left = Some(Point { x, y });
+        let node = &mut arena.ordered_graph.nodes[slot];
+        [node.width, node.height] = [width, height];
+    }
+    for (slot, edge) in arena.ordered_graph.edges.iter_mut().enumerate() {
+        edge.id = slot as i64 + 101;
+        arena
+            .edge_arrowheads
+            .insert(slot, [String::new(), "triangle".to_owned()]);
+        arena.edge_endpoint_labels.insert(
+            slot,
+            EdgeEndpointLabels::from_authored(
+                [Some([42.0, 16.0]), None],
+                None,
+                [Some("Status"), None],
+            ),
+        );
+    }
+    arena.containers_mut(view).insert(None, vec![0, 1, 2, 3]);
+    preprocess_trees(&mut arena, view, Cancellation::None).unwrap();
+    arena
+        .place_source_trees(view, None, Cancellation::None)
+        .unwrap();
+    arena
+}
+
+fn route(
+    arena: &mut GraphArena,
+    search_limit: u64,
+    stage_limit: u64,
+) -> (Result<ComponentRouteSelection, Error>, u64) {
+    let view = arena.root();
+    let mut aggregate = SourceRouteGuard::new(Cancellation::None, stage_limit).unwrap();
+    let mut ovg_work =
+        SourceOvgBuild::new(Cancellation::None, OvgBuildLimits::default(), &aggregate).unwrap();
+    let result = arena.build_source_ovg(view, &[], &mut ovg_work, &mut aggregate);
+    let routed = result.and_then(|ovg| {
+        route_component(
+            arena,
+            ComponentRouting {
+                view,
+                nearby: &[],
+                ovg,
+                search_limit,
+            },
+            Cancellation::None,
+            &mut ovg_work,
+            &mut aggregate,
+        )
+    });
+    (routed, aggregate.used())
+}
+
+#[test]
+fn source_annotated_tree_keeps_ready_routes_when_alternates_exhaust() {
+    let mut arena = annotated_tree();
+    let (result, used) = route(&mut arena, 5_000, MAX_EDGE_ROUTING_WORK);
+    let selection = result.unwrap();
+    assert_eq!(selection.flavor, None);
+    assert_eq!(selection.distance, None);
+    assert_eq!(selection.ports.len(), 3);
+    assert!((0..3).all(|slot| arena.edge_routes[&slot].len() >= 2));
+    if std::env::var_os("TALA_SOURCE_ANNOTATED_TREE_TRACE").is_some() {
+        let placements: Vec<_> = arena.node_state[..4]
+            .iter()
+            .map(|state| state.top_left)
+            .collect();
+        let points: Vec<_> = (0..3).map(|edge| &arena.edge_routes[&edge]).collect();
+        println!(
+            "TALA_SOURCE_ANNOTATED_TREE {}",
+            json!({
+                "used": used, "placements": placements, "points": points,
+                "ports": selection.ports, "flavor": "", "distance": null,
+            })
+        );
+    }
+    arena.edge_routes.clear();
+    let (result, _) = route(&mut arena, 5_000, used - 1);
+    assert_eq!(result.err(), Some(Error::WorkLimit));
+    assert!(arena.edge_routes.is_empty());
+}

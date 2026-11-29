@@ -266,7 +266,8 @@ fn source_tree_annotations_match_pinned_go() {
                 &mut build,
                 &mut stage,
             )
-            .unwrap();
+            .unwrap()
+            .reopened;
         build.flush(&mut stage).unwrap();
         let ready = routes
             .iter()

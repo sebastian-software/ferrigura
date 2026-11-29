@@ -8,7 +8,7 @@ use super::{GraphArena, SourceRouteGuard, ViewId};
 use crate::layout_graph::{Direction, source_views::TreeId};
 use crate::{Error, Point};
 
-mod annotation;
+pub(super) mod annotation;
 mod membership;
 mod path;
 mod ports;
