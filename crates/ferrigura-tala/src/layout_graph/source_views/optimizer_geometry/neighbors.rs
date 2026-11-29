@@ -51,11 +51,18 @@ impl GraphArena {
         }
         let mut median = |coordinates: &mut [AxisCoordinate]| {
             work.add_sort(size)?;
-            coordinates.sort_unstable_by(|a, b| {
-                a.center()
-                    .partial_cmp(&b.center())
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| a.id.cmp(&b.id))
+            let key = |value: AxisCoordinate| {
+                if include_sizes {
+                    value.center()
+                } else {
+                    value.origin
+                }
+            };
+            // An unordered key compares less in neither direction. Retain
+            // the source sort's permutation for unordered or equal keys.
+            crate::go_sort::sort(coordinates, |a, b| {
+                let (first, second) = (key(a), key(b));
+                first < second || first == second && a.id < b.id
             });
             let middle = coordinates.len() / 2;
             let value = if include_sizes {
@@ -316,3 +323,6 @@ impl AxisCoordinate {
         self.origin + self.half_extent
     }
 }
+
+#[cfg(test)]
+mod median_tests;
