@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand"
+	"reflect"
 	"strconv"
 	"testing"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
@@ -219,4 +222,160 @@ func TestPilotSourceSizedOptimizerPass(t *testing.T) {
 		}
 		fmt.Printf("TALA_SOURCE_SIZED_PASS %s\n", packet)
 	}
+}
+
+type pilotSizedMatrixNode struct {
+	Node        layoutgraph.EntityID `json:"node"`
+	Margin      [4]float64           `json:"margin"`
+	LoopOffsets *[9]*float64         `json:"loopOffsets"`
+	Herd        *[2]float64          `json:"herd"`
+}
+
+type pilotSizedMatrixPass struct {
+	Temperature float64             `json:"temperature"`
+	Limit       uint64              `json:"limit"`
+	External    *pilotSizedExternal `json:"external"`
+}
+
+type pilotSizedExternal struct {
+	Mode string      `json:"mode"`
+	Move *[3]float64 `json:"move"`
+}
+
+type pilotSizedMatrixOutput struct {
+	Graph    string                 `json:"graph"`
+	Nodes    []pilotSizedMatrixNode `json:"nodes"`
+	Plan     []pilotSizedMatrixPass `json:"plan"`
+	Receipts []map[string]any       `json:"receipts"`
+	Activity [3]uint64              `json:"activity"`
+}
+
+func TestPilotSourceSizedMemoMatrix(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for trial := 0; trial < 80; trial++ {
+		seed := int64(600 + trial)
+		with := pilotRunSizedMemoMatrix(t, ctx, seed, false)
+		without := pilotRunSizedMemoMatrix(t, ctx, seed, true)
+		packet, err := json.Marshal(map[string]any{
+			"trial": trial,
+			"input": map[string]any{
+				"seed": seed, "graph": with.Graph, "nodes": with.Nodes,
+				"plan": with.Plan,
+			},
+			"expected": []map[string]any{
+				{"passes": with.Receipts, "memoActivity": with.Activity},
+				{"passes": without.Receipts, "memoActivity": without.Activity},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_SIZED_MATRIX %s\n", packet)
+	}
+}
+
+func pilotRunSizedMemoMatrix(t *testing.T, ctx context.Context, seed int64, off bool) pilotSizedMatrixOutput {
+	t.Helper()
+	random := rand.New(rand.NewSource(seed))
+	var g *layoutgraph.Graph
+	var nodes []*layoutgraph.Node
+	switch random.Intn(3) {
+	case 0:
+		g, nodes = rowSpacingGraph(random, 3+random.Intn(8))
+	case 1:
+		g, nodes = crossingRowGraph(random, 3+random.Intn(6))
+	default:
+		g, nodes = randomSpacingGraph(random, 3+random.Intn(12), float64([]int{5, 10, 20}[random.Intn(3)]))
+	}
+	for _, node := range nodes {
+		if node.TopLeft == nil {
+			node.TopLeft = geo.NewPoint(float64(random.Intn(50)*10-150), float64(random.Intn(50)*10-150))
+		}
+		if random.Intn(4) == 0 {
+			node.HerdAssignment = layoutgraph.NewHerdAssignment()
+			node.HerdAssignment.Orientation = []geo.Orientation{geo.Top, geo.Bottom, geo.Left, geo.Right}[random.Intn(4)]
+		}
+	}
+	g.TurnCost()
+	data, err := graphjson.Marshal(context.Background(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := pilotSizedMatrixOutput{Graph: string(data)}
+	for _, node := range g.Nodes {
+		raw := reflect.ValueOf(node).Elem().FieldByName("margin")
+		spec := pilotSizedMatrixNode{Node: node.ID, Margin: [4]float64{
+			raw.FieldByName("left").Float(), raw.FieldByName("top").Float(),
+			raw.FieldByName("right").Float(), raw.FieldByName("bottom").Float(),
+		}}
+		if node.HerdAssignment != nil {
+			spec.Herd = &[2]float64{float64(node.HerdAssignment.Orientation), node.HerdAssignment.Val}
+		}
+		if len(node.LoopOffsets) > 0 {
+			var values [9]*float64
+			for side, value := range node.LoopOffsets {
+				copy := value
+				values[side] = &copy
+			}
+			spec.LoopOffsets = &values
+		}
+		output.Nodes = append(output.Nodes, spec)
+	}
+	optimizer, err := newSizedOptimizer(ctx, g, nil, nil, rand.New(rand.NewSource(seed)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := scoreMemoStats{off: off}
+	optimizer.enableScoreMemo(context.WithValue(ctx, scoreMemoContextKey{}, &stats))
+	for _, temperature := range []float64{2, 1.5, 1, 0.5, 0.2, 0, 0, 0, 0} {
+		limit := uint64(limits.MaxOptimizationWorkUnits)
+		switch random.Intn(6) {
+		case 0:
+			limit = uint64(random.Intn(20000))
+		case 1:
+			limit = uint64(random.Intn(400000))
+		}
+		var used [2]uint64
+		changed, err := optimizer.optimizeWithLimit(context.WithValue(ctx, pilotSizedWorkKey{}, &used), temperature, limit)
+		status := "ok"
+		if err != nil {
+			status = "error"
+			if errors.Is(err, limits.ErrOptimizationResourceLimit) {
+				status = "limit"
+			}
+		}
+		points := make([][2]string, 0, len(g.Nodes))
+		for _, node := range g.Nodes {
+			points = append(points, [2]string{
+				fmt.Sprintf("%016x", math.Float64bits(node.TopLeft.X)),
+				fmt.Sprintf("%016x", math.Float64bits(node.TopLeft.Y)),
+			})
+		}
+		output.Receipts = append(output.Receipts, map[string]any{
+			"status": status, "changed": changed, "work": used[0], "transactionWork": used[1],
+			"points": points, "nextRandom": strconv.FormatInt(optimizer.randGenerator.Int63(), 10),
+		})
+
+		request := pilotSizedMatrixPass{Temperature: temperature, Limit: limit}
+		switch random.Intn(6) {
+		case 0:
+			moved := nodes[random.Intn(len(nodes))]
+			moved.TopLeft = geo.NewPoint(moved.TopLeft.X+g.CellSize, moved.TopLeft.Y)
+			optimizer.invalidateScores()
+			request.External = &pilotSizedExternal{Mode: "invalidate", Move: &[3]float64{float64(moved.ID), moved.TopLeft.X, moved.TopLeft.Y}}
+		case 1, 2:
+			optimizer.beginExternalChanges()
+			request.External = &pilotSizedExternal{Mode: "compare"}
+			if random.Intn(2) == 0 {
+				moved := nodes[random.Intn(len(nodes))]
+				moved.TopLeft = geo.NewPoint(moved.TopLeft.X, moved.TopLeft.Y-g.CellSize)
+				request.External.Move = &[3]float64{float64(moved.ID), moved.TopLeft.X, moved.TopLeft.Y}
+			}
+			optimizer.endExternalChanges()
+		}
+		output.Plan = append(output.Plan, request)
+	}
+	output.Activity = [3]uint64{stats.lookups, stats.hits, stats.lowerBounded}
+	return output
 }

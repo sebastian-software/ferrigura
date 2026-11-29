@@ -85,7 +85,10 @@ mod optimizer_image;
 mod optimizer_snapshot;
 mod sized_optimizer;
 pub(crate) use sized_optimizer::{SizedPassOptions, SourceSizedOptimizer};
-pub use sized_optimizer::{SourceSizedPassInput, source_sized_pass_checkpoint};
+pub use sized_optimizer::{
+    SourceSizedMatrixInput, SourceSizedPassInput, source_sized_memo_matrix,
+    source_sized_pass_checkpoint,
+};
 mod sizeless_optimizer;
 pub(crate) use optimizer_image::OptimizerGraphImage;
 pub use optimizer_snapshot::optimizer_mutation_checkpoints;

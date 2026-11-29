@@ -371,6 +371,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let result = ferrigura_tala::source_score_sweep_checkpoint(input)?;
             serde_json::to_writer(output, &result)?;
         }
+        Some("--source-sized-memo-matrix") => {
+            let request = serde_json::from_reader(input)?;
+            let state = ferrigura_tala::source_sized_memo_matrix(request)?;
+            serde_json::to_writer(output, &state)?;
+        }
         Some("--source-sized-optimizer") => {
             let request = serde_json::from_reader(input)?;
             let state = ferrigura_tala::source_sized_pass_checkpoint(request)?;

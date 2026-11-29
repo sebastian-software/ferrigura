@@ -1791,6 +1791,9 @@
   "internal/placement/moves_guard_test.go#TestCompactionMoveGuardPanicRestoresExactState": [
     "layout_graph::source_views::compaction::regular::tests::source_compaction_move_panic_restores_geometry_costs_and_memo"
   ],
+  "internal/placement/optimizer_search3_test.go#TestScoreMemoOptimizeCallsMatchWithout": [
+    "layout_graph::source_views::sized_optimizer::matrix::tests::sized_optimizer_memo_and_plain_calls_agree_across_guards_and_external_moves"
+  ],
   "internal/placement/optimizer_search3_test.go#TestScoreMemoTableMatchesMap": [
     "layout_graph::source_views::optimizer_geometry::score_memo::tests::source_score_memo_table_matches_the_independent_map"
   ],

@@ -64,7 +64,10 @@ pub use layout_graph::source_views::{SourceBranchSlotsScenario, source_branch_sl
 #[doc(hidden)]
 pub use layout_graph::source_views::{SourceScoreSweepInput, source_score_sweep_checkpoint};
 #[doc(hidden)]
-pub use layout_graph::source_views::{SourceSizedPassInput, source_sized_pass_checkpoint};
+pub use layout_graph::source_views::{
+    SourceSizedMatrixInput, SourceSizedPassInput, source_sized_memo_matrix,
+    source_sized_pass_checkpoint,
+};
 #[doc(hidden)]
 pub use layout_graph::source_views::{SourceSizelessPassInput, source_sizeless_pass_checkpoint};
 #[doc(hidden)]

@@ -88,6 +88,16 @@ jobs:
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-cluster-flip.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+      - name: Compare randomized sized optimizer memo epochs with Go
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        env:
+          CARGO_INCREMENTAL: '0'
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          cargo build --locked --release --manifest-path tools/tala-pilot/rust/Cargo.toml
+          node tools/tala-pilot/check-source-sized-memo-matrix.mjs \
+            .tala-reference tools/tala-pilot/rust/target/release/ferrigura-tala
       - name: Compare source placement scores, swap geometry, and transposition with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:

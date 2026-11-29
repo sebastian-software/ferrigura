@@ -1,0 +1,275 @@
+[
+  {
+    "trial": 22,
+    "input": {
+      "graph": "{\"nodes\":[{\"id\":1,\"width\":40,\"height\":40,\"topLeft\":{\"x\":-20,\"y\":0},\"shapeType\":\"\"},{\"id\":2,\"width\":60,\"height\":40,\"topLeft\":{\"x\":40,\"y\":0},\"shapeType\":\"\"},{\"id\":3,\"width\":60,\"height\":40,\"topLeft\":{\"x\":120,\"y\":0},\"shapeType\":\"\"},{\"id\":4,\"width\":40,\"height\":40,\"topLeft\":{\"x\":200,\"y\":0},\"shapeType\":\"\"},{\"id\":5,\"width\":60,\"height\":40,\"topLeft\":{\"x\":260,\"y\":0},\"shapeType\":\"\"}],\"edges\":[{\"id\":-1,\"originalId\":0,\"from\":1,\"to\":4,\"points\":[],\"minWidth\":0,\"minHeight\":0,\"labelPercentage\":0,\"style\":{},\"sourceArrowhead\":\"\",\"targetArrowhead\":\"\"},{\"id\":-2,\"originalId\":0,\"from\":3,\"to\":5,\"points\":[],\"minWidth\":0,\"minHeight\":0,\"labelPercentage\":0,\"style\":{},\"sourceArrowhead\":\"\",\"targetArrowhead\":\"\"}],\"CellSize\":20,\"containers\":{},\"crossingCost\":0,\"turnCost\":45,\"nonCenterPortCost\":0}",
+      "nodes": [
+        {
+          "node": 1,
+          "margin": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "loopOffsets": null,
+          "herd": null
+        },
+        {
+          "node": 2,
+          "margin": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "loopOffsets": null,
+          "herd": [
+            4,
+            0
+          ]
+        },
+        {
+          "node": 3,
+          "margin": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "loopOffsets": null,
+          "herd": null
+        },
+        {
+          "node": 4,
+          "margin": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "loopOffsets": null,
+          "herd": [
+            4,
+            0
+          ]
+        },
+        {
+          "node": 5,
+          "margin": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "loopOffsets": null,
+          "herd": null
+        }
+      ],
+      "plan": [
+        {
+          "temperature": 2,
+          "limit": 250000000,
+          "external": {
+            "mode": "compare",
+            "move": null
+          }
+        },
+        {
+          "temperature": 1.5,
+          "limit": 248200,
+          "external": null
+        },
+        {
+          "temperature": 1,
+          "limit": 250000000,
+          "external": {
+            "mode": "compare",
+            "move": null
+          }
+        },
+        {
+          "temperature": 0.5,
+          "limit": 250000000,
+          "external": {
+            "mode": "compare",
+            "move": [
+              2,
+              40,
+              -20
+            ]
+          }
+        },
+        {
+          "temperature": 0.2,
+          "limit": 250000000,
+          "external": {
+            "mode": "compare",
+            "move": [
+              4,
+              -120,
+              -20
+            ]
+          }
+        },
+        {
+          "temperature": 0,
+          "limit": 250000000,
+          "external": {
+            "mode": "compare",
+            "move": null
+          }
+        },
+        {
+          "temperature": 0,
+          "limit": 250000000,
+          "external": null
+        },
+        {
+          "temperature": 0,
+          "limit": 250000000,
+          "external": null
+        },
+        {
+          "temperature": 0,
+          "limit": 4364,
+          "external": {
+            "mode": "invalidate",
+            "move": [
+              5,
+              520,
+              0
+            ]
+          }
+        }
+      ],
+      "seed": 622
+    },
+    "memo_activity": [
+      779,
+      264,
+      87
+    ]
+  },
+  {
+    "trial": 59,
+    "input": {
+      "graph": "{\"nodes\":[{\"id\":1,\"width\":60,\"height\":40,\"topLeft\":{\"x\":60,\"y\":0},\"shapeType\":\"\"},{\"id\":2,\"width\":40,\"height\":40,\"topLeft\":{\"x\":140,\"y\":0},\"shapeType\":\"\"},{\"id\":3,\"width\":60,\"height\":40,\"topLeft\":{\"x\":200,\"y\":0},\"shapeType\":\"\"}],\"edges\":[{\"id\":-1,\"originalId\":0,\"from\":1,\"to\":3,\"points\":[],\"minWidth\":0,\"minHeight\":0,\"labelPercentage\":0,\"style\":{},\"sourceArrowhead\":\"\",\"targetArrowhead\":\"\"}],\"CellSize\":20,\"containers\":{},\"crossingCost\":0,\"turnCost\":10,\"nonCenterPortCost\":0}",
+      "nodes": [
+        {
+          "node": 1,
+          "margin": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "loopOffsets": null,
+          "herd": null
+        },
+        {
+          "node": 2,
+          "margin": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "loopOffsets": null,
+          "herd": [
+            7,
+            0
+          ]
+        },
+        {
+          "node": 3,
+          "margin": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "loopOffsets": null,
+          "herd": null
+        }
+      ],
+      "plan": [
+        {
+          "temperature": 2,
+          "limit": 250000000,
+          "external": {
+            "mode": "invalidate",
+            "move": [
+              2,
+              160,
+              0
+            ]
+          }
+        },
+        {
+          "temperature": 1.5,
+          "limit": 250000000,
+          "external": {
+            "mode": "compare",
+            "move": null
+          }
+        },
+        {
+          "temperature": 1,
+          "limit": 250000000,
+          "external": {
+            "mode": "invalidate",
+            "move": [
+              1,
+              340,
+              0
+            ]
+          }
+        },
+        {
+          "temperature": 0.5,
+          "limit": 250000000,
+          "external": null
+        },
+        {
+          "temperature": 0.2,
+          "limit": 1765,
+          "external": null
+        },
+        {
+          "temperature": 0,
+          "limit": 250000000,
+          "external": {
+            "mode": "compare",
+            "move": [
+              3,
+              220,
+              -20
+            ]
+          }
+        },
+        {
+          "temperature": 0,
+          "limit": 8424,
+          "external": null
+        },
+        {
+          "temperature": 0,
+          "limit": 325270,
+          "external": null
+        },
+        {
+          "temperature": 0,
+          "limit": 250000000,
+          "external": null
+        }
+      ],
+      "seed": 659
+    },
+    "memo_activity": [
+      332,
+      32,
+      21
+    ]
+  }
+]

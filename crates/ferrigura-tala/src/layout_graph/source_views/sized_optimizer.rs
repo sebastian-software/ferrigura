@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/{sized_optimizer,optimizer_quiet}.go.
 
+mod matrix;
 mod proof;
+pub use matrix::{SourceSizedMatrixInput, source_sized_memo_matrix};
 pub use proof::{SourceSizedPassInput, source_sized_pass_checkpoint};
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
