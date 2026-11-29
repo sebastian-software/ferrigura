@@ -65,21 +65,21 @@ The figures describe the geometry of these eight cases. The engine guide describ
 
 ## Release-build timing
 
-Ferrigura source commit `e2ea26423` was built with Rust 1.99.0, the `release` profile, and the `tala` feature. The host was an Apple M1 Ultra with 64 GiB of RAM and Darwin 27.2.0 arm64. Each value is the median of 15 in-process calls after 5 warmups, in milliseconds. TALA evaluates seeds 1, 2, and 3.
+Ferrigura source commit `a8b99f2f7` was built with Rust 1.99.0, the `release` profile, and the `tala` feature. The host was an Apple M1 Ultra with 64 GiB of RAM and Darwin 27.2.0 arm64. Each value is the median of 15 in-process calls after 5 warmups, in milliseconds. TALA evaluates seeds 1, 2, and 3.
 
 | Case                        | ELK layout | Rust TALA layout | ELK render | Rust TALA render |
 | --------------------------- | ---------: | ---------------: | ---------: | ---------------: |
-| Nested services             |      0.412 |           16.155 |      0.750 |           13.898 |
-| Directional workflow        |      0.130 |           14.269 |      0.379 |           14.583 |
-| Cyclic services             |      0.336 |           26.509 |      0.655 |           26.702 |
-| Parallel edges              |      0.082 |            5.191 |      0.247 |            5.438 |
-| Retry queue                 |      0.027 |            0.390 |      0.087 |            0.426 |
-| One group boundary          |      0.068 |            2.887 |      0.130 |            3.622 |
-| Two labeled parallel routes |      0.053 |            2.290 |      0.126 |            2.422 |
-| Denser service mesh         |      1.873 |          130.850 |      2.942 |          133.378 |
+| Nested services             |      0.420 |           23.751 |      0.760 |           29.208 |
+| Directional workflow        |      0.138 |           19.913 |      0.400 |           21.252 |
+| Cyclic services             |      0.342 |           29.872 |      0.676 |           30.577 |
+| Parallel edges              |      0.088 |           16.862 |      0.263 |           18.033 |
+| Retry queue                 |      0.027 |            1.082 |      0.087 |            1.609 |
+| One group boundary          |      0.071 |            9.605 |      0.140 |            8.642 |
+| Two labeled parallel routes |      0.055 |            7.299 |      0.134 |            3.677 |
+| Denser service mesh         |      2.013 |          122.936 |      3.189 |          179.466 |
 
 The layout timer starts after text measurement and includes adapter work and application of the geometry. The render timer starts at the public Rust API on a reused renderer and ends when the SVG string is ready. Each measurement runs in its own process. ELK was faster on all eight examples in this run. The geometry sections above show where TALA's layout can fit a page better.
 
-Peak render-process memory was 8.7–10.0 MiB for ELK and 10.1–21.7 MiB for TALA, including startup and warmup. The full results include all 46 inputs, p95, graph sizes, memory, engine settings, and input hashes. [Benchmark results](https://github.com/sebastian-software/ferrigura/blob/main/tools/tala-pilot/benchmark-results.json)
+Across these eight cases, peak render-process memory was 8.9–10.4 MiB for ELK and 11.3–31.5 MiB for TALA, including startup and warmup. The full results include all 46 inputs, p95, graph sizes, memory, engine settings, and input hashes. [Benchmark results](https://github.com/sebastian-software/ferrigura/blob/main/tools/tala-pilot/benchmark-results.json)
 
 Build the timing program with `cargo build --release --features tala --example tala_pilot`. Run `node tools/tala-pilot/benchmark.mjs --warmup 5 --samples 15` from the repository root to reproduce the timing method. Run `pnpm layouts:write` from `homepage/` to regenerate the diagrams and geometry measurements. [Comparison harness](https://github.com/sebastian-software/ferrigura/tree/main/tools/tala-pilot)
