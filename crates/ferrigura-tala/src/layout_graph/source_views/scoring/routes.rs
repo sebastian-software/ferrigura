@@ -5,9 +5,9 @@ use std::cmp::Ordering;
 
 use super::{GraphArena, ViewId, ancestry::ScoringAncestry, source_mul_add};
 use crate::Point;
+use crate::geometry::Box;
 use crate::layout_graph::geometry::{go_max, go_min, interval_gap, segment_intersects_box};
 use crate::limits::{WorkError, scoring::ScoringPoll};
-use crate::quality::Box;
 
 const SIDE_EDGE_SPACING: f64 = 40.0;
 

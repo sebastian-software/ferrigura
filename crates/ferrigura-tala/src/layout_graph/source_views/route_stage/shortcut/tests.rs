@@ -8,12 +8,12 @@ use serde_json::Value;
 
 use super::{clearance::Projection, contacts::contacts_preserved, *};
 use crate::{
+    geometry::Box,
     layout_graph::source_views::{
         route_stage::proof::{SourceRouteStageScenario, source_shortcut_checkpoints},
         tests::arena,
     },
     limits::CancelReason,
-    quality::Box,
 };
 
 #[derive(Deserialize)]

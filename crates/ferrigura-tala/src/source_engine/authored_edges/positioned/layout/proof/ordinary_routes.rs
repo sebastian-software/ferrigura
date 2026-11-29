@@ -6,9 +6,9 @@ use serde::Deserialize;
 use super::{AuthoredLayoutObservation, tree_captions::LayoutReceipt};
 use crate::{
     Point,
+    geometry::Box,
     layout_graph::geometry::{boxes_overlap, source_segment_intersection},
     limits::Cancellation,
-    quality::Box,
 };
 
 #[derive(Deserialize)]

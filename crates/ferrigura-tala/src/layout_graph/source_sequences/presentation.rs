@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::geometry::{StepBody, sequence_advance, step_width};
 use crate::Error;
+use crate::geometry::Box;
 use crate::labeling::CaptionPosition;
 use crate::layout_graph::{
     StepPaint,
@@ -13,7 +14,6 @@ use crate::layout_graph::{
 };
 use crate::limits::{WorkError, WorkGuard};
 use crate::node_shape::{PortShape, step_wedge_width};
-use crate::quality::Box;
 use crate::quality::labels::overlaps;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

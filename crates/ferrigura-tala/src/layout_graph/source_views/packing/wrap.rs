@@ -9,8 +9,8 @@ use super::routed::MovableSides;
 use super::routed_container::RoutedBox;
 use super::{Error, GraphArena, ViewId, WorkError, WorkGuard, finish, step};
 use crate::Point;
+use crate::geometry::Box;
 use crate::layout_graph::geometry::{go_max, go_min};
-use crate::quality::Box;
 
 impl GraphArena {
     pub(super) fn packing_finalize_frame(

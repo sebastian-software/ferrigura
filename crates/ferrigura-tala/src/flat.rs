@@ -20,7 +20,6 @@ use crate::ovg_seed::flat_search::{
 };
 use crate::quality::LayoutScore;
 use crate::quality::loop_inspection::{LoopEdge, LoopInspection, LoopNode, inspect_loop_clearance};
-use crate::quality::{Box, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode};
 use crate::route_output::{LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::routing::loops_by_host;
 use crate::seed_selection::completed::{
@@ -31,6 +30,10 @@ use crate::seed_selection::{LayoutRun, Scored};
 use crate::sizeless::dejitter::{DejitterTopology, dejitter_with_topology};
 use crate::sizeless::measured::{MeasuredComponent, MeasuredSplit};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
+use crate::{
+    geometry::Box,
+    quality::{EvaluationError, PositionedEdge, PositionedGraph, PositionedNode},
+};
 use crate::{node_shape::PortShape, ovg_seed::linked_visibility_with_port_shapes};
 
 const MAX_ROUTE_WORK: usize = 3 * 120_000_000;

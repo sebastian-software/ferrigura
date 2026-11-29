@@ -5,7 +5,7 @@ use super::{
     ARC_DEPTH, CLOUD_TALL_BOUNDARY, CLOUD_WIDE_BOUNDARY, PERSON_SHOULDER, SQRT_2,
     go_math::source_oval_direction, go_min, shape_mul_add,
 };
-use crate::{Point, ovg_seed::D2ShapeKind, quality::Box};
+use crate::{Point, geometry::Box, ovg_seed::D2ShapeKind};
 
 impl D2ShapeKind {
     /// Rounded content box used when positioning node captions and icons.

@@ -19,10 +19,10 @@ use super::optimizer_geometry::{
 };
 use super::optimizer_snapshot::OptimizerMutationSnapshot;
 use super::{GraphArena, OptimizerGraphImage, SourceEdgeAbduction, ViewId};
+use crate::geometry::Box;
 use crate::go_rand::GoRand;
 use crate::layout_graph::{MAX_EDGES, MAX_NODES};
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS, OptimizationWorkGuard, WorkGuard};
-use crate::quality::Box;
 use crate::sizeless::CheckedOffsets;
 use crate::{Error, Point};
 

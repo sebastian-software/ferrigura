@@ -11,7 +11,7 @@ use super::{
 };
 use crate::layout_graph::geometry::placement_precision_compare;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
-use crate::{Error, Point, quality::Box};
+use crate::{Error, Point, geometry::Box};
 
 pub(super) mod proof;
 

@@ -9,7 +9,7 @@ use super::{
 };
 use crate::layout_graph::route_jitter::{Endpoint, ShiftAxis, flips, jitter, padded_shift};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::{Error, Point, quality::Box};
+use crate::{Error, Point, geometry::Box};
 
 pub(super) mod proof;
 

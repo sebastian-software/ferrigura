@@ -7,11 +7,11 @@ use std::f64::consts::PI;
 use super::super::shape_fit::source_atan2;
 use super::{Error, GraphArena, SourceRouteWork, ViewId, cost::estimate_route_cost};
 use crate::Point;
+use crate::geometry::Box;
 use crate::layout_graph::{
     geometry::{go_max, segment_intersects_box},
     route_jitter::Endpoint,
 };
-use crate::quality::Box;
 use crate::{
     node_shape::D2ShapeKind,
     ovg_seed::{point_key, slingshot::Orientation},

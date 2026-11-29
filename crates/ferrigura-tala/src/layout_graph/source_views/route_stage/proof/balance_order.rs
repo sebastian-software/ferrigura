@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/routing/balance_order_test.go.
 
 use super::*;
-use crate::quality::Box;
+use crate::geometry::Box;
 
 #[derive(Deserialize)]
 struct Witness {

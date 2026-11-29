@@ -17,10 +17,10 @@ use super::{
     GridPlacementLimit, MAX_OPTIMIZATION_WORK, MAX_SEARCH_DISTANCE, PlacementOrder, Work,
     order_ranks, ordered_nears, placement_adjacency,
 };
+use crate::geometry::Box;
 use crate::go_rand::GoRand;
 use crate::layout_graph::HerdSide;
 use crate::limits::{Cancellation, WorkError};
-use crate::quality::Box;
 use crate::{Error, Graph, NodeGeometry, Point};
 
 mod adjustments;

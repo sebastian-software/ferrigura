@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use super::geometry::{GeometryValues, PositionedRouteValues};
 use crate::Error;
+use crate::geometry::Box;
 use crate::layout_graph::geometry::{boxes_overlap, finite_positioned_box, go_max};
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::limits::{WorkError, WorkGuard};
-use crate::quality::Box;
 
 mod commit;
 mod containers;

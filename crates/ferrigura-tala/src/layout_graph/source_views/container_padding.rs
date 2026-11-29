@@ -2,13 +2,13 @@
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node}.go.
 
 use super::{GraphArena, MAX_ICON_SIZE, ViewId, decorations::outside_position};
+use crate::geometry::Box;
 use crate::labeling::{CaptionPosition, PADDING as LABEL_PADDING};
 use crate::layout_graph::{
     geometry::{boxes_overlap, go_max, go_min},
     leaf_clusters::NODE_GAP,
 };
 use crate::node_shape::D2ShapeKind;
-use crate::quality::Box;
 
 pub(super) const CONTAINER_PADDING: f64 = 60.0;
 const ICON_PADDING: f64 = MAX_ICON_SIZE + 2.0 * LABEL_PADDING;

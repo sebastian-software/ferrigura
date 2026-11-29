@@ -7,7 +7,7 @@ use super::{
     inside::{arc_depth, circle_placement, oval_placement},
     shape_mul_add,
 };
-use crate::{Point, ovg_seed::D2ShapeKind, quality::Box};
+use crate::{Point, geometry::Box, ovg_seed::D2ShapeKind};
 
 impl D2ShapeKind {
     pub(crate) fn rounded_inner_box(self, body: Box) -> Box {

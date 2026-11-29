@@ -12,9 +12,9 @@ use super::{
 };
 use crate::{
     Error, Point,
+    geometry::Box,
     layout_graph::geometry::{go_max, go_min},
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
-    quality::Box,
 };
 
 mod candidates;

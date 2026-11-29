@@ -6,11 +6,11 @@ use serde::Deserialize;
 use super::tree_captions::LayoutReceipt;
 use crate::{
     Point,
+    geometry::Box,
     layout_graph::{
         AuthoredObjectState, AuthoredRouteState, geometry::boxes_overlap, source_views::GraphArena,
     },
     limits::Cancellation,
-    quality::Box,
     source_engine::authored_edges::positioned,
 };
 

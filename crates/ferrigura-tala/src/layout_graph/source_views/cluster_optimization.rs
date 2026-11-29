@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use super::{ClusterId, GraphArena, PlacementCandidate, PlacementTransactionOptions, ViewId};
+use crate::geometry::Box;
 use crate::graph_bounds::fixed_bounding_box_values;
 use crate::layout_graph::{
     Arrangement,
@@ -12,7 +13,6 @@ use crate::layout_graph::{
     leaf_clusters::NODE_GAP,
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::quality::Box;
 use crate::{Error, Point};
 
 pub(super) mod proof;

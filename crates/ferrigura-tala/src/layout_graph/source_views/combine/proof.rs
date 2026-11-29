@@ -6,11 +6,11 @@ use std::cell::Cell;
 use serde::{Deserialize, Serialize};
 
 use super::{GraphArena, ViewId};
+use crate::geometry::Box;
 use crate::layout_graph::source_views::{EdgeEndpointLabels, EdgeLabelState};
 use crate::layout_graph::{Label, LayoutEdge, LayoutGraph, LayoutNode, PackingDecoration, Shape};
 use crate::limits::{CancelReason, Cancellation};
 use crate::node_shape::D2ShapeKind;
-use crate::quality::Box;
 use crate::route_output::Anchor;
 use crate::{Error, Point};
 

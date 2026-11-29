@@ -2,11 +2,11 @@
 // Source: D2 b463ea5, internal/packing/score.go.
 
 use crate::flat::body_box;
+use crate::geometry::Box;
 use crate::labeling::CaptionPosition;
 use crate::layout_graph::{LayoutGraph, LayoutNode, Shape, geometry::boxes_overlap};
 use crate::limits::{WorkError, WorkGuard};
 use crate::node_shape::PortShape;
-use crate::quality::Box;
 use crate::{Error, NodeGeometry};
 
 use crate::graph_bounds::painted_outside_icon_size;

@@ -9,7 +9,7 @@
 use crate::layout_graph::{LayoutGraph, geometry::rectangle_centerline};
 use crate::limits::{Cancellation, WorkError, WorkErrorKind, WorkGuard};
 use crate::ovg_seed::flat_search::{Rectangle, RoutingCluster};
-use crate::{Error, NodeGeometry, Point, quality::Box};
+use crate::{Error, NodeGeometry, Point, geometry::Box};
 
 const MAX_WORK: i64 = 50_000_000;
 

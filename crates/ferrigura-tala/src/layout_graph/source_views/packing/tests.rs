@@ -732,7 +732,7 @@ fn routed_candidate_rejection_restores_the_same_route_storage_before_retry() {
 #[test]
 fn source_routed_container_retains_the_original_box_for_unsupported_shrink_shapes() {
     use super::routed_container::RoutedBox;
-    use crate::{ovg_seed::D2ShapeKind, quality::Box};
+    use crate::{geometry::Box, ovg_seed::D2ShapeKind};
 
     let original = Box {
         x: 0.,

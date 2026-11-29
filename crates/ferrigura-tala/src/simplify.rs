@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use crate::layout_graph::geometry::segments_intersect as intersects;
-use crate::{Error, Graph, Layout, NodeGeometry, Point, quality::Box};
+use crate::{Error, Graph, Layout, NodeGeometry, Point, geometry::Box};
 
 const MAX_WORK: usize = 250_000;
 const MAX_ENTITIES: usize = 256;

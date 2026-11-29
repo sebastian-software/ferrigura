@@ -9,9 +9,9 @@
 use std::collections::HashMap;
 
 use super::{PhaseState, compaction::Axis, order_ranks, ordered_nears, run_with_nears};
+use crate::geometry::Box;
 use crate::layout_graph::geometry::LoopExtents;
 use crate::layout_graph::{Arrangement, source_views::SourceNodeSpacing};
-use crate::quality::Box;
 use crate::routing::loops_by_host;
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 

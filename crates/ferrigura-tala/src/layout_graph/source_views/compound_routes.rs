@@ -2,10 +2,10 @@
 // Source: D2 b463ea5, d2talalayout/internal/engine/compound_routes.go.
 
 use super::{CloneError, GraphArena};
+use crate::geometry::Box;
 use crate::limits::{
     Cancellation, MAX_ENGINE_WORK_UNITS, MAX_TOPOLOGY_DEPTH, WorkError, WorkGuard,
 };
-use crate::quality::Box;
 use crate::{Error, Point};
 
 mod proof;

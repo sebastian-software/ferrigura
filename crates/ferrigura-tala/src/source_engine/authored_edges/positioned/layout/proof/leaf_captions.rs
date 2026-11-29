@@ -4,7 +4,7 @@
 use serde::Deserialize;
 
 use super::tree_captions::LayoutReceipt;
-use crate::{layout_graph::geometry::boxes_overlap, limits::Cancellation, quality::Box};
+use crate::{geometry::Box, layout_graph::geometry::boxes_overlap, limits::Cancellation};
 
 #[derive(Deserialize)]
 struct LeafCase {

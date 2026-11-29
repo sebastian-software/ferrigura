@@ -41,7 +41,7 @@ impl Axis {
         }
     }
 
-    fn body_sides(self, body: crate::quality::Box) -> [[Point; 2]; 2] {
+    fn body_sides(self, body: crate::geometry::Box) -> [[Point; 2]; 2] {
         let tl = Point {
             x: body.x,
             y: body.y,

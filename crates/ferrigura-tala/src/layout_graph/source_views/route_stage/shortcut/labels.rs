@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/routing/{shortcut_routes,labeled_lanes}.go.
 
 use super::{Error, GraphArena, SourceRouteGuard, ViewId};
-use crate::{ovg_seed::D2ShapeKind, quality::Box};
+use crate::{geometry::Box, ovg_seed::D2ShapeKind};
 
 impl GraphArena {
     pub(crate) fn source_route_label_paint_padding(&self, edge: usize) -> [f64; 2] {

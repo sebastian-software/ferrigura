@@ -4,12 +4,12 @@
 use super::{GraphArena, Point, ViewId, check_cancel};
 use crate::{
     Error,
+    geometry::Box,
     layout_graph::{
         geometry::{boxes_overlap, segment_intersects_box},
         route_port::is_u_shaped,
     },
     limits::Cancellation,
-    quality::Box,
     simplify::same_direction,
 };
 

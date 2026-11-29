@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from D2 TALA b463ea5, internal/labeling/{placement,guard}.go.
 
+use crate::geometry::Box;
 use crate::layout_graph::LayoutGraph;
 use crate::ovg_seed::flat_search::RoutingCluster;
-use crate::quality::Box;
 use crate::route_output::Anchor;
 use crate::{Error, Point};
 

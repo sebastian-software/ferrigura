@@ -8,9 +8,9 @@ use super::leaf_clusters::Endpoint;
 use super::tree_preprocess::{EdgeDirection, TreePreprocess, edge_direction};
 use super::{Direction, LayoutGraph, Shape};
 use crate::limits::{Cancellation, MAX_PLACE_TREES_WORK_UNITS, WorkError, WorkGuard};
-use crate::quality::{Box, labels::overlaps};
 use crate::route_output::Anchor;
 use crate::{Error, Point};
+use crate::{geometry::Box, quality::labels::overlaps};
 
 pub(super) mod proof;
 #[cfg(test)]

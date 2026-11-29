@@ -7,10 +7,10 @@ use super::snapshot::placement_transaction::ExistingOverlaps;
 use super::{GraphArena, NodeState, ViewId};
 use crate::{
     Error, Point,
+    geometry::Box,
     layout_graph::geometry::{boxes_overlap, go_max, segment_intersects_box},
     limits::{WorkError, WorkGuard},
     ovg_seed::D2ShapeKind,
-    quality::Box,
 };
 
 const NODE_GAP: i64 = 20;

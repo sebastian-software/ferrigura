@@ -4,8 +4,8 @@
 use std::cell::Cell;
 
 use super::*;
+use crate::geometry::Box;
 use crate::limits::CancelReason;
-use crate::quality::Box;
 
 const LIMIT: i64 = 1_000_000_000;
 

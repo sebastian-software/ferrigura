@@ -6,11 +6,13 @@ use crate::Error;
 use crate::layout_graph::geometry::source_hypot;
 use crate::limits::{Cancellation, MAX_TOPOLOGY_DEPTH, WorkError, WorkGuard};
 use crate::node_shape::D2ShapeKind;
-use crate::quality::{
-    Box,
-    inspection::{Inspection, enters},
-    labels::{covers, overlaps},
-    routes::classify_crossing,
+use crate::{
+    geometry::Box,
+    quality::{
+        inspection::{Inspection, enters},
+        labels::{covers, overlaps},
+        routes::classify_crossing,
+    },
 };
 
 pub(super) mod proof;

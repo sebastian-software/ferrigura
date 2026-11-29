@@ -6,8 +6,8 @@ use super::{
     Direction, Error, GraphArena, OvgResource, Point, PortArrowheads, SourceOvgBuild,
     SourceRouteGuard, SourceTreeRoute, TreeId, TreeVisibility, opposite,
 };
+use crate::geometry::Box;
 use crate::layout_graph::source_views::cluster_optimization::source_mul_add;
-use crate::quality::Box;
 
 const TREE_PARENT_SPACING: f64 = 100.0;
 const ALIGNMENT_TOLERANCE: f64 = 10.0;

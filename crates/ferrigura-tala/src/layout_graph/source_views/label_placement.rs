@@ -7,12 +7,14 @@ use super::{GraphArena, ViewId};
 use crate::labeling::{LabelWork, MAX_WORK, PADDING};
 use crate::layout_graph::PackingDecoration;
 use crate::limits::Cancellation;
-use crate::quality::{
-    Box,
-    labels::{covers, overlaps},
-    routes::box_crosses_line,
-};
 use crate::{Error, Point};
+use crate::{
+    geometry::Box,
+    quality::{
+        labels::{covers, overlaps},
+        routes::box_crosses_line,
+    },
+};
 
 mod clusters;
 mod edges;

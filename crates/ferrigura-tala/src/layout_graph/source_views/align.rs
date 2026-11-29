@@ -13,7 +13,7 @@ use crate::layout_graph::geometry::{
     interval_gap, placement_precision_compare, segment_intersects_box,
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::{Error, Point, quality::Box};
+use crate::{Error, Point, geometry::Box};
 
 pub(super) mod proof;
 

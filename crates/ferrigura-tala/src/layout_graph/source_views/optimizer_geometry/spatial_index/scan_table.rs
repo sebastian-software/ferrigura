@@ -3,8 +3,8 @@
 
 use super::{GraphArena, MAX_SAFE_DELTA, Point, ViewId};
 use crate::{
+    geometry::Box,
     layout_graph::source_views::overlap::{Facing, Side},
-    quality::Box,
 };
 
 #[derive(Default)]

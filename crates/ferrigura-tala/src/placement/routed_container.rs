@@ -5,8 +5,8 @@
 //
 // Ported from pinned D2 TALA: internal/packing/routed_container.go.
 
+use crate::geometry::Box;
 use crate::limits::{WorkError, WorkGuard};
-use crate::quality::Box;
 use crate::{Error, Point};
 
 #[cfg(test)]

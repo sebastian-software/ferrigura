@@ -18,6 +18,8 @@ pub mod compound;
 mod connected;
 #[doc(hidden)]
 pub mod flat;
+#[doc(hidden)]
+pub mod geometry;
 mod go_rand;
 mod go_sort;
 mod graph_bounds;

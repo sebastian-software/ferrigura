@@ -3,10 +3,10 @@
 
 use crate::Error;
 use crate::Point;
+use crate::geometry::Box;
 use crate::labeling::PADDING;
 use crate::layout_graph::{geometry::boxes_overlap, leaf_clusters::NODE_GAP};
 use crate::node_shape::D2ShapeKind;
-use crate::quality::Box;
 use crate::route_output::{RENDER_STROKE_WIDTH, RoutedLabel};
 
 use super::{GraphArena, ViewId, label_geometry::LabelHost, plain_caption_spacing};

@@ -6,11 +6,11 @@ use serde::Serialize;
 use super::compaction::{MAX_QUIET_SIZED_PASSES, MAX_SIZED_PHASE_WORK, Step, iteration_number};
 use crate::{
     Error, Graph, NodeGeometry,
+    geometry::Box,
     go_rand::GoRand,
     initialize::{Cell as GridCell, Grid, GridNode},
     layout_graph::source_views::CompactionAxis,
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
-    quality::Box,
     sizeless::{
         COMPACTION_ITERATION, GridIteration, GridWork, PlacementOrder, order_ranks,
         run_initialized,

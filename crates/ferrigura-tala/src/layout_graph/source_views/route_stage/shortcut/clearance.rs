@@ -4,7 +4,7 @@
 use super::contacts::{contacts_preserved, segments_meet};
 use super::{EPSILON, Error, GraphArena, Point, SPACING, SourceRouteGuard, ViewId, segment_length};
 use crate::{
-    quality::Box,
+    geometry::Box,
     simplify::{enters_box, same_direction},
 };
 

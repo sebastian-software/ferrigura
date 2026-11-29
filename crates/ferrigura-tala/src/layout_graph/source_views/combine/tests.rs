@@ -4,9 +4,9 @@
 use std::cell::Cell;
 
 use super::{CombineJournal, CombinePlacement, GraphArena, ViewId, combine_guard};
+use crate::geometry::Box;
 use crate::layout_graph::source_views::tests::arena;
 use crate::limits::{CancelReason, Cancellation};
-use crate::quality::Box;
 use crate::{Error, Point};
 
 fn point(x: f64, y: f64) -> Point {

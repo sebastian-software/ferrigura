@@ -3,11 +3,11 @@
 
 use super::*;
 use crate::{
+    geometry::Box as Obstacle,
     layout_graph::source_views::optimizer_geometry::sized_move::{
         CurrentSizedScore, SizedMoveOutcome, SizedMoveRequest, SizedMoveScratch,
     },
     limits::MAX_OPTIMIZATION_WORK_UNITS,
-    quality::Box as Obstacle,
 };
 
 mod descendants;

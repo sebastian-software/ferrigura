@@ -8,8 +8,9 @@ use crate::Error;
 use crate::limits::Cancellation;
 use crate::node_shape::D2ShapeKind;
 use crate::quality::LayoutScore;
-use crate::quality::{
-    Box, PositionedEdge, PositionedGraph, PositionedNode, evaluate_source_layout,
+use crate::{
+    geometry::Box,
+    quality::{PositionedEdge, PositionedGraph, PositionedNode, evaluate_source_layout},
 };
 
 impl GraphArena {

@@ -5,11 +5,11 @@ use std::{cmp::Ordering, sync::Arc};
 
 use super::super::{cluster_optimization::source_mul_add, decorations::outside_position};
 use super::{Error, GraphArena, NODE_GAP, ViewId, WorkGuard, finish, step};
+use crate::geometry::Box;
 use crate::graph_bounds::painted_outside_icon_size;
 use crate::labeling::CaptionPosition;
 use crate::layout_graph::geometry::{boxes_overlap, go_max};
 use crate::node_shape::{D2ShapeKind, PortShape};
-use crate::quality::Box;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct PackingScore {

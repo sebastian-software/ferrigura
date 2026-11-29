@@ -5,7 +5,7 @@ use super::super::source_mul_add;
 use super::{Evaluation, ViewId};
 use crate::layout_graph::geometry::{Bounds, interval_gap, segment_intersects_box};
 use crate::limits::WorkError;
-use crate::{Point, quality::Box};
+use crate::{Point, geometry::Box};
 
 impl Evaluation<'_, '_> {
     pub(super) fn pair_score(

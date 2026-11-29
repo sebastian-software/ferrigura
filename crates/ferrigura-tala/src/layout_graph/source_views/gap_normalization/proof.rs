@@ -244,7 +244,7 @@ fn geometry(arena: &GraphArena) -> Result<Geometry, Error> {
             let shape = arena.source_shape_kind(node);
             let bounds = body(arena, node)?;
             let inner = shape.rounded_inner_box(bounds);
-            let coords = |b: crate::quality::Box| [b.x, b.y, b.width, b.height].map(bits);
+            let coords = |b: crate::geometry::Box| [b.x, b.y, b.width, b.height].map(bits);
             Ok((coords(bounds), coords(inner)))
         })
         .collect::<Result<Vec<_>, _>>()

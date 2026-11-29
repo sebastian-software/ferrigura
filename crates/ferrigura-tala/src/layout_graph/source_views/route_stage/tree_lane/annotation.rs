@@ -6,9 +6,9 @@ use super::{
     TreeVisibility, ViewId,
 };
 use crate::Point;
+use crate::geometry::Box;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::layout_graph::source_views::cluster_optimization::source_mul_add;
-use crate::quality::Box;
 
 use super::super::{
     route_caption_cost::SourceRouteCaption,

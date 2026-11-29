@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::geometry::Box;
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS, MAX_TOPOLOGY_DEPTH};
 use crate::{Error, Point};
 
@@ -39,39 +40,6 @@ impl PositionedGraph {
         } else {
             self.detached_ancestry[index - self.nodes.len()]
         }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
-pub struct Box {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
-impl Box {
-    pub(crate) const fn right(self) -> f64 {
-        self.x + self.width
-    }
-
-    pub(crate) const fn bottom(self) -> f64 {
-        self.y + self.height
-    }
-
-    pub(crate) fn valid(self) -> bool {
-        [
-            self.x,
-            self.y,
-            self.width,
-            self.height,
-            self.right(),
-            self.bottom(),
-        ]
-        .into_iter()
-        .all(f64::is_finite)
-            && self.width >= 0.0
-            && self.height >= 0.0
     }
 }
 

@@ -10,9 +10,9 @@ mod snapshot;
 mod tests;
 
 use super::{GraphArena, ViewId};
+use crate::geometry::Box;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
-use crate::quality::Box;
 use crate::{Error, Point, go_sort};
 use snapshot::CombineJournal;
 

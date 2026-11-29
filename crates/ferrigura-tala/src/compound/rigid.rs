@@ -545,14 +545,14 @@ pub(super) fn copy_enclosed_routes(
     }
 }
 
-fn covers(area: crate::quality::Box, origin: Point, width: f64, height: f64) -> bool {
+fn covers(area: crate::geometry::Box, origin: Point, width: f64, height: f64) -> bool {
     origin.x >= area.x
         && origin.y >= area.y
         && origin.x + width <= area.right()
         && origin.y + height <= area.bottom()
 }
 
-fn attached(area: crate::quality::Box, point: Point) -> bool {
+fn attached(area: crate::geometry::Box, point: Point) -> bool {
     covers(area, point, 0.0, 0.0)
         && (point.x == area.x
             || point.x == area.right()

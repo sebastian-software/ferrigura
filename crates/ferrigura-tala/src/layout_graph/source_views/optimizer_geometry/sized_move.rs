@@ -8,6 +8,7 @@ use super::{
     spatial_index::OptimizerSpatialIndex,
     *,
 };
+use crate::geometry::Box;
 use crate::layout_graph::source_views::{
     SourceEdgeAbduction,
     cluster_optimization::source_mul_add,
@@ -15,7 +16,6 @@ use crate::layout_graph::source_views::{
     scoring::{PositionedScoreSweep, SourceEdgeLengthOptions},
 };
 use crate::limits::{Cancellation, WorkErrorKind};
-use crate::quality::Box;
 use crate::sizeless::precision_compare;
 
 #[derive(Clone, Copy)]

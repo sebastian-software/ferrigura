@@ -28,14 +28,17 @@ use crate::ovg_seed::flat_search::{
     refine_hierarchy_fan_ports, refine_ordinary_detours_with_policy,
     reorder_duplicate_routes_with_cancellation, swap_ports,
 };
-use crate::quality::{
-    Box, Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
-    inspection::inspect_rectangular,
-};
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};
 use crate::seed_selection::{LayoutRun, Scored};
 use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
+use crate::{
+    geometry::Box,
+    quality::{
+        Evaluation, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
+        inspection::inspect_rectangular,
+    },
+};
 use crate::{
     node_shape::PortShape,
     ovg_seed::{

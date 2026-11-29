@@ -13,7 +13,7 @@ use super::{
 use crate::layout_graph::geometry::{Bounds, go_max, go_min};
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::ovg_seed::slingshot::Orientation;
-use crate::{Error, Point, quality::Box};
+use crate::{Error, Point, geometry::Box};
 
 const OVERSHOOT: f64 = 100.0;
 

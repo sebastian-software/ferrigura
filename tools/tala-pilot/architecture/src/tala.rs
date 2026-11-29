@@ -60,6 +60,7 @@ pub fn tala_package(module: &ModulePath) -> Option<Package> {
         ["balance" | "simplify", ..] => Some(Routing),
         ["routing", ..] => Some(Loops),
         ["node_shape", ..] => Some(NodeShape),
+        ["geometry", ..] => Some(Geometry),
         ["ovg_seed", ..] => Some(Routing),
         ["labeling", ..] => Some(Labeling),
         ["quality", ..] => Some(Quality),

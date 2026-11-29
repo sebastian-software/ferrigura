@@ -8,9 +8,9 @@ use super::scoring::box_orientation;
 use super::{
     GraphArena, PlacementCandidate, PlacementTransaction, PlacementTransactionOptions, ViewId,
 };
+use crate::geometry::Box;
 use crate::graph_bounds::bounding_box_values;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::quality::Box;
 use crate::{Error, Point};
 
 mod proof;

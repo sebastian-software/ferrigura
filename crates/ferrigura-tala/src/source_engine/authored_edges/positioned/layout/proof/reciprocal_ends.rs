@@ -6,9 +6,9 @@ use serde::Deserialize;
 use super::tree_captions::LayoutReceipt;
 use crate::{
     Point,
+    geometry::Box,
     layout_graph::geometry::{boxes_overlap, source_box_overlaps_line},
     limits::Cancellation,
-    quality::Box,
 };
 
 #[derive(Deserialize)]

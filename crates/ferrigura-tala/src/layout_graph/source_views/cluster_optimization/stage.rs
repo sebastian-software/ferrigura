@@ -6,12 +6,12 @@ use std::convert::Infallible;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::{Arrangement, ClusterId, GraphArena, ViewId, source_mul_add};
+use crate::geometry::Box;
 use crate::layout_graph::source_views::{
     PlacementCandidate, PlacementCostRollback, PlacementGeometryContext, PlacementTransaction,
     PlacementTransactionOptions, SourceEdgeLengthOptions,
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::quality::Box;
 use crate::{Error, Point};
 
 #[derive(Clone, Copy)]

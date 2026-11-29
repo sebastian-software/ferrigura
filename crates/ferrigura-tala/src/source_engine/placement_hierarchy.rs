@@ -9,6 +9,7 @@ use std::{
 use serde::Serialize;
 
 use super::child_order::{ChildAbduction, ChildOrderError, place_children_order};
+use crate::geometry::Box;
 use crate::layout_graph::{
     HerdSide, LayoutGraph,
     source_views::{
@@ -18,7 +19,6 @@ use crate::layout_graph::{
     },
 };
 use crate::limits::{CancelReason, Cancellation};
-use crate::quality::Box;
 use crate::{Error, Graph, Point};
 
 pub(crate) enum Boundary<'a> {

@@ -6,7 +6,7 @@ use super::{
     cluster_optimization::source_mul_add,
     overlap::{Facing, Side},
 };
-use crate::{Error, Point, quality::Box};
+use crate::{Error, Point, geometry::Box};
 
 pub(crate) const SWAP_NEIGHBORHOOD: usize = 6;
 

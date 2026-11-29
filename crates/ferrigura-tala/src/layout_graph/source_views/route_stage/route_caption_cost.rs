@@ -5,11 +5,11 @@ use std::borrow::Cow;
 
 use super::{Error, GraphArena, SourceRouteWork, ViewId, cost::source_add_product};
 use crate::Point;
+use crate::geometry::Box;
 use crate::layout_graph::{
     geometry::{boxes_overlap, source_box_overlaps_line},
     source_views::combine::labels::endpoint_label_top_left,
 };
-use crate::quality::Box;
 
 pub(super) mod proof;
 

@@ -6,13 +6,13 @@ use std::collections::HashSet;
 use super::ovg::{ports::SourceOvg, source_ovg_distance};
 use super::route_search_work::SourceRouteSearchWork;
 use super::{Error, GraphArena, SourceRouteWork, ViewId};
+use crate::geometry::Box;
 use crate::layout_graph::source_views::RoutingCosts;
 use crate::ovg_seed::search::{
     BASICALLY_INFINITY, SearchRoute, SearchScratch, Transition, TurnPolicy, WeightedPolicy,
     ideal_turn_axes,
 };
 use crate::ovg_seed::{PortOwner, RouteScan, point_key, slingshot::Orientation};
-use crate::quality::Box;
 use crate::{NodeGeometry, Point};
 
 mod endpoints;

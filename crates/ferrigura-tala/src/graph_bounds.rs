@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/packing/bounds.go,
 // internal/graphbounds/bounds.go and internal/layoutgraph/node.go.
 
+use crate::geometry::Box;
 use crate::labeling::PADDING;
 use crate::layout_graph::{
     LayoutGraph, PackingDecoration, Shape,
@@ -9,7 +10,6 @@ use crate::layout_graph::{
 };
 use crate::limits::{WorkError, WorkGuard};
 use crate::node_shape::PortShape;
-use crate::quality::Box;
 use crate::{Error, Point};
 
 #[derive(Clone, Copy)]

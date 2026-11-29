@@ -4,9 +4,9 @@
 use std::collections::HashSet;
 
 use super::{Error, GraphArena, ViewId, WorkError, WorkGuard, finish, step};
+use crate::geometry::Box;
 use crate::node_shape::D2ShapeKind;
 use crate::placement::routed_container::{preserves_endpoint, preserves_route, valid_box};
-use crate::quality::Box;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RoutedBox {

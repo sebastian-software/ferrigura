@@ -243,7 +243,7 @@ pub fn optimizer_geometry_checkpoint(
                 } => {
                     let obstacles: Vec<_> = obstacles
                         .into_iter()
-                        .map(|[x, y, width, height]| crate::quality::Box {
+                        .map(|[x, y, width, height]| crate::geometry::Box {
                             x,
                             y,
                             width,

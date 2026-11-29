@@ -6,6 +6,7 @@ use serde::Deserialize;
 use super::{GraphArena, ViewId, cluster_optimization::source_mul_add};
 use crate::{
     Point,
+    geometry::Box,
     labeling::PADDING,
     layout_graph::{
         Direction,
@@ -13,7 +14,6 @@ use crate::{
         leaf_clusters::NODE_GAP,
     },
     ovg_seed::D2ShapeKind,
-    quality::Box,
 };
 
 mod decoration_clearance;

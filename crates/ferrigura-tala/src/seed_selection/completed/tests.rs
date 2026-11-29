@@ -135,8 +135,9 @@ fn evaluate_seed_cancellation_precedes_validation() {
 
 #[test]
 fn evaluate_seed_rejects_derived_evaluation_work() {
-    use crate::quality::{
-        self, Box, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode,
+    use crate::{
+        geometry::Box,
+        quality::{self, EvaluationError, PositionedEdge, PositionedGraph, PositionedNode},
     };
 
     let nodes = [

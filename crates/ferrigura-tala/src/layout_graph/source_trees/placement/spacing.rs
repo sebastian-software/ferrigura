@@ -5,11 +5,11 @@ use super::{
     Direction, Error, PARENT_SPACING, Preprocessing, SIBLING_SPACING, TreeId, layout::Overhang,
 };
 use crate::{
+    geometry::Box,
     graph_bounds::painted_outside_icon_size,
     labeling::PADDING,
     layout_graph::geometry::{go_max, go_min},
     node_shape::{D2ShapeKind, PortShape},
-    quality::Box,
 };
 
 const ARROW_CLEARANCE: f64 = 20.0;

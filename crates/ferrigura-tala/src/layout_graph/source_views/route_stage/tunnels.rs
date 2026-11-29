@@ -4,7 +4,7 @@
 use super::{GraphArena, SourceRouteGuard, ViewId};
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::node_shape::step_wedge_width;
-use crate::{Error, quality::Box};
+use crate::{Error, geometry::Box};
 
 pub(super) mod proof;
 

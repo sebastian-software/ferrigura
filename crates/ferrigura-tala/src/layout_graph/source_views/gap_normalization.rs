@@ -7,8 +7,8 @@ use super::{
     CompactionAxis, GraphArena, PlacementCandidate, PlacementCostRollback, PlacementTransaction,
     PlacementTransactionOptions, SourceEdgeLengthOptions, ViewId,
 };
+use crate::geometry::Box;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::quality::Box;
 use crate::{Error, Point};
 
 mod geometry;

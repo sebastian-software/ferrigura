@@ -9,6 +9,7 @@ pub use initialize::{InitialScopeScenario, initial_scope_checkpoints};
 pub(crate) use maintenance::{LocalMaintenance, OptimizationCounts, OptimizationOptions};
 
 use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
+use crate::geometry::Box;
 use crate::initialize::Grid;
 use crate::layout_graph::{
     Direction, LayoutGraph, Shape,
@@ -17,7 +18,6 @@ use crate::layout_graph::{
     },
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::quality::Box;
 use crate::sizeless::{PlacementOrder, SourceAdjacentGap, source::OrthogonalScope};
 use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 

@@ -2,9 +2,9 @@
 // Source: D2 b463ea5, d2talalayout/handoffs_test.go.
 
 use super::*;
+use crate::geometry::Box;
 use crate::layout_graph::LayoutGraph;
 use crate::limits::CancelReason;
-use crate::quality::Box;
 use crate::source_engine::{SourceStartup, projection::SourceLayoutBindings};
 use crate::{Edge, Graph, Node};
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/node.go and lib/geo/math.go.
 
-use crate::{NodeGeometry, Point, quality::Box};
+use crate::{NodeGeometry, Point, geometry::Box};
 
 pub(crate) mod crossings;
 

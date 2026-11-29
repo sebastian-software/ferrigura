@@ -146,7 +146,7 @@ impl GraphArena {
         &self,
         view: ViewId,
         edge: usize,
-        labels: &[crate::quality::Box],
+        labels: &[crate::geometry::Box],
         work: &mut SourceRouteGuard<'_>,
     ) -> Result<Option<Vec<Point>>, Error> {
         let points = self.shortcut_points(edge);

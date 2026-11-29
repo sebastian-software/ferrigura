@@ -4,9 +4,9 @@
 use super::super::overlap::{Facing, Side};
 use super::{GraphArena, SourceEdgeLengthOptions, routes::box_distance, source_mul_add};
 use crate::Point;
+use crate::geometry::Box;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
-use crate::quality::Box;
 
 impl GraphArena {
     pub(crate) fn source_sizeless_nodes_edge_length(
