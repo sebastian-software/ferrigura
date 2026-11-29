@@ -15,11 +15,15 @@ function replace(source, original, replacement) {
 const go = await observeSourceTest(checkout, {
   observer: 'trace-source-scoring-remaining-test.go.txt',
   packageName: 'placementcost',
-  testPattern: '^Test(ScoringAncestryMatchesIsDescendantOf|NodeEdgeLengthCanceledDuringEdgeScan)$',
+  testPattern: '^Test(ScoringAncestryMatchesIsDescendantOf|NodeEdgeLengthCanceledDuringEdgeScan|ScoringEntryPointsObserveCanceledDoneContext)$',
   sourceHooks: {
     'edge_length_inline_test.go'(source) {
       return replace(source, 'chain, ok := appendScoringAncestry(nil, n)',
         'chain, ok := appendScoringAncestry(nil, n)\n\t\t\tobserveScoringAncestry(trial, n, chain, nodes, ok)');
+    },
+    'poll_test.go'(source) {
+      return replace(source, 'requireCanceledAt(t, run(), "EdgeLength")',
+        'err := run()\n\t\t\trequireCanceledAt(t, err, "EdgeLength")\n\t\t\tobserveCanceledScoringEntry(name, err)');
     },
     'test_helpers_test.go'(source) {
       source = replace(source, 'type cancelAfterErrChecks struct {',
@@ -42,6 +46,7 @@ const go = await observeSourceTest(checkout, {
 const rust = [
   'source_scoring_ancestry_matches_native_descendant_lookup',
   'source_node_edge_length_cancels_when_the_incidence_scan_begins',
+  'source_scoring_entry_points_reject_preexisting_signal_cancellation',
 ].flatMap((test) => execFileSync(
   resolve(nativeTests),
   [test, '--nocapture', '--test-threads=1'],
@@ -54,13 +59,18 @@ function observations(lines, kind) {
     .map((line) => JSON.parse(line.slice(line.indexOf(prefix) + prefix.length)));
 }
 
-for (const [kind, count] of [['ANCESTRY', 3600], ['CANCEL', 1]]) {
+for (const [kind, count] of [['ANCESTRY', 3600], ['CANCEL', 1], ['CANCELED_ENTRY', 9]]) {
   const expected = observations(go, kind);
   const actual = observations(rust, kind);
+  if (kind === 'CANCELED_ENTRY') {
+    const byName = ([left], [right]) => left.localeCompare(right);
+    expected.sort(byName);
+    actual.sort(byName);
+  }
   assert.equal(expected.length, count, kind);
   assert.equal(actual.length, count, kind);
   for (let index = 0; index < count; index++) {
     assert.deepEqual(actual[index], expected[index], `${kind} row ${index}`);
   }
 }
-console.log('Matched 46,800 ancestry checks and the exact fourth poll of the edge scan against pinned Go.');
+console.log('Matched 46,800 ancestry checks, the exact fourth poll of the edge scan, and all nine canceled scoring entries against pinned Go.');

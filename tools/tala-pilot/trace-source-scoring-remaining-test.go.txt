@@ -37,3 +37,10 @@ func observeScoringCancellation(err error, checks int) {
 	}
 	observeRemainingScore("CANCEL", "EdgeLength", checks, "canceled")
 }
+
+func observeCanceledScoringEntry(name string, err error) {
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "EdgeLength") {
+		panic(err)
+	}
+	observeRemainingScore("CANCELED_ENTRY", name, "EdgeLength", "canceled")
+}

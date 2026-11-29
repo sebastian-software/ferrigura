@@ -2261,6 +2261,9 @@
   "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsStrictSeparation": [
     "sizeless::sized_cost::obstruction::tests::obstruction_envelope_rejects_only_strictly_separated_obstacles"
   ],
+  "internal/placementcost/poll_test.go#TestScoringEntryPointsObserveCanceledDoneContext": [
+    "layout_graph::source_views::scoring::remaining_tests::source_scoring_entry_points_reject_preexisting_signal_cancellation"
+  ],
   "internal/placementcost/poll_test.go#TestScoringPollCallsErrAtEveryPointWithoutDone": [
     "limits::scoring::tests::score_poll_observes_every_entry_loop_check_and_slice_point_without_signal"
   ],
