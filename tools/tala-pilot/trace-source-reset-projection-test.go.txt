@@ -5,9 +5,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 )
+
+func observeResetPreflight(t *testing.T, name string, graph *layoutgraph.Graph) {
+	_, err := layoutgraph.Clone(t.Context(), graph)
+	if err == nil {
+		t.Fatalf("CloneGraph accepted raw ResetClusters fixture %s", name)
+	}
+	record, marshalErr := json.Marshal([]string{name, err.Error()})
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	fmt.Printf("TALA_SOURCE_RESET_PREFLIGHT %s\n", record)
+}
 
 func observeResetProjection(name string, graph *layoutgraph.Graph, nodes, containers []*layoutgraph.Node) {
 	ids := func(nodes []*layoutgraph.Node) []int64 {

@@ -21,9 +21,20 @@ const go = await observeSourceTest(checkout, {
       source = insert(source,
         '\tif !slices.Equal(graph.Nodes, []*layoutgraph.Node{ordinary, nil, keepNilCluster, survivor}) {',
         '\tobserveResetProjection("present legacy objects", graph, []*layoutgraph.Node{ordinary, keepNilCluster, survivor, member, mismatchedMember, vesselA, vesselB, root, nested, nilChildren, emptyChildren}, []*layoutgraph.Node{root, nested, emptyChildren})');
-      return insert(source,
+      source = insert(source,
         '\t\tif !slices.Equal(graph.Nodes, []*layoutgraph.Node{ordinary, stale}) {',
         '\t\tobserveResetProjection("one retired vessel", graph, []*layoutgraph.Node{ordinary, vessel, stale, root}, []*layoutgraph.Node{root})');
+      source = insert(source,
+        '\t\tif !slices.Equal(graph.Nodes, []*layoutgraph.Node{stale}) || stale.Graph != graph || !stale.IsClusterVessel() {',
+        '\t\tobserveResetProjection("no entries", graph, []*layoutgraph.Node{stale}, nil)');
+      const scenarios = [
+        'present legacy objects', 'one retired vessel', 'zero retired vessels', 'nil value', 'nil key',
+      ];
+      let next = 0;
+      source = source.replaceAll(/^([\t]+)ResetClusters\(graph\)$/gm, (call, indent) =>
+        `${indent}observeResetPreflight(t, "${scenarios[next++]}", graph)\n${call}`);
+      assert.equal(next, scenarios.length);
+      return source;
     },
   },
 });
@@ -31,19 +42,26 @@ const go = await observeSourceTest(checkout, {
 const native = [
   'source_reset_clusters_matches_the_present_legacy_objects',
   'source_reset_clusters_preserves_order_when_one_vessel_is_retired',
+  'source_reset_clusters_without_entries_preserves_a_stale_marker',
 ].flatMap((test) => execFileSync(
   resolve(nativeTests),
   [test, '--nocapture', '--test-threads=1'],
   { encoding: 'utf8', timeout: 60_000, maxBuffer: 1_000_000 },
 ).split('\n'));
 
-function observations(lines) {
-  const prefix = 'TALA_SOURCE_RESET_PROJECTION ';
+function observations(lines, prefix = 'TALA_SOURCE_RESET_PROJECTION ') {
   return lines.filter((line) => line.includes(prefix))
     .map((line) => JSON.parse(line.slice(line.indexOf(prefix) + prefix.length)));
 }
 
 const expected = observations(go);
-assert.equal(expected.length, 2);
+assert.equal(expected.length, 3);
 assert.deepEqual(observations(native), expected);
-console.log('Matched both ResetClusters projections for existing objects against pinned Go. The three original cases also exercise raw nil records or backing state.');
+assert.deepEqual(observations(go, 'TALA_SOURCE_RESET_PREFLIGHT '), [
+  ['present legacy objects', 'graph node at index 2 is nil'],
+  ['one retired vessel', 'TALA engine topology contains nil cluster record'],
+  ['zero retired vessels', 'graph node at index 1 is nil'],
+  ['nil value', 'TALA engine topology contains nil cluster record'],
+  ['nil key', 'TALA engine topology contains nil cluster vessel key'],
+]);
+console.log('Matched 3 ResetClusters projections and observed all 5 raw fixtures rejected before Go seed execution.');

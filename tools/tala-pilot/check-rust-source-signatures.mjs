@@ -69,6 +69,62 @@ const cases = {
       reason: /expected `LayoutEdge`, found `Option<_>`/,
     },
   ],
+  source_reset_cluster_presence: [
+    {
+      owner: 'lib.rs',
+      valid: `arena.clusters_mut(view).insert(0, ${sourceViews}::ClusterId(0))`,
+      invalid: `arena.clusters_mut(view).insert(None, ${sourceViews}::ClusterId(0))`,
+      reason: /expected `usize`, found `Option<_>`/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: `arena.clusters_mut(view).insert(0, ${sourceViews}::ClusterId(0))`,
+      invalid: 'arena.clusters_mut(view).insert(0, None)',
+      reason: /expected `ClusterId`, found `Option<_>`/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: 'arena.view_mut(view).nodes.push(0)',
+      invalid: 'arena.view_mut(view).nodes.push(None)',
+      reason: /expected `usize`, found `Option<_>`/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: 'arena.containers_mut(view).insert(None, Vec::new())',
+      invalid: 'arena.containers_mut(view).insert(None, None)',
+      reason: /expected `Vec<usize>`, found `Option<_>`/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: 'arena.cluster_records[0].nodes.push(0)',
+      invalid: 'arena.cluster_records[0].nodes.push(None)',
+      reason: /expected `usize`, found `Option<_>`/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: 'arena.node_state[0].nears.insert(0)',
+      invalid: 'arena.node_state[0].nears.insert(None)',
+      reason: /expected `usize`, found `Option<_>`/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: 'arena.node_state[0].nears = std::collections::HashSet::new()',
+      invalid: 'arena.node_state[0].nears = None',
+      reason: /expected `HashSet<usize>`, found `Option<_>`/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: `arena.cluster_records[0].abductions.push(${sourceViews}::SourceEdgeAbduction { edge: 0, original_from: None, original_to: None, current_from: None, current_to: None })`,
+      invalid: 'arena.cluster_records[0].abductions.push(None)',
+      reason: /expected `SourceEdgeAbduction`, found `Option<_>`/,
+    },
+    {
+      owner: 'lib.rs',
+      valid: 'arena.cluster_records[0].abductions[0].edge = 0',
+      invalid: 'arena.cluster_records[0].abductions[0].edge = None',
+      reason: /expected `usize`, found `Option<_>`/,
+    },
+  ],
   source_compaction_options: [
     {
       owner: 'lib.rs',
