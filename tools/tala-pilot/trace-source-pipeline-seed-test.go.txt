@@ -2,8 +2,29 @@
 
 package engine
 
-import "fmt"
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
 
 func emitFerriguraSeededGraph(fixture string, seed int64, graph []byte) {
 	fmt.Printf("FERRIGURA_SEEDED_GRAPH %s %d %s\n", fixture, seed, graph)
+}
+
+func emitFerriguraRegressionGraph(t *testing.T, ctx context.Context, fixture string, seed int64, graph *layoutgraph.Graph) {
+	t.Helper()
+	serialized, err := graphjson.Serialize(ctx, graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(serialized)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("FERRIGURA_REGRESSION_GRAPH %s %d %s\n", fixture, seed, payload)
 }

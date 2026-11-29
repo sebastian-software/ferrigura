@@ -101,14 +101,41 @@ for (const line of seedReceipts) {
 }
 assert.equal(seeded.length, 12, 'Original fixture/seed combinations did not all run');
 assert.equal(new Set(seeded.map(({ name }) => name)).size, seeded.length);
+const regressionReceipts = await observeSourceTest(root, {
+  observer: 'trace-source-pipeline-seed-test.go.txt',
+  packageName: 'engine',
+  testPattern: '^TestAutolayoutRegression$',
+  sourceHooks: {
+    'autolayout_test.go': (source) => {
+      const check = 'if startGraph, err := readGraph(ctx, graphPath); err != nil {';
+      assert.equal(source.split(check).length, 2);
+      return source.replace(check, 'emitFerriguraRegressionGraph(t, ctx, filename, seed, g)\n\t\t\t\t' + check);
+    },
+  },
+});
+const regressions = [];
+for (const line of regressionReceipts) {
+  const receipt = /^FERRIGURA_REGRESSION_GRAPH ([\w-]+) (-?\d+) (.+)$/.exec(line);
+  if (!receipt) continue;
+  const [, name, seed, graph] = receipt;
+  const input = await readFile(join(fixtures, '..', 'regression', `${name}.json`), 'utf8');
+  regressions.push(runCase(name, input, parseGraph(graph), seed));
+}
+assert.equal(regressions.length, 18, 'Original Autolayout regression graph count changed');
+assert.equal(new Set(regressions.map(({ name }) => name)).size, regressions.length);
+regressions.sort((left, right) => left.name.localeCompare(right.name));
+
 assert(results.length > 0, 'No pinned source engine fixtures found');
 const exact = results.filter(({ status }) => status === 'ok').length;
 const exactSeeds = seeded.filter(({ status }) => status === 'ok').length;
-const report = { exact, total: results.length, results, exactSeeds, seeded };
+const exactRegressions = regressions.filter(({ status }) => status === 'ok').length;
+const report = { exact, total: results.length, results, exactSeeds, seeded, exactRegressions, regressions };
 if (reportPath) await writeFile(resolve(reportPath), JSON.stringify(report, null, 2) + '\n');
 console.log(`${exact}/${results.length} original engine pipeline golden graphs match.`);
 console.log(`${exactSeeds}/${seeded.length} original seeded engine fingerprints match.`);
-for (const row of [...results, ...seeded].filter(({ status }) => status !== 'ok')) {
+console.log(`${exactRegressions}/${regressions.length} historical Autolayout regressions match their same-architecture Go output.`);
+for (const row of [...results, ...seeded, ...regressions].filter(({ status }) => status !== 'ok')) {
   console.log(`${row.name}: ${row.error ?? `${row.fields} fields, first at ${row.first[0]?.path}`}`);
 }
-process.exitCode = exact === results.length && exactSeeds === seeded.length ? 0 : 1;
+process.exitCode = exact === results.length && exactSeeds === seeded.length
+  && exactRegressions === regressions.length ? 0 : 1;

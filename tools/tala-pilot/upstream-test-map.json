@@ -459,6 +459,9 @@
   "internal/engine/autolayout_benchmark_test.go#TestBenchmarkFixturesParse": [
     "source_engine::pipeline_graph_proof::tests::source_pipeline_original_benchmark_graphs_decode"
   ],
+  "internal/engine/autolayout_test.go#TestAutolayoutRegression": [
+    "source_engine::pipeline_graph_proof::tests::source_pipeline_original_autolayout_regressions"
+  ],
   "internal/engine/layout_seed_regression_test.go#TestLayoutOutputAcrossSeeds": [
     "source_engine::pipeline_graph_proof::tests::source_pipeline_original_graphs_match_across_seeds"
   ],

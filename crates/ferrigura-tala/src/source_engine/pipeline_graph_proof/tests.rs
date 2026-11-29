@@ -174,3 +174,35 @@ fn source_pipeline_original_benchmark_graphs_decode() {
         );
     }
 }
+
+#[test]
+fn source_pipeline_original_autolayout_regressions() {
+    #[derive(serde::Deserialize)]
+    struct Regression {
+        fixture: String,
+        seed: i64,
+        input: Box<serde_json::value::RawValue>,
+        graph: Value,
+        arm64: Option<Value>,
+    }
+
+    let cases: Vec<Regression> =
+        serde_json::from_str(include_str!("fixtures/regression.go.json")).unwrap();
+    assert_eq!(cases.len(), 18);
+    for case in cases {
+        let expected = if cfg!(target_arch = "aarch64") {
+            case.arm64.as_ref().unwrap_or(&case.graph)
+        } else {
+            &case.graph
+        };
+        let request = SourcePipelineGraph {
+            graph: case.input,
+            seed: case.seed,
+            stage_count: None,
+        };
+        let output = run_source_pipeline_graph(request)
+            .unwrap_or_else(|error| panic!("{}: {error}", case.fixture));
+        let graph = serde_json::from_str(output.get()).unwrap();
+        assert_matches_graph(&graph, expected, &case.fixture);
+    }
+}
