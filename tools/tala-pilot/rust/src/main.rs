@@ -236,6 +236,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &ferrigura_tala::source_engine::source_equidistance_checkpoints(inputs)?,
             )?;
         }
+        Some("--source-placement-axes") => {
+            let inputs = serde_json::from_reader(input)?;
+            let observed = ferrigura_tala::source_engine::source_placement_axes_checkpoints(inputs)?;
+            serde_json::to_writer(output, &observed)?;
+        }
         Some("--source-align-axes") => {
             let inputs = serde_json::from_reader(input)?;
             serde_json::to_writer(

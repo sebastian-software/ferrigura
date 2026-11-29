@@ -144,7 +144,7 @@ pub(super) fn horizontal(direction: Direction) -> bool {
     matches!(direction, Direction::Left | Direction::Right)
 }
 
-fn directed_endpoints(edge: &LayoutEdge) -> Option<[usize; 2]> {
+pub(super) fn directed_endpoints(edge: &LayoutEdge) -> Option<[usize; 2]> {
     match (edge.source_arrow, edge.target_arrow) {
         (false, true) => Some([edge.from, edge.to]),
         (true, false) => Some([edge.to, edge.from]),

@@ -9,7 +9,7 @@ use crate::Point;
 use crate::limits::{WorkError, WorkGuard};
 
 pub(super) const MAX_TRANSACTION_WORK: i64 = 1_000_000_000;
-const MAX_GRAPH_SIZE: f64 = 30_000.0;
+pub(super) const MAX_GRAPH_SIZE: f64 = 30_000.0;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub(super) enum Stage {

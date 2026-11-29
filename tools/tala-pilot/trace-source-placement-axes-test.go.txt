@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type axesWitness struct {
+	Name          string         `json:"name"`
+	Graph         axesGraphInput `json:"graph"`
+	Seed          int64          `json:"seed"`
+	RequestedSize [][2]*int      `json:"requestedSize"`
+}
+
+type axesWitnessPlan struct {
+	TurnSources        bool             `json:"turnSources"`
+	DistinctDirections bool             `json:"distinctDirections"`
+	Lengths            map[int64]string `json:"lengths"`
+}
+
+type axesWitnessDrawing struct {
+	Area  string  `json:"area"`
+	Nodes [][]any `json:"nodes"`
+	Edges [][]any `json:"edges"`
+}
+
+type axesWitnessObservation struct {
+	Incumbent    *axesWitnessDrawing `json:"incumbent"`
+	Designations [2]bool             `json:"designations"`
+	Plan         *axesWitnessPlan    `json:"plan"`
+	Trial        *axesWitnessDrawing `json:"trial"`
+	Accepted     bool                `json:"accepted"`
+	Result       *axesWitnessDrawing `json:"result"`
+}
+
+var axesWitnessActive *axesWitnessObservation
+
+func axesWitnessBits(f float64) string { return fmt.Sprintf("%016x", math.Float64bits(f)) }
+
+func axesWitnessRecordPlan(source, distinct bool, lengths map[layoutgraph.EntityID]float64) {
+	if axesWitnessActive == nil {
+		return
+	}
+	plan := &axesWitnessPlan{TurnSources: source, DistinctDirections: distinct, Lengths: make(map[int64]string)}
+	for id, length := range lengths {
+		plan.Lengths[int64(id)] = axesWitnessBits(length)
+	}
+	axesWitnessActive.Plan = plan
+}
+
+func axesWitnessRecordTrial(result seedResult) {
+	if axesWitnessActive != nil {
+		axesWitnessActive.Trial = axesWitnessSnapshot(result)
+	}
+}
+
+func axesWitnessSnapshot(result seedResult) *axesWitnessDrawing {
+	draw := &axesWitnessDrawing{Area: axesWitnessBits(result.score.area), Nodes: [][]any{}, Edges: [][]any{}}
+	for _, node := range result.graph.Nodes {
+		draw.Nodes = append(draw.Nodes, []any{int64(node.ID), [4]string{
+			axesWitnessBits(node.TopLeft.X), axesWitnessBits(node.TopLeft.Y),
+			axesWitnessBits(node.Width), axesWitnessBits(node.Height),
+		}})
+	}
+	for _, edge := range result.graph.Edges {
+		points := make([][2]string, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			points = append(points, [2]string{axesWitnessBits(point.X), axesWitnessBits(point.Y)})
+		}
+		draw.Edges = append(draw.Edges, []any{int64(edge.ID), points})
+	}
+	byID := func(a, b []any) int { return int(a[0].(int64) - b[0].(int64)) }
+	slices.SortFunc(draw.Nodes, byID)
+	slices.SortFunc(draw.Edges, byID)
+	return draw
+}
+
+func TestPilotSourcePlacementAxes(t *testing.T) {
+	data, err := os.ReadFile(os.Getenv("TALA_PILOT_AXES_INPUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var witnesses []axesWitness
+	if err := json.Unmarshal(data, &witnesses); err != nil {
+		t.Fatal(err)
+	}
+	for _, witness := range witnesses {
+		t.Run(witness.Name, func(t *testing.T) {
+			ctx := context.Background()
+			graph, nodes, _, err := axesMakeGraph(witness.Graph)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, size := range witness.RequestedSize {
+				node := nodes[witness.Graph.Nodes[i].ID]
+				if size[0] != nil {
+					node.WidthAttr = &d2graph.Scalar{Value: strconv.Itoa(*size[0])}
+				}
+				if size[1] != nil {
+					node.HeightAttr = &d2graph.Scalar{Value: strconv.Itoa(*size[1])}
+				}
+			}
+			input, err := newSeedInput(ctx, graph)
+			if err != nil {
+				t.Fatal(err)
+			}
+			incumbent, err := runLocalSeeds(ctx, input, []int64{witness.Seed}, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			observation := axesWitnessObservation{
+				Incumbent:    axesWitnessSnapshot(incumbent),
+				Designations: [2]bool{incumbent.horizontalSource, incumbent.directionEligible},
+			}
+			axesWitnessActive = &observation
+			defer func() { axesWitnessActive = nil }()
+			result, err := considerPlacementAxes(ctx, input, incumbent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			observation.Accepted = result.graph != incumbent.graph
+			observation.Result = axesWitnessSnapshot(result)
+			line, err := json.Marshal(observation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Printf("TALA_SOURCE_PLACEMENT_AXES %s\n", line)
+		})
+	}
+}

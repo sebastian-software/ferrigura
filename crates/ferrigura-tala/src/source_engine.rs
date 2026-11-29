@@ -92,6 +92,8 @@ mod loop_clearance;
 pub use loop_clearance::{LoopClearanceScenario, loop_clearance_checkpoint};
 mod ordinary_seed;
 mod pipeline;
+pub(super) mod placement_axes;
+pub use placement_axes::proof::{SourcePlacementAxesScenario, source_placement_axes_checkpoints};
 mod placement_controller;
 pub use ordinary_seed::{OrdinarySeedScenario, compact_seed_checkpoint, ordinary_seed_checkpoint};
 pub(crate) mod placement_hierarchy;
@@ -181,16 +183,44 @@ impl SourceStartup {
         })
     }
 
+    fn run_seed_with_axes(
+        input: &GraphArena,
+        seed: i64,
+        stages: Option<&[pipeline::Stage]>,
+        cancellation: Cancellation<'_>,
+        observe_routing: bool,
+        axes: Option<&placement_axes::PlacementAxesTrial>,
+    ) -> Result<Self, Error> {
+        let mut initial_orientation = axes.map(|axes| axes.orientation);
+        Self::run_seed_with_setup(
+            input,
+            seed,
+            stages,
+            cancellation,
+            observe_routing,
+            |workspace| {
+                if let Some(axes) = axes {
+                    placement_axes::reserve_port_lengths(&mut workspace.arena, &axes.port_lengths);
+                }
+                if let Some(orientation) = initial_orientation.take() {
+                    workspace.orientation = Some(orientation);
+                }
+                Ok(())
+            },
+        )
+    }
+
     fn run_seed_with_setup(
         input: &GraphArena,
         seed: i64,
         stages: Option<&[pipeline::Stage]>,
         cancellation: Cancellation<'_>,
         observe_routing: bool,
-        setup: impl Fn(&mut Self) -> Result<(), Error>,
+        mut setup: impl FnMut(&mut Self) -> Result<(), Error>,
     ) -> Result<Self, Error> {
         let mut transactions = transaction_work(cancellation)?;
         let mut skip_directed_split_joins = false;
+        let mut orientation = Some(container_direct::OrientationTrial::default());
         loop {
             let arena = input
                 .clone_source_view(input.root(), Some(cancellation))
@@ -205,7 +235,7 @@ impl SourceStartup {
                 return Ok(workspace);
             }
             workspace.hierarchy.skip_directed_split_joins = skip_directed_split_joins;
-            workspace.orientation = Some(container_direct::OrientationTrial::default());
+            workspace.orientation = orientation;
             workspace.routing_selections = observe_routing.then(Vec::new);
             setup(&mut workspace)?;
             match pipeline::run_stages(&mut workspace, stages, &mut transactions, None) {
@@ -217,6 +247,7 @@ impl SourceStartup {
                     && !workspace.hierarchy.placement.compact_spacing =>
                 {
                     skip_directed_split_joins = true;
+                    orientation = workspace.orientation;
                 }
                 Err(failure) => return Err(stage_error(failure)),
             }
