@@ -2,6 +2,46 @@
 // Source: D2 b463ea5, internal/placement/{candidate_movement,optimizer_move_scratch}.go.
 
 use super::*;
+use std::collections::HashMap;
+
+type NullableChildRows = [Option<Vec<Option<usize>>>; 3];
+
+/// Nullable source child rows are projected only at the descendant scan.
+/// Ordinary arena views keep ordered, nonnullable node handles.
+#[derive(Default)]
+pub(super) struct MovementChildRows(HashMap<(ViewId, usize), NullableChildRows>);
+
+impl MovementChildRows {
+    pub(super) fn insert_container(
+        &mut self,
+        view: ViewId,
+        node: usize,
+        children: Vec<Option<usize>>,
+    ) {
+        self.0.entry((view, node)).or_default()[2] = Some(children);
+    }
+}
+
+enum ChildRows<'a> {
+    Arena(&'a [usize]),
+    Source(&'a [Option<usize>]),
+}
+
+impl ChildRows<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Arena(nodes) => nodes.len(),
+            Self::Source(nodes) => nodes.len(),
+        }
+    }
+
+    fn get(&self, index: usize) -> Option<usize> {
+        match self {
+            Self::Arena(nodes) => Some(nodes[index]),
+            Self::Source(nodes) => nodes[index],
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct PositionSnapshot {
@@ -32,6 +72,7 @@ pub(super) struct DescendantScratch {
     seen: HashSet<usize>,
     pending: Vec<usize>,
     descendants: Vec<usize>,
+    source_children: MovementChildRows,
 }
 
 impl DescendantScratch {
@@ -40,7 +81,7 @@ impl DescendantScratch {
         arena: &GraphArena,
         node: usize,
         work: &mut OptimizationWorkGuard<'_>,
-    ) -> Result<&[usize], Error> {
+    ) -> Result<&[usize], GuardedOptimizerError> {
         let view = arena.node_state[node].graph.ok_or(Error::InvalidGraph)?;
         self.seen.clear();
         self.pending.clear();
@@ -62,21 +103,32 @@ impl DescendantScratch {
         view: ViewId,
         node: usize,
         work: &mut OptimizationWorkGuard<'_>,
-    ) -> Result<(), Error> {
-        for children in arena.optimizer_child_lists(view, node) {
+    ) -> Result<(), GuardedOptimizerError> {
+        let source = self.source_children.0.get(&(view, node));
+        for (kind, children) in arena
+            .optimizer_child_lists(view, node)
+            .into_iter()
+            .enumerate()
+        {
+            let children = source
+                .and_then(|rows| rows[kind].as_deref())
+                .map_or(ChildRows::Arena(children), ChildRows::Source);
             if children.len() > MAX_NODES {
-                return Err(Error::WorkLimit);
+                return Err(Error::WorkLimit.into());
             }
-            for &child in children.iter().rev() {
+            for index in (0..children.len()).rev() {
                 work.step().map_err(OptimizationError::into_layout_error)?;
+                let child = children
+                    .get(index)
+                    .ok_or(MovementInputError::NilDescendant)?;
                 if child >= arena.node_state.len() {
-                    return Err(Error::InvalidGraph);
+                    return Err(Error::InvalidGraph.into());
                 }
                 if self.seen.contains(&child) {
                     continue;
                 }
                 if self.seen.len() >= MAX_NODES {
-                    return Err(Error::WorkLimit);
+                    return Err(Error::WorkLimit.into());
                 }
                 self.seen.insert(child);
                 self.pending.push(child);
@@ -99,6 +151,10 @@ pub(in crate::layout_graph::source_views) struct OptimizerCandidateMovement {
 }
 
 impl OptimizerCandidateMovement {
+    pub(super) fn set_source_children(&mut self, rows: MovementChildRows) {
+        self.descendants.source_children = rows;
+    }
+
     pub(in crate::layout_graph::source_views) fn capture(
         &mut self,
         arena: &GraphArena,
@@ -144,7 +200,9 @@ impl OptimizerCandidateMovement {
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<(), GuardedOptimizerError> {
         let root = self.positions[0].node;
-        let current = arena.node_state[root].top_left.ok_or(Error::InvalidGraph)?;
+        let current = arena.node_state[root]
+            .top_left
+            .ok_or(MovementInputError::UnpositionedNode)?;
         if current == target {
             work.step()?;
             return Ok(());
@@ -155,7 +213,7 @@ impl OptimizerCandidateMovement {
         for child in &self.positions[1..] {
             work.step()?;
             if arena.node_state[child.node].top_left.is_none() {
-                return Err(Error::InvalidGraph.into());
+                return Err(MovementInputError::UnpositionedDescendant.into());
             }
         }
         let delta = Point {
@@ -195,17 +253,21 @@ pub(in crate::layout_graph::source_views) struct OptimizerMoveScratch {
 }
 
 impl OptimizerMoveScratch {
+    pub(super) fn set_source_children(&mut self, rows: MovementChildRows) {
+        self.descendants.source_children = rows;
+    }
+
     pub(super) fn move_abs(
         &mut self,
         arena: &mut GraphArena,
         node: usize,
         target: Point,
         work: &mut OptimizationWorkGuard<'_>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), GuardedOptimizerError> {
         let state = arena.node_state.get(node).ok_or(Error::InvalidGraph)?;
-        let current = state.top_left.ok_or(Error::InvalidGraph)?;
+        let current = state.top_left.ok_or(MovementInputError::UnpositionedNode)?;
         if current == target {
-            return work.step().map_err(OptimizationError::into_layout_error);
+            return Ok(work.step().map_err(OptimizationError::into_layout_error)?);
         }
         let view = state.graph.ok_or(Error::InvalidGraph)?;
         let delta = Point {
@@ -226,7 +288,7 @@ impl OptimizerMoveScratch {
         for &child in descendants {
             work.step().map_err(OptimizationError::into_layout_error)?;
             if arena.node_state[child].top_left.is_none() {
-                return Err(Error::InvalidGraph);
+                return Err(MovementInputError::UnpositionedDescendant.into());
             }
             self.moved.push(PositionSnapshot::capture(arena, child));
         }
@@ -339,14 +401,14 @@ impl GraphArena {
         OptimizerMoveScratch::default().swap(self, pair, work, speculative, then)
     }
 
-    fn optimizer_swap_origins(&self, pair: [usize; 2]) -> Result<[Point; 2], Error> {
+    fn optimizer_swap_origins(&self, pair: [usize; 2]) -> Result<[Point; 2], MovementInputError> {
         Ok([
             self.node_state[pair[0]]
                 .top_left
-                .ok_or(Error::InvalidGraph)?,
+                .ok_or(MovementInputError::UnpositionedSwap)?,
             self.node_state[pair[1]]
                 .top_left
-                .ok_or(Error::InvalidGraph)?,
+                .ok_or(MovementInputError::UnpositionedSwap)?,
         ])
     }
 

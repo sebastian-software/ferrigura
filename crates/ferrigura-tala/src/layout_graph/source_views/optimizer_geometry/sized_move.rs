@@ -6,6 +6,7 @@ use crate::geometry::source_mul_add;
 use std::cmp::Ordering;
 
 use super::{
+    candidate_motion::MovementChildRows,
     score_memo::{CandidateMemo, CandidateScore, ScoreLevel, SizedScoring},
     spatial_index::OptimizerSpatialIndex,
     *,
@@ -45,13 +46,24 @@ pub(crate) struct SizedMoveOutcome {
 #[derive(Default)]
 pub(crate) struct SizedMoveScratch {
     movement: OptimizerCandidateMovement,
+    raw_without_search: bool,
     #[cfg(test)]
     pub(super) force_stepped: bool,
     #[cfg(test)]
     pub(in crate::layout_graph::source_views) trial_changed: bool,
 }
 
+/// A raw optimization can reach an absent point after its optional baseline
+/// score. Authored engine input is validated before this internal boundary.
+#[derive(Debug)]
+pub(super) struct MissingRawOrigin;
+
 impl SizedMoveScratch {
+    pub(super) fn use_raw_without_search(&mut self, children: MovementChildRows) {
+        self.raw_without_search = true;
+        self.movement.set_source_children(children);
+    }
+
     pub(crate) fn move_best(
         &mut self,
         arena: &mut GraphArena,
@@ -69,11 +81,15 @@ impl SizedMoveScratch {
             .node_state
             .get(input.node)
             .ok_or(Error::InvalidGraph)?;
-        let original = state.top_left.ok_or(Error::InvalidGraph)?;
+        let original = state.top_left;
+        if original.is_none() && !self.raw_without_search {
+            return Err(Error::InvalidGraph.into());
+        }
         let moves_descendants = state.is_container
             || state.is_cluster_vessel
             || arena.sequences(input.view).contains_key(&input.node);
-        let mut counted = index.counted_for(arena, input.view, input.node);
+        let mut counted =
+            !self.raw_without_search && index.counted_for(arena, input.view, input.node);
         #[cfg(test)]
         {
             counted &= !self.force_stepped;
@@ -116,24 +132,28 @@ impl SizedMoveScratch {
             sweep.charge_scoring(work)?;
             let known = memo
                 .as_mut()
-                .map_or_else(CandidateScore::default, |memo| memo.lookup(original));
+                .zip(original)
+                .map_or_else(CandidateScore::default, |(memo, original)| {
+                    memo.lookup(original)
+                });
             if let Some(memo) = &mut memo {
                 memo.verify(sweep.arena, input.abductions, known, [symmetry_cost, least]);
             }
             let baseline = sweep.edge_length(known, None, cancellation)?;
             let extra = sweep.score_geometry(known, cancellation)?;
-            if let Some(memo) = &mut memo {
+            if let Some((memo, original)) = memo.as_mut().zip(original) {
                 memo.store(original, full_score(baseline, extra));
             }
             if leaf {
                 current = Some(CurrentSizedScore {
-                    location: original,
+                    location: original.expect("a counted leaf has a position"),
                     edge_length: baseline,
                     full: Some(extra),
                 });
             }
             least = total_score(baseline, extra, symmetry_cost);
         }
+        let original = original.unwrap_or_else(|| std::panic::panic_any(MissingRawOrigin));
         self.movement.capture(sweep.arena, input.node, work)?;
         let action = catch_unwind(AssertUnwindSafe(|| {
             let mut best = original;
@@ -244,7 +264,7 @@ struct Sweep<'a, 'b> {
     arena: &'a mut GraphArena,
     index: &'a mut OptimizerSpatialIndex,
     input: SizedMoveRequest<'b>,
-    original: Point,
+    original: Option<Point>,
     points: &'b [Point],
     counted: bool,
     scorer: PositionedScoreSweep<'b>,
@@ -273,7 +293,7 @@ impl Sweep<'_, '_> {
         if self.below_floor(point) {
             return Ok(false);
         }
-        if point == self.original {
+        if Some(point) == self.original {
             return Ok(true);
         }
         if self.counted {
@@ -325,7 +345,7 @@ impl Sweep<'_, '_> {
                 break;
             }
             let point = self.points[index];
-            if point != self.original && !self.below_floor(point) {
+            if Some(point) != self.original && !self.below_floor(point) {
                 self.index
                     .can_move(self.arena, self.input.view, self.input.node, point, work)?;
             }

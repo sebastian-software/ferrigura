@@ -159,6 +159,7 @@ fn emit(case: &str, observation: &Observation, graph: &GraphArena) {
         GuardedOptimizerError::Scoring(error) => error.to_string(),
         GuardedOptimizerError::Work(error) => error.to_string(),
         GuardedOptimizerError::Graph(error) => error.to_string(),
+        GuardedOptimizerError::Movement(_) => Error::InvalidGraph.to_string(),
     };
     let geometry: Vec<_> = geometry(graph)
         .into_iter()

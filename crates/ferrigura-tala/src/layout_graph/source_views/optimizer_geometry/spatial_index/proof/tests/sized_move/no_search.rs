@@ -2,6 +2,10 @@
 // Source: D2 b463ea5, internal/placement/move_stepped_test.go.
 
 use super::*;
+use crate::layout_graph::source_views::optimizer_geometry::{
+    MovementInputError, candidate_motion::MovementChildRows, sized_move::MissingRawOrigin,
+};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,7 +25,7 @@ struct NoSearchReceipt {
 }
 
 #[test]
-fn source_motion_without_search_matches_representable_pinned_cases() {
+fn source_motion_without_search_matches_pinned_cases() {
     let trace = std::env::var_os("TALA_SOURCE_NO_SEARCH_TRACE").is_some();
     let mut rows = include_str!("no-search-receipts.jsonl").lines();
     let mut matched = 0;
@@ -42,7 +46,6 @@ fn source_motion_without_search_matches_representable_pinned_cases() {
             let nil_child = case
                 .nil_parent
                 .map_or(0, |slot| graph.ordered_graph.nodes[slot].id);
-            let unplaced_root = graph.node_state[case.movement.node].top_left.is_none();
             let expected: [NoSearchReceipt; 2] =
                 std::array::from_fn(|_| serde_json::from_str(rows.next().unwrap()).unwrap());
             for (stepped, row) in [false, true].into_iter().zip(&expected) {
@@ -51,23 +54,9 @@ fn source_motion_without_search_matches_representable_pinned_cases() {
                     (row.trial, row.stepped, row.done, row.node, row.nil_child)
                 );
             }
-            if nil_child != 0 {
-                raw_nil += 2;
-                continue;
-            }
-            if unplaced_root {
-                for row in expected {
-                    assert!(row.status.starts_with("panic: "), "{row:?}");
-                    assert_eq!(
-                        positions(&case.movement.graph),
-                        row.positions,
-                        "trial {trial}"
-                    );
-                    raw_panic += 1;
-                }
-                continue;
-            }
             let actual = case.run(trial, done, cancellation);
+            raw_nil += usize::from(actual.nil_child != 0) * 2;
+            raw_panic += usize::from(actual.status.starts_with("panic: ")) * 2;
             if trace {
                 println!(
                     "TALA_SOURCE_NO_SEARCH_MOVE {}",
@@ -86,7 +75,7 @@ fn source_motion_without_search_matches_representable_pinned_cases() {
         }
     }
     assert!(rows.next().is_none());
-    assert_eq!((matched, raw_nil, raw_panic), (2344, 36, 20));
+    assert_eq!((matched, raw_nil, raw_panic), (2400, 36, 20));
     assert!(
         mismatches.is_empty(),
         "{} failed no-search outcomes; first:
@@ -106,8 +95,20 @@ impl Fixture {
     fn run(&mut self, trial: usize, done: bool, cancellation: Cancellation<'_>) -> NoSearchReceipt {
         let motion = &mut self.movement;
         let before = positions(&motion.graph);
+        let original_identities = identities(&motion.graph);
         let view = self.view;
         let carrier = !motion.graph.optimizer_leaf(motion.node);
+        let mut raw_children = MovementChildRows::default();
+        let nil_child = self.nil_parent.map_or(0, |node| {
+            let children = motion.graph.containers(view)[&Some(node)]
+                .iter()
+                .copied()
+                .map(Some)
+                .chain([None])
+                .collect();
+            raw_children.insert_container(view, node, children);
+            motion.graph.ordered_graph.nodes[node].id
+        });
         let mut index = OptimizerSpatialIndex::default();
         index.start_pass(cancellation);
         let mut setup =
@@ -117,9 +118,9 @@ impl Fixture {
         let mut work =
             OptimizationWorkGuard::new(cancellation, "LocalOptimize", motion.limit).unwrap();
         let mut scratch = SizedMoveScratch::default();
-        scratch.force_stepped = true;
-        let result = scratch
-            .move_best(
+        scratch.use_raw_without_search(raw_children);
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            scratch.move_best(
                 &mut motion.graph,
                 &mut index,
                 SizedMoveRequest {
@@ -134,9 +135,9 @@ impl Fixture {
                 cancellation.into(),
                 &mut work,
             )
-            .map_err(GuardedOptimizerError::into_layout_error);
+        }));
         let (status, moved, exact, score_level) = match result {
-            Ok(outcome) => (
+            Ok(Ok(outcome)) => (
                 "ok",
                 outcome.moved,
                 outcome.exact,
@@ -146,23 +147,30 @@ impl Fixture {
                 )
                 .0,
             ),
-            Err(Error::InvalidGraph) => {
-                let descendants = motion
-                    .graph
-                    .optimizer_descendants(motion.node, &mut super::work(u64::MAX))
-                    .unwrap();
-                assert!(
-                    descendants
-                        .iter()
-                        .any(|&slot| motion.graph.node_state[slot].top_left.is_none())
-                );
-                ("unpositioned-descendant", false, false, 0)
+            Ok(Err(GuardedOptimizerError::Movement(MovementInputError::NilDescendant))) => {
+                ("nil-descendant", false, false, 0)
             }
-            Err(error) => (status_of(&error, false), false, false, 0),
+            Ok(Err(GuardedOptimizerError::Movement(
+                MovementInputError::UnpositionedDescendant,
+            ))) => ("unpositioned-descendant", false, false, 0),
+            Ok(Err(error)) => (
+                status_of(&error.into_layout_error(), false),
+                false,
+                false,
+                0,
+            ),
+            Err(payload) if payload.is::<MissingRawOrigin>() => (
+                "panic: runtime error: invalid memory address or nil pointer dereference",
+                false,
+                false,
+                0,
+            ),
+            Err(payload) => resume_unwind(payload),
         };
         let after = positions(&motion.graph);
         if status != "ok" {
             assert_eq!(after, before, "trial {trial}: {status} rollback");
+            assert_eq!(identities(&motion.graph), original_identities);
         }
         NoSearchReceipt {
             trial,
@@ -170,7 +178,7 @@ impl Fixture {
             done,
             node: motion.graph.ordered_graph.nodes[motion.node].id,
             carrier,
-            nil_child: 0,
+            nil_child,
             status: status.to_owned(),
             work: work.used(),
             moved,
@@ -179,6 +187,14 @@ impl Fixture {
             positions: after,
         }
     }
+}
+
+fn identities(graph: &GraphArena) -> Vec<u64> {
+    graph
+        .node_state
+        .iter()
+        .map(|state| state.position_identity)
+        .collect()
 }
 
 fn fixture(seed: i64) -> Fixture {

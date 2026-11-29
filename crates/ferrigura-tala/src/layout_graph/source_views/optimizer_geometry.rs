@@ -37,6 +37,21 @@ pub(crate) enum GuardedOptimizerError {
     Graph(Error),
     Work(OptimizationError),
     Scoring(WorkError),
+    Movement(MovementInputError),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MovementInputError {
+    NilDescendant,
+    UnpositionedDescendant,
+    UnpositionedNode,
+    UnpositionedSwap,
+}
+
+impl From<MovementInputError> for GuardedOptimizerError {
+    fn from(error: MovementInputError) -> Self {
+        Self::Movement(error)
+    }
 }
 
 impl From<Error> for GuardedOptimizerError {
@@ -63,6 +78,7 @@ impl GuardedOptimizerError {
             Self::Graph(error) => error,
             Self::Work(error) => error.into_layout_error(),
             Self::Scoring(error) => error.into_layout_error(),
+            Self::Movement(_) => Error::InvalidGraph,
         }
     }
 }
@@ -254,7 +270,9 @@ impl GraphArena {
         target: Point,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<(), Error> {
-        OptimizerMoveScratch::default().move_abs(self, node, target, work)
+        OptimizerMoveScratch::default()
+            .move_abs(self, node, target, work)
+            .map_err(GuardedOptimizerError::into_layout_error)
     }
 
     fn translate_optimizer_node(&mut self, node: usize, delta: Point) {
@@ -273,7 +291,9 @@ impl GraphArena {
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<Vec<usize>, Error> {
         let mut scratch = DescendantScratch::default();
-        scratch.collect(self, node, work)?;
+        scratch
+            .collect(self, node, work)
+            .map_err(GuardedOptimizerError::into_layout_error)?;
         Ok(scratch.into_descendants())
     }
 

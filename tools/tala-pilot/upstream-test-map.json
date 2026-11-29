@@ -2071,6 +2071,9 @@
   "internal/placement/initialize_nears_test.go#TestInitializeNodesHandlesNearCycle": [
     "initialize::tests::initializes_every_node_of_a_near_only_cycle"
   ],
+  "internal/placement/move_stepped_test.go#TestMoveNodeToBestWithoutSearchMatchesStepped": [
+    "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::sized_move::no_search::source_motion_without_search_matches_pinned_cases"
+  ],
   "internal/placement/moves_guard_test.go#TestCompactionMoveGuardExactWorkBoundaryRestoresAcceptedMove": [
     "layout_graph::source_views::compaction::regular::tests::source_compaction_work_boundary_restores_accepted_moves_and_keeps_memo"
   ],

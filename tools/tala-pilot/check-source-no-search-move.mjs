@@ -39,20 +39,12 @@ const source = await observeSourceTest(checkout, {
 assert(source.some((line) => line.startsWith('--- PASS: TestMoveNodeToBestWithoutSearchMatchesStepped ')));
 const full = receipts(source);
 assert.equal(full.length, 2400);
-const unsupported = {};
-const expected = full.filter((row, index) => {
-  const { trial, stepped, done, nilChild, status } = JSON.parse(row);
+for (const [index, row] of full.entries()) {
+  const { trial, stepped, done } = JSON.parse(row);
   assert.equal(trial, Math.floor(index / 2) % 600);
   assert.equal(stepped, index % 2 === 1);
   assert.equal(done, index >= 1200);
-  if (nilChild !== 0 || status.startsWith('panic: ')) {
-    const reason = nilChild !== 0 ? 'nil child' : status;
-    unsupported[reason] = (unsupported[reason] ?? 0) + 1;
-    return false;
-  }
-  return true;
-});
-assert(expected.length > 0 && expected.length < full.length);
+}
 const fixture = new URL(
   '../../crates/ferrigura-tala/src/layout_graph/source_views/optimizer_geometry/spatial_index/proof/tests/sized_move/no-search-receipts.jsonl',
   import.meta.url,
@@ -61,11 +53,11 @@ if (capture) await writeFile(resolve(capture), full.join('\n') + '\n');
 else assert.deepEqual(full, (await readFile(fixture, 'utf8')).trimEnd().split('\n'));
 
 if (nativeTests) {
-  const native = execFileSync(resolve(nativeTests), ['source_motion_without_search_matches_representable_pinned_cases', '--nocapture'], {
+  const native = execFileSync(resolve(nativeTests), ['source_motion_without_search_matches_pinned_cases', '--nocapture'], {
     encoding: 'utf8', env: { ...process.env, TALA_SOURCE_NO_SEARCH_TRACE: '1' }, timeout: 60_000, maxBuffer: 4_000_000,
   });
   assert.match(native, /test result: ok\. 1 passed;/);
-  assert.deepEqual(receipts(native.split('\n')), expected.filter((row) => !JSON.parse(row).stepped));
+  assert.deepEqual(receipts(native.split('\n')), full.filter((row) => !JSON.parse(row).stepped));
 }
 const action = nativeTests ? 'Matched Go and Rust' : 'Observed pinned Go';
-console.log(`${action} for ${expected.length / 2} representable no-search fixtures with both original Go results. Source-only rows ${JSON.stringify(unsupported)}.`);
+console.log(`${action} for ${full.length / 2} no-search fixtures with both original Go results.`);
