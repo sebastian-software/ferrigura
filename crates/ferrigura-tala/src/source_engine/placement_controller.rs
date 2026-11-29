@@ -12,6 +12,9 @@ use crate::limits::{Cancellation, WorkGuard};
 use crate::sizeless::source::place_nodes_orthogonally;
 use crate::{Error, Point};
 
+#[cfg(test)]
+mod ownership;
+
 pub(super) fn place(
     arena: &mut GraphArena,
     source: ViewId,
@@ -27,6 +30,8 @@ pub(super) fn place(
         cancellation,
         |_, _, _| {},
         |arena, scope, phase| {
+            #[cfg(test)]
+            ownership::observe_owner(arena);
             match phase {
                 PlacementStep::Begin => {
                     orientation = Some(OrientationContext::preflight(arena, source, cancellation)?);

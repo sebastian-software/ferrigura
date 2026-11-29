@@ -1543,9 +1543,21 @@
   "internal/packing/routed_container_test.go#TestRoutedContainerSegmentStaysInsideShrink": [
     "placement::routed_container::tests::segment_stays_inside_shrink"
   ],
+  "internal/placement/place_ownership_test.go#TestPlaceCancellationRestoresExactPreexistingOwners": [
+    "source_engine::placement_controller::ownership::cancellation_after_placement_owner_rewrite_restores_the_exact_prior_owners"
+  ],
+  "internal/placement/place_ownership_test.go#TestPlacePanicRestoresExactPreexistingOwners": [
+    "source_engine::placement_controller::ownership::panic_after_placement_owner_rewrite_restores_prior_owners_and_payload"
+  ],
   "internal/placement/place_ownership_test.go#TestPlaceRejectsNilGraph": {
     "rustCompileFail": ["source_place_graph"]
   },
+  "internal/placement/place_ownership_test.go#TestPlaceSnapshotCancellationRestoresPriorState": [
+    "source_engine::placement_controller::ownership::cancelled_placement_owner_snapshot_preserves_prior_state"
+  ],
+  "internal/placement/place_ownership_test.go#TestPlaceSuccessCommitsFinalOwners": [
+    "source_engine::placement_controller::ownership::successful_placement_commits_the_final_graph_owner_for_all_members"
+  ],
   "internal/placement/atomicity_test.go#TestCompactionPostInflationCancellationRestoresExactSubtreePositions": [
     "layout_graph::source_views::compaction::tests::cancellation_after_inflation_restores_the_translated_subtree"
   ],

@@ -8,6 +8,26 @@ use std::sync::Arc;
 use super::{CommonUncleSiblings, GraphArena, ViewId};
 
 impl GraphArena {
+    #[cfg(test)]
+    pub(crate) fn install_prior_common_uncle_table(
+        &mut self,
+        view: ViewId,
+        node: usize,
+        siblings: Vec<usize>,
+    ) -> usize {
+        let table = self
+            .tables
+            .common_uncle_siblings
+            .insert(HashMap::from([(node, Arc::new(siblings))]));
+        self.view_mut(view).entities.common_uncle_siblings = Some(table);
+        table
+    }
+
+    #[cfg(test)]
+    pub(crate) fn common_uncle_table_handle(&self, view: ViewId) -> Option<usize> {
+        self.view(view).entities.common_uncle_siblings
+    }
+
     pub(crate) fn common_uncle_siblings(&self, view: ViewId, node: usize) -> Option<&[usize]> {
         let handle = self.view(view).entities.common_uncle_siblings?;
         self.tables
