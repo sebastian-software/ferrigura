@@ -39,6 +39,7 @@ const fixtures = new Map([
   ['parallel', parallel],
   ['cycle', { ...observatory, nodes: observatory.nodes.filter((node) => cycleNodes.has(node.id)), edges: cycle }],
   ['observatory', observatory],
+  ['service-mesh', await read('service-mesh')],
 ]);
 const defaultCaptures = [
   'native-boundary', 'library-architecture', 'publishing-flow', 'native-loop', 'workshop-edges',
