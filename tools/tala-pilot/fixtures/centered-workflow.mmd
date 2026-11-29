@@ -1,0 +1,6 @@
+flowchart TD
+    submit[Submit] --> review[Review] --> approve[Approve]
+    submit --> build[Build]
+    build --> linux[Linux] --> verify[Verify]
+    build --> mac[macOS] --> verify
+    verify --> approve
