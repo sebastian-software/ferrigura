@@ -108,3 +108,83 @@ fn optimizer_move_work_exhaustion_reverts_the_parent_mid_mutation() {
         Some(Point { x: 105.0, y: 105.0 })
     );
 }
+
+#[test]
+fn optimizer_ancestry_hostile_depth_is_iterative() {
+    let mut graph = arena(MAX_NODES, &[]);
+    for slot in 1..MAX_NODES {
+        graph.ordered_graph.nodes[slot].parent = Some(slot - 1);
+    }
+    let mut work =
+        OptimizationWorkGuard::new(Cancellation::None, "test", MAX_NODES as u64).unwrap();
+    assert_eq!(
+        graph.optimizer_is_descendant_of(Some(MAX_NODES - 1), Some(0), &mut work),
+        Ok(true)
+    );
+    assert_eq!(work.used(), MAX_NODES as u64);
+}
+
+#[test]
+fn optimizer_ancestry_uses_raw_memberships_even_for_inactive_vessels() {
+    use crate::layout_graph::source_views::{ClusterId, ClusterView, SequenceId, SequenceView};
+
+    let mut graph = arena(4, &[]);
+    graph.ordered_graph.nodes[0].parent = Some(1);
+    graph.node_state[0].cluster = Some(ClusterId(0));
+    graph.node_state[0].sequence = Some(SequenceId(0));
+    graph.node_state[2].graph = None;
+    graph.node_state[3].graph = None;
+    graph.cluster_records.push(ClusterView {
+        vessel: Some(2),
+        ..Default::default()
+    });
+    graph.sequence_records.push(SequenceView {
+        vessel: Some(3),
+        ..Default::default()
+    });
+    let reaches = |graph: &super::GraphArena, target| {
+        let mut work = OptimizationWorkGuard::new(Cancellation::None, "test", 3).unwrap();
+        let result = graph.optimizer_is_descendant_of(Some(0), target, &mut work);
+        (result, work.used())
+    };
+    assert_eq!(reaches(&graph, Some(1)), (Ok(true), 2));
+    graph.ordered_graph.nodes[0].parent = None;
+    assert_eq!(reaches(&graph, Some(2)), (Ok(true), 2));
+    graph.cluster_records[0].vessel = None;
+    assert_eq!(reaches(&graph, Some(3)), (Ok(false), 2));
+    graph.node_state[0].cluster = None;
+    assert_eq!(reaches(&graph, Some(3)), (Ok(true), 2));
+    graph.ordered_graph.nodes[3].parent = Some(0);
+    assert_eq!(reaches(&graph, None), (Err(Error::InvalidGraph), 3));
+}
+
+#[test]
+fn source_sizeless_admission_rejects_isolated_fixed_and_tree_nodes() {
+    use crate::layout_graph::source_views::{TreeId, TreeView};
+
+    let mut graph = arena(5, &[[2, 1], [3, 1]]);
+    for state in &mut graph.node_state {
+        state.top_left = None;
+    }
+    let view = graph.root();
+    let check = |graph: &super::GraphArena, slot| {
+        let mut work = OptimizationWorkGuard::new(Cancellation::None, "test", 100).unwrap();
+        let result = graph.optimizer_can_optimize_sizeless(view, slot, &mut work);
+        (result, work.used())
+    };
+    assert_eq!(check(&graph, 0), (Ok(false), 0));
+    graph.ordered_graph.nodes[0].fixed_top_left = Some(Point { x: 10.0, y: 10.0 });
+    assert_eq!(check(&graph, 0), (Ok(false), 0));
+    graph.tree_records.push(TreeView {
+        node: 2,
+        parent: None,
+        children: Vec::new(),
+        sentinel_edge: None,
+        orientation: None,
+    });
+    graph.replace_node_to_tree(view, [(2, TreeId(0))].into());
+    assert_eq!(check(&graph, 2), (Ok(false), 0));
+    assert_eq!(check(&graph, 3), (Ok(true), 0));
+    graph.node_state[4].nears.insert(0);
+    assert_eq!(check(&graph, 4), (Ok(true), 3));
+}

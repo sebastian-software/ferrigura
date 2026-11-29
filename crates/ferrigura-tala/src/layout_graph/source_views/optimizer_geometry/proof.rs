@@ -41,6 +41,13 @@ enum Query {
         abductions: usize,
         include_sizes: bool,
     },
+    IsDescendant {
+        node: usize,
+        container: Option<usize>,
+    },
+    CanOptimize {
+        node: usize,
+    },
     Move {
         node: usize,
         point: Point,
@@ -107,6 +114,12 @@ pub fn optimizer_geometry_checkpoint(
                 } => arena
                     .charge_optimizer_scoring(node, abductions, include_sizes, &mut work)
                     .map(|()| ResultValue::None),
+                Query::IsDescendant { node, container } => arena
+                    .optimizer_is_descendant_of(Some(node), container, &mut work)
+                    .map(ResultValue::Boolean),
+                Query::CanOptimize { node } => arena
+                    .optimizer_can_optimize_sizeless(view, node, &mut work)
+                    .map(ResultValue::Boolean),
                 Query::Move { node, point } => arena
                     .optimizer_move_node_abs(node, point, &mut work)
                     .map(|()| ResultValue::None),

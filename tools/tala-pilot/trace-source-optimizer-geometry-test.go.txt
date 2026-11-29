@@ -52,9 +52,14 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 			if n.Container != nil {
 				parent = n.Container.ID
 			}
+			nears := []layoutgraph.EntityID{}
+			for near := range n.Nears {
+				nears = append(nears, near.ID)
+			}
+			slices.Sort(nears)
 			rawNodes = append(rawNodes, map[string]any{"id": n.ID, "parent": parent, "topLeft": [2]float64{n.TopLeft.X, n.TopLeft.Y},
 				"width": n.Width, "height": n.Height, "active": true, "ownsGraph": true, "fixed": n.FixedTopLeft != nil,
-				"table": false, "isContainer": n.IsContainer(), "forceHierarchy": false, "nears": []int{}})
+				"table": false, "isContainer": n.IsContainer(), "forceHierarchy": false, "nears": nears})
 			if n.FixedTopLeft != nil {
 				fixed = append(fixed, [2]any{i, [2]float64{n.FixedTopLeft.X, n.FixedTopLeft.Y}})
 			}
@@ -98,6 +103,14 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 					}
 				case "charge":
 					err = chargeOptimizerScoring(node, make([]*layoutgraph.EdgeAbduction, q.Abductions), q.IncludeSizes, work)
+				case "isDescendant":
+					var ancestor *layoutgraph.Node
+					if q.Container != nil {
+						ancestor = g.Nodes[*q.Container]
+					}
+					value, err = optimizerIsDescendantOf(node, ancestor, work)
+				case "canOptimize":
+					value, err = canOptimizeNodeGuarded(node, g, work)
 				case "move":
 					err = optimizerMoveNodeAbs(node, q.Point[0], q.Point[1], work)
 				default:
@@ -215,4 +228,62 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 				queries: []query{{Operation: "fixedOrigin", Container: &slot}, {Operation: "fixedOrigin"}}})
 		}
 	}
+
+	root := 0
+	for _, trial := range []struct {
+		name     string
+		limit    uint64
+		cancelAt int
+	}{
+		{"ancestor-at-exact-work", 100, 0},
+		{"ancestor-one-unit-short", 99, 0},
+		{"ancestor-cancellation", full, 2},
+	} {
+		run(configuration{name: trial.name, graph: parentGraph(99, true), limit: trial.limit, cancelAt: trial.cancelAt,
+			queries: []query{{Operation: "isDescendant", Node: 99, Container: &root}}})
+	}
+	run(configuration{name: "nil-ancestor-explicitly-visited", graph: parentGraph(2, true), limit: 4,
+		queries: []query{{Operation: "isDescendant", Node: 2}}})
+	withNear := parentGraph(3, true)
+	withNear.Nodes[2].Nears[withNear.Nodes[0]] = struct{}{}
+	withNear.Nodes[3].Nears[withNear.Nodes[2]] = struct{}{}
+	run(configuration{name: "can-optimize-only-in-raw-container", graph: withNear, limit: full,
+		queries: []query{{Operation: "canOptimize", Node: 2}, {Operation: "canOptimize", Node: 3}}})
+	withEdge := newGraph([2]float64{0, 0}, [2]float64{4, 0}, [2]float64{8, 0})
+	withEdge.Connect(withEdge.Nodes[0], withEdge.Nodes[1])
+	withEdge.Nodes[0].FixedTopLeft = geo.NewPoint(0, 0)
+	run(configuration{name: "can-optimize-fixed-incident-and-isolated", graph: withEdge, limit: full,
+		queries: []query{{Operation: "canOptimize", Node: 0}, {Operation: "canOptimize", Node: 1}, {Operation: "canOptimize", Node: 2}}})
+
+}
+
+func TestPilotSourceOptimizerRawAncestry(t *testing.T) {
+	node := layoutgraph.NewNode(1, 10, 10)
+	container := layoutgraph.NewNode(2, 10, 10)
+	cluster := layoutgraph.NewNode(3, 10, 10)
+	sequence := layoutgraph.NewNode(4, 10, 10)
+	node.Container = container
+	node.Cluster = &layoutgraph.Cluster{Vessel: cluster}
+	node.Sequence = &layoutgraph.Sequence{Vessel: sequence}
+	check := func(target *layoutgraph.Node, want bool, wantWork uint64, wantCycle bool) {
+		t.Helper()
+		work, err := limits.NewOptimizationWorkGuard(context.Background(), "test", 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := optimizerIsDescendantOf(node, target, work)
+		cycle := err != nil && strings.Contains(err.Error(), "cycle in node ancestry")
+		if (err != nil && !cycle) || got != want || work.Used() != wantWork || cycle != wantCycle {
+			t.Fatalf("got=%t work=%d error=%v", got, work.Used(), err)
+		}
+	}
+	check(container, true, 2, false)
+	node.Container = nil
+	check(cluster, true, 2, false)
+	node.Cluster.Vessel = nil
+	check(sequence, false, 2, false)
+	node.Cluster = nil
+	check(sequence, true, 2, false)
+	sequence.Container = node
+	check(nil, false, 3, true)
 }

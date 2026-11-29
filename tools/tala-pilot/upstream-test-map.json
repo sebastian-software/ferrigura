@@ -1586,6 +1586,9 @@
   "internal/placement/moves_guard_test.go#TestCompactionMoveGuardPanicRestoresExactState": [
     "layout_graph::source_views::compaction::regular::tests::source_compaction_move_panic_restores_geometry_costs_and_memo"
   ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerAncestryHostileDepthIsIterative": [
+    "layout_graph::source_views::optimizer_geometry::tests::optimizer_ancestry_hostile_depth_is_iterative"
+  ],
   "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerCostSnapshotCancellationChargesExactCacheWork": [
     "layout_graph::source_views::optimizer_snapshot::proof::tests::optimizer_cost_snapshot_cancellation_charges_exact_cache_work"
   ],
@@ -1636,6 +1639,9 @@
   ],
   "internal/placement/sized_optimizer_test.go#TestSizedOptimizerGetPlacementPoints": [
     "sizeless::sized_candidates::tests::sized_placement_candidates_land_on_the_grid"
+  ],
+  "internal/placement/sizeless_optimizer_test.go#TestCanOptimizeNode": [
+    "layout_graph::source_views::optimizer_geometry::tests::source_sizeless_admission_rejects_isolated_fixed_and_tree_nodes"
   ],
   "internal/placement/sizeless_optimizer_test.go#TestFindClosestUnoccupiedDistance": [
     "sizeless::tests::finds_closest_unoccupied_distance"

@@ -23,11 +23,11 @@ try {
   } }));
   const observed = execFileSync('go', [
     'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`,
-    '-run', '^TestPilotSourceOptimizerGeometry$', '-v', `./${packageName}`,
+    '-run', '^(TestPilotSourceOptimizerGeometry|TestPilotSourceOptimizerRawAncestry|TestOptimizerAncestryHostileDepthIsIterative|TestCanOptimizeNode)$', '-v', `./${packageName}`,
   ], { cwd: d2, encoding: 'utf8', maxBuffer: 24 * 1024 * 1024, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   const prefix = 'TALA_SOURCE_OPTIMIZER_GEOMETRY ';
   const cases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-  assert.equal(cases.length, 50);
+  assert.equal(cases.length, 56);
   for (const { name, input, expected } of cases) {
     try {
       const actual = JSON.parse(execFileSync(resolve(rust), ['--source-optimizer-geometry'], {

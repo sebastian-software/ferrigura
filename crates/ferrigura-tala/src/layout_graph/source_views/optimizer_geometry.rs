@@ -11,6 +11,7 @@ use crate::{
     limits::{OptimizationError, OptimizationErrorKind, OptimizationWorkGuard},
 };
 
+mod admission;
 mod proof;
 pub use proof::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};
 
