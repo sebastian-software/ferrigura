@@ -2,7 +2,7 @@
 // Source: pinned D2 b463ea5, internal/placement/{node_placement,sized_optimizer}.go
 // and internal/placementcost/edge_length.go.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::PreparedPlacementScope;
 use crate::layout_graph::source_views::{GraphArena, SourceEdgeAbduction, ViewId};
@@ -67,8 +67,13 @@ impl PreparedPlacementScope {
             }
         }
 
+        self.bind_clusters(arena, view, &relative)?;
         let descendants = order
             .into_iter()
+            .filter(|slot| {
+                let owner = relative[slot].0;
+                !arena.node_state[graph.nodes[owner]].is_cluster_vessel
+            })
             .map(|slot| {
                 let (owner, body) = relative[&slot];
                 let parent = arena.ancestry_parent(slot).ok_or(Error::InvalidGraph)?;
@@ -104,9 +109,18 @@ impl PreparedPlacementScope {
             })
             .collect::<Result<Vec<_>, Error>>()?;
 
-        let edges = graph.edges.iter().copied().collect::<HashSet<_>>();
+        let edges = graph
+            .edges
+            .iter()
+            .enumerate()
+            .map(|(index, &slot)| (slot, index))
+            .collect::<HashMap<_, _>>();
         let mut replacements = Vec::new();
-        for edge in abductions.iter().filter(|edge| edges.contains(&edge.edge)) {
+        for edge in abductions {
+            let Some(&index) = edges.get(&edge.edge) else {
+                continue;
+            };
+            let linked = self.clusters.get(index).copied().flatten();
             let (Some(from_slot), Some(to_slot)) = (edge.current_from, edge.current_to) else {
                 continue;
             };
@@ -122,12 +136,24 @@ impl PreparedPlacementScope {
                 })
                 .transpose()
             };
-            replacements.push(FrameAbduction {
-                from,
-                to,
-                original_from: bound(edge.original_from, from)?,
-                original_to: bound(edge.original_to, to)?,
-            });
+            let original_from = if linked.is_some_and(|link| link.vessel == from) {
+                None
+            } else {
+                bound(edge.original_from, from)?
+            };
+            let original_to = if linked.is_some_and(|link| link.vessel == to) {
+                None
+            } else {
+                bound(edge.original_to, to)?
+            };
+            if original_from.is_some() || original_to.is_some() {
+                replacements.push(FrameAbduction {
+                    from,
+                    to,
+                    original_from,
+                    original_to,
+                });
+            }
         }
         self.frames =
             (!descendants.is_empty() || !replacements.is_empty()).then_some(FrameGeometry {

@@ -48,10 +48,12 @@ pub(super) fn place(
                     place_orthogonally,
                 } => {
                     if place_orthogonally {
-                        if arena.view(view).nodes.iter().any(|&node| {
-                            arena.node_state[node].is_cluster_vessel
-                                || arena.ordered_graph.nodes[node].fixed_top_left.is_some()
-                        }) {
+                        if arena
+                            .view(view)
+                            .nodes
+                            .iter()
+                            .any(|&node| arena.ordered_graph.nodes[node].fixed_top_left.is_some())
+                        {
                             return Err(Error::UnsupportedGraph);
                         }
                         let prepared =
@@ -72,6 +74,12 @@ pub(super) fn place(
                             |_| {},
                         )?;
                         install_sized_positions(arena, view, &positions)?;
+                        for index in 0..arena.view(view).nodes.len() {
+                            let node = arena.view(view).nodes[index];
+                            if let Some(&cluster) = arena.clusters(view).get(&node) {
+                                arena.optimize_cluster_flip(cluster, cancellation, work)?;
+                            }
+                        }
                     }
                     arena.place_source_trees(view, scope.root, cancellation)?;
                     reconnect_parent_trees(arena, scope.source, view)?;

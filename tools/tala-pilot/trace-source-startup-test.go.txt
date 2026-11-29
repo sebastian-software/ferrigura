@@ -206,7 +206,7 @@ func TestPilotSourceStartup(t *testing.T) {
 			}
 		}
 	}
-	for _, fixture := range []string{"single", "disconnected-nodes", "ranked-chain", "ordinary-cycle", "nested", "nested-ordinary", "external-frame-edge"} {
+	for _, fixture := range []string{"single", "disconnected-nodes", "ranked-chain", "ordinary-cycle", "nested", "nested-ordinary", "external-frame-edge", "grouped-fan"} {
 		for _, seed := range []int64{1, 2} {
 			traceStartup(t, fixture, seed, "Placed", 8)
 		}

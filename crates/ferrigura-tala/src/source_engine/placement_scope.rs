@@ -3,6 +3,7 @@
 
 use serde::Serialize;
 
+mod clusters;
 mod frames;
 mod initialize;
 pub use initialize::{InitialScopeScenario, initial_scope_checkpoints};
@@ -11,10 +12,11 @@ use super::placement_hierarchy::{Boundary, VisitError, visit_child_views};
 use crate::initialize::Grid;
 use crate::layout_graph::{
     Direction, HerdSide, LayoutGraph, Shape,
+    leaf_clusters::Arrangement,
     source_views::{CloneError, GraphArena, SplitError, SplitOptions, ViewId},
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::sizeless::{PlacementOrder, source::OrthogonalScope};
+use crate::sizeless::{ClusterLink, PlacementOrder, source::OrthogonalScope};
 use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 
 /// Local kernel bindings derived from the source arena's current graph view.
@@ -24,6 +26,8 @@ pub(crate) struct PreparedPlacementScope {
     entity_ids: Vec<i64>,
     by_slot: Vec<Option<usize>>,
     frames: Option<frames::FrameGeometry>,
+    clusters: Vec<Option<ClusterLink>>,
+    vessel_arrangements: Vec<Option<Arrangement>>,
     entity_order: Vec<usize>,
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
@@ -163,6 +167,19 @@ impl PreparedPlacementScope {
         } else {
             Vec::new()
         };
+        let mut vessel_arrangements: Vec<_> = active
+            .nodes
+            .iter()
+            .map(|slot| {
+                arena
+                    .clusters(view)
+                    .get(slot)
+                    .and_then(|cluster| arena.cluster_records[cluster.0].arrangement)
+            })
+            .collect();
+        if vessel_arrangements.iter().all(Option::is_none) {
+            vessel_arrangements.clear();
+        }
         let direction = arena.direction(view, container).map(|value| {
             match value {
                 Direction::Top => "BT",
@@ -182,6 +199,8 @@ impl PreparedPlacementScope {
             entity_ids,
             by_slot,
             frames: None,
+            clusters: Vec::new(),
+            vessel_arrangements,
             entity_order,
             obstacle_order,
             nears,
@@ -202,7 +221,8 @@ impl PreparedPlacementScope {
             nears: &self.nears,
             herds: &self.herds,
             common_uncles: &self.common_uncles,
-            clusters: &[],
+            clusters: &self.clusters,
+            vessel_arrangements: &self.vessel_arrangements,
             frames: self
                 .frames
                 .as_ref()

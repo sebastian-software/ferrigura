@@ -7,13 +7,12 @@ use super::{
     FrameScoring, SizedOptimizer,
     compaction::{Step, run_sized_optimizer_with_checks},
     frames::set_frame_metadata,
-    vessel_arrangements,
 };
 use crate::{
     Error, Graph, NodeGeometry,
     go_rand::GoRand,
     initialize::{Grid, GridNode, placement_adjacency},
-    layout_graph::HerdSide,
+    layout_graph::{HerdSide, leaf_clusters::Arrangement},
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
     sizeless::{
         ClusterLink, GridIteration, PlacementOrder, grid_cost, order_ranks, ordered_nears,
@@ -30,6 +29,7 @@ pub(crate) struct OrthogonalScope<'a> {
     pub herds: &'a [Option<HerdSide>],
     pub common_uncles: &'a [Vec<usize>],
     pub clusters: &'a [Option<ClusterLink>],
+    pub vessel_arrangements: &'a [Option<Arrangement>],
     pub frames: Option<FrameScoring<'a>>,
     pub scoped_container: bool,
     pub separate_loop_corners: bool,
@@ -88,7 +88,10 @@ pub(crate) fn place_nodes_orthogonally(
     if !scope.herds.is_empty() && scope.herds.len() != graph.nodes.len() {
         return Err(Error::InvalidGraph);
     }
-    let vessels = vessel_arrangements(graph.nodes.len(), scope.clusters)?;
+    if !scope.vessel_arrangements.is_empty() && scope.vessel_arrangements.len() != graph.nodes.len()
+    {
+        return Err(Error::InvalidGraph);
+    }
     let rng = GoRand::new(seed);
     observe(OrthogonalCheckpoint::Initialized(InitializedScope {
         grid: &grid,
@@ -110,7 +113,13 @@ pub(crate) fn place_nodes_orthogonally(
     }));
 
     let adjacency = placement_adjacency(graph)?;
-    let cost = grid_cost(graph, &adjacency, &nears, scope.common_uncles, &vessels)?;
+    let cost = grid_cost(
+        graph,
+        &adjacency,
+        &nears,
+        scope.common_uncles,
+        scope.vessel_arrangements,
+    )?;
     let idle = graph.edges.is_empty() && nears.iter().all(Vec::is_empty);
     let phase = run_initialized(grid, rng, false, &ranks, cost, idle, |iteration| {
         let GridIteration::FirstPass(grid, positions) = iteration else {
