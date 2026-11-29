@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package placement
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+)
+
+func emitFerriguraMoveBaseline(seed int64, sized, moved bool, x, y float64, work uint64, err string) {
+	if err != "" {
+		panic(err)
+	}
+	fmt.Printf("FERRIGURA_COMPACTION_BASELINE_MOVE %d %t %t %016x %016x %d\n", seed, sized, moved,
+		math.Float64bits(x), math.Float64bits(y), work)
+}
+
+func emitFerriguraShiftBaseline(seed int64, horizontal, sized bool, positions []float64, changes []bool) {
+	coords := make([]uint64, len(positions))
+	for i, position := range positions {
+		coords[i] = math.Float64bits(position)
+	}
+	outcome, err := json.Marshal(changes)
+	if err != nil {
+		panic(err)
+	}
+	points, err := json.Marshal(coords)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("FERRIGURA_COMPACTION_BASELINE_SHIFT %d %t %t %s %s\n", seed, horizontal, sized, outcome, points)
+}

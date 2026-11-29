@@ -6,6 +6,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use super::*;
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 
+mod baselines;
+
 const OPTIONS: RegularCompaction<'static> = RegularCompaction {
     axis: CompactionAxis::Horizontal,
     include_sizes: true,

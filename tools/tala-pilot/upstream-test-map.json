@@ -1778,6 +1778,12 @@
   "internal/placement/moves_guard_test.go#TestCompactionMoveCancellationAndPanicRestoreExactState": [
     "layout_graph::source_views::compaction::regular::tests::original_compaction_move_cancel_and_unwind_restore_all_positions_and_cost_cache"
   ],
+  "internal/placement/moves_reuse_test.go#TestMoveNodeToBestMatchesBaseline": [
+    "layout_graph::source_views::compaction::regular::tests::baselines::original_compaction_move_retains_duplicate_candidate_work_and_outcomes"
+  ],
+  "internal/placement/moves_reuse_test.go#TestShiftSubgraphsMatchesBaseline": [
+    "layout_graph::source_views::compaction::regular::tests::baselines::original_compaction_group_shifts_preserve_order_and_fractional_positions"
+  ],
   "internal/placement/moves_guard_test.go#TestMoveNodeToBestPreservesGuardCancellationLocation": [
     "layout_graph::source_views::compaction::regular::tests::cancellation::source_move_keeps_work_guard_cancellation_location"
   ],
