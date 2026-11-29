@@ -272,3 +272,9 @@ func sourceOVGStageError(err error) uint64 {
 func observeSourceOVGStageDigest(name string, count int, digest uint64) {
 	fmt.Printf("TALA_SOURCE_OVG_STAGE_WORK %s %d %016x\n", name, count, digest)
 }
+
+func observeSourceOVGNodeAddEdge(from, to *OVGNode, edge *OVGEdge) {
+	fmt.Printf("TALA_SOURCE_ONE_SIDED_OVG_ADJACENCY from=%d to=%d neighbor=%t fromCapacity=%d toCapacity=%d\n",
+		len(from.Edges), len(to.Edges), len(from.Edges) == 1 && from.Edges[0] == edge && from.adjacent(edge) == to,
+		cap(from.Edges), cap(to.Edges))
+}

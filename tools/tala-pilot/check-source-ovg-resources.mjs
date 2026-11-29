@@ -12,8 +12,13 @@ const prefix = 'TALA_SOURCE_OVG_RESOURCES ';
 const source = await observeSourceTest(checkout, {
   observer: 'trace-source-ovg-resources-test.go.txt',
   packageName: 'routing',
-  testPattern: '^(TestPilotOVGResourceOperations|TestDefaultOVGBuildLimitsPreserveResourceCaps|TestOVGIntersectionLimitRejectsBeforeCartesianWork|TestOVGRequiredGuardCancellationPrecedesResourceChecks|TestOVGWorkLimitRejectsBeforeCartesianWork|TestOVGNodeAndEdgeLimitsBoundActualConstruction|TestOVGContextConstructorCanceledBeforeWork|TestOVGFullBuilder(WorkLimitStopsMidConstruction|CancellationAfterDerivedNodeAllocation)|TestCheckedOVGEdgeCapacityIs386Safe|TestOVGIntersectionsCanceledDuringCartesianProduct|TestOVGBoundarySweepCanceledAfterFirstAddition|TestOVGTunnelSweepCanceledAfterFirstConnection|TestTunnelRangesCanceledDuringNodeSweep|TestOVGConnectSweepCanceledAfterFirstConnection|TestOVGContainerMappingCanceledAfterFirstNode|TestOVGNearPortSearchCanceledDuringBFS|TestHierarchyCancellationRestoresMirroredNodes|TestOVGTunnelWorkLimitStopsAfterDerivedNodeAllocation|TestRouteEdgesPropagatesOVGConstructionCancellation|TestOVGBuildGuardBatchedStageMatchesPerStep|TestOVGBuildGuardBatchesAgainstCurrentStageRoom)$',
+  testPattern: '^(TestPilotOVGResourceOperations|TestDefaultOVGBuildLimitsPreserveResourceCaps|TestOVGIntersectionLimitRejectsBeforeCartesianWork|TestOVGRequiredGuardCancellationPrecedesResourceChecks|TestOVGWorkLimitRejectsBeforeCartesianWork|TestOVGNodeAndEdgeLimitsBoundActualConstruction|TestOVGContextConstructorCanceledBeforeWork|TestOVGFullBuilder(WorkLimitStopsMidConstruction|CancellationAfterDerivedNodeAllocation)|TestCheckedOVGEdgeCapacityIs386Safe|TestOVGIntersectionsCanceledDuringCartesianProduct|TestOVGBoundarySweepCanceledAfterFirstAddition|TestOVGTunnelSweepCanceledAfterFirstConnection|TestTunnelRangesCanceledDuringNodeSweep|TestOVGConnectSweepCanceledAfterFirstConnection|TestOVGContainerMappingCanceledAfterFirstNode|TestOVGNearPortSearchCanceledDuringBFS|TestHierarchyCancellationRestoresMirroredNodes|TestOVGTunnelWorkLimitStopsAfterDerivedNodeAllocation|TestRouteEdgesPropagatesOVGConstructionCancellation|TestOVGBuildGuardBatchedStageMatchesPerStep|TestOVGBuildGuardBatchesAgainstCurrentStageRoom|TestAddEdge)$',
   sourceHooks: {
+    'ovg_node_test.go': (source) => {
+      const add = 'n1.addEdge(e)';
+      assert.equal(source.split(add).length, 2);
+      return source.replace(add, add + '\n\tobserveSourceOVGNodeAddEdge(n1, n2, e)');
+    },
     'ovg_resource_stage_test.go': (source) => {
       const seed = 'random := rand.New(rand.NewSource(7))';
       const start = 'stageUsed := uint64(random.Intn(int(stageLimit) + 1))';
@@ -47,6 +52,10 @@ const source = await observeSourceTest(checkout, {
     },
   },
 });
+assert.deepEqual(
+  source.filter((line) => line.startsWith('TALA_SOURCE_ONE_SIDED_OVG_ADJACENCY ')),
+  ['TALA_SOURCE_ONE_SIDED_OVG_ADJACENCY from=1 to=0 neighbor=true fromCapacity=4 toCapacity=0'],
+);
 const stagePrefix = 'TALA_SOURCE_OVG_STAGE_WORK ';
 const stageReceipts = (lines) => lines.map((line) => line.indexOf(stagePrefix) < 0
   ? null : line.slice(line.indexOf(stagePrefix) + stagePrefix.length)).filter(Boolean).sort();
@@ -66,6 +75,7 @@ try {
   const output = execFileSync(resolve(nativeTests), [
     'source_ovg_resource_operations_match_pinned_go',
     'source_ovg_batched_stage_matches_per_step',
+    'source_ovg_node_add_edge_appends_only_to_the_receiving_endpoint',
     'source_ovg_batches_against_current_stage_room',
     '--nocapture', '--test-threads=1',
   ], {
@@ -73,6 +83,7 @@ try {
     env: { ...process.env, TALA_SOURCE_OVG_RESOURCE_CASES: input },
   });
   assert.match(output, /verified Go visibility graph resource boundaries/);
+  assert.match(output, /source_ovg_node_add_edge_appends_only_to_the_receiving_endpoint \.\.\. ok/);
   assert.deepEqual(stageReceipts(output.split('\n')), stage);
 } finally {
   rmSync(directory, { recursive: true, force: true });

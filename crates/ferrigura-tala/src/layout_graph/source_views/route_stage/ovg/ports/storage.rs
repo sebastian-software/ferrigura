@@ -21,6 +21,15 @@ pub(crate) struct SourceVertexState {
     pub(crate) index: usize,
 }
 
+impl SourceVertexState {
+    fn add_edge(&mut self, edge: usize) {
+        if self.adjacency.capacity() == 0 {
+            self.adjacency.reserve_exact(4);
+        }
+        self.adjacency.push(edge);
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct SourceOvgEdge {
     pub(crate) ends: [usize; 2],
@@ -68,8 +77,8 @@ impl SourceOvg {
             ends: [from, to],
             distance,
         });
-        self.states[from].adjacency.push(slot);
-        self.states[to].adjacency.push(slot);
+        self.states[from].add_edge(slot);
+        self.states[to].add_edge(slot);
         let first = self.point(from);
         let second = self.point(to);
         let (x, y) = point_key(first);
@@ -208,5 +217,31 @@ impl crate::ovg_seed::search::SearchVisibility for SourceOvg {
                 neighbor: self.states[neighbor].index,
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_ovg_node_add_edge_appends_only_to_the_receiving_endpoint() {
+        let mut ovg = SourceOvg::new(Vec::new());
+        let from = ovg.insert_vertex(Point { x: 0.0, y: 0.0 });
+        let to = ovg.insert_vertex(Point { x: 1.0, y: 1.0 });
+        let edge = ovg.edges.len();
+        ovg.edges.push(SourceOvgEdge {
+            ends: [from, to],
+            distance: 0.0,
+        });
+
+        ovg.states[from].add_edge(edge);
+
+        assert_eq!(ovg.states[from].adjacency, [edge]);
+        assert!(ovg.states[to].adjacency.is_empty());
+        assert_eq!(ovg.neighbors(from).collect::<Vec<_>>(), [to]);
+        assert_eq!(ovg.neighbors(to).count(), 0);
+        assert_eq!(ovg.states[from].adjacency.capacity(), 4);
+        assert_eq!(ovg.states[to].adjacency.capacity(), 0);
     }
 }

@@ -2650,6 +2650,9 @@
   "internal/routing/ovg_lines_test.go#TestReserveNodesKeepsLookups": [
     "layout_graph::source_views::route_stage::ovg::connection_sweep::raw_line_tests::raw_ovg_lines_match_source_maps_after_vertex_reservation"
   ],
+  "internal/routing/ovg_node_test.go#TestAddEdge": [
+    "layout_graph::source_views::route_stage::ovg::ports::storage::tests::source_ovg_node_add_edge_appends_only_to_the_receiving_endpoint"
+  ],
   "internal/routing/ovg_node_test.go#TestAdjacent": [
     "ovg_seed::upstream_tests::visibility_link_resolves_the_other_endpoint_from_either_node"
   ],
