@@ -12,6 +12,8 @@ use crate::limits::{
 };
 
 #[cfg(test)]
+mod bounds_tests;
+#[cfg(test)]
 mod hint_tests;
 mod hints;
 pub(super) use hints::PreflightHints;
