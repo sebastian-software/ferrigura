@@ -2077,6 +2077,9 @@
   "internal/placement/optimizer_unoccupied_test.go#TestScanTableMatchesOverlapScan": [
     "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::source_scan_table_matches_overlap_scan"
   ],
+  "internal/placement/optimizer_unoccupied_test.go#TestScorerMatchesNodeEdgeLength": [
+    "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::source_optimizer_reused_scorer_matches_scalar_edge_length"
+  ],
   "internal/placement/optimizer_unoccupied_test.go#TestSizelessOccupiedLogMatchesSnapshot": [
     "layout_graph::source_views::sizeless_optimizer::matrix::sizeless_occupied_log_matches_snapshot"
   ],

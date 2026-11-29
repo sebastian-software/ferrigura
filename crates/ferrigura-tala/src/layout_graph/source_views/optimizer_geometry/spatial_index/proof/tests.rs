@@ -258,6 +258,55 @@ fn source_fill_placement_points_large_nodes_matches_legacy() {
     assert!(successes > 0 && budget > 0);
 }
 
+#[test]
+fn source_optimizer_reused_scorer_matches_scalar_edge_length() {
+    use crate::{
+        layout_graph::source_views::scoring::{PositionedScoreSweep, SourceEdgeLengthOptions},
+        limits::Cancellation,
+    };
+
+    let mut rng = GoRand::new(17);
+    let options = SourceEdgeLengthOptions::POSITIONED;
+    let mut fingerprint = 0xcbf2_9ce4_8422_2325u64;
+    let trace = std::env::var_os("TALA_TRACE_OPTIMIZER_SCORER").is_some();
+    for trial in 0..300 {
+        let size = 2 + rng.int31n(10);
+        let mut graph = spacing_graph(&mut rng, size, 10.0);
+        for state in &mut graph.node_state {
+            if state.top_left.is_none() {
+                state.top_left = Some(random_point(&mut rng, 50, 10.0, -150.0));
+            }
+        }
+        let node = rng.int31n(size);
+        let mut scorer = PositionedScoreSweep::new(node, options);
+        for attempt in 0..4 {
+            graph.node_state[node].top_left = Some(random_point(&mut rng, 50, 10.0, -150.0));
+            let score = scorer.score(&mut graph, Cancellation::None, None).unwrap();
+            let scalar = graph
+                .source_node_edge_length(node, options, Cancellation::None)
+                .unwrap();
+            assert_eq!(
+                score.to_bits(),
+                scalar.to_bits(),
+                "trial {trial}, move {attempt}"
+            );
+            let id = graph.ordered_graph.nodes[node].id;
+            let row = format!("{trial} {attempt} {id} {:016x}", score.to_bits());
+            for byte in row.bytes().chain(*b"\n") {
+                fingerprint = (fingerprint ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+            }
+            if trace {
+                println!("TALA_SOURCE_OPTIMIZER_SCORER {row}");
+            }
+        }
+    }
+    if cfg!(target_arch = "aarch64") {
+        assert_eq!(fingerprint, 0x16db_2bd8_12b6_2ef2);
+    } else if cfg!(target_arch = "x86_64") {
+        assert_eq!(fingerprint, 0x498d_5e31_da1f_a0e7);
+    }
+}
+
 fn spacing_graph(rng: &mut GoRand, size: usize, cell: f64) -> GraphArena {
     let mut nodes = Vec::new();
     let mut positions = Vec::new();
