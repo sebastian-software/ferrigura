@@ -71,6 +71,16 @@ impl<Routed> GraphRouteObservers<'_, Routed> {
     }
 }
 
+impl super::super::split::SplitWork for SourceRouteGuard<'_> {
+    fn step(&mut self) -> Result<(), SplitError> {
+        self.step().map_err(SplitError::Route)
+    }
+
+    fn finish(&self) -> Result<(), SplitError> {
+        self.finish().map_err(SplitError::Route)
+    }
+}
+
 impl crate::graph_bounds::BoundsWork for SourceRouteGuard<'_> {
     fn step(&mut self) -> Result<(), WorkError> {
         SourceRouteGuard::step(self).map_err(|error| route_bounds_work_error(error, self.limit()))

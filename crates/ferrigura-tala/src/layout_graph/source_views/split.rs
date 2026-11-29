@@ -3,7 +3,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::route_stage::SourceRouteGuard;
 use super::{GraphArena, GraphEntities, GraphView, ViewId};
 use crate::layout_graph::MAX_NODES;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
@@ -57,16 +56,6 @@ impl SplitWork for WorkGuard<'_> {
 
     fn finish(&self) -> Result<(), SplitError> {
         Ok(self.finish()?)
-    }
-}
-
-impl SplitWork for SourceRouteGuard<'_> {
-    fn step(&mut self) -> Result<(), SplitError> {
-        self.step().map_err(SplitError::Route)
-    }
-
-    fn finish(&self) -> Result<(), SplitError> {
-        self.finish().map_err(SplitError::Route)
     }
 }
 
