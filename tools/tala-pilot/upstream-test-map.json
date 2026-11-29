@@ -498,6 +498,9 @@
   "internal/engine/sequence_integration_test.go#TestSequenceSerde": [
     "source_engine::incoming_graph_tests::source_sequence_layout_round_trips_through_graph_json"
   ],
+  "internal/engine/subgraph_integration_test.go#TestCombineSubgraphsPreservesEntities": [
+    "source_engine::incoming_graph_tests::combined_entities::source_combine_preserves_entities_from_two_independent_layouts"
+  ],
   "internal/graphbounds/bounds_test.go#TestDecoratedBoundsShareOneExtremaScan": [
     "placement::repack::bounds::tests::decorated_bounds_share_one_extrema_scan"
   ],
@@ -1238,6 +1241,9 @@
   ],
   "internal/layoutgraph/graph_test.go#TestCopyEntitiesFrom": [
     "layout_graph::source_views::tests::copies_each_graph_owned_entity_reference"
+  ],
+  "internal/layoutgraph/graph_test.go#TestEmptyGraphCostsAreFinite": [
+    "layout_graph::source_views::combine::tests::source_empty_graph_area_and_non_center_port_cost_are_finite"
   ],
   "internal/layoutgraph/graph_test.go#TestGraphRDFSOrder": [
     "layout_graph::scope_order::tests::graph_reverse_depth_first_order_prefers_container_children_for_dual_role_vessel"

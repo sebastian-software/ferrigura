@@ -32,6 +32,21 @@ fn active(
 }
 
 #[test]
+fn source_empty_graph_area_and_non_center_port_cost_are_finite() {
+    let mut arena = arena(0, &[]);
+    let root = arena.root();
+    let area = arena.source_graph_area(root).unwrap();
+    let cost = arena.source_non_center_port_cost(root);
+    assert_eq!(area, 0.0);
+    assert!(cost.is_finite());
+    println!(
+        "TALA_SOURCE_COMBINE_ENTITIES [\"empty graph costs\",\"{:016x}\",\"{:016x}\"]",
+        area.to_bits(),
+        cost.to_bits()
+    );
+}
+
+#[test]
 fn validates_node_owned_topology_across_shared_empty_maps() {
     let mut arena = arena(2, &[]);
     let root = arena.root();

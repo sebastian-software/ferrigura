@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: MPL-2.0
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func observeCombinedEntities(phase string, graph *layoutgraph.Graph) {
+	type entityNode struct {
+		ID  int64
+		Box [4]float64
+	}
+	type entityEdge struct {
+		From, To int64
+		Points   [][2]float64
+	}
+	nodes := make([]entityNode, 0, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		nodes = append(nodes, entityNode{int64(node.ID), [4]float64{node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height}})
+	}
+	edges := make([]entityEdge, 0, len(graph.Edges))
+	for _, edge := range graph.Edges {
+		points := make([][2]float64, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			points = append(points, [2]float64{point.X, point.Y})
+		}
+		edges = append(edges, entityEdge{int64(edge.From.ID), int64(edge.To.ID), points})
+	}
+	output, err := json.Marshal([]any{
+		phase, nodes, edges, len(graph.Containers), len(graph.Clusters),
+		len(graph.Sequences), len(graph.Trees), len(graph.Hubs),
+	})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_SOURCE_COMBINE_ENTITIES %s\n", output)
+}
