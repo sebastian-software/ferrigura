@@ -58,13 +58,20 @@ pub(in crate::layout_graph::source_views) struct ScoreMemoObservation {
     pub(in crate::layout_graph::source_views) lower_bounds: u64,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct MemoVerification {
+    pub(crate) hits: u64,
+    pub(crate) lower_bounds: u64,
+    pub(crate) mismatches: u64,
+}
+
 pub(in crate::layout_graph::source_views) struct SizedScoreMemo {
     pub(in crate::layout_graph::source_views) enabled: bool,
     pub(in crate::layout_graph::source_views) suspended: bool,
     pub(in crate::layout_graph::source_views) version: u64,
     pub(in crate::layout_graph::source_views) clock: u64,
     pub(in crate::layout_graph::source_views) observation: Option<ScoreMemoObservation>,
-    verification: Option<(u64, u64)>,
+    verification: Option<MemoVerification>,
     last_mover: Option<usize>,
     last_move: u64,
     other_move: u64,
@@ -92,10 +99,10 @@ impl SizedScoreMemo {
     }
 
     pub(in crate::layout_graph::source_views) fn observe_verification(&mut self, verify: bool) {
-        self.verification = verify.then_some((0, 0));
+        self.verification = verify.then(MemoVerification::default);
     }
 
-    pub(in crate::layout_graph::source_views) fn verification(&self) -> (u64, u64) {
+    pub(in crate::layout_graph::source_views) fn verification(&self) -> MemoVerification {
         self.verification.unwrap_or_default()
     }
 
@@ -289,13 +296,14 @@ impl<'a> CandidateMemo<'a> {
         known: CandidateScore,
         [offset, bound]: [f64; 2],
     ) {
-        let Some((hits, mismatches)) = &mut self.memo.verification else {
+        let Some(verification) = &mut self.memo.verification else {
             return;
         };
         if known.level == ScoreLevel::Empty {
             return;
         }
-        *hits += 1;
+        verification.hits += 1;
+        verification.lower_bounds += u64::from(known.level == ScoreLevel::LowerBound);
         let cancellation = Cancellation::None;
         let exact = arena.source_node_edge_length(
             self.node,
@@ -324,7 +332,7 @@ impl<'a> CandidateMemo<'a> {
             }
             true
         });
-        *mismatches += u64::from(!matches);
+        verification.mismatches += u64::from(!matches);
     }
 
     pub(super) fn store(&mut self, location: Point, score: CandidateScore) {

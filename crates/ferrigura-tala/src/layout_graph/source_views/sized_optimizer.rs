@@ -11,7 +11,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use super::optimizer_geometry::{
     GuardedOptimizerError,
     candidates::{SizedCandidateRequest, SizedCandidatesScratch},
-    score_memo::{SizedScoreMemo, SizedScoring},
+    score_memo::{MemoVerification, SizedScoreMemo, SizedScoring},
     sized_median::{SizedMedianRequest, SizedMedianScratch},
     sized_move::{SizedMoveOutcome, SizedMoveRequest, SizedMoveScratch},
     sized_swap::{SizedSwapRequest, SizedSwapScratch},
@@ -113,7 +113,7 @@ impl SourceSizedOptimizer {
         self.quiet_observation.as_ref()
     }
 
-    pub(crate) fn memo_verification(&self) -> (u64, u64) {
+    pub(crate) fn memo_verification(&self) -> MemoVerification {
         self.scores.verification()
     }
 

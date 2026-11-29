@@ -9,6 +9,7 @@ const tests = [
   'TestQuietSkipsMatchFullSearch',
   'TestIdleLevelsMatchFullPasses',
   'TestKnownNoOpCompactionsMatchFullSchedule',
+  'TestScoreMemoPlacementMatchesWithout',
   'TestPilotSourceQuietPlacement',
 ];
 const observed = await observeSourceTest(checkout, {
@@ -20,7 +21,7 @@ const prefix = 'TALA_SOURCE_QUIET ';
 const cases = observed
   .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
-assert.equal(cases.length, 180);
+assert.equal(cases.length, 240);
 for (const { input, expected } of cases) {
   const actual = JSON.parse(
     execFileSync(resolve(rust), ['--source-quiet-placement'], {

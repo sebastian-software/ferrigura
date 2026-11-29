@@ -1830,6 +1830,9 @@
   "internal/placement/optimizer_search3_test.go#TestScoreMemoOptimizeCallsMatchWithout": [
     "layout_graph::source_views::sized_optimizer::matrix::tests::sized_optimizer_memo_and_plain_calls_agree_across_guards_and_external_moves"
   ],
+  "internal/placement/optimizer_search3_test.go#TestScoreMemoPlacementMatchesWithout": [
+    "source_engine::placement_controller::quiet_proof::tests::source_score_memo_placement_matches_without"
+  ],
   "internal/placement/optimizer_search3_test.go#TestScoreMemoTableMatchesMap": [
     "layout_graph::source_views::optimizer_geometry::score_memo::tests::source_score_memo_table_matches_the_independent_map"
   ],

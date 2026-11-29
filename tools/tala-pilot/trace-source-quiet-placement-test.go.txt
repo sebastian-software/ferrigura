@@ -20,6 +20,7 @@ func TestPilotSourceQuietPlacement(t *testing.T) {
 		first, count int64
 		modes        []string
 	}{
+		{300, 30, []string{"quiet-all", "quiet-verify"}},
 		{900, 20, []string{"quiet-all", "quiet-skip", "quiet-verify"}},
 		{1300, 30, []string{"idle-all", "idle-skip"}},
 		{1700, 20, []string{"compaction-all", "compaction-skip", "compaction-verify"}},
@@ -57,9 +58,10 @@ func TestPilotSourceQuietPlacement(t *testing.T) {
 					geometry = placedGeometry(g)
 				}
 				cancel()
-				memoChecks := uint64(0)
+				memoChecks, memoLowerBounds := uint64(0), uint64(0)
 				if stats.verify {
 					memoChecks = stats.hits
+					memoLowerBounds = stats.lowerBounded
 				}
 				line, err := json.Marshal(map[string]any{
 					"input": map[string]any{"seed": seed, "graph": string(graph), "mode": mode},
@@ -68,7 +70,7 @@ func TestPilotSourceQuietPlacement(t *testing.T) {
 						"counts": map[string]any{
 							"quiet_swaps": stats.quietSwaps, "quiet_transposes": stats.quietTransposes,
 							"compaction_skips": stats.compactionSkips, "memo_checks": memoChecks,
-							"mismatches": stats.mismatches,
+							"memo_lower_bounds": memoLowerBounds, "mismatches": stats.mismatches,
 						},
 					},
 				})

@@ -40,6 +40,7 @@ pub(crate) struct OptimizationCounts {
     pub(crate) quiet_transposes: u64,
     pub(crate) compaction_skips: u64,
     pub(crate) memo_checks: u64,
+    pub(crate) memo_lower_bounds: u64,
     pub(crate) mismatches: u64,
 }
 
@@ -77,9 +78,10 @@ impl<'a> LocalMaintenance<'a> {
                 counts.quiet_transposes += observation.transposes;
                 counts.mismatches += observation.mismatches;
             }
-            let (checks, mismatches) = sized.memo_verification();
-            counts.memo_checks += checks;
-            counts.mismatches += mismatches;
+            let verification = sized.memo_verification();
+            counts.memo_checks += verification.hits;
+            counts.memo_lower_bounds += verification.lower_bounds;
+            counts.mismatches += verification.mismatches;
         }
     }
 

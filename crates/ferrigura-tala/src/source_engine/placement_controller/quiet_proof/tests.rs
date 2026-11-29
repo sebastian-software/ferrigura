@@ -33,6 +33,21 @@ fn source_quiet_skips_match_full_search() {
 }
 
 #[test]
+fn source_score_memo_placement_matches_without() {
+    let mut hits = 0;
+    let mut lower_bounds = 0;
+    for seed in 300..330 {
+        let graph = random_place_graph(seed);
+        let without = place(seed, &graph, QuietAll);
+        let with = place(seed, &graph, QuietVerify);
+        assert_eq!(with.geometry, without.geometry, "{seed}");
+        hits += with.counts.memo_checks;
+        lower_bounds += with.counts.memo_lower_bounds;
+    }
+    assert!(hits > 0 && lower_bounds > 0);
+}
+
+#[test]
 fn source_idle_levels_match_full_passes() {
     let mut isolated = 0;
     for seed in 1300..1330 {
