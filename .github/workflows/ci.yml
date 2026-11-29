@@ -300,6 +300,12 @@ jobs:
           FERRIGURA_RUST_TARGET: ${{ matrix.target }}
       - run: pnpm test && pnpm typecheck && pnpm lint && pnpm format:check && pnpm pack:check
         if: matrix.native
+      - name: Exercise the optimized Windows CLI with TALA
+        if: runner.os == 'Windows'
+        working-directory: .
+        run: >-
+          cargo test --locked --release --target ${{ matrix.target }}
+          -p ferrigura-cli --test cli optimized_tala_cli_can_route_a_labeled_self_loop -- --exact
       - name: Capture native replay
         if: matrix.native
         run: |

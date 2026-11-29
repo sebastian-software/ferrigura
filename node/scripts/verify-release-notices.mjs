@@ -6,10 +6,11 @@ import { join } from 'node:path';
 // which optional engine the installed addon can select.
 export const talaSmoke = `
   import assert from 'node:assert/strict';
-  import { readFileSync } from 'node:fs';
+  import { readFileSync, writeSync } from 'node:fs';
   import { render, Renderer } from '@ferrigura/core';
   import manifest from '@ferrigura/core/package.json' with { type: 'json' };
 
+  writeSync(2, 'Loaded the packaged native addon.\\n');
   const example = 'flowchart TD; A-->B';
   const renderer = new Renderer();
   assert(manifest.version);
@@ -30,7 +31,9 @@ export const talaSmoke = `
     assert(notice.includes('## crates/ferrigura-tala/LICENSE'));
     assert(notice.includes('## crates/ferrigura-tala/LICENSE-GO'));
     assert(notice.includes('## crates/ferrigura-tala/LICENSE-CSSCOLORPARSER'));
+    writeSync(2, 'Rendering the packaged TALA self-loop.\\n');
     const svg = renderTala();
+    writeSync(2, 'Rendered the packaged TALA self-loop.\\n');
     assert.match(svg, /<svg/);
     assert(svg.includes('>retry</tspan>') && svg.includes('job</tspan>'));
   } else {
