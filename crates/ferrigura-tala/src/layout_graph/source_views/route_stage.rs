@@ -17,6 +17,7 @@ mod mutation;
 mod ovg;
 mod point_capacity;
 mod proof;
+mod reorder_duplicates;
 pub(crate) mod route_component;
 pub(crate) mod route_loops;
 pub(crate) mod route_search_work;
@@ -43,8 +44,8 @@ pub use ovg::ports::proof::{SourceOvgPortsScenario, source_ovg_ports_checkpoints
 pub(crate) use point_capacity::{go_grow_route_points, go_single_push_route_capacity};
 pub use proof::{
     SourceRouteStageScenario, source_balance_checkpoints, source_cluster_branching_checkpoints,
-    source_crosshatch_checkpoints, source_simplify_checkpoints,
-    source_straight_fallback_checkpoints, source_swap_checkpoints,
+    source_crosshatch_checkpoints, source_reorder_duplicates_checkpoints,
+    source_simplify_checkpoints, source_straight_fallback_checkpoints, source_swap_checkpoints,
 };
 pub use tunnels::proof::{SourceTunnelScenario, source_tunnel_checkpoints};
 

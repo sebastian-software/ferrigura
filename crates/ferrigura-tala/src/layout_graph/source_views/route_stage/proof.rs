@@ -122,6 +122,19 @@ pub fn source_cluster_branching_checkpoints(
     )
 }
 
+/// Observes source duplicate route reordering, including original backing.
+/// # Errors
+/// Returns an error for malformed witness metadata.
+pub fn source_reorder_duplicates_checkpoints(
+    scenarios: Vec<SourceRouteStageScenario>,
+) -> Result<impl Serialize, Error> {
+    stage_checkpoints(
+        scenarios,
+        super::reorder_duplicates::STAGE,
+        GraphArena::reorder_source_duplicates_with_guard,
+    )
+}
+
 /// Runs the source SimplifyEdgeRoutes stage on positioned route fixtures.
 ///
 /// # Errors
@@ -331,6 +344,11 @@ fn observe(
     let mut line = None;
     let mut estimate = None;
     let result = catch_unwind(AssertUnwindSafe(|| {
+        if location == super::reorder_duplicates::STAGE {
+            guard = Some(SourceRouteGuard::unbounded(cancellation)?);
+            return stage(&mut arena, view, guard.as_mut().expect("initialized guard"))
+                .map(|()| None);
+        }
         if location == super::straight_fallback::STAGE {
             guard = Some(if scenario.bounded_line {
                 SourceRouteGuard::new(cancellation, scenario.limit)?

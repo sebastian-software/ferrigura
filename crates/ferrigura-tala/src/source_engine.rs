@@ -59,9 +59,10 @@ pub use crate::layout_graph::source_views::route_stage::{
     SourceRouteStageScenario, SourceRoutingHierarchyScenario, SourceSlingshotScenario,
     SourceTunnelScenario, source_balance_checkpoints, source_cluster_branching_checkpoints,
     source_crosshatch_checkpoints, source_graph_routing_checkpoints, source_ovg_ports_checkpoints,
-    source_route_caption_checkpoints, source_routing_hierarchy_checkpoints,
-    source_simplify_checkpoints, source_slingshot_checkpoints,
-    source_straight_fallback_checkpoints, source_swap_checkpoints, source_tunnel_checkpoints,
+    source_reorder_duplicates_checkpoints, source_route_caption_checkpoints,
+    source_routing_hierarchy_checkpoints, source_simplify_checkpoints,
+    source_slingshot_checkpoints, source_straight_fallback_checkpoints, source_swap_checkpoints,
+    source_tunnel_checkpoints,
 };
 pub use crate::layout_graph::source_views::{SourceDejitterScenario, source_dejitter_checkpoints};
 pub use crate::layout_graph::source_views::{SourceGapScenario, source_gap_checkpoints};
@@ -351,6 +352,10 @@ impl pipeline::Workspace for SourceStartup {
             pipeline::Stage::FixClusterEdgeBranching => {
                 self.arena
                     .fix_source_cluster_edge_branching(root, Cancellation::None)?;
+            }
+            pipeline::Stage::ReorderDuplicates => {
+                self.arena
+                    .reorder_source_duplicates(root, Cancellation::None)?;
             }
             pipeline::Stage::PlaceLabels => {
                 self.arena.source_place_labels(root, Cancellation::None)?;

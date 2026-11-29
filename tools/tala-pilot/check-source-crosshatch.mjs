@@ -10,9 +10,9 @@ const { values } = parseArgs({ options: {
   d2: { type: 'string' }, rust: { type: 'string' }, oracle: { type: 'string' }, stage: { type: 'string', default: 'crosshatch' },
 } });
 assert(values.d2 && values.rust, 'Pass --d2 and --rust.');
-const testNames = { balance: 'Balance', crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel', swap: 'Swap', 'straight-fallback': 'StraightFallback', 'cluster-branching': 'ClusterBranching' };
+const testNames = { balance: 'Balance', crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel', swap: 'Swap', 'straight-fallback': 'StraightFallback', 'cluster-branching': 'ClusterBranching', 'reorder-duplicates': 'ReorderDuplicates' };
 const name = testNames[values.stage];
-assert(name, 'Choose balance, crosshatch, simplify, straight-fallback, cluster-branching, swap or tunnel.');
+assert(name, 'Choose balance, crosshatch, simplify, straight-fallback, cluster-branching, reorder-duplicates, swap or tunnel.');
 
 const root = resolve(values.d2);
 const reference = await readFile(new URL('reference/build.sh', import.meta.url), 'utf8');
@@ -37,7 +37,7 @@ try {
     await copyFile(new URL(`trace-source-${values.stage}-test.go.txt`, import.meta.url), stageTrace);
     replace[join(root, routing, `pilot_${values.stage}_test.go`)] = stageTrace;
   }
-  if (values.stage === 'straight-fallback') {
+  if (values.stage === 'straight-fallback' || values.stage === 'reorder-duplicates') {
     const coordinator = join(root, routing, 'coordinator.go');
     const coordinatorTrace = join(temporary, 'coordinator.go');
     const original = await readFile(coordinator, 'utf8');

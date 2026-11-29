@@ -22,10 +22,17 @@ type sourceCrosshatchNode struct {
 	Shape    string     `json:"shape,omitempty"`
 }
 
+type sourceCrosshatchLabel struct {
+	Size       [2]float64 `json:"size"`
+	Anchor     string     `json:"anchor"`
+	Percentage float64    `json:"percentage"`
+}
+
 type sourceCrosshatchEdge struct {
-	Endpoints         [2]int      `json:"endpoints"`
-	ReversedForLayout bool        `json:"reversedForLayout,omitempty"`
-	Points            []geo.Point `json:"points"`
+	Label             *sourceCrosshatchLabel `json:"label,omitempty"`
+	Endpoints         [2]int                 `json:"endpoints"`
+	ReversedForLayout bool                   `json:"reversedForLayout,omitempty"`
+	Points            []geo.Point            `json:"points"`
 }
 
 type sourceCrosshatchView struct {
@@ -180,6 +187,9 @@ func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context
 		edge := graph.Connect(nodes[record.Endpoints[0]], nodes[record.Endpoints[1]])
 		edge.ID = layoutgraph.EntityID(1000 + i)
 		edge.ReversedForLayout = record.ReversedForLayout
+		if record.Label != nil {
+			edge.Label = &layoutgraph.Label{Text: "caption", Width: record.Label.Size[0], Height: record.Label.Size[1]}
+		}
 		backing := make([]*geo.Point, input.RouteCapacities[i])
 		for index := range backing {
 			if index < len(record.Points) {

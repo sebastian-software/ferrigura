@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotSourceReorderDuplicates(t *testing.T) {
+	base := func(reverse bool) sourceCrosshatchScenario {
+		path := func(x float64, label *sourceCrosshatchLabel) sourceCrosshatchEdge {
+			return sourceCrosshatchEdge{Endpoints: [2]int{0, 1}, Points: []geo.Point{{X: x, Y: 40}, {X: x, Y: 200}}, Label: label}
+		}
+		label := &sourceCrosshatchLabel{Size: [2]float64{20, 10}, Anchor: "UNLOCKED_MIDDLE", Percentage: 0.5}
+		edges := []sourceCrosshatchEdge{path(10, nil), path(30, nil), path(20, label)}
+		if reverse {
+			edges[1].Endpoints = [2]int{1, 0}
+			edges[1].Points[0], edges[1].Points[1] = edges[1].Points[1], edges[1].Points[0]
+		}
+		return sourceCrosshatchScenario{
+			Graph: sourceCrosshatchGraph{
+				Nodes: []sourceCrosshatchNode{
+					{ID: 1, Size: [2]float64{40, 40}, Position: geo.NewPoint(0, 0)},
+					{ID: 2, Size: [2]float64{40, 40}, Position: geo.NewPoint(0, 200)},
+				},
+				Edges: edges, Master: sourceCrosshatchView{Nodes: []int{0, 1}, Edges: []int{0, 1, 2}},
+				Components: []struct{}{}, Obstacles: []struct{}{},
+			},
+			Clusters: []sourceCrosshatchGroup{}, RouteCapacities: []int{5, 9, 7},
+			Limit: maxRouteStageWorkUnits, WatchEdge: 2,
+		}
+	}
+	write := func(name string, input sourceCrosshatchScenario) (map[string]any, *sourceCrosshatchContext) {
+		t.Helper()
+		expected, ctx := runPilotSourceRouteStage(input, func(ctx context.Context, g *layoutgraph.Graph, _ uint64) error {
+			return ReorderDuplicates(ctx, g)
+		})
+		line, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_REORDERDUPLICATES %s\n", line)
+		return expected, ctx
+	}
+	for _, reverse := range []bool{false, true} {
+		output, ctx := write(fmt.Sprintf("named-committed-swap-reverse-%t", reverse), base(reverse))
+		backing := output["backingPreserved"].([]bool)
+		if backing[1] || backing[2] || ctx.firstMutation == 0 {
+			t.Fatalf("source lost the backing swap: %v", output)
+		}
+		for poll := 1; poll <= ctx.polls; poll++ {
+			scenario := base(reverse)
+			scenario.CancelAt = poll
+			write(fmt.Sprintf("source-cancellation-%t-%d", reverse, poll), scenario)
+		}
+		interrupted := base(reverse)
+		interrupted.PanicAt = ctx.firstMutation
+		write(fmt.Sprintf("source-panic-restores-backing-%t", reverse), interrupted)
+	}
+	for _, name := range []string{"table", "both-occupied", "inconsistent", "crooked", "prefer-first", "overlap-arrow-mismatch", "collinear-with-spare"} {
+		scenario := base(false)
+		switch name {
+		case "table":
+			column := 0
+			scenario.EdgePortMetadata = []sourcePortMetadata{{}, {}, {Columns: [2]*int{&column, nil}}}
+		case "both-occupied":
+			for _, i := range []int{0, 1} {
+				scenario.Graph.Edges[i].Label = scenario.Graph.Edges[2].Label
+			}
+		case "inconsistent":
+			scenario.Graph.Edges[1].Points[1].X = 0
+		case "crooked":
+			scenario.Graph.Edges[2].Points = []geo.Point{{X: 20, Y: 40}, {X: 18, Y: 120}, {X: 20, Y: 200}}
+		case "prefer-first":
+			scenario.Graph.Edges[1].Label = scenario.Graph.Edges[2].Label
+		case "overlap-arrow-mismatch":
+			scenario.Graph.Edges[1].Points[1] = scenario.Graph.Edges[2].Points[1]
+			scenario.EdgePortMetadata = []sourcePortMetadata{{}, {Arrowheads: [2]string{"diamond", ""}}, {}}
+		case "collinear-with-spare":
+			scenario.Graph.Edges[2].Points = []geo.Point{{X: 20, Y: 40}, {X: 20, Y: 80}, {X: 20, Y: 120}, {X: 20, Y: 200}}
+		}
+		write(name, scenario)
+	}
+}
