@@ -62,15 +62,23 @@ impl Preprocessing<'_, '_, '_> {
         Ok(fallback)
     }
 
-    fn candidate_roots(&mut self, roots: &[TreeId]) -> Result<Vec<TreeId>, Error> {
-        use EdgeDirection::{Bidirectional, Inwards, Outwards, Undirected};
-
+    pub(super) fn roots_by_direction(
+        &mut self,
+        roots: &[TreeId],
+    ) -> Result<HashMap<EdgeDirection, Vec<TreeId>>, Error> {
         let mut by_direction = HashMap::<EdgeDirection, Vec<TreeId>>::new();
         for &root in roots {
             self.step()?;
             let direction = self.dominant_direction(root, false)?;
             by_direction.entry(direction).or_default().push(root);
         }
+        Ok(by_direction)
+    }
+
+    fn candidate_roots(&mut self, roots: &[TreeId]) -> Result<Vec<TreeId>, Error> {
+        use EdgeDirection::{Bidirectional, Inwards, Outwards, Undirected};
+
+        let by_direction = self.roots_by_direction(roots)?;
         let by = |direction| by_direction.get(&direction).map_or(&[][..], Vec::as_slice);
         let (out, inside, both, neither) = (
             by(Outwards).len(),
@@ -199,7 +207,7 @@ impl Preprocessing<'_, '_, '_> {
         Ok((sentinel, roots))
     }
 
-    fn is_isolated(&mut self, node: usize) -> Result<bool, Error> {
+    pub(super) fn is_isolated(&mut self, node: usize) -> Result<bool, Error> {
         if self.arena.node_state[node].is_container {
             return Ok(false);
         }

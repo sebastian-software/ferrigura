@@ -28,7 +28,23 @@ impl GraphArena {
     where
         E: From<SnapshotError>,
     {
-        self.mutate_topology(view, work, |arena, work, _| operation(arena, work))
+        self.mutate_topology(view, work, None, |arena, work, _, _| operation(arena, work))
+    }
+
+    /// Checks whether a required node occurs in the captured source closure.
+    pub(crate) fn topology_transaction_with_probe<T, E>(
+        &mut self,
+        view: ViewId,
+        work: &mut WorkGuard<'_>,
+        probe: usize,
+        operation: impl FnOnce(&mut Self, &mut WorkGuard<'_>, bool) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<SnapshotError>,
+    {
+        self.mutate_topology(view, work, Some(probe), |arena, work, _, tracked| {
+            operation(arena, work, tracked)
+        })
     }
 
     pub(crate) fn topology_transaction_with_owned_nodes<T, E>(
@@ -40,7 +56,7 @@ impl GraphArena {
     where
         E: From<SnapshotError>,
     {
-        self.mutate_topology(view, work, |arena, work, snapshot| {
+        self.mutate_topology(view, work, None, |arena, work, snapshot, _| {
             let mut owned = HashSet::with_capacity(snapshot.nodes.values.len());
             for &node in &arena.view(view).nodes {
                 work.step().map_err(SnapshotError::from)?;
@@ -60,12 +76,14 @@ impl GraphArena {
         &mut self,
         view: ViewId,
         work: &mut WorkGuard<'_>,
-        operation: impl FnOnce(&mut Self, &mut WorkGuard<'_>, &GraphState) -> Result<T, E>,
+        probe: Option<usize>,
+        operation: impl FnOnce(&mut Self, &mut WorkGuard<'_>, &GraphState, bool) -> Result<T, E>,
     ) -> Result<T, E>
     where
         E: From<SnapshotError>,
     {
         let objects = self.capture_topology(view, work)?;
+        let tracked = probe.is_some_and(|node| objects.nodes.seen.contains(&node));
         let state = GraphState::capture(self, view, objects);
         let mut pending = Pending {
             arena: self,
@@ -75,7 +93,7 @@ impl GraphArena {
             .state
             .as_ref()
             .expect("transaction captures a rollback state");
-        let result = operation(pending.arena, work, snapshot);
+        let result = operation(pending.arena, work, snapshot, tracked);
         if result.is_ok() {
             pending.state = None;
         }

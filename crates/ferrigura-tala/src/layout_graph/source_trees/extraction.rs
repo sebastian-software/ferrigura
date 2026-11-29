@@ -232,7 +232,7 @@ impl Preprocessing<'_, '_, '_> {
         Ok(())
     }
 
-    fn arrowhead_to(&self, edge: usize, sentinel: usize) -> &str {
+    pub(super) fn arrowhead_to(&self, edge: usize, sentinel: usize) -> &str {
         let record = &self.arena.ordered_graph.edges[edge];
         let from = sentinel == record.from;
         if let Some(names) = self.arena.edge_arrowheads.get(&edge) {

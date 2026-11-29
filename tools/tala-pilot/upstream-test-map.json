@@ -1639,7 +1639,8 @@
     "layout_graph::source_trees::tests::panic_after_mutation_restores_exact_topology"
   ],
   "internal/trees/direction_order_test.go#TestPlacementTreesInDirectionOrder": [
-    "layout_graph::ordinary_trees::tests::placement_trees_in_direction_order"
+    "layout_graph::ordinary_trees::tests::placement_trees_in_direction_order",
+    "layout_graph::source_trees::placement::tests::arena_retains_direction_order_across_independent_graphs"
   ],
   "internal/trees/direction_test.go#TestTreeEdgeDirectionOwnsPolicy": [
     "layout_graph::tree_preprocess::tests::tree_edge_direction_owns_policy"
@@ -1696,10 +1697,12 @@
     "layout_graph::ordinary_trees::tests::validate_bottom_orientation_rejects_the_child_above_the_parent_bottom"
   ],
   "internal/trees/placement_correctness_test.go#TestPlacementTreesDoNotMergeDisconnectedSentinels": [
-    "layout_graph::ordinary_trees::tests::placement_trees_do_not_merge_disconnected_sentinels"
+    "layout_graph::ordinary_trees::tests::placement_trees_do_not_merge_disconnected_sentinels",
+    "layout_graph::source_trees::placement::tests::arena_keeps_disconnected_placement_sentinels_separate"
   ],
   "internal/trees/placement_test.go#TestBuildPlacementTreesForIsolatedTree": [
-    "layout_graph::ordinary_trees::tests::build_placement_trees_for_isolated_tree"
+    "layout_graph::ordinary_trees::tests::build_placement_trees_for_isolated_tree",
+    "layout_graph::source_trees::placement::tests::arena_builds_and_orders_isolated_placement_trees"
   ],
   "placement_axes_test.go#TestHorizontalSourceOrientationConsidersWholeDrawing": [
     "compound::tests::horizontal_source_orientation_considers_whole_drawing"
