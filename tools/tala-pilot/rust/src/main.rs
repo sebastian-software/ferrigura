@@ -494,6 +494,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             let capture = ferrigura_tala::source_engine::source_seed_trials_checkpoint(input)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-compound-candidate") => {
+            let input = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::source_engine::source_compound_candidate_checkpoint(input)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-ordinary-seeds") => {
             let input = serde_json::from_reader(input)?;
             serde_json::to_writer(

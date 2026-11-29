@@ -94,6 +94,10 @@ mod ordinary_seed;
 pub use crate::layout_graph::source_views::{
     CompoundRoutesScenario, source_compound_routes_checkpoints,
 };
+mod compound_candidate;
+pub use compound_candidate::{
+    SourceCompoundCandidateScenario, source_compound_candidate_checkpoint,
+};
 mod pipeline;
 pub(super) mod placement_axes;
 pub use placement_axes::proof::{SourcePlacementAxesScenario, source_placement_axes_checkpoints};

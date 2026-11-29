@@ -7,6 +7,10 @@ use super::source_views::{GraphArena, ViewId};
 use super::{LayoutEdge, Shape};
 use crate::ovg_seed::D2ShapeKind;
 
+mod compound;
+pub(crate) use compound::{
+    MAX_COMPOUND_BLOCKS, MAX_COMPOUND_INTERFACES, compound_cross_axis_detours,
+};
 mod dag_proof;
 mod discovery;
 pub use dag_proof::{HierarchyDagCapture, HierarchyDagInput, hierarchy_dag_checkpoint};

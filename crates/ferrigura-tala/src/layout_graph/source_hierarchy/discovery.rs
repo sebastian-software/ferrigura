@@ -194,21 +194,7 @@ impl Component<'_> {
     }
 
     fn edge_directions(&self, hierarchy: &HierarchyView) -> (usize, usize) {
-        let mut forward = 0;
-        let mut structural = 0;
-        for &slot in &self.arena.view(self.view).edges {
-            let edge = &self.arena.ordered_graph.edges[slot];
-            if !is_structural_edge(edge) {
-                continue;
-            }
-            structural += 1;
-            if let Some([from, to]) = directed_endpoints(edge)
-                && level(hierarchy, to) > level(hierarchy, from)
-            {
-                forward += 1;
-            }
-        }
-        (forward, structural - forward)
+        edge_directions(self.arena, self.view, hierarchy)
     }
 
     fn has_excessive_degree(&self, unique: &HashSet<usize>, max_edges: usize) -> bool {
@@ -338,4 +324,26 @@ fn is_sink(arena: &GraphArena, node: usize) -> bool {
             let edge = &arena.ordered_graph.edges[slot];
             !is_structural_edge(edge) || directed_endpoints(edge).is_some_and(|[_, to]| to == node)
         })
+}
+
+pub(super) fn edge_directions(
+    arena: &GraphArena,
+    view: ViewId,
+    hierarchy: &HierarchyView,
+) -> (usize, usize) {
+    let mut forward = 0;
+    let mut structural = 0;
+    for &slot in &arena.view(view).edges {
+        let edge = &arena.ordered_graph.edges[slot];
+        if !is_structural_edge(edge) {
+            continue;
+        }
+        structural += 1;
+        if let Some([from, to]) = directed_endpoints(edge)
+            && level(hierarchy, to) > level(hierarchy, from)
+        {
+            forward += 1;
+        }
+    }
+    (forward, structural - forward)
 }

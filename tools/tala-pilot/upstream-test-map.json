@@ -256,8 +256,18 @@
   "internal/hierarchy/brandes_kopf_test.go#TestWrappedContainersKeepSiblingSeparation": [
     "layout_graph::source_hierarchy::tests::wrapped_hierarchy_containers_preserve_sibling_separation"
   ],
+  "internal/hierarchy/compound_test.go#TestCompoundCancellationRollsBackGeometryAndMembership": [
+    "layout_graph::source_hierarchy::compound::tests::source_compound_rolls_back_after_translation_on_cancellation_or_budget"
+  ],
+  "internal/hierarchy/compound_test.go#TestCompoundKeepsFixedAndDisconnectedGraphsUnchanged": [
+    "layout_graph::source_hierarchy::compound::tests::source_compound_rejects_fixed_disconnected_and_undetailed_graphs"
+  ],
   "internal/hierarchy/compound_test.go#TestCompoundOrderingUsesBoundaryOffsets": [
+    "layout_graph::source_hierarchy::compound::tests::source_compound_orders_misaligned_interfaces_by_actual_endpoints",
     "compound::rigid::tests::compound_ordering_uses_boundary_offsets"
+  ],
+  "internal/hierarchy/compound_test.go#TestCompoundPreservesDetailedInteriorsAndOuterDirection": [
+    "layout_graph::source_hierarchy::compound::tests::source_compound_preserves_detail_and_outer_direction"
   ],
   "internal/hierarchy/crossing_test.go#TestAllDescendants": [
     "layout_graph::source_hierarchy::placement::crossing::tests::nested_ordering_omits_fixed_children_only_for_optimization"
