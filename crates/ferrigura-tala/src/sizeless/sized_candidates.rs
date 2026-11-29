@@ -20,6 +20,7 @@ use super::{
 use crate::go_rand::GoRand;
 use crate::layout_graph::HerdSide;
 use crate::limits::{Cancellation, WorkError};
+use crate::quality::Box;
 use crate::{Error, Graph, NodeGeometry, Point};
 
 mod adjustments;
@@ -49,6 +50,7 @@ mod tests;
 
 const MAX_PLACEMENT_CANDIDATES: usize = 1_000_000;
 const MAX_MOVABLE_CELLS: f64 = 100.0;
+const CONTAINER_PADDING: f64 = 60.0;
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 pub struct SizedCandidates {
@@ -187,6 +189,7 @@ struct SizedOptimizer {
     placement_limits: Vec<GridPlacementLimit>,
     fixed_origin: Option<Point>,
     source_idle: Option<bool>,
+    ancestor_obstacles: Vec<Box>,
 }
 
 fn vessel_arrangements(
@@ -284,6 +287,7 @@ impl SizedOptimizer {
             placement_limits: Vec::new(),
             fixed_origin: None,
             source_idle: None,
+            ancestor_obstacles: Vec::new(),
         })
     }
 
@@ -507,7 +511,21 @@ impl SizedOptimizer {
             if discarded {
                 continue;
             }
-            let score = (edge + columns) - symmetry * symmetry_cost;
+            let mut score = (edge + columns) - symmetry * symmetry_cost;
+            let body = &trial.bodies[node];
+            for obstacle in &self.ancestor_obstacles {
+                work.add(1)?;
+                if obstacle.x == -CONTAINER_PADDING && obstacle.y == -CONTAINER_PADDING {
+                    continue;
+                }
+                if body.x < obstacle.right()
+                    && body.x + body.width > obstacle.x
+                    && body.y < obstacle.bottom()
+                    && body.y + body.height > obstacle.y
+                {
+                    score += 3.0 * self.scorer.observe_turn_cost();
+                }
+            }
             let comparison = super::precision_compare(score, best_score);
             if comparison.is_lt() || comparison.is_eq() && point == original {
                 best_score = score;

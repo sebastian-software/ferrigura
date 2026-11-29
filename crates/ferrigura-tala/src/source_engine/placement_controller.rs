@@ -7,7 +7,7 @@ use super::container_direct::{
 };
 use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
 use super::placement_scope::{
-    PreparedPlacementScope, apply_sized_operation, install_sized_positions,
+    PreparedPlacementScope, apply_local_operation, finish_sized_positions,
 };
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::limits::{Cancellation, WorkGuard};
@@ -64,23 +64,16 @@ pub(super) fn place(
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
                         prepared.bind_frames(arena, view, abductions)?;
                         let positions = place_nodes_orthogonally(
-                            prepared.orthogonal(),
+                            prepared.orthogonal(scope.ancestor_obstacles),
                             initialized,
                             seed,
                             cancellation,
-                            |operation, positions| {
-                                apply_sized_operation(
-                                    arena,
-                                    view,
-                                    operation,
-                                    positions,
-                                    cancellation,
-                                    work,
-                                )
+                            |operation| {
+                                apply_local_operation(arena, view, operation, cancellation, work)
                             },
                             |_| {},
                         )?;
-                        install_sized_positions(arena, view, &positions)?;
+                        finish_sized_positions(arena, view, &positions)?;
                         for index in 0..arena.view(view).nodes.len() {
                             let node = arena.view(view).nodes[index];
                             if let Some(&cluster) = arena.clusters(view).get(&node) {

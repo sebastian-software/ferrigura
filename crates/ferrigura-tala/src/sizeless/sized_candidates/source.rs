@@ -11,9 +11,10 @@ use super::{
 use crate::{
     Error, Graph, NodeGeometry,
     go_rand::GoRand,
-    initialize::{Grid, GridNode, placement_adjacency},
-    layout_graph::{HerdSide, leaf_clusters::Arrangement},
+    initialize::{Cell as GridCell, Grid, GridNode, placement_adjacency},
+    layout_graph::{HerdSide, leaf_clusters::Arrangement, source_views::CompactionAxis},
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
+    quality::Box,
     sizeless::{
         ClusterLink, CommonUncle, GridIteration, GridPlacementLimit, PlacementOrder, grid_cost,
         order_ranks, ordered_nears, run_initialized, transition::initial_transition,
@@ -30,6 +31,7 @@ pub(crate) struct OrthogonalScope<'a> {
     pub common_uncles: &'a [Vec<CommonUncle>],
     pub placement_limits: &'a [GridPlacementLimit],
     pub fixed_anchor: Option<usize>,
+    pub ancestor_obstacles: &'a [Box],
     pub clusters: &'a [Option<ClusterLink>],
     pub vessel_arrangements: &'a [Option<Arrangement>],
     pub frames: Option<FrameScoring<'a>>,
@@ -72,10 +74,10 @@ pub enum OrthogonalCheckpoint<'a> {
     SizedPhase(&'a [NodeGeometry]),
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum SizedOperation {
-    Transition,
-    Join,
+pub(crate) enum LocalOperation<'a> {
+    GridCompaction(CompactionAxis, &'a mut [GridCell]),
+    SizedTransition(&'a mut [NodeGeometry]),
+    JoinSized(&'a mut [NodeGeometry]),
 }
 
 /// The local source call sequence, entered after splitting the current level.
@@ -84,7 +86,7 @@ pub(crate) fn place_nodes_orthogonally(
     (grid, by_graph_distance): (Grid, bool),
     seed: i64,
     cancellation: Cancellation<'_>,
-    mut external: impl FnMut(SizedOperation, &mut [NodeGeometry]) -> Result<(), Error>,
+    mut external: impl FnMut(LocalOperation<'_>) -> Result<(), Error>,
     mut observe: impl FnMut(OrthogonalCheckpoint<'_>),
 ) -> Result<Vec<NodeGeometry>, Error> {
     let guard = WorkGuard::new(cancellation, "PlaceNodes", MAX_ENGINE_WORK_UNITS)
@@ -125,31 +127,45 @@ pub(crate) fn place_nodes_orthogonally(
     cost.source_common_uncles = scope.common_uncles;
     cost.placement_limits = scope.placement_limits;
     let idle = (0..graph.nodes.len()).all(|node| !cost.movable(node));
-    let phase = run_initialized(grid, rng, false, &ranks, cost, idle, |iteration| {
-        let GridIteration::FirstPass(grid, positions) = iteration else {
-            return check();
-        };
-        let placed = Grid {
-            cell_size: grid.cell_size,
-            nodes: grid
-                .nodes
-                .iter()
-                .zip(positions)
-                .map(|(node, &(x, y))| GridNode {
-                    id: node.id.clone(),
-                    x,
-                    y,
-                })
-                .collect(),
-        };
-        observe(OrthogonalCheckpoint::FirstSizelessPass(&placed));
-        Ok(())
-    })?;
+    let phase = run_initialized(
+        grid,
+        rng,
+        false,
+        cost,
+        idle,
+        |_, positions, axis| {
+            let axis = match axis {
+                crate::sizeless::compaction::Axis::Horizontal => CompactionAxis::Horizontal,
+                crate::sizeless::compaction::Axis::Vertical => CompactionAxis::Vertical,
+            };
+            external(LocalOperation::GridCompaction(axis, positions))
+        },
+        |iteration| {
+            let GridIteration::FirstPass(grid, positions) = iteration else {
+                return check();
+            };
+            let placed = Grid {
+                cell_size: grid.cell_size,
+                nodes: grid
+                    .nodes
+                    .iter()
+                    .zip(positions)
+                    .map(|(node, &(x, y))| GridNode {
+                        id: node.id.clone(),
+                        x,
+                        y,
+                    })
+                    .collect(),
+            };
+            observe(OrthogonalCheckpoint::FirstSizelessPass(&placed));
+            Ok(())
+        },
+    )?;
     observe(OrthogonalCheckpoint::Sizeless(&phase.grid));
 
     check()?;
     let mut state = initial_transition(graph, ranks, phase, scope.separate_loop_corners)?;
-    external(SizedOperation::Transition, &mut state.nodes)?;
+    external(LocalOperation::SizedTransition(&mut state.nodes))?;
     observe(OrthogonalCheckpoint::SizedTransition(&state.nodes));
     check()?;
     let mut optimizer = SizedOptimizer::from_transition(graph, state, scope.order.obstacles)?;
@@ -158,6 +174,7 @@ pub(crate) fn place_nodes_orthogonally(
         .fixed_anchor
         .and_then(|anchor| optimizer.origin_of(anchor));
     optimizer.source_idle = Some(idle);
+    optimizer.ancestor_obstacles = scope.ancestor_obstacles.to_vec();
     optimizer.checked_offsets = (graph.nodes.len() > 10).then(Default::default);
     optimizer
         .scorer
@@ -183,7 +200,7 @@ pub(crate) fn place_nodes_orthogonally(
         graph.edges.len(),
         false,
         check,
-        |optimizer| external(SizedOperation::Join, &mut optimizer.state.nodes),
+        |optimizer| external(LocalOperation::JoinSized(&mut optimizer.state.nodes)),
         |step, iteration, bodies| {
             let positions = bodies.iter().map(|body| [body.x, body.y]).collect();
             observe(match step {
@@ -216,7 +233,7 @@ pub fn orthogonal_checkpoints_from_measurements(
     seed: i64,
 ) -> Result<Vec<serde_json::Value>, Error> {
     use crate::source_engine::placement_scope::{
-        apply_sized_operation, install_sized_positions, measured_root_scopes,
+        apply_local_operation, install_sized_positions, measured_root_scopes,
     };
 
     let (mut arena, scopes, mut transactions) = measured_root_scopes(input, seed)?;
@@ -224,16 +241,15 @@ pub fn orthogonal_checkpoints_from_measurements(
     let mut serialization = Ok(());
     for component in scopes {
         let nodes = place_nodes_orthogonally(
-            component.prepared.orthogonal(),
+            component.prepared.orthogonal(&[]),
             component.initialized,
             seed,
             Cancellation::None,
-            |operation, bodies| {
-                apply_sized_operation(
+            |operation| {
+                apply_local_operation(
                     &mut arena,
                     component.view,
                     operation,
-                    bodies,
                     Cancellation::None,
                     &mut transactions,
                 )
@@ -281,16 +297,15 @@ mod tests {
             let poll = || cancel.get().then_some(CancelReason::Cancelled);
             let mut steps = 0;
             let result = place_nodes_orthogonally(
-                component.prepared.orthogonal(),
+                component.prepared.orthogonal(&[]),
                 component.initialized,
                 1,
                 Cancellation::Poll(&poll),
-                |operation, bodies| {
-                    crate::source_engine::placement_scope::apply_sized_operation(
+                |operation| {
+                    crate::source_engine::placement_scope::apply_local_operation(
                         &mut arena,
                         component.view,
                         operation,
-                        bodies,
                         Cancellation::Poll(&poll),
                         &mut transactions,
                     )

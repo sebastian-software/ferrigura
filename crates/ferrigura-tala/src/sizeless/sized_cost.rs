@@ -417,6 +417,13 @@ impl EdgeCost {
         self.turn_cost
     }
 
+    pub(super) fn observe_turn_cost(&self) -> f64 {
+        if !self.turn_cost_used.load(Ordering::Relaxed) {
+            self.turn_cost_used.store(true, Ordering::Relaxed);
+        }
+        self.turn_cost
+    }
+
     pub(super) fn cached_turn_cost(&self) -> f64 {
         if self.turn_cost_used.load(Ordering::Relaxed) {
             self.turn_cost
@@ -597,9 +604,7 @@ impl EdgeCost {
             };
             // The sized edge evaluator reads the graph turn cost once the
             // endpoints have a direction, even without a cluster adjustment.
-            if !self.turn_cost_used.load(Ordering::Relaxed) {
-                self.turn_cost_used.store(true, Ordering::Relaxed);
-            }
+            self.observe_turn_cost();
             let diagonal = (cluster.is_none() && relative.abs() % 2 == 1).then(|| {
                 let a = bounds.center();
                 let b = adjacent.center();

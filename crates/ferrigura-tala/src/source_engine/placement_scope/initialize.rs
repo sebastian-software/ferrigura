@@ -286,7 +286,7 @@ fn optimization_error(error: OptimizationError) -> Error {
 }
 
 #[allow(clippy::cast_possible_truncation)]
-fn point_to_cell(point: Point) -> Result<Cell, Error> {
+pub(super) fn point_to_cell(point: Point) -> Result<Cell, Error> {
     // Keep subtraction, the 100-cell search, and median sums within i32.
     const LIMIT: f64 = (i32::MAX / 4) as f64;
     if [point.x, point.y]

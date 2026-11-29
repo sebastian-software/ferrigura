@@ -11,16 +11,22 @@ mod initialize;
 pub use initialize::{InitialScopeScenario, initial_scope_checkpoints};
 
 use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
-use crate::initialize::Grid;
+use crate::initialize::{Cell, Grid};
 use crate::layout_graph::{
     Direction, HerdSide, LayoutGraph, Shape,
     leaf_clusters::Arrangement,
-    source_views::{CloneError, CompactionAxis, GraphArena, SplitError, SplitOptions, ViewId},
+    source_views::{
+        CloneError, CompactionAxis, CompactionCost, CompactionScoreRequest, GraphArena,
+        RegularCompaction, SourceEdgeLengthOptions, SplitError, SplitOptions, ViewId,
+    },
 };
-use crate::limits::{Cancellation, WorkError, WorkGuard};
+use crate::limits::{
+    Cancellation, MAX_OPTIMIZATION_WORK_UNITS, WorkError, WorkGuard, scoring::ScoringPoll,
+};
+use crate::quality::Box;
 use crate::sizeless::{
     ClusterLink, CommonUncle, GridPlacementLimit, PlacementOrder,
-    source::{OrthogonalScope, SizedOperation},
+    source::{LocalOperation, OrthogonalScope},
 };
 use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 
@@ -244,7 +250,7 @@ impl PreparedPlacementScope {
         })
     }
 
-    pub(crate) fn orthogonal(&self) -> OrthogonalScope<'_> {
+    pub(crate) fn orthogonal<'a>(&'a self, ancestor_obstacles: &'a [Box]) -> OrthogonalScope<'a> {
         OrthogonalScope {
             graph: &self.graph,
             order: PlacementOrder {
@@ -257,6 +263,7 @@ impl PreparedPlacementScope {
             common_uncles: &self.common_uncles,
             placement_limits: &self.placement_limits,
             fixed_anchor: self.fixed_anchor,
+            ancestor_obstacles,
             clusters: &self.clusters,
             vessel_arrangements: &self.vessel_arrangements,
             frames: self
@@ -308,16 +315,18 @@ pub(crate) fn join_sized_positions(
     read_sized_positions(arena, view, bodies)
 }
 
-pub(crate) fn apply_sized_operation(
+pub(crate) fn apply_local_operation(
     arena: &mut GraphArena,
     view: ViewId,
-    operation: SizedOperation,
-    bodies: &mut [NodeGeometry],
+    operation: LocalOperation<'_>,
     cancellation: Cancellation<'_>,
     transactions: &mut WorkGuard<'_>,
 ) -> Result<(), Error> {
     match operation {
-        SizedOperation::Transition => {
+        LocalOperation::GridCompaction(axis, positions) => {
+            compact_grid_positions(arena, view, axis, positions, cancellation)
+        }
+        LocalOperation::SizedTransition(bodies) => {
             install_sized_positions(arena, view, bodies)?;
             for axis in [CompactionAxis::Horizontal, CompactionAxis::Vertical] {
                 arena.compact_source_transition(view, axis, true, 3.0, cancellation)?;
@@ -325,28 +334,77 @@ pub(crate) fn apply_sized_operation(
             align_transition_to_source_grid(arena, view)?;
             read_sized_positions(arena, view, bodies)
         }
-        SizedOperation::Join => {
+        LocalOperation::JoinSized(bodies) => {
             join_sized_positions(arena, view, bodies, cancellation, transactions)
         }
     }
 }
 
-fn align_transition_to_source_grid(arena: &mut GraphArena, view: ViewId) -> Result<(), Error> {
-    if let Some((node, fixed)) = arena.view(view).nodes.iter().find_map(|&node| {
-        arena.ordered_graph.nodes[node]
-            .fixed_top_left
-            .map(|fixed| (node, fixed))
-    }) {
-        let current = arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
-        let delta = Point {
-            x: fixed.x - current.x,
-            y: fixed.y - current.y,
-        };
-        for index in 0..arena.view(view).nodes.len() {
-            let node = arena.view(view).nodes[index];
-            arena.move_node_with_children(node, delta)?;
-        }
+fn compact_grid_positions(
+    arena: &mut GraphArena,
+    view: ViewId,
+    axis: CompactionAxis,
+    positions: &mut [Cell],
+    cancellation: Cancellation<'_>,
+) -> Result<(), Error> {
+    if arena.view(view).nodes.len() != positions.len() {
+        return Err(Error::InvalidGraph);
     }
+    for (index, &(x, y)) in positions.iter().enumerate() {
+        let node = arena.view(view).nodes[index];
+        arena.move_node_to(
+            node,
+            Point {
+                x: f64::from(x),
+                y: f64::from(y),
+            },
+        )?;
+    }
+    arena.compact_source_layout_axis(
+        view,
+        RegularCompaction {
+            axis,
+            include_sizes: false,
+            factor: 3.0,
+            edge_abductions: None,
+            move_work_limit: MAX_OPTIMIZATION_WORK_UNITS,
+        },
+        cancellation,
+        &mut score_grid_compaction,
+    )?;
+    for (&node, position) in arena.view(view).nodes.iter().zip(positions) {
+        *position =
+            initialize::point_to_cell(arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?)?;
+    }
+    Ok(())
+}
+
+fn score_grid_compaction(
+    arena: &mut GraphArena,
+    request: CompactionScoreRequest<'_>,
+    cancellation: Cancellation<'_>,
+) -> Result<f64, Error> {
+    let options = SourceEdgeLengthOptions::SIZELESS;
+    match request.cost {
+        CompactionCost::EdgeLength {
+            include_sizes: false,
+        } => arena.source_sizeless_nodes_edge_length(request.nodes, options, cancellation),
+        CompactionCost::NodeEdgeLength {
+            include_sizes: false,
+        } => {
+            let [node] = request.nodes else {
+                return Err(Error::InvalidGraph);
+            };
+            let poll = ScoringPoll::new(cancellation).map_err(WorkError::into_layout_error)?;
+            arena.source_sizeless_node_edge_length(*node, options, &poll)
+        }
+        _ => return Err(Error::InvalidGraph),
+    }
+    .map_err(WorkError::into_layout_error)
+}
+
+fn align_transition_to_source_grid(arena: &mut GraphArena, view: ViewId) -> Result<(), Error> {
+    shift_to_fixed_origin(arena, view)?;
 
     let cell = arena.view(view).cell_size;
     if cell < 1.0 || !cell.is_finite() || cell.fract() != 0.0 {
@@ -371,6 +429,42 @@ fn align_transition_to_source_grid(arena: &mut GraphArena, view: ViewId) -> Resu
                 }
             });
         arena.move_node_to(node, aligned)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn finish_sized_positions(
+    arena: &mut GraphArena,
+    view: ViewId,
+    bodies: &[NodeGeometry],
+) -> Result<(), Error> {
+    install_sized_positions(arena, view, bodies)?;
+    shift_to_fixed_origin(arena, view)?;
+    for index in 0..arena.view(view).nodes.len() {
+        let node = arena.view(view).nodes[index];
+        if let Some(fixed) = arena.ordered_graph.nodes[node].fixed_top_left {
+            arena.node_state[node].top_left = Some(fixed);
+        }
+    }
+    Ok(())
+}
+
+fn shift_to_fixed_origin(arena: &mut GraphArena, view: ViewId) -> Result<(), Error> {
+    let Some((node, fixed)) = arena.view(view).nodes.iter().find_map(|&node| {
+        arena.ordered_graph.nodes[node]
+            .fixed_top_left
+            .map(|fixed| (node, fixed))
+    }) else {
+        return Ok(());
+    };
+    let current = arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
+    let delta = Point {
+        x: fixed.x - current.x,
+        y: fixed.y - current.y,
+    };
+    for index in 0..arena.view(view).nodes.len() {
+        let node = arena.view(view).nodes[index];
+        arena.move_node_with_children(node, delta)?;
     }
     Ok(())
 }
@@ -558,7 +652,7 @@ mod tests {
 
         let projection =
             PreparedPlacementScope::from_view(&arena, view, None, Some(&input)).unwrap();
-        let scope = projection.orthogonal();
+        let scope = projection.orthogonal(&[]);
         assert_eq!(
             scope
                 .graph

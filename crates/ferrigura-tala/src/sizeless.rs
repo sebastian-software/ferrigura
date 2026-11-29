@@ -349,9 +349,9 @@ fn run_with_nears(
         grid,
         GoRand::new(seed),
         first_pass_only,
-        ranks,
         cost,
         idle,
+        |cost, positions, axis| compaction::compact(cost, positions, axis, ranks),
         |_| Ok(()),
     )
 }
@@ -387,9 +387,9 @@ fn run_initialized(
     mut grid: Grid,
     mut rng: GoRand,
     first_pass_only: bool,
-    ranks: &[usize],
     cost: GridCost<'_>,
     idle: bool,
+    mut compact: impl FnMut(&GridCost<'_>, &mut [Cell], compaction::Axis) -> Result<(), Error>,
     mut checkpoint: impl FnMut(GridIteration<'_>) -> Result<(), Error>,
 ) -> Result<PhaseState, Error> {
     let size = f64::from(u32::try_from(grid.nodes.len()).map_err(|_| Error::WorkLimit)?).sqrt();
@@ -415,7 +415,7 @@ fn run_initialized(
         }
         if !first_pass_only && pass % COMPACTION_ITERATION == 0 {
             checkpoint(GridIteration::BeforeWork)?;
-            compaction::compact(&cost, &mut positions, axis, ranks)?;
+            compact(&cost, &mut positions, axis)?;
             axis = axis.opposite();
         }
         temperature *= cooling;
