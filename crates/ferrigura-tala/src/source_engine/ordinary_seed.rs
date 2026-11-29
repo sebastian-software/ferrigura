@@ -290,6 +290,13 @@ fn seed_checkpoint(
     {
         result = clearance;
     }
+    if trials == SeedTrials::Placement {
+        result
+            .candidate
+            .workspace
+            .arena
+            .order_source_branch_slots(&arena, Cancellation::None)?;
+    }
     let candidate = result.candidate;
     let layout = bindings.project(
         &candidate.workspace.arena,
