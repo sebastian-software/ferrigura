@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type captionCostPoll struct {
+	context.Context
+	stop, count int
+}
+
+func (p *captionCostPoll) Err() error {
+	p.count++
+	if p.stop != 0 && p.count >= p.stop {
+		return context.Canceled
+	}
+	return p.Context.Err()
+}
+
+func sourceCaptionFixture() (*layoutgraph.Graph, *layoutgraph.Edge) {
+	g := layoutgraph.NewGraph()
+	add := func(id int, parent *layoutgraph.Node, x, y, w, h float64) *layoutgraph.Node {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(id), w, h)
+		n.TopLeft = geo.NewPoint(x, y)
+		g.AddNewNodeToContainer(parent, n)
+		return n
+	}
+	frame := add(20, nil, -80.125, -35.5, 210.125, 112.375)
+	from := add(4, frame, 2.75, 12.125, 53.5, 34.125)
+	to := add(3, nil, 163.125, 101.5, 73.25, 56.5)
+	block := add(12, nil, 309.0, 315.625, 32.375, 47.5)
+	edge := g.Connect(from, to)
+	edge.ID = 8
+	edge.SourceArrowhead = layoutgraph.TriangleArrowhead
+	edge.SourceArrowheadLabel = &layoutgraph.Label{Text: "terminal caption", Width: 41.25, Height: 12.75}
+	edge.TargetArrowheadLabel = &layoutgraph.Label{Text: "destination", Width: 37.5, Height: 13.625}
+	edge.Style.StrokeWidth = &layoutgraph.StyleScalar{Value: "7"}
+	g.Connect(block, to).ID = 13
+	g.Connect(to, from).ID = 14
+	return g, edge
+}
+
+func observeSourceCaptionCost(t *testing.T, name, mode string, slingshot bool, limit uint64, stop int) {
+	t.Helper()
+	g, edge := sourceCaptionFixture()
+	path := geo.Route{geo.NewPoint(56.25, 31.375), geo.NewPoint(56.25, 118.25), geo.NewPoint(163.125, 118.25)}
+	if !slingshot {
+		path = geo.Route{geo.NewPoint(56.25, 31.375), geo.NewPoint(163.125, 118.25)}
+	}
+	if mode == "short-reversed" {
+		edge.ReversedForLayout = true
+		edge.Style.StrokeWidth.Value = "bad-width"
+		path = geo.Route{geo.NewPoint(56.25, 31.375), geo.NewPoint(58.25, 31.375),
+			geo.NewPoint(58.25, 118.25), geo.NewPoint(163.125, 118.25)}
+	}
+	if mode == "unstyled" {
+		edge.Style.StrokeWidth = nil
+		edge.SourceArrowheadLabel, edge.TargetArrowheadLabel = nil, nil
+	}
+
+	boxes := [2]*labeling.PositionedArrowheadLabel{
+		labeling.PositionArrowheadLabel(edge, false, path),
+		labeling.PositionArrowheadLabel(edge, true, path),
+	}
+	positionedLabels := []labeling.PositionedArrowheadLabel{}
+	rawLabels := []map[string]any{}
+	routes := []*Route{}
+	rawRoutes := [][2]any{}
+	edges := []*layoutgraph.Edge{}
+	rawEdges := [][2]any{}
+	appendRoute := func(slot int, points geo.Route) {
+		route := &Route{GEdge: g.Edges[slot]}
+		for _, pt := range points {
+			route.OVGNodes = append(route.OVGNodes, NewOVGNode(pt))
+		}
+		routes = append(routes, route)
+		rawRoutes = append(rawRoutes, [2]any{slot, points})
+	}
+	if mode != "unstyled" {
+		box := boxes[0].Box
+		center := box.Center()
+		g.Nodes[3].TopLeft = geo.NewPoint(box.TopLeft.X+2.25, box.TopLeft.Y+3.125)
+		history := *boxes[0]
+		slot, end := 1, 0
+		if mode == "self" || mode == "other-end" {
+			slot = 0
+		}
+		if mode == "other-end" {
+			end = 1
+		}
+		if mode == "different" || mode == "self" || mode == "other-end" || mode == "touch" {
+			history.Text = "other caption"
+		}
+		history.Edge, history.IsTarget = g.Edges[slot], end == 1
+		if mode == "touch" {
+			history.TopLeft = geo.NewPoint(box.TopLeft.X+box.Width, box.TopLeft.Y)
+		}
+		positionedLabels = append(positionedLabels, history)
+		rawLabels = append(rawLabels, map[string]any{"edge": slot, "end": end,
+			"text": history.Text, "area": map[string]any{
+				"x": history.TopLeft.X, "y": history.TopLeft.Y, "width": history.Width, "height": history.Height,
+			},
+		})
+
+		appendRoute(0, geo.Route{geo.NewPoint(center.X, center.Y), geo.NewPoint(400, 420)})
+		appendRoute(1, geo.Route{geo.NewPoint(center.X-99.25, center.Y), geo.NewPoint(center.X-50, center.Y),
+			geo.NewPoint(center.X+58, center.Y), geo.NewPoint(420, 420)})
+		appendRoute(2, geo.Route{geo.NewPoint(-300, -303), geo.NewPoint(-260, -301), geo.NewPoint(-210, -285)})
+
+		if !slingshot {
+			placed := geo.Route{geo.NewPoint(center.X, center.Y-88), geo.NewPoint(center.X, center.Y+55)}
+			g.Edges[2].Points = placed
+			edges = append(edges, g.Edges[2])
+			rawEdges = append(rawEdges, [2]any{2, placed})
+		}
+	}
+
+	rawNodes := make([]map[string]any, 0, len(g.Nodes))
+	for _, n := range g.Nodes {
+		var parent any
+		if n.Container != nil {
+			parent = n.Container.ID
+		}
+		rawNodes = append(rawNodes, map[string]any{
+			"id": n.ID, "parent": parent, "topLeft": n.TopLeft, "width": n.Width, "height": n.Height,
+			"nears": []int{}, "active": true, "ownsGraph": true, "fixed": false,
+			"table": false, "isContainer": n.IsContainer(), "forceHierarchy": false,
+		})
+	}
+	rawTopology := make([]map[string]any, 0, len(g.Edges))
+	for _, e := range g.Edges {
+		rawTopology = append(rawTopology, map[string]any{"id": e.ID, "from": e.From.ID,
+			"to": e.To.ID, "arrows": [2]layoutgraph.Arrowhead{e.SourceArrowhead, e.TargetArrowhead}})
+	}
+	var texts, sizes [2]any
+	for end, value := range []*layoutgraph.Label{edge.SourceArrowheadLabel, edge.TargetArrowheadLabel} {
+		if value != nil {
+			texts[end], sizes[end] = value.Text, [2]float64{value.Width, value.Height}
+		}
+	}
+	var stroke any
+	if edge.Style.StrokeWidth != nil {
+		stroke = edge.Style.StrokeWidth.Value
+	}
+	input := map[string]any{
+		"graph": map[string]any{"nodes": rawNodes, "edges": rawTopology, "containers": [][2]any{{nil, []int{20, 3, 12}}, {20, []int{4}}},
+			"sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+		"edge": 0, "reversed": edge.ReversedForLayout, "path": path, "labels": rawLabels, "routes": rawRoutes,
+		"otherEdges": rawEdges, "limit": limit, "cancelAt": stop, "slingshot": slingshot, "sizes": sizes, "text": texts, "stroke": stroke,
+	}
+
+	ctx := &captionCostPoll{Context: context.Background(), stop: stop}
+	work, err := newRouteSearchWorkGuard(ctx, Default, limit)
+	var cost float64
+	if err == nil {
+		if slingshot {
+			router := &ovgEdgeRouter{graph: g, work: work, positionedLabels: positionedLabels, routes: routes}
+			points := append(geo.Route{edge.From.Center()}, path...)
+			points = append(points, edge.To.Center())
+			nodes := make([]*OVGNode, 0, len(points))
+			for _, point := range points {
+				nodes = append(nodes, NewOVGNode(point))
+			}
+			cost, err = router.arrowheadLabelOverlapPenalty(edge, nodes)
+		} else {
+			var nonAncestors []*layoutgraph.Node
+			nonAncestors, err = filterEdgeAncestorsGuarded(edge, g.Nodes, work)
+			if err == nil {
+				cost, err = positionedArrowheadLabelCostGuarded(*boxes[0], nonAncestors, positionedLabels, routes, edges, work)
+			}
+		}
+	}
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	var geometry [2]any
+	for end, box := range boxes {
+		if box != nil {
+			geometry[end] = [4]string{bits(box.TopLeft.X), bits(box.TopLeft.Y), bits(box.Width), bits(box.Height)}
+		}
+	}
+	status := "ok"
+	var value any
+	if errors.Is(err, context.Canceled) {
+		status = "cancelled"
+	} else if errors.Is(err, errRouteSearchWorkLimit) {
+		status = "limit"
+	} else if err != nil {
+		t.Fatal(err)
+	} else {
+		value = bits(cost)
+	}
+	used := uint64(0)
+	if work != nil {
+		used = work.used
+	}
+	packet, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": map[string]any{
+		"status": status, "boxes": geometry, "cost": value, "used": used, "polls": ctx.count,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("FERRIGURA_ROUTE_CAPTION %s\n", packet)
+}
+
+func TestFerriguraSourceRouteCaption(t *testing.T) {
+	for _, slingshot := range []bool{false, true} {
+		for _, mode := range []string{"same", "different", "self", "other-end", "touch", "short-reversed"} {
+			observeSourceCaptionCost(t, fmt.Sprintf("%s-%t", mode, slingshot), mode, slingshot, maxRouteSearchWorkUnits, 0)
+		}
+		for _, limit := range []uint64{0, 1, 2, 4, 8, 10, 13, 16, 19, 25, 30, 100} {
+			observeSourceCaptionCost(t, fmt.Sprintf("limit-%t-%d", slingshot, limit), "short-reversed", slingshot, limit, 0)
+		}
+		for _, poll := range []int{1, 2, 3, 5, 8, 12, 17, 20, 25, 30, 50, 60} {
+			observeSourceCaptionCost(t, fmt.Sprintf("cancel-%t-%d", slingshot, poll), "same", slingshot, maxRouteSearchWorkUnits, poll)
+		}
+	}
+	observeSourceCaptionCost(t, "no-terminal-captions", "unstyled", true, maxRouteSearchWorkUnits, 0)
+}

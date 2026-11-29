@@ -55,9 +55,10 @@ pub use crate::layout_graph::source_views::route_stage::route_flavors::proof::{
     SourceRouteFlavorScenario, source_route_flavor_checkpoints,
 };
 pub use crate::layout_graph::source_views::route_stage::{
-    SourceGraphRoutingScenario, SourceOvgPortsScenario, SourceRouteStageScenario,
-    SourceRoutingHierarchyScenario, SourceSlingshotScenario, SourceTunnelScenario,
-    source_crosshatch_checkpoints, source_graph_routing_checkpoints, source_ovg_ports_checkpoints,
+    SourceGraphRoutingScenario, SourceOvgPortsScenario, SourceRouteCaptionScenario,
+    SourceRouteStageScenario, SourceRoutingHierarchyScenario, SourceSlingshotScenario,
+    SourceTunnelScenario, source_crosshatch_checkpoints, source_graph_routing_checkpoints,
+    source_ovg_ports_checkpoints, source_route_caption_checkpoints,
     source_routing_hierarchy_checkpoints, source_simplify_checkpoints,
     source_slingshot_checkpoints, source_straight_fallback_checkpoints, source_swap_checkpoints,
     source_tunnel_checkpoints,

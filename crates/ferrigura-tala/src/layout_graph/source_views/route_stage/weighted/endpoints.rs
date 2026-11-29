@@ -58,7 +58,7 @@ impl RouteEndpoints {
                     .is_some_and(|label| label.endpoint_text[side].is_some())
         });
         let non_ancestors = if arrow_labels.into_iter().any(|has| has) {
-            arena.line_label_nodes(router.view, owners, work)?
+            arena.source_route_caption_nodes(router.view, owners, work)?
         } else {
             Vec::new()
         };

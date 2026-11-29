@@ -69,8 +69,8 @@ impl GraphArena {
             }
         }
         let cluster_members = self.line_cluster_members(view, owners, work)?;
-        let label_nodes = if self.line_has_endpoint_labels(edge) {
-            self.line_label_nodes(view, owners, work)?
+        let label_nodes = if self.source_has_route_captions(edge) {
+            self.source_route_caption_nodes(view, owners, work)?
         } else {
             Vec::new()
         };
@@ -211,7 +211,7 @@ struct LineSelector<'a> {
     occupants: [PortEdges; 2],
     cluster_members: [HashSet<usize>; 2],
     label_nodes: Vec<usize>,
-    positioned_labels: Vec<labels::LineLabel>,
+    positioned_labels: Vec<super::route_caption_cost::SourceRouteCaption>,
 }
 
 impl LineSelector<'_> {
@@ -271,7 +271,10 @@ impl LineSelector<'_> {
                     }
                 }
                 for end in 0..2 {
-                    if let Some(label) = self.arena.line_position_label(self.edge, end, &points)? {
+                    if let Some(label) = self
+                        .arena
+                        .source_position_route_caption(self.edge, end, &points)?
+                    {
                         cost += self.positioned_label_cost(&label, &others, work)?;
                     }
                 }

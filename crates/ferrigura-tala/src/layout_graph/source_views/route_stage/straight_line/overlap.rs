@@ -69,14 +69,14 @@ impl GraphArena {
         other_edges: &[usize],
     ) -> bool {
         let record = &self.ordered_graph.edges[edge];
-        !self.line_has_endpoint_labels(edge)
+        !self.source_has_route_captions(edge)
             && other_edges.iter().all(|&other| {
                 let other_record = &self.ordered_graph.edges[other];
                 let other_arrows = self.source_line_arrowheads(other);
                 directed(other_arrows)
                     && (record.from == other_record.from || record.to == other_record.to)
                     && arrows == other_arrows
-                    && !self.line_has_endpoint_labels(other)
+                    && !self.source_has_route_captions(other)
                     && self.line_styles_match(edge, other)
             })
     }
@@ -88,9 +88,9 @@ impl GraphArena {
         other_edges: &[usize],
         clusters: &[HashSet<usize>; 2],
     ) -> bool {
-        if self.line_has_endpoint_labels(edge)
+        if self.source_has_route_captions(edge)
             || other_edges.iter().any(|&other| {
-                self.line_has_endpoint_labels(other) || !self.line_styles_match(edge, other)
+                self.source_has_route_captions(other) || !self.line_styles_match(edge, other)
             })
         {
             return false;
