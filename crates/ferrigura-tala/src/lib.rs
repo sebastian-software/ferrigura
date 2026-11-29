@@ -41,7 +41,7 @@ pub mod quality;
 #[doc(hidden)]
 pub mod route_output;
 mod routing;
-pub use positioned_routes::{PositionedLayout, PositionedRoute, PositionedRouteLabel, route_edges};
+pub use positioned_routes::{PositionedLayout, PositionedRoute, PositionedRouteLabel};
 #[doc(hidden)]
 pub mod seed_selection;
 pub use seed_selection::{Options, PlanError, default_options};
@@ -135,6 +135,8 @@ pub enum Error {
     InvalidOptions(PlanError),
     WorkLimit,
     Cancelled,
+    /// An internal invariant failed at a public entry point under panic unwinding.
+    InternalInvariant(&'static str),
 }
 
 impl fmt::Display for Error {
@@ -149,6 +151,12 @@ impl fmt::Display for Error {
                 formatter.write_str("experimental TALA input exceeds its work limit")
             }
             Self::Cancelled => formatter.write_str("TALA layout cancelled"),
+            Self::InternalInvariant(operation) => {
+                write!(
+                    formatter,
+                    "TALA {operation} failed due to an internal invariant"
+                )
+            }
         }
     }
 }
@@ -174,7 +182,9 @@ pub fn layout(graph: &Graph) -> Result<Layout, Error> {
 /// Lays out a measured graph and retains the curve controls used by the renderer.
 #[doc(hidden)]
 pub fn layout_with_presentation(graph: &Graph) -> Result<source_engine::SourceLayout, Error> {
-    source_engine::layout_measured(graph, &seed_selection::LayoutRun::with_defaults())
+    recover_source_invariant("layout", || {
+        source_engine::layout_measured(graph, &seed_selection::LayoutRun::with_defaults())
+    })
 }
 
 /// Lays out a measured graph with explicit solver options.
@@ -191,22 +201,55 @@ pub fn layout_with_options(
     options: &Options,
     cancelled: impl Fn() -> bool + Sync,
 ) -> Result<Layout, Error> {
-    if cancelled() {
-        return Err(Error::Cancelled);
-    }
-    let plan = seed_selection::SeedPlan::from_options(graph_seeds, options)
-        .map_err(Error::InvalidOptions)?;
-    let run = seed_selection::LayoutRun {
-        plan,
-        cancelled: &cancelled,
-    };
-    let result =
-        source_engine::layout_measured(graph, &run).map(source_engine::SourceLayout::into_geometry);
-    if cancelled() {
-        return Err(Error::Cancelled);
-    }
-    result
+    recover_source_invariant("layout", || {
+        if cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let plan = seed_selection::SeedPlan::from_options(graph_seeds, options)
+            .map_err(Error::InvalidOptions)?;
+        let run = seed_selection::LayoutRun {
+            plan,
+            cancelled: &cancelled,
+        };
+        let result = source_engine::layout_measured(graph, &run)
+            .map(source_engine::SourceLayout::into_geometry);
+        if cancelled() {
+            return Err(Error::Cancelled);
+        }
+        result
+    })
 }
 
+/// Reroutes selected connectors in their existing absolute
+/// coordinates. Each selection must borrow an edge from `graph.edges`.
+/// Existing routes and saved captions reserve space while new routes are found.
+///
+/// # Errors
+/// Returns an error for invalid selections, incomplete positioned geometry,
+/// unsupported routing topology, exhausted work, or cancellation. The complete
+/// patch is prepared before any selected edge is updated.
+pub fn route_edges(
+    graph: &Graph,
+    layout: &mut PositionedLayout,
+    requested: &[&Edge],
+    cancellation: limits::Cancellation<'_>,
+) -> Result<(), Error> {
+    recover_source_invariant("edge routing", || {
+        positioned_routes::route_edges(graph, layout, requested, cancellation)
+    })
+}
+
+// Only unwinding builds can recover a panic. This boundary never formats the
+// payload or replaces the application's panic hook.
+fn recover_source_invariant<T>(
+    operation: &'static str,
+    work: impl FnOnce() -> Result<T, Error>,
+) -> Result<T, Error> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .map_err(|_| Error::InternalInvariant(operation))?
+}
+
+#[cfg(all(test, panic = "unwind"))]
+mod invariant_tests;
 #[cfg(test)]
 mod options_tests;
