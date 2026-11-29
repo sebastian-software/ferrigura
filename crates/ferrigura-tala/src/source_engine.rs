@@ -130,6 +130,7 @@ struct SourceStartup {
     hierarchy: Discovery,
     align_axes_needed: bool,
     edge_routing_complete: bool,
+    force_reroute: bool,
     routing_selections: Option<Vec<first_routing_proof::RoutingSelection>>,
 }
 
@@ -143,6 +144,7 @@ impl SourceStartup {
             hierarchy: Discovery::default(),
             align_axes_needed: true,
             edge_routing_complete: false,
+            force_reroute: false,
             routing_selections: None,
         }
     }
@@ -182,6 +184,7 @@ impl pipeline::Workspace for SourceStartup {
         let root = self.arena.root();
         route_reset::reset(&mut self.arena, root);
         self.edge_routing_complete = false;
+        self.force_reroute = false;
         if let Some(rows) = &mut self.routing_selections {
             rows.clear();
         }
@@ -309,7 +312,7 @@ impl pipeline::Workspace for SourceStartup {
                     root,
                     SourceGraphRoute {
                         previously_completed: self.edge_routing_complete,
-                        force_reroute: false,
+                        force_reroute: self.force_reroute,
                     },
                     Cancellation::None,
                     GraphRouteObservers {
@@ -322,6 +325,13 @@ impl pipeline::Workspace for SourceStartup {
                 self.arena
                     .crosshatch_source_routes(root, Cancellation::None)?;
             }
+            pipeline::Stage::Dejitter => {
+                self.force_reroute = self.arena.dejitter_source_routes_with_guard(
+                    root,
+                    Cancellation::None,
+                    transactions,
+                )?;
+            }
             pipeline::Stage::SimplifyEdgeRoutes => {
                 self.arena
                     .simplify_source_routes(root, Cancellation::None)?;
@@ -329,6 +339,10 @@ impl pipeline::Workspace for SourceStartup {
             pipeline::Stage::SwapEdgePorts => {
                 self.arena
                     .swap_source_edge_ports(root, Cancellation::None)?;
+            }
+            pipeline::Stage::StraightEdgesFallback => {
+                self.arena
+                    .straight_source_edges_fallback(root, Cancellation::None)?;
             }
             pipeline::Stage::PlaceLabels => {
                 self.arena.source_place_labels(root, Cancellation::None)?;

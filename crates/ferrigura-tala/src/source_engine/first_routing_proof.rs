@@ -10,9 +10,12 @@ use crate::layout_graph::{
 use crate::{Error, Graph, Point};
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FirstRoutingScenario {
     graph: Graph,
     seed: i64,
+    #[serde(default)]
+    through_straight_fallback: bool,
 }
 
 #[derive(Serialize)]
@@ -112,7 +115,12 @@ pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Seri
         input.seed,
     );
     routed.routing_selections = Some(Vec::new());
-    let (status, after) = match routed.run_through(Stage::EdgeRouting) {
+    let boundary = if input.through_straight_fallback {
+        Stage::StraightEdgesFallback
+    } else {
+        Stage::EdgeRouting
+    };
+    let (status, after) = match routed.run_through(boundary) {
         Ok(()) => ("routed", Some(geometry(&routed.arena))),
         Err(Error::UnsupportedGraph) => ("pendingNativeRouting", None),
         Err(other) => return Err(other),
