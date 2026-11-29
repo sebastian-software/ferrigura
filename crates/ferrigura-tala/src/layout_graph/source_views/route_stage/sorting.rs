@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/route_stage_guard.go.
 
-use super::SourceRouteGuard;
 use crate::Error;
+use crate::ovg_seed::RouteScan;
 
-pub(super) fn stable_sort<T: Copy>(
+pub(crate) fn stable_sort<T: Copy>(
     values: &mut [T],
     mut less: impl FnMut(T, T) -> bool,
-    work: &mut SourceRouteGuard<'_>,
+    work: &mut impl RouteScan,
 ) -> Result<(), Error> {
     let length = values.len();
     if length < 2 {
@@ -32,7 +32,7 @@ pub(super) fn stable_sort<T: Copy>(
                 }
             }
         }
-        work.add(length as u64)?;
+        work.add(length)?;
         values.copy_from_slice(&scratch);
         if width > length / 2 {
             break;

@@ -50,6 +50,7 @@ pub(crate) use line::cost_by_turns;
 mod nudge_channels;
 pub(crate) use nudge_channels::nudge_edge_channels_with_obstacles;
 pub(crate) use nudge_channels::safety::{RouteObstacles, enters_box, enters_inset, same_direction};
+pub(crate) use nudge_channels::source::{ChannelEdge, SourceChannelAxis};
 pub use nudge_channels::{
     NudgeRoutes, PositionedText, TextOwner, count_text_occlusions, nudge_edge_channels,
     nudge_edge_channels_with_cancellation,

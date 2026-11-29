@@ -16,6 +16,7 @@ use super::work::{GuardedScan, RouteInventory, RouteScan, RouteStageFailure, opt
 use super::{OrdinaryEdge, PortShape, Rectangle, shape_for};
 
 mod constraints;
+pub(crate) mod source;
 use constraints::{Arc, Bounds, Limits, find_limits, spacing};
 use safety::RouteObstacles;
 pub(super) mod safety;
@@ -302,7 +303,13 @@ fn nudge_stage(
         let baseline = staged.clone();
         let (before, before_occlusions) =
             inspect(&staged, work.cancellation()).map_err(RouteStageFailure::Inspection)?;
-        if !apply_problem(obstacles, &mut staged, &problem, axis, work)? {
+        if !apply_problem(
+            &mut staged,
+            &problem,
+            axis,
+            work,
+            &safety::Policy::Pilot(obstacles),
+        )? {
             continue;
         }
         let (after, after_occlusions) =
@@ -341,7 +348,41 @@ fn build_problem(
     work: &mut impl RouteScan,
 ) -> Result<Problem, Error> {
     let segments = route_segments(obstacles, paths, inventory, axis, work)?;
-    let nodes = obstacles.nodes;
+    build_channel_groups(obstacles.nodes, segments, axis, work)
+}
+
+fn build_channel_groups(
+    nodes: &[NodeGeometry],
+    segments: Vec<Segment>,
+    axis: MoveAxis,
+    work: &mut impl RouteScan,
+) -> Result<Problem, Error> {
+    let groups = group_segments(
+        nodes,
+        segments,
+        axis,
+        work,
+        |_, _| Ok(()),
+        |order, groups, work| {
+            sort_checked(
+                order,
+                |a, b| groups[a].position < groups[b].position,
+                || work.step(),
+            )
+        },
+    )?;
+    let arcs = channel_arcs(&groups, work)?;
+    Ok(Problem { groups, arcs })
+}
+
+fn group_segments<W: RouteScan>(
+    nodes: &[NodeGeometry],
+    segments: Vec<Segment>,
+    axis: MoveAxis,
+    work: &mut W,
+    adjust: impl Fn(&mut Segment, &mut W) -> Result<(), Error>,
+    sort: impl Fn(&mut Vec<usize>, &[Group], &mut W) -> Result<(), Error>,
+) -> Result<Vec<Group>, Error> {
     let mut parents = UnionFind::new(segments.len());
     for (i, segment) in segments.iter().enumerate() {
         for (j, other) in segments[..i].iter().enumerate() {
@@ -355,7 +396,7 @@ fn build_problem(
     }
     let mut root_indices = HashMap::new();
     let mut groups = Vec::new();
-    for (index, segment) in segments.into_iter().enumerate() {
+    for (index, mut segment) in segments.into_iter().enumerate() {
         work.step()?;
         let root = parents.root(index);
         let slot = *root_indices.entry(root).or_insert_with(|| {
@@ -371,6 +412,7 @@ fn build_problem(
             });
             slot
         });
+        adjust(&mut segment, work)?;
         groups[slot].fixed |= segment.locked;
         groups[slot].segments.push(segment);
     }
@@ -391,19 +433,14 @@ fn build_problem(
         work.step()?;
     } else {
         let mut order: Vec<_> = (0..groups.len()).collect();
-        sort_checked(
-            &mut order,
-            |a, b| groups[a].position < groups[b].position,
-            || work.step(),
-        )?;
+        sort(&mut order, &groups, work)?;
         let mut by_slot: Vec<_> = groups.into_iter().map(Some).collect();
         groups = order
             .into_iter()
             .map(|slot| by_slot[slot].take().unwrap())
             .collect();
     }
-    let arcs = channel_arcs(&groups, work)?;
-    Ok(Problem { groups, arcs })
+    Ok(groups)
 }
 
 fn route_segments(
@@ -578,12 +615,12 @@ fn components(problem: &Problem) -> Vec<Vec<usize>> {
 
 type Proposal = BTreeMap<RoutePoint, Point>;
 
-fn apply_problem(
-    obstacles: RouteObstacles<'_>,
+fn apply_problem<W: RouteScan>(
     paths: &mut [Vec<Point>],
     problem: &Problem,
     axis: MoveAxis,
-    work: &mut impl RouteScan,
+    work: &mut W,
+    policy: &safety::Policy<'_, W>,
 ) -> Result<bool, Error> {
     let mut changed = false;
     for component in components(problem) {
@@ -607,7 +644,7 @@ fn apply_problem(
                 })
             })
             .collect::<Vec<_>>();
-        if let Some(proposal) = best_proposal(obstacles, paths, &groups, &arcs, axis, work)? {
+        if let Some(proposal) = best_proposal(paths, &groups, &arcs, axis, work, policy)? {
             for (position, point) in proposal {
                 work.step()?;
                 paths[position.route][position.point] = point;
@@ -618,13 +655,13 @@ fn apply_problem(
     Ok(changed)
 }
 
-fn best_proposal(
-    obstacles: RouteObstacles<'_>,
+fn best_proposal<W: RouteScan>(
     paths: &[Vec<Point>],
     groups: &[&Group],
     arcs: &[Arc],
     axis: MoveAxis,
-    work: &mut impl RouteScan,
+    work: &mut W,
+    policy: &safety::Policy<'_, W>,
 ) -> Result<Option<Proposal>, Error> {
     let limits: Vec<_> = groups.iter().map(|group| group.limits).collect();
     let positions: Vec<_> = groups.iter().map(|group| group.position).collect();
@@ -647,7 +684,7 @@ fn best_proposal(
     }
 
     let mut best = None;
-    let mut best_length = wire_length(paths, &Proposal::new(), work)?;
+    let mut best_length = wire_length(paths, &Proposal::new(), policy.distance(), work)?;
     let mut best_gap = old_gap;
     for gap in [old_gap, left] {
         let Some(ranges) = find_limits(&limits, arcs, gap, work)? else {
@@ -656,19 +693,19 @@ fn best_proposal(
         for fraction in [0.0, 1.0, 0.5] {
             let candidate: Vec<_> = ranges
                 .iter()
-                .map(|range| range.lower * (1.0 - fraction) + range.upper * fraction)
+                .map(|range| policy.interpolate(*range, fraction))
                 .collect();
             let Some(proposal) = propose_points(paths, groups, &candidate, axis, work)? else {
                 continue;
             };
-            let length = wire_length(paths, &proposal, work)?;
+            let length = wire_length(paths, &proposal, policy.distance(), work)?;
             let gap = spacing(&limits, arcs, &candidate);
             if length > best_length + EPSILON
                 || (length - best_length).abs() <= EPSILON && gap < best_gap + 1.0
             {
                 continue;
             }
-            if safety::proposal_safe(obstacles, paths, &proposal, work)? {
+            if policy.proposal_safe(paths, &proposal, work)? {
                 best = Some(proposal);
                 best_length = length;
                 best_gap = gap;
@@ -707,6 +744,7 @@ fn propose_points(
 fn wire_length(
     paths: &[Vec<Point>],
     proposal: &Proposal,
+    distance: fn(Point, Point) -> f64,
     work: &mut impl RouteScan,
 ) -> Result<f64, Error> {
     let mut length = 0.0;
@@ -722,7 +760,7 @@ fn wire_length(
                     point: point + 1,
                 })
                 .unwrap_or(&pair[1]);
-            length += (b.x - a.x).hypot(b.y - a.y);
+            length += distance(a, b);
         }
     }
     Ok(length)

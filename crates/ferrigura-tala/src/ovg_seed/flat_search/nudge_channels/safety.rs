@@ -8,12 +8,14 @@
 // and internal/quality/{inspection,inspection_geometry,inspection_labels,crossings}.go.
 
 use crate::balance::{collinear_overlap, non_shared_crossing};
+use crate::layout_graph::geometry::{source_difference_of_products, source_hypot};
+use crate::quality::routes::classify_crossing;
 use crate::{Error, NodeGeometry, Point};
 
 use super::super::flavors::segment_intersection;
 use super::super::work::RouteScan;
 use super::{
-    EPSILON, OrdinaryEdge, PortShape, Proposal, Rectangle, RoutePoint, SPACING, shape_for,
+    Bounds, EPSILON, OrdinaryEdge, PortShape, Proposal, Rectangle, RoutePoint, SPACING, shape_for,
 };
 
 #[derive(Clone, Copy)]
@@ -344,76 +346,47 @@ fn box_covers(outer: Rectangle, inner: Rectangle) -> bool {
         && inner.y + inner.height <= outer.y + outer.height
 }
 
-pub(super) fn proposal_safe(
-    obstacles: RouteObstacles<'_>,
-    paths: &[Vec<Point>],
-    proposal: &Proposal,
-    work: &mut impl RouteScan,
-) -> Result<bool, Error> {
-    let mut candidates = paths.to_vec();
-    let mut changed = vec![false; paths.len()];
-    for (route, candidate) in candidates.iter_mut().enumerate() {
-        for (point, current) in candidate.iter_mut().enumerate() {
-            work.step()?;
-            if let Some(replacement) = proposal.get(&RoutePoint { route, point }) {
-                changed[route] |= current != replacement;
-                *current = *replacement;
-            }
-        }
-        if changed[route] && !route_safe(obstacles, route, &paths[route], candidate, work)? {
-            return Ok(false);
-        }
-    }
-    for (i, first) in paths.iter().enumerate() {
-        for (j, second) in paths.iter().enumerate().skip(i + 1) {
-            if !changed[i] && !changed[j] {
-                continue;
-            }
-            // The ordinary input describes linear, possibly diagonal paths.
-            let [old_first, new_first] = [first, &candidates[i]];
-            let [old_second, new_second] = [second, &candidates[j]];
-            if !contacts_safe(old_first, new_first, old_second, new_second, work)? {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
+pub(super) type Clearance<'a, W> = dyn Fn(usize, Point, Point, &mut W) -> Result<bool, Error> + 'a;
+
+pub(super) enum Policy<'a, W> {
+    Pilot(RouteObstacles<'a>),
+    Source {
+        curves: &'a [bool],
+        blocked: &'a Clearance<'a, W>,
+    },
 }
 
-fn route_safe(
-    obstacles: RouteObstacles<'_>,
-    route: usize,
-    before: &[Point],
-    after: &[Point],
-    work: &mut impl RouteScan,
-) -> Result<bool, Error> {
-    if before.len() < 2 || after.len() < 2 {
-        return Ok(false);
+impl<W: RouteScan> Policy<'_, W> {
+    pub(super) fn distance(&self) -> fn(Point, Point) -> f64 {
+        match self {
+            Self::Pilot(_) => distance,
+            Self::Source { .. } => |a, b| source_hypot(b.x - a.x, b.y - a.y),
+        }
     }
-    let [first, last] = [0, before.len() - 1];
-    if before[first] != after[first]
-        || before[last] != after[last]
-        || !same_direction(before[0], before[1], after[0], after[1])
-        || !same_direction(before[last - 1], before[last], after[last - 1], after[last])
-    {
-        return Ok(false);
+
+    pub(super) fn interpolate(&self, bounds: Bounds, fraction: f64) -> f64 {
+        let earliest = bounds.lower * (1.0 - fraction);
+        if matches!(self, Self::Source { .. }) && cfg!(target_arch = "aarch64") {
+            bounds.upper.mul_add(fraction, earliest)
+        } else {
+            earliest + bounds.upper * fraction
+        }
     }
-    for pair in after.windows(2) {
-        let mut unchanged = false;
-        for original in before.windows(2) {
-            work.step()?;
-            if pair == original {
-                unchanged = true;
-                break;
-            }
+
+    fn curved(&self, route: usize) -> bool {
+        match self {
+            Self::Pilot(_) => false,
+            Self::Source { curves, .. } => curves[route],
         }
-        if unchanged {
-            continue;
-        }
-        let [a, b] = [pair[0], pair[1]];
-        if a.x != b.x && a.y != b.y {
-            return Ok(false);
-        }
+    }
+
+    fn blocked(&self, route: usize, a: Point, b: Point, work: &mut W) -> Result<bool, Error> {
+        let Self::Pilot(obstacles) = self else {
+            let Self::Source { blocked, .. } = self else {
+                unreachable!()
+            };
+            return blocked(route, a, b, work);
+        };
         for (owner, node) in obstacles.nodes.iter().enumerate() {
             work.step()?;
             if node.width <= 0.0
@@ -423,77 +396,205 @@ fn route_safe(
                 continue;
             }
             if enters_inset(Rectangle::from(node), a, b) {
-                return Ok(false);
+                return Ok(true);
             }
         }
+        Ok(false)
     }
-    let mut before_length = 0.0;
-    let mut after_length = 0.0;
-    let mut nonzero = Vec::new();
-    for (i, &point) in after.iter().enumerate() {
-        work.step()?;
-        if !point.x.is_finite() || !point.y.is_finite() {
-            return Ok(false);
-        }
-        if i > 0 {
-            let old = distance(before[i - 1], before[i]);
-            let new = distance(after[i - 1], after[i]);
-            before_length += old;
-            after_length += new;
-            if new > EPSILON && new + EPSILON < old.min(SPACING) {
-                return Ok(false);
-            }
-        }
-        if nonzero.last() != Some(&point) {
-            nonzero.push(point);
-        }
-    }
-    if after_length > before_length + EPSILON {
-        return Ok(false);
-    }
-    for triple in nonzero.windows(3) {
-        let [a, b, c] = [triple[0], triple[1], triple[2]];
-        if (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) < 0.0 {
-            return Ok(false);
-        }
-    }
-    for (i, a) in nonzero.windows(2).enumerate() {
-        for b in nonzero.windows(2).skip(i + 2) {
-            work.step()?;
-            if intersects(a, b) {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
 }
 
-fn contacts_safe(
-    before: &[Point],
-    after: &[Point],
-    other_before: &[Point],
-    other_after: &[Point],
+#[cfg(test)]
+pub(super) fn proposal_safe(
+    obstacles: RouteObstacles<'_>,
+    paths: &[Vec<Point>],
+    proposal: &Proposal,
     work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
-    let (mut before_crossings, mut after_crossings) = (0, 0);
-    for (old_first, new_first) in before.windows(2).zip(after.windows(2)) {
-        for (old_second, new_second) in other_before.windows(2).zip(other_after.windows(2)) {
-            work.step()?;
-            before_crossings += usize::from(non_shared_crossing(old_first, old_second));
-            after_crossings += usize::from(non_shared_crossing(new_first, new_second));
-            if (collinear_overlap(old_first, old_second) == 0.0
-                && collinear_overlap(new_first, new_second) > 0.0)
-                || (!intersects(old_first, old_second) && intersects(new_first, new_second))
+    Policy::Pilot(obstacles).proposal_safe(paths, proposal, work)
+}
+
+impl<W: RouteScan> Policy<'_, W> {
+    pub(super) fn proposal_safe(
+        &self,
+        paths: &[Vec<Point>],
+        proposal: &Proposal,
+        work: &mut W,
+    ) -> Result<bool, Error> {
+        let mut candidates = paths.to_vec();
+        let mut changed = vec![false; paths.len()];
+        for (route, candidate) in candidates.iter_mut().enumerate() {
+            for (point, current) in candidate.iter_mut().enumerate() {
+                work.step()?;
+                if let Some(replacement) = proposal.get(&RoutePoint { route, point }) {
+                    changed[route] |= current != replacement;
+                    *current = *replacement;
+                }
+            }
+            if changed[route]
+                && (self.curved(route)
+                    || !self.route_safe(route, &paths[route], candidate, work)?)
             {
                 return Ok(false);
             }
         }
+        for (i, first) in paths.iter().enumerate() {
+            for (j, second) in paths.iter().enumerate().skip(i + 1) {
+                if !changed[i] && !changed[j] {
+                    continue;
+                }
+                // The ordinary input describes linear, possibly diagonal paths.
+                let [old_first, new_first] = [first, &candidates[i]];
+                let [old_second, new_second] = [second, &candidates[j]];
+                if self.curved(i)
+                    || self.curved(j)
+                    || !self.contacts_safe(old_first, new_first, old_second, new_second, work)?
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
-    Ok(after_crossings <= before_crossings)
+
+    fn route_safe(
+        &self,
+        route: usize,
+        before: &[Point],
+        after: &[Point],
+        work: &mut W,
+    ) -> Result<bool, Error> {
+        if before.len() < 2 || after.len() < 2 {
+            return Ok(false);
+        }
+        let [first, last] = [0, before.len() - 1];
+        if before[first] != after[first]
+            || before[last] != after[last]
+            || !same_direction(before[0], before[1], after[0], after[1])
+            || !same_direction(before[last - 1], before[last], after[last - 1], after[last])
+        {
+            return Ok(false);
+        }
+        for pair in after.windows(2) {
+            let mut unchanged = false;
+            for original in before.windows(2) {
+                work.step()?;
+                if pair == original {
+                    unchanged = true;
+                    break;
+                }
+            }
+            if unchanged {
+                continue;
+            }
+            let [a, b] = [pair[0], pair[1]];
+            if a.x != b.x && a.y != b.y {
+                return Ok(false);
+            }
+            if self.blocked(route, a, b, work)? {
+                return Ok(false);
+            }
+        }
+        let mut before_length = 0.0;
+        let mut after_length = 0.0;
+        let mut nonzero = Vec::new();
+        for (i, &point) in after.iter().enumerate() {
+            work.step()?;
+            if !point.x.is_finite() || !point.y.is_finite() {
+                return Ok(false);
+            }
+            if i > 0 {
+                let distance = self.distance();
+                let old = distance(before[i - 1], before[i]);
+                let new = distance(after[i - 1], after[i]);
+                before_length += old;
+                after_length += new;
+                if new > EPSILON && new + EPSILON < old.min(SPACING) {
+                    return Ok(false);
+                }
+            }
+            if nonzero.last() != Some(&point) {
+                nonzero.push(point);
+            }
+        }
+        if after_length > before_length + EPSILON {
+            return Ok(false);
+        }
+        for triple in nonzero.windows(3) {
+            let [a, b, c] = [triple[0], triple[1], triple[2]];
+            let first = (b.x - a.x) * (c.x - b.x);
+            let cross = if matches!(self, Self::Source { .. }) && cfg!(target_arch = "aarch64") {
+                (b.y - a.y).mul_add(c.y - b.y, first)
+            } else {
+                first + (b.y - a.y) * (c.y - b.y)
+            };
+            if cross < 0.0 {
+                return Ok(false);
+            }
+        }
+        for (i, a) in nonzero.windows(2).enumerate() {
+            for b in nonzero.windows(2).skip(i + 2) {
+                work.step()?;
+                if self.intersects(a, b) {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    fn contacts_safe(
+        &self,
+        before: &[Point],
+        after: &[Point],
+        other_before: &[Point],
+        other_after: &[Point],
+        work: &mut W,
+    ) -> Result<bool, Error> {
+        let (mut before_crossings, mut after_crossings) = (0, 0);
+        for (old_first, new_first) in before.windows(2).zip(after.windows(2)) {
+            for (old_second, new_second) in other_before.windows(2).zip(other_after.windows(2)) {
+                work.step()?;
+                before_crossings += usize::from(self.crosses(old_first, old_second));
+                after_crossings += usize::from(self.crosses(new_first, new_second));
+                if (collinear_overlap(old_first, old_second) == 0.0
+                    && collinear_overlap(new_first, new_second) > 0.0)
+                    || (!self.intersects(old_first, old_second)
+                        && self.intersects(new_first, new_second))
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(after_crossings <= before_crossings)
+    }
+
+    fn crosses(&self, first: &[Point], second: &[Point]) -> bool {
+        match self {
+            Self::Pilot(_) => non_shared_crossing(first, second),
+            Self::Source { .. } => classify_crossing(first[0], first[1], second[0], second[1]).0,
+        }
+    }
+
+    fn intersects(&self, first: &[Point], second: &[Point]) -> bool {
+        match self {
+            Self::Pilot(_) => {
+                segment_intersection(first[0], first[1], second[0], second[1]).is_some()
+            }
+            Self::Source { .. } => source_contact(first[0], first[1], second[0], second[1]),
+        }
+    }
 }
 
-fn intersects(first: &[Point], second: &[Point]) -> bool {
-    segment_intersection(first[0], first[1], second[0], second[1]).is_some()
+fn source_contact(a: Point, b: Point, c: Point, d: Point) -> bool {
+    let (ux, uy, vx, vy) = (b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y);
+    let (dx, dy) = (c.x - a.x, c.y - a.y);
+    let determinant = source_difference_of_products(uy, vx, ux, vy);
+    if determinant == 0.0 {
+        return false;
+    }
+    let s = source_difference_of_products(vx, dy, vy, dx) / determinant;
+    let t = source_difference_of_products(ux, dy, uy, dx) / determinant;
+    (0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&t)
 }
 
 fn distance(a: Point, b: Point) -> f64 {

@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"unsafe"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type sourceChannelPoll struct {
+	context.Context
+	stop, polls int
+	work        uint64
+}
+
+func (p *sourceChannelPoll) Err() error {
+	p.polls++
+	if p.stop > 0 && p.polls >= p.stop {
+		return context.Canceled
+	}
+	return p.Context.Err()
+}
+
+func (p *sourceChannelPoll) ChannelWork(used uint64) { p.work = used }
+
+func ObserveSourceNudge(name string, graph *layoutgraph.Graph, limit uint64, stop int, unlisted []*layoutgraph.Edge, ignoreWork bool) ([]byte, error) {
+	proofEdges := graph.Edges
+	graph.Edges = append(slices.Clone(graph.Edges), unlisted...)
+	// The fixture contains route-point pointers. Freeze their values before
+	// the Go nudge can mutate them in place.
+	fixture, err := json.Marshal(labeling.SourceLabelFixture(graph, 0, 0))
+	if err != nil {
+		return nil, err
+	}
+	inactive := []int{}
+	for i := range unlisted {
+		inactive = append(inactive, len(proofEdges)+i)
+	}
+	initial := slices.Clone(graph.Edges)
+	graph.Edges = proofEdges
+	capacities := make([]int, len(initial))
+	backing := make([]**geo.Point, len(initial))
+	for i, e := range initial {
+		capacities[i] = cap(e.Points)
+		backing[i] = unsafe.SliceData(e.Points[:cap(e.Points)])
+	}
+	incidence := make(map[layoutgraph.EntityID][2]any)
+	containerCaps := [][2]any{}
+	hubs := [][3]any{}
+	for _, n := range graph.Nodes {
+		ids := make([]layoutgraph.EntityID, 0, len(n.Edges))
+		for _, edge := range n.Edges {
+			ids = append(ids, edge.ID)
+		}
+		incidence[n.ID] = [2]any{ids, cap(n.Edges)}
+	}
+	for node, children := range graph.Containers {
+		var id any
+		if node != nil {
+			id = node.ID
+		}
+		containerCaps = append(containerCaps, [2]any{id, cap(children)})
+	}
+	for hub, spokes := range graph.Hubs {
+		ids := make([]layoutgraph.EntityID, 0, len(spokes))
+		for _, spoke := range spokes {
+			ids = append(ids, spoke.ID)
+		}
+		hubs = append(hubs, [3]any{hub.ID, ids, cap(spokes)})
+	}
+	ctx := &sourceChannelPoll{Context: context.Background(), stop: stop}
+	input := map[string]any{
+		"fixture": json.RawMessage(fixture), "routeCaps": slices.Clone(capacities), "limit": limit,
+		"cancelAt": stop, "unlistedEdges": inactive, "ignoreWork": ignoreWork,
+		"nodeCapacity": cap(graph.Nodes), "edgeCapacity": cap(graph.Edges),
+		"incidence": incidence, "containerCaps": containerCaps, "hubs": hubs,
+	}
+	if ignoreWork {
+		err = NudgeEdgeChannels(ctx, graph)
+	} else {
+		err = nudgeChannelsWithLimit(ctx, graph, limit)
+	}
+	status := "ok"
+	if errors.Is(err, context.Canceled) {
+		status = "cancelled"
+	} else if errors.Is(err, errRouteStageWorkLimit) {
+		status = "limit"
+	} else if err != nil {
+		status = "invalid"
+	}
+	bits := func(val float64) string { return fmt.Sprintf("%016x", math.Float64bits(val)) }
+	routes := make([][][2]string, len(initial))
+	backingPreserved := make([]bool, len(initial))
+	for i, e := range initial {
+		routes[i] = make([][2]string, 0, len(e.Points))
+		for _, pt := range e.Points {
+			routes[i] = append(routes[i], [2]string{bits(pt.X), bits(pt.Y)})
+		}
+		capacities[i] = cap(e.Points)
+		backingPreserved[i] = backing[i] == unsafe.SliceData(e.Points[:cap(e.Points)])
+	}
+	var work, polls any
+	if !ignoreWork {
+		work, polls = ctx.work, ctx.polls
+	}
+	output := map[string]any{"status": status, "used": work, "polls": polls, "routes": routes, "capacities": capacities, "backingPreserved": backingPreserved}
+	return json.Marshal(map[string]any{"name": name, "input": input, "expected": output})
+}
