@@ -37,6 +37,14 @@ const cases = {
       reason: /cannot borrow .* as mutable more than once at a time/,
     },
   ],
+  source_container_child_presence: [
+    {
+      owner: 'lib.rs',
+      valid: 'arena.containers_mut(view).insert(None, vec![0])',
+      invalid: 'arena.containers_mut(view).insert(None, vec![None])',
+      reason: /expected `usize`, found `Option<_>`/,
+    },
+  ],
   source_compaction_options: [
     {
       owner: 'lib.rs',

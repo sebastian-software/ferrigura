@@ -1189,6 +1189,10 @@
   "internal/layoutgraph/budget_order_test.go#TestExistingOverlapRegressionStepsDoNotDependOnMapOrder": [
     "layout_graph::source_views::snapshot::placement_transaction::commit::overlap_regression_tests::source_existing_overlap_regression_uses_deterministic_commit_work"
   ],
+  "internal/layoutgraph/atomicity_p1_test.go#TestEnginePreflightBoundsCapacityDepthCyclesAndNilRecords": {
+    "rust": ["layout_graph::source_views::preflight::bounds_tests::source_preflight_bounds_runtime_capacity_and_ownership"],
+    "rustCompileFail": ["source_container_child_presence"]
+  },
   "internal/layoutgraph/atomicity_p1_test.go#TestEnginePreflightFindsHiddenOversizedTopologyAndAllowsNilTreeRoot": [
     "layout_graph::source_views::preflight::bounds_tests::source_preflight_counts_hidden_nodes_and_accepts_the_nil_forest_owner"
   ],

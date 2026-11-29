@@ -71,4 +71,4 @@ assert.equal(expected.size, 14);
 assert.equal(expected.get('nil structural child'), 'nil container child');
 expected.delete('nil structural child');
 assert.deepEqual(observations(native, false), expected);
-console.log('Matched both hidden-node/forest checks and 11 capacity/depth/cycle subcases against pinned Go. The raw nil container-child subcase remains pending.');
+console.log('Matched both hidden-node/forest checks and 11 capacity/depth/cycle subcases against pinned Go. The upstream ledger separately proves the Rust container slice rejects a missing child at compile time.');

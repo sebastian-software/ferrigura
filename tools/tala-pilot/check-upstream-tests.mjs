@@ -102,20 +102,21 @@ function sourceTest(match, map, pattern) {
   const mapping = map.get(id);
   map.delete(id);
   const benchmark = name.startsWith('Benchmark');
-  const rust = Array.isArray(mapping) ? mapping : [];
+  const rust = Array.isArray(mapping) ? mapping : mapping?.rust ?? [];
   let rustCompileFail;
   if (mapping !== undefined) {
     assert(!benchmark, `Benchmarks are measured separately: ${id}`);
-    if (Array.isArray(mapping)) {
-      assert(rust.length > 0, `No Rust tests mapped for ${id}`);
-      assert(rust.every((test) => typeof test === 'string' && /^\w+(?:::\w+)*$/.test(test)), id);
-    } else {
+    if (!Array.isArray(mapping)) {
       assert(mapping && typeof mapping === 'object', `Invalid mapping for ${id}`);
-      assert.deepEqual(Object.keys(mapping), ['rustCompileFail'], id);
+      const fields = Object.hasOwn(mapping, 'rust') ? ['rust', 'rustCompileFail'] : ['rustCompileFail'];
+      assert.deepEqual(Object.keys(mapping).sort(), fields, id);
+      if (Object.hasOwn(mapping, 'rust')) assert(Array.isArray(mapping.rust) && mapping.rust.length > 0, id);
       rustCompileFail = mapping.rustCompileFail;
       assert(Array.isArray(rustCompileFail) && rustCompileFail.length > 0, id);
       assert(rustCompileFail.every((test) => adapterSignatureCases.includes(test)), id);
     }
+    assert(Array.isArray(rust) && (rust.length > 0 || rustCompileFail), `No Rust evidence mapped for ${id}`);
+    assert(rust.every((test) => typeof test === 'string' && /^\w+(?:::\w+)*$/.test(test)), id);
   }
   return {
     package: dirname(file).replaceAll('\\', '/'),
