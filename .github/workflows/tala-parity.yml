@@ -233,6 +233,7 @@ jobs:
           node tools/tala-pilot/check-source-optimizer-overlap-work.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-legacy-median.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-legacy-fill.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-sized-move.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-scoring-inline.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-compaction-snapshot.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-routed-container-radius.mjs .tala-reference "$native_tests"
