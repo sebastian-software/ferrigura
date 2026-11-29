@@ -135,6 +135,17 @@ func compoundDecorationInput(g *d2graph.Graph) treeCaptionPacket {
 	return input
 }
 
+func authoredHierarchyInput(g *d2graph.Graph) treeCaptionPacket {
+	input := compoundDecorationInput(g)
+	input["rootShape"] = g.Root.Shape.Value
+	return input
+}
+
+func emitAuthoredHierarchyLayout(t *testing.T, g *d2graph.Graph, seed int64, input treeCaptionPacket) {
+	t.Helper()
+	emitAuthoredLayoutRow(t, seed, input, g.Data["tala-seeds"], "TALA_AUTHORED_HIERARCHY", authoredLayoutGeometry(g))
+}
+
 func emitCompoundDecorationLayout(t *testing.T, g *d2graph.Graph, seed int64, input treeCaptionPacket) {
 	t.Helper()
 	row := authoredLayoutGeometry(g)
@@ -148,12 +159,12 @@ func emitCompoundDecorationLayout(t *testing.T, g *d2graph.Graph, seed int64, in
 		entityIDs = append(entityIDs, hash.Sum32())
 	}
 	row["objectIds"], row["entityIds"] = ids, entityIDs
-	emitAuthoredLayoutRow(t, seed, input, "TALA_AUTHORED_COMPOUND_DECORATION", row)
+	emitAuthoredLayoutRow(t, seed, input, nil, "TALA_AUTHORED_COMPOUND_DECORATION", row)
 }
 
 func emitTreeCaptionLayout(t *testing.T, g *d2graph.Graph, seed int64, input treeCaptionPacket) {
 	t.Helper()
-	emitAuthoredLayoutRow(t, seed, input, "TALA_AUTHORED_TREE_CAPTION", authoredLayoutGeometry(g))
+	emitAuthoredLayoutRow(t, seed, input, nil, "TALA_AUTHORED_TREE_CAPTION", authoredLayoutGeometry(g))
 }
 
 func authoredLayoutGeometry(g *d2graph.Graph) treeCaptionPacket {
@@ -176,10 +187,14 @@ func authoredLayoutGeometry(g *d2graph.Graph) treeCaptionPacket {
 	return treeCaptionPacket{"boxes": boxes, "routes": routes, "nodeLabels": nodeLabels, "edgeLabels": edgeLabels}
 }
 
-func emitAuthoredLayoutRow(t *testing.T, seed int64, input treeCaptionPacket, prefix string, row treeCaptionPacket) {
+func emitAuthoredLayoutRow(t *testing.T, seed int64, input treeCaptionPacket, graphSeeds any, prefix string, row treeCaptionPacket) {
 	t.Helper()
 	row["name"] = t.Name()
-	row["scenario"] = treeCaptionPacket{"input": input, "seeds": []int64{seed}}
+	scenario := treeCaptionPacket{"input": input, "seeds": []int64{seed}}
+	if graphSeeds != nil {
+		scenario["graphSeeds"] = graphSeeds
+	}
+	row["scenario"] = scenario
 	encoded, err := json.Marshal(row)
 	if err != nil {
 		t.Fatal(err)

@@ -11,6 +11,8 @@ use crate::{Error, Options};
 #[cfg(test)]
 mod compound_decoration;
 #[cfg(test)]
+mod hierarchy_geometry;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tree_captions;

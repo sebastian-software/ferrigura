@@ -198,6 +198,27 @@
   "hierarchy_sibling_order_test.go#TestBranchSlotsKeepAuthoredObjectsAndEdges": [
     "layout_graph::source_views::branch_slots::proof::tests::source_branch_slots_keep_authored_objects_and_edges_attached_after_swapping"
   ],
+  "hierarchy_geometry_test.go#TestCompactHierarchyBranchSpacing": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::compact_hierarchy_preserves_branch_spacing_and_alignment"
+  ],
+  "hierarchy_geometry_test.go#TestCompactHierarchyPreservesCrossingFreeRoutes": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::compact_hierarchy_keeps_bypass_lanes_separate"
+  ],
+  "hierarchy_geometry_test.go#TestHierarchyLabelSpacingUsesItsOwnRankBoundary": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::hierarchy_label_expands_only_its_own_rank_gap"
+  ],
+  "hierarchy_geometry_test.go#TestHierarchyReservesFullExtentOfLargeEdgeLabel": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::hierarchy_reserves_the_complete_large_label_extent"
+  ],
+  "hierarchy_geometry_test.go#TestHorizontalHierarchyKeepsContainerDimensions": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::horizontal_hierarchy_preserves_authored_container_dimensions"
+  ],
+  "hierarchy_geometry_test.go#TestReversedHierarchyPreservesLabeledBlockInteriors": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::reversed_hierarchy_preserves_labeled_container_interiors"
+  ],
+  "hierarchy_geometry_test.go#TestSingleEdgeRankClearance": [
+    "source_engine::authored_edges::positioned::layout::proof::hierarchy_geometry::single_edge_ranks_preserve_clearance"
+  ],
   "internal/engine/fixed_hierarchy_correctness_test.go#TestHierarchyStageDoesNotMoveFixedMember": [
     "layout_graph::source_hierarchy::fixed_proof::tests::hierarchy_stage_does_not_move_fixed_member"
   ],

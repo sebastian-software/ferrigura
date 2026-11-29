@@ -193,6 +193,8 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-compound-decoration.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-hierarchy.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare source visibility builds and routed packing with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
