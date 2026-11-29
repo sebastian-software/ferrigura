@@ -56,6 +56,7 @@ fn sized_median_respects_source_fixed_origin_before_and_after_jitter() {
         index: 1,
         cell: 40.0,
         gaps: &[Spacing::default(); 4],
+        source_spacing: &[],
         minimizing_self: true,
         fixed_origin: origin,
     };
@@ -95,6 +96,7 @@ fn visits_placements_touching_the_offset_point() {
         index: 0,
         cell: 2.0,
         gaps: &[Spacing::default()],
+        source_spacing: &[],
         minimizing_self: true,
         fixed_origin: None,
     };
@@ -119,6 +121,7 @@ fn cross_search<'a>(nodes: &'a [NodeGeometry], gaps: &'a [Spacing]) -> Candidate
         index: 4,
         cell: 50.0,
         gaps: &gaps[..nodes.len()],
+        source_spacing: &[],
         minimizing_self: true,
         fixed_origin: None,
     }

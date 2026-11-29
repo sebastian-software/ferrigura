@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{FrameAbduction, HerdFence, Work, geometry_order_ranks, preferred_direction};
-use crate::layout_graph::HerdSide;
+use crate::layout_graph::{HerdSide, source_views::source_mul_add};
 use crate::{Error, Graph, NodeGeometry, Point};
 
 pub(crate) mod clusters;
@@ -64,6 +64,7 @@ pub(super) struct SuppressedSpokes {
 
 pub(super) struct EdgeCost {
     adjacency: Vec<Vec<IncidentEdge>>,
+    source_terminal_captions: Vec<bool>,
     direction: Option<i32>,
     directions: Vec<Option<i32>>,
     cell_size: f64,
@@ -143,6 +144,7 @@ impl EdgeCost {
         let turn_cost = TURN_PENALTY_MULTIPLIER * f64::from(count) * maximum_length / 2.0;
         let mut scorer = Self {
             adjacency,
+            source_terminal_captions: Vec::new(),
             direction: preferred_direction(graph)?,
             directions: Vec::new(),
             cell_size,
@@ -423,6 +425,10 @@ impl EdgeCost {
         if let Some(frames) = &mut self.frames {
             frames.restore_connections(node, suppressed.connections);
         }
+    }
+
+    pub(super) fn set_source_terminal_captions(&mut self, large_captions: &[bool]) {
+        self.source_terminal_captions = large_captions.to_vec();
     }
 
     pub(super) fn restore_full_turn_cost(&mut self) {
@@ -801,9 +807,14 @@ impl EdgeCost {
                 let delta = compass_penalty(desired, compass, edge.directed);
                 distance += direction_factor * delta * self.cell_size * DIRECTION_DELTA_FACTOR;
             }
-            if edge.paired_labels > 2
+            let horizontal = relative.abs() == 2;
+            if self.source_terminal_captions.get(edge.index) == Some(&true) {
+                if !horizontal {
+                    distance = source_mul_add(10.0, self.observe_turn_cost(), distance);
+                }
+            } else if edge.paired_labels > 2
                 && (!penalize_direction || desired.rem_euclid(4) != 0)
-                && relative.abs() != 2
+                && !horizontal
             {
                 distance += f64::from(edge.paired_labels) * self.turn_cost;
             }

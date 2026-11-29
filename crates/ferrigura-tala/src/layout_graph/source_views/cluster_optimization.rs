@@ -269,7 +269,7 @@ fn center(start: f64, size: f64) -> f64 {
     source_mul_add(size, 0.5, start)
 }
 
-pub(super) fn source_mul_add(a: f64, b: f64, c: f64) -> f64 {
+pub(crate) fn source_mul_add(a: f64, b: f64, c: f64) -> f64 {
     if cfg!(target_arch = "aarch64") {
         a.mul_add(b, c)
     } else {

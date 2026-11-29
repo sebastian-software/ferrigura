@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::sized_cost::{EdgeCost, ScoreBound};
 use super::transition::{
-    Spacing, Transition, overlaps_at, prepare_transition, within_overlap_prefilter,
+    Spacing, Transition, overlaps_at_with_source, prepare_transition, within_overlap_prefilter,
 };
 use super::{
     GridPlacementLimit, MAX_OPTIMIZATION_WORK, MAX_SEARCH_DISTANCE, PlacementOrder, Work,
@@ -179,6 +179,7 @@ pub fn first_sized_pass_with_proximity(
 }
 
 struct SizedOptimizer {
+    source_spacing: Vec<crate::layout_graph::source_views::SourceNodeSpacing>,
     state: Transition,
     adjacency: Vec<Vec<super::Neighbor>>,
     scorer: EdgeCost,
@@ -285,6 +286,7 @@ impl SizedOptimizer {
             frame_ids: Vec::new(),
             checked_offsets: None,
             placement_limits: Vec::new(),
+            source_spacing: Vec::new(),
             fixed_origin: None,
             source_idle: None,
             ancestor_obstacles: Vec::new(),
@@ -417,6 +419,7 @@ impl SizedOptimizer {
             index: node,
             cell: self.cell,
             gaps: &self.state.gaps[node],
+            source_spacing: &self.source_spacing,
             minimizing_self,
             fixed_origin: self.fixed_origin,
         };
@@ -478,6 +481,7 @@ impl SizedOptimizer {
                 index: node,
                 cell: self.cell,
                 gaps: &self.state.gaps[node],
+                source_spacing: &self.source_spacing,
                 minimizing_self: true,
                 fixed_origin: self.fixed_origin,
             };
@@ -799,6 +803,7 @@ struct CandidateSearch<'a> {
     index: usize,
     cell: f64,
     gaps: &'a [Spacing],
+    source_spacing: &'a [crate::layout_graph::source_views::SourceNodeSpacing],
     minimizing_self: bool,
     fixed_origin: Option<Point>,
 }
@@ -881,7 +886,11 @@ impl CandidateSearch<'_> {
             {
                 continue;
             }
-            if overlaps_at(own, other, point, self.gaps[index]) {
+            let source = self
+                .source_spacing
+                .get(self.index)
+                .map(|&first| [first, self.source_spacing[index]]);
+            if overlaps_at_with_source(own, other, point, self.gaps[index], source) {
                 return Ok(true);
             }
         }

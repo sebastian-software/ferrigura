@@ -17,13 +17,17 @@ use crate::{
     quality::Box,
     sizeless::{
         ClusterLink, CommonUncle, GridIteration, GridPlacementLimit, HerdFence, PlacementOrder,
-        grid_cost, order_ranks, ordered_nears, run_initialized, transition::initial_transition,
+        grid_cost, order_ranks, ordered_nears, run_initialized,
+        transition::{SourceAdjacentGap, initial_transition_with_incidence},
     },
 };
 
 /// Ordered, prescaled local inputs from the owner's placement scope.
 pub(crate) struct OrthogonalScope<'a> {
     pub graph: &'a Graph,
+    pub incidence: &'a [Vec<SourceAdjacentGap>],
+    pub source_terminal_captions: &'a [bool],
+    pub source_spacing: &'a [crate::layout_graph::source_views::SourceNodeSpacing],
     pub order: PlacementOrder<'a>,
     pub entity_ids: &'a [i64],
     pub nears: &'a [Vec<usize>],
@@ -160,12 +164,22 @@ pub(crate) fn place_nodes_orthogonally(
     observe(OrthogonalCheckpoint::Sizeless(&phase.grid));
 
     check()?;
-    let mut state = initial_transition(graph, ranks, phase, scope.separate_loop_corners)?;
+    let mut state = initial_transition_with_incidence(
+        graph,
+        ranks,
+        phase,
+        scope.separate_loop_corners,
+        Some(scope.incidence),
+    )?;
     external(LocalOperation::SizedTransition(&mut state.nodes))?;
     observe(OrthogonalCheckpoint::SizedTransition(&state.nodes));
     check()?;
     let mut optimizer = SizedOptimizer::from_transition(graph, state, scope.order.obstacles)?;
     optimizer.placement_limits = scope.placement_limits.to_vec();
+    optimizer.source_spacing = scope.source_spacing.to_vec();
+    optimizer
+        .scorer
+        .set_source_terminal_captions(scope.source_terminal_captions);
     optimizer.fixed_origin = scope
         .fixed_anchor
         .and_then(|anchor| optimizer.origin_of(anchor));

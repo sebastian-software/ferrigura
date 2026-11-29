@@ -26,6 +26,7 @@ mod refinement;
 mod sized_candidates;
 mod sized_cost;
 mod transition;
+pub(crate) use transition::SourceAdjacentGap;
 
 pub(crate) use self::direct::{direct_flat_component_for_trial, directed_mirror_axes};
 pub(crate) use self::refinement::{

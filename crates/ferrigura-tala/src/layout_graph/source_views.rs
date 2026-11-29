@@ -30,6 +30,7 @@ pub use cluster_optimization::proof::{
     ClusterFlipScenario, ClusterFlipStageScenario, cluster_flip_checkpoints,
     cluster_flip_stage_checkpoints,
 };
+pub(crate) use cluster_optimization::source_mul_add;
 mod container_padding;
 mod decorations;
 mod dejitter;
@@ -79,6 +80,7 @@ mod optimizer_geometry;
 mod optimizer_image;
 pub(crate) use optimizer_image::OptimizerGraphImage;
 mod overlap;
+pub(crate) use overlap::SourceNodeSpacing;
 mod packing;
 mod swap_nodes;
 pub(crate) use nears::AssignNearsError;

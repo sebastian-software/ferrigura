@@ -9,7 +9,8 @@
 use std::collections::HashMap;
 
 use super::{PhaseState, compaction::Axis, order_ranks, ordered_nears, run_with_nears};
-use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::{leaf_clusters::Arrangement, source_views::SourceNodeSpacing};
+use crate::quality::Box;
 use crate::routing::{LoopExtents, loops_by_host};
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
@@ -109,6 +110,16 @@ pub(super) fn initial_transition(
     phase: PhaseState,
     separate_loop_corners: bool,
 ) -> Result<Transition, Error> {
+    initial_transition_with_incidence(graph, ranks, phase, separate_loop_corners, None)
+}
+
+pub(super) fn initial_transition_with_incidence(
+    graph: &Graph,
+    ranks: Vec<usize>,
+    phase: PhaseState,
+    separate_loop_corners: bool,
+    incidence: Option<&[Vec<SourceAdjacentGap>]>,
+) -> Result<Transition, Error> {
     let nodes = graph
         .nodes
         .iter()
@@ -122,7 +133,7 @@ pub(super) fn initial_transition(
         })
         .collect::<Vec<_>>();
     let loops = loop_reservations(graph, &nodes, separate_loop_corners);
-    let gaps = edge_gaps(graph, &loops)?;
+    let gaps = edge_gaps_with_incidence(graph, &loops, incidence)?;
     Ok(Transition {
         nodes,
         gaps,
@@ -130,6 +141,11 @@ pub(super) fn initial_transition(
         phase,
         ranks,
     })
+}
+
+pub(crate) struct SourceAdjacentGap {
+    pub(crate) node: usize,
+    pub(crate) minimum: [f64; 2],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -140,6 +156,13 @@ pub(super) struct Spacing {
 }
 
 impl Spacing {
+    fn include_edge(&mut self, minimum: [f64; 2]) {
+        self.edge_count += 1;
+        for (stored, size) in self.minimum.iter_mut().zip(minimum) {
+            *stored = stored.max(size);
+        }
+    }
+
     fn gap(self) -> [f64; 2] {
         if self.edge_count == 0 {
             return [NODE_GAP; 2];
@@ -183,12 +206,14 @@ pub(super) fn edge_gaps(
     graph: &Graph,
     loop_reserves: &[LoopExtents],
 ) -> Result<Vec<Vec<Spacing>>, Error> {
-    let indices: HashMap<_, _> = graph
-        .nodes
-        .iter()
-        .enumerate()
-        .map(|(index, node)| (node.id.as_str(), index))
-        .collect();
+    edge_gaps_with_incidence(graph, loop_reserves, None)
+}
+
+fn edge_gaps_with_incidence(
+    graph: &Graph,
+    loop_reserves: &[LoopExtents],
+    incidence: Option<&[Vec<SourceAdjacentGap>]>,
+) -> Result<Vec<Vec<Spacing>>, Error> {
     let size = graph.nodes.len();
     let mut gaps = vec![vec![Spacing::default(); size]; size];
     for (a, &reserve_a) in loop_reserves.iter().enumerate() {
@@ -196,6 +221,26 @@ pub(super) fn edge_gaps(
             gaps[a][b].loops = [reserve_a, reserve_b];
         }
     }
+    if let Some(incidence) = incidence {
+        if incidence.len() != size {
+            return Err(Error::InvalidGraph);
+        }
+        for (gaps, row) in gaps.iter_mut().zip(incidence) {
+            for neighbor in row {
+                gaps.get_mut(neighbor.node)
+                    .ok_or(Error::InvalidGraph)?
+                    .include_edge(neighbor.minimum);
+            }
+        }
+        return Ok(gaps);
+    }
+
+    let indices: HashMap<_, _> = graph
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(index, node)| (node.id.as_str(), index))
+        .collect();
     for edge in &graph.edges {
         if !valid_dimension(edge.label_width) || !valid_dimension(edge.label_height) {
             return Err(Error::InvalidGraph);
@@ -207,12 +252,9 @@ pub(super) fn edge_gaps(
             .get(edge.target.as_str())
             .ok_or(Error::InvalidGraph)?;
         let mut spacing = gaps[source][target];
-        spacing.edge_count += 1;
-        let label = [edge.label_width, edge.label_height];
-        for (axis, dimension) in label.into_iter().enumerate() {
-            spacing.minimum[axis] =
-                spacing.minimum[axis].max(dimension.ceil() + EDGE_LABEL_PADDING);
-        }
+        let minimum =
+            [edge.label_width, edge.label_height].map(|size| size.ceil() + EDGE_LABEL_PADDING);
+        spacing.include_edge(minimum);
         gaps[source][target] = spacing;
         spacing.loops.reverse();
         gaps[target][source] = spacing;
@@ -410,7 +452,36 @@ pub(super) fn overlaps_at(
     point: Point,
     spacing: Spacing,
 ) -> bool {
-    let gap = spacing.at(first, point, second);
+    overlaps_at_with_source(first, second, point, spacing, None)
+}
+
+pub(super) fn overlaps_at_with_source(
+    first: &NodeGeometry,
+    second: &NodeGeometry,
+    point: Point,
+    spacing: Spacing,
+    source: Option<[SourceNodeSpacing; 2]>,
+) -> bool {
+    let gap = source.map_or_else(
+        || spacing.at(first, point, second),
+        |source| {
+            let candidate = Box {
+                x: point.x,
+                y: point.y,
+                width: first.width,
+                height: first.height,
+            };
+            let other = Box {
+                x: second.x,
+                y: second.y,
+                width: second.width,
+                height: second.height,
+            };
+            let connected = spacing.edge_count != 0;
+            let minimum = if connected { spacing.minimum } else { [0.0; 2] };
+            SourceNodeSpacing::candidate_gap(source, connected, minimum, candidate, other)
+        },
+    );
     point.x < second.x + second.width + gap
         && point.x + first.width + gap > second.x
         && point.y < second.y + second.height + gap

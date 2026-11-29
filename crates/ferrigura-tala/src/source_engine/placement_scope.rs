@@ -22,7 +22,8 @@ use crate::layout_graph::{
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::quality::Box;
 use crate::sizeless::{
-    ClusterLink, CommonUncle, GridPlacementLimit, PlacementOrder, source::OrthogonalScope,
+    ClusterLink, CommonUncle, GridPlacementLimit, PlacementOrder, SourceAdjacentGap,
+    source::OrthogonalScope,
 };
 use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 
@@ -30,6 +31,9 @@ use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 /// The view owns traversal order; the enclosing container owns sibling order.
 pub(crate) struct PreparedPlacementScope {
     graph: Graph,
+    incidence: Vec<Vec<SourceAdjacentGap>>,
+    source_terminal_captions: Vec<bool>,
+    source_spacing: Vec<crate::layout_graph::source_views::SourceNodeSpacing>,
     entity_ids: Vec<i64>,
     by_slot: Vec<Option<usize>>,
     frames: Option<frames::FrameGeometry>,
@@ -121,6 +125,48 @@ impl PreparedPlacementScope {
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
+        let incidence = active
+            .nodes
+            .iter()
+            .map(|&slot| {
+                let node = &arena.ordered_graph.nodes[slot];
+                let mut neighbors = Vec::new();
+                for &edge in &node.incident_edges {
+                    let edge = arena
+                        .ordered_graph
+                        .edges
+                        .get(edge)
+                        .ok_or(Error::InvalidGraph)?;
+                    let peer = if edge.from == slot {
+                        edge.to
+                    } else {
+                        edge.from
+                    };
+                    if let Some(local) = by_slot.get(peer).ok_or(Error::InvalidGraph)?.as_ref() {
+                        neighbors.push(SourceAdjacentGap {
+                            node: *local,
+                            minimum: [edge.min_width, edge.min_height],
+                        });
+                    }
+                }
+                Ok(neighbors)
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let source_terminal_captions = active
+            .edges
+            .iter()
+            .map(|slot| {
+                arena
+                    .edge_endpoint_labels
+                    .get(slot)
+                    .is_some_and(|label| label.has_large_caption())
+            })
+            .collect();
+        let source_spacing = active
+            .nodes
+            .iter()
+            .map(|&slot| arena.source_node_spacing(slot))
+            .collect();
         let obstacle_order = arena
             .containers(view)
             .get(&container)
@@ -226,6 +272,9 @@ impl PreparedPlacementScope {
             .collect();
 
         Ok(Self {
+            incidence,
+            source_terminal_captions,
+            source_spacing,
             graph: Graph {
                 direction,
                 nodes,
@@ -254,6 +303,9 @@ impl PreparedPlacementScope {
     pub(crate) fn orthogonal<'a>(&'a self, ancestor_obstacles: &'a [Box]) -> OrthogonalScope<'a> {
         OrthogonalScope {
             graph: &self.graph,
+            incidence: &self.incidence,
+            source_terminal_captions: &self.source_terminal_captions,
+            source_spacing: &self.source_spacing,
             order: PlacementOrder {
                 obstacles: &self.obstacle_order,
                 entities: &self.entity_order,

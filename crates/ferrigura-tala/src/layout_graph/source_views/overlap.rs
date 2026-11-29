@@ -214,48 +214,109 @@ impl GraphArena {
             }
         }
 
+        Ok(SourceNodeSpacing::gap(
+            [
+                self.source_node_spacing(node),
+                self.source_node_spacing(other),
+            ],
+            connected,
+            edge_gaps,
+            Box {
+                x: point.x,
+                y: point.y,
+                width: record.width,
+                height: record.height,
+            },
+            self.node_box(other)?,
+        ))
+    }
+
+    pub(crate) fn source_node_spacing(&self, node: usize) -> SourceNodeSpacing {
+        SourceNodeSpacing {
+            margin: self.node_state[node].margin,
+            loop_offsets: self.node_state[node].loop_offsets,
+            table: self.source_shape_kind(node) == D2ShapeKind::Table,
+        }
+    }
+}
+
+/// Directional clearance computed by Prepare and read by native placement.
+#[derive(Clone, Copy)]
+pub(crate) struct SourceNodeSpacing {
+    margin: [f64; 4],
+    loop_offsets: Option<[f64; 4]>,
+    table: bool,
+}
+
+impl SourceNodeSpacing {
+    pub(crate) fn candidate_gap(
+        bodies: [Self; 2],
+        connected: bool,
+        minimum: [f64; 2],
+        candidate: Box,
+        other: Box,
+    ) -> f64 {
+        Self::gap(
+            bodies,
+            connected,
+            minimum.map(go_int),
+            candidate,
+            Some(other),
+        ) as f64
+    }
+
+    fn gap(
+        [first, second]: [Self; 2],
+        connected: bool,
+        edge_gaps: [i64; 2],
+        candidate: Box,
+        other: Option<Box>,
+    ) -> i64 {
         let gap = if connected {
             CONNECTED_NODE_GAP
         } else {
             NODE_GAP
         };
-        let table = self.source_shape_kind(node) == D2ShapeKind::Table
-            || self.source_shape_kind(other) == D2ShapeKind::Table;
-        let horizontal = (if table { TABLE_NODE_GAP } else { gap }).max(edge_gaps[0]);
+        let horizontal = (if first.table || second.table {
+            TABLE_NODE_GAP
+        } else {
+            gap
+        })
+        .max(edge_gaps[0]);
         let vertical = gap.max(edge_gaps[1]);
-        let first = &self.node_state[node];
-        let second = &self.node_state[other];
         if horizontal == vertical
             && first.loop_offsets.is_none()
             && second.loop_offsets.is_none()
             && first.margin == [0.0; 4]
             && second.margin == [0.0; 4]
         {
-            return Ok(horizontal);
+            return horizontal;
         }
 
-        let facing = self
-            .node_box(other)?
-            .map_or(Facing::default(), |other_box| {
-                Facing::at(point, [record.width, record.height], other_box)
-            });
+        let facing = other.map_or(Facing::default(), |other| {
+            Facing::at(
+                origin(candidate),
+                [candidate.width, candidate.height],
+                other,
+            )
+        });
         let opposite = facing.opposite();
         let loop_gap = NODE_GAP
-            .wrapping_add(loop_clearance(first, opposite))
-            .wrapping_add(loop_clearance(second, facing));
-        let first_margin = margin(first, opposite);
-        let second_margin = margin(second, facing);
+            .wrapping_add(loop_clearance(first.loop_offsets, opposite))
+            .wrapping_add(loop_clearance(second.loop_offsets, facing));
+        let first_margin = margin(first.margin, opposite);
+        let second_margin = margin(second.margin, facing);
         let horizontal = horizontal
             .max(loop_gap)
             .max(first_margin[0].wrapping_add(second_margin[0]));
         let vertical = vertical
             .max(loop_gap)
             .max(first_margin[1].wrapping_add(second_margin[1]));
-        Ok(match (facing.horizontal, facing.vertical) {
+        match (facing.horizontal, facing.vertical) {
             (None, Some(_)) => vertical,
             (Some(_), None) => horizontal,
             _ => horizontal.min(vertical),
-        })
+        }
     }
 }
 
@@ -334,16 +395,16 @@ impl Facing {
     }
 }
 
-fn margin(state: &NodeState, facing: Facing) -> [i64; 2] {
-    let get = |side: Side| go_int(state.margin[side.offset_index()]);
+fn margin(spacing: [f64; 4], facing: Facing) -> [i64; 2] {
+    let get = |side: Side| go_int(spacing[side.offset_index()]);
     [
         facing.horizontal.map_or(0, get),
         facing.vertical.map_or(0, get),
     ]
 }
 
-fn loop_clearance(state: &NodeState, facing: Facing) -> i64 {
-    let Some(offsets) = state.loop_offsets else {
+fn loop_clearance(offsets: Option<[f64; 4]>, facing: Facing) -> i64 {
+    let Some(offsets) = offsets else {
         return 0;
     };
     let get = |side: Side| offsets[side.offset_index()];

@@ -39,6 +39,7 @@ fn fixture(n: usize, incoming: &[bool]) -> EdgeCost {
         .map(|(index, &incoming)| edge(index + 1, incoming))
         .collect();
     EdgeCost {
+        source_terminal_captions: Vec::new(),
         adjacency,
         direction: None,
         directions: Vec::new(),
