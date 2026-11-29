@@ -16,8 +16,8 @@ use crate::{
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
     quality::Box,
     sizeless::{
-        ClusterLink, CommonUncle, GridIteration, GridPlacementLimit, PlacementOrder, grid_cost,
-        order_ranks, ordered_nears, run_initialized, transition::initial_transition,
+        ClusterLink, CommonUncle, GridIteration, GridPlacementLimit, HerdFence, PlacementOrder,
+        grid_cost, order_ranks, ordered_nears, run_initialized, transition::initial_transition,
     },
 };
 
@@ -79,6 +79,7 @@ pub(crate) enum LocalOperation<'a> {
     SizedTransition(&'a mut [NodeGeometry]),
     SizedCompaction(CompactionAxis, f64, &'a mut [NodeGeometry]),
     JoinSized(&'a mut [NodeGeometry]),
+    SyncHerdFences(&'a [NodeGeometry], &'a mut [Option<HerdFence>]),
 }
 
 /// The local source call sequence, entered after splitting the current level.
@@ -177,7 +178,7 @@ pub(crate) fn place_nodes_orthogonally(
     if !scope.herds.is_empty() || !nears.is_empty() {
         optimizer
             .scorer
-            .set_proximity(nears, scope.herds.to_vec(), &optimizer.state.nodes);
+            .set_source_proximity(nears, scope.herds.to_vec());
     }
     optimizer.scorer.set_clusters(scope.clusters);
     optimizer
@@ -202,6 +203,10 @@ pub(crate) fn place_nodes_orthogonally(
                     LocalOperation::SizedCompaction(source_axis(axis), factor, positions)
                 }
                 SizedMaintenance::Join => LocalOperation::JoinSized(positions),
+                SizedMaintenance::SyncHerdFences => LocalOperation::SyncHerdFences(
+                    positions,
+                    optimizer.scorer.source_herd_fences_mut(),
+                ),
             })
         },
         |step, iteration, bodies| {

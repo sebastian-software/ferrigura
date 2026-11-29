@@ -279,6 +279,22 @@ impl EdgeCost {
         self.sync_herd_fences(nodes);
     }
 
+    pub(super) fn set_source_proximity(
+        &mut self,
+        nears: Vec<Vec<usize>>,
+        herds: Vec<Option<HerdSide>>,
+    ) {
+        self.nears = nears;
+        if herds.iter().any(Option::is_some) {
+            self.fixed_herds.resize(herds.len(), None);
+            self.herds = herds;
+        }
+    }
+
+    pub(super) fn source_herd_fences_mut(&mut self) -> &mut [Option<HerdFence>] {
+        &mut self.fixed_herds
+    }
+
     pub(super) fn sync_herd_fences(&mut self, nodes: &[NodeGeometry]) {
         if self.herds.is_empty() {
             return;

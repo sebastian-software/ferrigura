@@ -170,6 +170,10 @@ pub(super) fn run_sized_optimizer(
         |optimizer, maintenance| match maintenance {
             SizedMaintenance::Compact(axis, factor) => optimizer.compact(axis, factor),
             SizedMaintenance::Join => optimizer.join_distanced_clusters(),
+            SizedMaintenance::SyncHerdFences => {
+                optimizer.scorer.sync_herd_fences(&optimizer.state.nodes);
+                Ok(())
+            }
         },
         observe,
     )
@@ -178,6 +182,7 @@ pub(super) fn run_sized_optimizer(
 pub(super) enum SizedMaintenance {
     Compact(Axis, f64),
     Join,
+    SyncHerdFences,
 }
 
 pub(super) fn run_sized_optimizer_with_checks(
@@ -206,19 +211,25 @@ pub(super) fn run_sized_optimizer_with_checks(
         edges == 0
             && (0..optimizer.state.nodes.len()).all(|node| optimizer.scorer.nears(node).is_empty())
     });
+    maintain(optimizer, SizedMaintenance::SyncHerdFences)?;
     let mut quiet = 0;
     for i in first..end {
         check()?;
-        if idle {
-            if i == first {
-                optimizer.pass(temperature)?;
-            }
-        } else if optimizer.pass(temperature)? {
-            quiet = 0;
+        let changed = if !idle || i == first {
+            optimizer.pass_with_fences(temperature, &mut |optimizer| {
+                maintain(optimizer, SizedMaintenance::SyncHerdFences)
+            })?
         } else {
-            quiet += 1;
-            if quiet >= MAX_QUIET_SIZED_PASSES {
-                break;
+            false
+        };
+        if !idle {
+            if changed {
+                quiet = 0;
+            } else {
+                quiet += 1;
+                if quiet >= MAX_QUIET_SIZED_PASSES {
+                    break;
+                }
             }
         }
         observe(Step::Pass, i, &optimizer.state.nodes);
@@ -230,7 +241,7 @@ pub(super) fn run_sized_optimizer_with_checks(
                 (1.0 + 2.0 * (remaining - 30.0) / (0.5 * iteration_number(iterations)?)).max(1.0);
             maintain(optimizer, SizedMaintenance::Compact(axis, factor))?;
             maintain(optimizer, SizedMaintenance::Join)?;
-            optimizer.scorer.sync_herd_fences(&optimizer.state.nodes);
+            maintain(optimizer, SizedMaintenance::SyncHerdFences)?;
             observe(Step::Compaction, i, &optimizer.state.nodes);
             if compaction_only {
                 return Ok(());
@@ -244,10 +255,12 @@ pub(super) fn run_sized_optimizer_with_checks(
     }
     check()?;
     maintain(optimizer, SizedMaintenance::Join)?;
-    optimizer.scorer.sync_herd_fences(&optimizer.state.nodes);
+    maintain(optimizer, SizedMaintenance::SyncHerdFences)?;
     for i in 0..if idle { 0 } else { 10 } {
         check()?;
-        let changed = optimizer.pass(0.0)?;
+        let changed = optimizer.pass_with_fences(0.0, &mut |optimizer| {
+            maintain(optimizer, SizedMaintenance::SyncHerdFences)
+        })?;
         observe(Step::SettlingPass, i, &optimizer.state.nodes);
         if !changed {
             break;

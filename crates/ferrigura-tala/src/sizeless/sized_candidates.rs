@@ -569,6 +569,17 @@ impl SizedOptimizer {
     }
 
     fn pass(&mut self, temperature: f64) -> Result<bool, Error> {
+        self.pass_with_fences(temperature, &mut |optimizer| {
+            optimizer.scorer.sync_herd_fences(&optimizer.state.nodes);
+            Ok(())
+        })
+    }
+
+    fn pass_with_fences(
+        &mut self,
+        temperature: f64,
+        sync_fences: &mut impl FnMut(&mut Self) -> Result<(), Error>,
+    ) -> Result<bool, Error> {
         let mut work = Work::new(MAX_OPTIMIZATION_WORK);
         let order = self.shuffled_indices(&mut work)?;
         let mut changed = false;
@@ -590,11 +601,11 @@ impl SizedOptimizer {
             if point != self.position(node) {
                 changed = true;
                 self.move_to(node, point);
-                self.scorer.sync_herd_fences(&self.state.nodes);
+                sync_fences(self)?;
             } else if let Some(other) = self.best_swap(node, &mut work)? {
                 changed = true;
                 self.swap(node, other);
-                self.scorer.sync_herd_fences(&self.state.nodes);
+                sync_fences(self)?;
             } else if self.transpose(node, &mut work)? {
                 changed = true;
             } else if temperature != 0.0 {

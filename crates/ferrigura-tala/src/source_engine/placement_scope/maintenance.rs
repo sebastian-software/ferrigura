@@ -11,7 +11,7 @@ use crate::layout_graph::source_views::{
     CompactionAxis, CompactionSchedule, GraphArena, RegularCompaction, SourceEdgeAbduction, ViewId,
 };
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS, WorkGuard};
-use crate::sizeless::source::LocalOperation;
+use crate::sizeless::{HerdFence, source::LocalOperation};
 use crate::{Error, Point};
 
 pub(crate) struct LocalMaintenance<'a> {
@@ -49,7 +49,6 @@ impl<'a> LocalMaintenance<'a> {
                 align_transition_to_source_grid(arena, view)?;
                 let turn_cost = arena.source_turn_cost(view);
                 arena.view_mut(view).routing_costs.turn = turn_cost / 2.0;
-                arena.sync_source_herd_fences(view)?;
                 read_sized_positions(arena, view, bodies)
             }
             LocalOperation::SizedCompaction(axis, factor, bodies) => {
@@ -69,8 +68,25 @@ impl<'a> LocalMaintenance<'a> {
                 read_sized_positions(arena, view, bodies)
             }
             LocalOperation::JoinSized(bodies) => {
-                join_sized_positions(arena, view, bodies, cancellation, transactions)?;
-                arena.sync_source_herd_fences(view)
+                join_sized_positions(arena, view, bodies, cancellation, transactions)
+            }
+            LocalOperation::SyncHerdFences(bodies, fences) => {
+                // Placement scoring and the compaction sweeps share the
+                // owner graph's fence values at each source refresh.
+                if fences.is_empty() {
+                    return Ok(());
+                }
+                install_sized_positions(arena, view, bodies)?;
+                arena.sync_source_herd_fences(view)?;
+                for (&node, fence) in arena.view(view).nodes.iter().zip(fences) {
+                    *fence = arena.herd_assignment(node).and_then(|assignment| {
+                        Some(HerdFence {
+                            side: assignment.orientation.side()?,
+                            coordinate: assignment.value,
+                        })
+                    });
+                }
+                Ok(())
             }
         }
     }
