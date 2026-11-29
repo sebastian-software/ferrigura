@@ -114,7 +114,7 @@ fn add_dense_edges(arena: &mut GraphArena, count: usize) -> Result<(), Error> {
     let root = arena.root();
     for index in 0..count {
         let ordinal = u32::try_from(index).map_err(|_| Error::InvalidGraph)?;
-        arena.ordered_graph.edges.push(LayoutEdge {
+        arena.push_source_edge(LayoutEdge {
             id: i64::from(ordinal) + 1,
             absolute_id: ordinal.to_string(),
             from: 0,
@@ -276,7 +276,7 @@ fn mutate(arena: &mut GraphArena, name: &str) -> Result<(), Error> {
                     arena.ordered_graph.nodes[extra.to]
                         .incident_edges
                         .push(slot);
-                    arena.ordered_graph.edges.push(extra);
+                    arena.push_source_edge(extra);
                     arena
                         .edge_routes
                         .insert(slot, arena.edge_routes[&1].clone());

@@ -4,14 +4,14 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{
     Arc,
-    atomic::{AtomicI32, Ordering},
+    atomic::{AtomicBool, AtomicI32, Ordering},
 };
 
 use serde::Deserialize;
 
 use super::leaf_clusters::Arrangement;
 use super::source_sequences::StepPaint;
-use super::{Direction, LayoutGraph};
+use super::{Direction, LayoutEdge, LayoutGraph};
 use crate::{
     Point,
     ovg_seed::{D2ShapeKind, flat_search::Appearance},
@@ -192,7 +192,8 @@ pub(crate) struct GraphArena {
     pub(crate) herd_records: Vec<HerdAssignment>,
     pub(crate) sequence_edge_facts: HashMap<usize, SequenceEdgeFacts>,
     graph_json_metadata: record_metadata::RecordMetadata,
-    preflight_hints: preflight::PreflightHints,
+    preflight_hint_access: AtomicBool,
+    edge_preflight_slots: Vec<SlotHint>,
     views: Vec<GraphView>,
     tables: GraphTables,
 }
@@ -219,6 +220,7 @@ impl Clone for SlotHint {
 #[derive(Clone, Default)]
 pub(crate) struct NodeState {
     pub(crate) snapshot_slot: SlotHint,
+    pub(crate) preflight_slot: SlotHint,
     pub(crate) graph: Option<ViewId>,
     pub(crate) top_left: Option<Point>,
     pub(crate) position_identity: u64,
@@ -492,6 +494,9 @@ impl GraphArena {
                     ..NodeState::default()
                 })
                 .collect(),
+            edge_preflight_slots: (0..ordered_graph.edges.len())
+                .map(|_| SlotHint::default())
+                .collect(),
             ordered_graph,
             edge_routes: HashMap::new(),
             edge_labels: HashMap::new(),
@@ -506,7 +511,7 @@ impl GraphArena {
             edge_arrowheads: HashMap::new(),
             edge_route_metadata: HashMap::new(),
             graph_json_metadata: record_metadata::RecordMetadata::default(),
-            preflight_hints: preflight::PreflightHints::default(),
+            preflight_hint_access: AtomicBool::new(false),
             views: Vec::new(),
             tables: GraphTables::default(),
         };
@@ -531,6 +536,11 @@ impl GraphArena {
             }
         }
         arena
+    }
+
+    pub(crate) fn push_source_edge(&mut self, edge: LayoutEdge) {
+        self.ordered_graph.edges.push(edge);
+        self.edge_preflight_slots.push(SlotHint::default());
     }
 
     pub(crate) const fn root(&self) -> ViewId {

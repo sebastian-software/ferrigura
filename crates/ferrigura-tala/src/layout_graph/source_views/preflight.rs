@@ -3,8 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{GraphArena, SourceEdgeAbduction, ViewId};
+use super::{GraphArena, SlotHint, SourceEdgeAbduction, ViewId};
 use crate::layout_graph::{MAX_EDGES, MAX_NODES};
 use crate::limits::{
     Cancellation, MAX_ENGINE_WORK_UNITS, MAX_POSITIONED_ROUTE_POINTS, MAX_TOPOLOGY_DEPTH,
@@ -15,8 +16,6 @@ use crate::limits::{
 mod bounds_tests;
 #[cfg(test)]
 mod hint_tests;
-mod hints;
-pub(super) use hints::PreflightHints;
 
 pub(super) const REFERENCE_LIMIT: usize = 1_000_000;
 const PREFLIGHT_WORK_LIMIT: i64 = 8_000_000;
@@ -78,7 +77,25 @@ struct Inventory<'a, 'c> {
     route_points: usize,
     lists: [Vec<usize>; 7],
     slots: [HashMap<usize, usize>; 7],
-    hints: Option<hints::HintLease<'a>>,
+    hint_access: Option<HintAccess<'a>>,
+}
+
+/// Concurrent or reentrant readers use the map inventory while this capture
+/// owns the record hints. The lease has no allocation or callback under a lock.
+struct HintAccess<'a>(&'a AtomicBool);
+
+impl<'a> HintAccess<'a> {
+    fn acquire(flag: &'a AtomicBool) -> Option<Self> {
+        flag.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .ok()
+            .map(|_| Self(flag))
+    }
+}
+
+impl Drop for HintAccess<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 const NODES: usize = 0;
@@ -123,8 +140,16 @@ impl Inventory<'_, '_> {
         self.charge_references(1)?;
         self.guard.step()?;
         let queue = &mut self.lists[list];
-        let hints = self.hints.as_ref().and_then(|lease| lease.row(list));
-        if inventory_slot(queue, &self.slots[list], hints, item).is_some() {
+        let hint = if self.hint_access.is_some() {
+            match record {
+                Record::Node(node) => Some(&self.arena.node_state[node].preflight_slot),
+                Record::Edge(edge) => Some(&self.arena.edge_preflight_slots[edge]),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if inventory_slot(queue, &self.slots[list], hint, item).is_some() {
             return Ok(());
         }
         if list == NODES && queue.len() == MAX_NODES {
@@ -133,11 +158,9 @@ impl Inventory<'_, '_> {
         if list == 1 && queue.len() == MAX_EDGES {
             return Err(PreflightError::EdgeLimit);
         }
-        if !self
-            .hints
-            .as_mut()
-            .is_some_and(|lease| lease.record(list, item, queue.len()))
-        {
+        if let Some(hint) = hint {
+            hint.set(i32::try_from(queue.len()).expect("bounded source preflight inventory"));
+        } else {
             self.slots[list].insert(item, queue.len());
         }
         queue.push(item);
@@ -437,11 +460,9 @@ impl GraphArena {
             route_points: 0,
             lists: std::array::from_fn(|_| Vec::new()),
             slots: std::array::from_fn(|_| HashMap::new()),
-            hints: if use_hints {
-                self.preflight_hints.acquire()
-            } else {
-                None
-            },
+            hint_access: use_hints
+                .then(|| HintAccess::acquire(&self.preflight_hint_access))
+                .flatten(),
         })
     }
 
@@ -498,8 +519,14 @@ impl GraphArena {
         inventory.collect(source)?;
         let guard = &mut inventory.guard;
         let nodes = &inventory.lists[NODES];
-        let hints = inventory.hints.as_ref().and_then(|lease| lease.row(NODES));
-        let slot = |node| inventory_slot(nodes, &inventory.slots[NODES], hints, node);
+        let slot = |node: usize| {
+            let hint = inventory
+                .hint_access
+                .as_ref()
+                .and_then(|_| self.node_state.get(node))
+                .map(|state| &state.preflight_slot);
+            inventory_slot(nodes, &inventory.slots[NODES], hint, node)
+        };
         self.validate_source_parents(nodes, slot, guard)?;
 
         let entities = self.view(source).entities;
@@ -675,13 +702,13 @@ impl GraphArena {
 fn inventory_slot(
     queue: &[usize],
     map: &HashMap<usize, usize>,
-    hints: Option<&[i32]>,
+    hint: Option<&SlotHint>,
     item: usize,
 ) -> Option<usize> {
-    let Some(hints) = hints else {
+    let Some(hint) = hint else {
         return map.get(&item).copied();
     };
-    let slot = usize::try_from(*hints.get(item)?).ok()?;
+    let slot = usize::try_from(hint.get()).ok()?;
     (queue.get(slot) == Some(&item)).then_some(slot)
 }
 

@@ -816,7 +816,7 @@ fn trial_case(fixed: bool) -> GraphArena {
     route.label = None;
     route.from = 5;
     route.to = 6;
-    arena.ordered_graph.edges.push(route);
+    arena.push_source_edge(route);
     arena.ordered_graph.nodes[5].incident_edges.push(3);
     arena.ordered_graph.nodes[6].incident_edges.push(3);
     arena.view_mut(view).edges.push(3);

@@ -213,7 +213,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
         let present = |arrow: &str| !arrow.is_empty() && arrow != "none";
         let arrowheads = [&edge.source_arrowhead, &edge.target_arrowhead];
         let scalar = |raw: &Option<SourceStyleScalar>| raw.as_ref().map(|raw| raw.value.clone());
-        self.arena.ordered_graph.edges.push(LayoutEdge {
+        self.arena.push_source_edge(LayoutEdge {
             id: edge.original_id.unwrap_or(edge.id),
             absolute_id: edge.d2_id.clone().unwrap_or_default(),
             from,

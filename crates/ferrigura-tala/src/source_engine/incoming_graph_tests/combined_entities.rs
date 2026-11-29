@@ -72,7 +72,7 @@ fn append_single_edge_component(arena: &mut GraphArena, component: GraphArena) -
     edge.from += node_offset;
     edge.to += node_offset;
     arena.ordered_graph.nodes.extend(nodes);
-    arena.ordered_graph.edges.push(edge);
+    arena.push_source_edge(edge);
     for mut state in component.node_state {
         assert!(state.shared_top_left.is_none());
         assert!(state.cluster.is_none());

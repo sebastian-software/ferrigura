@@ -23,6 +23,7 @@ impl Fixture {
         let mut graph = arena(2, &[[0, 1]]);
         let root = graph.root();
         let empty_edge = graph.ordered_graph.edges.pop().unwrap();
+        graph.edge_preflight_slots.pop();
         let mut empty_node = graph.ordered_graph.nodes.pop().unwrap();
         empty_node.incident_edges.clear();
         graph.ordered_graph.nodes.clear();
@@ -67,7 +68,7 @@ impl Fixture {
         record.from = from;
         record.to = to;
         record.target_arrow = false;
-        self.graph.ordered_graph.edges.push(record);
+        self.graph.push_source_edge(record);
         if active {
             self.graph.view_mut(root).edges.push(slot);
             self.graph.ordered_graph.nodes[from]

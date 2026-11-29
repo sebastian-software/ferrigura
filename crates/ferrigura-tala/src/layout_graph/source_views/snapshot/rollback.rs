@@ -12,7 +12,7 @@ use crate::limits::WorkGuard;
 use super::super::{
     ClusterId, ClusterView, CommonUncleSiblings, ContainerMap, Direction, EdgeEndpointLabels,
     EdgeLabelState, EdgeRouteMetadata, GraphEntities, HerdAssignment, HierarchyView, NodeState,
-    SequenceEdgeFacts, SequenceMap, SequenceView, Tables, TreeId, TreeView,
+    SequenceEdgeFacts, SequenceMap, SequenceView, SlotHint, Tables, TreeId, TreeView,
 };
 
 impl GraphArena {
@@ -136,6 +136,7 @@ struct GraphState {
     nodes: Slots<LayoutNode>,
     node_state: Slots<NodeState>,
     edges: Slots<LayoutEdge>,
+    edge_preflight_slots: Slots<SlotHint>,
     routes: Vec<(usize, Option<Vec<Point>>)>,
     edge_labels: Vec<(usize, Option<EdgeLabelState>)>,
     edge_endpoint_labels: Vec<(usize, Option<EdgeEndpointLabels>)>,
@@ -207,6 +208,11 @@ impl GraphState {
             node_state: Slots::capture(&mut arena.node_state, &objects.nodes.order, Clone::clone),
             edges: Slots::capture(
                 &mut arena.ordered_graph.edges,
+                &objects.edges.order,
+                Clone::clone,
+            ),
+            edge_preflight_slots: Slots::capture(
+                &mut arena.edge_preflight_slots,
                 &objects.edges.order,
                 Clone::clone,
             ),
@@ -335,6 +341,8 @@ impl GraphState {
         self.nodes.restore(&mut arena.ordered_graph.nodes);
         self.node_state.restore(&mut arena.node_state);
         self.edges.restore(&mut arena.ordered_graph.edges);
+        self.edge_preflight_slots
+            .restore(&mut arena.edge_preflight_slots);
         self.cluster_records.restore(&mut arena.cluster_records);
         self.sequence_records.restore(&mut arena.sequence_records);
         self.tree_records.restore(&mut arena.tree_records);

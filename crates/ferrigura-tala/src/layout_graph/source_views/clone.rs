@@ -566,7 +566,8 @@ impl CloneProjection<'_> {
             .graph_json_metadata
             .copy_edge(cloned, &self.source.graph_json_metadata, edge);
         self.edges.insert(edge, cloned);
-        self.target.ordered_graph.edges.push(record);
+        self.target.push_source_edge(record);
+        self.target.edge_preflight_slots[cloned].set(self.source.edge_preflight_slots[edge].get());
         Ok(cloned)
     }
 

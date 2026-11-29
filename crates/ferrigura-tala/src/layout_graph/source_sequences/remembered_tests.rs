@@ -86,7 +86,7 @@ fn insert_node(
 
 fn connect(arena: &mut GraphArena, from: usize, to: usize) -> usize {
     let slot = arena.ordered_graph.edges.len();
-    arena.ordered_graph.edges.push(LayoutEdge {
+    arena.push_source_edge(LayoutEdge {
         id: 0,
         absolute_id: String::new(),
         from,
