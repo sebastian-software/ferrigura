@@ -57,6 +57,25 @@ pub(crate) fn bounds_distance([x, y]: Bounds, [u, v]: Bounds) -> f64 {
     (x_gap * x_gap + y_gap * y_gap).sqrt()
 }
 
+/// Placement distance adds the source's small center-alignment tie break.
+pub(crate) fn positioned_box_distance(
+    first: Point,
+    first_size: [f64; 2],
+    second: Point,
+    second_size: [f64; 2],
+) -> f64 {
+    let bounds = |point: Point, [width, height]: [f64; 2]| {
+        [[point.x, point.x + width], [point.y, point.y + height]]
+    };
+    let center = |start, length| start + length / 2.0;
+    let center_x = (center(first.x, first_size[0]) - center(second.x, second_size[0])).abs()
+        / (first_size[0] + second_size[0]);
+    let center_y = (center(first.y, first_size[1]) - center(second.y, second_size[1])).abs()
+        / (first_size[1] + second_size[1]);
+    bounds_distance(bounds(first, first_size), bounds(second, second_size))
+        + (1.0 / 20.0) * center_x.min(center_y)
+}
+
 fn interval_gap([start, end]: [f64; 2], [other_start, other_end]: [f64; 2]) -> f64 {
     if end < other_start {
         other_start - end

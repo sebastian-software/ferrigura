@@ -154,6 +154,12 @@
   "internal/grouping/clusters_test.go#TestConsistentMultipleSharedAdjacent": [
     "layout_graph::leaf_clusters::tests::consistent_multiple_shared_adjacent"
   ],
+  "internal/grouping/clusters_test.go#TestDistanceClustersChargesNearTreeDepth": [
+    "layout_graph::source_views::distance_islands::tests::source_islands_charge_every_tree_near_parent_and_reject_at_the_exact_limit"
+  ],
+  "internal/grouping/clusters_test.go#TestJointDistancedClustersWithNears": [
+    "layout_graph::source_views::distance_islands::tests::source_islands_preserve_the_near_seed_and_ordered_members"
+  ],
   "internal/grouping/clusters_test.go#TestMultipleSharedAdjacent": [
     "layout_graph::leaf_clusters::tests::multiple_shared_adjacent"
   ],

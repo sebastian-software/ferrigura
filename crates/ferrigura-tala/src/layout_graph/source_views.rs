@@ -21,6 +21,7 @@ mod container_padding;
 mod decorations;
 pub(crate) use decorations::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE};
 mod common_uncles;
+mod distance_islands;
 pub(crate) use clone::CloneError;
 mod hubs;
 pub(crate) use hubs::AddHubsError;
