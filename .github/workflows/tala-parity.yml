@@ -245,6 +245,7 @@ jobs:
           node tools/tala-pilot/check-source-gap-preflight.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-sized-swap.mjs --with-done .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-scoring-inline.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-edge-length-memo.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-compaction-snapshot.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-compaction-move-rollback.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-compaction-baselines.mjs .tala-reference "$native_tests"

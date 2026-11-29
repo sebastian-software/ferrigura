@@ -2271,13 +2271,17 @@
     "sizeless::refinement::session::workers::tests::graph_edge_length_helper_limits_follow_source_chunks_and_work"
   ],
   "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedEvaluationMatchesInline": [
-    "sizeless::refinement::session::tests::checked::workers::shared_graph_rounds_match_inline_in_all_source_scoring_modes"
+    "sizeless::refinement::session::tests::checked::workers::shared_graph_rounds_match_inline_in_all_source_scoring_modes",
+    "layout_graph::source_views::scoring::remaining_tests::memo::source_edge_length_shared_evaluation_matches_inline_in_all_modes"
   ],
   "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedEvaluationReportsCancellation": [
     "sizeless::refinement::session::tests::checked::workers::shared_graph_scoring_reports_cancellation_without_caching_partials"
   ],
   "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSharedWorkerPanicIsSanitized": [
     "sizeless::refinement::session::tests::checked::workers::shared_worker_panics_preserve_only_the_source_invariant_marker"
+  ],
+  "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthSymmetryMemoMatchesUnmemoized": [
+    "layout_graph::source_views::scoring::remaining_tests::memo::source_edge_length_symmetry_memo_matches_unmemoized_with_and_without_workers"
   ],
   "internal/placementcost/edge_length_inline_test.go#TestEvaluateNodeEdgeLengthMatchesReference": [
     "layout_graph::source_views::scoring::remaining_tests::inline_reference::source_node_edge_length_inline_matches_original_runtime_cases"

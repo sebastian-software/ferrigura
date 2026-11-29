@@ -8,10 +8,12 @@ use std::thread;
 use super::super::Work;
 use crate::Error;
 
-const MIN_PARALLEL_WORK: usize = 128;
-const WORK_PER_HELPER: usize = 96;
-const NODES_PER_CHUNK: usize = 8;
-pub(super) const WORKER_INVARIANT_FAILURE: &str = "TALA EdgeLength worker invariant failure";
+use crate::limits::scoring::{
+    EDGE_LENGTH_CHUNK_NODES as NODES_PER_CHUNK, edge_length_worker_count as worker_count,
+};
+pub(in crate::sizeless::refinement) use crate::limits::scoring::{
+    EDGE_LENGTH_WORKER_PANIC as WORKER_INVARIANT_FAILURE, edge_length_helper_count as helper_count,
+};
 
 pub(in crate::sizeless::refinement) fn available_workers(nodes: usize) -> usize {
     if nodes > 10 {
@@ -19,28 +21,6 @@ pub(in crate::sizeless::refinement) fn available_workers(nodes: usize) -> usize 
     } else {
         1
     }
-}
-
-fn worker_count(nodes: usize, processors: usize) -> usize {
-    match nodes {
-        0 => 0,
-        1..=10 => 1,
-        _ => nodes.min(processors.max(1)),
-    }
-}
-
-pub(in crate::sizeless::refinement) fn helper_count(
-    nodes: usize,
-    edges: usize,
-    workers: usize,
-) -> usize {
-    let work = nodes.saturating_add(edges);
-    if worker_count(nodes, workers) <= 1 || work < MIN_PARALLEL_WORK {
-        return 0;
-    }
-    (work / WORK_PER_HELPER)
-        .min(workers - 1)
-        .min(nodes.div_ceil(NODES_PER_CHUNK) - 1)
 }
 
 pub(in crate::sizeless::refinement) fn sum_node_terms<S>(

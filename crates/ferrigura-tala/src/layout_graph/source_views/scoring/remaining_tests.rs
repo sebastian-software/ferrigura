@@ -128,3 +128,5 @@ fn source_scoring_entry_points_reject_preexisting_signal_cancellation() {
 }
 
 mod inline_reference;
+
+mod memo;

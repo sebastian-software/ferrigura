@@ -6,6 +6,28 @@ use std::cell::Cell;
 use super::{Cancellation, WorkError, WorkErrorKind};
 
 pub(crate) const SCORING_POLL_INTERVAL: usize = 64;
+pub(crate) const EDGE_LENGTH_CHUNK_NODES: usize = 8;
+pub(crate) const EDGE_LENGTH_WORKER_PANIC: &str = "TALA EdgeLength worker invariant failure";
+
+pub(crate) fn edge_length_worker_count(nodes: usize, processors: usize) -> usize {
+    match nodes {
+        0 => 0,
+        1..=10 => 1,
+        _ => nodes.min(processors.max(1)),
+    }
+}
+
+pub(crate) fn edge_length_helper_count(nodes: usize, edges: usize, processors: usize) -> usize {
+    const MIN_PARALLEL_WORK: usize = 128;
+    const WORK_PER_HELPER: usize = 96;
+    let work = nodes.saturating_add(edges);
+    if edge_length_worker_count(nodes, processors) <= 1 || work < MIN_PARALLEL_WORK {
+        return 0;
+    }
+    (work / WORK_PER_HELPER)
+        .min(processors - 1)
+        .min(nodes.div_ceil(EDGE_LENGTH_CHUNK_NODES) - 1)
+}
 
 /// A scoring evaluation always samples at entry and polls at source loop strides.
 pub(crate) struct ScoringPoll<'a> {

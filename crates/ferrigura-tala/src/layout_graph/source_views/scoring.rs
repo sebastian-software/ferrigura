@@ -13,6 +13,7 @@ use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 
 mod ancestry;
 mod columns;
+mod fanout;
 mod flow;
 pub use flow::proof::{SourceFlowScenario, source_flow_checkpoints};
 mod positioned;
@@ -103,25 +104,38 @@ impl GraphArena {
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
     ) -> Result<f64, WorkError> {
-        if !options.include_node_sizes {
-            return self.source_sizeless_edge_length(view, options, cancellation);
+        self.source_edge_length_with_processors(
+            view,
+            options,
+            cancellation,
+            fanout::available_processors(),
+        )
+    }
+
+    fn source_edge_length_with_processors(
+        &self,
+        view: ViewId,
+        options: SourceEdgeLengthOptions<'_>,
+        cancellation: Cancellation<'_>,
+        processors: usize,
+    ) -> Result<f64, WorkError> {
+        let poll = ScoringPoll::new(cancellation)?;
+        let key = self.source_edge_length_state(view, options);
+        if key != 0
+            && let Some(value) = self.view(view).edge_length_cache.get(&key)
+        {
+            return Ok(value);
         }
-        let cell_size = self.view(view).cell_size;
-        let mut symmetry =
-            SourceSymmetryWorkspace::new(matches!(cancellation, Cancellation::Signal(_)));
-        self.source_edge_length_with_terms(view, options, cancellation, |arena, node, poll| {
-            let length = arena.source_node_edge_length(node, options, cancellation)?;
-            let columns =
-                arena.source_column_crossing_cost(node, options.abductions, cancellation)?;
-            let symmetry = arena.source_node_symmetry_polled(
-                node,
-                options.abductions,
-                true,
-                poll,
-                &mut symmetry,
-            )?;
-            Ok(arena.source_placement_term(node, length + columns, symmetry, cell_size))
-        })
+        let total =
+            fanout::NodeTerms::new(self, view, options).sum(processors, cancellation, &poll)?;
+        let crossings = self.source_graph_edge_crossings(view, cancellation)?;
+        #[allow(clippy::cast_precision_loss)]
+        let total = source_mul_add(self.source_crossing_cost(view), crossings as f64, total);
+        poll.check()?;
+        if key != 0 {
+            self.view(view).edge_length_cache.insert(key, total);
+        }
+        Ok(total)
     }
 
     pub(crate) fn source_swap_node_cost(
@@ -160,42 +174,7 @@ impl GraphArena {
         cancellation: Cancellation<'_>,
     ) -> Result<f64, WorkError> {
         debug_assert!(!options.include_node_sizes);
-        self.source_edge_length_with_terms(view, options, cancellation, |arena, node, _| {
-            let poll = ScoringPoll::new(cancellation)?;
-            arena.source_sizeless_node_edge_length(node, options, &poll)
-        })
-    }
-
-    fn source_edge_length_with_terms(
-        &self,
-        view: ViewId,
-        options: SourceEdgeLengthOptions<'_>,
-        cancellation: Cancellation<'_>,
-        mut term: impl FnMut(&Self, usize, &ScoringPoll<'_>) -> Result<f64, WorkError>,
-    ) -> Result<f64, WorkError> {
-        let poll = ScoringPoll::new(cancellation)?;
-        let key = self.source_edge_length_state(view, options);
-        if key != 0
-            && let Some(value) = self.view(view).edge_length_cache.get(&key)
-        {
-            return Ok(value);
-        }
-
-        let mut total = 0.0;
-        for index in 0..self.view(view).nodes.len() {
-            let node = self.view(view).nodes[index];
-            let value = term(self, node, &poll)?;
-            poll.check()?;
-            total += value;
-        }
-        let crossings = self.source_graph_edge_crossings(view, cancellation)?;
-        #[allow(clippy::cast_precision_loss)]
-        let total = source_mul_add(self.source_crossing_cost(view), crossings as f64, total);
-        poll.check()?;
-        if key != 0 {
-            self.view(view).edge_length_cache.insert(key, total);
-        }
-        Ok(total)
+        self.source_edge_length(view, options, cancellation)
     }
 
     pub(crate) fn source_graph_edge_crossings(
