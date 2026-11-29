@@ -25,37 +25,64 @@ try {
     ['trace-source-combine-test.go.txt', 'packing/pilot_source_combine_test.go'],
     ['trace-source-combine-position.go.txt', 'layoutgraph/pilot_source_combine_position.go'],
   ];
-  const replacement = await Promise.all(files.map(async ([file, target], index) => {
-    const destination = join(temp, `observer-${index}.go`);
-    await copyFile(new URL(file, import.meta.url), destination);
-    return [join(root, internal, target), destination];
-  }));
-  for (const [file, snapshot] of [['combine.go', false], ['combine_snapshot.go', true]]) {
+  const replacement = await Promise.all(
+    files.map(async ([file, target], index) => {
+      const destination = join(temp, `observer-${index}.go`);
+      await copyFile(new URL(file, import.meta.url), destination);
+      return [join(root, internal, target), destination];
+    })
+  );
+  for (const [file, snapshot] of [
+    ['combine.go', false],
+    ['combine_snapshot.go', true],
+  ]) {
     const original = join(root, internal, 'packing', file);
     const source = await readFile(original, 'utf8');
-    const guard = /guard, err := limits.NewWorkGuard\(ctx, "CombineSubgraphs", limits.MaxEngineWorkUnits\)\n\tif err != nil \{\n\t\treturn nil, err\n\t\}/g;
+    const guard =
+      /guard, err := limits.NewWorkGuard\(ctx, "CombineSubgraphs", limits.MaxEngineWorkUnits\)\n\tif err != nil \{\n\t\treturn nil, err\n\t\}/g;
     assert.equal([...source.matchAll(guard)].length, 1, file);
-    const observed = source.replace(guard, (match) => `${match}\n\tdefer func() { recordSourceCombineWork(ctx, guard.Used(), ${snapshot}) }()`);
+    const observed = source.replace(
+      guard,
+      (match) =>
+        `${match}\n\tdefer func() { recordSourceCombineWork(ctx, guard.Used(), ${snapshot}) }()`
+    );
     const destination = join(temp, file);
     await writeFile(destination, observed);
     replacement.push([original, destination]);
   }
   await writeFile(overlay, JSON.stringify({ Replace: Object.fromEntries(replacement) }));
-  const observed = execFileSync('go', [
-    'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run',
-    '^TestPilotSourceCombine$', '-v', `./${internal}/packing`,
-  ], { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
+  const observed = execFileSync(
+    'go',
+    [
+      'test',
+      '-mod=readonly',
+      '-count=1',
+      `-overlay=${overlay}`,
+      '-run',
+      '^TestPilotSourceCombine$',
+      '-v',
+      `./${internal}/packing`,
+    ],
+    { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
+  );
   const prefix = 'TALA_SOURCE_COMBINE ';
-  const cases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-  const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-combine-subgraphs'], {
-    ...options, input: JSON.stringify(cases.map(({ input }) => input)),
-  }));
+  const cases = observed
+    .split('\n')
+    .flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
+  const actual = JSON.parse(
+    execFileSync(resolve(values.rust), ['--source-combine-subgraphs'], {
+      ...options,
+      input: JSON.stringify(cases.map(({ input }) => input)),
+    })
+  );
   assert.equal(cases.length, 137);
   assert.equal(actual.length, cases.length);
   for (const [index, { name, expected }] of cases.entries()) {
     assert.deepEqual(actual[index], expected, name);
   }
-  console.log(`${cases.length} source combine comparisons matched Go geometry, routes, ownership, work and cancellation.`);
+  console.log(
+    `${cases.length} source combine comparisons matched Go geometry, routes, ownership, work and cancellation.`
+  );
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

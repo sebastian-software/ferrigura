@@ -15,21 +15,34 @@ function replace(source, original, replacement) {
 const go = await observeSourceTest(checkout, {
   observer: 'trace-source-scoring-remaining-test.go.txt',
   packageName: 'placementcost',
-  testPattern: '^Test(ScoringAncestryMatchesIsDescendantOf|NodeEdgeLengthCanceledDuringEdgeScan|ScoringEntryPointsObserveCanceledDoneContext)$',
+  testPattern:
+    '^Test(ScoringAncestryMatchesIsDescendantOf|NodeEdgeLengthCanceledDuringEdgeScan|ScoringEntryPointsObserveCanceledDoneContext)$',
   sourceHooks: {
     'edge_length_inline_test.go'(source) {
-      return replace(source, 'chain, ok := appendScoringAncestry(nil, n)',
-        'chain, ok := appendScoringAncestry(nil, n)\n\t\t\tobserveScoringAncestry(trial, n, chain, nodes, ok)');
+      return replace(
+        source,
+        'chain, ok := appendScoringAncestry(nil, n)',
+        'chain, ok := appendScoringAncestry(nil, n)\n\t\t\tobserveScoringAncestry(trial, n, chain, nodes, ok)'
+      );
     },
     'poll_test.go'(source) {
-      return replace(source, 'requireCanceledAt(t, run(), "EdgeLength")',
-        'err := run()\n\t\t\trequireCanceledAt(t, err, "EdgeLength")\n\t\t\tobserveCanceledScoringEntry(name, err)');
+      return replace(
+        source,
+        'requireCanceledAt(t, run(), "EdgeLength")',
+        'err := run()\n\t\t\trequireCanceledAt(t, err, "EdgeLength")\n\t\t\tobserveCanceledScoringEntry(name, err)'
+      );
     },
     'test_helpers_test.go'(source) {
-      source = replace(source, 'type cancelAfterErrChecks struct {',
-        'type cancelAfterErrChecks struct {\n\tchecks int');
-      return replace(source, 'func (ctx *cancelAfterErrChecks) Err() error {',
-        'func (ctx *cancelAfterErrChecks) Err() error {\n\tctx.checks++');
+      source = replace(
+        source,
+        'type cancelAfterErrChecks struct {',
+        'type cancelAfterErrChecks struct {\n\tchecks int'
+      );
+      return replace(
+        source,
+        'func (ctx *cancelAfterErrChecks) Err() error {',
+        'func (ctx *cancelAfterErrChecks) Err() error {\n\tctx.checks++'
+      );
     },
     'edge_length_runtime_test.go'(source) {
       const before = 'func TestNodeEdgeLengthCanceledDuringEdgeScan(t *testing.T) {';
@@ -38,8 +51,17 @@ const go = await observeSourceTest(checkout, {
       assert(tests, before);
       const [caseBody, rest] = tests.split(after);
       assert(rest, after);
-      return prefix + before + replace(caseBody, 'requireCanceledAt(t, err, "EdgeLength")',
-        'requireCanceledAt(t, err, "EdgeLength")\n\tobserveScoringCancellation(err, ctx.checks)') + after + rest;
+      return (
+        prefix +
+        before +
+        replace(
+          caseBody,
+          'requireCanceledAt(t, err, "EdgeLength")',
+          'requireCanceledAt(t, err, "EdgeLength")\n\tobserveScoringCancellation(err, ctx.checks)'
+        ) +
+        after +
+        rest
+      );
     },
   },
 });
@@ -47,19 +69,26 @@ const rust = [
   'source_scoring_ancestry_matches_native_descendant_lookup',
   'source_node_edge_length_cancels_when_the_incidence_scan_begins',
   'source_scoring_entry_points_reject_preexisting_signal_cancellation',
-].flatMap((test) => execFileSync(
-  resolve(nativeTests),
-  [test, '--nocapture', '--test-threads=1'],
-  { encoding: 'utf8', timeout: 60_000, maxBuffer: 4_000_000 },
-).split('\n'));
+].flatMap((test) =>
+  execFileSync(resolve(nativeTests), [test, '--nocapture', '--test-threads=1'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    maxBuffer: 4_000_000,
+  }).split('\n')
+);
 
 function observations(lines, kind) {
   const prefix = `TALA_SOURCE_SCORING_${kind} `;
-  return lines.filter((line) => line.includes(prefix))
+  return lines
+    .filter((line) => line.includes(prefix))
     .map((line) => JSON.parse(line.slice(line.indexOf(prefix) + prefix.length)));
 }
 
-for (const [kind, count] of [['ANCESTRY', 3600], ['CANCEL', 1], ['CANCELED_ENTRY', 9]]) {
+for (const [kind, count] of [
+  ['ANCESTRY', 3600],
+  ['CANCEL', 1],
+  ['CANCELED_ENTRY', 9],
+]) {
   const expected = observations(go, kind);
   const actual = observations(rust, kind);
   if (kind === 'CANCELED_ENTRY') {
@@ -73,4 +102,6 @@ for (const [kind, count] of [['ANCESTRY', 3600], ['CANCEL', 1], ['CANCELED_ENTRY
     assert.deepEqual(actual[index], expected[index], `${kind} row ${index}`);
   }
 }
-console.log('Matched 46,800 ancestry checks, the exact fourth poll of the edge scan, and all nine canceled scoring entries against pinned Go.');
+console.log(
+  'Matched 46,800 ancestry checks, the exact fourth poll of the edge scan, and all nine canceled scoring entries against pinned Go.'
+);

@@ -114,8 +114,8 @@ fn optimizer_move_work_exhaustion_reverts_the_parent_mid_mutation() {
 #[test]
 fn optimizer_ancestry_hostile_depth_is_iterative() {
     let mut graph = arena(MAX_NODES, &[]);
-    for slot in 1..MAX_NODES {
-        graph.ordered_graph.nodes[slot].parent = Some(slot - 1);
+    for (slot, node) in graph.ordered_graph.nodes.iter_mut().enumerate().skip(1) {
+        node.parent = Some(slot - 1);
     }
     let mut work =
         OptimizationWorkGuard::new(Cancellation::None, "test", MAX_NODES as u64).unwrap();

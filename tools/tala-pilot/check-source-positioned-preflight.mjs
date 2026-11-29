@@ -11,13 +11,17 @@ const lines = await observeSourceTest(checkout, {
   testPattern: '^TestPilotSourcePositionedPreflight$',
 });
 const prefix = 'TALA_SOURCE_POSITIONED_PREFLIGHT ';
-const cases = lines.filter((value) => value.startsWith(prefix))
+const cases = lines
+  .filter((value) => value.startsWith(prefix))
   .map((value) => JSON.parse(value.slice(prefix.length)));
 assert.equal(cases.length, 40);
-const results = JSON.parse(execFileSync(resolve(rust), ['--source-positioned-preflight'], {
-  input: JSON.stringify(cases.map(({ input }) => input)),
-  encoding: 'utf8', timeout: 20_000,
-}));
+const results = JSON.parse(
+  execFileSync(resolve(rust), ['--source-positioned-preflight'], {
+    input: JSON.stringify(cases.map(({ input }) => input)),
+    encoding: 'utf8',
+    timeout: 20_000,
+  })
+);
 for (const [index, { name, expected }] of cases.entries()) {
   assert.deepEqual(results[index], expected, name);
 }

@@ -4,7 +4,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { adapterSignatureCases, verifyAdapterSignatures } from './check-rust-adapter-signatures.mjs';
+import {
+  adapterSignatureCases,
+  verifyAdapterSignatures,
+} from './check-rust-adapter-signatures.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -102,7 +105,7 @@ function sourceTest(match, map, pattern) {
   const mapping = map.get(id);
   map.delete(id);
   const benchmark = name.startsWith('Benchmark');
-  const rust = Array.isArray(mapping) ? mapping : mapping?.rust ?? [];
+  const rust = Array.isArray(mapping) ? mapping : (mapping?.rust ?? []);
   let rustCompileFail;
   let rustArchitecture;
   if (mapping !== undefined) {
@@ -110,16 +113,27 @@ function sourceTest(match, map, pattern) {
     if (!Array.isArray(mapping)) {
       assert(mapping && typeof mapping === 'object', `Invalid mapping for ${id}`);
       const fields = Object.keys(mapping);
-      assert(fields.length > 0 && fields.every((field) => ['rust', 'rustCompileFail', 'rustArchitecture'].includes(field)), id);
+      assert(
+        fields.length > 0 &&
+          fields.every((field) => ['rust', 'rustCompileFail', 'rustArchitecture'].includes(field)),
+        id
+      );
       for (const field of fields) {
         assert(Array.isArray(mapping[field]) && mapping[field].length > 0, id);
       }
       rustCompileFail = mapping.rustCompileFail;
       rustArchitecture = mapping.rustArchitecture;
-      if (rustCompileFail) assert(rustCompileFail.every((test) => adapterSignatureCases.includes(test)), id);
+      if (rustCompileFail)
+        assert(
+          rustCompileFail.every((test) => adapterSignatureCases.includes(test)),
+          id
+        );
       if (rustArchitecture) assert(rustArchitecture.every(isRustTestName), id);
     }
-    assert(Array.isArray(rust) && (rust.length > 0 || rustCompileFail || rustArchitecture), `No Rust evidence mapped for ${id}`);
+    assert(
+      Array.isArray(rust) && (rust.length > 0 || rustCompileFail || rustArchitecture),
+      `No Rust evidence mapped for ${id}`
+    );
     assert(rust.every(isRustTestName), id);
   }
   return {
@@ -165,7 +179,10 @@ function verifyMappedTests(tests) {
     for (const name of test.rustCompileFail ?? []) rustCompileFail.add(name);
     for (const name of test.rustArchitecture ?? []) rustArchitecture.add(name);
   }
-  assert(rust.size > 0 || rustCompileFail.size > 0 || rustArchitecture.size > 0, 'There is no mapped Rust evidence to verify.');
+  assert(
+    rust.size > 0 || rustCompileFail.size > 0 || rustArchitecture.size > 0,
+    'There is no mapped Rust evidence to verify.'
+  );
   for (const [directory, names] of packages) {
     const path = directory === '.' ? `./${scope}` : `./${scope}/${directory}`;
     const output = run(
@@ -196,7 +213,10 @@ function verifyMappedTests(tests) {
   if (rustCompileFail.size > 0) verifyAdapterSignatures(root, [...rustCompileFail]);
   if (rust.size > 0) verifyRustTests(['-p', 'ferrigura-tala', '--lib'], rust);
   if (rustArchitecture.size > 0) {
-    verifyRustTests(['--manifest-path', 'tools/tala-pilot/architecture/Cargo.toml'], rustArchitecture);
+    verifyRustTests(
+      ['--manifest-path', 'tools/tala-pilot/architecture/Cargo.toml'],
+      rustArchitecture
+    );
   }
 }
 

@@ -11,13 +11,20 @@ const observed = await observeSourceTest(checkout, {
   testPattern: '^TestPilotSourcePlacementTransaction$',
 });
 const prefix = 'TALA_SOURCE_PLACEMENT_TRANSACTION ';
-const captures = observed.filter((line) => line.startsWith(prefix))
+const captures = observed
+  .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
 assert.equal(captures.length, 73);
 for (const { name, expected, input } of captures) {
-  const actual = JSON.parse(execFileSync(resolve(rust), ['--source-placement-transaction'], {
-    input: JSON.stringify(input), encoding: 'utf8', timeout: 20_000,
-  }));
+  const actual = JSON.parse(
+    execFileSync(resolve(rust), ['--source-placement-transaction'], {
+      input: JSON.stringify(input),
+      encoding: 'utf8',
+      timeout: 20_000,
+    })
+  );
   assert.deepEqual(actual, expected, name);
 }
-console.log(`Matched ${captures.length} no-route placement transaction snapshots and work checkpoints.`);
+console.log(
+  `Matched ${captures.length} no-route placement transaction snapshots and work checkpoints.`
+);

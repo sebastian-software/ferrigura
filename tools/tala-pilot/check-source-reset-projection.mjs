@@ -15,18 +15,25 @@ function insert(source, uniqueMarker, observation) {
 const go = await observeSourceTest(checkout, {
   observer: 'trace-source-reset-projection-test.go.txt',
   packageName: 'grouping',
-  testPattern: '^TestResetClusters(PreservesLegacyEdgeCases|BulkFilterBranches|SingleEntryEdgeCases)$',
+  testPattern:
+    '^TestResetClusters(PreservesLegacyEdgeCases|BulkFilterBranches|SingleEntryEdgeCases)$',
   sourceHooks: {
     'lifecycle_reset_test.go'(source) {
-      source = insert(source,
+      source = insert(
+        source,
         '\tif !slices.Equal(graph.Nodes, []*layoutgraph.Node{ordinary, nil, keepNilCluster, survivor}) {',
-        '\tobserveResetProjection("present legacy objects", graph, []*layoutgraph.Node{ordinary, keepNilCluster, survivor, member, mismatchedMember, vesselA, vesselB, root, nested, nilChildren, emptyChildren}, []*layoutgraph.Node{root, nested, emptyChildren})');
-      source = insert(source,
+        '\tobserveResetProjection("present legacy objects", graph, []*layoutgraph.Node{ordinary, keepNilCluster, survivor, member, mismatchedMember, vesselA, vesselB, root, nested, nilChildren, emptyChildren}, []*layoutgraph.Node{root, nested, emptyChildren})'
+      );
+      source = insert(
+        source,
         '\t\tif !slices.Equal(graph.Nodes, []*layoutgraph.Node{ordinary, stale}) {',
-        '\t\tobserveResetProjection("one retired vessel", graph, []*layoutgraph.Node{ordinary, vessel, stale, root}, []*layoutgraph.Node{root})');
-      source = insert(source,
+        '\t\tobserveResetProjection("one retired vessel", graph, []*layoutgraph.Node{ordinary, vessel, stale, root}, []*layoutgraph.Node{root})'
+      );
+      source = insert(
+        source,
         '\t\tif !slices.Equal(graph.Nodes, []*layoutgraph.Node{stale}) || stale.Graph != graph || !stale.IsClusterVessel() {',
-        '\t\tobserveResetProjection("no entries", graph, []*layoutgraph.Node{stale}, nil)');
+        '\t\tobserveResetProjection("no entries", graph, []*layoutgraph.Node{stale}, nil)'
+      );
       const scenarios = [
         ['present legacy objects'],
         ['one retired vessel', 'ordinary, vessel, stale, root', 'root'],
@@ -56,14 +63,17 @@ const native = [
   'source_reset_clusters_without_entries_preserves_a_stale_marker',
   'source_reset_clusters_legacy_bulk_filter_branches',
   'source_reset_clusters_legacy_single_entry_edge_cases',
-].flatMap((test) => execFileSync(
-  resolve(nativeTests),
-  [test, '--nocapture', '--test-threads=1'],
-  { encoding: 'utf8', timeout: 60_000, maxBuffer: 1_000_000 },
-).split('\n'));
+].flatMap((test) =>
+  execFileSync(resolve(nativeTests), [test, '--nocapture', '--test-threads=1'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    maxBuffer: 1_000_000,
+  }).split('\n')
+);
 
 function observations(lines, prefix = 'TALA_SOURCE_RESET_PROJECTION ') {
-  return lines.filter((line) => line.includes(prefix))
+  return lines
+    .filter((line) => line.includes(prefix))
     .map((line) => JSON.parse(line.slice(line.indexOf(prefix) + prefix.length)));
 }
 
@@ -80,4 +90,6 @@ assert.deepEqual(observations(go, 'TALA_SOURCE_RESET_PREFLIGHT '), [
 const raw = observations(go, 'TALA_SOURCE_RESET_RAW ');
 assert.equal(raw.length, 4);
 assert.deepEqual(observations(native, 'TALA_SOURCE_RESET_RAW '), raw);
-console.log('Matched 3 ResetClusters projections, 4 complete raw cases and 5 Go structural preflight refusals.');
+console.log(
+  'Matched 3 ResetClusters projections, 4 complete raw cases and 5 Go structural preflight refusals.'
+);

@@ -719,7 +719,9 @@
     "layout_graph::source_views::cluster_lifecycle::relayout::tests::reset_clusters_matches_legacy_relayout_state"
   ],
   "internal/grouping/lifecycle_reset_test.go#TestResetClustersPreservesLegacyEdgeCases": {
-    "rust": ["layout_graph::source_views::cluster_lifecycle::tests::reset_projection::source_reset_clusters_matches_the_present_legacy_objects"],
+    "rust": [
+      "layout_graph::source_views::cluster_lifecycle::tests::reset_projection::source_reset_clusters_matches_the_present_legacy_objects"
+    ],
     "rustCompileFail": ["source_reset_cluster_presence", "source_container_child_presence"]
   },
   "internal/grouping/lifecycle_reset_test.go#TestResetClustersSingleEntryEdgeCases": [
@@ -1212,7 +1214,9 @@
     "layout_graph::source_views::snapshot::topology_backing_tests::topology_rollback_restores_initialized_group_tree_hub_and_uncle_backings"
   ],
   "internal/layoutgraph/atomicity_p1_test.go#TestEnginePreflightBoundsCapacityDepthCyclesAndNilRecords": {
-    "rust": ["layout_graph::source_views::preflight::bounds_tests::source_preflight_bounds_runtime_capacity_and_ownership"],
+    "rust": [
+      "layout_graph::source_views::preflight::bounds_tests::source_preflight_bounds_runtime_capacity_and_ownership"
+    ],
     "rustCompileFail": ["source_container_child_presence"]
   },
   "internal/layoutgraph/atomicity_p1_test.go#TestEnginePreflightFindsHiddenOversizedTopologyAndAllowsNilTreeRoot": [
@@ -2059,7 +2063,9 @@
     "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_panic_after_the_first_accepted_move_restores_stage_and_resumes"
   ],
   "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsPreservesContextAndGraphPreflightOrder": {
-    "rust": ["layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_preflight_handles_empty_graphs_and_checks_cancellation_before_graph_access"],
+    "rust": [
+      "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_preflight_handles_empty_graphs_and_checks_cancellation_before_graph_access"
+    ],
     "rustCompileFail": ["source_gap_preflight"]
   },
   "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsSuccessCommitsStage": [
@@ -3350,15 +3356,11 @@
     "layout_graph::source_views::route_stage::shortcut::tests::source_shortcut_leaves_labeled_and_curved_edges_and_external_owners_unchanged",
     "ovg_seed::flat_search::shortcut::tests::shortcut_preserves_all_label_owners_and_open_inventories"
   ],
-  "internal/routing/slingshot_test.go#TestFillPath": [
-    "ovg_seed::slingshot::tests::fill_path"
-  ],
+  "internal/routing/slingshot_test.go#TestFillPath": ["ovg_seed::slingshot::tests::fill_path"],
   "internal/routing/slingshot_test.go#TestPreferLaunchingVertically": [
     "ovg_seed::slingshot::tests::prefer_launching_vertically"
   ],
-  "internal/routing/slingshot_test.go#TestSlingshot": [
-    "ovg_seed::flat_search::tests::slingshot"
-  ],
+  "internal/routing/slingshot_test.go#TestSlingshot": ["ovg_seed::flat_search::tests::slingshot"],
   "internal/routing/stage_context_atomicity_test.go#TestCrosshatchCancellationAfterRouteMutationRollsBack": [
     "layout_graph::source_views::route_stage::crosshatch::tests::source_crosshatch_cancellation_after_route_mutation_restores_backing",
     "compound::crosshatch::tests::cancellation_after_the_first_staged_route_keeps_every_original_path"
@@ -3463,9 +3465,7 @@
   "internal/routing/tunnel_test.go#TestTunnelObscured": [
     "ovg_seed::tunnels::tests::tunnel_obscured"
   ],
-  "internal/routing/tunnel_test.go#TestTunnelSimple": [
-    "ovg_seed::tunnels::tests::tunnel_simple"
-  ],
+  "internal/routing/tunnel_test.go#TestTunnelSimple": ["ovg_seed::tunnels::tests::tunnel_simple"],
   "internal/routing/turns_test.go#TestIdealTurnAxesOwnsRouteTurnPolicy": [
     "ovg_seed::search::tests::ideal_turn_axes_owns_route_turn_policy"
   ],
@@ -3744,9 +3744,7 @@
   "result_test.go#TestRunSeedLeavesInputUnchanged": [
     "source_engine::authored_edges::positioned::layout::proof::seed_lifecycle::source_running_a_seed_leaves_its_input_unchanged"
   ],
-  "result_test.go#TestScoreCompare": [
-    "seed_selection::tests::score_compare"
-  ],
+  "result_test.go#TestScoreCompare": ["seed_selection::tests::score_compare"],
   "result_test.go#TestSeedMetadataValidationRejectsCanceledContext": [
     "seed_selection::completed::metadata::tests::seed_metadata_validation_rejects_canceled_context"
   ],

@@ -19,11 +19,16 @@ const go = await observeSourceTest(d2, {
 });
 const rust = execFileSync(
   resolve(tests),
-  ['source_position_snapshots_skip_missing_seeds_keep_first_order_and_restore_identity', '--nocapture'],
+  [
+    'source_position_snapshots_skip_missing_seeds_keep_first_order_and_restore_identity',
+    '--nocapture',
+  ],
   { encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000 }
 ).split('\n');
 const receipts = (lines) => lines.filter((line) => line.startsWith('FERRIGURA_POSITION_DEDUP '));
 const expected = receipts(go);
 assert.equal(expected.length, 300);
 assert.deepEqual(receipts(rust), expected);
-console.log('Matched all 300 original position snapshot cases, including missing seeds and repeated nodes.');
+console.log(
+  'Matched all 300 original position snapshot cases, including missing seeds and repeated nodes.'
+);

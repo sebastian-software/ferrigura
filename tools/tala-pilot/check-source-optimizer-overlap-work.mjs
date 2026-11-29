@@ -11,11 +11,13 @@ const go = await observeSourceTest(d2, {
   testPattern: '^TestOptimizerDoesOverlapMatchesStepped$',
   sourceHooks: {
     'optimizer_work_test.go': (source) => {
-      const measured = 'stepped, steppedErr := optimizerDoesOverlapStepped(node, point, exceptions, steppedGuard)';
+      const measured =
+        'stepped, steppedErr := optimizerDoesOverlapStepped(node, point, exceptions, steppedGuard)';
       assert.equal(source.split(measured).length, 2);
       return source.replace(
         measured,
-        measured + '\n\t\temitFerriguraOptimizerOverlap(trial, node, limit, fast, fastErr, fastGuard.Used())'
+        measured +
+          '\n\t\temitFerriguraOptimizerOverlap(trial, node, limit, fast, fastErr, fastGuard.Used())'
       );
     },
   },

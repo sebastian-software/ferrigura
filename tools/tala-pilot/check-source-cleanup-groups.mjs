@@ -9,7 +9,8 @@ assert(checkout && rust, 'Pass the pinned D2 checkout and the native probe.');
 const observed = await observeSourceTest(checkout, {
   observer: 'trace-source-cleanup-groups-test.go.txt',
   packageName: 'grouping',
-  testPattern: '^Test(PilotSourceCleanupGroups|PilotSourceSequenceDefiningEdges|SequenceCanBeRebuiltAfterCleanup)$',
+  testPattern:
+    '^Test(PilotSourceCleanupGroups|PilotSourceSequenceDefiningEdges|SequenceCanBeRebuiltAfterCleanup)$',
 });
 
 function compare(prefix, command) {
@@ -17,11 +18,13 @@ function compare(prefix, command) {
     .filter((line) => line.startsWith(prefix))
     .map((line) => JSON.parse(line.slice(prefix.length)));
   assert.equal(cases.length, 3);
-  const actual = JSON.parse(execFileSync(resolve(rust), [command], {
-    input: JSON.stringify(cases.map(({ input }) => input)),
-    encoding: 'utf8',
-    timeout: 20_000,
-  }));
+  const actual = JSON.parse(
+    execFileSync(resolve(rust), [command], {
+      input: JSON.stringify(cases.map(({ input }) => input)),
+      encoding: 'utf8',
+      timeout: 20_000,
+    })
+  );
   assert.equal(actual.length, cases.length);
   for (const [index, { name, expected }] of cases.entries()) {
     assert.deepEqual(actual[index], expected, name);

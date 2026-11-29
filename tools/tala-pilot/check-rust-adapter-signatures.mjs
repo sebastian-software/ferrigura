@@ -17,27 +17,42 @@ const cases = {
   board_context: {
     valid: ['current_board.continue_board(previous_board, Cancellation::None)'],
     invalid: [
-      ['current_board.continue_board(previous_board, None)', 'E0308',
-        /expected `Cancellation<'_>`, found `Option<_>`/],
-      ['current_board.continue_board(previous_board)', 'E0061',
-        /argument #2 of type `[^\n`]*Cancellation<'_>` is missing/],
+      [
+        'current_board.continue_board(previous_board, None)',
+        'E0308',
+        /expected `Cancellation<'_>`, found `Option<_>`/,
+      ],
+      [
+        'current_board.continue_board(previous_board)',
+        'E0061',
+        /argument #2 of type `[^\n`]*Cancellation<'_>` is missing/,
+      ],
     ],
   },
   layout_context: {
     valid: ['layout_with_options(graph, None, options, || false)'],
     invalid: [
-      ['layout_with_options(graph, None, options, None)', 'E0277',
-        /expected an? `Fn\(\)` closure, found `Option<_>`/],
+      [
+        'layout_with_options(graph, None, options, None)',
+        'E0277',
+        /expected an? `Fn\(\)` closure, found `Option<_>`/,
+      ],
       ['layout_with_options(graph, None, options)', 'E0061', /argument #4 is missing/],
     ],
   },
   route_context: {
     valid: ['route_edges(graph, positioned, requested, Cancellation::None)'],
     invalid: [
-      ['route_edges(graph, positioned, requested, None)', 'E0308',
-        /expected `Cancellation<'_>`, found `Option<_>`/],
-      ['route_edges(graph, positioned, requested)', 'E0061',
-        /argument #4 of type `[^\n`]*Cancellation<'_>` is missing/],
+      [
+        'route_edges(graph, positioned, requested, None)',
+        'E0308',
+        /expected `Cancellation<'_>`, found `Option<_>`/,
+      ],
+      [
+        'route_edges(graph, positioned, requested)',
+        'E0061',
+        /argument #4 of type `[^\n`]*Cancellation<'_>` is missing/,
+      ],
     ],
   },
   layout_graph: {
@@ -58,7 +73,10 @@ const cases = {
   },
 };
 
-export const adapterSignatureCases = Object.freeze([...Object.keys(cases), ...sourceSignatureCases]);
+export const adapterSignatureCases = Object.freeze([
+  ...Object.keys(cases),
+  ...sourceSignatureCases,
+]);
 
 const preamble = [
   'use ferrigura_tala::{layout, layout_with_options, route_edges, Edge, Graph, Options, PositionedLayout};',
@@ -68,7 +86,8 @@ const preamble = [
 ];
 
 export function verifyAdapterSignatures(root, names) {
-  for (const name of names) assert(adapterSignatureCases.includes(name), `Unknown adapter signature proof: ${name}`);
+  for (const name of names)
+    assert(adapterSignatureCases.includes(name), `Unknown adapter signature proof: ${name}`);
   const publicNames = names.filter((name) => Object.hasOwn(cases, name));
   const sourceNames = names.filter((name) => sourceSignatureCases.includes(name));
   assert(names.length > 0, 'Select at least one adapter signature proof.');
@@ -78,29 +97,61 @@ export function verifyAdapterSignatures(root, names) {
   const compilerVersion = execFileSync(compiler, ['-vV'], options);
   const host = /^host: (\S+)$/m.exec(compilerVersion)?.[1];
   assert(host, 'The Rust compiler must report its host target.');
-  const build = execFileSync('cargo', [
-    'check', '--locked', '-p', 'ferrigura-tala', '--lib', '--target', host, '--message-format=json',
-  ], options);
+  const build = execFileSync(
+    'cargo',
+    [
+      'check',
+      '--locked',
+      '-p',
+      'ferrigura-tala',
+      '--lib',
+      '--target',
+      host,
+      '--message-format=json',
+    ],
+    options
+  );
   const artifacts = jsonLines(build).filter((message) => message.reason === 'compiler-artifact');
-  const libraries = artifacts.filter((message) => message.target.name === 'ferrigura_tala')
+  const libraries = artifacts
+    .filter((message) => message.target.name === 'ferrigura_tala')
     .flatMap((message) => message.filenames)
     .filter((file) => file.endsWith('.rmeta'));
   assert.equal(libraries.length, 1, 'Expected metadata for the real ferrigura-tala library.');
   const [library] = libraries;
   // An explicit target splits host proc macros from target dependency metadata.
-  const dependencies = [...new Set(artifacts.flatMap(({ filenames }) => filenames.map(dirname)))]
-    .flatMap((directory) => ['-L', `dependency=${directory}`]);
+  const dependencies = [
+    ...new Set(artifacts.flatMap(({ filenames }) => filenames.map(dirname))),
+  ].flatMap((directory) => ['-L', `dependency=${directory}`]);
 
   const scratch = mkdtempSync(join(tmpdir(), 'tala-rust-adapter-signatures-'));
   try {
     const compile = (name, calls) => {
       const path = join(scratch, `${name}.rs`);
-      writeFileSync(path, [...preamble, ...calls.map((call) => `    let _ = ${call};`), '}', ''].join('\n'));
-      const result = spawnSync(compiler, [
-        '--edition', '2024', '--crate-type', 'lib', '--emit', 'metadata', '--error-format=json',
-        '--target', host, '--extern', `ferrigura_tala=${library}`, ...dependencies,
-        '--out-dir', scratch, path,
-      ], options);
+      writeFileSync(
+        path,
+        [...preamble, ...calls.map((call) => `    let _ = ${call};`), '}', ''].join('\n')
+      );
+      const result = spawnSync(
+        compiler,
+        [
+          '--edition',
+          '2024',
+          '--crate-type',
+          'lib',
+          '--emit',
+          'metadata',
+          '--error-format=json',
+          '--target',
+          host,
+          '--extern',
+          `ferrigura_tala=${library}`,
+          ...dependencies,
+          '--out-dir',
+          scratch,
+          path,
+        ],
+        options
+      );
       assert.ifError(result.error);
       assert.equal(result.signal, null, `Rust compiler was interrupted for ${name}`);
       return { path, ...result };
@@ -116,19 +167,47 @@ export function verifyAdapterSignatures(root, names) {
     for (const name of publicNames) {
       for (const [index, [call, code, reason]] of cases[name].invalid.entries()) {
         const negative = compile(`${name}_${index}`, [call]);
-        assert.equal(negative.status, 1, `Expected compiler rejection of ${call}:\n${negative.stderr}`);
+        assert.equal(
+          negative.status,
+          1,
+          `Expected compiler rejection of ${call}:\n${negative.stderr}`
+        );
         // rustc emits a final spanless summary in addition to the actual error.
-        const errors = jsonLines(negative.stderr)
-          .filter((message) => message.level === 'error' && (message.code || message.spans.length > 0));
-        assert.deepEqual(errors.map((message) => message.code?.code), [code], negative.stderr);
+        const errors = jsonLines(negative.stderr).filter(
+          (message) => message.level === 'error' && (message.code || message.spans.length > 0)
+        );
+        assert.deepEqual(
+          errors.map((message) => message.code?.code),
+          [code],
+          negative.stderr
+        );
         const [error] = errors;
-        assert(error.spans.some((span) => span.is_primary && span.file_name === negative.path
-          && span.line_start === preamble.length + 1), negative.stderr);
-        assert.match([error.message, ...error.spans.map((span) => span.label)].join('\n'), reason, negative.stderr);
+        assert(
+          error.spans.some(
+            (span) =>
+              span.is_primary &&
+              span.file_name === negative.path &&
+              span.line_start === preamble.length + 1
+          ),
+          negative.stderr
+        );
+        assert.match(
+          [error.message, ...error.spans.map((span) => span.label)].join('\n'),
+          reason,
+          negative.stderr
+        );
         count++;
       }
     }
-    const source = verifySourceSignatures(root, sourceNames, { scratch, compiler, host, artifacts, dependencies, options });
+    const source = verifySourceSignatures(root, sourceNames, {
+      scratch,
+      compiler,
+      host,
+      artifacts,
+      targetDependencies: dirname(library),
+      dependencies,
+      options,
+    });
     return { controls: controls.length + source.controls, rejections: count + source.rejections };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -136,7 +215,11 @@ export function verifyAdapterSignatures(root, names) {
 }
 
 function jsonLines(output) {
-  return output.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  return output
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
 }
 
 if (import.meta.main) {

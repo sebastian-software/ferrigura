@@ -15,10 +15,17 @@ const go = await observeSourceTest(d2, {
       const shift = 'gotPositions, gotChanges := run(shiftSubgraphs)';
       assert.equal(source.split(move).length, 2);
       assert.equal(source.split(shift).length, 2);
-      return source.replace(move,
-        move + '\n\t\t\temitFerriguraMoveBaseline(seed, includeSizes, got.moved, got.x, got.y, got.units, got.err)')
-        .replace(shift,
-          shift + '\n\t\t\t\temitFerriguraShiftBaseline(seed, isHorizontal, includeSizes, gotPositions, gotChanges)');
+      return source
+        .replace(
+          move,
+          move +
+            '\n\t\t\temitFerriguraMoveBaseline(seed, includeSizes, got.moved, got.x, got.y, got.units, got.err)'
+        )
+        .replace(
+          shift,
+          shift +
+            '\n\t\t\t\temitFerriguraShiftBaseline(seed, isHorizontal, includeSizes, gotPositions, gotChanges)'
+        );
     },
   },
 });
@@ -27,9 +34,12 @@ for (const [kind, test, total] of [
   ['SHIFT', 'original_compaction_group_shifts_preserve_order_and_fractional_positions', 480],
 ]) {
   const rust = execFileSync(resolve(tests), [test, '--nocapture'], {
-    encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000,
+    encoding: 'utf8',
+    timeout: 60_000,
+    maxBuffer: 16_000_000,
   }).split('\n');
-  const receipts = (lines) => lines.filter((line) => line.startsWith(`FERRIGURA_COMPACTION_BASELINE_${kind} `));
+  const receipts = (lines) =>
+    lines.filter((line) => line.startsWith(`FERRIGURA_COMPACTION_BASELINE_${kind} `));
   const expected = receipts(go);
   assert.equal(expected.length, total);
   const actual = receipts(rust);

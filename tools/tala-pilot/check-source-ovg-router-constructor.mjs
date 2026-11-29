@@ -12,13 +12,17 @@ const output = await observeSourceTest(checkout, {
     'ovg_edge_router_test.go': (source) => {
       const order = 'assert.Equal(t, tc.expectedEdgeOrder, router.edges)';
       assert.equal(source.split(order).length, 2);
-      return source.replace(order, order +
-        '\n\t\t\tobserveSourceRouterConstructor(t, router, existingRoutes, []geo.Point{*ovgNode1.Point, *ovgNode2.Point})');
+      return source.replace(
+        order,
+        order +
+          '\n\t\t\tobserveSourceRouterConstructor(t, router, existingRoutes, []geo.Point{*ovgNode1.Point, *ovgNode2.Point})'
+      );
     },
   },
 });
 const prefix = 'TALA_SOURCE_ROUTER_CONSTRUCTOR ';
-const rows = output.filter((line) => line.startsWith(prefix))
+const rows = output
+  .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
 assert.equal(rows.length, 3);
 for (const row of rows) {
@@ -27,12 +31,17 @@ for (const row of rows) {
   assert(row.original.every((route) => route.points.length === 1));
 }
 if (capture) {
-  await writeFile(resolve(capture), '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
+  await writeFile(
+    resolve(capture),
+    '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n'
+  );
 } else {
   const fixture = new URL(
     '../../crates/ferrigura-tala/src/layout_graph/source_views/route_stage/route_component/tests/router-constructor.json',
-    import.meta.url,
+    import.meta.url
   );
   assert.deepEqual(rows, JSON.parse(await readFile(fixture, 'utf8')));
 }
-console.log('Pinned Go built all three router flavors with the original singleton history paths and point occupancy.');
+console.log(
+  'Pinned Go built all three router flavors with the original singleton history paths and point occupancy.'
+);

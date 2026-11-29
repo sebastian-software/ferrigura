@@ -16,11 +16,7 @@
     "feature": "tala",
     "binarySha256": "18f42490e3381d6812d1295f510a5ee9f9a7a251c49d9e15fe9894d2bbb614e5",
     "seedPlan": {
-      "seeds": [
-        1,
-        2,
-        3
-      ],
+      "seeds": [1, 2, 3],
       "maxConcurrency": 4
     },
     "config": {

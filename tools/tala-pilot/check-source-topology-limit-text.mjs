@@ -12,7 +12,8 @@ const go = await observeSourceTest(d2, {
   sourceHooks: {
     'topology_limit_text_test.go': (source) => {
       const engine = 'err := validateEngineGraph(context.Background(), "test", build())';
-      const combine = 'if err := validateCombineNodeTopology(context.Background(), []*Graph{g}); err == nil || err.Error() != wantCombine {';
+      const combine =
+        'if err := validateCombineNodeTopology(context.Background(), []*Graph{g}); err == nil || err.Error() != wantCombine {';
       assert.equal(source.split(engine).length, 2);
       assert.equal(source.split(combine).length, 2);
       return source.replace(engine, engine + '\n\t\temitFerriguraTopologyLimit(run, err)').replace(

@@ -9,7 +9,9 @@ const modes = {
   normalization: ['internal/engine/pipeline.go', 'pipeline-overlay.go', traceNormalization],
   'ordinary-seeds': ['layout.go', 'ordinary-seeds-overlay.go', traceOrdinarySeeds],
   'first-edge-routing': [
-    'internal/engine/pipeline.go', 'first-edge-routing-overlay.go', traceFirstEdgeRouting,
+    'internal/engine/pipeline.go',
+    'first-edge-routing-overlay.go',
+    traceFirstEdgeRouting,
   ],
   'ovg-seed': ['internal/routing/ovg.go', 'ovg-overlay.go', traceOvgSeed],
   'compound-ovg-seed': ['internal/routing/ovg.go', 'compound-ovg-overlay.go', traceCompoundOvgSeed],
@@ -106,8 +108,14 @@ if (mode === 'sizeless-placement' || mode === 'compound-placement') {
 if (mode === 'first-edge-routing') {
   const coordinator = join(root, 'd2layouts/d2talalayout/internal/routing/coordinator.go');
   const traced = join(dest, 'first-edge-routing-selection-overlay.go');
-  const helpers = await readFile(new URL('trace-first-edge-routing-selection.go.txt', import.meta.url), 'utf8');
-  await writeFile(traced, traceFirstEdgeSelection(await readFile(coordinator, 'utf8')) + '\n' + helpers);
+  const helpers = await readFile(
+    new URL('trace-first-edge-routing-selection.go.txt', import.meta.url),
+    'utf8'
+  );
+  await writeFile(
+    traced,
+    traceFirstEdgeSelection(await readFile(coordinator, 'utf8')) + '\n' + helpers
+  );
   execFileSync('gofmt', ['-w', traced]);
   replace[coordinator] = traced;
 }
@@ -195,23 +203,36 @@ function replaceOnce(source, match, replacement) {
 
 function traceOrdinarySeeds(source) {
   const imports = '\t"context"\n';
-  const attempt = '\t\t\tattempt.err = fmt.Errorf("TALA seed layout failed due to an internal invariant")\n\t\t}\n';
+  const attempt =
+    '\t\t\tattempt.err = fmt.Errorf("TALA seed layout failed due to an internal invariant")\n\t\t}\n';
   const selected = '\tbest, err = considerPlacementAxes(workCtx, input, best)\n';
-  source = replaceOnce(source, imports, imports + '\t"encoding/json"\n\t"math"\n\t"os"\n\t"github.com/d2lang/d2/d2target"\n');
+  source = replaceOnce(
+    source,
+    imports,
+    imports + '\t"encoding/json"\n\t"math"\n\t"os"\n\t"github.com/d2lang/d2/d2target"\n'
+  );
   source = replaceOnce(source, attempt, attempt + '\t\ttraceOrdinaryAttempt(attempt)\n');
-  return replaceOnce(source, selected, '\ttraceOrdinaryWinner(workCtx, graph, best)\n\ttraceCompactTrial(workCtx, graph, input, best)\n' + selected);
+  return replaceOnce(
+    source,
+    selected,
+    '\ttraceOrdinaryWinner(workCtx, graph, best)\n\ttraceCompactTrial(workCtx, graph, input, best)\n' +
+      selected
+  );
 }
 
 function traceFirstEdgeRouting(source) {
   const imports = '\t"context"\n';
   const anchor = '\t\tif err := stage.run(p, ctx); err != nil {\n\t\t\treturn err\n\t\t}\n';
-  const hook = '\t\ttraceRoute := stageIndex == 21 && stage.name == "EdgeRouting" && os.Getenv("TALA_PILOT_FIRST_EDGE_ROUTING") == "1"\n';
+  const hook =
+    '\t\ttraceRoute := stageIndex == 21 && stage.name == "EdgeRouting" && os.Getenv("TALA_PILOT_FIRST_EDGE_ROUTING") == "1"\n';
   return replaceOnce(
     replaceOnce(source, imports, imports + '\t"math"\n\t"os"\n'),
     anchor,
-    hook + '\t\tif traceRoute { traceFirstEdgeRouting("before", p) }\n' +
-      anchor + '\t\tif traceRoute { traceFirstEdgeRouting("after", p) }\n' +
-      '\t\tif stage.name == os.Getenv("TALA_PILOT_ROUTING_THROUGH") { traceFirstEdgeRouting(stage.name, p) }\n',
+    hook +
+      '\t\tif traceRoute { traceFirstEdgeRouting("before", p) }\n' +
+      anchor +
+      '\t\tif traceRoute { traceFirstEdgeRouting("after", p) }\n' +
+      '\t\tif stage.name == os.Getenv("TALA_PILOT_ROUTING_THROUGH") { traceFirstEdgeRouting(stage.name, p) }\n'
   );
 }
 
@@ -223,10 +244,11 @@ function traceFirstEdgeSelection(source) {
     replaceOnce(
       replaceOnce(source, imports, imports + '\t"encoding/json"\n\t"os"\n'),
       finalize,
-      finalize + '\t\tif err == nil { traceFirstEdgeSelection(g, bestWork.flavor, &leastDistance, bestRoutes) }\n',
+      finalize +
+        '\t\tif err == nil { traceFirstEdgeSelection(g, bestWork.flavor, &leastDistance, bestRoutes) }\n'
     ),
     fallback,
-    fallback + '\ttraceFirstEdgeSelection(g, "", nil, treeFallback)\n',
+    fallback + '\ttraceFirstEdgeSelection(g, "", nil, treeFallback)\n'
   );
 }
 

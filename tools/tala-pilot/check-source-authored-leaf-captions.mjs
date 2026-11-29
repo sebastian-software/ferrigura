@@ -18,28 +18,41 @@ const output = await observeSourceTest(d2, {
       const overlap = 'if a.Overlaps(*b) {';
       const connections = 'for _, edge := range diagram.Connections {';
       const captions = 'for _, other := range captions {';
-      for (const statement of [overlap, connections, captions]) assert.equal(source.split(statement).length, 2);
-      return source.replace(overlap, `emitAuthoredLeafCaption(t, 0, 1, *a)
+      for (const statement of [overlap, connections, captions])
+        assert.equal(source.split(statement).length, 2);
+      return source
+        .replace(
+          overlap,
+          `emitAuthoredLeafCaption(t, 0, 1, *a)
         emitAuthoredLeafCaption(t, 2, 0, *b)
-        ${overlap}`)
+        ${overlap}`
+        )
         .replace(connections, 'for edgeSlot, edge := range diagram.Connections {')
-        .replace(captions, `emitAuthoredLeafCaption(t, edgeSlot, 0, *b)
-          ${captions}`);
+        .replace(
+          captions,
+          `emitAuthoredLeafCaption(t, edgeSlot, 0, *b)
+          ${captions}`
+        );
     },
     'large_routing_test.go': (source) => {
-      const statement = 'return d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}})';
+      const statement =
+        'return d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}})';
       assert.equal(source.split(statement).length, 2);
-      return source.replace(statement, `input := authoredHierarchyInput(g)
+      return source.replace(
+        statement,
+        `input := authoredHierarchyInput(g)
         if err := d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}}); err != nil {
           return err
         }
         emitAuthoredHierarchyLayout(t, g, seed, input)
-        return nil`);
+        return nil`
+      );
     },
   },
 });
 function packets(prefix) {
-  return output.filter((line) => line.startsWith(prefix))
+  return output
+    .filter((line) => line.startsWith(prefix))
     .map((line) => JSON.parse(line.slice(prefix.length)));
 }
 const rows = packets('TALA_AUTHORED_HIERARCHY ');
@@ -53,33 +66,63 @@ for (const row of rows) {
     if (direction) scope.direction = direction;
     else delete scope.direction;
   }
-  row.captions = labels.filter(({ name }) => name === row.name).map(({ name, ...caption }) => caption);
+  row.captions = labels
+    .filter(({ name }) => name === row.name)
+    .map(({ name, ...caption }) => caption);
 }
 for (const [name, count] of counts) {
   assert.equal(rows.filter((row) => row.name.split('/')[0] === name).length, count, name);
 }
 if (capture) {
-  await writeFile(resolve(capture), '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
+  await writeFile(
+    resolve(capture),
+    '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n'
+  );
 } else {
   const fixture = new URL(
     '../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/layout/leaf-captions.json',
-    import.meta.url,
+    import.meta.url
   );
   assert.deepEqual(rows, JSON.parse(await readFile(fixture, 'utf8')));
 }
-const actual = JSON.parse(execFileSync(resolve(native), ['--source-authored-layout'], {
-  encoding: 'utf8', timeout: 60_000, input: JSON.stringify(rows.map(({ scenario }) => scenario)),
-}));
+const actual = JSON.parse(
+  execFileSync(resolve(native), ['--source-authored-layout'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    input: JSON.stringify(rows.map(({ scenario }) => scenario)),
+  })
+);
 assert.equal(actual.length, rows.length);
 for (const [index, { name, boxes, routes, nodeLabels, edgeLabels }] of rows.entries()) {
   const { objects, edges, edgeLabelSizes } = actual[index];
-  assert.deepEqual(objects.map(({ topLeft, size }) => [...topLeft, ...size]), boxes, name);
-  assert.deepEqual(edges.map(({ points }) => points.map(({ x, y }) => [x, y])), routes, name);
-  assert.deepEqual(objects.map(({ labelPosition, iconPosition, labelSize }) => ({
-    labelPosition, iconPosition, labelSize,
-  })), nodeLabels, name);
-  assert.deepEqual(edges.map(({ isCurve, labelPosition, labelPercentage }, edge) => ({
-    isCurve, labelPosition, labelPercentage, labelSize: edgeLabelSizes[edge],
-  })), edgeLabels, name);
+  assert.deepEqual(
+    objects.map(({ topLeft, size }) => [...topLeft, ...size]),
+    boxes,
+    name
+  );
+  assert.deepEqual(
+    edges.map(({ points }) => points.map(({ x, y }) => [x, y])),
+    routes,
+    name
+  );
+  assert.deepEqual(
+    objects.map(({ labelPosition, iconPosition, labelSize }) => ({
+      labelPosition,
+      iconPosition,
+      labelSize,
+    })),
+    nodeLabels,
+    name
+  );
+  assert.deepEqual(
+    edges.map(({ isCurve, labelPosition, labelPercentage }, edge) => ({
+      isCurve,
+      labelPosition,
+      labelPercentage,
+      labelSize: edgeLabelSizes[edge],
+    })),
+    edgeLabels,
+    name
+  );
 }
 console.log(`${rows.length} authored tree leaf caption layouts match Go.`);

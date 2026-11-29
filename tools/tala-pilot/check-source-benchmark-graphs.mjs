@@ -16,13 +16,15 @@ assert.equal(files.length, 19);
 for (const filename of files) {
   const input = await readFile(join(fixtures, filename), 'utf8');
   const original = JSON.parse(input);
-  const result = JSON.parse(execFileSync(resolve(native), ['--source-pipeline-graph'], {
-    encoding: 'utf8',
-    // Preserve the original integer entity IDs as text on the wire.
-    input: `{"graph":${input},"seed":123,"stage_count":0}`,
-    timeout: 30_000,
-    maxBuffer: 16_000_000,
-  }));
+  const result = JSON.parse(
+    execFileSync(resolve(native), ['--source-pipeline-graph'], {
+      encoding: 'utf8',
+      // Preserve the original integer entity IDs as text on the wire.
+      input: `{"graph":${input},"seed":123,"stage_count":0}`,
+      timeout: 30_000,
+      maxBuffer: 16_000_000,
+    })
+  );
   for (const field of ['nodes', 'edges']) {
     assert.equal(result[field].length, (original[field] ?? []).length, `${filename}/${field}`);
   }

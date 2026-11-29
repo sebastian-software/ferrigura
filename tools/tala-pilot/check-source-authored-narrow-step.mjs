@@ -14,14 +14,18 @@ async function renderWitness(nativeShapes) {
     testPattern: `^${test}$`,
     sourceHooks: {
       'large_routing_test.go': (source) => {
-        const statement = 'return d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}})';
+        const statement =
+          'return d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}})';
         assert.equal(source.split(statement).length, 2);
-        return source.replace(statement, `input := authoredDecorationInput(g)
+        return source.replace(
+          statement,
+          `input := authoredDecorationInput(g)
           if err := d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}}); err != nil {
             return err
           }
           emitAuthoredHierarchyLayout(t, g, seed, input)
-          return nil`);
+          return nil`
+        );
       },
       'step_grouping_test.go': (source) => {
         const from = source.indexOf(`func ${test}(`);
@@ -33,16 +37,22 @@ async function renderWitness(nativeShapes) {
         if (nativeShapes) {
           for (const row of nativeShapes) {
             assert.match(row.id, /^[A-Z]$/);
-            for (const value of [...row.box, row.iconPosition ?? 0]) assert(Number.isSafeInteger(value));
+            for (const value of [...row.box, row.iconPosition ?? 0])
+              assert(Number.isSafeInteger(value));
           }
-          const exportNative = nativeShapes.map(({ id, box, iconPosition }) => {
-            const [x, y, width, height] = box;
-            const anchor = iconPosition === null ? '""' : `label.Position(${iconPosition}).String()`;
-            return `case "${id}":
+          const exportNative = nativeShapes
+            .map(({ id, box, iconPosition }) => {
+              const [x, y, width, height] = box;
+              const anchor =
+                iconPosition === null ? '""' : `label.Position(${iconPosition}).String()`;
+              return `case "${id}":
                 shape.Pos.X, shape.Pos.Y, shape.Width, shape.Height = ${x}, ${y}, ${width}, ${height}
                 shape.IconPosition = ${anchor}`;
-          }).join('\n');
-          testSource = testSource.replace(render, `for slot := range d.Shapes {
+            })
+            .join('\n');
+          testSource = testSource.replace(
+            render,
+            `for slot := range d.Shapes {
             shape := &d.Shapes[slot]
             switch shape.ID {
               ${exportNative}
@@ -50,14 +60,18 @@ async function renderWitness(nativeShapes) {
             }
           }
           d.Connections = d.Connections[:0]
-          ${render}`);
+          ${render}`
+          );
         }
         const condition = '\tif len(d.Shapes) != 2 || len(d.Connections) != 0';
         assert.equal(testSource.split(condition).length, 2);
-        testSource = testSource.replace(condition, `emitOrdinaryRouteMetric(t, treeCaptionPacket{
+        testSource = testSource.replace(
+          condition,
+          `emitOrdinaryRouteMetric(t, treeCaptionPacket{
           "shapes": d.Shapes, "svg": string(svg),
         })
-        ${condition}`);
+        ${condition}`
+        );
         let traced = source.slice(0, from) + testSource + source.slice(to);
         if (nativeShapes) {
           traced = traced.replace('import (', 'import (\n\t"github.com/d2lang/d2/lib/label"');
@@ -101,24 +115,40 @@ if (capture) {
 } else {
   const fixture = new URL(
     '../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/layout/narrow-step-export.json',
-    import.meta.url,
+    import.meta.url
   );
   assert.deepEqual(receipt, JSON.parse(await readFile(fixture, 'utf8')));
 }
-const [actual] = JSON.parse(execFileSync(resolve(native), ['--source-authored-layout'], {
-  encoding: 'utf8', timeout: 60_000, input: JSON.stringify([row.scenario]),
-}));
+const [actual] = JSON.parse(
+  execFileSync(resolve(native), ['--source-authored-layout'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    input: JSON.stringify([row.scenario]),
+  })
+);
 assert.equal(actual.edgeOrder, null);
 assert.deepEqual(actual.preservedObjects, [true, true]);
 assert.deepEqual(actual.preservedEdges, [false]);
-assert.deepEqual(actual.objects.map(({ topLeft, size }) => [...topLeft, ...size]), row.boxes);
-assert.deepEqual(actual.objects.map(({ labelPosition, iconPosition, labelSize }) => ({
-  labelPosition, iconPosition, labelSize,
-})), row.nodeLabels);
+assert.deepEqual(
+  actual.objects.map(({ topLeft, size }) => [...topLeft, ...size]),
+  row.boxes
+);
+assert.deepEqual(
+  actual.objects.map(({ labelPosition, iconPosition, labelSize }) => ({
+    labelPosition,
+    iconPosition,
+    labelSize,
+  })),
+  row.nodeLabels
+);
 const nativeShapes = actual.objects.map(({ topLeft, size, iconPosition }, slot) => ({
-  id: ids[slot], box: [...topLeft, ...size].map(Math.trunc), iconPosition,
+  id: ids[slot],
+  box: [...topLeft, ...size].map(Math.trunc),
+  iconPosition,
 }));
 const rerender = await renderWitness(nativeShapes);
 const rendered = one(rerender, 'TALA_AUTHORED_ORDINARY_METRIC ').metric;
 assert.deepEqual(rendered, stock);
-console.log(`Narrow native Step layout supplies the original D2 SVG byte-for-byte (icon ${imageBox.join(', ')}).`);
+console.log(
+  `Narrow native Step layout supplies the original D2 SVG byte-for-byte (icon ${imageBox.join(', ')}).`
+);

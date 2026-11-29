@@ -16,9 +16,12 @@ const output = await observeSourceTest(d2, {
   testPattern: `^(${tests.join('|')})$`,
   sourceHooks: {
     'large_routing_test.go': (source) => {
-      const statement = 'return d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}})';
+      const statement =
+        'return d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}})';
       assert.equal(source.split(statement).length, 2);
-      return source.replace(statement, `input := authoredHierarchyInput(g)
+      return source.replace(
+        statement,
+        `input := authoredHierarchyInput(g)
         objects := input["objects"].([]treeCaptionPacket)
         for slot, object := range g.Objects {
           if object.SQLTable != nil {
@@ -30,16 +33,19 @@ const output = await observeSourceTest(d2, {
           return err
         }
         emitAuthoredHierarchyLayout(t, g, seed, input)
-        return nil`);
+        return nil`
+      );
     },
   },
 });
 const prefix = 'TALA_AUTHORED_HIERARCHY ';
-const rows = output.filter((line) => line.startsWith(prefix))
+const rows = output
+  .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
-assert.deepEqual(rows.map(({ name }) => name.split('/')[0]), [
-  tests[0], tests[0], tests[1], tests[1], tests[2],
-]);
+assert.deepEqual(
+  rows.map(({ name }) => name.split('/')[0]),
+  [tests[0], tests[0], tests[1], tests[1], tests[2]]
+);
 const directions = { right: 'LR', left: 'RL', up: 'BT', down: 'TB' };
 for (const row of rows) {
   const { graph } = row.scenario.input;
@@ -50,27 +56,57 @@ for (const row of rows) {
   }
 }
 if (capture) {
-  await writeFile(resolve(capture), '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
+  await writeFile(
+    resolve(capture),
+    '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n'
+  );
 } else {
   const fixture = new URL(
     '../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/layout/disconnected-tables.json',
-    import.meta.url,
+    import.meta.url
   );
   assert.deepEqual(rows, JSON.parse(await readFile(fixture, 'utf8')));
 }
-const actual = JSON.parse(execFileSync(resolve(native), ['--source-authored-layout'], {
-  encoding: 'utf8', timeout: 60_000, input: JSON.stringify(rows.map(({ scenario }) => scenario)),
-}));
+const actual = JSON.parse(
+  execFileSync(resolve(native), ['--source-authored-layout'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    input: JSON.stringify(rows.map(({ scenario }) => scenario)),
+  })
+);
 assert.equal(actual.length, rows.length);
 for (const [index, { name, boxes, routes, nodeLabels, edgeLabels }] of rows.entries()) {
   const { objects, edges, edgeLabelSizes } = actual[index];
-  assert.deepEqual(objects.map(({ topLeft, size }) => [...topLeft, ...size]), boxes, name);
-  assert.deepEqual(edges.map(({ points }) => points.map(({ x, y }) => [x, y])), routes, name);
-  assert.deepEqual(objects.map(({ labelPosition, iconPosition, labelSize }) => ({
-    labelPosition, iconPosition, labelSize,
-  })), nodeLabels, name);
-  assert.deepEqual(edges.map(({ isCurve, labelPosition, labelPercentage }, edge) => ({
-    isCurve, labelPosition, labelPercentage, labelSize: edgeLabelSizes[edge],
-  })), edgeLabels, name);
+  assert.deepEqual(
+    objects.map(({ topLeft, size }) => [...topLeft, ...size]),
+    boxes,
+    name
+  );
+  assert.deepEqual(
+    edges.map(({ points }) => points.map(({ x, y }) => [x, y])),
+    routes,
+    name
+  );
+  assert.deepEqual(
+    objects.map(({ labelPosition, iconPosition, labelSize }) => ({
+      labelPosition,
+      iconPosition,
+      labelSize,
+    })),
+    nodeLabels,
+    name
+  );
+  assert.deepEqual(
+    edges.map(({ isCurve, labelPosition, labelPercentage }, edge) => ({
+      isCurve,
+      labelPosition,
+      labelPercentage,
+      labelSize: edgeLabelSizes[edge],
+    })),
+    edgeLabels,
+    name
+  );
 }
-console.log(`${rows.length} authored tree layouts with fixed neighbors and disconnected tables match Go.`);
+console.log(
+  `${rows.length} authored tree layouts with fixed neighbors and disconnected tables match Go.`
+);

@@ -10,22 +10,30 @@ const [checkout, nativeTests] = process.argv.slice(2);
 assert(checkout && nativeTests, 'Pass the pinned D2 checkout and the native test executable.');
 const prefix = 'TALA_SOURCE_LOOP_ROUTING ';
 const records = (lines) =>
-  lines.filter((line) => line.startsWith(prefix)).map((line) => JSON.parse(line.slice(prefix.length)));
-const cases = records(await observeSourceTest(checkout, {
-  observer: 'trace-source-loop-routing-test.go.txt',
-  packageName: 'routing',
-  testPattern: '^TestFerriguraSourceLoopRouting$',
-}));
+  lines
+    .filter((line) => line.startsWith(prefix))
+    .map((line) => JSON.parse(line.slice(prefix.length)));
+const cases = records(
+  await observeSourceTest(checkout, {
+    observer: 'trace-source-loop-routing-test.go.txt',
+    packageName: 'routing',
+    testPattern: '^TestFerriguraSourceLoopRouting$',
+  })
+);
 assert.equal(cases.length, 286);
 const temp = mkdtempSync(join(tmpdir(), 'tala-source-loop-routing-'));
 try {
   const input = join(temp, 'cases.json');
   writeFileSync(input, JSON.stringify(cases.map(({ input }) => input)));
-  const output = execFileSync(resolve(nativeTests), ['source_loop_routes_match_pinned_go', '--nocapture'], {
-    encoding: 'utf8',
-    env: { ...process.env, TALA_SOURCE_LOOP_ROUTING_INPUT: input },
-    maxBuffer: 16_000_000,
-  });
+  const output = execFileSync(
+    resolve(nativeTests),
+    ['source_loop_routes_match_pinned_go', '--nocapture'],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, TALA_SOURCE_LOOP_ROUTING_INPUT: input },
+      maxBuffer: 16_000_000,
+    }
+  );
   const actual = records(output.split('\n'));
   assert.equal(actual.length, cases.length);
   for (const [index, { name, expected }] of cases.entries()) {
@@ -36,4 +44,6 @@ try {
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
-console.log(`Matched ${cases.length} source loop-routing fixtures including paths, labels, order and OVG identity.`);
+console.log(
+  `Matched ${cases.length} source loop-routing fixtures including paths, labels, order and OVG identity.`
+);

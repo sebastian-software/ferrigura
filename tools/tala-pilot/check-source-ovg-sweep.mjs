@@ -11,7 +11,9 @@ const [checkout, nativeTests, mode] = process.argv.slice(2);
 assert(checkout && nativeTests, 'Pass the pinned D2 checkout and the Rust test executable.');
 const prefix = 'TALA_SOURCE_OVG_SWEEP ';
 const records = (lines) =>
-  lines.filter((line) => line.startsWith(prefix)).map((line) => JSON.parse(line.slice(prefix.length)));
+  lines
+    .filter((line) => line.startsWith(prefix))
+    .map((line) => JSON.parse(line.slice(prefix.length)));
 
 function captureNamedSweep(source) {
   const begin = source.indexOf('func TestOVGConnectNodesCountedMatchesStepped(');
@@ -31,7 +33,8 @@ function captureNamedSweep(source) {
   );
   const finish = named.lastIndexOf('\n\t}');
   assert(finish > 0);
-  named = named.slice(0, finish) +
+  named =
+    named.slice(0, finish) +
     '\n\t\tif len(ferriguraRuns) > 0 {\n\t\t\tferriguraSweepEmit(t, ferriguraSweepFixtureFrom(graph, base, ferriguraSweepTrialName(trial)), ferriguraRuns)\n\t\t}' +
     named.slice(finish);
   return source.slice(0, begin) + named + source.slice(end);
@@ -49,7 +52,9 @@ function summarize(actual, expected) {
         first: index < 0 ? null : [index, observed[index], value[index]],
       };
     } else if (field === 'horizontal' || field === 'vertical') {
-      const key = Object.keys(value).find((item) => !isDeepStrictEqual(value[item], observed[item]));
+      const key = Object.keys(value).find(
+        (item) => !isDeepStrictEqual(value[item], observed[item])
+      );
       summary[field] = {
         count: [Object.keys(observed).length, Object.keys(value).length],
         first: key === undefined ? null : [key, observed[key]?.slice(0, 8), value[key].slice(0, 8)],
@@ -70,11 +75,15 @@ let compared = 0;
 try {
   function compare(cases) {
     writeFileSync(examples, JSON.stringify(cases.map(({ input }) => input)));
-    const output = execFileSync(resolve(nativeTests), ['source_ovg_connection_sweep_matches_pinned_go', '--nocapture'], {
-      encoding: 'utf8',
-      env: { ...process.env, TALA_SOURCE_OVG_SWEEP_INPUTS: examples },
-      maxBuffer: 16_000_000,
-    });
+    const output = execFileSync(
+      resolve(nativeTests),
+      ['source_ovg_connection_sweep_matches_pinned_go', '--nocapture'],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, TALA_SOURCE_OVG_SWEEP_INPUTS: examples },
+        maxBuffer: 16_000_000,
+      }
+    );
     const actual = records(output.split('\n'));
     assert.equal(actual.length, cases.length);
     for (const [index, { name, expected }] of cases.entries()) {
@@ -87,11 +96,13 @@ try {
     }
   }
 
-  const direct = records(await observeSourceTest(checkout, {
-    observer,
-    packageName,
-    testPattern: '^TestFerriguraSourceOvgConnectionSweep$',
-  }));
+  const direct = records(
+    await observeSourceTest(checkout, {
+      observer,
+      packageName,
+      testPattern: '^TestFerriguraSourceOvgConnectionSweep$',
+    })
+  );
   assert.equal(direct.length, 6);
   compare(direct);
   if (mode !== 'direct') {
@@ -99,12 +110,14 @@ try {
     for (let from = 0; from < 120; from += 12) {
       process.env.FERRIGURA_OVG_SWEEP_FROM = String(from);
       process.env.FERRIGURA_OVG_SWEEP_TO = String(from + 12);
-      const cases = records(await observeSourceTest(checkout, {
-        observer,
-        packageName,
-        testPattern: '^TestOVGConnectNodesCountedMatchesStepped$',
-        sourceHooks: { 'ovg_fastpath_test.go': captureNamedSweep },
-      }));
+      const cases = records(
+        await observeSourceTest(checkout, {
+          observer,
+          packageName,
+          testPattern: '^TestOVGConnectNodesCountedMatchesStepped$',
+          sourceHooks: { 'ovg_fastpath_test.go': captureNamedSweep },
+        })
+      );
       compare(cases);
       fixtures += cases.length;
     }
@@ -114,5 +127,11 @@ try {
   rmSync(temp, { recursive: true, force: true });
 }
 for (const mismatch of mismatches.slice(0, 15)) console.error(JSON.stringify(mismatch));
-assert.equal(mismatches.length, 0, `${mismatches.length} / ${compared} connection sweeps differ from pinned Go.`);
-console.log(`Matched ${compared} source OVG connection sweeps, including order, exact distances and limits.`);
+assert.equal(
+  mismatches.length,
+  0,
+  `${mismatches.length} / ${compared} connection sweeps differ from pinned Go.`
+);
+console.log(
+  `Matched ${compared} source OVG connection sweeps, including order, exact distances and limits.`
+);

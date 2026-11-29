@@ -13,16 +13,22 @@ const lines = await observeSourceTest(d2, {
       assert.equal(source.split('checkOverlap(').length - 1, 6);
       assert.equal(source.split('checkContainers(').length - 1, 10);
       assert.equal(source.split('checkContainersSizes(').length - 1, 3);
-      return source.replaceAll('checkOverlap(', 'observeEngineOverlap(t, ')
+      return source
+        .replaceAll('checkOverlap(', 'observeEngineOverlap(t, ')
         .replaceAll('checkContainers(', 'observeEngineContainers(t, ')
         .replaceAll('checkContainersSizes(', 'observeEngineContainerSizes(t, ');
     },
   },
 });
 const prefix = 'TALA_SOURCE_ENGINE_GRAPH_CHECK ';
-const rows = lines.filter((line) => line.startsWith(prefix)).map((line) => JSON.parse(line.slice(prefix.length)));
+const rows = lines
+  .filter((line) => line.startsWith(prefix))
+  .map((line) => JSON.parse(line.slice(prefix.length)));
 assert.equal(rows.length, 19);
-const pinned = new URL('../../crates/ferrigura-tala/src/layout_graph/source_views/testdata/engine-graph-checks.json', import.meta.url);
+const pinned = new URL(
+  '../../crates/ferrigura-tala/src/layout_graph/source_views/testdata/engine-graph-checks.json',
+  import.meta.url
+);
 if (mode === '--write') {
   await writeFile(pinned, `[\n${rows.map((row) => JSON.stringify(row)).join(',\n')}\n]\n`);
 } else {

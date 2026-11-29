@@ -18,9 +18,17 @@ const source = await observeSourceTest(checkout, {
 					_ = Place(ctx, g, seed)
 				}`;
       for (const anchor of [rounds, release, placement]) assert.equal(code.split(anchor).length, 2);
-      return code.replace(rounds, 'for round := range 5 {')
-        .replace(release, 'tables, slots := ' + release + '\n\t\t\tobserveScoreTableRetained(size, round, tables, slots)')
-        .replace(placement, `status, geometry := "prepare", ""
+      return code
+        .replace(rounds, 'for round := range 5 {')
+        .replace(
+          release,
+          'tables, slots := ' +
+            release +
+            '\n\t\t\tobserveScoreTableRetained(size, round, tables, slots)'
+        )
+        .replace(
+          placement,
+          `status, geometry := "prepare", ""
 				if err := prepareForPlacement(ctx, g, seed); err == nil {
 					status = "ok"
 					if err := Place(ctx, g, seed); err != nil {
@@ -28,23 +36,31 @@ const source = await observeSourceTest(checkout, {
 					}
 					geometry = placedGeometry(g)
 				}
-				observeScoreTablePlacement(seed, status, geometry)`);
+				observeScoreTablePlacement(seed, status, geometry)`
+        );
     },
   },
 });
-const native = execFileSync(resolve(nativeTests), [
-  'source_score_table_cache_', '--nocapture', '--test-threads=1',
-], { encoding: 'utf8', timeout: 120_000 }).split('\n');
-const receipts = (lines, prefix) => lines.flatMap((line) => {
-  const at = line.indexOf(prefix);
-  return at < 0 ? [] : [line.slice(at + prefix.length)];
-});
+const native = execFileSync(
+  resolve(nativeTests),
+  ['source_score_table_cache_', '--nocapture', '--test-threads=1'],
+  { encoding: 'utf8', timeout: 120_000 }
+).split('\n');
+const receipts = (lines, prefix) =>
+  lines.flatMap((line) => {
+    const at = line.indexOf(prefix);
+    return at < 0 ? [] : [line.slice(at + prefix.length)];
+  });
 const sourceBounds = receipts(source, 'FERRIGURA_SCORE_TABLE_BOUNDS ');
 assert.equal(sourceBounds.length, 50);
 assert.deepEqual(receipts(native, 'FERRIGURA_SCORE_TABLE_BOUNDS '), sourceBounds);
-const placements = (lines) => receipts(lines, 'FERRIGURA_SCORE_TABLE_PLACEMENT ')
-  .map((line) => JSON.parse(line)).sort((a, b) => a.seed - b.seed);
+const placements = (lines) =>
+  receipts(lines, 'FERRIGURA_SCORE_TABLE_PLACEMENT ')
+    .map((line) => JSON.parse(line))
+    .sort((a, b) => a.seed - b.seed);
 const sourcePlacements = placements(source);
 assert.equal(sourcePlacements.length, 12);
 assert.deepEqual(placements(native), sourcePlacements);
-console.log('Matched 50 original score-table release decisions and exact geometry of 12 concurrent placements.');
+console.log(
+  'Matched 50 original score-table release decisions and exact geometry of 12 concurrent placements.'
+);

@@ -19,25 +19,45 @@ try {
   const probe = join(scratch, 'probe.go');
   const overlay = join(scratch, 'overlay.json');
   await copyFile(new URL('trace-source-cluster-discovery.go.txt', import.meta.url), probe);
-  await writeFile(overlay, JSON.stringify({
-    Replace: { [join(source, pkg, 'pilot_cluster_discovery_test.go')]: probe },
-  }));
-  const reference = execFileSync('go', [
-    'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run',
-    '^(TestPilotSourceClusterDiscovery|TestClusterOverlap)$', '-v', `./${pkg}`,
-  ], { ...options, cwd: source, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
+  await writeFile(
+    overlay,
+    JSON.stringify({
+      Replace: { [join(source, pkg, 'pilot_cluster_discovery_test.go')]: probe },
+    })
+  );
+  const reference = execFileSync(
+    'go',
+    [
+      'test',
+      '-mod=readonly',
+      '-count=1',
+      `-overlay=${overlay}`,
+      '-run',
+      '^(TestPilotSourceClusterDiscovery|TestClusterOverlap)$',
+      '-v',
+      `./${pkg}`,
+    ],
+    { ...options, cwd: source, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
+  );
   const prefix = 'TALA_SOURCE_CLUSTER_DISCOVERY ';
-  const expected = reference.split('\n').filter((line) => line.startsWith(prefix))
+  const expected = reference
+    .split('\n')
+    .filter((line) => line.startsWith(prefix))
     .map((line) => JSON.parse(line.slice(prefix.length)));
   assert.equal(expected.length, 110);
-  const results = JSON.parse(execFileSync(rust, ['--source-cluster-discovery'], {
-    ...options, input: JSON.stringify(expected.map(({ input }) => input)),
-  }));
+  const results = JSON.parse(
+    execFileSync(rust, ['--source-cluster-discovery'], {
+      ...options,
+      input: JSON.stringify(expected.map(({ input }) => input)),
+    })
+  );
   assert.equal(results.length, expected.length);
   for (const [index, { name, expected: capture }] of expected.entries()) {
     assert.deepEqual(results[index], capture, name);
   }
-  console.log(`Matched ${results.length} live source cluster indexes and guarded work totals, including accepted formation and six AddClusters runs.`);
+  console.log(
+    `Matched ${results.length} live source cluster indexes and guarded work totals, including accepted formation and six AddClusters runs.`
+  );
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }
@@ -45,7 +65,8 @@ try {
 const atomicity = await observeSourceTest(source, {
   observer: 'trace-source-add-clusters-atomicity-test.go.txt',
   packageName: 'grouping',
-  testPattern: '^(TestPilotAddClustersLateAtomicity|TestAddClustersCancellationAfterMutationRestoresExactWholeStageState|TestAddClustersPanicAfterMutationRestoresExactWholeStageState)$',
+  testPattern:
+    '^(TestPilotAddClustersLateAtomicity|TestAddClustersCancellationAfterMutationRestoresExactWholeStageState|TestAddClustersPanicAfterMutationRestoresExactWholeStageState)$',
 });
 assert.deepEqual(
   atomicity.filter((line) => line.startsWith('TALA_SOURCE_ADD_CLUSTERS_ATOMICITY ')),
@@ -53,12 +74,15 @@ assert.deepEqual(
     (panic) => `TALA_SOURCE_ADD_CLUSTERS_ATOMICITY panic=${panic} polls=27 next=8674665223082153551`
   )
 );
-console.log('Go and native tests observe both AddClusters rollback outcomes at poll 27 after one vessel draw.');
+console.log(
+  'Go and native tests observe both AddClusters rollback outcomes at poll 27 after one vessel draw.'
+);
 
 const sharedJoin = await observeSourceTest(source, {
   observer: 'trace-source-shared-position-join-test.go.txt',
   packageName: 'grouping',
-  testPattern: '^(TestPilotSharedClusterJoin|TestJoinDistancedClustersRestoresSharedPositionAliases)$',
+  testPattern:
+    '^(TestPilotSharedClusterJoin|TestJoinDistancedClustersRestoresSharedPositionAliases)$',
 });
 assert.deepEqual(
   sharedJoin.filter((line) => line.startsWith('TALA_JOIN_SHARED_')),
@@ -67,4 +91,6 @@ assert.deepEqual(
     'TALA_JOIN_SHARED_FINAL left=0,0 right=1000,0 child=0,0 same=true',
   ]
 );
-console.log('Pinned Go matches the native shared-position join mutation and rollback observations.');
+console.log(
+  'Pinned Go matches the native shared-position join mutation and rollback observations.'
+);

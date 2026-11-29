@@ -67,12 +67,17 @@ try {
   assert.equal(outcome('unplaced-content').failed, true);
   assert.equal(outcome('unplaced-excluded-narrow-child').failed, false);
   assert.equal(outcome('unplaced-excluded-wide-child').failed, true);
-  assert.deepEqual(outcome('fixed-origin').regularBounds, outcome('body-edges-round').regularBounds);
+  assert.deepEqual(
+    outcome('fixed-origin').regularBounds,
+    outcome('body-edges-round').regularBounds
+  );
   assert.notDeepEqual(
     outcome('fixed-origin').bounds.slice(0, 2),
     outcome('fixed-origin').regularBounds.slice(0, 2)
   );
-  console.log(`${cases.length} source fit, inside placement, and nested synchronization comparisons matched Go at exact float bits.`);
+  console.log(
+    `${cases.length} source fit, inside placement, and nested synchronization comparisons matched Go at exact float bits.`
+  );
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

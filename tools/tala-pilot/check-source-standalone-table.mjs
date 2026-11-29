@@ -26,30 +26,54 @@ function afterStatements(source, test, statement, observations) {
   }
   return source.slice(0, start) + body + source.slice(end);
 }
-const expected = rows(await observeSourceTest(checkout, {
-  observer: 'trace-source-standalone-table-test.go.txt',
-  packageName: 'routing',
-  testPattern: '^TestRouteEdges(KeepsSelectedTableEdgeOnRowPorts|CancellationRestoresTentativeTableRoute|TableWorkLimitIsExactAndAtomic)$',
-  sourceHooks: {
-    'standalone_table_ports_test.go': (source) => {
-      let body = afterStatements(source, 'TestRouteEdgesKeepsSelectedTableEdgeOnRowPorts', '\tassertRoute()\n', [
-        '\tobserveStandaloneTable(t, "initial", graph, nil)\n',
-        '\tobserveStandaloneTable(t, "repeat", graph, nil)\n',
-      ]);
-      body = afterStatements(body, 'TestRouteEdgesCancellationRestoresTentativeTableRoute',
-        '\tsnapshot.assertRestored(t)\n', ['\tobserveStandaloneTable(t, "cancelled", graph, nil)\n']);
-      return afterStatements(body, 'TestRouteEdgesTableWorkLimitIsExactAndAtomic',
-        '\t}\n\twantFrom, wantTo, hasFrom, hasTo, _ := edge.FacingTablePortValues(nil, nil)\n',
-        ['\tobserveStandaloneTable(t, "exact-limit", graph, &high)\n']);
+const expected = rows(
+  await observeSourceTest(checkout, {
+    observer: 'trace-source-standalone-table-test.go.txt',
+    packageName: 'routing',
+    testPattern:
+      '^TestRouteEdges(KeepsSelectedTableEdgeOnRowPorts|CancellationRestoresTentativeTableRoute|TableWorkLimitIsExactAndAtomic)$',
+    sourceHooks: {
+      'standalone_table_ports_test.go': (source) => {
+        let body = afterStatements(
+          source,
+          'TestRouteEdgesKeepsSelectedTableEdgeOnRowPorts',
+          '\tassertRoute()\n',
+          [
+            '\tobserveStandaloneTable(t, "initial", graph, nil)\n',
+            '\tobserveStandaloneTable(t, "repeat", graph, nil)\n',
+          ]
+        );
+        body = afterStatements(
+          body,
+          'TestRouteEdgesCancellationRestoresTentativeTableRoute',
+          '\tsnapshot.assertRestored(t)\n',
+          ['\tobserveStandaloneTable(t, "cancelled", graph, nil)\n']
+        );
+        return afterStatements(
+          body,
+          'TestRouteEdgesTableWorkLimitIsExactAndAtomic',
+          '\t}\n\twantFrom, wantTo, hasFrom, hasTo, _ := edge.FacingTablePortValues(nil, nil)\n',
+          ['\tobserveStandaloneTable(t, "exact-limit", graph, &high)\n']
+        );
+      },
     },
-  },
-}));
-const output = execFileSync(resolve(native), ['positioned_coordinator::tests::table', '--nocapture'], {
-  encoding: 'utf8',
-  env: { ...process.env, TALA_SOURCE_STANDALONE_TABLE: '1' },
-});
+  })
+);
+const output = execFileSync(
+  resolve(native),
+  ['positioned_coordinator::tests::table', '--nocapture'],
+  {
+    encoding: 'utf8',
+    env: { ...process.env, TALA_SOURCE_STANDALONE_TABLE: '1' },
+  }
+);
 const actual = new Map(rows(output.split('\n')).map((row) => [row.name, row]));
-assert.deepEqual(expected.map(({ name }) => name), ['initial', 'repeat', 'cancelled', 'exact-limit']);
+assert.deepEqual(
+  expected.map(({ name }) => name),
+  ['initial', 'repeat', 'cancelled', 'exact-limit']
+);
 assert.equal(actual.size, expected.length);
 for (const row of expected) assert.deepEqual(actual.get(row.name), row, row.name);
-console.log(`Matched ${actual.size} pinned Go standalone SQL route results and the exact work limit.`);
+console.log(
+  `Matched ${actual.size} pinned Go standalone SQL route results and the exact work limit.`
+);

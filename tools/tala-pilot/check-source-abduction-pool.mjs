@@ -7,10 +7,11 @@ import { observeSourceTest } from './source-go-observation.mjs';
 const [checkout, nativeTests] = process.argv.slice(2);
 assert(checkout && nativeTests, 'Pass the pinned D2 checkout and native test executable.');
 const prefix = 'TALA_SOURCE_ABDUCTION_POOL ';
-const receipts = (lines) => lines.flatMap((line) => {
-  const offset = line.indexOf(prefix);
-  return offset < 0 ? [] : [line.slice(offset + prefix.length)];
-});
+const receipts = (lines) =>
+  lines.flatMap((line) => {
+    const offset = line.indexOf(prefix);
+    return offset < 0 ? [] : [line.slice(offset + prefix.length)];
+  });
 const source = await observeSourceTest(checkout, {
   observer: 'trace-source-abduction-pool-test.go.txt',
   packageName: 'placement',
@@ -18,8 +19,14 @@ const source = await observeSourceTest(checkout, {
   sourceHooks: {
     'pool_bounds_test.go': (code) => {
       const anchors = [
-        ['returnEdgeAbductionBools(scratch)', 'pilotAbductionPoolRequest(len(scratch.values))\n\treturnEdgeAbductionBools(scratch)'],
-        ['if edgeAbductionBoolScratchPool.Get() == scratch {', 'found := edgeAbductionBoolScratchPool.Get() == scratch\n\t\tpilotAbductionPoolRetained(found)\n\t\tif found {'],
+        [
+          'returnEdgeAbductionBools(scratch)',
+          'pilotAbductionPoolRequest(len(scratch.values))\n\treturnEdgeAbductionBools(scratch)',
+        ],
+        [
+          'if edgeAbductionBoolScratchPool.Get() == scratch {',
+          'found := edgeAbductionBoolScratchPool.Get() == scratch\n\t\tpilotAbductionPoolRetained(found)\n\t\tif found {',
+        ],
       ];
       for (const [anchor, replacement] of anchors) {
         assert.equal(code.split(anchor).length, 2, anchor);
@@ -35,7 +42,8 @@ const native = [
   'source_optimizer_clears_reused_abduction_flags_after_success_and_budget_failure',
 ].flatMap((test) => {
   const output = execFileSync(resolve(nativeTests), [test, '--nocapture'], {
-    encoding: 'utf8', timeout: 60_000,
+    encoding: 'utf8',
+    timeout: 60_000,
   });
   assert.match(output, /test result: ok\. 1 passed;/);
   return receipts(output.split('\n'));
@@ -44,5 +52,8 @@ const expected = receipts(source);
 assert.equal(expected.length, 8);
 const isAdjacency = (record) => record.startsWith('adjacent ');
 assert.deepEqual(native.filter(isAdjacency), expected.filter(isAdjacency));
-assert.deepEqual(native.filter((row) => !isAdjacency(row)), expected.filter((row) => !isAdjacency(row)));
+assert.deepEqual(
+  native.filter((row) => !isAdjacency(row)),
+  expected.filter((row) => !isAdjacency(row))
+);
 console.log('Matched Go and Rust on the oversized abduction buffer and reused adjacency flags.');

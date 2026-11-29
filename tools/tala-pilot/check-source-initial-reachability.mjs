@@ -15,17 +15,22 @@ const go = await observeSourceTest(d2, {
       const restored = 'for node, position := range positions {';
       assert.equal(source.split(poll).length, 2);
       assert.equal(source.split(restored).length, 2);
-      return source.replace(poll, `err := probe.Err()
+      return source
+        .replace(
+          poll,
+          `err := probe.Err()
 		if err != nil {
 			emitFerriguraInitialReachability(ctx.node)
 		}
-		return err`).replace(
-        restored,
-        `for _, node := range g.Nodes {
+		return err`
+        )
+        .replace(
+          restored,
+          `for _, node := range g.Nodes {
 		emitFerriguraInitialReachability(node)
 	}
 	${restored}`
-      );
+        );
     },
   },
 });
@@ -34,7 +39,8 @@ const rust = execFileSync(
   ['source_initialization_cancels_during_second_component_and_keeps_positions', '--nocapture'],
   { encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000 }
 ).split('\n');
-const receipts = (lines) => lines.filter((line) => line.startsWith('FERRIGURA_INITIALIZATION_REACHABILITY '));
+const receipts = (lines) =>
+  lines.filter((line) => line.startsWith('FERRIGURA_INITIALIZATION_REACHABILITY '));
 const expected = receipts(go);
 assert.equal(expected.length, 134);
 assert.deepEqual(receipts(rust), expected);

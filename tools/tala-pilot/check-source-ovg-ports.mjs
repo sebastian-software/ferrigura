@@ -16,11 +16,13 @@ const cases = observed
   .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
 assert.equal(cases.length, 111);
-const actual = JSON.parse(execFileSync(resolve(rust), ['--source-ovg-ports'], {
-  input: JSON.stringify(cases.map(({ input }) => input)),
-  encoding: 'utf8',
-  timeout: 20_000,
-}));
+const actual = JSON.parse(
+  execFileSync(resolve(rust), ['--source-ovg-ports'], {
+    input: JSON.stringify(cases.map(({ input }) => input)),
+    encoding: 'utf8',
+    timeout: 20_000,
+  })
+);
 assert.equal(actual.length, cases.length);
 for (const [index, { name, expected }] of cases.entries()) {
   assert.deepEqual(actual[index], expected, name);

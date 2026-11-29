@@ -13,12 +13,15 @@ const go = await observeSourceTest(d2, {
     'sort_exact_test.go': (source) => {
       const measured = '\t\tsortSliceExact(got, less)';
       assert.equal(source.split(measured).length, 2);
-      return source.replace(measured, `${measured}
+      return source.replace(
+        measured,
+        `${measured}
 		order := make([]int, len(want))
 		for i, item := range want {
 			order[i] = item.id
 		}
-		emitFerriguraSliceSort(trial, order)`);
+		emitFerriguraSliceSort(trial, order)`
+      );
     },
   },
 });

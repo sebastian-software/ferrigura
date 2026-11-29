@@ -12,14 +12,20 @@ const observed = await observeSourceTest(checkout, {
   testPattern: '^Test(PilotSourceBalanceSymmetry|BalanceSymmetry.*)$',
 });
 const prefix = 'TALA_SOURCE_BALANCE_SYMMETRY ';
-const cases = observed.filter((line) => line.startsWith(prefix))
+const cases = observed
+  .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
 assert.equal(cases.length, 37);
-const actual = JSON.parse(execFileSync(resolve(rust), ['--source-balance-symmetry'], {
-  input: JSON.stringify(cases.map(({ input }) => input)),
-  encoding: 'utf8', timeout: 20_000,
-}));
+const actual = JSON.parse(
+  execFileSync(resolve(rust), ['--source-balance-symmetry'], {
+    input: JSON.stringify(cases.map(({ input }) => input)),
+    encoding: 'utf8',
+    timeout: 20_000,
+  })
+);
 for (const [index, expected] of cases.entries()) {
   assert.deepEqual(actual[index], expected.expected, expected.name);
 }
-console.log(`Matched ${cases.length} source BalanceSymmetry geometry, work, and cancellation outcomes.`);
+console.log(
+  `Matched ${cases.length} source BalanceSymmetry geometry, work, and cancellation outcomes.`
+);

@@ -15,13 +15,16 @@ const go = await observeSourceTest(d2, {
       const restored = 'if costs := g.RoutingCosts(); costs != originalCosts {';
       assert.equal(source.split(attempt).length, 2);
       assert.equal(source.split(restored).length, 2);
-      return source.replace(
-        attempt,
-        attempt + '\n\t\t\temitFerriguraCompactionSnapshot("attempt", ctx.node, ctx.graph.RoutingCosts())'
-      ).replace(
-        restored,
-        'emitFerriguraCompactionSnapshot("restored", moving, g.RoutingCosts())\n\t' + restored
-      );
+      return source
+        .replace(
+          attempt,
+          attempt +
+            '\n\t\t\temitFerriguraCompactionSnapshot("attempt", ctx.node, ctx.graph.RoutingCosts())'
+        )
+        .replace(
+          restored,
+          'emitFerriguraCompactionSnapshot("restored", moving, g.RoutingCosts())\n\t' + restored
+        );
     },
   },
 });
@@ -30,8 +33,11 @@ const rust = execFileSync(
   ['source_compaction_subgraph_snapshot_cancellation_restores_positions_and_costs', '--nocapture'],
   { encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000 }
 ).split('\n');
-const receipts = (lines) => lines.filter((line) => line.startsWith('FERRIGURA_COMPACTION_SNAPSHOT '));
+const receipts = (lines) =>
+  lines.filter((line) => line.startsWith('FERRIGURA_COMPACTION_SNAPSHOT '));
 const expected = receipts(go);
 assert.equal(expected.length, 2);
 assert.deepEqual(receipts(rust), expected);
-console.log('Matched the original post-inflation cancellation and exact restored compaction state.');
+console.log(
+  'Matched the original post-inflation cancellation and exact restored compaction state.'
+);

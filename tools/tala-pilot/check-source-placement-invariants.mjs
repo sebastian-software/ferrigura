@@ -18,7 +18,10 @@ const go = (
             ['formatted', 'err := Errorf("node %d has no owner", 42)'],
           ]) {
             assert.equal(source.split(call).length, 2);
-            source = source.replace(call, call + `\n\temitFerriguraInvariantError(t, "${name}", err)`);
+            source = source.replace(
+              call,
+              call + `\n\temitFerriguraInvariantError(t, "${name}", err)`
+            );
           }
           return source;
         },
@@ -56,7 +59,9 @@ const go = (
 
 const rust = ['source_invariant_retains_', 'source_placement_validation_'].flatMap((pattern) =>
   execFileSync(resolve(tests), [pattern, '--nocapture'], {
-    encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000,
+    encoding: 'utf8',
+    timeout: 60_000,
+    maxBuffer: 16_000_000,
   }).split('\n')
 );
 const receipts = (lines) => lines.filter((line) => line.startsWith('FERRIGURA_INVARIANT ')).sort();

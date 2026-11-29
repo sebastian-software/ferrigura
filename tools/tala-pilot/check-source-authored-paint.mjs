@@ -21,27 +21,37 @@ const observations = await Promise.all([
     testPattern: `^(${tests.join('|')})$`,
     sourceHooks: {
       'large_routing_test.go': (source) => {
-        const statement = 'return d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}})';
+        const statement =
+          'return d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}})';
         assert.equal(source.split(statement).length, 2);
         return source.replace(statement, 'return observeAuthoredPaintLayout(t, ctx, g, seed)');
       },
     },
   }),
 ]);
-const rows = observations.flat().filter((line) => line.startsWith(prefix))
+const rows = observations
+  .flat()
+  .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
 if (capture) {
-  await writeFile(resolve(capture), '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
+  await writeFile(
+    resolve(capture),
+    '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n'
+  );
 } else {
   const fixture = new URL(
     '../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/paint-pinned.json',
-    import.meta.url,
+    import.meta.url
   );
   assert.deepEqual(rows, JSON.parse(await readFile(fixture, 'utf8')));
 }
-const results = JSON.parse(execFileSync(resolve(native), ['--source-authored-paint'], {
-  encoding: 'utf8', timeout: 60_000, input: JSON.stringify(rows.map(({ input }) => input)),
-}));
+const results = JSON.parse(
+  execFileSync(resolve(native), ['--source-authored-paint'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    input: JSON.stringify(rows.map(({ input }) => input)),
+  })
+);
 assert.equal(results.length, rows.length);
 for (const [index, { name, expected }] of rows.entries()) {
   assert.deepEqual(results[index], expected, `${index}: ${name}`);
@@ -49,4 +59,6 @@ for (const [index, { name, expected }] of rows.entries()) {
 const layouts = rows.filter((row) => row.input.mode === 'layout');
 const boards = rows.filter((row) => row.input.mode === 'board');
 const alpha = rows.find((row) => row.input.mode === 'alpha');
-console.log(`${layouts.length} authored paint layouts, ${boards.length} board anchor cases, and ${alpha.expected.length} CSS alpha bounds match Go.`);
+console.log(
+  `${layouts.length} authored paint layouts, ${boards.length} board anchor cases, and ${alpha.expected.length} CSS alpha bounds match Go.`
+);

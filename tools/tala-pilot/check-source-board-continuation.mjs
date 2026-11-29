@@ -37,12 +37,15 @@ const output = await observeSourceTest(d2, {
   observer: 'trace-source-board-continuation-test.go.txt',
   testPattern: '^TestPilotAuthoredBoardContinuations$',
   sourceHooks: {
-    'large_routing_test.go': (body) => body + `
+    'large_routing_test.go': (body) =>
+      body +
+      `
 func TestPilotAuthoredBoardContinuations(t *testing.T) {
   ruler, err := textmeasure.NewRuler()
   if err != nil { t.Fatal(err) }
-  for _, row := range [][2]string{${fixtures.map(([name, text]) =>
-    `{${JSON.stringify(name)},\`${text}\`}`).join(',')}} {
+  for _, row := range [][2]string{${fixtures
+    .map(([name, text]) => `{${JSON.stringify(name)},\`${text}\`}`)
+    .join(',')}} {
     t.Run(row[0], func(t *testing.T) {
       engine := "TALA"
       _, _, err := d2lib.Compile(t.Context(), row[1], &d2lib.CompileOptions{
@@ -61,20 +64,28 @@ func TestPilotAuthoredBoardContinuations(t *testing.T) {
 `,
   },
 });
-const rows = output.filter((line) => line.startsWith(prefix))
+const rows = output
+  .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
 if (capture) {
-  await writeFile(resolve(capture), '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
+  await writeFile(
+    resolve(capture),
+    '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n'
+  );
 } else {
   const fixture = new URL(
     '../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/board/pinned-continuation.json',
-    import.meta.url,
+    import.meta.url
   );
   assert.deepEqual(rows, JSON.parse(await readFile(fixture, 'utf8')));
 }
-const results = JSON.parse(execFileSync(resolve(native), ['--source-board-alignment'], {
-  encoding: 'utf8', timeout: 60_000, input: JSON.stringify(rows.map(({ input }) => input)),
-}));
+const results = JSON.parse(
+  execFileSync(resolve(native), ['--source-board-alignment'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    input: JSON.stringify(rows.map(({ input }) => input)),
+  })
+);
 assert.equal(results.length, rows.length);
 for (const [index, { name, expected }] of rows.entries()) {
   assert.deepEqual(results[index], expected, `${index}: ${name}`);

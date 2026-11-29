@@ -22,27 +22,54 @@ try {
   await copyFile(new URL('trace-source-inspect-test.go.txt', import.meta.url), observer);
   await copyFile(new URL('trace-source-place-labels-observer.go.txt', import.meta.url), fixture);
   const overlay = join(scratch, 'overlay.json');
-  await writeFile(overlay, JSON.stringify({ Replace: {
-    [join(root, quality, 'ferrigura_source_inspection_test.go')]: observer,
-    [join(root, labeling, 'ferrigura_source_inspection_label_fixture.go')]: fixture,
-  } }));
-  const go = spawnSync('go', ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run',
-    '^(TestPilotSourceInspect|TestInspectFindsRepairTriggersWithoutChangingLegacyScore|TestInspectRejectsCancellationBeforeWork|TestInteriorCrossingsDistinguishForksFromThroughCrossings)$',
-    '-v', `./${quality}`], { ...options, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
+  await writeFile(
+    overlay,
+    JSON.stringify({
+      Replace: {
+        [join(root, quality, 'ferrigura_source_inspection_test.go')]: observer,
+        [join(root, labeling, 'ferrigura_source_inspection_label_fixture.go')]: fixture,
+      },
+    })
+  );
+  const go = spawnSync(
+    'go',
+    [
+      'test',
+      '-mod=readonly',
+      '-count=1',
+      `-overlay=${overlay}`,
+      '-run',
+      '^(TestPilotSourceInspect|TestInspectFindsRepairTriggersWithoutChangingLegacyScore|TestInspectRejectsCancellationBeforeWork|TestInteriorCrossingsDistinguishForksFromThroughCrossings)$',
+      '-v',
+      `./${quality}`,
+    ],
+    { ...options, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
+  );
   if (go.error) throw go.error;
   const marker = 'TALA_SOURCE_INSPECT ';
   const lines = go.stdout.split('\n');
-  assert.equal(go.status, 0, go.stderr + lines.filter((line) => !line.startsWith(marker)).join('\n'));
-  const cases = lines.filter((line) => line.startsWith(marker)).map((line) => JSON.parse(line.slice(marker.length)));
+  assert.equal(
+    go.status,
+    0,
+    go.stderr + lines.filter((line) => !line.startsWith(marker)).join('\n')
+  );
+  const cases = lines
+    .filter((line) => line.startsWith(marker))
+    .map((line) => JSON.parse(line.slice(marker.length)));
   assert.equal(cases.length, 64);
-  const results = JSON.parse(execFileSync(resolve(native), ['--source-inspect'], {
-    ...options, input: JSON.stringify(cases.map(({ input }) => input)),
-  }));
+  const results = JSON.parse(
+    execFileSync(resolve(native), ['--source-inspect'], {
+      ...options,
+      input: JSON.stringify(cases.map(({ input }) => input)),
+    })
+  );
   assert.equal(results.length, cases.length);
   for (const [index, { name, expected }] of cases.entries()) {
     assert.deepEqual(results[index], expected, name);
   }
-  console.log(`Matched ${cases.length} pinned Inspect metrics, work, errors and cancellation checkpoints.`);
+  console.log(
+    `Matched ${cases.length} pinned Inspect metrics, work, errors and cancellation checkpoints.`
+  );
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

@@ -7,7 +7,10 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const [d2, measure, native] = process.argv.slice(2).map((path) => resolve(path));
-assert(d2 && measure && native, 'Pass the pinned D2 checkout, Ferrigura measure tool and native probe.');
+assert(
+  d2 && measure && native,
+  'Pass the pinned D2 checkout, Ferrigura measure tool and native probe.'
+);
 const scratch = await mkdtemp(join(tmpdir(), 'tala-source-compound-candidate-'));
 const opts = { encoding: 'utf8', maxBuffer: 12_000_000, timeout: 60_000 };
 const fixtures = fileURLToPath(new URL('fixtures/', import.meta.url));
@@ -21,16 +24,23 @@ const cases = [
   ['observatory-services.mmd', 1, false],
 ];
 try {
-  execFileSync(process.execPath, [
-    fileURLToPath(new URL('trace-overlay.mjs', import.meta.url)), d2, scratch, 'ordinary-seeds',
-  ], opts);
+  execFileSync(
+    process.execPath,
+    [fileURLToPath(new URL('trace-overlay.mjs', import.meta.url)), d2, scratch, 'ordinary-seeds'],
+    opts
+  );
   const overlayFile = join(scratch, 'overlay.json');
   const overlay = JSON.parse(await readFile(overlayFile, 'utf8'));
   const adapter = overlay.Replace[join(d2, 'd2layouts/d2talalayout/layout.go')];
   const originalAdapter = await readFile(adapter, 'utf8');
-  const propose = '\t\tif candidate == best.graph {\n\t\t\treturn best, nil\n\t\t}\n\t\treturn evaluateSeedResult(workCtx, input, candidate)';
+  const propose =
+    '\t\tif candidate == best.graph {\n\t\t\treturn best, nil\n\t\t}\n\t\treturn evaluateSeedResult(workCtx, input, candidate)';
   assert.equal(originalAdapter.split(propose).length, 2, 'Compound candidate source changed.');
-  await writeFile(adapter, originalAdapter.replace(propose, `\t\tif candidate == best.graph {
+  await writeFile(
+    adapter,
+    originalAdapter.replace(
+      propose,
+      `\t\tif candidate == best.graph {
       return best, nil
     }
     result, err := evaluateSeedResult(workCtx, input, candidate)
@@ -39,14 +49,21 @@ try {
       observed.seed = best.seed
       traceProjectedWinner(workCtx, graph, observed, "COMPOUND_PROPOSAL")
     }
-    return result, err`));
+    return result, err`
+    )
+  );
 
   const engine = join(d2, 'd2layouts/d2talalayout/internal/engine/compound_candidate.go');
   const originalEngine = await readFile(engine, 'utf8');
-  const placed = '\tworseAlignment := compoundCrossAxisDetours(candidate) > compoundCrossAxisDetours(graph)';
+  const placed =
+    '\tworseAlignment := compoundCrossAxisDetours(candidate) > compoundCrossAxisDetours(graph)';
   assert.equal(originalEngine.split(placed).length, 2, 'Compound lane admission source changed.');
   const instrumentedEngine = join(scratch, 'compound_candidate.go');
-  await writeFile(instrumentedEngine, originalEngine.replace('"context"', '"context"\n"encoding/json"\n"os"').replace(placed, `
+  await writeFile(
+    instrumentedEngine,
+    originalEngine.replace('"context"', '"context"\n"encoding/json"\n"os"').replace(
+      placed,
+      `
     type row struct {
       ID layoutgraph.EntityID \`json:"id"\`
       Position any \`json:"position"\`
@@ -66,40 +83,56 @@ try {
     if err!=nil { panic(err) }
     fmt.Fprintf(os.Stderr, "TALA_SOURCE_COMPOUND_PLACED %s\\n",packet)
     ${placed}
-  `));
+  `
+    )
+  );
   overlay.Replace[engine] = instrumentedEngine;
   await writeFile(overlayFile, JSON.stringify(overlay));
   const reference = join(scratch, 'reference');
   execFileSync(fileURLToPath(new URL('reference/build.sh', import.meta.url)), [d2, reference], {
-    ...opts, env: { ...process.env, GOFLAGS: `-overlay=${overlayFile}` },
+    ...opts,
+    env: { ...process.env, GOFLAGS: `-overlay=${overlayFile}` },
   });
 
   for (const [name, seed, accepted] of cases) {
     const measured = execFileSync(measure, ['measure', join(fixtures, name)], opts);
     const graph = JSON.parse(measured);
     const go = spawnSync(reference, ['--seed', String(seed)], {
-      ...opts, input: measured, env: { ...process.env, TALA_PILOT_ORDINARY_SEEDS: '1' },
+      ...opts,
+      input: measured,
+      env: { ...process.env, TALA_PILOT_ORDINARY_SEEDS: '1' },
     });
     assert.ifError(go.error);
     assert.equal(go.status, 0, go.stderr);
     const selected = record(go.stderr, 'TALA_PILOT_ORDINARY_WINNER ');
     const before = record(go.stderr, 'TALA_SOURCE_COMPOUND_PLACED ');
     const proposal = record(go.stderr, 'TALA_PILOT_ORDINARY_COMPOUND_PROPOSAL ');
-    const actual = JSON.parse(execFileSync(native, ['--source-compound-candidate'], {
-      ...opts, input: JSON.stringify({ graph, seed }),
-    }));
+    const actual = JSON.parse(
+      execFileSync(native, ['--source-compound-candidate'], {
+        ...opts,
+        input: JSON.stringify({ graph, seed }),
+      })
+    );
     const witness = `${name} seed ${seed}`;
     assert.deepEqual(actual.incumbentScore, score(selected), `${witness} incumbent score`);
     assert.deepEqual(actual.placed, before?.placed ?? null, `${witness} rigid placement and ranks`);
     assert.deepEqual(actual.detours, before?.detours ?? null, `${witness} cross-axis lane detours`);
     assert.deepEqual(actual.score, score(proposal), `${witness} candidate score`);
-    assert.equal(Boolean(proposal && better(proposal.score, selected.score)), accepted, `${witness} final score ordering`);
+    assert.equal(
+      Boolean(proposal && better(proposal.score, selected.score)),
+      accepted,
+      `${witness} final score ordering`
+    );
 
     if (proposal) {
-      const boxes = actual.candidate.nodes.map(({ x, y, width, height }) => [x, y, width, height].map(bits));
+      const boxes = actual.candidate.nodes.map(({ x, y, width, height }) =>
+        [x, y, width, height].map(bits)
+      );
       const index = new Map(graph.edges.map(({ id }, index) => [id, index]));
       const edges = actual.candidate.edges.map((edge) => ({
-        index: index.get(edge.id), points: edge.points.map(point), label: edge.label && point(edge.label),
+        index: index.get(edge.id),
+        points: edge.points.map(point),
+        label: edge.label && point(edge.label),
         curve: edge.isCurve,
       }));
       assert.deepEqual(boxes, proposal.boxes, `${witness} normalized candidate boxes`);
@@ -107,9 +140,13 @@ try {
     } else {
       assert.equal(actual.candidate, null, `${witness} candidate admission`);
     }
-    console.log(`${witness} · ${proposal ? accepted ? 'improves score' : 'retains incumbent' : 'skips proposal'}`);
+    console.log(
+      `${witness} · ${proposal ? (accepted ? 'improves score' : 'retains incumbent') : 'skips proposal'}`
+    );
   }
-  console.log(`${cases.length} source compound proposals match pinned Go admission, geometry and scores.`);
+  console.log(
+    `${cases.length} source compound proposals match pinned Go admission, geometry and scores.`
+  );
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }
@@ -131,6 +168,8 @@ function score(result) {
 }
 function better(a, b) {
   const value = (raw) => Buffer.from(raw, 'hex').readDoubleBE();
-  return value(a.penalty) < value(b.penalty) ||
-    (a.penalty === b.penalty && value(a.area) < value(b.area));
+  return (
+    value(a.penalty) < value(b.penalty) ||
+    (a.penalty === b.penalty && value(a.area) < value(b.area))
+  );
 }

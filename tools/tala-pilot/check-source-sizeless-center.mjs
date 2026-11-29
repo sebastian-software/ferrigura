@@ -20,9 +20,16 @@ const go = await observeSourceTest(d2, {
       const stage = 'err = optim.optimize(ctx, 0)';
       assert.equal(original.split(stage).length, 3);
       let pass = 0;
-      return before + start + original.replaceAll(stage,
-        () => stage + `\n\temitFerriguraSizelessCenter(${++pass}, n1, n2, n3, n4, n5)`)
-        + end + after;
+      return (
+        before +
+        start +
+        original.replaceAll(
+          stage,
+          () => stage + `\n\temitFerriguraSizelessCenter(${++pass}, n1, n2, n3, n4, n5)`
+        ) +
+        end +
+        after
+      );
     },
   },
 });

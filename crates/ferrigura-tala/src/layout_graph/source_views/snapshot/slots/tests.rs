@@ -40,8 +40,8 @@ fn source_snapshot_slots_ignore_stale_hints_and_value_copies() {
             }
             captured.push((slots, reference));
         }
-        for node in 0..NODES {
-            let hint = &arena.node_state[node].snapshot_slot;
+        for state in &arena.node_state[..NODES] {
+            let hint = &state.snapshot_slot;
             match random.int31n(4) {
                 0 => hint.set(i32::try_from(random.int31n(80)).unwrap() - 8),
                 1 => hint.set(0),

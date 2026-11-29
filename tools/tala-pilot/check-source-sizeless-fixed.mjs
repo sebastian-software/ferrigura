@@ -9,9 +9,13 @@ const observed = await observeSourceTest(process.argv[2], {
   testPattern: '^TestPilotFixedSizelessSearch$',
 });
 const prefix = 'TALA_SOURCE_FIXED_SIZELESS ';
-const traces = observed.filter((line) => line.startsWith(prefix))
+const traces = observed
+  .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
-const fixtures = new URL('../../crates/ferrigura-tala/src/sizeless/fixed-search.json', import.meta.url);
+const fixtures = new URL(
+  '../../crates/ferrigura-tala/src/sizeless/fixed-search.json',
+  import.meta.url
+);
 assert.equal(traces.length, 4);
 assert.deepEqual(traces, JSON.parse(await readFile(fixtures, 'utf8')));
 console.log(`Matched ${traces.length} pinned fixed-origin sizeless searches and random streams.`);

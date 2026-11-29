@@ -8,7 +8,9 @@ import { observeSourceTest } from './source-go-observation.mjs';
 const [checkout, binary] = process.argv.slice(2);
 const prefix = 'FERRIGURA_OVG_POST_SWEEP ';
 const records = (lines) =>
-  lines.filter((line) => line.startsWith(prefix)).map((line) => JSON.parse(line.slice(prefix.length)));
+  lines
+    .filter((line) => line.startsWith(prefix))
+    .map((line) => JSON.parse(line.slice(prefix.length)));
 const go = records(
   await observeSourceTest(checkout, {
     observer: 'trace-source-ovg-post-sweep-test.go.txt',
@@ -24,14 +26,18 @@ if (binary) {
     // runs. Both lanes must walk the exact same linked vertex inventory.
     const observations = join(temp, 'observations.json');
     writeFileSync(observations, JSON.stringify(go));
-    const output = execFileSync(binary, ['source_ovg_post_sweep_matches_pinned_go', '--nocapture'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        TALA_SOURCE_OVG_POST_SWEEP_TRACE: '1',
-        TALA_SOURCE_OVG_POST_SWEEP_OBSERVATIONS: observations,
-      },
-    });
+    const output = execFileSync(
+      binary,
+      ['source_ovg_post_sweep_matches_pinned_go', '--nocapture'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          TALA_SOURCE_OVG_POST_SWEEP_TRACE: '1',
+          TALA_SOURCE_OVG_POST_SWEEP_OBSERVATIONS: observations,
+        },
+      }
+    );
     assert.deepEqual(records(output.split('\n')), go);
   } finally {
     rmSync(temp, { recursive: true, force: true });

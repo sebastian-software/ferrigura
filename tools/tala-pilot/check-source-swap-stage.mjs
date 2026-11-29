@@ -11,19 +11,23 @@ const lines = await observeSourceTest(process.argv[2], {
 const prefix = 'TALA_SOURCE_SWAP_STAGE ';
 const inputs = [];
 const byName = new Map();
-const rows = lines.filter((line) => line.startsWith(prefix)).map((line) => {
-  const { input, ...row } = JSON.parse(line.slice(prefix.length));
-  if (!byName.has(input.name)) {
-    byName.set(input.name, inputs.length);
-    inputs.push(input);
-  }
-  const fixture = byName.get(input.name);
-  assert.deepEqual(input, inputs[fixture], input.name);
-  return { ...row, fixture };
-});
+const rows = lines
+  .filter((line) => line.startsWith(prefix))
+  .map((line) => {
+    const { input, ...row } = JSON.parse(line.slice(prefix.length));
+    if (!byName.has(input.name)) {
+      byName.set(input.name, inputs.length);
+      inputs.push(input);
+    }
+    const fixture = byName.get(input.name);
+    assert.deepEqual(input, inputs[fixture], input.name);
+    return { ...row, fixture };
+  });
 const expected = new URL(
   '../../crates/ferrigura-tala/src/layout_graph/source_views/swap_nodes/testdata/stage.json',
-  import.meta.url,
+  import.meta.url
 );
 assert.deepEqual({ inputs, rows }, JSON.parse(await readFile(expected, 'utf8')));
-console.log(`Go matched ${rows.length} source swap runs across ${inputs.length} positioned graphs.`);
+console.log(
+  `Go matched ${rows.length} source swap runs across ${inputs.length} positioned graphs.`
+);

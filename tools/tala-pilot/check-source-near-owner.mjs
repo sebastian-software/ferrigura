@@ -13,8 +13,11 @@ const go = await observeSourceTest(d2, {
     'cancellation_test.go': (source) => {
       const verifyOwner = 'if external.Graph != owner {';
       assert.equal(source.split(verifyOwner).length, 3);
-      return source.replaceAll(verifyOwner,
-        'emitFerriguraNearOwner(t.Name(), ctx.mutationChecks, external.Graph == owner)\n\t\t' + verifyOwner);
+      return source.replaceAll(
+        verifyOwner,
+        'emitFerriguraNearOwner(t.Name(), ctx.mutationChecks, external.Graph == owner)\n\t\t' +
+          verifyOwner
+      );
     },
   },
 });
@@ -27,4 +30,6 @@ const receipts = (lines) => lines.filter((line) => line.startsWith('FERRIGURA_NE
 const expected = receipts(go);
 assert.equal(expected.length, 2);
 assert.deepEqual(receipts(rust), expected);
-console.log('Matched both original post-split failure modes and exact Near-only ownership rollback.');
+console.log(
+  'Matched both original post-split failure modes and exact Near-only ownership rollback.'
+);

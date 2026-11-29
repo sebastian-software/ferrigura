@@ -42,12 +42,19 @@ const go = await observeSourceTest(checkout, {
           const lookup = name === 'TestPlacementCostSnapshotRestoresCacheIdentity' ? 99 : 2;
           const marker = `if got, ok := graph.LookupEdgeLengthCost(${lookup});`;
           assert.equal(method.split(marker).length, 2, marker);
-          method = method.replace(marker,
-            `aliasValue, aliasFound := graph.LookupEdgeLengthCost(${lookup})\n\tif got, ok := aliasValue, aliasFound;`);
+          method = method.replace(
+            marker,
+            `aliasValue, aliasFound := graph.LookupEdgeLengthCost(${lookup})\n\tif got, ok := aliasValue, aliasFound;`
+          );
         }
         const close = method.lastIndexOf('\n}');
         assert(close >= 0);
-        source = source.slice(0, start) + method.slice(0, close) + observation + method.slice(close) + source.slice(end);
+        source =
+          source.slice(0, start) +
+          method.slice(0, close) +
+          observation +
+          method.slice(close) +
+          source.slice(end);
       }
       return source;
     },
@@ -56,7 +63,7 @@ const go = await observeSourceTest(checkout, {
 const rust = execFileSync(
   resolve(nativeTests),
   ['source_views::cost_cache::tests', '--nocapture', '--test-threads=1'],
-  { encoding: 'utf8', timeout: 60_000 },
+  { encoding: 'utf8', timeout: 60_000 }
 ).split('\n');
 
 function observations(lines, prefix) {

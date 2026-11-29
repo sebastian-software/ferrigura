@@ -17,17 +17,26 @@ const go = await observeSourceTest(d2, {
       assert.equal(source.split(cancelled).length, 2);
       return source
         .replace(empty, empty + '\n\t\temitFerriguraGapPreflight("empty", changed)')
-        .replace(cancelled, cancelled + '\n\t\temitFerriguraGapPreflight("cancelled", errors.Is(err, context.Canceled))');
+        .replace(
+          cancelled,
+          cancelled +
+            '\n\t\temitFerriguraGapPreflight("cancelled", errors.Is(err, context.Canceled))'
+        );
     },
   },
 });
 const rust = execFileSync(
   resolve(tests),
-  ['source_gap_preflight_handles_empty_graphs_and_checks_cancellation_before_graph_access', '--nocapture'],
+  [
+    'source_gap_preflight_handles_empty_graphs_and_checks_cancellation_before_graph_access',
+    '--nocapture',
+  ],
   { encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000 }
 ).split('\n');
 const receipts = (lines) => lines.filter((line) => line.startsWith('FERRIGURA_GAP_PREFLIGHT '));
 const expected = receipts(go);
 assert.equal(expected.length, 2);
 assert.deepEqual(receipts(rust), expected);
-console.log('Matched empty and cancelled gap preflights. The source ledger verifies both required arguments.');
+console.log(
+  'Matched empty and cancelled gap preflights. The source ledger verifies both required arguments.'
+);

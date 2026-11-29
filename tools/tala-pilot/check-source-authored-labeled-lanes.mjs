@@ -18,21 +18,32 @@ const output = await observeSourceTest(d2, {
       const main = 'for j, other := range diagram.Connections {';
       const terminal = 'if a.Overlaps(*b) {';
       for (const statement of [main, terminal]) assert.equal(source.split(statement).length, 2);
-      return source.replace(main, `emitAuthoredLaneLabel(t, i, nil, box)
-        ${main}`)
-        .replace(terminal, `emitAuthoredLaneLabel(t, 0, new(false), a)
+      return source
+        .replace(
+          main,
+          `emitAuthoredLaneLabel(t, i, nil, box)
+        ${main}`
+        )
+        .replace(
+          terminal,
+          `emitAuthoredLaneLabel(t, 0, new(false), a)
           emitAuthoredLaneLabel(t, 1, new(true), b)
-          ${terminal}`);
+          ${terminal}`
+        );
     },
     'large_routing_test.go': (source) => {
-      const statement = 'return d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}})';
+      const statement =
+        'return d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}})';
       assert.equal(source.split(statement).length, 2);
-      return source.replace(statement, `input := authoredHierarchyInput(g)
+      return source.replace(
+        statement,
+        `input := authoredHierarchyInput(g)
         if err := d2talalayout.Layout(ctx, g, &d2talalayout.Options{Seeds: []int64{seed}}); err != nil {
           return err
         }
         emitAuthoredHierarchyLayout(t, g, seed, input)
-        return nil`);
+        return nil`
+      );
     },
   },
 });
@@ -65,27 +76,55 @@ for (const [name, count] of counts) {
   assert.equal(rows.filter((row) => row.name.split('/')[0] === name).length, count, name);
 }
 if (capture) {
-  await writeFile(resolve(capture), '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
+  await writeFile(
+    resolve(capture),
+    '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n'
+  );
 } else {
   const fixture = new URL(
     '../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/layout/labeled-lanes.json',
-    import.meta.url,
+    import.meta.url
   );
   assert.deepEqual(rows, JSON.parse(await readFile(fixture, 'utf8')));
 }
-const actual = JSON.parse(execFileSync(resolve(native), ['--source-authored-layout'], {
-  encoding: 'utf8', timeout: 60_000, input: JSON.stringify(rows.map(({ scenario }) => scenario)),
-}));
+const actual = JSON.parse(
+  execFileSync(resolve(native), ['--source-authored-layout'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    input: JSON.stringify(rows.map(({ scenario }) => scenario)),
+  })
+);
 assert.equal(actual.length, rows.length);
 for (const [index, { name, boxes, routes, nodeLabels, edgeLabels }] of rows.entries()) {
   const { objects, edges, edgeLabelSizes } = actual[index];
-  assert.deepEqual(objects.map(({ topLeft, size }) => [...topLeft, ...size]), boxes, name);
-  assert.deepEqual(edges.map(({ points }) => points.map(({ x, y }) => [x, y])), routes, name);
-  assert.deepEqual(objects.map(({ labelPosition, iconPosition, labelSize }) => ({
-    labelPosition, iconPosition, labelSize,
-  })), nodeLabels, name);
-  assert.deepEqual(edges.map(({ isCurve, labelPosition, labelPercentage }, edge) => ({
-    isCurve, labelPosition, labelPercentage, labelSize: edgeLabelSizes[edge],
-  })), edgeLabels, name);
+  assert.deepEqual(
+    objects.map(({ topLeft, size }) => [...topLeft, ...size]),
+    boxes,
+    name
+  );
+  assert.deepEqual(
+    edges.map(({ points }) => points.map(({ x, y }) => [x, y])),
+    routes,
+    name
+  );
+  assert.deepEqual(
+    objects.map(({ labelPosition, iconPosition, labelSize }) => ({
+      labelPosition,
+      iconPosition,
+      labelSize,
+    })),
+    nodeLabels,
+    name
+  );
+  assert.deepEqual(
+    edges.map(({ isCurve, labelPosition, labelPercentage }, edge) => ({
+      isCurve,
+      labelPosition,
+      labelPercentage,
+      labelSize: edgeLabelSizes[edge],
+    })),
+    edgeLabels,
+    name
+  );
 }
 console.log(`${rows.length} authored label lane layouts match Go.`);

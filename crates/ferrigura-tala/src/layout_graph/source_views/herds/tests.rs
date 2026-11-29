@@ -199,8 +199,8 @@ fn assign_herds_connects_unplaced_groups_with_common_members_in_both_uncle_order
                 graph.ordered_graph.nodes[uncle].id = 6;
             }
         }
-        for node in 1..=6 {
-            graph.node_state[node].herd = None;
+        for state in &mut graph.node_state[1..=6] {
+            state.herd = None;
         }
         assign(&mut graph, &abductions).unwrap();
         for node in 1..=6 {

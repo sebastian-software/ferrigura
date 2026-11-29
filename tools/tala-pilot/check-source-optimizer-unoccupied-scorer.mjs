@@ -21,17 +21,20 @@ const source = await observeSourceTest(checkout, {
   },
 });
 
-const rust = execFileSync(resolve(nativeTests),
+const rust = execFileSync(
+  resolve(nativeTests),
   ['source_optimizer_reused_scorer_matches_scalar_edge_length', '--nocapture', '--test-threads=1'],
   {
     encoding: 'utf8',
     timeout: 60_000,
     env: { ...process.env, TALA_TRACE_OPTIMIZER_SCORER: '1' },
-  }).split('\n');
+  }
+).split('\n');
 
 function observations(lines) {
   const prefix = 'TALA_SOURCE_OPTIMIZER_SCORER ';
-  return lines.filter((line) => line.includes(prefix))
+  return lines
+    .filter((line) => line.includes(prefix))
     .map((line) => line.slice(line.indexOf(prefix) + prefix.length));
 }
 
@@ -48,4 +51,6 @@ for (const row of expected) {
     fingerprint = BigInt.asUintN(64, (fingerprint ^ BigInt(byte)) * 0x0100_0000_01b3n);
   }
 }
-console.log(`Matched ${expected.length} repeatedly moved optimizer scores against pinned Go (${fingerprint.toString(16).padStart(16, '0')}).`);
+console.log(
+  `Matched ${expected.length} repeatedly moved optimizer scores against pinned Go (${fingerprint.toString(16).padStart(16, '0')}).`
+);

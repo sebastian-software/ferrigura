@@ -27,28 +27,40 @@ const output = await observeSourceTest(d2, {
       const observe = 'emitMovedBoardPanelCase(t, old.g, cur.g)';
       assert.equal(source.split(accepted).length, 2);
       assert.equal(source.split(others).length, 3);
-      return source.replace(accepted, `${observe}\n${accepted}`)
+      return source
+        .replace(accepted, `${observe}\n${accepted}`)
         .replaceAll(others, `${observe}\n${others}`);
     },
   },
 });
-const rows = output.filter((line) => line.startsWith(prefix))
+const rows = output
+  .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
 if (capture) {
-  await writeFile(resolve(capture), '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
+  await writeFile(
+    resolve(capture),
+    '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n'
+  );
 } else {
-  const fixtures = ['pinned-reparent', 'pinned-cases'].map((name) => new URL(
-    `../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/board/${name}.json`,
-    import.meta.url,
-  ));
-  const expected = (await Promise.all(fixtures.map(async (fixture) =>
-    JSON.parse(await readFile(fixture, 'utf8'))
-  ))).flat();
+  const fixtures = ['pinned-reparent', 'pinned-cases'].map(
+    (name) =>
+      new URL(
+        `../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/board/${name}.json`,
+        import.meta.url
+      )
+  );
+  const expected = (
+    await Promise.all(fixtures.map(async (fixture) => JSON.parse(await readFile(fixture, 'utf8'))))
+  ).flat();
   assert.deepEqual(rows, expected);
 }
-const results = JSON.parse(execFileSync(resolve(native), ['--source-board-alignment'], {
-  encoding: 'utf8', timeout: 60_000, input: JSON.stringify(rows.map(({ input }) => input)),
-}));
+const results = JSON.parse(
+  execFileSync(resolve(native), ['--source-board-alignment'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    input: JSON.stringify(rows.map(({ input }) => input)),
+  })
+);
 assert.equal(results.length, rows.length);
 for (const [index, { name, expected }] of rows.entries()) {
   assert.deepEqual(results[index], expected, name);

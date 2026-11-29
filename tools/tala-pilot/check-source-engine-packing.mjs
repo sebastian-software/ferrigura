@@ -15,34 +15,43 @@ function insertObservation(source, marker, call) {
 const output = await observeSourceTest(d2, {
   packageName: 'engine',
   observer: 'trace-source-engine-packing-test.go.txt',
-  testPattern: '^Test(BinPackPreservesSquareContainerAspectRatioWithRoutedEdges|AutolayoutKeepsContainerRouteOnFinalShapeBorder|BinPackKeepsChildrenInsideAsymmetricContainer)$',
+  testPattern:
+    '^Test(BinPackPreservesSquareContainerAspectRatioWithRoutedEdges|AutolayoutKeepsContainerRouteOnFinalShapeBorder|BinPackKeepsChildrenInsideAsymmetricContainer)$',
   sourceHooks: {
-    'binpack_aspect_ratio_test.go': (source) => insertObservation(
-      source,
-      'graph := createRandomGraph(context.Background(), config)',
-      '\tobserveFerriguraBinPack(t, "routed-circle", graph)',
-    ),
+    'binpack_aspect_ratio_test.go': (source) =>
+      insertObservation(
+        source,
+        'graph := createRandomGraph(context.Background(), config)',
+        '\tobserveFerriguraBinPack(t, "routed-circle", graph)'
+      ),
     'binpack_correctness_test.go': (source) => {
       const observed = insertObservation(
         source,
         'edge := graph.Connect(container, external)',
-        '\tobserveFerriguraBinPack(t, "oval-route", graph)',
+        '\tobserveFerriguraBinPack(t, "oval-route", graph)'
       );
       return insertObservation(
         observed,
         'graph := createRandomGraph(ctx, tt.config)',
-        '\t\t\tobserveFerriguraBinPack(t, tt.name, graph)',
+        '\t\t\tobserveFerriguraBinPack(t, tt.name, graph)'
       );
     },
   },
 });
 const prefix = 'FERRIGURA_BINPACK_GRAPH ';
-const fixtures = new Map(output.filter((line) => line.startsWith(prefix)).map((line) => {
-  const [name, encoded] = line.slice(prefix.length).split(' ');
-  return [name, Buffer.from(encoded, 'base64')];
-}));
+const fixtures = new Map(
+  output
+    .filter((line) => line.startsWith(prefix))
+    .map((line) => {
+      const [name, encoded] = line.slice(prefix.length).split(' ');
+      return [name, Buffer.from(encoded, 'base64')];
+    })
+);
 assert.deepEqual([...fixtures.keys()].sort(), ['diamond', 'oval-route', 'routed-circle', 'step']);
-const root = new URL('../../crates/ferrigura-tala/src/source_engine/incoming_graph_tests/packing/', import.meta.url);
+const root = new URL(
+  '../../crates/ferrigura-tala/src/source_engine/incoming_graph_tests/packing/',
+  import.meta.url
+);
 for (const [name, wire] of fixtures) {
   assert.deepEqual(await readFile(new URL(name + '.json', root)), wire, name);
 }

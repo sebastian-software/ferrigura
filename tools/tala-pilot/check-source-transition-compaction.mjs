@@ -11,8 +11,13 @@ assert(checkout && rust, 'Pass the pinned D2 checkout and native probe.');
 const d2 = resolve(checkout);
 const tool = dirname(fileURLToPath(import.meta.url));
 const packageName = 'd2layouts/d2talalayout/internal/placement';
-const revision = /^pin=([a-f0-9]{40})$/m.exec(await readFile(join(tool, 'reference/build.sh'), 'utf8'))?.[1];
-assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: d2, encoding: 'utf8' }).trim(), revision);
+const revision = /^pin=([a-f0-9]{40})$/m.exec(
+  await readFile(join(tool, 'reference/build.sh'), 'utf8')
+)?.[1];
+assert.equal(
+  execFileSync('git', ['rev-parse', 'HEAD'], { cwd: d2, encoding: 'utf8' }).trim(),
+  revision
+);
 const work = await mkdtemp(join(tmpdir(), 'tala-source-transition-compaction-'));
 try {
   const compilation = join(d2, packageName, 'compaction.go');
@@ -24,11 +29,14 @@ try {
   assert.equal(shift.split('placementcost.NodesEdgeLength(').length, 3);
   assert.equal(shift.split('placementcost.NodesSymmetry(').length, 2);
   const observedCompaction = join(work, 'compaction.go');
-  await writeFile(observedCompaction,
-    original.slice(0, start)
-    + shift.replaceAll('placementcost.NodesEdgeLength(', 'pilotCompactionLength(')
-      .replace('placementcost.NodesSymmetry(', 'pilotCompactionSymmetry(')
-    + original.slice(end));
+  await writeFile(
+    observedCompaction,
+    original.slice(0, start) +
+      shift
+        .replaceAll('placementcost.NodesEdgeLength(', 'pilotCompactionLength(')
+        .replace('placementcost.NodesSymmetry(', 'pilotCompactionSymmetry(') +
+      original.slice(end)
+  );
   const movesPath = join(d2, packageName, 'moves.go');
   let moves = await readFile(movesPath, 'utf8');
   for (const [original, observer] of [
@@ -43,24 +51,52 @@ try {
   const observedMoves = join(work, 'moves.go');
   await writeFile(observedMoves, moves);
   const overlay = join(work, 'overlay.json');
-  await writeFile(overlay, JSON.stringify({ Replace: {
-    [compilation]: observedCompaction,
-    [movesPath]: observedMoves,
-    [join(d2, packageName, 'pilot_source_transition_compaction_test.go')]:
-      join(tool, 'trace-source-transition-compaction-test.go.txt'),
-  } }));
-  const observed = execFileSync('go', [
-    'test', '-mod=readonly', '-count=1', `-overlay=${overlay}`,
-    '-run', '^TestPilotSourceTransitionCompaction$', '-v', `./${packageName}`,
-  ], { cwd: d2, encoding: 'utf8', maxBuffer: 24 * 1024 * 1024, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
+  await writeFile(
+    overlay,
+    JSON.stringify({
+      Replace: {
+        [compilation]: observedCompaction,
+        [movesPath]: observedMoves,
+        [join(d2, packageName, 'pilot_source_transition_compaction_test.go')]: join(
+          tool,
+          'trace-source-transition-compaction-test.go.txt'
+        ),
+      },
+    })
+  );
+  const observed = execFileSync(
+    'go',
+    [
+      'test',
+      '-mod=readonly',
+      '-count=1',
+      `-overlay=${overlay}`,
+      '-run',
+      '^TestPilotSourceTransitionCompaction$',
+      '-v',
+      `./${packageName}`,
+    ],
+    {
+      cwd: d2,
+      encoding: 'utf8',
+      maxBuffer: 24 * 1024 * 1024,
+      env: { ...process.env, GOFLAGS: '', GOWORK: 'off' },
+    }
+  );
   const prefix = 'TALA_SOURCE_TRANSITION_COMPACTION ';
-  const cases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
+  const cases = observed
+    .split('\n')
+    .flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
   assert.equal(cases.length, 100, 'source emitted every compaction case');
   for (const { name, input, expected } of cases) {
     try {
-      const actual = JSON.parse(execFileSync(resolve(rust), ['--source-transition-compaction'], {
-        input: JSON.stringify(input), encoding: 'utf8', timeout: 20_000,
-      }));
+      const actual = JSON.parse(
+        execFileSync(resolve(rust), ['--source-transition-compaction'], {
+          input: JSON.stringify(input),
+          encoding: 'utf8',
+          timeout: 20_000,
+        })
+      );
       assert.deepEqual(actual, expected);
     } catch (error) {
       throw new Error(name, { cause: error });

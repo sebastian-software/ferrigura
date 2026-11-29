@@ -13,13 +13,18 @@ const go = await observeSourceTest(d2, {
     'eval_order_test.go': (source) => {
       const check = 'if m.hits.wrap != hits+1 || geometryOf(container) != want {';
       assert.equal(source.split(check).length, 2);
-      return source.replace(check, 'emitFerriguraMemoWrap(preset, i, container, &m)\n\t\t\t' + check);
+      return source.replace(
+        check,
+        'emitFerriguraMemoWrap(preset, i, container, &m)\n\t\t\t' + check
+      );
     },
   },
 });
-const native = execFileSync(resolve(tests), [
-  'source_container_memo_wrap_retains_entries_when_storage_grows', '--nocapture',
-], { encoding: 'utf8', timeout: 30_000 }).split('\n');
+const native = execFileSync(
+  resolve(tests),
+  ['source_container_memo_wrap_retains_entries_when_storage_grows', '--nocapture'],
+  { encoding: 'utf8', timeout: 30_000 }
+).split('\n');
 
 const receipts = (lines) => lines.filter((line) => line.startsWith('FERRIGURA_MEMO_WRAP '));
 const expected = receipts(go);

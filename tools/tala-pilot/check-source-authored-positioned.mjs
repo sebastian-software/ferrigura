@@ -20,16 +20,26 @@ const output = await observeSourceTest(d2, {
   observer: 'trace-source-authored-edges-test.go.txt',
   testPattern: `^(${tests.join('|')})$`,
 });
-const rows = output.filter((line) => line.startsWith(prefix))
+const rows = output
+  .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
 assert.equal(rows.length, 6);
-const actual = JSON.parse(execFileSync(resolve(native), ['--source-authored-positioned'], {
-  encoding: 'utf8', timeout: 60_000, input: JSON.stringify(rows.map(({ scenario }) => scenario)),
-}));
+const actual = JSON.parse(
+  execFileSync(resolve(native), ['--source-authored-positioned'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    input: JSON.stringify(rows.map(({ scenario }) => scenario)),
+  })
+);
 for (const [index, { name, expected }] of rows.entries()) {
   assert.deepEqual(actual[index], expected, name);
 }
 if (fixture) {
-  await writeFile(resolve(fixture), '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
+  await writeFile(
+    resolve(fixture),
+    '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n'
+  );
 }
-console.log(`${rows.length} selected SQL table, detached lifeline, and colliding-ID routes match Go.`);
+console.log(
+  `${rows.length} selected SQL table, detached lifeline, and colliding-ID routes match Go.`
+);

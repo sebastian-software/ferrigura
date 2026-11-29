@@ -25,18 +25,26 @@ const go = await observeSourceTest(checkout, {
   packageName: 'layoutgraph',
   testPattern: `^(${regression}|${ordering})$`,
   sourceHooks: {
-    'existing_overlaps_test.go': (source) => observeAfter(source, regression,
-      'require.Equal(t, legacyErr, fastErr)',
-      '\t\t\t\tobserveTransactionSemantics(fmt.Sprintf("regression %d %t", seed, dirty), []any{fastErr != nil, legacyErr != nil, fastUnits, legacyUnits})'),
-    'budget_order_test.go': (source) => observeAfter(source, ordering,
-      'require.Equal(t, used[0], used[1], "run %d: the batched and the stepped check", run)',
-      '\t\tobserveTransactionSemantics(fmt.Sprintf("commit regression %d", run), used)'),
+    'existing_overlaps_test.go': (source) =>
+      observeAfter(
+        source,
+        regression,
+        'require.Equal(t, legacyErr, fastErr)',
+        '\t\t\t\tobserveTransactionSemantics(fmt.Sprintf("regression %d %t", seed, dirty), []any{fastErr != nil, legacyErr != nil, fastUnits, legacyUnits})'
+      ),
+    'budget_order_test.go': (source) =>
+      observeAfter(
+        source,
+        ordering,
+        'require.Equal(t, used[0], used[1], "run %d: the batched and the stepped check", run)',
+        '\t\tobserveTransactionSemantics(fmt.Sprintf("commit regression %d", run), used)'
+      ),
   },
 });
 const rust = execFileSync(
   resolve(nativeTests),
   ['commit::overlap_regression_tests', '--nocapture', '--test-threads=1'],
-  { encoding: 'utf8', timeout: 60_000 },
+  { encoding: 'utf8', timeout: 60_000 }
 ).split('\n');
 
 function observations(lines) {

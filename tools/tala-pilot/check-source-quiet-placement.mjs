@@ -28,7 +28,7 @@ for (const { input, expected } of cases) {
       input: JSON.stringify(input),
       encoding: 'utf8',
       timeout: 60_000,
-    }),
+    })
   );
   const name = `seed ${input.seed}, ${input.mode}`;
   assert.equal(actual.status, expected.status, name);
@@ -36,11 +36,15 @@ for (const { input, expected } of cases) {
     const placed = actual.geometry.split(';');
     const source = expected.geometry.split(';');
     const index = placed.findIndex((value, i) => value !== source[i]);
-    assert.fail(`${name}, body ${index} (length ${placed.length}/${source.length}): ${placed[index]} versus ${source[index]}`);
+    assert.fail(
+      `${name}, body ${index} (length ${placed.length}/${source.length}): ${placed[index]} versus ${source[index]}`
+    );
   }
   assert.equal(actual.work, expected.work, `${name}, transaction work`);
   assert.equal(actual.isolated, expected.isolated, `${name}, isolated nodes`);
   assert.deepEqual(actual.counts, expected.counts, name);
   assert.equal(actual.counts.mismatches, 0, name);
 }
-console.log(`Matched ${cases.length} source placement replays with exact geometry, transaction work, and verification counts.`);
+console.log(
+  `Matched ${cases.length} source placement replays with exact geometry, transaction work, and verification counts.`
+);

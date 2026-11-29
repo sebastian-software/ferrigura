@@ -9,10 +9,12 @@ assert(checkout && rust, 'Pass the pinned D2 checkout and the native probe.');
 const observed = await observeSourceTest(checkout, {
   observer: 'trace-source-stable-transaction-test.go.txt',
   packageName: 'layoutgraph',
-  testPattern: '^Test(PilotSourceStableTransactions|StableStructureCommitsMatchLegacy|CommitFastPathsMatchDoneLessContext|CommitUnitsDoNotDependOnMapOrder|ContainerCheckOrder)$',
+  testPattern:
+    '^Test(PilotSourceStableTransactions|StableStructureCommitsMatchLegacy|CommitFastPathsMatchDoneLessContext|CommitUnitsDoNotDependOnMapOrder|ContainerCheckOrder)$',
 });
 const prefix = 'TALA_SOURCE_STABLE_TRANSACTION ';
-const captures = observed.filter((line) => line.startsWith(prefix))
+const captures = observed
+  .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
 assert.equal(captures.length, 790);
 const cases = only ? captures.filter(({ name }) => name.includes(only)) : captures;
@@ -29,9 +31,14 @@ for (let index = 0; index < cases.length; index += 20) {
         ? { ...input, stableStructure: false }
         : { ...input, signal: false };
     });
-    const actual = JSON.parse(execFileSync(resolve(rust), ['--source-stable-transactions'], {
-      input: JSON.stringify(input), encoding: 'utf8', timeout: 20_000, maxBuffer: 8_000_000,
-    }));
+    const actual = JSON.parse(
+      execFileSync(resolve(rust), ['--source-stable-transactions'], {
+        input: JSON.stringify(input),
+        encoding: 'utf8',
+        timeout: 20_000,
+        maxBuffer: 8_000_000,
+      })
+    );
     assert.equal(actual.length, batch.length);
     for (const [slot, { name, digest }] of batch.entries()) {
       const actualDigest = createHash('sha256').update(JSON.stringify(actual[slot])).digest('hex');
@@ -40,4 +47,6 @@ for (let index = 0; index < cases.length; index += 20) {
     }
   }
 }
-console.log(`Matched ${total} pinned source StableStructure and signal transaction outcomes across ${cases.length} graph histories.`);
+console.log(
+  `Matched ${total} pinned source StableStructure and signal transaction outcomes across ${cases.length} graph histories.`
+);

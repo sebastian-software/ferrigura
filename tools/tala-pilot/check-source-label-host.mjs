@@ -11,13 +11,18 @@ const lines = await observeSourceTest(checkout, {
   testPattern: '^TestPilotSourceLabelHost$',
 });
 const prefix = 'TALA_SOURCE_LABEL_HOST ';
-const cases = lines.filter((value) => value.startsWith(prefix))
+const cases = lines
+  .filter((value) => value.startsWith(prefix))
   .map((value) => JSON.parse(value.slice(prefix.length)));
 assert.equal(cases.length, 230);
-const results = JSON.parse(execFileSync(resolve(rust), ['--source-label-host'], {
-  input: JSON.stringify(cases.map(({ input }) => input)),
-  encoding: 'utf8', timeout: 20_000, maxBuffer: 8_000_000,
-}));
+const results = JSON.parse(
+  execFileSync(resolve(rust), ['--source-label-host'], {
+    input: JSON.stringify(cases.map(({ input }) => input)),
+    encoding: 'utf8',
+    timeout: 20_000,
+    maxBuffer: 8_000_000,
+  })
+);
 assert.equal(results.length, cases.length);
 for (const [index, { name, expected }] of cases.entries()) {
   assert.deepEqual(results[index], expected, name);

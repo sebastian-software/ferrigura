@@ -4,14 +4,25 @@ import { resolve } from 'node:path';
 
 const [d2, tests] = process.argv.slice(2);
 assert(d2 && tests, 'Pass the pinned D2 checkout and the native test executable.');
-const go = execFileSync('go', [
-  'test', '-mod=readonly', '-count=1', '-v', '-run',
-  '^TestRouteSearchCorpusTelemetry$', './d2layouts/d2talalayout/internal/engine',
-], { cwd: resolve(d2), encoding: 'utf8', timeout: 120_000 });
+const go = execFileSync(
+  'go',
+  [
+    'test',
+    '-mod=readonly',
+    '-count=1',
+    '-v',
+    '-run',
+    '^TestRouteSearchCorpusTelemetry$',
+    './d2layouts/d2talalayout/internal/engine',
+  ],
+  { cwd: resolve(d2), encoding: 'utf8', timeout: 120_000 }
+);
 assert.match(go, /--- PASS: TestRouteSearchCorpusTelemetry /);
-const rust = execFileSync(resolve(tests), [
-  'source_pipeline_original_corpus_routes_within_calibrated_work', '--nocapture',
-], { encoding: 'utf8', timeout: 180_000 });
+const rust = execFileSync(
+  resolve(tests),
+  ['source_pipeline_original_corpus_routes_within_calibrated_work', '--nocapture'],
+  { encoding: 'utf8', timeout: 180_000 }
+);
 assert.match(rust, /test result: ok\. 1 passed;/);
 
 function readWork(output) {

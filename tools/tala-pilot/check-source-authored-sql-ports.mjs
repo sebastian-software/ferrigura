@@ -26,42 +26,93 @@ const go = await observeSourceTest(checkout, {
   sourceHooks: {
     'sql_table_ports_test.go'(source) {
       source = insert(source, '"context"', '\n\t"encoding/json"\n\t"fmt"');
-      source = insert(source, '\t\t\t\t\tif err := operation.run(t.Context(), graph, edge);', `\t\t\t\t\tvar start sqlSourceObservation
+      source = insert(
+        source,
+        '\t\t\t\t\tif err := operation.run(t.Context(), graph, edge);',
+        `\t\t\t\t\tvar start sqlSourceObservation
 \t\t\t\t\tif operation.name == "Layout" {
 \t\t\t\t\t\tstart = startSQLObservation(graph, nil, []int64{1})
 \t\t\t\t\t} else {
 \t\t\t\t\t\tstart = startSQLObservation(graph, []*d2graph.Edge{edge}, nil)
 \t\t\t\t\t}
-`, true);
-      const plainRun = '\t\t\t\t\tif err := operation.run(t.Context(), graph, edge); err != nil {\n\t\t\t\t\t\tt.Fatal(err)\n\t\t\t\t\t}';
+`,
+        true
+      );
+      const plainRun =
+        '\t\t\t\t\tif err := operation.run(t.Context(), graph, edge); err != nil {\n\t\t\t\t\t\tt.Fatal(err)\n\t\t\t\t\t}';
       source = insert(source, plainRun, '\n\t\t\t\t\temitSQLObservation(t, graph, "plain", start)');
       const rowRun = '\t\t\tif err := DefaultLayout(t.Context(), g);';
-      source = insert(source, rowRun, '\t\t\tlayoutStart := startSQLObservation(g, nil, []int64{1, 2, 3})\n', true);
-      source = insert(source, '\t\t\tfor _, operation := range []string{"layout", "reroute"} {', '\t\t\temitSQLObservation(t, g, "layout", layoutStart)\n', true);
-      const rowRoute = '\t\t\t\t\tif err := RouteEdges(t.Context(), g, g.Edges); err != nil {\n\t\t\t\t\t\tt.Fatal(err)\n\t\t\t\t\t}';
-      source = insert(source, rowRoute, '\t\t\t\t\trouteStart := startSQLObservation(g, g.Edges, nil)\n', true);
-      source = insert(source, rowRoute, '\n\t\t\t\t\temitSQLObservation(t, g, "reroute", routeStart)');
-      source = insert(source, '\tif err := DefaultLayout(t.Context(), g); err != nil {\n\t\tt.Fatal(err)\n\t}', '\tpartialLayoutStart := startSQLObservation(g, nil, []int64{1, 2, 3})\n', true);
-      source = insert(source, '\tselected, frozen := g.Edges[0], g.Edges[1]', '\temitSQLObservation(t, g, "layout", partialLayoutStart)\n\tpartialPass := 0\n', true);
-      const partial = '\t\tif err := RouteEdges(t.Context(), g, []*d2graph.Edge{selected}); err != nil {\n\t\t\tt.Fatal(err)\n\t\t}';
-      source = insert(source, partial, '\t\tpartialStart := startSQLObservation(g, []*d2graph.Edge{selected}, nil)\n', true);
-      source = insert(source, partial, '\n\t\temitSQLObservation(t, g, fmt.Sprintf("partial-%d", partialPass), partialStart)\n\t\tpartialPass++');
+      source = insert(
+        source,
+        rowRun,
+        '\t\t\tlayoutStart := startSQLObservation(g, nil, []int64{1, 2, 3})\n',
+        true
+      );
+      source = insert(
+        source,
+        '\t\t\tfor _, operation := range []string{"layout", "reroute"} {',
+        '\t\t\temitSQLObservation(t, g, "layout", layoutStart)\n',
+        true
+      );
+      const rowRoute =
+        '\t\t\t\t\tif err := RouteEdges(t.Context(), g, g.Edges); err != nil {\n\t\t\t\t\t\tt.Fatal(err)\n\t\t\t\t\t}';
+      source = insert(
+        source,
+        rowRoute,
+        '\t\t\t\t\trouteStart := startSQLObservation(g, g.Edges, nil)\n',
+        true
+      );
+      source = insert(
+        source,
+        rowRoute,
+        '\n\t\t\t\t\temitSQLObservation(t, g, "reroute", routeStart)'
+      );
+      source = insert(
+        source,
+        '\tif err := DefaultLayout(t.Context(), g); err != nil {\n\t\tt.Fatal(err)\n\t}',
+        '\tpartialLayoutStart := startSQLObservation(g, nil, []int64{1, 2, 3})\n',
+        true
+      );
+      source = insert(
+        source,
+        '\tselected, frozen := g.Edges[0], g.Edges[1]',
+        '\temitSQLObservation(t, g, "layout", partialLayoutStart)\n\tpartialPass := 0\n',
+        true
+      );
+      const partial =
+        '\t\tif err := RouteEdges(t.Context(), g, []*d2graph.Edge{selected}); err != nil {\n\t\t\tt.Fatal(err)\n\t\t}';
+      source = insert(
+        source,
+        partial,
+        '\t\tpartialStart := startSQLObservation(g, []*d2graph.Edge{selected}, nil)\n',
+        true
+      );
+      source = insert(
+        source,
+        partial,
+        '\n\t\temitSQLObservation(t, g, fmt.Sprintf("partial-%d", partialPass), partialStart)\n\t\tpartialPass++'
+      );
       return source + sqlHelpers();
     },
   },
 });
 
-const rows = go.filter((line) => line.startsWith(prefix))
+const rows = go
+  .filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
 assert.equal(rows.length, 25);
 const captures = [];
 for (const row of rows) {
   let actual;
   try {
-    [actual] = JSON.parse(execFileSync(resolve(native), [`--source-authored-${row.mode}`], {
-      encoding: 'utf8', timeout: 60_000, input: JSON.stringify([row.scenario]),
-      stdio: ['pipe', 'pipe', 'pipe'],
-    }));
+    [actual] = JSON.parse(
+      execFileSync(resolve(native), [`--source-authored-${row.mode}`], {
+        encoding: 'utf8',
+        timeout: 60_000,
+        input: JSON.stringify([row.scenario]),
+        stdio: ['pipe', 'pipe', 'pipe'],
+      })
+    );
     if (row.mode === 'layout') actual = { objects: actual.objects, edges: actual.edges };
   } catch (error) {
     actual = { error: String(error.stderr || error.message).trim() };
@@ -69,10 +120,15 @@ for (const row of rows) {
   captures.push({ ...row, actual });
 }
 if (receipt) {
-  await writeFile(resolve(receipt), '[\n' + captures.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
+  await writeFile(
+    resolve(receipt),
+    '[\n' + captures.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n'
+  );
 }
 for (const { name, expected, actual } of captures) assert.deepEqual(actual, expected, name);
-console.log(`Matched ${captures.length} original authored SQL layout and selected rerouting results.`);
+console.log(
+  `Matched ${captures.length} original authored SQL layout and selected rerouting results.`
+);
 
 function sqlHelpers() {
   return `

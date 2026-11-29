@@ -15,31 +15,45 @@ function replace(source, original, replacement) {
 const go = await observeSourceTest(checkout, {
   observer: 'trace-source-preflight-bounds-test.go.txt',
   packageName: 'layoutgraph',
-  testPattern: '^TestEnginePreflight(FindsHiddenOversizedTopologyAndAllowsNilTreeRoot|BoundsCapacityDepthCyclesAndNilRecords)$',
+  testPattern:
+    '^TestEnginePreflight(FindsHiddenOversizedTopologyAndAllowsNilTreeRoot|BoundsCapacityDepthCyclesAndNilRecords)$',
   sourceHooks: {
     'atomicity_p1_test.go'(source) {
       const hidden = 'if err := validateEngineGraph(context.Background(), "test", g); err == nil {';
-      source = replace(source, hidden + '\n\t\tt.Fatal("preflight accepted more than 10,000 nodes hidden outside Graph.Nodes")',
-        'hiddenErr := validateEngineGraph(context.Background(), "test", g)\n\tobserveSourcePreflightBound("hidden distinct nodes", hiddenErr)\n\tif hiddenErr == nil {\n\t\tt.Fatal("preflight accepted more than 10,000 nodes hidden outside Graph.Nodes")');
-      source = replace(source, 'if err := validateEngineGraph(context.Background(), "test", valid); err != nil {',
-        'err := validateEngineGraph(context.Background(), "test", valid)\n\tobserveSourcePreflightBound("nil forest owner", err)\n\tif err != nil {');
+      source = replace(
+        source,
+        hidden +
+          '\n\t\tt.Fatal("preflight accepted more than 10,000 nodes hidden outside Graph.Nodes")',
+        'hiddenErr := validateEngineGraph(context.Background(), "test", g)\n\tobserveSourcePreflightBound("hidden distinct nodes", hiddenErr)\n\tif hiddenErr == nil {\n\t\tt.Fatal("preflight accepted more than 10,000 nodes hidden outside Graph.Nodes")'
+      );
+      source = replace(
+        source,
+        'if err := validateEngineGraph(context.Background(), "test", valid); err != nil {',
+        'err := validateEngineGraph(context.Background(), "test", valid)\n\tobserveSourcePreflightBound("nil forest owner", err)\n\tif err != nil {'
+      );
       const test = 'func TestEnginePreflightBoundsCapacityDepthCyclesAndNilRecords(t *testing.T) {';
       const [prefix, bounds] = source.split(test);
       assert(bounds, test);
       const validate = 'err := validateEngineGraph(context.Background(), "test", g)';
       assert.equal(bounds.split(validate).length, 11);
-      return prefix + test + bounds.replaceAll(validate, validate + '\n\t\tobserveSourcePreflightBound(t.Name(), err)');
+      return (
+        prefix +
+        test +
+        bounds.replaceAll(validate, validate + '\n\t\tobserveSourcePreflightBound(t.Name(), err)')
+      );
     },
   },
 });
 const native = [
   'source_preflight_counts_hidden_nodes_and_accepts_the_nil_forest_owner',
   'source_preflight_bounds_runtime_capacity_and_ownership',
-].flatMap((test) => execFileSync(
-  resolve(nativeTests),
-  [test, '--nocapture', '--test-threads=1'],
-  { encoding: 'utf8', timeout: 60_000, maxBuffer: 1_000_000 },
-).split('\n'));
+].flatMap((test) =>
+  execFileSync(resolve(nativeTests), [test, '--nocapture', '--test-threads=1'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    maxBuffer: 1_000_000,
+  }).split('\n')
+);
 
 function observations(lines, source) {
   const prefix = 'TALA_SOURCE_PREFLIGHT_BOUND ';
@@ -58,7 +72,13 @@ function observations(lines, source) {
 
 function reason(message) {
   if (message === '<nil>') return 'accepted';
-  for (const text of ['unique node count', 'topology references', 'route point count', 'nil container child', 'tree child cycle']) {
+  for (const text of [
+    'unique node count',
+    'topology references',
+    'route point count',
+    'nil container child',
+    'tree child cycle',
+  ]) {
     if (message.includes(text)) return text;
   }
   const match = /^TALA engine (.+ (?:cycle|depth)) (?:detected|exceeds)/.exec(message);
@@ -71,4 +91,6 @@ assert.equal(expected.size, 14);
 assert.equal(expected.get('nil structural child'), 'nil container child');
 expected.delete('nil structural child');
 assert.deepEqual(observations(native, false), expected);
-console.log('Matched both hidden-node/forest checks and 11 capacity/depth/cycle subcases against pinned Go. The upstream ledger separately proves the Rust container slice rejects a missing child at compile time.');
+console.log(
+  'Matched both hidden-node/forest checks and 11 capacity/depth/cycle subcases against pinned Go. The upstream ledger separately proves the Rust container slice rejects a missing child at compile time.'
+);

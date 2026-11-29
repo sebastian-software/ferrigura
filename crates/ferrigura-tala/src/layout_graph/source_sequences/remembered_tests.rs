@@ -172,8 +172,8 @@ fn add_sequences_discards_all_stale_remembered_membership() {
                     json!({"right":"middle"}),
                     false,
                 );
-                for index in 0..2 {
-                    arena.node_state[index].step_paint = Some(StepPaint {
+                for (index, state) in arena.node_state[..2].iter_mut().enumerate() {
+                    state.step_paint = Some(StepPaint {
                         order: index as i64 + 1,
                         z_index: 0,
                         opaque: true,

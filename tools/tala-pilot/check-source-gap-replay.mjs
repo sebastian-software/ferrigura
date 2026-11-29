@@ -15,7 +15,8 @@ const go = await observeSourceTest(d2, {
       assert.equal(source.split(measured).length, 2);
       return source.replace(
         measured,
-        measured + '\n\t\t\temitFerriguraGapReplay(withContainer, seed, baseline.changed, baseline.units, baseline.graph)'
+        measured +
+          '\n\t\t\temitFerriguraGapReplay(withContainer, seed, baseline.changed, baseline.units, baseline.graph)'
       );
     },
   },

@@ -8,7 +8,9 @@ import { observeSourceTest } from './source-go-observation.mjs';
 const [checkout, binary] = process.argv.slice(2);
 const prefix = 'FERRIGURA_OVG_TREE ';
 const records = (lines) =>
-  lines.filter((line) => line.startsWith(prefix)).map((line) => JSON.parse(line.slice(prefix.length)));
+  lines
+    .filter((line) => line.startsWith(prefix))
+    .map((line) => JSON.parse(line.slice(prefix.length)));
 const go = records(
   await observeSourceTest(checkout, {
     observer: 'trace-source-ovg-tree-test.go.txt',

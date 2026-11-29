@@ -20,10 +20,7 @@ assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { ...options, cwd: root 
 const temp = await mkdtemp(join(tmpdir(), 'tala-source-container-padding-'));
 try {
   const observer = join(temp, 'trace_test.go');
-  await copyFile(
-    new URL('trace-source-container-padding-test.go.txt', import.meta.url),
-    observer
-  );
+  await copyFile(new URL('trace-source-container-padding-test.go.txt', import.meta.url), observer);
   const packageName = 'd2layouts/d2talalayout/internal/placement';
   const overlay = join(temp, 'overlay.json');
   await writeFile(

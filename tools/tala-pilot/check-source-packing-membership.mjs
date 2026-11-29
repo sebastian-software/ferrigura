@@ -25,14 +25,23 @@ const lines = await observeSourceTest(checkout, {
   },
 });
 const prefix = 'FERRIGURA_PACK_MEMBERSHIP ';
-const go = lines.filter((line) => line.startsWith(prefix)).map((line) => JSON.parse(line.slice(prefix.length)));
+const go = lines
+  .filter((line) => line.startsWith(prefix))
+  .map((line) => JSON.parse(line.slice(prefix.length)));
 assert.equal(go.length, 30);
 if (binary) {
-  const output = execFileSync(binary, ['source_packing_membership_matches_pinned_go', '--nocapture'], {
-    encoding: 'utf8',
-    env: { ...process.env, TALA_SOURCE_PACKING_TRACE: '1' },
-  });
-  const rust = output.split('\n').filter((line) => line.startsWith(prefix)).map((line) => JSON.parse(line.slice(prefix.length)));
+  const output = execFileSync(
+    binary,
+    ['source_packing_membership_matches_pinned_go', '--nocapture'],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, TALA_SOURCE_PACKING_TRACE: '1' },
+    }
+  );
+  const rust = output
+    .split('\n')
+    .filter((line) => line.startsWith(prefix))
+    .map((line) => JSON.parse(line.slice(prefix.length)));
   assert.deepEqual(rust, go);
 }
 console.log(JSON.stringify(go, null, 2));

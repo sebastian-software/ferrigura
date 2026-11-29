@@ -23,36 +23,48 @@ function atEnd(source, addition) {
   return source.slice(0, closing) + '\n' + addition + source.slice(closing);
 }
 
-const errorAnchor = '\t\t\t\tt.Fatalf("Clone() = (%v, %v), want nil and error containing %q", direct, err, test.directWant)\n\t\t\t}';
+const errorAnchor =
+  '\t\t\t\tt.Fatalf("Clone() = (%v, %v), want nil and error containing %q", direct, err, test.directWant)\n\t\t\t}';
 function observeFailure(source) {
   return after(
     source,
     errorAnchor,
-    '\n\t\t\tobserveSourceCloneParity(test.name, []string{err.Error(), test.codecWant})',
+    '\n\t\t\tobserveSourceCloneParity(test.name, []string{err.Error(), test.codecWant})'
   );
 }
 
 const hooks = {
   TestCloneMatchesGraphJSONProjection(source) {
-    return before(source, '\t\t\tif !reflect.DeepEqual(directProjection, codecProjection)', '\t\t\tobserveSourceCloneParity(test.name, directProjection)\n');
+    return before(
+      source,
+      '\t\t\tif !reflect.DeepEqual(directProjection, codecProjection)',
+      '\t\t\tobserveSourceCloneParity(test.name, directProjection)\n'
+    );
   },
   TestCloneKeepsInactiveVesselsDetached(source) {
-    return atEnd(source, '\tobserveSourceCloneParity("detached vessels", []layoutgraph.EntityID{cluster.Vessel.ID, sequence.Vessel.ID})');
+    return atEnd(
+      source,
+      '\tobserveSourceCloneParity("detached vessels", []layoutgraph.EntityID{cluster.Vessel.ID, sequence.Vessel.ID})'
+    );
   },
   TestCloneAcceptsInactiveGroupingVesselHubSpokes(source) {
-    const match = 'if len(spokes) == 2 && spokes[0] == clusterVessel && spokes[1] == sequenceVessel {';
+    const match =
+      'if len(spokes) == 2 && spokes[0] == clusterVessel && spokes[1] == sequenceVessel {';
     return after(
       source,
       match,
-      '\n\t\t\tobserveSourceCloneParity("inactive spokes", []layoutgraph.EntityID{spokes[0].ID, spokes[1].ID})',
+      '\n\t\t\tobserveSourceCloneParity("inactive spokes", []layoutgraph.EntityID{spokes[0].ID, spokes[1].ID})'
     );
   },
   TestCloneOwnsIndependentGraphState(source) {
-    return atEnd(source, `\tobserveSourceCloneParity("independent clone", map[string]any{
+    return atEnd(
+      source,
+      `\tobserveSourceCloneParity("independent clone", map[string]any{
 		"sourceX": sourceEdge.Points[0].X, "clonedX": clonedEdge.Points[0].X,
 		"sourceStroke": sourceEdge.Style.Stroke.Value, "clonedStroke": clonedEdge.Style.Stroke.Value,
 		"vessels": []layoutgraph.EntityID{cluster.Vessel.ID, sequence.Vessel.ID}, "tree": clonedTree.Node.ID,
-	})`);
+	})`
+    );
   },
   TestCloneRejectsDistinctAuxiliaryRecordsWithReusedIDs: observeFailure,
   TestCloneRejectsContainerChildAndHubSpokeAliases: observeFailure,
@@ -78,11 +90,12 @@ const go = await observeSourceTest(checkout, {
 const rust = execFileSync(
   resolve(nativeTests),
   ['clone::tests::parity', '--nocapture', '--test-threads=1'],
-  { encoding: 'utf8', timeout: 60_000 },
+  { encoding: 'utf8', timeout: 60_000 }
 ).split('\n');
 const prefix = 'TALA_CLONE_PARITY ';
 function observations(lines) {
-  const cases = lines.filter((line) => line.includes(prefix))
+  const cases = lines
+    .filter((line) => line.includes(prefix))
     .map((line) => JSON.parse(line.slice(line.indexOf(prefix) + prefix.length)));
   const indexed = new Map(cases.map(({ case: name, observed }) => [name, observed]));
   assert.equal(indexed.size, cases.length);

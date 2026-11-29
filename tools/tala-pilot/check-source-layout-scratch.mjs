@@ -24,7 +24,8 @@ function inSubtest(text, name, observe) {
 const observed = await observeSourceTest(checkout, {
   observer: 'trace-source-layout-scratch-test.go.txt',
   packageName: 'layoutgraph',
-  testPattern: '^Test(OverlapExceptionScratchReleasesGraphReferences|PooledLayoutScratchDropsReferencesAfterAnAbortedWalk|PooledLayoutScratchIsBounded)$',
+  testPattern:
+    '^Test(OverlapExceptionScratchReleasesGraphReferences|PooledLayoutScratchDropsReferencesAfterAnAbortedWalk|PooledLayoutScratchIsBounded)$',
   sourceHooks: {
     'pool_bounds_test.go'(text) {
       for (const [section, label, small] of [
@@ -34,13 +35,15 @@ const observed = await observeSourceTest(checkout, {
       ]) {
         text = inSubtest(text, section, (body) => {
           const first = 'for _, grow := range ';
-          const before = small
-            ? `observeBoundedLayoutScratch("small ${label}", true)\n\t\t` : '';
+          const before = small ? `observeBoundedLayoutScratch("small ${label}", true)\n\t\t` : '';
           body = replace(body, first, `${before}for index, grow := range `);
           const assertion = /^\t\t\tassertNotPooled\(.+\)$/m.exec(body)?.[0];
           assert(assertion);
-          return replace(body, assertion,
-            `${assertion}\n\t\t\tobserveIndexedLayoutScratch("${label}", index)`);
+          return replace(
+            body,
+            assertion,
+            `${assertion}\n\t\t\tobserveIndexedLayoutScratch("${label}", index)`
+          );
         });
       }
       for (const [section, label] of [
@@ -50,8 +53,10 @@ const observed = await observeSourceTest(checkout, {
         ['overlapExceptions', 'overlap'],
       ]) {
         text = inSubtest(text, section, (body) => {
-          const small = section === 'parentRelation'
-            ? '\n\t\tobserveBoundedLayoutScratch("small parent relation", true)' : '';
+          const small =
+            section === 'parentRelation'
+              ? '\n\t\tobserveBoundedLayoutScratch("small parent relation", true)'
+              : '';
           return body + small + `\n\t\tobserveBoundedLayoutScratch("${label}", false)`;
         });
       }
@@ -70,15 +75,23 @@ const native = [
   'source_overlap_exception_scratch_releases_graph_slots',
   'source_layout_scratch_aborted',
   'source_layout_scratch_bounds',
-].flatMap((test) => execFileSync(resolve(nativeTests), [
-  test, '--nocapture', '--test-threads=1',
-], { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] }).split('\n'));
+].flatMap((test) =>
+  execFileSync(resolve(nativeTests), [test, '--nocapture', '--test-threads=1'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).split('\n')
+);
 function entries(lines) {
   const prefix = 'TALA_SOURCE_LAYOUT_SCRATCH ';
-  return lines.filter((line) => line.includes(prefix))
-    .map((line) => line.slice(line.indexOf(prefix) + prefix.length)).sort();
+  return lines
+    .filter((line) => line.includes(prefix))
+    .map((line) => line.slice(line.indexOf(prefix) + prefix.length))
+    .sort();
 }
 const expected = entries(observed);
 assert.equal(expected.length, 25);
 assert.deepEqual(entries(native), expected);
-console.log('Matched 25 bounded scratch, overlap release and aborted-walk cases against pinned Go.');
+console.log(
+  'Matched 25 bounded scratch, overlap release and aborted-walk cases against pinned Go.'
+);

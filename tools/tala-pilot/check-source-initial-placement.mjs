@@ -29,24 +29,35 @@ try {
       const destination = join(temp, target);
       await copyFile(new URL(file, import.meta.url), destination);
       return [join(root, placement, target), destination];
-    }),
+    })
   );
   const overlay = join(temp, 'overlay.json');
   await writeFile(overlay, JSON.stringify({ Replace: Object.fromEntries(replacement) }));
   const observed = execFileSync(
     'go',
-    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceInitialPlacement$', '-v', `./${placement}`],
-    { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } },
+    [
+      'test',
+      '-mod=readonly',
+      '-count=1',
+      `-overlay=${overlay}`,
+      '-run',
+      '^TestPilotSourceInitialPlacement$',
+      '-v',
+      `./${placement}`,
+    ],
+    { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
   );
   const prefix = 'TALA_SOURCE_INITIAL_SCOPE ';
-  const cases = observed.split('\n').flatMap((line) =>
-    line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : [],
-  );
+  const cases = observed
+    .split('\n')
+    .flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
   assert.equal(cases.length, 24);
-  const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-placement-initial'], {
-    ...options,
-    input: JSON.stringify(cases.map(({ input }) => input)),
-  }));
+  const actual = JSON.parse(
+    execFileSync(resolve(values.rust), ['--source-placement-initial'], {
+      ...options,
+      input: JSON.stringify(cases.map(({ input }) => input)),
+    })
+  );
   assert.equal(actual.length, cases.length);
   for (const [index, { name, expected }] of cases.entries()) {
     assert.deepEqual(actual[index], expected, name);

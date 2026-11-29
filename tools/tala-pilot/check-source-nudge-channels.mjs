@@ -22,11 +22,17 @@ try {
   const at = '\treturn runAtomicRouteStageWithGuard(g, extraEdges, guard, fn)';
   assert.equal(original.split(at).length, 2);
   const patched = join(scratch, 'route_stage_guard.go');
-  await writeFile(patched, original.replace(at, `
+  await writeFile(
+    patched,
+    original.replace(
+      at,
+      `
     if observer, ok := ctx.(interface{ ChannelWork(uint64) }); ok && location == "NudgeChannels" {
       defer func() { observer.ChannelWork(guard.used) }()
     }
-    ` + at));
+    ` + at
+    )
+  );
   const files = [
     [routing, 'ferrigura_nudge_test.go', 'trace-source-nudge-test.go.txt'],
     [routing, 'ferrigura_nudge_observer.go', 'trace-source-nudge-observer.go.txt'],
@@ -41,14 +47,32 @@ try {
   }
   const overlay = join(scratch, 'overlay.json');
   await writeFile(overlay, JSON.stringify({ Replace: replacements }));
-  const go = spawnSync('go', ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run',
-    '^(TestPilotSourceNudge.*|TestNudgeChannels.*|TestChannel.*)$',
-    '-v', `./${routing}`, `./${engine}`], { ...options, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
+  const go = spawnSync(
+    'go',
+    [
+      'test',
+      '-mod=readonly',
+      '-count=1',
+      `-overlay=${overlay}`,
+      '-run',
+      '^(TestPilotSourceNudge.*|TestNudgeChannels.*|TestChannel.*)$',
+      '-v',
+      `./${routing}`,
+      `./${engine}`,
+    ],
+    { ...options, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
+  );
   if (go.error) throw go.error;
   const marker = 'TALA_SOURCE_NUDGE ';
   const lines = go.stdout.split('\n');
-  assert.equal(go.status, 0, go.stderr + lines.filter((line) => !line.startsWith(marker)).join('\n'));
-  const cases = lines.filter((line) => line.startsWith(marker)).map((line) => JSON.parse(line.slice(marker.length)));
+  assert.equal(
+    go.status,
+    0,
+    go.stderr + lines.filter((line) => !line.startsWith(marker)).join('\n')
+  );
+  const cases = lines
+    .filter((line) => line.startsWith(marker))
+    .map((line) => JSON.parse(line.slice(marker.length)));
   assert.equal(cases.length, 105);
   const square = cases.find(({ name }) => name === 'square');
   assert.equal(square.input.fixture.graph.edges[0].route[1].x, 120);
@@ -56,15 +80,20 @@ try {
   const nativeInput = join(scratch, 'native.json');
   await writeFile(nativeInput, JSON.stringify(cases.map(({ input }) => input)));
   const output = execFileSync(resolve(native), ['source_nudge_matches_pinned_go', '--nocapture'], {
-    ...options, env: { ...process.env, TALA_SOURCE_NUDGE_INPUT: nativeInput },
+    ...options,
+    env: { ...process.env, TALA_SOURCE_NUDGE_INPUT: nativeInput },
   });
-  const results = output.split('\n').filter((line) => line.startsWith(marker))
+  const results = output
+    .split('\n')
+    .filter((line) => line.startsWith(marker))
     .map((line) => JSON.parse(line.slice(marker.length)));
   assert.equal(results.length, cases.length);
   for (const [index, { name, expected }] of cases.entries()) {
     assert.deepEqual(results[index], expected, name);
   }
-  console.log(`Matched ${cases.length} pinned NudgeEdgeChannels paths, backing, work and cancellation checkpoints.`);
+  console.log(
+    `Matched ${cases.length} pinned NudgeEdgeChannels paths, backing, work and cancellation checkpoints.`
+  );
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

@@ -26,11 +26,14 @@ try {
     ['stepConnectors', 'clearStepConnectorDecorations(graph, best.graph)'],
   ]) {
     assert.equal(source.split(call).length, 2);
-    source = source.replace(call, `
+    source = source.replace(
+      call,
+      `
       observe_${name} := beginRootPolishObservation(ctx, graph, best, "${name}")
       ${call}
       finishRootPolishObservation(observe_${name}, best.graph)
-    `);
+    `
+    );
   }
   const patched = join(scratch, 'layout.go');
   await writeFile(patched, source);
@@ -38,7 +41,11 @@ try {
   for (const [path, file, fixture] of [
     [packagePath, 'tala_root_polish_observer.go', 'trace-source-root-polish.go.txt'],
     [packagePath, 'tala_root_polish_test.go', 'trace-source-root-polish-test.go.txt'],
-    [packagePath + '/internal/labeling', 'tala_root_polish_labels.go', 'trace-source-place-labels-observer.go.txt'],
+    [
+      packagePath + '/internal/labeling',
+      'tala_root_polish_labels.go',
+      'trace-source-place-labels-observer.go.txt',
+    ],
   ]) {
     const dest = join(scratch, file);
     await copyFile(new URL(fixture, import.meta.url), dest);
@@ -46,14 +53,31 @@ try {
   }
   const overlay = join(scratch, 'overlay.json');
   await writeFile(overlay, JSON.stringify({ Replace: replacements }));
-  const go = spawnSync('go', ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`,
-    '-run', '^Test(PilotSourceRootPolish|PinnedNearClosesOnlyTheRequestedGap|PinnedFrameClearsNeighborWithItsAuthoredHeight|AnchoredCaptionUsesSpaceInsideTheExistingFrame|IsolatedOvalClearsTitleWithoutGrowing|IsolatedFrameClearsCenteredIconOnlyWithRoom|FusedStepCaptionsUseEmptySpaceWithinFrame|FixedIconUsesAvailableSpaceForAutomaticCaption|StepConnectorClearsAnchoredDecoration|UncertainStepCaptionCenterline)$',
-    '-v', `./${packagePath}`], { ...options, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
+  const go = spawnSync(
+    'go',
+    [
+      'test',
+      '-mod=readonly',
+      '-count=1',
+      `-overlay=${overlay}`,
+      '-run',
+      '^Test(PilotSourceRootPolish|PinnedNearClosesOnlyTheRequestedGap|PinnedFrameClearsNeighborWithItsAuthoredHeight|AnchoredCaptionUsesSpaceInsideTheExistingFrame|IsolatedOvalClearsTitleWithoutGrowing|IsolatedFrameClearsCenteredIconOnlyWithRoom|FusedStepCaptionsUseEmptySpaceWithinFrame|FixedIconUsesAvailableSpaceForAutomaticCaption|StepConnectorClearsAnchoredDecoration|UncertainStepCaptionCenterline)$',
+      '-v',
+      `./${packagePath}`,
+    ],
+    { ...options, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
+  );
   if (go.error) throw go.error;
   const marker = 'TALA_SOURCE_ROOT_POLISH ';
   const lines = go.stdout.split('\n');
-  assert.equal(go.status, 0, go.stderr + lines.filter((line) => !line.startsWith(marker)).join('\n'));
-  const rows = lines.filter((line) => line.startsWith(marker)).map((line) => JSON.parse(line.slice(marker.length)));
+  assert.equal(
+    go.status,
+    0,
+    go.stderr + lines.filter((line) => !line.startsWith(marker)).join('\n')
+  );
+  const rows = lines
+    .filter((line) => line.startsWith(marker))
+    .map((line) => JSON.parse(line.slice(marker.length)));
   assert.equal(rows.length, 195); // The external near case is not a whole layout.
   if (process.env.TALA_ROOT_POLISH_RECEIPT) {
     await writeFile(process.env.TALA_ROOT_POLISH_RECEIPT, JSON.stringify(rows));
@@ -61,35 +85,51 @@ try {
   const cases = join(scratch, 'cases.json');
   await writeFile(cases, JSON.stringify(rows.map(({ input }) => input)));
   const rust = spawnSync(resolve(native), ['source_root_polish_matches_pinned_go', '--nocapture'], {
-    ...options, env: { ...process.env, TALA_ROOT_POLISH_INPUT: cases },
+    ...options,
+    env: { ...process.env, TALA_ROOT_POLISH_INPUT: cases },
   });
   if (rust.error) throw rust.error;
   assert.equal(rust.status, 0, rust.stderr);
-  const outputs = rust.stdout.split('\n').filter((line) => line.startsWith(marker))
+  const outputs = rust.stdout
+    .split('\n')
+    .filter((line) => line.startsWith(marker))
     .map((line) => JSON.parse(line.slice(marker.length)));
   assert.equal(outputs.length, rows.length);
-  for (const [index, { name, expected }] of rows.entries()) assert.deepEqual(outputs[index], expected, name);
-  for (const name of ['near-named/near','frame-overlapping/frame']) {
+  for (const [index, { name, expected }] of rows.entries())
+    assert.deepEqual(outputs[index], expected, name);
+  for (const name of ['near-named/near', 'frame-overlapping/frame']) {
     const changed = rows.find((row) => row.name === name);
-    assert(changed.expected.nodes.some((row) => !row.positionPreserved), name);
+    assert(
+      changed.expected.nodes.some((row) => !row.positionPreserved),
+      name
+    );
   }
   const before = (row, node) => row.input.fixture.graph.nodes.find(({ id }) => id === node.id);
   const changedOrigin = (name) => {
     const row = rows.find((row) => row.name === name);
-    assert(row.expected.nodes.some((node) => {
-      const { topLeft } = before(row, node);
-      return [topLeft.x, topLeft.y].some((value, axis) => {
-        const bits = Buffer.alloc(8);
-        bits.writeDoubleBE(value);
-        return bits.toString('hex') !== node.body[axis];
-      });
-    }), name);
+    assert(
+      row.expected.nodes.some((node) => {
+        const { topLeft } = before(row, node);
+        return [topLeft.x, topLeft.y].some((value, axis) => {
+          const bits = Buffer.alloc(8);
+          bits.writeDoubleBE(value);
+          return bits.toString('hex') !== node.body[axis];
+        });
+      }),
+      name
+    );
   };
   changedOrigin('anchored-circle/isolatedDecoration');
   changedOrigin('center-icon-320/isolatedDecoration');
   for (const name of ['fused-steps/crowdedCaptions', 'icon-caption-in-frame/crowdedCaptions']) {
     const row = rows.find((row) => row.name === name);
-    assert(row.expected.nodes.some((node, index) => node.captionPosition !== (row.input.fixture.nodes[index].caption?.[0] ?? null)), name);
+    assert(
+      row.expected.nodes.some(
+        (node, index) =>
+          node.captionPosition !== (row.input.fixture.nodes[index].caption?.[0] ?? null)
+      ),
+      name
+    );
   }
   for (const name of ['step-anchored-1/stepConnectors', 'step-center-2/stepConnectors']) {
     const row = rows.find((row) => row.name === name);

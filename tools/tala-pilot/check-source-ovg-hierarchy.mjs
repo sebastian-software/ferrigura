@@ -10,10 +10,12 @@ assert(checkout && rust, 'Pass the pinned D2 checkout and the native probe.');
 const observed = await observeSourceTest(checkout, {
   observer: 'trace-source-ovg-hierarchy-test.go.txt',
   packageName: 'routing',
-  testPattern: '^Test(PilotSourceOvgHierarchy|DefaultOVGBuildLimitsPreserveResourceCaps|OVGBuildGuardBatchedStageMatchesPerStep|HierarchyRoutingLanes|OVGCandidateBudgetDoesNotSelectDifferentRoutes)$',
+  testPattern:
+    '^Test(PilotSourceOvgHierarchy|DefaultOVGBuildLimitsPreserveResourceCaps|OVGBuildGuardBatchedStageMatchesPerStep|HierarchyRoutingLanes|OVGCandidateBudgetDoesNotSelectDifferentRoutes)$',
   sourceHooks: {
     'ovg_scopes_test.go': (source) => {
-      const call = /^\tscopes, err (:=|=) routingHierarchies\(g, newBackgroundOVGBuildGuardForTest\(t\)\)$/gm;
+      const call =
+        /^\tscopes, err (:=|=) routingHierarchies\(g, newBackgroundOVGBuildGuardForTest\(t\)\)$/gm;
       assert.equal([...source.matchAll(call)].length, 4);
       let phase = 0;
       const traced = source.replace(call, (_, assignment) => {
@@ -26,9 +28,14 @@ const observed = await observeSourceTest(checkout, {
       const tight = 'tightNodes, _, err := tightRouter.search(ctx, edge)';
       const truncated = 'limits.intersectionCandidates = guard.candidates - 1';
       for (const anchor of [begin, tight, truncated]) assert.equal(traced.split(anchor).length, 2);
-      return traced.replace(begin, begin.replace('_,', 'cost,'))
+      return traced
+        .replace(begin, begin.replace('_,', 'cost,'))
         .replace(tight, tight.replace('_,', 'tightCost,'))
-        .replace(truncated, 'observeExactCandidateBudget(t, guard, nodes, tightNodes, [2]float64{cost, tightCost})\n\t' + truncated);
+        .replace(
+          truncated,
+          'observeExactCandidateBudget(t, guard, nodes, tightNodes, [2]float64{cost, tightCost})\n\t' +
+            truncated
+        );
     },
   },
 });
@@ -38,15 +45,22 @@ const cases = observed
   .map((line) => JSON.parse(line.slice(prefix.length)));
 assert.equal(cases.length, 5);
 const namedPrefix = 'TALA_SOURCE_NAMED_OVG_HIERARCHY ';
-const named = observed.filter((line) => line.startsWith(namedPrefix))
+const named = observed
+  .filter((line) => line.startsWith(namedPrefix))
   .map((line) => JSON.parse(line.slice(namedPrefix.length)));
-assert.deepEqual(named.map(({ phase }) => phase), [1, 2, 3, 4]);
+assert.deepEqual(
+  named.map(({ phase }) => phase),
+  [1, 2, 3, 4]
+);
 if (capture) {
-  await writeFile(resolve(capture), '[\n' + named.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
+  await writeFile(
+    resolve(capture),
+    '[\n' + named.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n'
+  );
 } else {
   const fixture = new URL(
     '../../crates/ferrigura-tala/src/layout_graph/source_views/route_stage/ovg/hierarchy/routing-lanes.json',
-    import.meta.url,
+    import.meta.url
   );
   assert.deepEqual(named, JSON.parse(await readFile(fixture, 'utf8')));
 }
@@ -60,16 +74,18 @@ if (candidateCapture) {
 } else {
   const fixture = new URL(
     '../../crates/ferrigura-tala/src/layout_graph/source_views/route_stage/route_component/tests/exact-candidates.json',
-    import.meta.url,
+    import.meta.url
   );
   assert.deepEqual(exact, JSON.parse(await readFile(fixture, 'utf8')));
 }
 cases.push(...named);
-const actual = JSON.parse(execFileSync(resolve(rust), ['--source-routing-hierarchies'], {
-  input: JSON.stringify(cases.map(({ input }) => input)),
-  encoding: 'utf8',
-  timeout: 20_000,
-}));
+const actual = JSON.parse(
+  execFileSync(resolve(rust), ['--source-routing-hierarchies'], {
+    input: JSON.stringify(cases.map(({ input }) => input)),
+    encoding: 'utf8',
+    timeout: 20_000,
+  })
+);
 assert.equal(actual.length, cases.length);
 for (const [index, { name, expected }] of cases.entries()) {
   assert.deepEqual(actual[index], expected, name);

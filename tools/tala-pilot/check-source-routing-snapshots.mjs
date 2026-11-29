@@ -14,19 +14,34 @@ function rows(lines) {
   });
 }
 
-const expected = rows(await observeSourceTest(checkout, {
-  observer: 'trace-source-routing-snapshots-test.go.txt',
-  packageName: 'engine',
-  testPattern: '^(TestPilotEngineRoutingSnapshots|TestEdgeRoutingStage(CopiesRequestedSnapshotWithoutWireEncoding|WithoutSnapshotsClearsStaleSnapshotsAfterFirstSubgraph|WithoutSubgraphCallbackRetainsSnapshots|RestoresSnapshotsAfterPostCallbackCancellation|ReportsCancellationBeforeSnapshot)|TestPipelineRouteSnapshotObserverIsOptIn)$',
-}));
-const output = execFileSync(resolve(native), ['source_routing_snapshots_match_pinned_go', '--nocapture'], {
-  encoding: 'utf8',
-  env: { ...process.env, TALA_SOURCE_ROUTING_SNAPSHOT: '1' },
-});
+const expected = rows(
+  await observeSourceTest(checkout, {
+    observer: 'trace-source-routing-snapshots-test.go.txt',
+    packageName: 'engine',
+    testPattern:
+      '^(TestPilotEngineRoutingSnapshots|TestEdgeRoutingStage(CopiesRequestedSnapshotWithoutWireEncoding|WithoutSnapshotsClearsStaleSnapshotsAfterFirstSubgraph|WithoutSubgraphCallbackRetainsSnapshots|RestoresSnapshotsAfterPostCallbackCancellation|ReportsCancellationBeforeSnapshot)|TestPipelineRouteSnapshotObserverIsOptIn)$',
+  })
+);
+const output = execFileSync(
+  resolve(native),
+  ['source_routing_snapshots_match_pinned_go', '--nocapture'],
+  {
+    encoding: 'utf8',
+    env: { ...process.env, TALA_SOURCE_ROUTING_SNAPSHOT: '1' },
+  }
+);
 const actual = rows(output.split('\n'));
-assert.deepEqual(expected.map(({ name }) => name), ['nan-caption', 'loop', 'disconnected']);
-assert.deepEqual(actual.map(({ name }) => name), expected.map(({ name }) => name));
+assert.deepEqual(
+  expected.map(({ name }) => name),
+  ['nan-caption', 'loop', 'disconnected']
+);
+assert.deepEqual(
+  actual.map(({ name }) => name),
+  expected.map(({ name }) => name)
+);
 for (const [index, row] of expected.entries()) {
   assert.deepEqual(actual[index], row, row.name);
 }
-console.log(`Matched ${expected.reduce((total, { snapshots }) => total + snapshots.length, 0)} real routing snapshots from 3 pinned Go stages.`);
+console.log(
+  `Matched ${expected.reduce((total, { snapshots }) => total + snapshots.length, 0)} real routing snapshots from 3 pinned Go stages.`
+);

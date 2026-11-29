@@ -11,7 +11,8 @@ const go = await observeSourceTest(d2, {
   testPattern: '^TestRoutedContainerDefaultEdgeBorderRadiusMatchesRenderer$',
   sourceHooks: {
     'routed_container_test.go': (source) => {
-      const check = 'func TestRoutedContainerDefaultEdgeBorderRadiusMatchesRenderer(t *testing.T) {';
+      const check =
+        'func TestRoutedContainerDefaultEdgeBorderRadiusMatchesRenderer(t *testing.T) {';
       assert.equal(source.split(check).length, 2);
       return source.replace(check, check + '\n\temitFerriguraRoutedContainerRadius()');
     },
@@ -22,7 +23,8 @@ const rust = execFileSync(
   ['routed_container_uses_the_original_renderer_default_border_radius', '--nocapture'],
   { encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000 }
 ).split('\n');
-const receipts = (lines) => lines.filter((line) => line.startsWith('FERRIGURA_ROUTED_CONTAINER_RADIUS '));
+const receipts = (lines) =>
+  lines.filter((line) => line.startsWith('FERRIGURA_ROUTED_CONTAINER_RADIUS '));
 const expected = receipts(go);
 assert.equal(expected.length, 1);
 assert.deepEqual(receipts(rust), expected);

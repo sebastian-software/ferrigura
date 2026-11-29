@@ -15,7 +15,8 @@ const go = await observeSourceTest(d2, {
       assert.equal(source.split(measured).length, 2);
       return source.replace(
         measured,
-        measured + '\n\t\t\t\temitFerriguraContainerOverlap(seed, container, gotBad, runGuard.Used())'
+        measured +
+          '\n\t\t\t\temitFerriguraContainerOverlap(seed, container, gotBad, runGuard.Used())'
       );
     },
   },
@@ -25,10 +26,13 @@ const rust = execFileSync(
   ['source_container_overlap_checks_match_graph_checks_after_snapshot_replacement', '--nocapture'],
   { encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000 }
 ).split('\n');
-const receipts = (lines) => lines.filter((line) => line.startsWith('FERRIGURA_CONTAINER_OVERLAP ')).sort();
+const receipts = (lines) =>
+  lines.filter((line) => line.startsWith('FERRIGURA_CONTAINER_OVERLAP ')).sort();
 const expected = receipts(go);
 assert(expected.length > 0 && expected.some((line) => line.includes(' true ')));
 const actual = receipts(rust);
 assert.equal(actual.length, expected.length);
 expected.forEach((line, index) => assert.equal(actual[index], line, `container ${index}`));
-console.log(`Matched ${expected.length} original container overlap verdicts and work counts across 300 graphs.`);
+console.log(
+  `Matched ${expected.length} original container overlap verdicts and work counts across 300 graphs.`
+);

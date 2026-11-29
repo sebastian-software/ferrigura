@@ -18,14 +18,16 @@ const original = await observeSourceTest(checkout, {
       const dependency = '\n\t"github.com/d2lang/util-go/diff"';
       const compare = 'diff.TestdataJSON(goldenBase, snapshot.ovg)';
       for (const anchor of [dependency, compare]) assert.equal(source.split(anchor).length, 2);
-      return source.replace(dependency, '').replace(compare, 'observeOriginalOVGSnapshot(goldenBase, snapshot.ovg)');
+      return source
+        .replace(dependency, '')
+        .replace(compare, 'observeOriginalOVGSnapshot(goldenBase, snapshot.ovg)');
     },
   },
 });
 const root = join(resolve(checkout), 'd2layouts/d2talalayout/internal/testdata/ovg');
 const replay = new URL(
   '../../crates/ferrigura-tala/src/source_engine/pipeline_graph_proof/tests/ovg/',
-  import.meta.url,
+  import.meta.url
 );
 const coordinate = new DataView(new ArrayBuffer(8));
 function fingerprint(points) {
@@ -42,11 +44,15 @@ function fingerprint(points) {
 const checked = [];
 const receipts = [];
 const decoded = new Map();
-for (const entry of (await readdir(root, { withFileTypes: true })).filter((entry) => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+for (const entry of (await readdir(root, { withFileTypes: true }))
+  .filter((entry) => entry.isDirectory())
+  .sort((a, b) => a.name.localeCompare(b.name))) {
   const name = entry.name;
   const input = await readFile(join(root, name, 'graph.input.json'));
   assert.deepEqual(await readFile(new URL(`${name}.input.json`, replay)), input);
-  const goldens = (await readdir(join(root, name))).filter((file) => /^ovg_\d+\.exp\.json$/.test(file)).sort();
+  const goldens = (await readdir(join(root, name)))
+    .filter((file) => /^ovg_\d+\.exp\.json$/.test(file))
+    .sort();
   const visibility = [];
   const graphs = [];
   for (const file of goldens) {
@@ -66,19 +72,24 @@ for (const entry of (await readdir(root, { withFileTypes: true })).filter((entry
 
 const prefix = 'TALA_SOURCE_ENGINE_OVG ';
 assert.deepEqual(
-  original.filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length)).sort(),
-  checked.sort(),
+  original
+    .filter((line) => line.startsWith(prefix))
+    .map((line) => line.slice(prefix.length))
+    .sort(),
+  checked.sort()
 );
 assert.deepEqual(JSON.parse(await readFile(new URL('snapshots.json', replay), 'utf8')), receipts);
 const temp = await mkdtemp(join(tmpdir(), 'tala-engine-ovg-'));
 try {
-  const native = execFileSync(resolve(nativeTests), [
-    'source_pipeline_original_ovg_snapshots_match_all_goldens', '--nocapture',
-  ], {
-    encoding: 'utf8',
-    env: { ...process.env, TALA_ENGINE_OVG_DUMP: temp },
-    timeout: 180_000,
-  });
+  const native = execFileSync(
+    resolve(nativeTests),
+    ['source_pipeline_original_ovg_snapshots_match_all_goldens', '--nocapture'],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, TALA_ENGINE_OVG_DUMP: temp },
+      timeout: 180_000,
+    }
+  );
   assert.match(native, /test result: ok\. 1 passed;/);
   for (const [name, graphs] of decoded) {
     assert.deepEqual(JSON.parse(await readFile(join(temp, `${name}.json`), 'utf8')), graphs, name);

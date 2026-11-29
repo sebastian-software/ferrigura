@@ -14,18 +14,22 @@ const output = await observeSourceTest(d2, {
       const poll = 'func (ctx *cancelWhenRouteMutates) Err() error {';
       assert.equal(source.split(type).length, 2);
       assert.equal(source.split(poll).length, 2);
-      return source.replace(type, type + '\n\tcorridorPolls int\n\tcorridorWork uint64')
+      return source
+        .replace(type, type + '\n\tcorridorPolls int\n\tcorridorWork uint64')
         .replace(poll, poll + '\n\tctx.corridorPolls++');
     },
     'hierarchy_corridors.go': (source) => {
       const corridor = 'return refineHierarchyCorridors(g, guard)';
       assert.equal(source.split(corridor).length, 2);
-      return source.replace(corridor, `defer func() {
+      return source.replace(
+        corridor,
+        `defer func() {
         if observer, ok := ctx.(interface{ recordCorridorWork(uint64) }); ok {
           observer.recordCorridorWork(guard.used)
         }
       }()
-      ${corridor}`);
+      ${corridor}`
+      );
     },
     'hierarchy_corridors_test.go': (source) => {
       const restored = 'original.assertRestored(t)';
@@ -45,8 +49,10 @@ if (capture) {
 } else {
   const fixture = new URL(
     '../../crates/ferrigura-tala/src/layout_graph/source_views/route_stage/refine_selected/hierarchy/corridor-cancel.json',
-    import.meta.url,
+    import.meta.url
   );
   assert.deepEqual(result, JSON.parse(await readFile(fixture, 'utf8')));
 }
-console.log(`Go cancels after a real corridor move and restores its backing after ${result.polls} polls and ${result.used} work units.`);
+console.log(
+  `Go cancels after a real corridor move and restores its backing after ${result.polls} polls and ${result.used} work units.`
+);

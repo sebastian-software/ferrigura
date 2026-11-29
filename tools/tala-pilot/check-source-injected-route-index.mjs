@@ -20,27 +20,46 @@ function instrument(source, name, flavor, ovg) {
   const method = source.slice(start, end);
   const marker = '\n\trequireRouteAvoidsNode(t, selected, unrelated)';
   assert.equal(method.split(marker).length, 2);
-  return source.slice(0, start)
-    + method.replace(marker, marker + `\n\tobserveInjectedRouteIndex(t, "${flavor}", graph, ${ovg})`)
-    + source.slice(end);
+  return (
+    source.slice(0, start) +
+    method.replace(
+      marker,
+      marker + `\n\tobserveInjectedRouteIndex(t, "${flavor}", graph, ${ovg})`
+    ) +
+    source.slice(end)
+  );
 }
-const expected = rows(await observeSourceTest(checkout, {
-  observer: 'trace-source-injected-route-index-test.go.txt',
-  packageName: 'routing',
-  testPattern: '^(TestRouteAdditionalEdgesIndexesInjectedRouteNodes|TestRouteEdgesDoesNotAliasInjectedOVGNodes)$',
-  sourceHooks: {
-    'standalone_router_test.go': (source) => instrument(
-      instrument(source, 'TestRouteAdditionalEdgesIndexesInjectedRouteNodes', 'additional', 'ovg'),
-      'TestRouteEdgesDoesNotAliasInjectedOVGNodes', 'standalone', 'nil',
-    ),
-  },
-}));
+const expected = rows(
+  await observeSourceTest(checkout, {
+    observer: 'trace-source-injected-route-index-test.go.txt',
+    packageName: 'routing',
+    testPattern:
+      '^(TestRouteAdditionalEdgesIndexesInjectedRouteNodes|TestRouteEdgesDoesNotAliasInjectedOVGNodes)$',
+    sourceHooks: {
+      'standalone_router_test.go': (source) =>
+        instrument(
+          instrument(
+            source,
+            'TestRouteAdditionalEdgesIndexesInjectedRouteNodes',
+            'additional',
+            'ovg'
+          ),
+          'TestRouteEdgesDoesNotAliasInjectedOVGNodes',
+          'standalone',
+          'nil'
+        ),
+    },
+  })
+);
 const output = execFileSync(resolve(native), ['injected_indices', '--nocapture'], {
   encoding: 'utf8',
   env: { ...process.env, TALA_SOURCE_INJECTED_ROUTES: '1' },
 });
 const actual = new Map(rows(output.split('\n')).map((row) => [row.name, row]));
-assert.deepEqual(expected.map(({ name }) => name), ['additional', 'standalone']);
+assert.deepEqual(
+  expected.map(({ name }) => name),
+  ['additional', 'standalone']
+);
 assert.equal(actual.size, expected.length);
 function compareReceipt(row) {
   row.vertices?.forEach(({ index }, appended) => assert.equal(index, appended, row.name));
@@ -52,4 +71,6 @@ function compareReceipt(row) {
 for (const row of expected) {
   assert.deepEqual(compareReceipt(actual.get(row.name)), compareReceipt(row), row.name);
 }
-console.log(`Matched ${expected[0].vertices.length} indexed visibility vertices and both sets of routes from pinned Go.`);
+console.log(
+  `Matched ${expected[0].vertices.length} indexed visibility vertices and both sets of routes from pinned Go.`
+);

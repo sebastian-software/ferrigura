@@ -11,11 +11,18 @@ const lines = await observeSourceTest(d2, {
   observer: 'trace-source-compact-rank-test.go.txt',
   testPattern: '^TestPilotSourceCompactRankAdmission$',
 });
-const cases = lines.filter(line => line.startsWith(prefix)).map(line => JSON.parse(line.slice(prefix.length)));
+const cases = lines
+  .filter((line) => line.startsWith(prefix))
+  .map((line) => JSON.parse(line.slice(prefix.length)));
 assert(cases.length >= 60, 'Missing source rank admission cases.');
-const actual = JSON.parse(execFileSync(resolve(rust), ['--source-compact-ranks'], {
-  encoding: 'utf8', input: JSON.stringify(cases.map(row => row.input)),
-}));
+const actual = JSON.parse(
+  execFileSync(resolve(rust), ['--source-compact-ranks'], {
+    encoding: 'utf8',
+    input: JSON.stringify(cases.map((row) => row.input)),
+  })
+);
 assert.equal(actual.length, cases.length);
 for (const [index, row] of cases.entries()) assert.deepEqual(actual[index], row.expected, row.name);
-console.log(`${cases.length} native compact hierarchy admissions match Go with exact cancellation polls.`);
+console.log(
+  `${cases.length} native compact hierarchy admissions match Go with exact cancellation polls.`
+);

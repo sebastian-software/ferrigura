@@ -2,8 +2,15 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  copyFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 
 const contextExpected = /expected `Cancellation<'_>`, found `Option<_>`/;
 const sharedGraphExpected = /expected `&GraphArena`, found `Option<_>`/;
@@ -11,13 +18,11 @@ const exclusiveGraphExpected = /expected `&mut GraphArena`, found `Option<_>`/;
 const workGuardExpected = /expected `&mut WorkGuard<'_>`, found `Option<_>`/;
 const point = 'crate::Point { x: 0.0, y: 0.0 }';
 
-
 const sourceViews = 'crate::layout_graph::source_views';
 const horizontalAxis = `${sourceViews}::compaction::CompactionAxis::Horizontal`;
 const forwardGap = `${sourceViews}::gap_normalization::GapDirection::Forward`;
-const reduceGap = (axis, direction) => (
-  `arena.reduce_source_gap(0, ${sourceViews}::gap_normalization::GapReduction { axis: ${axis}, direction: ${direction}, recover_symmetry: false }, Cancellation::None, work)`
-);
+const reduceGap = (axis, direction) =>
+  `arena.reduce_source_gap(0, ${sourceViews}::gap_normalization::GapReduction { axis: ${axis}, direction: ${direction}, recover_symmetry: false }, Cancellation::None, work)`;
 
 const cases = {
   // These are the two stale backing patterns found by D2's Go source scan.
@@ -128,14 +133,17 @@ const cases = {
   source_compaction_options: [
     {
       owner: 'lib.rs',
-      valid: 'arena.compact_source_transition(view, crate::layout_graph::source_views::compaction::CompactionAxis::Horizontal, false, 1.0, Cancellation::None)',
+      valid:
+        'arena.compact_source_transition(view, crate::layout_graph::source_views::compaction::CompactionAxis::Horizontal, false, 1.0, Cancellation::None)',
       invalid: 'arena.compact_source_transition(view, None, false, 1.0, Cancellation::None)',
       reason: /expected `CompactionAxis`, found `Option<_>`/,
     },
     {
       owner: 'lib.rs',
-      valid: 'arena.compact_source_transition(view, crate::layout_graph::source_views::compaction::CompactionAxis::Horizontal, false, 1.0, Cancellation::None)',
-      invalid: 'arena.compact_source_transition(view, crate::layout_graph::source_views::compaction::CompactionAxis::Horizontal, false, None, Cancellation::None)',
+      valid:
+        'arena.compact_source_transition(view, crate::layout_graph::source_views::compaction::CompactionAxis::Horizontal, false, 1.0, Cancellation::None)',
+      invalid:
+        'arena.compact_source_transition(view, crate::layout_graph::source_views::compaction::CompactionAxis::Horizontal, false, None, Cancellation::None)',
       reason: /expected `f64`, found `Option<_>`/,
     },
   ],
@@ -244,7 +252,7 @@ export function verifySourceSignatures(root, names, build) {
   const probes = names.flatMap((name) => cases[name]);
   const source = join(root, 'crates/ferrigura-tala/src');
   const owners = [...new Set(probes.map(({ owner }) => owner))];
-  const { scratch, compiler, host, artifacts, dependencies, options } = build;
+  const { scratch, compiler, host, artifacts, targetDependencies, dependencies, options } = build;
   const overlay = join(scratch, 'source');
   mkdirSync(overlay);
   for (const entry of readdirSync(source)) {
@@ -254,16 +262,19 @@ export function verifySourceSignatures(root, names, build) {
     if (entry === 'lib.rs') copyFileSync(original, destination);
     else symlinkSync(original, destination);
   }
-  const packages = JSON.parse(execFileSync('cargo', [
-    'metadata', '--locked', '--no-deps', '--format-version=1',
-  ], options)).packages;
+  const packages = JSON.parse(
+    execFileSync('cargo', ['metadata', '--locked', '--no-deps', '--format-version=1'], options)
+  ).packages;
   const crate = packages.find(({ name }) => name === 'ferrigura-tala');
   assert(crate, 'The compiler must check the actual TALA source crate.');
-  const externs = crate.dependencies.filter(({ kind, optional }) => kind === null && !optional)
+  const externs = crate.dependencies
+    .filter(({ kind, optional }) => kind === null && !optional)
     .flatMap(({ name, rename }) => {
       const target = name.replaceAll('-', '_');
-      const metadata = artifacts.filter(({ target: artifact, profile }) => artifact.name === target && !profile.test)
-        .flatMap(({ filenames }) => filenames).filter((file) => file.endsWith('.rmeta'));
+      const metadata = artifacts
+        .filter(({ target: artifact, profile }) => artifact.name === target && !profile.test)
+        .flatMap(({ filenames }) => filenames)
+        .filter((file) => file.endsWith('.rmeta') && dirname(file) === targetDependencies);
       assert.equal(metadata.length, 1, `Expected the actual ${name} dependency metadata.`);
       return ['--extern', `${(rename ?? target).replaceAll('-', '_')}=${metadata[0]}`];
     });
@@ -284,20 +295,48 @@ export function verifySourceSignatures(root, names, build) {
       }
       writeFileSync(path, [...lines, '}', ''].join('\n'));
       const native = readFileSync(join(source, owner), 'utf8');
-      writeFileSync(join(overlay, owner), `${native}\n#[path = "${probeName}"]\nmod _source_signature_check;\n`);
+      writeFileSync(
+        join(overlay, owner),
+        `${native}\n#[path = "${probeName}"]\nmod _source_signature_check;\n`
+      );
     }
-    const result = spawnSync(compiler, [
-      '--edition', crate.edition, '--crate-name', 'ferrigura_tala', '--crate-type', 'lib',
-      '--target', host, '--emit', 'metadata', '--error-format=json',
-      '--out-dir', scratch, ...dependencies, ...externs, join(overlay, 'lib.rs'),
-    ], options);
+    const result = spawnSync(
+      compiler,
+      [
+        '--edition',
+        crate.edition,
+        '--crate-name',
+        'ferrigura_tala',
+        '--crate-type',
+        'lib',
+        '--target',
+        host,
+        '--emit',
+        'metadata',
+        '--error-format=json',
+        '--out-dir',
+        scratch,
+        ...dependencies,
+        ...externs,
+        join(overlay, 'lib.rs'),
+      ],
+      options
+    );
     assert.ifError(result.error);
-    assert.equal(result.signal, null, 'Rust compiler interrupted during the source signature check.');
+    assert.equal(
+      result.signal,
+      null,
+      'Rust compiler interrupted during the source signature check.'
+    );
     return { callSites, ...result };
   }
 
   const positive = compile('valid');
-  assert.equal(positive.status, 0, `Valid calls to the crate-private TALA entries did not compile:\n${positive.stderr}`);
+  assert.equal(
+    positive.status,
+    0,
+    `Valid calls to the crate-private TALA entries did not compile:\n${positive.stderr}`
+  );
   // A type error prevents rustc from reaching the borrow checker. Keep the
   // rejection families separate so every original diagnostic is observed.
   const families = new Map();
@@ -309,20 +348,36 @@ export function verifySourceSignatures(root, names, build) {
   let rejections = 0;
   for (const [code, family] of families) {
     const negative = compile('invalid', family);
-    assert.equal(negative.status, 1, `Expected invalid ${code} source probes to be rejected:
-${negative.stderr}`);
-    const diagnostics = negative.stderr.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    assert.equal(
+      negative.status,
+      1,
+      `Expected invalid ${code} source probes to be rejected:
+${negative.stderr}`
+    );
+    const diagnostics = negative.stderr
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
       .filter(({ level, code, spans }) => level === 'error' && (code || spans.length > 0));
     assert.equal(diagnostics.length, family.length, negative.stderr);
     for (const { path, line, reason, invalid } of negative.callSites) {
-      const matching = diagnostics.filter(({ spans }) => spans.some((span) => (
-        span.is_primary && span.file_name === path && span.line_start === line
-      )));
-      assert.equal(matching.length, 1, `Missing exact diagnostic for ${invalid}:
-${negative.stderr}`);
+      const matching = diagnostics.filter(({ spans }) =>
+        spans.some((span) => span.is_primary && span.file_name === path && span.line_start === line)
+      );
+      assert.equal(
+        matching.length,
+        1,
+        `Missing exact diagnostic for ${invalid}:
+${negative.stderr}`
+      );
       const [diagnostic] = matching;
       assert.equal(diagnostic.code?.code, code, negative.stderr);
-      assert.match([diagnostic.message, ...diagnostic.spans.map(({ label }) => label)].join('\n'), reason, negative.stderr);
+      assert.match(
+        [diagnostic.message, ...diagnostic.spans.map(({ label }) => label)].join('\n'),
+        reason,
+        negative.stderr
+      );
     }
     rejections += diagnostics.length;
   }

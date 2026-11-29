@@ -17,11 +17,15 @@ const captures = observed
   .map((line) => JSON.parse(line.slice(prefix.length)));
 assert.equal(captures.length, 296);
 for (const { name, expected, input } of captures) {
-  const actual = JSON.parse(execFileSync(resolve(rust), ['--source-startup'], {
-    input: JSON.stringify(input),
-    encoding: 'utf8',
-    timeout: 20_000,
-  }));
+  const actual = JSON.parse(
+    execFileSync(resolve(rust), ['--source-startup'], {
+      input: JSON.stringify(input),
+      encoding: 'utf8',
+      timeout: 20_000,
+    })
+  );
   assert.deepEqual(actual, expected, name);
 }
-console.log(`Matched ${captures.length} end-of-stage source checkpoints and both Go random streams.`);
+console.log(
+  `Matched ${captures.length} end-of-stage source checkpoints and both Go random streams.`
+);

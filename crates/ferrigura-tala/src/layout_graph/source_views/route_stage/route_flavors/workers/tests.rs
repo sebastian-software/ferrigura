@@ -215,7 +215,6 @@ fn source_concurrent_route_flavors_share_exact_aggregate_budget() {
         SourceRouteSearchWork::resume_at_origin(first, Cancellation::None, Some(&origin));
     assert_eq!(RouteScan::step(&mut first), Err(Error::WorkLimit));
     assert_eq!(first.limit_refused(), Some(RouteLimit::Aggregate));
-    drop(origin);
     assert_eq!(stage.used(), STAGE_LIMIT);
 }
 
@@ -249,7 +248,6 @@ fn source_route_flavor_panic_finishes_deferred_work_before_collection() {
     ));
     assert_eq!(failure, SourceRouteFlavorError::WorkerPanic(FLAVORS[0]));
     origin.collect_worker_budget(parallel);
-    drop(origin);
     assert_eq!(stage.used(), 13);
 }
 

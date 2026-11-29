@@ -19,13 +19,17 @@ const rescaleCases = cases.filter(({ input }) => !JSON.parse(input).normalize).l
 const normalizeCases = cases.length - rescaleCases;
 assert.equal(rescaleCases, 16);
 assert.equal(normalizeCases, 90);
-const actual = JSON.parse(execFileSync(resolve(rust), ['--source-coordinate-stage'], {
-  input: `[${cases.map(({ input }) => input).join(",")}]`,
-  encoding: 'utf8',
-  timeout: 20_000,
-}));
+const actual = JSON.parse(
+  execFileSync(resolve(rust), ['--source-coordinate-stage'], {
+    input: `[${cases.map(({ input }) => input).join(',')}]`,
+    encoding: 'utf8',
+    timeout: 20_000,
+  })
+);
 assert.equal(actual.length, cases.length);
 for (const [index, { name, expected }] of cases.entries()) {
   assert.deepEqual(actual[index], expected, name);
 }
-console.log(`Matched ${rescaleCases} source Rescale and ${normalizeCases} source Normalize checkpoints.`);
+console.log(
+  `Matched ${rescaleCases} source Rescale and ${normalizeCases} source Normalize checkpoints.`
+);

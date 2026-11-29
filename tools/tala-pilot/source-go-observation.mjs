@@ -29,7 +29,10 @@ export async function observeSourceTest(
       const original = await readFile(observerUrl, 'utf8');
       assert.match(observerPackage, /^[a-zA-Z_]\w*$/);
       assert.match(original, /^package [a-zA-Z_]\w*$/m);
-      await writeFile(test, original.replace(/^package [a-zA-Z_]\w*$/m, `package ${observerPackage}`));
+      await writeFile(
+        test,
+        original.replace(/^package [a-zA-Z_]\w*$/m, `package ${observerPackage}`)
+      );
     } else {
       await copyFile(observerUrl, test);
     }

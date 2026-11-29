@@ -145,17 +145,29 @@ async function checkPublicRepair(d2, ferrigura, pilot, scratch) {
     let actual;
     if (values.source) {
       const graph = JSON.parse(input);
-      const ordinary = JSON.parse(execFileSync(pilot, ['--source-ordinary-seeds'], {
-        ...options, input: JSON.stringify({ graph }),
-      }));
-      const receipt = JSON.parse(execFileSync(pilot, ['--source-loop-clearance'], {
-        ...options, input: JSON.stringify({ graph, seed: ordinary.winner.seed }),
-      }));
+      const ordinary = JSON.parse(
+        execFileSync(pilot, ['--source-ordinary-seeds'], {
+          ...options,
+          input: JSON.stringify({ graph }),
+        })
+      );
+      const receipt = JSON.parse(
+        execFileSync(pilot, ['--source-loop-clearance'], {
+          ...options,
+          input: JSON.stringify({ graph, seed: ordinary.winner.seed }),
+        })
+      );
       assert.equal(receipt.before, prior, `${name} incumbent conflicts`);
       assert.equal(receipt.after, next ?? null, `${name} attempted conflicts`);
       assert.equal(receipt.accepted, accepted ?? false, `${name} trial acceptance`);
       actual = {
-        nodes: receipt.layout.nodes.map(({ id, x, y, width, height }) => ({ id, x, y, width, height })),
+        nodes: receipt.layout.nodes.map(({ id, x, y, width, height }) => ({
+          id,
+          x,
+          y,
+          width,
+          height,
+        })),
         edges: receipt.layout.edges.map(({ id, points, label }) => ({ id, points, label })),
       };
     } else {

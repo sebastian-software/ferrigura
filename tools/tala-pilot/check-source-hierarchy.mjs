@@ -32,7 +32,12 @@ try {
   const originalDiscovery = join(root, packageName, 'discovery.go');
   const observedDiscovery = join(temp, 'discovery.go');
   let discoveryCode = await readFile(originalDiscovery, 'utf8');
-  for (const operation of ['MakeSimpleDAG', 'FindCycleEdges', 'ReverseEdges', 'RemoveDuplicateEdges']) {
+  for (const operation of [
+    'MakeSimpleDAG',
+    'FindCycleEdges',
+    'ReverseEdges',
+    'RemoveDuplicateEdges',
+  ]) {
     const guard = `limits.NewWorkGuard(ctx, "${operation}", limits.MaxEngineWorkUnits)`;
     assert.equal(discoveryCode.split(guard).length, 2, `hierarchy DAG ${operation} observer hook`);
     discoveryCode = discoveryCode.replace(guard, `pilotHierarchyDAGGuard(ctx, "${operation}")`);
@@ -43,7 +48,10 @@ try {
   const rankCode = await readFile(originalRank, 'utf8');
   const rankGuard = 'limits.NewOptimizationWorkGuard(ctx, "RankDAG", workLimit)';
   assert.equal(rankCode.split(rankGuard).length, 2, 'hierarchy rank observer hook');
-  await writeFile(observedRank, rankCode.replace(rankGuard, 'pilotHierarchyRankGuard(ctx, workLimit)'));
+  await writeFile(
+    observedRank,
+    rankCode.replace(rankGuard, 'pilotHierarchyRankGuard(ctx, workLimit)')
+  );
   const overlay = join(temp, 'overlay.json');
   await writeFile(
     overlay,
@@ -58,7 +66,16 @@ try {
   );
   const observed = execFileSync(
     'go',
-    ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder|StageTopology|RankRows|Aligned|Inner|DAG|Rank|WorkflowExtent|NeutralDirection|DAGInventory)$', '-v', `./${packageName}`],
+    [
+      'test',
+      '-mod=readonly',
+      '-count=1',
+      `-overlay=${overlay}`,
+      '-run',
+      '^TestPilotSourceHierarchy(Candidates|Build|Assign|PlacementGraph|CrossingOrder|StageTopology|RankRows|Aligned|Inner|DAG|Rank|WorkflowExtent|NeutralDirection|DAGInventory)$',
+      '-v',
+      `./${packageName}`,
+    ],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } }
   );
   const prefix = 'TALA_SOURCE_HIERARCHY_CANDIDATES ';
@@ -67,103 +84,154 @@ try {
     .flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
   assert.equal(cases.length, 5);
   for (const { name, expected, input } of cases) {
-    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-candidates'], {
-      ...options, input: JSON.stringify(input),
-    }));
+    const actual = JSON.parse(
+      execFileSync(resolve(values.rust), ['--source-hierarchy-candidates'], {
+        ...options,
+        input: JSON.stringify(input),
+      })
+    );
     assert.deepEqual(actual, expected, name);
   }
-  console.log(`${cases.length} source hierarchy eligibility and membership cleanup comparisons matched Go.`);
+  console.log(
+    `${cases.length} source hierarchy eligibility and membership cleanup comparisons matched Go.`
+  );
   const dagPrefix = 'TALA_SOURCE_HIERARCHY_DAG ';
   const dags = observed
     .split('\n')
-    .flatMap((line) => (line.startsWith(dagPrefix) ? [JSON.parse(line.slice(dagPrefix.length))] : []));
+    .flatMap((line) =>
+      line.startsWith(dagPrefix) ? [JSON.parse(line.slice(dagPrefix.length))] : []
+    );
   assert.equal(dags.length, 20);
   for (const { name, expected, input } of dags) {
-    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-dag'], {
-      ...options, input: JSON.stringify(input),
-    }));
+    const actual = JSON.parse(
+      execFileSync(resolve(values.rust), ['--source-hierarchy-dag'], {
+        ...options,
+        input: JSON.stringify(input),
+      })
+    );
     assert.deepEqual(actual, expected, name);
   }
-  console.log(`${dags.length} hierarchy DAG normalizations, work limits, and cancellation points matched Go.`);
+  console.log(
+    `${dags.length} hierarchy DAG normalizations, work limits, and cancellation points matched Go.`
+  );
 
   const rankPrefix = 'TALA_SOURCE_HIERARCHY_RANK ';
   const ranks = observed
     .split('\n')
-    .flatMap((line) => (line.startsWith(rankPrefix) ? [JSON.parse(line.slice(rankPrefix.length))] : []));
+    .flatMap((line) =>
+      line.startsWith(rankPrefix) ? [JSON.parse(line.slice(rankPrefix.length))] : []
+    );
   assert.equal(ranks.length, 60);
   for (const { name, expected, input } of ranks) {
-    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-rank'], {
-      ...options, input: JSON.stringify(input),
-    }));
+    const actual = JSON.parse(
+      execFileSync(resolve(values.rust), ['--source-hierarchy-rank'], {
+        ...options,
+        input: JSON.stringify(input),
+      })
+    );
     assert.deepEqual(actual, expected, name);
   }
-  console.log(`${ranks.length} hierarchy simplex ranks, objective certificates, work limits and cancellations matched Go.`);
+  console.log(
+    `${ranks.length} hierarchy simplex ranks, objective certificates, work limits and cancellations matched Go.`
+  );
 
   const buildPrefix = 'TALA_SOURCE_HIERARCHY_BUILD ';
   const builds = observed
     .split('\n')
-    .flatMap((line) => (line.startsWith(buildPrefix) ? [JSON.parse(line.slice(buildPrefix.length))] : []));
+    .flatMap((line) =>
+      line.startsWith(buildPrefix) ? [JSON.parse(line.slice(buildPrefix.length))] : []
+    );
   assert.equal(builds.length, 35);
   for (const { name, expected, input } of builds) {
-    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-build'], {
-      ...options, input: JSON.stringify(input),
-    }));
+    const actual = JSON.parse(
+      execFileSync(resolve(values.rust), ['--source-hierarchy-build'], {
+        ...options,
+        input: JSON.stringify(input),
+      })
+    );
     assert.deepEqual(actual, expected, name);
   }
-  console.log(`${builds.length} source hierarchy discoveries and normalized rank mappings matched Go.`);
+  console.log(
+    `${builds.length} source hierarchy discoveries and normalized rank mappings matched Go.`
+  );
   const assignPrefix = 'TALA_SOURCE_HIERARCHY_ASSIGN ';
   const assignments = observed
     .split('\n')
-    .flatMap((line) => (line.startsWith(assignPrefix) ? [JSON.parse(line.slice(assignPrefix.length))] : []));
+    .flatMap((line) =>
+      line.startsWith(assignPrefix) ? [JSON.parse(line.slice(assignPrefix.length))] : []
+    );
   assert.equal(assignments.length, 9);
   for (const { name, expected, input } of assignments) {
-    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-assign'], {
-      ...options, input: JSON.stringify(input),
-    }));
+    const actual = JSON.parse(
+      execFileSync(resolve(values.rust), ['--source-hierarchy-assign'], {
+        ...options,
+        input: JSON.stringify(input),
+      })
+    );
     assert.deepEqual(actual, expected, name);
   }
-  console.log(`${assignments.length} source hierarchy assignments and restored graph states matched Go.`);
+  console.log(
+    `${assignments.length} source hierarchy assignments and restored graph states matched Go.`
+  );
   const placementPrefix = 'TALA_SOURCE_HIERARCHY_PLACEMENT_GRAPH ';
   const placements = observed
     .split('\n')
-    .flatMap((line) => (line.startsWith(placementPrefix) ? [JSON.parse(line.slice(placementPrefix.length))] : []));
+    .flatMap((line) =>
+      line.startsWith(placementPrefix) ? [JSON.parse(line.slice(placementPrefix.length))] : []
+    );
   assert.equal(placements.length, 44);
   for (const { name, expected, input } of placements) {
-    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-placement-graph'], {
-      ...options, input: JSON.stringify(input),
-    }));
+    const actual = JSON.parse(
+      execFileSync(resolve(values.rust), ['--source-hierarchy-placement-graph'], {
+        ...options,
+        input: JSON.stringify(input),
+      })
+    );
     assert.deepEqual(actual, expected, name);
   }
-  console.log(`${placements.length} source hierarchy placement inventories and next random states matched Go.`);
+  console.log(
+    `${placements.length} source hierarchy placement inventories and next random states matched Go.`
+  );
 
   const innerPrefix = 'TALA_SOURCE_HIERARCHY_INNER ';
   const inner = observed
     .split('\n')
-    .flatMap((line) => (line.startsWith(innerPrefix) ? [JSON.parse(line.slice(innerPrefix.length))] : []));
+    .flatMap((line) =>
+      line.startsWith(innerPrefix) ? [JSON.parse(line.slice(innerPrefix.length))] : []
+    );
   assert.equal(inner.length, 10);
   for (const { name, expected, input } of inner) {
-    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-placement-inner'], {
-      ...options, input: JSON.stringify(input),
-    }));
+    const actual = JSON.parse(
+      execFileSync(resolve(values.rust), ['--source-hierarchy-placement-inner'], {
+        ...options,
+        input: JSON.stringify(input),
+      })
+    );
     assert.deepEqual(actual, expected, name);
   }
-  console.log(`${inner.length} source hierarchy transactions matched Go geometry, work, and next RNG.`);
+  console.log(
+    `${inner.length} source hierarchy transactions matched Go geometry, work, and next RNG.`
+  );
 
   const stagePrefix = 'TALA_SOURCE_HIERARCHY_STAGE ';
   const stages = observed
     .split('\n')
-    .flatMap((line) => (line.startsWith(stagePrefix) ? [JSON.parse(line.slice(stagePrefix.length))] : []));
+    .flatMap((line) =>
+      line.startsWith(stagePrefix) ? [JSON.parse(line.slice(stagePrefix.length))] : []
+    );
   assert.equal(stages.length, 3);
   for (const { name, expected, input } of stages) {
-    const actual = JSON.parse(execFileSync(resolve(values.rust), ['--source-hierarchy-stage-topology'], {
-      ...options, input: JSON.stringify(input),
-    }));
+    const actual = JSON.parse(
+      execFileSync(resolve(values.rust), ['--source-hierarchy-stage-topology'], {
+        ...options,
+        input: JSON.stringify(input),
+      })
+    );
     assert.deepEqual(actual, expected, name);
   }
-  console.log(`${stages.length} recursive source hierarchy stage handoffs and final memberships matched Go.`);
-
-
-
+  console.log(
+    `${stages.length} recursive source hierarchy stage handoffs and final memberships matched Go.`
+  );
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

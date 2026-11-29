@@ -30,14 +30,17 @@ const source = await observeSourceTest(checkout, {
 
 function observations(lines) {
   const prefix = 'TALA_SOURCE_SCORING_POOL ';
-  return lines.filter((line) => line.includes(prefix))
+  return lines
+    .filter((line) => line.includes(prefix))
     .map((line) => line.slice(line.indexOf(prefix) + prefix.length))
     .sort();
 }
 
-const native = execFileSync(resolve(nativeTests),
+const native = execFileSync(
+  resolve(nativeTests),
   ['source_scoring_pool', '--nocapture', '--test-threads=1'],
-  { encoding: 'utf8', timeout: 60_000 }).split('\n');
+  { encoding: 'utf8', timeout: 60_000 }
+).split('\n');
 const expected = observations(source);
 assert.equal(expected.length, 8);
 assert.deepEqual(observations(native), expected);

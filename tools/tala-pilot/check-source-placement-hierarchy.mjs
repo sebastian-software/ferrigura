@@ -61,8 +61,13 @@ const inputs = [
     null,
   ],
   [
-    [group('Panel'), node('First', 'Panel'), node('Second', 'Panel'), group('External'),
-      node('Cousin', 'External')],
+    [
+      group('Panel'),
+      node('First', 'Panel'),
+      node('Second', 'Panel'),
+      group('External'),
+      node('Cousin', 'External'),
+    ],
     [
       ['First', 'Cousin'],
       ['Cousin', 'Second'],
@@ -234,18 +239,32 @@ try {
   );
   assert.deepEqual(nearRows[0], nearRows[1].toReversed());
   const herdRows = traces[7].checkpoints.find(({ herdRows }) => herdRows.length > 0)?.herdRows;
-  assert.deepEqual(herdRows?.map((row) => row.slice(1)), [['top', 0, 0], ['top', 0, 0]]);
+  assert.deepEqual(
+    herdRows?.map((row) => row.slice(1)),
+    [
+      ['top', 0, 0],
+      ['top', 0, 0],
+    ]
+  );
   const mixed = traces[8].checkpoints;
-  const localSplit = mixed.find(({ phase, root, components }) =>
-    phase === 'split' && root !== null && components.length === 2
+  const localSplit = mixed.find(
+    ({ phase, root, components }) => phase === 'split' && root !== null && components.length === 2
   );
   assert.ok(localSplit, 'The nested witness must split into two components.');
-  const locals = mixed.filter(({ phase, root }) => phase === 'beforeLocal' && root === localSplit.root);
-  assert.deepEqual(locals.map(({ cellSize, nodes }) => [cellSize, nodes.length]), [[30, 2], [10, 1]]);
+  const locals = mixed.filter(
+    ({ phase, root }) => phase === 'beforeLocal' && root === localSplit.root
+  );
+  assert.deepEqual(
+    locals.map(({ cellSize, nodes }) => [cellSize, nodes.length]),
+    [
+      [30, 2],
+      [10, 1],
+    ]
+  );
   const pack = mixed.find(({ phase, root }) => phase === 'beforePack' && root === localSplit.root);
   assert.equal(pack.nearRows.length, 2);
-  const singletonObstacle = traces[9].checkpoints.find(({ ancestorObstacles }) =>
-    ancestorObstacles.length === 1
+  const singletonObstacle = traces[9].checkpoints.find(
+    ({ ancestorObstacles }) => ancestorObstacles.length === 1
   );
   assert.deepEqual(singletonObstacle?.ancestorObstacles[0], {
     x: 125,

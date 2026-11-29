@@ -7,13 +7,17 @@ assert(d2 && (mode === undefined || mode === '--write'), 'Pass the pinned D2 che
 const lines = await observeSourceTest(d2, {
   observer: 'trace-source-place-ownership-test.go.txt',
   packageName: 'placement',
-  testPattern: '^(TestPilotSourcePlaceOwnerFixture|TestPlaceCancellationRestoresExactPreexistingOwners|TestPlacePanicRestoresExactPreexistingOwners|TestPlaceSnapshotCancellationRestoresPriorState|TestPlaceSuccessCommitsFinalOwners)$',
+  testPattern:
+    '^(TestPilotSourcePlaceOwnerFixture|TestPlaceCancellationRestoresExactPreexistingOwners|TestPlacePanicRestoresExactPreexistingOwners|TestPlaceSnapshotCancellationRestoresPriorState|TestPlaceSuccessCommitsFinalOwners)$',
 });
 const prefix = 'TALA_SOURCE_PLACE_OWNER_FIXTURE ';
 const rows = lines.filter((line) => line.startsWith(prefix));
 assert.equal(rows.length, 1);
 const fixture = JSON.parse(rows[0].slice(prefix.length));
-const pinned = new URL('../../crates/ferrigura-tala/src/source_engine/placement_controller/ownership.json', import.meta.url);
+const pinned = new URL(
+  '../../crates/ferrigura-tala/src/source_engine/placement_controller/ownership.json',
+  import.meta.url
+);
 if (mode === '--write') {
   await writeFile(pinned, JSON.stringify(fixture) + '\n');
 } else {

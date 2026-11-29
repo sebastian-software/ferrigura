@@ -18,7 +18,9 @@ const go = await observeSourceTest(checkout, {
       assert.equal(source.split(start).length, 2);
       assert(source.endsWith(end + '\n'));
       source = source.replace(start, 'checks := make([][]any, 0, total+2)\n\t\t' + start);
-      return source.slice(0, source.lastIndexOf(end)) + `
+      return (
+        source.slice(0, source.lastIndexOf(end)) +
+        `
       var trackedResult any
       if wantErr == nil { trackedResult = tracked }
       checks = append(checks, []any{got.Used(), trackedResult})
@@ -26,14 +28,15 @@ const go = await observeSourceTest(checkout, {
     observeTopologyCharge(iteration, total, probe.ID, checks)
   }
 }
-`;
+`
+      );
     },
   },
 });
 const rust = execFileSync(
   resolve(nativeTests),
   ['snapshot::charge_tests', '--nocapture', '--test-threads=1'],
-  { encoding: 'utf8', timeout: 60_000 },
+  { encoding: 'utf8', timeout: 60_000 }
 ).split('\n');
 
 function observations(lines) {
@@ -56,4 +59,6 @@ for (const [index, observed] of actual.entries()) {
   assert.deepEqual(observed, expected[index], `topology history ${index}`);
 }
 const limits = expected.reduce((count, history) => count + history.work.length, 0);
-console.log(`Matched ${limits} capture and charge work limits across all ${expected.length} pinned topology histories.`);
+console.log(
+  `Matched ${limits} capture and charge work limits across all ${expected.length} pinned topology histories.`
+);
