@@ -114,7 +114,7 @@ const cases = {
     },
     {
       owner: 'lib.rs',
-      valid: `arena.cluster_records[0].abductions.push(${sourceViews}::SourceEdgeAbduction { edge: 0, original_from: None, original_to: None, current_from: None, current_to: None })`,
+      valid: `arena.cluster_records[0].abductions.push(${sourceViews}::SourceEdgeAbduction { identity: ${sourceViews}::SourceEdgeAbduction::new_identity(), edge: 0, original_from: None, original_to: None, current_from: None, current_to: None })`,
       invalid: 'arena.cluster_records[0].abductions.push(None)',
       reason: /expected `SourceEdgeAbduction`, found `Option<_>`/,
     },
