@@ -25,6 +25,8 @@ mod ordinary_routes;
 #[cfg(test)]
 mod pinned_hexagons;
 #[cfg(test)]
+mod reciprocal_ends;
+#[cfg(test)]
 mod reroute_labels;
 #[cfg(test)]
 mod seed_lifecycle;

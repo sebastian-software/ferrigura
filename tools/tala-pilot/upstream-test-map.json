@@ -3117,6 +3117,9 @@
   "reroute_label_geometry_test.go#TestTranslateGraphPreservesExistingEdgeLabelGeometry": [
     "source_engine::authored_edges::positioned::layout::proof::reroute_labels::positioned_translation_preserves_existing_label_geometry"
   ],
+  "reversed_arrowhead_layout_test.go#TestReciprocalArrowheadLabelDeclarationDirections": [
+    "source_engine::authored_edges::positioned::layout::proof::reciprocal_ends::reciprocal_arrowhead_declarations_keep_their_authored_side_and_clear_geometry"
+  ],
   "result_test.go#TestApplySeedResultCancellationLeavesD2GraphUnchanged": [
     "source_engine::authored_edges::positioned::layout::proof::seed_lifecycle::source_canceled_seed_application_preserves_the_host"
   ],
