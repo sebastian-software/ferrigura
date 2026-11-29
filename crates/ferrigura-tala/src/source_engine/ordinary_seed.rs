@@ -291,11 +291,12 @@ fn seed_checkpoint(
         result = clearance;
     }
     if trials == SeedTrials::Placement {
-        result
-            .candidate
-            .workspace
-            .arena
-            .order_source_branch_slots(&arena, Cancellation::None)?;
+        let selected_arena = &mut result.candidate.workspace.arena;
+        selected_arena.order_source_branch_slots(&arena, Cancellation::None)?;
+        if supports_route_refinements {
+            selected_arena
+                .refine_source_selected_routes(selected_arena.root(), Cancellation::None)?;
+        }
     }
     let candidate = result.candidate;
     let layout = bindings.project(
