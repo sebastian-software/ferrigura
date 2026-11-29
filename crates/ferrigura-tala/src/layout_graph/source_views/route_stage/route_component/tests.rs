@@ -5,6 +5,7 @@ use crate::layout_graph::source_trees::preprocess_trees;
 use crate::layout_graph::source_views::{EdgeEndpointLabels, tests::arena};
 use serde_json::json;
 
+mod candidate_budget;
 mod constructor;
 mod nested_budget;
 mod search_exhaustion;

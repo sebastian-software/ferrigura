@@ -109,3 +109,82 @@ func TestPilotSourceOvgHierarchy(t *testing.T) {
 		})
 	}
 }
+
+func observeNamedHierarchyLanes(t *testing.T, phase int, graph *layoutgraph.Graph, hierarchy *layoutgraph.Hierarchy, membership map[*layoutgraph.Node]*layoutgraph.Hierarchy, guard *ovgBuildGuard) {
+	t.Helper()
+	rawNodes := []map[string]any{}
+	rawLevels := [][2]int{}
+	rawEdges := []map[string]any{}
+	for slot, node := range graph.Nodes {
+		var parent any
+		if node.Container != nil {
+			parent = node.Container.ID
+		}
+		rawNodes = append(rawNodes, map[string]any{
+			"id": node.ID, "parent": parent, "topLeft": *node.TopLeft,
+			"width": node.Width, "height": node.Height, "fixed": false, "isContainer": node.IsContainer(),
+			"table": false, "forceHierarchy": false, "active": true, "ownsGraph": true, "nears": []int{},
+		})
+		if level, ok := hierarchy.Levels()[node]; ok {
+			rawLevels = append(rawLevels, [2]int{slot, level})
+		}
+	}
+	for _, edge := range graph.Edges {
+		rawEdges = append(rawEdges, map[string]any{"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID, "arrows": [2]string{}})
+	}
+	rawGraph := map[string]any{
+		"nodes": rawNodes, "edges": rawEdges, "containers": [][2]any{},
+		"sequences": []int{}, "rootHierarchy": false, "extractOnly": false,
+	}
+	groups := [][][2]int64{}
+	orthogonal, whole := []int64{}, []int64{}
+	seen := map[*layoutgraph.Hierarchy]bool{}
+	for _, node := range graph.Nodes {
+		scope := membership[node]
+		if scope == nil {
+			orthogonal = append(orthogonal, node.ID)
+			continue
+		}
+		if scope == hierarchy {
+			whole = append(whole, node.ID)
+		}
+		if !seen[scope] {
+			seen[scope] = true
+			levels := make([][2]int64, 0, len(scope.Levels()))
+			for member, level := range scope.Levels() {
+				levels = append(levels, [2]int64{member.ID, int64(level)})
+			}
+			sort.Slice(levels, func(i, j int) bool { return levels[i][0] < levels[j][0] })
+			groups = append(groups, levels)
+		}
+	}
+	data, err := json.Marshal(map[string]any{
+		"name": t.Name(), "phase": phase, "whole": whole,
+		"input":    map[string]any{"graph": rawGraph, "levels": [][][2]int{rawLevels}},
+		"expected": map[string]any{"groups": groups, "orthogonal": orthogonal, "work": guard.work},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_NAMED_OVG_HIERARCHY " + string(data))
+}
+
+func observeExactCandidateBudget(t *testing.T, guard *ovgBuildGuard, regular, tight []*OVGNode, costs [2]float64) {
+	t.Helper()
+	points := func(nodes []*OVGNode) []geo.Point {
+		out := make([]geo.Point, 0, len(nodes))
+		for _, node := range nodes {
+			out = append(out, *node.Point)
+		}
+		return out
+	}
+	data, err := json.Marshal(map[string]any{
+		"counters": [4]uint64{guard.candidates, guard.nodes, guard.edges, guard.work},
+		"routes":   [][]geo.Point{points(regular), points(tight)},
+		"costs":    costs,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_EXACT_OVG_CANDIDATES " + string(data))
+}

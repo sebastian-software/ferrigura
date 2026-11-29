@@ -29,26 +29,28 @@ struct Observation {
 pub fn source_routing_hierarchy_checkpoints(
     cases: Vec<SourceRoutingHierarchyScenario>,
 ) -> Result<impl Serialize, Error> {
-    cases
-        .into_iter()
-        .map(observe)
-        .collect::<Result<Vec<_>, _>>()
+    cases.iter().map(observe).collect::<Result<Vec<_>, _>>()
 }
 
-fn observe(input: SourceRoutingHierarchyScenario) -> Result<Observation, Error> {
+fn scenario_arena(input: &SourceRoutingHierarchyScenario) -> Result<GraphArena, Error> {
     let mut arena: GraphArena = source_fixture(&input.graph)?;
-    for levels in input.levels {
+    for levels in &input.levels {
         let hierarchy = HierarchyId(arena.hierarchy_records.len());
-        for &(slot, _) in &levels {
+        for &(slot, _) in levels {
             let state = arena.node_state.get_mut(slot).ok_or(Error::InvalidGraph)?;
             state.hierarchy = Some(hierarchy);
         }
         let level_count = levels.iter().map(|&(_, level)| level).max().unwrap_or(0) + 1;
         arena.hierarchy_records.push(HierarchyView {
-            levels: levels.into_iter().collect(),
+            levels: levels.iter().copied().collect(),
             level_count,
         });
     }
+    Ok(arena)
+}
+
+fn observe(input: &SourceRoutingHierarchyScenario) -> Result<Observation, Error> {
+    let arena = scenario_arena(input)?;
     let root = arena.root();
     let mut stage = SourceRouteGuard::new(Cancellation::None, u64::MAX)?;
     let mut work = SourceOvgBuild::new(Cancellation::None, Default::default(), &stage)?;
@@ -82,4 +84,48 @@ fn observe(input: SourceRoutingHierarchyScenario) -> Result<Observation, Error> 
         orthogonal,
         work: stage.used(),
     })
+}
+
+#[test]
+fn original_hierarchy_scope_keeps_whole_or_local_lanes_by_extent_and_links() {
+    use super::RoutingHierarchy;
+
+    #[derive(Deserialize)]
+    struct Witness {
+        phase: usize,
+        whole: Vec<i64>,
+        input: SourceRoutingHierarchyScenario,
+        expected: serde_json::Value,
+    }
+
+    let cases: Vec<Witness> = serde_json::from_str(include_str!("routing-lanes.json")).unwrap();
+    assert_eq!(cases.len(), 4);
+    for (phase, case) in (1..).zip(cases) {
+        assert_eq!(case.phase, phase);
+        assert_eq!(
+            serde_json::to_value(observe(&case.input).unwrap()).unwrap(),
+            case.expected,
+            "phase {phase}"
+        );
+        let arena = scenario_arena(&case.input).unwrap();
+        let view = arena.root();
+        let mut stage = SourceRouteGuard::new(Cancellation::None, u64::MAX).unwrap();
+        let mut work = SourceOvgBuild::new(Cancellation::None, Default::default(), &stage).unwrap();
+        let membership = arena
+            .source_routing_hierarchies(view, &mut work, &mut stage)
+            .unwrap();
+        let whole: Vec<_> = arena
+            .view(view)
+            .nodes
+            .iter()
+            .filter(|slot| {
+                matches!(
+                    membership.get(slot),
+                    Some(RoutingHierarchy::Whole(HierarchyId(0)))
+                )
+            })
+            .map(|&slot| arena.ordered_graph.nodes[slot].id)
+            .collect();
+        assert_eq!(whole, case.whole, "phase {phase}");
+    }
 }

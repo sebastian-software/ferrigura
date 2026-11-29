@@ -2741,6 +2741,12 @@
   "internal/routing/ovg_resource_test.go#TestRouteEdgesResourceFailurePreservesSelectedRoute": [
     "positioned_routes::tests::native_standalone_ovg_resource_failure_preserves_selected_route"
   ],
+  "internal/routing/ovg_scopes_test.go#TestHierarchyRoutingLanes": [
+    "layout_graph::source_views::route_stage::ovg::hierarchy::proof::original_hierarchy_scope_keeps_whole_or_local_lanes_by_extent_and_links"
+  ],
+  "internal/routing/ovg_scopes_test.go#TestOVGCandidateBudgetDoesNotSelectDifferentRoutes": [
+    "layout_graph::source_views::route_stage::route_component::tests::candidate_budget::exact_ovg_candidate_budget_preserves_complete_obstacle_detours"
+  ],
   "internal/routing/ovg_scopes_test.go#TestHierarchyLanesUseOuterRankDirection": [
     "layout_graph::source_views::route_stage::ovg::hierarchy::build_tests::hierarchy_ovg_lanes_use_outer_rank_direction"
   ],
