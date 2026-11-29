@@ -1739,6 +1739,9 @@
   "internal/placement/cancellation_test.go#TestOptimizationHelpersCanceledBeforeWork": [
     "layout_graph::source_views::align::cancellation_tests::source_direct_and_alignment_move_cancel_before_work_or_graph_access"
   ],
+  "internal/placement/atomicity_test.go#TestCompactionSubgraphSnapshotCancellationRestoresExactState": [
+    "layout_graph::source_views::compaction::regular::tests::source_compaction_subgraph_snapshot_cancellation_restores_positions_and_costs"
+  ],
   "internal/placement/atomicity_test.go#TestCompactionRejectsIncompleteOptions": {
     "rustCompileFail": ["source_compaction_options"]
   },

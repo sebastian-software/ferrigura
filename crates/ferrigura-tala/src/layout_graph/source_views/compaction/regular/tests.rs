@@ -196,3 +196,95 @@ fn source_compaction_move_panic_restores_geometry_costs_and_memo() {
     assert_eq!(memo.len(), 1);
     assert_eq!(memo.get(&MEMO_KEY), Some(MEMO_COST));
 }
+
+#[test]
+fn source_compaction_subgraph_snapshot_cancellation_restores_positions_and_costs() {
+    use std::cell::Cell;
+
+    use crate::layout_graph::source_views::{RoutingCosts, tests::arena};
+    use crate::limits::CancelReason;
+
+    fn emit(label: &str, point: Point, costs: RoutingCosts) {
+        println!(
+            "FERRIGURA_COMPACTION_SNAPSHOT {label} {:016x} {:016x} {:016x} {:016x} {:016x}",
+            point.x.to_bits(),
+            point.y.to_bits(),
+            costs.crossing.to_bits(),
+            costs.turn.to_bits(),
+            costs.non_center_port.to_bits(),
+        );
+    }
+
+    let mut graph = arena(4, &[[0, 1], [1, 3]]);
+    let root = graph.root();
+    graph.view_mut(root).nodes = vec![0, 1, 3];
+    graph.view_mut(root).cell_size = 1.0;
+    graph.containers_mut(root).clear();
+    graph.containers_mut(root).insert(Some(1), vec![2]);
+    graph.node_state[1].is_container = true;
+    graph.ordered_graph.nodes[2].parent = Some(1);
+    for (node, [x, y]) in [[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 1.0]]
+        .into_iter()
+        .enumerate()
+    {
+        graph.ordered_graph.nodes[node].width = 1.0;
+        graph.ordered_graph.nodes[node].height = 1.0;
+        graph.node_state[node].top_left = Some(Point { x, y });
+    }
+    for edge in &mut graph.ordered_graph.edges {
+        edge.target_arrow = false;
+    }
+    let positions = |graph: &GraphArena| {
+        graph
+            .node_state
+            .iter()
+            .map(|state| {
+                let point = state.top_left.as_ref().unwrap();
+                (*point, std::ptr::from_ref(point), state.position_identity)
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = positions(&graph);
+    let costs = graph.view(root).routing_costs;
+    let snapshot_due = Cell::new(false);
+    let observed = Cell::new(0);
+    let cancel = || {
+        if snapshot_due.get() {
+            observed.set(observed.get() + 1);
+            Some(CancelReason::Cancelled)
+        } else {
+            None
+        }
+    };
+    let result = graph.compact_source_layout_axis(
+        root,
+        RegularCompaction {
+            factor: 10.0,
+            ..OPTIONS
+        },
+        Cancellation::Poll(&cancel),
+        &mut |arena: &mut GraphArena,
+              request: CompactionScoreRequest<'_>,
+              cancellation: Cancellation<'_>| {
+            assert!(matches!(
+                request.cost,
+                CompactionCost::EdgeLength {
+                    include_sizes: true
+                }
+            ));
+            let score = arena.score_source_compaction(request, cancellation)?;
+            let moving = arena.node_state[1].top_left.unwrap();
+            let active_costs = arena.view(root).routing_costs;
+            assert_ne!(moving, before[1].0);
+            assert_ne!(active_costs, costs);
+            emit("attempt", moving, active_costs);
+            snapshot_due.set(true);
+            Ok(score)
+        },
+    );
+    assert_eq!(result, Err(Error::Cancelled));
+    assert_eq!(observed.get(), 1);
+    assert_eq!(positions(&graph), before);
+    assert_eq!(graph.view(root).routing_costs, costs);
+    emit("restored", graph.node_state[1].top_left.unwrap(), costs);
+}
