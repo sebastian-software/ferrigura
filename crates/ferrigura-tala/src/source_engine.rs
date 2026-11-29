@@ -281,6 +281,10 @@ impl pipeline::Workspace for SourceStartup {
                 self.arena
                     .simplify_source_routes(root, Cancellation::None)?;
             }
+            pipeline::Stage::SwapEdgePorts => {
+                self.arena
+                    .swap_source_edge_ports(root, Cancellation::None)?;
+            }
             pipeline::Stage::Normalize => self.arena.source_normalize(root)?,
             _ => return Err(Error::UnsupportedGraph),
         }
