@@ -259,5 +259,8 @@ fn source_overlap_exception_scratch_releases_graph_slots() {
             "TALA_SOURCE_LAYOUT_SCRATCH overlap release {count} {}",
             retained.is_some()
         );
+        if count > MAX_RETAINED_ENTRIES {
+            println!("TALA_SOURCE_LAYOUT_SCRATCH bounded overlap dropped");
+        }
     }
 }

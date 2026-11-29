@@ -416,3 +416,13 @@ fn source_pairwise_overlap_import_preserves_every_directional_relation() {
         }
     }
 }
+
+#[test]
+fn source_layout_scratch_bounds_the_transaction_edge_set() {
+    drop(SWEEP_EDGE_SET.with(Cell::take));
+    let mut scratch = ScratchLease::<TransactionEdgeSet>::new();
+    scratch.edges.extend(0..=MAX_RETAINED_ENTRIES);
+    drop(scratch);
+    assert!(SWEEP_EDGE_SET.with(Cell::take).is_none());
+    println!("TALA_SOURCE_LAYOUT_SCRATCH bounded transaction edge set dropped");
+}

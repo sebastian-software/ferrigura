@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,transaction_snapshot}.go.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::hash::Hash;
+use std::thread::LocalKey;
 
 use super::{ClusterId, GraphArena, HierarchyId, SequenceId, TreeId, ViewId};
-use crate::layout_graph::{MAX_EDGES, MAX_NODES};
+use crate::layout_graph::{
+    MAX_EDGES, MAX_NODES,
+    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+};
 use crate::limits::{WorkError, WorkGuard};
 
 mod geometry;
@@ -17,6 +22,29 @@ pub(crate) use ownership::NodeGraphOwnershipSnapshot;
 pub(crate) use positions::SourcePositionSnapshot;
 mod rollback;
 mod slots;
+
+#[derive(Default)]
+struct GeometryRecordStack {
+    nodes: Vec<usize>,
+}
+
+thread_local! {
+    static GEOMETRY_RECORD_STACK: Cell<Option<GeometryRecordStack>> = const { Cell::new(None) };
+}
+
+impl Scratch for GeometryRecordStack {
+    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+        &GEOMETRY_RECORD_STACK
+    }
+
+    fn reset_for_pool(&mut self) -> bool {
+        if self.nodes.capacity() > MAX_RETAINED_ENTRIES {
+            return false;
+        }
+        self.nodes.clear();
+        true
+    }
+}
 
 #[cfg(test)]
 mod charge_tests;
@@ -216,7 +244,8 @@ impl GraphArena {
 
         let mut seen = HashSet::with_capacity(view.nodes.len());
         let mut order = Vec::with_capacity(view.nodes.len());
-        let mut stack = Vec::new();
+        let mut scratch = ScratchLease::<GeometryRecordStack>::new();
+        let stack = &mut scratch.nodes;
         let mut visit =
             |node: Option<usize>, charge: &mut dyn FnMut(i64) -> Result<(), SnapshotError>| {
                 stack.extend(node);

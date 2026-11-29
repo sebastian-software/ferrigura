@@ -10,3 +10,15 @@ func observeSourceOverlapRelease(count int, scratch *overlapExceptionScratch) {
 func observeAbortedLayoutScratch(name string) {
 	fmt.Printf("TALA_SOURCE_LAYOUT_SCRATCH aborted %s cleared\n", name)
 }
+
+func observeBoundedLayoutScratch(name string, retained bool) {
+	disposition := "dropped"
+	if retained {
+		disposition = "retained"
+	}
+	fmt.Printf("TALA_SOURCE_LAYOUT_SCRATCH bounded %s %s\n", name, disposition)
+}
+
+func observeIndexedLayoutScratch(name string, index int) {
+	observeBoundedLayoutScratch(fmt.Sprintf("%s %d", name, index), false)
+}

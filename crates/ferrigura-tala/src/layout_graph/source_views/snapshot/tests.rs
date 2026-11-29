@@ -599,3 +599,13 @@ fn source_geometry_snapshot_retains_unmodified_backings_on_commit() {
     assert_eq!(arena.edge_routes[&0].as_ptr(), route_ref);
     assert_eq!(arena.node_state[7].top_left, Some(point));
 }
+
+#[test]
+fn source_layout_scratch_bounds_the_transaction_record_stack() {
+    drop(GEOMETRY_RECORD_STACK.with(Cell::take));
+    let mut stack = ScratchLease::<GeometryRecordStack>::new();
+    stack.nodes.reserve_exact(MAX_RETAINED_ENTRIES + 1);
+    drop(stack);
+    assert!(GEOMETRY_RECORD_STACK.with(Cell::take).is_none());
+    println!("TALA_SOURCE_LAYOUT_SCRATCH bounded record stack dropped");
+}

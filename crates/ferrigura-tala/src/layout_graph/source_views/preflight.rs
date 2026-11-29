@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/topology_preflight.go.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::LocalKey;
 
 use super::{GraphArena, SlotHint, SourceEdgeAbduction, ViewId};
-use crate::layout_graph::{MAX_EDGES, MAX_NODES};
+use crate::layout_graph::{
+    MAX_EDGES, MAX_NODES,
+    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+};
 use crate::limits::{
     Cancellation, MAX_ENGINE_WORK_UNITS, MAX_POSITIONED_ROUTE_POINTS, MAX_TOPOLOGY_DEPTH,
     WorkError, WorkGuard,
@@ -99,9 +104,102 @@ struct Inventory<'a, 'c> {
     guard: WorkGuard<'c>,
     references: usize,
     route_points: usize,
+    scratch: ScratchLease<PreflightScratch>,
+    hint_access: Option<HintAccess<'a>>,
+}
+
+#[derive(Default)]
+struct PreflightScratch {
     lists: [Vec<usize>; 7],
     slots: [HashMap<usize, usize>; 7],
-    hint_access: Option<HintAccess<'a>>,
+    child_walk: ChildWalkScratch,
+}
+
+#[derive(Default)]
+struct ChildWalkScratch {
+    known: Vec<Option<Option<usize>>>,
+    extra: HashMap<Option<usize>, Option<usize>>,
+    children: Vec<Option<usize>>,
+    stack: Vec<ChildFrame>,
+}
+
+struct ChildFrame {
+    node: Option<usize>,
+    begin: usize,
+    cursor: usize,
+    end: usize,
+    maximum: usize,
+}
+
+#[derive(Default)]
+struct ParentRelationScratch {
+    known: Vec<Option<usize>>,
+    extra: HashMap<usize, usize>,
+    path: Vec<usize>,
+}
+
+thread_local! {
+    static PREFLIGHT_SCRATCH: Cell<Option<PreflightScratch>> = const { Cell::new(None) };
+    static PARENT_SCRATCH: Cell<Option<ParentRelationScratch>> = const { Cell::new(None) };
+}
+
+impl Scratch for PreflightScratch {
+    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+        &PREFLIGHT_SCRATCH
+    }
+
+    fn reset_for_pool(&mut self) -> bool {
+        let child = &mut self.child_walk;
+        if self
+            .lists
+            .iter()
+            .map(Vec::capacity)
+            .chain(self.slots.iter().map(HashMap::capacity))
+            .chain([
+                child.known.capacity(),
+                child.extra.capacity(),
+                child.children.capacity(),
+                child.stack.capacity(),
+            ])
+            .any(|capacity| capacity > MAX_RETAINED_ENTRIES)
+        {
+            return false;
+        }
+        for list in &mut self.lists {
+            list.clear();
+        }
+        for slots in &mut self.slots {
+            slots.clear();
+        }
+        child.known.clear();
+        child.extra.clear();
+        child.children.clear();
+        child.stack.clear();
+        true
+    }
+}
+
+impl Scratch for ParentRelationScratch {
+    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+        &PARENT_SCRATCH
+    }
+
+    fn reset_for_pool(&mut self) -> bool {
+        if [
+            self.known.capacity(),
+            self.extra.capacity(),
+            self.path.capacity(),
+        ]
+        .into_iter()
+        .any(|capacity| capacity > MAX_RETAINED_ENTRIES)
+        {
+            return false;
+        }
+        self.known.clear();
+        self.extra.clear();
+        self.path.clear();
+        true
+    }
 }
 
 /// Concurrent or reentrant readers use the map inventory while this capture
@@ -163,7 +261,8 @@ impl Inventory<'_, '_> {
         }
         self.charge_references(1)?;
         self.guard.step()?;
-        let queue = &mut self.lists[list];
+        let scratch = &mut *self.scratch;
+        let queue = &mut scratch.lists[list];
         let hint = if self.hint_access.is_some() {
             match record {
                 Record::Node(node) => Some(&self.arena.node_state[node].preflight_slot),
@@ -173,7 +272,7 @@ impl Inventory<'_, '_> {
         } else {
             None
         };
-        if inventory_slot(queue, &self.slots[list], hint, item).is_some() {
+        if inventory_slot(queue, &scratch.slots[list], hint, item).is_some() {
             return Ok(());
         }
         if list == NODES && queue.len() == MAX_NODES {
@@ -185,7 +284,7 @@ impl Inventory<'_, '_> {
         if let Some(hint) = hint {
             hint.set(i32::try_from(queue.len()).expect("bounded source preflight inventory"));
         } else {
-            self.slots[list].insert(item, queue.len());
+            scratch.slots[list].insert(item, queue.len());
         }
         queue.push(item);
         Ok(())
@@ -309,7 +408,7 @@ impl Inventory<'_, '_> {
         let mut next_abduction = 0;
         loop {
             let next = cursor.iter().enumerate().find_map(|(kind, &cursor)| {
-                self.lists[kind]
+                self.scratch.lists[kind]
                     .get(cursor)
                     .copied()
                     .map(|entry| (kind, entry))
@@ -476,8 +575,8 @@ impl GraphArena {
             inventory.collect_seeds(view, false)?;
         }
         inventory.collect_references()?;
-        let nodes = &inventory.lists[NODES];
-        let slot = |node| inventory_slot(nodes, &inventory.slots[NODES], None, node);
+        let nodes = &inventory.scratch.lists[NODES];
+        let slot = |node| inventory_slot(nodes, &inventory.scratch.slots[NODES], None, node);
         self.validate_source_parents(nodes, slot, &mut inventory.guard)?;
         inventory.guard.finish()?;
         Ok(())
@@ -496,8 +595,7 @@ impl GraphArena {
             guard,
             references: 0,
             route_points: 0,
-            lists: std::array::from_fn(|_| Vec::new()),
-            slots: std::array::from_fn(|_| HashMap::new()),
+            scratch: ScratchLease::new(),
             hint_access: use_hints
                 .then(|| HintAccess::acquire(&self.preflight_hint_access))
                 .flatten(),
@@ -556,14 +654,19 @@ impl GraphArena {
         let mut inventory = self.preflight_inventory(cancellation, location, use_hints)?;
         inventory.collect(source)?;
         let guard = &mut inventory.guard;
-        let nodes = &inventory.lists[NODES];
+        let PreflightScratch {
+            lists,
+            slots,
+            child_walk,
+        } = &mut *inventory.scratch;
+        let hint_access = &inventory.hint_access;
+        let nodes = &lists[NODES];
         let slot = |node: usize| {
-            let hint = inventory
-                .hint_access
+            let hint = hint_access
                 .as_ref()
                 .and_then(|_| self.node_state.get(node))
                 .map(|state| &state.preflight_slot);
-            inventory_slot(nodes, &inventory.slots[NODES], hint, node)
+            inventory_slot(nodes, &slots[NODES], hint, node)
         };
         self.validate_source_parents(nodes, slot, guard)?;
 
@@ -578,17 +681,18 @@ impl GraphArena {
             .chain(nodes.iter().copied().map(Some));
         check_children(
             starts,
-            nodes.len() + 1,
+            (nodes.len() + 1, child_walk),
             |node| node.map_or(Some(nodes.len()), slot),
-            |node| {
-                let mut children: Vec<_> = containers
-                    .get(&node)
-                    .filter(|_| node.is_none_or(|n| self.node_state[n].is_container))
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .map(Some)
-                    .collect();
+            |node, children| {
+                children.extend(
+                    containers
+                        .get(&node)
+                        .filter(|_| node.is_none_or(|n| self.node_state[n].is_container))
+                        .into_iter()
+                        .flatten()
+                        .copied()
+                        .map(Some),
+                );
                 if let Some(node) = node {
                     if self.node_state[node].is_cluster_vessel {
                         let cluster = clusters
@@ -612,25 +716,23 @@ impl GraphArena {
                         );
                     }
                 }
-                Ok(children)
+                Ok(())
             },
             |node| usize::from(node.is_some()),
             "descendant",
             guard,
         )?;
 
-        let trees = &inventory.lists[TREES];
-        let tree_slot = |tree| inventory.slots[TREES].get(&tree).copied();
+        let trees = &lists[TREES];
+        let tree_slot = |tree| slots[TREES].get(&tree).copied();
         check_children(
-            trees.iter().copied(),
-            trees.len(),
-            tree_slot,
-            |tree| {
-                Ok(self.tree_records[tree]
-                    .children
-                    .iter()
-                    .map(|id| id.0)
-                    .collect())
+            trees.iter().copied().map(Some),
+            (trees.len(), child_walk),
+            |tree| tree.and_then(tree_slot),
+            |tree, children| {
+                let tree = tree.expect("tree child check has a typed tree slot");
+                children.extend(self.tree_records[tree].children.iter().map(|id| Some(id.0)));
+                Ok(())
             },
             |_| 1,
             "tree child",
@@ -750,21 +852,25 @@ fn inventory_slot(
     (queue.get(slot) == Some(&item)).then_some(slot)
 }
 
-struct InventoryMarks<Key, Value, Slot> {
-    known: Vec<Option<Value>>,
-    extra: HashMap<Key, Value>,
+struct InventoryMarks<'a, Key, Value, Slot> {
+    known: &'a mut Vec<Option<Value>>,
+    extra: &'a mut HashMap<Key, Value>,
     slot: Slot,
 }
 
-impl<Key: Copy + Eq + Hash, Value: Copy, Slot: Fn(Key) -> Option<usize>>
-    InventoryMarks<Key, Value, Slot>
+impl<'a, Key: Copy + Eq + Hash, Value: Copy, Slot: Fn(Key) -> Option<usize>>
+    InventoryMarks<'a, Key, Value, Slot>
 {
-    fn new(size: usize, slot: Slot) -> Self {
-        Self {
-            known: vec![None; size],
-            extra: HashMap::new(),
-            slot,
-        }
+    fn new(
+        size: usize,
+        slot: Slot,
+        known: &'a mut Vec<Option<Value>>,
+        extra: &'a mut HashMap<Key, Value>,
+    ) -> Self {
+        known.clear();
+        known.resize(size, None);
+        extra.clear();
+        Self { known, extra, slot }
     }
 
     fn get(&self, node: Key) -> Option<Value> {
@@ -790,8 +896,12 @@ fn check_parents(
     name: &'static str,
     guard: &mut WorkGuard<'_>,
 ) -> Result<(), PreflightError> {
-    let mut depths = InventoryMarks::new(order.len(), slot);
-    let mut path = Vec::new();
+    let mut pooled =
+        (order.len() <= MAX_RETAINED_ENTRIES).then(ScratchLease::<ParentRelationScratch>::new);
+    let mut temporary = ParentRelationScratch::default();
+    let ParentRelationScratch { known, extra, path } =
+        pooled.as_deref_mut().unwrap_or(&mut temporary);
+    let mut depths = InventoryMarks::new(order.len(), slot, known, extra);
     for &start in order {
         let mut current = Some(start);
         let mut depth = 0;
@@ -819,47 +929,70 @@ fn check_parents(
     Ok(())
 }
 
-fn check_children<Node: Copy + Eq + Hash>(
-    starts: impl IntoIterator<Item = Node>,
-    inventory_size: usize,
-    slot: impl Fn(Node) -> Option<usize>,
-    children: impl Fn(Node) -> Result<Vec<Node>, PreflightError>,
-    weight: impl Fn(Node) -> usize,
+fn check_children(
+    starts: impl IntoIterator<Item = Option<usize>>,
+    (inventory_size, scratch): (usize, &mut ChildWalkScratch),
+    slot: impl Fn(Option<usize>) -> Option<usize>,
+    children: impl Fn(Option<usize>, &mut Vec<Option<usize>>) -> Result<(), PreflightError>,
+    weight: impl Fn(Option<usize>) -> usize,
     name: &'static str,
     guard: &mut WorkGuard<'_>,
 ) -> Result<(), PreflightError> {
+    let ChildWalkScratch {
+        known,
+        extra,
+        children: buffer,
+        stack,
+    } = scratch;
+    let mut heights = InventoryMarks::new(inventory_size, slot, known, extra);
     // None marks the active path, including the zero-weight synthetic root.
-    let mut heights = InventoryMarks::new(inventory_size, slot);
-    let mut stack = Vec::new();
+    let push = |node, buffer: &mut Vec<_>, stack: &mut Vec<_>| {
+        let begin = buffer.len();
+        children(node, buffer)?;
+        stack.push(ChildFrame {
+            node,
+            begin,
+            cursor: begin,
+            end: buffer.len(),
+            maximum: 0,
+        });
+        Ok::<_, PreflightError>(())
+    };
     for start in starts {
         if heights.get(start).is_some() {
             continue;
         }
         heights.insert(start, None);
-        stack.push((start, children(start)?.into_iter(), 0));
-        while let Some((node, children_to_visit, maximum)) = stack.last_mut() {
-            if let Some(child) = children_to_visit.next() {
+        push(start, buffer, stack)?;
+        while let Some(frame) = stack.last_mut() {
+            if frame.cursor < frame.end {
+                let child = buffer[frame.cursor];
+                frame.cursor += 1;
                 guard.step()?;
                 match heights.get(child) {
                     Some(None) => return Err(PreflightError::Cycle(name)),
-                    Some(Some(height)) => *maximum = (*maximum).max(height),
+                    Some(Some(height)) => frame.maximum = frame.maximum.max(height),
                     None => {
                         heights.insert(child, None);
-                        stack.push((child, children(child)?.into_iter(), 0));
+                        push(child, buffer, stack)?;
                     }
                 }
             } else {
-                let height = *maximum + weight(*node);
+                let height = frame.maximum + weight(frame.node);
                 if height > MAX_TOPOLOGY_DEPTH {
                     return Err(PreflightError::Depth(name));
                 }
-                heights.insert(*node, Some(height));
+                heights.insert(frame.node, Some(height));
+                buffer.truncate(frame.begin);
                 stack.pop();
-                if let Some((_, _, parent_maximum)) = stack.last_mut() {
-                    *parent_maximum = (*parent_maximum).max(height);
+                if let Some(parent) = stack.last_mut() {
+                    parent.maximum = parent.maximum.max(height);
                 }
             }
         }
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod scratch_tests;

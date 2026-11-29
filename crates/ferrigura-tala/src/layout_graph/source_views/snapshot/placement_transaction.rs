@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,existing_overlaps}.go.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::thread::LocalKey;
 
 use super::geometry::{GeometryValues, PositionedRouteValues};
 use crate::Error;
 use crate::geometry::Box;
-use crate::layout_graph::geometry::{boxes_overlap, finite_positioned_box, go_max};
 use crate::layout_graph::source_views::{GraphArena, ViewId};
+use crate::layout_graph::{
+    geometry::{boxes_overlap, finite_positioned_box, go_max},
+    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+};
 use crate::limits::{WorkError, WorkGuard};
 
 mod commit;
@@ -316,11 +321,35 @@ impl ExistingOverlaps {
     }
 }
 
+#[derive(Default)]
+struct TransactionEdgeSet {
+    edges: HashSet<usize>,
+}
+
+thread_local! {
+    static SWEEP_EDGE_SET: Cell<Option<TransactionEdgeSet>> = const { Cell::new(None) };
+}
+
+impl Scratch for TransactionEdgeSet {
+    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+        &SWEEP_EDGE_SET
+    }
+
+    fn reset_for_pool(&mut self) -> bool {
+        if self.edges.capacity() > MAX_RETAINED_ENTRIES {
+            return false;
+        }
+        self.edges.clear();
+        true
+    }
+}
+
 fn sweep_padding(arena: &GraphArena, view: ViewId, work: &mut WorkGuard<'_>) -> Result<f64, Error> {
     let mut margin = 0.0;
     let mut loops = 0.0;
     let mut edge_padding = 120.0;
-    let mut edges = HashSet::new();
+    let mut scratch = ScratchLease::<TransactionEdgeSet>::new();
+    let edges = &mut scratch.edges;
     let mut units = 0;
     let result = (|| {
         for &node in &arena.view(view).nodes {

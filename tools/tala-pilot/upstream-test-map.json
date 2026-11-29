@@ -1403,6 +1403,15 @@
     "layout_graph::reachability::owners::tests::source_layout_scratch_aborted_connected_walk_clears_queue",
     "layout_graph::source_views::ancestry::scratch_tests::source_layout_scratch_aborted_descendant_walk_clears_lists"
   ],
+  "internal/layoutgraph/pool_bounds_test.go#TestPooledLayoutScratchIsBounded": [
+    "layout_graph::reachability::owners::tests::source_layout_scratch_bounds_connected_owner_buffers",
+    "layout_graph::source_views::ancestry::scratch_tests::source_layout_scratch_bounds_the_descendant_walk",
+    "layout_graph::source_views::overlap::tests::source_overlap_exception_scratch_releases_graph_slots",
+    "layout_graph::source_views::preflight::scratch_tests::source_layout_scratch_bounds_parent_relation_overflow",
+    "layout_graph::source_views::preflight::scratch_tests::source_layout_scratch_bounds_preflight_inventory_and_child_walk",
+    "layout_graph::source_views::snapshot::placement_transaction::resource_tests::source_layout_scratch_bounds_the_transaction_edge_set",
+    "layout_graph::source_views::snapshot::tests::source_layout_scratch_bounds_the_transaction_record_stack"
+  ],
   "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryCancellationIsObservedInsideParentWalk": [
     "layout_graph::ancestry::tests::ancestry_walk_observes_cancellation_inside_parent_hops"
   ],
