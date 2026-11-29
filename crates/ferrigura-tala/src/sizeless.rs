@@ -35,6 +35,9 @@ pub(crate) use self::refinement::{
     refine_compound,
 };
 pub use self::sized_candidates::source;
+pub(crate) use self::sized_candidates::{
+    MAX_PLACEMENT_CANDIDATES, checked_offsets::CheckedOffsets,
+};
 pub(crate) use self::sized_candidates::{ScopedCosts, optimize_scoped_bodies};
 pub(crate) use self::sized_cost::{CommonUncle, TablePorts};
 pub(crate) use self::transition::clear_rotated_scope;

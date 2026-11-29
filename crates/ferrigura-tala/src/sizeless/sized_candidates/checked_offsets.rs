@@ -6,12 +6,20 @@ use crate::{Error, Point};
 
 /// Raw offsets examined for the current node, shared with its hub re-search.
 #[derive(Default)]
-pub(super) struct CheckedOffsets {
+pub(crate) struct CheckedOffsets {
     keys: Vec<Point>,
     slots: Vec<usize>,
 }
 
 impl CheckedOffsets {
+    pub(crate) fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    pub(crate) fn points(&self) -> &[Point] {
+        &self.keys
+    }
+
     fn contains(&self, key: Point) -> bool {
         if self.slots.is_empty() || key.x.is_nan() || key.y.is_nan() {
             return false;
@@ -31,7 +39,7 @@ impl CheckedOffsets {
         }
     }
 
-    pub(super) fn register(&mut self, key: Point) -> Result<bool, Error> {
+    pub(crate) fn register(&mut self, key: Point) -> Result<bool, Error> {
         if self.contains(key) {
             return Ok(false);
         }
@@ -51,11 +59,11 @@ impl CheckedOffsets {
         Ok(true)
     }
 
-    pub(super) fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.truncate(0);
     }
 
-    fn truncate(&mut self, len: usize) {
+    pub(crate) fn truncate(&mut self, len: usize) {
         if len < self.keys.len() {
             self.keys.truncate(len);
             self.rebuild_slots(self.slots.len());

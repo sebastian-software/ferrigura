@@ -30,17 +30,20 @@ func (c *pilotGeometryContext) Err() error {
 
 func TestPilotSourceOptimizerGeometry(t *testing.T) {
 	type query struct {
-		Operation    string     `json:"operation"`
-		Node         int        `json:"node"`
-		Point        [2]float64 `json:"point"`
-		IncludeSizes bool       `json:"includeSizes"`
-		Container    *int       `json:"container"`
-		Abductions   int        `json:"abductions"`
-		Abduct       []int      `json:"abduct,omitempty"`
-		Seed         int64      `json:"seed,omitempty"`
-		Temperature  float64    `json:"temperature"`
-		Replacements [][2]any   `json:"replacements,omitempty"`
-		Exclude      []int      `json:"exclude,omitempty"`
+		Operation    string      `json:"operation"`
+		Node         int         `json:"node"`
+		Point        [2]float64  `json:"point"`
+		IncludeSizes bool        `json:"includeSizes"`
+		Container    *int        `json:"container"`
+		Abductions   int         `json:"abductions"`
+		Abduct       []int       `json:"abduct,omitempty"`
+		Seed         int64       `json:"seed,omitempty"`
+		Temperature  float64     `json:"temperature"`
+		Replacements [][2]any    `json:"replacements,omitempty"`
+		Exclude      []int       `json:"exclude,omitempty"`
+		Floor        *[2]float64 `json:"floor,omitempty"`
+		MinimizeSelf bool        `json:"minimizeSelf"`
+		Checked      bool        `json:"checked"`
 	}
 	type configuration struct {
 		name     string
@@ -94,6 +97,7 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 		work, err := limits.NewOptimizationWorkGuard(ctx, "OptimizerGeometryProbe", c.limit)
 		values := []any{}
 		spatial := &sizedOptimizer{g: g, cellSize: g.CellSize}
+		var checked optimizerCheckedSet
 		if err == nil {
 			for _, q := range c.queries {
 				node := g.Nodes[q.Node]
@@ -115,6 +119,20 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 					value, err = spatial.indexedDoesOverlap(node, geo.NewPoint(q.Point[0], q.Point[1]), excluded, work)
 				case "indexedCanMove":
 					value, err = spatial.indexedCanMove(node, geo.NewPoint(q.Point[0], q.Point[1]), work)
+				case "nearest":
+					var set *optimizerCheckedSet
+					if q.Checked {
+						set = &checked
+					}
+					spatial.fixedOrigin = nil
+					if q.Floor != nil {
+						spatial.fixedOrigin = geo.NewPoint(q.Floor[0], q.Floor[1])
+					}
+					var distance float64
+					distance, err = spatial.findClosestUnoccupiedDistanceGuarded(node, geo.NewPoint(q.Point[0], q.Point[1]), q.MinimizeSelf, set, work)
+					if err == nil {
+						value = map[string]any{"distance": distance, "checked": checked.len()}
+					}
 				case "sizedMedian":
 					abductions := make([]*layoutgraph.EdgeAbduction, 0, len(q.Replacements))
 					for _, item := range q.Replacements {
@@ -223,6 +241,8 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 				failure = "cancelled"
 			case strings.Contains(err.Error(), "found a node without a graph"):
 				failure = "invalid"
+			case strings.Contains(err.Error(), "could not find closest unoccupied distance"):
+				failure = "unsupported"
 			case strings.Contains(err.Error(), "exceeds limit"):
 				failure = "limit"
 			default:
@@ -237,10 +257,14 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 		for _, n := range g.Nodes {
 			positions = append(positions, map[string]float64{"x": n.TopLeft.X, "y": n.TopLeft.Y})
 		}
+		checkedOffsets := make([][2]float64, 0, checked.len())
+		for _, point := range checked.keys {
+			checkedOffsets = append(checkedOffsets, [2]float64{point.X, point.Y})
+		}
 		packet, err := json.Marshal(map[string]any{"name": c.name, "input": map[string]any{
 			"graph": map[string]any{"nodes": rawNodes, "edges": edges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
 			"fixed": fixed, "cellSize": g.CellSize, "minimums": minimums, "limit": c.limit, "cancelAt": c.cancelAt, "queries": c.queries},
-			"expected": map[string]any{"work": used, "polls": ctx.polls, "failure": failure, "positions": positions, "values": values}})
+			"expected": map[string]any{"work": used, "polls": ctx.polls, "failure": failure, "positions": positions, "values": values, "checkedOffsets": checkedOffsets}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -438,6 +462,40 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 				{Operation: "indexedOverlap", Node: 1, Point: [2]float64{9000, 7200}},
 				{Operation: "indexedCanMove", Node: 5, Point: [2]float64{1000, 155}},
 				{Operation: "indexedCanMove", Node: 5, Point: [2]float64{500, 220}}}})
+	}
+
+	searchGraph := func() *layoutgraph.Graph {
+		g := newGraph([2]float64{0, 0}, [2]float64{50, 0}, [2]float64{50, 50}, [2]float64{150, 150})
+		g.CellSize = 25
+		g.Nodes[0].Width, g.Nodes[0].Height = 55, 43
+		g.Connect(g.Nodes[0], g.Nodes[1])
+		return g
+	}
+	for _, trial := range []struct {
+		name   string
+		limit  uint64
+		cancel int
+	}{
+		{"success", full, 0}, {"abort-after-rebuild", 4, 0}, {"rollback-offset-prefix", 20, 0}, {"cancel-on-counted-charge", full, 3},
+	} {
+		run(configuration{name: "nearest-counted-" + trial.name, graph: searchGraph(), limit: trial.limit, cancelAt: trial.cancel,
+			queries: []query{{Operation: "buildSpatial"},
+				{Operation: "nearest", Node: 0, Point: [2]float64{40, 30}, Floor: &[2]float64{0, 0}, MinimizeSelf: true, Checked: true},
+				{Operation: "nearest", Node: 0, Point: [2]float64{32, 26}, Floor: &[2]float64{0, 0}, MinimizeSelf: true, Checked: true},
+				{Operation: "nearest", Node: 0, Point: [2]float64{350, 300}}}})
+	}
+	for _, trial := range []struct {
+		name   string
+		limit  uint64
+		cancel int
+	}{
+		{"success", full, 0}, {"indexed-overlap-budget", 850, 0}, {"indexed-occupancy-cancel", full, 5},
+	} {
+		g := large()
+		g.CellSize = 25
+		run(configuration{name: "nearest-indexed-" + trial.name, graph: g, limit: trial.limit, cancelAt: trial.cancel,
+			queries: []query{{Operation: "buildSpatial"}, {Operation: "nearest", Node: 0, Point: [2]float64{500, 220}, MinimizeSelf: true, Checked: true},
+				{Operation: "nearest", Node: 0, Point: [2]float64{520, 230}, MinimizeSelf: true, Checked: true}}})
 	}
 
 }

@@ -4,6 +4,9 @@
 use super::*;
 use crate::limits::Cancellation;
 
+mod nearest;
+pub(crate) use nearest::NearestPlacement;
+
 const MIN_INTERVAL_INDEX_NODES: usize = 96;
 const POLL_STRIDE: u32 = 32;
 

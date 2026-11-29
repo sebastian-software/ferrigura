@@ -31,6 +31,14 @@ pub struct OptimizerGeometryScenario {
     rename_all_fields = "camelCase"
 )]
 enum Query {
+    Nearest {
+        node: usize,
+        point: Point,
+        #[serde(default)]
+        floor: Option<Point>,
+        minimize_self: bool,
+        checked: bool,
+    },
     BuildSpatial,
     IndexedOccupation {
         point: Point,
@@ -89,6 +97,10 @@ enum Query {
 enum ResultValue {
     Boolean(bool),
     Admission(Vec<bool>),
+    Nearest {
+        distance: i32,
+        checked: usize,
+    },
     Occupation(Option<usize>),
     SizedMedian {
         position: Point,
@@ -111,6 +123,8 @@ struct Capture {
     work: u64,
     polls: usize,
     failure: Option<&'static str>,
+    #[serde(rename = "checkedOffsets")]
+    checked_offsets: Vec<[f64; 2]>,
 }
 
 /// Observes the source guards for fixed origins and placement candidate moves.
@@ -141,12 +155,38 @@ pub fn optimizer_geometry_checkpoint(
     let mut values = Vec::new();
     let mut spatial = super::spatial_index::OptimizerSpatialIndex::default();
     spatial.start_pass(cancellation);
+    let mut checked_offsets = crate::sizeless::CheckedOffsets::default();
     let result = (|| {
         let mut work =
             OptimizationWorkGuard::new(cancellation, "OptimizerGeometryProbe", input.limit)
                 .map_err(OptimizationError::into_layout_error)?;
         for query in input.queries {
             let answer = match query {
+                Query::Nearest {
+                    node,
+                    point,
+                    floor,
+                    minimize_self,
+                    checked,
+                } => spatial
+                    .closest_unoccupied(
+                        &arena,
+                        super::spatial_index::NearestPlacement {
+                            view,
+                            node,
+                            median: point,
+                            fixed_origin: floor,
+                            minimize_self,
+                        },
+                        checked.then_some(&mut checked_offsets),
+                        &mut work,
+                    )
+                    .map(|distance| ResultValue::Nearest {
+                        distance,
+                        checked: checked_offsets.len(),
+                    })
+                    .map_err(super::GuardedOptimizerError::into_layout_error),
+
                 Query::BuildSpatial => spatial
                     .rebuild(&arena, view, &mut work)
                     .map(|()| ResultValue::None)
@@ -306,11 +346,17 @@ pub fn optimizer_geometry_checkpoint(
         values,
         work: used,
         polls: polls.get(),
+        checked_offsets: checked_offsets
+            .points()
+            .iter()
+            .map(|point| [point.x, point.y])
+            .collect(),
         failure: match result {
             Ok(()) => None,
             Err(Error::Cancelled) => Some("cancelled"),
             Err(Error::WorkLimit) => Some("limit"),
             Err(Error::InvalidGraph) => Some("invalid"),
+            Err(Error::UnsupportedGraph) => Some("unsupported"),
             Err(error) => return Err(error),
         },
     })

@@ -24,7 +24,7 @@ use crate::quality::Box;
 use crate::{Error, Graph, NodeGeometry, Point};
 
 mod adjustments;
-mod checked_offsets;
+pub(super) mod checked_offsets;
 mod compaction;
 mod frames;
 pub(crate) use self::frames::{ScopedCosts, optimize_scoped_bodies};
@@ -48,7 +48,7 @@ pub use frames::{
 #[cfg(test)]
 mod tests;
 
-const MAX_PLACEMENT_CANDIDATES: usize = 1_000_000;
+pub(crate) const MAX_PLACEMENT_CANDIDATES: usize = 1_000_000;
 const MAX_MOVABLE_CELLS: f64 = 100.0;
 const CONTAINER_PADDING: f64 = 60.0;
 
