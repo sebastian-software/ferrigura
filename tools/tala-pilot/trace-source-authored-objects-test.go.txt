@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type sourceAuthoredObjectPacket map[string]any
+
+func TestPilotSourceAuthoredObjects(t *testing.T) {
+	run := func(name string, g *d2graph.Graph, errorCode string, message string, seed *int64) {
+		t.Helper()
+		nodes, objects, edges := []sourceAuthoredObjectPacket{}, []sourceAuthoredObjectPacket{}, []sourceAuthoredObjectPacket{}
+		for _, object := range g.Objects {
+			row := sourceAuthoredObjectPacket{
+				"id": object.AbsID(), "shape": "rect", "isGroup": len(object.ChildrenArray) != 0, "width": object.Width, "height": object.Height,
+				"label": "", "labelWidth": 0, "labelHeight": 0,
+			}
+			if object.Parent != g.Root {
+				row["parentId"] = object.Parent.AbsID()
+			}
+			nodes = append(nodes, row)
+			source := sourceAuthoredObjectPacket{"id": object.ID}
+			for name, attribute := range map[string]*d2graph.Scalar{"top": object.Top, "left": object.Left, "width": object.WidthAttr, "height": object.HeightAttr} {
+				if attribute != nil {
+					source[name] = attribute.Value
+				}
+			}
+			if object.NearKey != nil {
+				source["near"] = d2graph.Key(object.NearKey)
+			}
+			objects = append(objects, source)
+		}
+		for _, edge := range g.Edges {
+			edges = append(edges, sourceAuthoredObjectPacket{
+				"id": edge.AbsID(), "source": edge.Src.AbsID(), "target": edge.Dst.AbsID(),
+				"sourceArrow": edge.SrcArrow, "targetArrow": edge.DstArrow, "label": "", "labelWidth": 0, "labelHeight": 0,
+			})
+		}
+		input := sourceAuthoredObjectPacket{
+			"graph":   sourceAuthoredObjectPacket{"nodes": nodes, "edges": edges},
+			"objects": objects, "seed": seed,
+		}
+		graph := layoutgraph.NewGraph()
+		bindings, err := translateGraph(t.Context(), g, graph, false)
+		var failure any
+		states, positions := []sourceAuthoredObjectPacket{}, []*geo.Point{}
+		if errorCode != "" {
+			if err == nil || !strings.Contains(err.Error(), message) {
+				t.Fatalf("%s: %v, expected %q", name, err, message)
+			}
+			failure = errorCode
+		} else {
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			slots := map[layoutgraph.EntityID]int{}
+			ordered := make([]*layoutgraph.Node, len(g.Objects))
+			for slot, object := range g.Objects {
+				slots[bindings.objectIDs[object]] = slot
+			}
+			for _, node := range graph.Nodes {
+				ordered[slots[node.ID]] = node
+			}
+			for _, node := range ordered {
+				near := []int{}
+				for other := range node.Nears {
+					near = append(near, slots[other.ID])
+				}
+				slices.Sort(near)
+				states = append(states, sourceAuthoredObjectPacket{
+					"near": near, "fixed": node.FixedTopLeft, "desired": [2]*float64{node.DesiredWidth, node.DesiredHeight},
+				})
+			}
+			if seed != nil {
+				if err := Layout(t.Context(), g, &Options{Seeds: []int64{*seed}, MaxConcurrency: 1}); err != nil {
+					t.Fatal(err)
+				}
+				for _, object := range g.Objects {
+					positions = append(positions, object.TopLeft)
+				}
+			}
+		}
+		proof, err := json.Marshal(sourceAuthoredObjectPacket{
+			"name": name, "input": input, "expected": sourceAuthoredObjectPacket{
+				"error": failure, "objects": states, "positions": positions,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("SOURCE_AUTHORED_OBJECT %s\n", proof)
+	}
+	near := func(target, key string) *d2graph.Graph {
+		g := d2graph.NewGraph()
+		appendD2Object(g.Root, target)
+		source := appendD2Object(g.Root, "source")
+		source.NearKey = d2ast.MakeKeyPath([]string{key})
+		return g
+	}
+	run("TestTranslateGraphUsesObjectBeforeNearConstant", near("top-left", "top-left"), "", "", nil)
+	run("TestTranslateGraphUsesObjectBeforeReservedNearPart", near("label", "label"), "", "", nil)
+	run("near/builtin-fallback", near("a", "top-left"), "", "", nil)
+	run("near/unknown-fails", near("a", "missing"), "nearKeyOutsideTree", "outside the object tree", nil)
+	run("near/case-insensitive", near("TaRgEt", "tArGeT"), "", "", nil)
+	run("near/self-is-ignored", near("a", "source"), "", "", nil)
+
+	for _, fixture := range []struct {
+		name, code, message string
+		set                 func(*d2graph.Object)
+	}{
+		{"malformed top", "invalidIntegerTop", "invalid integer top attribute", func(o *d2graph.Object) {
+			o.Top, o.Left = &d2graph.Scalar{Value: "nope"}, &d2graph.Scalar{Value: "1"}
+		}},
+		{"zero desired width", "integerWidthRange", "width attribute must be between 1", func(o *d2graph.Object) {
+			o.WidthAttr = &d2graph.Scalar{Value: "0"}
+		}},
+		{"overflow desired height", "integerHeightRange", "height attribute must be between", func(o *d2graph.Object) {
+			o.HeightAttr = &d2graph.Scalar{Value: "1000000001"}
+		}},
+	} {
+		g, _ := newD2TransactionGraph(false)
+		fixture.set(g.Objects[0])
+		run("TestTranslateGraphRejectsInvalidIntegerAttributes/"+fixture.name, g, fixture.code, fixture.message, nil)
+	}
+	for _, axis := range []string{"top", "left"} {
+		g := d2graph.NewGraph()
+		object := appendD2Object(g.Root, "constrained")
+		value := &d2graph.Scalar{Value: "1"}
+		if axis == "top" {
+			object.Top = value
+		} else {
+			object.Left = value
+		}
+		run("TestTranslateGraphRejectsIndependentTopAndLeftConstraints/"+axis, g, "independentLockedCoordinates", "must set top and left together", nil)
+	}
+	singleton := d2graph.NewGraph()
+	object := appendD2Object(singleton.Root, "fixed")
+	object.Box = geo.NewBox(geo.NewPoint(0, 0), 40, 40)
+	object.Top = &d2graph.Scalar{Value: "241"}
+	object.Left = &d2graph.Scalar{Value: "137"}
+	run("TestLayoutPreservesFixedSingletonPosition", singleton, "", "", new(int64(1)))
+}

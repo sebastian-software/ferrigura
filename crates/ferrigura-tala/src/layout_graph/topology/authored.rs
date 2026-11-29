@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, d2talalayout/{adapter,adapter_validate}.go.
+
+use serde::{Deserialize, Serialize};
+
+use super::{ObjectViews, ROOT, object_lookup_key, solver_object_views};
+use crate::{
+    Error, Point,
+    layout_graph::source_views::GraphArena,
+    limits::{Cancellation, MAX_TOPOLOGY_DEPTH},
+};
+
+const MAX_COORDINATE: i32 = 1_000_000_000;
+
+#[cfg(test)]
+mod tests;
+
+/// Authored D2 object identity and constraints before layout. A near key uses
+/// the component strings of d2graph.Key, including quoted reserved IDs.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct AuthoredObjectConstraints {
+    pub(crate) id: String,
+    pub(crate) near: Option<Vec<Option<String>>>,
+    pub(crate) top: Option<String>,
+    pub(crate) left: Option<String>,
+    pub(crate) width: Option<String>,
+    pub(crate) height: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum AuthoredObjectError {
+    InvalidTopology,
+    Cancelled,
+    NearKeyDepth,
+    InvalidNearKeyPart,
+    EmptyNearKey,
+    NearKeyOutsideTree,
+    NearKeyNilObject,
+    NearKeyNilChild,
+    IndependentLockedCoordinates,
+    InvalidIntegerTop,
+    InvalidIntegerLeft,
+    InvalidIntegerWidth,
+    InvalidIntegerHeight,
+    IntegerTopRange,
+    IntegerLeftRange,
+    IntegerWidthRange,
+    IntegerHeightRange,
+}
+
+struct Constraints {
+    fixed: Option<Point>,
+    desired: [Option<f64>; 2],
+}
+
+impl GraphArena {
+    /// Resolve near membership through the authored child map and install
+    /// constraints in their stable arena slots before the first seed clone.
+    pub(crate) fn apply_source_object_constraints(
+        &mut self,
+        authored: &[AuthoredObjectConstraints],
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), AuthoredObjectError> {
+        check(cancellation)?;
+        if authored.len() != self.ordered_graph.nodes.len() {
+            return Err(AuthoredObjectError::InvalidTopology);
+        }
+        let fields = self
+            .ordered_graph
+            .nodes
+            .iter()
+            .map(|node| {
+                authored
+                    .get(node.input_index)
+                    .ok_or(AuthoredObjectError::InvalidTopology)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let inputs = solver_object_views(
+            &self.ordered_graph,
+            fields.iter().map(|object| object.id.as_str()),
+        )
+        .map_err(|_| AuthoredObjectError::InvalidTopology)?;
+        let order = inputs
+            .validate(|| check(cancellation).map_err(|_| Error::Cancelled))
+            .map_err(|err| match err.into_layout_error() {
+                Error::Cancelled => AuthoredObjectError::Cancelled,
+                _ => AuthoredObjectError::InvalidTopology,
+            })?;
+        let mut constraints = Vec::with_capacity(authored.len());
+        for slot in order {
+            check(cancellation)?;
+            constraints.push((slot - 1, parse_constraints(fields[slot - 1])?));
+        }
+        let mut nears = Vec::new();
+        for slot in inputs.flat_objects.iter().copied().flatten() {
+            check(cancellation)?;
+            let object = fields[slot - 1];
+            if let Some(near) = &object.near
+                && let Some(peer) = inputs.source_near(near, cancellation)?
+                && slot != peer
+            {
+                nears.push((slot - 1, peer - 1));
+            }
+        }
+
+        for (slot, result) in constraints {
+            let object = &mut self.ordered_graph.nodes[slot];
+            object.fixed_top_left = result.fixed;
+            [object.desired_width, object.desired_height] = result.desired;
+        }
+        for (slot, peer) in nears {
+            self.node_state[slot].nears.insert(peer);
+            self.node_state[peer].nears.insert(slot);
+        }
+        Ok(())
+    }
+}
+
+impl ObjectViews<'_> {
+    fn source_near(
+        &self,
+        key: &[Option<String>],
+        cancellation: Cancellation<'_>,
+    ) -> Result<Option<usize>, AuthoredObjectError> {
+        if key.len() > MAX_TOPOLOGY_DEPTH {
+            return Err(AuthoredObjectError::NearKeyDepth);
+        }
+        let key = key
+            .iter()
+            .map(|part| {
+                part.as_deref()
+                    .ok_or(AuthoredObjectError::InvalidNearKeyPart)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if key.is_empty() {
+            return Err(AuthoredObjectError::EmptyNearKey);
+        }
+        if let Some(object) = self.find_source_object(&key, cancellation)? {
+            return (object != ROOT)
+                .then_some(Some(object))
+                .ok_or(AuthoredObjectError::NearKeyOutsideTree);
+        }
+        match key.as_slice() {
+            [
+                "top-left" | "top-center" | "top-right" | "center-left" | "center-right"
+                | "bottom-left" | "bottom-center" | "bottom-right",
+            ] => Ok(None),
+            _ => Err(AuthoredObjectError::NearKeyOutsideTree),
+        }
+    }
+
+    fn find_source_object(
+        &self,
+        key: &[&str],
+        cancellation: Cancellation<'_>,
+    ) -> Result<Option<usize>, AuthoredObjectError> {
+        if key.len() > MAX_TOPOLOGY_DEPTH {
+            return Err(AuthoredObjectError::NearKeyDepth);
+        }
+        let mut current = self.root;
+        for &part in key {
+            check(cancellation)?;
+            let object = current
+                .and_then(|current| self.objects.get(current))
+                .ok_or(AuthoredObjectError::NearKeyNilObject)?;
+            match object.named_children.get(&object_lookup_key(part)) {
+                None => return Ok(None),
+                Some(None) => return Err(AuthoredObjectError::NearKeyNilChild),
+                Some(next) => current = *next,
+            }
+        }
+        Ok(current)
+    }
+}
+
+fn check(cancellation: Cancellation<'_>) -> Result<(), AuthoredObjectError> {
+    if cancellation.reason().is_some() {
+        return Err(AuthoredObjectError::Cancelled);
+    }
+    Ok(())
+}
+
+fn parse_constraints(
+    object: &AuthoredObjectConstraints,
+) -> Result<Constraints, AuthoredObjectError> {
+    use AuthoredObjectError as E;
+
+    if object.top.is_some() != object.left.is_some() {
+        return Err(E::IndependentLockedCoordinates);
+    }
+    let top = parse_integer(
+        &object.top,
+        -MAX_COORDINATE,
+        E::InvalidIntegerTop,
+        E::IntegerTopRange,
+    )?;
+    let left = parse_integer(
+        &object.left,
+        -MAX_COORDINATE,
+        E::InvalidIntegerLeft,
+        E::IntegerLeftRange,
+    )?;
+    let width = parse_integer(
+        &object.width,
+        1,
+        E::InvalidIntegerWidth,
+        E::IntegerWidthRange,
+    )?;
+    let height = parse_integer(
+        &object.height,
+        1,
+        E::InvalidIntegerHeight,
+        E::IntegerHeightRange,
+    )?;
+    Ok(Constraints {
+        fixed: left.zip(top).map(|(x, y)| Point { x, y }),
+        desired: [width, height],
+    })
+}
+
+fn parse_integer(
+    raw: &Option<String>,
+    minimum: i32,
+    invalid: AuthoredObjectError,
+    range: AuthoredObjectError,
+) -> Result<Option<f64>, AuthoredObjectError> {
+    raw.as_ref()
+        .map(|raw| {
+            let value = raw.parse::<i64>().map_err(|_| invalid)?;
+            let value = i32::try_from(value).map_err(|_| range)?;
+            if !(minimum..=MAX_COORDINATE).contains(&value) {
+                return Err(range);
+            }
+            Ok(f64::from(value))
+        })
+        .transpose()
+}

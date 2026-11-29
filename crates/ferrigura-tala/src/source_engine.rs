@@ -72,6 +72,8 @@ pub use crate::layout_graph::source_views::route_stage::{
 pub use crate::layout_graph::source_views::{SourceDejitterScenario, source_dejitter_checkpoints};
 pub use crate::layout_graph::source_views::{SourceGapScenario, source_gap_checkpoints};
 
+mod authored_objects;
+pub use authored_objects::{SourceObjectAdapterScenario, source_object_adapter_checkpoints};
 pub mod child_order;
 pub(crate) mod container_direct;
 pub use container_direct::quarter_turn::{QuarterTurnScenario, quarter_turn_checkpoint};

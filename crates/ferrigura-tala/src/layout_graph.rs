@@ -54,6 +54,7 @@ pub(crate) mod source_views;
 mod topology;
 pub(crate) use ancestry::Ownership;
 pub(crate) use reachability::OwnerViews;
+pub(crate) use topology::{AuthoredObjectConstraints, AuthoredObjectError};
 #[doc(hidden)]
 pub mod source_clusters;
 #[doc(hidden)]

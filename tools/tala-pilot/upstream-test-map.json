@@ -1,4 +1,22 @@
 {
+  "adapter_test.go#TestFindD2ObjectRejectsNilMappedChild": [
+    "layout_graph::topology::authored::tests::authored_near_lookup_rejects_a_nil_mapped_child"
+  ],
+  "adapter_test.go#TestLayoutPreservesFixedSingletonPosition": [
+    "source_engine::authored_objects::tests::source_layout_preserves_a_fixed_singleton_position"
+  ],
+  "adapter_test.go#TestTranslateGraphRejectsIndependentTopAndLeftConstraints": [
+    "source_engine::authored_objects::tests::authored_locked_position_requires_both_coordinates"
+  ],
+  "adapter_test.go#TestTranslateGraphRejectsInvalidIntegerAttributes": [
+    "source_engine::authored_objects::tests::authored_integer_attributes_reject_invalid_integers_and_out_of_range_dimensions"
+  ],
+  "adapter_test.go#TestTranslateGraphUsesObjectBeforeNearConstant": [
+    "source_engine::authored_objects::tests::authored_object_lookup_precedes_a_near_constant"
+  ],
+  "adapter_test.go#TestTranslateGraphUsesObjectBeforeReservedNearPart": [
+    "source_engine::authored_objects::tests::authored_object_lookup_precedes_reserved_near_parts"
+  ],
   "adapter_test.go#TestAllocateD2EntityIDsPreservesUnsignedSingletonHash": [
     "layout_graph::tests::preserves_the_unsigned_singleton_hash"
   ],
