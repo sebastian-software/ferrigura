@@ -14,14 +14,38 @@ use crate::quality::routes::guarded_shared_obstacles;
 impl LabelPlacement<'_> {
     pub(super) fn edge_label_plan(
         &self,
+        obstacles: Vec<Box>,
+        work: &mut LabelWork<'_>,
+    ) -> Result<Vec<(usize, EdgeLabelState)>, Error> {
+        self.edge_label_plan_for(obstacles, None, work)
+    }
+
+    pub(super) fn edge_label_plan_for(
+        &self,
         mut obstacles: Vec<Box>,
+        requested: Option<&[usize]>,
         work: &mut LabelWork<'_>,
     ) -> Result<Vec<(usize, EdgeLabelState)>, Error> {
         let graph = self.arena.view(self.view);
         let routes: Vec<_> = graph.edges.iter().map(|&slot| self.route(slot)).collect();
         let shared = guarded_shared_obstacles(&routes, || work.add(1))?;
+        let indices: Vec<_> = if let Some(requested) = requested {
+            let slots: HashMap<_, _> = graph
+                .edges
+                .iter()
+                .enumerate()
+                .map(|(index, &edge)| (edge, index))
+                .collect();
+            requested
+                .iter()
+                .map(|slot| slots.get(slot).copied().ok_or(Error::InvalidGraph))
+                .collect::<Result<_, _>>()?
+        } else {
+            (0..graph.edges.len()).collect()
+        };
         let mut order = Vec::new();
-        for (index, &slot) in graph.edges.iter().enumerate() {
+        for index in indices {
+            let slot = graph.edges[index];
             work.add(1)?;
             let edge = &self.arena.ordered_graph.edges[slot];
             let state = self

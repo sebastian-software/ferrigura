@@ -11,10 +11,11 @@ assert(checkout && nativeTests, 'Pass the pinned D2 checkout and the Rust test e
 const inputPrefix = 'TALA_SOURCE_AUTHORITATIVE_ROUTES_INPUT ';
 const expectedPrefix = 'TALA_SOURCE_AUTHORITATIVE_ROUTES_EXPECTED ';
 const routePrefix = 'TALA_SOURCE_SELECTED_ADDITIONAL_EXPECTED ';
+const standalonePrefix = 'TALA_SOURCE_STANDALONE_EXPECTED ';
 const observations = await observeSourceTest(checkout, {
   observer: 'trace-source-authoritative-routes-test.go.txt',
   packageName: 'routing',
-  testPattern: '^(TestPilotAuthoritativeRoutes|TestRouteEdgesPreservesUnselectedRoutes)$',
+  testPattern: '^(TestPilotAuthoritativeRoutes|TestRouteEdgesPreservesUnselectedRoutes|TestOVGBuildLimitsPreserveSuccessfulOutputOrder|TestRouteEdgesResourceFailurePreservesSelectedRoute)$',
   sourceHooks: {
     'ovg_edge_router.go'(source) {
       const marker = 'if n := router.labelBoxes.nodes[hit]; n != gSource && n != gTarget {';
@@ -47,6 +48,8 @@ const rows = (prefix) => observations.filter((line) => line.startsWith(prefix)).
 const input = rows(inputPrefix);
 const expected = rows(expectedPrefix);
 const routed = rows(routePrefix);
+const standalone = rows(standalonePrefix);
+assert.equal(standalone.length, 10);
 assert.equal(input.length, 9);
 assert.deepEqual(input.map(({ name }) => name), expected.map(({ name }) => name));
 assert.deepEqual(input.map(({ name }) => name), routed.map(({ name }) => name));
@@ -54,7 +57,7 @@ const directory = mkdtempSync(join(tmpdir(), 'tala-source-authoritative-routes-'
 try {
   const file = join(directory, 'cases.json');
   writeFileSync(file, JSON.stringify(input));
-  if (process.env.TALA_AUTHORITATIVE_RECEIPT) writeFileSync(process.env.TALA_AUTHORITATIVE_RECEIPT, JSON.stringify({ input, expected, routed }));
+  if (process.env.TALA_AUTHORITATIVE_RECEIPT) writeFileSync(process.env.TALA_AUTHORITATIVE_RECEIPT, JSON.stringify({ input, expected, routed, standalone }));
   const output = execFileSync(resolve(nativeTests), ['source_authoritative_routes_match_pinned_go', '--nocapture'], {
     encoding: 'utf8', env: { ...process.env, TALA_SOURCE_AUTHORITATIVE_CASES: file },
   });
@@ -65,7 +68,10 @@ try {
   const actualRoutes = lines.filter((line) => line.startsWith(routePrefix)).map((line) => JSON.parse(line.slice(routePrefix.length)));
   assert.equal(actualRoutes.length, routed.length);
   for (const [index, row] of routed.entries()) assert.deepEqual(actualRoutes[index], row, row.name);
+  const actualStandalone = lines.filter((line) => line.startsWith(standalonePrefix)).map((line) => JSON.parse(line.slice(standalonePrefix.length)));
+  assert.equal(actualStandalone.length, standalone.length);
+  for (const [index, row] of standalone.entries()) assert.deepEqual(actualStandalone[index], row, row.name);
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }
-console.log(`Matched ${expected.length} authoritative-route OVG preparations and selected routing results against pinned Go.`);
+console.log(`Matched ${expected.length} OVG preparations, ${routed.length} selected searches, and ${standalone.length} standalone routing results against pinned Go.`);

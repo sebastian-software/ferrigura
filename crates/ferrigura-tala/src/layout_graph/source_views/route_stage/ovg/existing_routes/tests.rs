@@ -6,10 +6,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::layout_graph::Label;
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 use crate::layout_graph::source_views::route_stage::ovg::OvgBuildLimits;
+use crate::layout_graph::{Label, source_views::EdgeLabelState};
 use crate::limits::Cancellation;
+use crate::route_output::Anchor;
 
 #[derive(Deserialize)]
 struct Fixture {
@@ -24,6 +25,8 @@ struct Fixture {
     curves: Vec<usize>,
     #[serde(default)]
     captions: Vec<Caption>,
+    #[serde(default, rename = "edgeCaptions")]
+    edge_captions: Vec<EdgeCaption>,
 }
 
 #[derive(Deserialize)]
@@ -33,6 +36,29 @@ struct Caption {
     width: f64,
     height: f64,
 }
+
+#[derive(Deserialize)]
+struct EdgeCaption {
+    edge: usize,
+    position: i8,
+    width: f64,
+    height: f64,
+}
+
+const ANCHORS: [(i8, Anchor); 12] = [
+    (1, Anchor::OutsideTopLeft),
+    (2, Anchor::OutsideTopCenter),
+    (3, Anchor::OutsideTopRight),
+    (10, Anchor::OutsideBottomLeft),
+    (11, Anchor::OutsideBottomCenter),
+    (12, Anchor::OutsideBottomRight),
+    (16, Anchor::InsideMiddleLeft),
+    (17, Anchor::InsideMiddleCenter),
+    (18, Anchor::InsideMiddleRight),
+    (34, Anchor::UnlockedTop),
+    (35, Anchor::UnlockedMiddle),
+    (36, Anchor::UnlockedBottom),
+];
 
 impl Fixture {
     fn arena(&self) -> GraphArena {
@@ -61,6 +87,30 @@ impl Fixture {
                 height,
             });
             arena.set_decoration_positions(node, Some(position), None);
+        }
+        for &EdgeCaption {
+            edge,
+            position,
+            width,
+            height,
+        } in &self.edge_captions
+        {
+            arena.ordered_graph.edges[edge].label = Some(Label {
+                text: "edge".into(),
+                width,
+                height,
+            });
+            let anchor = ANCHORS
+                .iter()
+                .find(|&&(code, _)| code == position)
+                .map(|&(_, anchor)| anchor);
+            arena.edge_labels.insert(
+                edge,
+                EdgeLabelState {
+                    anchor,
+                    ..EdgeLabelState::default()
+                },
+            );
         }
         arena
     }
@@ -160,6 +210,52 @@ fn observe_routes(case: &Fixture) -> Value {
     json!({"name":case.name,"flavor":result.flavor.unwrap().as_go_str(),"distance":bits(result.distance.unwrap()),"edges":edges})
 }
 
+fn observe_standalone(case: &Fixture, limit: bool) -> Value {
+    let mut arena = case.arena();
+    let view = arena.root();
+    arena.view_mut(view).cell_size = 123.0;
+    let before: HashMap<_, _> = arena
+        .edge_routes
+        .iter()
+        .map(|(&edge, route)| (edge, route.as_ptr()))
+        .collect();
+    let result = if limit {
+        let caps = OvgBuildLimits {
+            candidates: 1,
+            ..OvgBuildLimits::default()
+        };
+        arena.route_source_positioned_edges_with_limits(
+            view,
+            &case.selected,
+            caps,
+            super::super::super::MAX_ROUTE_STAGE_WORK,
+            Cancellation::None,
+        )
+    } else {
+        arena.route_source_positioned_edges(view, &case.selected, Cancellation::None)
+    };
+    let status = match result {
+        Ok(()) => "ok",
+        Err(Error::WorkLimit) if limit => "ovg-limit",
+        Err(error) => panic!("{}: {error}", case.name),
+    };
+    let bits = |number: f64| format!("{:016x}", number.to_bits());
+    let edges=arena.view(view).edges.iter().map(|&edge| {
+        let record=&arena.ordered_graph.edges[edge];
+        let route=arena.edge_routes.get(&edge);
+        let points=route.into_iter().flatten().map(|point|[bits(point.x),bits(point.y)]).collect::<Vec<_>>();
+        let state=arena.edge_labels.get(&edge).copied().unwrap_or_default();
+        let code=state.anchor.and_then(|anchor| ANCHORS.iter().find(|&&(_,value)|value==anchor).map(|&(code,_)|code));
+        json!({"id":record.id,"curve":record.is_curve,"points":points,"backingPreserved":route.map(Vec::as_ptr)==before.get(&edge).copied(),"label":code,"percentage":bits(state.percentage)})
+    }).collect::<Vec<_>>();
+    let name = if limit {
+        format!("{}/ovg-limit", case.name)
+    } else {
+        case.name.clone()
+    };
+    json!({"name":name,"status":status,"cell":bits(arena.view(view).cell_size),"edges":edges})
+}
+
 #[test]
 fn source_authoritative_routes_match_pinned_go() {
     let Some(path) = std::env::var_os("TALA_SOURCE_AUTHORITATIVE_CASES") else {
@@ -175,6 +271,16 @@ fn source_authoritative_routes_match_pinned_go() {
             "TALA_SOURCE_SELECTED_ADDITIONAL_EXPECTED {}",
             observe_routes(&case)
         );
+        println!(
+            "TALA_SOURCE_STANDALONE_EXPECTED {}",
+            observe_standalone(&case, false)
+        );
+        if case.name == "saved-sibling" {
+            println!(
+                "TALA_SOURCE_STANDALONE_EXPECTED {}",
+                observe_standalone(&case, true)
+            );
+        }
     }
 }
 

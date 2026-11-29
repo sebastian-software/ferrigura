@@ -5,11 +5,13 @@ package routing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
 	"sync/atomic"
 	"testing"
+	"unsafe"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
@@ -100,6 +102,40 @@ func observeAdditionalRouteResult(ctx context.Context, graph *layoutgraph.Graph,
 	fmt.Printf("TALA_SOURCE_SELECTED_ADDITIONAL_EXPECTED %s\n", payload)
 }
 
+func observeStandaloneRouteResult(name string, graph *layoutgraph.Graph, selected []*layoutgraph.Edge, work ovgBuildLimits, stageLimit uint64) {
+	before := make(map[*layoutgraph.Edge]**geo.Point)
+	for _, e := range graph.Edges {
+		before[e] = unsafe.SliceData(e.Points)
+	}
+	err := routeEdgesWithBudgets(context.Background(), graph, selected, work, stageLimit)
+	status := "ok"
+	if errors.Is(err, errOVGResourceLimit) {
+		status = "ovg-limit"
+	} else if errors.Is(err, errRouteStageWorkLimit) {
+		status = "stage-limit"
+	} else if err != nil {
+		panic(err)
+	}
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	edges := []any{}
+	for _, edge := range graph.Edges {
+		points := [][2]string{}
+		for _, point := range edge.Points {
+			points = append(points, [2]string{bits(point.X), bits(point.Y)})
+		}
+		var pos any
+		if edge.Label != nil && edge.Label.Position != label.Unset {
+			pos = edge.Label.Position
+		}
+		edges = append(edges, map[string]any{"id": edge.ID, "points": points, "curve": edge.IsCurve, "backingPreserved": before[edge] == unsafe.SliceData(edge.Points), "label": pos, "percentage": bits(edge.LabelPercentage)})
+	}
+	payload, marshalErr := json.Marshal(map[string]any{"name": name, "status": status, "cell": bits(graph.CellSize), "edges": edges})
+	if marshalErr != nil {
+		panic(marshalErr)
+	}
+	fmt.Printf("TALA_SOURCE_STANDALONE_EXPECTED %s\n", payload)
+}
+
 func TestPilotAuthoritativeRoutes(t *testing.T) {
 	type saved struct {
 		from, to        int
@@ -154,6 +190,7 @@ func TestPilotAuthoritativeRoutes(t *testing.T) {
 			tableColumns := 0
 			var splitCorners []int
 			captions := []any{}
+			edgeCaptions := []any{}
 			for i, xy := range tc.bodies {
 				size := 40.
 				if i == 0 && tc.name == "selected-table-lanes" {
@@ -191,6 +228,14 @@ func TestPilotAuthoritativeRoutes(t *testing.T) {
 				e := g.Connect(g.Nodes[s.from], g.Nodes[s.to])
 				e.ID = int64(i + 1)
 				e.IsCurve = s.curve
+				if tc.name == "weighted-node-captions" {
+					pos := label.Unset
+					if i == 1 {
+						pos = label.OutsideTopCenter
+					}
+					e.Label = &layoutgraph.Label{Text: "edge", Width: 49, Height: 16, Position: pos}
+					edgeCaptions = append(edgeCaptions, map[string]any{"edge": i, "position": pos, "width": 49, "height": 16})
+				}
 				if tableColumns != 0 && s.from == s.to {
 					first, second := 0, i%3
 					e.FromTableColumnIndex, e.ToTableColumnIndex = &first, &second
@@ -210,11 +255,42 @@ func TestPilotAuthoritativeRoutes(t *testing.T) {
 			}
 			slices.Reverse(selectedSlots)
 			slices.Reverse(selected)
-			input, err := json.Marshal(map[string]any{"name": tc.name, "graph": map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": []any{}, "sequences": []any{}, "rootHierarchy": false, "extractOnly": false}, "selected": selectedSlots, "curves": curveSlots, "tableColumns": tableColumns, "columns": columns, "splitCorners": splitCorners, "captions": captions})
+			input, err := json.Marshal(map[string]any{"name": tc.name, "graph": map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": []any{}, "sequences": []any{}, "rootHierarchy": false, "extractOnly": false}, "selected": selectedSlots, "curves": curveSlots, "tableColumns": tableColumns, "columns": columns, "splitCorners": splitCorners, "captions": captions, "edgeCaptions": edgeCaptions})
 			if err != nil {
 				t.Fatal(err)
 			}
 			fmt.Printf("TALA_SOURCE_AUTHORITATIVE_ROUTES_INPUT %s\n", input)
+
+			original, err := layoutgraph.Clone(t.Context(), g)
+			if err != nil {
+				t.Fatal(err)
+			}
+			positions := func(graph *layoutgraph.Graph) []*layoutgraph.Edge {
+				edges := []*layoutgraph.Edge{}
+				for _, slot := range selectedSlots {
+					edges = append(edges, graph.Edges[slot])
+				}
+				return edges
+			}
+			// Seed clone starts ordinary edges without the loaded curve flag.
+			for slot, e := range original.Edges {
+				e.IsCurve = g.Edges[slot].IsCurve
+			}
+			for slot, n := range original.Nodes {
+				n.SeparateLoopCorners = g.Nodes[slot].SeparateLoopCorners
+			}
+			original.CellSize = 123
+			observeStandaloneRouteResult(tc.name, original, positions(original), defaultOVGBuildLimits(), maxRouteStageWorkUnits)
+			if tc.name == "saved-sibling" {
+				preserved, err := layoutgraph.Clone(t.Context(), g)
+				if err != nil {
+					t.Fatal(err)
+				}
+				preserved.CellSize = 123
+				caps := defaultOVGBuildLimits()
+				caps.intersectionCandidates = 1
+				observeStandaloneRouteResult(tc.name+"/ovg-limit", preserved, positions(preserved), caps, maxRouteStageWorkUnits)
+			}
 			_, err = routeAdditionalEdgesWithLimits(context.WithValue(t.Context(), authoritativeRouteCaseKey{}, tc.name), g, selected, defaultOVGBuildLimits())
 			if err != nil {
 				t.Fatal(err)

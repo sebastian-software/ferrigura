@@ -28,34 +28,42 @@ impl GraphArena {
         guard: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
         for index in 0..self.view(view).edges.len() {
-            guard.step()?;
             let edge = self.view(view).edges[index];
-            if self
-                .edge_routes
-                .get(&edge)
-                .is_none_or(|path| path.len() < 2)
-            {
-                continue;
-            }
-            let record = &self.ordered_graph.edges[edge];
-            let owners = [record.from, record.to];
-            let ends = [
-                self.trace_endpoint(owners[0])?,
-                self.trace_endpoint(owners[1])?,
-            ];
-            let points = self.edge_routes.get_mut(&edge).expect("route is present");
-            trace_path(points, ends, owners[0] == owners[1]);
-            if points.len() == 2
-                && points[0] == points[1]
-                && self.can_route_touching_pins(owners, &ends, record.is_curve)
-                && let Some(mut replacement) = touching_pins(ends)
-            {
-                trace_path(&mut replacement, ends, false);
-                self.edge_routes.insert(edge, replacement);
-            }
-            guard.step()?;
+            self.trace_source_edge_border(edge, guard)?;
         }
         Ok(())
+    }
+
+    pub(super) fn trace_source_edge_border(
+        &mut self,
+        edge: usize,
+        guard: &mut SourceRouteGuard<'_>,
+    ) -> Result<(), Error> {
+        guard.step()?;
+        if self
+            .edge_routes
+            .get(&edge)
+            .is_none_or(|path| path.len() < 2)
+        {
+            return Ok(());
+        }
+        let record = &self.ordered_graph.edges[edge];
+        let owners = [record.from, record.to];
+        let ends = [
+            self.trace_endpoint(owners[0])?,
+            self.trace_endpoint(owners[1])?,
+        ];
+        let points = self.edge_routes.get_mut(&edge).expect("route is present");
+        trace_path(points, ends, owners[0] == owners[1]);
+        if points.len() == 2
+            && points[0] == points[1]
+            && self.can_route_touching_pins(owners, &ends, record.is_curve)
+            && let Some(mut replacement) = touching_pins(ends)
+        {
+            trace_path(&mut replacement, ends, false);
+            self.edge_routes.insert(edge, replacement);
+        }
+        guard.step()
     }
 
     fn trace_endpoint(&self, slot: usize) -> Result<Endpoint, Error> {

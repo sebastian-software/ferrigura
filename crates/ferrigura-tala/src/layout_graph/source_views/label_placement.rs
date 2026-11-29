@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/labeling/{placement,guard}.go.
 
+use std::collections::HashSet;
+
 use super::{GraphArena, ViewId};
 use crate::labeling::{LabelWork, MAX_WORK, PADDING};
 use crate::layout_graph::PackingDecoration;
@@ -27,6 +29,64 @@ impl GraphArena {
         cancellation: Cancellation<'_>,
     ) -> Result<(), Error> {
         self.source_place_labels_observed(view, cancellation, MAX_WORK, |_| {})
+    }
+
+    pub(crate) fn source_place_new_edge_labels(
+        &mut self,
+        view: ViewId,
+        requested: &[usize],
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        const STAGE: &str = "PlaceNewEdgeLabels";
+        self.validate_source_positioned_selection(view, requested, STAGE, cancellation)?;
+        let mut work = LabelWork::for_stage(cancellation, STAGE, MAX_WORK)?;
+        let placement = LabelPlacement { arena: self, view };
+        let graph = self.view(view);
+        let mut selected = HashSet::with_capacity(requested.len());
+        for &edge in requested {
+            work.add(1)?;
+            selected.insert(edge);
+        }
+        let mut obstacles = Vec::new();
+        for &edge in &graph.edges {
+            work.add(1)?;
+            placement.terminal_obstacles_for(edge, &mut obstacles, &mut work)?;
+            let record = &self.ordered_graph.edges[edge];
+            if record.label.is_some()
+                && record.from != record.to
+                && (!selected.contains(&edge)
+                    || self.edge_labels.get(&edge).is_some_and(|label| label.fixed))
+            {
+                obstacles.push(placement.reserve_positioned_edge_caption(edge, &mut work)?);
+            }
+        }
+        for &edge in &graph.edges {
+            work.add(1)?;
+            let record = &self.ordered_graph.edges[edge];
+            if record.from == record.to && record.label.is_some() {
+                obstacles.push(placement.reserve_positioned_edge_caption(edge, &mut work)?);
+            }
+        }
+        for &node in &graph.nodes {
+            work.add(1)?;
+            let host = self.source_label_host(node)?;
+            if let Some(position) = self.icon_position(node)
+                && self.source_shape_kind(node) != crate::ovg_seed::D2ShapeKind::Image
+            {
+                obstacles.push(host.icon_box(position));
+            }
+            if let Some(label) = &self.ordered_graph.nodes[node].label
+                && !self.node_state[node].invisible
+            {
+                obstacles.push(host.caption_box(
+                    self.label_position(node).unwrap_or_default(),
+                    [label.width, label.height],
+                ));
+            }
+        }
+        let updates = placement.edge_label_plan_for(obstacles, Some(requested), &mut work)?;
+        self.edge_labels.extend(updates);
+        Ok(())
     }
 
     fn source_place_labels_observed(
@@ -122,24 +182,61 @@ impl LabelPlacement<'_> {
     ) -> Result<(), Error> {
         for &edge in &self.arena.view(self.view).edges {
             work.add(1)?;
-            if let Some(terminal) = self.arena.edge_endpoint_labels.get(&edge) {
-                for (endpoint, size) in terminal.size.iter().enumerate() {
-                    if size.is_none() {
-                        continue;
-                    }
-                    for _ in 0..3 {
-                        work.add(self.route(edge).len())?;
-                    }
-                    let box_value = self
-                        .arena
-                        .source_terminal_caption_box(edge, endpoint)?
-                        .ok_or(Error::InvalidGraph)?;
-                    work.finish()?;
-                    placed.push(box_value);
+            self.terminal_obstacles_for(edge, placed, work)?;
+        }
+        Ok(())
+    }
+
+    fn terminal_obstacles_for(
+        &self,
+        edge: usize,
+        placed: &mut Vec<Box>,
+        work: &mut LabelWork<'_>,
+    ) -> Result<(), Error> {
+        if let Some(terminal) = self.arena.edge_endpoint_labels.get(&edge) {
+            for (endpoint, size) in terminal.size.iter().enumerate() {
+                if size.is_none() {
+                    continue;
                 }
+                for _ in 0..3 {
+                    work.add(self.route(edge).len())?;
+                }
+                let box_value = self
+                    .arena
+                    .source_terminal_caption_box(edge, endpoint)?
+                    .ok_or(Error::InvalidGraph)?;
+                work.finish()?;
+                placed.push(box_value);
             }
         }
         Ok(())
+    }
+
+    fn reserve_positioned_edge_caption(
+        &self,
+        edge: usize,
+        work: &mut LabelWork<'_>,
+    ) -> Result<Box, Error> {
+        if self
+            .arena
+            .edge_labels
+            .get(&edge)
+            .is_some_and(|state| state.anchor.is_some())
+        {
+            return self.reserve_edge_caption(edge, work);
+        }
+        for _ in 0..2 {
+            work.add(self.route(edge).len())?;
+        }
+        work.finish()?;
+        // The source retains an obstacle row for an unset label, whose nil
+        // top-left point makes it geometrically invisible during overlap tests.
+        Ok(Box {
+            x: f64::INFINITY,
+            y: f64::INFINITY,
+            width: 0.0,
+            height: 0.0,
+        })
     }
 
     fn reserve_edge_caption(&self, slot: usize, work: &mut LabelWork<'_>) -> Result<Box, Error> {

@@ -24,12 +24,20 @@ impl GraphArena {
         work: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
         let edges = self.view(view).edges.clone();
+        self.reorder_source_duplicate_subset(&edges, work)
+    }
+
+    pub(super) fn reorder_source_duplicate_subset(
+        &mut self,
+        edges: &[usize],
+        work: &mut SourceRouteGuard<'_>,
+    ) -> Result<(), Error> {
         let mut routes = ReorderChanges {
             arena: self,
             changes: Vec::new(),
             complete: false,
         };
-        for &edge in &edges {
+        for &edge in edges {
             work.step()?;
             if routes
                 .arena
@@ -41,7 +49,7 @@ impl GraphArena {
             {
                 continue;
             }
-            let peers = duplicates(routes.arena, edge, &edges, work)?;
+            let peers = duplicates(routes.arena, edge, edges, work)?;
             if peers.len() <= 1 {
                 continue;
             }

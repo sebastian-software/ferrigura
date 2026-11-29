@@ -56,7 +56,7 @@ impl GraphArena {
         self.balance_fixed_interiors(view, guard)
     }
 
-    fn balance_regular_edges(
+    pub(super) fn balance_regular_edges(
         &mut self,
         view: ViewId,
         regular: &[usize],
