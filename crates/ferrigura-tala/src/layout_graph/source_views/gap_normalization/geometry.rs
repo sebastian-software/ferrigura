@@ -244,3 +244,6 @@ impl GapReduction {
         Ok((least != f64::INFINITY).then(|| self.offset(least)))
     }
 }
+
+#[cfg(test)]
+mod nearest_tests;

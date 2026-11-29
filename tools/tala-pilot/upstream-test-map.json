@@ -1890,6 +1890,9 @@
   "internal/placement/font_sizes_test.go#TestTALAFontSizesMatchD2AdapterContract": [
     "source_engine::prescale::tests::tala_font_sizes_match_d2_adapter_contract"
   ],
+  "internal/placement/gap_noop_replay_test.go#TestNearestBetweenConnectedMatchesOrderedList": [
+    "layout_graph::source_views::gap_normalization::geometry::nearest_tests::source_nearest_between_matches_all_pinned_ordered_reachability_cases"
+  ],
   "internal/placement/gap_noop_replay_test.go#TestGapNormalizationNoopReplayIsUsed": [
     "layout_graph::source_views::gap_normalization::stage::tests::source_gap_noop_replay_preserves_work_and_uses_the_fixed_point"
   ],
