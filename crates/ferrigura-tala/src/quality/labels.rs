@@ -7,7 +7,11 @@ use super::{
     Box, EvaluationError, LABEL_PADDING, PositionedEdge, PositionedGraph, PositionedNode, Work,
 };
 
-pub(super) fn score(graph: &PositionedGraph, work: &mut Work<'_>) -> Result<f64, EvaluationError> {
+pub(super) fn score(
+    graph: &PositionedGraph,
+    source_children: Option<&[Vec<usize>]>,
+    work: &mut Work<'_>,
+) -> Result<f64, EvaluationError> {
     work.step()?;
     let mut placed = Vec::new();
     let mut score = 0.0;
@@ -31,10 +35,17 @@ pub(super) fn score(graph: &PositionedGraph, work: &mut Work<'_>) -> Result<f64,
         }
     }
     let outside = graph.nodes.len();
-    let mut direct_children = vec![Vec::new(); outside + 1];
-    for (index, node) in graph.nodes.iter().enumerate() {
-        direct_children[node.container.unwrap_or(outside)].push(index);
-    }
+    let projected_children;
+    let direct_children = if let Some(children) = source_children {
+        children
+    } else {
+        let mut children = vec![Vec::new(); outside + 1];
+        for (index, node) in graph.nodes.iter().enumerate() {
+            children[node.container.unwrap_or(outside)].push(index);
+        }
+        projected_children = children;
+        &projected_children
+    };
     for (index, node) in graph.nodes.iter().enumerate() {
         work.step()?;
         if let Some(icon) = node.icon {

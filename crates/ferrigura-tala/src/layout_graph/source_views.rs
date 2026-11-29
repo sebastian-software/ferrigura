@@ -46,7 +46,11 @@ pub use coordinate_stages::proof::{
 };
 pub(crate) use coordinate_stages::source_label_route_length;
 mod combine;
+mod completed_result;
 pub use combine::proof::{CombineSubgraphScenario, combine_subgraph_checkpoints};
+pub use completed_result::proof::{
+    SourceCompletedResultScenario, source_completed_result_checkpoints,
+};
 mod common_uncles;
 mod compaction;
 pub(crate) use compaction::{

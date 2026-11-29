@@ -356,6 +356,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                 ferrigura_tala::source_engine::source_straight_fallback_checkpoints(requests)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-completed-result") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture =
+                ferrigura_tala::source_engine::source_completed_result_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-trace-border") => {
             let requests = serde_json::from_reader(input)?;
             let capture = ferrigura_tala::source_engine::source_trace_border_checkpoints(requests)?;

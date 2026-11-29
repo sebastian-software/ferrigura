@@ -26,6 +26,9 @@ pub use crate::layout_graph::source_views::{
     CleanupGroupsScenario, SequenceDefiningEdgesScenario, cleanup_groups_checkpoints,
     sequence_defining_edges_checkpoints,
 };
+pub use crate::layout_graph::source_views::{
+    SourceCompletedResultScenario, source_completed_result_checkpoints,
+};
 
 pub use crate::layout_graph::source_views::{
     SourceAlignScenario, SourceEquidistanceScenario, source_align_checkpoints,

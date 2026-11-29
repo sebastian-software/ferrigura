@@ -4,9 +4,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::Point;
-use crate::limits::{MAX_POSITIONED_ROUTE_POINTS, MAX_TOPOLOGY_DEPTH};
+use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS, MAX_TOPOLOGY_DEPTH};
 use crate::seed_selection::LayoutScore;
+use crate::{Error, Point};
 
 pub(crate) mod inspection;
 pub(crate) mod labels;
@@ -132,6 +132,16 @@ impl std::fmt::Display for EvaluationError {
 
 impl std::error::Error for EvaluationError {}
 
+impl EvaluationError {
+    fn into_layout_error(self) -> Error {
+        match self {
+            Self::InvalidGeometry => Error::InvalidGraph,
+            Self::ResourceLimit | Self::WorkLimit => Error::WorkLimit,
+            Self::Cancelled => Error::Cancelled,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Evaluation {
     pub score: LayoutScore,
@@ -156,6 +166,40 @@ fn evaluate_with_work(
     work: &mut Work<'_>,
 ) -> Result<Evaluation, EvaluationError> {
     validate(graph)?;
+    finish_evaluation(graph, None, work, || Ok(area(graph)))
+}
+
+pub(crate) fn evaluate_source_layout(
+    cancellation: Cancellation<'_>,
+    limit: u64,
+    project: impl FnOnce() -> Result<(PositionedGraph, Vec<Vec<usize>>), Error>,
+    measure_area: impl FnOnce() -> Result<f64, Error>,
+    observe: impl FnOnce(u64),
+) -> Result<LayoutScore, Error> {
+    let cancelled = || cancellation.reason().is_some();
+    let stride = if matches!(cancellation, Cancellation::Signal(_)) {
+        1024
+    } else {
+        64
+    };
+    let mut work = Work::new_with_stride(Some(&cancelled), limit, stride)
+        .map_err(EvaluationError::into_layout_error)?;
+    let (graph, siblings) = project()?;
+    let result = finish_evaluation(&graph, Some(&siblings), &mut work, || {
+        measure_area().map_err(|_| EvaluationError::InvalidGeometry)
+    });
+    observe(work.used);
+    result
+        .map(|value| value.score)
+        .map_err(EvaluationError::into_layout_error)
+}
+
+fn finish_evaluation(
+    graph: &PositionedGraph,
+    siblings: Option<&[Vec<usize>]>,
+    work: &mut Work<'_>,
+    measure_area: impl FnOnce() -> Result<f64, EvaluationError>,
+) -> Result<Evaluation, EvaluationError> {
     let mut penalty = 0.0;
     for edge in &graph.edges {
         work.step()?;
@@ -174,9 +218,9 @@ fn evaluate_with_work(
     penalty += f64::from(
         u32::try_from(crossings).expect("crossings are bounded by the evaluation budget"),
     );
-    penalty += 1.0 - labels::score(graph, work)?;
+    penalty += 1.0 - labels::score(graph, siblings, work)?;
     charge_area(graph, work)?;
-    let area = area(graph);
+    let area = measure_area()?;
     work.check()?;
     Ok(Evaluation {
         score: LayoutScore { penalty, area },
@@ -466,21 +510,32 @@ struct Work<'a> {
     cancelled: Option<&'a dyn Fn() -> bool>,
     used: u64,
     limit: u64,
+    stride: u64,
 }
 
 impl<'a> Work<'a> {
     fn new(cancelled: Option<&'a dyn Fn() -> bool>, limit: u64) -> Result<Self, EvaluationError> {
+        let stride = if cancelled.is_some() { 1024 } else { 64 };
+        Self::new_with_stride(cancelled, limit, stride)
+    }
+
+    fn new_with_stride(
+        cancelled: Option<&'a dyn Fn() -> bool>,
+        limit: u64,
+        stride: u64,
+    ) -> Result<Self, EvaluationError> {
         let work = Self {
             cancelled,
             used: 0,
             limit,
+            stride,
         };
         work.check()?;
         Ok(work)
     }
 
     const fn stride(&self) -> u64 {
-        if self.cancelled.is_some() { 1024 } else { 64 }
+        self.stride
     }
 
     fn step(&mut self) -> Result<(), EvaluationError> {

@@ -40,7 +40,10 @@ impl GraphArena {
         })
     }
 
-    pub(super) fn source_graph_area(&self, view: ViewId) -> Result<f64, Error> {
+    pub(in crate::layout_graph::source_views) fn source_graph_area(
+        &self,
+        view: ViewId,
+    ) -> Result<f64, Error> {
         if self.view(view).nodes.is_empty() {
             return Ok(0.0);
         }

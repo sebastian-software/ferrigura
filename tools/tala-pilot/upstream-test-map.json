@@ -2077,19 +2077,27 @@
   "reroute_label_geometry_test.go#TestRouteEdgesAvoidsExistingLabelGeometry": [
     "positioned_routes::tests::selected_routing_reserves_the_original_label_for_forward_and_reversed_edges"
   ],
+  "result_test.go#TestEvaluateSeedAllowsLayoutOwnedLabelAndIconPositions": [
+    "layout_graph::source_views::completed_result::tests::source_evaluation_accepts_layout_owned_label_and_icon_positions"
+  ],
   "result_test.go#TestEvaluateSeedCancellationPrecedesValidation": [
+    "layout_graph::source_views::completed_result::tests::source_evaluation_precedence_and_polls_follow_go",
     "seed_selection::completed::tests::evaluate_seed_cancellation_precedes_validation"
   ],
   "result_test.go#TestEvaluateSeedRejectsChangedImmutableGeometryMetadata": [
+    "layout_graph::source_views::completed_result::tests::source_evaluation_keeps_immutable_geometry_and_style_metadata",
     "seed_selection::completed::metadata::tests::rejects_changed_immutable_geometry_metadata"
   ],
   "result_test.go#TestEvaluateSeedRejectsChangedTopology": [
+    "layout_graph::source_views::completed_result::tests::source_evaluation_checks_topology_after_geometry",
     "seed_selection::completed::tests::evaluate_seed_rejects_changed_topology"
   ],
   "result_test.go#TestEvaluateSeedRejectsDerivedEvaluationWork": [
+    "layout_graph::source_views::completed_result::tests::source_evaluation_caps_derived_work_for_7100_edges",
     "seed_selection::completed::tests::evaluate_seed_rejects_derived_evaluation_work"
   ],
   "result_test.go#TestEvaluateSeedRejectsInvalidCompletedGraphs": [
+    "layout_graph::source_views::completed_result::tests::source_evaluates_completed_geometry_before_scoring",
     "seed_selection::completed::tests::evaluate_seed_rejects_invalid_completed_graphs"
   ],
   "result_test.go#TestScoreCompare": [
@@ -2099,7 +2107,11 @@
     "seed_selection::completed::metadata::tests::seed_metadata_validation_rejects_canceled_context"
   ],
   "result_test.go#TestValidateLayoutResultMetadataDoesNotValidateOutputConstraints": [
+    "layout_graph::source_views::completed_result::tests::source_evaluation_keeps_immutable_geometry_and_style_metadata",
     "seed_selection::completed::metadata::tests::validate_layout_result_metadata_does_not_validate_output_constraints"
+  ],
+  "result_test.go#TestValidateLayoutResultTopologyAllowsOnlyConsumedSequenceEdges": [
+    "layout_graph::source_views::completed_result::tests::source_evaluation_consumes_only_transitions_of_existing_exact_sequences"
   ],
   "seed_selection_test.go#TestSeedSelectionAcrossCompletionOrders": [
     "seed_selection::tests::seed_selection_across_completion_orders"
