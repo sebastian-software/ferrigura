@@ -492,6 +492,12 @@
   "internal/labeling/refine_test.go#TestSharedSegmentsPreserveExclusiveGaps": [
     "labeling::ordinary::tests::shared_routes_leave_exclusive_gaps_between_occupied_intervals"
   ],
+  "internal/layoutgraph/budget_order_test.go#TestCommitUnitsDoNotDependOnMapOrder": [
+    "layout_graph::source_views::snapshot::placement_transaction::memo::tests::accepted_and_rejected_work_ignore_container_map_order"
+  ],
+  "internal/layoutgraph/budget_order_test.go#TestContainerCheckOrder": [
+    "layout_graph::source_views::snapshot::placement_transaction::containers::tests::stepped_container_checks_sort_keys_by_id_then_source_geometry"
+  ],
   "internal/layoutgraph/clone_internal_test.go#TestClonePreservesCostsAndResetsDerivedState": [
     "layout_graph::source_views::clone::tests::clone_preserves_routing_costs_and_resets_derived_state"
   ],
@@ -513,17 +519,11 @@
   "internal/layoutgraph/connected_set_test.go#TestConnectedNodeSetTraversalParity": [
     "layout_graph::reachability::owners::tests::indexed_connected_nodes_match_ordered_traversal_with_excluded_members"
   ],
-  "internal/layoutgraph/budget_order_test.go#TestCommitUnitsDoNotDependOnMapOrder": [
-    "layout_graph::source_views::snapshot::placement_transaction::memo::tests::accepted_and_rejected_work_ignore_container_map_order"
-  ],
-  "internal/layoutgraph/budget_order_test.go#TestContainerCheckOrder": [
-    "layout_graph::source_views::snapshot::placement_transaction::containers::tests::stepped_container_checks_sort_keys_by_id_then_source_geometry"
+  "internal/layoutgraph/container_memo_test.go#TestCommitFastPathsMatchDoneLessContext": [
+    "layout_graph::source_views::snapshot::placement_transaction::memo::tests::stable_signal_and_done_less_transactions_match"
   ],
   "internal/layoutgraph/container_memo_test.go#TestStableStructureCommitsMatchLegacy": [
     "layout_graph::source_views::snapshot::placement_transaction::memo::tests::stable_container_transactions_match_legacy_geometry_and_work"
-  ],
-  "internal/layoutgraph/container_memo_test.go#TestCommitFastPathsMatchDoneLessContext": [
-    "layout_graph::source_views::snapshot::placement_transaction::memo::tests::stable_signal_and_done_less_transactions_match"
   ],
   "internal/layoutgraph/container_order_test.go#TestIsDescendantOfMatchesRecursion": [
     "layout_graph::ancestry::tests::iterative_ancestry_matches_legacy_recursion"
@@ -905,6 +905,9 @@
   "internal/placement/extracted_kernels_test.go#TestMirrorAxesMutationCancellationRestoresExactState": [
     "source_engine::container_direct::proof::tests::mirror_cancellation_after_body_or_tree_mutation_restores_both"
   ],
+  "internal/placement/extracted_kernels_test.go#TestOptimizerCanMove": [
+    "layout_graph::source_views::optimizer_geometry::tests::source_move_feasibility_distinguishes_occupied_sized_and_padded_positions"
+  ],
   "internal/placement/font_sizes_test.go#TestTALAFontSizesMatchD2AdapterContract": [
     "source_engine::prescale::tests::tala_font_sizes_match_d2_adapter_contract"
   ],
@@ -913,6 +916,12 @@
   ],
   "internal/placement/initialize_nears_test.go#TestInitializeNodesHandlesNearCycle": [
     "initialize::tests::initializes_every_node_of_a_near_only_cycle"
+  ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerMoveHostileDepthIsIterative": [
+    "layout_graph::source_views::optimizer_geometry::tests::guarded_optimizer_move_handles_ten_thousand_nested_nodes_iteratively"
+  ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerMoveLowLimitRestoresMidMutation": [
+    "layout_graph::source_views::optimizer_geometry::tests::optimizer_move_work_exhaustion_reverts_the_parent_mid_mutation"
   ],
   "internal/placement/optimizer_unoccupied_test.go#TestOptimizerCheckedSetMatchesMap": [
     "sizeless::sized_candidates::checked_offsets::tests::checked_offsets_match_go_map_operations_and_rollback"
@@ -987,7 +996,8 @@
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestColumnCrossingCostCanceledDuringPairScan": [
     "sizeless::sized_cost::table_columns::tests::table_column_cost_cancels_during_the_crossing_pair_scan",
-    "sizeless::sized_cost::table_columns::tests::column_crossings_use_live_ports_and_the_last_matching_abduction"
+    "sizeless::sized_cost::table_columns::tests::column_crossings_use_live_ports_and_the_last_matching_abduction",
+    "layout_graph::source_views::scoring::columns::tests::source_column_crossing_cancels_at_original_inner_scan_checkpoint"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestContainerAlignmentCanceledDuringPairScan": [
     "sizeless::refinement::axis::containers::tests::container_alignment_cancellation_at_pair_entry_publishes_no_score"

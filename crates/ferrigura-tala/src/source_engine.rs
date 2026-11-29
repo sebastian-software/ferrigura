@@ -20,9 +20,10 @@ use crate::placement::bounding_box_values;
 use crate::{Error, Graph, Point};
 
 pub use crate::layout_graph::source_views::{
-    CombineSubgraphScenario, OptimizerGeometryScenario, PlacementTransactionScenario, StableTransactionScenario,
-    TransitionCompactionScenario, combine_subgraph_checkpoints, optimizer_geometry_checkpoint,
-    placement_transaction_checkpoint, stable_transaction_checkpoints, transition_compaction_checkpoint,
+    CombineSubgraphScenario, OptimizerGeometryScenario, PlacementTransactionScenario,
+    StableTransactionScenario, TransitionCompactionScenario, combine_subgraph_checkpoints,
+    optimizer_geometry_checkpoint, placement_transaction_checkpoint,
+    stable_transaction_checkpoints, transition_compaction_checkpoint,
 };
 
 pub use crate::layout_graph::source_views::{
