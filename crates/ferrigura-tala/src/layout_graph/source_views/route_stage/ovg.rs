@@ -5,6 +5,7 @@ use super::{CONTEXT_STRIDE, SourceRouteGuard};
 use crate::Error;
 use crate::limits::Cancellation;
 
+mod edge_fill;
 pub(crate) mod hierarchy;
 mod intersections;
 pub(crate) mod ports;

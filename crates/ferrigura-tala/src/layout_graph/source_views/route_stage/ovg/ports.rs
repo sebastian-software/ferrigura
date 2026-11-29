@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::intersections::FixedOverlapEntry;
 use super::{OvgResource, SourceOvgBuild, SourceRouteGuard};
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::ovg_seed::{D2ShapeKind, PortOwner, Vertex, point_key};
@@ -15,6 +16,7 @@ pub(crate) struct SourceOvg {
     pub(crate) inside: Vec<usize>,
     pub(crate) vertices: Vec<Vertex>,
     pub(crate) ports: HashMap<usize, Vec<usize>>,
+    pub(super) fixed_overlaps: Vec<FixedOverlapEntry>,
     occupied: HashMap<(u64, u64), usize>,
 }
 
@@ -24,6 +26,7 @@ impl SourceOvg {
             inside,
             vertices: Vec::new(),
             ports: HashMap::new(),
+            fixed_overlaps: Vec::new(),
             occupied: HashMap::new(),
         }
     }

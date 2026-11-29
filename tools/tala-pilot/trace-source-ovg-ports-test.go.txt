@@ -59,10 +59,10 @@ func (g *pilotPortGraph) edge(id int64, from, to *layoutgraph.Node) {
 }
 
 func (g *pilotPortGraph) compare(t *testing.T, name string, inside []int, nodeLimit, workLimit uint64) {
-	g.compareIntersections(t, name, inside, nodeLimit, workLimit, nil, []int{})
+	g.compareIntersections(t, name, inside, nodeLimit, workLimit, nil, []int{}, false)
 }
 
-func (g *pilotPortGraph) compareIntersections(t *testing.T, name string, inside []int, nodeLimit, workLimit uint64, intersectionLimit *uint64, invisible []int) {
+func (g *pilotPortGraph) compareIntersections(t *testing.T, name string, inside []int, nodeLimit, workLimit uint64, intersectionLimit *uint64, invisible []int, edgeFill bool) {
 	t.Helper()
 	limits := defaultOVGBuildLimits()
 	limits.nodes, limits.work = nodeLimit, workLimit
@@ -85,6 +85,9 @@ func (g *pilotPortGraph) compareIntersections(t *testing.T, name string, inside 
 	err = ovg.addPorts(g.graph, guard)
 	if err == nil && intersectionLimit != nil {
 		err = ovg.addNodesIntersections(g.graph, guard)
+	}
+	if err == nil && edgeFill {
+		err = ovg.addEdgesNodes(g.graph, nil, guard)
 	}
 	if err != nil {
 		if !errors.Is(err, errOVGResourceLimit) {
@@ -142,7 +145,7 @@ func (g *pilotPortGraph) compareIntersections(t *testing.T, name string, inside 
 		containers = append(containers, [2]any{parentID, ids})
 	}
 	graph := map[string]any{"nodes": g.rawNodes, "edges": g.rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false}
-	input := map[string]any{"graph": graph, "inside": inside, "shapes": g.shapes, "node_limit": nodeLimit, "work_limit": workLimit, "intersection_limit": intersectionLimit, "invisible": invisible}
+	input := map[string]any{"graph": graph, "inside": inside, "shapes": g.shapes, "node_limit": nodeLimit, "work_limit": workLimit, "intersection_limit": intersectionLimit, "invisible": invisible, "edge_fill": edgeFill}
 	expected := map[string]any{"status": status, "points": points, "ports": ports, "work": [4]uint64{guard.candidates, guard.nodes, guard.edges, guard.work}}
 	data, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
 	if err != nil {
@@ -232,6 +235,9 @@ func TestPilotSourceOvgIntersections(t *testing.T) {
 		if test.hidden {
 			invisible = []int{3}
 		}
-		g.compareIntersections(t, test.name, inside, test.nodes, test.work, &test.products, invisible)
+		g.compareIntersections(t, test.name, inside, test.nodes, test.work, &test.products, invisible, false)
+		if test.work == 250000000 && test.products == 1000000 && test.nodes == 200000 {
+			g.compareIntersections(t, test.name+" with perimeter and halfway points", inside, test.nodes, test.work, &test.products, invisible, true)
+		}
 	}
 }

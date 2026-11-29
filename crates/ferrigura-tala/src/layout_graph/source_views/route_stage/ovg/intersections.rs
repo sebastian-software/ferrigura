@@ -38,7 +38,7 @@ impl SourceOvg {
         let ys = sorted_coordinates(y_values, work, stage)?;
 
         let active = &arena.view(view).nodes;
-        let fixed_overlaps = source_fixed_overlaps(arena, active, work, stage)?;
+        let fixed_overlaps = self.fixed_overlaps(arena, view, work, stage)?;
         let index = PortIndex::new(self, arena, active, &fixed_overlaps, work, stage)?;
         let proximity = source_proximity(arena, active, &xs, work, stage)?;
         for (column, &x) in xs.iter().enumerate() {
@@ -107,7 +107,7 @@ struct Axis {
     blockers: Vec<(usize, Bounds)>,
 }
 
-struct PortIndex {
+pub(super) struct PortIndex {
     columns: HashMap<u64, Axis>,
     rows: HashMap<u64, Axis>,
     owners: Vec<Owner>,
@@ -120,7 +120,7 @@ struct Owner {
 }
 
 impl PortIndex {
-    fn new(
+    pub(super) fn new(
         ovg: &SourceOvg,
         arena: &GraphArena,
         active: &[usize],
@@ -242,7 +242,7 @@ impl PortIndex {
             column.map_or(&[], |axis| axis.owners.as_slice()),
             row.map_or(&[], |axis| axis.owners.as_slice()),
         ];
-        let (unobstructed, more) = self.unobstructed(arena, point, lists);
+        let (unobstructed, more) = self.unobstructed(arena, point, lists, 2);
         (unobstructed, units + more)
     }
 
@@ -251,6 +251,7 @@ impl PortIndex {
         arena: &GraphArena,
         point: Point,
         mut aligned: [&[usize]; 2],
+        needed: usize,
     ) -> (bool, u64) {
         let initially_aligned = aligned.iter().any(|list| !list.is_empty());
         let mut touched = 0;
@@ -274,11 +275,22 @@ impl PortIndex {
             let owner = &self.owners[owner];
             if self.direct_port(arena, owner, point, &mut units) {
                 touched += 1;
-                if touched == 2 {
+                if touched == needed {
                     return (true, units);
                 }
             }
         }
+    }
+
+    pub(super) fn one_direct_line(&self, arena: &GraphArena, point: Point) -> (bool, u64) {
+        let (x, y) = point_key(point);
+        let lists: [&[usize]; 2] = [
+            self.columns
+                .get(&x)
+                .map_or(&[], |axis| axis.owners.as_slice()),
+            self.rows.get(&y).map_or(&[], |axis| axis.owners.as_slice()),
+        ];
+        self.unobstructed(arena, point, lists, 1)
     }
 
     fn direct_port(
@@ -341,13 +353,64 @@ fn coordinate_within(values: &[f64], coordinate: f64) -> (bool, u64) {
     )
 }
 
-fn node_bounds(arena: &GraphArena, slot: usize) -> Result<Bounds, Error> {
+pub(super) fn node_bounds(arena: &GraphArena, slot: usize) -> Result<Bounds, Error> {
     let point = arena.node_state[slot].top_left.ok_or(Error::InvalidGraph)?;
     let body = &arena.ordered_graph.nodes[slot];
     Ok([
         [point.x, point.x + body.width],
         [point.y, point.y + body.height],
     ])
+}
+
+pub(super) struct FixedOverlapEntry {
+    view: ViewId,
+    active: Vec<usize>,
+    overlaps: HashSet<usize>,
+}
+
+impl SourceOvg {
+    pub(super) fn fixed_overlaps(
+        &mut self,
+        arena: &GraphArena,
+        view: ViewId,
+        work: &mut SourceOvgBuild<'_>,
+        stage: &mut SourceRouteGuard<'_>,
+    ) -> Result<HashSet<usize>, Error> {
+        let active = &arena.view(view).nodes;
+        for entry in &self.fixed_overlaps {
+            work.step(stage)?;
+            if same_nodes(&entry.active, active, work, stage)? && entry.view == view {
+                return Ok(entry.overlaps.clone());
+            }
+        }
+        let overlaps = source_fixed_overlaps(arena, active, work, stage)?;
+        self.fixed_overlaps.push(FixedOverlapEntry {
+            view,
+            active: active.clone(),
+            overlaps: overlaps.clone(),
+        });
+        Ok(overlaps)
+    }
+}
+
+fn same_nodes(
+    first: &[usize],
+    second: &[usize],
+    work: &mut SourceOvgBuild<'_>,
+    stage: &mut SourceRouteGuard<'_>,
+) -> Result<bool, Error> {
+    if first.len() != second.len() {
+        work.check()?;
+        return Ok(false);
+    }
+    for (&a, &b) in first.iter().zip(second) {
+        work.step(stage)?;
+        if a != b {
+            return Ok(false);
+        }
+    }
+    work.check()?;
+    Ok(true)
 }
 
 fn source_fixed_overlaps(

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::{D2ShapeKind, SourceOvg, SourceOvgBuild, SourceRouteGuard};
@@ -19,6 +21,8 @@ pub struct SourceOvgPortsScenario {
     intersection_limit: Option<u64>,
     #[serde(default)]
     invisible: Vec<usize>,
+    #[serde(default)]
+    edge_fill: bool,
 }
 
 #[derive(Serialize)]
@@ -71,6 +75,13 @@ fn observe(input: SourceOvgPortsScenario) -> Result<Observation, Error> {
     let result = ovg.add_ports(&arena, arena.root(), &mut work, &mut stage);
     let result = if input.intersection_limit.is_some() {
         result.and_then(|()| ovg.add_intersections(&arena, arena.root(), &mut work, &mut stage))
+    } else {
+        result
+    };
+    let result = if input.edge_fill {
+        result.and_then(|()| {
+            ovg.add_edge_nodes(&arena, arena.root(), &HashMap::new(), &mut work, &mut stage)
+        })
     } else {
         result
     };
