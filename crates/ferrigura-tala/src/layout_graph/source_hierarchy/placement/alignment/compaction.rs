@@ -67,7 +67,7 @@ impl Alignment {
         finish(&work)
     }
 
-    fn place_block(
+    pub(super) fn place_block(
         &mut self,
         graph: &PlacementGraph,
         first: AlignmentSlot,
@@ -124,7 +124,12 @@ impl Alignment {
         Ok(())
     }
 
-    fn gap(&self, graph: &PlacementGraph, previous: AlignmentSlot, current: AlignmentSlot) -> f64 {
+    pub(super) fn gap(
+        &self,
+        graph: &PlacementGraph,
+        previous: AlignmentSlot,
+        current: AlignmentSlot,
+    ) -> f64 {
         let gap = if graph.is_dummy(self.nodes[previous].node)
             || graph.is_dummy(self.nodes[current].node)
         {

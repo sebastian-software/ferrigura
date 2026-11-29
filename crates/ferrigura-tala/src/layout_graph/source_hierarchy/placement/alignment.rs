@@ -12,6 +12,9 @@ mod compaction;
 mod fitting;
 mod vertices;
 
+#[cfg(test)]
+mod tests;
+
 type AlignmentSlot = usize;
 
 #[derive(Clone, Copy)]
@@ -114,8 +117,7 @@ impl PlacementGraph {
                 step(&mut work)?;
                 *value += shift;
             }
-            x.sort_by(f64::total_cmp);
-            updates.push((node, (x[1] / 2.0 + x[2] / 2.0).round()));
+            updates.push((node, median(&x).round()));
         }
         finish(&work)?;
         for (node, x) in updates {
@@ -221,6 +223,29 @@ impl Alignment {
             }
         }
         finish(&work)
+    }
+}
+
+fn median(values: &[f64]) -> f64 {
+    use std::cmp::Ordering;
+
+    if values.is_empty() {
+        return 0.0;
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_by(|a, b| {
+        a.partial_cmp(b)
+            .unwrap_or_else(|| match (a.is_nan(), b.is_nan()) {
+                (true, false) => Ordering::Less,
+                (false, true) => Ordering::Greater,
+                _ => Ordering::Equal,
+            })
+    });
+    let middle = sorted.len() / 2;
+    if sorted.len().is_multiple_of(2) {
+        sorted[middle - 1] / 2.0 + sorted[middle] / 2.0
+    } else {
+        sorted[middle]
     }
 }
 

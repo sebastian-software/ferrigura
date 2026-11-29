@@ -181,6 +181,42 @@
   "internal/grouping/sequences_test.go#TestIdentifySequencesSkipsRememberedInactiveSteps": [
     "layout_graph::source_sequences::discovery::tests::remembered_inactive_steps_are_not_rediscovered"
   ],
+  "internal/hierarchy/brandes_kopf_test.go#TestCompactionSeparatesClassesAcrossMultipleShifts": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::compaction_separates_classes_after_multiple_shifts"
+  ],
+  "internal/hierarchy/brandes_kopf_test.go#TestConflictRequiresAnInnerSegment": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::conflict_requires_an_inner_dummy_segment"
+  ],
+  "internal/hierarchy/brandes_kopf_test.go#TestCreateAlignmentNodesBottomRight": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::create_alignment_nodes_bottom_right"
+  ],
+  "internal/hierarchy/brandes_kopf_test.go#TestCreateAlignmentNodesTopLeft": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::create_alignment_nodes_top_left"
+  ],
+  "internal/hierarchy/brandes_kopf_test.go#TestMarkType0Conflicts": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::marks_no_type_zero_conflict_for_real_edges"
+  ],
+  "internal/hierarchy/brandes_kopf_test.go#TestMarkType1Conflicts": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::marks_both_type_one_conflicts_against_a_long_edge"
+  ],
+  "internal/hierarchy/brandes_kopf_test.go#TestPlaceBlockBottomRight": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::place_block_bottom_right"
+  ],
+  "internal/hierarchy/brandes_kopf_test.go#TestPlaceBlockTopLeft": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::place_block_top_left"
+  ],
+  "internal/hierarchy/brandes_kopf_test.go#TestVerticalAlignmentBottomLeft": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::vertical_alignment_bottom_left"
+  ],
+  "internal/hierarchy/brandes_kopf_test.go#TestVerticalAlignmentBottomRight": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::vertical_alignment_bottom_right"
+  ],
+  "internal/hierarchy/brandes_kopf_test.go#TestVerticalAlignmentTopLeft": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::vertical_alignment_top_left"
+  ],
+  "internal/hierarchy/brandes_kopf_test.go#TestVerticalAlignmentTopRight": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::vertical_alignment_top_right"
+  ],
   "internal/hierarchy/compound_test.go#TestCompoundOrderingUsesBoundaryOffsets": [
     "compound::rigid::tests::compound_ordering_uses_boundary_offsets"
   ],
@@ -237,6 +273,9 @@
   ],
   "internal/hierarchy/flow_rules_test.go#TestBuildFlowRulesCancellation": [
     "layout_graph::source_hierarchy::tests::build_flow_rules_propagate_preexisting_cancellation"
+  ],
+  "internal/hierarchy/flow_test.go#TestFourPassMedianIsCenteredAndReflectionInvariant": [
+    "layout_graph::source_hierarchy::placement::alignment::tests::four_pass_median_is_centered_and_reflection_invariant"
   ],
   "internal/hierarchy/loop_clearance_test.go#TestLoopRankClearanceMovesFollowingBlocksTogether": [
     "layout_graph::source_hierarchy::placement::inner::tests::loop_rank_clearance_moves_following_blocks_together"
