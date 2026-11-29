@@ -128,8 +128,7 @@ impl PlacementGraph {
                 let Body::Node(node) = self.items[slot].body else {
                     continue;
                 };
-                let body =
-                    rows::frames::measure_node(arena, view, node).ok_or(Error::InvalidGraph)?;
+                let body = arena.bounds_node(node).ok_or(Error::InvalidGraph)?;
                 let (min, max) =
                     node_bounding_box_values(body).map_err(|error| error.into_layout_error())?;
                 let (lo, hi) = if horizontal {

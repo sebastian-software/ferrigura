@@ -21,7 +21,10 @@ use crate::{Error, Graph, Point};
 
 pub mod child_order;
 mod container_padding;
-pub use container_padding::{ContainerPaddingScenario, container_padding_checkpoints};
+pub use container_padding::{
+    ContainerPaddingScenario, FitGraphScenario, container_padding_checkpoints,
+    fit_graph_checkpoints,
+};
 mod pipeline;
 pub(crate) mod placement_hierarchy;
 pub use placement_hierarchy::{

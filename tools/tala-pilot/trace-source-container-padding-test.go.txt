@@ -118,7 +118,7 @@ func (input *sourcePaddingInput) withLabel(node int, width, height float64, posi
 	input.Decorations[node].LabelPosition = paddingPtr(position)
 }
 
-func traceSourcePadding(t *testing.T, name string, input sourcePaddingInput) {
+func buildSourcePaddingGraph(input sourcePaddingInput) (*layoutgraph.Graph, []*layoutgraph.Node) {
 	graph := layoutgraph.NewGraph()
 	nodes := make([]*layoutgraph.Node, len(input.Graph.Nodes))
 	for i, node := range input.Graph.Nodes {
@@ -158,6 +158,11 @@ func traceSourcePadding(t *testing.T, name string, input sourcePaddingInput) {
 	for _, edge := range input.Graph.Edges {
 		graph.Connect(nodes[edge.From], nodes[edge.To])
 	}
+	return graph, nodes
+}
+
+func traceSourcePadding(t *testing.T, name string, input sourcePaddingInput) {
+	graph, nodes := buildSourcePaddingGraph(input)
 	labeling.Initialize(graph)
 	graph.ComputeNodeSpacing()
 	var expected [][2][4]float64

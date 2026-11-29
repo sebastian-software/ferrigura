@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/hierarchy/brandes_kopf.go and internal/layoutgraph/node.go.
 
-use super::{Body, Error, GraphArena, PlacementGraph, RankSlot, ViewId, WorkGuard, step};
-use crate::Point;
+use super::{Body, Error, GraphArena, PlacementGraph, RankSlot, WorkGuard, step};
 use crate::layout_graph::source_hierarchy::placement::rows::frames;
-use crate::placement::fixed_bounding_box_values;
 
 const SIBLING_SPACING: f64 = 60.0;
 const DUMMY_SPACING: f64 = 50.0;
@@ -13,7 +11,6 @@ impl PlacementGraph {
     pub(super) fn fit_sibling_frames(
         &mut self,
         arena: &mut GraphArena,
-        view: ViewId,
         row: &[RankSlot],
         work: &mut WorkGuard<'_>,
     ) -> Result<(), Error> {
@@ -23,11 +20,11 @@ impl PlacementGraph {
             if self.items[slot].is_container {
                 has_container = true;
                 let children = self.items[slot].children.clone();
-                self.fit_sibling_frames(arena, view, &children, work)?;
+                self.fit_sibling_frames(arena, &children, work)?;
                 let Body::Node(node) = self.items[slot].body else {
                     return Err(Error::InvalidGraph);
                 };
-                wrap_children(arena, view, node)?;
+                wrap_children(arena, node)?;
             }
         }
         if !has_container || row.len() < 2 {
@@ -78,19 +75,17 @@ impl PlacementGraph {
     }
 }
 
-fn wrap_children(arena: &mut GraphArena, view: ViewId, frame: usize) -> Result<(), Error> {
+fn wrap_children(arena: &mut GraphArena, frame: usize) -> Result<(), Error> {
     if !arena.node_state[frame].is_container {
         return Ok(());
     }
+    let view = arena.node_state[frame].graph.ok_or(Error::InvalidGraph)?;
     let children = arena
         .containers(view)
         .get(&Some(frame))
         .ok_or(Error::InvalidGraph)?;
     let padding = frames::container_padding(arena, view, frame, false);
-    let (mut min, mut max) =
-        fixed_bounding_box_values(children, |child| frames::measure_node(arena, view, child))
-            .map_err(|error| error.into_layout_error())?;
-    expand_for_labels(arena, frame, children, &mut min, &mut max)?;
+    let [min, max] = arena.frame_fit_bounds(frame, children)?;
     let [width, height] =
         frames::fitted_dimensions(arena, frame, [max.x - min.x, max.y - min.y], padding);
     let node = &mut arena.ordered_graph.nodes[frame];
@@ -103,58 +98,5 @@ fn wrap_children(arena: &mut GraphArena, view: ViewId, frame: usize) -> Result<(
         .ok_or(Error::InvalidGraph)?;
     position.x += min.x - inner.x;
     position.y += min.y - inner.y;
-    Ok(())
-}
-
-fn expand_for_labels(
-    arena: &GraphArena,
-    frame: usize,
-    children: &[usize],
-    min: &mut Point,
-    max: &mut Point,
-) -> Result<(), Error> {
-    let body = &arena.ordered_graph.nodes[frame];
-    let automatic = frames::is_rectangular(arena, frame)
-        && body.fixed_top_left.is_none()
-        && body.desired_width.is_none()
-        && body.desired_height.is_none()
-        && children
-            .iter()
-            .filter(|&&child| {
-                let node = &arena.ordered_graph.nodes[child];
-                let decor = node.packing_decoration;
-                decor.icon_position.is_some()
-                    && decor.icon_position_fixed
-                    && !decor.label_position_fixed
-                    && node
-                        .label
-                        .as_ref()
-                        .is_some_and(|label| label.width > node.width)
-            })
-            .take(2)
-            .count()
-            == 1;
-    for &child in children {
-        let body = &arena.ordered_graph.nodes[child];
-        let point = arena.node_state[child]
-            .top_left
-            .ok_or(Error::InvalidGraph)?;
-        let Some(label) = &body.label else {
-            continue;
-        };
-        let decor = body.packing_decoration;
-        let fixed_outside = decor.label_position_fixed
-            && decor
-                .label_position
-                .is_some_and(|position| position.outside());
-        if label.width > body.width
-            && (automatic || !fixed_outside)
-            && (point.x == min.x || point.x + body.width == max.x)
-        {
-            let shift = body.width / 2.0 - label.width / 2.0;
-            min.x = min.x.min((point.x + shift).floor());
-            max.x = max.x.max((point.x + body.width - shift).ceil());
-        }
-    }
     Ok(())
 }

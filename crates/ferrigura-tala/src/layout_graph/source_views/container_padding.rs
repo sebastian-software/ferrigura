@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node}.go.
 
-use super::{GraphArena, INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE, ViewId};
-use crate::labeling::PADDING as LABEL_PADDING;
+use super::{GraphArena, MAX_ICON_SIZE, ViewId, decorations::outside_position};
+use crate::labeling::{CaptionPosition, PADDING as LABEL_PADDING};
 use crate::layout_graph::{
     geometry::{boxes_overlap, go_max, go_min},
     leaf_clusters::NODE_GAP,
@@ -42,22 +42,23 @@ impl GraphArena {
         };
         if self.icon_position(container).is_some_and(|position| {
             shape != D2ShapeKind::Image
-                && !(node.packing_decoration.icon_position_fixed && outside(position))
+                && !(node.packing_decoration.icon_position_fixed && outside_position(position))
         }) {
             padding = ICON_PADDING;
         }
 
         if let Some((label, position)) = node.label.as_ref().zip(self.label_position(container))
-            && !outside(position)
+            && !outside_position(position)
         {
             let width = label.width + 2.0 * LABEL_PADDING;
             let height = label.height + 2.0 * LABEL_PADDING;
-            match position {
-                13..=15 => spacing[TOP] = go_max(spacing[TOP], height),
-                19..=21 => spacing[BOTTOM] = go_max(spacing[BOTTOM], height),
-                16 => spacing[LEFT] = go_max(spacing[LEFT], width),
-                18 => spacing[RIGHT] = go_max(spacing[RIGHT], width),
-                _ => {}
+            if let Some(side) = node
+                .packing_decoration
+                .label_position
+                .and_then(CaptionPosition::container_padding_side)
+            {
+                let extent = if side % 2 == 0 { width } else { height };
+                spacing[side] = go_max(spacing[side], extent);
             }
             reserve_label_extent(&mut spacing, [LEFT, RIGHT], width, node.width);
             reserve_label_extent(&mut spacing, [TOP, BOTTOM], height, node.height);
@@ -102,9 +103,12 @@ impl GraphArena {
             if shape.is_rectangular()
                 && self.icon_position(container).is_none()
                 && node.packing_decoration.label_position_fixed
-                && self.label_position(container) == Some(INSIDE_MIDDLE_CENTER)
+                && node
+                    .packing_decoration
+                    .label_position
+                    .is_some_and(CaptionPosition::is_inside_center)
                 && self.plain_rectangular_child(child)
-                && !self.label_position(child).is_some_and(outside)
+                && !self.label_position(child).is_some_and(outside_position)
             {
                 let siblings = containers
                     .get(&self.owning_container(container))
@@ -140,40 +144,11 @@ impl GraphArena {
         let title = node.label.as_ref().expect("centered container title");
         let child = &self.ordered_graph.nodes[child];
         let [left, top, right, bottom] = *spacing;
-        let [fit_x, fit_y] = [
-            if node.desired_width.is_none() {
-                go_max(
-                    child.width,
-                    title.width - left - right + 4.0 * LABEL_PADDING,
-                )
-            } else {
-                child.width
-            },
-            if node.desired_height.is_none() {
-                go_max(
-                    child.height,
-                    title.height - top - bottom + 4.0 * LABEL_PADDING,
-                )
-            } else {
-                child.height
-            },
-        ];
-        let [fit_x, fit_y] = [fit_x + (left + right), fit_y + (top + bottom)];
-        let aspect_ratio_one = self.source_shape_kind(container).aspect_ratio_one();
-        let [mut width, mut height] = if aspect_ratio_one {
-            [go_max(fit_x, fit_y).ceil(); 2]
-        } else {
-            [fit_x.ceil(), fit_y.ceil()]
-        };
-        if let Some(desired) = node.desired_width {
-            width = go_max(width, desired);
-        }
-        if let Some(desired) = node.desired_height {
-            height = go_max(height, desired);
-        }
-        if aspect_ratio_one {
-            [width, height] = [go_max(width, height); 2];
-        }
+        let [width, height] = self.fitted_dimensions(
+            container,
+            [child.width, child.height],
+            [top, right, bottom, left],
+        );
         let title_box = Box {
             x: (width - title.width) / 2.0,
             y: (height - title.height) / 2.0,
@@ -214,7 +189,7 @@ impl GraphArena {
             || !self.node_state[container].nears.is_empty()
             || self
                 .label_position(container)
-                .is_some_and(|position| !outside(position))
+                .is_some_and(|position| !outside_position(position))
             || !self.plain_rectangular_child(child)
             || !child_node.incident_edges.is_empty()
             || !self.node_state[child].nears.is_empty()
@@ -223,7 +198,7 @@ impl GraphArena {
                 .as_ref()
                 .zip(self.label_position(child))
                 .is_some_and(|(label, position)| {
-                    outside(position)
+                    outside_position(position)
                         || border(position)
                         || label.width > child_node.width
                         || label.height > child_node.height
@@ -256,10 +231,6 @@ fn reserve_label_extent(
         spacing[first] = go_max(spacing[first], extra);
         spacing[second] = go_max(spacing[second], extra);
     }
-}
-
-fn outside(position: i8) -> bool {
-    (1..=12).contains(&position)
 }
 
 fn border(position: i8) -> bool {

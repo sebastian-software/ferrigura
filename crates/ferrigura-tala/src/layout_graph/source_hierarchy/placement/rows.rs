@@ -92,9 +92,8 @@ impl PlacementGraph {
             .containers(view)
             .get(&Some(node))
             .ok_or(Error::InvalidGraph)?;
-        let (min, max) =
-            bounding_box_values(children, |child| frames::measure_node(arena, view, child))
-                .map_err(|error| error.into_layout_error())?;
+        let (min, max) = bounding_box_values(children, |child| arena.bounds_node(child))
+            .map_err(|error| error.into_layout_error())?;
         let [width, height] =
             frames::fitted_dimensions(arena, node, [max.x - min.x, max.y - min.y], padding);
         let body = &mut arena.ordered_graph.nodes[node];
@@ -193,7 +192,7 @@ impl PlacementGraph {
 
     fn measure(&self, arena: &GraphArena, view: ViewId, slot: RankSlot) -> Option<BoundsNode> {
         let body = match self.items[slot].body {
-            Body::Node(node) => frames::measure_node(arena, view, node)?,
+            Body::Node(node) => arena.bounds_node(node)?,
             Body::TableColumn => return None,
             Body::Chain(_) => BoundsNode {
                 top_left: self.items[slot].dummy_position,

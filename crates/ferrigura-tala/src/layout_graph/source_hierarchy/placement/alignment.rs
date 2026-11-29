@@ -127,7 +127,7 @@ impl PlacementGraph {
         }
         for level in 0..self.levels.len() {
             let row = self.levels.get(&level).ok_or(Error::InvalidGraph)?.clone();
-            self.fit_sibling_frames(arena, view, &row, &mut work)?;
+            self.fit_sibling_frames(arena, &row, &mut work)?;
         }
         finish(&work)
     }

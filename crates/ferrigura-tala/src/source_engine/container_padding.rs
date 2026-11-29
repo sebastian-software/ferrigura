@@ -7,6 +7,9 @@ use crate::Error;
 use crate::layout_graph::{LayoutGraph, source_views::GraphArena};
 use crate::ovg_seed::D2ShapeKind;
 
+mod fit;
+pub use fit::{FitGraphScenario, fit_graph_checkpoints};
+
 /// Measured bodies and authored decoration metadata before source Prepare.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +44,16 @@ pub fn container_padding_checkpoints(
 
 impl ContainerPaddingScenario {
     fn run(self) -> Result<Vec<[[f64; 4]; 2]>, Error> {
+        let (mut arena, queries) = self.into_measured()?;
+        let view = arena.root();
+        super::preprocess::apply_to_view(&mut arena, view);
+        Ok(queries
+            .into_iter()
+            .map(|slot| [false, true].map(|children| arena.container_padding(view, slot, children)))
+            .collect())
+    }
+
+    fn into_measured(self) -> Result<(GraphArena, Vec<Option<usize>>), Error> {
         let count = self.graph.nodes.len();
         if self.decorations.len() != count
             || self.queries.iter().flatten().any(|&slot| slot >= count)
@@ -67,7 +80,6 @@ impl ContainerPaddingScenario {
         }
 
         let mut arena = GraphArena::from_layout_graph(self.graph);
-        let view = arena.root();
         for (slot, decoration) in self.decorations.into_iter().enumerate() {
             let state = &mut arena.node_state[slot];
             if let Some(shape) = decoration.shape {
@@ -84,11 +96,6 @@ impl ContainerPaddingScenario {
                 decoration.icon_position,
             );
         }
-        super::preprocess::apply_to_view(&mut arena, view);
-        Ok(self
-            .queries
-            .into_iter()
-            .map(|slot| [false, true].map(|children| arena.container_padding(view, slot, children)))
-            .collect())
+        Ok((arena, self.queries))
     }
 }

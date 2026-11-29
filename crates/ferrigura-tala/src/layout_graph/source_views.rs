@@ -19,6 +19,8 @@ pub(super) mod cluster_formation;
 mod cluster_lifecycle;
 mod container_padding;
 mod decorations;
+mod frame_fit;
+mod shape_fit;
 pub(crate) use decorations::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE};
 mod common_uncles;
 mod distance_islands;
