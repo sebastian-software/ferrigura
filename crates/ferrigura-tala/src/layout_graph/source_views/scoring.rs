@@ -16,6 +16,7 @@ mod positioned;
 mod prepare;
 mod routes;
 mod sizeless;
+pub(super) use sizeless::box_orientation;
 mod symmetry;
 pub(crate) use symmetry::SourceSymmetryWorkspace;
 pub use symmetry::proof::{SourceSymmetryScenario, source_symmetry_checkpoints};

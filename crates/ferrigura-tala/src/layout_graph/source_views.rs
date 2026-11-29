@@ -70,6 +70,8 @@ pub(crate) use snapshot::{NodeGraphOwnershipSnapshot, SnapshotError, SourcePosit
 mod align;
 pub use align::proof::{SourceAlignScenario, source_align_checkpoints};
 mod ancestry;
+mod balance_symmetry;
+pub use balance_symmetry::{BalanceSymmetryScenario, balance_symmetry_checkpoints};
 mod reachability;
 mod scope_order;
 mod scoring;

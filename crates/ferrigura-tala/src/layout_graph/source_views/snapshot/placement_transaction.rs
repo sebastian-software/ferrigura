@@ -49,8 +49,17 @@ impl GraphArena {
         options: PlacementTransactionOptions,
         work: &mut WorkGuard<'_>,
     ) -> Result<PlacementTransaction, Error> {
-        // The request guard retrieval and constructor each finish once.
+        // The request guard retrieval checks cancellation before construction.
         finish(work)?;
+        self.begin_placement_transaction_with_guard(view, options, work)
+    }
+
+    pub(crate) fn begin_placement_transaction_with_guard(
+        &self,
+        view: ViewId,
+        options: PlacementTransactionOptions,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<PlacementTransaction, Error> {
         finish(work)?;
         let geometry = GeometryValues::without_routes(self, view, work)
             .map_err(super::SnapshotError::into_layout_error)?;

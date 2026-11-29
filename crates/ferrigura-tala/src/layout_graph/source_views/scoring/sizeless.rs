@@ -149,7 +149,7 @@ impl GraphArena {
         depth
     }
 
-    pub(super) fn source_axis_score(&self, nodes: &[usize]) -> f64 {
+    pub(in crate::layout_graph::source_views) fn source_axis_score(&self, nodes: &[usize]) -> f64 {
         let area = |node| self.node_box(node).expect("source axis node exists");
         match nodes {
             [] | [_] => return 1.0,
@@ -230,7 +230,10 @@ impl GraphArena {
     }
 }
 
-pub(super) fn box_orientation(first: Option<Box>, second: Option<Box>) -> Option<i8> {
+pub(in crate::layout_graph::source_views) fn box_orientation(
+    first: Option<Box>,
+    second: Option<Box>,
+) -> Option<i8> {
     let (first, second) = (first?, second?);
     let facing = Facing::at(
         Point {

@@ -22,8 +22,8 @@ use crate::{Error, Graph, Point};
 pub use crate::layout_graph::source_views::{SourceAlignScenario, source_align_checkpoints};
 
 pub use crate::layout_graph::source_views::{
-    SourceFlowScenario, SourceSymmetryScenario, source_flow_checkpoints,
-    source_symmetry_checkpoints,
+    BalanceSymmetryScenario, SourceFlowScenario, SourceSymmetryScenario,
+    balance_symmetry_checkpoints, source_flow_checkpoints, source_symmetry_checkpoints,
 };
 
 pub use crate::layout_graph::source_views::{

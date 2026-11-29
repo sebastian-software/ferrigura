@@ -857,7 +857,8 @@
     "source_engine::placement_hierarchy::tests::cancellation_restores_edge_abductions_and_source_graph_owners"
   ],
   "internal/placement/centered_neighbors_test.go#TestBalanceSymmetryUsesExactPeerCenterline": [
-    "sizeless::refinement::tests::symmetry_uses_the_exact_peer_centerline"
+    "sizeless::refinement::tests::symmetry_uses_the_exact_peer_centerline",
+    "layout_graph::source_views::balance_symmetry::tests::balance_respects_the_exact_peer_centerline_on_both_axes"
   ],
   "internal/placement/centered_neighbors_test.go#TestEquidistanceDoesNotReportAlreadyCenteredNodeAsMoved": [
     "sizeless::refinement::tests::equidistance_leaves_already_centered_nodes_in_place"
@@ -981,6 +982,21 @@
   ],
   "internal/placement/swap_neighbourhood_test.go#TestNearestSwapCandidatesMatchesSort": [
     "layout_graph::source_views::swap_nodes::tests::source_nearest_swaps_match_the_original_stable_sort"
+  ],
+  "internal/placement/symmetry_resource_test.go#TestBalanceSymmetryCancellationAfterCommitRestoresStage": [
+    "layout_graph::source_views::balance_symmetry::tests::balance_rolls_back_an_earlier_commit_after_later_cancellation_or_panic"
+  ],
+  "internal/placement/symmetry_resource_test.go#TestBalanceSymmetryDirectCallSharesAggregateTransactionGuard": [
+    "layout_graph::source_views::balance_symmetry::tests::balance_uses_one_budget_for_all_hubs_and_restores_the_stage"
+  ],
+  "internal/placement/symmetry_resource_test.go#TestBalanceSymmetryEmptyGraphPreservesContextPreflight": [
+    "layout_graph::source_views::balance_symmetry::tests::balance_preserves_empty_context_preflight"
+  ],
+  "internal/placement/symmetry_resource_test.go#TestBalanceSymmetryPanicAfterCommitRestoresStage": [
+    "layout_graph::source_views::balance_symmetry::tests::balance_rolls_back_an_earlier_commit_after_later_cancellation_or_panic"
+  ],
+  "internal/placement/symmetry_resource_test.go#TestBalanceSymmetrySuccessCommitsStage": [
+    "layout_graph::source_views::balance_symmetry::tests::balance_keeps_both_accepted_centers"
   ],
   "internal/placement/transpose_test.go#TestTransposeRejectsDiagonalSecondNeighbor": [
     "sizeless::sized_candidates::tests::transpose_rejects_the_second_neighbor_when_diagonal",
