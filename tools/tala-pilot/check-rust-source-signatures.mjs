@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MPL-2.0
+
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const contextExpected = /expected `Cancellation<'_>`, found `Option<_>`/;
+const sharedGraphExpected = /expected `&GraphArena`, found `Option<_>`/;
+const exclusiveGraphExpected = /expected `&mut GraphArena`, found `Option<_>`/;
+
+const cases = {
+  source_label_context: [
+    {
+      owner: 'lib.rs',
+      valid: 'arena.source_place_labels(view, Cancellation::None)',
+      invalid: 'arena.source_place_labels(view, None)',
+      reason: contextExpected,
+    },
+    {
+      owner: 'lib.rs',
+      valid: 'arena.source_place_new_edge_labels(view, &[], Cancellation::None)',
+      invalid: 'arena.source_place_new_edge_labels(view, &[], None)',
+      reason: contextExpected,
+    },
+  ],
+  source_ownership_graph: [
+    {
+      owner: 'lib.rs',
+      valid: 'GraphArena::snapshot_node_graph_ownership(arena, view, Cancellation::None)',
+      invalid: 'GraphArena::snapshot_node_graph_ownership(None, view, Cancellation::None)',
+      reason: sharedGraphExpected,
+    },
+  ],
+  source_place_graph: [
+    {
+      owner: 'source_engine.rs',
+      valid: 'super::placement_controller::place(arena, view, 1, None, Cancellation::None, work)',
+      invalid: 'super::placement_controller::place(None, view, 1, None, Cancellation::None, work)',
+      reason: exclusiveGraphExpected,
+    },
+  ],
+};
+
+export const sourceSignatureCases = Object.freeze(Object.keys(cases));
+
+export function verifySourceSignatures(root, names, build) {
+  if (!names.length) return { controls: 0, rejections: 0 };
+  const probes = names.flatMap((name) => cases[name]);
+  const source = join(root, 'crates/ferrigura-tala/src');
+  const owners = [...new Set(probes.map(({ owner }) => owner))];
+  const { scratch, compiler, host, artifacts, dependencies, options } = build;
+  const overlay = join(scratch, 'source');
+  mkdirSync(overlay);
+  for (const entry of readdirSync(source)) {
+    if (owners.includes(entry)) continue;
+    const original = join(source, entry);
+    const destination = join(overlay, entry);
+    if (entry === 'lib.rs') copyFileSync(original, destination);
+    else symlinkSync(original, destination);
+  }
+  const packages = JSON.parse(execFileSync('cargo', [
+    'metadata', '--locked', '--no-deps', '--format-version=1',
+  ], options)).packages;
+  const crate = packages.find(({ name }) => name === 'ferrigura-tala');
+  assert(crate, 'The compiler must check the actual TALA source crate.');
+  const externs = crate.dependencies.filter(({ kind, optional }) => kind === null && !optional)
+    .flatMap(({ name, rename }) => {
+      const target = name.replaceAll('-', '_');
+      const metadata = artifacts.filter(({ target: artifact, profile }) => artifact.name === target && !profile.test)
+        .flatMap(({ filenames }) => filenames).filter((file) => file.endsWith('.rmeta'));
+      assert.equal(metadata.length, 1, `Expected the actual ${name} dependency metadata.`);
+      return ['--extern', `${(rename ?? target).replaceAll('-', '_')}=${metadata[0]}`];
+    });
+  function compile(kind) {
+    const callSites = [];
+    for (const owner of owners) {
+      const probeName = `signature-${owner}`;
+      const path = join(overlay, probeName);
+      const lines = [
+        'use crate::layout_graph::source_views::{GraphArena, ViewId};',
+        'use crate::limits::{Cancellation, WorkGuard};',
+        '#[allow(dead_code, unused_variables)]',
+        "fn check(arena: &mut GraphArena, view: ViewId, work: &mut WorkGuard<'_>) {",
+      ];
+      for (const probe of probes.filter((probe) => probe.owner === owner)) {
+        callSites.push({ path, line: lines.length + 1, ...probe });
+        lines.push(`    let _ = ${probe[kind]};`);
+      }
+      writeFileSync(path, [...lines, '}', ''].join('\n'));
+      const native = readFileSync(join(source, owner), 'utf8');
+      writeFileSync(join(overlay, owner), `${native}\n#[path = "${probeName}"]\nmod _source_signature_check;\n`);
+    }
+    const result = spawnSync(compiler, [
+      '--edition', crate.edition, '--crate-name', 'ferrigura_tala', '--crate-type', 'lib',
+      '--target', host, '--emit', 'metadata', '--error-format=json',
+      '--out-dir', scratch, ...dependencies, ...externs, join(overlay, 'lib.rs'),
+    ], options);
+    assert.ifError(result.error);
+    assert.equal(result.signal, null, 'Rust compiler interrupted during the source signature check.');
+    return { callSites, ...result };
+  }
+
+  const positive = compile('valid');
+  assert.equal(positive.status, 0, `Valid calls to the crate-private TALA entries did not compile:\n${positive.stderr}`);
+  const negative = compile('invalid');
+  assert.equal(negative.status, 1, `Expected all internal nil calls to fail by type:\n${negative.stderr}`);
+  const diagnostics = negative.stderr.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    .filter(({ level, code, spans }) => level === 'error' && (code || spans.length > 0));
+  assert.equal(diagnostics.length, probes.length, negative.stderr);
+  for (const { path, line, reason, invalid } of negative.callSites) {
+    const matching = diagnostics.filter(({ spans }) => spans.some((span) => (
+      span.is_primary && span.file_name === path && span.line_start === line
+    )));
+    assert.equal(matching.length, 1, `Missing exact type diagnostic for ${invalid}:\n${negative.stderr}`);
+    const [diagnostic] = matching;
+    assert.equal(diagnostic.code?.code, 'E0308', negative.stderr);
+    assert.match([diagnostic.message, ...diagnostic.spans.map(({ label }) => label)].join('\n'), reason, negative.stderr);
+  }
+  return { controls: probes.length, rejections: diagnostics.length };
+}

@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { sourceSignatureCases, verifySourceSignatures } from './check-rust-source-signatures.mjs';
+
 const missingFirstGraph = /argument #1 of type `&Graph` is missing/;
 const graphExpected = /expected `&Graph`, found `Option<_>`/;
 
@@ -56,7 +58,7 @@ const cases = {
   },
 };
 
-export const adapterSignatureCases = Object.freeze(Object.keys(cases));
+export const adapterSignatureCases = Object.freeze([...Object.keys(cases), ...sourceSignatureCases]);
 
 const preamble = [
   'use ferrigura_tala::{layout, layout_with_options, route_edges, Edge, Graph, Options, PositionedLayout};',
@@ -66,7 +68,9 @@ const preamble = [
 ];
 
 export function verifyAdapterSignatures(root, names) {
-  for (const name of names) assert(Object.hasOwn(cases, name), `Unknown adapter signature proof: ${name}`);
+  for (const name of names) assert(adapterSignatureCases.includes(name), `Unknown adapter signature proof: ${name}`);
+  const publicNames = names.filter((name) => Object.hasOwn(cases, name));
+  const sourceNames = names.filter((name) => sourceSignatureCases.includes(name));
   assert(names.length > 0, 'Select at least one adapter signature proof.');
 
   const compiler = process.env.RUSTC || 'rustc';
@@ -102,12 +106,14 @@ export function verifyAdapterSignatures(root, names) {
       return { path, ...result };
     };
 
-    const controls = [...new Set(names.flatMap((name) => cases[name].valid))];
-    const positive = compile('positive', controls);
-    assert.equal(positive.status, 0, `Valid adapter calls did not compile:\n${positive.stderr}`);
+    const controls = [...new Set(publicNames.flatMap((name) => cases[name].valid))];
+    if (controls.length > 0) {
+      const positive = compile('positive', controls);
+      assert.equal(positive.status, 0, `Valid adapter calls did not compile:\n${positive.stderr}`);
+    }
 
     let count = 0;
-    for (const name of names) {
+    for (const name of publicNames) {
       for (const [index, [call, code, reason]] of cases[name].invalid.entries()) {
         const negative = compile(`${name}_${index}`, [call]);
         assert.equal(negative.status, 1, `Expected compiler rejection of ${call}:\n${negative.stderr}`);
@@ -122,7 +128,8 @@ export function verifyAdapterSignatures(root, names) {
         count++;
       }
     }
-    return { controls: controls.length, rejections: count };
+    const source = verifySourceSignatures(root, sourceNames, { scratch, compiler, host, artifacts, dependencies, options });
+    return { controls: controls.length + source.controls, rejections: count + source.rejections };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
