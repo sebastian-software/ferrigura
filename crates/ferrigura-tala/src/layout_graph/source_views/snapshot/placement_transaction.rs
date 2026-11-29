@@ -11,6 +11,7 @@ use crate::limits::{WorkError, WorkGuard};
 use crate::quality::Box;
 
 mod commit;
+mod containers;
 pub(crate) use commit::PlacementCandidate;
 mod proof;
 pub use proof::{PlacementTransactionScenario, placement_transaction_checkpoint};
@@ -20,6 +21,7 @@ const MAX_OVERLAP_REFERENCES: usize = 4_000_000;
 #[derive(Clone, Copy, Default)]
 pub(crate) struct PlacementTransactionOptions {
     pub(crate) ignore_container_escape: bool,
+    pub(crate) affect_containers: bool,
 }
 
 pub(crate) struct PlacementTransaction {

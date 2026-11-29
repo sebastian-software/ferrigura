@@ -44,14 +44,15 @@ func TestPilotSourcePlacementTransaction(t *testing.T) {
 	}
 
 	type fixture struct {
-		nodes        []body
-		edges        []link
-		margins      map[int][4]float64
-		loops        map[int][4]float64
-		ignoreEscape bool
-		trials       []trial
-		limit        int64
-		cancelAt     int
+		nodes            []body
+		edges            []link
+		margins          map[int][4]float64
+		loops            map[int][4]float64
+		ignoreEscape     bool
+		affectContainers bool
+		trials           []trial
+		limit            int64
+		cancelAt         int
 	}
 	run := func(name string, f fixture) (int64, int) {
 		t.Helper()
@@ -139,7 +140,7 @@ func TestPilotSourcePlacementTransaction(t *testing.T) {
 		var ctx context.Context
 		if err == nil {
 			ctx = ContextWithTransactionWorkGuard(scope, guard)
-			txn, err = graph.NewRequestTransaction(ctx, TransactionOptions{IgnoreContainerEscape: f.ignoreEscape})
+			txn, err = graph.NewRequestTransaction(ctx, TransactionOptions{IgnoreContainerEscape: f.ignoreEscape, AffectContainers: f.affectContainers})
 		}
 		kind := func(err error) string {
 			switch {
@@ -177,8 +178,8 @@ func TestPilotSourcePlacementTransaction(t *testing.T) {
 		}
 
 		input := map[string]any{
-			"graph": map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
-			"limit": f.limit, "cancelAt": f.cancelAt, "ignoreContainerEscape": f.ignoreEscape, "margins": margins, "loopOffsets": loops, "edgePadding": edgePadding,
+			"graph":            map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+			"affectContainers": f.affectContainers, "limit": f.limit, "cancelAt": f.cancelAt, "ignoreContainerEscape": f.ignoreEscape, "margins": margins, "loopOffsets": loops, "edgePadding": edgePadding,
 		}
 		expected := map[string]any{"near": near, "exact": exact, "failure": failure, "fixed": fixed}
 		if len(f.trials) > 0 {
@@ -219,7 +220,11 @@ func TestPilotSourcePlacementTransaction(t *testing.T) {
 						origins = append(origins, map[string]float64{"x": n.TopLeft.X, "y": n.TopLeft.Y})
 					}
 				}
-				states = append(states, map[string]any{"outcome": result, "work": guard.Used(), "polls": scope.polls, "origins": origins})
+				sizes := [][2]float64{}
+				for _, node := range nodes {
+					sizes = append(sizes, [2]float64{node.Width, node.Height})
+				}
+				states = append(states, map[string]any{"outcome": result, "work": guard.Used(), "polls": scope.polls, "origins": origins, "sizes": sizes})
 				if result != "accepted" && result != "rejected" {
 					txn = nil
 				}
@@ -295,6 +300,42 @@ func TestPilotSourcePlacementTransaction(t *testing.T) {
 		check := late
 		check.cancelAt = at
 		run(fmt.Sprintf("commit-poll-%d", at), check)
+	}
+
+	frame := []body{
+		{1, nil, geo.NewPoint(0, 0), 400, 240, false, true},
+		{2, &parent, geo.NewPoint(110, 100), 40, 50, false, true},
+		{3, &parent, geo.NewPoint(240, 100), 40, 50, false, true},
+		{4, nil, geo.NewPoint(700, 0), 60, 60, false, true},
+	}
+	resizes := fixture{nodes: frame, limit: enough, affectContainers: true, trials: []trial{
+		move(2, 310, 125, true, false, false), move(2, 655, 0, false, false, false),
+	}}
+	run("container-wrap-and-later-overlap-rejection", resizes)
+	inner := 1
+	nested := []body{
+		{1, nil, geo.NewPoint(0, 0), 600, 400, false, true},
+		{2, &parent, geo.NewPoint(100, 100), 250, 180, false, true},
+		{3, &inner, geo.NewPoint(160, 160), 70, 50, false, true},
+		{4, &inner, geo.NewPoint(190, 230), 30, 30, false, true},
+		{5, nil, geo.NewPoint(1000, 0), 60, 60, false, true},
+	}
+	run("nested-container-wrap-smallest-first", fixture{nodes: nested, limit: enough, affectContainers: true, trials: []trial{move(3, 280, 230, false, false, false)}})
+	fixedFrame := append([]body(nil), frame...)
+	fixedFrame[0].fixed = true
+	run("wrapping-cannot-move-fixed-container", fixture{nodes: fixedFrame, limit: enough, affectContainers: true, trials: []trial{move(1, 170, 100, false, false, false)}})
+	once := resizes
+	once.trials = once.trials[:1]
+	wrappedUsed, wrappedPolls := run("container-wrap-budget-baseline", once)
+	for _, cap := range []int64{wrappedUsed - 1, wrappedUsed} {
+		check := once
+		check.limit = cap
+		run(fmt.Sprintf("container-wrap-cap-%d", cap), check)
+	}
+	for _, at := range []int{14, 18, 22, wrappedPolls - 2, wrappedPolls - 1, wrappedPolls, wrappedPolls + 1} {
+		check := once
+		check.cancelAt = at
+		run(fmt.Sprintf("container-wrap-cancellation-%d", at), check)
 	}
 
 }

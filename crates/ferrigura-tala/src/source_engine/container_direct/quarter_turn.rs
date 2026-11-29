@@ -73,6 +73,7 @@ pub(crate) fn orient_source_interior(
         turn.view,
         PlacementTransactionOptions {
             ignore_container_escape: true,
+            ..PlacementTransactionOptions::default()
         },
         transactions,
     )?;

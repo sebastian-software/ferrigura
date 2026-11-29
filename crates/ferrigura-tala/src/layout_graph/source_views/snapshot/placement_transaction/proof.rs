@@ -18,6 +18,8 @@ pub struct PlacementTransactionScenario {
     #[serde(default)]
     ignore_container_escape: bool,
     #[serde(default)]
+    affect_containers: bool,
+    #[serde(default)]
     loop_offsets: Vec<(usize, [f64; 4])>,
     #[serde(default)]
     margins: Vec<(usize, [f64; 4])>,
@@ -58,6 +60,7 @@ struct TrialCapture {
     work: i64,
     polls: usize,
     origins: Vec<Option<crate::Point>>,
+    sizes: Vec<[f64; 2]>,
 }
 
 fn failure(error: Error) -> &'static str {
@@ -118,6 +121,7 @@ pub fn placement_transaction_checkpoint(
         Ok(mut work) => {
             let options = PlacementTransactionOptions {
                 ignore_container_escape: input.ignore_container_escape,
+                affect_containers: input.affect_containers,
             };
             match arena.begin_placement_transaction(view, options, &mut work) {
                 Ok(mut transaction) => {
@@ -181,6 +185,12 @@ pub fn placement_transaction_checkpoint(
                             work: work.used(),
                             polls: polls.get(),
                             origins: arena.node_state.iter().map(|node| node.top_left).collect(),
+                            sizes: arena
+                                .ordered_graph
+                                .nodes
+                                .iter()
+                                .map(|node| [node.width, node.height])
+                                .collect(),
                         });
                         if !matches!(outcome, "accepted" | "rejected") {
                             break;

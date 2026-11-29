@@ -65,6 +65,9 @@ impl PlacementTransaction {
             return Ok(PlacementCandidate::Rejected);
         }
         poll.check()?;
+        if self.options.affect_containers && self.apply_container_checks(arena, &mut poll, work)? {
+            return Ok(PlacementCandidate::Rejected);
+        }
         arena.sync_transaction_groups(self.view)?;
         poll.check()?;
 
@@ -184,38 +187,53 @@ impl PlacementTransaction {
             let Some(area) = arena.node_box(node)? else {
                 continue;
             };
-            batch.step();
-            if arena.node_state[node].cluster.is_some() {
-                continue;
-            }
             let owner = arena.owning_container(node);
-            if !self.options.ignore_container_escape {
-                if let Some(owner) = owner
-                    && let Some(frame) = arena.node_box(owner)?
-                    && !surrounds(frame, area)
+            if self.bad_structure(arena, node, area, fixed.get(&owner).copied(), &mut batch)? {
+                return batch.flush_result(Ok(true));
+            }
+        }
+        batch.flush_result(Ok(false))
+    }
+
+    pub(super) fn bad_structure(
+        &self,
+        arena: &GraphArena,
+        node: usize,
+        area: Box,
+        fixed: Option<Point>,
+        batch: &mut Batch<'_, '_>,
+    ) -> Result<bool, Error> {
+        batch.step();
+        if arena.node_state[node].cluster.is_some() {
+            return Ok(false);
+        }
+        let owner = arena.owning_container(node);
+        if !self.options.ignore_container_escape {
+            if let Some(owner) = owner
+                && let Some(frame) = arena.node_box(owner)?
+                && !surrounds(frame, area)
+            {
+                return Ok(true);
+            }
+            if arena.node_state[node].is_container {
+                for &child in arena
+                    .containers(self.view)
+                    .get(&Some(node))
+                    .into_iter()
+                    .flatten()
                 {
-                    return batch.flush_result(Ok(true));
-                }
-                if arena.node_state[node].is_container {
-                    for &child in arena
-                        .containers(self.view)
-                        .get(&Some(node))
-                        .into_iter()
-                        .flatten()
-                    {
-                        batch.step();
-                        let Some(body) = arena.node_box(child)? else {
-                            return batch.flush_result(Err(Error::InvalidGraph));
-                        };
-                        if !surrounds(area, body) {
-                            return batch.flush_result(Ok(true));
-                        }
+                    batch.step();
+                    let Some(body) = arena.node_box(child)? else {
+                        return batch.flush_result(Err(Error::InvalidGraph));
+                    };
+                    if !surrounds(area, body) {
+                        return Ok(true);
                     }
                 }
             }
-            if fixed
-                .get(&owner)
-                .is_some_and(|origin| area.x < origin.x || area.y < origin.y)
+        }
+        Ok(
+            fixed.is_some_and(|origin| area.x < origin.x || area.y < origin.y)
                 || (arena.ordered_graph.nodes[node].fixed_top_left.is_some()
                     && self
                         .geometry
@@ -225,12 +243,8 @@ impl PlacementTransaction {
                         != Point {
                             x: area.x,
                             y: area.y,
-                        })
-            {
-                return batch.flush_result(Ok(true));
-            }
-        }
-        batch.flush_result(Ok(false))
+                        }),
+        )
     }
 
     fn has_bad_overlap(
@@ -363,7 +377,7 @@ impl ExistingOverlaps {
     }
 }
 
-fn ancestors(
+pub(super) fn ancestors(
     arena: &GraphArena,
     node: usize,
     work: &mut WorkGuard<'_>,
@@ -393,7 +407,7 @@ fn surrounds(frame: Box, body: Box) -> bool {
         && frame.bottom() > body.bottom()
 }
 
-fn may_interact(first: Box, second: Box) -> bool {
+pub(super) fn may_interact(first: Box, second: Box) -> bool {
     !(first.x > second.right() + MAX_SAFE_GAP
         || first.right() + MAX_SAFE_GAP < second.x
         || first.y > second.bottom() + MAX_SAFE_GAP
@@ -526,7 +540,7 @@ fn post_state_candidates(
     Ok(rows)
 }
 
-struct ContextPoll<'a> {
+pub(super) struct ContextPoll<'a> {
     cancellation: Cancellation<'a>,
     total: u32,
 }
@@ -540,7 +554,7 @@ impl ContextPoll<'_> {
         }
     }
 
-    fn err(&mut self) -> Result<(), Error> {
+    pub(super) fn err(&mut self) -> Result<(), Error> {
         if matches!(self.cancellation, Cancellation::Signal(_)) {
             self.total = self.total.wrapping_add(1);
             if !self.total.is_multiple_of(POLL_STRIDE) {
@@ -551,22 +565,22 @@ impl ContextPoll<'_> {
     }
 }
 
-struct Batch<'a, 'w> {
-    work: &'a mut WorkGuard<'w>,
-    units: i64,
+pub(super) struct Batch<'a, 'w> {
+    pub(super) work: &'a mut WorkGuard<'w>,
+    pub(super) units: i64,
 }
 
 impl<'a, 'w> Batch<'a, 'w> {
-    fn new(work: &'a mut WorkGuard<'w>) -> Self {
+    pub(super) fn new(work: &'a mut WorkGuard<'w>) -> Self {
         Self { work, units: 0 }
     }
-    fn step(&mut self) {
+    pub(super) fn step(&mut self) {
         self.units += 1;
     }
-    fn flush(&mut self) -> Result<(), Error> {
+    pub(super) fn flush(&mut self) -> Result<(), Error> {
         charge(self.work, std::mem::take(&mut self.units))
     }
-    fn flush_result<T>(&mut self, result: Result<T, Error>) -> Result<T, Error> {
+    pub(super) fn flush_result<T>(&mut self, result: Result<T, Error>) -> Result<T, Error> {
         self.flush()?;
         result
     }
