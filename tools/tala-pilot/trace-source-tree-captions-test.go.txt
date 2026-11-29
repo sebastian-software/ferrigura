@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type pilotTreeCaptionPacket map[string]any
+
+func init() {
+	pilotTreeCaptionRecorder = pilotRecordTreeCaption
+}
+
+func pilotTreeCaptionDirection(direction geo.Orientation) any {
+	switch direction {
+	case geo.Top:
+		return "Top"
+	case geo.Bottom:
+		return "Bottom"
+	case geo.Left:
+		return "Left"
+	case geo.Right:
+		return "Right"
+	default:
+		return nil
+	}
+}
+
+func pilotTreeCaptionAttributes(a *d2graph.Attributes) any {
+	if a == nil {
+		return nil
+	}
+	return pilotTreeCaptionPacket{
+		"description": a.Label.Value, "icon": a.Icon != nil, "link": a.Link != nil, "tooltip": a.Tooltip != nil,
+		"classes": len(a.Classes) > 0, "language": a.Language != "",
+		"paint":       a.Style != (d2graph.Style{FontSize: a.Style.FontSize, StrokeWidth: a.Style.StrokeWidth}),
+		"strokeWidth": a.Style.StrokeWidth != nil, "strokeTween": a.Style.StrokeWidth != nil && a.Style.StrokeWidth.TweenOffset != 0,
+	}
+}
+
+func pilotTreeCaptionAuthored(source *d2graph.Graph) pilotTreeCaptionPacket {
+	nodes, edges := []pilotTreeCaptionPacket{}, []pilotTreeCaptionPacket{}
+	for _, n := range source.Objects {
+		nodes = append(nodes, pilotTreeCaptionPacket{
+			"attrs": pilotTreeCaptionAttributes(&n.Attributes), "grid": n.IsGridDiagram(), "class": n.Class != nil,
+			"table": n.SQLTable != nil, "aspectRatio": n.ContentAspectRatio != nil, "zIndex": n.ZIndex != 0,
+			"near": n.NearKey != nil, "fixedAxes": [2]bool{n.Left != nil, n.Top != nil},
+		})
+	}
+	for _, e := range source.Edges {
+		edges = append(edges, pilotTreeCaptionPacket{
+			"attrs": pilotTreeCaptionAttributes(&e.Attributes), "zIndex": e.ZIndex != 0,
+			"ends": [2]any{pilotTreeCaptionAttributes(e.SrcArrowhead), pilotTreeCaptionAttributes(e.DstArrowhead)},
+		})
+	}
+	theme := source.Theme != nil && (source.Theme.SpecialRules.OuterContainerDoubleBorder || source.Theme.SpecialRules.C4)
+	return pilotTreeCaptionPacket{"nodes": nodes, "edges": edges, "themeDecoration": theme}
+}
+
+func pilotTreeCaptionLabel(l *layoutgraph.Label) any {
+	if l == nil {
+		return nil
+	}
+	return pilotTreeCaptionPacket{"text": l.Text, "width": l.Width, "height": l.Height}
+}
+
+func pilotTreeCaptionInput(source *d2graph.Graph, g *layoutgraph.Graph, refineRoutes bool) pilotTreeCaptionPacket {
+	nodes := map[*layoutgraph.Node]int{}
+	edges := map[*layoutgraph.Edge]int{}
+	trees := map[*layoutgraph.Tree]int{}
+	for i, n := range g.Nodes {
+		nodes[n] = i
+		if tree := g.NodeToTree[n]; tree != nil {
+			trees[tree] = len(trees)
+		}
+	}
+	for i, e := range g.Edges {
+		edges[e] = i
+	}
+
+	nodeRows, edgeRows := []pilotTreeCaptionPacket{}, []pilotTreeCaptionPacket{}
+	nodeState, edgeState := []pilotTreeCaptionPacket{}, []pilotTreeCaptionPacket{}
+	rootRows := []int{}
+	for _, n := range g.Containers[nil] {
+		rootRows = append(rootRows, nodes[n])
+	}
+	for _, n := range g.Nodes {
+		var parent, captionPos, iconPos, hierarchy any
+		if n.Container != nil {
+			parent = nodes[n.Container]
+		}
+		if n.Label != nil {
+			captionPos = n.Label.Position
+		}
+		if n.Icon != nil {
+			iconPos = n.Icon.Position
+		}
+		if n.Hierarchy != nil {
+			hierarchy = n.HierarchyLevel()
+		}
+		children, incidence, nears := []int{}, []int{}, []int{}
+		for _, child := range g.Containers[n] {
+			children = append(children, nodes[child])
+		}
+		for _, e := range n.Edges {
+			incidence = append(incidence, edges[e])
+		}
+		for _, peer := range g.Nodes {
+			if _, found := n.Nears[peer]; found {
+				nears = append(nears, nodes[peer])
+			}
+		}
+		if n.Sequence != nil || n.Cluster != nil {
+			panic("tree-caption witness contains grouped records")
+		}
+		nodeRows = append(nodeRows, pilotTreeCaptionPacket{
+			"id": n.ID, "inputIndex": nodes[n], "absoluteId": fmt.Sprint(n.ID),
+			"parent": parent, "children": children, "incidentEdges": incidence, "direction": pilotTreeCaptionDirection(g.Direction(n)),
+			"shape": "Square", "width": n.Width, "height": n.Height, "label": pilotTreeCaptionLabel(n.Label),
+			"fixedTopLeft": n.FixedTopLeft, "packingDecoration": pilotTreeCaptionPacket{"is3d": n.Is3D, "isMultiple": n.IsMultiple},
+		})
+		nodeState = append(nodeState, pilotTreeCaptionPacket{
+			"point": n.TopLeft, "shape": n.ShapeType(), "caption": captionPos, "icon": iconPos,
+			"invisible": n.IsInvisible, "hierarchy": hierarchy, "forceHierarchy": n.ForceHierarchy, "nears": nears,
+		})
+	}
+	for _, e := range g.Edges {
+		endSize, endText := [2]any{}, [2]any{}
+		for i, l := range [2]*layoutgraph.Label{e.SourceArrowheadLabel, e.TargetArrowheadLabel} {
+			if l != nil {
+				endSize[i], endText[i] = [2]float64{l.Width, l.Height}, l.Text
+			}
+		}
+		var anchor, stroke, border any
+		if e.Label != nil && e.Label.Position != label.Unset {
+			anchor = e.Label.Position.String()
+		}
+		if e.Style.StrokeWidth != nil {
+			stroke = e.Style.StrokeWidth.Value
+		}
+		if e.Style.BorderRadius != nil {
+			border = e.Style.BorderRadius.Value
+		}
+		edgeRows = append(edgeRows, pilotTreeCaptionPacket{
+			"id": e.ID, "absoluteId": fmt.Sprint(e.ID), "from": nodes[e.From], "to": nodes[e.To],
+			"sourceArrow": e.HasSourceArrow(), "targetArrow": e.HasTargetArrow(), "reversedForLayout": e.ReversedForLayout,
+			"minWidth": 0, "minHeight": 0, "label": pilotTreeCaptionLabel(e.Label), "isCurve": e.IsCurve, "borderRadius": border,
+		})
+		edgeState = append(edgeState, pilotTreeCaptionPacket{
+			"points": e.Points, "invisible": e.IsInvisible, "arrows": [2]string{string(e.SourceArrowhead), string(e.TargetArrowhead)},
+			"columns": [2]*int{e.FromTableColumnIndex, e.ToTableColumnIndex}, "stroke": stroke,
+			"anchor": anchor, "percentage": e.LabelPercentage, "endpointSize": endSize, "endpointText": endText,
+			"labelHasFill": e.Style.Fill != nil && e.Style.Fill.Value != "",
+		})
+	}
+	treeRows := make([]pilotTreeCaptionPacket, len(trees))
+	for tree, id := range trees {
+		var parent, edge any
+		if tree.Parent != nil {
+			parent = trees[tree.Parent]
+		}
+		if tree.SentinelEdge != nil {
+			edge = edges[tree.SentinelEdge]
+		}
+		children := []int{}
+		for _, child := range tree.Children {
+			children = append(children, trees[child])
+		}
+		treeRows[id] = pilotTreeCaptionPacket{
+			"node": nodes[tree.Node], "parent": parent, "children": children, "edge": edge,
+			"direction": pilotTreeCaptionDirection(tree.Orientation),
+		}
+	}
+	treeRoots := [][]any{}
+	for _, node := range g.Nodes {
+		if roots := g.Trees[node]; len(roots) > 0 {
+			slots := make([]int, 0, len(roots))
+			for _, root := range roots {
+				slots = append(slots, trees[root])
+			}
+			treeRoots = append(treeRoots, []any{nodes[node], slots})
+		}
+	}
+	topology := pilotTreeCaptionPacket{"nodes": nodeRows, "edges": edgeRows, "roots": rootRows, "direction": pilotTreeCaptionDirection(g.Direction(nil))}
+	return pilotTreeCaptionPacket{
+		"authored": pilotTreeCaptionAuthored(source), "graph": topology, "refineRoutes": refineRoutes,
+		"nodes": nodeState, "edges": edgeState, "trees": treeRows, "treeRoots": treeRoots, "rootHierarchy": g.IsRootHierarchy,
+	}
+}
+
+func pilotTreeCaptionDrawing(g *layoutgraph.Graph) pilotTreeCaptionPacket {
+	point := func(p *geo.Point) [2]string {
+		return [2]string{fmt.Sprintf("%016x", math.Float64bits(p.X)), fmt.Sprintf("%016x", math.Float64bits(p.Y))}
+	}
+	nodes, edges := [][]any{}, [][]any{}
+	for _, node := range g.Nodes {
+		nodes = append(nodes, []any{node.ID, point(node.TopLeft)})
+	}
+	for _, edge := range g.Edges {
+		points := make([][2]string, 0, len(edge.Points))
+		for _, p := range edge.Points {
+			points = append(points, point(p))
+		}
+		edges = append(edges, []any{edge.ID, points})
+	}
+	return pilotTreeCaptionPacket{"nodes": nodes, "edges": edges}
+}
+
+var pilotTreeCaptionReplay pilotTreeCaptionPacket
+var pilotTreeCaptionExpected pilotTreeCaptionPacket
+
+func pilotRecordTreeCaption(source *d2graph.Graph, graph *layoutgraph.Graph, refineRoutes bool, stage int) {
+	switch stage {
+	case 0:
+		pilotTreeCaptionReplay = pilotTreeCaptionInput(source, graph, refineRoutes)
+		entry := pilotTreeCaptionDrawing(graph)
+		pilotTreeCaptionExpected = pilotTreeCaptionPacket{
+			"competing": hasCompetingTreeCaptions(graph), "supports": supportsTreeCaptionComparison(source),
+			"entry": entry, "face": entry,
+		}
+	case 1:
+		pilotTreeCaptionExpected["face"] = pilotTreeCaptionDrawing(graph)
+	case 2:
+		pilotTreeCaptionExpected["tile"] = pilotTreeCaptionDrawing(graph)
+		data, err := json.Marshal(pilotTreeCaptionPacket{"replay": pilotTreeCaptionReplay, "expected": pilotTreeCaptionExpected})
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("TALA_SOURCE_TREE_CAPTIONS %s\n", data)
+	}
+}

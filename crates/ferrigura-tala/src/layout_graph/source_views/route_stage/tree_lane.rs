@@ -11,6 +11,7 @@ use crate::{Error, Point};
 pub(super) mod annotation;
 mod membership;
 mod path;
+pub(super) use path::tree_midpoints;
 mod ports;
 #[cfg(test)]
 mod tests;

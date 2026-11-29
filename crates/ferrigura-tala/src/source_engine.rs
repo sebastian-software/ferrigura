@@ -132,6 +132,8 @@ pub use first_routing_proof::{FirstRoutingScenario, first_routing_checkpoint};
 mod startup_proof;
 pub use startup_proof::{StartupScenario, startup_checkpoint};
 mod route_reset;
+mod tree_captions;
+pub use tree_captions::{SourceTreeCaptionScenario, source_tree_caption_checkpoint};
 
 /// Observes the measured graph immediately after the first Go pipeline stage.
 ///

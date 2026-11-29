@@ -500,6 +500,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let capture = ferrigura_tala::source_engine::source_handoff_checkpoint(request)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-tree-captions") => {
+            let request = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_tree_caption_checkpoint(request)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-loop-clearance") => {
             let request = serde_json::from_reader(input)?;
             let capture = ferrigura_tala::source_engine::loop_clearance_checkpoint(request)?;

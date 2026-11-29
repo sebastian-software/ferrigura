@@ -2147,6 +2147,9 @@
   "reroute_label_geometry_test.go#TestRouteEdgesAvoidsExistingLabelGeometry": [
     "positioned_routes::tests::selected_routing_reserves_the_original_label_for_forward_and_reversed_edges"
   ],
+  "packed_tree_caption_test.go#TestPackedTileClearsTreeEndpointCaptions": [
+    "source_engine::tree_captions::tests::source_packed_tile_clears_endpoint_captions_without_altering_routes"
+  ],
   "result_test.go#TestEvaluateSeedAllowsLayoutOwnedLabelAndIconPositions": [
     "layout_graph::source_views::completed_result::tests::source_evaluation_accepts_layout_owned_label_and_icon_positions"
   ],
@@ -2209,5 +2212,8 @@
   ],
   "transaction_test.go#TestRouteEdgesFailureLeavesD2GraphUnchanged": [
     "positioned_routes::tests::selecting_a_foreign_same_id_edge_preserves_all_authored_and_positioned_state"
+  ],
+  "tree_caption_test.go#TestTreeFaceSeparatesWideCaptionsWithoutMovingChildren": [
+    "source_engine::tree_captions::tests::source_tree_face_separates_wide_captions_without_moving_children"
   ]
 }

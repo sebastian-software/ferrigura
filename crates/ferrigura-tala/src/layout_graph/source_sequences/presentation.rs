@@ -127,7 +127,7 @@ impl StepPresentation {
                 decoration.area.y += label.height / 4.0;
                 decoration.area.height = label.height / 2.0;
                 let text = &label.text;
-                if text.trim() != text || text.contains("  ") || text.contains(['\r', '\n', '\t']) {
+                if !crate::layout_graph::source_views::plain_caption_spacing(text) {
                     if text.len() > 1024 || text.contains(['\r', '\n', '\t']) {
                         return None;
                     }

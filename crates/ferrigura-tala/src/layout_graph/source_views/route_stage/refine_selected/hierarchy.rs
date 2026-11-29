@@ -19,6 +19,7 @@ use super::super::{
     shortcut::{length, orthogonal},
 };
 
+mod crowded_tree;
 mod detours;
 mod fan;
 mod ordinary_fan;

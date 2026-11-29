@@ -244,7 +244,7 @@ fn aligned_port(
     }
 }
 
-fn tree_midpoints(
+pub(in crate::layout_graph::source_views::route_stage) fn tree_midpoints(
     parent: Box,
     direction: Direction,
     parent_port: Point,

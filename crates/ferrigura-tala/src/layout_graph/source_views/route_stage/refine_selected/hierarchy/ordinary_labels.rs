@@ -97,7 +97,11 @@ impl GraphArena {
         ))
     }
 
-    fn edge_label_ink(&self, edge: usize, points: &[Point]) -> Result<Option<Vec<Ink>>, Error> {
+    pub(super) fn edge_label_ink(
+        &self,
+        edge: usize,
+        points: &[Point],
+    ) -> Result<Option<Vec<Ink>>, Error> {
         let labels = self.selected_lane_text(edge, points)?;
         let mut ink = Vec::new();
         for Rectangle {
@@ -284,8 +288,8 @@ impl GraphArena {
 }
 
 #[derive(Clone, Copy)]
-struct Ink {
-    area: Box,
+pub(super) struct Ink {
+    pub(super) area: Box,
     text: bool,
 }
 

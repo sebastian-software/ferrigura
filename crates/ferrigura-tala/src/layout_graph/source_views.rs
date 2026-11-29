@@ -111,6 +111,7 @@ mod ancestry;
 mod balance_symmetry;
 mod branch_slots;
 mod centered_branches;
+mod tree_caption_tile;
 pub use balance_symmetry::{BalanceSymmetryScenario, balance_symmetry_checkpoints};
 pub use branch_slots::proof::{SourceBranchSlotsScenario, source_branch_slots_checkpoints};
 pub use centered_branches::proof::{CenteredBranchScenario, centered_branch_checkpoints};
@@ -637,4 +638,9 @@ impl GraphArena {
             ..GraphView::default()
         }
     }
+}
+
+/// The renderer collapses adjacent spaces and does not preserve these line breaks.
+pub(crate) fn plain_caption_spacing(text: &str) -> bool {
+    text.trim() == text && !text.contains("  ") && !text.contains(['\r', '\n', '\t'])
 }
