@@ -460,8 +460,17 @@
   "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersWorkBoundaryIsAtomicAndExact": [
     "layout_graph::source_views::join_islands::tests::source_join_matches_the_pinned_plain_geometry_policy_and_budget"
   ],
+  "internal/grouping/sequences_correctness_test.go#TestAddSequencesDiscardsStaleRememberedMembership": [
+    "layout_graph::source_sequences::stage::tests::remembered_tests::add_sequences_discards_all_stale_remembered_membership"
+  ],
+  "internal/grouping/sequences_correctness_test.go#TestAddSequencesDoesNotResurrectRemovedRememberedStep": [
+    "layout_graph::source_sequences::stage::tests::remembered_tests::add_sequences_does_not_resurrect_removed_remembered_step"
+  ],
   "internal/grouping/sequences_correctness_test.go#TestAddSequencesReservesOrdinaryNodeIDs": [
     "layout_graph::source_sequences::stage::tests::add_sequences_reserves_an_ordinary_id_without_drawing_again"
+  ],
+  "internal/grouping/sequences_correctness_test.go#TestAddSequencesReservesRememberedIDsAcrossContainers": [
+    "layout_graph::source_sequences::stage::tests::remembered_tests::add_sequences_reserves_remembered_ids_across_containers"
   ],
   "internal/grouping/sequences_correctness_test.go#TestAddSequencesSnapshotCancellationPrecedesMutation": [
     "layout_graph::source_sequences::stage::tests::add_sequences_snapshot_cancellation_precedes_mutation"
@@ -478,11 +487,20 @@
   "internal/grouping/sequences_regression_test.go#TestBuildSequenceUsesPositionedSteps": [
     "layout_graph::source_sequences::stage::tests::build_sequence_uses_minimum_positioned_step_coordinates"
   ],
+  "internal/grouping/sequences_regression_test.go#TestSyncSequencesInGraph": [
+    "layout_graph::source_views::nested_geometry::sequence_sync_tests::sync_sequences_in_graph_moves_only_steps_of_active_vessels"
+  ],
   "internal/grouping/sequences_test.go#TestAbductSequenceEdgesRetainsGraphOrder": [
     "layout_graph::source_sequences::stage::tests::abduct_sequence_edges_retains_graph_and_original_endpoint_order"
   ],
   "internal/grouping/sequences_test.go#TestIdentifySequencesSkipsRememberedInactiveSteps": [
     "layout_graph::source_sequences::discovery::tests::remembered_inactive_steps_are_not_rediscovered"
+  ],
+  "internal/grouping/sequences_test.go#TestRememberedStepsKeepNewTransition": [
+    "layout_graph::source_sequences::stage::tests::remembered_tests::remembered_steps_keep_new_explicit_transition"
+  ],
+  "internal/grouping/sequences_test.go#TestSequenceCanBeRebuiltAfterCleanup": [
+    "layout_graph::source_sequences::stage::tests::remembered_tests::sequence_can_be_rebuilt_after_cleanup"
   ],
   "internal/hierarchy/brandes_kopf_test.go#TestCompactionSeparatesClassesAcrossMultipleShifts": [
     "layout_graph::source_hierarchy::placement::alignment::tests::compaction_separates_classes_after_multiple_shifts"

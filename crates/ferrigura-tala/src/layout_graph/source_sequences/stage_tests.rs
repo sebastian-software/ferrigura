@@ -252,3 +252,6 @@ fn add_sequences_cancellation_polls_and_random_draws_match_source() {
         assert_eq!(random.int63(), expected, "poll {stop_at}");
     }
 }
+
+#[path = "remembered_tests.rs"]
+mod remembered_tests;

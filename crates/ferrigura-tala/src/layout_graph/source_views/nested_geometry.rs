@@ -242,3 +242,7 @@ pub(super) fn cluster_dimensions(
         Arrangement::Column => [width, source_mul_add(padding, count - 1.0, height * count)],
     })
 }
+
+#[cfg(test)]
+#[path = "sequence_sync_tests.rs"]
+mod sequence_sync_tests;
