@@ -81,4 +81,4 @@ Ferrigura’s core is MIT-licensed. ELK Layered uses Eclipse Public License 2.0.
 The Rust port of D2’s TALA from Terrastruct uses Mozilla Public License 2.0.
 `ferrigura --licenses` and the npm packages’ `NOTICE.md` include the separate
 notices and link to the TALA source revision used by the release.
-[ELK source notice](../crates/ferrigura-elk/NOTICE.md) · [TALA source notice and upstream pin](../crates/ferrigura-tala/NOTICE.md)
+[ELK source notice](../crates/ferrigura-elk/NOTICE.md) · [TALA source notice for v0.11.0 and upstream pin](https://github.com/sebastian-software/ferrigura/blob/cefdaee768a982f883dc1dd0f87c9f5d652b4f7f/crates/ferrigura-tala/NOTICE.md)

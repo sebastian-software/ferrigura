@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-11-29T10:50:24.635Z",
+  "capturedAt": "2026-11-29T16:03:41.929Z",
   "platform": "darwin",
   "architecture": "arm64",
   "system": "27.2.0",
@@ -9,12 +9,12 @@
   "warmup": 5,
   "samples": 15,
   "ferrigura": {
-    "baseline": "a8b99f2f7565fa4e528d81401edc11bb548c218c",
-    "version": "0.10.0",
+    "baseline": "cefdaee768a982f883dc1dd0f87c9f5d652b4f7f",
+    "version": "0.11.0",
     "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
     "profile": "release",
     "feature": "tala",
-    "binarySha256": "18f42490e3381d6812d1295f510a5ee9f9a7a251c49d9e15fe9894d2bbb614e5",
+    "binarySha256": "9b3f6920c5c2e533e4b2fc1fb99340fae6762c270cde0883bb230ec0cf23f39f",
     "seedPlan": {
       "seeds": [1, 2, 3],
       "maxConcurrency": 4
@@ -34,24 +34,24 @@
         "edges": 8
       },
       "elkLayout": {
-        "medianNs": 147125,
-        "p95Ns": 155958,
-        "residentBytes": 8716288
+        "medianNs": 226000,
+        "p95Ns": 246500,
+        "residentBytes": 8683520
       },
       "elkRender": {
-        "medianNs": 362208,
-        "p95Ns": 367125,
-        "residentBytes": 9912320
+        "medianNs": 436625,
+        "p95Ns": 451667,
+        "residentBytes": 9814016
       },
       "talaLayout": {
-        "medianNs": 5376166,
-        "p95Ns": 5760667,
-        "residentBytes": 17842176
+        "medianNs": 4402125,
+        "p95Ns": 4818209,
+        "residentBytes": 16875520
       },
       "talaRender": {
-        "medianNs": 5724417,
-        "p95Ns": 5961958,
-        "residentBytes": 19169280
+        "medianNs": 4613750,
+        "p95Ns": 5189209,
+        "residentBytes": 17252352
       },
       "goLayout": null
     },
@@ -64,24 +64,24 @@
         "edges": 7
       },
       "elkLayout": {
-        "medianNs": 275916,
-        "p95Ns": 285500,
-        "residentBytes": 8863744
+        "medianNs": 260084,
+        "p95Ns": 279666,
+        "residentBytes": 8880128
       },
       "elkRender": {
-        "medianNs": 556583,
-        "p95Ns": 575709,
-        "residentBytes": 9945088
+        "medianNs": 530917,
+        "p95Ns": 678250,
+        "residentBytes": 10076160
       },
       "talaLayout": {
-        "medianNs": 22324750,
-        "p95Ns": 23727500,
-        "residentBytes": 15335424
+        "medianNs": 17867625,
+        "p95Ns": 18468166,
+        "residentBytes": 14516224
       },
       "talaRender": {
-        "medianNs": 36228459,
-        "p95Ns": 75448541,
-        "residentBytes": 17252352
+        "medianNs": 18174041,
+        "p95Ns": 18387708,
+        "residentBytes": 15286272
       },
       "goLayout": null
     },
@@ -94,24 +94,24 @@
         "edges": 12
       },
       "elkLayout": {
-        "medianNs": 292791,
-        "p95Ns": 306583,
-        "residentBytes": 9027584
+        "medianNs": 283791,
+        "p95Ns": 294584,
+        "residentBytes": 8880128
       },
       "elkRender": {
-        "medianNs": 649541,
-        "p95Ns": 671500,
-        "residentBytes": 10108928
+        "medianNs": 629583,
+        "p95Ns": 648791,
+        "residentBytes": 10158080
       },
       "talaLayout": {
-        "medianNs": 42706334,
-        "p95Ns": 67146542,
-        "residentBytes": 17465344
+        "medianNs": 18918125,
+        "p95Ns": 19505000,
+        "residentBytes": 15368192
       },
       "talaRender": {
-        "medianNs": 48131000,
-        "p95Ns": 69233125,
-        "residentBytes": 18694144
+        "medianNs": 19195250,
+        "p95Ns": 19927375,
+        "residentBytes": 17137664
       },
       "goLayout": null
     },
@@ -124,24 +124,24 @@
         "edges": 8
       },
       "elkLayout": {
-        "medianNs": 202375,
-        "p95Ns": 209958,
-        "residentBytes": 8880128
+        "medianNs": 186791,
+        "p95Ns": 200916,
+        "residentBytes": 8716288
       },
       "elkRender": {
-        "medianNs": 417625,
-        "p95Ns": 431541,
-        "residentBytes": 9895936
+        "medianNs": 385708,
+        "p95Ns": 402250,
+        "residentBytes": 9863168
       },
       "talaLayout": {
-        "medianNs": 79983959,
-        "p95Ns": 120502959,
-        "residentBytes": 15532032
+        "medianNs": 28822625,
+        "p95Ns": 29325875,
+        "residentBytes": 14712832
       },
       "talaRender": {
-        "medianNs": 58465584,
-        "p95Ns": 95125250,
-        "residentBytes": 16367616
+        "medianNs": 29271458,
+        "p95Ns": 29513625,
+        "residentBytes": 15745024
       },
       "goLayout": null
     },
@@ -154,24 +154,24 @@
         "edges": 22
       },
       "elkLayout": {
-        "medianNs": 641000,
-        "p95Ns": 797208,
-        "residentBytes": 9240576
+        "medianNs": 587083,
+        "p95Ns": 614750,
+        "residentBytes": 9289728
       },
       "elkRender": {
-        "medianNs": 1238083,
-        "p95Ns": 1547917,
-        "residentBytes": 10272768
+        "medianNs": 1139292,
+        "p95Ns": 1160833,
+        "residentBytes": 10338304
       },
       "talaLayout": {
-        "medianNs": 98271500,
-        "p95Ns": 130277417,
-        "residentBytes": 24805376
+        "medianNs": 53441917,
+        "p95Ns": 57029750,
+        "residentBytes": 21676032
       },
       "talaRender": {
-        "medianNs": 129809666,
-        "p95Ns": 228820084,
-        "residentBytes": 26476544
+        "medianNs": 53750125,
+        "p95Ns": 55956041,
+        "residentBytes": 21594112
       },
       "goLayout": null
     },
@@ -184,24 +184,24 @@
         "edges": 19
       },
       "elkLayout": {
-        "medianNs": 491000,
-        "p95Ns": 507458,
+        "medianNs": 458166,
+        "p95Ns": 478167,
         "residentBytes": 9060352
       },
       "elkRender": {
-        "medianNs": 1036750,
-        "p95Ns": 1058500,
+        "medianNs": 953833,
+        "p95Ns": 1017000,
         "residentBytes": 10272768
       },
       "talaLayout": {
-        "medianNs": 136059666,
-        "p95Ns": 197012875,
-        "residentBytes": 19972096
+        "medianNs": 68867500,
+        "p95Ns": 69309916,
+        "residentBytes": 14516224
       },
       "talaRender": {
-        "medianNs": 124343791,
-        "p95Ns": 193078750,
-        "residentBytes": 19939328
+        "medianNs": 68728708,
+        "p95Ns": 69861250,
+        "residentBytes": 15597568
       },
       "goLayout": null
     },
@@ -214,24 +214,24 @@
         "edges": 19
       },
       "elkLayout": {
-        "medianNs": 306500,
-        "p95Ns": 332000,
-        "residentBytes": 9093120
+        "medianNs": 285125,
+        "p95Ns": 307500,
+        "residentBytes": 8912896
       },
       "elkRender": {
-        "medianNs": 745167,
-        "p95Ns": 826375,
-        "residentBytes": 9994240
+        "medianNs": 661208,
+        "p95Ns": 691208,
+        "residentBytes": 10125312
       },
       "talaLayout": {
-        "medianNs": 108413208,
-        "p95Ns": 165807958,
-        "residentBytes": 19185664
+        "medianNs": 68303625,
+        "p95Ns": 70494584,
+        "residentBytes": 16023552
       },
       "talaRender": {
-        "medianNs": 112021459,
-        "p95Ns": 285343625,
-        "residentBytes": 19726336
+        "medianNs": 68057333,
+        "p95Ns": 69488417,
+        "residentBytes": 17481728
       },
       "goLayout": null
     },
@@ -244,24 +244,24 @@
         "edges": 12
       },
       "elkLayout": {
-        "medianNs": 211083,
-        "p95Ns": 221500,
-        "residentBytes": 8847360
+        "medianNs": 201875,
+        "p95Ns": 221833,
+        "residentBytes": 8798208
       },
       "elkRender": {
-        "medianNs": 513291,
-        "p95Ns": 617459,
-        "residentBytes": 9879552
+        "medianNs": 456583,
+        "p95Ns": 487958,
+        "residentBytes": 9846784
       },
       "talaLayout": {
-        "medianNs": 38507041,
-        "p95Ns": 58752875,
-        "residentBytes": 17989632
+        "medianNs": 18248084,
+        "p95Ns": 19480292,
+        "residentBytes": 15482880
       },
       "talaRender": {
-        "medianNs": 37942375,
-        "p95Ns": 52526459,
-        "residentBytes": 18743296
+        "medianNs": 18310916,
+        "p95Ns": 18916542,
+        "residentBytes": 16433152
       },
       "goLayout": null
     },
@@ -274,24 +274,24 @@
         "edges": 15
       },
       "elkLayout": {
-        "medianNs": 488375,
-        "p95Ns": 506917,
-        "residentBytes": 9240576
+        "medianNs": 454250,
+        "p95Ns": 473459,
+        "residentBytes": 8994816
       },
       "elkRender": {
-        "medianNs": 1010208,
-        "p95Ns": 1025042,
-        "residentBytes": 10272768
+        "medianNs": 935209,
+        "p95Ns": 967542,
+        "residentBytes": 10305536
       },
       "talaLayout": {
-        "medianNs": 39376750,
-        "p95Ns": 54054667,
-        "residentBytes": 17235968
+        "medianNs": 21419125,
+        "p95Ns": 21954666,
+        "residentBytes": 15728640
       },
       "talaRender": {
-        "medianNs": 46389083,
-        "p95Ns": 64995209,
-        "residentBytes": 18808832
+        "medianNs": 21675542,
+        "p95Ns": 21754959,
+        "residentBytes": 15646720
       },
       "goLayout": null
     },
@@ -304,24 +304,24 @@
         "edges": 15
       },
       "elkLayout": {
-        "medianNs": 308792,
-        "p95Ns": 2084208,
-        "residentBytes": 9060352
+        "medianNs": 281709,
+        "p95Ns": 320834,
+        "residentBytes": 8912896
       },
       "elkRender": {
-        "medianNs": 727834,
-        "p95Ns": 736292,
-        "residentBytes": 10092544
+        "medianNs": 668125,
+        "p95Ns": 686084,
+        "residentBytes": 10125312
       },
       "talaLayout": {
-        "medianNs": 45349500,
-        "p95Ns": 66292500,
-        "residentBytes": 17596416
+        "medianNs": 19909709,
+        "p95Ns": 20559167,
+        "residentBytes": 15073280
       },
       "talaRender": {
-        "medianNs": 39456667,
-        "p95Ns": 52380833,
-        "residentBytes": 19120128
+        "medianNs": 20269500,
+        "p95Ns": 20785709,
+        "residentBytes": 16498688
       },
       "goLayout": null
     },
@@ -334,24 +334,24 @@
         "edges": 9
       },
       "elkLayout": {
-        "medianNs": 99834,
-        "p95Ns": 108208,
-        "residentBytes": 8781824
+        "medianNs": 88875,
+        "p95Ns": 100083,
+        "residentBytes": 8650752
       },
       "elkRender": {
-        "medianNs": 368542,
-        "p95Ns": 380334,
-        "residentBytes": 9846784
+        "medianNs": 342708,
+        "p95Ns": 381917,
+        "residentBytes": 9994240
       },
       "talaLayout": {
-        "medianNs": 25488875,
-        "p95Ns": 30416417,
-        "residentBytes": 12173312
+        "medianNs": 6100667,
+        "p95Ns": 6367125,
+        "residentBytes": 12288000
       },
       "talaRender": {
-        "medianNs": 24339042,
-        "p95Ns": 32112333,
-        "residentBytes": 13139968
+        "medianNs": 6434041,
+        "p95Ns": 6954042,
+        "residentBytes": 13484032
       },
       "goLayout": null
     },
@@ -364,24 +364,24 @@
         "edges": 5
       },
       "elkLayout": {
-        "medianNs": 76458,
-        "p95Ns": 91625,
-        "residentBytes": 8601600
+        "medianNs": 73625,
+        "p95Ns": 86208,
+        "residentBytes": 8716288
       },
       "elkRender": {
-        "medianNs": 235708,
-        "p95Ns": 248041,
-        "residentBytes": 9748480
+        "medianNs": 217125,
+        "p95Ns": 246166,
+        "residentBytes": 9879552
       },
       "talaLayout": {
-        "medianNs": 14886292,
-        "p95Ns": 21133916,
-        "residentBytes": 11894784
+        "medianNs": 4355125,
+        "p95Ns": 4526000,
+        "residentBytes": 12173312
       },
       "talaRender": {
-        "medianNs": 15299042,
-        "p95Ns": 21587791,
-        "residentBytes": 13205504
+        "medianNs": 4534625,
+        "p95Ns": 4886166,
+        "residentBytes": 13156352
       },
       "goLayout": null
     },
@@ -394,24 +394,24 @@
         "edges": 8
       },
       "elkLayout": {
-        "medianNs": 99291,
-        "p95Ns": 107875,
-        "residentBytes": 8814592
+        "medianNs": 92458,
+        "p95Ns": 112208,
+        "residentBytes": 8863744
       },
       "elkRender": {
-        "medianNs": 336875,
-        "p95Ns": 352750,
-        "residentBytes": 9961472
+        "medianNs": 314250,
+        "p95Ns": 327750,
+        "residentBytes": 10076160
       },
       "talaLayout": {
-        "medianNs": 14019834,
-        "p95Ns": 23081292,
-        "residentBytes": 12320768
+        "medianNs": 5277417,
+        "p95Ns": 5586750,
+        "residentBytes": 12435456
       },
       "talaRender": {
-        "medianNs": 22199708,
-        "p95Ns": 34013166,
-        "residentBytes": 13336576
+        "medianNs": 5595917,
+        "p95Ns": 5792834,
+        "residentBytes": 13533184
       },
       "goLayout": null
     },
@@ -424,24 +424,24 @@
         "edges": 6
       },
       "elkLayout": {
-        "medianNs": 80625,
-        "p95Ns": 95709,
-        "residentBytes": 8699904
+        "medianNs": 77166,
+        "p95Ns": 88333,
+        "residentBytes": 8732672
       },
       "elkRender": {
-        "medianNs": 267333,
-        "p95Ns": 276666,
-        "residentBytes": 9814016
+        "medianNs": 251500,
+        "p95Ns": 269833,
+        "residentBytes": 9961472
       },
       "talaLayout": {
-        "medianNs": 26461333,
-        "p95Ns": 38808042,
-        "residentBytes": 12075008
+        "medianNs": 8552792,
+        "p95Ns": 8746750,
+        "residentBytes": 11337728
       },
       "talaRender": {
-        "medianNs": 29032291,
-        "p95Ns": 37372708,
-        "residentBytes": 13041664
+        "medianNs": 8789458,
+        "p95Ns": 8916000,
+        "residentBytes": 12681216
       },
       "goLayout": null
     },
@@ -454,24 +454,24 @@
         "edges": 8
       },
       "elkLayout": {
-        "medianNs": 91833,
-        "p95Ns": 101750,
-        "residentBytes": 8732672
+        "medianNs": 84709,
+        "p95Ns": 98375,
+        "residentBytes": 8716288
       },
       "elkRender": {
-        "medianNs": 337125,
-        "p95Ns": 349166,
-        "residentBytes": 9830400
+        "medianNs": 319708,
+        "p95Ns": 328250,
+        "residentBytes": 10010624
       },
       "talaLayout": {
-        "medianNs": 31626584,
-        "p95Ns": 40980250,
-        "residentBytes": 12632064
+        "medianNs": 13465833,
+        "p95Ns": 16393500,
+        "residentBytes": 11960320
       },
       "talaRender": {
-        "medianNs": 27131125,
-        "p95Ns": 39372333,
-        "residentBytes": 13647872
+        "medianNs": 13597125,
+        "p95Ns": 13756958,
+        "residentBytes": 12697600
       },
       "goLayout": null
     },
@@ -484,24 +484,24 @@
         "edges": 9
       },
       "elkLayout": {
-        "medianNs": 252167,
-        "p95Ns": 261250,
-        "residentBytes": 9224192
+        "medianNs": 239833,
+        "p95Ns": 247250,
+        "residentBytes": 9306112
       },
       "elkRender": {
-        "medianNs": 705250,
-        "p95Ns": 714959,
-        "residentBytes": 10338304
+        "medianNs": 662917,
+        "p95Ns": 676166,
+        "residentBytes": 10600448
       },
       "talaLayout": {
-        "medianNs": 17980500,
-        "p95Ns": 21112791,
-        "residentBytes": 15925248
+        "medianNs": 13980209,
+        "p95Ns": 14453541,
+        "residentBytes": 13631488
       },
       "talaRender": {
-        "medianNs": 24039292,
-        "p95Ns": 38766417,
-        "residentBytes": 17317888
+        "medianNs": 15045292,
+        "p95Ns": 15556875,
+        "residentBytes": 15237120
       },
       "goLayout": null
     },
@@ -514,24 +514,24 @@
         "edges": 6
       },
       "elkLayout": {
-        "medianNs": 166916,
-        "p95Ns": 173750,
+        "medianNs": 163167,
+        "p95Ns": 175833,
         "residentBytes": 8781824
       },
       "elkRender": {
-        "medianNs": 361375,
-        "p95Ns": 385250,
-        "residentBytes": 9781248
+        "medianNs": 349667,
+        "p95Ns": 360542,
+        "residentBytes": 9830400
       },
       "talaLayout": {
-        "medianNs": 17133416,
-        "p95Ns": 18657209,
-        "residentBytes": 14008320
+        "medianNs": 12331292,
+        "p95Ns": 12558791,
+        "residentBytes": 13189120
       },
       "talaRender": {
-        "medianNs": 15659334,
-        "p95Ns": 19133791,
-        "residentBytes": 15138816
+        "medianNs": 12498417,
+        "p95Ns": 12718250,
+        "residentBytes": 14041088
       },
       "goLayout": null
     },
@@ -544,24 +544,24 @@
         "edges": 6
       },
       "elkLayout": {
-        "medianNs": 225417,
-        "p95Ns": 239750,
-        "residentBytes": 8830976
+        "medianNs": 215000,
+        "p95Ns": 225291,
+        "residentBytes": 8814592
       },
       "elkRender": {
-        "medianNs": 491250,
-        "p95Ns": 505250,
-        "residentBytes": 9928704
+        "medianNs": 473750,
+        "p95Ns": 491958,
+        "residentBytes": 10108928
       },
       "talaLayout": {
-        "medianNs": 15122291,
-        "p95Ns": 23272583,
-        "residentBytes": 14008320
+        "medianNs": 12942458,
+        "p95Ns": 13445292,
+        "residentBytes": 13271040
       },
       "talaRender": {
-        "medianNs": 14957125,
-        "p95Ns": 17140750,
-        "residentBytes": 15171584
+        "medianNs": 13181083,
+        "p95Ns": 13471875,
+        "residentBytes": 14270464
       },
       "goLayout": null
     },
@@ -574,24 +574,24 @@
         "edges": 9
       },
       "elkLayout": {
-        "medianNs": 228334,
-        "p95Ns": 238416,
-        "residentBytes": 8945664
+        "medianNs": 211875,
+        "p95Ns": 220750,
+        "residentBytes": 8830976
       },
       "elkRender": {
-        "medianNs": 513625,
-        "p95Ns": 536209,
-        "residentBytes": 9879552
+        "medianNs": 479958,
+        "p95Ns": 493000,
+        "residentBytes": 10043392
       },
       "talaLayout": {
-        "medianNs": 19991833,
-        "p95Ns": 23878750,
-        "residentBytes": 15237120
+        "medianNs": 15986291,
+        "p95Ns": 16312583,
+        "residentBytes": 14630912
       },
       "talaRender": {
-        "medianNs": 27237333,
-        "p95Ns": 33429875,
-        "residentBytes": 16039936
+        "medianNs": 16419208,
+        "p95Ns": 16993542,
+        "residentBytes": 15613952
       },
       "goLayout": null
     },
@@ -604,24 +604,24 @@
         "edges": 18
       },
       "elkLayout": {
-        "medianNs": 386500,
-        "p95Ns": 393000,
-        "residentBytes": 8929280
+        "medianNs": 359416,
+        "p95Ns": 388458,
+        "residentBytes": 8912896
       },
       "elkRender": {
-        "medianNs": 924542,
-        "p95Ns": 976375,
-        "residentBytes": 10158080
+        "medianNs": 837500,
+        "p95Ns": 882625,
+        "residentBytes": 10059776
       },
       "talaLayout": {
-        "medianNs": 41116250,
-        "p95Ns": 46965334,
-        "residentBytes": 16596992
+        "medianNs": 27215542,
+        "p95Ns": 27657125,
+        "residentBytes": 16515072
       },
       "talaRender": {
-        "medianNs": 43009875,
-        "p95Ns": 48266417,
-        "residentBytes": 17416192
+        "medianNs": 27783583,
+        "p95Ns": 28314500,
+        "residentBytes": 17793024
       },
       "goLayout": null
     },
@@ -634,24 +634,24 @@
         "edges": 6
       },
       "elkLayout": {
-        "medianNs": 209083,
-        "p95Ns": 217417,
-        "residentBytes": 9175040
+        "medianNs": 193500,
+        "p95Ns": 201000,
+        "residentBytes": 9207808
       },
       "elkRender": {
-        "medianNs": 597791,
-        "p95Ns": 609667,
-        "residentBytes": 10256384
+        "medianNs": 558958,
+        "p95Ns": 578750,
+        "residentBytes": 10616832
       },
       "talaLayout": {
-        "medianNs": 16845958,
-        "p95Ns": 17888584,
-        "residentBytes": 14680064
+        "medianNs": 13443291,
+        "p95Ns": 14051000,
+        "residentBytes": 13598720
       },
       "talaRender": {
-        "medianNs": 16797583,
-        "p95Ns": 17908125,
-        "residentBytes": 15843328
+        "medianNs": 13678083,
+        "p95Ns": 14063000,
+        "residentBytes": 14794752
       },
       "goLayout": null
     },
@@ -664,24 +664,24 @@
         "edges": 6
       },
       "elkLayout": {
-        "medianNs": 242458,
-        "p95Ns": 249167,
-        "residentBytes": 9191424
+        "medianNs": 233666,
+        "p95Ns": 243416,
+        "residentBytes": 9469952
       },
       "elkRender": {
-        "medianNs": 641208,
-        "p95Ns": 656625,
-        "residentBytes": 10371072
+        "medianNs": 600708,
+        "p95Ns": 623708,
+        "residentBytes": 10551296
       },
       "talaLayout": {
-        "medianNs": 17199958,
-        "p95Ns": 18344209,
-        "residentBytes": 13959168
+        "medianNs": 14120458,
+        "p95Ns": 14682625,
+        "residentBytes": 13336576
       },
       "talaRender": {
-        "medianNs": 17644292,
-        "p95Ns": 24169709,
-        "residentBytes": 15826944
+        "medianNs": 14618125,
+        "p95Ns": 15027292,
+        "residentBytes": 14221312
       },
       "goLayout": null
     },
@@ -694,24 +694,24 @@
         "edges": 18
       },
       "elkLayout": {
-        "medianNs": 396958,
-        "p95Ns": 410208,
-        "residentBytes": 9109504
+        "medianNs": 369166,
+        "p95Ns": 389375,
+        "residentBytes": 8978432
       },
       "elkRender": {
-        "medianNs": 898667,
-        "p95Ns": 914084,
-        "residentBytes": 10190848
+        "medianNs": 851542,
+        "p95Ns": 886375,
+        "residentBytes": 10338304
       },
       "talaLayout": {
-        "medianNs": 44083208,
-        "p95Ns": 50007750,
-        "residentBytes": 22560768
+        "medianNs": 35714292,
+        "p95Ns": 36477875,
+        "residentBytes": 20234240
       },
       "talaRender": {
-        "medianNs": 43880875,
-        "p95Ns": 54960083,
-        "residentBytes": 24395776
+        "medianNs": 36140125,
+        "p95Ns": 36584583,
+        "residentBytes": 20561920
       },
       "goLayout": null
     },
@@ -724,24 +724,24 @@
         "edges": 9
       },
       "elkLayout": {
-        "medianNs": 484375,
-        "p95Ns": 661083,
-        "residentBytes": 9011200
+        "medianNs": 445000,
+        "p95Ns": 455167,
+        "residentBytes": 9076736
       },
       "elkRender": {
-        "medianNs": 954792,
-        "p95Ns": 984250,
-        "residentBytes": 10190848
+        "medianNs": 877791,
+        "p95Ns": 894333,
+        "residentBytes": 10305536
       },
       "talaLayout": {
-        "medianNs": 30976708,
-        "p95Ns": 31551209,
-        "residentBytes": 15499264
+        "medianNs": 28256417,
+        "p95Ns": 28809583,
+        "residentBytes": 13959168
       },
       "talaRender": {
-        "medianNs": 31417041,
-        "p95Ns": 31955042,
-        "residentBytes": 16891904
+        "medianNs": 28613208,
+        "p95Ns": 29281125,
+        "residentBytes": 15319040
       },
       "goLayout": null
     },
@@ -754,24 +754,24 @@
         "edges": 7
       },
       "elkLayout": {
-        "medianNs": 420500,
-        "p95Ns": 428917,
-        "residentBytes": 9011200
+        "medianNs": 387459,
+        "p95Ns": 399666,
+        "residentBytes": 9043968
       },
       "elkRender": {
-        "medianNs": 760000,
-        "p95Ns": 805084,
-        "residentBytes": 10043392
+        "medianNs": 717250,
+        "p95Ns": 797959,
+        "residentBytes": 10256384
       },
       "talaLayout": {
-        "medianNs": 23750833,
-        "p95Ns": 41814833,
-        "residentBytes": 15745024
+        "medianNs": 12102208,
+        "p95Ns": 12864000,
+        "residentBytes": 13975552
       },
       "talaRender": {
-        "medianNs": 29207875,
-        "p95Ns": 41735291,
-        "residentBytes": 16007168
+        "medianNs": 12361375,
+        "p95Ns": 13102291,
+        "residentBytes": 15073280
       },
       "goLayout": null
     },
@@ -784,24 +784,24 @@
         "edges": 2
       },
       "elkLayout": {
-        "medianNs": 32292,
-        "p95Ns": 48917,
-        "residentBytes": 8437760
+        "medianNs": 30750,
+        "p95Ns": 41083,
+        "residentBytes": 8536064
       },
       "elkRender": {
-        "medianNs": 131542,
-        "p95Ns": 155708,
-        "residentBytes": 9699328
+        "medianNs": 121750,
+        "p95Ns": 136375,
+        "residentBytes": 9732096
       },
       "talaLayout": {
-        "medianNs": 2415625,
-        "p95Ns": 4424000,
-        "residentBytes": 10747904
+        "medianNs": 842334,
+        "p95Ns": 883584,
+        "residentBytes": 10895360
       },
       "talaRender": {
-        "medianNs": 2733542,
-        "p95Ns": 7085500,
-        "residentBytes": 11845632
+        "medianNs": 923625,
+        "p95Ns": 1043167,
+        "residentBytes": 12173312
       },
       "goLayout": null
     },
@@ -814,24 +814,24 @@
         "edges": 3
       },
       "elkLayout": {
-        "medianNs": 35958,
-        "p95Ns": 48417,
-        "residentBytes": 8470528
+        "medianNs": 33000,
+        "p95Ns": 44291,
+        "residentBytes": 8634368
       },
       "elkRender": {
-        "medianNs": 163583,
-        "p95Ns": 175916,
-        "residentBytes": 9666560
+        "medianNs": 151583,
+        "p95Ns": 168333,
+        "residentBytes": 9764864
       },
       "talaLayout": {
-        "medianNs": 2870833,
-        "p95Ns": 5333542,
-        "residentBytes": 10993664
+        "medianNs": 868417,
+        "p95Ns": 1073958,
+        "residentBytes": 11010048
       },
       "talaRender": {
-        "medianNs": 2903167,
-        "p95Ns": 5852958,
-        "residentBytes": 12386304
+        "medianNs": 1027000,
+        "p95Ns": 1114500,
+        "residentBytes": 12206080
       },
       "goLayout": null
     },
@@ -844,24 +844,24 @@
         "edges": 1
       },
       "elkLayout": {
-        "medianNs": 70542,
-        "p95Ns": 82417,
-        "residentBytes": 8536064
+        "medianNs": 65125,
+        "p95Ns": 79041,
+        "residentBytes": 8503296
       },
       "elkRender": {
-        "medianNs": 139916,
-        "p95Ns": 160542,
-        "residentBytes": 9584640
+        "medianNs": 125667,
+        "p95Ns": 140458,
+        "residentBytes": 9682944
       },
       "talaLayout": {
-        "medianNs": 9604667,
-        "p95Ns": 12089333,
-        "residentBytes": 11812864
+        "medianNs": 2397375,
+        "p95Ns": 2592500,
+        "residentBytes": 11829248
       },
       "talaRender": {
-        "medianNs": 8642375,
-        "p95Ns": 13707083,
-        "residentBytes": 12812288
+        "medianNs": 2511917,
+        "p95Ns": 2986958,
+        "residentBytes": 12746752
       },
       "goLayout": null
     },
@@ -874,24 +874,24 @@
         "edges": 1
       },
       "elkLayout": {
-        "medianNs": 27000,
-        "p95Ns": 41792,
-        "residentBytes": 8273920
+        "medianNs": 25833,
+        "p95Ns": 35084,
+        "residentBytes": 8208384
       },
       "elkRender": {
-        "medianNs": 87500,
-        "p95Ns": 99250,
-        "residentBytes": 9371648
+        "medianNs": 86292,
+        "p95Ns": 96917,
+        "residentBytes": 9633792
       },
       "talaLayout": {
-        "medianNs": 1082167,
-        "p95Ns": 7717125,
-        "residentBytes": 10764288
+        "medianNs": 495083,
+        "p95Ns": 538250,
+        "residentBytes": 10862592
       },
       "talaRender": {
-        "medianNs": 1609042,
-        "p95Ns": 5115792,
-        "residentBytes": 11845632
+        "medianNs": 599583,
+        "p95Ns": 761542,
+        "residentBytes": 11976704
       },
       "goLayout": null
     },
@@ -904,24 +904,24 @@
         "edges": 2
       },
       "elkLayout": {
-        "medianNs": 55208,
-        "p95Ns": 69625,
-        "residentBytes": 8503296
+        "medianNs": 51959,
+        "p95Ns": 64208,
+        "residentBytes": 8306688
       },
       "elkRender": {
-        "medianNs": 133750,
-        "p95Ns": 146375,
-        "residentBytes": 9584640
+        "medianNs": 123667,
+        "p95Ns": 141958,
+        "residentBytes": 9601024
       },
       "talaLayout": {
-        "medianNs": 7299166,
-        "p95Ns": 11698958,
-        "residentBytes": 11894784
+        "medianNs": 1960500,
+        "p95Ns": 2048375,
+        "residentBytes": 12386304
       },
       "talaRender": {
-        "medianNs": 3677208,
-        "p95Ns": 4567500,
-        "residentBytes": 12615680
+        "medianNs": 2083417,
+        "p95Ns": 2328500,
+        "residentBytes": 13287424
       },
       "goLayout": null
     },
@@ -934,24 +934,24 @@
         "edges": 5
       },
       "elkLayout": {
-        "medianNs": 129375,
-        "p95Ns": 147875,
+        "medianNs": 122958,
+        "p95Ns": 139333,
         "residentBytes": 8781824
       },
       "elkRender": {
-        "medianNs": 319458,
-        "p95Ns": 333208,
-        "residentBytes": 9797632
+        "medianNs": 300250,
+        "p95Ns": 313583,
+        "residentBytes": 9863168
       },
       "talaLayout": {
-        "medianNs": 9067792,
-        "p95Ns": 10685625,
-        "residentBytes": 12124160
+        "medianNs": 4857708,
+        "p95Ns": 5041250,
+        "residentBytes": 11911168
       },
       "talaRender": {
-        "medianNs": 10008917,
-        "p95Ns": 25735250,
-        "residentBytes": 13828096
+        "medianNs": 5039042,
+        "p95Ns": 5223542,
+        "residentBytes": 12861440
       },
       "goLayout": null
     },
@@ -964,24 +964,24 @@
         "edges": 22
       },
       "elkLayout": {
-        "medianNs": 653708,
-        "p95Ns": 694583,
+        "medianNs": 611167,
+        "p95Ns": 625250,
         "residentBytes": 9060352
       },
       "elkRender": {
-        "medianNs": 1265083,
-        "p95Ns": 1271833,
-        "residentBytes": 10240000
+        "medianNs": 1168500,
+        "p95Ns": 1190291,
+        "residentBytes": 10174464
       },
       "talaLayout": {
-        "medianNs": 73034291,
-        "p95Ns": 93347791,
-        "residentBytes": 20021248
+        "medianNs": 49710959,
+        "p95Ns": 50615500,
+        "residentBytes": 15728640
       },
       "talaRender": {
-        "medianNs": 67080458,
-        "p95Ns": 73670625,
-        "residentBytes": 20873216
+        "medianNs": 50132584,
+        "p95Ns": 51325208,
+        "residentBytes": 17809408
       },
       "goLayout": null
     },
@@ -994,24 +994,24 @@
         "edges": 15
       },
       "elkLayout": {
-        "medianNs": 402792,
-        "p95Ns": 424250,
-        "residentBytes": 8945664
+        "medianNs": 377250,
+        "p95Ns": 391750,
+        "residentBytes": 9060352
       },
       "elkRender": {
-        "medianNs": 846459,
-        "p95Ns": 860792,
-        "residentBytes": 10158080
+        "medianNs": 806000,
+        "p95Ns": 1106083,
+        "residentBytes": 10436608
       },
       "talaLayout": {
-        "medianNs": 42884458,
-        "p95Ns": 56022125,
-        "residentBytes": 19955712
+        "medianNs": 33591375,
+        "p95Ns": 34548458,
+        "residentBytes": 17203200
       },
       "talaRender": {
-        "medianNs": 43261500,
-        "p95Ns": 50879459,
-        "residentBytes": 20938752
+        "medianNs": 34168459,
+        "p95Ns": 35372250,
+        "residentBytes": 16973824
       },
       "goLayout": null
     },
@@ -1024,24 +1024,24 @@
         "edges": 8
       },
       "elkLayout": {
-        "medianNs": 180500,
-        "p95Ns": 188750,
-        "residentBytes": 8732672
+        "medianNs": 183292,
+        "p95Ns": 303000,
+        "residentBytes": 8781824
       },
       "elkRender": {
-        "medianNs": 403958,
-        "p95Ns": 418042,
-        "residentBytes": 9928704
+        "medianNs": 392709,
+        "p95Ns": 419959,
+        "residentBytes": 9863168
       },
       "talaLayout": {
-        "medianNs": 17769917,
-        "p95Ns": 19273167,
-        "residentBytes": 15056896
+        "medianNs": 14129125,
+        "p95Ns": 14411000,
+        "residentBytes": 12615680
       },
       "talaRender": {
-        "medianNs": 18683917,
-        "p95Ns": 21360708,
-        "residentBytes": 16039936
+        "medianNs": 14434000,
+        "p95Ns": 14846333,
+        "residentBytes": 13729792
       },
       "goLayout": null
     },
@@ -1054,24 +1054,24 @@
         "edges": 9
       },
       "elkLayout": {
-        "medianNs": 172083,
-        "p95Ns": 188958,
-        "residentBytes": 8847360
+        "medianNs": 164541,
+        "p95Ns": 176250,
+        "residentBytes": 8863744
       },
       "elkRender": {
-        "medianNs": 415375,
-        "p95Ns": 433750,
-        "residentBytes": 9945088
+        "medianNs": 386375,
+        "p95Ns": 402416,
+        "residentBytes": 9928704
       },
       "talaLayout": {
-        "medianNs": 23545666,
-        "p95Ns": 29729167,
-        "residentBytes": 15482880
+        "medianNs": 19745125,
+        "p95Ns": 19973708,
+        "residentBytes": 13746176
       },
       "talaRender": {
-        "medianNs": 24397041,
-        "p95Ns": 29604167,
-        "residentBytes": 16089088
+        "medianNs": 19806209,
+        "p95Ns": 20427250,
+        "residentBytes": 14925824
       },
       "goLayout": null
     },
@@ -1084,24 +1084,24 @@
         "edges": 15
       },
       "elkLayout": {
-        "medianNs": 297708,
-        "p95Ns": 303208,
-        "residentBytes": 8880128
+        "medianNs": 277750,
+        "p95Ns": 286708,
+        "residentBytes": 9011200
       },
       "elkRender": {
-        "medianNs": 678375,
-        "p95Ns": 692209,
-        "residentBytes": 9961472
+        "medianNs": 634084,
+        "p95Ns": 650917,
+        "residentBytes": 10125312
       },
       "talaLayout": {
-        "medianNs": 43624709,
-        "p95Ns": 53999583,
-        "residentBytes": 20054016
+        "medianNs": 37298458,
+        "p95Ns": 38134833,
+        "residentBytes": 15712256
       },
       "talaRender": {
-        "medianNs": 43309417,
-        "p95Ns": 45236500,
-        "residentBytes": 19759104
+        "medianNs": 37752917,
+        "p95Ns": 38161000,
+        "residentBytes": 17350656
       },
       "goLayout": null
     },
@@ -1114,24 +1114,24 @@
         "edges": 18
       },
       "elkLayout": {
-        "medianNs": 383084,
-        "p95Ns": 399041,
-        "residentBytes": 9125888
+        "medianNs": 358667,
+        "p95Ns": 382209,
+        "residentBytes": 8945664
       },
       "elkRender": {
-        "medianNs": 887292,
-        "p95Ns": 909750,
-        "residentBytes": 9994240
+        "medianNs": 827125,
+        "p95Ns": 852292,
+        "residentBytes": 10190848
       },
       "talaLayout": {
-        "medianNs": 61360833,
-        "p95Ns": 89776791,
-        "residentBytes": 24428544
+        "medianNs": 42251209,
+        "p95Ns": 42887416,
+        "residentBytes": 20627456
       },
       "talaRender": {
-        "medianNs": 70088000,
-        "p95Ns": 108201125,
-        "residentBytes": 24887296
+        "medianNs": 41944208,
+        "p95Ns": 43019750,
+        "residentBytes": 20758528
       },
       "goLayout": null
     },
@@ -1144,24 +1144,24 @@
         "edges": 21
       },
       "elkLayout": {
-        "medianNs": 428750,
-        "p95Ns": 440792,
-        "residentBytes": 9076736
+        "medianNs": 402667,
+        "p95Ns": 415459,
+        "residentBytes": 8994816
       },
       "elkRender": {
-        "medianNs": 988875,
-        "p95Ns": 1013792,
-        "residentBytes": 10108928
+        "medianNs": 915583,
+        "p95Ns": 933125,
+        "residentBytes": 10174464
       },
       "talaLayout": {
-        "medianNs": 61096708,
-        "p95Ns": 67838417,
-        "residentBytes": 23314432
+        "medianNs": 38556333,
+        "p95Ns": 39853792,
+        "residentBytes": 18022400
       },
       "talaRender": {
-        "medianNs": 56635792,
-        "p95Ns": 63897958,
-        "residentBytes": 23560192
+        "medianNs": 39464291,
+        "p95Ns": 39764958,
+        "residentBytes": 20856832
       },
       "goLayout": null
     },
@@ -1174,24 +1174,24 @@
         "edges": 15
       },
       "elkLayout": {
-        "medianNs": 303250,
-        "p95Ns": 501250,
-        "residentBytes": 8929280
+        "medianNs": 278792,
+        "p95Ns": 301333,
+        "residentBytes": 9011200
       },
       "elkRender": {
-        "medianNs": 715458,
-        "p95Ns": 740125,
+        "medianNs": 647917,
+        "p95Ns": 750542,
         "residentBytes": 10092544
       },
       "talaLayout": {
-        "medianNs": 49736167,
-        "p95Ns": 53142333,
-        "residentBytes": 21217280
+        "medianNs": 42346500,
+        "p95Ns": 43856250,
+        "residentBytes": 18333696
       },
       "talaRender": {
-        "medianNs": 50082500,
-        "p95Ns": 55871583,
-        "residentBytes": 21200896
+        "medianNs": 42287875,
+        "p95Ns": 42460875,
+        "residentBytes": 17055744
       },
       "goLayout": null
     },
@@ -1204,24 +1204,24 @@
         "edges": 9
       },
       "elkLayout": {
-        "medianNs": 342416,
-        "p95Ns": 392416,
-        "residentBytes": 8978432
+        "medianNs": 317209,
+        "p95Ns": 342208,
+        "residentBytes": 8814592
       },
       "elkRender": {
-        "medianNs": 676333,
-        "p95Ns": 690166,
-        "residentBytes": 10125312
+        "medianNs": 632375,
+        "p95Ns": 653292,
+        "residentBytes": 10190848
       },
       "talaLayout": {
-        "medianNs": 29871583,
-        "p95Ns": 33047583,
-        "residentBytes": 16891904
+        "medianNs": 25730625,
+        "p95Ns": 26151583,
+        "residentBytes": 13598720
       },
       "talaRender": {
-        "medianNs": 30577416,
-        "p95Ns": 33304916,
-        "residentBytes": 16678912
+        "medianNs": 26119375,
+        "p95Ns": 26415000,
+        "residentBytes": 14843904
       },
       "goLayout": null
     },
@@ -1234,24 +1234,24 @@
         "edges": 9
       },
       "elkLayout": {
-        "medianNs": 138458,
-        "p95Ns": 149000,
-        "residentBytes": 8781824
+        "medianNs": 131875,
+        "p95Ns": 139458,
+        "residentBytes": 8896512
       },
       "elkRender": {
-        "medianNs": 400167,
-        "p95Ns": 410708,
-        "residentBytes": 9994240
+        "medianNs": 378250,
+        "p95Ns": 402834,
+        "residentBytes": 10059776
       },
       "talaLayout": {
-        "medianNs": 19913250,
-        "p95Ns": 21702334,
-        "residentBytes": 15319040
+        "medianNs": 15171708,
+        "p95Ns": 15572916,
+        "residentBytes": 14123008
       },
       "talaRender": {
-        "medianNs": 21252334,
-        "p95Ns": 22946292,
-        "residentBytes": 16351232
+        "medianNs": 15111125,
+        "p95Ns": 16032583,
+        "residentBytes": 15466496
       },
       "goLayout": null
     },
@@ -1264,24 +1264,24 @@
         "edges": 32
       },
       "elkLayout": {
-        "medianNs": 2012500,
-        "p95Ns": 2023958,
-        "residentBytes": 9682944
+        "medianNs": 1892917,
+        "p95Ns": 1939708,
+        "residentBytes": 9814016
       },
       "elkRender": {
-        "medianNs": 3189041,
-        "p95Ns": 3212875,
-        "residentBytes": 10878976
+        "medianNs": 2962208,
+        "p95Ns": 2983833,
+        "residentBytes": 11026432
       },
       "talaLayout": {
-        "medianNs": 122936209,
-        "p95Ns": 251057500,
-        "residentBytes": 30392320
+        "medianNs": 108073667,
+        "p95Ns": 109522959,
+        "residentBytes": 22265856
       },
       "talaRender": {
-        "medianNs": 179466208,
-        "p95Ns": 225012416,
-        "residentBytes": 33062912
+        "medianNs": 109370208,
+        "p95Ns": 111945500,
+        "residentBytes": 25313280
       },
       "goLayout": null
     },
@@ -1294,24 +1294,24 @@
         "edges": 6
       },
       "elkLayout": {
-        "medianNs": 204417,
-        "p95Ns": 212750,
-        "residentBytes": 9289728
+        "medianNs": 192792,
+        "p95Ns": 208583,
+        "residentBytes": 9388032
       },
       "elkRender": {
-        "medianNs": 563958,
-        "p95Ns": 1655875,
-        "residentBytes": 10846208
+        "medianNs": 524417,
+        "p95Ns": 537625,
+        "residentBytes": 10551296
       },
       "talaLayout": {
-        "medianNs": 31145958,
-        "p95Ns": 56858833,
-        "residentBytes": 14516224
+        "medianNs": 12870500,
+        "p95Ns": 13272042,
+        "residentBytes": 13041664
       },
       "talaRender": {
-        "medianNs": 27104417,
-        "p95Ns": 34303125,
-        "residentBytes": 15302656
+        "medianNs": 13220833,
+        "p95Ns": 13478375,
+        "residentBytes": 14057472
       },
       "goLayout": null
     },
@@ -1324,24 +1324,24 @@
         "edges": 7
       },
       "elkLayout": {
-        "medianNs": 440084,
-        "p95Ns": 450917,
-        "residentBytes": 9338880
+        "medianNs": 414708,
+        "p95Ns": 433500,
+        "residentBytes": 9502720
       },
       "elkRender": {
-        "medianNs": 959667,
-        "p95Ns": 985542,
-        "residentBytes": 10518528
+        "medianNs": 898334,
+        "p95Ns": 958416,
+        "residentBytes": 10813440
       },
       "talaLayout": {
-        "medianNs": 38879750,
-        "p95Ns": 49508375,
-        "residentBytes": 15155200
+        "medianNs": 15139584,
+        "p95Ns": 16025000,
+        "residentBytes": 13680640
       },
       "talaRender": {
-        "medianNs": 28646584,
-        "p95Ns": 42258667,
-        "residentBytes": 16269312
+        "medianNs": 15690584,
+        "p95Ns": 15756625,
+        "residentBytes": 13926400
       },
       "goLayout": null
     },
@@ -1354,24 +1354,24 @@
         "edges": 8
       },
       "elkLayout": {
-        "medianNs": 299250,
-        "p95Ns": 308208,
-        "residentBytes": 9060352
+        "medianNs": 281709,
+        "p95Ns": 291542,
+        "residentBytes": 8994816
       },
       "elkRender": {
-        "medianNs": 587084,
-        "p95Ns": 595791,
-        "residentBytes": 10158080
+        "medianNs": 541709,
+        "p95Ns": 555292,
+        "residentBytes": 10190848
       },
       "talaLayout": {
-        "medianNs": 26643625,
-        "p95Ns": 38955917,
-        "residentBytes": 13647872
+        "medianNs": 12900292,
+        "p95Ns": 13659750,
+        "residentBytes": 12402688
       },
       "talaRender": {
-        "medianNs": 27542666,
-        "p95Ns": 47878541,
-        "residentBytes": 14483456
+        "medianNs": 13131083,
+        "p95Ns": 13228958,
+        "residentBytes": 13320192
       },
       "goLayout": null
     },
@@ -1384,24 +1384,24 @@
         "edges": 4
       },
       "elkLayout": {
-        "medianNs": 88459,
-        "p95Ns": 101041,
-        "residentBytes": 8650752
+        "medianNs": 84042,
+        "p95Ns": 101625,
+        "residentBytes": 8814592
       },
       "elkRender": {
-        "medianNs": 263458,
-        "p95Ns": 279000,
-        "residentBytes": 9781248
+        "medianNs": 244708,
+        "p95Ns": 260542,
+        "residentBytes": 9945088
       },
       "talaLayout": {
-        "medianNs": 16862166,
-        "p95Ns": 35358250,
-        "residentBytes": 13156352
+        "medianNs": 4830958,
+        "p95Ns": 5229584,
+        "residentBytes": 13090816
       },
       "talaRender": {
-        "medianNs": 18033083,
-        "p95Ns": 36846000,
-        "residentBytes": 14254080
+        "medianNs": 5052208,
+        "p95Ns": 5845084,
+        "residentBytes": 14221312
       },
       "goLayout": null
     }
