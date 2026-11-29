@@ -67,8 +67,11 @@ mod ancestry;
 mod reachability;
 mod scope_order;
 mod scoring;
-pub(crate) use scoring::SourceEdgeLengthOptions;
-pub use scoring::{SourceFlowScenario, source_flow_checkpoints};
+pub(crate) use scoring::{SourceEdgeLengthOptions, SourceSymmetryWorkspace};
+pub use scoring::{
+    SourceFlowScenario, SourceSymmetryScenario, source_flow_checkpoints,
+    source_symmetry_checkpoints,
+};
 mod split;
 mod transpose;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};

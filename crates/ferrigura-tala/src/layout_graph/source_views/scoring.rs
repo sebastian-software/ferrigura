@@ -14,6 +14,9 @@ mod positioned;
 mod prepare;
 mod routes;
 mod sizeless;
+mod symmetry;
+pub(crate) use symmetry::SourceSymmetryWorkspace;
+pub use symmetry::proof::{SourceSymmetryScenario, source_symmetry_checkpoints};
 
 const TURN_PENALTY_MULTIPLIER: f64 = 0.125;
 const CROSSING_COST_WEIGHT: f64 = 0.110_592;

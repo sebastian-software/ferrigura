@@ -1036,7 +1036,8 @@
     "sizeless::sized_cost::label_counts::tests::node_edge_length_counts_every_parallel_label"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestSymmetryCanceledDuringPairScan": [
-    "sizeless::sized_cost::symmetry::tests::cancellation_in_symmetry_pair_scan_returns_no_matches"
+    "sizeless::sized_cost::symmetry::tests::cancellation_in_symmetry_pair_scan_returns_no_matches",
+    "layout_graph::source_views::scoring::symmetry::tests::native_pair_scan_observes_cancellation_before_any_pair_is_published"
   ],
   "internal/placementcost/edge_length_scorer_test.go#TestNodeEdgeLengthScorerCanceledPreparationCanRetry": [
     "sizeless::sized_cost::node_scorer::tests::cancelled_node_preparation_leaves_the_scorer_retryable"
@@ -1120,7 +1121,8 @@
     "layout_graph::source_views::scoring::tests::source_view_edge_length_state_matches_the_original_graph_hash_fixture"
   ],
   "internal/placementcost/symmetry_frames_test.go#TestSymmetryFrameMembershipRepresentationsAgree": [
-    "sizeless::sized_cost::frames::symmetry::tests::wide_recursive_symmetry_keeps_values_across_membership_representations"
+    "sizeless::sized_cost::frames::symmetry::tests::wide_recursive_symmetry_keeps_values_across_membership_representations",
+    "layout_graph::source_views::scoring::symmetry::tests::source_wide_symmetry_matches_linear_membership_and_uncached_recursion"
   ],
   "internal/placementcost/symmetry_obstructed_test.go#TestObstructedMatchesReference": [
     "sizeless::sized_cost::symmetry::tests::obstruction::sibling_obstruction_scan_matches_go_boxes_and_cancellation_points"
@@ -1150,7 +1152,8 @@
     "sizeless::sized_cost::symmetry::tests::split_component_does_not_use_foreign_obstacles_in_placement_scoring"
   ],
   "internal/placementcost/symmetry_test.go#TestIsLocallySymmetrical": [
-    "sizeless::sized_cost::symmetry::tests::local_symmetry_includes_credit_from_unmatched_neighbors"
+    "sizeless::sized_cost::symmetry::tests::local_symmetry_includes_credit_from_unmatched_neighbors",
+    "layout_graph::source_views::scoring::symmetry::tests::source_local_symmetry_includes_live_unmatched_neighbor_credit"
   ],
   "internal/placementcost/symmetry_test.go#TestSourceArrowDistanceMatchesEquivalentTargetArrow": [
     "sizeless::sized_cost::label_counts::tests::source_arrow_and_reversed_target_arrow_have_identical_direction_cost"
