@@ -179,6 +179,9 @@ fn swap_score(
     let known = memo
         .as_mut()
         .map_or_else(CandidateScore::default, |memo| memo.lookup(point));
+    if let Some(memo) = &mut memo {
+        memo.verify(arena, abductions, known, [0.0, f64::INFINITY]);
+    }
     let length = if let Some(score) = current {
         score.edge_length
     } else if known.level >= ScoreLevel::EdgeLength {

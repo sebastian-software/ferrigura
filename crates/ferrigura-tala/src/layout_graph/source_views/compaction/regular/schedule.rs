@@ -11,6 +11,16 @@ pub(crate) struct CompactionSchedule {
     entries: [Entry; SCHEDULE_ENTRIES],
     before: OptimizerGraphImage,
     next: usize,
+    policy: CompactionPolicy,
+    pub(crate) mismatches: u64,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum CompactionPolicy {
+    Always,
+    #[default]
+    SkipKnownNoOp,
+    VerifyKnownNoOp,
 }
 
 #[derive(Default)]
@@ -35,12 +45,19 @@ impl CompactionSchedule {
             entries: std::array::from_fn(|_| Entry::default()),
             before: OptimizerGraphImage::default(),
             next: 0,
+            policy: CompactionPolicy::default(),
+            mismatches: 0,
         }
+    }
+
+    pub(crate) fn with_policy(mut self, policy: CompactionPolicy) -> Self {
+        self.policy = policy;
+        self
     }
 
     /// Runs a periodic source compaction for the same stable level and
     /// abduction slice. An unchanged no-op skips with one cancellation poll.
-    /// Returns whether the compaction was skipped.
+    /// Returns whether the schedule recognized a known no-op.
     pub(crate) fn run(
         &mut self,
         arena: &mut GraphArena,
@@ -48,11 +65,20 @@ impl CompactionSchedule {
         cancellation: Cancellation<'_>,
         score: &mut ScoreCompaction<'_>,
     ) -> Result<bool, Error> {
+        if self.policy == CompactionPolicy::Always {
+            arena.compact_source_layout_axis(self.view, options, cancellation, score)?;
+            return Ok(false);
+        }
         let key = Key::from(options);
         let known = self.entries.iter().position(|entry| entry.key == Some(key));
         if let Some(slot) = known
             && self.entries[slot].image.unchanged(arena, self.view)
         {
+            if self.policy == CompactionPolicy::VerifyKnownNoOp {
+                arena.compact_source_layout_axis(self.view, options, cancellation, score)?;
+                self.mismatches += u64::from(!self.entries[slot].image.unchanged(arena, self.view));
+                return Ok(true);
+            }
             if cancellation.reason().is_some() {
                 return Err(Error::Cancelled);
             }

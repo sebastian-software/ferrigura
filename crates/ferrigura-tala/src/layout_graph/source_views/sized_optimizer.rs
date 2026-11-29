@@ -48,6 +48,7 @@ pub(crate) struct SourceSizedOptimizer {
     skipped_swap_order: Vec<usize>,
     scores: SizedScoreMemo,
     quiet: Vec<QuietNode>,
+    quiet_observation: Option<QuietSearchObservation>,
     image: OptimizerGraphImage,
     image_at: Option<(u64, u64)>,
     herd_values: Vec<u64>,
@@ -59,6 +60,14 @@ struct Stamp {
     clock: u64,
     turn: u64,
     crossing: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct QuietSearchObservation {
+    pub(crate) swaps: u64,
+    pub(crate) transposes: u64,
+    pub(crate) mismatches: u64,
+    verify: bool,
 }
 
 #[derive(Clone, Default)]
@@ -84,10 +93,28 @@ impl SourceSizedOptimizer {
             skipped_swap_order: Vec::new(),
             scores: SizedScoreMemo::new(memo_enabled),
             quiet: Vec::new(),
+            quiet_observation: None,
             image: OptimizerGraphImage::default(),
             image_at: None,
             herd_values: Vec::new(),
         }
+    }
+
+    pub(crate) fn observe_quiet(mut self, verify: bool) -> Self {
+        self.quiet_observation = Some(QuietSearchObservation {
+            verify,
+            ..Default::default()
+        });
+        self.scores.observe_verification(verify);
+        self
+    }
+
+    pub(crate) fn quiet_observation(&self) -> Option<&QuietSearchObservation> {
+        self.quiet_observation.as_ref()
+    }
+
+    pub(crate) fn memo_verification(&self) -> (u64, u64) {
+        self.scores.verification()
     }
 
     pub(crate) fn optimize(
@@ -195,7 +222,13 @@ impl SourceSizedOptimizer {
                     };
                 }
             }
-            let swap = if stamp.is_some() && self.quiet[graph_index].no_swap == stamp {
+            let known_no_swap = stamp.is_some() && self.quiet[graph_index].no_swap == stamp;
+            let verify_no_swap = known_no_swap
+                && self.quiet_observation.as_mut().is_some_and(|observation| {
+                    observation.swaps += 1;
+                    observation.verify
+                });
+            let swap = if known_no_swap && !verify_no_swap {
                 self.skipped_swap_order.resize(count, 0);
                 rng.shuffle(&mut self.skipped_swap_order, || work.step())?;
                 None
@@ -216,7 +249,11 @@ impl SourceSizedOptimizer {
                     },
                     work,
                 )?;
-                if swap.is_none() && stamp.is_some() && stamp == self.stamp(arena) {
+                if verify_no_swap {
+                    if let Some(observation) = &mut self.quiet_observation {
+                        observation.mismatches += u64::from(swap.is_some());
+                    }
+                } else if swap.is_none() && stamp.is_some() && stamp == self.stamp(arena) {
                     self.quiet[graph_index].no_swap = stamp;
                 }
                 swap
@@ -228,7 +265,14 @@ impl SourceSizedOptimizer {
                 changed = true;
                 continue;
             }
-            if !(stamp.is_some() && self.quiet[graph_index].no_transpose == stamp) {
+            let known_no_transpose =
+                stamp.is_some() && self.quiet[graph_index].no_transpose == stamp;
+            let verify_no_transpose = known_no_transpose
+                && self.quiet_observation.as_mut().is_some_and(|observation| {
+                    observation.transposes += 1;
+                    observation.verify
+                });
+            if !known_no_transpose || verify_no_transpose {
                 charge_transpose(arena, self.view, node, options.abductions, work)?;
                 if self.scores.enabled
                     && self.image_at != Some((self.scores.version, self.scores.clock))
@@ -251,12 +295,15 @@ impl SourceSizedOptimizer {
                     self.invalidate();
                 }
                 work.step()?;
+                let unchanged = stamp.is_some() && stamp == self.stamp(arena);
+                if !turned && unchanged {
+                    self.quiet[graph_index].no_transpose = stamp;
+                } else if let Some(observation) = &mut self.quiet_observation {
+                    observation.mismatches += u64::from(verify_no_transpose);
+                }
                 if turned {
                     changed = true;
                     continue;
-                }
-                if stamp.is_some() && stamp == self.stamp(arena) {
-                    self.quiet[graph_index].no_transpose = stamp;
                 }
             }
             if options.temperature != 0.0

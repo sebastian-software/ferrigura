@@ -376,6 +376,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let state = ferrigura_tala::source_sized_memo_matrix(request)?;
             serde_json::to_writer(output, &state)?;
         }
+        Some("--source-quiet-placement") => {
+            let request = serde_json::from_reader(input)?;
+            let state = ferrigura_tala::source_engine::source_quiet_placement(request)?;
+            serde_json::to_writer(output, &state)?;
+        }
         Some("--source-sized-optimizer") => {
             let request = serde_json::from_reader(input)?;
             let state = ferrigura_tala::source_sized_pass_checkpoint(request)?;

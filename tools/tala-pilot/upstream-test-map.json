@@ -1818,6 +1818,15 @@
   "internal/placement/moves_guard_test.go#TestCompactionMoveGuardPanicRestoresExactState": [
     "layout_graph::source_views::compaction::regular::tests::source_compaction_move_panic_restores_geometry_costs_and_memo"
   ],
+  "internal/placement/optimizer_quiet_test.go#TestIdleLevelsMatchFullPasses": [
+    "source_engine::placement_controller::quiet_proof::tests::source_idle_levels_match_full_passes"
+  ],
+  "internal/placement/optimizer_quiet_test.go#TestKnownNoOpCompactionsMatchFullSchedule": [
+    "source_engine::placement_controller::quiet_proof::tests::source_known_no_op_compactions_match_full_schedule"
+  ],
+  "internal/placement/optimizer_quiet_test.go#TestQuietSkipsMatchFullSearch": [
+    "source_engine::placement_controller::quiet_proof::tests::source_quiet_skips_match_full_search"
+  ],
   "internal/placement/optimizer_search3_test.go#TestScoreMemoOptimizeCallsMatchWithout": [
     "layout_graph::source_views::sized_optimizer::matrix::tests::sized_optimizer_memo_and_plain_calls_agree_across_guards_and_external_moves"
   ],

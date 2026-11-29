@@ -8,8 +8,8 @@ use super::{
 };
 use crate::initialize::Cell;
 use crate::layout_graph::source_views::{
-    CompactionAxis, CompactionSchedule, GraphArena, RegularCompaction, SizedPassOptions,
-    SourceEdgeAbduction, SourceSizedOptimizer, SourceSizelessOptimizer, ViewId,
+    CompactionAxis, CompactionPolicy, CompactionSchedule, GraphArena, RegularCompaction,
+    SizedPassOptions, SourceEdgeAbduction, SourceSizedOptimizer, SourceSizelessOptimizer, ViewId,
 };
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS, WorkGuard};
 use crate::sizeless::source::LocalOperation;
@@ -22,6 +22,25 @@ pub(crate) struct LocalMaintenance<'a> {
     compactions: CompactionSchedule,
     optimizer: SourceSizelessOptimizer,
     sized: Option<SourceSizedOptimizer>,
+    options: Option<OptimizationOptions>,
+    compaction_skips: u64,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct OptimizationOptions {
+    pub(crate) skip_idle: bool,
+    pub(crate) score_memo: bool,
+    pub(crate) verify_quiet: bool,
+    pub(crate) compaction: CompactionPolicy,
+}
+
+#[derive(Default, serde::Serialize)]
+pub(crate) struct OptimizationCounts {
+    pub(crate) quiet_swaps: u64,
+    pub(crate) quiet_transposes: u64,
+    pub(crate) compaction_skips: u64,
+    pub(crate) memo_checks: u64,
+    pub(crate) mismatches: u64,
 }
 
 impl<'a> LocalMaintenance<'a> {
@@ -38,6 +57,29 @@ impl<'a> LocalMaintenance<'a> {
             compactions: CompactionSchedule::new(view),
             optimizer,
             sized: None,
+            options: None,
+            compaction_skips: 0,
+        }
+    }
+
+    pub(crate) fn with_optimization(mut self, options: OptimizationOptions) -> Self {
+        self.options = Some(options);
+        self.compactions = self.compactions.with_policy(options.compaction);
+        self
+    }
+
+    pub(crate) fn record_optimization(&self, counts: &mut OptimizationCounts) {
+        counts.compaction_skips += self.compaction_skips;
+        counts.mismatches += self.compactions.mismatches;
+        if let Some(sized) = &self.sized {
+            if let Some(observation) = sized.quiet_observation() {
+                counts.quiet_swaps += observation.swaps;
+                counts.quiet_transposes += observation.transposes;
+                counts.mismatches += observation.mismatches;
+            }
+            let (checks, mismatches) = sized.memo_verification();
+            counts.memo_checks += checks;
+            counts.mismatches += mismatches;
         }
     }
 
@@ -82,7 +124,12 @@ impl<'a> LocalMaintenance<'a> {
                         cancellation,
                     )
                     .map_err(|error| error.into_layout_error())?;
-                self.sized = Some(SourceSizedOptimizer::new(view, fixed_origin, true));
+                self.sized = Some(if let Some(options) = self.options {
+                    SourceSizedOptimizer::new(view, fixed_origin, options.score_memo)
+                        .observe_quiet(options.verify_quiet)
+                } else {
+                    SourceSizedOptimizer::new(view, fixed_origin, true)
+                });
                 Ok(())
             }
             LocalOperation::SizedPass {
@@ -126,7 +173,7 @@ impl<'a> LocalMaintenance<'a> {
             }
             LocalOperation::SizedCompaction(axis, factor, bodies) => {
                 install_sized_positions(arena, view, bodies)?;
-                self.compactions.run(
+                self.run_compaction(
                     arena,
                     RegularCompaction {
                         axis,
@@ -136,7 +183,6 @@ impl<'a> LocalMaintenance<'a> {
                         move_work_limit: MAX_OPTIMIZATION_WORK_UNITS,
                     },
                     cancellation,
-                    &mut GraphArena::score_source_compaction,
                 )?;
                 read_sized_positions(arena, view, bodies)
             }
@@ -167,7 +213,7 @@ impl<'a> LocalMaintenance<'a> {
                 },
             )?;
         }
-        self.compactions.run(
+        self.run_compaction(
             arena,
             RegularCompaction {
                 axis,
@@ -177,10 +223,27 @@ impl<'a> LocalMaintenance<'a> {
                 move_work_limit: MAX_OPTIMIZATION_WORK_UNITS,
             },
             cancellation,
-            &mut GraphArena::score_source_compaction,
         )?;
         self.optimizer.reset_occupied(arena);
         self.read_grid_positions(arena, positions)
+    }
+
+    fn run_compaction(
+        &mut self,
+        arena: &mut GraphArena,
+        request: RegularCompaction<'_>,
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        let skipped = self.compactions.run(
+            arena,
+            request,
+            cancellation,
+            &mut GraphArena::score_source_compaction,
+        )?;
+        if self.options.is_some() {
+            self.compaction_skips += u64::from(skipped);
+        }
+        Ok(())
     }
 
     fn read_grid_positions(&self, arena: &GraphArena, positions: &mut [Cell]) -> Result<(), Error> {

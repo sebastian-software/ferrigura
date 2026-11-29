@@ -2,7 +2,9 @@
 // Source: D2 b463ea5, internal/placement/optimizer_score_memo.go.
 
 use super::{GraphArena, Point};
+use crate::layout_graph::source_views::{SourceEdgeAbduction, scoring::SourceEdgeLengthOptions};
 use crate::limits::Cancellation;
+use crate::sizeless::precision_compare;
 
 const MIN_SLOTS: usize = 64;
 
@@ -62,6 +64,7 @@ pub(in crate::layout_graph::source_views) struct SizedScoreMemo {
     pub(in crate::layout_graph::source_views) version: u64,
     pub(in crate::layout_graph::source_views) clock: u64,
     pub(in crate::layout_graph::source_views) observation: Option<ScoreMemoObservation>,
+    verification: Option<(u64, u64)>,
     last_mover: Option<usize>,
     last_move: u64,
     other_move: u64,
@@ -78,6 +81,7 @@ impl SizedScoreMemo {
             version: u64::from(enabled),
             clock: 0,
             observation: None,
+            verification: None,
             last_mover: None,
             last_move: 0,
             other_move: 0,
@@ -85,6 +89,14 @@ impl SizedScoreMemo {
             spare: Vec::new(),
             used: 0,
         }
+    }
+
+    pub(in crate::layout_graph::source_views) fn observe_verification(&mut self, verify: bool) {
+        self.verification = verify.then_some((0, 0));
+    }
+
+    pub(in crate::layout_graph::source_views) fn verification(&self) -> (u64, u64) {
+        self.verification.unwrap_or_default()
     }
 
     pub(in crate::layout_graph::source_views) fn invalidate(&mut self) {
@@ -268,6 +280,51 @@ impl<'a> CandidateMemo<'a> {
 
     pub(super) fn lookup(&mut self, location: Point) -> CandidateScore {
         self.memo.lookup(self.key(location), self.costs)
+    }
+
+    pub(super) fn verify(
+        &mut self,
+        arena: &mut GraphArena,
+        abductions: Option<&[SourceEdgeAbduction]>,
+        known: CandidateScore,
+        [offset, bound]: [f64; 2],
+    ) {
+        let Some((hits, mismatches)) = &mut self.memo.verification else {
+            return;
+        };
+        if known.level == ScoreLevel::Empty {
+            return;
+        }
+        *hits += 1;
+        let cancellation = Cancellation::None;
+        let exact = arena.source_node_edge_length(
+            self.node,
+            SourceEdgeLengthOptions {
+                abductions,
+                ..SourceEdgeLengthOptions::POSITIONED
+            },
+            cancellation,
+        );
+        let matches = exact.is_ok_and(|exact| {
+            if known.level == ScoreLevel::LowerBound {
+                let wrongly_discarded = bound != f64::INFINITY
+                    && precision_compare(known.length - offset, bound).is_gt()
+                    && !precision_compare(exact - offset, bound).is_gt();
+                return !(known.length > exact || wrongly_discarded);
+            }
+            if exact.to_bits() != known.length.to_bits() {
+                return false;
+            }
+            if known.level == ScoreLevel::All {
+                let columns =
+                    arena.source_column_crossing_cost(self.node, abductions, cancellation);
+                let symmetry = arena.source_node_symmetry(self.node, abductions, cancellation);
+                return columns.is_ok_and(|score| score.to_bits() == known.extra[0].to_bits())
+                    && symmetry.is_ok_and(|score| score.to_bits() == known.extra[1].to_bits());
+            }
+            true
+        });
+        *mismatches += u64::from(!matches);
     }
 
     pub(super) fn store(&mut self, location: Point, score: CandidateScore) {

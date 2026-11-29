@@ -64,8 +64,8 @@ pub use completed_result::proof::{
 mod common_uncles;
 mod compaction;
 pub(crate) use compaction::{
-    CompactionAxis, CompactionCost, CompactionSchedule, CompactionScoreRequest, RegularCompaction,
-    ScoreCompaction,
+    CompactionAxis, CompactionCost, CompactionPolicy, CompactionSchedule, CompactionScoreRequest,
+    RegularCompaction, ScoreCompaction,
 };
 pub use compaction::{TransitionCompactionScenario, transition_compaction_checkpoint};
 mod distance_islands;
@@ -84,7 +84,7 @@ mod optimizer_geometry;
 mod optimizer_image;
 mod optimizer_snapshot;
 mod sized_optimizer;
-pub(crate) use sized_optimizer::{SizedPassOptions, SourceSizedOptimizer};
+pub(crate) use sized_optimizer::{QuietSearchObservation, SizedPassOptions, SourceSizedOptimizer};
 pub use sized_optimizer::{
     SourceSizedMatrixInput, SourceSizedPassInput, source_sized_memo_matrix,
     source_sized_pass_checkpoint,

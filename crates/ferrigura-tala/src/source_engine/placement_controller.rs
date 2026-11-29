@@ -6,11 +6,16 @@ use super::container_direct::{
     quarter_turn::{InteriorScope, orient_source_interior},
 };
 use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
-use super::placement_scope::{LocalMaintenance, PreparedPlacementScope, finish_sized_positions};
+use super::placement_scope::{
+    LocalMaintenance, OptimizationCounts, OptimizationOptions, PreparedPlacementScope,
+    finish_sized_positions,
+};
 use crate::layout_graph::source_views::{GraphArena, SourceSizelessOptimizer, ViewId};
 use crate::limits::{Cancellation, WorkGuard};
 use crate::sizeless::source::place_nodes_orthogonally;
 use crate::{Error, Point};
+
+pub(super) mod quiet_proof;
 
 #[cfg(test)]
 mod ownership;
@@ -19,9 +24,21 @@ pub(super) fn place(
     arena: &mut GraphArena,
     source: ViewId,
     seed: i64,
+    trial: Option<&mut OrientationTrial>,
+    cancellation: Cancellation<'_>,
+    work: &mut WorkGuard<'_>,
+) -> Result<(), Error> {
+    place_with_optimization(arena, source, seed, trial, cancellation, work, None)
+}
+
+fn place_with_optimization(
+    arena: &mut GraphArena,
+    source: ViewId,
+    seed: i64,
     mut trial: Option<&mut OrientationTrial>,
     cancellation: Cancellation<'_>,
     work: &mut WorkGuard<'_>,
+    mut optimization: Option<(OptimizationOptions, &mut OptimizationCounts)>,
 ) -> Result<(), Error> {
     let mut orientation = None;
     visit_child_views(
@@ -64,11 +81,17 @@ pub(super) fn place(
                             prepared.initialize_arena(arena, view, seed, cancellation)?;
                         let optimizer = SourceSizelessOptimizer::new(arena, view, cancellation)
                             .map_err(|error| error.into_layout_error())?;
-                        let idle = optimizer.idle();
+                        let idle = optimizer.idle()
+                            && optimization
+                                .as_ref()
+                                .is_none_or(|(options, _)| options.skip_idle);
                         let prepared =
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
                         let mut maintenance =
                             LocalMaintenance::new(view, scope.root, abductions, optimizer);
+                        if let Some((options, _)) = &optimization {
+                            maintenance = maintenance.with_optimization(*options);
+                        }
                         let positions = place_nodes_orthogonally(
                             prepared.orthogonal(scope.ancestor_obstacles),
                             initialized,
@@ -77,8 +100,11 @@ pub(super) fn place(
                             cancellation,
                             |operation| maintenance.apply(arena, operation, cancellation, work),
                             |_| {},
-                        )?;
-                        finish_sized_positions(arena, view, &positions)?;
+                        );
+                        if let Some((_, counts)) = &mut optimization {
+                            maintenance.record_optimization(counts);
+                        }
+                        finish_sized_positions(arena, view, &positions?)?;
                         for index in 0..arena.view(view).nodes.len() {
                             let node = arena.view(view).nodes[index];
                             if let Some(&cluster) = arena.clusters(view).get(&node) {

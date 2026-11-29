@@ -6,7 +6,7 @@ use serde::Serialize;
 mod initialize;
 mod maintenance;
 pub use initialize::{InitialScopeScenario, initial_scope_checkpoints};
-pub(crate) use maintenance::LocalMaintenance;
+pub(crate) use maintenance::{LocalMaintenance, OptimizationCounts, OptimizationOptions};
 
 use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
 use crate::initialize::Grid;

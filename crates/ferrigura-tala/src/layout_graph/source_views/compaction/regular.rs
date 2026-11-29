@@ -19,7 +19,7 @@ mod schedule;
 
 #[cfg(test)]
 mod tests;
-pub(crate) use schedule::CompactionSchedule;
+pub(crate) use schedule::{CompactionPolicy, CompactionSchedule};
 
 const PASSES_PER_SWEEP: usize = 20;
 

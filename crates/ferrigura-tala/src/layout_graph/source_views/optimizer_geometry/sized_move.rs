@@ -114,6 +114,9 @@ impl SizedMoveScratch {
             let known = memo
                 .as_mut()
                 .map_or_else(CandidateScore::default, |memo| memo.lookup(original));
+            if let Some(memo) = &mut memo {
+                memo.verify(sweep.arena, input.abductions, known, [symmetry_cost, least]);
+            }
             let baseline = sweep.edge_length(known, None, cancellation)?;
             let extra = sweep.score_geometry(known, cancellation)?;
             if let Some(memo) = &mut memo {
@@ -150,6 +153,9 @@ impl SizedMoveScratch {
                 let known = memo
                     .as_mut()
                     .map_or_else(CandidateScore::default, |memo| memo.lookup(location));
+                if let Some(memo) = &mut memo {
+                    memo.verify(sweep.arena, input.abductions, known, [symmetry_cost, least]);
+                }
                 let edge_length = sweep.edge_length(known, bound, cancellation)?;
                 let discarded = above_score(edge_length, [symmetry_cost, least]);
                 if let Some(memo) = &mut memo {

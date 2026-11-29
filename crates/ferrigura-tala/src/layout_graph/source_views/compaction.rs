@@ -23,7 +23,7 @@ mod score;
 mod shifts;
 
 pub use proof::{TransitionCompactionScenario, transition_compaction_checkpoint};
-pub(crate) use regular::{CompactionSchedule, RegularCompaction};
+pub(crate) use regular::{CompactionPolicy, CompactionSchedule, RegularCompaction};
 pub(crate) use shifts::{CompactionCost, CompactionScoreRequest, ScoreCompaction};
 
 #[cfg(test)]

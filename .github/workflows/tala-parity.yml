@@ -98,6 +98,8 @@ jobs:
           cargo build --locked --release --manifest-path tools/tala-pilot/rust/Cargo.toml
           node tools/tala-pilot/check-source-sized-memo-matrix.mjs \
             .tala-reference tools/tala-pilot/rust/target/release/ferrigura-tala
+          node tools/tala-pilot/check-source-quiet-placement.mjs \
+            .tala-reference tools/tala-pilot/rust/target/release/ferrigura-tala
       - name: Compare source placement scores, swap geometry, and transposition with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
