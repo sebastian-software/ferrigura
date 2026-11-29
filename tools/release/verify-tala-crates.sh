@@ -44,6 +44,9 @@ if cmp -s "$work/tala.svg" "$work/elk.svg"; then
   exit 1
 fi
 
+node "$root/homepage/scripts/verify-layout-release.mjs" \
+  --cli "$cli" --version "$version" --revision "$revision"
+
 mkdir -p "$work/library/src"
 cat > "$work/library/Cargo.toml" <<TOML
 [package]
