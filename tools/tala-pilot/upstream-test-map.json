@@ -2217,6 +2217,15 @@
   "internal/routing/post_route_atomicity_test.go#TestPostRouteWorkLimitAfterMutationRestoresExactRoute": [
     "layout_graph::source_views::route_stage::simplify::tests::source_simplify_exhaustion_rolls_back_after_replacement"
   ],
+  "internal/routing/post_route_atomicity_test.go#TestRouteStagePanicRestoresGraphCachesAndNodePositions": [
+    "layout_graph::source_views::route_stage::post_route_tests::source_route_stage_panic_restores_graph_coefficients_and_node_position"
+  ],
+  "internal/routing/post_route_atomicity_test.go#TestRouteStagePreflightCapsExtraEdgesBeforeSnapshot": [
+    "layout_graph::source_views::route_stage::post_route_tests::source_route_stage_validates_extra_limits_before_capturing_routes"
+  ],
+  "internal/routing/post_route_atomicity_test.go#TestRouteWorkGuardAdditionCannotOverflow": [
+    "layout_graph::source_views::route_stage::post_route_tests::source_route_work_guard_rejects_addition_past_the_integer_limit"
+  ],
   "internal/routing/post_route_atomicity_test.go#TestSwapEdgePortsDoesNotReportRolledBackSwap": [
     "layout_graph::source_views::route_stage::swap_ports::tests::source_swap_edge_ports_does_not_report_rolled_back_swap"
   ],

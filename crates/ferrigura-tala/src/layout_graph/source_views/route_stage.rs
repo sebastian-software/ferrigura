@@ -19,6 +19,8 @@ mod ovg;
 pub(crate) use ovg::OvgBuildLimits;
 mod point_capacity;
 mod positioned_coordinator;
+#[cfg(test)]
+mod post_route_tests;
 mod proof;
 mod refine_selected;
 mod reorder_duplicates;
@@ -158,21 +160,40 @@ impl GraphArena {
         cancellation: Cancellation<'_>,
         stage: impl FnOnce(&mut Self, &mut SourceRouteGuard<'_>) -> Result<T, Error>,
     ) -> Result<T, Error> {
+        self.run_source_route_stage_with_limit(
+            view,
+            extra,
+            location,
+            MAX_ROUTE_STAGE_WORK,
+            cancellation,
+            stage,
+        )
+    }
+
+    pub(super) fn run_source_route_stage_with_limit<'a, T>(
+        &mut self,
+        view: ViewId,
+        extra: &[usize],
+        location: &'static str,
+        limit: u64,
+        cancellation: Cancellation<'a>,
+        stage: impl FnOnce(&mut Self, &mut SourceRouteGuard<'a>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         self.validate_source_view(view, cancellation, location)
             .map_err(super::preflight::PreflightError::into_layout_error)?;
-        let mut guard = SourceRouteGuard::new(cancellation, MAX_ROUTE_STAGE_WORK)?;
+        let mut guard = SourceRouteGuard::new(cancellation, limit)?;
         self.validate_source_route_geometry(view, extra, &mut guard)?;
         self.source_route_transaction(view, extra, &mut guard, stage)
     }
 
     /// Captures the route-stage mutation state after source topology and
     /// geometry preflight. The same budget remains active during the callback.
-    pub(crate) fn source_route_transaction<T>(
+    pub(crate) fn source_route_transaction<'a, T>(
         &mut self,
         view: ViewId,
         extra: &[usize],
-        guard: &mut SourceRouteGuard<'_>,
-        stage: impl FnOnce(&mut Self, &mut SourceRouteGuard<'_>) -> Result<T, Error>,
+        guard: &mut SourceRouteGuard<'a>,
+        stage: impl FnOnce(&mut Self, &mut SourceRouteGuard<'a>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let snapshot = mutation::RouteMutations::capture(self, view, extra, guard)?;
         let mut pending = mutation::PendingRouteStage::new(self, snapshot);
