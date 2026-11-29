@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { sourceSignatureCases, verifySourceSignatures } from './check-rust-source-signatures.mjs';
@@ -118,7 +118,12 @@ export function verifyAdapterSignatures(root, names) {
     .filter((file) => file.endsWith('.rmeta'));
   assert.equal(libraries.length, 1, 'Expected metadata for the real ferrigura-tala library.');
   const [library] = libraries;
-  // An explicit target splits host proc macros from target dependency metadata.
+  // Cargo can store metadata in deps/ or a separate build output per crate.
+  // The explicit target directory separates target libraries from host build dependencies.
+  const libraryPath = library.split(sep);
+  const targetIndex = libraryPath.lastIndexOf(host);
+  assert(targetIndex >= 0, 'Expected metadata under the explicit Cargo target directory.');
+  const targetOutput = libraryPath.slice(0, targetIndex + 1).join(sep) + sep;
   const dependencies = [
     ...new Set(artifacts.flatMap(({ filenames }) => filenames.map(dirname))),
   ].flatMap((directory) => ['-L', `dependency=${directory}`]);
@@ -204,7 +209,7 @@ export function verifyAdapterSignatures(root, names) {
       compiler,
       host,
       artifacts,
-      targetDependencies: dirname(library),
+      targetOutput,
       dependencies,
       options,
     });

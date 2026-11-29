@@ -10,7 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 const contextExpected = /expected `Cancellation<'_>`, found `Option<_>`/;
 const sharedGraphExpected = /expected `&GraphArena`, found `Option<_>`/;
@@ -253,7 +253,7 @@ export function verifySourceSignatures(root, names, build) {
   const crateDirectory = join(root, 'crates/ferrigura-tala');
   const source = join(crateDirectory, 'src');
   const owners = [...new Set(probes.map(({ owner }) => owner))];
-  const { scratch, compiler, host, artifacts, targetDependencies, dependencies, options } = build;
+  const { scratch, compiler, host, artifacts, targetOutput, dependencies, options } = build;
   const overlayCrate = join(scratch, 'source');
   const overlay = join(overlayCrate, 'src');
   mkdirSync(overlay, { recursive: true });
@@ -279,7 +279,7 @@ export function verifySourceSignatures(root, names, build) {
       const metadata = artifacts
         .filter(({ target: artifact, profile }) => artifact.name === target && !profile.test)
         .flatMap(({ filenames }) => filenames)
-        .filter((file) => file.endsWith('.rmeta') && dirname(file) === targetDependencies);
+        .filter((file) => file.endsWith('.rmeta') && file.startsWith(targetOutput));
       assert.equal(metadata.length, 1, `Expected the actual ${name} dependency metadata.`);
       return ['--extern', `${(rename ?? target).replaceAll('-', '_')}=${metadata[0]}`];
     });
