@@ -35,6 +35,8 @@ pub struct SourceRouteStageScenario {
     #[serde(default)]
     hierarchy: Vec<usize>,
     #[serde(default)]
+    table_columns: Vec<usize>,
+    #[serde(default)]
     edge_port_metadata: Vec<PortMetadata>,
     #[serde(default)]
     swap_at: Option<usize>,
@@ -162,6 +164,19 @@ pub fn source_straight_fallback_checkpoints(
     )
 }
 
+/// Runs the source BalanceEdgeSegments stage on positioned route fixtures.
+/// # Errors
+/// Returns an error for malformed witness metadata.
+pub fn source_balance_checkpoints(
+    scenarios: Vec<SourceRouteStageScenario>,
+) -> Result<impl Serialize, Error> {
+    stage_checkpoints(
+        scenarios,
+        super::balance_segments::STAGE,
+        GraphArena::balance_live_edge_segments,
+    )
+}
+
 type Stage = fn(&mut GraphArena, ViewId, &mut SourceRouteGuard<'_>) -> Result<(), Error>;
 
 fn stage_checkpoints(
@@ -262,6 +277,13 @@ impl SourceRouteStageScenario {
             for &slot in &self.hierarchy {
                 arena.node_state[slot].hierarchy = Some(hierarchy);
             }
+        }
+        for (slot, &columns) in self.table_columns.iter().enumerate() {
+            arena
+                .node_state
+                .get_mut(slot)
+                .ok_or(Error::InvalidGraph)?
+                .table_columns = columns;
         }
         for (edge, metadata) in self.edge_port_metadata.iter().enumerate() {
             if edge >= arena.ordered_graph.edges.len() {

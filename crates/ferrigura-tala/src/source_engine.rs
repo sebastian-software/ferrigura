@@ -57,8 +57,8 @@ pub use crate::layout_graph::source_views::route_stage::route_flavors::proof::{
 pub use crate::layout_graph::source_views::route_stage::{
     SourceGraphRoutingScenario, SourceOvgPortsScenario, SourceRouteCaptionScenario,
     SourceRouteStageScenario, SourceRoutingHierarchyScenario, SourceSlingshotScenario,
-    SourceTunnelScenario, source_cluster_branching_checkpoints, source_crosshatch_checkpoints,
-    source_graph_routing_checkpoints, source_ovg_ports_checkpoints,
+    SourceTunnelScenario, source_balance_checkpoints, source_cluster_branching_checkpoints,
+    source_crosshatch_checkpoints, source_graph_routing_checkpoints, source_ovg_ports_checkpoints,
     source_route_caption_checkpoints, source_routing_hierarchy_checkpoints,
     source_simplify_checkpoints, source_slingshot_checkpoints,
     source_straight_fallback_checkpoints, source_swap_checkpoints, source_tunnel_checkpoints,
@@ -343,6 +343,10 @@ impl pipeline::Workspace for SourceStartup {
             pipeline::Stage::StraightEdgesFallback => {
                 self.arena
                     .straight_source_edges_fallback(root, Cancellation::None)?;
+            }
+            pipeline::Stage::BalanceEdgeSegments => {
+                self.arena
+                    .balance_source_edge_segments(root, Cancellation::None)?;
             }
             pipeline::Stage::FixClusterEdgeBranching => {
                 self.arena

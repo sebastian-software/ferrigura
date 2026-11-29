@@ -71,6 +71,7 @@ type sourceCrosshatchScenario struct {
 	Sequences        [][2]any                `json:"sequences,omitempty"`
 	RouteCapacities  []int                   `json:"routeCapacities"`
 	Hierarchy        []int                   `json:"hierarchy,omitempty"`
+	TableColumns     []int                   `json:"tableColumns,omitempty"`
 	EdgePortMetadata []sourcePortMetadata    `json:"edgePortMetadata,omitempty"`
 	SwapAt           *int                    `json:"swapAt,omitempty"`
 	FanAt            *int                    `json:"fanAt,omitempty"`
@@ -216,6 +217,9 @@ func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context
 			return &layoutgraph.Label{Text: *text, Width: 20, Height: 10}
 		}
 		edge.SourceArrowheadLabel, edge.TargetArrowheadLabel = caption(metadata.Captions[0]), caption(metadata.Captions[1])
+	}
+	for slot, columns := range input.TableColumns {
+		nodes[slot].SetNumColumns(columns)
 	}
 	if len(input.Hierarchy) != 0 {
 		hierarchy := layoutgraph.NewHierarchy()

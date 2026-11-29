@@ -352,7 +352,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("--source-straight-fallback") => {
             let requests = serde_json::from_reader(input)?;
-            let capture = ferrigura_tala::source_engine::source_straight_fallback_checkpoints(requests)?;
+            let capture =
+                ferrigura_tala::source_engine::source_straight_fallback_checkpoints(requests)?;
             serde_json::to_writer(output, &capture)?;
         }
         Some("--source-swap") => {
@@ -362,7 +363,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("--source-cluster-branching") => {
             let graphs = serde_json::from_reader(input)?;
-            serde_json::to_writer(output, &ferrigura_tala::source_engine::source_cluster_branching_checkpoints(graphs)?)?;
+            serde_json::to_writer(
+                output,
+                &ferrigura_tala::source_engine::source_cluster_branching_checkpoints(graphs)?,
+            )?;
+        }
+        Some("--source-balance") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_balance_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
         }
         Some("--source-simplify") => {
             let requests = serde_json::from_reader(input)?;
@@ -1661,7 +1670,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(concat!(
-                "expected --layout, --layout-configured, --translate, --prescale, --source-prescale, --source-prepare-decorations, --source-container-padding, --source-container-direct, --source-container-orientation, --source-fit-to-graph, --source-placement-initial, --source-placement-transaction, --source-stable-transactions, --source-combine-subgraphs, --source-flow-continuity, --source-node-symmetry, --source-balance-symmetry, --source-cleanup-groups, --source-sequence-defining-edges, --source-coordinate-stage, --source-graph-routing, --source-ovg-ports, --source-routing-hierarchies, --source-positioned-preflight, --source-label-host, --source-inspect, --source-place-labels, --source-projection, --source-align-axes, --source-equidistance, --source-cluster-flip, --source-cluster-flip-stage, --source-transpose-plan, --source-transpose-execution, --source-prepare-loops, --source-placement-child-views, --source-common-uncle-scopes, --source-startup, --source-first-edge-routing, --source-slingshot, --source-route-caption, --source-stage-order, --source-orthogonal-checkpoints, --source-sequence-kernels, --source-add-sequences, --source-cluster-discovery, --source-preprocess-trees, --source-preprocess-tree-transaction, --source-hierarchy-candidates, --source-hierarchy-dag, --source-hierarchy-rank, --source-hierarchy-build, --source-hierarchy-assign, --source-hierarchy-placement-graph, --source-hierarchy-placement-inner, --source-hierarchy-stage-topology, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --grouped-compound-placement, --grouped-compound-refinement, --grouped-compound-routing-order, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
+                "expected --layout, --layout-configured, --translate, --prescale, --source-prescale, --source-prepare-decorations, --source-container-padding, --source-container-direct, --source-container-orientation, --source-fit-to-graph, --source-placement-initial, --source-placement-transaction, --source-stable-transactions, --source-combine-subgraphs, --source-flow-continuity, --source-node-symmetry, --source-balance-symmetry, --source-cleanup-groups, --source-sequence-defining-edges, --source-coordinate-stage, --source-graph-routing, --source-ovg-ports, --source-routing-hierarchies, --source-positioned-preflight, --source-label-host, --source-inspect, --source-place-labels, --source-projection, --source-align-axes, --source-equidistance, --source-cluster-flip, --source-cluster-flip-stage, --source-transpose-plan, --source-transpose-execution, --source-prepare-loops, --source-placement-child-views, --source-common-uncle-scopes, --source-startup, --source-balance, --source-first-edge-routing, --source-slingshot, --source-route-caption, --source-stage-order, --source-orthogonal-checkpoints, --source-sequence-kernels, --source-add-sequences, --source-cluster-discovery, --source-preprocess-trees, --source-preprocess-tree-transaction, --source-hierarchy-candidates, --source-hierarchy-dag, --source-hierarchy-rank, --source-hierarchy-build, --source-hierarchy-assign, --source-hierarchy-placement-graph, --source-hierarchy-placement-inner, --source-hierarchy-stage-topology, --hierarchy-preprocess, --tree-preprocess, --compound-placement, --compound-node-placement, --grouped-compound-placement, --grouped-compound-refinement, --grouped-compound-routing-order, --compound-leaf-layout, --compound-fitted-bounds, --compound-herds, --leaf-clusters, --cluster-workspace, --cluster-cleanup, --ordinary-placement, --tree-placement, --initialize, --initialize-by-distance, ",
                 "--compound-sizeless-first-pass, --compound-sizeless-phase, --compound-sized-transition, --compound-sized-first-pass, --compound-sized-phase, --compound-frame-candidates, --compound-frame-costs, --compound-frame-first-pass, --compound-frame-sized-phase, --sizeless-first-pass, --sizeless-phase, --sized-transition, --measured-sized-transition, ",
                 "--first-sized-candidates, --first-sized-edge-costs, --first-sized-move, --first-sized-pass, ",
                 "--measured-first-sized-pass, --measured-sized-phase, ",

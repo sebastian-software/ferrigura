@@ -10,9 +10,9 @@ const { values } = parseArgs({ options: {
   d2: { type: 'string' }, rust: { type: 'string' }, oracle: { type: 'string' }, stage: { type: 'string', default: 'crosshatch' },
 } });
 assert(values.d2 && values.rust, 'Pass --d2 and --rust.');
-const testNames = { crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel', swap: 'Swap', 'straight-fallback': 'StraightFallback', 'cluster-branching': 'ClusterBranching' };
+const testNames = { balance: 'Balance', crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel', swap: 'Swap', 'straight-fallback': 'StraightFallback', 'cluster-branching': 'ClusterBranching' };
 const name = testNames[values.stage];
-assert(name, 'Choose crosshatch, simplify, straight-fallback, cluster-branching, swap or tunnel.');
+assert(name, 'Choose balance, crosshatch, simplify, straight-fallback, cluster-branching, swap or tunnel.');
 
 const root = resolve(values.d2);
 const reference = await readFile(new URL('reference/build.sh', import.meta.url), 'utf8');
@@ -46,8 +46,24 @@ try {
     await writeFile(coordinatorTrace, original.replace(entry, `${entry}\n\t\tobservePilotSourceRouteGuard(ctx, guard)`));
     replace[coordinator] = coordinatorTrace;
   }
+  if (values.stage === 'balance') {
+    for (const filename of ['edge_postprocess_test.go', 'balance_order_test.go', 'port_interior_balance_test.go']) {
+      const existing = join(root, routing, filename);
+      const traced = join(temporary, filename);
+      const source = await readFile(existing, 'utf8');
+      const calls = /^(\s*)(?:(?:if )?err := )BalanceEdgeSegments\((?:ctx|context\.Background\(\)), (g|graph)\)[^\n]*$/gm;
+      const matches = [...source.matchAll(calls)];
+      assert(matches.length > 0, `Go balance test anchors missing in ${filename}`);
+      await writeFile(traced, source.replace(calls, (line, indent, graph) =>
+        `${indent}observeNamedSourceBalance(t, ${graph})\n${line}`));
+      replace[existing] = traced;
+    }
+  }
+  const pattern = values.stage === 'balance'
+    ? '^(TestPilotSourceBalance|TestBalance.*|TestClusterBalancing|TestPostRouteStagesRestoreExactRoutesOnLateCancellation|TestPostRouteStagesEnforceInjectedWorkLimits)$'
+    : `^TestPilotSource${name}$`;
   await writeFile(overlay, JSON.stringify({ Replace: replace }));
-  const go = spawnSync('go', ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', `^TestPilotSource${name}$`, '-v', `./${routing}`],
+  const go = spawnSync('go', ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', pattern, '-v', `./${routing}`],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   if (go.error) throw go.error;
   const prefix = `TALA_SOURCE_${name.toUpperCase()} `;

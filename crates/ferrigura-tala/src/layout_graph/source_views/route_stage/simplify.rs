@@ -93,7 +93,7 @@ impl GraphArena {
         Ok(None)
     }
 
-    fn simplify_hits_nodes(
+    pub(super) fn simplify_hits_nodes(
         &self,
         view: ViewId,
         edge: usize,
