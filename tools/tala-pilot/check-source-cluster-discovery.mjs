@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { observeSourceTest } from './source-go-observation.mjs';
 
 const [source, rust] = process.argv.slice(2).map((path) => resolve(path));
 assert(source && rust, 'usage: node check-source-cluster-discovery.mjs <D2 checkout> <Rust>');
@@ -40,3 +41,16 @@ try {
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }
+
+const atomicity = await observeSourceTest(source, {
+  observer: 'trace-source-add-clusters-atomicity-test.go.txt',
+  packageName: 'grouping',
+  testPattern: '^(TestPilotAddClustersLateAtomicity|TestAddClustersCancellationAfterMutationRestoresExactWholeStageState|TestAddClustersPanicAfterMutationRestoresExactWholeStageState)$',
+});
+assert.deepEqual(
+  atomicity.filter((line) => line.startsWith('TALA_SOURCE_ADD_CLUSTERS_ATOMICITY ')),
+  [false, true].map(
+    (panic) => `TALA_SOURCE_ADD_CLUSTERS_ATOMICITY panic=${panic} polls=27 next=8674665223082153551`
+  )
+);
+console.log('Go and native tests observe both AddClusters rollback outcomes at poll 27 after one vessel draw.');

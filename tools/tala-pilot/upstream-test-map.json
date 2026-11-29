@@ -411,6 +411,12 @@
   "internal/grouping/clusters_atomicity_test.go#TestAddClustersCanceledBeforeWorkPreservesExistingOwnership": [
     "layout_graph::source_clusters::stage::tests::cancelled_preflight_retains_the_existing_cluster_identity"
   ],
+  "internal/grouping/clusters_atomicity_test.go#TestAddClustersCancellationAfterMutationRestoresExactWholeStageState": [
+    "layout_graph::source_clusters::stage::tests::add_clusters_cancellation_after_mutation_restores_exact_whole_stage_state"
+  ],
+  "internal/grouping/clusters_atomicity_test.go#TestAddClustersPanicAfterMutationRestoresExactWholeStageState": [
+    "layout_graph::source_clusters::stage::tests::add_clusters_panic_after_mutation_restores_exact_whole_stage_state"
+  ],
   "internal/grouping/clusters_atomicity_test.go#TestAddClustersPreservesExternalRandomConsumption": [
     "layout_graph::cluster_workspace::tests::preserves_external_random_consumption",
     "layout_graph::source_clusters::stage::tests::guarded_add_clusters_keeps_the_external_rng_after_one_vessel_draw"

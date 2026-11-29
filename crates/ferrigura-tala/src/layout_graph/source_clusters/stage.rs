@@ -226,6 +226,8 @@ impl Clustering {
                 ..ClusterView::default()
             },
         )?;
+        #[cfg(test)]
+        tests::record_cluster_installation();
         step(work)?;
         arena.abduct_cluster_edges(cluster, &edges, work)?;
         let record = &arena.cluster_records[cluster.0];
@@ -540,8 +542,128 @@ mod tests {
         )
     }
 
-    fn slice_state(list: &Vec<usize>) -> (Vec<usize>, usize, *const usize) {
+    type SliceState = (Vec<usize>, usize, *const usize);
+
+    fn slice_state(list: &Vec<usize>) -> SliceState {
         (list.clone(), list.capacity(), list.as_ptr())
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct NodeImage {
+        owner: Option<ViewId>,
+        position: Option<crate::Point>,
+        position_identity: u64,
+        cluster: Option<crate::layout_graph::source_views::ClusterId>,
+        is_vessel: bool,
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct AtomicImage {
+        nodes: SliceState,
+        edges: SliceState,
+        children: SliceState,
+        container_table: *const (),
+        cluster_table: *const (),
+        graph: crate::layout_graph::LayoutGraph,
+        incidence: Vec<SliceState>,
+        geometry: Vec<NodeImage>,
+    }
+
+    fn atomic_image(graph: &GraphArena) -> AtomicImage {
+        let view = graph.root();
+        AtomicImage {
+            nodes: slice_state(&graph.view(view).nodes),
+            edges: slice_state(&graph.view(view).edges),
+            children: slice_state(&graph.containers(view)[&None]),
+            container_table: std::ptr::from_ref(graph.containers(view)).cast(),
+            cluster_table: std::ptr::from_ref(graph.clusters(view)).cast(),
+            graph: graph.ordered_graph.clone(),
+            incidence: graph
+                .ordered_graph
+                .nodes
+                .iter()
+                .map(|node| slice_state(&node.incident_edges))
+                .collect(),
+            geometry: graph
+                .node_state
+                .iter()
+                .map(|node| NodeImage {
+                    owner: node.graph,
+                    position: node.top_left,
+                    position_identity: node.position_identity,
+                    cluster: node.cluster,
+                    is_vessel: node.is_cluster_vessel,
+                })
+                .collect(),
+        }
+    }
+
+    fn assert_atomic_restoration(graph: &GraphArena, before: &AtomicImage) {
+        assert!(graph.clusters(graph.root()).is_empty());
+        assert!(graph.cluster_records.is_empty());
+        assert_eq!(&atomic_image(graph), before);
+    }
+
+    thread_local! {
+        static CLUSTER_INSTALLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    pub(super) fn record_cluster_installation() {
+        CLUSTER_INSTALLED.set(true);
+    }
+
+    #[derive(Debug)]
+    struct InstalledClusterPanic;
+
+    fn verify_post_mutation_failure(panic_mode: bool) {
+        use crate::limits::CancelReason;
+        use std::cell::Cell;
+        use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
+
+        let mut graph = late_failure_graph();
+        let view = graph.root();
+        for (slot, state) in graph.node_state.iter_mut().enumerate() {
+            state.position_identity = slot as u64 + 1;
+        }
+        let before = atomic_image(&graph);
+        let mut random = GoRand::new(1);
+        let polls = Cell::new(0);
+        CLUSTER_INSTALLED.set(false);
+        let watch = || {
+            polls.set(polls.get() + 1);
+            if !CLUSTER_INSTALLED.get() {
+                return None;
+            }
+            if panic_mode {
+                panic_any(InstalledClusterPanic);
+            }
+            Some(CancelReason::Cancelled)
+        };
+        let cancellation = Cancellation::Poll(&watch);
+        let mut work =
+            WorkGuard::new(cancellation, "AddClustersTransactions", 1_000_000_000).unwrap();
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            add_clusters(&mut graph, view, 1, &mut random, cancellation, &mut work)
+        }));
+        assert!(CLUSTER_INSTALLED.replace(false));
+        if panic_mode {
+            assert!(outcome.unwrap_err().is::<InstalledClusterPanic>());
+        } else {
+            assert_eq!(outcome.unwrap(), Err(Error::Cancelled));
+        }
+        assert_eq!(polls.get(), 27);
+        assert_eq!(random.peek_int63(), 8_674_665_223_082_153_551);
+        assert_atomic_restoration(&graph, &before);
+    }
+
+    #[test]
+    fn add_clusters_cancellation_after_mutation_restores_exact_whole_stage_state() {
+        verify_post_mutation_failure(false);
+    }
+
+    #[test]
+    fn add_clusters_panic_after_mutation_restores_exact_whole_stage_state() {
+        verify_post_mutation_failure(true);
     }
 
     #[test]
@@ -566,39 +688,7 @@ mod tests {
         assert_eq!(high, 244, "pinned Go aggregate work boundary");
 
         let mut graph = late_failure_graph();
-        let root = graph.root();
-        let view = graph.view(root);
-        let nodes = slice_state(&view.nodes);
-        let edges = slice_state(&view.edges);
-        let children = slice_state(&graph.containers(root)[&None]);
-        let container_table = std::ptr::from_ref(graph.containers(root));
-        let cluster_table = std::ptr::from_ref(graph.clusters(root));
-        let graph_before = serde_json::to_value(&graph.ordered_graph).unwrap();
-        let incidence = |graph: &GraphArena| {
-            graph
-                .ordered_graph
-                .nodes
-                .iter()
-                .map(|node| slice_state(&node.incident_edges))
-                .collect::<Vec<_>>()
-        };
-        let geometry = |graph: &GraphArena| {
-            graph
-                .node_state
-                .iter()
-                .map(|node| {
-                    (
-                        node.graph,
-                        node.top_left,
-                        node.cluster,
-                        node.is_cluster_vessel,
-                    )
-                })
-                .collect::<Vec<_>>()
-        };
-        let incident_before = incidence(&graph);
-        let geometry_before = geometry(&graph);
-
+        let before = atomic_image(&graph);
         let mut random = GoRand::new(1);
         let initial_rng = random.peek_int63();
         assert!(matches!(
@@ -607,18 +697,6 @@ mod tests {
         ));
         assert_ne!(random.peek_int63(), initial_rng);
         assert_eq!(random.peek_int63(), 6_129_484_611_666_145_821);
-        assert_eq!(slice_state(&graph.view(root).nodes), nodes);
-        assert_eq!(slice_state(&graph.view(root).edges), edges);
-        assert_eq!(slice_state(&graph.containers(root)[&None]), children);
-        assert_eq!(std::ptr::from_ref(graph.containers(root)), container_table);
-        assert_eq!(std::ptr::from_ref(graph.clusters(root)), cluster_table);
-        assert!(graph.clusters(root).is_empty());
-        assert!(graph.cluster_records.is_empty());
-        assert_eq!(incidence(&graph), incident_before);
-        assert_eq!(geometry(&graph), geometry_before);
-        assert_eq!(
-            serde_json::to_value(&graph.ordered_graph).unwrap(),
-            graph_before
-        );
+        assert_atomic_restoration(&graph, &before);
     }
 }
