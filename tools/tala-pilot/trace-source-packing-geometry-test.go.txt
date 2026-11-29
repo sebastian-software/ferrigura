@@ -1,0 +1,105 @@
+package packing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func ferriguraPackingPoint(p *geo.Point) [2]string {
+	return [2]string{fmt.Sprintf("%016x", math.Float64bits(p.X)), fmt.Sprintf("%016x", math.Float64bits(p.Y))}
+}
+
+func TestFerriguraSourcePackingGeometry(t *testing.T) {
+	for _, name := range []string{"flat", "table", "row", "column", "unarranged"} {
+		t.Run(name, func(t *testing.T) {
+			graph := layoutgraph.NewGraph()
+			nodes := layoutgraph.Nodes{}
+			for i, body := range [][4]float64{{0.25, 1.125, 600, 450}, {10.5, 82.25, 20.125, 26.75}, {81.125, 14.5, 22, 20}, {200, 82.5, 82, 36}, {102.5, 112, 32, 70}, {20, 225, 28, 38}, {108, 160, 60, 20}, {240, 90, 60, 70}} {
+				node := layoutgraph.NewNode(int64(i+1), body[2], body[3])
+				node.TopLeft = geo.NewPoint(body[0], body[1])
+				var root *layoutgraph.Node
+				if i > 0 && i < 7 {
+					root = nodes[0]
+				}
+				if i == 1 && name == "table" {
+					node.SetShape("Table")
+				}
+				graph.AddNewNodeToContainer(root, node)
+				nodes = append(nodes, node)
+			}
+			for i, pair := range [][2]int{{1, 3}, {1, 4}, {1, 5}, {2, 4}, {3, 7}, {2, 6}} {
+				edge := layoutgraph.NewEdge(nodes[pair[0]], nodes[pair[1]])
+				edge.ID = int64(i + 101)
+				graph.AddEdge(edge)
+				edge.From.Edges = append(edge.From.Edges, edge)
+				edge.To.Edges = append(edge.To.Edges, edge)
+			}
+			switch name {
+			case "row", "column", "unarranged":
+				arrangement := layoutgraph.ClusterArrangement("")
+				if name == "row" {
+					arrangement = layoutgraph.Row
+				} else if name == "column" {
+					arrangement = layoutgraph.Column
+				}
+				nodes[3].SetClusterVessel(true)
+				graph.Clusters[nodes[3]] = &layoutgraph.Cluster{Vessel: nodes[3], Arrangement: arrangement, Graph: graph}
+			}
+			packed := layoutgraph.Nodes{nodes[1], nodes[2], nodes[3], nodes[5], nodes[7]}
+			for id := 0; id < 5; id++ {
+				guard, err := newWorkGuard(context.Background(), 1_000_000_000)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var value any
+				switch id {
+				case 0, 1:
+					candidates, err := placementCandidatesGuarded(packed, nodes[0], true, id == 1, guard)
+					if err != nil {
+						t.Fatal(err)
+					}
+					points := make([][2]string, 0, len(candidates))
+					for _, p := range candidates {
+						points = append(points, ferriguraPackingPoint(p))
+					}
+					value = points
+				case 2:
+					segments, err := estimateRouteSegments(packed, graph, 40., 62., guard)
+					if err != nil {
+						t.Fatal(err)
+					}
+					pairs := make([][2][2]string, 0, len(segments))
+					for _, seg := range segments {
+						pairs = append(pairs, [2][2]string{ferriguraPackingPoint(seg.Start), ferriguraPackingPoint(seg.End)})
+					}
+					value = pairs
+				case 3:
+					p, err := binPackContainerTopLeft(graph, nodes[0], packed, guard)
+					if err != nil {
+						t.Fatal(err)
+					}
+					value = ferriguraPackingPoint(p)
+				case 4:
+					segments := []*geo.Segment{
+						geo.NewSegment(geo.NewPoint(0, 100), geo.NewPoint(300, 100)),
+					}
+					value, err = blocksRoutesWithDeltasGuarded(graph, layoutgraph.Nodes{nodes[1]}, []layoutgraph.Nodes{{nodes[6]}}, segments, 40., 62., guard)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				data, err := json.Marshal([]any{name, id, guard.Used(), value})
+				if err != nil {
+					t.Fatal(err)
+				}
+				fmt.Printf("FERRIGURA_PACK_GEOMETRY %s\n", data)
+			}
+		})
+	}
+}

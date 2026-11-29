@@ -30,10 +30,20 @@ impl Orientation {
     /// Finds the orientation of the first rectangle relative to the second.
     #[must_use]
     pub fn between(source: &NodeGeometry, target: &NodeGeometry) -> Self {
-        let left = source.x + source.width < target.x;
-        let right = target.x + target.width < source.x;
-        let top = source.y + source.height < target.y;
-        let bottom = target.y + target.height < source.y;
+        let bounds = |node: &NodeGeometry| crate::quality::Box {
+            x: node.x,
+            y: node.y,
+            width: node.width,
+            height: node.height,
+        };
+        Self::between_boxes(bounds(source), bounds(target))
+    }
+
+    pub(crate) fn between_boxes(source: crate::quality::Box, target: crate::quality::Box) -> Self {
+        let left = source.right() < target.x;
+        let right = target.right() < source.x;
+        let top = source.bottom() < target.y;
+        let bottom = target.bottom() < source.y;
         match (top, bottom, left, right) {
             (true, _, true, _) => Self::TopLeft,
             (true, _, _, true) => Self::TopRight,

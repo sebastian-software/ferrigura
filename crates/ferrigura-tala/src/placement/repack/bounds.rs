@@ -175,6 +175,23 @@ pub(super) fn fixed_bounding_box(
     Ok((min, max))
 }
 
+pub(crate) fn source_packing_bounds(
+    indices: &[usize],
+    node_at: impl Fn(usize) -> Option<BoundsNode>,
+    fixed: bool,
+    work: &mut WorkGuard<'_>,
+) -> Measure {
+    if fixed {
+        fixed_bounding_box(indices, node_at, work)
+    } else {
+        bounding_box(indices, node_at, work)
+    }
+}
+
+pub(crate) fn source_packing_body_bounds(node: BoundsNode, work: &mut WorkGuard<'_>) -> Measure {
+    node_bounds(0, None, &|_| Some(node), &mut None, work)
+}
+
 /// Measures source bounding boxes without applying a fixed-origin translation.
 pub(crate) fn bounding_box_values(
     indices: &[usize],

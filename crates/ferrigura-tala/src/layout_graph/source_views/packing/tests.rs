@@ -119,3 +119,116 @@ fn source_packing_membership_matches_pinned_go() {
         assert_eq!(actual, expected);
     }
 }
+
+fn geometry_fixture(name: &str) -> GraphArena {
+    use super::super::{ClusterId, ClusterView};
+    use crate::layout_graph::leaf_clusters::Arrangement;
+    use crate::ovg_seed::D2ShapeKind;
+    let mut arena = arena(8, &[[1, 3], [1, 4], [1, 5], [2, 4], [3, 7], [2, 6]]);
+    let view = arena.root();
+    arena.containers_mut(view).insert(None, vec![0, 7]);
+    arena.containers_mut(view).insert(Some(0), (1..7).collect());
+    for (slot, [x, y, width, height]) in [
+        [0.25, 1.125, 600., 450.],
+        [10.5, 82.25, 20.125, 26.75],
+        [81.125, 14.5, 22., 20.],
+        [200., 82.5, 82., 36.],
+        [102.5, 112., 32., 70.],
+        [20., 225., 28., 38.],
+        [108., 160., 60., 20.],
+        [240., 90., 60., 70.],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let node = &mut arena.ordered_graph.nodes[slot];
+        node.parent = (1..7).contains(&slot).then_some(0);
+        node.width = width;
+        node.height = height;
+        arena.node_state[slot].top_left = Some(Point { x, y });
+    }
+    arena.node_state[0].is_container = true;
+    if name == "table" {
+        arena.node_state[1].source_shape = Some(D2ShapeKind::Table);
+    }
+    let arrangement = match name {
+        "row" => Some(Arrangement::Row),
+        "column" => Some(Arrangement::Column),
+        "unarranged" => None,
+        _ => return arena,
+    };
+    arena.node_state[3].is_cluster_vessel = true;
+    let id = ClusterId(arena.cluster_records.len());
+    arena.cluster_records.push(ClusterView {
+        vessel: Some(3),
+        arrangement,
+        ..ClusterView::default()
+    });
+    arena.clusters_mut(view).insert(3, id);
+    arena
+}
+
+#[test]
+fn source_packing_geometry_matches_pinned_go() {
+    let observations: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../../../tools/tala-pilot/fixtures/source-packing-geometry.json"
+    ))
+    .unwrap();
+    assert_eq!(observations.len(), 25);
+    let bits = |p: Point| {
+        [
+            format!("{:016x}", p.x.to_bits()),
+            format!("{:016x}", p.y.to_bits()),
+        ]
+    };
+    for expected in observations {
+        let name = expected[0].as_str().unwrap();
+        let id = expected[1].as_u64().unwrap();
+        let arena = geometry_fixture(name);
+        let view = arena.root();
+        let packed = [1, 2, 3, 5, 7];
+        let mut guard = work(i64::MAX);
+        let value = match id {
+            0 | 1 => {
+                let points = arena
+                    .packing_placement_candidates(&packed, Some(0), true, id == 1, &mut guard)
+                    .unwrap();
+                json!(points.into_iter().map(bits).collect::<Vec<_>>())
+            }
+            2 => {
+                let segments = arena
+                    .packing_estimate_routes(view, &packed, [40., 62.], &mut guard)
+                    .unwrap();
+                json!(
+                    segments
+                        .into_iter()
+                        .map(|pair| pair.map(bits))
+                        .collect::<Vec<_>>()
+                )
+            }
+            3 => json!(bits(
+                arena
+                    .packing_root_origin(view, Some(0), &packed, &mut guard)
+                    .unwrap()
+            )),
+            4 => json!(
+                arena
+                    .packing_blocks_routes(
+                        view,
+                        &[1],
+                        &[vec![6]],
+                        &[[Point { x: 0., y: 100. }, Point { x: 300., y: 100. }]],
+                        [40., 62.],
+                        &mut guard,
+                    )
+                    .unwrap()
+            ),
+            _ => unreachable!(),
+        };
+        let actual = json!([name, id, guard.used(), value]);
+        if std::env::var_os("TALA_SOURCE_PACKING_TRACE").is_some() {
+            println!("FERRIGURA_PACK_GEOMETRY {actual}");
+        }
+        assert_eq!(actual, expected);
+    }
+}
