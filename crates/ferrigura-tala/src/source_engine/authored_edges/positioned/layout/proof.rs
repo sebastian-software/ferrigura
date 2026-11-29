@@ -15,6 +15,8 @@ mod decoration_geometry;
 #[cfg(test)]
 mod hierarchy_geometry;
 #[cfg(test)]
+mod labeled_lanes;
+#[cfg(test)]
 mod leaf_captions;
 #[cfg(test)]
 mod loop_clearance;

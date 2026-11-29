@@ -5,15 +5,8 @@ use super::{Error, GraphArena, SourceRouteGuard, ViewId};
 use crate::{ovg_seed::D2ShapeKind, quality::Box};
 
 impl GraphArena {
-    pub(in crate::layout_graph::source_views::route_stage) fn source_route_label_paint_padding(
-        &self,
-        edge: usize,
-    ) -> [f64; 2] {
-        if self
-            .edge_route_metadata
-            .get(&edge)
-            .is_some_and(|metadata| metadata.label_has_fill)
-        {
+    pub(crate) fn source_route_label_paint_padding(&self, edge: usize) -> [f64; 2] {
+        if self.source_edge_label_has_fill(edge) {
             [4.0, 3.0]
         } else {
             [2.0, 0.0]

@@ -41,8 +41,9 @@ mod graph_json;
 pub use gap_normalization::proof::{SourceGapScenario, source_gap_checkpoints};
 pub(crate) use gap_normalization::{GapDirection, GapReduction};
 pub use graph_json::proof::source_graph_json_checkpoints;
+pub(crate) use graph_json::source_edge_anchor;
 pub(in crate::layout_graph) use graph_json::{
-    SourceEdgeStyle, SourceStyleScalar, source_anchor_position, source_edge_anchor,
+    SourceEdgeStyle, SourceStyleScalar, source_anchor_position,
 };
 mod shape_fit;
 pub(crate) use decorations::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE};

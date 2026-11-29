@@ -243,6 +243,18 @@ func emitCompoundDecorationRoutes(t *testing.T, g *d2graph.Graph, scenario treeC
 	fmt.Printf("TALA_AUTHORED_COMPOUND_ROUTING %s\n", encoded)
 }
 
+func emitAuthoredLaneLabel(t *testing.T, edge int, terminal *bool, box *geo.Box) {
+	t.Helper()
+	raw, err := json.Marshal(treeCaptionPacket{
+		"name": t.Name(), "edge": edge, "terminal": terminal,
+		"box": [4]float64{box.TopLeft.X, box.TopLeft.Y, box.Width, box.Height},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_AUTHORED_LANE_LABEL %s\n", raw)
+}
+
 func emitTreeCaptionLayout(t *testing.T, g *d2graph.Graph, seed int64, input treeCaptionPacket) {
 	t.Helper()
 	emitAuthoredLayoutRow(t, seed, input, nil, "TALA_AUTHORED_TREE_CAPTION", authoredLayoutGeometry(g))

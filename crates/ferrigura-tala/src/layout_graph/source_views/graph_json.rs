@@ -15,9 +15,10 @@ mod format;
 mod preflight;
 pub(super) mod proof;
 mod wire;
+pub(crate) use wire::edge_anchor as source_edge_anchor;
 pub(in crate::layout_graph) use wire::{
     Scalar as SourceStyleScalar, Style as SourceEdgeStyle,
-    anchor_position as source_anchor_position, edge_anchor as source_edge_anchor,
+    anchor_position as source_anchor_position,
 };
 
 #[derive(Default)]
@@ -64,6 +65,20 @@ impl GraphArena {
                 },
             );
         }
+    }
+
+    /// Authored styles retain their fill scalar. Prepared graphs may supply
+    /// the already resolved paint flag in the route metadata.
+    pub(crate) fn source_edge_label_has_fill(&self, slot: usize) -> bool {
+        self.graph_json_metadata
+            .edges
+            .get(&slot)
+            .and_then(|record| record.style.fill.as_ref())
+            .is_some_and(|fill| !fill.value.is_empty())
+            || self
+                .edge_route_metadata
+                .get(&slot)
+                .is_some_and(|metadata| metadata.label_has_fill)
     }
 
     #[cfg(test)]

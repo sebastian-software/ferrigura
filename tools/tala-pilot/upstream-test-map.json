@@ -2919,6 +2919,12 @@
     "layout_graph::ordinary_trees::tests::build_placement_trees_for_isolated_tree",
     "layout_graph::source_trees::placement::tests::arena_builds_and_orders_isolated_placement_trees"
   ],
+  "labeled_lane_test.go#TestReciprocalEndpointLabelClearance": [
+    "source_engine::authored_edges::positioned::layout::proof::labeled_lanes::reciprocal_terminal_captions_preserve_both_directions_with_clear_boxes"
+  ],
+  "labeled_lane_test.go#TestStraightBundleLabelClearance": [
+    "source_engine::authored_edges::positioned::layout::proof::labeled_lanes::labeled_bundle_routes_clear_the_rendered_paint_and_neighboring_text"
+  ],
   "loop_clearance_test.go#TestHierarchyLoopsClearNeighboringRanks": [
     "source_engine::authored_edges::positioned::layout::proof::loop_clearance::hierarchy_loops_preserve_routes_and_labels_clear_of_adjacent_ranks"
   ],
