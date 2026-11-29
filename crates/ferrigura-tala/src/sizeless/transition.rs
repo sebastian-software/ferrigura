@@ -82,11 +82,37 @@ pub(super) fn transition_with_phase(
     phase: PhaseState,
     separate_loop_corners: bool,
 ) -> Result<Transition, Error> {
-    let grid = &phase.grid;
-    let mut nodes = graph
+    let mut transition = initial_transition(graph, ranks, phase, separate_loop_corners)?;
+    let cell = transition.phase.grid.cell_size;
+    for axis in [Axis::Horizontal, Axis::Vertical] {
+        transition_axis(
+            &mut transition.nodes,
+            &transition.gaps,
+            axis,
+            cell,
+            &transition.ranks,
+        );
+    }
+    for node in &mut transition.nodes {
+        for coordinate in [&mut node.x, &mut node.y] {
+            if *coordinate % cell != 0.0 {
+                *coordinate = (*coordinate / cell).floor() * cell;
+            }
+        }
+    }
+    Ok(transition)
+}
+
+pub(super) fn initial_transition(
+    graph: &Graph,
+    ranks: Vec<usize>,
+    phase: PhaseState,
+    separate_loop_corners: bool,
+) -> Result<Transition, Error> {
+    let nodes = graph
         .nodes
         .iter()
-        .zip(&grid.nodes)
+        .zip(&phase.grid.nodes)
         .map(|(node, location)| NodeGeometry {
             id: node.id.clone(),
             x: f64::from(location.x),
@@ -97,16 +123,6 @@ pub(super) fn transition_with_phase(
         .collect::<Vec<_>>();
     let loops = loop_reservations(graph, &nodes, separate_loop_corners);
     let gaps = edge_gaps(graph, &loops)?;
-    for axis in [Axis::Horizontal, Axis::Vertical] {
-        transition_axis(&mut nodes, &gaps, axis, grid.cell_size, &ranks);
-    }
-    for node in &mut nodes {
-        for coordinate in [&mut node.x, &mut node.y] {
-            if *coordinate % grid.cell_size != 0.0 {
-                *coordinate = (*coordinate / grid.cell_size).floor() * grid.cell_size;
-            }
-        }
-    }
     Ok(Transition {
         nodes,
         gaps,

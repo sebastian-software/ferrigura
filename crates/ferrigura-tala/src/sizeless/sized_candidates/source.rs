@@ -16,7 +16,7 @@ use crate::{
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
     sizeless::{
         ClusterLink, GridIteration, PlacementOrder, grid_cost, order_ranks, ordered_nears,
-        run_initialized, transition::transition_with_phase,
+        run_initialized, transition::initial_transition,
     },
 };
 
@@ -70,13 +70,19 @@ pub enum OrthogonalCheckpoint<'a> {
     SizedPhase(&'a [NodeGeometry]),
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum SizedOperation {
+    Transition,
+    Join,
+}
+
 /// The local source call sequence, entered after splitting the current level.
 pub(crate) fn place_nodes_orthogonally(
     scope: OrthogonalScope<'_>,
     (grid, by_graph_distance): (Grid, bool),
     seed: i64,
     cancellation: Cancellation<'_>,
-    mut join: impl FnMut(&mut [NodeGeometry]) -> Result<(), Error>,
+    mut external: impl FnMut(SizedOperation, &mut [NodeGeometry]) -> Result<(), Error>,
     mut observe: impl FnMut(OrthogonalCheckpoint<'_>),
 ) -> Result<Vec<NodeGeometry>, Error> {
     let guard = WorkGuard::new(cancellation, "PlaceNodes", MAX_ENGINE_WORK_UNITS)
@@ -144,7 +150,8 @@ pub(crate) fn place_nodes_orthogonally(
     observe(OrthogonalCheckpoint::Sizeless(&phase.grid));
 
     check()?;
-    let state = transition_with_phase(graph, ranks, phase, scope.separate_loop_corners)?;
+    let mut state = initial_transition(graph, ranks, phase, scope.separate_loop_corners)?;
+    external(SizedOperation::Transition, &mut state.nodes)?;
     observe(OrthogonalCheckpoint::SizedTransition(&state.nodes));
     check()?;
     let mut optimizer = SizedOptimizer::from_transition(graph, state, scope.order.obstacles)?;
@@ -173,7 +180,7 @@ pub(crate) fn place_nodes_orthogonally(
         graph.edges.len(),
         false,
         check,
-        |optimizer| join(&mut optimizer.state.nodes),
+        |optimizer| external(SizedOperation::Join, &mut optimizer.state.nodes),
         |step, iteration, bodies| {
             let positions = bodies.iter().map(|body| [body.x, body.y]).collect();
             observe(match step {
@@ -206,7 +213,7 @@ pub fn orthogonal_checkpoints_from_measurements(
     seed: i64,
 ) -> Result<Vec<serde_json::Value>, Error> {
     use crate::source_engine::placement_scope::{
-        install_sized_positions, join_sized_positions, measured_root_scopes,
+        apply_sized_operation, install_sized_positions, measured_root_scopes,
     };
 
     let (mut arena, scopes, mut transactions) = measured_root_scopes(input, seed)?;
@@ -218,10 +225,11 @@ pub fn orthogonal_checkpoints_from_measurements(
             component.initialized,
             seed,
             Cancellation::None,
-            |bodies| {
-                join_sized_positions(
+            |operation, bodies| {
+                apply_sized_operation(
                     &mut arena,
                     component.view,
+                    operation,
                     bodies,
                     Cancellation::None,
                     &mut transactions,
@@ -274,10 +282,11 @@ mod tests {
                 component.initialized,
                 1,
                 Cancellation::Poll(&poll),
-                |bodies| {
-                    crate::source_engine::placement_scope::join_sized_positions(
+                |operation, bodies| {
+                    crate::source_engine::placement_scope::apply_sized_operation(
                         &mut arena,
                         component.view,
+                        operation,
                         bodies,
                         Cancellation::Poll(&poll),
                         &mut transactions,

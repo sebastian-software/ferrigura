@@ -13,10 +13,13 @@ use crate::initialize::Grid;
 use crate::layout_graph::{
     Direction, HerdSide, LayoutGraph, Shape,
     leaf_clusters::Arrangement,
-    source_views::{CloneError, GraphArena, SplitError, SplitOptions, ViewId},
+    source_views::{CloneError, CompactionAxis, GraphArena, SplitError, SplitOptions, ViewId},
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::sizeless::{ClusterLink, PlacementOrder, source::OrthogonalScope};
+use crate::sizeless::{
+    ClusterLink, PlacementOrder,
+    source::{OrthogonalScope, SizedOperation},
+};
 use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 
 /// Local kernel bindings derived from the source arena's current graph view.
@@ -269,6 +272,81 @@ pub(crate) fn join_sized_positions(
 ) -> Result<(), Error> {
     install_sized_positions(arena, view, bodies)?;
     arena.join_source_distanced_islands(view, cancellation, Some(transactions))?;
+    read_sized_positions(arena, view, bodies)
+}
+
+pub(crate) fn apply_sized_operation(
+    arena: &mut GraphArena,
+    view: ViewId,
+    operation: SizedOperation,
+    bodies: &mut [NodeGeometry],
+    cancellation: Cancellation<'_>,
+    transactions: &mut WorkGuard<'_>,
+) -> Result<(), Error> {
+    match operation {
+        SizedOperation::Transition => {
+            install_sized_positions(arena, view, bodies)?;
+            for axis in [CompactionAxis::Horizontal, CompactionAxis::Vertical] {
+                arena.compact_source_transition(view, axis, true, 3.0, cancellation)?;
+            }
+            align_transition_to_source_grid(arena, view)?;
+            read_sized_positions(arena, view, bodies)
+        }
+        SizedOperation::Join => {
+            join_sized_positions(arena, view, bodies, cancellation, transactions)
+        }
+    }
+}
+
+fn align_transition_to_source_grid(arena: &mut GraphArena, view: ViewId) -> Result<(), Error> {
+    if let Some((node, fixed)) = arena.view(view).nodes.iter().find_map(|&node| {
+        arena.ordered_graph.nodes[node]
+            .fixed_top_left
+            .map(|fixed| (node, fixed))
+    }) {
+        let current = arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
+        let delta = Point {
+            x: fixed.x - current.x,
+            y: fixed.y - current.y,
+        };
+        for index in 0..arena.view(view).nodes.len() {
+            let node = arena.view(view).nodes[index];
+            arena.move_node_with_children(node, delta)?;
+        }
+    }
+
+    let cell = arena.view(view).cell_size;
+    if cell < 1.0 || !cell.is_finite() || cell.fract() != 0.0 {
+        return Err(Error::InvalidGraph);
+    }
+    for index in 0..arena.view(view).nodes.len() {
+        let node = arena.view(view).nodes[index];
+        let position = arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
+        let aligned = arena.ordered_graph.nodes[node]
+            .fixed_top_left
+            .unwrap_or_else(|| {
+                let align = |coordinate: f64| {
+                    if coordinate % cell == 0.0 {
+                        coordinate
+                    } else {
+                        (coordinate / cell).floor() * cell
+                    }
+                };
+                Point {
+                    x: align(position.x),
+                    y: align(position.y),
+                }
+            });
+        arena.move_node_to(node, aligned)?;
+    }
+    Ok(())
+}
+
+fn read_sized_positions(
+    arena: &GraphArena,
+    view: ViewId,
+    bodies: &mut [NodeGeometry],
+) -> Result<(), Error> {
     for (&slot, body) in arena.view(view).nodes.iter().zip(bodies) {
         let position = arena.node_state[slot].top_left.ok_or(Error::InvalidGraph)?;
         body.x = position.x;

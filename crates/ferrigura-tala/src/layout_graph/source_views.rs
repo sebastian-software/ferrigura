@@ -31,6 +31,7 @@ mod combine;
 pub use combine::proof::{CombineSubgraphScenario, combine_subgraph_checkpoints};
 mod common_uncles;
 mod compaction;
+pub(crate) use compaction::CompactionAxis;
 pub use compaction::{TransitionCompactionScenario, transition_compaction_checkpoint};
 mod distance_islands;
 pub(crate) use clone::CloneError;

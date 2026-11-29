@@ -7,7 +7,7 @@ use super::container_direct::{
 };
 use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
 use super::placement_scope::{
-    PreparedPlacementScope, install_sized_positions, join_sized_positions,
+    PreparedPlacementScope, apply_sized_operation, install_sized_positions,
 };
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::limits::{Cancellation, WorkGuard};
@@ -68,8 +68,15 @@ pub(super) fn place(
                             initialized,
                             seed,
                             cancellation,
-                            |positions| {
-                                join_sized_positions(arena, view, positions, cancellation, work)
+                            |operation, positions| {
+                                apply_sized_operation(
+                                    arena,
+                                    view,
+                                    operation,
+                                    positions,
+                                    cancellation,
+                                    work,
+                                )
                             },
                             |_| {},
                         )?;
