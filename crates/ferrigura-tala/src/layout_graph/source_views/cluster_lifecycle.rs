@@ -5,6 +5,9 @@ use super::{Endpoint, GraphArena, SourceEdgeAbduction, ViewId};
 use crate::Error;
 use crate::layout_graph::source_sequences::sequence_advance;
 
+mod proof;
+pub use proof::{CleanupGroupsScenario, cleanup_groups_checkpoints};
+
 impl GraphArena {
     pub(crate) fn cleanup_source_groups(&mut self, view: ViewId) -> Result<(), Error> {
         let mut clusters: Vec<_> = self.clusters(view).keys().copied().collect();

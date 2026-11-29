@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: MPL-2.0
+package grouping
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+	"sort"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type cleanupFixture struct {
+	graph  *layoutgraph.Graph
+	nodes  []*layoutgraph.Node
+	groups []any
+	herds  []int
+	edges  []any
+}
+
+func newCleanupFixture() *cleanupFixture {
+	return &cleanupFixture{graph: layoutgraph.NewGraph(), groups: []any{}, herds: []int{}, edges: []any{}}
+}
+
+func (f *cleanupFixture) node(id int64, parent *layoutgraph.Node, point *geo.Point, width, height float64, active bool) *layoutgraph.Node {
+	node := layoutgraph.NewNode(id, width, height)
+	node.TopLeft = point
+	if active {
+		f.graph.AddNewNodeToContainer(parent, node)
+	} else {
+		node.Container = parent
+		node.Graph = f.graph
+	}
+	f.nodes = append(f.nodes, node)
+	return node
+}
+
+func (f *cleanupFixture) herd(node *layoutgraph.Node) {
+	node.HerdAssignment = layoutgraph.NewHerdAssignment()
+	f.herds = append(f.herds, slices.Index(f.nodes, node))
+}
+
+func (f *cleanupFixture) connect(id int64, from, to *layoutgraph.Node) *layoutgraph.Edge {
+	edge := f.graph.Connect(from, to)
+	edge.ID = id
+	f.edges = append(f.edges, map[string]any{"id": id, "from": from.ID, "to": to.ID, "arrows": [2]string{}})
+	return edge
+}
+
+func (f *cleanupFixture) group(kind string, vessel *layoutgraph.Node, padding float64, members []*layoutgraph.Node, abductions ...*layoutgraph.EdgeAbduction) {
+	slot := func(node *layoutgraph.Node) any {
+		if node == nil {
+			return nil
+		}
+		return slices.Index(f.nodes, node)
+	}
+	memberSlots := []any{}
+	for _, node := range members {
+		memberSlots = append(memberSlots, slot(node))
+	}
+	abductionSlots := []any{}
+	for _, a := range abductions {
+		a.CurrentFrom, a.CurrentTo = a.Edge.From, a.Edge.To
+		abductionSlots = append(abductionSlots, map[string]any{
+			"edge": slices.Index(f.graph.Edges, a.Edge), "from": slot(a.OriginallyFrom), "to": slot(a.OriginallyTo),
+		})
+	}
+	f.groups = append(f.groups, map[string]any{
+		"kind": kind, "vessel": slot(vessel), "container": slot(vessel.Container),
+		"members": memberSlots, "padding": padding, "abductions": abductionSlots,
+	})
+	if kind == "sequence" {
+		sequence := &layoutgraph.Sequence{
+			Vessel: vessel, Nodes: members, Graph: f.graph, Container: vessel.Container, EdgeAbductions: abductions,
+		}
+		f.graph.Sequences[vessel] = sequence
+		for _, node := range members {
+			node.Sequence = sequence
+		}
+		return
+	}
+	arrangement := layoutgraph.Row
+	if kind == "column" {
+		arrangement = layoutgraph.Column
+	}
+	cluster := &layoutgraph.Cluster{
+		Vessel: vessel, Nodes: members, Graph: f.graph, Container: vessel.Container,
+		Padding: padding, Arrangement: arrangement, EdgeAbductions: abductions,
+	}
+	f.graph.Clusters[vessel] = cluster
+	vessel.SetClusterVessel(true)
+	for _, node := range members {
+		node.Cluster = cluster
+	}
+}
+
+func (f *cleanupFixture) observe(t *testing.T, name string) {
+	id := func(node *layoutgraph.Node) any {
+		if node == nil {
+			return nil
+		}
+		return node.ID
+	}
+	ids := func(nodes []*layoutgraph.Node) []int64 {
+		output := make([]int64, 0, len(nodes))
+		for _, node := range nodes {
+			output = append(output, node.ID)
+		}
+		return output
+	}
+	containers := func() [][2]any {
+		rows := make([][2]any, 0, len(f.graph.Containers))
+		keys := make([]*layoutgraph.Node, 0, len(f.graph.Containers))
+		for key := range f.graph.Containers {
+			keys = append(keys, key)
+		}
+		sort.Slice(keys, func(i, j int) bool {
+			if keys[i] == nil {
+				return keys[j] != nil
+			}
+			return keys[j] != nil && keys[i].ID < keys[j].ID
+		})
+		for _, node := range keys {
+			rows = append(rows, [2]any{id(node), ids(f.graph.Containers[node])})
+		}
+		return rows
+	}
+	nodes := []any{}
+	for _, node := range f.nodes {
+		var position any
+		if node.TopLeft != nil {
+			position = *node.TopLeft
+		}
+		nodes = append(nodes, map[string]any{
+			"id": node.ID, "parent": id(node.Container), "topLeft": position, "width": node.Width, "height": node.Height,
+			"fixed": false, "isContainer": node.IsContainer(), "table": false, "forceHierarchy": false,
+			"active": slices.Contains(f.graph.Nodes, node), "ownsGraph": node.Graph == f.graph, "nears": ids(node.OrderedNears()),
+		})
+	}
+	input := map[string]any{
+		"graph": map[string]any{
+			"nodes": nodes, "edges": f.edges, "containers": containers(), "sequences": []any{},
+			"rootHierarchy": false, "extractOnly": false,
+		},
+		"herds": f.herds, "groups": f.groups,
+	}
+
+	Cleanup(f.graph)
+
+	nodes = []any{}
+	for _, node := range f.nodes {
+		var position any
+		if point := node.TopLeft; point != nil {
+			position = [2]string{fmt.Sprintf("%016x", math.Float64bits(point.X)), fmt.Sprintf("%016x", math.Float64bits(point.Y))}
+		}
+		incident := make([]int64, 0, len(node.Edges))
+		for _, edge := range node.Edges {
+			incident = append(incident, edge.ID)
+		}
+		var cluster, sequence any
+		if node.Cluster != nil {
+			cluster = id(node.Cluster.Vessel)
+		}
+		if node.Sequence != nil {
+			sequence = id(node.Sequence.Vessel)
+		}
+		nodes = append(nodes, map[string]any{
+			"parent": id(node.Container), "owner": node.Graph == f.graph, "position": position, "incident": incident,
+			"nears": ids(node.OrderedNears()), "herd": node.HerdAssignment != nil, "cluster": cluster,
+			"sequence": sequence, "vessel": node.IsClusterVessel(),
+		})
+	}
+	edges := make([][3]int64, 0, len(f.graph.Edges))
+	for _, edge := range f.graph.Edges {
+		edges = append(edges, [3]int64{edge.ID, edge.From.ID, edge.To.ID})
+	}
+	expected := map[string]any{
+		"order": ids(f.graph.Nodes), "containers": containers(), "edges": edges, "nodes": nodes,
+		"clusters": ids(f.graph.ClusterOrder()), "sequences": ids(f.graph.SequenceOrder()),
+	}
+	data, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_CLEANUP_GROUPS " + string(data))
+}
+
+func TestPilotSourceCleanupGroups(t *testing.T) {
+	point := geo.NewPoint
+	f := newCleanupFixture()
+	base := f.node(93, nil, point(800, -50), 70, 80, true)
+	f.herd(base)
+	f.observe(t, "clear existing herd on an ungrouped node")
+
+	f = newCleanupFixture()
+	base = f.node(44, nil, point(-30, 20), 40, 20, true)
+	row := f.node(70, nil, point(100.25, 90.5), 140, 49, true)
+	c := f.node(80, nil, point(40, 45), 500, 300, true)
+	steps := f.node(31, c, point(145.75, 195), 210, 43, true)
+	column := f.node(12, c, point(70.5, 75.25), 53, 90, true)
+	a := f.node(101, nil, point(7.5, 4.25), 71, 19, false)
+	b := f.node(102, nil, nil, 51.5, 17, false)
+	d := f.node(201, c, point(30, 30), 27, 41, false)
+	e := f.node(202, c, nil, 33, 32, false)
+	s1 := f.node(301, c, nil, 56.25, 35, false)
+	s2 := f.node(302, c, point(-22, 35), 73, 33, false)
+	f.herd(base)
+	f.herd(row)
+	f.herd(b)
+	f.herd(s1)
+	row.AddNear(base)
+	column.AddNear(steps)
+	a.AddNear(base)
+	one := f.connect(81, row, base)
+	two := f.connect(3, row, column)
+	three := f.connect(18, steps, base)
+	f.connect(25, d, e)
+	f.connect(6, s1, base)
+	f.group("row", row, 12.25, []*layoutgraph.Node{b, a},
+		&layoutgraph.EdgeAbduction{Edge: one, OriginallyFrom: b},
+		&layoutgraph.EdgeAbduction{Edge: two, OriginallyFrom: a},
+	)
+	f.group("sequence", steps, 0, []*layoutgraph.Node{s2, s1}, &layoutgraph.EdgeAbduction{Edge: three, OriginallyFrom: s2})
+	f.group("column", column, 9.5, []*layoutgraph.Node{d, e}, &layoutgraph.EdgeAbduction{Edge: two, OriginallyTo: e})
+	f.observe(t, "clusters in ID order before steps, with nested containers and both abduction ends")
+
+	f = newCleanupFixture()
+	steps = f.node(67, nil, nil, 85, 25, true)
+	row = f.node(71, nil, nil, 44, 30, true)
+	a = f.node(2, nil, nil, 34, 30, false)
+	b = f.node(1, nil, point(-1, 2), 25, 31, false)
+	s1 = f.node(10, nil, point(-3, 5), 23, 30, false)
+	s2 = f.node(13, nil, nil, 12, 24, false)
+	one = f.connect(14, row, row)
+	row.AddNear(a)
+	f.herd(a)
+	f.group("row", row, 4, []*layoutgraph.Node{a, b},
+		&layoutgraph.EdgeAbduction{Edge: one, OriginallyFrom: a, OriginallyTo: b})
+	f.group("sequence", steps, 0, []*layoutgraph.Node{s1, s2})
+	f.observe(t, "unplaced vessels preserve member positions and restore both ends of a former loop")
+}

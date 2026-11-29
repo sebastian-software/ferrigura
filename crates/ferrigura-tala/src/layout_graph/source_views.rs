@@ -17,6 +17,7 @@ mod clone;
 pub(super) mod cluster_discovery;
 pub(super) mod cluster_formation;
 mod cluster_lifecycle;
+pub use cluster_lifecycle::{CleanupGroupsScenario, cleanup_groups_checkpoints};
 mod cluster_optimization;
 pub use cluster_optimization::proof::{
     ClusterFlipScenario, ClusterFlipStageScenario, cluster_flip_checkpoints,
