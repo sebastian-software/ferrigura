@@ -234,3 +234,57 @@ fn cluster_chain(count: usize) -> GraphArena {
     }
     graph
 }
+
+fn reserving_container_graph(reverse: bool) -> GraphArena {
+    let mut graph = arena(33, &[]);
+    let root = graph.root();
+    graph.containers_mut(root).clear();
+    graph.containers_mut(root).insert(None, vec![0, 2]);
+    graph.node_state[0].is_container = true;
+    graph.node_state[2].is_container = true;
+    let mut reserved = Vec::with_capacity(REFERENCE_LIMIT - 40);
+    reserved.push(1);
+    let mut children = [(0, reserved), (2, (3..33).collect())];
+    if reverse {
+        children.reverse();
+    }
+    for (container, children) in children {
+        for &child in &children {
+            graph.ordered_graph.nodes[child].parent = Some(container);
+        }
+        graph.containers_mut(root).insert(Some(container), children);
+    }
+    graph
+}
+
+#[test]
+fn source_topology_reference_limit_reports_the_operation_without_the_reference() {
+    for run in 0..20 {
+        let graph = reserving_container_graph(run % 2 != 0);
+        let error = graph
+            .validate_source_view(graph.root(), Cancellation::None, "test")
+            .unwrap_err();
+        assert_eq!(error, PreflightError::ReferenceLimit);
+        assert_eq!(
+            error.to_string(),
+            "TALA engine topology references exceed limit 1000000",
+            "run {run}"
+        );
+        println!("FERRIGURA_TOPOLOGY_LIMIT {run} {error}");
+    }
+
+    let mut graph = arena(2, &[[0, 1]]);
+    let mut reserved = Vec::with_capacity(REFERENCE_LIMIT + 1);
+    reserved.push(0);
+    graph.ordered_graph.nodes[0].incident_edges = reserved;
+    let error = graph
+        .validate_combination_views(graph.root(), &[], Cancellation::None, "CombineSubgraphs")
+        .unwrap_err();
+    assert_eq!(error, PreflightError::CombineReferenceLimit);
+    assert_eq!(error.into_layout_error(), crate::Error::WorkLimit);
+    assert_eq!(
+        error.to_string(),
+        "TALA CombineSubgraphs topology references exceed limit 1000000"
+    );
+    println!("FERRIGURA_TOPOLOGY_LIMIT combine {error}");
+}

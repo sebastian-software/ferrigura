@@ -1598,6 +1598,9 @@
   "internal/nodeshape/shape_test.go#TestUnknownKindString": [
     "ovg_seed::ports::kind::tests::unknown_shape_ordinal_returns_an_empty_name"
   ],
+  "internal/layoutgraph/topology_limit_text_test.go#TestTopologyLimitErrorsDoNotNameTheReference": [
+    "layout_graph::source_views::preflight::bounds_tests::source_topology_reference_limit_reports_the_operation_without_the_reference"
+  ],
   "internal/layoutgraph/transaction_marks_test.go#TestContainerOverlapCheckMatchesGraphCheck": [
     "layout_graph::source_views::snapshot::placement_transaction::containers::overlap_tests::source_container_overlap_checks_match_graph_checks_after_snapshot_replacement"
   ],

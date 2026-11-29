@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package layoutgraph
+
+import "fmt"
+
+func emitFerriguraTopologyLimit(run any, err error) {
+	fmt.Printf("FERRIGURA_TOPOLOGY_LIMIT %v %v\n", run, err)
+}

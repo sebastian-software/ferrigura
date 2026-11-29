@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/layoutgraph/topology_preflight.go.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -20,13 +21,14 @@ mod hint_tests;
 pub(super) const REFERENCE_LIMIT: usize = 1_000_000;
 const PREFLIGHT_WORK_LIMIT: i64 = 8_000_000;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PreflightError {
     Work(WorkError),
     NodeLimit,
     EdgeLimit,
     RoutePointLimit,
     ReferenceLimit,
+    CombineReferenceLimit,
     MissingRecord(&'static str),
     Depth(&'static str),
     Cycle(&'static str),
@@ -49,12 +51,34 @@ impl PreflightError {
             | Self::EdgeLimit
             | Self::RoutePointLimit
             | Self::ReferenceLimit
+            | Self::CombineReferenceLimit
             | Self::Depth(_) => crate::Error::WorkLimit,
             Self::MissingRecord(_)
             | Self::Cycle(_)
             | Self::TreeOwnership(_)
             | Self::TreeNode(_)
             | Self::TreeIndex(_) => crate::Error::InvalidGraph,
+        }
+    }
+}
+
+impl fmt::Display for PreflightError {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Work(error) => error.fmt(out),
+            Self::ReferenceLimit => {
+                write!(
+                    out,
+                    "TALA engine topology references exceed limit {REFERENCE_LIMIT}"
+                )
+            }
+            Self::CombineReferenceLimit => {
+                write!(
+                    out,
+                    "TALA CombineSubgraphs topology references exceed limit {REFERENCE_LIMIT}"
+                )
+            }
+            _ => self.into_layout_error().fmt(out),
         }
     }
 }
@@ -410,6 +434,20 @@ impl Inventory<'_, '_> {
 
 impl GraphArena {
     pub(super) fn validate_combination_views(
+        &self,
+        master: ViewId,
+        components: &[ViewId],
+        cancellation: Cancellation<'_>,
+        location: &'static str,
+    ) -> Result<(), PreflightError> {
+        self.validate_combination_records(master, components, cancellation, location)
+            .map_err(|error| match error {
+                PreflightError::ReferenceLimit => PreflightError::CombineReferenceLimit,
+                other => other,
+            })
+    }
+
+    fn validate_combination_records(
         &self,
         master: ViewId,
         components: &[ViewId],
