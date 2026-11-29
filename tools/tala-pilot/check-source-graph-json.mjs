@@ -30,26 +30,23 @@ try {
   });
   const prefix = 'TALA_SOURCE_GRAPH_JSON ';
   const rows = go.split('\n').filter((line) => line.startsWith(prefix)).map((line) => JSON.parse(line.slice(prefix.length)));
-  assert(rows.length >= 85, 'Source graph codec witnesses are missing.');
+  assert(rows.filter(({ name }) => name.startsWith('fixture/')).length === 115, 'Pinned graph fixtures are missing.');
+  assert(rows.length >= 200, 'Source graph codec witnesses are missing.');
   const outputs = JSON.parse(execFileSync(resolve(rust), ['--source-graph-json'], {
     ...options, input: JSON.stringify(rows.map(({ input }) => input)),
   }));
-  const normalized = (value) => value === null ? null : JSON.parse(value, (_, scalar, context) => (
-    typeof scalar === 'number' && !Number.isSafeInteger(scalar) && /^-?\d+$/.test(context.source)
-      ? BigInt(context.source) : scalar
-  ));
   const category = (name, value) => name.startsWith('malformed-syntax') ? (value === null ? null : 'malformed') : value;
   if (oracle) await writeFile(resolve(oracle), JSON.stringify({ rows, outputs }));
   assert.equal(outputs.length, rows.length);
   const mismatches = rows.flatMap(({ name, expected }, i) => {
     const output = outputs[i];
-    const values = { ...expected, result: normalized(expected.result), error: category(name, expected.error) };
-    const actual = { ...output, result: normalized(output.result), error: category(name, output.error) };
+    const values = { ...expected, error: category(name, expected.error) };
+    const actual = { ...output, error: category(name, output.error) };
     const differences = Object.keys(values).filter((key) => !isDeepStrictEqual(values[key], actual[key]));
     return differences.length ? [`${name}: ${differences.join(', ')}`] : [];
   });
   assert.deepEqual(mismatches, []);
-  console.log(`${rows.length} source graph JSON round trips match pinned Go wire values, errors and cancellation polls.`);
+  console.log(`${rows.length} source graph JSON round trips match pinned Go wire bytes, errors and cancellation polls.`);
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize, de};
+use serde::{Deserialize, Serialize, de, ser::SerializeMap};
 use serde_json::value::RawValue;
 
 use crate::{Point, layout_graph::Direction, route_output::Anchor};
@@ -22,36 +22,43 @@ pub(super) struct Graph {
     #[serde(skip_serializing_if = "is_false")]
     pub(super) is_root_hierarchy: bool,
     #[serde(deserialize_with = "null_default")]
+    #[serde(serialize_with = "ordered_ids")]
     pub(super) containers: BTreeMap<Id, Vec<Id>>,
     #[serde(
         skip_serializing_if = "BTreeMap::is_empty",
         deserialize_with = "null_default"
     )]
+    #[serde(serialize_with = "ordered_ids")]
     pub(super) hubs: BTreeMap<Id, Vec<Id>>,
     #[serde(
         skip_serializing_if = "BTreeMap::is_empty",
         deserialize_with = "null_default"
     )]
+    #[serde(serialize_with = "ordered_ids")]
     pub(super) clusters: BTreeMap<Id, Cluster>,
     #[serde(
         skip_serializing_if = "BTreeMap::is_empty",
         deserialize_with = "null_default"
     )]
+    #[serde(serialize_with = "ordered_ids")]
     pub(super) sequences: BTreeMap<Id, Sequence>,
     #[serde(
         skip_serializing_if = "BTreeMap::is_empty",
         deserialize_with = "null_default"
     )]
+    #[serde(serialize_with = "ordered_ids")]
     pub(super) cluster_vessels: BTreeMap<Id, Node>,
     #[serde(
         skip_serializing_if = "BTreeMap::is_empty",
         deserialize_with = "null_default"
     )]
+    #[serde(serialize_with = "ordered_ids")]
     pub(super) sequence_vessels: BTreeMap<Id, Node>,
     #[serde(
         skip_serializing_if = "BTreeMap::is_empty",
         deserialize_with = "deserialize_forest"
     )]
+    #[serde(serialize_with = "ordered_ids")]
     pub(super) trees: BTreeMap<Id, Vec<Tree>>,
     #[serde(
         skip_serializing_if = "Vec::is_empty",
@@ -62,6 +69,7 @@ pub(super) struct Graph {
         skip_serializing_if = "BTreeMap::is_empty",
         deserialize_with = "null_default"
     )]
+    #[serde(serialize_with = "ordered_ids")]
     pub(super) directions: BTreeMap<Id, String>,
     pub(super) crossing_cost: f64,
     pub(super) turn_cost: f64,
@@ -302,6 +310,7 @@ pub(super) struct Tree {
 #[serde(default, deny_unknown_fields, rename_all = "PascalCase")]
 pub(super) struct Hierarchy {
     #[serde(alias = "levels", deserialize_with = "null_default")]
+    #[serde(serialize_with = "ordered_ids")]
     pub(super) levels: BTreeMap<Id, i64>,
 }
 
@@ -526,4 +535,115 @@ where
     T: Deserialize<'de> + Default,
 {
     Ok(Option::<T>::deserialize(input)?.unwrap_or_default())
+}
+
+fn ordered_ids<T: Serialize, S: serde::Serializer>(
+    rows: &BTreeMap<Id, T>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut ordered: Vec<_> = rows
+        .iter()
+        .map(|(id, value)| (id.to_string(), value))
+        .collect();
+    ordered.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+    let mut output = serializer.serialize_map(Some(rows.len()))?;
+    for (key, value) in ordered {
+        output.serialize_entry(&key, value)?;
+    }
+    output.end()
+}
+
+impl Graph {
+    pub(super) fn invalid_number(&self) -> Option<f64> {
+        self.nodes
+            .iter()
+            .find_map(Node::invalid_number)
+            .or_else(|| self.edges.iter().find_map(Edge::invalid_number))
+            .or_else(|| invalid([self.cell_size]))
+            .or_else(|| {
+                self.clusters
+                    .values()
+                    .find_map(|cluster| invalid([cluster.padding]))
+            })
+            .or_else(|| {
+                self.cluster_vessels
+                    .values()
+                    .chain(self.sequence_vessels.values())
+                    .find_map(Node::invalid_number)
+            })
+            .or_else(|| {
+                let mut stack: Vec<_> = self.trees.values().flatten().collect();
+                while let Some(tree) = stack.pop() {
+                    if let Some(value) = tree
+                        .node
+                        .invalid_number()
+                        .or_else(|| tree.sentinel_edge.invalid_number())
+                    {
+                        return Some(value);
+                    }
+                    stack.extend(&tree.children);
+                }
+                None
+            })
+            .or_else(|| {
+                invalid([
+                    self.crossing_cost,
+                    self.turn_cost,
+                    self.non_center_port_cost,
+                ])
+            })
+    }
+}
+
+impl Node {
+    fn invalid_number(&self) -> Option<f64> {
+        invalid([self.width, self.height])
+            .or_else(|| self.top_left.and_then(WirePoint::invalid_number))
+            .or_else(|| self.fixed_top_left.and_then(WirePoint::invalid_number))
+            .or_else(|| {
+                invalid(
+                    [self.desired_width, self.desired_height]
+                        .into_iter()
+                        .flatten(),
+                )
+            })
+            .or_else(|| self.label.as_ref().and_then(Label::invalid_number))
+    }
+}
+
+impl Edge {
+    fn invalid_number(&self) -> Option<f64> {
+        self.points
+            .iter()
+            .flatten()
+            .flatten()
+            .find_map(|point| point.invalid_number())
+            .or_else(|| invalid([self.label_percentage]))
+            .or_else(|| {
+                [
+                    self.label.as_ref(),
+                    self.source_arrowhead_label.as_ref(),
+                    self.target_arrowhead_label.as_ref(),
+                ]
+                .into_iter()
+                .flatten()
+                .find_map(Label::invalid_number)
+            })
+    }
+}
+
+impl WirePoint {
+    fn invalid_number(self) -> Option<f64> {
+        invalid([self.x, self.y])
+    }
+}
+
+impl Label {
+    fn invalid_number(&self) -> Option<f64> {
+        invalid([self.width, self.height])
+    }
+}
+
+fn invalid(values: impl IntoIterator<Item = f64>) -> Option<f64> {
+    values.into_iter().find(|value| !value.is_finite())
 }

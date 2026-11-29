@@ -165,7 +165,8 @@ impl CloneProjection<'_> {
         self.copy_containers(source_entities, target, work)?;
         for &vessel in cluster_order.iter().flatten() {
             work.step()?;
-            let record = &self.source.cluster_records[clusters[&vessel].0];
+            let source_group = clusters[&vessel].0;
+            let record = &self.source.cluster_records[source_group];
             if record.vessel != Some(vessel) {
                 return Err(CloneError::VesselKey("cluster"));
             }
@@ -173,6 +174,11 @@ impl CloneProjection<'_> {
             self.target.node_state[vessel].is_cluster_vessel = true;
             let nodes = self.resolve_members(&record.nodes, work)?;
             let cluster = ClusterId(self.target.cluster_records.len());
+            self.target.graph_json_metadata.copy_cluster(
+                cluster.0,
+                &self.source.graph_json_metadata,
+                source_group,
+            );
             for &node in &nodes {
                 work.step()?;
                 self.target.node_state[node].cluster = Some(cluster);
@@ -306,6 +312,15 @@ impl CloneProjection<'_> {
                 .get_mut(target.directions)
                 .insert(container, direction);
         }
+        for container in self.source.graph_json_metadata.unset_directions(self.view) {
+            if self.source.directions(self.view).contains_key(&container) {
+                continue;
+            }
+            let container = container.map(|node| self.resolve(node, work)).transpose()?;
+            self.target
+                .graph_json_metadata
+                .set_unset_direction(self.target.root(), container);
+        }
         for &node in &self.top_level {
             work.step()?;
             let (_, node) = self.nodes[&self.source.ordered_graph.nodes[node].id];
@@ -347,6 +362,11 @@ impl CloneProjection<'_> {
             for (&member, &level) in &source.levels {
                 let copied = self.resolve(member, work)?;
                 levels.insert(copied, level);
+                self.target.graph_json_metadata.copy_rank(
+                    (hierarchy.0, copied),
+                    &self.source.graph_json_metadata,
+                    (id.0, member),
+                );
                 self.target.node_state[copied].hierarchy = Some(hierarchy);
             }
             // The pinned clone deliberately preserves the map but creates a
@@ -407,6 +427,9 @@ impl CloneProjection<'_> {
         state.separate_loop_corners = false;
         state.padding = [0.0; 4];
         self.target.node_state.push(state);
+        self.target
+            .graph_json_metadata
+            .copy_node(cloned, &self.source.graph_json_metadata, source);
         Ok(cloned)
     }
 
@@ -481,6 +504,9 @@ impl CloneProjection<'_> {
             }
             self.target.edge_routes.insert(cloned, route);
         }
+        self.target
+            .graph_json_metadata
+            .copy_edge(cloned, &self.source.graph_json_metadata, edge);
         self.edges.insert(edge, cloned);
         self.target.ordered_graph.edges.push(record);
         Ok(cloned)
@@ -618,6 +644,11 @@ impl CloneProjection<'_> {
             sentinel_edge: Some(sentinel),
             orientation: record.orientation,
         });
+        self.target.graph_json_metadata.copy_tree(
+            tree.0,
+            &self.source.graph_json_metadata,
+            source.0,
+        );
         index.insert(node, tree);
         let children = record
             .children

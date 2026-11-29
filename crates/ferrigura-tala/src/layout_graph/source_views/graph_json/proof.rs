@@ -77,7 +77,7 @@ fn probe(polls: &Cell<usize>, cancel_at: usize) -> impl Fn() -> Option<CancelRea
     }
 }
 
-fn empty() -> GraphArena {
+pub(super) fn empty() -> GraphArena {
     GraphArena::from_layout_graph(LayoutGraph {
         direction: None,
         roots: Vec::new(),

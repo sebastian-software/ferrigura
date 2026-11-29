@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -147,5 +150,27 @@ func TestPilotSourceGraphJSON(t *testing.T) {
 				codecCheckpoint(t, fmt.Sprintf("%s/encode-%d", test.name, stop), test.input, 0, stop)
 			}
 		}
+	}
+}
+
+func TestPilotSourceGraphJSONFixtures(t *testing.T) {
+	root := filepath.Join("..", "testdata")
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(path) != ".json" || strings.HasPrefix(entry.Name(), "ovg_") {
+			return err
+		}
+		input, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		name, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		codecCheckpoint(t, "fixture/"+filepath.ToSlash(name), string(input), 0, 0)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

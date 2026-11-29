@@ -24,8 +24,9 @@ pub(crate) enum PreflightError {
     MissingRecord(&'static str),
     Depth(&'static str),
     Cycle(&'static str),
-    TreeOwnership,
-    TreeIndex,
+    TreeOwnership(&'static str),
+    TreeNode(i64),
+    TreeIndex(&'static str),
 }
 
 impl From<WorkError> for PreflightError {
@@ -43,9 +44,11 @@ impl PreflightError {
             | Self::RoutePointLimit
             | Self::ReferenceLimit
             | Self::Depth(_) => crate::Error::WorkLimit,
-            Self::MissingRecord(_) | Self::Cycle(_) | Self::TreeOwnership | Self::TreeIndex => {
-                crate::Error::InvalidGraph
-            }
+            Self::MissingRecord(_)
+            | Self::Cycle(_)
+            | Self::TreeOwnership(_)
+            | Self::TreeNode(_)
+            | Self::TreeIndex(_) => crate::Error::InvalidGraph,
         }
     }
 }
@@ -152,9 +155,16 @@ impl Inventory<'_, '_> {
         Ok(())
     }
 
-    fn forest_records(&mut self, roots: &Vec<super::TreeId>) -> Result<(), PreflightError> {
+    fn forest_records(
+        &mut self,
+        roots: &Vec<super::TreeId>,
+        kind: &'static str,
+    ) -> Result<(), PreflightError> {
         self.spare(roots)?;
         for tree in roots {
+            if tree.0 >= self.arena.tree_records.len() {
+                return Err(PreflightError::MissingRecord(kind));
+            }
             self.record(Record::Tree(tree.0))?;
         }
         Ok(())
@@ -199,7 +209,7 @@ impl Inventory<'_, '_> {
         }
         for (&root, trees) in arena.tables.trees.get(entities.trees) {
             self.node(root)?;
-            self.forest_records(trees)?;
+            self.forest_records(trees, "tree root")?;
         }
         if let Some(table) = entities.node_to_tree {
             for (&node, tree) in arena.tables.node_to_tree.get(table) {
@@ -289,8 +299,9 @@ impl Inventory<'_, '_> {
                             .checked_add(points.capacity())
                             .filter(|&count| count <= MAX_POSITIONED_ROUTE_POINTS)
                             .ok_or(PreflightError::RoutePointLimit)?;
+                        let null_points = arena.graph_json_metadata.null_route_points(index);
                         for point in 0..points.len() {
-                            if arena.graph_json_metadata.is_null_route_point(index, point) {
+                            if null_points.is_some_and(|points| points.contains(&point)) {
                                 return Err(PreflightError::MissingRecord("edge route point"));
                             }
                             self.guard.step()?;
@@ -328,7 +339,7 @@ impl Inventory<'_, '_> {
                     if let Some(edge) = tree.sentinel_edge {
                         self.record(Record::Edge(edge))?;
                     }
-                    self.forest_records(&tree.children)?;
+                    self.forest_records(&tree.children, "tree child")?;
                 }
                 HERDS => {
                     let herd = &arena.herd_records[index];
@@ -520,28 +531,44 @@ impl GraphArena {
     ) -> Result<(), PreflightError> {
         let entities = self.view(source).entities;
         let roots = self.tables.trees.get(entities.trees);
-        let mut installed = HashSet::new();
+        let mut installed = HashMap::new();
         let mut by_node = HashMap::new();
         for root in roots.values().flatten() {
-            let mut pending = vec![*root];
-            while let Some(tree) = pending.pop() {
+            let mut pending = vec![(*root, None)];
+            while let Some((tree, parent)) = pending.pop() {
                 guard.step()?;
                 let record = &self.tree_records[tree.0];
-                if !installed.insert(tree) || by_node.insert(record.node, tree).is_some() {
-                    return Err(PreflightError::TreeOwnership);
+                if let Some(owner) = installed.insert(tree, parent) {
+                    let message = if parent.is_none() {
+                        "tree is listed as more than one root"
+                    } else if parent == owner {
+                        "tree is repeated under one parent"
+                    } else {
+                        "tree is shared by multiple parents"
+                    };
+                    return Err(PreflightError::TreeOwnership(message));
+                }
+                if by_node.insert(record.node, tree).is_some() {
+                    return Err(PreflightError::TreeNode(
+                        self.ordered_graph.nodes[record.node].id,
+                    ));
                 }
                 for child in record.children.iter().rev() {
                     if self.tree_records[child.0].parent != Some(tree) {
-                        return Err(PreflightError::TreeOwnership);
+                        return Err(PreflightError::TreeOwnership(
+                            "tree child has an inconsistent parent",
+                        ));
                     }
-                    pending.push(*child);
+                    pending.push((*child, Some(tree)));
                 }
             }
         }
         for root in roots.values().flatten() {
             if let Some(parent) = self.tree_records[root.0].parent {
-                if installed.contains(&parent) {
-                    return Err(PreflightError::TreeOwnership);
+                if installed.contains_key(&parent) {
+                    return Err(PreflightError::TreeOwnership(
+                        "tree root also has an installed parent",
+                    ));
                 }
                 let mut occurrences = 0;
                 for child in &self.tree_records[parent.0].children {
@@ -549,21 +576,37 @@ impl GraphArena {
                     occurrences += usize::from(child == root);
                 }
                 if occurrences != 1 {
-                    return Err(PreflightError::TreeOwnership);
+                    return Err(PreflightError::TreeOwnership(
+                        "tree root has an inconsistent placement parent",
+                    ));
                 }
             }
         }
         if let Some(table) = entities.node_to_tree {
             let index = self.tables.node_to_tree.get(table);
             for (&node, tree) in index {
-                if self.tree_records[tree.0].node != node
-                    || (!installed.is_empty() && !installed.contains(tree))
-                {
-                    return Err(PreflightError::TreeIndex);
+                if self.tree_records[tree.0].node != node {
+                    return Err(PreflightError::TreeIndex(
+                        "node-to-tree alias does not match the tree node",
+                    ));
+                }
+                if !installed.is_empty() && !installed.contains_key(tree) {
+                    return Err(PreflightError::TreeIndex(
+                        "node-to-tree alias references a tree outside the installed forest",
+                    ));
                 }
             }
-            if !index.is_empty() && !installed.is_empty() && *index != by_node {
-                return Err(PreflightError::TreeIndex);
+            if !index.is_empty() && !installed.is_empty() {
+                if index.len() != by_node.len() {
+                    return Err(PreflightError::TreeIndex(
+                        "node-to-tree aliases do not cover the installed forest",
+                    ));
+                }
+                if *index != by_node {
+                    return Err(PreflightError::TreeIndex(
+                        "node-to-tree aliases do not match the installed forest",
+                    ));
+                }
             }
         }
         Ok(())

@@ -11,6 +11,7 @@ use crate::limits::{Cancellation, WorkError};
 
 mod decode;
 mod encode;
+mod format;
 mod preflight;
 pub(super) mod proof;
 mod wire;
@@ -43,10 +44,77 @@ struct EdgeMetadata {
 }
 
 impl RecordMetadata {
-    pub(super) fn is_null_route_point(&self, edge: usize, point: usize) -> bool {
+    pub(super) fn copy_node(&mut self, target: usize, source: &Self, slot: usize) {
+        copy_metadata(&mut self.nodes, target, &source.nodes, slot);
+    }
+
+    pub(super) fn copy_edge(&mut self, target: usize, source: &Self, slot: usize) {
+        copy_metadata(&mut self.edges, target, &source.edges, slot);
+    }
+
+    pub(super) fn copy_tree(&mut self, target: usize, source: &Self, slot: usize) {
+        copy_metadata(
+            &mut self.tree_orientations,
+            target,
+            &source.tree_orientations,
+            slot,
+        );
+    }
+
+    pub(super) fn copy_cluster(&mut self, target: usize, source: &Self, slot: usize) {
+        copy_metadata(
+            &mut self.cluster_arrangements,
+            target,
+            &source.cluster_arrangements,
+            slot,
+        );
+    }
+
+    pub(super) fn copy_rank(
+        &mut self,
+        target: (usize, usize),
+        source: &Self,
+        slot: (usize, usize),
+    ) {
+        copy_metadata(
+            &mut self.hierarchy_levels,
+            target,
+            &source.hierarchy_levels,
+            slot,
+        );
+    }
+
+    pub(super) fn unset_directions(
+        &self,
+        view: ViewId,
+    ) -> impl Iterator<Item = Option<usize>> + '_ {
+        self.direction_entries
+            .get(&view)
+            .into_iter()
+            .flatten()
+            .copied()
+    }
+
+    pub(super) fn set_unset_direction(&mut self, view: ViewId, node: Option<usize>) {
+        self.direction_entries.entry(view).or_default().insert(node);
+    }
+
+    pub(super) fn null_route_points(&self, edge: usize) -> Option<&HashSet<usize>> {
         self.edges
             .get(&edge)
-            .is_some_and(|record| record.null_route_points.contains(&point))
+            .map(|record| &record.null_route_points)
+            .filter(|points| !points.is_empty())
+    }
+}
+
+fn copy_metadata<K: Eq + std::hash::Hash, V: Clone>(
+    target: &mut HashMap<K, V>,
+    new_key: K,
+    source: &HashMap<K, V>,
+    old_key: K,
+) {
+    if let Some(record) = source.get(&old_key) {
+        target.insert(new_key, record.clone());
     }
 }
 
@@ -74,8 +142,24 @@ impl fmt::Display for GraphJsonError {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Invalid(error) => out.write_str(error),
-            Self::Preflight(PreflightError::MissingRecord("edge route point")) => {
-                out.write_str("TALA engine topology contains nil edge route point")
+            Self::Preflight(PreflightError::MissingRecord(kind)) => {
+                write!(out, "TALA engine topology contains nil {kind}")
+            }
+            Self::Preflight(PreflightError::Cycle(kind)) => write!(out, "TALA engine {kind} cycle"),
+            Self::Preflight(PreflightError::Depth("tree child" | "tree parent")) => {
+                write!(
+                    out,
+                    "TALA engine tree depth exceeds limit {}",
+                    crate::limits::MAX_TOPOLOGY_DEPTH
+                )
+            }
+            Self::Preflight(PreflightError::TreeNode(id)) => {
+                write!(out, "TALA engine node {id} is owned by multiple trees")
+            }
+            Self::Preflight(
+                PreflightError::TreeOwnership(message) | PreflightError::TreeIndex(message),
+            ) => {
+                write!(out, "TALA engine {message}")
             }
             Self::Preflight(error) => write!(out, "{error:?}"),
             Self::Work(error) => error.fmt(out),
@@ -103,7 +187,7 @@ impl GraphArena {
         cancellation: Option<Cancellation<'_>>,
     ) -> Result<Vec<u8>, GraphJsonError> {
         let graph = encode::serialize(source, cancellation)?;
-        serde_json::to_vec(&graph).map_err(GraphJsonError::Json)
+        format::marshal(&graph)
     }
 }
 
@@ -132,3 +216,6 @@ impl GraphArena {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

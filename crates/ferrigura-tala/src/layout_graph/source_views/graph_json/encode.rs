@@ -539,12 +539,9 @@ impl<'a> Serializer<'a, '_, '_> {
         let facts = self.arena.sequence_edge_facts.get(&slot);
         let mut points = Vec::new();
         if let Some(route) = self.arena.edge_routes.get(&slot) {
-            for (index, &point) in route.iter().enumerate() {
+            for &point in route {
                 self.work.step()?;
-                points.push(
-                    (!extras.is_some_and(|meta| meta.null_route_points.contains(&index)))
-                        .then(|| point.into()),
-                );
+                points.push(Some(point.into()));
             }
         }
         let id = self.edge_ids.assign(slot, body.id);
