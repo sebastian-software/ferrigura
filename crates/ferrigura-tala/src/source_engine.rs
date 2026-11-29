@@ -94,6 +94,8 @@ pub use projection::{
     SourceEdgeCaption, SourceEdgeGeometry, SourceLayout, SourceNodeCaption, SourceNodeGeometry,
     SourceProjectionScenario, source_projection_checkpoints,
 };
+mod first_routing_proof;
+pub use first_routing_proof::{FirstRoutingScenario, first_routing_checkpoint};
 mod startup_proof;
 pub use startup_proof::{StartupScenario, startup_checkpoint};
 mod route_reset;

@@ -1,0 +1,119 @@
+// Observe exactly one native and Go seed through the first EdgeRouting boundary.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const { positionals: [checkout, native], values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    'allow-pending-native-routing': { type: 'boolean' },
+    fixture: { type: 'string', multiple: true },
+  },
+});
+assert(checkout && native, 'Pass the pinned D2 checkout and the native probe.');
+const root = resolve(checkout);
+const options = { cwd: root, encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000 };
+assert.equal(execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], options), '',
+  'The D2 checkout must be clean.');
+
+const read = async (name) => JSON.parse(await readFile(
+  new URL(`captures/${name}.measured.json`, import.meta.url), 'utf8',
+));
+const parallel = await read('native-parallel');
+const observatory = await read('observatory-services');
+const first = parallel.edges[0];
+const cycle = observatory.edges.slice(0, 5);
+const cycleNodes = new Set(cycle.flatMap((edge) => [edge.source, edge.target]));
+const fixtures = new Map([
+  ['pair', { ...parallel, edges: [first] }],
+  ['source-only-arrow', { ...parallel, edges: [{ ...first, sourceArrow: true, targetArrow: false }] }],
+  ['parallel', parallel],
+  ['cycle', { ...observatory, nodes: observatory.nodes.filter((node) => cycleNodes.has(node.id)), edges: cycle }],
+  ['observatory', observatory],
+]);
+const names = values.fixture ?? [...fixtures.keys()];
+const scratch = await mkdtemp(join(tmpdir(), 'ferrigura-first-edge-routing-'));
+const results = [];
+try {
+  execFileSync(process.execPath, [
+    fileURLToPath(new URL('trace-overlay.mjs', import.meta.url)), root, scratch, 'first-edge-routing',
+  ], options);
+  const reference = join(scratch, 'reference');
+  execFileSync('go', [
+    'build', '-mod=readonly', '-trimpath', `-overlay=${join(scratch, 'overlay.json')}`,
+    '-o', reference, fileURLToPath(new URL('reference/main.go', import.meta.url)),
+  ], { ...options, env: { ...process.env, GOFLAGS: '', GOWORK: 'off', GOTOOLCHAIN: 'local' } });
+  for (const name of names) {
+    const input = fixtures.get(name);
+    assert(input, `Unknown first-routing fixture ${name}.`);
+    for (const seed of [1, 2, 3]) {
+      try {
+        const expected = observeReference(reference, input, seed);
+        const actual = JSON.parse(execFileSync(resolve(native), ['--source-first-edge-routing'], {
+          ...options, input: JSON.stringify({ graph: input, seed }),
+        }));
+        assert.deepEqual(actual.before, expected.before, `${name}/${seed}: Rescale geometry`);
+        if (actual.status === 'pendingNativeRouting') {
+          assert.equal(actual.after, null);
+          results.push({ name, seed, status: 'pending-native-routing' });
+        } else {
+          assert.equal(actual.status, 'routed');
+          assert.deepEqual(actual.after, expected.after, `${name}/${seed}: first EdgeRouting geometry`);
+          assert.deepEqual(actual.selections, expected.selections,
+            `${name}/${seed}: selected component ports, flavor and cost`);
+          results.push({ name, seed, status: 'routed' });
+        }
+      } catch (error) {
+        results.push({ name, seed, status: 'mismatch', detail: error.message });
+      }
+    }
+  }
+} finally {
+  await rm(scratch, { recursive: true, force: true });
+}
+
+for (const { name, seed, status, detail } of results) {
+  console.log(`${name}/${seed}: ${status}`);
+  if (detail) console.log(detail);
+}
+const exact = results.filter(({ status }) => status === 'routed').length;
+const pending = results.filter(({ status }) => status === 'pending-native-routing').length;
+console.log(`${exact}/${results.length} exact first routes, ${pending} exact Rescale with native routing pending.`);
+if (exact + (values['allow-pending-native-routing'] ? pending : 0) !== results.length) {
+  process.exitCode = 1;
+}
+
+function observeReference(binary, graph, seed) {
+  const state = [];
+  // The stock explicit-seed pipeline runs before any optional selected-seed trials.
+  // Capture the first complete pair from that run, including actual winner evidence.
+  const selections = [];
+  const open = spawnSync(binary, ['--seed', String(seed)], {
+    ...options, input: JSON.stringify(graph),
+    env: { ...process.env, TALA_PILOT_FIRST_EDGE_ROUTING: '1' },
+  });
+  assert.ifError(open.error);
+  assert.equal(open.status, 0, open.stderr);
+  for (const line of open.stderr.split('\n')) {
+    const geometryPrefix = 'TALA_FIRST_EDGE_ROUTING ';
+    const selectionPrefix = 'TALA_FIRST_EDGE_SELECTION ';
+    if (line.startsWith(geometryPrefix)) {
+      const { boundary, seed: observed, ...geometry } = JSON.parse(line.slice(geometryPrefix.length));
+      assert.equal(observed, seed);
+      state.push({ boundary, geometry });
+      if (boundary === 'after') break;
+    } else if (state.length === 1 && line.startsWith(selectionPrefix)) {
+      selections.push(JSON.parse(line.slice(selectionPrefix.length)));
+    }
+  }
+  assert.deepEqual(state.map(({ boundary }) => boundary), ['before', 'after']);
+  assert(selections.length > 0, 'No real connected subgraph was routed by the Go seed.');
+  for (const edge of state[1].geometry.edges) {
+    assert(edge.ports && edge.points.length >= 2, `Go's first EdgeRouting left edge ${edge.id} unrouted.`);
+  }
+  return { before: state[0].geometry, after: state[1].geometry, selections };
+}
