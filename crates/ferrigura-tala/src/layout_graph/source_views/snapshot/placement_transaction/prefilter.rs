@@ -33,6 +33,7 @@ impl PlacementTransaction {
         }
 
         let nodes = &arena.view(view).nodes;
+        let reuse_index = self.exceptions.ready && self.order.as_ref() == nodes;
         for &node in nodes {
             let Some(point) = movers.get(&node).copied() else {
                 continue;
@@ -68,7 +69,7 @@ impl PlacementTransaction {
             };
             let set = &self.existing;
             let near = set.index.get(&node).map(|&i| set.near[i].as_slice());
-            for &other in nodes {
+            for (position, &other) in nodes.iter().enumerate() {
                 if node == other
                     || movers.contains_key(&other)
                     || self.options.affect_containers
@@ -85,6 +86,7 @@ impl PlacementTransaction {
                 if !area.valid()
                     || !may_interact(candidate, area)
                     || ancestors.contains(&other)
+                    || reuse_index && self.exceptions.order.get(position) != Some(&other)
                     || near
                         .is_some_and(|near| set.index.get(&other).is_some_and(|i| near.contains(i)))
                 {

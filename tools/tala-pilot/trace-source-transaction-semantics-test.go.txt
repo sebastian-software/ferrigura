@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func observeTransactionSemantics(name string, outcome any) {
+	data, err := json.Marshal([]any{name, outcome})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_TX_SEMANTICS %s\n", data)
+}

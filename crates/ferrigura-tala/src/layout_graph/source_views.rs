@@ -114,8 +114,8 @@ mod preflight;
 pub use scoring::{SourceScoreSweepInput, source_score_sweep_checkpoint};
 mod snapshot;
 pub(crate) use snapshot::placement_transaction::{
-    PlacementCandidate, PlacementCostRollback, PlacementGeometryContext, PlacementTransaction,
-    PlacementTransactionOptions,
+    CandidateRejection, PlacementCandidate, PlacementCostRollback, PlacementGeometryContext,
+    PlacementOperationError, PlacementTransaction, PlacementTransactionOptions,
 };
 pub use snapshot::placement_transaction::{
     PlacementTransactionScenario, StableTransactionScenario, placement_transaction_checkpoint,

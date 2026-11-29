@@ -19,7 +19,9 @@ mod memo;
 mod prefilter;
 #[cfg(test)]
 mod resource_tests;
-pub(crate) use commit::PlacementCandidate;
+#[cfg(test)]
+mod semantics_tests;
+pub(crate) use commit::{CandidateRejection, PlacementCandidate, PlacementOperationError};
 use memo::ContainerMemo;
 pub use memo::proof::{StableTransactionScenario, stable_transaction_checkpoints};
 mod proof;
@@ -42,6 +44,14 @@ pub(crate) struct PlacementTransaction {
     existing: Arc<ExistingOverlaps>,
     options: PlacementTransactionOptions,
     memo: Option<ContainerMemo>,
+    exceptions: ExceptionIndex,
+}
+
+// The positional index is independent of the rollback point's node order.
+#[derive(Default)]
+struct ExceptionIndex {
+    order: Vec<usize>,
+    ready: bool,
 }
 
 impl GraphArena {
@@ -97,6 +107,7 @@ impl GraphArena {
             options,
             memo: (options.affect_containers && options.stable_structure)
                 .then(ContainerMemo::default),
+            exceptions: ExceptionIndex::default(),
         })
     }
 }

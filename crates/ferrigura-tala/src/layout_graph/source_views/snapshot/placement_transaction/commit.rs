@@ -2,11 +2,12 @@
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,graph,work_batch}.go.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::{
-    Box, ContainerMemo, ExistingOverlaps, GraphArena, MAX_OVERLAP_REFERENCES, PlacementTransaction,
-    ViewId, WorkGuard, boxes_overlap, charge, finish, finite, step,
+    Box, ContainerMemo, ExceptionIndex, ExistingOverlaps, GraphArena, MAX_OVERLAP_REFERENCES,
+    PlacementTransaction, ViewId, WorkGuard, boxes_overlap, charge, finish, finite, step,
 };
 use crate::limits::Cancellation;
 use crate::{Error, Point};
@@ -20,6 +21,71 @@ pub(crate) enum PlacementCandidate {
     Rejected,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CandidateRejection {
+    Invalid,
+    NonImproving,
+}
+
+impl fmt::Display for CandidateRejection {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(match self {
+            Self::Invalid => "invalid layout candidate",
+            Self::NonImproving => "layout candidate did not improve",
+        })
+    }
+}
+
+impl std::error::Error for CandidateRejection {}
+
+pub(super) fn is_candidate_rejection(
+    mut error: Option<&(dyn std::error::Error + 'static)>,
+) -> bool {
+    while let Some(cause) = error {
+        if cause.downcast_ref::<CandidateRejection>().is_some() {
+            return true;
+        }
+        error = cause.source();
+    }
+    false
+}
+
+#[derive(Debug)]
+pub(crate) enum PlacementOperationError {
+    Request(Error),
+    Rejection(CandidateRejection),
+}
+
+impl From<Error> for PlacementOperationError {
+    fn from(error: Error) -> Self {
+        Self::Request(error)
+    }
+}
+
+impl From<CandidateRejection> for PlacementOperationError {
+    fn from(reason: CandidateRejection) -> Self {
+        Self::Rejection(reason)
+    }
+}
+
+impl fmt::Display for PlacementOperationError {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Request(error) => error.fmt(out),
+            Self::Rejection(reason) => reason.fmt(out),
+        }
+    }
+}
+
+impl std::error::Error for PlacementOperationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Request(error) => Some(error),
+            Self::Rejection(reason) => Some(reason),
+        }
+    }
+}
+
 impl PlacementTransaction {
     /// Runs one source placement operation. Source overlap exemptions survive
     /// accepted candidates and remain tied to this transaction's initial boxes.
@@ -30,16 +96,46 @@ impl PlacementTransaction {
         work: &mut WorkGuard<'_>,
         operation: impl FnOnce(&mut GraphArena, &mut WorkGuard<'_>) -> Result<PlacementCandidate, Error>,
     ) -> Result<PlacementCandidate, Error> {
+        self.commit_operations(
+            arena,
+            cancellation,
+            work,
+            [
+                |arena: &mut GraphArena, work: &mut WorkGuard<'_>| match operation(arena, work)? {
+                    PlacementCandidate::Accepted => Ok(()),
+                    PlacementCandidate::Rejected => Err(CandidateRejection::Invalid.into()),
+                },
+            ],
+        )
+    }
+
+    pub(crate) fn commit_operations<F>(
+        &mut self,
+        arena: &mut GraphArena,
+        cancellation: Cancellation<'_>,
+        work: &mut WorkGuard<'_>,
+        operations: impl IntoIterator<Item = F>,
+    ) -> Result<PlacementCandidate, Error>
+    where
+        F: FnOnce(&mut GraphArena, &mut WorkGuard<'_>) -> Result<(), PlacementOperationError>,
+    {
         let mut memo = self.memo.take();
         let observed = catch_unwind(AssertUnwindSafe(|| {
-            self.try_candidate(arena, cancellation, work, memo.as_mut(), operation)
+            self.try_candidate(arena, cancellation, work, memo.as_mut(), operations)
         }));
         self.memo = memo;
         match observed {
-            Ok(Ok(PlacementCandidate::Accepted)) => Ok(PlacementCandidate::Accepted),
-            Ok(result) => {
+            Ok(Ok(())) => Ok(PlacementCandidate::Accepted),
+            Ok(Err(error)) => {
                 self.rollback(arena);
-                result
+                if is_candidate_rejection(Some(&error)) {
+                    Ok(PlacementCandidate::Rejected)
+                } else {
+                    match error {
+                        PlacementOperationError::Request(error) => Err(error),
+                        PlacementOperationError::Rejection(_) => unreachable!("classified above"),
+                    }
+                }
             }
             Err(payload) => {
                 self.rollback(arena);
@@ -48,50 +144,60 @@ impl PlacementTransaction {
         }
     }
 
-    fn try_candidate(
-        &self,
+    fn try_candidate<F>(
+        &mut self,
         arena: &mut GraphArena,
         cancellation: Cancellation<'_>,
         work: &mut WorkGuard<'_>,
-        memo: Option<&mut ContainerMemo>,
-        operation: impl FnOnce(&mut GraphArena, &mut WorkGuard<'_>) -> Result<PlacementCandidate, Error>,
-    ) -> Result<PlacementCandidate, Error> {
+        mut memo: Option<&mut ContainerMemo>,
+        operations: impl IntoIterator<Item = F>,
+    ) -> Result<(), PlacementOperationError>
+    where
+        F: FnOnce(&mut GraphArena, &mut WorkGuard<'_>) -> Result<(), PlacementOperationError>,
+    {
         finish(work)?;
         let mut poll = ContextPoll {
             cancellation,
             total: 0,
         };
         poll.check()?;
-        step(work)?;
-        poll.check()?;
-        if operation(arena, work)? == PlacementCandidate::Rejected {
-            return Ok(PlacementCandidate::Rejected);
+        for operation in operations {
+            step(work)?;
+            poll.check()?;
+            operation(arena, work)?;
+            poll.check()?;
+            if self.options.affect_containers
+                && self.apply_container_checks(arena, &mut poll, work, memo.as_deref_mut())?
+            {
+                return Err(CandidateRejection::Invalid.into());
+            }
+            arena.sync_transaction_groups(self.view)?;
+            poll.check()?;
         }
-        poll.check()?;
-        if self.options.affect_containers
-            && self.apply_container_checks(arena, &mut poll, work, memo)?
-        {
-            return Ok(PlacementCandidate::Rejected);
-        }
-        arena.sync_transaction_groups(self.view)?;
-        poll.check()?;
 
         let nodes = &arena.view(self.view).nodes;
         let dirty = self.dirty_nodes(arena, nodes, &mut poll, work)?;
         let fixed = self.fixed_origins(arena, nodes, &mut poll, work)?;
         if self.structurally_bad(arena, nodes, &fixed, &mut poll, work)? {
-            return Ok(PlacementCandidate::Rejected);
+            return Err(CandidateRejection::Invalid.into());
         }
 
-        let near = post_state_candidates(arena, nodes, dirty.as_deref(), &mut poll, work)?;
+        let near = post_state_candidates(
+            arena,
+            nodes,
+            dirty.as_deref(),
+            &mut self.exceptions,
+            &mut poll,
+            work,
+        )?;
         let mut batch = Batch::new(work);
         for (index, candidates) in near.iter().enumerate().filter(|(_, list)| !list.is_empty()) {
             batch.step();
             if let Err(error) = poll.err() {
-                return batch.flush_result(Err(error));
+                return batch.flush_result(Err(error)).map_err(Into::into);
             }
             if self.has_bad_overlap(arena, nodes, index, candidates, &mut batch)? {
-                return Ok(PlacementCandidate::Rejected);
+                return Err(CandidateRejection::Invalid.into());
             }
         }
         batch.flush()?;
@@ -107,12 +213,12 @@ impl PlacementTransaction {
             .existing
             .regressed(arena, original_dirty.as_ref(), &mut poll, &mut batch)?
         {
-            return Ok(PlacementCandidate::Rejected);
+            return Err(CandidateRejection::Invalid.into());
         }
         batch.flush()?;
         poll.check()?;
         finish(work)?;
-        Ok(PlacementCandidate::Accepted)
+        Ok(())
     }
 
     fn dirty_nodes(
@@ -295,7 +401,16 @@ impl PlacementTransaction {
         });
         for (position, &other_index) in candidates.iter().enumerate() {
             let other = nodes[other_index];
-            if exceptions.contains(&other)
+            let indexed = self
+                .exceptions
+                .order
+                .get(other_index)
+                .is_some_and(|&indexed| {
+                    indexed != node
+                        && self.geometry.body(indexed).is_some()
+                        && exceptions.contains(&indexed)
+                });
+            if indexed
                 || existing_near
                     .as_ref()
                     .is_some_and(|near| near.contains(&other))
@@ -423,11 +538,16 @@ fn post_state_candidates(
     arena: &GraphArena,
     nodes: &[usize],
     dirty: Option<&[bool]>,
+    exceptions: &mut ExceptionIndex,
     poll: &mut ContextPoll<'_>,
     work: &mut WorkGuard<'_>,
 ) -> Result<Vec<Vec<usize>>, Error> {
     if nodes.len() > crate::layout_graph::MAX_NODES {
         return Err(Error::WorkLimit);
+    }
+    if dirty.is_none() || !exceptions.ready {
+        exceptions.order.clear();
+        exceptions.order.extend_from_slice(nodes);
     }
     let mut batch = Batch::new(work);
     let mut boxes = Vec::with_capacity(nodes.len());
@@ -442,6 +562,7 @@ fn post_state_candidates(
         boxes.push(area);
     }
     batch.units += nodes.len() as i64;
+    exceptions.ready = dirty.is_some();
     let mut rows = vec![Vec::new(); nodes.len()];
     let mut references = 0;
     let mut pair = |first: usize, second: usize| -> Result<(), Error> {

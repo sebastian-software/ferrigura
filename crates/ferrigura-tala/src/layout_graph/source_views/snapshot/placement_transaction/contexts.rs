@@ -53,6 +53,7 @@ impl PlacementGeometryContext {
             options: self.options,
             memo: (self.options.affect_containers && self.options.stable_structure)
                 .then(super::ContainerMemo::default),
+            exceptions: Default::default(),
         })
     }
 

@@ -8,7 +8,10 @@ use super::{OrientationContext, OrientationTrial, directed_endpoints, horizontal
 use crate::layout_graph::{
     Direction,
     leaf_clusters::Arrangement,
-    source_views::{GraphArena, PlacementCandidate, PlacementTransactionOptions, ViewId},
+    source_views::{
+        CandidateRejection, GraphArena, PlacementCandidate, PlacementOperationError,
+        PlacementTransactionOptions, ViewId,
+    },
 };
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 use crate::placement::bounding_box_values;
@@ -81,11 +84,17 @@ pub(crate) fn orient_source_interior(
         },
         transactions,
     )?;
-    let result = transaction.commit(arena, cancellation, transactions, |arena, _| {
-        turn.rotate(arena, &mut work)?;
-        turn.compact(arena, cancellation, &mut observe)?;
-        turn.validate(arena, before, &mut work)
-    })?;
+    let result = transaction.commit_operations(
+        arena,
+        cancellation,
+        transactions,
+        [|arena: &mut GraphArena, _: &mut WorkGuard<'_>| {
+            turn.rotate(arena, &mut work)?;
+            turn.compact(arena, cancellation, &mut observe)?;
+            turn.validate(arena, before, &mut work)?;
+            Ok(())
+        }],
+    )?;
     if result == PlacementCandidate::Accepted {
         if turn.horizontal
             && let Some(trial) = trial
@@ -287,7 +296,7 @@ impl Turn {
         arena: &GraphArena,
         before: [f64; 2],
         work: &mut WorkGuard<'_>,
-    ) -> Result<PlacementCandidate, Error> {
+    ) -> Result<(), PlacementOperationError> {
         let (min, max) =
             bounding_box_values(&arena.view(self.view).nodes, |node| arena.bounds_node(node))
                 .map_err(|error| error.into_layout_error())?;
@@ -298,16 +307,16 @@ impl Turn {
             || !(0.0..=MAX_GRAPH_SIZE).contains(&height)
             || width * height > 2.0 * before[0] * before[1]
         {
-            return Ok(PlacementCandidate::Rejected);
+            return Err(CandidateRejection::NonImproving.into());
         }
         let after = interior_flow(arena, self.view, &self.local, work)?;
         let after_forward = if self.horizontal { after.x } else { after.y };
         let sign = if self.negative { -1.0 } else { 1.0 };
         if sign * after_forward <= sign * self.forward + FLOW_EPSILON {
-            return Ok(PlacementCandidate::Rejected);
+            return Err(CandidateRejection::NonImproving.into());
         }
         work.finish().map_err(WorkError::into_layout_error)?;
-        Ok(PlacementCandidate::Accepted)
+        Ok(())
     }
 }
 
