@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{edge,node}.go.
 
+use std::collections::HashMap;
+
 use super::{GraphArena, overlap::box_orientation};
+use crate::layout_graph::Shape;
 use crate::node_shape::{
     D2ShapeKind, PortShape, PortSide, PositionedD2Shape, positioned_shape_ports,
     positioned_table_column_port,
 };
-use crate::{NodeGeometry, Point};
+use crate::{Graph, NodeGeometry, Point};
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct FacingColumnPorts {
@@ -68,13 +71,103 @@ impl GraphArena {
             shape.set_table_columns(u16::try_from(self.node_state[node].table_columns).ok()?);
         }
         let policy = shape.port_policy()?;
-        if matches!(policy, PortShape::Table(_)) {
-            let column = u16::try_from(column).ok()?;
-            return positioned_table_column_port(policy, &body, side, column);
+        column_port(policy, &body, side, column)
+    }
+}
+
+fn column_port(
+    shape: PortShape,
+    body: &NodeGeometry,
+    side: PortSide,
+    column: usize,
+) -> Option<Point> {
+    if matches!(shape, PortShape::Table(_)) {
+        return positioned_table_column_port(shape, body, side, u16::try_from(column).ok()?);
+    }
+    positioned_shape_ports(shape, body)
+        .filter(|port| port.side == side)
+        .nth(column)
+        .map(|port| port.point)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ColumnConnection {
+    /// Original endpoints in authored edge orientation.
+    pub(crate) endpoints: [usize; 2],
+    pub(crate) columns: [Option<u16>; 2],
+}
+
+pub(crate) struct ColumnAbduction {
+    pub(crate) edge: usize,
+    pub(crate) endpoints: [Option<usize>; 2],
+}
+
+#[derive(Default)]
+pub(crate) struct LocalTablePorts {
+    pub(crate) shapes: Vec<PortShape>,
+    pub(crate) connections: Vec<Option<ColumnConnection>>,
+    pub(crate) abductions: Vec<ColumnAbduction>,
+}
+
+impl LocalTablePorts {
+    pub(crate) fn for_authored(
+        graph: &Graph,
+        count: usize,
+        indices: &HashMap<&str, usize>,
+    ) -> Self {
+        let mut shapes = vec![PortShape::Square; count];
+        for node in &graph.nodes {
+            if let Some(index) = indices.get(node.id.as_str())
+                && let Ok(shape) = Shape::parse(node)
+            {
+                shapes[*index] = shape.into();
+            }
         }
-        positioned_shape_ports(policy, &body)
-            .filter(|port| port.side == side)
-            .nth(column)
-            .map(|port| port.point)
+        Self {
+            shapes,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn is_table(&self, node: usize) -> bool {
+        matches!(self.shapes.get(node), Some(PortShape::Table(_)))
+    }
+
+    pub(crate) fn connection(&self, edge: usize) -> Option<ColumnConnection> {
+        self.connections.get(edge).copied().flatten()
+    }
+
+    pub(crate) fn facing_segment(
+        &self,
+        connection: ColumnConnection,
+        replacements: [Option<usize>; 2],
+        positions: &[NodeGeometry],
+    ) -> Option<[Point; 2]> {
+        let [Some(from_column), Some(to_column)] = connection.columns else {
+            return None;
+        };
+        let [from, to] = [
+            replacements[0].unwrap_or(connection.endpoints[0]),
+            replacements[1].unwrap_or(connection.endpoints[1]),
+        ];
+        let first = &positions[from];
+        let second = &positions[to];
+        // Column ports face along the horizontal component of the box orientation.
+        let horizontal = i8::from(first.x > second.x + second.width)
+            - i8::from(first.x + first.width < second.x);
+        let [first_side, second_side] = match horizontal {
+            -1 => [PortSide::Right, PortSide::Left],
+            1 => [PortSide::Left, PortSide::Right],
+            _ => return None,
+        };
+        Some([
+            column_port(
+                self.shapes[from],
+                first,
+                first_side,
+                usize::from(from_column),
+            )?,
+            column_port(self.shapes[to], second, second_side, usize::from(to_column))?,
+        ])
     }
 }

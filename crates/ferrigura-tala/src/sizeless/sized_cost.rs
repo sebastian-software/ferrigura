@@ -24,6 +24,7 @@ pub(super) mod obstruction;
 mod symmetry;
 mod table_columns;
 
+use crate::layout_graph::source_views::table_ports::LocalTablePorts;
 pub use frames::FrameDescendant;
 use frames::{FrameCosts, RemovedConnection};
 use label_counts::LabeledPairs;
@@ -33,7 +34,6 @@ use node_scorer::{
 pub(super) use node_scorer::{NodeScoreOptions, ScoreBound, ScoringChecks};
 use obstruction::ObstructionBounds;
 pub(super) use table_columns::CROSSING_COST_WEIGHT;
-use table_columns::TablePorts;
 
 #[cfg(test)]
 mod tests;
@@ -85,7 +85,7 @@ pub(super) struct EdgeCost {
     frame_abductions: usize,
     clusters: Vec<Option<clusters::ClusterLink>>,
     scoped_container: bool,
-    table_ports: TablePorts,
+    table_ports: LocalTablePorts,
 }
 
 impl EdgeCost {
@@ -135,14 +135,6 @@ impl EdgeCost {
                 .max(Bounds::from(&nodes[from]).distance_to(Bounds::from(&nodes[to])));
         }
         let count = u32::try_from(graph.edges.len()).map_err(|_| Error::WorkLimit)?;
-        let mut shapes = vec![crate::node_shape::PortShape::Square; nodes.len()];
-        for node in &graph.nodes {
-            if let Some(index) = indices.get(node.id.as_str())
-                && let Ok(shape) = crate::layout_graph::Shape::parse(node)
-            {
-                shapes[*index] = shape.into();
-            }
-        }
         // The sized phase caches this using the boxes immediately after transition and halves it.
         let turn_cost = TURN_PENALTY_MULTIPLIER * f64::from(count) * maximum_length / 2.0;
         let mut scorer = Self {
@@ -166,7 +158,7 @@ impl EdgeCost {
             frame_abductions: 0,
             clusters: Vec::new(),
             scoped_container: false,
-            table_ports: TablePorts::without_source(shapes),
+            table_ports: LocalTablePorts::for_authored(graph, nodes.len(), &indices),
         };
         scorer.refresh_label_counts();
         Ok(scorer)
@@ -509,7 +501,6 @@ impl EdgeCost {
             (false, Some(direction)) => (direction, 1.5),
             (true, Some(direction)) => (direction, 6.0),
             (_, None) if !options.penalize_direction => (3, 0.3),
-            (_, None) if self.table_ports.source_table(node) => (2, 0.5),
             (include_sizes, None) => self.vessel_flow_preference(node).unwrap_or_else(|| {
                 if include_sizes {
                     self.infer_direction(node)
@@ -622,19 +613,7 @@ impl EdgeCost {
             let columns = self.table_ports.connection(edge.index);
             let between_columns =
                 columns.is_some_and(|columns| columns.columns.iter().all(Option::is_some));
-            let resolved_ids = connected.map(|(_, connection)| connection.endpoint_ids());
-            let table_distance = columns.and_then(|columns| {
-                self.table_ports.distance(
-                    columns,
-                    node,
-                    resolved_ids,
-                    [bounds, adjacent],
-                    self.cell_size,
-                )
-            });
-            let mut distance = if let Some(table_distance) = table_distance {
-                table_distance
-            } else if let Some((_, _, corner, _)) = diagonal {
+            let mut distance = if let Some((_, _, corner, _)) = diagonal {
                 bounds.distance_to(Bounds::point(corner))
                     + adjacent.distance_to(Bounds::point(corner))
                     + self.turn_cost

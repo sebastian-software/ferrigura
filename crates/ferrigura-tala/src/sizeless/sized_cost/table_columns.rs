@@ -1,46 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
-// Source: D2 b463ea5, internal/placementcost/symmetry.go and internal/layoutgraph/edge.go.
+// Source: D2 b463ea5, internal/placementcost/symmetry.go.
 
 use std::collections::HashMap;
 
-use super::{Bounds, EdgeCost};
-use crate::geometry::Box;
-use crate::layout_graph::bounds::{BoundsNode, bounding_box_values};
-use crate::layout_graph::{
-    count_segment_crossings, source_views::scoring::source_table_port_distance,
-};
+use super::EdgeCost;
+use crate::NodeGeometry;
+use crate::layout_graph::count_segment_crossings;
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
-use crate::node_shape::{
-    PortShape, PortSide, positioned_shape_ports, positioned_table_column_port,
-};
-use crate::{NodeGeometry, Point};
 
 #[cfg(test)]
 mod tests;
 
 /// The source uses the same weight for graph and local column crossings.
 pub(in crate::sizeless) const CROSSING_COST_WEIGHT: f64 = 0.110_592;
-
-#[derive(Clone, Copy)]
-pub(super) struct ColumnConnection {
-    /// Original endpoints in authored edge orientation.
-    pub(super) endpoints: [usize; 2],
-    pub(super) columns: [Option<u16>; 2],
-}
-
-pub(super) struct ColumnAbduction {
-    pub(super) edge: usize,
-    pub(super) endpoints: [Option<usize>; 2],
-}
-
-#[derive(Default)]
-pub(crate) struct TablePorts {
-    pub(super) shapes: Vec<PortShape>,
-    pub(super) connections: Vec<Option<ColumnConnection>>,
-    pub(super) abductions: Vec<ColumnAbduction>,
-    source_geometry: HashMap<i64, (PortShape, BoundsNode)>,
-    local_ids: Vec<i64>,
-}
 
 impl EdgeCost {
     pub(in crate::sizeless) fn table_column_crossing(
@@ -51,7 +23,7 @@ impl EdgeCost {
     ) -> Result<f64, WorkError> {
         let poll = ScoringPoll::new(cancellation)?;
         let tables = &self.table_ports;
-        if !matches!(tables.shapes.get(node), Some(PortShape::Table(_))) {
+        if !tables.is_table(node) {
             return Ok(0.0);
         }
 
@@ -77,142 +49,4 @@ impl EdgeCost {
         #[allow(clippy::cast_precision_loss)]
         Ok(CROSSING_COST_WEIGHT * count as f64 * self.cell_size)
     }
-}
-
-impl TablePorts {
-    pub(super) fn without_source(shapes: Vec<PortShape>) -> Self {
-        Self {
-            shapes,
-            ..Self::default()
-        }
-    }
-
-    pub(super) fn source_table(&self, node: usize) -> bool {
-        !self.local_ids.is_empty() && matches!(self.shapes.get(node), Some(PortShape::Table(_)))
-    }
-
-    pub(super) fn connection(&self, edge: usize) -> Option<ColumnConnection> {
-        self.connections.get(edge).copied().flatten()
-    }
-
-    pub(super) fn distance(
-        &self,
-        connection: ColumnConnection,
-        node: usize,
-        resolved_ids: Option<[i64; 2]>,
-        [mut from, mut to]: [Bounds; 2],
-        cell_size: f64,
-    ) -> Option<f64> {
-        if self.local_ids.is_empty() {
-            return None;
-        }
-        let mut ids = resolved_ids.unwrap_or_else(|| {
-            let [from, to] = connection.endpoints.map(|local| self.local_ids[local]);
-            if node == connection.endpoints[0] {
-                [from, to]
-            } else {
-                [to, from]
-            }
-        });
-        if node != connection.endpoints[0] {
-            std::mem::swap(&mut from, &mut to);
-            ids.swap(0, 1);
-        }
-        let [first, second] = ids.map(|id| self.source_geometry.get(&id).copied());
-        let [first, second] = [first?, second?];
-        let [bounds_a, bounds_b] = [from, to];
-        let areas = [bounds_a, bounds_b].map(|box_| Box {
-            x: box_.left,
-            y: box_.top,
-            width: box_.width(),
-            height: box_.height(),
-        });
-        let orientation = from
-            .direction_relative_to(to)
-            .and_then(|orientation| i8::try_from(orientation).ok())
-            .filter(|orientation| matches!(orientation, -3..=-1 | 1..=3));
-        let ports = orientation.map_or([None; 2], |orientation| {
-            let sides = if orientation < 0 {
-                [PortSide::Right, PortSide::Left]
-            } else {
-                [PortSide::Left, PortSide::Right]
-            };
-            let shapes = [first.0, second.0];
-            [0, 1].map(|i| {
-                let area = areas[i];
-                let body = NodeGeometry {
-                    id: String::new(),
-                    x: area.x,
-                    y: area.y,
-                    width: area.width,
-                    height: area.height,
-                };
-                column_port(shapes[i], &body, sides[i], connection.columns[i]?)
-            })
-        });
-        Some(source_table_port_distance(
-            orientation,
-            ports,
-            areas,
-            cell_size,
-            || {
-                let decorated = [first.1, second.1];
-                bounding_box_values(&[0, 1], |index| {
-                    let mut body = decorated[index];
-                    let area = areas[index];
-                    body.top_left = Some(Point {
-                        x: area.x,
-                        y: area.y,
-                    });
-                    body.width = area.width;
-                    body.height = area.height;
-                    Some(body)
-                })
-                .expect("column endpoints have positions")
-            },
-        ))
-    }
-
-    fn facing_segment(
-        &self,
-        connection: ColumnConnection,
-        replacements: [Option<usize>; 2],
-        positions: &[NodeGeometry],
-    ) -> Option<[Point; 2]> {
-        let [Some(from_column), Some(to_column)] = connection.columns else {
-            return None;
-        };
-        let [from, to] = [
-            replacements[0].unwrap_or(connection.endpoints[0]),
-            replacements[1].unwrap_or(connection.endpoints[1]),
-        ];
-        let first = &positions[from];
-        let second = &positions[to];
-        let [source_side, target_side] =
-            match Bounds::from(first).direction_relative_to(Bounds::from(second))? {
-                -3..=-1 => [PortSide::Right, PortSide::Left],
-                1..=3 => [PortSide::Left, PortSide::Right],
-                _ => return None,
-            };
-        Some([
-            column_port(self.shapes[from], first, source_side, from_column)?,
-            column_port(self.shapes[to], second, target_side, to_column)?,
-        ])
-    }
-}
-
-fn column_port(
-    shape: PortShape,
-    node: &NodeGeometry,
-    side: PortSide,
-    column: u16,
-) -> Option<Point> {
-    if matches!(shape, PortShape::Table(_)) {
-        return positioned_table_column_port(shape, node, side, column);
-    }
-    // The source uses the indexed side port for a non-table endpoint.
-    positioned_shape_ports(shape, node)
-        .filter(|port| port.side == side)
-        .nth(usize::from(column))
-        .map(|port| port.point)
 }

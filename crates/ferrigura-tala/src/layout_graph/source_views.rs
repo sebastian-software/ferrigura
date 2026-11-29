@@ -99,7 +99,7 @@ pub(crate) mod scoring;
 mod split;
 mod topology_slice;
 pub(crate) use topology_slice::TopologySlice;
-mod table_ports;
+pub(crate) mod table_ports;
 mod transpose;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
 

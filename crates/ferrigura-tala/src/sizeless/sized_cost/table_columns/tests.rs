@@ -3,8 +3,10 @@
 
 use std::cell::Cell;
 
-use super::{ColumnAbduction, ColumnConnection, EdgeCost, PortShape};
+use super::EdgeCost;
+use crate::layout_graph::source_views::table_ports::{ColumnAbduction, ColumnConnection};
 use crate::limits::{CancelReason, Cancellation, WorkError, WorkErrorKind};
+use crate::node_shape::PortShape;
 use crate::{Edge, Graph, Node, NodeGeometry, Point};
 
 #[test]
