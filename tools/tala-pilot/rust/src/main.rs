@@ -241,6 +241,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let observed = ferrigura_tala::source_engine::source_placement_axes_checkpoints(inputs)?;
             serde_json::to_writer(output, &observed)?;
         }
+        Some("--source-branch-slots") => {
+            let requests = serde_json::from_reader(input)?;
+            let observed = ferrigura_tala::source_branch_slots_checkpoints(requests)?;
+            serde_json::to_writer(output, &observed)?;
+        }
         Some("--source-align-axes") => {
             let inputs = serde_json::from_reader(input)?;
             serde_json::to_writer(

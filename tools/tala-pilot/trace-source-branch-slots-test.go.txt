@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+type branchWitness struct {
+	source *d2graph.Graph
+	result seedResult
+}
+
+type branchWitnessPoll struct {
+	context.Context
+	polls, cancelAt int
+}
+
+func (ctx *branchWitnessPoll) Err() error {
+	ctx.polls++
+	if ctx.cancelAt != 0 && ctx.polls >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func branchWitnessInput(t *testing.T, dsl string) (*d2graph.Graph, seedInput) {
+	t.Helper()
+	source, _, err := d2compiler.Compile("branch.d2", strings.NewReader(dsl), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, obj := range source.Objects {
+		obj.Box = geo.NewBox(nil, 100, 76)
+		obj.LabelDimensions.Width, obj.LabelDimensions.Height = 24, 12
+		obj.Style.FontSize = &d2graph.Scalar{Value: "16"}
+	}
+	input, err := newSeedInput(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return source, input
+}
+
+func branchWitnessMeasured(t *testing.T, dsl string, axis bool, ranks map[string]int, unlimited bool) branchWitness {
+	t.Helper()
+	source, input := branchWitnessInput(t, dsl)
+	g := input.graph
+	h := layoutgraph.NewHierarchy()
+	remaining := len(g.Nodes)
+	for _, n := range g.Nodes {
+		id := *n.D2ID
+		n.TopLeft = geo.NewPoint(160, 120)
+		if rank, exists := ranks[id]; exists {
+			n.Hierarchy = h
+			h.Levels()[n] = rank
+			lane := float64(remaining * 100)
+			if rank == 0 || rank == 2 {
+				lane = 10
+			}
+			if axis {
+				n.TopLeft = geo.NewPoint(float64(rank)*180, lane)
+			} else {
+				n.TopLeft = geo.NewPoint(lane, float64(rank)*180)
+			}
+		}
+		if unlimited {
+			n.Label = nil
+		} else {
+			n.Label.Position = label.InsideMiddleCenter
+		}
+		remaining--
+	}
+	branchWitnessRoutes(g, axis)
+	return branchWitness{source, seedResult{graph: g, bindings: input.bindings}}
+}
+
+func branchWitnessRoutes(g *layoutgraph.Graph, axis bool) {
+	for i, edge := range g.Edges {
+		a, b := edge.From.Center(), edge.To.Center()
+		if axis {
+			a.X, b.X = a.X+edge.From.Width/2, b.X-edge.To.Width/2
+		} else {
+			a.Y, b.Y = a.Y+edge.From.Height/2, b.Y-edge.To.Height/2
+		}
+		edge.Points = make([]*geo.Point, 0, 4+i)
+		edge.Points = append(edge.Points, a)
+		if axis {
+			edge.Points = append(edge.Points, geo.NewPoint(b.X, a.Y))
+		} else {
+			edge.Points = append(edge.Points, geo.NewPoint(a.X, b.Y))
+		}
+		edge.Points = append(edge.Points, b)
+	}
+}
+
+func branchWitnessBacking(edge *layoutgraph.Edge) **geo.Point {
+	if cap(edge.Points) == 0 {
+		return nil
+	}
+	return &edge.Points[:cap(edge.Points)][0]
+}
+
+func branchWitnessBits(point *geo.Point) [2]string {
+	return [2]string{fmt.Sprintf("%016x", math.Float64bits(point.X)), fmt.Sprintf("%016x", math.Float64bits(point.Y))}
+}
+
+func writeBranchWitness(t *testing.T, name string, witness branchWitness, cancelAt int) map[string]any {
+	t.Helper()
+	source, result := witness.source, witness.result
+	g, bindings := result.graph, result.bindings
+	graph := map[string]any{"components": []any{}, "obstacles": []any{}}
+	nodes, edges := []any{}, []any{}
+	nodeSlots, nodeIDs := map[*layoutgraph.Node]int{}, map[layoutgraph.EntityID]int{}
+	originalPositions := map[*geo.Point]int{}
+	for slot, node := range g.Nodes {
+		nodeSlots[node], nodeIDs[node.ID], originalPositions[node.TopLeft] = slot, slot, slot+1
+	}
+	ranks := make([]any, len(g.Nodes))
+	hierarchies := map[*layoutgraph.Hierarchy]int{}
+	for slot, node := range g.Nodes {
+		raw := map[string]any{"id": int64(node.ID), "position": node.TopLeft.Copy(), "size": [2]float64{node.Width, node.Height}, "shape": node.ShapeType()}
+		if node.Container != nil {
+			raw["parent"] = nodeSlots[node.Container]
+		}
+		if node.FixedTopLeft != nil {
+			raw["fixed"] = node.FixedTopLeft.Copy()
+		}
+		if node.Is3D {
+			raw["is3d"] = true
+		}
+		if node.IsMultiple {
+			raw["isMultiple"] = true
+		}
+		if node.Icon != nil {
+			raw["icon"] = node.Icon.Position
+		}
+		if node.Label != nil {
+			raw["label"] = map[string]any{"size": [2]float64{node.Label.Width, node.Label.Height}, "position": node.Label.Position, "fixed": node.Label.PositionFixed()}
+		}
+		nodes = append(nodes, raw)
+		if h := node.Hierarchy; h != nil {
+			id, exists := hierarchies[h]
+			if !exists {
+				id = len(hierarchies)
+				hierarchies[h] = id
+			}
+			ranks[slot] = [2]int{id, node.HierarchyLevel()}
+		}
+	}
+	reversed := map[layoutgraph.EntityID]bool{}
+	edgeDecorations := map[layoutgraph.EntityID]bool{}
+	for _, edge := range source.Edges {
+		id := bindings.edgeIDs[edge]
+		reversed[id] = edge.SrcArrow && !edge.DstArrow
+		edgeDecorations[id] = edge.Icon != nil || edge.ZIndex != 0
+	}
+	backings := map[**geo.Point]int{}
+	caps := []int{}
+	decorated := []int{}
+	edgeMetadata := []any{}
+	for slot, edge := range g.Edges {
+		raw := map[string]any{
+			"endpoints":         [2]int{nodeSlots[edge.From], nodeSlots[edge.To]},
+			"arrowheads":        [2]string{string(edge.SourceArrowhead), string(edge.TargetArrowhead)},
+			"points":            []geo.Point{},
+			"reversedForLayout": reversed[edge.ID],
+		}
+		coordinates := make([]geo.Point, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			coordinates = append(coordinates, *point)
+		}
+		raw["points"] = coordinates
+		if edge.Label != nil {
+			// Only presence and dimensions are needed by this operation. The
+			// route-stage fixture uses a valid typed anchor for a locked label.
+			raw["label"] = map[string]any{"size": [2]float64{edge.Label.Width, edge.Label.Height}, "anchor": "INSIDE_MIDDLE_CENTER", "percentage": 0.5}
+		}
+		edges = append(edges, raw)
+		if edgeDecorations[edge.ID] {
+			decorated = append(decorated, slot)
+		}
+		meta := map[string]any{"invisible": edge.IsInvisible, "curve": edge.IsCurve, "columns": [2]*int{edge.FromTableColumnIndex, edge.ToTableColumnIndex}}
+		if edge.Style.StrokeWidth != nil {
+			meta["strokeWidth"] = edge.Style.StrokeWidth.Value
+		}
+		if edge.Style.BorderRadius != nil {
+			meta["borderRadius"] = edge.Style.BorderRadius.Value
+		}
+		arrowCaps := [2]any{}
+		for side, caption := range []*layoutgraph.Label{edge.SourceArrowheadLabel, edge.TargetArrowheadLabel} {
+			if caption != nil {
+				arrowCaps[side] = [2]float64{caption.Width, caption.Height}
+			}
+		}
+		meta["arrowCap"] = arrowCaps
+		edgeMetadata = append(edgeMetadata, meta)
+		if cap(edge.Points) != 0 {
+			backings[branchWitnessBacking(edge)] = slot
+		}
+		caps = append(caps, cap(edge.Points))
+	}
+	presentations := []any{}
+	authored := []int{}
+	for _, object := range source.Objects {
+		slot, exists := nodeIDs[bindings.objectIDs[object]]
+		if !exists {
+			t.Fatal("branch witness contains an authored node that was not placed")
+		}
+		authored = append(authored, slot)
+		excluded := object.Attributes.TooltipPosition != nil || object.Top != nil || object.Left != nil || object.NearKey != nil ||
+			object.Style.StrokeWidth != nil || object.Style.BorderRadius != nil || object.Style.DoubleBorder != nil || object.Style.Shadow != nil
+		hasLink := object.Link != nil && object.Link.Value != ""
+		hasTooltip := object.Tooltip != nil && object.Tooltip.Value != ""
+		if excluded || hasLink || hasTooltip || object.ZIndex != 0 {
+			presentations = append(presentations, []any{slot, map[string]any{
+				"excluded": excluded, "hasLink": hasLink, "hasTooltip": hasTooltip, "zIndex": object.ZIndex,
+			}})
+		}
+	}
+	nodeOrder, edgeOrder := []int{}, []int{}
+	for index := range g.Nodes {
+		nodeOrder = append(nodeOrder, index)
+	}
+	for index := range g.Edges {
+		edgeOrder = append(edgeOrder, index)
+	}
+	graph["nodes"], graph["edges"] = nodes, edges
+	graph["master"] = map[string]any{"nodes": nodeOrder, "edges": edgeOrder}
+	input := map[string]any{
+		"graph": graph, "authoredOrder": authored, "levels": ranks,
+		"capacities": caps, "presentations": presentations, "decoratedEdges": decorated,
+		"edgeMetadata": edgeMetadata, "cancelAt": cancelAt,
+	}
+
+	tracing := &branchWitnessPoll{Context: context.Background(), cancelAt: cancelAt}
+	status := "ok"
+	if err := orderEquivalentBranchSlots(tracing, source, result); err != nil {
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		status = "cancelled"
+	}
+	positions := []any{}
+	for _, n := range g.Nodes {
+		positions = append(positions, []any{branchWitnessBits(n.TopLeft), originalPositions[n.TopLeft]})
+	}
+	routes := []any{}
+	for _, edge := range g.Edges {
+		points := make([][2]string, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			points = append(points, branchWitnessBits(point))
+		}
+		var origin any
+		if source, ok := backings[branchWitnessBacking(edge)]; ok {
+			origin = source
+		}
+		routes = append(routes, map[string]any{"points": points, "capacity": cap(edge.Points), "originalEdge": origin})
+	}
+	expected := map[string]any{"status": status, "polls": tracing.polls, "positions": positions, "routes": routes}
+	row, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_BRANCH_SLOTS %s\n", row)
+	return expected
+}
+
+func branchWitnessFan(names []string, fanin, rejoin, legend bool) (string, map[string]int) {
+	var source strings.Builder
+	rank := map[string]int{"hub": 0}
+	source.WriteString("hub\n")
+	for _, name := range names {
+		fmt.Fprintf(&source, "%s\n", name)
+		rank[name] = 1
+	}
+	if rejoin {
+		source.WriteString("sink\n")
+		rank["sink"] = 2
+	}
+	if legend {
+		source.WriteString("legend\n")
+	}
+	for _, name := range names {
+		if fanin {
+			fmt.Fprintf(&source, "%s -> hub\n", name)
+		} else {
+			fmt.Fprintf(&source, "hub -> %s\n", name)
+		}
+		if rejoin {
+			fmt.Fprintf(&source, "%s -> sink\n", name)
+		}
+	}
+	return source.String(), rank
+}
+
+func TestPilotSourceBranchSlots(t *testing.T) {
+	names := []string{"z", "a", "t", "b", "r", "c", "q", "d", "p", "e", "n", "f"}
+	for _, direction := range []string{"down", "up", "right", "left"} {
+		row := direction == "down" || direction == "up"
+		for size := 2; size <= len(names); size++ {
+			source, ranks := branchWitnessFan(names[:size], false, false, false)
+			witness := branchWitnessMeasured(t, "direction: "+direction+"\n"+source, !row, ranks, false)
+			writeBranchWitness(t, fmt.Sprintf("rank-%s-%d", direction, size), witness, 0)
+		}
+	}
+	for _, across := range []bool{false, true} {
+		for _, kind := range []string{"split-rejoin", "detached-legend", "fanin-arrow-label"} {
+			source, ranks := branchWitnessFan(names[:9], kind == "fanin-arrow-label", kind == "split-rejoin", kind == "detached-legend")
+			witness := branchWitnessMeasured(t, source, across, ranks, false)
+			if kind == "fanin-arrow-label" {
+				witness.result.graph.Edges[0].TargetArrowheadLabel = &layoutgraph.Label{Text: "ok", Width: 12, Height: 8}
+			}
+			writeBranchWitness(t, fmt.Sprintf("%s-%t", kind, across), witness, 0)
+		}
+	}
+
+	for _, size := range []int{8, 9} {
+		source, ranks := branchWitnessFan(names[:size], false, true, false)
+		witness := branchWitnessMeasured(t, source, true, ranks, false)
+		for _, object := range witness.source.Objects {
+			if ranks[object.ID] == 1 {
+				object.Link = &d2graph.Scalar{Value: "https://example.com/" + object.ID}
+			}
+		}
+		for index, edge := range witness.result.graph.Edges {
+			edge.Style.Stroke = &layoutgraph.StyleScalar{Value: fmt.Sprintf("#%06x", index)}
+		}
+		writeBranchWitness(t, fmt.Sprintf("authored-objects-and-edges-%d", size), witness, 0)
+	}
+
+	for _, kind := range []string{"a-and-c-reassign", "all-staggered", "outside-caption", "overflow-caption", "shape-style",
+		"different-shape", "table-column", "curve", "unique-identity", "decorated-edges", "explicit-radius", "inactive-hierarchy", "read-authored-order"} {
+		dsl := "hub -> a\nb <- hub\nhub -> c\n"
+		ranks := map[string]int{"hub": 0, "a": 1, "b": 1, "c": 1}
+		witness := branchWitnessMeasured(t, dsl, false, ranks, true)
+		for _, node := range witness.result.graph.Nodes {
+			switch *node.D2ID {
+			case "a":
+				node.TopLeft = geo.NewPoint(200, 100)
+				switch kind {
+				case "all-staggered":
+					node.TopLeft.Y++
+				case "outside-caption":
+					node.Label = &layoutgraph.Label{Text: "a", Width: 18, Height: 8, Position: label.OutsideTopCenter}
+				case "overflow-caption":
+					node.Label = &layoutgraph.Label{Text: "a", Width: 180, Height: 8, Position: label.InsideMiddleCenter}
+				case "different-shape":
+					node.SetShape("Diamond")
+				case "inactive-hierarchy":
+					node.Hierarchy = nil
+				}
+			case "b":
+				node.TopLeft = geo.NewPoint(0, 100)
+			case "c":
+				node.TopLeft = geo.NewPoint(100, 100)
+			}
+		}
+		switch kind {
+		case "shape-style":
+			witness.source.Objects[1].Style.Shadow = &d2graph.Scalar{Value: "false"}
+		case "unique-identity":
+			witness.source.Objects[1].Tooltip = &d2graph.Scalar{Value: "a visible tooltip"}
+		case "decorated-edges":
+			witness.source.Edges[0].ZIndex = 1
+		case "table-column":
+			witness.result.graph.Edges[0].ToTableColumnIndex = new(0)
+		case "explicit-radius":
+			witness.result.graph.Edges[0].Style.BorderRadius = &layoutgraph.StyleScalar{Value: "5"}
+		case "curve":
+			witness.result.graph.Edges[0].IsCurve = true
+		case "read-authored-order":
+			slices.Reverse(witness.source.Objects)
+		}
+		branchWitnessRoutes(witness.result.graph, false)
+		writeBranchWitness(t, kind, witness, 0)
+	}
+
+	plain, rank := branchWitnessFan(names[:3], false, false, false)
+	makePlain := func() branchWitness { return branchWitnessMeasured(t, plain, false, rank, true) }
+	observed := writeBranchWitness(t, "single-group-complete", makePlain(), 0)
+	for poll := 1; poll <= observed["polls"].(int); poll++ {
+		writeBranchWitness(t, fmt.Sprintf("single-group-cancel-%d", poll), makePlain(), poll)
+	}
+
+	for _, direction := range []string{"down", "left"} {
+		source, _ := branchWitnessFan(names[:8], false, true, true)
+		authored, input := branchWitnessInput(t, "shape: hierarchy\ndirection: "+direction+"\n"+source)
+		winner, err := runLocalSeeds(t.Context(), input, []int64{1, 2, 3}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeBranchWitness(t, "live-selected-"+direction, branchWitness{authored, winner}, 0)
+	}
+}
