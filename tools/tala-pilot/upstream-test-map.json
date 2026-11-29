@@ -2124,6 +2124,9 @@
     "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery",
     "layout_graph::source_views::common_uncles::tests::common_uncle_ties_preserve_first_discovery_across_owned_containers"
   ],
+  "internal/proximity/proximity_test.go#TestSyncHerdFencesUsesGraphBounds": [
+    "layout_graph::source_views::herds::tests::herd_fences_sync_to_the_matching_graph_bound"
+  ],
   "internal/proximity/herding_test.go#TestApplyVirallyRejectsConflictingOrientations": [
     "layout_graph::source_views::herds::tests::apply_herd_virally_rejects_conflicting_orientations"
   ],

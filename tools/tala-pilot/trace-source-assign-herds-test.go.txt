@@ -95,3 +95,13 @@ func TestPilotSourceHerdAssignmentCopy(t *testing.T) {
 	}
 	fmt.Println("TALA_SOURCE_HERD_COPY TopLeft value=7 same=1 separate_identity=true")
 }
+
+func observeSourceHerdFences(graph *layoutgraph.Graph) {
+	topLeft, bottomRight := graph.BoundingBox()
+	fmt.Printf("TALA_SOURCE_HERD_FENCES bounds=[%g,%g,%g,%g]",
+		topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y)
+	for _, node := range graph.Nodes {
+		fmt.Printf(" %d=%g", node.ID, node.HerdAssignment.Val)
+	}
+	fmt.Println()
+}

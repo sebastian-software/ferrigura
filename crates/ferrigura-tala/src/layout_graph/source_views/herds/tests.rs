@@ -407,3 +407,23 @@ fn apply_herds_virally_copies_the_source_default_orientation_and_pairs() {
     assert_eq!(copy.value, 7.0);
     assert_eq!(copy.same_side_paired, HashSet::from([3]));
 }
+
+#[test]
+fn herd_fences_sync_to_the_matching_graph_bound() {
+    // Original pinned proximity_test.go source writes each fence from the
+    // matching side of the graph bounds, rather than the node's own far edge.
+    let mut graph = arena(2, &[]);
+    graph.node_state[0].top_left = Some(Point { x: 20.0, y: 30.0 });
+    graph.node_state[1].top_left = Some(Point { x: 100.0, y: 80.0 });
+    set_side(&mut graph, 0, HerdSide::Top);
+    set_side(&mut graph, 1, HerdSide::Right);
+
+    let view = graph.root();
+    assert_eq!(
+        graph.source_graph_bounds(view, true),
+        Ok([Point { x: 20.0, y: 30.0 }, Point { x: 110.0, y: 90.0 }])
+    );
+    graph.sync_source_herd_fences(view).unwrap();
+    assert_eq!(graph.herd_assignment(0).unwrap().value, 30.0);
+    assert_eq!(graph.herd_assignment(1).unwrap().value, 110.0);
+}

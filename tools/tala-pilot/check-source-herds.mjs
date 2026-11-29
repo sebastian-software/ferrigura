@@ -6,7 +6,14 @@ const [assignment, snapshot] = await Promise.all([
   observeSourceTest(process.argv[2], {
     observer: 'trace-source-assign-herds-test.go.txt',
     packageName: 'proximity',
-    testPattern: '^TestPilotSource(AssignHerdsState|HerdAssignmentCopy)$',
+    testPattern: '^Test(PilotSource(AssignHerdsState|HerdAssignmentCopy)|SyncHerdFencesUsesGraphBounds)$',
+    sourceHooks: {
+      'proximity_test.go': (source) => {
+        const call = 'SyncHerdFences(graph)';
+        assert.equal(source.split(call).length, 2);
+        return source.replace(call, call + '\n\tobserveSourceHerdFences(graph)');
+      },
+    },
   }),
   observeSourceTest(process.argv[2], {
     observer: 'trace-source-herd-snapshot-test.go.txt',
@@ -43,4 +50,8 @@ assert.deepEqual(
     'TALA_SOURCE_HERD_SNAPSHOT_ROLLBACK shared_node_identity=true shared_pair_identity=true',
   ]
 );
-console.log('Go matched 13 herd assignment schedules and 38 shared-herd snapshot budgets.');
+assert.deepEqual(
+  assignment.filter((line) => line.startsWith('TALA_SOURCE_HERD_FENCES ')),
+  ['TALA_SOURCE_HERD_FENCES bounds=[20,30,110,90] 1=30 2=110']
+);
+console.log('Go matched 13 herd assignment schedules, 38 shared-herd snapshot budgets, and both perimeter fences.');
