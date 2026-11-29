@@ -9,6 +9,8 @@ use crate::Error;
 use crate::layout_graph::{LayoutGraph, source_views::GraphArena};
 use crate::limits::{CancelReason, Cancellation};
 
+mod packing;
+
 const SEED: i64 = 123;
 
 fn decode(source: &[u8]) -> GraphArena {

@@ -165,6 +165,15 @@
   "internal/engine/compound_candidate_test.go#TestCompoundCandidateSkipsFixedAndOrdinaryDrawings": [
     "compound::tests::rigid_candidate_skips_fixed_and_ordinary_drawings"
   ],
+  "internal/engine/binpack_aspect_ratio_test.go#TestBinPackPreservesSquareContainerAspectRatioWithRoutedEdges": [
+    "source_engine::incoming_graph_tests::packing::source_routed_bin_pack_preserves_circle_aspect_ratio"
+  ],
+  "internal/engine/binpack_correctness_test.go#TestAutolayoutKeepsContainerRouteOnFinalShapeBorder": [
+    "source_engine::incoming_graph_tests::packing::source_autolayout_keeps_the_route_on_the_final_oval_border"
+  ],
+  "internal/engine/binpack_correctness_test.go#TestBinPackKeepsChildrenInsideAsymmetricContainer": [
+    "source_engine::incoming_graph_tests::packing::source_bin_pack_keeps_children_inside_asymmetric_containers"
+  ],
   "internal/engine/cancellation_test.go#TestAutolayoutCanceledBeforeWork": [
     "source_engine::incoming_graph_tests::source_autolayout_rejects_cancellation_before_work"
   ],

@@ -1,0 +1,24 @@
+package engine
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+func observeFerriguraBinPack(t *testing.T, name string, g *layoutgraph.Graph) {
+	t.Helper()
+	normalized, err := graphjson.Serialize(t.Context(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := json.Marshal(normalized)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("FERRIGURA_BINPACK_GRAPH %s %s\n", name, base64.StdEncoding.EncodeToString(wire))
+}
