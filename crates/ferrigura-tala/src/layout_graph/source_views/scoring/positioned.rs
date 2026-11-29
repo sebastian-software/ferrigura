@@ -10,12 +10,12 @@ use super::{
 };
 use crate::Point;
 use crate::geometry::Box;
+use crate::geometry::placement_precision_compare as precision_compare;
 use crate::layout_graph::Arrangement;
 use crate::layout_graph::HerdSide;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::layout_graph::scratch::ScratchLease;
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
-use crate::sizeless::precision_compare;
 use std::cmp::Ordering;
 
 pub(super) mod sweep_proof;

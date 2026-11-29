@@ -9,6 +9,7 @@ use serde::Serialize;
 use super::hierarchy_preprocess::{Abduction, Scope};
 use super::{LayoutGraph, Shape, tree_preprocess::TreePreprocess};
 use crate::Error;
+use crate::geometry::HerdSide;
 
 mod common_uncle;
 pub(super) mod fitting;
@@ -19,7 +20,6 @@ pub(super) mod orientation;
 pub(super) mod routing;
 pub(super) mod workspace;
 pub use fitting::{FittedContainer, PlacedBody, PlacedContainer};
-pub use herding::HerdSide;
 use herding::Herds;
 use near_assignment::assign_nears;
 

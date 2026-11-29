@@ -145,3 +145,44 @@ pub(crate) fn go_max(a: f64, b: f64) -> f64 {
         a.max(b)
     }
 }
+
+/// Cardinal side used by a source herd assignment.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HerdSide {
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+impl HerdSide {
+    pub(crate) const ORDERED: [Self; 4] = [Self::Top, Self::Right, Self::Bottom, Self::Left];
+
+    pub(crate) const fn opposite(self) -> Self {
+        match self {
+            Self::Top => Self::Bottom,
+            Self::Right => Self::Left,
+            Self::Bottom => Self::Top,
+            Self::Left => Self::Right,
+        }
+    }
+
+    pub(crate) fn can_use_both(self, [width, height]: [f64; 2]) -> bool {
+        match self {
+            Self::Top | Self::Bottom => width >= 2.0 * height,
+            Self::Left | Self::Right => height >= 2.0 * width,
+        }
+    }
+}
+
+pub(crate) fn placement_precision_compare(a: f64, b: f64) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    if (a - b).abs() < 0.0001 {
+        Ordering::Equal
+    } else if a < b {
+        Ordering::Less
+    } else {
+        Ordering::Greater
+    }
+}

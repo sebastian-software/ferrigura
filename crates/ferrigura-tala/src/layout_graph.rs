@@ -10,6 +10,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::geometry::HerdSide;
 use crate::label_geometry::CaptionPosition;
 use crate::limits::MAX_TOPOLOGY_DEPTH;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
@@ -35,7 +36,7 @@ pub(crate) mod route_jitter;
 pub(crate) mod route_port;
 pub(crate) mod scoring_hash;
 pub(crate) use compound_placement::routing::CompoundRoutingOrder;
-pub use compound_placement::{FittedContainer, HerdSide, PlacedBody, PlacedContainer};
+pub use compound_placement::{FittedContainer, PlacedBody, PlacedContainer};
 pub use geometry::crossings::count_segment_crossings;
 pub(crate) mod cluster_workspace;
 pub(crate) mod hierarchy_preprocess;

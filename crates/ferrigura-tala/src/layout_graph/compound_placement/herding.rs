@@ -3,43 +3,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde::{Deserialize, Serialize};
-
+use crate::geometry::HerdSide;
 use crate::layout_graph::LayoutGraph;
 use crate::{Error, valid_dimension};
 
 use super::{Abduction, Scope};
 
 use super::FittedContainer;
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum HerdSide {
-    Top,
-    Right,
-    Bottom,
-    Left,
-}
-
-impl HerdSide {
-    pub(crate) const ORDERED: [Self; 4] = [Self::Top, Self::Right, Self::Bottom, Self::Left];
-
-    pub(crate) const fn opposite(self) -> Self {
-        match self {
-            Self::Top => Self::Bottom,
-            Self::Right => Self::Left,
-            Self::Bottom => Self::Top,
-            Self::Left => Self::Right,
-        }
-    }
-
-    pub(crate) fn can_use_both(self, [width, height]: [f64; 2]) -> bool {
-        match self {
-            Self::Top | Self::Bottom => width >= 2.0 * height,
-            Self::Left | Self::Right => height >= 2.0 * width,
-        }
-    }
-}
 
 struct Assignment {
     side: HerdSide,

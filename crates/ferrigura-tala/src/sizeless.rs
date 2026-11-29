@@ -10,6 +10,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+pub(crate) use crate::geometry::placement_precision_compare as precision_compare;
 use crate::go_rand::GoRand;
 use crate::initialize::{
     Cell, Grid, GridDirection, GridDirections, Neighbor, edge_cost, initialize_for_seed,
@@ -123,7 +124,6 @@ const ITERATIONS_PER_SQRT_NODE: f64 = 90.0;
 const COMPACTION_ITERATION: usize = 9;
 const MAX_OPTIMIZATION_WORK: u64 = crate::limits::MAX_OPTIMIZATION_WORK_UNITS;
 const MAX_SEARCH_DISTANCE: i32 = 100;
-const PRECISION: f64 = 0.0001;
 
 struct Work(crate::limits::OptimizationWorkGuard<'static>);
 
@@ -745,16 +745,6 @@ fn rotate_box_around(
         };
     }
     point
-}
-
-pub(crate) fn precision_compare(first: f64, second: f64) -> Ordering {
-    if (first - second).abs() < PRECISION {
-        Ordering::Equal
-    } else if first < second {
-        Ordering::Less
-    } else {
-        Ordering::Greater
-    }
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/layoutgraph/node.go and lib/geo/math.go.
 
 use crate::geometry::GO_MATH_NAN;
-pub(crate) use crate::geometry::{go_max, go_min};
+pub(crate) use crate::geometry::{go_max, go_min, placement_precision_compare};
 use crate::{NodeGeometry, Point, geometry::Box};
 
 pub(crate) mod crossings;
@@ -130,17 +130,6 @@ pub(in crate::layout_graph) fn interval_gap(
         start - other_end
     } else {
         0.0
-    }
-}
-
-pub(in crate::layout_graph) fn placement_precision_compare(a: f64, b: f64) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    if (a - b).abs() < 0.0001 {
-        Ordering::Equal
-    } else if a < b {
-        Ordering::Less
-    } else {
-        Ordering::Greater
     }
 }
 

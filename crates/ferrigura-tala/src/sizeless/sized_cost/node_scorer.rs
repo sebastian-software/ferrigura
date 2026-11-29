@@ -99,7 +99,8 @@ impl ScoreBound {
 
     pub(in crate::sizeless) fn discards(self, score: f64) -> bool {
         self.maximum != f64::INFINITY
-            && crate::sizeless::precision_compare(score - self.offset, self.maximum).is_gt()
+            && crate::geometry::placement_precision_compare(score - self.offset, self.maximum)
+                .is_gt()
     }
 }
 
