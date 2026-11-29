@@ -2,7 +2,6 @@
 // Source: D2 b463ea5, internal/placement/node_placement.go and
 // internal/layoutgraph/{graph,node}.go.
 
-use crate::layout_graph::Appearance;
 use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
@@ -10,11 +9,11 @@ use serde::Serialize;
 use super::cluster_workspace::{Capture, ClusterWorkspace};
 use super::leaf_clusters::Endpoint;
 use super::ordinary_trees::{TreeAttachment, place_ordinary_trees};
-use super::{Direction, LayoutGraph, Shape};
+use super::{Appearance, Direction, LayoutGraph, RoutingCluster, Shape};
 use crate::go_rand::GoRand;
 use crate::ovg_seed::flat_search::{
-    BranchTopology, FixedPath, FlatSearch, MaterializedRoute, OrdinaryEdge, RoutingCluster,
-    Weights, fix_cluster_edge_branching,
+    BranchTopology, FixedPath, FlatSearch, MaterializedRoute, OrdinaryEdge, Weights,
+    fix_cluster_edge_branching,
 };
 use crate::ovg_seed::{LinkedVisibility, rectangular_grouped_visibility, tree_routes};
 use crate::route_output::Anchor;

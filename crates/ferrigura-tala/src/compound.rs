@@ -16,17 +16,16 @@ use crate::flat::{
 };
 use crate::labeling::{OrdinaryLabels, place_compound, place_new_edges};
 use crate::layout_graph::{
-    Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, Shape,
+    Component, CompoundRoutingOrder, LayoutGraph, OrientationTrial, RoutingCluster, Shape,
     compound_routing_bodies_for_trial, grouped_compound_routing_geometry,
     tree_preprocess::TreePreprocess,
 };
 use crate::limits::Cancellation;
 use crate::ovg_seed::flat_search::{
     BranchTopology, DetourNode, DetourPolicy, FlatSearch, Flavor, HierarchyRouteNode,
-    HierarchyRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteObstacles, RoutingCluster,
-    TextOwner, Weights, fix_cluster_edge_branching, refine_hierarchy_corridors,
-    refine_hierarchy_fan_ports, refine_ordinary_detours_with_policy,
-    reorder_duplicate_routes_with_cancellation, swap_ports,
+    HierarchyRoutes, OrdinaryEdge, PositionedText, Rectangle, RouteObstacles, TextOwner, Weights,
+    fix_cluster_edge_branching, refine_hierarchy_corridors, refine_hierarchy_fan_ports,
+    refine_ordinary_detours_with_policy, reorder_duplicate_routes_with_cancellation, swap_ports,
 };
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedEdge, RoutedLabel};
 use crate::seed_selection::refinement::{TrialFailure, refine_validated_candidate};

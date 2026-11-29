@@ -18,3 +18,12 @@ impl Arrangement {
         (compass, 0.2)
     }
 }
+
+/// Ordered graph cluster geometry projected to positioned node slots.
+#[derive(Clone, serde::Deserialize)]
+pub struct RoutingCluster {
+    /// Members in the cluster's visual order.
+    pub members: Vec<usize>,
+    pub arrangement: Arrangement,
+    pub desired: Arrangement,
+}

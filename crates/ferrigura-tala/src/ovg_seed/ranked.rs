@@ -3,13 +3,13 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::flat_search::RoutingCluster;
 use super::{
     Bounds, LinkedVisibility, PortLines, PortOwner, Vertex, VisibilitySeed, add_intersections,
     append_unowned, boundary, cluster_bounds, compound_port_inventory, compound_tunnel_incidence,
     edge_points, key, links, point_key, ports_in_order, rectangle_bounds, too_close_to_port,
     tunnels,
 };
+use crate::layout_graph::RoutingCluster;
 use crate::{Error, NodeGeometry, Point};
 
 const GRID: f64 = 20.0;

@@ -3,7 +3,7 @@
 
 use crate::geometry::Box;
 use crate::layout_graph::LayoutGraph;
-use crate::ovg_seed::flat_search::RoutingCluster;
+use crate::layout_graph::RoutingCluster;
 use crate::route_output::Anchor;
 use crate::{Error, Point};
 

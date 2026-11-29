@@ -24,7 +24,7 @@ const LABEL_PADDING: f64 = 5.0;
 mod ancestry;
 mod arrangement;
 pub(crate) mod bounds;
-pub use arrangement::Arrangement;
+pub use arrangement::{Arrangement, RoutingCluster};
 pub(crate) mod body_movement;
 mod compound_placement;
 pub(crate) use compound_placement::orientation::OrientationTrial;
@@ -933,7 +933,7 @@ fn refine_grouped_compound(
 
 pub(crate) struct GroupedRoutingGeometry {
     pub nodes: Vec<NodeGeometry>,
-    pub clusters: Vec<crate::ovg_seed::flat_search::RoutingCluster>,
+    pub clusters: Vec<RoutingCluster>,
     pub order: CompoundRoutingOrder,
 }
 
@@ -943,8 +943,6 @@ pub(crate) fn grouped_compound_routing_geometry(
     seed: i64,
     orientation: &mut OrientationTrial,
 ) -> Result<GroupedRoutingGeometry, Error> {
-    use crate::ovg_seed::flat_search::RoutingCluster;
-
     let (mut grouped, _) = refine_grouped_compound(translated, seed, false, orientation)?;
     let topology = translated.tree_preprocess()?;
     let order = CompoundRoutingOrder::restored_grouped(translated, topology, &mut grouped)?;

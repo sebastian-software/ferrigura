@@ -894,7 +894,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 #[serde(default, rename = "clusterNodes")]
                 cluster_nodes: Vec<bool>,
                 #[serde(default)]
-                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+                clusters: Vec<ferrigura_tala::layout_graph::RoutingCluster>,
             }
             let mut request: CompoundRoutes = serde_json::from_reader(input)?;
             if mode == "--compound-crosshatch" {
@@ -1619,7 +1619,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             struct Input {
                 graph: Graph,
                 nodes: Vec<ferrigura_tala::NodeGeometry>,
-                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+                clusters: Vec<ferrigura_tala::layout_graph::RoutingCluster>,
                 seed: Option<i64>,
             }
             let Input {
@@ -1641,7 +1641,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 graph: Graph,
                 layout: Layout,
                 #[serde(default)]
-                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+                clusters: Vec<ferrigura_tala::layout_graph::RoutingCluster>,
             }
             let Input {
                 graph,
@@ -1809,7 +1809,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 graph: Graph,
                 layout: Layout,
                 #[serde(default)]
-                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+                clusters: Vec<ferrigura_tala::layout_graph::RoutingCluster>,
             }
             let Input {
                 graph,
@@ -1847,7 +1847,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 graph: Graph,
                 layout: Layout,
                 #[serde(default)]
-                clusters: Vec<ferrigura_tala::ovg_seed::flat_search::RoutingCluster>,
+                clusters: Vec<ferrigura_tala::layout_graph::RoutingCluster>,
                 captions: ferrigura_tala::compound::EdgeCaptionSelection,
             }
             let Input {

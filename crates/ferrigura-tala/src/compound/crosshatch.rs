@@ -6,9 +6,10 @@
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/routing/coordinator.go, Crosshatch.
 
+use crate::layout_graph::RoutingCluster;
 use crate::layout_graph::{LayoutGraph, geometry::rectangle_centerline};
 use crate::limits::{Cancellation, WorkError, WorkErrorKind, WorkGuard};
-use crate::ovg_seed::flat_search::{Rectangle, RoutingCluster};
+use crate::ovg_seed::flat_search::Rectangle;
 use crate::{Error, NodeGeometry, Point, geometry::Box};
 
 const MAX_WORK: i64 = 50_000_000;

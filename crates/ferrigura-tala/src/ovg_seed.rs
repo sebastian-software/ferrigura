@@ -7,6 +7,8 @@
 // See d2layouts/d2talalayout/internal/routing/{ovg,ovg_fastpath,ovg_node,ovg_resource}.go,
 // internal/nodeshape/{policy,snappoints}.go, and internal/layoutgraph/{geometry_policy,node}.go.
 
+use crate::layout_graph::RoutingCluster;
+
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -240,7 +242,7 @@ pub fn rectangular_compound_tunnel_visibility(
 #[derive(Clone, Copy, Default)]
 pub(crate) struct CompoundOvg<'a> {
     pub shapes: Option<&'a [PortShape]>,
-    pub clusters: &'a [flat_search::RoutingCluster],
+    pub clusters: &'a [RoutingCluster],
     pub nearby: usize,
     pub ports: Option<&'a [bool]>,
 }
@@ -331,7 +333,7 @@ pub fn compound_linked_visibility_with_clusters(
     edges: &[[usize; 2]],
     incident: &[Vec<usize>],
     shapes: Option<&[PortShape]>,
-    clusters: &[flat_search::RoutingCluster],
+    clusters: &[RoutingCluster],
 ) -> Result<LinkedVisibility, Error> {
     compound_linked_visibility_with_inventory(
         nodes,
@@ -393,7 +395,7 @@ fn compound_tunnel_incidence(
 
 fn cluster_bounds(
     bounds: &[Bounds],
-    clusters: &[flat_search::RoutingCluster],
+    clusters: &[RoutingCluster],
 ) -> Result<Vec<Option<Bounds>>, Error> {
     if clusters.is_empty() {
         return Ok(Vec::new());
