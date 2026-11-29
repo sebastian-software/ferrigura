@@ -18,7 +18,9 @@ export async function observeSourceTest(checkout, { observer, packageName, testP
   try {
     const overlay = join(temp, 'overlay.json');
     const test = join(temp, 'trace_test.go');
-    const target = `d2layouts/d2talalayout/internal/${packageName}`;
+    const target = packageName
+      ? `d2layouts/d2talalayout/internal/${packageName}`
+      : 'd2layouts/d2talalayout';
     await copyFile(new URL(observer, import.meta.url), test);
     await writeFile(
       overlay,

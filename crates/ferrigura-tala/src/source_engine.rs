@@ -79,6 +79,11 @@ pub use placement_scope::{
 mod preprocess;
 pub use preprocess::{DecorationScenario, LoopScenario};
 mod prescale;
+pub(crate) mod projection;
+pub use projection::{
+    SourceEdgeCaption, SourceEdgeGeometry, SourceLayout, SourceNodeCaption, SourceNodeGeometry,
+    SourceProjectionScenario, source_projection_checkpoints,
+};
 mod startup_proof;
 pub use startup_proof::{StartupScenario, startup_checkpoint};
 mod route_reset;
