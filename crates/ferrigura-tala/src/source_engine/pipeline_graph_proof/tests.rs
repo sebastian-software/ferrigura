@@ -206,3 +206,67 @@ fn source_pipeline_original_autolayout_regressions() {
         assert_matches_graph(&graph, expected, &case.fixture);
     }
 }
+
+#[test]
+fn source_pipeline_original_corpus_routes_within_calibrated_work() {
+    use crate::layout_graph::source_views::route_stage::{
+        route_component::observe_search_work, route_search_work::MAX_ROUTE_SEARCH_WORK,
+    };
+
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        name: String,
+        graph: Box<serde_json::value::RawValue>,
+    }
+
+    let mut cases: Vec<Fixture> =
+        serde_json::from_str(include_str!("fixtures/route-work.go.json")).unwrap();
+    let existing = [
+        ("clusters", include_str!("fixtures/clusters.input.json")),
+        (
+            "deterministic_tree_placement",
+            include_str!("fixtures/deterministic_tree_placement.input.json"),
+        ),
+        (
+            "self_edges_all_shapes",
+            include_str!("fixtures/self_edges_all_shapes.input.json"),
+        ),
+        (
+            "self_edges_large",
+            include_str!("fixtures/self_edges_large.input.json"),
+        ),
+        (
+            "hierarchy_subgraphs",
+            include_str!("fixtures/hierarchy_subgraphs.input.json"),
+        ),
+        (
+            "simple_container_hierarchy",
+            include_str!("fixtures/simple_container_hierarchy.input.json"),
+        ),
+        ("tree-n-seq", include_str!("fixtures/tree-n-seq.input.json")),
+    ];
+    cases.extend(existing.map(|(name, input)| Fixture {
+        name: name.to_owned(),
+        graph: serde_json::from_str(input).unwrap(),
+    }));
+    assert_eq!(cases.len(), 34);
+
+    let mut sampled = 0;
+    let mut peak = 0;
+    for Fixture { name, graph } in cases {
+        let request = SourcePipelineGraph {
+            graph,
+            seed: SEED,
+            stage_count: None,
+        };
+        let (result, samples) = observe_search_work(|| run_source_pipeline_graph(request));
+        result.unwrap_or_else(|error| panic!("{name}: {error}"));
+        let case_peak = samples.iter().copied().max().unwrap_or_default();
+        assert!(case_peak <= 5_157_522, "{name}: {case_peak} units");
+        sampled += samples.len();
+        peak = peak.max(case_peak);
+    }
+    assert!(sampled > 0);
+    assert_eq!(MAX_ROUTE_SEARCH_WORK, 120_000_000);
+    println!("Native route search corpus: cases=34 flavor samples={sampled} peak={peak}");
+}
