@@ -91,13 +91,11 @@ pub(in super::super) fn run_source_route_flavors_inline<P, T>(
     mut worker: impl FnMut(P) -> WorkerResponse<T>,
 ) -> Result<Vec<SourceRouteFlavorResponse<T>>, SourceRouteFlavorError> {
     check_flavor_count(routers.len())?;
-    finish_worker_responses(
-        routers
-            .into_iter()
-            .map(|(flavor, router)| run_worker(flavor, || worker(router))),
-        cancellation,
-        false,
-    )
+    let completed: Vec<_> = routers
+        .into_iter()
+        .map(|(flavor, router)| run_worker(flavor, || worker(router)))
+        .collect();
+    finish_worker_responses(completed, cancellation, false)
 }
 
 fn check_flavor_count(count: usize) -> Result<(), SourceRouteFlavorError> {

@@ -252,3 +252,19 @@ fn source_route_flavor_panic_finishes_deferred_work_before_collection() {
     drop(origin);
     assert_eq!(stage.used(), 13);
 }
+
+#[test]
+fn source_inline_route_flavors_complete_all_workers_before_reporting_panic() {
+    let mut complete = Vec::new();
+    let error = worker_failure(run_source_route_flavors_inline(
+        routers(),
+        Cancellation::None,
+        |flavor| {
+            complete.push(flavor);
+            assert!(flavor != FLAVORS[0], "earliest worker panic");
+            success(0.0, ())
+        },
+    ));
+    assert_eq!(complete, FLAVORS);
+    assert_eq!(error, SourceRouteFlavorError::WorkerPanic(FLAVORS[0]));
+}
