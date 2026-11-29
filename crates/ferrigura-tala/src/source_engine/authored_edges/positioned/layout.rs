@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::{AuthoredPositionedGraph, check, commit_patch, edge_error, object_error};
 use crate::layout_graph::{
     AuthoredEdge, AuthoredObjectConstraints, AuthoredObjectState, AuthoredObjectUpdate,
-    AuthoredRouteUpdate, LayoutGraph, MAX_EDGES, source_views::GraphArena,
+    AuthoredRouteUpdate, MAX_EDGES, source_views::GraphArena,
 };
 use crate::limits::{CancelReason, Cancellation};
 use crate::seed_selection::SeedPlan;
@@ -117,8 +117,7 @@ impl AuthoredPositionedGraph {
         if self.objects.iter().any(|object| object.geometry.is_none()) {
             return Err(Error::InvalidGraph);
         }
-        let graph = LayoutGraph::translate_with_cancellation(&self.graph, cancellation)?;
-        let mut arena = GraphArena::from_layout_graph(graph);
+        let mut arena = self.translate(cancellation)?;
         arena
             .apply_source_object_constraints(&self.objects, false, cancellation)
             .map_err(object_error)?;

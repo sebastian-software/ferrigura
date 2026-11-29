@@ -37,6 +37,7 @@ pub struct AuthoredPositionedGraph {
     #[serde(default)]
     root_level: i64,
     root_id: Option<String>,
+    root_shape: Option<String>,
     #[serde(default)]
     is_partial_layout: bool,
 }
@@ -64,6 +65,14 @@ impl AuthoredPositionedGraph {
         })
     }
 
+    fn translate(&self, cancellation: Cancellation<'_>) -> Result<GraphArena, Error> {
+        let graph = LayoutGraph::translate_with_cancellation(&self.graph, cancellation)?;
+        let mut arena = GraphArena::from_layout_graph(graph);
+        let root = arena.root();
+        arena.view_mut(root).is_root_hierarchy = self.root_shape.as_deref() == Some("hierarchy");
+        Ok(arena)
+    }
+
     fn route(&mut self, requested: &[usize], cancellation: Cancellation<'_>) -> Result<(), Error> {
         let count = self
             .edge_order
@@ -83,8 +92,7 @@ impl AuthoredPositionedGraph {
         let guard = WorkGuard::new(cancellation, "RouteEdges", i64::MAX)
             .map_err(WorkError::into_layout_error)?;
 
-        let graph = LayoutGraph::translate_with_cancellation(&self.graph, cancellation)?;
-        let mut arena = GraphArena::from_layout_graph(graph);
+        let mut arena = self.translate(cancellation)?;
         arena
             .apply_source_object_constraints(&self.objects, true, cancellation)
             .map_err(object_error)?;
