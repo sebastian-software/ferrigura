@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,existing_overlaps}.go.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::geometry::GeometryValues;
 use crate::Error;
@@ -12,6 +13,8 @@ use crate::quality::Box;
 
 mod commit;
 mod containers;
+mod contexts;
+pub(crate) use contexts::{PlacementCostRollback, PlacementGeometryContext};
 mod memo;
 pub(crate) use commit::PlacementCandidate;
 use memo::ContainerMemo;
@@ -30,9 +33,9 @@ pub(crate) struct PlacementTransactionOptions {
 
 pub(crate) struct PlacementTransaction {
     view: ViewId,
-    order: Vec<usize>,
-    geometry: GeometryValues,
-    existing: ExistingOverlaps,
+    order: Arc<Vec<usize>>,
+    geometry: Arc<GeometryValues>,
+    existing: Arc<ExistingOverlaps>,
     options: PlacementTransactionOptions,
     memo: Option<ContainerMemo>,
 }
@@ -55,9 +58,9 @@ impl GraphArena {
         finish(work)?;
         Ok(PlacementTransaction {
             view,
-            order: self.view(view).nodes.clone(),
-            geometry,
-            existing,
+            order: Arc::new(self.view(view).nodes.clone()),
+            geometry: Arc::new(geometry),
+            existing: Arc::new(existing),
             options,
             memo: (options.affect_containers && options.stable_structure)
                 .then(ContainerMemo::default),
@@ -75,8 +78,8 @@ impl PlacementTransaction {
     ) -> Result<(), Error> {
         match GeometryValues::without_routes(arena, self.view, work) {
             Ok(geometry) => {
-                self.order.clone_from(&arena.view(self.view).nodes);
-                self.geometry = geometry;
+                Arc::make_mut(&mut self.order).clone_from(&arena.view(self.view).nodes);
+                self.geometry = Arc::new(geometry);
                 Ok(())
             }
             Err(error) => {

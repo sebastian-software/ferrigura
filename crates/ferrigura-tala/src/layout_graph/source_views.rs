@@ -59,7 +59,8 @@ pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};
 mod preflight;
 mod snapshot;
 pub(crate) use snapshot::placement_transaction::{
-    PlacementCandidate, PlacementTransaction, PlacementTransactionOptions,
+    PlacementCandidate, PlacementCostRollback, PlacementGeometryContext, PlacementTransaction,
+    PlacementTransactionOptions,
 };
 pub use snapshot::placement_transaction::{
     PlacementTransactionScenario, StableTransactionScenario, placement_transaction_checkpoint,
