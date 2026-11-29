@@ -163,11 +163,11 @@
   "internal/grouping/clusters_test.go#TestMultipleSharedAdjacent": [
     "layout_graph::leaf_clusters::tests::multiple_shared_adjacent"
   ],
-  "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersFastPathsChargeSharedWork": [
-    "layout_graph::source_views::join_islands::tests::join_fast_paths_charge_the_existing_guard_at_both_boundaries"
-  ],
   "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersCancellationRestoresExactGeometry": [
     "layout_graph::source_views::join_islands::tests::source_join_rolls_back_a_child_translation_on_cancel_or_unwind"
+  ],
+  "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersFastPathsChargeSharedWork": [
+    "layout_graph::source_views::join_islands::tests::join_fast_paths_charge_the_existing_guard_at_both_boundaries"
   ],
   "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersPanicRestoresExactGeometry": [
     "layout_graph::source_views::join_islands::tests::source_join_rolls_back_a_child_translation_on_cancel_or_unwind"
@@ -241,11 +241,11 @@
   "internal/hierarchy/brandes_kopf_test.go#TestVerticalAlignmentTopRight": [
     "layout_graph::source_hierarchy::placement::alignment::tests::vertical_alignment_top_right"
   ],
-  "internal/hierarchy/compound_test.go#TestCompoundOrderingUsesBoundaryOffsets": [
-    "compound::rigid::tests::compound_ordering_uses_boundary_offsets"
-  ],
   "internal/hierarchy/brandes_kopf_test.go#TestWrappedContainersKeepSiblingSeparation": [
     "layout_graph::source_hierarchy::tests::wrapped_hierarchy_containers_preserve_sibling_separation"
+  ],
+  "internal/hierarchy/compound_test.go#TestCompoundOrderingUsesBoundaryOffsets": [
+    "compound::rigid::tests::compound_ordering_uses_boundary_offsets"
   ],
   "internal/hierarchy/crossing_test.go#TestAllDescendants": [
     "layout_graph::source_hierarchy::placement::crossing::tests::nested_ordering_omits_fixed_children_only_for_optimization"
@@ -551,17 +551,17 @@
   "internal/layoutgraph/layout_test.go#TestRestoreSubgraphEdgeAbductions": [
     "layout_graph::source_views::abduction::tests::restores_abductions_one_owned_subgraph_at_a_time"
   ],
+  "internal/layoutgraph/node_graph_ownership_test.go#TestSnapshotNodeGraphOwnershipCancellationIsReadOnly": [
+    "layout_graph::source_views::snapshot::ownership::tests::cancellation_during_owner_capture_leaves_every_owner_in_place"
+  ],
+  "internal/layoutgraph/node_graph_ownership_test.go#TestSnapshotNodeGraphOwnershipCoversRuntimeTopology": [
+    "layout_graph::source_views::snapshot::ownership::tests::captures_exact_owner_for_every_runtime_topology_reference"
+  ],
   "internal/layoutgraph/node_test.go#TestAddNearIsSymmetricAndInitializesZeroValueNearMaps": [
     "layout_graph::reachability::tests::adding_nears_is_symmetric_idempotent_and_initializes_empty_storage"
   ],
   "internal/layoutgraph/node_test.go#TestBoxesOverlapWithPadding": [
     "layout_graph::geometry::tests::box_overlap_uses_open_boundaries_and_symmetric_padding"
-  ],
-  "internal/layoutgraph/overlap_scratch_test.go#TestOverlapExceptionScratchDoesNotLeakAcrossCalls": [
-    "layout_graph::source_views::overlap::tests::repeated_overlap_exceptions_begin_empty_after_success_and_failed_charge"
-  ],
-  "internal/layoutgraph/spacing_fast_path_test.go#TestIsotropicSpacingMatchesDirectionalPath": [
-    "layout_graph::source_views::overlap::tests::isotropic_spacing_matches_the_directional_path_on_raw_boxes"
   ],
   "internal/layoutgraph/node_test.go#TestIntersects": [
     "layout_graph::geometry::tests::segment_intersection_is_symmetric_for_closed_endpoints_and_collinear_spans"
@@ -574,12 +574,6 @@
   ],
   "internal/layoutgraph/node_test.go#TestMoveNodeAbsSuperNested": [
     "layout_graph::cluster_workspace::cleanup::movement_tests::nested_container_movement_descends_through_both_cluster_vessels"
-  ],
-  "internal/layoutgraph/node_graph_ownership_test.go#TestSnapshotNodeGraphOwnershipCancellationIsReadOnly": [
-    "layout_graph::source_views::snapshot::ownership::tests::cancellation_during_owner_capture_leaves_every_owner_in_place"
-  ],
-  "internal/layoutgraph/node_graph_ownership_test.go#TestSnapshotNodeGraphOwnershipCoversRuntimeTopology": [
-    "layout_graph::source_views::snapshot::ownership::tests::captures_exact_owner_for_every_runtime_topology_reference"
   ],
   "internal/layoutgraph/node_test.go#TestMoveNodeWithChildrenSupportsFractionalOffsets": [
     "layout_graph::body_movement::tests::relative_movement_preserves_fractional_offsets_on_parent_and_child",
@@ -608,6 +602,9 @@
   ],
   "internal/layoutgraph/node_test.go#TestSegmentIntersectsBoxIsSymmetric": [
     "layout_graph::geometry::tests::segment_box_clipping_is_symmetric_and_distinguishes_corner_tangency"
+  ],
+  "internal/layoutgraph/overlap_scratch_test.go#TestOverlapExceptionScratchDoesNotLeakAcrossCalls": [
+    "layout_graph::source_views::overlap::tests::repeated_overlap_exceptions_begin_empty_after_success_and_failed_charge"
   ],
   "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryCancellationIsObservedInsideParentWalk": [
     "layout_graph::ancestry::tests::ancestry_walk_observes_cancellation_inside_parent_hops"
@@ -640,6 +637,9 @@
   ],
   "internal/layoutgraph/sequence_test.go#TestSequenceAdvance": [
     "layout_graph::source_sequences::geometry::tests::sequence_advance_uses_clamped_step_wedge"
+  ],
+  "internal/layoutgraph/spacing_fast_path_test.go#TestIsotropicSpacingMatchesDirectionalPath": [
+    "layout_graph::source_views::overlap::tests::isotropic_spacing_matches_the_directional_path_on_raw_boxes"
   ],
   "internal/layoutgraph/transaction_test.go#TestTransactionCommitObservesCanceledContext": [
     "layout_graph::source_views::snapshot::placement_transaction::proof::tests::transaction_observes_cancellation_before_operation"
@@ -701,6 +701,9 @@
   "internal/limits/work_test.go#TestWorkGuardRejectsInvalidOrExceededZeroLimit": [
     "limits::tests::work_guard_rejects_negative_and_exceeded_zero_limits"
   ],
+  "internal/loops/loops_test.go#TestUpdateOffsetsAfterLastLoopIsReconnected": [
+    "source_engine::preprocess::loops::tests::update_offsets_after_last_loop_is_reconnected"
+  ],
   "internal/nodeshape/shape_table_test.go#TestCenterPortIndices": [
     "ovg_seed::ports::tests::table_with_rows_has_no_center_ports"
   ],
@@ -740,9 +743,6 @@
   "internal/nodeshape/shape_test.go#TestUnknownKindString": [
     "ovg_seed::ports::kind::tests::unknown_shape_ordinal_returns_an_empty_name"
   ],
-  "internal/loops/loops_test.go#TestUpdateOffsetsAfterLastLoopIsReconnected": [
-    "source_engine::preprocess::loops::tests::update_offsets_after_last_loop_is_reconnected"
-  ],
   "internal/packing/atomicity_test.go#TestBinPackCancellationInsideCandidateDiscoveryRestoresExactState": [
     "placement::routed_container::packing::tests::cancellation_inside_candidate_discovery_keeps_the_routed_layout"
   ],
@@ -758,6 +758,15 @@
   "internal/packing/bounds_test.go#TestPackValueBoundsMatchGraphbounds": [
     "placement::repack::bounds::tests::pack_value_bounds_match_graphbounds"
   ],
+  "internal/packing/combine_test.go#TestCombineNearRespectsFixedAndAncestorObstacles": [
+    "layout_graph::source_views::combine::tests::combine_near_respects_fixed_and_ancestor_obstacles"
+  ],
+  "internal/packing/combine_test.go#TestCombineSubgraphsMidLoopCancellationRestoresExactGeometry": [
+    "layout_graph::source_views::combine::tests::mid_loop_cancellation_restores_exact_geometry_and_route_storage"
+  ],
+  "internal/packing/combine_test.go#TestCombineSubgraphsValidatesNodeOwnedTopologyAcrossSharedNilMaps": [
+    "layout_graph::source_views::combine::tests::validates_node_owned_topology_across_shared_empty_maps"
+  ],
   "internal/packing/correctness_test.go#TestPackCompactsRoutedRectangularContainerWhenEndpointStaysOnOriginalSide": [
     "placement::routed_container::packing::tests::compacts_an_authored_width_without_moving_the_attached_side"
   ],
@@ -770,11 +779,11 @@
   "internal/packing/correctness_test.go#TestPackPreservesFixedRoutedContainerOrigin": [
     "placement::routed_container::packing::tests::keeps_the_fixed_routed_frame_origin"
   ],
-  "internal/packing/correctness_test.go#TestPackPreservesRoutedRectangularContainerWhenShrinkChangesAttachedSide": [
-    "placement::routed_container::packing::tests::keeps_the_complete_attached_side_when_the_children_move"
-  ],
   "internal/packing/correctness_test.go#TestPackPreservesRoutedCurvedContainerBox": [
     "placement::routed_container::packing::tests::keeps_the_box_of_a_routed_curved_or_modified_container"
+  ],
+  "internal/packing/correctness_test.go#TestPackPreservesRoutedRectangularContainerWhenShrinkChangesAttachedSide": [
+    "placement::routed_container::packing::tests::keeps_the_complete_attached_side_when_the_children_move"
   ],
   "internal/packing/correctness_test.go#TestPackPreservesRoutedSelfLoopContainerBox": [
     "placement::routed_container::packing::tests::routed_self_loop_owned_by_the_frame_keeps_its_box"
@@ -787,15 +796,6 @@
   ],
   "internal/packing/correctness_test.go#TestPackRejectsRoutedContainerWhenRootIncidenceIsMissing": [
     "placement::routed_inventory::tests::rejects_missing_routed_container_incidence"
-  ],
-  "internal/packing/combine_test.go#TestCombineNearRespectsFixedAndAncestorObstacles": [
-    "layout_graph::source_views::combine::tests::combine_near_respects_fixed_and_ancestor_obstacles"
-  ],
-  "internal/packing/combine_test.go#TestCombineSubgraphsMidLoopCancellationRestoresExactGeometry": [
-    "layout_graph::source_views::combine::tests::mid_loop_cancellation_restores_exact_geometry_and_route_storage"
-  ],
-  "internal/packing/combine_test.go#TestCombineSubgraphsValidatesNodeOwnedTopologyAcrossSharedNilMaps": [
-    "layout_graph::source_views::combine::tests::validates_node_owned_topology_across_shared_empty_maps"
   ],
   "internal/packing/guard_test.go#TestBinPackScoreGuardedMatchesLegacyPolicy": [
     "placement::repack::frame_score::tests::guarded_frame_score_keeps_the_legacy_scalar_policy"
@@ -836,14 +836,17 @@
   "internal/placement/atomicity_test.go#TestCompactionPostInflationPanicRestoresExactSubtreePositions": [
     "layout_graph::source_views::compaction::tests::a_panic_after_inflation_restores_the_translated_subtree"
   ],
+  "internal/placement/atomicity_test.go#TestTransposeMidReachabilityCancellationReturnsErrorWithoutMutation": [
+    "layout_graph::source_views::transpose::tests::cancellation_inside_reachability_keeps_every_position"
+  ],
+  "internal/placement/cancellation_test.go#TestPlaceNodesCancellationRestoresEdgeAbductions": [
+    "source_engine::placement_hierarchy::tests::cancellation_restores_edge_abductions_and_source_graph_owners"
+  ],
   "internal/placement/centered_neighbors_test.go#TestBalanceSymmetryUsesExactPeerCenterline": [
     "sizeless::refinement::tests::symmetry_uses_the_exact_peer_centerline"
   ],
   "internal/placement/centered_neighbors_test.go#TestEquidistanceDoesNotReportAlreadyCenteredNodeAsMoved": [
     "sizeless::refinement::tests::equidistance_leaves_already_centered_nodes_in_place"
-  ],
-  "internal/placement/cancellation_test.go#TestPlaceNodesCancellationRestoresEdgeAbductions": [
-    "source_engine::placement_hierarchy::tests::cancellation_restores_edge_abductions_and_source_graph_owners"
   ],
   "internal/placement/cluster_optimization_atomicity_test.go#TestOptimizeClustersRejectedFlipRetainsDesiredArrangement": [
     "sizeless::refinement::tests::optimize_clusters_rejected_flip_retains_desired_arrangement"
@@ -875,20 +878,20 @@
   "internal/placement/dejitter_test.go#TestNoDejitter1": [
     "sizeless::dejitter::tests::preserve_jitter_when_both_nodes_have_tangent_edges"
   ],
-  "internal/placement/extracted_kernels_test.go#TestMirrorAxesMutationCancellationRestoresExactState": [
-    "source_engine::container_direct::proof::tests::mirror_cancellation_after_body_or_tree_mutation_restores_both"
-  ],
-  "internal/placement/extracted_kernels_test.go#TestMirrorAxesMidReachabilityCancellationReturnsBeforeMutation": [
-    "source_engine::container_direct::proof::tests::mirror_cancellation_during_reachability_precedes_mutation"
-  ],
-  "internal/placement/extracted_kernels_test.go#TestEdgeDirectionCountsUseSemanticArrowEndpoints": [
-    "source_engine::container_direct::proof::tests::direct_edge_votes_use_semantic_arrow_endpoints"
-  ],
   "internal/placement/extracted_kernels_test.go#TestCompareDirectionCountsIsReflexiveAndPreservesTies": [
     "source_engine::container_direct::proof::tests::direct_vote_comparison_is_reflexive_and_preserves_ties"
   ],
   "internal/placement/extracted_kernels_test.go#TestDirectionTransforms": [
     "source_engine::container_direct::proof::tests::direct_direction_transforms_match_the_source_cases"
+  ],
+  "internal/placement/extracted_kernels_test.go#TestEdgeDirectionCountsUseSemanticArrowEndpoints": [
+    "source_engine::container_direct::proof::tests::direct_edge_votes_use_semantic_arrow_endpoints"
+  ],
+  "internal/placement/extracted_kernels_test.go#TestMirrorAxesMidReachabilityCancellationReturnsBeforeMutation": [
+    "source_engine::container_direct::proof::tests::mirror_cancellation_during_reachability_precedes_mutation"
+  ],
+  "internal/placement/extracted_kernels_test.go#TestMirrorAxesMutationCancellationRestoresExactState": [
+    "source_engine::container_direct::proof::tests::mirror_cancellation_after_body_or_tree_mutation_restores_both"
   ],
   "internal/placement/font_sizes_test.go#TestTALAFontSizesMatchD2AdapterContract": [
     "source_engine::prescale::tests::tala_font_sizes_match_d2_adapter_contract"
@@ -945,7 +948,8 @@
     "layout_graph::source_views::swap_nodes::tests::source_nearest_swaps_match_the_original_stable_sort"
   ],
   "internal/placement/transpose_test.go#TestTransposeRejectsDiagonalSecondNeighbor": [
-    "sizeless::sized_candidates::tests::transpose_rejects_the_second_neighbor_when_diagonal"
+    "sizeless::sized_candidates::tests::transpose_rejects_the_second_neighbor_when_diagonal",
+    "layout_graph::source_views::transpose::tests::rejects_a_diagonal_second_neighbor_after_checking_connectivity"
   ],
   "internal/placementcost/edge_length_fanout_test.go#TestEdgeLengthHelpers": [
     "sizeless::refinement::session::workers::tests::graph_edge_length_helper_limits_follow_source_chunks_and_work"
@@ -973,6 +977,18 @@
   "internal/placementcost/edge_length_runtime_test.go#TestContainerAlignmentCanceledDuringPairScan": [
     "sizeless::refinement::axis::containers::tests::container_alignment_cancellation_at_pair_entry_publishes_no_score"
   ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelCacheRoundTrip": [
+    "sizeless::refinement::session::tests::checked::workers::graph_cache_keeps_the_entry_key_captured_before_lazy_routing_costs"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelSummationMatchesSequential": [
+    "sizeless::refinement::session::tests::checked::workers::small_graph_scoring_matches_inline_at_the_source_processor_counts"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthWorkerCount": [
+    "sizeless::refinement::session::workers::tests::edge_length_worker_count_matches_the_source_parallelism_limits"
+  ],
+  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthWorkerPanicIsSanitizedAfterJoin": [
+    "sizeless::refinement::session::tests::checked::workers::eligible_inline_worker_panics_preserve_only_the_source_invariant_marker"
+  ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsCanceledDuringGroupingReleasesScratch": [
     "layout_graph::geometry::crossings::graph::tests::cancelling_graph_crossing_grouping_releases_scratch_for_the_next_graph"
   ],
@@ -990,18 +1006,6 @@
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestGraphEdgeCrossingsReleasesScratchAfterPanic": [
     "layout_graph::geometry::crossings::graph::tests::graph_crossing_scratch_releases_after_prior_context_panic"
-  ],
-  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelCacheRoundTrip": [
-    "sizeless::refinement::session::tests::checked::workers::graph_cache_keeps_the_entry_key_captured_before_lazy_routing_costs"
-  ],
-  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthParallelSummationMatchesSequential": [
-    "sizeless::refinement::session::tests::checked::workers::small_graph_scoring_matches_inline_at_the_source_processor_counts"
-  ],
-  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthWorkerCount": [
-    "sizeless::refinement::session::workers::tests::edge_length_worker_count_matches_the_source_parallelism_limits"
-  ],
-  "internal/placementcost/edge_length_runtime_test.go#TestEdgeLengthWorkerPanicIsSanitizedAfterJoin": [
-    "sizeless::refinement::session::tests::checked::workers::eligible_inline_worker_panics_preserve_only_the_source_invariant_marker"
   ],
   "internal/placementcost/edge_length_runtime_test.go#TestNodeEdgeLengthCountsAllParallelLabeledEdges": [
     "sizeless::sized_cost::label_counts::tests::node_edge_length_counts_every_parallel_label"
@@ -1120,12 +1124,6 @@
   "internal/placementcost/symmetry_test.go#TestSourceArrowDistanceMatchesEquivalentTargetArrow": [
     "sizeless::sized_cost::label_counts::tests::source_arrow_and_reversed_target_arrow_have_identical_direction_cost"
   ],
-  "internal/proximity/hubs_cancellation_test.go#TestAddHubsMidLoopCancellationIsAtomic": [
-    "layout_graph::source_views::hubs::tests::add_hubs_cancellation_leaves_the_original_shared_map"
-  ],
-  "internal/proximity/proximity_test.go#TestAddHubsFindsLeafSpokesInSameContainer": [
-    "layout_graph::source_views::hubs::tests::add_hubs_finds_leaf_spokes_in_same_container"
-  ],
   "internal/proximity/common_uncle_test.go#TestCommonUncleTieAcrossContainers": [
     "layout_graph::compound_placement::common_uncle::tests::equal_uncle_groups_keep_the_first_global_discovery",
     "layout_graph::source_views::common_uncles::tests::common_uncle_ties_preserve_first_discovery_across_owned_containers"
@@ -1151,12 +1149,6 @@
   "internal/proximity/herding_test.go#TestGroupSheep": [
     "layout_graph::source_views::herds::tests::group_sheep_preserves_children_and_cousin_order"
   ],
-  "internal/proximity/herding_test.go#TestRandomHerdVirality": [
-    "layout_graph::source_views::herds::tests::assign_herds_connects_unplaced_groups_with_common_members_in_both_uncle_orders"
-  ],
-  "internal/proximity/herding_test.go#TestUseBothSides": [
-    "layout_graph::source_views::herds::tests::assign_herds_uses_both_sides_and_counts_the_uncle_once"
-  ],
   "internal/proximity/herding_test.go#TestPlaceChildrenOrder": [
     "source_engine::child_order::tests::orders_isolated_children_before_local_abduction_paths"
   ],
@@ -1166,8 +1158,21 @@
   "internal/proximity/herding_test.go#TestPlaceChildrenOrderRejectsInvalidInput": [
     "source_engine::child_order::tests::rejects_nil_or_duplicate_children_and_nil_abductions"
   ],
+  "internal/proximity/herding_test.go#TestRandomHerdVirality": [
+    "layout_graph::source_views::herds::tests::assign_herds_connects_unplaced_groups_with_common_members_in_both_uncle_orders"
+  ],
+  "internal/proximity/herding_test.go#TestUseBothSides": [
+    "layout_graph::source_views::herds::tests::assign_herds_uses_both_sides_and_counts_the_uncle_once"
+  ],
+  "internal/proximity/hubs_cancellation_test.go#TestAddHubsMidLoopCancellationIsAtomic": [
+    "layout_graph::source_views::hubs::tests::add_hubs_cancellation_leaves_the_original_shared_map"
+  ],
   "internal/proximity/nears_test.go#TestAssignNearsCancellationAfterCommitRestoresExactMaps": [
     "layout_graph::source_views::nears::tests::assign_nears_rolls_back_after_publishing_the_first_map"
+  ],
+  "internal/proximity/nears_test.go#TestAssignNearsChecksDirectEndpointsWithoutAncestryWalks": [
+    "layout_graph::compound_placement::near_assignment::tests::shallow_endpoints_check_direct_membership_without_an_ancestry_walk",
+    "layout_graph::source_views::nears::tests::assign_nears_uses_the_shallow_path_on_wide_direct_siblings"
   ],
   "internal/proximity/nears_test.go#TestAssignNearsGroupsSiblingsConnectedToSameUncle": [
     "layout_graph::source_views::nears::tests::assign_nears_groups_siblings_connected_to_same_uncle"
@@ -1177,10 +1182,6 @@
   ],
   "internal/proximity/nears_test.go#TestAssignNearsSkipsHierarchyMembers": [
     "layout_graph::source_views::nears::tests::assign_nears_skips_hierarchy_members"
-  ],
-  "internal/proximity/nears_test.go#TestAssignNearsChecksDirectEndpointsWithoutAncestryWalks": [
-    "layout_graph::compound_placement::near_assignment::tests::shallow_endpoints_check_direct_membership_without_an_ancestry_walk",
-    "layout_graph::source_views::nears::tests::assign_nears_uses_the_shallow_path_on_wide_direct_siblings"
   ],
   "internal/proximity/nears_test.go#TestAssignNearsUsesDirectChildrenForNestedConnections": [
     "layout_graph::compound_placement::near_assignment::tests::nested_edge_endpoints_belong_to_direct_children",
@@ -1193,6 +1194,9 @@
   "internal/proximity/nears_test.go#TestAssignNearsWorkLimitLeavesLiveMapsUnchanged": [
     "layout_graph::compound_placement::near_assignment::tests::work_refusal_preserves_the_owned_input",
     "layout_graph::source_views::nears::tests::assign_nears_work_limit_preserves_live_maps"
+  ],
+  "internal/proximity/proximity_test.go#TestAddHubsFindsLeafSpokesInSameContainer": [
+    "layout_graph::source_views::hubs::tests::add_hubs_finds_leaf_spokes_in_same_container"
   ],
   "internal/proximity/proximity_test.go#TestAssignNearsCancellationDoesNotChangeNears": [
     "layout_graph::compound_placement::near_assignment::tests::already_cancelled_assignment_preserves_node_state",
@@ -1621,11 +1625,24 @@
   "internal/routing/shortcut_routes_test.go#TestShortcutSkipsLabeledTargetsAndOpenInventories": [
     "ovg_seed::flat_search::shortcut::tests::shortcut_preserves_all_label_owners_and_open_inventories"
   ],
-  "internal/routing/slingshot_test.go#TestFillPath": ["ovg_seed::slingshot::tests::fill_path"],
+  "internal/routing/slingshot_test.go#TestFillPath": [
+    "ovg_seed::slingshot::tests::fill_path"
+  ],
   "internal/routing/slingshot_test.go#TestPreferLaunchingVertically": [
     "ovg_seed::slingshot::tests::prefer_launching_vertically"
   ],
-  "internal/routing/slingshot_test.go#TestSlingshot": ["ovg_seed::flat_search::tests::slingshot"],
+  "internal/routing/slingshot_test.go#TestSlingshot": [
+    "ovg_seed::flat_search::tests::slingshot"
+  ],
+  "internal/routing/stage_context_atomicity_test.go#TestCrosshatchCancellationAfterRouteMutationRollsBack": [
+    "compound::crosshatch::tests::cancellation_after_the_first_staged_route_keeps_every_original_path"
+  ],
+  "internal/routing/stage_context_atomicity_test.go#TestCrosshatchWorkLimitIsDeterministicAndAtomic": [
+    "compound::crosshatch::tests::crosshatch_work_limit_is_deterministic_and_atomic"
+  ],
+  "internal/routing/stage_context_atomicity_test.go#TestTraceEdgesCancellationAfterMutationRollsBack": [
+    "ovg_seed::flat_search::shape_trace::tests::traced_circle_routes_remain_unchanged_when_publication_is_cancelled"
+  ],
   "internal/routing/standalone_router_test.go#TestRouteEdgesPreservesUnselectedRoutes": [
     "positioned_routes::tests::selected_routing_keeps_every_vertex_on_an_authoritative_bent_route"
   ],
@@ -1647,15 +1664,6 @@
   "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackRollsBackPanicAfterReplacement": [
     "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_propagates_panics_without_publishing_replacements"
   ],
-  "internal/routing/stage_context_atomicity_test.go#TestCrosshatchCancellationAfterRouteMutationRollsBack": [
-    "compound::crosshatch::tests::cancellation_after_the_first_staged_route_keeps_every_original_path"
-  ],
-  "internal/routing/stage_context_atomicity_test.go#TestCrosshatchWorkLimitIsDeterministicAndAtomic": [
-    "compound::crosshatch::tests::crosshatch_work_limit_is_deterministic_and_atomic"
-  ],
-  "internal/routing/stage_context_atomicity_test.go#TestTraceEdgesCancellationAfterMutationRollsBack": [
-    "ovg_seed::flat_search::shape_trace::tests::traced_circle_routes_remain_unchanged_when_publication_is_cancelled"
-  ],
   "internal/routing/swap_ports_test.go#TestInvalidSwapArrowhead": [
     "ovg_seed::flat_search::port_swap::tests::invalid_swap_arrowhead"
   ],
@@ -1671,7 +1679,9 @@
   "internal/routing/tunnel_test.go#TestTunnelObscured": [
     "ovg_seed::tunnels::tests::tunnel_obscured"
   ],
-  "internal/routing/tunnel_test.go#TestTunnelSimple": ["ovg_seed::tunnels::tests::tunnel_simple"],
+  "internal/routing/tunnel_test.go#TestTunnelSimple": [
+    "ovg_seed::tunnels::tests::tunnel_simple"
+  ],
   "internal/routing/turns_test.go#TestIdealTurnAxesOwnsRouteTurnPolicy": [
     "ovg_seed::search::tests::ideal_turn_axes_owns_route_turn_policy"
   ],
@@ -1683,9 +1693,6 @@
   ],
   "internal/trees/atomicity_test.go#TestPlaceTreesExactWorkLimitSucceeds": [
     "layout_graph::source_trees::placement::tests::whole::source_tree_stage_accepts_the_original_four_branch_exact_budget"
-  ],
-  "internal/trees/cancellation_test.go#TestPlaceAtOrientationCanceledBeforeWork": [
-    "layout_graph::ordinary_trees::tests::orientation_trial_checks_cancellation_before_work"
   ],
   "internal/trees/atomicity_test.go#TestPreprocessTreesCancellationAfterFringeRemovalRestoresExactTopology": [
     "layout_graph::source_trees::tests::cancellation_after_fringe_removal_restores_exact_topology"
@@ -1701,6 +1708,9 @@
   ],
   "internal/trees/atomicity_test.go#TestPreprocessTreesPanicAfterMutationRestoresExactTopology": [
     "layout_graph::source_trees::tests::panic_after_mutation_restores_exact_topology"
+  ],
+  "internal/trees/cancellation_test.go#TestPlaceAtOrientationCanceledBeforeWork": [
+    "layout_graph::ordinary_trees::tests::orientation_trial_checks_cancellation_before_work"
   ],
   "internal/trees/direction_order_test.go#TestPlacementTreesInDirectionOrder": [
     "layout_graph::ordinary_trees::tests::placement_trees_in_direction_order",
@@ -1805,7 +1815,9 @@
   "result_test.go#TestEvaluateSeedRejectsInvalidCompletedGraphs": [
     "seed_selection::completed::tests::evaluate_seed_rejects_invalid_completed_graphs"
   ],
-  "result_test.go#TestScoreCompare": ["seed_selection::tests::score_compare"],
+  "result_test.go#TestScoreCompare": [
+    "seed_selection::tests::score_compare"
+  ],
   "result_test.go#TestSeedMetadataValidationRejectsCanceledContext": [
     "seed_selection::completed::metadata::tests::seed_metadata_validation_rejects_canceled_context"
   ],

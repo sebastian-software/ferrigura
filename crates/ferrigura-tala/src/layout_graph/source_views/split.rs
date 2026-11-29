@@ -81,6 +81,36 @@ impl GraphArena {
                 include_nears: true,
                 traverse_trees: true,
             },
+            &[],
+            work,
+        )
+    }
+
+    pub(super) fn transpose_reachable(
+        &self,
+        start: usize,
+        include_containers: bool,
+        ignore: &[usize],
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Vec<usize>, SplitError> {
+        let source = self.node_state[start]
+            .graph
+            .ok_or(SplitError::MissingOwner)?;
+        Split {
+            arena: self,
+            source,
+            views: Vec::new(),
+            owners: HashMap::new(),
+            journal: NodeGraphOwnershipJournal(HashMap::new()),
+        }
+        .reachable(
+            start,
+            SplitOptions {
+                include_containers,
+                include_nears: false,
+                traverse_trees: true,
+            },
+            ignore,
             work,
         )
     }
@@ -264,7 +294,7 @@ impl<'a> Split<'a> {
         options: SplitOptions,
         guard: &mut WorkGuard<'_>,
     ) -> Result<(), SplitError> {
-        for node in self.reachable(start, options, guard)? {
+        for node in self.reachable(start, options, &[], guard)? {
             guard.step()?;
             if self.owners.contains_key(&node) {
                 continue;
@@ -287,6 +317,7 @@ impl<'a> Split<'a> {
         &self,
         start: usize,
         options: SplitOptions,
+        ignore: &[usize],
         guard: &mut WorkGuard<'_>,
     ) -> Result<Vec<usize>, SplitError> {
         let start_view = self.owner(start).map(|id| self.view(id));
@@ -294,7 +325,7 @@ impl<'a> Split<'a> {
             let source = start_view.ok_or(SplitError::MissingOwner)?;
             Ok::<_, SplitError>(source.entities)
         };
-        let mut pending = Queue::new(start);
+        let mut pending = Queue::new(start, ignore);
         let mut reached = Vec::new();
         let mut index = 0;
         while let Some(&node) = pending.nodes.get(index) {
@@ -374,7 +405,7 @@ impl<'a> Split<'a> {
         &self,
         node: usize,
         entities: GraphEntities,
-        pending: &mut Queue,
+        pending: &mut Queue<'_>,
         guard: &mut WorkGuard<'_>,
     ) -> Result<(), SplitError> {
         let trees = self.arena.tables.trees.get(entities.trees);
@@ -407,7 +438,7 @@ impl<'a> Split<'a> {
         &self,
         node: usize,
         start: usize,
-        pending: &mut Queue,
+        pending: &mut Queue<'_>,
         guard: &mut WorkGuard<'_>,
     ) -> Result<(), SplitError> {
         let nodes = &self.arena.ordered_graph.nodes;
@@ -466,21 +497,23 @@ impl<'a> Split<'a> {
     }
 }
 
-struct Queue {
+struct Queue<'a> {
     nodes: Vec<usize>,
     seen: HashSet<usize>,
+    ignore: &'a [usize],
 }
 
-impl Queue {
-    fn new(start: usize) -> Self {
+impl<'a> Queue<'a> {
+    fn new(start: usize, ignore: &'a [usize]) -> Self {
         Self {
             nodes: vec![start],
             seen: HashSet::from([start]),
+            ignore,
         }
     }
 
     fn push(&mut self, node: usize) {
-        if self.seen.insert(node) {
+        if !self.ignore.contains(&node) && self.seen.insert(node) {
             self.nodes.push(node);
         }
     }

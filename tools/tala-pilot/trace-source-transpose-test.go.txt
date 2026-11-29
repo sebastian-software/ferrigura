@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type transposeInputNode struct {
+	ID       *int64     `json:"id,omitempty"`
+	Parent   *int       `json:"parent,omitempty"`
+	Size     [2]float64 `json:"size"`
+	Position *geo.Point `json:"position"`
+	Fixed    *geo.Point `json:"fixed,omitempty"`
+}
+
+type transposeInputEdge struct {
+	Endpoints [2]int      `json:"endpoints"`
+	Points    []geo.Point `json:"points"`
+}
+
+type transposeInputView struct {
+	Nodes []int `json:"nodes"`
+	Edges []int `json:"edges"`
+}
+
+type transposeInputGraph struct {
+	Nodes      []transposeInputNode `json:"nodes"`
+	Edges      []transposeInputEdge `json:"edges"`
+	Master     transposeInputView   `json:"master"`
+	Components []struct{}           `json:"components"`
+	Obstacles  []struct{}           `json:"obstacles"`
+}
+
+type transposeInputRotation struct {
+	Node   int  `json:"node"`
+	Anchor int  `json:"anchor"`
+	Turns  int  `json:"turns"`
+	Snap   bool `json:"snap"`
+}
+
+type transposeInput struct {
+	Graph      transposeInputGraph     `json:"graph"`
+	Pivot      int                     `json:"pivot"`
+	CellSize   float64                 `json:"cellSize"`
+	CancelAt   *int                    `json:"cancelAt,omitempty"`
+	Abductions *[][4]*int              `json:"abductions,omitempty"`
+	Hierarchy  *int                    `json:"hierarchy,omitempty"`
+	Sentinel   *int                    `json:"sentinel,omitempty"`
+	TreeMember *int                    `json:"treeMember,omitempty"`
+	Rotate     *transposeInputRotation `json:"rotate,omitempty"`
+}
+
+type transposeObservation struct {
+	Status           string       `json:"status"`
+	Center           *int         `json:"center"`
+	Nodes            []int        `json:"nodes"`
+	ReachabilityWork *int64       `json:"reachabilityWork"`
+	Polls            int          `json:"polls"`
+	Positions        []*[2]string `json:"positions"`
+}
+
+type sourceTransposeKey struct{}
+
+type sourceTransposeObserver struct {
+	result *transposeObservation
+	slots  map[*layoutgraph.Node]int
+}
+
+var transposePlanObserved = errors.New("transpose plan observed")
+
+func observeSourceTransposeReach(ctx context.Context, used int64) {
+	if observer, ok := ctx.Value(sourceTransposeKey{}).(*sourceTransposeObserver); ok {
+		observer.result.ReachabilityWork = &used
+	}
+}
+
+func observeSourceTransposePlan(ctx context.Context, nodes []*layoutgraph.Node, center *layoutgraph.Node) bool {
+	observer, ok := ctx.Value(sourceTransposeKey{}).(*sourceTransposeObserver)
+	if !ok {
+		return false
+	}
+	slot := observer.slots[center]
+	observer.result.Center = &slot
+	for _, node := range nodes {
+		observer.result.Nodes = append(observer.result.Nodes, observer.slots[node])
+	}
+	return true
+}
+
+type transposePoll struct {
+	context.Context
+	count *int
+	at    *int
+}
+
+func (p transposePoll) Err() error {
+	*p.count++
+	if p.at != nil && *p.count >= *p.at {
+		return context.Canceled
+	}
+	return nil
+}
+
+func transposeNodes(edges [][2]int, positions ...[4]float64) transposeInput {
+	input := transposeInput{CellSize: 10}
+	input.Graph = transposeInputGraph{
+		Nodes:      make([]transposeInputNode, 0, len(positions)),
+		Edges:      make([]transposeInputEdge, 0, len(edges)),
+		Master:     transposeInputView{Nodes: []int{}, Edges: []int{}},
+		Components: []struct{}{},
+		Obstacles:  []struct{}{},
+	}
+	for i, body := range positions {
+		input.Graph.Nodes = append(input.Graph.Nodes, transposeInputNode{
+			Size: [2]float64{body[2], body[3]}, Position: geo.NewPoint(body[0], body[1]),
+		})
+		input.Graph.Master.Nodes = append(input.Graph.Master.Nodes, i)
+	}
+	for i, pair := range edges {
+		input.Graph.Edges = append(input.Graph.Edges, transposeInputEdge{Endpoints: pair, Points: []geo.Point{}})
+		input.Graph.Master.Edges = append(input.Graph.Master.Edges, i)
+	}
+	return input
+}
+
+func transposeInt(value int) *int { return &value }
+
+func transposeChainReach() transposeInput {
+	positions := [][4]float64{{0, 0, 20, 20}, {1, 1, 5, 5}, {100, 0, 5, 5}}
+	edges := [][2]int{{1, 2}}
+	previous := 0
+	for i := 0; i < 130; i++ {
+		positions = append(positions, [4]float64{float64(i * 10), 50, 5, 5})
+		edges = append(edges, [2]int{previous, i + 3})
+		previous = i + 3
+	}
+	input := transposeNodes(edges, positions...)
+	input.Pivot = 1
+	input.Graph.Nodes[1].Parent = transposeInt(0)
+	for i := 3; i < len(input.Graph.Nodes); i++ {
+		id := int64(i + 7)
+		input.Graph.Nodes[i].ID = &id
+	}
+	return input
+}
+
+func observeTransposeFixture(t *testing.T, name string, input transposeInput) {
+	t.Helper()
+	g := layoutgraph.NewGraph()
+	g.CellSize = input.CellSize
+	nodes := make([]*layoutgraph.Node, len(input.Graph.Nodes))
+	slots := make(map[*layoutgraph.Node]int, len(nodes))
+	for i, body := range input.Graph.Nodes {
+		id := int64(i + 1)
+		if body.ID != nil {
+			id = *body.ID
+		}
+		n := layoutgraph.NewNode(layoutgraph.EntityID(id), body.Size[0], body.Size[1])
+		n.TopLeft = body.Position.Copy()
+		if body.Fixed != nil {
+			n.FixedTopLeft = body.Fixed.Copy()
+		}
+		nodes[i] = n
+		slots[n] = i
+	}
+	for _, i := range input.Graph.Master.Nodes {
+		body := input.Graph.Nodes[i]
+		var container *layoutgraph.Node
+		if body.Parent != nil {
+			container = nodes[*body.Parent]
+			container.SetContainer(true)
+		}
+		g.AddNewNodeToContainer(container, nodes[i])
+	}
+	for _, edge := range input.Graph.Edges {
+		g.Connect(nodes[edge.Endpoints[0]], nodes[edge.Endpoints[1]])
+	}
+	if input.Hierarchy != nil {
+		nodes[*input.Hierarchy].Hierarchy = &layoutgraph.Hierarchy{}
+	}
+	if input.Sentinel != nil {
+		g.Trees[nodes[*input.Sentinel]] = nil
+	}
+	if input.TreeMember != nil {
+		g.NodeToTree = map[*layoutgraph.Node]*layoutgraph.Tree{nodes[*input.TreeMember]: nil}
+	}
+	var abductions []*layoutgraph.EdgeAbduction
+	if input.Abductions != nil {
+		abductions = make([]*layoutgraph.EdgeAbduction, 0, len(*input.Abductions))
+		for _, endpoints := range *input.Abductions {
+			node := func(index int) *layoutgraph.Node {
+				if endpoints[index] == nil {
+					return nil
+				}
+				return nodes[*endpoints[index]]
+			}
+			abductions = append(abductions, &layoutgraph.EdgeAbduction{
+				OriginallyFrom: node(0), OriginallyTo: node(1),
+				CurrentFrom: node(2), CurrentTo: node(3),
+			})
+		}
+	}
+	result := transposeObservation{Status: "ok", Nodes: []int{}}
+	if r := input.Rotate; r != nil {
+		rotateAround(nodes[r.Node], g, nodes[r.Anchor], r.Turns, r.Snap)
+	} else {
+		ctx := transposePoll{context.Background(), &result.Polls, input.CancelAt}
+		guard, err := limits.NewWorkGuard(ctx, "SourceTransposeWitness", limits.MaxTransactionWorkUnits)
+		if err == nil {
+			source := layoutgraph.ContextWithTransactionWorkGuard(ctx, guard)
+			source = context.WithValue(source, sourceTransposeKey{}, &sourceTransposeObserver{&result, slots})
+			_, err = transpose(source, g, nodes[input.Pivot], abductions)
+		}
+		switch {
+		case errors.Is(err, context.Canceled):
+			result.Status = "cancelled"
+		case err == nil || errors.Is(err, transposePlanObserved):
+		default:
+			t.Fatal(err)
+		}
+	}
+	for _, n := range nodes {
+		if n.TopLeft == nil {
+			result.Positions = append(result.Positions, nil)
+			continue
+		}
+		result.Positions = append(result.Positions, &[2]string{
+			fmt.Sprintf("%016x", math.Float64bits(n.TopLeft.X)),
+			fmt.Sprintf("%016x", math.Float64bits(n.TopLeft.Y)),
+		})
+	}
+	data, err := json.Marshal(struct {
+		Name     string               `json:"name"`
+		Input    transposeInput       `json:"input"`
+		Expected transposeObservation `json:"expected"`
+	}{name, input, result})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_TRANSPOSE_PLAN " + string(data))
+}
+
+func TestPilotSourceTransposePlan(t *testing.T) {
+	a := [4]float64{0, 0, 10, 10}
+	b := [4]float64{30, 0, 10, 10}
+	c := [4]float64{0, 30, 10, 10}
+	d := [4]float64{30, 30, 10, 10}
+	observe := func(name string, input transposeInput) { observeTransposeFixture(t, name, input) }
+	observe("second-neighbor-diagonal", transposeNodes([][2]int{{0, 1}, {0, 2}, {1, 3}}, a, b, d, c))
+	observe("alternative-path", transposeNodes([][2]int{{0, 1}, {0, 2}, {1, 2}}, a, b, c))
+	observe("authored-incidence-tie", transposeNodes([][2]int{{0, 1}, {0, 2}}, a, b, c))
+	observe("opposite-incidence-order", transposeNodes([][2]int{{0, 2}, {0, 1}}, a, b, c))
+	observe("fewer-nodes-rotate", transposeNodes([][2]int{{0, 1}, {0, 2}, {2, 3}}, a, b, c, d))
+	for _, scoped := range []bool{false, true} {
+		for _, fixed := range []bool{false, true} {
+			for _, neighbors := range []int{1, 2} {
+				input := transposeNodes([][2]int{{1, 2}, {1, 3}}[:neighbors], [4]float64{-10, -10, 30, 30}, a, b, c)
+				input.Pivot = 1
+				input.Graph.Nodes[1].Parent = transposeInt(0)
+				if scoped {
+					abductions := [][4]*int{}
+					input.Abductions = &abductions
+				}
+				if fixed {
+					input.Graph.Nodes[0].Fixed = geo.NewPoint(-9, -9)
+				}
+				observe(fmt.Sprintf("container-scoped-%t-fixed-%t-neighbors-%d", scoped, fixed, neighbors), input)
+			}
+		}
+	}
+	input := transposeNodes([][2]int{{0, 1}}, a, b)
+	observe("individual-branch", input)
+	input.Hierarchy = transposeInt(0)
+	observe("hierarchy-skipped", input)
+	input.Hierarchy = nil
+	input.Sentinel = transposeInt(0)
+	observe("tree-sentinel-skipped", input)
+	input.Sentinel = nil
+	input.TreeMember = transposeInt(0)
+	observe("tree-member-skipped", input)
+	input.TreeMember = nil
+	for endpoint := range 4 {
+		abductions := [][4]*int{{}}
+		abductions[0][endpoint] = transposeInt(0)
+		input.Abductions = &abductions
+		observe(fmt.Sprintf("abducted-endpoint-%d", endpoint), input)
+	}
+	chain := transposeChainReach()
+	observe("long-branch", chain)
+	for at := 1; at <= 10; at++ {
+		chain.CancelAt = transposeInt(at)
+		observe(fmt.Sprintf("long-branch-poll-%d", at), chain)
+	}
+	for _, cell := range []float64{7, 10, 10.5} {
+		for _, snap := range []bool{false, true} {
+			for turns := 0; turns <= 3; turns++ {
+				input := transposeNodes(nil, [4]float64{-3.2, 2.6, 10.8, 2.2}, [4]float64{3.15, 10.45, 4.3, 7.7}, [4]float64{1.0, 3.75, 3, 5})
+				input.Graph.Nodes[2].Parent = transposeInt(0)
+				input.CellSize = cell
+				input.Rotate = &transposeInputRotation{Node: 0, Anchor: 1, Turns: turns, Snap: snap}
+				observe(fmt.Sprintf("quarter-turns-%d-cell-%g-snap-%t", turns, cell, snap), input)
+			}
+		}
+	}
+}

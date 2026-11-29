@@ -26,8 +26,8 @@ pub use crate::layout_graph::source_views::{
 };
 
 pub use crate::layout_graph::source_views::{
-    ClusterFlipScenario, ClusterFlipStageScenario, cluster_flip_checkpoints,
-    cluster_flip_stage_checkpoints,
+    ClusterFlipScenario, ClusterFlipStageScenario, TransposeScenario, cluster_flip_checkpoints,
+    cluster_flip_stage_checkpoints, transpose_checkpoints,
 };
 
 pub mod child_order;

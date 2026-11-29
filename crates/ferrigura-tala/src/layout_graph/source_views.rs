@@ -61,7 +61,9 @@ mod scope_order;
 mod scoring;
 pub(crate) use scoring::SourceEdgeLengthOptions;
 mod split;
+mod transpose;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
+pub use transpose::proof::{TransposeScenario, transpose_checkpoints};
 
 #[cfg(test)]
 mod tests;
