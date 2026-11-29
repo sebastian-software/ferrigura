@@ -78,6 +78,7 @@ mod ancestry;
 mod balance_symmetry;
 pub use balance_symmetry::{BalanceSymmetryScenario, balance_symmetry_checkpoints};
 mod reachability;
+pub(crate) mod route_stage;
 mod scope_order;
 mod scoring;
 pub(crate) use scoring::{SourceEdgeLengthOptions, SourceSymmetryWorkspace};
