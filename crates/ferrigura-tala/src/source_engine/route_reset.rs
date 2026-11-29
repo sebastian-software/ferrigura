@@ -24,9 +24,7 @@ pub(super) fn reset(arena: &mut GraphArena, view: ViewId) {
         }
         edge.is_curve = false;
     }
-    let view = arena.view_mut(view);
-    view.routing_costs = Default::default();
-    view.edge_length_cache.clear();
+    arena.view_mut(view).reset_placement_costs();
 }
 
 #[cfg(test)]

@@ -141,7 +141,12 @@ fn source_sizeless_scores_match_pinned_scores_cache_and_cancellation() {
         );
         if key != 0 {
             assert_eq!(
-                arena.view(root).edge_length_cache[&key].to_bits(),
+                arena
+                    .view(root)
+                    .edge_length_cache
+                    .get(&key)
+                    .unwrap()
+                    .to_bits(),
                 actual.to_bits()
             );
         }

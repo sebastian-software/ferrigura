@@ -366,11 +366,7 @@ fn check(name: &str) -> i64 {
         "{name}"
     );
     assert_eq!(
-        header
-            .edge_length_cache
-            .get(&SENTINEL)
-            .copied()
-            .unwrap_or_default(),
+        header.edge_length_cache.get(&SENTINEL).unwrap_or_default(),
         expected.sentinel,
         "{name}"
     );

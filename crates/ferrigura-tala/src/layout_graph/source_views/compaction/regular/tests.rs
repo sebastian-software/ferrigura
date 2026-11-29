@@ -150,7 +150,7 @@ fn source_compaction_work_boundary_restores_accepted_moves_and_keeps_memo() {
     assert_eq!(limited.view(view).routing_costs, costs);
     let memo = &limited.view(view).edge_length_cache;
     assert_eq!(memo.len(), 1);
-    assert_eq!(memo.get(&MEMO_KEY), Some(&MEMO_COST));
+    assert_eq!(memo.get(&MEMO_KEY), Some(MEMO_COST));
 }
 
 #[test]
@@ -192,5 +192,5 @@ fn source_compaction_move_panic_restores_geometry_costs_and_memo() {
     assert_eq!(arena.view(view).routing_costs, costs);
     let memo = &arena.view(view).edge_length_cache;
     assert_eq!(memo.len(), 1);
-    assert_eq!(memo.get(&MEMO_KEY), Some(&MEMO_COST));
+    assert_eq!(memo.get(&MEMO_KEY), Some(MEMO_COST));
 }

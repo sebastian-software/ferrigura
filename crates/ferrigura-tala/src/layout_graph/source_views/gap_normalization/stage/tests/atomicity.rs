@@ -59,7 +59,10 @@ fn restores(arena: &GraphArena, before: &GapGeometryImage, memo_count: usize) {
     assert_eq!(graph.edge_length_cache.len(), memo_count);
     for index in 0..memo_count {
         assert_eq!(
-            graph.edge_length_cache[&(SENTINEL + index as u64)],
+            graph
+                .edge_length_cache
+                .get(&(SENTINEL + index as u64))
+                .unwrap(),
             17.0 + index as f64
         );
     }

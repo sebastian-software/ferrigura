@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/optimization_guard.go.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-use super::{ClusterId, GraphArena, HerdAssignment, HerdId, RoutingCosts, ViewId};
+use super::{ClusterId, GraphArena, HerdAssignment, HerdId, PlacementCostSnapshot, ViewId};
 use crate::layout_graph::{MAX_NODES, leaf_clusters::Arrangement};
 use crate::limits::{OptimizationError, OptimizationWorkGuard};
 use crate::{Error, Point};
@@ -25,11 +25,6 @@ struct ClusterMutation {
     padding: f64,
 }
 
-struct SavedCosts {
-    routing: RoutingCosts,
-    edge_lengths: HashMap<u64, f64>,
-}
-
 /// One reusable checkpoint for a source optimizer pass. The work guard and
 /// random stream belong to the caller and deliberately outlive rollback.
 #[derive(Default)]
@@ -38,7 +33,7 @@ pub(crate) struct OptimizerMutationSnapshot {
     nodes: Vec<NodeMutation>,
     clusters: Vec<ClusterMutation>,
     herds: Vec<(HerdId, HerdAssignment)>,
-    costs: Option<SavedCosts>,
+    costs: Option<PlacementCostSnapshot>,
     seen_nodes: HashSet<usize>,
     seen_clusters: HashSet<ClusterId>,
     seen_herds: HashSet<HerdId>,
@@ -53,22 +48,20 @@ impl OptimizerMutationSnapshot {
     ) -> Result<(), Error> {
         self.release();
         let graph = arena.view(view);
+        let cache_entries = graph.edge_length_cache.len();
         if graph.nodes.len() > MAX_NODES
             || arena.containers(view).len() > MAX_NODES + 1
             || arena.clusters(view).len() > MAX_NODES
             || arena.sequences(view).len() > MAX_NODES
-            || graph.edge_length_cache.len() > super::preflight::REFERENCE_LIMIT
+            || cache_entries > super::preflight::REFERENCE_LIMIT
         {
             return Err(Error::WorkLimit);
         }
 
-        for _ in 0..graph.edge_length_cache.len() {
+        for _ in 0..cache_entries {
             step(work)?;
         }
-        let costs = SavedCosts {
-            routing: graph.routing_costs,
-            edge_lengths: graph.edge_length_cache.clone(),
-        };
+        let costs = graph.snapshot_placement_costs();
         work.finish()
             .map_err(OptimizationError::into_layout_error)?;
         self.costs = Some(costs);
@@ -178,12 +171,7 @@ impl OptimizerMutationSnapshot {
             arena.herd_records[id.0] = saved.clone();
         }
         let costs = self.costs.as_ref().expect("committed snapshot");
-        let graph = arena.view_mut(view);
-        graph.routing_costs = costs.routing;
-        graph.edge_length_cache.clear();
-        graph
-            .edge_length_cache
-            .extend(costs.edge_lengths.iter().map(|(&key, &value)| (key, value)));
+        costs.restore(arena.view_mut(view));
     }
 
     pub(super) fn release(&mut self) {

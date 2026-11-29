@@ -160,7 +160,7 @@ fn run(input: SourceSizelessPassInput) -> Result<Receipt, Error> {
         backing,
         occupied,
         occupied_count: optimizer.occupied.len(),
-        cache_preserved: arena.view(view).edge_length_cache.get(&42) == Some(&3.5),
+        cache_preserved: arena.view(view).edge_length_cache.get(&42) == Some(3.5),
         next_random: rng.int63().to_string(),
         #[cfg(test)]
         trial_changed: optimizer.trial_changed,

@@ -1314,6 +1314,15 @@
   "internal/layoutgraph/overlap_scratch_test.go#TestOverlapExceptionScratchDoesNotLeakAcrossCalls": [
     "layout_graph::source_views::overlap::tests::repeated_overlap_exceptions_begin_empty_after_success_and_failed_charge"
   ],
+  "internal/layoutgraph/placement_cost_test.go#TestPlacementCostSnapshotRestoresCacheIdentity": [
+    "layout_graph::source_views::cost_cache::tests::source_placement_cost_snapshot_reattaches_the_original_cache"
+  ],
+  "internal/layoutgraph/placement_cost_test.go#TestPublishDeserializedGraphReplacesPlacementCache": [
+    "layout_graph::source_views::cost_cache::tests::source_graph_json_publication_installs_an_enabled_independent_cache"
+  ],
+  "internal/layoutgraph/placement_cost_test.go#TestResetPlacementCostsPreservesCacheModeAndIdentity": [
+    "layout_graph::source_views::cost_cache::tests::source_reset_retains_enabled_cache_and_preserves_disabled_mode"
+  ],
   "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryCancellationIsObservedInsideParentWalk": [
     "layout_graph::ancestry::tests::ancestry_walk_observes_cancellation_inside_parent_hops"
   ],

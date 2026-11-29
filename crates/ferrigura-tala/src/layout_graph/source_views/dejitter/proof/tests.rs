@@ -105,7 +105,7 @@ fn source_dejitter_panic_restores_stage_and_resumes_the_original_payload() {
     assert_eq!(arena.edge_routes[&0].capacity(), capacity);
     assert_eq!(arena.view(view).routing_costs, initial_costs);
     assert_eq!(
-        arena.view(view).edge_length_cache,
+        arena.view(view).edge_length_cache.contents(),
         HashMap::from([(MEMO_KEY, 11.0)])
     );
     assert_eq!(backings(&arena), baseline);

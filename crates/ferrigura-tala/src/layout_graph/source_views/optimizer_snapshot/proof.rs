@@ -56,7 +56,7 @@ fn run(case: Case) -> Result<Receipt, Error> {
         .edge_length_cache
         .extend((0..entries).map(|index| (index, index as f64)));
     let original_costs = input.routing_costs;
-    let cache = input.edge_length_cache.clone();
+    let cache = input.edge_length_cache.contents();
     let polls = Cell::new(0);
     let poll = || {
         polls.set(polls.get() + 1);
@@ -83,13 +83,15 @@ fn run(case: Case) -> Result<Receipt, Error> {
         polls: polls.get(),
         used: work.used(),
         cache_entries: graph.edge_length_cache.len(),
-        cost_preserved: graph.routing_costs == original_costs && graph.edge_length_cache == cache,
+        cost_preserved: graph.routing_costs == original_costs
+            && graph.edge_length_cache.contents() == cache,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     fn assert_receipt(case: Case, expected: (&str, usize, u64, usize)) {
         let receipt = run(case).unwrap();
@@ -189,7 +191,7 @@ mod tests {
                 }
                 graph.view_mut(view).edge_length_cache.insert(42, -10.0);
                 scratch.restore(&mut graph);
-                assert_eq!(graph.view(view).edge_length_cache[&42], cost);
+                assert_eq!(graph.view(view).edge_length_cache.get(&42).unwrap(), cost);
                 assert_eq!(scratch.nodes.len(), count + 1);
                 for node in &scratch.nodes {
                     assert_eq!(
@@ -281,7 +283,7 @@ mod tests {
         assert_eq!(graph.cluster_records[0].padding, 12.0);
         assert_eq!(graph.herd_records[0].value, 24.0);
         assert_eq!(
-            graph.view(view).edge_length_cache,
+            graph.view(view).edge_length_cache.contents(),
             HashMap::from([(1, 2.0), (2, 3.0)])
         );
     }

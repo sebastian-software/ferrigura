@@ -89,7 +89,7 @@ fn run_all_stages_resets_route_derived_state_before_first_stage() {
     assert_eq!(view.routing_costs, RoutingCosts::default());
     assert!(view.edge_length_cache.is_empty());
     view.edge_length_cache.insert(127, 131.0);
-    assert_eq!(view.edge_length_cache.get(&127), Some(&131.0));
+    assert_eq!(view.edge_length_cache.get(&127), Some(131.0));
 }
 
 #[test]

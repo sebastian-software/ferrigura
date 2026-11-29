@@ -225,7 +225,7 @@ fn observe(scenario: SourceGapScenario) -> Result<GapOutcome, Error> {
         raw_costs: [costs.crossing, costs.turn, costs.non_center_port].map(bits),
         cell: bits(graph.cell_size),
         memo_entries: graph.edge_length_cache.len(),
-        initial_memo: graph.edge_length_cache.get(&MEMO_KEY).copied().map(bits),
+        initial_memo: graph.edge_length_cache.get(&MEMO_KEY).map(bits),
         order: graph
             .nodes
             .iter()

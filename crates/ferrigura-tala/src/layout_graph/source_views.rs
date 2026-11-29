@@ -144,7 +144,10 @@ mod reachability;
 mod root_polish;
 pub(crate) mod route_stage;
 pub(crate) use root_polish::SourcePolishAuthored;
+mod cost_cache;
 mod scope_order;
+use cost_cache::EdgeLengthCache;
+pub(crate) use cost_cache::PlacementCostSnapshot;
 mod scoring;
 pub(crate) use scoring::{
     SourceEdgeLengthOptions, SourceSymmetryWorkspace, source_table_port_distance,
@@ -246,7 +249,7 @@ pub(crate) struct GraphView {
     pub(crate) cell_size: f64,
     pub(crate) is_root_hierarchy: bool,
     pub(crate) routing_costs: RoutingCosts,
-    pub(crate) edge_length_cache: HashMap<u64, f64>,
+    pub(crate) edge_length_cache: EdgeLengthCache,
     entities: GraphEntities,
 }
 

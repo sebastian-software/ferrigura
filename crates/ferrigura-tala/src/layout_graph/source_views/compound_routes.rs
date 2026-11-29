@@ -113,9 +113,7 @@ impl GraphArena {
                 state.percentage = original_label.percentage;
             }
         }
-        let view = after.view_mut(root);
-        view.edge_length_cache.clear();
-        view.routing_costs = Default::default();
+        after.view_mut(root).reset_placement_costs();
         after.source_place_labels(root, cancellation)?;
         after.source_normalize(root)?;
         work.finish().map_err(WorkError::into_layout_error)

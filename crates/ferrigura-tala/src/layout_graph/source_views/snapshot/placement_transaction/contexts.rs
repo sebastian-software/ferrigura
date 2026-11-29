@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/transaction.go.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::{
@@ -9,7 +8,9 @@ use super::{
     PlacementTransactionOptions, PositionedRouteValues, ViewId, WorkGuard, finish, step,
 };
 use crate::Error;
-use crate::layout_graph::source_views::{RoutingCosts, preflight::REFERENCE_LIMIT};
+use crate::layout_graph::source_views::{
+    PlacementCostSnapshot, RoutingCosts, preflight::REFERENCE_LIMIT,
+};
 
 /// A pinned geometry rollback point and the original overlap exceptions.
 pub(crate) struct PlacementGeometryContext {
@@ -69,7 +70,7 @@ impl PlacementGeometryContext {
 pub(crate) struct PlacementCostRollback {
     view: ViewId,
     before: RoutingCosts,
-    captured: Option<(RoutingCosts, HashMap<u64, f64>)>,
+    captured: Option<PlacementCostSnapshot>,
 }
 
 impl PlacementCostRollback {
@@ -98,7 +99,7 @@ impl PlacementCostRollback {
         for _ in 0..entries {
             step(work)?;
         }
-        let saved = (graph.routing_costs, graph.edge_length_cache.clone());
+        let saved = graph.snapshot_placement_costs();
         finish(work)?;
         self.captured = Some(saved);
         Ok(())
@@ -106,9 +107,8 @@ impl PlacementCostRollback {
 
     pub(crate) fn restore(self, arena: &mut GraphArena) {
         let graph = arena.view_mut(self.view);
-        if let Some((routing_costs, memo)) = self.captured {
-            graph.routing_costs = routing_costs;
-            graph.edge_length_cache = memo;
+        if let Some(snapshot) = self.captured {
+            snapshot.restore(graph);
         } else {
             graph.routing_costs = self.before;
         }
@@ -118,6 +118,7 @@ impl PlacementCostRollback {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::collections::HashMap;
 
     use super::*;
     use crate::Point;
@@ -181,7 +182,7 @@ mod tests {
         journal.restore(&mut arena);
         assert_eq!(arena.view(view).routing_costs.turn, 22.0);
         assert_eq!(
-            arena.view(view).edge_length_cache,
+            arena.view(view).edge_length_cache.contents(),
             HashMap::from([(3, 8.0), (6, 9.0)])
         );
 
@@ -192,6 +193,6 @@ mod tests {
         arena.view_mut(view).edge_length_cache.insert(17, 15.0);
         journal.restore(&mut arena);
         assert_eq!(arena.view(view).routing_costs.turn, 22.0);
-        assert_eq!(arena.view(view).edge_length_cache.get(&17), Some(&15.0));
+        assert_eq!(arena.view(view).edge_length_cache.get(&17), Some(15.0));
     }
 }

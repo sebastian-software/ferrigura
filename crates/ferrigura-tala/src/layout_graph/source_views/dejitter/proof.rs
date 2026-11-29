@@ -225,7 +225,7 @@ fn observe(scenario: SourceDejitterScenario) -> Result<Outcome, Error> {
             .collect(),
         costs: [raw.crossing, raw.turn, raw.non_center_port].map(bits),
         cell: bits(graph.cell_size),
-        memo: graph.edge_length_cache.get(&MEMO_KEY).copied().map(bits),
+        memo: graph.edge_length_cache.get(&MEMO_KEY).map(bits),
         memo_len: graph.edge_length_cache.len(),
     })
 }

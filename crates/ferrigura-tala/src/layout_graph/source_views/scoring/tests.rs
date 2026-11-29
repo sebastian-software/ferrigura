@@ -311,7 +311,12 @@ fn source_positioned_graph_edge_cost_matches_go_cold_cached_and_signal() {
         );
         if key != 0 {
             assert_eq!(
-                arena.view(root).edge_length_cache[&key].to_bits(),
+                arena
+                    .view(root)
+                    .edge_length_cache
+                    .get(&key)
+                    .unwrap()
+                    .to_bits(),
                 expected,
                 "{case}"
             );

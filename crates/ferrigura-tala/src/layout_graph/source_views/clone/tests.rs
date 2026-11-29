@@ -31,7 +31,7 @@ fn clone_preserves_routing_costs_and_resets_derived_state() {
     assert_eq!(cloned.node_state[0].margin, [0.0; 4]);
     assert_eq!(cloned.node_state[0].padding, [0.0; 4]);
     cloned.view_mut(root).edge_length_cache.insert(1, 2.0);
-    assert!(!original.view(root).edge_length_cache.contains_key(&1));
+    assert!(original.view(root).edge_length_cache.get(&1).is_none());
 }
 
 #[test]

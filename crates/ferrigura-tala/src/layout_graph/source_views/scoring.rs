@@ -173,7 +173,7 @@ impl GraphArena {
         let poll = ScoringPoll::new(cancellation)?;
         let key = self.source_edge_length_state(view, options);
         if key != 0
-            && let Some(&value) = self.view(view).edge_length_cache.get(&key)
+            && let Some(value) = self.view(view).edge_length_cache.get(&key)
         {
             return Ok(value);
         }

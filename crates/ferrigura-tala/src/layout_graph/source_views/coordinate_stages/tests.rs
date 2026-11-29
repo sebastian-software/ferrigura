@@ -35,7 +35,7 @@ fn source_rescale_updates_the_cell_and_all_active_positions_only() {
     assert_eq!(arena.view(view).cell_size, 81.0);
     assert_eq!(arena.view(view).nodes, [0, 1]);
     assert_eq!(arena.view(view).edges, [0]);
-    assert_eq!(arena.view(view).edge_length_cache.get(&11), Some(&37.0));
+    assert_eq!(arena.view(view).edge_length_cache.get(&11), Some(37.0));
     let [first, second, inactive] = &arena.node_state[..] else {
         panic!("expected three source records");
     };

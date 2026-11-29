@@ -132,7 +132,7 @@ fn pass(
         })
         .collect();
     let costs = arena.view(view).routing_costs;
-    let memo = arena.view(view).edge_length_cache.clone();
+    let memo = arena.view(view).edge_length_cache.contents();
     let polls = Cell::new(0);
     let poll = || {
         polls.set(polls.get() + 1);
@@ -204,7 +204,7 @@ fn pass(
                 )
         );
         assert_eq!(arena.view(view).routing_costs, costs);
-        assert_eq!(arena.view(view).edge_length_cache, memo);
+        assert_eq!(arena.view(view).edge_length_cache.contents(), memo);
     }
     let (cache_key, cache_value) = cache_entry(input.warm);
     Ok(PassReceipt {
@@ -215,7 +215,7 @@ fn pass(
         changed,
         points,
         backing,
-        cache_preserved: arena.view(view).edge_length_cache.get(&cache_key) == Some(&cache_value),
+        cache_preserved: arena.view(view).edge_length_cache.get(&cache_key) == Some(cache_value),
         #[cfg(test)]
         trial_changed: optimizer.movement.trial_changed,
     })

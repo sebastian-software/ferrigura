@@ -119,7 +119,7 @@ fn source_completed_routing_preserves_routes_captions_curves_and_costs() {
     }
     assert_eq!(graph.view(root).routing_costs, costs);
     assert_eq!(graph.view(root).edge_length_cache.len(), 1);
-    assert_eq!(graph.view(root).edge_length_cache.get(&19), Some(&23.0));
+    assert_eq!(graph.view(root).edge_length_cache.get(&19), Some(23.0));
 }
 
 #[test]
