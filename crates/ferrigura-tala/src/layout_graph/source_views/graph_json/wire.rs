@@ -202,54 +202,54 @@ pub(super) struct StepPaint {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-pub(super) struct Scalar {
+pub(in crate::layout_graph) struct Scalar {
     #[serde(alias = "Value")]
-    pub(super) value: String,
+    pub(in crate::layout_graph) value: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
-pub(super) struct Style {
+pub(in crate::layout_graph) struct Style {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) opacity: Option<Scalar>,
+    pub(in crate::layout_graph) opacity: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) stroke: Option<Scalar>,
+    pub(in crate::layout_graph) stroke: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) fill: Option<Scalar>,
+    pub(in crate::layout_graph) fill: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) fill_pattern: Option<Scalar>,
+    pub(in crate::layout_graph) fill_pattern: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) stroke_width: Option<Scalar>,
+    pub(in crate::layout_graph) stroke_width: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) stroke_dash: Option<Scalar>,
+    pub(in crate::layout_graph) stroke_dash: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) border_radius: Option<Scalar>,
+    pub(in crate::layout_graph) border_radius: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) shadow: Option<Scalar>,
+    pub(in crate::layout_graph) shadow: Option<Scalar>,
     #[serde(rename = "3d", skip_serializing_if = "Option::is_none")]
-    pub(super) three_dee: Option<Scalar>,
+    pub(in crate::layout_graph) three_dee: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) multiple: Option<Scalar>,
+    pub(in crate::layout_graph) multiple: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) font: Option<Scalar>,
+    pub(in crate::layout_graph) font: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) font_size: Option<Scalar>,
+    pub(in crate::layout_graph) font_size: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) font_color: Option<Scalar>,
+    pub(in crate::layout_graph) font_color: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) animated: Option<Scalar>,
+    pub(in crate::layout_graph) animated: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) bold: Option<Scalar>,
+    pub(in crate::layout_graph) bold: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) italic: Option<Scalar>,
+    pub(in crate::layout_graph) italic: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) underline: Option<Scalar>,
+    pub(in crate::layout_graph) underline: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) filled: Option<Scalar>,
+    pub(in crate::layout_graph) filled: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) double_border: Option<Scalar>,
+    pub(in crate::layout_graph) double_border: Option<Scalar>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) text_transform: Option<Scalar>,
+    pub(in crate::layout_graph) text_transform: Option<Scalar>,
 }
 
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]

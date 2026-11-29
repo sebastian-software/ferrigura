@@ -119,15 +119,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
         let slot = self.arena.ordered_graph.nodes.len();
         let owner = owned.then(|| self.arena.root());
         let kind = D2ShapeKind::from_type_name(&node.shape_type);
-        let shape = match kind {
-            Some(D2ShapeKind::Diamond) => Shape::Diamond,
-            Some(D2ShapeKind::Circle) => Shape::Circle,
-            Some(D2ShapeKind::Oval) => Shape::Oval,
-            Some(D2ShapeKind::Cylinder) => Shape::Cylinder,
-            Some(D2ShapeKind::Hexagon) => Shape::Hexagon,
-            Some(D2ShapeKind::Table) => Shape::Table,
-            _ => Shape::Square,
-        };
+        let shape = Shape::from(kind.unwrap_or(D2ShapeKind::Square));
         let label = self.label(node.label.as_ref())?;
         let icon = if let Some(icon) = &node.icon {
             self.work.step()?;

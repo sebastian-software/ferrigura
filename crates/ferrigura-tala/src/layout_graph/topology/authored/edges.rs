@@ -15,13 +15,16 @@ use crate::{
     layout_graph::{
         Label, MAX_EDGES, allocate_ids, edge_key, fnv32,
         source_views::{
-            EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, GraphArena,
-            source_anchor_position, source_edge_anchor,
+            EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, GraphArena, SequenceEdgeFacts,
+            SourceEdgeStyle, source_anchor_position, source_edge_anchor,
         },
     },
     limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS},
     route_output::Anchor,
 };
+
+#[cfg(test)]
+mod transaction_tests;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,6 +57,8 @@ pub(crate) struct AuthoredEdge {
     has_tooltip: bool,
     #[serde(default)]
     has_link: bool,
+    #[serde(default)]
+    has_classes: bool,
     #[serde(default)]
     z_index: i64,
 }
@@ -269,7 +274,9 @@ impl BoundEdge<'_> {
         record.from = from;
         record.to = to;
         record.reversed_for_layout = input.reversed();
-        [record.min_width, record.min_height] = minimum;
+        record.border_radius = input.style.border_radius().map(str::to_owned);
+        let zero_opacity = input.style.has_zero_opacity();
+        [record.min_width, record.min_height] = if zero_opacity { [0.0; 2] } else { minimum };
         record.label = (!input.label.is_empty()).then(|| Label {
             text: input.label.clone(),
             width: text_size(input.label_size[0]),
@@ -285,6 +292,9 @@ impl BoundEdge<'_> {
         }
         record.source_arrow = arrows[0] != "none";
         record.target_arrow = arrows[1] != "none";
+        let nonstandard_arrowhead = arrows
+            .iter()
+            .any(|head| !matches!(head.as_str(), "" | "none" | "triangle"));
         arena.edge_arrowheads.insert(slot, arrows);
 
         let labels = heads.map(|head| head.filter(|head| !head.label.is_empty()));
@@ -304,6 +314,24 @@ impl BoundEdge<'_> {
                 ..EdgeRouteMetadata::default()
             },
         );
+        let style = input.style.to_source_edge_style();
+        arena.sequence_edge_facts.insert(
+            slot,
+            SequenceEdgeFacts {
+                keep_explicit: input.has_icon
+                    || input.has_tooltip
+                    || input.has_link
+                    || input.has_classes
+                    || input.heads.iter().any(Option::is_some)
+                    || input.z_index != 0,
+                invisible: zero_opacity || input.style.has_transparent_stroke(),
+                table_column: columns.iter().any(Option::is_some),
+                arrow_captioned: labels.iter().any(Option::is_some),
+                styled: style != SourceEdgeStyle::default(),
+                nonstandard_arrowhead,
+            },
+        );
+        arena.set_source_edge_style(slot, style);
         if columns.iter().any(Option::is_some) {
             arena.edge_columns.insert(slot, columns);
         }

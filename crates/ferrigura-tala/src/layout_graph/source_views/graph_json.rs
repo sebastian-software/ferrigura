@@ -16,6 +16,7 @@ mod preflight;
 pub(super) mod proof;
 mod wire;
 pub(in crate::layout_graph) use wire::{
+    Scalar as SourceStyleScalar, Style as SourceEdgeStyle,
     anchor_position as source_anchor_position, edge_anchor as source_edge_anchor,
 };
 
@@ -44,6 +45,34 @@ struct EdgeMetadata {
     unsupported_label_position: i8,
     raw_columns: [Option<i64>; 2],
     null_route_points: HashSet<usize>,
+}
+
+impl GraphArena {
+    pub(in crate::layout_graph) fn set_source_edge_style(
+        &mut self,
+        slot: usize,
+        style: SourceEdgeStyle,
+    ) {
+        if let Some(record) = self.graph_json_metadata.edges.get_mut(&slot) {
+            record.style = style;
+        } else if style != SourceEdgeStyle::default() {
+            self.graph_json_metadata.edges.insert(
+                slot,
+                EdgeMetadata {
+                    style,
+                    ..EdgeMetadata::default()
+                },
+            );
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::layout_graph) fn source_edge_style_mut(
+        &mut self,
+        slot: usize,
+    ) -> &mut SourceEdgeStyle {
+        &mut self.graph_json_metadata.edges.get_mut(&slot).unwrap().style
+    }
 }
 
 impl RecordMetadata {

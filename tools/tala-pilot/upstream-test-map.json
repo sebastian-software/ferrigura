@@ -2645,6 +2645,21 @@
   "transaction_test.go#TestCanceledLayoutLeavesD2GraphUnchanged": [
     "options_tests::cancelled_layout_keeps_the_original_lifeline_endpoint"
   ],
+  "transaction_test.go#TestCloneStyleCoversEveryField": [
+    "layout_graph::topology::authored::edges::transaction_tests::authored_style_clone_covers_every_d2_style_scalar"
+  ],
+  "transaction_test.go#TestTranslateGraphAcceptsOnlyCanonicalLifelineID": [
+    "layout_graph::topology::authored::edges::transaction_tests::authored_translation_accepts_only_the_canonical_unsigned_lifeline_id"
+  ],
+  "transaction_test.go#TestTranslateGraphClonesStyles": [
+    "layout_graph::topology::authored::edges::transaction_tests::authored_translation_owns_the_full_edge_style"
+  ],
+  "transaction_test.go#TestTranslateGraphDoesNotMutateLifelineEndpoint": [
+    "layout_graph::topology::authored::edges::transaction_tests::authored_translation_keeps_the_input_lifeline_endpoint_and_route"
+  ],
+  "transaction_test.go#TestTranslateGraphOwnsD2ShapeConversion": [
+    "layout_graph::topology::authored::edges::transaction_tests::authored_translation_owns_dsl_shape_conversion"
+  ],
   "transaction_test.go#TestEdgePatchDropsOnlyRedundantPolylinePoints": [
     "source_engine::projection::tests::source_edge_patch_drops_only_redundant_polyline_points"
   ],

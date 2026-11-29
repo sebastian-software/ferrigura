@@ -9,7 +9,7 @@ use crate::{
     Point,
     layout_graph::{
         MAX_NODES,
-        source_views::{GraphArena, StepOpacity},
+        source_views::{GraphArena, SourceEdgeStyle, SourceStyleScalar},
     },
     ovg_seed::D2ShapeKind,
 };
@@ -40,6 +40,7 @@ pub(crate) struct AuthoredObjectGeometry {
     layout_font_size: bool,
     #[serde(default)]
     has_class: bool,
+    shape: Option<String>,
     #[serde(default)]
     sql_shape: bool,
     pub(super) sql_columns: Option<usize>,
@@ -48,19 +49,50 @@ pub(crate) struct AuthoredObjectGeometry {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct AuthoredStyle {
-    opacity: Option<StepOpacity>,
+    opacity: Option<AuthoredOpacity>,
+    stroke: Option<String>,
+    fill: Option<String>,
+    fill_pattern: Option<String>,
     stroke_width: Option<String>,
+    stroke_dash: Option<String>,
     border_radius: Option<String>,
+    shadow: Option<String>,
+    #[serde(alias = "3d")]
+    three_dee: Option<String>,
+    multiple: Option<String>,
+    font: Option<String>,
     font_size: Option<String>,
+    font_color: Option<String>,
     animated: Option<String>,
     bold: Option<String>,
-    double_border: Option<String>,
-    filled: Option<String>,
     italic: Option<String>,
-    multiple: Option<String>,
-    shadow: Option<String>,
-    three_dee: Option<String>,
     underline: Option<String>,
+    filled: Option<String>,
+    double_border: Option<String>,
+    text_transform: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum AuthoredOpacity {
+    Scalar(String),
+    Number(f64),
+}
+
+impl AuthoredOpacity {
+    fn value(&self) -> String {
+        match self {
+            Self::Scalar(value) => value.clone(),
+            Self::Number(value) => value.to_string(),
+        }
+    }
+
+    fn parsed(&self) -> Option<f64> {
+        match self {
+            Self::Scalar(value) => value.parse().ok(),
+            Self::Number(value) => Some(*value),
+        }
+    }
 }
 
 impl AuthoredStyle {
@@ -73,11 +105,46 @@ impl AuthoredStyle {
                 .is_none_or(|width| width == "2")
     }
 
+    pub(super) fn to_source_edge_style(&self) -> SourceEdgeStyle {
+        let scalar =
+            |field: &Option<String>| field.clone().map(|value| SourceStyleScalar { value });
+        SourceEdgeStyle {
+            opacity: self.opacity.as_ref().map(|value| SourceStyleScalar {
+                value: value.value(),
+            }),
+            stroke: scalar(&self.stroke),
+            fill: scalar(&self.fill),
+            fill_pattern: scalar(&self.fill_pattern),
+            stroke_width: scalar(&self.stroke_width),
+            stroke_dash: scalar(&self.stroke_dash),
+            border_radius: scalar(&self.border_radius),
+            shadow: scalar(&self.shadow),
+            three_dee: scalar(&self.three_dee),
+            multiple: scalar(&self.multiple),
+            font: scalar(&self.font),
+            font_size: scalar(&self.font_size),
+            font_color: scalar(&self.font_color),
+            animated: scalar(&self.animated),
+            bold: scalar(&self.bold),
+            italic: scalar(&self.italic),
+            underline: scalar(&self.underline),
+            filled: scalar(&self.filled),
+            double_border: scalar(&self.double_border),
+            text_transform: scalar(&self.text_transform),
+        }
+    }
+
+    pub(super) fn border_radius(&self) -> Option<&str> {
+        self.border_radius.as_deref()
+    }
+
     pub(super) fn route_appearance(&self) -> Appearance {
         Appearance {
+            opacity: self.opacity.as_ref().map(AuthoredOpacity::value),
+            stroke: self.stroke.clone(),
             stroke_width: self.stroke_width.clone(),
+            stroke_dash: self.stroke_dash.clone(),
             animated: self.animated.clone(),
-            ..Appearance::default()
         }
     }
 
@@ -87,6 +154,16 @@ impl AuthoredStyle {
             .map(|value| matches!(value, "1" | "t" | "T" | "TRUE" | "true" | "True"))
     }
 
+    pub(super) fn has_zero_opacity(&self) -> bool {
+        self.opacity.as_ref().and_then(AuthoredOpacity::parsed) == Some(0.0)
+    }
+
+    pub(super) fn has_transparent_stroke(&self) -> bool {
+        self.stroke
+            .as_deref()
+            .is_some_and(|value| value.eq_ignore_ascii_case("transparent"))
+    }
+
     pub(super) fn stroke_width(&self) -> Option<i32> {
         self.stroke_width
             .as_ref()
@@ -94,8 +171,10 @@ impl AuthoredStyle {
     }
 
     pub(super) fn validate(&self) -> Result<(), E> {
-        if let Some(opacity) = self.opacity
-            && !matches!(opacity, StepOpacity::Parsed(v) if (0.0..=1.0).contains(&v))
+        if let Some(opacity) = &self.opacity
+            && !opacity
+                .parsed()
+                .is_some_and(|value| (0.0..=1.0).contains(&value))
         {
             return Err(E::InvalidOpacity);
         }
@@ -200,7 +279,7 @@ impl AuthoredObjectGeometry {
             return Err(E::EffectiveFontSizeRange);
         }
         if let Some(count) = self.sql_columns {
-            if !self.sql_shape {
+            if !self.is_sql_table() {
                 return Err(E::SqlPayloadOnNonTable);
             }
             if count > MAX_NODES - *columns {
@@ -209,6 +288,14 @@ impl AuthoredObjectGeometry {
             *columns += count;
         }
         i32::try_from(font_size).map_err(|_| E::EffectiveFontSizeRange)
+    }
+
+    fn is_sql_table(&self) -> bool {
+        self.sql_shape
+            || self
+                .shape
+                .as_deref()
+                .is_some_and(|shape| shape.eq_ignore_ascii_case("sql_table"))
     }
 
     pub(super) fn install(&self, arena: &mut GraphArena, slot: usize, positioned: bool, font: i32) {
@@ -229,10 +316,25 @@ impl AuthoredObjectGeometry {
             None
         };
         state.font_size = (self.style.font_size.is_none() || self.layout_font_size).then_some(font);
-        state.invisible = matches!(self.style.opacity, Some(StepOpacity::Parsed(0.0)));
+        state.invisible = self
+            .style
+            .opacity
+            .as_ref()
+            .and_then(AuthoredOpacity::parsed)
+            == Some(0.0);
         state.table_columns = self.sql_columns.unwrap_or_default();
-        if self.sql_shape {
+        if self.is_sql_table() {
             state.source_shape = Some(D2ShapeKind::Table);
+            state.source_shape_is_unset = false;
+            record.shape = D2ShapeKind::Table.into();
+        } else if let Some(raw) = &self.shape {
+            let normalized = raw.to_lowercase();
+            let kind = D2ShapeKind::from_dsl_name(&normalized);
+            state.source_shape = kind;
+            state.source_shape_is_unset = kind.is_none();
+            state.force_hierarchy = normalized == "hierarchy";
+            state.is_sequence_step = kind == Some(D2ShapeKind::Step);
+            record.shape = kind.unwrap_or(D2ShapeKind::Square).into();
         }
 
         let label = self.label_position;

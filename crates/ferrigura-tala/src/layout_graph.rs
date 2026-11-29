@@ -110,6 +110,22 @@ pub(crate) enum Shape {
     Table,
 }
 
+impl From<crate::ovg_seed::D2ShapeKind> for Shape {
+    fn from(kind: crate::ovg_seed::D2ShapeKind) -> Self {
+        use crate::ovg_seed::D2ShapeKind;
+
+        match kind {
+            D2ShapeKind::Diamond => Self::Diamond,
+            D2ShapeKind::Circle => Self::Circle,
+            D2ShapeKind::Oval => Self::Oval,
+            D2ShapeKind::Cylinder => Self::Cylinder,
+            D2ShapeKind::Hexagon => Self::Hexagon,
+            D2ShapeKind::Table => Self::Table,
+            _ => Self::Square,
+        }
+    }
+}
+
 impl Shape {
     pub(crate) fn parse(node: &Node) -> Result<Self, Error> {
         if node.is_group {

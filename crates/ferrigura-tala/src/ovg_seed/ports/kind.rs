@@ -100,6 +100,23 @@ impl D2ShapeKind {
         matches!(self, Self::RealSquare | Self::Circle)
     }
 
+    pub(crate) fn from_dsl_name(name: &str) -> Option<Self> {
+        match name {
+            "" | "rectangle" | "sequence_diagram" | "hierarchy" => Some(Self::Square),
+            "square" => Some(Self::RealSquare),
+            "stored_data" => Some(Self::StoredData),
+            "c4-person" => Some(Self::C4Person),
+            "sql_table" => Some(Self::Table),
+            _ => KINDS.iter().find_map(|&(kind, type_name)| {
+                (!matches!(
+                    kind,
+                    Self::RealSquare | Self::StoredData | Self::C4Person | Self::Table
+                ) && type_name.eq_ignore_ascii_case(name))
+                .then_some(kind)
+            }),
+        }
+    }
+
     #[must_use]
     pub fn from_type_name(name: &str) -> Option<Self> {
         if name.is_empty() {
