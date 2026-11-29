@@ -67,6 +67,8 @@ pub use snapshot::placement_transaction::{
     stable_transaction_checkpoints,
 };
 pub(crate) use snapshot::{NodeGraphOwnershipSnapshot, SnapshotError, SourcePositionSnapshot};
+mod align;
+pub use align::proof::{SourceAlignScenario, source_align_checkpoints};
 mod ancestry;
 mod reachability;
 mod scope_order;

@@ -40,6 +40,7 @@ engine, copyright 2022 Terrastruct Inc., under the Mozilla Public License
 | `src/layout_graph/source_views/scoring/flow.rs` | `d2layouts/d2talalayout/internal/placementcost/flow_continuity.go` |
 | `src/layout_graph/source_views/scoring/symmetry{.rs,/pairs.rs}` | `d2layouts/d2talalayout/internal/placementcost/{symmetry,obstruction_bounds}.go` |
 | `src/source_engine/{placement_controller.rs,placement_scope.rs,placement_scope/maintenance.rs}` | `d2layouts/d2talalayout/internal/placement/{node_placement,stages}.go` |
+| `src/layout_graph/source_views/align.rs` | `d2layouts/d2talalayout/internal/placement/{alignment,stages,metrics}.go` |
 | `src/layout_graph/source_hierarchy*` | `d2layouts/d2talalayout/internal/hierarchy/{eligibility,discovery,placement,crossing,sifting,brandes_kopf}.go`, `internal/layoutgraph/{graph,node}.go`, `lib/shape` |
 | `src/layout_graph/source_views/ancestry.rs` | `d2layouts/d2talalayout/internal/layoutgraph/{graph,layout}.go` |
 | `src/layout_graph/source_views/cluster_optimization*` | `d2layouts/d2talalayout/internal/placement/{cluster_connections,cluster_optimization}.go`, `internal/grouping/clusters.go`, `internal/layoutgraph/cluster.go` |

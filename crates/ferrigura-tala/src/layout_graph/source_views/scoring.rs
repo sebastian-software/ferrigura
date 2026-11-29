@@ -3,7 +3,9 @@
 
 use super::{GraphArena, SourceEdgeAbduction, ViewId, cluster_optimization::source_mul_add};
 use crate::Point;
-use crate::layout_graph::geometry::{crossings::graph::graph_edge_crossings, go_max, interval_gap};
+use crate::layout_graph::geometry::{
+    crossings::graph::graph_edge_crossings, go_max, go_min, interval_gap,
+};
 use crate::layout_graph::scoring_hash::StateHash;
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 
@@ -19,6 +21,7 @@ pub(crate) use symmetry::SourceSymmetryWorkspace;
 pub use symmetry::proof::{SourceSymmetryScenario, source_symmetry_checkpoints};
 
 const TURN_PENALTY_MULTIPLIER: f64 = 0.125;
+const CENTER_PORT_MULTIPLIER: f64 = 0.042_874_999_999_999_99;
 const CROSSING_COST_WEIGHT: f64 = 0.110_592;
 
 #[derive(Clone, Copy, Default)]
@@ -282,6 +285,68 @@ impl GraphArena {
                 * self.source_max_edge_length(view);
             self.view_mut(view).routing_costs.crossing = cost;
         }
+        cost
+    }
+
+    pub(crate) fn source_container_alignment_cost(
+        &mut self,
+        view: ViewId,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, WorkError> {
+        let poll = ScoringPoll::new(cancellation)?;
+        let count = self.view(view).nodes.len();
+        let mut total = 0.0;
+        for i in 0..count.saturating_sub(1) {
+            poll.at(i)?;
+            let first = self.view(view).nodes[i];
+            if !self.node_state[first].is_container {
+                continue;
+            }
+            for j in i + 1..count {
+                poll.at(j - i - 1)?;
+                let second = self.view(view).nodes[j];
+                if self.node_state[second].is_container
+                    && self.owning_container(first) == self.owning_container(second)
+                {
+                    let a = &self.ordered_graph.nodes[first];
+                    let b = &self.ordered_graph.nodes[second];
+                    if a.width == b.width && a.height == b.height {
+                        let a = self.node_state[first]
+                            .top_left
+                            .expect("positioned source container");
+                        let b = self.node_state[second]
+                            .top_left
+                            .expect("positioned source container");
+                        if a.x != b.x && a.y != b.y {
+                            total += self.source_non_center_port_cost(view);
+                        }
+                    }
+                }
+            }
+        }
+        poll.check()?;
+        Ok(total)
+    }
+
+    fn source_non_center_port_cost(&mut self, view: ViewId) -> f64 {
+        let graph = self.view(view);
+        let mut cost = graph.routing_costs.non_center_port;
+        if cost != 0.0 || graph.edges.is_empty() {
+            return cost;
+        }
+        cost =
+            CENTER_PORT_MULTIPLIER * graph.edges.len() as f64 * self.source_max_edge_length(view);
+        let mut minimum = f64::INFINITY;
+        for &node in &graph.nodes {
+            if !self.node_state[node].is_container {
+                let body = &self.ordered_graph.nodes[node];
+                minimum = go_min(go_min(minimum, body.height), body.width);
+            }
+        }
+        if minimum != f64::INFINITY {
+            cost = go_max(cost, minimum / 3.0);
+        }
+        self.view_mut(view).routing_costs.non_center_port = cost;
         cost
     }
 

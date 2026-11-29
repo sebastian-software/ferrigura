@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type alignedBody struct {
+	x, y, w, h float64
+	parent     int
+	fixed      bool
+	columns    int
+}
+
+type alignedEdge struct {
+	from, to int
+	columns  [2]*int
+	path     []*geo.Point
+}
+
+type alignSequence struct {
+	vessel     int
+	members    []int
+	abductions []alignAbduction
+}
+
+type alignAbduction struct {
+	edge                                             int
+	originalFrom, originalTo, currentFrom, currentTo *int
+}
+
+type alignTree struct {
+	sentinel, root, child   int
+	sentinelEdge, childEdge int
+}
+
+type alignFixture struct {
+	sequence *alignSequence
+	tree     *alignTree
+	nodes    []alignedBody
+	edges    []alignedEdge
+	cell     float64
+}
+
+type alignPoll struct {
+	context.Context
+	count  int
+	cancel int
+}
+
+func (ctx *alignPoll) Err() error {
+	ctx.count++
+	if ctx.cancel > 0 && ctx.count >= ctx.cancel {
+		return context.Canceled
+	}
+	return nil
+}
+
+func alignBits(value float64) string {
+	if math.IsNaN(value) {
+		return "7ff8000000000000"
+	}
+	return fmt.Sprintf("%016x", math.Float64bits(value))
+}
+
+func alignPointer[T any](value T) *T { return &value }
+
+func observeSourceAlign(t *testing.T, name string, fixture alignFixture, maximum int64, cancel int, signal bool) {
+	t.Helper()
+	graph := layoutgraph.NewGraph()
+	graph.CellSize = fixture.cell
+	nodes := []*layoutgraph.Node{}
+	rawNodes, rawEdges := []map[string]any{}, []map[string]any{}
+	tableRows, tableEdges, containers := [][2]any{}, [][2]any{}, [][2]any{}
+	for index, b := range fixture.nodes {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(index+1), b.w, b.h)
+		n.TopLeft = geo.NewPoint(b.x, b.y)
+		if b.fixed {
+			n.FixedTopLeft = geo.NewPoint(0, 0)
+		}
+		if b.columns > 0 {
+			n.SetShape("Table")
+			n.SetNumColumns(b.columns)
+			tableRows = append(tableRows, [2]any{index, b.columns})
+		}
+		var parent *layoutgraph.Node
+		if b.parent >= 0 {
+			parent = nodes[b.parent]
+		}
+		graph.AddNewNodeToContainer(parent, n)
+		nodes = append(nodes, n)
+	}
+	for slot, e := range fixture.edges {
+		edge := graph.Connect(nodes[e.from], nodes[e.to])
+		edge.ID = layoutgraph.EntityID(1000 + slot)
+		edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+		edge.FromTableColumnIndex, edge.ToTableColumnIndex = e.columns[0], e.columns[1]
+		edge.Points = e.path
+		if edge.HasTableColumn() {
+			tableEdges = append(tableEdges, [2]any{slot, e.columns})
+		}
+		route := e.path
+		if route == nil {
+			route = []*geo.Point{}
+		}
+		rawEdges = append(rawEdges, map[string]any{
+			"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID, "arrows": [2]string{"", string(edge.TargetArrowhead)}, "route": route,
+		})
+	}
+	sequences := [][2]any{}
+	sequenceAbductions := [][5]*int{}
+	if record := fixture.sequence; record != nil {
+		sequence := &layoutgraph.Sequence{Graph: graph, Vessel: nodes[record.vessel]}
+		memberIDs := []layoutgraph.EntityID{}
+		for _, slot := range record.members {
+			member := nodes[slot]
+			sequence.Nodes = append(sequence.Nodes, member)
+			member.Sequence = sequence
+			memberIDs = append(memberIDs, member.ID)
+			graph.RemoveNode(member)
+		}
+		var children []*layoutgraph.Node
+		for _, n := range graph.Containers[nil] {
+			if n.Sequence != sequence {
+				children = append(children, n)
+			}
+		}
+		graph.Containers[nil] = children
+		graph.Sequences[sequence.Vessel] = sequence
+		sequences = append(sequences, [2]any{sequence.Vessel.ID, memberIDs})
+		pointer := func(slot *int) *layoutgraph.Node {
+			if slot == nil {
+				return nil
+			}
+			return nodes[*slot]
+		}
+		for _, edge := range record.abductions {
+			sequence.EdgeAbductions = append(sequence.EdgeAbductions, &layoutgraph.EdgeAbduction{
+				Edge: graph.Edges[edge.edge], OriginallyFrom: pointer(edge.originalFrom), OriginallyTo: pointer(edge.originalTo),
+				CurrentFrom: pointer(edge.currentFrom), CurrentTo: pointer(edge.currentTo),
+			})
+			sequenceAbductions = append(sequenceAbductions, [5]*int{alignPointer(edge.edge), edge.originalFrom, edge.originalTo, edge.currentFrom, edge.currentTo})
+		}
+		sequence.SyncGeometry()
+	}
+	var tree any
+	if record := fixture.tree; record != nil {
+		root := layoutgraph.NewTree(nodes[record.root])
+		child := layoutgraph.NewTree(nodes[record.child])
+		root.Children = []*layoutgraph.Tree{child}
+		root.SentinelEdge = graph.Edges[record.sentinelEdge]
+		child.Parent = root
+		child.SentinelEdge = graph.Edges[record.childEdge]
+		graph.Trees[nodes[record.sentinel]] = []*layoutgraph.Tree{root}
+		graph.NodeToTree = map[*layoutgraph.Node]*layoutgraph.Tree{root.Node: root, child.Node: child}
+		tree = [5]int{record.sentinel, record.root, record.child, record.sentinelEdge, record.childEdge}
+	}
+	active := map[*layoutgraph.Node]bool{}
+	for _, n := range graph.Nodes {
+		active[n] = true
+	}
+	for i, n := range nodes {
+		var parent any
+		if n.Container != nil {
+			parent = n.Container.ID
+		}
+		rawNodes = append(rawNodes, map[string]any{
+			"id": n.ID, "parent": parent, "topLeft": [2]float64{n.TopLeft.X, n.TopLeft.Y}, "fixed": fixture.nodes[i].fixed,
+			"width": n.Width, "height": n.Height, "table": fixture.nodes[i].columns > 0, "isContainer": n.IsContainer(),
+			"forceHierarchy": false, "nears": []int{}, "active": active[n], "ownsGraph": true,
+		})
+	}
+	for _, n := range append([]*layoutgraph.Node{nil}, nodes...) {
+		if children, ok := graph.Containers[n]; ok {
+			var id any
+			if n != nil {
+				id = n.ID
+			}
+			members := []layoutgraph.EntityID{}
+			for _, child := range children {
+				members = append(members, child.ID)
+			}
+			containers = append(containers, [2]any{id, members})
+		}
+	}
+	initialDeltas := [][2]any{}
+	for _, edge := range graph.Edges {
+		x, y := alignmentDeltas(edge, graph)
+		initialDeltas = append(initialDeltas, [2]any{edge.IsAxisAligned(), [2]string{alignBits(x), alignBits(y)}})
+	}
+	polls := &alignPoll{Context: context.Background(), cancel: cancel}
+	var ctx context.Context = polls
+	if signal {
+		done, release := context.WithCancel(context.Background())
+		defer release()
+		ctx = done
+	}
+	guard, err := limits.NewWorkGuard(ctx, "SourceAlignWitness", maximum)
+	var work any
+	if err == nil {
+		err = Align(layoutgraph.ContextWithTransactionWorkGuard(ctx, guard), graph)
+		work = guard.Used()
+	}
+	status := "ok"
+	if err != nil {
+		switch {
+		case errors.Is(err, context.Canceled):
+			status = "cancelled"
+		case strings.Contains(err.Error(), "exceeds limit"):
+			status = "limit"
+		default:
+			status = "invalid"
+		}
+	}
+	body := [][2]any{}
+	for _, n := range nodes {
+		body = append(body, [2]any{[2]string{alignBits(n.TopLeft.X), alignBits(n.TopLeft.Y)}, [2]string{alignBits(n.Width), alignBits(n.Height)}})
+	}
+	orderedNodes, orderedEdges := []int{}, []int{}
+	for _, n := range graph.Nodes {
+		orderedNodes = append(orderedNodes, int(n.ID)-1)
+	}
+	for _, e := range graph.Edges {
+		orderedEdges = append(orderedEdges, int(e.ID)-1000)
+	}
+	var cancelAt any
+	if cancel > 0 {
+		cancelAt = cancel
+	}
+	costs := graph.RoutingCosts()
+	raw := map[string]any{
+		"name": name,
+		"input": map[string]any{
+			"graph":    map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers, "sequences": sequences, "rootHierarchy": false, "extractOnly": false},
+			"cellSize": fixture.cell, "sequenceAbductions": sequenceAbductions, "tree": tree, "tableRows": tableRows, "tableEdges": tableEdges, "limit": maximum, "cancelAt": cancelAt, "signal": signal,
+		},
+		"expected": map[string]any{
+			"status": status, "work": work, "polls": polls.count, "orderedNodes": orderedNodes, "orderedEdges": orderedEdges, "cells": alignBits(graph.CellSize),
+			"body": body, "scales": [3]string{alignBits(costs.Turn), alignBits(costs.Crossing), alignBits(costs.NonCenterPort)}, "cached": graph.EdgeLengthCacheEntries(), "initialDeltas": initialDeltas,
+		},
+	}
+	data, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("TALA_SOURCE_ALIGN_AXES " + string(data))
+}
+
+func TestPilotSourceAlignAxes(t *testing.T) {
+	node := func(x, y, w, h float64) alignedBody { return alignedBody{x: x, y: y, w: w, h: h, parent: -1} }
+	link := func(a, b int) alignedEdge { return alignedEdge{from: a, to: b} }
+	chain := alignFixture{nodes: []alignedBody{node(1.25, -3, 40, 30), node(190, 15, 40, 31.5), node(400, 75, 45, 50), node(600, 18, 30, 31)}, edges: []alignedEdge{link(0, 1), link(1, 2), link(2, 3)}}
+	diagonal := alignFixture{nodes: []alignedBody{node(0, 0, 60, 40), node(150, 200, 40, 60), node(300, 205, 60, 40)}, edges: []alignedEdge{link(0, 1), link(1, 2)}}
+	obstructed := alignFixture{nodes: []alignedBody{node(0, 0, 45, 31), node(300, 200, 45, 31), node(150, 0, 35, 31), node(150, 200, 35, 31)}, edges: []alignedEdge{link(0, 1)}}
+	fixed := chain
+	fixed.nodes = append([]alignedBody{}, chain.nodes...)
+	fixed.nodes[1].fixed = true
+	nested := alignFixture{
+		nodes: []alignedBody{
+			node(-90, -80, 300, 195), node(-30, -20, 55, 45),
+			node(310, 30, 300, 195), node(370, 90, 55, 45),
+			node(800, 133, 70, 60),
+		},
+		edges: []alignedEdge{link(1, 3), link(3, 4)},
+	}
+	nested.nodes[1].parent = 0
+	nested.nodes[3].parent = 2
+	tables := alignFixture{
+		nodes: []alignedBody{node(0, 0, 190, 160), node(470, 64, 170, 185), node(900, 177, 90, 58)},
+		edges: []alignedEdge{link(0, 1), link(1, 2)},
+	}
+	tables.nodes[0].columns = 3
+	tables.nodes[1].columns = 4
+	tables.edges[0].columns = [2]*int{alignPointer(1), alignPointer(2)}
+	tables.edges[1].columns = [2]*int{alignPointer(2), nil}
+	stacked := alignFixture{nodes: []alignedBody{node(35, 0, 210, 150), node(62, 470, 170, 185)}, edges: []alignedEdge{link(0, 1)}}
+	stacked.nodes[0].columns = 2
+	stacked.nodes[1].columns = 3
+	stacked.edges[0].columns = [2]*int{alignPointer(1), alignPointer(2)}
+	bounds := chain
+	bounds.edges = append([]alignedEdge{}, chain.edges...)
+	bounds.edges[0].path = []*geo.Point{geo.NewPoint(0, -28900), geo.NewPoint(-30, -29967)}
+	wide := nested
+	wide.nodes = append([]alignedBody{}, nested.nodes...)
+	for i := 0; i < 33; i++ {
+		body := node(float64(1400+130*i), float64(250+63*(i%4)), 35, 35)
+		if i%5 == 0 {
+			body.parent = 2
+		}
+		wide.nodes = append(wide.nodes, body)
+	}
+	grouped := alignFixture{
+		nodes: []alignedBody{node(0, 0, 20, 20), node(0, 0, 50, 50), node(0, 0, 35, 42.5), node(440, 160, 60, 100)},
+		edges: []alignedEdge{link(0, 3)},
+		sequence: &alignSequence{vessel: 0, members: []int{1, 2}, abductions: []alignAbduction{
+			{edge: 0, originalFrom: alignPointer(2), currentFrom: alignPointer(0), currentTo: alignPointer(3)},
+		}},
+	}
+	tree := alignFixture{
+		nodes: []alignedBody{node(50, 50, 40, 35), node(210, 100, 40, 35), node(390, 153, 40, 35), node(-250, -122, 61, 54)},
+		edges: []alignedEdge{link(0, 1), link(1, 2)},
+		tree:  &alignTree{sentinel: 0, root: 1, child: 2, sentinelEdge: 0, childEdge: 1},
+	}
+	attached := tree
+	attached.edges = append(append([]alignedEdge{}, tree.edges...), link(3, 0))
+	profiles := []struct {
+		name    string
+		fixture alignFixture
+	}{
+		{"chain", chain}, {"diagonal", diagonal}, {"obstructed", obstructed}, {"fixed", fixed}, {"nested", nested},
+		{"facing-columns", tables}, {"stacked-columns", stacked}, {"routed-extent", bounds}, {"indexed-frame", wide}, {"sequence-step", grouped}, {"isolated-tree", tree}, {"attached-tree", attached},
+	}
+	for _, p := range profiles {
+		observeSourceAlign(t, p.name, p.fixture, limits.MaxTransactionWorkUnits, 0, false)
+		observeSourceAlign(t, p.name+"-signal", p.fixture, limits.MaxTransactionWorkUnits, 0, true)
+	}
+	for _, at := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17, 25, 33, 42, 55, 63, 75, 100, 125, 150, 200, 275, 350, 450, 550, 650, 850, 1050, 1400, 1900, 2400} {
+		observeSourceAlign(t, fmt.Sprintf("nested-cancel-%d", at), nested, limits.MaxTransactionWorkUnits, at, false)
+	}
+	for _, limit := range []int64{0, 1, 25, 50, 75, 100, 150, 200, 250, 500, 750, 1000, 1500, 3000} {
+		observeSourceAlign(t, fmt.Sprintf("chain-cap-%d", limit), chain, limit, 0, false)
+	}
+}

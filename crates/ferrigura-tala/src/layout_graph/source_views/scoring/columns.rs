@@ -58,6 +58,13 @@ impl GraphArena {
         Ok(cost)
     }
 
+    pub(in crate::layout_graph::source_views) fn source_alignment_column_ports(
+        &self,
+        edge: usize,
+    ) -> [Option<Point>; 2] {
+        self.source_facing_column_ports(edge, [None; 2]).ports
+    }
+
     pub(super) fn source_facing_column_ports(
         &self,
         edge_slot: usize,
