@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source observations of D2 b463ea5, internal/grouping/join_atomicity_test.go.
+package grouping
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+)
+
+type pilotSharedJoinContext struct {
+	context.Context
+	left, right, child *layoutgraph.Node
+	polls              int
+}
+
+func (ctx *pilotSharedJoinContext) Err() error {
+	ctx.polls++
+	if ctx.left.TopLeft.X != 0 || ctx.left.TopLeft.Y != 0 {
+		fmt.Printf("TALA_JOIN_SHARED_TRIAL poll=%d left=%g,%g right=%g,%g child=%g,%g same=%t\n",
+			ctx.polls, ctx.left.TopLeft.X, ctx.left.TopLeft.Y, ctx.right.TopLeft.X, ctx.right.TopLeft.Y,
+			ctx.child.TopLeft.X, ctx.child.TopLeft.Y, ctx.left.TopLeft == ctx.child.TopLeft)
+		return context.Canceled
+	}
+	return ctx.Context.Err()
+}
+func TestPilotSharedClusterJoin(t *testing.T) {
+	graph, left, right, child := joinAtomicityGraph()
+	child.TopLeft = left.TopLeft
+	snapshots := captureJoinPositions(left, right, child)
+	ctx := &pilotSharedJoinContext{Context: context.Background(), left: left, right: right, child: child}
+	if err := JoinDistancedClusters(ctx, graph); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	assertJoinPositionsRestored(t, snapshots)
+	fmt.Printf("TALA_JOIN_SHARED_FINAL left=%g,%g right=%g,%g child=%g,%g same=%t\n",
+		left.TopLeft.X, left.TopLeft.Y, right.TopLeft.X, right.TopLeft.Y,
+		child.TopLeft.X, child.TopLeft.Y, left.TopLeft == child.TopLeft)
+}

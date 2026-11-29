@@ -9,6 +9,8 @@ use crate::{Error, Point};
 
 mod geometry;
 use geometry::SourceIslandGeometry;
+mod shared_positions;
+pub(crate) use shared_positions::SharedJoinPositions;
 
 const STAGE: &str = "PlaceNodes";
 const MAX_TRANSACTION_WORK: i64 = 1_000_000_000;
@@ -36,6 +38,9 @@ pub(crate) trait IslandJoinGeometry {
     ) -> Result<bool, Error>;
 
     fn translate(&self, arena: &mut GraphArena, node: usize, delta: Point) -> Result<(), Error>;
+    fn shared_positions(&self) -> Option<&SharedJoinPositions<'_>> {
+        None
+    }
 }
 
 impl GraphArena {
@@ -46,7 +51,19 @@ impl GraphArena {
         cancellation: Cancellation<'_>,
         shared: Option<&mut WorkGuard<'_>>,
     ) -> Result<(), Error> {
-        self.join_distanced_islands(view, cancellation, shared, &SourceIslandGeometry)
+        self.join_source_distanced_islands_with_shared_positions(view, cancellation, shared, &[])
+    }
+
+    /// Runs the same join when the caller knows some source nodes share a point.
+    pub(crate) fn join_source_distanced_islands_with_shared_positions(
+        &mut self,
+        view: ViewId,
+        cancellation: Cancellation<'_>,
+        shared_work: Option<&mut WorkGuard<'_>>,
+        position_groups: &[&[usize]],
+    ) -> Result<(), Error> {
+        let geometry = SourceIslandGeometry::new(self, position_groups)?;
+        self.join_distanced_islands(view, cancellation, shared_work, &geometry)
     }
 
     /// Runs the source island-joining transaction for one already placed scope.
@@ -116,7 +133,7 @@ impl GraphArena {
         } else {
             box_center(geometry.bounds(self, view, fixed, work)?)
         };
-        let mut journal = PositionJournal::new(self);
+        let mut journal = PositionJournal::new(self, geometry.shared_positions());
         for _ in 0..MAX_JOIN_PASSES {
             check_context(cancellation)?;
             charge(work, 1 + islands.len())?;
@@ -185,7 +202,7 @@ struct IslandStep<'a> {
 impl IslandStep<'_> {
     fn inch(
         &self,
-        journal: &mut PositionJournal<'_>,
+        journal: &mut PositionJournal<'_, '_>,
         geometry: &impl IslandJoinGeometry,
         work: &mut WorkGuard<'_>,
     ) -> Result<bool, Error> {
@@ -247,7 +264,7 @@ impl IslandStep<'_> {
 
     fn try_axis(
         &self,
-        journal: &mut PositionJournal<'_>,
+        journal: &mut PositionJournal<'_, '_>,
         geometry: &impl IslandJoinGeometry,
         work: &mut WorkGuard<'_>,
         delta: Point,
@@ -278,7 +295,7 @@ impl IslandStep<'_> {
 
     fn undo(
         &self,
-        journal: &mut PositionJournal<'_>,
+        journal: &mut PositionJournal<'_, '_>,
         geometry: &impl IslandJoinGeometry,
         work: &mut WorkGuard<'_>,
         delta: Point,
@@ -294,17 +311,22 @@ impl IslandStep<'_> {
     }
 }
 
-struct PositionJournal<'a> {
+struct PositionJournal<'a, 'p> {
     arena: &'a mut GraphArena,
+    shared_positions: Option<&'p SharedJoinPositions<'p>>,
     captured: HashSet<usize>,
     positions: Vec<(usize, Option<Point>)>,
     complete: bool,
 }
 
-impl<'a> PositionJournal<'a> {
-    fn new(arena: &'a mut GraphArena) -> Self {
+impl<'a, 'p> PositionJournal<'a, 'p> {
+    fn new(
+        arena: &'a mut GraphArena,
+        shared_positions: Option<&'p SharedJoinPositions<'p>>,
+    ) -> Self {
         Self {
             arena,
+            shared_positions,
             captured: HashSet::new(),
             positions: Vec::new(),
             complete: false,
@@ -369,13 +391,17 @@ impl<'a> PositionJournal<'a> {
     }
 }
 
-impl Drop for PositionJournal<'_> {
+impl Drop for PositionJournal<'_, '_> {
     fn drop(&mut self) {
         if self.complete {
             return;
         }
         for &(node, position) in self.positions.iter().rev() {
-            self.arena.node_state[node].top_left = position;
+            if let Some(shared) = self.shared_positions {
+                shared.set(self.arena, node, position);
+            } else {
+                self.arena.node_state[node].top_left = position;
+            }
         }
     }
 }

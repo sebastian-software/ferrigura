@@ -107,11 +107,13 @@ fn join_rejects_exhausted_shared_work_before_any_geometry_mutation() {
 }
 
 #[derive(Default)]
-struct ObservedSourceGeometry {
+struct ObservedSourceGeometry<'a> {
+    source: SourceIslandGeometry<'a>,
     moved: std::cell::Cell<bool>,
+    shared_trial: std::cell::Cell<Option<[Point; 3]>>,
 }
 
-impl IslandJoinGeometry for ObservedSourceGeometry {
+impl IslandJoinGeometry for ObservedSourceGeometry<'_> {
     fn bounds(
         &self,
         arena: &GraphArena,
@@ -119,7 +121,7 @@ impl IslandJoinGeometry for ObservedSourceGeometry {
         nodes: &[usize],
         work: &mut WorkGuard<'_>,
     ) -> Result<[Point; 2], Error> {
-        SourceIslandGeometry.bounds(arena, view, nodes, work)
+        self.source.bounds(arena, view, nodes, work)
     }
 
     fn would_overlap(
@@ -131,15 +133,25 @@ impl IslandJoinGeometry for ObservedSourceGeometry {
         exempt: &[usize],
         work: &mut WorkGuard<'_>,
     ) -> Result<bool, Error> {
-        SourceIslandGeometry.would_overlap(arena, view, node, point, exempt, work)
+        self.source
+            .would_overlap(arena, view, node, point, exempt, work)
     }
 
     fn translate(&self, arena: &mut GraphArena, node: usize, delta: Point) -> Result<(), Error> {
-        SourceIslandGeometry.translate(arena, node, delta)?;
+        self.source.translate(arena, node, delta)?;
         if node == 0 {
             self.moved.set(true);
+            if self.source.shared_positions().is_some() {
+                self.shared_trial.set(Some(
+                    [0, 1, 2].map(|slot| arena.node_state[slot].top_left.unwrap()),
+                ));
+            }
         }
         Ok(())
+    }
+
+    fn shared_positions(&self) -> Option<&SharedJoinPositions<'_>> {
+        self.source.shared_positions()
     }
 }
 
@@ -292,6 +304,60 @@ fn source_join_rolls_back_a_child_translation_on_cancel_or_unwind() {
         assert_eq!(positions(&graph), before);
         assert_eq!(position_slots(&graph), slots);
     }
+}
+
+#[test]
+fn source_join_restores_a_shared_position_after_cancellation() {
+    use crate::limits::CancelReason;
+    use std::cell::Cell;
+
+    let mut graph = join_atomicity_graph();
+    let root = graph.root();
+    graph.node_state[2].top_left = graph.node_state[0].top_left;
+    let groups: &[&[usize]] = &[&[0, 2]];
+    let geometry = ObservedSourceGeometry {
+        source: SourceIslandGeometry::new(&graph, groups).unwrap(),
+        ..ObservedSourceGeometry::default()
+    };
+    let before = positions(&graph);
+    let slots = position_slots(&graph);
+    let polls = Cell::new(0);
+    let poll = || {
+        polls.set(polls.get() + 1);
+        geometry.moved.get().then_some(CancelReason::Cancelled)
+    };
+    let outcome = graph.join_distanced_islands(root, Cancellation::Poll(&poll), None, &geometry);
+
+    assert_eq!(outcome, Err(Error::Cancelled));
+    assert_eq!(polls.get(), 11);
+    assert_eq!(
+        geometry.shared_trial.get().unwrap(),
+        [
+            Point { x: 20.0, y: 0.0 },
+            Point { x: 1000.0, y: 0.0 },
+            Point { x: 20.0, y: 0.0 },
+        ]
+    );
+    assert_eq!(positions(&graph), before);
+    assert_eq!(position_slots(&graph), slots);
+    assert!(geometry.shared_positions().is_some());
+}
+
+#[test]
+fn source_join_rejects_conflicting_shared_position_groups_before_mutation() {
+    let mut graph = join_atomicity_graph();
+    let root = graph.root();
+    let before = positions(&graph);
+    assert_eq!(
+        graph.join_source_distanced_islands_with_shared_positions(
+            root,
+            Cancellation::None,
+            None,
+            &[&[0, 2]]
+        ),
+        Err(Error::InvalidGraph),
+    );
+    assert_eq!(positions(&graph), before);
 }
 
 #[test]

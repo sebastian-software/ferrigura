@@ -463,6 +463,9 @@
   "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersRejectsExhaustedSharedWorkBeforeMutation": [
     "layout_graph::source_views::join_islands::tests::join_rejects_exhausted_shared_work_before_any_geometry_mutation"
   ],
+  "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersRestoresSharedPositionAliases": [
+    "layout_graph::source_views::join_islands::tests::source_join_restores_a_shared_position_after_cancellation"
+  ],
   "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersSuccessCommitsGeometry": [
     "layout_graph::source_views::join_islands::tests::source_join_commits_every_translation_without_moving_the_position_slots"
   ],

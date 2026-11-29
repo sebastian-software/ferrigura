@@ -54,3 +54,17 @@ assert.deepEqual(
   )
 );
 console.log('Go and native tests observe both AddClusters rollback outcomes at poll 27 after one vessel draw.');
+
+const sharedJoin = await observeSourceTest(source, {
+  observer: 'trace-source-shared-position-join-test.go.txt',
+  packageName: 'grouping',
+  testPattern: '^(TestPilotSharedClusterJoin|TestJoinDistancedClustersRestoresSharedPositionAliases)$',
+});
+assert.deepEqual(
+  sharedJoin.filter((line) => line.startsWith('TALA_JOIN_SHARED_')),
+  [
+    'TALA_JOIN_SHARED_TRIAL poll=11 left=20,0 right=1000,0 child=20,0 same=true',
+    'TALA_JOIN_SHARED_FINAL left=0,0 right=1000,0 child=0,0 same=true',
+  ]
+);
+console.log('Pinned Go matches the native shared-position join mutation and rollback observations.');

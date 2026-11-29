@@ -1,14 +1,28 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{hierarchy_access,node}.go.
 
-use super::{GraphArena, IslandJoinGeometry, ViewId};
+use super::{GraphArena, IslandJoinGeometry, SharedJoinPositions, ViewId};
 use crate::{
     Error, Point,
     limits::{WorkError, WorkGuard},
     placement::bounding_box_values,
 };
 
-pub(super) struct SourceIslandGeometry;
+#[derive(Default)]
+pub(super) struct SourceIslandGeometry<'a> {
+    shared: Option<SharedJoinPositions<'a>>,
+}
+
+impl<'a> SourceIslandGeometry<'a> {
+    pub(super) fn new(arena: &GraphArena, groups: &'a [&'a [usize]]) -> Result<Self, Error> {
+        let shared = if groups.is_empty() {
+            None
+        } else {
+            Some(SharedJoinPositions::new(arena, groups)?)
+        };
+        Ok(Self { shared })
+    }
+}
 
 impl GraphArena {
     /// Join's Nodes.BoundingBoxWithWorkGuard accounts for peer label scans
@@ -39,7 +53,7 @@ impl GraphArena {
     }
 }
 
-impl IslandJoinGeometry for SourceIslandGeometry {
+impl IslandJoinGeometry for SourceIslandGeometry<'_> {
     fn bounds(
         &self,
         arena: &GraphArena,
@@ -65,6 +79,24 @@ impl IslandJoinGeometry for SourceIslandGeometry {
     }
 
     fn translate(&self, arena: &mut GraphArena, node: usize, delta: Point) -> Result<(), Error> {
-        arena.move_node_with_children(node, delta)
+        if let Some(shared) = &self.shared {
+            arena.move_node_with_children_by(node, delta, |arena, slot, delta| {
+                let origin = arena.node_state[slot].top_left.expect("checked position");
+                shared.set(
+                    arena,
+                    slot,
+                    Some(Point {
+                        x: origin.x + delta.x,
+                        y: origin.y + delta.y,
+                    }),
+                );
+            })
+        } else {
+            arena.move_node_with_children(node, delta)
+        }
+    }
+
+    fn shared_positions(&self) -> Option<&SharedJoinPositions<'_>> {
+        self.shared.as_ref()
     }
 }

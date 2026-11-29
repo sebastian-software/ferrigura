@@ -12,6 +12,22 @@ impl GraphArena {
         node: usize,
         delta: Point,
     ) -> Result<(), Error> {
+        self.move_node_with_children_by(node, delta, |arena, slot, delta| {
+            let position = arena.node_state[slot]
+                .top_left
+                .as_mut()
+                .expect("checked position");
+            position.x += delta.x;
+            position.y += delta.y;
+        })
+    }
+
+    pub(super) fn move_node_with_children_by(
+        &mut self,
+        node: usize,
+        delta: Point,
+        mut translate: impl FnMut(&mut Self, usize, Point),
+    ) -> Result<(), Error> {
         if delta.x == 0.0 && delta.y == 0.0 {
             return Ok(());
         }
@@ -25,12 +41,7 @@ impl GraphArena {
             return Err(Error::InvalidGraph);
         }
         for slot in affected {
-            let position = self.node_state[slot]
-                .top_left
-                .as_mut()
-                .expect("checked position");
-            position.x += delta.x;
-            position.y += delta.y;
+            translate(self, slot, delta);
         }
         Ok(())
     }
