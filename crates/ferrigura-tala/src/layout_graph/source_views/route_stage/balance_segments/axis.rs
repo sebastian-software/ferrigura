@@ -365,7 +365,16 @@ impl<'a> BalanceAxis<'a> {
         if accepted {
             for (&rail, position) in batch.iter().zip(proposed) {
                 guard.step()?;
+                #[cfg(test)]
+                let changed = rail
+                    .points(self.arena)
+                    .iter()
+                    .any(|&point| self.axis.coordinate(point) != position);
                 rail.set(self.arena, self.axis, position);
+                #[cfg(test)]
+                if changed {
+                    guard.notify_route_write(rail.edge);
+                }
             }
         }
         for rail in batch {

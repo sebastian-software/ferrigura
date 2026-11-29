@@ -110,7 +110,8 @@ impl GraphArena {
         let mut changed = false;
         for (&end, slot) in ends.iter().zip(ports) {
             let [port, bend, _] = self.port_points(end);
-            changed |= side.parallel(port) != slot;
+            let shifted = side.parallel(port) != slot;
+            changed |= shifted;
             self.set_port_pair(
                 end,
                 [
@@ -118,6 +119,10 @@ impl GraphArena {
                     side.with_parallel(bend, slot),
                 ],
             );
+            #[cfg(test)]
+            if shifted {
+                work.notify_route_write(end.edge);
+            }
         }
         Ok(changed)
     }

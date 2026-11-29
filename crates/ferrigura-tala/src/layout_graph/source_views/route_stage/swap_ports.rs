@@ -255,6 +255,11 @@ impl PortGroups {
                 let [p_next, q_next] = [pair(p, q), pair(q, p)];
                 arena.set_port_pair(first, p_next);
                 arena.set_port_pair(second, q_next);
+                #[cfg(test)]
+                {
+                    work.notify_route_write(first.edge);
+                    work.notify_route_write(second.edge);
+                }
                 if arena.port_segments_clear(owner, &[node], [p_next, q_next], work)? {
                     ends.swap(index, index + 1);
                     changed = true;

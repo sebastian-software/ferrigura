@@ -44,6 +44,11 @@ impl PortGroups {
                 let b_before = copy_points(arena.port_path(b.edge), work)?;
                 arena.set_port_pair(a, [b_port, b_bend]);
                 arena.set_port_pair(b, [a_port, a_bend]);
+                #[cfg(test)]
+                {
+                    work.notify_route_write(a.edge);
+                    work.notify_route_write(b.edge);
+                }
                 arena.insert_port_intersection(a, intersection, work)?;
                 arena.insert_port_intersection(b, intersection, work)?;
                 let a_improved = arena.refine_swapped_port(owner, a.edge, work)?;

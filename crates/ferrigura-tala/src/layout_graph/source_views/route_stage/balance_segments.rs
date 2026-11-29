@@ -93,6 +93,8 @@ impl GraphArena {
                     });
                 }
                 self.edge_routes.insert(slot, points);
+                #[cfg(test)]
+                guard.notify_route_write(slot);
             } else {
                 guard.step()?;
             }

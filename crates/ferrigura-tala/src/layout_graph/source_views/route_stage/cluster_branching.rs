@@ -162,6 +162,9 @@ impl BranchGroup {
             work.step()?;
             arena.edge_routes.get_mut(&edge).expect("four point branch")[1..3]
                 .copy_from_slice(original);
+            // Go replaces both bend objects here even when their values agree.
+            #[cfg(test)]
+            work.notify_route_write(edge);
         }
         Ok(())
     }

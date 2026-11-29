@@ -2211,6 +2211,15 @@
   "internal/routing/port_interior_balance_test.go#TestBalanceFixedPortsPreservesCurves": [
     "balance::fixed_ports::tests::fixed_port_balance_preserves_both_cubic_control_polygons"
   ],
+  "internal/routing/post_route_atomicity_test.go#TestPostRouteStagesEnforceInjectedWorkLimits": [
+    "layout_graph::source_views::route_stage::post_route_tests::source_post_route_kernels_charge_the_injected_work_limit"
+  ],
+  "internal/routing/post_route_atomicity_test.go#TestPostRouteStagesRestoreExactRoutesOnLateCancellation": [
+    "layout_graph::source_views::route_stage::post_route_tests::source_post_route_stages_cancel_after_a_real_tentative_write"
+  ],
+  "internal/routing/post_route_atomicity_test.go#TestPostRouteStageWorkLimitsRollBackAfterMutation": [
+    "layout_graph::source_views::route_stage::post_route_tests::source_post_route_stage_limits_restore_routes_after_a_real_write"
+  ],
   "internal/routing/post_route_atomicity_test.go#TestPostRouteStagePanicRestoresExactRoute": [
     "layout_graph::source_views::route_stage::simplify::tests::source_simplify_panic_restores_route_and_preserves_panic_payload"
   ],

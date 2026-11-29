@@ -33,12 +33,14 @@ impl GraphArena {
             let edge = self.view(view).edges[index];
             while let Some(points) = self.simplify_points(view, edge, guard)? {
                 self.edge_routes.insert(edge, points);
+                #[cfg(test)]
+                guard.notify_route_write(edge);
             }
         }
         Ok(())
     }
 
-    fn simplify_points(
+    pub(super) fn simplify_points(
         &self,
         view: ViewId,
         edge: usize,

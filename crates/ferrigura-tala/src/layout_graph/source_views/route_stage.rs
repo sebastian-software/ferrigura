@@ -69,6 +69,8 @@ pub(crate) struct SourceRouteGuard<'a> {
     limit: u64,
     poll_always: bool,
     limit_refused: bool,
+    #[cfg(test)]
+    route_write: Option<&'a dyn Fn(usize)>,
 }
 
 impl<'a> SourceRouteGuard<'a> {
@@ -79,6 +81,8 @@ impl<'a> SourceRouteGuard<'a> {
             limit,
             poll_always: false,
             limit_refused: false,
+            #[cfg(test)]
+            route_write: None,
         };
         guard.finish()?;
         Ok(guard)
@@ -127,6 +131,13 @@ impl<'a> SourceRouteGuard<'a> {
 
     pub(crate) fn limit(&self) -> u64 {
         self.limit
+    }
+
+    #[cfg(test)]
+    fn notify_route_write(&self, edge: usize) {
+        if let Some(observe) = self.route_write {
+            observe(edge);
+        }
     }
 }
 
