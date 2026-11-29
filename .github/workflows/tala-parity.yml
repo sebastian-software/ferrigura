@@ -163,6 +163,7 @@ jobs:
           node tools/tala-pilot/check-source-refine-selected.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-root-polish.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-ovg-resources.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-ovg-fastpath.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-authoritative-routes.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-public-positioned.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-routing-snapshots.mjs .tala-reference "$native_tests"
