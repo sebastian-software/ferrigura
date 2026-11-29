@@ -7,7 +7,9 @@ use super::{GraphJsonError as Error, wire};
 use crate::layout_graph::{
     Label,
     leaf_clusters::Arrangement,
-    source_views::{GraphArena, SourceEdgeAbduction, TreeId, ViewId},
+    source_views::{
+        GraphArena, SourceEdgeAbduction, SourceStyleScalar, TreeId, ViewId, source_anchor_position,
+    },
 };
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkGuard};
 
@@ -622,7 +624,7 @@ impl<'a> Serializer<'a, '_, '_> {
             .get(&slot)
             .and_then(|labels| labels.stroke_width)
         {
-            style.stroke_width = Some(wire::Scalar {
+            style.stroke_width = Some(SourceStyleScalar {
                 value: stroke.to_string(),
             });
         }
@@ -630,7 +632,7 @@ impl<'a> Serializer<'a, '_, '_> {
         let caption = self.arena.edge_labels.get(&slot);
         let position = caption.and_then(|label| label.anchor).map_or_else(
             || extras.map_or(0, |meta| meta.unsupported_label_position),
-            wire::anchor_position,
+            source_anchor_position,
         );
         let [source_arrowhead, target_arrowhead] = heads;
         Ok(wire::Edge {
@@ -717,8 +719,8 @@ fn owned_id(id: &str, explicitly_empty: bool) -> Option<String> {
     (!id.is_empty() || explicitly_empty).then(|| id.into())
 }
 
-fn scalar(value: &Option<String>) -> Option<wire::Scalar> {
-    value.as_ref().map(|value| wire::Scalar {
+fn scalar(value: &Option<String>) -> Option<SourceStyleScalar> {
+    value.as_ref().map(|value| SourceStyleScalar {
         value: value.clone(),
     })
 }

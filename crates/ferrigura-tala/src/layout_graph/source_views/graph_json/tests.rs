@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use super::{GraphArena, GraphJsonError, decode, encode, proof, wire};
-use crate::layout_graph::source_views::{LongDistanceNeighborRequirements, TreeId};
+use crate::layout_graph::source_views::{
+    LongDistanceNeighborRequirements, SourceEdgeStyle, SourceStyleScalar, TreeId,
+};
 use crate::limits::Cancellation;
 
 mod validation;
@@ -291,14 +293,14 @@ fn all_style_fields() -> serde_json::Value {
 #[test]
 fn serialized_style_json_schema_matches_runtime_style() {
     let value = all_style_fields();
-    let style: wire::Style = serde_json::from_value(value.clone()).unwrap();
+    let style: SourceEdgeStyle = serde_json::from_value(value.clone()).unwrap();
     assert_eq!(serde_json::to_value(style).unwrap(), value);
     assert_eq!(
-        serde_json::to_value(wire::Style::default()).unwrap(),
+        serde_json::to_value(SourceEdgeStyle::default()).unwrap(),
         serde_json::json!({})
     );
-    assert!(serde_json::from_str::<wire::Style>(r#"{"obsolete":{"value":"x"}}"#).is_err());
-    assert!(serde_json::from_str::<wire::Style>(r#"{"stroke":"blue"}"#).is_err());
+    assert!(serde_json::from_str::<SourceEdgeStyle>(r#"{"obsolete":{"value":"x"}}"#).is_err());
+    assert!(serde_json::from_str::<SourceEdgeStyle>(r#"{"stroke":"blue"}"#).is_err());
 }
 
 #[test]
@@ -347,8 +349,9 @@ fn serialize_clones_style_state() {
 
 #[test]
 fn serialized_style_equality_compares_values() {
-    let left: wire::Style = serde_json::from_str(r#"{"stroke":{"value":"blue"}}"#).unwrap();
-    let mut right: wire::Style = serde_json::from_str(r#"{"stroke":{"value":"blue"}}"#).unwrap();
+    let left: SourceEdgeStyle = serde_json::from_str(r#"{"stroke":{"value":"blue"}}"#).unwrap();
+    let mut right: SourceEdgeStyle =
+        serde_json::from_str(r#"{"stroke":{"value":"blue"}}"#).unwrap();
     assert_eq!(left, right);
     right.stroke.as_mut().unwrap().value = "red".into();
     assert_ne!(left, right);
@@ -357,12 +360,12 @@ fn serialized_style_equality_compares_values() {
 #[test]
 fn source_edge_routing_styles_classify_every_owned_scalar() {
     let value = || {
-        Some(wire::Scalar {
+        Some(SourceStyleScalar {
             value: "field".into(),
         })
     };
     // Keep the classification exhaustive when the owned wire schema changes.
-    let all_fields = wire::Style {
+    let all_fields = SourceEdgeStyle {
         opacity: value(),
         stroke: value(),
         fill: value(),

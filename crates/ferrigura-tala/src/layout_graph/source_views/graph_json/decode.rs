@@ -3,11 +3,12 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-use super::{EdgeMetadata, GraphJsonError as Error, NodeMetadata, preflight, wire};
+use super::super::record_metadata::{EdgeMetadata, NodeMetadata};
+use super::{GraphJsonError as Error, preflight, wire};
 use crate::layout_graph::source_views::{
     ClusterId, ClusterView, EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, GraphArena,
     HierarchyId, HierarchyView, NodeState, RoutingCosts, SequenceId, SequenceView,
-    SourceEdgeAbduction, TreeId, TreeView,
+    SourceEdgeAbduction, SourceEdgeStyle, SourceStyleScalar, TreeId, TreeView, source_edge_anchor,
 };
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkGuard};
 use crate::ovg_seed::flat_search::Appearance;
@@ -211,7 +212,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
         let slot = self.arena.ordered_graph.edges.len();
         let present = |arrow: &str| !arrow.is_empty() && arrow != "none";
         let arrowheads = [&edge.source_arrowhead, &edge.target_arrowhead];
-        let scalar = |raw: &Option<wire::Scalar>| raw.as_ref().map(|raw| raw.value.clone());
+        let scalar = |raw: &Option<SourceStyleScalar>| raw.as_ref().map(|raw| raw.value.clone());
         self.arena.ordered_graph.edges.push(LayoutEdge {
             id: edge.original_id.unwrap_or(edge.id),
             absolute_id: edge.d2_id.clone().unwrap_or_default(),
@@ -263,7 +264,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
             .label
             .as_ref()
             .map_or(0, |label| wire::position_code(&label.position));
-        let anchor = wire::edge_anchor(label_pos);
+        let anchor = source_edge_anchor(label_pos);
         self.arena.edge_labels.insert(
             slot,
             EdgeLabelState {
@@ -288,7 +289,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
                 invisible: edge.is_invisible,
                 table_column: columns.iter().any(Option::is_some),
                 arrow_captioned: endpoint_labels.iter().any(Option::is_some),
-                styled: edge.style != wire::Style::default(),
+                styled: edge.style != SourceEdgeStyle::default(),
                 nonstandard_arrowhead: arrowheads
                     .into_iter()
                     .any(|head| !matches!(head.as_str(), "" | "none" | "triangle")),

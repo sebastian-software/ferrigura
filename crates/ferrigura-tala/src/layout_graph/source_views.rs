@@ -44,8 +44,9 @@ mod graph_json;
 pub use gap_normalization::proof::{SourceGapScenario, source_gap_checkpoints};
 pub(crate) use gap_normalization::{GapDirection, GapReduction};
 pub use graph_json::proof::source_graph_json_checkpoints;
-pub(crate) use graph_json::source_edge_anchor;
-pub(in crate::layout_graph) use graph_json::{
+mod record_metadata;
+pub(crate) use record_metadata::source_edge_anchor;
+pub(in crate::layout_graph) use record_metadata::{
     SourceEdgeStyle, SourceStyleScalar, source_anchor_position,
 };
 mod shape_fit;
@@ -190,7 +191,7 @@ pub(crate) struct GraphArena {
     pub(crate) edge_route_metadata: HashMap<usize, EdgeRouteMetadata>,
     pub(crate) herd_records: Vec<HerdAssignment>,
     pub(crate) sequence_edge_facts: HashMap<usize, SequenceEdgeFacts>,
-    graph_json_metadata: graph_json::RecordMetadata,
+    graph_json_metadata: record_metadata::RecordMetadata,
     preflight_hints: preflight::PreflightHints,
     views: Vec<GraphView>,
     tables: GraphTables,
@@ -504,7 +505,7 @@ impl GraphArena {
             edge_columns: HashMap::new(),
             edge_arrowheads: HashMap::new(),
             edge_route_metadata: HashMap::new(),
-            graph_json_metadata: graph_json::RecordMetadata::default(),
+            graph_json_metadata: record_metadata::RecordMetadata::default(),
             preflight_hints: preflight::PreflightHints::default(),
             views: Vec::new(),
             tables: GraphTables::default(),

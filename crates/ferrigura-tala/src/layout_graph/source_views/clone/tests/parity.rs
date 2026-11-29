@@ -7,8 +7,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::layout_graph::source_views::{
-    EdgeLabelState, HerdId, LongDistanceNeighborRequirements,
-    graph_json::{SourceEdgeStyle, SourceStyleScalar},
+    EdgeLabelState, HerdId, LongDistanceNeighborRequirements, SourceEdgeStyle, SourceStyleScalar,
     herds::HerdAssignment,
 };
 use crate::layout_graph::{Direction, Label, leaf_clusters::Arrangement};

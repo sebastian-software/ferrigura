@@ -5,8 +5,8 @@ use super::*;
 use crate::layout_graph::{
     Label, Shape,
     source_views::{
-        EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, graph_json::SourceEdgeStyle,
-        graph_json::SourceStyleScalar, graph_json::source_anchor_position,
+        EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, SourceEdgeStyle, SourceStyleScalar,
+        source_anchor_position,
     },
 };
 use crate::route_output::Anchor;

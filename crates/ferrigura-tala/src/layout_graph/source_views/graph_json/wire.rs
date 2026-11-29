@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, de, ser::SerializeMap};
 use serde_json::value::RawValue;
 
-use crate::{Point, layout_graph::Direction, route_output::Anchor};
+use super::super::record_metadata::SourceEdgeStyle;
+use crate::{Point, layout_graph::Direction};
 
 pub(super) type Id = i64;
 
@@ -136,7 +137,7 @@ pub(super) struct Edge {
     pub(super) from_table_column_index: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) to_table_column_index: Option<i64>,
-    pub(super) style: Style,
+    pub(super) style: SourceEdgeStyle,
     #[serde(skip_serializing_if = "is_false")]
     pub(super) reversed_for_layout: bool,
     #[serde(skip_serializing_if = "is_false")]
@@ -198,58 +199,6 @@ pub(super) struct StepPaint {
     pub(super) z_index: i64,
     #[serde(skip_serializing_if = "is_false")]
     pub(super) opaque: bool,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub(in crate::layout_graph) struct Scalar {
-    #[serde(alias = "Value")]
-    pub(in crate::layout_graph) value: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
-pub(in crate::layout_graph) struct Style {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) opacity: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) stroke: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) fill: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) fill_pattern: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) stroke_width: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) stroke_dash: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) border_radius: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) shadow: Option<Scalar>,
-    #[serde(rename = "3d", skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) three_dee: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) multiple: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) font: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) font_size: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) font_color: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) animated: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) bold: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) italic: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) underline: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) filled: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) double_border: Option<Scalar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::layout_graph) text_transform: Option<Scalar>,
 }
 
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -482,41 +431,6 @@ pub(super) fn position_code(name: &str) -> i8 {
         .iter()
         .position(|&value| value == name)
         .unwrap_or_default() as i8
-}
-
-pub(crate) fn edge_anchor(code: i8) -> Option<Anchor> {
-    match code {
-        1 => Some(Anchor::OutsideTopLeft),
-        2 => Some(Anchor::OutsideTopCenter),
-        3 => Some(Anchor::OutsideTopRight),
-        10 => Some(Anchor::OutsideBottomLeft),
-        11 => Some(Anchor::OutsideBottomCenter),
-        12 => Some(Anchor::OutsideBottomRight),
-        16 => Some(Anchor::InsideMiddleLeft),
-        17 => Some(Anchor::InsideMiddleCenter),
-        18 => Some(Anchor::InsideMiddleRight),
-        34 => Some(Anchor::UnlockedTop),
-        35 => Some(Anchor::UnlockedMiddle),
-        36 => Some(Anchor::UnlockedBottom),
-        _ => None,
-    }
-}
-
-pub(in crate::layout_graph) fn anchor_position(anchor: Anchor) -> i8 {
-    match anchor {
-        Anchor::OutsideTopLeft => 1,
-        Anchor::OutsideTopCenter => 2,
-        Anchor::OutsideTopRight => 3,
-        Anchor::OutsideBottomLeft => 10,
-        Anchor::OutsideBottomCenter => 11,
-        Anchor::OutsideBottomRight => 12,
-        Anchor::InsideMiddleLeft => 16,
-        Anchor::InsideMiddleCenter => 17,
-        Anchor::InsideMiddleRight => 18,
-        Anchor::UnlockedTop => 34,
-        Anchor::UnlockedMiddle => 35,
-        Anchor::UnlockedBottom => 36,
-    }
 }
 
 fn is_false(value: &bool) -> bool {

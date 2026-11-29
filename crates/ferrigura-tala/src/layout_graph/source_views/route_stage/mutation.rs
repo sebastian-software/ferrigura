@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::super::graph_json::EdgeMetadata;
+use super::super::record_metadata::EdgeMetadata;
 use super::{Error, GraphArena, SourceRouteGuard, ViewId};
 use crate::{
     Point,
