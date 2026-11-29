@@ -20,7 +20,7 @@ use super::optimizer_geometry::{
     spatial_index::{NearestPlacement, OptimizerSpatialIndex},
 };
 use super::optimizer_snapshot::OptimizerMutationSnapshot;
-use super::{GraphArena, OptimizerGraphImage, SourceEdgeAbduction, ViewId};
+use super::{GraphArena, SourceEdgeAbduction, ViewId, optimizer_image::OptimizerGraphImage};
 use crate::geometry::Box;
 use crate::go_rand::GoRand;
 use crate::layout_graph::{MAX_EDGES, MAX_NODES};

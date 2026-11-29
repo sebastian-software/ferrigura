@@ -9,7 +9,7 @@ use crate::{
     geometry::Box,
     go_rand::GoRand,
     initialize::{Cell as GridCell, Grid, GridNode},
-    layout_graph::source_views::CompactionAxis,
+    layout_graph::source_views::compaction::CompactionAxis,
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
     sizeless::{
         COMPACTION_ITERATION, GridIteration, GridWork, PlacementOrder, order_ranks,

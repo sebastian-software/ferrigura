@@ -30,7 +30,7 @@ pub(crate) struct InteriorScope {
     pub(crate) orientation: OrientationContext,
 }
 
-pub(crate) use crate::layout_graph::source_views::CompactionAxis as TransitionAxis;
+pub(crate) use crate::layout_graph::source_views::compaction::CompactionAxis as TransitionAxis;
 
 #[derive(Clone, Copy)]
 pub(crate) enum CompactionBoundary {

@@ -14,7 +14,8 @@ use crate::initialize::Grid;
 use crate::layout_graph::{
     Direction, LayoutGraph, Shape,
     source_views::{
-        CloneError, GraphArena, SourceSizelessOptimizer, SplitError, SplitOptions, ViewId,
+        CloneError, GraphArena, SplitError, SplitOptions, ViewId,
+        sizeless_optimizer::SourceSizelessOptimizer,
     },
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};

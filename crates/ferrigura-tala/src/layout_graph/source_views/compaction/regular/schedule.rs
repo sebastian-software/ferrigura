@@ -2,7 +2,9 @@
 // Source: D2 b463ea5, internal/placement/compaction_schedule.go.
 
 use super::{CompactionAxis, GraphArena, RegularCompaction, ScoreCompaction, ViewId};
-use crate::{Error, layout_graph::source_views::OptimizerGraphImage, limits::Cancellation};
+use crate::{
+    Error, layout_graph::source_views::optimizer_image::OptimizerGraphImage, limits::Cancellation,
+};
 
 const SCHEDULE_ENTRIES: usize = 4;
 

@@ -4,8 +4,9 @@
 use std::collections::HashSet;
 
 use super::{
-    CompactionAxis, GraphArena, PlacementCandidate, PlacementCostRollback, PlacementTransaction,
-    PlacementTransactionOptions, SourceEdgeLengthOptions, ViewId,
+    GraphArena, PlacementCandidate, PlacementCostRollback, PlacementTransaction,
+    PlacementTransactionOptions, ViewId, compaction::CompactionAxis,
+    scoring::SourceEdgeLengthOptions,
 };
 use crate::geometry::Box;
 use crate::limits::{Cancellation, WorkError, WorkGuard};

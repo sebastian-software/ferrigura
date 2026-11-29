@@ -18,7 +18,8 @@ use crate::layout_graph::{
     source_sequences::add_sequences,
     source_trees::preprocess_trees,
     source_views::{
-        AddHubsError, CloneError, CompactionAxis, GapDirection, GapReduction, GraphArena, ViewId,
+        CloneError, GraphArena, ViewId, compaction::CompactionAxis,
+        gap_normalization::GapDirection, gap_normalization::GapReduction, hubs::AddHubsError,
     },
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};

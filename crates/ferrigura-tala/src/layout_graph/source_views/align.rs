@@ -8,8 +8,8 @@ use std::collections::HashSet;
 
 use super::snapshot::placement_transaction::PlacementTransaction;
 use super::{
-    GraphArena, PlacementCandidate, PlacementTransactionOptions, SourceEdgeAbduction,
-    SourceEdgeLengthOptions, ViewId,
+    GraphArena, PlacementCandidate, PlacementTransactionOptions, SourceEdgeAbduction, ViewId,
+    scoring::SourceEdgeLengthOptions,
 };
 use crate::layout_graph::geometry::{
     interval_gap, placement_precision_compare, segment_intersects_box,

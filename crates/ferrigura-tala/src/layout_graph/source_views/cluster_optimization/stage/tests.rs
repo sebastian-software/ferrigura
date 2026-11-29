@@ -5,7 +5,9 @@ use std::cell::Cell;
 
 use super::super::super::{ClusterView, RoutingCosts, SourceEdgeAbduction, tests::arena};
 use super::*;
-use crate::layout_graph::source_views::{CompactionAxis, GapDirection, GapReduction};
+use crate::layout_graph::source_views::{
+    compaction::CompactionAxis, gap_normalization::GapDirection, gap_normalization::GapReduction,
+};
 use crate::limits::CancelReason;
 
 const SENTINEL: u64 = 0xc1_a57e;

@@ -2,7 +2,9 @@
 // Source: D2 b463ea5, internal/placement/{compaction,moves}.go.
 
 use super::{CompactionCost, CompactionScoreRequest, GraphArena, GuardedOptimizerError};
-use crate::{Error, layout_graph::source_views::SourceEdgeLengthOptions, limits::Cancellation};
+use crate::{
+    Error, layout_graph::source_views::scoring::SourceEdgeLengthOptions, limits::Cancellation,
+};
 
 impl GraphArena {
     pub(crate) fn score_source_compaction(

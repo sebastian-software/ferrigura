@@ -11,7 +11,9 @@ use super::placement_scope::{
     finish_sized_positions,
 };
 use super::placement_validation::validate_placed_nodes;
-use crate::layout_graph::source_views::{GraphArena, SourceSizelessOptimizer, ViewId};
+use crate::layout_graph::source_views::{
+    GraphArena, ViewId, sizeless_optimizer::SourceSizelessOptimizer,
+};
 use crate::limits::{Cancellation, WorkGuard};
 use crate::sizeless::source::place_nodes_orthogonally;
 use crate::{Error, Point};

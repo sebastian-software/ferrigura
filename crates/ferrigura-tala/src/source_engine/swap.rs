@@ -5,8 +5,8 @@ use std::cmp::Ordering;
 
 use crate::Error;
 use crate::layout_graph::source_views::{
-    GraphArena, PlacementCandidate, PlacementTransaction, PlacementTransactionOptions,
-    SWAP_NEIGHBORHOOD, SourceEdgeLengthOptions, SwapPositions, ViewId,
+    GraphArena, PlacementCandidate, PlacementTransaction, PlacementTransactionOptions, ViewId,
+    scoring::SourceEdgeLengthOptions, swap_nodes::SWAP_NEIGHBORHOOD, swap_nodes::SwapPositions,
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::source_engine::container_direct::{OrientationTrial, direct_axes, mirror_axes};

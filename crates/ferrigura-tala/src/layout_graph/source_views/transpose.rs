@@ -4,8 +4,8 @@
 use crate::geometry::source_mul_add;
 
 use super::{
-    GraphArena, PlacementCandidate, PlacementTransactionOptions, SourceEdgeAbduction,
-    SourceEdgeLengthOptions, SplitError, SplitOptions, ViewId,
+    GraphArena, PlacementCandidate, PlacementTransactionOptions, SourceEdgeAbduction, SplitError,
+    SplitOptions, ViewId, scoring::SourceEdgeLengthOptions,
 };
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 use crate::{Error, Point};

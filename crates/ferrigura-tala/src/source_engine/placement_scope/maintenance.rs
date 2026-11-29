@@ -8,8 +8,10 @@ use super::{
 };
 use crate::initialize::Cell;
 use crate::layout_graph::source_views::{
-    CompactionAxis, CompactionPolicy, CompactionSchedule, GraphArena, RegularCompaction,
-    SizedPassOptions, SourceEdgeAbduction, SourceSizedOptimizer, SourceSizelessOptimizer, ViewId,
+    GraphArena, SourceEdgeAbduction, ViewId, compaction::CompactionAxis,
+    compaction::CompactionPolicy, compaction::CompactionSchedule, compaction::RegularCompaction,
+    sized_optimizer::SizedPassOptions, sized_optimizer::SourceSizedOptimizer,
+    sizeless_optimizer::SourceSizelessOptimizer,
 };
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS, WorkGuard};
 use crate::sizeless::source::LocalOperation;

@@ -78,7 +78,7 @@ fn run(input: SourceSizedPassInput) -> Result<Receipt, Error> {
         arena
             .source_edge_length(
                 view,
-                crate::layout_graph::source_views::SourceEdgeLengthOptions::POSITIONED,
+                crate::layout_graph::source_views::scoring::SourceEdgeLengthOptions::POSITIONED,
                 Cancellation::None,
             )
             .map_err(crate::limits::WorkError::into_layout_error)?;

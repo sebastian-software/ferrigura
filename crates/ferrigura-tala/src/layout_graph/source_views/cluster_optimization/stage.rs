@@ -9,7 +9,7 @@ use super::{Arrangement, ClusterId, GraphArena, ViewId, source_mul_add};
 use crate::geometry::Box;
 use crate::layout_graph::source_views::{
     PlacementCandidate, PlacementCostRollback, PlacementGeometryContext, PlacementTransaction,
-    PlacementTransactionOptions, SourceEdgeLengthOptions,
+    PlacementTransactionOptions, scoring::SourceEdgeLengthOptions,
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::{Error, Point};

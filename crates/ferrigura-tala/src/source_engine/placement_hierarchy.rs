@@ -13,9 +13,9 @@ use crate::geometry::Box;
 use crate::layout_graph::{
     HerdSide, LayoutGraph,
     source_views::{
-        AssignHerdsError, AssignNearsError, DetachNearsError, GraphArena,
-        NodeGraphOwnershipJournal, NodeGraphOwnershipSnapshot, PlacementNearJournal, SnapshotError,
-        SourceEdgeAbduction, SplitError, SplitOptions, ViewId,
+        DetachNearsError, GraphArena, NodeGraphOwnershipJournal, NodeGraphOwnershipSnapshot,
+        PlacementNearJournal, SnapshotError, SourceEdgeAbduction, SplitError, SplitOptions, ViewId,
+        herds::AssignHerdsError, nears::AssignNearsError,
     },
 };
 use crate::limits::{CancelReason, Cancellation};

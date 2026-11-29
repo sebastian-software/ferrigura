@@ -8,8 +8,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::snapshot::placement_transaction::PlacementTransaction;
 use super::{
-    GraphArena, PlacementCandidate, PlacementTransactionOptions, SourceEdgeLengthOptions,
-    SplitError, SplitOptions, ViewId,
+    GraphArena, PlacementCandidate, PlacementTransactionOptions, SplitError, SplitOptions, ViewId,
+    scoring::SourceEdgeLengthOptions,
 };
 use crate::layout_graph::geometry::placement_precision_compare;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};

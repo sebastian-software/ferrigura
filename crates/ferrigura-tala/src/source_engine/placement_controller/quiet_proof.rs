@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::layout_graph::{
     LayoutGraph,
-    source_views::{CompactionPolicy, GraphArena},
+    source_views::{GraphArena, compaction::CompactionPolicy},
 };
 use crate::{Error, limits::Cancellation};
 
