@@ -495,7 +495,9 @@ pub(crate) fn measured_root_scopes(
             let scope = PreparedPlacementScope::from_view(&arena, view, None, Some(input))?;
             let (grid, by_graph_distance) =
                 scope.initialize_arena(&mut arena, view, seed, Cancellation::None)?;
-            let admitted = arena.prepare_sizeless_optimizer(view, Cancellation::None)?;
+            let admitted = arena
+                .prepare_sizeless_optimizer(view, Cancellation::None)
+                .map_err(|error| error.into_layout_error())?;
             let mut scope = PreparedPlacementScope::from_view(&arena, view, None, Some(input))?;
             scope.bind_sizeless_admission(admitted)?;
             Ok(MeasuredLocalComponent {

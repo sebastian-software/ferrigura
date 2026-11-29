@@ -16,25 +16,24 @@ impl GraphArena {
         abductions: &[SourceEdgeAbduction],
         obstacle_count: usize,
         cancellation: Cancellation<'_>,
-    ) -> Result<Option<Point>, Error> {
+    ) -> Result<Option<Point>, GuardedOptimizerError> {
         let graph = self.view(view);
         if graph.nodes.len() > MAX_NODES
             || graph.edges.len() > MAX_EDGES
             || abductions.len() > MAX_EDGES
             || obstacle_count > crate::layout_graph::source_views::preflight::REFERENCE_LIMIT
         {
-            return Err(Error::WorkLimit);
+            return Err(Error::WorkLimit.into());
         }
         let cell = graph.cell_size;
         if !cell.is_finite() || cell < 1.0 || cell.trunc() != cell {
-            return Err(Error::InvalidGraph);
+            return Err(Error::InvalidGraph.into());
         }
         let mut work = OptimizationWorkGuard::new(
             cancellation,
             "LocalOptimizeSetup",
             MAX_OPTIMIZATION_WORK_UNITS,
-        )
-        .map_err(OptimizationError::into_layout_error)?;
+        )?;
         self.validate_optimizer_nodes(view, &mut work)?;
         let fixed_origin = self.view(view).nodes.iter().find_map(|&node| {
             if self.owning_container(node) != root {
@@ -45,7 +44,7 @@ impl GraphArena {
                 .and_then(|point| self.ordered_graph.nodes[node].fixed_origin(point))
         });
         for index in 0..self.view(view).nodes.len() {
-            work.step().map_err(OptimizationError::into_layout_error)?;
+            work.step()?;
             let slot = self.view(view).nodes[index];
             let requirements =
                 self.sized_neighbor_requirements(slot, cell as i64, abductions, &mut work)?;
@@ -53,8 +52,7 @@ impl GraphArena {
                 self.node_state[slot].long_distance_neighbors = requirements;
             }
         }
-        work.finish()
-            .map_err(OptimizationError::into_layout_error)?;
+        work.finish()?;
         Ok(fixed_origin)
     }
 
@@ -64,10 +62,11 @@ impl GraphArena {
         cell: i64,
         abductions: &[SourceEdgeAbduction],
         work: &mut OptimizationWorkGuard<'_>,
-    ) -> Result<Option<HashMap<usize, LongDistanceNeighborRequirements>>, Error> {
+    ) -> Result<Option<HashMap<usize, LongDistanceNeighborRequirements>>, GuardedOptimizerError>
+    {
         let mut abducted = HashSet::new();
         for abduction in abductions {
-            work.step().map_err(OptimizationError::into_layout_error)?;
+            work.step()?;
             self.ordered_graph
                 .edges
                 .get(abduction.edge)
@@ -84,7 +83,7 @@ impl GraphArena {
         let mut requirements =
             HashMap::<usize, LongDistanceNeighborRequirements>::with_capacity(edges.len());
         for &slot in edges {
-            work.step().map_err(OptimizationError::into_layout_error)?;
+            work.step()?;
             let edge = self
                 .ordered_graph
                 .edges
@@ -95,7 +94,7 @@ impl GraphArena {
             } else if edge.to == node {
                 edge.from
             } else {
-                return Err(Error::InvalidGraph);
+                return Err(Error::InvalidGraph.into());
             };
             if abducted.contains(&slot) {
                 continue;
@@ -106,7 +105,7 @@ impl GraphArena {
             entry.max_height = entry.max_height.max(edge.min_height as i64);
         }
         for requirement in requirements.values() {
-            work.step().map_err(OptimizationError::into_layout_error)?;
+            work.step()?;
             if requirement.edge_count >= 3
                 && (requirement.max_width > cell || requirement.max_height > cell)
             {

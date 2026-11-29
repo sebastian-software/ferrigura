@@ -10,25 +10,23 @@ impl GraphArena {
         &self,
         view: ViewId,
         cancellation: Cancellation<'_>,
-    ) -> Result<Vec<bool>, Error> {
+    ) -> Result<Vec<bool>, GuardedOptimizerError> {
         let graph = self.view(view);
         if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
-            return Err(Error::WorkLimit);
+            return Err(Error::WorkLimit.into());
         }
         let mut work = OptimizationWorkGuard::new(
             cancellation,
             "sizelessOptimizer.setup",
             MAX_OPTIMIZATION_WORK_UNITS,
-        )
-        .map_err(OptimizationError::into_layout_error)?;
+        )?;
         self.validate_optimizer_nodes(view, &mut work)?;
         let mut admitted = Vec::with_capacity(graph.nodes.len());
         for &slot in &graph.nodes {
-            work.step().map_err(OptimizationError::into_layout_error)?;
+            work.step()?;
             admitted.push(self.optimizer_can_optimize_sizeless(view, slot, &mut work)?);
         }
-        work.finish()
-            .map_err(OptimizationError::into_layout_error)?;
+        work.finish()?;
         Ok(admitted)
     }
 
@@ -36,10 +34,10 @@ impl GraphArena {
         &self,
         view: ViewId,
         work: &mut OptimizationWorkGuard<'_>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), GuardedOptimizerError> {
         let graph = self.view(view);
         for &slot in &graph.nodes {
-            work.step().map_err(OptimizationError::into_layout_error)?;
+            work.step()?;
             let node = self
                 .ordered_graph
                 .nodes
@@ -48,10 +46,10 @@ impl GraphArena {
             let state = self.node_state.get(slot).ok_or(Error::InvalidGraph)?;
             let owner = state.graph.ok_or(Error::InvalidGraph)?;
             if node.incident_edges.len() > MAX_EDGES || state.nears.len() > MAX_NODES {
-                return Err(Error::WorkLimit);
+                return Err(Error::WorkLimit.into());
             }
             if self.view(owner).cell_size != graph.cell_size {
-                return Err(Error::InvalidGraph);
+                return Err(Error::InvalidGraph.into());
             }
         }
         Ok(())
@@ -62,10 +60,10 @@ impl GraphArena {
         mut current: Option<usize>,
         ancestor: Option<usize>,
         work: &mut OptimizationWorkGuard<'_>,
-    ) -> Result<bool, Error> {
+    ) -> Result<bool, GuardedOptimizerError> {
         let mut seen = HashSet::new();
         loop {
-            work.step().map_err(OptimizationError::into_layout_error)?;
+            work.step()?;
             if current == ancestor {
                 return Ok(true);
             }
@@ -73,10 +71,10 @@ impl GraphArena {
                 return Ok(false);
             };
             if seen.contains(&slot) {
-                return Err(Error::InvalidGraph);
+                return Err(Error::InvalidGraph.into());
             }
             if seen.len() >= MAX_NODES {
-                return Err(Error::WorkLimit);
+                return Err(Error::WorkLimit.into());
             }
             seen.insert(slot);
             let node = self
@@ -109,7 +107,7 @@ impl GraphArena {
         view: ViewId,
         slot: usize,
         work: &mut OptimizationWorkGuard<'_>,
-    ) -> Result<bool, Error> {
+    ) -> Result<bool, GuardedOptimizerError> {
         let node = self
             .ordered_graph
             .nodes
@@ -118,7 +116,7 @@ impl GraphArena {
         if node.incident_edges.is_empty() {
             let mut has_usable_near = false;
             for &near in &self.node_state[slot].nears {
-                work.step().map_err(OptimizationError::into_layout_error)?;
+                work.step()?;
                 if self.optimizer_is_descendant_of(Some(near), node.parent, work)? {
                     has_usable_near = true;
                     break;

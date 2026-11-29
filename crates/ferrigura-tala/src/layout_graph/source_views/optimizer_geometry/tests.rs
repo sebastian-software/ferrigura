@@ -155,7 +155,7 @@ fn optimizer_ancestry_uses_raw_memberships_even_for_inactive_vessels() {
     graph.node_state[0].cluster = None;
     assert_eq!(reaches(&graph, Some(3)), (Ok(true), 2));
     graph.ordered_graph.nodes[3].parent = Some(0);
-    assert_eq!(reaches(&graph, None), (Err(Error::InvalidGraph), 3));
+    assert_eq!(reaches(&graph, None), (Err(Error::InvalidGraph.into()), 3));
 }
 
 #[test]
@@ -214,14 +214,20 @@ fn source_sizeless_setup_polls_validation_admission_and_finish() {
             assert_eq!(admitted, [1, 62, 63]);
             assert_eq!(polls.get(), 4);
         } else {
-            assert_eq!(result, Err(Error::Cancelled));
+            assert_eq!(
+                result,
+                Err(GuardedOptimizerError::Work(OptimizationError {
+                    location: "sizelessOptimizer.setup",
+                    kind: OptimizationErrorKind::Cancelled(CancelReason::Cancelled),
+                }))
+            );
             assert_eq!(polls.get(), cancel_at);
         }
     }
     graph.node_state[0].graph = None;
     assert_eq!(
         graph.prepare_sizeless_optimizer(view, Cancellation::None),
-        Err(Error::InvalidGraph)
+        Err(Error::InvalidGraph.into())
     );
 }
 
@@ -270,5 +276,38 @@ fn sized_optimizer_preserves_large_parallel_edge_requirements() {
                 (expected, 5000, 6000)
             );
         }
+    }
+}
+
+#[test]
+fn optimizer_setup_honors_cancelled_context_at_both_source_locations() {
+    use crate::limits::CancelReason;
+
+    let mut graph = arena(2, &[[0, 1]]);
+    let view = graph.root();
+    graph.view_mut(view).cell_size = 40.0;
+    let reason = || Some(CancelReason::Cancelled);
+    let cancellation = Cancellation::Poll(&reason);
+    for (location, error) in [
+        (
+            "LocalOptimizeSetup",
+            graph
+                .prepare_sized_optimizer(view, None, &[], 0, cancellation)
+                .unwrap_err(),
+        ),
+        (
+            "sizelessOptimizer.setup",
+            graph
+                .prepare_sizeless_optimizer(view, cancellation)
+                .unwrap_err(),
+        ),
+    ] {
+        assert_eq!(
+            error,
+            GuardedOptimizerError::Work(OptimizationError {
+                location,
+                kind: OptimizationErrorKind::Cancelled(CancelReason::Cancelled),
+            })
+        );
     }
 }

@@ -57,7 +57,9 @@ pub(super) fn place(
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
                         let initialized =
                             prepared.initialize_arena(arena, view, seed, cancellation)?;
-                        let admitted = arena.prepare_sizeless_optimizer(view, cancellation)?;
+                        let admitted = arena
+                            .prepare_sizeless_optimizer(view, cancellation)
+                            .map_err(|error| error.into_layout_error())?;
                         let mut prepared =
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
                         prepared.bind_sizeless_admission(admitted)?;

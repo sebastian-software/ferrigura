@@ -1610,6 +1610,9 @@
   "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerMoveLowLimitRestoresMidMutation": [
     "layout_graph::source_views::optimizer_geometry::tests::optimizer_move_work_exhaustion_reverts_the_parent_mid_mutation"
   ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerSetupHonorsCanceledContext": [
+    "layout_graph::source_views::optimizer_geometry::tests::optimizer_setup_honors_cancelled_context_at_both_source_locations"
+  ],
   "internal/placement/optimizer_unoccupied_test.go#TestOptimizerCheckedSetMatchesMap": [
     "sizeless::sized_candidates::checked_offsets::tests::checked_offsets_match_go_map_operations_and_rollback"
   ],

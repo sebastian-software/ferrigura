@@ -136,9 +136,11 @@ pub fn optimizer_geometry_checkpoint(
                     .map(|()| ResultValue::None),
                 Query::IsDescendant { node, container } => arena
                     .optimizer_is_descendant_of(Some(node), container, &mut work)
+                    .map_err(super::GuardedOptimizerError::into_layout_error)
                     .map(ResultValue::Boolean),
                 Query::SetupSizeless => arena
                     .prepare_sizeless_optimizer(view, cancellation)
+                    .map_err(super::GuardedOptimizerError::into_layout_error)
                     .map(ResultValue::Admission),
                 Query::SetupSized { container, abduct } => {
                     let abductions = abduct
@@ -160,6 +162,7 @@ pub fn optimizer_geometry_checkpoint(
                         .collect::<Result<Vec<_>, Error>>()?;
                     arena
                         .prepare_sized_optimizer(view, container, &abductions, 0, cancellation)
+                        .map_err(super::GuardedOptimizerError::into_layout_error)
                         .map(|origin| {
                             let requirements = arena
                                 .view(view)
@@ -185,6 +188,7 @@ pub fn optimizer_geometry_checkpoint(
                 }
                 Query::CanOptimize { node } => arena
                     .optimizer_can_optimize_sizeless(view, node, &mut work)
+                    .map_err(super::GuardedOptimizerError::into_layout_error)
                     .map(ResultValue::Boolean),
                 Query::Move { node, point } => arena
                     .optimizer_move_node_abs(node, point, &mut work)

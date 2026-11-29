@@ -19,6 +19,33 @@ pub use proof::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};
 #[cfg(test)]
 mod tests;
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum GuardedOptimizerError {
+    Graph(Error),
+    Work(OptimizationError),
+}
+
+impl From<Error> for GuardedOptimizerError {
+    fn from(error: Error) -> Self {
+        Self::Graph(error)
+    }
+}
+
+impl From<OptimizationError> for GuardedOptimizerError {
+    fn from(error: OptimizationError) -> Self {
+        Self::Work(error)
+    }
+}
+
+impl GuardedOptimizerError {
+    pub(crate) fn into_layout_error(self) -> Error {
+        match self {
+            Self::Graph(error) => error,
+            Self::Work(error) => error.into_layout_error(),
+        }
+    }
+}
+
 impl GraphArena {
     /// The first positioned fixed node in the requested owning container
     /// establishes the origin. The search consumes the active view's order.

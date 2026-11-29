@@ -63,13 +63,15 @@ impl<'a> LocalMaintenance<'a> {
                 obstacle_count,
                 data,
             } => {
-                data.fixed_origin = arena.prepare_sized_optimizer(
-                    view,
-                    self.root,
-                    self.abductions,
-                    obstacle_count,
-                    cancellation,
-                )?;
+                data.fixed_origin = arena
+                    .prepare_sized_optimizer(
+                        view,
+                        self.root,
+                        self.abductions,
+                        obstacle_count,
+                        cancellation,
+                    )
+                    .map_err(|error| error.into_layout_error())?;
                 let slots = &arena.view(view).nodes;
                 if slots
                     .iter()
