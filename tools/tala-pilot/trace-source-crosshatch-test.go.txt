@@ -12,14 +12,27 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
-type sourceCrosshatchNode struct {
-	ID       int64      `json:"id"`
-	Parent   *int       `json:"parent,omitempty"`
+type sourceCrosshatchCaption struct {
 	Size     [2]float64 `json:"size"`
-	Position *geo.Point `json:"position"`
-	Shape    string     `json:"shape,omitempty"`
+	Position int8       `json:"position"`
+	Fixed    bool       `json:"fixed"`
+}
+
+type sourceCrosshatchNode struct {
+	Columns    int                      `json:"columns,omitempty"`
+	Fixed      *geo.Point               `json:"fixed,omitempty"`
+	Is3D       bool                     `json:"is3d,omitempty"`
+	IsMultiple bool                     `json:"isMultiple,omitempty"`
+	Label      *sourceCrosshatchCaption `json:"label,omitempty"`
+	Icon       *int8                    `json:"icon,omitempty"`
+	ID         int64                    `json:"id"`
+	Parent     *int                     `json:"parent,omitempty"`
+	Size       [2]float64               `json:"size"`
+	Position   *geo.Point               `json:"position"`
+	Shape      string                   `json:"shape,omitempty"`
 }
 
 type sourceCrosshatchLabel struct {
@@ -73,23 +86,24 @@ type sourcePortMetadata struct {
 }
 
 type sourceCrosshatchScenario struct {
-	Graph            sourceCrosshatchGraph   `json:"graph"`
-	Clusters         []sourceCrosshatchGroup `json:"clusters"`
-	Sequences        [][2]any                `json:"sequences,omitempty"`
-	RouteCapacities  []int                   `json:"routeCapacities"`
-	Hierarchy        []int                   `json:"hierarchy,omitempty"`
-	TableColumns     []int                   `json:"tableColumns,omitempty"`
-	EdgePortMetadata []sourcePortMetadata    `json:"edgePortMetadata,omitempty"`
-	SwapAt           *int                    `json:"swapAt,omitempty"`
-	FanAt            *int                    `json:"fanAt,omitempty"`
-	InitialCosts     *[3]float64             `json:"initialCosts,omitempty"`
-	WatchEdge        int                     `json:"-"`
-	LineAt           *int                    `json:"lineAt,omitempty"`
-	EstimateAt       *int                    `json:"estimateAt,omitempty"`
-	BoundedLine      bool                    `json:"boundedLine,omitempty"`
-	Limit            uint64                  `json:"limit"`
-	CancelAt         int                     `json:"cancelAt"`
-	PanicAt          int                     `json:"panicAt"`
+	Graph              sourceCrosshatchGraph   `json:"graph"`
+	Clusters           []sourceCrosshatchGroup `json:"clusters"`
+	Sequences          [][2]any                `json:"sequences,omitempty"`
+	RouteCapacities    []int                   `json:"routeCapacities"`
+	Hierarchy          []int                   `json:"hierarchy,omitempty"`
+	TableColumns       []int                   `json:"tableColumns,omitempty"`
+	EdgePortMetadata   []sourcePortMetadata    `json:"edgePortMetadata,omitempty"`
+	SwapAt             *int                    `json:"swapAt,omitempty"`
+	FanAt              *int                    `json:"fanAt,omitempty"`
+	InitialCosts       *[3]float64             `json:"initialCosts,omitempty"`
+	WatchPointIdentity bool                    `json:"-"`
+	WatchEdge          int                     `json:"-"`
+	LineAt             *int                    `json:"lineAt,omitempty"`
+	EstimateAt         *int                    `json:"estimateAt,omitempty"`
+	BoundedLine        bool                    `json:"boundedLine,omitempty"`
+	Limit              uint64                  `json:"limit"`
+	CancelAt           int                     `json:"cancelAt"`
+	PanicAt            int                     `json:"panicAt"`
 }
 
 type sourceCrosshatchContext struct {
@@ -99,6 +113,7 @@ type sourceCrosshatchContext struct {
 	watch                                   *layoutgraph.Edge
 	original                                **geo.Point
 	originalPoints                          []geo.Point
+	originalPointPointers                   []*geo.Point
 	changed                                 bool
 	graph                                   *layoutgraph.Graph
 	originalCosts                           layoutgraph.RoutingCostState
@@ -123,7 +138,7 @@ func (ctx *sourceCrosshatchContext) Err() error {
 			ctx.firstMutation = ctx.polls
 		} else {
 			for slot, before := range ctx.originalPoints {
-				if point := ctx.watch.Points[slot]; *point != before {
+				if point := ctx.watch.Points[slot]; *point != before || ctx.originalPointPointers != nil && point != ctx.originalPointPointers[slot] {
 					ctx.firstMutation = ctx.polls
 					break
 				}
@@ -165,6 +180,19 @@ func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context
 		node.Graph = graph
 		if record.Shape != "" {
 			node.SetShape(record.Shape)
+		}
+		node.SetNumColumns(record.Columns)
+		node.FixedTopLeft = record.Fixed
+		node.Is3D, node.IsMultiple = record.Is3D, record.IsMultiple
+		if record.Label != nil {
+			node.Label = &layoutgraph.Label{Text: "label", Width: record.Label.Size[0], Height: record.Label.Size[1], Position: label.Position(record.Label.Position)}
+			if record.Label.Fixed {
+				node.Label.FixPosition()
+			}
+		}
+		if record.Icon != nil {
+			node.InitIcon()
+			node.Icon.Position = label.Position(*record.Icon)
 		}
 		nodes = append(nodes, node)
 	}
@@ -274,6 +302,9 @@ func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context
 	ctx := &sourceCrosshatchContext{Context: context.Background(), cancelAt: input.CancelAt, panicAt: input.PanicAt, graph: graph, originalCosts: graph.RoutingCosts()}
 	if len(edges) != 0 {
 		ctx.watch, ctx.original = edges[input.WatchEdge], original[input.WatchEdge]
+		if input.WatchPointIdentity {
+			ctx.originalPointPointers = append([]*geo.Point{}, ctx.watch.Points...)
+		}
 		for _, point := range ctx.watch.Points {
 			ctx.originalPoints = append(ctx.originalPoints, *point)
 		}

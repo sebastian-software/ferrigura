@@ -160,6 +160,8 @@ pub(crate) struct NodeState {
     pub(crate) hierarchy: Option<HierarchyId>,
     pub(crate) table_columns: usize,
     pub(crate) source_shape: Option<D2ShapeKind>,
+    // Go's empty shape uses square geometry with a distinct shape type.
+    pub(crate) source_shape_is_unset: bool,
     pub(crate) source_label_position: Option<i8>,
     pub(crate) source_icon_position: Option<i8>,
     pub(crate) herd: Option<HerdId>,

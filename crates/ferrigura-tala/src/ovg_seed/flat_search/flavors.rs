@@ -880,7 +880,7 @@ fn first_border_intersection(rectangle: Rectangle, from: Point, to: Point) -> Op
 
 // The fallback uses the reference's rounded segment intersections, whose
 // coordinates are measured from the beginning of the center-to-center line.
-pub(super) fn segment_intersection(u0: Point, u1: Point, v0: Point, v1: Point) -> Option<Point> {
+pub(crate) fn segment_intersection(u0: Point, u1: Point, v0: Point, v1: Point) -> Option<Point> {
     let udx = u1.x - u0.x;
     let vdx = v1.x - v0.x;
     let uvdx = v0.x - u0.x;

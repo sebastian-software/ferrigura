@@ -11,8 +11,6 @@ use crate::route_output::Anchor;
 use crate::routing::source_loop_offsets;
 use crate::{Edge, Error, Graph, NodeGeometry, Point};
 
-use super::modifier_extent;
-
 pub(in crate::source_engine) fn apply_to_view(arena: &mut GraphArena, view: ViewId) {
     for index in 0..arena.view(view).nodes.len() {
         let node = arena.view(view).nodes[index];
@@ -61,8 +59,7 @@ fn update_offsets(arena: &mut GraphArena, slot: usize) {
             label_height: edge.label.as_ref().map_or(0.0, |label| label.height),
         })
         .collect();
-    let modifier = modifier_extent(
-        arena.source_shape_kind(slot),
+    let modifier = arena.source_shape_kind(slot).source_modifier_extent(
         node.packing_decoration.is_3d,
         node.packing_decoration.is_multiple,
     );

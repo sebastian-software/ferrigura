@@ -35,8 +35,8 @@ mod frames;
 pub(crate) use cluster_branching::{BranchTopology, fix_cluster_edge_branching};
 pub use cluster_search::{ClusterArrangement, RoutingCluster};
 use cluster_search::{ClusterLookup, ClusterPolicy};
-pub(crate) use flavors::FixedPath;
 pub use flavors::{FixedLoop, Flavor, FlavorRoutes, RouteChoice, RouteStrategy, order_routes};
+pub(crate) use flavors::{FixedPath, segment_intersection};
 use frames::{FrameRouting, RouteFrames};
 mod hierarchy_corridors;
 mod history;
@@ -63,6 +63,7 @@ pub(crate) use reorder_duplicates::{
 mod selected_labels;
 pub(crate) use selected_labels::selected_routes_are_safe_with_bodies;
 mod shape_trace;
+pub(crate) use shape_trace::trace_d2_shape_border;
 pub use shape_trace::{
     PositionedOutline, ShapeOutline, trace_shape_border, trace_shape_borders,
     trace_shape_borders_with_cancellation,

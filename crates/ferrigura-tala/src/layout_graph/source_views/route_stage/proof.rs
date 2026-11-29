@@ -88,6 +88,8 @@ struct Outcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     changed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    node_positions: Option<Vec<Option<[String; 2]>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<Option<LineOutcome>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     estimate: Option<Option<String>>,
@@ -187,6 +189,19 @@ pub fn source_balance_checkpoints(
         scenarios,
         super::balance_segments::STAGE,
         GraphArena::balance_live_edge_segments,
+    )
+}
+
+/// Runs source TraceEdgesToShapeBorder on already positioned route fixtures.
+/// # Errors
+/// Returns an error for malformed witness metadata.
+pub fn source_trace_border_checkpoints(
+    scenarios: Vec<SourceRouteStageScenario>,
+) -> Result<impl Serialize, Error> {
+    stage_checkpoints(
+        scenarios,
+        super::trace_border::STAGE,
+        GraphArena::trace_live_edge_borders,
     )
 }
 
@@ -435,6 +450,13 @@ fn observe(
             .collect(),
         costs: [cost.crossing, cost.turn, cost.non_center_port].map(bits),
         cell: bits(arena.view(view).cell_size),
+        node_positions: (location == super::trace_border::STAGE).then(|| {
+            arena
+                .node_state
+                .iter()
+                .map(|node| node.top_left.map(|point| [bits(point.x), bits(point.y)]))
+                .collect()
+        }),
         line: scenario.line_at.map(|_| line),
         estimate: scenario.estimate_at.map(|_| estimate),
         changed: if scenario.swap_at.is_some() || scenario.fan_at.is_some() {

@@ -95,7 +95,9 @@ impl Decorations {
             spacing[side] = go_max(spacing[side], size + 2.0 * PADDING);
         }
 
-        let [right, top] = modifier_extent(node.shape, node.is_3d, node.is_multiple);
+        let [right, top] = node
+            .shape
+            .source_modifier_extent(node.is_3d, node.is_multiple);
         if right != 0.0 || top != 0.0 {
             self.margin[1] += top;
             self.margin[2] += right;
@@ -114,23 +116,6 @@ impl Decorations {
             19..=21 => Some((&mut self.padding, 3)),
             _ => None,
         }
-    }
-}
-
-fn modifier_extent(shape: D2ShapeKind, is_3d: bool, is_multiple: bool) -> [f64; 2] {
-    if is_3d {
-        [
-            15.0,
-            if shape == D2ShapeKind::Hexagon {
-                7.0
-            } else {
-                15.0
-            },
-        ]
-    } else if is_multiple {
-        [10.0, 10.0]
-    } else {
-        [0.0, 0.0]
     }
 }
 

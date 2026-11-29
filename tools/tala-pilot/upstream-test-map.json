@@ -1885,6 +1885,7 @@
     "compound::crosshatch::tests::crosshatch_work_limit_is_deterministic_and_atomic"
   ],
   "internal/routing/stage_context_atomicity_test.go#TestTraceEdgesCancellationAfterMutationRollsBack": [
+    "layout_graph::source_views::route_stage::trace_border::tests::source_trace_cancellation_after_mutation_restores_original_route",
     "ovg_seed::flat_search::shape_trace::tests::traced_circle_routes_remain_unchanged_when_publication_is_cancelled"
   ],
   "internal/routing/standalone_router_test.go#TestRouteEdgesPreservesUnselectedRoutes": [

@@ -78,6 +78,24 @@ impl D2ShapeKind {
         )
     }
 
+    /// Horizontal and upward offsets of the extra rendered shape.
+    pub(crate) const fn source_modifier_extent(self, is_3d: bool, is_multiple: bool) -> [f64; 2] {
+        if is_3d {
+            [
+                15.0,
+                if matches!(self, Self::Hexagon) {
+                    7.0
+                } else {
+                    15.0
+                },
+            ]
+        } else if is_multiple {
+            [10.0; 2]
+        } else {
+            [0.0; 2]
+        }
+    }
+
     pub(crate) const fn aspect_ratio_one(self) -> bool {
         matches!(self, Self::RealSquare | Self::Circle)
     }

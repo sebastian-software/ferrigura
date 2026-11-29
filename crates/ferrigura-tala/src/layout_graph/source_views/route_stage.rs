@@ -33,6 +33,7 @@ mod sorting;
 mod straight_fallback;
 mod straight_line;
 mod swap_ports;
+mod trace_border;
 pub(crate) mod tree_lane;
 pub(crate) mod tunnels;
 pub(crate) mod weighted;
@@ -46,6 +47,7 @@ pub use proof::{
     SourceRouteStageScenario, source_balance_checkpoints, source_cluster_branching_checkpoints,
     source_crosshatch_checkpoints, source_reorder_duplicates_checkpoints,
     source_simplify_checkpoints, source_straight_fallback_checkpoints, source_swap_checkpoints,
+    source_trace_border_checkpoints,
 };
 pub use tunnels::proof::{SourceTunnelScenario, source_tunnel_checkpoints};
 

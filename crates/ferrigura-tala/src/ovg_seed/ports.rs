@@ -250,17 +250,21 @@ impl Group {
             Self::Fixed { points, len } => (points, len, None),
             Self::TableRows { x, columns } => ([[0.0; 2]; 4], 0, Some((x, columns))),
         };
-        let row_ports = rows.into_iter().flat_map(|(x, columns)| {
-            let height = 1.0 / (f64::from(columns) + 1.0);
-            let mut center = height + height / 2.0;
-            (0..columns).map(move |_| {
-                let rounded = (center * 10_000.0).round() / 10_000.0;
-                center += height;
-                relative_point([x, rounded])
-            })
-        });
+        let row_ports = rows
+            .into_iter()
+            .flat_map(|(x, columns)| source_table_row_ports(x, usize::from(columns)));
         points.into_iter().take(len).chain(row_ports)
     }
+}
+
+pub(crate) fn source_table_row_ports(x: f64, columns: usize) -> impl Iterator<Item = [f64; 2]> {
+    let height = 1.0 / (columns as f64 + 1.0);
+    let mut center = height + height / 2.0;
+    (0..columns).map(move |_| {
+        let rounded = (center * 10_000.0).round() / 10_000.0;
+        center += height;
+        relative_point([x, rounded])
+    })
 }
 
 fn relative_point(position: [f64; 2]) -> [f64; 2] {

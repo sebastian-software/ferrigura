@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
+)
+
+func TestPilotSourceTraceBorder(t *testing.T) {
+	p := func(x, y float64) geo.Point { return geo.Point{X: x, Y: y} }
+	node := func(id int64, x, y, w, h float64, name string) sourceCrosshatchNode {
+		return sourceCrosshatchNode{ID: id, Position: geo.NewPoint(x, y), Size: [2]float64{w, h}, Shape: name}
+	}
+	edge := func(from, to int, points ...geo.Point) sourceCrosshatchEdge {
+		return sourceCrosshatchEdge{Endpoints: [2]int{from, to}, Points: append([]geo.Point{}, points...)}
+	}
+	fixture := func(nodes []sourceCrosshatchNode, edges ...sourceCrosshatchEdge) sourceCrosshatchScenario {
+		active := sourceCrosshatchView{Nodes: []int{}, Edges: []int{}}
+		for i := range nodes {
+			active.Nodes = append(active.Nodes, i)
+		}
+		caps := make([]int, len(edges))
+		for i, edge := range edges {
+			active.Edges = append(active.Edges, i)
+			caps[i] = len(edge.Points) + 3
+		}
+		return sourceCrosshatchScenario{
+			Graph:    sourceCrosshatchGraph{Nodes: nodes, Edges: append([]sourceCrosshatchEdge{}, edges...), Master: active, Components: []struct{}{}, Obstacles: []struct{}{}},
+			Clusters: []sourceCrosshatchGroup{}, RouteCapacities: caps, Limit: maxRouteStageWorkUnits,
+		}
+	}
+	write := func(name string, input sourceCrosshatchScenario) (map[string]any, *sourceCrosshatchContext) {
+		t.Helper()
+		before, positions := make([]*geo.Point, len(input.Graph.Nodes)), make([]*[2]string, len(input.Graph.Nodes))
+		for i, node := range input.Graph.Nodes {
+			if node.Position != nil {
+				before[i] = node.Position.Copy()
+			}
+		}
+		expected, ctx := runPilotSourceRouteStage(input, func(ctx context.Context, g *layoutgraph.Graph, limit uint64) error {
+			defer func() {
+				for i, node := range g.Nodes {
+					slot := input.Graph.Master.Nodes[i]
+					original := input.Graph.Nodes[slot].Position
+					if node.TopLeft != original || !node.TopLeft.Equals(before[slot]) {
+						t.Fatalf("%s: node %d did not restore the original position", name, slot)
+					}
+					if node.TopLeft != nil {
+						bits := [2]string{fmt.Sprintf("%016x", math.Float64bits(node.TopLeft.X)), fmt.Sprintf("%016x", math.Float64bits(node.TopLeft.Y))}
+						positions[slot] = &bits
+					}
+				}
+			}()
+			return traceEdgesToShapeBorderWithWorkLimit(ctx, g, limit)
+		})
+		if ctx.guard == nil {
+			for i, point := range before {
+				if point != nil {
+					positions[i] = &[2]string{fmt.Sprintf("%016x", math.Float64bits(point.X)), fmt.Sprintf("%016x", math.Float64bits(point.Y))}
+				}
+			}
+		}
+		expected["nodePositions"] = positions
+		line, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_TRACEBORDER %s\n", line)
+		return expected, ctx
+	}
+	base := func() sourceCrosshatchScenario {
+		check := fixture(
+			[]sourceCrosshatchNode{node(1, 0, 0, 100, 100, "Circle"), node(2, 300, 0, 100, 100, "Circle")},
+			edge(0, 1, p(100, 0), p(300, 100)),
+		)
+		check.WatchPointIdentity = true
+		return check
+	}
+	write("empty-stage", fixture([]sourceCrosshatchNode{}))
+	short := base()
+	short.Graph.Edges[0].Points = []geo.Point{}
+	write("absent-route-retains-capacity", short)
+	partial := base()
+	partial.Graph.Edges[0].Points = partial.Graph.Edges[0].Points[:1]
+	write("malformed-single-point-route", partial)
+	geometric := base()
+	geometric.Graph.Edges[0].Points = []geo.Point{p(100, 20), p(300, 80)}
+	write("circle-pair-traces-both-ends", geometric)
+	ok, ctx := write("circle-pair-in-place", base())
+	late := base()
+	late.CancelAt = ctx.firstMutation
+	got, cancelled := write("named-cancellation-after-shape-trace", late)
+	if cancelled.firstMutation == 0 || got["status"] != "cancelled" || !got["backingPreserved"].([]bool)[0] {
+		t.Fatalf("late named fixture must observe and roll back a shape trace: first=%d base=%+v late=%+v", ctx.firstMutation, ok, got)
+	}
+	late = base()
+	late.PanicAt = ctx.firstMutation
+	write("panic-at-publication-restores-traced-route", late)
+	used := ok["used"].(uint64)
+	for _, limit := range []uint64{0, 1, 9, used - 2, used - 1, used, used + 1} {
+		check := base()
+		check.Limit = limit
+		write(fmt.Sprintf("budget-%d", limit), check)
+	}
+	for i := 1; i <= ctx.polls; i++ {
+		check := base()
+		check.CancelAt = i
+		write(fmt.Sprintf("cancel-%d", i), check)
+	}
+
+	for _, vertical := range []bool{false, true} {
+		for _, veto := range []string{"none", "curve", "icon", "outside", "border", "inside", "unpinned", "third-node", "parent", "real-square", "unset-shape"} {
+			points := []geo.Point{p(100, 50), p(115, 50)}
+			nodes := []sourceCrosshatchNode{node(1, 0, 0, 100, 100, "Square"), node(2, 115, 0, 110, 90, "Square")}
+			nodes[0].Is3D = true
+			if vertical {
+				points = []geo.Point{p(50, 110), p(50, 100)}
+				nodes[0].Position = geo.NewPoint(0, 110)
+				nodes[1].Position = geo.NewPoint(0, 0)
+				nodes[1].Size[1] = 100
+				nodes[0].Is3D, nodes[0].IsMultiple = false, true
+			}
+			nodes[0].Fixed, nodes[1].Fixed = nodes[0].Position.Copy(), nodes[1].Position.Copy()
+			if veto == "third-node" || veto == "parent" {
+				nodes = append(nodes, node(3, -150, -150, 640, 430, "Square"))
+				if veto == "parent" {
+					index := 2
+					nodes[0].Parent = &index
+				}
+			}
+			check := fixture(nodes, edge(0, 1, points...))
+			switch veto {
+			case "curve":
+				check.EdgePortMetadata = []sourcePortMetadata{{Curved: true}}
+			case "icon":
+				position := int8(0)
+				check.Graph.Nodes[0].Icon = &position
+			case "outside", "border", "inside":
+				pos := map[string]int8{"outside": 4, "border": 25, "inside": 17}[veto]
+				check.Graph.Nodes[0].Label = &sourceCrosshatchCaption{Size: [2]float64{35, 10}, Fixed: true, Position: pos}
+			case "unpinned":
+				check.Graph.Nodes[0].Fixed = nil
+			case "real-square":
+				check.Graph.Nodes[0].Shape = "RealSquare"
+			case "unset-shape":
+				check.Graph.Nodes[0].Shape = ""
+			}
+			name := fmt.Sprintf("touching-pin-vertical-%t-%s", vertical, veto)
+			got, observation := write(name, check)
+			if veto == "none" {
+				interrupted := check
+				interrupted.CancelAt = observation.firstMutation
+				write(name+"-post-replacement-cancel", interrupted)
+				interrupted = check
+				interrupted.PanicAt = observation.firstMutation
+				write(name+"-post-replacement-panic", interrupted)
+			}
+			if replaced := !got["backingPreserved"].([]bool)[0]; replaced != (veto == "none" || veto == "inside") {
+				t.Fatalf("touching fallback failed to distinguish %s: %v", veto, got)
+			}
+		}
+	}
+	for _, kind := range []string{"Square", "Circle", "Hexagon", "Diamond", "Step", "Callout", "Package"} {
+		check := fixture(
+			[]sourceCrosshatchNode{node(1, 0.25, 0.75, 100, 100, kind), node(2, 330.6, -60.3, 95, 50, "Hexagon")},
+			edge(0, 1, p(101, 45), p(220.5, 45), p(410, -60.3)),
+			edge(0, 0, p(100.25, 38), p(142, 42), p(141, -35), p(62, -35), p(62, 0.75)),
+		)
+		check.Graph.Nodes[0].IsMultiple = true
+		check.Graph.Nodes[1].Is3D = true
+		write("fractional-modifiers-and-self-loop-"+kind, check)
+	}
+
+	for _, columns := range []int{0, 1, 4, 70_000} {
+		table := node(1, 0.25, 0.75, 100.4, 100.2, "Table")
+		table.Columns, table.Is3D = columns, true
+		row := 0.5
+		if columns > 0 {
+			rowHeight := 1.0 / (float64(columns) + 1.0)
+			row = geo.TruncateDecimals(math.Round(10_000*(rowHeight+rowHeight/2)) / 10_000)
+		}
+		y := 0.75 + math.Round(100.2*row)
+		check := fixture([]sourceCrosshatchNode{table, node(2, 300, -60, 100, 100, "Square")},
+			edge(0, 1, p(100.25, y), p(190.25, y), p(300, 0)),
+		)
+		want, _ := write(fmt.Sprintf("table-modifier-port-%d", columns), check)
+		checkX := want["routes"].([][][2]string)[0][0][0]
+		if checkX != fmt.Sprintf("%016x", math.Float64bits(115.25)) {
+			t.Fatalf("table with %d columns did not shift its rounded right port: %s", columns, checkX)
+		}
+	}
+
+	stride := base()
+	stride.Graph.Edges = nil
+	stride.Graph.Master.Edges = nil
+	stride.RouteCapacities = nil
+	for i := 0; i < 140; i++ {
+		stride.Graph.Edges = append(stride.Graph.Edges, edge(0, 1, p(100, 20), p(300, 80)))
+		stride.Graph.Master.Edges = append(stride.Graph.Master.Edges, i)
+		stride.RouteCapacities = append(stride.RouteCapacities, 6)
+	}
+	_, stridePoll := write("work-stride", stride)
+	stride.CancelAt = stridePoll.firstMutation
+	write("work-stride-cancel-after-mutation", stride)
+
+	rng := rand.New(rand.NewSource(86937))
+	for _, kind := range []string{
+		shape.SQUARE_TYPE, shape.REAL_SQUARE_TYPE, shape.PARALLELOGRAM_TYPE, shape.DOCUMENT_TYPE,
+		shape.CYLINDER_TYPE, shape.QUEUE_TYPE, shape.PAGE_TYPE, shape.PACKAGE_TYPE, shape.STEP_TYPE,
+		shape.CALLOUT_TYPE, shape.STORED_DATA_TYPE, shape.PERSON_TYPE, shape.C4_PERSON_TYPE,
+		shape.DIAMOND_TYPE, shape.OVAL_TYPE, shape.CIRCLE_TYPE, shape.HEXAGON_TYPE, shape.CLOUD_TYPE,
+		shape.TABLE_TYPE, shape.CLASS_TYPE, shape.TEXT_TYPE, shape.CODE_TYPE, shape.IMAGE_TYPE,
+	} {
+		for caseIndex, size := range [][2]float64{{117, 83}, {13, 23}, {530.25, 390.61}, {155.6, 7.4}, {0, 0}, {109.6, 180.425}} {
+			x, y := rng.Float64()*231-169, rng.Float64()*383-290
+			w, h := size[0], size[1]
+			nodes := []sourceCrosshatchNode{node(1, x, y, w, h, kind), node(2, x+w+350, y+h+700, 113.57, 73.6, kind)}
+			nodes[0].IsMultiple = caseIndex == 3
+			nodes[1].Is3D = caseIndex == 2
+			var edges []sourceCrosshatchEdge
+			for i := 0; i < 16; i++ {
+				first, second := rng.Float64(), rng.Float64()
+				from := [4]geo.Point{p(x+first*w, y), p(x, y+first*h), p(x+first*w, y+h), p(x+w, y+first*h)}[i%4]
+				to := [4]geo.Point{p(x+w+350+second*113.57, y+h+700+73.6), p(x+w+350+113.57, y+h+700+second*73.6), p(x+w+350+second*113.57, y+h+700), p(x+w+350, y+h+700+second*73.6)}[i%4]
+				if i%3 == 0 {
+					edges = append(edges, edge(0, 1, from, to))
+				} else {
+					x1, y1 := [4]float64{0, -90, 0, 90}[i%4], [4]float64{-90, 0, 90, 0}[i%4]
+					edges = append(edges, edge(0, 1, from, p(from.X+x1, from.Y+y1), p(to.X-x1, to.Y-y1), to))
+				}
+			}
+			write(fmt.Sprintf("%s-outline-size-%d", kind, caseIndex), fixture(nodes, edges...))
+		}
+	}
+}

@@ -16,7 +16,9 @@ use super::work::{GuardedScan, RouteScan};
 use super::{Rectangle, euclidean};
 
 mod bezier;
+mod d2_shapes;
 mod ellipse;
+pub(crate) use d2_shapes::trace_d2_shape_border;
 
 /// A positioned outline at the route tracing stage.
 #[derive(Clone, Copy, Debug)]
@@ -127,6 +129,10 @@ pub fn trace_shape_border(outline: PositionedOutline, port: Point, adjacent: Poi
         ShapeOutline::Cylinder => Outline::cylinder,
         ShapeOutline::Step => Outline::step,
     };
+    trace_outline(area, port, adjacent, draw)
+}
+
+fn trace_outline(area: Rectangle, port: Point, adjacent: Point, draw: fn(&mut Outline)) -> Point {
     let scale = if port.x == adjacent.x {
         area.height
     } else {

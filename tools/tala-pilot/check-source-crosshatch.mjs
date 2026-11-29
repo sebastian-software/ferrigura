@@ -10,9 +10,9 @@ const { values } = parseArgs({ options: {
   d2: { type: 'string' }, rust: { type: 'string' }, oracle: { type: 'string' }, stage: { type: 'string', default: 'crosshatch' },
 } });
 assert(values.d2 && values.rust, 'Pass --d2 and --rust.');
-const testNames = { balance: 'Balance', crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel', swap: 'Swap', 'straight-fallback': 'StraightFallback', 'cluster-branching': 'ClusterBranching', 'reorder-duplicates': 'ReorderDuplicates' };
+const testNames = { balance: 'Balance', crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel', swap: 'Swap', 'straight-fallback': 'StraightFallback', 'cluster-branching': 'ClusterBranching', 'reorder-duplicates': 'ReorderDuplicates', 'trace-border': 'TraceBorder' };
 const name = testNames[values.stage];
-assert(name, 'Choose balance, crosshatch, simplify, straight-fallback, cluster-branching, reorder-duplicates, swap or tunnel.');
+assert(name, `Choose one of: ${Object.keys(testNames).join(', ')}.`);
 
 const root = resolve(values.d2);
 const reference = await readFile(new URL('reference/build.sh', import.meta.url), 'utf8');

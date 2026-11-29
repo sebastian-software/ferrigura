@@ -23,6 +23,7 @@ struct ScenarioNode {
     position: Option<Point>,
     fixed: Option<Point>,
     shape: String,
+    columns: usize,
     nears: Vec<usize>,
     label: Option<ScenarioCaption>,
     icon: Option<i8>,
@@ -281,6 +282,8 @@ impl CombineSubgraphScenario {
             state.margin = node.margin;
             state.loop_offsets = node.loop_offsets;
             state.source_shape = D2ShapeKind::from_type_name(&node.shape);
+            state.source_shape_is_unset = node.shape.is_empty();
+            state.table_columns = node.columns;
             arena.set_decoration_positions(
                 slot,
                 node.label.as_ref().map(|label| label.position),
