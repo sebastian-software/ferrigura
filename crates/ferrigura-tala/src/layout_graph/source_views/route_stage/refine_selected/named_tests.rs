@@ -50,7 +50,7 @@ fn cancellation_at_selected_route_commit_restores_the_hierarchy_winner() {
     };
     assert_eq!(
         accepted.refine_source_selected_routes(accepted.root(), Cancellation::Poll(&observe)),
-        Ok(SelectedRefinementOutcome::Complete)
+        Ok(())
     );
     assert_eq!(
         accepted.selected_route(0),

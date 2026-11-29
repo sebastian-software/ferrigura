@@ -23,6 +23,8 @@ struct Scenario {
     route_caps: Vec<usize>,
     #[serde(default)]
     direct_stage: String,
+    #[serde(default)]
+    selection: Vec<i64>,
 }
 
 #[derive(Serialize)]
@@ -90,27 +92,35 @@ fn observe(scenario: Scenario) -> Observation {
     let result = match scenario.direct_stage.as_str() {
         "HierarchyCorridors" => {
             direct(SelectedRefinement::HierarchyCorridors);
-            arena
-                .refine_source_hierarchy_corridors(view, cancellation)
-                .map(|()| SelectedRefinementOutcome::Complete)
+            arena.refine_source_hierarchy_corridors(view, cancellation)
         }
         "HierarchyFanPorts" => {
             direct(SelectedRefinement::HierarchyFanPorts);
-            arena
-                .refine_source_hierarchy_fan(view, cancellation)
-                .map(|()| SelectedRefinementOutcome::Complete)
+            arena.refine_source_hierarchy_fan(view, cancellation)
         }
         "OrdinaryLabelRoutes" => {
             direct(SelectedRefinement::OrdinaryLabelRoutes);
-            arena
-                .refine_source_ordinary_labels(view, cancellation)
-                .map(|()| SelectedRefinementOutcome::Complete)
+            arena.refine_source_ordinary_labels(view, cancellation)
         }
         "OrdinaryDetours" => {
             direct(SelectedRefinement::OrdinaryDetours);
-            arena
-                .refine_source_ordinary_detours(view, cancellation)
-                .map(|()| SelectedRefinementOutcome::Complete)
+            arena.refine_source_ordinary_detours(view, cancellation)
+        }
+        "OrdinaryFanLanes" => {
+            direct(SelectedRefinement::OrdinaryFanLanes);
+            let selected = scenario
+                .selection
+                .iter()
+                .map(|id| {
+                    arena
+                        .ordered_graph
+                        .edges
+                        .iter()
+                        .position(|edge| edge.id == *id)
+                        .unwrap()
+                })
+                .collect::<Vec<_>>();
+            arena.refine_source_ordinary_fan(view, &selected, cancellation)
         }
         "" => arena.refine_source_selected_routes_observed(view, cancellation, direct),
         name => panic!("unknown selected route operation {name}"),
@@ -118,8 +128,7 @@ fn observe(scenario: Scenario) -> Observation {
     let status = match result {
         Err(Error::Cancelled) => "cancelled".into(),
         Err(error) => format!("error: {error:?}"),
-        Ok(SelectedRefinementOutcome::Complete) => "ok".into(),
-        Ok(SelectedRefinementOutcome::Missing(operation)) => format!("missing: {operation:?}"),
+        Ok(()) => "ok".into(),
     };
     let routes = (0..arena.ordered_graph.edges.len())
         .map(|slot| {

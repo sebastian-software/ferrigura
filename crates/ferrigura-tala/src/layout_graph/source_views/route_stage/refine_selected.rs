@@ -19,7 +19,7 @@ mod pair;
 mod proof;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SelectedRefinement {
+enum SelectedRefinement {
     HierarchyCorridors,
     HierarchyFanPorts,
     OrdinaryLabelRoutes,
@@ -28,19 +28,12 @@ pub(crate) enum SelectedRefinement {
     LabeledLanes,
 }
 
-/// Missing lower operations are explicit during the mechanical port.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SelectedRefinementOutcome {
-    Complete,
-    Missing(SelectedRefinement),
-}
-
 impl GraphArena {
     pub(crate) fn refine_source_selected_routes(
         &mut self,
         view: ViewId,
         cancellation: Cancellation<'_>,
-    ) -> Result<SelectedRefinementOutcome, Error> {
+    ) -> Result<(), Error> {
         self.refine_source_selected_routes_observed(view, cancellation, |_| {})
     }
 
@@ -49,7 +42,7 @@ impl GraphArena {
         view: ViewId,
         cancellation: Cancellation<'_>,
         mut observe: impl FnMut(SelectedRefinement),
-    ) -> Result<SelectedRefinementOutcome, Error> {
+    ) -> Result<(), Error> {
         use SelectedRefinement::*;
 
         let graph = self.view(view);
@@ -75,23 +68,30 @@ impl GraphArena {
         let attempt = catch_unwind(AssertUnwindSafe(|| {
             for operation in common.iter().copied().chain(pair.then_some(LabeledLanes)) {
                 observe(operation);
-                let completed = match operation {
-                    LabeledLanes => {
-                        routes.arena.refine_source_labeled_lanes(view)?;
-                        true
+                match operation {
+                    HierarchyCorridors => routes
+                        .arena
+                        .refine_source_hierarchy_corridors(view, cancellation)?,
+                    HierarchyFanPorts => routes
+                        .arena
+                        .refine_source_hierarchy_fan(view, cancellation)?,
+                    OrdinaryLabelRoutes => routes
+                        .arena
+                        .refine_source_ordinary_labels(view, cancellation)?,
+                    OrdinaryDetours => routes
+                        .arena
+                        .refine_source_ordinary_detours(view, cancellation)?,
+                    OrdinaryFanLanes => {
+                        let selected = routes.arena.view(view).edges.clone();
+                        routes
+                            .arena
+                            .refine_source_ordinary_fan(view, &selected, cancellation)?;
                     }
-                    _ => routes.arena.run_selected_refinement_admission(
-                        view,
-                        operation,
-                        cancellation,
-                    )?,
-                };
-                if !completed {
-                    return Ok::<_, Error>(Attempt::Missing(operation));
+                    LabeledLanes => routes.arena.refine_source_labeled_lanes(view)?,
                 }
             }
             if !routes.changed() {
-                return Ok(Attempt::Rejected);
+                return Ok::<_, Error>(false);
             }
             let after =
                 routes
@@ -102,37 +102,18 @@ impl GraphArena {
                 routes
                     .arena
                     .source_inspect(view, cancellation, EVALUATION_LIMIT as i64, |_| {})?;
-            Ok(if preserves_layout(&before, &after) {
-                Attempt::Accepted
-            } else {
-                Attempt::Rejected
-            })
+            Ok(preserves_layout(&before, &after))
         }));
 
-        if matches!(attempt, Ok(Ok(Attempt::Accepted))) {
+        let accepted = matches!(attempt, Ok(Ok(true)));
+        if accepted {
             routes.install_replacements();
         }
-
-        // The final caller check is made for a successful pass, an optional
-        // failure, and a panic. A cancellation vetoes even accepted geometry.
+        // Caller cancellation vetoes even an otherwise accepted edit.
         check_cancel(cancellation)?;
-        match attempt {
-            Ok(Ok(Attempt::Accepted)) => {
-                routes.committed = true;
-                Ok(SelectedRefinementOutcome::Complete)
-            }
-            Ok(Ok(Attempt::Missing(operation))) => {
-                Ok(SelectedRefinementOutcome::Missing(operation))
-            }
-            _ => Ok(SelectedRefinementOutcome::Complete),
-        }
+        routes.committed = accepted;
+        Ok(())
     }
-}
-
-enum Attempt {
-    Accepted,
-    Rejected,
-    Missing(SelectedRefinement),
 }
 
 fn preserves_layout(before: &Inspection, after: &Inspection) -> bool {

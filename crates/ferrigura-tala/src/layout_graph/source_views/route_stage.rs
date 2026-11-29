@@ -20,7 +20,6 @@ mod point_capacity;
 mod proof;
 mod refine_selected;
 mod reorder_duplicates;
-pub(crate) use refine_selected::{SelectedRefinement, SelectedRefinementOutcome};
 pub(crate) mod route_component;
 pub(crate) mod route_loops;
 pub(crate) mod route_search_work;

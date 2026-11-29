@@ -1,53 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{hierarchy_corridors,hierarchy_fan_clearance,ordinary_detours,ordinary_fan_lanes,selected_label_clearance,shortcut_routes}.go.
 
-use super::{GraphArena, SelectedRefinement, ViewId, check_cancel};
+use super::{GraphArena, ViewId};
 use crate::{
     Error, NodeGeometry, Point,
     layout_graph::source_views::decorations::outside_position,
-    limits::Cancellation,
     ovg_seed::{D2ShapeKind, flat_search::SourceFanFace},
 };
 
 use super::super::shortcut::orthogonal;
 
 impl GraphArena {
-    pub(super) fn run_selected_refinement_admission(
-        &mut self,
-        view: ViewId,
-        operation: SelectedRefinement,
-        cancellation: Cancellation<'_>,
-    ) -> Result<bool, Error> {
-        let graph = self.view(view);
-        let skip_shortcut = || self.shortcut_input_too_large(view);
-        let skip = match operation {
-            SelectedRefinement::HierarchyCorridors => {
-                self.refine_source_hierarchy_corridors(view, cancellation)?;
-                return Ok(true);
-            }
-            SelectedRefinement::HierarchyFanPorts => {
-                self.refine_source_hierarchy_fan(view, cancellation)?;
-                return Ok(true);
-            }
-            SelectedRefinement::OrdinaryLabelRoutes => {
-                self.refine_source_ordinary_labels(view, cancellation)?;
-                return Ok(true);
-            }
-            SelectedRefinement::OrdinaryDetours => {
-                self.refine_source_ordinary_detours(view, cancellation)?;
-                return Ok(true);
-            }
-            SelectedRefinement::OrdinaryFanLanes => {
-                graph.edges.len() < 2 || skip_shortcut() || !self.can_split_arrivals(view)?
-            }
-            SelectedRefinement::LabeledLanes => unreachable!(),
-        };
-        if skip {
-            check_cancel(cancellation)?;
-        }
-        Ok(skip)
-    }
-
     pub(super) fn skips_source_ordinary_label_routes(&self, view: ViewId) -> bool {
         let graph = self.view(view);
         graph.nodes.len() > 32
@@ -177,34 +140,48 @@ impl GraphArena {
                 || length == 4 && !record.source_arrow && !record.target_arrow)
     }
 
-    fn can_split_arrivals(&self, view: ViewId) -> Result<bool, Error> {
-        let mut groups: Vec<(Arrival, Vec<[f64; 2]>)> = Vec::new();
-        for &edge in &self.view(view).edges {
+    pub(super) fn ordinary_arrival_groups(
+        &self,
+        selected: &[usize],
+    ) -> Result<Vec<Vec<usize>>, Error> {
+        let mut groups: Vec<ArrivalGroup> = Vec::new();
+        for &edge in selected {
             let Some((key, span)) = self.selected_arrival(edge)? else {
                 continue;
             };
-            if let Some((_, spans)) = groups.iter_mut().find(|(other, _)| *other == key) {
-                spans.push(span);
+            if let Some(group) = groups.iter_mut().find(|group| group.key == key) {
+                group.tracks.push((edge, span));
             } else {
-                groups.push((key, vec![span]));
+                groups.push(ArrivalGroup {
+                    key,
+                    tracks: vec![(edge, span)],
+                });
             }
         }
-        Ok(groups.into_iter().any(|(_, spans)| {
-            (2..=8).contains(&spans.len()) && {
-                let low = spans
+        Ok(groups
+            .into_iter()
+            .filter_map(|group| {
+                let tracks = group.tracks;
+                if !(2..=8).contains(&tracks.len()) {
+                    return None;
+                }
+                let low = tracks
                     .iter()
-                    .map(|span| span[0])
+                    .map(|(_, span)| span[0])
                     .fold(f64::NEG_INFINITY, f64::max);
-                let high = spans
+                let high = tracks
                     .iter()
-                    .map(|span| span[1])
+                    .map(|(_, span)| span[1])
                     .fold(f64::INFINITY, f64::min);
-                high - low >= 20.0
-            }
-        }))
+                (high - low >= 20.0).then(|| tracks.into_iter().map(|(edge, _)| edge).collect())
+            })
+            .collect())
     }
 
-    fn selected_arrival(&self, edge: usize) -> Result<Option<(Arrival, [f64; 2])>, Error> {
+    pub(super) fn selected_arrival(
+        &self,
+        edge: usize,
+    ) -> Result<Option<(Arrival, [f64; 2])>, Error> {
         let record = &self.ordered_graph.edges[edge];
         let [from, to] = [record.from, record.to];
         let points = self.selected_route(edge);
@@ -254,9 +231,14 @@ impl GraphArena {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-struct Arrival {
-    target: usize,
-    face: SourceFanFace,
-    track: f64,
-    increasing: bool,
+pub(super) struct Arrival {
+    pub(super) target: usize,
+    pub(super) face: SourceFanFace,
+    pub(super) track: f64,
+    pub(super) increasing: bool,
+}
+
+struct ArrivalGroup {
+    key: Arrival,
+    tracks: Vec<(usize, [f64; 2])>,
 }

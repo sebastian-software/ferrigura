@@ -31,11 +31,12 @@ impl GraphArena {
         {
             return check_cancel(cancellation);
         }
-        self.run_optional_hierarchy_stage(
+        self.run_optional_selected_route_stage(
             view,
             STAGE,
             cancellation,
             true,
+            &[],
             Self::refine_live_detours,
         )
     }

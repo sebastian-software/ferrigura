@@ -1632,6 +1632,9 @@
     "layout_graph::source_views::route_stage::refine_selected::hierarchy::detours::tests::source_detour_counts_only_crossings_on_painted_straight_runs",
     "ovg_seed::flat_search::detours::tests::detour_requires_crossings_on_painted_straight_portions"
   ],
+  "internal/routing/ordinary_fan_lanes_test.go#TestOrdinaryFanLanes": [
+    "layout_graph::source_views::route_stage::refine_selected::hierarchy::ordinary_fan::tests::source_ordinary_fan_obeys_selection_hierarchy_caption_and_port_constraints"
+  ],
   "internal/routing/ovg_crossing_index_shared_test.go#TestSharedCrossingIndexMatchesOwnIndex": [
     "ovg_seed::flat_search::flavors::tests::shared_grid_preserves_every_flavor_preparation_charge"
   ],

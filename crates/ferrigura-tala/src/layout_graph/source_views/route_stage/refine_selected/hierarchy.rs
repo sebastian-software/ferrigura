@@ -21,6 +21,7 @@ use super::super::{
 
 mod detours;
 mod fan;
+mod ordinary_fan;
 mod ordinary_labels;
 
 const STAGE: &str = "RefineHierarchyCorridors";
@@ -45,30 +46,32 @@ impl GraphArena {
         {
             return check_cancel(cancellation);
         }
-        self.run_optional_hierarchy_stage(
+        self.run_optional_selected_route_stage(
             view,
             STAGE,
             cancellation,
             false,
+            &[],
             Self::refine_live_corridors,
         )
     }
 
-    fn run_optional_hierarchy_stage(
+    fn run_optional_selected_route_stage(
         &mut self,
         view: ViewId,
         stage: &'static str,
         cancellation: Cancellation<'_>,
         poll_on_limit: bool,
+        extra: &[usize],
         run: impl FnOnce(&mut Self, ViewId, &mut SourceRouteGuard<'_>) -> Result<(), Error>,
     ) -> Result<(), Error> {
         self.validate_source_view(view, cancellation, stage)
             .map_err(super::super::super::preflight::PreflightError::into_layout_error)?;
         let mut work = SourceRouteGuard::new(cancellation, MAX_ROUTE_STAGE_WORK)?;
         let result = self
-            .validate_source_route_geometry(view, &[], &mut work)
+            .validate_source_route_geometry(view, extra, &mut work)
             .and_then(|()| {
-                self.source_route_transaction(view, &[], &mut work, |arena, work| {
+                self.source_route_transaction(view, extra, &mut work, |arena, work| {
                     run(arena, view, work)
                 })
             });
@@ -387,6 +390,7 @@ struct FanObstacles {
     view: ViewId,
     labels: std::rc::Rc<[Box]>,
     obstacle_nodes: Option<Vec<usize>>,
+    obstacle_edges: Option<std::rc::Rc<[usize]>>,
 }
 
 impl FanObstacles {
@@ -426,6 +430,7 @@ impl FanObstacles {
             view,
             labels: labels.into(),
             obstacle_nodes: None,
+            obstacle_edges: None,
         }))
     }
 
@@ -434,7 +439,23 @@ impl FanObstacles {
             view: self.view,
             labels: self.labels.clone(),
             obstacle_nodes: Some(nodes),
+            obstacle_edges: self.obstacle_edges.clone(),
         }
+    }
+
+    fn with_edges(&self, edges: Vec<usize>) -> Self {
+        Self {
+            view: self.view,
+            labels: self.labels.clone(),
+            obstacle_nodes: self.obstacle_nodes.clone(),
+            obstacle_edges: Some(edges.into()),
+        }
+    }
+
+    fn edges<'a>(&'a self, arena: &'a GraphArena) -> &'a [usize] {
+        self.obstacle_edges
+            .as_deref()
+            .unwrap_or(&arena.view(self.view).edges)
     }
 
     fn nodes<'a>(&'a self, arena: &'a GraphArena) -> &'a [usize] {
@@ -490,7 +511,6 @@ impl FanObstacles {
         ignore: &[usize],
         work: &mut SourceRouteGuard<'_>,
     ) -> Result<bool, Error> {
-        let graph = arena.view(self.view);
         for &candidate in self.nodes(arena) {
             work.step()?;
             let body = arena.node_box(candidate)?.ok_or(Error::InvalidGraph)?;
@@ -516,7 +536,7 @@ impl FanObstacles {
             }
         }
         let limits = Some([side_span(strip, true), side_span(strip, false)]);
-        for &edge in &graph.edges {
+        for &edge in self.edges(arena) {
             let route = arena.selected_route(edge);
             work.add((route.len() + 2) as u64)?;
             if ignore.contains(&edge) {

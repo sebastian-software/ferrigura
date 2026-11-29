@@ -30,7 +30,14 @@ impl GraphArena {
         {
             return Ok(());
         }
-        self.run_optional_hierarchy_stage(view, STAGE, cancellation, false, Self::refine_live_fan)
+        self.run_optional_selected_route_stage(
+            view,
+            STAGE,
+            cancellation,
+            false,
+            &[],
+            Self::refine_live_fan,
+        )
     }
 
     fn refine_live_fan(

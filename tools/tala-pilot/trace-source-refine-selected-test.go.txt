@@ -59,6 +59,12 @@ func selectedRefinementFixture(mode string) *layoutgraph.Graph {
 	if kind, direct := strings.CutPrefix(mode, "labels:"); direct {
 		return selectedOrdinaryLabelFixture(kind)
 	}
+	if mode == "ordinary-fan-move" {
+		return selectedOrdinaryFanFixture("fan")
+	}
+	if kind, direct := strings.CutPrefix(mode, "ordinary-fan:"); direct {
+		return selectedOrdinaryFanFixture(kind)
+	}
 	g := layoutgraph.NewGraph()
 	from := g.AddNode(layoutgraph.NewNode(1, 200, 80))
 	to := g.AddNode(layoutgraph.NewNode(2, 200, 80))
@@ -132,6 +138,7 @@ func observeSelectedRefinement(t *testing.T, mode string, stop int) (int, bool) 
 	}
 	ctx := &selectedRefinementObserver{Context: context.Background(), stop: stop, operations: []string{}}
 	directStage := ""
+	selection := []layoutgraph.EntityID{}
 	if strings.HasPrefix(mode, "corridors:") {
 		directStage = "HierarchyCorridors"
 		ctx.SelectedRefinement(directStage)
@@ -148,6 +155,17 @@ func observeSelectedRefinement(t *testing.T, mode string, stop int) (int, bool) 
 		directStage = "OrdinaryLabelRoutes"
 		ctx.SelectedRefinement(directStage)
 		err = routing.RefineOrdinaryLabelRoutes(ctx, g)
+	} else if strings.HasPrefix(mode, "ordinary-fan:") {
+		directStage = "OrdinaryFanLanes"
+		ctx.SelectedRefinement(directStage)
+		selected := g.Edges
+		if mode == "ordinary-fan:unselected" {
+			selected = selected[:1]
+		}
+		for _, e := range selected {
+			selection = append(selection, e.ID)
+		}
+		err = routing.RefineOrdinaryFanLanes(ctx, g, selected)
 	} else {
 		err = refineSelectedRoutes(ctx, g)
 	}
@@ -174,7 +192,7 @@ func observeSelectedRefinement(t *testing.T, mode string, stop int) (int, bool) 
 		"name": fmt.Sprintf("%s-%d", mode, stop),
 		"input": map[string]any{
 			"fixture": json.RawMessage(input), "hierarchy": hierarchy, "forced": forced,
-			"rootHierarchy": g.IsRootHierarchy, "cancelAt": stop, "routeCaps": caps, "directStage": directStage,
+			"rootHierarchy": g.IsRootHierarchy, "cancelAt": stop, "routeCaps": caps, "directStage": directStage, "selection": selection,
 		},
 		"expected": map[string]any{
 			"status": status, "polls": ctx.checks, "operations": ctx.operations,
@@ -189,13 +207,13 @@ func observeSelectedRefinement(t *testing.T, mode string, stop int) (int, bool) 
 }
 
 func TestPilotSourceRefineSelectedRoutes(t *testing.T) {
-	for _, mode := range []string{"parallel", "reciprocal", "single", "hierarchy-only", "root", "forced", "outside", "clear", "hierarchy-change", "hierarchy-fan", "ordinary-label-move", "filled-pair"} {
+	for _, mode := range []string{"parallel", "reciprocal", "single", "hierarchy-only", "root", "forced", "outside", "clear", "hierarchy-change", "hierarchy-fan", "ordinary-label-move", "filled-pair", "ordinary-fan-move"} {
 		checks, changed := observeSelectedRefinement(t, mode, 0)
-		if mode == "parallel" || mode == "reciprocal" || mode == "root" || mode == "forced" || mode == "hierarchy-change" || mode == "ordinary-label-move" {
+		if mode == "parallel" || mode == "reciprocal" || mode == "root" || mode == "forced" || mode == "hierarchy-change" || mode == "ordinary-label-move" || mode == "ordinary-fan-move" {
 			if !changed {
 				t.Fatalf("%s recorded no actual route replacement", mode)
 			}
-			if mode != "parallel" && mode != "hierarchy-change" && mode != "ordinary-label-move" {
+			if mode != "parallel" && mode != "hierarchy-change" && mode != "ordinary-label-move" && mode != "ordinary-fan-move" {
 				continue
 			}
 			for ordinal := 1; ordinal <= checks; ordinal++ {
@@ -520,6 +538,71 @@ func TestPilotSourceOrdinaryLabels(t *testing.T) {
 			}
 			for ordinal := 1; ordinal <= checks; ordinal++ {
 				observeSelectedRefinement(t, "labels:"+mode, ordinal)
+			}
+		}
+	}
+}
+
+func selectedOrdinaryFanFixture(kind string) *layoutgraph.Graph {
+	g := layoutgraph.NewGraph()
+	add := func(x, y, w, h float64) *layoutgraph.Node {
+		n := g.AddNode(layoutgraph.NewNode(int64(len(g.Nodes)+1), w, h))
+		n.TopLeft = geo.NewPoint(x, y)
+		return n
+	}
+	target := add(0, 180, 160, 50)
+	var src *layoutgraph.Node
+	for i := range 3 {
+		x := 200. + float64(i)*60
+		if kind != "parallel" || i == 0 {
+			src = add(x-30, 0, 60, 50)
+		} else {
+			x = 200
+		}
+		e := g.Connect(src, target)
+		e.ID = layoutgraph.EntityID(40 + len(g.Edges))
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		if kind == "bidirectional" {
+			e.SourceArrowhead = layoutgraph.TriangleArrowhead
+		}
+		e.Points = geo.Route{geo.NewPoint(x, 50), geo.NewPoint(x, 115), geo.NewPoint(80, 115), geo.NewPoint(80, 180)}
+	}
+	switch kind {
+	case "root":
+		g.IsRootHierarchy = true
+	case "forced":
+		target.ForceHierarchy = true
+	case "blocked":
+		add(0, 105, 350, 20)
+	case "parallel":
+		target.Label = &layoutgraph.Label{Text: "outside", Position: label.OutsideTopCenter, Width: 12, Height: 12}
+	case "rotated":
+		for _, n := range g.Nodes {
+			n.TopLeft.X, n.TopLeft.Y = n.TopLeft.Y, n.TopLeft.X
+			n.Width, n.Height = n.Height, n.Width
+		}
+		for _, e := range g.Edges {
+			for _, p := range e.Points {
+				p.X, p.Y = p.Y, p.X
+			}
+		}
+	}
+	return g
+}
+
+func TestPilotSourceOrdinaryFan(t *testing.T) {
+	for _, mode := range []string{"fan", "parallel", "rotated", "bidirectional", "blocked", "unselected", "root", "forced"} {
+		checks, moved := observeSelectedRefinement(t, "ordinary-fan:"+mode, 0)
+		if mode == "fan" || mode == "parallel" || mode == "rotated" {
+			if !moved {
+				t.Fatalf("%s expected a new lane", mode)
+			}
+		}
+		if mode == "fan" {
+			for ordinal := 1; ordinal <= checks; ordinal++ {
+				if _, moved := observeSelectedRefinement(t, "ordinary-fan:"+mode, ordinal); moved {
+					t.Fatalf("cancellation %d left a changed lane", ordinal)
+				}
 			}
 		}
 	}
