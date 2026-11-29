@@ -19,39 +19,28 @@ const TEMPORARY_OFFSET: Point = Point {
 };
 
 impl GraphArena {
-    /// Executes the first BinPack pipeline stage, while routes are still unset.
-    pub(crate) fn source_bin_pack_before_routes(
+    /// Packs the current view, selecting the routed path from its edge inventory.
+    pub(crate) fn source_bin_pack(
         &mut self,
         view: ViewId,
         cancellation: Cancellation<'_>,
     ) -> Result<(), Error> {
         let mut work = WorkGuard::new(cancellation, STAGE, MAX_BIN_PACK_WORK_UNITS)
             .map_err(WorkError::into_layout_error)?;
-        self.source_bin_pack_no_routes_atomic(view, cancellation, &mut work)
+        self.source_bin_pack_atomic(view, None, cancellation, &mut work)
     }
 
-    /// Executes the second BinPack pipeline stage with the live route inventory.
-    pub(crate) fn source_bin_pack_after_routing(
-        &mut self,
-        view: ViewId,
-        cancellation: Cancellation<'_>,
-    ) -> Result<(), Error> {
-        let mut work = WorkGuard::new(cancellation, STAGE, MAX_BIN_PACK_WORK_UNITS)
-            .map_err(WorkError::into_layout_error)?;
-        self.source_bin_pack_routed_atomic(view, None, cancellation, &mut work)
-    }
-
-    pub(super) fn source_bin_pack_routed_atomic(
+    pub(super) fn source_bin_pack_atomic(
         &mut self,
         view: ViewId,
         root: Option<usize>,
         cancellation: Cancellation<'_>,
         work: &mut WorkGuard<'_>,
     ) -> Result<(), Error> {
-        self.source_bin_pack_routed_atomic_with_order(view, root, cancellation, true, work)
+        self.source_bin_pack_atomic_with_order(view, root, cancellation, true, work)
     }
 
-    pub(super) fn source_bin_pack_routed_atomic_with_order(
+    pub(super) fn source_bin_pack_atomic_with_order(
         &mut self,
         view: ViewId,
         root: Option<usize>,
@@ -63,28 +52,9 @@ impl GraphArena {
             let stage = Packing {
                 view,
                 cancellation,
-                allow_routes: true,
                 order_candidates,
             };
             stage.pack_guarded(arena, root, work)?;
-            finish(work)
-        })
-    }
-
-    pub(super) fn source_bin_pack_no_routes_atomic(
-        &mut self,
-        view: ViewId,
-        cancellation: Cancellation<'_>,
-        work: &mut WorkGuard<'_>,
-    ) -> Result<(), Error> {
-        self.geometry_transaction(view, work, |arena, work| {
-            let stage = Packing {
-                view,
-                cancellation,
-                allow_routes: false,
-                order_candidates: true,
-            };
-            stage.pack_guarded(arena, None, work)?;
             finish(work)
         })
     }
@@ -93,7 +63,6 @@ impl GraphArena {
 struct Packing<'a> {
     view: ViewId,
     cancellation: Cancellation<'a>,
-    allow_routes: bool,
     order_candidates: bool,
 }
 
@@ -107,9 +76,6 @@ impl Packing<'_> {
         step(work)?;
         let inventory = arena.source_packing_inventory(self.view, root, work)?;
         let routed = inventory.routes_placed;
-        if routed && !self.allow_routes {
-            return Err(Error::InvalidGraph);
-        }
         let children = arena
             .containers(self.view)
             .get(&root)

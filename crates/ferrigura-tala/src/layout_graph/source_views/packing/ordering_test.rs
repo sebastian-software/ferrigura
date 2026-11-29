@@ -200,13 +200,7 @@ fn fingerprint_hash(text: &str) -> u64 {
 fn pack(arena: &mut GraphArena, root: Option<usize>, ordered: bool) -> Result<(), Error> {
     let cancellation = Cancellation::Signal(&|| None);
     let mut work = WorkGuard::new(cancellation, "BinPack", MAX_BIN_PACK_WORK_UNITS).unwrap();
-    arena.source_bin_pack_routed_atomic_with_order(
-        arena.root(),
-        root,
-        cancellation,
-        ordered,
-        &mut work,
-    )
+    arena.source_bin_pack_atomic_with_order(arena.root(), root, cancellation, ordered, &mut work)
 }
 
 #[test]

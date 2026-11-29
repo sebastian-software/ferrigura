@@ -433,7 +433,7 @@ fn source_packing_stage_matches_pinned_go() {
         }
         let view = arena.root();
         let mut guard = work(limit);
-        let result = arena.source_bin_pack_no_routes_atomic(view, Cancellation::None, &mut guard);
+        let result = arena.source_bin_pack_atomic(view, None, Cancellation::None, &mut guard);
         let mut observed = arena.view(view).nodes.clone();
         if matches!(
             name,
@@ -600,8 +600,7 @@ fn source_routed_packing_matches_pinned_go() {
             .collect::<Vec<_>>();
         let limit = expected[4].as_i64().unwrap();
         let mut guard = work(limit);
-        let result =
-            arena.source_bin_pack_routed_atomic(view, root, Cancellation::None, &mut guard);
+        let result = arena.source_bin_pack_atomic(view, root, Cancellation::None, &mut guard);
         for (edge, original) in backing.into_iter().enumerate() {
             assert_eq!(
                 arena.edge_routes[&edge].as_ptr(),
