@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use super::{Board, BoardPatch, MAX_GRAPH_SIZE, OffsetBounds, check};
+use super::{Board, BoardPatch, BoardRoutes, MAX_GRAPH_SIZE, OffsetBounds, check};
 use crate::{Error, Point, layout_graph::Direction, limits::Cancellation};
 
 mod place;
@@ -145,7 +145,10 @@ pub(super) fn continue_leaf(
             (edge.handle, path)
         })
         .collect();
-    Ok(Some(Some(BoardPatch { bodies, routes })))
+    Ok(Some(Some(BoardPatch {
+        bodies,
+        routes: BoardRoutes::Geometry(routes),
+    })))
 }
 
 fn translation<'a>(

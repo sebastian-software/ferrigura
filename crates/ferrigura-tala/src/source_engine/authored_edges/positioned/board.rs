@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{AuthoredPositionedGraph, check};
+use super::{AuthoredPositionedGraph, RoutePatch, check};
 use crate::layout_graph::object_lookup_key;
 use crate::limits::Cancellation;
 use crate::{Error, Point};
@@ -15,9 +15,12 @@ const MAX_GRAPH_SIZE: f64 = 30_000.0;
 const MAX_BOARD_ENTITIES: usize = 256;
 const MAX_BOARD_POINTS: usize = 4096;
 
+mod groups;
 mod leaf;
 mod offset;
 mod proof;
+mod rect;
+mod reparent;
 use offset::{OffsetBounds, offset};
 pub use proof::{SourceBoardScenario, source_board_checkpoints};
 
@@ -37,11 +40,15 @@ pub(super) struct BoardSettings {
     all_paper: bool,
 }
 
+#[derive(Clone)]
 struct BoardNode<'a> {
     local: &'a str,
     identity: String,
     label: &'a str,
     label_size: [i64; 2],
+    decoration: [Option<i8>; 2],
+    parent: Option<usize>,
+    children: Vec<usize>,
     shape: &'a str,
     body: [f64; 4],
     container: bool,
@@ -50,6 +57,7 @@ struct BoardNode<'a> {
     leaf_supported: bool,
 }
 
+#[derive(Clone)]
 struct BoardEdge {
     handle: usize,
     endpoints: [usize; 2],
@@ -60,7 +68,10 @@ struct BoardEdge {
     leaf_supported: bool,
 }
 
+#[derive(Clone)]
 struct Board<'a> {
+    source: &'a AuthoredPositionedGraph,
+    root_children: Vec<usize>,
     nodes: Vec<BoardNode<'a>>,
     edges: Vec<BoardEdge>,
     groups_supported: bool,
@@ -73,8 +84,7 @@ impl AuthoredPositionedGraph {
     /// board and the exporter’s integer coordinate limits.
     ///
     /// # Errors
-    /// Returns cancellation or an unsupported local continuation before publishing
-    /// any changes to the current board.
+    /// Returns cancellation before publishing any board changes.
     pub fn continue_board(
         &mut self,
         previous: &Self,
@@ -116,6 +126,10 @@ impl AuthoredPositionedGraph {
 
 impl<'a> Board<'a> {
     fn read(graph: &'a AuthoredPositionedGraph) -> Option<Self> {
+        Self::read_records(graph, true)
+    }
+
+    fn read_records(graph: &'a AuthoredPositionedGraph, require_routes: bool) -> Option<Self> {
         let root = &graph.board;
         let edge_count = graph
             .edge_order
@@ -162,7 +176,7 @@ impl<'a> Board<'a> {
         let direction = arena.ordered_graph.direction;
         let mut nodes: Vec<_> = arena.ordered_graph.nodes.iter().collect();
         nodes.sort_unstable_by_key(|node| node.input_index);
-        let nodes = nodes
+        let mut nodes = nodes
             .into_iter()
             .map(|node| {
                 let object = &graph.objects[node.input_index];
@@ -196,6 +210,11 @@ impl<'a> Board<'a> {
                     identity: object_lookup_key(&node.absolute_id).into_owned(),
                     label: &authored.label,
                     label_size: geometry.board_label_size(),
+                    decoration: geometry.board_decoration(),
+                    parent: node
+                        .parent
+                        .map(|parent| arena.ordered_graph.nodes[parent].input_index),
+                    children: Vec::new(),
                     shape,
                     body,
                     container,
@@ -208,6 +227,39 @@ impl<'a> Board<'a> {
             })
             .collect::<Option<Vec<_>>>()?;
 
+        let tree_order = root.tree_order.as_ref().map_or_else(
+            || {
+                arena
+                    .ordered_graph
+                    .nodes
+                    .iter()
+                    .map(|node| node.input_index)
+                    .collect()
+            },
+            |order| order.iter().flatten().copied().collect::<Vec<_>>(),
+        );
+        let mut root_children = Vec::new();
+        for slot in tree_order {
+            if let Some(parent) = nodes[slot].parent {
+                nodes[parent].children.push(slot);
+            } else {
+                root_children.push(slot);
+            }
+        }
+
+        let object_path = |mut node| {
+            let mut path = Vec::new();
+            loop {
+                let record: &BoardNode<'_> = &nodes[node];
+                path.push(record.local);
+                let Some(parent) = record.parent else {
+                    break;
+                };
+                node = parent;
+            }
+            path.reverse();
+            path
+        };
         let mut handles = HashSet::with_capacity(edge_count);
         let mut route_points = 0;
         let mut edges = Vec::with_capacity(edge_count);
@@ -226,7 +278,8 @@ impl<'a> Board<'a> {
                 return None;
             }
             let points = record.source_route_state().points;
-            if points.len() < 2 || points.len() > MAX_BOARD_POINTS - route_points {
+            if require_routes && points.len() < 2 || points.len() > MAX_BOARD_POINTS - route_points
+            {
                 return None;
             }
             route_points += points.len();
@@ -238,8 +291,9 @@ impl<'a> Board<'a> {
                 handle,
                 endpoints: [from, to],
                 arrows: record.board_arrows(),
-                identity: record.board_identity(nodes[from].local, nodes[to].local),
-                leaf_supported: record.board_leaf_supported()
+                identity: record.board_identity(&object_path(from), &object_path(to)),
+                leaf_supported: path.len() >= 2
+                    && record.board_leaf_supported()
                     && leaf::port_touches(nodes[from].body, path[0])
                     && leaf::port_touches(nodes[to].body, path[path.len() - 1]),
                 path,
@@ -259,6 +313,8 @@ impl<'a> Board<'a> {
             && nodes.iter().all(|node| node.leaf_supported)
             && edges.iter().all(|edge| edge.leaf_supported);
         let board = Self {
+            source: graph,
+            root_children,
             nodes,
             edges,
             groups_supported,
@@ -372,38 +428,29 @@ fn align_board(
     let patch = translation.then(|| BoardPatch::translate(current, shift));
     let aligned = translation || offsets.iter().any(|point| point.x == 0.0 && point.y == 0.0);
 
-    // Source group search first checks admission and then observes cancellation.
-    // Defer all host writes until that observation has completed.
-    if current.groups_supported
-        && previous.groups_supported
-        && cancellation.reason().is_none()
-        && (anchors.iter().any(|anchor| {
-            let body = translated(current.nodes[anchor.current].body, shift);
-            let remainder = offset(previous.nodes[anchor.old].body, body);
-            remainder.x != 0.0 || remainder.y != 0.0
-        }) || might_move_panel(previous, current))
-    {
-        return Err(Error::UnsupportedGraph);
+    if current.groups_supported && previous.groups_supported && cancellation.reason().is_none() {
+        let mut staged;
+        let shifted = if translation {
+            staged = current.clone();
+            for node in &mut staged.nodes {
+                node.body = translated(node.body, shift);
+            }
+            for edge in &mut staged.edges {
+                for point in &mut edge.path {
+                    point.x += shift.x;
+                    point.y += shift.y;
+                }
+            }
+            &staged
+        } else {
+            current
+        };
+        if let Some(improved) = groups::improve(previous, shifted, &anchors, cancellation) {
+            return Ok((true, Some(improved)));
+        }
     }
     check(cancellation)?;
     Ok((aligned, patch))
-}
-
-fn might_move_panel(previous: &Board<'_>, current: &Board<'_>) -> bool {
-    current
-        .nodes
-        .iter()
-        .filter(|node| node.container)
-        .any(|node| {
-            previous.nodes.iter().any(|peer| {
-                peer.container
-                    && object_lookup_key(peer.local) == object_lookup_key(node.local)
-                    && peer.identity != node.identity
-            }) && !previous
-                .nodes
-                .iter()
-                .any(|peer| peer.identity == node.identity)
-        })
 }
 
 fn translated([x, y, width, height]: [f64; 4], shift: Point) -> [f64; 4] {
@@ -412,7 +459,12 @@ fn translated([x, y, width, height]: [f64; 4], shift: Point) -> [f64; 4] {
 
 struct BoardPatch {
     bodies: Vec<[f64; 4]>,
-    routes: Vec<(usize, Vec<Point>)>,
+    routes: BoardRoutes,
+}
+
+enum BoardRoutes {
+    Geometry(Vec<(usize, Vec<Point>)>),
+    Routed(RoutePatch),
 }
 
 impl BoardPatch {
@@ -423,21 +475,23 @@ impl BoardPatch {
                 .iter()
                 .map(|node| translated(node.body, shift))
                 .collect(),
-            routes: board
-                .edges
-                .iter()
-                .map(|edge| {
-                    let points = edge
-                        .path
-                        .iter()
-                        .map(|point| Point {
-                            x: point.x + shift.x,
-                            y: point.y + shift.y,
-                        })
-                        .collect();
-                    (edge.handle, points)
-                })
-                .collect(),
+            routes: BoardRoutes::Geometry(
+                board
+                    .edges
+                    .iter()
+                    .map(|edge| {
+                        let points = edge
+                            .path
+                            .iter()
+                            .map(|point| Point {
+                                x: point.x + shift.x,
+                                y: point.y + shift.y,
+                            })
+                            .collect();
+                        (edge.handle, points)
+                    })
+                    .collect(),
+            ),
         }
     }
 
@@ -449,8 +503,13 @@ impl BoardPatch {
                 .expect("board geometry was validated")
                 .set_board_box(body);
         }
-        for (handle, path) in self.routes {
-            graph.edges[handle].set_board_route(path);
+        match self.routes {
+            BoardRoutes::Geometry(routes) => {
+                for (handle, path) in routes {
+                    graph.edges[handle].set_board_route(path);
+                }
+            }
+            BoardRoutes::Routed(patch) => patch.apply(graph),
         }
     }
 }

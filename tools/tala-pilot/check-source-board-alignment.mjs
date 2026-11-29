@@ -10,6 +10,7 @@ const prefix = 'SOURCE_AUTHORED_BOARD ';
 const tests = [
   'TestPilotSourceBoardAlignment',
   'TestBoardAnchorsPreferScopedIdentity',
+  'TestMovedBoardPanels',
   'TestBoardOffsetVotingAndRounding',
   'TestBoardAlignmentCoordinateBounds',
   'TestBoardAlignmentRejectsMalformedGeometry',
@@ -19,17 +20,31 @@ const tests = [
 const output = await observeSourceTest(d2, {
   observer: 'trace-source-authored-edges-test.go.txt',
   testPattern: `^(${tests.join('|')})$`,
+  sourceHooks: {
+    'board_reparent_test.go': (source) => {
+      const accepted = 'panels, wires := movedBoardPanels(old.g, cur.g)';
+      const others = 'if p, w := movedBoardPanels(old.g, cur.g);';
+      const observe = 'emitMovedBoardPanelCase(t, old.g, cur.g)';
+      assert.equal(source.split(accepted).length, 2);
+      assert.equal(source.split(others).length, 3);
+      return source.replace(accepted, `${observe}\n${accepted}`)
+        .replaceAll(others, `${observe}\n${others}`);
+    },
+  },
 });
 const rows = output.filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
 if (capture) {
   await writeFile(resolve(capture), '[\n' + rows.map((row) => JSON.stringify(row)).join(',\n') + '\n]\n');
 } else {
-  const fixture = new URL(
-    '../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/board/pinned-cases.json',
+  const fixtures = ['pinned-reparent', 'pinned-cases'].map((name) => new URL(
+    `../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/board/${name}.json`,
     import.meta.url,
-  );
-  assert.deepEqual(rows, JSON.parse(await readFile(fixture, 'utf8')));
+  ));
+  const expected = (await Promise.all(fixtures.map(async (fixture) =>
+    JSON.parse(await readFile(fixture, 'utf8'))
+  ))).flat();
+  assert.deepEqual(rows, expected);
 }
 const results = JSON.parse(execFileSync(resolve(native), ['--source-board-alignment'], {
   encoding: 'utf8', timeout: 60_000, input: JSON.stringify(rows.map(({ input }) => input)),

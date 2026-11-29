@@ -16,6 +16,10 @@ pub enum SourceBoardScenario {
         previous: AuthoredPositionedGraph,
         current: AuthoredPositionedGraph,
     },
+    MovedPanels {
+        previous: AuthoredPositionedGraph,
+        current: AuthoredPositionedGraph,
+    },
     Vote {
         boxes: Vec<[[f64; 4]; 2]>,
     },
@@ -50,6 +54,23 @@ fn observe(input: SourceBoardScenario) -> Result<Value, Error> {
                 .map(|pair| [pair.old, pair.current])
                 .collect();
             Ok(json!(pairs))
+        }
+        SourceBoardScenario::MovedPanels { previous, current } => {
+            let previous = Board::read_records(&previous, false).ok_or(Error::InvalidGraph)?;
+            let current = Board::read_records(&current, false).ok_or(Error::InvalidGraph)?;
+            let moved = reparent::moved_panels(&previous, &current);
+            let panels: Vec<_> = current.nodes.iter().enumerate().filter_map(|(slot, _)| {
+                moved.panels.get(&slot).map(|pairs| {
+                    json!({"root": slot, "pairs": pairs.iter().map(|pair| [pair.old, pair.current]).collect::<Vec<_>>()})
+                })
+            }).collect();
+            let wires: Vec<_> = current
+                .edges
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, _)| moved.wires.get(&slot).map(|&old| [slot, old]))
+                .collect();
+            Ok(json!({ "panels": panels, "wires": wires }))
         }
         SourceBoardScenario::Vote { boxes } => {
             let offsets: Vec<_> = boxes
@@ -179,6 +200,67 @@ mod tests {
             ),
             value => value,
         }
+    }
+
+    #[test]
+    fn moved_panels_preserve_source_child_order_and_parallel_wire_identity() {
+        let cases: Vec<GoCase> =
+            serde_json::from_str(include_str!("pinned-reparent.json")).unwrap();
+        assert_eq!(cases.len(), 15);
+        for case in cases {
+            assert_eq!(
+                as_numeric_json(observe(case.input).unwrap()),
+                as_numeric_json(case.expected),
+                "{}",
+                case.name
+            );
+        }
+    }
+
+    #[test]
+    fn grouped_continuation_repositions_panels_and_keeps_internal_wire_geometry() {
+        let cases: Vec<GoCase> =
+            serde_json::from_str(include_str!("pinned-continuation.json")).unwrap();
+        assert_eq!(cases.len(), 14);
+        for case in cases {
+            assert_eq!(
+                as_numeric_json(observe(case.input).unwrap()),
+                as_numeric_json(case.expected),
+                "{}",
+                case.name
+            );
+        }
+    }
+
+    #[test]
+    fn cancellation_after_group_planning_retains_the_authored_snapshot() {
+        let cases: Vec<GoCase> =
+            serde_json::from_str(include_str!("pinned-continuation.json")).unwrap();
+        let input = cases
+            .into_iter()
+            .find(|case| case.name.ends_with("/compound_edits"))
+            .unwrap()
+            .input;
+        let SourceBoardScenario::Continue {
+            previous,
+            mut current,
+        } = input
+        else {
+            panic!("expected a continuation");
+        };
+        let storage = route_storage(&current);
+        let snapshot = board_result(&current, storage.clone(), false, None);
+        let polls = Cell::new(0);
+        let cancel = || {
+            polls.set(polls.get() + 1);
+            (polls.get() >= 6).then_some(CancelReason::Cancelled)
+        };
+        assert_eq!(
+            current.continue_board(&previous, Cancellation::Poll(&cancel)),
+            Err(Error::Cancelled)
+        );
+        assert!(polls.get() >= 6);
+        assert_eq!(board_result(&current, storage, false, None), snapshot);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, d2talalayout/board_leaf.go.
 
+use super::super::rect::Rect;
 use super::{Board, Direction, MAX_GRAPH_SIZE, Point, opposite};
 use crate::{layout_graph::geometry::segment_intersects_box, limits::Cancellation};
 
@@ -88,61 +89,6 @@ pub(super) fn place(
         }
     }
     best
-}
-
-#[derive(Clone, Copy)]
-struct Rect {
-    min_x: i64,
-    min_y: i64,
-    max_x: i64,
-    max_y: i64,
-}
-
-impl Rect {
-    fn of_body([x, y, width, height]: [f64; 4]) -> Self {
-        Self::with_size(x as i64, y as i64, width as i64, height as i64)
-    }
-
-    fn with_size(min_x: i64, min_y: i64, width: i64, height: i64) -> Self {
-        Self {
-            min_x,
-            min_y,
-            max_x: min_x + width,
-            max_y: min_y + height,
-        }
-    }
-
-    fn union(self, other: Self) -> Self {
-        Self {
-            min_x: self.min_x.min(other.min_x),
-            min_y: self.min_y.min(other.min_y),
-            max_x: self.max_x.max(other.max_x),
-            max_y: self.max_y.max(other.max_y),
-        }
-    }
-
-    fn width(self) -> i64 {
-        self.max_x - self.min_x
-    }
-    fn height(self) -> i64 {
-        self.max_y - self.min_y
-    }
-
-    fn grow(self, size: i64) -> Self {
-        Self {
-            min_x: self.min_x - size,
-            min_y: self.min_y - size,
-            max_x: self.max_x + size,
-            max_y: self.max_y + size,
-        }
-    }
-
-    fn overlaps(self, other: Self) -> bool {
-        self.min_x < other.max_x
-            && other.min_x < self.max_x
-            && self.min_y < other.max_y
-            && other.min_y < self.max_y
-    }
 }
 
 fn candidate(

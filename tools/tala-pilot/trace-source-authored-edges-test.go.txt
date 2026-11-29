@@ -506,6 +506,12 @@ func captureBoardInput(g *d2graph.Graph) authoredEdgePacket {
 		geometry["shape"] = object.Shape.Value
 		geometry["language"] = object.Language
 		geometry["labelSize"] = [2]int{object.LabelDimensions.Width, object.LabelDimensions.Height}
+		if object.LabelPosition != nil {
+			geometry["labelPosition"] = label.FromString(*object.LabelPosition)
+		}
+		if object.IconPosition != nil {
+			geometry["iconPosition"] = label.FromString(*object.IconPosition)
+		}
 		style := authoredEdgePacket{}
 		if object.Style.Opacity != nil {
 			style["opacity"] = object.Style.Opacity.Value
@@ -691,4 +697,34 @@ func TestPilotSourceBoardAlignment(t *testing.T) {
 	}
 	emit("continued/added leaf retains prior geometry", input, snapshot(graph, port == existing.Route[0], applied, nil))
 
+}
+
+func emitMovedBoardPanelCase(t *testing.T, previous, current *d2graph.Graph) {
+	t.Helper()
+	panels, wires := movedBoardPanels(previous, current)
+	pairs := make([]any, 0, len(panels))
+	routes := make([][2]int, 0, len(wires))
+	for slot, node := range current.Objects {
+		if members, found := panels[node]; found {
+			matches := make([][2]int, 0, len(members))
+			for _, pair := range members {
+				matches = append(matches, [2]int{slices.Index(previous.Objects, pair.old), slices.Index(current.Objects, pair.current)})
+			}
+			pairs = append(pairs, authoredEdgePacket{"root": slot, "pairs": matches})
+		}
+	}
+	for slot, wire := range current.Edges {
+		if old, found := wires[wire]; found {
+			routes = append(routes, [2]int{slot, slices.Index(previous.Edges, old)})
+		}
+	}
+	row, err := json.Marshal(authoredEdgePacket{
+		"name": t.Name(), "input": authoredEdgePacket{
+			"mode": "movedPanels", "previous": captureBoardInput(previous), "current": captureBoardInput(current),
+		}, "expected": authoredEdgePacket{"panels": pairs, "wires": routes},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("SOURCE_AUTHORED_BOARD %s\n", row)
 }

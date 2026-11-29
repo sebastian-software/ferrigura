@@ -140,6 +140,10 @@ impl AuthoredObjectGeometry {
         self.label_size
     }
 
+    pub(crate) fn board_decoration(&self) -> [Option<i8>; 2] {
+        [self.label_position, self.icon_position]
+    }
+
     pub(crate) fn board_leaf_supported(&self, pattern: bool, label: &str) -> bool {
         !self.style.board_unpainted(pattern)
             || !label.trim().is_empty() && !paint_is_clear(self.style.font_color.as_deref())

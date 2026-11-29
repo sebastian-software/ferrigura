@@ -196,12 +196,14 @@ impl RoutePatch {
         input: &mut AuthoredPositionedGraph,
         cancellation: Cancellation<'_>,
     ) -> Result<(), Error> {
-        commit_patch(cancellation, || {
-            for (slot, update) in self.updates {
-                input.edges[slot].apply_source_route_update(update);
-            }
-            input.edge_order = self.order;
-        })
+        commit_patch(cancellation, || self.apply(input))
+    }
+
+    fn apply(self, input: &mut AuthoredPositionedGraph) {
+        for (slot, update) in self.updates {
+            input.edges[slot].apply_source_route_update(update);
+        }
+        input.edge_order = self.order;
     }
 }
 

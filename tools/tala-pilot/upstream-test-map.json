@@ -138,6 +138,9 @@
   "board_alignment_test.go#TestContinueBoardRejectsNilContext": {
     "rustCompileFail": ["board_context"]
   },
+  "board_reparent_test.go#TestMovedBoardPanels": [
+    "source_engine::authored_edges::positioned::board::proof::tests::moved_panels_preserve_source_child_order_and_parallel_wire_identity"
+  ],
   "candidate_test.go#TestOptionalSeedCandidateCancellationPropagates": [
     "seed_selection::refinement::tests::optional_seed_candidate_cancellation_propagates"
   ],

@@ -452,14 +452,28 @@ impl AuthoredEdge {
         self.arrows
     }
 
-    pub(crate) fn board_identity(&self, source: &str, target: &str) -> String {
-        edge_key(
-            &[source],
-            &[target],
-            self.arrows[0],
-            self.arrows[1],
-            self.index,
-        )
+    pub(crate) fn board_index(&self) -> i64 {
+        self.index
+    }
+
+    pub(crate) fn matches_moved_board_edge(&self, previous: &Self) -> bool {
+        self.is_curve == previous.is_curve
+            && self.label == previous.label
+            && self.label_size == previous.label_size
+            && self
+                .heads
+                .iter()
+                .chain(&previous.heads)
+                .all(Option::is_none)
+            && self.columns == previous.columns
+            && (self.label.is_empty()
+                || self.label_position == previous.label_position
+                    && self.label_percentage.as_ref().map(Coordinate::value)
+                        == previous.label_percentage.as_ref().map(Coordinate::value))
+    }
+
+    pub(crate) fn board_identity(&self, source: &[&str], target: &[&str]) -> String {
+        edge_key(source, target, self.arrows[0], self.arrows[1], self.index)
     }
 
     pub(crate) fn board_leaf_supported(&self) -> bool {

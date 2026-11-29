@@ -9,7 +9,7 @@ pub(super) struct OffsetBounds {
 }
 
 impl OffsetBounds {
-    fn full() -> Self {
+    pub(super) fn full() -> Self {
         Self {
             axes: [[-2.0 * MAX_GRAPH_SIZE, 2.0 * MAX_GRAPH_SIZE]; 2],
         }
