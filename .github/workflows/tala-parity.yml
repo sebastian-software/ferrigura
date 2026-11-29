@@ -162,7 +162,9 @@ jobs:
           node tools/tala-pilot/check-source-refine-selected.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-root-polish.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-ovg-resources.mjs .tala-reference "$native_tests"
-      - name: Compare source graph JSON and step grouping with Go
+          node tools/tala-pilot/check-source-authoritative-routes.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-public-positioned.mjs .tala-reference "$native_tests"
+      - name: Compare source graph JSON, step grouping, and authored positions with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
           GOTOOLCHAIN: local
@@ -171,6 +173,8 @@ jobs:
           node tools/tala-pilot/check-source-graph-json.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-step-grouping.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-authored-objects.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare source visibility builds and routed packing with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
