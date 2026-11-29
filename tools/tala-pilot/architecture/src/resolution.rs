@@ -56,6 +56,7 @@ pub enum SymbolKind {
     Static,
     Constant,
     Macro,
+    External,
 }
 
 impl SymbolKind {
@@ -87,6 +88,7 @@ impl SymbolKind {
                 Namespace::Value
             }
             Self::Macro => Namespace::Macro,
+            Self::External => Namespace::Type,
         }
     }
 }
@@ -352,6 +354,17 @@ struct Binding {
 }
 
 impl Binding {
+    fn external(path: &[String]) -> Self {
+        Self {
+            definition: Definition {
+                module: ModulePath::root().child(&path[0]),
+                name: path[1..].join("::"),
+                kind: SymbolKind::External,
+            },
+            visible_from: ModulePath::root(),
+        }
+    }
+
     fn restrict(mut self, from: &ModulePath, requester: &ModulePath) -> Option<Self> {
         if can_see(from, &self.visible_from) {
             self.visible_from = from.clone();
@@ -398,6 +411,9 @@ impl<'a> Resolver<'a> {
             let Some(alias) = rest.first() else {
                 return Found::new();
             };
+            if is_standard_crate(alias) {
+                return [Binding::external(rest)].into_iter().collect();
+            }
             let root = ModulePath::root();
             let Some(scope) = self.scopes.get(&root) else {
                 return Found::new();
@@ -442,6 +458,9 @@ impl<'a> Resolver<'a> {
                 .collect();
         };
         let found = self.lookup(&module, head, scope, active);
+        if found.is_empty() && rest.len() == path.segments.len() && is_standard_crate(head) {
+            return [Binding::external(rest)].into_iter().collect();
+        }
         self.follow(found, tail, scope, active)
     }
 
@@ -460,6 +479,13 @@ impl<'a> Resolver<'a> {
             if target.definition.kind == SymbolKind::Module {
                 let children = self.lookup(&target.definition.module, head, scope, active);
                 next.extend(self.follow(children, rest, scope, active));
+            } else if target.definition.kind == SymbolKind::External {
+                let mut target = target;
+                if !target.definition.name.is_empty() {
+                    target.definition.name.push_str("::");
+                }
+                target.definition.name.push_str(&tail.join("::"));
+                next.insert(target);
             } else if target.definition.kind.is_type() {
                 // Rustc validates associated item paths. Where it is an enum
                 // variant we can also recover its exact value binding.
@@ -576,4 +602,8 @@ impl<'a> Resolver<'a> {
         explicit.extend(from_globs);
         explicit
     }
+}
+
+fn is_standard_crate(name: &str) -> bool {
+    matches!(name, "std" | "core" | "alloc")
 }

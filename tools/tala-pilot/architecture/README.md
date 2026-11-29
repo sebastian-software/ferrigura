@@ -15,13 +15,16 @@ and reports transparent aliases, static forwarders, outward reexports and
 foreign globs. Named imports, nominal types, function wrappers and constants
 are permitted by the Go policy.
 
-The tests cover the four original Go examples and Rust-specific cases. They
-also parse both macOS target profiles of the real Ferrigura TALA module tree
-and check that routing and GraphJSON resolve graph-owned types at their
-declarations.
+The tests cover the four original Go examples and Rust-specific cases. The
+TALA catalog assigns the pinned package roles to the actual Rust modules,
+including algorithms implemented as extensions of the graph arena. The
+production check runs on both macOS target profiles and reports the compiled
+oracle-only branches separately. It also injects a forbidden alias into a
+runtime routing module and an oracle bridge to check both classifications.
+An active source module without an assigned role makes the check fail.
 
 The resolver inspects source declarations. Rustc still checks type errors,
 trait dispatch and macro expansion. Associated paths report the nominal
 type or trait owner, and enum variants report their own value binding. A
-complete production ownership map and dependency check are still required
-before updating the upstream test ledger.
+separate dependency check is required for the upstream import policy.
+The upstream test ledger is recorded independently of this tool.

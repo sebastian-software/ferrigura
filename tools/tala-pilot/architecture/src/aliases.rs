@@ -50,15 +50,25 @@ pub fn aliases<'owner>(
     resolver: &Resolver<'_>,
     owner: impl Fn(&ModulePath) -> Owner<'owner>,
 ) -> Vec<AliasViolation> {
+    aliases_using(resolver, &owner, |definition| owner(&definition.module))
+}
+
+pub(crate) fn aliases_using<'owner>(
+    resolver: &Resolver<'_>,
+    module_owner: impl Fn(&ModulePath) -> Owner<'owner>,
+    symbol_owner: impl Fn(&Definition) -> Owner<'owner>,
+) -> Vec<AliasViolation> {
     use AliasViolationKind::*;
 
     let mut violations = Vec::new();
     for (path, module) in &resolver.sources.modules {
-        let source = owner(path);
+        let source = module_owner(path);
         if !matches!(source, Owner::Algorithm(_)) {
             continue;
         }
-        let foreign = |definition: &Definition| owner(&definition.module).foreign_to(source);
+        let foreign = |definition: &Definition| {
+            definition.kind != SymbolKind::External && symbol_owner(definition).foreign_to(source)
+        };
         let mut record = |line, name, kind, origin| {
             violations.push(AliasViolation {
                 file: module.file.clone(),
@@ -178,23 +188,38 @@ impl<'a, 'source, F> TypeOrigins<'a, 'source, F> {
     }
 }
 
-impl<'ast, F: Fn(&Definition) -> bool> Visit<'ast> for TypeOrigins<'_, '_, F> {
-    fn visit_path(&mut self, path: &'ast syn::Path) {
-        if self.origin.is_some() {
+impl<F: Fn(&Definition) -> bool> TypeOrigins<'_, '_, F> {
+    fn consider(&mut self, path: &syn::Path, namespace: impl Fn(SymbolKind) -> bool) {
+        if self.origin.is_some()
+            || path
+                .segments
+                .first()
+                .is_some_and(|segment| self.generics.contains(&segment.ident.to_string()))
+        {
             return;
         }
-        if !path
-            .segments
-            .first()
-            .is_some_and(|segment| self.generics.contains(&segment.ident.to_string()))
-        {
-            self.origin = self
-                .resolver
-                .resolve(self.scope, path)
-                .into_iter()
-                .find(|definition| definition.kind.is_type() && (self.foreign)(definition));
-        }
+        self.origin = self
+            .resolver
+            .resolve(self.scope, path)
+            .into_iter()
+            .find(|definition| namespace(definition.kind) && (self.foreign)(definition));
+    }
+}
+
+impl<'ast, F: Fn(&Definition) -> bool> Visit<'ast> for TypeOrigins<'_, '_, F> {
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        self.consider(path, SymbolKind::is_type);
         visit::visit_path(self, path);
+    }
+
+    fn visit_expr_path(&mut self, expression: &'ast syn::ExprPath) {
+        self.consider(&expression.path, SymbolKind::is_value);
+        if let Some(qself) = &expression.qself {
+            self.visit_qself(qself);
+        }
+        for segment in &expression.path.segments {
+            self.visit_path_arguments(&segment.arguments);
+        }
     }
 }
 
@@ -204,6 +229,11 @@ fn forwarded_path(expression: &Expr) -> Option<&syn::Path> {
         Expr::Paren(expression) => forwarded_path(&expression.expr),
         Expr::Group(expression) => forwarded_path(&expression.expr),
         Expr::Cast(expression) => forwarded_path(&expression.expr),
+        Expr::Field(expression) => forwarded_path(&expression.base),
+        Expr::Index(expression) => forwarded_path(&expression.expr),
+        Expr::Unary(expression) if matches!(expression.op, syn::UnOp::Deref(_)) => {
+            forwarded_path(&expression.expr)
+        }
         _ => None,
     }
 }

@@ -358,3 +358,121 @@ fn keeps_type_and_value_shadows_separate() {
         [SymbolKind::Type]
     );
 }
+
+#[test]
+fn algorithm_alias_policy_matches_the_four_original_go_cases() {
+    let model = r#"
+        pub mod model {
+            pub struct Node;
+            pub fn new_node() -> Node { Node }
+            pub const MAX_TOPOLOGY_REFERENCES: usize = 10_000;
+        }
+    "#;
+    let cases = [
+        (
+            "ordinary use and function wrapper",
+            r#"
+            use crate::model;
+            struct State { node: model::Node }
+            fn new_node() -> model::Node { model::new_node() }
+            const LIMIT: usize = model::MAX_TOPOLOGY_REFERENCES;
+        "#,
+            None,
+        ),
+        (
+            "type alias",
+            "use crate::model; type Node = model::Node;",
+            Some(("Node", Violation::TypeAlias)),
+        ),
+        (
+            "variable forwarder",
+            "use crate::model; static NEW_NODE: fn() -> model::Node = model::new_node;",
+            Some(("NEW_NODE", Violation::StaticForwarder)),
+        ),
+        (
+            "dot import",
+            "use crate::model::*;",
+            Some(("*", Violation::GlobImport)),
+        ),
+    ];
+    for (name, declaration, expected) in cases {
+        let source = Sources::parse(
+            &format!("{model} pub mod grouping {{ {declaration} }}"),
+            &Build::default(),
+        )
+        .unwrap();
+        let rows = aliases(&Resolver::new(&source), owner);
+        assert_eq!(
+            rows.iter()
+                .map(|row| (row.binding.as_str(), row.kind))
+                .collect::<Vec<_>>(),
+            expected.into_iter().collect::<Vec<_>>(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn follows_external_leaf_imports_without_assigning_them_a_graph_owner() {
+    let sources = Sources::parse(
+        r#"
+        mod grouping {
+            use std::collections::HashSet as Set;
+            mod helper {
+                use super::Set;
+                type Cache = Set<usize>;
+            }
+        }
+    "#,
+        &Build::default(),
+    )
+    .unwrap();
+    let resolver = Resolver::new(&sources);
+    let helper = ModulePath::from_segments(&["grouping", "helper"]);
+    let origin = resolver
+        .resolve(&helper, &parse_quote!(Set))
+        .into_iter()
+        .next()
+        .unwrap();
+    assert_eq!(origin.kind, SymbolKind::External);
+    assert_eq!(origin.module, ModulePath::from_segments(&["std"]));
+    assert_eq!(origin.name, "collections::HashSet");
+    assert!(aliases(&resolver, owner).is_empty());
+}
+
+#[test]
+fn tracks_value_dependencies_in_types_and_direct_forwarding_expressions() {
+    let source = Sources::parse(
+        r#"
+        pub mod model {
+            pub const WIDTH: usize = 2;
+            pub static INDEXED: [usize; WIDTH] = [1, 2];
+            pub static REFERENCED: &usize = &2;
+            pub struct Fields { pub number: usize }
+            pub static FIELDS: Fields = Fields { number: 3 };
+        }
+        pub mod grouping {
+            use crate::model::{self as graph, INDEXED, REFERENCED};
+            type Window = [usize; graph::WIDTH];
+            static FIRST: usize = INDEXED[0];
+            static STAR: usize = *REFERENCED;
+            static FIELD: usize = graph::FIELDS.number;
+            const ORDINARY: usize = graph::WIDTH;
+        }
+    "#,
+        &Build::default(),
+    )
+    .unwrap();
+    let rows = aliases(&Resolver::new(&source), owner);
+    assert_eq!(
+        rows.iter()
+            .map(|row| (row.binding.as_str(), row.kind, row.origin.name.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("Window", Violation::TypeAlias, "WIDTH"),
+            ("FIRST", Violation::StaticForwarder, "INDEXED"),
+            ("STAR", Violation::StaticForwarder, "REFERENCED"),
+            ("FIELD", Violation::StaticForwarder, "FIELDS"),
+        ]
+    );
+}
