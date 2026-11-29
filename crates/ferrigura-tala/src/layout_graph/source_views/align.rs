@@ -17,6 +17,9 @@ use crate::{Error, Point, quality::Box};
 
 pub(super) mod proof;
 
+#[cfg(test)]
+mod cancellation_tests;
+
 const AXIS_ALIGNMENT_TOLERANCE: f64 = 1.0;
 const CONNECTED_NODE_GAP: f64 = 60.0;
 const MAX_GRAPH_SIZE: f64 = 30_000.0;
