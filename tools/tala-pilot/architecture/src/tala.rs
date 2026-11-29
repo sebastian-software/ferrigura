@@ -113,6 +113,7 @@ pub fn tala_package(module: &ModulePath) -> Option<Package> {
         ["graph_bounds", ..] => Some(GraphBounds),
         ["invariant", ..] => Some(Invariant),
         ["go_rand" | "go_sort" | "limits", ..] => Some(Utility),
+        ["layout_graph", "scratch", ..] => Some(Utility),
         ["layout_graph"] => Some(LayoutGraph),
         ["layout_graph", "source_views"] => Some(LayoutGraph),
         ["layout_graph", "source_views", branch, ..] => source_view_package(branch),
