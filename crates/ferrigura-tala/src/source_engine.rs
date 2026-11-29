@@ -28,6 +28,7 @@ pub use crate::layout_graph::source_views::{ClusterFlipScenario, cluster_flip_ch
 
 pub mod child_order;
 pub(crate) mod container_direct;
+pub use container_direct::quarter_turn::{QuarterTurnScenario, quarter_turn_checkpoint};
 pub use container_direct::{ContainerDirectScenario, container_direct_checkpoint};
 mod container_padding;
 pub use container_padding::{

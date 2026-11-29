@@ -849,7 +849,10 @@
     "layout_graph::compound_placement::orientation::tests::container_orientation_counts_semantic_boundary_arrows"
   ],
   "internal/placement/container_orientation_test.go#TestContainerOrientationFollowsSurroundingFlow": [
-    "layout_graph::compound_placement::orientation::tests::container_orientation_follows_surrounding_flow"
+    "source_engine::container_direct::quarter_turn::proof::tests::container_orientation_follows_surrounding_flow"
+  ],
+  "internal/placement/container_orientation_test.go#TestContainerOrientationKeepsUnsupportedOrAlreadyAlignedInterior": [
+    "source_engine::container_direct::quarter_turn::proof::tests::container_orientation_leaves_unsupported_or_aligned_interiors_unchanged"
   ],
   "internal/placement/dejitter_test.go#TestBasicDejitter": [
     "sizeless::dejitter::tests::basic_dejitter"

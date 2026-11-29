@@ -13,6 +13,7 @@ use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
 mod mirror;
 mod proof;
+pub(crate) mod quarter_turn;
 pub(crate) use mirror::direct_component;
 pub use proof::{ContainerDirectScenario, container_direct_checkpoint};
 
