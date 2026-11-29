@@ -8,7 +8,7 @@ use super::{
     compatible, key,
 };
 use crate::layout_graph::{
-    geometry::source_difference_of_products,
+    geometry::source_segment_intersection,
     route_port::{is_l_shaped, is_s_shaped, is_u_shaped, s_to_l_bend},
 };
 
@@ -37,7 +37,8 @@ impl PortGroups {
                 if !compatible(&self.uses, arena, a, b, a_port, b_port) {
                     continue;
                 }
-                let Some(intersection) = rounded_intersection(a_bend, a_end, b_bend, b_end) else {
+                let Some(intersection) = source_segment_intersection(a_bend, a_end, b_bend, b_end)
+                else {
                     continue;
                 };
                 let a_before = copy_points(arena.port_path(a.edge), work)?;
@@ -244,25 +245,4 @@ fn copy_points(route: &[Point], work: &mut SourceRouteGuard<'_>) -> Result<Vec<P
         copy.push(point);
     }
     Ok(copy)
-}
-
-// Preserve Go's comparisons if finite inputs overflow during the calculation.
-#[allow(clippy::manual_range_contains)]
-fn rounded_intersection(u0: Point, u1: Point, v0: Point, v1: Point) -> Option<Point> {
-    let [ux, uy] = [u1.x - u0.x, u1.y - u0.y];
-    let [vx, vy] = [v1.x - v0.x, v1.y - v0.y];
-    let [dx, dy] = [v0.x - u0.x, v0.y - u0.y];
-    let denominator = source_difference_of_products(uy, vx, ux, vy);
-    if denominator == 0.0 {
-        return None;
-    }
-    let s = source_difference_of_products(vx, dy, vy, dx) / denominator;
-    let t = source_difference_of_products(ux, dy, uy, dx) / denominator;
-    if s < 0.0 || s > 1.0 || t < 0.0 || t > 1.0 {
-        return None;
-    }
-    Some(Point {
-        x: u0.x + (s * ux).round(),
-        y: u0.y + (s * uy).round(),
-    })
 }

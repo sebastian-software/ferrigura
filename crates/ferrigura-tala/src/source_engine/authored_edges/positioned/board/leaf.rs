@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use super::{Board, BoardPatch, BoardRoutes, MAX_GRAPH_SIZE, OffsetBounds, check};
 use crate::{Error, Point, layout_graph::Direction, limits::Cancellation};
 
-mod place;
+pub(super) mod place;
 
 /// The retained geometry path handles unchanged or removed leaves without
 /// conducting a new placement search.
@@ -99,10 +99,12 @@ pub(super) fn continue_leaf(
             [false, true] => current.direction,
             _ => None,
         };
+        let [_, _, width, height] = current.nodes[slot].body;
         added_geometry = place::place(
-            previous,
             host_index,
-            current.nodes[slot].body,
+            previous.nodes.iter().map(|node| node.body),
+            previous.edges.iter().map(|edge| edge.path.as_slice()),
+            [width, height],
             preferred,
             leaf_is_source,
             cancellation,

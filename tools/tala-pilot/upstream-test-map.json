@@ -138,6 +138,15 @@
   "board_alignment_test.go#TestContinueBoardRejectsNilContext": {
     "rustCompileFail": ["board_context"]
   },
+  "board_leaf_test.go#TestBoardLeafUsesExportedFaces": [
+    "source_engine::authored_edges::positioned::board::proof::tests::board_leaf_ports_meet_exported_faces_and_direction"
+  ],
+  "board_leaf_test.go#TestBoardLeafDeclinesBlockedPorts": [
+    "source_engine::authored_edges::positioned::board::proof::tests::board_leaf_declines_occupied_ports_and_cancelled_search"
+  ],
+  "board_leaf_test.go#TestBoardLeafClearsPaintedNodesAndWires": [
+    "source_engine::authored_edges::positioned::board::proof::tests::board_leaf_clears_shapes_wires_and_exact_corner_contacts"
+  ],
   "board_reparent_test.go#TestMovedBoardPanels": [
     "source_engine::authored_edges::positioned::board::proof::tests::moved_panels_preserve_source_child_order_and_parallel_wire_identity"
   ],

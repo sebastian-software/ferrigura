@@ -7,11 +7,26 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::limits::CancelReason;
+use crate::{layout_graph::Direction, limits::CancelReason};
 
 #[derive(Deserialize)]
 #[serde(tag = "mode", rename_all = "camelCase")]
 pub enum SourceBoardScenario {
+    LeafPlacement {
+        host: usize,
+        boxes: Vec<[f64; 4]>,
+        routes: Vec<Vec<Point>>,
+        dimensions: [f64; 2],
+        direction: String,
+        incoming: bool,
+        cancelled: bool,
+    },
+    LeafFit {
+        body: [i64; 4],
+        wire: [Point; 2],
+        others: Vec<[i64; 4]>,
+        segments: Vec<[Point; 2]>,
+    },
     Anchors {
         previous: AuthoredPositionedGraph,
         current: AuthoredPositionedGraph,
@@ -46,6 +61,53 @@ pub fn source_board_checkpoints(input: Vec<SourceBoardScenario>) -> Result<Vec<V
 
 fn observe(input: SourceBoardScenario) -> Result<Value, Error> {
     match input {
+        SourceBoardScenario::LeafPlacement {
+            host,
+            boxes,
+            routes,
+            dimensions,
+            direction,
+            incoming,
+            cancelled,
+        } => {
+            if host >= boxes.len() {
+                return Err(Error::InvalidGraph);
+            }
+            let preferred = match direction.as_str() {
+                "" => None,
+                "down" => Some(Direction::Bottom),
+                "right" => Some(Direction::Right),
+                "up" => Some(Direction::Top),
+                "left" => Some(Direction::Left),
+                _ => return Err(Error::InvalidGraph),
+            };
+            let signal = || cancelled.then_some(CancelReason::Cancelled);
+            let cancellation = Cancellation::Poll(&signal);
+            Ok(json!(leaf::place::place(
+                host,
+                boxes,
+                routes.iter().map(Vec::as_slice),
+                dimensions,
+                preferred,
+                incoming,
+                cancellation,
+            )))
+        }
+        SourceBoardScenario::LeafFit {
+            body,
+            wire,
+            others,
+            segments,
+        } => {
+            let rect = |[x, y, w, h]: [i64; 4]| rect::Rect::with_size(x, y, w, h);
+            let others: Vec<_> = others.into_iter().map(rect).collect();
+            Ok(json!(leaf::place::fits(
+                rect(body),
+                wire,
+                &others,
+                &segments
+            )))
+        }
         SourceBoardScenario::Anchors { previous, current } => {
             let previous = Board::read(&previous).ok_or(Error::InvalidGraph)?;
             let current = Board::read(&current).ok_or(Error::InvalidGraph)?;
@@ -186,6 +248,35 @@ mod tests {
                 case.name
             );
         }
+    }
+
+    fn assert_leaf_receipts(name: &str, count: usize) {
+        let cases: Vec<GoCase> = serde_json::from_str(include_str!("pinned-leaf.json")).unwrap();
+        let cases: Vec<_> = cases.into_iter().filter(|case| case.name == name).collect();
+        assert_eq!(cases.len(), count, "{name}");
+        for (index, case) in cases.into_iter().enumerate() {
+            assert_eq!(
+                as_numeric_json(observe(case.input).unwrap()),
+                as_numeric_json(case.expected),
+                "{name}/{index}"
+            );
+        }
+    }
+
+    #[test]
+    fn board_leaf_ports_meet_exported_faces_and_direction() {
+        assert_leaf_receipts("TestBoardLeafUsesExportedFaces", 8);
+    }
+
+    #[test]
+    fn board_leaf_declines_occupied_ports_and_cancelled_search() {
+        assert_leaf_receipts("TestBoardLeafDeclinesBlockedPorts", 4);
+    }
+
+    #[test]
+    fn board_leaf_clears_shapes_wires_and_exact_corner_contacts() {
+        assert_leaf_receipts("TestBoardLeafClearsPaintedNodesAndWires", 5);
+        assert_leaf_receipts("TestPilotSourceBoardLeafTangency", 4);
     }
 
     fn as_numeric_json(value: Value) -> Value {

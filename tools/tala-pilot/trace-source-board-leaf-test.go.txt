@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package d2talalayout
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"image"
+	"testing"
+
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func printBoardLeafObservation(t *testing.T, input map[string]any, expected any) {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{"name": t.Name(), "input": input, "expected": expected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_BOARD_LEAF %s\n", data)
+}
+
+func observeBoardLeafPlacement(t *testing.T, ctx context.Context, host, leaf *geo.Box, boxes []*geo.Box, routes [][]*geo.Point, preferred geo.Orientation, incoming bool) (*geo.Box, []*geo.Point) {
+	t.Helper()
+	hostSlot := -1
+	bodies := [][4]float64{}
+	for i, box := range boxes {
+		if box == host {
+			hostSlot = i
+		}
+		bodies = append(bodies, [4]float64{box.TopLeft.X, box.TopLeft.Y, box.Width, box.Height})
+	}
+	beforeRoutes := [][]*geo.Point{}
+	for _, route := range routes {
+		points := []*geo.Point{}
+		for _, p := range route {
+			points = append(points, p.Copy())
+		}
+		beforeRoutes = append(beforeRoutes, points)
+	}
+	var direction string
+	switch preferred {
+	case geo.Bottom:
+		direction = "down"
+	case geo.Right:
+		direction = "right"
+	case geo.Top:
+		direction = "up"
+	case geo.Left:
+		direction = "left"
+	}
+	input := map[string]any{
+		"mode": "leafPlacement", "host": hostSlot, "boxes": bodies, "routes": beforeRoutes,
+		"dimensions": [2]float64{leaf.Width, leaf.Height}, "direction": direction,
+		"incoming": incoming, "cancelled": ctx.Err() != nil,
+	}
+	box, route := placeBoardLeaf(ctx, host, leaf, boxes, routes, preferred, incoming)
+	var expected any
+	if box != nil {
+		expected = []any{[4]float64{box.TopLeft.X, box.TopLeft.Y, box.Width, box.Height}, route}
+	}
+	printBoardLeafObservation(t, input, expected)
+	return box, route
+}
+
+func observeBoardLeafFit(t *testing.T, body image.Rectangle, wire geo.Segment, others []image.Rectangle, segments []geo.Segment) bool {
+	t.Helper()
+	rect := func(r image.Rectangle) [4]int { return [4]int{r.Min.X, r.Min.Y, r.Dx(), r.Dy()} }
+	bodies := [][4]int{}
+	for _, old := range others {
+		bodies = append(bodies, rect(old))
+	}
+	lines := [][2]*geo.Point{}
+	for _, segment := range segments {
+		lines = append(lines, [2]*geo.Point{segment.Start, segment.End})
+	}
+	input := map[string]any{
+		"mode": "leafFit", "body": rect(body), "wire": [2]*geo.Point{wire.Start, wire.End},
+		"others": bodies, "segments": lines,
+	}
+	clear := boardLeafFits(body, wire, others, segments)
+	printBoardLeafObservation(t, input, clear)
+	return clear
+}
+
+func TestPilotSourceBoardLeafTangency(t *testing.T) {
+	body := image.Rect(140, 20, 190, 70)
+	wire := geo.Segment{Start: geo.NewPoint(80, 45), End: geo.NewPoint(140, 45)}
+	for _, c := range []struct {
+		offset float64
+		clear  bool
+	}{{0, false}, {0.000001, false}, {-0.000001, true}} {
+		segment := geo.Segment{Start: geo.NewPoint(110, 10+c.offset), End: geo.NewPoint(130, -10+c.offset)}
+		if observeBoardLeafFit(t, body, wire, nil, []geo.Segment{segment}) != c.clear {
+			t.Fatalf("unexpected corner clearance at offset %g", c.offset)
+		}
+	}
+	if !observeBoardLeafFit(t, body, wire, []image.Rectangle{image.Rect(125, 0, 125, 30)}, nil) {
+		t.Fatal("an empty pixel extent occupied visible clearance")
+	}
+}

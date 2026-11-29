@@ -247,6 +247,32 @@ fn intersect_border(body: Box, center: Point, target: Point) -> Point {
 
 /// Tests whether a route crosses or overlaps a node box. A single-point
 /// tangency only counts if the point is an endpoint of the route segment.
+// Preserve Go's comparisons if finite inputs overflow during the calculation.
+#[allow(clippy::manual_range_contains)]
+pub(crate) fn source_segment_intersection(
+    u0: Point,
+    u1: Point,
+    v0: Point,
+    v1: Point,
+) -> Option<Point> {
+    let [ux, uy] = [u1.x - u0.x, u1.y - u0.y];
+    let [vx, vy] = [v1.x - v0.x, v1.y - v0.y];
+    let [dx, dy] = [v0.x - u0.x, v0.y - u0.y];
+    let denominator = source_difference_of_products(uy, vx, ux, vy);
+    if denominator == 0.0 {
+        return None;
+    }
+    let s = source_difference_of_products(vx, dy, vy, dx) / denominator;
+    let t = source_difference_of_products(ux, dy, uy, dx) / denominator;
+    if s < 0.0 || s > 1.0 || t < 0.0 || t > 1.0 {
+        return None;
+    }
+    Some(Point {
+        x: u0.x + (s * ux).round(),
+        y: u0.y + (s * uy).round(),
+    })
+}
+
 pub(crate) fn segment_intersects_box(
     first: Option<Point>,
     second: Option<Point>,

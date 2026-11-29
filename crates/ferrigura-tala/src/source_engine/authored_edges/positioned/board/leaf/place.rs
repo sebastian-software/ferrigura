@@ -2,40 +2,44 @@
 // Source: D2 b463ea5, d2talalayout/board_leaf.go.
 
 use super::super::rect::Rect;
-use super::{Board, Direction, MAX_GRAPH_SIZE, Point, opposite};
-use crate::{layout_graph::geometry::segment_intersects_box, limits::Cancellation};
+use super::{Direction, MAX_GRAPH_SIZE, Point, opposite};
+use crate::{layout_graph::geometry::source_segment_intersection, limits::Cancellation};
 
 const BOARD_GAP: i64 = 20;
 const ARROW_CLEARANCE: i64 = 20;
 const CONNECTED_GAP: i64 = 60;
 const MAX_SIDE: i64 = MAX_GRAPH_SIZE as i64;
 
-pub(super) fn place(
-    previous: &Board<'_>,
+pub(in super::super) fn place<'a>(
     host: usize,
-    body: [f64; 4],
+    boxes: impl IntoIterator<Item = [f64; 4]>,
+    routes: impl IntoIterator<Item = &'a [Point]>,
+    [width, height]: [f64; 2],
     preferred: Option<Direction>,
     leaf_is_source: bool,
     cancellation: Cancellation<'_>,
 ) -> Option<([f64; 4], [Point; 2])> {
-    let host_rect = Rect::of_body(previous.nodes[host].body);
-    let others: Vec<_> = previous
-        .nodes
-        .iter()
-        .enumerate()
-        .filter(|(slot, _)| *slot != host)
-        .map(|(_, node)| Rect::of_body(node.body))
-        .collect();
-    let mut envelope = others.iter().copied().fold(host_rect, Rect::union);
+    let mut host_rect = Rect::default();
+    let mut others = Vec::new();
+    let mut envelope = Rect::default();
+    for (slot, body) in boxes.into_iter().enumerate() {
+        let rect = Rect::of_body(body);
+        if slot == host {
+            host_rect = rect;
+        } else {
+            others.push(rect);
+        }
+        envelope = envelope.union(rect);
+    }
     let mut segments = Vec::new();
-    for edge in &previous.edges {
-        for point in &edge.path {
+    for path in routes {
+        for point in path {
             envelope.min_x = envelope.min_x.min(point.x.floor() as i64);
             envelope.min_y = envelope.min_y.min(point.y.floor() as i64);
             envelope.max_x = envelope.max_x.max(point.x.ceil() as i64);
             envelope.max_y = envelope.max_y.max(point.y.ceil() as i64);
         }
-        segments.extend(edge.path.windows(2).map(|pair| [pair[0], pair[1]]));
+        segments.extend(path.windows(2).map(|pair| [pair[0], pair[1]]));
     }
     let preferred = if leaf_is_source {
         preferred.map(opposite)
@@ -52,7 +56,6 @@ pub(super) fn place(
         faces.swap(0, index);
     }
     let banned = preferred.map(opposite);
-    let [_, _, width, height] = body;
     let mut best = None;
     let mut best_area = i64::MAX;
     for gap in [48, CONNECTED_GAP, 80, 100] {
@@ -70,7 +73,8 @@ pub(super) fn place(
             };
             let frame = envelope.union(rect);
             let area = frame.width() * frame.height();
-            if frame.width() > MAX_SIDE
+            if rect.empty()
+                || frame.width() > MAX_SIDE
                 || frame.height() > MAX_SIDE
                 || rect.min_x < -MAX_SIDE
                 || rect.min_y < -MAX_SIDE
@@ -134,7 +138,12 @@ fn candidate(
     Some((Rect::with_size(left, top, width, height), [source, target]))
 }
 
-fn fits(body: Rect, [a, b]: [Point; 2], others: &[Rect], segments: &[[Point; 2]]) -> bool {
+pub(in super::super) fn fits(
+    body: Rect,
+    [a, b]: [Point; 2],
+    others: &[Rect],
+    segments: &[[Point; 2]],
+) -> bool {
     let corridor = Rect {
         min_x: a.x.min(b.x).floor() as i64,
         min_y: a.y.min(b.y).floor() as i64,
@@ -150,15 +159,35 @@ fn fits(body: Rect, [a, b]: [Point; 2], others: &[Rect], segments: &[[Point; 2]]
         return false;
     }
     for rect in [room, corridor] {
-        let bounds = [
-            [rect.min_x as f64, rect.max_x as f64],
-            [rect.min_y as f64, rect.max_y as f64],
+        let [left, top, right, bottom] = [
+            rect.min_x as f64,
+            rect.min_y as f64,
+            rect.max_x as f64,
+            rect.max_y as f64,
         ];
-        if segments
-            .iter()
-            .any(|[from, to]| segment_intersects_box(Some(*from), Some(*to), Some(bounds)))
-        {
-            return false;
+        let corners = [
+            Point { x: left, y: top },
+            Point { x: right, y: top },
+            Point {
+                x: right,
+                y: bottom,
+            },
+            Point { x: left, y: bottom },
+        ];
+        let contains = |point: Point| {
+            left <= point.x && point.x <= right && top <= point.y && point.y <= bottom
+        };
+        for &[from, to] in segments {
+            if contains(from)
+                || contains(to)
+                || (0..corners.len()).any(|index| {
+                    let start = corners[index];
+                    let end = corners[(index + 1) % corners.len()];
+                    source_segment_intersection(from, to, start, end).is_some()
+                })
+            {
+                return false;
+            }
         }
     }
     true

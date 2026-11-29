@@ -94,7 +94,9 @@ impl Rect {
     }
 
     pub(super) fn overlaps(self, other: Self) -> bool {
-        self.min_x < other.max_x
+        !self.empty()
+            && !other.empty()
+            && self.min_x < other.max_x
             && other.min_x < self.max_x
             && self.min_y < other.max_y
             && other.min_y < self.max_y
