@@ -228,6 +228,9 @@
   "compound_near_test.go#TestPinnedNearClosesOnlyTheRequestedGap": [
     "layout_graph::source_views::root_polish::proof::source_pinned_near_closes_only_the_requested_gap"
   ],
+  "decoration_clearance_test.go#TestFixedIconUsesAvailableSpaceForAutomaticCaption": [
+    "source_engine::authored_edges::positioned::layout::proof::canvas_captions::fixed_icon_uses_available_space_and_preserves_rendered_extent"
+  ],
   "decoration_clearance_test.go#TestFusedStepCaptionsUseEmptySpaceWithinFrame": [
     "layout_graph::source_views::root_polish::proof::source_fused_step_captions_use_empty_space_within_frame"
   ],
@@ -3129,6 +3132,12 @@
   ],
   "pinned_frame_test.go#TestPinnedFrameClearsNeighborWithItsAuthoredHeight": [
     "layout_graph::source_views::root_polish::proof::source_pinned_frame_clears_neighbor_with_its_authored_height"
+  ],
+  "pinned_canvas_test.go#TestDisconnectedTilesFollowTranslatedCanvasPin": [
+    "source_engine::authored_edges::positioned::layout::proof::canvas_captions::disconnected_canvas_keeps_all_tiles_relative_to_each_authored_pin"
+  ],
+  "pinned_canvas_test.go#TestCanvasPackingPreservesDecoratedSiblings": [
+    "source_engine::authored_edges::positioned::layout::proof::canvas_captions::packed_canvas_siblings_preserve_clear_external_decoration"
   ],
   "pinned_hexagon_test.go#TestPinned3DHexagonKeepsShortVerticalConnector": [
     "source_engine::authored_edges::positioned::layout::proof::pinned_hexagons::pinned_hexagon_preserves_the_short_painted_border_connector"

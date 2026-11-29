@@ -9,6 +9,8 @@ use crate::layout_graph::{AuthoredEdge, AuthoredObjectState, AuthoredRouteState}
 use crate::{Error, Options};
 
 #[cfg(test)]
+mod canvas_captions;
+#[cfg(test)]
 mod compound_decoration;
 #[cfg(test)]
 mod decoration_geometry;
