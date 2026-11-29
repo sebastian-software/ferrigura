@@ -827,11 +827,14 @@
   "internal/placement/dejitter_test.go#TestNoDejitter1": [
     "sizeless::dejitter::tests::preserve_jitter_when_both_nodes_have_tangent_edges"
   ],
+  "internal/placement/extracted_kernels_test.go#TestEdgeDirectionCountsUseSemanticArrowEndpoints": [
+    "source_engine::container_direct::proof::tests::direct_edge_votes_use_semantic_arrow_endpoints"
+  ],
   "internal/placement/extracted_kernels_test.go#TestCompareDirectionCountsIsReflexiveAndPreservesTies": [
-    "sizeless::direct::tests::direction_count_comparison_is_reflexive_and_stable"
+    "source_engine::container_direct::proof::tests::direct_vote_comparison_is_reflexive_and_preserves_ties"
   ],
   "internal/placement/extracted_kernels_test.go#TestDirectionTransforms": [
-    "sizeless::direct::tests::direction_transforms_follow_primary_and_secondary_votes"
+    "source_engine::container_direct::proof::tests::direct_direction_transforms_match_the_source_cases"
   ],
   "internal/placement/font_sizes_test.go#TestTALAFontSizesMatchD2AdapterContract": [
     "source_engine::prescale::tests::tala_font_sizes_match_d2_adapter_contract"

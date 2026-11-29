@@ -20,6 +20,8 @@ use crate::placement::bounding_box_values;
 use crate::{Error, Graph, Point};
 
 pub mod child_order;
+pub(crate) mod container_direct;
+pub use container_direct::{ContainerDirectScenario, container_direct_checkpoint};
 mod container_padding;
 pub use container_padding::{
     ContainerPaddingScenario, FitGraphScenario, container_padding_checkpoints,

@@ -1,0 +1,223 @@
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotDirectContextKey struct{}
+
+type pilotDirectContext struct {
+	context.Context
+	axes            [2]bool
+	cancelAt, polls int
+}
+
+func (ctx *pilotDirectContext) Err() error {
+	ctx.polls++
+	if ctx.polls == ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func pilotObserveDirectMirror(ctx context.Context, graph *layoutgraph.Graph, mirrorX, mirrorY bool) error {
+	if observer, _ := ctx.Value(pilotDirectContextKey{}).(*pilotDirectContext); observer != nil {
+		observer.axes = [2]bool{mirrorX, mirrorY}
+		return nil
+	}
+	return mirrorAxes(ctx, graph, mirrorX, mirrorY)
+}
+
+func TestPilotSourceContainerDirect(t *testing.T) {
+	type body struct {
+		x, y          float64
+		parent        *int
+		fixed, active bool
+	}
+	type link struct {
+		from, to, arrow int
+		invisible       bool
+	}
+	type fixture struct {
+		direction   geo.Orientation
+		container   *int
+		bodies      []body
+		links       []link
+		trial       *OrientationTrial
+		cancelAt    int
+		detached    []int
+		activeEdges []int
+	}
+	run := func(name string, f fixture) {
+		t.Helper()
+		graph := layoutgraph.NewGraph()
+		nodes := []*layoutgraph.Node{}
+		active := []*layoutgraph.Node{}
+		rawNodes := []map[string]any{}
+		groups := map[*layoutgraph.Node][]int{}
+		containers := [][2]any{}
+		containerSlots := map[int]bool{}
+		for _, b := range f.bodies {
+			if b.parent != nil {
+				containerSlots[*b.parent] = true
+			}
+		}
+		for index, b := range f.bodies {
+			node := layoutgraph.NewNode(layoutgraph.EntityID(index+1), 40, 30)
+			node.TopLeft = geo.NewPoint(b.x, b.y)
+			if b.fixed {
+				node.FixedTopLeft = node.TopLeft.Copy()
+			}
+			if containerSlots[index] {
+				node.SetContainer(true)
+			}
+			var parent *layoutgraph.Node
+			var parentID any
+			if b.parent != nil {
+				parent = nodes[*b.parent]
+				parentID = int(parent.ID)
+			}
+			graph.AddNewNodeToContainer(parent, node)
+			groups[parent] = append(groups[parent], int(node.ID))
+			nodes = append(nodes, node)
+			if b.active {
+				active = append(active, node)
+			}
+			rawNodes = append(rawNodes, map[string]any{
+				"id": node.ID, "parent": parentID, "fixed": b.fixed,
+				"topLeft": [2]float64{b.x, b.y}, "width": 40, "height": 30,
+				"table": false, "isContainer": containerSlots[index], "forceHierarchy": false,
+				"nears": []int{}, "active": b.active, "ownsGraph": true,
+			})
+		}
+		for _, node := range append([]*layoutgraph.Node{nil}, nodes...) {
+			if children, ok := groups[node]; ok {
+				var id any
+				if node != nil {
+					id = node.ID
+				}
+				containers = append(containers, [2]any{id, children})
+			}
+		}
+		rawEdges := []map[string]any{}
+		invisible := []int{}
+		for i, l := range f.links {
+			edge := graph.Connect(nodes[l.from], nodes[l.to])
+			edge.ID = layoutgraph.EntityID(100 + i)
+			if l.arrow&1 != 0 {
+				edge.SourceArrowhead = layoutgraph.TriangleArrowhead
+			}
+			if l.arrow&2 != 0 {
+				edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+			}
+			edge.IsInvisible = l.invisible
+			if l.invisible {
+				invisible = append(invisible, i)
+			}
+			rawEdges = append(rawEdges, map[string]any{
+				"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID,
+				"arrows": [2]string{string(edge.SourceArrowhead), string(edge.TargetArrowhead)},
+			})
+		}
+		graph.Nodes = active
+		if f.activeEdges != nil {
+			edges := []*layoutgraph.Edge{}
+			for _, index := range f.activeEdges {
+				edges = append(edges, graph.Edges[index])
+			}
+			graph.Edges = edges
+		}
+		for _, slot := range f.detached {
+			nodes[slot].Graph = nil
+		}
+		var root *layoutgraph.Node
+		if f.container != nil {
+			root = nodes[*f.container]
+		}
+		var direction any
+		if f.direction != geo.NONE {
+			graph.Directions[root] = f.direction
+			direction = map[geo.Orientation]string{geo.Left: "Left", geo.Right: "Right", geo.Bottom: "Bottom", geo.Top: "Top"}[f.direction]
+		}
+		trialRecord := func() any {
+			if f.trial == nil {
+				return nil
+			}
+			return map[string]bool{
+				"turnSources": f.trial.TurnSources, "sourceEligible": f.trial.SourceEligible,
+				"distinctDirections": f.trial.DistinctDirections, "directionEligible": f.trial.DirectionEligible,
+			}
+		}
+		input := map[string]any{
+			"graph":     map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+			"container": f.container, "direction": direction, "trial": trialRecord(), "invisible": invisible,
+			"activeEdges": f.activeEdges, "cancelAt": f.cancelAt,
+		}
+		if f.detached != nil {
+			input["detached"] = f.detached
+		}
+		observer := &pilotDirectContext{Context: context.Background(), cancelAt: f.cancelAt}
+		ctx := context.WithValue(observer, pilotDirectContextKey{}, observer)
+		if f.trial != nil {
+			ctx = WithOrientationTrial(ctx, f.trial)
+		}
+		ctx, err := orientationContext(ctx, graph)
+		disabled := ctx.Value(containerOrientationDisabled{}) == true
+		if err == nil {
+			err = direct(ctx, graph, graph.Nodes, root, directOptions{})
+		}
+		var failure any
+		if err != nil {
+			failure = "cancelled"
+		}
+		packet, jsonErr := json.Marshal(map[string]any{"name": name, "input": input, "expected": map[string]any{
+			"mirror": observer.axes, "trial": trialRecord(), "disabled": disabled, "polls": observer.polls, "failure": failure,
+		}})
+		if jsonErr != nil {
+			t.Fatal(jsonErr)
+		}
+		fmt.Printf("TALA_SOURCE_CONTAINER_DIRECT %s\n", packet)
+	}
+	row := []body{{0, 0, nil, false, true}, {100, 0, nil, false, true}, {200, 120, nil, false, true}}
+	links := []link{{0, 1, 2, false}, {1, 2, 1, false}, {0, 2, 0, false}}
+	for _, direction := range []geo.Orientation{geo.NONE, geo.Left, geo.Right, geo.Top, geo.Bottom} {
+		run(fmt.Sprint("direction-", direction), fixture{bodies: row, links: links, direction: direction})
+	}
+	parallel := []link{{0, 1, 2, false}, {1, 0, 2, false}, {1, 0, 2, false}, {1, 0, 2, false}}
+	for _, tc := range []struct {
+		name      string
+		trial     *OrientationTrial
+		invisible bool
+	}{
+		{"parallel-default", nil, false},
+		{"parallel-reports-distinct-trial", &OrientationTrial{}, false},
+		{"parallel-selects-distinct-trial", &OrientationTrial{DistinctDirections: true}, false},
+		{"invisible-duplicates-still-vote", &OrientationTrial{DistinctDirections: true}, true},
+	} {
+		edges := append([]link(nil), parallel...)
+		if tc.invisible {
+			edges[2].invisible = true
+			edges[3].invisible = true
+		}
+		run(tc.name, fixture{bodies: row, links: edges, direction: geo.Right, trial: tc.trial})
+	}
+	for _, poll := range []int{1, 2, 3, 4, 5, 6} {
+		run(fmt.Sprintf("cancellation-poll-%d", poll), fixture{bodies: row, links: parallel, direction: geo.Right, trial: &OrientationTrial{DistinctDirections: true}, cancelAt: poll})
+	}
+	fixed := append([]body(nil), row...)
+	fixed[1].fixed = true
+	run("fixed-skips-mirroring", fixture{bodies: fixed, links: links, direction: geo.Left})
+	hidden := append(append([]body(nil), row...), body{0, 300, nil, false, false})
+	withLoop := append(append([]link(nil), links...), link{3, 3, 2, false})
+	run("hidden-loop-disables-quarter-turn", fixture{bodies: hidden, links: withLoop, direction: geo.Left})
+	run("detached-sibling-does-not-vote", fixture{bodies: hidden, links: append(links, link{3, 0, 2, false}), direction: geo.Left, detached: []int{3}})
+	slot := 0
+	nested := []body{{0, 0, nil, false, false}, {0, 0, &slot, false, true}, {100, 40, &slot, false, true}}
+	run("component-direction-uses-authored-container", fixture{bodies: nested, links: []link{{1, 2, 2, false}}, container: &slot, direction: geo.Left})
+}
