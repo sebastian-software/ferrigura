@@ -1328,6 +1328,15 @@
   "internal/layoutgraph/spacing_fast_path_test.go#TestIsotropicSpacingMatchesDirectionalPath": [
     "layout_graph::source_views::overlap::tests::isotropic_spacing_matches_the_directional_path_on_raw_boxes"
   ],
+  "internal/layoutgraph/stale_exception_test.go#TestStaleIndexDoesNotExceptCheckedContainer": [
+    "layout_graph::source_views::snapshot::placement_transaction::semantics_tests::source_stale_exception_index_never_exempts_the_checked_container_itself"
+  ],
+  "internal/layoutgraph/transaction_clear_test.go#TestTransactionClearDuringCommitKeepsRunningOperations": [
+    "layout_graph::source_views::snapshot::placement_transaction::operations::tests::source_transaction_clear_during_commit_keeps_running_the_captured_list"
+  ],
+  "internal/layoutgraph/transaction_clear_test.go#TestTransactionClearDuringNestedCommit": [
+    "layout_graph::source_views::snapshot::placement_transaction::operations::tests::source_transaction_clear_during_nested_commit_keeps_both_running_lists"
+  ],
   "internal/layoutgraph/transaction_prefilter_test.go#TestPlacementRejectedFollowsStaleExceptionIndex": [
     "layout_graph::source_views::snapshot::placement_transaction::semantics_tests::source_placement_prefilter_and_commit_reuse_the_same_stale_exception_index"
   ],

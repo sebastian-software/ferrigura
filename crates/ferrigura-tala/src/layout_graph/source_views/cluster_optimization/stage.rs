@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/{cluster_connections,cluster_optimization}.go.
 
+use super::super::snapshot::placement_transaction::PlacementOperations;
 use std::convert::Infallible;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
@@ -160,15 +161,18 @@ impl GraphArena {
         let mut transaction = self.begin_placement_transaction(owner, options, work)?;
         let owns_stage_point = rollback.record_transaction(&transaction);
 
+        let mut operations = PlacementOperations::default();
         let mut changed = false;
         if wants_flip {
             let body = &self.ordered_graph.nodes[vessel];
             let size = [body.width, body.height];
             for around_center in [true, false] {
-                let result = transaction.commit(self, cancellation, work, |arena, _| {
+                operations.add(move |_, _, arena, _, _| {
                     arena.apply_cluster_flip(cluster, size, around_center)?;
-                    Ok(PlacementCandidate::Accepted)
-                })?;
+                    Ok(())
+                });
+                let result = operations.commit(&mut transaction, self, cancellation, work)?;
+                operations.clear();
                 if result == PlacementCandidate::Accepted {
                     transaction.update_state(self, work)?;
                     changed = true;
@@ -190,10 +194,12 @@ impl GraphArena {
         tests::observe_after_edge_length(self, owner);
         let mut alignment = None;
         for method in [Alignment::Vessel, Alignment::ConnectedNodes] {
-            let trial = transaction.commit(self, cancellation, work, |arena, _| {
+            operations.add(move |_, _, arena, _, _| {
                 arena.align_source_cluster(cluster, method)?;
-                Ok(PlacementCandidate::Accepted)
-            })?;
+                Ok(())
+            });
+            let trial = operations.commit(&mut transaction, self, cancellation, work)?;
+            operations.clear();
             if trial == PlacementCandidate::Accepted {
                 let length = self
                     .source_edge_length(owner, SourceEdgeLengthOptions::POSITIONED, cancellation)
@@ -211,10 +217,11 @@ impl GraphArena {
         let Some(alignment) = alignment else {
             return Ok(changed);
         };
-        let result = transaction.commit(self, cancellation, work, |arena, _| {
+        operations.add(move |_, _, arena, _, _| {
             arena.align_source_cluster(cluster, alignment)?;
-            Ok(PlacementCandidate::Accepted)
-        })?;
+            Ok(())
+        });
+        let result = operations.commit(&mut transaction, self, cancellation, work)?;
         if result == PlacementCandidate::Rejected {
             return Err(Error::InvalidGraph);
         }

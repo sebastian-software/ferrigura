@@ -6,7 +6,7 @@ use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::{
-    Box, ContainerMemo, ExceptionIndex, ExistingOverlaps, GraphArena, MAX_OVERLAP_REFERENCES,
+    Box, ExceptionIndex, ExistingOverlaps, GraphArena, MAX_OVERLAP_REFERENCES,
     PlacementTransaction, ViewId, WorkGuard, boxes_overlap, charge, finish, finite, step,
 };
 use crate::limits::Cancellation;
@@ -119,11 +119,31 @@ impl PlacementTransaction {
     where
         F: FnOnce(&mut GraphArena, &mut WorkGuard<'_>) -> Result<(), PlacementOperationError>,
     {
-        let mut memo = self.memo.take();
+        self.commit_operations_with(
+            arena,
+            cancellation,
+            work,
+            operations,
+            |_, arena, work, operation| operation(arena, work),
+        )
+    }
+
+    pub(super) fn commit_operations_with<F>(
+        &mut self,
+        arena: &mut GraphArena,
+        cancellation: Cancellation<'_>,
+        work: &mut WorkGuard<'_>,
+        operations: impl IntoIterator<Item = F>,
+        run: impl FnMut(
+            &mut Self,
+            &mut GraphArena,
+            &mut WorkGuard<'_>,
+            F,
+        ) -> Result<(), PlacementOperationError>,
+    ) -> Result<PlacementCandidate, Error> {
         let observed = catch_unwind(AssertUnwindSafe(|| {
-            self.try_candidate(arena, cancellation, work, memo.as_mut(), operations)
+            self.try_candidate(arena, cancellation, work, operations, run)
         }));
-        self.memo = memo;
         match observed {
             Ok(Ok(())) => Ok(PlacementCandidate::Accepted),
             Ok(Err(error)) => {
@@ -149,12 +169,14 @@ impl PlacementTransaction {
         arena: &mut GraphArena,
         cancellation: Cancellation<'_>,
         work: &mut WorkGuard<'_>,
-        mut memo: Option<&mut ContainerMemo>,
         operations: impl IntoIterator<Item = F>,
-    ) -> Result<(), PlacementOperationError>
-    where
-        F: FnOnce(&mut GraphArena, &mut WorkGuard<'_>) -> Result<(), PlacementOperationError>,
-    {
+        mut run: impl FnMut(
+            &mut Self,
+            &mut GraphArena,
+            &mut WorkGuard<'_>,
+            F,
+        ) -> Result<(), PlacementOperationError>,
+    ) -> Result<(), PlacementOperationError> {
         finish(work)?;
         let mut poll = ContextPoll {
             cancellation,
@@ -170,10 +192,10 @@ impl PlacementTransaction {
             {
                 staged_routes = Some(routes.stage(arena));
             }
-            operation(arena, work)?;
+            run(self, arena, work, operation)?;
             poll.check()?;
             if self.options.affect_containers
-                && self.apply_container_checks(arena, &mut poll, work, memo.as_deref_mut())?
+                && self.check_operation_containers(arena, &mut poll, work)?
             {
                 return Err(CandidateRejection::Invalid.into());
             }
@@ -228,6 +250,26 @@ impl PlacementTransaction {
             routes.commit(arena, staged);
         }
         Ok(())
+    }
+
+    fn check_operation_containers(
+        &mut self,
+        arena: &mut GraphArena,
+        poll: &mut ContextPoll<'_>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<bool, Error> {
+        let mut memo = self.memo.take();
+        // A nested operation can use the memo between container passes. During
+        // a pass it is held locally so immutable transaction checks can share
+        // the captured overlap and geometry state.
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            self.apply_container_checks(arena, poll, work, memo.as_mut())
+        }));
+        self.memo = memo;
+        match result {
+            Ok(checked) => checked,
+            Err(payload) => resume_unwind(payload),
+        }
     }
 
     fn dirty_nodes(

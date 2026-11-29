@@ -44,6 +44,26 @@ const prefilter = {
   },
 };
 
+const operationLists = {
+  TestTransactionClearDuringCommitKeepsRunningOperations(source) {
+    source = substitute(source, '// The re-armed list commits on its own; Clear outside Commit reuses',
+      'pending, firstWork := len(txn.Ops), txn.guard.Used()\n\t\t// The re-armed list commits on its own; Clear outside Commit reuses');
+    const end = source.lastIndexOf('\n\t}');
+    assert(end >= 0);
+    return source.slice(0, end) + '\n\t\tname := "clear"\n\t\tif rearm { name = "clear and rearm" }\n\t\tobserveTransactionSemantics(name, []any{ran, pending, addedRan, n.TopLeft, firstWork, txn.guard.Used(), len(txn.Ops)})' + source.slice(end);
+  },
+  TestTransactionClearDuringNestedCommit(source) {
+    return atEnd(source, 'observeTransactionSemantics("nested clear", []any{ran, txn.runningOps, len(txn.Ops), txn.guard.Used()})');
+  },
+};
+const staleIndex = {
+  TestStaleIndexDoesNotExceptCheckedContainer(source) {
+    source = substitute(source, 'if err := txn.Commit(ctx); !errors.Is(err, ErrInvalidCandidate) {',
+      'commitErr := txn.Commit(ctx)\n\tif err := commitErr; !errors.Is(err, ErrInvalidCandidate) {');
+    return atEnd(source, 'observeTransactionSemantics("stale checked container", []any{errors.Is(commitErr, ErrInvalidCandidate), P.TopLeft.X, txn.guard.Used()})');
+  },
+};
+
 function substitute(source, oldText, newText) {
   assert(source.includes(oldText), oldText);
   return source.replace(oldText, newText);
@@ -71,6 +91,8 @@ function instrument(hooks) {
 const testNames = [
   ...Object.keys(transaction),
   ...Object.keys(prefilter),
+  ...Object.keys(operationLists),
+  ...Object.keys(staleIndex),
   'TestPilotSourcePlacementTransactionEdgeMetadata',
 ];
 const go = await observeSourceTest(checkout, {
@@ -80,13 +102,16 @@ const go = await observeSourceTest(checkout, {
   sourceHooks: {
     'transaction_test.go': instrument(transaction),
     'transaction_prefilter_test.go': instrument(prefilter),
+    'transaction_clear_test.go': instrument(operationLists),
+    'stale_exception_test.go': instrument(staleIndex),
   },
 });
-const rust = execFileSync(
-  resolve(nativeTests),
-  ['placement_transaction::semantics_tests', '--nocapture', '--test-threads=1'],
-  { encoding: 'utf8', timeout: 60_000, maxBuffer: 4_000_000 },
-).split('\n');
+const rust = ['placement_transaction::semantics_tests', 'placement_transaction::operations::tests']
+  .flatMap((filter) => execFileSync(
+    resolve(nativeTests),
+    [filter, '--nocapture', '--test-threads=1'],
+    { encoding: 'utf8', timeout: 60_000, maxBuffer: 4_000_000 },
+  ).split('\n'));
 
 function observations(lines) {
   const prefix = 'TALA_TX_SEMANTICS ';
@@ -102,7 +127,7 @@ function observations(lines) {
 }
 const expected = observations(go);
 const actual = observations(rust);
-assert.equal(expected.size, 3009);
+assert.equal(expected.size, 3013);
 assert.equal(actual.size, expected.size);
 for (const [name, outcome] of expected) {
   assert.deepEqual(actual.get(name), outcome, name);

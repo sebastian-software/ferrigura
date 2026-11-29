@@ -16,6 +16,8 @@ mod containers;
 mod contexts;
 pub(crate) use contexts::{PlacementCostRollback, PlacementGeometryContext};
 mod memo;
+mod operations;
+pub(crate) use operations::PlacementOperations;
 mod prefilter;
 #[cfg(test)]
 mod resource_tests;

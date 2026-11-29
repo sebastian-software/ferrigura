@@ -10,15 +10,15 @@ use crate::Point;
 use crate::layout_graph::source_views::tests::arena;
 use crate::limits::{CancelReason, Cancellation, MAX_ENGINE_WORK_UNITS, WorkErrorKind};
 
-fn record(name: &str, outcome: Value) {
+pub(super) fn record(name: &str, outcome: Value) {
     println!("TALA_TX_SEMANTICS {}", json!([name, outcome]));
 }
 
-fn point(x: f64, y: f64) -> Point {
+pub(super) fn point(x: f64, y: f64) -> Point {
     Point { x, y }
 }
 
-fn begin<'a>(
+pub(super) fn begin<'a>(
     graph: &GraphArena,
     options: PlacementTransactionOptions,
     cancellation: Cancellation<'a>,
@@ -300,3 +300,54 @@ fn source_transaction_restores_reallocated_route_and_tree_orientation() {
 mod prefilter_history;
 
 mod edge_metadata;
+
+#[test]
+fn source_stale_exception_index_never_exempts_the_checked_container_itself() {
+    let mut graph = arena(4, &[]);
+    let root = graph.root();
+    let [p, a_child, a, p_child] = [0, 1, 2, 3];
+    graph.containers_mut(root).insert(None, vec![p, a]);
+    set_container(&mut graph, a, &[a_child]);
+    set_container(&mut graph, p, &[p_child]);
+    for (slot, (id, [x, y, size])) in [
+        (3, [2000.0, 0.0, 400.0]),
+        (2, [20.0, 20.0, 50.0]),
+        (1, [0.0, 0.0, 400.0]),
+        (4, [2020.0, 20.0, 50.0]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let body = &mut graph.ordered_graph.nodes[slot];
+        body.id = id;
+        body.width = size;
+        body.height = size;
+        graph.node_state[slot].top_left = Some(point(x, y));
+    }
+
+    let signal = || None;
+    let cancellation = Cancellation::Signal(&signal);
+    let options = PlacementTransactionOptions {
+        ignore_container_escape: true,
+        ..Default::default()
+    };
+    let (mut transaction, mut guard) = begin(&graph, options, cancellation);
+    let initial = transaction.commit(&mut graph, cancellation, &mut guard, |_, _| {
+        Ok(PlacementCandidate::Accepted)
+    });
+    assert_eq!(initial, Ok(PlacementCandidate::Accepted));
+    graph.view_mut(root).nodes.swap(0, 2);
+    transaction.update_state(&mut graph, &mut guard).unwrap();
+
+    let result = transaction.commit(&mut graph, cancellation, &mut guard, |arena, _| {
+        arena.node_state[p].top_left.as_mut().unwrap().x = 300.;
+        Ok(PlacementCandidate::Accepted)
+    });
+    assert_eq!(result, Ok(PlacementCandidate::Rejected));
+    let restored = graph.node_state[p].top_left.unwrap().x;
+    assert_eq!(restored, 2000.);
+    record(
+        "stale checked container",
+        json!([true, restored, guard.used()]),
+    );
+}
