@@ -75,6 +75,9 @@
   "candidate_test.go#TestOptionalSeedCandidatePreservesValidIncumbent": [
     "seed_selection::refinement::tests::optional_seed_candidate_preserves_valid_incumbent"
   ],
+  "compound_near_test.go#TestPinnedNearClosesOnlyTheRequestedGap": [
+    "layout_graph::source_views::root_polish::proof::source_pinned_near_closes_only_the_requested_gap"
+  ],
   "handoffs_test.go#TestHandoffFallbacks": [
     "source_engine::handoffs::tests::source_handoffs_falls_back_for_constrained_or_ambiguous_connections"
   ],
@@ -2102,6 +2105,9 @@
   "internal/trees/placement_test.go#TestBuildPlacementTreesForIsolatedTree": [
     "layout_graph::ordinary_trees::tests::build_placement_trees_for_isolated_tree",
     "layout_graph::source_trees::placement::tests::arena_builds_and_orders_isolated_placement_trees"
+  ],
+  "pinned_frame_test.go#TestPinnedFrameClearsNeighborWithItsAuthoredHeight": [
+    "layout_graph::source_views::root_polish::proof::source_pinned_frame_clears_neighbor_with_its_authored_height"
   ],
   "placement_axes_test.go#TestAuthoredDimensionRelievesOnlyCrowdedParallelPorts": [
     "source_engine::placement_axes::proof::tests::source_axes_only_expands_the_free_face_of_crowded_parallel_ports"
