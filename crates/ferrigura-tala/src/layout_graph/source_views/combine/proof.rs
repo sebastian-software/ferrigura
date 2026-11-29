@@ -301,6 +301,7 @@ impl CombineSubgraphScenario {
                     crate::layout_graph::source_views::EdgeRouteMetadata {
                         appearance: edge.appearance.clone().unwrap_or_default(),
                         endpoint_text: edge.endpoint_label_text.clone(),
+                        label_has_fill: false,
                     },
                 );
             }

@@ -200,6 +200,7 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
             ..Default::default()
         },
         endpoint_text: [None, Some("a measured label".into())],
+        label_has_fill: true,
     };
     arena.edge_route_metadata.insert(0, metadata.clone());
     let mut guard = work(147);

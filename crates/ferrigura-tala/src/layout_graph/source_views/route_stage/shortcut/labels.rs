@@ -5,6 +5,21 @@ use super::{Error, GraphArena, SourceRouteGuard, ViewId};
 use crate::{ovg_seed::D2ShapeKind, quality::Box};
 
 impl GraphArena {
+    pub(in crate::layout_graph::source_views::route_stage) fn source_route_label_paint_padding(
+        &self,
+        edge: usize,
+    ) -> [f64; 2] {
+        if self
+            .edge_route_metadata
+            .get(&edge)
+            .is_some_and(|metadata| metadata.label_has_fill)
+        {
+            [4.0, 3.0]
+        } else {
+            [2.0, 0.0]
+        }
+    }
+
     pub(super) fn shortcut_label_boxes(
         &self,
         view: ViewId,
@@ -53,12 +68,16 @@ impl GraphArena {
                 let point = self
                     .source_route_label_top_left(edge)?
                     .ok_or(Error::InvalidGraph)?;
-                let padding = if include_paint { 2.0 } else { 0.0 };
+                let [x, y] = if include_paint {
+                    self.source_route_label_paint_padding(edge)
+                } else {
+                    [0.0, 0.0]
+                };
                 boxes.push(Box {
-                    x: point.x - padding,
-                    y: point.y,
-                    width: label.width + 2.0 * padding,
-                    height: label.height,
+                    x: point.x - x,
+                    y: point.y - y,
+                    width: label.width + 2.0 * x,
+                    height: label.height + 2.0 * y,
                 });
             }
             for endpoint in 0..2 {

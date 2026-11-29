@@ -30,34 +30,8 @@ impl GraphArena {
                 return Ok(true);
             }
             SelectedRefinement::OrdinaryLabelRoutes => {
-                graph.nodes.len() > 32
-                    || graph.edges.len() > 32
-                    || skip_shortcut()
-                    || graph.nodes.iter().any(|&node| {
-                        !self.selected_ordinary_rectangle(node)
-                            || self.node_state[node].is_container
-                            || self.node_state[node].sequence.is_some()
-                            || self.icon_position(node).is_some()
-                    })
-                    || graph.edges.iter().any(|&edge| {
-                        let record = &self.ordered_graph.edges[edge];
-                        self.selected_edge_invisible(edge)
-                            || record.is_curve
-                            || self.selected_edge_has_column(edge)
-                            || record.border_radius.is_some()
-                            || !orthogonal(self.selected_route(edge))
-                    })
-                    || !(graph
-                        .nodes
-                        .iter()
-                        .any(|&node| self.label_position(node).is_some_and(outside_position))
-                        || graph.edges.iter().any(|&edge| {
-                            let record = &self.ordered_graph.edges[edge];
-                            self.selected_endpoint_captions(edge)
-                                .into_iter()
-                                .any(|label| label)
-                                || record.from == record.to && record.label.is_some()
-                        }))
+                self.refine_source_ordinary_labels(view, cancellation)?;
+                return Ok(true);
             }
             SelectedRefinement::OrdinaryDetours => {
                 self.refine_source_ordinary_detours(view, cancellation)?;
@@ -72,6 +46,38 @@ impl GraphArena {
             check_cancel(cancellation)?;
         }
         Ok(skip)
+    }
+
+    pub(super) fn skips_source_ordinary_label_routes(&self, view: ViewId) -> bool {
+        let graph = self.view(view);
+        graph.nodes.len() > 32
+            || graph.edges.len() > 32
+            || self.shortcut_input_too_large(view)
+            || graph.nodes.iter().any(|&node| {
+                !self.selected_ordinary_rectangle(node)
+                    || self.node_state[node].is_container
+                    || self.node_state[node].sequence.is_some()
+                    || self.icon_position(node).is_some()
+            })
+            || graph.edges.iter().any(|&edge| {
+                let record = &self.ordered_graph.edges[edge];
+                self.selected_edge_invisible(edge)
+                    || record.is_curve
+                    || self.selected_edge_has_column(edge)
+                    || record.border_radius.is_some()
+                    || !orthogonal(self.selected_route(edge))
+            })
+            || !(graph
+                .nodes
+                .iter()
+                .any(|&node| self.label_position(node).is_some_and(outside_position))
+                || graph.edges.iter().any(|&edge| {
+                    let record = &self.ordered_graph.edges[edge];
+                    self.selected_endpoint_captions(edge)
+                        .into_iter()
+                        .any(|label| label)
+                        || record.from == record.to && record.label.is_some()
+                }))
     }
 
     pub(super) fn selected_route(&self, edge: usize) -> &[Point] {

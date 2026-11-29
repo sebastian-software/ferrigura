@@ -221,6 +221,7 @@ pub(crate) struct EdgeEndpointLabels {
 pub(crate) struct EdgeRouteMetadata {
     pub(crate) appearance: Appearance,
     pub(crate) endpoint_text: [Option<String>; 2],
+    pub(crate) label_has_fill: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

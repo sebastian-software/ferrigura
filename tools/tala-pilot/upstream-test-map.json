@@ -1851,6 +1851,7 @@
     "ovg_seed::flat_search::line::tests::straight_edge_fallback_preserves_candidate_rejection"
   ],
   "internal/routing/selected_label_clearance_test.go#TestLabelRepairCannotWorsenAnotherOverlap": [
+    "layout_graph::source_views::route_stage::refine_selected::hierarchy::ordinary_labels::tests::label_route_repair_does_not_worsen_an_unrelated_overlap",
     "ovg_seed::flat_search::selected_labels::tests::label_repair_cannot_worsen_another_overlap"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutAdmissionAndCancellation": [

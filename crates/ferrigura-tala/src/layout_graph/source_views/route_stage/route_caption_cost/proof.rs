@@ -80,6 +80,7 @@ fn observe(input: SourceRouteCaptionScenario) -> Result<Observation, Error> {
                 ..Default::default()
             },
             endpoint_text: input.text,
+            label_has_fill: false,
         },
     );
     let turn = arena.source_turn_cost(view);

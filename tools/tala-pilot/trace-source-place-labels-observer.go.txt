@@ -161,7 +161,8 @@ func SourceLabelFixture(graph *layoutgraph.Graph, limit int64, cancel int) map[s
 			"caption": caption, "fixed": edge.Label != nil && edge.Label.PositionFixed(),
 			"reversed": edge.ReversedForLayout, "stroke": stroke, "terminals": terminal,
 			"curve": edge.IsCurve, "invisible": edge.IsInvisible,
-			"columns": [2]*int{edge.FromTableColumnIndex, edge.ToTableColumnIndex},
+			"columns":      [2]*int{edge.FromTableColumnIndex, edge.ToTableColumnIndex},
+			"labelHasFill": edge.Style.Fill != nil && edge.Style.Fill.Value != "",
 		})
 	}
 	containers := [][2]any{}

@@ -61,6 +61,8 @@ struct EdgeLabels {
     curve: bool,
     #[serde(default)]
     columns: [Option<usize>; 2],
+    #[serde(default)]
+    label_has_fill: bool,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -158,6 +160,13 @@ impl SourcePlaceLabelScenario {
                         fixed: decorations.fixed,
                     },
                 );
+            }
+            if decorations.label_has_fill {
+                arena
+                    .edge_route_metadata
+                    .entry(slot)
+                    .or_default()
+                    .label_has_fill = true;
             }
             arena.edge_endpoint_labels.insert(
                 slot,

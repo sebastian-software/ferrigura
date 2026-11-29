@@ -21,6 +21,7 @@ use super::super::{
 
 mod detours;
 mod fan;
+mod ordinary_labels;
 
 const STAGE: &str = "RefineHierarchyCorridors";
 const SPACING: f64 = 40.0;
@@ -467,12 +468,7 @@ impl FanObstacles {
         }
         for (i, leg) in points.windows(2).enumerate() {
             let [a, b] = [leg[0], leg[1]];
-            let strip = Box {
-                x: a.x.min(b.x) - 1.0,
-                y: a.y.min(b.y) - 1.0,
-                width: (a.x - b.x).abs() + 2.0,
-                height: (a.y - b.y).abs() + 2.0,
-            };
+            let strip = shaft_box(a, b);
             if !self.clear(arena, strip, nodes[0], Some(nodes[1]), &[edge], work)? {
                 return Ok(false);
             }
@@ -584,4 +580,13 @@ fn fan_corner_box(points: &[Point], index: usize) -> Option<Box> {
         width: CORNER_RADIUS + 2.0,
         height: CORNER_RADIUS + 2.0,
     })
+}
+
+fn shaft_box(a: Point, b: Point) -> Box {
+    Box {
+        x: a.x.min(b.x) - 1.0,
+        y: a.y.min(b.y) - 1.0,
+        width: (a.x - b.x).abs() + 2.0,
+        height: (a.y - b.y).abs() + 2.0,
+    }
 }

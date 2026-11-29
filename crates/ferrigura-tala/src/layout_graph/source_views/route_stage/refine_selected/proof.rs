@@ -100,6 +100,12 @@ fn observe(scenario: Scenario) -> Observation {
                 .refine_source_hierarchy_fan(view, cancellation)
                 .map(|()| SelectedRefinementOutcome::Complete)
         }
+        "OrdinaryLabelRoutes" => {
+            direct(SelectedRefinement::OrdinaryLabelRoutes);
+            arena
+                .refine_source_ordinary_labels(view, cancellation)
+                .map(|()| SelectedRefinementOutcome::Complete)
+        }
         "OrdinaryDetours" => {
             direct(SelectedRefinement::OrdinaryDetours);
             arena

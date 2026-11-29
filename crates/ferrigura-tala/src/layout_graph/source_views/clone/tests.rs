@@ -411,6 +411,7 @@ fn clone_preserves_raw_route_appearance_and_endpoint_caption_text() {
             animated: Some("false".into()),
         },
         endpoint_text: [Some("".into()), Some("caption".into())],
+        label_has_fill: true,
     };
     original.edge_route_metadata.insert(0, metadata.clone());
     original.edge_endpoint_labels.insert(

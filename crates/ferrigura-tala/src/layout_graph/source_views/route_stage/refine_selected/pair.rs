@@ -128,7 +128,11 @@ impl GraphArena {
         Ok(())
     }
 
-    fn selected_lane_text(&self, edge: usize, route: &[Point]) -> Result<SelectedRouteText, Error> {
+    pub(super) fn selected_lane_text(
+        &self,
+        edge: usize,
+        route: &[Point],
+    ) -> Result<SelectedRouteText, Error> {
         let record = &self.ordered_graph.edges[edge];
         let main = record
             .label
@@ -146,11 +150,12 @@ impl GraphArena {
                 let top_left = label
                     .source_top_left(route, LAYOUT_STROKE_WIDTH)
                     .ok_or(Error::InvalidGraph)?;
+                let [x, y] = self.source_route_label_paint_padding(edge);
                 Ok::<_, Error>(Rectangle {
-                    x: top_left.x - 2.0,
-                    y: top_left.y,
-                    width: label.width + 4.0,
-                    height: label.height,
+                    x: top_left.x - x,
+                    y: top_left.y - y,
+                    width: label.width + 2.0 * x,
+                    height: label.height + 2.0 * y,
                 })
             })
             .transpose()?;

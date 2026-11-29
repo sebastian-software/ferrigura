@@ -340,6 +340,7 @@ impl SourceRouteStageScenario {
                 EdgeRouteMetadata {
                     appearance: metadata.appearance.clone(),
                     endpoint_text: metadata.captions.clone(),
+                    label_has_fill: false,
                 },
             );
             arena.ordered_graph.edges[edge].is_curve = metadata.curved;
