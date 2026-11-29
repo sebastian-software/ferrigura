@@ -168,6 +168,6 @@ fn herd_image(arena: &GraphArena, slot: HerdId) -> Option<HerdImage> {
 }
 
 fn routing_cost_image(arena: &GraphArena, view: ViewId) -> [u64; 2] {
-    let costs = arena.view(view).routing_costs;
+    let costs = arena.view(view).routing_costs();
     [costs.turn.to_bits(), costs.crossing.to_bits()]
 }

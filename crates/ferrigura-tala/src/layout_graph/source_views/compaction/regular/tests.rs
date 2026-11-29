@@ -120,7 +120,7 @@ fn source_compaction_work_boundary_restores_accepted_moves_and_keeps_memo() {
     let accepted = geometry(&baseline);
     assert_ne!(before[1], accepted[1]);
     let root = baseline.root();
-    assert_ne!(baseline.view(root).routing_costs.turn, 0.0);
+    assert_ne!(baseline.view(root).routing_costs().turn, 0.0);
 
     let (mut minimum, mut maximum) = (1, MAX_OPTIMIZATION_WORK_UNITS);
     while minimum < maximum {
@@ -142,14 +142,14 @@ fn source_compaction_work_boundary_restores_accepted_moves_and_keeps_memo() {
 
     let mut limited = fixture();
     let view = limited.root();
-    let costs = limited.view(view).routing_costs;
+    let costs = limited.view(view).routing_costs();
     limited
         .view_mut(view)
         .edge_length_cache
         .insert(MEMO_KEY, MEMO_COST);
     assert_eq!(compact(&mut limited, minimum - 1), Err(Error::WorkLimit));
     assert_eq!(geometry(&limited), before);
-    assert_eq!(limited.view(view).routing_costs, costs);
+    assert_eq!(limited.view(view).routing_costs(), costs);
     let memo = &limited.view(view).edge_length_cache;
     assert_eq!(memo.len(), 1);
     assert_eq!(memo.get(&MEMO_KEY), Some(MEMO_COST));
@@ -162,7 +162,7 @@ fn source_compaction_move_panic_restores_geometry_costs_and_memo() {
     let mut arena = fixture();
     let view = arena.root();
     let before = geometry(&arena);
-    let costs = arena.view(view).routing_costs;
+    let costs = arena.view(view).routing_costs();
     arena
         .view_mut(view)
         .edge_length_cache
@@ -178,7 +178,7 @@ fn source_compaction_move_panic_restores_geometry_costs_and_memo() {
                   cancellation: Cancellation<'_>| {
                 if matches!(request.cost, CompactionCost::NodeEdgeLength { .. })
                     && geometry(arena) != before
-                    && arena.view(view).routing_costs != costs
+                    && arena.view(view).routing_costs() != costs
                 {
                     observed = true;
                     panic!("compaction move guard probe");
@@ -193,7 +193,7 @@ fn source_compaction_move_panic_restores_geometry_costs_and_memo() {
         Some(&"compaction move guard probe")
     );
     assert_eq!(geometry(&arena), before);
-    assert_eq!(arena.view(view).routing_costs, costs);
+    assert_eq!(arena.view(view).routing_costs(), costs);
     let memo = &arena.view(view).edge_length_cache;
     assert_eq!(memo.len(), 1);
     assert_eq!(memo.get(&MEMO_KEY), Some(MEMO_COST));
@@ -247,7 +247,7 @@ fn source_compaction_subgraph_snapshot_cancellation_restores_positions_and_costs
             .collect::<Vec<_>>()
     };
     let before = positions(&graph);
-    let costs = graph.view(root).routing_costs;
+    let costs = graph.view(root).routing_costs();
     let snapshot_due = Cell::new(false);
     let observed = Cell::new(0);
     let cancel = || {
@@ -276,7 +276,7 @@ fn source_compaction_subgraph_snapshot_cancellation_restores_positions_and_costs
             ));
             let score = arena.score_source_compaction(request, cancellation)?;
             let moving = arena.node_state[1].top_left.unwrap();
-            let active_costs = arena.view(root).routing_costs;
+            let active_costs = arena.view(root).routing_costs();
             assert_ne!(moving, before[1].0);
             assert_ne!(active_costs, costs);
             emit("attempt", moving, active_costs);
@@ -287,7 +287,7 @@ fn source_compaction_subgraph_snapshot_cancellation_restores_positions_and_costs
     assert_eq!(result, Err(Error::Cancelled));
     assert_eq!(observed.get(), 1);
     assert_eq!(positions(&graph), before);
-    assert_eq!(graph.view(root).routing_costs, costs);
+    assert_eq!(graph.view(root).routing_costs(), costs);
     emit("restored", graph.node_state[1].top_left.unwrap(), costs);
 }
 
@@ -359,7 +359,7 @@ fn original_compaction_move_cancel_and_unwind_restore_all_positions_and_cost_cac
                 .collect::<Vec<_>>()
         };
         let before = (geometry(&arena), identity(&arena));
-        let costs = arena.view(view).routing_costs;
+        let costs = arena.view(view).routing_costs();
         arena
             .view_mut(view)
             .edge_length_cache
@@ -411,7 +411,7 @@ fn original_compaction_move_cancel_and_unwind_restore_all_positions_and_cost_cac
             assert!(score_cancelled_at_source.get());
         }
         assert_eq!((geometry(&arena), identity(&arena)), before);
-        assert_eq!(arena.view(view).routing_costs, costs);
+        assert_eq!(arena.view(view).routing_costs(), costs);
         assert_eq!(arena.view(view).edge_length_cache.len(), 1);
         assert_eq!(
             arena.view(view).edge_length_cache.get(&CACHE_KEY),

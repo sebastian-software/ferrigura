@@ -115,7 +115,7 @@ fn source_route_stage_panic_restores_graph_coefficients_and_node_position() {
             Cancellation::None,
             |arena, guard| -> Result<(), Error> {
                 arena.view_mut(root).cell_size = 99.0;
-                arena.view_mut(root).routing_costs = RoutingCosts {
+                *arena.view_mut(root).routing_costs_mut() = RoutingCosts {
                     crossing: 101.0,
                     turn: 102.0,
                     non_center_port: 103.0,
@@ -133,7 +133,7 @@ fn source_route_stage_panic_restores_graph_coefficients_and_node_position() {
         Some(&"route graph mutation probe")
     );
     assert_eq!(arena.view(root).cell_size, 17.0);
-    assert_eq!(arena.view(root).routing_costs, RoutingCosts::default());
+    assert_eq!(arena.view(root).routing_costs(), RoutingCosts::default());
     assert_eq!(arena.node_state[0].top_left, original_position);
     assert_eq!(
         arena.node_state[0]

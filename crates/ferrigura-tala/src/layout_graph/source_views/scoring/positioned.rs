@@ -76,7 +76,7 @@ impl<'a> PositionedScoreSweep<'a> {
 
 impl GraphArena {
     pub(super) fn source_positioned_nodes_edge_length(
-        &mut self,
+        &self,
         nodes: &[usize],
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
@@ -93,7 +93,7 @@ impl GraphArena {
     }
 
     pub(super) fn source_positioned_node_edge_length(
-        &mut self,
+        &self,
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
@@ -107,7 +107,7 @@ impl GraphArena {
             return false;
         };
         let graph = self.view(view);
-        let costs = graph.routing_costs;
+        let costs = graph.routing_costs();
         if !matches!(
             graph.cell_size.partial_cmp(&0.0),
             Some(Ordering::Greater | Ordering::Equal)
@@ -132,7 +132,7 @@ impl GraphArena {
     }
 
     fn evaluate_source_positioned_edge_length(
-        &mut self,
+        &self,
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
@@ -435,7 +435,7 @@ impl GraphArena {
     }
 
     fn add_source_incident_column_penalties(
-        &mut self,
+        &self,
         view: ViewId,
         edge_slot: usize,
         [node, adjacent]: [usize; 2],

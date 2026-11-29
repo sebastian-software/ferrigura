@@ -38,7 +38,7 @@ fn source_scoring_pool_rejects_oversized_preparation_buffers() {
 fn source_scoring_pool_is_used_by_scalar_node_scoring() {
     drop(EDGE_SCRATCH.with(Cell::take));
     let options = SourceEdgeLengthOptions::SIZELESS;
-    let mut small = arena(2, &[[0, 1]; 8]);
+    let small = arena(2, &[[0, 1]; 8]);
     let expected = small
         .source_node_edge_length(0, options, Cancellation::None)
         .unwrap();
@@ -59,7 +59,7 @@ fn source_scoring_pool_is_used_by_scalar_node_scoring() {
     assert_eq!(retained.prepared.edges.as_ptr(), backing);
     EDGE_SCRATCH.with(|pool| pool.set(Some(retained)));
 
-    let mut large = arena(2, &vec![[0, 1]; MAX_RETAINED_ENTRIES + 1]);
+    let large = arena(2, &vec![[0, 1]; MAX_RETAINED_ENTRIES + 1]);
     large
         .source_node_edge_length(0, options, Cancellation::None)
         .unwrap();

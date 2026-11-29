@@ -55,10 +55,10 @@ impl GraphArena {
             work,
         );
         if let Some((view, turn)) = costs.turn {
-            self.view_mut(view).routing_costs.turn = turn;
+            self.view_mut(view).routing_costs_mut().turn = turn;
         }
         if let Some(value) = costs.non_center {
-            self.view_mut(view).routing_costs.non_center_port = value;
+            self.view_mut(view).routing_costs_mut().non_center_port = value;
         }
         result
     }

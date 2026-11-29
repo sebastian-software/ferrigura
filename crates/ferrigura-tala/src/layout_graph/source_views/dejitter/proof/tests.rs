@@ -82,7 +82,7 @@ fn source_dejitter_panic_restores_stage_and_resumes_the_original_payload() {
     let coordinates = arena.node_state[0].top_left;
     let path = arena.edge_routes[&0].clone();
     let capacity = arena.edge_routes[&0].capacity();
-    let initial_costs = arena.view(view).routing_costs;
+    let initial_costs = arena.view(view).routing_costs();
     let polls = Cell::new(0);
     let poll = || {
         polls.set(polls.get() + 1);
@@ -103,7 +103,7 @@ fn source_dejitter_panic_restores_stage_and_resumes_the_original_payload() {
     assert_eq!(arena.node_state[0].top_left, coordinates);
     assert_eq!(arena.edge_routes[&0], path);
     assert_eq!(arena.edge_routes[&0].capacity(), capacity);
-    assert_eq!(arena.view(view).routing_costs, initial_costs);
+    assert_eq!(arena.view(view).routing_costs(), initial_costs);
     assert_eq!(
         arena.view(view).edge_length_cache.contents(),
         HashMap::from([(MEMO_KEY, 11.0)])

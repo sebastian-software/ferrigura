@@ -104,7 +104,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
         let state = self.arena.view_mut(root);
         state.cell_size = graph.cell_size;
         state.is_root_hierarchy = graph.is_root_hierarchy;
-        state.routing_costs = RoutingCosts {
+        *state.routing_costs_mut() = RoutingCosts {
             crossing: graph.crossing_cost,
             turn: graph.turn_cost,
             non_center_port: graph.non_center_port_cost,

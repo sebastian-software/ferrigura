@@ -22,11 +22,7 @@ struct Ray {
 }
 
 impl GraphArena {
-    pub(super) fn source_flow_continuity(
-        &mut self,
-        node: usize,
-        prepared: &PreparedNodeScore,
-    ) -> f64 {
+    pub(super) fn source_flow_continuity(&self, node: usize, prepared: &PreparedNodeScore) -> f64 {
         let state = &self.node_state[node];
         let owned = &self.ordered_graph.nodes[node];
         if state.top_left.is_none()
@@ -228,7 +224,7 @@ mod tests {
             }
             assert_eq!(arena.source_flow_continuity(0, &setup), 0.0, "{name}");
             assert_eq!(
-                arena.view(view).routing_costs.turn == 0.0,
+                arena.view(view).routing_costs().turn == 0.0,
                 matches!(name, "cluster" | "sequence" | "herd" | "container"),
                 "{name}"
             );

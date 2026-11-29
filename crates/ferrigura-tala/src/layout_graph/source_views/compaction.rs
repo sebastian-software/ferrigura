@@ -84,7 +84,7 @@ impl GraphArena {
         }
         self.validate_source_view(view, cancellation, "Compaction")
             .map_err(super::preflight::PreflightError::into_layout_error)?;
-        let costs = self.view(view).routing_costs;
+        let costs = self.view(view).routing_costs();
         let mut work = guard(cancellation, "Compaction")?;
         let before = self.snapshot_source_positions(&self.view(view).nodes, &mut work)?;
         let outcome = catch_unwind(AssertUnwindSafe(|| {
@@ -106,7 +106,7 @@ impl GraphArena {
             other => other,
         };
         self.restore_compaction_positions(&before);
-        self.view_mut(view).routing_costs = costs;
+        *self.view_mut(view).routing_costs_mut() = costs;
         match outcome {
             Ok(result) => result,
             Err(payload) => resume_unwind(payload),

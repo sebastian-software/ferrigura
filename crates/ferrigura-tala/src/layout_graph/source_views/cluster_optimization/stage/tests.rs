@@ -186,7 +186,7 @@ fn prepare(name: &str, count: usize, extra: usize) -> GraphArena {
         } else {
             200.0
         };
-        graph.routing_costs = RoutingCosts {
+        *graph.routing_costs_mut() = RoutingCosts {
             turn: 5.0,
             non_center_port: 7.0,
             crossing: 3.0,
@@ -352,9 +352,9 @@ fn check(name: &str) -> i64 {
     let bits = |value: f64| format!("{:016x}", value.to_bits());
     assert_eq!(
         [
-            header.routing_costs.turn,
-            header.routing_costs.non_center_port,
-            header.routing_costs.crossing
+            header.routing_costs().turn,
+            header.routing_costs().non_center_port,
+            header.routing_costs().crossing
         ]
         .map(bits),
         expected.costs,
@@ -549,7 +549,7 @@ fn source_flip_clusters_gap_reduce() {
     // The original computes CellSize before inserting the vessel, and does
     // not warm any graph placement costs.
     graph.cell_size = 200.0;
-    graph.routing_costs = RoutingCosts::default();
+    *graph.routing_costs_mut() = RoutingCosts::default();
     graph.edge_length_cache.clear();
     let mut work =
         WorkGuard::new(Cancellation::None, "OptimizeClustersTransactions", i64::MAX).unwrap();

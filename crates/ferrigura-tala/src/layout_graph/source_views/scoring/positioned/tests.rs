@@ -153,7 +153,7 @@ fn source_positioned_node_terms_match_go_geometry_scores_and_polling() {
     .unwrap();
     let mut errors = Vec::new();
     for (case, node, score, turn, crossing, checkpoints) in rows {
-        let (mut graph, options) = positioned_input(case);
+        let (graph, options) = positioned_input(case);
         let root = graph.root();
         let checks = Cell::new(0);
         let count = || {
@@ -163,7 +163,7 @@ fn source_positioned_node_terms_match_go_geometry_scores_and_polling() {
         let value = graph
             .source_node_edge_length(node, options, Cancellation::Poll(&count))
             .unwrap();
-        let cost = graph.view(root).routing_costs;
+        let cost = graph.view(root).routing_costs();
         let check = |value: f64, expected: &str| format!("{:016x}", value.to_bits()) == expected;
         if !check(value, &score)
             || !check(cost.turn, &turn)
@@ -173,7 +173,7 @@ fn source_positioned_node_terms_match_go_geometry_scores_and_polling() {
             errors.push(format!("{case}/{node} -> {value:19.12} #{:016x}, expected {} #{score}, Turn {} {turn}, Crossing {} {crossing}, checks {}/{checkpoints}",value.to_bits(), f64::from_bits(u64::from_str_radix(&score,16).unwrap()), check(cost.turn, &turn), check(cost.crossing, &crossing),checks.get()));
         }
         for stop in 1..=checkpoints {
-            let (mut graph, options) = positioned_input(case);
+            let (graph, options) = positioned_input(case);
             checks.set(0);
             let cancel = || {
                 checks.set(checks.get() + 1);

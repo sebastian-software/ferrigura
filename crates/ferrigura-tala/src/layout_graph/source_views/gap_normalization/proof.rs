@@ -94,7 +94,7 @@ fn observe(scenario: SourceGapScenario) -> Result<GapOutcome, Error> {
     {
         let graph = arena.view_mut(view);
         graph.cell_size = scenario.cell;
-        graph.routing_costs = RoutingCosts {
+        *graph.routing_costs_mut() = RoutingCosts {
             crossing,
             turn,
             non_center_port,
@@ -206,7 +206,7 @@ fn observe(scenario: SourceGapScenario) -> Result<GapOutcome, Error> {
     };
     let (nodes, inner_boxes) = geometry(&arena)?;
     let graph = arena.view(view);
-    let costs = graph.routing_costs;
+    let costs = graph.routing_costs();
     Ok(GapOutcome {
         status,
         changed,

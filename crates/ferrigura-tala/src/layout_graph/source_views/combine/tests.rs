@@ -33,7 +33,7 @@ fn active(
 
 #[test]
 fn source_empty_graph_area_and_non_center_port_cost_are_finite() {
-    let mut arena = arena(0, &[]);
+    let arena = arena(0, &[]);
     let root = arena.root();
     let area = arena.source_graph_area(root).unwrap();
     let cost = arena.source_non_center_port_cost(root);

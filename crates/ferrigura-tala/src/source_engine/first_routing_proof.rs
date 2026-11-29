@@ -212,7 +212,7 @@ pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Seri
 fn geometry(arena: &GraphArena, include_labels: bool) -> Geometry {
     let view = arena.view(arena.root());
     let id = |slot: usize| arena.ordered_graph.nodes[slot].id.to_string();
-    let costs = view.routing_costs;
+    let costs = view.routing_costs();
     Geometry {
         nodes: view
             .nodes

@@ -135,7 +135,7 @@ pub(crate) fn visit_child_views(
         )?;
         transaction.arena.set_node_owners(source, source);
         transaction.arena.compute_cell_size(source);
-        transaction.arena.view_mut(source).routing_costs.turn = 0.0;
+        transaction.arena.view_mut(source).routing_costs_mut().turn = 0.0;
         transaction.snapshot = None;
         Ok(())
     })

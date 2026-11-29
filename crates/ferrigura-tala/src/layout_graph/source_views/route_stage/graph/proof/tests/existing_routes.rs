@@ -61,7 +61,7 @@ fn source_completed_routing_preserves_routes_captions_curves_and_costs() {
         turn: 13.0,
         non_center_port: 17.0,
     };
-    graph.view_mut(root).routing_costs = costs;
+    *graph.view_mut(root).routing_costs_mut() = costs;
     graph.view_mut(root).edge_length_cache.insert(19, 23.0);
     let edge_states = [
         (route(10.0, 20.0), "first", 20.0, Anchor::UnlockedTop, 0.1),
@@ -117,7 +117,7 @@ fn source_completed_routing_preserves_routes_captions_curves_and_costs() {
         assert_eq!(graph.edge_labels[&slot], *caption);
         assert!(edge.is_curve);
     }
-    assert_eq!(graph.view(root).routing_costs, costs);
+    assert_eq!(graph.view(root).routing_costs(), costs);
     assert_eq!(graph.view(root).edge_length_cache.len(), 1);
     assert_eq!(graph.view(root).edge_length_cache.get(&19), Some(23.0));
 }

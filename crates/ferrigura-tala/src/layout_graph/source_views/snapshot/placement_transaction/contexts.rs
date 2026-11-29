@@ -79,7 +79,7 @@ impl PlacementCostRollback {
     pub(crate) fn new(arena: &GraphArena, view: ViewId) -> Self {
         Self {
             view,
-            before: arena.view(view).routing_costs,
+            before: arena.view(view).routing_costs(),
             captured: None,
         }
     }
@@ -112,7 +112,7 @@ impl PlacementCostRollback {
         if let Some(snapshot) = self.captured {
             snapshot.restore(graph);
         } else {
-            graph.routing_costs = self.before;
+            *graph.routing_costs_mut() = self.before;
         }
     }
 }
@@ -173,16 +173,16 @@ mod tests {
             .view_mut(view)
             .edge_length_cache
             .extend([(3, 8.0), (6, 9.0)]);
-        arena.view_mut(view).routing_costs.turn = 22.0;
+        arena.view_mut(view).routing_costs_mut().turn = 22.0;
         let mut work = WorkGuard::new(Cancellation::None, "CostJournal", 100).unwrap();
         let mut journal = PlacementCostRollback::new(&arena, view);
         journal.capture(&arena, &mut work).unwrap();
         arena.view_mut(view).edge_length_cache.insert(15, 22.0);
-        arena.view_mut(view).routing_costs.turn = 19.0;
+        arena.view_mut(view).routing_costs_mut().turn = 19.0;
         journal.capture(&arena, &mut work).unwrap();
         assert_eq!(work.used(), 2);
         journal.restore(&mut arena);
-        assert_eq!(arena.view(view).routing_costs.turn, 22.0);
+        assert_eq!(arena.view(view).routing_costs().turn, 22.0);
         assert_eq!(
             arena.view(view).edge_length_cache.contents(),
             HashMap::from([(3, 8.0), (6, 9.0)])
@@ -191,10 +191,10 @@ mod tests {
         let mut limited = WorkGuard::new(Cancellation::None, "CostJournal", 1).unwrap();
         let mut journal = PlacementCostRollback::new(&arena, view);
         assert_eq!(journal.capture(&arena, &mut limited), Err(Error::WorkLimit));
-        arena.view_mut(view).routing_costs.turn = 12.0;
+        arena.view_mut(view).routing_costs_mut().turn = 12.0;
         arena.view_mut(view).edge_length_cache.insert(17, 15.0);
         journal.restore(&mut arena);
-        assert_eq!(arena.view(view).routing_costs.turn, 22.0);
+        assert_eq!(arena.view(view).routing_costs().turn, 22.0);
         assert_eq!(arena.view(view).edge_length_cache.get(&17), Some(15.0));
     }
 }

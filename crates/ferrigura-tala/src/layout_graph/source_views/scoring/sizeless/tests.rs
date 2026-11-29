@@ -94,7 +94,7 @@ fn source_sizeless_scores_match_pinned_scores_cache_and_cancellation() {
     ) in rows
     {
         let score = |value: f64| format!("{:016x}", value.to_bits());
-        let (mut arena, options) = sized_input(case);
+        let (arena, options) = sized_input(case);
         let root = arena.root();
         let count = Cell::new(0);
         let measure = || {
@@ -135,7 +135,7 @@ fn source_sizeless_scores_match_pinned_scores_cache_and_cancellation() {
         assert_eq!(score(actual), initial, "case {case}, cold");
         assert_eq!(count.get(), initial_checks, "case {case}, cold");
         assert_eq!(
-            score(arena.view(root).routing_costs.crossing),
+            score(arena.view(root).routing_costs().crossing),
             crossing,
             "case {case}, crossing cost"
         );
@@ -163,7 +163,7 @@ fn source_sizeless_scores_match_pinned_scores_cache_and_cancellation() {
         assert_eq!(score(actual), second, "case {case}, warm");
         assert_eq!(count.get(), warm_checks, "case {case}, warm");
 
-        let (mut arena, options) = sized_input(case);
+        let (arena, options) = sized_input(case);
         count.set(0);
         let cancel = || {
             count.set(count.get() + 1);
@@ -178,6 +178,6 @@ fn source_sizeless_scores_match_pinned_scores_cache_and_cancellation() {
         );
         assert_eq!(count.get(), initial_checks);
         assert!(arena.view(root).edge_length_cache.is_empty());
-        assert_eq!(score(arena.view(root).routing_costs.crossing), crossing);
+        assert_eq!(score(arena.view(root).routing_costs().crossing), crossing);
     }
 }

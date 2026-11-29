@@ -291,7 +291,7 @@ fn deserialize_preserves_destination_mutex() {
             arena.node_state[arena.view(root).nodes[0]].graph,
             Some(root)
         );
-        let costs = arena.view(root).routing_costs;
+        let costs = arena.view(root).routing_costs();
         [costs.crossing, costs.turn, costs.non_center_port]
     })
     .join()

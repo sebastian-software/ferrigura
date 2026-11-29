@@ -74,7 +74,7 @@ impl RouteMutations {
         }
         guard.finish()?;
         let cell_size = graph.cell_size;
-        let costs = graph.routing_costs;
+        let costs = graph.routing_costs();
         let nodes = inventory
             .nodes
             .into_iter()
@@ -136,7 +136,7 @@ impl RouteMutations {
     fn restore(self, arena: &mut GraphArena) {
         let graph = arena.view_mut(self.view);
         graph.cell_size = self.cell_size;
-        graph.routing_costs = self.costs;
+        *graph.routing_costs_mut() = self.costs;
         for node in self.nodes {
             let state = &mut arena.node_state[node.slot];
             state.top_left = node.top_left;

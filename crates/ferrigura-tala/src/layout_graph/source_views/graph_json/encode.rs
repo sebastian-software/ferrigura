@@ -210,11 +210,12 @@ impl<'a> Serializer<'a, '_, '_> {
 
     fn write(&mut self) -> Result<wire::Graph, Error> {
         let graph = self.arena.view(self.view);
+        let costs = graph.routing_costs();
         let mut output = wire::Graph {
             cell_size: graph.cell_size,
-            crossing_cost: graph.routing_costs.crossing,
-            turn_cost: graph.routing_costs.turn,
-            non_center_port_cost: graph.routing_costs.non_center_port,
+            crossing_cost: costs.crossing,
+            turn_cost: costs.turn,
+            non_center_port_cost: costs.non_center_port,
             is_root_hierarchy: graph.is_root_hierarchy,
             ..Default::default()
         };

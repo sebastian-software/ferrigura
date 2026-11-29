@@ -83,16 +83,49 @@ pub(crate) struct PlacementCostSnapshot {
 }
 
 impl GraphView {
+    pub(crate) fn routing_costs(&self) -> RoutingCosts {
+        *self
+            .routing_costs
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn routing_costs_mut(&mut self) -> &mut RoutingCosts {
+        self.routing_costs
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn initialize_routing_cost(
+        &self,
+        field: fn(&mut RoutingCosts) -> &mut f64,
+        compute: impl FnOnce() -> f64,
+    ) -> f64 {
+        let cached = *field(&mut self.routing_costs());
+        if cached != 0.0 {
+            return cached;
+        }
+        let mut costs = self
+            .routing_costs
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        let value = field(&mut costs);
+        if *value == 0.0 {
+            *value = compute();
+        }
+        *value
+    }
+
     pub(crate) fn reset_placement_costs(&mut self) {
         self.edge_length_cache.clear();
-        self.routing_costs = RoutingCosts::default();
+        *self.routing_costs_mut() = RoutingCosts::default();
     }
 
     pub(crate) fn snapshot_placement_costs(&self) -> PlacementCostSnapshot {
         PlacementCostSnapshot {
             cache: self.edge_length_cache.alias(),
             values: self.edge_length_cache.contents(),
-            costs: self.routing_costs,
+            costs: self.routing_costs(),
         }
     }
 }
@@ -105,7 +138,7 @@ impl PlacementCostSnapshot {
             map.extend(self.values.iter().map(|(&key, &value)| (key, value)));
         }
         graph.edge_length_cache = self.cache.alias();
-        graph.routing_costs = self.costs;
+        *graph.routing_costs_mut() = self.costs;
     }
 }
 

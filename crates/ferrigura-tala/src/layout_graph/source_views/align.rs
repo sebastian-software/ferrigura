@@ -459,6 +459,6 @@ mod tests {
         assert!(matches!(observed, Err(error)
             if error.kind == WorkErrorKind::Cancelled(CancelReason::Cancelled)));
         assert_eq!(polls.get(), 3);
-        assert_eq!(arena.view(view).routing_costs.non_center_port, 0.0);
+        assert_eq!(arena.view(view).routing_costs().non_center_port, 0.0);
     }
 }

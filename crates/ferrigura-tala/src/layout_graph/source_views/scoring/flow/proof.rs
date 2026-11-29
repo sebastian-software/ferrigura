@@ -118,6 +118,6 @@ fn run(arena: &mut GraphArena, pivot: usize, prepared: &PreparedNodeScore) -> Ob
     let bits = |value: f64| format!("{:016x}", value.to_bits());
     Observation {
         continuity: bits(result),
-        turn_cost: bits(arena.view(view).routing_costs.turn),
+        turn_cost: bits(arena.view(view).routing_costs().turn),
     }
 }

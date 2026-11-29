@@ -419,7 +419,7 @@ fn routing_costs(arena: &GraphArena, view: ViewId) -> [f64; 3] {
         crossing,
         turn,
         non_center_port,
-    } = arena.view(view).routing_costs;
+    } = arena.view(view).routing_costs();
     [crossing, turn, non_center_port]
 }
 
@@ -434,7 +434,7 @@ impl ScheduleEdit {
                 point.y = -0.0;
             }
             Self::Routing { field, value } => {
-                let costs = &mut arena.view_mut(view).routing_costs;
+                let costs = arena.view_mut(view).routing_costs_mut();
                 match field {
                     0 => costs.crossing = value,
                     1 => costs.turn = value,

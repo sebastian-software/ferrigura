@@ -57,12 +57,12 @@ fn source_image_requires_order_and_exact_turn_and_crossing_cost_bits() {
     let view = arena.root();
     let mut image = OptimizerGraphImage::default();
     image.capture(&arena, view);
-    arena.view_mut(view).routing_costs.non_center_port = 100.0;
+    arena.view_mut(view).routing_costs_mut().non_center_port = 100.0;
     assert!(image.unchanged(&arena, view));
-    arena.view_mut(view).routing_costs.crossing = -0.0;
+    arena.view_mut(view).routing_costs_mut().crossing = -0.0;
     assert!(!image.unchanged(&arena, view));
     image.capture(&arena, view);
-    arena.view_mut(view).routing_costs.turn = 10.0;
+    arena.view_mut(view).routing_costs_mut().turn = 10.0;
     assert!(!image.unchanged(&arena, view));
     image.capture(&arena, view);
     arena.view_mut(view).nodes.swap(0, 1);

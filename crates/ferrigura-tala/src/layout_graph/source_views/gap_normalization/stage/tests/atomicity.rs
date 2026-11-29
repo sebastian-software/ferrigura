@@ -17,7 +17,7 @@ const PRIOR_COSTS: RoutingCosts = RoutingCosts {
 fn cached(mut arena: GraphArena, count: usize) -> GraphArena {
     let view = arena.root();
     let graph = arena.view_mut(view);
-    graph.routing_costs = PRIOR_COSTS;
+    *graph.routing_costs_mut() = PRIOR_COSTS;
     for index in 0..count {
         graph
             .edge_length_cache
@@ -55,7 +55,7 @@ fn restores(arena: &GraphArena, before: &GapGeometryImage, memo_count: usize) {
     assert!(snapshot(arena) == *before);
     let graph = arena.view(arena.root());
     assert_eq!(graph.cell_size.to_bits(), 0.0_f64.to_bits());
-    assert_eq!(graph.routing_costs, PRIOR_COSTS);
+    assert_eq!(graph.routing_costs(), PRIOR_COSTS);
     assert_eq!(graph.edge_length_cache.len(), memo_count);
     for index in 0..memo_count {
         assert_eq!(

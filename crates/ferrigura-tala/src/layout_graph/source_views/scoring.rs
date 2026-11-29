@@ -63,7 +63,7 @@ impl SourceEdgeLengthOptions<'_> {
 
 impl GraphArena {
     pub(crate) fn source_node_edge_length(
-        &mut self,
+        &self,
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
@@ -73,7 +73,7 @@ impl GraphArena {
     }
 
     pub(crate) fn source_nodes_edge_length(
-        &mut self,
+        &self,
         nodes: &[usize],
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
@@ -85,7 +85,7 @@ impl GraphArena {
     }
 
     fn source_node_edge_length_polled(
-        &mut self,
+        &self,
         node: usize,
         options: SourceEdgeLengthOptions<'_>,
         poll: &ScoringPoll<'_>,
@@ -98,7 +98,7 @@ impl GraphArena {
     }
 
     pub(crate) fn source_edge_length(
-        &mut self,
+        &self,
         view: ViewId,
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
@@ -125,7 +125,7 @@ impl GraphArena {
     }
 
     pub(crate) fn source_swap_node_cost(
-        &mut self,
+        &self,
         node: usize,
         cell_size: f64,
         cancellation: Cancellation<'_>,
@@ -154,7 +154,7 @@ impl GraphArena {
     }
 
     pub(crate) fn source_sizeless_edge_length(
-        &mut self,
+        &self,
         view: ViewId,
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
@@ -167,11 +167,11 @@ impl GraphArena {
     }
 
     fn source_edge_length_with_terms(
-        &mut self,
+        &self,
         view: ViewId,
         options: SourceEdgeLengthOptions<'_>,
         cancellation: Cancellation<'_>,
-        mut term: impl FnMut(&mut Self, usize, &ScoringPoll<'_>) -> Result<f64, WorkError>,
+        mut term: impl FnMut(&Self, usize, &ScoringPoll<'_>) -> Result<f64, WorkError>,
     ) -> Result<f64, WorkError> {
         let poll = ScoringPoll::new(cancellation)?;
         let key = self.source_edge_length_state(view, options);
@@ -193,7 +193,7 @@ impl GraphArena {
         let total = source_mul_add(self.source_crossing_cost(view), crossings as f64, total);
         poll.check()?;
         if key != 0 {
-            self.view_mut(view).edge_length_cache.insert(key, total);
+            self.view(view).edge_length_cache.insert(key, total);
         }
         Ok(total)
     }
@@ -233,7 +233,7 @@ impl GraphArena {
         options: SourceEdgeLengthOptions<'_>,
     ) -> u64 {
         let graph = self.view(view);
-        let costs = graph.routing_costs;
+        let costs = graph.routing_costs();
         let mut state = StateHash::header(
             options.flags(),
             [
@@ -273,35 +273,41 @@ impl GraphArena {
         }))
     }
 
-    pub(crate) fn source_turn_cost(&mut self, view: ViewId) -> f64 {
-        let cost = self.source_turn_cost_value(view);
-        self.view_mut(view).routing_costs.turn = cost;
-        cost
+    pub(crate) fn source_turn_cost(&self, view: ViewId) -> f64 {
+        self.view(view).initialize_routing_cost(
+            |costs| &mut costs.turn,
+            || self.compute_source_turn_cost(view),
+        )
     }
 
     pub(super) fn source_turn_cost_value(&self, view: ViewId) -> f64 {
-        let graph = self.view(view);
-        let cached = graph.routing_costs.turn;
+        let cached = self.view(view).routing_costs().turn;
         if cached == 0.0 {
-            TURN_PENALTY_MULTIPLIER * graph.edges.len() as f64 * self.source_max_edge_length(view)
+            self.compute_source_turn_cost(view)
         } else {
             cached
         }
     }
 
-    pub(crate) fn source_crossing_cost(&mut self, view: ViewId) -> f64 {
-        let mut cost = self.view(view).routing_costs.crossing;
-        if cost == 0.0 {
-            cost = CROSSING_COST_WEIGHT
-                * self.view(view).edges.len() as f64
-                * self.source_max_edge_length(view);
-            self.view_mut(view).routing_costs.crossing = cost;
-        }
-        cost
+    fn compute_source_turn_cost(&self, view: ViewId) -> f64 {
+        TURN_PENALTY_MULTIPLIER
+            * self.view(view).edges.len() as f64
+            * self.source_max_edge_length(view)
+    }
+
+    pub(crate) fn source_crossing_cost(&self, view: ViewId) -> f64 {
+        self.view(view).initialize_routing_cost(
+            |costs| &mut costs.crossing,
+            || {
+                CROSSING_COST_WEIGHT
+                    * self.view(view).edges.len() as f64
+                    * self.source_max_edge_length(view)
+            },
+        )
     }
 
     pub(crate) fn source_container_alignment_cost(
-        &mut self,
+        &self,
         view: ViewId,
         cancellation: Cancellation<'_>,
     ) -> Result<f64, WorkError> {
@@ -340,19 +346,33 @@ impl GraphArena {
         Ok(total)
     }
 
-    pub(crate) fn source_non_center_port_cost(&mut self, view: ViewId) -> f64 {
-        let cost = self.source_non_center_port_cost_value(view);
-        self.view_mut(view).routing_costs.non_center_port = cost;
-        cost
+    pub(crate) fn source_non_center_port_cost(&self, view: ViewId) -> f64 {
+        let graph = self.view(view);
+        if graph.edges.is_empty() {
+            let cached = graph.routing_costs().non_center_port;
+            return if cached == 0.0 { 0.0 } else { cached };
+        }
+        graph.initialize_routing_cost(
+            |costs| &mut costs.non_center_port,
+            || self.compute_source_non_center_port_cost(view),
+        )
     }
 
     pub(super) fn source_non_center_port_cost_value(&self, view: ViewId) -> f64 {
         let graph = self.view(view);
-        let mut cost = graph.routing_costs.non_center_port;
-        if cost != 0.0 || graph.edges.is_empty() {
-            return cost;
+        let cached = graph.routing_costs().non_center_port;
+        if cached == 0.0 && !graph.edges.is_empty() {
+            self.compute_source_non_center_port_cost(view)
+        } else if cached == 0.0 {
+            0.0
+        } else {
+            cached
         }
-        cost =
+    }
+
+    fn compute_source_non_center_port_cost(&self, view: ViewId) -> f64 {
+        let graph = self.view(view);
+        let mut cost =
             CENTER_PORT_MULTIPLIER * graph.edges.len() as f64 * self.source_max_edge_length(view);
         let mut minimum = f64::INFINITY;
         for &node in &graph.nodes {

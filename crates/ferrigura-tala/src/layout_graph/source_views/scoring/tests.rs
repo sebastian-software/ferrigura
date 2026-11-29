@@ -91,7 +91,7 @@ fn source_view_edge_length_state_matches_the_original_graph_hash_fixture() {
             crossing: 7.0,
         },
     ] {
-        graph.view_mut(root).routing_costs = costs;
+        *graph.view_mut(root).routing_costs_mut() = costs;
         for flags in 0..8 {
             for abductions in [None, Some(moves.as_slice())] {
                 let options = SourceEdgeLengthOptions {
@@ -108,7 +108,7 @@ fn source_view_edge_length_state_matches_the_original_graph_hash_fixture() {
         }
     }
     graph.node_state[7].top_left = None;
-    graph.view_mut(root).routing_costs = super::super::RoutingCosts::default();
+    *graph.view_mut(root).routing_costs_mut() = super::super::RoutingCosts::default();
     state.push(format!(
         "{:016x}",
         graph.source_edge_length_state(root, SourceEdgeLengthOptions::default())
@@ -280,7 +280,7 @@ fn source_positioned_graph_edge_cost_matches_go_cold_cached_and_signal() {
     .unwrap();
     let mut mismatches = Vec::new();
     for (case, expected, turn, crossing, cold, next, warm) in oracle {
-        let (mut arena, options) = positioned_input(case);
+        let (arena, options) = positioned_input(case);
         let root = arena.root();
         let key = arena.source_edge_length_state(root, options);
         let expected = u64::from_str_radix(&expected, 16).unwrap();
@@ -302,7 +302,7 @@ fn source_positioned_graph_edge_cost_matches_go_cold_cached_and_signal() {
                 ));
             }
         }
-        let costs = arena.view(root).routing_costs;
+        let costs = arena.view(root).routing_costs();
         assert_eq!(format!("{:016x}", costs.turn.to_bits()), turn, "{case}");
         assert_eq!(
             format!("{:016x}", costs.crossing.to_bits()),
@@ -321,13 +321,13 @@ fn source_positioned_graph_edge_cost_matches_go_cold_cached_and_signal() {
                 "{case}"
             );
         }
-        let (mut arena, options) = positioned_input(case);
+        let (arena, options) = positioned_input(case);
         let value = arena
             .source_edge_length(root, options, Cancellation::Signal(&|| None))
             .unwrap();
         assert_eq!(value.to_bits(), expected, "{case} signal");
         for stop in [1, cold / 2, cold - 1, cold] {
-            let (mut arena, options) = positioned_input(case);
+            let (arena, options) = positioned_input(case);
             calls.set(0);
             let cancel = || {
                 calls.set(calls.get() + 1);

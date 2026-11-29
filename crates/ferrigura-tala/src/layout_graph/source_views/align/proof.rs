@@ -141,7 +141,7 @@ fn observe(input: &SourceAlignScenario) -> Result<Observation, Error> {
         Err(_) => "invalid",
     };
     let graph = arena.view(view);
-    let costs = graph.routing_costs;
+    let costs = graph.routing_costs();
     let body = arena
         .ordered_graph
         .nodes

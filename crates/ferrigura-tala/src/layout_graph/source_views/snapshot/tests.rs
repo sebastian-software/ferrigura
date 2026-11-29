@@ -227,7 +227,7 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
         arena.view_mut(root).edges = Vec::new();
         arena.view_mut(root).cell_size = 777.0;
         arena.view_mut(root).is_root_hierarchy = true;
-        arena.view_mut(root).routing_costs.crossing = 99.0;
+        arena.view_mut(root).routing_costs_mut().crossing = 99.0;
         arena.containers_mut(root).get_mut(&Some(0)).unwrap()[0] = 11;
         assert_eq!(arena.containers(peer)[&Some(0)], [11]);
         arena.view_mut(root).entities.containers =
@@ -254,7 +254,7 @@ fn source_topology_snapshot_restores_values_and_shared_storage() {
     assert_eq!(arena.view(root).entities, expected_tables);
     assert_eq!(arena.view(root).cell_size, 0.0);
     assert!(!arena.view(root).is_root_hierarchy);
-    assert_eq!(arena.view(root).routing_costs.crossing, 99.0);
+    assert_eq!(arena.view(root).routing_costs().crossing, 99.0);
     assert_eq!(arena.containers(root)[&Some(0)], [2]);
     assert_eq!(arena.containers(peer)[&Some(0)].as_ptr(), children_ref);
     assert_eq!(arena.edge_routes[&0].as_ptr(), route_ref);

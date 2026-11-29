@@ -137,7 +137,7 @@ impl SizedScoreMemo {
             return None;
         }
         let owner = arena.node_state[node].graph?;
-        let costs = arena.view(owner).routing_costs;
+        let costs = arena.view(owner).routing_costs();
         if costs.turn.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
             || (costs.crossing.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
                 && arena.ordered_graph.nodes[node]

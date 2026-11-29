@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{
-    Arc,
+    Arc, RwLock,
     atomic::{AtomicBool, AtomicI32, Ordering},
 };
 
@@ -271,7 +271,7 @@ pub(crate) struct GraphView {
     pub(crate) edges: Vec<usize>,
     pub(crate) cell_size: f64,
     pub(crate) is_root_hierarchy: bool,
-    pub(crate) routing_costs: RoutingCosts,
+    routing_costs: RwLock<RoutingCosts>,
     pub(crate) edge_length_cache: EdgeLengthCache,
     placement_storage: TransactionStorage,
     entities: GraphEntities,

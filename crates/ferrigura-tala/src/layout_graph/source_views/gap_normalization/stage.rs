@@ -101,7 +101,7 @@ impl GapStage<'_, '_> {
             let nodes = arena.view(self.view).nodes.clone();
             changed |= self.direction_pair(arena, &nodes, axis, work)?;
         }
-        arena.view_mut(self.view).routing_costs.turn = 0.0;
+        arena.view_mut(self.view).routing_costs_mut().turn = 0.0;
         arena.sync_source_sequences(self.view)?;
         arena.sync_source_clusters(self.view)?;
         finish(work)?;

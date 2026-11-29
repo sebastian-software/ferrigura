@@ -78,7 +78,7 @@ fn source_straight_fallback_commits_route_and_initialized_routing_cost() {
     compare(case(name));
     let (mut arena, view) = case(name).input.arena().unwrap();
     let old_pointer = arena.edge_routes[&0].as_ptr();
-    assert_eq!(arena.view(view).routing_costs, RoutingCosts::default());
+    assert_eq!(arena.view(view).routing_costs(), RoutingCosts::default());
     arena
         .straight_source_edges_fallback(view, Cancellation::None)
         .unwrap();
@@ -88,7 +88,7 @@ fn source_straight_fallback_commits_route_and_initialized_routing_cost() {
         &[Point { x: 40.0, y: 20.0 }, Point { x: 200.0, y: 20.0 }]
     );
     assert_ne!(route.as_ptr(), old_pointer);
-    assert_ne!(arena.view(view).routing_costs.non_center_port, 0.0);
+    assert_ne!(arena.view(view).routing_costs().non_center_port, 0.0);
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn source_straight_fallback_final_cancellation_restores_cost_only_mutation() {
 fn verify_cancellation(fixture: Case) {
     let (mut arena, view) = fixture.input.arena().unwrap();
     let before = routes(&arena);
-    let costs = arena.view(view).routing_costs;
+    let costs = arena.view(view).routing_costs();
     let polls = Cell::new(0_usize);
     let poll = || {
         polls.set(polls.get() + 1);
@@ -147,7 +147,7 @@ fn verify_cancellation(fixture: Case) {
     ));
     assert_eq!(polls.get(), fixture.input.cancel_at);
     assert_routes(&arena, &before);
-    assert_eq!(arena.view(view).routing_costs, costs);
+    assert_eq!(arena.view(view).routing_costs(), costs);
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn source_straight_fallback_restores_every_original_backing_and_resumes_panic() 
         compare(case(&fixture.name));
         let (mut arena, view) = fixture.input.arena().unwrap();
         let before = routes(&arena);
-        let costs = arena.view(view).routing_costs;
+        let costs = arena.view(view).routing_costs();
         let polls = Cell::new(0_usize);
         static SENTINEL: &str = "straight fallback panic probe";
         let panic_payload = &SENTINEL;
@@ -176,7 +176,7 @@ fn source_straight_fallback_restores_every_original_backing_and_resumes_panic() 
         ));
         assert_eq!(polls.get(), fixture.input.panic_at);
         assert_routes(&arena, &before);
-        assert_eq!(arena.view(view).routing_costs, costs);
+        assert_eq!(arena.view(view).routing_costs(), costs);
     }
 }
 

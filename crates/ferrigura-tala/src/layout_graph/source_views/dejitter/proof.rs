@@ -87,7 +87,7 @@ impl SourceDejitterScenario {
         }
         let graph = arena.view_mut(view);
         graph.cell_size = self.cell;
-        graph.routing_costs = RoutingCosts {
+        *graph.routing_costs_mut() = RoutingCosts {
             crossing: 3.0,
             turn: 5.0,
             non_center_port: 7.0,
@@ -188,7 +188,7 @@ fn observe(scenario: SourceDejitterScenario) -> Result<Outcome, Error> {
         Err(_) => ("panic", false),
     };
     let graph = arena.view(view);
-    let raw = graph.routing_costs;
+    let raw = graph.routing_costs();
     let edges = 0..arena.ordered_graph.edges.len();
     Ok(Outcome {
         status,

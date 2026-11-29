@@ -51,7 +51,7 @@ fn test_arena() -> GraphArena {
     );
     let root = arena.root();
     let view = arena.view_mut(root);
-    view.routing_costs = RoutingCosts {
+    *view.routing_costs_mut() = RoutingCosts {
         crossing: 101.0,
         turn: 103.0,
         non_center_port: 107.0,
@@ -86,7 +86,7 @@ fn run_all_stages_resets_route_derived_state_before_first_stage() {
     assert!(arena.sequence_edge_facts[&0].invisible);
     let root = arena.root();
     let view = arena.view_mut(root);
-    assert_eq!(view.routing_costs, RoutingCosts::default());
+    assert_eq!(view.routing_costs(), RoutingCosts::default());
     assert!(view.edge_length_cache.is_empty());
     view.edge_length_cache.insert(127, 131.0);
     assert_eq!(view.edge_length_cache.get(&127), Some(131.0));

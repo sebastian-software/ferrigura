@@ -173,11 +173,12 @@ impl SourceGraphRoutingProbe {
         let mut arena = source_fixture(&self.scenario.graph)?;
         let root = arena.root();
         arena.view_mut(root).cell_size = 17.0;
-        arena.view_mut(root).routing_costs = crate::layout_graph::source_views::RoutingCosts {
-            crossing: 3.0,
-            turn: 5.0,
-            non_center_port: 7.0,
-        };
+        *arena.view_mut(root).routing_costs_mut() =
+            crate::layout_graph::source_views::RoutingCosts {
+                crossing: 3.0,
+                turn: 5.0,
+                non_center_port: 7.0,
+            };
         if let Some(slot) = self.probe.foreign_owner {
             let view = ViewId(arena.views.len());
             let mut owner = arena.empty_view_with_entities(root);
@@ -330,7 +331,7 @@ impl SourceGraphRoutingProbe {
             }
         };
         let view = arena.view(root);
-        let costs = view.routing_costs;
+        let costs = view.routing_costs();
         Ok(ProbeObservation {
             status,
             used: guard.as_ref().map(SourceRouteGuard::used),

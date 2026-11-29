@@ -91,7 +91,7 @@ fn observe(input: &SourceEquidistanceScenario) -> Result<Observation, Error> {
     };
     let bits = |value: f64| format!("{:016x}", value.to_bits());
     let graph = arena.view(view);
-    let costs = graph.routing_costs;
+    let costs = graph.routing_costs();
     Ok(Observation {
         status,
         changed,

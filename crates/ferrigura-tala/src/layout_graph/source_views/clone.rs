@@ -394,7 +394,7 @@ impl CloneProjection<'_> {
         }
         self.target.views[0].cell_size = source.cell_size;
         self.target.views[0].is_root_hierarchy = source.is_root_hierarchy;
-        self.target.views[0].routing_costs = source.routing_costs;
+        *self.target.views[0].routing_costs_mut() = source.routing_costs();
         work.finish()?;
         Ok(self.target)
     }

@@ -130,7 +130,7 @@ struct FallbackChanges<'a> {
 impl<'a> FallbackChanges<'a> {
     fn new(arena: &'a mut GraphArena, view: ViewId) -> Self {
         Self {
-            costs_before: arena.view(view).routing_costs,
+            costs_before: arena.view(view).routing_costs(),
             arena,
             view,
             routes_before: Vec::new(),
@@ -154,7 +154,7 @@ impl Drop for FallbackChanges<'_> {
                     self.arena.edge_routes.remove(&edge);
                 }
             }
-            self.arena.view_mut(self.view).routing_costs = self.costs_before;
+            *self.arena.view_mut(self.view).routing_costs_mut() = self.costs_before;
         }
     }
 }

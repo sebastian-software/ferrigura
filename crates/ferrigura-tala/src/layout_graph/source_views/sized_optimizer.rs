@@ -429,7 +429,7 @@ impl SourceSizedOptimizer {
 
     fn stamp(&self, arena: &GraphArena) -> Option<Stamp> {
         (self.scores.enabled && !self.scores.suspended).then(|| {
-            let costs = arena.view(self.view).routing_costs;
+            let costs = arena.view(self.view).routing_costs();
             Stamp {
                 version: self.scores.version,
                 clock: self.scores.clock,

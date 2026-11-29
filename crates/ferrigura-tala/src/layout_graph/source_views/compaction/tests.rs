@@ -115,7 +115,7 @@ fn a_panic_after_inflation_restores_the_translated_subtree() {
     arena.view_mut(view).cell_size = 1.0;
     let expected_poll = case.expected.polls;
     let before: Vec<_> = arena.node_state.iter().map(|node| node.top_left).collect();
-    let costs = arena.view(view).routing_costs;
+    let costs = arena.view(view).routing_costs();
     let polls = Cell::new(0);
     let reason = || -> Option<CancelReason> {
         polls.set(polls.get() + 1);
@@ -141,7 +141,7 @@ fn a_panic_after_inflation_restores_the_translated_subtree() {
             .collect::<Vec<_>>(),
         before
     );
-    assert_eq!(arena.view(view).routing_costs, costs);
+    assert_eq!(arena.view(view).routing_costs(), costs);
 }
 
 #[test]

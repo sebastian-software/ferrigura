@@ -38,7 +38,7 @@ impl Image {
             original: points.as_ptr(),
             route_capacity: points.capacity(),
             cell: root.cell_size,
-            costs: root.routing_costs,
+            costs: root.routing_costs(),
         }
     }
 }

@@ -51,11 +51,11 @@ fn run(case: Case) -> Result<Receipt, Error> {
     });
     let view = arena.root();
     let input = arena.view_mut(view);
-    input.routing_costs.turn = 20.0;
+    input.routing_costs_mut().turn = 20.0;
     input
         .edge_length_cache
         .extend((0..entries).map(|index| (index, index as f64)));
-    let original_costs = input.routing_costs;
+    let original_costs = input.routing_costs();
     let cache = input.edge_length_cache.contents();
     let polls = Cell::new(0);
     let poll = || {
@@ -68,7 +68,7 @@ fn run(case: Case) -> Result<Receipt, Error> {
     let result = match state.capture(&arena, view, &mut work) {
         Ok(()) => {
             arena.view_mut(view).edge_length_cache.insert(555, 100.0);
-            arena.view_mut(view).routing_costs.turn = -40.0;
+            arena.view_mut(view).routing_costs_mut().turn = -40.0;
             state.restore(&mut arena);
             "ok"
         }
@@ -83,7 +83,7 @@ fn run(case: Case) -> Result<Receipt, Error> {
         polls: polls.get(),
         used: work.used(),
         cache_entries: graph.edge_length_cache.len(),
-        cost_preserved: graph.routing_costs == original_costs
+        cost_preserved: graph.routing_costs() == original_costs
             && graph.edge_length_cache.contents() == cache,
     })
 }

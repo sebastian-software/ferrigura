@@ -131,7 +131,7 @@ fn pass(
             )
         })
         .collect();
-    let costs = arena.view(view).routing_costs;
+    let costs = arena.view(view).routing_costs();
     let memo = arena.view(view).edge_length_cache.contents();
     let polls = Cell::new(0);
     let poll = || {
@@ -204,7 +204,7 @@ fn pass(
                         && [node.width, node.height] == dimensions
                 )
         );
-        assert_eq!(arena.view(view).routing_costs, costs);
+        assert_eq!(arena.view(view).routing_costs(), costs);
         assert_eq!(arena.view(view).edge_length_cache.contents(), memo);
     }
     let (cache_key, cache_value) = cache_entry(input.warm);

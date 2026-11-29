@@ -113,7 +113,7 @@ impl<'a> LocalMaintenance<'a> {
                 }
                 align_transition_to_source_grid(arena, view)?;
                 let turn_cost = arena.source_turn_cost(view);
-                arena.view_mut(view).routing_costs.turn = turn_cost / 2.0;
+                arena.view_mut(view).routing_costs_mut().turn = turn_cost / 2.0;
                 read_sized_positions(arena, view, bodies)
             }
             LocalOperation::SizedSetup { obstacle_count } => {

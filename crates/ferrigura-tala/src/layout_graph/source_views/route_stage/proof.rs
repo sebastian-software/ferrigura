@@ -248,7 +248,7 @@ impl SourceRouteStageScenario {
             return Err(Error::InvalidGraph);
         }
         arena.view_mut(view).cell_size = CELL;
-        arena.view_mut(view).routing_costs =
+        *arena.view_mut(view).routing_costs_mut() =
             self.initial_costs
                 .map_or(COSTS, |[crossing, turn, non_center_port]| RoutingCosts {
                     crossing,
@@ -443,7 +443,7 @@ fn observe(
         Ok(Err(_)) => "invalid",
         Err(_) => "panic",
     };
-    let cost = arena.view(view).routing_costs;
+    let cost = arena.view(view).routing_costs();
     let slots = 0..arena.ordered_graph.edges.len();
     Ok(Outcome {
         status,

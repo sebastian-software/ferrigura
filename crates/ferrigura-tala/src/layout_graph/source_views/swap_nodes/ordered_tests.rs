@@ -180,14 +180,16 @@ fn source_swap_passes_and_stage_match_pinned_geometry_cancellation_and_work() {
             || !receipt.signal && checks.get() != receipt.polls
             || work.used() != receipt.work
             || arena.view(root).cell_size != receipt.cell
-            || format!("{:016x}", arena.view(root).routing_costs.turn.to_bits()) != receipt.turn
-            || format!("{:016x}", arena.view(root).routing_costs.crossing.to_bits())
-                != receipt.crossing
+            || format!("{:016x}", arena.view(root).routing_costs().turn.to_bits()) != receipt.turn
+            || format!(
+                "{:016x}",
+                arena.view(root).routing_costs().crossing.to_bits()
+            ) != receipt.crossing
         {
             mismatch.push(format!("{header}: status {changed:?}/{expected_change:?}, geometry {}/{}, work {}/{}, polls {}/{}, cell {}/{}, turn {:016x}/{}, crossing {:016x}/{}",
                 serde_json::to_string(&geometry).unwrap(), serde_json::to_string(&receipt.geometry).unwrap(),
                 work.used(),receipt.work,checks.get(),receipt.polls,arena.view(root).cell_size,receipt.cell,
-                arena.view(root).routing_costs.turn.to_bits(),receipt.turn,arena.view(root).routing_costs.crossing.to_bits(),receipt.crossing,
+                arena.view(root).routing_costs().turn.to_bits(),receipt.turn,arena.view(root).routing_costs().crossing.to_bits(),receipt.crossing,
             ));
         }
     }

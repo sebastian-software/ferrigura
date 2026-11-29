@@ -18,7 +18,7 @@ fn clone_preserves_routing_costs_and_resets_derived_state() {
         turn: 12.0,
         non_center_port: 13.0,
     };
-    original.view_mut(root).routing_costs = costs;
+    *original.view_mut(root).routing_costs_mut() = costs;
     original.view_mut(root).edge_length_cache.insert(99, 14.0);
     original.node_state[0].margin = [1.0, 2.0, 3.0, 4.0];
     original.node_state[0].padding = [5.0, 6.0, 7.0, 8.0];
@@ -26,7 +26,7 @@ fn clone_preserves_routing_costs_and_resets_derived_state() {
     let mut cloned = original
         .clone_source_view(root, Some(Cancellation::None))
         .unwrap();
-    assert_eq!(cloned.view(root).routing_costs, costs);
+    assert_eq!(cloned.view(root).routing_costs(), costs);
     assert!(cloned.view(root).edge_length_cache.is_empty());
     assert_eq!(cloned.node_state[0].margin, [0.0; 4]);
     assert_eq!(cloned.node_state[0].padding, [0.0; 4]);

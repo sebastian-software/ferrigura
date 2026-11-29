@@ -92,7 +92,7 @@ fn source_router_constructor_preserves_flavor_costs_and_indexed_existing_history
         serde_json::from_str(include_str!("router-constructor.json")).unwrap();
     assert_eq!(cases.len(), 3);
     for case in cases {
-        let mut arena = case.arena();
+        let arena = case.arena();
         let view = arena.root();
         let mut ovg = SourceOvg::new(Vec::new());
         let mut route_guard = SourceRouteGuard::new(Cancellation::None, u64::MAX).unwrap();
