@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
-// Source: D2 b463ea5, internal/engine/pipeline_correctness_test.go and layout testdata.
+// Source: D2 b463ea5, internal/engine/{cancellation,pipeline_correctness,sequence_integration}_test.go
+// and layout testdata.
 
-use std::collections::HashSet;
+use std::{cell::Cell, collections::HashSet};
 
-use super::{SourceStartup, pipeline::Stage};
+use super::{SourceStartup, pipeline::Stage, transaction_work};
+use crate::Error;
 use crate::layout_graph::{LayoutGraph, source_views::GraphArena};
-use crate::limits::Cancellation;
+use crate::limits::{CancelReason, Cancellation};
 
 const SEED: i64 = 123;
 
@@ -164,4 +166,121 @@ fn source_sequence_layout_can_run_twice_with_the_same_output() {
     let second = completed(&first, false);
 
     assert_eq!(encoded(&second), encoded(&first));
+}
+
+#[test]
+fn source_autolayout_rejects_cancellation_before_work() {
+    let input = decode(b"{}");
+    let checks = Cell::new(0);
+    let poll = || {
+        checks.set(checks.get() + 1);
+        Some(CancelReason::Cancelled)
+    };
+
+    let result = SourceStartup::run_seed(&input, 1, None, Cancellation::Poll(&poll), false);
+    assert_eq!(result.err(), Some(Error::Cancelled));
+    assert_eq!(checks.get(), 1);
+}
+
+#[test]
+fn source_layout_cancels_before_committing_an_empty_graph() {
+    let input = decode(b"{}");
+    let before = encoded(&input);
+    let checking = Cell::new(0);
+    let count = || {
+        checking.set(checking.get() + 1);
+        None
+    };
+    let _ = transaction_work(Cancellation::Poll(&count)).unwrap();
+    input
+        .clone_source_view(input.root(), Some(Cancellation::Poll(&count)))
+        .unwrap();
+    let last = checking.get() + 1;
+
+    checking.set(0);
+    let cancel_at_commit = || {
+        checking.set(checking.get() + 1);
+        (checking.get() >= last).then_some(CancelReason::Cancelled)
+    };
+    let result = SourceStartup::run_seed(
+        &input,
+        1,
+        None,
+        Cancellation::Poll(&cancel_at_commit),
+        false,
+    );
+
+    assert_eq!(result.err(), Some(Error::Cancelled));
+    assert_eq!(checking.get(), last);
+    assert_eq!(encoded(&input), before);
+}
+
+#[test]
+fn source_layout_cancels_after_invalidation_without_mutating_the_input() {
+    let input = decode(
+        br#"{
+          "nodes": [
+            {"id":1,"width":40,"height":40,"topLeft":{"x":0,"y":0},"fixedTopLeft":{"x":0,"y":0}},
+            {"id":2,"width":40,"height":40,"topLeft":{"x":200,"y":0},"fixedTopLeft":{"x":200,"y":0}}
+          ],
+          "edges":[{"id":-1,"originalId":0,"from":1,"to":2,"points":[{"x":40,"y":20},{"x":200,"y":20}]}],
+          "containers":{"0":[1,2]}
+        }"#,
+    );
+    let before = encoded(&input);
+    let layout_started = Cell::new(false);
+    let checks = Cell::new(0);
+    let poll = || {
+        if layout_started.get() {
+            checks.set(checks.get() + 1);
+        }
+        // The first check enters the pipeline. The next two bracket Prescale,
+        // after its incoming route state has been reset.
+        (checks.get() >= 4).then_some(CancelReason::Cancelled)
+    };
+    let result = SourceStartup::run_seed_with_setup(
+        &input,
+        1,
+        None,
+        Cancellation::Poll(&poll),
+        false,
+        |workspace| {
+            assert_eq!(workspace.arena.edge_routes[&0].len(), 2);
+            layout_started.set(true);
+            Ok(())
+        },
+    );
+
+    assert_eq!(result.err(), Some(Error::Cancelled));
+    assert_eq!(checks.get(), 4);
+    assert_eq!(encoded(&input), before);
+}
+
+#[test]
+fn source_optimization_stages_reject_cancellation_before_work() {
+    use super::pipeline::Workspace;
+
+    let cancelled = Cell::new(false);
+    let poll = || cancelled.get().then_some(CancelReason::Cancelled);
+    let stages = [
+        Stage::GapNormalization,
+        Stage::OptimizeClusters,
+        Stage::BalanceSymmetry,
+        Stage::SwapStuff,
+        Stage::Transpose,
+        Stage::Dejitter,
+        Stage::Equidistance,
+    ];
+    for stage in stages {
+        cancelled.set(false);
+        let mut work = transaction_work(Cancellation::Signal(&poll)).unwrap();
+        let mut workspace = SourceStartup::new(decode(b"{}"), 1);
+        cancelled.set(true);
+
+        assert_eq!(
+            workspace.run_stage(stage, &mut work),
+            Err(Error::Cancelled),
+            "{stage:?}",
+        );
+    }
 }

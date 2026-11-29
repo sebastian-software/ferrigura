@@ -150,6 +150,18 @@
   "internal/engine/compound_candidate_test.go#TestCompoundCandidateSkipsFixedAndOrdinaryDrawings": [
     "compound::tests::rigid_candidate_skips_fixed_and_ordinary_drawings"
   ],
+  "internal/engine/cancellation_test.go#TestAutolayoutCanceledBeforeWork": [
+    "source_engine::incoming_graph_tests::source_autolayout_rejects_cancellation_before_work"
+  ],
+  "internal/engine/cancellation_test.go#TestLayoutCancellationAfterRouteInvalidationKeepsInput": [
+    "source_engine::incoming_graph_tests::source_layout_cancels_after_invalidation_without_mutating_the_input"
+  ],
+  "internal/engine/cancellation_test.go#TestLayoutCancellationBeforeCommit": [
+    "source_engine::incoming_graph_tests::source_layout_cancels_before_committing_an_empty_graph"
+  ],
+  "internal/engine/cancellation_test.go#TestOptimizationStagesCanceledBeforeWork": [
+    "source_engine::incoming_graph_tests::source_optimization_stages_reject_cancellation_before_work"
+  ],
   "internal/engine/edge_routing_stage_atomicity_test.go#TestEdgeRoutingStageBoundsAggregateSubgraphObstructionWork": [
     "layout_graph::source_views::route_stage::graph::proof::tests::source_route_graph_rejects_an_exhausted_aggregate_before_obstruction_discovery_finishes"
   ],

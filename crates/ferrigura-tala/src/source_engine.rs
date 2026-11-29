@@ -243,7 +243,7 @@ impl SourceStartup {
         let mut transactions = transaction_work(cancellation)?;
         let mut skip_directed_split_joins = false;
         let mut orientation = Some(container_direct::OrientationTrial::default());
-        loop {
+        let workspace = loop {
             let arena = input
                 .clone_source_view(input.root(), Some(cancellation))
                 .map_err(CloneError::into_layout_error)?;
@@ -254,14 +254,14 @@ impl SourceStartup {
                 .nodes
                 .is_empty()
             {
-                return Ok(workspace);
+                break workspace;
             }
             workspace.hierarchy.skip_directed_split_joins = skip_directed_split_joins;
             workspace.orientation = orientation;
             workspace.routing_selections = observe_routing.then(Vec::new);
             setup(&mut workspace)?;
             match pipeline::run_stages(&mut workspace, stages, &mut transactions, None) {
-                Ok(()) => return Ok(workspace),
+                Ok(()) => break workspace,
                 Err(pipeline::Failure::Dimensions {
                     retry_split_join: true,
                     ..
@@ -273,7 +273,11 @@ impl SourceStartup {
                 }
                 Err(failure) => return Err(stage_error(failure)),
             }
-        }
+        };
+        transactions
+            .finish()
+            .map_err(WorkError::into_layout_error)?;
+        Ok(workspace)
     }
 }
 
